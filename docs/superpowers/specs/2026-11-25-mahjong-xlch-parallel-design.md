@@ -5,7 +5,7 @@
 >   引擎规则裁决（其 S2 的范围已被本文件取代；S1 门清/中张/点杠花、S3 报牌语音不在本片）；
 > - 2026-11-25 摘要对抗审查（2 阻断 / 13 高 / 7 低，见 §9.1）；
 > - 2026-11-25 整份 spec 对抗审查（1 阻断 / 5 高 / 12 低，见 §9.2）；
-> - 2026-11-25 用户追加：截断明细必须实时下发（D12b/§4.5.5）。
+> - 2026-11-25 用户追加：截断明细必须实时下发（D12b/§4.5.5）；门槛倍率与血战一致（默认 10）。
 >
 > 规则真源：`docs/games/mahjong.md`（实现第一步先改它，再由 `doc-sync.test.ts` 锁住）。
 > 开发流程：`docs/dev-process.md`；新玩法接入红线：`docs/games/adding-a-game-mode.md`。
@@ -69,7 +69,7 @@
 | **D9** | 胡后限制 | 手牌冻结；每回合摸一打一，只能打刚摸的牌（弯杠后打补牌）；不能碰/直杠/暗杠；**可弯杠**；可继续自摸/点炮/抢杠胡；已胡者照付自摸/杠分、可被点炮；不参与花猪/查叫/**荒庄退税**（退税收款侧也不含）；局中呼叫转移/杠上炮照常参与 | v0.2 D6–D8；第 2 轮 L-3/L-4 |
 | **D10** | 终局与结算 | 血流仅墙空结束；`endReason` = 有赢家 `wallEmptyWithHu` / 无赢家 `wallEmpty`；`winnerSeats` = huHistory 非空；`liuju` = 无赢家；花猪/查叫/退税按 `notHued`，且血流在两种墙空结局都跑；xzdd 默认路径零变化 | 高-1（第 1 轮） |
 | **D11** | 协议字段 | 新增 `lastDrawTile?`（仅本人）、`variant?`（**可选**，滚动部署兼容）、`huHistory?`、`SettlementResult.variant?`、记录字段；`MahjongRulesClientView` 不变 | v0.2 D17；B-1：api-gateway 出站校验会丢坏帧 |
-| **D12** | 金币经济 | `game.mahjong.xlchEntryMultiplier` **默认 20**（长局缓冲，可调）；**入场门槛、机器人水位（ensure/afterSettle/computeTop）、客户端门槛三处共用**；接受「输光截断」，但**截断明细必须实时下发**（D12b）；conformance 断言代表长局不截断 + 构造截断场景断言明细 | 高-4（第 1 轮）；第 2 轮 H-4；用户 2026-11-25 裁决「截断通道必须」 |
+| **D12** | 金币经济 | `game.mahjong.xlchEntryMultiplier` **默认 10 = 与血战一致**（可调高）；**入场门槛、机器人水位（ensure/afterSettle/computeTop）、客户端门槛三处共用**；接受「输光截断」，但**截断明细必须实时下发**（D12b）；conformance 断言代表长局 + 构造截断场景断言明细 | 高-4（第 1 轮）；第 2 轮 H-4；用户 2026-11-25 裁决「截断通道必须」「倍率与血战一致」 |
 | **D12b** | 截断明细通道 | 在 `computeMahjongSettlement` 的逐笔 `pay()`/burn 截断处累计 `writtenOff`；随结算后的 **`game.balances`** 下发 `writtenOff: Array<{seat,amount,reason}>`（复用协议既有 `writtenOff` 形状）；outbox 条目携带；客户端合并进结算面板，显示「座位 N 因余额不足少付 X」；**不新增消息类型** | 用户要求实时；`game.balances` 已是结算完成后的唯一玩家可见消息，时序天然正确 |
 | **D13** | 机器人补位 | 复用 `freeBotFillEnabled`/`goldBotFillEnabled`；上线前置条件 = 打开这两个键（对两变体同时生效）；机器人水位按 variant 倍率 | 高-7（第 1 轮）；第 2 轮 H-4 |
 | **D14** | 客户端配置交付 | `ClientGameConfig.variants?: { xlch: { enabled, entryMultiplier } }`；`/api/config` 顶层键集与 `/boot` 不动 | 高-3（第 1 轮） |
@@ -427,7 +427,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 
 ### 4.6 config-service / admin
 
-- 新迁移：种子 `game.mahjong.xlchEnabled='false'`、`game.mahjong.xlchEntryMultiplier='20'`；
+- 新迁移：种子 `game.mahjong.xlchEnabled='false'`、`game.mahjong.xlchEntryMultiplier='10'`；
   down 删除两键。时间戳取 `1798…` 之后的新号段（先查库避免撞车）。
 - `config-cache.service.ts`：
   - `mahjongXlchEnabled(): boolean`（默认 false）；
@@ -625,7 +625,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | 客户端卡片身份/主路径接线遗漏 | D2 复合键 + §4.8.1 逐读点表 + 组件/源级测试 |
 | 队列旧 5 段票在部署窗口卡死 | D4 6→5→3 解析、xzdd 保持 5 段、旧票可撮合/清理测试 |
 | 关闸后仍建房/重试噪声/存量票无超时 | D6 五执法点 + processQueue 先超时后跳过 + 关闸用例 |
-| 金币长局机器人中途没钱/截断常见 | D12 默认倍率 20、三处同倍率、D12b 截断明细、conformance 长局 + 截断场景 |
+| 金币长局机器人中途没钱/截断常见 | D12 默认倍率 10（与血战一致，可调高）、三处同倍率、D12b 截断明细、conformance 长局 + 截断场景 |
 | 截断明细与实际余额不一致 | 明细只从 `computeMahjongSettlement` 的实际 `pay()` 短口累计；outbox 重放携带；组件/真栈双断言 |
 | 队列分裂导致匹配慢 | D13 上线前打开补位；好友房恒补机器人；conformance 30s 内开局 |
 | 旧客户端进 xlch 房 | D18 WS+REST 入座双校验；三个 matched 生产者带 variant |
@@ -695,7 +695,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | H-1 | 入座强校验只落 REST；WS `room.join` 与 `room.matched` 第三个生产者（连接补推）未覆盖 | D18/§4.5.4：WS `handleJoin` 同款校验；三个 `room.matched` 生产者 + `room.state_update` 两处 meta 全部带 variant |
 | H-2 | 客户端主路径 `joinMatchedRoom`/`onRoomMatched`/`repairActiveMode`/手输房号未接 variant | §4.8.1 逐读点表：`joinMatchedRoom` 加 variant、匹配/快照回写、`repairActiveVariant`、列表按 `room.variant` join、手输房号查列表 |
 | H-3 | 关闸「跳过桶」与「存量票 12007」矛盾（入口早退永远不调 failExpired） | D6/§4.5.2：先跑超时/到期失败，再跳过 xlch 撮合；新增关闸用例 |
-| H-4 | 长局截断未真正解决；机器人 afterSettle/computeTop 未接 variant；广播结算用未截断 result | D12/§4.6/§4.8.2：默认倍率 20；三处倍率 + afterSettle/computeTop 接 variant；**D12b 截断明细随 `game.balances` 实时下发**；conformance 长局 + 截断场景 |
+| H-4 | 长局截断未真正解决；机器人 afterSettle/computeTop 未接 variant；广播结算用未截断 result | D12/§4.6/§4.8.2：默认倍率 10（与血战一致，可调高）；三处倍率 + afterSettle/computeTop 接 variant；**D12b 截断明细随 `game.balances` 实时下发**；conformance 长局 + 截断场景 |
 | H-5 | 客户端逐读点清单未落成（lobby/history/repair/goldThreshold） | §4.8.1 逐文件逐行表 |
 | L-1 | `huInfos` 按座位分块，不保证全局时序 | D15/§4.8.2：banner 按每座计数去重，不要求全局序 |
 | L-2 | 现有 `tileFromHand` 语义不能表达「仅第一个赢家移除」；xzdd 多响重复删弃牌 | D8/§4.3.2：显式 first-winner；xzdd 现行为登记 deviation ledger |
