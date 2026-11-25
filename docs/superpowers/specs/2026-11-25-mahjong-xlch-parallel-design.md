@@ -1,10 +1,11 @@
 # 四川麻将：血流成河（平行玩法）设计 spec
 
-> 状态：**v0.2**（2026-11-25）。基于：
+> 状态：**v0.3**（2026-11-25）。基于：
 > - `docs/superpowers/specs/2026-10-29-mahjong-xlch-and-rule-switches-design.md`（下称 v0.2 spec）的
 >   引擎规则裁决（其 S2 的范围已被本文件取代；S1 门清/中张/点杠花、S3 报牌语音不在本片）；
 > - 2026-11-25 摘要对抗审查（2 阻断 / 13 高 / 7 低，见 §9.1）；
-> - 2026-11-25 整份 spec 对抗审查（1 阻断 / 5 高 / 12 低，见 §9.2）。
+> - 2026-11-25 整份 spec 对抗审查（1 阻断 / 5 高 / 12 低，见 §9.2）；
+> - 2026-11-25 用户追加：截断明细必须实时下发（D12b/§4.5.5）。
 >
 > 规则真源：`docs/games/mahjong.md`（实现第一步先改它，再由 `doc-sync.test.ts` 锁住）。
 > 开发流程：`docs/dev-process.md`；新玩法接入红线：`docs/games/adding-a-game-mode.md`。
@@ -42,7 +43,8 @@
 - 2/3 人麻将、换三张「洗回牌山重发」变体。
 - 观战/完整回放 UI、ML 机器人、表情/聊天。
 - 按变体拆分的独立 `GameType`（见 D1）。
-- 实时「截断提示」新消息通道；金币截断按 D12 的客户端展示口径处理。
+- 实时「截断明细」**纳入本片**（D12b）：截断金额随结算后的 `game.balances` 下发，
+  不新增独立消息类型；独立消息版本（含推送时序改造）不在本片。
 - 修 xzdd 现存的「多响重复删来源弃牌」历史行为（本片只登记，见 L-2）。
 
 ## 2. 与 v0.2 spec 的关系
@@ -67,7 +69,8 @@
 | **D9** | 胡后限制 | 手牌冻结；每回合摸一打一，只能打刚摸的牌（弯杠后打补牌）；不能碰/直杠/暗杠；**可弯杠**；可继续自摸/点炮/抢杠胡；已胡者照付自摸/杠分、可被点炮；不参与花猪/查叫/**荒庄退税**（退税收款侧也不含）；局中呼叫转移/杠上炮照常参与 | v0.2 D6–D8；第 2 轮 L-3/L-4 |
 | **D10** | 终局与结算 | 血流仅墙空结束；`endReason` = 有赢家 `wallEmptyWithHu` / 无赢家 `wallEmpty`；`winnerSeats` = huHistory 非空；`liuju` = 无赢家；花猪/查叫/退税按 `notHued`，且血流在两种墙空结局都跑；xzdd 默认路径零变化 | 高-1（第 1 轮） |
 | **D11** | 协议字段 | 新增 `lastDrawTile?`（仅本人）、`variant?`（**可选**，滚动部署兼容）、`huHistory?`、`SettlementResult.variant?`、记录字段；`MahjongRulesClientView` 不变 | v0.2 D17；B-1：api-gateway 出站校验会丢坏帧 |
-| **D12** | 金币经济 | `game.mahjong.xlchEntryMultiplier` **默认 20**（长局缓冲，可调）；**入场门槛、机器人水位（ensure/afterSettle/computeTop）、客户端门槛三处共用**；接受「输光截断」，客户端金币列与规则分差按 §4.8.2 提示；conformance 断言代表长局不截断 | 高-4（第 1 轮）；第 2 轮 H-4 |
+| **D12** | 金币经济 | `game.mahjong.xlchEntryMultiplier` **默认 20**（长局缓冲，可调）；**入场门槛、机器人水位（ensure/afterSettle/computeTop）、客户端门槛三处共用**；接受「输光截断」，但**截断明细必须实时下发**（D12b）；conformance 断言代表长局不截断 + 构造截断场景断言明细 | 高-4（第 1 轮）；第 2 轮 H-4；用户 2026-11-25 裁决「截断通道必须」 |
+| **D12b** | 截断明细通道 | 在 `computeMahjongSettlement` 的逐笔 `pay()`/burn 截断处累计 `writtenOff`；随结算后的 **`game.balances`** 下发 `writtenOff: Array<{seat,amount,reason}>`（复用协议既有 `writtenOff` 形状）；outbox 条目携带；客户端合并进结算面板，显示「座位 N 因余额不足少付 X」；**不新增消息类型** | 用户要求实时；`game.balances` 已是结算完成后的唯一玩家可见消息，时序天然正确 |
 | **D13** | 机器人补位 | 复用 `freeBotFillEnabled`/`goldBotFillEnabled`；上线前置条件 = 打开这两个键（对两变体同时生效）；机器人水位按 variant 倍率 | 高-7（第 1 轮）；第 2 轮 H-4 |
 | **D14** | 客户端配置交付 | `ClientGameConfig.variants?: { xlch: { enabled, entryMultiplier } }`；`/api/config` 顶层键集与 `/boot` 不动 | 高-3（第 1 轮） |
 | **D15** | 客户端牌桌 | 胡次数从 `huInfos` 按座位派生；`lastDrawTile` 高亮且唯一可点；claim 只给胡/过；杠只留弯杠；banner 按 `(座位, 第 N 次)` 去重（不要求全局时序）；结算逐条多胡；输赢文案/音效按净分 | 高-2/低-4（第 1 轮）；第 2 轮 L-1 |
@@ -157,6 +160,9 @@ export interface ClientGameConfig {
 - `room.match` payload 增加 `variant?: MahjongVariant`。
 - `room.matched` / `room.state_update` payload 增加 `variant?: MahjongVariant`。
 - `game.finished` 麻将分支增加 `variant?: MahjongVariant`（客户端已有视图，字段可选）。
+- `game.balances` payload 增加
+  `writtenOff?: Array<{ seat: number; amount: number; reason: 'insufficientBalance' | 'flowerPigBurn' }>`
+  （D12b；旧服务端/旧条目缺失 = 空）。
 
 `views.ts` / room-service `RoomInfo`：增加 `variant?: MahjongVariant`（仅麻将房条件出）。
 
@@ -278,7 +284,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 - **呼叫转移/杠上炮**（`transfer`/`refund` 事件）不受「已胡者不参与荒庄退税」影响：
   那是局中杠分归属，已胡者作为付款人/赢家照常参与。
 - 零和断言不变；`computeMahjongSettlement`（room-service）逐笔截断天然支持多 hu，
-  rake 仍按最终正收益计——**本片不改资金算法**（长局截断的展示见 D12/§4.8.2）。
+  rake 仍按最终正收益计——**本片不改资金算法**（截断明细见 D12b/§4.5.5）。
 
 ### 4.4 game-service（`packages/game-service`）
 
@@ -387,7 +393,32 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   `create` 白名单加 variant；xlch + 关闸 ⇒ 12012；非麻将 + variant ⇒ 12012；
   好友房开关仍第一道（12006）。`join` 传 variant 给 service。
 
-#### 4.5.5 记录写入（`gateway/ws.gateway.ts`）
+#### 4.5.5 截断明细（D12b，用户裁决「必须」）
+
+现有链路：`game.settlement` 先广播**规则分差**（未截断）；随后 `SettleService.settle()`
+（金币场限定）逐笔扣款并广播 `game.balances`（真实余额）。截断只发生在后者，所以明细必须
+挂在 `game.balances` 上。
+
+- `computeMahjongSettlement` 内部：
+  - `pay(from, to, amount)` 中 `actual < amount` 时，把 `amount - actual` 累计到
+    `writtenOffBySeat.get(from)`；reason = `'insufficientBalance'`；
+  - 花猪 burn 的 `actual < amount` 时同样累计，reason = `'flowerPigBurn'`；
+  - 同一座位同一 reason 合并成一条，避免长局产生上百条；
+  - `SettleComputation` 增加
+    `writtenOff: Array<{ seat: number; amount: number; reason: 'insufficientBalance' | 'flowerPigBurn' }>`；
+    ddz/pdk 恒空数组。
+- `SettleOutboxEntry` 增加可选 `writtenOff`（旧条目缺失 = 空）。
+- `SettleBroadcastFn` 增加 `writtenOff` 参数；`WsGateway.bindBroadcast` 把它放进
+  `game.balances` 载荷：`{ balances, gameType?, playerCount?, writtenOff?: [...] }`。
+- 协议 `game.balances` payload 增加可选 `writtenOff`；`validate.ts` 断言
+  `seat` 为非负整数、`amount` 为正整数、`reason` 为两个枚举之一。
+- 非金币场（免费/好友房）不跑 `settle()` ⇒ 无 `game.balances`、无截断，天然无此消息。
+- 结算失败/入 outbox 时，sweeper 重放会带着 outbox 里的 `writtenOff` 再广播；
+  旧 outbox 条目按空数组处理。
+- **历史记录不持久化截断明细**（记录链与 settle 并行、无可靠时序）；实时面板是唯一权威展示；
+  如需历史可另立片给 `game_records_mahjong` 加列。
+
+#### 4.5.6 记录写入（`gateway/ws.gateway.ts`）
 
 - `prepareRecord` 的麻将分支把信封的 `variant`、`seats[].huHistory` 透传进 `RecordWriteRequest`。
 - `isValidRecordRequest` 只做最小形状校验、原样保存整份请求，**新增字段本就不会被丢**
@@ -400,8 +431,19 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   down 删除两键。时间戳取 `1798…` 之后的新号段（先查库避免撞车）。
 - `config-cache.service.ts`：
   - `mahjongXlchEnabled(): boolean`（默认 false）；
-  - `mahjongXlchEntryMultiplier(): number`（缺省回落 `game.mahjong.entryMultiplier` → 10）；
+  - `mahjongXlchEntryMultiplier(): number`（缺键回落 `game.mahjong.entryMultiplier` → 10；
+    种子键默认 **20**）；
   - `entryMultiplier(gameType, variant?)`：mahjong+xlch 读新键；其余不变。
+- 机器人水位（H-4）：
+  - `RobotFunding.ensureBots(botIds, gameType, variant?)` 与 `computeTop` 用
+    `entryMultiplier(gameType, variant)`；
+  - `SettleRobotHook.afterSettle(balances, gameType, variant?)`；`finalize` 从房间/结算结果取
+    `variantOf` 传入；
+  - `rooms.start.fillBots` 与 `settle.finalize` 的调用点同步。
+- 截断明细（D12b）：
+  - `computeMahjongSettlement` 在 `pay()`/burn 截断处累计 `writtenOff`（同座同 reason 合并）；
+  - `SettleComputation.writtenOff`、`SettleOutboxEntry.writtenOff`（可选，旧条目空）；
+  - `SettleBroadcastFn` 增参；`WsGateway.bindBroadcast` 写入 `game.balances.writtenOff`。
 - `client-config.controller.ts`：`games.mahjong.variants = { xlch: { enabled, entryMultiplier } }`；
   `/api/config` 顶层键集与 `/boot` 不动；`client-config.test.ts` 的精确夹具同改。
 - `admin/app.js`：麻将配置页加两个控件（总闸、门槛倍率）+ `CONFIG_NOTES`；
@@ -491,8 +533,10 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   - 每人多胡逐条列出，合计净额；
   - 行高亮 = `winnerSeats`（胡过）；标题「你赢了/你输了」与输赢音效按**净分**；
   - `fanDetails` 按座位分组，不与单 `hu` Map 冲突；
-  - **金币场长局截断提示**：结算结果（规则分差）与 `game.balances`/钱包列不一致时，
-    显示「余额不足，实际到账以金币列为准」；不改服务端资金算法。
+  - **截断明细（D12b）**：`game.balances` 到达后，把 `writtenOff` 合并进结算面板的事件明细，
+    逐条显示「座位 N 因余额不足少付 X」/「花猪余额不足少扣 X」；金币列同时显示真实余额。
+    面板在 `game.balances` 到达前仍显示规则分差（已有冻结态）；到达后以金币列 + 截断明细为准。
+    store 增加 `settlementWrittenOff`（清空时机与 `settlementBalances` 相同）。
 - 历史页：玩法标签、`won`、胡次数。
 
 #### 4.8.3 客户端配置与失败态
@@ -522,7 +566,8 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
    存量票按超时 12007（恢复）。
 4. **金币场路径**：xlch 金币房入场门槛 = `baseScore × xlchEntryMultiplier`；
    机器人水位（ensure/afterSettle/computeTop）按同一倍率；长局结算逐笔截断/零和；
-   记录 `variant/won` 正确；结算页截断提示路径有组件测试。
+   记录 `variant/won` 正确；**构造余额不足场景**，断言 `game.balances.writtenOff`
+   的座位/金额/原因精确一致，且客户端结算面板显示对应明细。
 5. **记录**：历史接口返回 `variant='xlch'`、`won` 与 `winnerSeats` 一致、`huHistory` 条数 = 胡次数。
 6. **回归**：slice-36 全绿；slice-36 的 `endReason` 断言补 `wallEmptyWithHu`（第 1 轮低-3）；
    random 房在开关打开时仍是 xzdd；**旧会话兼容**单测（无 variant/huHistory 的 Redis 会话可加载/出视图）。
@@ -540,9 +585,10 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | shared | xzdd 全量现有测试绿；`nonFlowerPig` 非默认配置的修正回归；xzdd 多响历史行为登记 |
 | game-service | 视图 variant/lastDrawTile 归属/hued 亮牌/claim 过滤/ting 跳过；记录 huHistory/variant；`game.start` variant 归一幂等；`loadSession` 旧会话 |
 | room-service | room meta variant 写空串/读归一/坏值拒；房间 Hash 9 字段恰集；队列键 6 段 xlch 与 5 段 xzdd 并存、旧票解析；`sameDimensions`/`probe`/`cancel`/`otherModes`/`addToQueue`/`createGameRoom` 全带 variant；WS join variant 校验；三个 `room.matched` 生产者带 variant；xlch 闸五执法点；关闸存量票 12007；REST create/join；门槛三处一致 |
+| room-service | 截断明细：`computeMahjongSettlement` 的 `pay()`/burn 截断累计（同座同 reason 合并）；`SettleComputation.writtenOff`；outbox 条目携带；`game.balances.writtenOff` 广播；sweeper 重放；旧 outbox 条目按空 |
 | config-service | 两键种子/客户端视图/精确夹具；`/api/config` 顶层键不变；admin 四处计数 |
 | user-service | `won` 由 winnerSeats；`variant`/`hu_history` 迁移 up/down；历史 SQL/DTO；风控净胜 SQL（含 burn 排除） |
-| client | 两张卡身份/选中/规则弹层；xlch 卡门控；`repairActiveVariant`；金币门槛 `goldThreshold` 用 variant 倍率；`joinMatchedRoom`/`onRoomMatched`/`applySnapshot`/再来一局带 variant；多胡四处读点；单次渲染；结束文案；结算/历史；截断提示 |
+| client | 两张卡身份/选中/规则弹层；xlch 卡门控；`repairActiveVariant`；金币门槛 `goldThreshold` 用 variant 倍率；`joinMatchedRoom`/`onRoomMatched`/`applySnapshot`/再来一局带 variant；多胡四处读点；单次渲染；结束文案；结算/历史；`game.balances.writtenOff` 合并与截断明细展示 |
 | 机械闸 | config 键集、admin 计数、room meta 恰集 9 字段、RoomInfo 条件键、`match:meta` 精确 set、`match_queue_length` 标签、conformance 键集、源闸全绿 |
 | conformance | slice-38 真栈；slice-36 不回归；测试服配置整份还原；回滚清池 |
 | 全量 | `pnpm exec turbo run test lint`、`pnpm verify:admin`、`pnpm verify:admin-mahjong-rules`、H5 build、真浏览器冒烟 |
@@ -558,7 +604,10 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   `match:meta` 坏 variant ⇒ 读回归一 xzdd + WARN。
 - **牌墙空与 claim**：最后一次弃牌仍开窗口；窗口结算完无人胡才结束；xlch 同样。
 - **余额耗尽/长局**：`computeMahjongSettlement` 逐笔截断；`writeOff` 既有口径；金币场门槛按
-  variant 倍率；机器人水位（ensure/afterSettle/computeTop）同倍率；结算页按 D12 提示。
+  variant 倍率；机器人水位（ensure/afterSettle/computeTop）同倍率；截断明细随
+  `game.balances.writtenOff` 实时下发（D12b）；历史记录不持久化截断明细（登记）。
+- **截断明细失败**：`settle()` 失败/入 outbox ⇒ 本次 `game.balances` 不广播或延后；
+  客户端保持「结算中」/规则值，不编造截断；outbox 重放成功后补发（旧条目按空数组）。
 - **旧客户端**：匹配恒 xzdd；xlch 房 WS/REST 入座拒绝；`RoomInfo` 新增字段旧客户端忽略。
 - **重连**：会话/视图/`room.matched` 带 variant，客户端按快照回写；不依赖本地记忆。
 - **多副本**：variant 全在 Redis；`game.start` 归一后比较 variant，避免同房变体漂移。
@@ -576,7 +625,8 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | 客户端卡片身份/主路径接线遗漏 | D2 复合键 + §4.8.1 逐读点表 + 组件/源级测试 |
 | 队列旧 5 段票在部署窗口卡死 | D4 6→5→3 解析、xzdd 保持 5 段、旧票可撮合/清理测试 |
 | 关闸后仍建房/重试噪声/存量票无超时 | D6 五执法点 + processQueue 先超时后跳过 + 关闸用例 |
-| 金币长局机器人中途没钱/截断常见 | D12 默认倍率 20、三处同倍率、截断提示、conformance 长局 |
+| 金币长局机器人中途没钱/截断常见 | D12 默认倍率 20、三处同倍率、D12b 截断明细、conformance 长局 + 截断场景 |
+| 截断明细与实际余额不一致 | 明细只从 `computeMahjongSettlement` 的实际 `pay()` 短口累计；outbox 重放携带；组件/真栈双断言 |
 | 队列分裂导致匹配慢 | D13 上线前打开补位；好友房恒补机器人；conformance 30s 内开局 |
 | 旧客户端进 xlch 房 | D18 WS+REST 入座双校验；三个 matched 生产者带 variant |
 | 历史赢家显示未胡 | D16 读取面补 `won`/variant；历史页测试 |
@@ -597,6 +647,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 **room-service**：`rooms/{rooms.service,rooms.start,rooms.controller,rooms.dto}.ts`、
 `match/match.service.ts`、`gateway/{message.router,ws.gateway}.ts`、
 `config/config-cache.service.ts`、`currency/{robot-funding,settle.service}.ts`
+（截断明细：`computeMahjongSettlement`/`SettleComputation`/`SettleOutboxEntry`/`bindBroadcast`）
 **config-service/admin**：新迁移、`config/client-config.controller.ts`、`admin/app.js`、
 `scripts/verify-admin-static.mjs`、`scripts/admin-mahjong-rules-form-probe.mjs`（断言不变）
 **user-service**：新迁移、`rpc/record.rpc.controller.ts`、`records/records.service.ts`、
@@ -644,7 +695,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | H-1 | 入座强校验只落 REST；WS `room.join` 与 `room.matched` 第三个生产者（连接补推）未覆盖 | D18/§4.5.4：WS `handleJoin` 同款校验；三个 `room.matched` 生产者 + `room.state_update` 两处 meta 全部带 variant |
 | H-2 | 客户端主路径 `joinMatchedRoom`/`onRoomMatched`/`repairActiveMode`/手输房号未接 variant | §4.8.1 逐读点表：`joinMatchedRoom` 加 variant、匹配/快照回写、`repairActiveVariant`、列表按 `room.variant` join、手输房号查列表 |
 | H-3 | 关闸「跳过桶」与「存量票 12007」矛盾（入口早退永远不调 failExpired） | D6/§4.5.2：先跑超时/到期失败，再跳过 xlch 撮合；新增关闸用例 |
-| H-4 | 长局截断未真正解决；机器人 afterSettle/computeTop 未接 variant；广播结算用未截断 result | D12/§4.6/§4.8.2：默认倍率 20；三处倍率 + afterSettle/computeTop 接 variant；接受截断并加客户端提示与 conformance |
+| H-4 | 长局截断未真正解决；机器人 afterSettle/computeTop 未接 variant；广播结算用未截断 result | D12/§4.6/§4.8.2：默认倍率 20；三处倍率 + afterSettle/computeTop 接 variant；**D12b 截断明细随 `game.balances` 实时下发**；conformance 长局 + 截断场景 |
 | H-5 | 客户端逐读点清单未落成（lobby/history/repair/goldThreshold） | §4.8.1 逐文件逐行表 |
 | L-1 | `huInfos` 按座位分块，不保证全局时序 | D15/§4.8.2：banner 按每座计数去重，不要求全局序 |
 | L-2 | 现有 `tileFromHand` 语义不能表达「仅第一个赢家移除」；xzdd 多响重复删弃牌 | D8/§4.3.2：显式 first-winner；xzdd 现行为登记 deviation ledger |
@@ -657,7 +708,8 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 | L-9 | `game.start` 幂等严格比较 variant 会误报；记录双源 | §4.4 归一比较；§4.7 result 为真源 |
 | L-10 | 回滚后旧扫描器不认 6 段键、ZSet 无 TTL、坏 meta 归一未定义 | D22/§6：回滚先关闸清池；坏 meta 归一 xzdd + WARN |
 | L-11 | `message.router` 的 sameDimensions/换队日志/otherModes/addToQueue 未列 | §4.5.2 全部点名 |
-| L-12 | 「`isValidRecordRequest` 白名单同步」表述错误 | §4.5.5 改为只改 `prepareRecord`/`invalidMahjongReason` |
+| L-12 | 「`isValidRecordRequest` 白名单同步」表述错误 | §4.5.6 改为只改 `prepareRecord`/`invalidMahjongReason` |
+| **用户追加** | 2026-11-25：截断明细必须实时下发 | D12b/§4.5.5：复用结算后的 `game.balances` 携带 `writtenOff`；outbox/客户端/真栈同步；不新增消息类型 |
 
 **结论**：v0.2 已处置全部阻断与高优先级项；等第 3 轮复核（如需要）后进入实现计划。
 
@@ -665,8 +717,9 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 
 1. **S1 协议 + 纯规则 + 会话归一**：variant 类型/会话字段、`hu` 镜像 + `huHistory`、`loadSession`、
    状态机、牌归属、终局/结算、视图/记录字段、单测。
-2. **S2 服务链**：room meta、匹配队列/票、WS/REST 入座、开局闸、配置键/admin、记录迁移/读写、风控口径。
-3. **S3 客户端**：卡与 store、游戏页、牌桌、结算、历史。
+2. **S2 服务链**：room meta、匹配队列/票、WS/REST 入座、开局闸、配置键/admin、记录迁移/读写、
+   风控口径、**截断明细（D12b：settle/outbox/game.balances）**。
+3. **S3 客户端**：卡与 store、游戏页、牌桌、结算（含截断明细合并）、历史。
 4. **S4 真栈**：conformance slice-38、slice-36 回归、全量验证、真浏览器冒烟、回滚演练。
 
 默认 `xlchEnabled=false`；每片独立可回滚；S3 完成且 S4 全绿后才在配置中心打开入口。
