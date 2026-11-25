@@ -19,7 +19,18 @@
 
 ### 常用验证命令
 
+> ⚠️ **上游构建**：`packages/protocol` / `packages/shared` 的 `main` 指向 `dist`；
+> game/room/user/config/conformance 的 vitest 与 `tsc` 没有 src 别名。**跨包消费方测试前
+> 必须先构建上游**，否则读的是旧协议/旧 shared（TDD 的红绿不可判）：
+>
+> ```bash
+> pnpm -C packages/protocol build && pnpm -C packages/shared build
+> ```
+>
+> 或者用 `pnpm exec turbo run test lint --filter=<包>`（自动 `^build`）。
+
 ```bash
+pnpm -C packages/protocol build && pnpm -C packages/shared build   # 每次协议/规则改动后
 pnpm -C packages/protocol test && pnpm -C packages/protocol lint
 pnpm -C packages/shared test && pnpm -C packages/shared lint
 pnpm -C packages/game-service test && pnpm -C packages/game-service lint
@@ -66,22 +77,29 @@ pnpm -C tools/conformance build        # 真栈前
 
 ```ts
 export type MahjongVariant = 'xzdd' | 'xlch';
-export function parseMahjongVariant(value: unknown, path: string): MahjongVariant; // 缺省 xzdd
+export function isMahjongVariant(value: unknown): value is MahjongVariant; // 非抛谓词
+export function parseMahjongVariant(value: unknown, path: string): MahjongVariant; // 缺省 xzdd、非法抛
 ```
 
 - `MahjongPlayerView.variant?: MahjongVariant`、`lastDrawTile?: Tile`（仅本人）。
 - `MahjongRecordSeat.huHistory?: MahjongHuInfo[]`（`hu` 保持最后一条）。
 - `MahjongSettlementResult.variant?: MahjongVariant`。
 - `MahjongRecordEnvelope.variant?: MahjongVariant`。
-- `MahjongRecordView.variant?`、`seats[].won: boolean`、`seats[].huHistory?`。
+- `MahjongRecordView.variant?`、`seats[].won?: boolean`（**S1 先可选**，T22 输出）、
+  `seats[].huHistory?`。
 - `MahjongRobotFeatures.variant?`。
 - `RoomInfo.variant?`（protocol `views.ts`）。
-- `room.match`/`room.matched`/`room.state_update`/`game.finished` 增加 `variant?`。
+- `room.match`/`room.join`/`room.matched`/`room.state_update`/`game.finished` 增加 `variant?`。
 - `game.balances` payload 增加 `writtenOff?: Array<{seat,amount,reason}>`（reason 两枚举）。
 - `StartGameRequest.variant?`；`RecordWriteRequest.variant?` + `seats[].huHistory?`。
-- `validate.ts`：variant 枚举、lastDrawTile、writtenOff、settlement variant。
+- `validate.ts`：
+  - variant 枚举（`room.match`/`room.join`/`room.matched` 三处内联校验，非麻将带 variant ⇒ 10001）；
+  - lastDrawTile、writtenOff、settlement variant。
+- **双 `writtenOff` 语义**：`MahjongSettlementResult.writtenOff`（规则级）保持空数组不变；
+  实时明细只来自 `game.balances.writtenOff`；客户端只显示一处（T31）。
 
-**TDD**：新测试覆盖缺省/非法 variant、lastDrawTile 可选、writtenOff 形状、RoomInfo 条件键；
+**TDD**：新测试覆盖缺省/非法 variant、`isMahjongVariant`、三处消息的 variant 正/负用例、
+lastDrawTile 可选、writtenOff 形状、RoomInfo 条件键；
 先红后实现。`pnpm -C packages/protocol test && pnpm -C packages/protocol lint`。
 
 **Commit**：`feat(protocol): 麻将 variant/lastDrawTile/writtenOff 字段`
@@ -105,7 +123,8 @@ export function parseMahjongVariant(value: unknown, path: string): MahjongVarian
 
 ### T3 shared 会话：hu 镜像 + huHistory + variant
 
-**Files**：`packages/shared/src/mahjong/session.ts`、`packages/shared/src/mahjong/actions.test.ts`（或新 `session.test.ts`）。
+**Files**：`packages/shared/src/mahjong/session.ts`、`packages/shared/src/mahjong/actions.ts`
+（`cloneSession`/`finish` 在 actions）、`packages/shared/src/mahjong/actions.test.ts`（或新 `session.test.ts`）。
 
 **步骤**：
 
@@ -193,6 +212,7 @@ hued 弯杠 ⇒ 成功；hued 自动决策打摸牌；hued 摸到缺门牌仍可
 2. `winnerSeats` 从 huHistory；`revealedHands` 从 hued；`liuju` 无赢家。
 3. 花猪/查叫/退税用 `eligible`；退税 `toSeats` 只留 eligible。
 4. `huazhuPayees='nonFlowerPig'` 用 eligible 过滤；登记 xzdd 非默认配置修正。
+5. `settleMahjong` 返回值增加 `variant: variantOf(session)`（D16 记录真源）。
 
 **TDD**：xlch 墙空有赢家仍产生 chajiao/huazhu；hued 不赔/不收/不退/不作为退税收款人；
 xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
@@ -257,6 +277,9 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 5. 精确夹具、平台键计数 +2。
 
 **TDD**：缺键默认；两键解析；客户端 `variants` 精确 toEqual；旧服务端缺 variants ⇒ 客户端 fail-safe。
+点名同步三个键计数测试：`test/admin.controller.test.ts:169`、`test/platform-config.service.test.ts:388`、
+`test/client-config.test.ts:330`；`test/helpers/config-cache.stub.ts` 增加两个 getter
+（xzdd 路径**只在 `variant==='xlch'` 时短路读取新 getter**，避免既有开局测试 TypeError）。
 
 **Commit**：`feat(config): 麻将血流两键与客户端变体视图`
 
@@ -264,8 +287,10 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 
 **Files**：`admin/app.js`、`scripts/verify-admin-static.mjs`、`scripts/admin-mahjong-rules-form-probe.mjs`（断言不变）。
 
-**步骤**：麻将配置页加总闸、门槛倍率；`CONFIG_NOTES` 说明；四处计数更新；
-规则表单不加 variant（探针计数保持不变）。
+**步骤**：麻将配置页加总闸、门槛倍率；`CONFIG_NOTES` 说明；**至少 8 处计数**更新
+（`verify-admin-static.mjs` 的 `113`/active 97/IA 97/notes 97/controls 90/BOOL 44/number 44/97=90∪7，
+行 218/219/220/301/483/488/491/486/520）；`BOOL_KEYS` 加 `xlchEnabled`、
+`NUMBER_SUFFIX` 加 `xlchEntryMultiplier`；规则表单不加 variant（探针计数保持不变）。
 
 **TDD/验证**：`pnpm verify:admin && pnpm verify:admin-mahjong-rules`。
 
@@ -283,13 +308,17 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 4. `join(code,userId,gameType,variant?)` 相等校验（占座前）。
 5. `toRoomInfo` 仅麻将输出 variant。
 
-**TDD**：写空串/读归一/坏值 null；ddz 房无 variant 键集不变；xlch 房错变体 12012；占座未发生。
+**TDD**：写空串/读归一/坏值 null；**房间 Hash 恒 9 字段**（ddz 房也写 `variant:''`）；
+`RoomInfo` 对非麻将保持旧键集；xlch 房错变体 12012、占座未发生。
+点名更新 `rooms-meta.test.ts:34-43,141` 的 8 字段精确断言。
 
 **Commit**：`feat(room): 房间 meta variant 与入座校验`
 
 ### T14 match：队列键/票/维度
 
-**Files**：`packages/room-service/src/match/match.service.ts`、测试。
+**Files**：`packages/room-service/src/match/match.service.ts`、
+`packages/room-service/src/gateway/message.router.ts`（`sameDimensions`/`otherModes`/换队日志）、
+`packages/room-service/src/metrics/room.metrics.ts`、测试（`match.service.test.ts`、`room-metrics.test.ts`）。
 
 **步骤**：
 
@@ -297,26 +326,33 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 2. `parseMatchQueueKey` 6→5→3；`ParsedQueueKey.variant?`；5 段 mahjong = xzdd。
 3. `MatchTicket`/`match:meta` variant（仅 xlch 写）。
 4. `sameDimensions`/换队日志/`otherModes`/`addToQueue`/`createGameRoom`/metrics 全带 variant。
+5. `match_queue_length` 标签加 `variant`（非 xlch 写 `''`）；同步 `room-metrics.test.ts`
+   的 `labeledValue` 精确断言与 `QueueDepthBucket`/`publishedQueueDepths` 聚合键。
 
 **TDD**：xzdd 5 段不变；xlch 6 段；旧票解析；混合队列不串；ddz/pdk meta 精确 set 不变；
-`match_queue_length` 标签。
+`match_queue_length` 标签；变体切换换队。
 
 **Commit**：`feat(match): 麻将血流独立队列与旧键兼容`
 
 ### T15 message.router：匹配/关闸/门槛/超时
 
-**Files**：`packages/room-service/src/gateway/message.router.ts`、测试。
+**Files**：`packages/room-service/src/gateway/message.router.ts`、
+`packages/room-service/src/match/match.service.ts`（`processQueue`/`failExpired`/
+`addToQueue`/`createGameRoom`）、测试。
 
 **步骤**：
 
 1. 解析 variant（缺省 xzdd；非麻将带 variant 10001）。
-2. xlch 关闸 ⇒ 12012，不入队。
+2. xlch 关闸 ⇒ 12012，**判定位置在玩法/人数/场次/门槛校验之中、`pendingQueueSwitch` 撤票之前**
+   （防 P1-9 丢队）。
 3. 入场门槛用 `entryMultiplier(gameType, variant)`。
 4. 维度/换队/探测/`otherModes` 带 variant。
-5. `processQueue`：**先跑 failExpired/超时**，再跳过 xlch 桶；关闸存量票 12007。
+5. `processQueue`：**先跑前置筛选与 `failExpired`（30s 补位窗口语义），再跳过 xlch 桶**；
+   关闸存量票按既有超时路径收到 12007。skip 分支不得放在扫描入口。
 
-**TDD**：关闸新匹配 12012；关闸存量票仍按总等待 12007；xlch 门槛 = base × xlch 倍率；
-变体切换正确换队；已在队同维度 12009。
+**TDD**：关闸新匹配 12012；关闸存量票按 `failExpired` 的 30s 窗口 12007（不是 60s）；
+xlch 门槛 = base × xlch 倍率；变体切换正确换队；已在队同维度 12009；
+**xzdd 在队 + 请求 xlch + 关闸 ⇒ 12012 且旧票仍在**。
 
 **Commit**：`feat(match): 血流匹配入口与关闸时序`
 
@@ -326,12 +362,14 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 
 **步骤**：
 
-1. `handleJoin` variant 相等校验（登记/清票前）。
+1. `handleJoin` variant 相等校验（登记/清票前）；**xlch + 关闸 + `room.status==='waiting'` ⇒ 12012**
+   （进行中的 playing 房不拦）。
 2. `room.matched` 三处带 variant：`rooms.start.announce`、`ws.gateway` match:events、连接补推。
 3. `onRoomStateChanged` / `room.state_update` 两处 meta 带 variant。
+4. `game.finished` 的麻将分支组装（`ws.gateway.ts:1068-1079`）带 `variant`。
 
-**TDD**：WS join 缺/错 variant 12012 且不占座；三个 matched 生产者的 payload 有 variant；
-state_update 有 variant。
+**TDD**：WS join 缺/错 variant 12012 且不占座；关闸 waiting 房 12012、playing 房放行；
+三个 matched 生产者的 payload 有 variant；state_update 有 variant；game.finished 有 variant。
 
 **Commit**：`feat(room): WS 入座与 room.matched 携带 variant`
 
@@ -365,44 +403,58 @@ state_update 有 variant。
 **Files**：`packages/room-service/src/currency/robot-funding.ts`、调用点、测试。
 
 **步骤**：`ensureBots(botIds, gameType, variant?)`、`afterSettle(..., variant?)`、
-`computeTop(..., variant?)` 用 `entryMultiplier(gameType, variant)`；`fillBots`/`SettleService.finalize` 传 variant。
+`computeTop(..., variant?)` 用 `entryMultiplier(gameType, variant)`；`fillBots`/`SettleService.finalize` 传 variant；
+`SettleOutboxEntry` 增加 `variant?`（sweeper 晚到重放没有房间可读，必须从条目取）。
+**有值才传第三个参数**（obj spread），或同步更新既有精确调用断言：
+`rooms.start.test.ts:674`、`currency/settle-failure.test.ts:216`、`currency/settle-outbox.test.ts:128`。
 
-**TDD**：xlch 机器人 top = maxBase × xlch 倍率；afterSettle 同倍率；ddz/pdk 不变。
+**TDD**：xlch 机器人 top = maxBase × xlch 倍率；afterSettle 同倍率（含 outbox 重放）；
+ddz/pdk 调用形状不变；既有精确调用断言绿。
 
 **Commit**：`feat(currency): 机器人水位按变体倍率`
 
 ### T20 截断明细 `writtenOff`
 
-**Files**：`packages/room-service/src/currency/settle.service.ts`、`packages/protocol/src/messages.ts`、测试。
+**Files**：`packages/room-service/src/currency/settle.service.ts`、
+`packages/room-service/src/gateway/ws.gateway.ts`（`bindBroadcast`）、
+`packages/protocol/src/messages.ts`、`packages/room-service/test/currency/helpers.ts`、测试。
 
 **步骤**：
 
 1. `computeMahjongSettlement`：`pay()`/burn 截断累计 `writtenOffBySeat`（同座同 reason 合并）。
-2. `SettleComputation.writtenOff`；`SettleOutboxEntry.writtenOff?`。
-3. `SettleBroadcastFn` 增参；`bindBroadcast` 写入 `game.balances.writtenOff`。
-4. 旧 outbox 条目按空数组。
-5. ddz/pdk 空数组。
+2. `SettleComputation.writtenOff`；`SettleOutboxEntry.writtenOff?` + `variant?`。
+3. `SettleBroadcastFn` 增参；`ws.gateway.ts:382-387` 的 `bindBroadcast` 写入
+   `game.balances.writtenOff`；测试 helper 的 4 参捕获回调同步。
+4. 旧 outbox 条目按空数组；ddz/pdk 空数组。
+5. **规则级 `MahjongSettlementResult.writtenOff` 保持空**；实时明细只来自 balances，
+   客户端只显示一处。
 
 **TDD**：构造余额不足的 hu/gang/chajiao/burn 事件 → 明细座位/金额/原因精确；
-outbox 重放；全零局空；xzdd 正常局空。
+outbox 重放；全零局空；xzdd 正常局空；广播 helper 捕获第五参。
 
 **Commit**：`feat(currency): 结算截断明细随 game.balances 下发`
 
 ### T21 记录写入与迁移
 
-**Files**：`packages/user-service/src/migrations/<new>-MahjongVariantHuHistory.ts`、
-`packages/user-service/src/rpc/record.rpc.controller.ts`、`packages/protocol/src/rpc.ts`、测试。
+**Files**：`packages/room-service/src/gateway/ws.gateway.ts`（`prepareRecord`）、
+`packages/user-service/src/migrations/<new>-MahjongVariantHuHistory.ts`、
+`packages/user-service/src/rpc/record.rpc.controller.ts`、`packages/protocol/src/rpc.ts`、测试
+（room-service 记录组装 + user-service persist）。
 
 **步骤**：
 
-1. 迁移：`game_records_mahjong.variant VARCHAR(8) NULL`、
+1. **发送侧（B-1，必做）**：`prepareRecord` 的麻将分支把信封 `variant` → 请求顶层、
+   `seats[].huHistory` → 座位；room-service 用 mock `RecordClient` 抓请求断言两字段。
+2. 迁移：`game_records_mahjong.variant VARCHAR(8) NULL`、
    `game_record_players_mahjong.hu_history JSON NULL`；down 删除。
-2. `RecordWriteRequest` 接收 variant/huHistory（T1 已加）。
-3. `persistMahjong`：variant 真源 `result.variant ?? req.variant ?? 'xzdd'`；
-   `hu_history` JSON；`hu`/`fan`/`multiplier` 最后一条；`won` = winnerSeats；`is_out` 保留。
-4. `invalidMahjongReason` 如需同步。
+3. `RecordWriteRequest` 接收 variant/huHistory（T1 已加）。
+4. `persistMahjong`：variant 真源 `result.variant ?? req.variant ?? 'xzdd'`；
+   `hu_history` JSON；`fan`/`multiplier` 取最后一条（**表里没有 `hu` 列**，不要找）；
+   `won` = winnerSeats；`is_out` 保留。
+5. `invalidMahjongReason` 如需同步。
 
-**TDD**：xlch 记录 variant/won/huHistory；xzdd 记录不变；迁移 up/down；幂等键不变。
+**TDD**：xlch 记录 variant/won/huHistory（发送侧 + 持久化两侧都断言）；xzdd 记录不变；
+迁移 up/down；幂等键不变。
 
 **Commit**：`feat(user): 麻将记录 variant 与多胡快照`
 
@@ -411,7 +463,7 @@ outbox 重放；全零局空；xzdd 正常局空。
 **Files**：`packages/user-service/src/records/records.service.ts`、`packages/protocol/src/mahjong/types.ts`、测试。
 
 **步骤**：页面 SQL 选 `r.variant`；座位 SQL 选 `p.won`/`p.hu_history`；
-DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
+DTO 映射 `variant`/`won`（T1 的可选字段在此必出）/`huHistory`（或 huCount）；旧行 null 兼容。
 
 **TDD**：xlch 记录读取 variant/won/多胡；旧行 null ⇒ xzdd/单胡；分页不变。
 
@@ -444,7 +496,8 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 **步骤**：`GameMode.variant?`；麻将两条；`modeKeyOf`/`GameModeKey`/`findModeByKey`；
 `buildMahjongRuleSummary(rules?, variant?)` 只替换流程段；修血战矛盾句。
 
-**TDD**：卡片键唯一；xlch 卡片文案含血流关键词；动态番表段保留。
+**TDD**：卡片键唯一；xlch 卡片文案含血流关键词；`buildMahjongRuleSummary(rules, variant)`
+纯函数测试保留动态番表段。**lobby 的真接线在 T27**，本任务不靠 `GAME_MODES` 数据假绿。
 
 **Commit**：`feat(client): 麻将双卡与按变体规则文案`
 
@@ -466,9 +519,12 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 **Files**：`apps/client/src/pages/lobby/lobby.vue`、测试。
 
 **步骤**：`modeKeyOf` 渲染/`:key`/选中；`selectMode`/`openRule` 复合键；xlch 门控；
-规则弹层按 variant；好友房列表按 activeVariant 过滤 + 标签。
+规则弹层按 variant（**这里接 `buildMahjongRuleSummary(store.mahjongRules, variant)`**，
+保留动态番表段）；好友房列表按 activeVariant 过滤 + 标签。
+同步既有断言：`lobby-modes.test.ts:242-245` 的 `setActiveMode` 调用、`lobby.vue:986` 的选中态。
 
-**TDD**：两张卡；xlch 关闸隐藏；选中态唯一；规则文案正确；列表变体标签。
+**TDD**：两张卡；xlch 关闸隐藏；选中态唯一；规则文案正确且保留动态番表；列表变体标签；
+既有 `setActiveMode` 断言更新。
 
 **Commit**：`feat(client): 大厅血流入口`
 
@@ -499,8 +555,10 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 
 **Files**：`apps/client/src/components/table/mahjong/{MahjongBoard,MahjongSeatChip,MahjongHuBanner,MahjongActionBar}.vue`、测试。
 
-**步骤**：胡次数徽标；hued 手牌单次渲染；lastDrawTile 高亮/唯一可点；claim 只胡/过；
-杠只留弯杠；banner 按每座计数去重；xlch 结束文案；xzdd 文案不变。
+**步骤**：胡次数徽标（`huInfos` 按座位计数）；hued 手牌单次渲染；lastDrawTile 高亮/唯一可点；
+claim 只胡/过；杠只留弯杠；banner 按每座计数去重；xlch 结束文案；xzdd 文案不变。
+**点名** `MahjongBoard.vue:802/822` 的 `huInfos.find(seat)`：改为取**最后一条** + 该座计数，
+否则多胡座位芯片显示第一胡的番/牌。
 
 **TDD**：组件测试覆盖多胡计数、lastDraw 可点/不可点、hued claim、结束文案。
 
@@ -508,10 +566,13 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 
 ### T31 结算：多胡/输赢语义/截断明细
 
-**Files**：`apps/client/src/components/MahjongSettlement.vue`、`stores/game.ts`、测试。
+**Files**：`apps/client/src/components/MahjongSettlement.vue`、`stores/game.ts`、
+`apps/client/src/composables/useTableSound.ts`、测试。
 
-**步骤**：variant 文案；多胡逐条；行高亮 winnerSeats、标题/音效按净分；
-`game.balances.writtenOff` 合并进事件明细；`settlementWrittenOff` 清理时机。
+**步骤**：variant 文案；多胡逐条；行高亮 winnerSeats、标题/音效按净分
+（音效落点 `useTableSound.ts:275-282`，不能只看 winnerSeats）；
+`game.balances.writtenOff` 合并进事件明细（规则级 `settlement.writtenOff` 保持空、只显示一处）；
+`settlementWrittenOff` 清理时机。
 
 **TDD**：一人多胡显示；胡过但净负的输赢语义；writtenOff 到达后显示精确提示；
 旧服务端无 writtenOff 不报错。
@@ -540,8 +601,9 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 
 **Files**：`tools/conformance/src/lib/mahjong-driver.ts`、测试。
 
-**步骤**：`startMahjongRoom` 加 `options.variant`；出牌优先级缺门 >（xlch hued 的 lastDraw）> hand[0]；
-测试。
+**步骤**：`startMahjongRoom` 加 `options.variant`；`room.join` 与 `reconnectMahjongSeat`
+也必须带 variant（否则 slice-38 第一步 12012）；好友房路径补 REST create/join + WS join
+的显式序列；出牌优先级缺门 >（xlch hued 的 lastDraw）> hand[0]；测试。
 
 **Commit**：`test(conformance): 麻将驱动支持血流变体与摸牌`
 
@@ -550,8 +612,10 @@ DTO 映射 `variant`/`won`/`huHistory`（或 huCount）；旧行 null 兼容。
 **Files**：`tools/conformance/src/slices/slice-38-mahjong-xlch.ts`、`run.ts`、`package.json` script、测试。
 
 **步骤**（按 spec §4.9.2）：
-1. 保存/还原整份麻将配置（13 键 + levels）。
-2. 好友房 xlch：首胡后继续、hued 打出摸牌、墙空终局、winnerSeats/零和。
+1. 保存/还原整份麻将配置（13 键 + levels）；**继承 slice-36 的临时关闭
+   `risk.predicate.sameIp/sameDevice` 纪律**（4 人同机匹配不关谓词凑不齐）。
+2. 好友房 xlch：REST create/join + WS join（带 variant）→ 首胡后继续、hued 打出摸牌、
+   墙空终局、winnerSeats/零和。
 3. 免费匹配：xlch 与 xzdd 队列隔离；WS join variant；关闸 12012/存量 12007。
 4. 金币场：门槛/机器人水位；构造截断断言 `game.balances.writtenOff`。
 5. 记录：variant/won/huHistory。
@@ -585,6 +649,10 @@ node scripts/browser-e2e.mjs       # 需要时
 ### T38 回滚演练 + 交接
 
 - 关闸 `xlchEnabled=false` → 清 `match:queue:*:mahjong:xlch:*` 与票 → 回滚镜像 → 确认无孤儿票。
+- **D13 上线前置**：打开 `game.mahjong.freeBotFillEnabled`/`goldBotFillEnabled`（两变体同时生效），
+  否则 xlch 匹配大概率凑不齐；写进交接与上线清单。
+- 确认 `2026-10-29-mahjong-xlch-and-rule-switches-design.md` 顶部已有「S2 已被取代」注记
+  （本会话已加，T0 复核即可）。
 - 写 `docs/superpowers/plans/2026-11-25-mahjong-xlch-parallel-handoff.md`；
   偏差台账登记：xzdd 多响历史行为、截断明细不入历史、补位共用、`nonFlowerPig` 修正。
 - 更新 spec §9 的最终验证记录。
@@ -595,5 +663,39 @@ node scripts/browser-e2e.mjs       # 需要时
 
 ## 计划审查记录
 
-待独立 reviewer 审查后追加（重点：缺失 import/未定义标识符、假时钟/初始化顺序、
-测试假绿、与既有夹具冲突、源码闸自匹配、回归面遗漏）。
+### 第 1 轮（2026-11-25，独立 reviewer，T0–T38）
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| **B-1** | `prepareRecord` 没有任务承接，记录链 variant/huHistory 永远 undefined（user-service 单测假绿） | T21 增加 `ws.gateway.ts` 发送侧步骤 + mock RecordClient 断言；Files 同步 |
+| **B-2** | 逐任务 `pnpm -C <包> test` 读旧 `dist`（protocol/shared），红绿不可判 | Global Constraints 增「上游 build」命令与 turbo `--filter` 说明 |
+| H-1 | 协议缺 `room.join.variant` 与三处内联校验 | T1 增加 `room.join`、`isMahjongVariant`、`validate.ts` 三处正/负用例；`won?` 改可选 |
+| H-2 | T14/T15 Files 交叉错位；`processQueue` 无落点；30s/60s 谓词未定 | T14 加 router/metrics；T15 加 match.service；明确 `failExpired` 30s 语义与 skip 位置 |
+| H-3 | `match_queue_length` 加 variant 会打红既有精确 label 断言 | T14 Files 加 metrics/测试；非 xlch 写 `''`，同步 `labeledValue`/聚合键 |
+| H-4 | WS `room.join` 缺关闸执法点 | T16 增：xlch+关闸+waiting ⇒ 12012；playing 放行；测试 |
+| H-5 | T13 的 8 字段 TDD 与 9 字段步骤矛盾 | T13 TDD 改为 Hash 9 字段且 `variant===''`，RoomInfo 旧键；点名 `rooms-meta.test.ts` |
+| H-6 | T15 关闸判定位置未定，可能 P1-9 丢队 | T15 明文判定在 `pendingQueueSwitch` 撤票前，并加「旧票仍在」用例 |
+| L-1 | T3 Files 缺 `actions.ts`（clone/finish 所在） | T3 Files 已补 |
+| L-2 | T7 未明写 `settleMahjong` 返回 variant | T7 步骤 5 已补 |
+| L-3 | 记录表没有 `hu` 列 | T21 改为只写 `fan`/`multiplier` 最后一条 |
+| L-4 | 音效落点不在 T31 Files | T31 Files 加 `useTableSound.ts` |
+| L-5 | `MahjongBoard.find(seat)` 多胡显示第一胡 | T30 点名 802/822，改最后一条 + 计数 |
+| L-6 | driver `room.join`/reconnect 未带 variant | T34 已补 |
+| L-7 | `game.finished.variant` 无生产点 | T16 步骤 4 已补 |
+| L-8 | `verify:admin` 计数远不止四处 | T12 改为至少 8 处 + `BOOL_KEYS`/`NUMBER_SUFFIX` |
+| L-9 | config-service 113 键计数在三个测试 | T11 点名三处 |
+| L-10 | `config-cache.stub.ts` 未列；xzdd 路径无条件读新 getter 会 TypeError | T11 已补；只在 xlch 短路读取 |
+| L-11 | `ensureBots/afterSettle` 第三参打红既有精确断言 | T19 用「有值才传」或同步三处断言 |
+| L-12 | `SettleBroadcastFn` 第五参影响测试 helper | T20 Files/步骤已补 helper 与 bindBroadcast |
+| L-13 | spec §4.6 残留「种子默认 20」 | 已改 spec 为 10（本会话） |
+| L-14 | D13 补位前置未进计划 | T38 上线清单已补 |
+| L-15 | slice-38 好友房无驱动支持；slice-36 风险谓词纪律未继承 | T34/T35 已补 |
+| L-16 | `isMahjongVariant` 非抛谓词未定义 | T1 已补 |
+| L-17 | `won: boolean` 必填会让 S1 的 user-service 编译失败 | spec/T1 改为 `won?: boolean`，T22 输出 |
+| L-18 | T25 动态 summary 真接线在 lobby，纯数据测试假绿 | T25 只测纯函数；T27 接 lobby 并断言 |
+| L-19 | v0.2 spec 状态注记无任务 | 本会话已加；T0/T38 复核 |
+| L-20 | 既有 lobby 断言随复合键变动 | T27 点名 `lobby-modes.test.ts:242-245`、`lobby.vue:986` |
+| L-21 | outbox 条目无 variant，sweeper 晚到按 xzdd 补水 | T19 增 `SettleOutboxEntry.variant?`；T20 同步 |
+| L-22 | 两处 `writtenOff` 同名不同源 | T1/T20/T31 明确规则级保持空、实时只来自 balances、只显示一处 |
+
+**结论**：2 阻断 + 6 高已全部在计划中处置；可进入实现（S1 起），每完成一个任务按 TDD 跑红绿并提交。

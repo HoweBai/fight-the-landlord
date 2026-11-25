@@ -128,7 +128,7 @@ export function parseMahjongVariant(value: unknown, path: string): MahjongVarian
 - `MahjongSettlementResult` 增加 `variant?: MahjongVariant`（旧服务端缺省 ⇒ xzdd）。
 - `MahjongRecordEnvelope` 增加 `variant?: MahjongVariant`。
 - `MahjongRecordView` 增加 `variant?: MahjongVariant`（旧记录 null）、
-  `seats[].won: boolean`、`seats[].huHistory?: MahjongHuInfo[]`（或 `huCount`）。
+  `seats[].won?: boolean`（可选：S1 先不强制，S2 输出）、`seats[].huHistory?: MahjongHuInfo[]`（或 `huCount`）。
 - `MahjongRobotFeatures` 增加 `variant?: MahjongVariant`（机器人决策只需它；无新泄漏）。
 
 `mahjong/rules.ts`：**零改动**（变体不进规则）。`parseMahjongRules` 仍只认原 17 键。
@@ -432,7 +432,7 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 - `config-cache.service.ts`：
   - `mahjongXlchEnabled(): boolean`（默认 false）；
   - `mahjongXlchEntryMultiplier(): number`（缺键回落 `game.mahjong.entryMultiplier` → 10；
-    种子键默认 **20**）；
+    种子键默认 **10**）；
   - `entryMultiplier(gameType, variant?)`：mahjong+xlch 读新键；其余不变。
 - 机器人水位（H-4）：
   - `RobotFunding.ensureBots(botIds, gameType, variant?)` 与 `computeTop` 用
