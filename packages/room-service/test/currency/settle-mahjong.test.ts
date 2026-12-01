@@ -6,8 +6,12 @@
  * 所有期望值手算（不重引入被测公式）。
  */
 import { describe, expect, it } from 'vitest';
-import type { MahjongScoreEvent, MahjongSettlementResult } from '@fight-the-landlord/protocol';
-import { computeMahjongSettlement } from '../../src/currency/settle.service';
+import type {
+  MahjongScoreEvent,
+  MahjongSettlementResult,
+  PdkSettlementResult,
+} from '@fight-the-landlord/protocol';
+import { computeMahjongSettlement, computeSettlement } from '../../src/currency/settle.service';
 
 const SEATS = [
   { seat: 0, ownerId: 'alice', ownerType: 'user' as const },
@@ -209,5 +213,143 @@ describe('computeMahjongSettlement：逐事件截断', () => {
     expect(() => run({ events: [], scoreChanges: [], burn: [], chajiao: [], huazhuSeats: [] })).toThrow(
       /scoreChanges length/,
     );
+  });
+});
+
+/* ─────────────── D12b（血流成河）：截断明细 writtenOff ───────────────
+ * 逐笔截断处累计 `{seat, amount, reason}`；同座同 reason 合并；ddz/pdk 恒空。
+ * 明细**不影响**资金算法（零和断言逐字保留）。
+ */
+describe('computeMahjongSettlement：截断明细 writtenOff（D12b）', () => {
+  it('余额充足 ⇒ 空数组（正常局无明细）', () => {
+    expect(run().writtenOff).toEqual([]);
+  });
+
+  it('逐笔截断精确落到 (seat, amount, reason)：gang/hu/chajiao/burn 全覆盖', () => {
+    // bob 只有 1（杠应付 2 ⇒ 少 1）；alice 0，先收杠分 3、胡应付 4 ⇒ 少 1；
+    // dave 4（杠 2 + 查叫 3 只剩 2 ⇒ 少 1）；事件后余额 0 ⇒ 48 花猪 burn 全数截断。
+    // 同座 dave 两种 reason ⇒ 各一条（不合并跨 reason）。
+    const out = run({}, { alice: 0, bob: 1, carol: 100, dave: 4 });
+    expect(out.writtenOff).toEqual([
+      { seat: 0, amount: 1, reason: 'insufficientBalance' },
+      { seat: 1, amount: 1, reason: 'insufficientBalance' },
+      { seat: 3, amount: 1, reason: 'insufficientBalance' },
+      { seat: 3, amount: 48, reason: 'flowerPigBurn' },
+    ]);
+    // 明细纯观测：资金结果与既有用例逐字一致（零和不被明细动摇）。
+    expect(out.entries.reduce((a, e) => a + e.delta, 0) + out.rakeTotal + out.burnPenalty).toBe(0);
+  });
+
+  it('同座同 reason 跨事件合并成一条（长局不产生上百条）', () => {
+    const events: MahjongScoreEvent[] = [
+      { kind: 'transfer', seq: 1, ref: 1, fromSeat: 1, toSeat: 0, amount: 2, reason: 'gangShoot' },
+      { kind: 'transfer', seq: 2, ref: 2, fromSeat: 1, toSeat: 0, amount: 3, reason: 'gangShoot' },
+    ];
+    const out = run(
+      {
+        winnerSeats: [0],
+        scoreChanges: [
+          { seat: 0, delta: 5 },
+          { seat: 1, delta: -5 },
+          { seat: 2, delta: 0 },
+          { seat: 3, delta: 0 },
+        ],
+        events,
+        burn: [],
+        chajiao: [],
+        huazhuSeats: [],
+        endReason: 'threeWinners',
+      },
+      { alice: 100, bob: 1, carol: 100, dave: 100 },
+    );
+    // bob 只有 1：第一笔付 1 少 1、第二笔付 0 少 3 ⇒ 合并为一条 4。
+    expect(out.writtenOff).toEqual([{ seat: 1, amount: 4, reason: 'insufficientBalance' }]);
+    expect(out.deltas).toEqual([
+      { seat: 0, delta: 1 },
+      { seat: 1, delta: -1 },
+      { seat: 2, delta: 0 },
+      { seat: 3, delta: 0 },
+    ]);
+  });
+
+  it('全零局（无事件/无 burn）⇒ 明细空', () => {
+    const out = run({
+      winnerSeats: [],
+      scoreChanges: [
+        { seat: 0, delta: 0 },
+        { seat: 1, delta: 0 },
+        { seat: 2, delta: 0 },
+        { seat: 3, delta: 0 },
+      ],
+      events: [],
+      burn: [],
+      chajiao: [],
+      huazhuSeats: [],
+      endReason: 'wallEmpty',
+    });
+    expect(out.deltas.every((d) => d.delta === 0)).toBe(true);
+    expect(out.writtenOff).toEqual([]);
+  });
+
+  it('ddz/pdk ⇒ writtenOff 恒空数组（明细只来自麻将逐笔截断）', () => {
+    const seats = [0, 1, 2].map((seat) => ({
+      seat,
+      ownerId: `u${seat}`,
+      ownerType: 'user' as const,
+    }));
+    const zeroBalances = new Map(seats.map((s) => [s.ownerId, 0]));
+    const ddz = computeSettlement({
+      roomCode: 'R1',
+      version: 1,
+      round: 1,
+      gameType: 'doudizhu',
+      result: {
+        roomCode: 'R1',
+        baseScore: 15,
+        winner: 'landlord',
+        landlordSeat: 0,
+        farmerSeats: [1, 2],
+        multiplier: 2,
+        spring: 'none',
+        landlordScoreChange: 30,
+        farmerScoreChange: -15,
+      },
+      seats,
+      balances: zeroBalances,
+      rakePercent: 0,
+    });
+    expect(ddz.writtenOff).toEqual([]);
+    // 截断确实发生（pool=0）但明细恒空 —— ddz 的语义是净额 pool 分摊，不是逐笔扣款。
+    expect(ddz.deltas.every((d) => d.delta === 0)).toBe(true);
+
+    const pdkResult: PdkSettlementResult = {
+      roomCode: 'R1',
+      gameType: 'paodekuai',
+      playerCount: 3,
+      baseScore: 1,
+      winnerSeats: [0],
+      scoreChanges: [
+        { seat: 0, delta: 2 },
+        { seat: 1, delta: -1 },
+        { seat: 2, delta: -1 },
+      ],
+      remaining: [0, 2, 3],
+      multiplier: 1,
+      bombCount: 0,
+      guan: false,
+      spring: false,
+      baobenSeats: [],
+    };
+    const pdk = computeSettlement({
+      roomCode: 'R1',
+      version: 1,
+      round: 1,
+      gameType: 'paodekuai',
+      result: pdkResult,
+      seats,
+      balances: zeroBalances,
+      rakePercent: 0,
+    });
+    expect(pdk.writtenOff).toEqual([]);
   });
 });

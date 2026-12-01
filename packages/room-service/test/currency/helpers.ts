@@ -110,6 +110,12 @@ export interface SettleHarness {
     balances: Array<{ seat: number; balance: number }>;
     gameType?: string;
     playerCount?: number;
+    /** D12b：截断明细（麻将金币局余额不足时为非空；其余玩法/旧路径缺省）。 */
+    writtenOff?: Array<{
+      seat: number;
+      amount: number;
+      reason: 'insufficientBalance' | 'flowerPigBurn';
+    }>;
   }>;
 }
 
@@ -128,12 +134,13 @@ export function makeHarness(): SettleHarness {
     robotHook as unknown as SettleRobotHook,
   );
   const broadcasts: SettleHarness['broadcasts'] = [];
-  svc.bindBroadcast((roomCode, version, balances, meta) =>
+  svc.bindBroadcast((roomCode, version, balances, meta, writtenOff) =>
     broadcasts.push({
       roomCode,
       version,
       balances,
       ...(meta === undefined ? {} : { gameType: meta.gameType, playerCount: meta.playerCount }),
+      ...(writtenOff === undefined ? {} : { writtenOff }),
     }),
   );
   return { svc, redis, currency, record, recordOutbox, robotHook, configCache, broadcasts };

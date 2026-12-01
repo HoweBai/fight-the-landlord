@@ -2972,6 +2972,38 @@ describe('② T5：结算挂点（finalizeRoomEnd）+ game.balances 广播绑定
       },
     });
   });
+
+  it('D12b：bindBroadcast 第 5 参 writtenOff ⇒ 原样进载荷；缺省 ⇒ 不带键（旧形状）', () => {
+    const settle = { settle: vi.fn().mockResolvedValue(undefined), bindBroadcast: vi.fn() };
+    const ctx = makeGateway({ settle });
+
+    const bound = settle.bindBroadcast.mock.calls[0]![0] as (
+      roomCode: string,
+      version: number,
+      balances: Array<{ seat: number; balance: number }>,
+      meta?: { gameType: string; playerCount: number },
+      writtenOff?: Array<{ seat: number; amount: number; reason: string }>,
+    ) => void;
+
+    bound('ROOM1', 21, [{ seat: 0, balance: 5 }], { gameType: 'mahjong', playerCount: 4 }, [
+      { seat: 3, amount: 48, reason: 'flowerPigBurn' },
+    ]);
+    expect(ctx.serverEmit).toHaveBeenLastCalledWith('game.balances', {
+      version: 21,
+      payload: {
+        balances: [{ seat: 0, balance: 5 }],
+        gameType: 'mahjong',
+        playerCount: 4,
+        writtenOff: [{ seat: 3, amount: 48, reason: 'flowerPigBurn' }],
+      },
+    });
+
+    bound('ROOM1', 22, [{ seat: 0, balance: 5 }]);
+    expect(ctx.serverEmit).toHaveBeenLastCalledWith('game.balances', {
+      version: 22,
+      payload: { balances: [{ seat: 0, balance: 5 }] },
+    });
+  });
 });
 
 

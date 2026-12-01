@@ -221,6 +221,61 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
     );
   });
 
+  /* ───────────── D12b：截断明细随 outbox 条目重放（旧条目空）───────────── */
+  it('D12b：条目带 writtenOff ⇒ 重放广播原样带上（明细不可重算，只能随条目走）', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+        writtenOff: [{ seat: 2, amount: 2, reason: 'insufficientBalance' }],
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 1030 },
+          { seat: 1, balance: 985 },
+          { seat: 2, balance: 1009 },
+          { seat: 3, balance: 1006 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        writtenOff: [{ seat: 2, amount: 2, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
+  it('D12b：旧条目（缺 writtenOff）⇒ 重放广播不带该键（旧服务端形状）', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        // writtenOff 缺省（D12b 之前的条目）
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.broadcasts).toHaveLength(1);
+    expect('writtenOff' in h.broadcasts[0]!).toBe(false);
+  });
+
   it('replayed 重发同样算送达（replayed 指标；条目清除）', async () => {
     const h = makeHarness();
     await seedSettle(h, settleEntry());

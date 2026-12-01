@@ -383,10 +383,12 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
     // ② T5：`game.balances` 的广播实现挂点在 ws 层（结算例程与 sweeper 共用同一条回调）。
     // 闭包在**调用时**解析 `this.server`（Nest 装配后才赋值）—— 构造期绑定是安全的。
     // 多玩法（Task 2.5）：pdk 条目带 `meta={gameType,playerCount}`（N 座广播）；ddz 旧形状不变。
-    this.settleService.bindBroadcast((roomCode, version, balances, meta) =>
+    // 血流 T20（D12b）：第 5 参 = 截断明细；缺省 ⇒ 载荷不带键（旧客户端/其它玩法形状零变化）。
+    this.settleService.bindBroadcast((roomCode, version, balances, meta, writtenOff) =>
       this.broadcast(roomCode, 'game.balances', version, {
         balances,
         ...(meta === undefined ? {} : { gameType: meta.gameType, playerCount: meta.playerCount }),
+        ...(writtenOff === undefined ? {} : { writtenOff }),
       }),
     );
     this.gameEventsRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');

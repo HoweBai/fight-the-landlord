@@ -595,3 +595,73 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
     expect(entry.variant).toBe('xlch');
   });
 });
+
+/* ───────────── D12b：截断明细 writtenOff 随 game.balances 实时下发 ─────────────
+ * 截断只发生在 settle 的逐笔扣款里（规则分差是未截断的）；`game.balances` 是结算完成后
+ * 唯一玩家可见消息 ⇒ 明细挂在它的第 5 参上。不含明细的旧形状必须**不带键**（旧客户端兼容）。
+ */
+const mjBalancesOf = (over: Record<string, number> = {}) => ({
+  balances: MJ_OWNERS.map((ownerId) => ({
+    ownerId,
+    balance: over[ownerId] ?? 1000,
+    exists: true,
+  })),
+});
+
+describe('D12b：截断明细随 game.balances 实时下发', () => {
+  it('麻将金币局余额不足 ⇒ 广播带第 5 参（座位/金额/原因精确）', async () => {
+    const h = makeHarness();
+    // 机器人座仅 1 分，应付转移 2 ⇒ 少付 1（不欠账）。
+    h.currency.get.mockResolvedValue(mjBalancesOf({ 'bot-int-1': 1 }));
+    h.currency.apply.mockImplementation(
+      async (req: { actionId: string; entries: Array<{ ownerId: string; delta: number }> }) =>
+        applyOk(req.actionId, req.entries, { alice: 1001, 'bot-int-1': 0 }),
+    );
+
+    await h.svc.settle(mjInput());
+
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 1001 },
+          { seat: 1, balance: 0 },
+          { seat: 2, balance: 1000 },
+          { seat: 3, balance: 1000 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        writtenOff: [{ seat: 1, amount: 1, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
+  it('xzdd 正常局（余额足）⇒ 广播不带 writtenOff 键（旧形状零变化）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined }), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.broadcasts).toHaveLength(1);
+    expect('writtenOff' in h.broadcasts[0]!, '余额足 ⇒ 无明细，不得发空键').toBe(false);
+  });
+
+  it('未收尾（入 outbox）⇒ 明细随条目落箱（重放时余额已不可复现）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalancesOf({ 'bot-int-1': 1 }));
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput());
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as {
+      writtenOff?: Array<{ seat: number; amount: number; reason: string }>;
+    };
+    expect(entry.writtenOff).toEqual([{ seat: 1, amount: 1, reason: 'insufficientBalance' }]);
+    expect(h.broadcasts).toEqual([]); // 入箱路径不收尾（无 apply 结果）
+  });
+});

@@ -100,6 +100,20 @@ export interface SettleRobotHook {
   ): Promise<void>;
 }
 
+/**
+ * 截断明细项（血流 T20 / spec §4.5.5 / D12b）：与协议 `messages.ts` 的
+ * `game.balances.payload.writtenOff` 元素**同形**（此处独立声明是为了不动协议出站类型；
+ * 两边由广播测试钉住）。
+ *
+ * ⚠️ 与 `MahjongSettlementResult.writtenOff`（规则级、恒空数组）**不是同一通道** ——
+ * 实时明细只来自 `game.balances`（结算完成后逐笔扣款的真实截断），客户端只显示一处。
+ */
+export interface WrittenOffEntry {
+  seat: number;
+  amount: number;
+  reason: 'insufficientBalance' | 'flowerPigBurn';
+}
+
 /** `game.balances` 广播回调（由 `WsGateway` 在构造期绑定 —— 实现挂点在 ws 层）。 */
 export type SettleBroadcastFn = (
   roomCode: string,
@@ -107,6 +121,11 @@ export type SettleBroadcastFn = (
   balances: Array<{ seat: number; balance: number }>,
   /** 多玩法（Task 2.5）：pdk 才带（斗地主广播形状零变化）。 */
   meta?: { gameType: GameType; playerCount: number },
+  /**
+   * 截断明细（T20 / D12b）：非空才传（空 ⇒ undefined ⇒ 载荷不带键，旧形状零变化）；
+   * outbox 重放路径从条目取。ddz/pdk 恒 undefined。
+   */
+  writtenOff?: WrittenOffEntry[],
 ) => void;
 
 /** 一座的结算身份（ownerId = 人类 `userId` / 机器人**内部** `botId`，绝不写 displayId）。 */
@@ -142,6 +161,11 @@ export interface SettleOutboxEntry {
   rakeTotal: number;
   /** 花猪罚分销毁（麻将）；旧条目缺失 = 0。 */
   burnPenalty?: number;
+  /**
+   * 截断明细（T20 / D12b）：逐笔扣款实际 < 应扣时累计（同座同 reason 合并）。
+   * **旧条目缺失 = 空**；重放路径没有余额可重算 ⇒ 只能从条目取。
+   */
+  writtenOff?: WrittenOffEntry[];
   /** 收尾链（广播各座/机器人钩子）用的座位身份快照。 */
   seats: SettleSeatRef[];
   createdAt: number;
@@ -180,6 +204,11 @@ export interface SettleComputation {
   rakeTotal: number;
   /** 花猪罚分销毁（麻将）。 */
   burnPenalty: number;
+  /**
+   * 截断明细（T20 / D12b）：逐笔扣款实际 < 应扣时累计（座位升序；同座同 reason 合并）。
+   * ddz/pdk 恒空数组（它们走净额 pool，没有逐笔截断点）。**纯观测**：不影响 entries/deltas。
+   */
+  writtenOff: WrittenOffEntry[];
 }
 
 /**
@@ -254,6 +283,10 @@ export function settlementShapeProblem(
  * 顺序：事件按 `seq` 升序；`huazhu burn48` 不产生 payee（只走 `burn` 罚分），
  * 在事件之后按剩余余额截断；抽水对**事件后的正收益**计。
  * `deltas` 是最终钱包变动（含抽水与 burn），`entries` 与之一一对应。
+ *
+ * 截断明细（T20 / D12b）：每个截断点把 `amount - actual` 累计进 `writtenOffBySeat`
+ * （`pay()` ⇒ insufficientBalance；burn ⇒ flowerPigBurn；同座同 reason 合并）。
+ * 纯观测 —— 资金算法逐字不变。
  */
 export function computeMahjongSettlement(input: {
   roomCode: string;
@@ -275,6 +308,21 @@ export function computeMahjongSettlement(input: {
 
   const balanceLeft = new Map<number, number>();
   const deltaBySeat = new Map<number, number>();
+  /** 截断明细累计（D12b）：同座同 reason 合并 —— 长局不产生上百条。 */
+  const writtenOffBySeat = new Map<
+    number,
+    { insufficientBalance: number; flowerPigBurn: number }
+  >();
+  const addWrittenOff = (
+    seat: number,
+    amount: number,
+    reason: WrittenOffEntry['reason'],
+  ): void => {
+    if (amount <= 0) return;
+    const row = writtenOffBySeat.get(seat) ?? { insufficientBalance: 0, flowerPigBurn: 0 };
+    row[reason] += amount;
+    writtenOffBySeat.set(seat, row);
+  };
   for (const s of ordered) {
     const balance = balances.get(s.ownerId) ?? 0;
     if (!Number.isSafeInteger(balance)) {
@@ -294,6 +342,8 @@ export function computeMahjongSettlement(input: {
     const available = balanceLeft.get(from);
     if (available === undefined) throw new Error(`mahjong settlement seat ${from} missing`);
     const actual = Math.min(amount, available);
+    // D12b：截断出现在**任何**实际 < 应扣的逐笔支付上（含 actual=0 的全额截断）。
+    if (actual < amount) addWrittenOff(from, amount - actual, 'insufficientBalance');
     if (actual === 0) return;
     balanceLeft.set(from, available - actual);
     balanceLeft.set(to, (balanceLeft.get(to) ?? 0) + actual);
@@ -399,6 +449,8 @@ export function computeMahjongSettlement(input: {
     }
     const available = balanceLeft.get(b.seat) ?? 0;
     const actual = Math.min(b.amount, available);
+    // D12b：burn 的截断单独一个 reason（花猪罚分烧不到的那部分）。
+    if (actual < b.amount) addWrittenOff(b.seat, b.amount - actual, 'flowerPigBurn');
     if (actual <= 0) continue;
     balanceLeft.set(b.seat, available - actual);
     addDelta(b.seat, -actual);
@@ -421,7 +473,20 @@ export function computeMahjongSettlement(input: {
     .filter((entry) => entry.delta !== 0);
   const actionId =
     round === 2 ? `settle:${roomCode}:${version}:r2` : `settle:${roomCode}:${version}`;
-  return { actionId, entries, deltas, residue: 0, rakeTotal, burnPenalty };
+  // D12b：座位升序 + 座内 reason 顺序固定（insufficientBalance → flowerPigBurn），
+  // 与累计先后无关 ⇒ 同一局无论事件顺序都产出同一份明细。
+  const writtenOff: WrittenOffEntry[] = [];
+  for (const s of ordered) {
+    const row = writtenOffBySeat.get(s.seat);
+    if (!row) continue;
+    if (row.insufficientBalance > 0) {
+      writtenOff.push({ seat: s.seat, amount: row.insufficientBalance, reason: 'insufficientBalance' });
+    }
+    if (row.flowerPigBurn > 0) {
+      writtenOff.push({ seat: s.seat, amount: row.flowerPigBurn, reason: 'flowerPigBurn' });
+    }
+  }
+  return { actionId, entries, deltas, residue: 0, rakeTotal, burnPenalty, writtenOff };
 }
 
 /**
@@ -570,8 +635,8 @@ export function computeSettlement(input: {
 
   const actionId =
     round === 2 ? `settle:${roomCode}:${version}:r2` : `settle:${roomCode}:${version}`;
-  /** 非麻将玩法没有花猪 burn；字段保持存在（下游统一读取）。 */
-  return { actionId, entries, deltas, residue, rakeTotal, burnPenalty: 0 };
+  /** 非麻将玩法没有花猪 burn、也没有逐笔截断点（净额 pool）⇒ 两字段保持存在（下游统一读取）。 */
+  return { actionId, entries, deltas, residue, rakeTotal, burnPenalty: 0, writtenOff: [] };
 }
 
 /** `matched` 齐 playerCount 座（规格 §3；多玩法 Task 2.5：0..playerCount-1）。 */
@@ -849,6 +914,8 @@ export class SettleService {
             residue: computed.residue,
             rakeTotal: computed.rakeTotal,
             ...(computed.burnPenalty > 0 ? { burnPenalty: computed.burnPenalty } : {}),
+            // T20（D12b）：截断明细随条目走（重放没有余额可复现）；空 ⇒ 省略键（旧形状/旧条目同义）。
+            ...(computed.writtenOff.length > 0 ? { writtenOff: computed.writtenOff } : {}),
             createdAt: Date.now(),
             // 多玩法（Task 2.5 / N2）：重发时广播/moneyDelta 都从条目取，不得缺省 3 座。
             gameType,
@@ -1069,7 +1136,15 @@ export class SettleService {
         // 语义（规格 §2.2）：balance = 该座 owner 的**结算时刻**余额 —— replayed 响应的
         // balanceAfter 是**历史快照**，在此语义下就是「结算时刻值」（客户端只做展示）。
         // 多玩法（Task 2.5）：pdk 才带 gameType/playerCount（ddz 广播形状逐字不变）。
-        this.broadcast(roomCode, version, balances, gameMetaOf(gameType, playerCount));
+        // T20（D12b）：截断明细随此消息下发（结算完成后唯一玩家可见消息，时序天然正确）；
+        // 空 ⇒ undefined（载荷不带键 —— ddz/pdk/无截断局形状零变化）。
+        this.broadcast(
+          roomCode,
+          version,
+          balances,
+          gameMetaOf(gameType, playerCount),
+          computed.writtenOff.length > 0 ? computed.writtenOff : undefined,
+        );
       }
     } catch (err) {
       this.logger.error(
@@ -1239,6 +1314,8 @@ export class SettleService {
           residue: 0,
           rakeTotal: 0,
           burnPenalty: entry.burnPenalty ?? 0,
+          // T20（D12b）：重放路径余额不可复现 ⇒ 明细只能从条目取；旧条目缺失 = 空。
+          writtenOff: entry.writtenOff ?? [],
         },
         data,
         preBalances: new Map(),
