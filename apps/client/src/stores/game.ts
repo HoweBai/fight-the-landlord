@@ -507,6 +507,11 @@ export const useGameStore = defineStore('game', {
      *
      * `xzdd` 是**基线变体**：它没有服务端开关（服务端从不下发 `variants.xzdd`），
      * 旧服务端/缺配置下血战卡必须保持可见 —— 恒 `true`（xzdd 行为零变化的客户端侧判据）。
+     *
+     * ⚠️ 它**只**回答「变体开关」，**不**组合 `games.mahjong.enabled` / 场次入口
+     * （那两件是 `gamePlayable('mahjong')` 的事）。卡片可见性必须写成
+     * `gamePlayable('mahjong') && variantEnabled(variant)`（T27），**不得**单独用本函数
+     * 决定入口 —— 否则麻将玩法整体关闸时 xlch 卡仍会渲染。
      */
     variantEnabled: (s) => (variant: MahjongVariant): boolean => {
       if (variant === DEFAULT_MAHJONG_VARIANT) return true;

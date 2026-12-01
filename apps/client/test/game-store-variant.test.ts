@@ -244,6 +244,21 @@ describe('T26：applySnapshot 回写 activeVariant；reset 不清', () => {
     expect(store.activeVariant).toBe('xzdd');
   });
 
+  it('discarded / rollback 快照不改 activeVariant（只有应用成功的快照才回写）', () => {
+    const store = useGameStore();
+    expect(store.applySnapshot(mahjongView({ variant: 'xlch', version: 7 }))).toBe('applied');
+    expect(store.activeVariant).toBe('xlch');
+
+    // 同版本 ⇒ discarded：重复送达的视图（哪怕变体不同）不得改写状态。
+    expect(store.applySnapshot(mahjongView({ variant: 'xzdd', version: 7 }))).toBe('discarded');
+    expect(store.activeVariant).toBe('xlch');
+
+    // 低版本 ⇒ rollback（M08）：回退快照同样不得改写变体（修复只能来自重连后的新快照）。
+    expect(store.applySnapshot(mahjongView({ variant: 'xzdd', version: 6 }))).toBe('rollback');
+    expect(store.activeVariant).toBe('xlch');
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+  });
+
   it('reset() 不清 activeVariant（与 activeMode 同族：跨页载体，不是对局状态）', () => {
     const store = useGameStore();
     store.setActiveMode('mahjong', 'xlch');
