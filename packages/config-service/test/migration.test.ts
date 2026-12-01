@@ -68,6 +68,7 @@ import { PdkRiskConfigSeed1796700000000 } from '../src/migrations/1796700000000-
 import { PdkTwoPlayerSeed1796800000000 } from '../src/migrations/1796800000000-PdkTwoPlayerSeed';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
+import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
 import { RemoveEntryFeePercents1796000000000 } from '../src/migrations/1796000000000-RemoveEntryFeePercents';
 import { CONFIG_CHANGES_INSERT_SQL } from '../src/admin/admin-changes.service';
 import {
@@ -2194,5 +2195,95 @@ describe('代理邀请码必填种子迁移（2026-11-03）', () => {
       }
     }
     expect(hits).toEqual(['config-service/AgentInviteRequired1798700000000']);
+  });
+});
+
+describe('血流成河两键种子迁移（2026-12-01，spec §4.6：`false`/`10` —— 暗上线、门槛与血战一致）', () => {
+  it('up：version=全表 MAX、一条多值 INSERT IGNORE（两键）；空表 ⇒ version 1', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        return [{ maxVersion: 7 }];
+      },
+    } as unknown as QueryRunner;
+    const migration = new MahjongXlchConfig1798800000000();
+    await migration.up(runner);
+
+    expect(statements).toHaveLength(2);
+    expect(statements[0]!.sql).toContain('SELECT MAX(`version`)');
+    expect(statements[1]!.sql).toContain('INSERT IGNORE INTO `platform_config`');
+    expect(statements[1]!.sql).toContain(
+      'VALUES (?, ?, ?, NOW(3), ?), (?, ?, ?, NOW(3), ?)',
+    );
+    expect(statements[1]!.params).toEqual([
+      'game.mahjong.xlchEnabled',
+      JSON.stringify(false),
+      7,
+      'seed',
+      'game.mahjong.xlchEntryMultiplier',
+      JSON.stringify(10),
+      7,
+      'seed',
+    ]);
+
+    // 空表形态：MAX 为 null ⇒ version 1（不写 0）
+    const emptyStatements: Array<{ sql: string; params?: unknown[] }> = [];
+    await migration.up({
+      query: async (sql: string, params?: unknown[]) => {
+        emptyStatements.push({ sql, params });
+        return [{ maxVersion: null }];
+      },
+    } as unknown as QueryRunner);
+    expect(emptyStatements[1]!.params).toEqual([
+      'game.mahjong.xlchEnabled',
+      JSON.stringify(false),
+      1,
+      'seed',
+      'game.mahjong.xlchEntryMultiplier',
+      JSON.stringify(10),
+      1,
+      'seed',
+    ]);
+  });
+
+  it('down：一次 DELETE 精确清掉两键（IN 名单恰两键）', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    await new MahjongXlchConfig1798800000000().down({
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner);
+
+    expect(statements).toEqual([
+      {
+        sql: 'DELETE FROM `platform_config` WHERE `key` IN (?, ?)',
+        params: ['game.mahjong.xlchEnabled', 'game.mahjong.xlchEntryMultiplier'],
+      },
+    ]);
+  });
+
+  it('形状（name/up/down）；迁移号 1798800000000 全仓唯一且晚于 config 既有最大', () => {
+    const migration = new MahjongXlchConfig1798800000000();
+    expect(migration.name).toBe('MahjongXlchConfig1798800000000');
+    expect(typeof migration.up).toBe('function');
+    expect(typeof migration.down).toBe('function');
+
+    const ts = (m: { name: string }) => Number(m.name.match(/\d+$/)?.[0]);
+    expect(ts(migration)).toBeGreaterThan(ts(new AgentInviteRequired1798700000000()));
+
+    const hits: string[] = [];
+    const packagesDir = join(REPO_ROOT, 'packages');
+    for (const pkg of readdirSync(packagesDir)) {
+      const dir = join(packagesDir, pkg, 'src', 'migrations');
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        for (const m of readFileSync(join(dir, file), 'utf-8').matchAll(/export class (\w+)/g)) {
+          if (m[1]!.includes('1798800000000')) hits.push(`${pkg}/${m[1]}`);
+        }
+      }
+    }
+    expect(hits).toEqual(['config-service/MahjongXlchConfig1798800000000']);
   });
 });

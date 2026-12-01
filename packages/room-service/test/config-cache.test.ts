@@ -1451,3 +1451,123 @@ describe('配置平行化（2026-10-24）：按玩法读取与旧键回退', () 
     }
   });
 });
+
+/**
+ * **血流成河 T11**：`mahjongXlchEnabled` / `mahjongXlchEntryMultiplier` 两个 getter
+ * 与 `entryMultiplier(gameType, variant?)` 的变体分流。
+ *
+ * 纪律（与平行化 getter 同款）：
+ *  - `xlchEnabled`：快照 boolean 优先；缺失/非 boolean ⇒ **false**（暗上线方向）；
+ *  - `xlchEntryMultiplier`：快照整数 `1..100` 优先；**缺键** ⇒ 回落 `entryMultiplier('mahjong')`
+ *    （→ 10）；**存在但非法** ⇒ 代码默认 10（按「坏新键不回退其它键」的既有口径）；
+ *  - `entryMultiplier`：仅 `mahjong` + `variant === 'xlch'` 读新键；xzdd（无变体/`'xzdd'`）
+ *    与其它玩法逐字不变。
+ */
+describe('血流成河 T11：xlch getter 与 entryMultiplier 变体分流', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function cacheWith(
+    over: Partial<Record<ConfigKey, unknown>>,
+  ): Promise<ConfigCacheService> {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValue(snapshotWith(over));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
+    return cache;
+  }
+
+  it('空缓存（从未拉到）⇒ 暗上线缺省：enabled=false、倍率=10（经麻将门槛回落）', () => {
+    const { client } = makeClient();
+    const cache = new ConfigCacheService(client);
+    // 不调 onModuleInit：snapshot === null 即「配置中心从未拉到过」
+    expect(cache.mahjongXlchEnabled()).toBe(false);
+    expect(cache.mahjongXlchEntryMultiplier()).toBe(10);
+    cache.onApplicationShutdown();
+  });
+
+  it('两键解析：快照值生效；enabled 非 boolean ⇒ false（不抛）', async () => {
+    const on = await cacheWith({
+      'game.mahjong.xlchEnabled': true,
+      'game.mahjong.xlchEntryMultiplier': 25,
+    });
+    try {
+      expect(on.mahjongXlchEnabled()).toBe(true);
+      expect(on.mahjongXlchEntryMultiplier()).toBe(25);
+    } finally {
+      on.onApplicationShutdown();
+    }
+
+    const bad = await cacheWith({
+      'game.mahjong.xlchEnabled': 'true',
+      'game.mahjong.xlchEntryMultiplier': 25,
+    });
+    try {
+      expect(bad.mahjongXlchEnabled()).toBe(false);
+    } finally {
+      bad.onApplicationShutdown();
+    }
+  });
+
+  it('倍率：缺键 ⇒ 回落 game.mahjong.entryMultiplier（→10）；存在但非法 ⇒ 10，不回退别的键', async () => {
+    const fallback = await cacheWith({ 'game.mahjong.entryMultiplier': 30 });
+    try {
+      expect(fallback.mahjongXlchEntryMultiplier()).toBe(30);
+    } finally {
+      fallback.onApplicationShutdown();
+    }
+
+    const missingAll = await cacheWith({});
+    try {
+      expect(missingAll.mahjongXlchEntryMultiplier()).toBe(10);
+    } finally {
+      missingAll.onApplicationShutdown();
+    }
+
+    for (const stored of [0, 101, 1.5, '25']) {
+      const bad = await cacheWith({
+        'game.mahjong.entryMultiplier': 30,
+        'game.mahjong.xlchEntryMultiplier': stored,
+      });
+      try {
+        expect(
+          bad.mahjongXlchEntryMultiplier(),
+          `xlchEntryMultiplier=${String(stored)} 的读面`,
+        ).toBe(10);
+      } finally {
+        bad.onApplicationShutdown();
+      }
+    }
+
+    // 边界 1 与 100 原样生效（与 protocol parser 同面）
+    for (const stored of [1, 100]) {
+      const edge = await cacheWith({ 'game.mahjong.xlchEntryMultiplier': stored });
+      try {
+        expect(edge.mahjongXlchEntryMultiplier()).toBe(stored);
+      } finally {
+        edge.onApplicationShutdown();
+      }
+    }
+  });
+
+  it('entryMultiplier：仅 mahjong+xlch 读新键；xzdd 与其它玩法逐字不变', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.entryMultiplier': 20,
+      'game.mahjong.xlchEntryMultiplier': 30,
+      'game.doudizhu.entryMultiplier': 40,
+      'game.paodekuai.entryMultiplier': 50,
+    });
+    try {
+      expect(cache.entryMultiplier('mahjong')).toBe(20); // xzdd（无变体）零变化
+      expect(cache.entryMultiplier('mahjong', 'xzdd')).toBe(20);
+      expect(cache.entryMultiplier('mahjong', 'xlch')).toBe(30);
+      expect(cache.entryMultiplier('doudizhu', 'xlch')).toBe(40); // 变体只对麻将生效
+      expect(cache.entryMultiplier('paodekuai', 'xlch')).toBe(50);
+      expect(cache.entryMultiplier('doudizhu')).toBe(40);
+      expect(cache.entryMultiplier('paodekuai')).toBe(50);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+  });
+});

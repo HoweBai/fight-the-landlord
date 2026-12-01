@@ -142,6 +142,9 @@ describe('ConfigRpcController（规格 §2.3 / R220）', () => {
     expect(config['room.friendRoomEnabled']).toEqual({ value: false, version: 1 });
     // 金币场第 14 键：快照里种子值逐字（room-service/currency-service 的 getter 消费面）
     expect(config['currency.entryMultiplier']).toEqual({ value: 10, version: 1 });
+    // 血流成河两键（第 114/115 键）：快照里种子值逐字（room-service 的 getter 消费面）
+    expect(config['game.mahjong.xlchEnabled']).toEqual({ value: false, version: 1 });
+    expect(config['game.mahjong.xlchEntryMultiplier']).toEqual({ value: 10, version: 1 });
     expect(config['game.baseScoreLevels']!.value).toEqual(db.rows.get('game.baseScoreLevels')!.value);
     expect(res.data.version).toBe(9);
   });

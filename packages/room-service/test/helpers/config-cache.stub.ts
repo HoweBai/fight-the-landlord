@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/shared';
-import { supportsPlayerCount, type GameType } from '@fight-the-landlord/protocol';
+import { supportsPlayerCount, type GameType, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { ConfigCacheService, CycleKey } from '../../src/config/config-cache.service';
 import { CYCLE_MS_DEFAULTS } from '../../src/config/config-cache.service';
 
@@ -33,8 +33,13 @@ export interface ConfigCacheStub {
   freeRoomEnabled: ReturnType<typeof vi.fn>;
   /** ② T4：金币场开关（`room.goldRoomEnabled`，种子 true —— 2026-10-04 用户裁决默认开）。 */
   goldRoomEnabled: ReturnType<typeof vi.fn>;
-  /** ② T4：入场门槛倍数（`currency.entryMultiplier`，种子 10）。 */
+  /** ② T4：入场门槛倍数（`currency.entryMultiplier`，种子 10）；`(gameType, variant?)` 仅
+   *  `mahjong` + `'xlch'` 读 `mahjongXlchEntryMultiplier`（血流 T11）。 */
   entryMultiplier: ReturnType<typeof vi.fn>;
+  /** 血流成河 T11：xlch 玩法总闸（种子 false = 暗上线）。 */
+  mahjongXlchEnabled: ReturnType<typeof vi.fn>;
+  /** 血流成河 T11：xlch 门槛倍率（种子 10 = 与血战一致；缺键回落麻将门槛）。 */
+  mahjongXlchEntryMultiplier: ReturnType<typeof vi.fn>;
   /** ② T5：结算抽水比例（`currency.rakePercent`，种子 0 = 零和起点）。 */
   rakePercent: ReturnType<typeof vi.fn>;
   /** 风控 T2：同设备谓词开关（`risk.predicate.sameDevice`，种子 false）。 */
@@ -93,12 +98,18 @@ export function makeConfigCache(
   const paodekuaiNonThreePlayerEnabled = vi.fn(() => false);
   const paodekuaiTwoPlayerEnabled = vi.fn(() => false);
   const doudizhuEnabled = vi.fn(() => true);
+  // 血流 T11：xzdd 路径**只在 `variant === 'xlch'` 时**短路读新 getter，既有开局用例零触碰。
+  const mahjongXlchEntryMultiplier = vi.fn(() => 10);
   return {
     // 测试桩默认「好友房开着」：大多数用例不是在测好友房闸；闸的正反例显式 mockReturnValue。
     friendRoomEnabled: vi.fn(() => true),
     freeRoomEnabled: vi.fn(() => true),
     goldRoomEnabled: vi.fn(() => true),
-    entryMultiplier: vi.fn(() => 10),
+    entryMultiplier: vi.fn((gameType?: GameType, variant?: MahjongVariant) =>
+      gameType === 'mahjong' && variant === 'xlch' ? mahjongXlchEntryMultiplier() : 10,
+    ),
+    mahjongXlchEnabled: vi.fn(() => false),
+    mahjongXlchEntryMultiplier,
     rakePercent: vi.fn(() => 0),
     // 风控 T2：谓词默认**关**（与种子一致）—— 要「开」的用例显式 mockReturnValue(true)。
     riskPredicateSameDevice: vi.fn(() => false),

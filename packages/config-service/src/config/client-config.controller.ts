@@ -89,7 +89,7 @@ function readReliefThreshold(byKey: ConfigByKey): number | null {
  *  - 每次请求都查库（`list()` 不缓存）—— 缓存会把「后台改了要生效」变成「改了要重启」。
  *
  * ⚠️ 缺行的兜底（**只在这里**，RPC 快照不兜）：子集形状恒二十三键、缺行取**与种子一致的默认**
- * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；113 键齐全由迁移
+ * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；115 键齐全由迁移
  * 种子保证，缺行只可能是建库事故 —— 此时「空档位 + 入口按种子」的既有客户端 fail-safe
  * 语义（§2.8）比 500 更稳。值的**合法性**由写入口的 `parseConfigValue` 保证；档位表在读取时
  * 复用同一个 parser 复核（坏值 ⇒ 空表，不 500）。
@@ -222,6 +222,25 @@ export class ClientConfigController {
     const mahjongFriend = readBoolean(byKey, 'game.mahjong.friendRoomEnabled', undefined, false);
     const mahjongEntryMultiplier = readInt(byKey, 'game.mahjong.entryMultiplier', undefined, 10);
     const mahjongRulesView = this.readMahjongRules(byKey);
+    /**
+     * 血流成河两键（T11，spec §4.6 / D14）：客户端经 `games.mahjong.variants.xlch` 消费，
+     * 两键本身**不进** `/api/config` 顶层键集（`CLIENT_CONFIG_KEYS` 不变）。
+     * 缺键兜底与服务端 getter 同口径：enabled 缺 ⇒ false（暗上线）；
+     * 倍率缺键 ⇒ 回落麻将门槛；存在但非法 ⇒ 代码默认 10（不回退别的键）。
+     */
+    const mahjongXlchEnabled = readBoolean(byKey, 'game.mahjong.xlchEnabled', undefined, false);
+    const mahjongXlchRaw = byKey.get('game.mahjong.xlchEntryMultiplier');
+    let mahjongXlchEntryMultiplier = mahjongEntryMultiplier;
+    if (mahjongXlchRaw !== undefined) {
+      try {
+        mahjongXlchEntryMultiplier = parseConfigValue(
+          'game.mahjong.xlchEntryMultiplier',
+          mahjongXlchRaw,
+        ) as number;
+      } catch {
+        mahjongXlchEntryMultiplier = 10;
+      }
+    }
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
@@ -243,6 +262,13 @@ export class ClientConfigController {
         friendRoomEnabled: mahjongFriend,
         entryMultiplier: mahjongEntryMultiplier,
         ...(mahjongRulesView ? { mahjongRules: mahjongRulesView } : {}),
+        // 血流成河（T11）：变体视图只属于麻将；旧服务端不交付 ⇒ 客户端 fail-safe（xlch 卡不渲染）。
+        variants: {
+          xlch: {
+            enabled: mahjongXlchEnabled,
+            entryMultiplier: mahjongXlchEntryMultiplier,
+          },
+        },
       },
       paodekuai: {
         enabled: pdkEnabled,

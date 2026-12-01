@@ -17,7 +17,7 @@ import { FakeAdminDb, makeService, seedDb, startHttpProbe, type HttpProbe } from
  *    **碰不到 handler**（PUT 被拦时值必须原样））；
  *  - `PUT` 非法 ⇒ **400 + 原因**且**不落库**（C5：「400 了却先落库」是最像正确答案的错实现）；
  *  - `PUT` 成功 ⇒ `{saved:true, announced, version}`（announced 如实透传 C12）；
- *  - `GET /api/admin/config` ⇒ 全量113 键 + 每键 `{value, version}` + 全局 MAX；
+ *  - `GET /api/admin/config` ⇒ 全量115 键 + 每键 `{value, version}` + 全局 MAX；
  *  - ③ T4：`PUT` 的 `X-Admin-Actor` 缺失/非法 ⇒ **401 fail-closed**（不回退）；成功写 ⇒
  *    `config_changes` 留痕行 `{key, oldValue, newValue, actor}` + `updated_by = actor`（§2.6）。
  *
@@ -166,7 +166,7 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(row(db, 'room.reapIntervalMs')).toMatchObject({ value: 61000, version: v0 + 1 });
   });
 
-  it('GET /api/admin/config：全量 CONFIG_KEYS（113 键）、每键 {value, version}、全局 version = MAX', async () => {
+  it('GET /api/admin/config：全量 CONFIG_KEYS（115 键）、每键 {value, version}、全局 version = MAX', async () => {
     const res = await probe.get('/api/admin/config', AUTH);
 
     expect(res.status).toBe(200);
@@ -180,6 +180,9 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(config['game.baseScoreLevels']!.value).toEqual(row(db, 'game.baseScoreLevels').value);
     // 金币场第 14 键：种子 10（本用例前面的 PUT 都未碰它）
     expect(config['currency.entryMultiplier']!.value).toBe(10);
+    // 血流成河两键（第 114/115 键）：种子逐字（暗上线 false / 门槛 10 = 与血战一致）
+    expect(config['game.mahjong.xlchEnabled']!.value).toBe(false);
+    expect(config['game.mahjong.xlchEntryMultiplier']!.value).toBe(10);
     expect(res.body.data.version).toBe(Math.max(...Object.values(config).map((c) => c.version)));
   });
 });

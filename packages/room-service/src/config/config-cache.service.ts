@@ -15,6 +15,7 @@ import {
   type EntryFeePercent,
   type GameType,
   type MahjongRulesConfig,
+  type MahjongVariant,
   parseMahjongRules,
   type PdkRulesConfig,
 } from '@fight-the-landlord/protocol';
@@ -249,8 +250,13 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       : NO_BOT_MAX_WAIT_DEFAULT_MS;
   }
 
-  /** 入场门槛倍数：按玩法读；缺失/越界 ⇒ 代码默认 10。 */
-  entryMultiplier(gameType: GameType = DEFAULT_GAME_TYPE): number {
+  /**
+   * 入场门槛倍数：按玩法读；`mahjong` + `variant === 'xlch'` 读血流专属键
+   * （`game.mahjong.xlchEntryMultiplier`），其余（含 xzdd/无变体/其它玩法）逐字不变。
+   * 缺键/越界 ⇒ 代码默认 10。
+   */
+  entryMultiplier(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): number {
+    if (gameType === 'mahjong' && variant === 'xlch') return this.mahjongXlchEntryMultiplier();
     return this.gameInt(
       gameType,
       'entryMultiplier',
@@ -259,6 +265,32 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       1,
       100,
     );
+  }
+
+  /**
+   * 血流成河玩法总闸（第 114 键，spec §4.6 / D14）：缺失/非 boolean ⇒ **false**
+   * （暗上线方向：客户端 xlch 卡不渲染、服务端所有 xlch 入口 12012）。
+   * ⚠️ 消费方门控只由 `variant === 'xlch'` 驱动（xzdd 路径零变化）。
+   */
+  mahjongXlchEnabled(): boolean {
+    const value = this.snapshot?.['game.mahjong.xlchEnabled']?.value;
+    return typeof value === 'boolean' ? value : false;
+  }
+
+  /**
+   * 血流门槛倍率（第 115 键，spec §4.6 / D12；入场门槛/机器人水位/客户端门槛三处共用）：
+   * - 快照整数 `1..100` ⇒ 原值；
+   * - **缺键** ⇒ 回落 `entryMultiplier('mahjong')`（→ 10，与血战一致）；
+   * - **存在但非法** ⇒ 代码默认 10（「坏新键不回退其它键」的既有口径）。
+   */
+  mahjongXlchEntryMultiplier(): number {
+    const key = 'game.mahjong.xlchEntryMultiplier' as const;
+    const hasNew = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
+    if (!hasNew) return this.entryMultiplier('mahjong');
+    const value = this.snapshot?.[key]?.value;
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
+      ? value
+      : ENTRY_MULTIPLIER_DEFAULT;
   }
 
   /**

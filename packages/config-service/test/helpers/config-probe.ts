@@ -40,7 +40,8 @@ import { DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/protocol';
  *    `CardCounterPrices1795800000000.ts` 记牌器收费第 51/52 键 +
  *    `1796400000000-MultiGameConfigSeed.ts` 多玩法 14 键 + `1796500000000-DdzEnabledSeed.ts` +
  *    `1796600000000-SplitGameConfig.ts` 平行化 24 键 +
- *    `1796700000000-PdkRiskConfigSeed.ts` 跑得快风控两键；
+ *    `1796700000000-PdkRiskConfigSeed.ts` 跑得快风控两键 +
+ *    `1798800000000-MahjongXlchConfig.ts` 血流成河两键；
  *    阶段 2 迁移 `1796000000000-RemoveEntryFeePercents.ts` 在最后删除旧台费行）
  *    = `platform-config.service.test.ts` 的 `SEED`（同一事实的既有副本）。
  *
@@ -153,7 +154,7 @@ export class FakePlatformDb {
   }
 }
 
-/** 一百键种子（值逐字 = 迁移种子；`platform-config.service.test.ts` 有同一份副本）。 */
+/** 一百一十五键种子（值逐字 = 迁移种子；`platform-config.service.test.ts` 有同一份副本）。 */
 const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['robot.skillDistribution', { beginner: 0.15, intermediate: 0.35, advanced: 0.5 }],
   ['robot.ruleFallback', true],
@@ -265,6 +266,9 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.rakePercent', 0],
   ['game.mahjong.sbrGoldEnabled', false],
   ['game.mahjong.rules', DEFAULT_CHENGDU_RULES],
+  // 血流成河（2026-12-01；来自 `1798800000000-MahjongXlchConfig`；false/10 = 暗上线、门槛与血战一致）
+  ['game.mahjong.xlchEnabled', false],
+  ['game.mahjong.xlchEntryMultiplier', 10],
   ['game.doudizhu.enabled', true],
   // 配置平行化（2026-10-24；来自 `SplitGameConfig1796600000000`）
   ['game.doudizhu.freeRoomEnabled', true],

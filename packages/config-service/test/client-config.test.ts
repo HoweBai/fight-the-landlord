@@ -126,6 +126,7 @@ describe('GET /api/config（C7 半边）', () => {
           friendRoomEnabled: false,
           entryMultiplier: 10,
           mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_RULES),
+          variants: { xlch: { enabled: false, entryMultiplier: 10 } },
         },
         paodekuai: {
           enabled: false,
@@ -193,6 +194,76 @@ describe('GET /api/config（C7 半边）', () => {
       await probe.close();
     }
   });
+
+  it('games.mahjong.variants：恰 { xlch: { enabled, entryMultiplier } }（血流 T11；顶层键集不动）', async () => {
+    const { svc, db } = makeService(seedDb());
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+
+      // 精确形状：麻将下恰一个变体键 + 两字段（种子：暗上线 false / 倍率 10）
+      expect(body.data.games.mahjong.variants).toEqual({
+        xlch: { enabled: false, entryMultiplier: 10 },
+      });
+      expect(Object.keys(body.data.games.mahjong.variants!)).toEqual(['xlch']);
+      // 变体视图只属于麻将（其余玩法不加键）
+      expect(body.data.games.doudizhu).not.toHaveProperty('variants');
+      expect(body.data.games.paodekuai).not.toHaveProperty('variants');
+      // 顶层键集不动（variants 不进 `/api/config` 顶层）
+      expect(Object.keys(body.data).sort()).toEqual([...CLIENT_CONFIG_KEYS].sort());
+
+      // 运营打开 + 调高倍率 ⇒ 视图跟随（同一 GET，不缓存）
+      db.rows.set('game.mahjong.xlchEnabled', {
+        value: true,
+        version: 2,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      db.rows.set('game.mahjong.xlchEntryMultiplier', {
+        value: 15,
+        version: 2,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      const { body: on } = await probe.get('/api/config');
+      expect(on.data.games.mahjong.variants).toEqual({
+        xlch: { enabled: true, entryMultiplier: 15 },
+      });
+    } finally {
+      await probe.close();
+    }
+  }, 20000);
+
+  it('variants 缺键/坏值 ⇒ fail-safe：enabled=false、倍率回落麻将门槛（→10）、恒下发、不 500', async () => {
+    const { svc, db } = makeService(seedDb());
+    // 旧库形态：两键缺行 ⇒ enabled false；倍率回落 `game.mahjong.entryMultiplier`（合法 ⇒ 跟随）
+    db.rows.delete('game.mahjong.xlchEnabled');
+    db.rows.delete('game.mahjong.xlchEntryMultiplier');
+    db.rows.set('game.mahjong.entryMultiplier', {
+      value: 25,
+      version: 2,
+      updatedAt: 'admin',
+      updatedBy: 'admin',
+    });
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      expect(body.data.games.mahjong.variants).toEqual({
+        xlch: { enabled: false, entryMultiplier: 25 },
+      });
+      expect(Object.keys(body.data).sort()).toEqual([...CLIENT_CONFIG_KEYS].sort());
+
+      // 存在但非法：enabled 非 boolean ⇒ false；倍率越界 ⇒ 代码默认 10（不回退别的键）
+      db.rows.set('game.mahjong.xlchEnabled', { value: 'yes', version: 3, updatedAt: 'x', updatedBy: 'x' });
+      db.rows.set('game.mahjong.xlchEntryMultiplier', { value: 0, version: 3, updatedAt: 'x', updatedBy: 'x' });
+      const { body: bad } = await probe.get('/api/config');
+      expect(bad.data.games.mahjong.variants).toEqual({
+        xlch: { enabled: false, entryMultiplier: 10 },
+      });
+    } finally {
+      await probe.close();
+    }
+  }, 20000);
 
   it('缺行兜底：新记牌器键缺失 ⇒ 回退旧键 true', async () => {
     const { svc, db } = makeService(seedDb());
@@ -327,7 +398,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 113 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 115 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);
@@ -345,6 +416,10 @@ describe('GET /api/config（C7 半边）', () => {
         'risk.',
         'pay.',
         'ad.',
+        // 血流成河两键是**内部键**（客户端经 `games.mahjong.variants` 消费；
+        // 客户端视图里只有 `xlch` + `enabled`/`entryMultiplier`，不含这两个内部键名）
+        'xlchEnabled',
+        'xlchEntryMultiplier',
       ]) {
         expect(text, internalKey).not.toContain(internalKey);
       }
