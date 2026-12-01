@@ -93,6 +93,15 @@ export type PlayerEvent = Extract<
 >;
 
 /**
+ * `game.balances.writtenOff` 的单条截断明细（D12b）。
+ *
+ * 从协议载荷推导（不本地另起同形接口）——`reason` 枚举/字段改名会编译即红。
+ */
+export type SettlementWrittenOffEntry = NonNullable<
+  Extract<ServerMessage, { type: 'game.balances' }>['payload']['writtenOff']
+>[number];
+
+/**
  * 场次（② 金币场）：`room.match` 的 mode **只能**是这两个 —— `practice` 是 REST 建房
  * 专用（免费场/好友房），**不参与匹配**（§2.1「保持二值」两处：`rest.createRoom` /
  * `game.vue` 的建房调用点）。
@@ -449,6 +458,17 @@ export const useGameStore = defineStore('game', {
      * 在结算消息到达前就已经存在 —— 合成一个 map 会让「未到」不可判。
      */
     settlementBalances: null as Record<number, number> | null,
+    /**
+     * 结算截断明细（血流成河 T31 / D12b）：`game.balances.writtenOff` 的**同源副本**。
+     *
+     * - `null` = 这条消息还没到，**或**旧服务端/旧 outbox 条目不带该键 ⇒ 面板回落规则级
+     *   `MahjongSettlementResult.writtenOff`（协议现值恒空，不编造）；
+     * - `[]` = 服务端明确说「本局无截断」；
+     * - 非空 = 逐条展示「座位 N 因余额不足少付 X」/「花猪余额不足少扣 X」。
+     *
+     * 清空时机与 `settlementBalances` 相同（`reset()`：换局/回厅即作废）。
+     */
+    settlementWrittenOff: null as SettlementWrittenOffEntry[] | null,
     /** 最近一次 game.current_turn（回合开始）。 */
     activeTurn: null as ActiveTurn | null,
     finished: null as
@@ -1015,12 +1035,23 @@ export const useGameStore = defineStore('game', {
      *  ② `seatBalances`：牌桌座位余额跟着刷成结算时刻值（同一份事实的更新，不造第二份）；
      *  ③ `walletBalance`：我那一座的值**本地更新余额 chip**（§14 逐字；后续拉取仍是权威）。
      *
+     * 血流成河 T31（D12b）：`writtenOff`（可选）落到 `settlementWrittenOff` —— 缺键
+     * （旧服务端/旧 outbox 条目）⇒ `null`（面板回落规则值），**不编造空数组**；
+     * 显式 `[]` 是服务端事实「无截断」。
+     *
      * ⚠️ 载荷形状由协议校验器钉死（长度 = playerCount、座位升序），这里不再复核 —— 哑终端。
      */
-    applyBalances(payload: { balances: { seat: number; balance: number }[] }) {
+    applyBalances(payload: {
+      balances: { seat: number; balance: number }[];
+      writtenOff?: SettlementWrittenOffEntry[];
+    }) {
       const map: Record<number, number> = {};
       for (const b of payload.balances) map[b.seat] = b.balance;
       this.settlementBalances = map;
+      this.settlementWrittenOff =
+        payload.writtenOff === undefined
+          ? null
+          : payload.writtenOff.map((entry) => ({ ...entry }));
       Object.assign(this.seatBalances, map);
       const mine = this.mySeat === null ? undefined : map[this.mySeat];
       if (typeof mine === 'number') this.walletBalance = mine;
@@ -1222,6 +1253,8 @@ export const useGameStore = defineStore('game', {
       // 昵称片：换房/回大厅不残留上一局的名字。
       this.seatNicknames = {};
       this.settlementBalances = null;
+      // 血流成河 T31（D12b）：截断明细是**这一局**的事实，与结算余额同时机作废。
+      this.settlementWrittenOff = null;
       // ⚠️ 刻意**不**清 `activeMode` / `activeVariant`（血流成河 T26，与 activeMode 同族）/
       //    `selectedBaseScore` / `roomMode` / `baseScoreLevels` /
       //    `friendRoomEnabled` / `freeRoomEnabled` / `goldRoomEnabled` / `reliefEnabled` /

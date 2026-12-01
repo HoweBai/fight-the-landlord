@@ -273,12 +273,15 @@ export function useTableSound(): void {
         }
         return;
       }
-      // 麻将：赢家座位 + 花猪集合都是服务端字段；花猪按输处理。
+      /**
+       * 麻将：输赢音效按**净分**（D15/§4.8.2）——不是 `winnerSeats`。
+       * 血流「胡过但净负」仍算输；杠分等「未胡但净胜」算赢。净分 0（荒庄）
+       * 与旧实现（不在 winnerSeats）同判为 Lose。
+       */
       if (isMahjongSettlementResult(s)) {
         if (store.mySeat !== null) {
-          const won =
-            s.winnerSeats.includes(store.mySeat) && !s.huazhuSeats.includes(store.mySeat);
-          playCue(won ? 'Win' : 'Lose');
+          const mine = s.scoreChanges.find((row) => row.seat === store.mySeat);
+          playCue((mine?.delta ?? 0) > 0 ? 'Win' : 'Lose');
         }
         return;
       }

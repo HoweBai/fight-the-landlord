@@ -43,7 +43,7 @@ const eventsExpanded = ref(false);
 function toggleEvents(): void {
   eventsExpanded.value = !eventsExpanded.value;
 }
-const hasEvents = computed(() => eventLines.value.length > 0 || props.settlement.writtenOff.length > 0);
+const hasEvents = computed(() => eventLines.value.length > 0);
 
 const showGold = computed(
   () => store.settlementBalances !== null || Object.keys(store.seatBalances).length > 0,
@@ -85,33 +85,57 @@ const rows = computed(() =>
 const winners = computed(() => new Set(props.settlement.winnerSeats));
 const huazhu = computed(() => new Set(props.settlement.huazhuSeats));
 
-/** 番型文本（从 hu 事件 fanDetails 构造）。 */
-const fanBySeat = computed(() => {
-  const map = new Map<number, string>();
+/** 血流成河：差异化展示一律按 `variant === 'xlch'` 门控（xzdd/缺省 = 零变化）。 */
+const isXlch = computed(() => props.settlement.variant === 'xlch');
+
+interface HuDisplay {
+  fan: string;
+  type: { label: string; icon: string } | null;
+}
+
+/**
+ * 每人胡牌逐条展示（血流可多次胡，D15/§4.8.2）。
+ *
+ * `fanDetails` 与 `events` 的 hu 条目都是**逐条 hu 事件**（服务端同一事件账派生，
+ * 顺序一致）⇒ 按座位分组、同座按到达顺序逐条配对；xzdd 只有一条（与旧 Map 单值等价）。
+ * 这里不合并、不覆盖 —— 旧实现的 `Map.set` 会把同座第二胡的番型/小标顶掉。
+ */
+const huEntriesBySeat = computed(() => {
+  const fansBySeat = new Map<number, string[]>();
   for (const d of props.settlement.fanDetails) {
-    map.set(
-      d.seat,
+    const text =
       d.items.length > 0
         ? d.items.map((item) => fanEmoji(item) + item).join('+')
-        : `${d.fan} 番`,
-    );
+        : `${d.fan} 番`;
+    const list = fansBySeat.get(d.seat) ?? [];
+    list.push(text);
+    fansBySeat.set(d.seat, list);
   }
-  return map;
-});
 
-/** 胡牌类型小标：自摸 / 点炮 / 抢杠。抢杠用 items 里含"抢杠胡"关键字推导。 */
-const huTypeBySeat = computed(() => {
-  const map = new Map<number, { label: string; icon: string }>();
+  /** 胡牌类型小标：自摸 / 点炮 / 抢杠（抢杠用 items 里含"抢杠胡"关键字推导）。 */
+  const typesBySeat = new Map<number, Array<{ label: string; icon: string }>>();
   for (const e of props.settlement.events) {
     if (e.kind !== 'hu') continue;
     const rob = e.items.some((item) => item.includes('抢杠胡'));
-    if (rob) {
-      map.set(e.seat, { label: '抢杠胡', icon: '⚡' });
-    } else if (e.fromSeat === null) {
-      map.set(e.seat, { label: '自摸', icon: '🌀' });
-    } else {
-      map.set(e.seat, { label: '点炮', icon: '💥' });
+    const type = rob
+      ? { label: '抢杠胡', icon: '⚡' }
+      : e.fromSeat === null
+        ? { label: '自摸', icon: '🌀' }
+        : { label: '点炮', icon: '💥' };
+    const list = typesBySeat.get(e.seat) ?? [];
+    list.push(type);
+    typesBySeat.set(e.seat, list);
+  }
+
+  const map = new Map<number, HuDisplay[]>();
+  for (const seat of new Set([...fansBySeat.keys(), ...typesBySeat.keys()])) {
+    const fans = fansBySeat.get(seat) ?? [];
+    const types = typesBySeat.get(seat) ?? [];
+    const entries: HuDisplay[] = [];
+    for (let i = 0; i < Math.max(fans.length, types.length); i += 1) {
+      entries.push({ fan: fans[i] ?? '', type: types[i] ?? null });
     }
+    map.set(seat, entries);
   }
   return map;
 });
@@ -160,7 +184,24 @@ const myHeadline = computed<{ won: boolean; delta: number; huazhu: boolean } | n
   };
 });
 
-/** 事件摘要（纯展示映射；不重算金额）。 */
+/**
+ * 截断明细（血流成河 T31 / D12b）的**唯一**展示来源：
+ *  - `game.balances` 到达后以 store 的 `settlementWrittenOff` 为准（服务端事实）；
+ *  - 消息未到/旧服务端无 `writtenOff` 键（store 为 `null`）⇒ 回落规则级
+ *    `settlement.writtenOff`（协议现值恒空——**不编造**）。
+ * ⚠️ 规则级与 store 只渲染这一份，不得两处同时列出（"只显示一处"）。
+ */
+const writtenOffEntries = computed(() =>
+  store.settlementWrittenOff ?? props.settlement.writtenOff,
+);
+function writtenOffLine(w: { seat: number; amount: number; reason: string }): string {
+  if (w.reason === 'flowerPigBurn') return `花猪余额不足少扣 ${w.amount}`;
+  if (w.reason === 'insufficientBalance') return `座位 ${w.seat} 因余额不足少付 ${w.amount}`;
+  // 规则级 `writtenOff.reason` 类型是 string（现值恒空）；未知原因不硬套「余额不足」。
+  return `座位 ${w.seat} 少付 ${w.amount}（${w.reason}）`;
+}
+
+/** 事件摘要（纯展示映射；不重算金额）。截断明细合并进同一份事件明细。 */
 const eventLines = computed<string[]>(() => {
   const lines: string[] = [];
   const evs: MahjongScoreEvent[] = props.settlement.events;
@@ -196,21 +237,27 @@ const eventLines = computed<string[]>(() => {
         break;
     }
   }
+  // D12b：截断明细与事件同列逐条展示（合并进事件明细，不另起区块）。
+  for (const w of writtenOffEntries.value) lines.push(writtenOffLine(w));
   return lines;
 });
 
-/** 结束原因精确文本。 */
+/** 结束原因精确文本（§4.8.2：xlch 用「牌墙摸完 / 荒庄」；xzdd 既有文案零变化）。 */
 const endText = computed(() => {
   const r = props.settlement.endReason;
+  if (isXlch.value) {
+    return props.settlement.liuju ? '荒庄' : '牌墙摸完';
+  }
   if (r === 'threeWinners') return '三家胡牌';
   if (r === 'wallEmptyWithHu') return '摸最后一张自摸';
   return props.settlement.liuju ? '荒庄（牌墙摸空）' : '牌墙摸空';
 });
 
-/** 规则摘要：底分 / 封顶 / 自摸模式 / 花猪模式。 */
+/** 规则摘要：底分 / 封顶 / 自摸模式 / 花猪模式（xlch 额外带玩法文案）。 */
 const rulesSummary = computed(() => {
   const r = props.settlement;
   const parts: string[] = [];
+  if (isXlch.value) parts.push('血流成河');
   parts.push(`底分 ${r.baseScore}`);
   if (r.rulesPreset) parts.push(r.rulesPreset === 'chengdu' ? '成都预设' : r.rulesPreset);
   return parts.join(' · ');
@@ -258,10 +305,16 @@ const rulesSummary = computed(() => {
             <text class="mj-settlement__row-name">{{ nameOf(row.seat) }}<template v-if="huazhu.has(row.seat)">（花猪）</template></text>
           </view>
           <view class="mj-settlement__row-fan-wrap">
-            <text v-if="fanBySeat.get(row.seat)" class="mj-settlement__row-fan">{{ fanBySeat.get(row.seat) }}</text>
-            <text v-if="huTypeBySeat.get(row.seat)" class="mj-settlement__hu-type">
-              {{ huTypeBySeat.get(row.seat)!.icon }} {{ huTypeBySeat.get(row.seat)!.label }}
-            </text>
+            <!-- 一人多胡逐条列出（D15）：每行一条 hu 事件，番型 + 自摸/点炮小标成对出现。 -->
+            <template
+              v-for="(hu, hi) in huEntriesBySeat.get(row.seat) ?? []"
+              :key="`hu-${row.seat}-${hi}`"
+            >
+              <text v-if="hu.fan" class="mj-settlement__row-fan">{{ hu.fan }}</text>
+              <text v-if="hu.type" class="mj-settlement__hu-type">
+                {{ hu.type.icon }} {{ hu.type.label }}
+              </text>
+            </template>
           </view>
           <text
             class="mj-settlement__delta"
@@ -338,12 +391,6 @@ const rulesSummary = computed(() => {
     <view v-if="eventsExpanded && eventLines.length > 0" class="mj-settlement__events">
       <text v-for="(line, i) in eventLines" :key="`ev-${i}`" class="mj-settlement__event">
         {{ line }}
-      </text>
-    </view>
-
-    <view v-if="eventsExpanded && settlement.writtenOff.length > 0" class="mj-settlement__events">
-      <text v-for="(w, i) in settlement.writtenOff" :key="`wo-${i}`" class="mj-settlement__event">
-        未收：{{ nameOf(w.seat) }} {{ w.amount }}（{{ w.reason }}）
       </text>
     </view>
 

@@ -1393,5 +1393,75 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
     );
     expect(stub.calls.vibrateShort, '轮到我 ⇒ 轻震').toBe(before + 1);
   });
+
+  /**
+   * T31（D15/§4.8.2）：麻将结算的 Win/Lose 按**净分**选，不看 `winnerSeats`。
+   * 两个方向都要钉：
+   *  · 胡过但净负 ⇒ Lose（旧实现只看 winnerSeats 会播 Win）；
+   *  · 净胜但不在 winnerSeats（杠分等）⇒ Win（旧实现会播 Lose）。
+   */
+  function mahjongSettlement(): Record<string, unknown> {
+    return {
+      roomCode: 'MJ1',
+      gameType: 'mahjong',
+      playerCount: 4,
+      baseScore: 1,
+      variant: 'xlch',
+      // 座位 2 是「胡过」的赢家，但净分 -2；座位 1 没胡却 +6。
+      winnerSeats: [2],
+      scoreChanges: [
+        { seat: 0, delta: -2 },
+        { seat: 1, delta: 6 },
+        { seat: 2, delta: -2 },
+        { seat: 3, delta: -2 },
+      ],
+      fanDetails: [{ seat: 2, fan: 1, multiplier: 1, items: ['平胡'] }],
+      events: [],
+      burn: [],
+      rakeTotal: 0,
+      chajiao: [],
+      liuju: false,
+      huazhuSeats: [],
+      endReason: 'wallEmptyWithHu',
+      writtenOff: [],
+      revealedHands: [],
+      meldsBySeat: [],
+      lackSuits: [null, null, null, null],
+      rulesPreset: 'chengdu',
+    };
+  }
+
+  it('麻将结算：胡过但净负 ⇒ Lose（按净分，不按 winnerSeats）', async () => {
+    const { wrapper, socket } = mountTable(2);
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      // ⚠️ 视图的 `seat` 会被 `applySnapshot` 回写 `mySeat` —— 必须与 mountTable 一致。
+      mahjongView({ seat: 2, version: 2, state: 'play', variant: 'xlch' }),
+    );
+    const before = audioContexts.length;
+    socket.push(serverMessage('game.settlement', mahjongSettlement(), 3));
+    await wrapper.vm.$nextTick();
+
+    expect(cuesSince(before), '净分 -2 ⇒ Lose').toContain(CUES.Lose);
+    expect(cuesSince(before), '不得因 winnerSeats 里有我而播 Win').not.toContain(CUES.Win);
+  });
+
+  it('麻将结算：净胜但不在 winnerSeats ⇒ Win（按净分）', async () => {
+    const { wrapper, socket } = mountTable(1);
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      mahjongView({ seat: 1, version: 2, state: 'play', variant: 'xlch' }),
+    );
+    const before = audioContexts.length;
+    socket.push(serverMessage('game.settlement', mahjongSettlement(), 3));
+    await wrapper.vm.$nextTick();
+
+    expect(cuesSince(before), '净分 +6 ⇒ Win').toContain(CUES.Win);
+    expect(cuesSince(before), '不得因 winnerSeats 没有我而播 Lose').not.toContain(CUES.Lose);
+  });
 });
 
