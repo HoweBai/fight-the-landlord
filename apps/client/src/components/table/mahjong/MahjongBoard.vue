@@ -21,6 +21,7 @@ import {
   tileType,
   type MahjongAction,
   type MahjongClaimOption,
+  type MahjongHuInfo,
   type MahjongMeldView,
   type MahjongPhase,
   type MahjongPlayerView,
@@ -120,6 +121,18 @@ const mustDiscardName = computed(() =>
   mustDiscardSuit.value === null ? '' : MAHJONG_SUIT_NAMES[mustDiscardSuit.value],
 );
 const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsForMe ?? [])]);
+/** 血流成河：所有 xlch 差异化行为一律以此为门控（xzdd/缺省 = 血战零变化）。 */
+const isXlch = computed(() => props.view?.variant === 'xlch');
+/** 我是否已胡（血流已胡不退场，`isOut` 仍专用于血战退场态）。 */
+const huedXlch = computed(
+  () => isXlch.value && (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
+);
+/**
+ * 手牌区唯一渲染源（D15）：血战已胡 ⇒ 亮牌快照（`revealedHands`）；
+ * 血流已胡者仍在摸一打一 ⇒ 继续渲染本人手牌（`hand`），两者不得双渲染。
+ */
+const shownRevealedHand = computed(() => (huedXlch.value ? null : myRevealed.value));
+
 const myTrustee = computed(() => props.view?.trustees[me.value] ?? false);
 const sceneBase = computed<number | null>(() => props.view?.baseScore ?? null);
 const tingTiles = computed<readonly Tile[]>(() => props.view?.tingTiles ?? []);
@@ -134,11 +147,31 @@ const claimSrc = computed<ClaimSourceInfo>(() =>
 // —— v12 §2「保留 toggle」：点 claim 来源牌 → 以牌型过滤响应选项；再点同型清除 ——
 const discardClickTarget = ref<Tile | null>(null);
 
+/**
+ * T30 血流已胡者动作限制（D15/§4.8.2；服务端已过滤，这里防御性再过滤，不给死按钮）：
+ *  - claim/rob：只保留 胡/过（已胡者不能碰/直杠）；
+ *  - play：杠只保留弯杠（addedGang）—— 手上 4 张同型 = 暗杠，一律过滤。
+ */
+const visibleClaims = computed<MahjongClaimOption[]>(() => {
+  if (!huedXlch.value) return myClaims.value;
+  if (phase.value === 'claim' || phase.value === 'rob') {
+    return myClaims.value.filter((o) => o.claim === 'hu' || o.claim === 'pass');
+  }
+  if (phase.value === 'play') {
+    return myClaims.value.filter((o) => {
+      if (o.claim !== 'gang' || !o.tile) return true;
+      const tile = o.tile;
+      return hand.value.filter((t) => t.s === tile.s && t.r === tile.r).length < 4;
+    });
+  }
+  return myClaims.value;
+});
+
 const filteredClaims = computed<MahjongClaimOption[]>(() => {
   const target = discardClickTarget.value;
-  if (!target) return myClaims.value;
+  if (!target) return visibleClaims.value;
   const type = tileType(target);
-  return myClaims.value.filter((o) => o.tile != null && tileType(o.tile) === type);
+  return visibleClaims.value.filter((o) => o.tile != null && tileType(o.tile) === type);
 });
 
 /** 该座河流当前可点的来源下标（与 riverProps 同一口径）。 */
@@ -352,11 +385,11 @@ watch(
       dealEpoch.value = props.view?.version ?? null;
       // 同一挂载内的新局（review M2）：清空亮牌水位、nonce 与已见胡座位，否则旧局「已见」
       // 会把新局同座位的亮牌/胡牌压成 seed —— 翻转动效与胡 banner 永远不播。
-      // （seenRevealedSeats / revealNonce / seenHuSeats 在下方声明：watch 回调只在后续 flush
+      // （seenRevealedSeats / revealNonce / seenHuCounts 在下方声明：watch 回调只在后续 flush
       // 执行，不存在 TDZ。）
       seenRevealedSeats.clear();
       revealNonce.value = 0;
-      seenHuSeats.clear();
+      seenHuCounts.clear();
       // 胡金光水位同样归零（新局 huInfos 清空）：不重置的话旧局胡到 2 家后，
       // 新局第一家胡（长度 1 ≤ 旧水位）永远不再闪金光。
       maxHuSeen.value = props.view?.huInfos.length ?? 0;
@@ -366,7 +399,7 @@ watch(
 
 /** 手牌可选的条件：交互开启 + 未结算 + （换三张窗口 | 出牌窗口）。 */
 const handSelectable = computed(() => {
-  if (myRevealed.value) return false;
+  if (shownRevealedHand.value) return false;
   if (!props.interactive || props.settlementArrived) return false;
   if (phase.value === 'exchange') return amActive.value;
   if (phase.value === 'play') return amActive.value;
@@ -411,7 +444,18 @@ watch(handSelectable, () => {
   lackBlockedHint.value = false;
 });
 // T4 Batch 2：胡牌 banner 增量判定 + FIFO queue（H3 修法 + B2 跨局 reset）
-const seenHuSeats = new Set<number>();
+/**
+ * T30 血流多胡：按「(seat, 该座在 huInfos 中的第 N 条)」去重 —— 同座第二次胡仍要播。
+ * 值 = 该座已播/已 seed 的胡次数；只升不降（stale 收缩不抹水位，不重播）。
+ */
+const seenHuCounts = new Map<number, number>();
+
+/** 按座位计 huInfos 条数（huInfos 全量平铺）。 */
+function countHuBySeat(infos: readonly MahjongHuInfo[]): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const info of infos) counts.set(info.seat, (counts.get(info.seat) ?? 0) + 1);
+  return counts;
+}
 const bannerQueue = ref<Array<{ seat: number; fan: number; selfDraw: boolean }>>([]);
 const currentBanner = ref<typeof bannerQueue.value[0] | null>(null);
 const bannerSeq = ref(0);
@@ -496,6 +540,34 @@ const displayTiles = computed<HandEntry[]>(() => {
   return [...entries, { tile: entry!.tile, drawn: true, dealNonce: null }];
 });
 
+// —— T30 血流摸一打一：已胡者只高亮/只允许点刚摸的牌（lastDrawTile 仅本人视图下发） ——
+/** 只有 xlch 已胡者的出牌窗口才成立；xzdd/未胡一律 null（xzdd 零变化）。 */
+const lastDrawTile = computed<Tile | null>(() =>
+  huedXlch.value && phase.value === 'play' ? (props.view?.lastDrawTile ?? null) : null,
+);
+/** 摸牌在 display 序中的下标：优先「摸进来的那一张」，回退第一张同型。 */
+const lastDrawIndex = computed<number | null>(() => {
+  const draw = lastDrawTile.value;
+  if (!draw) return null;
+  const entries = displayTiles.value;
+  const drawnIdx = entries.findIndex(
+    (e) => e.drawn && e.tile.s === draw.s && e.tile.r === draw.r,
+  );
+  if (drawnIdx >= 0) return drawnIdx;
+  const anyIdx = entries.findIndex((e) => e.tile.s === draw.s && e.tile.r === draw.r);
+  return anyIdx >= 0 ? anyIdx : null;
+});
+/** 定位不到摸牌（视图错配）⇒ 不做客户端限制，交给服务端兜底，避免死手牌。 */
+const drawOnly = computed(() => lastDrawIndex.value !== null);
+/** 限制生效/目标变化：旧选择若不在摸牌位立即清掉，防跨窗口残留。 */
+watch([drawOnly, lastDrawIndex], () => {
+  if (!drawOnly.value) return;
+  if (selected.value.length !== 1 || selected.value[0] !== lastDrawIndex.value) {
+    selected.value = [];
+  }
+  lastClickIndex.value = -1;
+});
+
 /**
  * v18 D11（跨回合选中防御）：选中非缺门牌后服务端才下发 mustDiscardSuit（版本错配）⇒
  * 清掉非缺门选择并复位双击追踪；字段消失/变化一律清拦截提示。
@@ -527,17 +599,20 @@ function dealOffsetX(index: number): string {
 
 /** v16：手牌单张的绑定（包裹层内外同一份，摸牌位只多包一层 + 金点）。 */
 function handTileBind(entry: HandEntry, i: number) {
+  // T30：血流已胡 ⇒ 除摸牌外全部不可点（置灰），摸牌金边高亮。
+  const lockedByDraw = drawOnly.value && i !== lastDrawIndex.value;
   return {
     tile: entry.tile,
     direction: 'my' as const,
     w: layout.value.hand.tile.w,
     h: layout.value.hand.tile.h,
     selected: selected.value.includes(i),
-    disabled: !handSelectable.value,
+    disabled: !handSelectable.value || lockedByDraw,
     class: {
       'anim-deal-in-radial':
         entry.dealNonce != null && entry.dealNonce === dealEpoch.value && !entry.drawn,
       'mj__hand-tile--drawn': entry.drawn,
+      'mj__hand-tile--last-draw': drawOnly.value && i === lastDrawIndex.value,
       'mj__hand-tile--lack-first': isLackFirst(entry),
       'mj__hand-tile--lack-blocked': isLackBlocked(entry),
     },
@@ -556,6 +631,12 @@ const drawnWrapStyle = computed(() => ({
 
 function onTileClick(index: number): void {
   if (!handSelectable.value) return;
+
+  // T30 血流已胡：唯一可点 = 刚摸的牌；点其它牌不选中、不出牌（服务端仍兜底拒绝）。
+  if (drawOnly.value && index !== lastDrawIndex.value) {
+    lastClickIndex.value = -1;
+    return;
+  }
 
   // v18 缺门守卫：非缺门牌一律拦下（按 display 下标取牌，摸牌位同样生效）；
   // 拦截点击复位双击追踪，避免「被拦 + 首击」拼成一次出牌。
@@ -628,6 +709,11 @@ function onLack(suit: MahjongSuit): void {
 function onDiscard(): void {
   const tile = selectedTiles.value[0];
   if (!tile || props.busy) return;
+  // T30 血流已胡：出牌只能是刚摸的牌（选择已被点击守卫限制，这里再核一次）。
+  if (drawOnly.value) {
+    const draw = lastDrawTile.value;
+    if (!draw || tile.s !== draw.s || tile.r !== draw.r) return;
+  }
   submit({ type: 'discard', tile });
 }
 function onTrustee(on: boolean): void {
@@ -761,6 +847,10 @@ const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
 /** 血战盘方孔提示（v16）：全部以我是否 pending 分「请… / 等待…」两态。 */
 const statusText = computed(() => {
   if (phase.value === 'ended') {
+    // T30：xlch 只有墙空结束（荒庄 = 无人胡，liuju 与 huInfos 为空等价）；xzdd 文案零变化。
+    if (isXlch.value) {
+      return (props.view?.huInfos.length ?? 0) > 0 ? '牌墙摸完' : '荒庄';
+    }
     return endReason.value > 0 ? `已胡${endReason.value}家` : '本局结束';
   }
   switch (phase.value) {
@@ -782,6 +872,26 @@ const statusText = computed(() => {
   }
 });
 
+/**
+ * T30 血流多胡：`huInfos` 是全量平铺数组（同座可多条，按座位分块不保证全局时序）。
+ * 座位展示一律取该座**最后一条** + 该座计数；`find(seat)` 会错误显示第一胡的番/牌。
+ */
+const huBySeat = computed(() => {
+  const last = new Map<number, MahjongHuInfo>();
+  const count = new Map<number, number>();
+  for (const info of props.view?.huInfos ?? []) {
+    last.set(info.seat, info);
+    count.set(info.seat, (count.get(info.seat) ?? 0) + 1);
+  }
+  return { last, count };
+});
+function lastHuFor(seat: number): MahjongHuInfo | null {
+  return huBySeat.value.last.get(seat) ?? null;
+}
+function huCountFor(seat: number): number {
+  return huBySeat.value.count.get(seat) ?? 0;
+}
+
 /** 血战盘四家徽标：每座最多一个，优先级 胡 > 听 > 缺 > 托管。 */
 interface HubSeatEntry {
   seat: number;
@@ -799,9 +909,9 @@ const hubSeats = computed<HubSeatEntry[]>(() => {
     { seat: me.value, dir: 'self' },
   ];
   return entries.map(({ seat, dir }) => {
-    const hu = v.huInfos.find((h) => h.seat === seat);
-    if (hu) {
-      // mockup 的盘缘徽标是单字（缺/听/胡/托）；番数/缺门细节在座位牌角标里。
+    // 已胡 = huInfos 中有该座位（取最后一条即可，盘缘徽标只表达存在）。
+    if (lastHuFor(seat)) {
+      // mockup 的盘缘徽标是单字（缺/听/胡/托）；番数/次数在座位牌角标里。
       return { seat, dir, badge: 'hu', badgeText: '胡' };
     }
     if (v.tingSeats.includes(seat)) return { seat, dir, badge: 'ting', badgeText: '听' };
@@ -819,7 +929,8 @@ function seatView(seat: number) {
   return {
     cardCount: props.view?.cardCounts[seat] ?? 0,
     lackSuit: props.view?.lackSuits[seat] ?? null,
-    hu: props.view?.huInfos.find((h) => h.seat === seat) ?? null,
+    hu: lastHuFor(seat),
+    huCount: huCountFor(seat),
     isOut: props.view?.isOut[seat] ?? false,
     trustee: props.view?.trustees[seat] ?? false,
     ting: (props.view?.tingSeats ?? []).includes(seat),
@@ -835,6 +946,7 @@ function chipProps(seat: number, variant: 'corner-tl' | 'corner-tr' | 'corner-to
     cardCount: v.cardCount,
     lackSuit: v.lackSuit,
     hu: v.hu,
+    huCount: v.huCount,
     isOut: v.isOut,
     trustee: v.trustee,
     ting: v.ting,
@@ -946,7 +1058,7 @@ const actionMode = computed<'play' | 'claim' | 'exchange' | 'lack'>(() => {
   }
   return 'play';
 });
-const showPass = computed(() => myClaims.value.some((o) => o.claim === 'pass'));
+const showPass = computed(() => visibleClaims.value.some((o) => o.claim === 'pass'));
 const hasActions = computed(() => {
   if (props.settlementArrived || props.settlementRevealed) return false;
   if (!props.interactive || !amActive.value) return false;
@@ -957,7 +1069,7 @@ const hasActions = computed(() => {
       return true;
     case 'claim':
     case 'rob':
-      return myClaims.value.length > 0;
+      return visibleClaims.value.length > 0;
     default:
       return false;
   }
@@ -1061,7 +1173,7 @@ function showNextBanner(): void {
 }
 
 /**
- * T4 Batch 2：胡牌 banner FIFO —— diff Set 找新增 seat（H3 修法）。
+ * T4 Batch 2：胡牌 banner FIFO —— 按每座计数 diff 找新增胡（T30 血流多胡）。
  * 首个非空 view（挂载时 view 为空，见 `bootstrapSeen`）只 seed、不补播：
  * 中途进房/重连时对手早胡的不能整批弹一遍。
  * ⚠️ source 不写 `?? []`：挂载即空 view 时初值必须保持 `undefined`，首调才能识别「首个快照」。
@@ -1071,15 +1183,22 @@ watch(
   (infos, prev) => {
     if (!infos) return;
     if (prev === undefined) {
-      for (const info of infos) seenHuSeats.add(info.seat);
+      for (const [seat, n] of countHuBySeat(infos)) seenHuCounts.set(seat, n);
       return;
     }
     const newlyAdded: typeof bannerQueue.value = [];
+    const nthBySeat = new Map<number, number>();
     for (const info of infos) {
-      if (!seenHuSeats.has(info.seat)) {
-        seenHuSeats.add(info.seat);
+      const nth = (nthBySeat.get(info.seat) ?? 0) + 1;
+      nthBySeat.set(info.seat, nth);
+      // 该座的第 N 条 > 已播次数 ⇒ 是新胡（同座第 2 胡照常入队）。
+      if (nth > (seenHuCounts.get(info.seat) ?? 0)) {
         newlyAdded.push({ seat: info.seat, fan: info.fan, selfDraw: info.selfDraw });
       }
+    }
+    // 计数只升不降：stale 快照先收缩再长回旧最大值时不得重播。
+    for (const [seat, nth] of nthBySeat) {
+      seenHuCounts.set(seat, Math.max(seenHuCounts.get(seat) ?? 0, nth));
     }
     if (newlyAdded.length > 0) {
       bannerQueue.value.push(...newlyAdded);
@@ -1113,7 +1232,7 @@ watch(
 
 /** T7 Batch 2 + 胡 banner：挂载时 seed 已有副露/胡牌，重连/中途进房不重播。 */
 function bootstrapSeen(): void {
-  for (const info of props.view?.huInfos ?? []) seenHuSeats.add(info.seat);
+  for (const [seat, n] of countHuBySeat(props.view?.huInfos ?? [])) seenHuCounts.set(seat, n);
   (props.view?.melds ?? []).forEach((seatMelds, seat) => {
     for (const m of seatMelds) seenMeldKeys.add(meldKey(seat, m));
   });
@@ -1285,9 +1404,9 @@ function onMeldPopDone(key: string) {
       </view>
 
       <view class="mj__hand" :class="{ 'mj__hand--selectable': handSelectable }" :style="handStyle">
-        <template v-if="myRevealed">
+        <template v-if="shownRevealedHand">
           <MahjongTile
-            v-for="(t, i) in myRevealed.tiles"
+            v-for="(t, i) in shownRevealedHand.tiles"
             :key="`my-revealed-${i}`"
             :tile="t"
             direction="my"
@@ -1568,6 +1687,12 @@ function onMeldPopDone(key: string) {
 }
 .mj__hand :deep(.mj__hand-tile--lack-blocked) {
   opacity: .45;
+}
+/* T30 血流摸一打一：唯一可出的摸牌金边高亮（其余手牌由 disabled 态置灰）。 */
+.mj__hand :deep(.mj__hand-tile--last-draw) {
+  outline: $ftl-hairline solid $ftl-color-mj-gold;
+  outline-offset: calc(2px * var(--mj-u));
+  border-radius: 3px;
 }
 /* v16：摸牌位 = 包裹层 + 右上金点；抬升只属于选中（金点用兄弟选择器跟随）。 */
 .mj__hand-drawn {

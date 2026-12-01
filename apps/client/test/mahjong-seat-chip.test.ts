@@ -321,4 +321,24 @@ describe('MahjongSeatChip', () => {
     const winner = ruleBody(chipStyle(), '.mj-chip--winner');
     expect(winner).toContain('border-color: $ftl-color-mj-gold');
   });
+
+  // -------------------------------------------------------------------------
+  // T30 血流多胡：胡次数徽标「胡×N」（huCount > 1 才显示次数）
+  // -------------------------------------------------------------------------
+
+  it('huCount > 1：角标显示「胡×N」', () => {
+    const w = mountChip({ hu: huInfo, huCount: 3 });
+    expect(w.find('.mj-chip__corner--hu').text()).toBe('胡×3');
+  });
+
+  it('huCount 缺省 / =1：角标仍是单字「胡」', () => {
+    expect(mountChip({ hu: huInfo, huCount: 1 }).find('.mj-chip__corner--hu').text()).toBe('胡');
+    expect(mountChip({ hu: huInfo }).find('.mj-chip__corner--hu').text()).toBe('胡');
+  });
+
+  it('isOut 仍用于血战退场态（mj-chip--out），与 huCount 互不影响', () => {
+    const w = mountChip({ hu: huInfo, huCount: 2, isOut: true });
+    expect(w.find('.mj-chip').classes()).toContain('mj-chip--out');
+    expect(w.find('.mj-chip__corner--hu').text()).toBe('胡×2');
+  });
 });

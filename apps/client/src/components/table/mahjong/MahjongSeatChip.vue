@@ -26,6 +26,11 @@ const props = withDefaults(defineProps<{
   cardCount?: number;
   lackSuit?: MahjongSuit | null;
   hu?: MahjongHuInfo | null;
+  /**
+   * 胡次数（血流可多次胡；由 Board 从 `huInfos` 按座位计数派生）。
+   * `huCount > 1` 时角标显示「胡×N」；缺省/1 仍显示「胡」。
+   */
+  huCount?: number;
   isOut?: boolean;
   trustee?: boolean;
   ting?: boolean;
@@ -44,6 +49,7 @@ const props = withDefaults(defineProps<{
   cardCount: 0,
   lackSuit: null,
   hu: null,
+  huCount: 0,
   isOut: false,
   trustee: false,
   ting: false,
@@ -57,9 +63,11 @@ const props = withDefaults(defineProps<{
 
 type CornerKind = 'hu' | 'ting' | 'trustee' | 'dealer';
 type CornerSlot = 'tl' | 'bl';
-/** 右上槽：胡 > 听 > 托 > 庄，最多一个。 */
+/** 右上槽：胡 > 听 > 托 > 庄，最多一个；血流多胡显示「胡×N」。 */
 const corner = computed<{ kind: CornerKind; char: string } | null>(() => {
-  if (props.hu) return { kind: 'hu', char: '胡' };
+  if (props.hu) {
+    return { kind: 'hu', char: props.huCount > 1 ? `胡×${props.huCount}` : '胡' };
+  }
   if (props.ting) return { kind: 'ting', char: '听' };
   if (props.trustee) return { kind: 'trustee', char: '托' };
   if (props.isDealer) return { kind: 'dealer', char: '庄' };

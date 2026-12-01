@@ -16,6 +16,7 @@ import MahjongActionBar from '../src/components/table/mahjong/MahjongActionBar.v
 import MahjongHuBanner from '../src/components/table/mahjong/MahjongHuBanner.vue';
 import MahjongRiver from '../src/components/table/mahjong/MahjongRiver.vue';
 import MahjongMeld from '../src/components/table/mahjong/MahjongMeld.vue';
+import MahjongSeatChip from '../src/components/table/mahjong/MahjongSeatChip.vue';
 import MahjongTile from '../src/components/table/mahjong/MahjongTile.vue';
 import { CANVAS_METRICS_KEY } from '../src/composables/useLandscapeCanvas';
 import { mahjongTableLayoutV3 } from '../src/game/mahjong-layout-v3';
@@ -1896,4 +1897,245 @@ describe('MahjongBoard：v18 缺门出牌引导', () => {
     expect(w.find('.mj__hand-tile--lack-blocked').exists()).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T30 血流牌桌：多胡 / 摸牌高亮 / hued 动作限制 / 结束文案
+// ---------------------------------------------------------------------------
+
+/** T30：血流已胡（未退场）本人视图 —— 手牌 14 张（含刚摸筒 9），lastDrawTile = 筒 9。 */
+function huedXlchView(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
+  return view({
+    variant: 'xlch',
+    state: 'play',
+    currentPlayer: 0,
+    activeSeats: [0],
+    isOut: [false, false, false, false],
+    huInfos: [hu(0)],
+    revealedHands: [{ seat: 0, tiles: view().hand, huTile: tile(0, 5) }],
+    hand: [...view().hand, tile(1, 9)],
+    lastDrawTile: tile(1, 9),
+    ...over,
+  });
+}
+
+describe('MahjongBoard：血流多胡（huInfos 全量平铺，座位取最后一条 + 计数）', () => {
+  it('座位芯片取该座最后一条 hu 并带 huCount；未胡座位为 null/0；盘缘徽标仍是单字胡', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          huInfos: [hu(1, 1), hu(1, 5), hu(3, 2)],
+        }),
+      }),
+    });
+    const chips = w.findAllComponents(MahjongSeatChip);
+    const chipOf = (name: string) => {
+      const chip = chips.find((c) => c.props('name') === name);
+      expect(chip, `座位芯片「${name}」`).toBeDefined();
+      return chip!;
+    };
+    // me=0：右家=1（甲）/ 对家=2（乙）/ 左家=3（丙）
+    const right = chipOf('甲');
+    expect(right.props('hu'), '多胡座位取最后一条（第 2 胡番 5），不是第一胡').toMatchObject({
+      seat: 1,
+      fan: 5,
+    });
+    expect(right.props('huCount')).toBe(2);
+    const left = chipOf('丙');
+    expect(left.props('hu')).toMatchObject({ seat: 3, fan: 2 });
+    expect(left.props('huCount')).toBe(1);
+    const top = chipOf('乙');
+    expect(top.props('hu')).toBeNull();
+    expect(top.props('huCount')).toBe(0);
+    // 血战盘盘缘徽标是单字（番数/次数在座位小卡角标里）。
+    expect(w.find('.mj-hub__slot--right').text()).toBe('胡');
+  });
+});
+
+describe('MahjongBoard：结束文案（xlch / xzdd）', () => {
+  it('xlch：无人胡 ⇒ 荒庄；有胡 ⇒ 牌墙摸完', () => {
+    const liuju = mount(MahjongBoard, {
+      props: props({ view: view({ variant: 'xlch', state: 'ended', activeSeats: [] }) }),
+    });
+    expect(liuju.find('.mj-hub__hint').text()).toBe('荒庄');
+
+    const withHu = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          state: 'ended',
+          activeSeats: [],
+          huInfos: [hu(0, 1), hu(0, 4)],
+        }),
+      }),
+    });
+    expect(withHu.find('.mj-hub__hint').text()).toBe('牌墙摸完');
+  });
+
+  it('xzdd：保持现有文案（本局结束 / 已胡N家）', () => {
+    const plain = mount(MahjongBoard, {
+      props: props({ view: view({ variant: 'xzdd', state: 'ended', activeSeats: [] }) }),
+    });
+    expect(plain.find('.mj-hub__hint').text()).toBe('本局结束');
+
+    const withHu = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd',
+          state: 'ended',
+          activeSeats: [],
+          isOut: [true, false, true, false],
+          huInfos: [hu(0), hu(2)],
+        }),
+      }),
+    });
+    expect(withHu.find('.mj-hub__hint').text()).toBe('已胡2家');
+  });
+});
+
+describe('MahjongBoard：血流已胡者摸一打一（lastDrawTile）', () => {
+  const handTiles = (w: Wrapper) => w.findAll('.mj__hand .mj-tile');
+
+  it('已胡者手牌只渲染一处（hand 而非 revealedHands 快照），摸牌高亮且唯一可点', async () => {
+    const w = mount(MahjongBoard, { props: props({ view: huedXlchView() }) });
+    const tiles = handTiles(w);
+    expect(tiles, '手牌只渲染一次（14 张 hand，不是 revealed 快照/双渲染）').toHaveLength(14);
+    expect(w.findAll('.mj__hand .mj-tile--dim'), '不渲染亮牌快照').toHaveLength(0);
+
+    const target = w.find('.mj__hand-tile--last-draw');
+    expect(target.exists(), 'lastDrawTile 必须有高亮类').toBe(true);
+    expect(target.attributes('aria-label')).toBe('筒9');
+
+    // 其它手牌不可点：不选中、不上抛 select。
+    const other = tiles.find((t) => t.attributes('aria-label') === '万1')!;
+    await other.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(0);
+
+    // 摸牌可点：选中 → 出牌 emit 该张。
+    await target.trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    await buttonByText(w, '出牌').trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: tile(1, 9) });
+  });
+
+  it('双击非摸牌不出牌；双击摸牌出牌', async () => {
+    const w = mount(MahjongBoard, { props: props({ view: huedXlchView() }) });
+    const other = handTiles(w).find((t) => t.attributes('aria-label') === '万2')!;
+    await other.trigger('click');
+    await other.trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
+
+    const target = w.find('.mj__hand-tile--last-draw');
+    await target.trigger('click');
+    await target.trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: tile(1, 9) });
+  });
+
+  it('非 hued 不限制：xlch 未胡 / xzdd 带 lastDrawTile 仍可点任意手牌、无高亮', async () => {
+    for (const variant of ['xlch', 'xzdd'] as const) {
+      const w = mount(MahjongBoard, {
+        props: props({ view: view({ variant, lastDrawTile: tile(1, 9) }) }),
+      });
+      expect(w.find('.mj__hand-tile--last-draw').exists(), variant).toBe(false);
+      await handTiles(w)[0]!.trigger('click');
+      expect(w.findAll('.mj-tile--selected'), variant).toHaveLength(1);
+    }
+  });
+
+  it('摸牌牌型在手中重复时也只高亮一张（优先摸进来的那张）', () => {
+    const dupHand = [...view().hand.slice(0, -1), tile(1, 9), tile(1, 9)];
+    const w = mount(MahjongBoard, { props: props({ view: huedXlchView({ hand: dupHand }) }) });
+    expect(w.findAll('.mj__hand-tile--last-draw')).toHaveLength(1);
+  });
+});
+
+describe('MahjongBoard：血流已胡者动作限制（claim 只胡/过；杠只留弯杠）', () => {
+  it('claim 窗口：已胡者只渲染 胡/过（服务端误带碰/杠也过滤）', () => {
+    const claims: MahjongClaimOption[] = [
+      { claim: 'hu', tile: tile(0, 5) },
+      { claim: 'gang', tile: tile(0, 5) },
+      { claim: 'peng', tile: tile(0, 5) },
+      { claim: 'pass' },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          huInfos: [hu(0)],
+          claimsForMe: claims,
+        }),
+      }),
+    });
+    expect(buttonTexts(w)).toEqual(['胡', '过']);
+  });
+
+  it('play 窗口：杠只保留弯杠（手上 4 张的暗杠选项被过滤）', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: huedXlchView({
+          // 13 张 + 摸牌：含 1 张万5（碰后补杠）；万1 仍是 4 张（暗杠）
+          hand: [...view().hand.slice(0, -1), tile(0, 5), tile(1, 9)],
+          melds: [
+            [],
+            [{ kind: 'peng', tiles: [tile(0, 5), tile(0, 5), tile(0, 5)], fromSeat: 1 }],
+            [],
+            [],
+          ],
+          claimsForMe: [
+            { claim: 'gang', tile: tile(0, 1) }, // 暗杠：必须过滤
+            { claim: 'gang', tile: tile(0, 5) }, // 弯杠：保留
+          ],
+        }),
+      }),
+    });
+    expect(buttonTexts(w)).toEqual(['杠', '出牌']);
+    await buttonByText(w, '杠').trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'addedGang', tile: tile(0, 5) });
+  });
+});
+
+describe('MahjongBoard：血流多胡 banner（按每座第 N 条去重）', () => {
+  it('同一座位第二次胡：仍入队播放（按座位去重的旧实现会吞掉）', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ variant: 'xlch', huInfos: [] }) }),
+    });
+    await w.setProps({ view: view({ variant: 'xlch', version: 2, huInfos: [hu(0, 1)] }) });
+    await nextTick();
+    expect(w.findComponent(MahjongHuBanner).props('fan')).toBe(1);
+    w.findComponent(MahjongHuBanner).vm.$emit('done');
+    await nextTick();
+    expect(w.findComponent(MahjongHuBanner).exists()).toBe(false);
+
+    await w.setProps({
+      view: view({ variant: 'xlch', version: 3, huInfos: [hu(0, 1), hu(0, 5)] }),
+    });
+    await nextTick();
+    expect(w.findComponent(MahjongHuBanner).exists(), '同座第二胡必须再播').toBe(true);
+    expect(w.findComponent(MahjongHuBanner).props('fan')).toBe(5);
+  });
+
+  it('同内容 resync（每座计数不变）不重播', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ variant: 'xlch', huInfos: [hu(1)] }) }),
+    });
+    expect(w.findComponent(MahjongHuBanner).exists()).toBe(false); // 挂载 seed
+
+    await w.setProps({ view: view({ variant: 'xlch', version: 2, huInfos: [hu(1), hu(1, 4)] }) });
+    await nextTick();
+    expect(w.findComponent(MahjongHuBanner).props('fan')).toBe(4);
+    w.findComponent(MahjongHuBanner).vm.$emit('done');
+    await nextTick();
+
+    await w.setProps({ view: view({ variant: 'xlch', version: 3, huInfos: [hu(1), hu(1, 4)] }) });
+    await nextTick();
+    expect(w.findComponent(MahjongHuBanner).exists()).toBe(false);
+  });
+});
+
 
