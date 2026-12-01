@@ -717,6 +717,16 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 
 **结论**：v0.2 已处置全部阻断与高优先级项；等第 3 轮复核（如需要）后进入实现计划。
 
+### 9.3 实现与验证（2026-12-01）
+
+- T0–T36 已实现；T37 本机全量：`turbo run test lint --force --concurrency=1` **45/45**、
+  `verify:admin` **663**、`verify:admin-mahjong-rules` 全绿、H5 build exit 0。
+- 首轮并发 turbo 出现 game-service 假红，单跑 300/300 绿，串行复跑通过（已知并发 flake）。
+- slice-38 本机纯函数/编译 39 测试绿；**真栈首轮未跑**（本机无 Docker）。
+- 默认 `xlchEnabled=false`；未推送/未部署。
+- 待办见交接文档：真栈 slice-38/slice-36、基线回填、真浏览器/真机走查、回滚演练、
+  确定性发牌 hook 工单。
+
 ## 10. 切片与顺序
 
 1. **S1 协议 + 纯规则 + 会话归一**：variant 类型/会话字段、`hu` 镜像 + `huHistory`、`loadSession`、
