@@ -8,6 +8,7 @@
 import type { GameType } from './game';
 import type { PdkPlayerView } from './pdk/types';
 import type { MahjongPlayerView } from './mahjong/types';
+import type { MahjongVariant } from './mahjong/variant';
 import { ProtocolError } from './validate';
 
 /**
@@ -42,6 +43,12 @@ export interface RoomInfo {
   baseScore: number;
   /** 多玩法：过渡期可选；缺失 = doudizhu。 */
   gameType?: GameType;
+  /**
+   * 麻将变体（血战/血流）。**仅麻将房条件出**；缺失 = xzdd/非麻将。
+   * 「非麻将带 variant ⇒ 10001」的校验在 `validate.ts` 的 `room.match`/`room.join`/
+   * `room.matched` 三处内联完成。
+   */
+  variant?: MahjongVariant;
 }
 
 /** 下发给客户端的房间成员（已裁剪，**绝不含 `isRobot`**） */

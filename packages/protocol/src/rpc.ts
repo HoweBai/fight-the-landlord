@@ -25,7 +25,8 @@ import type { Card, GameView } from './views';
 import type { SettlementResult } from './settlement';
 import type { MahjongAction } from './mahjong/actions';
 import type { Tile } from './mahjong/tile';
-import type { MahjongMeldView } from './mahjong/types';
+import type { MahjongHuInfo, MahjongMeldView } from './mahjong/types';
+import type { MahjongVariant } from './mahjong/variant';
 // 多玩法（Task 2.5）：`record.moneyDelta` 的玩法/人数校验要用运行期目录。
 import { isGameType, supportsPlayerCount, type GameType } from './game';
 import type { ConfigSnapshot } from './config';
@@ -240,6 +241,8 @@ export interface StartGameRequest {
   playerCount?: number;
   /** 跑得快规则快照；斗地主不用。 */
   rules?: unknown;
+  /** 麻将变体（内部 RPC；仅麻将；缺失 = xzdd）。 */
+  variant?: MahjongVariant;
   /** 内部测试专用：固定随机种子/牌堆（仅 INTERNAL_TEST_HOOKS=1，生产默认关闭）。 */
   seed?: number;
   testDeck?: Card[];
@@ -368,6 +371,8 @@ export interface RecordWriteRequest {
   /** 多玩法：过渡期可选；缺失 = doudizhu/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /** 麻将变体（信封冗余；**真源 = `result.variant`**）；旧请求省略 ⇒ xzdd。 */
+  variant?: MahjongVariant;
   /** 麻将：庄家座位（来自记录信封；旧请求/其他玩法省略 ⇒ 记录侧回落 seats[0]）。 */
   dealerSeat?: number;
   result: SettlementResult;
@@ -385,6 +390,8 @@ export interface RecordWriteRequest {
     discards?: Tile[];
     lackSuit?: number | null;
     isOut?: boolean;
+    /** 麻将：全部胡牌记录（血流可多次胡）；旧请求省略。 */
+    huHistory?: MahjongHuInfo[];
     fan?: number;
     multiplier?: number;
     delta?: number;

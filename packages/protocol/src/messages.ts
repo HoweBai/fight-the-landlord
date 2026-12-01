@@ -11,6 +11,7 @@ import type { Card, GameView, RoomPlayer, RoomInfo } from './views';
 import type { SettlementResult } from './settlement';
 import type { GameType } from './game';
 import type { MahjongAction } from './mahjong/actions';
+import type { MahjongVariant } from './mahjong/variant';
 
 /**
  * 每个请求都携带的元信息。**线格式里这些字段是平铺在请求体里的**（§6.2）：
@@ -43,7 +44,7 @@ export interface ClientRequestWire<P = unknown> extends RequestMeta {
 
 /** C→S 请求的逻辑格式，共 11 条 */
 export type ClientMessage =
-  | { type: 'room.match'; meta: RequestMeta; payload: { mode: 'random' | 'practice' | 'gold'; baseScore: number; deviceId?: string; gameType?: GameType; playerCount?: number } }
+  | { type: 'room.match'; meta: RequestMeta; payload: { mode: 'random' | 'practice' | 'gold'; baseScore: number; deviceId?: string; gameType?: GameType; playerCount?: number; variant?: MahjongVariant } }
   | { type: 'room.unmatch'; meta: RequestMeta; payload: Record<string, never> }
   /**
    * 机器人补位开关片：补机器人关闭时，玩家在 `match.wait_prompt` 弹窗上点「延长匹配时间」
@@ -51,7 +52,7 @@ export type ClientMessage =
    * 服务端按连接身份与 `match:meta` 定位票；票已不在（已开局/超时/取消）⇒ 幂等 no-op。
    */
   | { type: 'room.match.extend'; meta: RequestMeta; payload: Record<string, never> }
-  | { type: 'room.join'; meta: RequestMeta; payload: { roomCode: string; gameType?: GameType } }
+  | { type: 'room.join'; meta: RequestMeta; payload: { roomCode: string; gameType?: GameType; variant?: MahjongVariant } }
   | { type: 'room.leave'; meta: RequestMeta; payload: { roomCode: string } }
   | { type: 'game.bid'; meta: RequestMeta; payload: { grab: boolean } }
   | { type: 'game.play'; meta: RequestMeta; payload: { cards?: Card[]; mahjong?: MahjongAction } }
@@ -71,11 +72,11 @@ export type ClientMessageType = ClientMessage['type'];
 
 /** S→C 推送，共 12 条。全部携带 `version`。 */
 export type ServerMessage =
-  | { type: 'room.matched'; version: number; payload: { roomCode: string; seat: number; gameType?: GameType; playerCount?: number } }
+  | { type: 'room.matched'; version: number; payload: { roomCode: string; seat: number; gameType?: GameType; playerCount?: number; variant?: MahjongVariant } }
   | {
       type: 'room.state_update';
       version: number;
-      payload: { status: RoomInfo['status']; players: RoomPlayer[]; gameType?: GameType; playerCount?: number };
+      payload: { status: RoomInfo['status']; players: RoomPlayer[]; gameType?: GameType; playerCount?: number; variant?: MahjongVariant };
     }
   /**
    * 机器人补位开关片：补机器人关闭且缺人越过补位窗口时，服务端发给在等玩家的**友好提示**
@@ -93,7 +94,7 @@ export type ServerMessage =
       payload:
         | { winner: 'landlord' | 'farmer' }
         | { gameType: 'paodekuai'; winnerSeats: number[] }
-        | { gameType: 'mahjong'; winnerSeats: number[]; endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu'; huazhuSeats: number[] };
+        | { gameType: 'mahjong'; winnerSeats: number[]; endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu'; huazhuSeats: number[]; variant?: MahjongVariant };
     }
   | { type: 'game.settlement'; version: number; payload: SettlementResult }
   /**
@@ -108,6 +109,16 @@ export type ServerMessage =
         balances: { seat: number; balance: number }[];
         gameType?: GameType;
         playerCount?: number;
+        /**
+         * 截断明细（D12b，血流成河）：逐笔扣款实际 < 应扣时累计。
+         * 旧服务端/旧 outbox 条目缺失 ⇒ 空（客户端按无明细渲染）。
+         * ⚠️ 与 `MahjongSettlementResult.writtenOff`（规则级、恒空数组）**不是同一通道**。
+         */
+        writtenOff?: Array<{
+          seat: number;
+          amount: number;
+          reason: 'insufficientBalance' | 'flowerPigBurn';
+        }>;
       };
     }
   /**

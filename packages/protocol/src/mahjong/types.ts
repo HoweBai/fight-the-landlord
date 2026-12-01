@@ -5,12 +5,40 @@
  * - 牌墙 `wall`、他人 `hand`、`rngSeed`、`botId`/`skillLevel`/`thinkingSpeed`、`passedHu` 内部结构；
  * - 已胡者手牌只能进 `revealedHands[].tiles`（字段名不是 `hand`，避免撞禁键）。
  */
+import { ProtocolError } from '../validate';
 import type { GameViewBase } from '../views';
 import type { SettlementVector } from '../pdk/types';
 import type { MahjongActionRecord } from './actions';
 import type { MahjongClaim } from './actions';
 import type { MahjongRulesConfig } from './rules';
 import type { MahjongSuit, Tile } from './tile';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  isMahjongVariant,
+  MAHJONG_VARIANTS,
+  type MahjongVariant,
+} from './variant';
+
+// 变体的叶子真源在 `./variant`（零 import）；这里并入 `mahjong` 命名空间出口。
+export * from './variant';
+
+/**
+ * 解析麻将变体 id（血流成河 S1；缺省 = `xzdd`）。
+ *
+ * - `undefined` / `null`（旧载荷 / 旧会话持久化）⇒ `xzdd`；
+ * - 合法 id（`xzdd` / `xlch`）⇒ 原样返回；
+ * - 其余（空串 / 拼错 / 大写 / 非字符串）⇒ `ProtocolError`（⇒ `10001`）。
+ *
+ * ⚠️ 变体**不进** `MahjongRulesConfig`：它是房间/匹配维度，不是规则字段
+ * （`parseMahjongRules` 与规则表单门禁保持不动）。
+ */
+export function parseMahjongVariant(value: unknown, path: string): MahjongVariant {
+  if (value === undefined || value === null) return DEFAULT_MAHJONG_VARIANT;
+  if (isMahjongVariant(value)) return value;
+  throw new ProtocolError(
+    `${path} must be one of ${MAHJONG_VARIANTS.join(' | ')}, got ${JSON.stringify(value)}`,
+  );
+}
 
 export type MahjongPhase = 'exchange' | 'lack' | 'play' | 'claim' | 'rob' | 'draw' | 'ended';
 
@@ -98,6 +126,8 @@ export interface MahjongFanDetail {
 export interface MahjongPlayerView extends GameViewBase<Tile> {
   gameType: 'mahjong';
   playerCount: 4;
+  /** 变体（血战/血流）；**可选**——旧服务端/旧会话缺失 ⇒ 客户端按 xzdd 渲染。新代码必写。 */
+  variant?: MahjongVariant;
   state: MahjongPhase;
   dealerSeat: number;
   /** 牌墙剩余张数（永不下发牌墙本身）。 */
@@ -124,6 +154,12 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
   pendingScoreChanges?: Array<{ seat: number; delta: number }>;
   /** 已胡者亮牌；只含已胡者。 */
   revealedHands: Array<{ seat: number; tiles: Tile[]; huTile: Tile }>;
+  /**
+   * 刚摸到的牌（血流「已胡后只能打刚摸的牌」展示用）。
+   * **仅接收者本人**，且 `state === 'play'`、`currentPlayer === seat` 时才出现；
+   * 投影（只给本人）由 game-service 的视图构建负责——协议层只声明可选字段。
+   */
+  lastDrawTile?: Tile;
   /** 当前多行动者窗口 id（客户端原样回传）。 */
   windowId?: string;
 }
@@ -131,6 +167,8 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
 export interface MahjongSettlementResult extends SettlementVector {
   gameType: 'mahjong';
   playerCount: 4;
+  /** 变体（血战/血流）；**可选**——旧服务端缺失 ⇒ 按 xzdd 解读。 */
+  variant?: MahjongVariant;
   winnerSeats: number[];
   /** 截断后事件净额；零和；不含 burn/rake。 */
   scoreChanges: Array<{ seat: number; delta: number }>;
@@ -167,7 +205,10 @@ export interface MahjongRecordSeat {
   discards: Tile[];
   lackSuit: MahjongSuit | null;
   isOut: boolean;
+  /** 兼容镜像：**最后一条**胡牌记录（旧读侧只认它）。 */
   hu?: MahjongHuInfo;
+  /** 全部胡牌记录（血流可多次胡）；新代码必写，旧记录缺失 ⇒ 读侧回落 `hu` 单条。 */
+  huHistory?: MahjongHuInfo[];
   fan?: number;
   multiplier?: number;
   delta: number;
@@ -177,6 +218,8 @@ export interface MahjongRecordEnvelope {
   startedAt: number;
   gameType: 'mahjong';
   playerCount: 4;
+  /** 变体（血战/血流）；**可选**——旧信封缺失 ⇒ 记录侧按 xzdd 解读。 */
+  variant?: MahjongVariant;
   dealerSeat: number;
   rules: MahjongRulesConfig;
   /** 服务端审计；不得出站到历史接口。 */
@@ -202,6 +245,8 @@ export interface MahjongRecordView {
   gameType: 'mahjong';
   mode: 'random' | 'practice' | 'gold';
   playerCount: 4;
+  /** 变体（血战/血流）；**可选**——旧记录为 null/缺失。 */
+  variant?: MahjongVariant;
   dealerSeat: number;
   ownSeat: number;
   ownHand?: string;
@@ -212,7 +257,14 @@ export interface MahjongRecordView {
     discards: Tile[];
     lackSuit: MahjongSuit | null;
     isOut: boolean;
+    /**
+     * 本局是否胡过（血流可多次胡；`hu`/`fan` 仍是最后一条镜像）。
+     * **S1 先可选**（旧记录无此列），T22 输出。
+     */
+    won?: boolean;
     hu?: MahjongHuInfo;
+    /** 全部胡牌记录（血流）；旧记录缺失 ⇒ 回落到 `hu` 单条。 */
+    huHistory?: MahjongHuInfo[];
     fan?: number;
     delta: number;
   }>;
@@ -221,6 +273,8 @@ export interface MahjongRecordView {
 /** 机器人公开特征：只含已公开信息；不含任何手牌/牌墙/RNG。 */
 export interface MahjongRobotFeatures {
   gameType: 'mahjong';
+  /** 变体（决策只需它；无新泄漏）；旧服务端缺失 ⇒ xzdd。 */
+  variant?: MahjongVariant;
   seat: number;
   phase: MahjongPhase;
   wallCount: number;

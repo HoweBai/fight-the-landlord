@@ -26,6 +26,8 @@ import type { PdkPlayerView, PdkSettlementResult } from './pdk/types';
 import type { MahjongAction } from './mahjong/actions';
 import type { MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
 import { isTile, type Tile } from './mahjong/tile';
+// 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
+import { isMahjongVariant } from './mahjong/variant';
 import { pdkRecentActionsWindow } from './pdk/window';
 import type { SettlementResult } from './settlement';
 
@@ -107,6 +109,34 @@ function assertOptionalGameType(v: unknown, path: string): void {
 function assertOptionalPlayerCount(v: unknown, path: string): void {
   if (v === undefined) return;
   assertInt(v, path, 2, 4);
+}
+
+/**
+ * 麻将变体：可选枚举（`xzdd` | `xlch`）。只有 `undefined` 算缺省
+ * （与 `assertOptionalGameType` 同口径：空串/`null`/未知 id 都报错）。
+ * 变体**不进** `MahjongRulesConfig`——它只随房间/匹配/视图/结算/记录字段走。
+ */
+function assertOptionalMahjongVariant(v: unknown, path: string): void {
+  if (v === undefined) return;
+  if (!isMahjongVariant(v)) {
+    throw new ProtocolError(`${path} must be one of xzdd | xlch, got ${JSON.stringify(v)}`);
+  }
+}
+
+/**
+ * 血流成河 S1 内联校验：`variant` **仅麻将载荷**合法。
+ *
+ * 用于 `room.match` / `room.join` / `room.matched` 三处——非麻将载荷带 variant ⇒
+ * `ProtocolError`（⇒ `10001`）。旧客户端/旧服务端不带该键，完全不受影响。
+ */
+function assertVariantOnlyForMahjong(p: Record<string, unknown>, path: string): void {
+  if (p.variant === undefined) return;
+  if (p.gameType !== 'mahjong') {
+    throw new ProtocolError(
+      `${path}.variant is only valid for mahjong payloads (gameType must be 'mahjong', got ${JSON.stringify(p.gameType)})`,
+    );
+  }
+  assertOptionalMahjongVariant(p.variant, `${path}.variant`);
 }
 
 /**
@@ -367,6 +397,7 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongPlayerView object`);
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
+  assertOptionalMahjongVariant(v.variant, `${path}.variant`);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   assertNum(v.seat, `${path}.seat`);
@@ -374,6 +405,8 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   const phases = ['exchange', 'lack', 'play', 'claim', 'rob', 'draw', 'ended'];
   if (!phases.includes(v.state as string)) throw new ProtocolError(`${path}.state is invalid`);
   assertTileArray(v.hand, `${path}.hand`);
+  // 血流：刚摸到的牌（仅本人；投影由 game-service 负责，这里只校验形状）。
+  if (v.lastDrawTile !== undefined) assertTile(v.lastDrawTile, `${path}.lastDrawTile`);
   if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== 4) {
     throw new ProtocolError(`${path}.cardCounts must have length 4`);
   }
@@ -437,6 +470,7 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongSettlementResult object`);
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
+  assertOptionalMahjongVariant(v.variant, `${path}.variant`);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);
@@ -632,6 +666,32 @@ export function validateOutbound(msg: unknown): ServerMessage {
           throw new ProtocolError(`$.payload.balances must be sorted by seat ascending (座位升序、各座至多一条)`);
         }
       });
+      // D12b 截断明细（血流成河）：可选；旧服务端/旧 outbox 条目缺失 = 空。
+      // seat 为非负整数（且落在本场座位内）、amount 为正整数、reason 两枚举之一。
+      if (p.writtenOff !== undefined) {
+        if (!Array.isArray(p.writtenOff)) {
+          throw new ProtocolError('$.payload.writtenOff must be an array');
+        }
+        p.writtenOff.forEach((w, i) => {
+          const path = `$.payload.writtenOff[${i}]`;
+          if (!isObj(w)) throw new ProtocolError(`${path} must be an object`);
+          assertInt(w.seat, `${path}.seat`, 0, expected - 1);
+          if (
+            typeof w.amount !== 'number' ||
+            !Number.isInteger(w.amount) ||
+            (w.amount as number) <= 0
+          ) {
+            throw new ProtocolError(
+              `${path}.amount must be a positive integer, got ${JSON.stringify(w.amount)}`,
+            );
+          }
+          if (w.reason !== 'insufficientBalance' && w.reason !== 'flowerPigBurn') {
+            throw new ProtocolError(
+              `${path}.reason must be 'insufficientBalance' | 'flowerPigBurn', got ${JSON.stringify(w.reason)}`,
+            );
+          }
+        });
+      }
       break;
     }
     case 'room.matched': {
@@ -640,6 +700,7 @@ export function validateOutbound(msg: unknown): ServerMessage {
       assertNum(p.seat, '$.payload.seat');
       assertOptionalGameType(p.gameType, '$.payload.gameType');
       assertOptionalPlayerCount(p.playerCount, '$.payload.playerCount');
+      assertVariantOnlyForMahjong(p, '$.payload');
       break;
     }
     case 'room.state_update': {
@@ -704,6 +765,7 @@ export function validateOutbound(msg: unknown): ServerMessage {
           throw new ProtocolError('$.payload.huazhuSeats must be an array');
         }
         p.huazhuSeats.forEach((s, i) => assertInt(s, `$.payload.huazhuSeats[${i}]`, 0, 3));
+        assertOptionalMahjongVariant(p.variant, '$.payload.variant');
         break;
       }
       if (p.winner !== 'landlord' && p.winner !== 'farmer') {
@@ -795,10 +857,14 @@ export function validateClientMessage(type: unknown, body: unknown): ClientMessa
           );
         }
       }
+      // 血流成河 S1：variant 仅麻将载荷合法（非麻将带 variant ⇒ 10001）。
+      assertVariantOnlyForMahjong(p, '$.payload');
       break;
     case 'room.join':
       assertStr(p.roomCode, '$.payload.roomCode');
       assertOptionalGameType(p.gameType, '$.payload.gameType');
+      // 血流成河 S1：variant 仅麻将载荷合法（非麻将带 variant ⇒ 10001）。
+      assertVariantOnlyForMahjong(p, '$.payload');
       break;
     case 'room.leave':
       assertStr(p.roomCode, '$.payload.roomCode');
