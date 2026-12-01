@@ -751,6 +751,18 @@ const CONFIG_NOTES = {
     ['生效', '保存后新开的金币房按新值；已在局中的不受影响。'],
     ['注意', '关闭时金币场 + sbr 规则会被开局链拒绝（房间保持 waiting）；免费场/好友房不受此闸限制。'],
   ],
+  'game.mahjong.xlchEnabled': [
+    ['作用', '血流成河变体总闸：关 ⇒ 大厅不显示血流卡，xlch 的匹配/建房/入座一律拒绝（12012）。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '与麻将总开关、场次开关各自独立，需同时打开；已入队的 xlch 票不追溯（超时 12007）。'],
+  ],
+  'game.mahjong.xlchEntryMultiplier': [
+    ['作用', '血流成河金币场入场门槛倍率：所需金币 = 档位底分 × 本值（入场门槛、机器人水位、客户端门槛三处共用）。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10（与血战门槛一致）。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）；已在局中的不受影响。'],
+    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准；机器人水位按本倍率浮动。'],
+  ],
 };
 
 
@@ -924,6 +936,7 @@ const CONFIG_IA = [
               'game.mahjong.friendRoomEnabled',
               'game.mahjong.freeBotFillEnabled',
               'game.mahjong.goldBotFillEnabled',
+              'game.mahjong.xlchEnabled',
             ],
           },
           {
@@ -931,6 +944,7 @@ const CONFIG_IA = [
             name: '金币场经济',
             keys: [
               'game.mahjong.entryMultiplier',
+              'game.mahjong.xlchEntryMultiplier',
               'game.mahjong.rakePercent',
               'game.mahjong.sbrGoldEnabled',
             ],
@@ -1221,7 +1235,7 @@ const CONFIG_CONTROLS = {
   'client.appEnabled': { label: 'App 端', type: 'bool' },
   'client.h5Enabled': { label: 'H5 端', type: 'bool' },
   'game.doudizhu.enabled': { label: '斗地主总开关', type: 'bool' },
-  // 四川麻将（9 简单键；档位表与规则 JSON 是结构化键）
+  // 四川麻将（11 简单键；档位表与规则 JSON 是结构化键）
   'game.mahjong.enabled': { label: '麻将总开关', type: 'bool' },
   'game.mahjong.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.mahjong.goldRoomEnabled': { label: '金币场', type: 'bool' },
@@ -1231,6 +1245,8 @@ const CONFIG_CONTROLS = {
   'game.mahjong.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
   'game.mahjong.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.mahjong.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xlchEnabled': { label: '血流成河总开关', type: 'bool' },
+  'game.mahjong.xlchEntryMultiplier': { label: '血流入场门槛倍率', type: 'number', suffix: '倍' },
 };
 
 /** 7 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。 */
