@@ -758,3 +758,8 @@
   可达变化仅限内部冗余字段：玩家侧 `game.finished.huazhuSeats` 与 DB `huazhu_seats`
   一直取结算真值，无 UI/资金影响。按 spec §4.4 单一真源保留，不加 variant 门；
   补 xzdd `threeWinners` 回归钉住新语义。
+- **xzdd 结算页输赢音效改按净分（T31）**：标题早已按净分，音效原按 winnerSeats；统一后
+  xzdd 窄边（非赢家净正，如杠分/查叫收入）从 Lose 音变 Win 音，属 D15「文案/音效按净分」
+  的一致性修复（不按变体加门）。花猪座的 `!huazhuSeats` 排除为附带的不可达边。
+- **截断明细展示对 xzdd 金币房同样生效**：`game.balances.writtenOff` 是服务端真实事实的
+  增量展示，不改变结算语义。
