@@ -47,6 +47,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   entryFeeOfLevel as feeOfLevel,
   buildMahjongRuleSummary,
+  DEFAULT_MAHJONG_VARIANT,
   GAME_META,
   type BaseScoreLevel,
 } from "@fight-the-landlord/protocol";
@@ -60,6 +61,7 @@ import {
   normalizeClientConfig,
   refreshMahjongRules,
   repairActiveMode,
+  repairActiveVariant,
   repairRoomMode,
 } from "../../composables/useClientConfig";
 import { usePageAlignment } from "../../composables/usePageAlignment";
@@ -91,7 +93,7 @@ import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：大厅顶栏与开始游戏页左下是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
-import { GAME_MODES } from "../../gameModes";
+import { GAME_MODES, findModeByKey, modeKeyOf } from "../../gameModes";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -213,16 +215,41 @@ function selectSession(mode: RoomMode) {
  * 共用同一份实现 —— 两处各写一份就迟早漂移）。
  */
 
-/** S5.4：只展示服务端开启的玩法（旧服务端无 `games` ⇒ 只有斗地主）。 */
-const visibleModes = computed(() => GAME_MODES.filter((m) => store.gamePlayable(m.id)));
+/**
+ * S5.4 / 血流成河 T27：只展示服务端开启的玩法。
+ *
+ * 卡片身份 = `(id, variant)` 复合键（麻将拆「血战到底」「血流成河」两条）。可见性 =
+ * **`gamePlayable(id)` ∧ `variantEnabled(variant)`**：
+ *  - `gamePlayable` 管玩法整体开关与场次入口（enabled ∧ 至少一个入口）；
+ *  - `variantEnabled` 只管变体开关（xzdd 基线恒 true；xlch 缺键/旧服务端 ⇒ false）。
+ * ⚠️ **不得单独用 `variantEnabled`** —— 否则麻将整体关闸时 xlch 卡仍会渲染。
+ * 非麻将条目没有 `variant` ⇒ 第二项直接放行。
+ */
+const visibleModes = computed(() =>
+  GAME_MODES.filter((m) => {
+    if (!store.gamePlayable(m.id)) return false;
+    // `as const` 条目的类型只含实际写出的键 ⇒ 非麻将条目**没有** `variant` 属性
+    // （直接 `m.variant` 过不了 vue-tsc）；`in` 窄化后才能读到麻将会员的变体。
+    if (!('variant' in m)) return true;
+    return store.variantEnabled(m.variant);
+  }),
+);
 
 /**
  * 点玩法卡 = **只切换选中**（片规格 §3 裁决一）。**不跳页**。
  *
+ * 血流成河 T27：入参是卡片**复合键**（`modeKeyOf` 的输出）—— 用 `findModeByKey`
+ * 解析成 `(id, variant)`，写 `setActiveMode(id, variant)`（这一 action 同时落
+ * `activeVariant`，麻将两变体各写各的）。非麻将条目没有变体语义 ⇒ 显式归一 xzdd，
+ * 不把上一个麻将变体带到下个玩法。
+ *
  * S5.4：切换后若当前底分不在新玩法档位表里 ⇒ 回落到第一档（不猜、不沿用别的玩法的档位）。
  */
-function selectMode(id: string) {
-  store.setActiveMode(id);
+function selectMode(key: string) {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  store.setActiveMode(mode.id, mode.variant);
+  if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
   const levels = store.activeLevels;
   if (
     store.selectedBaseScore === null ||
@@ -341,6 +368,8 @@ async function loadClientConfig(replayed = false) {
       // S5.4：当前玩法若被服务端关闭 ⇒ 切到第一个可见玩法（并修复底分选中）
       repairActiveMode();
       repairRoomMode();
+      // 血流成河 T27：变体修复与玩法/场次同一时机 —— 管理端关闸后不得继续带 xlch 发匹配（12012）。
+      repairActiveVariant();
       levelsEmpty.value = store.activeLevels.length === 0;
       levelsFailed.value = false;
       notices.dismiss("levels");
@@ -351,6 +380,7 @@ async function loadClientConfig(replayed = false) {
     store.markClientConfigFailsafe();
     repairActiveMode();
     repairRoomMode();
+    repairActiveVariant();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
     await dispatchRestFailure(res, {
@@ -376,6 +406,7 @@ async function loadClientConfig(replayed = false) {
     store.markClientConfigFailsafe();
     repairActiveMode();
     repairRoomMode();
+    repairActiveVariant();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
     reportError("lobby.loadClientConfig", e);
@@ -737,13 +768,15 @@ function openMenuItem(item: (typeof PLAYER_MENU)[number]) {
  * ------------------------------------------------------------------ */
 
 const ruleOpen = ref(false);
-const ruleModeId = ref<string | null>(null);
+/**
+ * 当前弹层对应的**卡片复合键**（血流成河 T27）：麻将两条卡同 `id`、只差变体
+ * ⇒ 不能只存 `id`，规则正文按 `(id, variant)` 查（`findModeByKey`）。
+ */
+const ruleModeKey = ref<string | null>(null);
 
-/** 当前弹层要展示的玩法 —— 从 GAME_MODES 查，找不到 ⇒ null（防边界）。 */
+/** 当前弹层要展示的卡片 —— 从 GAME_MODES 按复合键查，找不到 ⇒ undefined（防边界）。 */
 const currentRuleMode = computed(() =>
-  ruleModeId.value !== null
-    ? GAME_MODES.find((m) => m.id === ruleModeId.value)
-    : undefined,
+  ruleModeKey.value !== null ? findModeByKey(ruleModeKey.value) : undefined,
 );
 
 /**
@@ -774,11 +807,12 @@ interface RuleSection {
 }
 const ruleSections = computed<readonly RuleSection[]>(() => {
   const mode = currentRuleMode.value;
-  // 麻将：按后台配置动态生成介绍（Task 10）。无 `mahjongRules` 时
-  // `buildMahjongRuleSummary(undefined)` 回退静态 `MAHJONG_RULE_SUMMARY`。
+  // 麻将：按后台配置 + **当前卡片的变体**动态生成介绍（T25/T27）。无 `mahjongRules` 时
+  // `buildMahjongRuleSummary(undefined, variant)` 回退对应变体的静态文案（血流/血战各一份）；
+  // 有配置时只替换流程叙述段，**动态番表段保留**（两变体共用番表/封顶）。
   const desc =
     mode?.id === GAME_META.mahjong.id
-      ? buildMahjongRuleSummary(store.mahjongRules ?? undefined)
+      ? buildMahjongRuleSummary(store.mahjongRules ?? undefined, mode.variant)
       : mode?.description;
   if (!desc) return [];
 
@@ -813,17 +847,19 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   return sections;
 });
 
-function openRule(modeId: string) {
-  ruleModeId.value = modeId;
+function openRule(key: string) {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  ruleModeKey.value = key;
   ruleOpen.value = true;
   // 麻将规则介绍：轻量刷新一次配置（只更新 mahjongRules，不改玩法/场次/底分）。
-  if (modeId === GAME_META.mahjong.id) void refreshMahjongRules();
+  if (mode.id === GAME_META.mahjong.id) void refreshMahjongRules();
 }
 
 function closeRule() {
   ruleOpen.value = false;
-  // 关闭后清空 id —— 再打开别的玩法时确保重新渲染（单 Modal + key 切换）。
-  ruleModeId.value = null;
+  // 关闭后清空键 —— 再打开别的卡片时确保重新渲染（单 Modal + key 切换）。
+  ruleModeKey.value = null;
 }
 
 /**
@@ -977,14 +1013,14 @@ onUnmounted(() => stopBgm());
             -->
             <view
               v-for="m in visibleModes"
-              :key="m.id"
+              :key="modeKeyOf(m)"
               class="lobby__mode-wrap"
             >
               <button
                 type="button"
                 class="lobby__mode"
-                :class="{ 'lobby__mode--active': m.id === store.activeMode }"
-                @click="selectMode(m.id)"
+                :class="{ 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey }"
+                @click="selectMode(modeKeyOf(m))"
               >
                 <!-- 图标位（R747）：给了文件名就渲染图，没给就走下面的 CSS 兜底 -->
                 <image
@@ -1011,7 +1047,7 @@ onUnmounted(() => stopBgm());
               <view
                 v-if="m.description"
                 class="lobby__mode-info"
-                @click="openRule(m.id)"
+                @click="openRule(modeKeyOf(m))"
               >
                 <text class="lobby__mode-info-char">i</text>
               </view>
