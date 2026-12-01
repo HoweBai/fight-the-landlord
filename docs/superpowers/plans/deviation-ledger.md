@@ -753,3 +753,8 @@
   真实引擎可达的 xzdd `wallEmpty` 下所有付款人都在 eligible（`isOut=0`），过滤是行为空操作。
   仅合成会话可构造「先付杠后胡」的 isOut 付款人（旧代码退款、新代码不退）；按 spec 保留
   无条件过滤，不按变体加门。T7 审查裁定。
+- **xzdd 记录 `resultSummary.huazhuSeats` 口径变化（T8）**：改为取 `settleMahjong` 真值后，
+  xzdd `threeWinners`/`wallEmptyWithHu` 的记录信封不再用「手里有缺门牌」启发式列花猪。
+  可达变化仅限内部冗余字段：玩家侧 `game.finished.huazhuSeats` 与 DB `huazhu_seats`
+  一直取结算真值，无 UI/资金影响。按 spec §4.4 单一真源保留，不加 variant 门；
+  补 xzdd `threeWinners` 回归钉住新语义。
