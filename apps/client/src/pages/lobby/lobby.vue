@@ -228,10 +228,11 @@ function selectSession(mode: RoomMode) {
 const visibleModes = computed(() =>
   GAME_MODES.filter((m) => {
     if (!store.gamePlayable(m.id)) return false;
-    // `as const` 条目的类型只含实际写出的键 ⇒ 非麻将条目**没有** `variant` 属性
-    // （直接 `m.variant` 过不了 vue-tsc）；`in` 窄化后才能读到麻将会员的变体。
-    if (!('variant' in m)) return true;
-    return store.variantEnabled(m.variant);
+    // `as const` 条目的类型只含实际写出的键 ⇒ 非麻将条目可能**没有** `variant` 属性；
+    // 也允许未来条目显式写 `variant: undefined` —— 两种形态都必须按「无变体」放行
+    // （只看 `'variant' in m` 会让显式 undefined 的条目被 `variantEnabled(undefined)` 藏掉）。
+    const variant = 'variant' in m ? m.variant : undefined;
+    return variant === undefined || store.variantEnabled(variant);
   }),
 );
 
@@ -997,8 +998,9 @@ onUnmounted(() => stopBgm());
 
       <view class="lobby__body">
         <!--
-          左：玩法列表（规格 §3）。现在只有斗地主一个条目，但结构上是**列表容器**（`v-for`）
-          —— 加第二个玩法时只加数据、不改结构。
+          左：玩法列表（规格 §3）。当前四张卡：斗地主 / 四川麻将·血战到底 / 四川麻将·血流成河 /
+          跑得快（麻将按 `(id, variant)` 复合键拆两条），结构上是**列表容器**（`v-for`）
+          —— 增删玩法只改 `GAME_MODES` 数据、不改结构。
           🔴 **点卡 = 只切换选中**（不再跳页）：进开始游戏页靠右栏的底分卡。
           ⚠️ 玩法卡只显示名称与一句话说明：后端 `RoomInfo` 里**没有**的字段一律不造（不新增数据源）——
           例如「在线人数」后端根本没给这个字段，造它等于凭空新增一个数据源。

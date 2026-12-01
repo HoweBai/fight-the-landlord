@@ -157,6 +157,8 @@ afterEach(() => {
   stopGameSession();
   clearSession();
   vi.restoreAllMocks();
+  // 传输拒绝用例会 stub 掉整个 `fetch` —— 一律在本文件收口（与 mahjong-rules-intro 同款）。
+  vi.unstubAllGlobals();
 });
 
 describe('➋ 大厅的玩法入口区（玩法卡）', () => {
