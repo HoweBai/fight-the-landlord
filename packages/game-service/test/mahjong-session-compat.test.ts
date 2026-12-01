@@ -79,7 +79,7 @@ function advanceToPlay(): MahjongSession {
 
 /**
  * 部署窗口内的旧 xzdd 会话 JSON：无 `variant`、每座无 `huHistory`；
- * 座位 1 已胡（`hu` 单条 + `isOut`）。
+ * 座位 1 已胡（`hu` 单条 + `isOut`）；座位 2 缺治理态字段（`timeoutCount`/`trustee`）。
  */
 function oldMahjongJson(): { raw: string; version: number; hu: MahjongHuInfo } {
   const session = advanceToPlay();
@@ -91,6 +91,10 @@ function oldMahjongJson(): { raw: string; version: number; hu: MahjongHuInfo } {
   };
   delete old.variant;
   for (const p of old.players) delete p.huHistory;
+  // 判别「麻将分支不得早退」：治理态归一是麻将/ddz 共享的既有迁移 ——
+  // 若有人把麻将分支改回 early-return，这两个字段会停在 undefined（测试红）。
+  delete old.players[2]!.timeoutCount;
+  delete old.players[2]!.trustee;
   old.players[1]!.hu = hu;
   old.players[1]!.isOut = true;
   return { raw: JSON.stringify(old), version: old.version, hu };
@@ -135,13 +139,21 @@ describe('T9 旧麻将会话归一（loadSession / D7）', () => {
     expect(session.version, '迁移不得改 version（在途客户端 CAS）').toBe(version);
     expect(session.players.map((p) => p.huHistory)).toEqual([[], [hu], [], []]);
 
+    // 判别「麻将分支不早退」：治理态归一是共享既有迁移，早退实现会漏掉。
+    expect(session.players[2], '治理态归一不得因麻将分支早退而跳过').toMatchObject({
+      timeoutCount: 0,
+      trustee: false,
+    });
+
     // 不落盘：Redis 里仍是旧 JSON（下一次状态转移才自然写回）。
     const persisted = JSON.parse(redisDouble._store.get('game:session:MJ-OLD')!) as {
       variant?: unknown;
-      players: Array<{ huHistory?: unknown }>;
+      players: Array<{ huHistory?: unknown; timeoutCount?: unknown; trustee?: unknown }>;
     };
     expect(persisted.variant).toBeUndefined();
     expect(persisted.players.every((p) => p.huHistory === undefined)).toBe(true);
+    expect(persisted.players[2]!.timeoutCount).toBeUndefined();
+    expect(persisted.players[2]!.trustee).toBeUndefined();
   });
 
   it('旧会话 buildView 不抛：视图 variant=xzdd、huInfos 含旧 hu、revealedHands 含已胡座位', async () => {
