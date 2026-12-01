@@ -3,8 +3,8 @@
  *
  * 判据分三层：
  *  - 运行期：`isMahjongVariant` 非抛谓词 / `parseMahjongVariant` 缺省与非法；
- *  - 出站校验：`room.match`/`room.join`/`room.matched` 的「variant 仅麻将」内联校验、
- *    `lastDrawTile`、结算 variant、`game.balances.writtenOff` 形状；
+ *  - 出站校验：`room.match`/`room.join`/`room.matched`/`room.state_update` 的
+ *    「variant 仅麻将」内联校验、`lastDrawTile`、结算 variant、`game.balances.writtenOff` 形状；
  *  - 类型层：所有新增字段**可选**（`tsc --noEmit` 一起编译本文件；缺省构造必须编译得过）。
  */
 import { describe, expect, it } from 'vitest';
@@ -223,6 +223,34 @@ describe('room.matched / room.state_update / game.finished 的 variant（出站�
         type: 'room.matched',
         version: 0,
         payload: { roomCode: 'R1', seat: 0, gameType: 'mahjong', variant: 'bogus' },
+      }),
+    ).toThrow(ProtocolError);
+  });
+
+  /**
+   * T29 Minor（防御纵深）：客户端会把 `room.state_update.variant` 写进 store ⇒ 入站校验
+   * 必须与 `room.matched` 同闸（非麻将带 variant / 非法枚举 ⇒ ProtocolError ⇒ 10001）。
+   */
+  it('room.state_update：非麻将带 variant / 非法枚举 ⇒ ProtocolError', () => {
+    expect(() =>
+      validateOutbound({
+        type: 'room.state_update',
+        version: 0,
+        payload: { status: 'waiting', players: [], variant: 'xlch' },
+      }),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      validateOutbound({
+        type: 'room.state_update',
+        version: 0,
+        payload: { status: 'waiting', players: [], gameType: 'paodekuai', variant: 'xlch' },
+      }),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      validateOutbound({
+        type: 'room.state_update',
+        version: 0,
+        payload: { status: 'waiting', players: [], gameType: 'mahjong', variant: 'bogus' },
       }),
     ).toThrow(ProtocolError);
   });

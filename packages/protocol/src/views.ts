@@ -46,7 +46,7 @@ export interface RoomInfo {
   /**
    * 麻将变体（血战/血流）。**仅麻将房条件出**；缺失 = xzdd/非麻将。
    * 「非麻将带 variant ⇒ 10001」的校验在 `validate.ts` 的 `room.match`/`room.join`/
-   * `room.matched` 三处内联完成。
+   * `room.matched`/`room.state_update` 四处内联完成。
    */
   variant?: MahjongVariant;
 }

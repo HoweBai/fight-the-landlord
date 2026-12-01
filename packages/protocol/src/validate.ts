@@ -126,8 +126,9 @@ function assertOptionalMahjongVariant(v: unknown, path: string): void {
 /**
  * 血流成河 S1 内联校验：`variant` **仅麻将载荷**合法。
  *
- * 用于 `room.match` / `room.join` / `room.matched` 三处——非麻将载荷带 variant ⇒
- * `ProtocolError`（⇒ `10001`）。旧客户端/旧服务端不带该键，完全不受影响。
+ * 用于 `room.match` / `room.join` / `room.matched` / `room.state_update` 四处——
+ * 非麻将载荷带 variant ⇒ `ProtocolError`（⇒ `10001`）。旧客户端/旧服务端不带该键，
+ * 完全不受影响。
  */
 function assertVariantOnlyForMahjong(p: Record<string, unknown>, path: string): void {
   if (p.variant === undefined) return;
@@ -708,6 +709,11 @@ export function validateOutbound(msg: unknown): ServerMessage {
       assertStr(p.status, '$.payload.status');
       assertOptionalGameType(p.gameType, '$.payload.gameType');
       assertOptionalPlayerCount(p.playerCount, '$.payload.playerCount');
+      /**
+       * 血流成河 T29（防御纵深）：客户端会把该字段回写 `activeVariant` ⇒ 入站校验
+       * 与 `room.matched` 同闸（非麻将带 variant / 非法枚举 ⇒ 10001）。
+       */
+      assertVariantOnlyForMahjong(p, '$.payload');
       if (!Array.isArray(p.players)) throw new ProtocolError('$.payload.players must be an array');
       p.players.forEach((pl, i) => assertRoomPlayer(pl, `$.payload.players[${i}]`));
       break;
