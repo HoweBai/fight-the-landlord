@@ -9,12 +9,13 @@ import {
   ProtocolError,
   tileType,
   type MahjongAction,
+  type MahjongHuInfo,
   type MahjongMeldView,
   type MahjongScoreEvent,
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import { huHistoryOf, isHued, type MahjongSession } from './session';
+import { huHistoryOf, isHued, variantOf, type MahjongSession } from './session';
 import {
   autoExchangePick,
   exchangeDirectionFor,
@@ -94,13 +95,32 @@ function finish(
   s.pendingClaims = null;
 }
 
+/**
+ * 本局是否已产生赢家：xlch 看「胡过」（已胡者不退场，isOut 恒 false）；
+ * xzdd 看「退场」（胡即退场，语义与旧实现一致）。
+ * 所有 `finish` 调用点用它决定 `wallEmpty` vs `wallEmptyWithHu`。
+ */
+function hasWinners(s: MahjongSession): boolean {
+  return variantOf(s) === 'xlch'
+    ? s.players.some((p) => isHued(p))
+    : s.players.some((p) => p.isOut);
+}
+
 function checkFinished(s: MahjongSession): boolean {
+  // 血流成河只有墙空结束（已胡者不退场，不存在三家胡）。
+  if (variantOf(s) === 'xlch') {
+    if (s.wall.length === 0) {
+      finish(s, hasWinners(s) ? 'wallEmptyWithHu' : 'wallEmpty');
+      return true;
+    }
+    return false;
+  }
   if (s.players.filter((p) => p.isOut).length >= 3) {
     finish(s, 'threeWinners');
     return true;
   }
   if (s.wall.length === 0) {
-    finish(s, s.players.some((p) => p.isOut) ? 'wallEmptyWithHu' : 'wallEmpty');
+    finish(s, hasWinners(s) ? 'wallEmptyWithHu' : 'wallEmpty');
     return true;
   }
   return false;
@@ -109,7 +129,7 @@ function checkFinished(s: MahjongSession): boolean {
 function drawFor(s: MahjongSession, seat: number, fromKong: boolean): void {
   const next = s.wall.shift();
   if (!next) {
-    finish(s, s.players.some((p) => p.isOut) ? 'wallEmptyWithHu' : 'wallEmpty');
+    finish(s, hasWinners(s) ? 'wallEmptyWithHu' : 'wallEmpty');
     return;
   }
   const player = s.players[seat]!;
@@ -214,6 +234,16 @@ function addHuEvent(
   });
 }
 
+/**
+ * 记一次胡牌与牌的物理归属（spec §4.3.2 矩阵）。
+ *
+ * xzdd 路径**逐字保留**旧行为：自摸保留第 14 张、点炮/抢杠把牌加入赢家手牌、
+ * 胡即退场（多响时每个赢家都会尝试删来源弃牌——既有行为，L-2 登记、不在本任务修复）。
+ *
+ * xlch 路径：自摸移出 `lastDraw.tile`（回到冻结张数）；点炮/抢杠**不加入**赢家手牌，
+ * 来源移除只由**第一个赢家**执行（`firstWinner`，不复用 `tileFromHand` 的旧语义）；
+ * 胡不置 `isOut`。两种变体都同时 push `huHistory` 并更新 `hu`（= 最后一条的镜像）。
+ */
 function markHu(
   s: MahjongSession,
   seat: number,
@@ -221,20 +251,37 @@ function markHu(
   tile: Tile,
   score: ScoreResult,
   tileFromHand: boolean,
+  firstWinner: boolean,
 ): void {
   const player = s.players[seat]!;
-  if (fromSeat !== null) {
-    const source = s.players[fromSeat]!;
-    if (tileFromHand) {
-      source.hand = removeTile(source.hand, tile);
-    } else {
-      const idx = source.discards.map((t) => tileType(t)).lastIndexOf(tileType(tile));
-      if (idx >= 0) source.discards.splice(idx, 1);
+  if (variantOf(s) === 'xlch') {
+    if (fromSeat === null) {
+      // 自摸：移出刚摸到的牌。
+      player.hand = removeTile(player.hand, tile);
+    } else if (firstWinner) {
+      // 点炮/抢杠：只有第一个赢家实际移除来源牌；后续赢家 no-op。
+      const source = s.players[fromSeat]!;
+      if (tileFromHand) {
+        source.hand = removeTile(source.hand, tile);
+      } else {
+        const idx = source.discards.map((t) => tileType(t)).lastIndexOf(tileType(tile));
+        if (idx >= 0) source.discards.splice(idx, 1);
+      }
     }
-    player.hand.push(tile);
+  } else {
+    if (fromSeat !== null) {
+      const source = s.players[fromSeat]!;
+      if (tileFromHand) {
+        source.hand = removeTile(source.hand, tile);
+      } else {
+        const idx = source.discards.map((t) => tileType(t)).lastIndexOf(tileType(tile));
+        if (idx >= 0) source.discards.splice(idx, 1);
+      }
+      player.hand.push(tile);
+    }
+    player.isOut = true;
   }
-  player.isOut = true;
-  player.hu = {
+  const info: MahjongHuInfo = {
     seat,
     fromSeat,
     tile,
@@ -243,13 +290,16 @@ function markHu(
     items: score.items,
     selfDraw: fromSeat === null,
   };
+  player.huHistory.push(info);
+  // 兼容镜像：替换对象（不原地 mutate `hu`），cloneSession 依赖该约定。
+  player.hu = info;
   addHuEvent(s, seat, fromSeat, score);
 }
 
 function applySelfDrawHu(s: MahjongSession, seat: number, score: ScoreResult): void {
   const tile = s.lastDraw?.tile;
   if (!tile) throw new ProtocolError('自摸缺少摸牌记录');
-  markHu(s, seat, null, tile, score, true);
+  markHu(s, seat, null, tile, score, true, true);
   if (checkFinished(s)) return;
   const next = nextActiveSeat(s, seat);
   if (next < 0) {
@@ -351,8 +401,10 @@ function resolveClaims(s: MahjongSession): void {
         pc.kind === 'claim' && pc.gangShootSeq !== undefined,
       );
       // 抢杠一炮多响：物理杠牌只从杠者手牌移除一次；后续赢家按「复制一张」处理
-      //（tileFromHand=false 不会去 discards 删除，只把牌加入自己手牌）。
-      markHu(s, seat, pc.fromSeat, pc.discard, check.score!, pc.kind === 'rob' && i === 0);
+      //（tileFromHand=false 不会去 discards 删除，只把牌加入自己手牌）——xzdd 既有行为。
+      // xlch：来源移除只由第一个赢家执行（firstWinner），赢家手牌均不加牌；
+      // `tileFromHand` 只在 firstWinner 时有意义（抢杠 i=0 为 true）。
+      markHu(s, seat, pc.fromSeat, pc.discard, check.score!, pc.kind === 'rob' && i === 0, i === 0);
     }
     s.pendingClaims = null;
     if (checkFinished(s)) return;
