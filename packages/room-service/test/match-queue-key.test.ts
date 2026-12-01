@@ -518,6 +518,38 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
     }
   });
 
+  it('readMeta：非麻将票带 variant ⇒ 丢弃（ticket.variant 仅麻将，T15 守卫）', async () => {
+    const { service, redis } = make();
+    await redis.hset('match:meta:pdkv', {
+      playerId: 'pdkv',
+      mode: 'random',
+      baseScore: '15',
+      region: 'global',
+      enteredAt: '1',
+      latency: '0',
+      attempts: '0',
+      gameType: 'paodekuai',
+      playerCount: '3',
+      variant: 'xlch', // 坏 meta：非麻将票不得读回变体
+    });
+    const t = (await service.readMeta('pdkv'))!;
+    expect(t.gameType).toBe('paodekuai');
+    expect('variant' in t).toBe(false);
+    // 同一条纪律：缺省 gameType（旧票 = 斗地主）同样丢弃。
+    await redis.hset('match:meta:legacyv', {
+      playerId: 'legacyv',
+      mode: 'random',
+      baseScore: '15',
+      region: 'global',
+      enteredAt: '1',
+      latency: '0',
+      attempts: '0',
+      variant: 'xlch',
+    });
+    const l = (await service.readMeta('legacyv'))!;
+    expect('variant' in l).toBe(false);
+  });
+
   it('cancelQueue：xlch 票按真实 6 段键 ZREM；xzdd 票清 5 段键（互不串）', async () => {
     const { service, redis } = make();
     service.setClock(() => T14_T0);
@@ -540,7 +572,9 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
   });
 
   it('混合队列不串：xzdd 5 段与 xlch 6 段各凑各的 4 人房（xzdd 调用保持 5 参）', async () => {
-    const { service, rooms } = make();
+    const { service, rooms, configCache } = make();
+    // 血流 T15：本用例测队列隔离（非关闸）—— 开总闸，让 xlch 桶可撮合。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     service.setClock(() => T14_T0);
     for (const id of ['z1', 'z2', 'z3', 'z4']) {
       await service.addToQueue(id, 'random', 15, undefined, undefined, {

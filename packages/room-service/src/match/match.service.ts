@@ -527,7 +527,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.variant !== undefined && raw.variant !== '') {
       if (!isMahjongVariant(raw.variant)) {
         this.logger.warn(`match:meta:${playerId} has invalid variant ${JSON.stringify(raw.variant)} — treating as xzdd`);
-      } else if (raw.variant === 'xlch') {
+      } else if (raw.variant === 'xlch' && (ticket.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong') {
+        // 血流 T15（T14 Minor 3）：票面变体**仅麻将** —— 非麻将票上的脏字段丢弃（读侧不猜）。
         ticket.variant = raw.variant;
       }
     }
@@ -1028,6 +1029,22 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     }
 
     if (alive.length === 0) return;
+
+    /**
+     * 血流 T15（spec §4.5.2 / D6 / H-3）：xlch 关闸 ⇒ 本桶**跳过撮合/建房**。
+     *
+     * 🔴 skip **不得**放进扫描入口（像上面的 `gameEnabled` 早退那样）：那样存量票永远
+     * 走不到任何超时路径、只能等 meta TTL 被静默孤儿化（永远收不到 12007）。位置契约：
+     *  - 前置筛选（孤儿清出 / 封禁撤出 / claim 跳过）**已跑完**（上面）；
+     *  - 这里先经 **`failExpired`（既有 30s 补位窗口语义）** 让存量票收到 12007
+     *    （关闸 = 该桶不再有出口），窗口内的新票留队、越窗后的下一轮再判
+     *    （与 J6「不连坐刚入队者」同纪律）；
+     *  - 仅 `queue.variant === 'xlch'`（6 段键）触发；xzdd/ddz/pdk 桶同轮照常撮合。
+     */
+    if (queue.variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+      await this.failExpired(alive, now, queue);
+      return;
+    }
 
     /**
      * 人数闸在扫描轮关闭（2026-10-25）：**本桶全部失败**（12007），不留到 meta TTL 后被

@@ -357,7 +357,9 @@ describe('room.match 的 variant 维度（血流 T14）', () => {
   });
 
   it('变体切换换队：xzdd 5 段在队 + xlch 请求 ⇒ 先 cancel 旧票、再按 6 段维度入队', async () => {
-    const { deps, redis, match } = makeDeps();
+    const { deps, redis, match, configCache } = makeDeps();
+    // 血流 T15：本用例测换队维度（非关闸）—— 开总闸。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     match.readMeta.mockResolvedValue(
       legacyTicket({
         gameType: 'mahjong',
@@ -389,7 +391,9 @@ describe('room.match 的 variant 维度（血流 T14）', () => {
   });
 
   it('otherModes 探测重建键带 variant：gold/xlch 6 段旧票被探测命中并换队', async () => {
-    const { deps, redis, match } = makeDeps();
+    const { deps, redis, match, configCache } = makeDeps();
+    // 血流 T15：开总闸（本用例测探测键形状）。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     // meta 指向 random/xlch，但票实际残留在 gold/xlch（6 段）——其它模式探测必须用 6 段键。
     match.readMeta.mockResolvedValue(
       xlchTicket({ queueKey: 'match:queue:random:mahjong:xlch:4:15:global' }),
@@ -418,7 +422,9 @@ describe('room.match 的 variant 维度（血流 T14）', () => {
   });
 
   it('meta 缺失时探测键按请求变体构造：xlch 6 段孤儿票 ⇒ 命中并先清理', async () => {
-    const { deps, redis, match } = makeDeps();
+    const { deps, redis, match, configCache } = makeDeps();
+    // 血流 T15：开总闸（本用例测探测键形状）。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     await redis.zadd('match:queue:random:mahjong:xlch:4:15:global', Date.now(), 'alice');
     match.readMeta.mockResolvedValue(null);
 
@@ -443,7 +449,9 @@ describe('room.match 的 variant 维度（血流 T14）', () => {
   });
 
   it('换队日志携带变体（xzdd -> xlch，排障可见）', async () => {
-    const { deps, redis, match } = makeDeps();
+    const { deps, redis, match, configCache } = makeDeps();
+    // 血流 T15：开总闸（本用例测换队日志形状）。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     const log = vi.spyOn(deps.logger, 'log');
     match.readMeta.mockResolvedValue(
       legacyTicket({
