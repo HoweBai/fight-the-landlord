@@ -122,6 +122,8 @@ function ended(fx: EndedFixture): MahjongSession {
     const p = s.players[h.seat]!;
     p.huHistory.push(info);
     p.hu = info;
+    // xzdd：胡即退场（xlch 胡后仍 `isOut=false`）。与 settle.test.ts 夹具同口径。
+    if (fx.variant === 'xzdd') p.isOut = true;
   }
   s.wall = [];
   s.wallCount = 0;
@@ -296,29 +298,49 @@ describe('T8 已胡者（xlch）听牌与候选', () => {
     expect(viewOf(make(true), 0).claimsForMe).toEqual([{ claim: 'pass' }]);
     expect(viewOf(make(false), 0).claimsForMe.some((c) => c.claim === 'peng')).toBe(true);
 
-    // 胡 + 碰并存：hued 只出胡/过
-    const s = create('xlch');
-    s.players.forEach((p) => {
-      p.exchangePick = [];
-      p.lackSuit = LACK;
-    });
-    const p0 = s.players[0]!;
-    const info = huInfo(0);
-    p0.huHistory.push(info);
-    p0.hu = info;
-    p0.hand = [...READY];
-    s.state = 'claim';
-    s.currentPlayer = 1;
-    s.pendingClaims = {
-      kind: 'claim',
-      discard: t(1, 1),
-      fromSeat: 1,
-      candidates: [0],
-      responses: [],
+    // 胡 + 碰并存：hued 只出胡/过。
+    // 手牌真正可「胡且可碰」：1筒×2（可碰）+ 万 123/456/789 + 5筒×2；
+    // 点炮 1筒 ⇒ 111筒 + 123/456/789万 + 55筒 成胡。
+    const HEPENG: Tile[] = [
+      ...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
+      t(1, 1),
+      t(1, 1),
+      t(1, 5),
+      t(1, 5),
+    ];
+    const makeHuPeng = (hued: boolean) => {
+      const s = create('xlch');
+      s.players.forEach((p) => {
+        p.exchangePick = [];
+        p.lackSuit = LACK;
+      });
+      const p0 = s.players[0]!;
+      if (hued) {
+        const info = huInfo(0);
+        p0.huHistory.push(info);
+        p0.hu = info;
+      }
+      p0.hand = [...HEPENG];
+      s.state = 'claim';
+      s.currentPlayer = 1;
+      s.pendingClaims = {
+        kind: 'claim',
+        discard: t(1, 1),
+        fromSeat: 1,
+        candidates: [0],
+        responses: [],
+      };
+      return s;
     };
-    const claims = viewOf(s, 0).claimsForMe;
+    const claims = viewOf(makeHuPeng(true), 0).claimsForMe;
     expect(claims.map((c) => c.claim)).toEqual(['hu', 'pass']);
     expect(claims[0]!.fan).toBeGreaterThan(0);
+    // 对照：非 hued 同手牌 ⇒ 胡/碰/过都在（证明夹具确实既可胡也可碰，过滤断言有判别力）
+    expect(viewOf(makeHuPeng(false), 0).claimsForMe.map((c) => c.claim)).toEqual([
+      'hu',
+      'peng',
+      'pass',
+    ]);
   });
 
   it('play 分支：hued 过滤暗杠、保留弯杠（非 hued 暗杠照旧）', () => {
@@ -434,6 +456,33 @@ describe('T8 记录信封', () => {
     const drawRec = runtime.buildRecord(draw) as MahjongRecordEnvelope;
     expect(drawRec.resultSummary.liuju).toBe(true);
     expect(drawRec.resultSummary.endReason).toBe('wallEmpty');
+  });
+
+  it('xzdd threeWinners：huazhuSeats 取 settle 真值（不列仅持缺门牌的未退场者）', () => {
+    // 旧公式 =「lackSuit 非空且手牌含缺门牌」的启发式；三家已胡的 xzdd 局不跑荒庄结算，
+    // 剩下那家的缺门牌从未被判花猪 ⇒ 记录必须为空（钉死 T8 新口径，防回摆）。
+    const lackHolder: Tile[] = [
+      t(2, 1),
+      ...ranks(0, [1, 2, 3, 4, 5, 6]),
+      ...ranks(1, [1, 2, 3, 4, 5, 6]),
+    ];
+    const s = ended({
+      variant: 'xzdd',
+      hands: [READY, READY, READY, lackHolder],
+      hued: [
+        { seat: 0, fan: 1 },
+        { seat: 1, fan: 1 },
+        { seat: 2, fan: 1 },
+      ],
+      endReason: 'threeWinners',
+    });
+    // 夹具自证：未退场 seat 3 手里确有缺门牌（旧公式会误报 [3]）；三家已胡者按 xzdd 退场。
+    expect(s.players[3]!.hand.some((x) => x.s === s.players[3]!.lackSuit)).toBe(true);
+    expect(s.players.slice(0, 3).map((p) => p.isOut)).toEqual([true, true, true]);
+    const rec = runtime.buildRecord(s) as MahjongRecordEnvelope;
+    expect(rec.resultSummary.huazhuSeats).toEqual([]);
+    expect(rec.resultSummary.liuju).toBe(false);
+    expect(rec.resultSummary.endReason).toBe('threeWinners');
   });
 });
 
