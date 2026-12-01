@@ -621,8 +621,9 @@ claim 只胡/过；杠只留弯杠；banner 按每座计数去重；xlch 结束�
 **步骤**（按 spec §4.9.2）：
 1. 保存/还原整份麻将配置（13 键 + levels）；**继承 slice-36 的临时关闭
    `risk.predicate.sameIp/sameDevice` 纪律**（4 人同机匹配不关谓词凑不齐）。
-2. 好友房 xlch：REST create/join + WS join（带 variant）→ 首胡后继续、hued 打出摸牌、
-   墙空终局、winnerSeats/零和。
+2. 好友房 xlch：REST create/join + WS join（带 variant）→ 视图 variant === 'xlch' →
+   **断言 `room.matched.variant === 'xlch'`（driver 的 room.variant 以 matched payload 为准或断言一致）**
+   → 首胡后继续、hued 打出摸牌 → **局中重连一次（xlch 房）** → 墙空终局、winnerSeats/零和。
 3. 免费匹配：xlch 与 xzdd 队列隔离；WS join variant；关闸 12012/存量 12007。
 4. 金币场：门槛/机器人水位；构造截断断言 `game.balances.writtenOff`。
 5. 记录/风控：历史接口 variant/won/huHistory；**真库风控行核对**——
