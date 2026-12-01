@@ -93,12 +93,22 @@ export type PlayerEvent = Extract<
 >;
 
 /**
+ * `game.balances` 的载荷类型（`applyBalances` 的唯一入参形状）。
+ *
+ * 从协议消息推导（不本地另起同形接口）——字段增删/改名会编译即红。
+ */
+export type GameBalancesPayload = Extract<
+  ServerMessage,
+  { type: 'game.balances' }
+>['payload'];
+
+/**
  * `game.balances.writtenOff` 的单条截断明细（D12b）。
  *
- * 从协议载荷推导（不本地另起同形接口）——`reason` 枚举/字段改名会编译即红。
+ * 从协议载荷推导（与 `GameBalancesPayload` 同源）——`reason` 枚举/字段改名会编译即红。
  */
 export type SettlementWrittenOffEntry = NonNullable<
-  Extract<ServerMessage, { type: 'game.balances' }>['payload']['writtenOff']
+  GameBalancesPayload['writtenOff']
 >[number];
 
 /**
@@ -1028,23 +1038,19 @@ export const useGameStore = defineStore('game', {
     },
 
     /**
-     * ② 金币场（§2.2）：应用 `game.balances` —— 结算时刻的三座余额。
+     * ② 金币场（§2.2）：应用 `game.balances` —— 结算时刻的三座余额 + 截断明细。
      *
-     * 三个落点（同一个载荷，三处消费）：
+     * 四个状态效果（同一个载荷）：
      *  ① `settlementBalances`：结算页金币列的**唯一**到达信号（三态判据，见 state 注释）；
      *  ② `seatBalances`：牌桌座位余额跟着刷成结算时刻值（同一份事实的更新，不造第二份）；
-     *  ③ `walletBalance`：我那一座的值**本地更新余额 chip**（§14 逐字；后续拉取仍是权威）。
-     *
-     * 血流成河 T31（D12b）：`writtenOff`（可选）落到 `settlementWrittenOff` —— 缺键
-     * （旧服务端/旧 outbox 条目）⇒ `null`（面板回落规则值），**不编造空数组**；
-     * 显式 `[]` 是服务端事实「无截断」。
+     *  ③ `walletBalance`：我那一座的值**本地更新余额 chip**（§14 逐字；后续拉取仍是权威）；
+     *  ④ `settlementWrittenOff`（T31/D12b）：截断明细 —— `writtenOff` 缺键
+     *     （旧服务端/旧 outbox 条目）⇒ `null`（面板回落规则值），**不编造空数组**；
+     *     显式 `[]` 是服务端事实「无截断」。
      *
      * ⚠️ 载荷形状由协议校验器钉死（长度 = playerCount、座位升序），这里不再复核 —— 哑终端。
      */
-    applyBalances(payload: {
-      balances: { seat: number; balance: number }[];
-      writtenOff?: SettlementWrittenOffEntry[];
-    }) {
+    applyBalances(payload: GameBalancesPayload) {
       const map: Record<number, number> = {};
       for (const b of payload.balances) map[b.seat] = b.balance;
       this.settlementBalances = map;

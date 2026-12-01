@@ -260,6 +260,55 @@ describe('T31：截断明细合并进事件明细（D12b/§4.8.2）', () => {
     ).toBe(1);
   });
 
+  it('截断明细与胡事件同块共存（合并进同一个事件明细区块）', async () => {
+    const store = useGameStore();
+    const w = mountSettlement(settlement({ variant: 'xlch' }));
+    store.applyBalances({
+      balances: [
+        { seat: 0, balance: 1 },
+        { seat: 1, balance: 2 },
+        { seat: 2, balance: 3 },
+        { seat: 3, balance: 4 },
+      ],
+      writtenOff: [{ seat: 0, amount: 3, reason: 'insufficientBalance' }],
+    });
+    await expandEvents(w);
+
+    const blocks = w.findAll('.mj-settlement__events');
+    expect(blocks, '不得拆成两个明细区块（D12b「合并进事件明细」）').toHaveLength(1);
+    const lines = blocks[0]!.findAll('.mj-settlement__event').map((t) => t.text());
+    expect(lines.some((l) => l.startsWith('胡：')), '胡事件仍在').toBe(true);
+    expect(lines, '截断明细与事件同列').toContain('座位 0 因余额不足少付 3');
+  });
+
+  it('只有截断明细、无事件：开关仍出现，展开只显示截断明细', async () => {
+    const store = useGameStore();
+    const w = mountSettlement(
+      settlement({ variant: 'xlch', events: [], fanDetails: [] }),
+    );
+    expect(
+      w.find('.mj-settlement__events-toggle').exists(),
+      '无事件/无明细 ⇒ 不出现空详情开关',
+    ).toBe(false);
+
+    store.applyBalances({
+      balances: [
+        { seat: 0, balance: 1 },
+        { seat: 1, balance: 2 },
+        { seat: 2, balance: 3 },
+        { seat: 3, balance: 4 },
+      ],
+      writtenOff: [{ seat: 2, amount: 6, reason: 'insufficientBalance' }],
+    });
+    await nextTick();
+    await expandEvents(w);
+
+    expect(
+      w.findAll('.mj-settlement__event').map((t) => t.text()),
+      '只有截断明细时它就是唯一事件行',
+    ).toEqual(['座位 2 因余额不足少付 6']);
+  });
+
   it('旧服务端无 writtenOff：不报错，保持规则值（不编造）', async () => {
     const store = useGameStore();
     const w = mountSettlement(
