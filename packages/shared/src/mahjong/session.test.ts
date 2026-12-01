@@ -171,7 +171,8 @@ describe('finish：winnerSeats 用 isHued、liuju 无赢家', () => {
     s.state = 'play';
     s.currentPlayer = 0;
     s.windowId = 'turn:1';
-    s.lastDraw = null;
+    // T5：血流已胡者只能打刚摸的牌 ⇒ 夹具给一张合法的摸牌记录。
+    s.lastDraw = { seat: 0, tile: t(0, 1), fromKong: false };
     s.lastDiscard = null;
     s.pendingClaims = null;
     s.wall = [];

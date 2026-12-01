@@ -520,6 +520,14 @@ export function applyMahjongAction(
     case 'discard': {
       if (s.state !== 'play') throw new ProtocolError('当前不是出牌阶段');
       if (s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
+      // 血流已胡者摸一打一：只能打刚摸的牌（D9/§4.3.3）。缺门守卫保留在下方——
+      // 已胡者摸到自己的缺门牌时，刚摸的牌正是缺门牌，两条规则一致放行同一张。
+      if (variantOf(s) === 'xlch' && isHued(player)) {
+        const drawn = s.lastDraw?.seat === seat ? s.lastDraw.tile : null;
+        if (!drawn || drawn.s !== action.tile.s || drawn.r !== action.tile.r) {
+          throw new ProtocolError('血流成河已胡后只能打出刚摸的牌');
+        }
+      }
       const lack = player.lackSuit!;
       if (!canDiscard(player.hand, lack, action.tile)) {
         throw new ProtocolError(hasLackTiles(player.hand, lack) ? '必须先打完缺门牌' : '牌不在手牌中');
@@ -559,6 +567,10 @@ export function applyMahjongAction(
     }
     case 'concealedGang': {
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
+      // 血流已胡者不能暗杠（可弯杠，见 addedGang；D9/§4.3.3）。
+      if (variantOf(s) === 'xlch' && isHued(player)) {
+        throw new ProtocolError('血流成河已胡后不能暗杠');
+      }
       if (s.wall.length === 0) throw new ProtocolError('牌墙已空，不能杠');
       if (player.lackSuit !== null && action.tile.s === player.lackSuit) {
         throw new ProtocolError('缺门牌不能杠');
@@ -571,6 +583,8 @@ export function applyMahjongAction(
       break;
     }
     case 'addedGang': {
+      // 血流已胡者**允许**弯杠（D9/§4.3.3）；抢杠候选 = activeSeats（含已胡者，
+      // 他们仍可继续被抢杠胡）——此处不做 isHued 门控，勿误加。
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       if (s.wall.length === 0) throw new ProtocolError('牌墙已空，不能杠');
       const meldIndex = player.melds.findIndex(
@@ -710,6 +724,13 @@ export function autoAction(session: MahjongSession, seat: number): MahjongAction
   if (session.state === 'play') {
     const tile = session.lastDraw?.tile;
     if (tile && checkHu(session, seat, tile, true).ok) return { type: 'selfDrawHu' };
+    // 血流已胡者摸一打一（D20）：只能打刚摸的牌，不得走 sorted[0]（会打出非法牌软锁）。
+    if (variantOf(session) === 'xlch' && isHued(player)) {
+      if (tile && session.lastDraw?.seat === seat) {
+        return { type: 'discard', tile };
+      }
+      throw new ProtocolError('血流成河已胡后没有刚摸的牌可打');
+    }
     const lack = player.lackSuit!;
     const sorted = [...player.hand].sort((a, b) => {
       const aLack = a.s === lack ? 0 : 1;

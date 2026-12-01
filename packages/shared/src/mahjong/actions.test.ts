@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ProtocolError } from '@fight-the-landlord/protocol';
 import type { MahjongHuInfo, MahjongVariant, Tile } from '@fight-the-landlord/protocol';
 import { createMahjongDeck } from './deck';
 import { createMahjongSession, finishMahjong } from './session';
@@ -562,5 +563,162 @@ describe('血流成河（xlch）：多胡、牌归属与终局', () => {
     const ended = finishMahjong(s, Date.now());
     expect(ended.winnerSeats).toContain(1);
     expect(ended.liuju).toBe(false);
+  });
+});
+
+describe('血流成河（xlch）：已胡者动作限制与自动决策', () => {
+  // 万 1-9 + 筒 1,1,1 + 筒 4 单张 ⇒ 听筒 4；已胡后手牌冻结为这 13 张（无缺门牌）。
+  const huedHand = [...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9]), ...ranks(1, [1, 1, 1, 4])];
+  const junk = ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4]);
+  const priorHu = (seat: number): MahjongHuInfo => ({
+    seat,
+    fromSeat: null,
+    tile: t(0, 1),
+    fan: 1,
+    multiplier: 1,
+    items: ['平胡+1'],
+    selfDraw: true,
+  });
+
+  /** seat 0 已胡（huHistory 有 1 条，isOut 保持 false）的血流会话。 */
+  function huedGame(hand: Tile[]) {
+    const s = makeGame([hand, junk, junk, junk], 0, DEFAULT_CHENGDU_RULES, 'xlch');
+    const hu = priorHu(0);
+    s.players[0]!.huHistory.push(hu);
+    s.players[0]!.hu = hu;
+    return s;
+  }
+
+  it('已胡者打非摸牌 ⇒ ProtocolError（只能打出刚摸的牌）', () => {
+    const s = huedGame([...huedHand, t(1, 9)]); // 摸到筒 9
+    s.lastDraw = { seat: 0, tile: t(1, 9), fromKong: false };
+    expect(() =>
+      applyMahjongAction(s, 0, { type: 'discard', tile: t(1, 4) }, () => 0),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      applyMahjongAction(s, 0, { type: 'discard', tile: t(1, 4) }, () => 0),
+    ).toThrow(/只能打出刚摸的牌/);
+  });
+
+  it('已胡者打刚摸的牌 ⇒ 弃牌成立并推进到下一家', () => {
+    const s = huedGame([...huedHand, t(1, 9)]);
+    s.lastDraw = { seat: 0, tile: t(1, 9), fromKong: false };
+    const next = applyMahjongAction(s, 0, { type: 'discard', tile: t(1, 9) }, () => 0);
+
+    expect(next.players[0]!.discards).toEqual([t(1, 9)]);
+    expect(next.players[0]!.hand).toEqual(huedHand);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
+    expect(next.players[1]!.hand).toHaveLength(14);
+  });
+
+  it('已胡者摸到缺门牌：仍只能打这张摸牌（缺门守卫保留且两条规则一致）', () => {
+    const s = huedGame([...huedHand, t(2, 5)]); // 摸到缺门（条 5）
+    s.lastDraw = { seat: 0, tile: t(2, 5), fromKong: false };
+
+    // 打别的牌仍被拒。
+    expect(() =>
+      applyMahjongAction(s, 0, { type: 'discard', tile: t(1, 4) }, () => 0),
+    ).toThrow(/只能打出刚摸的牌/);
+    // 打这张缺门摸牌成立（canDiscard 的缺门守卫此时恰好放行同一张牌）。
+    const next = applyMahjongAction(s, 0, { type: 'discard', tile: t(2, 5) }, () => 0);
+    expect(next.players[0]!.hand).toEqual(huedHand);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
+  });
+
+  it('已胡者暗杠 ⇒ 拒绝', () => {
+    // 四张万 1：暗杠本身合法（非缺门、牌墙非空），只因已胡被拒。
+    const gangHand = [t(0, 1), t(0, 1), t(0, 1), t(0, 1), ...ranks(0, [2, 3, 4, 5, 6, 7, 8, 9]), ...ranks(1, [1, 1])];
+    const s = huedGame(gangHand);
+    expect(() =>
+      applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(0, 1) }, () => 0),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(0, 1) }, () => 0),
+    ).toThrow(/已胡后不能暗杠/);
+  });
+
+  it('已胡者弯杠（补杠）成立：副露升级、杠分照收、补牌后轮到自己', () => {
+    const konger = [t(1, 7), ...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9])]; // 手 10 + 碰 3
+    const s = huedGame(konger);
+    s.players[0]!.melds = [{ kind: 'peng', tiles: [t(1, 7), t(1, 7), t(1, 7)], fromSeat: 1 }];
+    const next = applyMahjongAction(s, 0, { type: 'addedGang', tile: t(1, 7) }, () => 0);
+
+    expect(next.players[0]!.melds[0]!.kind).toBe('gang');
+    const gang = next.scoreEvents.find((e) => e.kind === 'gang');
+    expect(gang && gang.kind === 'gang' ? gang.gang : null).toBe('added');
+    // 杠分付款人 = 其余 activeSeats（血流含已胡者；此局仅 seat 0 已胡）。
+    expect(gang && gang.kind === 'gang' ? gang.payers.map((p) => p.seat) : []).toEqual([1, 2, 3]);
+    // 弯杠后补牌：轮到自己且 lastDraw 为补牌（随后只能打这张补牌）。
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(0);
+    expect(next.lastDraw?.seat).toBe(0);
+    expect(next.lastDraw?.fromKong).toBe(true);
+    expect(next.players[0]!.hand).toHaveLength(10); // 9（10-1 补杠）+ 1 补牌
+  });
+
+  it('抢杠候选包含已胡者：hued 仍可抢杠胡', () => {
+    const konger = [t(1, 7), ...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9])]; // 手 10 + 碰 3
+    const wait7 = [...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9]), ...ranks(1, [4, 5, 6]), t(1, 7)];
+    const s = huedGame(konger);
+    s.players[0]!.melds = [{ kind: 'peng', tiles: [t(1, 7), t(1, 7), t(1, 7)], fromSeat: 1 }];
+    s.players[2]!.hand = [...wait7];
+    const hu = priorHu(2);
+    s.players[2]!.huHistory.push(hu);
+    s.players[2]!.hu = hu;
+
+    const window = applyMahjongAction(s, 0, { type: 'addedGang', tile: t(1, 7) }, () => 0);
+    expect(window.state).toBe('claim');
+    expect(window.pendingClaims?.kind).toBe('rob');
+    expect(window.pendingClaims?.candidates).toContain(2);
+
+    const after = applyMahjongAction(window, 2, { type: 'claim', claim: 'hu' }, () => 0);
+    expect(after.players[2]!.huHistory).toHaveLength(2); // 第二次胡
+    expect(after.players[0]!.hand).toEqual(ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9])); // 被抢的牌离手
+    expect(after.state).toBe('play');
+  });
+
+  it('已胡者能自摸时自动决策出 selfDrawHu', () => {
+    const s = huedGame([...huedHand, t(1, 4)]); // 摸到第 2 张筒 4 ⇒ 能胡
+    s.lastDraw = { seat: 0, tile: t(1, 4), fromKong: false };
+    const action = autoAction(s, 0);
+    expect(action).toEqual({ type: 'selfDrawHu' });
+
+    const next = applyMahjongAction(s, 0, action, () => 0);
+    expect(next.players[0]!.huHistory).toHaveLength(2);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
+  });
+
+  it('已胡者不能自摸时自动决策打刚摸的牌（不走最小牌 sorted[0]）', () => {
+    const s = huedGame([...huedHand, t(1, 9)]);
+    s.lastDraw = { seat: 0, tile: t(1, 9), fromKong: false };
+    // sorted[0] 会是万 1；已胡者必须打摸到的筒 9。
+    const action = autoAction(s, 0);
+    expect(action).toEqual({ type: 'discard', tile: t(1, 9) });
+
+    const next = applyMahjongAction(s, 0, action, () => 0);
+    expect(next.players[0]!.discards).toEqual([t(1, 9)]);
+    expect(next.currentPlayer).toBe(1);
+  });
+
+  it('已胡者摸到缺门牌：自动决策也只打这张摸牌', () => {
+    const s = huedGame([...huedHand, t(2, 5)]);
+    s.lastDraw = { seat: 0, tile: t(2, 5), fromKong: false };
+    expect(autoAction(s, 0)).toEqual({ type: 'discard', tile: t(2, 5) });
+
+    const next = applyMahjongAction(s, 0, autoAction(s, 0), () => 0);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
+  });
+
+  it('超时/托管走同一 autoAction：已胡者打刚摸的牌并推进一回合', () => {
+    const s = huedGame([...huedHand, t(1, 9)]);
+    s.lastDraw = { seat: 0, tile: t(1, 9), fromKong: false };
+    const next = timeoutMahjong(s, () => 0);
+    expect(next.players[0]!.discards).toEqual([t(1, 9)]);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
   });
 });
