@@ -584,7 +584,9 @@ claim 只胡/过；杠只留弯杠；banner 按每座计数去重；xlch 结束�
 
 **Files**：`apps/client/src/pages/history/history.vue`、测试。
 
-**步骤**：麻将筛选按 GameType 去重；变体标签；`won` 替 `isOut`；胡×N；旧记录兼容。
+**步骤**：麻将筛选按 GameType 去重；变体标签；`won` 替 `isOut`；
+胡次数 `N = huHistory.length > 0 ? huHistory.length : (won ? 1 : 0)`（旧行 huHistory 为空）；
+旧记录兼容。
 
 **TDD**：xlch 赢家显示「胡」；两条「麻将」筛选不出现；变体标签；旧记录 xzdd。
 
@@ -619,7 +621,9 @@ claim 只胡/过；杠只留弯杠；banner 按每座计数去重；xlch 结束�
    墙空终局、winnerSeats/零和。
 3. 免费匹配：xlch 与 xzdd 队列隔离；WS join variant；关闸 12012/存量 12007。
 4. 金币场：门槛/机器人水位；构造截断断言 `game.balances.writtenOff`。
-5. 记录：variant/won/huHistory。
+5. 记录/风控：历史接口 variant/won/huHistory；**真库风控行核对**——
+   `won=1 && score_change<=0` 不计胜、`burn` 含该座且 `score_change>0` 不计胜
+   （T23 的 fake DB 只钉 SQL 文本，真库 JSON_CONTAINS 语义在此验）。
 6. 回归：slice-36 endReason 补 `wallEmptyWithHu`；random 仍 xzdd。
 7. 时长：4 真人 + 提高步预算/专用预算。
 8. 回滚演练：关闸清 6 段队列键。
@@ -652,6 +656,8 @@ node scripts/browser-e2e.mjs       # 需要时
 - 关闸 `xlchEnabled=false` → 清 `match:queue:*:mahjong:xlch:*` 与票 → 回滚镜像 → 确认无孤儿票。
 - **D13 上线前置**：打开 `game.mahjong.freeBotFillEnabled`/`goldBotFillEnabled`（两变体同时生效），
   否则 xlch 匹配大概率凑不齐；写进交接与上线清单。
+- **旧客户端发布顺序**：旧客户端按 `is_out` 显示胡/未胡，xlch 赢家会被显示「未胡」；
+  `xlchEnabled` 必须保持 false，直到支持 `won` 的新客户端全量发布。
 - 确认 `2026-10-29-mahjong-xlch-and-rule-switches-design.md` 顶部已有「S2 已被取代」注记
   （本会话已加，T0 复核即可）。
 - 写 `docs/superpowers/plans/2026-11-25-mahjong-xlch-parallel-handoff.md`；
