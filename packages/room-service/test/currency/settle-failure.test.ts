@@ -12,8 +12,9 @@
  *    全零=get 值；零 delta 座无 balanceAfter ⇒ 机器人钩子跳过该座。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, type MahjongSettlementResult } from '@fight-the-landlord/protocol';
 import { CurrencyServiceError } from '../../src/currency/currency.client';
+import type { Room } from '../../src/rooms/rooms.service';
 import { metricValue } from '../helpers/metric-readout';
 import { currencySettleResidueTotal } from '../../src/metrics/room.metrics';
 import {
@@ -213,7 +214,12 @@ describe('成功（ok）：收尾三件事的完整契约', () => {
     ]);
     expect(h.record.moneyDelta).toHaveBeenCalledTimes(1);
     expect(h.configCache.rakePercent).toHaveBeenCalledWith('doudizhu');
-    expect(h.robotHook.afterSettle).toHaveBeenCalledWith([{ botId: 'bot-int-1', balanceAfter: 985 }], 'doudizhu');
+    // 血流 T19：第三参 = 变体（斗地主恒 undefined —— 调用形状零变化）。
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'doudizhu',
+      undefined,
+    );
     await expect(h.redis.hgetall('recordmoney:outbox')).resolves.toEqual({});
   });
 });
@@ -407,5 +413,142 @@ describe('全零局（三态之二）：不调 apply，仍走「广播(get 值) 
       { seat: 1, balance: 0 }, // 零 delta 座：结算前读数（= 结算时刻值）
       { seat: 2, balance: 985 },
     ]);
+  });
+});
+
+/* ─────────────────────── 血流 T19（spec §4.6 / D12 / H-4）───────────────────────
+ * 机器人水位的变体真源：麻将 = `result.variant ?? room.variant ?? 'xzdd'`（双源以
+ * 结算结果为准，与记录链 §4.7 同口径）；非麻将恒 undefined（ddz/pdk 形状零变化）。
+ * 变体随 outbox 条目走 —— sweeper 晚到重放没有房间可读。
+ */
+
+const MJ_OWNERS = ['alice', 'bot-int-1', 'carol', 'dave'] as const;
+
+const mjRoom = (over: Partial<Room> = {}): Room => ({
+  code: 'ROOM01',
+  mode: 'gold',
+  gameType: 'mahjong',
+  variant: 'xlch',
+  baseScore: 1,
+  maxPlayers: 4,
+  status: 'playing',
+  createdAt: 0,
+  timeoutAt: 0,
+  players: [
+    { seat: 0, userId: 'alice', isRobot: false },
+    { seat: 1, userId: 'p_bot0001', isRobot: true },
+    { seat: 2, userId: 'carol', isRobot: false },
+    { seat: 3, userId: 'dave', isRobot: false },
+  ],
+  ...over,
+});
+
+/** 最小合法麻将结算：座位 1（机器人）转 2 分给座位 0（零和，事件账与服务座位齐）。 */
+const mjResult = (over: Partial<MahjongSettlementResult> = {}): MahjongSettlementResult => ({
+  roomCode: 'ROOM01',
+  gameType: 'mahjong',
+  playerCount: 4,
+  baseScore: 1,
+  variant: 'xlch',
+  winnerSeats: [0],
+  scoreChanges: [
+    { seat: 0, delta: 2 },
+    { seat: 1, delta: -2 },
+    { seat: 2, delta: 0 },
+    { seat: 3, delta: 0 },
+  ],
+  fanDetails: [],
+  events: [
+    { kind: 'transfer', seq: 1, ref: 1, fromSeat: 1, toSeat: 0, amount: 2, reason: 'gangShoot' },
+  ],
+  burn: [],
+  rakeTotal: 0,
+  chajiao: [],
+  liuju: false,
+  huazhuSeats: [],
+  endReason: 'threeWinners',
+  writtenOff: [],
+  ...over,
+});
+
+const mjBalances = () => ({
+  balances: MJ_OWNERS.map((ownerId) => ({ ownerId, balance: 1000, exists: true })),
+});
+
+const mjInput = (result: MahjongSettlementResult = mjResult(), room = mjRoom()) => ({
+  roomCode: 'ROOM01',
+  version: 7,
+  result,
+  room,
+  botBySeat: new Map([[1, 'bot-int-1']]),
+});
+
+const applyMahjongOk =
+  () =>
+  async (req: { actionId: string; entries: Array<{ ownerId: string; delta: number }> }) =>
+    applyOk(req.actionId, req.entries, {
+      alice: 1002,
+      'bot-int-1': 998,
+      carol: 1000,
+      dave: 1000,
+    });
+
+describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍率）', () => {
+  it('xlch 麻将房：afterSettle 收到 (机器人座余额, "mahjong", "xlch")', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput());
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledTimes(1);
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result.variant 缺失 ⇒ 回落房间变体（旧结算 + xlch 房仍按 xlch）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('xzdd 麻将房（结算与房间都无变体）⇒ "xzdd"（xzdd 行为零变化）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined }), mjRoom({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xzdd',
+    );
+  });
+
+  it('入箱条目携带 variant（sweeper 晚到重放没有房间可读 ⇒ 必须从条目取）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput());
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { gameType?: string; variant?: string };
+    expect(entry.gameType).toBe('mahjong');
+    expect(entry.variant).toBe('xlch');
   });
 });

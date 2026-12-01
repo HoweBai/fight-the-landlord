@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   isGameType,
   isPdkSettlementResult,
@@ -13,6 +14,7 @@ import {
   type GameType,
   type MahjongScoreEvent,
   type MahjongSettlementResult,
+  type MahjongVariant,
   type SettlementResult,
 } from '@fight-the-landlord/protocol';
 import { incGame } from '@fight-the-landlord/shared';
@@ -93,6 +95,8 @@ export interface SettleRobotHook {
   afterSettle(
     balances: Array<{ botId: string; balanceAfter: number }>,
     gameType: GameType,
+    /** 血流 T19（spec §4.6 / D12 / H-4）：本局变体（机器人水位按变体倍率）。 */
+    variant?: MahjongVariant,
   ): Promise<void>;
 }
 
@@ -144,6 +148,12 @@ export interface SettleOutboxEntry {
   /** 多玩法（Task 2.5 / N2）：本局玩法/人数。**旧条目可能缺失** ⇒ 斗地主/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /**
+   * 血流 T19（spec §4.6 / D12）：本局变体 —— sweeper 晚到重放**没有房间可读**，
+   * 机器人水位（afterSettle）必须从条目取。旧条目缺失 = xzdd（麻将）/ undefined（其它
+   * 玩法；`entryMultiplier` 只对 `xlch` 分流 ⇒ 与 xzdd 同值）。
+   */
+  variant?: MahjongVariant;
 }
 
 /** `recordmoney:outbox` 的条目（规格 §5 逐字字段：`{roomCode, gameVersion, deltas, createdAt}`）。 */
@@ -572,6 +582,22 @@ function coversAllSeats(matched: readonly number[], playerCount: number): boolea
   return true;
 }
 
+/**
+ * 血流 T19（spec §4.6 / D12 / H-4）：结算链的**变体真源**。
+ *
+ * 麻将 = `result.variant ?? room.variant ?? 'xzdd'`（双源时以结算结果为准 —— 同记录链
+ * §4.7 的口径；旧 Hash 缺 variant / 旧结算缺字段都归一 xzdd）；非麻将恒 `undefined`
+ * （ddz/pdk 不凭空补变体 ⇒ 机器人水位/钩子调用逐字不变）。
+ */
+function settleVariantOf(room: Room, result: SettlementResult): MahjongVariant | undefined {
+  if ((room.gameType ?? DEFAULT_GAME_TYPE) !== 'mahjong') return undefined;
+  return (
+    (isMahjongSettlementResult(result) ? result.variant : undefined) ??
+    room.variant ??
+    DEFAULT_MAHJONG_VARIANT
+  );
+}
+
 /** `game.balances` / `record.moneyDelta` 的按玩法字段：pdk 或不等于 3 座才带（ddz 旧形状零变化）。 */
 function gameMetaOf(
   gameType: GameType,
@@ -670,6 +696,12 @@ export class SettleService {
       return;
     }
     const result = input.result;
+    /**
+     * 血流 T19（spec §4.6 / D12 / H-4）：机器人水位的变体真源 —— 麻将取
+     * `result.variant ?? room.variant ?? 'xzdd'`；非麻将恒 undefined（调用形状零变化）。
+     * 随 finalize（afterSettle）与 outbox 条目（重放没有房间可读）两条路走。
+     */
+    const variant = settleVariantOf(room, result);
 
     // ── 守卫④：version 非空（正整数）—— actionId 与 moneyDelta 的 gameVersion 全依赖它 ──
     const version = input.version;
@@ -751,7 +783,7 @@ export class SettleService {
       this.logger.log(
         `Currency settle for room ${roomCode} (version ${version}): all deltas zero — no apply (broadcast + moneyDelta only)`,
       );
-      await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances, gameType, playerCount });
+      await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances, gameType, playerCount, variant });
       return;
     }
 
@@ -786,7 +818,7 @@ export class SettleService {
       if (computed.entries.length === 0) {
         // 重算后全零（P 被新余额截到 0 —— 理论极罕见）：与全零局同处置。
         incGame(currencySettleResultTotal, gameType, 1, { result: 'ok' });
-        await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances2, gameType, playerCount });
+        await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances2, gameType, playerCount, variant });
         return;
       }
       outcome = await this.applyGraded(computed.actionId, computed.entries, roomCode, version, round, {
@@ -821,6 +853,8 @@ export class SettleService {
             // 多玩法（Task 2.5 / N2）：重发时广播/moneyDelta 都从条目取，不得缺省 3 座。
             gameType,
             playerCount,
+            // 血流 T19（spec §4.6 / D12）：晚到重放没有房间可读 ⇒ 变体随条目走（非麻将省略）。
+            ...(variant === undefined ? {} : { variant }),
           } satisfies SettleOutboxEntry),
         );
       } catch (err) {
@@ -854,6 +888,7 @@ export class SettleService {
       preBalances: balancesUsed,
       gameType,
       playerCount,
+      variant,
     });
   }
 
@@ -1003,8 +1038,11 @@ export class SettleService {
     /** 多玩法（Task 2.5）：广播/moneyDelta 的玩法字段（ddz 走旧形状）。 */
     gameType: GameType;
     playerCount: number;
+    /** 血流 T19（spec §4.6 / D12 / H-4）：机器人水位钩子的变体（麻将恒有值；其它玩法 undefined）。 */
+    variant?: MahjongVariant;
   }): Promise<void> {
-    const { roomCode, version, seats, computed, data, preBalances, gameType, playerCount } = args;
+    const { roomCode, version, seats, computed, data, preBalances, gameType, playerCount, variant } =
+      args;
 
     // 残差（回归哨兵，§4）：新口径正常路径恒 0；**零和局也 inc 0** —— 任何金币局之后该序列必然出现。
     incGame(currencySettleResidueTotal, gameType, computed.residue);
@@ -1057,7 +1095,8 @@ export class SettleService {
         .map((s) => ({ botId: s.ownerId, balanceAfter: afterByOwner.get(s.ownerId)! }));
       if (robotBalances.length > 0) {
         try {
-          await this.robotHook.afterSettle(robotBalances, gameType);
+          // 血流 T19：变体随钩子走 —— afterSettle 的 top 与 ensure 同一套（变体倍率）。
+          await this.robotHook.afterSettle(robotBalances, gameType, variant);
         } catch (err) {
           // fail-open（规格 §7）：失败只记指标/日志，绝不阻塞收尾链的其余部分。
           this.logger.warn(
@@ -1148,6 +1187,13 @@ export class SettleService {
    */
   async resendSettleOutboxEntry(field: string, entry: SettleOutboxEntry, now: number): Promise<void> {
     const gameType = isGameType(entry.gameType) ? entry.gameType : DEFAULT_GAME_TYPE;
+    /**
+     * 血流 T19（spec §4.6 / D12 / H-4）：晚到重放**没有房间可读** ⇒ 变体从条目取。
+     * 旧条目（T19 之前）缺 variant ⇒ 麻将按 xzdd 重放（`entryMultiplier` 只对 `xlch`
+     * 分流 ⇒ 与缺省同值，行为零变化）；非麻将恒 undefined。
+     */
+    const variant =
+      gameType === 'mahjong' ? (entry.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     if (now - entry.createdAt > SETTLE_OUTBOX_TTL_MS) {
       await this.redis.hdel(SETTLE_OUTBOX_KEY, field);
       incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped' });
@@ -1199,6 +1245,8 @@ export class SettleService {
         // 多玩法（Task 2.5 / N2）：从**条目**取（旧条目缺字段 ⇒ 斗地主/3）。
         gameType,
         playerCount: entry.playerCount ?? 3,
+        // 血流 T19：变体也从条目取（旧麻将条目缺字段 ⇒ xzdd）。
+        variant,
       });
       await this.redis.hdel(SETTLE_OUTBOX_KEY, field);
     } catch (err) {

@@ -160,6 +160,8 @@ describe('pdk 结算：2/3/4 人向量（Task 2.5）', () => {
     expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
       [{ botId: 'bot-int-1', balanceAfter: 0 }],
       'paodekuai',
+      // 血流 T19：第三参 = 变体（pdk 恒 undefined —— 调用形状零变化）。
+      undefined,
     );
   });
 

@@ -257,7 +257,7 @@ export class RoomStartService {
       );
     }
 
-    const filled = await this.fillBots(code, room);
+    const filled = await this.fillBots(code, room, variant);
     if (!filled) {
       if (isPdk || isMahjong) {
         return this.failPdkStart(code, room, room.players, 'bot_fill', 'bot fill failed', options.onSeats);
@@ -545,6 +545,11 @@ export class RoomStartService {
   private async fillBots(
     code: string,
     room: Room,
+    /**
+     * 血流 T19（spec §4.6 / D12）：房间变体（`startRoomOutcome` 已归一 —— 麻将恒有值，
+     * 非麻将 undefined）—— 机器人水位（ensure）按变体倍率。
+     */
+    variant: MahjongVariant | undefined,
   ): Promise<{ seats: Seat[]; bindings: BotBinding[] } | null> {
     let current = room;
     const botBindings: BotBinding[] = [];
@@ -602,7 +607,13 @@ export class RoomStartService {
        *   （上面的早返）连这一行都不会走到。
        */
       if (room.mode === 'gold' && botBindings.length > 0) {
-        await this.robotFunding.ensureBots(botBindings.map((b) => b.botId), gameType);
+        // 血流 T19（spec §4.6 / D12 / H-4）：第三参 = 房间变体 —— ensure 的 top 与
+        // 结算后 afterSettle 同一套（xlch 读血流倍率；xzdd/无变体/其它玩法逐字不变）。
+        await this.robotFunding.ensureBots(
+          botBindings.map((b) => b.botId),
+          gameType,
+          variant,
+        );
       }
       return { seats: current.players, bindings: botBindings };
     } catch (err) {

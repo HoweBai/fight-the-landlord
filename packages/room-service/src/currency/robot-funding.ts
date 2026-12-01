@@ -1,7 +1,7 @@
 // packages/room-service/src/currency/robot-funding.ts
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { DEFAULT_GAME_TYPE, ErrCode, type CurrencyEntryIn, type GameType } from '@fight-the-landlord/protocol';
+import { DEFAULT_GAME_TYPE, ErrCode, type CurrencyEntryIn, type GameType, type MahjongVariant } from '@fight-the-landlord/protocol';
 import { incGame } from '@fight-the-landlord/shared';
 import { CurrencyClient, CurrencyServiceError } from './currency.client';
 import { ConfigCacheService } from '../config/config-cache.service';
@@ -18,11 +18,13 @@ import {
  *  ① `robotWaterLevels(botId, top)`（规格 §6 **逐字**）：由 `sha256(botId)` 前 16 字节
  *     大端四段派生的三条水位（补给线 / 目标 / 回收线）。**纯函数、确定性**（同 botId
  *     永恒同值 —— 重启/多实例一致，这是「同观测 ⇒ 同 actionId ⇒ replayed 不双补」的根基）。
- *     `top = max(baseScoreLevels) × entryMultiplier`（默认 1200×10=12000）。
- *  ② `ensureBots(botIds)`（规格 §7 上半）：金币场 `fillBots` 内、`game.start` 前 ——
+ *     `top = max(baseScoreLevels) × entryMultiplier(gameType, variant)`（默认 1200×10=12000）。
+ *     **血流 T19（spec §4.6 / D12 / H-4）**：mahjong + `xlch` 的倍率读血流专属键 ——
+ *     ensure / afterSettle / computeTop 三处同倍率（xzdd/无变体/其它玩法逐字不变）。
+ *  ② `ensureBots(botIds, gameType?, variant?)`（规格 §7 上半）：金币场 `fillBots` 内、`game.start` 前 ——
  *     观测余额，缺失或低于补给线的补到 `target`。**失败 ⇒ 抛**（调用方走既有补位失败
  *     路径：`fillBots` 返回 null ⇒ 不开局 ⇒ 匹配路径 cancel + attempts+1）。
- *  ③ `afterSettle(balances)`（规格 §7 下半）：结算收尾第 ③ 步钩子（`SETTLE_ROBOT_HOOK`
+ *  ③ `afterSettle(balances, gameType?, variant?)`（规格 §7 下半）：结算收尾第 ③ 步钩子（`SETTLE_ROBOT_HOOK`
  *     的**本体** —— `currency.module.ts` 以 `useExisting` 指向本类；接口由
  *     `settle.service.ts` 的 `SettleRobotHook` 钉死，本类 `implements` 之、编译期兜底）。
  *     以 apply 响应 `balanceAfter` 为准：低于补给线 ⇒ 补；高于回收线 ⇒ 回收至 target。
@@ -143,10 +145,12 @@ export class RobotFunding implements SettleRobotHook {
   async ensureBots(
     botIds: readonly string[],
     gameType: GameType = DEFAULT_GAME_TYPE,
+    /** 血流 T19（spec §4.6 / D12）：变体 —— `mahjong` + `xlch` 水位按血流倍率。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     if (botIds.length === 0) return;
     try {
-      const top = await this.computeTop(gameType);
+      const top = await this.computeTop(gameType, variant);
       const { balances } = await this.currency.get({ ownerIds: [...botIds] });
       const observed = new Map(balances.map((b) => [b.ownerId, b]));
       for (const botId of botIds) {
@@ -177,11 +181,13 @@ export class RobotFunding implements SettleRobotHook {
   async afterSettle(
     balances: RobotBalanceAfter[],
     gameType: GameType = DEFAULT_GAME_TYPE,
+    /** 血流 T19（spec §4.6 / D12）：变体 —— 与 ensure 同一套（`entryMultiplier` 单一门控）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     if (balances.length === 0) return;
     let top: number;
     try {
-      top = await this.computeTop(gameType);
+      top = await this.computeTop(gameType, variant);
     } catch (err) {
       incGame(currencyRobotEnsureFailedTotal, gameType, 1);
       this.logger.warn(
@@ -211,13 +217,20 @@ export class RobotFunding implements SettleRobotHook {
    * `top = max(baseScoreLevels) × entryMultiplier`（规格 §6 逐字；**读最大档**，
    * 不是本房底分 —— 机器人在任何档位都拿同一套水位）。
    *
+   * 血流 T19（spec §4.6 / D12 / H-4）：倍率按**变体**取 —— `entryMultiplier(gameType,
+   * variant)` 是单一门控（仅 `mahjong` + `xlch` 读血流专属键；xzdd/无变体/其它玩法逐字
+   * 不变）。ensure / afterSettle 共用这一个推导，两条边永远同一套水位。
+   *
    * `baseScoreLevels()` 是 fail-closed 的（拿不到 ⇒ 抛 10007）⇒ 这里原样传播；
    * 推导值 < 15（不变量的前提）同样抛 —— 两条路径的失败语义由调用方决定。
    */
-  private async computeTop(gameType: GameType = DEFAULT_GAME_TYPE): Promise<number> {
+  private async computeTop(
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): Promise<number> {
     const levels = await this.configCache.baseScoreLevels(gameType);
     const maxBaseScore = levels.reduce((max, level) => Math.max(max, level.baseScore), 0);
-    const multiplier = this.configCache.entryMultiplier(gameType);
+    const multiplier = this.configCache.entryMultiplier(gameType, variant);
     const top = maxBaseScore * multiplier;
     if (!Number.isInteger(top) || top < ROBOT_WATER_MIN_TOP) {
       throw new Error(

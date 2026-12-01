@@ -443,6 +443,78 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
   });
 });
 
+/**
+ * 血流 T19（spec §4.6 / D12 / H-4）：机器人水位按**变体倍率** —— 麻将 + `xlch` 读
+ * `game.mahjong.xlchEntryMultiplier`（经 `entryMultiplier(gameType, variant)` 的单一门控），
+ * xzdd/无变体/其它玩法逐字不变（默认倍率 10）。
+ */
+describe('RobotFunding：血流 T19 —— xlch 水位按变体倍率（spec §4.6 / D12 / H-4）', () => {
+  it('ensureBots(..., "mahjong", "xlch") ⇒ top = maxBaseScore × xlch 倍率（不是麻将普通倍率）', async () => {
+    const h = makeHarness();
+    h.configCache.mahjongXlchEntryMultiplier.mockReturnValue(30); // 血流专属键（种子 10）
+    const top = 1200 * 30; // max(baseScoreLevels 种子档位) × xlch 倍率
+    const expected = robotWaterLevels(BOT, top);
+
+    await h.svc.ensureBots([BOT], 'mahjong', 'xlch');
+
+    expect(h.configCache.entryMultiplier, '变体必须穿到 entryMultiplier（单一门控）').toHaveBeenCalledWith(
+      'mahjong',
+      'xlch',
+    );
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:0`,
+    );
+  });
+
+  it('afterSettle(..., "mahjong", "xlch") ⇒ 同一套 xlch 水位（结算后动作与 ensure 同 top）', async () => {
+    const h = makeHarness();
+    h.configCache.mahjongXlchEntryMultiplier.mockReturnValue(30);
+    const levels = robotWaterLevels(BOT, 1200 * 30);
+    const after = levels.refillLine - 100;
+
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xlch');
+
+    expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${levels.target}:${after}`,
+    );
+  });
+
+  it('mahjong + xzdd / 无变体 ⇒ 麻将普通倍率（xlch 专属键不读；xzdd 行为零变化）', async () => {
+    const h = makeHarness();
+    h.configCache.mahjongXlchEntryMultiplier.mockReturnValue(30);
+    const expected = robotWaterLevels(BOT, 1200 * 10); // 普通倍率 10
+
+    await h.svc.ensureBots([BOT], 'mahjong', 'xzdd');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:0`,
+    );
+
+    h.currency.apply.mockClear();
+    await h.svc.ensureBots([BOT], 'mahjong');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:0`,
+    );
+    expect(h.configCache.mahjongXlchEntryMultiplier, '非 xlch 不得触碰血流键').not.toHaveBeenCalled();
+  });
+
+  it('doudizhu / paodekuai 调用形状不变：倍率仍为 10（与现状同值）', async () => {
+    const h = makeHarness();
+    const expected = robotWaterLevels(BOT, 1200 * 10);
+
+    await h.svc.ensureBots([BOT], 'doudizhu');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:0`,
+    );
+
+    h.currency.apply.mockClear();
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: 5000 }], 'paodekuai');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:5000`,
+    );
+  });
+});
+
 describe('RobotFunding：水位按玩法取档位/倍率（2026-10-24 平行化）', () => {
   it('paodekuai 与 doudizhu 各自算 top，actionId 里的 target 不同', async () => {
     const h = makeHarness();
