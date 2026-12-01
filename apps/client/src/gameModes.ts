@@ -14,6 +14,11 @@
  */
 export interface GameMode {
   readonly id: string;
+  /**
+   * 变体（血流成河 T25）：**只有麻将条目**有；卡片身份 = `(id, variant)` 复合键
+   * （见 `modeKeyOf` / `GameModeKey`）。非麻将缺省 ⇒ 键 = `id`。
+   */
+  readonly variant?: MahjongVariant;
   readonly name: string;
   readonly tagline: string;
   /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（片③ 没有图标素材）。 */
@@ -39,7 +44,14 @@ export interface GameMode {
  * **救不了** —— `satisfies` 不会把目标类型的可选键加进条目类型。
  * 显式写 `undefined` 正是「这一条没有图标素材」的如实声明。
  */
-import { GAME_META, MAHJONG_RULE_SUMMARY, type GameType } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  GAME_META,
+  MAHJONG_RULE_SUMMARY,
+  MAHJONG_XLCH_RULE_SUMMARY,
+  type GameType,
+  type MahjongVariant,
+} from '@fight-the-landlord/protocol';
 
 export const GAME_MODES = [
   {
@@ -81,10 +93,19 @@ export const GAME_MODES = [
   },
   {
     id: GAME_META.mahjong.id,
-    name: GAME_META.mahjong.name,
+    variant: 'xzdd',
+    name: '四川麻将·血战到底',
     tagline: '血战到底，四家继续打',
     icon: undefined,
     description: MAHJONG_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xlch',
+    name: '四川麻将·血流成河',
+    tagline: '胡后不退场，可多次胡',
+    icon: undefined,
+    description: MAHJONG_XLCH_RULE_SUMMARY,
   },
   {
     id: GAME_META.paodekuai.id,
@@ -126,6 +147,54 @@ export type GameModeId = (typeof GAME_MODES)[number]['id'];
 export const DEFAULT_MODE_ID: GameModeId = GAME_MODES[0]!.id;
 
 /**
+ * 卡片复合键的**类型级**推导：条目带 `variant` ⇒ `id:variant`，否则 = `id`。
+ *
+ * 直接从 `GAME_MODES` 字面量元组派生（**单一真源**）：加/删卡片时这个联合自动跟随，
+ * 不会出现「手写了 'mahjong:xlch' 但数据里没有」的第二真源。
+ */
+type ModeKeyOfEntry<T extends { readonly id: string }> = T extends {
+  readonly variant: MahjongVariant;
+}
+  ? `${T['id']}:${T['variant']}`
+  : T['id'];
+
+/** 卡片键：非麻将 = GameType（`doudizhu`/`paodekuai`）；麻将 = `mahjong:xzdd` / `mahjong:xlch`。 */
+export type GameModeKey = ModeKeyOfEntry<(typeof GAME_MODES)[number]>;
+
+/**
+ * 一条卡片（或 `{ id, variant? }` 形状 —— store 的 `activeMode`+`activeVariant`）的复合键。
+ *
+ * - 非麻将 ⇒ `id`；
+ * - 麻将 ⇒ `${id}:${variant}`（`GAME_MODES` 保证麻将条目必写 `variant`）。
+ *
+ * ⚠️ 这个函数是 lobby `:key`/选中态、store `activeModeKey`、`findModeByKey` 的
+ * **唯一**键构造点 —— 不要再手拼 `mahjong:` 前缀。
+ */
+export function modeKeyOf(mode: Pick<GameMode, 'id' | 'variant'>): GameModeKey {
+  if (mode.id === GAME_META.mahjong.id) {
+    // 麻将条目必写 variant；缺省（旧调用/防御）按全局约定回落 xzdd —— 永远给复合键。
+    return `${mode.id}:${mode.variant ?? DEFAULT_MAHJONG_VARIANT}` as GameModeKey;
+  }
+  return mode.id as GameModeKey;
+}
+
+/**
+ * **按 GameType 查**玩法（历史页/旧调用保留）。麻将返回首条 = 血战到底（xzdd）。
+ * 卡片身份现在有变体（复合键）⇒ 需要精确选中某张卡时用 `findModeByKey`。
+ */
+export function findMode(id: string): GameMode | undefined {
+  return GAME_MODES.find((m) => m.id === id);
+}
+
+/**
+ * 按**复合键**查卡片；查不到返回 `undefined`（**不**编默认）。
+ * 裸 `'mahjong'` 不是合法卡片键 ⇒ `undefined`（身份 = `(id, variant)`）。
+ */
+export function findModeByKey(key: string): GameMode | undefined {
+  return GAME_MODES.find((m) => modeKeyOf(m) === key);
+}
+
+/**
  * **客户端 UI 已实现的牌桌人数**（不是规则能力 —— 规则能力在 protocol `GAME_META`）。
  * 与服务端 `games[id].supportedPlayerCounts` 取交集后才展示：服务端未开的 2/4 人
  * 不会出现在人数切换里。
@@ -135,8 +204,3 @@ export const CLIENT_TABLE_PLAYER_COUNTS: Readonly<Record<GameType, readonly numb
   paodekuai: [2, 3, 4],
   mahjong: [4],
 };
-
-/** 按 id 查玩法；查不到返回 `undefined`（**不**编一个默认对象）。 */
-export function findMode(id: string): GameMode | undefined {
-  return GAME_MODES.find((m) => m.id === id);
-}

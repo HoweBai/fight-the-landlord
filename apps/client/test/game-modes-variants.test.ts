@@ -1,0 +1,101 @@
+/**
+ * T25：麻将双卡数据层（血流成河 S3 客户端入口）。
+ *
+ * 本任务只做**数据 + 纯函数**：卡片表与规则文案按 variant 参数化。
+ * lobby/store/game 的接线在 T26/T27 —— 这里刻意不挂载页面，不靠 `GAME_MODES`
+ * 数据假绿（lobby 行为由 `lobby-modes.test.ts` 等既有契约继续守）。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_MODE_ID,
+  GAME_MODES,
+  findMode,
+  findModeByKey,
+  modeKeyOf,
+  type GameModeKey,
+} from '../src/gameModes';
+import {
+  GAME_META,
+  MAHJONG_RULE_SUMMARY,
+  MAHJONG_XLCH_RULE_SUMMARY,
+} from '@fight-the-landlord/protocol';
+
+const MAHJONG = GAME_META.mahjong.id;
+
+describe('T25 麻将双卡：卡片身份与复合键', () => {
+  it('modeKeyOf：非麻将 = id；麻将 = mahjong:<variant>；全部键唯一', () => {
+    const keys = GAME_MODES.map((m) => modeKeyOf(m));
+    // 顺序是数据契约的一部分（xzdd 在 xlch 前 ⇒ findMode('mahjong') 返回血战卡）。
+    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'paodekuai']);
+    expect(new Set(keys).size, '卡片键不得重复（复合键的核心判据）').toBe(GAME_MODES.length);
+    // store 形态（activeMode + activeVariant）：同一函数服务 T27 的 activeModeKey getter。
+    expect(modeKeyOf({ id: 'mahjong', variant: 'xlch' })).toBe('mahjong:xlch');
+    expect(modeKeyOf({ id: 'doudizhu' })).toBe('doudizhu');
+    // 防御：麻将缺 variant ⇒ 回落 xzdd（全局缺省约定；永远给复合键）。
+    expect(modeKeyOf({ id: 'mahjong' })).toBe('mahjong:xzdd');
+  });
+
+  it('GameModeKey 复合键联合覆盖四个键（类型层由 vue-tsc 检查）', () => {
+    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch'];
+    expect(typed).toHaveLength(GAME_MODES.length);
+  });
+
+  it('麻将拆成两条卡：两条同 id、key 唯一、名称各就位', () => {
+    const cards = GAME_MODES.filter((m) => m.id === MAHJONG);
+    expect(cards, '麻将必须是两条卡（血战 + 血流）').toHaveLength(2);
+    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch']);
+    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河']);
+    for (const card of cards) {
+      // `as const` 条目只含实际写出的键：icon 显式 undefined 是如实声明（既有纪律）。
+      expect(card.icon, '每条都要显式写 icon 键').toBeUndefined();
+      expect(card.description.length).toBeGreaterThan(100);
+      expect(card.tagline.length).toBeGreaterThan(0);
+    }
+    const xzdd = findModeByKey('mahjong:xzdd')!;
+    const xlch = findModeByKey('mahjong:xlch')!;
+    expect(xzdd.variant).toBe('xzdd');
+    expect(xlch.variant).toBe('xlch');
+  });
+
+  it('findModeByKey：复合键精确命中；裸 mahjong / 未知键 ⇒ undefined', () => {
+    for (const mode of GAME_MODES) {
+      expect(findModeByKey(modeKeyOf(mode)), `key = ${modeKeyOf(mode)}`).toMatchObject({
+        id: mode.id,
+        name: mode.name,
+      });
+    }
+    expect(findModeByKey('mahjong:xzdd')?.name).toBe('四川麻将·血战到底');
+    expect(findModeByKey('mahjong:xlch')?.name).toBe('四川麻将·血流成河');
+    expect(findModeByKey('mahjong'), '裸 mahjong 不是合法卡片键（身份 = (id, variant)）').toBeUndefined();
+    expect(findModeByKey('mahjong:xx')).toBeUndefined();
+    expect(findModeByKey('nope')).toBeUndefined();
+  });
+
+  it('findMode 保留按 GameType 的辅助：麻将返回首条（xzdd），供历史页使用', () => {
+    expect(findMode('mahjong')?.variant).toBe('xzdd');
+    expect(findMode('doudizhu')?.name).toBe('斗地主');
+    expect(findMode('paodekuai')?.name).toBe('跑得快');
+    expect(findMode('nope')).toBeUndefined();
+    expect(DEFAULT_MODE_ID).toBe('doudizhu');
+  });
+});
+
+describe('T25 麻将双卡：按变体的规则文案', () => {
+  it('xlch 卡文案：血流关键词在场，且 = protocol 静态血流版', () => {
+    const xlch = findModeByKey('mahjong:xlch')!;
+    for (const keyword of ['血流成河', '冻结手牌', '只能打摸牌', '只能打出刚摸的这张', '多次胡', '牌墙摸完']) {
+      expect(xlch.description, `xlch 卡文案缺「${keyword}」`).toContain(keyword);
+    }
+    expect(xlch.description).toBe(MAHJONG_XLCH_RULE_SUMMARY);
+    expect(xlch.tagline).toContain('多次胡');
+  });
+
+  it('xzdd 卡文案：血战口径 + 静态版逐字不变；矛盾句「一家胡牌后不离场」已修', () => {
+    const xzdd = findModeByKey('mahjong:xzdd')!;
+    expect(xzdd.description).toBe(MAHJONG_RULE_SUMMARY);
+    expect(xzdd.description).toContain('【血战到底】');
+    expect(xzdd.description).toContain('一家胡牌后退场');
+    expect(xzdd.description).not.toContain('一家胡牌后不离场');
+    expect(xzdd.description).not.toContain('【血流成河】');
+  });
+});

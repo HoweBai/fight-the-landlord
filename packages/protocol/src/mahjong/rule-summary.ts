@@ -1,22 +1,60 @@
 /**
  * 客户端玩法介绍：配置中立段落 + 默认 fallback。
- * `buildMahjongRuleSummary`（Task 5）在有配置时用动态段替换默认计分段。
+ * `buildMahjongRuleSummary`（Task 5）在有配置时用动态段替换默认计分段；
+ * 血流成河（T25）按 `variant` 只替换**流程叙述段**，动态番表段保持不变。
  */
 
-export const MAHJONG_BASE_SUMMARY =
+/** 【基本规则】—— 两变体共用（发牌/定缺/牌墙）。 */
+export const MAHJONG_BASIC_SECTION =
   '【基本规则】\n' +
   '· 4 人，108 张（万/筒/条 1–9 各 4 张），不能吃，只能碰/杠\n' +
   '· 每家 13 张；换三张（可配）→ 定缺 → 庄家摸第 14 张\n' +
-  '· 定缺后必须先打完缺门牌；手里有缺门牌不能胡\n\n' +
+  '· 定缺后必须先打完缺门牌；手里有缺门牌不能胡';
+
+/**
+ * 【血战到底】流程段（xzdd）。
+ *
+ * ⚠️ 第 1 行旧文案「一家胡牌后不离场」与血战口径矛盾（胡牌者即退场、不再参与支付/收取，
+ * 见下一行与 `docs/games/mahjong.md` §3）—— T25 修正为「胡牌后退场」。
+ */
+export const MAHJONG_XZDD_FLOW_SECTION =
   '【血战到底】\n' +
-  '· 一家胡牌后不离场，剩余玩家继续，直到 3 家胡或牌墙摸空\n' +
+  '· 一家胡牌后退场，剩余玩家继续，直到 3 家胡或牌墙摸空\n' +
   '· 已胡者不再参与后续任何支付/收取；已胡手牌公开\n' +
   '· 点炮者付；自摸其余未胡每家付；一炮多响每个赢家分别收\n' +
-  '· 胡 > 杠 > 碰 > 摸牌；最后 4 张与过水规则按房间设置\n\n' +
+  '· 胡 > 杠 > 碰 > 摸牌；最后 4 张与过水规则按房间设置';
+
+/**
+ * 【血流成河】流程段（xlch）：口径 = `docs/games/mahjong.md` §3A。
+ * 与血战的区别只在流程；番表/封顶/自摸加成两变体共用（见 `MAHJONG_DEFAULT_SCORING`）。
+ */
+export const MAHJONG_XLCH_FLOW_SECTION =
+  '【血流成河】\n' +
+  '· 胡牌后不离场：冻结手牌（自摸胡移出胡牌，点炮/抢杠胡不收牌），可继续摸打、多次胡\n' +
+  '· 已胡者摸一打一：每回合摸 1 张，只能打摸牌 —— 只能打出刚摸的这张；弯杠后打补牌\n' +
+  '· 已胡者不能碰/直杠/暗杠，可弯杠；照付自摸/杠分、可被点炮、可弯杠收款\n' +
+  '· 已胡者不参与花猪/查大叫/荒庄退税；仅牌墙摸完终局，有赢家不显示荒庄';
+
+/** 【刮风下雨】—— 两变体共用（杠分与荒庄结算细节按配置）。 */
+export const MAHJONG_GANG_SECTION =
   '【刮风下雨】\n' +
   '· 直杠/补杠/暗杠的杠分按房间设置结算\n' +
   '· 杠上炮：本次杠分按房间设置处理；抢杠只抢补杠\n' +
   '· 荒庄：花猪 / 查大叫 / 退税按规则配置结算';
+
+/** 通用基础段（血战口径）= 基本规则 + 血战到底 + 刮风下雨。 */
+export const MAHJONG_BASE_SUMMARY = [
+  MAHJONG_BASIC_SECTION,
+  MAHJONG_XZDD_FLOW_SECTION,
+  MAHJONG_GANG_SECTION,
+].join('\n\n');
+
+/** 血流成河基础段 = 基本规则 + 血流成河 + 刮风下雨。 */
+export const MAHJONG_XLCH_BASE_SUMMARY = [
+  MAHJONG_BASIC_SECTION,
+  MAHJONG_XLCH_FLOW_SECTION,
+  MAHJONG_GANG_SECTION,
+].join('\n\n');
 
 export const MAHJONG_DEFAULT_SCORING =
   '【计分】\n' +
@@ -31,8 +69,16 @@ export const MAHJONG_TIMEOUT_SECTION =
   '· 换三张/定缺超时自动选；响应窗口超时=过；最后 4 张的处理按房间设置\n' +
   '· 超时、托管、机器人共用同一套自动决策';
 
+/** 静态缺省文案（血战到底，`variant` 缺省 = xzdd）。 */
 export const MAHJONG_RULE_SUMMARY = [
   MAHJONG_BASE_SUMMARY,
+  MAHJONG_DEFAULT_SCORING,
+  MAHJONG_TIMEOUT_SECTION,
+].join('\n\n');
+
+/** 静态缺省文案（血流成河）：仅流程段不同，静态计分段两变体共用。 */
+export const MAHJONG_XLCH_RULE_SUMMARY = [
+  MAHJONG_XLCH_BASE_SUMMARY,
   MAHJONG_DEFAULT_SCORING,
   MAHJONG_TIMEOUT_SECTION,
 ].join('\n\n');
@@ -44,6 +90,7 @@ import {
 } from './rules';
 import { MAHJONG_FAN_INFO, type MahjongFanInfo } from './fan-info';
 import type { MahjongRulesClientView } from './client-view';
+import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from './variant';
 
 function labelOf(key: string): string {
   return MAHJONG_FAN_INFO[key]?.label ?? key;
@@ -219,10 +266,23 @@ function buildFlowSection(rules: MahjongRulesClientView): string {
   return ['【当前流程设置】', ...lines].join('\n');
 }
 
-export function buildMahjongRuleSummary(rules?: MahjongRulesClientView): string {
-  if (!rules) return MAHJONG_RULE_SUMMARY;
+/**
+ * 生成麻将规则介绍。
+ *
+ * `variant` 只替换**流程叙述段**（血战到底 ↔ 血流成河）：
+ * - 有 `rules` 时，计分/番表段仍由后台配置驱动（`MAHJONG_FAN_INFO` 动态段），
+ *   两变体共用（变体不改番表/封顶/自摸加成）；
+ * - 无 `rules` 时回退对应变体的静态缺省文案。
+ * - `variant` 缺省 = `xzdd` ⇒ 与旧行为逐字相同。
+ */
+export function buildMahjongRuleSummary(
+  rules?: MahjongRulesClientView,
+  variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+): string {
+  const xlch = variant === 'xlch';
+  if (!rules) return xlch ? MAHJONG_XLCH_RULE_SUMMARY : MAHJONG_RULE_SUMMARY;
   return [
-    MAHJONG_BASE_SUMMARY,
+    xlch ? MAHJONG_XLCH_BASE_SUMMARY : MAHJONG_BASE_SUMMARY,
     buildScoringSection(rules),
     buildFlowSection(rules),
     MAHJONG_TIMEOUT_SECTION,

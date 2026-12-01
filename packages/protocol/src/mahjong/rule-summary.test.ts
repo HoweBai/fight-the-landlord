@@ -4,6 +4,7 @@ import {
   MAHJONG_DEFAULT_SCORING,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_TIMEOUT_SECTION,
+  MAHJONG_XLCH_RULE_SUMMARY,
 } from './rule-summary';
 
 function sections(text: string): Array<{ title: string; lines: string[] }> {
@@ -140,5 +141,52 @@ describe('buildMahjongRuleSummary', () => {
     };
     expect(buildMahjongRuleSummary(addFan)).toContain('自摸：番 +2');
     expect(buildMahjongRuleSummary(chengdu)).toContain('自摸：每家多付 1×底');
+  });
+});
+
+/**
+ * 血流成河（xlch）变体文案（T25）：**只替换流程段**，后台配置驱动的计分/番表段原样保留。
+ * xzdd 是缺省参数 ⇒ 显式传 `'xzdd'` 必须与不传逐字相等（行为零变化）。
+ */
+describe('buildMahjongRuleSummary(rules, variant)：按变体的流程段', () => {
+  it('xlch 无配置 ⇒ 静态血流版（段序列与血流关键词）', () => {
+    expect(buildMahjongRuleSummary(undefined, 'xlch')).toBe(MAHJONG_XLCH_RULE_SUMMARY);
+    const s = sections(MAHJONG_XLCH_RULE_SUMMARY);
+    expect(s.map((x) => x.title)).toEqual([
+      '基本规则', '血流成河', '刮风下雨', '计分', '超时与托管',
+    ]);
+    for (const section of s) expect(section.lines.length, section.title).toBeGreaterThan(0);
+    for (const keyword of ['冻结手牌', '只能打摸牌', '只能打出刚摸的这张', '多次胡', '牌墙摸完']) {
+      expect(MAHJONG_XLCH_RULE_SUMMARY, `xlch 静态文案缺「${keyword}」`).toContain(keyword);
+    }
+    expect(MAHJONG_XLCH_RULE_SUMMARY).not.toContain('【血战到底】');
+  });
+
+  it('xlch + 后台配置 ⇒ 动态番表/流程段逐字保留，仅流程叙述段换成血流', () => {
+    const text = buildMahjongRuleSummary(chengdu, 'xlch');
+    expect(text).toContain('【血流成河】');
+    expect(text).not.toContain('【血战到底】');
+    // 后台配置驱动的计分/番表段不得被静态文案覆盖（MAHJONG_FAN_INFO 动态段）
+    expect(text).toContain('【番型与倍率】');
+    expect(text).toContain('封顶 6 番（×32）');
+    expect(text).toContain('清七对 5 番（×16）');
+    expect(text).toContain('未启用：');
+    expect(text).not.toContain('默认封顶 6 番');
+    // 当前流程设置段照常输出（两种变体共用同一套配置项）
+    expect(text).toContain('【当前流程设置】');
+    expect(text).toContain('最后 4 张：能胡必胡');
+    const s = sections(text);
+    expect(s.map((x) => x.title)).toEqual([
+      '基本规则', '血流成河', '刮风下雨', '番型与倍率', '当前流程设置', '超时与托管',
+    ]);
+    for (const section of s) expect(section.lines.length, section.title).toBeGreaterThan(0);
+  });
+
+  it('xzdd 显式传入 = 缺省（行为零变化）；血战段矛盾句已修', () => {
+    expect(buildMahjongRuleSummary(chengdu, 'xzdd')).toBe(buildMahjongRuleSummary(chengdu));
+    expect(buildMahjongRuleSummary(undefined, 'xzdd')).toBe(MAHJONG_RULE_SUMMARY);
+    expect(MAHJONG_RULE_SUMMARY).toContain('一家胡牌后退场');
+    expect(MAHJONG_RULE_SUMMARY).not.toContain('一家胡牌后不离场');
+    expect(MAHJONG_RULE_SUMMARY).not.toContain('【血流成河】');
   });
 });
