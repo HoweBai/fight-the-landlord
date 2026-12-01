@@ -15,6 +15,7 @@ import {
   type MahjongScoreEvent,
   type MahjongSettlementResult,
   type MahjongVariant,
+  type ServerMessage,
   type SettlementResult,
 } from '@fight-the-landlord/protocol';
 import { incGame } from '@fight-the-landlord/shared';
@@ -101,18 +102,15 @@ export interface SettleRobotHook {
 }
 
 /**
- * 截断明细项（血流 T20 / spec §4.5.5 / D12b）：与协议 `messages.ts` 的
- * `game.balances.payload.writtenOff` 元素**同形**（此处独立声明是为了不动协议出站类型；
- * 两边由广播测试钉住）。
+ * 截断明细项（血流 T20 / spec §4.5.5 / D12b）：**从协议出站帧 `ServerMessage` 推导**——
+ * 形状漂移（如 reason 枚举改名）会在此处编译即红，而不是等整帧在客户端/出站校验被拦。
  *
  * ⚠️ 与 `MahjongSettlementResult.writtenOff`（规则级、恒空数组）**不是同一通道** ——
  * 实时明细只来自 `game.balances`（结算完成后逐笔扣款的真实截断），客户端只显示一处。
  */
-export interface WrittenOffEntry {
-  seat: number;
-  amount: number;
-  reason: 'insufficientBalance' | 'flowerPigBurn';
-}
+export type WrittenOffEntry = NonNullable<
+  Extract<ServerMessage, { type: 'game.balances' }>['payload']['writtenOff']
+>[number];
 
 /** `game.balances` 广播回调（由 `WsGateway` 在构造期绑定 —— 实现挂点在 ws 层）。 */
 export type SettleBroadcastFn = (

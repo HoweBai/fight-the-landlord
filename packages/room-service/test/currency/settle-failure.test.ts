@@ -648,6 +648,33 @@ describe('D12b：截断明细随 game.balances 实时下发', () => {
     expect('writtenOff' in h.broadcasts[0]!, '余额足 ⇒ 无明细，不得发空键').toBe(false);
   });
 
+  it('全员余额 0 且有事件 ⇒ apply 零调用，但明细仍随全零收尾的 game.balances 下发', async () => {
+    // 回归钉（审查 Minor）：entries 为空只是「不调 apply」，**不是**「无截断」——
+    // 未来若有人把「entries 空 ⇒ 跳过明细」当优化，截断明细会在全零局静默消失。
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalancesOf({ alice: 0, 'bot-int-1': 0, carol: 0, dave: 0 }));
+
+    await h.svc.settle(mjInput());
+
+    expect(h.currency.apply, '全零局不调 apply（既有三态契约）').not.toHaveBeenCalled();
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 0 },
+          { seat: 1, balance: 0 },
+          { seat: 2, balance: 0 },
+          { seat: 3, balance: 0 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        // 转移应付 2、实际 0 ⇒ 全额截断（seat 1 = 机器人座）。
+        writtenOff: [{ seat: 1, amount: 2, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
   it('未收尾（入 outbox）⇒ 明细随条目落箱（重放时余额已不可复现）', async () => {
     const h = makeHarness();
     h.currency.get.mockResolvedValue(mjBalancesOf({ 'bot-int-1': 1 }));
