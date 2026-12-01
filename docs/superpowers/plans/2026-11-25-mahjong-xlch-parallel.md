@@ -536,7 +536,8 @@ DTO 映射 `variant`/`won`（T1 的可选字段在此必出）/`huHistory`（或
 
 **Files**：`apps/client/src/pages/game/game.vue`、`apps/client/src/net/rest.ts`、测试。
 
-**步骤**：标题按复合键；`room.match` 带 variant；`createRoom`/`joinRoom` 带 variant；
+**步骤**：标题按复合键；`room.match` 带 variant（仅麻将）；`createRoom`/`joinRoom` 带 variant；
+**`loadRooms` 按 `activeVariant` 过滤且列表项显示变体标签；点选 join 用 `room.variant`**；
 手输房号查列表 variant；再来一局带 activeVariant。
 
 **TDD**：xlch 匹配载荷含 variant；好友房创建/加入含 variant；手输房号正确变体；
