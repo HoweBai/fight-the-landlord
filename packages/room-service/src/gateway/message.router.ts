@@ -617,6 +617,7 @@ async function handleMatch(
    *
    * 🔴 位置是契约（H-6）：必须在**全部玩法/人数/场次/门槛校验之中、下面的
    * `pendingQueueSwitch` 撤票之前** —— 换场请求被关闸拒时，玩家不得从旧队列消失（P1-9）。
+   * 同维度重复请求先 12009（D8 顺序契约，上面已处理），关闸只拦新入队/换队。
    * 这里与 `gameEnabled`/人数闸同为 `12012 GAME_UNAVAILABLE`，只拦**新的**入队。
    */
   if (matchVariant === 'xlch' && !deps.configCache.mahjongXlchEnabled()) {

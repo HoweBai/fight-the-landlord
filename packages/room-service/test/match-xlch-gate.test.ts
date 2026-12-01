@@ -272,6 +272,32 @@ describe('processQueue × xlch 关闸时序（血流 T15 / D6 / H-3）', () => {
     expect(h.redis._zsets.get(XLCH_KEY)?.has('u1') ?? false).toBe(false);
   });
 
+  it('关闸 + 满桶（4 张 xlch 票）⇒ 仍不撮合、全员 12007（skip 先于匹配块）', async () => {
+    const h = make(); // mahjongXlchEnabled 缺省 false
+    for (const id of ['u1', 'u2', 'u3', 'u4']) {
+      await h.service.addToQueue(id, 'random', 15, undefined, undefined, {
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      });
+    }
+    h.clock.advance(31_000);
+
+    await h.service.scanOnce();
+
+    // 满桶（alive ≥ playerCount）本来走随机抽取成组 —— 关闸必须在匹配块**之前**短路。
+    expect(h.rooms.createGameRoom).not.toHaveBeenCalled();
+    expect(matchEvents(h.redis)).toEqual([
+      {
+        event: 'match.timeout',
+        playerIds: ['u1', 'u2', 'u3', 'u4'],
+        code: ErrCode.MATCH_TIMEOUT,
+        message: expect.any(String),
+      },
+    ]);
+    expect(h.redis._zsets.get(XLCH_KEY)?.size ?? 0).toBe(0);
+  });
+
   it('关闸只跳过 xlch 桶：同轮 xzdd 桶照常撮合建房', async () => {
     const h = make();
     for (const id of ['z1', 'z2', 'z3', 'z4']) {
