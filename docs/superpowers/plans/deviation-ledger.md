@@ -737,3 +737,15 @@
   PDK 单赢家）；BigInt 属硬化项（spec §1.3/§7）。
 - **监控告警未加**：残差非 0 目前是面板 + ERROR 日志哨兵，无 Prometheus 规则（spec D3 口径）；
   若要求可报警，另立片加规则并同步 slice-16/18 规则计数。
+
+## 血流成河平行玩法片（2026-12-01）
+
+- **xzdd 多响重复删来源弃牌**：现行为是点炮多响时**每个**赢家都会从来源弃牌堆删除一张同型牌
+  （可能删到更早的同型弃牌）。本片按 spec §4.3.2 **保留**该行为（血流 xlch 用显式
+  first-winner，仅第一个赢家移除），登记为已知偏差，不在本片修；T4 报告有全文与回归锁。
+- **截断明细不入历史**：实时 `game.balances.writtenOff` 是唯一权威展示；
+  `game_records_mahjong` 不持久化截断明细，历史页不显示；若需历史，另立片加列。
+- **`nonFlowerPig` 修正**：`huazhuPayees='nonFlowerPig'` 从 `[0..3]` 改为 eligible
+  （排除已退场/已胡），属有意修正；默认 `active` 路径不变。
+- **补位开关共用**：xlch 复用 `freeBotFillEnabled`/`goldBotFillEnabled`，两变体同时生效；
+  上线前置需打开（否则 xlch 匹配可能凑不齐）。
