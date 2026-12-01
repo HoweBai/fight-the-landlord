@@ -12,6 +12,7 @@ import type {
   MahjongRulesConfig,
   MahjongScoreEvent,
   MahjongSuit,
+  MahjongVariant,
   Tile,
 } from '@fight-the-landlord/protocol';
 import type { ActionLogEntryBase, GamePlayerBase, GameSessionBase } from '../core/session';
@@ -22,7 +23,13 @@ export interface MahjongPlayer extends GamePlayerBase<Tile> {
   discards: Tile[];
   lackSuit: MahjongSuit | null;
   isOut: boolean;
+  /** 胡牌信息兼容镜像 = `huHistory` 最后一条（旧读侧不变）。 */
   hu: MahjongHuInfo | null;
+  /**
+   * 本局胡牌历史（血流成河可多次胡）。**新代码必写**；旧会话（滚动部署窗口内
+   * 的在途会话）缺该字段，读点统一走 `huHistoryOf` / `isHued` / `lastHuOf`。
+   */
+  huHistory: MahjongHuInfo[];
   /** 换三张选择（3 张同花色）；窗口结算后清空。 */
   exchangePick: Tile[];
   /** 过水锁：本次摸牌前不能胡的牌型 + 当时番。 */
@@ -53,6 +60,11 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   wallCount: number;
   players: MahjongPlayer[];
   rules: MahjongRulesConfig;
+  /**
+   * 玩法变体（血流成河 S1）：`xzdd` | `xlch`。**新会话必写**；旧会话缺省，
+   * 读点统一 `variantOf(s)`（缺省 xzdd）。
+   */
+  variant?: MahjongVariant;
   /** 已胡座位（结算/日志用）。 */
   winnerSeats?: number[];
   pendingClaims: MahjongPendingClaims | null;
@@ -80,6 +92,8 @@ export interface CreateMahjongSessionInput {
   baseScore: number;
   players: Array<{ id: string; seat: number; isBot: boolean }>;
   rules: MahjongRulesConfig;
+  /** 玩法变体（缺省 xzdd；血流成河 S1）。 */
+  variant?: MahjongVariant;
   random: () => number;
   testWall?: readonly Tile[];
   rngSeed?: string;
@@ -105,6 +119,7 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
       lackSuit: null,
       isOut: false,
       hu: null,
+      huHistory: [],
       exchangePick: [],
       passedHu: [],
     }));
@@ -123,6 +138,7 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
     createdAt: input.createdAt ?? Date.now(),
     finishedAt: null,
     rules: input.rules,
+    variant: input.variant ?? 'xzdd',
     dealerSeat: Math.floor(input.random() * 4),
     wall: deal.wall,
     wallCount: deal.wall.length,
@@ -137,19 +153,63 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
   };
 }
 
+/** 变体读取唯一入口：旧会话无 `variant` ⇒ 按 xzdd（血战到底）。 */
+export function variantOf(session: Pick<MahjongSession, 'variant'>): MahjongVariant {
+  return session.variant ?? 'xzdd';
+}
+
+/**
+ * 胡牌历史读取唯一入口：`hu` 是兼容镜像（最后一条）。
+ *
+ * 旧会话（滚动部署窗口内的在途对局）没有 `huHistory` **字段** ⇒ 回退为 `[hu]`；
+ * 字段存在（含空数组）时以 `huHistory` 为准。
+ */
+export function huHistoryOf(player: {
+  hu: MahjongHuInfo | null;
+  huHistory?: MahjongHuInfo[];
+}): MahjongHuInfo[] {
+  return player.huHistory ?? (player.hu ? [player.hu] : []);
+}
+
+/** 是否胡过（血流成河可多次胡；xzdd 的 hued 同时 `isOut`）。 */
+export function isHued(player: {
+  hu: MahjongHuInfo | null;
+  huHistory?: MahjongHuInfo[];
+}): boolean {
+  return huHistoryOf(player).length > 0;
+}
+
+/**
+ * 未退场且未胡的座位（升序）。
+ *
+ * 血流成河下胡后 `isOut` 仍为 false，不能再用 `activeSeats` 表达「还没胡过的人」。
+ */
+export function notHuedSeats(session: MahjongSession): number[] {
+  return session.players.filter((p) => !p.isOut && !isHued(p)).map((p) => p.seat);
+}
+
+/** 最后一条胡牌信息（旧形状回退 `hu`；无胡为 null）。 */
+export function lastHuOf(player: {
+  hu: MahjongHuInfo | null;
+  huHistory?: MahjongHuInfo[];
+}): MahjongHuInfo | null {
+  return huHistoryOf(player).at(-1) ?? player.hu ?? null;
+}
+
 export function isMahjongFinished(session: MahjongSession): boolean {
   return session.state === 'ended';
 }
 
 export function finishMahjong(session: MahjongSession, now: number): MahjongSession {
-  const winnerSeats = session.players.filter((p) => p.isOut).map((p) => p.seat);
+  const winnerSeats = session.players.filter((p) => isHued(p)).map((p) => p.seat);
   const endReason = session.endReason ?? (winnerSeats.length >= 3 ? 'threeWinners' : 'wallEmpty');
   return {
     ...session,
     state: 'ended',
     finishedAt: now,
     winnerSeats,
-    liuju: session.liuju ?? endReason === 'wallEmpty',
+    // 荒庄 = 无赢家（xlch 下已胡者不退场，不能再用 isOut 判）。
+    liuju: winnerSeats.length === 0,
     endReason,
     windowId: 'ended',
     pendingClaims: null,

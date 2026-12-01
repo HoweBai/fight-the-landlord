@@ -14,7 +14,7 @@ import {
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import type { MahjongSession } from './session';
+import { huHistoryOf, isHued, type MahjongSession } from './session';
 import {
   autoExchangePick,
   exchangeDirectionFor,
@@ -43,6 +43,8 @@ function cloneSession(s: MahjongSession): MahjongSession {
       hand: [...p.hand],
       melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
       discards: [...p.discards],
+      // 深拷 huHistory（每条新对象）；旧会话无字段时经 helper 回退 hu。
+      huHistory: huHistoryOf(p).map((h) => ({ ...h })),
       exchangePick: [...p.exchangePick],
       passedHu: [...p.passedHu],
     })),
@@ -83,9 +85,10 @@ function finish(
 ): void {
   s.state = 'ended';
   s.endReason = reason;
-  s.winnerSeats = s.players.filter((p) => p.isOut).map((p) => p.seat);
-  // liuju 精确化：只有纯 wallEmpty（无人胡）才叫荒庄。
-  s.liuju = reason === 'wallEmpty' && s.winnerSeats.length === 0;
+  // 赢家按「胡过」判：xlch 的已胡者不退场（isOut 恒 false），不能再用 isOut。
+  s.winnerSeats = s.players.filter((p) => isHued(p)).map((p) => p.seat);
+  // 荒庄 = 无赢家。
+  s.liuju = s.winnerSeats.length === 0;
   s.windowSeq += 1;
   s.windowId = 'ended';
   s.pendingClaims = null;
