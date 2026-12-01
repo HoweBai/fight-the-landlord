@@ -12,10 +12,14 @@ import {
   canGangFromDiscard,
   canPeng,
   checkHu,
+  huHistoryOf,
   isForcedHu,
+  isHued,
   isTing,
+  lastHuOf,
   mustClearLack,
   tingResult,
+  variantOf,
 } from '@fight-the-landlord/shared';
 
 function pendingSeats(session: MahjongSession): number[] {
@@ -37,8 +41,11 @@ function pendingSeats(session: MahjongSession): number[] {
 /** Batch 5：收集所有听牌座位。零作弊风险——只广播座位号。 */
 function tingSeatsOf(session: MahjongSession): number[] {
   const out: number[] = [];
+  const xlch = variantOf(session) === 'xlch';
   for (const p of session.players) {
     if (!p || p.isOut) continue;
+    // 血流已胡者手牌冻结，不再显示听牌（spec §4.4/D15）。
+    if (xlch && isHued(p)) continue;
     if (p.lackSuit === null) continue; // 未定缺不可能听
     if (isTing(p.hand, p.melds, p.lackSuit, session.rules)) out.push(p.seat);
   }
@@ -69,17 +76,22 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
     return out;
   }
   if (session.state === 'play' && session.currentPlayer === seat) {
+    // 血流已胡者只能摸一打一：可自摸胡，但不能再暗杠（仍可弯杠，见下方 peng 分支）。
+    // 服务端在 actions 层同样拒绝，这里过滤是为了不给死按钮（T6 报告 concern #1）。
+    const huedXlch = variantOf(session) === 'xlch' && isHued(player);
     const last = session.lastDraw?.tile;
     if (last) {
       const hu = checkHu(session, seat, last, true);
       if (hu.ok) out.push({ claim: 'hu', tile: last, fan: hu.score!.fan });
     }
-    const counts = countTiles(player.hand);
-    for (let type = 0; type < counts.length; type += 1) {
-      if (counts[type] === 4) {
-        const tile = tileFromType(type);
-        // 缺门牌不能杠（与 canPeng/canMeldedGang 同一条规则）。
-        if (tile.s !== player.lackSuit) out.push({ claim: 'gang', tile });
+    if (!huedXlch) {
+      const counts = countTiles(player.hand);
+      for (let type = 0; type < counts.length; type += 1) {
+        if (counts[type] === 4) {
+          const tile = tileFromType(type);
+          // 缺门牌不能杠（与 canPeng/canMeldedGang 同一条规则）。
+          if (tile.s !== player.lackSuit) out.push({ claim: 'gang', tile });
+        }
       }
     }
     for (const meld of player.melds) {
@@ -108,21 +120,29 @@ function pendingScoreChanges(session: MahjongSession): Array<{ seat: number; del
 export function buildMahjongView(session: MahjongSession, seat: number): MahjongPlayerView {
   const player = session.players[seat];
   if (!player) throw new Error(`mahjong view: seat ${seat} missing`);
+  const variant = variantOf(session);
+  const hued = isHued(player);
   const mustDiscardSuit = mustClearLack(player) ? player.lackSuit : null;
   const ting =
-    player.lackSuit === null
+    player.lackSuit === null || (variant === 'xlch' && hued)
       ? undefined
       : tingResult(player.hand, player.melds, player.lackSuit, session.rules);
-  const huInfos = session.players
-    .filter((p) => p.hu !== null)
-    .map((p) => p.hu!);
+  // 血流可多次胡：全量历史（by-seat 分块，不保证全局时序）；旧会话回落 hu 单条。
+  const huInfos = session.players.flatMap((p) => huHistoryOf(p));
+  // xlch：胡后不退场 ⇒ 已胡即亮；xzdd 保持「退场 + 已胡」（现状）。
   const revealedHands = session.players
-    .filter((p) => p.isOut && p.hu !== null)
-    .map((p) => ({ seat: p.seat, tiles: sortTiles([...p.hand]), huTile: p.hu!.tile }));
+    .filter((p) => (variant === 'xlch' ? isHued(p) : p.isOut && isHued(p)))
+    .map((p) => ({ seat: p.seat, tiles: sortTiles([...p.hand]), huTile: lastHuOf(p)!.tile }));
+  // D21 信息边界：刚摸到的牌只进本人视图（play 阶段当前行动者）。
+  const lastDrawTile =
+    session.state === 'play' && session.currentPlayer === seat && session.lastDraw?.seat === seat
+      ? session.lastDraw.tile
+      : undefined;
   return {
     roomCode: session.roomCode,
     gameType: 'mahjong',
     playerCount: 4,
+    variant,
     version: session.version,
     state: session.state,
     baseScore: session.baseScore,
@@ -149,6 +169,7 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     pendingScoreChanges: pendingScoreChanges(session),
     revealedHands,
     windowId: session.windowId,
+    ...(lastDrawTile === undefined ? {} : { lastDrawTile }),
   };
 }
 

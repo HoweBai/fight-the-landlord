@@ -12,6 +12,7 @@ import type {
   GameView,
   MahjongRecordEnvelope,
   MahjongRobotFeatures,
+  MahjongVariant,
   PdkRobotFeatures,
   RobotFeatures,
   SettlementResult,
@@ -36,6 +37,8 @@ export interface CreateGameInput {
   players: StartGamePlayer[];
   /** 玩法规则快照；斗地主不用。 */
   rules?: unknown;
+  /** 麻将玩法变体（缺省 `xzdd`）；其他玩法忽略。 */
+  variant?: MahjongVariant;
   random: () => number;
   /** 内部测试钩子（仅 INTERNAL_TEST_HOOKS=1）。 */
   seed?: number;

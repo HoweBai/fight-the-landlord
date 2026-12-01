@@ -19,6 +19,7 @@ import {
   settleMahjong,
   timeoutMahjong,
   turnDurationFor,
+  variantOf,
   type GameAction,
   type GovernanceDurations,
   type MahjongSession,
@@ -62,6 +63,8 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
       roomCode: input.roomCode,
       baseScore: input.baseScore,
       rules,
+      // 缺省 xzdd（滚动部署窗口内的旧调用点不带 variant）。
+      variant: input.variant ?? 'xzdd',
       players: ordered.map((p) => ({ id: p.id, seat: p.seat, isBot: p.isRobot })),
       random: input.seed === undefined ? input.random : seededRandom(input.seed),
       testWall: input.testTiles,
@@ -119,6 +122,7 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
     const view = buildMahjongView(session, seat) as MahjongPlayerView;
     const features: MahjongRobotFeatures = {
       gameType: 'mahjong',
+      variant: variantOf(session),
       seat,
       phase: session.state,
       wallCount: session.wall.length,
