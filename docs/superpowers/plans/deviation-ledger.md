@@ -749,3 +749,7 @@
   （排除已退场/已胡），属有意修正；默认 `active` 路径不变。
 - **补位开关共用**：xlch 复用 `freeBotFillEnabled`/`goldBotFillEnabled`，两变体同时生效；
   上线前置需打开（否则 xlch 匹配可能凑不齐）。
+- **荒庄退税收款侧 eligible 过滤（xzdd 合成边）**：spec §4.3.4 无条件用 eligible；
+  真实引擎可达的 xzdd `wallEmpty` 下所有付款人都在 eligible（`isOut=0`），过滤是行为空操作。
+  仅合成会话可构造「先付杠后胡」的 isOut 付款人（旧代码退款、新代码不退）；按 spec 保留
+  无条件过滤，不按变体加门。T7 审查裁定。
