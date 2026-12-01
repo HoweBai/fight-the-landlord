@@ -710,6 +710,22 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
     );
   });
 
+  it('血流 T19：gold + xzdd（缺省变体）麻将房 ⇒ ensureBots 第三参 = "xzdd"（归一后的房间变体）', async () => {
+    // 旧房 Hash 缺 variant / 缺省入座 ⇒ 房间变体归一 xzdd（不是硬编码 xlch 也能过的正向）。
+    await rooms.create({ mode: 'gold', roomCode: 'GOLD16', gameType: 'mahjong' });
+    await rooms.join('GOLD16', 'u1', 'mahjong');
+
+    const ok = await service.startRoom('GOLD16', { strict: true });
+
+    expect(ok).toBe(true);
+    expect(robotFunding.ensureBots).toHaveBeenCalledTimes(1);
+    expect(robotFunding.ensureBots).toHaveBeenCalledWith(
+      ['bot-1', 'bot-2', 'bot-3'],
+      'mahjong',
+      'xzdd',
+    );
+  });
+
   it('非金币场（practice，哪怕补了机器人）⇒ ensureBots 零调用（零资金调用纪律）', async () => {
     await manualRoom('FREE11', ['u1']);
 

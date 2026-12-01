@@ -97,6 +97,7 @@ describe('10007（超时/传输）：同 id 同载荷重发 ≤2 次 ⇒ 仍失�
       gameType: 'doudizhu',
       playerCount: 3,
     });
+    expect('variant' in entry, '血流 T19：斗地主条目不得凭空补变体（重放指纹零变化）').toBe(false);
     // 收尾链**不得**在 outbox 路径发生（没有 effective 的 apply 结果）
     expect(h.broadcasts).toEqual([]);
     expect(h.record.moneyDelta).not.toHaveBeenCalled();
@@ -535,6 +536,48 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xzdd',
     );
+  });
+
+  it('结果有 variant、房间无 variant ⇒ **result 优先**（部署错位：旧房 meta + 新结算仍按 xlch）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result/room 不一致 ⇒ result 胜（result xlch + room xzdd）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result 优先同样体现在入箱条目（result xlch + 房间无 variant ⇒ entry.variant="xlch"）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: undefined })));
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { variant?: string };
+    expect(entry.variant).toBe('xlch');
   });
 
   it('入箱条目携带 variant（sweeper 晚到重放没有房间可读 ⇒ 必须从条目取）', async () => {
