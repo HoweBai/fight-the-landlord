@@ -12,6 +12,7 @@
  */
 import { defineStore } from 'pinia';
 import {
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   isGameType,
   resolveGameType,
@@ -21,6 +22,7 @@ import {
   type GameView,
   type MahjongPlayerView,
   type MahjongRulesClientView,
+  type MahjongVariant,
   type PlayerView,
   type RoomPlayer,
   type ServerMessage,
@@ -30,7 +32,12 @@ import {
 } from '@fight-the-landlord/protocol';
 import type { ReconnectReason } from '../net/socket';
 import type { BaseScoreLevel } from '../net/rest';
-import { CLIENT_TABLE_PLAYER_COUNTS, DEFAULT_MODE_ID } from '../gameModes';
+import {
+  CLIENT_TABLE_PLAYER_COUNTS,
+  DEFAULT_MODE_ID,
+  modeKeyOf,
+  type GameModeKey,
+} from '../gameModes';
 
 /** 快照类消息的处置结果。 */
 export type SnapshotOutcome = 'applied' | 'discarded' | 'rollback';
@@ -47,6 +54,31 @@ function resolveActivePlayerCounts(
   const server = games[id]?.supportedPlayerCounts ?? [3];
   const counts = CLIENT_TABLE_PLAYER_COUNTS[id].filter((n) => server.includes(n));
   return counts.length > 0 ? [...counts].sort((a, b) => a - b) : [3];
+}
+
+/**
+ * 入场门槛倍率的**唯一解析点**（血流成河 T26）。
+ *
+ * - 麻将 + 血流（`variant='xlch'`）⇒ `games.mahjong.variants.xlch.entryMultiplier`
+ *   （缺键/坏形状防御性回落到玩法级 ⇒ 顶层，仍**不编数**）；
+ * - 其余（xzdd / 非麻将 / 旧服务端）⇒ 既有「玩法级 `entryMultiplier` ⇒ 顶层」回退链
+ *   —— **xzdd 与所有非麻将玩法的行为逐字不变**。
+ */
+function resolveEntryMultiplier(
+  activeMode: string,
+  activeVariant: MahjongVariant,
+  games: Partial<Record<GameType, ClientGameConfig>>,
+  fallback: number | null,
+): number | null {
+  const cfg = isGameType(activeMode) ? games[activeMode] : undefined;
+  if (activeMode === 'mahjong' && activeVariant === 'xlch') {
+    return (
+      games.mahjong?.variants?.xlch?.entryMultiplier ??
+      cfg?.entryMultiplier ??
+      fallback
+    );
+  }
+  return cfg?.entryMultiplier ?? fallback;
 }
 
 /** 事件类消息（不按 version 丢弃）。 */
@@ -195,6 +227,15 @@ export const useGameStore = defineStore('game', {
      * ⚠️ 顺序是**先写它、再 `navigate('game')`**（与 `requestRematch()` 同一纪律）。
      */
     activeMode: DEFAULT_MODE_ID as string,
+    /**
+     * 麻将变体（血流成河 T26，spec D2/§4.8.1）：**跨页载体**，与 `activeMode` 同族 ——
+     * 大厅选卡写它（T27）、牌桌/玩法页读它；`reset()` **不清**（不是对局状态）。
+     *
+     * 初值 xzdd（全局缺省约定）；只在 `activeMode === 'mahjong'` 时有意义。
+     * 卡片身份 = `(activeMode, activeVariant)` 复合键，唯一构造点见 `activeModeKey`
+     * （`gameModes.ts#modeKeyOf`）。写入点还有 `applySnapshot`（从视图回写）。
+     */
+    activeVariant: DEFAULT_MAHJONG_VARIANT as MahjongVariant,
     /**
      * 多玩法（S5.4）：按玩法的客户端配置（`GET /api/config` 的 `games`）。
      * 缺省 `{}` = 旧服务端/未取到 ⇒ 只有斗地主可见（旧行为）。
@@ -446,11 +487,30 @@ export const useGameStore = defineStore('game', {
     /** 当前选中的玩法（`activeMode` 的合法化；未知 ⇒ 斗地主）。 */
     activeGameType: (s): GameType =>
       isGameType(s.activeMode) ? s.activeMode : 'doudizhu',
+    /**
+     * 当前选中卡片的**复合键**（血流成河 T26）：非麻将 = GameType；麻将 = `mahjong:xzdd|xlch`。
+     * 大厅 `:key`/选中态、玩法页标题查 `findModeByKey` 都读它 —— 键构造只有 `modeKeyOf` 一处。
+     */
+    activeModeKey: (s): GameModeKey =>
+      modeKeyOf({ id: s.activeMode, variant: s.activeVariant }),
     /** 玩法是否可见（旧服务端没有 `games` ⇒ 只有斗地主；新服务端读 `enabled`）。 */
     modeEnabled: (s) => (id: string): boolean => {
       const cfg = isGameType(id) ? s.games[id] : undefined;
       if (cfg) return cfg.enabled === true;
       return id === 'doudizhu';
+    },
+    /**
+     * 变体是否开启（血流成河 T26；spec D14/§4.8.3）。
+     *
+     * 读 `games.mahjong.variants.<variant>.enabled`：**只有服务端明确说 `true` 才算开**
+     * （缺键/旧服务端无 `variants`/坏形状 ⇒ `false`，fail-safe：变体卡隐藏）。
+     *
+     * `xzdd` 是**基线变体**：它没有服务端开关（服务端从不下发 `variants.xzdd`），
+     * 旧服务端/缺配置下血战卡必须保持可见 —— 恒 `true`（xzdd 行为零变化的客户端侧判据）。
+     */
+    variantEnabled: (s) => (variant: MahjongVariant): boolean => {
+      if (variant === DEFAULT_MAHJONG_VARIANT) return true;
+      return s.games.mahjong?.variants?.[variant]?.enabled === true;
     },
 
     /**
@@ -482,10 +542,13 @@ export const useGameStore = defineStore('game', {
       const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
       return cfg?.friendRoomEnabled ?? s.friendRoomEnabled;
     },
-    activeEntryMultiplier: (s): number | null => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return cfg?.entryMultiplier ?? s.entryMultiplier;
-    },
+    /**
+     * 当前玩法/变体的入场门槛倍率（血流成河 T26）：麻将的血流变体读
+     * `games.mahjong.variants.xlch.entryMultiplier`，其余走既有「玩法级 ⇒ 顶层」回退链
+     * （解析只有 `resolveEntryMultiplier` 一处）。`null` = 未知 ⇒ 不做门槛提示。
+     */
+    activeEntryMultiplier: (s): number | null =>
+      resolveEntryMultiplier(s.activeMode, s.activeVariant, s.games, s.entryMultiplier),
     /** 当前玩法是否有可匹配场次（免费/金币）。 */
     activeHasSessions: (s): boolean => {
       const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
@@ -631,16 +694,19 @@ export const useGameStore = defineStore('game', {
      * 某档底分的**金币门槛** = `baseScore × entryMultiplier`（服务端 14003 的同一算式：
      * `message.router.ts` 的 `needed = baseScore * configCache.entryMultiplier()`）。
      *
-     * `entryMultiplier` 未知（缺键/没取到）⇒ `null` ⇒ **不做门槛提示、不置灰**（§2.4）。
+     * 倍率**必须**走 `activeEntryMultiplier`（血流成河 T26）：它是本 getter 与大厅/玩法页
+     * 门槛提示的**唯一**倍率出口 —— 麻将血流变体用 `variants.xlch.entryMultiplier`，
+     * 其余玩法/变体逐字沿用既有回退链（xzdd 行为零变化）。
+     * 倍率未知（缺键/没取到）⇒ `null` ⇒ **不做门槛提示、不置灰**（§2.4）。
      * 🔴 两个乘数**都来自服务端**（底分来自档位表、倍率来自配置）—— 本仓不得出现任何
      * 门槛字面量（`source-boundary` 的机械扫描盯着）。
      */
-    goldThreshold: (s) => (baseScore: number): number | null =>
-      (() => {
-        const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-        const multiplier = cfg?.entryMultiplier ?? s.entryMultiplier;
+    goldThreshold(): (baseScore: number) => number | null {
+      return (baseScore: number): number | null => {
+        const multiplier = this.activeEntryMultiplier;
         return multiplier === null ? null : baseScore * multiplier;
-      })(),
+      };
+    },
     /**
      * 「领取救助」入口的点亮条件（§14）：`reliefEnabled` ∧ 余额 **<**
      * `档位表最低档 × entryMultiplier`。
@@ -748,9 +814,21 @@ export const useGameStore = defineStore('game', {
       return pending;
     },
 
-    /** R752：写当前玩法（大厅点卡时写、玩法页读；**不是**对局状态，`reset()` 不动它）。 */
-    setActiveMode(id: string) {
+    /**
+     * R752：写当前玩法（大厅点卡时写、玩法页读；**不是**对局状态，`reset()` 不动它）。
+     *
+     * 血流成河 T26：可选第二参 `variant` —— 大厅按复合键选卡时一并写变体
+     * （`setActiveMode('mahjong', 'xlch')`）。**旧调用兼容**：不带 `variant` 时
+     * 保持既有 `activeVariant` 不变（非麻将玩法不关心它；麻将缺省仍是 xzdd）。
+     */
+    setActiveMode(id: string, variant?: MahjongVariant) {
       this.activeMode = id;
+      if (variant !== undefined) this.activeVariant = variant;
+    },
+
+    /** 血流成河 T26：写当前麻将变体（与 `setActiveMode` 同族：跨页载体，`reset()` 不清）。 */
+    setActiveVariant(variant: MahjongVariant) {
+      this.activeVariant = variant;
     },
 
     /** S5.3：写本局人数（`room.matched`/`room.state_update`；缺省 3）。 */
@@ -980,6 +1058,15 @@ export const useGameStore = defineStore('game', {
       }
       this.view = view;
       this.activeMode = gameType;
+      /**
+       * 血流成河 T26：视图是变体的**权威事实** —— 牌桌/重连恢复后「当前变体」
+       * 必须跟服务端实际开的局走（`view.variant ?? 'xzdd'`；旧服务端/旧会话缺字段 ⇒ xzdd，
+       * 与协议 `parseMahjongVariant` 的缺省一致）。非麻将视图 ⇒ 回到基线 xzdd。
+       */
+      this.activeVariant =
+        view.gameType === 'mahjong'
+          ? view.variant ?? DEFAULT_MAHJONG_VARIANT
+          : DEFAULT_MAHJONG_VARIANT;
       this.playerCount = view.playerCount ?? 3;
       this.currentVersion = view.version;
       this.mySeat = view.seat;
@@ -1130,7 +1217,8 @@ export const useGameStore = defineStore('game', {
       // 昵称片：换房/回大厅不残留上一局的名字。
       this.seatNicknames = {};
       this.settlementBalances = null;
-      // ⚠️ 刻意**不**清 `activeMode` / `selectedBaseScore` / `roomMode` / `baseScoreLevels` /
+      // ⚠️ 刻意**不**清 `activeMode` / `activeVariant`（血流成河 T26，与 activeMode 同族）/
+      //    `selectedBaseScore` / `roomMode` / `baseScoreLevels` /
       //    `friendRoomEnabled` / `freeRoomEnabled` / `goldRoomEnabled` / `reliefEnabled` /
       //    `reliefAdpid` / `entryMultiplier` / 支付七键（`rechargeEnabled`…`withdrawDailyMaxCoins`）：
       //    它们是**页面的选择 / 服务端下发的配置**，不是对局状态（spec §3「跨页状态归 store」）。

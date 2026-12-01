@@ -1,6 +1,7 @@
-import type {
-  ClientConfig,
-  MahjongRulesClientView,
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  type ClientConfig,
+  type MahjongRulesClientView,
 } from '@fight-the-landlord/protocol';
 import type { ClientConfigState, RoomMode } from '../stores/game';
 import { useGameStore } from '../stores/game';
@@ -164,6 +165,22 @@ export function repairActiveMode(): void {
 }
 
 /**
+ * 血流成河 T26：**变体可用性修复**（与 `repairActiveMode` 同一族、同一调用时机）——
+ *  - 非麻将 ⇒ 归一 xzdd（变体只在麻将下有意义）；
+ *  - 麻将但 xlch 关闸 / 旧服务端无 `variants`（`variantEnabled` fail-safe 为 false）⇒ xzdd；
+ *  - 开闸 ⇒ **保留**用户的选择（不越权改选）。
+ *
+ * 为什么必须与配置加载同路径：管理端关闸后，客户端若继续带着 `xlch` 发匹配，
+ * 必然撞服务端 12012 —— 客户端**已知**的事实不该送出去撞墙（与 `repairRoomMode` 同一条纪律）。
+ */
+export function repairActiveVariant(): void {
+  const store = useGameStore();
+  if (store.activeMode !== 'mahjong' || !store.variantEnabled('xlch')) {
+    store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
+  }
+}
+
+/**
  * 代理分润（r3 Critical #1）：登录页在**无令牌**时拉公开启动配置。
  * 只落 `agentInviteEnabled` / `agentInviteRequired`；**不**写 `clientConfigVersion`
  * （避免冒充「全量配置已加载」）。失败 ⇒ false（调用方按失败兜底）。
@@ -192,6 +209,8 @@ export async function refreshClientConfig(): Promise<boolean> {
     // P1-12：与大厅同一份修复 —— 管理端刚关掉当前场次时，下一次匹配不得再发旧 mode。
     repairActiveMode();
     repairRoomMode();
+    // 血流成河 T26：变体修复与玩法/场次修复同路径 —— 关闸后下一次匹配不得再发 xlch。
+    repairActiveVariant();
     return true;
   } catch {
     return false;
