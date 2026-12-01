@@ -3,14 +3,17 @@
  *
  * `sbr` 预设的 48×底花猪 burn 在金币场默认**不开**；仅 `game.mahjong.sbrGoldEnabled=true`
  * 放行。失败走 `failPdkStart`（不 announce/不 start/房间保持 waiting）——与规则读取失败同形。
+ *
+ * T17 / spec §4.5.3 / D6：血流开局闸与 variant 透传 —— xlch 关闸 ⇒ **fatal**（一次性取消，
+ * 不进 5 次重试）；`game.start({ variant })` 携带房间变体（xzdd 归一）；rules 仍纯。
  */
 import 'reflect-metadata';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import type { Redis } from 'ioredis';
 import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from '@fight-the-landlord/shared';
-import { RPC_PATTERNS } from '@fight-the-landlord/protocol';
-import { RoomStartService } from '../src/rooms/rooms.start';
+import { ErrCode, RPC_PATTERNS } from '@fight-the-landlord/protocol';
+import { RoomStartService, START_CANCELLED_WARNING_MESSAGE } from '../src/rooms/rooms.start';
 import { RoomsService } from '../src/rooms/rooms.service';
 import { GameClient } from '../src/gateway/game.client';
 import { RobotClient } from '../src/gateway/robot.client';
@@ -18,6 +21,10 @@ import { createFakeRedis, asRedis, type FakeRedis } from './helpers/fake-redis';
 import { asConfigCache, makeConfigCache, type ConfigCacheStub } from './helpers/config-cache.stub';
 import { ReconnectService } from '../src/reconnect/reconnect.service';
 import { CHANNELS } from '../src/channels';
+import { botsKey } from '../src/rooms/rooms.bots';
+import { startAttemptsKey } from '../src/rooms/rooms.seats';
+import { gameStartFailuresTotal } from '../src/metrics/room.metrics';
+import { exactSeriesValue } from './helpers/metric-readout';
 
 describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   let redis: FakeRedis;
@@ -142,5 +149,124 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
     expect(announced()).toHaveLength(1);
     expect(announced()[0]).not.toHaveProperty('variant');
+  });
+
+  // ─── T17 / spec §4.5.3 / D6：血流开局闸与 variant 透传 ──────────────────────
+
+  /** `system_warning` 事件（`match:events` 频道）。 */
+  const warnings = () =>
+    (redis.publish as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([channel]) => channel === CHANNELS.matchEvents)
+      .map(([, raw]) => JSON.parse(String(raw)) as Record<string, unknown>)
+      .filter((e) => e.event === 'system_warning');
+
+  const startPayload = () =>
+    calls.find((c) => c.pattern === RPC_PATTERNS.gameStart)?.data as {
+      gameType?: string;
+      variant?: string;
+      rules?: Record<string, unknown>;
+    };
+
+  it('T17：xlch 开闸开局 ⇒ game.start 带 variant=xlch；rules 仍为纯规则快照', async () => {
+    await xlchRoom();
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
+
+    const outcome = await service.startRoomOutcome('XLCH01', { strict: false });
+
+    expect(outcome).toBe('started');
+    const start = startPayload();
+    expect(start.gameType).toBe('mahjong');
+    // spec §4.5.3：variant 作为**独立参数**传给 game.start（不进规则快照）。
+    expect(start.variant).toBe('xlch');
+    expect(start.rules).toEqual(DEFAULT_CHENGDU_RULES);
+    expect(start.rules).not.toHaveProperty('variant');
+  });
+
+  it('T17：xzdd 房开局不受 xlch 闸影响 ⇒ game.start 归一 variant=xzdd，rules 仍纯', async () => {
+    await mahjongRoom();
+    // 闸缺省即为关（= 种子 false）—— xzdd 路径必须零感知。
+    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
+
+    const outcome = await service.startRoomOutcome('MJ001', { strict: false });
+
+    expect(outcome).toBe('started');
+    const start = startPayload();
+    expect(start.variant).toBe('xzdd');
+    expect(start.rules).toEqual(DEFAULT_CHENGDU_RULES);
+    expect(start.rules).not.toHaveProperty('variant');
+  });
+
+  it('T17：xlch 关闸 ⇒ 开局立即 fatal 取消（一次即终局，不进 5 次重试；10007 已取消 warning）', async () => {
+    await xlchRoom();
+    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    const onSeats = vi.fn(async () => undefined);
+
+    const outcome = await service.startRoomOutcome('XLCH01', { strict: false, onSeats });
+
+    expect(outcome).toBe('fatal');
+    expect((await rooms.findOne('XLCH01'))!.status).toBe('cancelled');
+    // 关闸期间重试不可能成功 ⇒ 不调 game.start、不 announce。
+    expect(calls.some((c) => c.pattern === RPC_PATTERNS.gameStart)).toBe(false);
+    expect(announced()).toHaveLength(0);
+    // 一次即终局：重试预算只记 1，而不是 5。
+    expect(redis.strings.get(startAttemptsKey('XLCH01'))).toBe('1');
+    // 玩家收到 10007「已取消」而不是「正在重试」。
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toMatchObject({
+      playerIds: ['u1', 'u2', 'u3', 'u4'],
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: START_CANCELLED_WARNING_MESSAGE,
+    });
+    // 终局取消要清票（与 pdk 预算耗尽的 fatal 同语义）。
+    expect(onSeats).toHaveBeenCalledTimes(1);
+  });
+
+  it('T17：xlch 关闸 fatal ⇒ 归池本房已绑定机器人（闸在 fillBots 之前，不白补）', async () => {
+    await rooms.create({ mode: 'gold', roomCode: 'XLCH02', gameType: 'mahjong', variant: 'xlch' });
+    await rooms.join('XLCH02', 'u1', 'mahjong', 'xlch');
+    // 模拟上一轮已补位（绑定表是归池的唯一来源）；闸关后本房不再补位、只归池。
+    await redis.hset(botsKey('XLCH02'), { 1: 'bot-1', 2: 'bot-2', 3: 'bot-3' });
+
+    const outcome = await service.startRoomOutcome('XLCH02', { strict: false });
+
+    expect(outcome).toBe('fatal');
+    expect(
+      calls.some((c) => c.pattern === RPC_PATTERNS.robotAcquire),
+      '闸在 fillBots 之前 ⇒ 不白补机器人',
+    ).toBe(false);
+    const releases = calls.filter((c) => c.pattern === RPC_PATTERNS.robotRelease);
+    expect(releases).toHaveLength(1);
+    expect((releases[0]!.data as { botIds: string[] }).botIds.sort()).toEqual([
+      'bot-1',
+      'bot-2',
+      'bot-3',
+    ]);
+    expect(redis.hashes.has(botsKey('XLCH02'))).toBe(false);
+  });
+
+  it('T17：fatal 的指标标签用真实 game_type=mahjong（修复 failPdkStart 恒 paodekuai），reason=xlch_off', async () => {
+    await xlchRoom();
+    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    const beforeOff =
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'xlch_off' })) ?? 0;
+    const beforeCancelled =
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'cancelled' })) ?? 0;
+    const beforePdkOff =
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'paodekuai', reason: 'xlch_off' })) ?? 0;
+
+    await service.startRoomOutcome('XLCH01', { strict: false });
+
+    expect(
+      await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'xlch_off' }),
+    ).toBe(beforeOff + 1);
+    expect(
+      await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'cancelled' }),
+    ).toBe(beforeCancelled + 1);
+    expect(
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'paodekuai', reason: 'xlch_off' })) ?? 0,
+      '指标标签必须跟随真实玩法，不能恒 paodekuai',
+    ).toBe(beforePdkOff);
   });
 });

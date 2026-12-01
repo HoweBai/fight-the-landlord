@@ -45,8 +45,9 @@ import { ConfigCacheService } from '../config/config-cache.service';
 import { gameStartFailuresTotal, gamesStartedTotal } from '../metrics/room.metrics';
 import { incGame } from '@fight-the-landlord/shared';
 
-/** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。 */
-type PdkStartFailureReason = 'bot_fill' | 'pending_write' | 'rules' | 'sbr_gold_off' | null;
+/** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。
+ *  血流 T17：新增 `xlch_off`（xlch 关闸的 fatal —— 一次性取消，不进重试预算）。 */
+type PdkStartFailureReason = 'bot_fill' | 'pending_write' | 'rules' | 'sbr_gold_off' | 'xlch_off' | null;
 import { entryFeeConflictTotal, entryFeeSkippedTotal } from '../metrics/room.metrics';
 import { cardCounterConsumedTotal, cardCounterConsumeErrorTotal } from '../metrics/room.metrics';
 
@@ -230,11 +231,31 @@ export class RoomStartService {
      * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的**第一个生产者**（`announce`）要从
      * 房间 meta 取变体 —— 麻将房旧 Hash 缺 variant 归一 `xzdd`（与 `RoomInfo` 同规则）；
      * 非麻将恒 `undefined`（公告载荷不出现该键）。
-     * ⚠️ T17 在本函数落地开局闸/`game.start({ variant })` 时**复用同一个值**。
+     * T17 的开局闸与 `game.start({ variant })` **复用同一个值**。
      */
     const variant = isMahjong ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // pdk/麻将全程 strict：失败**不得**写 playing / 调 onSeats / 取消票。
     const strict = isPdk || isMahjong ? true : options.strict;
+
+    /**
+     * 血流 T17（spec §4.5.3 / D6）：xlch 关闸 ⇒ **fatal** —— 立即取消房 +
+     * `system_warning(10007)` + 归池本房机器人；**不进入 5 次重试**（关闸期间重试
+     * 不可能成功，攒满预算只会让玩家多等几轮）。
+     *
+     * ⚠️ 位置：`fillBots` **之前** —— 关闸房不白补机器人（fatal 分支仍归池上一轮
+     * 已绑定的机器人）。`room.players` 即本房人类座位（warning / 清票对象）。
+     */
+    if (variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+      return this.failPdkStart(
+        code,
+        room,
+        room.players,
+        'xlch_off',
+        'xlch disabled by config',
+        options.onSeats,
+        true,
+      );
+    }
 
     const filled = await this.fillBots(code, room);
     if (!filled) {
@@ -433,6 +454,11 @@ export class RoomStartService {
    * - `>= 5` 或 waiting timeout ⇒ `cancelIfStillWaiting` + `system_warning(10007, 已取消)` +
    *   `robot.release`（带绑定表里的内部 botId）；
    * - 未到预算 ⇒ `system_warning(10007, 正在重试)`，返回 `retryable`（**不取消票/房**）。
+   *
+   * 血流 T17（spec §4.5.3 / D6）：
+   *  - 指标标签取**真实** `gameType`（修复此前恒 `'paodekuai'` 的低-7）；麻将失败不再串到 pdk；
+   *  - `fatal: true` ⇒ **一次失败即终局**（xlch 关闸：重试不可能成功），走与预算耗尽相同的
+   *    取消/清票/归池路径，不返回 `retryable`。
    */
   private async failPdkStart(
     code: string,
@@ -441,22 +467,26 @@ export class RoomStartService {
     metricReason: PdkStartFailureReason,
     detail: string,
     onSeats?: (seats: Seat[]) => Promise<void>,
+    /** 血流 T17：`true` ⇒ 立即终局取消（不消耗「等下一轮」语义）。 */
+    fatal = false,
   ): Promise<StartRoomOutcome> {
     const key = startAttemptsKey(code);
     const attempts = await this.redis.incr(key);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
+    // 血流 T17（低-7 修复）：指标标签必须是**真实玩法**（麻将失败曾全被记成 paodekuai）。
+    const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     if (metricReason !== null) {
-      incGame(gameStartFailuresTotal, 'paodekuai', 1, { reason: metricReason });
+      incGame(gameStartFailuresTotal, gameType, 1, { reason: metricReason });
     }
     const expired = isWaitingExpired(room, this.rooms.now());
     this.logger.warn(
-      `pdk start failed for ${code} (attempt ${attempts}/${START_ATTEMPTS_MAX}${expired ? ', waiting expired' : ''}): ${detail}`,
+      `pdk start failed for ${code} (gameType=${gameType}, attempt ${attempts}/${START_ATTEMPTS_MAX}${expired ? ', waiting expired' : ''}): ${detail}`,
     );
 
-    if (attempts >= START_ATTEMPTS_MAX || expired) {
+    if (fatal || attempts >= START_ATTEMPTS_MAX || expired) {
       const cancelled = await this.rooms.cancelIfStillWaiting(code);
       if (cancelled) {
-        incGame(gameStartFailuresTotal, 'paodekuai', 1, { reason: 'cancelled' });
+        incGame(gameStartFailuresTotal, gameType, 1, { reason: 'cancelled' });
         // spec §4.6.3：终局取消**要清票**（按 queueKeyOfTicket —— 由匹配侧的 onSeats 回调完成）。
         // 与 retryable 的「不取消票」相对：重试期间票必须留着，否则人票两空。
         if (onSeats) {
@@ -989,6 +1019,8 @@ export class RoomStartService {
         playerCount,
         baseScore,
         players,
+        // 血流 T17（spec §4.5.3）：变体是**独立参数**（不进 rules 快照）；非麻将恒 undefined。
+        ...(variant === undefined ? {} : { variant }),
         ...(rules === undefined ? {} : { rules }),
         ...(testHooks.seed === undefined ? {} : { seed: testHooks.seed }),
         ...(testHooks.testDeck === undefined ? {} : { testDeck: testHooks.testDeck }),
