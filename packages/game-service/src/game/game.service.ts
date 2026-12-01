@@ -7,12 +7,15 @@ import {
   GAME_META,
   ProtocolError,
   parseGameType,
+  parseMahjongVariant,
   supportsPlayerCount,
   type GameType,
+  type MahjongVariant,
   type SettlementResult,
 } from '@fight-the-landlord/protocol';
 import {
   GameState,
+  huHistoryOf,
   incGame,
   isLegalTrusteeCombo,
   normalizeGameType,
@@ -20,6 +23,7 @@ import {
   onTimeoutOccurred,
   onTrusteeOff,
   onTurnConsumed,
+  variantOf,
   type GameAction,
 } from '@fight-the-landlord/shared';
 import {
@@ -298,6 +302,35 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         return pdk as unknown as S;
       }
 
+      /**
+       * ── 麻将会话（血流成河 S1 / D7 / B-1）：旧会话归一 ──────────────────
+       *
+       * 部署窗口（SESSION_TTL 1h）内的在途 xzdd 会话由**旧代码**写出：没有
+       * `variant`、每座没有 `huHistory`。类型层 `huHistory` 是必填、`variant`
+       * 读点统一 `variantOf` ⇒ 不归一会让新代码视图/结算拿到 `undefined`
+       * （在途旧会话冻结，B-1）。
+       *
+       * 与上面 ddz/pdk 迁移同款：改的是 `JSON.parse` 出来的新对象（无别名问题）、
+       * **不改 `version`**（改了会破坏在途客户端的 CAS）、**不落盘** —— 下一次
+       * 状态转移经 `finishTransition` 自然写回。坏形状（`players` 缺失/非数组）
+       * 仍由外层 catch 降级成「不存在」（fail-closed）。
+       *
+       * ⚠️ **不早退**：继续走下面的治理态归一（`timeoutCount`/`trustee`）与
+       * ddz 迁移（`bp &&` 守卫对麻将会话恒跳过）—— 这些是两玩法公共的既有保证。
+       */
+      if (parsed.gameType === 'mahjong') {
+        const mahjong = parsed as unknown as MahjongSession;
+        if (!Array.isArray(mahjong.players)) {
+          throw new Error('corrupt mahjong session');
+        }
+        mahjong.variant = variantOf(mahjong);
+        mahjong.players = mahjong.players.map((p) => ({
+          ...p,
+          // 旧形状只有 `hu` 兼容镜像 ⇒ 归一成单条历史（helper 是唯一读点）。
+          huHistory: huHistoryOf(p),
+        }));
+      }
+
       const session = parsed as unknown as GameSession;
       const bp = session.bidPhase;
       /**
@@ -392,7 +425,30 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法 ${gameType} 不支持 ${playerCount} 人`);
     }
 
-    const existing = await this.getSession(dto.roomCode);
+    /**
+     * 血流成河 S1（§4.4）：`variant` 只属于麻将。
+     * - 非麻将载荷带 variant ⇒ 契约违规（内部 RPC 类型逃逸）⇒ 10001；
+     * - 非法取值（拼错/大写/空串）经 `parseMahjongVariant` ⇒ 10001（§4.2）；
+     * - `undefined`/`null`（旧载荷）⇒ 不解析，缺省即 xzdd（归一比较见下）。
+     */
+    let variant: MahjongVariant | undefined;
+    if (dto.variant !== undefined && dto.variant !== null) {
+      if (gameType !== 'mahjong') {
+        throw new GameError(ErrCode.BAD_PARAM, `variant 仅适用于麻将（gameType=${gameType}）`);
+      }
+      try {
+        variant = parseMahjongVariant(dto.variant, 'variant');
+      } catch (err) {
+        if (err instanceof ProtocolError) {
+          throw new GameError(ErrCode.BAD_PARAM, err.message);
+        }
+        throw err;
+      }
+    }
+
+    // 泛型取宽（联合会话）：下面的变体比较需要 `variant`/`MahjongSession` 分支，
+    // 而默认泛型 `GameSession` 会把 `gameType` 收窄成 `'doudizhu'` ⇒ TS2367。
+    const existing = await this.getSession<AnyGameSession>(dto.roomCode);
     if (existing) {
       /**
        * 幂等只对**同玩法/同人数**成立；不同玩法不得静默复用旧会话。
@@ -405,6 +461,18 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
        */
       if (existing.gameType !== gameType || existing.playerCount !== playerCount) {
         throw new GameError(ErrCode.GAME_UNAVAILABLE, '同一房间的玩法/人数不一致');
+      }
+      /**
+       * 血流成河 S1（D22 / L-9）：variant 用**归一后**比较（`undefined ≡ 'xzdd'`）。
+       * 严格比较会在部署窗口把「旧会话（无 variant）+ 不带 variant 的重试」误报
+       * 12012 ⇒ room-service 耗尽重试预算后取消房，而 game-service 已有活会话（分叉）。
+       * 归一化本身由 `loadSession` 完成（旧字段缺省即 xzdd），这里再兜一次。
+       */
+      if (
+        gameType === 'mahjong' &&
+        variantOf(existing as MahjongSession) !== (variant ?? 'xzdd')
+      ) {
+        throw new GameError(ErrCode.GAME_UNAVAILABLE, '同一房间的麻将变体不一致');
       }
       if (JSON.stringify(existing.rules ?? null) !== JSON.stringify(dto.rules ?? null)) {
         this.logger.warn(
@@ -449,6 +517,8 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         baseScore: dto.baseScore,
         players,
         rules: dto.rules,
+        // 血流成河 S1（§4.4）：麻将变体透传；非麻将恒 undefined（上面已拒绝）。
+        variant,
         random: this.random,
         seed: hooksEnabled ? dto.seed : undefined,
         testDeck: hooksEnabled ? dto.testDeck : undefined,
