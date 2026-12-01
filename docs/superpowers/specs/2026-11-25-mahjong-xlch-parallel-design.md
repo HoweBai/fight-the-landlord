@@ -722,10 +722,12 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
 - T0–T36 已实现；T37 本机全量：`turbo run test lint --force --concurrency=1` **45/45**、
   `verify:admin` **663**、`verify:admin-mahjong-rules` 全绿、H5 build exit 0。
 - 首轮并发 turbo 出现 game-service 假红，单跑 300/300 绿，串行复跑通过（已知并发 flake）。
-- slice-38 本机纯函数/编译 39 测试绿；**真栈首轮未跑**（本机无 Docker）。
-- 默认 `xlchEnabled=false`；未推送/未部署。
-- 待办见交接文档：真栈 slice-38/slice-36、基线回填、真浏览器/真机走查、回滚演练、
-  确定性发牌 hook 工单。
+- slice-38 本机纯函数/编译 39 测试绿；**真栈 CI 定向轮已过**：run `46694369620`
+  `slice-38-mahjong-xlch` **175 项断言 / 110.5s**，同轮 slice-36 exit 0；
+  `baselines.full` 已回填 175。首轮曾因 dev 未推空跑假绿、次轮因 WS 连接泄漏撞 per-IP 限 5，
+  修复 `a54c8bdf` 后通过（定向轮非权威轮）。
+- 默认 `xlchEnabled=false`；测试服已部署 `dev-1e7c1ae`（health 200、admin 逐字节一致）。
+- 待办见交接文档：权威轮全序、真浏览器/真机走查、镜像回滚演练、确定性发牌 hook 工单。
 
 ## 10. 切片与顺序
 

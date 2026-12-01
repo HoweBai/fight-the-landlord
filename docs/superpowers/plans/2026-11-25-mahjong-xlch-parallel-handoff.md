@@ -28,8 +28,7 @@
 
 ## 2. 未完成 / 待办
 
-1. **真栈首轮**：部署本分支镜像后跑 `slice-38-mahjong-xlch` 与 `slice-36-mahjong`；
-   首轮读数回填 `tools/conformance/baselines.full`（本机读数不得回填）。
+1. **权威轮**：全序 conformance + `baselines` 全量（定向轮已过；master/发版时跑）。
 2. **真栈需重点核**：12007 时序（30s 补位窗口）、resync 回落、机器人水位、
    真库 `JSON_CONTAINS` 风控行、金币截断 `writtenOff` 与面板、调账上限。
 3. **真浏览器/真机走查**：多胡堆叠、摸牌金边、已胡置灰、结算面板截断提示、历史标签。
@@ -56,6 +55,18 @@
     （首轮并发跑出现 game-service#test 假红，单跑 300/300 绿，按仓库纪律改串行复跑）。
   - `pnpm verify:admin` ⇒ **663 checks passed**。
   - `pnpm verify:admin-mahjong-rules` ⇒ **all checks passed**（规则表单 8 组/20 字段/34 番行未变）。
+- **测试服部署（2026-12-01）**：`bash scripts/deploy/deploy-dev.sh` ⇒ tag `dev-1e7c1ae`
+  部署成功；`/api/health` 钉 IP 200；`/admin/app.js` 与 tag 逐字节一致。
+- **⚠️ conformance `--ref dev` 的前提**：`deploy-dev.sh` 只推 tag、不推 `dev` 分支；
+  必须先 `git push origin dev`，否则 workflow 检出旧 `origin/dev`，定向轮会**空跑假绿**
+  （日志里没有 `───── slice-38-mahjong-xlch` / `[loop] … exit 0` 即为未跑）。
+- **真栈 conformance（2026-12-02）**：
+  - run `46694369620`（`--ref dev`，`only=slice-38-mahjong-xlch`）⇒ **通过 175 项断言，110.5s**；
+    同一 workflow 的 slice-36 轮 ⇒ **exit 0**（`wallEmptyWithHu` 断言已在位）。
+  - 首轮 false green（dev 未推）与次轮 WS 客户端连接泄漏撞网关 per-IP 限 5
+    （`10006 too many connections`）均已修复（`a54c8bdf` 阶段级 `closeClients`）；
+    `baselines.full["slice-38-mahjong-xlch"] = 175` 已按该轮实测回填。
+  - 定向轮**不是权威轮**：全序 + baselines 全量仍待 master/发版权威轮。
 
 ## 4. 部署与启用
 
