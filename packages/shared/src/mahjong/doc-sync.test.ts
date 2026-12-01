@@ -70,15 +70,12 @@ describe('mahjong doc-sync', () => {
   it('§8 记录 xlch 两键与默认值（false / 10）', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section).toContain('game.mahjong.xlchEnabled');
-    expect(section).toContain('game.mahjong.xlchEntryMultiplier');
-    const enabledLines = section
-      .split('\n')
-      .filter((line) => line.includes('game.mahjong.xlchEnabled'));
-    const multiplierLines = section
-      .split('\n')
-      .filter((line) => line.includes('game.mahjong.xlchEntryMultiplier'));
-    expect(enabledLines.some((line) => line.includes('false')), 'xlchEnabled 默认值应记录为 false').toBe(true);
-    expect(multiplierLines.some((line) => line.includes('10')), 'xlchEntryMultiplier 默认值应记录为 10').toBe(true);
+    // 锚定两键所在表格行的「默认」单元格；描述文字里出现的 10 不能顶替默认格。
+    expect(section, 'xlchEnabled 默认值应为表格单元格 `false`').toMatch(
+      /\|\s*`game\.mahjong\.xlchEnabled`\s*\|\s*`false`\s*\|/,
+    );
+    expect(section, 'xlchEntryMultiplier 默认值应为表格单元格 `10`').toMatch(
+      /\|\s*`game\.mahjong\.xlchEntryMultiplier`\s*\|\s*`10`\s*\|/,
+    );
   });
 });
