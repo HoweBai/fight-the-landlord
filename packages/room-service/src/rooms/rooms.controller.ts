@@ -82,6 +82,15 @@ export class RoomsController {
       if (!this.configCache.friendRoomEnabled(dto.gameType ?? DEFAULT_GAME_TYPE)) {
         throw new DomainError(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
       }
+      /**
+       * 血流成河 T18（spec §4.5.4 / D6）：好友房开关**仍是第一道** 12006（与 `room.match`
+       * 的 practice 顺序契约相反 —— REST 保持 12006 先行）；随后才是 xlch 总闸。
+       * 关闸时**一步都不碰 service**（与 12006 同一入口短路纪律 —— 不得留下半建房间）。
+       * ⚠️ 非麻将 + variant 不在这里判：那是服务层既有闸（`create()` 12012，T13）。
+       */
+      if (dto.variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
+      }
       // ⚠️ `timeoutMs` **不进 DTO**：`main.ts:44` 的 `ValidationPipe` 是
       // `{ whitelist: true, transform: true }` —— **没有** `forbidNonWhitelisted`
       // ⇒ 未声明的属性会被**静默剥掉**（不是 400）——`timeoutMs` 只能是 `create()` 的
@@ -90,11 +99,13 @@ export class RoomsController {
       // 🔴 审查 P0-1：**不得把 `dto` 原样透传**。HTTP 无合法自定义房号调用点；
       // 显式白名单构造入参，确保即使测试/旧客户端绕过 ValidationPipe，`roomCode`
       // 也到不了 service（否则可覆盖存活房 meta，局终结算静默跳过）。
+      // 血流 T18：`variant` 同在此列 —— 未进白名单则非法请求会静默按 xzdd 建房。
       const input = {
         mode: dto.mode,
         ...(dto.baseScore !== undefined ? { baseScore: dto.baseScore } : {}),
         ...(dto.gameType !== undefined ? { gameType: dto.gameType } : {}),
         ...(dto.playerCount !== undefined ? { playerCount: dto.playerCount } : {}),
+        ...(dto.variant !== undefined ? { variant: dto.variant } : {}),
       };
       const room = await this.roomsService.create(input, { timeoutMs: MANUAL_ROOM_TIMEOUT_MS });
       await this.roomsService.setFillDeadline(room.code, manualFillDeadlineAt(Date.now(), Math.random));
@@ -120,17 +131,20 @@ export class RoomsController {
     /**
      * 多玩法（Task 2.2 / RB1）：请求体 `JoinRoomDto { gameType? }`。
      * 旧客户端不带 body ⇒ 缺省 doudizhu；进跑得快房由 service 在**占座前**拒 `12012`。
+     * 血流 T18（spec §4.5.4 / D18）：`variant` 同路透传 —— 变体相等校验（占座前 12012）
+     * 是服务层的单一真源；**缺省时不传第 4 参**，旧客户端的调用形状/行为零变化。
      */
     @Body() dto?: JoinRoomDto,
   ) {
     if (!userId) throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
     try {
-      return {
-        code: ErrCode.OK,
-        data: toRoomInfo(
-          await this.roomsService.join(code, userId, dto?.gameType ?? DEFAULT_GAME_TYPE),
-        ),
-      };
+      const gameType = dto?.gameType ?? DEFAULT_GAME_TYPE;
+      const variant = dto?.variant;
+      const joined =
+        variant === undefined
+          ? await this.roomsService.join(code, userId, gameType)
+          : await this.roomsService.join(code, userId, gameType, variant);
+      return { code: ErrCode.OK, data: toRoomInfo(joined) };
     } catch (err) {
       throw toHttpException(err);
     }

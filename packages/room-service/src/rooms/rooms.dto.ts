@@ -1,5 +1,10 @@
 import { IsInt, IsOptional, IsEnum, IsIn } from 'class-validator';
-import { GAME_TYPES, type GameType } from '@fight-the-landlord/protocol';
+import {
+  GAME_TYPES,
+  MAHJONG_VARIANTS,
+  type GameType,
+  type MahjongVariant,
+} from '@fight-the-landlord/protocol';
 
 /**
  * §3.1：模式**只有**两种。旧枚举里的 `friend` / `score` 不在 MVP 契约内。
@@ -50,6 +55,17 @@ export class CreateRoomDto {
   @IsOptional()
   @IsInt()
   playerCount?: number;
+
+  /**
+   * 血流成河 T18（spec §4.5.4 / D6）：麻将变体。缺省 = xzdd（旧客户端）；xlch 另受
+   * `game.mahjong.xlchEnabled` 总闸门控（关闸 ⇒ controller 12012）。
+   *
+   * 🔴 **必须在这里声明**：`ValidationPipe({whitelist:true})` 会把未声明属性**静默剥掉**
+   * —— 与 `gameType` 同一扇门。非麻将带 variant 由 service 拒 `12012`（本 DTO 只管取值域）。
+   */
+  @IsOptional()
+  @IsIn([...MAHJONG_VARIANTS])
+  variant?: MahjongVariant;
 }
 
 /**
@@ -62,4 +78,12 @@ export class JoinRoomDto {
   @IsOptional()
   @IsIn([...GAME_TYPES])
   gameType?: GameType;
+
+  /**
+   * 血流成河 T18（spec §4.5.4 / D18）：麻将变体；缺省 = xzdd（旧客户端）。
+   * 相等校验在 `RoomsService.join`（占座之前，xlch 房缺/错变体 ⇒ 12012）。
+   */
+  @IsOptional()
+  @IsIn([...MAHJONG_VARIANTS])
+  variant?: MahjongVariant;
 }
