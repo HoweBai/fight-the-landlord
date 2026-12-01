@@ -43,9 +43,14 @@ export const RISK_STATS_SQL =
 export const RISK_STATS_PDK_SQL =
   "SELECT r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY r.player_count";
 
-/** 详情页 stats 的四川麻将半边（T12；口径同扫描 SQL-mahjong，4 人一局）。 */
+/**
+ * 详情页 stats 的四川麻将半边（T12；2026-11-25 T23 改**净胜**口径，与扫描 SQL-mahjong
+ * 同口径，spec §4.7 / D17；4 人一局）：胜 = `p.score_change > 0`（**规则事件账净额**为正；
+ * 不含 rake/截断），且排除 `burn` 花猪座（burn48 花猪不计胜）。
+ * ⚠️ `won` 语义自 T21 起是「胡过」，不能再用作胜率分子。
+ */
 export const RISK_STATS_MAHJONG_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
 
 /** 详情页 stats 的设备数（**窗口** = `now − risk.deviceWindowDays` 天；口径同扫描 SQL2 的单用户形）。 */
 export const RISK_DEVICE_COUNT_WINDOW_SQL =

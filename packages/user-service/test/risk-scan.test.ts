@@ -74,9 +74,13 @@ const SPEC_RISK_WIN_RATE_SQL =
 /** 2026-10-25 跑得快胜率 SQL 逐字（spec §5.4）；2026-10-26 加 player_count + 机器人整局剔除。 */
 const SPEC_RISK_WIN_RATE_PDK_SQL =
   "SELECT p.user_id, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, r.player_count";
-/** T12 四川麻将胜率 SQL 逐字（同一口径：随机/金币场、排除机器人整局、只活跃账号）。 */
+/**
+ * T12 四川麻将胜率 SQL 逐字（同一口径：随机/金币场、排除机器人整局、只活跃账号）；
+ * 2026-11-25 T23（spec §4.7 / D17）改**净胜**：`score_change > 0` 且排除 `burn` 花猪座
+ * （`won` 自 T21 起语义为「胡过」，不再作胜率分子）。
+ */
 const SPEC_RISK_WIN_RATE_MAHJONG_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 /** 规格 §2.5-2 SQL2（设备数）逐字。 */
 const SPEC_RISK_DEVICE_COUNT_SQL =
   "SELECT d.user_id, COUNT(DISTINCT d.device_id) AS devices FROM user_devices d JOIN users u ON u.id = d.user_id AND u.status='active' WHERE d.last_seen_at >= ? GROUP BY d.user_id";
@@ -515,6 +519,20 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     expect(RISK_DEVICE_COUNT_SQL).toBe(SPEC_RISK_DEVICE_COUNT_SQL);
     expect(RISK_BANNED_USERS_SQL).toBe(SPEC_RISK_BANNED_USERS_SQL);
     expect(RISK_USER_STATUS_SQL).toBe(SPEC_RISK_USER_STATUS_SQL);
+  });
+
+  it('麻将胜率 = 净胜口径（D17）：score_change > 0 且排除 burn 花猪座；ddz/pdk SQL 不变', () => {
+    // 净胜分子：规则事件账净额为正（不含 rake/截断），且 burn48 花猪不计胜；
+    // xlch 多胡但净负者（won=1、score_change<=0）不再计胜。
+    expect(RISK_WIN_RATE_MAHJONG_SQL).toContain(
+      "SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins",
+    );
+    expect(RISK_WIN_RATE_MAHJONG_SQL).not.toContain('SUM(p.won)');
+    // xzdd 判定不动：斗地主/跑得快 SQL 文本保持原样（判胜列不含净胜/花猪语义）。
+    expect(RISK_WIN_RATE_SQL).toBe(SPEC_RISK_WIN_RATE_SQL);
+    expect(RISK_WIN_RATE_PDK_SQL).toBe(SPEC_RISK_WIN_RATE_PDK_SQL);
+    expect(RISK_WIN_RATE_SQL).not.toContain('JSON_CONTAINS');
+    expect(RISK_WIN_RATE_PDK_SQL).not.toContain('JSON_CONTAINS');
   });
 
   // ── ReviewsService：状态机（§2.5-3 全行 · ⚙️10 · ⚙️19 自动侧 · ⚙️20）─────

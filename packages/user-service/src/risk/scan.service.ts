@@ -72,11 +72,14 @@ export const RISK_WIN_RATE_PDK_SQL =
   "SELECT p.user_id, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, r.player_count";
 
 /**
- * 四川麻将胜率统计（T12）：同一口径（随机/金币场、排除机器人整局、只活跃账号）；
- * 胜 = `p.won`（写入侧来自 isOut）。4 人一局，不分人数桶。
+ * 四川麻将胜率统计（T12；2026-11-25 T23 改**净胜**口径，spec §4.7 / D17）：
+ * 同一口径（随机/金币场、排除机器人整局、只活跃账号）；4 人一局，不分人数桶。
+ * 胜 = `p.score_change > 0`（**规则事件账净额**为正；不含 rake/截断），
+ * 且排除 `burn` 中的花猪座（burn48 花猪不计胜）；xlch 多胡但净负者不计胜。
+ * ⚠️ `won` 语义自 T21 起是「胡过」（winnerSeats），不能再用作胜率分子。
  */
 export const RISK_WIN_RATE_MAHJONG_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 
 /**
  * 设备数统计（规格 §2.5-2 **SQL2 逐字**；`? = now − risk.deviceWindowDays 天`）。

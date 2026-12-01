@@ -85,9 +85,12 @@ const CONCURRENCY_MESSAGE = '并发冲突，请重试';
 /** 2026-10-26 跑得快详情 stats SQL 逐字（spec §5.6；测试侧独立誊写）。 */
 const SPEC_RISK_STATS_PDK_SQL =
   "SELECT r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY r.player_count";
-/** T12 麻将详情 stats SQL 逐字（同上口径，4 人一局）。 */
+/**
+ * T12 麻将详情 stats SQL 逐字（同上口径，4 人一局）；2026-11-25 T23（spec §4.7 / D17）
+ * 改**净胜**：与扫描 SQL-mahjong 同口径（`score_change > 0` 且排除 `burn` 花猪座）。
+ */
 const SPEC_RISK_STATS_MAHJONG_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
 
 const AUTH_READ = { [ADMIN_HEADER]: '1' };
 const AUTH_WRITE = { [ADMIN_HEADER]: '1', [ADMIN_ACTOR_HEADER]: 'tester' };
@@ -658,6 +661,19 @@ describe('风控片 T6：管理端点（C19）', () => {
     expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
       expect(RISK_STATS_PDK_SQL).not.toContain('users.status');
       expect(RISK_STATS_SQL).not.toContain('users.status');
+    });
+
+    it('麻将详情 stats = 净胜口径（D17，与扫描同口径）：score_change > 0 且排除 burn 花猪座；ddz/pdk 不变', () => {
+      // 管理面与扫描同一口径：净胜 = 规则事件账净额为正（不含 rake/截断）；burn48 花猪不计胜。
+      expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
+      expect(RISK_STATS_MAHJONG_SQL).toContain(
+        "COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins",
+      );
+      expect(RISK_STATS_MAHJONG_SQL).not.toContain('SUM(p.won)');
+      // 斗地主/跑得快详情 SQL 保持原样（xzdd 判定不动；`won` 列继续服务旧口径玩法）。
+      expect(RISK_STATS_SQL).not.toContain('JSON_CONTAINS');
+      expect(RISK_STATS_PDK_SQL).toBe(SPEC_RISK_STATS_PDK_SQL);
+      expect(RISK_STATS_PDK_SQL).not.toContain('JSON_CONTAINS');
     });
 
     // ── dismiss ────────────────────────────────────────────────────────
