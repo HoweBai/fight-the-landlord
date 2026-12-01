@@ -519,10 +519,13 @@ DTO 映射 `variant`/`won`（T1 的可选字段在此必出）/`huHistory`（或
 
 **Files**：`apps/client/src/pages/lobby/lobby.vue`、测试。
 
-**步骤**：`modeKeyOf` 渲染/`:key`/选中；`selectMode`/`openRule` 复合键；xlch 门控；
+**步骤**：`modeKeyOf` 渲染/`:key`/选中；`selectMode`/`openRule` 复合键；
+**卡片可见性 = `gamePlayable('mahjong') && variantEnabled(variant)`**（不得单独用 `variantEnabled`）；
+**lobby 三处 `loadClientConfig` 分支（成功/失败/catch）在既有 repair 调用后补 `repairActiveVariant()`**；
 规则弹层按 variant（**这里接 `buildMahjongRuleSummary(store.mahjongRules, variant)`**，
 保留动态番表段）；好友房列表按 activeVariant 过滤 + 标签。
-同步既有断言：`lobby-modes.test.ts:242-245` 的 `setActiveMode` 调用、`lobby.vue:986` 的选中态。
+同步既有断言：`lobby-modes.test.ts:242-245` 的 `setActiveMode` 调用、`lobby.vue:986` 的选中态；
+新增「xlch 被管理端关闭后，已选 xlch 的大厅重载应回落 xzdd」用例。
 
 **TDD**：两张卡；xlch 关闸隐藏；选中态唯一；规则文案正确且保留动态番表；列表变体标签；
 既有 `setActiveMode` 断言更新。
