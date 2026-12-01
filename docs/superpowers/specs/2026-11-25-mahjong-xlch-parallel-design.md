@@ -358,12 +358,16 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   - `match_queue_length` 指标标签加 variant。
 - `processQueue` 的 kill-switch 时序（H-3）：
   - **不得**像 `gameEnabled` 那样在扫描入口早退；
-  - 每轮先执行既有超时/到期失败（`failExpired`）逻辑，让存量 xlch 票在总等待上限拿到 12007，
-    再对 `xlchEnabled=false` 的 xlch 桶跳过撮合/建房；
-  - 新增「关闸时存量票仍能按超时收到 12007」用例。
+  - 每轮先执行既有超时/到期失败（`failExpired`，30s 补位窗口）逻辑，让存量 xlch 票在
+    该窗口拿到 12007，再对 `xlchEnabled=false` 的 xlch 桶跳过撮合/建房；
+  - 新增「关闸时存量票仍能按 30s 窗口收到 12007」「4 人满桶关闸不建房」用例。
 - `handleMatch`：
   - 解析/校验 variant（缺省 xzdd；非麻将带 variant ⇒ 10001）；
+  - **已在队且同维度**的请求**先** 12009（沿用既有 D8 顺序契约；关闸判定在其后），
+    新入队/换队才走 xlch 关闸；
   - xlch + `xlchEnabled=false` ⇒ `GAME_UNAVAILABLE(12012)`，**不入队**；
+  - `room.match` 的 `practice` 场次：关闸（12012）先于好友房 12006（两者都是拒绝、不丢队；
+    REST create/join 仍保持 12006 第一道，见 §4.5.4）；
   - 入场门槛 `needed = baseScore × entryMultiplier(gameType, variant)`；
   - 维度含 variant。
 - `match:meta` 坏 variant：读回归一 `xzdd` + WARN（与 `gameType` 同纪律）。
