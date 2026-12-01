@@ -40,6 +40,23 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     expect(typed).toHaveLength(GAME_MODES.length);
   });
 
+  it('负例（@ts-expect-error ⇒ vue-tsc 闸）：非法卡片键在类型层不可赋值', () => {
+    // 运行时只是字符串赋值（类型擦除）；「拒绝」由 vue-tsc 检查 ——
+    // 若 `GAME_META` 的 id 被拓宽回 GameType（键联合退化成「三玩法 × 两变体 + 裸 id」），
+    // 下面三条指令会「未使用」（TS2578）⇒ `pnpm -C apps/client run lint` 直接红。
+    // @ts-expect-error 裸 'mahjong' 不是卡片键（身份 = (id, variant)）
+    const bareMahjong: GameModeKey = 'mahjong';
+    // @ts-expect-error 非麻将条目没有 xlch 变体
+    const doudizhuXlch: GameModeKey = 'doudizhu:xlch';
+    // @ts-expect-error 非麻将条目没有 xzdd 变体
+    const paodekuaiXzdd: GameModeKey = 'paodekuai:xzdd';
+    expect([bareMahjong, doudizhuXlch, paodekuaiXzdd]).toEqual([
+      'mahjong',
+      'doudizhu:xlch',
+      'paodekuai:xzdd',
+    ]);
+  });
+
   it('麻将拆成两条卡：两条同 id、key 唯一、名称各就位', () => {
     const cards = GAME_MODES.filter((m) => m.id === MAHJONG);
     expect(cards, '麻将必须是两条卡（血战 + 血流）').toHaveLength(2);

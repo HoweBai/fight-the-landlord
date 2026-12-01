@@ -44,7 +44,14 @@ export interface GameMeta {
   readonly capabilities: GameCapabilities;
 }
 
-export const GAME_META: Readonly<Record<GameType, GameMeta>> = {
+/**
+ * ⚠️ **必须 `as const`**：`id` 要在类型层保持**字面量**（`'doudizhu'` / `'paodekuai'` / `'mahjong'`），
+ * 不能被拓宽回 `GameType` 联合 —— 客户端卡片复合键 `GameModeKey`（血流成河 T25）从
+ * `GAME_MODES` 的条目（其 `id` 来自这里）类型级派生；一旦拓宽，`'mahjong'`、
+ * `'doudizhu:xlch'` 这类非法键会在编译期合法（spec D2 的编译期口径失效）。
+ * `satisfies` 只做形状校验（三玩法齐、字段类型对），不改变字面量推断。
+ */
+export const GAME_META = {
   doudizhu: {
     id: 'doudizhu',
     name: '斗地主',
@@ -81,7 +88,7 @@ export const GAME_META: Readonly<Record<GameType, GameMeta>> = {
       voiceAnnouncements: false,
     },
   },
-};
+} as const satisfies Readonly<Record<GameType, GameMeta>>;
 
 /**
  * 解析玩法 id。
@@ -98,5 +105,8 @@ export function parseGameType(value: unknown): GameType {
 }
 
 export function supportsPlayerCount(gameType: GameType, count: number): boolean {
-  return GAME_META[gameType].supportedPlayerCounts.includes(count);
+  // `GAME_META` 是 as-const（字面量元组）⇒ 按 GameType 索引得到元组联合；
+  // 先拓宽成 `readonly number[]` 再 `includes`（否则联合调用签名求交成 never）。
+  const counts: readonly number[] = GAME_META[gameType].supportedPlayerCounts;
+  return counts.includes(count);
 }

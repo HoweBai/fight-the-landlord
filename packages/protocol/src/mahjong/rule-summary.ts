@@ -5,7 +5,7 @@
  */
 
 /** 【基本规则】—— 两变体共用（发牌/定缺/牌墙）。 */
-export const MAHJONG_BASIC_SECTION =
+const MAHJONG_BASIC_SECTION =
   '【基本规则】\n' +
   '· 4 人，108 张（万/筒/条 1–9 各 4 张），不能吃，只能碰/杠\n' +
   '· 每家 13 张；换三张（可配）→ 定缺 → 庄家摸第 14 张\n' +
@@ -17,7 +17,7 @@ export const MAHJONG_BASIC_SECTION =
  * ⚠️ 第 1 行旧文案「一家胡牌后不离场」与血战口径矛盾（胡牌者即退场、不再参与支付/收取，
  * 见下一行与 `docs/games/mahjong.md` §3）—— T25 修正为「胡牌后退场」。
  */
-export const MAHJONG_XZDD_FLOW_SECTION =
+const MAHJONG_XZDD_FLOW_SECTION =
   '【血战到底】\n' +
   '· 一家胡牌后退场，剩余玩家继续，直到 3 家胡或牌墙摸空\n' +
   '· 已胡者不再参与后续任何支付/收取；已胡手牌公开\n' +
@@ -28,7 +28,7 @@ export const MAHJONG_XZDD_FLOW_SECTION =
  * 【血流成河】流程段（xlch）：口径 = `docs/games/mahjong.md` §3A。
  * 与血战的区别只在流程；番表/封顶/自摸加成两变体共用（见 `MAHJONG_DEFAULT_SCORING`）。
  */
-export const MAHJONG_XLCH_FLOW_SECTION =
+const MAHJONG_XLCH_FLOW_SECTION =
   '【血流成河】\n' +
   '· 胡牌后不离场：冻结手牌（自摸胡移出胡牌，点炮/抢杠胡不收牌），可继续摸打、多次胡\n' +
   '· 已胡者摸一打一：每回合摸 1 张，只能打摸牌 —— 只能打出刚摸的这张；弯杠后打补牌\n' +
@@ -36,7 +36,7 @@ export const MAHJONG_XLCH_FLOW_SECTION =
   '· 已胡者不参与花猪/查大叫/荒庄退税；仅牌墙摸完终局，有赢家不显示荒庄';
 
 /** 【刮风下雨】—— 两变体共用（杠分与荒庄结算细节按配置）。 */
-export const MAHJONG_GANG_SECTION =
+const MAHJONG_GANG_SECTION =
   '【刮风下雨】\n' +
   '· 直杠/补杠/暗杠的杠分按房间设置结算\n' +
   '· 杠上炮：本次杠分按房间设置处理；抢杠只抢补杠\n' +
@@ -50,7 +50,7 @@ export const MAHJONG_BASE_SUMMARY = [
 ].join('\n\n');
 
 /** 血流成河基础段 = 基本规则 + 血流成河 + 刮风下雨。 */
-export const MAHJONG_XLCH_BASE_SUMMARY = [
+const MAHJONG_XLCH_BASE_SUMMARY = [
   MAHJONG_BASIC_SECTION,
   MAHJONG_XLCH_FLOW_SECTION,
   MAHJONG_GANG_SECTION,
