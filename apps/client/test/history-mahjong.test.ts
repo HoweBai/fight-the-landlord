@@ -194,13 +194,25 @@ describe('T32 ③ 胜口径：胡/未胡读 won（不读 isOut）', () => {
   });
 
   it('xzdd 单胡（isOut=1 / won=1）保持「胡」；未胡座位（won=0）显示「未胡」', async () => {
-    const { wrapper } = mountHistory([mahjongRecord()]);
+    const loser = mahjongRecord({
+      roomCode: 'MJ-LOSE',
+      endedAt: T0 + 60_000,
+      seats: [
+        seatFixture(0, { isOut: false, won: false, delta: -15 }),
+        seatFixture(1, { isOut: true, won: true, delta: 15 }),
+        seatFixture(2, { delta: -5 }),
+        seatFixture(3, { delta: -5 }),
+      ],
+    });
+    const { wrapper } = mountHistory([mahjongRecord(), loser]);
     await flushPromises();
     await chooseMahjong(wrapper);
 
-    const result = wrapper.find('.history__result');
-    expect(flat(result.text()), 'xzdd 单胡文案逐字不变').toBe('胡');
-    expect(result.classes()).toContain('history__result--win');
+    const results = wrapper.findAll('.history__result');
+    expect(flat(results[0]!.text()), 'xzdd 单胡文案逐字不变').toBe('胡');
+    expect(results[0]!.classes()).toContain('history__result--win');
+    expect(flat(results[1]!.text()), 'won=0 ⇒ 未胡').toBe('未胡');
+    expect(results[1]!.classes()).toContain('history__result--lose');
   });
 
   it('展开：每座「已胡/未胡」也读 won（xlch 赢家 isOut=0 仍显「已胡」）', async () => {
@@ -291,7 +303,7 @@ describe('T32 ⑤ 旧记录兼容：huHistory 缺失/空 ⇒ 按 won 回落单�
   });
 
   it('huHistory 为空数组、won=1 ⇒「胡」；won=0 ⇒「未胡」', async () => {
-    const record = mahjongRecord({
+    const winner = mahjongRecord({
       seats: [
         seatFixture(0, { isOut: true, won: true, delta: 9, huHistory: [] }),
         seatFixture(1, { delta: -3 }),
@@ -299,11 +311,24 @@ describe('T32 ⑤ 旧记录兼容：huHistory 缺失/空 ⇒ 按 won 回落单�
         seatFixture(3, { delta: -3 }),
       ],
     });
-    const { wrapper } = mountHistory([record]);
+    const loser = mahjongRecord({
+      roomCode: 'MJ-LOSE',
+      endedAt: T0 + 60_000,
+      seats: [
+        seatFixture(0, { isOut: false, won: false, delta: -9, huHistory: [] }),
+        seatFixture(1, { delta: 3 }),
+        seatFixture(2, { delta: 3 }),
+        seatFixture(3, { delta: 3 }),
+      ],
+    });
+    const { wrapper } = mountHistory([winner, loser]);
     await flushPromises();
     await chooseMahjong(wrapper);
 
-    expect(flat(wrapper.find('.history__result').text())).toBe('胡');
+    const results = wrapper.findAll('.history__result');
+    expect(flat(results[0]!.text()), 'won=1 + 空 huHistory ⇒ 回落单胡').toBe('胡');
+    expect(flat(results[1]!.text()), 'won=0 ⇒ 未胡').toBe('未胡');
+    expect(results[1]!.classes()).toContain('history__result--lose');
   });
 
   it('旧行无 variant / 无 huHistory：显「血战到底」+「胡」（两个缺省同时回落）', async () => {
