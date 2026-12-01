@@ -6,8 +6,41 @@ import { RecordsService } from '../src/records/records.service';
  *
  * 判据：只本人（SQL 身份参数）、只给自己的初始手牌（`ownHand`）、他人行不含手牌字段、
  * 座位/缺门/番/分差原样映射、游标由最后一行生成。
+ *
+ * T22（血流 spec §4.7 / D16）：页面读 `variant`、座位读 `won`/`hu_history`；
+ * 旧行 `variant NULL ⇒ xzdd`、`hu_history NULL ⇒ []`（胡次数由 `won` 回落）。
+ * T1 的可选字段（`variant`/`won`/`huHistory`）在出站 DTO 中**必出**。
  */
 const T0 = Date.parse('2026-10-03T10:00:00.000Z');
+
+/** 一条胡牌记录（`MahjongHuInfo` 形状；T21 落库 JSON 同形）。 */
+const HU_S1 = {
+  seat: 1,
+  fromSeat: null,
+  tile: { s: 2, r: 9 },
+  fan: 1,
+  multiplier: 2,
+  items: ['自摸'],
+  selfDraw: true,
+};
+const HU_S2_A = {
+  seat: 2,
+  fromSeat: 0,
+  tile: { s: 1, r: 5 },
+  fan: 3,
+  multiplier: 8,
+  items: ['对对胡'],
+  selfDraw: false,
+};
+const HU_S2_B = {
+  seat: 2,
+  fromSeat: null,
+  tile: { s: 0, r: 7 },
+  fan: 2,
+  multiplier: 4,
+  items: ['自摸'],
+  selfDraw: true,
+};
 
 function serviceWith(rows: {
   page: unknown[];
@@ -30,6 +63,7 @@ function serviceWith(rows: {
 }
 
 describe('RecordsService.getMyMahjongRecords', () => {
+  /** 旧行形态：`variant`/`hu_history` 为 NULL（T21 迁移前落库）。 */
   const page = [
     {
       mine_id: 9,
@@ -39,6 +73,7 @@ describe('RecordsService.getMyMahjongRecords', () => {
       room_code: 'MJ01',
       mode: 'gold',
       player_count: 4,
+      variant: null,
       base_score: 15,
       dealer_seat: 1,
     },
@@ -54,6 +89,8 @@ describe('RecordsService.getMyMahjongRecords', () => {
     discards: [],
     lack_suit: seat,
     is_out: seat === 1 ? 1 : 0,
+    won: seat === 1 ? 1 : 0,
+    hu_history: null,
     fan: seat === 1 ? 3 : null,
     multiplier: seat === 1 ? 8 : null,
     score_change: seat === 1 ? 30 : seat === 2 ? -10 : -10,
@@ -86,6 +123,61 @@ describe('RecordsService.getMyMahjongRecords', () => {
       expect(seat).not.toHaveProperty('finalHand');
     }
     expect(out.nextCursor).toBeNull();
+  });
+
+  it('xlch：variant/won 必出；hu_history 多胡原样出站（对象与 JSON 串两种驱动形态）', async () => {
+    const xlchPage = [{ ...page[0]!, variant: 'xlch' }];
+    const xlchPlayers = [
+      { ...players[0]!, won: 0, hu_history: null },
+      // mysql2 对 JSON 列通常回已解析对象；部分驱动回 JSON 串 —— 两种都要归一。
+      { ...players[1]!, is_out: 0, fan: 1, multiplier: 2, won: 1, hu_history: JSON.stringify([HU_S1]) },
+      { ...players[2]!, won: 1, hu_history: [HU_S2_A, HU_S2_B] },
+      { ...players[3]!, won: 0, hu_history: null },
+    ];
+    const { service } = serviceWith({ page: xlchPage, players: xlchPlayers });
+    const out = await service.getMyMahjongRecords('u-me');
+
+    const rec = out.items[0]!;
+    expect(rec.variant).toBe('xlch');
+    expect('variant' in rec).toBe(true);
+    expect(rec.seats[0]!.won).toBe(false);
+    expect(rec.seats[0]!.huHistory).toEqual([]);
+    expect(rec.seats[1]!.won).toBe(true);
+    expect(rec.seats[1]!.huHistory).toEqual([HU_S1]);
+    expect(rec.seats[2]!.won).toBe(true);
+    expect(rec.seats[2]!.huHistory).toEqual([HU_S2_A, HU_S2_B]);
+    expect(rec.seats[3]!.won).toBe(false);
+    expect(rec.seats[3]!.huHistory).toEqual([]);
+    for (const seat of rec.seats) {
+      expect('won' in seat).toBe(true);
+      expect('huHistory' in seat).toBe(true);
+    }
+  });
+
+  it('旧行：variant NULL ⇒ xzdd；hu_history NULL ⇒ []（胡次数由 won 回落，服务端不造胡）', async () => {
+    const { service } = serviceWith({ page, players });
+    const out = await service.getMyMahjongRecords('u-me');
+
+    const rec = out.items[0]!;
+    expect(rec.variant).toBe('xzdd');
+    expect('variant' in rec).toBe(true);
+    expect(rec.seats[1]!.won).toBe(true);
+    expect(rec.seats[1]!.huHistory).toEqual([]);
+    expect(rec.seats[2]!.won).toBe(false);
+    expect(rec.seats[2]!.huHistory).toEqual([]);
+    for (const seat of rec.seats) {
+      expect('won' in seat).toBe(true);
+      expect('huHistory' in seat).toBe(true);
+    }
+  });
+
+  it('SQL 显式选取新列：页面 r.variant；座位 won/hu_history', async () => {
+    const { service, calls } = serviceWith({ page, players });
+    await service.getMyMahjongRecords('u-me');
+
+    expect(calls[0]!.sql).toContain('r.`variant`');
+    expect(calls[1]!.sql).toContain('`won`');
+    expect(calls[1]!.sql).toContain('`hu_history`');
   });
 
   it('翻页：多取一行判 hasMore，游标出自本页最后一行', async () => {

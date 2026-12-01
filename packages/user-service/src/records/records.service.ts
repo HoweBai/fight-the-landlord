@@ -1,6 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { ErrCode, decodeCards, decodeHand, type Card, type MahjongRecordView, type PdkRecord } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  decodeCards,
+  decodeHand,
+  isMahjongVariant,
+  type Card,
+  type MahjongHuInfo,
+  type MahjongRecordView,
+  type PdkRecord,
+} from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 
 /**
@@ -101,6 +111,8 @@ interface MahjongPageRow {
   room_code: string;
   mode: string;
   player_count: number | string;
+  /** 变体列（T21 起写入）；旧行为 NULL ⇒ 读取侧按 xzdd。 */
+  variant: string | null;
   base_score: number | string;
   dealer_seat: number | string;
 }
@@ -117,6 +129,10 @@ interface MahjongPlayerRow {
   discards: unknown;
   lack_suit: number | string | null;
   is_out: number | string;
+  /** 「本局胡过」（T21 起由 winnerSeats 推导；旧行是 isOut 镜像）。 */
+  won: number | string;
+  /** 全部胡牌记录 JSON（血流多胡）；旧行 NULL。 */
+  hu_history: unknown;
   fan: number | string | null;
   multiplier: number | string | null;
   score_change: number | string;
@@ -360,10 +376,12 @@ export class RecordsService {
   }
 
   /**
-   * 麻将「我的历史战绩」一页（T12）。
+   * 麻将「我的历史战绩」一页（T12；T22 补变体/胜负/多胡读取面）。
    *
    * 与 ddz/pdk 同一条 keyset/游标/分页规则，换两张 mahjong 表；只给自己的**初始手牌**
    * （`ownHand`），他人手牌永不出站（DTO 里只有昵称/副露/弃牌/缺门/番/分差）。
+   * T22（spec §4.7 / D16）：页面读 `r.variant`、座位读 `won`/`hu_history`；
+   * 旧行 `variant NULL ⇒ xzdd`、`hu_history NULL ⇒ []`。
    */
   async getMyMahjongRecords(
     userId: string,
@@ -425,7 +443,7 @@ export class RecordsService {
 
     const sql =
       'SELECT mine.`id` AS `mine_id`, mine.`seat` AS `my_seat`, mine.`ended_at` AS `ended_at`, ' +
-      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`player_count`, r.`base_score`, r.`dealer_seat` ' +
+      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`variant`, r.`player_count`, r.`base_score`, r.`dealer_seat` ' +
       'FROM `game_record_players_mahjong` mine ' +
       'JOIN `game_records_mahjong` r ON r.`id` = mine.`record_id` ' +
       `WHERE ${whereClauses.join(' AND ')} ` +
@@ -441,7 +459,7 @@ export class RecordsService {
     const placeholders = recordIds.map(() => '?').join(', ');
     const rows = (await this.dataSource.query(
       'SELECT `record_id`, `seat`, `nickname`, `is_robot`, `hand`, `final_hand`, `melds`, `discards`, ' +
-        '`lack_suit`, `is_out`, `fan`, `multiplier`, `score_change` ' +
+        '`lack_suit`, `is_out`, `won`, `hu_history`, `fan`, `multiplier`, `score_change` ' +
         `FROM \`game_record_players_mahjong\` WHERE \`record_id\` IN (${placeholders}) ` +
         'ORDER BY `record_id` ASC, `seat` ASC',
       recordIds,
@@ -468,6 +486,9 @@ export class RecordsService {
       gameType: 'mahjong',
       mode: row.mode as MahjongRecordView['mode'],
       playerCount: 4,
+      // 血流 T22（spec §4.7 / D16）：旧行 variant NULL ⇒ xzdd（与 parseMahjongVariant
+      // 同一缺省口径；非法值也回落，不把库里的坏值透出站）。
+      variant: isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT,
       dealerSeat: Number(row.dealer_seat),
       ownSeat,
       ...(mine === undefined ? {} : { ownHand: mine.hand }),
@@ -478,6 +499,10 @@ export class RecordsService {
         discards: jsonOf(p.discards, []),
         lackSuit: p.lack_suit === null ? null : (Number(p.lack_suit) as 0 | 1 | 2),
         isOut: Number(p.is_out) === 1,
+        // D16：`won` = 「本局胡过」，读投影列（T1 的可选字段在读取面必出）。
+        won: Number(p.won) === 1,
+        // 全部胡牌记录；旧行 hu_history NULL ⇒ []（客户端胡次数回落 `won ? 1 : 0`）。
+        huHistory: jsonOf<MahjongHuInfo[]>(p.hu_history, []),
         ...(p.fan === null ? {} : { fan: Number(p.fan) }),
         delta: Number(p.score_change),
       })),
