@@ -277,7 +277,8 @@ xzdd 默认路径逐字不变；`nonFlowerPig` 回归；零和。
 5. 精确夹具、平台键计数 +2。
 
 **TDD**：缺键默认；两键解析；客户端 `variants` 精确 toEqual；旧服务端缺 variants ⇒ 客户端 fail-safe。
-点名同步三个键计数测试：`test/admin.controller.test.ts:169`、`test/platform-config.service.test.ts:388`、
+点名同步键计数/种子测试：`test/admin.controller.test.ts:169`、
+`test/config.rpc.test.ts:126-141`（T2 后当前真红）、`test/platform-config.service.test.ts`（SEED 行数）、
 `test/client-config.test.ts:330`；`test/helpers/config-cache.stub.ts` 增加两个 getter
 （xzdd 路径**只在 `variant==='xlch'` 时短路读取新 getter**，避免既有开局测试 TypeError）。
 
