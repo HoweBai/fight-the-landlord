@@ -115,7 +115,8 @@ function mkMahjongReq(over: Partial<RecordWriteRequest> = {}): RecordWriteReques
         melds: [],
         discards: [{ s: 2, r: 9 }],
         lackSuit: 1,
-        isOut: true,
+        // xlch 真实状态：胡牌不退场（isOut 恒 false）—— won 只能从 winnerSeats 来。
+        isOut: false,
         delta: 30,
         huHistory: [HU_FIRST, HU_SECOND],
       },
@@ -271,7 +272,8 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     expect(seat2[8]).toBe('[]'); // melds
     expect(seat2[9]).toBe(JSON.stringify([{ s: 2, r: 9 }])); // discards
     expect(seat2[10]).toBe(1); // lack_suit
-    expect(seat2[11]).toBe(1); // is_out
+    // xlch：胡牌不退场 ⇒ is_out=0；won 仍必须为 1（真判别：won 不来自 isOut）。
+    expect(seat2[11]).toBe(0); // is_out
     expect(seat2[12]).toBe(1); // fan = 最后一条胡
     expect(seat2[13]).toBe(1); // multiplier = 最后一条胡
     expect(JSON.parse(String(seat2[14]))).toEqual([HU_FIRST, HU_SECOND]);
@@ -414,6 +416,19 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     if (badHistory.ok) throw new Error('unreachable: 上一行已断言 ok=false');
     expect(badHistory.code).toBe(ErrCode.BAD_PARAM);
     expect(badHistory.message).toMatch(/huHistory/);
+
+    // 元素最小形状（审查 Minor 2）：fan/multiplier 非数值 ⇒ 拒收。
+    const badHistoryEntry = await makeController(db).write(
+      mkMahjongReq({
+        seats: mkMahjongReq().seats.map((s) =>
+          s.seat === 0 ? { ...s, huHistory: [{ ...HU_FIRST, fan: '3' as never }] } : s,
+        ),
+      }),
+    );
+    expect(badHistoryEntry.ok).toBe(false);
+    if (badHistoryEntry.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(badHistoryEntry.code).toBe(ErrCode.BAD_PARAM);
+    expect(badHistoryEntry.message).toMatch(/huHistory/);
 
     expect(db.records).toHaveLength(0);
     expect(db.players).toHaveLength(0);

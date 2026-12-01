@@ -284,9 +284,22 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     if (seat.finalHand !== undefined && (typeof seat.finalHand !== 'string' || seat.finalHand.length !== 27)) {
       return 'seats[].finalHand 必须是 27 位计数串';
     }
-    // 血流 T21（D16）：huHistory 纯新增、可选；在场时必须是数组（元素形状由发送侧保证）。
-    if (seat.huHistory !== undefined && !Array.isArray(seat.huHistory)) {
-      return 'seats[].huHistory 必须是数组';
+    // 血流 T21（D16）：huHistory 纯新增、可选；在场时校验最小形状（数组 + 元素 seat/fan/multiplier）。
+    if (seat.huHistory !== undefined) {
+      if (!Array.isArray(seat.huHistory)) return 'seats[].huHistory 必须是数组';
+      for (const [i, hu] of seat.huHistory.entries()) {
+        if (
+          typeof hu !== 'object' ||
+          hu === null ||
+          !Number.isInteger(hu.seat) ||
+          hu.seat < 0 ||
+          hu.seat > 3 ||
+          typeof hu.fan !== 'number' ||
+          typeof hu.multiplier !== 'number'
+        ) {
+          return `seats[].huHistory[${i}] 形状不合法（seat 0..3、fan/multiplier 数值）`;
+        }
+      }
     }
   }
   return null;
