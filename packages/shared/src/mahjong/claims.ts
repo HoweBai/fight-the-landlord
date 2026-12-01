@@ -4,7 +4,7 @@ import {
   type MahjongMeldView,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import type { MahjongPlayer, MahjongSession } from './session';
+import { isHued, variantOf, type MahjongPlayer, type MahjongSession } from './session';
 import { canMeldedGang, hasLackTiles } from './lack';
 import { huDecompositions } from './hu';
 import { scoreBestHand, type ScoreResult } from './scoring';
@@ -54,7 +54,12 @@ export interface HuCheck {
   score?: ScoreResult;
 }
 
-/** 该座位用 `tile` 能否胡；`selfDraw` 时 hand 已含 tile。 */
+/**
+ * 该座位用 `tile` 能否胡；`selfDraw` 时 hand 已含 tile。
+ *
+ * 仍**只拒绝 `isOut`**：xlch 已胡者不退场（多次胡），必须继续可胡（§4.3.3/D9）；
+ * xzdd 的已胡者本就 `isOut`。碰/直杠的已胡者门控见 `canPeng`/`canGangFromDiscard`。
+ */
 export function checkHu(
   session: MahjongSession,
   seat: number,
@@ -89,9 +94,18 @@ export function checkHu(
   return { ok: true, score };
 }
 
+/**
+ * xlch 已胡者只能胡/过（§4.3.3/D9）：手牌冻结，碰/直杠一律不可；
+ * 弯杠（addedGang）仍允许，在 actions 层单独判定。xzdd 的已胡者本就 `isOut`。
+ */
+function huedInXlch(session: MahjongSession, player: MahjongPlayer): boolean {
+  return variantOf(session) === 'xlch' && isHued(player);
+}
+
 export function canPeng(session: MahjongSession, seat: number, tile: Tile): boolean {
   const player = session.players[seat];
   if (!player || player.isOut) return false;
+  if (huedInXlch(session, player)) return false;
   if (tile.s === player.lackSuit) return false;
   return player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length >= 2;
 }
@@ -99,10 +113,16 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
 export function canGangFromDiscard(session: MahjongSession, seat: number, tile: Tile): boolean {
   const player = session.players[seat];
   if (!player || player.isOut) return false;
+  if (huedInXlch(session, player)) return false;
   return canMeldedGang(player.hand, player.lackSuit!, tile);
 }
 
-/** 窗口候选：胡优先；非抢杠窗口才可杠/碰。 */
+/**
+ * 窗口候选：胡优先；非抢杠窗口才可杠/碰。
+ *
+ * xlch 已胡者仍经胡分支进入候选；碰/直杠分支被 `canPeng`/`canGangFromDiscard`
+ * 的已胡者门控自然过滤 ⇒ 已胡者只会以「胡/过」出现。
+ */
 export function claimCandidates(session: MahjongSession): number[] {
   const pc = session.pendingClaims;
   if (!pc) return [];
@@ -131,6 +151,7 @@ export function claimCandidates(session: MahjongSession): number[] {
   return out;
 }
 
+/** 最后四张必胡：走 `checkHu` ⇒ 对 xlch 已胡者同样生效（§4.3.3）。 */
 export function isForcedHu(session: MahjongSession, seat: number, tile: Tile): boolean {
   const pc = session.pendingClaims;
   return (
