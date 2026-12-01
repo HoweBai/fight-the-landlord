@@ -9,7 +9,7 @@ import {
   type MahjongSettlementResult,
   type MahjongScoreEvent,
 } from '@fight-the-landlord/protocol';
-import type { MahjongSession } from './session';
+import { isHued, lastHuOf, notHuedSeats, variantOf, type MahjongSession } from './session';
 import { hasLackTiles } from './lack';
 import { presentSuits } from './lack';
 import { tingResult } from './ting';
@@ -65,6 +65,7 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
   if (session.state !== 'ended') {
     throw new Error(`麻将结算要求 ended 状态，当前 ${session.state}`);
   }
+  const variant = variantOf(session);
   const events: MahjongScoreEvent[] = [...session.scoreEvents];
   const nextSeq = (): number => events.reduce((max, e) => Math.max(max, e.seq), 0) + 1;
   const burn: Array<{ seat: number; amount: number; reason: 'flowerPig' }> = [];
@@ -72,9 +73,17 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
   const chajiao: Array<{ from: number; to: number; amount: number }> = [];
   const base = session.baseScore;
 
-  if (session.endReason === 'wallEmpty') {
-    const active = activeSeats(session);
-    const flowerPigs = active.filter((seat) => {
+  const winners = session.players.filter((p) => isHued(p)).map((p) => p.seat);
+  // 荒庄结算闸（D10 / §4.3.4）：xzdd 只在 `wallEmpty`；xlch 在两种墙空结局都跑。
+  const drawSettlement =
+    session.endReason === 'wallEmpty' ||
+    (variant === 'xlch' && session.endReason === 'wallEmptyWithHu');
+  // 参与集合：xlch = 未胡者（胡后不退场）；xzdd = 未退场者（旧 activeSeats 口径）。
+  const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(session);
+  const eligibleSet = new Set(eligible);
+
+  if (drawSettlement) {
+    const flowerPigs = eligible.filter((seat) => {
       const p = session.players[seat]!;
       return (
         p.lackSuit !== null &&
@@ -84,7 +93,7 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
       );
     });
     huazhuSeats.push(...flowerPigs);
-    const nonPig = active.filter((seat) => !flowerPigs.includes(seat));
+    const nonPig = eligible.filter((seat) => !flowerPigs.includes(seat));
     const ready = nonPig.filter((seat) => {
       const p = session.players[seat]!;
       return tingResult(p.hand, p.melds, p.lackSuit!, session.rules).tiles.length > 0;
@@ -104,12 +113,18 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
       if (event.kind !== 'gang') continue;
       if (!notReadySet.has(event.seat)) continue;
       if (settledRefs.has(event.seq)) continue;
+      // §4.3.4：`toSeats` 只保留 eligible 的付款人。xlch 已胡付款人的杠分局中即终局，
+      // 荒庄不再退回（零和不变）；付款人全部已胡 ⇒ 本次无退款事件。
+      const toSeats = event.payers
+        .filter((p) => eligibleSet.has(p.seat))
+        .map((p) => ({ seat: p.seat, amount: p.amount }));
+      if (toSeats.length === 0) continue;
       events.push({
         kind: 'refund',
         seq: nextSeq(),
         ref: event.seq,
         fromSeat: event.seat,
-        toSeats: event.payers.map((p) => ({ seat: p.seat, amount: p.amount })),
+        toSeats,
         reason: 'notReady',
       });
     }
@@ -128,9 +143,11 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
 
     for (const seat of flowerPigs) {
       if (session.rules.huazhuMode === 'payEach') {
+        // `nonFlowerPig` 的有意修正（§4.3.4）：旧 `[0,1,2,3]` 硬编码会把已胡/已退场者
+        // 列为收款人；改为 eligible 过滤。默认 `active` 路径语义不变。
         const payeeSeats =
           session.rules.huazhuPayees === 'nonFlowerPig'
-            ? [0, 1, 2, 3].filter((x) => !flowerPigs.includes(x))
+            ? eligible.filter((x) => !flowerPigs.includes(x))
             : nonPig;
         const payees = payeeSeats.map((x) => ({ seat: x, amount: capMultiplier(session) * base }));
         events.push({
@@ -163,11 +180,11 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
     a.s - b.s || a.r - b.r;
 
   const revealedHands = session.players
-    .filter((p) => p.isOut && p.hu)
+    .filter((p) => isHued(p))
     .map((p) => ({
       seat: p.seat,
       tiles: [...p.hand].sort(tileSort),
-      huTile: p.hu!.tile,
+      huTile: lastHuOf(p)!.tile,
     }))
     .sort((a, b) => a.seat - b.seat);
 
@@ -182,14 +199,16 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
     gameType: 'mahjong',
     playerCount: 4,
     baseScore: base,
-    winnerSeats: session.players.filter((p) => p.isOut).map((p) => p.seat),
+    // D16：记录链的变体真源 = 结算结果（旧服务端缺省 ⇒ xzdd）。
+    variant,
+    winnerSeats: winners,
     scoreChanges: deltas.map((delta, seat) => ({ seat, delta })),
     fanDetails,
     events,
     burn,
     rakeTotal: 0,
     chajiao,
-    liuju: session.endReason === 'wallEmpty',
+    liuju: winners.length === 0,
     huazhuSeats,
     endReason: session.endReason ?? 'threeWinners',
     writtenOff: [],

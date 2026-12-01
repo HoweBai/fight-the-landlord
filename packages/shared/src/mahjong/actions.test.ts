@@ -280,7 +280,7 @@ describe('endReason 修复 + 结算新字段', () => {
       ranks(1, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
       ranks(1, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
     ], 0);
-    // 手动让 seat 1 胡了
+    // 手动让 seat 1 胡了（双写 huHistory 以维持会话不变量；settle 用 isHued）
     s.players[1]!.isOut = true;
     s.players[1]!.hu = {
       seat: 1,
@@ -291,6 +291,7 @@ describe('endReason 修复 + 结算新字段', () => {
       items: ['平胡+1'],
       selfDraw: true,
     };
+    s.players[1]!.huHistory.push(s.players[1]!.hu!);
     s.scoreEvents.push({
       kind: 'hu',
       seq: 1,
@@ -346,7 +347,7 @@ describe('endReason 修复 + 结算新字段', () => {
       ranks(1, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
       ranks(1, [1, 2, 3, 4, 5, 6, 7, 8, 9]),
     ], 0);
-    // 让 seat 1 胡了
+    // 让 seat 1 胡了（双写 huHistory 以维持会话不变量；settle 用 isHued）
     const huTile = t(0, 1);
     s.players[1]!.isOut = true;
     s.players[1]!.hu = {
@@ -358,6 +359,7 @@ describe('endReason 修复 + 结算新字段', () => {
       items: ['平胡+1'],
       selfDraw: true,
     };
+    s.players[1]!.huHistory.push(s.players[1]!.hu!);
     s.scoreEvents.push({
       kind: 'hu',
       seq: 1,
