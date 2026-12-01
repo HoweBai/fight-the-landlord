@@ -7,6 +7,7 @@ import {
   type Tile,
 } from '@fight-the-landlord/protocol';
 import {
+  balancesEnvelopeMatchesSettlement,
   chooseXlchAction,
   expectedWrittenOffAtZeroBalances,
   huCountForSeat,
@@ -226,5 +227,35 @@ describe('slice-38 expectedWrittenOffAtZeroBalances（全座余额 0 的逐笔�
       { kind: 'chajiao', seq: 1, fromSeat: 0, toSeat: 1, amount: -5, fan: 1 },
     ];
     expect(expectedWrittenOffAtZeroBalances(negative, [])).toEqual([]);
+  });
+});
+
+describe('slice-38 game.balances 信封版本（T35 复审 C1）', () => {
+  it('正例：两信封同 version ⇒ 通过（payload 无 version）', () => {
+    expect(
+      balancesEnvelopeMatchesSettlement(
+        { version: 7, payload: { balances: [] } },
+        { version: 7, payload: { scoreChanges: [] } },
+      ),
+    ).toBe(true);
+  });
+
+  it('负例：payload 自带 version 且恰等于 settlement 信封，但 balances 信封缺失 ⇒ 拒绝（证伪旧实现读 payload.version）', () => {
+    // 旧实现 balances.payload.version(7) === settlement.version(7) ⇒ 会误判通过。
+    expect(balancesEnvelopeMatchesSettlement({ payload: { version: 7 } }, { version: 7 })).toBe(false);
+  });
+
+  it('负例：payload 自带 version 但 balances 信封 version 不同 ⇒ 拒绝', () => {
+    expect(balancesEnvelopeMatchesSettlement({ version: 8, payload: { version: 7 } }, { version: 7 })).toBe(false);
+  });
+
+  it('正例：两信封相同即通过 —— payload.version 不同/缺失不参与（旧实现会误拒）', () => {
+    expect(balancesEnvelopeMatchesSettlement({ version: 7, payload: { version: 99 } }, { version: 7 })).toBe(true);
+    expect(balancesEnvelopeMatchesSettlement({ version: 7, payload: {} }, { version: 7 })).toBe(true);
+  });
+
+  it('负例：settlement 信封缺失 ⇒ 拒绝', () => {
+    expect(balancesEnvelopeMatchesSettlement({ version: 7 }, undefined)).toBe(false);
+    expect(balancesEnvelopeMatchesSettlement(null, { version: 7 })).toBe(false);
   });
 });

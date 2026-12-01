@@ -265,6 +265,29 @@ export function sameTile(a: Tile, b: Tile): boolean {
   return a.s === b.s && a.r === b.r;
 }
 
+/**
+ * `game.balances` 与 `game.settlement` 必须同局同 version。**版本在信封上**（两条消息的
+ * payload 都没有 `version` 契约）——照 slice-18 `balancesMsgs[0].version` 先例。
+ *
+ * T35 复审 C1 抽出为纯函数以便单测证伪旧实现（读 `payload.version`）：
+ *  - 正例：两信封同 version ⇒ true（payload 有没有 version 都不影响）；
+ *  - 负例：payload 自带 version 且「恰好等于」settlement 信封 version，但 balances 信封
+ *    缺失/不同 ⇒ **false**（旧实现会误判通过）；
+ *  - 负例：settlement 信封缺失 ⇒ false。
+ */
+export function balancesEnvelopeMatchesSettlement(
+  balancesMsg: { version?: unknown; payload?: unknown } | null | undefined,
+  settlementMsg: { version?: unknown; payload?: unknown } | null | undefined,
+): boolean {
+  const balancesVersion = balancesMsg?.version;
+  const settlementVersion = settlementMsg?.version;
+  return (
+    typeof balancesVersion === 'number' &&
+    typeof settlementVersion === 'number' &&
+    balancesVersion === settlementVersion
+  );
+}
+
 function tileKey(t: Tile): string {
   return `${t.s}-${t.r}`;
 }
@@ -979,8 +1002,10 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           try {
             reClient = await reconnectMahjongSeat(room, firstHu.seat);
           } catch (err) {
-            // 窗口在等待期间关闭（终局 / 座位失效）⇒ 视为「窗口不适配」，不硬红（复审 I1）。
-            if (err instanceof ConformanceError && /code=(13005|12004)/.test(err.message)) {
+            // 窗口在等待期间关闭 ⇒ 视为「窗口不适配」，不硬红（复审 I1；白名单含
+            // 13005 GAME_OVER / 12004 NOT_IN_ROOM / 12001 ROOM_NOT_FOUND（房间被回收）/
+            // 13010 RECONNECT_RECORD_MISSING（凭据过期/不在房）。
+            if (err instanceof ConformanceError && /code=(13005|12004|12001|13010)/.test(err.message)) {
               info(`② 第 ${attempt} 局重连窗口失效（${err.message}）—— 交给重试判定`);
               return;
             }
@@ -1466,11 +1491,11 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(balanceList.map((b) => b.seat).join(','), '0,1,2,3', '⑥ game.balances 座位升序 0..3');
       checks.eq(balances?.gameType, 'mahjong', '⑥ game.balances.gameType=mahjong');
       checks.eq(balances?.playerCount, 4, '⑥ game.balances.playerCount=4');
-      // T35 复审 C1：版本在**信封**上（payload 无 version）——整条消息对整条消息比。
+      // T35 复审 C1：版本在**信封**上（payload 无 version）——由纯函数做整条消息对整条消息比。
       const settlementEnvelope = room.clients[0]!.last('game.settlement');
       checks.that(
-        typeof balancesMsg.version === 'number' && balancesMsg.version === settlementEnvelope?.version,
-        `⑥ game.balances 信封 version = game.settlement 信封 version（balances=${String(balancesMsg.version)}，settlement=${String(settlementEnvelope?.version)}）`,
+        balancesEnvelopeMatchesSettlement(balancesMsg, settlementEnvelope),
+        `⑥ game.balances 信封 version = game.settlement 信封 version（balances=${String(balancesMsg?.version)}，settlement=${String(settlementEnvelope?.version)}）`,
       );
       checks.that(
         balanceList.every((b) => b.balance === 0),
