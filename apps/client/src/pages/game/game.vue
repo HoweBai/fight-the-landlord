@@ -24,8 +24,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   ClientAction,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
+  type MahjongVariant,
   type RoomInfo,
 } from "@fight-the-landlord/protocol";
 import {
@@ -55,7 +57,7 @@ import { refreshClientConfig } from "../../composables/useClientConfig";
 import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
-import { DEFAULT_MODE_ID, findMode } from "../../gameModes";
+import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameModes";
 import { loadAudioPrefs, playBgm, stopBgm } from "../../audio";
 import { CUES } from "../../audio/cues";
 /** 片①：横屏画布（R710）。 */
@@ -115,17 +117,54 @@ const ROOM_LOCAL_CODES = new Set([
 
 /**
  * 玩法名从 **store** 读（R752）—— 本页**不得**写死「斗地主」字面量。
- * 查不到就回落缺省（`DEFAULT_MODE_ID`）—— 那只会发生在「store 里的 id 与 GAME_MODES 不同步」
- * 这种异常上，回落比渲染空白好。
+ *
+ * 血流成河 T28（spec §4.8.1）：麻将拆成「血战到底」「血流成河」两张卡
+ * （身份 = `(id, variant)` 复合键）⇒ 标题必须按 **`store.activeModeKey`** 查
+ * （`findModeByKey`），不能再用 `findMode(activeMode)`（它只会返回第一条 = 血战）。
+ * 查不到就回落缺省（`DEFAULT_MODE_ID`）—— 那只会发生在「store 里的键与 GAME_MODES
+ * 不同步」这种异常上，回落比渲染空白好。
  */
 const mode = computed(
-  () => findMode(store.activeMode) ?? findMode(DEFAULT_MODE_ID)!,
+  () => findModeByKey(store.activeModeKey) ?? findMode(DEFAULT_MODE_ID)!,
 );
 
 /** 中央：场次名（**按选中的底分查档位表**；查不到就是 `null` —— 不编名字）。 */
 const levelName = computed(() => store.selectedLevelName);
 /** 中央：选中的底分。`null` = 用户还没在大厅选过。 */
 const selectedBaseScore = computed(() => store.selectedBaseScore);
+
+/**
+ * 匹配 / 建房载荷里 `variant` 字段的**唯一门控**（血流成河 T28 / spec §4.8.1 / D18）。
+ *
+ * - **仅「麻将 + 血流」**才带 `variant` 键；
+ * - xzdd **省略键**（缺键 = xzdd；给 xzdd 发键是对旧服务端/旧路径的多余行为变化）；
+ * - 非麻将**不得带键**（协议校验会把「非麻将 + variant」拒成 10001）。
+ *
+ * 为什么不直接 `store.activeVariant`：那会让每个 xzdd 匹配也带上 `variant:'xzdd'`，
+ * 违反「xzdd 行为零变化」的全局约束（旧服务端不认该键）。
+ */
+function variantField(): { variant?: MahjongVariant } {
+  return store.activeGameType === GAME_META.mahjong.id && store.activeVariant === "xlch"
+    ? { variant: store.activeVariant }
+    : {};
+}
+
+/**
+ * 变体展示名（好友房列表标签）：按复合键查卡片名（`GAME_MODES` 是名称的单一真源）。
+ */
+function variantLabel(variant: MahjongVariant): string {
+  return findModeByKey(modeKeyOf({ id: GAME_META.mahjong.id, variant }))?.name ?? variant;
+}
+
+/**
+ * 好友房列表项的变体标签（血流成河 T28 / spec §4.8.1）：**麻将房才渲染**标签；
+ * 旧房缺 `variant` ⇒ 按 xzdd 归（与列表过滤、服务端 `toRoomInfo` 的读侧归一一致）；
+ * 非麻将房返回空串 ⇒ 模板不渲染标签。
+ */
+function roomVariantLabel(room: RoomInfo): string {
+  if (room.variant === undefined && room.gameType !== GAME_META.mahjong.id) return "";
+  return variantLabel(room.variant ?? DEFAULT_MAHJONG_VARIANT);
+}
 
 /** 好友房弹层是否展开（**不是**路由 —— 页面栈的唯一真源仍是 `auth.page`）。 */
 const friendsOpen = ref(false);
@@ -531,6 +570,23 @@ function setRoomsFailure(reason: string): void {
 }
 
 /**
+ * 好友房列表的**变体过滤**（血流成河 T28 / spec §4.8.1）：**仅麻将**按当前变体过滤。
+ *
+ * - 旧服务端/旧房间缺 `variant` ⇒ 按 xzdd 计（与服务端 `toRoomInfo` 的读侧归一一致）；
+ * - 非麻将不过滤（`variant` 不适用于 ddz/pdk）。
+ *
+ * ⚠️ 过滤发生在**加载时**（写进 `rooms`）而不是渲染时：列表项的 join 必须用
+ * **`room.variant`** 而不是 `activeVariant`（spec 逐字），加载后切换变体不重载列表时，
+ * 两条路径的差别才可观测。
+ */
+function filterRoomsByVariant(list: RoomInfo[]): RoomInfo[] {
+  if (store.activeGameType !== GAME_META.mahjong.id) return list;
+  return list.filter(
+    (room) => (room.variant ?? DEFAULT_MAHJONG_VARIANT) === store.activeVariant,
+  );
+}
+
+/**
  * R22：只按统一信封读，`data` 就是 `RoomInfo[]`。
  *
  * R34：非 0 的码一律经 `dispatchRestFailure` 查 `CLIENT_ACTION` 表后执行——
@@ -539,13 +595,14 @@ function setRoomsFailure(reason: string): void {
  * 退化为「重放一次」。`replayed` 保证重放**最多一次**，不循环。
  *
  * Task 9：失败原因走浮层 sticky 项（`rooms`），不再占页面文档流；成功时收起。
+ * 血流成河 T28：成功分支按 `activeVariant` 过滤（见 `filterRoomsByVariant`）。
  */
 async function loadRooms(replayed = false) {
   notices.dismiss("game-error");
   try {
     const res = await rest.rooms(store.activeGameType);
     if (res.code === 0) {
-      rooms.value = res.data ?? [];
+      rooms.value = filterRoomsByVariant(res.data ?? []);
       notices.dismiss("rooms");
       return;
     }
@@ -607,6 +664,9 @@ async function match() {
       //（客户端能力 ∩ 服务端开放）。模板写 `@click="match()"`，避免 MouseEvent 被当成人数。
       gameType: store.activeGameType,
       playerCount: store.effectivePlayerCount,
+      // 血流成河 T28（spec §4.8.1）：**仅麻将 + 血流**带 variant；xzdd/非麻将省略键
+      //（唯一门控点见 `variantField()`；再来一局走的也是本函数 ⇒ 天然保留变体）。
+      ...variantField(),
       // 风控 T8：设备指纹随行（服务器可见、玩家面永不出站 —— K3）
       deviceId: getDeviceId(),
     });
@@ -734,6 +794,40 @@ async function rematchAfterPrompt() {
 }
 
 /**
+ * 已加载列表里查某一房号对应的麻将变体（缺 `variant` 的旧房按 xzdd 归 — 与服务端读侧一致）。
+ * 查不到 ⇒ `undefined`（调用方决定刷新/回落）。
+ */
+function roomVariantOf(code: string): MahjongVariant | undefined {
+  const room = rooms.value.find((r) => r.code === code);
+  return room === undefined ? undefined : room.variant ?? DEFAULT_MAHJONG_VARIANT;
+}
+
+/**
+ * 进房变体的**唯一解析点**（血流成河 T28 / spec §4.8.1 / D18）——返回值只有 `'xlch'` 或
+ * `undefined`（= 载荷省略 variant 键）：
+ *
+ * - **非麻将** ⇒ `undefined`（载荷不得带 variant 键）；
+ * - **已知**（建房回包 / 点列表项能从已加载列表查到）⇒ 用**该房自己的**变体
+ *   （列表项点击必须用 `room.variant`，不是 `activeVariant`）；
+ * - **手输房号查不到** ⇒ 刷新一次列表再查；仍查不到回落 `activeVariant`
+ *   （猜错时由服务端 12012 权威拒绝 —— 本片不新增 `GET /rooms/:code`）；
+ * - **xzdd** ⇒ `undefined`（缺键 = xzdd；给 xzdd 发键违反「xzdd 行为零变化」）。
+ */
+async function resolveJoinVariant(
+  code: string,
+  known?: MahjongVariant,
+): Promise<"xlch" | undefined> {
+  if (store.activeGameType !== GAME_META.mahjong.id) return undefined;
+  let variant = known ?? roomVariantOf(code);
+  if (variant === undefined) {
+    // 手输房号：先查已加载列表（上面），查不到刷新列表再查（spec §4.8.1 逐字）。
+    await loadRooms();
+    variant = roomVariantOf(code) ?? store.activeVariant;
+  }
+  return variant === "xlch" ? "xlch" : undefined;
+}
+
+/**
  * 进房：**同一条 `room.join` 的唯一实现**（R61/R454）。
  *
  * 三条入口全部走这里，**不得**复制第二份 `room.join` 逻辑：
@@ -743,6 +837,10 @@ async function rematchAfterPrompt() {
  *
  * `code` 省略时取输入框；两处都做同样的归一化（去空白 + 大写）——房号由服务端生成，
  * 前端只做大写化，不做任何格式判断（哑终端）。
+ *
+ * 血流成河 T28（spec §4.8.1）：麻将变体由 `resolveJoinVariant()` 解析后**同时**进
+ * REST 占座与 WS 挂载（缺键 = xzdd；xlch 房缺/错 variant 服务端一律 12012）。
+ * `knownVariant` 是建房回包给出的权威变体（免一次列表刷新）。
  *
  * ⚠️ **两步，顺序不可反**（spec §3.2 / R802）：
  *   ① **REST 占座**（`POST /api/rooms/:code/join`）：服务端 `claimSeat`，真服务端里
@@ -759,14 +857,16 @@ async function rematchAfterPrompt() {
  * ⚠️ 归一化后的局部变量**叫 `code`**：`game-store-session-reset.test.ts` 的源码级断言
  * （R418：两条进房路径共用 `setRoom`）钉的就是 `store.setRoom(code,` 这个字面量。
  */
-async function join(entered?: string, replayed = false) {
+async function join(entered?: string, replayed = false, knownVariant?: MahjongVariant) {
   const code = (entered ?? joinCode.value).trim().toUpperCase();
   if (!code || busy.value) return;
   busy.value = true;
   notices.dismiss("game-error");
   try {
+    // 血流成河 T28：变体只解析一次，REST 占座与 WS 挂载用同一个值。
+    const variant = await resolveJoinVariant(code, knownVariant);
     // ① REST 占座（spec §3.2 的 ①）：失败就**不**发 WS、**不**进牌桌（R807）
-    const seated = await rest.joinRoom(code, store.activeGameType);
+    const seated = await rest.joinRoom(code, store.activeGameType, variant);
     if (seated.code !== 0) {
       /**
        * Task 9：REST 占座不是会话失效场景 —— 12001/12002/12004/12008 在 `CLIENT_ACTION`
@@ -795,17 +895,19 @@ async function join(entered?: string, replayed = false) {
           stopGameSession();
           auth.sessionEnded(playerMessage(report.code, { context: "auth" }));
         },
-        replay: () => (replayed ? Promise.resolve() : join(code, true)),
+        replay: () => (replayed ? Promise.resolve() : join(code, true, variant)),
       });
       return;
     }
     // R804：以服务端回包的房号为准（输入框里那串只是候选）
     joinCode.value = (seated.data?.code ?? code).trim().toUpperCase();
 
-    // ② WS 挂载（既有实现，逐字保留；S5.4：带客户端玩法，pdk 房缺它会被 12012 拒）
+    // ② WS 挂载（既有实现；S5.4：带客户端玩法，pdk 房缺它会被 12012 拒；
+    //    血流成河 T28：REST 占座解析出的变体同值随行 —— 只有血流才带键）
     const outcome = await getGameSession().client.send('room.join', {
       roomCode: code,
       gameType: store.activeGameType,
+      ...(variant === undefined ? {} : { variant }),
     });
     if (outcome.status === "blocked") {
       if (outcome.reason instanceof ConnectionDeadError) return;
@@ -858,12 +960,15 @@ async function createAndJoin(replayed = false) {
   busy.value = true;
   notices.dismiss("game-error");
   let roomCode = "";
+  let createdVariant: MahjongVariant | undefined;
   try {
     const res = await rest.createRoom({
       mode: "practice",
       gameType: store.activeGameType,
       playerCount: store.effectivePlayerCount,
       ...(store.selectedBaseScore === null ? {} : { baseScore: store.selectedBaseScore }),
+      // 血流成河 T28：**仅麻将 + 血流**带 variant（xzdd/非麻将省略键 —— 见 `variantField()`）。
+      ...variantField(),
     });
     if (res.code !== 0) {
       /**
@@ -899,6 +1004,9 @@ async function createAndJoin(replayed = false) {
       return;
     }
     joinCode.value = roomCode;
+    // 血流成河 T28：建房回包的 `variant` 是权威变体（麻将必带；非麻将无此键）
+    // ⇒ 进房直接用，免一次列表刷新去猜。
+    createdVariant = res.data?.variant;
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
     reportError("game.createAndJoin", e);
@@ -907,7 +1015,7 @@ async function createAndJoin(replayed = false) {
   } finally {
     busy.value = false;
   }
-  await join(roomCode);
+  await join(roomCode, false, createdVariant);
 }
 
 onMounted(() => {
@@ -1185,6 +1293,11 @@ onUnmounted(() => stopBgm());
                   <text class="game__code">{{ room.code }}</text>
                 </template>
                 <view class="game__meta">
+                  <!-- 血流成河 T28（spec §4.8.1）：麻将房显示变体标签（旧房缺 variant 归 xzdd；
+                       非麻将房不渲染）；列表本身已按 activeVariant 过滤。 -->
+                  <wd-tag v-if="roomVariantLabel(room)" class="game__variant" plain>{{
+                    roomVariantLabel(room)
+                  }}</wd-tag>
                   <wd-tag
                     class="game__status"
                     :type="STATUS_TAG_TYPE[room.status]"

@@ -14,6 +14,7 @@ import {
   type ClientConfig,
   type GameType,
   type MahjongRecordView,
+  type MahjongVariant,
   type PdkRecord,
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
@@ -367,6 +368,12 @@ export function createRoom(payload: {
   /** 多玩法（S5.4）：缺省 = 斗地主/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /**
+   * 血流成河 T28（spec §4.8.1）：麻将变体。**只在血流时由调用方带上**
+   * （xzdd / 非麻将省略这个键 —— 缺键 = xzdd，旧服务端零变化；
+   * 非麻将带 variant 会被服务端按 10001 拒）。
+   */
+  variant?: MahjongVariant;
 }): Promise<RestResponse<RoomInfo>> {
   return authedRequest<RoomInfo>('POST', '/rooms', payload);
 }
@@ -388,12 +395,23 @@ export function createRoom(payload: {
  * 请求从未转发给 room-service ⇒ 不存在「第一次其实已生效」。即便退一步重放，
  * `claimSeat` 对同一 `userId` 也是幂等的（返回原座位）。
  */
-export function joinRoom(code: string, gameType?: GameType): Promise<RestResponse<RoomInfo>> {
-  // S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
+export function joinRoom(
+  code: string,
+  gameType?: GameType,
+  variant?: MahjongVariant,
+): Promise<RestResponse<RoomInfo>> {
+  /**
+   * S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
+   * 血流成河 T28（spec §4.8.1 / D18）：麻将变体**只在血流时**随行（缺键 = xzdd；
+   * 服务端对 xlch 房缺/错 variant 一律 12012）。非麻将调用方不传 ⇒ 旧载荷零变化。
+   */
   return authedRequest<RoomInfo>(
     'POST',
     `/rooms/${encodeURIComponent(code)}/join`,
-    gameType ? { gameType } : {},
+    {
+      ...(gameType ? { gameType } : {}),
+      ...(variant ? { variant } : {}),
+    },
   );
 }
 
