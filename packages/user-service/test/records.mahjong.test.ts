@@ -129,8 +129,8 @@ describe('RecordsService.getMyMahjongRecords', () => {
     const xlchPage = [{ ...page[0]!, variant: 'xlch' }];
     const xlchPlayers = [
       { ...players[0]!, won: 0, hu_history: null },
-      // mysql2 对 JSON 列通常回已解析对象；部分驱动回 JSON 串 —— 两种都要归一。
-      { ...players[1]!, is_out: 0, fan: 1, multiplier: 2, won: 1, hu_history: JSON.stringify([HU_S1]) },
+      // mysql2 对 tinyint 可能回 '1' 串；JSON 列通常回已解析对象，部分驱动回 JSON 串 —— 都要归一。
+      { ...players[1]!, is_out: 0, fan: 1, multiplier: 2, won: '1', hu_history: JSON.stringify([HU_S1]) },
       { ...players[2]!, won: 1, hu_history: [HU_S2_A, HU_S2_B] },
       { ...players[3]!, won: 0, hu_history: null },
     ];
@@ -169,6 +169,21 @@ describe('RecordsService.getMyMahjongRecords', () => {
       expect('won' in seat).toBe(true);
       expect('huHistory' in seat).toBe(true);
     }
+  });
+
+  it('坏值兜底：非法 variant ⇒ xzdd（不透出坏值）；hu_history 坏 JSON ⇒ []（不 500）', async () => {
+    const bogusPage = [{ ...page[0]!, variant: 'bogus' }];
+    const bogusPlayers = [
+      { ...players[0]!, won: 0, hu_history: '{oops' },
+      ...players.slice(1),
+    ];
+    const { service } = serviceWith({ page: bogusPage, players: bogusPlayers });
+    const out = await service.getMyMahjongRecords('u-me');
+
+    const rec = out.items[0]!;
+    expect(rec.variant).toBe('xzdd');
+    expect(rec.seats[0]!.huHistory).toEqual([]);
+    expect(rec.seats[0]!.won).toBe(false);
   });
 
   it('SQL 显式选取新列：页面 r.variant；座位 won/hu_history', async () => {
