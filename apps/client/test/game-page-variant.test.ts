@@ -452,6 +452,29 @@ describe('T28：入座变体的解析（room.variant 优先于 activeVariant）'
     });
   });
 
+  it('手输房号：activeVariant=xzdd 查不到 ⇒ **不**刷新列表（xzdd 兜底省略键，刷新 outcome-neutral）', async () => {
+    const store = useGameStore();
+    store.setClientConfig(mahjongClientConfig());
+    store.setActiveMode('mahjong', 'xzdd');
+
+    const { wrapper, socket, calls } = mountGame(pageRoute({ rooms: [] }));
+    await flushPromises();
+    await openFriends(wrapper);
+
+    await wrapper.find('.game__join input').setValue('ROOMZZ');
+    await wrapper.find('.game__join button').trigger('click');
+    await flushPromises();
+
+    const roomGets = calls.filter(
+      (c) => (c.init?.method ?? 'GET') === 'GET' && c.url.includes('/rooms'),
+    );
+    expect(roomGets, 'xzdd 刷新无收益 ⇒ 不多发列表请求').toHaveLength(1);
+    expect(socket.emittedOf('room.join')[0]!.env.payload).toEqual({
+      roomCode: 'ROOMZZ',
+      gameType: 'mahjong',
+    });
+  });
+
   it('手输房号：刷新后仍查不到 ⇒ 回落 activeVariant（xlch）', async () => {
     const store = useGameStore();
     store.setClientConfig(mahjongClientConfig());
@@ -494,6 +517,117 @@ describe('T28：再来一局保留变体', () => {
       deviceId: getDeviceId(),
       variant: 'xlch',
     });
+  });
+});
+
+describe('T28 负例：非麻将玩法 + 残留 activeVariant=xlch ⇒ 所有载荷不含 variant 键', () => {
+  /**
+   * `store.setActiveMode` **刻意跨玩法保留** `activeVariant`（T26 裁决：变体只在麻将下
+   * 有意义，但状态不随玩法切换清空）⇒ 非麻将路径必须由**玩法**门控，否则残留的
+   * `xlch` 会漏进 match/create/join 载荷（非麻将带 variant 会被服务端 10001 拒）。
+   */
+  function doudizhuWithResidualVariant(): void {
+    const store = useGameStore();
+    store.setClientConfig(mahjongClientConfig());
+    store.setActiveVariant('xlch'); // 残留：切玩法后不清
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(80);
+  }
+
+  it('room.match：精确载荷不含 variant 键', async () => {
+    doudizhuWithResidualVariant();
+    const { wrapper, socket } = mountGame(pageRoute());
+    await flushPromises();
+    await wrapper.find('.game__match button').trigger('click');
+    await flushPromises();
+
+    expect(socket.emittedOf('room.match')[0]!.env.payload).toEqual({
+      mode: 'random',
+      baseScore: 80,
+      gameType: 'doudizhu',
+      playerCount: 3,
+      deviceId: getDeviceId(),
+    });
+  });
+
+  it('createRoom / REST joinRoom / WS room.join：全链不含 variant 键', async () => {
+    doudizhuWithResidualVariant();
+    const { wrapper, socket, calls } = mountGame(
+      pageRoute({
+        create: roomFixture('ROOMDD', { gameType: 'doudizhu', maxPlayers: 3 }),
+      }),
+    );
+    await flushPromises();
+    await openFriends(wrapper);
+
+    const create = wrapper.findAll('button').find((b) => flat(b.text()) === '创建房间');
+    await create!.trigger('click');
+    await flushPromises();
+
+    const createPost = calls.find(
+      (c) => c.init?.method === 'POST' && c.url.endsWith('/rooms'),
+    );
+    expect(JSON.parse(String(createPost!.init?.body))).toEqual({
+      mode: 'practice',
+      baseScore: 80,
+      gameType: 'doudizhu',
+      playerCount: 3,
+    });
+
+    const restJoin = calls.find(
+      (c) => c.init?.method === 'POST' && c.url.includes('/rooms/ROOMDD/join'),
+    );
+    expect(JSON.parse(String(restJoin!.init?.body))).toEqual({ gameType: 'doudizhu' });
+    expect(socket.emittedOf('room.join')[0]!.env.payload).toEqual({
+      roomCode: 'ROOMDD',
+      gameType: 'doudizhu',
+    });
+  });
+
+  it('手输房号 joinRoom：非麻将不触发变体解析的列表刷新', async () => {
+    doudizhuWithResidualVariant();
+    const { wrapper, socket, calls } = mountGame(pageRoute({ rooms: [] }));
+    await flushPromises();
+    await openFriends(wrapper);
+
+    await wrapper.find('.game__join input').setValue('ROOMDD');
+    await wrapper.find('.game__join button').trigger('click');
+    await flushPromises();
+
+    const roomGets = calls.filter(
+      (c) => (c.init?.method ?? 'GET') === 'GET' && c.url.includes('/rooms'),
+    );
+    expect(roomGets, '非麻将不得为变体解析多发列表请求').toHaveLength(1);
+    const restJoin = calls.find(
+      (c) => c.init?.method === 'POST' && c.url.includes('/rooms/ROOMDD/join'),
+    );
+    expect(JSON.parse(String(restJoin!.init?.body))).toEqual({ gameType: 'doudizhu' });
+    expect(socket.emittedOf('room.join')[0]!.env.payload).toEqual({
+      roomCode: 'ROOMDD',
+      gameType: 'doudizhu',
+    });
+  });
+
+  it('非麻将列表即使（异常）带 variant 字段，也不渲染麻将变体标签', async () => {
+    const store = useGameStore();
+    store.setClientConfig(mahjongClientConfig());
+    store.setActiveMode('doudizhu');
+
+    const { wrapper } = mountGame(
+      pageRoute({
+        rooms: [
+          roomFixture('ROOMDD', { gameType: 'doudizhu', maxPlayers: 3, variant: 'xlch' }),
+        ],
+      }),
+    );
+    await flushPromises();
+    await openFriends(wrapper);
+
+    expect(wrapper.find('.game__item').exists(), '列表项本身正常渲染').toBe(true);
+    expect(
+      wrapper.find('.game__variant').exists(),
+      '变体标签的守卫必须先判玩法 —— 非麻将房不得显示麻将变体',
+    ).toBe(false);
   });
 });
 

@@ -157,12 +157,12 @@ function variantLabel(variant: MahjongVariant): string {
 }
 
 /**
- * 好友房列表项的变体标签（血流成河 T28 / spec §4.8.1）：**麻将房才渲染**标签；
- * 旧房缺 `variant` ⇒ 按 xzdd 归（与列表过滤、服务端 `toRoomInfo` 的读侧归一一致）；
- * 非麻将房返回空串 ⇒ 模板不渲染标签。
+ * 好友房列表项的变体标签（血流成河 T28 / spec §4.8.1）：**先判玩法**——非麻将房一律
+ * 不渲染变体标签（即便（不可达地）带了 `variant` 字段）；麻将房缺 `variant` 的旧房
+ * 按 xzdd 归（与列表过滤、服务端 `toRoomInfo` 的读侧归一一致）。
  */
 function roomVariantLabel(room: RoomInfo): string {
-  if (room.variant === undefined && room.gameType !== GAME_META.mahjong.id) return "";
+  if (room.gameType !== GAME_META.mahjong.id) return "";
   return variantLabel(room.variant ?? DEFAULT_MAHJONG_VARIANT);
 }
 
@@ -821,8 +821,15 @@ async function resolveJoinVariant(
   let variant = known ?? roomVariantOf(code);
   if (variant === undefined) {
     // 手输房号：先查已加载列表（上面），查不到刷新列表再查（spec §4.8.1 逐字）。
-    await loadRooms();
-    variant = roomVariantOf(code) ?? store.activeVariant;
+    // ⚠️ 只有**血流**需要刷新：xzdd 兜底发送「省略键」（= xzdd），而列表已按
+    // `activeVariant` 过滤 ⇒ 刷新结果里不可能冒出另一变体的房。xzdd 下刷新是
+    // outcome-neutral 的多余请求，省掉。
+    if (store.activeVariant === "xlch") {
+      await loadRooms();
+      variant = roomVariantOf(code) ?? store.activeVariant;
+    } else {
+      variant = store.activeVariant;
+    }
   }
   return variant === "xlch" ? "xlch" : undefined;
 }
