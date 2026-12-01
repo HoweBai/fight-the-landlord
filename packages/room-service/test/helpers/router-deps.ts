@@ -227,6 +227,8 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
     /** 多玩法（Task 2.2）：随回调带出的玩法/人数（WS 出站据此组装）。 */
     gameType?: string;
     playerCount?: number;
+    /** 血流 T16（spec §4.5.4）：麻将房变体（旧房归一 xzdd；非麻将不出现该键）。 */
+    variant?: string;
   }> = [];
   /** §6.6.1 的投递链路恢复：路由只回调，副作用由 gateway 完成。 */
   const reconnected: Array<{ socket: Socket; view: unknown }> = [];
@@ -253,7 +255,13 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
         roomCode,
         status,
         players: players as unknown as Array<Record<string, unknown>>,
-        ...(info === undefined ? {} : { gameType: info.gameType, playerCount: info.playerCount }),
+        ...(info === undefined
+          ? {}
+          : {
+              gameType: info.gameType,
+              playerCount: info.playerCount,
+              ...(info.variant === undefined ? {} : { variant: info.variant }),
+            }),
       }),
     onReconnected: (socket, view) => {
       reconnected.push({ socket, view });

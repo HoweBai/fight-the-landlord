@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import type { BotInstance, Seat } from '@fight-the-landlord/protocol';
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   entryFeeOf,
   ErrCode,
   GAME_META,
@@ -12,6 +13,7 @@ import {
   type EntryFeeSkipReason,
   type GameType,
   type MahjongRulesConfig,
+  type MahjongVariant,
   type PdkRulesConfig,
   type Tile,
 } from '@fight-the-landlord/protocol';
@@ -224,6 +226,13 @@ export class RoomStartService {
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     const isPdk = gameType === 'paodekuai';
     const isMahjong = gameType === 'mahjong';
+    /**
+     * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的**第一个生产者**（`announce`）要从
+     * 房间 meta 取变体 —— 麻将房旧 Hash 缺 variant 归一 `xzdd`（与 `RoomInfo` 同规则）；
+     * 非麻将恒 `undefined`（公告载荷不出现该键）。
+     * ⚠️ T17 在本函数落地开局闸/`game.start({ variant })` 时**复用同一个值**。
+     */
+    const variant = isMahjong ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // pdk/麻将全程 strict：失败**不得**写 playing / 调 onSeats / 取消票。
     const strict = isPdk || isMahjong ? true : options.strict;
 
@@ -372,6 +381,8 @@ export class RoomStartService {
       isPdk || isMahjong ? true : options.announceFirst === true,
       gameType,
       room.maxPlayers,
+      // 血流 T16（§4.5.4）：`room.matched` 公告的变体维度（仅麻将；旧房归一 xzdd）。
+      variant,
       rules,
       { seed: options.seed, testDeck: options.testDeck, testTiles: options.testTiles },
     );
@@ -953,6 +964,8 @@ export class RoomStartService {
     announceFirst: boolean,
     gameType: GameType,
     playerCount: number,
+    /** 血流 T16（spec §4.5.4 / D18）：麻将变体（仅麻将房有值；旧房归一 `xzdd`）。 */
+    variant: MahjongVariant | undefined,
     /** pdk 的规则快照（D19：局中改配置不影响进行中的牌局）；斗地主为 undefined。 */
     rules: PdkRulesConfig | MahjongRulesConfig | undefined,
     /** 内部测试钩子（Task 4.4）：仅 conformance 传入；生产 undefined。 */
@@ -961,7 +974,7 @@ export class RoomStartService {
     const players = this.buildStartPlayers(seats, bindings);
     // 🔴 匹配路径：**先公告、再开局**（见 `startRoom` 的 `announceFirst` 说明 ——
     //    否则 `game.deal` 会在玩家登记座位之前发出去，三家都收不到）
-    if (announceFirst) await this.announce(code, seats, gameType, playerCount);
+    if (announceFirst) await this.announce(code, seats, gameType, playerCount, variant);
     let ok = true;
     try {
       /**
@@ -1004,7 +1017,7 @@ export class RoomStartService {
      *     之后，这条重试会把同一局计两次。
      */
     if (ok) incGame(gamesStartedTotal, gameType);
-    if (!announceFirst) await this.announce(code, seats, gameType, playerCount);
+    if (!announceFirst) await this.announce(code, seats, gameType, playerCount, variant);
     return ok;
   }
 
@@ -1046,6 +1059,8 @@ export class RoomStartService {
     seats: Seat[],
     gameType: GameType,
     playerCount: number,
+    /** 血流 T16（spec §4.5.4 / D18）：麻将房恒有值（旧房归一 `xzdd`）；非麻将 `undefined`。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     const humans = humanSeats(seats);
     if (humans.length === 0) return;
@@ -1059,6 +1074,8 @@ export class RoomStartService {
           // 多玩法（Task 2.2 / spec §4.6.2）：客户端据此选 board / 自动 join 回传玩法。
           gameType,
           playerCount,
+          // 血流 T16（spec §4.5.4 / D18）：变体随公告下发（协议：仅麻将载荷合法）。
+          ...(variant === undefined ? {} : { variant }),
         }),
       );
     } catch (err) {

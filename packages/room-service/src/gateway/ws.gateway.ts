@@ -18,6 +18,7 @@ import {
   type GameType,
   type GameView,
   type MahjongMeldView,
+  type MahjongVariant,
   type RecordWriteRequest,
   type SettlementResult,
   type Tile,
@@ -40,7 +41,7 @@ import { RiskClient } from './risk.client';
 import { ReconnectService } from '../reconnect/reconnect.service';
 import { RoomsService, type Room } from '../rooms/rooms.service';
 import { GameClient } from './game.client';
-import { routeClientMessage, type RouterDeps } from './message.router';
+import { routeClientMessage, outboundVariantOf, type RouterDeps } from './message.router';
 import { RoomStartService } from '../rooms/rooms.start';
 // 昵称片：第 13 个构造依赖（值导入 —— DI 元数据要用运行期类引用）。
 import { RoomNicknamesService } from '../rooms/room-nicknames.service';
@@ -188,9 +189,12 @@ export type MatchEvent =
       /**
        * 多玩法（Task 2.2 / spec §4.6.2）：新生产者一律写；部署窗口里旧 producer
        * 发的事件缺这两个字段（客户端按缺省 doudizhu/3 处理）。
+       * 血流 T16（spec §4.5.4 / D18）：麻将变体 —— 旧 producer 缺省 ⇒ 不凭空补
+       *（新生产者 `rooms.start.announce` 对麻将房恒写，旧房归一 xzdd）。
        */
       gameType?: GameType;
       playerCount?: number;
+      variant?: MahjongVariant;
     }
   | {
       event: 'match.timeout';
@@ -584,6 +588,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       this.seatOwners.set(`${roomCode}:${pushSeat}`, userId);
       // 多玩法（Task 2.2 / spec §4.6.2）：连接补推同样带玩法/人数（新客户端据此恢复 board）；
       // 旧房间形状（fixture/部署窗口缺 gameType）不凭空补 —— 客户端按 doudizhu/3 缺省。
+      // 血流 T16（spec §4.5.4 / D18）：第三个 `room.matched` 生产者 —— 直接读 room meta 的
+      // variant（麻将房旧 Hash 缺 variant 归一 `xzdd`；非麻将不出现该键）。
+      const variant = outboundVariantOf(room);
       socket.emit(
         'room.matched',
         envelope(0, {
@@ -592,6 +599,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           ...(room.gameType === undefined
             ? {}
             : { gameType: room.gameType, playerCount: room.maxPlayers }),
+          ...(variant === undefined ? {} : { variant }),
         }),
       );
       // 记牌器收费片：连接补推也要带本局开通状态（fail-open：读失败只 warn）。
@@ -857,12 +865,19 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
         // 昵称片 · 设计 D6：房间消息不参与对局 version 判定 ⇒ version 沿用
         // `room.matched` 的 0。
         // 多玩法（Task 2.2 / spec §4.6.2）：随带 gameType/playerCount，新客户端据此选 board。
+        // 血流 T16（spec §4.5.4）：麻将房随带 variant（旧房归一 xzdd；非麻将不出现该键）。
         this.server?.to(roomCode).emit(
           'room.state_update',
           envelope(0, {
             status,
             players,
-            ...(info === undefined ? {} : { gameType: info.gameType, playerCount: info.playerCount }),
+            ...(info === undefined
+              ? {}
+              : {
+                  gameType: info.gameType,
+                  playerCount: info.playerCount,
+                  ...(info.variant === undefined ? {} : { variant: info.variant }),
+                }),
           }),
         );
       },
@@ -1027,6 +1042,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           // 多玩法（Task 2.2）：旧 producer 的事件缺字段 ⇒ 不凭空补（客户端有缺省）。
           ...(event.gameType === undefined ? {} : { gameType: event.gameType }),
           ...(event.playerCount === undefined ? {} : { playerCount: event.playerCount }),
+          // 血流 T16（spec §4.5.4 / D18）：新生产者（announce）对麻将房恒写 variant；
+          // 部署窗口里旧 producer 缺省 ⇒ 同样不凭空补。
+          ...(event.variant === undefined ? {} : { variant: event.variant }),
         }),
       );
     }
@@ -1074,6 +1092,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
                 winnerSeats: result.winnerSeats,
                 endReason: result.endReason,
                 huazhuSeats: result.huazhuSeats,
+                // 血流 T16（spec §4.5.4 步骤 4）：变体从结算取；旧结算缺省 ⇒ 不凭空补。
+                ...(result.variant === undefined ? {} : { variant: result.variant }),
               }
             : { winner: result?.winner ?? ('landlord' as const) };
       this.broadcastLocal(event.roomCode, 'game.finished', event.version, finishedPayload);

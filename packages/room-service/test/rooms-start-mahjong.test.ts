@@ -17,6 +17,7 @@ import { RobotClient } from '../src/gateway/robot.client';
 import { createFakeRedis, asRedis, type FakeRedis } from './helpers/fake-redis';
 import { asConfigCache, makeConfigCache, type ConfigCacheStub } from './helpers/config-cache.stub';
 import { ReconnectService } from '../src/reconnect/reconnect.service';
+import { CHANNELS } from '../src/channels';
 
 describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   let redis: FakeRedis;
@@ -51,6 +52,22 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
     await rooms.create({ mode: 'gold', roomCode: code, gameType: 'mahjong' });
     for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join(code, id, 'mahjong');
   }
+
+  /** 血流（xlch）麻将房：4 人全部按房间变体入座。 */
+  async function xlchRoom(code = 'XLCH01'): Promise<void> {
+    await rooms.create({ mode: 'gold', roomCode: code, gameType: 'mahjong', variant: 'xlch' });
+    for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join(code, id, 'mahjong', 'xlch');
+  }
+
+  /** `room.matched` 公告载荷（`match:events` 频道上的 JSON）。 */
+  const announced = () =>
+    (redis.publish as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([channel]) => channel === CHANNELS.matchEvents)
+      .map(
+        ([, message]) =>
+          JSON.parse(String(message)) as { event?: string; gameType?: string; variant?: string },
+      )
+      .filter((event) => event.event === 'room.matched');
 
   it('金币场 + sbr(burn48) + 闸关 ⇒ 不开局，房间仍 waiting', async () => {
     await mahjongRoom();
@@ -88,5 +105,42 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
     const outcome = await service.startRoomOutcome('MJ001', { strict: false });
 
     expect(outcome).toBe('started');
+  });
+
+  /**
+   * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的第一个生产者 —— `announce` 必须
+   * 从房间 meta 取 variant；旧麻将房（Hash 缺 variant）出站归一 `xzdd`（与 `RoomInfo` 同规则）。
+   */
+  it('T16：room.matched 公告带麻将变体（旧房归一 xzdd）', async () => {
+    await mahjongRoom();
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
+
+    await service.startRoomOutcome('MJ001', { strict: false });
+
+    expect(announced()).toHaveLength(1);
+    expect(announced()[0]).toMatchObject({ gameType: 'mahjong', variant: 'xzdd' });
+  });
+
+  it('T16：xlch 房的 room.matched 公告带 xlch（从房间 meta 取）', async () => {
+    await xlchRoom();
+    // T17 起关闸会在开局处拦 xlch；开闸让本用例只看公告装配（前向兼容）。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
+
+    const outcome = await service.startRoomOutcome('XLCH01', { strict: false });
+
+    expect(outcome).toBe('started');
+    expect(announced()).toHaveLength(1);
+    expect(announced()[0]).toMatchObject({ gameType: 'mahjong', variant: 'xlch' });
+  });
+
+  it('T16：非麻将房（斗地主）的公告不带 variant 键（协议：仅麻将载荷合法）', async () => {
+    await rooms.create({ mode: 'practice', roomCode: 'DDZ001' });
+    for (const id of ['u1', 'u2', 'u3']) await rooms.join('DDZ001', id);
+
+    await service.startRoomOutcome('DDZ001', { strict: true });
+
+    expect(announced()).toHaveLength(1);
+    expect(announced()[0]).not.toHaveProperty('variant');
   });
 });

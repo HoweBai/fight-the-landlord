@@ -687,6 +687,69 @@ describe('片⑦ 修复（slice-12 竞态）：连接建立时的匹配补推', 
     ]);
   });
 
+  /**
+   * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的**第三个生产者**（连接补推）——
+   * 直接读 room meta 的 variant；旧麻将房（Hash 缺 variant）出站归一 `xzdd`；
+   * 非麻将房不出现该键（协议：variant 仅麻将载荷合法）。
+   */
+  it('补推 room.matched 携带麻将 variant（xlch；血流 T16 / D18）', async () => {
+    const ctx = makeGateway();
+    ctx.reconnect.resolveRecoverableRoom.mockResolvedValue({
+      roomCode: 'ROOM1',
+      source: 'ticket',
+      status: 'waiting',
+    });
+    ctx.rooms.findOne.mockResolvedValue({
+      ...roomInfo,
+      gameType: 'mahjong',
+      maxPlayers: 4,
+      variant: 'xlch',
+    });
+    const sock = makeSocket({
+      auth: { userId: 'user-1', internalToken: 'internal-secret' },
+    });
+
+    await ctx.gateway.handleConnection(sock);
+
+    expect(sock.emitted).toEqual([
+      [
+        'room.matched',
+        {
+          version: 0,
+          payload: { roomCode: 'ROOM1', seat: 0, gameType: 'mahjong', playerCount: 4, variant: 'xlch' },
+        },
+      ],
+    ]);
+  });
+
+  it('补推：旧麻将房（Hash 缺 variant）归一 xzdd；非麻将房不凭空补 variant 键', async () => {
+    for (const over of [
+      { gameType: 'mahjong' as const, maxPlayers: 4 },
+      { gameType: 'paodekuai' as const, maxPlayers: 3 },
+    ]) {
+      const ctx = makeGateway();
+      ctx.reconnect.resolveRecoverableRoom.mockResolvedValue({
+        roomCode: 'ROOM1',
+        source: 'ticket',
+        status: 'waiting',
+      });
+      ctx.rooms.findOne.mockResolvedValue({ ...roomInfo, ...over });
+      const sock = makeSocket({
+        auth: { userId: 'user-1', internalToken: 'internal-secret' },
+      });
+
+      await ctx.gateway.handleConnection(sock);
+
+      const matched = sock.emitted.find(([type]) => type === 'room.matched')!;
+      const payload = (matched[1] as { payload: Record<string, unknown> }).payload;
+      if (over.gameType === 'mahjong') {
+        expect(payload.variant, '旧麻将房归一 xzdd（与 RoomInfo 同规则）').toBe('xzdd');
+      } else {
+        expect(payload, '非麻将房不得出现 variant 键').not.toHaveProperty('variant');
+      }
+    }
+  });
+
   it('命中 + 房态 playing ⇒ **先 game.deal（version 对）、后 room.matched**，seat 用 view.seat', async () => {
     const view = { roomCode: 'ROOM1', seat: 1, state: 'playing', version: 7 };
     const { ctx, sock } = await lateComer(
@@ -1019,6 +1082,38 @@ describe('WsGateway message routing (ack carries the response, §6.2)', () => {
     ]);
     // §6.4 规则 3：room.state_update 的载荷绝不含 isRobot
     expect(JSON.stringify(players)).not.toContain('isRobot');
+  });
+
+  /**
+   * 血流 T16（spec §4.5.4）：`onRoomStateChanged` / `room.state_update` 的 meta 带 variant
+   * （router 的回调 → 网关出站这一整段真接线；`onRoomStateChanged` 的组装在 router 侧）。
+   */
+  it('room.join ⇒ room.state_update 的 meta 带麻将 variant（血流 T16）', async () => {
+    ctx.rooms.findOne.mockResolvedValue({
+      code: 'ROOM1',
+      mode: 'random',
+      players: seatsOf('user-1', 'user-2'),
+      maxPlayers: 4,
+      // playing：xlch 关闸只拦 waiting 房 —— 缺省配置桩（闸关）下本用例仍能走通入座。
+      status: 'playing',
+      baseScore: 100,
+      createdAt: Date.now(),
+      gameType: 'mahjong',
+      variant: 'xlch',
+    });
+    const sock = connected();
+    const ack = await emit(
+      ctx.gateway,
+      sock,
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xlch' }),
+    );
+
+    expect(ack.code).toBe(0);
+    const stateUpdate = ctx.serverEmit.mock.calls.find(([type]) => type === 'room.state_update');
+    expect(stateUpdate, 'room.state_update 必须发出（否则本条空转）').toBeDefined();
+    expect(stateUpdate![1]).toMatchObject({
+      payload: { status: 'playing', gameType: 'mahjong', playerCount: 4, variant: 'xlch' },
+    });
   });
 
   it('answers 12004 when joining a room the caller is not part of', async () => {
@@ -1623,6 +1718,65 @@ describe('WsGateway → client translation of game events (§4.4 table)', () => 
     expect(finished[1]).toEqual({ version: 20, payload: { winner: 'farmer' } });
   });
 
+  /**
+   * 血流 T16（spec §4.5.4 步骤 4）：`game.finished` 的麻将分支从 result 取 variant。
+   * 旧结算（game-service 尚未带 variant）⇒ 不凭空补键（部署窗口兼容）。
+   */
+  it('game.ended（麻将）⇒ game.finished 携带 result.variant（血流 T16）', () => {
+    const mahjongResult = (variant?: 'xlch') =>
+      ({
+        gameType: 'mahjong',
+        playerCount: 4,
+        baseScore: 1,
+        winnerSeats: [2],
+        scoreChanges: [],
+        fanDetails: [],
+        events: [],
+        burn: [],
+        rakeTotal: 0,
+        chajiao: [],
+        liuju: false,
+        huazhuSeats: [3],
+        endReason: 'threeWinners',
+        writtenOff: [],
+        ...(variant === undefined ? {} : { variant }),
+      }) as never;
+
+    ctx.gateway.onGameEvent({
+      event: 'game.ended',
+      roomCode: 'ROOM1',
+      version: 21,
+      result: mahjongResult('xlch'),
+    });
+
+    const withVariant = ctx.serverEmit.mock.calls.find(([type]) => type === 'game.finished')!;
+    expect(withVariant).toBeDefined();
+    expect(withVariant[1]).toMatchObject({
+      version: 21,
+      payload: {
+        gameType: 'mahjong',
+        winnerSeats: [2],
+        endReason: 'threeWinners',
+        huazhuSeats: [3],
+        variant: 'xlch',
+      },
+    });
+
+    // 旧结算缺 variant ⇒ 不出现该键
+    ctx.serverEmit.mockClear();
+    ctx.gateway.onGameEvent({
+      event: 'game.ended',
+      roomCode: 'ROOM1',
+      version: 22,
+      result: mahjongResult(),
+    });
+    const legacy = ctx.serverEmit.mock.calls.find(([type]) => type === 'game.finished')!;
+    expect(legacy).toBeDefined();
+    expect((legacy[1] as { payload: Record<string, unknown> }).payload).not.toHaveProperty(
+      'variant',
+    );
+  });
+
   it('skips seats with no live connection instead of throwing', () => {
     expect(() =>
       ctx.gateway.onGameEvent({
@@ -1684,6 +1838,56 @@ describe('WsGateway match hand-off (§8.2)', () => {
         { version: 0, payload: { roomCode: 'ROOM1', seat: 0, gameType: 'paodekuai', playerCount: 3 } },
       ],
     ]);
+  });
+
+  it('room.matched 携带 variant（血流 T16 / D18 第二个生产者：match:events）', () => {
+    const ctx = makeGateway();
+    const sock = makeSocket({ auth: { userId: 'alice', internalToken: 'internal-secret' } });
+    ctx.gateway.handleConnection(sock);
+
+    ctx.gateway.onMatchEvent({
+      event: 'room.matched',
+      roomCode: 'ROOM1',
+      seats: [{ userId: 'alice', seat: 0 }],
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+    });
+
+    expect(sock.emitted).toEqual([
+      [
+        'room.matched',
+        {
+          version: 0,
+          payload: {
+            roomCode: 'ROOM1',
+            seat: 0,
+            gameType: 'mahjong',
+            playerCount: 4,
+            variant: 'xlch',
+          },
+        },
+      ],
+    ]);
+  });
+
+  it('room.matched 旧生产者（事件缺 variant）⇒ 不凭空补 variant 键（部署窗口兼容）', () => {
+    const ctx = makeGateway();
+    const sock = makeSocket({ auth: { userId: 'alice', internalToken: 'internal-secret' } });
+    ctx.gateway.handleConnection(sock);
+
+    ctx.gateway.onMatchEvent({
+      event: 'room.matched',
+      roomCode: 'ROOM1',
+      seats: [{ userId: 'alice', seat: 0 }],
+      gameType: 'mahjong',
+      playerCount: 4,
+    });
+
+    const matched = sock.emitted.find(([type]) => type === 'room.matched')!;
+    expect((matched[1] as { payload: Record<string, unknown> }).payload).not.toHaveProperty(
+      'variant',
+    );
   });
 
   it('system_warning → 定向 system.warning（pdk 开局重试/取消；Task 2.4 / RH3-b）', () => {

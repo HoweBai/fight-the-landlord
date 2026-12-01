@@ -127,13 +127,15 @@ export interface RouterDeps {
   /**
    * 昵称片 · 设计 D6：入座/离座成功后向房间广播 `room.state_update`。
    * 多玩法（Task 2.2）：随带 `gameType`/`playerCount`（spec §4.6.2）—— 新客户端据此渲染
-   * 对应 board；旧客户端忽略新增字段。路由只回调，Socket.IO 副作用由 `WsGateway` 完成。
+   * 对应 board；旧客户端忽略新增字段。
+   * 血流 T16（spec §4.5.4 / D18）：麻将房随带 `variant`（旧房归一 `xzdd`；非麻将不出现该键）。
+   * 路由只回调，Socket.IO 副作用由 `WsGateway` 完成。
    */
   onRoomStateChanged?: (
     roomCode: string,
     status: string,
     players: RoomPlayer[],
-    info: { gameType: GameType; playerCount: number },
+    info: { gameType: GameType; playerCount: number; variant?: MahjongVariant },
   ) => void;
   /**
    * 重连成功后的**投递链路恢复**（§6.6.1）：
@@ -398,7 +400,15 @@ async function dispatch(
       return ok();
 
     case 'room.join':
-      return handleJoin(socket, deps, message.payload.roomCode, userId, message.payload.gameType);
+      return handleJoin(
+        socket,
+        deps,
+        message.payload.roomCode,
+        userId,
+        message.payload.gameType,
+        // 血流 T16（spec §4.5.4 / D18）：WS 入座的变体载荷（协议已校验「仅麻将合法」）。
+        message.payload.variant,
+      );
 
     case 'room.leave':
       return handleLeave(socket, deps, message.payload.roomCode, userId);
@@ -715,6 +725,8 @@ async function handleJoin(
   userId: string,
   /** 多玩法（Task 2.2 / D16）：客户端能力声明；缺省 doudizhu（旧客户端）。 */
   gameType?: GameType,
+  /** 血流 T16（spec §4.5.4 / D18）：麻将变体；缺省归一 `xzdd`（旧客户端）。 */
+  variant?: MahjongVariant,
 ): Promise<Ack> {
   /**
    * **风控 T3 · 封禁读点 ④**（规格 §2.7-2 ④ / C9）：join 前读 `risk:banned:{userId}`，
@@ -735,6 +747,23 @@ async function handleJoin(
    */
   if ((room.gameType ?? DEFAULT_GAME_TYPE) !== (gameType ?? DEFAULT_GAME_TYPE)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+  }
+
+  /**
+   * 血流成河 T16（spec §4.5.4 / D18 / H-1）：WS `room.join` 与 REST join 同款**变体相等校验**，
+   * 同样在**登记投递/清票/入座之前**。双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；
+   * 客户端旧载荷缺 variant = xzdd）—— xzdd 房/旧客户端零变化；xlch 房缺/错 variant ⇒ 12012。
+   */
+  const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+  }
+  /**
+   * 血流成河 T16（spec §4.5.4 / D6）：xlch 总闸的 WS 执法点 —— **只拦 `waiting` 房**。
+   * 进行中的 `playing` 房不拦（关闸不打断在途局：断线回来的玩家照常回桌）。
+   */
+  if (roomVariant === 'xlch' && room.status === 'waiting' && !deps.configCache.mahjongXlchEnabled()) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：
@@ -798,9 +827,12 @@ async function handleJoin(
   const players = await buildRoomPlayers(deps, room, userId);
   // 昵称片 · 设计 D6：好友房逐人入座 ⇒ 先入房者也要拿到后入者的昵称。
   // 载荷复用同一份 `players`，保证 ack 与广播字段一致。
+  // 血流 T16（spec §4.5.4）：meta 的 variant 只属于麻将房（旧房归一 `xzdd`）。
+  const metaVariant = outboundVariantOf(room);
   deps.onRoomStateChanged?.(roomCode, room.status, players, {
     gameType: room.gameType ?? DEFAULT_GAME_TYPE,
     playerCount: room.maxPlayers,
+    ...(metaVariant === undefined ? {} : { variant: metaVariant }),
   });
   // ⚠️ **真实 id**（`room.players`），不是 `players`（出站已掩码）——见 R48。
   // 登记成 `seat-1` 会让 `game.deal` 投递到一个不存在的玩家：机器人座位永远收不到牌。
@@ -897,9 +929,12 @@ async function handleLeave(socket: Socket, deps: RouterDeps, roomCode: string, u
     const updated = await deps.rooms.findOne(roomCode);
     if (updated) {
       const players = await buildRoomPlayers(deps, updated, userId);
+      // 血流 T16（spec §4.5.4）：离座广播与入座同款 —— 麻将房 meta 带 variant。
+      const metaVariant = outboundVariantOf(updated);
       deps.onRoomStateChanged?.(roomCode, updated.status, players, {
         gameType: updated.gameType ?? DEFAULT_GAME_TYPE,
         playerCount: updated.maxPlayers,
+        ...(metaVariant === undefined ? {} : { variant: metaVariant }),
       });
     }
   }
@@ -1133,6 +1168,18 @@ function userIdOf(socket: Socket): string | null {
  */
 export function toOutboundPlayerId(userId: string, seat: number): string {
   return userId.startsWith('bot-') ? `seat-${seat}` : userId;
+}
+
+/**
+ * 血流 T16（spec §4.5.4 / D18）：麻将房 variant 的**出站值** —— 旧 Hash 缺 variant 归一
+ * `xzdd`（与 `RoomInfo` 同规则）；非麻将恒 `undefined`（协议：variant 仅麻将载荷合法
+ * ⇒ 字段省略）。单一真源：`room.state_update` 的两处回调组装（本文件）与 `room.matched`
+ * 的连接补推（`ws.gateway.ts` 的 `replayActiveGame`）共用。
+ */
+export function outboundVariantOf(room: Room): MahjongVariant | undefined {
+  return (room.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong'
+    ? (room.variant ?? DEFAULT_MAHJONG_VARIANT)
+    : undefined;
 }
 
 /**
