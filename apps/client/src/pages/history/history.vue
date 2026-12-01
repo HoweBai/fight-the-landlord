@@ -28,6 +28,7 @@
  * **行为与「onReachBottom 翻页」一致**，且三端可用。
  */
 import { computed, onMounted, ref } from 'vue';
+import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
 import * as rest from '../../net/rest';
 import { dispatchRestFailure } from '../../net/errors';
@@ -122,12 +123,16 @@ const GAME_LABEL: Readonly<Record<typeof GAME_MODES[number]['id'], string>> = {
   mahjong: '麻将',
 };
 /**
- * 历史页可筛的玩法：麻将战绩接口（`/records/mine?gameType=mahjong`）尚未接入
- * ⇒ **暂不出现在筛选下拉**（麻将记录已落库，接口补齐后在这里放开即可）。
+ * 历史页可筛的玩法（三种记录表都已接入）：**按 GameType 去重**（T32）。
+ * T25 把 `GAME_MODES` 的麻将拆成「血战到底 / 血流成河」两条**卡片**，但历史接口
+ * 仍按 `gameType=mahjong` 一次覆盖两种变体 ⇒ 下拉必须一个玩法一条
+ * （直接复用 `GAME_MODES` 会出现两条「麻将」，同一张表被筛两次且 `:key` 撞车）。
+ * 标签取 `GAME_LABEL`（与触发按钮同源，显示「麻将」而不是某一张变体卡的名字）。
  */
 type HistoryGame = 'doudizhu' | 'paodekuai' | 'mahjong';
-/** 历史页可筛的玩法（三种记录表都已接入）。 */
-const HISTORY_GAME_MODES = GAME_MODES;
+const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = GAME_MODES.filter(
+  (mode, index, all) => all.findIndex((m) => m.id === mode.id) === index,
+).map((mode) => ({ id: mode.id, name: GAME_LABEL[mode.id] }));
 const MODE_LABEL_SHORT: Readonly<Record<string, string>> = {
   all: '全部',
   random: '匹配',
@@ -273,7 +278,39 @@ const pdkCards = computed(() =>
   })),
 );
 
-/** 麻将卡片视图模型（只做展示映射；胜负 = 服务端 isOut 字段）。 */
+/** 变体标签（T32）：卡片玩法标签 —— 血战到底 / 血流成河。 */
+const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
+  xzdd: '血战到底',
+  xlch: '血流成河',
+};
+
+/** 旧记录缺 `variant` ⇒ 按 xzdd 解读（全局缺省口径；T22 起读取面恒出）。 */
+function mahjongVariantOf(record: MahjongRecordView): MahjongVariant {
+  return record.variant ?? DEFAULT_MAHJONG_VARIANT;
+}
+
+type MahjongSeatView = MahjongRecordView['seats'][number];
+
+/**
+ * 胡次数 N（T32 / spec §4.7）：`huHistory` 非空 ⇒ 其长度；旧记录缺失/空 ⇒
+ * `won ? 1 : 0`（`hu` 只是最后一条镜像，不能拿它数次数）。
+ */
+function mahjongHuCount(seat: MahjongSeatView): number {
+  const history = seat.huHistory?.length ?? 0;
+  return history > 0 ? history : seat.won === true ? 1 : 0;
+}
+
+/**
+ * 结果标签：`胡` / `胡×N` / `未胡`。胜口径读 **`won`**（T32）—— 血流 `isOut` 恒 0，
+ * 读 `isOut` 会把所有 xlch 赢家显示成「未胡」；N>1 才带次数（单胡文案不变）。
+ */
+function mahjongResultLabel(seat: MahjongSeatView): string {
+  if (seat.won !== true) return '未胡';
+  const count = mahjongHuCount(seat);
+  return count > 1 ? `胡×${count}` : '胡';
+}
+
+/** 麻将卡片视图模型（只做展示映射；变体标签 + 胜口径读服务端 `won`/`huHistory`）。 */
 const mahjongCards = computed(() =>
   mahjongRecords.value.map((record) => {
     const key = `mahjong:${record.roomCode}:${record.endedAt}`;
@@ -281,6 +318,7 @@ const mahjongCards = computed(() =>
       key,
       record,
       mine: record.seats.find((p) => p.seat === record.ownSeat) ?? null,
+      variant: mahjongVariantOf(record),
       open: expandedKeys.value.has(key),
     };
   }),
@@ -679,7 +717,7 @@ onMounted(() => {
             </view>
           </template>
 
-          <!-- T12：四川麻将战绩（胡/未胡 + 缺门/番/分差；不展示他人未胡手牌）。 -->
+          <!-- T12/T32：四川麻将战绩（变体标签 + 胡/胡×N/未胡 + 缺门/番/分差；不展示他人未胡手牌）。 -->
           <template v-else>
             <view v-for="card in mahjongCards" :key="card.key" class="history__card history__card--pdk">
               <button type="button" class="history__summary" @click="toggle(card.key)">
@@ -687,16 +725,18 @@ onMounted(() => {
                   <text class="history__time">{{ formatTime(card.record.endedAt) }}</text>
                   <text class="history__mode">{{ MODE_LABEL[card.record.mode] }}</text>
                   <text class="history__mode">四川麻将</text>
+                  <!-- T32：变体标签来自 `record.variant`（旧记录缺失 ⇒ 血战到底）。 -->
+                  <text class="history__mode">{{ MAHJONG_VARIANT_LABEL[card.variant] }}</text>
                   <text class="history__mode">{{ card.record.playerCount }} 人局</text>
                 </view>
                 <view class="history__row">
                   <text
                     class="history__result"
                     :class="{
-                      'history__result--win': card.mine?.isOut === true,
-                      'history__result--lose': card.mine !== null && card.mine.isOut !== true,
+                      'history__result--win': card.mine?.won === true,
+                      'history__result--lose': card.mine !== null && card.mine.won !== true,
                     }"
-                  >{{ card.mine?.isOut ? '胡' : '未胡' }}</text>
+                  >{{ card.mine ? mahjongResultLabel(card.mine) : '未胡' }}</text>
                   <text class="history__score">{{ card.mine ? formatDelta(card.mine.delta) : '—' }}</text>
                   <text v-if="card.mine?.fan !== undefined" class="history__mode">
                     {{ card.mine.fan }} 番
@@ -714,7 +754,8 @@ onMounted(() => {
                     <text class="history__player-role">
                       {{ p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}` }}
                     </text>
-                    <text class="history__player-role">{{ p.isOut ? '已胡' : '未胡' }}</text>
+                    <!-- T32：每座是否胡过读 `won`（血流 isOut 恒 0；旧记录 won 由 T22 读取面补出）。 -->
+                    <text class="history__player-role">{{ p.won ? '已胡' : '未胡' }}</text>
                     <text v-if="p.fan !== undefined" class="history__player-role">{{ p.fan }} 番</text>
                     <text class="history__player-score">{{ formatDelta(p.delta) }}</text>
                   </view>
