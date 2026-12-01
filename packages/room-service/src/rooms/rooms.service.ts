@@ -1,7 +1,17 @@
 // packages/room-service/src/rooms/rooms.service.ts
 import { Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
-import { DEFAULT_GAME_TYPE, ErrCode, GAME_META, isGameType, type GameType, type Seat } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  GAME_META,
+  isGameType,
+  isMahjongVariant,
+  type GameType,
+  type MahjongVariant,
+  type Seat,
+} from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { claimSeat, readSeats, releaseSeat, cardCountKey, fillAtKey, nicknamesKey, roomBalancesKey, ccstateKey, seatsKey, startAttemptsKey, ROOM_TTL_SECONDS } from './rooms.seats';
@@ -24,6 +34,11 @@ export interface RoomMeta {
    *（不视为坏房）；新写入一律 `gameType ?? 'doudizhu'`。
    */
   gameType?: GameType;
+  /**
+   * 麻将变体（血流成河 S1 / spec D5）：**仅麻将房**携带；非麻将/未指定时落盘空串。
+   * 读侧归一：空串/缺失 ⇒ `undefined`（使用方按 `xzdd` 处理）；非空非法 ⇒ 坏房。
+   */
+  variant?: MahjongVariant;
   baseScore: number;
   /** 容量 = 该玩法/人数的座位数（旧房间 3；跑得快 2/3/4 —— spec D6）。 */
   maxPlayers: number;
@@ -49,6 +64,11 @@ export interface RoomInfo {
   baseScore: number;
   /** 多玩法（Task 2.2）：缺省语义 = doudizhu（旧客户端忽略新增字段）。 */
   gameType?: GameType;
+  /**
+   * 麻将变体（血流成河 S1 / spec D5/L-5）：**仅麻将房条件输出**；ddz/pdk 保持旧键集。
+   * 旧麻将房（Hash 缺 variant）出站归一为 `xzdd`。
+   */
+  variant?: MahjongVariant;
 }
 
 /**
@@ -63,7 +83,7 @@ export interface RoomInfo {
  *
  * ⚠️ 只改 `status` 与 `timeoutAt` 两格 —— 与 `updateStatus()` 离开 `waiting` 时改的**是同一对**
  *（`{...room, status, timeoutAt}` 在 `status !== 'waiting'` 时只有这两格变化）
- * ⇒ §10.1 的 `META_FIELDS` **恰好八个**不受影响（不是重写整张 Hash）。
+ * ⇒ §10.1 的 `META_FIELDS` **恰好九个**不受影响（不是重写整张 Hash）。
  */
 export const CANCEL_IF_WAITING_LUA = `
 if redis.call('HGET', KEYS[1], 'status') == 'waiting' then
@@ -76,7 +96,8 @@ return 0
 
 /** 内部 Room → 对外 RoomInfo（§6.4 的同类裁剪思路：只出该出的字段）。 */
 export function toRoomInfo(room: Room): RoomInfo {
-  return {
+  const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
+  const info: RoomInfo = {
     code: room.code,
     mode: room.mode,
     status: room.status,
@@ -85,8 +106,17 @@ export function toRoomInfo(room: Room): RoomInfo {
     baseScore: room.baseScore,
     // 旧房间（读作 doudizhu）也显式出站：新客户端据此选 board；
     // 旧客户端忽略新增字段（D16）。
-    gameType: room.gameType ?? DEFAULT_GAME_TYPE,
+    gameType,
   };
+  /**
+   * 血流成河 S1（spec D5/L-5）：**仅麻将房**输出 variant —— ddz/pdk 保持旧键集
+   *（恒出会让 `RoomInfo` 的精确键集机械闸对非麻将房失真）。
+   * 旧麻将房（Hash 缺 variant）归一 `xzdd`：列表标注/过滤需要确定值。
+   */
+  if (gameType === 'mahjong') {
+    info.variant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  }
+  return info;
 }
 
 @Injectable()
@@ -194,12 +224,24 @@ export class RoomsService {
       baseScore?: number;
       /** 多玩法（Task 2.2）：缺省 = doudizhu。 */
       gameType?: GameType;
+      /**
+       * 血流成河 S1（spec D5）：麻将变体；**仅 `gameType==='mahjong'` 合法**
+       *（非麻将携带 ⇒ `12012`，见下方校验）。缺省由使用方按 `xzdd` 归一（落盘空串）。
+       */
+      variant?: MahjongVariant;
       /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（ddz 3 / pdk 3）。 */
       playerCount?: number;
     },
     options: { timeoutMs?: number } = {},
   ): Promise<Room> {
     const gameType = dto.gameType ?? DEFAULT_GAME_TYPE;
+    /**
+     * 血流成河 S1（spec D5 / §6）：变体只属于麻将 —— 非麻将带 variant 是客户端编排错误，
+     * `12012 GAME_UNAVAILABLE`，且**一个键都不写**（与 D16 的玩法/人数闸同一纪律）。
+     */
+    if (gameType !== 'mahjong' && dto.variant !== undefined) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
+    }
     const playerCount = dto.playerCount ?? GAME_META[gameType].defaultPlayerCount;
     /**
      * 审查 P0-1（纵深防御）：HTTP 入口已剥离 `roomCode`；此处的显式房号只允许
@@ -271,6 +313,9 @@ export class RoomsService {
       code,
       mode: dto.mode,
       gameType,
+      // 血流成河 S1（D5）：麻将房按入参携带（未指定 ⇒ 键缺省 ⇒ writeMeta 写空串）；
+      // 非麻将由上方闸拒绝，这里防御性不落变体。
+      ...(gameType === 'mahjong' && dto.variant !== undefined ? { variant: dto.variant } : {}),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
       status: 'waiting',
@@ -285,10 +330,17 @@ export class RoomsService {
   /**
    * §10.2 / C11：入座**必须原子**（`HSETNX`），**禁止 `GET` → 改 → `SET`**。
    *
-   * 检查顺序固定（R127）：房间存在（`12001`）→ 未开局（`12008`）→ 占座（满 ⇒ `12002`）。
+   * 检查顺序固定（R127）：房间存在（`12001`）→ 未开局（`12008`）→ 玩法（`12012`）→
+   * 变体（`12012`）→ 占座（满 ⇒ `12002`）。
    * 同一 `userId` 重复入座是幂等的（R126，`claimSeat` 内部处理），返回原座位。
    */
-  async join(code: string, userId: string, gameType: GameType = DEFAULT_GAME_TYPE): Promise<Room> {
+  async join(
+    code: string,
+    userId: string,
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    /** 血流成河 S1（D5/D18）：客户端变体；缺省归一 `xzdd`（旧客户端）。 */
+    variant?: MahjongVariant,
+  ): Promise<Room> {
     const room = await this.findOne(code);
     if (!room) throw new DomainError(ErrCode.ROOM_NOT_FOUND, '房间不存在');
     const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
@@ -304,6 +356,14 @@ export class RoomsService {
      */
     if (roomGameType !== gameType) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+    }
+    /**
+     * 血流成河 S1（spec D5/D18）：变体相等校验，**同样在占座之前**。
+     * 双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；客户端旧载荷缺 variant = xzdd）——
+     * xzdd 房/旧客户端行为零变化；xlch 房缺/错 variant 的旧客户端因此进不来。
+     */
+    if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
@@ -349,7 +409,7 @@ export class RoomsService {
   /**
    * 读 / 写**补位死线**（本片 · spec §3.1 / R904b）。
    *
-   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 恰好八个，加字段会让 `readMeta`
+   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 恰好九个，加字段会让 `readMeta`
    * 把它当坏数据。⚠️ TTL 与房间一致（3600s）—— 它与 `seats` / `cardcount` 同为派生物。
    */
   async setFillDeadline(code: string, at: number): Promise<void> {
@@ -445,7 +505,8 @@ export class RoomsService {
   }
 
   /**
-   * §10.1：`room:{code}` 是 **Hash**（N9），字段**恰好**这八个（Task 2.2 起含 `gameType`）。
+   * §10.1：`room:{code}` 是 **Hash**（N9），字段**恰好**这九个（Task 2.2 起含 `gameType`，
+   * 血流成河 S1 起含 `variant`）。
    *
    * 这张表同时驱动 `writeMeta`（落盘哪些字段）与 `readMeta`（字段集校验），
    * 因此**不存在**「写多了一个字段」或「读少了一个字段」的漂移面。
@@ -454,6 +515,7 @@ export class RoomsService {
     'code',
     'mode',
     'gameType',
+    'variant',
     'baseScore',
     'maxPlayers',
     'status',
@@ -462,11 +524,14 @@ export class RoomsService {
   ] as const satisfies ReadonlyArray<keyof RoomMeta>;
 
   /**
-   * **旧房间兼容**（spec §4.6.2 / N3-a）：`gameType` 是部署窗口里唯一允许缺失的字段 ——
+   * **旧房间兼容**（spec §4.6.2 / N3-a）：`gameType` 是部署窗口里允许缺失的字段 ——
    * 缺/非法（含历史写回的字符串 `"undefined"`）一律读作 `doudizhu` + WARN，
    * **不得**让等待中的旧房间变成 `null`（列表消失、join 12001）。
+   *
+   * 血流成河 S1（D5）：`variant` 同属过渡期可选 —— 旧 Hash 缺它读作 `undefined`
+   * （使用方归一 `xzdd`）；但**非空非法**不宽容（坏房 `null` + error，见 `readMeta`）。
    */
-  private static readonly OPTIONAL_META_FIELDS = ['gameType'] as const;
+  private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant'] as const;
 
   /**
    * 元数据写回（**一次 `HSET` 全字段**，不做逐字段读-改-写 —— C11 的教训）。
@@ -486,7 +551,15 @@ export class RoomsService {
     for (const field of RoomsService.META_FIELDS) {
       // 过渡期可选字段：**不得**把 `undefined` 写成字符串 `"undefined"`（N3-a）——
       // 缺失语义 = doudizhu，落盘也一样。
-      flat[field] = field === 'gameType' ? (source.gameType ?? DEFAULT_GAME_TYPE) : String(source[field]);
+      // 血流成河 S1（D5）：`variant` 非麻将/未指定同样落**空串**（读侧归一 undefined）。
+      flat[field] =
+        field === 'gameType'
+          ? (source.gameType ?? DEFAULT_GAME_TYPE)
+          : field === 'variant'
+            ? source.gameType === 'mahjong'
+              ? (source.variant ?? '')
+              : ''
+            : String(source[field]);
     }
     await this.redis.hset(key, flat);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
@@ -519,10 +592,28 @@ export class RoomsService {
         );
       }
     }
+    /**
+     * 血流成河 S1（D5）：`variant` 空串/缺失（旧 Hash）⇒ `undefined`（使用方归一 `xzdd`）；
+     * **非空非法 ⇒ 坏房**（`error` + `null`）—— 变体决定血流/血战的裁决口径，
+     * 猜错比不可用更坏（与 `gameType` 的历史宽容语义刻意不同）。
+     */
+    let variant: MahjongVariant | undefined;
+    if (flat.variant !== undefined && flat.variant !== '') {
+      if (isMahjongVariant(flat.variant)) {
+        variant = flat.variant;
+      } else {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid variant ${JSON.stringify(flat.variant)}`,
+        );
+        return null;
+      }
+    }
     return {
       code: flat.code,
       mode: flat.mode as RoomMode,
       gameType,
+      // 键缺省（而不是 `variant: undefined`）与旧时代 `Room` 形状一致，避免键集断言漂移。
+      ...(variant !== undefined ? { variant } : {}),
       baseScore: Number(flat.baseScore),
       maxPlayers: Number(flat.maxPlayers),
       status: flat.status as RoomStatus,
