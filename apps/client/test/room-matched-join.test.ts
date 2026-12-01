@@ -263,6 +263,116 @@ describe('room.matched → 自动进房（§8.2 / R50）', () => {
 });
 
 /**
+ * 血流成河 T29（spec §4.8.1 / D18）：自动匹配路径的变体回写。
+ *
+ * T28 已让 `room.match` 带 variant、T16 服务端 `room.matched`/`room.state_update`
+ * 已带 variant —— 但自动匹配后的 `joinMatchedRoom` 还没发 variant、
+ * `onRoomMatched`/`onRoomState` 也没回写 `activeVariant`，这是 xlch 自动匹配的断点。
+ *
+ * 判据同一门控：**仅「麻将 + 血流」**的 `room.join` 载荷带 `variant` 键；
+ * xzdd / 非麻将**省略键**（缺键 = xzdd；既有精确载荷断言不得弱化）。
+ */
+describe('血流成河 T29：matched/state 的 variant 回写（spec §4.8.1 / D18）', () => {
+  it('matched 带 variant=xlch ⇒ room.join 精确带 variant，并回写 activeVariant', async () => {
+    const { socket, store } = await boot();
+
+    socket.push(
+      serverMessage(
+        'room.matched',
+        { roomCode: 'MJ1', seat: 0, gameType: 'mahjong', playerCount: 4, variant: 'xlch' },
+        0,
+      ),
+    );
+
+    const joins = socket.emittedOf('room.join');
+    expect(joins).toHaveLength(1);
+    // 精确载荷：variant 键必须真的发出（服务端缺它或错它 ⇒ xlch 房 12012）
+    expect(joins[0]!.env.payload).toEqual({
+      roomCode: 'MJ1',
+      gameType: 'mahjong',
+      variant: 'xlch',
+    });
+    expect(store.activeMode).toBe('mahjong');
+    expect(store.activeVariant).toBe('xlch');
+  });
+
+  it('matched 缺 variant（旧服务端/旧房）⇒ join 省略键，且回写 xzdd', async () => {
+    const { socket, store } = await boot();
+    // 残留：大厅选过血流后匹配进缺键的旧房 —— 回写必须归 xzdd（D18「匹配缺 variant = xzdd」）
+    store.setActiveVariant('xlch');
+
+    socket.push(
+      serverMessage(
+        'room.matched',
+        { roomCode: 'MJ2', seat: 1, gameType: 'mahjong', playerCount: 4 },
+        0,
+      ),
+    );
+
+    const joins = socket.emittedOf('room.join');
+    expect(joins).toHaveLength(1);
+    expect(joins[0]!.env.payload).toEqual({ roomCode: 'MJ2', gameType: 'mahjong' });
+    expect(store.activeMode).toBe('mahjong');
+    expect(store.activeVariant).toBe('xzdd');
+  });
+
+  it('非麻将 matched（残留 activeVariant=xlch）⇒ join 省略 variant 键', async () => {
+    const { socket, store } = await boot();
+    store.setActiveVariant('xlch');
+
+    socket.push(
+      serverMessage(
+        'room.matched',
+        { roomCode: 'PDK3', seat: 2, gameType: 'paodekuai', playerCount: 3 },
+        0,
+      ),
+    );
+
+    const joins = socket.emittedOf('room.join');
+    expect(joins).toHaveLength(1);
+    // 非麻将带 variant 会被协议校验拒成 10001 ⇒ 键必须缺席
+    expect(joins[0]!.env.payload).toEqual({ roomCode: 'PDK3', gameType: 'paodekuai' });
+    expect(store.activeMode).toBe('paodekuai');
+    // 非麻将 matched 缺 variant ⇒ 按同一条缺省回写（变体只在麻将下有意义）
+    expect(store.activeVariant).toBe('xzdd');
+  });
+
+  it('state_update 带 variant ⇒ 同步 activeVariant；缺省 ⇒ 保持原值不动', async () => {
+    const { socket, store } = await boot();
+    store.setActiveMode('mahjong', 'xzdd');
+
+    socket.push(
+      serverMessage(
+        'room.state_update',
+        { status: 'playing', players: [], gameType: 'mahjong', variant: 'xlch' },
+        0,
+      ),
+    );
+    expect(store.activeMode).toBe('mahjong');
+    expect(store.activeVariant).toBe('xlch');
+
+    // 缺省 variant 的推送（旧服务端/非麻将房）不得把已回写的变体清掉
+    socket.push(serverMessage('room.state_update', { status: 'playing', players: [] }, 0));
+    expect(store.activeVariant).toBe('xlch');
+  });
+
+  it('state_update 显式 variant=xzdd ⇒ 同步回 xzdd（服务端说是什么就是什么）', async () => {
+    const { socket, store } = await boot();
+    store.setActiveMode('mahjong', 'xlch');
+
+    socket.push(
+      serverMessage(
+        'room.state_update',
+        { status: 'playing', players: [], gameType: 'mahjong', variant: 'xzdd' },
+        0,
+      ),
+    );
+
+    expect(store.activeVariant).toBe('xzdd');
+  });
+});
+
+/**
  * `sendQueued` 的重试机器本身（R50 的「等待空闲 + 有界重试」，R60 的「按尝试次数全局有界」）。
  *
  * ⚠️ 计划给的 3 条用例**走不到**「被别人抢先 → 重新等下一次空闲」这一步：

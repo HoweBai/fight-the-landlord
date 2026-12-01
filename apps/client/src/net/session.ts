@@ -11,7 +11,7 @@
  * 装配函数只接收「回调形状」，不 import pinia store 定义，
  * 这样测试可以直接注入假的 store，而 net 层永远不依赖 UI 层。
  */
-import type { GameView, ServerMessage } from '@fight-the-landlord/protocol';
+import type { GameView, MahjongVariant, ServerMessage } from '@fight-the-landlord/protocol';
 import { CLIENT_ACTION, ClientAction, ErrCode } from '@fight-the-landlord/protocol';
 import { GameClient, type ReconnectReason } from './socket';
 import type { SnapshotAckResult, SnapshotSource } from './socket';
@@ -78,12 +78,19 @@ export interface CreateSessionOptions {
     /** 多玩法（S5.3）：新服务端携带；旧服务端缺失 ⇒ 回落 activeMode/3。 */
     gameType?: 'doudizhu' | 'paodekuai' | 'mahjong';
     playerCount?: number;
+    /**
+     * 血流成河 T29（spec §4.8.1 / D18）：麻将房的变体（服务端 T16 起三个 `room.matched`
+     * 生产者均带；旧服务端缺失 ⇒ 调用方按 xzdd 归一）。非麻将房恒缺省。
+     */
+    variant?: MahjongVariant;
   }) => void;
   onRoomState: (payload: {
     status: string;
     players: RoomPlayerLike[];
     gameType?: 'doudizhu' | 'paodekuai' | 'mahjong';
     playerCount?: number;
+    /** 血流成河 T29：房间变体的权威事实；旧服务端/非麻将房缺省。 */
+    variant?: MahjongVariant;
   }) => void;
   /**
    * 机器人补位开关片：`match.wait_prompt`（补机器人开关关、缺人越过等待窗口时的友好提示；
