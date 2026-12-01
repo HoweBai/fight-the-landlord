@@ -1,12 +1,14 @@
 // packages/room-service/src/gateway/message.router.ts
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
   validateClientMessage,
   type Ack,
   type ClientMessage,
   type GameType,
+  type MahjongVariant,
   type PlayerView,
   type RoomPlayer,
 } from '@fight-the-landlord/protocol';
@@ -382,6 +384,8 @@ async function dispatch(
         message.payload.deviceId,
         message.payload.gameType,
         message.payload.playerCount,
+        // 血流 T14（§4.5.2 / D4）：变体维度进匹配（协议已校验「仅麻将载荷合法」）。
+        message.payload.variant,
       );
 
     case 'room.unmatch':
@@ -448,6 +452,12 @@ async function handleMatch(
   gameType?: GameType,
   /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（斗地主/跑得快首版都是 3）。 */
   playerCount?: number,
+  /**
+   * 血流 T14（spec §4.5.2 / D4）：麻将变体。**仅维度用途**（探测/换队/入队键）——
+   * 关闸与门槛倍率是 T15 的职责，本任务不在这里加 12012。
+   * 协议层已保证「非麻将带 variant ⇒ 10001」，这里再按玩法防御性归一。
+   */
+  variant?: MahjongVariant,
 ): Promise<Ack> {
   /**
    * 维度解析（Task 2.1）：只在这里做一次，后面所有键/比较/入队都读这两个值。
@@ -455,6 +465,12 @@ async function handleMatch(
    */
   const matchGameType = gameType ?? DEFAULT_GAME_TYPE;
   const matchPlayerCount = playerCount ?? GAME_META[matchGameType].defaultPlayerCount;
+  /**
+   * 血流 T14：变体维度的**归一值**（仅麻将；缺省/旧客户端 = xzdd）。
+   * 非麻将恒 `undefined` —— 这样 `sameDimensions` 对 ddz/pdk 的比较语义与旧代码等价。
+   */
+  const matchVariant =
+    matchGameType === 'mahjong' ? (variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
   /**
    * **风控 T3 · 封禁读点 ③**（规格 §2.7-2 ③ / C9）：**入队前**读 `risk:banned:{userId}`，
    * 命中 ⇒ ack `11003`（既有码；消息用既有登录面同款文案）。
@@ -519,22 +535,30 @@ async function handleMatch(
   const metaPlayerCount = meta?.playerCount ?? GAME_META[metaGameType].defaultPlayerCount;
   const probeGameType = meta === null ? matchGameType : metaGameType;
   const probePlayerCount = meta === null ? matchPlayerCount : metaPlayerCount;
+  /**
+   * 血流 T14（§4.5.2）：探测同样带变体维度。meta 在 ⇒ 票上的变体（缺失 = xzdd）；
+   * meta 不在 ⇒ 本次请求的变体。xzdd/ddz/pdk 落 `undefined`，既有 5/3 段键不动。
+   */
+  const metaVariant =
+    metaGameType === 'mahjong' ? (meta?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+  const probeVariant = meta === null ? matchVariant : metaVariant;
   const probeKey =
     meta === null
-      ? matchQueueKey(probeMode, probeGameType, probePlayerCount, probeBaseScore, probeRegion)
+      ? matchQueueKey(probeMode, probeGameType, probePlayerCount, probeBaseScore, probeRegion, probeVariant)
       : queueKeyOfTicket(meta);
   /**
    * ② §2.1 三值化：探测**除 `probeMode` 之外的其余两种模式**（原实现只探「另一个」模式
    * —— 那是二值时代的形状，`gold` 队列会被它漏掉 ⇒ 换场请求探测不到旧票、同一人
    * 能同时躺在两条队列上）。集合取自 `MATCH_MODES` 单一真源，不再手写第三份字面量。
    * 多玩法：其余模式用**同一玩法/人数**探测（维度不同的请求走下面的换队分支）。
+   * 血流 T14：重建键**带变体段**（xlch 是独立 6 段队列 —— 不带则 6 段旧票探测不到）。
    */
   const otherModes = MATCH_MODES.filter((m) => m !== probeMode);
   const [existing, ...existingOthers] = await Promise.all([
     deps.redis.zscore(probeKey, userId),
     ...otherModes.map((m) =>
       deps.redis.zscore(
-        matchQueueKey(m, probeGameType, probePlayerCount, probeBaseScore, probeRegion),
+        matchQueueKey(m, probeGameType, probePlayerCount, probeBaseScore, probeRegion, probeVariant),
         userId,
       ),
     ),
@@ -562,12 +586,15 @@ async function handleMatch(
       metaGameType === matchGameType &&
       metaPlayerCount === matchPlayerCount &&
       meta.baseScore === baseScore &&
-      meta.region === DEFAULT_REGION;
+      meta.region === DEFAULT_REGION &&
+      // 血流 T14（§4.5.2）：变体是维度的一部分（xzdd 缺失 = 显式 xzdd）；
+      // 非麻将双方都归一 undefined ⇒ 比较语义与旧代码等价。
+      metaVariant === matchVariant;
     if (sameDimensions) {
       return fail(ErrCode.ALREADY_IN_QUEUE, 'Already in the match queue');
     }
     deps.logger.log(
-      `Player ${userId} switching match queue ${meta.mode}/${metaGameType}/${metaPlayerCount}/${meta.baseScore}/${meta.region} -> ${mode}/${matchGameType}/${matchPlayerCount}/${baseScore}/${DEFAULT_REGION}`,
+      `Player ${userId} switching match queue ${meta.mode}/${metaGameType}/${metaPlayerCount}/${meta.baseScore}/${meta.region}/${metaVariant ?? ''} -> ${mode}/${matchGameType}/${matchPlayerCount}/${baseScore}/${DEFAULT_REGION}/${matchVariant ?? ''}`,
     );
     // P1-9：撤旧票排到「开关 + 入场门槛」校验之后（见下方 pendingQueueSwitch 的落点）。
     pendingQueueSwitch = true;
@@ -640,6 +667,8 @@ async function handleMatch(
   await deps.match.addToQueue(userId, mode, baseScore, undefined, extras, {
     gameType: matchGameType,
     playerCount: matchPlayerCount,
+    // 血流 T14：**仅 xlch 写变体维度**（xzdd 保持旧调用形状 ⇒ 5 段键与旧 meta 形状）。
+    ...(matchVariant === 'xlch' ? { variant: matchVariant } : {}),
   });
   /**
    * **风控 T3 · `risk.deviceReport`**（规格 §2.8 发送侧 / C8 / ⚙️21）：**恰在入队成功后**

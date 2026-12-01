@@ -664,8 +664,14 @@ export class RoomsService {
     /** 多玩法（Task 2.2）：缺省 ddz/3（既有调用零改动；Task 2.3/2.4 起由匹配维度传入）。 */
     gameType: GameType = DEFAULT_GAME_TYPE,
     playerCount?: number,
+    /**
+     * 血流 T14（spec §4.5.2）：匹配队列的变体维度透传进房间 meta。
+     * **仅 `xlch` 由匹配路径传入**（xzdd 保持旧调用面 ⇒ 房间 Hash variant 仍写空串）；
+     * 非麻将带值由 `create()` 的既有闸拒绝（防御性，匹配路径不会产生）。
+     */
+    variant?: MahjongVariant,
   ): Promise<Room> {
-    const room = await this.create({ mode, baseScore, gameType, playerCount });
+    const room = await this.create({ mode, baseScore, gameType, playerCount, variant });
     for (const playerId of playerIds) {
       const claimed = await claimSeat(this.redis, room.code, playerId, false, room.maxPlayers);
       if (!claimed) throw new DomainError(ErrCode.ROOM_FULL, '房间已满');

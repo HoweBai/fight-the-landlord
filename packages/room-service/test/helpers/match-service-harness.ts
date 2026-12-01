@@ -203,6 +203,8 @@ export function makeMatchServiceHarness(options: HarnessOptions = {}): MatchServ
     code: string;
     mode: MatchMode;
     gameType: GameType;
+    /** 血流 T14：匹配路径透传的麻将变体（仅 xlch 会传）。 */
+    variant?: string;
     baseScore: number;
     players: Array<{ userId: string; seat: number }>;
     maxPlayers: number;
@@ -219,11 +221,13 @@ export function makeMatchServiceHarness(options: HarnessOptions = {}): MatchServ
         baseScore: number,
         gameType: GameType = 'doudizhu',
         playerCount = 3,
+        variant?: string,
       ) => {
         lastRoom = {
           code: 'ABC123',
           mode,
           gameType,
+          ...(variant === undefined ? {} : { variant }),
           baseScore,
           players: ids.map((userId, seat) => ({ userId, seat })),
           maxPlayers: playerCount,

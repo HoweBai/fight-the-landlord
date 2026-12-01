@@ -7,7 +7,7 @@
  *     先按**旧票的真实键** cancelQueue，再按本次请求入新队（不得双入队）；
  *  ③ 探测键来自 `match:meta`（`queueKeyOfTicket`），不得用解析值重建。
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { C, makeDeps, makeSocket, route } from './helpers/router-deps';
 
@@ -311,5 +311,189 @@ describe('room.match 的玩法/人数闸（Task 2.2）', () => {
 
     expect(ack.code).toBe(ErrCode.GAME_UNAVAILABLE);
     expect(match.addToQueue).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 血流成河 S1（T14 / spec §4.5.2 / D4）：`room.match` 的 **variant 维度**。
+ *
+ * 契约：
+ *  - `sameDimensions` 比较 variant（xzdd 缺失 = 显式 xzdd）；
+ *  - 变体切换走既有换队链（先 cancel 旧票、再按新维度入队）；
+ *  - `otherModes` 的探测重建键带 variant（否则 6 段旧票探测不到 ⇒ 同一人双入队）；
+ *  - 换队日志携带变体（排障可见 xzdd -> xlch）。
+ */
+describe('room.match 的 variant 维度（血流 T14）', () => {
+  const xlchTicket = (over: Record<string, unknown> = {}) =>
+    legacyTicket({
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+      ...over,
+    });
+
+  it('同变体同维度（xlch 在队 + 同请求）⇒ 12009，不 cancel、不入队', async () => {
+    const { deps, redis, match } = makeDeps();
+    match.readMeta.mockResolvedValue(
+      xlchTicket({ queueKey: 'match:queue:random:mahjong:xlch:4:15:global' }),
+    );
+    await redis.zadd('match:queue:random:mahjong:xlch:4:15:global', Date.now(), 'alice');
+
+    const ack = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', {
+        mode: 'random',
+        baseScore: 15,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    );
+
+    expect(ack.code).toBe(ErrCode.ALREADY_IN_QUEUE);
+    expect(match.cancelQueue).not.toHaveBeenCalled();
+    expect(match.addToQueue).not.toHaveBeenCalled();
+  });
+
+  it('变体切换换队：xzdd 5 段在队 + xlch 请求 ⇒ 先 cancel 旧票、再按 6 段维度入队', async () => {
+    const { deps, redis, match } = makeDeps();
+    match.readMeta.mockResolvedValue(
+      legacyTicket({
+        gameType: 'mahjong',
+        playerCount: 4,
+        queueKey: 'match:queue:random:mahjong:4:15:global',
+      }),
+    );
+    await redis.zadd('match:queue:random:mahjong:4:15:global', Date.now(), 'alice');
+
+    const ack = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', {
+        mode: 'random',
+        baseScore: 15,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    );
+
+    expect(ack.code).toBe(0);
+    expect(match.cancelQueue).toHaveBeenCalledWith('alice');
+    expect(match.addToQueue).toHaveBeenCalledWith('alice', 'random', 15, undefined, {}, {
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+    });
+  });
+
+  it('otherModes 探测重建键带 variant：gold/xlch 6 段旧票被探测命中并换队', async () => {
+    const { deps, redis, match } = makeDeps();
+    // meta 指向 random/xlch，但票实际残留在 gold/xlch（6 段）——其它模式探测必须用 6 段键。
+    match.readMeta.mockResolvedValue(
+      xlchTicket({ queueKey: 'match:queue:random:mahjong:xlch:4:15:global' }),
+    );
+    await redis.zadd('match:queue:gold:mahjong:xlch:4:15:global', Date.now(), 'alice');
+
+    const ack = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', {
+        mode: 'practice',
+        baseScore: 15,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    );
+
+    expect(ack.code).toBe(0);
+    const zscore = redis.zscore as unknown as { mock: { calls: unknown[][] } };
+    expect(
+      zscore.mock.calls.map((c) => String(c[0])),
+      'otherModes 的探测键必须带 xlch 变体段',
+    ).toContain('match:queue:gold:mahjong:xlch:4:15:global');
+    expect(match.cancelQueue).toHaveBeenCalledWith('alice');
+  });
+
+  it('meta 缺失时探测键按请求变体构造：xlch 6 段孤儿票 ⇒ 命中并先清理', async () => {
+    const { deps, redis, match } = makeDeps();
+    await redis.zadd('match:queue:random:mahjong:xlch:4:15:global', Date.now(), 'alice');
+    match.readMeta.mockResolvedValue(null);
+
+    const ack = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', {
+        mode: 'random',
+        baseScore: 15,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    );
+
+    expect(ack.code).toBe(0);
+    expect(redis.zscore).toHaveBeenCalledWith(
+      'match:queue:random:mahjong:xlch:4:15:global',
+      'alice',
+    );
+    expect(match.cancelQueue).toHaveBeenCalledWith('alice');
+  });
+
+  it('换队日志携带变体（xzdd -> xlch，排障可见）', async () => {
+    const { deps, redis, match } = makeDeps();
+    const log = vi.spyOn(deps.logger, 'log');
+    match.readMeta.mockResolvedValue(
+      legacyTicket({
+        gameType: 'mahjong',
+        playerCount: 4,
+        queueKey: 'match:queue:random:mahjong:4:15:global',
+      }),
+    );
+    await redis.zadd('match:queue:random:mahjong:4:15:global', Date.now(), 'alice');
+
+    try {
+      const ack = await route(
+        deps,
+        makeSocket('alice'),
+        C('room.match', {
+          mode: 'random',
+          baseScore: 15,
+          gameType: 'mahjong',
+          playerCount: 4,
+          variant: 'xlch',
+        }),
+      );
+      expect(ack.code).toBe(0);
+      const switching = log.mock.calls.map((c) => String(c[0])).find((m) => m.includes('switching match queue'));
+      expect(switching, '换队必须留一行日志').toBeDefined();
+      expect(switching).toContain('xzdd');
+      expect(switching).toContain('xlch');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('xzdd 请求（缺省）与在队 xlch 票不同维度 ⇒ 换队回 5 段（反向切换同样成立）', async () => {
+    const { deps, redis, match } = makeDeps();
+    match.readMeta.mockResolvedValue(
+      xlchTicket({ queueKey: 'match:queue:random:mahjong:xlch:4:15:global' }),
+    );
+    await redis.zadd('match:queue:random:mahjong:xlch:4:15:global', Date.now(), 'alice');
+
+    const ack = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', { mode: 'random', baseScore: 15, gameType: 'mahjong', playerCount: 4 }),
+    );
+
+    expect(ack.code).toBe(0);
+    expect(match.cancelQueue).toHaveBeenCalledWith('alice');
+    expect(match.addToQueue).toHaveBeenCalledWith('alice', 'random', 15, undefined, {}, {
+      gameType: 'mahjong',
+      playerCount: 4,
+    });
   });
 });
