@@ -6,7 +6,8 @@
  *  - 换三张：选数量最多的一门，取该门前 3 张；
  *  - 定缺：选数量最少的一门（并列按 万→筒→条）；
  *  - 响应窗口：能胡就胡，否则过；不碰/不杠（本 oracle 只验证主路径）；
- *  - 出牌：有缺门牌先打缺门，否则打第一张；自摸能胡就胡。
+ *  - 出牌：有缺门牌先打缺门；xlch 已胡者若带 `lastDrawTile` 则打摸牌；
+ *    其余（含整个 xzdd 路径）打第一张；自摸能胡就胡。
  *
  * 机械要点沿用 `pdk-driver`：按座位取行动者、每次动作带 `windowId`、失败关闭全部客户端。
  */
@@ -14,6 +15,7 @@ import {
   ErrCode,
   type MahjongAction,
   type MahjongPlayerView,
+  type MahjongVariant,
   type Tile,
 } from '@fight-the-landlord/protocol';
 import { ConformanceError, sleep } from './assert';
@@ -29,6 +31,47 @@ export interface MahjongRoom {
   bySeat: Map<number, HarnessClient>;
   deals: MahjongPlayerView[];
   matched: any[];
+  /** 血流 T34：仅 xlch 记录（xzdd/缺省为 undefined，保持旧形状）。 */
+  variant?: 'xlch';
+}
+
+/**
+ * `room.match` 载荷：变体门控 —— **仅 xlch 带 `variant` 键**；xzdd/缺省省略键，
+ * 与旧驱动逐字段一致（协议：麻将载荷的 variant 可选，缺省归一 xzdd）。
+ */
+export function mahjongMatchPayload(options: {
+  mode?: 'random' | 'gold';
+  baseScore?: number;
+  variant?: MahjongVariant;
+} = {}): {
+  mode: 'random' | 'gold';
+  baseScore: number;
+  gameType: 'mahjong';
+  playerCount: 4;
+  variant?: 'xlch';
+} {
+  return {
+    mode: options.mode ?? 'random',
+    baseScore: options.baseScore ?? 15,
+    gameType: 'mahjong',
+    playerCount: 4,
+    ...(options.variant === 'xlch' ? { variant: 'xlch' as const } : {}),
+  };
+}
+
+/**
+ * `room.join` 载荷：同一门控 —— 仅 xlch 带 `variant`（WS 入座有变体相等校验：
+ * xlch 房缺/错 variant ⇒ 12012；xzdd 房缺省归一 xzdd）。
+ */
+export function mahjongJoinPayload(
+  roomCode: string,
+  variant?: MahjongVariant,
+): { roomCode: string; gameType: 'mahjong'; variant?: 'xlch' } {
+  return {
+    roomCode,
+    gameType: 'mahjong',
+    ...(variant === 'xlch' ? { variant: 'xlch' as const } : {}),
+  };
 }
 
 /** 起一局 4 人四川麻将（随机/金币场；默认 4 真人）。 */
@@ -38,10 +81,16 @@ export async function startMahjongRoom(
     mode?: 'random' | 'gold';
     baseScore?: number;
     users?: HarnessUser[];
+    /** 血流 T34：'xlch' ⇒ 匹配/入座载荷带 variant；'xzdd'/缺省 ⇒ 省略键（旧形状）。 */
+    variant?: MahjongVariant;
   } = {},
 ): Promise<MahjongRoom> {
-  const baseScore = options.baseScore ?? 15;
-  const mode = options.mode ?? 'random';
+  const variant = options.variant === 'xlch' ? ('xlch' as const) : undefined;
+  const matchPayload = mahjongMatchPayload({
+    mode: options.mode,
+    baseScore: options.baseScore,
+    variant,
+  });
   const clients: HarnessClient[] = [];
   try {
     for (let i = 0; i < 4; i += 1) {
@@ -49,12 +98,7 @@ export async function startMahjongRoom(
       clients.push(await HarnessClient.connect(`${labelPrefix}${i}`, user));
     }
     for (const client of clients) {
-      const ack = await client.send('room.match', {
-        mode,
-        baseScore,
-        gameType: 'mahjong',
-        playerCount: 4,
-      });
+      const ack = await client.send('room.match', matchPayload);
       if (ack.code !== ErrCode.OK) {
         throw new ConformanceError(
           `${client.label} room.match code=${ack.code} message=${JSON.stringify(ack.message)}（麻将开关/免费场是否已开？）`,
@@ -71,7 +115,7 @@ export async function startMahjongRoom(
     for (const [i, client] of clients.entries()) {
       const seat = matched[i]!.payload.seat as number;
       bySeat.set(seat, client);
-      const ack = await client.send('room.join', { roomCode, gameType: 'mahjong' });
+      const ack = await client.send('room.join', mahjongJoinPayload(roomCode, variant));
       if (ack.code !== ErrCode.OK) throw new ConformanceError(`${client.label} room.join code=${ack.code}`);
     }
     const dealMsgs = await Promise.all(
@@ -83,6 +127,7 @@ export async function startMahjongRoom(
       bySeat,
       deals: dealMsgs.map((m) => m.payload as MahjongPlayerView),
       matched: matched.map((m) => m.payload),
+      ...(variant === undefined ? {} : { variant }),
     };
   } catch (err) {
     const seen = clients
@@ -126,12 +171,22 @@ export function pickLackSuit(hand: readonly Tile[]): 0 | 1 | 2 {
   return best;
 }
 
-/** 出牌：有缺门牌先打缺门，否则打第一张。 */
+/**
+ * 出牌优先级（spec §4.9.1）：**缺门牌 >（xlch 且该座已胡时的 `lastDrawTile`）> hand[0]**。
+ *
+ * - 缺门牌必须先行（服务端同样拒绝非缺门出牌）；
+ * - 血流已胡者只能打刚摸的牌 —— 判据只读视图（`variant==='xlch'` + 本座在 `huInfos` 中）；
+ * - `lastDrawTile` 缺失（旧服务端/投影缺口）⇒ 回落 `hand[0]`，由服务端兜底裁决；
+ * - 其余（含整个 xzdd 路径）逐字保持旧行为 = `hand[0]`。
+ */
 export function pickDiscardTile(view: MahjongPlayerView): Tile {
   const lack = view.lackSuits[view.seat];
   if (lack !== null) {
     const lackTile = view.hand.find((t) => t.s === lack);
     if (lackTile) return { ...lackTile };
+  }
+  if (view.variant === 'xlch' && view.huInfos.some((h) => h.seat === view.seat) && view.lastDrawTile) {
+    return { ...view.lastDrawTile };
   }
   const tile = view.hand[0];
   if (!tile) throw new ConformanceError('mahjong oracle：行动者手牌为空（对局应已结束）');
@@ -264,13 +319,26 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
   };
 }
 
-/** 断线重连一个座位（同一账号；用 `game.reconnect` 的 ack 快照回填视图）。 */
+/**
+ * 断线重连一个座位（同一账号；用 `game.reconnect` 的 ack 快照回填视图）。
+ *
+ * 血流 T34：xlch 房的回桌先走 `room.join` **带 variant**（WS 入座有变体相等校验：
+ * 缺/错 variant ⇒ 12012）；xzdd 房维持旧路径（只发 `game.reconnect`，载荷形状零变化）。
+ */
 export async function reconnectMahjongSeat(room: MahjongRoom, seat: number): Promise<HarnessClient> {
   const old = room.bySeat.get(seat);
   if (!old) throw new ConformanceError(`麻将重连：座位 ${seat} 不在房间`);
   old.disconnect();
   await sleep(300);
   const client = await HarnessClient.connect(`S36-re${seat}`, old.user);
+  if (room.variant === 'xlch') {
+    const joinAck = await client.send('room.join', mahjongJoinPayload(room.roomCode, room.variant));
+    if (joinAck.code !== ErrCode.OK) {
+      throw new ConformanceError(
+        `麻将重连 room.join 失败：code=${joinAck.code} message=${JSON.stringify(joinAck.message)}`,
+      );
+    }
+  }
   const ack = await client.send('game.reconnect', { lastVersion: 0 });
   if (ack.code !== ErrCode.OK || ack.data === undefined) {
     throw new ConformanceError(`麻将重连失败：code=${ack.code} message=${JSON.stringify(ack.message)}`);

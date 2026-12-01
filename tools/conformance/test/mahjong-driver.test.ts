@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CHENGDU_RULES, type MahjongPlayerView, type Tile } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_CHENGDU_RULES,
+  type MahjongHuInfo,
+  type MahjongPlayerView,
+  type Tile,
+} from '@fight-the-landlord/protocol';
 import {
   assertMustDiscard,
+  mahjongJoinPayload,
+  mahjongMatchPayload,
   pickDiscardTile,
   pickExchangeTiles,
   pickLackSuit,
@@ -108,5 +115,108 @@ describe('mahjong-driver oracle', () => {
     expect(() =>
       assertMustDiscard(view({ hand: [t(1, 1)], lackSuits: [0, null, null, null], mustDiscardSuit: 0 })),
     ).toThrow();
+  });
+});
+
+/** 已胡条目（血流 T34：出牌优先级判据只看 `seat`）。 */
+const huInfo = (seat: number): MahjongHuInfo => ({
+  seat,
+  fromSeat: null,
+  tile: t(0, 9),
+  fan: 1,
+  multiplier: 1,
+  items: [],
+  selfDraw: true,
+});
+
+describe('mahjong-driver 血流出牌优先级（缺门 > hued lastDraw > hand[0]）', () => {
+  it('xlch 已胡者：优先打 lastDrawTile（不打 hand[0]）', () => {
+    const v = view({
+      variant: 'xlch',
+      hand: [t(0, 1), t(1, 2)],
+      lastDrawTile: t(2, 9),
+      huInfos: [huInfo(0)],
+    });
+    expect(pickDiscardTile(v)).toEqual(t(2, 9));
+  });
+
+  it('缺门牌优先于 lastDrawTile', () => {
+    const v = view({
+      variant: 'xlch',
+      hand: [t(0, 1), t(2, 3)],
+      lackSuits: [2, null, null, null],
+      lastDrawTile: t(0, 9),
+      huInfos: [huInfo(0)],
+    });
+    expect(pickDiscardTile(v)).toEqual(t(2, 3));
+  });
+
+  it('xlch 未胡（含仅他座已胡）：仍打 hand[0]', () => {
+    const v = view({
+      variant: 'xlch',
+      hand: [t(0, 1), t(1, 2)],
+      lastDrawTile: t(2, 9),
+      huInfos: [huInfo(1)],
+    });
+    expect(pickDiscardTile(v)).toEqual(t(0, 1));
+  });
+
+  it('xzdd（variant 缺省或显式 xzdd）：已胡也不看 lastDrawTile', () => {
+    const base = {
+      hand: [t(0, 1), t(1, 2)],
+      lastDrawTile: t(2, 9),
+      huInfos: [huInfo(0)],
+    };
+    expect(pickDiscardTile(view(base))).toEqual(t(0, 1));
+    expect(pickDiscardTile(view({ ...base, variant: 'xzdd' as const }))).toEqual(t(0, 1));
+  });
+
+  it('xlch 已胡但 lastDrawTile 缺失：回落 hand[0]（服务端兜底）', () => {
+    const v = view({
+      variant: 'xlch',
+      hand: [t(0, 1), t(1, 2)],
+      huInfos: [huInfo(0)],
+    });
+    expect(pickDiscardTile(v)).toEqual(t(0, 1));
+  });
+});
+
+describe('mahjong-driver 匹配/入座载荷（变体门控：仅 xlch 带键）', () => {
+  it('room.match：缺省/xzdd 省略 variant 键（旧形状逐字段一致）', () => {
+    expect(mahjongMatchPayload()).toEqual({
+      mode: 'random',
+      baseScore: 15,
+      gameType: 'mahjong',
+      playerCount: 4,
+    });
+    expect('variant' in mahjongMatchPayload()).toBe(false);
+    expect('variant' in mahjongMatchPayload({ variant: 'xzdd' })).toBe(false);
+  });
+
+  it('room.match：xlch 带 variant，mode/baseScore 覆盖生效', () => {
+    expect(mahjongMatchPayload({ variant: 'xlch' })).toEqual({
+      mode: 'random',
+      baseScore: 15,
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+    });
+    expect(mahjongMatchPayload({ mode: 'gold', baseScore: 30, variant: 'xlch' })).toEqual({
+      mode: 'gold',
+      baseScore: 30,
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+    });
+  });
+
+  it('room.join：xlch 带 variant；xzdd/缺省省略键', () => {
+    expect(mahjongJoinPayload('R1', 'xlch')).toEqual({
+      roomCode: 'R1',
+      gameType: 'mahjong',
+      variant: 'xlch',
+    });
+    expect(mahjongJoinPayload('R1')).toEqual({ roomCode: 'R1', gameType: 'mahjong' });
+    expect('variant' in mahjongJoinPayload('R1', 'xzdd')).toBe(false);
   });
 });
