@@ -951,7 +951,9 @@ function chipProps(seat: number, variant: 'corner-tl' | 'corner-tr' | 'corner-to
     trustee: v.trustee,
     ting: v.ting,
     activeLevel: seatActiveLevel(seat),
-    winner: phase.value === 'ended' && v.isOut,
+    // T30：xlch 赢家按「胡过」判（已胡不退场，isOut 恒 false）；xzdd 仍按退场态。
+    winner:
+      phase.value === 'ended' && (v.isOut || (isXlch.value && lastHuFor(seat) !== null)),
     balance: seatBalance(seat),
     pendingDelta: pendingDelta(seat),
     avatar: variant === 'self' ? 44 : 56,

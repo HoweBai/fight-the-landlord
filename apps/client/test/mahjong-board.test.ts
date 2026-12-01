@@ -1991,6 +1991,46 @@ describe('MahjongBoard：结束文案（xlch / xzdd）', () => {
     });
     expect(withHu.find('.mj-hub__hint').text()).toBe('已胡2家');
   });
+
+  it('xlch 结束赢家：已胡者芯片金色边框（isOut 恒 false 也判赢家）', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          state: 'ended',
+          activeSeats: [],
+          isOut: [false, false, false, false],
+          huInfos: [hu(0), hu(2)],
+        }),
+      }),
+    });
+    const chips = w.findAllComponents(MahjongSeatChip);
+    const chipOf = (name: string) => {
+      const chip = chips.find((c) => c.props('name') === name);
+      expect(chip, `座位芯片「${name}」`).toBeDefined();
+      return chip!;
+    };
+    expect(chipOf('我').props('winner')).toBe(true); // seat 0 已胡
+    expect(chipOf('乙').props('winner')).toBe(true); // seat 2 已胡
+    expect(chipOf('甲').props('winner')).toBe(false); // seat 1 未胡
+    expect(chipOf('丙').props('winner')).toBe(false); // seat 3 未胡
+    expect(w.findAll('.mj-chip--winner')).toHaveLength(2);
+  });
+
+  it('xzdd 结束赢家仍按 isOut（行为不变）', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd',
+          state: 'ended',
+          activeSeats: [],
+          isOut: [true, false, true, false],
+          huInfos: [hu(0), hu(2)],
+        }),
+      }),
+    });
+    expect(w.findAll('.mj-chip--winner')).toHaveLength(2);
+  });
 });
 
 describe('MahjongBoard：血流已胡者摸一打一（lastDrawTile）', () => {
@@ -2044,10 +2084,27 @@ describe('MahjongBoard：血流已胡者摸一打一（lastDrawTile）', () => {
     }
   });
 
-  it('摸牌牌型在手中重复时也只高亮一张（优先摸进来的那张）', () => {
+  it('摸牌牌型在手中重复时也只高亮一张；点另一张同值牌不可选/不出牌', async () => {
     const dupHand = [...view().hand.slice(0, -1), tile(1, 9), tile(1, 9)];
     const w = mount(MahjongBoard, { props: props({ view: huedXlchView({ hand: dupHand }) }) });
-    expect(w.findAll('.mj__hand-tile--last-draw')).toHaveLength(1);
+    const highlighted = w.findAll('.mj__hand-tile--last-draw');
+    expect(highlighted).toHaveLength(1);
+    expect(highlighted[0]!.attributes('aria-label')).toBe('筒9');
+
+    // 另一张「同值但不同 display 下标」的筒9：index guard 必须拦下（单击/双击都不行）。
+    const sameValue = w
+      .findAll('.mj__hand .mj-tile')
+      .filter(
+        (t) =>
+          t.attributes('aria-label') === '筒9' &&
+          !t.classes().includes('mj__hand-tile--last-draw'),
+      );
+    expect(sameValue, '同值但非摸牌位的那一张').toHaveLength(1);
+    await sameValue[0]!.trigger('click');
+    await sameValue[0]!.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    expect(w.emitted('mahjong')).toBeUndefined();
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(0);
   });
 });
 
