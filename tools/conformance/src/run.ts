@@ -52,6 +52,7 @@ import { runSlice34 } from './slices/slice-34-record-outbox';
 import { runSlice35 } from './slices/slice-35-records-reconcile';
 import { runSlice36 } from './slices/slice-36-mahjong';
 import { runSlice37 } from './slices/slice-37-fund-anomaly';
+import { runSlice38 } from './slices/slice-38-mahjong-xlch';
 
 interface Case {
   title: string;
@@ -148,6 +149,11 @@ const CASES: Record<string, Case> = {
   // C3：资金异常四信号（真用户 + 直插记录/设备/ops + 重启触发；正负例 + 9001 gauge + 零写）。
   // ⚠️ 2026-10-29 并入 dev 时与麻将片撞号（dev 已占 slice-36）⇒ 本片顺延为 slice-37。
   'slice-37-fund-anomaly': { title: '资金异常（真栈：同设备/对子胜率/对子频次/高抽水）', run: runSlice37 },
+  // T35：血流成河真栈（好友房/免费匹配/金币场/门槛与机器人水位/截断明细/记录/真库风控行/回滚清池）。
+  // ⚠️ 本片改 13 个麻将键 + 2 个风控谓词键（整份快照/还原）并临时把 xlchEntryMultiplier 置 20；
+  //    收尾 finally 兜底还原 + GET 逐键自证。⚠️ 首次全序跑前需在 baselines.full 回填条目
+  //    （否则 `check-baselines.mjs full` 会报「基线未回填」—— 读数由权威轮回填，不在本任务改）。
+  'slice-38-mahjong-xlch': { title: '血流成河（真栈：好友房/免费匹配/金币场/门槛水位/截断/记录/风控/回滚）', run: runSlice38 },
 };
 
 function printUsage(): void {

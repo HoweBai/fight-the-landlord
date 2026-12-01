@@ -135,8 +135,12 @@ export async function runSlice36(): Promise<{ passed: string[] }> {
     checks.eq(finished.payload?.gameType, 'mahjong', 'game.finished.gameType=mahjong');
     checks.that(Array.isArray(finished.payload?.winnerSeats), 'game.finished.winnerSeats 是数组');
     checks.that(
-      finished.payload?.endReason === 'threeWinners' || finished.payload?.endReason === 'wallEmpty',
-      'game.finished.endReason ∈ {threeWinners,wallEmpty}',
+      finished.payload?.endReason === 'threeWinners' ||
+        finished.payload?.endReason === 'wallEmpty' ||
+        // 血流 T35（spec §4.9.2 第 6 条）：默认成都规则下不出现；合法集补上以便与
+        // slice-38 的 `wallEmptyWithHu` 分支共用同一口径（不弱化：仍只允许墙空/三家胡）。
+        finished.payload?.endReason === 'wallEmptyWithHu',
+      'game.finished.endReason ∈ {threeWinners,wallEmpty,wallEmptyWithHu}',
     );
     checks.that(Array.isArray(finished.payload?.huazhuSeats), 'game.finished.huazhuSeats 是数组');
 
