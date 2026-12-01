@@ -33,7 +33,7 @@
  * 判据。⇒ 本片在**保持 T34 优先级**（缺门 > hued 的 lastDraw）的前提下，把「非 hued 的兜底
  * 出牌」换成一个只读本人视图的 keep-connection 启发式（对子/相邻/隔张计分，打最孤立的一张），
  * 并在 `claim` 窗口对**非 hued**座位在无胡时认碰（peng）—— 血流 D9 只禁**已胡者**碰/直杠/
- * 暗杠，非 hued 认碰是合法行为。两者把单局成胡率提到 ~95%。仍保留**最多 3 局**的好局重试
+ * 暗杠，非 hued 认碰是合法行为。两者把单局成胡率提到 ~95%。仍保留**最多 5 局**的好局重试
  * （未成胡的局按 `wallEmpty` 分支断言后重开），把本判据的假红概率压到 <0.05%。
  * 共享 driver（`lib/mahjong-driver.ts`）一行未改 —— 免费匹配那一局仍用它建/入房
  * （`startMahjongRoom` 的 matched/join 序列），但**整局推进**用本片的驱动（共享 driver 的
@@ -124,15 +124,22 @@ const GOLD_PLAYER_FUNDS = 1000;
 const FRIEND_DRIVE_TIMEOUT_MS = 420_000;
 const FREE_DRIVE_TIMEOUT_MS = 300_000;
 const GOLD_DRIVE_TIMEOUT_MS = 600_000;
-/** 好局重试上限：单局成胡率 ~95% ⇒ 3 局全失败的假红概率 <0.05%。 */
-const FRIEND_GAME_ATTEMPTS = 3;
-/** 金币局重试上限：4 真人「有支付事件」率 ~95% ⇒ 2 局全空的概率 ~0.3%。 */
-const GOLD_GAME_ATTEMPTS = 2;
+/**
+ * 好局重试上限（T35 复审 I2：3 → 5）：单局成胡率 ~95%（本机回放口径），5 局全失败的
+ * 理论假红概率 <1e-5；权威轮据每次尝试的 info（首胡墙数/是否好局）校准真实成胡率。
+ * 确定性发牌 test hook 已作为工单登记在 task-35-report，不在本任务实现。
+ */
+const FRIEND_GAME_ATTEMPTS = 5;
+/** 金币局重试上限（T35 复审 I2：2 → 3）：4 真人「有支付事件」率 ~95%/局。 */
+const GOLD_GAME_ATTEMPTS = 3;
 /** 金币匹配等待上限（探针局 = 30s 补位窗口 + 机器人注资）。 */
 const GOLD_MATCH_TIMEOUT_MS = 90_000;
 
-/** 本 run 的动作号后缀（同栈「先单跑、后全序」跑两遍时避免幂等重放吃掉第二遍）。 */
-const RUN_TAG = Date.now().toString(36).toUpperCase().slice(-5);
+/** 本 run 的动作号后缀（时间戳 + 随机分量；同栈「先单跑、后全序」跑两遍时避免幂等重放）。 */
+const RUN_TAG = `${Date.now().toString(36).toUpperCase().slice(-4)}${Math.floor(Math.random() * 1296)
+  .toString(36)
+  .toUpperCase()
+  .padStart(2, '0')}`;
 let aidSeq = 0;
 const AID = (s: string): string => `s38-${RUN_TAG}-${aidSeq++}-${s}`;
 
@@ -424,11 +431,20 @@ export function unionHuSeats(views: ReadonlyArray<MahjongPlayerView>): number[] 
   return [...seats].sort((a, b) => a - b);
 }
 
-/** 某座位在视图集合里的胡次数（多胡计数 = `huHistory` 条数的真源）。 */
+/**
+ * 某座位在视图集合里的胡次数。
+ *
+ * ⚠️ 服务端每个座位的视图都携带**全量** `huInfos`（`view.ts` 对 session 的 huHistory
+ * 全量 flatMap）⇒ 把 N 份视图逐份累加会把同一段历史数成 N 倍。这里改用**单一视图**
+ * （取 `huInfos` 最长的一份 —— 同局各视图本应一致，取最长可容忍某一客户端缺最后一推）
+ * 计数。T35 复审 C2：旧实现（逐视图累加）在 4 座 × 全量视图下会返回 4×。
+ */
 export function huCountForSeat(views: ReadonlyArray<MahjongPlayerView>, seat: number): number {
-  let count = 0;
-  for (const view of views) for (const info of view.huInfos) if (info.seat === seat) count += 1;
-  return count;
+  let best: MahjongPlayerView['huInfos'] = [];
+  for (const view of views) {
+    if (view.huInfos.length > best.length) best = view.huInfos;
+  }
+  return best.filter((info) => info.seat === seat).length;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -780,14 +796,15 @@ async function driveXlchGame(
   };
 }
 
-/** 等某座位离开行动窗口（重连的最佳时点：不会把在途窗口打断成超时）。 */
+/** 等某座位离开行动窗口（重连的最佳时点：不会把在途窗口打断成超时）；终局立即返回。 */
 async function waitSeatIdle(room: MahjongRoom, seat: number, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const client = room.bySeat.get(seat);
     const view = client ? currentMahjongView(client) : undefined;
     if (!view) return;
-    if (!view.activeSeats.includes(seat) && view.state !== 'ended') return;
+    if (view.state === 'ended') return; // T35 复审 I1：终局不再等待
+    if (!view.activeSeats.includes(seat)) return;
     if (Date.now() >= deadline) return;
     await sleep(100);
   }
@@ -903,7 +920,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     const outsider = await registerUser(84);
 
     // ══════════════════════════════════════════════════════════════════════
-    // ① + ② 好友房 xlch：REST/WS 正负路 → 成胡好局（最多 3 局）→ 首胡后继续 /
+    // ① + ② 好友房 xlch：REST/WS 正负路 → 成胡好局（最多 5 局）→ 首胡后继续 /
     //         hued 打摸牌 / 局中重连 / wallEmptyWithHu / winnerSeats / 零和
     // ══════════════════════════════════════════════════════════════════════
     step('① 好友房 xlch：REST create/join + WS join（带 variant）；缺/错 variant ⇒ REST/WS 双面 12012');
@@ -942,20 +959,41 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       const out = await driveXlchGame(room, {
         label: `好友房第 ${attempt} 局`,
         timeoutMs: FRIEND_DRIVE_TIMEOUT_MS,
-        onFirstHu: async (info) => {
-          // 首胡即终局（墙已空）的边角：不做重连（game.reconnect 会 GAME_OVER），交给重试决策。
-          if (info.finishedAlready) return;
+        onFirstHu: async (firstHu) => {
+          /**
+           * 首胡即终局（首胡落在墙空的最后一手）的边角：**不做重连**（game.reconnect 会
+           * 以 13005 GAME_OVER 穿出，绕过本片的重试判定 —— T35 复审 I1）。
+           * 判定用「任意座位视图的 state/wallCount」而不是只看 finished 是否已到达：
+           * finished 推送可能比状态更新慢一拍。
+           */
+          const anyView = room.clients.map((c) => currentMahjongView(c)).find((v) => v !== undefined);
+          if (firstHu.finishedAlready || anyView === undefined || anyView.state === 'ended' || anyView.wallCount === 0) {
+            info(
+              `② 第 ${attempt} 局首胡即终局（wall=${String(firstHu.wallCount)}，finished=${String(firstHu.finishedAlready)}）——不重连，交给重试`,
+            );
+            return;
+          }
           // 局中重连一次：挑**已胡者**，等它离开行动窗口再断线回桌（xlch 房先 join 带 variant）。
-          await waitSeatIdle(room, info.seat, 10_000);
-          const reClient = await reconnectMahjongSeat(room, info.seat);
+          await waitSeatIdle(room, firstHu.seat, 10_000);
+          let reClient: HarnessClient;
+          try {
+            reClient = await reconnectMahjongSeat(room, firstHu.seat);
+          } catch (err) {
+            // 窗口在等待期间关闭（终局 / 座位失效）⇒ 视为「窗口不适配」，不硬红（复审 I1）。
+            if (err instanceof ConformanceError && /code=(13005|12004)/.test(err.message)) {
+              info(`② 第 ${attempt} 局重连窗口失效（${err.message}）—— 交给重试判定`);
+              return;
+            }
+            throw err;
+          }
           openClients.push(reClient);
           reconnectChecked = true;
           const reView = currentMahjongView(reClient);
           checks.that(reView !== undefined, '② 局中重连后拿到麻将快照');
           checks.eq(reView?.variant, 'xlch', '② 重连快照仍为 xlch 变体');
-          checks.eq(reView?.seat, info.seat, '② 重连快照座位一致（已胡者回桌）');
+          checks.eq(reView?.seat, firstHu.seat, '② 重连快照座位一致（已胡者回桌）');
           checks.that(
-            (reView?.huInfos ?? []).some((h) => h.seat === info.seat),
+            (reView?.huInfos ?? []).some((h) => h.seat === firstHu.seat),
             '② 重连快照保留已胡历史（huInfos 含该座）',
           );
           checks.that(
@@ -969,9 +1007,14 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         endReason: String(out.finished.payload?.endReason),
         huSeats: out.huSeats,
       });
+      const endReason = String(out.finished.payload?.endReason);
+      info(
+        `② 第 ${attempt}/${FRIEND_GAME_ATTEMPTS} 局结果：endReason=${endReason} huSeats=${JSON.stringify(out.huSeats)} ` +
+          `首胡墙=${String(out.firstHuWallCount)} finished@hu=${String(out.firstHuFinishedAlready)} ` +
+          `hued摸打=${out.huedLastDrawDiscards} hued动作=${out.huedActionsAfterHu} 重连=${String(reconnectChecked)}`,
+      );
       closeAll();
 
-      const endReason = String(out.finished.payload?.endReason);
       checks.that(
         endReason === 'wallEmptyWithHu' || endReason === 'wallEmpty',
         `② 第 ${attempt} 局 xlch 只以墙空结束（endReason=${endReason}）`,
@@ -1013,8 +1056,16 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         out.huedActionsAfterHu >= 1;
       if (huedWindowOk) {
         checks.that(reconnectChecked, '② 好局完成过一次局中重连（xlch 房）');
-        checks.atLeast(out.huedLastDrawDiscards, 1, `② hued 打出摸牌次数（第 ${attempt} 局）`);
-        checks.atLeast(out.huedActionsAfterHu, 1, `② 首胡后 hued 座位继续行动次数（第 ${attempt} 局）`);
+        checks.atLeast(
+          out.huedLastDrawDiscards,
+          1,
+          `② hued 座位「打出刚摸的牌」次数（首胡后；第 ${attempt} 局）`,
+        );
+        checks.atLeast(
+          out.huedActionsAfterHu,
+          1,
+          `② 首胡后 hued 座位任意动作次数（胡/出牌/过；第 ${attempt} 局）`,
+        );
         checks.atLeast(out.actions, 20, `② 整局动作数（第 ${attempt} 局）`);
         checks.atLeast(out.mustDiscardSeen, 1, `② 观察到非 null mustDiscardSuit（第 ${attempt} 局）`);
         goodFriend = { room, out };
@@ -1175,9 +1226,15 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       const xzddAck = await newClient.send('room.match', mahjongMatchPayload());
       checks.eq(xzddAck.code, ErrCode.OK, '⑤ 关闸只拦 xlch：xzdd 匹配照常成功');
       checks.eq((await newClient.send('room.unmatch', {})).code, ErrCode.OK, '⑤ xzdd 退队 code');
+      // T35 复审 M1：票「仍在队」或「已按 30s 收到 12007」二者其一即证明关闸不清票
+      //（若前一步的生效探针耗时较长，票可能已经在断言前超时 —— 那是同一语义的另一种观测）。
+      const stillQueued = redisText(['ZSCORE', xlchQueueKey, gateUser.id]).length > 0;
+      const timeoutAlready = gateClient.received.some(
+        (r) => r.type === 'system.error' && r.message?.payload?.code === ErrCode.MATCH_TIMEOUT,
+      );
       checks.that(
-        redisText(['ZSCORE', xlchQueueKey, gateUser.id]).length > 0,
-        '⑤ 关闸不清存量票（skip 不是撤销：等 30s 窗口超时）',
+        stillQueued || timeoutAlready,
+        `⑤ 关闸不清存量票：票仍在队=${String(stillQueued)} 或已收到 12007=${String(timeoutAlready)}（skip 不是撤销）`,
       );
 
       const timeoutMsg = await gateClient.waitFor('system.error', 60_000, (m) => m?.payload?.code === ErrCode.MATCH_TIMEOUT);
@@ -1297,7 +1354,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     const goldUsers = [await registerUser(91), await registerUser(92), await registerUser(93), await registerUser(94)];
 
     let goldEvidence:
-      | { room: MahjongRoom; out: XlchDriveOutcome; settlement: any; balances: any }
+      | { room: MahjongRoom; out: XlchDriveOutcome; settlement: any; balancesMsg: any }
       | null = null;
     let lastGoldFailure = '';
     for (let attempt = 1; attempt <= GOLD_GAME_ATTEMPTS && goldEvidence === null; attempt += 1) {
@@ -1354,18 +1411,20 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         };
         const out = await driveXlchGame(room, { label: `金币第 ${attempt} 局`, timeoutMs: GOLD_DRIVE_TIMEOUT_MS });
         const settlement = out.settlement;
-        let balances: any;
-        for (let i = 0; i < 100 && balances === undefined; i += 1) {
+        // T35 复审 C1：`version` 在**信封**（`game.balances` 的 payload 无 version）——
+        // 保留整条消息，照 slice-18 的 `balancesMsgs[0].version` 先例比版本。
+        let balancesMsg: any;
+        for (let i = 0; i < 100 && balancesMsg === undefined; i += 1) {
           for (const client of clients) {
             const msg = client.last('game.balances');
             if (msg) {
-              balances = msg.payload;
+              balancesMsg = msg;
               break;
             }
           }
-          if (balances === undefined) await sleep(100);
+          if (balancesMsg === undefined) await sleep(100);
         }
-        if (balances === undefined) throw new ConformanceError(`⑥ 第 ${attempt} 局结算后 10s 内未收到 game.balances`);
+        if (balancesMsg === undefined) throw new ConformanceError(`⑥ 第 ${attempt} 局结算后 10s 内未收到 game.balances`);
 
         const hasPayment = ((out.settlement?.events as unknown[])?.length ?? 0) > 0;
         if (!hasPayment) {
@@ -1374,7 +1433,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           closeAll();
           continue;
         }
-        goldEvidence = { room, out, settlement, balances };
+        goldEvidence = { room, out, settlement, balancesMsg };
       } catch (err) {
         closeAll();
         throw err;
@@ -1385,7 +1444,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     }
 
     {
-      const { room, out, settlement, balances } = goldEvidence;
+      const { room, out, settlement, balancesMsg } = goldEvidence;
+      const balances = balancesMsg.payload;
       checks.eq(out.finished.payload?.variant, 'xlch', '⑥ 金币主局 game.finished.variant=xlch');
       checks.eq(settlement?.variant, 'xlch', '⑥ 金币主局 settlement.variant=xlch');
       const endReason = String(out.finished.payload?.endReason);
@@ -1406,8 +1466,12 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(balanceList.map((b) => b.seat).join(','), '0,1,2,3', '⑥ game.balances 座位升序 0..3');
       checks.eq(balances?.gameType, 'mahjong', '⑥ game.balances.gameType=mahjong');
       checks.eq(balances?.playerCount, 4, '⑥ game.balances.playerCount=4');
+      // T35 复审 C1：版本在**信封**上（payload 无 version）——整条消息对整条消息比。
       const settlementEnvelope = room.clients[0]!.last('game.settlement');
-      checks.eq(balances?.version, settlementEnvelope?.version, '⑥ game.balances.version = game.settlement.version（同局同 version）');
+      checks.that(
+        typeof balancesMsg.version === 'number' && balancesMsg.version === settlementEnvelope?.version,
+        `⑥ game.balances 信封 version = game.settlement 信封 version（balances=${String(balancesMsg.version)}，settlement=${String(settlementEnvelope?.version)}）`,
+      );
       checks.that(
         balanceList.every((b) => b.balance === 0),
         `⑥ 四座结算时刻余额均为 0（清零构造生效；实测 ${JSON.stringify(balanceList)}）`,

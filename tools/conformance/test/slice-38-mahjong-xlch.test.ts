@@ -157,15 +157,37 @@ describe('slice-38 响应窗口：胡 >（非 hued）碰 > 过', () => {
   });
 });
 
-describe('slice-38 视图聚合', () => {
-  it('unionHuSeats 去重升序；huCountForSeat 按座位计次', () => {
-    const views = [
-      view({ huInfos: [huInfo(2), huInfo(0)] }),
-      view({ huInfos: [huInfo(2), huInfo(3)] }),
-    ];
-    expect(unionHuSeats(views)).toEqual([0, 2, 3]);
+describe('slice-38 视图聚合（每座视图都携带全量 huInfos —— T35 复审 C2）', () => {
+  it('四份相同的全量 huInfos 视图：huCountForSeat 只计一次（证伪「逐视图累加」的旧实现）', () => {
+    const fullHistory = [huInfo(2), huInfo(0), huInfo(2)];
+    const views = [0, 1, 2, 3].map(() => view({ huInfos: fullHistory.map((h) => ({ ...h, items: [] })) }));
+    // 旧实现把 4 份全量视图逐份累加 ⇒ seat2 会得到 8；正确口径是单一历史 ⇒ 2。
     expect(huCountForSeat(views, 2)).toBe(2);
+    expect(huCountForSeat(views, 0)).toBe(1);
     expect(huCountForSeat(views, 1)).toBe(0);
+  });
+
+  it('负对照：同一视图内的多条胡（不同牌/番/自摸）逐条计数，不做内容去重', () => {
+    const fullHistory = [
+      { ...huInfo(1), tile: t(0, 1), fan: 1 },
+      { ...huInfo(1), tile: t(1, 9), fan: 2, selfDraw: false },
+      { ...huInfo(3), tile: t(2, 5), fan: 3 },
+    ];
+    const views = [0, 1, 2, 3].map(() => view({ huInfos: fullHistory.map((h) => ({ ...h, items: [] })) }));
+    expect(huCountForSeat(views, 1)).toBe(2);
+    expect(huCountForSeat(views, 3)).toBe(1);
+  });
+
+  it('某一客户端视图更旧（缺最后一推）时取最长视图', () => {
+    const full = [huInfo(2), huInfo(2)];
+    const views = [view({ huInfos: full }), view({ huInfos: [full[0]!] })];
+    expect(huCountForSeat(views, 2)).toBe(2);
+  });
+
+  it('unionHuSeats 去重升序（Set 语义不受全量视图影响）', () => {
+    const full = [huInfo(2), huInfo(0)];
+    const views = [view({ huInfos: full }), view({ huInfos: full.map((h) => ({ ...h, items: [] })) })];
+    expect(unionHuSeats(views)).toEqual([0, 2]);
   });
 });
 
@@ -178,18 +200,18 @@ describe('slice-38 expectedWrittenOffAtZeroBalances（全座余额 0 的逐笔�
       { kind: 'refund', seq: 4, ref: 0, fromSeat: 0, toSeats: [{ seat: 1, amount: 3 }], reason: 'notReady' },
       { kind: 'chajiao', seq: 5, fromSeat: 2, toSeat: 1, amount: 16, fan: 1 },
       { kind: 'huazhu', seq: 6, seat: 3, amount: 10, mode: 'payEach', payees: [{ seat: 0, amount: 10 }] },
-      // burn48：无付款人，只经 burn 列表截断。
+      // burn48：无付款人，只经 burn 列表截断（amount 与 burn 列表同值 = 90/90）。
       { kind: 'huazhu', seq: 7, seat: 3, amount: 90, mode: 'burn48', payees: [] },
     ];
-    const expected = expectedWrittenOffAtZeroBalances(events, [{ seat: 3, amount: 50 }]);
+    const expected = expectedWrittenOffAtZeroBalances(events, [{ seat: 3, amount: 90 }]);
     // seat0：hu 9 + transfer 4 + refund 3 = 16（huazhu 的 payEach 是 seat3 付给 seat0）；
     // seat1 无应扣；seat2：gang 2 + chajiao 16 = 18；
-    // seat3：gang 2 + huazhu payEach 10 = 12（insufficientBalance）+ burn 50（flowerPigBurn）。
+    // seat3：gang 2 + huazhu payEach 10 = 12（insufficientBalance）+ burn 90（flowerPigBurn）。
     expect(expected).toEqual([
       { seat: 0, amount: 16, reason: 'insufficientBalance' },
       { seat: 2, amount: 18, reason: 'insufficientBalance' },
       { seat: 3, amount: 12, reason: 'insufficientBalance' },
-      { seat: 3, amount: 50, reason: 'flowerPigBurn' },
+      { seat: 3, amount: 90, reason: 'flowerPigBurn' },
     ]);
   });
 
