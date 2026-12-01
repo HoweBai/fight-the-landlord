@@ -78,7 +78,6 @@ import {
   currentMahjongView,
   mahjongJoinPayload,
   mahjongMatchPayload,
-  reconnectMahjongSeat,
   startMahjongRoom,
   type MahjongRoom,
 } from '../lib/mahjong-driver';
@@ -833,6 +832,51 @@ async function waitSeatIdle(room: MahjongRoom, seat: number, timeoutMs: number):
   }
 }
 
+/**
+ * 局中重连（**slice-local 版本**，替代共享 driver 的 `reconnectMahjongSeat`）。
+ *
+ * 与 driver 的语义逐字一致（xlch 房先 `room.join` 带 variant、再 `game.reconnect`、
+ * 快照注入 `received`、成功后写回 `room.clients/bySeat`），唯一差异是**失败路径关闭
+ * 临时客户端**：真栈首轮定位到网关**单 IP 并发 WS 限 5**（`10006 too many connections
+ * from this IP`），孤儿连接会把后续阶段顶出上限。共享 driver 不在本任务文件白名单内，
+ * 故在切片内重写这一小段。
+ */
+async function reconnectSeatClean(room: MahjongRoom, seat: number): Promise<HarnessClient> {
+  const old = room.bySeat.get(seat);
+  if (!old) throw new ConformanceError(`麻将重连：座位 ${seat} 不在房间`);
+  old.disconnect();
+  await sleep(300);
+  let client: HarnessClient | undefined;
+  try {
+    client = await HarnessClient.connect(`S38-re${seat}`, old.user);
+    if (room.variant === 'xlch') {
+      const joinAck = await client.send('room.join', mahjongJoinPayload(room.roomCode, room.variant));
+      if (joinAck.code !== ErrCode.OK) {
+        throw new ConformanceError(
+          `麻将重连 room.join 失败：code=${joinAck.code} message=${JSON.stringify(joinAck.message)}`,
+        );
+      }
+    }
+    const ack = await client.send('game.reconnect', { lastVersion: 0 });
+    if (ack.code !== ErrCode.OK || ack.data === undefined) {
+      throw new ConformanceError(`麻将重连失败：code=${ack.code} message=${JSON.stringify(ack.message)}`);
+    }
+    // 与推送同形注入快照，供 currentMahjongView / 驱动复用。
+    client.received.push({
+      type: 'game.deal',
+      message: { type: 'game.deal', version: ack.data.version, payload: ack.data },
+      at: Date.now(),
+    });
+    const idx = room.clients.indexOf(old);
+    if (idx >= 0) room.clients[idx] = client;
+    room.bySeat.set(seat, client);
+    return client;
+  } catch (err) {
+    client?.close(); // 失败不留孤儿连接（per-IP 名额）
+    throw err;
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // 记录读取（好友局/金币局共用）
 // ────────────────────────────────────────────────────────────────────────────
@@ -906,6 +950,33 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       }
     }
     openClients.length = 0;
+  };
+
+  /** 关闭给定客户端并从兜底清单移除（重复 close 无副作用）。 */
+  const closeClients = (clients: ReadonlyArray<HarnessClient | undefined>): void => {
+    for (const client of clients) {
+      if (client === undefined) continue;
+      try {
+        client.close();
+      } catch {
+        /* 单个 close 的错不影响收尾 */
+      }
+      const idx = openClients.indexOf(client);
+      if (idx >= 0) openClients.splice(idx, 1);
+    }
+  };
+
+  /**
+   * 阶段收尾：关客户端 + **等网关释放 per-IP 并发 WS 名额**（api-gateway 限单 IP 5，
+   * disconnect 的名额释放是异步的；不等的话下一阶段前几个连接会短暂叠加）。
+   * 真栈首轮证据：⑥ 金币主局 `S38G1P3` 握手被拒（`10006 too many connections from this IP`）
+   * —— 好友/免费/探针阶段的客户端没有阶段内关闭，4 个金币客户端叠加后越过 5。
+   */
+  const closeClientsAndSettle = async (
+    clients: ReadonlyArray<HarnessClient | undefined>,
+  ): Promise<void> => {
+    closeClients(clients);
+    await sleep(300);
   };
 
   try {
@@ -1000,7 +1071,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           await waitSeatIdle(room, firstHu.seat, 10_000);
           let reClient: HarnessClient;
           try {
-            reClient = await reconnectMahjongSeat(room, firstHu.seat);
+            reClient = await reconnectSeatClean(room, firstHu.seat);
           } catch (err) {
             // 窗口在等待期间关闭 ⇒ 视为「窗口不适配」，不硬红（复审 I1；白名单含
             // 13005 GAME_OVER / 12004 NOT_IN_ROOM / 12001 ROOM_NOT_FOUND（房间被回收）/
@@ -1038,7 +1109,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           `首胡墙=${String(out.firstHuWallCount)} finished@hu=${String(out.firstHuFinishedAlready)} ` +
           `hued摸打=${out.huedLastDrawDiscards} hued动作=${out.huedActionsAfterHu} 重连=${String(reconnectChecked)}`,
       );
-      closeAll();
+      // 阶段收尾：关掉本局 4 名真人客户端（记录只靠 token）+ 释放网关 per-IP 名额。
+      await closeClientsAndSettle(room.clients);
 
       checks.that(
         endReason === 'wallEmptyWithHu' || endReason === 'wallEmpty',
@@ -1173,8 +1245,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         '④ random 房不带 variant ⇒ RoomInfo.variant=xzdd（xlch 开关不误伤 xzdd）',
       );
     } finally {
-      keyClientXlch.close();
-      keyClientXzdd.close();
+      await closeClientsAndSettle([keyClientXlch, keyClientXzdd]);
     }
 
     step('④ 免费匹配 xlch 完整一局：room.matched.variant=xlch → 视图 variant → 墙空终局');
@@ -1203,7 +1274,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(freeOut.settlement?.variant, 'xlch', '④ 免费局 settlement.variant=xlch');
       const sum = (freeOut.settlement?.scoreChanges as Array<{ delta: number }>).reduce((a, c) => a + c.delta, 0);
       checks.eq(sum, 0, '④ 免费局 scoreChanges 4 座零和');
-      closeAll();
+      // 阶段收尾：关 4 个免费局客户端 + 释放 per-IP 名额（下一阶段是门闸探针）。
+      await closeClientsAndSettle(freeRoom.clients);
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -1214,6 +1286,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     const gateUser = await registerUser(87);
     const gateClient = await HarnessClient.connect('S38GATE', gateUser);
     openClients.push(gateClient);
+    /** 本阶段创建的三个客户端（存量票/关闸探针/恢复探针）—— finally 统一关闭。 */
+    const gatePhaseClients: HarnessClient[] = [gateClient];
     try {
       const gateOnAck = await gateClient.send('room.match', mahjongMatchPayload({ variant: 'xlch' }));
       checks.eq(gateOnAck.code, ErrCode.OK, '⑤ 关闸前 xlch 入队成功（存量票构造）');
@@ -1224,6 +1298,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       const newUser = await registerUser(88);
       const newClient = await HarnessClient.connect('S38GATE2', newUser);
       openClients.push(newClient);
+      gatePhaseClients.push(newClient);
       let closedAck = -1;
       const gateDeadline = Date.now() + 30_000;
       for (;;) {
@@ -1285,6 +1360,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       const restoreUser = await registerUser(89);
       const restoreClient = await HarnessClient.connect('S38GATE3', restoreUser);
       openClients.push(restoreClient);
+      gatePhaseClients.push(restoreClient);
       let reopenAck = -1;
       const reopenDeadline = Date.now() + 30_000;
       for (;;) {
@@ -1295,7 +1371,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(reopenAck, ErrCode.OK, '⑤ 恢复闸后 xlch 匹配重新可入队');
       checks.eq((await restoreClient.send('room.unmatch', {})).code, ErrCode.OK, '⑤ 恢复探针退队 code');
     } finally {
-      gateClient.close();
+      // 阶段收尾：三个探针客户端一起关（下一阶段金币门槛/探针要开新连接）。
+      await closeClientsAndSettle(gatePhaseClients);
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -1369,7 +1446,8 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         );
       }
     } finally {
-      thresholdClient.close();
+      // 阶段收尾：门槛/探针客户端关闭 + 释放 per-IP 名额（下一阶段金币主局要开 4 个）。
+      await closeClientsAndSettle([thresholdClient]);
     }
     info(`⑥ 探针房 ${probeRoomCode ?? '？'} 留作机器人自走（不影响后续夹具）：水位证据已取`);
 
@@ -1455,13 +1533,13 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         if (!hasPayment) {
           lastGoldFailure = `第 ${attempt} 局零支付事件（endReason=${String(out.finished.payload?.endReason)}）`;
           info(`⑥ ${lastGoldFailure}——重开一局构造截断场景（§4.9.2 第 7 条预算内）`);
-          closeAll();
-          continue;
+          continue; // finally 关闭本轮客户端并等待 per-IP 名额释放
         }
         goldEvidence = { room, out, settlement, balancesMsg };
-      } catch (err) {
-        closeAll();
-        throw err;
+      } finally {
+        // 每轮（成功/重试/异常）都关本轮 4 个真人客户端（记录只靠 token）并释放 per-IP
+        // WS 名额（网关限 5；真栈首轮就是金币第 4 连被 10006 拒）。
+        await closeClientsAndSettle(clients);
       }
     }
     if (goldEvidence === null) {
