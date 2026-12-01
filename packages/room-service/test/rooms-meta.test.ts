@@ -299,7 +299,10 @@ describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () =>
     const oldClient = await service
       .join('MJXL01', 'old-user', 'mahjong')
       .catch((e: unknown) => e);
-    expect(oldClient).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+    expect(oldClient).toMatchObject({
+      code: ErrCode.GAME_UNAVAILABLE,
+      message: '房间玩法变体与客户端不符', // 相等校验先于 T18 的 xlch 入座闸
+    });
     expect(await redis.hgetall('room:MJXL01:seats')).toEqual({});
 
     // 显式错变体 ⇒ 同样 12012，不占座
@@ -309,7 +312,8 @@ describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () =>
     expect(wrong).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
     expect(await redis.hgetall('room:MJXL01:seats')).toEqual({});
 
-    // 相等 ⇒ 入座
+    // 相等 ⇒ 入座（T18 复审：xlch 房须**开闸**才能入座，见 rooms-join-xlch-gate.test.ts）
+    cache.mahjongXlchEnabled.mockReturnValue(true);
     const joined = await service.join('MJXL01', 'xlch-user', 'mahjong', 'xlch');
     expect(joined.players).toEqual([seat('xlch-user', 0)]);
   });

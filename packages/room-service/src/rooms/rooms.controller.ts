@@ -139,7 +139,8 @@ export class RoomsController {
     if (!userId) throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
     try {
       const gameType = dto?.gameType ?? DEFAULT_GAME_TYPE;
-      const variant = dto?.variant;
+      // JSON `null` 也归一 `undefined`（`@IsOptional` 放行 null ⇒ 不得把它当「已提供」传第 4 参）。
+      const variant = dto?.variant ?? undefined;
       const joined =
         variant === undefined
           ? await this.roomsService.join(code, userId, gameType)

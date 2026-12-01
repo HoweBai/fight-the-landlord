@@ -62,6 +62,8 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   /** 血流（xlch）麻将房：4 人全部按房间变体入座。 */
   async function xlchRoom(code = 'XLCH01'): Promise<void> {
+    // T18 复审起 REST join 有 xlch 入座闸：先临时开闸把 4 人坐进来；开局用例再自行关闸。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     await rooms.create({ mode: 'gold', roomCode: code, gameType: 'mahjong', variant: 'xlch' });
     for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join(code, id, 'mahjong', 'xlch');
   }
@@ -224,8 +226,11 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   });
 
   it('T17：xlch 关闸 fatal ⇒ 归池本房已绑定机器人（闸在 fillBots 之前，不白补）', async () => {
+    // T18 复审：入座需开闸（waiting xlch 房关闸 ⇒ 12012）；坐进来之后再关闸跑开局。
+    configCache.mahjongXlchEnabled.mockReturnValue(true);
     await rooms.create({ mode: 'gold', roomCode: 'XLCH02', gameType: 'mahjong', variant: 'xlch' });
     await rooms.join('XLCH02', 'u1', 'mahjong', 'xlch');
+    configCache.mahjongXlchEnabled.mockReturnValue(false);
     // 模拟上一轮已补位（绑定表是归池的唯一来源）；闸关后本房不再补位、只归池。
     await redis.hset(botsKey('XLCH02'), { 1: 'bot-1', 2: 'bot-2', 3: 'bot-3' });
 

@@ -330,8 +330,9 @@ export class RoomsService {
   /**
    * §10.2 / C11：入座**必须原子**（`HSETNX`），**禁止 `GET` → 改 → `SET`**。
    *
-   * 检查顺序固定（R127）：房间存在（`12001`）→ 未开局（`12008`）→ 玩法（`12012`）→
-   * 变体（`12012`）→ 占座（满 ⇒ `12002`）。
+   * 检查顺序固定（R127）：房间存在（`12001`）→ 好友房（practice 且开关关 ⇒ `12006`）→
+   * 未开局（`12008`）→ 玩法（`12012`）→ 变体（`12012`）→ xlch 关闸（`12012`，仅 waiting 房）
+   * → 占座（满 ⇒ `12002`）。
    * 同一 `userId` 重复入座是幂等的（R126，`claimSeat` 内部处理），返回原座位。
    */
   async join(
@@ -364,6 +365,18 @@ export class RoomsService {
      */
     if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+    }
+    /**
+     * 血流成河 T18 复审（spec §4.5.4 / D6）：**REST 入座的 xlch 执法点** —— 与 WS
+     * `handleJoin` 同款口径：只拦 `waiting` 房（`playing` 房在上一道 status 校验已先
+     * `12008` —— 关闸不打断在途局）；好友房 `12006` 仍在本方法最前（先于本闸）；xzdd
+     * 路径零变化。放在变体相等校验之后：错变体的拒绝文案/优先级保持 T13 契约。
+     */
+    if (
+      (room.variant ?? DEFAULT_MAHJONG_VARIANT) === 'xlch' &&
+      !this.configCache.mahjongXlchEnabled()
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
