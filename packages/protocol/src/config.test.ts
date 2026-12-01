@@ -8,6 +8,8 @@ import {
   entryFeePercentsFromLevels,
   isLegacyConfigKey,
   parseConfigValue,
+  type ClientGameConfig,
+  type ClientGameVariantConfig,
   type ConfigKey,
 } from './config';
 import { ProtocolError } from './validate';
@@ -123,6 +125,9 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.rakePercent',
       'game.mahjong.sbrGoldEnabled',
       'game.mahjong.rules',
+      // 血流成河并行玩法（第 114/115 键；内部键——客户端经 games.mahjong.variants 消费，不进 CLIENT_CONFIG_KEYS）
+      'game.mahjong.xlchEnabled',
+      'game.mahjong.xlchEntryMultiplier',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -781,5 +786,68 @@ describe('配置平行化（2026-10-24）：新键校验与旧键兼容', () => 
     expect(parseConfigValue('robot.ruleFallback', true)).toBe(true);
     expect(parseConfigValue('risk.winRateThreshold', 0.8)).toBe(0.8);
     expect(isLegacyConfigKey('room.freeRoomEnabled')).toBe(true);
+  });
+});
+
+describe('血流成河并行玩法（第 114/115 键）：xlch 配置与客户端变体视图', () => {
+  it('game.mahjong.xlchEnabled：严格 boolean（拒字符串/数字/null）', () => {
+    expect(parseConfigValue('game.mahjong.xlchEnabled', true)).toBe(true);
+    expect(parseConfigValue('game.mahjong.xlchEnabled', false)).toBe(false);
+    for (const bad of ['true', 'false', 0, 1, null, undefined, []]) {
+      expect(
+        () => parseConfigValue('game.mahjong.xlchEnabled', bad),
+        `xlchEnabled <- ${String(bad)}`,
+      ).toThrow(ProtocolError);
+    }
+    expect(() => parseConfigValue('game.mahjong.xlchEnabled', 'true')).toThrow(
+      /game\.mahjong\.xlchEnabled.*boolean/,
+    );
+  });
+
+  it('game.mahjong.xlchEntryMultiplier：整数 1 ≤ n ≤ 100（与玩法级门槛同 parser，错误文案带键名）', () => {
+    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 10)).toBe(10); // 种子 10 = 与血战一致
+    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 1)).toBe(1);
+    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 100)).toBe(100);
+    for (const bad of [0, 101, -1, 1.5]) {
+      expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', bad), String(bad)).toThrow(
+        new RegExp('game\\.mahjong\\.xlchEntryMultiplier'),
+      );
+    }
+    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', 0)).toThrow(/1 ≤ n ≤ 100/);
+    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', 1.5)).toThrow(/整数/);
+    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', '10')).toThrow(/整数/);
+  });
+
+  it('ClientGameConfig.variants：xlch 变体形状可用、可缺省（旧服务端 fail-safe）', () => {
+    const xlch: ClientGameVariantConfig = { enabled: false, entryMultiplier: 10 };
+    const game: ClientGameConfig = {
+      enabled: true,
+      supportedPlayerCounts: [4],
+      defaultPlayerCount: 4,
+      baseScoreLevels: [],
+      variants: { xlch },
+    };
+    expect(game.variants?.xlch).toEqual({ enabled: false, entryMultiplier: 10 });
+    expect(game.variants?.xzdd).toBeUndefined();
+
+    // 旧服务端不交付 variants ⇒ 客户端必须能整体缺省（fail-safe：xlch 卡隐藏）
+    const legacyGame: ClientGameConfig = {
+      enabled: true,
+      supportedPlayerCounts: [4],
+      defaultPlayerCount: 4,
+      baseScoreLevels: [],
+    };
+    expect(legacyGame.variants).toBeUndefined();
+
+    // 类型层：变体项缺 entryMultiplier 必须编译失败（tsc --noEmit 即 lint 门禁）
+    const wrongShape: ClientGameConfig = {
+      enabled: true,
+      supportedPlayerCounts: [4],
+      defaultPlayerCount: 4,
+      baseScoreLevels: [],
+      // @ts-expect-error variants 的值必须是 { enabled, entryMultiplier } 双字段
+      variants: { xlch: { enabled: true } },
+    };
+    expect(wrongShape.variants).toBeDefined();
   });
 });

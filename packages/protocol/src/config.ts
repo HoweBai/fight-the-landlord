@@ -1,6 +1,6 @@
 /**
- * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1：平台配置的**契约面**
- * （113 键清单、校验函数、客户端子集）。
+ * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1 + 血流成河 T2：
+ * 平台配置的**契约面**（115 键清单、校验函数、客户端子集）。
  *
  * ⚠️ 2026-10-21：写入口不再要求「缺省档 ∈ 档位表」——缺省改由档位表最低档推导，
  * 本包不再提供任何底分缺省常量。
@@ -193,6 +193,12 @@ export const CONFIG_KEYS = [
   'game.mahjong.rakePercent',
   'game.mahjong.sbrGoldEnabled',
   'game.mahjong.rules',
+  /** 血流成河并行玩法（第 114 键）：xlch 玩法总闸（严格 boolean、种子 `false`——默认暗上线；
+   *  客户端经 `games.mahjong.variants.xlch` 消费，本键不进 CLIENT_CONFIG_KEYS）。 */
+  'game.mahjong.xlchEnabled',
+  /** 血流成河并行玩法（第 115 键）：xlch 入场门槛倍率（int、`1 ≤ n ≤ 100`、种子 10——与血战一致；
+   *  入场门槛/机器人水位/客户端门槛三处共用；客户端经 `variants.xlch.entryMultiplier` 消费）。 */
+  'game.mahjong.xlchEntryMultiplier',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -289,6 +295,11 @@ export function entryFeePercentsFromLevels(
 export function entryFeeOfLevel(level: BaseScoreLevel): number {
   return entryFeeOf(level.baseScore, entryFeePercentsFromLevels([level]));
 }
+/** 单玩法内的变体配置（血流成河 T2；如 `xlch`）。旧服务端不交付 ⇒ `ClientGameConfig.variants` 整体缺省。 */
+export interface ClientGameVariantConfig {
+  enabled: boolean;
+  entryMultiplier: number;
+}
 /** 新客户端按玩法读取的配置（旧客户端只读 `baseScoreLevels`，零变化）。 */
 export interface ClientGameConfig {
   enabled: boolean;
@@ -302,6 +313,9 @@ export interface ClientGameConfig {
   entryMultiplier?: number;
   /** 麻将规则客户端视图；旧服务端/坏值 ⇒ 缺省，客户端回退静态介绍。 */
   mahjongRules?: MahjongRulesClientView;
+  /** 变体视图（血流成河 T2；如 `{ xlch: { enabled, entryMultiplier } }`）；
+   *  缺键/旧服务端 ⇒ 客户端 fail-safe：xlch 卡不渲染。不进 `/api/config` 顶层键集。 */
+  variants?: Record<string, ClientGameVariantConfig>;
 }
 export interface ClientConfig {
   baseScoreLevels: BaseScoreLevel[];
@@ -421,6 +435,7 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.freeBotFillEnabled',
   'game.mahjong.goldBotFillEnabled',
   'game.mahjong.sbrGoldEnabled',
+  'game.mahjong.xlchEnabled',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [
@@ -432,6 +447,7 @@ const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
   'game.paodekuai.entryMultiplier',
   'game.mahjong.entryMultiplier',
+  'game.mahjong.xlchEntryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
