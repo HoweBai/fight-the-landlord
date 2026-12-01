@@ -1,0 +1,421 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type {
+  MahjongHuInfo,
+  MahjongSettlementResult,
+  RecordWriteRequest,
+} from '@fight-the-landlord/protocol';
+import { ErrCode } from '@fight-the-landlord/protocol';
+import { RecordRpcController } from '../src/rpc/record.rpc.controller';
+
+/**
+ * 血流 T21（设计 spec §4.7 / D16）：麻将记录**持久化侧**的 variant / hu_history / won。
+ *
+ * 判据：
+ *  - `game_records_mahjong.variant`：真源 `result.variant ?? req.variant ?? 'xzdd'`；
+ *  - `game_record_players_mahjong.hu_history`：座位 JSON（旧请求缺省 ⇒ NULL）；
+ *  - `fan`/`multiplier`：优先取 `huHistory` 最后一条（xzdd 旧请求回落座位自带值）；
+ *  - `won` = `result.winnerSeats.includes(seat)`（不再用 `isOut`）；`is_out` 继续写；
+ *  - 幂等键 / 拒收行为不弱化（旧 xzdd 形状零变化）。
+ *
+ * ⚠️ 与既有 pdk 写入测试同口径：假库是**最小仿真**（事务缓冲 + 唯一键 + 指定列路由），
+ * 断言落在「发了哪些 SQL / 参数是什么」。
+ */
+
+const T0 = Date.parse('2026-11-28T12:00:00.000Z');
+const HAND27 = '0'.repeat(27);
+
+interface MahjongRecordRow {
+  id: number;
+  room_code: string;
+  game_version: number;
+  ended_at: number;
+  params: unknown[];
+}
+
+interface MahjongPlayerRow {
+  record_id: number;
+  seat: number;
+  money_delta: number | null;
+  params: unknown[];
+}
+
+const HU_FIRST: MahjongHuInfo = {
+  seat: 2,
+  fromSeat: null,
+  tile: { s: 1, r: 5 },
+  fan: 3,
+  multiplier: 8,
+  items: ['自摸', '清一色'],
+  selfDraw: true,
+};
+const HU_SECOND: MahjongHuInfo = {
+  seat: 2,
+  fromSeat: 1,
+  tile: { s: 2, r: 2 },
+  fan: 1,
+  multiplier: 1,
+  items: ['平胡'],
+  selfDraw: false,
+};
+
+function mkMahjongReq(over: Partial<RecordWriteRequest> = {}): RecordWriteRequest {
+  const base: RecordWriteRequest = {
+    roomCode: 'MJ001',
+    gameVersion: 5,
+    mode: 'gold',
+    baseScore: 15,
+    gameType: 'mahjong',
+    playerCount: 4,
+    dealerSeat: 1,
+    variant: 'xlch',
+    result: {
+      roomCode: 'MJ001',
+      gameType: 'mahjong',
+      playerCount: 4,
+      baseScore: 15,
+      variant: 'xlch',
+      winnerSeats: [2],
+      scoreChanges: [
+        { seat: 0, delta: 0 },
+        { seat: 1, delta: -10 },
+        { seat: 2, delta: 30 },
+        { seat: 3, delta: -20 },
+      ],
+      fanDetails: [],
+      events: [],
+      burn: [],
+      rakeTotal: 0,
+      chajiao: [],
+      liuju: false,
+      huazhuSeats: [],
+      endReason: 'threeWinners',
+      writtenOff: [],
+    },
+    seats: [
+      { seat: 0, userId: 'u-A', isRobot: false, robotId: null, hand: HAND27, isOut: false, huHistory: [] },
+      // isOut=true 但**不在** winnerSeats：won 必须按 winnerSeats 写 0（不再等于 isOut）。
+      {
+        seat: 1,
+        userId: 'u-B',
+        isRobot: false,
+        robotId: null,
+        hand: HAND27,
+        isOut: true,
+        fan: 9,
+        multiplier: 9,
+        huHistory: [],
+      },
+      {
+        seat: 2,
+        userId: 'u-C',
+        isRobot: false,
+        robotId: null,
+        hand: HAND27,
+        finalHand: '2'.repeat(27),
+        melds: [],
+        discards: [{ s: 2, r: 9 }],
+        lackSuit: 1,
+        isOut: true,
+        delta: 30,
+        huHistory: [HU_FIRST, HU_SECOND],
+      },
+      { seat: 3, userId: null, isRobot: true, robotId: 'bot-1', hand: HAND27, isOut: false, huHistory: [] },
+    ],
+    startedAt: T0,
+    endedAt: T0 + 180_000,
+  };
+  return { ...base, ...over };
+}
+
+/**
+ * 最小麻将双表 DB 仿真：事务缓冲 + `(room_code, game_version)` 唯一键；
+ * 斗地主/pdk 表的任何 SQL 都记进 `otherQueries`（麻将分支必须为空）。
+ */
+class FakeMahjongDb {
+  records: MahjongRecordRow[] = [];
+  players: MahjongPlayerRow[] = [];
+  nextId = 1;
+  users = new Map<string, string | null>();
+  queries: Array<{ sql: string; params: unknown[] }> = [];
+  otherQueries: string[] = [];
+  transactionCalls = 0;
+
+  dataSource = {
+    query: (sql: string, params: unknown[] = []): Promise<unknown> => {
+      this.queries.push({ sql, params });
+      return Promise.resolve(this.route(this, sql, params));
+    },
+    transaction: async <T>(
+      cb: (m: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>,
+    ): Promise<T> => {
+      this.transactionCalls += 1;
+      const staged: FakeMahjongDb = Object.assign(Object.create(FakeMahjongDb.prototype), this, {
+        records: this.records.map((r) => ({ ...r, params: [...r.params] })),
+        players: this.players.map((p) => ({ ...p, params: [...p.params] })),
+        queries: this.queries,
+        otherQueries: this.otherQueries,
+      });
+      const manager = {
+        query: (sql: string, params: unknown[] = []): Promise<unknown> => {
+          this.queries.push({ sql, params });
+          return Promise.resolve(this.route(staged, sql, params));
+        },
+      };
+      const result = await cb(manager);
+      this.records = staged.records;
+      this.players = staged.players;
+      this.nextId = staged.nextId;
+      return result;
+    },
+  };
+
+  private route(state: FakeMahjongDb, sql: string, params: unknown[]): unknown {
+    if (/FROM `game_records_mahjong`/.test(sql)) {
+      return state.records
+        .filter((r) => r.room_code === params[0] && r.game_version === params[1])
+        .map((r) => ({ id: r.id, ended_at: String(r.ended_at) }));
+    }
+    if (/INSERT INTO `game_records_mahjong`/.test(sql)) {
+      const id = state.nextId++;
+      state.records.push({
+        id,
+        room_code: String(params[0]),
+        game_version: Number(params[1]),
+        // 列序：room_code, game_version, mode, game_type, player_count, variant, base_score,
+        //       dealer_seat, end_reason, liuju, winner_seats, huazhu_seats, fan_details, events,
+        //       burn, rake_total, started_at, ended_at
+        ended_at: Number(params[17]),
+        params: [...params],
+      });
+      return { insertId: id };
+    }
+    if (/INSERT INTO `game_record_players_mahjong`/.test(sql)) {
+      state.players.push({
+        record_id: Number(params[0]),
+        seat: Number(params[1]),
+        money_delta: null,
+        params: [...params],
+      });
+      return undefined;
+    }
+    if (/SELECT p\.seat FROM game_record_players_mahjong/.test(sql)) {
+      const record = state.records.find(
+        (r) => r.room_code === params[0] && r.game_version === params[1],
+      );
+      if (!record) return [];
+      return state.players
+        .filter((p) => p.record_id === record.id)
+        .map((p) => ({ seat: p.seat }));
+    }
+    if (/UPDATE game_record_players_mahjong/.test(sql)) {
+      const record = state.records.find(
+        (r) => r.room_code === params[1] && r.game_version === params[2],
+      );
+      if (record) {
+        const row = state.players.find((p) => p.record_id === record.id && p.seat === params[3]);
+        if (row) row.money_delta = Number(params[0]);
+      }
+      return undefined;
+    }
+    if (/FROM `users`/.test(sql)) {
+      return [...state.users.entries()].map(([id, nickname]) => ({ id, nickname }));
+    }
+    if (/`game_record_players`|`game_records`|`game_records_pdk`|`game_record_players_pdk`/.test(sql)) {
+      state.otherQueries.push(sql);
+      return [];
+    }
+    throw new Error(`unexpected SQL in mahjong fake: ${sql}`);
+  }
+}
+
+function makeController(db: FakeMahjongDb): RecordRpcController {
+  return new RecordRpcController(db.dataSource as never);
+}
+
+describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16）', () => {
+  let db: FakeMahjongDb;
+
+  beforeEach(() => {
+    db = new FakeMahjongDb();
+    db.users.set('u-A', '甲');
+    db.users.set('u-B', '乙');
+    db.users.set('u-C', '丙');
+  });
+
+  it('xlch：variant 落父行、hu_history JSON 落座位、fan/multiplier 取最后一条、won 按 winnerSeats', async () => {
+    const res = await makeController(db).write(mkMahjongReq());
+
+    expect(res).toEqual({ ok: true, data: { written: true } });
+    expect(db.records).toHaveLength(1);
+    expect(db.players).toHaveLength(4);
+    expect(db.otherQueries).toEqual([]);
+
+    // 父行：variant 在 player_count 之后。
+    const parent = db.records[0]!;
+    expect(parent.params[3]).toBe('mahjong');
+    expect(parent.params[4]).toBe(4);
+    expect(parent.params[5]).toBe('xlch');
+    expect(parent.params[6]).toBe(15);
+    expect(parent.params[7]).toBe(1);
+
+    const bySeat = new Map(db.players.map((p) => [p.seat, p]));
+    // 座位参数序：record_id, seat, user_id, is_robot, robot_id, nickname, hand, final_hand,
+    //            melds, discards, lack_suit, is_out, fan, multiplier, hu_history, score_change,
+    //            won, ended_at
+    const seat2 = bySeat.get(2)!.params;
+    expect(seat2[0]).toBe(1);
+    expect(seat2[1]).toBe(2);
+    expect(seat2[2]).toBe('u-C');
+    expect(seat2[6]).toBe(HAND27);
+    expect(seat2[7]).toBe('2'.repeat(27));
+    expect(seat2[8]).toBe('[]'); // melds
+    expect(seat2[9]).toBe(JSON.stringify([{ s: 2, r: 9 }])); // discards
+    expect(seat2[10]).toBe(1); // lack_suit
+    expect(seat2[11]).toBe(1); // is_out
+    expect(seat2[12]).toBe(1); // fan = 最后一条胡
+    expect(seat2[13]).toBe(1); // multiplier = 最后一条胡
+    expect(JSON.parse(String(seat2[14]))).toEqual([HU_FIRST, HU_SECOND]);
+    expect(seat2[15]).toBe(30); // score_change
+    expect(seat2[16]).toBe(1); // won
+    expect(seat2[17]).toBe(T0 + 180_000);
+
+    // seat 1：isOut=true 但不在 winnerSeats ⇒ won=0；huHistory=[] ⇒ '[]'；
+    // seat.fan/multiplier 仅在无 huHistory 最后一条时兜底 —— 这里是空数组，走座位自带值。
+    const seat1 = bySeat.get(1)!.params;
+    expect(seat1[11]).toBe(1); // is_out 保留
+    expect(seat1[12]).toBe(9);
+    expect(seat1[13]).toBe(9);
+    expect(seat1[14]).toBe('[]');
+    expect(seat1[16]).toBe(0); // won = winnerSeats.includes(1) === false
+
+    // seat 0（非机器人）：昵称来自 users 表；hu_history '[]'；won=0。
+    const seat0 = bySeat.get(0)!.params;
+    expect(seat0[5]).toBe('甲');
+    expect(seat0[14]).toBe('[]');
+    expect(seat0[16]).toBe(0);
+
+    // 机器人座：userId NULL，昵称 NULL。
+    const seat3 = bySeat.get(3)!.params;
+    expect(seat3[2]).toBeNull();
+    expect(seat3[3]).toBe(1);
+    expect(seat3[4]).toBe('bot-1');
+    expect(seat3[5]).toBeNull();
+  });
+
+  it('variant 真源优先级：result.variant > req.variant > 缺省 xzdd', async () => {
+    const controller = makeController(db);
+
+    // result 缺 variant ⇒ 用 req.variant
+    await controller.write(mkMahjongReq({
+      gameVersion: 6,
+      variant: 'xlch',
+      result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: undefined },
+    }));
+    expect(db.records[0]!.params[5]).toBe('xlch');
+
+    // result 与 req 双源冲突 ⇒ result 为准
+    await controller.write(mkMahjongReq({
+      gameVersion: 7,
+      variant: 'xzdd',
+      result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: 'xlch' },
+    }));
+    expect(db.records[1]!.params[5]).toBe('xlch');
+
+    // 双源都缺 ⇒ xzdd（旧请求/旧结算）
+    await controller.write(mkMahjongReq({
+      gameVersion: 8,
+      variant: undefined,
+      result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: undefined },
+    }));
+    expect(db.records[2]!.params[5]).toBe('xzdd');
+  });
+
+  it('xzdd 旧形状（无 variant / 无 huHistory）⇒ variant=xzdd、hu_history=NULL、fan/multiplier 回落座位值', async () => {
+    const old = mkMahjongReq({
+      gameVersion: 9,
+      variant: undefined,
+      result: {
+        ...(mkMahjongReq().result as MahjongSettlementResult),
+        variant: undefined,
+      } as MahjongSettlementResult,
+      seats: [
+        { seat: 0, userId: 'u-A', isRobot: false, robotId: null, hand: HAND27, isOut: false },
+        { seat: 1, userId: 'u-B', isRobot: false, robotId: null, hand: HAND27, isOut: true },
+        {
+          seat: 2,
+          userId: 'u-C',
+          isRobot: false,
+          robotId: null,
+          hand: HAND27,
+          isOut: true,
+          fan: 4,
+          multiplier: 16,
+        },
+        { seat: 3, userId: null, isRobot: true, robotId: 'bot-1', hand: HAND27, isOut: false },
+      ],
+    });
+
+    const res = await makeController(db).write(old);
+    expect(res).toEqual({ ok: true, data: { written: true } });
+    expect(db.records[0]!.params[5]).toBe('xzdd');
+
+    const bySeat = new Map(db.players.map((p) => [p.seat, p]));
+    expect(bySeat.get(2)!.params[12]).toBe(4); // fan 仍来自座位（旧行为不弱化）
+    expect(bySeat.get(2)!.params[13]).toBe(16); // multiplier
+    expect(bySeat.get(2)!.params[14]).toBeNull(); // hu_history NULL（旧请求缺省）
+    expect(bySeat.get(2)!.params[16]).toBe(1); // won 仍按 winnerSeats
+  });
+
+  it('幂等：同一 (room_code, game_version) 重复投递 ⇒ written=false、不新增行（BIGINT 串不误报）', async () => {
+    const controller = makeController(db);
+    await controller.write(mkMahjongReq());
+    const errorSpy = vi
+      .spyOn((controller as unknown as { logger: { error: (...args: unknown[]) => void } }).logger, 'error')
+      .mockImplementation(() => undefined);
+
+    const second = await controller.write(mkMahjongReq());
+
+    expect(second).toEqual({ ok: true, data: { written: false } });
+    expect(db.records).toHaveLength(1);
+    expect(db.players).toHaveLength(4);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('拒收：variant 非法 / huHistory 非数组（校验先于任何库操作）', async () => {
+    const badVariant = await makeController(db).write(
+      mkMahjongReq({ variant: 'nope' as never }),
+    );
+    expect(badVariant.ok).toBe(false);
+    if (badVariant.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(badVariant.code).toBe(ErrCode.BAD_PARAM);
+    expect(badVariant.message).toMatch(/variant/);
+
+    const badResultVariant = await makeController(db).write(
+      mkMahjongReq({
+        result: {
+          ...(mkMahjongReq().result as MahjongSettlementResult),
+          variant: 'nope' as never,
+        },
+      }),
+    );
+    expect(badResultVariant.ok).toBe(false);
+    if (badResultVariant.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(badResultVariant.code).toBe(ErrCode.BAD_PARAM);
+    expect(badResultVariant.message).toMatch(/variant/);
+
+    const badHistory = await makeController(db).write(
+      mkMahjongReq({
+        seats: mkMahjongReq().seats.map((s) =>
+          s.seat === 0 ? { ...s, huHistory: 'nope' as never } : s,
+        ),
+      }),
+    );
+    expect(badHistory.ok).toBe(false);
+    if (badHistory.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(badHistory.code).toBe(ErrCode.BAD_PARAM);
+    expect(badHistory.message).toMatch(/huHistory/);
+
+    expect(db.records).toHaveLength(0);
+    expect(db.players).toHaveLength(0);
+  });
+});

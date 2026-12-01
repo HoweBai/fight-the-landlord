@@ -17,6 +17,7 @@ import {
   type Ack,
   type GameType,
   type GameView,
+  type MahjongHuInfo,
   type MahjongMeldView,
   type MahjongVariant,
   type RecordWriteRequest,
@@ -151,12 +152,19 @@ export interface MahjongRecordEnvelope {
     discards: Tile[];
     lackSuit: number | null;
     isOut: boolean;
+    /**
+     * 血流 T21（spec §4.5.6 / D16）：全部胡牌记录（纯新增；旧信封缺省 ⇒ 请求也不带该键）。
+     * `fan`/`multiplier` 仍是最后一条的兼容镜像（game-service 已按此生产）。
+     */
+    huHistory?: MahjongHuInfo[];
     fan?: number;
     multiplier?: number;
     delta: number;
   }>;
   gameType: 'mahjong';
   playerCount: 4;
+  /** 血流 T21（D16）：变体；旧信封缺省 ⇒ 不凭空补（真源在 user-service 侧归一）。 */
+  variant?: MahjongVariant;
   dealerSeat: number;
 }
 
@@ -1391,6 +1399,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
     const playerCount = record.playerCount ?? 3;
     const isPdk = record.gameType === 'paodekuai';
     const isMahjong = record.gameType === 'mahjong';
+    // 血流 T21（spec §4.5.6）：麻将信封的 variant/huHistory 是纯新增的可选字段。
+    const mahjongEnvelope = isMahjong ? (record as MahjongRecordEnvelope) : null;
     const envelopeSeats = record.seats;
     const roomSeats = room.players;
     const exactlySeats = (seats: readonly number[]): boolean =>
@@ -1424,6 +1434,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       baseScore: room.baseScore,
       // 多玩法：pdk/麻将显式带 gameType/playerCount；斗地主**省略**以保持旧请求形状（缺省 = ddz/3）。
       ...(isPdk || isMahjong ? { gameType, playerCount } : {}),
+      // 血流 T21（spec §4.5.6 / D16）：信封 variant 原样透传请求顶层；旧信封缺省 ⇒ 不带该键
+      //（真源在 user-service：result.variant ?? req.variant ?? 'xzdd'）。
+      ...(mahjongEnvelope?.variant === undefined ? {} : { variant: mahjongEnvelope.variant }),
       ...(isMahjong ? { dealerSeat: (record as MahjongRecordEnvelope).dealerSeat } : {}),
       result,
       seats: [...envelopeSeats]
@@ -1458,6 +1471,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
               discards: mj.discards,
               lackSuit: mj.lackSuit,
               isOut: mj.isOut,
+              // 血流 T21（D16）：纯新增；旧信封缺省 ⇒ 座位不带该键（旧请求形状不变）。
+              ...(mj.huHistory === undefined ? {} : { huHistory: mj.huHistory }),
               fan: mj.fan,
               multiplier: mj.multiplier,
               delta: mj.delta,

@@ -18,6 +18,7 @@ import { PdkRecordGameTypeDdl1797000000003 } from '../src/migrations/17970000000
 import { PdkRecordPlayerBackfill1797000000004 } from '../src/migrations/1797000000004-PdkRecordPlayerBackfill';
 import { RiskReviewGameType1797000000005 } from '../src/migrations/1797000000005-RiskReviewGameType';
 import { MahjongCollationFix1798500000000 } from '../src/migrations/1798500000000-MahjongCollationFix';
+import { MahjongVariantHuHistory1798900000000 } from '../src/migrations/1798900000000-MahjongVariantHuHistory';
 
 /**
  * E7（§10.3：「`synchronize: true` **仅限开发环境**；MVP 上线前须改为显式迁移脚本」）。
@@ -978,6 +979,41 @@ describe('麻将双表 collation 修复迁移（2026-10-28）', () => {
     expect(down).toEqual([
       'ALTER TABLE `game_records_mahjong` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE `game_record_players_mahjong` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+    ]);
+  });
+});
+
+describe('麻将记录 variant/hu_history 迁移（血流 T21，spec §4.7 / D16）', () => {
+  it('name/时间戳：晚于 MahjongCollationFix（17985）', () => {
+    expect(new MahjongVariantHuHistory1798900000000().name).toBe(
+      'MahjongVariantHuHistory1798900000000',
+    );
+    expect(1798900000000).toBeGreaterThan(1798500000000);
+  });
+
+  it('up：父表加 variant VARCHAR(8) NULL、座位表加 hu_history JSON NULL；down 删除', async () => {
+    const up: string[] = [];
+    const upRunner = {
+      query: async (sql: string) => {
+        up.push(sql);
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantHuHistory1798900000000().up(upRunner);
+    expect(up).toEqual([
+      'ALTER TABLE `game_records_mahjong` ADD COLUMN `variant` varchar(8) NULL',
+      'ALTER TABLE `game_record_players_mahjong` ADD COLUMN `hu_history` json NULL',
+    ]);
+
+    const down: string[] = [];
+    const downRunner = {
+      query: async (sql: string) => {
+        down.push(sql);
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantHuHistory1798900000000().down(downRunner);
+    expect(down).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` DROP COLUMN `hu_history`',
+      'ALTER TABLE `game_records_mahjong` DROP COLUMN `variant`',
     ]);
   });
 });

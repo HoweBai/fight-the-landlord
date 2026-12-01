@@ -246,6 +246,21 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   const result: MahjongSettlementResult = r.result;
   if (result.playerCount !== 4) return 'result.playerCount 必须是 4';
   if (r.playerCount !== undefined && r.playerCount !== 4) return 'playerCount 必须是 4';
+  // 血流 T21（spec §4.7 / D16）：variant 只允许两个合法值；真源 = result.variant ?? req.variant。
+  if (r.variant !== undefined && r.variant !== 'xzdd' && r.variant !== 'xlch') {
+    return 'variant 必须是 xzdd 或 xlch';
+  }
+  if (
+    result.variant !== undefined &&
+    result.variant !== 'xzdd' &&
+    result.variant !== 'xlch'
+  ) {
+    return 'result.variant 必须是 xzdd 或 xlch';
+  }
+  if (!Array.isArray(result.winnerSeats)) {
+    // T21 起 `won` 由 winnerSeats 推导（D16）—— 形状不合法会让写入期解引用失败。
+    return 'result.winnerSeats 必须是数组';
+  }
   if (!Array.isArray(r.seats) || r.seats.length !== 4) return 'seats 必须恰 4 条';
   if (
     r.dealerSeat !== undefined &&
@@ -268,6 +283,10 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     if (typeof seat.hand !== 'string' || seat.hand.length !== 27) return 'seats[].hand 必须是 27 位计数串';
     if (seat.finalHand !== undefined && (typeof seat.finalHand !== 'string' || seat.finalHand.length !== 27)) {
       return 'seats[].finalHand 必须是 27 位计数串';
+    }
+    // 血流 T21（D16）：huHistory 纯新增、可选；在场时必须是数组（元素形状由发送侧保证）。
+    if (seat.huHistory !== undefined && !Array.isArray(seat.huHistory)) {
+      return 'seats[].huHistory 必须是数组';
     }
   }
   return null;
@@ -577,17 +596,21 @@ export class RecordRpcController {
       return false;
     }
     const nicknameById = await this.loadNicknameSnapshots(manager, req.seats);
+    // 血流 T21（spec §4.7 / D16）：变体真源 = result.variant ?? req.variant ?? 'xzdd'
+    //（双源时以 result 为准；旧请求/旧结算缺省 ⇒ 写 xzdd —— 旧行为零变化）。
+    const variant = result.variant ?? req.variant ?? 'xzdd';
     const insertResult = (await manager.query(
       'INSERT INTO `game_records_mahjong` (' +
-        '`room_code`, `game_version`, `mode`, `game_type`, `player_count`, `base_score`, `dealer_seat`, ' +
+        '`room_code`, `game_version`, `mode`, `game_type`, `player_count`, `variant`, `base_score`, `dealer_seat`, ' +
         '`end_reason`, `liuju`, `winner_seats`, `huazhu_seats`, `fan_details`, `events`, `burn`, `rake_total`, `started_at`, `ended_at`' +
-        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         req.roomCode,
         req.gameVersion,
         req.mode,
         'mahjong',
         4,
+        variant,
         req.baseScore,
         req.dealerSeat ?? req.seats[0]?.seat ?? 0,
         result.endReason,
@@ -613,11 +636,21 @@ export class RecordRpcController {
           ? null
           : (nicknameById.get(seat.userId) ?? null);
       const scoreChange = result.scoreChanges.find((c) => c.seat === seat.seat)?.delta ?? 0;
+      // 血流 T21（D16）：全部胡牌记录落 JSON；旧请求缺省 ⇒ NULL（读取侧按空数组）。
+      const huHistory = seat.huHistory ?? null;
+      // `fan`/`multiplier` = 最后一条胡的兼容镜像（表里没有 `hu` 列）；旧请求没有
+      // huHistory 时回落座位自带值（xzdd 旧行为不弱化）。
+      const lastHu =
+        huHistory !== null && huHistory.length > 0 ? huHistory[huHistory.length - 1]! : null;
+      const fan = lastHu?.fan ?? seat.fan ?? null;
+      const multiplier = lastHu?.multiplier ?? seat.multiplier ?? null;
+      // D16：`won` 由 winnerSeats 推导（不再等于 isOut）；`is_out` 继续按座位语义写。
+      const won = result.winnerSeats.includes(seat.seat) ? 1 : 0;
       await manager.query(
         'INSERT INTO `game_record_players_mahjong` (' +
           '`record_id`, `seat`, `user_id`, `is_robot`, `robot_id`, `nickname`, `hand`, `final_hand`, `melds`, `discards`, ' +
-          '`lack_suit`, `is_out`, `fan`, `multiplier`, `score_change`, `won`, `ended_at`' +
-          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          '`lack_suit`, `is_out`, `fan`, `multiplier`, `hu_history`, `score_change`, `won`, `ended_at`' +
+          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           recordId,
           seat.seat,
@@ -631,10 +664,11 @@ export class RecordRpcController {
           JSON.stringify(seat.discards ?? []),
           seat.lackSuit ?? null,
           seat.isOut ? 1 : 0,
-          seat.fan ?? null,
-          seat.multiplier ?? null,
+          fan,
+          multiplier,
+          huHistory === null ? null : JSON.stringify(huHistory),
           scoreChange,
-          seat.isOut ? 1 : 0,
+          won,
           req.endedAt,
         ],
       );
