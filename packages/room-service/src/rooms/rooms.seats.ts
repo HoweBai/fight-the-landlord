@@ -76,7 +76,7 @@ export function botNamesLockKey(code: string): string {
 /**
  * **补位死线**（本片 · spec §3.1 / R904b）：派生键 `room:{code}:fillat`，值是**毫秒时间戳**。
  *
- * ⚠️ 为什么不是元数据 Hash 的一个字段：§10.1 的 `META_FIELDS` **恰好七个**，
+ * ⚠️ 为什么不是元数据 Hash 的一个字段：§10.1 的 `META_FIELDS` **恰好九个**，
  * 加字段会让 `readMeta` 把它当坏数据。⇒ 走派生键（与 `seats` / `cardcount` 同形）。
  *
  * ⚠️ 为什么要落盘：每轮扫描现抽会让同一个房间的死线**漂移**
