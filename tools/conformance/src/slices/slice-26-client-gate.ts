@@ -30,6 +30,10 @@
  *  - C 组 `/api/config` **经玩家验签**（不在公开白名单）⇒ 须带 registerUser 真 token。
  *  - E′ 组**每轮探针成功即断开**（计划 r2 次要 3）：同时在场 ≤2 名额——否则 waitFor 的
  *    「不 connected」有二义面（端闸拒 vs `allowRequest` 5/ip 传输层限流拒），C38 判别力受损。
+ *  - ⚠️ **E′ 的「闸已咬」探针必须用独立账号**（2026-12-02 权威轮实测）：翻关后新配置传播到
+ *    网关口前有 ≤5s 窗口，窗口内探针会**真的连上**；若与旧连接同账号，room-service 的
+ *    「同账号单连接」会把被观测的旧连接顶掉（网关收到 `io server disconnect` 后主动断开客户端）
+ *    ⇒ C19「拦新不踢旧」假红。独立账号下探针只可能顶掉它自己的连接。
  *  - 有界轮询代替 sleep 断言（规格 §124「≤5s×N」形态）：12 轮 × 500ms；另有 C23 的
  *    「翻转 ≤5s 即刷」独立读数断言（超窗即红——安全网 ≤60s 形态刻意不在真栈覆盖，属单测注入面）。
  */
@@ -467,6 +471,11 @@ export async function runSlice26(): Promise<Checks> {
     // ══════════════════════════════════════════════════════════════════════
     step('C：三豁免（显式带头 + h5 关）——admin/login · health ×2 · /api/config（玩家验签正/负对照）');
     const player = await registerUser(0); // ⚠️ 无头注册（未识别桶照常放行）⇒ unidentified +1（对账见 F）
+    /**
+     * E′ 的「闸已咬」探针专用账号（见文件头纪律块）：与 `player` 分离，避免探针在配置传播
+     * 窗口内真连上时被 room-service 的「同账号单连接」顶掉 `player` 的旧连接（C19 假红）。
+     */
+    const biteProbeUser = await registerUser(9);
     const cAdminLogin = await gateProbe('h5', { path: '/api/admin/login', method: 'POST', body: {} }, false);
     checks.that(
       cAdminLogin.status === 400 && cAdminLogin.code !== ErrCode.CLIENT_DISABLED,
@@ -538,7 +547,7 @@ export async function runSlice26(): Promise<Checks> {
     // ══════════════════════════════════════════════════════════════════════
     // E′ C19 拦新不踢旧（本裁决核心；唯一验证方式=conformance）
     // ══════════════════════════════════════════════════════════════════════
-    step('E′：两键复原 true → 连一条 h5 真 socket（旧连接）⇒ 再关 h5 → waitFor 新连接确认闸已咬 → 断言旧连接仍 connected 且窗口内无 disconnect（settle 2s）');
+    step('E′：两键复原 true → 连一条 h5 真 socket（旧连接）⇒ 再关 h5 → waitFor 新连接确认闸已咬（**独立账号探针**）→ 断言旧连接仍 connected 且窗口内无 disconnect（settle 2s）');
     const putH5OnPrime = await adminPutConfig(H5_KEY, true, admin);
     checks.eq(putH5OnPrime.body?.code, ErrCode.OK, `E′ PUT ${H5_KEY}=true（先复原）⇒ code 0`);
     const putAppOn = await adminPutConfig(APP_KEY, true, admin);
@@ -573,7 +582,7 @@ export async function runSlice26(): Promise<Checks> {
 
     const putH5OffPrime = await adminPutConfig(H5_KEY, false, admin);
     checks.eq(putH5OffPrime.body?.code, ErrCode.OK, `E′ PUT ${H5_KEY}=false（翻关）⇒ code 0`);
-    const bite = await waitForSocketBite(player);
+    const bite = await waitForSocketBite(biteProbeUser);
     info(bite.last ? describeSocket('E′ 闸已咬探针（末轮）', bite.last) : 'E′ 闸已咬探针：无轮次');
     checks.that(
       bite.hit && bite.last !== null && !bite.last.connected,
