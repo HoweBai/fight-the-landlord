@@ -1026,6 +1026,11 @@ export async function runSlice23(): Promise<Checks> {
       gotWecom.ok,
       `⑥ ≤45s（group_wait 30s 余量）：stub /wecom 收到含 ProbeWecomA 的投递（≥1；允许真实告警先到）—— 实际 ${JSON.stringify((gotWecom.last ?? []).map((h) => (h.body ?? '').slice(0, 80)))}（AM 全链：注入⇒路由⇒webhook⇒格式化⇒投递）`,
     );
+    checks.atLeast(
+      (gotWecom.last ?? []).length,
+      1,
+      `⑥ ≤45s：stub /wecom 至少收到 1 条投递（真实/注入均可，独立于 alertname 判据）—— 实际 ${(gotWecom.last ?? []).length} 条`,
+    );
 
     // 换址：/wecom ⇒ /wecom2（新地址收到、旧地址计数不再增长——基线在 /data 换址后才取，窗口内旧地址无活性）。
     const putW2 = await putKey('notify.webhook.wecomUrl', WECOM2);
