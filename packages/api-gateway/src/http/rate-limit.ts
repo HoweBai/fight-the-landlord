@@ -116,6 +116,64 @@ export function payLimitBucketOf(method: unknown, path: string): PayLimitBucket 
 }
 
 /**
+ * **原子滑动窗口**（§5.4）—— 清窗外 → 判定 → 记账 + TTL 在**同一次 EVAL** 内完成。
+ *
+ * 🔴 为什么必须原子（2026-12-03 权威轮 slice-20 实测）：三步分开时（旧实现
+ * `ZREMRANGEBYSCORE → ZCARD → ZADD`），6 条并发请求会同时读到 `count < max`
+ * 而**全部放行**（3/1s 档实测 6/6 200）——限流可被并发绕过。Redis 单线程执行脚本
+ * ⇒ 中间插不进别的命令，判定与记账成为一次不可分的操作。
+ *
+ * ARGV：`now`（ms）、`windowMs`、`max`、`member`；返回 `1` = 超限（拒绝），`0` = 放行。
+ * member 仍用 `now-随机`（同一毫秒的多个请求不能互相覆盖）。
+ */
+export const HIT_SLIDING_WINDOW_LUA = `
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local max = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - window)
+local count = redis.call('ZCARD', KEYS[1])
+if count >= max then return 1 end
+redis.call('ZADD', KEYS[1], now, ARGV[4])
+redis.call('EXPIRE', KEYS[1], math.ceil(window / 1000))
+return 0
+`;
+
+/** 一次原子 EVAL 的滑动窗口判定（所有 ZSET 限流桶共用 —— 判定逻辑唯一）。 */
+async function hitSlidingWindow(
+  redis: Redis,
+  key: string,
+  now: number,
+  limit: { readonly max: number; readonly windowMs: number },
+): Promise<boolean> {
+  const res = await redis.eval(
+    HIT_SLIDING_WINDOW_LUA,
+    1,
+    key,
+    String(now),
+    String(limit.windowMs),
+    String(limit.max),
+    `${now}-${Math.random()}`,
+  );
+  return Number(res) === 1;
+}
+
+/**
+ * **原子占用一条 WS 连接名额**（§5.4：单 IP 并发 5 条）。
+ *
+ * 旧实现 `ZCARD → ZADD → EXPIRE` 同样是读-判-写三步；并发握手可同时读到 `count < 5`
+ * 而挤进第 6 条。EVAL 让判定与占位不可分。
+ *
+ * ARGV：`now`、`socketId`（member）、`max`、`ttlSeconds`；返回 `1` = 占到，`0` = 满。
+ */
+export const ACQUIRE_WS_CONN_SLOT_LUA = `
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[3]) then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+return 1
+`;
+
+/**
  * 支付片 T13：三档桶的滑动窗口（**判定与记账在同一个函数里**——理由与 `hitHttpLimit`
  * 逐字相同：分成两个函数就会有调用方「只判不记」；member 用 `now-随机` 同理）。
  *
@@ -128,13 +186,7 @@ export async function hitPayLimit(
   now: number = Date.now(),
 ): Promise<boolean> {
   const limit = PAY_LIMITS[bucket];
-  const key = payRateLimitKey(bucket, userId);
-  await redis.zremrangebyscore(key, 0, now - limit.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= limit.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(limit.windowMs / 1000));
-  return false;
+  return hitSlidingWindow(redis, payRateLimitKey(bucket, userId), now, limit);
 }
 
 /**
@@ -158,7 +210,8 @@ export const adminLoginFailKey = (ip: string): string => `ratelimit:admin-login-
 export const adminWriteKey = (tokenFp: string): string => `ratelimit:admin-write:${tokenFp}`;
 
 /**
- * §5.4 的滑动窗口：`ZREMRANGEBYSCORE` 清窗外 → `ZCARD` 判定 → `ZADD` 记账。
+ * §5.4 的滑动窗口：**单次 EVAL** 内 `ZREMRANGEBYSCORE` 清窗外 → `ZCARD` 判定 →
+ * `ZADD` 记账 + `EXPIRE`（原子，见 `HIT_SLIDING_WINDOW_LUA`；2026-12-03 起并发不再绕过）。
  *
  * 判定与记账**必须**在同一个函数里：分成两个函数就会有调用方「只判不记」，
  * 于是限流静默失效（本仓已有前科：`acquireBot` 漏头只被 conformance 抓到，R70/R90）。
@@ -177,13 +230,7 @@ export async function hitHttpLimit(
   now: number = Date.now(),
   limit: { readonly max: number; readonly windowMs: number } = HTTP_RATE_LIMIT,
 ): Promise<boolean> {
-  const key = httpRateLimitKey(userId);
-  await redis.zremrangebyscore(key, 0, now - limit.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= limit.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(limit.windowMs / 1000));
-  return false;
+  return hitSlidingWindow(redis, httpRateLimitKey(userId), now, limit);
 }
 
 /**
@@ -220,13 +267,7 @@ export async function isIpRateLimited(
   ip: string,
   now: number = Date.now(),
 ): Promise<boolean> {
-  const key = httpIpRateLimitKey(ip);
-  await redis.zremrangebyscore(key, 0, now - HTTP_IP_RATE_LIMIT.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= HTTP_IP_RATE_LIMIT.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(HTTP_IP_RATE_LIMIT.windowMs / 1000));
-  return false;
+  return hitSlidingWindow(redis, httpIpRateLimitKey(ip), now, HTTP_IP_RATE_LIMIT);
 }
 
 /**
@@ -290,7 +331,7 @@ export async function clearAgentLoginFailures(redis: Redis, ip: string): Promise
 
 /**
  * 管理写桶的滑动窗口（片⑦ T10，按令牌指纹）—— 照 `hitHttpLimit` 的 ZSET 形态
- * （清窗外 → `ZCARD` 判定 → `ZADD` 记账，**判定与记账在同一个函数里**，理由逐字相同：
+ * （**单次 EVAL** 内清窗外 → 判定 → 记账，**判定与记账在同一个函数里**，理由逐字相同：
  * 分成两个函数就会有调用方「只判不记」）。member 用 `now-随机` 的理由也逐字相同。
  *
  * @returns `true` = **超限，必须拒绝**。
@@ -300,13 +341,7 @@ export async function hitAdminWrite(
   tokenFp: string,
   now: number = Date.now(),
 ): Promise<boolean> {
-  const key = adminWriteKey(tokenFp);
-  await redis.zremrangebyscore(key, 0, now - ADMIN_WRITE.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= ADMIN_WRITE.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(ADMIN_WRITE.windowMs / 1000));
-  return false;
+  return hitSlidingWindow(redis, adminWriteKey(tokenFp), now, ADMIN_WRITE);
 }
 
 /**
@@ -319,12 +354,16 @@ export async function acquireWsConnSlot(
   ip: string,
   socketId: string,
 ): Promise<boolean> {
-  const key = wsConnRateLimitKey(ip);
-  const count = await redis.zcard(key);
-  if (count >= WS_CONN_LIMIT.max) return false;
-  await redis.zadd(key, Date.now(), socketId);
-  await redis.expire(key, WS_CONN_LIMIT.ttlSeconds);
-  return true;
+  const res = await redis.eval(
+    ACQUIRE_WS_CONN_SLOT_LUA,
+    1,
+    wsConnRateLimitKey(ip),
+    String(Date.now()),
+    socketId,
+    String(WS_CONN_LIMIT.max),
+    String(WS_CONN_LIMIT.ttlSeconds),
+  );
+  return Number(res) === 1;
 }
 
 /** 释放名额（`disconnect` 时调用）。没占到名额的 `ZREM` 是 no-op，因此天然幂等。 */

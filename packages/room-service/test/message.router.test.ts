@@ -187,6 +187,18 @@ describe('routeClientMessage', () => {
       expect(redis.zadd).toHaveBeenCalledWith('ratelimit:ws-risk:alice', expect.any(Number), expect.any(String));
     });
 
+    it('旗在 ⇒ 3/1s 档**并发**也只放行 3 条（判定与记账必须原子）', async () => {
+      const { deps, redis } = makeDeps();
+      await redis.set('risk:limit:alice', JSON.stringify({ source: 'manual', at: Date.now() }));
+      const sock = makeSocket('alice');
+
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => route(deps, sock, C('room.unmatch'))),
+      );
+      expect(results.filter((r) => r.code === 0)).toHaveLength(3);
+      expect(results.filter((r) => r.code === 10006)).toHaveLength(3);
+    });
+
     it('旗无 ⇒ **20/5s 原样**（负对照）：第 4 条不禁，且键仍是 ratelimit:ws:{socketId}', async () => {
       const { deps, redis } = makeDeps();
       const sock = makeSocket('alice');

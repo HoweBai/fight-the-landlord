@@ -115,6 +115,7 @@ describe('T6：socket 握手端闸（auth.clientPlatform；C17/C18）', () => {
     zadd: ReturnType<typeof vi.fn>;
     zrem: ReturnType<typeof vi.fn>;
     expire: ReturnType<typeof vi.fn>;
+    eval: ReturnType<typeof vi.fn>;
     exists: ReturnType<typeof vi.fn>;
   };
   /** 假 gate：唯一成员 `allows`（与真 `ClientGateService` 的消费契约同形）。 */
@@ -135,6 +136,8 @@ describe('T6：socket 握手端闸（auth.clientPlatform；C17/C18）', () => {
       zadd: vi.fn(async () => 1),
       zrem: vi.fn(async () => 1),
       expire: vi.fn(async () => 1),
+      // WS 名额占用脚本：默认占到（0）。
+      eval: vi.fn(async () => 0),
       exists: vi.fn(async () => 0),
     };
     gateAllows = vi.fn(() => true); // 缺省开闸（关闸格显式改值）

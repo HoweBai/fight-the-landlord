@@ -5,7 +5,7 @@ import { DEFAULT_PDK_RULES, createCapturingSink, createRedactingLogger } from '@
 import type { Socket } from 'socket.io';
 // 风控 T7：`clientIp` 取自**连接槽位对象**（allowRequest 在传输层占名额时挂到请求对象上）——
 // 测试用同一个附着点布置槽位，与生产取数路径逐字同源。
-import { attachWsConnSlot } from '../src/http/rate-limit';
+import { ACQUIRE_WS_CONN_SLOT_LUA, attachWsConnSlot } from '../src/http/rate-limit';
 
 /**
  * ProxyGateway（WS 代理，§6.1 / §5.2 rule 4）。
@@ -145,6 +145,8 @@ describe('ProxyGateway (WS proxy)', () => {
     zadd: ReturnType<typeof vi.fn>;
     zrem: ReturnType<typeof vi.fn>;
     expire: ReturnType<typeof vi.fn>;
+    /** 2026-12-03 限流并发竞态修复：WS 名额占用改为单次 EVAL（0 = 占到，1 = 满）。 */
+    eval: ReturnType<typeof vi.fn>;
     /** 风控 T7：封禁旗读（`EXISTS risk:banned:{userId}`）。 */
     exists: ReturnType<typeof vi.fn>;
     /** 设备绑定片：绑定键读（`GET risk:binding:{userId}`）。 */
@@ -173,6 +175,8 @@ describe('ProxyGateway (WS proxy)', () => {
       zadd: vi.fn(async () => 1),
       zrem: vi.fn(async () => 1),
       expire: vi.fn(async () => 1),
+      // WS 名额占用脚本：1 = 占到、0 = 满（默认占到；满桶用例逐次 mockResolvedValueOnce(0)）。
+      eval: vi.fn(async () => 1),
       exists: vi.fn(async () => 0), // 默认：封禁旗不在（既有用例全数不受影响）
       // 设备绑定片：默认无绑定键（既有用例不带 deviceId ⇒ 本桩根本不会被调到）。
       get: vi.fn(async () => null),
@@ -659,14 +663,22 @@ describe('ProxyGateway (WS proxy)', () => {
       return { calls, err, ok };
     };
 
-    it('R141: 第 6 条（ZCARD 已满）⇒ 传输层拒绝，且**不记账**、不建下游连接', async () => {
-      redis.zcard.mockResolvedValueOnce(5);
+    it('R141: 第 6 条（EVAL 返回满桶）⇒ 传输层拒绝，且**不建下游连接**', async () => {
+      redis.eval.mockResolvedValueOnce(0); // 脚本返回 0 = 满桶（拒绝）
       const result = await allowRequest(httpReq());
 
       expect(result.ok).toBe(false);
       expect(result.err).toEqual(expect.any(String));
-      // 超限的连接**不得**占名额（否则被拒的人会持续抬高计数）
-      expect(redis.zadd).not.toHaveBeenCalled();
+      // 限额判定确实走的一次原子 EVAL（键/阈值/TTL 逐字）
+      expect(redis.eval).toHaveBeenCalledWith(
+        ACQUIRE_WS_CONN_SLOT_LUA,
+        1,
+        'ratelimit:ws-conn:10.0.0.1',
+        expect.any(String),
+        expect.any(String),
+        '5',
+        '60',
+      );
       expect(peerConnectCalls).toHaveLength(0); // 传输层就拒了，根本不存在下游连接
     });
 
@@ -680,7 +692,7 @@ describe('ProxyGateway (WS proxy)', () => {
       const { sink, records } = createCapturingSink();
       Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
 
-      redis.zcard.mockResolvedValueOnce(5);
+      redis.eval.mockResolvedValueOnce(0);
       await allowRequest(httpReq());
 
       const line = records.find((r) => r.msg.startsWith('Rejecting WS handshake'));
@@ -691,7 +703,7 @@ describe('ProxyGateway (WS proxy)', () => {
     });
 
     it('R141: 限流存储故障 ⇒ 拒绝握手（fail closed），不得放行', async () => {
-      redis.zcard.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      redis.eval.mockRejectedValueOnce(new Error('ECONNREFUSED'));
       const result = await allowRequest(httpReq());
 
       expect(result.ok).toBe(false);
@@ -703,45 +715,51 @@ describe('ProxyGateway (WS proxy)', () => {
       // 成功路径
       expect((await allowRequest(httpReq())).calls).toBe(1);
       // 超限路径
-      redis.zcard.mockResolvedValueOnce(5);
+      redis.eval.mockResolvedValueOnce(0);
       expect((await allowRequest(httpReq())).calls).toBe(1);
       // 存储故障路径（throw 之后也必须回调 —— 不回调会让连接永久挂着）
-      redis.zcard.mockRejectedValueOnce(new Error('redis down'));
+      redis.eval.mockRejectedValueOnce(new Error('redis down'));
       expect((await allowRequest(httpReq())).calls).toBe(1);
     });
 
-    it('R141: 名额按 **IP** 计，member 是传输层 nonce（验收：ZADD 的键/成员与 EXPIRE 60）', async () => {
+    it('R141: 名额按 **IP** 计，member 是传输层 nonce（验收：EVAL 的键/成员/阈值/TTL）', async () => {
       await allowRequest(httpReq());
 
-      expect(redis.zcard).toHaveBeenCalledWith('ratelimit:ws-conn:10.0.0.1');
-      expect(redis.zadd).toHaveBeenCalledWith(
+      expect(redis.eval).toHaveBeenCalledWith(
+        ACQUIRE_WS_CONN_SLOT_LUA,
+        1,
         'ratelimit:ws-conn:10.0.0.1',
-        expect.any(Number),
         expect.any(String),
+        expect.any(String),
+        '5',
+        '60',
       );
-      expect(redis.expire).toHaveBeenCalledWith('ratelimit:ws-conn:10.0.0.1', 60);
       // ⚠️ member **不得**是 socket.id：`allowRequest` 时握手还没完成，根本没有 socket.id。
       // 每次握手一个 nonce 是唯一能保证「释放时 ZREM 掉的正是自己那一条」的形态。
-      const member = redis.zadd.mock.calls.at(-1)![2];
+      const member = redis.eval.mock.calls.at(-1)![4];
       expect(member).not.toBe('client-1');
       expect(typeof member).toBe('string');
-      expect(member.length).toBeGreaterThan(0);
+      expect((member as string).length).toBeGreaterThan(0);
     });
 
     it('R141: `req.socket.remoteAddress` 缺失时不崩（降级为单一 `unknown` 桶，仍然计数）', async () => {
       await allowRequest({});
 
-      expect(redis.zadd).toHaveBeenCalledWith(
+      expect(redis.eval).toHaveBeenCalledWith(
+        ACQUIRE_WS_CONN_SLOT_LUA,
+        1,
         'ratelimit:ws-conn:unknown',
-        expect.any(Number),
         expect.any(String),
+        expect.any(String),
+        '5',
+        '60',
       );
     });
 
-    it('R141/N15: disconnect 释放**同一个**名额（ZREM 的 member 就是 ZADD 那个）', async () => {
+    it('R141/N15: disconnect 释放**同一个**名额（ZREM 的 member 就是 EVAL 占位那个）', async () => {
       const req = httpReq();
       await allowRequest(req);
-      const member = redis.zadd.mock.calls.at(-1)![2];
+      const member = redis.eval.mock.calls.at(-1)![4];
 
       const client = makeClient({ token: 'valid-token' }, req);
       await gateway.handleConnection(client);
@@ -783,8 +801,8 @@ describe('ProxyGateway (WS proxy)', () => {
     it('结构判据（N15）：限额判定**只有一处** —— `handleConnection` 不再做限额判定，也不再有 `system.error{10006}`', async () => {
       // 旧实现：握手之后 `rejectHandshake(RATE_LIMITED)` ⇒ 客户端先 connect 再收 system.error。
       // 现在 `handleConnection` 里**没有**限额判定（只有 `allowRequest` 有），因此即使
-      // ZCARD 已满，直接调 handleConnection 也**不得**发出 10006 —— 这一条钉住「旧检查已删除」。
-      redis.zcard.mockResolvedValue(5);
+      // 名额桶已满，直接调 handleConnection 也**不得**发出 10006 —— 这一条钉住「旧检查已删除」。
+      redis.eval.mockResolvedValue(0);
       const client = makeClient();
       await gateway.handleConnection(client);
 

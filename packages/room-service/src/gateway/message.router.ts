@@ -1228,16 +1228,39 @@ export async function buildRoomPlayers(
  *  - 正常档：`ratelimit:ws:{socketId}` × `WS_RATE_LIMIT`（20/5s，按连接）；
  *  - 限流档：`ratelimit:ws-risk:{userId}` × `THROTTLED_RATE_LIMIT`（3/1s，按 userId 聚合）。
  */
+/**
+ * **原子滑动窗口**（§5.4 / §2.6-3）—— 清窗外 → 判定 → 记账 + TTL 在同一次 EVAL 内完成。
+ *
+ * 🔴 与 api-gateway 同一条修复（2026-12-03）：三步分开时，并发消息会同时读到
+ * `count < max` 而全部放行（3/1s 档可被并发绕过）。Redis 单线程执行脚本 ⇒ 判定与记账
+ * 不可分。ARGV：`now`、`windowMs`、`max`、`member`；返回 `1` = 超限。
+ */
+export const WS_RATE_LIMIT_LUA = `
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local max = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - window)
+local count = redis.call('ZCARD', KEYS[1])
+if count >= max then return 1 end
+redis.call('ZADD', KEYS[1], now, ARGV[4])
+redis.call('EXPIRE', KEYS[1], math.ceil(window / 1000))
+return 0
+`;
+
 async function isRateLimited(
   redis: Redis,
   key: string,
   now: number,
   limit: { readonly max: number; readonly windowMs: number } = WS_RATE_LIMIT,
 ): Promise<boolean> {
-  await redis.zremrangebyscore(key, 0, now - limit.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= limit.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(limit.windowMs / 1000));
-  return false;
+  const res = await redis.eval(
+    WS_RATE_LIMIT_LUA,
+    1,
+    key,
+    String(now),
+    String(limit.windowMs),
+    String(limit.max),
+    `${now}-${Math.random()}`,
+  );
+  return Number(res) === 1;
 }

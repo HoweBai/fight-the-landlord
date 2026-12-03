@@ -51,6 +51,8 @@ const mockRedis = {
   zscore: vi.fn().mockResolvedValue(null),
   zcard: vi.fn().mockResolvedValue(0),
   zremrangebyscore: vi.fn().mockResolvedValue(0),
+  // 2026-12-03：WS 消息限流改为单次原子 EVAL（默认放行 0）。
+  eval: vi.fn().mockResolvedValue(0),
   hset: vi.fn().mockResolvedValue(1),
   hget: vi.fn().mockResolvedValue(null),
   /**

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { CANCEL_IF_WAITING_LUA } from '../../src/rooms/rooms.service';
 import { BOT_NAMES_RELEASE_LOCK_LUA } from '../../src/rooms/bot-names';
+import { WS_RATE_LIMIT_LUA } from '../../src/gateway/message.router';
 import {
   CAS_HDEL_RECORD_OUTBOX_LUA,
   CAS_HSET_RECORD_OUTBOX_LUA,
@@ -29,6 +30,8 @@ import type { Redis } from 'ioredis';
 export function makeFakeEval(
   hashes: Map<string, Record<string, string>>,
   strings?: Map<string, string>,
+  zsets?: Map<string, Map<string, number>>,
+  ttls?: Map<string, number>,
 ) {
   return vi.fn(async (script: string, _numKeys: number, key: string, ...args: unknown[]) => {
     if (script === CANCEL_IF_WAITING_LUA) {
@@ -69,8 +72,25 @@ export function makeFakeEval(
       hash[field] = next;
       return 1;
     }
+    if (script === WS_RATE_LIMIT_LUA) {
+      // 2026-12-03 限流并发竞态修复：WS 消息限流改为单次原子 EVAL。
+      const now = Number(args[0]);
+      const windowMs = Number(args[1]);
+      const max = Number(args[2]);
+      const member = String(args[3]);
+      const zset = zsets?.get(key);
+      if (zset) {
+        for (const [m, score] of [...zset]) if (score <= now - windowMs) zset.delete(m);
+      }
+      if ((zset?.size ?? 0) >= max) return 1;
+      const target = zset ?? new Map<string, number>();
+      target.set(member, now);
+      zsets?.set(key, target);
+      ttls?.set(key, Math.ceil(windowMs / 1000));
+      return 0;
+    }
     throw new Error(
-      'FakeRedis.eval 只实现了 CANCEL_IF_WAITING_LUA / BOT_NAMES_RELEASE_LOCK_LUA / CAS_HDEL_RECORD_OUTBOX_LUA / CAS_HSET_RECORD_OUTBOX_LUA 四段脚本 —— 新增脚本请同步扩展本替身（别让它静默返回假结果）',
+      'FakeRedis.eval 只实现了 CANCEL_IF_WAITING_LUA / BOT_NAMES_RELEASE_LOCK_LUA / CAS_HDEL_RECORD_OUTBOX_LUA / CAS_HSET_RECORD_OUTBOX_LUA / WS_RATE_LIMIT_LUA 五段脚本 —— 新增脚本请同步扩展本替身（别让它静默返回假结果）',
     );
   });
 }
@@ -312,7 +332,7 @@ export function createFakeRedis() {
     /**
      * `EVAL`：实现见 `makeFakeEval`（**唯一**一份 —— 另一个状态化替身也用它）。
      */
-    eval: makeFakeEval(hashes, strings),
+    eval: makeFakeEval(hashes, strings, zsets, ttls),
 
     /** 本片 T6：**推进可注入时钟**（仅测试；`advanceMs(31_000)` = claim TTL 过期）。 */
     advanceMs: (ms: number): void => {

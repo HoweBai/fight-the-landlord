@@ -8,6 +8,7 @@ import { REDIS, SessionGuard } from '../src/auth/session.guard';
 // 客户端接入片 T6：ProxyGateway 第 4 参（端闸）的 DI 解析 —— 见下面 providers 的放行桩。
 import { ClientGateService } from '../src/auth/client-gate.service';
 import { wsConnRateLimitKey } from '../src/http/rate-limit';
+import { makeFakeRateLimitEval } from './helpers/rate-limit-fake';
 
 /**
  * N15 / **R246**（§5.4：单 IP 并发 WS 连接 **5**）—— **端到端**判据：真 socket.io 服务端
@@ -73,6 +74,8 @@ function createRateLimitRedis() {
     },
     ttl: async (key: string) => (zsets.has(key) ? (ttls.get(key) ?? -1) : -2),
     zremrangebyscore: async () => 0,
+    // 2026-12-03 限流并发竞态修复：名额占用改为单次原子 EVAL（唯一假实现见 test/helpers）。
+    eval: makeFakeRateLimitEval({ zsets, ttls }),
     on: () => undefined,
     quit: async () => undefined,
   };
