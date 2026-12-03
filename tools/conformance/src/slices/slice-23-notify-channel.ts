@@ -1011,15 +1011,20 @@ export async function runSlice23(): Promise<Checks> {
 
     const inj = await injectAmAlert('ProbeWecomA', 90_000);
     checks.eq(inj.status, 200, '⑥ AM API 注入合成告警（alertname ProbeWecomA、endsAt=+90s）⇒ 200（判据台新机制）');
-    const gotWecom = await pollUntil(() => stubCount('/wecom'), (n) => n >= 1, 45_000);
+    /**
+     * ⚠️ 不能只看「/wecom 收到第一条」：真栈里 AM 可能先投一条**真实告警**
+     * （实测 2026-12-03 权威轮：`CurrencyRobotPoolLow` 先到），首投断言会假红。
+     * 判据改为「≤45s 内出现**含 ProbeWecomA 的投递**」——同样证明经 AM 注入链
+     * （直打 payload 用的是 `S23DirectProbe`），且对真实告警共存的栈稳健。
+     */
+    const gotWecom = await pollUntil(
+      () => stubHits().filter((h) => (h.url || '').split('?')[0] === '/wecom'),
+      (hits) => hits.some((h) => (h.body ?? '').includes('ProbeWecomA')),
+      45_000,
+    );
     checks.that(
       gotWecom.ok,
-      `⑥ ≤45s（group_wait 30s 余量）：stub /wecom 路径收到投递（≥1）—— 实际 ${gotWecom.last}（AM 全链：注入⇒路由⇒webhook⇒格式化⇒投递）`,
-    );
-    const firstWecom = stubHits().find((h) => (h.url || '').split('?')[0] === '/wecom');
-    checks.that(
-      (firstWecom?.body ?? '').includes('ProbeWecomA'),
-      `⑥ 首投正文含 alertname（确认经 AM 注入那条链，非直打）—— 实际 ${JSON.stringify(firstWecom?.body ?? '').slice(0, 160)}`,
+      `⑥ ≤45s（group_wait 30s 余量）：stub /wecom 收到含 ProbeWecomA 的投递（≥1；允许真实告警先到）—— 实际 ${JSON.stringify((gotWecom.last ?? []).map((h) => (h.body ?? '').slice(0, 80)))}（AM 全链：注入⇒路由⇒webhook⇒格式化⇒投递）`,
     );
 
     // 换址：/wecom ⇒ /wecom2（新地址收到、旧地址计数不再增长——基线在 /data 换址后才取，窗口内旧地址无活性）。
