@@ -727,7 +727,64 @@ const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(sessio
   `baselines.full` 已回填 175。首轮曾因 dev 未推空跑假绿、次轮因 WS 连接泄漏撞 per-IP 限 5，
   修复 `a54c8bdf` 后通过（定向轮非权威轮）。
 - 默认 `xlchEnabled=false`；测试服已部署 `dev-1e7c1ae`（health 200、admin 逐字节一致）。
-- 待办见交接文档：权威轮全序、真浏览器/真机走查、镜像回滚演练、确定性发牌 hook 工单。
+- 待办：权威轮全序 / 真浏览器与真机走查 / 镜像回滚演练 / 确定性发牌 hook —— 前三项见 §9.4，
+  hook 与多副本压测仍待另立片。
+
+### 9.4 收尾验证（2026-12-02）
+
+**真浏览器走查**（测试服 `https://ssh.yobeeo.com/`，真 Chrome；走查期间临时开 `xlchEnabled`，
+结束已还原 false；一次性测试号 `13960281437`）：
+
+- 门控：关时大厅无 xlch 卡；开后第四卡「四川麻将·血流成河」出现并可选中；规则弹层含血流流程段 +
+  后台动番表 34 行（成都预设）。
+- 真局：免费场单人匹配 30s 机器人补位进房 `7DA6RI`；换三张/定缺/摸打可操作；
+  冰晶 `胡×3`、小笼包 `胡×2` 徽标与已胡亮牌；结算逐条多胡（冰晶 3 条 +105、小笼包 2 条 0），
+  标题按净分「你输了 -45」，底部「血流成河 · 底分 15 · 成都预设 · 牌墙摸完」。
+- 金币场：门槛 150/800/4800/12000 = 底分×`xlchEntryMultiplier(10)`；荒庄局显示真实金币列；
+  第三局（余额降到 1）石板路 `胡×2`，结算底部「详情」内显示
+  「座位 0 因余额不足少付 44」—— `game.balances.writtenOff` 服务端→store→面板链路完整。
+- 历史：战绩卡「四川麻将 / 血流成河 / 4 人局 / 未胡 / -45」；`/api/records/mine` 返回
+  `variant='xlch'`、`won`、`huHistory`、`delta`。
+- 未驱动：`scripts/browser-e2e.mjs`（本机无 Docker/真栈）；**本人已胡视角**（摸牌金边/唯一可点/
+  已胡置灰/claim 只胡过）本次真局我方座位未胡、未在浏览器触发（由客户端单测/源码覆盖）；
+  真机项（震动/键盘/网络切换）见交接 §7.1。
+
+**镜像回滚演练**：`deploy.sh dev-9ed07b2` → health 200、admin 与 tag 逐字节一致（`c568719c…`）、
+容器均为旧 tag；`deploy.sh dev-1e7c1ae` 滚回 → health 200、admin 逐字节一致（`1d06b93b…`）、
+`xlchEnabled=false` 保持。`rollback.sh` 本机预检需 Docker（本机无），实际走其内部 `deploy.sh` 路径。
+
+### 9.5 权威轮 conformance（2026-12-02 / 2026-12-03）
+
+- **首轮全序** run `46809113743`（`--ref dev`，HEAD `3202a441`）：42/43 切片绿；
+  `slice-38-mahjong-xlch` **175 项 / 103.5s**（= 基线 175），`slice-36-mahjong` 69（≥68）；
+  唯一红 `slice-26-client-gate` E′「拦新不踢旧」。
+- **定因（测试竞态，非产品回归）**：翻关后首轮「闸已咬」探针在网关配置传播窗口（≤5s）内
+  真连上；探针与旧连接同账号 ⇒ room-service「同账号单连接」顶掉被观测旧连接
+  （日志：翻关后 10ms `room-service disconnected ... io server disconnect`），
+  随后探针才被 10008 拒绝 ⇒ C19 假红。
+- **修复** `5c52a0f9`：slice-26 咬探针改用独立账号；本地 conformance 39 tests / tsc / build 绿。
+- **定向验证轮** run `46817660764`（`only=slice-26-client-gate`，HEAD `5c52a0f9`）⇒ success：
+  `slice-26-client-gate` 53 项 / 10.1s；E′ 旧连接仍 connected、0 disconnect、名额仍为 1。
+- **第二轮全序** run `47032190890`（HEAD `5c52a0f9`）：42/43 绿；slice-26 修复生效（53）、
+  slice-36 69、slice-38 **175 项 / 119.8s**；唯一红 `slice-23-notify-channel` ⑥——AM 先把
+  栈内真实告警 `CurrencyRobotPoolLow` 投到 stub，断言误把「首投」当注入告警（测试隔离问题）。
+- **修复** `8d48f2b7` + `f06a77cd`：slice-23 改为 ≤45s 内等待含 `ProbeWecomA` 的投递；
+  定向轮 `47038316642` ⇒ success（379 项 / 286.1s；`f06a77cd` 补回独立投递计数断言、
+  恢复基线 380）；本地 39/0/0 绿。
+- **第三轮全序** run `47039728274`（HEAD `f06a77cd`）：42/43 绿；slice-23 380、slice-26 53、
+  slice-36 69、slice-38 **193**（≥175）；唯一红 `slice-20-risk-control` ⑤——3/1s 档 6 并发
+  全 200（`hitHttpLimit` 三步非原子，既有实现/规格算法，非 xlch 引入）。
+- **修复** `afcd1fd9`：限流滑动窗口改单次原子 EVAL（网关 HTTP 用户维 / IP 维 / 支付桶 /
+  管理写桶 / WS 连接名额 + room-service WS 消息桶）；并发单测 6 并发只放 3；
+  本地 api-gateway 510 tests、room-service 1132 tests、双端 tsc/build 绿；
+  `turbo run test lint --force --concurrency=1` ⇒ **45/45**（0 cached）。
+- **定向轮** run `47047588270`（8 个受影响切片）⇒ success：slice-07.2-hardening 103、
+  slice-20-risk-control **181**、slice-21-payment 340、slice-22-pay-channel 257、
+  slice-26-client-gate 53、slice-27-idle-trustee 114、slice-29-paodekuai 117、
+  slice-38-mahjong-xlch **184**（≥175）。
+- **最终全序权威轮** run `47049512191`（HEAD `afcd1fd9`，2026-12-03）⇒ success：
+  **43/43 切片 ≥ 下限**；slice-38 **175 项 / 108.2s**（= 基线 175）、slice-36 69、
+  slice-20 181、slice-23 380、slice-26 53；无红片。
 
 ## 10. 切片与顺序
 
