@@ -98,6 +98,13 @@ describe('GET /api/config（C7 半边）', () => {
   it('games：ddz 恒开/3 人/旧档位；pdk 开关与人数闸跟随配置，档位取新键', async () => {
     const { svc, db } = makeService(seedDb());
     const probe = await startHttpProbe(svc);
+    const defaultMahjongLevels = [
+      { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+      { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+      { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+      { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+    ];
+    const defaultRulesView = mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
     try {
       const { body } = await probe.get('/api/config');
       expect(body.data.games).toEqual({
@@ -112,21 +119,35 @@ describe('GET /api/config（C7 半边）', () => {
           entryMultiplier: 10,
         },
         mahjong: {
-          enabled: false,
+          enabled: false, // 总闸（种子 false）&& xzdd.enabled
           supportedPlayerCounts: [4],
           defaultPlayerCount: 4,
-          baseScoreLevels: [
-            { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
-            { name: '标准场', baseScore: 80, entryFeePercent: 0 },
-            { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
-            { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
-          ],
+          baseScoreLevels: defaultMahjongLevels,
           freeRoomEnabled: false,
           goldRoomEnabled: false,
           friendRoomEnabled: false,
           entryMultiplier: 10,
-          mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_RULES),
-          variants: { xlch: { enabled: false, entryMultiplier: 10 } },
+          mahjongRules: defaultRulesView,
+          variants: {
+            xzdd: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: defaultRulesView,
+            },
+            xlch: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: defaultRulesView,
+            },
+          },
         },
         paodekuai: {
           enabled: false,
@@ -195,51 +216,90 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('games.mahjong.variants：恰 { xlch: { enabled, entryMultiplier } }（血流 T11；顶层键集不动）', async () => {
+  it('games.mahjong.variants：对称两变体、enabled 与总闸合成、顶层镜像 xzdd（顶层键集不动）', async () => {
     const { svc, db } = makeService(seedDb());
+    const set = (key: string, value: unknown) =>
+      db.rows.set(key, { value, version: 2, updatedAt: 'admin', updatedBy: 'admin' });
+    const xzddLevels = [{ name: '血战档', baseScore: 20, entryFeePercent: 0 }];
+    const xlchLevels = [{ name: '血流档', baseScore: 30, entryFeePercent: 0 }];
+    set('game.mahjong.enabled', true); // 域总闸开
+    set('game.mahjong.xzdd.enabled', true);
+    set('game.mahjong.xzdd.entryMultiplier', 25);
+    set('game.levels.mahjong.xzdd', xzddLevels);
+    set('game.mahjong.xzdd.freeRoomEnabled', true);
+    set('game.mahjong.xzdd.goldRoomEnabled', true);
+    set('game.mahjong.xzdd.friendRoomEnabled', false);
+    set('game.mahjong.xlch.enabled', false); // 血流保持暗上线
+    set('game.mahjong.xlch.entryMultiplier', 40);
+    set('game.levels.mahjong.xlch', xlchLevels);
+    set('game.mahjong.xlch.freeRoomEnabled', false);
+    set('game.mahjong.xlch.goldRoomEnabled', false);
+    set('game.mahjong.xlch.friendRoomEnabled', false);
     const probe = await startHttpProbe(svc);
     try {
       const { body } = await probe.get('/api/config');
+      const cfg = body.data;
 
-      // 精确形状：麻将下恰一个变体键 + 两字段（种子：暗上线 false / 倍率 10）
-      expect(body.data.games.mahjong.variants).toEqual({
-        xlch: { enabled: false, entryMultiplier: 10 },
+      // 顶层 = 总闸 && xzdd，档位/场次/倍率镜像 xzdd（旧客户端继续按血战工作）
+      expect(cfg.games.mahjong.enabled).toBe(true);
+      expect(cfg.games.mahjong.baseScoreLevels).toEqual(xzddLevels);
+      expect(cfg.games.mahjong.entryMultiplier).toBe(25);
+      expect(cfg.games.mahjong.freeRoomEnabled).toBe(true);
+      expect(cfg.games.mahjong.goldRoomEnabled).toBe(true);
+      expect(cfg.games.mahjong.friendRoomEnabled).toBe(false);
+      // 对称两变体：enabled 已与总闸合成（xzdd 开 ⇒ true；xlch 暗上线 ⇒ false）
+      expect(cfg.games.mahjong.variants?.xzdd).toMatchObject({
+        enabled: true,
+        entryMultiplier: 25,
+        baseScoreLevels: xzddLevels,
+        freeRoomEnabled: true,
+        goldRoomEnabled: true,
+        friendRoomEnabled: false,
       });
-      expect(Object.keys(body.data.games.mahjong.variants!)).toEqual(['xlch']);
+      expect(cfg.games.mahjong.variants?.xlch).toMatchObject({
+        enabled: false,
+        entryMultiplier: 40,
+        baseScoreLevels: xlchLevels,
+        freeRoomEnabled: false,
+        goldRoomEnabled: false,
+        friendRoomEnabled: false,
+      });
+      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch']);
       // 变体视图只属于麻将（其余玩法不加键）
-      expect(body.data.games.doudizhu).not.toHaveProperty('variants');
-      expect(body.data.games.paodekuai).not.toHaveProperty('variants');
+      expect(cfg.games.doudizhu).not.toHaveProperty('variants');
+      expect(cfg.games.paodekuai).not.toHaveProperty('variants');
       // 顶层键集不动（variants 不进 `/api/config` 顶层）
-      expect(Object.keys(body.data).sort()).toEqual([...CLIENT_CONFIG_KEYS].sort());
+      expect(Object.keys(cfg)).toHaveLength(23);
 
-      // 运营打开 + 调高倍率 ⇒ 视图跟随（同一 GET，不缓存）
-      db.rows.set('game.mahjong.xlchEnabled', {
-        value: true,
-        version: 2,
-        updatedAt: 'admin',
-        updatedBy: 'admin',
-      });
-      db.rows.set('game.mahjong.xlchEntryMultiplier', {
-        value: 15,
-        version: 2,
-        updatedAt: 'admin',
-        updatedBy: 'admin',
-      });
-      const { body: on } = await probe.get('/api/config');
-      expect(on.data.games.mahjong.variants).toEqual({
-        xlch: { enabled: true, entryMultiplier: 15 },
-      });
+      // D3：总闸关 ⇒ 两变体 enabled 一起合成 false（顶层同 false）
+      set('game.mahjong.enabled', false);
+      const { body: off } = await probe.get('/api/config');
+      expect(off.data.games.mahjong.enabled).toBe(false);
+      expect(off.data.games.mahjong.variants?.xzdd?.enabled).toBe(false);
+      expect(off.data.games.mahjong.variants?.xlch?.enabled).toBe(false);
     } finally {
       await probe.close();
     }
   }, 20000);
 
-  it('variants 缺键/坏值 ⇒ fail-safe：enabled=false、倍率回落麻将门槛（→10）、恒下发、不 500', async () => {
+  it('variants 缺键/坏值 ⇒ fail-safe：xzdd enabled 缺省开、xlch 暗上线、倍率回落 xzdd（→10）、恒下发、不 500', async () => {
     const { svc, db } = makeService(seedDb());
-    // 旧库形态：两键缺行 ⇒ enabled false；倍率回落 `game.mahjong.entryMultiplier`（合法 ⇒ 跟随）
-    db.rows.delete('game.mahjong.xlchEnabled');
-    db.rows.delete('game.mahjong.xlchEntryMultiplier');
-    db.rows.set('game.mahjong.entryMultiplier', {
+    // 未迁移库形态：变体键缺行 ⇒ xzdd enabled 缺省 true（默认变体）、xlch enabled 缺省 false
+    for (const key of [
+      'game.mahjong.xzdd.enabled',
+      'game.mahjong.xlch.enabled',
+      'game.mahjong.xlch.entryMultiplier',
+    ]) {
+      db.rows.delete(key);
+    }
+    db.rows.set('game.mahjong.enabled', {
+      value: true,
+      version: 2,
+      updatedAt: 'admin',
+      updatedBy: 'admin',
+    });
+    // xlch 倍率缺键 ⇒ 回落 xzdd 倍率（合法 ⇒ 跟随）
+    db.rows.set('game.mahjong.xzdd.entryMultiplier', {
       value: 25,
       version: 2,
       updatedAt: 'admin',
@@ -248,17 +308,22 @@ describe('GET /api/config（C7 半边）', () => {
     const probe = await startHttpProbe(svc);
     try {
       const { body } = await probe.get('/api/config');
-      expect(body.data.games.mahjong.variants).toEqual({
-        xlch: { enabled: false, entryMultiplier: 25 },
+      expect(body.data.games.mahjong.variants?.xzdd?.enabled).toBe(true);
+      expect(body.data.games.mahjong.variants?.xlch).toMatchObject({
+        enabled: false,
+        entryMultiplier: 25,
       });
       expect(Object.keys(body.data).sort()).toEqual([...CLIENT_CONFIG_KEYS].sort());
 
-      // 存在但非法：enabled 非 boolean ⇒ false；倍率越界 ⇒ 代码默认 10（不回退别的键）
-      db.rows.set('game.mahjong.xlchEnabled', { value: 'yes', version: 3, updatedAt: 'x', updatedBy: 'x' });
-      db.rows.set('game.mahjong.xlchEntryMultiplier', { value: 0, version: 3, updatedAt: 'x', updatedBy: 'x' });
+      // 存在但非法：enabled 非 boolean ⇒ false（kill-switch）；倍率越界 ⇒ 代码默认 10（不回退别的键）
+      db.rows.set('game.mahjong.xzdd.enabled', { value: 'yes', version: 3, updatedAt: 'x', updatedBy: 'x' });
+      db.rows.set('game.mahjong.xlch.enabled', { value: 'yes', version: 3, updatedAt: 'x', updatedBy: 'x' });
+      db.rows.set('game.mahjong.xlch.entryMultiplier', { value: 0, version: 3, updatedAt: 'x', updatedBy: 'x' });
       const { body: bad } = await probe.get('/api/config');
-      expect(bad.data.games.mahjong.variants).toEqual({
-        xlch: { enabled: false, entryMultiplier: 10 },
+      expect(bad.data.games.mahjong.variants?.xzdd?.enabled).toBe(false);
+      expect(bad.data.games.mahjong.variants?.xlch).toMatchObject({
+        enabled: false,
+        entryMultiplier: 10,
       });
     } finally {
       await probe.close();
@@ -398,7 +463,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 115 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 125 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);
@@ -416,10 +481,11 @@ describe('GET /api/config（C7 半边）', () => {
         'risk.',
         'pay.',
         'ad.',
-        // 血流成河两键是**内部键**（客户端经 `games.mahjong.variants` 消费；
-        // 客户端视图里只有 `xlch` + `enabled`/`entryMultiplier`，不含这两个内部键名）
-        'xlchEnabled',
-        'xlchEntryMultiplier',
+        // 两变体内部键是**内部键**（客户端经 `games.mahjong.variants` 消费；
+        // 客户端视图里只有变体名与字段名，不含完整内部键名）
+        'game.mahjong.xzdd.',
+        'game.mahjong.xlch.',
+        'game.levels.mahjong.',
       ]) {
         expect(text, internalKey).not.toContain(internalKey);
       }
@@ -624,7 +690,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('game.mahjong.rules 合法 ⇒ 下发客户端白名单视图', async () => {
+  it('game.mahjong.xzdd.rules 合法 ⇒ 顶层镜像与 variants.xzdd 都下发客户端白名单视图', async () => {
     const { svc } = makeService(seedDb());
     const probe = await startHttpProbe(svc);
     try {
@@ -634,6 +700,13 @@ describe('GET /api/config（C7 半边）', () => {
       );
       expect(body.data.games.mahjong.mahjongRules).not.toHaveProperty('claimWindowMs');
       expect(body.data.games.mahjong.mahjongRules).not.toHaveProperty('preset');
+      // 变体级规则同源（xzdd）；xlch 的规则独立（种子相同）
+      expect(body.data.games.mahjong.variants?.xzdd?.mahjongRules).toEqual(
+        mahjongRulesClientView(DEFAULT_CHENGDU_RULES),
+      );
+      expect(body.data.games.mahjong.variants?.xlch?.mahjongRules).toEqual(
+        mahjongRulesClientView(DEFAULT_CHENGDU_RULES),
+      );
     } finally {
       await probe.close();
     }
@@ -642,12 +715,13 @@ describe('GET /api/config（C7 半边）', () => {
   it('rules 缺失/null/{}/坏值 ⇒ 不下发 mahjongRules（不 500）', async () => {
     for (const value of [undefined, null, {}, { nope: 1 }, { fanCap: 99 }]) {
       const { svc, db } = makeService(seedDb());
-      if (value === undefined) db.rows.delete('game.mahjong.rules');
-      else db.rows.set('game.mahjong.rules', { value, version: 2, updatedAt: 'x', updatedBy: 'x' });
+      if (value === undefined) db.rows.delete('game.mahjong.xzdd.rules');
+      else db.rows.set('game.mahjong.xzdd.rules', { value, version: 2, updatedAt: 'x', updatedBy: 'x' });
       const probe = await startHttpProbe(svc);
       try {
         const { body } = await probe.get('/api/config');
         expect(body.data.games.mahjong).not.toHaveProperty('mahjongRules');
+        expect(body.data.games.mahjong.variants?.xzdd).not.toHaveProperty('mahjongRules');
       } finally {
         await probe.close();
       }

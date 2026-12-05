@@ -306,10 +306,23 @@ export function entryFeePercentsFromLevels(
 export function entryFeeOfLevel(level: BaseScoreLevel): number {
   return entryFeeOf(level.baseScore, entryFeePercentsFromLevels([level]));
 }
-/** 单玩法内的变体配置（血流成河 T2；如 `xlch`）。旧服务端不交付 ⇒ `ClientGameConfig.variants` 整体缺省。 */
+/**
+ * 单玩法内的变体配置（血流成河 T2；2026-12-05 两变体完整平行配置）。
+ *
+ * wire 字段**全部可选**（spec §7.1）：现网旧服务端只交付半成品
+ * `variants.xlch = { enabled, entryMultiplier }`；新客户端对 xlch 缺任一必需字段
+ * ⇒ 卡不渲染，对 xzdd 缺字段 ⇒ 逐字段回落顶层 `games.mahjong`。
+ * 新服务端（config-service `1799000000000` 起）对称交付两变体的完整字段。
+ * `enabled` 已由服务端与域总闸合成（`master && 变体开关`）。
+ */
 export interface ClientGameVariantConfig {
-  enabled: boolean;
-  entryMultiplier: number;
+  enabled?: boolean;
+  entryMultiplier?: number;
+  baseScoreLevels?: BaseScoreLevel[];
+  freeRoomEnabled?: boolean;
+  goldRoomEnabled?: boolean;
+  friendRoomEnabled?: boolean;
+  mahjongRules?: MahjongRulesClientView;
 }
 /** 新客户端按玩法读取的配置（旧客户端只读 `baseScoreLevels`，零变化）。 */
 export interface ClientGameConfig {
@@ -324,9 +337,9 @@ export interface ClientGameConfig {
   entryMultiplier?: number;
   /** 麻将规则客户端视图；旧服务端/坏值 ⇒ 缺省，客户端回退静态介绍。 */
   mahjongRules?: MahjongRulesClientView;
-  /** 变体视图（血流成河 T2；如 `{ xlch: { enabled, entryMultiplier } }`）；
-   *  缺键/旧服务端 ⇒ 客户端 fail-safe：xlch 卡不渲染。不进 `/api/config` 顶层键集。 */
-  variants?: Record<string, ClientGameVariantConfig>;
+  /** 变体视图（2026-12-05 两变体对称）：`{ xzdd?: {...}, xlch?: {...} }`；
+   *  缺键/旧服务端 ⇒ 客户端 fail-safe（xlch 卡不渲染）。不进 `/api/config` 顶层键集。 */
+  variants?: { xzdd?: ClientGameVariantConfig; xlch?: ClientGameVariantConfig };
 }
 export interface ClientConfig {
   baseScoreLevels: BaseScoreLevel[];

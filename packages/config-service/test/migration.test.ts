@@ -69,6 +69,7 @@ import { PdkTwoPlayerSeed1796800000000 } from '../src/migrations/1796800000000-P
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
+import { MahjongVariantConfigSplit1799000000000 } from '../src/migrations/1799000000000-MahjongVariantConfigSplit';
 import { RemoveEntryFeePercents1796000000000 } from '../src/migrations/1796000000000-RemoveEntryFeePercents';
 import { CONFIG_CHANGES_INSERT_SQL } from '../src/admin/admin-changes.service';
 import {
@@ -2285,5 +2286,164 @@ describe('血流成河两键种子迁移（2026-12-01，spec §4.6：`false`/`10
       }
     }
     expect(hits).toEqual(['config-service/MahjongXlchConfig1798800000000']);
+  });
+});
+
+describe('麻将两变体配置拆分迁移（2026-12-05，spec §5：`1799000000000`）', () => {
+  const OLD_KEYS = [
+    'game.mahjong.freeRoomEnabled',
+    'game.mahjong.goldRoomEnabled',
+    'game.mahjong.friendRoomEnabled',
+    'game.mahjong.freeBotFillEnabled',
+    'game.mahjong.goldBotFillEnabled',
+    'game.mahjong.entryMultiplier',
+    'game.mahjong.rakePercent',
+    'game.mahjong.sbrGoldEnabled',
+    'game.mahjong.rules',
+    'game.mahjong.xlchEnabled',
+    'game.mahjong.xlchEntryMultiplier',
+    'game.levels.mahjong',
+  ] as const;
+  const NEW_KEYS = [
+    'game.mahjong.xzdd.enabled',
+    'game.mahjong.xzdd.freeRoomEnabled',
+    'game.mahjong.xzdd.goldRoomEnabled',
+    'game.mahjong.xzdd.friendRoomEnabled',
+    'game.mahjong.xzdd.freeBotFillEnabled',
+    'game.mahjong.xzdd.goldBotFillEnabled',
+    'game.mahjong.xzdd.entryMultiplier',
+    'game.mahjong.xzdd.rakePercent',
+    'game.mahjong.xzdd.sbrGoldEnabled',
+    'game.mahjong.xzdd.rules',
+    'game.levels.mahjong.xzdd',
+    'game.mahjong.xlch.enabled',
+    'game.mahjong.xlch.freeRoomEnabled',
+    'game.mahjong.xlch.goldRoomEnabled',
+    'game.mahjong.xlch.friendRoomEnabled',
+    'game.mahjong.xlch.freeBotFillEnabled',
+    'game.mahjong.xlch.goldBotFillEnabled',
+    'game.mahjong.xlch.entryMultiplier',
+    'game.mahjong.xlch.rakePercent',
+    'game.mahjong.xlch.sbrGoldEnabled',
+    'game.mahjong.xlch.rules',
+    'game.levels.mahjong.xlch',
+  ] as const;
+
+  it('MahjongVariantConfigSplit up：旧值复制两套、xlch 强制 false、删旧键、version=globalMax', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const oldRows = [
+      { key: 'game.mahjong.freeRoomEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.entryMultiplier', value: 25, version: 7 },
+      { key: 'game.mahjong.rakePercent', value: 5, version: 7 },
+      { key: 'game.mahjong.sbrGoldEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.xlchEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.xlchEntryMultiplier', value: 40, version: 7 },
+      { key: 'game.mahjong.rules', value: JSON.stringify({ preset: 'chengdu' }), version: 7 },
+      {
+        key: 'game.levels.mahjong',
+        value: JSON.stringify([{ name: 'A', baseScore: 9, entryFeePercent: 0 }]),
+        version: 7,
+      },
+    ];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes('SELECT MAX(`version`)')) return [{ maxVersion: 7 }];
+        if (sql.includes('SELECT `key`')) return oldRows;
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantConfigSplit1799000000000().up(runner);
+
+    const insert = statements.find((s) => s.sql.includes('INSERT IGNORE'))!;
+    const values = new Map<string, unknown>();
+    for (let i = 0; i < insert.params!.length; i += 4) {
+      values.set(String(insert.params![i]), insert.params![i + 1]);
+    }
+    expect(values.get('game.mahjong.xzdd.enabled')).toBe(JSON.stringify(true));
+    expect(values.get('game.mahjong.xlch.enabled')).toBe(JSON.stringify(false)); // 强制暗上线
+    expect(values.get('game.mahjong.xzdd.entryMultiplier')).toBe(JSON.stringify(25));
+    expect(values.get('game.mahjong.xlch.entryMultiplier')).toBe(JSON.stringify(40));
+    expect(values.get('game.mahjong.xzdd.rakePercent')).toBe(JSON.stringify(5));
+    expect(values.get('game.mahjong.xlch.rakePercent')).toBe(JSON.stringify(5));
+    expect(String(values.get('game.levels.mahjong.xlch'))).toContain('baseScore');
+    expect(values.size).toBe(22);
+    expect([...values.keys()].sort()).toEqual([...NEW_KEYS].sort());
+    expect(JSON.parse(String(values.get('game.mahjong.xzdd.rules')))).toEqual({ preset: 'chengdu' });
+    expect(JSON.parse(String(values.get('game.levels.mahjong.xlch')))).toEqual([
+      { name: 'A', baseScore: 9, entryFeePercent: 0 },
+    ]);
+    expect(insert.sql).toContain('INSERT IGNORE'); // 幂等
+    expect(Number(insert.params![2])).toBe(7); // version = 迁移前 globalMax
+
+    const del = statements.find((s) => s.sql.includes('DELETE FROM `platform_config`'))!;
+    expect(new Set(del.params)).toEqual(new Set(OLD_KEYS));
+    // 形状：恰 4 条 up 查询（SELECT 旧键 → SELECT MAX → 一条多值 INSERT → DELETE）
+    expect(statements).toHaveLength(4);
+  });
+
+  it('MahjongVariantConfigSplit down：从两变体回填旧键并删 22 新键', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const newRows = [
+      { key: 'game.mahjong.xzdd.freeRoomEnabled', value: false, version: 8 },
+      { key: 'game.mahjong.xzdd.entryMultiplier', value: 30, version: 8 },
+      { key: 'game.mahjong.xzdd.rakePercent', value: 5, version: 8 },
+      { key: 'game.mahjong.xzdd.sbrGoldEnabled', value: true, version: 8 },
+      { key: 'game.mahjong.xzdd.rules', value: JSON.stringify({ preset: 'chengdu' }), version: 8 },
+      { key: 'game.mahjong.xlch.enabled', value: false, version: 8 },
+      { key: 'game.mahjong.xlch.entryMultiplier', value: 10, version: 8 },
+    ];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes('SELECT MAX(`version`)')) return [{ maxVersion: 8 }];
+        if (sql.includes('SELECT `key`')) return newRows;
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantConfigSplit1799000000000().down(runner);
+
+    const upsert = statements.find((s) => s.sql.includes('ON DUPLICATE KEY UPDATE'))!;
+    expect(upsert).toBeDefined();
+    expect(Number(upsert.params![2])).toBe(9); // down version = globalMax+1
+
+    const values = new Map<string, unknown>();
+    for (let i = 0; i < upsert.params!.length; i += 4) {
+      values.set(String(upsert.params![i]), upsert.params![i + 1]);
+    }
+    expect(values.get('game.mahjong.entryMultiplier')).toBe(JSON.stringify(30));
+    expect(values.get('game.mahjong.xlchEnabled')).toBe(JSON.stringify(false));
+    expect(values.get('game.mahjong.xlchEntryMultiplier')).toBe(JSON.stringify(10));
+    expect(values.size).toBe(12);
+    expect([...values.keys()].sort()).toEqual([...OLD_KEYS].sort());
+
+    const del = statements.find((s) => s.sql.includes('DELETE FROM `platform_config`'))!;
+    expect(del.params).toHaveLength(22);
+    expect(new Set(del.params)).toEqual(new Set(NEW_KEYS));
+    // 形状：恰 4 条 down 查询（SELECT 新键 → SELECT MAX → 一条 ODKU → DELETE）
+    expect(statements).toHaveLength(4);
+  });
+
+  it('形状/时间戳唯一：1799000000000 全仓恰一条且晚于 1798800000000', () => {
+    const migration = new MahjongVariantConfigSplit1799000000000();
+    expect(migration.name).toBe('MahjongVariantConfigSplit1799000000000');
+    expect(typeof migration.up).toBe('function');
+    expect(typeof migration.down).toBe('function');
+
+    const ts = (m: { name: string }) => Number(m.name.match(/\d+$/)?.[0]);
+    expect(ts(migration)).toBeGreaterThan(ts(new MahjongXlchConfig1798800000000()));
+
+    const hits: string[] = [];
+    const packagesDir = join(REPO_ROOT, 'packages');
+    for (const pkg of readdirSync(packagesDir)) {
+      const dir = join(packagesDir, pkg, 'src', 'migrations');
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        for (const m of readFileSync(join(dir, file), 'utf-8').matchAll(/export class (\w+)/g)) {
+          if (m[1]!.includes('1799000000000')) hits.push(`${pkg}/${m[1]}`);
+        }
+      }
+    }
+    expect(hits).toEqual(['config-service/MahjongVariantConfigSplit1799000000000']);
   });
 });

@@ -27,7 +27,7 @@ import { DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/protocol';
  *  - **不建模行锁/并发**：T3 的用例是接口面语义（HTTP 状态码 / 信封 / 四态），
  *    并发与 version 单调由 `platform-config.service.test.ts` 的同键并发用例承担
  *    （两处都在手，砍锁是「夹具不比用例复杂」的取舍，不是遗忘）；
- *  - 一百键种子值**逐字** = 各键的种子迁移（`1789200000000-PlatformConfig.ts` 九键 +
+ *  - 一百二十五键种子值**逐字** = 各键的种子迁移（`1789200000000-PlatformConfig.ts` 九键 +
  *    `1789500000000-RecordRetention.ts` 第 10 键 + `1789700000000-SignupGrant.ts` 第 11 键 +
  *    `1789800000000-GoldRoom.ts` 第 12–17 键 + `1790000001000-RiskConfigSeed.ts` 风控第 18–25 键 +
  *    `1791000001000-PayConfigSeed.ts` 支付第 26–34 键 + `1794000000000-IntervalConfigSeed.ts` 节奏/清理第 35–40 键 +
@@ -41,7 +41,8 @@ import { DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/protocol';
  *    `1796400000000-MultiGameConfigSeed.ts` 多玩法 14 键 + `1796500000000-DdzEnabledSeed.ts` +
  *    `1796600000000-SplitGameConfig.ts` 平行化 24 键 +
  *    `1796700000000-PdkRiskConfigSeed.ts` 跑得快风控两键 +
- *    `1798800000000-MahjongXlchConfig.ts` 血流成河两键；
+ *    `1798800000000-MahjongXlchConfig.ts` 血流成河两键（旧形态） +
+ *    `1799000000000-MahjongVariantConfigSplit.ts` 麻将两变体 22 键（删旧 12 键）；
  *    阶段 2 迁移 `1796000000000-RemoveEntryFeePercents.ts` 在最后删除旧台费行）
  *    = `platform-config.service.test.ts` 的 `SEED`（同一事实的既有副本）。
  *
@@ -154,7 +155,7 @@ export class FakePlatformDb {
   }
 }
 
-/** 一百一十五键种子（值逐字 = 迁移种子；`platform-config.service.test.ts` 有同一份副本）。 */
+/** 一百二十五键种子（值逐字 = 迁移种子；`platform-config.service.test.ts` 有同一份副本）。 */
 const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['robot.skillDistribution', { beginner: 0.15, intermediate: 0.35, advanced: 0.5 }],
   ['robot.ruleFallback', true],
@@ -249,26 +250,44 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.paodekuai.springMultiplierEnabled', true],
   ['game.paodekuai.multiplierCap', 64],
   ['game.paodekuai.baobenEnabled', true],
-  // 四川麻将（1798100000000-MahjongConfigSeed）
-  ['game.levels.mahjong', [
+  // 四川麻将（1798100000000-MahjongConfigSeed；2026-12-05 两变体拆分迁移
+  // `1799000000000-MahjongVariantConfigSplit` 后的形态：旧 12 键已删除，
+  // 两变体各 11 键；xlch.enabled 强制 false = 暗上线）
+  ['game.mahjong.enabled', false],
+  // 血战到底（xzdd）：旧共用值复制 + enabled=true（默认变体）
+  ['game.mahjong.xzdd.enabled', true],
+  ['game.mahjong.xzdd.freeRoomEnabled', false],
+  ['game.mahjong.xzdd.goldRoomEnabled', false],
+  ['game.mahjong.xzdd.friendRoomEnabled', false],
+  ['game.mahjong.xzdd.freeBotFillEnabled', false],
+  ['game.mahjong.xzdd.goldBotFillEnabled', false],
+  ['game.mahjong.xzdd.entryMultiplier', 10],
+  ['game.mahjong.xzdd.rakePercent', 0],
+  ['game.mahjong.xzdd.sbrGoldEnabled', false],
+  ['game.mahjong.xzdd.rules', DEFAULT_CHENGDU_RULES],
+  ['game.levels.mahjong.xzdd', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
-  ['game.mahjong.enabled', false],
-  ['game.mahjong.freeRoomEnabled', false],
-  ['game.mahjong.goldRoomEnabled', false],
-  ['game.mahjong.friendRoomEnabled', false],
-  ['game.mahjong.freeBotFillEnabled', false],
-  ['game.mahjong.goldBotFillEnabled', false],
-  ['game.mahjong.entryMultiplier', 10],
-  ['game.mahjong.rakePercent', 0],
-  ['game.mahjong.sbrGoldEnabled', false],
-  ['game.mahjong.rules', DEFAULT_CHENGDU_RULES],
-  // 血流成河（2026-12-01；来自 `1798800000000-MahjongXlchConfig`；false/10 = 暗上线、门槛与血战一致）
-  ['game.mahjong.xlchEnabled', false],
-  ['game.mahjong.xlchEntryMultiplier', 10],
+  // 血流成河（xlch）：旧共用值复制 + enabled 强制 false = 暗上线
+  ['game.mahjong.xlch.enabled', false],
+  ['game.mahjong.xlch.freeRoomEnabled', false],
+  ['game.mahjong.xlch.goldRoomEnabled', false],
+  ['game.mahjong.xlch.friendRoomEnabled', false],
+  ['game.mahjong.xlch.freeBotFillEnabled', false],
+  ['game.mahjong.xlch.goldBotFillEnabled', false],
+  ['game.mahjong.xlch.entryMultiplier', 10],
+  ['game.mahjong.xlch.rakePercent', 0],
+  ['game.mahjong.xlch.sbrGoldEnabled', false],
+  ['game.mahjong.xlch.rules', DEFAULT_CHENGDU_RULES],
+  ['game.levels.mahjong.xlch', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
   ['game.doudizhu.enabled', true],
   // 配置平行化（2026-10-24；来自 `SplitGameConfig1796600000000`）
   ['game.doudizhu.freeRoomEnabled', true],

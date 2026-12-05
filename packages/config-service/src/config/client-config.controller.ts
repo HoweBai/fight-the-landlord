@@ -8,6 +8,7 @@ import {
   type BaseScoreLevel,
   type ClientConfig,
   type ClientGameConfig,
+  type ClientGameVariantConfig,
   type MahjongRulesClientView,
 } from '@fight-the-landlord/protocol';
 import { maxVersion, PlatformConfigService } from './platform-config.service';
@@ -17,6 +18,9 @@ import { maxVersion, PlatformConfigService } from './platform-config.service';
  * 新键存在但非法 ⇒ 走默认/空表，**不回退旧键**（与 spec D3 一致）。
  */
 type ConfigByKey = Map<string, unknown>;
+
+/** 麻将变体（2026-12-05 两变体完整平行配置）。 */
+type MahjongVariant = 'xzdd' | 'xlch';
 
 function pickRaw(byKey: ConfigByKey, key: string, legacyKey?: string): unknown {
   const value = byKey.get(key);
@@ -114,24 +118,28 @@ export class ClientConfigController {
   constructor(private readonly config: PlatformConfigService) {}
 
   /**
-   * 麻将规则客户端视图（Task 6）：`game.mahjong.rules` 合法 ⇒ 下发白名单视图；
-   * 行缺失/null/{}/坏值 ⇒ 不下发（客户端回退静态介绍）。
+   * 麻将规则客户端视图（Task 6；2026-12-05 两变体）：`game.mahjong.<variant>.rules`
+   * 合法 ⇒ 下发白名单视图；行缺失/null/{}/坏值 ⇒ 不下发（客户端回退静态介绍）。
    * 缺行是旧服务端的正常形态（不告警）；null/空对象/坏值属异常配置（WARN）。
    */
-  private readMahjongRules(byKey: ConfigByKey): MahjongRulesClientView | undefined {
-    const raw = byKey.get('game.mahjong.rules');
+  private readMahjongRules(
+    byKey: ConfigByKey,
+    variant: MahjongVariant,
+  ): MahjongRulesClientView | undefined {
+    const key = `game.mahjong.${variant}.rules`;
+    const raw = byKey.get(key);
     if (raw === undefined) return undefined; // 旧服务端/缺行：正常，不告警
     if (
       raw === null ||
       (typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length === 0)
     ) {
-      this.logger.warn('game.mahjong.rules missing/empty; client intro falls back to static');
+      this.logger.warn(`${key} missing/empty; client intro falls back to static`);
       return undefined;
     }
     try {
       return mahjongRulesClientView(parseMahjongRules(raw));
     } catch {
-      this.logger.warn('game.mahjong.rules invalid; client intro falls back to static');
+      this.logger.warn(`${key} invalid; client intro falls back to static`);
       return undefined;
     }
   }
@@ -215,32 +223,72 @@ export class ClientConfigController {
     const pdkGold = readBoolean(byKey, 'game.paodekuai.goldRoomEnabled', undefined, false);
     const pdkFriend = readBoolean(byKey, 'game.paodekuai.friendRoomEnabled', undefined, false);
     const pdkEntryMultiplier = readInt(byKey, 'game.paodekuai.entryMultiplier', undefined, 10);
-    const mahjongLevels = readLevels(byKey, 'game.levels.mahjong');
-    const mahjongEnabled = readBoolean(byKey, 'game.mahjong.enabled', undefined, false);
-    const mahjongFree = readBoolean(byKey, 'game.mahjong.freeRoomEnabled', undefined, false);
-    const mahjongGold = readBoolean(byKey, 'game.mahjong.goldRoomEnabled', undefined, false);
-    const mahjongFriend = readBoolean(byKey, 'game.mahjong.friendRoomEnabled', undefined, false);
-    const mahjongEntryMultiplier = readInt(byKey, 'game.mahjong.entryMultiplier', undefined, 10);
-    const mahjongRulesView = this.readMahjongRules(byKey);
     /**
-     * 血流成河两键（T11，spec §4.6 / D14）：客户端经 `games.mahjong.variants.xlch` 消费，
-     * 两键本身**不进** `/api/config` 顶层键集（`CLIENT_CONFIG_KEYS` 不变）。
-     * 缺键兜底与服务端 getter 同口径：enabled 缺 ⇒ false（暗上线）；
-     * 倍率缺键 ⇒ 回落麻将门槛；存在但非法 ⇒ 代码默认 10（不回退别的键）。
+     * 麻将两变体（2026-12-05，spec §7.1 / D3 / D7）：旧共用 12 键已由迁移
+     * `1799000000000` 拆成 `game.mahjong.<v>.*` 两套 22 键（域总闸
+     * `game.mahjong.enabled` 保留）。
+     * - 顶层旧字段镜像 xzdd（旧客户端继续按血战工作，不会误入血流）；
+     * - `variants` 对称交付 xzdd/xlch，`enabled` 已与总闸合成
+     *   （`master && 变体开关`）；
+     * - 缺键口径（spec §6.1）：xzdd enabled 缺 ⇒ true、xlch 缺 ⇒ false；
+     *   存在但非法 ⇒ false（kill-switch）；xlch 倍率缺键回落 xzdd → 10。
      */
-    const mahjongXlchEnabled = readBoolean(byKey, 'game.mahjong.xlchEnabled', undefined, false);
-    const mahjongXlchRaw = byKey.get('game.mahjong.xlchEntryMultiplier');
-    let mahjongXlchEntryMultiplier = mahjongEntryMultiplier;
-    if (mahjongXlchRaw !== undefined) {
-      try {
-        mahjongXlchEntryMultiplier = parseConfigValue(
-          'game.mahjong.xlchEntryMultiplier',
-          mahjongXlchRaw,
-        ) as number;
-      } catch {
-        mahjongXlchEntryMultiplier = 10;
+    const mahjongMaster = readBoolean(byKey, 'game.mahjong.enabled', undefined, false);
+    const xzddEntryMultiplier = readInt(
+      byKey,
+      'game.mahjong.xzdd.entryMultiplier',
+      undefined,
+      10,
+    );
+    const readMahjongVariantEnabled = (variant: MahjongVariant): boolean => {
+      const raw = byKey.get(`game.mahjong.${variant}.enabled`);
+      if (raw === undefined) return variant === 'xzdd'; // 缺键：xzdd 默认开 / xlch 暗上线
+      return typeof raw === 'boolean' ? raw : false; // 存在非法 ⇒ false（kill-switch）
+    };
+    const readMahjongVariant = (variant: MahjongVariant): ClientGameVariantConfig => {
+      let entryMultiplier = xzddEntryMultiplier;
+      if (variant === 'xlch') {
+        // 半成品 wire（旧服务端只给 xlch 两字段）同口径：缺 ⇒ xzdd 倍率；坏 ⇒ 代码默认 10。
+        const raw = byKey.get('game.mahjong.xlch.entryMultiplier');
+        if (raw !== undefined) {
+          try {
+            entryMultiplier = parseConfigValue(
+              'game.mahjong.xlch.entryMultiplier',
+              raw,
+            ) as number;
+          } catch {
+            entryMultiplier = 10;
+          }
+        }
       }
-    }
+      const rules = this.readMahjongRules(byKey, variant);
+      return {
+        enabled: mahjongMaster && readMahjongVariantEnabled(variant),
+        entryMultiplier,
+        baseScoreLevels: readLevels(byKey, `game.levels.mahjong.${variant}`),
+        freeRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.freeRoomEnabled`,
+          undefined,
+          false,
+        ),
+        goldRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.goldRoomEnabled`,
+          undefined,
+          false,
+        ),
+        friendRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.friendRoomEnabled`,
+          undefined,
+          false,
+        ),
+        ...(rules ? { mahjongRules: rules } : {}),
+      };
+    };
+    const xzddVariant = readMahjongVariant('xzdd');
+    const xlchVariant = readMahjongVariant('xlch');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
@@ -253,22 +301,18 @@ export class ClientConfigController {
         entryMultiplier: ddzEntryMultiplier,
       },
       mahjong: {
-        enabled: mahjongEnabled,
+        // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
+        enabled: xzddVariant.enabled ?? false,
         supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts],
         defaultPlayerCount: GAME_META.mahjong.defaultPlayerCount,
-        baseScoreLevels: mahjongLevels,
-        freeRoomEnabled: mahjongFree,
-        goldRoomEnabled: mahjongGold,
-        friendRoomEnabled: mahjongFriend,
-        entryMultiplier: mahjongEntryMultiplier,
-        ...(mahjongRulesView ? { mahjongRules: mahjongRulesView } : {}),
-        // 血流成河（T11）：变体视图只属于麻将；旧服务端不交付 ⇒ 客户端 fail-safe（xlch 卡不渲染）。
-        variants: {
-          xlch: {
-            enabled: mahjongXlchEnabled,
-            entryMultiplier: mahjongXlchEntryMultiplier,
-          },
-        },
+        baseScoreLevels: xzddVariant.baseScoreLevels ?? [],
+        freeRoomEnabled: xzddVariant.freeRoomEnabled,
+        goldRoomEnabled: xzddVariant.goldRoomEnabled,
+        friendRoomEnabled: xzddVariant.friendRoomEnabled,
+        entryMultiplier: xzddVariant.entryMultiplier,
+        ...(xzddVariant.mahjongRules ? { mahjongRules: xzddVariant.mahjongRules } : {}),
+        // 对称两变体（D3：enabled = 总闸 && 变体开关；缺字段客户端按 spec §7.1 回落）
+        variants: { xzdd: xzddVariant, xlch: xlchVariant },
       },
       paodekuai: {
         enabled: pdkEnabled,

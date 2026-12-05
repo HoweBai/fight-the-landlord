@@ -980,14 +980,14 @@ describe('麻将两变体完整平行配置（2026-12-05）：键面 125 与解�
     };
     expect(legacyGame.variants).toBeUndefined();
 
-    // 类型层：变体项缺 entryMultiplier 必须编译失败（tsc --noEmit 即 lint 门禁）
+    // 类型层：变体项字段全部可选（半成品 wire 兼容）≠ 任意类型 —— 错类型仍被拒
     const wrongShape: ClientGameConfig = {
       enabled: true,
       supportedPlayerCounts: [4],
       defaultPlayerCount: 4,
       baseScoreLevels: [],
-      // @ts-expect-error variants 的值必须是 { enabled, entryMultiplier } 双字段
-      variants: { xlch: { enabled: true } },
+      // @ts-expect-error entryMultiplier 必须是 number（'x' 被拒）
+      variants: { xlch: { enabled: true, entryMultiplier: 'x' } },
     };
     expect(wrongShape.variants).toBeDefined();
   });
