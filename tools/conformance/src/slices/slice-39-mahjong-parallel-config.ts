@@ -1520,8 +1520,8 @@ async function phaseIndependentSwitches(checks: Checks, openClients: HarnessClie
     await putConfigOrThrow(admin, 'game.mahjong.xlch.enabled', false);
     await waitMatchCode(probe, mahjongMatchPayload({ variant: 'xlch' }), ErrCode.GAME_UNAVAILABLE, '② xlch 关后新 xlch 匹配');
     checks.ok('② xlch 关：新 xlch 匹配 ⇒ 12012');
-    const okAck = await probe.send('room.match', mahjongMatchPayload());
-    checks.eq(okAck.code, ErrCode.OK, '② xlch 关：xzdd 匹配照常（code=0）');
+    await waitMatchCode(probe, mahjongMatchPayload(), ErrCode.OK, '② xlch 关后 xzdd 匹配照常');
+    checks.ok('② xlch 关：xzdd 匹配照常');
     checks.eq((await probe.send('room.unmatch', {})).code, ErrCode.OK, '② xzdd 探针退队');
     // ⚠️ xlch 房与 xzdd 房必须用**不同账号**：上一局仍在打，房间在局者会被 12011 拦截。
     const xzddUsers = [await registerUser(226), await registerUser(227), await registerUser(228), await registerUser(229)];
@@ -1639,11 +1639,13 @@ async function phaseLevelsThresholdsRobotTop(
     checks.eq((await client.send('room.unmatch', {})).code, ErrCode.OK, '③ 800 余额 xzdd 可入（门槛=80×10）');
 
     // 档位表按变体：xzdd 表没有 1200 ⇒ 10001；xlch 表有 ⇒ 14003（文案含 1200×20=24000）。
-    const xzddBadLevel = await client.send(
-      'room.match',
+    await waitMatchCode(
+      client,
       mahjongMatchPayload({ mode: 'gold', baseScore: 1200 }),
+      ErrCode.BAD_PARAM,
+      '③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001',
     );
-    checks.eq(xzddBadLevel.code, ErrCode.BAD_PARAM, '③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001');
+    checks.ok('③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001');
     await waitThreshold(
       client,
       mahjongMatchPayload({ mode: 'gold', baseScore: 1200, variant: 'xlch' }),
@@ -1900,12 +1902,15 @@ async function phaseQueueIsolation(checks: Checks, openClients: HarnessClient[])
   const clientX = await HarnessClient.connect('S39Q-X', userX);
   openClients.push(clientZ, clientX);
   try {
-    checks.eq((await clientZ.send('room.match', mahjongMatchPayload({ baseScore: BASE }))).code, ErrCode.OK, '⑦ xzdd 票入队 code');
-    checks.eq(
-      (await clientX.send('room.match', mahjongMatchPayload({ baseScore: BASE, variant: 'xlch' }))).code,
+    await waitMatchCode(clientZ, mahjongMatchPayload({ baseScore: BASE }), ErrCode.OK, '⑦ xzdd 票入队');
+    checks.ok('⑦ xzdd 票入队 code');
+    await waitMatchCode(
+      clientX,
+      mahjongMatchPayload({ baseScore: BASE, variant: 'xlch' }),
       ErrCode.OK,
-      '⑦ xlch 票入队 code',
+      '⑦ xlch 票入队',
     );
+    checks.ok('⑦ xlch 票入队 code');
     checks.that(redisText(['ZSCORE', xzddKey, userZ.id]).length > 0, '⑦ xzdd 票在 5 段键');
     checks.that(redisText(['ZSCORE', xlchKey, userX.id]).length > 0, '⑦ xlch 票在 6 段键');
     checks.eq(redisText(['ZSCORE', xzddKey, userX.id]), '', '⑦ 负对照：xlch 票不在 xzdd 5 段键（同底分不串）');
