@@ -763,3 +763,22 @@
   的一致性修复（不按变体加门）。花猪座的 `!huazhuSeats` 排除为附带的不可达边。
 - **截断明细展示对 xzdd 金币房同样生效**：`game.balances.writtenOff` 是服务端真实事实的
   增量展示，不改变结算语义。
+
+## 麻将两变体完整平行配置片（2026-12-05）
+
+- **既有产品缺陷（slice-39 暴露，未在本片修）**：`sbr_gold_off` 是 **retryable**，而匹配扫描器
+  在每个 claim TTL 后把票据重新成组 ⇒ 配置长期不可开局时玩家每 30s 收一条 10007「正在重试」
+  提示，且不断产生孤儿 waiting 房（可无限循环）。E2 按真实契约断言（全员 10007 warning、无
+  matched、票留队、多轮重试窗无 matched）并主动清票；修法（永久 SBR-off 时 `fatal:true` 取消
+  房/票，或在票据上累计尝试次数）属产品裁决，不在本片范围。
+- **旧客户端顶层 `games.mahjong` 是 xzdd 镜像**：`enabled = 总闸 && xzdd.enabled`，旧客户端只能
+  进血战；**xlch 必须保持暗（`game.mahjong.xlch.enabled=false`）直到新 H5/APK 全量**，否则旧 H5
+  会拿血战档位/场次误入血流。
+- **xlch 缺 `rakePercent` 默认 0**（`gameInt` 的固定 fallback，**不回退 xzdd**；与
+  `entryMultiplier` 的 xlch→xzdd 回退口径不同）。迁移 `1799000000000` 会把旧共用抽水复制到
+  两变体，开闸前 `game.mahjong.xzdd.rakePercent` / `game.mahjong.xlch.rakePercent` 两键都在位。
+- **`game_start_failures_total{reason="xzdd_off"}` 是新增有界标签**（B4：xzdd 变体关闸 fatal；
+  `xlch_off` 序列不变）。外部 Grafana/告警面板若按 reason 枚举展示，需要加一档。
+- **迁移升级夹具的 finally 兜底只恢复 `platform_config`**（整表 `mysqldump`），不恢复
+  `migrations_config`。当前安全：up 是 `INSERT IGNORE` 幂等，恢复后的键面就是新键面，
+  缺失的迁移行被重启重跑时是空操作；若未来 up 改为非幂等写，兜底需同时恢复迁移行。

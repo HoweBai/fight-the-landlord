@@ -67,15 +67,57 @@ describe('mahjong doc-sync', () => {
     expect(section).not.toContain('血流成河');
   });
 
-  it('§8 记录 xlch 两键与默认值（false / 10）', () => {
+  it('§8 记录两变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    // 锚定两键所在表格行的「默认」单元格；描述文字里出现的 10 不能顶替默认格。
-    expect(section, 'xlchEnabled 默认值应为表格单元格 `false`').toMatch(
-      /\|\s*`game\.mahjong\.xlchEnabled`\s*\|\s*`false`\s*\|/,
+    expect(section, '§8 应写明全平台 125 键').toContain('125');
+
+    // 保留域总闸（两变体共用）。
+    expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');
+    expect(section, '总闸应说明为域总闸').toContain('域总闸');
+
+    // 每变体 10 个 game.mahjong.<v>.* 键 + 档位表；不得再写旧共用键。
+    for (const suffix of [
+      'enabled',
+      'freeRoomEnabled',
+      'goldRoomEnabled',
+      'friendRoomEnabled',
+      'freeBotFillEnabled',
+      'goldBotFillEnabled',
+      'entryMultiplier',
+      'rakePercent',
+      'sbrGoldEnabled',
+      'rules',
+    ]) {
+      expect(section, `缺每变体键 ${suffix}`).toContain(`game.mahjong.<v>.${suffix}`);
+    }
+    expect(section, '缺每变体档位表键').toContain('game.levels.mahjong.<v>');
+
+    // 默认值锚定表格单元格（xzdd 开 / xlch 暗）；描述文字里的 true/false 不能顶替默认格。
+    expect(section, '变体开关默认应为一对表格单元格 `true` | `false`').toMatch(
+      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|/,
     );
-    expect(section, 'xlchEntryMultiplier 默认值应为表格单元格 `10`').toMatch(
-      /\|\s*`game\.mahjong\.xlchEntryMultiplier`\s*\|\s*`10`\s*\|/,
-    );
+
+    // 变体由房间/匹配维度决定，不在 rules 内。
+    expect(section).toContain('不在 `game.mahjong.<v>.rules` 内');
+
+    // 旧 12 键不得作为现行键出现（11 个逐字缺席）。
+    for (const old of [
+      'game.mahjong.freeRoomEnabled',
+      'game.mahjong.goldRoomEnabled',
+      'game.mahjong.friendRoomEnabled',
+      'game.mahjong.freeBotFillEnabled',
+      'game.mahjong.goldBotFillEnabled',
+      'game.mahjong.entryMultiplier',
+      'game.mahjong.rakePercent',
+      'game.mahjong.sbrGoldEnabled',
+      'game.mahjong.rules',
+      'game.mahjong.xlchEnabled',
+      'game.mahjong.xlchEntryMultiplier',
+    ]) {
+      expect(section, `旧共用键不得作为现行键出现：${old}`).not.toContain(old);
+    }
+    // `game.levels.mahjong` 只允许以 `game.levels.mahjong.<v>` 形态出现。
+    expect(section).not.toMatch(/game\.levels\.mahjong(?!\.<v>)/);
   });
 });

@@ -544,3 +544,21 @@ domains: [
 | **E** | slice-36/38 键迁移、slice-39、baselines、文档/doc-sync、全序权威轮 | baselines full 全绿、全序权威轮、本机 turbo |
 
 每片完成即按 dev-process 提交/推送；E 片前不得把 xlch 打开。
+
+## 16. 实现与验证记录（2026-12-05）
+
+- **实现完成**：A1–A3 / B1–B5 / C1–C2 / D1–D2 / E1–E3（代码提交范围 `864c6b2f..76747847`，
+  E3 为文档提交；交接见 `docs/superpowers/plans/2026-12-05-mahjong-variant-config-handoff.md`）。
+- **定向轮（真栈 CI）**：run **`47498414767`**（ref `dev`，
+  `only=slice-39-mahjong-parallel-config,slice-36-mahjong,slice-38-mahjong-xlch`）：
+  slice-39 = **218** 断言（261.4s）、slice-36 = **78**、slice-38 = **190**；三片 exit 0、零跳过。
+  基线回填 `full`：slice-39 = 218、slice-36 = 78、slice-38 = 181（实测 190）；
+  `check-baselines --self-test` 4/4。
+- **本机门禁**：各包最后一次改动提交点的全量 test / lint / build 全绿（数字见交接 §7）；
+  `verify:admin` 741 checks、`verify:admin-mahjong-rules` 123 ✓、tabs probe 全绿。
+- **最终全序权威轮待 E4**：本机 `turbo run test lint --force --concurrency=1` 与全序
+  `conformance.yml` 尚未跑；E4 需复核其余 41 片（全序共 44 片）在新迁移（旧 12 键删除）下的
+  表现并回填最终读数。
+- **已知缺陷指针**：`sbr_gold_off` retryable 导致的无限重试提示 / 孤儿 waiting 房是既有产品缺陷，
+  slice-39 按真实契约断言并主动清票；修法（`fatal:true` 或按票累计尝试次数）待产品裁决。
+  见 `docs/superpowers/plans/deviation-ledger.md` 的「麻将两变体完整平行配置片（2026-12-05）」。

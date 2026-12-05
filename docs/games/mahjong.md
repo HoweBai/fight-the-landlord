@@ -140,7 +140,38 @@
 - 超时/托管/机器人共用 `decideMahjongAutoAction`。
 - 血流成河：已胡者的自动决策 = **打刚摸的那张牌**；其 claim 自动决策 = 胡/过（见 §3A）。
 
-## 8. 配置键（`game.mahjong.rules`）
+## 8. 配置键（两变体完整平行）
+
+麻将配置域是**完整平行**的两套：全平台配置键共 **125** 个，其中麻将域 23 键 = 域总闸
+`game.mahjong.enabled`（两变体共用）+ 每变体 11 键 × 2（`<v>` = `xzdd` 血战到底 /
+`xlch` 血流成河）。旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `game.mahjong.enabled` | `false` | 域总闸（两变体共用）：关 ⇒ 两变体一起关；新入口 12012、存量票暂停保留、在途局打完 |
+
+每变体 11 键（`<v>` = `xzdd` / `xlch`，两套独立读写）：
+
+| 键 | xzdd 默认 | xlch 默认 | 说明 |
+|---|---|---|---|
+| `game.mahjong.<v>.enabled` | `true` | `false` | 变体开关（xzdd 缺键默认开、xlch 缺键默认关；存在非法值 ⇒ false） |
+| `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | 免费场 |
+| `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | 金币场 |
+| `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | 好友房 |
+| `game.mahjong.<v>.freeBotFillEnabled` | `false` | `false` | 免费场机器人补位 |
+| `game.mahjong.<v>.goldBotFillEnabled` | `false` | `false` | 金币场机器人补位 |
+| `game.mahjong.<v>.entryMultiplier` | `10` | `10` | 入场门槛倍率（金币门槛 = 底分 × 本变体倍率；xlch 缺键回落 xzdd 倍率 → 10） |
+| `game.mahjong.<v>.rakePercent` | `0` | `0` | 结算抽水百分比（0–50；缺键/越界 ⇒ 0，不回退另一变体） |
+| `game.mahjong.<v>.sbrGoldEnabled` | `false` | `false` | 金币场是否允许 SBR 预设规则 |
+| `game.mahjong.<v>.rules` | 成都默认 | 成都默认 | 变体规则对象（见下方规则字段表）；两变体各一份、可独立改 |
+| `game.levels.mahjong.<v>` | 默认四档 | 默认四档 | 该变体档位表（默认 15/80/480/1200，台费 0） |
+
+**变体不在 `game.mahjong.<v>.rules` 内**：变体由房间/匹配维度决定（`RoomInfo.variant`、队列键、
+会话 `session.variant`）；开关/场次/补位/倍率/抽水/SBR/档位/规则全部按变体键取，
+`rules` 里没有 `variant` 字段。
+
+**规则字段**（`game.mahjong.<v>.rules`，两变体各一份；每份可选 `chengdu` / `sbr` 预设，
+表中两列为预设默认值）：
 
 | 键 | chengdu | sbr |
 |---|---|---|
@@ -164,10 +195,10 @@
 | `exchangeWindowMs` | 15000 | 15000 |
 | `lackWindowMs` | 15000 | 15000 |
 
-**后台编辑**：配置中心 → 玩法 → 四川麻将 → 「玩法规则」页签提供分组表单
-（计分 / 命名番表 / 加法番表 / 可选番 / 换牌与流程 / 杠与转账 / 花猪与查叫 / 决策时长），
-不再直接编辑 JSON。保存只写入表单里显示的字段、**不改变 `preset`**；整口径切换用
-「按预设重置全部规则」（服务端按所选预设补默认值）。番表项清空 = 关闭该番（写 0）——
+**后台编辑**：配置中心 → 玩法 → 四川麻将（组头 = 域总闸）→「血战到底」/「血流成河」子节点；
+每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
+`game.mahjong.<v>.rules`，变体开关在变体域头。保存只写入表单里显示的字段、**不改变 `preset`**；
+整口径切换用「按预设重置全部规则」（服务端按所选预设补默认值）。番表项清空 = 关闭该番（写 0）——
 服务端对缺键会按预设默认合并，所以「删键」并不能关闭番项。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
@@ -176,20 +207,16 @@
 `passHuMode`：代码当前把「过胡」记录保持到本局结束（`passedHu` 只入不出），即同一张牌一旦过胡本局不能再胡；
 §3 写的「自己摸牌前不能再胡同一张」未在代码中实现。该差异另立片对账，配置说明按代码实际行为标注。
 
-闸键：`game.mahjong.enabled` / `freeRoomEnabled` / `goldRoomEnabled` / `friendRoomEnabled` /
-`freeBotFillEnabled` / `goldBotFillEnabled` / `entryMultiplier` / `rakePercent` /
-`sbrGoldEnabled` / `rules` / `game.levels.mahjong`。
+**变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
+变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
+（指标 reason `xlch_off` / `xzdd_off`）。关一个变体不影响另一个变体。
 
-**血流成河变体键**（变体由房间/匹配维度决定，**不在 `game.mahjong.rules` 内**；上表规则键不变）：
-
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `game.mahjong.xlchEnabled` | `false` | 变体总闸；关闭时 xlch 匹配/建房/入座一律拒绝（12012） |
-| `game.mahjong.xlchEntryMultiplier` | `10` | 金币场入场门槛倍率（默认与 `entryMultiplier` 的 10 一致，可调高；入场门槛/机器人水位/客户端门槛三处共用） |
+**非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 
 ## 8.1 客户端玩法介绍
 
-- 大厅麻将规则弹层在打开时请求 `GET /api/config`，读取 `games.mahjong.mahjongRules`。
+- 大厅麻将规则弹层在打开时请求 `GET /api/config`，读取 `games.mahjong.variants.<v>.mahjongRules`
+  （变体级；旧服务端回落顶层 `games.mahjong.mahjongRules`，顶层 = 血战镜像）。
 - 该字段是客户端白名单视图；从未取到 / 坏值 / 旧服务端 ⇒ 回退静态默认文案；已取到后字段消失 ⇒ 保留上次视图（store preserve semantics）。
 - 点开介绍只刷新规则视图，不改变玩家选中的玩法/场次。
 - 打开介绍时不会实时推送；后台改动在下一次点开时生效。

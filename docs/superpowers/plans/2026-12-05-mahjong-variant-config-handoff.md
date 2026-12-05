@@ -1,0 +1,166 @@
+# 四川麻将两变体完整平行配置：交接（2026-12-05）
+
+> 设计：`docs/superpowers/specs/2026-12-05-mahjong-variant-config-design.md`
+> 计划：`docs/superpowers/plans/2026-12-05-mahjong-variant-config.md`
+> 规则真源：`docs/games/mahjong.md` §8
+> 实现范围：`864c6b2f..76747847`（24 个提交，A1–E2；E3 为本文档提交）
+
+## 状态
+
+- **A1–A3 / B1–B5 / C1–C2 / D1–D2 / E1–E3 完成**；E4（本机全量 + 全序权威轮）待执行。
+- 分支 `dev`；自动化定向轮 run `47498414767` 三片全绿（slice-36 / slice-38 / slice-39）。
+- **xlch 保持暗上线**：`game.mahjong.xlch.enabled=false`（迁移强制），等新 H5/APK 全量后由用户「开」。
+- 未部署测试服、未推 master、未打 tag。
+
+## 1. 已实现（按层）
+
+| 层 | 内容 |
+|---|---|
+| 键面 protocol | `CONFIG_KEYS` 115→125：删旧 12 键，保留 `game.mahjong.enabled`，新增两变体 22 键；严格布尔/倍率/抽水/档位/规则解析 |
+| config-service | 迁移 `1799000000000`；client-config 对称 `variants` + 顶层血战镜像；精确夹具 125 |
+| room-service | config-cache 变体 getter；变体开关六点执法；匹配/建房/入座/好友房/开局/结算/机器人全链按 variant；指标 reason `xlch_off` / `xzdd_off` |
+| game-service | 变体 rules 快照回归锁（生产代码零改动） |
+| client | store `activeVariantConfig` / `variantPlayable` / `activeHasSessions` / `mahjongRulesByVariant`；大厅两卡门控、玩法页按变体、半成品 variants fail-safe |
+| admin | 「四川麻将」组头总闸 + 血战/血流两个变体域（各三页签）；两套规则表单 `rulesKey`；计数/探针 |
+| conformance | slice-36/38 键迁移；新 slice-39（spec §9.1 的 11 场景 + 真栈迁移升级夹具）；baselines 回填 |
+| 文档 | `docs/games/mahjong.md` §8 新键面 + doc-sync 同步；本交接；偏差台账；spec 验证记录 |
+
+## 2. 配置键面
+
+- **总数 125**（admin 精确键集）；麻将域 23 键 = 域总闸 1 + 每变体 11 × 2。
+- 域总闸：`game.mahjong.enabled`（两变体共用；缺键/非法 false）。
+- 每变体 `<v>` ∈ `{xzdd, xlch}`：
+  `game.mahjong.<v>.{enabled, freeRoomEnabled, goldRoomEnabled, friendRoomEnabled,
+  freeBotFillEnabled, goldBotFillEnabled, entryMultiplier, rakePercent, sbrGoldEnabled, rules}`
+  + `game.levels.mahjong.<v>`。
+- 默认：`xzdd.enabled=true` / `xlch.enabled=false`；场次/补位默认 false；倍率 10；抽水 0；
+  SBR false；rules = 成都默认；档位 = 默认四档（15/80/480/1200，台费 0）。
+- **变体不在 `rules` 内**（`MahjongRulesConfig` 不新增 `variant`）；变体由房间/匹配维度
+  （`RoomInfo.variant`、队列键、`session.variant`）决定。
+- 旧 12 键（9 个共用字段 + `xlchEnabled` / `xlchEntryMultiplier` + `game.levels.mahjong`）
+  迁移后删除；非麻将键面/读取路径不变。
+- `/api/config` 顶层仍 23 键；`games.mahjong.variants = { xzdd, xlch }` 对称 7 字段；
+  顶层 `games.mahjong.*` 镜像 xzdd。
+
+## 3. 迁移 `1799000000000-MahjongVariantConfigSplit`
+
+**up（4 条查询）**：
+
+1. 读旧 12 键（value/version）；
+2. 读全表 `MAX(version)`（至少 1）；
+3. 一条多值 `INSERT IGNORE` 写 22 新键：两变体复制旧共用值；`xzdd.enabled=true`、
+   `xlch.enabled=false`（**强制暗上线，不继承旧 `xlchEnabled`**）；
+   `xlch.entryMultiplier = 旧 xlchEntryMultiplier ?? 旧共用倍率 ?? 10`；
+   新键 version = max(globalMax, 源行 version)；
+4. `DELETE` 旧 12 键（保留域总闸 `game.mahjong.enabled`）。
+
+**down（4 条查询）**：
+
+1. 读 22 新键；
+2. 读全表 `MAX(version)`；
+3. 一条 `INSERT ... ON DUPLICATE KEY UPDATE` 回填旧 12 键：9 个共用字段与 `game.levels.mahjong`
+   取 `xzdd.*`；`game.mahjong.xlchEnabled` 取 `xlch.enabled`、`game.mahjong.xlchEntryMultiplier`
+   取 `xlch.entryMultiplier`；version = globalMax+1；
+4. `DELETE` 22 新键。
+
+- 写法照 `1796600000000-SplitGameConfig`：`normalizeDbJson`（mysql2 的 JSON 字符串形态）、
+  `INSERT IGNORE` 幂等（不覆盖运营已写入的新键）、不 publish `config:changed`
+  （发布流程重启/排空缓存）。
+- down 不保证两变体已分叉后的历史值可恢复（用户裁决不做生产回滚兼容；down 保留供本机/测试服）。
+- 真栈升级夹具（slice-39 ⑩）：seed 旧键非默认值（rules 以 JSON **字符串**形态入库）→
+  删 22 新键与 `migrations_config` 对应行 → 重启 config-service → 逐值/version 断言 →
+  反向 SQL down → 整表 `mysqldump` 恢复并逐键自证。
+
+## 4. 后台 IA
+
+- 配置中心 → 玩法 →「四川麻将」组头：域总闸 `game.mahjong.enabled`（`groupHeaderKeys`）。
+- 两个变体子节点：`mahjong-xzdd`（血战到底）/ `mahjong-xlch`（血流成河），各 3 页签：
+  - **玩法规则**：`game.levels.mahjong.<v>` + `game.mahjong.<v>.rules`
+    （规则表单 `buildMahjongRulesEditor(body, ctx, rulesKey)`，卡内 PUT 全部用显式 `rulesKey`）；
+  - **场次开关**：free / gold / friend / freeBotFill / goldBotFill（5 键）；
+  - **金币场经济**：entryMultiplier / rakePercent / sbrGoldEnabled（3 键）。
+- 导航叶 `nav-cfg-mahjong-xzdd-btn` / `nav-cfg-mahjong-xlch-btn`；组标题行显示总闸状态；
+  旧单麻将叶删除；计数/搜索/未分组/最后玩法提示按新键面。
+- 门禁：`verify-admin-static` **741 checks**；`admin-mahjong-rules-form-probe` **123 ✓**
+  （两变体 `lastPut.key` + 另一变体快照不变的负对照）；`admin-config-tabs-probe` 全绿。
+
+## 5. 客户端与旧客户端镜像
+
+- 新客户端：麻将读 `games.mahjong.variants[activeVariant]`；
+  `variantPlayable = enabled ∧ 至少一个场次`；`activeLevels` / `activeFreeRoomEnabled` /
+  `activeGoldRoomEnabled` / `activeFriendRoomEnabled` / `activeEntryMultiplier` /
+  `goldThreshold` / `selectedLevelName` 全部从 active variant 派生；
+  `activeHasSessions` 是玩法页「开始游戏」的唯一门控。
+- 规则视图：`mahjongRulesByVariant`；`refreshMahjongRules(variant)` 的 in-flight 以 variant 为键。
+- 旧客户端：顶层 `games.mahjong.*` = xzdd 镜像（`enabled = 总闸 && xzdd.enabled`），只能进血战。
+- **xlch 必须保持 false 直到新 H5/APK 全量**：旧 H5 看不到 xlch 卡，不会用血战档位误入血流。
+- 新客户端连旧服务端：无 `variants.xzdd` ⇒ 逐字段回落顶层；无/半成品 `variants.xlch`
+  ⇒ 不可玩、不渲染空卡。
+
+## 6. 发布顺序
+
+1. 服务端镜像（config-service / room-service / game-service / currency / gateway）+ 迁移 `1799000000000`。
+2. **重启/排空配置缓存**（config-service 启动跑迁移；room-service 60s 安全网；建议全量重启）。
+3. 冒烟：`GET /api/admin/config` 125 键；`GET /api/config` 23 顶层键 + 两变体 `variants` +
+   顶层血战镜像（无 `game.mahjong.*` 内部键泄漏）；xzdd 开局；xlch 卡隐藏 / 12012。
+4. 新 H5 全量（旧 H5 走血战镜像）。
+5. 新 APK 全量。
+6. `xlch.enabled` **保持 false**；开闸另按既有流程等用户明确「开」。
+7. 回滚：当前未正式部署，用户裁决不考虑生产回滚；down 迁移保留供本机/测试服使用。
+
+## 7. 测试证据
+
+### 定向轮（真栈 CI）
+
+- run **`47498414767`**（`workflow_dispatch`，ref `dev`，head `95cc68f9`，
+  `only=slice-39-mahjong-parallel-config,slice-36-mahjong,slice-38-mahjong-xlch`）：
+  **slice-36 = 78**（14.7s）、**slice-38 = 190**（112.3s）、**slice-39 = 218**（261.4s），
+  三片 exit 0、零跳过。
+- 基线（只上调）：`full["slice-36-mahjong"]=78`、`full["slice-38-mahjong-xlch"]=181`（实测 190）、
+  `full["slice-39-mahjong-parallel-config"]=218`；`check-baselines --self-test` 4/4。
+- 前序定向轮 `47492670433`（E1）：slice-36 78 / slice-38 181。
+
+### 本机门禁（各包最后一次改动提交点）
+
+| 包 | 读数 |
+|---|---|
+| protocol | 382 tests；lint 0 |
+| config-service | 505 tests（27 文件）；lint / build 0 |
+| room-service | 1177 tests（67 文件）；lint（tsc ×2）/ build 0 |
+| game-service | 302 tests；lint 0 |
+| client | 2138 passed + 2 skipped；vue-tsc 0；build:h5 0 |
+| admin | verify-admin 741 checks；verify-admin-mahjong-rules 123 ✓；tabs probe 全绿 |
+| conformance | 54 tests；build / lint 0；`run --list` 含 slice-39 |
+| shared（E3） | `pnpm -C packages/shared test` / `run lint` 见 E3 报告 |
+
+- **本机全量 `turbo run test lint --force --concurrency=1` 与全序权威轮尚未跑**（E4）。
+
+## 8. 已知问题 / 未闭合项
+
+1. **既有产品缺陷（slice-39 暴露，未在本片修）**：`sbr_gold_off` 是 retryable，而匹配扫描器在
+   claim TTL 后把票据重新成组 ⇒ 每 30s 一条 10007「重试中」提示 + 孤儿 waiting 房；配置长期不可
+   开局时会无限循环。E2 按真实契约断言并主动清票；修法（`fatal:true` 取消，或按票累计尝试次数）
+   是产品裁决。见偏差台账「麻将两变体完整平行配置片（2026-12-05）」。
+2. **xlch 暗上线**：`game.mahjong.xlch.enabled=false`；旧客户端顶层只有 xzdd 镜像，xlch 卡不渲染；
+   开闸必须等新 H5/APK 全量。
+3. **xlch 缺 `rakePercent` 默认 0**（不回退 xzdd）；迁移复制两套 rake 键，开闸前两键都在位。
+4. **新指标序列** `game_start_failures_total{reason="xzdd_off"}`：外部面板按 reason 枚举展示时
+   需加一档（`xlch_off` 序列不变）。
+5. **迁移夹具兜底**只恢复 `platform_config`（整表 dump），不恢复 `migrations_config`；当前安全，
+   因为 up 是 `INSERT IGNORE` 幂等，且恢复后的键面即新键面，重跑迁移是空操作。
+6. **测试基建副作用（不还原）**：slice-39 金币局注入约 80 万、robot-pool 注资约 20 万；
+   属测试基建，不影响后续夹具。
+7. 客户端 `repairSelectedBaseScore` 配置到达后自动预选第一档（既有行为，未改）；
+   手输另一变体房号由服务端 12012 权威拒绝（好友房列表按 active variant 过滤）。
+8. slice-39 的「同型结算不同」以 xlch `fanBase=0` 为结构性判别基线（E2 已登记口径）；
+   金币局含概率性重开（最多 4 次，全零胡 = 硬失败，不跳过）。
+
+## 9. 最终权威轮（E4 待办）
+
+- [ ] 本机全量：`pnpm exec turbo run test lint --force --concurrency=1`、`pnpm verify:admin`、
+      `pnpm verify:admin-mahjong-rules`、`pnpm -C apps/client run build:h5`、
+      `node scripts/check-baselines.mjs --self-test`。
+- [ ] 推 dev 后跑全序 `conformance.yml` 权威轮；复核 slice-36/38/39 ≥ 78/181/218，
+      其余 41 片（全序共 44 片）在新迁移（旧 12 键删除）下不受影响。
+- [ ] 若有测试服部署授权：部署后重启/排空缓存并做 §6.3 冒烟；**不得打开 xlch**。
+- [ ] 回填最终读数到本文件与 spec §16。
