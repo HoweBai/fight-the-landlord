@@ -1710,47 +1710,6 @@ async function phaseSessionsBotFillFriendRooms(
   const outsiderX = await registerUser(242);
   const outsiderZ = await registerUser(243);
 
-  // ── 好友房建房（两变体）──────────────────────────────────────────────
-  // 建房循环兼作 room-service 配置快照生效探针（PUT 后缓存可能滞后数秒）。
-  const createFriendRoom = async (
-    token: string,
-    variant: 'xzdd' | 'xlch',
-    what: string,
-  ): Promise<{ code: string; variant?: string }> => {
-    const deadline = Date.now() + 45_000;
-    for (;;) {
-      const res = await postJson<{ code: string; variant?: string }>(
-        '/api/rooms',
-        { mode: 'practice', gameType: 'mahjong', playerCount: 4, variant },
-        token,
-      );
-      if (res.body?.code === ErrCode.OK && typeof res.body.data?.code === 'string') {
-        return res.body.data;
-      }
-      if (Date.now() >= deadline) {
-        throw new ConformanceError(
-          `${what}：45s 内建不出好友房（配置缓存未生效？最后一次 HTTP ${res.status} ${JSON.stringify(res.body)}）`,
-        );
-      }
-      await sleep(1_000);
-    }
-  };
-  const xzddCreated = await createFriendRoom(hostZ.accessToken, 'xzdd', '④ xzdd 好友房');
-  checks.eq(xzddCreated.variant, 'xzdd', '④ xzdd 好友房 RoomInfo.variant=xzdd');
-  const xzddRoomCode = xzddCreated.code;
-  const xlchCreated = await createFriendRoom(hostX.accessToken, 'xlch', '④ xlch 好友房');
-  checks.eq(xlchCreated.variant, 'xlch', '④ xlch 好友房 RoomInfo.variant=xlch');
-  const xlchRoomCode = xlchCreated.code;
-  checks.ok('④ 两变体好友房均可建房（好友房开关开）');
-
-  // 入座正路（两开关都开）：xlch 房 REST join 成功（REST 路径不做 WS 变体相等校验）。
-  const joinX = await postJson(
-    `/api/rooms/${xlchRoomCode}/join`,
-    { gameType: 'mahjong', variant: 'xlch' },
-    outsiderX.accessToken,
-  );
-  checks.eq(joinX.body?.code, ErrCode.OK, '④ 开关开：xlch 好友房 REST 入座成功');
-
   // ── 免费场开关：xzdd 免费关 ⇒ 12010；xlch 免费开 ⇒ 可入队 ─────────────
   const freeProbe = await registerUser(244);
   const freeClient = await HarnessClient.connect('S39FREE', freeProbe);
@@ -1771,6 +1730,48 @@ async function phaseSessionsBotFillFriendRooms(
     );
     checks.ok('④ xlch 免费开：新 xlch 随机匹配可入队');
     checks.eq((await freeClient.send('room.unmatch', {})).code, ErrCode.OK, '④ xlch 免费探针退队');
+
+    // ── 好友房建房（两变体）────────────────────────────────────────────
+    // ⚠️ 建房放在这里（免费场检查之后、好友房关闸之前）：手动房 20–30s 后补位自走 ⇒
+    // 房间寿命越短，「入座正路」越不受 AUTO_START 竞态影响。
+    const createFriendRoom = async (
+      token: string,
+      variant: 'xzdd' | 'xlch',
+      what: string,
+    ): Promise<{ code: string; variant?: string }> => {
+      const deadline = Date.now() + 45_000;
+      for (;;) {
+        const res = await postJson<{ code: string; variant?: string }>(
+          '/api/rooms',
+          { mode: 'practice', gameType: 'mahjong', playerCount: 4, variant },
+          token,
+        );
+        if (res.body?.code === ErrCode.OK && typeof res.body.data?.code === 'string') {
+          return res.body.data;
+        }
+        if (Date.now() >= deadline) {
+          throw new ConformanceError(
+            `${what}：45s 内建不出好友房（配置缓存未生效？最后一次 HTTP ${res.status} ${JSON.stringify(res.body)}）`,
+          );
+        }
+        await sleep(1_000);
+      }
+    };
+    const xzddCreated = await createFriendRoom(hostZ.accessToken, 'xzdd', '④ xzdd 好友房');
+    checks.eq(xzddCreated.variant, 'xzdd', '④ xzdd 好友房 RoomInfo.variant=xzdd');
+    const xzddRoomCode = xzddCreated.code;
+    const xlchCreated = await createFriendRoom(hostX.accessToken, 'xlch', '④ xlch 好友房');
+    checks.eq(xlchCreated.variant, 'xlch', '④ xlch 好友房 RoomInfo.variant=xlch');
+    const xlchRoomCode = xlchCreated.code;
+    checks.ok('④ 两变体好友房均可建房（好友房开关开）');
+
+    // 入座正路（两开关都开）：xlch 房 REST join 成功（REST 路径不做 WS 变体相等校验）。
+    const joinX = await postJson(
+      `/api/rooms/${xlchRoomCode}/join`,
+      { gameType: 'mahjong', variant: 'xlch' },
+      outsiderX.accessToken,
+    );
+    checks.eq(joinX.body?.code, ErrCode.OK, '④ 开关开：xlch 好友房 REST 入座成功');
 
     // ── 好友房开关独立：xzdd 关 ⇒ 建房 12006 / 入座 12006；xlch 不受影响 ──
     await putConfigOrThrow(admin, 'game.mahjong.xzdd.friendRoomEnabled', false);
