@@ -20,6 +20,9 @@
 - 受影响包验证命令：`pnpm -C packages/<pkg> test`、`run lint`、`run build`；
   client 另有 `pnpm -C apps/client run build:h5`；admin 用 `pnpm verify:admin` 与
   `pnpm verify:admin-mahjong-rules`。
+- **下游包测试/构建前先 build 上游**：`pnpm -C packages/protocol run build`
+  （config-service/room-service/game-service 的 test 读 `packages/protocol/dist`；
+  不 build 会读到旧 115 键而假红/假绿）。
 - 全量：`pnpm exec turbo run test lint --force --concurrency=1`。
 - 本机无 Docker：真栈 conformance 通过 GitHub Actions 定向/权威轮执行。
 
