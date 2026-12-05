@@ -2828,13 +2828,18 @@ function buildSimpleRow(key) {
 }
 
 /**
- * 四川麻将规则表单（2026-10-29）：描述表驱动；整对象原子保存。
+ * 四川麻将规则表单（2026-10-29；2026-12-05 两变体平行化）：描述表驱动；整对象原子保存。
+ * rulesKey 是**显式**参数（game.mahjong.xzdd.rules / game.mahjong.xlch.rules）：
+ * 主保存走 buildStructCard 的 saveRow(key)，预设重置/默认补齐/移除未知字段三处
+ * PUT 必须写本变体键，不得硬编码任何共用键字面量。
  * 与其它结构化卡共用行内协议：ctx.bind(read, reset)；read 抛错 ⇒ saveRow 行内拦截。
  * 番表语义（D9）：快照中存在的番键清空 ⇒ 写 0；不存在的番键清空 ⇒ 省略。
  * 保存永不改写 preset（D3）：preset/rulesVersion 直接取快照值。
  */
-function buildMahjongRulesEditor(body, ctx) {
+function buildMahjongRulesEditor(body, ctx, rulesKey) {
   const snap = ctx.snap && typeof ctx.snap === 'object' ? ctx.snap : {};
+  /** 本变体金币场 SBR 开关键（仅提示文案）：…rules → …sbrGoldEnabled。 */
+  const sbrGoldKey = rulesKey.replace(/\.rules$/, '.sbrGoldEnabled');
   const tableNames = new Set(Object.keys(MAHJONG_RULES_FORM.tables));
   const knownPaths = new Set();
   for (const g of MAHJONG_RULES_FORM.groups) {
@@ -3041,13 +3046,13 @@ function buildMahjongRulesEditor(body, ctx) {
       const targetLabel = MAHJONG_PRESET_LABELS[target] ?? target;
       if (
         !confirm(
-          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需所选变体的 game.mahjong.<变体>.sbrGoldEnabled=开）`,
+          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需 ${sbrGoldKey}=开）`,
         )
       ) {
         return;
       }
       resetBtn.disabled = true;
-      const res = await putConfigKey('game.mahjong.rules', {
+      const res = await putConfigKey(rulesKey, {
         preset: target,
         rulesVersion: snap.rulesVersion ?? 1,
       });
@@ -3072,7 +3077,7 @@ function buildMahjongRulesEditor(body, ctx) {
       const fill = btn('按服务端默认补齐', 'btn');
       fill.addEventListener('click', async () => {
         fill.disabled = true;
-        const res = await putConfigKey('game.mahjong.rules', snap);
+        const res = await putConfigKey(rulesKey, snap);
         fill.disabled = false;
         if (res.ok) await loadAll();
       });
@@ -3096,7 +3101,7 @@ function buildMahjongRulesEditor(body, ctx) {
           return;
         }
         drop.disabled = true;
-        const res = await putConfigKey('game.mahjong.rules', value);
+        const res = await putConfigKey(rulesKey, value);
         drop.disabled = false;
         if (res.ok) await loadAll();
         else removeUnknown = false;
@@ -3241,7 +3246,7 @@ function buildStructCard(key) {
   else if (key === 'game.doudizhu.robot.skillDistribution') buildDistributionEditor(body, ctx);
   else if (key === 'game.doudizhu.robot.modelBySkill') buildModelEditor(body, ctx);
   else if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
-    buildMahjongRulesEditor(body, ctx);
+    buildMahjongRulesEditor(body, ctx, key);
   }
 
   revertBtn.addEventListener('click', () => {

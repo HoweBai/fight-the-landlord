@@ -1259,6 +1259,25 @@ ok(
 );
 ok(!app.includes("'game.mahjong.rules': { label:"), '旧麻将规则标题已移除');
 ok(!app.includes('game.mahjong.sbrGoldEnabled'), '预设重置文案不再引用旧共用 SBR 键');
+// D2：规则表单按显式 rulesKey 参数化（保存/重置/补齐/移除未知都不得硬编码旧共用键）。
+ok(
+  app.includes('function buildMahjongRulesEditor(body, ctx, rulesKey)'),
+  '规则编辑器按 rulesKey 参数化',
+);
+ok(
+  app.includes('buildMahjongRulesEditor(body, ctx, key)'),
+  '规则编辑器 dispatch 传入当前卡片的显式键',
+);
+ok(!app.includes("putConfigKey('game.mahjong.rules'"), '规则表单 PUT 不再硬编码旧共用键');
+ok(
+  (app.match(/putConfigKey\(rulesKey/g) ?? []).length === 3,
+  '预设重置/默认补齐/移除未知三处 PUT 均使用 rulesKey',
+);
+ok(
+  app.includes("rulesKey.replace(/\\.rules$/, '.sbrGoldEnabled')"),
+  '预设重置文案按本变体规则键派生 SBR 键',
+);
+ok(!app.includes('game.mahjong.<变体>.sbrGoldEnabled'), '预设重置文案不再使用变体占位名');
 ok(app.includes('按预设重置全部规则'), '预设重置按钮文案');
 ok(app.includes('移除这些未知字段并保存'), '未知字段自救按钮文案');
 ok(app.includes('按服务端默认补齐'), '缺字段补齐按钮文案');

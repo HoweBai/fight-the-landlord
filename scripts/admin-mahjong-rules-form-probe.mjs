@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * 四川麻将规则表单探针（2026-10-29）。
+ * 四川麻将规则表单探针（2026-10-29；2026-12-05 两变体平行化）。
  * jsdom 加载真实 admin/index.html + app.js，桩 fetch/sessionStorage/confirm；
  * fetch 是**有状态**的：PUT 把**原始值**写回内存快照（版本另存），GET 返回最新值——
  * 否则验证不了保存后的重渲染，且双重包裹会让表单塌缩。
+ * 两变体（xzdd 血战到底 / xlch 血流成河）每组用例各跑一遍：每次 PUT 断言
+ * state.lastPut.key 命中**本变体**规则键，负对照断言从不写另一变体键。
  * 运行：node scripts/admin-mahjong-rules-form-probe.mjs（仓库根）。
  */
 import { deepStrictEqual } from 'node:assert';
@@ -16,6 +18,10 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const ROOT = process.cwd();
 const html = readFileSync(`${ROOT}/admin/index.html`, 'utf8');
 const appJs = readFileSync(`${ROOT}/admin/app.js`, 'utf8');
+
+const VARIANTS = ['xzdd', 'xlch'];
+const rulesKeyOf = (variant) => `game.mahjong.${variant}.rules`;
+const sibOf = (variant) => (variant === 'xzdd' ? 'xlch' : 'xzdd');
 
 const failures = [];
 const unhandled = [];
@@ -124,17 +130,21 @@ const SBR_RULES = {
   lackWindowMs: 15000,
 };
 
-function baseSnapshot(rules) {
+function baseSnapshot(xzddRules, xlchRules) {
   return {
     'game.doudizhu.enabled': true,
     'game.paodekuai.enabled': false,
     'game.mahjong.enabled': true,
-    'game.levels.mahjong': [
-      { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
-      { name: '标准场', baseScore: 80, entryFeePercent: 0 },
-    ],
-    'game.mahjong.rules': rules,
+    'game.levels.mahjong.xzdd': [{ name: '血战休闲', baseScore: 15, entryFeePercent: 0 }],
+    'game.levels.mahjong.xlch': [{ name: '血流休闲', baseScore: 15, entryFeePercent: 0 }],
+    'game.mahjong.xzdd.rules': xzddRules,
+    'game.mahjong.xlch.rules': xlchRules,
   };
+}
+
+/** 被测变体持有 rules，另一变体保持 chengdu 基线（互不串写的参照物）。 */
+function snapshotFor(variant, rules) {
+  return variant === 'xzdd' ? baseSnapshot(rules, RULES) : baseSnapshot(RULES, rules);
 }
 
 function makeDom(snapshot) {
@@ -178,21 +188,21 @@ function makeDom(snapshot) {
   return { window, state, errors };
 }
 
-async function openMahjong(dom) {
-  await waitFor(() => $(dom.window, 'nav-cfg-mahjong-btn'));
+async function openVariant(dom, variant) {
+  await waitFor(() => $(dom.window, `nav-cfg-mahjong-${variant}-btn`));
   // 等 boot 的异步 loadAll 落定再点叶：快照为空时点叶会被 normalizeCfgDomain
   // 回退到第一个有键域（ddz），规则卡就渲染不出来（与表单实现无关的启动竞态）。
   await waitFor(() => q(dom.window, '#settings-rows [data-key]'));
-  clickEl(dom.window, $(dom.window, 'nav-cfg-mahjong-btn'));
-  await waitFor(() => q(dom.window, '[data-key="game.mahjong.rules"]'));
+  clickEl(dom.window, $(dom.window, `nav-cfg-mahjong-${variant}-btn`));
+  await waitFor(() => q(dom.window, `[data-key="${rulesKeyOf(variant)}"]`));
 }
-const cardOf = (w) => q(w, '[data-key="game.mahjong.rules"]');
-const fieldOf = (w, p) => cardOf(w)?.querySelector(`[data-field="${p}"]`);
-const saveBtnOf = (w) => cardOf(w)?.querySelector('.struct-foot .btn.primary');
-const footStateOf = (w) => cardOf(w)?.querySelector('.row-state');
+const cardOf = (w, rulesKey) => q(w, `[data-key="${rulesKey}"]`);
+const fieldOf = (w, rulesKey, p) => cardOf(w, rulesKey)?.querySelector(`[data-field="${p}"]`);
+const saveBtnOf = (w, rulesKey) => cardOf(w, rulesKey)?.querySelector('.struct-foot .btn.primary');
+const footStateOf = (w, rulesKey) => cardOf(w, rulesKey)?.querySelector('.row-state');
 /** 保存成功的判据：版本徽标变成 v<N>（loadAll 重渲染落定）。 */
-const waitVersion = (w, v) =>
-  waitFor(() => cardOf(w)?.querySelector('.struct-ver')?.textContent === `v${v}`);
+const waitVersion = (w, rulesKey, v) =>
+  waitFor(() => cardOf(w, rulesKey)?.querySelector('.struct-ver')?.textContent === `v${v}`);
 /** 文本/数字控件听 input，select 听 change——两个事件都发。 */
 const setInput = (node, value) => {
   node.value = String(value);
@@ -200,13 +210,7 @@ const setInput = (node, value) => {
   node.dispatchEvent(new node.ownerDocument.defaultView.Event('change', { bubbles: true }));
 };
 
-/* ── 主实例：渲染 + 保存 + D9 + 越界 ─────────────────────── */
-const main = makeDom(baseSnapshot(RULES));
-await openMahjong(main);
-const w = main.window;
-
-ok(qa(w, '#settings-rows .mj-group').length === 8, `8 个分组（实测 ${qa(w, '#settings-rows .mj-group').length}）`);
-ok(qa(w, '#settings-rows .mj-field').length === 20, `20 个字段控件（实测 ${qa(w, '#settings-rows .mj-field').length}）`);
+/* MAHJONG_RULES_FORM 描述表（天然与变体无关）：番表总行数的真源。 */
 const formStart = appJs.indexOf('const MAHJONG_RULES_FORM');
 const formBrace = appJs.indexOf('{', formStart);
 let formDepth = 0;
@@ -220,188 +224,245 @@ for (let i = formBrace; i < appJs.length; i += 1) {
 }
 if (formEnd < 0) throw new Error('MAHJONG_RULES_FORM literal not found');
 const formTables = runInNewContext(`(${appJs.slice(formBrace, formEnd + 1)})`).tables;
-const fanRows = qa(w, '#settings-rows .mj-fan-row');
 const expectedFanRows = Object.values(formTables).reduce((n, t) => n + t.keys.length, 0);
-ok(fanRows.length === expectedFanRows, `番表行数 = 三表键数（实测 ${fanRows.length}/${expectedFanRows}）`);
-const noteRows = fanRows.filter((row) => row.querySelector('.mj-fan-note'));
-ok(noteRows.length === fanRows.length, `每个番行都有说明（实测 ${noteRows.length}/${fanRows.length}）`);
-const descOf = (p) => fieldOf(w, p)?.querySelector('.mj-fan-desc')?.textContent ?? '';
-const caveatOf = (p) => fieldOf(w, p)?.querySelector('.mj-fan-caveat')?.textContent ?? '';
-const adminOf = (p) => fieldOf(w, p)?.querySelector('.mj-fan-admin')?.textContent ?? '';
-ok(descOf('fanTable.pingHu').includes('任意合法胡牌型'), '平胡说明渲染');
-ok(descOf('fanTable.qingYiSe').includes('同一花色'), '清一色说明渲染');
-ok(caveatOf('fanTable.gen').includes('不计'), '根边界说明渲染');
-ok(descOf('optionalFans.perGang').includes('每个副露杠'), '每杠说明渲染');
-ok(adminOf('optionalFans.tianHu').includes('从未置位'), '天胡内部说明渲染');
-ok(fieldOf(w, 'optionalFans.tianHu')?.querySelector('.mj-fan-wired')?.textContent.includes('未接入'),
-  '天胡 wired 徽标');
-const descRows = fanRows.filter((row) => row.querySelector('.mj-fan-desc'));
-const uniqueDesc = new Set(descRows.map((row) => row.querySelector('.mj-fan-desc')?.textContent));
-ok(uniqueDesc.size === descRows.length, `说明不是同一段复制（实测 ${uniqueDesc.size}/${descRows.length}）`);
-ok(fieldOf(w, 'fanCap')?.querySelector('input')?.value === '6', 'fanCap 初值 6');
-ok(fieldOf(w, 'huazhuMode')?.querySelector('select')?.value === 'payEach', 'huazhuMode 初值 payEach');
-ok(fieldOf(w, 'fanTable.pingHu')?.querySelector('input')?.value === '1', '番表 pingHu 初值 1');
-ok(q(w, '#settings-rows .mj-fan-group')?.tagName === 'DETAILS', '番表组是折叠 details');
 
-// 保存 1：只改三处
-setInput(fieldOf(w, 'fanCap').querySelector('input'), '7');
-setInput(fieldOf(w, 'huazhuMode').querySelector('select'), 'burn48');
-setInput(fieldOf(w, 'fanTable.pingHu').querySelector('input'), '2');
-main.state.lastPut = null;
-clickEl(w, saveBtnOf(w));
-await waitVersion(w, 2);
-const expected1 = JSON.parse(JSON.stringify(RULES));
-expected1.fanCap = 7;
-expected1.huazhuMode = 'burn48';
-expected1.fanTable.pingHu = 2;
-ok(main.state.lastPut?.key === 'game.mahjong.rules', 'PUT 命中规则键');
-ok(same(main.state.lastPut?.body.value, expected1), '保存 body = 快照 + 三处改动');
-ok(main.state.lastPut?.body.value.preset === 'chengdu', '保存不改变 preset（D3）');
+/* ── 用例 1：渲染 + 保存 + D9 + 越界 + 护栏 + 页内保存不改 preset ───────── */
+async function runMainScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
+  const sibKey = rulesKeyOf(sibOf(variant));
+  const dom = makeDom(snapshotFor(variant, RULES));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  const siblingRulesBefore = JSON.parse(JSON.stringify(dom.state.snapshot[sibKey]));
 
-// D9：存在的番键清空 ⇒ 写 0
-setInput(fieldOf(w, 'fanTable.pingHu').querySelector('input'), '');
-main.state.lastPut = null;
-clickEl(w, saveBtnOf(w));
-await waitVersion(w, 3);
-ok(main.state.lastPut?.body.value.fanTable.pingHu === 0, '清空已存在的番键 ⇒ 写 0');
+  ok(
+    cardOf(w, sibKey) === null,
+    `${tag} 视图中不渲染另一变体规则卡（实测 ${cardOf(w, sibKey) === null ? '无' : '有'}）`,
+  );
+  ok(qa(w, '#settings-rows .mj-group').length === 8, `${tag} 8 个分组（实测 ${qa(w, '#settings-rows .mj-group').length}）`);
+  ok(qa(w, '#settings-rows .mj-field').length === 20, `${tag} 20 个字段控件（实测 ${qa(w, '#settings-rows .mj-field').length}）`);
+  const fanRows = qa(w, '#settings-rows .mj-fan-row');
+  ok(fanRows.length === expectedFanRows, `${tag} 番表行数 = 三表键数（实测 ${fanRows.length}/${expectedFanRows}）`);
+  const noteRows = fanRows.filter((row) => row.querySelector('.mj-fan-note'));
+  ok(noteRows.length === fanRows.length, `${tag} 每个番行都有说明（实测 ${noteRows.length}/${fanRows.length}）`);
+  const descOf = (p) => fieldOf(w, rulesKey, p)?.querySelector('.mj-fan-desc')?.textContent ?? '';
+  const caveatOf = (p) => fieldOf(w, rulesKey, p)?.querySelector('.mj-fan-caveat')?.textContent ?? '';
+  const adminOf = (p) => fieldOf(w, rulesKey, p)?.querySelector('.mj-fan-admin')?.textContent ?? '';
+  ok(descOf('fanTable.pingHu').includes('任意合法胡牌型'), `${tag} 平胡说明渲染`);
+  ok(descOf('fanTable.qingYiSe').includes('同一花色'), `${tag} 清一色说明渲染`);
+  ok(caveatOf('fanTable.gen').includes('不计'), `${tag} 根边界说明渲染`);
+  ok(descOf('optionalFans.perGang').includes('每个副露杠'), `${tag} 每杠说明渲染`);
+  ok(adminOf('optionalFans.tianHu').includes('从未置位'), `${tag} 天胡内部说明渲染`);
+  ok(fieldOf(w, rulesKey, 'optionalFans.tianHu')?.querySelector('.mj-fan-wired')?.textContent.includes('未接入'),
+    `${tag} 天胡 wired 徽标`);
+  const descRows = fanRows.filter((row) => row.querySelector('.mj-fan-desc'));
+  const uniqueDesc = new Set(descRows.map((row) => row.querySelector('.mj-fan-desc')?.textContent));
+  ok(uniqueDesc.size === descRows.length, `${tag} 说明不是同一段复制（实测 ${uniqueDesc.size}/${descRows.length}）`);
+  ok(fieldOf(w, rulesKey, 'fanCap')?.querySelector('input')?.value === '6', `${tag} fanCap 初值 6`);
+  ok(fieldOf(w, rulesKey, 'huazhuMode')?.querySelector('select')?.value === 'payEach', `${tag} huazhuMode 初值 payEach`);
+  ok(fieldOf(w, rulesKey, 'fanTable.pingHu')?.querySelector('input')?.value === '1', `${tag} 番表 pingHu 初值 1`);
+  ok(q(w, '#settings-rows .mj-fan-group')?.tagName === 'DETAILS', `${tag} 番表组是折叠 details`);
 
-// 越界 ⇒ 行内红字、不发请求（v3 已落定，无在途重渲染）
-setInput(fieldOf(w, 'fanCap').querySelector('input'), '9');
-main.state.lastPut = null;
-clickEl(w, saveBtnOf(w));
-await sleep(50);
-ok(main.state.lastPut === null, '越界不发请求');
-ok(footStateOf(w)?.textContent.includes('封顶番数'), '越界错误写到卡片状态行');
-ok(fieldOf(w, 'fanCap').querySelector('.mj-field-err')?.textContent.includes('须为'), '字段行内红字');
-setInput(fieldOf(w, 'fanCap').querySelector('input'), '6');
+  // 保存 1：只改三处
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '7');
+  setInput(fieldOf(w, rulesKey, 'huazhuMode').querySelector('select'), 'burn48');
+  setInput(fieldOf(w, rulesKey, 'fanTable.pingHu').querySelector('input'), '2');
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitVersion(w, rulesKey, 2);
+  const expected1 = JSON.parse(JSON.stringify(RULES));
+  expected1.fanCap = 7;
+  expected1.huazhuMode = 'burn48';
+  expected1.fanTable.pingHu = 2;
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} PUT 命中 ${rulesKey}（实测 ${dom.state.lastPut?.key}）`);
+  ok(dom.state.lastPut?.key !== sibKey, `${tag} PUT 不写另一变体键 ${sibKey}`);
+  ok(same(dom.state.lastPut?.body.value, expected1), `${tag} 保存 body = 快照 + 三处改动`);
+  ok(dom.state.lastPut?.body.value.preset === 'chengdu', `${tag} 保存不改变 preset（D3）`);
+  ok(same(dom.state.snapshot[sibKey], siblingRulesBefore), `${tag} 保存不动另一变体规则快照`);
 
-/* ── 护栏（主实例：chengdu）────────────────────────────── */
-setInput(fieldOf(w, 'scoringPolicy').querySelector('select'), 'additive');
-ok(
-  qa(w, '#settings-rows .mj-warn').some((n) => n.textContent.includes('0 番')),
-  '加法番表全 0 时出黄条',
-);
-setInput(fieldOf(w, 'scoringPolicy').querySelector('select'), 'named');
-setInput(fieldOf(w, 'minFanToHu').querySelector('input'), '6');
-setInput(fieldOf(w, 'fanCap').querySelector('input'), '3');
-ok(
-  qa(w, '#settings-rows .mj-warn').some((n) => n.textContent.includes('永远无法胡牌')),
-  '起胡番高于封顶番时出黄条',
-);
-setInput(fieldOf(w, 'minFanToHu').querySelector('input'), '0');
-setInput(fieldOf(w, 'fanCap').querySelector('input'), '6');
+  // D9：存在的番键清空 ⇒ 写 0
+  setInput(fieldOf(w, rulesKey, 'fanTable.pingHu').querySelector('input'), '');
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitVersion(w, rulesKey, 3);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} D9 清空保存写本变体键`);
+  ok(dom.state.lastPut?.body.value.fanTable.pingHu === 0, `${tag} 清空已存在的番键 ⇒ 写 0`);
 
-/* ── 预设重置 + D3 加强（独立实例）───────────────────────── */
-ok(q(w, '#mj-reset-preset') !== null, '预设重置下拉存在');
-ok(cardOf(w)?.textContent.includes('按预设重置全部规则'), '重置按钮文案');
-setInput(q(w, '#mj-reset-preset'), 'sbr');
-main.state.lastPut = null;
-clickEl(w, saveBtnOf(w));
-await waitVersion(w, 4);
-ok(main.state.lastPut?.body.value.preset === 'chengdu', '切下拉不改变保存的 preset（D3）');
+  // 越界 ⇒ 行内红字、不发请求（v3 已落定，无在途重渲染）
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '9');
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await sleep(50);
+  ok(dom.state.lastPut === null, `${tag} 越界不发请求`);
+  ok(footStateOf(w, rulesKey)?.textContent.includes('封顶番数'), `${tag} 越界错误写到卡片状态行`);
+  ok(fieldOf(w, rulesKey, 'fanCap').querySelector('.mj-field-err')?.textContent.includes('须为'), `${tag} 字段行内红字`);
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '6');
 
-const resetDom = makeDom(baseSnapshot(RULES));
-await openMahjong(resetDom);
-setInput(q(resetDom.window, '#mj-reset-preset'), 'sbr');
-resetDom.state.lastPut = null;
-clickEl(resetDom.window, q(resetDom.window, '#mj-reset-preset').closest('.mj-preset-bar').querySelector('.btn'));
-await waitFor(() => resetDom.state.lastPut !== null);
-ok(
-  same(resetDom.state.lastPut?.body.value, { preset: 'sbr', rulesVersion: 1 }),
-  "重置 body 恰为 {preset:'sbr', rulesVersion:1}",
-);
-await waitFor(() => cardOf(resetDom.window)?.textContent.includes('当前预设：SBR 竞技近似'));
-ok(cardOf(resetDom.window)?.textContent.includes('当前预设：SBR 竞技近似'), '重置后按新预设重渲染');
-ok(resetDom.errors.length === 0, `重置实例零异常（实测 ${resetDom.errors.length}）`);
+  // 护栏（chengdu 基线）
+  setInput(fieldOf(w, rulesKey, 'scoringPolicy').querySelector('select'), 'additive');
+  ok(
+    qa(w, '#settings-rows .mj-warn').some((n) => n.textContent.includes('0 番')),
+    `${tag} 加法番表全 0 时出黄条`,
+  );
+  setInput(fieldOf(w, rulesKey, 'scoringPolicy').querySelector('select'), 'named');
+  setInput(fieldOf(w, rulesKey, 'minFanToHu').querySelector('input'), '6');
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '3');
+  ok(
+    qa(w, '#settings-rows .mj-warn').some((n) => n.textContent.includes('永远无法胡牌')),
+    `${tag} 起胡番高于封顶番时出黄条`,
+  );
+  setInput(fieldOf(w, rulesKey, 'minFanToHu').querySelector('input'), '0');
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '6');
 
-/* ── sbr 实例：清空加法番表 ⇒ 实时黄条 + D9 写 0 + 不存在的表省略 ── */
-const sbrDom = makeDom(baseSnapshot(SBR_RULES));
-await openMahjong(sbrDom);
-ok(
-  qa(sbrDom.window, '#settings-rows .mj-warn').length === 0,
-  'sbr 初始无黄条',
-);
-for (const fanKey of ['root', 'allPungs', 'goldenWait', 'fullFlush', 'sevenPairs', 'winAfterKong', 'shootAfterKong', 'robbingKong', 'underTheSea']) {
-  const input = q(sbrDom.window, `[data-field="additiveFanTable.${fanKey}"] input`);
-  setInput(input, '');
+  // 预设下拉切换不应改变保存的 preset（D3）
+  ok(q(w, '#mj-reset-preset') !== null, `${tag} 预设重置下拉存在`);
+  ok(cardOf(w, rulesKey)?.textContent.includes('按预设重置全部规则'), `${tag} 重置按钮文案`);
+  setInput(q(w, '#mj-reset-preset'), 'sbr');
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitVersion(w, rulesKey, 4);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} 页内保存写本变体键`);
+  ok(dom.state.lastPut?.body.value.preset === 'chengdu', `${tag} 切下拉不改变保存的 preset（D3）`);
+  ok(dom.errors.length === 0, `${tag} 主实例零异常（实测 ${dom.errors.length}）`);
 }
-ok(
-  qa(sbrDom.window, '#settings-rows .mj-warn').some((n) => n.textContent.includes('0 番')),
-  '清空加法番表后实时出黄条',
-);
-sbrDom.state.lastPut = null;
-clickEl(sbrDom.window, saveBtnOf(sbrDom.window));
-await waitVersion(sbrDom.window, 2);
-ok(
-  same(sbrDom.state.lastPut?.body.value.additiveFanTable, {
-    root: 0, allPungs: 0, goldenWait: 0, fullFlush: 0, sevenPairs: 0,
-    winAfterKong: 0, shootAfterKong: 0, robbingKong: 0, underTheSea: 0,
-  }),
-  'sbr 清空加法番键 ⇒ 全部写 0',
-);
-ok(
-  same(sbrDom.state.lastPut?.body.value.fanTable, {}),
-  '不存在的番表键 + 空输入 ⇒ 省略（不写入任何键）',
-);
-ok(sbrDom.errors.length === 0, `sbr 实例零异常（实测 ${sbrDom.errors.length}）`);
 
-/* ── 全 0 命名表 ⇒ 护栏 2 ─────────────────────────────── */
-const zeroNamed = JSON.parse(JSON.stringify(RULES));
-for (const k of Object.keys(zeroNamed.fanTable)) zeroNamed.fanTable[k] = 0;
-const zeroDom = makeDom(baseSnapshot(zeroNamed));
-await openMahjong(zeroDom);
-ok(
-  qa(zeroDom.window, '#settings-rows .mj-warn').some((n) => n.textContent.includes('命名番表为空')),
-  '命名番表全 0 时出黄条',
-);
-ok(zeroDom.errors.length === 0, `全 0 实例零异常（实测 ${zeroDom.errors.length}）`);
+/* ── 用例 2：预设重置 + 负对照（绝不写另一变体键） ──────────────────────── */
+async function runResetScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
+  const sibKey = rulesKeyOf(sibOf(variant));
+  const dom = makeDom(snapshotFor(variant, RULES));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  const siblingRulesBefore = JSON.parse(JSON.stringify(dom.state.snapshot[sibKey]));
+  setInput(q(w, '#mj-reset-preset'), 'sbr');
+  dom.state.lastPut = null;
+  clickEl(w, q(w, '#mj-reset-preset').closest('.mj-preset-bar').querySelector('.btn'));
+  await waitFor(() => dom.state.lastPut !== null);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} 预设重置写本变体规则键（实测 ${dom.state.lastPut?.key}）`);
+  ok(dom.state.lastPut?.key !== sibKey, `${tag} 负对照：预设重置绝不写 ${sibKey}`);
+  ok(same(dom.state.snapshot[sibKey], siblingRulesBefore), `${tag} 预设重置不动另一变体快照`);
+  ok(
+    same(dom.state.lastPut?.body.value, { preset: 'sbr', rulesVersion: 1 }),
+    `${tag} 重置 body 恰为 {preset:'sbr', rulesVersion:1}`,
+  );
+  await waitFor(() => cardOf(w, rulesKey)?.textContent.includes('当前预设：SBR 竞技近似'));
+  ok(cardOf(w, rulesKey)?.textContent.includes('当前预设：SBR 竞技近似'), `${tag} 重置后按新预设重渲染`);
+  ok(dom.errors.length === 0, `${tag} 重置实例零异常（实测 ${dom.errors.length}）`);
+}
 
-/* ── 版本错位自救 ─────────────────────────────────────── */
-// A. 未知顶层键：透传 + 移除
-{
+/* ── 用例 3：sbr 实例，清空加法番表 ⇒ 实时黄条 + D9 写 0 + 不存在的表省略 ── */
+async function runSbrScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
+  const dom = makeDom(snapshotFor(variant, SBR_RULES));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  ok(
+    qa(w, '#settings-rows .mj-warn').length === 0,
+    `${tag} sbr 初始无黄条`,
+  );
+  for (const fanKey of ['root', 'allPungs', 'goldenWait', 'fullFlush', 'sevenPairs', 'winAfterKong', 'shootAfterKong', 'robbingKong', 'underTheSea']) {
+    setInput(fieldOf(w, rulesKey, `additiveFanTable.${fanKey}`).querySelector('input'), '');
+  }
+  ok(
+    qa(w, '#settings-rows .mj-warn').some((n) => n.textContent.includes('0 番')),
+    `${tag} 清空加法番表后实时出黄条`,
+  );
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitVersion(w, rulesKey, 2);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} sbr 保存写本变体键`);
+  ok(
+    same(dom.state.lastPut?.body.value.additiveFanTable, {
+      root: 0, allPungs: 0, goldenWait: 0, fullFlush: 0, sevenPairs: 0,
+      winAfterKong: 0, shootAfterKong: 0, robbingKong: 0, underTheSea: 0,
+    }),
+    `${tag} sbr 清空加法番键 ⇒ 全部写 0`,
+  );
+  ok(
+    same(dom.state.lastPut?.body.value.fanTable, {}),
+    `${tag} 不存在的番表键 + 空输入 ⇒ 省略（不写入任何键）`,
+  );
+  ok(dom.errors.length === 0, `${tag} sbr 实例零异常（实测 ${dom.errors.length}）`);
+}
+
+/* ── 用例 4：全 0 命名表 ⇒ 护栏 2 ──────────────────────────────────────── */
+async function runZeroNamedScenario(variant) {
+  const tag = `[${variant}]`;
+  const zeroNamed = JSON.parse(JSON.stringify(RULES));
+  for (const k of Object.keys(zeroNamed.fanTable)) zeroNamed.fanTable[k] = 0;
+  const dom = makeDom(snapshotFor(variant, zeroNamed));
+  await openVariant(dom, variant);
+  ok(
+    qa(dom.window, '#settings-rows .mj-warn').some((n) => n.textContent.includes('命名番表为空')),
+    `${tag} 命名番表全 0 时出黄条`,
+  );
+  ok(dom.errors.length === 0, `${tag} 全 0 实例零异常（实测 ${dom.errors.length}）`);
+}
+
+/* ── 用例 5：未知顶层键：透传 + 移除 ────────────────────────────────────── */
+async function runUnknownKeyScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
   const rules = JSON.parse(JSON.stringify(RULES));
   rules.xyzFutureSwitch = true;
-  const dom = makeDom(baseSnapshot(rules));
-  await openMahjong(dom);
-  const cw = dom.window;
-  ok(cardOf(cw).textContent.includes('未认识的新字段'), '未知键信息条出现');
-  ok(cardOf(cw).textContent.includes('xyzFutureSwitch'), '信息条列出未知键名');
+  const dom = makeDom(snapshotFor(variant, rules));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  ok(cardOf(w, rulesKey).textContent.includes('未认识的新字段'), `${tag} 未知键信息条出现`);
+  ok(cardOf(w, rulesKey).textContent.includes('xyzFutureSwitch'), `${tag} 信息条列出未知键名`);
   dom.state.lastPut = null;
-  clickEl(cw, saveBtnOf(cw));
-  await waitVersion(cw, 2);
-  ok(dom.state.lastPut?.body.value.xyzFutureSwitch === true, '未知键原样透传');
-  const dropBtn = [...cardOf(cw).querySelectorAll('.mj-banner .btn')].find(
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitVersion(w, rulesKey, 2);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} 未知键保存写本变体键`);
+  ok(dom.state.lastPut?.body.value.xyzFutureSwitch === true, `${tag} 未知键原样透传`);
+  const dropBtn = [...cardOf(w, rulesKey).querySelectorAll('.mj-banner .btn')].find(
     (b) => b.textContent === '移除这些未知字段并保存',
   );
   dom.state.lastPut = null;
-  clickEl(cw, dropBtn);
-  await waitVersion(cw, 3);
-  ok(dom.state.lastPut !== null, '移除按钮确实发出了 PUT');
-  ok(!('xyzFutureSwitch' in (dom.state.lastPut?.body.value ?? {})), '移除后保存 body 不含未知键');
-  ok(dom.errors.length === 0, `未知键实例零异常（实测 ${dom.errors.length}）`);
+  clickEl(w, dropBtn);
+  await waitVersion(w, rulesKey, 3);
+  ok(dom.state.lastPut !== null, `${tag} 移除按钮确实发出了 PUT`);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} 移除未知键写本变体键`);
+  ok(!('xyzFutureSwitch' in (dom.state.lastPut?.body.value ?? {})), `${tag} 移除后保存 body 不含未知键`);
+  ok(dom.errors.length === 0, `${tag} 未知键实例零异常（实测 ${dom.errors.length}）`);
 }
 
-// B. 快照缺字段：隐藏 + 补齐
-{
+/* ── 用例 6：快照缺字段：隐藏 + 补齐 ────────────────────────────────────── */
+async function runMissingFieldScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
   const rules = JSON.parse(JSON.stringify(RULES));
   delete rules.claimWindowMs;
-  const dom = makeDom(baseSnapshot(rules));
-  await openMahjong(dom);
-  const cw = dom.window;
-  ok(cardOf(cw).querySelector('[data-field="claimWindowMs"]') === null, '缺失字段不渲染');
-  ok(cardOf(cw).textContent.includes('缺少 1 个规则字段'), '缺失字段信息条出现');
-  const fillBtn = [...cardOf(cw).querySelectorAll('.mj-banner .btn')].find(
+  const dom = makeDom(snapshotFor(variant, rules));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  ok(fieldOf(w, rulesKey, 'claimWindowMs') === null, `${tag} 缺失字段不渲染`);
+  ok(cardOf(w, rulesKey).textContent.includes('缺少 1 个规则字段'), `${tag} 缺失字段信息条出现`);
+  const fillBtn = [...cardOf(w, rulesKey).querySelectorAll('.mj-banner .btn')].find(
     (b) => b.textContent === '按服务端默认补齐',
   );
   dom.state.lastPut = null;
-  clickEl(cw, fillBtn);
-  await waitVersion(cw, 2);
-  ok(dom.state.lastPut !== null, '补齐按钮确实发出了 PUT');
-  ok(dom.state.lastPut?.body.value.claimWindowMs === undefined, '补齐 PUT = 原快照（不含缺失字段）');
-  ok(dom.errors.length === 0, `缺字段实例零异常（实测 ${dom.errors.length}）`);
+  clickEl(w, fillBtn);
+  await waitVersion(w, rulesKey, 2);
+  ok(dom.state.lastPut !== null, `${tag} 补齐按钮确实发出了 PUT`);
+  ok(dom.state.lastPut?.key === rulesKey, `${tag} 默认补齐写本变体键`);
+  ok(dom.state.lastPut?.body.value.claimWindowMs === undefined, `${tag} 补齐 PUT = 原快照（不含缺失字段）`);
+  ok(dom.errors.length === 0, `${tag} 缺字段实例零异常（实测 ${dom.errors.length}）`);
 }
 
-ok(main.errors.length === 0, `主实例零运行时异常（实测 ${main.errors.length}）`);
+/* ── 矩阵：两变体 × 全组用例 ───────────────────────────────────────────── */
+for (const variant of VARIANTS) {
+  await runMainScenario(variant);
+  await runResetScenario(variant);
+  await runSbrScenario(variant);
+  await runZeroNamedScenario(variant);
+  await runUnknownKeyScenario(variant);
+  await runMissingFieldScenario(variant);
+}
+
 ok(unhandled.length === 0, `零未处理 rejection（实测 ${unhandled.length}）`);
 
 if (failures.length) {
