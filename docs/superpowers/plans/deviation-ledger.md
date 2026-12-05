@@ -766,11 +766,12 @@
 
 ## 麻将两变体完整平行配置片（2026-12-05）
 
-- **既有产品缺陷（slice-39 暴露，未在本片修）**：`sbr_gold_off` 是 **retryable**，而匹配扫描器
-  在每个 claim TTL 后把票据重新成组 ⇒ 配置长期不可开局时玩家每 30s 收一条 10007「正在重试」
-  提示，且不断产生孤儿 waiting 房（可无限循环）。E2 按真实契约断言（全员 10007 warning、无
-  matched、票留队、多轮重试窗无 matched）并主动清票；修法（永久 SBR-off 时 `fatal:true` 取消
-  房/票，或在票据上累计尝试次数）属产品裁决，不在本片范围。
+- **`sbr_gold_off` 已裁决并修复（2026-12-06，用户裁决 A）**：原缺陷 = `failPdkStart` 默认
+  **retryable**，而匹配扫描器在每个 claim TTL 后把票据重新成组 ⇒ 配置长期不可开局时玩家每
+  30s 收一条 10007「正在重试」提示，且不断产生孤儿 waiting 房（可无限循环）。修复 =
+  `rooms.start.ts` 对 `sbr_gold_off` 传 `fatal:true`（与变体关闸同形）：**一次终局**取消 +
+  10007「已取消」+ 清票 + 归池；`rooms-start-mahjong` 用新契约钉住，slice-39 ⑥ 改为断言
+  「文案已取消 / 金币队列与 `match:meta` 归零 / 无 `room.matched`」。
 - **旧客户端顶层 `games.mahjong` 是 xzdd 镜像**：`enabled = 总闸 && xzdd.enabled`，旧客户端只能
   进血战；**xlch 必须保持暗（`game.mahjong.xlch.enabled=false`）直到新 H5/APK 全量**，否则旧 H5
   会拿血战档位/场次误入血流。

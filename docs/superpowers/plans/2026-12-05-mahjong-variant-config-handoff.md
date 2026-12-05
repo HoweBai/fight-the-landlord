@@ -141,10 +141,11 @@
 
 ## 8. 已知问题 / 未闭合项
 
-1. **既有产品缺陷（slice-39 暴露，未在本片修）**：`sbr_gold_off` 是 retryable，而匹配扫描器在
-   claim TTL 后把票据重新成组 ⇒ 每 30s 一条 10007「重试中」提示 + 孤儿 waiting 房；配置长期不可
-   开局时会无限循环。E2 按真实契约断言并主动清票；修法（`fatal:true` 取消，或按票累计尝试次数）
-   是产品裁决。见偏差台账「麻将两变体完整平行配置片（2026-12-05）」。
+1. ~~**既有产品缺陷（slice-39 暴露，未在本片修）**：`sbr_gold_off` 是 retryable……~~
+   **已裁决并修复（2026-12-06，用户裁决 A）**：`rooms.start.ts` 对 `sbr_gold_off` 传
+   `fatal:true`（与变体关闸同形：一次终局取消 + 10007「已取消」+ 清票 + 归池）；
+   `rooms-start-mahjong` 新契约用例 + slice-39 ⑥（文案已取消 / 队列与 `match:meta` 归零 /
+   无 `room.matched`）已更新。原缺陷与裁决背景见偏差台账「麻将两变体完整平行配置片」。
 2. **xlch 暗上线**：`game.mahjong.xlch.enabled=false`；旧客户端顶层只有 xzdd 镜像，xlch 卡不渲染；
    开闸必须等新 H5/APK 全量。
 3. **xlch 缺 `rakePercent` 默认 0**（不回退 xzdd）；迁移复制两套 rake 键，开闸前两键都在位。
@@ -177,9 +178,9 @@
 
 - **结论**：Ready to merge **YES（带条件）**；无新增 Critical/Important 代码缺陷。
 - **唯一 Important（产品裁决，非本片引入）**：`sbr_gold_off` retryable ⇒ 永久不可开局配置下
-  无限 10007 重试 + 孤儿 waiting 房（base 已存在，本片未回归）。**在打开任何变体的 SBR 金币场
-  或开 xlch 前必须裁决**（建议 `fatal:true` 或按票累计尝试）；slice-39 的「取消/票清空」旧文案
-  随该裁决一并修正。
+  无限 10007 重试 + 孤儿 waiting 房（base 已存在，本片未回归）。**已裁决（2026-12-06，选项 A）
+  并修复**：`fatal:true` 一次终局取消 + 清票；slice-39 ⑥ 已同步。原「打开任何变体的 SBR 金币场
+  或开 xlch 前必须裁决」的前置已解除。
 - **部署条件（硬）**：迁移 `1799000000000` 会删除旧 12 键；必须**全服务一起升级**
   （config-service+迁移、room-service、game-service、currency、gateway），随后重启/排空配置缓存；
   `xlch.enabled` 保持 false，直到新 H5 + 新 APK 全量。

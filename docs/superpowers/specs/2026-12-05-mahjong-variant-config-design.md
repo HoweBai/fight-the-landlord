@@ -574,3 +574,8 @@ domains: [
 - **已知缺陷指针**：`sbr_gold_off` retryable 导致的无限重试提示 / 孤儿 waiting 房是既有产品缺陷，
   slice-39 按真实契约断言并主动清票；修法（`fatal:true` 或按票累计尝试次数）待产品裁决。
   见 `docs/superpowers/plans/deviation-ledger.md` 的「麻将两变体完整平行配置片（2026-12-05）」。
+- **后续裁决与修复（2026-12-06，用户选项 A）**：`rooms.start.ts` 对 `sbr_gold_off` 传
+  `fatal:true`（与变体关闸同形）：一次终局取消 + 10007「已取消」+ 清票 + 归池；
+  `rooms-start-mahjong` 新契约用例与 slice-39 ⑥（文案已取消 / 金币队列与 `match:meta`
+  归零 / 无 `room.matched`）已更新。本地 room-service **1177/1177**、conformance **54/54**、
+  两侧 lint/build 全绿；真栈定向轮与基线回填见交接/台账。
