@@ -877,6 +877,32 @@ describe('麻将两变体完整平行配置（2026-12-05）：键面 125 与解�
     }
   });
 
+  it('两变体其余布尔键（场次/补位/SBR）与总闸：严格 boolean', () => {
+    for (const key of [
+      'game.mahjong.enabled',
+      'game.mahjong.xzdd.freeRoomEnabled',
+      'game.mahjong.xzdd.goldRoomEnabled',
+      'game.mahjong.xzdd.friendRoomEnabled',
+      'game.mahjong.xzdd.freeBotFillEnabled',
+      'game.mahjong.xzdd.goldBotFillEnabled',
+      'game.mahjong.xzdd.sbrGoldEnabled',
+      'game.mahjong.xlch.freeRoomEnabled',
+      'game.mahjong.xlch.goldRoomEnabled',
+      'game.mahjong.xlch.friendRoomEnabled',
+      'game.mahjong.xlch.freeBotFillEnabled',
+      'game.mahjong.xlch.goldBotFillEnabled',
+      'game.mahjong.xlch.sbrGoldEnabled',
+    ] as const) {
+      expect(parseConfigValue(key, true)).toBe(true);
+      expect(parseConfigValue(key, false)).toBe(false);
+      for (const bad of ['true', 'false', 0, 1, null, undefined]) {
+        expect(() => parseConfigValue(key, bad), `${key} <- ${String(bad)}`).toThrow(
+          ProtocolError,
+        );
+      }
+    }
+  });
+
   it('两变体 entryMultiplier：整数 1 ≤ n ≤ 100（与玩法级门槛同 parser，错误文案带键名）', () => {
     for (const key of [
       'game.mahjong.xzdd.entryMultiplier',
