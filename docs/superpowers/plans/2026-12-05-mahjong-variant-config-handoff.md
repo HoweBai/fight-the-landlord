@@ -172,3 +172,19 @@
       （build ≈ 3m46s / 44 片 ≈ 46m23s，job 60 分钟上限内）。
 - [ ] 测试服部署未执行（E4 范围明确不部署；xlch 保持 `enabled=false`，等用户明确「开」）。
 - [x] 最终读数已回填本文件与 spec §16。
+
+## 10. 最终 whole-branch 审查（2026-12-05）
+
+- **结论**：Ready to merge **YES（带条件）**；无新增 Critical/Important 代码缺陷。
+- **唯一 Important（产品裁决，非本片引入）**：`sbr_gold_off` retryable ⇒ 永久不可开局配置下
+  无限 10007 重试 + 孤儿 waiting 房（base 已存在，本片未回归）。**在打开任何变体的 SBR 金币场
+  或开 xlch 前必须裁决**（建议 `fatal:true` 或按票累计尝试）；slice-39 的「取消/票清空」旧文案
+  随该裁决一并修正。
+- **部署条件（硬）**：迁移 `1799000000000` 会删除旧 12 键；必须**全服务一起升级**
+  （config-service+迁移、room-service、game-service、currency、gateway），随后重启/排空配置缓存；
+  `xlch.enabled` 保持 false，直到新 H5 + 新 APK 全量。
+- **Minor/已登记可延后**：slice-39 ⑪ 3 条不可失败断言（floor 218 含 3 条非判别项）；slice-36
+  `snapshotBool` 缺键 cast；迁移夹具兜底不恢复 `migrations_config`；config-service 源码里
+  「115」注释；handoff/spec 的 E3 提交范围 base 差一/§16 E1–E3 措辞；后台组标题「关」态与
+  DOM 顺序探针较浅；game-page 金币门槛测试未绑定页面；`repairSelectedBaseScore` 空选自动第一档；
+  `xzdd_off` 指标需外部面板加桶；xlch 缺 rake 默认 0（迁移已种）。
