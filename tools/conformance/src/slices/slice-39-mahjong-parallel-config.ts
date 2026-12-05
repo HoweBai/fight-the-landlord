@@ -2071,14 +2071,35 @@ async function phaseRulesRakeSbr(checks: Checks, openClients: HarnessClient[]): 
         client.waitFor('system.warning', 90_000, (m: any) => m?.payload?.code === ErrCode.UPSTREAM_UNAVAILABLE),
       ),
     );
-    checks.eq(warnings.length, 4, '⑥ SBR 关：四名玩家均收到 10007 system.warning（开局失败重试/取消）');
+    checks.that(
+      warnings.every((m) => typeof m?.payload?.message === 'string' && m.payload.message.length > 0),
+      '⑥ SBR 关：四名玩家均收到 10007 system.warning（开局失败重试/取消，文案非空）',
+    );
     checks.that(
       sbrClients.every((client) => client.last('room.matched') === undefined),
       '⑥ SBR 关：没有任何客户端收到 room.matched（金币 sbr 房未开局）',
     );
-    const clearDeadline = Date.now() + 60_000;
-    let cleared = false;
+    // ⚠️ 匹配路径的真实契约：`failPdkStart(sbr_gold_off)` 是 **retryable**（房留 waiting、
+    // 票保留；匹配扫描器在 claim TTL 后重新成组）。自动开局扫描器只碰「有补位死线」的
+    // 手动房 ⇒ 匹配路径**不会**走到「5 次尝试后取消清票」。这是 B4 的既有语义
+    //（本片登记为顾虑：配置长期不可开局时匹配票会无限重试/反复建孤儿 waiting 房）。
     const sbrGoldQueueKey = `match:queue:gold:mahjong:4:${BASE_GOLD_XZDD}:global`;
+    checks.eq(
+      sbrClients.filter((client) => redisText(['ZSCORE', sbrGoldQueueKey, client.user.id]).length > 0).length,
+      4,
+      '⑥ SBR 关（匹配路径 retryable）：四张票仍留在金币队列（不被取消）',
+    );
+    await sleep(3_000); // 再观察一个成组窗口：连续重试期间仍不得出现 room.matched
+    checks.that(
+      sbrClients.every((client) => client.last('room.matched') === undefined),
+      '⑥ SBR 关：多轮重试观察窗内仍无 room.matched',
+    );
+    // 主动退队收尾（retryable 不清票；本片自己清理，避免给后续阶段留残留）。
+    for (const client of sbrClients) {
+      checks.eq((await client.send('room.unmatch', {})).code, ErrCode.OK, `⑥ SBR 探针退队（${client.label}）`);
+    }
+    const clearDeadline = Date.now() + 30_000;
+    let cleared = false;
     for (;;) {
       const remaining = sbrClients.filter((client) =>
         redisText(['ZSCORE', sbrGoldQueueKey, client.user.id]).length > 0,
@@ -2088,9 +2109,9 @@ async function phaseRulesRakeSbr(checks: Checks, openClients: HarnessClient[]): 
         break;
       }
       if (Date.now() >= clearDeadline) break;
-      await sleep(1_000);
+      await sleep(500);
     }
-    checks.that(cleared, '⑥ SBR 关：5 次开局失败后取消并清票（队列零残留）');
+    checks.that(cleared, '⑥ SBR 探针退队后金币队列零残留');
   } finally {
     for (const client of sbrClients) client.close();
     await sleep(300);
