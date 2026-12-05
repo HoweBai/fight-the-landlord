@@ -2073,28 +2073,49 @@ async function phaseRulesRakeSbr(checks: Checks, openClients: HarnessClient[]): 
     );
     checks.that(
       warnings.every((m) => typeof m?.payload?.message === 'string' && m.payload.message.length > 0),
-      '⑥ SBR 关：四名玩家均收到 10007 system.warning（开局失败重试/取消，文案非空）',
+      '⑥ SBR 关：四名玩家均收到 10007 system.warning（开局失败已取消，文案非空）',
+    );
+    // 2026-12-06 裁决 A：`failPdkStart(sbr_gold_off, fatal:true)` —— 配置长期不可开局 ⇒
+    // **一次终局**取消（不进入 5 次重试），与变体关闸同形；文案必须是「已取消」而非「正在重试」。
+    checks.that(
+      warnings.every(
+        (m) => typeof m?.payload?.message === 'string' && m.payload.message.includes('已取消'),
+      ),
+      '⑥ SBR 关：10007 文案为「已取消」（fatal 一次终局，不是「正在重试」）',
     );
     checks.that(
       sbrClients.every((client) => client.last('room.matched') === undefined),
       '⑥ SBR 关：没有任何客户端收到 room.matched（金币 sbr 房未开局）',
     );
-    // ⚠️ 匹配路径的真实契约：`failPdkStart(sbr_gold_off)` 是 **retryable**（房留 waiting、
-    // 票保留；匹配扫描器在 claim TTL 后重新成组）。自动开局扫描器只碰「有补位死线」的
-    // 手动房 ⇒ 匹配路径**不会**走到「5 次尝试后取消清票」。这是 B4 的既有语义
-    //（本片登记为顾虑：配置长期不可开局时匹配票会无限重试/反复建孤儿 waiting 房）。
+    // fatal 取消走 `onSeats` 清票（与 pdk 预算耗尽 / 变体关闸同一路径）⇒ 票与 match:meta
+    // 都必须归零；否则匹配扫描器会在 claim TTL 后重新成组，回到「无限 10007 + 孤儿房」。
     const sbrGoldQueueKey = `match:queue:gold:mahjong:4:${BASE_GOLD_XZDD}:global`;
-    checks.eq(
-      sbrClients.filter((client) => redisText(['ZSCORE', sbrGoldQueueKey, client.user.id]).length > 0).length,
-      4,
-      '⑥ SBR 关（匹配路径 retryable）：四张票仍留在金币队列（不被取消）',
-    );
-    await sleep(3_000); // 再观察一个成组窗口：连续重试期间仍不得出现 room.matched
+    const sbrClearDeadline = Date.now() + 30_000;
+    let sbrQueueCleared = false;
+    let sbrMetaCleared = false;
+    for (;;) {
+      const queued = sbrClients.filter(
+        (client) => redisText(['ZSCORE', sbrGoldQueueKey, client.user.id]).length > 0,
+      ).length;
+      const metas = sbrClients.filter(
+        (client) => redisText(['EXISTS', `match:meta:${client.user.id}`]) !== '0',
+      ).length;
+      if (queued === 0 && metas === 0) {
+        sbrQueueCleared = true;
+        sbrMetaCleared = true;
+        break;
+      }
+      if (Date.now() >= sbrClearDeadline) break;
+      await sleep(500);
+    }
+    checks.that(sbrQueueCleared, '⑥ SBR 关（fatal 取消）：四张票已从金币队列清空');
+    checks.that(sbrMetaCleared, '⑥ SBR 关（fatal 取消）：四份 match:meta 已清空');
+    await sleep(3_000); // 再观察一个成组窗口：终局取消后不得出现 room.matched
     checks.that(
       sbrClients.every((client) => client.last('room.matched') === undefined),
-      '⑥ SBR 关：多轮重试观察窗内仍无 room.matched',
+      '⑥ SBR 关：取消后的观察窗内仍无 room.matched',
     );
-    // 主动退队收尾（retryable 不清票；本片自己清理，避免给后续阶段留残留）。
+    // 退队收尾（fatal 已清票；unmatch 幂等兜底，避免给后续阶段留残留）。
     for (const client of sbrClients) {
       checks.eq((await client.send('room.unmatch', {})).code, ErrCode.OK, `⑥ SBR 探针退队（${client.label}）`);
     }

@@ -381,6 +381,8 @@ export class RoomStartService {
       /**
        * 资损闸（spec §3.2）：`sbr` 的 48×底花猪 burn 在金币场默认**不开** ——
        * 只有显式打开该变体的 `game.mahjong.<v>.sbrGoldEnabled` 才放行；否则本房按规则不可开。
+       * `fatal: true`（2026-12-06 裁决 A）：配置长期不可开局 ⇒ **一次终局**取消 + 10007
+       * 「已取消」+ 清票 + 归池；retryable 会被匹配扫描器每轮重新成组 ⇒ 无限 10007 + 孤儿房。
        */
       if (room.mode === 'gold' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
@@ -390,6 +392,7 @@ export class RoomStartService {
           'sbr_gold_off',
           'mahjong sbr burn48 disabled in gold rooms',
           options.onSeats,
+          true,
         );
       }
     }

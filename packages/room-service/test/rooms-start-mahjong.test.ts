@@ -1,8 +1,9 @@
 /**
  * T11 / spec §3.2：麻将开局资损闸。
  *
- * `sbr` 预设的 48×底花猪 burn 在金币场默认**不开**；仅 `game.mahjong.sbrGoldEnabled=true`
- * 放行。失败走 `failPdkStart`（不 announce/不 start/房间保持 waiting）——与规则读取失败同形。
+ * `sbr` 预设的 48×底花猪 burn 在金币场默认**不开**；仅 `game.mahjong.<v>.sbrGoldEnabled=true`
+ * 放行。失败走 `failPdkStart(..., fatal:true)` —— 与变体关闸同形：一次终局取消 +
+ * `10007`「已取消」+ 清票 + 归池，不 announce/不 start。
  *
  * T17 / spec §4.5.3 / D6：血流开局闸与 variant 透传 —— xlch 关闸 ⇒ **fatal**（一次性取消，
  * 不进 5 次重试）；`game.start({ variant })` 携带房间变体（xzdd 归一）；rules 仍纯。
@@ -89,16 +90,29 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
       )
       .filter((event) => event.event === 'room.matched');
 
-  it('金币场 + sbr(burn48) + 闸关 ⇒ 不开局，房间仍 waiting', async () => {
+  it('金币场 + sbr(burn48) + 闸关 ⇒ 立即 fatal 取消（一次终局、清票、10007 已取消、归池）', async () => {
     await mahjongRoom();
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_SBR_RULES });
     configCache.mahjongSbrGoldEnabled.mockReturnValue(false);
+    const onSeats = vi.fn(async () => undefined);
 
-    const outcome = await service.startRoomOutcome('MJ001', { strict: false });
+    const outcome = await service.startRoomOutcome('MJ001', { strict: false, onSeats });
 
-    expect(outcome).not.toBe('started');
-    expect((await rooms.findOne('MJ001'))!.status).toBe('waiting');
+    expect(outcome).toBe('fatal');
+    expect((await rooms.findOne('MJ001'))!.status).toBe('cancelled');
     expect(calls.some((c) => c.pattern === RPC_PATTERNS.gameStart)).toBe(false);
+    expect(announced()).toHaveLength(0);
+    // 一次即终局：重试预算只记 1，而不是 5。
+    expect(redis.strings.get(startAttemptsKey('MJ001'))).toBe('1');
+    // 玩家收到 10007「已取消」而不是「正在重试」。
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toMatchObject({
+      playerIds: ['u1', 'u2', 'u3', 'u4'],
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: START_CANCELLED_WARNING_MESSAGE,
+    });
+    // 终局取消要清票（与变体关闸 / pdk 预算耗尽的 fatal 同语义）。
+    expect(onSeats).toHaveBeenCalledTimes(1);
   });
 
   it('闸开 ⇒ 正常开局并带麻将规则快照', async () => {
