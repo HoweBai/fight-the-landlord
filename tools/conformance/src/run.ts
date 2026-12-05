@@ -53,6 +53,7 @@ import { runSlice35 } from './slices/slice-35-records-reconcile';
 import { runSlice36 } from './slices/slice-36-mahjong';
 import { runSlice37 } from './slices/slice-37-fund-anomaly';
 import { runSlice38 } from './slices/slice-38-mahjong-xlch';
+import { runSlice39 } from './slices/slice-39-mahjong-parallel-config';
 
 interface Case {
   title: string;
@@ -154,6 +155,12 @@ const CASES: Record<string, Case> = {
   //    收尾 finally 兜底还原 + GET 逐键自证。⚠️ 首次全序跑前需在 baselines.full 回填条目
   //    （否则 `check-baselines.mjs full` 会报「基线未回填」—— 读数由权威轮回填，不在本任务改）。
   'slice-38-mahjong-xlch': { title: '血流成河（真栈：好友房/免费匹配/金币场/门槛水位/截断/记录/风控/回滚）', run: runSlice38 },
+  // 麻将两变体完整平行配置（2026-12-05，spec §9.1）：23+2 键快照/独立开关/档位门槛/场次补位/
+  // 规则番表/抽水 SBR/队列隔离/旧客户端镜像/admin 125 键/半成品 variants/**真栈迁移升级夹具**
+  //（seed 旧 12 键非默认值 → 删新键与迁移行 → 重启 config-service → up/down → 整表恢复+再重启）。
+  // ⚠️ 本片含 2 次 `docker restart ftl-config-service` 与两局金币对局 ⇒ 定向轮 ~10 分钟；收尾
+  // finally 兜底还原 23+2 键。⚠️ 首次全序跑前需在 baselines.full 回填条目（定向轮回填）。
+  'slice-39-mahjong-parallel-config': { title: '麻将两变体完整平行配置（真栈：11 场景 + 迁移升级夹具）', run: runSlice39 },
 };
 
 function printUsage(): void {
