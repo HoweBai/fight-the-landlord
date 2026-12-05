@@ -685,83 +685,144 @@ const CONFIG_NOTES = {
     ['生效', '保存后 currency-service 秒级生效；最晚 ≤60s。'],
     ['注意', '不随任何玩法档位/倍率变化；缺失/坏值 ⇒ 救助端点 fail-closed（503），客户端回退旧算法。'],
   ],
-  'game.levels.mahjong': [
-    ['作用', '四川麻将四档底分表（休闲/标准/竞技/豪侠）与台费比例。'],
-    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认与其它玩法同四档、台费 0。'],
-    ['生效', '保存后新开的房间/匹配按新档位；已在局中的不受影响。'],
-    ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
-  ],
-  'game.mahjong.rules': [
-    ['作用', '四川麻将规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
-    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
-    ['生效', '保存后新开的房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '保存不会改变预设；要整口径切换用「按预设重置全部规则」。番表项清空 = 关闭该番（写 0）。'],
-  ],
+  // ── 四川麻将两变体（2026-12-05）：域总闸 + 每变体 11 键 ×2 ──────────
   'game.mahjong.enabled': [
-    ['作用', '四川麻将总开关：关 ⇒ 大厅不显示、匹配/建房被拒绝（12012）。'],
+    ['作用', '四川麻将域总闸（两变体共用）：关 ⇒ 血战到底/血流成河一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
-    ['注意', '这是最后一个开放玩法时关闭会二次确认；场次开关还需各自的 free/gold/friend 键同时打开。'],
+    ['注意', '总闸关闭时两个变体开关都不生效；每个变体的场次开关还需各自的 free/gold/friend 键与变体开关同时打开。'],
   ],
-  'game.mahjong.freeRoomEnabled': [
-    ['作用', '麻将免费场（随机匹配）开关。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.enabled': [
+    ['作用', '血战到底变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示血战卡。'],
+    ['取值', '严格 true / false。默认 true。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束（总闸关闭时本键不生效）；与血流成河变体各自独立。'],
+  ],
+  'game.mahjong.xzdd.freeRoomEnabled': [
+    ['作用', '血战到底免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
-    ['注意', '与金币场/好友房各自独立；总开关关闭时本键不生效。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
   ],
-  'game.mahjong.goldRoomEnabled': [
-    ['作用', '麻将金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.goldRoomEnabled': [
+    ['作用', '血战到底金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
-    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.sbrGoldEnabled 显式打开。'],
+    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.xzdd.sbrGoldEnabled 显式打开。'],
   ],
-  'game.mahjong.friendRoomEnabled': [
-    ['作用', '麻将好友房（房号加入）开关。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.friendRoomEnabled': [
+    ['作用', '血战到底好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后建房/加入立即按新值。'],
-    ['注意', '好友房不参与匹配；总开关关闭时本键不生效。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
   ],
-  'game.mahjong.freeBotFillEnabled': [
-    ['作用', '麻将免费场缺人时是否补机器人。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.freeBotFillEnabled': [
+    ['作用', '血战到底免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后下一轮补位按新值。'],
     ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
   ],
-  'game.mahjong.goldBotFillEnabled': [
-    ['作用', '麻将金币场缺人时是否补机器人。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.goldBotFillEnabled': [
+    ['作用', '血战到底金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后下一轮补位按新值。'],
     ['注意', '机器人同样按麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
   ],
-  'game.mahjong.entryMultiplier': [
-    ['作用', '麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
-    ['取值', '整数，≥0。默认 10（与其它玩法一致）。'],
+  'game.mahjong.xzdd.entryMultiplier': [
+    ['作用', '血战到底金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认继承旧共用值；旧键缺失时 10。'],
     ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
-    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准。'],
+    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准；机器人水位按本倍率浮动。'],
   ],
-  'game.mahjong.rakePercent': [
-    ['作用', '麻将金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
-    ['取值', '整数百分比，0 ≤ n ≤ 100。默认 0（零和起点）。'],
+  'game.mahjong.xzdd.rakePercent': [
+    ['作用', '血战到底金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认继承旧共用值；旧键缺失时 0。'],
     ['生效', '保存后下一局结算按新值。'],
     ['注意', '抽水从赢家所得中扣除销毁，不重新分配；花猪 burn 另计。'],
   ],
-  'game.mahjong.sbrGoldEnabled': [
-    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在金币场开局。'],
-    ['取值', '严格 true / false。默认 false。'],
+  'game.mahjong.xzdd.sbrGoldEnabled': [
+    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在血战到底金币场开局。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新开的金币房按新值；已在局中的不受影响。'],
     ['注意', '关闭时金币场 + sbr 规则会被开局链拒绝（房间保持 waiting）；免费场/好友房不受此闸限制。'],
   ],
-  'game.mahjong.xlchEnabled': [
-    ['作用', '血流成河变体总闸：关 ⇒ 大厅不显示血流卡，xlch 的匹配/建房/入座一律拒绝（12012）。'],
-    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
-    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
-    ['注意', '与麻将总开关、场次开关各自独立，需同时打开；已入队的 xlch 票不追溯（超时 12007）。'],
+  'game.mahjong.xzdd.rules': [
+    ['作用', '血战到底规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
+    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
+    ['生效', '保存后新开的血战房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）。'],
   ],
-  'game.mahjong.xlchEntryMultiplier': [
-    ['作用', '血流成河金币场入场门槛倍率：所需金币 = 档位底分 × 本值（入场门槛、机器人水位、客户端门槛三处共用）。'],
-    ['取值', '整数，1 ≤ n ≤ 100。默认 10（与血战门槛一致）。'],
-    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）；已在局中的不受影响。'],
+  'game.levels.mahjong.xzdd': [
+    ['作用', '血战到底底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认继承旧共用档位表。'],
+    ['生效', '保存后新开的血战房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染血战场次卡；空表 ⇒ 不显示任何场次；与血流成河档位表各自独立。'],
+  ],
+  'game.mahjong.xlch.enabled': [
+    ['作用', '血流成河变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示血流卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线：新 H5/APK 全量前置为开）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束（总闸关闭时本键不生效）；与血战到底变体各自独立。'],
+  ],
+  'game.mahjong.xlch.freeRoomEnabled': [
+    ['作用', '血流成河免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xlch.goldRoomEnabled': [
+    ['作用', '血流成河金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.xlch.sbrGoldEnabled 显式打开。'],
+  ],
+  'game.mahjong.xlch.friendRoomEnabled': [
+    ['作用', '血流成河好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xlch.freeBotFillEnabled': [
+    ['作用', '血流成河免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
+  ],
+  'game.mahjong.xlch.goldBotFillEnabled': [
+    ['作用', '血流成河金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.xlch.entryMultiplier': [
+    ['作用', '血流成河金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认继承旧共用值；旧键缺失时 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
     ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准；机器人水位按本倍率浮动。'],
+  ],
+  'game.mahjong.xlch.rakePercent': [
+    ['作用', '血流成河金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认继承旧共用值；旧键缺失时 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配；花猪 burn 另计。'],
+  ],
+  'game.mahjong.xlch.sbrGoldEnabled': [
+    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在血流成河金币场开局。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新开的金币房按新值；已在局中的不受影响。'],
+    ['注意', '关闭时金币场 + sbr 规则会被开局链拒绝（房间保持 waiting）；免费场/好友房不受此闸限制。'],
+  ],
+  'game.mahjong.xlch.rules': [
+    ['作用', '血流成河规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
+    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
+    ['生效', '保存后新开的血流房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）。'],
+  ],
+  'game.levels.mahjong.xlch': [
+    ['作用', '血流成河底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认继承旧共用档位表。'],
+    ['生效', '保存后新开的血流房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染血流场次卡；空表 ⇒ 不显示任何场次；与血战到底档位表各自独立。'],
   ],
 };
 
@@ -773,6 +834,7 @@ const CONFIG_NOTES = {
  * 绑定的归通用设置。2026-10-24 配置平行化后，场次/好友房/补位/金币经济/风控胜率
  * 均已按玩法分域（斗地主、跑得快各读各的键）；旧平台键只读、不出现在本表。
  * 2026-10-26：跑得快按人数/自动限流 7 键进入 pdk 域「风控检测」页签（共 9 键；旧两键为回退）。
+ * 2026-12-05：四川麻将独立成组（组头总闸 game.mahjong.enabled + 血战/血流两变体域，各 3 页签）。
  * `record.retentionDays` / `cleanupIntervalMs` 同时作用于两玩法记录表，保留在通用设置。
  * 快照中存在但本表未收录的键 ⇒ 自动落入「未分组」桶（见 ungroupedKeys）。
  */
@@ -917,36 +979,72 @@ const CONFIG_IA = [
           },
         ],
       },
+    ],
+  },
+  {
+    group: '四川麻将',
+    groupHeaderKeys: ['game.mahjong.enabled'],
+    domains: [
       {
-        id: 'mahjong',
-        name: '四川麻将',
-        headerKeys: ['game.mahjong.enabled'],
+        id: 'mahjong-xzdd',
+        name: '血战到底',
+        headerKeys: ['game.mahjong.xzdd.enabled'],
         tabs: [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong', 'game.mahjong.rules'],
+            keys: ['game.levels.mahjong.xzdd', 'game.mahjong.xzdd.rules'],
           },
           {
             id: 'rooms',
             name: '场次开关',
             keys: [
-              'game.mahjong.freeRoomEnabled',
-              'game.mahjong.goldRoomEnabled',
-              'game.mahjong.friendRoomEnabled',
-              'game.mahjong.freeBotFillEnabled',
-              'game.mahjong.goldBotFillEnabled',
-              'game.mahjong.xlchEnabled',
+              'game.mahjong.xzdd.freeRoomEnabled',
+              'game.mahjong.xzdd.goldRoomEnabled',
+              'game.mahjong.xzdd.friendRoomEnabled',
+              'game.mahjong.xzdd.freeBotFillEnabled',
+              'game.mahjong.xzdd.goldBotFillEnabled',
             ],
           },
           {
             id: 'goldEconomy',
             name: '金币场经济',
             keys: [
-              'game.mahjong.entryMultiplier',
-              'game.mahjong.xlchEntryMultiplier',
-              'game.mahjong.rakePercent',
-              'game.mahjong.sbrGoldEnabled',
+              'game.mahjong.xzdd.entryMultiplier',
+              'game.mahjong.xzdd.rakePercent',
+              'game.mahjong.xzdd.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-xlch',
+        name: '血流成河',
+        headerKeys: ['game.mahjong.xlch.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.xlch', 'game.mahjong.xlch.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.xlch.freeRoomEnabled',
+              'game.mahjong.xlch.goldRoomEnabled',
+              'game.mahjong.xlch.friendRoomEnabled',
+              'game.mahjong.xlch.freeBotFillEnabled',
+              'game.mahjong.xlch.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.xlch.entryMultiplier',
+              'game.mahjong.xlch.rakePercent',
+              'game.mahjong.xlch.sbrGoldEnabled',
             ],
           },
         ],
@@ -1093,35 +1191,87 @@ const CONFIG_IA = [
   },
 ];
 
-/** 展平后的域列表（带 group 名）。 */
-const IA_DOMAINS = CONFIG_IA.flatMap((g) => g.domains.map((d) => ({ ...d, group: g.group })));
+/**
+ * 展平后的域列表（带 group 名与组头总闸键）。
+ * 2026-12-05：组级 `groupHeaderKeys` 必须随展平保留（不能像旧版只 flatMap 丢掉组级字段）。
+ */
+const IA_DOMAINS = CONFIG_IA.flatMap((g) =>
+  g.domains.map((d) => ({ ...d, group: g.group, groupHeaderKeys: g.groupHeaderKeys ?? [] })),
+);
 
 /**
- * 玩法开关键的**默认值**（缺键/未加载时按它显示；键集合必须与 IA 的 headerKeys 一致）。
- * 只此一份 —— 不要在 buildGameHeader 里另写三元表达式。
+ * 玩法开关键的**默认值**（缺键/未加载时按它显示；键集合必须与 IA 的开关键一致）。
+ * 2026-12-05：组头总闸与两个麻将变体开关都显式登记；只此一份 ——
+ * 不要在 buildGameHeader 里另写三元表达式。
  */
 const GAME_SWITCH_DEFAULTS = {
   'game.doudizhu.enabled': true,
   'game.paodekuai.enabled': false,
   'game.mahjong.enabled': false,
+  'game.mahjong.xzdd.enabled': true,
+  'game.mahjong.xlch.enabled': false,
 };
 
-/** IA 中所有玩法域的 headerKeys（顶部开关键的全局清单）。 */
-const GAME_SWITCH_KEYS = IA_DOMAINS.flatMap((d) => d.headerKeys ?? []);
+/**
+ * 顶层开关键（总闸）：组有 `groupHeaderKeys` 时用组头总闸（其下变体由总闸统管），
+ * 否则用域 headerKeys。`lastEnabledGameWarning` 的「可玩」口径按这套键 + 变体合成。
+ */
+const GAME_SWITCH_KEYS = CONFIG_IA.flatMap((g) => {
+  const masters = g.groupHeaderKeys ?? [];
+  return masters.length > 0 ? masters : g.domains.flatMap((d) => d.headerKeys ?? []);
+});
+
+/** 变体分组：组头总闸 ⇒ { name: 组名, keys: 子域变体开关键 }（关闭变体时的提示判据）。 */
+const GAME_SWITCH_VARIANTS = Object.fromEntries(
+  CONFIG_IA.filter((g) => (g.groupHeaderKeys ?? []).length > 0).map((g) => [
+    g.groupHeaderKeys[0],
+    { name: g.group, keys: g.domains.flatMap((d) => d.headerKeys ?? []) },
+  ]),
+);
 
 /**
- * 关闭一个玩法后，是否已经**没有任何**开放玩法（用于确认文案的加强提示）。
- * 纯函数（全部输入走参数）—— 静态闸用 vm 执行它做行为自证。
+ * 变体开关判据（纯函数）：关闭 target 变体后，同组是否已没有其它开启的变体。
+ * 仅变体键适用（非变体键返回 false）；与总闸判据分开 —— 关一个变体时只在另一变体也关才提示。
  */
-function lastEnabledGameWarning(currentConfig, targetKey, defaults, headerKeys) {
-  return headerKeys
-    .filter((k) => k !== targetKey)
-    .every((k) => (k in currentConfig ? currentConfig[k].value : defaults[k]) === false);
+function lastVariantWarning(currentConfig, targetKey, defaults, variantGroups) {
+  const group = Object.values(variantGroups).find((g) => g.keys.includes(targetKey));
+  if (!group) return false;
+  const enabled = (k) =>
+    (k !== targetKey ? (k in currentConfig ? currentConfig[k].value : defaults[k]) : false) === true;
+  return group.keys.filter((k) => k !== targetKey).every((k) => !enabled(k));
 }
 
-/** IA 表收录的全部键（用于求未分组差集；含玩法域的顶部开关键）。 */
+/**
+ * 总闸/玩法判据（纯函数）：关闭 target 后，是否已**没有任何**其它可玩玩法/变体
+ * （用于确认文案的加强提示）。组头总闸按「总闸开 && 任一变体开」才算可玩 ——
+ * 即“没有可玩变体”口径。
+ */
+function lastEnabledGameWarning(currentConfig, targetKey, defaults, switchKeys, variantGroups) {
+  const enabled = (k) =>
+    (k !== targetKey ? (k in currentConfig ? currentConfig[k].value : defaults[k]) : false) === true;
+  return switchKeys
+    .filter((k) => k !== targetKey)
+    .every((k) => {
+      const group = variantGroups[k];
+      if (!group) return !enabled(k);
+      return !(enabled(k) && group.keys.some(enabled));
+    });
+}
+
+/** 组头总闸键（组级 groupHeaderKeys 并集）：搜索/兜底按组头卡渲染，不落普通布尔行。 */
+const GROUP_HEADER_KEY_SET = new Set(CONFIG_IA.flatMap((g) => g.groupHeaderKeys ?? []));
+/** 组头键 ⇒ 组名（组头卡标题）。 */
+const GROUP_HEADER_LABELS = Object.fromEntries(
+  CONFIG_IA.flatMap((g) => (g.groupHeaderKeys ?? []).map((k) => [k, g.group])),
+);
+
+/** IA 表收录的全部键（用于求未分组差集；含组头总闸与玩法域开关键）。 */
 const IA_KEY_SET = new Set(
-  IA_DOMAINS.flatMap((d) => [...(d.headerKeys ?? []), ...d.tabs.flatMap((t) => t.keys)]),
+  IA_DOMAINS.flatMap((d) => [
+    ...d.groupHeaderKeys,
+    ...(d.headerKeys ?? []),
+    ...d.tabs.flatMap((t) => t.keys),
+  ]),
 );
 /** 快照表外键的虚拟域（计数 0 时不渲染）。 */
 const UNGROUPED_DOMAIN_ID = '__ungrouped';
@@ -1131,12 +1281,13 @@ const DEFAULT_CFG_UI = () => ({ domainId: 'ddz', query: '', tabId: null, tabDoma
  * 左树配置叶 id ⇄ IA 域 id（HTML 静态树用固定叶 id；IA 表保留源生域 id）。
  * 顺序 = 左树渲染序；末项 = 动态「未分组」叶（计数 0 时隐藏）。
  * 2026-10-21：客户端接入已并入 risk 域页签，独立叶删除。
- * 2026-10-28：新增「四川麻将」域叶（玩法域 = 3：斗地主/跑得快/四川麻将；7+1 叶）。
+ * 2026-12-05：四川麻将拆成「血战到底 / 血流成河」两变体叶（组头总闸不占叶）。
  */
 const CFG_NAV = [
   { leaf: 'nav-cfg-ddz-btn', count: 'nav-count-ddz', domain: 'ddz' },
   { leaf: 'nav-cfg-pdk-btn', count: 'nav-count-pdk', domain: 'pdk' },
-  { leaf: 'nav-cfg-mahjong-btn', count: 'nav-count-mahjong', domain: 'mahjong' },
+  { leaf: 'nav-cfg-mahjong-xzdd-btn', count: 'nav-count-mahjong-xzdd', domain: 'mahjong-xzdd' },
+  { leaf: 'nav-cfg-mahjong-xlch-btn', count: 'nav-count-mahjong-xlch', domain: 'mahjong-xlch' },
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
@@ -1145,7 +1296,20 @@ const CFG_NAV = [
 ];
 
 /**
- * v2.1 简单键控件定稿表（72 键；其余 5 键由结构化编辑器承接，见 STRUCT_KEYS）。
+ * 左树组标题行（组头总闸状态；组头键不占叶，变体叶照旧点击切域）。
+ * updateCfgNav 先算叶显隐再算组标题 —— 子叶全隐藏时组标题一并隐藏。
+ */
+const CFG_GROUP_NAV = [
+  {
+    title: 'nav-group-mahjong',
+    state: 'nav-state-mahjong-group',
+    group: '四川麻将',
+    masterKey: 'game.mahjong.enabled',
+  },
+];
+
+/**
+ * v2.1 简单键控件定稿表（100 键；其余 9 键由结构化编辑器承接，见 STRUCT_KEYS）。
  * type：'bool' 开关 | 'number' 数字行 | 'text' 文本行；suffix 仅当 CONFIG_NOTES
  * 「取值」原文有量词时出现（无量词不给后缀，范围由详情行展示，勿臆造）。
  * label = 行卡片中文短名（效果图评审基线，改名须同步改方案与探针）。
@@ -1235,26 +1399,36 @@ const CONFIG_CONTROLS = {
   'client.appEnabled': { label: 'App 端', type: 'bool' },
   'client.h5Enabled': { label: 'H5 端', type: 'bool' },
   'game.doudizhu.enabled': { label: '斗地主总开关', type: 'bool' },
-  // 四川麻将（11 简单键；档位表与规则 JSON 是结构化键）
+  // 四川麻将两变体（2026-12-05）：域总闸 + 每变体 9 简单键（档位表与规则是结构化键）
   'game.mahjong.enabled': { label: '麻将总开关', type: 'bool' },
-  'game.mahjong.freeRoomEnabled': { label: '免费场', type: 'bool' },
-  'game.mahjong.goldRoomEnabled': { label: '金币场', type: 'bool' },
-  'game.mahjong.friendRoomEnabled': { label: '好友房', type: 'bool' },
-  'game.mahjong.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
-  'game.mahjong.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
-  'game.mahjong.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
-  'game.mahjong.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
-  'game.mahjong.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
-  'game.mahjong.xlchEnabled': { label: '血流成河总开关', type: 'bool' },
-  'game.mahjong.xlchEntryMultiplier': { label: '血流入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xzdd.enabled': { label: '血战到底开关', type: 'bool' },
+  'game.mahjong.xzdd.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xzdd.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xzdd.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xzdd.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xzdd.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xzdd.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xlch.enabled': { label: '血流成河开关', type: 'bool' },
+  'game.mahjong.xlch.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xlch.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xlch.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xlch.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xlch.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xlch.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
 };
 
-/** 7 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。 */
+/** 9 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-05：麻将拆成两变体档位表 + 两套规则。 */
 const STRUCT_KEYS = new Set([
   'game.levels.doudizhu',
   'game.levels.paodekuai',
-  'game.levels.mahjong',
-  'game.mahjong.rules',
+  'game.levels.mahjong.xzdd',
+  'game.levels.mahjong.xlch',
+  'game.mahjong.xzdd.rules',
+  'game.mahjong.xlch.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -1263,8 +1437,10 @@ const STRUCT_KEYS = new Set([
 const STRUCT_META = {
   'game.levels.doudizhu': { label: '斗地主档位表' },
   'game.levels.paodekuai': { label: '跑得快档位表' },
-  'game.levels.mahjong': { label: '四川麻将档位表' },
-  'game.mahjong.rules': { label: '四川麻将规则' },
+  'game.levels.mahjong.xzdd': { label: '血战到底档位表' },
+  'game.levels.mahjong.xlch': { label: '血流成河档位表' },
+  'game.mahjong.xzdd.rules': { label: '血战到底规则' },
+  'game.mahjong.xlch.rules': { label: '血流成河规则' },
   'pay.rechargePackages': { label: '充值档位表' },
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
@@ -2108,7 +2284,7 @@ async function login(username, password) {
   showMainView();
 }
 
-/** 拉全量 113 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
+/** 拉全量 125 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
 async function loadAll() {
   const epoch = agentsState.epoch;
   const { status, body } = await api('/api/admin/config');
@@ -2137,9 +2313,14 @@ function ungroupedKeys() {
   return snapshotKeys().filter((k) => !IA_KEY_SET.has(k) && !LEGACY_KEY_SET.has(k));
 }
 
-/** 某域在当前快照中的键数（= 其各页签已下发键的并集计数）。 */
+/**
+ * 某域在当前快照中的键数（= 其各页签 + 组头总闸 + 域开关键已下发键的并集计数）。
+ * 2026-12-05：组头总闸计入组一次（组级字段只出现一次，不复制到两个子域重复计）。
+ */
 function domainSnapshotCount(domain) {
+  if (!domain) return 0;
   const keys = new Set([
+    ...(domain.groupHeaderKeys ?? []),
     ...(domain.headerKeys ?? []),
     ...(domain.tabs ?? []).flatMap((t) => t.keys),
   ]);
@@ -2159,7 +2340,8 @@ function domainById(id) {
   return IA_DOMAINS.find((d) => d.id === id) ?? null;
 }
 
-/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 10 叶由 applyRoleNav 按 VIEW_ORDER 处理）。 */
+/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 10 叶由 applyRoleNav 按 VIEW_ORDER 处理）。
+ *  2026-12-05：组标题行显示组头总闸状态（组头键不占叶）。 */
 function updateCfgNav() {
   const canCfg = canView('config');
   const extra = ungroupedKeys();
@@ -2170,6 +2352,15 @@ function updateCfgNav() {
         : domainSnapshotCount(IA_DOMAINS.find((d) => d.id === m.domain));
     $(m.count).textContent = n > 0 ? String(n) : '';
     $(m.leaf).hidden = !canCfg || n === 0;
+  }
+  for (const g of CFG_GROUP_NAV) {
+    const members = CFG_NAV.filter(
+      (m) => IA_DOMAINS.find((d) => d.id === m.domain)?.group === g.group,
+    );
+    const visible = canCfg && members.some((m) => !$(m.leaf).hidden);
+    const master = currentConfig[g.masterKey];
+    $(g.title).hidden = !visible;
+    $(g.state).textContent = master ? (master.value === true ? '总闸开' : '总闸关') : '';
   }
 }
 
@@ -2283,9 +2474,14 @@ function renderConfigRows({ preserve = false } = {}) {
   }
 }
 
-/** 非搜索域渲染：header 开关键卡 →（多页签）页签条 + 全部面板 /（单页签）分区标题 + 键。 */
+/** 非搜索域渲染：组头总闸卡 → 域开关键卡 →（多页签）页签条 + 全部面板 /（单页签）分区标题 + 键。 */
 function renderCfgDomain(host, domain) {
   let rendered = 0;
+  // 组头总闸卡（2026-12-05）：选中任一子域时，在域头/页签条之前渲染组级总开关。
+  for (const key of domain.groupHeaderKeys ?? []) {
+    host.append(buildGameHeader({ name: `${domain.group}（总开关）` }, key));
+    rendered += 1;
+  }
   // 玩法域顶部开关卡：域级开关，永远在页签条之前。
   for (const key of domain.headerKeys ?? []) {
     host.append(buildGameHeader(domain, key));
@@ -2405,6 +2601,10 @@ function btn(text, className) {
 }
 
 function buildKeyCard(key) {
+  // 组头总闸（搜索/兜底态）：按组头卡渲染，不落普通布尔行。
+  if (GROUP_HEADER_KEY_SET.has(key)) {
+    return buildGameHeader({ name: `${GROUP_HEADER_LABELS[key]}（总开关）` }, key);
+  }
   if (STRUCT_KEYS.has(key)) return buildStructCard(key);
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
   return buildJsonRow(key);
@@ -2477,13 +2677,25 @@ function buildGameHeader(domain, key) {
   input.addEventListener('change', async () => {
     const next = input.checked;
     if (!next) {
-      const last = lastEnabledGameWarning(
-        currentConfig,
-        key,
-        GAME_SWITCH_DEFAULTS,
-        GAME_SWITCH_KEYS,
-      );
-      const tail = last ? '\n这是最后一个开放的玩法，关闭后大厅将没有可选玩法。' : '';
+      // 两个判据（2026-12-05）：变体开关只在同组另一变体也关时提示；总闸/普通玩法按「没有可玩变体」。
+      const variantGroup = Object.values(GAME_SWITCH_VARIANTS).find((g) => g.keys.includes(key));
+      const lastVariant =
+        variantGroup !== undefined &&
+        lastVariantWarning(currentConfig, key, GAME_SWITCH_DEFAULTS, GAME_SWITCH_VARIANTS);
+      const lastGame =
+        !lastVariant &&
+        lastEnabledGameWarning(
+          currentConfig,
+          key,
+          GAME_SWITCH_DEFAULTS,
+          GAME_SWITCH_KEYS,
+          GAME_SWITCH_VARIANTS,
+        );
+      const tail = lastVariant
+        ? `\n这是「${variantGroup.name}」最后一个开放的变体，关闭后大厅将没有可玩的${variantGroup.name}变体。`
+        : lastGame
+          ? '\n这是最后一个开放的玩法，关闭后大厅将没有可选玩法。'
+          : '';
       if (
         !confirm(
           `关闭「${domain.name}」？\n新的匹配/建房将被拒绝（12012），进行中的对局与已有房间不受影响。${tail}`,
@@ -2506,7 +2718,7 @@ function buildGameHeader(domain, key) {
   return card;
 }
 
-/** 47 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
+/** 100 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
 function buildSimpleRow(key) {
   const ctrl = CONFIG_CONTROLS[key];
   const writable = canWriteConfigKey(key);
@@ -2829,7 +3041,7 @@ function buildMahjongRulesEditor(body, ctx) {
       const targetLabel = MAHJONG_PRESET_LABELS[target] ?? target;
       if (
         !confirm(
-          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需 game.mahjong.sbrGoldEnabled=开）`,
+          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需所选变体的 game.mahjong.<变体>.sbrGoldEnabled=开）`,
         )
       ) {
         return;
@@ -3018,11 +3230,19 @@ function buildStructCard(key) {
     reset = resetter;
   };
 
-  if (key === 'game.levels.doudizhu' || key === 'game.levels.paodekuai' || key === 'game.levels.mahjong') buildLevelsEditor(body, ctx);
-  else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
+  if (
+    key === 'game.levels.doudizhu' ||
+    key === 'game.levels.paodekuai' ||
+    key === 'game.levels.mahjong.xzdd' ||
+    key === 'game.levels.mahjong.xlch'
+  ) {
+    buildLevelsEditor(body, ctx);
+  } else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
   else if (key === 'game.doudizhu.robot.skillDistribution') buildDistributionEditor(body, ctx);
   else if (key === 'game.doudizhu.robot.modelBySkill') buildModelEditor(body, ctx);
-  else if (key === 'game.mahjong.rules') buildMahjongRulesEditor(body, ctx);
+  else if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
+    buildMahjongRulesEditor(body, ctx);
+  }
 
   revertBtn.addEventListener('click', () => {
     reset();

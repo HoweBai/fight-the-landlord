@@ -53,9 +53,13 @@ const SNAPSHOT = {
   'game.paodekuai.enabled': false,
   'game.paodekuai.twoPlayerEnabled': false,
   'game.paodekuai.freeRoomEnabled': true,
-  'game.mahjong.enabled': false,
-  'game.mahjong.freeRoomEnabled': false,
-  'game.mahjong.entryMultiplier': 10,
+  'game.mahjong.enabled': true,
+  'game.mahjong.xzdd.enabled': true,
+  'game.mahjong.xzdd.freeRoomEnabled': true,
+  'game.mahjong.xzdd.entryMultiplier': 10,
+  'game.mahjong.xlch.enabled': false,
+  'game.mahjong.xlch.freeRoomEnabled': true,
+  'game.mahjong.xlch.entryMultiplier': 10,
   'ad.reliefAdpid': 'adunit-1',
 };
 
@@ -195,20 +199,54 @@ ok(
   '重复点 active 页签不重建 DOM',
 );
 
-// 麻将域叶（2026-10-28 回归）：域进了 CONFIG_IA 但曾漏 CFG_NAV/HTML 叶 ⇒
-// 刷新后配置页除搜索框外无任何麻将入口。此处按用户路径自证：叶可见 + 点击可切域渲染。
-ok($(window, 'nav-cfg-mahjong-btn') !== null, '存在麻将域叶 #nav-cfg-mahjong-btn');
-ok($(window, 'nav-cfg-mahjong-btn')?.hidden === false, '麻将域叶可见（快照含麻将键）');
-ok(clickIf(window, 'nav-cfg-mahjong-btn'), '点击麻将域叶');
+// 麻将两变体域叶（2026-12-05）：组头总闸 + 两个变体子域，各 3 页签。
+// 旧单叶删除后，刷新配置页仍须有血战/血流两个入口（2026-10-28 漏叶回归的变体形态）。
+ok($(window, 'nav-cfg-mahjong-btn') === null, '旧单麻将域叶 #nav-cfg-mahjong-btn 已移除');
+ok($(window, 'nav-cfg-mahjong-xzdd-btn') !== null, '存在血战变体叶 #nav-cfg-mahjong-xzdd-btn');
+ok($(window, 'nav-cfg-mahjong-xlch-btn') !== null, '存在血流变体叶 #nav-cfg-mahjong-xlch-btn');
+ok($(window, 'nav-cfg-mahjong-xzdd-btn')?.hidden === false, '血战变体叶可见（快照含血战键）');
+ok($(window, 'nav-cfg-mahjong-xlch-btn')?.hidden === false, '血流变体叶可见（快照含血流键）');
+ok(clickIf(window, 'nav-cfg-mahjong-xzdd-btn'), '点击血战变体叶');
 await sleep(40);
-ok(tabs().length === 3, `四川麻将 3 个页签（实测 ${tabs().length}）`);
-ok(activeTabText() === '场次开关', `麻将默认=第一个有键页签（实测 ${activeTabText()}）`);
-ok(keyCard('game.mahjong.enabled') !== null, '麻将总开关键卡存在');
-ok(keyCard('game.mahjong.freeRoomEnabled') !== null, '麻将免费场键卡存在');
+ok(tabs().length === 3, `血战到底 3 个页签（实测 ${tabs().length}）`);
+ok(activeTabText() === '场次开关', `血战默认=第一个有键页签（实测 ${activeTabText()}）`);
+ok(keyCard('game.mahjong.enabled') !== null, '组头总闸卡在血战视图顶部');
+ok(keyCard('game.mahjong.xzdd.enabled') !== null, '血战变体开关键卡存在');
+ok(keyCard('game.mahjong.xzdd.freeRoomEnabled') !== null, '血战免费场键卡存在');
 ok(
-  $(window, 'nav-cfg-mahjong-btn')?.classList.contains('active'),
-  '麻将域叶高亮（cfgUI.domainId=mahjong）',
+  $(window, 'nav-cfg-mahjong-xzdd-btn')?.classList.contains('active'),
+  '血战域叶高亮（cfgUI.domainId=mahjong-xzdd）',
 );
+ok(clickIf(window, 'nav-cfg-mahjong-xlch-btn'), '点击血流变体叶');
+await sleep(40);
+ok(tabs().length === 3, `血流成河 3 个页签（实测 ${tabs().length}）`);
+ok(activeTabText() === '场次开关', `血流默认=第一个有键页签（实测 ${activeTabText()}）`);
+ok(keyCard('game.mahjong.enabled') !== null, '组头总闸卡在血流视图顶部');
+ok(keyCard('game.mahjong.xlch.enabled') !== null, '血流变体开关键卡存在');
+ok(keyCard('game.mahjong.xlch.freeRoomEnabled') !== null, '血流免费场键卡存在');
+ok(
+  $(window, 'nav-cfg-mahjong-xlch-btn')?.classList.contains('active'),
+  '血流域叶高亮（cfgUI.domainId=mahjong-xlch）',
+);
+// 左树组标题行显示组头总闸状态（组头键不占叶）。
+ok($(window, 'nav-group-mahjong')?.hidden === false, '组标题行可见');
+ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '组标题行显示总闸状态');
+
+// 搜索：组头总闸走组头卡渲染（不当普通布尔行），变体键正常命中。
+search.value = 'mahjong';
+search.dispatchEvent(new window.Event('input', { bubbles: true }));
+await sleep(40);
+const searchedMaster = keyCard('game.mahjong.enabled');
+ok(searchedMaster !== null, '搜索结果含组头总闸键');
+ok(
+  searchedMaster?.classList.contains('game-switch-card') === true,
+  '搜索态组头总闸按组头卡渲染（非普通布尔行）',
+);
+ok(keyCard('game.mahjong.xzdd.enabled') !== null, '搜索结果含血战变体开关');
+search.value = '';
+search.dispatchEvent(new window.Event('input', { bubbles: true }));
+await sleep(40);
+ok(tabs().length === 3, '清空搜索回到血流变体 3 页签');
 
 // 单页签域：无页签条
 clickIf(window, 'nav-cfg-dataad-btn');
