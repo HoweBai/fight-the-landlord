@@ -330,9 +330,11 @@ domains: [
   `flatMap` 丢掉组级字段）；`IA_KEY_SET` 收录 `groupHeaderKeys`（不再落入“未分组”）。
 - `renderCfgDomain`：选中任一子域时，在域头/页签条**之前**渲染组头卡（`buildGameHeader` 用组名
   “四川麻将（总开关）”）；同一共享键在两个子域视图各出现一次，保存后统一刷新。
-- 计数/导航：`domainSnapshotCount` 把组头键计入组一次（不重复计两子域）；`updateCfgNav` 组标题行
-  显示组头键状态；`CFG_NAV` 改为两个变体叶 `nav-cfg-mahjong-xzdd-btn` / `nav-cfg-mahjong-xlch-btn`
-  （删除旧 `nav-cfg-mahjong-btn`）；`admin/index.html` 同步两片叶；组头键**不需要**独立叶。
+- 计数/导航：`domainSnapshotCount` 的**组级计数**把组头键计入组一次；各变体叶的徽标
+  按其视图**可见卡片**计数（组头卡在每个子域视图均渲染 ⇒ 可含该共享键，不是第二真源）；
+  `updateCfgNav` 组标题行显示组头键状态；`CFG_NAV` 改为两个变体叶
+  `nav-cfg-mahjong-xzdd-btn` / `nav-cfg-mahjong-xlch-btn`（删除旧 `nav-cfg-mahjong-btn`）；
+  `admin/index.html` 同步两片叶；组头键**不需要**独立叶。
 - `verify-admin-static.mjs`：headerKeys/nav 叶断言支持 groupHeaderKeys（组头键不要求叶，但必须在
   `IA_KEY_SET` 且不在未分组）；`admin-config-tabs-probe` 按两变体叶。
 - `GAME_SWITCH_KEYS` / `GAME_SWITCH_DEFAULTS` / `lastEnabledGameWarning` 拆成“总闸”和“变体开关”
