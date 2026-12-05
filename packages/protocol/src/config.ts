@@ -1,6 +1,7 @@
 /**
- * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1 + 血流成河 T2：
- * 平台配置的**契约面**（115 键清单、校验函数、客户端子集）。
+ * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1 + 血流成河 T2 +
+ * 麻将两变体完整平行配置（2026-12-05）：
+ * 平台配置的**契约面**（125 键清单、校验函数、客户端子集）。
  *
  * ⚠️ 2026-10-21：写入口不再要求「缺省档 ∈ 档位表」——缺省改由档位表最低档推导，
  * 本包不再提供任何底分缺省常量。
@@ -181,24 +182,34 @@ export const CONFIG_KEYS = [
   'agent.inviteEnabled',
   /** 代理分润（2026-11-03）：注册邀请码必填开关（严格 boolean、种子 false；客户端可见——裸名 `agentInviteRequired`）。 */
   'agent.inviteRequired',
-  // ── 四川麻将（2026-10-28）────────────────────────────────────────────
-  'game.levels.mahjong',
+  // ── 四川麻将：两变体完整平行配置（2026-12-05）────────────────────────
+  // 保留域总闸 `game.mahjong.enabled`；每变体 11 键 ×2；旧 12 共用键已删除（§4.2）。
+  /** 域总闸：关 ⇒ 两变体一起关（保留键，不进变体前缀）。 */
   'game.mahjong.enabled',
-  'game.mahjong.freeRoomEnabled',
-  'game.mahjong.goldRoomEnabled',
-  'game.mahjong.friendRoomEnabled',
-  'game.mahjong.freeBotFillEnabled',
-  'game.mahjong.goldBotFillEnabled',
-  'game.mahjong.entryMultiplier',
-  'game.mahjong.rakePercent',
-  'game.mahjong.sbrGoldEnabled',
-  'game.mahjong.rules',
-  /** 血流成河并行玩法（第 114 键）：xlch 玩法总闸（严格 boolean、种子 `false`——默认暗上线；
-   *  客户端经 `games.mahjong.variants.xlch` 消费，本键不进 CLIENT_CONFIG_KEYS）。 */
-  'game.mahjong.xlchEnabled',
-  /** 血流成河并行玩法（第 115 键）：xlch 入场门槛倍率（int、`1 ≤ n ≤ 100`、种子 10——与血战一致；
-   *  入场门槛/机器人水位/客户端门槛三处共用；客户端经 `variants.xlch.entryMultiplier` 消费）。 */
-  'game.mahjong.xlchEntryMultiplier',
+  /** 血战到底（xzdd，默认变体）：变体开关（布尔；种子 true）。 */
+  'game.mahjong.xzdd.enabled',
+  'game.mahjong.xzdd.freeRoomEnabled',
+  'game.mahjong.xzdd.goldRoomEnabled',
+  'game.mahjong.xzdd.friendRoomEnabled',
+  'game.mahjong.xzdd.freeBotFillEnabled',
+  'game.mahjong.xzdd.goldBotFillEnabled',
+  'game.mahjong.xzdd.entryMultiplier',
+  'game.mahjong.xzdd.rakePercent',
+  'game.mahjong.xzdd.sbrGoldEnabled',
+  'game.mahjong.xzdd.rules',
+  'game.levels.mahjong.xzdd',
+  /** 血流成河（xlch，暗上线默认关）：变体开关（布尔；种子 false）。 */
+  'game.mahjong.xlch.enabled',
+  'game.mahjong.xlch.freeRoomEnabled',
+  'game.mahjong.xlch.goldRoomEnabled',
+  'game.mahjong.xlch.friendRoomEnabled',
+  'game.mahjong.xlch.freeBotFillEnabled',
+  'game.mahjong.xlch.goldBotFillEnabled',
+  'game.mahjong.xlch.entryMultiplier',
+  'game.mahjong.xlch.rakePercent',
+  'game.mahjong.xlch.sbrGoldEnabled',
+  'game.mahjong.xlch.rules',
+  'game.levels.mahjong.xlch',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -429,25 +440,34 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.paodekuai.freeBotFillEnabled',
   'game.paodekuai.goldBotFillEnabled',
   'game.mahjong.enabled',
-  'game.mahjong.freeRoomEnabled',
-  'game.mahjong.goldRoomEnabled',
-  'game.mahjong.friendRoomEnabled',
-  'game.mahjong.freeBotFillEnabled',
-  'game.mahjong.goldBotFillEnabled',
-  'game.mahjong.sbrGoldEnabled',
-  'game.mahjong.xlchEnabled',
+  // 麻将两变体完整平行（2026-12-05）：每变体 7 个布尔键（enabled/free/gold/friend/freeBot/goldBot/sbr）
+  'game.mahjong.xzdd.enabled',
+  'game.mahjong.xzdd.freeRoomEnabled',
+  'game.mahjong.xzdd.goldRoomEnabled',
+  'game.mahjong.xzdd.friendRoomEnabled',
+  'game.mahjong.xzdd.freeBotFillEnabled',
+  'game.mahjong.xzdd.goldBotFillEnabled',
+  'game.mahjong.xzdd.sbrGoldEnabled',
+  'game.mahjong.xlch.enabled',
+  'game.mahjong.xlch.freeRoomEnabled',
+  'game.mahjong.xlch.goldRoomEnabled',
+  'game.mahjong.xlch.friendRoomEnabled',
+  'game.mahjong.xlch.freeBotFillEnabled',
+  'game.mahjong.xlch.goldBotFillEnabled',
+  'game.mahjong.xlch.sbrGoldEnabled',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.rakePercent',
   'game.paodekuai.rakePercent',
-  'game.mahjong.rakePercent',
+  'game.mahjong.xzdd.rakePercent',
+  'game.mahjong.xlch.rakePercent',
 ];
 const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
   'game.paodekuai.entryMultiplier',
-  'game.mahjong.entryMultiplier',
-  'game.mahjong.xlchEntryMultiplier',
+  'game.mahjong.xzdd.entryMultiplier',
+  'game.mahjong.xlch.entryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
@@ -527,8 +547,12 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (key === 'game.paodekuai.multiplierCap') return parseMultiplierCap(value);
   // ── 平行化（2026-10-24）────────────────────────────────────────────────
   if (key === 'game.levels.doudizhu') return parseBaseScoreLevels(value);
-  if (key === 'game.levels.mahjong') return parseBaseScoreLevels(value);
-  if (key === 'game.mahjong.rules') return parseMahjongRules(value);
+  if (key === 'game.levels.mahjong.xzdd' || key === 'game.levels.mahjong.xlch') {
+    return parseBaseScoreLevels(value);
+  }
+  if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
+    return parseMahjongRules(value);
+  }
   if (GAME_BOOLEAN_KEYS.includes(key)) return parseStrictBoolean(key, value);
   if (GAME_RAKE_KEYS.includes(key)) return parseRakePercent(value, key);
   if (GAME_ENTRY_MULTIPLIER_KEYS.includes(key)) return parseEntryMultiplier(value, key);

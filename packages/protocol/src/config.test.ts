@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('既有键 + 跑得快风控两键；客户端子集暂不变', () => {
+  it('完整键清单恰 125 键（两变体平行）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -113,21 +113,31 @@ describe('完整键清单与客户端子集', () => {
       'agent.inviteEnabled',
       // 代理分润（2026-11-03）：注册邀请码必填（裸名 agentInviteRequired）
       'agent.inviteRequired',
-      // 四川麻将（2026-10-28）
-      'game.levels.mahjong',
+      // 四川麻将：两变体完整平行配置（2026-12-05）
+      // 保留域总闸 `game.mahjong.enabled`；旧 12 个共用键删除；每变体 11 键 ×2
       'game.mahjong.enabled',
-      'game.mahjong.freeRoomEnabled',
-      'game.mahjong.goldRoomEnabled',
-      'game.mahjong.friendRoomEnabled',
-      'game.mahjong.freeBotFillEnabled',
-      'game.mahjong.goldBotFillEnabled',
-      'game.mahjong.entryMultiplier',
-      'game.mahjong.rakePercent',
-      'game.mahjong.sbrGoldEnabled',
-      'game.mahjong.rules',
-      // 血流成河并行玩法（第 114/115 键；内部键——客户端经 games.mahjong.variants 消费，不进 CLIENT_CONFIG_KEYS）
-      'game.mahjong.xlchEnabled',
-      'game.mahjong.xlchEntryMultiplier',
+      'game.mahjong.xzdd.enabled',
+      'game.mahjong.xzdd.freeRoomEnabled',
+      'game.mahjong.xzdd.goldRoomEnabled',
+      'game.mahjong.xzdd.friendRoomEnabled',
+      'game.mahjong.xzdd.freeBotFillEnabled',
+      'game.mahjong.xzdd.goldBotFillEnabled',
+      'game.mahjong.xzdd.entryMultiplier',
+      'game.mahjong.xzdd.rakePercent',
+      'game.mahjong.xzdd.sbrGoldEnabled',
+      'game.mahjong.xzdd.rules',
+      'game.levels.mahjong.xzdd',
+      'game.mahjong.xlch.enabled',
+      'game.mahjong.xlch.freeRoomEnabled',
+      'game.mahjong.xlch.goldRoomEnabled',
+      'game.mahjong.xlch.friendRoomEnabled',
+      'game.mahjong.xlch.freeBotFillEnabled',
+      'game.mahjong.xlch.goldBotFillEnabled',
+      'game.mahjong.xlch.entryMultiplier',
+      'game.mahjong.xlch.rakePercent',
+      'game.mahjong.xlch.sbrGoldEnabled',
+      'game.mahjong.xlch.rules',
+      'game.levels.mahjong.xlch',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -789,33 +799,138 @@ describe('配置平行化（2026-10-24）：新键校验与旧键兼容', () => 
   });
 });
 
-describe('血流成河并行玩法（第 114/115 键）：xlch 配置与客户端变体视图', () => {
-  it('game.mahjong.xlchEnabled：严格 boolean（拒字符串/数字/null）', () => {
-    expect(parseConfigValue('game.mahjong.xlchEnabled', true)).toBe(true);
-    expect(parseConfigValue('game.mahjong.xlchEnabled', false)).toBe(false);
-    for (const bad of ['true', 'false', 0, 1, null, undefined, []]) {
-      expect(
-        () => parseConfigValue('game.mahjong.xlchEnabled', bad),
-        `xlchEnabled <- ${String(bad)}`,
-      ).toThrow(ProtocolError);
+const MAHJONG_VARIANT_KEYS = [
+  'game.mahjong.xzdd.enabled',
+  'game.mahjong.xzdd.freeRoomEnabled',
+  'game.mahjong.xzdd.goldRoomEnabled',
+  'game.mahjong.xzdd.friendRoomEnabled',
+  'game.mahjong.xzdd.freeBotFillEnabled',
+  'game.mahjong.xzdd.goldBotFillEnabled',
+  'game.mahjong.xzdd.entryMultiplier',
+  'game.mahjong.xzdd.rakePercent',
+  'game.mahjong.xzdd.sbrGoldEnabled',
+  'game.mahjong.xzdd.rules',
+  'game.levels.mahjong.xzdd',
+  'game.mahjong.xlch.enabled',
+  'game.mahjong.xlch.freeRoomEnabled',
+  'game.mahjong.xlch.goldRoomEnabled',
+  'game.mahjong.xlch.friendRoomEnabled',
+  'game.mahjong.xlch.freeBotFillEnabled',
+  'game.mahjong.xlch.goldBotFillEnabled',
+  'game.mahjong.xlch.entryMultiplier',
+  'game.mahjong.xlch.rakePercent',
+  'game.mahjong.xlch.sbrGoldEnabled',
+  'game.mahjong.xlch.rules',
+  'game.levels.mahjong.xlch',
+] as const;
+
+describe('麻将两变体完整平行配置（2026-12-05）：键面 125 与解析', () => {
+  it('麻将两变体完整平行：CONFIG_KEYS 恰 125，新 22 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(125);
+    for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
+    for (const key of [
+      'game.mahjong.freeRoomEnabled',
+      'game.mahjong.goldRoomEnabled',
+      'game.mahjong.friendRoomEnabled',
+      'game.mahjong.freeBotFillEnabled',
+      'game.mahjong.goldBotFillEnabled',
+      'game.mahjong.entryMultiplier',
+      'game.mahjong.rakePercent',
+      'game.mahjong.sbrGoldEnabled',
+      'game.mahjong.rules',
+      'game.mahjong.xlchEnabled',
+      'game.mahjong.xlchEntryMultiplier',
+      'game.levels.mahjong',
+    ]) {
+      expect(CONFIG_KEYS).not.toContain(key);
     }
-    expect(() => parseConfigValue('game.mahjong.xlchEnabled', 'true')).toThrow(
-      /game\.mahjong\.xlchEnabled.*boolean/,
-    );
   });
 
-  it('game.mahjong.xlchEntryMultiplier：整数 1 ≤ n ≤ 100（与玩法级门槛同 parser，错误文案带键名）', () => {
-    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 10)).toBe(10); // 种子 10 = 与血战一致
-    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 1)).toBe(1);
-    expect(parseConfigValue('game.mahjong.xlchEntryMultiplier', 100)).toBe(100);
-    for (const bad of [0, 101, -1, 1.5]) {
-      expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', bad), String(bad)).toThrow(
-        new RegExp('game\\.mahjong\\.xlchEntryMultiplier'),
+  it('新键解析：布尔/倍率/抽水/档位/规则', () => {
+    expect(parseConfigValue('game.mahjong.xzdd.enabled', true)).toBe(true);
+    expect(() => parseConfigValue('game.mahjong.xzdd.enabled', 'true')).toThrow(/boolean/);
+    expect(parseConfigValue('game.mahjong.xlch.entryMultiplier', 10)).toBe(10);
+    expect(parseConfigValue('game.mahjong.xzdd.rakePercent', 10)).toBe(10);
+    expect(
+      parseConfigValue('game.levels.mahjong.xzdd', [
+        { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+      ]),
+    ).toEqual([{ name: '休闲场', baseScore: 15, entryFeePercent: 0 }]);
+    expect(() => parseConfigValue('game.mahjong.xlch.rules', { unknownKey: 1 })).toThrow();
+  });
+
+  it('两变体 enabled：严格 boolean（拒字符串/数字/null）', () => {
+    for (const key of [
+      'game.mahjong.xzdd.enabled',
+      'game.mahjong.xlch.enabled',
+    ] as const) {
+      expect(parseConfigValue(key, true)).toBe(true);
+      expect(parseConfigValue(key, false)).toBe(false);
+      for (const bad of ['true', 'false', 0, 1, null, undefined, []]) {
+        expect(() => parseConfigValue(key, bad), `${key} <- ${String(bad)}`).toThrow(
+          ProtocolError,
+        );
+      }
+      expect(() => parseConfigValue(key, 'true')).toThrow(
+        new RegExp(`${key.replaceAll('.', '\\.')}.*boolean`),
       );
     }
-    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', 0)).toThrow(/1 ≤ n ≤ 100/);
-    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', 1.5)).toThrow(/整数/);
-    expect(() => parseConfigValue('game.mahjong.xlchEntryMultiplier', '10')).toThrow(/整数/);
+  });
+
+  it('两变体 entryMultiplier：整数 1 ≤ n ≤ 100（与玩法级门槛同 parser，错误文案带键名）', () => {
+    for (const key of [
+      'game.mahjong.xzdd.entryMultiplier',
+      'game.mahjong.xlch.entryMultiplier',
+    ] as const) {
+      expect(parseConfigValue(key, 10)).toBe(10); // 种子 10 = 与血战一致
+      expect(parseConfigValue(key, 1)).toBe(1);
+      expect(parseConfigValue(key, 100)).toBe(100);
+      for (const bad of [0, 101, -1, 1.5]) {
+        expect(() => parseConfigValue(key, bad), String(bad)).toThrow(
+          new RegExp(key.replaceAll('.', '\\.')),
+        );
+      }
+      expect(() => parseConfigValue(key, 0)).toThrow(/1 ≤ n ≤ 100/);
+      expect(() => parseConfigValue(key, 1.5)).toThrow(/整数/);
+      expect(() => parseConfigValue(key, '10')).toThrow(/整数/);
+    }
+  });
+
+  it('两变体 rakePercent：整数 0 ≤ n ≤ 50（错误文案带键名）', () => {
+    for (const key of [
+      'game.mahjong.xzdd.rakePercent',
+      'game.mahjong.xlch.rakePercent',
+    ] as const) {
+      expect(parseConfigValue(key, 0)).toBe(0);
+      expect(parseConfigValue(key, 10)).toBe(10);
+      expect(parseConfigValue(key, 50)).toBe(50);
+      for (const bad of [-1, 51, 1.5, '10', null]) {
+        expect(() => parseConfigValue(key, bad), `${key} <- ${String(bad)}`).toThrow(
+          new RegExp(key.replaceAll('.', '\\.')),
+        );
+      }
+    }
+  });
+
+  it('两变体档位/规则：levels 走 parseBaseScoreLevels；rules 走 parseMahjongRules（空对象 ⇒ 成都默认；未知字段 ⇒ 抛）', () => {
+    for (const key of [
+      'game.levels.mahjong.xzdd',
+      'game.levels.mahjong.xlch',
+    ] as const) {
+      const levels = [{ name: '休闲场', baseScore: 15 }];
+      expect(parseConfigValue(key, levels)).toEqual(levels);
+      expect(() => parseConfigValue(key, [])).toThrow(/非空/);
+      expect(() => parseConfigValue(key, [{ name: 'x', baseScore: 0 }])).toThrow(ProtocolError);
+    }
+    for (const key of [
+      'game.mahjong.xzdd.rules',
+      'game.mahjong.xlch.rules',
+    ] as const) {
+      // 空对象 ⇒ 补齐 preset 默认（成都），不是「无规则」
+      expect(parseConfigValue(key, {})).toEqual(parseConfigValue(key, undefined));
+      expect(parseConfigValue(key, { preset: 'chengdu' })).toMatchObject({ preset: 'chengdu' });
+      expect(() => parseConfigValue(key, { unknownKey: 1 })).toThrow(/unknown key/);
+    }
   });
 
   it('ClientGameConfig.variants：xlch 变体形状可用、可缺省（旧服务端 fail-safe）', () => {
