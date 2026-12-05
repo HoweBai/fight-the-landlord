@@ -727,6 +727,45 @@ describe('T26/2026-12-05：repairActiveVariant（配置加载后的变体可用�
     expect(store.activeVariant).toBe('xzdd');
     vi.unstubAllGlobals();
   });
+
+  it('refreshClientConfig：xlch 关闸回落 xzdd 后，场次跟着新变体修复（不残留 xlch 的 gold）', async () => {
+    const store = useGameStore();
+    store.setActiveMode('mahjong', 'xlch');
+    store.setRoomMode('gold');
+
+    // xlch（被关闭）：金币场；xzdd：只有免费场 ⇒ 回落 xzdd 后 roomMode 必须回到 random。
+    stubConfig({
+      baseScoreLevels: [],
+      freeRoomEnabled: false,
+      goldRoomEnabled: false,
+      entryMultiplier: 10,
+      games: {
+        mahjong: {
+          enabled: true,
+          supportedPlayerCounts: [4],
+          defaultPlayerCount: 4,
+          baseScoreLevels: [{ name: '血战场', baseScore: 10 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: false,
+          friendRoomEnabled: false,
+          entryMultiplier: 10,
+          variants: {
+            xzdd: xzddVariant({ freeRoomEnabled: true, goldRoomEnabled: false }),
+            xlch: xlchVariant({
+              enabled: false,
+              freeRoomEnabled: false,
+              goldRoomEnabled: true,
+            }),
+          },
+        },
+      },
+    });
+
+    expect(await refreshClientConfig()).toBe(true);
+    expect(store.activeVariant, '关闸 ⇒ 回落 xzdd').toBe('xzdd');
+    expect(store.roomMode, '场次修复必须在变体落定后跑（xzdd 无金币场）').toBe('random');
+    vi.unstubAllGlobals();
+  });
 });
 
 describe('2026-12-05：repairRoomMode 按当前变体的场次/档位修复', () => {

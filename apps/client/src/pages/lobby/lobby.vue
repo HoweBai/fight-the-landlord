@@ -366,11 +366,13 @@ async function loadClientConfig(replayed = false) {
       store.setClientConfig(cfg);
       // P1-10：`data === null` 是违约响应 —— 与失败同一处置（配置未知，不是「服务端说关」）。
       if (res.data == null) store.markClientConfigFailsafe();
+      // 修复顺序（2026-12-05）：玩法 → 变体 → 场次/底分。
+      // `repairRoomMode` 的场次开关与档位表从当前变体派生 ⇒ 必须在变体落定后跑。
       // S5.4：当前玩法若被服务端关闭 ⇒ 切到第一个可见玩法（并修复底分选中）
       repairActiveMode();
-      repairRoomMode();
-      // 血流成河 T27：变体修复与玩法/场次同一时机 —— 管理端关闸后不得继续带 xlch 发匹配（12012）。
+      // 血流成河 T27：变体修复与玩法同一时机 —— 管理端关闸后不得继续带 xlch 发匹配（12012）。
       repairActiveVariant();
+      repairRoomMode();
       levelsEmpty.value = store.activeLevels.length === 0;
       levelsFailed.value = false;
       notices.dismiss("levels");
@@ -380,8 +382,8 @@ async function loadClientConfig(replayed = false) {
     // P1-10：失败路径的 `cardCounterEnabled=false` 是「未知」不是「关」——打标记供牌桌区分。
     store.markClientConfigFailsafe();
     repairActiveMode();
-    repairRoomMode();
     repairActiveVariant();
+    repairRoomMode();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
     await dispatchRestFailure(res, {
@@ -406,8 +408,8 @@ async function loadClientConfig(replayed = false) {
     store.setClientConfig(FAILSAFE_CLIENT_CONFIG);
     store.markClientConfigFailsafe();
     repairActiveMode();
-    repairRoomMode();
     repairActiveVariant();
+    repairRoomMode();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
     reportError("lobby.loadClientConfig", e);

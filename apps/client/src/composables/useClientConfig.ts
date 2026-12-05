@@ -256,11 +256,13 @@ export async function refreshClientConfig(): Promise<boolean> {
     const res = await fetchClientConfig();
     if (res.code !== 0 || res.data === null || res.data === undefined) return false;
     useGameStore().setClientConfig(normalizeClientConfig(res.data));
-    // P1-12：与大厅同一份修复 —— 管理端刚关掉当前场次时，下一次匹配不得再发旧 mode。
+    // 修复顺序（2026-12-05）：玩法 → 变体 → 场次/底分。
+    // `repairRoomMode` 的场次开关与档位表都从当前变体派生 ⇒ 必须在变体落定后跑；
+    // 否则「xlch 关闸 → 回 xzdd」后，场次仍可能停在只属于 xlch 的 gold。
+    // P1-12：管理端刚关掉当前场次时，下一次匹配不得再发旧 mode。
     repairActiveMode();
-    repairRoomMode();
-    // 血流成河 T26：变体修复与玩法/场次修复同路径 —— 关闸后下一次匹配不得再发 xlch。
     repairActiveVariant();
+    repairRoomMode();
     return true;
   } catch {
     return false;
