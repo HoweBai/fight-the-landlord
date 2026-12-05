@@ -54,7 +54,7 @@ user-service 已占用 `1798900000000`。
 | **D2** | 域总闸 | `game.mahjong.enabled` 保留；变体开关 `game.mahjong.<v>.enabled` 独立 | 用户裁决 2；总闸关 = 两变体一起关 |
 | **D3** | 变体 enabled 交付 | 服务端在 `/api/config` 的 `variants.<v>.enabled` 中**与总闸合成**（`master && variant.enabled`） | 审查阻断-3：新客户端不能靠可能被压扁的顶层布尔区分 |
 | **D4** | 迁移 | 新时间戳 `1799000000000`；旧值复制两套；xlch.enabled 强制 false；删旧键；down 反向 | 审查阻断-1/高-1/低-3 |
-| **D5** | 变体开关执法 | `mahjongVariantEnabled(v)` 六点执法；麻将队列归一 `variant ?? 'xzdd'`；关闸语义同 xlch（12012 / 存量 12007 / 开局 fatal） | 审查阻断-2 |
+| **D5** | 变体开关执法 | 变体键 `mahjongVariantEnabled(v)` 六点执法；`mahjongVariantPlayable(v)=总闸&&变体` 只用于客户端交付；**总闸关：新入口 12012、存量票暂停/保留**；麻将队列归一 `variant ?? 'xzdd'`；变体关：12012 / 存量 12007 / 开局 fatal | 审查阻断-2/高-4 |
 | **D6** | 规则真源 | 每变体 `game.mahjong.<v>.rules`；`rooms.start` 读房间 variant 的 rules 并快照进 `game.start`；`session.rules` 仍是唯一运行时真源 | 用户裁决 1；审查高-3/6 |
 | **D7** | 客户端交付 | `variants` 对称完整字段；顶层 `games.mahjong.*` 镜像血战；新客户端变体级读点 | 用户裁决 4；审查阻断-3/高-5 |
 | **D8** | 后台 IA | 「四川麻将」组头总闸 + 两个变体 domain（各 3 页签）；规则表单 key 参数化 | 用户裁决 3；审查高-7/8 |
@@ -91,8 +91,8 @@ user-service 已占用 `1798900000000`。
 
 ### 4.3 计数
 
-`115 - 12 + 22 = 125`。protocol 的精确键集、admin 计数、client-config 夹具、seed 清单
-全部以 **125** 为准，旧 12 键必须缺席。
+`115 - 12 + 22 = 125`。protocol 的 admin 精确键集/计数/seed 清单以 **125** 为准，旧 12 键必须缺席；
+`/api/config` 顶层仍是 **23 键**（两变体 `variants` + 顶层镜像），不得把 22 个内部键塞进玩家面。
 
 ## 5. 迁移
 
@@ -102,7 +102,9 @@ user-service 已占用 `1798900000000`。
 照 `1796600000000-SplitGameConfig.ts` 的写法：
 
 - `normalizeDbJson()`：mysql2 的 json 列可能是字符串，先 `JSON.parse` 再 stringify；
-- 新键 `version = max(globalMax, sourceVersion)`（至少 1），保证全局 `version` 前进；
+- 新键 `version = max(globalMax, sourceVersion)`（至少 1，照 SplitGameConfig）。
+  **迁移不保证全局 `version` 前进**：发布流程重启/排空配置缓存；测试断言新键 version =
+  迁移前 globalMax 且全局 version 不下降。若未来要求前进，才改用 `globalMax+1` 并同步测试。
 - `INSERT IGNORE`（幂等，不覆盖运营已写入的新键）；
 - 逐键 fallback：旧键缺失时写代码默认值；
 - down 删除全部 22 个新键。
@@ -130,10 +132,13 @@ user-service 已占用 `1798900000000`。
 
 - 假 QueryRunner 单测：SQL 形状、幂等、旧键删除、down 删新键；
   并加**全仓迁移时间戳唯一**断言（同 `config-service/test/migration.test.ts` 的扫描形态）。
-- **真 MySQL up/down 测试**（或 conformance 升级夹具）：
+- **真栈升级夹具（slice-39 独立步骤，不是 vitest 假 runner）**：
   预置旧共用键与 xlch 两键的**非默认值**（如 `entryMultiplier=25`、`xlchEntryMultiplier=40`、
-  rules 改 SBR、levels 非默认）→ 跑 up → 断言两套新键逐值正确、旧键消失、version 前进；
-  再 down → 断言旧键恢复、22 个新键消失。必须覆盖 `normalizeDbJson` 的字符串形态。
+  rules 改 SBR、levels 非默认）→ 删 22 个新键与 `migrations_config` 对应迁移行 →
+  重启 config-service 触发迁移 → 断言两套新键逐值正确、旧键消失、新键 version =
+  迁移前 globalMax 且全局 version 不下降；再执行 down 的反向 SQL/hatch → 断言旧键恢复、
+  22 个新键消失。必须覆盖 `normalizeDbJson` 的字符串形态（`JSON.stringify` 后再存 JSON 列）。
+  该步骤与假 runner 单测并存：单测管 SQL 形状，真栈管取值/编码/version。
 
 ## 6. 服务端
 
@@ -144,7 +149,8 @@ user-service 已占用 `1798900000000`。
 | 方法 | 读取 | 默认/回退 |
 |---|---|---|
 | `gameEnabled(gameType)` | 域总闸；非麻将旧键不变 | 现有 |
-| `mahjongVariantEnabled(v)` | `game.mahjong.enabled && game.mahjong.<v>.enabled` | xzdd true / xlch false |
+| `mahjongVariantEnabled(v)` | 变体键 `game.mahjong.<v>.enabled` | **缺键 xzdd true / xlch false；存在非法 false**（kill-switch 纪律） |
+| `mahjongVariantPlayable(v)` | `gameEnabled('mahjong') && mahjongVariantEnabled(v)` | 客户端交付/可玩性 |
 | `friendRoomEnabled(gameType, v?)` | 麻将读 `game.mahjong.<v>.friendRoomEnabled`；非麻将旧键 | 现有 |
 | `freeRoomEnabled(gameType, v?)` / `goldRoomEnabled` | 同上 | 现有 |
 | `freeBotFillEnabled(gameType, v?)` / `goldBotFillEnabled` | 同上 | 现有 |
@@ -152,6 +158,7 @@ user-service 已占用 `1798900000000`。
 | `entryMultiplier(gameType, v?)` | `game.mahjong.<v>.entryMultiplier` | 缺键回落 xzdd 倍率 → 10 |
 | `rakePercent(gameType, v?)` | `game.mahjong.<v>.rakePercent` | 0 |
 | `mahjongSbrGoldEnabled(v)` | `game.mahjong.<v>.sbrGoldEnabled` | false |
+| `entryFeePercents(gameType, v?)` | `game.levels.mahjong.<v>` 的 entryFeePercent | 现有 |
 | `mahjongRules(v)` | `game.mahjong.<v>.rules` | 成都默认 |
 | `baseScoreLevels(gameType, v?)` / `levels` | `game.levels.mahjong.<v>` | null/[] fail-safe |
 
@@ -160,19 +167,29 @@ user-service 已占用 `1798900000000`。
 
 ### 6.2 变体开关执法（六点）
 
+**总闸 vs 变体闸（顺序写死）**：
+
+- **总闸关**（`game.mahjong.enabled=false`）：新匹配/建房/入座仍由现有 `gameEnabled` 检查
+  ⇒ 12012；`processQueue` 入口早退（存量票保留、暂停、不逐 tick 12012）；不新增 fatal；
+  `rooms.start` 的既有 autostart 行为不变。
+- **变体关**（`game.mahjong.<v>.enabled=false`）：新匹配/建房/入座 12012；`processQueue` 在总闸
+  早退**之后**先跑 `failExpired`（30s）再跳过该变体桶（存量票 12007）；`rooms.start` fatal 取消。
+- `mahjongVariantEnabled(v)` = **只读变体键**；`mahjongVariantPlayable(v)` = 总闸 && 变体，
+  只用于客户端交付/可玩性。
+
 新增 `mahjongVariantEnabled(v)`，在以下位置执法（与现有 xlch 执法点同形）：
 
 1. `gateway/message.router.ts` `handleMatch`：解析/归一 variant；xlch 旧 getter 改新；
-   已在队同维度先 12009，之后关闸 12012。
-2. `match/match.service.ts` `processQueue`：**先跑 failExpired**，再跳过 `!mahjongVariantEnabled(v)` 的
-   麻将桶；xzdd 5 段队列归一 `variant ?? 'xzdd'`。
-3. REST 建房 `rooms/rooms.controller.ts` / `rooms/rooms.service.ts`：variant 开关关 ⇒ 12012。
-4. WS `room.join`：variant 开关关/不匹配 ⇒ 12012（在登记座位之前）。
+   已在队同维度先 12009，之后变体关闸 12012。
+2. `match/match.service.ts` `processQueue`：**总闸早退之后**先跑 `failExpired`，再跳过
+   `!mahjongVariantEnabled(v)` 的麻将桶；xzdd 5 段队列归一 `variant ?? 'xzdd'`。
+3. REST 建房 `rooms/rooms.controller.ts` / `rooms/rooms.service.ts`：变体开关关 ⇒ 12012。
+4. WS `room.join`：变体开关关/不匹配 ⇒ 12012（在登记座位之前）。
 5. REST `room.join`：同上。
-6. `rooms/rooms.start.ts`：开局最后防线，variant 开关关 ⇒ **fatal 取消** + `system_warning(10007)` +
-   归池机器人，不进 5 次重试。
+6. `rooms/rooms.start.ts`：开局最后防线，**变体**开关关 ⇒ **fatal 取消** + `system_warning(10007)` +
+   归池机器人，不进 5 次重试；总闸关不新增 fatal。
 
-关闸语义（xzdd 与 xlch 同一套）：
+变体关闸语义（xzdd 与 xlch 同一套）：
 - 新匹配/建房/入座：12012，不入队/不建/不占座；
 - 存量票：先走 30s `failExpired` 窗口 ⇒ 12007；不主动踢在途局；
 - 在途局：按已快照规则打完（关闸不打断）；
@@ -180,16 +197,22 @@ user-service 已占用 `1798900000000`。
 
 ### 6.3 匹配 / 房间 / 开局
 
-- `match.service.ts`：`assertKnownBaseScore(gameType, baseScore, variant)`、档位表、`createGameRoom`
-  透传 variant、`botFillEnabled(mode, gameType, variant)`、`match_queue_length` 标签不变（已有 variant）。
+- `match.service.ts`：`assertKnownBaseScore(gameType, baseScore, variant)`、档位表、
+  `createGameRoom` 透传 variant、`botFillEnabled(mode, gameType, variant)`、
+  `match_queue_length` 标签不变（已有 variant）。
 - `message.router.ts`：好友房 `friendRoomEnabled(gameType, matchVariant)`；场次
   `free/goldRoomEnabled(gameType, matchVariant)`；门槛 `entryMultiplier(gameType, matchVariant)`。
-- `rooms.controller.ts` 房间列表：按 `room.variant ?? 'xzdd'` **逐房过滤**，不要入口一刀切；
-  REST 建房/入座用 `dto.variant ?? 'xzdd'`。
-- `rooms.service.ts` join：用 `room.variant ?? 'xzdd'` 判好友房开关。
+- **`rooms.service.ts create()`**：`baseScoreLevels(gameType, variant)` 是 REST 建房与匹配
+  `createGameRoom` 的**共同校验点**（非法底分拒绝、缺省档 = `Math.min(...levels)`、坏表 10007）；
+  必须按 `dto.variant ?? 'xzdd'` 取表，否则 xlch 专属底分会在 `create()` 被 xzdd 表拒成 10001。
+- `rooms.controller.ts` 房间列表：按 `room.variant ?? 'xzdd'` **逐房过滤**——只返回
+  “该房变体的 `friendRoomEnabled=true`” 的房间；非麻将保持现状；不要入口一刀切。
+- `rooms.service.ts join`：用 `room.variant ?? 'xzdd'` 判好友房开关；REST 建房/入座用
+  `dto.variant ?? 'xzdd'`。
 - `rooms.start.ts`：`mahjongRules(variant)`、`mahjongSbrGoldEnabled(variant)`、
   `entryFeePercents(gameType, variant)`、`levelNameFor(gameType, variant)`、补位/倍率同 variant；
-  `game.start({ variant, rules })`。
+  收费链 `chargeEntryFees`（`:441/:732`）→ `recordEntryFeeSkip`（`:952`）→ `levelNameFor`
+  （`:962/:989`）全部透传 variant；`game.start({ variant, rules })`。
 - 非麻将路径：variant 忽略，读取旧键，行为逐字不变。
 
 ### 6.4 结算 / 机器人
@@ -212,12 +235,12 @@ user-service 已占用 `1798900000000`。
 
 ```ts
 interface ClientGameVariantConfig {
-  enabled: boolean;          // 服务端已与总闸合成
-  entryMultiplier: number;
-  baseScoreLevels: BaseScoreLevel[];
-  freeRoomEnabled: boolean;
-  goldRoomEnabled: boolean;
-  friendRoomEnabled: boolean;
+  enabled?: boolean;         // 服务端已与总闸合成
+  entryMultiplier?: number;
+  baseScoreLevels?: BaseScoreLevel[];
+  freeRoomEnabled?: boolean;
+  goldRoomEnabled?: boolean;
+  friendRoomEnabled?: boolean;
   mahjongRules?: MahjongRulesClientView;
 }
 interface ClientGameConfig {
@@ -238,6 +261,9 @@ interface ClientGameConfig {
   旧客户端不会误入血流。
 - `/api/config` 顶层键集不变；新键不进顶层。
 - 服务端缺新键/坏值：xzdd fail-safe 按旧顶层字段/默认；xlch 缺失 ⇒ 卡不渲染。
+- **半成品 variants 兼容**：现网旧服务端的 `variants.xlch` 只有 `{enabled, entryMultiplier}`。
+  变体 wire 字段因此全部可选；新客户端对 **xlch 缺任一必需字段 ⇒ 卡不渲染**，对 **xzdd 缺字段
+  ⇒ 逐字段回落顶层 `games.mahjong`**。不得把半成品当完整配置渲染。
 
 ### 7.2 store / composable 读点（必须逐个改）
 
@@ -245,16 +271,23 @@ interface ClientGameConfig {
 
 - `variantEnabled(v)`：读 `variants[v].enabled`；旧服务端缺 `variants.xzdd` ⇒ 回落
   `games.mahjong.enabled`；缺 `variants.xlch` ⇒ false。
-- `activeVariantConfig`：按 `activeVariant` 取 variants；xzdd 缺省回落顶层字段。
+- `activeVariantConfig` **分派**：麻将 → `variants[activeVariant]`（xzdd 缺字段逐项回落顶层
+  `games.mahjong`；xlch 缺任一必需字段 ⇒ 不可玩）；非麻将 → `games[activeMode]`，保留现有
+  顶层回退。**不得**让 ddz/pdk 走 `variants`（否则档位/场次变空）。
 - `activeLevels`、`activeFreeRoomEnabled`、`activeGoldRoomEnabled`、`activeFriendRoomEnabled`、
   `activeEntryMultiplier`、`selectedLevelName`、`viewLevelName`、`goldThreshold` 全部从
-  `activeVariantConfig` 派生（不再只读 `games.mahjong.*` 或只特判 xlch）。
-- `gamePlayable(id)`：麻将改“任一 variant enabled”；卡片可见性单独用 `variantEnabled(v)`，
-  **不得**先过 gameType 级 gate 把两条卡一起隐藏。
+  `activeVariantConfig` 派生（不再只读 `games.mahjong.*` 或只特判 xlch）；非麻将逐字不变。
+- `variantPlayable(v)` = `variants[v].enabled && (freeRoomEnabled || goldRoomEnabled || friendRoomEnabled)`
+  ——“有至少一个入口”；卡片可见性用它，避免“enabled 真但全无场次”的空卡。
+- `activeHasSessions` = `activeFreeRoomEnabled || activeGoldRoomEnabled`；玩法页“开始游戏”
+  按钮的唯一门控（`game.vue`），必须按 activeVariantConfig 派生。
+- `gamePlayable(id)`：麻将 = 任一 `variantPlayable`；非麻将保持现有 `enabled && 场次` 语义；
+  **不得**把 `modeEnabled`（当前无 UI 使用）改造成新卡片门控。
 - `repairActiveVariant()`：输入可用变体集合；当前不可用 ⇒ 优先另一可用变体，其次 xzdd。
 - `repairRoomMode()`：按 active variant 的档位/场次表修复；切换变体后若 baseScore 不在新表 ⇒ 回第一档。
 - 规则：`mahjongRulesByVariant`（xzdd 缺省回落顶层 `mahjongRules`）；`refreshMahjongRules(variant)`
-  刷新对应项；规则弹层按卡片的 variant 取。
+  刷新对应项，**in-flight 以 variant 为键**（现模块级单飞会让 xzdd/xlch 互相复用 promise）；
+  规则弹层按卡片的 variant 取。
 
 ### 7.3 大厅 / 玩法页
 
@@ -292,15 +325,22 @@ domains: [
 ]
 ```
 
-需要同步：
-- `IA_KEY_SET` 收录 `groupHeaderKeys`（不再落入“未分组”）；
-- `CFG_NAV` / `admin/index.html` 增加两个变体叶（各 headerKeys 一个）；组头总闸渲染在组标题行；
-- `verify-admin-static.mjs` 的 headerKeys/nav 叶断言支持组头键；
+需要同步（**可执行契约**）：
+- `CONFIG_IA` 组对象新增 `groupHeaderKeys`；`IA_DOMAINS` 保留 group 引用/组头键（不能像现在只
+  `flatMap` 丢掉组级字段）；`IA_KEY_SET` 收录 `groupHeaderKeys`（不再落入“未分组”）。
+- `renderCfgDomain`：选中任一子域时，在域头/页签条**之前**渲染组头卡（`buildGameHeader` 用组名
+  “四川麻将（总开关）”）；同一共享键在两个子域视图各出现一次，保存后统一刷新。
+- 计数/导航：`domainSnapshotCount` 把组头键计入组一次（不重复计两子域）；`updateCfgNav` 组标题行
+  显示组头键状态；`CFG_NAV` 改为两个变体叶 `nav-cfg-mahjong-xzdd-btn` / `nav-cfg-mahjong-xlch-btn`
+  （删除旧 `nav-cfg-mahjong-btn`）；`admin/index.html` 同步两片叶；组头键**不需要**独立叶。
+- `verify-admin-static.mjs`：headerKeys/nav 叶断言支持 groupHeaderKeys（组头键不要求叶，但必须在
+  `IA_KEY_SET` 且不在未分组）；`admin-config-tabs-probe` 按两变体叶。
 - `GAME_SWITCH_KEYS` / `GAME_SWITCH_DEFAULTS` / `lastEnabledGameWarning` 拆成“总闸”和“变体开关”
   两个判据：关闭总闸时按“没有可玩变体”提示；关一个变体时只在另一变体也关才提示；组头/两变体
-  默认值显式登记；
-- 搜索/未分组兜底：`game.mahjong.enabled` 走组头渲染，不当作普通布尔行；
-- `CONFIG_NOTES`：22 个新键的说明；删除/改写 12 个旧键的文案（SBR、xlch 两键等）。
+  默认值显式登记。
+- 搜索/未分组兜底：`game.mahjong.enabled` 走组头渲染（或从搜索卡片排除），不当作普通布尔行；
+  `buildKeyCard` 识别 groupHeaderKeys。
+- `CONFIG_NOTES`：22 个新键的说明；删除/改写 12 个旧键的文案（SBR、xlch 两键、预设重置文案等）。
 
 ### 8.2 页签与规则表单
 
@@ -314,9 +354,15 @@ domains: [
 ### 8.3 机械闸/探针
 
 - `scripts/verify-admin-static.mjs`：protocol 键数 **125**、CONFIG_NOTES 条数、CONFIG_CONTROLS 条数、
-  组头/变体 header 键集合、规则标题文案（两套）逐项更新。
+  组头/变体 header 键集合、规则标题文案（两套）逐项更新；active/IA/NOTES/controls 的旧数
+  （115/99/92 等）必须按新键面现算写死，不得保留。
 - `scripts/admin-config-tabs-probe.mjs`：麻将由“一个域三页签”改为“组头 + 两个变体域各三页签”；
-  DM 断言两个变体域的 3 页签与键在位。
+  SNAPSHOT/旧叶/3 页签断言改为两个变体叶；DM 断言两个变体域的 3 页签与键在位。
+- `scripts/admin-mahjong-rules-form-probe.mjs`：两套规则表单 ×2（组/字段/番输入数）；
+  打开规则弹层用新变体叶（旧 `nav-cfg-mahjong-btn` 删除）；分别断言 lastPut.key 为
+  `game.mahjong.xzdd.rules` / `game.mahjong.xlch.rules`。
+- `admin/app.js` 预设重置确认文案里的旧键（如 `game.mahjong.sbrGoldEnabled`）随 CONFIG_NOTES
+  改为新键；不得留旧键字面量。
 - `scripts/admin-mahjong-rules-form-probe.mjs`：两套规则表单 ×2（组/字段/番输入数），
   分别断言 lastPut.key 为 `game.mahjong.xzdd.rules` / `game.mahjong.xlch.rules`。
 - `packages/config-service/test/helpers/config-probe.ts` 的 seed 列表、`admin.controller.test.ts`
@@ -328,18 +374,19 @@ domains: [
 | 层 | 判据 |
 |---|---|
 | protocol | `CONFIG_KEYS` 恰 125、旧 12 键缺席；新键解析（bool/int/json）；`ClientGameVariantConfig` 形状；`/api/config` 顶层键集不变 |
-| config-service | 迁移 up/down（假 runner + 真 MySQL）；旧值→两套逐值；xlch 强制 false；version 前进；down 删新键；client-config 两变体 + 顶层镜像；精确夹具 |
-| room-service | config-cache 每个 variant getter；六点开关执法；xzdd 5 段归一；processQueue 先 failExpired 再跳桶；rooms.start rules/SBR/台费/档位名；settle rake；robot top；好友房/场次逐 variant |
+| config-service | 迁移 up/down（假 runner + slice-39 真栈升级夹具）；旧值→两套逐值；xlch 强制 false；新键 version = 迁移前 globalMax 且全局 version 不下降；down 删新键；client-config 两变体 + 顶层镜像；精确夹具 |
+| room-service | config-cache 每个 variant getter；六点开关执法；xzdd 5 段归一；总闸早退在 failExpired 之前、变体闸在之后；`RoomsService.create()` 按变体档位（非法底分/缺省档/坏表）；rooms.start rules/SBR/台费/档位名；settle rake；robot top；好友房/场次逐 variant；房间列表逐房谓词 |
 | game-service | variant rules 快照进 session/view/record；两变体不同番值可分别结算；流程差异不变；记录/风控回归 |
-| client | 两卡门控；activeLevels/门槛/场次/规则按 variant；`gamePlayable` 任一可玩；`repairActiveVariant` 可用集合；旧服务端回落；旧客户端镜像（服务端夹具）；配置失败 fail-safe |
+| client | 两卡门控；activeLevels/门槛/场次/规则按 variant；`variantPlayable`/`activeHasSessions`；`gamePlayable` 任一可玩；`repairActiveVariant` 可用集合；非麻将 ddz/pdk 回归；半成品 variants 兼容；旧服务端回落；旧客户端镜像（服务端夹具）；配置失败 fail-safe |
 | admin | 组头总闸 + 两变体域；两套规则表单；计数/探针；最后玩法提示；搜索/未分组 |
-| conformance | slice-36/38 键常量迁移并重测；新 slice-39 覆盖独立开关/档位/门槛/补位/规则番表/抽水/SBR、队列隔离、好友房、旧客户端镜像、admin 计数；`run.ts` 注册；`baselines.full` 回填；`check-baselines` 全绿 |
+| conformance | slice-36/38 键常量迁移并重测，**保持 ≥68/175**（用独立变体断言补足，不得下调 floor）；新 slice-39 覆盖独立开关/档位/门槛/补位/规则番表/抽水/SBR、队列隔离、好友房、旧客户端镜像、admin 计数、真栈迁移升级；`run.ts` 注册；`baselines.full` 回填；`check-baselines` 全绿 |
 | 全量 | `turbo run test lint --force --concurrency=1`、`verify:admin`、`verify:admin-mahjong-rules`、H5 build、`node scripts/check-baselines.mjs --self-test`、全序权威轮 |
 
 ### 9.1 slice-39 场景（草案）
 
 1. 配置快照整份保存/还原（新键面）。
-2. 独立开关：xzdd 关 ⇒ xlch 仍可匹配/开局；xlch 关 ⇒ xzdd 正常；总闸关 ⇒ 两卡隐藏、入口 12012。
+2. 独立开关：xzdd 关 ⇒ xlch 仍可匹配/开局；xlch 关 ⇒ xzdd 正常；总闸关 ⇒ 两卡隐藏、
+   新入口 12012、存量票暂停/保留。
 3. 独立档位/门槛：两变体不同 baseScoreLevels/entryMultiplier；金币门槛=底分×各自倍率；
    机器人 top 各自档位。
 4. 独立场次/补位/好友房：xzdd 免费关、xlch 免费开；好友房列表/建房/入座按变体。
@@ -348,15 +395,20 @@ domains: [
 7. 队列隔离：xzdd 5 段、xlch 6 段；同底分互不串；关闸存量票 12007。
 8. 旧客户端镜像：`/api/config` 顶层字段 = xzdd；`variants` 两套。
 9. admin：125 键、两套规则表单、组头总开关、计数探针。
-10. 迁移：真库 up/down 夹具（或由 config-service 真库测试覆盖）。
+10. 迁移真栈升级夹具：seed 旧键（非默认）→ 删新键与迁移行 → 重启 config-service → 断言两套
+    新键逐值、旧键消失、新键 version = 迁移前 globalMax；down 用反向 SQL/hatch 验证。
+11. 半成品 variants：模拟旧服务端只给 `variants.xlch={enabled,entryMultiplier}`，新客户端不得
+    以空档位渲染 xlch。
 
 ## 10. 错误处理与边界
 
-- **新键缺失**：xzdd 默认开；xlch 默认关；场次/补位默认 false；倍率回落 xzdd→10；rules 成都默认；
-  levels 缺失 fail-safe（不猜）。client-config 与服务端 getter 用同一口径。
+- **新键缺失**：xzdd 缺键默认开（**存在非法 ⇒ false**，沿用 kill-switch 纪律）；xlch 缺键/非法均 false；
+  场次/补位默认 false；倍率回落 xzdd→10；rules 成都默认；levels 缺失 fail-safe（不猜）。
+  client-config 与服务端 getter 用同一口径。
 - **坏值**：沿用现有 parse/fail-safe；不因拆键新增静默默认。
-- **总闸 vs 变体**：总闸关 ⇒ 两变体 `enabled` 均 false（服务端合成）；顶层镜像也 false。
-- **关闸存量票**：先 failExpired（30s）12007；不踢在途局；开局最后防线 fatal 取消 + 10007。
+- **总闸 vs 变体**：总闸关 ⇒ `variants.<v>.enabled` 均 false（客户端交付合成）；顶层镜像也 false；
+  服务端新匹配/建房/入座仍 12012（现有 `gameEnabled` 检查），存量票暂停/保留；变体关才
+  12012/12007/fatal（不等同于总闸）。
 - **旧客户端**：顶层镜像血战；旧 H5 看不到 xlch（暗上线）；新客户端连旧服务端回落顶层。
 - **配置传播**：迁移不广播；发布时重启/排空 config-service、room-service、gateway、currency 的缓存
   （room-service 有 60s 安全网）；迁移后做一次 `/api/config` + 开局冒烟。
@@ -367,7 +419,7 @@ domains: [
 
 | 风险 | 对策 |
 |---|---|
-| 迁移值复制错/二次编码 | `normalizeDbJson` + 真 MySQL up/down 测试 + 非默认旧值夹具 |
+| 迁移值复制错/二次编码 | `normalizeDbJson` + slice-39 真栈升级夹具 + 非默认旧值夹具 |
 | 迁移时间戳撞车 | 使用 1799000000000（全仓已核 0 命中） |
 | 变体开关漏执法 | `mahjongVariantEnabled` 六点清单 + 类型必填 + slice-39 |
 | 客户端 gameType 级 gate 隐藏两卡 | 变体级 playable + store/组件测试 + slice-39 旧客户端镜像 |
@@ -393,7 +445,10 @@ domains: [
 
 **room-service**：`config/config-cache.service.ts`、`match/match.service.ts`、
 `gateway/message.router.ts`、`rooms/rooms.controller.ts`、`rooms/rooms.service.ts`、
-`rooms/rooms.start.ts`、`currency/settle.service.ts`、`currency/robot-funding.ts` 及相关测试。
+`rooms/rooms.start.ts`、`currency/settle.service.ts`、`currency/robot-funding.ts`；
+测试替身 `test/helpers/config-cache.stub.ts`（现暴露 `mahjongXlchEnabled`/`mahjongXlchEntryMultiplier`，
+要换成两变体 getter）与 `match-xlch-gate`/`room-join-variant`/`rooms-start-mahjong`/
+`config-cache`/`robot-funding` 等变体测试（可用 `grep mahjongXlch` 作清理闸）。
 
 **game-service**：`games/mahjong/{runtime,view,record}.ts`（rules 快照/视图/记录）、
 `game/game.service.ts`（rules 入参）及相关测试（预计改动小，主要验证）。
@@ -419,7 +474,7 @@ domains: [
 | 阻断-2 | 变体 enabled 无执法面；xzdd 开关是装饰；xlch 旧键删除后 7 点读空 | D5/§6.2：`mahjongVariantEnabled` 六点执法 + 队列归一 + 关闸语义 |
 | 阻断-3 | `/api/config` 顶层布尔压扁总闸与 xzdd，新客户端无法区分 | D3/D7：`variants.<v>.enabled` 服务端合成；新客户端变体级 playable |
 | 高-1 | 迁移 JSON 归一/version/缺键默认/down 删新键 | §5 逐条照 SplitGameConfig；down 删 22 新键 |
-| 高-2 | 假 runner 只测 SQL 文本 | §9 真 MySQL up/down 测试 |
+| 高-2 | 假 runner 只测 SQL 文本 | §5.4/§9：slice-39 真栈升级夹具（seed 旧键/删新键与迁移行/重启） |
 | 高-3 | 金币/结算/机器人档位倍率漏 variant | §6.3/6.4：variant 必填 + 判别值 conformance |
 | 高-4 | 场次/好友房/补位/门槛调用点漏 variant | §6.3：逐点清单 |
 | 高-5 | 客户端 store 读点远不止 enabled/倍率 | §7.2 统一 activeVariant 作用域 getter |
@@ -439,12 +494,51 @@ domains: [
 | 低-7 | CONFIG_NOTES 旧键文案 | §8.1 随 22 新键/12 旧键清理 |
 | 低-8 | 组头键被搜索/未分组当普通行 | §8.1 组头识别/排除 |
 
+### 13.2 spec 第二轮审查（2026-12-05，独立 reviewer）
+
+**结论**：0 阻断 / 8 高 / 9 低；已全部修订进正文。
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| 高-1 | §14 把 `/api/config` 写成 125 键；实际顶层 23 键 | §4.3/§14 改为 admin 125、`/api/config` 23 顶层键 + variants |
+| 高-2 | `version=globalMax` 不让全局 version 前进，测试断言自相矛盾 | §5.1/§5.4 改为“不要求前进；新键 version=迁移前 globalMax、全局不下降” |
+| 高-3 | 组头总闸没有可执行渲染/导航契约 | §8.1 写死 groupHeaderKeys/IA_DOMAINS/计数/CFG_NAV/index/搜索/组头卡 |
+| 高-4 | `mahjongVariantEnabled` 合成总闸与现有“总闸暂停”语义冲突 | §6.2/§10 拆 `mahjongVariantEnabled`（只变体）与 `mahjongVariantPlayable`；总闸早退在前、变体闸在后 |
+| 高-5 | 漏 `RoomsService.create()` 的档位读取（xlch 专属底分会被 xzdd 表拒） | §6.1 加 `entryFeePercents`；§6.3 点名 create/default/304/319 与收费链 |
+| 高-6 | 漏客户端 `activeHasSessions`（玩法页开始按钮） | §7.2 增加 `activeHasSessions` 派生 |
+| 高-7 | `gamePlayable` 丢“至少一个场次入口”闸 | §7.2 增 `variantPlayable`（enabled ∧ 场次），卡片用它；`gamePlayable` 任一可玩 |
+| 高-8 | `activeVariantConfig` 未写非麻将分支，ddz/pdk 会读 variants 变空 | §7.2 明确麻将→variants、非麻将→games 的派发与回归 |
+| 低-1 | 旧服务端半成品 `variants.xlch` | §7.1 wire 字段可选；xlch 缺必需字段隐藏、xzdd 逐字段回落 |
+| 低-2 | xzdd.enabled 缺键与非法未区分 | §6.1/§10：缺键 true、非法 false；xlch 均 false |
+| 低-3 | `refreshMahjongRules` 单飞未按变体分键 | §7.2 in-flight 以 variant 为键 |
+| 低-4 | admin 探针字面量/计数未列全 | §8.3 列 tabs/rules probe、旧叶、CONFIG_NOTES/CONTROLS/active 现算 |
+| 低-5 | room-service 测试替身/变体测试未列 | §12 列 `config-cache.stub.ts` 与 `grep mahjongXlch` 清理闸 |
+| 低-6 | slice-36/38 重测未考虑 baselines 只上调 | §9 保持 ≥68/175、独立变体断言补足、不得下调 floor |
+| 低-7 | “真 MySQL”与现有测试设施不匹配 | §5.4/§9 定载体：slice-39 真栈升级夹具（seed 旧键/删新键与迁移行/重启） |
+| 低-8 | 一个计划难承载 | §15 拆 A–E 五个计划 |
+| 低-9 | 房间列表逐房过滤谓词未定 | §6.3 写死“该房变体 friendRoomEnabled=true”谓词 |
+
 ## 14. 发布顺序
 
 1. 服务端镜像（config-service/room-service/game-service/currency/gateway）+ 迁移 `1799000000000`。
 2. **重启/排空配置缓存**（config-service 启动跑迁移；room-service 60s 安全网；建议全量重启）。
-3. 冒烟：`/api/config` 125 键、两变体 variants、顶层镜像血战；xzdd 开局；xlch 卡隐藏/12012。
+3. 冒烟：`GET /api/admin/config` 125 键；`GET /api/config` **23 顶层键** + 两变体 `variants` +
+   顶层镜像血战（无内部键泄漏）；xzdd 开局；xlch 卡隐藏/12012。
 4. 新 H5 全量（旧 H5 走血战镜像）。
 5. 新 APK（支持两变体配置与 `won`）全量。
 6. `xlch.enabled` 保持 false；开闸另按既有流程等用户「开」。
 7. 回滚：当前未正式部署，用户裁决不考虑生产回滚；down 迁移保留供本机/测试服使用。
+
+## 15. 实现切片建议（供 writing-plans）
+
+一个计划承载七层约 30 文件过大，按以下 5 个可独立验收的片执行（顺序 A → B/C/D 可并行 → E）：
+
+| 片 | 内容 | 独立验收 |
+|---|---|---|
+| **A** | 键面 + protocol 键集 + config-service 迁移/种子/client-config 形状 + 精确夹具 | 125 键、旧键缺席、迁移假 runner + 真栈升级夹具、`/api/config` 23 顶层键 |
+| **B** | room-service config-cache variant getter + 六点执法 + 匹配/房间/开局/结算/机器人 | room-service 全测 + slice-20/26/36/38 定向回归 |
+| **C** | 客户端 store/composable/lobby/game 变体读点与规则按变体 | client 全测 + 旧服务端/半成品 variants 夹具 + H5 build |
+| **D** | admin IA 组头 + 两变体域 + 两套规则表单 + 探针/计数 | verify:admin、tabs probe、rules probe |
+| **E** | slice-36/38 键迁移、slice-39、baselines、文档/doc-sync、全序权威轮 | baselines full 全绿、全序权威轮、本机 turbo |
+
+每片完成即按 dev-process 提交/推送；E 片前不得把 xlch 打开。
