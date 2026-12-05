@@ -585,6 +585,68 @@ describe('MatchService', () => {
   });
 
   /**
+   * 麻将两变体（2026-12-05，spec §6.3）：底分档位表**按变体**取 —— `xlch` 表不认
+   * `xzdd` 的档位、反之亦然（`baseScoreLevels(gameType, variant)` 单一真源）。
+   * xzdd 5 段队列归一 `variant ?? 'xzdd'` ⇒ 读 xzdd 表、键仍是 5 段。
+   */
+  it('麻将档位按变体：xlch 用 xlch 表（5 不在表 ⇒ 10001）；xzdd 缺省归一读 xzdd 表', async () => {
+    configCache.baseScoreLevels.mockImplementation(async (_g?: string, v?: string) =>
+      v === 'xlch' ? [{ name: 'B', baseScore: 15 }] : [{ name: 'A', baseScore: 5 }],
+    );
+
+    await expect(
+      service.addToQueue('p1', 'random', 5, undefined, undefined, {
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    ).rejects.toMatchObject({ code: ErrCode.BAD_PARAM }); // 10001：xlch 表不认 5
+    expect(configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect(redis._zsets.get('match:queue:random:mahjong:xlch:4:5:global')).toBeUndefined();
+
+    await service.addToQueue('p2', 'random', 15, undefined, undefined, {
+      gameType: 'mahjong',
+      playerCount: 4,
+      variant: 'xlch',
+    });
+    expect(redis._zsets.get('match:queue:random:mahjong:xlch:4:15:global')?.has('p2')).toBe(true);
+    expect(redis._hashes.get('match:meta:p2')).toMatchObject({
+      gameType: 'mahjong',
+      variant: 'xlch',
+    });
+
+    // 缺省变体 = xzdd：读 xzdd 表（5 在表内 ⇒ 放行）、键保持 5 段、meta 不写 variant。
+    await service.addToQueue('p3', 'random', 5, undefined, undefined, {
+      gameType: 'mahjong',
+      playerCount: 4,
+    });
+    expect(configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(redis._zsets.get('match:queue:random:mahjong:4:5:global')?.has('p3')).toBe(true);
+    expect('variant' in (redis._hashes.get('match:meta:p3') ?? {})).toBe(false);
+  });
+
+  /**
+   * 麻将两变体（spec §6.3）：`botFillEnabled(mode, gameType, variant)` —— 补位开关按变体读。
+   * 判据走**一轮真扫描**（不直接调私有 `processQueue`）：xzdd 补位关 ⇒ 走「不补机器人」
+   * 路径（等待提示、不建房），且开关读点收到的是队列归一后的变体。
+   */
+  it('补位开关按变体读取（processQueue 把队列变体透传给 freeBotFillEnabled）', async () => {
+    const T0 = 1_700_000_000_000;
+    service.setClock(() => T0);
+    await service.addToQueue('u1', 'random', 15, undefined, undefined, {
+      gameType: 'mahjong',
+      playerCount: 4,
+    });
+    configCache.freeBotFillEnabled.mockImplementation((_g?: string, v?: string) => v === 'xlch');
+
+    service.setClock(() => T0 + 31_000); // 单人越 30s 窗口
+    await service.scanOnce();
+
+    expect(configCache.freeBotFillEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(roomsService.createGameRoom, 'xzdd 补位关 ⇒ 缺人不得建房').not.toHaveBeenCalled();
+  });
+
+  /**
    * 🔴 **C8 正对照（片⑦ T7；片规格 §C8）**：**开关关时匹配路径不受影响** —— 好友房开关的
    * 拒绝落在 **controller 入口**（`rooms.controller.ts` 的 `create()`/`join()`），
    * **不得**落进共用的 `RoomsService.create()` 服务体 —— 那会连坐匹配：

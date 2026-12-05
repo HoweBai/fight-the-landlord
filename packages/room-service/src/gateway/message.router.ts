@@ -622,16 +622,20 @@ async function handleMatch(
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
   /**
-   * 血流 T15（spec §4.5.2 / D6）：xlch 玩法总闸（`game.mahjong.xlch.enabled`，种子 false）。
-   * **只有 `variant === 'xlch'` 触发**（xzdd/ddz/pdk 零变化）。
+   * 麻将两变体（2026-12-05，spec §6.2 / D5）：变体开关 `game.mahjong.<v>.enabled`
+   * —— **xzdd 与 xlch 同一套**（xlch 种子 false = 暗上线；xzdd 缺键 true）。
+   * 关 ⇒ 新匹配/换队 `12012`，不建票（非麻将 `matchVariant === undefined`，零变化）。
    *
    * 🔴 位置是契约（H-6）：必须在**全部玩法/人数/场次/门槛校验之中、下面的
    * `pendingQueueSwitch` 撤票之前** —— 换场请求被关闸拒时，玩家不得从旧队列消失（P1-9）。
    * 同维度重复请求先 12009（D8 顺序契约，上面已处理），关闸只拦新入队/换队。
    * 这里与 `gameEnabled`/人数闸同为 `12012 GAME_UNAVAILABLE`，只拦**新的**入队。
    */
-  if (matchVariant === 'xlch' && !deps.configCache.mahjongVariantEnabled('xlch')) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
+  if (matchVariant !== undefined && !deps.configCache.mahjongVariantEnabled(matchVariant)) {
+    return fail(
+      ErrCode.GAME_UNAVAILABLE,
+      matchVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+    );
   }
 
   /**
@@ -643,7 +647,7 @@ async function handleMatch(
   if (mode === 'practice' && !deps.configCache.friendRoomEnabled(matchGameType)) {
     return fail(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
   }
-  if (!modeEnabled(deps, matchGameType, mode)) {
+  if (!modeEnabled(deps, matchGameType, mode, matchVariant)) {
     return fail(ErrCode.ROOM_MODE_DISABLED, '该场次暂未开放');
   }
 
@@ -707,14 +711,23 @@ async function handleMatch(
 }
 
 /**
- * ② D2 + 平行化：`room.match` 的**场次开关**。映射只住这里，不散落：
- *  - `gold` → `game.<玩法>.goldRoomEnabled`（旧键缺失回退）；
- *  - `random` → `game.<玩法>.freeRoomEnabled`（旧键缺失回退）；
+ * ② D2 + 平行化 + 麻将两变体：`room.match` 的**场次开关**。映射只住这里，不散落：
+ *  - `gold` → `game.<玩法>.goldRoomEnabled`（麻将 → `game.mahjong.<v>.goldRoomEnabled`）；
+ *  - `random` → `game.<玩法>.freeRoomEnabled`（麻将 → `game.mahjong.<v>.freeRoomEnabled`）；
  *  - `practice` 不在这里判 —— `handleMatch` 先按 `friendRoomEnabled(gameType)` 拒 12006。
+ *
+ * `variant` = 归一后的麻将变体（2026-12-05，spec §6.3）；非麻将 `undefined`（旧键逐字不变）。
  */
-function modeEnabled(deps: RouterDeps, gameType: GameType, mode: MatchMode): boolean {
-  if (mode === 'gold') return deps.configCache.goldRoomEnabled(gameType);
-  if (mode === 'random') return deps.configCache.freeRoomEnabled(gameType);
+function modeEnabled(
+  deps: RouterDeps,
+  gameType: GameType,
+  mode: MatchMode,
+  variant?: MahjongVariant,
+): boolean {
+  // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致 —— 既有精确夹具不动）。
+  const withVariant = variant === undefined ? [] : ([variant] as const);
+  if (mode === 'gold') return deps.configCache.goldRoomEnabled(gameType, ...withVariant);
+  if (mode === 'random') return deps.configCache.freeRoomEnabled(gameType, ...withVariant);
   return true;
 }
 

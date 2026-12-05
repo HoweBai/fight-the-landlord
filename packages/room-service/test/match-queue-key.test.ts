@@ -571,7 +571,7 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
     expect(redis._zsets.get('match:queue:random:mahjong:4:15:global')?.has('z1')).toBe(false);
   });
 
-  it('混合队列不串：xzdd 5 段与 xlch 6 段各凑各的 4 人房（xzdd 调用保持 5 参）', async () => {
+  it('混合队列不串：xzdd 5 段与 xlch 6 段各凑各的 4 人房（建房均透传归一后的 variant）', async () => {
     const { service, rooms, configCache } = make();
     // 血流 T15：本用例测队列隔离（非关闸）—— 开变体闸，让 xlch 桶可撮合。
     configCache.mahjongVariantEnabled.mockReturnValue(true);
@@ -600,6 +600,7 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
       15,
       'mahjong',
       4,
+      'xzdd',
     );
     expect(rooms.createGameRoom).toHaveBeenCalledWith(
       ['l1', 'l2', 'l3', 'l4'],
@@ -612,6 +613,6 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
     const xzddCall = rooms.createGameRoom.mock.calls.find(
       (c) => Array.isArray(c[0]) && (c[0] as string[]).includes('z1'),
     )!;
-    expect(xzddCall.length, 'xzdd 建房的调用面不变（variant 不落 6th 实参）').toBe(5);
+    expect(xzddCall[5], 'xzdd 建房的变体透传归一值（5 段键 → xzdd）').toBe('xzdd');
   });
 });

@@ -580,8 +580,14 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
   ): Promise<void> {
     const gameType = dimensions?.gameType ?? DEFAULT_GAME_TYPE;
     const playerCount = dimensions?.playerCount ?? GAME_META[gameType].defaultPlayerCount;
-    const variant = gameType === 'mahjong' ? dimensions?.variant : undefined;
-    await this.assertKnownBaseScore(gameType, baseScore);
+    /**
+     * 麻将两变体（2026-12-05，spec §6.3）：variant **归一到显式值**（缺省 = xzdd）——
+     * 档位表/建房都按变体走；非麻将恒 `undefined`（忽略调用方传入的 variant，旧行为零变化）。
+     * 键形状不变：只有 `xlch` 才落 6 段键 / 写 meta 字段（xzdd 仍是 5 段 + 字段缺省）。
+     */
+    const variant =
+      gameType === 'mahjong' ? (dimensions?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+    await this.assertKnownBaseScore(gameType, baseScore, variant);
     const queueKey = matchQueueKey(mode, gameType, playerCount, baseScore, region, variant);
     const now = this.clock();
     const meta: Record<string, string> = {
@@ -622,14 +628,26 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
    * ⇒ 修前那串**内部详情**会经 WS 边界的通用 catch 一路冒到 ack，**被当 toast 弹给玩家**。
    * 翻成领域错误后：码是 10007（WS 面与 HTTP 面同码），消息只有一句面向玩家的话；
    * **详情只进日志**（下面这行 warn —— 不透传 ≠ 不留痕）。
+   *
+   * 麻将两变体（2026-12-05，spec §6.3）：`variant` 透传给 `baseScoreLevels` ——
+   * xzdd/xlch **各认各的档位表**；非麻将 `undefined` 走旧键（行为逐字不变）。
    */
-  private async assertKnownBaseScore(gameType: GameType, baseScore: number): Promise<void> {
+  private async assertKnownBaseScore(
+    gameType: GameType,
+    baseScore: number,
+    variant?: MahjongVariant,
+  ): Promise<void> {
     let levels: { name: string; baseScore: number }[];
     try {
       // 片⑦ T7：来源换成配置快照缓存（与 `RoomsService.create()` 是**同一个**单例、
       // 同一张表 —— 两条路的拒绝形状必须一致）。**catch 与 10007 翻译逐字不动**。
       // 多玩法（Task 2.2 / D8）：按玩法取表 —— 斗地主读旧键、跑得快读 `game.levels.paodekuai`。
-      levels = await this.configCache.baseScoreLevels(gameType);
+      // 麻将两变体：按 `game.levels.mahjong.<v>` 取表（缺变体归一 xzdd）。
+      // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致 —— 既有精确夹具不动）。
+      levels = await this.configCache.baseScoreLevels(
+        gameType,
+        ...(variant === undefined ? [] : ([variant] as const)),
+      );
     } catch (err) {
       this.logger.warn(
         `Base score levels unavailable: ${err instanceof Error ? err.message : String(err)}`,
@@ -1031,17 +1049,20 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (alive.length === 0) return;
 
     /**
-     * 血流 T15（spec §4.5.2 / D6 / H-3）：xlch 关闸 ⇒ 本桶**跳过撮合/建房**。
+     * 麻将两变体（2026-12-05，spec §6.2 / D5）：变体关闸（`game.mahjong.<v>.enabled=false`）
+     * ⇒ 本桶**跳过撮合/建房**。xzdd 与 xlch **同一套**（5 段 xzdd 键归一 `variant ?? 'xzdd'`）。
      *
      * 🔴 skip **不得**放进扫描入口（像上面的 `gameEnabled` 早退那样）：那样存量票永远
      * 走不到任何超时路径、只能等 meta TTL 被静默孤儿化（永远收不到 12007）。位置契约：
-     *  - 前置筛选（孤儿清出 / 封禁撤出 / claim 跳过）**已跑完**（上面）；
-     *  - 这里先经 **`failExpired`（既有 30s 补位窗口语义）** 让存量票收到 12007
+     *  - **总闸**（`gameEnabled`）仍是**入口早退**（票保留、暂停、不逐 tick 12012；不新增 fatal）；
+     *  - 变体闸在总闸早退**之后**：前置筛选（孤儿清出 / 封禁撤出 / claim 跳过）**已跑完**
+     *    （上面），这里先经 **`failExpired`（既有 30s 补位窗口语义）** 让存量票收到 12007
      *    （关闸 = 该桶不再有出口），窗口内的新票留队、越窗后的下一轮再判
      *    （与 J6「不连坐刚入队者」同纪律）；
-     *  - 仅 `queue.variant === 'xlch'`（6 段键）触发；xzdd/ddz/pdk 桶同轮照常撮合。
+     *  - 只跳过**关着的那个变体**的桶；另一变体 / ddz / pdk 桶同轮照常撮合。
      */
-    if (queue.variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
+    const variant = this.variantOf(queue);
+    if (variant !== undefined && !this.configCache.mahjongVariantEnabled(variant)) {
       await this.failExpired(alive, now, queue);
       return;
     }
@@ -1074,7 +1095,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 关闭 ⇒ 走独立的 `processQueueNoBots`：只接受 **playerCount 名真人**满座、缺人发等待提示、
      * 总等待上限到点发 12007 —— **绝不**问门禁、**绝不**用机器人给缺人子集开局。
      */
-    if (!this.botFillEnabled(mode, queue.gameType)) {
+    if (!this.botFillEnabled(mode, queue.gameType, variant)) {
       await this.processQueueNoBots(alive, tickets, queue, predicates, now, bumped);
       return;
     }
@@ -1154,12 +1175,29 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 机器人补位开关片 + 平行化：该模式的匹配队列缺人时**是否允许补机器人**。
-   * `practice` 不受开关管控（好友房路径保持现状）；`random`/`gold` 按**玩法**读开关。
+   * 麻将队列的**归一化变体**（麻将两变体 2026-12-05，spec §6.2 / D5）：5 段键
+   * （`ParsedQueueKey.variant` 缺省 / 解析为 xzdd）归一 `xzdd`；非麻将恒 `undefined`。
+   * 变体闸 / 补位开关 / 建房透传都经这里 —— 单一归一实现，不散落 `??`。
    */
-  private botFillEnabled(mode: MatchMode, gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    if (mode === 'random') return this.configCache.freeBotFillEnabled(gameType);
-    if (mode === 'gold') return this.configCache.goldBotFillEnabled(gameType);
+  private variantOf(queue: ParsedQueueKey): MahjongVariant | undefined {
+    if (queue.gameType !== 'mahjong') return undefined;
+    return queue.variant ?? DEFAULT_MAHJONG_VARIANT;
+  }
+
+  /**
+   * 机器人补位开关片 + 平行化：该模式的匹配队列缺人时**是否允许补机器人**。
+   * `practice` 不受开关管控（好友房路径保持现状）；`random`/`gold` 按**玩法 + 麻将变体**
+   * 读开关（麻将两变体：`game.mahjong.<v>.free/goldBotFillEnabled`；非麻将忽略 variant）。
+   */
+  private botFillEnabled(
+    mode: MatchMode,
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): boolean {
+    // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致）。
+    const withVariant = variant === undefined ? [] : ([variant] as const);
+    if (mode === 'random') return this.configCache.freeBotFillEnabled(gameType, ...withVariant);
+    if (mode === 'gold') return this.configCache.goldBotFillEnabled(gameType, ...withVariant);
     return true;
   }
 
@@ -1639,16 +1677,17 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     queue: ParsedQueueKey,
     bumped: Set<string>,
   ): Promise<boolean> {
+    const variant = this.variantOf(queue);
     const room = await this.roomsService.createGameRoom(
       humans,
       queue.mode,
       queue.baseScore,
       queue.gameType,
       queue.playerCount,
-      // 血流 T14（§4.5.2）：variant 透传进房间 meta —— **仅 xlch 传第 6 参**。
-      // xzdd 保持旧调用面（5 参）：房间 Hash 的 variant 仍写空串（读侧归一 xzdd），
-      // 「xzdd 行为零变化」在调用形状上也是可检的。
-      ...(queue.variant === 'xlch' ? ([queue.variant] as const) : []),
+      // 麻将两变体（2026-12-05，spec §6.3）：**归一后的 variant 一律透传**（xzdd 也显式落
+      // 房间 meta）—— B3/B4 的开局/结算/好友房列表按 `room.variant ?? 'xzdd'` 读取，
+      // 建房起就写入保证全链一致。非麻将不带第 6 参（ddz/pdk 旧调用面零变化）。
+      ...(variant === undefined ? [] : ([variant] as const)),
     );
     // 多玩法 Task 2.4（spec §4.6.1）：claim 的值 = **roomCode**（不是 '1'）——
     // 下一轮扫描据此识别「已开局但票未删」（onSeats 延迟/失败），幂等 cancelQueue 清理。
