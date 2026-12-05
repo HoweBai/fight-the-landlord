@@ -264,13 +264,21 @@ export class RoomsService {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
     // 片规格 §2.4 协议⑤：底分**必须属于档位表**（多玩法 D8：按玩法取表）。
+    // 麻将两变体（2026-12-05，B3 / spec §6.3）：档位表按 `dto.variant ?? 'xzdd'` 取 ——
+    // 这里 REST 建房与匹配 `createGameRoom` 的**共同校验点**；否则 xlch 专属底分会被
+    // xzdd 表拒成 10001。非麻将**不带第 2 实参**（调用形状与旧代码逐字一致）。
+    const levelsVariant =
+      gameType === 'mahjong' ? (dto.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // 🔴 **拿不到档位表就失败，绝不静默放行** —— 否则非法值直接绕过校验。
     // 2026-10-21：省略 baseScore 也读表 —— 缺省 = 表内**数值最小档**（不再有代码常量）。
     let levels: { name: string; baseScore: number }[];
     try {
       // 片⑦ T7：来源从 `ConfigClient.levels()`（每次 RPC）换成配置缓存
       //（`baseScoreLevels()`）—— **catch 块与 10007 翻译逐字不动**（T6 结转的硬义务③）。
-      levels = await this.configCache.baseScoreLevels(gameType);
+      levels = await this.configCache.baseScoreLevels(
+        gameType,
+        ...(levelsVariant === undefined ? [] : [levelsVariant]),
+      );
     } catch (err) {
       // 🔴 **读不到 ≠ 没有档位**：原样抛 `ConfigServiceError` 会让 HTTP 面经
       // `toHttpException()` 的「未知错误 ⇒ `10001`」分支变成 400/10001，而片规格 §2.4
@@ -315,6 +323,8 @@ export class RoomsService {
       gameType,
       // 血流成河 S1（D5）：麻将房按入参携带（未指定 ⇒ 键缺省 ⇒ writeMeta 写空串）；
       // 非麻将由上方闸拒绝，这里防御性不落变体。
+      // ⚠️ 麻将两变体 B3（2026-12-05）：上面的 `levelsVariant` 归一**只用于配置读取**；
+      // 落盘形态保持 T13 契约（未指定 ⇒ 空串，读侧一律归一 xzdd）—— 旧客户端行为零变化。
       ...(gameType === 'mahjong' && dto.variant !== undefined ? { variant: dto.variant } : {}),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
@@ -330,9 +340,11 @@ export class RoomsService {
   /**
    * §10.2 / C11：入座**必须原子**（`HSETNX`），**禁止 `GET` → 改 → `SET`**。
    *
-   * 检查顺序固定（R127）：房间存在（`12001`）→ 好友房（practice 且开关关 ⇒ `12006`）→
-   * 未开局（`12008`）→ 玩法（`12012`）→ 变体（`12012`）→ xlch 关闸（`12012`，仅 waiting 房）
-   * → 占座（满 ⇒ `12002`）。
+   * 检查顺序固定（R127 + 麻将两变体 B3）：房间存在（`12001`）→ 麻将**总闸**（仅 `waiting`
+   * 房 ⇒ `12012`；join 此前缺这一道，B3 补齐）→ 好友房（practice 且该玩法/**变体**的开关关
+   * ⇒ `12006`）→ 未开局（`12008`）→ 玩法（`12012`）→ 变体相等（`12012`）→ **变体开关**
+   * （xzdd/xlch 同一套 ⇒ `12012`；非 `waiting` 已先 `12008`，关闸不打断在途局）→ 占座
+   * （满 ⇒ `12002`）。
    * 同一 `userId` 重复入座是幂等的（R126，`claimSeat` 内部处理），返回原座位。
    */
   async join(
@@ -345,9 +357,31 @@ export class RoomsService {
     const room = await this.findOne(code);
     if (!room) throw new DomainError(ErrCode.ROOM_NOT_FOUND, '房间不存在');
     const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
+    const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+    /**
+     * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4/5）：**join 此前缺总闸检查** ——
+     * 总闸关时已有 `waiting` 麻将房仍可 REST/WS 入座。与 `create()`/匹配同口径 `12012`；
+     * 只拦 `waiting` 房（在途局按已快照规则打完 —— 关闸不打断）。非麻将零变化：
+     * 条件里带 `roomGameType === 'mahjong'`，不会为 ddz/pdk 新读任何开关。
+     */
+    if (
+      roomGameType === 'mahjong' &&
+      room.status === 'waiting' &&
+      !this.configCache.gameEnabled('mahjong')
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+    }
     // 平行化（2026-10-24）：好友房（practice）按**房间所属玩法**的开关执法；匹配房不经过
     // 好友房闸（它由 createGameRoom 直接占座，永远不会走本方法）。
-    if (room.mode === 'practice' && !this.configCache.friendRoomEnabled(roomGameType)) {
+    // 麻将两变体（B3 / spec §6.3）：按**房间变体**读开关（旧房缺 variant 归一 xzdd）；
+    // 非麻将不带第 2 实参（调用形状与旧代码逐字一致）。
+    if (
+      room.mode === 'practice' &&
+      !this.configCache.friendRoomEnabled(
+        roomGameType,
+        ...(roomGameType === 'mahjong' ? [roomVariant] : []),
+      )
+    ) {
       throw new DomainError(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
     }
     if (room.status !== 'waiting') throw new DomainError(ErrCode.ROOM_ALREADY_STARTED, '游戏已开始');
@@ -363,20 +397,21 @@ export class RoomsService {
      * 双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；客户端旧载荷缺 variant = xzdd）——
      * xzdd 房/旧客户端行为零变化；xlch 房缺/错 variant 的旧客户端因此进不来。
      */
-    if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+    if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
     }
     /**
-     * 血流成河 T18 复审（spec §4.5.4 / D6）：**REST 入座的 xlch 执法点** —— 与 WS
-     * `handleJoin` 同款口径：只拦 `waiting` 房（`playing` 房在上一道 status 校验已先
-     * `12008` —— 关闸不打断在途局）；好友房 `12006` 仍在本方法最前（先于本闸）；xzdd
-     * 路径零变化。放在变体相等校验之后：错变体的拒绝文案/优先级保持 T13 契约。
+     * 血流成河 T18 复审（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：
+     * **REST 入座的变体闸** —— xzdd 与 xlch **同一套**（关哪个变体就拦哪个变体的房）。
+     * 与 WS `handleJoin` 同款口径：只拦 `waiting` 房（`playing` 房在上一道 status 校验已先
+     * `12008` —— 关闸不打断在途局）；好友房 `12006` 仍先于本闸；非麻将不查。
+     * 放在变体相等校验之后：错变体的拒绝文案/优先级保持 T13 契约。
      */
-    if (
-      (room.variant ?? DEFAULT_MAHJONG_VARIANT) === 'xlch' &&
-      !this.configCache.mahjongVariantEnabled('xlch')
-    ) {
-      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
+    if (roomGameType === 'mahjong' && !this.configCache.mahjongVariantEnabled(roomVariant)) {
+      throw new DomainError(
+        ErrCode.GAME_UNAVAILABLE,
+        roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+      );
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
@@ -678,9 +713,9 @@ export class RoomsService {
     gameType: GameType = DEFAULT_GAME_TYPE,
     playerCount?: number,
     /**
-     * 血流 T14（spec §4.5.2）：匹配队列的变体维度透传进房间 meta。
-     * **仅 `xlch` 由匹配路径传入**（xzdd 保持旧调用面 ⇒ 房间 Hash variant 仍写空串）；
-     * 非麻将带值由 `create()` 的既有闸拒绝（防御性，匹配路径不会产生）。
+     * 血流 T14（spec §4.5.2）+ 麻将两变体（2026-12-05，B2）：匹配队列的变体维度透传进房间 meta。
+     * **麻将两变体都显式传入**（`MatchService.startGroup` 归一后 xzdd 也显式传 ⇒ 房间 Hash
+     * variant 写 `xzdd`，不再依赖空串缺省）；非麻将省略（防御性带值由 `create()` 的既有闸拒绝）。
      */
     variant?: MahjongVariant,
   ): Promise<Room> {

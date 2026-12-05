@@ -643,8 +643,18 @@ async function handleMatch(
    * **dup 探测 → 开关 → 门槛** —— 已在队列里的人先拿 12009（他的排队状态没变），
    * 开关只拦**新的**入队。换场（P1-9）的撤旧票排在开关+门槛**之后**：
    * 被拒的换场不得让玩家从旧队列消失。
+   *
+   * 麻将两变体（2026-12-05，B3 / spec §6.3）：practice 好友房闸按 `matchVariant` 读 ——
+   * 两变体各自一份 `friendRoomEnabled`；非麻将 `matchVariant === undefined` ⇒ 不带第 2 实参
+   *（调用形状与旧代码逐字一致）。
    */
-  if (mode === 'practice' && !deps.configCache.friendRoomEnabled(matchGameType)) {
+  if (
+    mode === 'practice' &&
+    !deps.configCache.friendRoomEnabled(
+      matchGameType,
+      ...(matchVariant === undefined ? [] : [matchVariant]),
+    )
+  ) {
     return fail(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
   }
   if (!modeEnabled(deps, matchGameType, mode, matchVariant)) {
@@ -714,7 +724,8 @@ async function handleMatch(
  * ② D2 + 平行化 + 麻将两变体：`room.match` 的**场次开关**。映射只住这里，不散落：
  *  - `gold` → `game.<玩法>.goldRoomEnabled`（麻将 → `game.mahjong.<v>.goldRoomEnabled`）；
  *  - `random` → `game.<玩法>.freeRoomEnabled`（麻将 → `game.mahjong.<v>.freeRoomEnabled`）；
- *  - `practice` 不在这里判 —— `handleMatch` 先按 `friendRoomEnabled(gameType)` 拒 12006。
+ *  - `practice` 不在这里判 —— `handleMatch` 先按 `friendRoomEnabled(gameType, variant)`
+ *    拒 12006（麻将两变体各自一份，B3）。
  *
  * `variant` = 归一后的麻将变体（2026-12-05，spec §6.3）；非麻将 `undefined`（旧键逐字不变）。
  */
@@ -752,13 +763,28 @@ async function handleJoin(
 
   const room = await deps.rooms.findOne(roomCode);
   if (!room) return fail(ErrCode.ROOM_NOT_FOUND, 'Room not found');
+  const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
+
+  /**
+   * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4）：WS `room.join` 此前缺**麻将总闸**
+   * 检查 —— 总闸关时已有 `waiting` 麻将房仍可经 WS 入座/登记投递。与 REST join 同口径：
+   * 新入座 `12012`；**只拦 `waiting` 房**（进行中的 `playing` 房不拦 —— 关闸不打断在途局，
+   * 断线回来的玩家照常回桌）。非麻将零变化（条件限定 `mahjong`，不新读任何开关）。
+   */
+  if (
+    roomGameType === 'mahjong' &&
+    room.status === 'waiting' &&
+    !deps.configCache.gameEnabled('mahjong')
+  ) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+  }
 
   /**
    * 多玩法（Task 2.2 / D16）：WS `room.join` 与 REST join 语义一致 —— 旧客户端
    *（缺省 doudizhu）进跑得快房 ⇒ `12012`，且在**登记投递/清票/入座**之前拒绝
    *（不返回 pdk 视图、不占座）。
    */
-  if ((room.gameType ?? DEFAULT_GAME_TYPE) !== (gameType ?? DEFAULT_GAME_TYPE)) {
+  if (roomGameType !== (gameType ?? DEFAULT_GAME_TYPE)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
   }
 
@@ -772,11 +798,20 @@ async function handleJoin(
     return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
   }
   /**
-   * 血流成河 T16（spec §4.5.4 / D6）：xlch 总闸的 WS 执法点 —— **只拦 `waiting` 房**。
-   * 进行中的 `playing` 房不拦（关闸不打断在途局：断线回来的玩家照常回桌）。
+   * 血流成河 T16（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：
+   * **变体闸的 WS 执法点** —— xzdd 与 xlch **同一套**（关哪个变体就拦哪个变体的房）。
+   * **只拦 `waiting` 房**：进行中的 `playing` 房不拦（关闸不打断在途局：断线回来的玩家
+   * 照常回桌）。非麻将不查。
    */
-  if (roomVariant === 'xlch' && room.status === 'waiting' && !deps.configCache.mahjongVariantEnabled('xlch')) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
+  if (
+    roomGameType === 'mahjong' &&
+    room.status === 'waiting' &&
+    !deps.configCache.mahjongVariantEnabled(roomVariant)
+  ) {
+    return fail(
+      ErrCode.GAME_UNAVAILABLE,
+      roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+    );
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：

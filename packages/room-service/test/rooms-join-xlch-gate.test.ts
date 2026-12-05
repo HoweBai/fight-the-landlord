@@ -1,11 +1,13 @@
 /**
- * 血流成河 T18 复审（spec §4.5.4 / D6）：**REST 入座**的 xlch 总闸执法点。
+ * 血流成河 T18 复审（spec §4.5.4 / D6）+ 麻将两变体 B3（2026-12-05）：
+ * **REST 入座**的变体闸与总闸执法点。
  *
  * 与 WS `handleJoin` 同款口径，判据落在 `RoomsService.join()`：
  *  - 变体相等校验之后（错变体仍按 T13 契约 12012，文案不同）；
  *  - `claimSeat` 之前（零占座）；
- *  - `status !== 'waiting'` 已在前一道 ⇒ `playing` xlch 房关闸仍先 `12008`（关闸不打断在途局）；
- *  - practice 好友房 `12006` 仍在本方法最前（REST 保持 12006 第一道）。
+ *  - `status !== 'waiting'` 已在前一道 ⇒ `playing` 房关闸仍先 `12008`（关闸不打断在途局）；
+ *  - practice 好友房 `12006` 仍在本方法最前（REST 保持 12006 第一道）；
+ *  - 变体闸 xzdd/xlch **同一套**；join 补齐缺失的麻将总闸检查（新入座 12012）。
  */
 import 'reflect-metadata';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -112,5 +114,53 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
 
     expect(err).toMatchObject({ code: ErrCode.ROOM_ALREADY_STARTED });
     expect(await redis.hgetall('room:XLCH05:seats')).toEqual({});
+  });
+
+  /**
+   * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4）：xzdd 与 xlch **同一套**变体闸
+   * —— 关 xzdd 时新入座同样 12012；在途局（playing）先 12008，不打断。
+   */
+  it('xzdd + 关闸 + waiting 房 ⇒ 12012（血战到底暂未开放），零占座', async () => {
+    await service.create({ mode: 'random', roomCode: 'XZDDOF', gameType: 'mahjong' });
+    cache.mahjongVariantEnabled.mockReturnValue(false);
+
+    const err = await service.join('XZDDOF', 'u1', 'mahjong', 'xzdd').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '血战到底暂未开放' });
+    expect(await redis.hgetall('room:XZDDOF:seats')).toEqual({});
+  });
+
+  it('xzdd + 关闸 + playing 房 ⇒ 12008（先于变体闸；关闸不打断在途局）', async () => {
+    await service.create({ mode: 'random', roomCode: 'XZDDP2', gameType: 'mahjong' });
+    await service.updateStatus('XZDDP2', 'playing');
+    cache.mahjongVariantEnabled.mockReturnValue(false);
+
+    const err = await service.join('XZDDP2', 'u1', 'mahjong', 'xzdd').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.ROOM_ALREADY_STARTED });
+  });
+
+  /**
+   * B3：join 此前缺**总闸**检查 —— 总闸关时已有 waiting 麻将房仍可 REST 入座。
+   * 本片补齐：新入座 12012（与 create()/match 同口径）；只拦 waiting 房。
+   */
+  it('麻将总闸关 + 已有 waiting 房 join ⇒ 12012（该玩法暂未开放），零占座', async () => {
+    await service.create({ mode: 'random', roomCode: 'MJTOFF', gameType: 'mahjong' });
+    cache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+
+    const err = await service.join('MJTOFF', 'u1', 'mahjong').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+    expect(await redis.hgetall('room:MJTOFF:seats')).toEqual({});
+  });
+
+  it('麻将总闸关 + playing 房 ⇒ 12008 不变（在途局不打断；总闸只拦新入座）', async () => {
+    await service.create({ mode: 'random', roomCode: 'MJTPLY', gameType: 'mahjong' });
+    await service.updateStatus('MJTPLY', 'playing');
+    cache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+
+    const err = await service.join('MJTPLY', 'u1', 'mahjong').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.ROOM_ALREADY_STARTED });
   });
 });

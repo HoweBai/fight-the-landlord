@@ -1,5 +1,11 @@
 import { Controller, Get, Post, Body, Param, Headers, Query } from '@nestjs/common';
-import { DEFAULT_GAME_TYPE, ErrCode, isGameType, type GameType } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  isGameType,
+  type GameType,
+} from '@fight-the-landlord/protocol';
 import { RoomsService, toRoomInfo } from './rooms.service';
 import { MANUAL_ROOM_TIMEOUT_MS, manualFillDeadlineAt } from './rooms.timeout';
 import { CreateRoomDto, JoinRoomDto } from './rooms.dto';
@@ -38,8 +44,13 @@ export class RoomsController {
    * §3.1 / R22：统一信封，`data` 是**裁剪后**的 `RoomInfo[]`
    * （`players`、`isRobot` 等内部字段永不出站）。
    *
-   * ⚠️ 开关关 ⇒ **入口短路**（不扫 Redis 再丢掉）：返空是「大厅现在没有开放的房间」，
+   * ⚠️ 非麻将：开关关 ⇒ **入口短路**（不扫 Redis 再丢掉）：返空是「大厅现在没有开放的房间」，
    * 与「请求失败」是两回事（片规格 §C8③ 断言的就是 `code 0` + `data []`）。
+   *
+   * 麻将两变体（2026-12-05，B3 / spec §6.3 / 审查低-9）：**逐房**按
+   * `friendRoomEnabled(room.gameType, room.variant ?? 'xzdd')` 过滤 —— 只返回
+   * 「该房变体的好友房开关开着」的房间。**不得入口一刀切**：不带变体的全局调用读的是
+   * 缺省 `xzdd` 键，会把**开着的 xlch** 连坐隐藏。非麻将保持上面的入口短路（零变化）。
    */
   @Get()
   async findAll(@Query('gameType') gameTypeQuery?: string) {
@@ -54,11 +65,23 @@ export class RoomsController {
       }
       gameType = gameTypeQuery;
     }
-    if (!this.configCache.friendRoomEnabled(gameType)) return { code: ErrCode.OK, data: [] };
+    if (gameType !== 'mahjong' && !this.configCache.friendRoomEnabled(gameType)) {
+      return { code: ErrCode.OK, data: [] };
+    }
     const rooms = await this.roomsService.findAll();
     // 旧房间缺 gameType ⇒ 按斗地主计（读侧语义与 RoomMeta 的兼容缺省一致）。
-    const filtered = rooms.filter((room) => (room.gameType ?? DEFAULT_GAME_TYPE) === gameType);
-    return { code: ErrCode.OK, data: filtered.map(toRoomInfo) };
+    const ofGameType = rooms.filter((room) => (room.gameType ?? DEFAULT_GAME_TYPE) === gameType);
+    // 麻将：逐房谓词（旧房 Hash 缺 variant ⇒ 归一 xzdd）；非麻将一行不读开关（现状）。
+    const visible =
+      gameType === 'mahjong'
+        ? ofGameType.filter((room) =>
+            this.configCache.friendRoomEnabled(
+              room.gameType ?? DEFAULT_GAME_TYPE,
+              room.variant ?? DEFAULT_MAHJONG_VARIANT,
+            ),
+          )
+        : ofGameType;
+    return { code: ErrCode.OK, data: visible.map(toRoomInfo) };
   }
 
   /**
@@ -79,17 +102,35 @@ export class RoomsController {
   @Post()
   async create(@Body() dto: CreateRoomDto) {
     try {
-      if (!this.configCache.friendRoomEnabled(dto.gameType ?? DEFAULT_GAME_TYPE)) {
+      const gameType = dto.gameType ?? DEFAULT_GAME_TYPE;
+      /**
+       * 麻将两变体（2026-12-05，B3 / spec §6.3）：好友房开关按**该次建房的变体**读
+       * （`dto.variant ?? 'xzdd'`）。否则麻将只有一份缺省判定（xzdd 键），xlch 的
+       * 开关会被 xzdd 的值误伤 —— 缺键 false 时会拒掉所有麻将好友房建房。
+       * 非麻将**不传第 2 实参**（调用形状与旧代码逐字一致）。
+       */
+      const variantForConfig =
+        gameType === 'mahjong' ? (dto.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+      if (
+        !this.configCache.friendRoomEnabled(
+          gameType,
+          ...(variantForConfig === undefined ? [] : [variantForConfig]),
+        )
+      ) {
         throw new DomainError(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
       }
       /**
        * 血流成河 T18（spec §4.5.4 / D6）：好友房开关**仍是第一道** 12006（与 `room.match`
-       * 的 practice 顺序契约相反 —— REST 保持 12006 先行）；随后才是 xlch 总闸。
+       * 的 practice 顺序契约相反 —— REST 保持 12006 先行）；随后才是变体闸。
+       * 麻将两变体（B3 / spec §6.2 执法点 3）：xzdd 与 xlch **同一套**——关闸 ⇒ 12012。
+       * 旧客户端缺省 variant = xzdd；非麻将不在这里判（那是服务层既有闸，`create()` 12012）。
        * 关闸时**一步都不碰 service**（与 12006 同一入口短路纪律 —— 不得留下半建房间）。
-       * ⚠️ 非麻将 + variant 不在这里判：那是服务层既有闸（`create()` 12012，T13）。
        */
-      if (dto.variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
-        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
+      if (variantForConfig !== undefined && !this.configCache.mahjongVariantEnabled(variantForConfig)) {
+        throw new DomainError(
+          ErrCode.GAME_UNAVAILABLE,
+          variantForConfig === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+        );
       }
       // ⚠️ `timeoutMs` **不进 DTO**：`main.ts:44` 的 `ValidationPipe` 是
       // `{ whitelist: true, transform: true }` —— **没有** `forbidNonWhitelisted`

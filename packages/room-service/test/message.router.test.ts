@@ -671,6 +671,38 @@ describe('routeClientMessage', () => {
       expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('doudizhu');
     });
 
+    /**
+     * 麻将两变体（2026-12-05，B3 / spec §6.3）：practice 好友房闸按 `matchVariant` 读 ——
+     * 麻将两变体各自一份 `friendRoomEnabled`，缺省（旧客户端）归一 xzdd。
+     */
+    it('C1 边界 + B3：麻将 practice 好友房闸按变体读取（matchVariant 透传）', async () => {
+      const { deps, match, configCache } = makeDeps();
+      configCache.friendRoomEnabled.mockImplementation(
+        (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xlch',
+      );
+
+      // xzdd 关 ⇒ 12006（缺省变体 = xzdd，不读 xlch 的开关）
+      const offXzdd = await route(
+        deps,
+        makeSocket('alice'),
+        C('room.match', { mode: 'practice', baseScore: 15, gameType: 'mahjong', variant: 'xzdd' }),
+      );
+      expect(offXzdd.code).toBe(ErrCode.FRIEND_ROOM_FAILED);
+      expect(offXzdd.code).toBe(12006);
+      expect(match.addToQueue).not.toHaveBeenCalled();
+
+      // xlch 开（先把变体闸打开）⇒ 入队
+      configCache.mahjongVariantEnabled.mockReturnValue(true);
+      const onXlch = await route(
+        deps,
+        makeSocket('alice'),
+        C('room.match', { mode: 'practice', baseScore: 15, gameType: 'mahjong', variant: 'xlch' }),
+      );
+      expect(onXlch.code).toBe(0);
+      expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+      expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xlch');
+    });
+
     it('C4：余额 < baseScore × entryMultiplier ⇒ 14003（消息含所需金额）、不入队', async () => {
       const { deps, match, configCache, currency } = makeDeps();
       configCache.goldRoomEnabled.mockReturnValue(true);

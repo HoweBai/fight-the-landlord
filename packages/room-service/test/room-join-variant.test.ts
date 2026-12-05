@@ -1,10 +1,12 @@
 /**
- * 血流成河 T16 / spec §4.5.4 / D6 / D18：WS `room.join` 的 variant 校验与 xlch 关闸。
+ * 血流成河 T16 / spec §4.5.4 / D6 / D18 + 麻将两变体 B3（2026-12-05）：
+ * WS `room.join` 的变体校验、变体闸（xzdd/xlch 同一套）与麻将总闸。
  *
- * 三条判据（与 REST join 同款语义，全部在**登记投递/清票/入座之前**）：
+ * 判据（与 REST join 同款语义，全部在**登记投递/清票/入座之前**）：
  *  - 变体相等校验：双方归一 `xzdd`（旧房 Hash 缺 variant / 旧客户端缺 variant）；
  *    xlch 房缺/错 variant ⇒ `12012`；
- *  - xlch + 关闸（`game.mahjong.xlch.enabled=false`）+ `room.status==='waiting'` ⇒ `12012`；
+ *  - 变体闸（`game.mahjong.<v>.enabled=false`）+ `room.status==='waiting'` ⇒ `12012`；
+ *  - 总闸（`game.mahjong.enabled=false`）+ waiting 房 ⇒ `12012`（B3 补齐）；
  *  - 进行中的 `playing` 房**不拦**（关闸不打断在途局 —— 断线回来的玩家照常回桌）。
  *
  * `room.state_update` 的 meta 同时带 variant（麻将房归一 `xzdd`；非麻将不出现该键）。
@@ -130,6 +132,82 @@ describe('WS room.join 的 xlch 关闸（血流 T16 / D6）', () => {
       deps,
       sock(),
       C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xlch' }),
+    );
+
+    expect(ack.code).toBe(ErrCode.OK);
+  });
+});
+
+/**
+ * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4/5）：xzdd 与 xlch **同一套**变体闸
+ * —— 关 xzdd 时 WS 入座同样 12012；在途局（playing）不拦（关闸不打断）。
+ */
+describe('WS room.join 的 xzdd 关闸（B3）', () => {
+  it('xzdd + 关闸 + waiting 房 ⇒ 12012（血战到底暂未开放），不入座/不清票', async () => {
+    const { deps, rooms, configCache, reconnect, match } = makeDeps();
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    rooms.findOne.mockResolvedValue(mahjongRoom({ variant: 'xzdd' }));
+
+    const socket = sock();
+    const ack = await route(
+      deps,
+      socket,
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd' }),
+    );
+
+    expect(ack).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '血战到底暂未开放' });
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(reconnect.touch).not.toHaveBeenCalled();
+    expect(match.cancelQueue).not.toHaveBeenCalled();
+  });
+
+  it('xzdd + 关闸 + **playing** 房 ⇒ 放行（关闸不打断在途局）', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    rooms.findOne.mockResolvedValue(mahjongRoom({ variant: 'xzdd', status: 'playing' }));
+
+    const ack = await route(
+      deps,
+      sock(),
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd' }),
+    );
+
+    expect(ack.code).toBe(ErrCode.OK);
+  });
+});
+
+/**
+ * B3：WS `room.join` 此前缺**麻将总闸**检查 —— 总闸关时已有 waiting 麻将房仍可经 WS
+ * 入座/登记投递。补齐为 12012，且只拦 waiting 房（在途局按已快照规则打完）。
+ */
+describe('WS room.join 的麻将总闸（B3 / spec §6.2）', () => {
+  it('总闸关 + waiting 麻将房 ⇒ 12012（该玩法暂未开放），不入座/不清票', async () => {
+    const { deps, rooms, configCache, reconnect, match } = makeDeps();
+    configCache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+    rooms.findOne.mockResolvedValue(mahjongRoom({ variant: 'xzdd' }));
+
+    const socket = sock();
+    const ack = await route(
+      deps,
+      socket,
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd' }),
+    );
+
+    expect(ack).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(reconnect.touch).not.toHaveBeenCalled();
+    expect(match.cancelQueue).not.toHaveBeenCalled();
+  });
+
+  it('总闸关 + **playing** 麻将房 ⇒ 放行（关闸不打断在途局）', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    configCache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+    rooms.findOne.mockResolvedValue(mahjongRoom({ variant: 'xzdd', status: 'playing' }));
+
+    const ack = await route(
+      deps,
+      sock(),
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd' }),
     );
 
     expect(ack.code).toBe(ErrCode.OK);

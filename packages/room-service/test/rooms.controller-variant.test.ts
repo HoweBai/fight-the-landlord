@@ -1,12 +1,15 @@
 /**
- * 血流成河 T18 / spec §4.5.4 / D6 / D18：REST 好友房/入座的 **variant 传输面**。
+ * 血流成河 T18 / spec §4.5.4 / D6 / D18 + 麻将两变体 B3（2026-12-05）：
+ * REST 好友房/列表/建房的 **variant 传输面与变体闸**。
  *
  * 本任务只碰 REST 边界（服务层变体校验是 T13、WS 入座是 T16、开局闸是 T17）：
  *  - DTO 声明 `variant?`（`@IsIn(['xzdd','xlch'])`）—— `ValidationPipe({whitelist:true})`
  *    会把未声明属性**静默剥掉**，所以「声明了」本身需要判据；
- *  - `create()`：好友房开关**仍第一道**（12006）；随后 xlch + 关闸 ⇒ 12012（入口短路，
- *    service 零调用）；白名单 input 必须带 variant（非麻将 variant 由 service 拒 12012）；
- *  - `join()`：variant 透传给 `RoomsService.join`（旧客户端缺省 → 三参调用形状不变）。
+ *  - `create()`：好友房开关**仍第一道**（按 `dto.variant ?? 'xzdd'` 读，12006）；随后
+ *    变体开关（xzdd/xlch 同一套）关 ⇒ 12012（入口短路，service 零调用）；
+ *    白名单 input 必须带 variant（非麻将 variant 由 service 拒 12012）；
+ *  - `join()`：variant 透传给 `RoomsService.join`（旧客户端缺省 → 三参调用形状不变）；
+ *  - `findAll()`：麻将列表按**逐房变体**过滤（非麻将保持入口短路）。
  */
 import 'reflect-metadata';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -165,6 +168,57 @@ describe('POST /api/rooms 的 variant（T18）：白名单透传与 xlch 关闸'
     expect((err as HttpException).getStatus()).toBe(400);
     expect((err as HttpException).getResponse()).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
   });
+
+  /**
+   * B3（2026-12-05，spec §6.3）：REST 建房好友房闸按**该次建房的变体**读 ——
+   * 否则麻将两变体共用一份缺省（xzdd）判定，xlch 开/关会被 xzdd 的开关误伤。
+   */
+  it('建房好友房闸按 dto 变体读：xzdd 关 / xlch 开 ⇒ xzdd 12006、xlch 放行', async () => {
+    cache.friendRoomEnabled.mockImplementation(
+      (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xlch',
+    );
+    cache.mahjongVariantEnabled.mockReturnValue(true);
+    rooms.create.mockResolvedValue(room({ code: 'MJXL02', gameType: 'mahjong', variant: 'xlch' }));
+
+    const err = await controller
+      .create({ mode: RoomMode.PRACTICE, gameType: 'mahjong', variant: 'xzdd' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect((err as HttpException).getResponse()).toMatchObject({
+      code: ErrCode.FRIEND_ROOM_FAILED,
+      message: '好友房暂未开放',
+    });
+    expect(rooms.create).not.toHaveBeenCalled();
+
+    await controller.create({ mode: RoomMode.PRACTICE, gameType: 'mahjong', variant: 'xlch' });
+    expect(rooms.create).toHaveBeenCalledWith(
+      { mode: 'practice', gameType: 'mahjong', variant: 'xlch' },
+      expect.any(Object),
+    );
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xlch');
+  });
+
+  /**
+   * B3：变体开关执法**两变体同一套**（spec §6.2 执法点 3）—— xzdd 关时旧客户端
+   * （缺省 variant = xzdd）与显式 xzdd 建房都必须 12012，且入口短路。
+   */
+  it('xzdd 变体关 ⇒ 麻将建房 12012（血战到底暂未开放），入口短路（service 零调用）', async () => {
+    cache.mahjongVariantEnabled.mockReturnValue(false);
+
+    const err = await controller
+      .create({ mode: RoomMode.PRACTICE, gameType: 'mahjong' })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(HttpException);
+    expect((err as HttpException).getStatus()).toBe(400); // design.md §11.2：12012 ⇒ 400
+    expect((err as HttpException).getResponse()).toMatchObject({
+      code: ErrCode.GAME_UNAVAILABLE,
+      message: '血战到底暂未开放',
+    });
+    expect(rooms.create).not.toHaveBeenCalled();
+    expect(rooms.setFillDeadline).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/rooms/:code/join 的 variant（T18）', () => {
@@ -212,5 +266,73 @@ describe('POST /api/rooms/:code/join 的 variant（T18）', () => {
     await controller.join('OLD001', 'u1');
 
     expect(rooms.join).toHaveBeenCalledWith('OLD001', 'u1', 'doudizhu');
+  });
+});
+
+/**
+ * B3（2026-12-05，spec §6.3 / 审查低-9）：**好友房列表按房间变体逐房过滤** ——
+ * 只返回「该房变体的 `friendRoomEnabled=true`」的房间；**不得入口一刀切**
+ * （全局 `friendRoomEnabled('mahjong')` 会读缺省 xzdd 键，把开的那个变体连坐隐藏）。
+ * 非麻将保持既有入口短路（开关关 ⇒ 空列表且不扫库）。
+ */
+describe('GET /api/rooms 的变体逐房过滤（B3）', () => {
+  let cache: ConfigCacheStub;
+  let rooms: {
+    findAll: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    join: ReturnType<typeof vi.fn>;
+    setFillDeadline: ReturnType<typeof vi.fn>;
+  };
+  let controller: RoomsController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cache = makeConfigCache();
+    rooms = { findAll: vi.fn(), create: vi.fn(), join: vi.fn(), setFillDeadline: vi.fn() };
+    controller = new RoomsController(rooms as unknown as RoomsService, asConfigCache(cache));
+  });
+
+  it('xlch 好友房：xzdd 关、xlch 开 ⇒ 只返回 xlch 房；xzdd 房（含旧房归一）不出现', async () => {
+    cache.friendRoomEnabled.mockImplementation(
+      (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xlch',
+    );
+    rooms.findAll.mockResolvedValue([
+      room({ code: 'MJXZ01', gameType: 'mahjong', variant: 'xzdd' }),
+      room({ code: 'MJXL01', gameType: 'mahjong', variant: 'xlch' }),
+      // 旧麻将房（Hash 缺 variant）按 xzdd 归一 ⇒ 同样被滤掉
+      room({ code: 'MJOLD1', gameType: 'mahjong', variant: undefined }),
+      room({ code: 'DDZ001' }),
+    ]);
+
+    const resp = await controller.findAll('mahjong');
+
+    expect(resp.code).toBe(ErrCode.OK);
+    expect(resp.data.map((r) => r.code)).toEqual(['MJXL01']);
+    // 不得入口短路：非空列表必扫库，并按**每一房**的变体读开关
+    expect(rooms.findAll).toHaveBeenCalledTimes(1);
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xlch');
+  });
+
+  it('反向：xlch 关、xzdd 开 ⇒ 返回 xzdd 房与旧麻将房（归一 xzdd）', async () => {
+    cache.friendRoomEnabled.mockImplementation(
+      (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xzdd',
+    );
+    rooms.findAll.mockResolvedValue([
+      room({ code: 'MJXZ01', gameType: 'mahjong', variant: 'xzdd' }),
+      room({ code: 'MJXL01', gameType: 'mahjong', variant: 'xlch' }),
+      room({ code: 'MJOLD1', gameType: 'mahjong', variant: undefined }),
+    ]);
+
+    const resp = await controller.findAll('mahjong');
+
+    expect(resp.data.map((r) => r.code)).toEqual(['MJXZ01', 'MJOLD1']);
+  });
+
+  it('非麻将保持现状：入口短路（开关关 ⇒ 空列表且不扫库）', async () => {
+    cache.friendRoomEnabled.mockReturnValue(false);
+
+    expect(await controller.findAll('paodekuai')).toEqual({ code: ErrCode.OK, data: [] });
+    expect(rooms.findAll).not.toHaveBeenCalled();
   });
 });
