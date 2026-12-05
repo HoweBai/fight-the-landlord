@@ -578,4 +578,6 @@ domains: [
   `fatal:true`（与变体关闸同形）：一次终局取消 + 10007「已取消」+ 清票 + 归池；
   `rooms-start-mahjong` 新契约用例与 slice-39 ⑥（文案已取消 / 金币队列与 `match:meta`
   归零 / 无 `room.matched`）已更新。本地 room-service **1177/1177**、conformance **54/54**、
-  两侧 lint/build 全绿；真栈定向轮与基线回填见交接/台账。
+  两侧 lint/build 全绿；真栈定向轮 run **`47544569879`**（head `81faf342`）：
+  slice-36 = **78**、slice-38 = **181**、slice-39 = **220**（floor 218 → **220**，只上调），
+  三片 exit 0。

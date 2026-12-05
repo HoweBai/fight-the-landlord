@@ -184,8 +184,21 @@
 - **部署条件（硬）**：迁移 `1799000000000` 会删除旧 12 键；必须**全服务一起升级**
   （config-service+迁移、room-service、game-service、currency、gateway），随后重启/排空配置缓存；
   `xlch.enabled` 保持 false，直到新 H5 + 新 APK 全量。
-- **Minor/已登记可延后**：slice-39 ⑪ 3 条不可失败断言（floor 218 含 3 条非判别项）；slice-36
+- **Minor/已登记可延后**：slice-39 ⑪ 3 条不可失败断言（floor 220 含 3 条非判别项）；slice-36
   `snapshotBool` 缺键 cast；迁移夹具兜底不恢复 `migrations_config`；config-service 源码里
   「115」注释；handoff/spec 的 E3 提交范围 base 差一/§16 E1–E3 措辞；后台组标题「关」态与
   DOM 顺序探针较浅；game-page 金币门槛测试未绑定页面；`repairSelectedBaseScore` 空选自动第一档；
   `xzdd_off` 指标需外部面板加桶；xlch 缺 rake 默认 0（迁移已种）。
+
+## 11. 2026-12-06 后续修复：`sbr_gold_off` fatal（裁决 A）
+
+- 实现：[rooms.start.ts](packages/room-service/src/rooms/rooms.start.ts) 对 `sbr_gold_off`
+  传 `fatal:true`（与变体关闸同形）；[rooms-start-mahjong.test.ts](packages/room-service/test/rooms-start-mahjong.test.ts)
+  新契约用例先红后绿。
+- 本地：room-service **1177/1177**（67 文件）+ lint/build 0；conformance **54/54** + build/lint 0。
+- 定向真栈轮 run **`47544569879`**（ref `dev`，head `81faf342`，
+  `only=slice-39-mahjong-parallel-config,slice-36-mahjong,slice-38-mahjong-xlch`）：
+  slice-36 = **78**、slice-38 = **181**、slice-39 = **220**（floor 218 → **220**，只上调），
+  三片 exit 0、12m36s。
+- 提交：`51be692a`（fix）/ `81faf342`（docs）/ 基线回填提交；dev 已推送。
+- 测试服仍为 `dev-1f6e571`（本修复未部署）；如要上测试服再走一次部署/验证并等用户确认。
