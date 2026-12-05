@@ -50,6 +50,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   GAME_META,
   type BaseScoreLevel,
+  type MahjongVariant,
 } from "@fight-the-landlord/protocol";
 import { useAuthStore } from "../../stores/auth";
 import {
@@ -216,23 +217,27 @@ function selectSession(mode: RoomMode) {
  */
 
 /**
- * S5.4 / 血流成河 T27：只展示服务端开启的玩法。
+ * S5.4 / 血流成河 T27 / 2026-12-05 两变体：只展示服务端**可玩**的玩法。
  *
  * 卡片身份 = `(id, variant)` 复合键（麻将拆「血战到底」「血流成河」两条）。可见性 =
- * **`gamePlayable(id)` ∧ `variantEnabled(variant)`**：
- *  - `gamePlayable` 管玩法整体开关与场次入口（enabled ∧ 至少一个入口）；
- *  - `variantEnabled` 只管变体开关（xzdd 基线恒 true；xlch 缺键/旧服务端 ⇒ false）。
- * ⚠️ **不得单独用 `variantEnabled`** —— 否则麻将整体关闸时 xlch 卡仍会渲染。
- * 非麻将条目没有 `variant` ⇒ 第二项直接放行。
+ * **`variantPlayable(variant)`**（非麻将条目 = `gamePlayable(id)`）：
+ *  - `variantPlayable` = 变体 enabled ∧ 至少一个场次入口（免费/金币/好友房）—— 半成品
+ *    variants（如旧服务端只有 `{enabled, entryMultiplier}` 的 xlch）**不得**渲染空卡；
+ *  - 麻将整体可玩性（`gamePlayable('mahjong')` = 任一变体可玩）已由 store 负责；
+ *    逐卡的门控只回答「这张卡的变体可不可玩」。
+ * ⚠️ **不得单独用 `variantEnabled`** —— 它只回答开关、不回答「有场次可进」，
+ * 半成品/三入口全关的变体会以空档位死卡渲染。
+ * 非麻将条目没有 `variant` ⇒ 走 `gamePlayable(id)`（旧语义逐字不变）。
  */
 const visibleModes = computed(() =>
   GAME_MODES.filter((m) => {
-    if (!store.gamePlayable(m.id)) return false;
     // `as const` 条目的类型只含实际写出的键 ⇒ 非麻将条目可能**没有** `variant` 属性；
     // 也允许未来条目显式写 `variant: undefined` —— 两种形态都必须按「无变体」放行
-    // （只看 `'variant' in m` 会让显式 undefined 的条目被 `variantEnabled(undefined)` 藏掉）。
+    // （只看 `'variant' in m` 会让显式 undefined 的条目被 `variantPlayable(undefined)` 藏掉）。
     const variant = 'variant' in m ? m.variant : undefined;
-    return variant === undefined || store.variantEnabled(variant);
+    return variant === undefined
+      ? store.gamePlayable(m.id)
+      : store.variantPlayable(variant);
   }),
 );
 
@@ -317,17 +322,24 @@ function isLocked(baseScore: number): boolean {
  * ⚠️ **顺序不可反**：`navigate` 会同步 `uni.reLaunch`，开始游戏页挂载时就要能读到
  * 选中值（与 `requestRematch()` / `setActiveMode` 同一纪律）。
  *
+ * 2026-12-05 两变体：档位卡属于**当前卡片的变体** —— 进页前把变体一并写回跨页载体
+ * （`selectMode` 已写过；这里在同一次用户动作里再落一次，保证「底分」与「变体」同源
+ * 落定，玩法页的标题/场次/门槛不会读到另一个变体的档位表）。
+ *
  * ② 金币场：**已判明余额不足的档位**不发跳页，就地给出门槛消息（浮层 `entry` 项）——
  * 与「置灰」是同一判定的两个面。未判明 ⇒ 照常进页，由服务端在 `room.match` 时用
  * 14003 兜底（TOAST 直接展示服务端 message）。
  */
-function enterLevel(baseScore: number) {
+function enterLevel(baseScore: number, variant: MahjongVariant) {
   const need = lockedNeed(baseScore);
   if (need !== null) {
     notices.setNotice('entry', `金币不足：该场次需要 ≥ ${need}`, { level: 'warn' });
     return;
   }
   store.setSelectedBaseScore(baseScore);
+  if (store.activeMode === GAME_META.mahjong.id) {
+    store.setActiveMode(store.activeMode, variant);
+  }
   auth.navigate("game");
 }
 
@@ -810,12 +822,18 @@ interface RuleSection {
 }
 const ruleSections = computed<readonly RuleSection[]>(() => {
   const mode = currentRuleMode.value;
-  // 麻将：按后台配置 + **当前卡片的变体**动态生成介绍（T25/T27）。无 `mahjongRules` 时
+  // 麻将：按后台配置 + **当前卡片的变体**动态生成介绍（T25/T27；2026-12-05 两变体起
+  // 规则正文按卡片的 variant 取 `mahjongRulesByVariant` —— 两变体各读各的规则视图，
+  // xzdd 缺省回落顶层单值，xlch 不得借用血战的番表）。无规则视图时
   // `buildMahjongRuleSummary(undefined, variant)` 回退对应变体的静态文案（血流/血战各一份）；
-  // 有配置时只替换流程叙述段，**动态番表段保留**（两变体共用番表/封顶）。
+  // 有配置时只替换流程叙述段，**动态番表段保留**（每个变体各自的番表/封顶）。
+  const variant = mode?.variant ?? DEFAULT_MAHJONG_VARIANT;
   const desc =
     mode?.id === GAME_META.mahjong.id
-      ? buildMahjongRuleSummary(store.mahjongRules ?? undefined, mode.variant)
+      ? buildMahjongRuleSummary(
+          store.mahjongRulesByVariant[variant],
+          variant,
+        )
       : mode?.description;
   if (!desc) return [];
 
@@ -1112,7 +1130,7 @@ onUnmounted(() => stopBgm());
                     lv.baseScore === store.selectedBaseScore,
                   'lobby__level--locked': isLocked(lv.baseScore),
                 }"
-                @click="enterLevel(lv.baseScore)"
+                @click="enterLevel(lv.baseScore, store.activeVariant)"
               >
                 <text class="lobby__level-name">{{ lv.name }}</text>
                 <text class="lobby__level-base">底分 {{ lv.baseScore }}</text>

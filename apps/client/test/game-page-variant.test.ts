@@ -39,7 +39,9 @@ function flat(text: string): string {
 }
 
 /**
- * 麻将配置夹具：xlch 开闸（`variants.xlch.enabled`）、好友房开、4 人。
+ * 麻将配置夹具：两变体完整平行（2026-12-05）、好友房开、4 人。
+ * 两变体的档位/倍率**刻意不同**（血战 15/×10；血流 10/×20）—— 玩法页读错变体时
+ * 标题/场次/底分/门槛至少有一项会红。
  * 走**生产 action** `setClientConfig` 写入（写入路径只有一条）。
  */
 function mahjongClientConfig(): ClientConfigState {
@@ -65,13 +67,21 @@ function mahjongClientConfig(): ClientConfigState {
         enabled: true,
         supportedPlayerCounts: [4],
         defaultPlayerCount: 4,
-        baseScoreLevels: [{ name: '血流场', baseScore: 10 }],
+        baseScoreLevels: [{ name: '休闲场', baseScore: 15 }],
         freeRoomEnabled: true,
         goldRoomEnabled: false,
         friendRoomEnabled: true,
         entryMultiplier: 10,
         variants: {
           // 2026-12-05 两变体：完整变体配置（新服务端对称交付）。
+          xzdd: {
+            enabled: true,
+            entryMultiplier: 10,
+            baseScoreLevels: [{ name: '休闲场', baseScore: 15 }],
+            freeRoomEnabled: true,
+            goldRoomEnabled: false,
+            friendRoomEnabled: true,
+          },
           xlch: {
             enabled: true,
             entryMultiplier: 20,
@@ -672,5 +682,109 @@ describe('T28：rest.createRoom / rest.joinRoom 的 variant 载荷（传输层�
 
     await rest.joinRoom('ABC123', 'mahjong');
     expect(JSON.parse(String(calls[1]!.init?.body))).toEqual({ gameType: 'mahjong' });
+  });
+});
+
+/**
+ * C2（2026-12-05 两变体完整平行）：玩法页的标题/场次/底分/门槛/场次门控按 active variant。
+ *
+ * 判别力来自两变体夹具的刻意差异：血战 = 休闲场 15 / ×10；血流 = 血流场 10 / ×20。
+ * 读错变体（例如仍读顶层 `games.mahjong` 镜像）时，场次名/底分/门槛至少一项会红。
+ */
+describe('C2：玩法页读点按 active variant', () => {
+  it('标题/场次名/底分按 active variant：血战 15=休闲场；血流 10=血流场', async () => {
+    const store = useGameStore();
+    store.setClientConfig(mahjongClientConfig());
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+
+    const xzdd = mountGame(pageRoute());
+    await flushPromises();
+    expect(flat(xzdd.wrapper.find('.game__title').text())).toBe('四川麻将·血战到底');
+    expect(flat(xzdd.wrapper.find('.game__scene-name').text())).toBe('休闲场');
+    expect(flat(xzdd.wrapper.find('.game__scene-base').text())).toBe('底分 15');
+    xzdd.wrapper.unmount();
+
+    store.setActiveMode('mahjong', 'xlch');
+    store.setSelectedBaseScore(10);
+    const xlch = mountGame(pageRoute());
+    await flushPromises();
+    expect(flat(xlch.wrapper.find('.game__title').text())).toBe('四川麻将·血流成河');
+    expect(flat(xlch.wrapper.find('.game__scene-name').text())).toBe('血流场');
+    expect(flat(xlch.wrapper.find('.game__scene-base').text())).toBe('底分 10');
+    xlch.wrapper.unmount();
+  });
+
+  it('「开始游戏」/「好友房」按 active variant 的 activeHasSessions / friendRoomEnabled 门控', async () => {
+    const cfg = mahjongClientConfig();
+    // 血战：enabled 但三入口全关（不可进入）—— 血流保持免费场+好友房开。
+    cfg.games!.mahjong!.variants!.xzdd = {
+      enabled: true,
+      entryMultiplier: 10,
+      baseScoreLevels: [{ name: '休闲场', baseScore: 15 }],
+      freeRoomEnabled: false,
+      goldRoomEnabled: false,
+      friendRoomEnabled: false,
+    };
+    const store = useGameStore();
+    store.setClientConfig(cfg);
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+
+    const xzdd = mountGame(pageRoute());
+    await flushPromises();
+    expect(
+      xzdd.wrapper.find('.game__match .btn--primary').exists(),
+      '血战无场次 ⇒ 不得渲染开始游戏（死按钮）',
+    ).toBe(false);
+    expect(xzdd.wrapper.find('.game__friends-open').exists(), '血战好友房关 ⇒ 入口隐藏').toBe(false);
+    xzdd.wrapper.unmount();
+
+    store.setActiveMode('mahjong', 'xlch');
+    store.setSelectedBaseScore(10);
+    const xlch = mountGame(pageRoute());
+    await flushPromises();
+    expect(
+      xlch.wrapper.find('.game__match .btn--primary').exists(),
+      '血流免费场开 ⇒ 开始游戏渲染',
+    ).toBe(true);
+    expect(xlch.wrapper.find('.game__friends-open').exists(), '血流好友房开 ⇒ 入口可见').toBe(true);
+    xlch.wrapper.unmount();
+  });
+
+  it('🔴 半成品 variants.xlch（enabled+倍率，无档位/场次）⇒ 不渲染开始游戏、不编场次名', async () => {
+    const cfg = mahjongClientConfig();
+    cfg.games!.mahjong!.variants!.xlch = { enabled: true, entryMultiplier: 20 };
+    const store = useGameStore();
+    store.setClientConfig(cfg);
+    store.setActiveMode('mahjong', 'xlch');
+    store.setSelectedBaseScore(10);
+
+    const { wrapper } = mountGame(pageRoute());
+    await flushPromises();
+    expect(
+      wrapper.find('.game__match .btn--primary').exists(),
+      '半成品不可玩 ⇒ 没有开始游戏',
+    ).toBe(false);
+    expect(wrapper.find('.game__scene-name').exists(), '空档位表 ⇒ 不编场次名').toBe(false);
+    expect(wrapper.find('.game__friends-open').exists(), '半成品无好友房').toBe(false);
+    wrapper.unmount();
+  });
+
+  it('门槛（goldThreshold）按 active variant 的倍率：血战 10×15=150；血流 20×10=200', async () => {
+    const cfg = mahjongClientConfig();
+    cfg.games!.mahjong!.goldRoomEnabled = true;
+    cfg.games!.mahjong!.variants!.xzdd = { ...cfg.games!.mahjong!.variants!.xzdd!, goldRoomEnabled: true };
+    cfg.games!.mahjong!.variants!.xlch = { ...cfg.games!.mahjong!.variants!.xlch!, goldRoomEnabled: true };
+    const store = useGameStore();
+    store.setClientConfig(cfg);
+    store.setActiveMode('mahjong', 'xzdd');
+
+    const { wrapper } = mountGame(pageRoute());
+    await flushPromises();
+    expect(store.goldThreshold(15), '血战倍率 10（顶层镜像）').toBe(150);
+    store.setActiveMode('mahjong', 'xlch');
+    expect(store.goldThreshold(10), '血流倍率 20（变体自带）').toBe(200);
+    wrapper.unmount();
   });
 });
