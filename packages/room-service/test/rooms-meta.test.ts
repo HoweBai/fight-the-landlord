@@ -313,7 +313,7 @@ describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () =>
     expect(await redis.hgetall('room:MJXL01:seats')).toEqual({});
 
     // 相等 ⇒ 入座（T18 复审：xlch 房须**开闸**才能入座，见 rooms-join-xlch-gate.test.ts）
-    cache.mahjongXlchEnabled.mockReturnValue(true);
+    cache.mahjongVariantEnabled.mockReturnValue(true);
     const joined = await service.join('MJXL01', 'xlch-user', 'mahjong', 'xlch');
     expect(joined.players).toEqual([seat('xlch-user', 0)]);
   });

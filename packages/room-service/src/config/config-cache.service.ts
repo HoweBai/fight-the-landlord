@@ -4,6 +4,7 @@ import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } fro
 import { Redis } from 'ioredis';
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   NO_BOT_MAX_WAIT_DEFAULT_MS,
   entryFeePercentsFromLevels,
@@ -154,16 +155,27 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   /**
    * 平行化（2026-10-24）通用读取：新键存在性优先；缺失才回退旧键（仅斗地主）；再回退默认。
    * 新键存在但值非法 ⇒ 不回退旧键（走默认）。
+   *
+   * 麻将两变体（2026-12-05）：麻将读 `game.mahjong.<v>.<suffix>`，缺变体归一 xzdd；
+   * 非麻将 `variant` 忽略、键路径与旧行为逐字不变。
    */
+  private keyOf(gameType: GameType, suffix: string, variant?: MahjongVariant): ConfigKey {
+    if (gameType === 'mahjong') {
+      return `game.mahjong.${variant ?? DEFAULT_MAHJONG_VARIANT}.${suffix}` as ConfigKey;
+    }
+    return `game.${gameType}.${suffix}` as ConfigKey;
+  }
+
   private gameBool(
     gameType: GameType,
     suffix: string,
     legacyKey: string | undefined,
     fallback: boolean,
+    variant?: MahjongVariant,
   ): boolean {
-    const key = `game.${gameType}.${suffix}` as ConfigKey;
+    const key = this.keyOf(gameType, suffix, variant);
     const hasNew = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
-    // 旧键只属于斗地主；跑得快缺失时必须走自己的代码默认（金币场 false）。
+    // 旧键只属于斗地主；跑得快/麻将缺失时必须走自己的代码默认。
     const legacy = gameType === DEFAULT_GAME_TYPE ? legacyKey : undefined;
     const value = hasNew
       ? this.snapshot?.[key]?.value
@@ -180,10 +192,11 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     fallback: number,
     min: number,
     max: number,
+    variant?: MahjongVariant,
   ): number {
-    const key = `game.${gameType}.${suffix}` as ConfigKey;
+    const key = this.keyOf(gameType, suffix, variant);
     const hasNew = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
-    // 旧键只属于斗地主；跑得快缺失时必须走自己的代码默认。
+    // 旧键只属于斗地主；跑得快/麻将缺失时必须走自己的代码默认。
     const legacy = gameType === DEFAULT_GAME_TYPE ? legacyKey : undefined;
     const value = hasNew
       ? this.snapshot?.[key]?.value
@@ -196,42 +209,65 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /** 好友房开关。缺失/非 boolean ⇒ **false**（安全方向：配置说不清 ⇒ 不开）。 */
-  friendRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    return this.gameBool(gameType, 'friendRoomEnabled', 'room.friendRoomEnabled', false);
+  friendRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): boolean {
+    return this.gameBool(gameType, 'friendRoomEnabled', 'room.friendRoomEnabled', false, variant);
   }
 
-  /** 免费场开关。缺失/非 boolean ⇒ **true**（与种子一致：保持现状开）。 */
-  freeRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    return this.gameBool(gameType, 'freeRoomEnabled', 'room.freeRoomEnabled', gameType === 'mahjong' ? false : true);
+  /** 免费场开关。缺失/非 boolean ⇒ 麻将 **false**、其它玩法 **true**（与种子一致：保持现状开）。 */
+  freeRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): boolean {
+    return this.gameBool(
+      gameType,
+      'freeRoomEnabled',
+      'room.freeRoomEnabled',
+      gameType === 'mahjong' ? false : true,
+      variant,
+    );
   }
 
   /**
    * 金币场开关。斗地主缺失 ⇒ **true**（种子：2026-10-04 用户裁决）；
-   * 跑得快缺失 ⇒ **false**（保守灰度：金币场默认关）。
+   * 跑得快/麻将缺失 ⇒ **false**（保守灰度：金币场默认关）。
    */
-  goldRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE): boolean {
+  goldRoomEnabled(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): boolean {
     return this.gameBool(
       gameType,
       'goldRoomEnabled',
       'room.goldRoomEnabled',
       gameType === 'paodekuai' || gameType === 'mahjong' ? false : true,
+      variant,
     );
   }
 
-  /** 免费场补位开关。缺失 ⇒ true（现状）。 */
-  freeBotFillEnabled(gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    return this.gameBool(gameType, 'freeBotFillEnabled', 'room.freeBotFillEnabled', gameType === 'mahjong' ? false : true);
+  /** 免费场补位开关。缺失 ⇒ 麻将/跑得快之外 true（现状；麻将 false 保守灰度）。 */
+  freeBotFillEnabled(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): boolean {
+    return this.gameBool(
+      gameType,
+      'freeBotFillEnabled',
+      'room.freeBotFillEnabled',
+      gameType === 'mahjong' ? false : true,
+      variant,
+    );
   }
 
-  /** 金币场补位开关。缺失 ⇒ true（现状）。 */
-  goldBotFillEnabled(gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    return this.gameBool(gameType, 'goldBotFillEnabled', 'room.goldBotFillEnabled', gameType === 'mahjong' ? false : true);
+  /** 金币场补位开关。缺失 ⇒ 麻将/跑得快之外 true（现状；麻将 false 保守灰度）。 */
+  goldBotFillEnabled(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): boolean {
+    return this.gameBool(
+      gameType,
+      'goldBotFillEnabled',
+      'room.goldBotFillEnabled',
+      gameType === 'mahjong' ? false : true,
+      variant,
+    );
   }
 
   /** 该模式是否允许缺人补机器人（`practice` 恒 true，历史面不变）。 */
-  botFillEnabled(mode: 'random' | 'gold' | 'practice', gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    if (mode === 'random') return this.freeBotFillEnabled(gameType);
-    if (mode === 'gold') return this.goldBotFillEnabled(gameType);
+  botFillEnabled(
+    mode: 'random' | 'gold' | 'practice',
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): boolean {
+    if (mode === 'random') return this.freeBotFillEnabled(gameType, variant);
+    if (mode === 'gold') return this.goldBotFillEnabled(gameType, variant);
     return true;
   }
 
@@ -251,46 +287,68 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 入场门槛倍数：按玩法读；`mahjong` + `variant === 'xlch'` 读血流专属键
-   * （`game.mahjong.xlchEntryMultiplier`），其余（含 xzdd/无变体/其它玩法）逐字不变。
-   * 缺键/越界 ⇒ 代码默认 10。
+   * 入场门槛倍数：按玩法读；麻将按变体读 `game.mahjong.<v>.entryMultiplier`
+   *（缺变体归一 `xzdd`），非麻将读旧键，行为逐字不变。
+   *
+   * 麻将失败语义（spec §6.1 / §10）：
+   *  - 键存在且为整数 `1..100` ⇒ 原值；
+   *  - **缺键** ⇒ xlch 回落 xzdd 倍率（xzdd 再缺 ⇒ 10）；xzdd 缺键 ⇒ 10；
+   *  - **存在但非法** ⇒ 代码默认 10（「坏新键不回退其它键」的既有口径）。
    */
   entryMultiplier(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): number {
-    if (gameType === 'mahjong' && variant === 'xlch') return this.mahjongXlchEntryMultiplier();
-    return this.gameInt(
-      gameType,
-      'entryMultiplier',
-      'currency.entryMultiplier',
-      ENTRY_MULTIPLIER_DEFAULT,
-      1,
-      100,
-    );
+    if (gameType !== 'mahjong') {
+      return this.gameInt(
+        gameType,
+        'entryMultiplier',
+        'currency.entryMultiplier',
+        ENTRY_MULTIPLIER_DEFAULT,
+        1,
+        100,
+      );
+    }
+    const v = variant ?? DEFAULT_MAHJONG_VARIANT;
+    const key = `game.mahjong.${v}.entryMultiplier` as ConfigKey;
+    const hasKey = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
+    if (hasKey) {
+      const value = this.snapshot?.[key]?.value;
+      return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
+        ? value
+        : ENTRY_MULTIPLIER_DEFAULT;
+    }
+    if (v === 'xlch') {
+      // 缺键 ⇒ 回落 xzdd 倍率（再缺 ⇒ 10；xzdd 坏值 ⇒ 10）。
+      return this.gameInt(
+        'mahjong',
+        'entryMultiplier',
+        undefined,
+        ENTRY_MULTIPLIER_DEFAULT,
+        1,
+        100,
+        DEFAULT_MAHJONG_VARIANT,
+      );
+    }
+    return ENTRY_MULTIPLIER_DEFAULT;
   }
 
   /**
-   * 血流成河玩法总闸（第 114 键，spec §4.6 / D14）：缺失/非 boolean ⇒ **false**
-   * （暗上线方向：客户端 xlch 卡不渲染、服务端所有 xlch 入口 12012）。
-   * ⚠️ 消费方门控只由 `variant === 'xlch'` 驱动（xzdd 路径零变化）。
+   * 麻将变体开关（2026-12-05，spec §6.1 / D5）：**只读变体键** `game.mahjong.<v>.enabled`
+   *（域总闸不在这里合成 —— 见 `mahjongVariantPlayable`）。
+   *
+   * 失败语义（kill-switch）：**缺键 xzdd true / xlch false；存在非法 ⇒ false**
+   *（说不清就不放行；xlch 暗上线方向不变）。
    */
-  mahjongXlchEnabled(): boolean {
-    const value = this.snapshot?.['game.mahjong.xlchEnabled']?.value;
-    return typeof value === 'boolean' ? value : false;
+  mahjongVariantEnabled(v: MahjongVariant): boolean {
+    const key = `game.mahjong.${v}.enabled` as ConfigKey;
+    if (this.snapshot === null || !Object.hasOwn(this.snapshot, key)) {
+      return v === DEFAULT_MAHJONG_VARIANT; // 缺键：xzdd true / xlch false
+    }
+    const value = this.snapshot[key]?.value;
+    return typeof value === 'boolean' ? value : false; // 存在非法 ⇒ false
   }
 
-  /**
-   * 血流门槛倍率（第 115 键，spec §4.6 / D12；入场门槛/机器人水位/客户端门槛三处共用）：
-   * - 快照整数 `1..100` ⇒ 原值；
-   * - **缺键** ⇒ 回落 `entryMultiplier('mahjong')`（→ 10，与血战一致）；
-   * - **存在但非法** ⇒ 代码默认 10（「坏新键不回退其它键」的既有口径）。
-   */
-  mahjongXlchEntryMultiplier(): number {
-    const key = 'game.mahjong.xlchEntryMultiplier' as const;
-    const hasNew = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
-    if (!hasNew) return this.entryMultiplier('mahjong');
-    const value = this.snapshot?.[key]?.value;
-    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100
-      ? value
-      : ENTRY_MULTIPLIER_DEFAULT;
+  /** 麻将变体可玩性 = 域总闸 && 变体开关（只用于客户端交付/可玩性，spec §6.2）。 */
+  mahjongVariantPlayable(v: MahjongVariant): boolean {
+    return this.gameEnabled('mahjong') && this.mahjongVariantEnabled(v);
   }
 
   /**
@@ -312,19 +370,27 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     return typeof value === 'boolean' ? value : false;
   }
 
-  /** 结算抽水比例：按玩法读；缺失/越界 ⇒ 代码默认 0（零和起点）。 */
-  rakePercent(gameType: GameType = DEFAULT_GAME_TYPE): number {
-    return this.gameInt(gameType, 'rakePercent', 'currency.rakePercent', RAKE_PERCENT_DEFAULT, 0, 50);
+  /** 结算抽水比例：按玩法读（麻将按变体 `game.mahjong.<v>.rakePercent`）；缺失/越界 ⇒ 0（零和起点）。 */
+  rakePercent(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): number {
+    return this.gameInt(
+      gameType,
+      'rakePercent',
+      'currency.rakePercent',
+      RAKE_PERCENT_DEFAULT,
+      0,
+      50,
+      variant,
+    );
   }
 
   /**
-   * 台费费率表（唯一来源 = 各玩法档位表）。
+   * 台费费率表（唯一来源 = 各玩法档位表；麻将按变体 `game.levels.mahjong.<v>`）。
    *
    * **键存在性决定回退**：新键存在但非法 ⇒ 空表（不收），不回退旧键；新键缺失 ⇒ 旧档位表
    * （仅斗地主）；两者都不可用 ⇒ 空表。**绝不抛**（收入面失败方向 = 不收）。
    */
-  entryFeePercents(gameType: GameType = DEFAULT_GAME_TYPE): EntryFeePercent[] {
-    const levels = this.readLevels(gameType);
+  entryFeePercents(gameType: GameType = DEFAULT_GAME_TYPE, variant?: MahjongVariant): EntryFeePercent[] {
+    const levels = this.readLevels(gameType, variant);
     return levels === null ? [] : entryFeePercentsFromLevels(levels);
   }
 
@@ -430,26 +496,33 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
-  /** 本局麻将规则快照：JSON 键 `game.mahjong.rules`；缺失 ⇒ chengdu 默认；非法 ⇒ 抛。 */
-  mahjongRules(): MahjongRulesConfig {
-    const value = this.snapshot?.['game.mahjong.rules']?.value;
+  /**
+   * 本局麻将规则快照（麻将两变体，2026-12-05）：JSON 键 `game.mahjong.<v>.rules`；
+   * 缺失 ⇒ chengdu 默认；非法 ⇒ 抛（开局前暴露）。
+   */
+  mahjongRules(v: MahjongVariant): MahjongRulesConfig {
+    const value = this.snapshot?.[`game.mahjong.${v}.rules` as ConfigKey]?.value;
     return parseMahjongRules(value);
   }
 
   /**
-   * 金币场是否允许 `sbr` 预设的 **48×底 burn**（spec §3.2 的资损闸）。
+   * 金币场是否允许 `sbr` 预设的 **48×底 burn**（spec §3.2 的资损闸；按变体读
+   * `game.mahjong.<v>.sbrGoldEnabled`）。
    * 缺失/非 true ⇒ false（fail-closed：说不清就不放行）。
    */
-  mahjongSbrGoldEnabled(): boolean {
-    return this.snapshot?.['game.mahjong.sbrGoldEnabled']?.value === true;
+  mahjongSbrGoldEnabled(v: MahjongVariant): boolean {
+    return this.snapshot?.[`game.mahjong.${v}.sbrGoldEnabled` as ConfigKey]?.value === true;
   }
 
-  /** 玩法档位键：斗地主新键（旧键仅作缺失回退）；跑得快既有新键。 */
+  /** 玩法档位键：斗地主新键（旧键仅作缺失回退）；跑得快既有新键；麻将按变体。 */
   private levelsKeyOf(
     gameType: GameType,
-  ): 'game.levels.doudizhu' | 'game.levels.paodekuai' | 'game.levels.mahjong' {
+    variant?: MahjongVariant,
+  ): 'game.levels.doudizhu' | 'game.levels.paodekuai' | `game.levels.mahjong.${MahjongVariant}` {
     if (gameType === 'paodekuai') return 'game.levels.paodekuai';
-    if (gameType === 'mahjong') return 'game.levels.mahjong';
+    if (gameType === 'mahjong') {
+      return `game.levels.mahjong.${variant ?? DEFAULT_MAHJONG_VARIANT}`;
+    }
     return 'game.levels.doudizhu';
   }
 
@@ -515,11 +588,14 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 新 = 「仅缓存为空的窗口内才可能 10007」。调用方（`RoomsService` / `MatchService`）的
    * catch → `DomainError(10007)` 翻译**逐字不变**。
    */
-  async baseScoreLevels(gameType: GameType = DEFAULT_GAME_TYPE): Promise<BaseScoreLevel[]> {
-    const cached = this.readLevels(gameType);
+  async baseScoreLevels(
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): Promise<BaseScoreLevel[]> {
+    const cached = this.readLevels(gameType, variant);
     if (cached) return cached;
     await this.refreshOnce();
-    const again = this.readLevels(gameType);
+    const again = this.readLevels(gameType, variant);
     if (again) return again;
     // 快照在手但表缺失/非法（config-service 的写入口保证它不会发生）⇒ 仍按
     // 「拿不到」处置：固定文案 + 10007（绝不返回空数组 —— 片规格 §2.4 的红线）。
@@ -685,13 +761,16 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 取缓存里的档位表（按玩法）。**键存在性决定回退**：
+   * 取缓存里的档位表（按玩法/麻将变体）。**键存在性决定回退**：
    * - 新键存在 ⇒ 必须通过 `parseConfigValue`；非法/空表 ⇒ `null`（fail-closed，不回退旧键）；
    * - 新键缺失且是斗地主 ⇒ 旧 `game.baseScoreLevels`；
-   * - 都没有 ⇒ `null`。
+   * - 都没有 ⇒ `null`（麻将/跑得快缺失**不得**回落斗地主档位表）。
    */
-  private readLevels(gameType: GameType = DEFAULT_GAME_TYPE): BaseScoreLevel[] | null {
-    const key = this.levelsKeyOf(gameType);
+  private readLevels(
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): BaseScoreLevel[] | null {
+    const key = this.levelsKeyOf(gameType, variant);
     const hasNew = this.snapshot !== null && Object.hasOwn(this.snapshot, key);
     if (hasNew) {
       const value = this.snapshot?.[key]?.value;

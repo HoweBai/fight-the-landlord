@@ -91,7 +91,7 @@ function makeHarness() {
   const redis = createFakeRedis();
   const config = makeConfigCache();
   // 血流房入座闸：4 名真人按 xlch 变体入座（T18 起 REST join 有闸）。
-  config.mahjongXlchEnabled.mockReturnValue(true);
+  config.mahjongVariantEnabled.mockReturnValue(true);
   const rooms = new RoomsService(asRedis(redis), asConfigCache(config));
   const recordClient = { write: vi.fn().mockResolvedValue(true) };
   const recordOutbox = {

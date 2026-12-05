@@ -4,7 +4,7 @@
  * 三条判据（与 REST join 同款语义，全部在**登记投递/清票/入座之前**）：
  *  - 变体相等校验：双方归一 `xzdd`（旧房 Hash 缺 variant / 旧客户端缺 variant）；
  *    xlch 房缺/错 variant ⇒ `12012`；
- *  - xlch + 关闸（`game.mahjong.xlchEnabled=false`）+ `room.status==='waiting'` ⇒ `12012`；
+ *  - xlch + 关闸（`game.mahjong.xlch.enabled=false`）+ `room.status==='waiting'` ⇒ `12012`；
  *  - 进行中的 `playing` 房**不拦**（关闸不打断在途局 —— 断线回来的玩家照常回桌）。
  *
  * `room.state_update` 的 meta 同时带 variant（麻将房归一 `xzdd`；非麻将不出现该键）。
@@ -90,7 +90,7 @@ describe('WS room.join 的 variant 校验（血流 T16 / D18）', () => {
 describe('WS room.join 的 xlch 关闸（血流 T16 / D6）', () => {
   it('xlch + 关闸 + waiting 房 ⇒ 12012（血流成河暂未开放），不入座/不清票', async () => {
     const { deps, rooms, reconnect, match, roomStateEvents, seatEvents } = makeDeps();
-    expect(deps.configCache.mahjongXlchEnabled()).toBe(false); // 缺省关闸（暗上线）
+    expect(deps.configCache.mahjongVariantEnabled('xlch')).toBe(false); // 缺省关闸（暗上线）
     rooms.findOne.mockResolvedValue(mahjongRoom());
 
     const socket = sock();
@@ -123,7 +123,7 @@ describe('WS room.join 的 xlch 关闸（血流 T16 / D6）', () => {
 
   it('xlch + 开闸 + waiting 房 ⇒ 放行', async () => {
     const { deps, rooms, configCache } = makeDeps();
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     rooms.findOne.mockResolvedValue(mahjongRoom());
 
     const ack = await route(
@@ -139,7 +139,7 @@ describe('WS room.join 的 xlch 关闸（血流 T16 / D6）', () => {
 describe('room.state_update 的 variant（血流 T16 / §4.5.4）', () => {
   it('入座广播的 meta 带麻将变体（xlch）', async () => {
     const { deps, rooms, configCache, roomStateEvents } = makeDeps();
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     rooms.findOne.mockResolvedValue(mahjongRoom());
 
     await route(deps, sock(), C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xlch' }));

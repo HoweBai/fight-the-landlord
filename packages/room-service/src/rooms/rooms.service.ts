@@ -374,7 +374,7 @@ export class RoomsService {
      */
     if (
       (room.variant ?? DEFAULT_MAHJONG_VARIANT) === 'xlch' &&
-      !this.configCache.mahjongXlchEnabled()
+      !this.configCache.mahjongVariantEnabled('xlch')
     ) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
     }

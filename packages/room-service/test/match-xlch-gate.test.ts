@@ -2,11 +2,12 @@
  * 血流成河 T15（spec §4.5.2 / D6 / D12 / H-3）：匹配入口关闸、门槛倍率与关闸时序。
  *
  * 契约：
- *  ① `room.match`：xlch + `game.mahjong.xlchEnabled=false` ⇒ **12012 且不入队**；
+ *  ① `room.match`：xlch + `game.mahjong.xlch.enabled=false` ⇒ **12012 且不入队**；
  *     判定位置在玩法/人数/场次/门槛校验之中、`pendingQueueSwitch` 撤票**之前**
  *     （xzdd 在队 + 请求 xlch + 关闸 ⇒ 12012 且**旧票仍在**，P1-9 不丢队）；
  *  ② 入场门槛 `needed = baseScore × entryMultiplier(gameType, variant)`
- *     —— xlch 读 `game.mahjong.xlchEntryMultiplier`，xzdd/其它玩法逐字不变；
+ *     —— 麻将按 `game.mahjong.<v>.entryMultiplier` 读（2026-12-05 两变体完整平行），
+ *     其它玩法逐字不变；
  *  ③ 非麻将带 variant ⇒ 10001（协议层，路由不得落成入队）；
  *  ④ `processQueue`：关闸**不得**在扫描入口早退 —— 先跑前置筛选与 `failExpired`
  *     （30s 补位窗口语义，**不是** 60s），再跳过 xlch 桶；xzdd 桶同轮照常撮合。
@@ -43,7 +44,7 @@ function matchEvents(redis: {
 
 describe('room.match × xlch 总闸（血流 T15 / §4.5.2）', () => {
   it('关闸（种子 false）⇒ xlch 匹配 12012，不入队', async () => {
-    const { deps, match } = makeDeps(); // mahjongXlchEnabled 缺省 false（= 种子）
+    const { deps, match } = makeDeps(); // mahjongVariantEnabled('xlch') 缺省 false（= 种子）
 
     const ack = await route(
       deps,
@@ -62,9 +63,9 @@ describe('room.match × xlch 总闸（血流 T15 / §4.5.2）', () => {
     expect(match.addToQueue).not.toHaveBeenCalled();
   });
 
-  it('开闸（xlchEnabled=true）⇒ 入队，variant 维度透传', async () => {
+  it('开闸（xlch.enabled=true）⇒ 入队，variant 维度透传', async () => {
     const { deps, match, configCache } = makeDeps();
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
 
     const ack = await route(
       deps,
@@ -132,8 +133,11 @@ describe('room.match × xlch 总闸（血流 T15 / §4.5.2）', () => {
 
   it('xlch 门槛 = baseScore × xlch 倍率（14003 携带所需金额）', async () => {
     const { deps, currency, configCache, match } = makeDeps();
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
-    configCache.mahjongXlchEntryMultiplier.mockReturnValue(25);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    // 变体专属倍率经 `entryMultiplier(gameType, variant)` 的单一门控（2026-12-05 两变体平行）。
+    configCache.entryMultiplier.mockImplementation((_gameType: string, variant?: string) =>
+      variant === 'xlch' ? 25 : 10,
+    );
     currency.get.mockResolvedValue({
       balances: [{ ownerId: 'alice', balance: 374, exists: true }],
     });
@@ -231,7 +235,7 @@ describe('processQueue × xlch 关闸时序（血流 T15 / D6 / H-3）', () => {
   });
 
   it('关闸存量票：越过 30s 补位窗口 ⇒ 下一轮扫描 12007（不是 60s），不建房', async () => {
-    const h = make(); // mahjongXlchEnabled 缺省 false
+    const h = make(); // mahjongVariantEnabled('xlch') 缺省 false
     await h.service.addToQueue('u1', 'random', 15, undefined, undefined, {
       gameType: 'mahjong',
       playerCount: 4,
@@ -273,7 +277,7 @@ describe('processQueue × xlch 关闸时序（血流 T15 / D6 / H-3）', () => {
   });
 
   it('关闸 + 满桶（4 张 xlch 票）⇒ 仍不撮合、全员 12007（skip 先于匹配块）', async () => {
-    const h = make(); // mahjongXlchEnabled 缺省 false
+    const h = make(); // mahjongVariantEnabled('xlch') 缺省 false
     for (const id of ['u1', 'u2', 'u3', 'u4']) {
       await h.service.addToQueue(id, 'random', 15, undefined, undefined, {
         gameType: 'mahjong',

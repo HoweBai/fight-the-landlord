@@ -58,7 +58,7 @@ export class CreateRoomDto {
 
   /**
    * 血流成河 T18（spec §4.5.4 / D6）：麻将变体。缺省 = xzdd（旧客户端）；xlch 另受
-   * `game.mahjong.xlchEnabled` 总闸门控（关闸 ⇒ controller 12012）。
+   * `game.mahjong.xlch.enabled` 总闸门控（关闸 ⇒ controller 12012）。
    *
    * 🔴 **必须在这里声明**：`ValidationPipe({whitelist:true})` 会把未声明属性**静默剥掉**
    * —— 与 `gameType` 同一扇门。非麻将带 variant 由 service 拒 `12012`（本 DTO 只管取值域）。

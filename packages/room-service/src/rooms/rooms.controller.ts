@@ -88,7 +88,7 @@ export class RoomsController {
        * 关闸时**一步都不碰 service**（与 12006 同一入口短路纪律 —— 不得留下半建房间）。
        * ⚠️ 非麻将 + variant 不在这里判：那是服务层既有闸（`create()` 12012，T13）。
        */
-      if (dto.variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+      if (dto.variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
         throw new DomainError(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
       }
       // ⚠️ `timeoutMs` **不进 DTO**：`main.ts:44` 的 `ValidationPipe` 是

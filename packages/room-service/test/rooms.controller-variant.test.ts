@@ -84,7 +84,7 @@ describe('POST /api/rooms 的 variant（T18）：白名单透传与 xlch 关闸'
   });
 
   it('麻将 xlch 房（闸开）⇒ 白名单 input 带 variant，出站 RoomInfo 带 variant', async () => {
-    cache.mahjongXlchEnabled.mockReturnValue(true);
+    cache.mahjongVariantEnabled.mockReturnValue(true);
     rooms.create.mockResolvedValue(
       room({ code: 'MJXL01', mode: 'practice', gameType: 'mahjong', variant: 'xlch' }),
     );
@@ -119,7 +119,7 @@ describe('POST /api/rooms 的 variant（T18）：白名单透传与 xlch 关闸'
 
   it('好友房开关关 + xlch 关闸 ⇒ 12006 优先（好友房仍是第一道）', async () => {
     cache.friendRoomEnabled.mockReturnValue(false);
-    cache.mahjongXlchEnabled.mockReturnValue(false);
+    cache.mahjongVariantEnabled.mockReturnValue(false);
 
     const err = await controller
       .create({ mode: RoomMode.PRACTICE, gameType: 'mahjong', variant: 'xlch' })

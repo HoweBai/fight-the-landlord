@@ -245,7 +245,7 @@ export class RoomStartService {
      * ⚠️ 位置：`fillBots` **之前** —— 关闸房不白补机器人（fatal 分支仍归池上一轮
      * 已绑定的机器人）。`room.players` 即本房人类座位（warning / 清票对象）。
      */
-    if (variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+    if (variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
       return this.failPdkStart(
         code,
         room,
@@ -354,7 +354,7 @@ export class RoomStartService {
       }
     } else if (isMahjong) {
       try {
-        rules = this.configCache.mahjongRules();
+        rules = this.configCache.mahjongRules(variant ?? DEFAULT_MAHJONG_VARIANT);
       } catch (err) {
         return this.failPdkStart(
           code,
@@ -367,9 +367,9 @@ export class RoomStartService {
       }
       /**
        * 资损闸（spec §3.2）：`sbr` 的 48×底花猪 burn 在金币场默认**不开** ——
-       * 只有显式打开 `game.mahjong.sbrGoldEnabled` 才放行；否则本房按规则不可开。
+       * 只有显式打开该变体的 `game.mahjong.<v>.sbrGoldEnabled` 才放行；否则本房按规则不可开。
        */
-      if (room.mode === 'gold' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled()) {
+      if (room.mode === 'gold' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
           code,
           room,

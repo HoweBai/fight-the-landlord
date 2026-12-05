@@ -63,7 +63,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   /** 血流（xlch）麻将房：4 人全部按房间变体入座。 */
   async function xlchRoom(code = 'XLCH01'): Promise<void> {
     // T18 复审起 REST join 有 xlch 入座闸：先临时开闸把 4 人坐进来；开局用例再自行关闸。
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     await rooms.create({ mode: 'gold', roomCode: code, gameType: 'mahjong', variant: 'xlch' });
     for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join(code, id, 'mahjong', 'xlch');
   }
@@ -133,7 +133,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   it('T16：xlch 房的 room.matched 公告带 xlch（从房间 meta 取）', async () => {
     await xlchRoom();
     // T17 起关闸会在开局处拦 xlch；开闸让本用例只看公告装配（前向兼容）。
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
 
     const outcome = await service.startRoomOutcome('XLCH01', { strict: false });
@@ -171,7 +171,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   it('T17：xlch 开闸开局 ⇒ game.start 带 variant=xlch；rules 仍为纯规则快照', async () => {
     await xlchRoom();
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
 
     const outcome = await service.startRoomOutcome('XLCH01', { strict: false });
@@ -187,8 +187,8 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   it('T17：xzdd 房开局不受 xlch 闸影响 ⇒ game.start 归一 variant=xzdd，rules 仍纯', async () => {
     await mahjongRoom();
-    // 闸缺省即为关（= 种子 false）—— xzdd 路径必须零感知。
-    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    // 变体闸缺省镜像种子：xzdd 开、xlch 关 —— xzdd 路径必须零感知。
+    configCache.mahjongVariantEnabled.mockImplementation((v: string) => v === 'xzdd');
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
 
     const outcome = await service.startRoomOutcome('MJ001', { strict: false });
@@ -202,7 +202,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   it('T17：xlch 关闸 ⇒ 开局立即 fatal 取消（一次即终局，不进 5 次重试；10007 已取消 warning）', async () => {
     await xlchRoom();
-    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
     const onSeats = vi.fn(async () => undefined);
 
     const outcome = await service.startRoomOutcome('XLCH01', { strict: false, onSeats });
@@ -227,10 +227,10 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   it('T17：xlch 关闸 fatal ⇒ 归池本房已绑定机器人（闸在 fillBots 之前，不白补）', async () => {
     // T18 复审：入座需开闸（waiting xlch 房关闸 ⇒ 12012）；坐进来之后再关闸跑开局。
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     await rooms.create({ mode: 'gold', roomCode: 'XLCH02', gameType: 'mahjong', variant: 'xlch' });
     await rooms.join('XLCH02', 'u1', 'mahjong', 'xlch');
-    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
     // 模拟上一轮已补位（绑定表是归池的唯一来源）；闸关后本房不再补位、只归池。
     await redis.hset(botsKey('XLCH02'), { 1: 'bot-1', 2: 'bot-2', 3: 'bot-3' });
 
@@ -253,7 +253,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
 
   it('T17：fatal 的指标标签用真实 game_type=mahjong（修复 failPdkStart 恒 paodekuai），reason=xlch_off', async () => {
     await xlchRoom();
-    configCache.mahjongXlchEnabled.mockReturnValue(false);
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
     const beforeOff =
       (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'xlch_off' })) ?? 0;
     const beforeCancelled =

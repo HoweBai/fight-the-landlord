@@ -59,7 +59,7 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
 
   it('xzdd 房关闸不受影响（缺省客户端/显式 xzdd 都放行）', async () => {
     await service.create({ mode: 'random', roomCode: 'XZDD01', gameType: 'mahjong' });
-    cache.mahjongXlchEnabled.mockReturnValue(false);
+    cache.mahjongVariantEnabled.mockImplementation((v: string) => v === 'xzdd'); // xzdd 开 / xlch 关
 
     const oldClient = await service.join('XZDD01', 'u1', 'mahjong');
     expect(oldClient.players).toEqual([seat('u1', 0)]);
@@ -75,7 +75,7 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
       gameType: 'mahjong',
       variant: 'xlch',
     });
-    cache.mahjongXlchEnabled.mockReturnValue(true);
+    cache.mahjongVariantEnabled.mockReturnValue(true);
 
     const joined = await service.join('XLCH03', 'u1', 'mahjong', 'xlch');
 
@@ -90,7 +90,7 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
       variant: 'xlch',
     });
     cache.friendRoomEnabled.mockReturnValue(false);
-    cache.mahjongXlchEnabled.mockReturnValue(false);
+    cache.mahjongVariantEnabled.mockReturnValue(false);
 
     const err = await service.join('XLCH04', 'u1', 'mahjong', 'xlch').catch((e: unknown) => e);
 
@@ -106,7 +106,7 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
       variant: 'xlch',
     });
     await service.updateStatus('XLCH05', 'playing');
-    cache.mahjongXlchEnabled.mockReturnValue(false);
+    cache.mahjongVariantEnabled.mockReturnValue(false);
 
     const err = await service.join('XLCH05', 'u1', 'mahjong', 'xlch').catch((e: unknown) => e);
 

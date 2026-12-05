@@ -1041,7 +1041,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      *    （与 J6「不连坐刚入队者」同纪律）；
      *  - 仅 `queue.variant === 'xlch'`（6 段键）触发；xzdd/ddz/pdk 桶同轮照常撮合。
      */
-    if (queue.variant === 'xlch' && !this.configCache.mahjongXlchEnabled()) {
+    if (queue.variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
       await this.failExpired(alive, now, queue);
       return;
     }

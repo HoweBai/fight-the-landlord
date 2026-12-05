@@ -573,8 +573,8 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
 
   it('混合队列不串：xzdd 5 段与 xlch 6 段各凑各的 4 人房（xzdd 调用保持 5 参）', async () => {
     const { service, rooms, configCache } = make();
-    // 血流 T15：本用例测队列隔离（非关闸）—— 开总闸，让 xlch 桶可撮合。
-    configCache.mahjongXlchEnabled.mockReturnValue(true);
+    // 血流 T15：本用例测队列隔离（非关闸）—— 开变体闸，让 xlch 桶可撮合。
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
     service.setClock(() => T14_T0);
     for (const id of ['z1', 'z2', 'z3', 'z4']) {
       await service.addToQueue(id, 'random', 15, undefined, undefined, {

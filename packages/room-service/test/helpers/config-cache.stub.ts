@@ -33,13 +33,14 @@ export interface ConfigCacheStub {
   freeRoomEnabled: ReturnType<typeof vi.fn>;
   /** ② T4：金币场开关（`room.goldRoomEnabled`，种子 true —— 2026-10-04 用户裁决默认开）。 */
   goldRoomEnabled: ReturnType<typeof vi.fn>;
-  /** ② T4：入场门槛倍数（`currency.entryMultiplier`，种子 10）；`(gameType, variant?)` 仅
-   *  `mahjong` + `'xlch'` 读 `mahjongXlchEntryMultiplier`（血流 T11）。 */
+  /** ② T4：入场门槛倍数（`currency.entryMultiplier`，种子 10）；`(gameType, variant?)` 按玩法/
+   *  麻将变体读取（2026-12-05：`game.mahjong.<v>.entryMultiplier`，缺键回落 xzdd→10）。 */
   entryMultiplier: ReturnType<typeof vi.fn>;
-  /** 血流成河 T11：xlch 玩法总闸（种子 false = 暗上线）。 */
-  mahjongXlchEnabled: ReturnType<typeof vi.fn>;
-  /** 血流成河 T11：xlch 门槛倍率（种子 10 = 与血战一致；缺键回落麻将门槛）。 */
-  mahjongXlchEntryMultiplier: ReturnType<typeof vi.fn>;
+  /** 麻将两变体（2026-12-05）：变体开关（`game.mahjong.<v>.enabled`；缺键 xzdd true /
+   *  xlch false；存在非法 false）。 */
+  mahjongVariantEnabled: ReturnType<typeof vi.fn>;
+  /** 麻将两变体：可玩性 = 域总闸 && 变体开关（客户端交付/可玩性；stub 缺省镜像种子 xzdd）。 */
+  mahjongVariantPlayable: ReturnType<typeof vi.fn>;
   /** ② T5：结算抽水比例（`currency.rakePercent`，种子 0 = 零和起点）。 */
   rakePercent: ReturnType<typeof vi.fn>;
   /** 风控 T2：同设备谓词开关（`risk.predicate.sameDevice`，种子 false）。 */
@@ -98,18 +99,16 @@ export function makeConfigCache(
   const paodekuaiNonThreePlayerEnabled = vi.fn(() => false);
   const paodekuaiTwoPlayerEnabled = vi.fn(() => false);
   const doudizhuEnabled = vi.fn(() => true);
-  // 血流 T11：xzdd 路径**只在 `variant === 'xlch'` 时**短路读新 getter，既有开局用例零触碰。
-  const mahjongXlchEntryMultiplier = vi.fn(() => 10);
   return {
     // 测试桩默认「好友房开着」：大多数用例不是在测好友房闸；闸的正反例显式 mockReturnValue。
     friendRoomEnabled: vi.fn(() => true),
     freeRoomEnabled: vi.fn(() => true),
     goldRoomEnabled: vi.fn(() => true),
-    entryMultiplier: vi.fn((gameType?: GameType, variant?: MahjongVariant) =>
-      gameType === 'mahjong' && variant === 'xlch' ? mahjongXlchEntryMultiplier() : 10,
-    ),
-    mahjongXlchEnabled: vi.fn(() => false),
-    mahjongXlchEntryMultiplier,
+    // 缺省 10（= 种子）；要「变体专属倍率」的用例显式 mockImplementation/mockReturnValue。
+    entryMultiplier: vi.fn(() => 10),
+    // 麻将两变体（2026-12-05）：缺省镜像种子 —— xzdd 开、xlch 关（暗上线）。
+    mahjongVariantEnabled: vi.fn((variant: MahjongVariant) => variant === 'xzdd'),
+    mahjongVariantPlayable: vi.fn((variant: MahjongVariant) => variant === 'xzdd'),
     rakePercent: vi.fn(() => 0),
     // 风控 T2：谓词默认**关**（与种子一致）—— 要「开」的用例显式 mockReturnValue(true)。
     riskPredicateSameDevice: vi.fn(() => false),
@@ -130,8 +129,9 @@ export function makeConfigCache(
     paodekuaiNonThreePlayerEnabled,
     paodekuaiTwoPlayerEnabled,
     pdkRules: vi.fn(() => ({ ...DEFAULT_PDK_RULES })),
-    mahjongRules: vi.fn(() => ({ ...DEFAULT_CHENGDU_RULES })),
-    mahjongSbrGoldEnabled: vi.fn(() => false),
+    // 麻将两变体：按变体取由用例显式 mockReturnValue/mockImplementation（缺省 = 成都默认 / false）。
+    mahjongRules: vi.fn((_variant?: MahjongVariant) => ({ ...DEFAULT_CHENGDU_RULES })),
+    mahjongSbrGoldEnabled: vi.fn((_variant?: MahjongVariant) => false),
     doudizhuEnabled,
     gameEnabled: vi.fn((gameType: GameType) => {
       switch (gameType) {
@@ -150,10 +150,10 @@ export function makeConfigCache(
       if (playerCount === 4) return paodekuaiNonThreePlayerEnabled();
       return false;
     }),
-    baseScoreLevels: vi.fn(async (_gameType?: GameType) =>
+    baseScoreLevels: vi.fn(async (_gameType?: GameType, _variant?: MahjongVariant) =>
       _gameType === undefined || _gameType === 'doudizhu'
         ? tiers
-        : // 跑得快档位由用例显式 mockResolvedValue；缺省给同值（= spec 默认四档）——
+        : // 跑得快/麻将档位由用例显式 mockResolvedValue；缺省给同值（= spec 默认四档）——
           // 不在这里造第二套档位常量。
           tiers,
     ),

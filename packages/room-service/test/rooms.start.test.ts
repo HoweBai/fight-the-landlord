@@ -689,7 +689,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
   });
 
   it('血流 T19：gold + xlch 麻将房 ⇒ ensureBots 第三参 = 房间变体（机器人水位按变体倍率）', async () => {
-    configCache.mahjongXlchEnabled.mockReturnValue(true); // 入座/开局闸（T18）放行
+    configCache.mahjongVariantEnabled.mockReturnValue(true); // 入座/开局闸（T18）放行
     await rooms.create({
       mode: 'gold',
       roomCode: 'GOLD15',

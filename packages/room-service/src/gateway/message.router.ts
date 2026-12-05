@@ -622,7 +622,7 @@ async function handleMatch(
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
   /**
-   * 血流 T15（spec §4.5.2 / D6）：xlch 玩法总闸（`game.mahjong.xlchEnabled`，种子 false）。
+   * 血流 T15（spec §4.5.2 / D6）：xlch 玩法总闸（`game.mahjong.xlch.enabled`，种子 false）。
    * **只有 `variant === 'xlch'` 触发**（xzdd/ddz/pdk 零变化）。
    *
    * 🔴 位置是契约（H-6）：必须在**全部玩法/人数/场次/门槛校验之中、下面的
@@ -630,7 +630,7 @@ async function handleMatch(
    * 同维度重复请求先 12009（D8 顺序契约，上面已处理），关闸只拦新入队/换队。
    * 这里与 `gameEnabled`/人数闸同为 `12012 GAME_UNAVAILABLE`，只拦**新的**入队。
    */
-  if (matchVariant === 'xlch' && !deps.configCache.mahjongXlchEnabled()) {
+  if (matchVariant === 'xlch' && !deps.configCache.mahjongVariantEnabled('xlch')) {
     return fail(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
   }
 
@@ -661,8 +661,8 @@ async function handleMatch(
   if (mode === 'gold') {
     const { balances } = await deps.currency.get({ ownerIds: [userId] });
     const balance = balances.find((b) => b.ownerId === userId)?.balance ?? 0;
-    // 血流 T15（spec §4.5.2 / D12）：变体倍率 —— mahjong+xlch 读 `game.mahjong.xlchEntryMultiplier`
-    // （缺键回落麻将普通倍率）；xzdd/其它玩法逐字不变。
+    // 血流 T15（spec §4.5.2 / D12）：变体倍率 —— mahjong 按 `game.mahjong.<v>.entryMultiplier`
+    // 读（2026-12-05 两变体完整平行；缺键回落 xzdd → 10）；xzdd/其它玩法逐字不变。
     const needed = baseScore * deps.configCache.entryMultiplier(matchGameType, matchVariant);
     if (balance < needed) {
       return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要 ≥ ${needed}`);
@@ -762,7 +762,7 @@ async function handleJoin(
    * 血流成河 T16（spec §4.5.4 / D6）：xlch 总闸的 WS 执法点 —— **只拦 `waiting` 房**。
    * 进行中的 `playing` 房不拦（关闸不打断在途局：断线回来的玩家照常回桌）。
    */
-  if (roomVariant === 'xlch' && room.status === 'waiting' && !deps.configCache.mahjongXlchEnabled()) {
+  if (roomVariant === 'xlch' && room.status === 'waiting' && !deps.configCache.mahjongVariantEnabled('xlch')) {
     return fail(ErrCode.GAME_UNAVAILABLE, '血流成河暂未开放');
   }
 

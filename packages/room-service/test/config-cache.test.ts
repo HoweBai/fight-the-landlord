@@ -27,7 +27,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger, type LogRecord } from '@fight-the-landlord/shared';
-import { DEFAULT_PDK_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from '@fight-the-landlord/shared';
 import { ErrCode, type ConfigKey, type ConfigSnapshot, type ConfigSnapshotResponse } from '@fight-the-landlord/protocol';
 import {
   CYCLE_MS_DEFAULTS,
@@ -1453,20 +1453,25 @@ describe('配置平行化（2026-10-24）：按玩法读取与旧键回退', () 
 });
 
 /**
- * **血流成河 T11**：`mahjongXlchEnabled` / `mahjongXlchEntryMultiplier` 两个 getter
- * 与 `entryMultiplier(gameType, variant?)` 的变体分流。
+ * **麻将两变体完整平行配置（2026-12-05，spec §6.1 / §10）**：
+ * `mahjongVariantEnabled` / `mahjongVariantPlayable` 与按变体读取的
+ * 场次/补位/倍率/抽水/SBR/规则/档位/台费 getter。
  *
- * 纪律（与平行化 getter 同款）：
- *  - `xlchEnabled`：快照 boolean 优先；缺失/非 boolean ⇒ **false**（暗上线方向）；
- *  - `xlchEntryMultiplier`：快照整数 `1..100` 优先；**缺键** ⇒ 回落 `entryMultiplier('mahjong')`
- *    （→ 10）；**存在但非法** ⇒ 代码默认 10（按「坏新键不回退其它键」的既有口径）；
- *  - `entryMultiplier`：仅 `mahjong` + `variant === 'xlch'` 读新键；xzdd（无变体/`'xzdd'`）
- *    与其它玩法逐字不变。
+ * 纪律：
+ *  - `mahjongVariantEnabled(v)`：**只读变体键**；缺键 xzdd true / xlch false；
+ *    **存在非法 ⇒ false**（kill-switch：说不清就不放行）；
+ *  - `mahjongVariantPlayable(v)` = 域总闸 `gameEnabled('mahjong') && 变体开关`
+ *    （只用于客户端交付/可玩性）；
+ *  - 麻将读取一律 `game.mahjong.<v>.*` / `game.levels.mahjong.<v>`；缺变体归一 xzdd；
+ *  - `entryMultiplier`：xlch **缺键**回落 xzdd 倍率 → 10；xzdd 缺键 10；
+ *    **存在但非法 ⇒ 10**（「坏新键不回退其它键」的既有口径）；
+ *  - 非麻将忽略 variant，读旧键，行为逐字不变。
  */
-describe('血流成河 T11：xlch getter 与 entryMultiplier 变体分流', () => {
+describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  /** 复用本文件既有夹具；每个状态新建 cache/client/snapshot —— `waitForFirstSnapshot` 只对首次快照生效。 */
   async function cacheWith(
     over: Partial<Record<ConfigKey, unknown>>,
   ): Promise<ConfigCacheService> {
@@ -1474,67 +1479,163 @@ describe('血流成河 T11：xlch getter 与 entryMultiplier 变体分流', () =
     snapshot.mockResolvedValue(snapshotWith(over));
     const cache = new ConfigCacheService(client);
     cache.onModuleInit();
-    await vi.advanceTimersByTimeAsync(0);
+    await cache.waitForFirstSnapshot();
     return cache;
   }
 
-  it('空缓存（从未拉到）⇒ 暗上线缺省：enabled=false、倍率=10（经麻将门槛回落）', () => {
-    const { client } = makeClient();
-    const cache = new ConfigCacheService(client);
-    // 不调 onModuleInit：snapshot === null 即「配置中心从未拉到过」
-    expect(cache.mahjongXlchEnabled()).toBe(false);
-    expect(cache.mahjongXlchEntryMultiplier()).toBe(10);
-    cache.onApplicationShutdown();
-  });
-
-  it('两键解析：快照值生效；enabled 非 boolean ⇒ false（不抛）', async () => {
-    const on = await cacheWith({
-      'game.mahjong.xlchEnabled': true,
-      'game.mahjong.xlchEntryMultiplier': 25,
+  it('mahjongVariantEnabled：总闸/变体/缺键/非法', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.enabled': true,
+      'game.mahjong.xzdd.enabled': true,
+      'game.mahjong.xlch.enabled': false,
     });
     try {
-      expect(on.mahjongXlchEnabled()).toBe(true);
-      expect(on.mahjongXlchEntryMultiplier()).toBe(25);
+      expect(cache.mahjongVariantEnabled('xzdd')).toBe(true);
+      expect(cache.mahjongVariantEnabled('xlch')).toBe(false);
+      expect(cache.mahjongVariantPlayable('xzdd')).toBe(true);
     } finally {
-      on.onApplicationShutdown();
+      cache.onApplicationShutdown();
     }
 
-    const bad = await cacheWith({
-      'game.mahjong.xlchEnabled': 'true',
-      'game.mahjong.xlchEntryMultiplier': 25,
-    });
+    const off = await cacheWith({ 'game.mahjong.enabled': false, 'game.mahjong.xzdd.enabled': true });
     try {
-      expect(bad.mahjongXlchEnabled()).toBe(false);
+      expect(off.mahjongVariantEnabled('xzdd')).toBe(true); // 只变体键
+      expect(off.mahjongVariantPlayable('xzdd')).toBe(false); // 总闸合成
+    } finally {
+      off.onApplicationShutdown();
+    }
+
+    const bad = await cacheWith({ 'game.mahjong.xzdd.enabled': 'yes' as never });
+    try {
+      expect(bad.mahjongVariantEnabled('xzdd')).toBe(false); // 非法 false
     } finally {
       bad.onApplicationShutdown();
     }
   });
 
-  it('倍率：缺键 ⇒ 回落 game.mahjong.entryMultiplier（→10）；存在但非法 ⇒ 10，不回退别的键', async () => {
-    const fallback = await cacheWith({ 'game.mahjong.entryMultiplier': 30 });
+  it('变体开关缺键：xzdd true / xlch false（含从未拉到的空缓存）', async () => {
+    const cache = await cacheWith({});
     try {
-      expect(fallback.mahjongXlchEntryMultiplier()).toBe(30);
+      expect(cache.mahjongVariantEnabled('xzdd')).toBe(true);
+      expect(cache.mahjongVariantEnabled('xlch')).toBe(false);
+      // 变体缺键的 true 不合成总闸：`game.mahjong.enabled` 缺键 = 关。
+      expect(cache.mahjongVariantPlayable('xzdd')).toBe(false);
+      expect(cache.mahjongVariantPlayable('xlch')).toBe(false);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+
+    const { client } = makeClient();
+    const cold = new ConfigCacheService(client);
+    // 不调 onModuleInit：snapshot === null = 配置中心从未拉到过（缺键口径同上）。
+    expect(cold.mahjongVariantEnabled('xzdd')).toBe(true);
+    expect(cold.mahjongVariantEnabled('xlch')).toBe(false);
+    cold.onApplicationShutdown();
+  });
+
+  it('场次/倍率/抽水/档位/规则按 variant 取，互不串', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.xzdd.freeRoomEnabled': true,
+      'game.mahjong.xlch.freeRoomEnabled': false,
+      'game.mahjong.xzdd.entryMultiplier': 25,
+      'game.mahjong.xlch.entryMultiplier': 40,
+      'game.mahjong.xzdd.rakePercent': 5,
+      'game.mahjong.xlch.rakePercent': 10,
+      'game.levels.mahjong.xzdd': [{ name: 'A', baseScore: 5, entryFeePercent: 0 }],
+      'game.levels.mahjong.xlch': [{ name: 'B', baseScore: 15, entryFeePercent: 0 }],
+    });
+    try {
+      expect(cache.freeRoomEnabled('mahjong', 'xzdd')).toBe(true);
+      expect(cache.freeRoomEnabled('mahjong', 'xlch')).toBe(false);
+      expect(cache.entryMultiplier('mahjong', 'xzdd')).toBe(25);
+      expect(cache.entryMultiplier('mahjong', 'xlch')).toBe(40);
+      expect(cache.rakePercent('mahjong', 'xzdd')).toBe(5);
+      expect(cache.rakePercent('mahjong', 'xlch')).toBe(10);
+      expect((await cache.baseScoreLevels('mahjong', 'xzdd'))[0]?.baseScore).toBe(5);
+      expect((await cache.baseScoreLevels('mahjong', 'xlch'))[0]?.baseScore).toBe(15);
+      // 台费表由各自的档位表派生（同一变体，不串另一变体）。
+      expect(cache.entryFeePercents('mahjong', 'xzdd')).toEqual([{ baseScore: 5, percent: 0 }]);
+      expect(cache.entryFeePercents('mahjong', 'xlch')).toEqual([{ baseScore: 15, percent: 0 }]);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+  });
+
+  it('好友房/金币场/补位开关与 botFillEnabled 按 variant 取（practice 恒 true）', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.xzdd.friendRoomEnabled': false,
+      'game.mahjong.xlch.friendRoomEnabled': true,
+      'game.mahjong.xzdd.goldRoomEnabled': true,
+      'game.mahjong.xlch.goldRoomEnabled': false,
+      'game.mahjong.xzdd.freeBotFillEnabled': false,
+      'game.mahjong.xlch.freeBotFillEnabled': true,
+      'game.mahjong.xzdd.goldBotFillEnabled': true,
+      'game.mahjong.xlch.goldBotFillEnabled': false,
+    });
+    try {
+      expect(cache.friendRoomEnabled('mahjong', 'xzdd')).toBe(false);
+      expect(cache.friendRoomEnabled('mahjong', 'xlch')).toBe(true);
+      expect(cache.goldRoomEnabled('mahjong', 'xzdd')).toBe(true);
+      expect(cache.goldRoomEnabled('mahjong', 'xlch')).toBe(false);
+      expect(cache.freeBotFillEnabled('mahjong', 'xzdd')).toBe(false);
+      expect(cache.freeBotFillEnabled('mahjong', 'xlch')).toBe(true);
+      expect(cache.goldBotFillEnabled('mahjong', 'xzdd')).toBe(true);
+      expect(cache.goldBotFillEnabled('mahjong', 'xlch')).toBe(false);
+      expect(cache.botFillEnabled('random', 'mahjong', 'xzdd')).toBe(false);
+      expect(cache.botFillEnabled('gold', 'mahjong', 'xzdd')).toBe(true);
+      expect(cache.botFillEnabled('gold', 'mahjong', 'xlch')).toBe(false);
+      expect(cache.botFillEnabled('practice', 'mahjong', 'xlch')).toBe(true); // 历史面恒 true
+    } finally {
+      cache.onApplicationShutdown();
+    }
+  });
+
+  it('麻将场次/补位缺键 ⇒ 各自 false（不因变体改变缺省方向）', async () => {
+    const cache = await cacheWith({ 'game.mahjong.enabled': true });
+    try {
+      for (const v of ['xzdd', 'xlch'] as const) {
+        expect(cache.friendRoomEnabled('mahjong', v)).toBe(false);
+        expect(cache.freeRoomEnabled('mahjong', v)).toBe(false);
+        expect(cache.goldRoomEnabled('mahjong', v)).toBe(false);
+        expect(cache.freeBotFillEnabled('mahjong', v)).toBe(false);
+        expect(cache.goldBotFillEnabled('mahjong', v)).toBe(false);
+      }
+      // 缺变体（旧调用形状）归一 xzdd：与显式 xzdd 同值。
+      expect(cache.freeRoomEnabled('mahjong')).toBe(false);
+      expect(cache.entryMultiplier('mahjong')).toBe(10);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+  });
+
+  it('entryMultiplier：xlch 缺键回落 xzdd→10；xzdd 缺键 10；存在非法 ⇒ 10 不回退', async () => {
+    const fallback = await cacheWith({ 'game.mahjong.xzdd.entryMultiplier': 30 });
+    try {
+      expect(fallback.entryMultiplier('mahjong', 'xlch')).toBe(30); // 缺键 ⇒ 回落 xzdd
+      expect(fallback.entryMultiplier('mahjong', 'xzdd')).toBe(30);
+      expect(fallback.entryMultiplier('mahjong')).toBe(30); // 缺变体归一 xzdd
     } finally {
       fallback.onApplicationShutdown();
     }
 
     const missingAll = await cacheWith({});
     try {
-      expect(missingAll.mahjongXlchEntryMultiplier()).toBe(10);
+      expect(missingAll.entryMultiplier('mahjong', 'xlch')).toBe(10); // xzdd 也缺 ⇒ 10
+      expect(missingAll.entryMultiplier('mahjong', 'xzdd')).toBe(10);
     } finally {
       missingAll.onApplicationShutdown();
     }
 
     for (const stored of [0, 101, 1.5, '25']) {
       const bad = await cacheWith({
-        'game.mahjong.entryMultiplier': 30,
-        'game.mahjong.xlchEntryMultiplier': stored,
+        'game.mahjong.xzdd.entryMultiplier': 30,
+        'game.mahjong.xlch.entryMultiplier': stored,
       });
       try {
         expect(
-          bad.mahjongXlchEntryMultiplier(),
-          `xlchEntryMultiplier=${String(stored)} 的读面`,
-        ).toBe(10);
+          bad.entryMultiplier('mahjong', 'xlch'),
+          `xlch.entryMultiplier=${String(stored)} 的读面`,
+        ).toBe(10); // 坏新键不回退 xzdd 的 30
       } finally {
         bad.onApplicationShutdown();
       }
@@ -1542,30 +1643,90 @@ describe('血流成河 T11：xlch getter 与 entryMultiplier 变体分流', () =
 
     // 边界 1 与 100 原样生效（与 protocol parser 同面）
     for (const stored of [1, 100]) {
-      const edge = await cacheWith({ 'game.mahjong.xlchEntryMultiplier': stored });
+      const edge = await cacheWith({ 'game.mahjong.xlch.entryMultiplier': stored });
       try {
-        expect(edge.mahjongXlchEntryMultiplier()).toBe(stored);
+        expect(edge.entryMultiplier('mahjong', 'xlch')).toBe(stored);
       } finally {
         edge.onApplicationShutdown();
       }
     }
-  });
 
-  it('entryMultiplier：仅 mahjong+xlch 读新键；xzdd 与其它玩法逐字不变', async () => {
-    const cache = await cacheWith({
-      'game.mahjong.entryMultiplier': 20,
-      'game.mahjong.xlchEntryMultiplier': 30,
-      'game.doudizhu.entryMultiplier': 40,
-      'game.paodekuai.entryMultiplier': 50,
+    // xzdd 存在非法 ⇒ 10（不回落其它键）
+    const badXzdd = await cacheWith({
+      'game.mahjong.xzdd.entryMultiplier': 0,
+      'currency.entryMultiplier': 7,
     });
     try {
-      expect(cache.entryMultiplier('mahjong')).toBe(20); // xzdd（无变体）零变化
-      expect(cache.entryMultiplier('mahjong', 'xzdd')).toBe(20);
-      expect(cache.entryMultiplier('mahjong', 'xlch')).toBe(30);
-      expect(cache.entryMultiplier('doudizhu', 'xlch')).toBe(40); // 变体只对麻将生效
+      expect(badXzdd.entryMultiplier('mahjong', 'xzdd')).toBe(10);
+      expect(badXzdd.entryMultiplier('mahjong', 'xlch')).toBe(10); // 回落读到的 xzdd 也是坏值
+    } finally {
+      badXzdd.onApplicationShutdown();
+    }
+  });
+
+  it('非麻将忽略 variant、读旧键（当前行为逐字不变）', async () => {
+    const cache = await cacheWith({
+      'game.doudizhu.entryMultiplier': 40,
+      'game.paodekuai.entryMultiplier': 50,
+      'game.paodekuai.freeRoomEnabled': false,
+      'room.freeRoomEnabled': true,
+      'currency.entryMultiplier': 20,
+      'currency.rakePercent': 5,
+    });
+    try {
+      expect(cache.entryMultiplier('doudizhu', 'xlch')).toBe(40);
       expect(cache.entryMultiplier('paodekuai', 'xlch')).toBe(50);
-      expect(cache.entryMultiplier('doudizhu')).toBe(40);
-      expect(cache.entryMultiplier('paodekuai')).toBe(50);
+      expect(cache.freeRoomEnabled('paodekuai', 'xlch')).toBe(false);
+      expect(cache.rakePercent('doudizhu')).toBe(5); // 新键缺 ⇒ 旧键
+    } finally {
+      cache.onApplicationShutdown();
+    }
+
+    const legacyOnly = await cacheWith({ 'currency.entryMultiplier': 20 });
+    try {
+      expect(legacyOnly.entryMultiplier('doudizhu', 'xlch')).toBe(20); // 旧键回退
+    } finally {
+      legacyOnly.onApplicationShutdown();
+    }
+  });
+
+  it('mahjongRules / mahjongSbrGoldEnabled 按变体读取；缺键 ⇒ 成都默认 / false', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.xzdd.rules': { ...DEFAULT_CHENGDU_RULES, fanCap: 4 },
+      'game.mahjong.xlch.rules': { ...DEFAULT_SBR_RULES, fanCap: 2 },
+      'game.mahjong.xzdd.sbrGoldEnabled': true,
+      'game.mahjong.xlch.sbrGoldEnabled': false,
+    });
+    try {
+      expect(cache.mahjongRules('xzdd').fanCap).toBe(4);
+      expect(cache.mahjongRules('xlch').fanCap).toBe(2);
+      expect(cache.mahjongSbrGoldEnabled('xzdd')).toBe(true);
+      expect(cache.mahjongSbrGoldEnabled('xlch')).toBe(false);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+
+    const missing = await cacheWith({});
+    try {
+      expect(missing.mahjongRules('xzdd')).toEqual(DEFAULT_CHENGDU_RULES);
+      expect(missing.mahjongRules('xlch')).toEqual(DEFAULT_CHENGDU_RULES);
+      expect(missing.mahjongSbrGoldEnabled('xzdd')).toBe(false);
+      expect(missing.mahjongSbrGoldEnabled('xlch')).toBe(false);
+    } finally {
+      missing.onApplicationShutdown();
+    }
+  });
+
+  it('档位表按变体 fail-closed：缺该变体键 ⇒ baseScoreLevels 10007、台费空表（不回落另一变体）', async () => {
+    const cache = await cacheWith({
+      'game.levels.mahjong.xzdd': [{ name: 'A', baseScore: 5 }],
+      'game.baseScoreLevels': [{ name: '休闲场', baseScore: 15 }], // 斗地主旧键：麻将不得回落它
+    });
+    try {
+      const err = await cache.baseScoreLevels('mahjong', 'xlch').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConfigServiceError);
+      expect((err as ConfigServiceError).code).toBe(ErrCode.UPSTREAM_UNAVAILABLE);
+      expect(cache.entryFeePercents('mahjong', 'xlch')).toEqual([]);
     } finally {
       cache.onApplicationShutdown();
     }
