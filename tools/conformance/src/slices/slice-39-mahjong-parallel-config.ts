@@ -1638,21 +1638,25 @@ async function phaseLevelsThresholdsRobotTop(
     );
     checks.eq((await client.send('room.unmatch', {})).code, ErrCode.OK, '③ 800 余额 xzdd 可入（门槛=80×10）');
 
-    // 档位表按变体：xzdd 表没有 1200 ⇒ 10001；xlch 表有 ⇒ 14003（文案含 1200×20=24000）。
+    // 档位表按变体：xzdd 表没有 1200 ⇒ 10001；xlch 表有 ⇒ 可入队。
+    // ⚠️ 顺序契约：金币门槛（14003）在 `assertKnownBaseScore` **之前** —— 未知底分只有
+    // 「余额已过门槛」时才会走到档位表校验。故先补到 max(1200×10, 1200×20)=24000。
+    await topUpTo(admin, user.id, 1200 * MULT_XLCH, 'level-24000');
     await waitMatchCode(
       client,
       mahjongMatchPayload({ mode: 'gold', baseScore: 1200 }),
       ErrCode.BAD_PARAM,
       '③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001',
     );
-    checks.ok('③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001');
-    await waitThreshold(
+    checks.ok('③ xzdd 档位表不含 1200（xlch 专属档）⇒ 10001（门槛已过，档位表拒绝）');
+    await waitMatchCode(
       client,
       mahjongMatchPayload({ mode: 'gold', baseScore: 1200, variant: 'xlch' }),
-      1200 * MULT_XLCH,
-      '③ xlch 1200 档（文案含 1200×20）',
+      ErrCode.OK,
+      '③ xlch 档位表含 1200 ⇒ 金币可入（两变体各认各表）',
     );
-    checks.ok('③ xlch 档位表含 1200 ⇒ 14003 文案含 24000（两变体各认各表；未知档会是 10001）');
+    checks.ok('③ xlch 档位表含 1200 ⇒ 金币可入（两变体各认各表）');
+    checks.eq((await client.send('room.unmatch', {})).code, ErrCode.OK, '③ 1200 档探针退队');
   } finally {
     client.close();
     await sleep(300);
