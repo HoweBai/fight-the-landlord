@@ -556,9 +556,21 @@ domains: [
   `check-baselines --self-test` 4/4。
 - **本机门禁**：各包最后一次改动提交点的全量 test / lint / build 全绿（数字见交接 §7）；
   `verify:admin` 741 checks、`verify:admin-mahjong-rules` 123 ✓、tabs probe 全绿。
-- **最终全序权威轮待 E4**：本机 `turbo run test lint --force --concurrency=1` 与全序
-  `conformance.yml` 尚未跑；E4 需复核其余 41 片（全序共 44 片）在新迁移（旧 12 键删除）下的
-  表现并回填最终读数。
+- **最终全序权威轮（E4）**：run **`47501364681`**（`workflow_dispatch`，ref `dev`，head `14cdf454`，
+  **`only` 留空**）**44/44 切片 exit 0 且 ≥ 基线**，`check-baselines full` 判定
+  `=== [baseline] full 全部 ≥ 下限（44 个切片）===`；三片最终读数 slice-36 = **78**、
+  slice-38 = **199**、slice-39 = **218**（floor 78/181/218，未下调）。总时长约 51 分钟
+  （build ≈ 3m46s / 44 片 ≈ 46m23s，job 60 分钟上限内）；其余 41 片在新迁移（旧 12 键删除）下
+  零回归。
+- **本机全量（E4）**：`turbo run test lint --force --concurrency=1` **45/45 tasks（0 cached）
+  全绿** = 15 包 **7481 tests passed + 2 skipped**（client 2138 + 2 skipped / room-service 1177 /
+  currency-service 613 / api-gateway 510 / config-service 505 / user-service 481 /
+  payment-service 465 / protocol 382 / game-service 302 / alert-relay 124 / shared 563 /
+  robot-service 146 / conformance 54 / test-utils 11 / mock-server 10）；
+  `verify:admin` 741 checks、`verify:admin-mahjong-rules` 123 ✓、`build:h5` exit 0、
+  `check-baselines --self-test` 4/4。
+- **剩余项**：真机验收（xzdd 两场次 + 新 APK/新 H5 下 xlch 卡隐藏；xlch 真机开局）待用户；
+  `xlch.enabled` 保持 false，开闸等用户明确「开」；`sbr_gold_off` 产品缺陷见下方指针。
 - **已知缺陷指针**：`sbr_gold_off` retryable 导致的无限重试提示 / 孤儿 waiting 房是既有产品缺陷，
   slice-39 按真实契约断言并主动清票；修法（`fatal:true` 或按票累计尝试次数）待产品裁决。
   见 `docs/superpowers/plans/deviation-ledger.md` 的「麻将两变体完整平行配置片（2026-12-05）」。

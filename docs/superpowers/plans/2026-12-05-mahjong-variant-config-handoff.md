@@ -7,7 +7,8 @@
 
 ## 状态
 
-- **A1–A3 / B1–B5 / C1–C2 / D1–D2 / E1–E3 完成**；E4（本机全量 + 全序权威轮）待执行。
+- **A1–A3 / B1–B5 / C1–C2 / D1–D2 / E1–E4 完成**；E4 本机全量全绿，全序权威轮 run
+  **`47501364681`** **44/44 切片全绿、全序 `check-baselines full` 通过**。
 - 分支 `dev`；自动化定向轮 run `47498414767` 三片全绿（slice-36 / slice-38 / slice-39）。
 - **xlch 保持暗上线**：`game.mahjong.xlch.enabled=false`（迁移强制），等新 H5/APK 全量后由用户「开」。
 - 未部署测试服、未推 master、未打 tag。
@@ -133,7 +134,10 @@
 | conformance | 54 tests；build / lint 0；`run --list` 含 slice-39 |
 | shared（E3） | `pnpm -C packages/shared test` / `run lint` 见 E3 报告 |
 
-- **本机全量 `turbo run test lint --force --concurrency=1` 与全序权威轮尚未跑**（E4）。
+- **E4 本机全量已跑**：`turbo run test lint --force --concurrency=1` **45/45 tasks（0 cached）**
+  全绿 = 15 包 **7481 tests passed + 2 skipped**；`verify:admin` 741、`verify:admin-mahjong-rules`
+  123 ✓、`build:h5` 0、`check-baselines --self-test` 4/4；全序权威轮 run `47501364681`
+  44/44 全绿（见 §9）。
 
 ## 8. 已知问题 / 未闭合项
 
@@ -155,12 +159,16 @@
 8. slice-39 的「同型结算不同」以 xlch `fanBase=0` 为结构性判别基线（E2 已登记口径）；
    金币局含概率性重开（最多 4 次，全零胡 = 硬失败，不跳过）。
 
-## 9. 最终权威轮（E4 待办）
+## 9. 最终权威轮（E4，2026-12-05 完成）
 
-- [ ] 本机全量：`pnpm exec turbo run test lint --force --concurrency=1`、`pnpm verify:admin`、
-      `pnpm verify:admin-mahjong-rules`、`pnpm -C apps/client run build:h5`、
-      `node scripts/check-baselines.mjs --self-test`。
-- [ ] 推 dev 后跑全序 `conformance.yml` 权威轮；复核 slice-36/38/39 ≥ 78/181/218，
-      其余 41 片（全序共 44 片）在新迁移（旧 12 键删除）下不受影响。
-- [ ] 若有测试服部署授权：部署后重启/排空缓存并做 §6.3 冒烟；**不得打开 xlch**。
-- [ ] 回填最终读数到本文件与 spec §16。
+- [x] 本机全量（`--force` 零缓存）：`turbo run test lint --force --concurrency=1` **45/45 tasks
+      全绿**（15 包 7481 tests passed + 2 skipped）；`verify:admin` **741 checks**；
+      `verify:admin-mahjong-rules` **123 ✓**；`build:h5` **exit 0**；
+      `check-baselines --self-test` **4/4**。
+- [x] 全序权威轮 run **`47501364681`**（`workflow_dispatch`，ref `dev`，head `14cdf454`，
+      **`only` 留空**）：**44/44 切片 exit 0 且 ≥ 基线**，
+      `=== [baseline] full 全部 ≥ 下限（44 个切片）===`；slice-36 = **78**、
+      slice-38 = **199**、slice-39 = **218**（floor 78/181/218，均未下调）。总时长约 51 分钟
+      （build ≈ 3m46s / 44 片 ≈ 46m23s，job 60 分钟上限内）。
+- [ ] 测试服部署未执行（E4 范围明确不部署；xlch 保持 `enabled=false`，等用户明确「开」）。
+- [x] 最终读数已回填本文件与 spec §16。
