@@ -111,7 +111,7 @@ user-service 已占用 `1798900000000`。
 
 ### 5.2 up
 
-1. 读旧 13 键（含 `game.levels.mahjong` 与两个 xlch 键）与全表 `MAX(version)`。
+1. 读旧 **12** 键（§4.2 的删除清单，含 `game.levels.mahjong` 与两个 xlch 键）与全表 `MAX(version)`。
 2. 写 `xzdd` 11 键：场次/补位/倍率/抽水/SBR/规则/档位复制旧共用值；
    `enabled = true`；缺旧键按默认（free/gold/friend/bot=false，entry=10，rake=0，sbr=false，
    rules=成都默认，levels=默认档位）。
