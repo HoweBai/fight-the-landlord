@@ -1498,6 +1498,9 @@ async function phaseIndependentSwitches(checks: Checks, openClients: HarnessClie
   const probeUser = await registerUser(220);
   const probe = await HarnessClient.connect('S39SW-P', probeUser);
   openClients.push(probe);
+  // ⚠️ 网关限**单 IP 并发 WS 5**：本阶段的探针/存量票客户端必须在阶段收尾关闭，
+  // 否则后续 4 真人局（+本阶段残留 2 条）会撞 10006/websocket error（run 47496025941 实证）。
+  let ticketClient: HarnessClient | null = null;
   try {
     // ── xzdd 关：xlch 仍可匹配/开局 ──────────────────────────────────
     await putConfigOrThrow(admin, 'game.mahjong.xzdd.enabled', false);
@@ -1538,9 +1541,10 @@ async function phaseIndependentSwitches(checks: Checks, openClients: HarnessClie
     await putConfigOrThrow(admin, 'game.mahjong.xlch.enabled', true);
     await sleep(2_000);
     const ticketUser = await registerUser(225);
-    const ticketClient = await HarnessClient.connect('S39SW-T', ticketUser);
-    openClients.push(ticketClient);
-    const ticketAck = await ticketClient.send('room.match', mahjongMatchPayload());
+    const ticket = await HarnessClient.connect('S39SW-T', ticketUser);
+    ticketClient = ticket;
+    openClients.push(ticket);
+    const ticketAck = await ticket.send('room.match', mahjongMatchPayload());
     checks.eq(ticketAck.code, ErrCode.OK, '② 总闸关前的存量票已入队（构造）');
     await putConfigOrThrow(admin, MASTER_KEY, false);
     const clientCfg = await getJson<{ games: { mahjong: any } }>('/api/config', ticketUser.accessToken);
@@ -1563,15 +1567,18 @@ async function phaseIndependentSwitches(checks: Checks, openClients: HarnessClie
       '② 总闸关：存量 xzdd 票仍留在队列（暂停/保留，不清理）',
     );
     checks.that(
-      !ticketClient.received.some(
+      !ticket.received.some(
         (r) => r.type === 'system.error' && r.message?.payload?.code === ErrCode.MATCH_TIMEOUT,
       ),
       '② 总闸关：存量票未收到 12007（暂停而非失败）',
     );
-    checks.eq((await ticketClient.send('room.unmatch', {})).code, ErrCode.OK, '② 存量票自行退队');
+    checks.eq((await ticket.send('room.unmatch', {})).code, ErrCode.OK, '② 存量票自行退队');
     await putConfigOrThrow(admin, MASTER_KEY, true);
     await sleep(1_000);
   } finally {
+    // 阶段收尾：两条探针 socket 都关掉 + 等网关释放 per-IP 名额（后续阶段常开 4 真人才到上限）。
+    ticketClient?.close();
+    probe.close();
     await sleep(300);
   }
 }
