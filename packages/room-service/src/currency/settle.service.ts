@@ -815,7 +815,10 @@ export class SettleService {
     const seats = this.resolveSeats(room, input.botBySeat, version, playerCount, gameType);
     if (!seats) return;
 
-    const rakePercent = this.configCache.rakePercent(gameType);
+    // B4（2026-12-05 两变体完整平行配置 · design §6.4）：抽水按**变体**读
+    //（`game.mahjong.<v>.rakePercent`；`settleVariantOf` 已把麻将归一 xzdd/xlch，
+    // 非麻将恒 undefined ⇒ 旧键，行为零变化）。
+    const rakePercent = this.configCache.rakePercent(gameType, variant);
 
     // ── 读边：结算前余额（截断/分摊的输入）──────────────────────────────
     let balances: ReadonlyMap<string, number>;

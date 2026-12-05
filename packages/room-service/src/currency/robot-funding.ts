@@ -221,6 +221,10 @@ export class RobotFunding implements SettleRobotHook {
    * variant)` 是单一门控（仅 `mahjong` + `xlch` 读血流专属键；xzdd/无变体/其它玩法逐字
    * 不变）。ensure / afterSettle 共用这一个推导，两条边永远同一套水位。
    *
+   * B4（2026-12-05 两变体完整平行配置 · design §6.4）：**档位也按变体**取
+   *（`baseScoreLevels(gameType, variant)` ⇒ `game.levels.mahjong.<v>`）—— top 是
+   * 「该变体的最大档 × 该变体的倍率」，两变体不再互相借用档位表。
+   *
    * `baseScoreLevels()` 是 fail-closed 的（拿不到 ⇒ 抛 10007）⇒ 这里原样传播；
    * 推导值 < 15（不变量的前提）同样抛 —— 两条路径的失败语义由调用方决定。
    */
@@ -228,7 +232,7 @@ export class RobotFunding implements SettleRobotHook {
     gameType: GameType = DEFAULT_GAME_TYPE,
     variant?: MahjongVariant,
   ): Promise<number> {
-    const levels = await this.configCache.baseScoreLevels(gameType);
+    const levels = await this.configCache.baseScoreLevels(gameType, variant);
     const maxBaseScore = levels.reduce((max, level) => Math.max(max, level.baseScore), 0);
     const multiplier = this.configCache.entryMultiplier(gameType, variant);
     const top = maxBaseScore * multiplier;

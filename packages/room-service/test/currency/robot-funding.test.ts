@@ -563,3 +563,60 @@ describe('RobotFunding：水位按玩法取档位/倍率（2026-10-24 平行化�
     expect(await ensureFailedCount('paodekuai')).toBe(beforeFailed + 1);
   });
 });
+
+/**
+ * B4（麻将两变体完整平行配置）：`computeTop = max(baseScoreLevels(gameType, variant)) ×
+ * entryMultiplier(gameType, variant)` —— 两条边（ensure / afterSettle）同一套变体档位×倍率。
+ *
+ * 判别值：xlch 档位 max(15,80)×10=800；xzdd 档位 max(5,10)×25=250（两套都不同值，
+ * 任一侧漏传 variant 都会落到 [].top 不可推导或错 target ⇒ 红）。
+ */
+describe('RobotFunding：B4 变体档位 × 变体倍率（ensure/afterSettle 同套）', () => {
+  function variantTop(h: FundingHarness): void {
+    h.configCache.baseScoreLevels.mockImplementation(async (_g?: string, v?: string) =>
+      v === 'xlch'
+        ? [
+            { name: 'B', baseScore: 15 },
+            { name: 'C', baseScore: 80 },
+          ]
+        : v === 'xzdd'
+          ? [
+              { name: 'A', baseScore: 5 },
+              { name: 'B', baseScore: 10 },
+            ]
+          : [],
+    );
+    h.configCache.entryMultiplier.mockImplementation((_g?: string, v?: string) =>
+      v === 'xlch' ? 10 : 25,
+    );
+  }
+
+  it('xlch：max(15,80)×10=800 ⇒ ensure 的水位/actionId 按 xlch 档位与倍率', async () => {
+    const h = makeHarness();
+    variantTop(h);
+    const expected = robotWaterLevels(BOT, 800);
+
+    await h.svc.ensureBots([BOT], 'mahjong', 'xlch');
+
+    expect(h.configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${expected.target}:0`,
+    );
+  });
+
+  it('xzdd：max(5,10)×25=250 ⇒ afterSettle 沿用同一套变体档位×倍率', async () => {
+    const h = makeHarness();
+    variantTop(h);
+    const levels = robotWaterLevels(BOT, 250);
+    const after = levels.refillLine - 100;
+
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xzdd');
+
+    expect(h.configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${levels.target}:${after}`,
+    );
+  });
+});

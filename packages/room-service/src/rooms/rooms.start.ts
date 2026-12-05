@@ -46,8 +46,16 @@ import { gameStartFailuresTotal, gamesStartedTotal } from '../metrics/room.metri
 import { incGame } from '@fight-the-landlord/shared';
 
 /** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。
- *  血流 T17：新增 `xlch_off`（xlch 关闸的 fatal —— 一次性取消，不进重试预算）。 */
-type PdkStartFailureReason = 'bot_fill' | 'pending_write' | 'rules' | 'sbr_gold_off' | 'xlch_off' | null;
+ *  血流 T17：新增 `xlch_off`（xlch 关闸的 fatal —— 一次性取消，不进重试预算）。
+ *  B4（2026-12-05 两变体平行）：变体闸对 xzdd 同样生效，故再增 `xzdd_off`（按关闭的变体取名）。 */
+type PdkStartFailureReason =
+  | 'bot_fill'
+  | 'pending_write'
+  | 'rules'
+  | 'sbr_gold_off'
+  | 'xlch_off'
+  | 'xzdd_off'
+  | null;
 import { entryFeeConflictTotal, entryFeeSkippedTotal } from '../metrics/room.metrics';
 import { cardCounterConsumedTotal, cardCounterConsumeErrorTotal } from '../metrics/room.metrics';
 
@@ -242,16 +250,21 @@ export class RoomStartService {
      * `system_warning(10007)` + 归池本房机器人；**不进入 5 次重试**（关闸期间重试
      * 不可能成功，攒满预算只会让玩家多等几轮）。
      *
+     * B4（2026-12-05 两变体完整平行配置 · design §6.2 第 6 点）：变体闸对**两个变体**
+     * 同一套 —— 房间变体关（`game.mahjong.<v>.enabled=false`）⇒ 同样 fatal；域总闸
+     * `game.mahjong.enabled` **不参与**（总闸关不新增 fatal，存量房照旧走 autostart）。
+     * 指标 reason 按关闭的变体取名（xlch_off / xzdd_off）。
+     *
      * ⚠️ 位置：`fillBots` **之前** —— 关闸房不白补机器人（fatal 分支仍归池上一轮
      * 已绑定的机器人）。`room.players` 即本房人类座位（warning / 清票对象）。
      */
-    if (variant === 'xlch' && !this.configCache.mahjongVariantEnabled('xlch')) {
+    if (variant !== undefined && !this.configCache.mahjongVariantEnabled(variant)) {
       return this.failPdkStart(
         code,
         room,
         room.players,
-        'xlch_off',
-        'xlch disabled by config',
+        variant === 'xlch' ? 'xlch_off' : 'xzdd_off',
+        `${variant} disabled by config`,
         options.onSeats,
         true,
       );
@@ -434,11 +447,12 @@ export class RoomStartService {
 
     /**
      * 本片 D1（方案 C）：**收费位 = `game.start` 成功之后**、且 `room.mode === 'gold'`。
-     * 台费按**玩法**档位取表（D8）；记牌器按能力位（D17：跑得快不扣费/不下发）。
+     * 台费按**玩法**档位取表（D8）；B4 起麻将按**变体**档位取表（xlch 房收 xlch 的费率）。
+     * 记牌器按能力位（D17：跑得快不扣费/不下发）。
      */
     await Promise.all([
       room.mode === 'gold'
-        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType)
+        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType, variant)
         : Promise.resolve(),
       GAME_META[gameType].capabilities.cardCounter
         ? this.updateCardCounterStatuses(code, room.mode, filled.seats)
@@ -734,15 +748,20 @@ export class RoomStartService {
     baseScore: number,
     seats: Seat[],
     gameType: GameType,
+    /** B4（2026-12-05 两变体平行）：麻将按房间变体取费率表；非麻将恒 undefined（旧键）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     try {
       // 多玩法（D8/Task 2.4）：台费费率按**玩法**档位表取（斗地主旧键 / 跑得快新键）。
-      const fee = entryFeeOf(baseScore, this.configCache.entryFeePercents(gameType));
+      // B4：麻将再按变体（`game.levels.mahjong.<v>`）—— xlch 房不读 xzdd 的费率。
+      const fee = entryFeeOf(baseScore, this.configCache.entryFeePercents(gameType, variant));
       if (fee === 0) return; // D5：该房 fee==0 ⇒ 整块跳过（不读不写不计）
 
       const humans = humanSeats(seats);
       await Promise.all(
-        humans.map(({ userId, seat }) => this.chargeOne(code, baseScore, seat, userId, fee, gameType)),
+        humans.map(({ userId, seat }) =>
+          this.chargeOne(code, baseScore, seat, userId, fee, gameType, variant),
+        ),
       );
     } catch (err) {
       // 「整块不阻断」的兜底外壳（单人函数已各自全捕获；这里防御配置读等意外）。
@@ -869,6 +888,8 @@ export class RoomStartService {
     ownerId: string,
     fee: number,
     gameType: GameType,
+    /** B4：免单记账的档位名反查按同一变体（与费率表同源）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     const actionId = `entryfee:${code}:${ownerId}`;
     const entries = [{ ownerId, delta: -fee }];
@@ -885,7 +906,7 @@ export class RoomStartService {
       } catch (err) {
         if (err instanceof CurrencyServiceError) {
           if (err.code === ErrCode.E_INSUFFICIENT_FUNDS) {
-            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType);
+            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType, variant);
             return;
           }
           if (err.code === ErrCode.E_ACTION_CONFLICT) {
@@ -903,13 +924,13 @@ export class RoomStartService {
           }
         }
         // 其它业务码（如 10001）与其它异常：确定性的失败 ⇒ 免单 internal_error（不重试）。
-        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType);
+        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType, variant);
         return;
       }
     }
     // 首发 + ≤2 重试耗尽仍无结局 ⇒ 免单 unknown_outcome。
     this.logger.warn(`entry fee unresolved after retries room=${code} owner=${ownerId}: ${String(lastError)}`);
-    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType);
+    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType, variant);
   }
 
   /**
@@ -958,8 +979,10 @@ export class RoomStartService {
     reason: EntryFeeSkipReason,
     opActionId: string,
     gameType: GameType,
+    /** B4：档位名反查按房间变体（xlch 房查 xlch 档位表的 name）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
-    const levelName = await this.levelNameFor(gameType, baseScore);
+    const levelName = await this.levelNameFor(gameType, baseScore, variant);
     const fields =
       `roomCode=${code} ownerId=${ownerId} seat=${seat} baseScore=${baseScore}` +
       `${levelName === null ? '' : ` levelName=${levelName}`} feeAmount=${fee} reason=${reason} opActionId=${opActionId}`;
@@ -986,10 +1009,16 @@ export class RoomStartService {
   }
 
   /** 日志面用：`(gameType, baseScore)` → 档位名（反查失败/表不可用 ⇒ null ⇒ 字段省略——绝不为日志阻断收费链）。 */
-  private async levelNameFor(gameType: GameType, baseScore: number): Promise<string | null> {
+  private async levelNameFor(
+    gameType: GameType,
+    baseScore: number,
+    /** B4：麻将按房间变体取档位表；非麻将 undefined（旧键，行为零变化）。 */
+    variant?: MahjongVariant,
+  ): Promise<string | null> {
     try {
       // 多玩法（D8）：按玩法取档位表 —— 斗地主旧键 / 跑得快 `game.levels.paodekuai`。
-      const levels = await this.configCache.baseScoreLevels(gameType);
+      // B4：麻将按变体（`game.levels.mahjong.<v>`）。
+      const levels = await this.configCache.baseScoreLevels(gameType, variant);
       return levels.find((l) => l.baseScore === baseScore)?.name ?? null;
     } catch {
       return null;

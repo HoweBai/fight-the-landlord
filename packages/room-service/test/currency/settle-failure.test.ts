@@ -214,7 +214,8 @@ describe('成功（ok）：收尾三件事的完整契约', () => {
       { seat: 2, balance: 985 },
     ]);
     expect(h.record.moneyDelta).toHaveBeenCalledTimes(1);
-    expect(h.configCache.rakePercent).toHaveBeenCalledWith('doudizhu');
+    // B4：抽水按（玩法, 变体）读 —— 非麻将变体恒 undefined（调用形状只多一个显式 undefined）。
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('doudizhu', undefined);
     // 血流 T19：第三参 = 变体（斗地主恒 undefined —— 调用形状零变化）。
     expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
@@ -690,5 +691,87 @@ describe('D12b：截断明细随 game.balances 实时下发', () => {
     };
     expect(entry.writtenOff).toEqual([{ seat: 1, amount: 1, reason: 'insufficientBalance' }]);
     expect(h.broadcasts).toEqual([]); // 入箱路径不收尾（无 apply 结果）
+  });
+});
+
+/* ───────────── B4（麻将两变体完整平行配置）：抽水按变体 ─────────────
+ * `rakePercent(gameType, variant)` —— 麻将变体经 `settleVariantOf` 归一 xzdd/xlch；
+ * 两套判别值（5 / 10）从 burn.rake（= computed.rakeTotal）与赢家净额上读。
+ */
+const rakeTransferResult = (variant: 'xzdd' | 'xlch'): MahjongSettlementResult =>
+  mjResult({
+    variant,
+    winnerSeats: [0],
+    scoreChanges: [
+      { seat: 0, delta: 100 },
+      { seat: 1, delta: -100 },
+      { seat: 2, delta: 0 },
+      { seat: 3, delta: 0 },
+    ],
+    events: [
+      { kind: 'transfer', seq: 1, ref: 1, fromSeat: 1, toSeat: 0, amount: 100, reason: 'gangShoot' },
+    ],
+  });
+
+describe('B4：抽水按变体（rakePercent(gameType, variant)）', () => {
+  const rakeByVariant = (h: SettleHarness) => {
+    h.configCache.rakePercent.mockImplementation((_g?: string, v?: string) =>
+      v === 'xlch' ? 10 : 5,
+    );
+  };
+
+  it('xzdd ⇒ rakePercent("mahjong","xzdd")=5：burn.rake=5、赢家净额 +95', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(mjInput(rakeTransferResult('xzdd'), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xzdd');
+    const req = h.currency.apply.mock.calls[0]![0] as {
+      burn: { residue: number; rake: number };
+      entries: Array<{ ownerId: string; delta: number }>;
+    };
+    expect(req.burn).toEqual({ residue: 0, rake: 5 });
+    expect(req.entries).toContainEqual({ ownerId: 'alice', ownerType: 'user', delta: 95 });
+    // 零和：Σdelta + rake = 0（既有结算语义逐字保留）。
+    expect(req.entries.reduce((a, e) => a + e.delta, 0) + req.burn.rake).toBe(0);
+  });
+
+  it('xlch ⇒ rakePercent("mahjong","xlch")=10：burn.rake=10、赢家净额 +90', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(mjInput(rakeTransferResult('xlch'), mjRoom({ variant: 'xlch' })));
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xlch');
+    const req = h.currency.apply.mock.calls[0]![0] as {
+      burn: { residue: number; rake: number };
+      entries: Array<{ ownerId: string; delta: number }>;
+    };
+    expect(req.burn).toEqual({ residue: 0, rake: 10 });
+    expect(req.entries).toContainEqual({ ownerId: 'alice', ownerType: 'user', delta: 90 });
+    expect(req.entries.reduce((a, e) => a + e.delta, 0) + req.burn.rake).toBe(0);
+  });
+
+  it('旧结算/旧房缺 variant ⇒ 归一 xzdd（读 xzdd 抽水，行为同 T19 的归一规则）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(
+      mjInput(
+        { ...rakeTransferResult('xzdd'), variant: undefined },
+        mjRoom({ variant: undefined }),
+      ),
+    );
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xzdd');
+    const req = h.currency.apply.mock.calls[0]![0] as { burn: { rake: number } };
+    expect(req.burn.rake).toBe(5);
   });
 });

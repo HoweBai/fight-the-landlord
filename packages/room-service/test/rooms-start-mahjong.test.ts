@@ -15,6 +15,7 @@ import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from '@fight-the-landlord/sh
 import { ErrCode, RPC_PATTERNS } from '@fight-the-landlord/protocol';
 import { RoomStartService, START_CANCELLED_WARNING_MESSAGE } from '../src/rooms/rooms.start';
 import { RoomsService } from '../src/rooms/rooms.service';
+import { CurrencyServiceError } from '../src/currency/currency.client';
 import { GameClient } from '../src/gateway/game.client';
 import { RobotClient } from '../src/gateway/robot.client';
 import { createFakeRedis, asRedis, type FakeRedis } from './helpers/fake-redis';
@@ -32,6 +33,11 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
   let configCache: ConfigCacheStub;
   let service: RoomStartService;
   let calls: Array<{ pattern: string; data: unknown }>;
+  let currency: {
+    get: ReturnType<typeof vi.fn>;
+    apply: ReturnType<typeof vi.fn>;
+    entryFeeSkip: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     redis = createFakeRedis();
@@ -43,12 +49,17 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
       return of({ ok: true, data: {} });
     });
     const proxy = { send: rpcSend } as never;
+    currency = {
+      get: vi.fn(),
+      apply: vi.fn(),
+      entryFeeSkip: vi.fn(async () => ({ inserted: true })),
+    };
     service = new RoomStartService(
       asRedis(redis) as Redis,
       rooms,
       new GameClient(proxy),
       new RobotClient(proxy),
-      { get: vi.fn(), apply: vi.fn() } as never,
+      currency as never,
       { ensureBots: vi.fn(), afterSettle: vi.fn() } as never,
       new ReconnectService(asRedis(redis)),
       asConfigCache(configCache),
@@ -273,5 +284,83 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
       (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'paodekuai', reason: 'xlch_off' })) ?? 0,
       '指标标签必须跟随真实玩法，不能恒 paodekuai',
     ).toBe(beforePdkOff);
+  });
+  // ─── B4（麻将两变体完整平行配置）：开局链的变体泛化 ─────────────────────────
+  // 变体闸对**两个变体**同一套（xzdd 关同样 fatal；总闸不新增 fatal）；
+  // 台费费率 / 档位名（免单记账反查）按房间变体取（xlch 不读 xzdd 的表）。
+
+  it('B4：xzdd 变体关 ⇒ 开局 fatal 取消（一次终局、不试 5 次、10007 已取消、归池机器人）', async () => {
+    await mahjongRoom('MJ002');
+    // 入座后关 xzdd 闸（B3 的 join 闸在关闸时 12012 ⇒ 必须先坐进来）。
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    const onSeats = vi.fn(async () => undefined);
+
+    const outcome = await service.startRoomOutcome('MJ002', { strict: false, onSeats });
+
+    expect(outcome).toBe('fatal');
+    expect((await rooms.findOne('MJ002'))!.status).toBe('cancelled');
+    expect(calls.some((c) => c.pattern === RPC_PATTERNS.gameStart)).toBe(false);
+    // 一次即终局：重试预算只记 1。
+    expect(redis.strings.get(startAttemptsKey('MJ002'))).toBe('1');
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: START_CANCELLED_WARNING_MESSAGE,
+    });
+    expect(onSeats, '终局取消要清票（与 xlch 关闸同语义）').toHaveBeenCalledTimes(1);
+  });
+
+  it('B4：xzdd 关闸 fatal 的指标 reason=xzdd_off、game_type=mahjong', async () => {
+    await mahjongRoom('MJ003');
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    const before =
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'xzdd_off' })) ?? 0;
+
+    await service.startRoomOutcome('MJ003', { strict: false });
+
+    expect(
+      await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'xzdd_off' }),
+    ).toBe(before + 1);
+  });
+
+  it('B4：xlch 金币房台费/档位名按变体读（entryFeePercents 与 baseScoreLevels 都透传 xlch）', async () => {
+    await xlchRoom('XLCH03');
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
+    // 15 × 10% ⇒ fee = max(1, floor(1.5)) = 1（该房 baseScore=15）。
+    configCache.entryFeePercents.mockReturnValue([{ baseScore: 15, percent: 10 }]);
+    // 免单记账（14001）触发 recordEntryFeeSkip → levelNameFor → baseScoreLevels 的变体透传。
+    currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.E_INSUFFICIENT_FUNDS, 'insufficient'),
+    );
+
+    const outcome = await service.startRoomOutcome('XLCH03', { strict: false });
+
+    expect(outcome).toBe('started');
+    expect(configCache.entryFeePercents).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect(configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
+    expect(currency.entryFeeSkip).toHaveBeenCalledWith(
+      expect.objectContaining({ gameType: 'mahjong', reason: 'insufficient_funds' }),
+    );
+  });
+
+  it('B4：xlch 开局链的 rules/SBR 读取也带变体（mahjongRules/mahjongSbrGoldEnabled 收 xlch）', async () => {
+    await xlchRoom('XLCH04');
+    // burn48 才会读 SBR 资损闸（chengdu payEach 会短路该 getter）；开闸让开局成功。
+    configCache.mahjongRules.mockReturnValue({ ...DEFAULT_SBR_RULES });
+    configCache.mahjongSbrGoldEnabled.mockReturnValue(true);
+
+    const outcome = await service.startRoomOutcome('XLCH04', { strict: false });
+
+    expect(outcome).toBe('started');
+    expect(configCache.mahjongRules).toHaveBeenCalledWith('xlch');
+    expect(configCache.mahjongSbrGoldEnabled, '资损闸按变体读（xlch 不借用 xzdd 的 SBR 开关）').toHaveBeenCalledWith(
+      'xlch',
+    );
+    const start = calls.find((c) => c.pattern === RPC_PATTERNS.gameStart)?.data as {
+      variant?: string;
+      rules?: unknown;
+    };
+    expect(start.variant).toBe('xlch');
+    expect(start.rules).toEqual(DEFAULT_SBR_RULES);
   });
 });
