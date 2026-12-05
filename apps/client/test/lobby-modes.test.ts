@@ -669,7 +669,20 @@ describe('血流成河 T27：大厅麻将双卡（复合键）/ xlch 门控 / �
             entryMultiplier: 10,
             ...(over.withVariants === false
               ? {}
-              : { variants: { xlch: { enabled: over.xlchEnabled === true, entryMultiplier: 20 } } }),
+              : {
+                  variants: {
+                    // 2026-12-05 两变体：完整变体配置（新服务端对称交付）。
+                    // `enabled` 是服务端**与总闸合成后**的值（spec D3）—— 夹具按合成后给。
+                    xlch: {
+                      enabled: over.mahjongEnabled !== false && over.xlchEnabled === true,
+                      entryMultiplier: 20,
+                      baseScoreLevels: [{ name: '血流场', baseScore: 10 }],
+                      freeRoomEnabled: true,
+                      goldRoomEnabled: false,
+                      friendRoomEnabled: false,
+                    },
+                  },
+                }),
             ...(over.withRules === false
               ? {}
               : { mahjongRules: MAHJONG_CLIENT_VIEW }),
@@ -745,14 +758,16 @@ describe('血流成河 T27：大厅麻将双卡（复合键）/ xlch 门控 / �
     ).toEqual(['四川麻将·血战到底']);
   });
 
-  it('🔴 麻将玩法整体关闸时，xlch 变体开着也不渲染（不得单独用 variantEnabled 决定入口）', async () => {
+  it('🔴 总闸关 ⇒ 服务端合成后两变体 enabled 都为 false ⇒ 两张卡都不渲染', async () => {
+    // spec D3：`variants.<v>.enabled` 是服务端**与域总闸合成后**的值 —— 总闸关时两变体
+    // 都是 false，因此 gamePlayable('mahjong')（= 任一 variantPlayable）为假。
     const { wrapper } = mountMahjong(
       mahjongConfig({ mahjongEnabled: false, xlchEnabled: true }),
     );
     await flushPromises();
     expect(
       wrapper.findAll('.lobby__mode'),
-      'gamePlayable("mahjong") 为假 ⇒ 两张麻将卡都不渲染（组合门控短路）',
+      '没有可玩变体 ⇒ 两张麻将卡都不渲染',
     ).toHaveLength(0);
   });
 

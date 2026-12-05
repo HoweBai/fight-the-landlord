@@ -1,7 +1,9 @@
 import {
   DEFAULT_MAHJONG_VARIANT,
+  MAHJONG_VARIANTS,
   type ClientConfig,
   type MahjongRulesClientView,
+  type MahjongVariant,
 } from '@fight-the-landlord/protocol';
 import type { ClientConfigState, RoomMode } from '../stores/game';
 import { useGameStore } from '../stores/game';
@@ -45,6 +47,7 @@ export const FAILSAFE_CLIENT_CONFIG: ClientConfigState = {
   agentInviteEnabled: false,
   agentInviteRequired: false,
   mahjongRules: null,
+  mahjongRulesByVariant: null,
   version: 0,
 };
 
@@ -68,6 +71,17 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
   // 麻将规则客户端视图住在 `games.mahjong.mahjongRules`；归一化时**提升到顶层**，
   // 让 store/页面只认一个字段（坏形状 ⇒ null ⇒ 静态介绍）。
   const rawMahjongRules: unknown = raw?.games?.mahjong?.mahjongRules;
+  // 2026-12-05 两变体：`games.mahjong.variants.<v>.mahjongRules` 逐个校验后按变体提取
+  // （坏形状剔除；键缺席 = 旧服务端 ⇒ 不出现键，由 store 的 xzdd 顶层回落补齐）。
+  const rawVariants: unknown = raw?.games?.mahjong?.variants;
+  const mahjongRulesByVariant: Partial<Record<MahjongVariant, MahjongRulesClientView>> = {};
+  if (typeof rawVariants === 'object' && rawVariants !== null) {
+    for (const variant of MAHJONG_VARIANTS) {
+      const rules: unknown = (rawVariants as Record<string, { mahjongRules?: unknown }>)[variant]
+        ?.mahjongRules;
+      if (isMahjongRulesView(rules)) mahjongRulesByVariant[variant] = rules;
+    }
+  }
   return {
     baseScoreLevels: raw?.baseScoreLevels ?? [],
     friendRoomEnabled: raw?.friendRoomEnabled === true,
@@ -121,8 +135,29 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
     // 多玩法（S5.4）：新服务端下发 `games`；缺省 = 旧服务端（只有斗地主可见）。
     games: raw?.games,
     mahjongRules: isMahjongRulesView(rawMahjongRules) ? rawMahjongRules : null,
+    mahjongRulesByVariant:
+      Object.keys(mahjongRulesByVariant).length > 0 ? mahjongRulesByVariant : null,
     version: raw?.version ?? 0,
   };
+}
+
+/**
+ * 选中的底分不在**当前（变体）档位表**里 ⇒ 回第一档。
+ *
+ * 2026-12-05 两变体：变体切换后档位表可能不同（xzdd/xlch 各自表），旧选中值可能只存在于
+ * 另一个变体的表里 —— 客户端**已知**的事实不该送出去撞墙（与场次修复同一条纪律）。
+ * 空表（配置未到/失败）**不擦**已有选择：那不是「服务端说没有档位」，只是「还没取到」。
+ */
+function repairSelectedBaseScore(): void {
+  const store = useGameStore();
+  const levels = store.activeLevels;
+  if (levels.length === 0) return;
+  if (
+    store.selectedBaseScore === null ||
+    !levels.some((l) => l.baseScore === store.selectedBaseScore)
+  ) {
+    store.setSelectedBaseScore(levels[0]!.baseScore);
+  }
 }
 
 /**
@@ -133,6 +168,9 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
  * 都会写 store；只在其中一处修复，另一条路径就会让客户端继续发已被关闭的
  * `mode`（必然撞服务端 12010 —— 客户端**已知**的事实不该送出去撞墙）。
  * 两个都关 ⇒ 保持原值（空态不渲染任何入口，没有「送出去」这一说）。
+ *
+ * 2026-12-05：场次开关与档位表都从 `activeVariantConfig` 派生（按当前变体）；
+ * 麻将切变体后若选中底分不在新变体的表里 ⇒ 回第一档（spec §7.2）。
  */
 export function repairRoomMode(): void {
   const store = useGameStore();
@@ -142,6 +180,8 @@ export function repairRoomMode(): void {
   if (enabled.length > 0 && !enabled.includes(store.roomMode)) {
     store.setRoomMode(enabled[0]!);
   }
+  // 非麻将保持原有行为（本修复只在麻将变体语义下需要）。
+  if (store.activeMode === 'mahjong') repairSelectedBaseScore();
 }
 
 /**
@@ -165,19 +205,29 @@ export function repairActiveMode(): void {
 }
 
 /**
- * 血流成河 T26：**变体可用性修复**（与 `repairActiveMode` 同一族、同一调用时机）——
+ * **变体可用性修复**（与 `repairActiveMode` 同一族、同一调用时机；2026-12-05 两变体）。
+ *
  *  - 非麻将 ⇒ 归一 xzdd（变体只在麻将下有意义）；
- *  - 麻将但 xlch 关闸 / 旧服务端无 `variants`（`variantEnabled` fail-safe 为 false）⇒ xzdd；
- *  - 开闸 ⇒ **保留**用户的选择（不越权改选）。
+ *  - 麻将且当前变体**可玩**（`variantPlayable`：enabled ∧ 场次）⇒ 保留用户的选择；
+ *  - 当前变体不可用 ⇒ 从**可用变体集合**里重选（另一个可用变体优先，其次 xzdd）；
+ *    全不可用 ⇒ 归一 xzdd（空态不渲染入口，没有「送出去」这一说）。
  *
  * 为什么必须与配置加载同路径：管理端关闸后，客户端若继续带着 `xlch` 发匹配，
  * 必然撞服务端 12012 —— 客户端**已知**的事实不该送出去撞墙（与 `repairRoomMode` 同一条纪律）。
+ * 切换变体后档位表可能不同 ⇒ 选中底分不在新表时回第一档。
  */
 export function repairActiveVariant(): void {
   const store = useGameStore();
-  if (store.activeMode !== 'mahjong' || !store.variantEnabled('xlch')) {
+  if (store.activeMode !== 'mahjong') {
     store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
+    return;
   }
+  if (store.variantPlayable(store.activeVariant)) return;
+  const available = MAHJONG_VARIANTS.filter((v) => store.variantPlayable(v));
+  const next = available[0] ?? DEFAULT_MAHJONG_VARIANT;
+  if (next === store.activeVariant) return;
+  store.setActiveVariant(next);
+  repairSelectedBaseScore();
 }
 
 /**
@@ -217,27 +267,38 @@ export async function refreshClientConfig(): Promise<boolean> {
   }
 }
 
-let mahjongRulesInFlight: Promise<boolean> | null = null;
+/** 按变体分键的 in-flight 单飞表（2026-12-05：xzdd/xlch 不得复用彼此的 promise）。 */
+const mahjongRulesInFlight = new Map<MahjongVariant, Promise<boolean>>();
 
 /**
- * 打开麻将规则介绍时的轻量刷新：
- * 只更新 store.mahjongRules；不修复玩法/场次选择；单飞；缺字段/坏值保留旧值。
+ * 打开麻将规则介绍时的轻量刷新：只更新**指定变体**的规则视图
+ * （`setMahjongRules(variant, view)`；xzdd 同步顶层单值）。不修复玩法/场次选择；
+ * 单飞（**以 variant 为键**）；缺字段/坏值保留旧值（返回 `false` 兼容既有调用）。
+ *
+ * xzdd 在旧服务端没有 `variants.xzdd.mahjongRules` ⇒ 回落顶层
+ * `games.mahjong.mahjongRules`（xzdd 缺省回落顶层的同一条 wire 兼容口径）。
  */
-export function refreshMahjongRules(): Promise<boolean> {
-  if (mahjongRulesInFlight) return mahjongRulesInFlight;
-  mahjongRulesInFlight = (async () => {
+export function refreshMahjongRules(variant: MahjongVariant): Promise<boolean> {
+  const existing = mahjongRulesInFlight.get(variant);
+  if (existing) return existing;
+  const request = (async () => {
     try {
       const res = await fetchClientConfig();
       if (res.code !== 0 || res.data === null || res.data === undefined) return false;
-      const rules = res.data.games?.mahjong?.mahjongRules;
+      const mahjong = res.data.games?.mahjong;
+      const rules =
+        variant === DEFAULT_MAHJONG_VARIANT
+          ? mahjong?.variants?.xzdd?.mahjongRules ?? mahjong?.mahjongRules
+          : mahjong?.variants?.[variant]?.mahjongRules;
       if (!isMahjongRulesView(rules)) return false;
-      useGameStore().setMahjongRules(rules);
+      useGameStore().setMahjongRules(variant, rules);
       return true;
     } catch {
       return false;
     } finally {
-      mahjongRulesInFlight = null;
+      mahjongRulesInFlight.delete(variant);
     }
   })();
-  return mahjongRulesInFlight;
+  mahjongRulesInFlight.set(variant, request);
+  return request;
 }

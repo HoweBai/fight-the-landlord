@@ -70,7 +70,17 @@ function mahjongClientConfig(): ClientConfigState {
         goldRoomEnabled: false,
         friendRoomEnabled: true,
         entryMultiplier: 10,
-        variants: { xlch: { enabled: true, entryMultiplier: 20 } },
+        variants: {
+          // 2026-12-05 两变体：完整变体配置（新服务端对称交付）。
+          xlch: {
+            enabled: true,
+            entryMultiplier: 20,
+            baseScoreLevels: [{ name: '血流场', baseScore: 10 }],
+            freeRoomEnabled: true,
+            goldRoomEnabled: false,
+            friendRoomEnabled: true,
+          },
+        },
       },
     },
   };

@@ -853,8 +853,10 @@ function openRule(key: string) {
   if (!mode) return;
   ruleModeKey.value = key;
   ruleOpen.value = true;
-  // 麻将规则介绍：轻量刷新一次配置（只更新 mahjongRules，不改玩法/场次/底分）。
-  if (mode.id === GAME_META.mahjong.id) void refreshMahjongRules();
+  // 麻将规则介绍：轻量刷新一次配置（只更新**该卡片变体**的规则视图，不改玩法/场次/底分）。
+  if (mode.id === GAME_META.mahjong.id) {
+    void refreshMahjongRules(mode.variant ?? DEFAULT_MAHJONG_VARIANT);
+  }
 }
 
 function closeRule() {
