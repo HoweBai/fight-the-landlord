@@ -5,8 +5,10 @@
  * 出牌/claim 主路径（独立 oracle）→ 断线重连 → 终局（finished mahjong）→ 结算
  * （4 座零和/事件账）→ 记录（`gameType=mahjong` 双表、只给本人初始手牌）。
  *
- * ⚠️ 前置：本切片经管理面开启 `game.mahjong.enabled` + `freeRoomEnabled`（种子 false），
- *    收尾 finally 还原；残留会污染后续手工复跑。
+ * ⚠️ 前置：本切片经管理面开启域总闸 `game.mahjong.enabled` + xzdd 变体开关
+ *    `game.mahjong.xzdd.enabled` + xzdd 免费场 `game.mahjong.xzdd.freeRoomEnabled`
+ *    （迁移种子：xzdd=true / 其余 false）。收尾 finally 按**快照原值**逐键还原并 GET 自证
+ *    （不得硬编码 false —— 种子 xzdd.enabled=true 会被反向污染）；残留会污染后续手工复跑。
  * ⚠️ 独立 oracle：`mahjong-driver` 不 import shared 规则，只读视图字段。
  */
 import { ErrCode } from '@fight-the-landlord/protocol';
@@ -19,8 +21,12 @@ import {
   startMahjongRoom,
 } from '../lib/mahjong-driver';
 
+/** 域总闸（两变体共用；2026-12-05 拆变体后保留的唯一旧键）。 */
 const MAHJONG_ENABLED_KEY = 'game.mahjong.enabled';
-const MAHJONG_FREE_KEY = 'game.mahjong.freeRoomEnabled';
+/** xzdd 变体开关（本片走 xzdd 匹配：驱动不带 variant）。 */
+const MAHJONG_XZDD_ENABLED_KEY = 'game.mahjong.xzdd.enabled';
+/** xzdd 免费场开关（拆变体后的新键；旧共用 `game.mahjong.freeRoomEnabled` 已被迁移删除）。 */
+const MAHJONG_XZDD_FREE_KEY = 'game.mahjong.xzdd.freeRoomEnabled';
 
 async function putOrThrow(admin: string, key: string, value: unknown): Promise<void> {
   const res = await adminPutConfig(key, value, admin);
@@ -29,44 +35,85 @@ async function putOrThrow(admin: string, key: string, value: unknown): Promise<v
   }
 }
 
+/** 管理面读一个布尔的原始快照值（缺键/非布尔 ⇒ 直接红：迁移没跑或键被删）。 */
+function snapshotBool(
+  checks: Checks,
+  config: Record<string, { value: unknown }>,
+  key: string,
+): boolean {
+  const value = config[key]?.value;
+  checks.that(
+    typeof value === 'boolean',
+    `迁移后管理面有布尔键 ${key}（快照原值=${JSON.stringify(value)}）`,
+  );
+  return value as boolean;
+}
+
+/** PUT 还原一个布尔键；失败抛（管理面 400/10001 都算还原失败）。 */
+async function restoreBool(
+  checks: Checks,
+  admin: string,
+  key: string,
+  value: boolean,
+): Promise<void> {
+  const res = await adminPutConfig(key, value, admin);
+  if (res.body?.code !== ErrCode.OK) {
+    throw new ConformanceError(
+      `还原 ${key}=${JSON.stringify(value)} 失败：HTTP ${res.status} ${JSON.stringify(res.body)}`,
+    );
+  }
+  checks.ok(`已还原 ${key}=${JSON.stringify(value)}`);
+}
+
 /**
- * 开启麻将（总开关 + 免费场），用一次 `room.match` 探测配置缓存生效；
- * 返回收尾还原函数。
+ * 开启麻将（域总闸 + xzdd 变体开关 + xzdd 免费场），用一次 `sleep` 等配置广播 + 扫描器
+ * 周期生效；返回收尾还原函数（**按快照原值**还原，不硬编码 false）。
+ *
+ * 2026-12-05 两变体拆分：旧共用 `game.mahjong.freeRoomEnabled` 已被迁移删除 ⇒ xzdd 路径
+ * 改写 `game.mahjong.xzdd.*`。迁移种子 `xzdd.enabled=true`，硬编码 false 会把种子反向污染。
  */
-async function enableMahjong(): Promise<{ disable: () => Promise<void> }> {
+async function enableMahjong(checks: Checks): Promise<{ disable: () => Promise<void> }> {
   const admin = await adminLogin();
   /**
    * 风险谓词：种子默认 false，但测试服可能被其他片/人工改开（sameIp/sameDevice 开时
    * 同机 4 个 conformance 账号无法成桌）。本片显式保存原值、临时关闭，收尾还原。
+   * 麻将三键同理：保存原值、临时全开，收尾按原值还原并 GET 自证。
    */
   const cfg = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
+  const config = cfg.body?.data?.config ?? {};
   const prevPredicates = {
-    sameIp: cfg.body?.data?.config?.['risk.predicate.sameIp']?.value === true,
-    sameDevice: cfg.body?.data?.config?.['risk.predicate.sameDevice']?.value === true,
+    sameIp: config['risk.predicate.sameIp']?.value === true,
+    sameDevice: config['risk.predicate.sameDevice']?.value === true,
   };
+  const prevMahjong = new Map<string, boolean>([
+    [MAHJONG_ENABLED_KEY, snapshotBool(checks, config, MAHJONG_ENABLED_KEY)],
+    [MAHJONG_XZDD_ENABLED_KEY, snapshotBool(checks, config, MAHJONG_XZDD_ENABLED_KEY)],
+    [MAHJONG_XZDD_FREE_KEY, snapshotBool(checks, config, MAHJONG_XZDD_FREE_KEY)],
+  ]);
   await putOrThrow(admin, 'risk.predicate.sameIp', false);
   await putOrThrow(admin, 'risk.predicate.sameDevice', false);
-  await putOrThrow(admin, MAHJONG_FREE_KEY, true);
+  await putOrThrow(admin, MAHJONG_XZDD_FREE_KEY, true);
+  await putOrThrow(admin, MAHJONG_XZDD_ENABLED_KEY, true);
   await putOrThrow(admin, MAHJONG_ENABLED_KEY, true);
 
   // 配置广播 + 匹配扫描器各 5s 一轮：等一个完整周期再入队（不造探针票，避免第 5 张票干扰匹配）。
   await sleep(5000);
-  info('麻将开关已开启（enabled + freeRoomEnabled）');
+  info('麻将开关已开启（master enabled + xzdd.enabled + xzdd.freeRoomEnabled）');
 
   return {
     disable: async () => {
       // 先还原风险谓词（与本片开关互不依赖；即使下面失败也要还原）。
       await adminPutConfig('risk.predicate.sameIp', prevPredicates.sameIp, admin);
       await adminPutConfig('risk.predicate.sameDevice', prevPredicates.sameDevice, admin);
-      const freeOff = await adminPutConfig(MAHJONG_FREE_KEY, false, admin);
-      if (freeOff.body?.code !== ErrCode.OK) {
-        throw new ConformanceError(`还原麻将免费场失败：${JSON.stringify(freeOff.body)}`);
+      // 按**快照原值**逐键还原（迁移种子 xzdd.enabled=true ⇒ 不得硬编码 false）。
+      for (const [key, value] of prevMahjong) await restoreBool(checks, admin, key, value);
+      // GET 自证：逐键读数必须与快照原值一致（PUT 的 code=0 不等于值已落对）。
+      const afterCfg = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
+      const after = afterCfg.body?.data?.config ?? {};
+      for (const [key, value] of prevMahjong) {
+        checks.eq(after[key]?.value, value, `还原后读数 ${key} = 快照原值`);
       }
-      const off = await adminPutConfig(MAHJONG_ENABLED_KEY, false, admin);
-      if (off.body?.code !== ErrCode.OK) {
-        throw new ConformanceError(`还原麻将总开关失败：${JSON.stringify(off.body)}`);
-      }
-      info('麻将开关已还原为 false');
+      info(`麻将开关已按快照还原（${prevMahjong.size} 键，GET 读数逐键一致）`);
     },
   };
 }
@@ -97,7 +144,7 @@ interface MahjongRecordWire {
 
 export async function runSlice36(): Promise<{ passed: string[] }> {
   const checks = new Checks();
-  const setup = await enableMahjong();
+  const setup = await enableMahjong(checks);
   let room: Awaited<ReturnType<typeof startMahjongRoom>> | null = null;
   try {
     step('① 匹配/开局：4 人、13 张、牌墙 56、activeSeats 四人、无内部字段');

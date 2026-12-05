@@ -2,9 +2,10 @@
  * slice-38：血流成河（xlch）真栈（T35 / spec §4.9.2）。
  *
  * ─── 覆盖（按 §4.9.2 的八条）────────────────────────────────────────────────
- *  ⓪ 整份麻将配置快照（`game.levels.mahjong` + 12 个 `game.mahjong.*` = 13 键）+
+ *  ⓪ 整份麻将配置快照（`game.mahjong.enabled` + 两变体各 11 键 = 23 键）+
  *    `risk.predicate.sameIp/sameDevice` 临时关闭（slice-36 纪律：4 人同机匹配不关谓词凑不齐）；
- *    临时把 `xlchEntryMultiplier` 置 20（与 xzdd 的 10 区分 ⇒ 门槛/机器人水位断言有判别力）。
+ *    显式打开 xzdd 对照面（free/gold/friend）与 xlch 全部门闸/场次/补位，并把
+ *    `xlch.entryMultiplier` 置 20（与 xzdd 的 10 区分 ⇒ 门槛/机器人水位断言有判别力）。
  *  ① 好友房 xlch：REST create/join 正路 + 缺/错 variant 的 REST/WS 负路（12012）→
  *    `room.matched.variant==='xlch'` → 视图 variant/无泄漏。
  *  ② 好友房整局：首胡后对局继续 → hued 座位打出摸牌 → **局中重连一次**（xlch 房先
@@ -24,7 +25,7 @@
  *  ⑧ 真库风控行：插入合成记录 + 4 行玩家行，跑 user-service 胜率 SQL 的镜像文本验证真库
  *    MySQL 的 JSON_CONTAINS 语义：`won=1 && score_change<=0` 不计胜、`burn` 含该座且
  *    `score_change>0` 不计胜、正/零分对照；finally 删除合成行。
- *  ⑨ 收尾：13+2 键整份还原 + GET 读数自证 + 队列/xlch 票零残留。
+ *  ⑨ 收尾：23+2 键整份还原 + GET 读数自证 + 队列/xlch 票零残留。
  *
  * ─── 为什么需要「slice-local 出牌启发式」────────────────────────────────────
  * T34 的共享 oracle 非 hued、非缺门时打 `hand[0]`。本片在本机用 shared 纯规则回放 300+ 局
@@ -48,7 +49,8 @@
  * 旧镜像的扫描器**认不出** 6 段键且 ZSet 成员无 TTL ⇒ 不清理会留孤儿票。
  *
  * ─── 副作用与还原 ───────────────────────────────────────────────────────────
- * 配置：13 个麻将键 + 两个风控谓词键整份快照/还原（finally 兜底 + GET 读数自证）。
+ * 配置：23 个麻将键（域总闸 + 两变体各 11 键）+ 两个风控谓词键整份快照/还原
+ *（finally 兜底 + GET 读数自证）。
  * 资金：dev 栈管理面注资/清零（robot-pool、探针/金币局账号）—— 夹具账号一轮一换，
  * 与 slice-17/18 同款；金币局四座清零是**有意的构造**。真库：风控合成行 INSERT 后
  * **finally 删除**。机器人探针局（1 真人 + 3 机器人）留在栈上自走，不影响后续夹具。
@@ -89,23 +91,28 @@ import { redisRaw, redisReplyText } from '../lib/redis';
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * 整份麻将配置（T35 第 1 条「13 键 + levels」）：
- * `game.levels.mahjong` + 12 个 `game.mahjong.*`（含本片的两个 xlch 键）。
+ * 整份麻将配置（T35 第 1 条「整份快照」；2026-12-05 两变体拆分后 = **23 键**）：
+ * 域总闸 `game.mahjong.enabled` + 两变体各 11 键（`enabled`/五场次补位/倍率/抽水/
+ * 金分/规则 + `game.levels.mahjong.<v>`）。旧 12 共用键已被迁移
+ * `1799000000000-MahjongVariantConfigSplit` 删除 ⇒ 快照缺任一变体键即红（迁移没跑）。
  */
+const MAHJONG_VARIANTS = ['xzdd', 'xlch'] as const;
+
 const MAHJONG_CONFIG_KEYS = [
-  'game.levels.mahjong',
   'game.mahjong.enabled',
-  'game.mahjong.freeRoomEnabled',
-  'game.mahjong.goldRoomEnabled',
-  'game.mahjong.friendRoomEnabled',
-  'game.mahjong.freeBotFillEnabled',
-  'game.mahjong.goldBotFillEnabled',
-  'game.mahjong.entryMultiplier',
-  'game.mahjong.rakePercent',
-  'game.mahjong.sbrGoldEnabled',
-  'game.mahjong.rules',
-  'game.mahjong.xlchEnabled',
-  'game.mahjong.xlchEntryMultiplier',
+  ...MAHJONG_VARIANTS.flatMap((variant) => [
+    `game.mahjong.${variant}.enabled`,
+    `game.mahjong.${variant}.freeRoomEnabled`,
+    `game.mahjong.${variant}.goldRoomEnabled`,
+    `game.mahjong.${variant}.friendRoomEnabled`,
+    `game.mahjong.${variant}.freeBotFillEnabled`,
+    `game.mahjong.${variant}.goldBotFillEnabled`,
+    `game.mahjong.${variant}.entryMultiplier`,
+    `game.mahjong.${variant}.rakePercent`,
+    `game.mahjong.${variant}.sbrGoldEnabled`,
+    `game.mahjong.${variant}.rules`,
+    `game.levels.mahjong.${variant}`,
+  ]),
 ] as const;
 
 /** slice-36 纪律：同机 4 个 conformance 账号匹配，两个谓词必须临时关闭。 */
@@ -171,7 +178,7 @@ async function readAdminConfig(admin: string): Promise<AdminConfigData> {
   return res.body.data!;
 }
 
-/** 整份快照（13 麻将键 + 2 风控谓词键）；任一键缺失 ⇒ 立即失败（迁移没跑）。 */
+/** 整份快照（23 麻将键 + 2 风控谓词键）；任一键缺失 ⇒ 立即失败（迁移没跑）。 */
 async function snapshotConfig(admin: string): Promise<Map<string, unknown>> {
   const cfg = await readAdminConfig(admin);
   const values = new Map<string, unknown>();
@@ -983,29 +990,58 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     // ══════════════════════════════════════════════════════════════════════
     // ⓪ 整份配置快照 → 开 xlch（含倍率对照值）→ 两个谓词临时关闭
     // ══════════════════════════════════════════════════════════════════════
-    step('⓪ 整份麻将配置快照（13 键 + 2 谓词）+ 开 enabled/免费/金币/好友/金币补位/xlch + xlchEntryMultiplier=20');
-    checks.eq(snapshot.size, MAHJONG_CONFIG_KEYS.length + RISK_PREDICATE_KEYS.length, '⓪ 快照键数 = 13 麻将键 + 2 风控谓词');
+    step('⓪ 整份麻将配置快照（23 键 + 2 谓词）+ 开 xzdd 对照面与 xlch 门闸/场次/补位 + xlch.entryMultiplier=20');
+    checks.eq(snapshot.size, MAHJONG_CONFIG_KEYS.length + RISK_PREDICATE_KEYS.length, '⓪ 快照键数 = 23 麻将键 + 2 风控谓词');
+    // 独立变体断言（拆键后的快照面自证：域总闸 + 两套变体键必须同时在快照里，
+    // 防「只迁移了一半」把两变体测试悄悄退化成单变体）。
+    checks.that(
+      typeof snapshot.get('game.mahjong.xzdd.enabled') === 'boolean',
+      '⓪ 快照含布尔 xzdd 变体开关（迁移种子=true）',
+    );
+    checks.that(
+      typeof snapshot.get('game.mahjong.xlch.enabled') === 'boolean',
+      '⓪ 快照含布尔 xlch 变体开关（迁移种子=false，暗上线）',
+    );
+    for (const variant of MAHJONG_VARIANTS) {
+      checks.that(
+        snapshot.has(`game.levels.mahjong.${variant}`),
+        `⓪ 快照含 ${variant} 变体档位表键`,
+      );
+      checks.eq(
+        typeof snapshot.get(`game.mahjong.${variant}.entryMultiplier`),
+        'number',
+        `⓪ ${variant} 入场倍率快照是数字`,
+      );
+    }
     // 机器人水位 top = max(baseScoreLevels) × 倍率（规格 §6「读最大档」）—— 从**快照**取
     // 最大档而不是写死 1200：测试服的档位表可能被运营改过，写死会让水位判据假红。
-    const levelsSnapshot = snapshot.get('game.levels.mahjong');
+    // 2026-12-05 两变体拆分（B4）：robot ensure/afterSettle 的档位与倍率都按**变体**取
+    // ⇒ xlch 金币局的 top 读 `game.levels.mahjong.xlch`（两变体不再互相借用档位表）。
+    const levelsSnapshot = snapshot.get('game.levels.mahjong.xlch');
     const maxMahjongLevel = Array.isArray(levelsSnapshot)
       ? levelsSnapshot.reduce((max, level) => Math.max(max, Number((level as { baseScore?: unknown }).baseScore ?? 0)), 0)
       : 0;
     if (!Number.isInteger(maxMahjongLevel) || maxMahjongLevel <= 0) {
-      throw new ConformanceError(`game.levels.mahjong 快照不可解析：${JSON.stringify(levelsSnapshot)}`);
+      throw new ConformanceError(`game.levels.mahjong.xlch 快照不可解析：${JSON.stringify(levelsSnapshot)}`);
     }
     const robotWaterTop = maxMahjongLevel * XLCH_MULTIPLIER_TEST;
-    info(`⓪ 麻将最大档 = ${maxMahjongLevel}；xlch 机器人水位 top = ${maxMahjongLevel} × ${XLCH_MULTIPLIER_TEST} = ${robotWaterTop}`);
+    info(`⓪ xlch 最大档 = ${maxMahjongLevel}；xlch 机器人水位 top = ${maxMahjongLevel} × ${XLCH_MULTIPLIER_TEST} = ${robotWaterTop}`);
     for (const key of RISK_PREDICATE_KEYS) await putConfigOrThrow(admin, key, false);
+    // xzdd 对照面全开（⑤ 关 xlch 后 xzdd 匹配不受影响 / ⑥ 150 余额 xzdd 金币可入 /
+    // ④ REST 随机房探针先过好友房开关）—— 收尾按快照还原（种子：enabled=true、场次=false）。
+    await putConfigOrThrow(admin, 'game.mahjong.xzdd.enabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xzdd.freeRoomEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xzdd.goldRoomEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xzdd.friendRoomEnabled', true);
     // 免费补位显式关：本片的「存量票 30s 12007」与队列隔离判据依赖「单人票不会被补位撮合」。
     // （生产 D13 前置会打开它 —— 本片收尾按快照还原，不把 dev 值当成生产态。）
-    await putConfigOrThrow(admin, 'game.mahjong.freeBotFillEnabled', false);
-    await putConfigOrThrow(admin, 'game.mahjong.goldBotFillEnabled', true);
-    await putConfigOrThrow(admin, 'game.mahjong.friendRoomEnabled', true);
-    await putConfigOrThrow(admin, 'game.mahjong.goldRoomEnabled', true);
-    await putConfigOrThrow(admin, 'game.mahjong.freeRoomEnabled', true);
-    await putConfigOrThrow(admin, 'game.mahjong.xlchEnabled', true);
-    await putConfigOrThrow(admin, 'game.mahjong.xlchEntryMultiplier', XLCH_MULTIPLIER_TEST);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.freeBotFillEnabled', false);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.goldBotFillEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.friendRoomEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.goldRoomEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.freeRoomEnabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.enabled', true);
+    await putConfigOrThrow(admin, 'game.mahjong.xlch.entryMultiplier', XLCH_MULTIPLIER_TEST);
     await putConfigOrThrow(admin, 'game.mahjong.enabled', true);
     info('⓪ 配置已写；好友房建房循环兼作 room-service 快照生效探针');
 
@@ -1293,7 +1329,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(gateOnAck.code, ErrCode.OK, '⑤ 关闸前 xlch 入队成功（存量票构造）');
       checks.that(redisText(['ZSCORE', xlchQueueKey, gateUser.id]).length > 0, '⑤ 存量票在 6 段队列里');
 
-      await putConfigOrThrow(admin, 'game.mahjong.xlchEnabled', false);
+      await putConfigOrThrow(admin, 'game.mahjong.xlch.enabled', false);
       // 生效观测 = 新匹配的返回码（配置缓存是 room-service 的真实出口）。
       const newUser = await registerUser(88);
       const newClient = await HarnessClient.connect('S38GATE2', newUser);
@@ -1355,7 +1391,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       info(`⑤ 回滚演练：清除 6 段队列键 ${stale.length} 个、xlch 票 ${staleTickets} 张`);
       checks.eq(scanKeys('match:queue:*:mahjong:xlch:*').length, 0, '⑤ 回滚后 6 段队列键零残留');
 
-      await putConfigOrThrow(admin, 'game.mahjong.xlchEnabled', true);
+      await putConfigOrThrow(admin, 'game.mahjong.xlch.enabled', true);
       // 恢复观测：新 xlch 匹配可入队（成功即退队）。
       const restoreUser = await registerUser(89);
       const restoreClient = await HarnessClient.connect('S38GATE3', restoreUser);
@@ -1713,7 +1749,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
     // ══════════════════════════════════════════════════════════════════════
     // ⑨ 收尾：整份配置 + 风控谓词还原 + 读数自证 + 队列零残留
     // ══════════════════════════════════════════════════════════════════════
-    step('⑨ 收尾：13+2 键整份还原（新令牌）+ GET 逐键自证 + xlch 队列零残留');
+    step('⑨ 收尾：23+2 键整份还原（新令牌）+ GET 逐键自证 + xlch 队列零残留');
     await restoreConfig(snapshot);
     restored = true;
     checks.eq(scanKeys('match:queue:*:mahjong:xlch:*').length, 0, '⑨ xlch 6 段队列键零残留');
@@ -1739,7 +1775,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       try {
         await restoreConfig(snapshot);
       } catch (err) {
-        info(`⑨ 兜底还原失败（手工核对 13+2 键）：${err instanceof Error ? err.message : String(err)}`);
+        info(`⑨ 兜底还原失败（手工核对 23+2 键）：${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
