@@ -60,6 +60,11 @@ const props = withDefaults(
     /** 内侧 lane 宽度（`meldRect.width` 为 0 时兜底）。 */
     laneWidth?: number;
     /**
+     * 副露条排列轴（v20）：'column' = 组竖排（自下而上 column-reverse、组左对齐、
+     * 组内牌面不旋转），用于自家左竖排；缺省保持原 `vertical` 行为。
+     */
+    meldAxis?: 'row' | 'column';
+    /**
      * 亮牌翻转帧序号（2026-11-08 红金皮肤 Task 3）：Board 在**新 reveal**（新座位亮牌）时自增。
      * 0 / 缺省 ⇒ 该次亮牌是挂载 seed（重连/中途进房），不播翻转。
      */
@@ -139,8 +144,10 @@ const meldStripStyle = computed<Record<string, string>>(() => {
       width: `${props.meldRect.width || props.laneWidth}px`,
       height: `${props.meldRect.height}px`,
       display: 'flex',
-      flexDirection: vertical.value ? 'column' : 'row',
-      alignItems: 'center',
+      // v20：自家竖排用 column-reverse（底边锚定、新组在上、旧组不动）；其余座位保持原方向。
+      flexDirection:
+        props.meldAxis === 'column' ? 'column-reverse' : vertical.value ? 'column' : 'row',
+      alignItems: props.meldAxis === 'column' ? 'flex-start' : 'center',
       justifyContent: 'center',
       gap: `${props.meldGroupGap}px`,
       overflow: 'visible',

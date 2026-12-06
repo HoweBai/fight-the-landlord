@@ -227,6 +227,8 @@ describe('MahjongRiver', () => {
     expect(stylePx(style, 'width')).toBe(40);
     expect(stylePx(style, 'height')).toBe(300);
     expect(style).toContain('flex-direction: column');
+    // 侧家组序不得被 v20 的 column-reverse 子串命中（'column' 是 'column-reverse' 前缀）
+    expect(style).not.toContain('column-reverse');
     expect(style).toContain('overflow: visible');
 
     const meld = w.findComponent(MahjongMeld);
@@ -237,6 +239,28 @@ describe('MahjongRiver', () => {
     expect(stylePx(tiles[0]!.attributes('style') ?? '', 'height')).toBe(60);
     for (const t of tiles.slice(1)) {
       expect(stylePx(t.attributes('style') ?? '', 'margin-top')).toBe(-8);
+    }
+  });
+
+  it('meldAxis=column：自副露条竖排（column-reverse + flex-start），组内牌面不旋转', () => {
+    const w = mount(MahjongRiver, {
+      props: props({
+        discards: [],
+        meldAxis: 'column',
+        melds: [
+          { key: 'peng:0_0_0', meld: { kind: 'peng', tiles: [wan1, wan1, wan1] }, pop: false },
+          { key: 'gang:0_0_0_1', meld: { kind: 'gang', tiles: [wan1, wan1, wan1, wan2] }, pop: false },
+        ],
+        meldRect: { left: -365, top: -40.2, width: 106.94, height: 97.6 },
+      }),
+    });
+    const style = w.find('.mj-river__melds').attributes('style') ?? '';
+    expect(style).toContain('flex-direction: column-reverse');
+    expect(style).toContain('align-items: flex-start');
+    expect(w.findAll('.mj-river__meld')).toHaveLength(2);
+    // direction='my' ⇒ 牌面不旋转（不使用侧家 vertical 素材）
+    for (const m of w.findAllComponents(MahjongMeld)) {
+      expect(m.classes()).not.toContain('mj-meld--vertical');
     }
   });
 
