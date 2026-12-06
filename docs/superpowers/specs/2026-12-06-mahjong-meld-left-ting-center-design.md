@@ -96,15 +96,18 @@ z-index:1（:281-288）；**实现不得把负/越界局部坐标钳 0**。Board
      `rivers.self.meldRect === rects.selfMeld`；4 组杠 + 听牌 + 左家 29 弃牌 + 自家 17 弃牌 ⇒
      `leftRiver.left − selfMeld.right ≥ 60`、`ting.left − selfMeld.right ≥ 270`、checks 空。
    - 七档 × 十五态 checks 全绿（原样）；新增上述极端态。
-   - **已知必改锚点**：`:625` tingPerRow 断言 5→9；`:613-618` `[5,2,3,3,4]` 用例
-     contentW 374.55→**203.2（竖排总高）**、meldRect.width 374.55→**106.94**；
-     `mid` 态 `hub.r` 81.2→**81.1**（162.2/2）；删除/改写 `actions×selfMeld` 相关断言、
-     I11「右侧河底 565.84 vs 副露顶 569.2 = 3.36px」改为左列间隙守护、
-     v19「贴手牌左缘 / 128.76 / 10.76」用例改写为中央带语义。
+   - **已知必改锚点**：`:360-380 / :382-395 / :397-410 / :437-443 / :490`（听牌块整体重钉）、
+     `:539-552`（自副露 contentW 451.75→203.2、width→106.94、top→410.8，浮点用 toBeCloseTo）、
+     `:625` tingPerRow 断言 5→9；`:613-618` `[5,2,3,3,4]` 用例 contentW→**203.2（竖排总高）**、
+     meldRect.width→**106.94**；`mid` 态 `hub.r` 81.2→**81.1**（162.2/2）；删除/改写
+     `actions×selfMeld` 相关断言、I11「右侧河底 565.84 vs 副露顶 569.2 = 3.36px」改为左列间隙守护、
+     v19「贴手牌左缘 / 128.76 / 10.76」用例改写为中央带语义；`rivers.self.meldRect` 与
+     `rects.selfMeld` 比较用 toEqual（各自 tr() 非同一对象）。
 2. `mahjong-board.test.ts`
    - `.mj__ting` 9 张：`left 524px / top 569px / width 286px / height 45px`、9 列 grid；
    - **`:826-844` 6 张用例**：5 列 158×92 → **6 列 190×45**（1 行）；
-   - 标签：`left = ting.left − 8u`、`top = ting.top + 22.5px`、`transform: translate(-100%, -50%)`；
+   - 标签（**改写 `:1209-1235`，含 :1224 的 −18u 断言**）：`left = ting.left − 8u`、
+     `top = ting.top + 22.5px`、`transform: translate(-100%, -50%)`；
    - 自家 River `meldAxis === 'column'`；对家/侧家不受影响；
    - 自副露局部坐标帧（§2.5）：4 组 + 听牌态 local top < 0 且原样透传；
    - `.mj__hand-hint` 静态样式 `top: -16px`（避开听牌带底 614）。
