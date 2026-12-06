@@ -106,6 +106,13 @@ const STATES: Record<string, ReturnType<typeof input>> = {
     ting: 9,
   }),
   revealedGang: input({ left: seat(5, [4, 4, 4, 4], 2), ting: 9 }),
+  tingFourGangWorst: input({
+    top: seat(8),
+    left: seat(29),
+    right: seat(8),
+    self: seat(17, [4, 4, 4, 4]),
+    ting: 9,
+  }),
 };
 
 const CANVASES_7: Array<[number, number]> = [
@@ -118,7 +125,7 @@ const CANVASES_7: Array<[number, number]> = [
   [1334, 1334],
 ];
 
-describe('mahjongTableLayoutV3：七档 × 十五态 checks 全绿', () => {
+describe('mahjongTableLayoutV3：七档 × 十六态 checks 全绿', () => {
   it('七档 + 2668×1500(u=2)：checks 为空数组', () => {
     for (const [W, H] of [...CANVASES_7, [2668, 1500] as [number, number]]) {
       for (const [name, st] of Object.entries(STATES)) {
@@ -174,8 +181,8 @@ describe('mahjongTableLayoutV3：base 1334×750 锚点', () => {
     const heavy = mahjongTableLayoutV3(1334, 750, STATES.heavy);
     expect(heavy.hub.cx).toBe(667);
     expect(heavy.actions.left).toBeCloseTo(1067.26, 2);
-    // mid 的 hub 被上下河挤压为 162.4 → compact
-    expect(l.hub.r).toBeCloseTo(81.2, 2);
+    // mid 的 hub 被上下河/听牌带挤压为 162.2 → compact
+    expect(l.hub.r).toBeCloseTo(81.1, 2);
     expect(l.hub.compact).toBe(true);
   });
 
@@ -347,7 +354,7 @@ describe('mahjongTableLayoutV3：侧河 2 列块', () => {
   });
 });
 
-describe('mahjongTableLayoutV3：听牌 30×45 / 2×5', () => {
+describe('mahjongTableLayoutV3：听牌 30×45 / 1 行 × 9 列居中（v20）', () => {
   it('0 张 → rect 0×0、cols=0、rows=0', () => {
     const l = mahjongTableLayoutV3(1334, 750, input({ ting: 0 }));
     expect(l.ting.rect).toEqual({ left: 0, top: 0, width: 0, height: 0 });
@@ -357,89 +364,69 @@ describe('mahjongTableLayoutV3：听牌 30×45 / 2×5', () => {
     expect(l.rects.ting).toEqual(l.ting.rect);
   });
 
-  it('1/5 张 → 1 行；6/9 张 → 2 行（C1/C2）', () => {
+  it('1/5/6/9 张 → 恒 1 行；宽 30/158/190/286、居中 x=667−w/2、y=569', () => {
     const t1 = mahjongTableLayoutV3(1334, 750, input({ ting: 1 }));
-    expect(t1.ting.rect).toEqual({ left: 146.23, top: 534.5, width: 30, height: 45 });
+    expect(t1.ting.rect).toEqual({ left: 652, top: 569, width: 30, height: 45 });
     expect(t1.ting.cols).toBe(1);
     expect(t1.ting.rows).toBe(1);
 
     const t5 = mahjongTableLayoutV3(1334, 750, input({ ting: 5 }));
-    expect(t5.ting.rect).toEqual({ left: 146.23, top: 534.5, width: 158, height: 45 });
+    expect(t5.ting.rect).toEqual({ left: 588, top: 569, width: 158, height: 45 });
     expect(t5.ting.cols).toBe(5);
     expect(t5.ting.rows).toBe(1);
 
     const t6 = mahjongTableLayoutV3(1334, 750, input({ ting: 6 }));
-    expect(t6.ting.rect).toEqual({ left: 146.23, top: 511, width: 158, height: 92 });
-    expect(t6.ting.cols).toBe(5);
-    expect(t6.ting.rows).toBe(2);
+    expect(t6.ting.rect).toEqual({ left: 572, top: 569, width: 190, height: 45 });
+    expect(t6.ting.cols).toBe(6);
+    expect(t6.ting.rows).toBe(1);
 
     const t9 = mahjongTableLayoutV3(1334, 750, input({ ting: 9 }));
-    expect(t9.ting.rect).toEqual({ left: 146.23, top: 511, width: 158, height: 92 });
-    expect(t9.ting.cols).toBe(5);
-    expect(t9.ting.rows).toBe(2);
+    expect(t9.ting.rect).toEqual({ left: 524, top: 569, width: 286, height: 45 });
+    expect(t9.ting.cols).toBe(9);
+    expect(t9.ting.rows).toBe(1);
   });
 
-  it('normal + ting:9 → (146.23, 511, 158, 92)；heavy/mid x=146.23', () => {
+  it('听牌带驱动自家河：ting>0 → ownRiver.top 451；无听牌 500（与副露解耦）', () => {
     const normal9 = mahjongTableLayoutV3(1334, 750, input({ ting: 9 }));
-    expect(normal9.ting.rect).toEqual({ left: 146.23, top: 511, width: 158, height: 92 });
+    expect(normal9.rects.ownRiver.top).toBeCloseTo(451, 2);
+    // v20：有副露但无听牌，河不再被副露顶高
+    const meldOnly = mahjongTableLayoutV3(1334, 750, input({ self: seat(8, groups(1)) }));
+    expect(meldOnly.rects.ownRiver.top).toBeCloseTo(500, 2);
+    // 听牌 + 副露：河只随听牌带上移
+    const both = mahjongTableLayoutV3(1334, 750, input({ self: seat(8, groups(1)), ting: 9 }));
+    expect(both.rects.ownRiver.top).toBeCloseTo(451, 2);
+  });
 
+  it('heavy/mid：听牌恒 (524, 569, 286, 45)', () => {
     const heavy = mahjongTableLayoutV3(1334, 750, STATES.heavy);
-    expect(heavy.ting.rect.left).toBeCloseTo(146.23, 2);
-    expect(heavy.ting.rect.top).toBeCloseTo(511, 2);
+    expect(heavy.ting.rect).toEqual({ left: 524, top: 569, width: 286, height: 45 });
 
     const mid = mahjongTableLayoutV3(1334, 750, STATES.mid);
-    expect(mid.ting.rect.left).toBeCloseTo(146.23, 2);
-    expect(mid.ting.rect.top).toBeCloseTo(462.2, 2);
-    expect(mid.ting.rect.width).toBe(158);
-    expect(mid.ting.rect.height).toBe(92);
+    expect(mid.ting.rect.left).toBeCloseTo(524, 2);
+    expect(mid.ting.rect.top).toBeCloseTo(569, 2);
+    expect(mid.ting.rect.width).toBe(286);
+    expect(mid.ting.rect.height).toBe(45);
   });
 
-  it('左侧副露不再影响听牌 x；与自家河/左侧河间隙', () => {
-    const l = mahjongTableLayoutV3(
-      1334,
-      750,
-      input({ top: seat(17), left: seat(8, groups(1)), right: seat(8), self: seat(8), ting: 9 }),
-    );
-    expect(l.rects.leftMelds.width).toBeCloseTo(40.4, 2);
-    expect(l.ting.rect.left).toBeCloseTo(146.23, 2);
-    const gap = l.rects.ownRiver.left - (l.ting.rect.left + l.ting.rect.width);
-    // 8 列 fixture（实际 207.10）；v19 基线见下方 12 列 ≥120 用例
-    expect(gap).toBeGreaterThanOrEqual(180);
-    // 与侧河块不相交
-    expect(l.ting.rect.left + l.ting.rect.width).toBeLessThan(l.rects.leftRiver.left);
-  });
-
-  it('听牌贴手牌行左缘；12 列自家河间隙 ≥120；左侧河最坏 10.76', () => {
-    const normal = mahjongTableLayoutV3(1334, 750, input({ ting: 9 }));
-    expect(normal.ting.rect.left).toBe(normal.rects.hand.left);
-
+  it('听牌与自家河纵向 4.0px；与左侧河块最坏横向 95.01', () => {
     const wide = mahjongTableLayoutV3(
       1334,
       750,
       input({ top: seat(8), left: seat(8), self: seat(17), ting: 9 }),
     );
-    const gap12 = wide.rects.ownRiver.left - (wide.ting.rect.left + wide.ting.rect.width);
-    expect(gap12).toBeCloseTo(128.76, 1);
-    expect(gap12).toBeGreaterThanOrEqual(120);
-    expect(wide.ting.rect.left + wide.ting.rect.width).toBeLessThan(wide.rects.leftRiver.left);
-
-    const worst = mahjongTableLayoutV3(1334, 750, STATES.overlayWorst);
-    const gapLeft = worst.rects.leftRiver.left - (worst.ting.rect.left + worst.ting.rect.width);
-    expect(gapLeft).toBeCloseTo(10.76, 1);
-
-    const mid = mahjongTableLayoutV3(1334, 750, STATES.mid);
-    expect(mid.ting.rect.left).toBe(mid.rects.hand.left);
-
-    const heavy = mahjongTableLayoutV3(1334, 750, STATES.heavy);
-    expect(heavy.ting.rect.left).toBe(heavy.rects.hand.left);
+    const ownBottom = wide.rects.ownRiver.top + wide.rects.ownRiver.height;
+    expect(wide.ting.rect.top - ownBottom).toBeCloseTo(4, 2);
+    expect(wide.rects.ownRiver.left).toBeCloseTo(432.99, 2);
+    const leftGap = wide.ting.rect.left - (wide.rects.leftRiver.left + wide.rects.leftRiver.width);
+    expect(leftGap).toBeCloseTo(95.01, 2);
   });
 
-  it('听牌 rect 与 rects.ting 一致；无副露时 x 不随上家弃牌变化', () => {
+  it('听牌 rect 与 rects.ting 一致；x 不随弃牌/副露变化', () => {
     const a = mahjongTableLayoutV3(1334, 750, input({ ting: 9 }));
     const b = mahjongTableLayoutV3(1334, 750, input({ top: seat(29, groups(4)), right: seat(29), ting: 9 }));
     expect(a.rects.ting).toEqual(a.ting.rect);
-    expect(b.ting.rect.left).toBeCloseTo(146.23, 2);
-    expect(b.ting.rect.top).toBeCloseTo(511, 2);
+    expect(b.ting.rect.left).toBeCloseTo(524, 2);
+    expect(b.ting.rect.top).toBeCloseTo(569, 2);
   });
 });
 
@@ -487,7 +474,7 @@ describe('mahjongTableLayoutV3：副露 / 坐标帧 / 窗口字段', () => {
     expect(l.rivers.left.badgeRect).toEqual({ left: 902.65, top: 1057.35, width: 112, height: 74.34 });
     expect(l.rects.leftMelds).toEqual({ left: 92.68, top: 660.86, width: 80.8, height: 162.28 });
     expect(l.rivers.left.meldRect).toEqual(l.rects.leftMelds);
-    expect(l.ting.rect).toEqual({ left: 292.46, top: 924.4, width: 316, height: 184 });
+    expect(l.ting.rect).toEqual({ left: 1048, top: 1138, width: 572, height: 90 });
     // 徽标/副露 rect 与河块同帧等比：x 关系保持
     expect(l.rivers.left.badgeRect!.left - l.rivers.left.rect.left).toBeCloseTo(58 * 2, 1);
     expect(l.checks).toEqual([]);
@@ -536,7 +523,7 @@ describe('mahjongTableLayoutV3：副露 / 坐标帧 / 窗口字段', () => {
     expect(l.backs.right.rect).toEqual(l.rects.rightBacks);
   });
 
-  it('上副露 / 自己副露形状：4 组 348.81、杠组 451.75', () => {
+  it('上副露形状 / 自己副露竖排：4 组竖排 203.2 高、杠组宽 106.94、底对齐 614', () => {
     const top4 = mahjongTableLayoutV3(1334, 750, input({ top: seat(0, groups(4)) }));
     expect(top4.topMeld.contentW).toBeCloseTo(348.81, 2);
     expect(top4.topMeld.scale).toBe(1);
@@ -546,20 +533,31 @@ describe('mahjongTableLayoutV3：副露 / 坐标帧 / 窗口字段', () => {
     expect(top4.rects.topMeld).toEqual({ left: 492.59, top: 118, width: 348.81, height: 44.8 });
 
     const sg = mahjongTableLayoutV3(1334, 750, STATES.selfFourGang);
-    expect(sg.rivers.self.meld.contentW).toBeCloseTo(451.75, 2);
-    expect(sg.rects.selfMeld.width).toBeCloseTo(451.75, 2);
-    expect(sg.rects.selfMeld.top).toBe(569.2);
+    expect(sg.rivers.self.meld.contentW).toBeCloseTo(203.2, 2);
+    expect(sg.rects.selfMeld.width).toBeCloseTo(106.94, 2);
+    expect(sg.rects.selfMeld.height).toBeCloseTo(203.2, 2);
+    expect(sg.rects.selfMeld.top).toBeCloseTo(410.8, 2);
+    expect(sg.rects.selfMeld.left).toBeCloseTo(146.23, 2);
+
+    const mid = mahjongTableLayoutV3(1334, 750, STATES.mid);
+    expect(mid.rivers.self.meld.contentW).toBeCloseTo(44.8, 2);
+    expect(mid.rects.selfMeld).toEqual({ left: 146.23, top: 569.2, width: 81.2, height: 44.8 });
   });
 
-  it('最紧间隙：右侧河底 565.84 vs 自己副露顶 569.2 → 3.36px 正间隙（I11）', () => {
-    const l = mahjongTableLayoutV3(1334, 750, STATES.selfFourGang);
-    const leftBottom = l.rects.leftRiver.top + l.rects.leftRiver.height;
-    const rightBottom = l.rects.rightRiver.top + l.rects.rightRiver.height;
-    expect(leftBottom).toBeCloseTo(448.33, 2);
-    expect(rightBottom).toBeCloseTo(565.84, 2);
-    expect(l.rects.selfMeld.top).toBe(569.2);
-    expect(l.rects.selfMeld.top - leftBottom).toBeCloseTo(120.87, 2);
-    expect(l.rects.selfMeld.top - rightBottom).toBeCloseTo(3.36, 2);
+  it('左列间隙：自副露右缘 vs 左家牌河块 ≥60（8 列 140.16 / 12 列 61.82）', () => {
+    const sg = mahjongTableLayoutV3(1334, 750, STATES.selfFourGang);
+    const gap8 = sg.rects.leftRiver.left - (sg.rects.selfMeld.left + sg.rects.selfMeld.width);
+    expect(gap8).toBeCloseTo(140.16, 2);
+
+    const worst = mahjongTableLayoutV3(1334, 750, STATES.tingFourGangWorst);
+    expect(worst.rects.leftRiver.left).toBeCloseTo(314.99, 2);
+    const gap = worst.rects.leftRiver.left - (worst.rects.selfMeld.left + worst.rects.selfMeld.width);
+    expect(gap).toBeCloseTo(61.82, 2);
+    expect(gap).toBeGreaterThanOrEqual(60);
+    expect(
+      worst.rects.ting.left - (worst.rects.selfMeld.left + worst.rects.selfMeld.width),
+    ).toBeCloseTo(270.83, 2);
+    expect(worst.checks).toEqual([]);
   });
 
   it('上副露 × 侧河 / 侧区：正间隙（I11）', () => {
@@ -610,11 +608,12 @@ describe('mahjongTableLayoutV3：防御与输入不变', () => {
     expect(JSON.stringify(inp)).toBe(before);
   });
 
-  it('副露按组尺寸直传并 3/4 夹取、最多 4 组（[5,2,3,3,4] → 4 组 3,4,3,3）', () => {
+  it('副露按组尺寸直传并 3/4 夹取、最多 4 组（[5,2,3,3,4] → 4 组 3,4,3,3 竖排 203.2）', () => {
     const l = mahjongTableLayoutV3(1334, 750, input({ self: { discards: 0, melds: [5, 2, 3, 3, 4] } }));
-    // 5→4、2→3、3→3、3→3；第 5 组被丢弃
-    expect(l.rivers.self.meld.contentW).toBeCloseTo(374.55, 2);
-    expect(l.rivers.self.meldRect.width).toBeCloseTo(374.55, 2);
+    // 5→4、2→3、3→3、3→3；第 5 组被丢弃；竖排总高 4×44.8+3×8=203.2，宽取 4 张组 106.94
+    expect(l.rivers.self.meld.contentW).toBeCloseTo(203.2, 2);
+    expect(l.rivers.self.meldRect.width).toBeCloseTo(106.94, 2);
+    expect(l.rivers.self.meldRect).toEqual(l.rects.selfMeld);
   });
 });
 
@@ -622,7 +621,7 @@ describe('MAHJONG_TABLE_TOKENS_V3', () => {
   it('v15 关键几何 token', () => {
     expect(MAHJONG_TABLE_TOKENS_V3.tingW).toBe(30);
     expect(MAHJONG_TABLE_TOKENS_V3.tingH).toBe(45);
-    expect(MAHJONG_TABLE_TOKENS_V3.tingPerRow).toBe(5);
+    expect(MAHJONG_TABLE_TOKENS_V3.tingPerRow).toBe(9);
     expect(MAHJONG_TABLE_TOKENS_V3.tingMax).toBe(9);
     expect(MAHJONG_TABLE_TOKENS_V3.sideCols).toBe(2);
     expect(MAHJONG_TABLE_TOKENS_V3.sideRowsMax).toBe(10);

@@ -794,7 +794,7 @@ describe('MahjongBoard：v3 布局接线（2 列侧河 / 30×45 听牌）', () =
     expect(wrapper.findAll('.mj-river--left .mj-meld')).toHaveLength(1);
   });
 
-  it('听牌行：9 张 30×45，容器 5 列 grid（cols=5 / autoRows=45 / gap=2u）', () => {
+  it('听牌行：9 张 30×45，容器 9 列 grid（cols=9 / autoRows=45 / gap=2u）', () => {
     const ting9 = Array.from({ length: 9 }, (_, i) => tile((i % 3) as 0 | 1 | 2, (i % 9) + 1));
     const wrapper = mount(MahjongBoard, {
       props: props({ view: view({ tingTiles: ting9 }) }),
@@ -803,14 +803,14 @@ describe('MahjongBoard：v3 布局接线（2 列侧河 / 30×45 听牌）', () =
     expect(container.exists()).toBe(true);
     const style = container.attributes('style') ?? '';
     expect(style).toContain('display: grid');
-    expect(style).toContain('grid-template-columns: repeat(5, 30px)');
+    expect(style).toContain('grid-template-columns: repeat(9, 30px)');
     expect(style).toContain('grid-auto-rows: 45px');
     expect(style).toContain('gap: 2px');
-    // v3 ting.rect = (146.23, 511, 158, 92)
-    expect(style).toContain('left: 146.23px');
-    expect(style).toContain('top: 511px');
-    expect(style).toContain('width: 158px');
-    expect(style).toContain('height: 92px');
+    // v20 ting.rect = (524, 569, 286, 45)
+    expect(style).toContain('left: 524px');
+    expect(style).toContain('top: 569px');
+    expect(style).toContain('width: 286px');
+    expect(style).toContain('height: 45px');
 
     const tiles = container.findAllComponents(MahjongTile);
     expect(tiles).toHaveLength(9);
@@ -823,19 +823,19 @@ describe('MahjongBoard：v3 布局接线（2 列侧河 / 30×45 听牌）', () =
     expect(wrapper.find('.mj__ting-label').text()).toBe('听 9 张');
   });
 
-  it('6 张听牌：仍 5 列宽 158，残行由 grid 从第 1 列左对齐（不得 flex 居中）', () => {
+  it('6 张听牌：6 列单行宽 190（不再 5 列折行）', () => {
     const ting6 = Array.from({ length: 6 }, (_, i) => tile((i % 3) as 0 | 1 | 2, (i % 9) + 1));
     const wrapper = mount(MahjongBoard, {
       props: props({ view: view({ tingTiles: ting6 }) }),
     });
     const container = wrapper.find('.mj__ting');
     const style = container.attributes('style') ?? '';
-    expect(style).toContain('grid-template-columns: repeat(5, 30px)');
-    expect(style, '6 张仍按 5 列宽，不是 6 列').toContain('width: 158px');
-    expect(style).toContain('height: 92px');
+    expect(style).toContain('grid-template-columns: repeat(6, 30px)');
+    expect(style, '6 张按 6 列宽，单行').toContain('width: 190px');
+    expect(style).toContain('height: 45px');
     expect(container.findAllComponents(MahjongTile)).toHaveLength(6);
 
-    // 静态样式清掉 flex 居中：第二行（第 6 张）由 grid 自动放置到行首。
+    // 静态样式不得是 flex（容器是 grid，残行概念消失）
     const rule = ruleBody(boardStyle, '.mj__ting');
     expect(rule).not.toContain('display: flex');
     expect(rule).not.toContain('flex-wrap');

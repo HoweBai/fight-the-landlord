@@ -7,15 +7,15 @@
  * v15 相对 v2 的变更：
  *  - 侧河固定 2 列、最多 10 行（20 格 = 19 张 + N 徽标），河块移到信息井左右两侧；
  *  - 侧背 / 侧副露 lane 留在外缘，`sideTop = 座位牌底 + gap`（亮牌再 +16）；
- *  - 听牌 30×45、2 行 × 5 列，贴手牌行左缘（v19）；
+ *  - 听牌 30×45、1 行 × 9 列，手牌上方带居中（v20）；自副露贴手牌左缘竖排（v20）；
  *  - `zoneW` 取左右两侧最大值（hub 恒居中）；输出带 `checks`（越界 + 原型 pairs）。
  *
  * 几何逐行移植自
  * docs/superpowers/specs/2026-11-08-mahjong-table-v15-geometry.mjs 的 layoutBase；
  * 输出层统一把矩形/长度四舍五入到 2 位小数，u / offset 保持精确值。
  *
- * ⚠️ v19（2026-11-13）听牌 x **有意偏离**原型：生产 `tingX = hand.left`（贴手牌行左缘），
- *    原型 `.mjs` 仍为 v15 旧值（仅作历史对照）。
+ * ⚠️ v20（2026-12-06）听牌位置/副露排布**有意偏离** v15 原型：`ting` 居中于手牌上方带、
+ *    `selfMeld` 贴手牌左缘竖排；原型 `.mjs` 仍为 v15 旧值（仅作历史对照）。
  */
 
 export interface Rect {
@@ -63,7 +63,7 @@ export interface RiverMeldV3 {
   groupGap: number;
   /** 对家 = 顶副露横向压缩系数 k；自己 = 1；侧家 = sideMeldFit 的拟合比例。 */
   scale: number;
-  /** 整条内容的未压缩长度（对家/自己为横向宽度；侧家为纵向长度）。 */
+  /** 整条内容的未压缩长度：对家为横向宽度；自己/侧家为纵向长度（v20 起自己竖排）。 */
   contentW: number;
 }
 
@@ -187,7 +187,7 @@ export const MAHJONG_TABLE_TOKENS_V3 = {
   tingH: 45,
   tingGap: 2,
   tingMax: 9,
-  tingPerRow: 5,
+  tingPerRow: 9,
   hubMin: 160,
   hubMax: 200,
   displayCap: 24,
@@ -421,15 +421,25 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
       : sizes.reduce((sum, n) => sum + meldGroupW(n), 0) + (sizes.length - 1) * meldGroupGap;
 
   // —— 底部栈 ——
-  const selfSizes = input.bySlot.self.meldSizes;
-  const selfMeldH = selfSizes.length > 0 ? meldTileH : 0;
-  const selfMeldContentW = selfSizes.length > 0 ? meldContentW(selfSizes) : 0;
-  const selfMeldW = selfSizes.length > 0 ? Math.min(handW, selfMeldContentW) : 0;
-  const selfMeld = selfMeldH
-    ? rect(0, handTop - sc(T.handClearance) - selfMeldH, selfMeldW, selfMeldH)
-    : rect(0, 0, 0, 0);
-  const ownRiverBottom = selfMeldH ? selfMeld.top - gap : handTop - sc(T.handClearance);
+  // v20：听牌带（1 行 × 9，45 高）夹在自家河与手牌之间，河底随带；自副露改为左侧竖排，不再占带。
+  const tingCount = Math.min(input.tingCount, T.tingMax);
+  const tingCols = Math.min(tingCount, T.tingPerRow);
+  const tingRows = tingCount ? Math.ceil(tingCount / T.tingPerRow) : 0;
+  const tingW = tingCols * sc(T.tingW) + Math.max(0, tingCols - 1) * gapT;
+  const tingH = tingRows * sc(T.tingH) + Math.max(0, tingRows - 1) * gapT;
+  const bandTop = handTop - sc(T.handClearance) - tingH;
+  const ownRiverBottom = tingH ? bandTop - gap : handTop - sc(T.handClearance);
   const ownRiverH = sc(T.riverH * 2 + T.tileGap);
+
+  const selfSizes = input.bySlot.self.meldSizes;
+  const selfMeldW = selfSizes.length ? Math.max(...selfSizes.map(meldGroupW)) : 0;
+  const selfMeldH = selfSizes.length
+    ? selfSizes.length * meldTileH + (selfSizes.length - 1) * meldGroupGap
+    : 0;
+  // v20：自副露全部贴手牌左缘竖排（底对齐手牌上沿），不再居中/避让动作区
+  const selfMeld = selfMeldH
+    ? rect(hand.left, handTop - sc(T.handClearance) - selfMeldH, selfMeldW, selfMeldH)
+    : rect(0, 0, 0, 0);
 
   // —— 顶部栈 ——
   const topBackH = sc(T.topBackH);
@@ -495,7 +505,6 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
   const centerRight = W - outer - zoneW - gap;
   const centerW = centerRight - centerLeft;
   const centerCx = (centerLeft + centerRight) / 2;
-  selfMeld.left = centerCx - selfMeld.width / 2;
 
   // —— 上/下河（24 格；溢出 23+徽标）——
   function riverTopSelf(side: 'top' | 'self', top: number): RiverCore {
@@ -578,13 +587,6 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
     sc(T.actionW),
     sc(T.actionH),
   );
-  // 自己副露优先居中；与动作区冲突时整体左移，右缘贴动作区左缘
-  if (selfMeld.width > 0) {
-    selfMeld.left = Math.max(
-      outer,
-      Math.min(centerCx - selfMeld.width / 2, actions.left - gap - selfMeld.width),
-    );
-  }
 
   // —— 侧河块（hub 左右，固定 2 列）——
   function sideRiverBlock(
@@ -664,15 +666,8 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
       )
     : rect(0, 0, 0, 0);
 
-  // —— 听牌（左下空区：贴手牌行左缘（v19））——
-  const tingCount = Math.min(input.tingCount, T.tingMax);
-  const tingCols = Math.min(tingCount, T.tingPerRow);
-  const tingRows = tingCount ? Math.ceil(tingCount / T.tingPerRow) : 0;
-  const tingW = tingCols * sc(T.tingW) + Math.max(0, tingCols - 1) * gapT;
-  const tingH = tingRows * sc(T.tingH) + Math.max(0, tingRows - 1) * gapT;
-  const tingX = hand.left;
-  const tingY = ownRiverBox.rect.top + Math.max(0, (ownRiverBox.rect.height - tingH) / 2);
-  const tingRect = tingCount ? rect(tingX, tingY, tingW, tingH) : rect(0, 0, 0, 0);
+  // —— 听牌（v20：手牌上方带居中，1 行 × 9）——
+  const tingRect = tingCount ? rect(centerCx - tingW / 2, bandTop, tingW, tingH) : rect(0, 0, 0, 0);
   const ting: BaseTing = {
     rect: tingRect,
     tileW: sc(T.tingW),
@@ -740,7 +735,7 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
         overlap: meldOverlap,
         groupGap: meldGroupGap,
         scale: 1,
-        contentW: selfMeldContentW,
+        contentW: selfMeldH,
       },
     },
     left: leftRiver,
@@ -797,7 +792,6 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
     ['hub', 'leftPlate'],
     ['hub', 'rightPlate'],
     ['actions', 'hand'],
-    ['actions', 'selfMeld'],
     ['actions', 'rightRiver'],
     ['actions', 'rightMelds'],
     ['actions', 'rightBacks'],
@@ -827,6 +821,11 @@ function layoutBase(W: number, H: number, input: NormalizedInput): BaseLayout {
     ['selfPlate', 'selfMeld'],
     ['selfPlate', 'ting'],
     ['selfMeld', 'hand'],
+    ['selfMeld', 'leftRiver'],
+    ['selfMeld', 'leftBacks'],
+    ['selfMeld', 'leftMelds'],
+    ['selfMeld', 'ownRiver'],
+    ['selfMeld', 'hub'],
     ['topMeld', 'topRiver'],
     ['topMeld', 'topBacks'],
     ['ting', 'ownRiver'],
