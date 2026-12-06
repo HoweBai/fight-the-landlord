@@ -227,8 +227,10 @@ describe('MahjongRiver', () => {
     expect(stylePx(style, 'width')).toBe(40);
     expect(stylePx(style, 'height')).toBe(300);
     expect(style).toContain('flex-direction: column');
-    // 侧家组序不得被 v20 的 column-reverse 子串命中（'column' 是 'column-reverse' 前缀）
+    // 侧家组序不得被 v20 的 column-reverse 子串命中（'column' 是 'column-reverse' 前缀），
+    // 且 flex-start 只允许自副露竖排（meldAxis='column'）使用。
     expect(style).not.toContain('column-reverse');
+    expect(style).not.toContain('align-items: flex-start');
     expect(style).toContain('overflow: visible');
 
     const meld = w.findComponent(MahjongMeld);

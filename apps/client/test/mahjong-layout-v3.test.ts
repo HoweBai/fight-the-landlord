@@ -408,17 +408,26 @@ describe('mahjongTableLayoutV3：听牌 30×45 / 1 行 × 9 列居中（v20）',
     expect(mid.ting.rect.height).toBe(45);
   });
 
-  it('听牌与自家河纵向 4.0px；与左侧河块最坏横向 95.01', () => {
+  it('听牌与自家河纵向 4.0px；与左侧河块最紧 16.67（8 列）/ 95.01（12 列）', () => {
+    const tight = mahjongTableLayoutV3(
+      1334,
+      750,
+      input({ top: seat(8), left: seat(8), self: seat(8), ting: 9 }),
+    );
+    const ownBottom = tight.rects.ownRiver.top + tight.rects.ownRiver.height;
+    expect(tight.ting.rect.top - ownBottom).toBeCloseTo(4, 2);
+    expect(tight.rects.ownRiver.left).toBeCloseTo(511.33, 2);
+    const tightGap = tight.ting.rect.left - (tight.rects.leftRiver.left + tight.rects.leftRiver.width);
+    expect(tightGap).toBeCloseTo(16.67, 2);
+
     const wide = mahjongTableLayoutV3(
       1334,
       750,
       input({ top: seat(8), left: seat(8), self: seat(17), ting: 9 }),
     );
-    const ownBottom = wide.rects.ownRiver.top + wide.rects.ownRiver.height;
-    expect(wide.ting.rect.top - ownBottom).toBeCloseTo(4, 2);
     expect(wide.rects.ownRiver.left).toBeCloseTo(432.99, 2);
-    const leftGap = wide.ting.rect.left - (wide.rects.leftRiver.left + wide.rects.leftRiver.width);
-    expect(leftGap).toBeCloseTo(95.01, 2);
+    const wideGap = wide.ting.rect.left - (wide.rects.leftRiver.left + wide.rects.leftRiver.width);
+    expect(wideGap).toBeCloseTo(95.01, 2);
   });
 
   it('听牌 rect 与 rects.ting 一致；x 不随弃牌/副露变化', () => {
@@ -542,6 +551,10 @@ describe('mahjongTableLayoutV3：副露 / 坐标帧 / 窗口字段', () => {
     const mid = mahjongTableLayoutV3(1334, 750, STATES.mid);
     expect(mid.rivers.self.meld.contentW).toBeCloseTo(44.8, 2);
     expect(mid.rects.selfMeld).toEqual({ left: 146.23, top: 569.2, width: 81.2, height: 44.8 });
+
+    const two = mahjongTableLayoutV3(1334, 750, input({ self: seat(8, groups(2)) }));
+    expect(two.rivers.self.meld.contentW).toBeCloseTo(97.6, 2);
+    expect(two.rects.selfMeld).toEqual({ left: 146.23, top: 516.4, width: 81.2, height: 97.6 });
   });
 
   it('左列间隙：自副露右缘 vs 左家牌河块 ≥60（8 列 140.16 / 12 列 61.82）', () => {

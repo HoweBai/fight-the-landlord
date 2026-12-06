@@ -865,26 +865,13 @@ describe('MahjongBoard：v3 布局接线（2 列侧河 / 30×45 听牌）', () =
       expect(r.props('meldAxis')).toBeUndefined();
     }
 
-    const layout = mahjongTableLayoutV3(1334, 750, {
-      bySlot: {
-        self: { discards: 0, melds: [3, 3, 3, 3] },
-        top: { discards: 0, melds: [] },
-        left: { discards: 0, melds: [] },
-        right: { discards: 0, melds: [] },
-      },
-      phase: 'play',
-      tingCount: 9,
-    });
-    const expLeft = layout.rivers.self.meldRect.left - layout.rivers.self.rect.left;
-    const expTop = layout.rivers.self.meldRect.top - layout.rivers.self.rect.top;
-    expect(expTop).toBeLessThan(0);
-    expect(expTop).toBeCloseTo(-40.2, 1);
-    expect(expLeft).toBeLessThan(0);
-
+    // 局部坐标帧（v20）：负 left/top 原样透传、不钳 0（base：146.23−511.33 / 410.8−451）
     const strip = wrapper.find('.mj-river-slot--self .mj-river__melds');
     const style = strip.attributes('style') ?? '';
-    expect(style).toContain(`left: ${expLeft}px`);
-    expect(style).toContain(`top: ${expTop}px`);
+    const px = (prop: string) => Number(new RegExp(`${prop}: (-?[\\d.]+)px`).exec(style)?.[1]);
+    expect(px('left')).toBeCloseTo(-365.1, 1);
+    expect(px('top')).toBeCloseTo(-40.2, 1);
+    expect(px('top')).toBeLessThan(0);
     expect(wrapper.findAll('.mj-river-slot--self .mj-river__meld')).toHaveLength(4);
   });
 

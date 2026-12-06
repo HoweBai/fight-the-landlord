@@ -68,7 +68,7 @@ export interface RiverMeldV3 {
 }
 
 /**
- * 一条河（v2 的严格超集，字段同形）。
+ * 一条河（v2 的超集，字段同形；v20 起 self 的 `meld.contentW` 语义为纵向总高）。
  *  - 上/下河：8/12 列 × 2 行，窗口 23 + N；
  *  - 侧河：固定 2 列块，窗口 19 + N（20 格封顶）。
  * `badgeRect` / `meldRect` 均为画布坐标（tr 缩放后）。
