@@ -1,0 +1,121 @@
+# 川麻红金 v20：碰杠左竖排 + 听牌居中（设计）
+
+状态：已确认（2026-12-06，用户裁决：碰杠**全部**放听牌左侧空区；听牌放中间）。
+范围：客户端布局（`mahjong-layout-v3.ts` + `MahjongRiver.vue` + `MahjongBoard.vue`）+ 测试。
+不动：协议 / 服务端 / 数据库 / admin / 对家与左右家副露 / 听牌尺寸 30×45 / 动作带几何。
+
+## 0. 背景与需求
+
+v19 现状（base 1334×750）：
+
+- 自家碰杠条：手牌上方**居中**（`selfMeld` 中心 = centerCx=667），y 569.2–614；有动作区时左移避让。
+- 听牌行：贴手牌行左端 `x=146.23`，2 行×5 列（158×92），y 511（有副露时 462.2）。
+
+用户要求：**碰杠牌与听牌提示位置交换**——听牌提示放中间，碰杠牌放到（右侧或）左侧空区；
+2026-12-06 最终裁决：**碰杠全部放听牌左侧空区**（多行竖排），听牌居中。
+
+几何硬约束（论证见会话评估与 §3）：
+
+1. 正中位置被自家牌河占住（x 511–823 / 12 列 433–901）⇒ 听牌居中必须下移到手牌上方带。
+2. 2 行×5 列听牌高 92 > 手牌上方垂直预算 47.2（上家碰杠时 hub 只剩 162.4，最小 160）
+   ⇒ 听牌必须改 1 行 9 张（45 高）。
+3. 右侧副露带上方被右家牌河块压到只剩 3.36px（I11）⇒ 右侧无法多行；左侧竖区
+   x≈90–311（受左家牌河块 314.99 限制）、y 128–614 足够 4 组竖排（203.2 高、最宽 106.94）。
+
+## 1. 决策表
+
+| # | 决策 | 依据 |
+|---|---|---|
+| D1 | 碰杠**全部**放左侧竖排：`x = hand.left(146.23)`，宽 = 最大组宽（3 张 81.20 / 4 张 106.94），底边对齐 `handTop - handClearance = 614`，组自下而上堆叠（column-reverse，旧组不动、新组在上），组距 8、组高 44.8；最多 4 组 ⇒ 顶 ≤ 410.8 | 用户裁决 + 左侧净空实测 |
+| D2 | 听牌改 **1 行 × 9 列**（`tingPerRow: 5→9`，`tingMax` 仍 9）：宽 = cols×30+(cols−1)×2（9 张 286），水平居中于 `centerCx`，`y = handTop − handClearance − 45 = 569` | 垂直预算 47.2；用户接受 1×9 |
+| D3 | 自家河上移只跟**听牌带**（45）挂钩：`ownRiverBottom = bandH ? bandTop − gap : handTop − clearance`；不再随副露高度变化（解耦）。听牌带出现/消失时河/hub 上跳 49px，与旧版碰杠带跳动同款，可接受 | 左侧竖排不占河上方空间 |
+| D4 | 「听 N 张」标签移到听牌行**左侧** `8u`、垂直居中（`translate(-100%, -50%)`） | 原「上方 18u」会压自家河下沿（带顶 569 − 18 = 551 < 河底 565.2） |
+| D5 | `MahjongRiver` 新增 `meldAxis?: 'row' \| 'column'`（缺省 = 原 `vertical` 行为）；自家传 `column`，副露组竖排、**组内横排、牌面不旋转**（`vertical` 仍为 false） | 现有 `vertical` 连牌面方向一起转，需解耦 |
+| D6 | checks：新增 `selfMeld×leftRiver / leftBacks / leftMelds / ownRiver / hub`；删除 `actions×selfMeld`；其余不动 | 新位置的新相交面 |
+| D7 | 不做：不改听牌牌面尺寸/文案/样式；不动左右/对家副露；不新增动画/计时器；不改动作带 218 几何；不改协议 | YAGNI |
+| D8 | `rivers.self.meld.contentW` 语义改为**堆叠方向总长（高度）**，与侧家 lane 的纵向语义一致；`scale` 恒 1 | 副露条不再横排 |
+
+## 2. 实现设计（几何数字，base 1334×750）
+
+### 2.1 听牌行（D2/D4）
+
+- `tingCols = min(tingCount, 9)`，`tingRows = tingCount ? 1 : 0`；
+- `tingW = cols*30 + (cols−1)*2`（1→30，5→158，6→190，9→286）；
+- 居中：`tingX = centerCx − tingW/2`（9 张：524–810；1 张：652–682）；
+- `tingY = handTop − handClearance − tingH`（= 569，高 45）；
+- 标签：`left = ting.rect.left − 8u`，`top = ting.rect.top + ting.rect.height/2`，`transform: translate(-100%, -50%)`。
+
+### 2.2 自家碰杠竖排（D1）
+
+```
+bandH   = tingCount ? 45 : 0
+bandTop = handTop − handClearance − bandH
+ownRiverBottom = bandH ? bandTop − gap : handTop − handClearance
+selfMeld.w = max(groupW(n))                 // groupW = n*meldTileW − (n−1)*overlap
+selfMeld.h = count*meldTileH + (count−1)*groupGap
+selfMeld   = rect(hand.left, handTop − handClearance − h, w, h)
+```
+
+- 1 组：y 569.2–614（与听牌行同带）；2 组：y 516.4–614；4 组杠：y 410.8–614，x 146.23–253.17。
+- 删除旧逻辑：`selfMeld.left = centerCx − w/2` 与「与动作区冲突左移」。
+- 清空与动作带/自家河/听牌的重叠：`actions.left=1107.66`（远）、`ownRiver.left ≥ 432.99`、
+  `leftRiver.left ≥ 314.99`、`leftBacks ⊆ [12,42]`、`leftMelds ⊆ [46.34,86.74]`、`hand.top=630`。
+
+### 2.3 River 竖排副露（D5）
+
+- props 增 `meldAxis?: 'row' | 'column'`（默认 null）。`meldDir = meldAxis ?? (vertical ? 'column' : 'row')`；
+  `meldStripStyle.flexDirection = meldDir === 'column' ? 'column-reverse' : 'row'`（自下而上）。
+- `MahjongMeld :vertical` 仍用 `vertical`（self=false，牌面不转）。
+- Board `riverProps`：自家河传 `meldAxis: 'column'`（`seat === me.value`）。
+
+### 2.4 自家河（D3）
+
+`ownRiverBottom` 公式见上；`ownRiverH` 仍 114。mid 态 hub 可用 162.2（≥160，compact），
+其余态不变。`centerBottom = ownRiver.top − gap` 自动跟随。
+
+## 3. 测试判据
+
+1. `mahjong-layout-v3.test.ts`
+   - 听牌：0 张 0×0；1/5/6/9 张 → 1 行、宽 30/158/190/286、`left = centerCx − w/2`、`top = 569`；
+     2668×1500（u=2）等比。
+   - 听牌带：ting>0 时 `ownRiver.top = 451`；ting=0 且无副露时 500；有副露但无听牌仍 500（解耦）。
+   - 自副露：1/2/4 组位置与尺寸（x=146.23、底=614、宽=81.2/81.2/106.94、高=44.8/97.6/203.2）；
+     `rivers.self.meldRect === rects.selfMeld`；4 组杠 + 听牌 + 左家 29 弃牌 + 自家 17 弃牌 ⇒
+     `leftRiver.left − selfMeld.right ≥ 60`、`ting.left − selfMeld.right ≥ 270`、checks 空。
+   - 七档 × 十五态 checks 全绿（原样）；新增上述极端态。
+   - 删除/改写：`actions×selfMeld` 相关断言、I11「右侧河底 vs 副露顶 3.36px」改为左列间隙守护、
+     v19「贴手牌左缘 / 128.76 / 10.76」用例改写为中央带语义。
+2. `mahjong-board.test.ts`
+   - `.mj__ting` 9 张：`left 524px / top 569px / width 286px / height 45px`、9 列 grid；
+   - 标签：`left = ting.left − 8u`、`top = ting.top + 22.5px`、`transform: translate(-100%, -50%)`；
+   - 自家 River `meldAxis === 'column'`；对家/侧家不受影响；
+   - River 竖排：`flex-direction: column-reverse`（自副露条样式断言）。
+3. 全量：`pnpm -C apps/client test` + `pnpm -C apps/client run lint` 全绿。
+
+## 4. 边界与错误处理
+
+- 听牌 > 9 张：钳制 9（现状）；1 张时行宽 30、标签左移后不与左家牌河块相交（y 582–601 > 565.84）。
+- 0 副露：`selfMeld` 0×0，checks 跳过零尺寸。
+- 副露组尺寸非法：沿用 `normalizeSeat`（≤3 → 3，>3 → 4，最多 4 组）。
+- 组数变化 → 竖排矩形向上生长；column-reverse 保证已展示组不动。
+- 无新增时钟/动画；无 z-index 变化（新位置与既有元素 x 不相交）。
+
+## 5. 风险
+
+- 听牌带出现/消失时自家河与 hub 跳动 49px（D3 已裁决可接受；与旧版碰杠带同款）。
+- 听牌行 1×9 后与自家河底仅 3.8px 垂直间隙（569 − 565.2），后续改听牌尺寸/河高需重算。
+- 4 组杠竖排顶 410.8 与 hub 同高但 x 不相交（146–253 vs 567–767）；若未来 hub 左移需重算。
+- 左列最坏空隙：左家牌河 12 列时 `leftRiver.left(314.99) − selfMeld.right(253.17) = 61.82`。
+- App 需重打 APK 才能看到（H5 部署即生效）。
+
+## 6. 涉及文件
+
+- `apps/client/src/game/mahjong-layout-v3.ts`（听牌/副露/河带/checks/注释）
+- `apps/client/src/components/table/mahjong/MahjongRiver.vue`（meldAxis）
+- `apps/client/src/components/table/mahjong/MahjongBoard.vue`（label 样式 + riverProps 传 meldAxis）
+- `apps/client/test/mahjong-layout-v3.test.ts`、`apps/client/test/mahjong-board.test.ts`
+- v15/v19 spec 标注 supersede（听牌位置部分）
+
+## 7. 审查记录
+
+（待设计对抗审查后填写）
