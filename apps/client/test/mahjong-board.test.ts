@@ -843,6 +843,56 @@ describe('MahjongBoard：v3 布局接线（2 列侧河 / 30×45 听牌）', () =
     expect(rule).not.toContain('align-content');
   });
 
+  it('自副露竖排接线：meldAxis=column；4 组 + 听牌的局部负坐标原样透传（v20）', () => {
+    const pengs = [1, 2, 3, 4].map((r) => ({
+      kind: 'peng' as const,
+      tiles: [tile(0, r), tile(0, r), tile(0, r)],
+      fromSeat: 0,
+    }));
+    const ting9 = Array.from({ length: 9 }, (_, i) => tile((i % 3) as 0 | 1 | 2, (i % 9) + 1));
+    const wrapper = mount(MahjongBoard, {
+      props: props({ view: view({ melds: [pengs, [], [], []], tingTiles: ting9 }) }),
+    });
+
+    const selfRiver = wrapper
+      .findAllComponents(MahjongRiver)
+      .find((r) => r.classes().includes('mj-river-slot--self'))!;
+    expect(selfRiver.props('meldAxis')).toBe('column');
+    for (const dir of ['top', 'left', 'right'] as const) {
+      const r = wrapper
+        .findAllComponents(MahjongRiver)
+        .find((c) => c.classes().includes(`mj-river--${dir}`))!;
+      expect(r.props('meldAxis')).toBeUndefined();
+    }
+
+    const layout = mahjongTableLayoutV3(1334, 750, {
+      bySlot: {
+        self: { discards: 0, melds: [3, 3, 3, 3] },
+        top: { discards: 0, melds: [] },
+        left: { discards: 0, melds: [] },
+        right: { discards: 0, melds: [] },
+      },
+      phase: 'play',
+      tingCount: 9,
+    });
+    const expLeft = layout.rivers.self.meldRect.left - layout.rivers.self.rect.left;
+    const expTop = layout.rivers.self.meldRect.top - layout.rivers.self.rect.top;
+    expect(expTop).toBeLessThan(0);
+    expect(expTop).toBeCloseTo(-40.2, 1);
+    expect(expLeft).toBeLessThan(0);
+
+    const strip = wrapper.find('.mj-river-slot--self .mj-river__melds');
+    const style = strip.attributes('style') ?? '';
+    expect(style).toContain(`left: ${expLeft}px`);
+    expect(style).toContain(`top: ${expTop}px`);
+    expect(wrapper.findAll('.mj-river-slot--self .mj-river__meld')).toHaveLength(4);
+  });
+
+  it('.mj__hand-hint 让位听牌带：top 随 u 缩放（v20）', () => {
+    const rule = ruleBody(boardStyle, '.mj__hand-hint');
+    expect(rule).toContain('top: calc(-16px * var(--mj-u))');
+  });
+
   it('v17 动作带锚点：right 50.34 / bottom 136（无 left/top）；侧河块 left 393.33', () => {
     const wrapper = mount(MahjongBoard, { props: props() });
     const bar = wrapper.findComponent(MahjongActionBar);
@@ -1206,7 +1256,7 @@ describe('MahjongBoard：红金皮肤（Task 2：听牌标签 / 盘金光）', (
     tingCount: 0,
   };
 
-  it('听牌行标签：听 N 张 固定在 layout.ting 上方（不再塞进血战盘）', () => {
+  it('听牌行标签：听 N 张 挂在 layout.ting 行左侧（v20）', () => {
     const wrapper = mount(MahjongBoard, {
       props: props({ view: view({ tingTiles: [tile(0, 1), tile(0, 2)] }) }),
     });
@@ -1220,8 +1270,9 @@ describe('MahjongBoard：红金皮肤（Task 2：听牌标签 / 盘金光）', (
     });
     const inline = label.attributes('style') ?? '';
     expect(inline).toContain('position: absolute');
-    expect(inline).toContain(`left: ${layout.ting.rect.left}px`);
-    expect(inline).toContain(`top: ${layout.ting.rect.top - 18 * layout.u}px`);
+    expect(inline).toContain(`left: ${layout.ting.rect.left - 8 * layout.u}px`);
+    expect(inline).toContain(`top: ${layout.ting.rect.top + layout.ting.rect.height / 2}px`);
+    expect(inline).toContain('transform: translate(-100%, -50%)');
 
     // 静态样式：12px sheen 字、漆底金边、6px 圆角、padding 2px 4px、z-index 1。
     const rule = ruleBody(boardStyle, '.mj__ting-label');

@@ -8,7 +8,7 @@
  *
  * 装配契约：
  *  - 布局：`mahjongTableLayoutV3`（固定 1334×750 base，u/offset 缩放居中；
- *    2 列侧河 19+N 窗口 / 听牌 30×45 2×5）；
+ *    2 列侧河 19+N 窗口 / 听牌 30×45 1×9 居中 / 自副露左竖排）；
  *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；
  *  - claim：来源座最后一枚弃牌由 `claimSourceIndex` 描边/可点，rob 无弃牌点击；
  *  - last-discard：`lastDiscardAbs` 记 serverDiscards 绝对下标，再映射到可见窗口；
@@ -264,7 +264,7 @@ const handStyle = computed(() => ({
   gap: `${layout.value.hand.gap}px`,
   '--mj-tile-lift': `${10 * layout.value.u}px`,
 }));
-/** 听牌行（v3）：容器 = `ting.rect`；最多 5 列固定网格，残行由 grid 从第 1 列左对齐（C3）。 */
+/** 听牌行（v20）：容器 = `ting.rect`；1 行最多 9 列，残列由 grid 从第 1 列左对齐。 */
 const tingStyle = computed(() => ({
   ...rectStyle(layout.value.ting.rect),
   display: 'grid',
@@ -272,11 +272,12 @@ const tingStyle = computed(() => ({
   gridAutoRows: `${layout.value.ting.tile.h}px`,
   gap: `${2 * layout.value.u}px`,
 }));
-/** 听牌行标签（Task 2）：钉在听牌行上方 18u 处；其余静态样式在 `.mj__ting-label`。 */
+/** 听牌行标签（v20）：挂在听牌行左侧 8u、垂直居中（右侧对齐到行左缘）。 */
 const tingLabelStyle = computed(() => ({
   position: 'absolute' as const,
-  left: `${layout.value.ting.rect.left}px`,
-  top: `${layout.value.ting.rect.top - 18 * layout.value.u}px`,
+  left: `${layout.value.ting.rect.left - 8 * layout.value.u}px`,
+  top: `${layout.value.ting.rect.top + layout.value.ting.rect.height / 2}px`,
+  transform: 'translate(-100%, -50%)',
 }));
 const round2 = (v: number) => Math.round(v * 100) / 100;
 /** v17：动作带贴旧动作区右下角；高度/宽度由组件 calc(* u) 给出。 */
@@ -1043,6 +1044,8 @@ function riverProps(seat: number) {
     badgeRect: localRect(river.badgeRect, river.rect),
     meldRect: localRect(river.meldRect, river.rect),
     laneWidth: river.laneWidth,
+    /** v20：自家副露左竖排（组竖排、组内横排；其它座位保持缺省方向）。 */
+    meldAxis: seat === me.value ? ('column' as const) : undefined,
     // 亮牌翻转帧序号只喂左右侧河（对家亮牌走牌背位、自家走手牌位，均不播）。
     ...(isLeft || isRight ? { revealNonce: revealNonce.value } : {}),
   };
@@ -1650,7 +1653,7 @@ function onMeldPopDone(key: string) {
   white-space: nowrap;
 }
 
-/* —— 听牌行（自己听牌时的 30×45 小牌；5 列 grid 定位/尺寸由 inline `tingStyle` 给） —— */
+/* —— 听牌行（自己听牌时的 30×45 小牌；1 行最多 9 列，grid 定位/尺寸由 inline `tingStyle` 给） —— */
 .mj__ting {
   position: absolute;
 }
@@ -1726,7 +1729,8 @@ function onMeldPopDone(key: string) {
 
 .mj__hand-hint {
   position: absolute;
-  top: -20px;
+  /* v20：听牌带上移到手牌上方 45px，提示顶随 u 缩放到 16u，避免侵入听牌带。 */
+  top: calc(-16px * var(--mj-u));
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
