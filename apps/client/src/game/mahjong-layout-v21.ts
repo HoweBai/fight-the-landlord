@@ -344,7 +344,10 @@ const hit = (a: Rect, b: Rect): boolean =>
 const zero = (): Rect => rect(0, 0, 0, 0);
 
 function normalizeSeat(raw: SeatLoadV21 | undefined): NormalizedSeat {
-  const discards = Math.max(0, Math.floor(Number(raw?.discards) || 0));
+  const rawDiscards = Number(raw?.discards);
+  const discards = Number.isFinite(rawDiscards)
+    ? Math.max(0, Math.floor(rawDiscards))
+    : 0;
   const meldSizes = (Array.isArray(raw?.meldSizes) ? raw.meldSizes : [])
     .slice(0, 4)
     .map((n) => (Number(n) > 3 ? 4 : 3));
@@ -445,10 +448,10 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
 
   // —— 纵向弹性参数（frame 坐标）——
   const dy = (FH - BASE_H) / 2;
-  const handTop = FH - outer - T.handH; // 630+δ
-  const handBottom = handTop + T.handH; // 738+δ = FH-12
-  const bandTop = handTop - T.tingPadBelow - T.tingH; // 580+δ = FH-170
-  const bandBottom = bandTop + T.tingH; // 625+δ = FH-125
+  const handTop = FH - outer - T.handH; // FH-120（16:9=630）
+  const handBottom = handTop + T.handH; // FH-12（16:9=738）
+  const bandTop = handTop - T.tingPadBelow - T.tingH; // FH-170（16:9=580）
+  const bandBottom = bandTop + T.tingH; // FH-125（16:9=625）
   const riverH = T.riverH;
   const topRiverH = T.topRiverRows * riverH + (T.topRiverRows - 1) * gapT; // 114
   const hubSize = T.hubSize;
@@ -522,7 +525,7 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   const topPlate = rect(W - outer - seatW, T.topPlateTop, seatW, seatH);
   const leftPlate = rect(outer, T.sidePlateTop + dy, seatW, seatH);
   const rightPlate = rect(W - outer - seatW, T.sidePlateTop + dy, seatW, seatH);
-  const selfPlateTop = handTop - 14 - seatH; // 568+δ = FH-182
+  const selfPlateTop = handTop - 14 - seatH; // FH-182（16:9=568）
   const selfPlate = rect(outer, selfPlateTop, seatW, seatH);
 
   // —— 角标浮标（缺右上 / 状态右下）——
@@ -640,7 +643,7 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   const handLeft = selfGroupLeft + (selfMeldW ? selfMeldW + T.handMeldGap : 0);
   const hand = rect(handLeft, handTop, handW, T.handH);
 
-  // —— 听牌带（固定 y 580..625）——
+  // —— 听牌带（贴手牌上：bandTop=FH-170，随底部组；16:9 为 580..625）——
   const tingCols = Math.min(tingCount, T.tingMax);
   const tingW = tingCols > 0 ? tingCols * T.tingW + (tingCols - 1) * T.tingGap : 0;
   const tingRect = tingCols ? rect(hubCx - tingW / 2, bandTop, tingW, T.tingH) : zero();
@@ -867,9 +870,13 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   if (!near(rightRiver.rect.left - right(hubRect), T.hubGapSide)) checks.push('右河距中心盘非固定 12');
   if (!near(bottom(topRiver.rect) + 29, hubRect.top)) checks.push('上河距中心盘非固定 29');
   if (!near(ownRiver.rect.top - bottom(hubRect), 29)) checks.push('下河距中心盘非固定 29');
+  if (!near(hubCy, 353 + dy)) checks.push('hubCy 未随中线弹性');
+  if (!near(leftRiver.rect.top, hubCy - sideRiverH / 2)) checks.push('左河未随中线垂直居中');
+  if (!near(rightRiver.rect.top, hubCy - sideRiverH / 2)) checks.push('右河未随中线垂直居中');
   if (!near(leftPlate.top, T.sidePlateTop + dy)) checks.push('leftPlate 未随中线弹性');
   if (!near(rightPlate.top, T.sidePlateTop + dy)) checks.push('rightPlate 未随中线弹性');
   if (!near(sideBackTop, T.sideBackTop + dy)) checks.push('sideBackTop 未随中线弹性');
+  if (!near(leftBacks.top, T.sideBackTop + dy)) checks.push('leftBacks 未随中线弹性');
   if (!near(rightBacks.top, T.sideBackTop + dy)) checks.push('rightBacks 未随中线弹性');
   if (leftMelds.width > 0 && !near(leftMelds.top, T.sideBackTop + dy)) {
     checks.push('leftMelds 未随中线弹性');

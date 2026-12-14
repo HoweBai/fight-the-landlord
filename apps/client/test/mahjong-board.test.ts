@@ -1586,6 +1586,9 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const handLeft = styleNum(w, '.mj__hand', 'left');
     const handWidth = styleNum(w, '.mj__hand', 'width');
     near(handLeft + handWidth / 2, m.width / 2);
+    const backsTopLeft = styleNum(w, '.mj-backs-slot--top', 'left');
+    const backsTopWidth = styleNum(w, '.mj-backs-slot--top', 'width');
+    near(backsTopLeft + backsTopWidth / 2, m.width / 2);
     near(styleNum(w, '.mj__hand', 'top'), 630);
     near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
     near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 40));
@@ -1623,6 +1626,90 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '[data-plate="self"]', 'top'), layout.seatPlates.self.top);
     near(styleNum(w, '.mj-play__discard', 'top'), layout.discard.top);
     near(styleNum(w, '.mj-callout--self', 'top'), layout.callouts.self.top);
+  });
+
+  it('高设计画布 playSlots：胡/杠侧栏槽随 discard 贴底（独立锚点）', () => {
+    const m = layoutMetrics(1024, 768);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view({
+      claimsForMe: [
+        { claim: 'hu', tile: tile(0, 5) },
+        { claim: 'gang', tile: tile(0, 1) },
+      ],
+    });
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const hu = w.find('[data-slot="hu"]');
+    const gang = w.find('[data-slot="gang"]');
+    expect(hu.exists()).toBe(true);
+    expect(gang.exists()).toBe(true);
+    near(styleNum(w, '[data-slot="hu"]', 'top'), r2(m.height - 164));
+    near(styleNum(w, '[data-slot="gang"]', 'top'), r2(m.height - 236));
+    near(styleNum(w, '[data-slot="hu"]', 'left'), r2(m.width - 108));
+    near(styleNum(w, '[data-slot="hu"]', 'top'), layout.playSlots.first.top);
+    near(styleNum(w, '[data-slot="gang"]', 'top'), layout.playSlots.second.top);
+  });
+
+  it('宽设计画布决策带（claim）：.mj-tray 居中并匹配 layout.prompt', () => {
+    const m = layoutMetrics(844, 390);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view({
+      state: 'claim',
+      windowId: 'claim:1',
+      currentPlayer: 1,
+      activeSeats: [0],
+      discards: [[], [], [], []],
+      claimsForMe: [
+        { claim: 'peng', tile: tile(0, 5) },
+        { claim: 'pass' },
+      ],
+    });
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const tray = w.find('.mj-tray');
+    expect(tray.exists()).toBe(true);
+    near(styleNum(w, '.mj-tray', 'left'), layout.prompt.left);
+    near(styleNum(w, '.mj-tray', 'top'), layout.prompt.top);
+    near(styleNum(w, '.mj-tray', 'width'), layout.prompt.width);
+    near(styleNum(w, '.mj-tray', 'height'), layout.prompt.height);
+    near(
+      styleNum(w, '.mj-tray', 'left') + styleNum(w, '.mj-tray', 'width') / 2,
+      m.width / 2,
+    );
+  });
+
+  it('高设计画布决策带（lack）：.mj-tray 贴底部组上方并匹配 layout.prompt', () => {
+    const m = layoutMetrics(1024, 768);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view({
+      state: 'lack',
+      windowId: 'lack',
+      activeSeats: [0, 1, 2, 3],
+      lackSuits: [0, 1, 2, null],
+      tingTiles: [],
+      tingSeats: [],
+      discards: [[], [], [], []],
+    });
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const tray = w.find('.mj-tray');
+    expect(tray.exists()).toBe(true);
+    near(styleNum(w, '.mj-tray', 'top'), r2((m.height - 44) / 2 + 101));
+    near(styleNum(w, '.mj-tray', 'top'), layout.prompt.top);
+    near(styleNum(w, '.mj-tray', 'left'), layout.prompt.left);
+    near(
+      styleNum(w, '.mj-tray', 'left') + styleNum(w, '.mj-tray', 'width') / 2,
+      m.width / 2,
+    );
   });
 
   it('安全区设计画布（layoutMetrics(844,390,{left:47})）：不二次吃 inset', () => {

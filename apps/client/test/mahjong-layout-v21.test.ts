@@ -631,7 +631,7 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
   });
 
   it('高屏：顶部贴顶、底部贴底、侧区随 dy、环居中、牌河不跳动', () => {
-    for (const H of [1000.5, 889.33]) {
+    for (const H of [1000.5, 889.33, 1000]) {
       const W = 1334;
       const dy = (H - 750) / 2;
       const cy = 353 + dy;
@@ -759,6 +759,8 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
     {
       const l = mahjongTableLayoutV21(1334, 1334, STATES.mid!);
       expect(l.u).toBe(1);
+      expect(l.designW).toBeCloseTo(1334, 6);
+      expect(l.designH).toBeCloseTo(1334, 6);
       expect(l.frameW).toBeCloseTo(1334, 6);
       expect(l.frameH).toBeCloseTo(1100, 6);
       expect(l.offsetX).toBeCloseTo(0, 6);
@@ -927,8 +929,30 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     expect(eps.designW).toBeGreaterThanOrEqual(1334);
     expect(eps.designH).toBeGreaterThanOrEqual(750);
     expect(eps.checks).toEqual([]);
-    close(mahjongTableLayoutV21(844, 390, STATES.normal!).rects.bar!.height, 33.28, 0.01);
-    close(mahjongTableLayoutV21(1280, 720, STATES.normal!).rects.bar!.height, 61.41, 0.01);
+    expect(mahjongTableLayoutV21(844, 390, STATES.normal!).rects.bar!.height).toBe(33.28);
+    expect(mahjongTableLayoutV21(1280, 720, STATES.normal!).rects.bar!.height).toBe(61.41);
+    for (const [W, H] of [
+      [1666.6667, 750],
+      [1334, 1000.5],
+    ] as Array<[number, number]>) {
+      for (const badDiscard of [Number.NaN, Infinity, -Infinity]) {
+        const l = mahjongTableLayoutV21(W, H, {
+          top: { discards: badDiscard, meldSizes: [], handCount: 13, drawnSlot: false },
+          left: { discards: badDiscard, meldSizes: [], handCount: 13, drawnSlot: false },
+          right: { discards: badDiscard, meldSizes: [], handCount: 13, drawnSlot: false },
+          self: { discards: badDiscard, meldSizes: [], handCount: 13, drawnSlot: false },
+          tingCount: 0,
+        });
+        for (const key of ['top', 'own', 'left', 'right'] as const) {
+          const rv = l.rivers[key];
+          expect(rv.raw, `${W}x${H} ${badDiscard} ${key}`).toBe(0);
+          expect(rv.windowStart).toBe(0);
+          expect(rv.badgeCount).toBe(0);
+          expect(Number.isFinite(rv.windowCount)).toBe(true);
+        }
+        expect(l.checks).toEqual([]);
+      }
+    }
     const l = mahjongTableLayoutV21(1334, 750, STATES.normal!);
     for (const forbidden of ['key', 's', 'W', 'H']) {
       expect(Object.keys(l)).not.toContain(forbidden);
@@ -945,6 +969,9 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       'leftPlate 未贴左',
       'rightPlate 未随中线弹性',
       'leftMelds 未随中线弹性',
+      'hubCy 未随中线弹性',
+      '左河未随中线垂直居中',
+      'leftBacks 未随中线弹性',
       'playSlots 未随 discard 上移',
       'bannerAnchors.${side} 非 callout 中心',
       'ting.band 位置/尺寸异常',

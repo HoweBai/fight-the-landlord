@@ -113,7 +113,10 @@ const round2 = (v) => Math.round(v * 100) / 100;
 const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
 
 function normalizeSeat(raw) {
-  const discards = Math.max(0, Math.floor(Number(raw?.discards) || 0));
+  const rawDiscards = Number(raw?.discards);
+  const discards = Number.isFinite(rawDiscards)
+    ? Math.max(0, Math.floor(rawDiscards))
+    : 0;
   const meldSizes = (Array.isArray(raw?.meldSizes) ? raw.meldSizes : [])
     .slice(0, 4)
     .map((n) => (Number(n) > 3 ? 4 : 3));
