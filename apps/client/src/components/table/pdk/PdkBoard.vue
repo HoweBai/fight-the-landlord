@@ -4,7 +4,8 @@
  *
  * 与 `DdzBoard` 同一套边界：只收 props、只 emit（不读 store）；服务端权威 ——
  * `canPass`/`bombCount`/`cardCounts` 全部来自 `PdkPlayerView`，客户端不判规则。
- * 已实现 **2/3/4 人**（4 人 = 顶部对家 + 左右对手；>4 由壳提示并回大厅）。
+ * 已实现 **2/3/4 人**（2 人 = 唯一对手居中置顶 + 出牌贴在头像下方；3 人 = 左/右对手；
+ * 4 人 = 顶部对家 + 左右对手；>4 由壳提示并回大厅）。
  *
  * 无叫抢 / 无底牌 / 无地主徽标 / 无记牌器；动作栏 = 出牌 / 不出（服务端 `canPass`）/ 提示。
  * 提示用本局 `view.pdkRules` + `protocol/pdk/rule` 枚举（S6.2）。
@@ -74,15 +75,21 @@ const clockUrgent = computed(() => props.seconds > 0 && props.seconds <= 5);
 /** 本局人数（牌桌**只信视图**；旧服务端缺省 3）。 */
 const playerCount = computed(() => props.view?.playerCount ?? 3);
 
-/** 对手方位（逆时针；3 人：下家右、上家左；2 人：唯一对手在左；4 人：左/右 + 顶部对家）。 */
+/** 2 人唯一对手（顶部居中）；3/4 人恒 null。 */
+const twoSeat = computed<number | null>(() => {
+  if (playerCount.value !== 2) return null;
+  const me = props.mySeat;
+  return me === null ? 1 : (me + 1) % 2;
+});
+
+/** 对手方位（逆时针；3 人：下家右、上家左；4 人：左/右；2 人：无左右列，走顶部 `twoSeat`）。 */
 const seats = computed<readonly number[]>(() => {
   const me = props.mySeat;
+  if (playerCount.value === 2) return [];
   if (me === null) {
-    if (playerCount.value === 2) return [1];
     if (playerCount.value === 4) return [3, 1];
     return [0, 1];
   }
-  if (playerCount.value === 2) return [(me + 1) % 2];
   if (playerCount.value === 4) return [(me + 3) % 4, (me + 1) % 4];
   return [(me + 2) % 3, (me + 1) % 3];
 });
@@ -99,12 +106,17 @@ function actionOf(seat: number) {
   for (let i = w.length - 1; i >= 0; i -= 1) if (w[i]!.seat === seat) return w[i]!;
   return null;
 }
-const leftAction = computed(() => actionOf(seats.value[0]!));
+const leftAction = computed(() =>
+  seats.value.length > 0 ? actionOf(seats.value[0]!) : null,
+);
 const rightAction = computed(() =>
   seats.value.length > 1 ? actionOf(seats.value[1]!) : null,
 );
 const topAction = computed(() =>
   topSeat.value !== null ? actionOf(topSeat.value) : null,
+);
+const twoAction = computed(() =>
+  twoSeat.value === null ? null : actionOf(twoSeat.value),
 );
 const myAction = computed(() =>
   props.mySeat === null ? null : actionOf(props.mySeat),
@@ -255,7 +267,10 @@ function onTrustee(on: boolean): void {
 </script>
 
 <template>
-  <view class="pdk" :class="{ 'pdk--four': playerCount === 4 }">
+  <view
+    class="pdk"
+    :class="{ 'pdk--four': playerCount === 4, 'pdk--two': playerCount === 2 }"
+  >
     <view class="pdk__bar">
       <view class="pdk__bar-left">
         <button
@@ -298,7 +313,7 @@ function onTrustee(on: boolean): void {
       定位基准 = `.pdk`（position: relative），z-index 低于顶栏、高于牌桌内容。
       top: 28% 与 DdzBoard 一致，落在中段上半段，与动作行垂直错开。
     -->
-    <view v-if="!settlementRevealed" class="pdk__phase-overlay">
+    <view v-if="!settlementRevealed && playerCount !== 2" class="pdk__phase-overlay">
       <text v-if="isPlaying" class="pdk__phase">出牌中</text>
       <text v-else-if="isEnded" class="pdk__phase">已结束</text>
       <text v-else class="pdk__phase">{{ view?.state ?? "等待发牌" }}</text>
@@ -306,6 +321,12 @@ function onTrustee(on: boolean): void {
 
     <view v-if="waitingForDeal" class="pdk__waiting">已进房，等待服务端发牌…</view>
     <template v-else>
+      <!-- 2 人局桌面弱提示：.pdk 的直接子节点（top: 44% 以 .pdk 为基准，落在出牌行与动作栏之间） -->
+      <view v-if="!settlementRevealed && playerCount === 2" class="pdk__two-center">
+        <text v-if="levelName" class="pdk__two-center-name">{{ levelName }}</text>
+        <text v-if="sceneBase !== null" class="pdk__two-center-base">底分 {{ sceneBase }}</text>
+      </view>
+
       <view v-if="topSeat !== null" class="pdk__top">
         <Seat v-bind="seatProps(topSeat ?? 0)" class="pdk__seat pdk__seat--top" />
         <view class="pdk__play-col pdk__play-col--top">
@@ -321,34 +342,60 @@ function onTrustee(on: boolean): void {
 
       <view
         class="pdk__mid"
-        :class="{ 'pdk__mid--two': seats.length === 1, 'pdk__mid--four': playerCount === 4 }"
+        :class="{ 'pdk__mid--two': playerCount === 2, 'pdk__mid--four': playerCount === 4 }"
       >
-        <Seat v-bind="seatProps(seats[0]!)" class="pdk__seat" />
-        <view class="pdk__play-col">
-          <TurnTimer v-bind="timerProps(seats[0]!)" />
-          <PlayArea v-if="leftAction && leftAction.cards" class="pdk__played-slot" :cards="leftAction.cards" />
-          <text v-else-if="leftAction && leftAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
-        </view>
-        <view class="pdk__center">
-          <text v-if="levelName && !isPlaying" class="pdk__scene-name">{{ levelName }}</text>
-          <text v-if="sceneBase !== null" class="pdk__scene-base">底分 {{ sceneBase }}</text>
-        </view>
-        <view v-if="seats.length > 1" class="pdk__play-col pdk__play-col--right">
-          <TurnTimer v-bind="timerProps(seats[1]!)" />
-          <PlayArea
-            v-if="rightAction && rightAction.cards"
-            class="pdk__played-slot pdk__played-slot--right"
-            :cards="rightAction.cards"
+        <template v-if="playerCount === 2">
+          <!-- 2 人局：唯一对手居中置顶（水平档 Seat），出牌紧随其下 -->
+          <view class="pdk__two-opp">
+            <Seat
+              v-bind="seatProps(twoSeat ?? 0)"
+              layout="horizontal"
+              class="pdk__seat pdk__two-seat"
+            />
+            <view class="pdk__two-timer">
+              <TurnTimer v-bind="timerProps(twoSeat ?? 0)" />
+            </view>
+          </view>
+          <view class="pdk__two-play">
+            <PlayArea
+              v-if="twoAction && twoAction.cards"
+              class="pdk__played-slot pdk__played-slot--two"
+              :cards="twoAction.cards"
+            />
+            <text v-else-if="twoAction && twoAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
+          </view>
+        </template>
+
+        <template v-else>
+          <template v-if="seats.length > 0">
+            <Seat v-bind="seatProps(seats[0]!)" class="pdk__seat" />
+            <view class="pdk__play-col">
+              <TurnTimer v-bind="timerProps(seats[0]!)" />
+              <PlayArea v-if="leftAction && leftAction.cards" class="pdk__played-slot" :cards="leftAction.cards" />
+              <text v-else-if="leftAction && leftAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
+            </view>
+          </template>
+          <view class="pdk__center">
+            <text v-if="levelName && !isPlaying" class="pdk__scene-name">{{ levelName }}</text>
+            <text v-if="sceneBase !== null" class="pdk__scene-base">底分 {{ sceneBase }}</text>
+          </view>
+          <view v-if="seats.length > 1" class="pdk__play-col pdk__play-col--right">
+            <TurnTimer v-bind="timerProps(seats[1]!)" />
+            <PlayArea
+              v-if="rightAction && rightAction.cards"
+              class="pdk__played-slot pdk__played-slot--right"
+              :cards="rightAction.cards"
+              :mirror="true"
+            />
+            <text v-else-if="rightAction && rightAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
+          </view>
+          <Seat
+            v-if="seats.length > 1"
+            v-bind="seatProps(seats[1]!)"
+            class="pdk__seat pdk__seat--right"
             :mirror="true"
           />
-          <text v-else-if="rightAction && rightAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
-        </view>
-        <Seat
-          v-if="seats.length > 1"
-          v-bind="seatProps(seats[1]!)"
-          class="pdk__seat pdk__seat--right"
-          :mirror="true"
-        />
+        </template>
       </view>
 
       <view class="pdk__action-bar">
@@ -635,10 +682,85 @@ function onTrustee(on: boolean): void {
   flex: 1 1 0;
   min-height: 0;
 }
-/** 2 人：唯一对手在左；右列不渲染，出牌列与中央区均衡占宽。 */
-.pdk__mid--two .pdk__play-col,
-.pdk__mid--two .pdk__center {
-  flex: 1 1 0;
+/** 2 人：对手居中置顶，中段纵向列（顶座 + 顶部出牌区）。 */
+.pdk__mid--two {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: $ftl-space-3;
+}
+.pdk__two-opp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/** 覆盖 `.pdk__seat` 的底对齐/底边距，保证顶座恒 110px 高。 */
+.pdk__two-opp .pdk__two-seat {
+  align-self: center;
+  margin-bottom: 0;
+}
+/** 对手倒计时：绝对定位在座位组右侧，显隐不改变居中宽度。 */
+.pdk__two-timer {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: $ftl-space-5;
+}
+/** 对手出牌区：居中，占位恒为 mid 牌高（出牌/不出/无动作不跳动）。 */
+.pdk__two-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: $ftl-card-mid-h;
+}
+.pdk__two-play .pdk__played-slot {
+  flex: 0 1 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.pdk__two-play .pdk__played-slot :deep(.table__played) {
+  width: 100%;
+  max-width: 100%;
+}
+.pdk__two-play .pdk__played-slot :deep(.hand) {
+  box-sizing: border-box;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0;
+  row-gap: $ftl-space-3;
+  padding-left: $ftl-card-overlap-mid;
+}
+.pdk__two-play .pdk__played-slot :deep(.hand .card) {
+  margin-left: -$ftl-card-overlap-mid;
+}
+/** 2 人桌面弱提示：.pdk 直接子节点，落在顶部出牌区与动作栏之间的空带。 */
+.pdk__two-center {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-4;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.pdk__two-center-name {
+  color: rgba($ftl-color-on-primary, 0.5);
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  line-height: 1.2;
+  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
+}
+.pdk__two-center-base {
+  color: rgba($ftl-color-on-primary, 0.4);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
 }
 /** 对手座位：无白底板浮动组，沉到中段带底。 */
 .pdk__seat {
