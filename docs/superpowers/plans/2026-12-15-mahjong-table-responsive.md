@@ -190,6 +190,13 @@
    - `bash scripts/deploy/deploy-dev.sh` 部署测试服（脚本会打 tag → GitHub Actions 构建 → deploy → IP 复核）；记录 tag/commit 与部署结果；若失败按脚本输出处置并报告。
 7. **交付报告**：变更内容、验证证据（测试数量/结果/类型检查/构建/截图/DOM rect）、提交范围 SHA、推送/部署结果、已知边界。
 
+**Task 2 执行状态（2026-12-15）**：
+- [x] dist 构建前置 + 全量测试/client lint/protocol/shared/game-service/conformance/build:h5 + 原型 400 例；
+- [x] 临时真浏览器 preview（9 张多分辨率截图 + DOM rect/破图/错误/溢出取证）与临时文件/进程清理；
+- [x] 独立代码审查（Critical 0 / Important 0 / Minor 6 全修）并复跑全量验证；
+- [x] 文档/台账/交接更新（本 commit）；
+- [ ] 工作区干净检查 → push dev → `bash scripts/deploy/deploy-dev.sh`（部署结果记录于交接文档/最终报告）。
+
 ---
 
 ## 计划审查记录
@@ -233,8 +240,54 @@
 
 ## 代码审查记录
 
-（待实现完成后填写）
+（2026-12-15，独立 reviewer 审 `ada28cec..2429bf6b`，对照 spec/plan）结论：**Critical 0 / Important 0 / Minor 6**；全部已修（提交 `37c4f5ed`）：
+
+1. 注释清理：`听牌带（固定 y 580..625）` 与未定义 `δ` 改为 `FH-*` 口径（`bandTop=FH-170` 等）。
+2. `normalizeSeat` 的 `discards` 补 `Number.isFinite` 守卫（`Infinity/NaN/-Infinity→0`）；原型同步；
+   宽/高画布补 NaN/±Infinity 回归。
+3. frame checks 补绝对锚点：`hubCy=353+dy`、左右河 top=`hubCy-sideRiverH/2`、`leftBacks.top`
+   随 dy；源码守卫清单同步。
+4. 高屏锚点循环补 `1334×1000`；`1334×1334` cap 补 `designW/designH=1334/1334` raw 断言。
+5. Board 测试补宽屏上家牌背居中、宽画布 claim `.mj-tray`/高画布 lack `.mj-tray` 与
+   `layout.prompt` 一致、高屏胡/杠 `[data-slot]` 独立锚点。
+6. 分数 u 的 `rects.bar.height` 改为精确断言（33.28 / 61.41），杜绝截断假绿。
 
 ## 验证记录
 
-（待 Task 2 完成后填写）
+（2026-12-15，最终代码 = `37c4f5ed`，修完审查项后复跑）
+
+- **设计原型**：`node docs/superpowers/specs/2026-12-15-mahjong-table-responsive-geometry.mjs`
+  → `ALL GREEN (400 cases)`（25 档 × 16 态）。
+- **全量测试/类型检查（修复后最终代码）**：
+  - `pnpm -C apps/client test` → 146 files passed | 2 skipped (148)，**2066 passed | 2 skipped (2068)**
+    （基线 2053 + 本片新增 13）；
+  - `pnpm -C apps/client run lint`（vue-tsc）通过；
+  - `pnpm -C packages/protocol test` 28 files / 388 passed；
+  - `pnpm -C packages/shared test` 51 files / 569 passed；
+  - `pnpm -C packages/game-service test` 38 files / 306 passed；
+  - `pnpm -C tools/conformance test` 5 files / 58 passed；`pnpm -C tools/conformance lint` 通过；
+  - `pnpm -C packages/protocol build && pnpm -C packages/shared build` 通过；
+  - `pnpm -C apps/client build:h5` → `DONE Build complete.`
+- **定向测试**：`mahjong-layout-v21 mahjong-board` 2 files / 79 tests；受影响 10 文件 157 tests +
+  审查新增 3 tests 全绿。
+- **真浏览器（Chromium 1243 CDP；生产 `layoutMetrics` + Stage `transform: scale(k)` 复刻；
+  临时 preview 放 `apps/client/` 根、仅用 `vue createApp`，用后已删除；截图证据
+  `.superpowers/mahjong-responsive/live-shots/` gitignored）**：
+  - 9 张截图全部 ok：`normal-1334x750`、`normal-1623x750`、`normal-1280x590`（2.17:1）、
+    `normal-2400x1080`（20:9）、`normal-1024x768`（4:3）、`normal-1334x1000`、`normal-844x390`
+    （19.5:9 物理）、`claim-1280x590`、`lack-1024x768`；
+  - 每张：broken=0、bgBroken=0、控制台错误 0、scrollOverflow=0、trayOverflow=0、
+    calloutOverflow=[]、domDiffs=[]（DOM rect 折算设计坐标与 layout 逐项 ≤1.5px）、
+    tileSizeOk/hubSizeOk/plateSizeOk 全 true；
+  - 关键实测：1334×750 基线锚点与 v21 逐值一致（leftPlate 12,260 / rightPlate 1198 / selfPlate
+    12,568 / hand 189.07,630 955.86×108 / hub 587,273 160 / discard 1226,658 96×64）；
+    `layoutMetrics(1280,720)`=1334×750.375（scale 0.95952）；`layoutMetrics(2400,1080)`=
+    1666.67×750（scale 1.44，左侧牌背 physical 178.56×69.12、手牌 tile 103.21×155.52）；
+    `layoutMetrics(1024,768)`=1334×1000.5（hub cy 478.25、hand top 880.5、selfPlate top 818.5）；
+    `layoutMetrics(844,390)`=1623.08×750（scale 0.52）；
+  - Read 目视核对 1334×750 / 1280×590 / 1024×768 / 2400×1080 与 claim/lack：无破图、无遮挡、
+    宽屏左右贴边、高屏上下贴底、中央环居中、决策带无溢出；
+  - 备注：截图拍摄于 `2429bf6b`；后续 `37c4f5ed` 仅改注释/非有限 discards 守卫/额外 checks/
+    测试与原型文档，不改变任何合法输入的渲染几何；修复后已重跑全量测试、类型检查与 H5 真构建。
+- **说明**：conformance 真栈（slice-36 等）本机无 Docker 未跑（纯函数单测 58 + lint 绿）；
+  真机/真机 APK 验收不在本片范围。
