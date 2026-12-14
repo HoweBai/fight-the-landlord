@@ -210,7 +210,7 @@ function scaled(n: number): number {
   align-items: center;
   justify-content: center;
   gap: calc(3px * var(--mj-u, 1) * var(--mj-hs, 1));
-  min-height: calc(48px * var(--mj-u, 1) * var(--mj-hs, 1));
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs, 1));
   padding: 0 calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .7);
   border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs, 1));

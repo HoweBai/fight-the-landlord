@@ -273,7 +273,7 @@ function layoutFrame(FW, FH, state, hud = 1) {
   const leftRiverRect = rect(leftRiverLeft, sideRiverTop, sideRiverW, sideRiverH);
   const rightRiverRect = rect(rightRiverLeft, sideRiverTop, sideRiverW, sideRiverH);
 
-  // —— 座位牌（统一 124×48 × hudScale）：左右贴安全边；上家贴顶+右；自家贴底/左 ——
+  // —— 座位牌（统一 156×48 × hudScale）：左右贴安全边；上家贴顶+右；自家贴底/左 ——
   const seatW = T.seatPlateW * hudScale;
   const seatH = T.seatPlateH * hudScale;
   const topPlate = rect(FW - outer - seatW, T.topPlateTop, seatW, seatH); // 76 固定贴顶
@@ -339,7 +339,7 @@ function layoutFrame(FW, FH, state, hud = 1) {
     const h = sizes.reduce((sum, n) => sum + groupH(n), 0) + (sizes.length - 1) * T.sideMeldGroupGap;
     return rect(x, sideBackTop, sideMeldTileW + 4, h);
   }
-  const leftMeldX = sideBackLeft + sideBackW + 4; // hud=1 基准 214.34
+  const leftMeldX = sideBackLeft + sideBackW + 4; // hud=1 基准 246.34
   const leftMelds = sideMeldBox(seats.left.meldSizes, leftMeldX);
   const rightMelds = sideMeldBox(
     seats.right.meldSizes,

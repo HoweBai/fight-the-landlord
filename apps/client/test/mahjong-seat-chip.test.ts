@@ -139,6 +139,26 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(chip).toMatch(/padding:[\s\S]*38px/);
   });
 
+  it('UI 修复：active-strong vs winner 样式分离 + 主题/me/active/winner CSS 顺序', () => {
+    const active = ruleBody(style, '.mj-chip--active-strong');
+    expect(active).toContain('border-color: $ftl-color-mj-highlight');
+    expect(active).toMatch(/box-shadow:[\s\S]*0 0 0 \$ftl-hairline \$ftl-color-mj-highlight/);
+    expect(active).toMatch(/0 0 16px rgba\(\$ftl-color-mj-highlight, 0\.85\)/);
+    const winner = ruleBody(style, '.mj-chip--winner');
+    expect(winner).toContain('border-color: $ftl-color-mj-gold');
+    expect(winner).toMatch(/box-shadow:\s*inset 0 0 0 \$ftl-hairline rgba\(\$ftl-color-mj-gold/);
+    expect(winner).not.toContain('16px');
+    expect(winner).not.toMatch(/box-shadow:\s*0 0 0 \$ftl-hairline/);
+    // CSS 顺序：四方位主题 < me < active-strong < winner（active/winner 边框覆盖主题，头像环保留）
+    const idx = (sel: string) => style.indexOf(`\n${sel} {`);
+    for (const side of ['self', 'right', 'top', 'left']) {
+      expect(idx(`.mj-chip--side-${side}`), side).toBeGreaterThanOrEqual(0);
+      expect(idx(`.mj-chip--side-${side}`)).toBeLessThan(idx('.mj-chip--me'));
+    }
+    expect(idx('.mj-chip--me')).toBeLessThan(idx('.mj-chip--active-strong'));
+    expect(idx('.mj-chip--active-strong')).toBeLessThan(idx('.mj-chip--winner'));
+  });
+
   it('源码闸：无 animation/infinite；无裸 1px / 裸 hex / 旧色；头像无 JS 内联 px', () => {
     expect(code).not.toContain('animation');
     expect(code).not.toContain('infinite');

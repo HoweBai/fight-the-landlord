@@ -7,12 +7,12 @@
  * `tingTiles` 等），客户端只做**展示性**选择与按钮禁用。
  *
  * v21 装配契约：
- *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 124×48 座位牌 + 贴角浮标 / 牌河固定环 19+N /
+ *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 156×48 座位牌 + 四槽贴角浮标 / 牌河固定环 19+N /
  *    听牌固定带 / 决策带只盖自家河 / 出牌常驻右下 + 胡杠侧栏槽）；
  *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；副露在 Board 兄弟层；
  *  - 手牌张数 = 实际渲染张数（`displayTiles` / `revealedHands`），`drawnSlot` 独立布尔；
  *  - 听牌只在 `play/claim/rob` 相位展示（exchange/lack 门控）；
- *  - 座位牌内只有头像/昵称/分数；缺/状态浮标按 `layout.cornerBadges` 贴角独立渲染；
+ *  - 座位牌内只有头像/昵称/分数；缺/状态/庄/托四槽浮标按 `layout.cornerBadges` 贴角独立渲染；
  *  - 提示（再点一次出牌 / 先打完X）移入 Hub 状态行，无 `.mj__hand-hint` 浮条；
  *  - 无新 JS 计时器。
  */

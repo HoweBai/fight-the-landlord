@@ -1988,4 +1988,31 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
       }
     }
   });
+
+  it('mySeat≠0 旋转：方位与相对单字/全称按座位重映射', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        mySeat: 1,
+        view: view({ seat: 1 }),
+        seatNames: { 0: '甲', 2: '乙', 3: '丙' },
+      }),
+    });
+    const plate = (side: string) => w.find(`[data-plate="${side}"]`);
+    expect(plate('self').find('.mj-chip__name').text()).toBe('我');
+    expect(plate('self').find('.mj-chip__rel').exists()).toBe(false);
+    expect(plate('self').classes()).toContain('mj-chip--side-self');
+    // me=1：上家=(1+3)%4=0 甲；下家=(1+1)%4=2 乙；对家=(1+2)%4=3 丙
+    expect(plate('left').find('.mj-chip__name').text()).toBe('甲');
+    expect(plate('left').find('.mj-chip__rel').text()).toBe('上');
+    expect(plate('left').find('.mj-chip__rel').attributes('aria-label')).toBe('上家');
+    expect(plate('left').classes()).toContain('mj-chip--side-left');
+    expect(plate('right').find('.mj-chip__name').text()).toBe('乙');
+    expect(plate('right').find('.mj-chip__rel').text()).toBe('下');
+    expect(plate('right').find('.mj-chip__rel').attributes('aria-label')).toBe('下家');
+    expect(plate('right').classes()).toContain('mj-chip--side-right');
+    expect(plate('top').find('.mj-chip__name').text()).toBe('丙');
+    expect(plate('top').find('.mj-chip__rel').text()).toBe('对');
+    expect(plate('top').find('.mj-chip__rel').attributes('aria-label')).toBe('对家');
+    expect(plate('top').classes()).toContain('mj-chip--side-top');
+  });
 });

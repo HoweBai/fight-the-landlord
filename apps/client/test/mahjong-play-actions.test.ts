@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import type { MahjongClaimOption, Tile } from '@fight-the-landlord/protocol';
 import MahjongPlayActions from '../src/components/table/mahjong/MahjongPlayActions.vue';
+import { layoutMetrics } from '../src/composables/useLandscapeCanvas';
+import {
+  mahjongHudScale,
+  mahjongTableLayoutV21,
+  type SeatLoadV21,
+  type TableInputV21,
+} from '../src/game/mahjong-layout-v21';
 import { stripComments } from './helpers/source-scan';
 
 const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
@@ -182,6 +189,53 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     }
   });
 
+  it('picker 几何模型：4 项 2 行高度落在 gang 槽左侧，底部不超过 hand.top - lift；不撞 calloutRight', () => {
+    const seat = (): SeatLoadV21 => ({
+      discards: 0,
+      meldSizes: [],
+      handCount: 13,
+      drawnSlot: false,
+    });
+    const input: TableInputV21 = {
+      top: seat(),
+      left: seat(),
+      right: seat(),
+      self: seat(),
+      tingCount: 0,
+    };
+    for (const [vw, vh] of [
+      [1334, 750],
+      [1280, 720],
+      [1280, 590],
+      [844, 390],
+      [800, 450],
+      [1024, 768],
+      [2400, 1080],
+    ] as Array<[number, number]>) {
+      const m = layoutMetrics(vw, vh);
+      const layout = mahjongTableLayoutV21(m.width, m.height, input, {
+        hudScale: mahjongHudScale(m.scale),
+      });
+      const h = layout.hud;
+      const u = layout.u;
+      // item 2×40 + 行 gap6 + 上下 padding 2×6 + 上下 border $ftl-hairline 2×2（均 ×u×h，border 为 2px 固定）
+      const pickerH = 80 * u * h + 6 * u * h + 12 * u * h + 4;
+      const slot2 = layout.playSlots.second;
+      const hand = layout.hand.rect;
+      expect(slot2.top + pickerH, `${vw}x${vh} 不压手牌/抬升摸牌`).toBeLessThanOrEqual(
+        hand.top - layout.hand.lift + 0.01,
+      );
+      const pickerW = 190 * u * h + 12 * u * h + 4;
+      const pickerRight = slot2.left - 8 * u;
+      expect(pickerRight - pickerW, `${vw}x${vh} 左界`).toBeGreaterThanOrEqual(0);
+      expect(pickerRight, `${vw}x${vh} 右界`).toBeLessThanOrEqual(layout.designW);
+      expect(
+        slot2.top,
+        `${vw}x${vh} 不撞 calloutRight 槽`,
+      ).toBeGreaterThanOrEqual(layout.callouts.right.top + layout.callouts.right.height - 0.01);
+    }
+  });
+
   it('源码闸：无计时器/裸 hex/裸 1px；z-index 4；尺寸走 --mj-u；无 infinite；HUD/picker CSS 新表达式', () => {
     expect(code).not.toMatch(/setTimeout|setInterval/);
     expect(code).not.toContain('infinite');
@@ -214,7 +268,7 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     expect(picker).toContain(`gap: calc(6px * var(--mj-u, 1) * ${hs})`);
     const item = flat('.mj-play__gang-item');
     expect(item).toContain(`flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * ${hs})`);
-    expect(item).toContain(`min-height: calc(48px * var(--mj-u, 1) * ${hs})`);
+    expect(item).toContain(`min-height: calc(40px * var(--mj-u, 1) * ${hs})`);
     expect(item).toContain(`font-size: calc(13px * var(--mj-u, 1) * ${hs})`);
   });
 });

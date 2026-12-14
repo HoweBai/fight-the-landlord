@@ -1190,3 +1190,33 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.maxDesignH).toBe(1100);
   });
 });
+
+describe('座位牌信息区安全边 vs 四槽角标几何（长名/7位分/四槽同显）', () => {
+  it('信息区（avatar38+gap6+左右 padding）与 lack/status/dealer/trustee 均保留 ≥2h 间隙', () => {
+    for (const h of [1, 1.15, 1.4]) {
+      const l = mahjongTableLayoutV21(1334, 750, STATES.normal!, { hudScale: h });
+      const scale = l.hud;
+      const gapUnit = scale; // 设计 px 下的安全间隙单位 h
+      for (const side of ['top', 'left', 'right', 'self'] as const) {
+        const plate = l.seatPlates[side];
+        const badges = l.cornerBadges[side];
+        // MahjongSeatChip：padding-left 4h + avatar 38h + gap 6h（nameline 起始）
+        const infoLeft = plate.left + 48 * gapUnit;
+        // padding-right 38h（角标安全区）
+        const infoRight = plate.left + plate.width - 38 * gapUnit;
+        expect(infoRight, `${side} infoRight`).toBeLessThanOrEqual(
+          badges.lack.left - 2 * gapUnit + 0.02,
+        );
+        expect(infoRight, `${side} infoRight`).toBeLessThanOrEqual(
+          badges.status.left - 2 * gapUnit + 0.02,
+        );
+        expect(infoLeft, `${side} infoLeft`).toBeGreaterThanOrEqual(
+          badges.dealer.left + badges.dealer.width + 2 * gapUnit - 0.02,
+        );
+        expect(infoLeft, `${side} infoLeft`).toBeGreaterThanOrEqual(
+          badges.trustee.left + badges.trustee.width + 2 * gapUnit - 0.02,
+        );
+      }
+    }
+  });
+});
