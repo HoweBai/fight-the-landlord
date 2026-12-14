@@ -346,3 +346,9 @@ v21 交互语义不变。
   `git rebase origin/dev` 无冲突（远端仅改 Seat/PlayArea/PdkBoard/uni.scss/PDK 测试/e2e/文档，
   未触麻将目录）；rebase 后重跑 `pnpm -C apps/client test`（148/2120）与 `lint`、`build:h5`、原型 656 全绿。
 - 真浏览器 44 景取证在 rebase 前同一麻将源码上完成；rebase 未改麻将文件。
+
+### 部署记录（2026-12-15）
+- `git push origin dev`：`f022ee3a..96bb5860` 成功（rebase 集成远端跑得快布局后）。
+- `bash scripts/deploy/deploy-dev.sh` → tag **`dev-96bb586`**，GitHub 构建 run 49357452562 成功；
+  测试服冒烟三条通过（第 2/60 次尝试）、`/api/health` 钉 IP 200、`/admin/app.js` sha256 一致；
+  回滚点 `dev-024f566`。

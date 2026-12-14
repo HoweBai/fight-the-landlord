@@ -4,8 +4,10 @@
 
 **已完成：设计 spec + 656 例几何原型（设计对抗审查修订）→ 实现计划（计划对抗审查修订）→
 TDD 实现（`dd72bc52` / `6fa02488` / `adbfcd7e`）→ 独立代码审查（Important 1 + Minor 2 全处置，
-`bf7795b4`）→ 全量验证（含真浏览器 44 景多分辨率截图/几何门禁）→ 文档/交接（待推送 dev 并
-部署测试服）。** 详见文末「实现结果」。
+`bf7795b4`）→ 全量验证（含真浏览器 44 景多分辨率截图/几何门禁）→ 文档/交接 → 推送 dev
+（`96bb5860`，含 rebase 集成远端跑得快布局 `f022ee3a`）→ 部署测试服（tag `dev-96bb586`，
+GitHub Actions run 49357452562 成功；`/api/health` 钉 IP=200、`/admin/app.js` 与 tag 逐字节一致；
+回滚点 `dev-024f566`）。** 详见文末「部署结果」。
 
 ## 用户确认的三项产品取舍
 
@@ -100,4 +102,11 @@ TDD 实现（`dd72bc52` / `6fa02488` / `adbfcd7e`）→ 独立代码审查（Imp
 
 ## 部署结果
 
-（待部署后追加 tag / 测试服核验结果。）
+- tag：`dev-96bb586`（指向 `96bb5860` docs 提交；镜像构建 run
+  https://github.com/HoweBai/fight-the-landlord/actions/runs/49357452562 成功）。
+- `bash scripts/deploy/deploy-dev.sh`：`up -d` 完成、冒烟三条第 2/60 次通过（首次 502 为启动瞬态）、
+  `/api/health = 200`（钉 IP 119.28.232.11）、`/admin/app.js` 与 tag 逐字节一致
+  （sha256 `bdf2118023f9…`）。
+- 回滚点：上一已部署测试服 tag `dev-024f566`（本片开始前状态；本 release 同时带入远端
+  `f022ee3a` 跑得快 2/4 人布局提交）。
+- 部署后仅追加本交接/计划/台账/记忆中的部署记录，不改镜像代码。

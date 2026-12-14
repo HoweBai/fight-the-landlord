@@ -844,3 +844,4 @@
 - **验收证据**：656 几何原型 ALL GREEN；client 2092 tests + lint；protocol 388 / shared 569 /
   game-service 306 / conformance 58 + lint；build:h5 DONE；真浏览器 44/44（DOM 最大偏差
   0.01 物理 px、tray/callout overrun/overlap 0、Hub 最小余量 5.05px、picker gap ≥14px）。
+- **部署**：2026-12-15 推 dev `96bb5860` → tag `dev-96bb586` 部署测试服成功；回滚点 `dev-024f566`。
