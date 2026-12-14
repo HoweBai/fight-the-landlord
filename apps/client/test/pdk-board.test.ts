@@ -99,7 +99,11 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.find('.pdk__two-center').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-play').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-timer').exists()).toBe(false);
+    expect(wrapper.find('.pdk__four').exists()).toBe(false);
+    expect(wrapper.find('.pdk__four-center').exists()).toBe(false);
     expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
+    expect(wrapper.find('.seat--compact').exists()).toBe(false);
+    expect(wrapper.find('.seat--hero').exists()).toBe(false);
     expect(wrapper.find('.seat__hero').exists()).toBe(false);
     expect(wrapper.find('.pdk__top').exists(), '3 人无顶部对家').toBe(false);
     expect(wrapper.find('.pdk__mid--four').exists()).toBe(false);
@@ -108,6 +112,14 @@ describe('S6.1：PdkBoard', () => {
       .findAll('.pdk__seat')
       .find((w) => !w.classes().includes('pdk__seat--right') && !w.classes().includes('pdk__seat--top'));
     expect(flat(left!.find('.seat__name').text())).toBe('乙');
+
+    const played = mount(PdkBoard, {
+      props: boardProps({
+        view: pdkView({ recentActions: [{ seat: 1, cards: makeCards(8) }] }),
+      }),
+    });
+    expect(played.find('.pdk__play-col .card--mid').exists()).toBe(true);
+    expect(played.find('.pdk__play-col .card--small').exists()).toBe(false);
   });
 
   it('2 人布局：对手居中置顶（水平档 Seat + 顶部出牌区），无左/右列/顶部行/阶段遮罩', () => {
@@ -130,9 +142,13 @@ describe('S6.1：PdkBoard', () => {
     expect(flat(wrapper.find('.pdk__two-center').text())).toContain('底分 15');
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(1);
     expect(wrapper.find('.pdk__two-opp .seat--horizontal').exists()).toBe(true);
+    expect(wrapper.find('.pdk__two-opp .seat--hero').exists()).toBe(true);
     expect(wrapper.find('.pdk__two-opp .seat__hero').exists()).toBe(true);
     expect(wrapper.find('.pdk__two-opp .seat__stack').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp .seat__column').exists()).toBe(false);
+    expect(wrapper.find('.pdk__four').exists()).toBe(false);
+    expect(wrapper.find('.pdk__four-center').exists()).toBe(false);
+    expect(wrapper.find('.seat--compact').exists()).toBe(false);
     expect(flat(wrapper.find('.pdk__two-opp .seat__name').text())).toBe('甲');
     expect(flat(wrapper.find('.pdk__two-opp .seat__count-tile').text())).toBe('16');
     expect(wrapper.find('.pdk__seat--right').exists()).toBe(false);
@@ -194,6 +210,8 @@ describe('S6.1：PdkBoard', () => {
     });
     expect(played.find('.pdk__two-play .pdk__played-slot').exists()).toBe(true);
     expect(played.findAll('.pdk__two-play .card')).toHaveLength(1);
+    expect(played.find('.pdk__two-play .card--mid').exists()).toBe(true);
+    expect(played.find('.pdk__two-play .card--small').exists()).toBe(false);
 
     const passed = mount(PdkBoard, {
       props: boardProps({
@@ -301,7 +319,7 @@ describe('S6.1：PdkBoard', () => {
     expect(waiting.find('.pdk__two-center').exists()).toBe(false);
   });
 
-  it('4 人布局：三个对手座；左=seat3、右=seat1、上=seat2；12 张手牌', () => {
+  it('4 人布局：紧凑环绕（三座 compact、中央舞台三槽），无旧顶部行/中段列', () => {
     const hand12 = makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14);
     const wrapper = mount(PdkBoard, {
       props: boardProps({
@@ -316,27 +334,222 @@ describe('S6.1：PdkBoard', () => {
       }),
     });
 
+    expect(wrapper.find('.pdk--four').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-top').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-body').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-stage').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-center').exists()).toBe(true);
+    const centerText = flat(wrapper.find('.pdk__four-center').text());
+    expect(centerText).toContain('休闲场');
+    expect(centerText).toContain('底分 15');
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(3);
-    expect(wrapper.find('.pdk__seat--top').exists()).toBe(true);
+    expect(wrapper.findAll('.pdk__four .pdk__four-seat')).toHaveLength(3);
+    expect(wrapper.findAll('.pdk__four .seat--compact')).toHaveLength(3);
+    expect(wrapper.findAll('.pdk__four .seat--hero')).toHaveLength(3);
+    expect(wrapper.findAll('.pdk__four .seat__hero')).toHaveLength(3);
+    expect(wrapper.find('.seat__stack').exists()).toBe(false);
+    expect(wrapper.find('.seat__column').exists()).toBe(false);
     expect(flat(wrapper.find('.pdk__seat--top .seat__name').text())).toBe('乙');
     expect(flat(wrapper.find('.pdk__seat--right .seat__name').text())).toBe('甲');
     const left = wrapper
       .findAll('.pdk__seat')
       .find((w) => !w.classes().includes('pdk__seat--right') && !w.classes().includes('pdk__seat--top'));
     expect(flat(left!.find('.seat__name').text())).toBe('丁');
-    expect(wrapper.find('.pdk--four').exists()).toBe(true);
-    expect(wrapper.find('.pdk__mid--four').exists()).toBe(true);
-    expect(wrapper.find('.pdk__center').exists()).toBe(true);
-    expect(wrapper.find('.pdk__phase-overlay').exists()).toBe(true);
-    expect(wrapper.find('.pdk__mid--two').exists()).toBe(false);
-    expect(wrapper.find('.pdk--two').exists()).toBe(false);
+    expect(wrapper.find('.pdk__four-top .pdk__seat--top').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-side--left .pdk__seat').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-side--right .pdk__seat--right').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-side--right .seat--right').exists()).toBe(true);
+    expect(wrapper.find('.pdk__top').exists()).toBe(false);
+    expect(wrapper.find('.pdk__mid').exists()).toBe(false);
+    expect(wrapper.find('.pdk__mid--four').exists()).toBe(false);
+    expect(wrapper.find('.pdk__center').exists()).toBe(false);
+    expect(wrapper.find('.pdk__phase-overlay').exists()).toBe(false);
+    expect(wrapper.find('.pdk__play-col').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-center').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-play').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-timer').exists()).toBe(false);
     expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
-    expect(wrapper.find('.seat__hero').exists()).toBe(false);
+    expect(wrapper.findAll('.pdk__four-slot')).toHaveLength(3);
+    expect(wrapper.find('.pdk__four-slot--top').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-slot--left').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-slot--right').exists()).toBe(true);
     expect(wrapper.findAll('.pdk__me .card')).toHaveLength(12);
+  });
+
+  it('4 人中央三槽：出牌/不出/无动作/仅我动作', () => {
+    const fourView = (over: Partial<PdkPlayerView> = {}) =>
+      pdkView({
+        playerCount: 4,
+        cardCounts: [3, 12, 12, 12],
+        trustees: [false, false, false, false],
+        ...over,
+      });
+    const extra = {
+      seatNames: { 1: '甲', 2: '乙', 3: '丁' },
+      balances: [null, null, null, null],
+    };
+
+    const played = mount(PdkBoard, {
+      props: boardProps({
+        ...extra,
+        view: fourView({
+          recentActions: [
+            { seat: 2, cards: makeCards(8) },
+            { seat: 3, cards: null },
+            { seat: 1, cards: makeCards(9) },
+          ],
+        }),
+      }),
+    });
+    expect(played.find('.pdk__four-slot--top .pdk__played-slot').exists()).toBe(true);
+    expect(played.findAll('.pdk__four-slot--top .card--small')).toHaveLength(1);
+    expect(flat(played.find('.pdk__four-slot--left .pdk__play-pass').text())).toBe('不出');
+    expect(played.findAll('.pdk__four-slot--right .card--small')).toHaveLength(1);
+    expect(played.findAll('.pdk__four-slot .card--mid')).toHaveLength(0);
+
+    const allThree = mount(PdkBoard, {
+      props: boardProps({
+        ...extra,
+        view: fourView({
+          recentActions: [
+            { seat: 2, cards: makeCards(8) },
+            { seat: 3, cards: makeCards(7) },
+            { seat: 1, cards: makeCards(9) },
+          ],
+        }),
+      }),
+    });
+    expect(allThree.findAll('.pdk__four-slot--top .card--small')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot--left .card--small')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot--right .card--small')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot .card--mid')).toHaveLength(0);
+
+    const noAction = mount(PdkBoard, { props: boardProps({ ...extra, view: fourView() }) });
+    expect(noAction.findAll('.pdk__four-slot')).toHaveLength(3);
+    expect(noAction.findAll('.pdk__four-slot .card')).toHaveLength(0);
+    expect(noAction.findAll('.pdk__four-slot .pdk__play-pass')).toHaveLength(0);
+
+    const mineOnly = mount(PdkBoard, {
+      props: boardProps({
+        ...extra,
+        view: fourView({
+          currentPlayer: 1,
+          recentActions: [{ seat: 0, cards: makeCards(3) }],
+        }),
+      }),
+    });
+    expect(mineOnly.findAll('.pdk__four-slot .card')).toHaveLength(0);
+    expect(mineOnly.find('.pdk__my-play .card').exists()).toBe(true);
+  });
+
+  it('4 人倒计时：对家/左家/右家/我回合钟位正确', () => {
+    const mountTurn = (currentPlayer: number) =>
+      mount(PdkBoard, {
+        props: boardProps({
+          seconds: 20,
+          view: pdkView({
+            playerCount: 4,
+            cardCounts: [3, 12, 12, 12],
+            trustees: [false, false, false, false],
+            currentPlayer,
+          }),
+          seatNames: { 1: '甲', 2: '乙', 3: '丁' },
+          balances: [null, null, null, null],
+        }),
+      });
+
+    const topTurn = mountTurn(2);
+    expect(flat(topTurn.find('.pdk__four-timer--top .turn-timer').text())).toContain('20s');
+    expect(topTurn.find('.pdk__four-timer--left .turn-timer').exists()).toBe(false);
+    expect(topTurn.find('.pdk__four-timer--right .turn-timer').exists()).toBe(false);
+
+    const leftTurn = mountTurn(3);
+    expect(leftTurn.find('.pdk__four-timer--left .turn-timer').exists()).toBe(true);
+    expect(leftTurn.find('.pdk__four-timer--top .turn-timer').exists()).toBe(false);
+    expect(leftTurn.find('.pdk__four-timer--right .turn-timer').exists()).toBe(false);
+
+    const rightTurn = mountTurn(1);
+    expect(rightTurn.find('.pdk__four-timer--right .turn-timer').exists()).toBe(true);
+    expect(rightTurn.find('.pdk__four-timer--top .turn-timer').exists()).toBe(false);
+    expect(rightTurn.find('.pdk__four-timer--left .turn-timer').exists()).toBe(false);
+
+    const myTurn = mountTurn(0);
+    expect(myTurn.findAll('.pdk__four .turn-timer')).toHaveLength(0);
+  });
+
+  it('4 人座位映射：mySeat=1 与 mySeat=null', () => {
+    const my1 = mount(PdkBoard, {
+      props: boardProps({
+        mySeat: 1,
+        view: pdkView({
+          playerCount: 4,
+          cardCounts: [11, 2, 13, 4],
+          trustees: [false, false, false, false],
+        }),
+        seatNames: { 0: '丙', 1: '我', 2: '乙', 3: '丁' },
+        balances: [null, null, null, null],
+      }),
+    });
+    expect(flat(my1.find('.pdk__four-top .pdk__seat--top .seat__name').text())).toBe('丁');
+    expect(flat(my1.find('.pdk__four-top .pdk__seat--top .seat__count-tile').text())).toBe('4');
+    expect(flat(my1.find('.pdk__four-side--left .seat__name').text())).toBe('丙');
+    expect(flat(my1.find('.pdk__four-side--left .seat__count-tile').text())).toBe('11');
+    expect(flat(my1.find('.pdk__four-side--right .seat__name').text())).toBe('乙');
+    expect(flat(my1.find('.pdk__four-side--right .seat__count-tile').text())).toBe('13');
+
+    const nullSeat = mount(PdkBoard, {
+      props: boardProps({
+        mySeat: null,
+        view: pdkView({
+          playerCount: 4,
+          cardCounts: [11, 12, 13, 14],
+          trustees: [false, false, false, false],
+        }),
+        seatNames: { 0: '甲', 1: '乙', 2: '丙', 3: '丁' },
+        balances: [null, null, null, null],
+      }),
+    });
+    expect(flat(nullSeat.find('.pdk__four-top .pdk__seat--top .seat__name').text())).toBe('丙');
+    expect(flat(nullSeat.find('.pdk__four-top .pdk__seat--top .seat__count-tile').text())).toBe('13');
+    expect(flat(nullSeat.find('.pdk__four-side--left .seat__name').text())).toBe('丁');
+    expect(flat(nullSeat.find('.pdk__four-side--left .seat__count-tile').text())).toBe('14');
+    expect(flat(nullSeat.find('.pdk__four-side--right .seat__name').text())).toBe('乙');
+    expect(flat(nullSeat.find('.pdk__four-side--right .seat__count-tile').text())).toBe('12');
+  });
+
+  it('4 人：结算揭示隐藏中央提示；等待发牌不渲染 .pdk__four', () => {
+    const revealed = mount(PdkBoard, {
+      props: boardProps({
+        settlementRevealed: true,
+        view: pdkView({
+          playerCount: 4,
+          cardCounts: [3, 12, 12, 12],
+          trustees: [false, false, false, false],
+        }),
+        seatNames: { 1: '甲', 2: '乙', 3: '丁' },
+        balances: [null, null, null, null],
+      }),
+    });
+    expect(revealed.find('.pdk__four').exists()).toBe(true);
+    expect(revealed.find('.pdk__four-center').exists()).toBe(false);
+    expect(revealed.find('.pdk__phase-overlay').exists()).toBe(false);
+
+    const waiting = mount(PdkBoard, {
+      props: boardProps({
+        waitingForDeal: true,
+        view: pdkView({
+          playerCount: 4,
+          cardCounts: [3, 12, 12, 12],
+          trustees: [false, false, false, false],
+        }),
+        seatNames: { 1: '甲', 2: '乙', 3: '丁' },
+        balances: [null, null, null, null],
+      }),
+    });
+    expect(waiting.find('.pdk__waiting').exists()).toBe(true);
+    expect(waiting.find('.pdk__four').exists()).toBe(false);
   });
 
   it('4 人跟牌：窗口 3（出牌+两次过牌）仍按目标跟牌（提示选 8，不是首出的 3）', async () => {
@@ -536,7 +749,7 @@ describe('S6.1：壳对 2/4/5 人的处置', () => {
     expect(socket.emittedOf('room.leave')).toHaveLength(0);
   });
 
-  it('收到 4 人 pdk 视图 ⇒ 正常渲染（3 个对手座 + 顶部行）', async () => {
+  it('收到 4 人 pdk 视图 ⇒ 正常渲染（紧凑环绕：3 个对手座）', async () => {
     const socket = new FakeSocket();
     startGameSession(() => socket);
     const auth = useAuthStore();
