@@ -135,12 +135,12 @@
   - 其余既有测试保持不动并通过。
 
 **Steps:**
-- [ ] **Step 0: dist 前置**：`pnpm -C packages/protocol build && pnpm -C packages/shared build`。
-- [ ] **Step 1: 写失败测试**：按上述更新 `mahjong-layout-v21.test.ts` 与 `mahjong-board.test.ts`。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board`（预期：缺 `maxDesignW/H`/`designW` 等字段、宽/高/物理 16:9/cap 独立锚点与 Board 独立锚点失败；注意仅矩阵旧实现也可能通过，红证据必须来自这些新断言）。
-- [ ] **Step 3: 最小实现** `mahjong-layout-v21.ts`（按 Interfaces/骨架；保留既有归一与全部 v21 输出字段；`MahjongBoard.vue` 只允许注释同步，零行为改动）。
-- [ ] **Step 4: 跑绿**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board mahjong-claims mahjong-river mahjong-seat-chip mahjong-hub mahjong-hand-backs mahjong-decision-tray mahjong-play-actions mahjong-seat-callout` 与 `pnpm -C apps/client run lint`（全部通过）。
-- [ ] **Step 5: Commit**：`feat(mahjong): 响应式牌桌布局（四区锚定 + 中央居中 + 1800×1100 上限）`（带 attribution）。
+- [x] **Step 0: dist 前置**：`pnpm -C packages/protocol build && pnpm -C packages/shared build`。
+- [x] **Step 1: 写失败测试**：按上述更新 `mahjong-layout-v21.test.ts` 与 `mahjong-board.test.ts`。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board`（红：14 failed / 62 passed，来自缺字段/cap/锚点/Board 独立断言；矩阵仅回归护栏）。
+- [x] **Step 3: 最小实现** `mahjong-layout-v21.ts`（按 Interfaces/骨架；保留既有归一与全部 v21 输出字段；`MahjongBoard.vue` 零行为改动）。
+- [x] **Step 4: 跑绿**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board mahjong-claims mahjong-river mahjong-seat-chip mahjong-hub mahjong-hand-backs mahjong-decision-tray mahjong-play-actions mahjong-seat-callout`（10 files / 157 tests）与 `pnpm -C apps/client run lint`（vue-tsc 通过）。
+- [x] **Step 5: Commit**：`feat(mahjong): 响应式牌桌布局（四区锚定 + 中央居中 + 1800×1100 上限）`（带 attribution）。
 
 ---
 

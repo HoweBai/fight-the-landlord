@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   mahjongTableLayoutV21,
@@ -6,10 +7,12 @@ import {
   type SeatLoadV21,
   type TableInputV21,
 } from '../src/game/mahjong-layout-v21';
+import { layoutMetrics } from '../src/composables/useLandscapeCanvas';
 
 const close = (actual: number, expected: number, tol = 0.03): void => {
   expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(tol);
 };
+const r2 = (v: number): number => Math.round(v * 100) / 100;
 const closeRect = (actual: Rect, expected: Rect, tol = 0.03): void => {
   close(actual.left, expected.left, tol);
   close(actual.top, expected.top, tol);
@@ -18,6 +21,13 @@ const closeRect = (actual: Rect, expected: Rect, tol = 0.03): void => {
 };
 const right = (r: Rect): number => r.left + r.width;
 const bottom = (r: Rect): number => r.top + r.height;
+const hit = (a: Rect, b: Rect): boolean =>
+  a.width > 0 &&
+  b.width > 0 &&
+  a.left < right(b) - 0.01 &&
+  b.left < right(a) - 0.01 &&
+  a.top < bottom(b) - 0.01 &&
+  b.top < bottom(a) - 0.01;
 
 const seat = (
   discards = 0,
@@ -141,21 +151,48 @@ const STATES: Record<string, TableInputV21> = {
     self: seat(0, [], 13),
     tingCount: 9,
   }),
+  fourteenBacks: input({
+    top: seat(0, [], 14),
+    left: seat(0, [], 14),
+    right: seat(0, [], 14),
+    self: seat(0, [], 13),
+    tingCount: 0,
+  }),
 };
 
 const CANVASES: Array<[number, number]> = [
+  // 16:9 基准/缩放/物理
   [1334, 750],
-  [1500, 750],
-  [1623, 750],
-  [1778, 750],
-  [1334, 833],
-  [1334, 1000],
-  [1334, 1334],
-  [2400, 1080],
   [2668, 1500],
+  [1280, 720],
+  [1334, 750.375],
+  [2400, 1350],
+  // 宽屏手机（设计/物理）
+  [1500, 750],
+  [1623.076923, 750],
+  [1666.666667, 750],
+  [1750, 750],
+  [1778, 750],
+  [844, 390],
+  [2400, 1080],
+  [1280, 590],
+  // 高屏/平板
+  [1334, 833],
+  [1334, 889.33],
+  [1334, 1000],
+  [1334, 1000.5],
+  [1024, 768],
+  [1500, 1000],
+  // 边界/极限/超限（cap 1800×1100）
+  [1800, 750],
+  [1334, 1100],
+  [1334, 1334],
+  [3000, 750],
+  [1334, 1600],
+  [4000, 1500],
 ];
 
-describe('mahjongTableLayoutV21：9 档 × 15 态 checks 全绿（135 例）', () => {
+describe('mahjongTableLayoutV21：25 档 × 16 态 checks 全绿（400 例）', () => {
   it('全部画布/状态 checks 为空数组', () => {
     let total = 0;
     for (const [W, H] of CANVASES) {
@@ -165,7 +202,7 @@ describe('mahjongTableLayoutV21：9 档 × 15 态 checks 全绿（135 例）', (
         total += 1;
       }
     }
-    expect(total).toBe(135);
+    expect(total).toBe(400);
   });
 });
 
@@ -357,8 +394,7 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
   });
 });
 
-describe('mahjongTableLayoutV21：缩放（全嵌套输出统一变换）', () => {
-  const r2 = (v: number): number => Math.round(v * 100) / 100;
+describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）', () => {
   const trRect = (r: Rect, ox: number, oy: number, u: number): Rect => ({
     left: r2(ox + r.left * u),
     top: r2(oy + r.top * u),
@@ -366,126 +402,142 @@ describe('mahjongTableLayoutV21：缩放（全嵌套输出统一变换）', () =
     height: r2(r.height * u),
   });
 
-  it('2400×1080：u=1.44 / offsetX=239.52；全部嵌套 rect 与尺寸按 base 变换', () => {
-    const l = mahjongTableLayoutV21(2400, 1080, STATES.mid!);
-    expect(l.u).toBe(1.44);
-    expect(l.offsetX).toBeCloseTo(239.52, 6);
-    expect(l.offsetY).toBe(0);
-    const base = mahjongTableLayoutV21(1334, 750, STATES.mid!);
-    const u = l.u;
-    const ox = l.offsetX;
-    const oy = l.offsetY;
-    const rectEq = (actual: Rect, expected: Rect, label: string) => {
-      const e = trRect(expected, ox, oy, u);
-      expect(Math.abs(actual.left - e.left), `${label}.left`).toBeLessThanOrEqual(0.03);
-      expect(Math.abs(actual.top - e.top), `${label}.top`).toBeLessThanOrEqual(0.03);
-      expect(Math.abs(actual.width - e.width), `${label}.width`).toBeLessThanOrEqual(0.03);
-      expect(Math.abs(actual.height - e.height), `${label}.height`).toBeLessThanOrEqual(0.03);
-    };
-    const numEq = (actual: number, expected: number, label: string) => {
-      expect(Math.abs(actual - expected * u), `${label}: ${actual} vs ${expected * u}`).toBeLessThanOrEqual(0.03);
-    };
+  it('2400×1080：u=1.44 / 设计画布 1666.6667×750；嵌套输出与 bar 特例', () => {
+    const u = 1.44;
+    const designW = 2400 / u;
+    const designH = 750;
+    for (const name of ['mid', 'raw21', 'overlayWorst'] as const) {
+      const st = STATES[name]!;
+      const l = mahjongTableLayoutV21(2400, 1080, st);
+      expect(l.u).toBeCloseTo(1.44, 9);
+      expect(l.offsetX).toBeCloseTo(0, 9);
+      expect(l.offsetY).toBeCloseTo(0, 9);
+      expect(l.designW).toBeCloseTo(designW, 6);
+      expect(l.designH).toBeCloseTo(designH, 6);
+      expect(l.frameW).toBeCloseTo(designW, 6);
+      expect(l.frameH).toBeCloseTo(designH, 6);
+      const base = mahjongTableLayoutV21(designW, designH, st);
+      expect(base.u).toBeCloseTo(1, 9);
+      const tol = 0.05;
+      const rectEq = (actual: Rect, expected: Rect, label: string) => {
+        const e = trRect(expected, 0, 0, u);
+        expect(Math.abs(actual.left - e.left), `${name} ${label}.left`).toBeLessThanOrEqual(tol);
+        expect(Math.abs(actual.top - e.top), `${name} ${label}.top`).toBeLessThanOrEqual(tol);
+        expect(Math.abs(actual.width - e.width), `${name} ${label}.width`).toBeLessThanOrEqual(tol);
+        expect(Math.abs(actual.height - e.height), `${name} ${label}.height`).toBeLessThanOrEqual(tol);
+      };
+      const numEq = (actual: number, expected: number, label: string) => {
+        expect(
+          Math.abs(actual - expected * u),
+          `${name} ${label}: ${actual} vs ${expected * u}`,
+        ).toBeLessThanOrEqual(tol);
+      };
 
-    for (const [key, r] of Object.entries(base.rects)) {
-      rectEq(l.rects[key]!, r, `rects.${key}`);
-    }
-    for (const key of ['top', 'own', 'left', 'right'] as const) {
-      const b = base.rivers[key];
-      const a = l.rivers[key];
-      rectEq(a.rect, b.rect, `rivers.${key}.rect`);
-      numEq(a.tileW, b.tileW, `rivers.${key}.tileW`);
-      numEq(a.tileH, b.tileH, `rivers.${key}.tileH`);
-      numEq(a.gap, b.gap, `rivers.${key}.gap`);
-      if (b.badgeRect) {
-        expect(a.badgeRect, `rivers.${key}.badgeRect`).not.toBeNull();
-        rectEq(a.badgeRect!, b.badgeRect, `rivers.${key}.badgeRect`);
+      for (const [key, r] of Object.entries(base.rects)) {
+        if (key === 'bar') continue;
+        rectEq(l.rects[key]!, r, `rects.${key}`);
       }
+      expect(l.rects.bar).toEqual({ left: 0, top: 0, width: 2400, height: r2(64 * u) });
+      for (const key of ['top', 'own', 'left', 'right'] as const) {
+        const b = base.rivers[key];
+        const a = l.rivers[key];
+        rectEq(a.rect, b.rect, `rivers.${key}.rect`);
+        numEq(a.tileW, b.tileW, `rivers.${key}.tileW`);
+        numEq(a.tileH, b.tileH, `rivers.${key}.tileH`);
+        numEq(a.gap, b.gap, `rivers.${key}.gap`);
+        if (b.badgeRect) {
+          expect(a.badgeRect, `rivers.${key}.badgeRect`).not.toBeNull();
+          rectEq(a.badgeRect!, b.badgeRect, `rivers.${key}.badgeRect`);
+        }
+      }
+      {
+        const b = base.backs.top;
+        const a = l.backs.top;
+        rectEq(a.rect, b.rect, 'backs.top.rect');
+        numEq(a.tileW, b.tileW, 'backs.top.tileW');
+        numEq(a.tileH, b.tileH, 'backs.top.tileH');
+        numEq(a.gap, b.gap, 'backs.top.gap');
+      }
+      for (const key of ['left', 'right'] as const) {
+        const b = base.backs[key];
+        const a = l.backs[key];
+        rectEq(a.rect, b.rect, `backs.${key}.rect`);
+        numEq(a.tileW, b.tileW, `backs.${key}.tileW`);
+        numEq(a.tileH, b.tileH, `backs.${key}.tileH`);
+        numEq(a.pitch, b.pitch, `backs.${key}.pitch`);
+      }
+      for (const key of ['self', 'top', 'left', 'right'] as const) {
+        const b = base.melds[key];
+        const a = l.melds[key];
+        rectEq(a.rect, b.rect, `melds.${key}.rect`);
+        numEq(a.tileW, b.tileW, `melds.${key}.tileW`);
+        numEq(a.tileH, b.tileH, `melds.${key}.tileH`);
+        numEq(a.overlap, b.overlap, `melds.${key}.overlap`);
+        numEq(a.groupGap, b.groupGap, `melds.${key}.groupGap`);
+      }
+      rectEq(l.hand.rect, base.hand.rect, 'hand.rect');
+      numEq(l.hand.tileW, base.hand.tileW, 'hand.tileW');
+      numEq(l.hand.tileH, base.hand.tileH, 'hand.tileH');
+      numEq(l.hand.gap, base.hand.gap, 'hand.gap');
+      numEq(l.hand.drawnGap, base.hand.drawnGap, 'hand.drawnGap');
+      numEq(l.hand.meldGap, base.hand.meldGap, 'hand.meldGap');
+      numEq(l.hand.lift, base.hand.lift, 'hand.lift');
+      rectEq(l.ting.rect, base.ting.rect, 'ting.rect');
+      rectEq(l.ting.band, base.ting.band, 'ting.band');
+      numEq(l.ting.tileW, base.ting.tileW, 'ting.tileW');
+      numEq(l.ting.tileH, base.ting.tileH, 'ting.tileH');
+      numEq(l.ting.bandTop, base.ting.bandTop, 'ting.bandTop');
+      numEq(l.ting.bandBottom, base.ting.bandBottom, 'ting.bandBottom');
+      for (const key of ['top', 'left', 'right', 'self'] as const) {
+        rectEq(l.seatPlates[key], base.seatPlates[key], `seatPlates.${key}`);
+        rectEq(l.cornerBadges[key].lack, base.cornerBadges[key].lack, `cornerBadges.${key}.lack`);
+        rectEq(l.cornerBadges[key].status, base.cornerBadges[key].status, `cornerBadges.${key}.status`);
+        rectEq(l.callouts[key], base.callouts[key], `callouts.${key}`);
+        close(l.bannerAnchors[key].x, base.bannerAnchors[key].x * u, tol);
+        close(l.bannerAnchors[key].y, base.bannerAnchors[key].y * u, tol);
+      }
+      rectEq(l.prompt, base.prompt, 'prompt');
+      rectEq(l.discard, base.discard, 'discard');
+      rectEq(l.playSlots.first, base.playSlots.first, 'playSlots.first');
+      rectEq(l.playSlots.second, base.playSlots.second, 'playSlots.second');
+      rectEq(l.hub.rect, base.hub.rect, 'hub.rect');
+      expect(l.hub.left).toBe(l.hub.rect.left);
+      expect(l.hub.top).toBe(l.hub.rect.top);
+      numEq(l.hub.cx, base.hub.cx, 'hub.cx');
+      numEq(l.hub.cy, base.hub.cy, 'hub.cy');
+      numEq(l.hub.r, base.hub.r, 'hub.r');
+      // prompt 缩放后仍只覆盖自家河
+      expect(hit(l.prompt, l.hub.rect)).toBe(false);
+      expect(hit(l.prompt, l.ting.rect)).toBe(false);
+      expect(hit(l.prompt, l.hand.rect)).toBe(false);
+      expect(hit(l.prompt, l.rivers.left.rect)).toBe(false);
+      expect(hit(l.prompt, l.rivers.right.rect)).toBe(false);
+      expect(l.prompt.top).toBeLessThan(l.rivers.own.rect.top);
+      close(bottom(l.prompt), bottom(l.rivers.own.rect), tol);
     }
-    {
-      const b = base.backs.top;
-      const a = l.backs.top;
-      rectEq(a.rect, b.rect, 'backs.top.rect');
-      numEq(a.tileW, b.tileW, 'backs.top.tileW');
-      numEq(a.tileH, b.tileH, 'backs.top.tileH');
-      numEq(a.gap, b.gap, 'backs.top.gap');
-    }
-    for (const key of ['left', 'right'] as const) {
-      const b = base.backs[key];
-      const a = l.backs[key];
-      rectEq(a.rect, b.rect, `backs.${key}.rect`);
-      numEq(a.tileW, b.tileW, `backs.${key}.tileW`);
-      numEq(a.tileH, b.tileH, `backs.${key}.tileH`);
-      numEq(a.pitch, b.pitch, `backs.${key}.pitch`);
-    }
-    for (const key of ['self', 'top', 'left', 'right'] as const) {
-      const b = base.melds[key];
-      const a = l.melds[key];
-      rectEq(a.rect, b.rect, `melds.${key}.rect`);
-      numEq(a.tileW, b.tileW, `melds.${key}.tileW`);
-      numEq(a.tileH, b.tileH, `melds.${key}.tileH`);
-      numEq(a.overlap, b.overlap, `melds.${key}.overlap`);
-      numEq(a.groupGap, b.groupGap, `melds.${key}.groupGap`);
-    }
-    rectEq(l.hand.rect, base.hand.rect, 'hand.rect');
-    numEq(l.hand.tileW, base.hand.tileW, 'hand.tileW');
-    numEq(l.hand.tileH, base.hand.tileH, 'hand.tileH');
-    numEq(l.hand.gap, base.hand.gap, 'hand.gap');
-    numEq(l.hand.drawnGap, base.hand.drawnGap, 'hand.drawnGap');
-    numEq(l.hand.meldGap, base.hand.meldGap, 'hand.meldGap');
-    numEq(l.hand.lift, base.hand.lift, 'hand.lift');
-    rectEq(l.ting.rect, base.ting.rect, 'ting.rect');
-    rectEq(l.ting.band, base.ting.band, 'ting.band');
-    numEq(l.ting.tileW, base.ting.tileW, 'ting.tileW');
-    numEq(l.ting.tileH, base.ting.tileH, 'ting.tileH');
-    numEq(l.ting.bandTop, base.ting.bandTop, 'ting.bandTop');
-    numEq(l.ting.bandBottom, base.ting.bandBottom, 'ting.bandBottom');
-    for (const key of ['top', 'left', 'right', 'self'] as const) {
-      rectEq(l.seatPlates[key], base.seatPlates[key], `seatPlates.${key}`);
-      rectEq(l.cornerBadges[key].lack, base.cornerBadges[key].lack, `cornerBadges.${key}.lack`);
-      rectEq(l.cornerBadges[key].status, base.cornerBadges[key].status, `cornerBadges.${key}.status`);
-      rectEq(l.callouts[key], base.callouts[key], `callouts.${key}`);
-      close(l.bannerAnchors[key].x, ox + base.bannerAnchors[key].x * u);
-      close(l.bannerAnchors[key].y, oy + base.bannerAnchors[key].y * u);
-    }
-    rectEq(l.prompt, base.prompt, 'prompt');
-    rectEq(l.discard, base.discard, 'discard');
-    rectEq(l.playSlots.first, base.playSlots.first, 'playSlots.first');
-    rectEq(l.playSlots.second, base.playSlots.second, 'playSlots.second');
-    rectEq(l.hub.rect, base.hub.rect, 'hub.rect');
-    close(l.hub.left, ox + base.hub.left * u);
-    close(l.hub.top, oy + base.hub.top * u);
-    close(l.hub.width, base.hub.width * u);
-    close(l.hub.height, base.hub.height * u);
-    close(l.hub.cx, ox + base.hub.cx * u);
-    close(l.hub.cy, oy + base.hub.cy * u);
-    close(l.hub.r, base.hub.r * u);
 
-    // 抽查关键缩放值
-    close(l.rivers.own.rect.left, 919.43);
-    close(l.backs.left.pitch, 22 * 1.44);
-    close(l.prompt.left, 796.8);
-    close(l.prompt.top, 653.76);
-    close(l.prompt.width, 806.4);
-    close(l.prompt.height, 175.68);
-    close(l.ting.tileW, 30 * 1.44);
-    // prompt 缩放后仍只覆盖自家河（不碰 hub/ting/hand/侧河）
-    const hit = (a: Rect, b: Rect) =>
-      a.left < right(b) - 0.01 &&
-      b.left < right(a) - 0.01 &&
-      a.top < bottom(b) - 0.01 &&
-      b.top < bottom(a) - 0.01;
-    expect(hit(l.prompt, l.hub.rect)).toBe(false);
-    expect(hit(l.prompt, l.ting.rect)).toBe(false);
-    expect(hit(l.prompt, l.hand.rect)).toBe(false);
-    expect(hit(l.prompt, l.rivers.left.rect)).toBe(false);
-    expect(hit(l.prompt, l.rivers.right.rect)).toBe(false);
-    expect(l.prompt.top).toBeLessThan(l.rivers.own.rect.top);
-    close(bottom(l.prompt), bottom(l.rivers.own.rect));
+    const l = mahjongTableLayoutV21(2400, 1080, STATES.raw21!);
+    expect(l.rivers.own.badgeRect).not.toBeNull();
+    close(l.rects.leftPlate!.left, 12 * u, 0.05);
+    close(right(l.rects.rightPlate!), 2400 - 12 * u, 0.05);
+    close(l.seatPlates.self.left, 12 * u, 0.05);
+    close(l.backs.left.rect.left, 180 * u, 0.05);
+    close(right(l.backs.right.rect), 2400 - 180 * u, 0.05);
+    close(l.hub.cx, 1200, 0.05);
+    close(right(l.discard), 2400 - 12 * u, 0.05);
+    close(l.rects.rightPlate!.left, (designW - 136) * u, 0.05);
+    close(l.backs.left.pitch, 22 * u, 0.05);
+    close(l.rivers.own.rect.left, 919.43, 0.05);
+    close(l.melds.left.tileW, 56 * 0.65 * u, 0.05);
   });
 
-  it('2668×1500：u=2 / offset 0；2668×1500 的嵌套输出全等比', () => {
+  it('2668×1500：u=2 / offset 0 / v21 逐值×2 + raw 字段', () => {
     const l = mahjongTableLayoutV21(2668, 1500, STATES.normal!);
     expect(l.u).toBe(2);
+    expect(l.designW).toBeCloseTo(1334, 6);
+    expect(l.designH).toBeCloseTo(750, 6);
+    expect(l.frameW).toBeCloseTo(1334, 6);
+    expect(l.frameH).toBeCloseTo(750, 6);
     expect(l.offsetX).toBe(0);
     expect(l.offsetY).toBe(0);
     close(l.hand.rect.left, 378.14);
@@ -498,6 +550,285 @@ describe('mahjongTableLayoutV21：缩放（全嵌套输出统一变换）', () =
   });
 });
 
+describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:9 / cap / 安全区）', () => {
+  it('宽屏：左右扇区贴安全边、居中组居中、尺寸 token 不变', () => {
+    const m = layoutMetrics(844, 390);
+    const cases: Array<[number, number]> = [
+      [m.width, m.height],
+      [1666.6666667, 750],
+      [1750, 750],
+    ];
+    for (const [W, H] of cases) {
+      const l = mahjongTableLayoutV21(W, H, STATES.mid!);
+      const tol = 0.01;
+      expect(l.u).toBeCloseTo(1, 9);
+      expect(l.designW).toBeCloseTo(W, 6);
+      expect(l.designH).toBeCloseTo(H, 6);
+      expect(l.frameW).toBeCloseTo(W, 6);
+      expect(l.frameH).toBeCloseTo(H, 6);
+      expect(l.offsetX).toBeCloseTo(0, 9);
+      expect(l.offsetY).toBeCloseTo(0, 9);
+      // 尺寸 token 不变
+      expect(l.hand.tileW).toBeCloseTo(108 * (75 / 113), 2);
+      expect(l.hand.tileH).toBe(108);
+      expect(l.seatPlates.left.width).toBeCloseTo(124, 2);
+      expect(l.seatPlates.left.height).toBeCloseTo(48, 2);
+      expect(l.hub.width).toBeCloseTo(160, 2);
+      expect(l.hub.height).toBeCloseTo(160, 2);
+      expect(l.rivers.own.tileW).toBeCloseTo(37.168, 2);
+      expect(l.rivers.left.tileW).toBeCloseTo(56, 2);
+      expect(l.backs.left.tileW).toBeCloseTo(45.714 * (75 / 113), 2);
+      expect(l.melds.left.tileW).toBeCloseTo(56 * 0.65, 2);
+      // 左贴边
+      close(l.seatPlates.left.left, 12, tol);
+      close(l.seatPlates.self.left, 12, tol);
+      close(l.callouts.left.left, 16, tol);
+      close(l.callouts.self.left, 16, tol);
+      close(l.backs.left.rect.left, 180, tol);
+      close(l.melds.left.rect.left, 214.34, tol);
+      // 右贴边
+      close(right(l.seatPlates.right), W - 12, tol);
+      close(right(l.callouts.right), W - 20, tol);
+      close(right(l.callouts.top), W - 20, tol);
+      close(right(l.seatPlates.top), W - 12, tol);
+      close(l.seatPlates.top.left, W - 136, tol);
+      close(right(l.backs.right.rect), W - 180, tol);
+      close(right(l.melds.right.rect), W - 214.34, tol);
+      close(l.discard.left, W - 108, tol);
+      close(right(l.discard), W - 12, tol);
+      close(l.playSlots.first.left, W - 108, tol);
+      close(l.playSlots.second.left, W - 108, tol);
+      // 居中组
+      close(l.hub.cx, W / 2, tol);
+      close(l.hub.rect.left + l.hub.width / 2, W / 2, tol);
+      close(l.rivers.top.rect.left + l.rivers.top.rect.width / 2, W / 2, tol);
+      close(l.rivers.own.rect.left + l.rivers.own.rect.width / 2, W / 2, tol);
+      close(l.prompt.left + l.prompt.width / 2, W / 2, tol);
+      close(l.ting.rect.left + l.ting.rect.width / 2, W / 2, tol);
+      const selfGroupLeft = Math.min(l.melds.self.rect.left, l.hand.rect.left);
+      const selfGroupRight = Math.max(right(l.melds.self.rect), right(l.hand.rect));
+      close((selfGroupLeft + selfGroupRight) / 2, W / 2, tol);
+      const topLeft = Math.min(
+        l.backs.top.rect.left,
+        l.melds.top.rect.width > 0 ? l.melds.top.rect.left : l.backs.top.rect.left,
+      );
+      const topRight = Math.max(
+        right(l.backs.top.rect),
+        l.melds.top.rect.width > 0 ? right(l.melds.top.rect) : right(l.backs.top.rect),
+      );
+      close((topLeft + topRight) / 2, W / 2, tol);
+      // 环尺寸/相互间距不变
+      close(l.rivers.own.rect.top - l.rivers.top.rect.top, 332, tol);
+      close(l.hub.rect.top - bottom(l.rivers.top.rect), 29, tol);
+      close(l.rivers.own.rect.top - bottom(l.hub.rect), 29, tol);
+      close(l.hub.rect.left - right(l.rivers.left.rect), 12, tol);
+      close(l.rivers.right.rect.left - right(l.hub.rect), 12, tol);
+      // 垂直仍为 16:9 基线（H=750）
+      close(l.hand.rect.top, 630, tol);
+      close(l.seatPlates.left.top, 260, tol);
+      close(l.hub.cy, 353, tol);
+    }
+  });
+
+  it('高屏：顶部贴顶、底部贴底、侧区随 dy、环居中、牌河不跳动', () => {
+    for (const H of [1000.5, 889.33]) {
+      const W = 1334;
+      const dy = (H - 750) / 2;
+      const cy = 353 + dy;
+      const tol = 0.01;
+      const l = mahjongTableLayoutV21(W, H, STATES.mid!);
+      expect(l.u).toBeCloseTo(1, 9);
+      close(l.designW, 1334, tol);
+      close(l.designH, H, tol);
+      close(l.offsetX, 0, tol);
+      close(l.offsetY, 0, tol);
+      // 顶部
+      close(l.backs.top.rect.top, 70, tol);
+      close(l.melds.top.rect.top, 70, tol);
+      close(l.seatPlates.top.top, 76, tol);
+      close(l.callouts.top.top, 132, tol);
+      // 底部
+      close(l.hand.rect.top, H - 120, tol);
+      close(bottom(l.hand.rect), H - 12, tol);
+      close(bottom(l.melds.self.rect), bottom(l.hand.rect), tol);
+      close(l.ting.bandTop, H - 170, tol);
+      close(l.ting.bandBottom, H - 125, tol);
+      close(l.ting.band.top, H - 170, tol);
+      close(l.ting.band.left, W / 2 - 160, tol);
+      close(l.ting.band.width, 320, tol);
+      close(l.ting.band.height, 45, tol);
+      close(l.seatPlates.self.top, H - 182, tol);
+      close(l.callouts.self.top, H - 282, tol);
+      close(l.discard.top, H - 92, tol);
+      close(l.playSlots.first.top, H - 164, tol);
+      close(l.playSlots.second.top, H - 236, tol);
+      close(right(l.discard), W - 12, tol);
+      // 中央环
+      close(l.hub.cy, cy, tol);
+      close(l.hub.rect.top + l.hub.height / 2, cy, tol);
+      close(l.rivers.top.rect.top, cy - 223, tol);
+      close(l.rivers.own.rect.top, cy + 109, tol);
+      close(l.rivers.left.rect.top, cy - 96.92, tol);
+      close(l.rivers.right.rect.top, cy - 96.92, tol);
+      close(l.rivers.own.rect.top - l.rivers.top.rect.top, 332, tol);
+      close(l.prompt.top, cy + 101, tol);
+      close(bottom(l.prompt), cy + 223, tol);
+      close(l.prompt.left, W / 2 - 280, tol);
+      close(l.hub.rect.left + l.hub.width / 2, W / 2, tol);
+      // 左右扇区随中线
+      close(l.seatPlates.left.top, 260 + dy, tol);
+      close(l.seatPlates.right.top, 260 + dy, tol);
+      close(l.backs.left.rect.top, 128 + dy, tol);
+      close(l.backs.right.rect.top, 128 + dy, tol);
+      close(l.melds.left.rect.top, 128 + dy, tol);
+      close(l.melds.right.rect.top, 128 + dy, tol);
+      close(l.callouts.left.top, 160 + dy, tol);
+      close(l.callouts.right.top, 316 + dy, tol);
+      close(l.backs.left.pitch, 22, tol);
+      close(l.backs.right.pitch, 22, tol);
+      // group 居中（含副露）
+      const selfGroupLeft = Math.min(l.melds.self.rect.left, l.hand.rect.left);
+      const selfGroupRight = Math.max(right(l.melds.self.rect), right(l.hand.rect));
+      close((selfGroupLeft + selfGroupRight) / 2, W / 2, tol);
+      // 牌河不随听牌/副露/张数抖动
+      const plain = mahjongTableLayoutV21(W, H, STATES.normal!);
+      close(l.rivers.own.rect.top, plain.rivers.own.rect.top, tol);
+      close(l.rivers.top.rect.top, plain.rivers.top.rect.top, tol);
+      expect(hit(l.prompt, l.hub.rect)).toBe(false);
+      expect(hit(l.prompt, l.ting.rect)).toBe(false);
+      expect(hit(l.prompt, l.hand.rect)).toBe(false);
+    }
+  });
+
+  it('物理 16:9：layoutMetrics(1280,720) 设计画布 1334×750.375 专项', () => {
+    const m = layoutMetrics(1280, 720);
+    expect(m.width).toBeCloseTo(1334, 6);
+    expect(m.height).toBeCloseTo(750.375, 6);
+    const dl = mahjongTableLayoutV21(m.width, m.height, STATES.normal!);
+    expect(dl.u).toBe(1);
+    expect(dl.designW).toBeCloseTo(1334, 6);
+    expect(dl.designH).toBeCloseTo(750.375, 6);
+    expect(dl.checks).toEqual([]);
+    close(dl.hub.cy, 353.1875, 0.01);
+    close(dl.hand.rect.top, 630.375, 0.01);
+    close(dl.rects.topBacks!.top, 70, 0.01);
+    close(dl.rects.topPlate!.top, 76, 0.01);
+    close(dl.discard.top, 658.375, 0.01);
+    // 合成物理分辨率与设计画布×scale 在容差内一致
+    const phys = mahjongTableLayoutV21(1280, 720, STATES.normal!);
+    const s = m.scale;
+    expect(phys.u).toBeCloseTo(s, 9);
+    expect(phys.designW).toBeCloseTo(1334, 6);
+    expect(phys.designH).toBeCloseTo(750.375, 6);
+    expect(phys.checks).toEqual([]);
+    for (const [label, a, b] of [
+      ['topBacks.top', phys.rects.topBacks!.top, dl.rects.topBacks!.top * s],
+      ['topPlate.top', phys.rects.topPlate!.top, dl.rects.topPlate!.top * s],
+      ['hand.top', phys.hand.rect.top, dl.hand.rect.top * s],
+      ['hand.left', phys.hand.rect.left, dl.hand.rect.left * s],
+      ['hub.cy', phys.hub.cy, dl.hub.cy * s],
+      ['discard.top', phys.discard.top, dl.discard.top * s],
+      ['ownRiver.top', phys.rivers.own.rect.top, dl.rivers.own.rect.top * s],
+    ] as Array<[string, number, number]>) {
+      expect(Math.abs(a - b), `${label}: ${a} vs ${b}`).toBeLessThanOrEqual(0.05);
+    }
+    // 与旧 v21 居中模型相比，顶/底锚点偏差 ≤0.5 物理 px
+    const oldOffsetY = (720 - 750 * s) / 2;
+    const oldTop = oldOffsetY + 70 * s;
+    const oldHandTop = oldOffsetY + 630 * s;
+    expect(Math.abs(phys.rects.topBacks!.top - oldTop)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(phys.hand.rect.top - oldHandTop)).toBeLessThanOrEqual(0.5);
+  });
+
+  it('cap：1800×1100 上限、对称居中、bar 全宽、2D 陷阱', () => {
+    {
+      const l = mahjongTableLayoutV21(3000, 750, STATES.mid!);
+      expect(l.u).toBe(1);
+      expect(l.designW).toBeCloseTo(3000, 6);
+      expect(l.designH).toBeCloseTo(750, 6);
+      expect(l.frameW).toBeCloseTo(1800, 6);
+      expect(l.frameH).toBeCloseTo(750, 6);
+      expect(l.offsetX).toBeCloseTo(600, 6);
+      expect(l.offsetY).toBeCloseTo(0, 6);
+      close(l.seatPlates.left.left, 612, 0.01);
+      close(right(l.seatPlates.right), 2388, 0.01);
+      close(l.hub.cx, 1500, 0.01);
+      close(l.prompt.left + l.prompt.width / 2, 1500, 0.01);
+      expect(l.rects.bar).toEqual({ left: 0, top: 0, width: 3000, height: 64 });
+    }
+    {
+      const l = mahjongTableLayoutV21(1334, 1334, STATES.mid!);
+      expect(l.u).toBe(1);
+      expect(l.frameW).toBeCloseTo(1334, 6);
+      expect(l.frameH).toBeCloseTo(1100, 6);
+      expect(l.offsetX).toBeCloseTo(0, 6);
+      expect(l.offsetY).toBeCloseTo(117, 6);
+      close(l.rects.topBacks!.top, 187, 0.01);
+      close(bottom(l.hand.rect), 1205, 0.01);
+      close(l.hub.cy, 645, 0.01);
+      close(l.hub.rect.top, 565, 0.01);
+      expect(l.rects.bar).toEqual({ left: 0, top: 0, width: 1334, height: 64 });
+    }
+    {
+      const l = mahjongTableLayoutV21(1334, 1600, STATES.normal!);
+      expect(l.offsetY).toBeCloseTo(250, 6);
+      close(l.rects.topBacks!.top, 320, 0.01);
+      close(l.hand.rect.top, 1230, 0.01);
+      close(bottom(l.hand.rect), 1338, 0.01);
+    }
+    {
+      const l = mahjongTableLayoutV21(4000, 1500, STATES.normal!);
+      expect(l.u).toBe(2);
+      expect(l.designW).toBeCloseTo(2000, 6);
+      expect(l.designH).toBeCloseTo(750, 6);
+      expect(l.frameW).toBeCloseTo(1800, 6);
+      expect(l.frameH).toBeCloseTo(750, 6);
+      expect(l.offsetX).toBeCloseTo(200, 6);
+      expect(l.offsetY).toBeCloseTo(0, 6);
+      close(l.seatPlates.left.left, 224, 0.01);
+      close(right(l.seatPlates.right), 3776, 0.01);
+      close(l.hub.cx, 2000, 0.01);
+      expect(l.rects.bar).toEqual({ left: 0, top: 0, width: 4000, height: 128 });
+    }
+    for (const [W, H] of [[1800, 750], [1334, 1100]] as Array<[number, number]>) {
+      const l = mahjongTableLayoutV21(W, H, STATES.normal!);
+      expect(l.u).toBe(1);
+      expect(l.frameW).toBeCloseTo(Math.min(W, 1800), 6);
+      expect(l.frameH).toBeCloseTo(Math.min(H, 1100), 6);
+      expect(l.offsetX).toBeCloseTo(0, 6);
+      expect(l.offsetY).toBeCloseTo(0, 6);
+      expect(l.checks).toEqual([]);
+    }
+    {
+      const l = mahjongTableLayoutV21(1800, 1100, STATES.normal!);
+      expect(l.u).toBeCloseTo(1800 / 1334, 6);
+      expect(l.designW).toBeCloseTo(1334, 6);
+      expect(l.designH).toBeCloseTo(815.222222, 4);
+      expect(l.frameW).toBeCloseTo(1334, 6);
+      expect(l.frameH).toBeCloseTo(815.222222, 4);
+      expect(l.checks).toEqual([]);
+    }
+  });
+
+  it('安全区：layoutMetrics(844,390,{left:47}) 设计画布口径（不重复吃 inset）', () => {
+    const m = layoutMetrics(844, 390, { left: 47 });
+    expect(m.width).toBeCloseTo(1532.692308, 4);
+    expect(m.height).toBeCloseTo(750, 6);
+    const l = mahjongTableLayoutV21(m.width, m.height, STATES.mid!);
+    expect(l.u).toBeCloseTo(1, 9);
+    expect(l.designW).toBeCloseTo(m.width, 4);
+    expect(l.designH).toBeCloseTo(m.height, 6);
+    expect(l.offsetX).toBeCloseTo(0, 6);
+    expect(l.offsetY).toBeCloseTo(0, 6);
+    expect(l.checks).toEqual([]);
+    close(l.seatPlates.left.left, 12, 0.01);
+    close(right(l.seatPlates.right), r2(m.width - 12), 0.01);
+    close(l.hub.cx, m.width / 2, 0.01);
+    close(l.backs.left.rect.left, 180, 0.01);
+    close(right(l.backs.right.rect), r2(m.width - 180), 0.01);
+  });
+});
+
 describe('mahjongTableLayoutV21：防御与输入归一', () => {
   it('非法 W/H 回退 base；不修改入参', () => {
     const st = input({ top: seat(5, [3, 4], 7, { drawnSlot: true }) });
@@ -506,8 +837,10 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       [NaN, 750],
       [0, 750],
       [-10, 750],
+      [Infinity, 750],
       [1334, NaN],
       [1334, 0],
+      [1334, Infinity],
     ] as Array<[number, number]>) {
       const l = mahjongTableLayoutV21(W, H, st);
       expect(l.u).toBe(1);
@@ -560,7 +893,68 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     }
   });
 
-  it('主 token 表与原型一致（关键值）', () => {
+  it('宽/高画布上的 NaN 归一与 1×1/浮点护栏/bar 分数高度/字段形状', () => {
+    for (const [W, H] of [
+      [1666.6666667, 750],
+      [1334, 1000.5],
+    ] as Array<[number, number]>) {
+      const nanSeat = mahjongTableLayoutV21(W, H, {
+        top: { discards: 0, meldSizes: [3], handCount: Number.NaN, drawnSlot: false },
+        left: seat(0, [], 13),
+        right: seat(0, [], 13),
+        self: { discards: 0, meldSizes: [4, 4], handCount: Number.NaN, drawnSlot: false },
+        tingCount: Number.NaN,
+      });
+      expect(nanSeat.backs.top.count).toBe(10);
+      expect(nanSeat.hand.count).toBe(7);
+      expect(nanSeat.ting.cols).toBe(0);
+      expect(nanSeat.checks).toEqual([]);
+    }
+    const tiny = mahjongTableLayoutV21(1, 1, STATES.normal!);
+    expect(tiny.checks).toEqual([]);
+    for (const v of [
+      tiny.u,
+      tiny.designW,
+      tiny.designH,
+      tiny.rects.hand!.left,
+      tiny.hand.rect.width,
+      tiny.hub.cx,
+    ]) {
+      expect(Number.isFinite(v)).toBe(true);
+    }
+    const eps = mahjongTableLayoutV21(1334.0000000000002, 750.0000000000001, STATES.normal!);
+    expect(eps.u).toBe(1);
+    expect(eps.designW).toBeGreaterThanOrEqual(1334);
+    expect(eps.designH).toBeGreaterThanOrEqual(750);
+    expect(eps.checks).toEqual([]);
+    close(mahjongTableLayoutV21(844, 390, STATES.normal!).rects.bar!.height, 33.28, 0.01);
+    close(mahjongTableLayoutV21(1280, 720, STATES.normal!).rects.bar!.height, 61.41, 0.01);
+    const l = mahjongTableLayoutV21(1334, 750, STATES.normal!);
+    for (const forbidden of ['key', 's', 'W', 'H']) {
+      expect(Object.keys(l)).not.toContain(forbidden);
+    }
+    expect(l.designW).toBeCloseTo(1334, 6);
+    expect(l.designH).toBeCloseTo(750, 6);
+    expect(l.frameW).toBeCloseTo(1334, 6);
+    expect(l.frameH).toBeCloseTo(750, 6);
+  });
+
+  it('源码包含响应式锚点 check 文案（防止只保留旧 checks）', () => {
+    const code = readFileSync('src/game/mahjong-layout-v21.ts', 'utf8');
+    for (const needle of [
+      'leftPlate 未贴左',
+      'rightPlate 未随中线弹性',
+      'leftMelds 未随中线弹性',
+      'playSlots 未随 discard 上移',
+      'bannerAnchors.${side} 非 callout 中心',
+      'ting.band 位置/尺寸异常',
+      'bar 输出非全宽/64u',
+    ]) {
+      expect(code, needle).toContain(needle);
+    }
+  });
+
+  it('主 token 表与原型一致（关键值 + 响应式上限）', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateW).toBe(124);
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateH).toBe(48);
     expect(MAHJONG_TABLE_TOKENS_V21.handH).toBe(108);
@@ -571,5 +965,7 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.visibleCap).toBe(19);
     expect(MAHJONG_TABLE_TOKENS_V21.badgeW).toBe(36);
     expect(MAHJONG_TABLE_TOKENS_V21.badgeH).toBe(18);
+    expect(MAHJONG_TABLE_TOKENS_V21.maxDesignW).toBe(1800);
+    expect(MAHJONG_TABLE_TOKENS_V21.maxDesignH).toBe(1100);
   });
 });

@@ -1,11 +1,15 @@
 /**
- * 川麻红金牌桌布局 v21（纯函数，零依赖）。
+ * 川麻红金牌桌布局 v21（纯函数，零依赖）—— 响应式牌桌演进。
  *
- * 几何逐条移植自已获用户确认的原型
- * `docs/superpowers/specs/2026-12-14-mahjong-table-v21-geometry.mjs`（135 例设计自检）。
- * 固定 1334×750 base 构图；运行时按 `u = min(W/1334, H/750)` 居中缩放，且**全部嵌套
- * 输出**（rivers/backs/melds/hand/ting/prompt/discard/playSlots/callouts/badges/anchors）
- * 都在同一缩放层变换 —— 原型 layout() 只缩放了顶层对象，生产实现补齐这一点。
+ * 几何设计真源：
+ *  - v21 基准：`docs/superpowers/specs/2026-12-14-mahjong-table-v21-design.md`（四区扇区/固定河环）
+ *  - 响应式：`docs/superpowers/specs/2026-12-15-mahjong-table-responsive-design.md`
+ *    （四区锚定 + 中央居中；设计画布上限 1800×1100；原型 400 例自检）
+ *
+ * 输入画布 W×H：`u = min(W/1334, H/750)`；设计画布 Wd=W/u、Hd=H/u（至少一边为基准）；
+ * 超过上限的维度按 1800/1100 封顶并在设计画布内对称居中（rects.bar 例外：页面层全宽恒
+ * `(0,0,W,64u)`）。除 bar 外全部嵌套输出按 `(offset + design) * u` 变换；恰 1334:750
+ * 比例 16:9 逐值保持 v21 现状。
  *
  * 输入契约为**实际渲染张数**（handCount 由 Board 从 view.hand.length / revealedHands 等给出，
  * drawnSlot 独立布尔），不再用 `14 - 3m` 公式反推；仅在 handCount 非法/缺失时回退
@@ -129,6 +133,10 @@ export interface TableLayoutV21 {
   u: number;
   offsetX: number;
   offsetY: number;
+  designW: number;
+  designH: number;
+  frameW: number;
+  frameH: number;
   rects: Record<string, Rect>;
   hub: HubLayoutV21;
   rivers: {
@@ -234,6 +242,8 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   badgeOverhangBottom: 4,
   displayCap: 20,
   visibleCap: 19,
+  maxDesignW: 1800,
+  maxDesignH: 1100,
 } as const;
 
 const T = MAHJONG_TABLE_TOKENS_V21;
@@ -321,6 +331,7 @@ const right = (r: Rect): number => r.left + r.width;
 const bottom = (r: Rect): number => r.top + r.height;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const round2 = (v: number): number => Math.round(v * 100) / 100;
+const near = (a: number, b: number, eps = 0.02): boolean => Math.abs(a - b) <= eps;
 const inside = (r: Rect, W: number, H: number): boolean =>
   r.left >= -0.01 && r.top >= -0.01 && right(r) <= W + 0.01 && bottom(r) <= H + 0.01;
 const hit = (a: Rect, b: Rect): boolean =>
@@ -417,9 +428,9 @@ function riverBox(args: {
   };
 }
 
-function layoutBase(input: NormalizedInput): BaseLayout {
-  const W = BASE_W;
-  const H = BASE_H;
+function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout {
+  const W = FW;
+  const H = FH;
   const gapT = T.tileGap;
   const outer = T.outer;
   const bar = T.bar;
@@ -432,20 +443,19 @@ function layoutBase(input: NormalizedInput): BaseLayout {
   const tingCount = input.tingCount;
   const checks: string[] = [];
 
-  // —— 底部栈 ——
-  const handTop = H - outer - T.handH; // 630
-  const handBottom = handTop + T.handH; // 738
-  const bandTop = handTop - T.tingPadBelow - T.tingH; // 580
-  const bandBottom = bandTop + T.tingH; // 625
-  const ownRiverBottom = bandTop - T.tingPadAbove; // 576
+  // —— 纵向弹性参数（frame 坐标）——
+  const dy = (FH - BASE_H) / 2;
+  const handTop = FH - outer - T.handH; // 630+δ
+  const handBottom = handTop + T.handH; // 738+δ = FH-12
+  const bandTop = handTop - T.tingPadBelow - T.tingH; // 580+δ = FH-170
+  const bandBottom = bandTop + T.tingH; // 625+δ = FH-125
   const riverH = T.riverH;
   const topRiverH = T.topRiverRows * riverH + (T.topRiverRows - 1) * gapT; // 114
-  const ownRiverTop = ownRiverBottom - topRiverH; // 462
-  const topRiverTop = T.topRiverTop; // 130
-  const topRiverBottom = topRiverTop + topRiverH; // 244
   const hubSize = T.hubSize;
-  const hubCy = (topRiverBottom + ownRiverTop) / 2; // 353
-  const hubCx = W / 2; // 667
+  const hubCy = 353 + dy; // 353..528（可用区间 [353, FH-397] 的中点）
+  const topRiverTop = hubCy - 223; // 130+dy
+  const ownRiverTop = hubCy + 109; // 462+dy
+  const hubCx = W / 2;
   const hubRect = rect(hubCx - hubSize / 2, hubCy - hubSize / 2, hubSize, hubSize);
   const hub = {
     rect: hubRect,
@@ -510,9 +520,10 @@ function layoutBase(input: NormalizedInput): BaseLayout {
   const seatW = T.seatPlateW;
   const seatH = T.seatPlateH;
   const topPlate = rect(W - outer - seatW, T.topPlateTop, seatW, seatH);
-  const leftPlate = rect(outer, T.sidePlateTop, seatW, seatH);
-  const rightPlate = rect(W - outer - seatW, T.sidePlateTop, seatW, seatH);
-  const selfPlate = rect(outer, T.selfPlateTop, seatW, seatH);
+  const leftPlate = rect(outer, T.sidePlateTop + dy, seatW, seatH);
+  const rightPlate = rect(W - outer - seatW, T.sidePlateTop + dy, seatW, seatH);
+  const selfPlateTop = handTop - 14 - seatH; // 568+δ = FH-182
+  const selfPlate = rect(outer, selfPlateTop, seatW, seatH);
 
   // —— 角标浮标（缺右上 / 状态右下）——
   const badgeX = (plate: Rect): number => plate.left + plate.width - T.badgeW + T.badgeOverhangRight;
@@ -544,12 +555,13 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     self: 'selfPlate',
   } as const;
 
-  // —— 左右家：牌背列（实际张数）+ 副露 lane（固定 0.65）——
+  // —— 左右家：牌背列（实际张数）+ 副露 lane（固定 0.65）；纵向跟随中线（+dy）——
   const sideBackW = T.sideBackW;
+  const sideBackTop = T.sideBackTop + dy;
   const sideBackLeft = outer + 160 + 8; // 180
   const sideBackRight = W - outer - 160 - 8 - sideBackW;
   const sideBackPitch = clamp(
-    (handTop - 8 - T.sideBackTop - T.sideBackH) / 13,
+    (handTop - 8 - sideBackTop - T.sideBackH) / 13,
     T.sideBackPitchMin,
     T.sideBackPitchMax,
   );
@@ -557,13 +569,13 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     (count - 1) * sideBackPitch + T.sideBackH;
   const leftBacks = rect(
     sideBackLeft,
-    T.sideBackTop,
+    sideBackTop,
     sideBackW,
     sideBackHeight(seats.left.handCount),
   );
   const rightBacks = rect(
     sideBackRight,
-    T.sideBackTop,
+    sideBackTop,
     sideBackW,
     sideBackHeight(seats.right.handCount),
   );
@@ -577,7 +589,7 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     const h =
       sizes.reduce((sum, n) => sum + groupH(n), 0) +
       (sizes.length - 1) * T.sideMeldGroupGap;
-    return rect(x, T.sideBackTop, sideMeldTileW + 4, h);
+    return rect(x, sideBackTop, sideMeldTileW + 4, h);
   };
   const leftMelds = sideMeldBox(seats.left.meldSizes, T.sideMeldXLeft);
   const rightMelds = sideMeldBox(
@@ -596,6 +608,7 @@ function layoutBase(input: NormalizedInput): BaseLayout {
   );
   const topGroupW = topBacksW + (topMeldW > 0 ? T.topMeldGapFromBacks + topMeldW : 0);
   const topGroupLeft = hubCx - topGroupW / 2;
+  const topGroupRight = topGroupLeft + topGroupW;
   const topBacks = rect(topGroupLeft, T.topBandTop, topBacksW, T.topBackH);
   const topMeld = topMeldW
     ? rect(
@@ -620,6 +633,7 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     handExtra;
   const selfGroupW = (selfMeldW ? selfMeldW + T.handMeldGap : 0) + handW;
   const selfGroupLeft = hubCx - selfGroupW / 2;
+  const selfGroupRight = selfGroupLeft + selfGroupW;
   const selfMeld = selfMeldW
     ? rect(selfGroupLeft, handBottom - T.selfMeldH, selfMeldW, T.selfMeldH)
     : zero();
@@ -643,11 +657,21 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     labelSide: 'left',
   };
 
-  // —— 决策带 ——
-  const prompt = rect(hubCx - T.promptW / 2, T.promptTop, T.promptW, T.promptH);
+  // —— 决策带（下沿贴自家河下沿，随中央环）——
+  const prompt = rect(
+    hubCx - T.promptW / 2,
+    ownRiverTop + topRiverH - T.promptH,
+    T.promptW,
+    T.promptH,
+  );
 
-  // —— 出牌按钮 + 自家回合 胡/杠 竖排槽 ——
-  const discard = rect(W - outer - T.discardW, T.discardTop, T.discardW, T.discardH);
+  // —— 出牌按钮 + 自家回合 胡/杠 竖排槽（贴底组）——
+  const discard = rect(
+    W - outer - T.discardW,
+    handBottom - 16 - T.discardH,
+    T.discardW,
+    T.discardH,
+  );
   const playSlot1 = rect(
     discard.left,
     discard.top - T.playSlotGap - T.discardH,
@@ -666,9 +690,9 @@ function layoutBase(input: NormalizedInput): BaseLayout {
   const calloutH = T.calloutH;
   const callouts = {
     top: rect(W - outer - 8 - calloutW, 132, calloutW, calloutH),
-    left: rect(outer + 4, 160, calloutW, calloutH),
-    right: rect(W - outer - 8 - calloutW, 316, calloutW, calloutH),
-    self: rect(outer + 4, 468, calloutW, calloutH),
+    left: rect(outer + 4, 160 + dy, calloutW, calloutH),
+    right: rect(W - outer - 8 - calloutW, 316 + dy, calloutW, calloutH),
+    self: rect(outer + 4, selfPlateTop - 12 - calloutH, calloutW, calloutH),
   };
   const bannerAnchors = {
     top: {
@@ -802,6 +826,97 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     checks.push('discard 与手牌间隙不足 8');
   }
 
+  // —— 响应式锚点检查（逐条对齐设计原型）——
+  if (!near(leftPlate.left, outer)) checks.push('leftPlate 未贴左');
+  if (!near(right(rightPlate), FW - outer)) checks.push('rightPlate 未贴右');
+  if (!near(selfPlate.left, outer)) checks.push('selfPlate 未贴左');
+  if (!near(right(topPlate), FW - outer)) checks.push('topPlate 未贴右');
+  if (!near(right(callouts.top), FW - outer - 8)) checks.push('calloutTop 未贴右');
+  if (!near(callouts.left.left, outer + 4)) checks.push('calloutLeft 未贴左');
+  if (!near(right(callouts.right), FW - outer - 8)) checks.push('calloutRight 未贴右');
+  if (!near(callouts.self.left, outer + 4)) checks.push('calloutSelf 未贴左');
+  if (leftMelds.width > 0 && !near(leftMelds.left, T.sideMeldXLeft)) checks.push('leftMelds 未贴左列');
+  if (rightMelds.width > 0 && !near(right(rightMelds), FW - T.sideMeldXLeft)) {
+    checks.push('rightMelds 未贴右列');
+  }
+  if (!near(leftBacks.left, 180)) checks.push('leftBacks 未贴左列');
+  if (!near(right(rightBacks), FW - 180)) checks.push('rightBacks 未贴右列');
+  if (!near(right(discard), FW - outer)) checks.push('discard 未贴右');
+  if (!near(right(playSlot1), FW - outer) || !near(right(playSlot2), FW - outer)) {
+    checks.push('playSlots 未贴右');
+  }
+  if (!near(topBacks.top, T.topBandTop)) checks.push('topBacks 未贴顶');
+  if (!near(topPlate.top, T.topPlateTop)) checks.push('topPlate 未贴顶');
+  if (!near(callouts.top.top, 132)) checks.push('calloutTop 未贴顶');
+  if (!near(bottom(hand), FH - outer)) checks.push('hand 未贴底');
+  if (!near(bottom(selfPlate), handTop - 14)) checks.push('selfPlate 未贴底组');
+  if (!near(bottom(callouts.self), selfPlateTop - 12)) checks.push('calloutSelf 未贴底组');
+  if (!near(bottom(discard), handBottom - 16)) checks.push('discard 未贴底组');
+  if (!near(ting.bandTop, handTop - T.tingPadBelow - T.tingH)) checks.push('听牌带未贴手牌上');
+  if (selfMeld.width > 0 && !near(bottom(selfMeld), bottom(hand))) checks.push('selfMeld 未与手牌同底');
+
+  if (!near(hubRect.left + hubSize / 2, FW / 2)) checks.push('hub 未水平居中');
+  if (!near(topRiver.rect.left + topRiver.rect.width / 2, FW / 2)) checks.push('topRiver 未水平居中');
+  if (!near(ownRiver.rect.left + ownRiver.rect.width / 2, FW / 2)) checks.push('ownRiver 未水平居中');
+  if (!near(prompt.left + T.promptW / 2, FW / 2)) checks.push('prompt 未水平居中');
+  if (!near((selfGroupLeft + selfGroupRight) / 2, FW / 2)) checks.push('selfGroup 未水平居中');
+  if (!near((topGroupLeft + topGroupRight) / 2, FW / 2)) checks.push('topGroup 未水平居中');
+  if (!near(hubCy, (bottom(topRiver.rect) + ownRiverTop) / 2)) checks.push('hub 未在上下河之间居中');
+  if (!near(hubRect.left - right(leftRiver.rect), T.hubGapSide)) checks.push('左河距中心盘非固定 12');
+  if (!near(leftRiver.rect.width, sideRiverW)) checks.push('左河宽异常');
+  if (!near(rightRiver.rect.left - right(hubRect), T.hubGapSide)) checks.push('右河距中心盘非固定 12');
+  if (!near(bottom(topRiver.rect) + 29, hubRect.top)) checks.push('上河距中心盘非固定 29');
+  if (!near(ownRiver.rect.top - bottom(hubRect), 29)) checks.push('下河距中心盘非固定 29');
+  if (!near(leftPlate.top, T.sidePlateTop + dy)) checks.push('leftPlate 未随中线弹性');
+  if (!near(rightPlate.top, T.sidePlateTop + dy)) checks.push('rightPlate 未随中线弹性');
+  if (!near(sideBackTop, T.sideBackTop + dy)) checks.push('sideBackTop 未随中线弹性');
+  if (!near(rightBacks.top, T.sideBackTop + dy)) checks.push('rightBacks 未随中线弹性');
+  if (leftMelds.width > 0 && !near(leftMelds.top, T.sideBackTop + dy)) {
+    checks.push('leftMelds 未随中线弹性');
+  }
+  if (rightMelds.width > 0 && !near(rightMelds.top, T.sideBackTop + dy)) {
+    checks.push('rightMelds 未随中线弹性');
+  }
+  if (!near(callouts.left.top, 160 + dy)) checks.push('calloutLeft 未随中线弹性');
+  if (!near(callouts.right.top, 316 + dy)) checks.push('calloutRight 未随中线弹性');
+  if (!near(sideBackPitch, 22)) checks.push('sideBackPitch 非 22');
+  if (!near(playSlot1.left, discard.left) || !near(playSlot2.left, discard.left)) {
+    checks.push('playSlots x 未对齐 discard');
+  }
+  if (!near(playSlot1.top, discard.top - 72) || !near(playSlot2.top, discard.top - 144)) {
+    checks.push('playSlots 未随 discard 上移');
+  }
+  if (topMeld.width > 0 && !near(topMeld.top, T.topBandTop)) checks.push('topMeld 未贴顶');
+  if (
+    !near(ting.band.left, FW / 2 - 160) ||
+    !near(ting.band.top, bandTop) ||
+    !near(ting.band.width, 320) ||
+    !near(ting.band.height, T.tingH)
+  ) {
+    checks.push('ting.band 位置/尺寸异常');
+  }
+  for (const [side, anchor] of Object.entries(bannerAnchors)) {
+    const c = callouts[side as keyof typeof callouts];
+    if (!near(anchor.x, c.left + c.width / 2) || !near(anchor.y, c.top + c.height / 2)) {
+      checks.push(`bannerAnchors.${side} 非 callout 中心`);
+    }
+  }
+  if (!near(leftRiver.rect.left + rightRiver.rect.left + sideRiverW, FW)) {
+    checks.push('左右河未关于 cx 对称');
+  }
+  if (
+    !near(rects.bar!.left, 0) ||
+    !near(rects.bar!.top, 0) ||
+    !near(rects.bar!.width, FW) ||
+    !near(rects.bar!.height, T.bar)
+  ) {
+    checks.push('frame bar 非全宽/高 64');
+  }
+  if (ownRiver.rect.left !== topRiver.rect.left || !near(ownRiver.rect.width, topRiver.rect.width)) {
+    checks.push('上下河未同列对齐');
+  }
+  if (!near(ownRiver.rect.top - topRiver.rect.top, 332)) checks.push('上下河间距非常量');
+
   return {
     rects,
     hub,
@@ -886,8 +1001,12 @@ function layoutBase(input: NormalizedInput): BaseLayout {
 }
 
 /**
- * 固定 1334×750 base 构图 + 运行时等比缩放居中。
- * 全部嵌套 rect/尺寸/坐标都从 base 统一变换；checks 在 base 算一遍后，再对缩放后 rects 做一次画布越界检查。
+ * 四区锚定 + 中央居中的响应式几何（设计画布 Wd×Hd ≥ 1334×750，cap 1800×1100）。
+ *
+ * 输入 W×H 为舞台画布：u=min(W/1334,H/750)；设计画布 Wd=W/u、Hd=H/u（至少一边为基准）；
+ * 超出上限的维度按 1800/1100 封顶并在设计画布内对称居中（offset = ox*u/oy*u）。
+ * 除 rects.bar（页面层全宽，输出恒 (0,0,W,64u)）外，全部嵌套输出按 (offset + design)*u 变换；
+ * checks 在 frame 算一遍后，再对输出 rects 与嵌套输出做画布越界/bar 检查。
  */
 export function mahjongTableLayoutV21(
   W: number,
@@ -896,9 +1015,14 @@ export function mahjongTableLayoutV21(
 ): TableLayoutV21 {
   const w = Number.isFinite(W) && W > 0 ? W : BASE_W;
   const h = Number.isFinite(H) && H > 0 ? H : BASE_H;
-  const u = Math.min(w / BASE_W, h / BASE_H);
-  const offsetX = (w - BASE_W * u) / 2;
-  const offsetY = (h - BASE_H * u) / 2;
+  let u = Math.min(w / BASE_W, h / BASE_H);
+  if (Math.abs(u - 1) <= 1e-9) u = 1;
+  const designW = w / u;
+  const designH = h / u;
+  const frameW = Math.min(designW, T.maxDesignW);
+  const frameH = Math.min(designH, T.maxDesignH);
+  const ox = (designW - frameW) / 2;
+  const oy = (designH - frameH) / 2;
 
   const rawTingCount = Number(input?.tingCount);
   const normalized: NormalizedInput = {
@@ -910,22 +1034,24 @@ export function mahjongTableLayoutV21(
       ? Math.max(0, Math.floor(rawTingCount))
       : 0,
   };
-  const base = layoutBase(normalized);
+  const base = layoutFrame(frameW, frameH, normalized);
 
   const tr = (r: Rect): Rect => ({
-    left: round2(offsetX + r.left * u),
-    top: round2(offsetY + r.top * u),
+    left: round2((ox + r.left) * u),
+    top: round2((oy + r.top) * u),
     width: round2(r.width * u),
     height: round2(r.height * u),
   });
   const len = (v: number): number => round2(v * u);
-  const px = (x: number): number => round2(offsetX + x * u);
-  const py = (y: number): number => round2(offsetY + y * u);
+  const px = (x: number): number => round2((ox + x) * u);
+  const py = (y: number): number => round2((oy + y) * u);
   const point = (p: Point): Point => ({ x: px(p.x), y: py(p.y) });
 
   const rects = Object.fromEntries(
     Object.entries(base.rects).map(([key, r]) => [key, tr(r)]),
   ) as Record<string, Rect>;
+  // 顶栏是页面层全宽：唯一不走 (ox+x)*u 的字段。
+  rects.bar = { left: 0, top: 0, width: round2(w), height: round2(T.bar * u) };
 
   const trRiver = (rv: BaseRiver): RiverLayoutV21 => ({
     rect: tr(rv.rect),
@@ -966,108 +1092,149 @@ export function mahjongTableLayoutV21(
     compact: base.hub.compact,
   };
 
+  const rivers = {
+    top: trRiver(base.rivers.top),
+    own: trRiver(base.rivers.own),
+    left: trRiver(base.rivers.left),
+    right: trRiver(base.rivers.right),
+  };
+  const seatPlates = {
+    top: tr(base.seatPlates.top),
+    left: tr(base.seatPlates.left),
+    right: tr(base.seatPlates.right),
+    self: tr(base.seatPlates.self),
+  };
+  const cornerBadges = {
+    top: { lack: tr(base.cornerBadges.top.lack), status: tr(base.cornerBadges.top.status) },
+    left: { lack: tr(base.cornerBadges.left.lack), status: tr(base.cornerBadges.left.status) },
+    right: { lack: tr(base.cornerBadges.right.lack), status: tr(base.cornerBadges.right.status) },
+    self: { lack: tr(base.cornerBadges.self.lack), status: tr(base.cornerBadges.self.status) },
+  };
+  const backs = {
+    top: {
+      rect: tr(base.backs.top.rect),
+      tileW: len(base.backs.top.tileW),
+      tileH: len(base.backs.top.tileH),
+      gap: len(base.backs.top.gap),
+      count: base.backs.top.count,
+    },
+    left: {
+      rect: tr(base.backs.left.rect),
+      tileW: len(base.backs.left.tileW),
+      tileH: len(base.backs.left.tileH),
+      pitch: len(base.backs.left.pitch),
+      count: base.backs.left.count,
+    },
+    right: {
+      rect: tr(base.backs.right.rect),
+      tileW: len(base.backs.right.tileW),
+      tileH: len(base.backs.right.tileH),
+      pitch: len(base.backs.right.pitch),
+      count: base.backs.right.count,
+    },
+  };
+  const melds = {
+    self: trMeld(base.melds.self),
+    top: trMeld(base.melds.top),
+    left: trMeld(base.melds.left),
+    right: trMeld(base.melds.right),
+  };
+  const hand: HandLayoutV21 = {
+    rect: tr(base.hand.rect),
+    tileW: len(base.hand.tileW),
+    tileH: len(base.hand.tileH),
+    gap: len(base.hand.gap),
+    drawnGap: len(base.hand.drawnGap),
+    count: base.hand.count,
+    drawnSlot: base.hand.drawnSlot,
+    meldGap: len(base.hand.meldGap),
+    lift: len(base.hand.lift),
+    revealed: base.hand.revealed,
+  };
+  const ting: TingLayoutV21 = {
+    rect: tr(base.ting.rect),
+    tileW: len(base.ting.tileW),
+    tileH: len(base.ting.tileH),
+    cols: base.ting.cols,
+    rows: base.ting.rows,
+    gap: len(base.ting.gap),
+    band: tr(base.ting.band),
+    bandTop: py(base.ting.bandTop),
+    bandBottom: py(base.ting.bandBottom),
+    labelSide: base.ting.labelSide,
+  };
+  const prompt = tr(base.prompt);
+  const discard = tr(base.discard);
+  const playSlots = {
+    first: tr(base.playSlots.first),
+    second: tr(base.playSlots.second),
+  };
+  const callouts = {
+    top: tr(base.callouts.top),
+    left: tr(base.callouts.left),
+    right: tr(base.callouts.right),
+    self: tr(base.callouts.self),
+  };
+  const bannerAnchors = {
+    top: point(base.bannerAnchors.top),
+    left: point(base.bannerAnchors.left),
+    right: point(base.bannerAnchors.right),
+    self: point(base.bannerAnchors.self),
+  };
+
   const checks = [...base.checks];
   for (const [name, r] of Object.entries(rects)) {
     if (r.width > 0 && r.height > 0 && !inside(r, w, h)) {
       checks.push(`${name} 画布越界`);
     }
   }
+  for (const [side, pair] of Object.entries(cornerBadges)) {
+    for (const [slot, badge] of Object.entries(pair)) {
+      if (!inside(badge, w, h)) checks.push(`cornerBadge ${side}.${slot} 画布越界`);
+    }
+  }
+  for (const [name, rv] of Object.entries(rivers)) {
+    if (rv.badgeRect && !inside(rv.badgeRect, w, h)) {
+      checks.push(`${name}.badgeRect 画布越界`);
+    }
+  }
+  for (const [side, a] of Object.entries(bannerAnchors)) {
+    if (a.x < -0.01 || a.y < -0.01 || a.x > w + 0.01 || a.y > h + 0.01) {
+      checks.push(`bannerAnchors.${side} 画布越界`);
+    }
+  }
+  if (!inside(ting.band, w, h)) checks.push('ting.band 画布越界');
+  if (
+    !near(rects.bar.left, 0) ||
+    !near(rects.bar.top, 0) ||
+    !near(rects.bar.width, round2(w)) ||
+    !near(rects.bar.height, round2(T.bar * u))
+  ) {
+    checks.push('bar 输出非全宽/64u');
+  }
 
   return {
     u,
-    offsetX,
-    offsetY,
+    offsetX: ox * u,
+    offsetY: oy * u,
+    designW,
+    designH,
+    frameW,
+    frameH,
     rects,
     hub,
-    rivers: {
-      top: trRiver(base.rivers.top),
-      own: trRiver(base.rivers.own),
-      left: trRiver(base.rivers.left),
-      right: trRiver(base.rivers.right),
-    },
-    seatPlates: {
-      top: tr(base.seatPlates.top),
-      left: tr(base.seatPlates.left),
-      right: tr(base.seatPlates.right),
-      self: tr(base.seatPlates.self),
-    },
-    cornerBadges: {
-      top: { lack: tr(base.cornerBadges.top.lack), status: tr(base.cornerBadges.top.status) },
-      left: { lack: tr(base.cornerBadges.left.lack), status: tr(base.cornerBadges.left.status) },
-      right: { lack: tr(base.cornerBadges.right.lack), status: tr(base.cornerBadges.right.status) },
-      self: { lack: tr(base.cornerBadges.self.lack), status: tr(base.cornerBadges.self.status) },
-    },
-    backs: {
-      top: {
-        rect: tr(base.backs.top.rect),
-        tileW: len(base.backs.top.tileW),
-        tileH: len(base.backs.top.tileH),
-        gap: len(base.backs.top.gap),
-        count: base.backs.top.count,
-      },
-      left: {
-        rect: tr(base.backs.left.rect),
-        tileW: len(base.backs.left.tileW),
-        tileH: len(base.backs.left.tileH),
-        pitch: len(base.backs.left.pitch),
-        count: base.backs.left.count,
-      },
-      right: {
-        rect: tr(base.backs.right.rect),
-        tileW: len(base.backs.right.tileW),
-        tileH: len(base.backs.right.tileH),
-        pitch: len(base.backs.right.pitch),
-        count: base.backs.right.count,
-      },
-    },
-    melds: {
-      self: trMeld(base.melds.self),
-      top: trMeld(base.melds.top),
-      left: trMeld(base.melds.left),
-      right: trMeld(base.melds.right),
-    },
-    hand: {
-      rect: tr(base.hand.rect),
-      tileW: len(base.hand.tileW),
-      tileH: len(base.hand.tileH),
-      gap: len(base.hand.gap),
-      drawnGap: len(base.hand.drawnGap),
-      count: base.hand.count,
-      drawnSlot: base.hand.drawnSlot,
-      meldGap: len(base.hand.meldGap),
-      lift: len(base.hand.lift),
-      revealed: base.hand.revealed,
-    },
-    ting: {
-      rect: tr(base.ting.rect),
-      tileW: len(base.ting.tileW),
-      tileH: len(base.ting.tileH),
-      cols: base.ting.cols,
-      rows: base.ting.rows,
-      gap: len(base.ting.gap),
-      band: tr(base.ting.band),
-      bandTop: py(base.ting.bandTop),
-      bandBottom: py(base.ting.bandBottom),
-      labelSide: base.ting.labelSide,
-    },
-    prompt: tr(base.prompt),
-    discard: tr(base.discard),
-    playSlots: {
-      first: tr(base.playSlots.first),
-      second: tr(base.playSlots.second),
-    },
-    callouts: {
-      top: tr(base.callouts.top),
-      left: tr(base.callouts.left),
-      right: tr(base.callouts.right),
-      self: tr(base.callouts.self),
-    },
-    bannerAnchors: {
-      top: point(base.bannerAnchors.top),
-      left: point(base.bannerAnchors.left),
-      right: point(base.bannerAnchors.right),
-      self: point(base.bannerAnchors.self),
-    },
+    rivers,
+    seatPlates,
+    cornerBadges,
+    backs,
+    melds,
+    hand,
+    ting,
+    prompt,
+    discard,
+    playSlots,
+    callouts,
+    bannerAnchors,
     checks,
   };
 }

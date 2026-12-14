@@ -22,7 +22,7 @@ import {
   type SeatLoadV21,
   type TableInputV21,
 } from '../src/game/mahjong-layout-v21';
-import { CANVAS_METRICS_KEY } from '../src/composables/useLandscapeCanvas';
+import { CANVAS_METRICS_KEY, layoutMetrics } from '../src/composables/useLandscapeCanvas';
 import { stripComments } from './helpers/source-scan';
 
 function tile(s: 0 | 1 | 2, r: number): Tile {
@@ -1516,16 +1516,35 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
 });
 
 
-describe('MahjongBoard v21：非 base 画布缩放模型（CSS 缩放契约）', () => {
-  it('canvas 2400×1080：u=1.44；座位牌/hand/河 rect 等比；hubStyle scale(1.44)；角标同帧', () => {
-    const metrics = computed(() => ({ width: 2400, height: 1080, scale: 1 }));
+describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径）', () => {
+  const r2 = (v: number): number => Math.round(v * 100) / 100;
+  function styleNum(w: Wrapper, selector: string, prop: string): number {
+    const el = w.find(selector);
+    expect(el.exists(), selector).toBe(true);
+    const style = el.attributes('style') ?? '';
+    const m = style.match(new RegExp(`(?:^|;)\\s*${prop}:\\s*(-?[\\d.]+)px`));
+    expect(m, `${selector} ${prop} in ${style}`).not.toBeNull();
+    return Number(m![1]);
+  }
+  const near = (actual: number, expected: number, tol = 0.02): void => {
+    expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(tol);
+  };
+
+  it('生产 2400×1080（layoutMetrics 设计画布）：u≈1、--mj-u:1、hub scale(1)；样式与 layout 一致', () => {
+    const m = layoutMetrics(2400, 1080);
+    expect(m.scale).toBeCloseTo(1.44, 6);
+    expect(m.width).toBeCloseTo(1666.6666667, 4);
+    expect(m.height).toBeCloseTo(750, 6);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
     const v = view();
     const w = mount(MahjongBoard, {
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
-    const layout = mahjongTableLayoutV21(2400, 1080, loadsFor(v, 0));
-    expect(layout.u).toBe(1.44);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    expect(layout.u).toBeCloseTo(1, 9);
+    expect(layout.designW).toBeCloseTo(m.width, 4);
+    expect(layout.designH).toBeCloseTo(m.height, 6);
     const plate = w.find('[data-plate="self"]');
     expect(plate.attributes('style')).toContain(`left: ${layout.seatPlates.self.left}px`);
     expect(plate.attributes('style')).toContain(`width: ${layout.seatPlates.self.width}px`);
@@ -1541,9 +1560,91 @@ describe('MahjongBoard v21：非 base 画布缩放模型（CSS 缩放契约）',
     expect(w.find('[data-badge="self-lack"]').attributes('style')).toContain(
       `left: ${layout.cornerBadges.self.lack.left}px`,
     );
-    expect(hubOf(w).attributes('style')).toContain('transform: scale(1.44)');
-    // CSS 变量同步
-    expect(w.find('.mj').attributes('style')).toContain('--mj-u: 1.44');
+    expect(hubOf(w).attributes('style')).toContain('transform: scale(1)');
+    expect(w.find('.mj').attributes('style') ?? '').toMatch(/--mj-u:\s*1(?:;|$)/);
+  });
+
+  it('宽设计画布（layoutMetrics(844,390)）：左右贴边独立锚点 + 居中 + 与 layout 一致', () => {
+    const m = layoutMetrics(844, 390);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view();
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    expect(layout.u).toBeCloseTo(1, 9);
+    near(styleNum(w, '[data-plate="left"]', 'left'), 12);
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 136));
+    near(styleNum(w, '[data-plate="right"]', 'width'), 124);
+    near(
+      styleNum(w, '[data-plate="right"]', 'left') +
+        styleNum(w, '[data-plate="right"]', 'width'),
+      m.width - 12,
+      0.02,
+    );
+    const handLeft = styleNum(w, '.mj__hand', 'left');
+    const handWidth = styleNum(w, '.mj__hand', 'width');
+    near(handLeft + handWidth / 2, m.width / 2);
+    near(styleNum(w, '.mj__hand', 'top'), 630);
+    near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
+    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 40));
+    near(styleNum(w, '[data-badge="right-lack"]', 'top'), 254);
+    near(styleNum(w, '.mj-play__discard', 'left'), r2(m.width - 108));
+    // 与 layout 返回值一致
+    near(styleNum(w, '[data-plate="right"]', 'left'), layout.seatPlates.right.left);
+    near(styleNum(w, '.mj__hand', 'left'), layout.hand.rect.left);
+    near(styleNum(w, '.mj__hand', 'width'), layout.hand.rect.width);
+    near(styleNum(w, '[data-badge="right-lack"]', 'left'), layout.cornerBadges.right.lack.left);
+    near(styleNum(w, '.mj-play__discard', 'left'), layout.discard.left);
+  });
+
+  it('高设计画布（layoutMetrics(1024,768)）：顶部/底部独立锚点 + 与 layout 一致', () => {
+    const m = layoutMetrics(1024, 768);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view();
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    expect(layout.u).toBeCloseTo(1, 9);
+    near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 120));
+    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 182));
+    near(styleNum(w, '[data-plate="self"]', 'left'), 12);
+    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 182 - 6));
+    near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 92));
+    near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 282));
+    const hub = hubOf(w);
+    expect(hub.attributes('style')).toContain(`top: ${layout.hub.cy - 80}px`);
+    // 与 layout 返回值一致
+    near(styleNum(w, '.mj__hand', 'top'), layout.hand.rect.top);
+    near(styleNum(w, '[data-plate="self"]', 'top'), layout.seatPlates.self.top);
+    near(styleNum(w, '.mj-play__discard', 'top'), layout.discard.top);
+    near(styleNum(w, '.mj-callout--self', 'top'), layout.callouts.self.top);
+  });
+
+  it('安全区设计画布（layoutMetrics(844,390,{left:47})）：不二次吃 inset', () => {
+    const m = layoutMetrics(844, 390, { left: 47 });
+    expect(m.width).toBeCloseTo(1532.692308, 4);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const v = view();
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    expect(layout.u).toBeCloseTo(1, 9);
+    expect(layout.designW).toBeCloseTo(m.width, 4);
+    near(styleNum(w, '[data-plate="left"]', 'left'), 12);
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 136));
+    near(
+      styleNum(w, '[data-plate="right"]', 'left') +
+        styleNum(w, '[data-plate="right"]', 'width'),
+      m.width - 12,
+    );
+    near(styleNum(w, '.mj__hand', 'left'), layout.hand.rect.left);
   });
 });
 
