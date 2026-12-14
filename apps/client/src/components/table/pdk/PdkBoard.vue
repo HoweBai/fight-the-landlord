@@ -827,7 +827,7 @@ function onTrustee(on: boolean): void {
   width: 100%;
   max-width: 100%;
 }
-/** 4 人最多 12 张：small 牌 50 + 24px 叠放 ⇒ 12 张宽 336 ≤ 最小列宽 351，强制单行。 */
+/** 4 人最多 12 张：small 牌 50 + overlap-small 24 叠放 ⇒ 12 张宽 336 ≤ 最小列宽 351，强制单行。 */
 .pdk__four-slot .pdk__played-slot :deep(.hand) {
   box-sizing: border-box;
   width: 100%;
@@ -835,10 +835,10 @@ function onTrustee(on: boolean): void {
   justify-content: center;
   column-gap: 0;
   row-gap: 0;
-  padding-left: $ftl-space-8;
+  padding-left: $ftl-card-overlap-small;
 }
 .pdk__four-slot .pdk__played-slot :deep(.hand .card) {
-  margin-left: -$ftl-space-8;
+  margin-left: -$ftl-card-overlap-small;
 }
 .pdk__four-center-name {
   max-width: 240px;

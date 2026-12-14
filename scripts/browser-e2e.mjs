@@ -1256,7 +1256,7 @@ async function runPdkScenario(cdp, playerCount = 3) {
         JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
       );
     } finally {
-      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     }
   }
   if (playerCount === 2) {

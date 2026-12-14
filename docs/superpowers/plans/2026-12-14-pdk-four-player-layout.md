@@ -201,3 +201,19 @@
 - [x] Task 4：`scripts/browser-e2e.mjs` 补 4 人等待/16:9 viewport override/几何断言；`node --check` 通过。
 - [ ] 真浏览器 `--scenario pdk4`：本机无 Docker（`docker: command not found`），未跑，按纪律登记。
 - 全量客户端测试与 H5 构建结果见交付报告。
+
+## 代码审查记录（2026-12-14）
+
+独立 reviewer 审 `50a4c30..HEAD`：**Critical 0 / Important 0 / Minor 7**。
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Minor | 右座镜像下「托管中」徽标仍 `align-self: flex-start`，左右不对称 | 已修：`.seat--hero.seat--right .seat__trustee { align-self: flex-end; }`；源码闸补断言 |
+| Minor | Seat hero 注释过期/失实，根规则可能压掉 `.seat--right` 贴右 | 已修：注释同步为 hero 共享档（2 人 horizontal / 4 人 compact），补 `.seat--hero.seat--right { align-items: flex-end; }` |
+| Minor | small 牌重叠复用间距 token，12 张宽度账无机械断言 | 已修：`uni.scss` 新增 `$ftl-card-overlap-small: 24px`；`pdk-board.test.ts` 加源码级算术 + CSS 规则闸（336 ≤ 351、三列/两行/顶锚/margin reset） |
+| Minor | 3 人回归漏 `.pdk--four` 反断言 | 已修：3 人/2 人布局用例补 `.pdk--four` false |
+| Minor | CSS-only 规则缺源码闸；me=2/3 未单独测 | 已修：Seat/PdkBoard 源码闸覆盖 compact 尺寸、镜像、托管镜像、grid 行/顶锚/margin reset；me=2/3 由同公式与 me=1/null 用例覆盖（未另加用例，登记） |
+| Minor | spec D8 钟坐标未区分座宽/钟宽 88 | 已修：按座宽 252/292 分别列左缘/右缘与并集区间，注明钟宽 88 |
+| Minor | seat-layout 测试文件头注释只写 2 人顶座 | 已修：补 compact/hero 共享、镜像、size=me 隔离、源码闸判据说明 |
+
+修复后验证：`pdk-board` + `seat-layout` + `play-area-size` + `ui-tokens` + `source-boundary` + `table-seat-geometry` + `card-hand-interaction` 7 文件 115 用例通过。
