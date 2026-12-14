@@ -293,7 +293,7 @@ v21 交互语义不变。
 
 ## Task 4 代码审查与验证记录（2026-12-15）
 
-### 独立代码审查（`3f0d9755..3f581883`，独立 reviewer）
+### 独立代码审查（`f3c162d5..adbfcd7e`，rebase 前 `3f0d9755..3f581883`；独立 reviewer）
 - 结论：**PASS WITH IMPORTANT FIXES**（1 Important + 2 Minor）。
 - **Important**：PlayActions 多杠 picker 4 项 2 行外高 118，基座 1334×750 下底部 632 压手牌
   （top 630）2px、压抬升选中摸牌（top 620）12px、1280×720 hud1.042 下压抬升牌 8.7px；
@@ -308,7 +308,9 @@ v21 交互语义不变。
 ### 全量验证（2026-12-15）
 - `node docs/superpowers/specs/2026-12-15-mahjong-ui-fixes-geometry.mjs` → **ALL GREEN (400 base + 256 hud = 656 cases)**。
 - dist 前置：`pnpm -C packages/protocol build && pnpm -C packages/shared build` 通过。
-- `pnpm -C apps/client test` → **146 passed | 2 skipped (148)，2092 passed | 2 skipped (2094)**。
+- `pnpm -C apps/client test` → rebase 前 **146 passed | 2 skipped (148)，2092 passed | 2 skipped (2094)**；
+  合入远端 `origin/dev`（`f022ee3a` 跑得快 2/4 人布局，未改麻将文件）rebase 后
+  **148 passed | 2 skipped (150)，2120 passed | 2 skipped (2122)**。
 - `pnpm -C apps/client run lint`（vue-tsc）通过。
 - `pnpm -C packages/protocol test` → 28 files / 388 passed；`packages/shared test` → 51 / 569 passed；
   `packages/game-service test` → 38 / 306 passed；`tools/conformance test` → 5 / 58 passed；
@@ -338,3 +340,9 @@ v21 交互语义不变。
     lack-844×390、exchange-844×390、multiHu-844×390、picker-1334×750/844×390、ended-1334×750、
     free-844×390（无分数行）；截图在 gitignored `.superpowers/mahjong-ui-fixes/live-shots/`。
 - 临时 preview 已删除、Vite 进程已停；`.superpowers/mahjong-ui-fixes/` 仅留 gitignored 取证。
+
+### 远端集成分支说明（2026-12-15）
+- `git push origin dev` 被拒（远端已有 `f1a4da29..f022ee3a` 10 个跑得快 2/4 人布局提交），
+  `git rebase origin/dev` 无冲突（远端仅改 Seat/PlayArea/PdkBoard/uni.scss/PDK 测试/e2e/文档，
+  未触麻将目录）；rebase 后重跑 `pnpm -C apps/client test`（148/2120）与 `lint`、`build:h5`、原型 656 全绿。
+- 真浏览器 44 景取证在 rebase 前同一麻将源码上完成；rebase 未改麻将文件。

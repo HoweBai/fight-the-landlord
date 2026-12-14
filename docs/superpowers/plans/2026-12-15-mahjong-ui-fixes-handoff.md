@@ -3,8 +3,8 @@
 ## 状态一句话
 
 **已完成：设计 spec + 656 例几何原型（设计对抗审查修订）→ 实现计划（计划对抗审查修订）→
-TDD 实现（`a0a19c76` / `f79b32df` / `3f581883`）→ 独立代码审查（Important 1 + Minor 2 全处置，
-`03f9525d`）→ 全量验证（含真浏览器 44 景多分辨率截图/几何门禁）→ 文档/交接（待推送 dev 并
+TDD 实现（`dd72bc52` / `6fa02488` / `adbfcd7e`）→ 独立代码审查（Important 1 + Minor 2 全处置，
+`bf7795b4`）→ 全量验证（含真浏览器 44 景多分辨率截图/几何门禁）→ 文档/交接（待推送 dev 并
 部署测试服）。** 详见文末「实现结果」。
 
 ## 用户确认的三项产品取舍
@@ -59,10 +59,11 @@ TDD 实现（`a0a19c76` / `f79b32df` / `3f581883`）→ 独立代码审查（Imp
   `right:calc(100% + 8px*u); top:0`，宽度/padding/gap/item 乘 u*hs，item min-height
   **40u*hs（验证期 48→40，避免基座压手牌/抬升摸牌）**。
 
-## 验证证据（最终代码 `03f9525d`）
+## 验证证据（最终代码 `bf7795b4`；rebase 自 `origin/dev` `f022ee3a` 后）
 
 - 原型：`ALL GREEN (400 base + 256 hud = 656 cases)`。
-- `pnpm -C apps/client test`：146 passed | 2 skipped (148)；**2092 passed | 2 skipped (2094)**。
+- `pnpm -C apps/client test`：rebase 后 **148 passed | 2 skipped (150)，2120 passed | 2 skipped (2122)**
+  （rebase 前 146/2092，差额为远端跑得快 2/4 人布局新增测试）。
 - `pnpm -C apps/client run lint`（vue-tsc）：通过。
 - `packages/protocol` 28/388、`packages/shared` 51/569、`packages/game-service` 38/306、
   `tools/conformance` 5/58 + lint、protocol/shared dist build：全部通过；
@@ -87,9 +88,16 @@ TDD 实现（`a0a19c76` / `f79b32df` / `3f581883`）→ 独立代码审查（Imp
 
 ## 提交范围
 
-- `3f0d9755` docs：设计 spec + 656 例几何原型。
-- `e144f4cb` docs：实现计划 + 计划对抗审查修订 + spec/原型同步。
-- `a0a19c76` feat：几何/HUD 核心 + 布局测试。
-- `f79b32df` feat：Board 壳层/身份/四槽角标/顶栏/root vars/听牌门控拆分 + 测试。
-- `3f581883` feat：Hub/River/HandBacks/Callout/DecisionTray/PlayActions UI 修复 + 测试。
-- `03f9525d` fix：picker 项高 48→40 + 独立审查补测/注释清理（待部署文档 commit 追加）。
+- `f3c162d5` docs：设计 spec + 656 例几何原型。
+- `57a77987` docs：实现计划 + 计划对抗审查修订 + spec/原型同步。
+- `dd72bc52` feat：几何/HUD 核心 + 布局测试。
+- `6fa02488` feat：Board 壳层/身份/四槽角标/顶栏/root vars/听牌门控拆分 + 测试。
+- `adbfcd7e` feat：Hub/River/HandBacks/Callout/DecisionTray/PlayActions UI 修复 + 测试。
+- `bf7795b4` fix：picker 项高 48→40 + 独立审查补测/注释清理。
+- `5f33d6b4` docs：审查/验证记录、偏差台账与本交接；随后 rebase 到 `origin/dev`（`f022ee3a`，
+  跑得快 2/4 人布局；无冲突、未改麻将目录），rebase 后全量测试/lint/build/原型复跑绿。
+  推 dev 后执行 `bash scripts/deploy/deploy-dev.sh`（部署结果见文末追加）。
+
+## 部署结果
+
+（待部署后追加 tag / 测试服核验结果。）
