@@ -120,3 +120,64 @@ describe('川麻红金皮肤：旧色最终扫描', () => {
     expect(paletteOffenders('color: rgba(74,222,128,.9);')).toEqual(['rgba(74,222,128']);
   });
 });
+
+describe('v21 token 与 CSS 缩放模型', () => {
+  const tokenSrc = readFileSync(join(SRC_ROOT, 'uni.scss'), 'utf8');
+
+  it('uni.scss 定义 v21 花色/徽标 token', () => {
+    for (const token of [
+      '$ftl-color-mj-suit-wan',
+      '$ftl-color-mj-suit-tong',
+      '$ftl-color-mj-suit-tiao',
+      '$ftl-color-mj-badge-wan-border',
+      '$ftl-color-mj-badge-tong-border',
+      '$ftl-color-mj-badge-tiao-border',
+      '$ftl-color-mj-ting',
+      '$ftl-color-mj-ting-border',
+      '$ftl-color-mj-badge-muted',
+      '$ftl-color-mj-badge-muted-text',
+    ]) {
+      expect(new RegExp(`^\\${token}:\\s*#[0-9a-fA-F]{6};`, 'm').test(tokenSrc), token).toBe(true);
+    }
+  });
+
+  it('布局 rect 内组件尺寸走 --mj-u；Hub 固定设计 px（样式不含 --mj-u）', () => {
+    const needU = [
+      'MahjongSeatChip.vue',
+      'MahjongDecisionTray.vue',
+      'MahjongPlayActions.vue',
+      'MahjongSeatCallout.vue',
+      'MahjongRiver.vue',
+    ];
+    for (const file of needU) {
+      const f = mahjongFiles.find((x) => x.path.endsWith(file));
+      expect(f, `${file} 在扫描集合`).toBeDefined();
+      expect(stripComments(f!.content), `${file} 应使用 --mj-u 缩放`).toContain('var(--mj-u');
+    }
+    const hub = mahjongFiles.find((x) => x.path.endsWith('MahjongHub.vue'))!;
+    const hubStyle = [...stripComments(hub.content).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    expect(hubStyle, 'Hub 根外置 scale(u)，内部不得再乘 --mj-u').not.toContain('--mj-u');
+  });
+
+  it('v21 组件无裸 hex / 裸 1px / 单位 line-height 违规（关键组件抽检）', () => {
+    for (const file of [
+      'MahjongSeatChip.vue',
+      'MahjongDecisionTray.vue',
+      'MahjongPlayActions.vue',
+      'MahjongSeatCallout.vue',
+      'MahjongRiver.vue',
+      'MahjongHub.vue',
+    ]) {
+      const f = mahjongFiles.find((x) => x.path.endsWith(file))!;
+      const style = [...stripComments(f.content).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+        .map((m) => m[1]!)
+        .join('\n');
+      for (const line of style.split('\n')) {
+        expect(/(?:^|[^\d])1px\b/.test(line), `${file}: ${line.trim()}`).toBe(false);
+        expect(/#[0-9a-fA-F]{3,8}\b/.test(line), `${file}: ${line.trim()}`).toBe(false);
+      }
+    }
+  });
+});

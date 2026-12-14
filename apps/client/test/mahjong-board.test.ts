@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { computed, nextTick } from 'vue';
 import {
   DEFAULT_CHENGDU_RULES,
   type MahjongClaimOption,
@@ -22,6 +22,7 @@ import {
   type SeatLoadV21,
   type TableInputV21,
 } from '../src/game/mahjong-layout-v21';
+import { CANVAS_METRICS_KEY } from '../src/composables/useLandscapeCanvas';
 import { stripComments } from './helpers/source-scan';
 
 function tile(s: 0 | 1 | 2, r: number): Tile {
@@ -1501,5 +1502,37 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
       await nextTick();
       expect(w.findAll('.mj-callout__main')).toHaveLength(1);
     });
+  });
+});
+
+
+describe('MahjongBoard v21：非 base 画布缩放模型（CSS 缩放契约）', () => {
+  it('canvas 2400×1080：u=1.44；座位牌/hand/河 rect 等比；hubStyle scale(1.44)；角标同帧', () => {
+    const metrics = computed(() => ({ width: 2400, height: 1080, scale: 1 }));
+    const v = view();
+    const w = mount(MahjongBoard, {
+      props: props({ view: v }),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const layout = mahjongTableLayoutV21(2400, 1080, loadsFor(v, 0));
+    expect(layout.u).toBe(1.44);
+    const plate = w.find('[data-plate="self"]');
+    expect(plate.attributes('style')).toContain(`left: ${layout.seatPlates.self.left}px`);
+    expect(plate.attributes('style')).toContain(`width: ${layout.seatPlates.self.width}px`);
+    expect(w.find('.mj__hand').attributes('style')).toContain(
+      `left: ${layout.hand.rect.left}px`,
+    );
+    expect(w.find('.mj__hand').attributes('style')).toContain(
+      `width: ${layout.hand.rect.width}px`,
+    );
+    expect(riverOf(w, 'my').attributes('style')).toContain(
+      `left: ${layout.rivers.own.rect.left}px`,
+    );
+    expect(w.find('[data-badge="self-lack"]').attributes('style')).toContain(
+      `left: ${layout.cornerBadges.self.lack.left}px`,
+    );
+    expect(hubOf(w).attributes('style')).toContain('transform: scale(1.44)');
+    // CSS 变量同步
+    expect(w.find('.mj').attributes('style')).toContain('--mj-u: 1.44');
   });
 });
