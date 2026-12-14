@@ -83,6 +83,11 @@ const props = withDefaults(
      * 约定与 `PlayerChip.vue` 的 `part` 同款；同一座位允许挂两个实例各取一件。
      */
     part?: "all" | "avatar" | "meta";
+    /**
+     * 对手档布局（2026-12-14）：`default` = 既有竖列浮动组；`horizontal` = 跑得快 2 人局
+     * 顶座专用（头像在左、昵称/资产/托管在右、剩余牌数徽章在右）。仅对手档生效。
+     */
+    layout?: "default" | "horizontal";
   }>(),
   {
     balance: null,
@@ -91,6 +96,7 @@ const props = withDefaults(
     size: "opponent",
     mirror: false,
     part: "all",
+    layout: "default",
   },
 );
 
@@ -152,19 +158,50 @@ const balanceText = computed(() => compactBalance(props.balance));
     class="seat"
     :class="[
       `seat--${size}`,
-      { 'seat--active': isActive, 'seat--right': mirror },
+      { 'seat--active': isActive, 'seat--right': mirror, 'seat--horizontal': layout === 'horizontal' },
     ]"
   >
     <!--
       ============ 对手：zt5 浮动组（zt4 等宽纵列 + 底部数字牌，无底板，照欢乐斗地主） ============
     -->
     <template v-if="size === 'opponent'">
+      <!-- 2026-12-14：跑得快 2 人顶座水平档（头像左 + 信息列 + 剩牌徽章右） -->
+      <view v-if="layout === 'horizontal'" class="seat__hero">
+        <view class="seat__avatar-slot">
+          <view class="seat__avatar">
+            <text class="seat__avatar-initial">{{ initial }}</text>
+            <image class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+          </view>
+          <view class="seat__avatar-ring" />
+          <view v-if="isLandlord" class="seat__badge" />
+        </view>
+        <view class="seat__hero-meta">
+          <view class="seat__name">
+            <text>{{ name }}</text>
+          </view>
+          <text v-if="trustee" class="seat__trustee">托管中</text>
+          <view v-if="balance !== null" class="seat__coin">
+            <view class="seat__coin-icon" />
+            <text class="seat__coin-value">{{ balanceText }}</text>
+          </view>
+          <view v-else-if="baseScore > 0" class="seat__score">
+            <view class="seat__score-icon">分</view>
+            <text class="seat__score-value">底分 {{ baseScore }}</text>
+          </view>
+        </view>
+        <view
+          class="seat__count-tile"
+          :class="{ 'seat__count-tile--warn': tileWarn }"
+        >
+          <text class="seat__count-tile-num">{{ cardCount }}</text>
+        </view>
+      </view>
       <!--
         ============ zt5：zt4 纵列 + 剩余牌数字牌左右布局，数字牌**贴底** ============
         左对手：纵列在左、数字牌在头像组**右下**角；
         右对手（`.seat--right`）经 `row-reverse`：数字牌在头像组**左下**角。
       -->
-      <view class="seat__stack">
+      <view v-else class="seat__stack">
         <!--
           ============ zt4：头像(zt1)/昵称/货币三层纵列，宽度统一锁成头像宽 ============
         -->
@@ -670,5 +707,59 @@ const balanceText = computed(() => compactBalance(props.balance));
 .seat__count-tile--warn {
   background-image: $ftl-art-count-tile-warn;
   filter: drop-shadow(0 0 4px $ftl-color-danger-on-dark);
+}
+/**
+ * 水平档（2026-12-14）：跑得快 2 人局顶座。
+ * ⚠️ 必须位于文件末尾并用 `.seat--opponent.seat--horizontal`（(0,3,0)）压过上面既有
+ * `.seat--opponent *` 规则（同权时依赖源顺序，这里显式提高权重 + 追加末尾双保险）。
+ */
+.seat--opponent.seat--horizontal {
+  align-items: center;
+}
+.seat--opponent.seat--horizontal .seat__hero {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-5;
+}
+.seat--opponent.seat--horizontal .seat__hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-2;
+  min-width: 150px;
+  max-width: 240px;
+}
+.seat--opponent.seat--horizontal .seat__name {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  padding: 2px $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  color: $ftl-color-on-primary;
+  line-height: 1.1;
+}
+.seat--opponent.seat--horizontal .seat__trustee {
+  align-self: flex-start;
+  line-height: 1.2;
+}
+.seat--opponent.seat--horizontal .seat__coin,
+.seat--opponent.seat--horizontal .seat__score {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  justify-content: flex-start;
+  line-height: 1.1;
+}
+.seat--opponent.seat--horizontal .seat__count-tile {
+  margin-top: 0;
+  align-self: center;
+}
+.seat--opponent.seat--horizontal.seat--active .seat__avatar {
+  box-shadow: 0 0 0 $ftl-space-2 rgba($ftl-color-gold-light, 0.45);
 }
 </style>
