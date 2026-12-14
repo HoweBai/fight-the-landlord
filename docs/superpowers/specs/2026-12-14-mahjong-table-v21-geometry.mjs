@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * 川麻红金 v21 牌桌布局设计原型（2026-12-14，设计审查后修订）。仅设计期；生产不引用。
+ * 川麻红金 v21 牌桌布局设计原型（2026-12-14，设计审查 + 用户确认角标方案后定稿）。仅设计期；生产不引用。
  * 运行：node docs/superpowers/specs/2026-12-14-mahjong-table-v21-geometry.mjs
  *
  * v21 相对 v20 的空间语法重排（提案）：
  *  - 四家扇区化：左/右座位牌移到侧边中部（贴各自牌背列外侧）、上家座位牌到右上角、
- *    自家座位牌统一 160×56 放在手牌左上方；顶栏不再被座位牌压住；
+ *    自家座位牌统一 124×48 放在手牌左上方；徽标全部移出牌内、贴角浮动：
+ *    缺X 在右上角 / 状态（胡×N>听>托>庄）在右下角（36×18，右溢 8 / 上溢 6 / 下溢 4）；
+ *    昵称单行省略号；顶栏不再被座位牌压住；
  *  - 牌河固定环：上/下 10 列×2 行（x 472.16..861.84，y 130..244 / 462..576）、
  *    左右 4 列×5 行（x 345..575 / 759..989，y 围绕中央盘居中）；
  *    四条河统一 20 格、19+N 窗口；不再随副露 / 听牌 / 张数跳动；
@@ -36,10 +38,10 @@ const T = {
   drawnGap: 12,
   handMeldGap: 14,
   handLift: 10,
-  seatPlateW: 160,
-  seatPlateH: 56,
+  seatPlateW: 124,
+  seatPlateH: 48,
   topBandTop: 70,
-  topPlateTop: 68,
+  topPlateTop: 76,
   topBackH: 46,
   topBackW: 46 * (75 / 113),
   topMeldOverlap: 2,
@@ -50,7 +52,7 @@ const T = {
   sideBackH: 45.714,
   sideBackPitchMax: 22,
   sideBackPitchMin: 8,
-  sidePlateTop: 252,
+  sidePlateTop: 260,
   sideMeldXLeft: 214.34,
   sideMeldScale: 0.65,
   sideMeldVisualW: 56,
@@ -61,7 +63,7 @@ const T = {
   selfMeldW: 72 * (75 / 113),
   selfMeldOverlap: 4,
   selfMeldGroupGap: 8,
-  selfPlateTop: 560,
+  selfPlateTop: 568,
   topRiverCols: 10,
   topRiverRows: 2,
   sideRiverCols: 4,
@@ -86,6 +88,11 @@ const T = {
   playSlotGap: 8,
   calloutW: 152,
   calloutH: 88,
+  badgeW: 36,
+  badgeH: 18,
+  badgeOverhangRight: 8,
+  badgeOverhangTop: 6,
+  badgeOverhangBottom: 4,
   displayCap: 20,
   visibleCap: 19,
 };
@@ -256,10 +263,31 @@ function layoutBase(W, H, state) {
   const rightPlate = rect(W - outer - seatW, T.sidePlateTop, seatW, seatH);
   const selfPlate = rect(outer, T.selfPlateTop, seatW, seatH);
 
+  // —— 角标浮标（预览方案）：缺牌在右上角、状态（庄/听/胡/托）在右下角，全部贴角浮动，不占牌内宽度 ——
+  const badgeX = (plate) => plate.left + plate.width - T.badgeW + T.badgeOverhangRight;
+  const badgeTopY = (plate) => plate.top - T.badgeOverhangTop;
+  const badgeBottomY = (plate) => plate.top + plate.height + T.badgeOverhangBottom - T.badgeH;
+  const cornerBadges = Object.fromEntries(
+    [
+      ['top', topPlate],
+      ['left', leftPlate],
+      ['right', rightPlate],
+      ['self', selfPlate],
+    ].map(([side, plate]) => [
+      side,
+      {
+        lack: rect(badgeX(plate), badgeTopY(plate), T.badgeW, T.badgeH),
+        status: rect(badgeX(plate), badgeBottomY(plate), T.badgeW, T.badgeH),
+      },
+    ]),
+  );
+  const plateKeyOf = { top: 'topPlate', left: 'leftPlate', right: 'rightPlate', self: 'selfPlate' };
+
   // —— 左右家：牌背列（实际张数）+ 副露 lane（固定 0.65）——
   const sideBackW = T.sideBackW;
-  const sideBackLeft = outer + seatW + 8; // 180
-  const sideBackRight = W - outer - seatW - 8 - sideBackW; // 1123.66
+  // 原布局锚点固定，不随座位牌变窄移动
+  const sideBackLeft = outer + 160 + 8; // 180
+  const sideBackRight = W - outer - 160 - 8 - sideBackW; // 1123.66
   const sideBackPitch = clamp(
     (handTop - 8 - T.sideBackTop - T.sideBackH) / 13,
     T.sideBackPitchMin,
@@ -343,10 +371,10 @@ function layoutBase(W, H, state) {
   const calloutW = T.calloutW;
   const calloutH = T.calloutH;
   const callouts = {
-    top: rect(W - outer - 8 - calloutW, T.topPlateTop + seatH + 8, calloutW, calloutH), // 1166..1318 × 132..220
-    left: rect(outer + 4, T.sidePlateTop - 4 - calloutH, calloutW, calloutH), // 16..168 × 160..248
-    right: rect(W - outer - 8 - calloutW, T.sidePlateTop + seatH + 8, calloutW, calloutH), // 1166..1318 × 316..404
-    self: rect(outer + 4, T.selfPlateTop - 4 - calloutH, calloutW, calloutH), // 16..168 × 468..556
+    top: rect(W - outer - 8 - calloutW, 132, calloutW, calloutH), // 1166..1318 × 132..220
+    left: rect(outer + 4, 160, calloutW, calloutH), // 16..168 × 160..248
+    right: rect(W - outer - 8 - calloutW, 316, calloutW, calloutH), // 1166..1318 × 316..404
+    self: rect(outer + 4, 468, calloutW, calloutH), // 16..168 × 468..556
   };
   const bannerAnchors = {
     top: { x: callouts.top.left + calloutW / 2, y: callouts.top.top + calloutH / 2 },
@@ -452,6 +480,17 @@ function layoutBase(W, H, state) {
     }
     if (rv.raw <= rv.cells && rv.badgeCount !== 0) checks.push(`${name} 未溢出却有徽标`);
   }
+  // 4.5) 角标浮标：画布内，除自己的座位牌外不得与任何实体相交（覆盖自己两角为设计）
+  for (const [side, pair] of Object.entries(cornerBadges)) {
+    if (hit(pair.lack, pair.status)) checks.push(`cornerBadge ${side} 缺/状态 互相相交`);
+    for (const [slot, badge] of Object.entries(pair)) {
+      if (!inside(badge, W, H)) checks.push(`cornerBadge ${side}.${slot} 画布越界`);
+      for (const name of solidNames) {
+        if (name === plateKeyOf[side]) continue;
+        if (hit(badge, rects[name])) checks.push(`cornerBadge ${side}.${slot}×${name} 相交`);
+      }
+    }
+  }
   // 5) 顶家组不得撞上右上座位牌 / 左右座位牌与牌背/副露 lane 不相交
   if (topPlate.left < topGroupLeft + topGroupW + 4 - 0.01) checks.push('topPlate×topGroup 过近');
   // 6) 出牌按钮/playSlots 只在手牌右下且距手牌 ≥8（已由 all-pairs 覆盖 hand×discard 等）
@@ -465,6 +504,7 @@ function layoutBase(W, H, state) {
     hub,
     rivers,
     seatPlates: { top: topPlate, left: leftPlate, right: rightPlate, self: selfPlate },
+    cornerBadges,
     backs: {
       top: { rect: topBacks, tileW: T.topBackW, tileH: T.topBackH, gap: gapT, count: seats.top.handCount },
       left: { rect: leftBacks, tileW: sideBackW, tileH: T.sideBackH, pitch: sideBackPitch, count: seats.left.handCount },
@@ -570,6 +610,12 @@ function layout(W, H, state) {
     first: tr(base.playSlots.first),
     second: tr(base.playSlots.second),
   };
+  const cornerBadgeScaled = Object.fromEntries(
+    Object.entries(base.cornerBadges).map(([k, v]) => [
+      k,
+      { lack: tr(v.lack), status: tr(v.status) },
+    ]),
+  );
   return {
     ...base,
     rects,
@@ -577,6 +623,7 @@ function layout(W, H, state) {
     seatPlates: Object.fromEntries(Object.entries(base.seatPlates).map(([k, v]) => [k, tr(v)])),
     callouts: calloutScaled,
     playSlots: playSlotScaled,
+    cornerBadges: cornerBadgeScaled,
     checks,
     s: u,
     offsetX: ox,
