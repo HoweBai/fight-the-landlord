@@ -195,7 +195,9 @@
 - [x] 临时真浏览器 preview（9 张多分辨率截图 + DOM rect/破图/错误/溢出取证）与临时文件/进程清理；
 - [x] 独立代码审查（Critical 0 / Important 0 / Minor 6 全修）并复跑全量验证；
 - [x] 文档/台账/交接更新（本 commit）；
-- [ ] 工作区干净检查 → push dev → `bash scripts/deploy/deploy-dev.sh`（部署结果记录于交接文档/最终报告）。
+- [x] 工作区干净检查 → push dev（`414d8148..024f5665`）→ `bash scripts/deploy/deploy-dev.sh`
+  → 成功：tag `dev-024f566` 部署测试服；`/api/health`(钉 IP)=200、`/admin/app.js` 与 tag
+  逐字节一致、站点根 200；回滚点 `dev-414d814`。
 
 ---
 
