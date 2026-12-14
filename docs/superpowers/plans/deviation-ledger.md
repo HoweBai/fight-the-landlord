@@ -829,3 +829,18 @@
   覆盖 16:9/19.5:9/2.17:1/20:9/4:3/claim/lack，全部 broken=0、控制台 0 错误、无溢出、DOM rect
   与 layout 对齐；截图拍摄于 `2429bf6b`，后续 `37c4f5ed` 仅注释/非有限 discards 守卫/额外 checks/
   测试（不改变合法输入渲染），修复后已复跑全量验证与 H5 真构建。
+
+## 麻将牌桌 UI 修复片（2026-12-15）
+
+- **PlayActions 多杠 picker item min-height 48→40（u×hs）**：独立审查 + 真浏览器基座
+  1334×750 实测 4 项 2 行 picker 外高 118（2×48+gap6+padding12+$ftl-hairline border 4），
+  `slot2.top=514` ⇒ 底部 632，压手牌（top 630）2px、压抬升选中摸牌（top 620）12px；
+  改项高 40 ⇒ 外高 102、底部 616（距选中摸牌顶余 4），1280×720 hud1.042 底部 612.4
+  （余 8），窄帧/高屏不撞 calloutRight；真浏览器 44 景复验 picker 重叠 0。
+- **真浏览器子元素 rect 门禁用组件根元素作原子叶节点**：uni-app H5 的 `<image>`/`<text>`
+  渲染为 `uni-image`/`uni-text` 组件，内部 inline `<span>` 的字体度量盒（约 1.34×font-size）
+  不代表可见盒，逐内部节点会误报 callout 文本越界 0.5–0.95px；改用 `.mj-tile`/`UNI-TEXT`
+  为叶节点，其余文本/牌面/按钮/槽位仍逐叶查包含与两两不重叠。
+- **验收证据**：656 几何原型 ALL GREEN；client 2092 tests + lint；protocol 388 / shared 569 /
+  game-service 306 / conformance 58 + lint；build:h5 DONE；真浏览器 44/44（DOM 最大偏差
+  0.01 物理 px、tray/callout overrun/overlap 0、Hub 最小余量 5.05px、picker gap ≥14px）。

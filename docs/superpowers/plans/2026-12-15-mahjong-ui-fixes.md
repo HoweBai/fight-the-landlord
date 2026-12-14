@@ -57,7 +57,7 @@ v21 交互语义不变。
 3. **组件 HUD 上限**：`--mj-hs-hub=1.15`（Hub 7字符省略态不溢出圆盘；**Hub 样式只含 `--mj-hs-hub`，严禁 `--mj-u`**；padding `0 4px*hs` 无裸1px）；`--mj-hs-soft=1.15`+slot96+event 横向 row；**Callout chips 保持 base 不乘 soft**（tile14/21*u、text12*u、padding/gap*u），最坏 active(row)+3 chips 2行 ≈86.8<96；`--mj-hs-lack=1.2`+head34 固定(+padding0)+**推荐标在圆钮内底部**（不溢出 560×122、不盖标题）；confirm 56×tray；exchange-row gap 固定 12u；claim/exchange 余量按 spec D10；真浏览器按子元素 rect 包含 + 子元素互不重叠门禁。
 4. **听牌门控拆分**：`myTingVisible` 只控自己 `.mj__ting`/标签/弹层/tingCount；座位听角标用 `tingVisible && !isOut[seat] && !(isXlch && huInfos.some(h=>h.seat===seat)) && tingSeats.includes(seat)`；补「我胡/退场时他家听角标仍在、他家已胡隐藏、xzdd isOut、exchange/lack 全隐、loads.tingCount 随 myTingVisible」测试；`.mj__ting-label` 乘 `--mj-hs-soft`；drawn CSS 所有权归 Task2 实现+测试。
 5. **HandBacks**：仅 `vertical && pitch >= 8 && shown>1` 分组，effStep 公式（结果 ≤pitch；异常钳≥4/退回 pitch），i>1 才 margin，首张无 margin；pitch=0/4/6、横排、亮牌、shown≤1 保持旧行为；revealed 用 background+inset box-shadow（无 border/padding，不改盒高）；总高≤原 rect 断言。
-6. **PlayActions picker/Hub 指针**：picker `right:calc(100% + 8px * var(--mj-u, 1)); top:0; width:calc(190px * var(--mj-u, 1) * var(--mj-hs, 1))`；item `flex:0 0 calc(50% - 3px * var(--mj-u, 1) * var(--mj-hs, 1)); min-height:calc(48px * var(--mj-u, 1) * var(--mj-hs, 1))`；padding/gap 乘 u*hs；允许覆盖右副露/牌背（z4>z1/2 opaque），不得与 calloutRight(z5)/手牌/画布外重叠（base/hud/窄帧算 + 真浏览器打开 picker 验证）；Hub 指针在圆盘内侧（top/bottom/left/right 2 设计px 内缩，无负偏移），尺寸/偏移仅乘 `--mj-hs-hub`。
+6. **PlayActions picker/Hub 指针**：picker `right:calc(100% + 8px * var(--mj-u, 1)); top:0; width:calc(190px * var(--mj-u, 1) * var(--mj-hs, 1))`；item `flex:0 0 calc(50% - 3px * var(--mj-u, 1) * var(--mj-hs, 1)); min-height:calc(40px * var(--mj-u, 1) * var(--mj-hs, 1))`（验证期 48→40，见 Task 4 记录）；padding/gap 乘 u*hs；允许覆盖右副露/牌背（z4>z1/2 opaque），不得与 calloutRight(z5)/手牌/画布外重叠（base/hud/窄帧算 + 真浏览器打开 picker 验证）；Hub 指针在圆盘内侧（top/bottom/left/right 2 设计px 内缩，无负偏移），尺寸/偏移仅乘 `--mj-hs-hub`。
 7. **顶栏**：规则按钮 text「规则」、computed `rulesAria = compactRules ? '规则：'+compactRules : ''` 绑定 `:aria-label`、`v-if="compactRules"`、reset 样式 + `&::after{border:none}`；左组 min-width0/ellipsis；view=null（waitingForDeal）不渲染按钮；托管/更多胶囊。
 8. **测试更新**：全部有判别力地更新到新基准/新样式（不能放宽成恒真）；CSS 断言用允许空白的 regex 且同时校验 `var(--mj-u` 与对应 `var(--mj-hs*`；对 null 分数、HandBacks margin、Hub 字号、Board/layout 锚点按下方「旧测试更新清单」执行；既有交互/动画/防泄漏测试保留。
 
@@ -184,7 +184,7 @@ v21 交互语义不变。
 - `MahjongHandBacks.vue`：分组仅在 `vertical && pitch >= 8 && shown>1`：`boundaries=Math.floor((shown-1)/3)`、`rawStep=((shown-1)*pitch - boundaries*8)/(shown-1)`、`effStep=rawStep>=4?rawStep:pitch`（总高≤原高）；模板 marginTop 仅 `i>1`（`effStep - tileH + (组首?8:0)`，组首 `(i-1)%3===0`）；横排/亮牌/`shown<=1`/`pitch<8` 保持旧 margin/0；`revealed` 根加 `.mj-backs--revealed`；CSS 该类只加 background/inset box-shadow/border-radius（无 border/padding/宽高变化）；保留 `dealNonce/tail/revealNonce` 逻辑与测试。
 - `MahjongSeatCallout.vue`：**不加 hud prop**；event 改横向 row（`flex-direction: row; align-items: center; gap: calc(4px * var(--mj-u, 1) * var(--mj-hs-soft, 1))`）；event 字号/padding 乘 `--mj-u * --mj-hs-soft`（cap1.15）；**chips 保持 base 不乘 soft**：`scaled(n)=round2(n*props.u)`，chip text base 11→12px × `--mj-u`，chip padding/gap 只乘 `--mj-u`；chip 边框改 `rgba($ftl-color-mj-cream, .3)`；保持 active/chips 同显/DOM 顺序/动画/预算（最坏 active+sub+3 chips ≈86.8<96）。
 - `MahjongDecisionTray.vue`：props 增 `hud?: number` 默认1（内部 `safeHud = Number.isFinite(hud) ? clamp(hud,1,1.4) : 1`）；`scaled(n)=round2(n*props.u*cap)`，cap 按 mode：lack/lackWait `min(safeHud,1.2)`，其余 `min(safeHud,1.4)`；CSS：根 padding `4px 14px`、gap `2px * var(--mj-u, 1)`；claim/exchange 用 `--mj-u * --mj-hs-tray`（btn height56/min-width84/font20/padding10、caption13、confirm height **56**/min-width116/font15/sub10、slots40×58、title17/subtitle12、**exchange-row gap 固定 `12px * var(--mj-u, 1)` 不乘 hs**）；lack/lackWait 用 `--mj-u * --mj-hs-lack`（title14、summary text11、tiles `scaled`、lack-btn 66×66/font26、rec11；**head height `calc(34px * var(--mj-u, 1))` 固定不乘 hs**；`.mj-tray--lack` padding-top/bottom 0；**`mj-tray__lack-rec` 移入圆钮内底部**：`top:auto; bottom: calc(4px * var(--mj-u, 1) * var(--mj-hs-lack, 1));`）；`.mj-tray__wait` 在 `.mj-tray--lack/.mj-tray--lackWait` 用 lack cap，其余 tray cap；保持所有模式文案/交互/emit/anim-decision-in/claim-pulse/背景不透明 ≥0.98。
-- `MahjongPlayActions.vue`：props 增 `hud?: number` 默认1（内部 `safeHud=有限数?clamp(hud,1,1.4):1`）；`scaled(n)=round2(n*props.u*safeHud)`；CSS font22/sub12 用 `--mj-u * --mj-hs`；`.mj-play__gang-picker` 改 `right: calc(100% + 8px * var(--mj-u, 1)); top: 0; width: calc(190px * var(--mj-u, 1) * var(--mj-hs, 1)); padding/gap * var(--mj-u,1) * var(--mj-hs,1);`，item **`flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * var(--mj-hs, 1)); min-height: calc(48px * var(--mj-u, 1) * var(--mj-hs, 1));`** 且 padding/gap/font 乘 u*hs；保留 z-index4 root / pointer-events 规则；允许 popover 覆盖右副露/牌背（z4 高于 z1/2，不透明底），但不得与 calloutRight(z5)/手牌/画布外重叠（base/hud/窄帧公式算 + 真浏览器打开 picker 验证）；保持交互/多杠/关闭逻辑。
+- `MahjongPlayActions.vue`：props 增 `hud?: number` 默认1（内部 `safeHud=有限数?clamp(hud,1,1.4):1`）；`scaled(n)=round2(n*props.u*safeHud)`；CSS font22/sub12 用 `--mj-u * --mj-hs`；`.mj-play__gang-picker` 改 `right: calc(100% + 8px * var(--mj-u, 1)); top: 0; width: calc(190px * var(--mj-u, 1) * var(--mj-hs, 1)); padding/gap * var(--mj-u,1) * var(--mj-hs,1);`，item **`flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * var(--mj-hs, 1)); min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs, 1));`**（验证期修订 48→40，见 Task 4 记录） 且 padding/gap/font 乘 u*hs；保留 z-index4 root / pointer-events 规则；允许 popover 覆盖右副露/牌背（z4 高于 z1/2，不透明底），但不得与 calloutRight(z5)/手牌/画布外重叠（base/hud/窄帧公式算 + 真浏览器打开 picker 验证）；保持交互/多杠/关闭逻辑。
 - `MahjongBoard.vue`：向 DecisionTray/PlayActions 传 `:hud="layout.hud"`（有效值）；不向 SeatCallout 传 hud；保留 root vars。
 - Tests：组件测试更新并新增边界（Hub 顺序/新字号/`--mj-hs-hub`/严禁 `--mj-u` 子串/无负偏移 pointer/无裸1px；River 无 inline filter/cream outline/落桌动画；HandBacks 1..14/pitch0/4/6/首张无 margin/组缝/总高≤rect/亮牌底板无 border/padding/错峰；Callout event row/CSS soft1.15/chips base text12/无 hud prop/tile 不随 soft；DecisionTray 新 CSS 表达式/confirm56/head34/lack rec 内侧/hud tiles/mode caps/非法 hud→1/子元素预算；PlayActions picker 新位置/尺寸/flex-basis/hud tiles/非法 hud→1；Board 传 hud props，窄帧 800×450 等断言传 layout.hud=1.32531 而非 1.4）。
 
@@ -259,7 +259,7 @@ v21 交互语义不变。
 - `mahjong-decision-tray.test.ts`：CSS 正则改为 `calc(56px * var(--mj-u, 1) * var(--mj-hs-tray, 1))` 等
   （允许空白且同时含 `--mj-u`/`--mj-hs-*`）；confirm height56；lack head34（不再28）；
   lack rec 内侧 bottom；tile scaled cap 测试（lack1.2/claim1.4）；非法 hud→1；保留六模式行为测试。
-- `mahjong-play-actions.test.ts`：picker 新定位（right/top/width/flex-basis/min-height）、tile `u*safeHud`、
+- `mahjong-play-actions.test.ts`：picker 新定位（right/top/width/flex-basis/min-height=40u*hs）、tile `u*safeHud`、
   非法 hud→1；保留交互/多杠/关闭/源码闸（z4、无1px/hex/infinite）。
 - `mahjong-skin.test.ts`：token 列表加 4 个 seat token + 对比度 ≥4.5（对 #1c0808）；Hub 不含 `--mj-u` 子串；
   needU 列表保留 `var(--mj-u`；无裸 hex/1px 扫描继续绿。
@@ -288,3 +288,53 @@ v21 交互语义不变。
   hud1.4 测试用 844×390/1623 帧；删无意义 check 示例；组件 hud/var 默认兜底1；SeatChip side 可选/CSS
   顺序；var 空格与 rulesAria computed；原型头注释/sideMeldXLeft 清理；Tray 值钉死（gap12u/head34u/
   rec 内底部/wait 变量）；计划先提交再开工、preview 清理后 commit。
+
+---
+
+## Task 4 代码审查与验证记录（2026-12-15）
+
+### 独立代码审查（`3f0d9755..3f581883`，独立 reviewer）
+- 结论：**PASS WITH IMPORTANT FIXES**（1 Important + 2 Minor）。
+- **Important**：PlayActions 多杠 picker 4 项 2 行外高 118，基座 1334×750 下底部 632 压手牌
+  （top 630）2px、压抬升选中摸牌（top 620）12px、1280×720 hud1.042 下压抬升牌 8.7px；
+  违反 D10/H4「不与手牌重叠」。处置：item `min-height` 48→40（同 u×hs），base 外高 102、
+  底部 616（距选中摸牌顶 620 余 4）；补 PlayActions 多视口 picker 几何单测 + 真浏览器 picker
+  选中牌重叠门禁；浏览器复验 gap：1334×750=14、844×390=26.85、800×450=26.78、
+  1280×590=31.09、2400×1080=20.16 物理 px，overlapHand/overlapCalloutRight/overlapSelected 均 0。
+- **Minor 已修**：补 Board `mySeat≠0` 方位/单字/全称旋转测试；补 SeatChip active-strong vs
+  winner 样式分离与 CSS 顺序（side<me<active<winner）测试；补布局 四槽 vs info 安全边几何测试；
+  清理 Board/原型过时注释（124×48/214.34）；临时 preview 已删除（不入库）。
+
+### 全量验证（2026-12-15）
+- `node docs/superpowers/specs/2026-12-15-mahjong-ui-fixes-geometry.mjs` → **ALL GREEN (400 base + 256 hud = 656 cases)**。
+- dist 前置：`pnpm -C packages/protocol build && pnpm -C packages/shared build` 通过。
+- `pnpm -C apps/client test` → **146 passed | 2 skipped (148)，2092 passed | 2 skipped (2094)**。
+- `pnpm -C apps/client run lint`（vue-tsc）通过。
+- `pnpm -C packages/protocol test` → 28 files / 388 passed；`packages/shared test` → 51 / 569 passed；
+  `packages/game-service test` → 38 / 306 passed；`tools/conformance test` → 5 / 58 passed；
+  `tools/conformance run lint` 通过；`pnpm -C apps/client build:h5` → DONE。
+- 真浏览器（生产 `layoutMetrics` + `mahjongTableLayoutV21({hudScale})` 复刻；CDP 注入
+  `animation:none!important;transition:none!important` + prefers-reduced-motion reduce；44 景全覆盖）：
+  - 视口 8 档：844×390、1280×590、800×450、1280×720、1334×750、1024×768、1334×1000、2400×1080；
+  - fixture：normal / worst（长昵称+7位分数+四槽同显+缺/胡×2/庄/托）/ claim / lack /
+    exchange（自动选 3 张）/ ended / multiHu（active 自摸+sub 3 番+3 chips+2）/ picker（4 杠选项+
+    选中末张抬升）/ free（balances=null）；
+  - 结果：**44/44 ok**；`loadFailures=0`、控制台错误 0、`scrollOverflow=0`；
+  - DOM rect vs layout：**最大物理偏差 0.01px**（容差 0.5）；
+  - tray/callout：子叶 overrun=0、pair-overlap=0（最坏 claim 4 按钮 / lack 推荐标 / exchange 3 槽 /
+    multiHu active+sub+3 chips+2 全覆盖）；
+  - Hub 圆盘：全部叶角距离 ≤ 内半径-1px，最小余量 5.05 物理 px（picker-844×390），指针在盘内，
+    顺序 timer→status→wall→label；
+  - 座位牌 info vs 角标：0 交叠（含 7 位分数+长名+四槽）；长名省略样式 overflow hidden/ellipsis/nowrap；
+  - picker：画布内、不与 calloutRight/hand/抬升选中牌重叠（见上 gap）；
+  - HUD 物理尺寸（§3 目标，实测）：844×390 plate 113.56×34.94、badge 26.2×13.1、discard 69.88×46.59；
+    800×450 123.99×38.15 / 28.61×14.31 / 76.29×50.86；1280×590 155.99×48 / 35.99×17.99 / 95.99×64；
+    1024×768 155.99×47.99 / 35.99×17.99 / 95.99×64；1280×720 156×47.99 / 36×17.99 / 96×63.99；
+    1334×750 156×48 / 36×18 / 96×64；2400×1080 224.64×69.12 / 51.84×25.92 / 138.24×92.16；
+    字体/控件设计值与物理值全部通过（844×390：名 10.92、角标 9.46、Hub 墙 17.94/状态 8.97/
+    timer 7.77、顶栏 14.87/10.82、callout main/sub/chip≈15.5/7.8/6.2、claim btn 高 40.8、
+    confirm 高 40.8、lack 圆钮 41.2）；手牌/牌河/环牌面尺寸全部匹配 layout 不变。
+  - 已目视核对截图：normal-844×390/1280×590/1334×750/2400×1080、worst-844×390、claim-844×390、
+    lack-844×390、exchange-844×390、multiHu-844×390、picker-1334×750/844×390、ended-1334×750、
+    free-844×390（无分数行）；截图在 gitignored `.superpowers/mahjong-ui-fixes/live-shots/`。
+- 临时 preview 已删除、Vite 进程已停；`.superpowers/mahjong-ui-fixes/` 仅留 gitignored 取证。
