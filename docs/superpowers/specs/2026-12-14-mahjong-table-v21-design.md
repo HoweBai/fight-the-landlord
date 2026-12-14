@@ -365,3 +365,9 @@ play（currentPlayer === me）：
 - 昵称单行省略号（预览以「江南烟雨客」→「江南烟…」验证）；分数完整不截断；
 - 四家牌卡锚点随之更新（D2 / §3.1 / §4），callout 槽保持原位置不变（与角标留 ≥4px 间隙）；
 - 原型重跑 `ALL GREEN (135 cases)`，最终 mockup 12 张截图覆盖 1334×750 / 2400×1080 / 1334×1000。
+
+### 实现计划审查补充裁决（2026-12-14）
+
+- **D9「等待态不渲染决策带」口径**：以 D12/D13/§3.4 与交接为准——`exchange`/`lack` 阶段我已提交的等待态渲染**只读等待式决策带（无按钮）**（可含 exchangeResult 摘要）；`play` 等待他人、`claim/rob` 非我 active、托管时不渲染决策带。
+- **conformance `exchangeResult` 防泄漏**：不把 `exchangeResult` 加入全局 `LEAK_KEYS`（本人 lack 视图合法携带该字段）；改为有判别力的四座隔离断言（本人 myPick 等于提交牌、非本人无该字段、`exchangePick` 仍为全局禁键）。
+- **rob 生产形态**：服务器抢杠窗口为 `state='claim' + windowId='rob:N'`；客户端 `isRob` 必须同时识别 `state==='rob'` 与 `windowId` 前缀 `rob:`。
