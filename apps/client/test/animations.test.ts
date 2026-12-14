@@ -454,73 +454,51 @@ describe('Task 10：麻将动效 + 无限闸', () => {
   });
 
   /**
-   * 终审 Important 2：HuBanner 锚点居中。
-   *
-   * 组件基类用 `transform: translate(-50%, -100%)` 把 banner 的**底边中点**钉在画布锚点上；
-   * 但 CSS 动画期间 keyframe 的 transform **整体覆盖**基类 —— 旧关键帧在 30%/70% 写
-   * `transform: none`，可见停留期 banner 的左上角落在锚点上。修法：四帧都烘焙居中平移。
+   * v21：SeatCallout / DecisionTray 入场动画的机械判据。
+   * - 独立规则（动画闸只捕获分组最后选择器）、一次性、backwards、起始态可见（无 opacity:0）；
+   * - 进 reduced-motion 整组降级清单；无 infinite；旧 HuBanner 动画与组件已删除。
    */
-  it('⑨ ftl-hu-banner 每一帧都带 translate(-50%, -100%)（动画不得覆盖锚点居中）', () => {
+  it('⑨ anim-callout-pop / anim-decision-in 独立规则 + 起始可见 + 无 infinite', () => {
     const code = stripComments(anim!.content);
-    const at = code.search(/@keyframes\s+ftl-hu-banner/);
-    expect(at, '@keyframes ftl-hu-banner 必须存在').toBeGreaterThanOrEqual(0);
-    const body = braceBlock(code, at);
-    expect(body).not.toBeNull();
-    const frames = [...body!.matchAll(/(?:0%|30%|70%|100%)\s*\{([^}]*)\}/g)];
-    expect(frames, '0%/30%/70%/100% 四帧都必须存在').toHaveLength(4);
-    for (const [, inner] of frames) {
-      expect(
-        inner,
-        '动画期 keyframe 的 transform 会整体覆盖基类居中 —— 每一帧都必须自带 translate(-50%, -100%)',
-      ).toContain('translate(-50%, -100%)');
+    for (const [cls, name, dur, fromRe] of [
+      ['anim-callout-pop', 'ftl-callout-pop', '0.26s', /from\s*\{[^}]*scale\(\.9\)/],
+      ['anim-decision-in', 'ftl-decision-in', '0.18s', /from\s*\{[^}]*translateY\(10px\)/],
+    ] as const) {
+      const standalone = new RegExp(`(?:^|[\n}])\\s*\\.${cls}\\s*\\{([^}]*)\\}`, 'm').exec(code);
+      expect(standalone, `.${cls} 必须是独立规则`).not.toBeNull();
+      const body = standalone![1]!;
+      expect(body).toContain(`animation: ${name} ${dur}`);
+      expect(body).toContain('backwards');
+      expect(body).not.toMatch(/\binfinite\b/);
+      const at = code.search(new RegExp(`@keyframes\\s+${name}`));
+      expect(at, `@keyframes ${name} 必须存在`).toBeGreaterThanOrEqual(0);
+      const frames = braceBlock(code, at);
+      expect(frames, `${name} 关键帧`).not.toBeNull();
+      expect(frames!).toMatch(fromRe);
+      expect(frames!).not.toContain('opacity');
     }
-
-    // 组件基类保留居中 transform（reduced-motion / 动画不执行时的兜底）。
-    const banner = sources.find(
-      (f) => f.path === `${MAHJONG_DIR}MahjongHuBanner.vue`,
-    );
-    expect(banner, 'MahjongHuBanner.vue 必须在源码扫描集合里').toBeDefined();
-    expect(stripComments(banner!.content)).toContain('transform: translate(-50%, -100%)');
-
-    // 判别力：任一帧退回 `transform: none`（覆盖基类居中）必须被判负。
-    const bad =
-      '@keyframes ftl-hu-banner { 0% { transform: translate(-50%, -100%) scale(1.4); } 30% { transform: none; } 70% { transform: translate(-50%, -100%); } 100% { transform: translate(-50%, -100%); } }';
-    const badBody = braceBlock(bad, bad.search(/@keyframes\s+ftl-hu-banner/))!;
-    const badFrames = [...badBody.matchAll(/(?:0%|30%|70%|100%)\s*\{([^}]*)\}/g)];
-    expect(
-      badFrames.some(([, inner]) => !inner!.includes('translate(-50%, -100%)')),
-      '合成负样本必须被判负',
-    ).toBe(true);
+    // 旧 HuBanner 动画已删除；组件不再存在
+    expect(code).not.toContain('ftl-hu-banner');
+    expect(code).not.toContain('.anim-hu-banner');
+    expect(sources.find((f) => f.path === `${MAHJONG_DIR}MahjongHuBanner.vue`)).toBeUndefined();
+    // v21 接线在位
+    const callout = sources.find((f) => f.path === `${MAHJONG_DIR}MahjongSeatCallout.vue`);
+    expect(callout, 'MahjongSeatCallout.vue 必须在源码扫描集合里').toBeDefined();
+    expect(stripComments(callout!.content)).toContain('anim-callout-pop');
+    const tray = sources.find((f) => f.path === `${MAHJONG_DIR}MahjongDecisionTray.vue`);
+    expect(tray, 'MahjongDecisionTray.vue 必须在源码扫描集合里').toBeDefined();
+    expect(stripComments(tray!.content)).toContain('anim-decision-in');
   });
 
-  /**
-   * 终审残留：reduced-motion 的整组 `transform: none !important` 会压掉
-   * 组件基类的 `translate(-50%, -100%)`，把胡 banner 钉在锚点左上角。
-   * 因此 `.anim-hu-banner` 必须单列，只关 animation/transition，不动 transform。
-   */
-  it('⑩ reduced-motion 只关胡 banner 动画，不压掉居中 transform', () => {
+  it('⑩ reduced-motion 整组降级清单覆盖 .anim-callout-pop / .anim-decision-in；旧 hu-banner 无残留', () => {
     const code = stripComments(anim!.content);
     const at = code.search(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
     expect(at, 'prefers-reduced-motion 媒体查询必须存在').toBeGreaterThanOrEqual(0);
     const block = braceBlock(code, at);
     expect(block).not.toBeNull();
-
-    // 1) 不得出现在整组 `transform: none !important` 的清单里。
-    const blanket = /([^{}]*\{[^}]*transform:\s*none\s*!important[^}]*\})/.exec(block!);
-    expect(blanket, '整组降级规则必须存在').not.toBeNull();
-    expect(blanket![1], '胡 banner 不得被整组清除 transform').not.toContain('.anim-hu-banner');
-
-    // 2) 自己的降级规则只关动画，不碰 transform。
-    const own = /\.anim-hu-banner\s*\{([^}]*)\}/.exec(block!);
-    expect(own, 'reduced-motion 下仍要有一条 .anim-hu-banner 规则').not.toBeNull();
-    expect(own![1]).toMatch(/animation:\s*none/);
-    expect(own![1], '不得 transform: none（会压掉基类居中）').not.toMatch(/transform:\s*none/);
-
-    // 判别力：把 transform: none 写回单列规则必须被判负。
-    const bad =
-      '@media (prefers-reduced-motion: reduce) { .anim-hu-banner { animation: none !important; transform: none !important; } }';
-    const badBlock = braceBlock(bad, bad.search(/@media/))!;
-    expect(/\.anim-hu-banner\s*\{([^}]*)\}/.exec(badBlock)![1]).toMatch(/transform:\s*none/);
+    expect(block!).toContain('.anim-callout-pop');
+    expect(block!).toContain('.anim-decision-in');
+    expect(block!).not.toContain('.anim-hu-banner');
   });
 });
 

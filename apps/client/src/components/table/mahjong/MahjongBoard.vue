@@ -48,14 +48,14 @@ import {
   type ClaimSourceInfo,
   type VisibleDiscardsOpts,
 } from '../../../game/mahjong-claims';
-import { meldKey } from '../../../game/mahjong-keys';
+import { meldKey, parseMeldKey } from '../../../game/mahjong-keys';
 import MahjongSeatChip from './MahjongSeatChip.vue';
 import MahjongHandBacks from './MahjongHandBacks.vue';
 import MahjongRiver from './MahjongRiver.vue';
 import MahjongHub from './MahjongHub.vue';
 import MahjongTile from './MahjongTile.vue';
 import MahjongMeld from './MahjongMeld.vue';
-import MahjongHuBanner from './MahjongHuBanner.vue';
+import MahjongSeatCallout from './MahjongSeatCallout.vue';
 import MahjongDecisionTray from './MahjongDecisionTray.vue';
 import MahjongPlayActions from './MahjongPlayActions.vue';
 import { haptic } from '../../../feedback/haptics';
@@ -1038,14 +1038,47 @@ const lackRecommendation = computed<MahjongSuit | null>(() => {
   return minIdx as MahjongSuit;
 });
 
-// —— 旧 HuBanner 队列（Task 5 替换为 SeatCallout）——
+// —— SeatCallout 统一事件队列（合并原 HuBanner 与座位事件大字；不双播）——
 function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
-const bannerQueue = ref<Array<{ seat: number; fan: number; selfDraw: boolean }>>([]);
-const currentBanner = ref<typeof bannerQueue.value[0] | null>(null);
-const bannerSeq = ref(0);
-const bannerAtVersion = ref<number | null>(null);
+interface CalloutInputEvent {
+  seat: number;
+  main: string;
+  sub?: string;
+}
+interface CalloutEvent extends CalloutInputEvent {
+  seq: number;
+}
+const calloutQueue = ref<CalloutInputEvent[]>([]);
+const currentCallout = ref<CalloutEvent | null>(null);
+const calloutAtVersion = ref<number | null>(null);
+let calloutSeqCounter = 0;
+function showNextCallout(): void {
+  calloutSeqCounter += 1;
+  const next = calloutQueue.value.shift() ?? null;
+  currentCallout.value = next ? { ...next, seq: calloutSeqCounter } : null;
+  calloutAtVersion.value = props.view?.version ?? null;
+}
+function enqueueCallout(ev: CalloutInputEvent): void {
+  calloutQueue.value.push(ev);
+  if (!currentCallout.value) showNextCallout();
+}
+function onCalloutDone(): void {
+  showNextCallout();
+}
+function calloutActiveFor(seat: number): { main: string; sub?: string } | null {
+  const cur = currentCallout.value;
+  if (!cur || cur.seat !== seat) return null;
+  return cur.sub === undefined ? { main: cur.main } : { main: cur.main, sub: cur.sub };
+}
+const huInfosBySeat = computed<Record<number, MahjongHuInfo[]>>(() => {
+  const out: Record<number, MahjongHuInfo[]> = { 0: [], 1: [], 2: [], 3: [] };
+  for (const info of props.view?.huInfos ?? []) {
+    if (out[info.seat]) out[info.seat]!.push(info);
+  }
+  return out;
+});
 function countHuBySeat(infos: readonly MahjongHuInfo[]): Map<number, number> {
   const counts = new Map<number, number>();
   for (const info of infos) counts.set(info.seat, (counts.get(info.seat) ?? 0) + 1);
@@ -1091,11 +1124,6 @@ onUnmounted(() => {
   motionLegacy = false;
   motionQuery = null;
 });
-function showNextBanner(): void {
-  bannerSeq.value += 1;
-  currentBanner.value = bannerQueue.value.shift() ?? null;
-  bannerAtVersion.value = props.view?.version ?? null;
-}
 watch(
   () => props.view?.huInfos,
   (infos, prev) => {
@@ -1104,7 +1132,7 @@ watch(
       for (const [seat, n] of countHuBySeat(infos)) seenHuCounts.set(seat, n);
       return;
     }
-    const newlyAdded: typeof bannerQueue.value = [];
+    const newlyAdded: Array<{ seat: number; fan: number; selfDraw: boolean }> = [];
     const nthBySeat = new Map<number, number>();
     for (const info of infos) {
       const nth = (nthBySeat.get(info.seat) ?? 0) + 1;
@@ -1116,9 +1144,12 @@ watch(
     for (const [seat, nth] of nthBySeat) {
       seenHuCounts.set(seat, Math.max(seenHuCounts.get(seat) ?? 0, nth));
     }
-    if (newlyAdded.length > 0) {
-      bannerQueue.value.push(...newlyAdded);
-      if (!currentBanner.value) showNextBanner();
+    for (const ev of newlyAdded) {
+      enqueueCallout({
+        seat: ev.seat,
+        main: ev.selfDraw ? '自摸' : '胡',
+        ...(ev.fan > 0 ? { sub: `${ev.fan} 番` } : {}),
+      });
     }
   },
   { deep: true },
@@ -1126,18 +1157,18 @@ watch(
 watch(
   () => props.view?.version,
   (v) => {
-    if (!currentBanner.value) return;
+    if (!currentCallout.value) return;
     if (!prefersReducedMotion()) return;
-    if (bannerAtVersion.value === (v ?? null)) return;
-    showNextBanner();
+    if (calloutAtVersion.value === (v ?? null)) return;
+    showNextCallout();
   },
 );
 watch(
   () => props.settlementRevealed,
   (on) => {
     if (on) {
-      bannerQueue.value = [];
-      currentBanner.value = null;
+      calloutQueue.value = [];
+      currentCallout.value = null;
     }
   },
 );
@@ -1153,15 +1184,31 @@ watch(
   () => props.view?.melds ?? [],
   (allMelds) => {
     if (!initialBootDone.value) return;
+    const prevPongs = new Set(
+      [...seenMeldKeys]
+        .map((key) => parseMeldKey(key))
+        .filter((k): k is NonNullable<typeof k> => k?.kind === 'peng')
+        .map((k) => `${k.seat}:${k.tileType}`),
+    );
+    const added: Array<{ seat: number; kind: 'peng' | 'gang' | 'angang'; tileType: number }> = [];
     allMelds.forEach((seatMelds, seat) => {
       for (const m of seatMelds) {
         const k = meldKey(seat, m);
         if (!seenMeldKeys.has(k)) {
           seenMeldKeys.add(k);
           newMeldKeySet.value.add(k);
+          const parsed = parseMeldKey(k);
+          if (parsed) added.push(parsed);
         }
       }
     });
+    for (const ev of added) {
+      let main: string;
+      if (ev.kind === 'peng') main = '碰';
+      else if (ev.kind === 'angang') main = '下雨';
+      else main = prevPongs.has(`${ev.seat}:${ev.tileType}`) ? '杠' : '刮风';
+      enqueueCallout({ seat: ev.seat, main });
+    }
   },
   { deep: true },
 );
@@ -1367,6 +1414,19 @@ function onMeldPopDone(key: string) {
         @lack="onLack"
       />
 
+      <!-- 四家座位 callout（事件大字 + 常驻胡牌张 chip） -->
+      <template v-for="p in seatEntries" :key="`callout-${p.side}`">
+        <MahjongSeatCallout
+          :slot="p.side"
+          :style="rectStyle(layout.callouts[p.side])"
+          :active="calloutActiveFor(p.seat)"
+          :seq="currentCallout && currentCallout.seat === p.seat ? currentCallout.seq : 0"
+          :hu-infos="huInfosBySeat[p.seat] ?? []"
+          :u="layout.u"
+          @done="onCalloutDone"
+        />
+      </template>
+
       <!-- 自家出牌回合：出牌常驻右下 + 胡/杠侧栏槽 -->
       <MahjongPlayActions
         v-if="playActionsVisible"
@@ -1399,16 +1459,6 @@ function onMeldPopDone(key: string) {
         >取消托管</button>
       </view>
     </template>
-
-    <MahjongHuBanner
-      v-if="currentBanner"
-      :key="bannerSeq"
-      :seat="currentBanner.seat"
-      :fan="currentBanner.fan"
-      :self-draw="currentBanner.selfDraw"
-      :anchor="layout.bannerAnchors[slotOf(currentBanner.seat)]"
-      @done="showNextBanner"
-    />
 
     <view v-if="rulesOpen" class="mj__rules-mask" @click="rulesOpen = false">
       <view class="mj__rules" @click.stop>

@@ -16,6 +16,7 @@ import MahjongRiver from '../src/components/table/mahjong/MahjongRiver.vue';
 import MahjongMeld from '../src/components/table/mahjong/MahjongMeld.vue';
 import MahjongSeatChip from '../src/components/table/mahjong/MahjongSeatChip.vue';
 import MahjongHandBacks from '../src/components/table/mahjong/MahjongHandBacks.vue';
+import MahjongSeatCallout from '../src/components/table/mahjong/MahjongSeatCallout.vue';
 import {
   mahjongTableLayoutV21,
   type SeatLoadV21,
@@ -81,7 +82,7 @@ function props(over: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-function hu(seat: number, fan = 1): MahjongHuInfo {
+function hu(seat: number, fan = 1, selfDraw = true): MahjongHuInfo {
   return {
     seat,
     fromSeat: null,
@@ -89,7 +90,7 @@ function hu(seat: number, fan = 1): MahjongHuInfo {
     fan,
     multiplier: 1,
     items: ['平胡'],
-    selfDraw: true,
+    selfDraw,
   };
 }
 
@@ -1318,5 +1319,187 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
   it('源码闸：Board 不再引用 MahjongActionBar/.mj-action-bar', () => {
     expect(boardCode).not.toContain('MahjongActionBar');
     expect(boardCode).not.toContain('mj-action-bar');
+  });
+});
+
+describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', () => {
+  function callout(w: Wrapper, slot: string) {
+    return w.find(`.mj-callout--${slot}`);
+  }
+  function activeMain(w: Wrapper): string | null {
+    const el = w.find('.mj-callout__main');
+    return el.exists() ? el.text() : null;
+  }
+
+  it('新胡事件 FIFO：按座位槽锚点显示（callouts rect），done 后显示下一条；挂载 seed 不补播', async () => {
+    const seeded = mount(MahjongBoard, {
+      props: props({ view: view({ huInfos: [hu(1, 2)] }) }),
+    });
+    expect(activeMain(seeded)).toBeNull();
+    // 常驻胡牌 chip 仍在
+    expect(callout(seeded, 'right').findAll('.mj-callout__chip')).toHaveLength(1);
+
+    const w = mount(MahjongBoard, { props: props({ view: view({ huInfos: [] }) }) });
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
+    await w.setProps({ view: view({ version: 2, huInfos: [hu(1, 2), hu(2, 3, false)] }) });
+    await nextTick();
+    expect(activeMain(w)).toBe('自摸');
+    // seat1=右家槽
+    const right = callout(w, 'right');
+    expect(right.attributes('style')).toContain(`left: ${layout.callouts.right.left}px`);
+    expect(right.attributes('style')).toContain(`top: ${layout.callouts.right.top}px`);
+    expect(right.find('.mj-callout__sub').text()).toBe('2 番');
+    expect(callout(w, 'top').find('.mj-callout__main').exists()).toBe(false);
+    // done → 第二条（seat2=对家槽；selfDraw=false → 胡）
+    right.findComponent(MahjongSeatCallout).vm.$emit('done');
+    await nextTick();
+    expect(activeMain(w)).toBe('胡');
+    expect(callout(w, 'top').attributes('style')).toContain(
+      `top: ${layout.callouts.top.top}px`,
+    );
+    expect(callout(w, 'top').find('.mj-callout__sub').text()).toBe('3 番');
+    callout(w, 'top').findComponent(MahjongSeatCallout).vm.$emit('done');
+    await nextTick();
+    expect(activeMain(w)).toBeNull();
+  });
+
+  it('副露事件：新增碰→碰；同座同牌碰→杠→杠；暗杠→下雨；新座同牌直杠→刮风', async () => {
+    const pengTop = { kind: 'peng' as const, tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] };
+    const gangTop = {
+      kind: 'gang' as const,
+      tiles: [tile(0, 5), tile(0, 5), tile(0, 5), tile(0, 5)],
+    };
+    const anGang = {
+      kind: 'angang' as const,
+      tiles: [tile(1, 2), tile(1, 2), tile(1, 2), tile(1, 2)],
+    };
+    const directGangLeft = {
+      kind: 'gang' as const,
+      tiles: [tile(0, 5), tile(0, 5), tile(0, 5), tile(0, 5)],
+      fromSeat: 0,
+    };
+    const leftSeat = 3;
+    const topSeatIdx = 2;
+
+    // 碰
+    const w1 = mount(MahjongBoard, { props: props({ view: view({ melds: [[], [], [], []] }) }) });
+    await w1.setProps({
+      view: view({ version: 2, melds: [[], [], [[pengTop][0]!], []] }),
+    });
+    await nextTick();
+    expect(activeMain(w1)).toBe('碰');
+    callout(w1, 'top').findComponent(MahjongSeatCallout).vm.$emit('done');
+    await nextTick();
+    expect(activeMain(w1)).toBeNull();
+
+    // 同座同牌碰 → 杠 = 杠
+    const w2 = mount(MahjongBoard, {
+      props: props({ view: view({ melds: [[], [], [pengTop], []] }) }),
+    });
+    await w2.setProps({
+      view: view({ version: 2, melds: [[], [], [gangTop], []] }),
+    });
+    await nextTick();
+    expect(activeMain(w2)).toBe('杠');
+    callout(w2, 'top').findComponent(MahjongSeatCallout).vm.$emit('done');
+    await nextTick();
+    expect(activeMain(w2)).toBeNull();
+
+    // 暗杠 → 下雨
+    const w3 = mount(MahjongBoard, { props: props({ view: view({ melds: [[], [], [], []] }) }) });
+    await w3.setProps({
+      view: view({ version: 2, melds: [[], [], [anGang], []] }),
+    });
+    await nextTick();
+    expect(activeMain(w3)).toBe('下雨');
+    callout(w3, 'top').findComponent(MahjongSeatCallout).vm.$emit('done');
+    await nextTick();
+
+    // 新座同牌直杠（另一座没有碰）→ 刮风
+    const w4 = mount(MahjongBoard, {
+      props: props({ view: view({ melds: [[], [], [pengTop], []] }) }),
+    });
+    const melds4: MahjongMeldView[][] = [[], [], [pengTop], []];
+    melds4[leftSeat] = [directGangLeft];
+    await w4.setProps({ view: view({ version: 2, melds: melds4 }) });
+    await nextTick();
+    expect(activeMain(w4)).toBe('刮风');
+    expect(topSeatIdx).toBe(2);
+  });
+
+  it('挂载时已有副露/胡：只 seed 不补播事件；同座血流多胡逐张 chip', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          melds: [[], [], [{ kind: 'peng', tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] }], []],
+          huInfos: [hu(0, 1), hu(0, 4)],
+        }),
+      }),
+    });
+    expect(activeMain(w)).toBeNull();
+    expect(callout(w, 'self').findAll('.mj-callout__chip')).toHaveLength(2);
+    expect(callout(w, 'top').findAll('.mj-callout__chip')).toHaveLength(0);
+
+    // 同座第二次胡仍入队
+    await w.setProps({
+      view: view({
+        variant: 'xlch',
+        version: 2,
+        melds: [[], [], [{ kind: 'peng', tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] }], []],
+        huInfos: [hu(0, 1), hu(0, 4), hu(0, 7)],
+      }),
+    });
+    await nextTick();
+    expect(activeMain(w)).toBe('自摸');
+    expect(callout(w, 'self').find('.mj-callout__sub').text()).toBe('7 番');
+  });
+
+  it('reduced-motion：无 animationend 由下一版 view 出队（同版本不出队）；settlementRevealed 清空', async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: true,
+      media: q,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const w = mount(MahjongBoard, { props: props({ view: view({ huInfos: [] }) }) });
+      await w.setProps({ view: view({ version: 2, huInfos: [hu(0, 1)] }) });
+      await nextTick();
+      expect(activeMain(w)).toBe('自摸');
+      // 同版本重复下发不出队
+      await w.setProps({ view: view({ version: 2, huInfos: [hu(0, 1)] }) });
+      await nextTick();
+      expect(activeMain(w)).toBe('自摸');
+      // 下一版 view 出队
+      await w.setProps({ view: view({ version: 3, huInfos: [hu(0, 1)] }) });
+      await nextTick();
+      expect(activeMain(w)).toBeNull();
+
+      // settlementRevealed 清空当前事件
+      await w.setProps({ view: view({ version: 4, huInfos: [hu(1, 2)] }) });
+      await nextTick();
+      expect(activeMain(w)).toBe('自摸');
+      await w.setProps({ settlementRevealed: true });
+      await nextTick();
+      expect(activeMain(w)).toBeNull();
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
+
+  it('不再渲染 HuBanner：Board 源码/模板无 MahjongHuBanner；单事件单播', () => {
+    expect(boardCode).not.toContain('MahjongHuBanner');
+    expect(boardCode).not.toContain('HuBanner');
+    const w = mount(MahjongBoard, { props: props({ view: view({ huInfos: [] }) }) });
+    return w.setProps({ view: view({ version: 2, huInfos: [hu(0, 1)] }) }).then(async () => {
+      await nextTick();
+      expect(w.findAll('.mj-callout__main')).toHaveLength(1);
+    });
   });
 });

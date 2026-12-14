@@ -138,15 +138,16 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
   to { transform: none; }
 }
 
-/// 胡牌 banner 飞出：起始态可见 transform-only；停留 0.4s 后 100% 才淡出。
-/// ⚠️ 图钉居中 `translate(-50%, -100%)` 必须烘焙进**每一帧**：动画期间 keyframe 的
-/// transform 会整体覆盖组件基类的居中 transform，写成 `transform: none` 会让 banner
-/// 在可见停留期以左上角对齐锚点（而非底边中点）。
-@keyframes ftl-hu-banner {
-  0%   { transform: translate(-50%, -100%) scale(1.4) translateY(-10px); opacity: 1; }
-  30%  { transform: translate(-50%, -100%); opacity: 1; }
-  70%  { transform: translate(-50%, -100%); opacity: 1; }
-  100% { transform: translate(-50%, -100%) scale(0.9) translateY(-20px); opacity: 0; }
+/// 座位 callout 事件弹入（v21）：一次性 0.26s，起始态可见（只动 transform，无 opacity:0）。
+@keyframes ftl-callout-pop {
+  from { transform: scale(.9) translateY(6px); }
+  to { transform: none; }
+}
+
+/// 决策带入场上浮（v21）：一次性 0.18s，起始态可见（只动 transform）。
+@keyframes ftl-decision-in {
+  from { transform: translateY(10px); }
+  to { transform: none; }
 }
 
 // —— 麻将 Batch 3 动画（2026-10-28）——
@@ -273,9 +274,13 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
 .anim-meld-pop--angang {
   animation: ftl-angang-pop 0.42s $ftl-ease both;
 }
-/// 胡牌 banner：0.8s 内 transform 缩放 → 停留 → 淡出。起始态全可见。
-.anim-hu-banner {
-  animation: ftl-hu-banner 0.8s $ftl-ease forwards;
+/// 座位 callout 事件弹入（独立规则：动画闸只捕获分组最后选择器）。
+.anim-callout-pop {
+  animation: ftl-callout-pop 0.26s $ftl-ease backwards;
+}
+/// 决策带入场上浮（独立规则；backwards：播完归还 transform）。
+.anim-decision-in {
+  animation: ftl-decision-in 0.18s $ftl-ease backwards;
 }
 
 // —— 麻将 Batch 3 anim- 类（2026-10-28）——
@@ -423,6 +428,8 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
   .anim-mj-hub-flash,
   .anim-action-slide-in,
   .anim-mj-settlement-row,
+  .anim-callout-pop,
+  .anim-decision-in,
   .anim-redeal-in,
   .anim-redeal-banner,
   .anim-played-in,
@@ -440,14 +447,5 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
     animation: none !important;
     transition: none !important;
     transform: none !important;
-  }
-
-  /**
-   * 胡 banner 只关动画，**保留**基类 `translate(-50%, -100%)` 的锚点居中。
-   * 不得并入上面的 `transform: none !important` 组：那会把 banner 钉在锚点左上角。
-   */
-  .anim-hu-banner {
-    animation: none !important;
-    transition: none !important;
   }
 }

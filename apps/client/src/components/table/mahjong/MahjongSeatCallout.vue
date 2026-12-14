@@ -1,0 +1,162 @@
+<script setup lang="ts">
+/**
+ * 座位事件/胡牌提示（哑组件，v21）：合并原 HuBanner 与事件大字为单一 callout。
+ * - active 事件词（碰/杠/胡/自摸/刮风/下雨）+ 番/来源；
+ * - 常驻胡牌张 chip（血流逐张；最多 3 张 + `+N`）；
+ * - 动画结束 emit done（reduced-motion 由 Board 下一版 view 出队）；不造计时器。
+ */
+import { computed } from 'vue';
+import {
+  MAHJONG_SUIT_NAMES,
+  type MahjongHuInfo,
+} from '@fight-the-landlord/protocol';
+import MahjongTile from './MahjongTile.vue';
+
+const props = withDefaults(
+  defineProps<{
+    slot: 'top' | 'left' | 'right' | 'self';
+    active?: { main: string; sub?: string } | null;
+    seq?: number;
+    huInfos?: MahjongHuInfo[];
+    u?: number;
+  }>(),
+  {
+    active: null,
+    seq: 0,
+    huInfos: () => [],
+    u: 1,
+  },
+);
+
+const emit = defineEmits<{ (e: 'done'): void }>();
+
+const chips = computed(() => (props.huInfos ?? []).slice(0, 3));
+const extraCount = computed(() => Math.max(0, (props.huInfos ?? []).length - 3));
+
+function scaled(n: number): number {
+  return Math.round(n * props.u * 100) / 100;
+}
+
+function chipLabel(info: MahjongHuInfo): string {
+  return `胡 ${info.tile.r}${MAHJONG_SUIT_NAMES[info.tile.s]}`;
+}
+
+function onAnimEnd(e: AnimationEvent): void {
+  if (e.animationName.startsWith('ftl-callout-pop')) emit('done');
+}
+</script>
+
+<template>
+  <view
+    class="mj-callout"
+    :class="`mj-callout--${slot}`"
+    :data-callout="slot"
+  >
+    <view
+      v-if="active"
+      :key="`event-${seq}`"
+      class="mj-callout__event anim-callout-pop"
+      @animationend="onAnimEnd"
+    >
+      <text class="mj-callout__main">{{ active.main }}</text>
+      <text v-if="active.sub" class="mj-callout__sub">{{ active.sub }}</text>
+    </view>
+    <view v-if="chips.length > 0" class="mj-callout__chips">
+      <view v-for="(info, i) in chips" :key="`chip-${i}`" class="mj-callout__chip">
+        <MahjongTile
+          :tile="info.tile"
+          direction="my"
+          :w="scaled(16)"
+          :h="scaled(24)"
+        />
+        <text class="mj-callout__chip-text">{{ chipLabel(info) }}</text>
+      </view>
+      <text v-if="extraCount > 0" class="mj-callout__more">+{{ extraCount }}</text>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@import '../../../styles/animations.scss';
+
+.mj-callout {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(2px * var(--mj-u, 1));
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  text-align: center;
+}
+.mj-callout__event {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(4px * var(--mj-u, 1)) calc(10px * var(--mj-u, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .65);
+  border-radius: calc(12px * var(--mj-u, 1));
+  background: rgba($ftl-color-mj-lacquer, .86);
+  box-shadow: 0 calc(4px * var(--mj-u, 1)) calc(14px * var(--mj-u, 1)) rgba(0, 0, 0, .4);
+}
+.mj-callout__main {
+  color: $ftl-color-mj-sheen;
+  font-size: calc(28px * var(--mj-u, 1));
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 2px;
+  text-shadow: 0 0 calc(14px * var(--mj-u, 1)) rgba($ftl-color-mj-highlight, .75), 0 calc(3px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
+}
+.mj-callout__sub {
+  margin-top: calc(4px * var(--mj-u, 1));
+  padding: calc(2px * var(--mj-u, 1)) calc(8px * var(--mj-u, 1));
+  border-radius: calc(8px * var(--mj-u, 1));
+  background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
+  color: $ftl-color-mj-ink;
+  font-size: calc(13px * var(--mj-u, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  box-shadow: 0 calc(2px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
+}
+.mj-callout__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: calc(4px * var(--mj-u, 1));
+  max-width: 100%;
+}
+.mj-callout__chip {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--mj-u, 1));
+  padding: 2px calc(6px * var(--mj-u, 1));
+  border: $ftl-hairline solid $ftl-color-mj-gold;
+  border-radius: calc(8px * var(--mj-u, 1));
+  background: rgba($ftl-color-mj-lacquer, .9);
+}
+.mj-callout__chip-text {
+  color: $ftl-color-mj-sheen;
+  font-size: calc(11px * var(--mj-u, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.mj-callout__more {
+  padding: 2px calc(4px * var(--mj-u, 1));
+  border-radius: calc(6px * var(--mj-u, 1));
+  background: $ftl-color-mj-gold;
+  color: $ftl-color-mj-ink;
+  font-size: calc(10px * var(--mj-u, 1));
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+</style>
