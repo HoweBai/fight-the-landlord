@@ -206,19 +206,19 @@ describe('visibleIndexMap', () => {
   });
 });
 
-describe('riverWindow', () => {
-  it('29 张（brief 用例）', () => {
+describe('riverWindow（v21：20 格 / 19+N）', () => {
+  it('29 张：19 张窗口 + 10 徽标', () => {
     expect(riverWindow(29)).toEqual({
-      visible: 24,
-      overflow: 5,
-      windowStart: 6,
-      windowCount: 23,
-      badgeCount: 6,
-      latestIndex: 22,
+      visible: 20,
+      overflow: 9,
+      windowStart: 10,
+      windowCount: 19,
+      badgeCount: 10,
+      latestIndex: 18,
     });
   });
 
-  it('0 / 13 / 24 / 25 张边界（默认 cap 24）', () => {
+  it('0 / 13 / 20 / 21 张边界（默认 cap 20）', () => {
     expect(riverWindow(0)).toEqual({
       visible: 0,
       overflow: 0,
@@ -235,21 +235,21 @@ describe('riverWindow', () => {
       badgeCount: 0,
       latestIndex: 12,
     });
-    expect(riverWindow(24)).toEqual({
-      visible: 24,
+    expect(riverWindow(20)).toEqual({
+      visible: 20,
       overflow: 0,
       windowStart: 0,
-      windowCount: 24,
+      windowCount: 20,
       badgeCount: 0,
-      latestIndex: 23,
+      latestIndex: 19,
     });
-    expect(riverWindow(25)).toEqual({
-      visible: 24,
+    expect(riverWindow(21)).toEqual({
+      visible: 20,
       overflow: 1,
       windowStart: 2,
-      windowCount: 23,
+      windowCount: 19,
       badgeCount: 2,
-      latestIndex: 22,
+      latestIndex: 18,
     });
   });
 
