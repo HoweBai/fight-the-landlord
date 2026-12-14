@@ -24,6 +24,7 @@ const base = {
   submittedCount: 0,
   waitingCount: 0,
   u: 1,
+  hud: 1,
 };
 type Props = typeof base;
 
@@ -223,13 +224,117 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(style).toMatch(/\.mj-tray\s*\{[^}]*background:\s*rgba\(\$ftl-color-mj-lacquer,\s*0\.98[5-9]/);
     expect(code).toContain('anim-decision-in');
     expect(code).toContain('anim-claim-pulse');
-    expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*height:\s*calc\(56px \* var\(--mj-u, 1\)\)/);
-    expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-width:\s*calc\(84px \* var\(--mj-u, 1\)\)/);
+    expect(style).toMatch(
+      /\.mj-tray__btn\s*\{[^}]*height:\s*calc\(56px \* var\(--mj-u, 1\) \* var\(--mj-hs-tray, 1\)\)/,
+    );
+    expect(style).toMatch(
+      /\.mj-tray__btn\s*\{[^}]*min-width:\s*calc\(84px \* var\(--mj-u, 1\) \* var\(--mj-hs-tray, 1\)\)/,
+    );
     expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-height:\s*0/);
     expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*min-height:\s*0/);
-    // Critical 1：lack 态 560×122 预算内（header 28 + gap 4 + 66 圆钮 + 边/内距 ≤ 122）
-    expect(style).toMatch(/\.mj-tray__lack-head\s*\{[^}]*height:\s*calc\(28px \* var\(--mj-u, 1\)\)/);
+    // lack 态预算：head 34u 固定 + gap 2u + 66*lack 圆钮
+    expect(style).toMatch(/\.mj-tray__lack-head\s*\{[^}]*height:\s*calc\(34px \* var\(--mj-u, 1\)\)/);
     expect(style).toMatch(/\.mj-tray__lack-row\s*\{[^}]*margin-top:\s*0/);
-    expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*width:\s*calc\(66px \* var\(--mj-u, 1\)\)/);
+    expect(style).toMatch(
+      /\.mj-tray__lack-btn\s*\{[^}]*width:\s*calc\(66px \* var\(--mj-u, 1\) \* var\(--mj-hs-lack, 1\)\)/,
+    );
+  });
+
+  it('HUD CSS：root padding4/14 gap2u；tray/ lack 分档；confirm56；exchange-row gap 仅 u；lack rec 内侧 bottom', () => {
+    const flat = style.replace(/\s+/g, ' ');
+    const root = /\.mj-tray\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(root).toContain('gap: calc(2px * var(--mj-u, 1))');
+    expect(root).toContain('padding: calc(4px * var(--mj-u, 1)) calc(14px * var(--mj-u, 1))');
+    const tray = 'var(--mj-hs-tray, 1)';
+    const lack = 'var(--mj-hs-lack, 1)';
+    const confirm = /\.mj-tray__confirm\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(confirm).toContain(`height: calc(56px * var(--mj-u, 1) * ${tray})`);
+    expect(confirm).toContain(`min-width: calc(116px * var(--mj-u, 1) * ${tray})`);
+    expect(confirm).toContain(`font-size: calc(15px * var(--mj-u, 1) * ${tray})`);
+    const confirmSub = /\.mj-tray__confirm-sub\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(confirmSub).toContain(`calc(10px * var(--mj-u, 1) * ${tray})`);
+    const row = /\.mj-tray__exchange-row\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(row).toContain('gap: calc(12px * var(--mj-u, 1))');
+    expect(row).not.toContain('--mj-hs');
+    const slot = /\.mj-tray__slot\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(slot).toContain(`width: calc(40px * var(--mj-u, 1) * ${tray})`);
+    expect(slot).toContain(`height: calc(58px * var(--mj-u, 1) * ${tray})`);
+    const caption = /\.mj-tray__caption\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(caption).toContain(`calc(13px * var(--mj-u, 1) * ${tray})`);
+    const title = /\.mj-tray__title\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(title).toContain(`calc(17px * var(--mj-u, 1) * ${tray})`);
+    const subtitle = /\.mj-tray__subtitle\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(subtitle).toContain(`calc(12px * var(--mj-u, 1) * ${tray})`);
+    const lackTitle = /\.mj-tray__lack-head\s+\.mj-tray__title\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(lackTitle).toContain(`calc(14px * var(--mj-u, 1) * ${lack})`);
+    const lackBtn = /\.mj-tray__lack-btn\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(lackBtn).toContain(`width: calc(66px * var(--mj-u, 1) * ${lack})`);
+    expect(lackBtn).toContain(`height: calc(66px * var(--mj-u, 1) * ${lack})`);
+    expect(lackBtn).toContain(`font-size: calc(26px * var(--mj-u, 1) * ${lack})`);
+    const lackRec = /\.mj-tray__lack-rec\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(lackRec).toContain('top: auto');
+    expect(lackRec).toContain(`bottom: calc(4px * var(--mj-u, 1) * ${lack})`);
+    expect(lackRec).toContain(`calc(11px * var(--mj-u, 1) * ${lack})`);
+    const lackRoot = /\.mj-tray--lack\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(lackRoot).toContain('padding-top: 0');
+    expect(lackRoot).toContain('padding-bottom: 0');
+    const summaryText = /\.mj-tray__summary-text\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(summaryText).toContain(`calc(11px * var(--mj-u, 1) * ${lack})`);
+    const wait = /\.mj-tray__wait\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(wait).toContain(`calc(15px * var(--mj-u, 1) * ${tray})`);
+    expect(flat).toMatch(
+      /\.mj-tray--lack\s+\.mj-tray__wait[\s\S]{0,160}?calc\(15px \* var\(--mj-u, 1\) \* var\(--mj-hs-lack, 1\)\)/,
+    );
+    // head 高度不乘 hs
+    const head = /\.mj-tray__lack-head\s*\{([^}]*)\}/.exec(style)![1]!.replace(/\s+/g, ' ');
+    expect(head).toContain('height: calc(34px * var(--mj-u, 1))');
+    expect(head).not.toContain('--mj-hs');
+  });
+
+  it('hud props → tile scaled：claim/exchange 用 min(hud,1.4)，lack/lackWait 用 min(hud,1.2)；非法→1', () => {
+    const opts: MahjongClaimOption[] = [{ claim: 'hu', tile: t(0, 5) }];
+    const claim14 = mountTray({ mode: 'claim', options: opts, hud: 1.4 });
+    const claimTile = claim14.find('.mj-tray__btn .mj-tile');
+    expect(claimTile.attributes('style')).toContain('width: 28px');
+    expect(claimTile.attributes('style')).toContain('height: 42px');
+    const claimDefault = mountTray({ mode: 'claim', options: opts });
+    expect(claimDefault.find('.mj-tray__btn .mj-tile').attributes('style')).toContain('width: 20px');
+
+    const exchange = mountTray({
+      mode: 'exchange',
+      selectedTiles: [t(0, 1), t(0, 2), t(0, 3)],
+      selectedCount: 3,
+      hud: 1.4,
+    });
+    const slotTile = exchange.find('.mj-tray__slot .mj-tile');
+    expect(slotTile.attributes('style')).toContain('width: 50.4px');
+    expect(slotTile.attributes('style')).toContain('height: 75.6px');
+
+    const lack14 = mountTray({
+      mode: 'lack',
+      hud: 1.4,
+      exchangeResult: { direction: 'clockwise', myPick: [t(0, 1), t(0, 2), t(0, 3)] },
+    });
+    const lackTile = lack14.find('.mj-tray__summary .mj-tile');
+    expect(lackTile.attributes('style')).toContain('width: 19.2px');
+    expect(lackTile.attributes('style')).toContain('height: 28.8px');
+
+    const lackWait14 = mountTray({
+      mode: 'lackWait',
+      hud: 1.4,
+      exchangeResult: { direction: 'clockwise', myPick: [t(0, 1), t(0, 2), t(0, 3)] },
+    });
+    expect(lackWait14.find('.mj-tray__summary .mj-tile').attributes('style')).toContain(
+      'width: 19.2px',
+    );
+
+    for (const bad of [Number.NaN, 0, 0.5, -2, '1.4' as unknown as number, Number.POSITIVE_INFINITY]) {
+      const w = mountTray({ mode: 'claim', options: opts, hud: bad });
+      const tile = w.find('.mj-tray__btn .mj-tile');
+      expect(tile.attributes('style'), String(bad)).toContain('width: 20px');
+      expect(tile.attributes('style'), String(bad)).toContain('height: 30px');
+    }
+    const clamped = mountTray({ mode: 'claim', options: opts, hud: 99 });
+    expect(clamped.find('.mj-tray__btn .mj-tile').attributes('style')).toContain('width: 28px');
   });
 });

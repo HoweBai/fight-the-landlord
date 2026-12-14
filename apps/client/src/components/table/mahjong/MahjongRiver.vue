@@ -77,8 +77,6 @@ function isLatest(i: number): boolean {
   return latest !== null && latest >= 0 && i === latest;
 }
 
-const latestFilterStyle = { filter: 'drop-shadow(0 0 6px rgba(255, 216, 115, 0.8))' };
-
 function isFiltered(i: number, t: Tile): boolean {
   if (props.claimSourceIndex != null) return i === props.claimSourceIndex;
   return props.filterTileType !== null && tileType(t) === props.filterTileType;
@@ -107,7 +105,6 @@ function onDiscardClick(t: Tile, index: number): void {
           'mj-river__tile--filtered': isFiltered(i, t),
           'mj-river__tile--clickable': interactive,
         }"
-        :style="isLatest(i) ? latestFilterStyle : undefined"
         @click="onDiscardClick(t, i)"
       />
     </view>
@@ -140,9 +137,8 @@ function onDiscardClick(t: Tile, index: number): void {
   justify-content: start;
 }
 .mj-river__tile--latest {
-  outline: $ftl-hairline solid $ftl-color-mj-highlight;
+  outline: $ftl-hairline solid $ftl-color-mj-cream;
   outline-offset: 0;
-  filter: drop-shadow(0 0 6px rgba($ftl-color-mj-highlight, .8));
 }
 .mj-river__tile--filtered {
   outline: $ftl-hairline solid $ftl-color-mj-gold;

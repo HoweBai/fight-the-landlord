@@ -17,6 +17,8 @@ import MahjongMeld from '../src/components/table/mahjong/MahjongMeld.vue';
 import MahjongSeatChip from '../src/components/table/mahjong/MahjongSeatChip.vue';
 import MahjongHandBacks from '../src/components/table/mahjong/MahjongHandBacks.vue';
 import MahjongSeatCallout from '../src/components/table/mahjong/MahjongSeatCallout.vue';
+import MahjongDecisionTray from '../src/components/table/mahjong/MahjongDecisionTray.vue';
+import MahjongPlayActions from '../src/components/table/mahjong/MahjongPlayActions.vue';
 import {
   mahjongHudScale,
   mahjongTableLayoutV21,
@@ -1927,5 +1929,63 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
       props: props({ view: null, waitingForDeal: true }),
     });
     expect(w.find('.mj__bar-rules').exists()).toBe(false);
+  });
+
+  it('Board 向 DecisionTray / PlayActions 传 layout.hud（窄帧 1.32531 非 raw 1.4）；Callout 不传 hud', () => {
+    const claimClaims: MahjongClaimOption[] = [
+      { claim: 'hu', tile: tile(0, 5), fan: 1 },
+      { claim: 'pass' },
+    ];
+    for (const [vw, vh] of [
+      [800, 450],
+      [960, 720],
+      [1000, 1000],
+      [844, 390],
+    ] as Array<[number, number]>) {
+      const m = layoutMetrics(vw, vh);
+      const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+      const playView = view();
+      const playLayout = mahjongTableLayoutV21(
+        m.width,
+        m.height,
+        loadsFor(playView, 0),
+        { hudScale: mahjongHudScale(m.scale) },
+      );
+      const play = mount(MahjongBoard, {
+        props: props({ view: playView }),
+        global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+      });
+      expect(
+        play.findComponent(MahjongPlayActions).props('hud'),
+        `${vw}x${vh} play hud`,
+      ).toBeCloseTo(playLayout.hud, 6);
+      expect('hud' in play.findComponent(MahjongSeatCallout).vm.$props).toBe(false);
+
+      const claimView = view({
+        state: 'claim',
+        currentPlayer: 1,
+        activeSeats: [0],
+        windowId: 'claim:1',
+        claimsForMe: claimClaims,
+      });
+      const claimLayout = mahjongTableLayoutV21(
+        m.width,
+        m.height,
+        loadsFor(claimView, 0),
+        { hudScale: mahjongHudScale(m.scale) },
+      );
+      const claim = mount(MahjongBoard, {
+        props: props({ view: claimView }),
+        global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+      });
+      expect(
+        claim.findComponent(MahjongDecisionTray).props('hud'),
+        `${vw}x${vh} tray hud`,
+      ).toBeCloseTo(claimLayout.hud, 6);
+      if (vw === 800) {
+        expect(claimLayout.hud).toBeCloseTo(1.32531, 4);
+        expect(claim.findComponent(MahjongDecisionTray).props('hud')).toBeLessThan(1.33);
+      }
+    }
   });
 });

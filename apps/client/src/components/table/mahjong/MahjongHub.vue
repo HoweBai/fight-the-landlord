@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 血战盘（哑组件，v21）：倒计时胶囊 + 牌墙数字/标签 + 状态行 + 单指针（仅 play）。
- * 视觉恒为紧凑档（160×160 设计 px，由 Board hubStyle scale(u) 定位）；
- * 内部尺寸为固定设计 px（不再乘 --mj-u，避免二次缩放）。
+ * 血战盘（哑组件，v21）：倒计时胶囊 + 状态行 + 牌墙数字/标签 + 单指针（仅 play）。
+ * 160×160 设计圆盘由 Board hubStyle 以 layout.u 外置缩放；
+ * 内部 HUD 尺寸只乘 --mj-hs-hub（由 Board 根下发，cap 1.15），避免二次缩放。
  * 只渲染 props，不判规则、不取数、不造计时器；保留胡牌金光覆盖层。
  */
 import { computed } from 'vue';
@@ -56,9 +56,9 @@ function onFlashEnd(e: AnimationEvent): void {
         class="mj-hub__timer"
         :class="{ 'mj-hub__timer--urgent': urgent, 'anim-mj-urgent': pulse }"
       >{{ secondsShown }}s</text>
+      <text v-if="statusShown" class="mj-hub__status">{{ statusShown }}</text>
       <text class="mj-hub__wall">{{ wallShown }}</text>
       <text class="mj-hub__wall-label">牌墙余牌</text>
-      <text v-if="statusShown" class="mj-hub__status">{{ statusShown }}</text>
     </view>
     <view
       v-if="pointerDir"
@@ -102,12 +102,13 @@ function onFlashEnd(e: AnimationEvent): void {
   max-width: 100%;
 }
 .mj-hub__timer {
-  padding: 2px 8px;
+  box-sizing: border-box;
+  padding: calc(2px * var(--mj-hs-hub, 1)) calc(8px * var(--mj-hs-hub, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .7);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--mj-hs-hub, 1));
   background: rgba($ftl-color-mj-lacquer, .75);
   color: $ftl-color-mj-sheen;
-  font-size: 13px;
+  font-size: calc(13px * var(--mj-hs-hub, 1));
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -117,69 +118,74 @@ function onFlashEnd(e: AnimationEvent): void {
   border-color: $ftl-color-mj-urgent;
   color: $ftl-color-mj-urgent;
 }
-.mj-hub__wall {
-  margin-top: 2px;
-  color: $ftl-color-mj-sheen;
-  font-size: 34px;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.mj-hub__wall-label {
-  margin-top: 2px;
-  color: $ftl-color-mj-muted;
-  font-size: 11px;
-  line-height: 1.1;
-}
 .mj-hub__status {
-  margin-top: 6px;
+  box-sizing: border-box;
+  margin-top: calc(6px * var(--mj-hs-hub, 1));
   max-width: 100%;
   overflow: hidden;
-  color: $ftl-color-mj-status;
-  font-size: 14px;
+  padding: 0 calc(4px * var(--mj-hs-hub, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .55);
+  border-radius: calc(10px * var(--mj-hs-hub, 1));
+  background: rgba($ftl-color-mj-lacquer, .55);
+  color: $ftl-color-mj-sheen;
+  font-size: calc(15px * var(--mj-hs-hub, 1));
   font-weight: 700;
   line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mj-hub__wall {
+  margin-top: calc(2px * var(--mj-hs-hub, 1));
+  color: $ftl-color-mj-sheen;
+  font-size: calc(30px * var(--mj-hs-hub, 1));
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.mj-hub__wall-label {
+  margin-top: calc(2px * var(--mj-hs-hub, 1));
+  color: $ftl-color-mj-muted;
+  font-size: calc(11px * var(--mj-hs-hub, 1));
+  line-height: 1.1;
+}
 .mj-hub__pointer {
   position: absolute;
   width: 0;
   height: 0;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
   pointer-events: none;
-  filter: drop-shadow(0 0 4px rgba($ftl-color-mj-highlight, .8));
+  filter: drop-shadow(0 0 calc(4px * var(--mj-hs-hub, 1)) rgba($ftl-color-mj-highlight, .8));
 }
 .mj-hub__pointer--top {
-  top: -14px;
+  top: calc(2px * var(--mj-hs-hub, 1));
   left: 50%;
   transform: translateX(-50%);
-  border-bottom: 10px solid $ftl-color-mj-highlight;
+  border-left: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-right: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-bottom: calc(10px * var(--mj-hs-hub, 1)) solid $ftl-color-mj-highlight;
 }
 .mj-hub__pointer--self {
-  bottom: -14px;
+  bottom: calc(2px * var(--mj-hs-hub, 1));
   left: 50%;
   transform: translateX(-50%);
-  border-top: 10px solid $ftl-color-mj-highlight;
+  border-left: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-right: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-top: calc(10px * var(--mj-hs-hub, 1)) solid $ftl-color-mj-highlight;
 }
 .mj-hub__pointer--left {
-  left: -14px;
+  left: calc(2px * var(--mj-hs-hub, 1));
   top: 50%;
   transform: translateY(-50%);
-  border-top: 7px solid transparent;
-  border-bottom: 7px solid transparent;
-  border-left: 0;
-  border-right: 10px solid $ftl-color-mj-highlight;
+  border-top: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-bottom: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-right: calc(10px * var(--mj-hs-hub, 1)) solid $ftl-color-mj-highlight;
 }
 .mj-hub__pointer--right {
-  right: -14px;
+  right: calc(2px * var(--mj-hs-hub, 1));
   top: 50%;
   transform: translateY(-50%);
-  border-top: 7px solid transparent;
-  border-bottom: 7px solid transparent;
-  border-right: 0;
-  border-left: 10px solid $ftl-color-mj-highlight;
+  border-top: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-bottom: calc(7px * var(--mj-hs-hub, 1)) solid transparent;
+  border-left: calc(10px * var(--mj-hs-hub, 1)) solid $ftl-color-mj-highlight;
 }
 .mj-hub__flash {
   position: absolute;

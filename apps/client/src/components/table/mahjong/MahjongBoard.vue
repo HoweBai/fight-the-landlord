@@ -1488,6 +1488,7 @@ function onMeldPopDone(key: string) {
         :submitted-count="exchangeSubmittedCount"
         :waiting-count="lackWaitingCount"
         :u="layout.u"
+        :hud="layout.hud"
         :style="rectStyle(layout.prompt)"
         @claim="onTrayClaim"
         @pass="onTrayPass"
@@ -1512,6 +1513,7 @@ function onMeldPopDone(key: string) {
       <MahjongPlayActions
         v-if="playActionsVisible"
         :u="layout.u"
+        :hud="layout.hud"
         :discard-style="rectStyle(layout.discard)"
         :slot1-style="rectStyle(layout.playSlots.first)"
         :slot2-style="rectStyle(layout.playSlots.second)"

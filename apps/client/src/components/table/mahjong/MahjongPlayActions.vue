@@ -13,6 +13,7 @@ import MahjongTile from './MahjongTile.vue';
 const props = withDefaults(
   defineProps<{
     u?: number;
+    hud?: number;
     discardStyle: CSSProperties;
     slot1Style: CSSProperties;
     slot2Style: CSSProperties;
@@ -23,6 +24,7 @@ const props = withDefaults(
   }>(),
   {
     u: 1,
+    hud: 1,
     busy: false,
     selectedCount: 0,
     huOption: null,
@@ -68,8 +70,12 @@ function pickGang(opt: MahjongClaimOption): void {
 function gangLabel(opt: MahjongClaimOption): string {
   return opt.tile ? `${opt.tile.r}${MAHJONG_SUIT_NAMES[opt.tile.s]}` : '杠';
 }
+const safeHud = computed(() => {
+  const h = props.hud;
+  return typeof h === 'number' && Number.isFinite(h) ? Math.min(1.4, Math.max(1, h)) : 1;
+});
 function scaled(n: number): number {
-  return Math.round(n * props.u * 100) / 100;
+  return Math.round(n * props.u * safeHud.value * 100) / 100;
 }
 </script>
 
@@ -142,17 +148,17 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(4px * var(--mj-u, 1));
+  gap: calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
   min-height: 0;
   padding: 0;
   border: $ftl-hairline solid $ftl-color-mj-border;
-  border-radius: calc(12px * var(--mj-u, 1));
+  border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-lacquer, .92);
   color: $ftl-color-mj-cream;
-  font-size: calc(22px * var(--mj-u, 1));
+  font-size: calc(22px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 800;
   line-height: 1;
-  box-shadow: 0 calc(4px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
+  box-shadow: 0 calc(4px * var(--mj-u, 1) * var(--mj-hs, 1)) 0 $ftl-color-mj-border;
 }
 .mj-play__btn[disabled] {
   opacity: 0.5;
@@ -176,22 +182,22 @@ function scaled(n: number): number {
   color: $ftl-color-mj-gold-light;
 }
 .mj-play__sub {
-  font-size: calc(12px * var(--mj-u, 1));
+  font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 400;
   line-height: 1;
   opacity: .85;
 }
 .mj-play__gang-picker {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px * var(--mj-u, 1));
+  right: calc(100% + 8px * var(--mj-u, 1));
+  top: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: calc(6px * var(--mj-u, 1));
-  width: calc(190px * var(--mj-u, 1));
-  padding: calc(6px * var(--mj-u, 1));
+  gap: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1));
+  width: calc(190px * var(--mj-u, 1) * var(--mj-hs, 1));
+  padding: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .65);
-  border-radius: calc(12px * var(--mj-u, 1));
+  border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-lacquer, .96);
   pointer-events: auto;
   z-index: 1;
@@ -200,17 +206,17 @@ function scaled(n: number): number {
   @include ftl-btn;
   box-sizing: border-box;
   display: flex;
-  flex: 0 0 calc(50% - 3px * var(--mj-u, 1));
+  flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * var(--mj-hs, 1));
   align-items: center;
   justify-content: center;
-  gap: calc(3px * var(--mj-u, 1));
-  min-height: calc(48px * var(--mj-u, 1));
-  padding: 0 calc(4px * var(--mj-u, 1));
+  gap: calc(3px * var(--mj-u, 1) * var(--mj-hs, 1));
+  min-height: calc(48px * var(--mj-u, 1) * var(--mj-hs, 1));
+  padding: 0 calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .7);
-  border-radius: calc(10px * var(--mj-u, 1));
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-lacquer, .92);
   color: $ftl-color-mj-cream;
-  font-size: calc(13px * var(--mj-u, 1));
+  font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 700;
   line-height: 1;
 }

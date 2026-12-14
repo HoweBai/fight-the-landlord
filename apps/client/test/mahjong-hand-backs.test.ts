@@ -20,7 +20,7 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
     ).toBe(true);
   });
 
-  it('left：竖排，pitch 22 / tileH 45.71 → 第 2 张起 margin-top ≈ -23.71px', () => {
+  it('left：竖排 count13 pitch22 分组；第 2 张 effStep-45.71 ≈ -26.38，组首 i=4 ≈ -18.38', () => {
     const w = mount(MahjongHandBacks, {
       props: { count: 13, direction: 'left', tileW: 30.34, tileH: 45.71, pitch: 22 },
     });
@@ -28,9 +28,101 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
     expect(tiles).toHaveLength(13);
     expect(w.classes()).toContain('mj-backs--vertical');
     expect(tiles[0]!.attributes('style') ?? '').not.toContain('margin-top');
+    const eff = (12 * 22 - Math.floor(12 / 3) * 8) / 12;
     const m = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[1]!.attributes('style') ?? '');
     expect(m, 'margin-top 必须存在').not.toBeNull();
-    expect(Number(m![1])).toBeCloseTo(22 - 45.71, 5);
+    expect(Number(m![1])).toBeCloseTo(eff - 45.71, 3);
+    expect(Number(m![1])).toBeCloseTo(-26.38, 1);
+    const third = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[2]!.attributes('style') ?? '');
+    expect(Number(third![1])).toBeCloseTo(eff - 45.71, 3);
+    const groupFirst = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[3]!.attributes('style') ?? '');
+    expect(Number(groupFirst![1])).toBeCloseTo(eff - 45.71 + 8, 3);
+    expect(Number(groupFirst![1])).toBeCloseTo(-18.38, 1);
+  });
+
+  it('1..14 张分组：第一张无 margin、总高 ≤ 原高（pitch22/h45.71）', () => {
+    const tileH = 45.71;
+    const pitch = 22;
+    for (let count = 1; count <= 14; count++) {
+      const w = mount(MahjongHandBacks, {
+        props: { count, direction: 'left', tileW: 30.34, tileH, pitch },
+      });
+      const tiles = w.findAll('.mj-tile');
+      expect(tiles).toHaveLength(count);
+      expect(tiles[0]!.attributes('style') ?? '', `count=${count}`).not.toContain('margin-top');
+      let total = tileH;
+      let boundaries = 0;
+      const n = count - 1;
+      const raw = n > 0 ? (n * pitch - Math.floor(n / 3) * 8) / n : pitch;
+      const eff = raw >= 4 ? raw : pitch;
+      for (let i = 2; i <= count; i++) {
+        const attr = tiles[i - 1]!.attributes('style') ?? '';
+        const m = /margin-top:\s*(-?[\d.]+)px/.exec(attr);
+        expect(m, `count=${count} i=${i}`).not.toBeNull();
+        const expected = eff - tileH + ((i - 1) % 3 === 0 ? 8 : 0);
+        if ((i - 1) % 3 === 0) boundaries++;
+        expect(Number(m![1]), `count=${count} i=${i}`).toBeCloseTo(expected, 2);
+        total += Number(m![1]);
+      }
+      const original = tileH + n * (pitch - tileH);
+      expect(total, `count=${count} 总高不得超原高`).toBeLessThanOrEqual(original + 0.01);
+      expect(boundaries, `count=${count} 组缝数`).toBe(Math.floor(n / 3));
+    }
+  });
+
+  it('pitch<8（0/4/6）与横排不分组，保持旧 margin/0', () => {
+    for (const pitch of [0, 4, 6]) {
+      const w = mount(MahjongHandBacks, {
+        props: { count: 13, direction: 'left', tileW: 30.34, tileH: 45.71, pitch },
+      });
+      const tiles = w.findAll('.mj-tile');
+      expect(tiles[0]!.attributes('style') ?? '', `pitch=${pitch}`).not.toContain('margin-top');
+      if (pitch === 0) {
+        expect(tiles[1]!.attributes('style') ?? '').not.toContain('margin-top');
+      } else {
+        const second = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[1]!.attributes('style') ?? '');
+        const fourth = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[3]!.attributes('style') ?? '');
+        expect(Number(second![1]), `pitch=${pitch}`).toBeCloseTo(pitch - 45.71, 5);
+        expect(Number(fourth![1]), `pitch=${pitch}`).toBeCloseTo(pitch - 45.71, 5);
+      }
+    }
+    const horizontal = mount(MahjongHandBacks, {
+      props: { count: 13, direction: 'top', tileW: 30.53, tileH: 46, gap: 2, pitch: 22 },
+    });
+    for (const t of horizontal.findAll('.mj-tile')) {
+      expect(t.attributes('style') ?? '').not.toContain('margin-top');
+    }
+  });
+
+  it('revealed：根带 mj-backs--revealed；不分组（竖排沿用旧 pitch 叠压）；底板无 border/padding', () => {
+    const w = mount(MahjongHandBacks, {
+      props: {
+        count: 13,
+        direction: 'left',
+        tileW: 30.34,
+        tileH: 45.71,
+        pitch: 22,
+        revealed: { tiles: [t(0, 1), t(0, 2), t(0, 3), t(0, 4)], huTile: t(0, 2) },
+      },
+    });
+    expect(w.classes()).toContain('mj-backs--revealed');
+    const tiles = w.findAll('.mj-tile');
+    expect(tiles[0]!.attributes('style') ?? '').not.toContain('margin-top');
+    const second = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[1]!.attributes('style') ?? '');
+    expect(Number(second![1])).toBeCloseTo(22 - 45.71, 5);
+    const src = readFileSync('src/components/table/mahjong/MahjongHandBacks.vue', 'utf8');
+    const style = [...stripComments(src).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    const rule = /\.mj-backs--revealed\s*\{([^}]*)\}/.exec(style);
+    expect(rule, '.mj-backs--revealed 规则必须存在').not.toBeNull();
+    const body = rule![1]!;
+    expect(body).toContain('background');
+    expect(body).toContain('box-shadow');
+    expect(body).toContain('inset');
+    expect(body).not.toContain('border:');
+    expect(body).not.toContain('padding');
+    expect(body).not.toMatch(/(?:^|[;\s])(?:width|height):/);
   });
 
   it('count 0 不渲染；count > 14 截到 14', () => {

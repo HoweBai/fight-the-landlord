@@ -31,6 +31,7 @@ const props = withDefaults(
     submittedCount?: number;
     waitingCount?: number;
     u?: number;
+    hud?: number;
   }>(),
   {
     options: () => [],
@@ -44,6 +45,7 @@ const props = withDefaults(
     submittedCount: 0,
     waitingCount: 0,
     u: 1,
+    hud: 1,
   },
 );
 
@@ -95,8 +97,17 @@ const summaryLabel = computed(() =>
     : '',
 );
 
+const safeHud = computed(() => {
+  const h = props.hud;
+  return typeof h === 'number' && Number.isFinite(h) ? Math.min(1.4, Math.max(1, h)) : 1;
+});
+const sizeCap = computed(() => {
+  const lackMode = props.mode === 'lack' || props.mode === 'lackWait';
+  return lackMode ? Math.min(safeHud.value, 1.2) : Math.min(safeHud.value, 1.4);
+});
+
 function scaled(n: number): number {
-  return Math.round(n * props.u * 100) / 100;
+  return Math.round(n * props.u * sizeCap.value * 100) / 100;
 }
 </script>
 
@@ -232,8 +243,8 @@ function scaled(n: number): number {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(4px * var(--mj-u, 1));
-  padding: calc(6px * var(--mj-u, 1)) calc(14px * var(--mj-u, 1));
+  gap: calc(2px * var(--mj-u, 1));
+  padding: calc(4px * var(--mj-u, 1)) calc(14px * var(--mj-u, 1));
   overflow: hidden;
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .55);
   border-radius: calc(16px * var(--mj-u, 1));
@@ -244,14 +255,14 @@ function scaled(n: number): number {
 }
 .mj-tray__caption {
   color: rgba($ftl-color-mj-cream, .9);
-  font-size: calc(13px * var(--mj-u, 1));
+  font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   line-height: 1.2;
   white-space: nowrap;
 }
 .mj-tray__actions {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--mj-u, 1));
+  gap: calc(8px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
 }
 .mj-tray__btn {
   @include ftl-btn;
@@ -259,19 +270,19 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(4px * var(--mj-u, 1));
-  height: calc(56px * var(--mj-u, 1));
+  gap: calc(4px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
+  height: calc(56px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   min-height: 0;
-  min-width: calc(84px * var(--mj-u, 1));
-  padding: 0 calc(10px * var(--mj-u, 1));
+  min-width: calc(84px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
+  padding: 0 calc(10px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   border: $ftl-hairline solid $ftl-color-mj-border;
-  border-radius: calc(12px * var(--mj-u, 1));
+  border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   background: rgba($ftl-color-mj-lacquer, .92);
   color: $ftl-color-mj-cream;
-  font-size: calc(20px * var(--mj-u, 1));
+  font-size: calc(20px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   font-weight: 700;
   line-height: 1;
-  box-shadow: 0 calc(3px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
+  box-shadow: 0 calc(3px * var(--mj-u, 1) * var(--mj-hs-tray, 1)) 0 $ftl-color-mj-border;
 }
 .mj-tray__btn--primary {
   border-color: $ftl-color-mj-edge;
@@ -303,52 +314,35 @@ function scaled(n: number): number {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: calc(2px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   min-width: 0;
 }
 .mj-tray__title {
   color: $ftl-color-mj-sheen;
-  font-size: calc(17px * var(--mj-u, 1));
+  font-size: calc(17px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
 }
-.mj-tray--lack {
-  gap: calc(4px * var(--mj-u, 1));
-  padding-top: calc(2px * var(--mj-u, 1));
-  padding-bottom: calc(2px * var(--mj-u, 1));
-}
-.mj-tray__lack-head {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: calc(8px * var(--mj-u, 1));
-  width: 100%;
-  min-width: 0;
-  height: calc(28px * var(--mj-u, 1));
-}
-.mj-tray__lack-head .mj-tray__title {
-  font-size: calc(14px * var(--mj-u, 1));
-}
 .mj-tray__subtitle {
   color: $ftl-color-mj-muted;
-  font-size: calc(12px * var(--mj-u, 1));
+  font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   line-height: 1.2;
   white-space: nowrap;
 }
 .mj-tray__slots {
   display: flex;
-  gap: calc(4px * var(--mj-u, 1));
+  gap: calc(4px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
 }
 .mj-tray__slot {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(40px * var(--mj-u, 1));
-  height: calc(58px * var(--mj-u, 1));
+  width: calc(40px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
+  height: calc(58px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   border: $ftl-hairline dashed rgba($ftl-color-mj-gold, .55);
-  border-radius: calc(4px * var(--mj-u, 1));
+  border-radius: calc(4px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   background: rgba(0, 0, 0, .2);
 }
 .mj-tray__confirm {
@@ -358,15 +352,15 @@ function scaled(n: number): number {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: calc(116px * var(--mj-u, 1));
-  height: calc(52px * var(--mj-u, 1));
+  min-width: calc(116px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
+  height: calc(56px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   min-height: 0;
-  padding: 0 calc(8px * var(--mj-u, 1));
+  padding: 0 calc(8px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   border: $ftl-hairline solid $ftl-color-mj-border;
-  border-radius: calc(12px * var(--mj-u, 1));
+  border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   background: rgba($ftl-color-mj-lacquer, .8);
   color: $ftl-color-mj-muted;
-  font-size: calc(15px * var(--mj-u, 1));
+  font-size: calc(15px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   font-weight: 700;
   line-height: 1.15;
 }
@@ -374,16 +368,16 @@ function scaled(n: number): number {
   border-color: $ftl-color-mj-edge;
   background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
   color: $ftl-color-mj-ink;
-  box-shadow: 0 calc(3px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
+  box-shadow: 0 calc(3px * var(--mj-u, 1) * var(--mj-hs-tray, 1)) 0 $ftl-color-mj-border;
 }
 .mj-tray__confirm-sub {
-  font-size: calc(10px * var(--mj-u, 1));
+  font-size: calc(10px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   font-weight: 400;
   opacity: .85;
 }
 .mj-tray__wait {
   color: $ftl-color-mj-sheen;
-  font-size: calc(15px * var(--mj-u, 1));
+  font-size: calc(15px * var(--mj-u, 1) * var(--mj-hs-tray, 1));
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
@@ -392,27 +386,47 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(4px * var(--mj-u, 1));
-  padding: 0 calc(6px * var(--mj-u, 1));
+  gap: calc(4px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
+  padding: 0 calc(6px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .45);
-  border-radius: calc(8px * var(--mj-u, 1));
+  border-radius: calc(8px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   background: rgba($ftl-color-mj-hub-core, .8);
 }
 .mj-tray__summary-text {
   color: $ftl-color-mj-sheen;
-  font-size: calc(11px * var(--mj-u, 1));
+  font-size: calc(11px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   line-height: 1.2;
   white-space: nowrap;
 }
 .mj-tray__summary-tiles {
   display: flex;
   align-items: center;
-  gap: calc(2px * var(--mj-u, 1));
+  gap: calc(2px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
+}
+.mj-tray--lack {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.mj-tray--lack .mj-tray__wait,
+.mj-tray--lackWait .mj-tray__wait {
+  font-size: calc(15px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
+}
+.mj-tray__lack-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--mj-u, 1));
+  width: 100%;
+  min-width: 0;
+  height: calc(34px * var(--mj-u, 1));
+}
+.mj-tray__lack-head .mj-tray__title {
+  font-size: calc(14px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
 }
 .mj-tray__lack-row {
   display: flex;
   align-items: center;
-  gap: calc(22px * var(--mj-u, 1));
+  gap: calc(22px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   margin-top: 0;
 }
 .mj-tray__lack-btn {
@@ -422,17 +436,17 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(66px * var(--mj-u, 1));
-  height: calc(66px * var(--mj-u, 1));
+  width: calc(66px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
+  height: calc(66px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   min-height: 0;
   padding: 0;
   border: $ftl-hairline solid rgba(0, 0, 0, .35);
   border-radius: 50%;
   color: $ftl-color-mj-cream;
-  font-size: calc(26px * var(--mj-u, 1));
+  font-size: calc(26px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   font-weight: 800;
   line-height: 1;
-  box-shadow: 0 calc(3px * var(--mj-u, 1)) 0 rgba(0, 0, 0, .35), inset 0 2px 4px rgba(255, 255, 255, .25);
+  box-shadow: 0 calc(3px * var(--mj-u, 1) * var(--mj-hs-lack, 1)) 0 rgba(0, 0, 0, .35), inset 0 2px 4px rgba(255, 255, 255, .25);
 }
 .mj-tray__lack-btn--wan {
   background: radial-gradient(circle at 35% 30%, $ftl-color-mj-suit-wan, $ftl-color-mj-suit-wan);
@@ -444,18 +458,19 @@ function scaled(n: number): number {
   background: radial-gradient(circle at 35% 30%, $ftl-color-mj-suit-tiao, $ftl-color-mj-suit-tiao);
 }
 .mj-tray__lack-btn--rec {
-  box-shadow: 0 0 0 calc(3px * var(--mj-u, 1)) $ftl-color-mj-highlight, 0 calc(3px * var(--mj-u, 1)) 0 rgba(0, 0, 0, .35), inset 0 2px 4px rgba(255, 255, 255, .25);
+  box-shadow: 0 0 0 calc(3px * var(--mj-u, 1) * var(--mj-hs-lack, 1)) $ftl-color-mj-highlight, 0 calc(3px * var(--mj-u, 1) * var(--mj-hs-lack, 1)) 0 rgba(0, 0, 0, .35), inset 0 2px 4px rgba(255, 255, 255, .25);
 }
 .mj-tray__lack-rec {
   position: absolute;
-  top: calc(-11px * var(--mj-u, 1));
+  top: auto;
+  bottom: calc(4px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   left: 50%;
   transform: translateX(-50%);
-  padding: 0 calc(5px * var(--mj-u, 1));
-  border-radius: calc(8px * var(--mj-u, 1));
+  padding: 0 calc(5px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
+  border-radius: calc(8px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   background: $ftl-color-mj-highlight;
   color: $ftl-color-mj-ink;
-  font-size: calc(11px * var(--mj-u, 1));
+  font-size: calc(11px * var(--mj-u, 1) * var(--mj-hs-lack, 1));
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;

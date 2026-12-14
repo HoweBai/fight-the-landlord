@@ -48,11 +48,26 @@ describe('MahjongRiver（v21：只画弃牌网格 + 徽标 + claim）', () => {
     expect(tiles[2]!.classes()).toContain('mj-river__tile--latest');
     expect(tiles[2]!.classes()).toContain('anim-discard-land');
     expect(tiles[1]!.classes()).not.toContain('anim-discard-land');
+    // D6：最新弃牌不再内联 drop-shadow/filter
+    expect(tiles[2]!.attributes('style') ?? '').not.toContain('filter');
+    expect(tiles[2]!.attributes('style') ?? '').not.toContain('drop-shadow');
     const grid = w.find('.mj-river__grid');
     const s = grid.attributes('style') ?? '';
     expect(s).toContain('grid-template-columns: repeat(10, 37.168px)');
     expect(s).toContain('grid-auto-rows: 56px');
     expect(s).toContain('gap: 2px');
+  });
+
+  it('latest CSS：cream 细描边、无 filter/drop-shadow；保留落桌动画导入', () => {
+    const latest = /\.mj-river__tile--latest\s*\{([^}]*)\}/.exec(style);
+    expect(latest).not.toBeNull();
+    const body = latest![1]!;
+    expect(body).toContain('$ftl-hairline solid $ftl-color-mj-cream');
+    expect(body).toContain('outline-offset: 0');
+    expect(body).not.toContain('filter');
+    expect(body).not.toContain('drop-shadow');
+    expect(stripComments(src)).not.toContain('latestFilterStyle');
+    expect(stripComments(src)).toContain('anim-discard-land');
   });
 
   it('固定网格 CSS：根 relative 铺满，网格 absolute inset 0 顶左起点', () => {

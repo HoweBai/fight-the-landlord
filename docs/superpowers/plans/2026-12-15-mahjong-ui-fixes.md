@@ -189,11 +189,11 @@ v21 交互语义不变。
 - Tests：组件测试更新并新增边界（Hub 顺序/新字号/`--mj-hs-hub`/严禁 `--mj-u` 子串/无负偏移 pointer/无裸1px；River 无 inline filter/cream outline/落桌动画；HandBacks 1..14/pitch0/4/6/首张无 margin/组缝/总高≤rect/亮牌底板无 border/padding/错峰；Callout event row/CSS soft1.15/chips base text12/无 hud prop/tile 不随 soft；DecisionTray 新 CSS 表达式/confirm56/head34/lack rec 内侧/hud tiles/mode caps/非法 hud→1/子元素预算；PlayActions picker 新位置/尺寸/flex-basis/hud tiles/非法 hud→1；Board 传 hud props，窄帧 800×450 等断言传 layout.hud=1.32531 而非 1.4）。
 
 **Steps:**
-- [ ] Step 1: 写/更新失败测试（红）。
-- [ ] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-hub mahjong-river mahjong-hand-backs mahjong-seat-callout mahjong-decision-tray mahjong-play-actions mahjong-board`。
-- [ ] Step 3: 实现 6 组件 + Board props（按 Interfaces）。
-- [ ] Step 4: 跑绿：上述 + `mahjong-skin animations ui-tokens` + `pnpm -C apps/client run lint`。
-- [ ] Step 5: Commit `feat(mahjong): UI 缺陷修复（Hub/River/手背/提示/决策带/操作区）`。
+- [x] Step 1: 写/更新失败测试（红）。
+- [x] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-hub mahjong-river mahjong-hand-backs mahjong-seat-callout mahjong-decision-tray mahjong-play-actions mahjong-board`。
+- [x] Step 3: 实现 6 组件 + Board props（按 Interfaces）。
+- [x] Step 4: 跑绿：上述 + `mahjong-skin animations ui-tokens` + `pnpm -C apps/client run lint`。
+- [x] Step 5: Commit `feat(mahjong): UI 缺陷修复（Hub/River/手背/提示/决策带/操作区）`。
 
 ---
 

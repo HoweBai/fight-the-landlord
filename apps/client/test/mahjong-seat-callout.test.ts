@@ -101,11 +101,39 @@ describe('MahjongSeatCallout（v21：合并 HuBanner + 座位事件 + 胡牌张 
     expect(mountCallout({ active: null }).find('.anim-callout-pop').exists()).toBe(false);
   });
 
-  it('u 缩放：缩略图尺寸随 u（14/21 → 20.16/30.24）', () => {
+  it('u 缩放：缩略图尺寸随 u（14/21 → 20.16/30.24），不乘 soft', () => {
     const w = mountCallout({ huInfos: [huInfo(1)], u: 1.44 });
     const tile = w.find('.mj-callout__chip .mj-tile');
     expect(tile.attributes('style')).toContain('width: 20.16px');
     expect(tile.attributes('style')).toContain('height: 30.24px');
+  });
+
+  it('HUD soft：event 横向 row 与字号/padding 乘 soft；chips 保持 base 仅乘 u；border cream .3', () => {
+    const rule = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(`(?:^|[\\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(style);
+      expect(m, `${selector} 规则必须存在`).not.toBeNull();
+      return m![1]!.replace(/\s+/g, ' ');
+    };
+    const soft = 'calc(4px * var(--mj-u, 1) * var(--mj-hs-soft, 1))';
+    const event = rule('.mj-callout__event');
+    expect(event).toContain('flex-direction: row');
+    expect(event).toContain('align-items: center');
+    expect(event).toContain(`gap: ${soft}`);
+    expect(event).toContain('var(--mj-hs-soft, 1)');
+    const main = rule('.mj-callout__main');
+    expect(main).toContain('calc(26px * var(--mj-u, 1) * var(--mj-hs-soft, 1))');
+    const sub = rule('.mj-callout__sub');
+    expect(sub).toContain('calc(13px * var(--mj-u, 1) * var(--mj-hs-soft, 1))');
+    const chip = rule('.mj-callout__chip');
+    expect(chip).not.toContain('--mj-hs-soft');
+    expect(chip).toContain('rgba($ftl-color-mj-cream, .3)');
+    const chipText = rule('.mj-callout__chip-text');
+    expect(chipText).toContain('calc(12px * var(--mj-u, 1))');
+    expect(chipText).not.toContain('--mj-hs-soft');
+    expect(rule('.mj-callout__chips')).not.toContain('--mj-hs-soft');
+    // 无 hud prop
+    expect(code).not.toMatch(/\bhud\b/);
   });
 
   it('源码闸：无计时器/裸 hex/裸 1px/infinite；样式走 --mj-u；导入 animations；无 dim', () => {

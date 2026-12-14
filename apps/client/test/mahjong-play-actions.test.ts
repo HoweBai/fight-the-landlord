@@ -19,6 +19,7 @@ const slot2 = { ...style, top: '514px' };
 
 const base = {
   u: 1,
+  hud: 1,
   discardStyle: style,
   slot1Style: slot1,
   slot2Style: slot2,
@@ -151,7 +152,37 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     });
   });
 
-  it('源码闸：无计时器/裸 hex/裸 1px；z-index 4；尺寸走 --mj-u；无 infinite', () => {
+  it('hud props：tile scaled = n*u*safeHud；非法 hud 回退 1；clamp 上限 1.4', async () => {
+    const g1: MahjongClaimOption = { claim: 'gang', tile: t(0, 1) };
+    const g2: MahjongClaimOption = { claim: 'gang', tile: t(0, 5) };
+    const open = async (over: Partial<Props>) => {
+      const w = mountPlay({ gangOptions: [g1, g2], selectedCount: 1, ...over });
+      await w.find('.mj-play__slot-action--gang').trigger('click');
+      return w.find('.mj-play__gang-item .mj-tile');
+    };
+    const d14 = await open({ hud: 1.4 });
+    expect(d14.attributes('style')).toContain('width: 28px');
+    expect(d14.attributes('style')).toContain('height: 42px');
+    const combo = await open({ u: 1.44, hud: 1.4 });
+    expect(combo.attributes('style')).toContain('width: 40.32px');
+    expect(combo.attributes('style')).toContain('height: 60.48px');
+    const clamped = await open({ hud: 99 });
+    expect(clamped.attributes('style')).toContain('width: 28px');
+    for (const bad of [
+      Number.NaN,
+      0,
+      0.5,
+      -1,
+      '1.4' as unknown as number,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      const tile = await open({ hud: bad });
+      expect(tile.attributes('style'), String(bad)).toContain('width: 20px');
+      expect(tile.attributes('style'), String(bad)).toContain('height: 30px');
+    }
+  });
+
+  it('源码闸：无计时器/裸 hex/裸 1px；z-index 4；尺寸走 --mj-u；无 infinite；HUD/picker CSS 新表达式', () => {
     expect(code).not.toMatch(/setTimeout|setInterval/);
     expect(code).not.toContain('infinite');
     for (const line of css.split('\n')) {
@@ -163,5 +194,27 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     expect(css).toMatch(/\.mj-play\s*\{[^}]*pointer-events:\s*none/);
     expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*pointer-events:\s*auto/);
     expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*min-height:\s*0/);
+    const flat = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(`(?:^|[\\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+      expect(m, `${selector} 规则必须存在`).not.toBeNull();
+      return m![1]!.replace(/\s+/g, ' ');
+    };
+    const hs = 'var(--mj-hs, 1)';
+    const btn = flat('.mj-play__btn');
+    expect(btn).toContain(`font-size: calc(22px * var(--mj-u, 1) * ${hs})`);
+    const sub = flat('.mj-play__sub');
+    expect(sub).toContain(`font-size: calc(12px * var(--mj-u, 1) * ${hs})`);
+    const picker = flat('.mj-play__gang-picker');
+    expect(picker).toContain('right: calc(100% + 8px * var(--mj-u, 1))');
+    expect(picker).toContain('top: 0');
+    expect(picker).not.toContain('bottom:');
+    expect(picker).toContain(`width: calc(190px * var(--mj-u, 1) * ${hs})`);
+    expect(picker).toContain(`padding: calc(6px * var(--mj-u, 1) * ${hs})`);
+    expect(picker).toContain(`gap: calc(6px * var(--mj-u, 1) * ${hs})`);
+    const item = flat('.mj-play__gang-item');
+    expect(item).toContain(`flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * ${hs})`);
+    expect(item).toContain(`min-height: calc(48px * var(--mj-u, 1) * ${hs})`);
+    expect(item).toContain(`font-size: calc(13px * var(--mj-u, 1) * ${hs})`);
   });
 });

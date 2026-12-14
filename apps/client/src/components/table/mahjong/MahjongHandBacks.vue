@@ -41,6 +41,30 @@ const vertical = computed(() => props.direction === 'left' || props.direction ==
 const overlapTop = computed(() =>
   vertical.value && props.pitch > 0 ? props.pitch - props.tileH : 0,
 );
+/** D8：仅竖排牌背（未亮牌）pitch≥8 且 >1 张时分 3-3-3-3-1 组。 */
+const groupEligible = computed(
+  () =>
+    vertical.value &&
+    !props.revealed &&
+    props.pitch >= 8 &&
+    shown.value > 1,
+);
+const groupBoundaries = computed(() => Math.floor((shown.value - 1) / 3));
+const groupEffStep = computed(() => {
+  const n = shown.value - 1;
+  if (!groupEligible.value || n <= 0) return props.pitch;
+  const raw = (n * props.pitch - groupBoundaries.value * 8) / n;
+  return raw >= 4 ? raw : props.pitch;
+});
+
+function backMarginTop(i: number): number | null {
+  if (i <= 1) return null;
+  if (groupEligible.value) {
+    const extra = (i - 1) % 3 === 0 ? 8 : 0;
+    return groupEffStep.value - props.tileH + extra;
+  }
+  return overlapTop.value !== 0 ? overlapTop.value : null;
+}
 
 function isTail(i: number): boolean {
   return props.tail && i === shown.value;
@@ -58,7 +82,10 @@ function backAnimated(i: number): boolean {
 <template>
   <view
     class="mj-backs"
-    :class="[`mj-backs--${direction}`, { 'mj-backs--vertical': vertical }]"
+    :class="[
+      `mj-backs--${direction}`,
+      { 'mj-backs--vertical': vertical, 'mj-backs--revealed': !!revealed },
+    ]"
     :style="{ gap: vertical ? '0px' : `${gap}px` }"
   >
     <template v-if="revealed">
@@ -86,7 +113,7 @@ function backAnimated(i: number): boolean {
         :h="tileH"
         :class="{ 'anim-deal-in-side': backAnimated(i) }"
         :style="{
-          ...(i > 1 && overlapTop !== 0 ? { marginTop: `${overlapTop}px` } : {}),
+          ...(backMarginTop(i) !== null ? { marginTop: `${backMarginTop(i)}px` } : {}),
           '--ftl-delay': `${(i - 1) * 20}ms`,
         }"
       />
@@ -116,5 +143,10 @@ function backAnimated(i: number): boolean {
   flex-wrap: nowrap;
   /* 列顶与同侧牌河顶对齐；剩余高度放在脚下 */
   justify-content: flex-start;
+}
+.mj-backs--revealed {
+  border-radius: 6px;
+  background: rgba($ftl-color-mj-ink, .38);
+  box-shadow: inset 0 0 0 $ftl-hairline rgba($ftl-color-mj-cream, .18);
 }
 </style>

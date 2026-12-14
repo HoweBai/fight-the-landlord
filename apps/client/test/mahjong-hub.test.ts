@@ -32,13 +32,28 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe('MahjongHub（v21：倒计时/牌墙/状态 + 单指针）', () => {
-  it('结构：倒计时胶囊 + 牌墙数字 34 + 牌墙余牌 + 状态；无四扇形/方孔/旧槽', () => {
+  it('结构：顺序 timer→status→wall→wall-label；倒计时/牌墙/状态/标签；无四扇形/方孔/旧槽', () => {
     const w = mountHub();
     expect(w.find('.mj-hub').exists()).toBe(true);
     expect(w.find('.mj-hub__timer').text()).toBe('12s');
     expect(w.find('.mj-hub__wall').text()).toBe('42');
     expect(w.find('.mj-hub__wall-label').text()).toBe('牌墙余牌');
     expect(w.find('.mj-hub__status').text()).toBe('等待出牌');
+    const order = Array.from(w.find('.mj-hub__stack').element.children).map((el) =>
+      (el.getAttribute('class') ?? '').split(' ')[0],
+    );
+    expect(order).toEqual([
+      'mj-hub__timer',
+      'mj-hub__status',
+      'mj-hub__wall',
+      'mj-hub__wall-label',
+    ]);
+    const noStatus = mountHub({ statusText: '' });
+    expect(
+      Array.from(noStatus.find('.mj-hub__stack').element.children).map((el) =>
+        (el.getAttribute('class') ?? '').split(' ')[0],
+      ),
+    ).toEqual(['mj-hub__timer', 'mj-hub__wall', 'mj-hub__wall-label']);
     expect(w.find('.mj-hub__sector').exists()).toBe(false);
     expect(w.find('.mj-hub__slot').exists()).toBe(false);
     expect(w.find('.mj-hub__hole').exists()).toBe(false);
@@ -109,23 +124,40 @@ describe('MahjongHub（v21：倒计时/牌墙/状态 + 单指针）', () => {
     expect(w.find('.mj-hub__flash').exists()).toBe(false);
   });
 
-  it('源码闸：固定设计 px（Hub 样式不含 --mj-u）；无 infinite / 裸 1px / 裸 hex；行高无单位', () => {
+  it('源码闸：Hub 全源码不含 --mj-u 子串；只用 --mj-hs-hub；无 negative pointer / infinite / 裸 1px / 裸 hex', () => {
+    expect(src).not.toContain('--mj-u');
     expect(style).not.toContain('--mj-u');
     expect(style).not.toContain('infinite');
+    expect(style).toContain('var(--mj-hs-hub, 1)');
     for (const line of style.split('\n')) {
       expect(/(?:^|[^\d])1px\b/.test(line), line).toBe(false);
       expect(/#[0-9a-fA-F]{3,8}\b/.test(line), line).toBe(false);
       const lh = /line-height:\s*([^;]+);/.exec(line);
       if (lh) expect(lh[1]!.trim(), `line-height 必须无单位：${line}`).toMatch(/^-?[\d.]+$/);
     }
+    const scale = 'var(--mj-hs-hub, 1)';
     const timer = ruleBody(style, '.mj-hub__timer');
-    expect(timer).toContain('13px');
+    expect(timer.replace(/\s+/g, ' ')).toContain(`calc(13px * ${scale})`);
     const wall = ruleBody(style, '.mj-hub__wall');
-    expect(wall).toContain('34px');
+    expect(wall.replace(/\s+/g, ' ')).toContain(`calc(30px * ${scale})`);
     expect(wall).toContain('font-weight: 800');
     const status = ruleBody(style, '.mj-hub__status');
-    expect(status).toContain('14px');
+    expect(status.replace(/\s+/g, ' ')).toContain(`calc(15px * ${scale})`);
     expect(status).toContain('font-weight: 700');
+    expect(status).toContain('max-width: 100%');
+    expect(status).toContain('text-overflow: ellipsis');
+    expect(status).toContain('white-space: nowrap');
+    expect(status.replace(/\s+/g, ' ')).toContain(`padding: 0 calc(4px * ${scale})`);
+    expect(status).toContain('$ftl-hairline');
+    const label = ruleBody(style, '.mj-hub__wall-label');
+    expect(label.replace(/\s+/g, ' ')).toContain(`calc(11px * ${scale})`);
+    const pointer = ruleBody(style, '.mj-hub__pointer');
+    expect(pointer).toContain(scale);
+    for (const dir of ['top', 'self', 'left', 'right']) {
+      const body = ruleBody(style, `.mj-hub__pointer--${dir}`);
+      expect(body, dir).toContain(scale);
+      expect(body, `${dir} 不得有负偏移`).not.toMatch(/(?:top|bottom|left|right):\s*-/);
+    }
     expect(code).toMatch(/@import\s+['"][^'"]*styles\/animations\.scss['"]/);
     expect(code).toContain('anim-mj-urgent');
   });
