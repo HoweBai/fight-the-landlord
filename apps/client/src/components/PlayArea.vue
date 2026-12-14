@@ -22,20 +22,31 @@ import { computed } from "vue";
 import Hand from "./Hand.vue";
 import type { Card } from "@fight-the-landlord/protocol";
 
-const props = defineProps<{
-  /**
-   * 这一格要显示的牌（页面从 `recentActions` 窗口那一项原样取来）。
-   * 类型上保留 `null`（单根挂载闸等装配点会传 `null`）：`null` 时根节点仍在、内部为空，
-   * 正常对局中宿主只在**非 null**（真有一手牌）时才挂本组件。
-   */
-  cards: readonly Card[] | null;
-  /**
-   * 纯展示镜像（2026-10-10）：挂在**右家槽**时为 `true` —— 牌扇锚到列右侧，
-   * 张数多时向**中央**方向溢出。⚠️ 不能拿座位号推断（座位随庄家轮换，右侧玩家未必是 2 座，
-   * 与 `Seat.vue` 的 `mirror` 同一手法），必须由宿主显式传入。
-   */
-  mirror?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /**
+     * 这一格要显示的牌（页面从 `recentActions` 窗口那一项原样取来）。
+     * 类型上保留 `null`（单根挂载闸等装配点会传 `null`）：`null` 时根节点仍在、内部为空，
+     * 正常对局中宿主只在**非 null**（真有一手牌）时才挂本组件。
+     */
+    cards: readonly Card[] | null;
+    /**
+     * 纯展示镜像（2026-10-10）：挂在**右家槽**时为 `true` —— 牌扇锚到列右侧，
+     * 张数多时向**中央**方向溢出。⚠️ 不能拿座位号推断（座位随庄家轮换，右侧玩家未必是 2 座，
+     * 与 `Seat.vue` 的 `mirror` 同一手法），必须由宿主显式传入。
+     */
+    mirror?: boolean;
+    /**
+     * 牌面尺寸档（2026-12-14）：默认 `mid`（90×117，既有 2/3 人与斗地主调用零变化）；
+     * 跑得快 4 人局中央多槽使用 `small`（50×65），避免多家长牌挤爆列宽。
+     */
+    size?: "mid" | "small";
+  }>(),
+  {
+    mirror: false,
+    size: "mid",
+  },
+);
 
 /** 非空视图：`cards === null` 归一为空数组（根节点照渲染，只是里面没牌）。 */
 const playedCards = computed<readonly Card[]>(() => props.cards ?? []);
@@ -48,7 +59,7 @@ const playedCards = computed<readonly Card[]>(() => props.cards ?? []);
   >
     <view class="table__played">
       <!-- §8：出牌入场（错峰由 `Hand` 统一持有） -->
-      <Hand v-if="playedCards.length > 0" :cards="playedCards" enter="played" />
+      <Hand v-if="playedCards.length > 0" :cards="playedCards" :size="size" enter="played" />
     </view>
   </view>
 </template>
