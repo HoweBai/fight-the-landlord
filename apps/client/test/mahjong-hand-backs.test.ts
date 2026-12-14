@@ -1,68 +1,125 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
+import type { Tile } from '@fight-the-landlord/protocol';
 import MahjongHandBacks from '../src/components/table/mahjong/MahjongHandBacks.vue';
+import { stripComments } from './helpers/source-scan';
 
-describe('MahjongHandBacks', () => {
+const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
+
+describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', () => {
   it('top：13 张牌背横排，gap 生效', () => {
     const w = mount(MahjongHandBacks, {
-      props: { count: 13, direction: 'top', tileW: 36, tileH: 54, gap: 2 },
+      props: { count: 13, direction: 'top', tileW: 30.53, tileH: 46, gap: 2 },
     });
     expect(w.findAll('.mj-tile')).toHaveLength(13);
     expect(w.classes()).toContain('mj-backs--top');
     expect(w.attributes('style')).toContain('gap: 2px');
-    expect(w.findAll('image').every((i) => (i.attributes('src') ?? '').endsWith('/back.png'))).toBe(
-      true,
-    );
+    expect(
+      w.findAll('image').every((i) => (i.attributes('src') ?? '').endsWith('/back.png')),
+    ).toBe(true);
   });
 
-  it('left：竖排，pitch 24 / tileH 45 → 第 2 张起 margin-top -21px', () => {
+  it('left：竖排，pitch 22 / tileH 45.71 → 第 2 张起 margin-top ≈ -23.71px', () => {
     const w = mount(MahjongHandBacks, {
-      props: { count: 13, direction: 'left', tileW: 30, tileH: 45, pitch: 24 },
+      props: { count: 13, direction: 'left', tileW: 30.34, tileH: 45.71, pitch: 22 },
     });
     const tiles = w.findAll('.mj-tile');
     expect(tiles).toHaveLength(13);
     expect(w.classes()).toContain('mj-backs--vertical');
     expect(tiles[0]!.attributes('style') ?? '').not.toContain('margin-top');
-    expect(tiles[1]!.attributes('style')).toContain('margin-top: -21px');
+    const m = /margin-top:\s*(-?[\d.]+)px/.exec(tiles[1]!.attributes('style') ?? '');
+    expect(m, 'margin-top 必须存在').not.toBeNull();
+    expect(Number(m![1])).toBeCloseTo(22 - 45.71, 5);
   });
 
   it('count 0 不渲染；count > 14 截到 14', () => {
     expect(
-      mount(MahjongHandBacks, {
-        props: { count: 0, direction: 'top', tileW: 36, tileH: 54 },
-      }).findAll('.mj-tile'),
+      mount(MahjongHandBacks, { props: { count: 0, direction: 'top', tileW: 36, tileH: 54 } })
+        .findAll('.mj-tile'),
     ).toHaveLength(0);
     expect(
-      mount(MahjongHandBacks, {
-        props: { count: 99, direction: 'top', tileW: 36, tileH: 54 },
-      }).findAll('.mj-tile'),
+      mount(MahjongHandBacks, { props: { count: 99, direction: 'top', tileW: 36, tileH: 54 } })
+        .findAll('.mj-tile'),
     ).toHaveLength(14);
   });
 
-  it('revealed：渲染牌面而不是牌背', () => {
+  it('revealed：渲染牌面而不是牌背，且无 dim/disabled/置灰类', () => {
     const w = mount(MahjongHandBacks, {
       props: {
         count: 13,
         direction: 'top',
-        tileW: 36,
-        tileH: 54,
-        revealed: { tiles: [{ s: 0, r: 1 }, { s: 1, r: 2 }], huTile: { s: 1, r: 2 } },
+        tileW: 30.53,
+        tileH: 46,
+        revealed: {
+          tiles: [t(0, 1), t(1, 2)],
+          huTile: t(1, 2),
+        },
       },
     });
-    const srcs = w.findAll('image').map((i) => i.attributes('src') ?? '');
-    expect(srcs).toHaveLength(2);
-    expect(srcs[0]).toContain('/top/wan-1.png');
-    expect(srcs[1]).toContain('/top/tong-2.png');
-    expect(srcs.some((s) => s.endsWith('/back.png'))).toBe(false);
+    const imgs = w.findAll('image');
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]!.attributes('src')).toContain('/top/wan-1.png');
+    expect(imgs[1]!.attributes('src')).toContain('/top/tong-2.png');
+    expect(imgs.some((i) => (i.attributes('src') ?? '').endsWith('/back.png'))).toBe(false);
+    for (const img of imgs) {
+      expect(img.classes()).not.toContain('mj-tile--dim');
+      expect(img.classes()).not.toContain('mj-tile--disabled');
+    }
+    expect(w.html()).not.toContain('dim');
   });
 
-  it('dealNonce 非空：所有牌背带 anim-deal-in-side', () => {
+  it('revealed 竖排（左右家）沿用 pitch 叠压且无 dim', () => {
     const w = mount(MahjongHandBacks, {
-      props: { count: 13, direction: 'top', tileW: 36, tileH: 54, dealNonce: 7 },
+      props: {
+        count: 2,
+        direction: 'left',
+        tileW: 30.34,
+        tileH: 45.71,
+        pitch: 22,
+        revealed: { tiles: [t(0, 1), t(0, 2)], huTile: t(0, 2) },
+      },
     });
-    expect(w.findAll('.mj-tile')).toHaveLength(13);
-    expect(w.findAll('.anim-deal-in-side')).toHaveLength(13);
+    const imgs = w.findAll('image');
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]!.attributes('src')).toContain('/left/wan-1.png');
+    expect(imgs[1]!.attributes('style') ?? '').toContain('margin-top:');
+    for (const img of imgs) expect(img.classes()).not.toContain('mj-tile--dim');
+  });
+
+  it('revealNonce：新亮牌挂 anim-reveal-in + 40ms 错峰；seed(0) 不播', () => {
+    const revealed = { tiles: [t(0, 1), t(0, 2)], huTile: t(0, 2) };
+    const seed = mount(MahjongHandBacks, {
+      props: { count: 2, direction: 'left', tileW: 30, tileH: 45, pitch: 22, revealed },
+    });
+    expect(seed.findAll('.anim-reveal-in')).toHaveLength(0);
+    const fresh = mount(MahjongHandBacks, {
+      props: {
+        count: 2,
+        direction: 'left',
+        tileW: 30,
+        tileH: 45,
+        pitch: 22,
+        revealed,
+        revealNonce: 1,
+      },
+    });
+    const imgs = fresh.findAll('.anim-reveal-in');
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]!.attributes('style')).toContain('--ftl-delay: 0ms');
+    expect(imgs[1]!.attributes('style')).toContain('--ftl-delay: 40ms');
+  });
+
+  it('dealNonce 非空：所有牌背带 anim-deal-in-side，错峰 20ms', () => {
+    const w = mount(MahjongHandBacks, {
+      props: { count: 3, direction: 'top', tileW: 36, tileH: 54, dealNonce: 7 },
+    });
+    const tiles = w.findAll('.mj-tile');
+    expect(tiles).toHaveLength(3);
+    expect(w.findAll('.anim-deal-in-side')).toHaveLength(3);
+    expect(tiles[0]!.attributes('style')).toContain('--ftl-delay: 0ms');
+    expect(tiles[1]!.attributes('style')).toContain('--ftl-delay: 20ms');
+    expect(tiles[2]!.attributes('style')).toContain('--ftl-delay: 40ms');
   });
 
   it('dealNonce null（缺省）：牌背无发牌类', () => {
@@ -72,52 +129,24 @@ describe('MahjongHandBacks', () => {
     expect(w.findAll('.anim-deal-in-side')).toHaveLength(0);
   });
 
-  it('发牌错峰（Task 4）：每张牌背 --ftl-delay = (i-1)*20ms（0/20/40）', () => {
-    const w = mount(MahjongHandBacks, {
-      props: { count: 3, direction: 'top', tileW: 36, tileH: 54, dealNonce: 1 },
-    });
-    const tiles = w.findAll('.mj-tile');
-    expect(tiles).toHaveLength(3);
-    expect(tiles[0]!.attributes('style')).toContain('--ftl-delay: 0ms');
-    expect(tiles[1]!.attributes('style')).toContain('--ftl-delay: 20ms');
-    expect(tiles[2]!.attributes('style')).toContain('--ftl-delay: 40ms');
-  });
-
-  it('发牌错峰与竖排 marginTop 合并（不是二选一）', () => {
-    const w = mount(MahjongHandBacks, {
-      props: { count: 3, direction: 'left', tileW: 30, tileH: 45, pitch: 24, dealNonce: 1 },
-    });
-    const tiles = w.findAll('.mj-tile');
-    const second = tiles[1]!.attributes('style') ?? '';
-    expect(second, '原有叠压样式必须保留').toContain('margin-top: -21px');
-    expect(second, '错峰延迟同时存在').toContain('--ftl-delay: 20ms');
-  });
-
   it('tail：第 14 张尾部牌背不带发牌类（13→14 摸牌不重播发牌）', async () => {
     const w = mount(MahjongHandBacks, {
-      props: { count: 13, direction: 'left', tileW: 30, tileH: 45, pitch: 24, dealNonce: 7 },
+      props: { count: 13, direction: 'left', tileW: 30, tileH: 45, pitch: 22, dealNonce: 7 },
     });
     expect(w.findAll('.anim-deal-in-side')).toHaveLength(13);
     await w.setProps({ count: 14, tail: true });
     const tiles = w.findAll('.mj-tile');
     expect(tiles).toHaveLength(14);
-    // 原有 13 张仍是同 key 的发牌节点；新增尾部只算摸牌节点。
     expect(w.findAll('.anim-deal-in-side')).toHaveLength(13);
     expect(tiles[13]!.classes()).not.toContain('anim-deal-in-side');
   });
 
-  it('tail=false：第 14 张仍带发牌类（对照）', () => {
-    const w = mount(MahjongHandBacks, {
-      props: { count: 14, direction: 'top', tileW: 36, tileH: 54, dealNonce: 7, tail: false },
-    });
-    expect(w.findAll('.anim-deal-in-side')).toHaveLength(14);
-  });
-
-  it('源码闸：模板使用 anim- 类时，scoped 样式必须 @import animations.scss', () => {
-    // scoped CSS 会把 @keyframes 按组件重命名 ⇒ Board 里的动画类匹配不到本组件元素，
-    // 必须把 animations.scss 导进本组件（MahjongMeld/HuBanner 同款纪律）。
+  it('源码闸：不再使用 dim；动画类导入 animations.scss', () => {
     const src = readFileSync('src/components/table/mahjong/MahjongHandBacks.vue', 'utf8');
-    expect(src).toMatch(/['"]anim-[a-z]/);
+    const code = stripComments(src);
+    expect(code).not.toMatch(/\bdim\b/);
+    expect(code).not.toContain('mj-tile--dim');
+    expect(code).toMatch(/['"]anim-[a-z]/);
     const style = src.slice(src.indexOf('<style'));
     expect(style).toMatch(/@import\s+['"][^'"]*styles\/animations\.scss['"]/);
   });

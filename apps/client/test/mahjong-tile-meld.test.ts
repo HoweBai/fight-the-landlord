@@ -315,15 +315,13 @@ describe('MahjongTile：红金皮肤（Task 3）', () => {
     expect(rule![1]).toContain('filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45))');
   });
 
-  it('置灰牌合并 grayscale + 投影（不得单独声明 filter 覆盖掉阴影）', () => {
-    const rule = /\.mj-tile:not\(\.mj-tile--back\)\.mj-tile--dim\s*\{([^}]*)\}/.exec(style);
-    expect(rule, '.mj-tile--dim 合并 filter 规则必须存在').not.toBeNull();
-    expect(rule![1]).toContain(
-      'filter: grayscale(.6) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45))',
-    );
-    // 反面对照：单独的 `.mj-tile--dim { filter: grayscale(...) }` 会把 face-up 投影覆盖掉。
-    const loneDim = /(?:^|\n)\s*\.mj-tile--dim\s*\{([^}]*)\}/.exec(style);
-    if (loneDim) expect(loneDim[1], '单独 .mj-tile--dim 规则不得带 filter').not.toContain('filter');
+  it('v21 删除置灰：无 dim / disabled prop、class 或 opacity 0.45 样式', () => {
+    expect(tileSrc).not.toContain('mj-tile--dim');
+    expect(tileSrc).not.toContain('mj-tile--disabled');
+    expect(tileSrc).not.toContain('dim?:');
+    expect(tileSrc).not.toContain('disabled?:');
+    expect(style).not.toContain('opacity: 0.45');
+    expect(style).not.toContain('grayscale');
   });
 
   it('牌背不加 filter（性能）', () => {

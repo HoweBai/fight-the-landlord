@@ -101,6 +101,7 @@ export interface TingLayoutV21 {
   tileH: number;
   cols: number;
   rows: number;
+  gap: number;
   band: Rect;
   bandTop: number;
   bandBottom: number;
@@ -635,6 +636,7 @@ function layoutBase(input: NormalizedInput): BaseLayout {
     tileH: T.tingH,
     cols: tingCols,
     rows: tingCols ? 1 : 0,
+    gap: T.tingGap,
     band: rect(hubCx - 160, bandTop, 320, T.tingH),
     bandTop,
     bandBottom,
@@ -1039,6 +1041,7 @@ export function mahjongTableLayoutV21(
       tileH: len(base.ting.tileH),
       cols: base.ting.cols,
       rows: base.ting.rows,
+      gap: len(base.ting.gap),
       band: tr(base.ting.band),
       bandTop: py(base.ting.bandTop),
       bandBottom: py(base.ting.bandBottom),

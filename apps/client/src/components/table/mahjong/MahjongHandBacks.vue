@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * 对手手牌区（哑组件）：牌背横排/竖排；已胡者用亮牌替换牌背。
+ * 对手手牌区（哑组件，v21）：牌背横排/竖排；已胡者亮牌显示在各自手牌位（不置灰、无 dim）。
  * 只渲染 props，不判规则、不取数。
  *
  * 发牌契约（v6 §4 / Task 8 / Task 10）：
  *  - `dealNonce` 非空时牌背挂 `anim-deal-in-side`；key 为 `${dealNonce ?? 'seed'}-${i}`；
- *  - `tail` 为真时最后一张是「摸牌尾部」：独立 key、不挂发牌类（13→14 不重播发牌）。
+ *  - `tail` 为真时最后一张是「摸牌尾部」：独立 key、不挂发牌类（13→14 不重播发牌）；
+ *  - `revealNonce > 0` 时亮牌挂 `anim-reveal-in` + 40ms 错峰（挂载 seed=0 不播）。
  */
 import { computed } from 'vue';
 import type { Tile } from '@fight-the-landlord/protocol';
@@ -29,8 +30,10 @@ const props = withDefaults(
     dealNonce?: number | null;
     /** 最后一张是摸牌尾部：独立 key、不播发牌动画。 */
     tail?: boolean;
+    /** 亮牌翻转帧序号：0/null = seed 不播；>0 播翻转。 */
+    revealNonce?: number;
   }>(),
-  { gap: 0, pitch: 0, revealed: null, dealNonce: null, tail: false },
+  { gap: 0, pitch: 0, revealed: null, dealNonce: null, tail: false, revealNonce: 0 },
 );
 
 const shown = computed(() => Math.max(0, Math.min(14, Math.floor(props.count))));
@@ -39,7 +42,6 @@ const overlapTop = computed(() =>
   vertical.value && props.pitch > 0 ? props.pitch - props.tileH : 0,
 );
 
-/** 第 `i` 张（1-based）是否摸牌尾部。 */
 function isTail(i: number): boolean {
   return props.tail && i === shown.value;
 }
@@ -62,13 +64,16 @@ function backAnimated(i: number): boolean {
     <template v-if="revealed">
       <MahjongTile
         v-for="(t, i) in revealed.tiles"
-        :key="`revealed-${i}`"
+        :key="`revealed-${revealNonce}-${i}`"
         :tile="t"
         :direction="direction"
         :w="tileW"
         :h="tileH"
-        :style="i > 0 && overlapTop !== 0 ? { marginTop: `${overlapTop}px` } : undefined"
-        dim
+        :class="{ 'anim-reveal-in': revealNonce > 0 }"
+        :style="{
+          ...(i > 0 && overlapTop !== 0 ? { marginTop: `${overlapTop}px` } : {}),
+          '--ftl-delay': `${i * 40}ms`,
+        }"
       />
     </template>
     <template v-else>
@@ -109,7 +114,7 @@ function backAnimated(i: number): boolean {
 .mj-backs--vertical {
   flex-direction: column;
   flex-wrap: nowrap;
-  /* 列顶与同侧牌河顶对齐；14 张预算的剩余高度放在脚下 */
+  /* 列顶与同侧牌河顶对齐；剩余高度放在脚下 */
   justify-content: flex-start;
 }
 </style>

@@ -21,9 +21,6 @@ const props = withDefaults(
     back?: boolean;
     size?: 'sm' | 'md' | 'lg';
     selected?: boolean;
-    disabled?: boolean;
-    /** 置灰（已出局/已胡座位）。 */
-    dim?: boolean;
     /** 方向：my=自己 / top=对家 / left=左家 / right=右家。不传则用平铺旧资源。 */
     direction?: Direction;
     /** 显式尺寸（设计 px）；w/h 同时提供时覆盖 size 档位。 */
@@ -35,7 +32,7 @@ const props = withDefaults(
      */
     mode?: 'aspectFit' | 'aspectFill';
   }>(),
-  { size: 'md', selected: false, disabled: false, dim: false, mode: 'aspectFit' },
+  { size: 'md', selected: false, mode: 'aspectFit' },
 );
 
 const emit = defineEmits<{ (e: 'click'): void }>();
@@ -71,8 +68,6 @@ const tileStyle = computed(() =>
       {
         'mj-tile--back': back || !tile,
         'mj-tile--selected': selected,
-        'mj-tile--disabled': disabled,
-        'mj-tile--dim': dim,
       },
     ]"
     :src="src"
@@ -120,21 +115,6 @@ const tileStyle = computed(() =>
 .mj-tile--selected {
   transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));
   box-shadow: 0 0 0 2px $ftl-color-mj-gold, 0 6px 12px rgba(0, 0, 0, 0.4);
-}
-.mj-tile--disabled {
-  opacity: 0.45;
-}
-.mj-tile--dim {
-  opacity: 0.5;
-}
-/**
- * 置灰必须**合并**投影：单独写 `filter: grayscale(.6)` 会把 face-up 的 drop-shadow
- * 整个覆盖掉（filter 不是叠加属性）⇒ 置灰牌反而比正常牌更“浮”。
- * 选择器重复 `.mj-tile:not(.mj-tile--back)` 提高权重以压过上面的 face-up 规则；
- * 牌背 + 置灰仍不挂 filter（性能）。
- */
-.mj-tile:not(.mj-tile--back).mj-tile--dim {
-  filter: grayscale(.6) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
 }
 /**
  * top 方向素材 55×84 (0.655) 与 my 方向 75×113 (0.664) 比例有差，
