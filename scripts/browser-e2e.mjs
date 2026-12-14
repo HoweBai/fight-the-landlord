@@ -1147,6 +1147,13 @@ async function runPdkScenario(cdp, playerCount = 3) {
     !dealt.__timeout,
     `gameType=${dealt.gameType} playerCount=${dealt.pdkPlayerCount} state=${dealt.viewState} hand=${dealt.hand} room=${dealt.roomCode ?? '(无)'} matching=${dealt.matching} notice=${dealt.notice ?? '(无)'}`,
   );
+  if (playerCount === 2) {
+    // store 的 page=table/playerCount 早于牌桌 DOM 挂载 ⇒ 计数/量几何前先有界等 DOM。
+    await waitForSelector(cdp, '.pdk__two-opp', 12000);
+    await waitForSelector(cdp, '.pdk__two-play', 12000);
+    await waitForSelector(cdp, '.pdk__two-center', 12000);
+    await waitForSelector(cdp, '.pdk__me', 12000);
+  }
   const opponentSeats = await cdp.eval(`document.querySelectorAll('.pdk__seat').length`);
   check(
     `S6.4(${playerCount}p)：对手座位数 = playerCount - 1`,
@@ -1171,11 +1178,6 @@ async function runPdkScenario(cdp, playerCount = 3) {
     );
   }
   if (playerCount === 2) {
-    // store 的 page=table/playerCount 早于牌桌 DOM 挂载 ⇒ 量几何前先有界等 DOM。
-    await waitForSelector(cdp, '.pdk__two-opp', 12000);
-    await waitForSelector(cdp, '.pdk__two-play', 12000);
-    await waitForSelector(cdp, '.pdk__two-center', 12000);
-    await waitForSelector(cdp, '.pdk__me', 12000);
     const geometry = await cdp.eval(`(() => {
       const opp = document.querySelector('.pdk__two-opp');
       const play = document.querySelector('.pdk__two-play');
@@ -1183,7 +1185,7 @@ async function runPdkScenario(cdp, playerCount = 3) {
       const me = document.querySelector('.pdk__me');
       const bar = document.querySelector('.pdk__action-bar');
       const canvas = document.querySelector('.stage .canvas');
-      if (!opp || !play || !center || !me) return null;
+      if (!opp || !play || !center || !me || !bar) return null;
       const o = opp.getBoundingClientRect();
       const p = play.getBoundingClientRect();
       const c = center.getBoundingClientRect();

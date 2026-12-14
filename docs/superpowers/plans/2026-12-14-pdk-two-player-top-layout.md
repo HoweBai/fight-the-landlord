@@ -219,3 +219,24 @@
 - [ ] 真浏览器 `--scenario pdk2`：本机无 Docker（`docker: command not found`），未跑，按纪律登记为未执行。
 - 说明：本机需先构建 `packages/test-utils` + `packages/protocol` 后 `apps/client` 的 `vue-tsc` 才能解析 workspace 类型（已构建，未入库）。
 - 全量客户端测试：`app-endpoint.test.ts` 为既有环境/无关失败（SyntaxError on importing `scripts/build-app.mjs`，本次未触碰），其余 128 文件通过（另 1 文件首次超时，单跑通过）。
+
+## 代码审查记录（2026-12-14）
+
+独立 reviewer 审 `ad493a4..HEAD`：**Critical 0 / Important 2 / Minor 10**。
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Important | 水平档 `.seat__name` 缺 `box-sizing: border-box`，长昵称 pill 可溢出 24px 压住数字牌 | 已修：`Seat.vue` 水平档昵称加 `box-sizing: border-box` |
+| Important | 3/4 人回归缺 `.pdk__phase-overlay` 正向断言与 `.pdk__mid--two` 反断言 | 已修：两处 3/4 人用例补齐 |
+| Minor | `Seat.vue` 文件头未写水平档 | 已修：头注释补 2026-12-14 水平档说明 |
+| Minor | 水平档 CSS 注释权重表述不准 | 已修：区分后代规则 (0,3,0) 与根规则同权靠末尾顺序 |
+| Minor | `size="me"` 时 `seat--horizontal` 也会挂类 | 已修：类条件加 `size === 'opponent' &&`，补单测 |
+| Minor | 水平档复制头像/信息模板的可维护性 | 登记：两处模板加“改动共用内容两处同步”注释（未拆组件，按 spec C2） |
+| Minor | `pdk__played-slot--two` 死修饰类 | 已修：删除 |
+| Minor | 2 人测试漏余额/托管映射与结算揭示/等待发牌边界 | 已修：`pdk-board.test.ts` 补两条用例 |
+| Minor | Seat 单测漏默认底分档、水平档无资产分支 | 已修：`seat-layout.test.ts` 各补一条 |
+| Minor | e2e 等待顺序在 `opponentSeats` 之后、未判 `bar` 缺失、仅初始态采样 | 已修：等待前移到计数前、`!bar` 返回 null；未出牌态采样登记为可后续增强（真栈未跑） |
+| Minor | spec 风险表/审查记录仍写 `top: 45%` | 已修：统一为 `top: 44%` |
+| Minor | PdkBoard 注释“保证顶座恒 110px”不准确 | 已修：改为“覆盖底对齐/底边距，使占位保持 110px” |
+
+修复后验证：`pdk-board` + `seat-layout` + `ui-tokens` + `source-boundary` + `table-seat-geometry` 5 文件 78 用例通过；`apps/client run lint` 通过；`node --check scripts/browser-e2e.mjs` 通过。

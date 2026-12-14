@@ -272,7 +272,7 @@ const seats = computed<readonly number[]>(() => {
 | `.pdk__two-center` 定位基准错放中段会压牌 | 明确为 `.pdk` 直接子节点（单测断言 `.pdk > .pdk__two-center` 且 `.pdk__mid .pdk__two-center` 不存在）；`top: 44%`；e2e 断言不与出牌区/动作栏重叠 |
 | `Seat` 默认档回归 | `layout` 默认 `default`，既有模板分支与样式不改；跑全量 client 测试与 `table-seat-geometry` |
 | 2 人 `.pdk__two-play` 居中叠放被 `PlayArea` scoped 样式反压 | 选择器带 `.pdk__played-slot` 提高权重，且补宽度约束 |
-| 阶段遮罩/桌心重叠 | 2 人不渲染 `.pdk__phase-overlay`；`.pdk__two-center` 放 `top: 45%` 空带（y≈337，出牌底≈305，钟顶≈370） |
+| 阶段遮罩/桌心重叠 | 2 人不渲染 `.pdk__phase-overlay`；`.pdk__two-center` 放 `top: 44%` 空带（y≈330，覆盖 y≈314–346；出牌底≈305、动作栏内容顶≥357） |
 | 4 人/3 人回归 | 模板 `v-else` 整块保留，补 `.pdk__center` / `.pdk__play-col--right` 断言 |
 | 令牌闸（无 1px/裸 hex/rpx/非 px 单位） | 样式只用 `$ftl-*` 令牌与 2px 字面量；`ui-tokens` 全量跑 |
 | `noUnusedLocals` | `topSeat`/`topAction`/`leftAction`/`seats` 仍被 3/4 人分支引用；2 人新增计算属性均被模板引用 |
@@ -296,7 +296,7 @@ const seats = computed<readonly number[]>(() => {
 | 阻断 | 高度预算漏算资产行与 `.pdk__seat` margin-bottom，会溢出中段 | D3/D13/§8：顶块恒 110px；显式 `margin-bottom: 0`；按中段 270px 重算 233 ≤ 270 |
 | 高 | `:deep` 覆盖与子组件 scoped 同权重、缺冲突属性重置与宽度约束 | D4/D10/§5：Seat 内建水平档消除内部覆盖；出牌槽选择器带 `.pdk__played-slot` + 宽度约束 |
 | 高 | 托管徽标出现会改变顶块宽度导致整组漂移 | D6/§5.1/§7：meta 列 `min-width: 150px`；测量说明 |
-| 高 | 阶段遮罩 `top: 46%` 会压出牌区/不在空带 | D9/§5.2/§8：2 人不渲染阶段遮罩，改 `.pdk__two-center` 绝对定位于 `top: 45%` 空带 |
+| 高 | 阶段遮罩 `top: 46%` 会压出牌区/不在空带 | D9/§5.2/§8：2 人不渲染阶段遮罩，改 `.pdk__two-center` 绝对定位于 `top: 44%` 空带 |
 | 高 | 隐藏 `.pdk__center` 丢失 `levelName` 且与 v3 中央弱提示不一致 | D9/§5.2：新增 `.pdk__two-center` 持续显示场次名+底分，测试判据 1 断言 |
 | 高 | 测试盲区：mySeat 写死、仅我方动作、无动作、3/4 回归、无几何断言 | §6：补 2–5 全量正反例、6/7 补 `.pdk__center`/`.pdk__play-col--right`、pdk2 geometry 断言 |
 | 高 | `seats=[]` 守卫与模板描述矛盾、左列幽灵 | D2/§5.2/§6：`v-if/v-else` 分支隔离 + 左侧 Seat/play-col 同在 `seats.length > 0` 下，2 人断言无 `.pdk__play-col` |

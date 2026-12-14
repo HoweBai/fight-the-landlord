@@ -54,6 +54,20 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
   });
 
+  it('默认档无余额但有底分 ⇒ 显示底分占位、不渲染金币位', () => {
+    const wrapper = mountSeat({ balance: null, baseScore: 15 });
+
+    expect(flat(wrapper.find('.seat__score-value').text())).toBe('底分 15');
+    expect(wrapper.find('.seat__coin').exists()).toBe(false);
+  });
+
+  it('size=me 传 layout=horizontal 不挂水平档类（仅对手档生效）', () => {
+    const wrapper = mountSeat({ size: 'me', layout: 'horizontal' });
+
+    expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
+    expect(wrapper.find('.seat__hero').exists()).toBe(false);
+  });
+
   it('水平档金币：头像槽 + 信息列 + 剩余牌数徽章', () => {
     const wrapper = mountSeat({
       layout: 'horizontal',
@@ -83,6 +97,18 @@ describe('Seat layout 档位', () => {
 
     expect(flat(wrapper.find('.seat__hero .seat__score-value').text())).toBe('底分 15');
     expect(wrapper.find('.seat__coin').exists()).toBe(false);
+  });
+
+  it('水平档无余额且 baseScore=0 ⇒ 信息列只有昵称', () => {
+    const wrapper = mountSeat({
+      layout: 'horizontal',
+      balance: null,
+      baseScore: 0,
+    });
+
+    expect(wrapper.find('.seat__hero .seat__name').exists()).toBe(true);
+    expect(wrapper.find('.seat__coin').exists()).toBe(false);
+    expect(wrapper.find('.seat__score').exists()).toBe(false);
   });
 
   it('水平档托管 / 报单预警 / 活跃态保留', () => {

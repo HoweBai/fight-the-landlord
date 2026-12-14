@@ -359,7 +359,7 @@ function onTrustee(on: boolean): void {
           <view class="pdk__two-play">
             <PlayArea
               v-if="twoAction && twoAction.cards"
-              class="pdk__played-slot pdk__played-slot--two"
+              class="pdk__played-slot"
               :cards="twoAction.cards"
             />
             <text v-else-if="twoAction && twoAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
@@ -695,7 +695,7 @@ function onTrustee(on: boolean): void {
   align-items: center;
   justify-content: center;
 }
-/** 覆盖 `.pdk__seat` 的底对齐/底边距，保证顶座恒 110px 高。 */
+/** 覆盖 `.pdk__seat` 的底对齐/底边距，使 `.pdk__two-opp` 占位保持 110px（不叠加 6px 底边距）。 */
 .pdk__two-opp .pdk__two-seat {
   align-self: center;
   margin-bottom: 0;
