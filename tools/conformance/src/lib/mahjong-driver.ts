@@ -229,6 +229,10 @@ export interface MahjongOutcome {
   finished: any;
   settlement: any;
   finalViews: MahjongPlayerView[];
+  /** v21：每座首次进入 lack 时的视图快照（校验 exchangeResult 隔离）。 */
+  lackViews: MahjongPlayerView[];
+  /** v21：每座成功提交的换三张 3 张牌。 */
+  exchangePicks: Map<number, Tile[]>;
 }
 
 /**
@@ -240,6 +244,9 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
   const deadline = Date.now() + MAHJONG_STEP_TIMEOUT_MS;
   let actions = 0;
   let mustDiscardSeen = 0;
+  const lackViews: MahjongPlayerView[] = [];
+  const lackSeen = new Set<number>();
+  const exchangePicks = new Map<number, Tile[]>();
 
   const finishedOn = (): any | undefined => {
     for (const client of room.clients) {
@@ -263,6 +270,10 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
       pending.map(async (client) => {
         const view = currentMahjongView(client);
         if (!view) return;
+        if (view.state === 'lack' && !lackSeen.has(view.seat)) {
+          lackSeen.add(view.seat);
+          lackViews.push(JSON.parse(JSON.stringify(view)) as MahjongPlayerView);
+        }
         assertMustDiscard(view);
         if (view.mustDiscardSuit != null) mustDiscardSeen += 1;
         const action = pickMahjongAction(view);
@@ -273,6 +284,7 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
         const ack = await client.send('game.play', { mahjong: action }, view.version, view.windowId);
         if (ack.code === ErrCode.OK) {
           actions += 1;
+          if (action.type === 'exchange') exchangePicks.set(view.seat, [...action.tiles]);
           return;
         }
         if (
@@ -316,6 +328,8 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
     finished,
     settlement,
     finalViews: room.clients.map((c) => currentMahjongView(c)!).filter(Boolean),
+    lackViews,
+    exchangePicks,
   };
 }
 

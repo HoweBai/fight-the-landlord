@@ -182,6 +182,61 @@ describe('mahjong protocol', () => {
     ).toThrow(/zero-sum/);
   });
 
+  it('exchangeResult：可选、三值方向、3 张同花色牌面；拒绝 random 与非法形状', () => {
+    const ok = {
+      ...baseView(),
+      state: 'lack' as const,
+      exchangeResult: {
+        direction: 'clockwise' as const,
+        myPick: [tile(0, 1), tile(0, 2), tile(0, 3)],
+      },
+    };
+    expect(() =>
+      validateOutbound({ type: 'game.state_update', version: 1, payload: ok }),
+    ).not.toThrow();
+    // 缺省字段通过
+    expect(() =>
+      validateOutbound({ type: 'game.state_update', version: 1, payload: baseView() }),
+    ).not.toThrow();
+    for (const direction of ['clockwise', 'counterclockwise', 'opposite'] as const) {
+      expect(() =>
+        validateOutbound({
+          type: 'game.state_update',
+          version: 1,
+          payload: { ...ok, exchangeResult: { ...ok.exchangeResult, direction } },
+        }),
+      ).not.toThrow();
+    }
+    const badCases: unknown[] = [
+      { direction: 'random', myPick: [tile(0, 1), tile(0, 2), tile(0, 3)] },
+      { direction: 'nope', myPick: [tile(0, 1), tile(0, 2), tile(0, 3)] },
+      { myPick: [tile(0, 1), tile(0, 2), tile(0, 3)] },
+      { direction: 'opposite', myPick: [tile(0, 1), tile(0, 2)] },
+      { direction: 'opposite', myPick: [tile(0, 1), tile(1, 2), tile(0, 3)] },
+      { direction: 'opposite', myPick: [tile(0, 1), tile(0, 2), { s: 9, r: 1 }] },
+      null,
+    ];
+    for (const exchangeResult of badCases) {
+      expect(
+        () =>
+          validateOutbound({
+            type: 'game.state_update',
+            version: 1,
+            payload: { ...ok, exchangeResult },
+          }),
+        JSON.stringify(exchangeResult),
+      ).toThrow(ProtocolError);
+    }
+    // 非 lack 阶段误带 exchangeResult ⇒ 拒绝
+    expect(() =>
+      validateOutbound({
+        type: 'game.state_update',
+        version: 1,
+        payload: { ...ok, state: 'play' },
+      }),
+    ).toThrow(ProtocolError);
+  });
+
   it('rules preset: chengdu 6/32×, sbr 3/8×, overrides and unknown key', () => {
     expect(parseMahjongRules(undefined)).toMatchObject({
       preset: 'chengdu',

@@ -69,6 +69,20 @@ export interface MahjongClaimOption {
   fan?: number;
 }
 
+/** v21：换三张完成后的结果方向（实际方向；与规则配置的 random 区分，禁止 random）。 */
+export const MAHJONG_EXCHANGE_RESULT_DIRECTIONS = [
+  'clockwise',
+  'counterclockwise',
+  'opposite',
+] as const;
+export type MahjongExchangeResultDirection = (typeof MAHJONG_EXCHANGE_RESULT_DIRECTIONS)[number];
+
+/** v21：换三张结果（仅本人视图、仅 lack 阶段携带）。 */
+export interface MahjongExchangeResult {
+  direction: MahjongExchangeResultDirection;
+  myPick: Tile[];
+}
+
 /** 分数事件账（结算/记录展示用；scoreChanges 由它截断后汇总）。 */
 export type MahjongScoreEvent =
   | {
@@ -160,6 +174,11 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
    * 投影（只给本人）由 game-service 的视图构建负责——协议层只声明可选字段。
    */
   lastDrawTile?: Tile;
+  /**
+   * v21：换三张结果（仅本人 myPick；仅 `state === 'lack'` 投影）。
+   * 旧服务端/旧会话缺失 ⇒ 客户端整行省略。
+   */
+  exchangeResult?: MahjongExchangeResult;
   /** 当前多行动者窗口 id（客户端原样回传）。 */
   windowId?: string;
 }

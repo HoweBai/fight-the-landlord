@@ -16,6 +16,7 @@ import type {
   Tile,
 } from '@fight-the-landlord/protocol';
 import type { ActionLogEntryBase, GamePlayerBase, GameSessionBase } from '../core/session';
+import type { ExchangeDirection } from './exchange';
 import { dealMahjong } from './deck';
 
 export interface MahjongPlayer extends GamePlayerBase<Tile> {
@@ -37,6 +38,13 @@ export interface MahjongPlayer extends GamePlayerBase<Tile> {
 }
 
 export type MahjongActionLogEntry = MahjongActionRecord;
+
+/** v21：换三张完成快照（服务端审计/本人视图投影来源；永不出站原样）。 */
+export interface MahjongExchangeResultSnapshot {
+  direction: ExchangeDirection;
+  /** 按座位：各座换出的 3 张牌。 */
+  picks: Tile[][];
+}
 
 export interface MahjongPendingClaims {
   kind: 'claim' | 'rob';
@@ -73,6 +81,11 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   scoreEvents: MahjongScoreEvent[];
   /** 换三张方向（记录/回放审计）。 */
   exchangeDirection?: 'clockwise' | 'counterclockwise' | 'opposite';
+  /**
+   * v21 换三张结果快照（换三张结算时写入；`exchangePick` 清空后仍保留）。
+   * 旧会话缺该字段 ⇒ 视图省略 exchangeResult。
+   */
+  exchangeResult?: MahjongExchangeResultSnapshot;
   /** 本局 RNG 种子（服务端审计；永不出站）。 */
   rngSeed?: string;
   /** 当前窗口 id（与 runtime.windowId 同源）。 */

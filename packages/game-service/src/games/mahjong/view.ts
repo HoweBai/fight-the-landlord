@@ -138,6 +138,14 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     session.state === 'play' && session.currentPlayer === seat && session.lastDraw?.seat === seat
       ? session.lastDraw.tile
       : undefined;
+  // v21：换三张结果仅在 lack 阶段给本人；逐张拷贝避免共享 session 对象。
+  const exchangeResult =
+    session.state === 'lack' && session.exchangeResult
+      ? {
+          direction: session.exchangeResult.direction,
+          myPick: session.exchangeResult.picks[seat]!.map((t) => ({ ...t })),
+        }
+      : undefined;
   return {
     roomCode: session.roomCode,
     gameType: 'mahjong',
@@ -170,6 +178,7 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     revealedHands,
     windowId: session.windowId,
     ...(lastDrawTile === undefined ? {} : { lastDrawTile }),
+    ...(exchangeResult === undefined ? {} : { exchangeResult }),
   };
 }
 

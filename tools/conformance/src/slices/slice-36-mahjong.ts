@@ -12,7 +12,15 @@
  * ⚠️ 独立 oracle：`mahjong-driver` 不 import shared 规则，只读视图字段。
  */
 import { ErrCode } from '@fight-the-landlord/protocol';
-import { assertNoLeak, Checks, ConformanceError, info, sleep, step } from '../lib/assert';
+import {
+  assertNoLeak,
+  Checks,
+  ConformanceError,
+  exchangeResultIsolationViolations,
+  info,
+  sleep,
+  step,
+} from '../lib/assert';
 import { adminGetConfig, adminLogin, adminPutConfig, getJson } from '../lib/http';
 import {
   currentMahjongView,
@@ -162,6 +170,10 @@ export async function runSlice36(): Promise<{ passed: string[] }> {
       checks.that(view.lackSuits.every((s) => s === null), `deal[${i}] 尚未定缺`);
       checks.that(view.melds.length === 4 && view.discards.length === 4, `deal[${i}] 副露/弃牌按 4 座`);
       checks.that(!('wall' in (view as unknown as Record<string, unknown>)), `deal[${i}] 不下发牌墙本体`);
+      checks.that(
+        !('exchangeResult' in (view as unknown as Record<string, unknown>)),
+        `deal[${i}] 换三张前不带 exchangeResult`,
+      );
       assertNoLeak(view, `deal[${i}]`);
     }
 
@@ -178,6 +190,25 @@ export async function runSlice36(): Promise<{ passed: string[] }> {
     const out = await playMahjongToEnd(room);
     checks.atLeast(out.actions, 20, '整局动作数');
     checks.atLeast(out.mustDiscardSeen, 1, '整局至少观察到一次非 null mustDiscardSuit');
+    const exchangeViolations = exchangeResultIsolationViolations({
+      views: out.lackViews as unknown as Array<{
+        seat: number;
+        state?: string;
+        exchangeResult?: { direction?: unknown; myPick?: unknown };
+        [key: string]: unknown;
+      }>,
+      submittedPicks: out.exchangePicks,
+    });
+    checks.that(
+      exchangeViolations.length === 0,
+      `exchangeResult 四座隔离/一致性违例：${exchangeViolations.join(' | ') || '0'}`,
+    );
+    checks.that(
+      out.finalViews.every(
+        (view) => !('exchangeResult' in (view as unknown as Record<string, unknown>)),
+      ),
+      '终局视图不带 exchangeResult（离开 lack 即消失）',
+    );
     const finished = out.finished;
     checks.eq(finished.payload?.gameType, 'mahjong', 'game.finished.gameType=mahjong');
     checks.that(Array.isArray(finished.payload?.winnerSeats), 'game.finished.winnerSeats 是数组');
@@ -234,6 +265,9 @@ export async function runSlice36(): Promise<{ passed: string[] }> {
         record.seats.every((s) => !('finalHand' in (s as unknown as Record<string, unknown>))),
         '记录 seats 不含他人终局手牌',
       );
+      const recordJson = JSON.stringify(record ?? null);
+      checks.that(!recordJson.includes('"exchangeResult"'), '记录不含 exchangeResult');
+      checks.that(!recordJson.includes('"myPick"'), '记录不含 myPick');
     }
 
     return { passed: checks.passed };

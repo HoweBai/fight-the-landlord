@@ -119,7 +119,10 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
   }
 
   buildRobotInput(session: MahjongSession, seat: number): GameRobotInput {
-    const view = buildMahjongView(session, seat) as MahjongPlayerView;
+    const rawView = buildMahjongView(session, seat) as MahjongPlayerView;
+    // v21：机器人视图不得携带 exchangeResult（spec §3.2）；features 白名单本就不含。
+    const view = { ...rawView };
+    delete view.exchangeResult;
     const features: MahjongRobotFeatures = {
       gameType: 'mahjong',
       variant: variantOf(session),

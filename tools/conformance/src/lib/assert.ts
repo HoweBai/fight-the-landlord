@@ -142,6 +142,107 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export interface ExchangeResultViewLike {
+  seat: number;
+  state?: string;
+  exchangeResult?: { direction?: unknown; myPick?: unknown };
+  [key: string]: unknown;
+}
+
+export interface ExchangeResultTileLike {
+  s: number;
+  r: number;
+}
+
+const EXCHANGE_RESULT_DIRECTIONS = ['clockwise', 'counterclockwise', 'opposite'] as const;
+
+function tileMultisetKey(tiles: ReadonlyArray<ExchangeResultTileLike>): string {
+  return tiles
+    .map((t) => `${t.s}-${t.r}`)
+    .sort()
+    .join(',');
+}
+
+/**
+ * v21 换三张结果四座隔离断言（阻断 4）：本人 lack 视图必须恰带
+ * `exchangeResult { direction∈三值, myPick 同花色且等于本人提交 }`，四座方向一致，
+ * 且任何视图不得含 `exchangePick` / `picks` 内部字段。空数组 = 通过。
+ */
+export function exchangeResultIsolationViolations(input: {
+  views: readonly ExchangeResultViewLike[];
+  submittedPicks: ReadonlyMap<number, ReadonlyArray<ExchangeResultTileLike>>;
+}): string[] {
+  const violations: string[] = [];
+  const { views, submittedPicks } = input;
+  if (views.length !== 4) violations.push(`lack 视图数量应为 4，实际 ${views.length}`);
+  const seats = new Set<number>();
+  let direction: unknown = undefined;
+  let directionSeen = false;
+  for (const view of views) {
+    const where = `seat ${String(view.seat)}`;
+    if (!Number.isInteger(view.seat) || view.seat < 0 || view.seat > 3) {
+      violations.push(`${where}: seat 非法`);
+      continue;
+    }
+    if (seats.has(view.seat)) violations.push(`${where}: 座位重复`);
+    seats.add(view.seat);
+    if (view.state !== 'lack') violations.push(`${where}: state=${String(view.state)} ≠ lack`);
+    const json = JSON.stringify(view ?? null);
+    if (json.includes('"exchangePick"')) violations.push(`${where}: 泄漏 exchangePick`);
+    if (json.includes('"picks"')) violations.push(`${where}: 泄漏 picks`);
+    if (!Object.prototype.hasOwnProperty.call(view, 'exchangeResult')) {
+      violations.push(`${where}: 缺 exchangeResult`);
+      continue;
+    }
+    const er = view.exchangeResult;
+    if (!er || typeof er !== 'object') {
+      violations.push(`${where}: exchangeResult 形状非法`);
+      continue;
+    }
+    if (!EXCHANGE_RESULT_DIRECTIONS.includes(er.direction as (typeof EXCHANGE_RESULT_DIRECTIONS)[number])) {
+      violations.push(`${where}: direction=${JSON.stringify(er.direction)} 非三值枚举`);
+    }
+    if (!directionSeen) {
+      direction = er.direction;
+      directionSeen = true;
+    } else if (er.direction !== direction) {
+      violations.push(`${where}: direction=${JSON.stringify(er.direction)} 与其它座 ${JSON.stringify(direction)} 不一致`);
+    }
+    const pick = er.myPick;
+    if (!Array.isArray(pick) || pick.length !== 3) {
+      violations.push(`${where}: myPick 不是 3 张`);
+      continue;
+    }
+    const tilesOk = pick.every(
+      (t) =>
+        t !== null &&
+        typeof t === 'object' &&
+        typeof (t as ExchangeResultTileLike).s === 'number' &&
+        typeof (t as ExchangeResultTileLike).r === 'number' &&
+        (t as ExchangeResultTileLike).s >= 0 &&
+        (t as ExchangeResultTileLike).s <= 2 &&
+        (t as ExchangeResultTileLike).r >= 1 &&
+        (t as ExchangeResultTileLike).r <= 9,
+    );
+    if (!tilesOk) {
+      violations.push(`${where}: myPick 含非法牌面`);
+      continue;
+    }
+    const tiles = pick as ExchangeResultTileLike[];
+    if (tiles.some((t) => t.s !== tiles[0]!.s)) violations.push(`${where}: myPick 非同一花色`);
+    const expected = submittedPicks.get(view.seat);
+    if (!expected) {
+      violations.push(`${where}: 缺少该座提交记录`);
+    } else if (tileMultisetKey(tiles) !== tileMultisetKey(expected)) {
+      violations.push(`${where}: myPick 与提交牌不一致`);
+    }
+  }
+  for (let seat = 0; seat < 4; seat += 1) {
+    if (!seats.has(seat)) violations.push(`缺 seat ${seat} 的 lack 视图`);
+  }
+  return violations;
+}
+
 /**
  * 字段集比较（**恰好**语义）：返回人话的「缺 x / 多 y」清单，空数组 = 完全一致。
  *

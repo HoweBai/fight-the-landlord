@@ -47,7 +47,7 @@ describe('MAHJONG_RULE_SUMMARY fallback', () => {
 
 import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
 import { mahjongRulesClientView } from './client-view';
-import { buildMahjongRuleSummary } from './rule-summary';
+import { buildMahjongRuleSummary, buildMahjongRuleSummaryCompact } from './rule-summary';
 
 const chengdu = mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
 
@@ -188,5 +188,53 @@ describe('buildMahjongRuleSummary(rules, variant)：按变体的流程段', () =
     expect(MAHJONG_RULE_SUMMARY).toContain('一家胡牌后退场');
     expect(MAHJONG_RULE_SUMMARY).not.toContain('一家胡牌后不离场');
     expect(MAHJONG_RULE_SUMMARY).not.toContain('【血流成河】');
+  });
+});
+
+describe('buildMahjongRuleSummaryCompact（v21 顶栏单行摘要）', () => {
+  it('默认成都：单行精确文案', () => {
+    const compact = buildMahjongRuleSummaryCompact(chengdu);
+    expect(compact).toBe('封顶 6 番 · 换三张 · 自摸加底 · 点杠花(放炮) · 命名番表');
+    expect(compact).not.toContain('\n');
+  });
+
+  it('无 rules 参数回退默认成都；显式 xzdd 与缺省同形', () => {
+    const expected = '封顶 6 番 · 换三张 · 自摸加底 · 点杠花(放炮) · 命名番表';
+    expect(buildMahjongRuleSummaryCompact(undefined)).toBe(expected);
+    expect(buildMahjongRuleSummaryCompact(undefined, 'xzdd')).toBe(expected);
+    expect(buildMahjongRuleSummaryCompact(undefined, 'xlch')).toBe(expected);
+  });
+
+  it('selfDrawMode 四值与 exchangeThreeEnabled=false', () => {
+    expect(
+      buildMahjongRuleSummaryCompact({ ...chengdu, selfDrawMode: 'addFan', fanCap: 4 }),
+    ).toContain('封顶 4 番 · 换三张 · 自摸加番');
+    expect(buildMahjongRuleSummaryCompact({ ...chengdu, selfDrawMode: 'addPoint' })).toContain(
+      '自摸加底',
+    );
+    expect(buildMahjongRuleSummaryCompact({ ...chengdu, selfDrawMode: 'none' })).toContain(
+      '自摸无加成',
+    );
+    expect(
+      buildMahjongRuleSummaryCompact({ ...chengdu, exchangeThreeEnabled: false }),
+    ).toContain('不换三张');
+  });
+
+  it('directGangMode=everyone 与加法口径', () => {
+    const compact = buildMahjongRuleSummaryCompact({
+      ...chengdu,
+      directGangMode: 'everyone',
+      scoringPolicy: 'additive',
+    });
+    expect(compact).toContain('点杠花(家家有)');
+    expect(compact).toContain('加法番表');
+    expect(compact).not.toContain('命名番表');
+  });
+
+  it('判别力：与完整摘要的关键字段一致（改 fanCap 必须同步变化）', () => {
+    const compact = buildMahjongRuleSummaryCompact({ ...chengdu, fanCap: 5 });
+    expect(compact).toContain('封顶 5 番');
+    expect(compact).not.toContain('封顶 6 番');
+    expect(buildMahjongRuleSummary(undefined).length).toBeGreaterThan(compact.length);
   });
 });

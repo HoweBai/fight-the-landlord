@@ -50,6 +50,14 @@ function cloneSession(s: MahjongSession): MahjongSession {
       passedHu: [...p.passedHu],
     })),
     scoreEvents: [...s.scoreEvents],
+    ...(s.exchangeResult
+      ? {
+          exchangeResult: {
+            direction: s.exchangeResult.direction,
+            picks: s.exchangeResult.picks.map((p) => p.map((t) => ({ ...t }))),
+          },
+        }
+      : {}),
     pendingClaims: s.pendingClaims
       ? {
           ...s.pendingClaims,
@@ -471,6 +479,8 @@ function startExchange(s: MahjongSession, random: () => number): void {
   }
   const direction = exchangeDirectionFor(random, s.rules.exchangeDirection);
   const hands = exchangeHands(s.players.map((p) => p.hand), picks, direction);
+  // v21：清空 exchangePick 前先快照每座换出牌 + 方向（供本人 lack 阶段摘要）。
+  s.exchangeResult = { direction, picks: picks.map((p) => p.map((t) => ({ ...t }))) };
   hands.forEach((hand, seat) => {
     s.players[seat]!.hand = hand;
     s.players[seat]!.exchangePick = [];

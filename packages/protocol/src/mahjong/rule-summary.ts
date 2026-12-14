@@ -90,6 +90,8 @@ import {
 } from './rules';
 import { MAHJONG_FAN_INFO, type MahjongFanInfo } from './fan-info';
 import type { MahjongRulesClientView } from './client-view';
+import { mahjongRulesClientView } from './client-view';
+import { DEFAULT_CHENGDU_RULES } from './rules';
 import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from './variant';
 
 function labelOf(key: string): string {
@@ -287,4 +289,35 @@ export function buildMahjongRuleSummary(
     buildFlowSection(rules),
     MAHJONG_TIMEOUT_SECTION,
   ].join('\n\n');
+}
+
+function compactSelfDrawText(mode: MahjongRulesClientView['selfDrawMode']): string {
+  switch (mode) {
+    case 'addFan':
+      return '自摸加番';
+    case 'none':
+      return '自摸无加成';
+    default:
+      return '自摸加底';
+  }
+}
+
+/**
+ * v21 顶栏单行规则摘要（唯一真源；客户端不得自拼第二份文案）。
+ * 形如：`封顶 6 番 · 换三张 · 自摸加底 · 点杠花(放炮) · 命名番表`。
+ * `variant` 仅保持与完整摘要一致的调用形状；单行摘要不区分血战/血流流程差异。
+ */
+export function buildMahjongRuleSummaryCompact(
+  rules?: MahjongRulesClientView,
+  variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+): string {
+  void variant;
+  const view = rules ?? mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
+  return [
+    `封顶 ${view.fanCap} 番`,
+    view.exchangeThreeEnabled ? '换三张' : '不换三张',
+    compactSelfDrawText(view.selfDrawMode),
+    view.directGangMode === 'contract' ? '点杠花(放炮)' : '点杠花(家家有)',
+    view.scoringPolicy === 'named' ? '命名番表' : '加法番表',
+  ].join(' · ');
 }

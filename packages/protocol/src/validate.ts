@@ -408,6 +408,31 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   assertTileArray(v.hand, `${path}.hand`);
   // 血流：刚摸到的牌（仅本人；投影由 game-service 负责，这里只校验形状）。
   if (v.lastDrawTile !== undefined) assertTile(v.lastDrawTile, `${path}.lastDrawTile`);
+  // v21 换三张结果：仅 lack 阶段、仅本人 myPick；方向三值枚举（拒绝 random）、3 张同花色。
+  if (v.exchangeResult !== undefined) {
+    if (v.state !== 'lack') {
+      throw new ProtocolError(`${path}.exchangeResult is only allowed in lack state`);
+    }
+    const er = v.exchangeResult;
+    if (!isObj(er)) throw new ProtocolError(`${path}.exchangeResult must be an object`);
+    if (
+      er.direction !== 'clockwise' &&
+      er.direction !== 'counterclockwise' &&
+      er.direction !== 'opposite'
+    ) {
+      throw new ProtocolError(
+        `${path}.exchangeResult.direction must be one of clockwise | counterclockwise | opposite, got ${JSON.stringify(er.direction)}`,
+      );
+    }
+    if (!Array.isArray(er.myPick) || er.myPick.length !== 3) {
+      throw new ProtocolError(`${path}.exchangeResult.myPick must have length 3`);
+    }
+    er.myPick.forEach((t, i) => assertTile(t, `${path}.exchangeResult.myPick[${i}]`));
+    const suit = (er.myPick[0] as Tile).s;
+    if ((er.myPick as Tile[]).some((t) => t.s !== suit)) {
+      throw new ProtocolError(`${path}.exchangeResult.myPick must be same suit`);
+    }
+  }
   if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== 4) {
     throw new ProtocolError(`${path}.cardCounts must have length 4`);
   }

@@ -82,6 +82,53 @@ describe('mahjong exchange/lack flow', () => {
     s = timeoutMahjong(s, () => 0);
     expect(s.state).toBe('play');
   });
+
+  it('exchangeResult 快照：最后一家提交时写入（每座 3 张 + 方向）', () => {
+    let s = createMahjongSession({
+      roomCode: 'R',
+      baseScore: 10,
+      players: [0, 1, 2, 3].map((seat) => ({ id: `p${seat}`, seat, isBot: false })),
+      rules: DEFAULT_CHENGDU_RULES,
+      random: () => 0,
+      testWall: createMahjongDeck(),
+    });
+    const submitted: Tile[][] = [];
+    for (const seat of [0, 1, 2]) {
+      const action = autoAction(s, seat);
+      expect(action.type).toBe('exchange');
+      if (action.type === 'exchange') submitted.push(action.tiles);
+      s = applyMahjongAction(s, seat, action, () => 0);
+      expect(s.state).toBe('exchange');
+      expect(s.exchangeResult).toBeUndefined();
+    }
+    const last = autoAction(s, 3);
+    expect(last.type).toBe('exchange');
+    if (last.type === 'exchange') submitted.push(last.tiles);
+    const prev = s;
+    s = applyMahjongAction(s, 3, last, () => 0);
+    expect(s.state).toBe('lack');
+    expect(prev.exchangeResult).toBeUndefined();
+    expect(s.exchangeResult).toEqual({ direction: 'clockwise', picks: submitted });
+    expect(s.exchangeDirection).toBe('clockwise');
+  });
+
+  it('exchangeResult 快照：超时自动换牌路径同样写入，且持久到 lack 之后', () => {
+    let s = createMahjongSession({
+      roomCode: 'R',
+      baseScore: 10,
+      players: [0, 1, 2, 3].map((seat) => ({ id: `p${seat}`, seat, isBot: false })),
+      rules: DEFAULT_CHENGDU_RULES,
+      random: () => 0,
+      testWall: createMahjongDeck(),
+    });
+    s = timeoutMahjong(s, () => 0);
+    expect(s.state).toBe('lack');
+    expect(s.exchangeResult?.picks.map((p) => p.length)).toEqual([3, 3, 3, 3]);
+    expect(s.exchangeResult?.direction).toBe('clockwise');
+    s = timeoutMahjong(s, () => 0);
+    expect(s.state).toBe('play');
+    expect(s.exchangeResult?.picks.map((p) => p.length)).toEqual([3, 3, 3, 3]);
+  });
 });
 
 describe('mahjong discard/claim/settle', () => {

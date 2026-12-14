@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { MahjongHuInfo, Tile } from '@fight-the-landlord/protocol';
-import { applyMahjongAction } from './actions';
+import { applyMahjongAction, autoAction } from './actions';
 import { createMahjongDeck } from './deck';
 import { autoLackSuit } from './lack';
 import { DEFAULT_CHENGDU_RULES } from './rules';
@@ -189,5 +189,62 @@ describe('finish：winnerSeats 用 isHued、liuju 无赢家', () => {
     expect(next.state).toBe('ended');
     expect(next.winnerSeats).toEqual([0]);
     expect(next.liuju).toBe(false);
+  });
+});
+
+describe('exchangeResult 快照（v21 随附协议片）', () => {
+  function completedExchange() {
+    let s = newSession();
+    for (const seat of [0, 1, 2, 3]) {
+      s = applyMahjongAction(s, seat, autoAction(s, seat), () => 0);
+    }
+    return s;
+  }
+
+  it('换三张结算写入快照：方向 + 每座 3 张出牌；随后清空 exchangePick', () => {
+    const s = completedExchange();
+    expect(s.state).toBe('lack');
+    expect(s.exchangeResult).toBeDefined();
+    expect(s.exchangeResult!.direction).toBe(s.exchangeDirection);
+    expect(s.exchangeResult!.picks).toHaveLength(4);
+    for (const pick of s.exchangeResult!.picks) expect(pick).toHaveLength(3);
+    expect(s.players.every((p) => p.exchangePick.length === 0)).toBe(true);
+  });
+
+  it('cloneSession 深拷 exchangeResult（picks 数组与每张 tile 都是新引用）', () => {
+    const s = completedExchange();
+    const snap = s.exchangeResult!;
+    const next = applyMahjongAction(s, 0, autoAction(s, 0), () => 0);
+    expect(next.exchangeResult).toBeDefined();
+    expect(next.exchangeResult).not.toBe(snap);
+    expect(next.exchangeResult!.picks).not.toBe(snap.picks);
+    expect(next.exchangeResult!.picks[0]).not.toBe(snap.picks[0]);
+    expect(next.exchangeResult!.picks[0]![0]).not.toBe(snap.picks[0]![0]);
+    expect(next.exchangeResult).toEqual(snap);
+    const originalRank = snap.picks[0]![0]!.r;
+    next.exchangeResult!.picks[0]![0]!.r = originalRank === 9 ? 1 : originalRank + 1;
+    expect(snap.picks[0]![0]!.r).toBe(originalRank);
+  });
+
+  it('旧会话缺 exchangeResult 字段：后续动作不凭空长出该字段', () => {
+    const s = completedExchange();
+    const legacy = { ...s };
+    delete legacy.exchangeResult;
+    const next = applyMahjongAction(legacy, 0, autoAction(legacy, 0), () => 0);
+    expect(Object.prototype.hasOwnProperty.call(next, 'exchangeResult')).toBe(false);
+    expect(next.exchangeResult).toBeUndefined();
+  });
+
+  it('关闭换三张（exchangeThreeEnabled=false）：lack 阶段无 exchangeResult', () => {
+    const s = createMahjongSession({
+      roomCode: 'NO-EX',
+      baseScore: 1,
+      players: [0, 1, 2, 3].map((seat) => ({ id: `p${seat}`, seat, isBot: false })),
+      rules: { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false },
+      random: () => 0,
+      testWall: createMahjongDeck(),
+    });
+    expect(s.state).toBe('lack');
+    expect(s.exchangeResult).toBeUndefined();
   });
 });
