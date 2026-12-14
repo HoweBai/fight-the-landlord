@@ -34,6 +34,7 @@ import {
 } from '@fight-the-landlord/protocol';
 import { CANVAS_METRICS_KEY } from '../../../composables/useLandscapeCanvas';
 import {
+  mahjongHudScale,
   mahjongTableLayoutV21,
   type MeldLayoutV21,
   type Rect,
@@ -98,6 +99,7 @@ const sortedRevealedHands = computed(() =>
 
 const stageMetrics = inject(CANVAS_METRICS_KEY, null);
 const canvas = computed(() => stageMetrics?.value ?? { width: 1334, height: 750, scale: 1 });
+const hudScale = computed(() => mahjongHudScale(canvas.value.scale));
 const canvasH = computed(() =>
   Number.isFinite(canvas.value.height) && canvas.value.height > 0 ? canvas.value.height : 750,
 );
@@ -137,8 +139,12 @@ const tingTiles = computed<readonly Tile[]>(() => props.view?.tingTiles ?? []);
 const tingVisible = computed(
   () => phase.value === 'play' || phase.value === 'claim' || phase.value === 'rob',
 );
+const myIsOut = computed(() => props.view?.isOut?.[me.value] ?? false);
+const myTingVisible = computed(
+  () => tingVisible.value && !myIsOut.value && !huedXlch.value,
+);
 const shownTingTiles = computed<readonly Tile[]>(() =>
-  tingVisible.value ? tingTiles.value : [],
+  myTingVisible.value ? tingTiles.value : [],
 );
 
 const claimSrc = computed<ClaimSourceInfo>(() =>
@@ -337,8 +343,22 @@ const loads = computed<TableInputV21>(() => {
   };
 });
 const layout = computed(() =>
-  mahjongTableLayoutV21(canvas.value.width, canvas.value.height, loads.value),
+  mahjongTableLayoutV21(canvas.value.width, canvas.value.height, loads.value, {
+    hudScale: hudScale.value,
+  }),
 );
+const rootVars = computed<Record<string, string>>(() => {
+  const h = layout.value.hud;
+  return {
+    '--mj-u': `${layout.value.u}`,
+    '--mj-hs': `${h}`,
+    '--mj-hs-hub': `${Math.min(h, 1.15)}`,
+    '--mj-hs-tray': `${h}`,
+    '--mj-hs-lack': `${Math.min(h, 1.2)}`,
+    '--mj-hs-soft': `${Math.min(h, 1.15)}`,
+    '--mj-hs-bar': `${Math.min(h, 1.3)}`,
+  };
+});
 
 function rectStyle(r: Rect) {
   return {
@@ -385,6 +405,9 @@ const compactRules = computed(() =>
   props.view
     ? buildMahjongRuleSummaryCompact(props.view.mahjongRules, props.view.variant ?? 'xzdd')
     : '',
+);
+const rulesAria = computed(() =>
+  compactRules.value ? `规则：${compactRules.value}` : '',
 );
 const fullRules = computed(() =>
   props.view
@@ -697,6 +720,12 @@ function nameOf(seat: number): string {
   if (seat === me.value) return '我';
   return props.seatNames[seat] || `玩家${seat}`;
 }
+function relationOf(side: Side): { text: '上' | '对' | '下' | null; label: string } {
+  if (side === 'right') return { text: '下', label: '下家' };
+  if (side === 'top') return { text: '对', label: '对家' };
+  if (side === 'left') return { text: '上', label: '上家' };
+  return { text: null, label: '' };
+}
 function seatBalance(seat: number): number | null {
   return props.balances[seat] ?? null;
 }
@@ -814,6 +843,17 @@ const seatEntries = computed<Array<{ side: Side; seat: number }>>(() => [
   { side: 'right', seat: rightSeat.value },
   { side: 'self', seat: me.value },
 ]);
+function seatTingVisible(seat: number): boolean {
+  if (!tingVisible.value) return false;
+  if (props.view?.isOut?.[seat]) return false;
+  if (
+    isXlch.value &&
+    (props.view?.huInfos ?? []).some((h) => h.seat === seat)
+  ) {
+    return false;
+  }
+  return (props.view?.tingSeats ?? []).includes(seat);
+}
 function seatView(seat: number) {
   return {
     cardCount: props.view?.cardCounts[seat] ?? 0,
@@ -822,7 +862,7 @@ function seatView(seat: number) {
     huCount: huCountFor(seat),
     isOut: props.view?.isOut[seat] ?? false,
     trustee: props.view?.trustees[seat] ?? false,
-    ting: tingVisible.value && (props.view?.tingSeats ?? []).includes(seat),
+    ting: seatTingVisible(seat),
     revealed: revealedFor(seat),
   };
 }
@@ -830,7 +870,9 @@ interface BadgeState {
   lackText: string | null;
   lackKind: 'wan' | 'tong' | 'tiao' | null;
   statusText: string | null;
-  statusKind: 'hu' | 'ting' | 'trustee' | 'dealer' | null;
+  statusKind: 'hu' | 'ting' | null;
+  dealer: boolean;
+  trustee: boolean;
 }
 const SUIT_KINDS = ['wan', 'tong', 'tiao'] as const;
 const badgesBySeat = computed<Record<number, BadgeState>>(() => {
@@ -846,18 +888,14 @@ const badgesBySeat = computed<Record<number, BadgeState>>(() => {
     } else if (v.ting) {
       statusText = '听';
       statusKind = 'ting';
-    } else if (v.trustee) {
-      statusText = '托';
-      statusKind = 'trustee';
-    } else if (seat === dealerSeat.value) {
-      statusText = '庄';
-      statusKind = 'dealer';
     }
     out[seat] = {
       lackText: lackSuit === null ? null : `缺${MAHJONG_SUIT_NAMES[lackSuit]}`,
       lackKind: lackSuit === null ? null : SUIT_KINDS[lackSuit]!,
       statusText,
       statusKind,
+      dealer: seat === dealerSeat.value,
+      trustee: v.trustee,
     };
   }
   return out;
@@ -1244,7 +1282,7 @@ function onMeldPopDone(key: string) {
 </script>
 
 <template>
-  <view class="mj" :style="{ '--mj-u': `${layout.u}` }">
+  <view class="mj" :style="rootVars">
     <view class="mj__felt">
       <view class="mj__felt-line" />
     </view>
@@ -1257,11 +1295,13 @@ function onMeldPopDone(key: string) {
         <text v-if="barTitle" class="mj__bar-title">{{ barTitle }}</text>
         <text v-if="roomCode" class="mj__bar-sub">房间 {{ roomCode }}</text>
       </view>
-      <text
+      <button
         v-if="compactRules"
+        type="button"
         class="mj__bar-rules"
+        :aria-label="rulesAria"
         @click="rulesOpen = true"
-      >{{ compactRules }}</text>
+      >规则</button>
       <view class="mj__bar-right">
         <button
           v-if="!settlementRevealed && phase !== 'ended'"
@@ -1340,6 +1380,9 @@ function onMeldPopDone(key: string) {
           v-bind="chipProps(p.seat)"
           class="mj__plate"
           :data-plate="p.side"
+          :side="p.side"
+          :relation="relationOf(p.side).text"
+          :relation-label="relationOf(p.side).label"
           :style="rectStyle(layout.seatPlates[p.side])"
         />
         <text
@@ -1356,6 +1399,18 @@ function onMeldPopDone(key: string) {
           :class="`mj__badge--${badgesBySeat[p.seat].statusKind}`"
           :style="rectStyle(layout.cornerBadges[p.side].status)"
         >{{ badgesBySeat[p.seat].statusText }}</text>
+        <text
+          v-if="badgesBySeat[p.seat].dealer"
+          :data-badge="`${p.side}-dealer`"
+          class="mj__badge mj__badge--dealer"
+          :style="rectStyle(layout.cornerBadges[p.side].dealer)"
+        >庄</text>
+        <text
+          v-if="badgesBySeat[p.seat].trustee"
+          :data-badge="`${p.side}-trustee`"
+          class="mj__badge mj__badge--trustee"
+          :style="rectStyle(layout.cornerBadges[p.side].trustee)"
+        >托</text>
       </template>
 
       <MahjongHub
@@ -1564,9 +1619,9 @@ function onMeldPopDone(key: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(10px * var(--mj-u, 1));
+  gap: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   height: calc(64px * var(--mj-u, 1));
-  padding: 0 calc(14px * var(--mj-u, 1));
+  padding: 0 calc(14px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   background: linear-gradient($ftl-color-mj-bar-top, $ftl-color-mj-lacquer);
   border-bottom: $ftl-hairline solid $ftl-color-mj-gold;
 }
@@ -1575,48 +1630,70 @@ function onMeldPopDone(key: string) {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: calc(10px * var(--mj-u, 1));
+  gap: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   min-width: 0;
+}
+.mj__bar-left {
+  max-width: calc(50% - 34px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+}
+.mj__bar-right {
+  flex: 0 0 auto;
 }
 .mj__bar-title {
   overflow: hidden;
   max-width: 100%;
   color: $ftl-color-mj-cream;
-  font-size: calc(22px * var(--mj-u, 1));
+  font-size: calc(22px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   letter-spacing: 0.4px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .mj__bar-sub {
+  overflow: hidden;
+  max-width: 100%;
   color: $ftl-color-mj-muted;
-  font-size: calc(16px * var(--mj-u, 1));
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .mj__bar-rules {
   position: absolute;
   left: 50%;
   top: 50%;
-  max-width: 46%;
-  overflow: hidden;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  margin: 0;
+  padding: 0 calc(12px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   transform: translate(-50%, -50%);
-  color: rgba($ftl-color-mj-cream, .85);
-  font-size: calc(14px * var(--mj-u, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .6);
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: rgba($ftl-color-mj-lacquer, .6);
+  color: rgba($ftl-color-mj-cream, .92);
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
-  text-overflow: ellipsis;
   cursor: pointer;
+  &::after {
+    border: none;
+  }
 }
 .mj__bar-action {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: calc(40px * var(--mj-u, 1));
-  padding: 0 calc(6px * var(--mj-u, 1));
-  border: none;
-  background: transparent;
-  color: $ftl-color-mj-muted;
-  font-size: calc(16px * var(--mj-u, 1));
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  margin: 0;
+  padding: 0 calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-border, .85);
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: rgba($ftl-color-mj-lacquer, .55);
+  color: $ftl-color-mj-cream;
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   line-height: 1.2;
   &::after {
     border: none;
@@ -1631,16 +1708,16 @@ function onMeldPopDone(key: string) {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: calc(40px * var(--mj-u, 1));
-  height: calc(40px * var(--mj-u, 1));
-  min-width: calc(40px * var(--mj-u, 1));
-  min-height: calc(40px * var(--mj-u, 1));
+  width: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  min-width: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   padding: 0;
   border: $ftl-hairline solid $ftl-color-mj-gold;
-  border-radius: calc(10px * var(--mj-u, 1));
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   background: transparent;
   color: $ftl-color-mj-gold;
-  font-size: calc(28px * var(--mj-u, 1));
+  font-size: calc(28px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
   line-height: 1;
   &::after {
     border: none;
@@ -1693,8 +1770,8 @@ function onMeldPopDone(key: string) {
   justify-content: center;
   overflow: hidden;
   border: $ftl-hairline solid $ftl-color-mj-border;
-  border-radius: calc(9px * var(--mj-u, 1));
-  font-size: calc(11px * var(--mj-u, 1));
+  border-radius: calc(9px * var(--mj-u, 1) * var(--mj-hs, 1));
+  font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 700;
   line-height: 1;
   letter-spacing: .5px;
@@ -1747,7 +1824,7 @@ function onMeldPopDone(key: string) {
   border-radius: 6px;
   background: rgba($ftl-color-mj-lacquer, .9);
   color: $ftl-color-mj-sheen;
-  font-size: calc(12px * var(--mj-u, 1));
+  font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs-soft, 1));
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -1779,6 +1856,11 @@ function onMeldPopDone(key: string) {
 }
 .mj__hand :deep(.mj__hand-tile--last-draw) {
   outline: $ftl-hairline solid $ftl-color-mj-gold;
+  outline-offset: calc(2px * var(--mj-u, 1));
+  border-radius: 3px;
+}
+.mj__hand :deep(.mj__hand-tile--drawn) {
+  outline: $ftl-hairline solid $ftl-color-mj-highlight;
   outline-offset: calc(2px * var(--mj-u, 1));
   border-radius: 3px;
 }

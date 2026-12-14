@@ -18,6 +18,7 @@ import MahjongSeatChip from '../src/components/table/mahjong/MahjongSeatChip.vue
 import MahjongHandBacks from '../src/components/table/mahjong/MahjongHandBacks.vue';
 import MahjongSeatCallout from '../src/components/table/mahjong/MahjongSeatCallout.vue';
 import {
+  mahjongHudScale,
   mahjongTableLayoutV21,
   type SeatLoadV21,
   type TableInputV21,
@@ -166,7 +167,10 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(boardStyle).toMatch(/\.mj__bar\s*\{[^}]*width:\s*100%/);
     const compact = w.find('.mj__bar-rules');
     expect(compact.exists()).toBe(true);
-    expect(compact.text()).toBe('封顶 6 番 · 换三张 · 自摸加底 · 点杠花(放炮) · 命名番表');
+    expect(compact.text()).toBe('规则');
+    expect(compact.attributes('aria-label')).toBe(
+      '规则：封顶 6 番 · 换三张 · 自摸加底 · 点杠花(放炮) · 命名番表',
+    );
     expect(w.find('.mj__rules').exists()).toBe(false);
     await compact.trigger('click');
     expect(w.find('.mj__rules').exists()).toBe(true);
@@ -221,7 +225,7 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
     expect(chips.find((c) => c.props('name') === '我')!.props('isMe')).toBe(true);
   });
 
-  it('角标浮标：缺右上 / 状态右下，36×18 贴角；缺与状态优先级 胡×N > 听 > 托 > 庄', () => {
+  it('角标四槽：缺右上 / 状态右下 / 庄左上 / 托左下；胡×N>听 不再吞庄/托', () => {
     const w = mount(MahjongBoard, {
       props: props({
         view: view({
@@ -234,7 +238,7 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       }),
     });
     const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
-    // seat 1 是右家：缺筒（lackSuits[1]=1）+ 胡×2（huCount 2）
+    // seat 1 是右家：缺筒 + 胡×2
     const rightLack = w.find('[data-badge="right-lack"]');
     expect(rightLack.exists()).toBe(true);
     expect(rightLack.text()).toBe('缺筒');
@@ -244,13 +248,24 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
     expect(rightStatus.text()).toBe('胡×2');
     expect(rightStatus.attributes('style')).toContain(`left: ${layout.cornerBadges.right.status.left}px`);
     expect(rightStatus.attributes('style')).toContain(`top: ${layout.cornerBadges.right.status.top}px`);
-    // seat 2 是对家：听（toml? 听 > 托）
+    // seat 2 是对家：听 + 托（独立槽同时显示）
     expect(w.find('[data-badge="top-status"]').text()).toBe('听');
-    // seat 3 是左家：托（trustee > 庄）
-    expect(w.find('[data-badge="left-status"]').text()).toBe('托');
-    // 自家：lackSuits[0]=0 → 缺万；无状态
+    expect(w.find('[data-badge="top-trustee"]').text()).toBe('托');
+    expect(w.find('[data-badge="top-trustee"]').attributes('style')).toContain(
+      `left: ${layout.cornerBadges.top.trustee.left}px`,
+    );
+    // seat 3 是左家：托 + 庄（独立槽同时显示，不再被吞）
+    expect(w.find('[data-badge="left-trustee"]').text()).toBe('托');
+    expect(w.find('[data-badge="left-dealer"]').text()).toBe('庄');
+    expect(w.find('[data-badge="left-dealer"]').attributes('style')).toContain(
+      `left: ${layout.cornerBadges.left.dealer.left}px`,
+    );
+    expect(w.find('[data-badge="left-status"]').exists()).toBe(false);
+    // 自家：缺万；无状态/庄/托
     expect(w.find('[data-badge="self-lack"]').text()).toBe('缺万');
     expect(w.find('[data-badge="self-status"]').exists()).toBe(false);
+    expect(w.find('[data-badge="self-dealer"]').exists()).toBe(false);
+    expect(w.find('[data-badge="self-trustee"]').exists()).toBe(false);
     // 无缺（lackSuit null）不渲染缺浮标
     expect(w.find('[data-badge="top-lack"]').exists()).toBe(false);
   });
@@ -1572,11 +1587,15 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
-    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const hud = mahjongHudScale(m.scale);
+    expect(hud).toBeCloseTo(1.4, 6);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
+    expect(layout.hud).toBeCloseTo(1.4, 6);
+    const seatW = 156 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
-    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 168));
-    near(styleNum(w, '[data-plate="right"]', 'width'), 156);
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
+    near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
     near(
       styleNum(w, '[data-plate="right"]', 'left') +
         styleNum(w, '[data-plate="right"]', 'width'),
@@ -1591,9 +1610,9 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(backsTopLeft + backsTopWidth / 2, m.width / 2);
     near(styleNum(w, '.mj__hand', 'top'), 630);
     near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
-    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 40));
+    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - (36 * hud - 8)));
     near(styleNum(w, '[data-badge="right-lack"]', 'top'), 254);
-    near(styleNum(w, '.mj-play__discard', 'left'), r2(m.width - 108));
+    near(styleNum(w, '.mj-play__discard', 'left'), r2(m.width - 12 - 96 * hud));
     // 与 layout 返回值一致
     near(styleNum(w, '[data-plate="right"]', 'left'), layout.seatPlates.right.left);
     near(styleNum(w, '.mj__hand', 'left'), layout.hand.rect.left);
@@ -1610,15 +1629,17 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
-    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const hud = mahjongHudScale(m.scale);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
+    const seatH = 48 * hud;
     near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 120));
-    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 182));
+    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 134 - seatH));
     near(styleNum(w, '[data-plate="self"]', 'left'), 12);
-    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 182 - 6));
-    near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 92));
+    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 134 - seatH - 6));
+    near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 28 - 64 * hud));
     near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
-    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 290));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 242 - seatH));
     const hub = hubOf(w);
     expect(hub.attributes('style')).toContain(`top: ${layout.hub.cy - 80}px`);
     // 与 layout 返回值一致
@@ -1641,14 +1662,15 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
-    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const hud = mahjongHudScale(m.scale);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     const hu = w.find('[data-slot="hu"]');
     const gang = w.find('[data-slot="gang"]');
     expect(hu.exists()).toBe(true);
     expect(gang.exists()).toBe(true);
-    near(styleNum(w, '[data-slot="hu"]', 'top'), r2(m.height - 164));
-    near(styleNum(w, '[data-slot="gang"]', 'top'), r2(m.height - 236));
-    near(styleNum(w, '[data-slot="hu"]', 'left'), r2(m.width - 108));
+    near(styleNum(w, '[data-slot="hu"]', 'top'), r2(m.height - 36 - 128 * hud));
+    near(styleNum(w, '[data-slot="gang"]', 'top'), r2(m.height - 44 - 192 * hud));
+    near(styleNum(w, '[data-slot="hu"]', 'left'), r2(m.width - 12 - 96 * hud));
     near(styleNum(w, '[data-slot="hu"]', 'top'), layout.playSlots.first.top);
     near(styleNum(w, '[data-slot="gang"]', 'top'), layout.playSlots.second.top);
   });
@@ -1721,11 +1743,14 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
-    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
+    const hud = mahjongHudScale(m.scale);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.designW).toBeCloseTo(m.width, 4);
+    const seatW = 156 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
-    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 168));
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
+    near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
     near(
       styleNum(w, '[data-plate="right"]', 'left') +
         styleNum(w, '[data-plate="right"]', 'width'),
@@ -1786,5 +1811,121 @@ describe('MahjongBoard v21：代码审查修复回归', () => {
       tingCount: 0,
     });
     expect(w.find('.mj__hand').attributes('style')).toContain(`width: ${layout.hand.rect.width}px`);
+  });
+});
+
+describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变量', () => {
+  it('默认夹具：庄/缺角标独立、无余额隐藏分数、规则按钮/规则弹层、identity props', async () => {
+    const w = mount(MahjongBoard, { props: props({ balances: [null, null, null, null] }) });
+    expect(w.find('[data-badge="self-lack"]').text()).toBe('缺万');
+    expect(w.find('[data-badge="self-dealer"]').text()).toBe('庄');
+    // 默认无人托管/无人胡听：无 status/trustee 角标
+    expect(w.find('[data-badge="self-status"]').exists()).toBe(false);
+    expect(w.find('[data-badge="self-trustee"]').exists()).toBe(false);
+    expect(w.findAll('.mj-chip__score')).toHaveLength(0);
+    const selfChip = w.findAllComponents(MahjongSeatChip).find((c) => c.props('name') === '我')!;
+    expect(selfChip.props('side')).toBe('self');
+    expect(selfChip.props('relation')).toBeNull();
+    const rightChip = w.findAllComponents(MahjongSeatChip).find((c) => c.props('name') === '甲')!;
+    expect(rightChip.props('side')).toBe('right');
+    expect(rightChip.props('relation')).toBe('下');
+    const rules = w.find('.mj__bar-rules');
+    expect(rules.element.tagName).toBe('BUTTON');
+    expect(rules.text()).toBe('规则');
+    expect(rules.attributes('aria-label')).toContain('规则：封顶 6 番');
+    await rules.trigger('click');
+    expect(w.find('.mj__rules').exists()).toBe(true);
+  });
+
+  it('HUD CSS 变量：844×390 → 1.4/1.15/1.2/1.3；800×450 用 layout.hud≈1.32531；1334×750 全1', () => {
+    const styleVar = (style: string, name: string): number => {
+      const m = style.match(new RegExp(`${name}\\s*:\\s*([-\\d.]+)`));
+      expect(m, `${name} in ${style}`).not.toBeNull();
+      return Number(m![1]);
+    };
+    for (const [vw, vh] of [
+      [844, 390],
+      [800, 450],
+      [1280, 720],
+      [1334, 750],
+    ] as Array<[number, number]>) {
+      const m = layoutMetrics(vw, vh);
+      const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+      const w = mount(MahjongBoard, {
+        props: props(),
+        global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+      });
+      const expected = mahjongTableLayoutV21(m.width, m.height, loadsFor(view(), 0), {
+        hudScale: mahjongHudScale(m.scale),
+      });
+      const style = w.find('.mj').attributes('style') ?? '';
+      expect(styleVar(style, '--mj-u'), `${vw}x${vh} u`).toBeCloseTo(expected.u, 6);
+      expect(styleVar(style, '--mj-hs'), `${vw}x${vh} hs`).toBeCloseTo(expected.hud, 5);
+      expect(styleVar(style, '--mj-hs-hub')).toBeCloseTo(Math.min(expected.hud, 1.15), 5);
+      expect(styleVar(style, '--mj-hs-tray')).toBeCloseTo(expected.hud, 5);
+      expect(styleVar(style, '--mj-hs-lack')).toBeCloseTo(Math.min(expected.hud, 1.2), 5);
+      expect(styleVar(style, '--mj-hs-soft')).toBeCloseTo(Math.min(expected.hud, 1.15), 5);
+      expect(styleVar(style, '--mj-hs-bar')).toBeCloseTo(Math.min(expected.hud, 1.3), 5);
+      if (vw === 800) {
+        expect(expected.hud).toBeCloseTo(1.32531, 4);
+        // 根变量必须是 layout.hud 的有效值而非 raw 1.4
+        expect(styleVar(style, '--mj-hs')).toBeLessThan(1.33);
+      }
+      if (vw === 1334) expect(expected.hud).toBe(1);
+    }
+  });
+
+  it('听牌门控拆分：我胡/退场隐藏自己听牌带，他人听角标保留；drawn CSS 存在', () => {
+    // xlch 我胡：自己听牌带隐藏，但 top（seat2）听角标保留
+    const xlchSelfHu = view({
+      variant: 'xlch',
+      huInfos: [hu(0)],
+      tingTiles: [tile(0, 4), tile(0, 5)],
+      tingSeats: [2],
+      currentPlayer: 1,
+      activeSeats: [1],
+    });
+    const w1 = mount(MahjongBoard, { props: props({ view: xlchSelfHu }) });
+    expect(w1.find('.mj__ting').exists()).toBe(false);
+    expect(w1.find('.mj__ting-label').exists()).toBe(false);
+    expect(w1.find('[data-badge="top-status"]').text()).toBe('听');
+    const l1 = mahjongTableLayoutV21(1334, 750, loadsFor(xlchSelfHu, 0));
+    expect(w1.find('.mj__hand').attributes('style')).toContain(`top: ${l1.hand.rect.top}px`);
+
+    // xzdd 我已退场：自己听牌带隐藏，他人听角标保留
+    const xzddSelfOut = view({
+      variant: 'xzdd',
+      isOut: [true, false, false, false],
+      tingTiles: [tile(0, 4), tile(0, 5)],
+      tingSeats: [2],
+      currentPlayer: 1,
+      activeSeats: [1],
+    });
+    const w2 = mount(MahjongBoard, { props: props({ view: xzddSelfOut }) });
+    expect(w2.find('.mj__ting').exists()).toBe(false);
+    expect(w2.find('[data-badge="top-status"]').text()).toBe('听');
+    const l2 = mahjongTableLayoutV21(1334, 750, loadsFor(xzddSelfOut, 0));
+    expect(w2.find('.mj__hand').attributes('style')).toContain(`top: ${l2.hand.rect.top}px`);
+
+    // 座位防御门控：isOut 座的 tingSeats 不显示“听”（无胡时无 status）
+    const outSeatTing = view({
+      variant: 'xzdd',
+      isOut: [false, false, true, false],
+      tingSeats: [2],
+      currentPlayer: 1,
+      activeSeats: [1],
+    });
+    const w3 = mount(MahjongBoard, { props: props({ view: outSeatTing }) });
+    expect(w3.find('[data-badge="top-status"]').exists()).toBe(false);
+
+    expect(boardStyle).toMatch(/\.mj__hand-tile--drawn/);
+    expect(boardStyle).toMatch(/var\(--mj-hs-soft/);
+  });
+
+  it('waitingForDeal / view=null：不渲染规则按钮', () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: null, waitingForDeal: true }),
+    });
+    expect(w.find('.mj__bar-rules').exists()).toBe(false);
   });
 });

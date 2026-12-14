@@ -43,10 +43,10 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     }
   });
 
-  it('分数千分位 en-US：0 / 负数 / null→— / 7 位完整', () => {
+  it('分数千分位 en-US：0 / 负数 / null 隐藏 / 7 位完整', () => {
     expect(mountChip({ balance: 0 }).find('.mj-chip__score').text()).toBe('0');
     expect(mountChip({ balance: -1200 }).find('.mj-chip__score').text()).toBe('-1,200');
-    expect(mountChip({ balance: null }).find('.mj-chip__score').text()).toBe('—');
+    expect(mountChip({ balance: null }).find('.mj-chip__score').exists()).toBe(false);
     expect(mountChip({ balance: 1234567 }).find('.mj-chip__score').text()).toBe('1,234,567');
   });
 
@@ -97,6 +97,46 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(out.classes()).toContain('mj-chip--out');
     const mine = mountChip({ isMe: true });
     expect(mine.classes()).toContain('mj-chip--me');
+  });
+
+  it('UI 修复：无余额隐藏分数、nameline/rel 结构、side 主题类与 me/active/winner 分离', () => {
+    const noScore = mountChip({ balance: null });
+    expect(noScore.find('.mj-chip__score').exists()).toBe(false);
+    expect(noScore.find('.mj-chip__nameline').exists()).toBe(true);
+    expect(noScore.find('.mj-chip__name').text()).toBe('枫叶');
+    const zero = mountChip({ balance: 0 });
+    expect(zero.find('.mj-chip__score').text()).toBe('0');
+
+    const themed = mountChip({
+      side: 'left',
+      relation: '上',
+      relationLabel: '上家',
+    });
+    expect(themed.classes()).toContain('mj-chip--side-left');
+    const line = themed.find('.mj-chip__nameline');
+    expect(line.exists()).toBe(true);
+    expect(line.find('.mj-chip__rel').text()).toBe('上');
+    expect(line.find('.mj-chip__rel').attributes('aria-label')).toBe('上家');
+    expect(themed.find('.mj-chip__name').text()).toBe('枫叶');
+    expect(mountChip({}).classes().some((c) => c.startsWith('mj-chip--side-'))).toBe(false);
+
+    const active = mountChip({ activeLevel: 'strong' });
+    expect(active.classes()).toContain('mj-chip--active-strong');
+    expect(active.classes()).not.toContain('mj-chip--winner');
+    const winner = mountChip({ winner: true });
+    expect(winner.classes()).toContain('mj-chip--winner');
+    expect(winner.classes()).not.toContain('mj-chip--active-strong');
+    // 尺寸走 --mj-u * --mj-hs
+    for (const [sel, value] of [
+      ['.mj-chip__avatar-box', '38px'],
+      ['.mj-chip__name', '15px'],
+      ['.mj-chip__score', '12px'],
+    ] as Array<[string, string]>) {
+      const body = ruleBody(style, sel);
+      expect(body, sel).toMatch(new RegExp(`${value.replace('.', '\\.')}\\s*\\*\\s*var\\(--mj-u,\\s*1\\)\\s*\\*\\s*var\\(--mj-hs,\\s*1\\)`));
+    }
+    const chip = ruleBody(style, '.mj-chip');
+    expect(chip).toMatch(/padding:[\s\S]*38px/);
   });
 
   it('源码闸：无 animation/infinite；无裸 1px / 裸 hex / 旧色；头像无 JS 内联 px', () => {

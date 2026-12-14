@@ -141,6 +141,34 @@ describe('v21 token 与 CSS 缩放模型', () => {
     }
   });
 
+  it('uni.scss 定义四方位座位主题色且对 #1c0808 对比度 ≥4.5（四色互异）', () => {
+    const hexes: string[] = [];
+    for (const token of [
+      '$ftl-color-mj-seat-self',
+      '$ftl-color-mj-seat-right',
+      '$ftl-color-mj-seat-top',
+      '$ftl-color-mj-seat-left',
+    ]) {
+      const m = new RegExp(`^\\${token}:\\s*(#[0-9a-fA-F]{6});`, 'm').exec(tokenSrc);
+      expect(m, token).not.toBeNull();
+      hexes.push(m![1]!);
+    }
+    expect(new Set(hexes.map((h) => h.toLowerCase())).size).toBe(4);
+    const luminance = (hex: string): number => {
+      const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const linear = channels.map((c) =>
+        c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
+      );
+      return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+    };
+    const bg = luminance('#1c0808');
+    for (const hex of hexes) {
+      const fg = luminance(hex);
+      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      expect(ratio, `${hex} on #1c0808`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('布局 rect 内组件尺寸走 --mj-u；Hub 固定设计 px（样式不含 --mj-u）', () => {
     const needU = [
       'MahjongSeatChip.vue',

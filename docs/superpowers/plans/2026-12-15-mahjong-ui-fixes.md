@@ -164,11 +164,11 @@ v21 交互语义不变。
 - Board/SeatChip/skin tests：更新 base anchors/style helpers（加入 hud 期望，见 spec §4.3）；新增 nameline 结构/rel/无 rel grid/长名省略/分数隐藏与0值/四色/mySeat≠0 旋转；四槽角标（庄/托常驻、胡/听不吞）；顶栏规则按钮文字/aria-label/v-if/view=null 不渲染/弹层；root vars（844×390 `--mj-hs:1.4`、hub/soft1.15、lack1.2、bar1.3；**800×450/960×720/1000×1000：`--mj-hs`=layout.hud≈1.32531 且传给子组件的 hud prop 同为 layout.hud（非1.4）**；1334×750 全1；1280×720 hs1.042）；ting 门控（我胡/退场时 `.mj__ting`/label 隐藏但 `[data-badge="top-status"]` 他家听仍在；他家已胡听隐藏；exchange/lack 全隐；loads.tingCount 随 myTingVisible）；`mahjong-skin.test.ts` 增 4 token 定义 + 对比度计算；SeatChip 断言改为同时含 `--mj-u` 与 `--mj-hs`（正则允许空白），null 分数改为 `.mj-chip__score` 不存在。
 
 **Steps:**
-- [ ] Step 1: 写/更新失败测试（红：四槽/身份/顶栏/hud vars 缺失）。
-- [ ] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-board mahjong-seat-chip mahjong-skin ui-tokens`。
-- [ ] Step 3: 实现 uni.scss/SeatChip/Board。
-- [ ] Step 4: 跑绿：上述测试 + `pnpm -C apps/client run lint`。
-- [ ] Step 5: Commit `feat(mahjong): HUD 接线 + 四槽角标/身份/顶栏降噪 + 听牌门控拆分`。
+- [x] Step 1: 写/更新失败测试（红：四槽/身份/顶栏/hud vars 缺失）。
+- [x] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-board mahjong-seat-chip mahjong-skin ui-tokens`。
+- [x] Step 3: 实现 uni.scss/SeatChip/Board。
+- [x] Step 4: 跑绿：上述测试 + `pnpm -C apps/client run lint`。
+- [x] Step 5: Commit `feat(mahjong): HUD 接线 + 四槽角标/身份/顶栏降噪 + 听牌门控拆分`。
 
 ---
 

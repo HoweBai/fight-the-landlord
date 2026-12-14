@@ -128,6 +128,12 @@ $ftl-color-mj-ting-border: #4f9aa0;
 $ftl-color-mj-badge-muted: #464646;
 $ftl-color-mj-badge-muted-text: #dddddd;
 
+/// 座位主题色（UI 修复片；均已在 #1c0808 上校验对比度 ≥4.5:1）。
+$ftl-color-mj-seat-self: #8fe3d2;
+$ftl-color-mj-seat-right: #f2a07d;
+$ftl-color-mj-seat-top: #99c3ff;
+$ftl-color-mj-seat-left: #d8b4ff;
+
 /// 深蓝底阶（片① 视觉基座 / 参考图的背景与牌桌底色）。
 $ftl-color-night-deep: #0b2545;
 $ftl-color-night: #143a68;
