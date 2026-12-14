@@ -120,12 +120,12 @@ v21 交互语义不变。
   四槽/身份断言留 Task2。
 
 **Steps:**
-- [ ] Step 0: dist 前置（`pnpm -C packages/protocol build && pnpm -C packages/shared build`）。
-- [ ] Step 1: 写/更新失败测试（红：旧实现无 hud/四槽、锚点不同）；同步更新 Board 测试中硬编码锚点。
-- [ ] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-layout-v21`。
-- [ ] Step 3: 实现 layout HUD/tokens/cornerBadges/checks/`mahjongHudScale`/options。
-- [ ] Step 4: 跑绿：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board mahjong-claims` + `pnpm -C apps/client run lint`（Task1 后全量 client test 保持绿）。
-- [ ] Step 5: Commit `feat(mahjong): HUD 物理下限几何 + 四槽角标/座位牌扩宽基准`。
+- [x] Step 0: dist 前置（`pnpm -C packages/protocol build && pnpm -C packages/shared build`）。
+- [x] Step 1: 写/更新失败测试（红：旧实现无 hud/四槽、锚点不同）；同步更新 Board 测试中硬编码锚点。
+- [x] Step 2: 跑红：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board`。
+- [x] Step 3: 实现 layout HUD/tokens/cornerBadges/checks/`mahjongHudScale`/options。
+- [x] Step 4: 跑绿：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-board mahjong-claims` + `pnpm -C apps/client run lint` + 全量 client test 2073 passed / 2 skipped（146 files）；原型 656 ALL GREEN。
+- [x] Step 5: Commit `feat(mahjong): HUD 物理下限几何 + 四槽角标/座位牌扩宽基准`。
 
 ---
 

@@ -1575,8 +1575,8 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
     expect(layout.u).toBeCloseTo(1, 9);
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
-    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 136));
-    near(styleNum(w, '[data-plate="right"]', 'width'), 124);
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 168));
+    near(styleNum(w, '[data-plate="right"]', 'width'), 156);
     near(
       styleNum(w, '[data-plate="right"]', 'left') +
         styleNum(w, '[data-plate="right"]', 'width'),
@@ -1618,7 +1618,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 182 - 6));
     near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 92));
     near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
-    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 282));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 290));
     const hub = hubOf(w);
     expect(hub.attributes('style')).toContain(`top: ${layout.hub.cy - 80}px`);
     // 与 layout 返回值一致
@@ -1725,7 +1725,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.designW).toBeCloseTo(m.width, 4);
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
-    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 136));
+    near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 168));
     near(
       styleNum(w, '[data-plate="right"]', 'left') +
         styleNum(w, '[data-plate="right"]', 'width'),

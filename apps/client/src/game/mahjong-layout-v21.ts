@@ -127,10 +127,17 @@ export interface HubLayoutV21 {
 export interface CornerBadgeRectsV21 {
   lack: Rect;
   status: Rect;
+  dealer: Rect;
+  trustee: Rect;
+}
+
+export interface TableLayoutOptionsV21 {
+  hudScale?: number;
 }
 
 export interface TableLayoutV21 {
   u: number;
+  hud: number;
   offsetX: number;
   offsetY: number;
   designW: number;
@@ -185,7 +192,7 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   drawnGap: 12,
   handMeldGap: 14,
   handLift: 10,
-  seatPlateW: 124,
+  seatPlateW: 156,
   seatPlateH: 48,
   topBandTop: 70,
   topPlateTop: 76,
@@ -200,7 +207,6 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   sideBackPitchMax: 22,
   sideBackPitchMin: 8,
   sidePlateTop: 260,
-  sideMeldXLeft: 214.34,
   sideMeldScale: 0.65,
   sideMeldVisualW: 56,
   sideMeldVisualH: 45.714,
@@ -234,9 +240,10 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   discardTop: 658,
   playSlotGap: 8,
   calloutW: 152,
-  calloutH: 88,
+  calloutH: 96,
   badgeW: 36,
   badgeH: 18,
+  sideBadgeW: 20,
   badgeOverhangRight: 8,
   badgeOverhangTop: 6,
   badgeOverhangBottom: 4,
@@ -244,11 +251,19 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   visibleCap: 19,
   maxDesignW: 1800,
   maxDesignH: 1100,
+  hudMax: 1.4,
 } as const;
 
 const T = MAHJONG_TABLE_TOKENS_V21;
 const BASE_W = 1334;
 const BASE_H = 750;
+
+/** HUD 物理下限倍率：stage k<1 时按 1/k 放大（上限 hudMax）；非法输入回退 1。 */
+export function mahjongHudScale(stageScale: number): number {
+  const k = typeof stageScale === 'number' ? stageScale : Number.NaN;
+  if (!Number.isFinite(k) || k <= 0) return 1;
+  return Math.min(T.hudMax, Math.max(1, 1 / k));
+}
 
 interface NormalizedSeat {
   discards: number;
@@ -283,6 +298,7 @@ interface BaseRiver {
 }
 
 interface BaseLayout {
+  hud: number;
   rects: Record<string, Rect>;
   hub: {
     rect: Rect;
@@ -431,9 +447,24 @@ function riverBox(args: {
   };
 }
 
-function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout {
+function layoutFrame(
+  FW: number,
+  FH: number,
+  input: NormalizedInput,
+  hud = 1,
+): BaseLayout {
   const W = FW;
   const H = FH;
+  const rawHud = Number.isFinite(hud) ? clamp(hud, 1, T.hudMax) : 1;
+  // 窄帧二次封顶：保证 14 张含摸牌位时 discard.left ≥ hand.right + 8。
+  const maxHandHalf =
+    (14 * T.handTileW + 13 * T.tileGap + (T.drawnGap - T.tileGap)) / 2;
+  const hudByWidth = clamp(
+    (FW / 2 - maxHandHalf - 8 - T.outer) / T.discardW,
+    1,
+    T.hudMax,
+  );
+  const hudScale = Math.min(rawHud, hudByWidth);
   const gapT = T.tileGap;
   const outer = T.outer;
   const bar = T.bar;
@@ -519,37 +550,40 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
     rectTop: sideRiverTop,
   });
 
-  // —— 座位牌（统一 124×48）——
-  const seatW = T.seatPlateW;
-  const seatH = T.seatPlateH;
+  // —— 座位牌（156×48 × hudScale；右 38h 角标安全内边距由组件 padding 预留）——
+  const seatW = T.seatPlateW * hudScale;
+  const seatH = T.seatPlateH * hudScale;
   const topPlate = rect(W - outer - seatW, T.topPlateTop, seatW, seatH);
   const leftPlate = rect(outer, T.sidePlateTop + dy, seatW, seatH);
   const rightPlate = rect(W - outer - seatW, T.sidePlateTop + dy, seatW, seatH);
-  const selfPlateTop = handTop - 14 - seatH; // FH-182（16:9=568）
+  const selfPlateTop = handTop - 14 - seatH;
   const selfPlate = rect(outer, selfPlateTop, seatW, seatH);
 
-  // —— 角标浮标（缺右上 / 状态右下）——
-  const badgeX = (plate: Rect): number => plate.left + plate.width - T.badgeW + T.badgeOverhangRight;
+  // —— 角标浮标：缺右上 / 状态右下 / 庄左上 / 托左下（allow 覆盖自己座位牌两角）——
+  const badgeW = T.badgeW * hudScale;
+  const badgeH = T.badgeH * hudScale;
+  const sideBadgeW = T.sideBadgeW * hudScale;
+  const badgeX = (plate: Rect): number =>
+    plate.left + plate.width - badgeW + T.badgeOverhangRight;
   const badgeTopY = (plate: Rect): number => plate.top - T.badgeOverhangTop;
   const badgeBottomY = (plate: Rect): number =>
-    plate.top + plate.height + T.badgeOverhangBottom - T.badgeH;
+    plate.top + plate.height + T.badgeOverhangBottom - badgeH;
+  const makeBadges = (plate: Rect): CornerBadgeRectsV21 => ({
+    lack: rect(badgeX(plate), badgeTopY(plate), badgeW, badgeH),
+    status: rect(badgeX(plate), badgeBottomY(plate), badgeW, badgeH),
+    dealer: rect(plate.left - 4, plate.top - T.badgeOverhangTop, sideBadgeW, badgeH),
+    trustee: rect(
+      plate.left - 4,
+      plate.top + plate.height + T.badgeOverhangBottom - badgeH,
+      sideBadgeW,
+      badgeH,
+    ),
+  });
   const cornerBadges: BaseLayout['cornerBadges'] = {
-    top: {
-      lack: rect(badgeX(topPlate), badgeTopY(topPlate), T.badgeW, T.badgeH),
-      status: rect(badgeX(topPlate), badgeBottomY(topPlate), T.badgeW, T.badgeH),
-    },
-    left: {
-      lack: rect(badgeX(leftPlate), badgeTopY(leftPlate), T.badgeW, T.badgeH),
-      status: rect(badgeX(leftPlate), badgeBottomY(leftPlate), T.badgeW, T.badgeH),
-    },
-    right: {
-      lack: rect(badgeX(rightPlate), badgeTopY(rightPlate), T.badgeW, T.badgeH),
-      status: rect(badgeX(rightPlate), badgeBottomY(rightPlate), T.badgeW, T.badgeH),
-    },
-    self: {
-      lack: rect(badgeX(selfPlate), badgeTopY(selfPlate), T.badgeW, T.badgeH),
-      status: rect(badgeX(selfPlate), badgeBottomY(selfPlate), T.badgeW, T.badgeH),
-    },
+    top: makeBadges(topPlate),
+    left: makeBadges(leftPlate),
+    right: makeBadges(rightPlate),
+    self: makeBadges(selfPlate),
   };
   const plateKeyOf = {
     top: 'topPlate',
@@ -561,8 +595,8 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   // —— 左右家：牌背列（实际张数）+ 副露 lane（固定 0.65）；纵向跟随中线（+dy）——
   const sideBackW = T.sideBackW;
   const sideBackTop = T.sideBackTop + dy;
-  const sideBackLeft = outer + 160 + 8; // 180
-  const sideBackRight = W - outer - 160 - 8 - sideBackW;
+  const sideBackLeft = outer + seatW + 44; // h=1 时 212
+  const sideBackRight = W - outer - seatW - 44 - sideBackW;
   const sideBackPitch = clamp(
     (handTop - 8 - sideBackTop - T.sideBackH) / 13,
     T.sideBackPitchMin,
@@ -594,10 +628,11 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
       (sizes.length - 1) * T.sideMeldGroupGap;
     return rect(x, sideBackTop, sideMeldTileW + 4, h);
   };
-  const leftMelds = sideMeldBox(seats.left.meldSizes, T.sideMeldXLeft);
+  const leftMeldX = sideBackLeft + sideBackW + 4; // h=1 时 246.34
+  const leftMelds = sideMeldBox(seats.left.meldSizes, leftMeldX);
   const rightMelds = sideMeldBox(
     seats.right.meldSizes,
-    W - T.sideMeldXLeft - (sideMeldTileW + 4),
+    W - leftMeldX - (sideMeldTileW + 4),
   );
 
   // —— 顶部：牌背（实际张数）+ 副露同排居中成组 ——
@@ -668,33 +703,31 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
     T.promptH,
   );
 
-  // —— 出牌按钮 + 自家回合 胡/杠 竖排槽（贴底组）——
+  // —— 出牌按钮 + 自家回合 胡/杠 竖排槽（贴底组；随 hudScale 放大）——
+  const actionW = T.discardW * hudScale;
+  const actionH = T.discardH * hudScale;
+  const actionStep = T.playSlotGap + actionH;
   const discard = rect(
-    W - outer - T.discardW,
-    handBottom - 16 - T.discardH,
-    T.discardW,
-    T.discardH,
+    W - outer - actionW,
+    handBottom - 16 - actionH,
+    actionW,
+    actionH,
   );
-  const playSlot1 = rect(
-    discard.left,
-    discard.top - T.playSlotGap - T.discardH,
-    T.discardW,
-    T.discardH,
-  );
-  const playSlot2 = rect(
-    discard.left,
-    playSlot1.top - T.playSlotGap - T.discardH,
-    T.discardW,
-    T.discardH,
-  );
+  const playSlot1 = rect(discard.left, discard.top - actionStep, actionW, actionH);
+  const playSlot2 = rect(discard.left, playSlot1.top - actionStep, actionW, actionH);
 
-  // —— 四家事件/胡提示槽 ——
+  // —— 四家事件/胡提示槽（152×96；左槽给左上角标留 4 间隙）——
   const calloutW = T.calloutW;
   const calloutH = T.calloutH;
   const callouts = {
-    top: rect(W - outer - 8 - calloutW, 132, calloutW, calloutH),
-    left: rect(outer + 4, 160 + dy, calloutW, calloutH),
-    right: rect(W - outer - 8 - calloutW, 316 + dy, calloutW, calloutH),
+    top: rect(W - outer - 8 - calloutW, T.topPlateTop + seatH + 8, calloutW, calloutH),
+    left: rect(outer + 4, T.sidePlateTop + dy - 10 - calloutH, calloutW, calloutH),
+    right: rect(
+      W - outer - 8 - calloutW,
+      T.sidePlateTop + dy + seatH + 8,
+      calloutW,
+      calloutH,
+    ),
     self: rect(outer + 4, selfPlateTop - 12 - calloutH, calloutW, calloutH),
   };
   const bannerAnchors = {
@@ -813,7 +846,14 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
     }
   }
   for (const [side, pair] of Object.entries(cornerBadges)) {
-    if (hit(pair.lack, pair.status)) checks.push(`cornerBadge ${side} 缺/状态 互相相交`);
+    const slots = Object.keys(pair) as Array<keyof CornerBadgeRectsV21>;
+    for (let i = 0; i < slots.length; i += 1) {
+      for (let j = i + 1; j < slots.length; j += 1) {
+        if (hit(pair[slots[i]!], pair[slots[j]!])) {
+          checks.push(`cornerBadge ${side} ${slots[i]}/${slots[j]} 互相相交`);
+        }
+      }
+    }
     for (const [slot, badge] of Object.entries(pair)) {
       if (!inside(badge, W, H)) checks.push(`cornerBadge ${side}.${slot} 画布越界`);
       for (const name of solidNames) {
@@ -838,19 +878,19 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   if (!near(callouts.left.left, outer + 4)) checks.push('calloutLeft 未贴左');
   if (!near(right(callouts.right), FW - outer - 8)) checks.push('calloutRight 未贴右');
   if (!near(callouts.self.left, outer + 4)) checks.push('calloutSelf 未贴左');
-  if (leftMelds.width > 0 && !near(leftMelds.left, T.sideMeldXLeft)) checks.push('leftMelds 未贴左列');
-  if (rightMelds.width > 0 && !near(right(rightMelds), FW - T.sideMeldXLeft)) {
+  if (leftMelds.width > 0 && !near(leftMelds.left, leftMeldX)) checks.push('leftMelds 未贴左列');
+  if (rightMelds.width > 0 && !near(right(rightMelds), FW - leftMeldX)) {
     checks.push('rightMelds 未贴右列');
   }
-  if (!near(leftBacks.left, 180)) checks.push('leftBacks 未贴左列');
-  if (!near(right(rightBacks), FW - 180)) checks.push('rightBacks 未贴右列');
+  if (!near(leftBacks.left, outer + seatW + 44)) checks.push('leftBacks 未贴左列');
+  if (!near(right(rightBacks), FW - (outer + seatW + 44))) checks.push('rightBacks 未贴右列');
   if (!near(right(discard), FW - outer)) checks.push('discard 未贴右');
   if (!near(right(playSlot1), FW - outer) || !near(right(playSlot2), FW - outer)) {
     checks.push('playSlots 未贴右');
   }
   if (!near(topBacks.top, T.topBandTop)) checks.push('topBacks 未贴顶');
   if (!near(topPlate.top, T.topPlateTop)) checks.push('topPlate 未贴顶');
-  if (!near(callouts.top.top, 132)) checks.push('calloutTop 未贴顶');
+  if (!near(callouts.top.top, T.topPlateTop + seatH + 8)) checks.push('calloutTop 未贴顶');
   if (!near(bottom(hand), FH - outer)) checks.push('hand 未贴底');
   if (!near(bottom(selfPlate), handTop - 14)) checks.push('selfPlate 未贴底组');
   if (!near(bottom(callouts.self), selfPlateTop - 12)) checks.push('calloutSelf 未贴底组');
@@ -884,13 +924,20 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   if (rightMelds.width > 0 && !near(rightMelds.top, T.sideBackTop + dy)) {
     checks.push('rightMelds 未随中线弹性');
   }
-  if (!near(callouts.left.top, 160 + dy)) checks.push('calloutLeft 未随中线弹性');
-  if (!near(callouts.right.top, 316 + dy)) checks.push('calloutRight 未随中线弹性');
+  if (!near(callouts.left.top, T.sidePlateTop + dy - 10 - calloutH)) {
+    checks.push('calloutLeft 未随中线弹性');
+  }
+  if (!near(callouts.right.top, T.sidePlateTop + dy + seatH + 8)) {
+    checks.push('calloutRight 未随中线弹性');
+  }
   if (!near(sideBackPitch, 22)) checks.push('sideBackPitch 非 22');
   if (!near(playSlot1.left, discard.left) || !near(playSlot2.left, discard.left)) {
     checks.push('playSlots x 未对齐 discard');
   }
-  if (!near(playSlot1.top, discard.top - 72) || !near(playSlot2.top, discard.top - 144)) {
+  if (
+    !near(playSlot1.top, discard.top - actionStep) ||
+    !near(playSlot2.top, discard.top - 2 * actionStep)
+  ) {
     checks.push('playSlots 未随 discard 上移');
   }
   if (topMeld.width > 0 && !near(topMeld.top, T.topBandTop)) checks.push('topMeld 未贴顶');
@@ -925,6 +972,7 @@ function layoutFrame(FW: number, FH: number, input: NormalizedInput): BaseLayout
   if (!near(ownRiver.rect.top - topRiver.rect.top, 332)) checks.push('上下河间距非常量');
 
   return {
+    hud: hudScale,
     rects,
     hub,
     rivers,
@@ -1019,11 +1067,16 @@ export function mahjongTableLayoutV21(
   W: number,
   H: number,
   input?: TableInputV21,
+  options?: TableLayoutOptionsV21,
 ): TableLayoutV21 {
   const w = Number.isFinite(W) && W > 0 ? W : BASE_W;
   const h = Number.isFinite(H) && H > 0 ? H : BASE_H;
   let u = Math.min(w / BASE_W, h / BASE_H);
   if (Math.abs(u - 1) <= 1e-9) u = 1;
+  const rawHud = options?.hudScale;
+  const requestedHud = Number.isFinite(rawHud)
+    ? clamp(rawHud as number, 1, T.hudMax)
+    : 1;
   const designW = w / u;
   const designH = h / u;
   const frameW = Math.min(designW, T.maxDesignW);
@@ -1041,7 +1094,7 @@ export function mahjongTableLayoutV21(
       ? Math.max(0, Math.floor(rawTingCount))
       : 0,
   };
-  const base = layoutFrame(frameW, frameH, normalized);
+  const base = layoutFrame(frameW, frameH, normalized, requestedHud);
 
   const tr = (r: Rect): Rect => ({
     left: round2((ox + r.left) * u),
@@ -1111,11 +1164,17 @@ export function mahjongTableLayoutV21(
     right: tr(base.seatPlates.right),
     self: tr(base.seatPlates.self),
   };
+  const trBadges = (pair: CornerBadgeRectsV21): CornerBadgeRectsV21 => ({
+    lack: tr(pair.lack),
+    status: tr(pair.status),
+    dealer: tr(pair.dealer),
+    trustee: tr(pair.trustee),
+  });
   const cornerBadges = {
-    top: { lack: tr(base.cornerBadges.top.lack), status: tr(base.cornerBadges.top.status) },
-    left: { lack: tr(base.cornerBadges.left.lack), status: tr(base.cornerBadges.left.status) },
-    right: { lack: tr(base.cornerBadges.right.lack), status: tr(base.cornerBadges.right.status) },
-    self: { lack: tr(base.cornerBadges.self.lack), status: tr(base.cornerBadges.self.status) },
+    top: trBadges(base.cornerBadges.top),
+    left: trBadges(base.cornerBadges.left),
+    right: trBadges(base.cornerBadges.right),
+    self: trBadges(base.cornerBadges.self),
   };
   const backs = {
     top: {
@@ -1222,6 +1281,7 @@ export function mahjongTableLayoutV21(
 
   return {
     u,
+    hud: base.hud,
     offsetX: ox * u,
     offsetY: oy * u,
     designW,
