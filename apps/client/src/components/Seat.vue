@@ -17,6 +17,9 @@
  *    头像在左、昵称胶囊/资产/托管在右、剩余牌数徽章在右（`.seat__hero`）；
  *    默认档（`layout="default"`）的模板与样式零变化。头像/徽标/资产等内容与默认档共享真源，
  *    改动共用元素时两处模板需同步。
+ *  - **2026-12-14 紧凑档（`layout="compact"`，仅对手档）**：跑得快 4 人局三个对手座专用 ——
+ *    同 `.seat__hero` 结构，头像 80×80、信息列 120–160px、字号 xs；`mirror` 在 hero 档
+ *    通过 `.seat--hero.seat--right` 镜像。
  *
  * 倒计时钟、「不出」与叫抢回显**均不在本组件**（2026-10-11 用户裁决）：
  *  - 对手迷你钟抽成 `TurnTimer.vue`，挂在 `table.vue` 的对手出牌/状态列；
@@ -89,9 +92,10 @@ const props = withDefaults(
     part?: "all" | "avatar" | "meta";
     /**
      * 对手档布局（2026-12-14）：`default` = 既有竖列浮动组；`horizontal` = 跑得快 2 人局
-     * 顶座专用（头像在左、昵称/资产/托管在右、剩余牌数徽章在右）。仅对手档生效。
+     * 顶座专用（头像 110）；`compact` = 跑得快 4 人局三座专用（头像 80、信息列更窄）。
+     * 两者共用 `.seat__hero` 结构；仅对手档生效。
      */
-    layout?: "default" | "horizontal";
+    layout?: "default" | "horizontal" | "compact";
   }>(),
   {
     balance: null,
@@ -162,7 +166,13 @@ const balanceText = computed(() => compactBalance(props.balance));
     class="seat"
     :class="[
       `seat--${size}`,
-      { 'seat--active': isActive, 'seat--right': mirror, 'seat--horizontal': size === 'opponent' && layout === 'horizontal' },
+      {
+        'seat--active': isActive,
+        'seat--right': mirror,
+        'seat--horizontal': size === 'opponent' && layout === 'horizontal',
+        'seat--compact': size === 'opponent' && layout === 'compact',
+        'seat--hero': size === 'opponent' && layout !== 'default',
+      },
     ]"
   >
     <!--
@@ -171,7 +181,7 @@ const balanceText = computed(() => compactBalance(props.balance));
     <template v-if="size === 'opponent'">
       <!-- 2026-12-14：跑得快 2 人顶座水平档（头像左 + 信息列 + 剩牌徽章右）。
            ⚠️ 头像槽/昵称/资产/徽标与下方默认档共用同一套展示内容，改动时两处同步。 -->
-      <view v-if="layout === 'horizontal'" class="seat__hero">
+      <view v-if="layout !== 'default'" class="seat__hero">
         <view class="seat__avatar-slot">
           <view class="seat__avatar">
             <text class="seat__avatar-initial">{{ initial }}</text>
@@ -715,19 +725,19 @@ const balanceText = computed(() => compactBalance(props.balance));
 }
 /**
  * 水平档（2026-12-14）：跑得快 2 人局顶座。
- * 后代规则用 `.seat--opponent.seat--horizontal .seat__*`（(0,3,0)）高于旧 `.seat--opponent .seat__*`（(0,2,0)）；
- * 根规则 `.seat--opponent.seat--horizontal`（(0,2,0)）与 `.seat--opponent.seat--right` 同权，
+ * 后代规则用 `.seat--opponent.seat--hero .seat__*`（(0,3,0)）高于旧 `.seat--opponent .seat__*`（(0,2,0)）；
+ * 根规则 `.seat--opponent.seat--hero`（(0,2,0)）与 `.seat--opponent.seat--right` 同权，
  * 靠追加在文件末尾生效（当前也不会与 mirror 同时使用）。
  */
-.seat--opponent.seat--horizontal {
+.seat--opponent.seat--hero {
   align-items: center;
 }
-.seat--opponent.seat--horizontal .seat__hero {
+.seat--opponent.seat--hero .seat__hero {
   display: flex;
   align-items: center;
   gap: $ftl-space-5;
 }
-.seat--opponent.seat--horizontal .seat__hero-meta {
+.seat--opponent.seat--hero .seat__hero-meta {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -735,7 +745,7 @@ const balanceText = computed(() => compactBalance(props.balance));
   min-width: 150px;
   max-width: 240px;
 }
-.seat--opponent.seat--horizontal .seat__name {
+.seat--opponent.seat--hero .seat__name {
   display: block;
   box-sizing: border-box;
   width: auto;
@@ -750,23 +760,53 @@ const balanceText = computed(() => compactBalance(props.balance));
   color: $ftl-color-on-primary;
   line-height: 1.1;
 }
-.seat--opponent.seat--horizontal .seat__trustee {
+.seat--opponent.seat--hero .seat__trustee {
   align-self: flex-start;
   line-height: 1.2;
 }
-.seat--opponent.seat--horizontal .seat__coin,
-.seat--opponent.seat--horizontal .seat__score {
+.seat--opponent.seat--hero .seat__coin,
+.seat--opponent.seat--hero .seat__score {
   width: auto;
   padding: 0;
   background: transparent;
   justify-content: flex-start;
   line-height: 1.1;
 }
-.seat--opponent.seat--horizontal .seat__count-tile {
+.seat--opponent.seat--hero .seat__count-tile {
   margin-top: 0;
   align-self: center;
 }
-.seat--opponent.seat--horizontal.seat--active .seat__avatar {
+.seat--opponent.seat--hero.seat--active .seat__avatar {
   box-shadow: 0 0 0 $ftl-space-2 rgba($ftl-color-gold-light, 0.45);
+}
+/* 紧凑档（2026-12-14）：跑得快 4 人局三座（头像 80、信息列 120–160、字号 xs）。 */
+.seat--opponent.seat--compact .seat__hero {
+  gap: $ftl-space-4;
+}
+.seat--opponent.seat--compact .seat__hero-meta {
+  min-width: 120px;
+  max-width: 160px;
+}
+.seat--opponent.seat--compact .seat__avatar-slot,
+.seat--opponent.seat--compact .seat__avatar {
+  width: 80px;
+  height: 80px;
+}
+.seat--opponent.seat--compact .seat__name,
+.seat--opponent.seat--compact .seat__coin-value {
+  font-size: $ftl-font-xs;
+}
+.seat--opponent.seat--compact .seat__name {
+  padding: 2px $ftl-space-4;
+}
+/* hero 镜像（2 人/4 人右座）：整体反序，信息列右对齐；昵称保持左对齐避免 ellipsis 裁头。 */
+.seat--opponent.seat--hero.seat--right .seat__hero {
+  flex-direction: row-reverse;
+}
+.seat--opponent.seat--hero.seat--right .seat__hero-meta {
+  align-items: flex-end;
+}
+.seat--opponent.seat--hero.seat--right .seat__name {
+  text-align: left;
 }
 </style>

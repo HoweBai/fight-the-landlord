@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import Seat from '../src/components/Seat.vue';
+import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const mounted: VueWrapper[] = [];
@@ -37,6 +38,8 @@ describe('Seat layout 档位', () => {
     const wrapper = mountSeat({ balance: 12345, baseScore: 15 });
 
     expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
+    expect(wrapper.find('.seat--compact').exists()).toBe(false);
+    expect(wrapper.find('.seat--hero').exists()).toBe(false);
     expect(wrapper.find('.seat__stack').exists()).toBe(true);
     expect(wrapper.find('.seat__column').exists()).toBe(true);
     expect(wrapper.find('.seat__hero').exists()).toBe(false);
@@ -52,6 +55,8 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat__stack').exists()).toBe(true);
     expect(wrapper.find('.seat__hero').exists()).toBe(false);
     expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
+    expect(wrapper.find('.seat--compact').exists()).toBe(false);
+    expect(wrapper.find('.seat--hero').exists()).toBe(false);
   });
 
   it('默认档无余额但有底分 ⇒ 显示底分占位、不渲染金币位', () => {
@@ -61,11 +66,16 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat__coin').exists()).toBe(false);
   });
 
-  it('size=me 传 layout=horizontal 不挂水平档类（仅对手档生效）', () => {
-    const wrapper = mountSeat({ size: 'me', layout: 'horizontal' });
+  it('size=me 传 layout=horizontal/compact 不挂 hero 类（仅对手档生效）', () => {
+    const horizontal = mountSeat({ size: 'me', layout: 'horizontal' });
+    expect(horizontal.find('.seat--horizontal').exists()).toBe(false);
+    expect(horizontal.find('.seat--hero').exists()).toBe(false);
+    expect(horizontal.find('.seat__hero').exists()).toBe(false);
 
-    expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
-    expect(wrapper.find('.seat__hero').exists()).toBe(false);
+    const compact = mountSeat({ size: 'me', layout: 'compact' });
+    expect(compact.find('.seat--compact').exists()).toBe(false);
+    expect(compact.find('.seat--hero').exists()).toBe(false);
+    expect(compact.find('.seat__hero').exists()).toBe(false);
   });
 
   it('水平档金币：头像槽 + 信息列 + 剩余牌数徽章', () => {
@@ -76,6 +86,8 @@ describe('Seat layout 档位', () => {
     });
 
     expect(wrapper.find('.seat--horizontal').exists()).toBe(true);
+    expect(wrapper.find('.seat--hero').exists()).toBe(true);
+    expect(wrapper.find('.seat--compact').exists()).toBe(false);
     expect(wrapper.find('.seat__hero').exists()).toBe(true);
     expect(wrapper.find('.seat__hero > .seat__avatar-slot').exists()).toBe(true);
     expect(
@@ -123,5 +135,62 @@ describe('Seat layout 档位', () => {
     expect(flat(wrapper.find('.seat__hero .seat__trustee').text())).toBe('托管中');
     expect(wrapper.find('.seat__count-tile--warn').exists()).toBe(true);
     expect(wrapper.find('.seat--active').exists()).toBe(true);
+  });
+
+  it('compact 档：紧凑 hero 结构（无 stack/column，无 horizontal 类）', () => {
+    const wrapper = mountSeat({
+      layout: 'compact',
+      balance: 12345,
+      baseScore: 15,
+    });
+
+    expect(wrapper.find('.seat--compact').exists()).toBe(true);
+    expect(wrapper.find('.seat--hero').exists()).toBe(true);
+    expect(wrapper.find('.seat--horizontal').exists()).toBe(false);
+    expect(wrapper.find('.seat__hero').exists()).toBe(true);
+    expect(wrapper.find('.seat__stack').exists()).toBe(false);
+    expect(wrapper.find('.seat__column').exists()).toBe(false);
+    expect(flat(wrapper.find('.seat__hero .seat__name').text())).toBe('甲');
+    expect(flat(wrapper.find('.seat__hero .seat__count-tile').text())).toBe('16');
+    expect(flat(wrapper.find('.seat__hero .seat__coin-value').text())).toBe('12345');
+    expect(wrapper.find('.seat__score').exists()).toBe(false);
+  });
+
+  it('compact 档底分：balance=null 且 baseScore>0 ⇒ 底分占位、无金币', () => {
+    const wrapper = mountSeat({ layout: 'compact', balance: null, baseScore: 15 });
+    expect(flat(wrapper.find('.seat__hero .seat__score-value').text())).toBe('底分 15');
+    expect(wrapper.find('.seat__coin').exists()).toBe(false);
+  });
+
+  it('compact 档托管 / 报单预警 / 活跃 / 长昵称', () => {
+    const longName = '一二三四五六七八九十甲乙丙丁戊己庚辛壬癸';
+    const wrapper = mountSeat({
+      layout: 'compact',
+      name: longName,
+      balance: null,
+      trustee: true,
+      cardCount: 1,
+      isActive: true,
+    });
+
+    expect(flat(wrapper.find('.seat__hero .seat__trustee').text())).toBe('托管中');
+    expect(wrapper.find('.seat__count-tile--warn').exists()).toBe(true);
+    expect(wrapper.find('.seat--active').exists()).toBe(true);
+    expect(flat(wrapper.find('.seat__hero .seat__name').text())).toBe(longName);
+  });
+
+  it('compact + mirror ⇒ 根保留 seat--right 镜像语义', () => {
+    const wrapper = mountSeat({ layout: 'compact', mirror: true });
+    expect(wrapper.find('.seat--compact').exists()).toBe(true);
+    expect(wrapper.find('.seat--hero').exists()).toBe(true);
+    expect(wrapper.find('.seat--right').exists()).toBe(true);
+  });
+
+  it('源码级：Seat 共享 hero 样式使用 seat--hero 前缀，不再残留 seat--horizontal 前缀', () => {
+    const seat = collectSourceFiles().find((f) => f.path === 'src/components/Seat.vue');
+    expect(seat, '源码扫描器必须真的读到 Seat.vue').toBeDefined();
+    const code = stripComments(seat!.content);
+    expect(code).toMatch(/\.seat--opponent\.seat--hero\b/);
+    expect(code).not.toMatch(/\.seat--opponent\.seat--horizontal\b/);
   });
 });
