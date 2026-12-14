@@ -67,8 +67,8 @@ function onAnimEnd(e: AnimationEvent): void {
         <MahjongTile
           :tile="info.tile"
           direction="my"
-          :w="scaled(16)"
-          :h="scaled(24)"
+          :w="scaled(14)"
+          :h="scaled(21)"
         />
         <text class="mj-callout__chip-text">{{ chipLabel(info) }}</text>
       </view>
@@ -100,7 +100,7 @@ function onAnimEnd(e: AnimationEvent): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: calc(4px * var(--mj-u, 1)) calc(10px * var(--mj-u, 1));
+  padding: calc(2px * var(--mj-u, 1)) calc(8px * var(--mj-u, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .65);
   border-radius: calc(12px * var(--mj-u, 1));
   background: rgba($ftl-color-mj-lacquer, .86);
@@ -108,15 +108,15 @@ function onAnimEnd(e: AnimationEvent): void {
 }
 .mj-callout__main {
   color: $ftl-color-mj-sheen;
-  font-size: calc(28px * var(--mj-u, 1));
+  font-size: calc(26px * var(--mj-u, 1));
   font-weight: 900;
   line-height: 1;
   letter-spacing: 2px;
   text-shadow: 0 0 calc(14px * var(--mj-u, 1)) rgba($ftl-color-mj-highlight, .75), 0 calc(3px * var(--mj-u, 1)) 0 $ftl-color-mj-border;
 }
 .mj-callout__sub {
-  margin-top: calc(4px * var(--mj-u, 1));
-  padding: calc(2px * var(--mj-u, 1)) calc(8px * var(--mj-u, 1));
+  margin-top: calc(2px * var(--mj-u, 1));
+  padding: calc(2px * var(--mj-u, 1)) calc(6px * var(--mj-u, 1));
   border-radius: calc(8px * var(--mj-u, 1));
   background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
   color: $ftl-color-mj-ink;
@@ -138,7 +138,7 @@ function onAnimEnd(e: AnimationEvent): void {
   display: flex;
   align-items: center;
   gap: calc(4px * var(--mj-u, 1));
-  padding: 2px calc(6px * var(--mj-u, 1));
+  padding: 0 calc(6px * var(--mj-u, 1));
   border: $ftl-hairline solid $ftl-color-mj-gold;
   border-radius: calc(8px * var(--mj-u, 1));
   background: rgba($ftl-color-mj-lacquer, .9);

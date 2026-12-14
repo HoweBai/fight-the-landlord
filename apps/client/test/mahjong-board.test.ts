@@ -646,31 +646,39 @@ describe('MahjongBoard v21：手牌实际张数契约与视觉白名单', () => 
     expect(w.findAll('.mj__hand .mj-tile--dim')).toHaveLength(0);
   });
 
-  it('长按看牌型弹层：听牌文案受 tingVisible 门控', async () => {
-    const v = view({
-      state: 'play',
+  it('长按看牌型弹层：听牌文案随 shownTingTiles 变化；切到 lack 关闭弹层且听牌隐藏', async () => {
+    const base = {
+      state: 'play' as const,
       currentPlayer: 0,
       activeSeats: [0],
       hand: [tile(0, 1), tile(0, 2), tile(0, 3)],
-      cardCounts: [3, 13, 13, 13],
+      cardCounts: [3, 13, 13, 13] as [number, number, number, number],
       tingTiles: [tile(0, 4), tile(0, 5)],
-    });
-    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    };
+    const w = mount(MahjongBoard, { props: props({ view: view(base) }) });
     await handAll(w)[0]!.trigger('longpress');
     await nextTick();
     const popup = w.find('.mj__hand-hint-popup');
     expect(popup.exists()).toBe(true);
     expect(popup.text()).toContain('听 2 张');
-    // lack 阶段（即使 view 带 tingTiles）不显示听牌文案
+    // 同一手牌、tingTiles 清空：弹层保持打开，但听牌行消失（真实驱动 shownTingTiles）
+    await w.setProps({ view: view({ ...base, version: 2, tingTiles: [] }) });
+    await nextTick();
+    expect(w.find('.mj__hand-hint-popup').exists()).toBe(true);
+    expect(w.find('.mj__hand-hint-popup__ting').exists()).toBe(false);
+    // 切换 lack：phase watch 关闭弹层；即使 view 带 tingTiles 也不渲染听牌带/标签
     const lackView = view({
       state: 'lack',
       activeSeats: [0],
-      hand: [tile(0, 1), tile(0, 2), tile(0, 3)],
-      cardCounts: [3, 13, 13, 13],
+      hand: base.hand,
+      cardCounts: base.cardCounts,
       tingTiles: [tile(0, 4)],
     });
-    const wl = mount(MahjongBoard, { props: props({ view: lackView }) });
-    expect(wl.find('.mj__hand-hint-popup').exists()).toBe(false);
+    await w.setProps({ view: lackView });
+    await nextTick();
+    expect(w.find('.mj__hand-hint-popup').exists()).toBe(false);
+    expect(w.find('.mj__ting').exists()).toBe(false);
+    expect(w.find('.mj__ting-label').exists()).toBe(false);
   });
 
   it('座位高亮与 winner 语义：exchange/lack 我 active strong；ended 赢家 winner', () => {
@@ -1113,19 +1121,20 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
           melds: [[], [PENG_5], [], []],
           claimsForMe: [
             { claim: 'peng', tile: tile(0, 5) },
+            { claim: 'peng', tile: tile(1, 2) }, // 不同牌型（合成）：来源点击应被过滤
             { claim: 'pass' },
           ],
         }),
       }),
     });
-    expect(trayTexts(w)).toEqual(['碰', '过']);
+    expect(trayTexts(w)).toEqual(['碰', '碰', '过']);
     const tiles = w.findAll('.mj-river--my .mj-tile');
     await tiles[0]!.trigger('click'); // 旧牌
+    expect(trayTexts(w)).toEqual(['碰', '碰', '过']);
+    await tiles[1]!.trigger('click'); // 来源：过滤不同牌型但保留「过」（D10）
     expect(trayTexts(w)).toEqual(['碰', '过']);
-    await tiles[1]!.trigger('click'); // 来源
-    expect(trayTexts(w)).toEqual(['碰']);
     await tiles[1]!.trigger('click');
-    expect(trayTexts(w)).toEqual(['碰', '过']);
+    expect(trayTexts(w)).toEqual(['碰', '碰', '过']);
   });
 
   it('rob 生产形态（state=claim + windowId=rob:N）：抢杠文案 + 来源副露高亮 + 无出牌/无过', () => {
@@ -1227,6 +1236,7 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
     expect(w.find('.mj-tray').classes()).toContain('mj-tray--lack');
     expect(w.find('.mj-tray__summary').text()).toContain('换给下家 · 我的 3 张换出牌');
     expect(w.find('.mj-tray__summary').findAll('.mj-tile')).toHaveLength(3);
+    expect(w.find('.mj-tray__summary').classes()).toContain('mj-tray__summary--compact');
     expect(w.findAll('.mj-tray__lack-btn')).toHaveLength(3);
     await w.findAll('.mj-tray__lack-btn')[1]!.trigger('click');
     expect(w.emitted('mahjong')?.[0]).toEqual([{ type: 'lack', suit: 1 }, 'lack']);
@@ -1534,5 +1544,59 @@ describe('MahjongBoard v21：非 base 画布缩放模型（CSS 缩放契约）',
     expect(hubOf(w).attributes('style')).toContain('transform: scale(1.44)');
     // CSS 变量同步
     expect(w.find('.mj').attributes('style')).toContain('--mj-u: 1.44');
+  });
+});
+
+describe('MahjongBoard v21：代码审查修复回归', () => {
+  it('重连首个非空 view（null→含副露/胡）：只 seed 不补播事件/副露 pop，chips 常驻', async () => {
+    const w = mount(MahjongBoard, { props: props({ view: null, waitingForDeal: true }) });
+    const reconnected = view({
+      version: 7,
+      melds: [[], [PENG_5], [], []],
+      huInfos: [hu(1, 3)],
+    });
+    await w.setProps({ view: reconnected, waitingForDeal: false });
+    await nextTick();
+    expect(w.findAll('.mj-callout__main')).toHaveLength(0);
+    expect(w.findAll('.anim-meld-pop')).toHaveLength(0);
+    expect(w.find('.mj-callout--right').findAll('.mj-callout__chip')).toHaveLength(1);
+  });
+
+  it('杠后补牌（lastDrawTile，手牌减少）：drawnSlot=true + 补牌在摸牌位', async () => {
+    const w = mount(MahjongBoard, { props: props() });
+    const handAfterGang = [
+      tile(0, 2), tile(0, 3), tile(0, 4),
+      tile(1, 5), tile(1, 5), tile(1, 6), tile(1, 7),
+      tile(2, 8), tile(2, 9),
+      tile(0, 9), // 杠后补牌
+    ];
+    const gangMeld: MahjongMeldView = {
+      kind: 'angang',
+      tiles: [tile(0, 1), tile(0, 1), tile(0, 1), tile(0, 1)],
+    };
+    const v = view({
+      version: 2,
+      hand: handAfterGang,
+      cardCounts: [10, 13, 13, 13],
+      melds: [[gangMeld], [], [], []],
+      lastDrawTile: tile(0, 9),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    await w.setProps({ view: v });
+    await nextTick();
+    expect(handAll(w)).toHaveLength(10);
+    const drawn = w.find('.mj__hand-drawn');
+    expect(drawn.exists()).toBe(true);
+    expect(drawn.find('.mj-tile').attributes('aria-label')).toBe('万9');
+    expect(drawn.attributes('style')).toContain('margin-left: 10px');
+    const layout = mahjongTableLayoutV21(1334, 750, {
+      self: { discards: 0, meldSizes: [4], handCount: 10, drawnSlot: true },
+      top: { discards: 0, meldSizes: [], handCount: 13, drawnSlot: false },
+      left: { discards: 0, meldSizes: [], handCount: 13, drawnSlot: false },
+      right: { discards: 0, meldSizes: [], handCount: 13, drawnSlot: false },
+      tingCount: 0,
+    });
+    expect(w.find('.mj__hand').attributes('style')).toContain(`width: ${layout.hand.rect.width}px`);
   });
 });

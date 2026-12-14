@@ -546,6 +546,20 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     expect(l.checks).toEqual([]);
   });
 
+  it('tingCount NaN / 非数值 / 负数归一为 0（不产生 NaN cols）', () => {
+    for (const tingCount of [Number.NaN, 'abc' as unknown as number, -3, 0]) {
+      const l = mahjongTableLayoutV21(1334, 750, {
+        ...STATES.normal!,
+        tingCount,
+      });
+      expect(l.ting.cols).toBe(0);
+      expect(l.ting.rows).toBe(0);
+      expect(l.ting.rect).toEqual({ left: 0, top: 0, width: 0, height: 0 });
+      expect(Number.isNaN(l.ting.cols)).toBe(false);
+      expect(l.checks).toEqual([]);
+    }
+  });
+
   it('主 token 表与原型一致（关键值）', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateW).toBe(124);
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateH).toBe(48);

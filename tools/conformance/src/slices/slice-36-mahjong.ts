@@ -234,6 +234,9 @@ export async function runSlice36(): Promise<{ passed: string[] }> {
     checks.that(Array.isArray(settlement.burn), 'settlement.burn 是数组');
     checks.that(typeof settlement.rakeTotal === 'number' && settlement.rakeTotal >= 0, 'rakeTotal 非负数字');
     checks.that(Array.isArray(settlement.writtenOff), 'settlement.writtenOff 是数组');
+    const settlementJson = JSON.stringify(settlement ?? null);
+    checks.that(!settlementJson.includes('"exchangeResult"'), '结算不含 exchangeResult');
+    checks.that(!settlementJson.includes('"myPick"'), '结算不含 myPick');
 
     step('⑤ 记录：GET /api/records/mine?gameType=mahjong 双表可读、不泄漏他人手牌');
     const token = room.clients[0]!.user.accessToken;

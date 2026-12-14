@@ -156,11 +156,13 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(w.find('.mj-tray').classes()).toContain('mj-tray--lack');
     const summary = w.find('.mj-tray__summary');
     expect(summary.exists()).toBe(true);
+    expect(summary.classes()).toContain('mj-tray__summary--compact');
     expect(summary.text()).toContain('换给下家 · 我的 3 张换出牌');
     const sumTiles = summary.findAll('.mj-tile');
     expect(sumTiles).toHaveLength(3);
-    expect(sumTiles[0]!.attributes('style')).toContain('width: 20px');
-    expect(sumTiles[0]!.attributes('style')).toContain('height: 30px');
+    expect(sumTiles[0]!.attributes('style')).toContain('width: 16px');
+    expect(sumTiles[0]!.attributes('style')).toContain('height: 24px');
+    expect(w.find('.mj-tray__lack-head').text()).toContain('请定缺');
     expect(w.text()).toContain('请定缺 — 选择你要缺的花色');
     const buttons = w.findAll('.mj-tray__lack-btn');
     expect(buttons).toHaveLength(3);
@@ -225,6 +227,9 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-width:\s*calc\(84px \* var\(--mj-u, 1\)\)/);
     expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-height:\s*0/);
     expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*min-height:\s*0/);
+    // Critical 1：lack 态 560×122 预算内（header 28 + gap 4 + 66 圆钮 + 边/内距 ≤ 122）
+    expect(style).toMatch(/\.mj-tray__lack-head\s*\{[^}]*height:\s*calc\(28px \* var\(--mj-u, 1\)\)/);
+    expect(style).toMatch(/\.mj-tray__lack-row\s*\{[^}]*margin-top:\s*0/);
     expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*width:\s*calc\(66px \* var\(--mj-u, 1\)\)/);
   });
 });

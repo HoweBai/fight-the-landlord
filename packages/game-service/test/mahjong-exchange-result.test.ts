@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CHENGDU_RULES,
   createMahjongDeck,
+  finishMahjong,
+  settleMahjong,
   type MahjongSession,
 } from '@fight-the-landlord/shared';
 import {
@@ -107,8 +109,13 @@ describe('exchangeResult 视图投影（v21 随附协议片）', () => {
     expect('exchangeResult' in view).toBe(false);
   });
 
-  it('记录信封与机器人公开特征均不含 exchangeResult / myPick', () => {
+  it('结算 / 记录信封与机器人公开特征均不含 exchangeResult / myPick', () => {
     const { session } = completeExchange(makeExchangeSession());
+    const ended = finishMahjong(session, Date.now());
+    const settlement = settleMahjong(ended);
+    const settlementJson = JSON.stringify(settlement);
+    expect(settlementJson).not.toContain('exchangeResult');
+    expect(settlementJson).not.toContain('myPick');
     const recordJson = JSON.stringify(buildMahjongRecord(session));
     expect(recordJson).not.toContain('exchangeResult');
     expect(recordJson).not.toContain('myPick');

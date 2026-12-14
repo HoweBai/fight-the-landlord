@@ -165,21 +165,23 @@ function scaled(n: number): number {
     </template>
 
     <template v-else>
-      <view v-if="exchangeResult" class="mj-tray__summary">
-        <text class="mj-tray__summary-text">{{ summaryLabel }}</text>
-        <view class="mj-tray__summary-tiles">
-          <MahjongTile
-            v-for="(t, i) in exchangeResult.myPick.slice(0, 3)"
-            :key="`pick-${i}`"
-            :tile="t"
-            direction="my"
-            :w="scaled(20)"
-            :h="scaled(30)"
-          />
-        </view>
-      </view>
       <template v-if="mode === 'lack'">
-        <text class="mj-tray__title">请定缺 — 选择你要缺的花色</text>
+        <view class="mj-tray__lack-head">
+          <view v-if="exchangeResult" class="mj-tray__summary mj-tray__summary--compact">
+            <text class="mj-tray__summary-text">{{ summaryLabel }}</text>
+            <view class="mj-tray__summary-tiles">
+              <MahjongTile
+                v-for="(t, i) in exchangeResult.myPick.slice(0, 3)"
+                :key="`pick-${i}`"
+                :tile="t"
+                direction="my"
+                :w="scaled(16)"
+                :h="scaled(24)"
+              />
+            </view>
+          </view>
+          <text class="mj-tray__title">请定缺 — 选择你要缺的花色</text>
+        </view>
         <view class="mj-tray__lack-row">
           <button
             v-for="suit in SUITS"
@@ -198,7 +200,22 @@ function scaled(n: number): number {
           </button>
         </view>
       </template>
-      <text v-else class="mj-tray__wait">等待其他玩家定缺 (未定 {{ waitingCount }}/4)</text>
+      <template v-else>
+        <view v-if="exchangeResult" class="mj-tray__summary">
+          <text class="mj-tray__summary-text">{{ summaryLabel }}</text>
+          <view class="mj-tray__summary-tiles">
+            <MahjongTile
+              v-for="(t, i) in exchangeResult.myPick.slice(0, 3)"
+              :key="`pick-${i}`"
+              :tile="t"
+              direction="my"
+              :w="scaled(16)"
+              :h="scaled(24)"
+            />
+          </view>
+        </view>
+        <text class="mj-tray__wait">等待其他玩家定缺 (未定 {{ waitingCount }}/4)</text>
+      </template>
     </template>
   </view>
 </template>
@@ -296,6 +313,23 @@ function scaled(n: number): number {
   line-height: 1.2;
   white-space: nowrap;
 }
+.mj-tray--lack {
+  gap: calc(4px * var(--mj-u, 1));
+  padding-top: calc(2px * var(--mj-u, 1));
+  padding-bottom: calc(2px * var(--mj-u, 1));
+}
+.mj-tray__lack-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--mj-u, 1));
+  width: 100%;
+  min-width: 0;
+  height: calc(28px * var(--mj-u, 1));
+}
+.mj-tray__lack-head .mj-tray__title {
+  font-size: calc(14px * var(--mj-u, 1));
+}
 .mj-tray__subtitle {
   color: $ftl-color-mj-muted;
   font-size: calc(12px * var(--mj-u, 1));
@@ -358,15 +392,15 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(6px * var(--mj-u, 1));
-  padding: calc(2px * var(--mj-u, 1)) calc(8px * var(--mj-u, 1));
+  gap: calc(4px * var(--mj-u, 1));
+  padding: 0 calc(6px * var(--mj-u, 1));
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .45);
   border-radius: calc(8px * var(--mj-u, 1));
   background: rgba($ftl-color-mj-hub-core, .8);
 }
 .mj-tray__summary-text {
   color: $ftl-color-mj-sheen;
-  font-size: calc(12px * var(--mj-u, 1));
+  font-size: calc(11px * var(--mj-u, 1));
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -379,7 +413,7 @@ function scaled(n: number): number {
   display: flex;
   align-items: center;
   gap: calc(22px * var(--mj-u, 1));
-  margin-top: calc(4px * var(--mj-u, 1));
+  margin-top: 0;
 }
 .mj-tray__lack-btn {
   @include ftl-btn;

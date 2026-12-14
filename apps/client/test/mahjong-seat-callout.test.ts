@@ -56,7 +56,7 @@ describe('MahjongSeatCallout（v21：合并 HuBanner + 座位事件 + 胡牌张 
     expect(noSub.find('.mj-callout__sub').exists()).toBe(false);
   });
 
-  it('胡牌常驻 chip：每座最多 3 条 + +N；显示 16×24 小牌面与「胡 5万」', () => {
+  it('胡牌常驻 chip：每座最多 3 条 + +N；显示 14×21 小牌面与「胡 5万」', () => {
     const infos = [
       huInfo(1, t(0, 5)),
       huInfo(1, t(1, 2)),
@@ -68,8 +68,8 @@ describe('MahjongSeatCallout（v21：合并 HuBanner + 座位事件 + 胡牌张 
     const chips = w.findAll('.mj-callout__chip');
     expect(chips).toHaveLength(3);
     expect(chips[0]!.find('.mj-tile').attributes('src')).toContain('/my/wan-5.png');
-    expect(chips[0]!.find('.mj-tile').attributes('style')).toContain('width: 16px');
-    expect(chips[0]!.find('.mj-tile').attributes('style')).toContain('height: 24px');
+    expect(chips[0]!.find('.mj-tile').attributes('style')).toContain('width: 14px');
+    expect(chips[0]!.find('.mj-tile').attributes('style')).toContain('height: 21px');
     expect(chips[0]!.text()).toContain('胡 5万');
     expect(chips[1]!.text()).toContain('胡 2筒');
     expect(w.find('.mj-callout__more').text()).toBe('+2');
@@ -101,11 +101,11 @@ describe('MahjongSeatCallout（v21：合并 HuBanner + 座位事件 + 胡牌张 
     expect(mountCallout({ active: null }).find('.anim-callout-pop').exists()).toBe(false);
   });
 
-  it('u 缩放：缩略图尺寸随 u（16/24 → 23.04/34.56）', () => {
+  it('u 缩放：缩略图尺寸随 u（14/21 → 20.16/30.24）', () => {
     const w = mountCallout({ huInfos: [huInfo(1)], u: 1.44 });
     const tile = w.find('.mj-callout__chip .mj-tile');
-    expect(tile.attributes('style')).toContain('width: 23.04px');
-    expect(tile.attributes('style')).toContain('height: 34.56px');
+    expect(tile.attributes('style')).toContain('width: 20.16px');
+    expect(tile.attributes('style')).toContain('height: 30.24px');
   });
 
   it('源码闸：无计时器/裸 hex/裸 1px/infinite；样式走 --mj-u；导入 animations；无 dim', () => {

@@ -139,11 +139,13 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
       ? session.lastDraw.tile
       : undefined;
   // v21：换三张结果仅在 lack 阶段给本人；逐张拷贝避免共享 session 对象。
+  const exchangePicks =
+    session.state === 'lack' && session.exchangeResult ? session.exchangeResult.picks[seat] : undefined;
   const exchangeResult =
-    session.state === 'lack' && session.exchangeResult
+    session.state === 'lack' && session.exchangeResult && exchangePicks
       ? {
           direction: session.exchangeResult.direction,
-          myPick: session.exchangeResult.picks[seat]!.map((t) => ({ ...t })),
+          myPick: exchangePicks.map((t) => ({ ...t })),
         }
       : undefined;
   return {

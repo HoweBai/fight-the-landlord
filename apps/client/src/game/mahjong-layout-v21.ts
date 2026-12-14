@@ -900,12 +900,15 @@ export function mahjongTableLayoutV21(
   const offsetX = (w - BASE_W * u) / 2;
   const offsetY = (h - BASE_H * u) / 2;
 
+  const rawTingCount = Number(input?.tingCount);
   const normalized: NormalizedInput = {
     self: normalizeSeat(input?.self),
     top: normalizeSeat(input?.top),
     left: normalizeSeat(input?.left),
     right: normalizeSeat(input?.right),
-    tingCount: Math.max(0, Math.floor(Number(input?.tingCount ?? 0))),
+    tingCount: Number.isFinite(rawTingCount)
+      ? Math.max(0, Math.floor(rawTingCount))
+      : 0,
   };
   const base = layoutBase(normalized);
 

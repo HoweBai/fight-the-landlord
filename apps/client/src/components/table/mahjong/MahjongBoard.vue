@@ -167,7 +167,10 @@ const filteredClaims = computed<MahjongClaimOption[]>(() => {
   const target = discardClickTarget.value;
   if (!target) return visibleClaims.value;
   const type = tileType(target);
-  return visibleClaims.value.filter((o) => o.tile != null && tileType(o.tile) === type);
+  // 「过」不属于某个牌型过滤，始终保留（D10：只在服务端未给 pass 时省略）。
+  return visibleClaims.value.filter(
+    (o) => o.claim === 'pass' || (o.tile != null && tileType(o.tile) === type),
+  );
 });
 
 function riverOf(seat: number): RiverLayoutV21 {
@@ -275,10 +278,24 @@ interface HandEntry {
   drawn: boolean;
   dealNonce: number | null;
 }
+/**
+ * 当前行动者视图的 lastDrawTile（含杠后补牌）：即使手牌数减少（杠换牌）也能定位摸牌位。
+ * 仅在 play 且我是 currentPlayer 时服务端才下发；非本人/非 play 恒 null。
+ */
+const serverDrawnType = computed<number | null>(() => {
+  if (phase.value !== 'play') return null;
+  if ((props.view?.currentPlayer ?? -1) !== me.value) return null;
+  const last = props.view?.lastDrawTile;
+  return last ? tileType(last) : null;
+});
+const effectiveDrawnType = computed<number | null>(() =>
+  serverDrawnType.value !== null ? serverDrawnType.value : drawnType.value,
+);
 const displayTiles = computed<HandEntry[]>(() => {
   const entries = hand.value.map((t) => ({ tile: t, drawn: false, dealNonce: dealEpoch.value }));
-  if (drawnType.value === null) return entries;
-  const idx = entries.findIndex((e) => tileType(e.tile) === drawnType.value);
+  const drawnTarget = effectiveDrawnType.value;
+  if (drawnTarget === null) return entries;
+  const idx = entries.findIndex((e) => tileType(e.tile) === drawnTarget);
   if (idx < 0) return entries;
   const [entry] = entries.splice(idx, 1);
   return [...entries, { tile: entry!.tile, drawn: true, dealNonce: null }];
@@ -1181,8 +1198,17 @@ function bootstrapSeen(): void {
 }
 bootstrapSeen();
 watch(
-  () => props.view?.melds ?? [],
-  (allMelds) => {
+  () => props.view?.melds,
+  (allMelds, prev) => {
+    if (!allMelds) return;
+    // 首个非空 view（重连/中途进房/挂载时 view 为 null）只 seed，不补播事件/动画。
+    if (prev === undefined) {
+      allMelds.forEach((seatMelds, seat) => {
+        for (const m of seatMelds) seenMeldKeys.add(meldKey(seat, m));
+      });
+      initialBootDone.value = true;
+      return;
+    }
     if (!initialBootDone.value) return;
     const prevPongs = new Set(
       [...seenMeldKeys]

@@ -141,6 +141,23 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
     expect(tiles[13]!.classes()).not.toContain('anim-deal-in-side');
   });
 
+  it('发牌错峰与竖排 marginTop 合并（不是二选一）', () => {
+    const w = mount(MahjongHandBacks, {
+      props: { count: 3, direction: 'left', tileW: 30, tileH: 45, pitch: 22, dealNonce: 1 },
+    });
+    const tiles = w.findAll('.mj-tile');
+    const second = tiles[1]!.attributes('style') ?? '';
+    expect(second).toContain('margin-top: -23px');
+    expect(second).toContain('--ftl-delay: 20ms');
+  });
+
+  it('tail=false：第 14 张仍带发牌类（对照）', () => {
+    const w = mount(MahjongHandBacks, {
+      props: { count: 14, direction: 'top', tileW: 36, tileH: 54, dealNonce: 7, tail: false },
+    });
+    expect(w.findAll('.anim-deal-in-side')).toHaveLength(14);
+  });
+
   it('源码闸：不再使用 dim；动画类导入 animations.scss', () => {
     const src = readFileSync('src/components/table/mahjong/MahjongHandBacks.vue', 'utf8');
     const code = stripComments(src);
