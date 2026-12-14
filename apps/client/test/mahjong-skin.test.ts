@@ -62,7 +62,8 @@ describe('川麻红金皮肤：旧色最终扫描', () => {
       'MahjongHub.vue',
       'MahjongSeatChip.vue',
       'MahjongHandBacks.vue',
-      'MahjongActionBar.vue',
+      'MahjongDecisionTray.vue',
+      'MahjongPlayActions.vue',
       'MahjongHuBanner.vue',
     ]) {
       expect(paths.some((p) => p.endsWith(required)), `${required} 必须在扫描集合里`).toBe(true);

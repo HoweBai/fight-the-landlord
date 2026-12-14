@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import {
   DEFAULT_CHENGDU_RULES,
+  type MahjongClaimOption,
   type MahjongHuInfo,
   type MahjongMeldView,
   type MahjongPlayerView,
@@ -942,5 +943,380 @@ describe('MahjongBoard v21：发牌 / Hub / 托管 / z-index', () => {
     } finally {
       window.matchMedia = origMatchMedia;
     }
+  });
+});
+
+describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', () => {
+  function trayTexts(w: Wrapper) {
+    return w.findAll('.mj-tray__btn').map((b) => b.text());
+  }
+
+  it('play 我回合：出牌常驻右下 + 无决策带；选一张后可出牌 emit discard；busy 禁用', async () => {
+    const w = mount(MahjongBoard, { props: props() });
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
+    expect(w.find('.mj-tray').exists()).toBe(false);
+    const discard = w.find('.mj-play__discard');
+    expect(discard.exists()).toBe(true);
+    expect(discard.attributes('style')).toContain(`left: ${layout.discard.left}px`);
+    expect(discard.attributes('style')).toContain(`top: ${layout.discard.top}px`);
+    expect(discard.attributes('disabled')).toBeDefined();
+
+    const wan1 = handAll(w).find((t) => t.attributes('aria-label') === '万1')!;
+    await wan1.trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    expect(discard.attributes('disabled')).toBeUndefined();
+    await discard.trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'discard', tile: tile(0, 1) },
+      'turn:1',
+    ]);
+
+    const busy = mount(MahjongBoard, { props: props({ busy: true }) });
+    const busyWan = handAll(busy).find((t) => t.attributes('aria-label') === '万1')!;
+    await busyWan.trigger('click');
+    expect(busy.find('.mj-play__discard').attributes('disabled')).toBeDefined();
+    await busy.find('.mj-play__discard').trigger('click');
+    expect(busy.emitted('mahjong')).toBeUndefined();
+  });
+
+  it('play 胡/杠侧栏槽：胡 emit selfDrawHu；单杠 emit concealedGang/addedGang；多杠展开牌面列表', async () => {
+    const hu = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          claimsForMe: [
+            { claim: 'hu', tile: tile(0, 5), fan: 2 },
+            { claim: 'gang', tile: tile(0, 1) },
+          ],
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    const layout = mahjongTableLayoutV21(
+      1334,
+      750,
+      loadsFor(
+        view({
+          claimsForMe: [
+            { claim: 'hu', tile: tile(0, 5), fan: 2 },
+            { claim: 'gang', tile: tile(0, 1) },
+          ],
+        }),
+        0,
+      ),
+    );
+    expect(hu.find('[data-slot="hu"]').attributes('style')).toContain(
+      `top: ${layout.playSlots.first.top}px`,
+    );
+    expect(hu.find('[data-slot="gang"]').attributes('style')).toContain(
+      `top: ${layout.playSlots.second.top}px`,
+    );
+    await hu.find('.mj-play__slot-action--hu').trigger('click');
+    expect(hu.emitted('mahjong')?.[0]).toEqual([{ type: 'selfDrawHu' }, 'turn:1']);
+    await hu.find('.mj-play__slot-action--gang').trigger('click');
+    expect(hu.emitted('mahjong')?.[1]).toEqual([
+      { type: 'concealedGang', tile: tile(0, 1) },
+      'turn:1',
+    ]);
+
+    const multi = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          claimsForMe: [
+            { claim: 'gang', tile: tile(0, 1) },
+            { claim: 'gang', tile: tile(1, 5) },
+          ],
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    const gangBtn = multi.find('.mj-play__slot-action--gang');
+    expect(gangBtn.text()).toContain('2');
+    await gangBtn.trigger('click');
+    const items = multi.findAll('.mj-play__gang-item');
+    expect(items.map((i) => i.text())).toEqual(['1万', '5筒']);
+    await items[1]!.trigger('click');
+    expect(multi.emitted('mahjong')?.[0]).toEqual([
+      { type: 'addedGang', tile: tile(1, 5) },
+      'turn:1',
+    ]);
+  });
+
+  it('claim：按 server options 渲染 胡/杠/碰/过；点击 emit claim/pass 带 windowId；隐藏出牌按钮', async () => {
+    const claims: MahjongClaimOption[] = [
+      { claim: 'hu', tile: tile(0, 5), fan: 1 },
+      { claim: 'gang', tile: tile(0, 5) },
+      { claim: 'peng', tile: tile(0, 5) },
+      { claim: 'pass' },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          claimsForMe: claims,
+        }),
+      }),
+    });
+    expect(w.find('.mj-play').exists()).toBe(false);
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
+    const tray = w.find('.mj-tray');
+    expect(tray.exists()).toBe(true);
+    expect(tray.attributes('style')).toContain(`left: ${layout.prompt.left}px`);
+    expect(tray.attributes('style')).toContain(`top: ${layout.prompt.top}px`);
+    expect(tray.attributes('style')).toContain(`width: ${layout.prompt.width}px`);
+    expect(tray.attributes('style')).toContain(`height: ${layout.prompt.height}px`);
+    expect(w.find('.mj-tray__caption').text()).toBe('甲 打出 万5 · 请响应');
+    expect(trayTexts(w)).toEqual(['胡', '杠', '碰', '过']);
+    await w.findAll('.mj-tray__btn')[2]!.trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'claim', claim: 'peng' },
+      'claim:1',
+    ]);
+    await w.findAll('.mj-tray__btn')[3]!.trigger('click');
+    expect(w.emitted('mahjong')?.[1]).toEqual([
+      { type: 'claim', claim: 'pass' },
+      'claim:1',
+    ]);
+  });
+
+  it('claim 强制胡（options 只有 hu）：不渲染过', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          claimsForMe: [{ claim: 'hu', tile: tile(0, 5) }],
+        }),
+      }),
+    });
+    expect(trayTexts(w)).toEqual(['胡']);
+    expect(w.findAll('button').some((b) => b.text() === '过')).toBe(false);
+  });
+
+  it('claim 来源牌点击 toggle 过滤选项（点旧牌无效）', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 0,
+          activeSeats: [0],
+          windowId: 'claim:0',
+          discards: [[tile(0, 5), tile(0, 3), tile(0, 5)], [], [], []],
+          melds: [[], [PENG_5], [], []],
+          claimsForMe: [
+            { claim: 'peng', tile: tile(0, 5) },
+            { claim: 'pass' },
+          ],
+        }),
+      }),
+    });
+    expect(trayTexts(w)).toEqual(['碰', '过']);
+    const tiles = w.findAll('.mj-river--my .mj-tile');
+    await tiles[0]!.trigger('click'); // 旧牌
+    expect(trayTexts(w)).toEqual(['碰', '过']);
+    await tiles[1]!.trigger('click'); // 来源
+    expect(trayTexts(w)).toEqual(['碰']);
+    await tiles[1]!.trigger('click');
+    expect(trayTexts(w)).toEqual(['碰', '过']);
+  });
+
+  it('rob 生产形态（state=claim + windowId=rob:N）：抢杠文案 + 来源副露高亮 + 无出牌/无过', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'rob:1',
+          discards: [[tile(0, 5)], [], [tile(0, 3)], []],
+          melds: [[], [PENG_5], [], []],
+          claimsForMe: [{ claim: 'hu', tile: tile(0, 5) }],
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray').classes()).toContain('mj-tray--rob');
+    expect(w.find('.mj-tray__caption').text()).toBe('抢杠胡 · 来自 甲 的杠牌');
+    expect(trayTexts(w)).toEqual(['胡']);
+    expect(w.find('.mj-play').exists()).toBe(false);
+    const meld = w.find('[data-meld-layer="right"]').findComponent(MahjongMeld);
+    expect(meld.props('highlight')).toBe(true);
+    for (const river of w.findAllComponents(MahjongRiver)) {
+      expect(river.props('interactive')).toBe(false);
+    }
+  });
+
+  it('exchange 选择：选 3 张同花后可确认，emit exchange（带 windowId）', async () => {
+    const hand = [
+      tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5),
+      tile(1, 1), tile(1, 2), tile(1, 3), tile(1, 4),
+      tile(2, 1), tile(2, 2), tile(2, 3), tile(2, 4),
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'exchange',
+          activeSeats: [0],
+          windowId: 'exchange',
+          hand,
+          cardCounts: [13, 13, 13, 13],
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray').classes()).toContain('mj-tray--exchange');
+    expect(w.find('.mj-play').exists()).toBe(false);
+    const tiles = handAll(w);
+    for (const label of ['万1', '万2', '万3']) {
+      const t = tiles.find((x) => x.attributes('aria-label') === label)!;
+      await t.trigger('click');
+    }
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    expect(w.find('.mj-tray__confirm').text()).toContain('已选 3/3');
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      {
+        type: 'exchange',
+        tiles: [tile(0, 1), tile(0, 2), tile(0, 3)],
+      },
+      'exchange',
+    ]);
+  });
+
+  it('exchange 等待：我已交（activeSeats 不含我）显示只读等待带 + 手牌锁定', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'exchange',
+          activeSeats: [1, 2, 3],
+          windowId: 'exchange',
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray').classes()).toContain('mj-tray--exchangeWait');
+    expect(w.find('.mj-tray__wait').text()).toBe('已提交，等待其他玩家… (已交 1/4)');
+    expect(w.findAll('.mj-tray__btn')).toHaveLength(0);
+    expect(w.find('.mj-play').exists()).toBe(false);
+    await handAll(w)[0]!.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(0);
+  });
+
+  it('lack 选择：首帧即呈现定缺 + exchangeResult 摘要；无字段省略摘要；点击 emit lack', async () => {
+    const exchangeResult = {
+      direction: 'clockwise' as const,
+      myPick: [tile(0, 1), tile(0, 2), tile(0, 3)],
+    };
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'lack',
+          activeSeats: [0],
+          windowId: 'lack',
+          lackSuits: [null, null, null, null],
+          exchangeResult,
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray').classes()).toContain('mj-tray--lack');
+    expect(w.find('.mj-tray__summary').text()).toContain('换给下家 · 我的 3 张换出牌');
+    expect(w.find('.mj-tray__summary').findAll('.mj-tile')).toHaveLength(3);
+    expect(w.findAll('.mj-tray__lack-btn')).toHaveLength(3);
+    await w.findAll('.mj-tray__lack-btn')[1]!.trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([{ type: 'lack', suit: 1 }, 'lack']);
+
+    const noSummary = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'lack',
+          activeSeats: [0],
+          windowId: 'lack',
+          lackSuits: [null, null, null, null],
+        }),
+      }),
+    });
+    expect(noSummary.find('.mj-tray__summary').exists()).toBe(false);
+    expect(noSummary.findAll('.mj-tray__lack-btn')).toHaveLength(3);
+  });
+
+  it('lack 等待：已提交显示摘要 + 未定 n/4，手牌锁定无按钮', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'lack',
+          activeSeats: [1],
+          windowId: 'lack',
+          lackSuits: [0, null, null, null],
+          exchangeResult: { direction: 'opposite', myPick: [tile(2, 1), tile(2, 2), tile(2, 3)] },
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray').classes()).toContain('mj-tray--lackWait');
+    expect(w.find('.mj-tray__summary').text()).toContain('换给对家');
+    expect(w.find('.mj-tray__wait').text()).toBe('等待其他玩家定缺 (未定 1/4)');
+    expect(w.findAll('.mj-tray__lack-btn')).toHaveLength(0);
+    await handAll(w)[0]!.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+  });
+
+  it('等待态真值表：play 等待他人 / claim 非我 active / 托管均不渲染决策带与出牌按钮', () => {
+    const waitingPlay = mount(MahjongBoard, {
+      props: props({
+        view: view({ state: 'play', currentPlayer: 1, activeSeats: [1] }),
+      }),
+    });
+    expect(waitingPlay.find('.mj-tray').exists()).toBe(false);
+    expect(waitingPlay.find('.mj-play').exists()).toBe(false);
+
+    const waitingClaim = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [2],
+          windowId: 'claim:1',
+          claimsForMe: [],
+        }),
+      }),
+    });
+    expect(waitingClaim.find('.mj-tray').exists()).toBe(false);
+    expect(waitingClaim.find('.mj-play').exists()).toBe(false);
+
+    const trustee = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'play',
+          currentPlayer: 0,
+          activeSeats: [0],
+          trustees: [true, false, false, false],
+        }),
+      }),
+    });
+    expect(trustee.find('.mj-tray').exists()).toBe(false);
+    expect(trustee.find('.mj-play').exists()).toBe(false);
+    expect(trustee.find('.mj__trustee-mask').exists()).toBe(true);
+
+    // 托管 + exchange 选择：决策带与托管互斥
+    const trusteeEx = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'exchange',
+          activeSeats: [0],
+          windowId: 'exchange',
+          trustees: [true, false, false, false],
+        }),
+      }),
+    });
+    expect(trusteeEx.find('.mj-tray').exists()).toBe(false);
+    expect(trusteeEx.find('.mj__trustee-mask').exists()).toBe(true);
+  });
+
+  it('源码闸：Board 不再引用 MahjongActionBar/.mj-action-bar', () => {
+    expect(boardCode).not.toContain('MahjongActionBar');
+    expect(boardCode).not.toContain('mj-action-bar');
   });
 });

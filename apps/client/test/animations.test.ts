@@ -450,7 +450,7 @@ describe('Task 10：麻将动效 + 无限闸', () => {
     expect(has('MahjongHandBacks.vue', 'anim-deal-in-side'), 'HandBacks 必须用 side').toBe(true);
     expect(has('MahjongRiver.vue', 'anim-discard-land'), 'River 最新弃牌必须落桌').toBe(true);
     expect(has('MahjongHub.vue', 'anim-mj-urgent'), 'Hub 紧迫钟必须有限脉动').toBe(true);
-    expect(has('MahjongActionBar.vue', 'anim-claim-pulse'), 'ActionBar claim 必须呼吸').toBe(true);
+    expect(has('MahjongDecisionTray.vue', 'anim-claim-pulse'), 'DecisionTray claim 必须呼吸').toBe(true);
   });
 
   /**

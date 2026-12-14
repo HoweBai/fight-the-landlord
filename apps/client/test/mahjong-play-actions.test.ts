@@ -1,0 +1,166 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { mount } from '@vue/test-utils';
+import type { MahjongClaimOption, Tile } from '@fight-the-landlord/protocol';
+import MahjongPlayActions from '../src/components/table/mahjong/MahjongPlayActions.vue';
+import { stripComments } from './helpers/source-scan';
+
+const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
+
+const style = {
+  position: 'absolute' as const,
+  left: '1226px',
+  top: '658px',
+  width: '96px',
+  height: '64px',
+};
+const slot1 = { ...style, top: '586px' };
+const slot2 = { ...style, top: '514px' };
+
+const base = {
+  u: 1,
+  discardStyle: style,
+  slot1Style: slot1,
+  slot2Style: slot2,
+  busy: false,
+  selectedCount: 0,
+  huOption: null as MahjongClaimOption | null,
+  gangOptions: [] as MahjongClaimOption[],
+};
+type Props = typeof base;
+
+function mountPlay(over: Partial<Props> = {}) {
+  return mount(MahjongPlayActions, { props: { ...base, ...over } });
+}
+
+const src = readFileSync('src/components/table/mahjong/MahjongPlayActions.vue', 'utf8');
+const code = stripComments(src);
+const css = [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join('\n');
+
+describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', () => {
+  it('出牌按钮始终渲染（无需胡杠选项）；未选/多选 disabled；选中 1 张可点 emit discard', async () => {
+    const w = mountPlay({ selectedCount: 0 });
+    const discard = w.find('.mj-play__discard');
+    expect(discard.exists()).toBe(true);
+    expect(discard.text()).toBe('出牌');
+    expect(discard.attributes('style')).toContain('left: 1226px');
+    expect(discard.attributes('style')).toContain('top: 658px');
+    expect(discard.attributes('disabled')).toBeDefined();
+    await discard.trigger('click');
+    expect(w.emitted('discard')).toBeUndefined();
+
+    const multi = mountPlay({ selectedCount: 2 });
+    expect(multi.find('.mj-play__discard').attributes('disabled')).toBeDefined();
+
+    const ok = mountPlay({ selectedCount: 1 });
+    expect(ok.find('.mj-play__discard').attributes('disabled')).toBeUndefined();
+    await ok.find('.mj-play__discard').trigger('click');
+    expect(ok.emitted('discard')).toHaveLength(1);
+    expect(ok.find('.mj-play__slot').exists()).toBe(false);
+  });
+
+  it('busy：出牌/胡/杠全部禁用且不 emit', async () => {
+    const hu: MahjongClaimOption = { claim: 'hu', tile: t(0, 5) };
+    const gang: MahjongClaimOption = { claim: 'gang', tile: t(0, 1) };
+    const w = mountPlay({ busy: true, selectedCount: 1, huOption: hu, gangOptions: [gang] });
+    for (const btn of w.findAll('button')) {
+      expect(btn.attributes('disabled')).toBeDefined();
+    }
+    await w.find('.mj-play__discard').trigger('click');
+    await w.find('.mj-play__slot-action--hu').trigger('click');
+    await w.find('.mj-play__slot-action--gang').trigger('click');
+    expect(w.emitted('discard')).toBeUndefined();
+    expect(w.emitted('hu')).toBeUndefined();
+    expect(w.emitted('gang')).toBeUndefined();
+  });
+
+  it('胡槽：仅 huOption 存在时渲染，主按钮金样式，点击 emit hu(option)', async () => {
+    const hu: MahjongClaimOption = { claim: 'hu', tile: t(0, 5), fan: 3 };
+    const w = mountPlay({ huOption: hu, selectedCount: 1 });
+    const slot = w.find('[data-slot="hu"]');
+    expect(slot.exists()).toBe(true);
+    expect(slot.attributes('style')).toContain('top: 586px');
+    const btn = slot.find('.mj-play__slot-action--hu');
+    expect(btn.text()).toBe('胡');
+    expect(btn.classes()).toContain('mj-play__slot-action--primary');
+    await btn.trigger('click');
+    expect(w.emitted('hu')?.[0]).toEqual([hu]);
+  });
+
+  it('杠槽：单杠直接 emit gang(option)，无选择面板', async () => {
+    const gang: MahjongClaimOption = { claim: 'gang', tile: t(0, 5) };
+    const w = mountPlay({ gangOptions: [gang], selectedCount: 1 });
+    const slot = w.find('[data-slot="gang"]');
+    expect(slot.exists()).toBe(true);
+    expect(slot.attributes('style')).toContain('top: 514px');
+    expect(w.find('.mj-play__gang-picker').exists()).toBe(false);
+    const btn = slot.find('.mj-play__slot-action--gang');
+    expect(btn.text()).toBe('杠');
+    await btn.trigger('click');
+    expect(w.emitted('gang')?.[0]).toEqual([gang]);
+  });
+
+  it('多杠：点击展开牌面列表（20×30 牌面 + 牌名），点选 emit gang(opt) 并关闭；选项变化关闭', async () => {
+    const g1: MahjongClaimOption = { claim: 'gang', tile: t(0, 1) };
+    const g2: MahjongClaimOption = { claim: 'gang', tile: t(0, 5) };
+    const w = mountPlay({ gangOptions: [g1, g2], selectedCount: 1 });
+    const btn = w.find('.mj-play__slot-action--gang');
+    expect(btn.text()).toContain('杠');
+    expect(btn.text()).toContain('2');
+    await btn.trigger('click');
+    const picker = w.find('.mj-play__gang-picker');
+    expect(picker.exists()).toBe(true);
+    const items = picker.findAll('.mj-play__gang-item');
+    expect(items).toHaveLength(2);
+    expect(items[0]!.text()).toContain('1万');
+    expect(items[1]!.text()).toContain('5万');
+    expect(items[1]!.find('.mj-tile').attributes('style')).toContain('width: 20px');
+    expect(items[1]!.find('.mj-tile').attributes('style')).toContain('height: 30px');
+    await items[1]!.trigger('click');
+    expect(w.emitted('gang')?.[0]).toEqual([g2]);
+    expect(w.find('.mj-play__gang-picker').exists()).toBe(false);
+
+    await btn.trigger('click');
+    expect(w.find('.mj-play__gang-picker').exists()).toBe(true);
+    await w.setProps({ gangOptions: [{ claim: 'gang', tile: t(0, 3) }] });
+    expect(w.find('.mj-play__gang-picker').exists()).toBe(false);
+  });
+
+  it('无 pass 按钮（拒绝自摸/杠 = 直接出牌）', () => {
+    const w = mountPlay({
+      huOption: { claim: 'hu', tile: t(0, 5) },
+      gangOptions: [{ claim: 'gang', tile: t(0, 1) }],
+      selectedCount: 1,
+    });
+    expect(w.findAll('button').some((b) => b.text() === '过')).toBe(false);
+  });
+
+  it('u 缩放：缩略图与尺寸随 u（u=1.44 → 20×30 → 28.8×43.2）', () => {
+    const w = mountPlay({
+      u: 1.44,
+      gangOptions: [
+        { claim: 'gang', tile: t(0, 1) },
+        { claim: 'gang', tile: t(0, 5) },
+      ],
+      selectedCount: 1,
+    });
+    return w.find('.mj-play__slot-action--gang').trigger('click').then(() => {
+      const tile = w.find('.mj-play__gang-item .mj-tile');
+      expect(tile.attributes('style')).toContain('width: 28.8px');
+      expect(tile.attributes('style')).toContain('height: 43.2px');
+    });
+  });
+
+  it('源码闸：无计时器/裸 hex/裸 1px；z-index 4；尺寸走 --mj-u；无 infinite', () => {
+    expect(code).not.toMatch(/setTimeout|setInterval/);
+    expect(code).not.toContain('infinite');
+    for (const line of css.split('\n')) {
+      expect(/(?:^|[^\d])1px\b/.test(line), line).toBe(false);
+      expect(/#[0-9a-fA-F]{3,8}\b/.test(line), line).toBe(false);
+    }
+    expect(css).toContain('var(--mj-u');
+    expect(css).toMatch(/\.mj-play\s*\{[^}]*z-index:\s*4/);
+    expect(css).toMatch(/\.mj-play\s*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*pointer-events:\s*auto/);
+  });
+});

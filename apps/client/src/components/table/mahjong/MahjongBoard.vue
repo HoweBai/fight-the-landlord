@@ -56,7 +56,8 @@ import MahjongHub from './MahjongHub.vue';
 import MahjongTile from './MahjongTile.vue';
 import MahjongMeld from './MahjongMeld.vue';
 import MahjongHuBanner from './MahjongHuBanner.vue';
-import MahjongActionBar, { type ActionBarAction } from './MahjongActionBar.vue';
+import MahjongDecisionTray from './MahjongDecisionTray.vue';
+import MahjongPlayActions from './MahjongPlayActions.vue';
 import { haptic } from '../../../feedback/haptics';
 
 const props = defineProps<{
@@ -361,20 +362,6 @@ const hubStyle = computed(() => ({
 const trusteeMaskStyle = computed(() => ({
   bottom: `${canvasH.value - (layout.value.hand.rect.top - 8 * layout.value.u)}px`,
 }));
-const legacyActionStyle = computed(() => {
-  const p = layout.value.prompt;
-  return {
-    position: 'absolute' as const,
-    left: `${p.left}px`,
-    top: `${p.top}px`,
-    width: `${p.width}px`,
-    height: `${p.height}px`,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 4,
-  };
-});
 
 // —— 顶栏规则摘要 / 弹层 ——
 const compactRules = computed(() =>
@@ -668,26 +655,25 @@ function selfGangAction(tile: Tile): MahjongAction {
     ? { type: 'concealedGang', tile }
     : { type: 'addedGang', tile };
 }
-function submitPass(): void {
-  submit({ type: 'claim', claim: 'pass' });
-}
-function onClaimOption(opt: MahjongClaimOption): void {
+function onTrayClaim(opt: MahjongClaimOption): void {
   if (props.busy) return;
-  if (phase.value === 'play') {
-    if (opt.claim === 'hu') submit({ type: 'selfDrawHu' });
-    else if (opt.claim === 'gang' && opt.tile) submit(selfGangAction(opt.tile));
-    return;
-  }
   submit({ type: 'claim', claim: opt.claim });
 }
-function onActionBarAction(action: ActionBarAction): void {
-  switch (action.kind) {
-    case 'discard': onDiscard(); break;
-    case 'exchange': onExchange(); break;
-    case 'lack': onLack(action.suit); break;
-    case 'pass': submitPass(); break;
-    case 'claim': onClaimOption(action.option); break;
-  }
+function onTrayPass(): void {
+  if (props.busy) return;
+  submit({ type: 'claim', claim: 'pass' });
+}
+function onPlayDiscard(): void {
+  onDiscard();
+}
+function onPlayHu(opt: MahjongClaimOption): void {
+  if (props.busy) return;
+  void opt;
+  submit({ type: 'selfDrawHu' });
+}
+function onPlayGang(opt: MahjongClaimOption): void {
+  if (props.busy || !opt.tile) return;
+  submit(selfGangAction(opt.tile));
 }
 
 function nameOf(seat: number): string {
@@ -966,35 +952,70 @@ const hubPointerDir = computed<Side | null>(() =>
   phase.value === 'play' && props.view ? slotOf(props.view.currentPlayer) : null,
 );
 
-// —— 动作区（v20 过渡：Task 4 替换为 DecisionTray/PlayActions）——
-const actionMode = computed<'play' | 'claim' | 'exchange' | 'lack'>(() => {
-  if (phase.value === 'rob') return 'claim';
+// —— 决策带 / 出牌侧栏槽（v21 D10/D12/D13）——
+/** 抢杠窗口生产形态 = state='claim' + windowId='rob:N'；兼容 state='rob'。 */
+const isRob = computed(
+  () => phase.value === 'rob' || props.view?.windowId?.startsWith('rob:') === true,
+);
+const isClaimWindow = computed(() => phase.value === 'claim' || isRob.value);
+type TrayMode = 'claim' | 'rob' | 'exchange' | 'exchangeWait' | 'lack' | 'lackWait';
+const decisionMode = computed<TrayMode | null>(() => {
   if (
-    phase.value === 'play' ||
-    phase.value === 'claim' ||
-    phase.value === 'exchange' ||
-    phase.value === 'lack'
+    !props.view ||
+    !props.interactive ||
+    props.settlementArrived ||
+    props.settlementRevealed ||
+    myTrustee.value
   ) {
-    return phase.value;
+    return null;
   }
-  return 'play';
-});
-const showPass = computed(() => visibleClaims.value.some((o) => o.claim === 'pass'));
-const hasActions = computed(() => {
-  if (props.settlementArrived || props.settlementRevealed) return false;
-  if (!props.interactive || !amActive.value) return false;
-  switch (phase.value) {
-    case 'exchange':
-    case 'lack':
-    case 'play':
-      return true;
-    case 'claim':
-    case 'rob':
-      return visibleClaims.value.length > 0;
-    default:
-      return false;
+  if (isClaimWindow.value) {
+    if (!amActive.value || visibleClaims.value.length === 0) return null;
+    return isRob.value ? 'rob' : 'claim';
   }
+  if (phase.value === 'exchange') return amActive.value ? 'exchange' : 'exchangeWait';
+  if (phase.value === 'lack') return amActive.value ? 'lack' : 'lackWait';
+  return null;
 });
+const showDecisionTray = computed(() => decisionMode.value !== null);
+function tileLabelOf(t: Tile): string {
+  return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+}
+const trayCaption = computed(() => {
+  if (decisionMode.value === 'rob') {
+    return `抢杠胡 · 来自 ${nameOf(props.view?.currentPlayer ?? 0)} 的杠牌`;
+  }
+  if (decisionMode.value === 'claim') {
+    const sourceSeat = claimSrc.value.sourceSeat ?? props.view?.currentPlayer ?? 0;
+    const srcTile =
+      claimSrc.value.tile ?? visibleBySeat.value[sourceSeat]?.slice(-1)[0] ?? null;
+    const label = srcTile ? tileLabelOf(srcTile) : '';
+    return `${nameOf(sourceSeat)} 打出 ${label} · 请响应`;
+  }
+  return '';
+});
+const exchangeResultForTray = computed(() =>
+  phase.value === 'lack' ? (props.view?.exchangeResult ?? null) : null,
+);
+const exchangeSubmittedCount = computed(() => Math.max(0, 4 - activeSeats.value.length));
+const lackWaitingCount = computed(() => activeSeats.value.length);
+const playHuOption = computed(
+  () => visibleClaims.value.find((o) => o.claim === 'hu') ?? null,
+);
+const playGangOptions = computed(() =>
+  visibleClaims.value.filter((o) => o.claim === 'gang'),
+);
+const playActionsVisible = computed(
+  () =>
+    !!props.view &&
+    phase.value === 'play' &&
+    (props.view.currentPlayer ?? -1) === me.value &&
+    props.interactive &&
+    !props.settlementArrived &&
+    !props.settlementRevealed &&
+    !myTrustee.value,
+);
+
 const lackRecommendation = computed<MahjongSuit | null>(() => {
   if (phase.value !== 'lack' || !amActive.value) return null;
   if (hand.value.length < 10) return null;
@@ -1324,17 +1345,42 @@ function onMeldPopDone(key: string) {
         </template>
       </view>
 
-      <!-- v20 过渡动作区（Task 4 替换为 DecisionTray + PlayActions） -->
-      <MahjongActionBar
-        v-if="hasActions"
-        :mode="actionMode"
+      <!-- 决策带（claim/rob、exchange 选择/等待、lack 选择/等待；只盖自家河） -->
+      <MahjongDecisionTray
+        v-if="showDecisionTray"
+        :mode="decisionMode ?? 'claim'"
         :options="filteredClaims"
-        :show-pass="showPass"
-        :busy="busy || (phase === 'exchange' && !exchangeReady)"
+        :busy="busy"
+        :caption="trayCaption"
+        :selected-tiles="selectedTiles"
         :selected-count="selected.length"
+        :exchange-ready="exchangeReady"
         :recommended-suit="lackRecommendation"
-        :style="legacyActionStyle"
-        @action="onActionBarAction"
+        :exchange-result="exchangeResultForTray"
+        :submitted-count="exchangeSubmittedCount"
+        :waiting-count="lackWaitingCount"
+        :u="layout.u"
+        :style="rectStyle(layout.prompt)"
+        @claim="onTrayClaim"
+        @pass="onTrayPass"
+        @exchange="onExchange"
+        @lack="onLack"
+      />
+
+      <!-- 自家出牌回合：出牌常驻右下 + 胡/杠侧栏槽 -->
+      <MahjongPlayActions
+        v-if="playActionsVisible"
+        :u="layout.u"
+        :discard-style="rectStyle(layout.discard)"
+        :slot1-style="rectStyle(layout.playSlots.first)"
+        :slot2-style="rectStyle(layout.playSlots.second)"
+        :busy="busy"
+        :selected-count="selected.length"
+        :hu-option="playHuOption"
+        :gang-options="playGangOptions"
+        @discard="onPlayDiscard"
+        @hu="onPlayHu"
+        @gang="onPlayGang"
       />
 
       <view
