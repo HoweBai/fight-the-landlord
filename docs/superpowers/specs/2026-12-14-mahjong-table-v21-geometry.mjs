@@ -371,9 +371,9 @@ function layoutBase(W, H, state) {
   const calloutW = T.calloutW;
   const calloutH = T.calloutH;
   const callouts = {
-    top: rect(W - outer - 8 - calloutW, 132, calloutW, calloutH), // 1166..1318 × 132..220
+    top: rect(W - outer - 8 - calloutW, 132, calloutW, calloutH), // 1162..1314 × 132..220
     left: rect(outer + 4, 160, calloutW, calloutH), // 16..168 × 160..248
-    right: rect(W - outer - 8 - calloutW, 316, calloutW, calloutH), // 1166..1318 × 316..404
+    right: rect(W - outer - 8 - calloutW, 316, calloutW, calloutH), // 1162..1314 × 316..404
     self: rect(outer + 4, 468, calloutW, calloutH), // 16..168 × 468..556
   };
   const bannerAnchors = {

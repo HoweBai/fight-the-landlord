@@ -2,9 +2,9 @@
 
 ## 状态一句话
 
-**设计定稿已获用户确认并提交（spec + 135 例几何原型 + 定稿 mockup 截图）；尚未写实现计划、
-尚未改任何生产代码/协议。** 下一步从 `docs/dev-process.md` §4 的「实现计划」开始，按既定流程
-做到全量验证完成（不推送/不部署，除非用户明确要求）。
+**已按 docs/dev-process.md 完成：实现计划（已过独立对抗审查）→ TDD 小步实现 → 独立代码审查
+（Critical/Important 已修）→ 全量验证（含 H5 真构建 + 真浏览器截图）→ 推送 dev 并部署测试服
+（2026-12-14）。** 详见文末「实现结果」。
 
 ## 用户已确认的最终摆法
 
@@ -119,3 +119,20 @@
 决策带只盖自家河；play 出牌常驻右下 + 胡/杠侧栏槽；换三张结果用随附协议 exchangeResult，
 在 lack 决策带顶部摘要展示（无阻塞/无计时器）；过水提示本片不做。
 ```
+
+
+## 实现结果（2026-12-14）
+
+- **提交范围**（dev，b3b1505b 之后）：
+  - 计划/审查修订 `ed2915d9`；协议随附片 `22ffd7dc`；v21 几何 `9313de6c`；
+    组件与 Board 接线 `69b49eab`；DecisionTray/PlayActions `e09cd34d`；
+    SeatCallout `f23c4dff`；token/缩放/动画闸 `c14f6a20`；
+    真浏览器修复 `bfb4a9d4`；代码审查修复见后续 commit。
+- **全量验证**：`apps/client test` 146 files / 2053 tests 绿 + `vue-tsc` 绿；
+  protocol 388、shared 569、game-service 306、conformance 纯函数单测 58 + lint 绿；
+  `build:h5` DONE；真浏览器 12 张截图（`.superpowers/mahjong-v21/live-shots/`）broken=0、
+  控制台 0 错误、trayOverflow=0、calloutOverflow=[]、DOM rect 与 layout 对齐（含 2400×1080
+  scale 1.44）。
+- **已知边界**：conformance `slice-36-mahjong` 真栈因本机无 Docker 未跑（纯函数断言与 lint 绿）；
+  临时 preview 文件已删除；`.superpowers/mahjong-v21/live-shots/` 为 gitignored 过程证据；
+  过水提示另立协议片未做；超宽/高屏侧区贴安全区列 P1 未做。

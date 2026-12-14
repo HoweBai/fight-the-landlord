@@ -792,3 +792,20 @@
   变为纵向总高（与侧家 lane 同轴）；v2/v15 的「自己 contentW 为横向宽度」不再成立。
 - **自家河只随听牌带上移**（+45 带 ⇒ ownRiver.top 500→451）；碰杠不再推高牌河（与 v15/v19 不同）。
 - **已知边界登记**：u<≈0.377 极小画布「听 N 张」标签（固定 12px）可蹭自家河角 ≤2px；现实机型不触发。
+
+
+## 麻将牌桌 v21 布局重构片（2026-12-14）
+
+- **callout 槽 x 以原型代码为准 1162..1314**：spec §2 D11 / §3.1 原写 1166..1318 与原型代码
+  差 4px；已同步修正 spec 与原型注释（不改变布局 checks/截图）。
+- **D9 等待态决策带例外**：exchange/lack 已提交等待渲染只读等待带（D12/D13/§3.4/handoff 要求）；
+  play 等待他人 / claim 非我 active / 托管不渲染；spec §8 已加补充裁决。
+- **exchangeResult 防泄漏**：不加入 conformance 全局 `LEAK_KEYS`（本人 lack 视图合法携带），
+  改为 `exchangeResultIsolationViolations` 四座隔离纯函数 + driver 捕获 lack 视图/提交牌 +
+  slice-36 断言；robot view 由 `buildRobotInput` 剥离；record/settlement 断言无该字段。
+- **lack 决策带紧凑布局**：带 exchangeResult 时摘要缩略图 16×24 与定缺标题同处 28px header 行，
+  满足 560×122（真浏览器 trayOverflow=0）；SeatCallout 收紧 main 26px/chip 牌面 14×21 以容 88px 槽。
+- **drawnSlot 来源**：优先使用 play 当前行动者本人视图 `lastDrawTile`（覆盖杠后补牌手牌数减少），
+  回退到 13→14 长度+1 启发式；直接挂载 14 张快照无标记保持 drawnSlot=false。
+- **真栈 conformance 未跑**：本机无 `docker`（command not found），`slice-36-mahjong` 真栈未执行；
+  conformance 纯函数单测 58 与 lint 绿；已登记。

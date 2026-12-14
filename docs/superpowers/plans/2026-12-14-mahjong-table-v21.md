@@ -1,6 +1,6 @@
 # 麻将牌桌 v21 布局重构 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 把川麻红金牌桌从 v20 布局整体重构为已获用户确认的 v21 四家扇区布局：统一 124×48 座位牌 + 贴角浮标、固定牌河环（10×2 / 4×5，19+N）、同向副露、听牌固定带、只盖自家河的决策带、出牌常驻右下 + 胡/杠侧栏槽、单一 SeatCallout，并随附 `exchangeResult` 协议小片与紧凑规则摘要。
 
@@ -111,19 +111,19 @@
 - `tools/conformance/src/lib/assert.ts`: 新增并导出
   `assertNoForeignExchangeResult(view: { seat?: unknown; exchangeResult?: unknown }, where: string): void`——若 `view.exchangeResult` 存在，要求 `view.seat` 明确（仅本人视图可带）；对非本人断言由切片按座对比。`slice-36-mahjong.ts` 在换三张完成后对 4 座视图断言：本人 `exchangeResult.direction` 存在于三值、`myPick` 等于本人提交的 3 张（集合相等）、非本人视图无 `exchangeResult` key。
 
-- [ ] **Step 1: 写失败测试（协议/共享/视图/紧凑摘要）**
+- [x] **Step 1: 写失败测试（协议/共享/视图/紧凑摘要）**
   - `session.test.ts`：`startExchange` 后 `session.exchangeResult = { direction, picks }` 且 picks 等于各座提交；`cloneSession`（经一次后续 `lack` 动作）深拷 picks/tiles，原 session 不受影响；旧 session 无 `exchangeResult` 字段时经 `applyMahjongAction` 正常推进且不凭空长出旧值。
   - `actions.test.ts`：4 座提交 exchange 的最后一步触发 `startExchange` 写入快照；超时自动换牌路径（`autoExchangePick` 驱动的超时推进函数，现有测试夹具）同样写入 `exchangeResult`；`exchangeThreeEnabled=false` 时无 `exchangeResult`。
   - `types.ts`/`validate` 测试（放 `mahjong.test.ts`）：`exchangeResult` 合法通过；`direction: 'random'` / 缺 `direction` / `myPick` 长度 2 或 4 / 不同花色 / 非法牌面 均抛 `ProtocolError`；缺省字段通过。
   - `game-service` 测试：`buildMahjongView` 在 `state='lack'` 时座 s 只得到自己的 `myPick`（对象引用不等于 session 内 picks），其余 3 座不串、四座方向一致；`state='play'` 后无 `exchangeResult`；旧会话缺字段无 key；`buildMahjongRecord`、`runtime.buildRobotInput().features`、`runtime.buildRobotInput().view` 均无 `exchangeResult`/`myPick`。
   - `rule-summary.test.ts`：默认成都紧凑串精确等于上值；`selfDrawMode` 四值与 `directGangMode` 两值分支；`exchangeThreeEnabled=false` 含 `不换三张`；`scoringPolicy='additive'` 含 `加法番表`；无 `\n`；有/无 rules 参数均可调用且 deterministic。
   - `tools/conformance/test/assert-exchange-result.test.ts`：正样本（4 座 lack 视图各自 myPick 等于提交 picks、方向一致）违例空；负样本（缺字段、direction random、myPick 不等于提交、非 lack、泄漏 `"exchangePick"`/`"picks"`、重复座位）各自产生非空违例。
-- [ ] **Step 2: 跑红**：`pnpm -C packages/protocol test -- mahjong/rule-summary mahjong/mahjong.test`、`pnpm -C packages/shared test -- src/mahjong/session.test.ts src/mahjong/actions.test.ts`、`pnpm -C packages/game-service test -- test/mahjong-exchange-result.test.ts`、`pnpm -C tools/conformance test`（预期新断言失败/类型缺失）。
-- [ ] **Step 3: 最小实现**：按 Interfaces 依次改 types → validate → session → actions → view → runtime(view 剥离) → rule-summary → conformance assert/driver/slice。
-- [ ] **Step 4: 跑绿（先重建 dist）**：
+- [x] **Step 2: 跑红**：`pnpm -C packages/protocol test -- mahjong/rule-summary mahjong/mahjong.test`、`pnpm -C packages/shared test -- src/mahjong/session.test.ts src/mahjong/actions.test.ts`、`pnpm -C packages/game-service test -- test/mahjong-exchange-result.test.ts`、`pnpm -C tools/conformance test`（预期新断言失败/类型缺失）。
+- [x] **Step 3: 最小实现**：按 Interfaces 依次改 types → validate → session → actions → view → runtime(view 剥离) → rule-summary → conformance assert/driver/slice。
+- [x] **Step 4: 跑绿（先重建 dist）**：
   `pnpm -C packages/protocol build && pnpm -C packages/shared build`
   然后 `pnpm -C packages/protocol test`、`pnpm -C packages/shared test`、`pnpm -C packages/game-service test -- test/mahjong-exchange-result.test.ts`、`pnpm -C tools/conformance test`、`pnpm -C tools/conformance lint` 全绿。
-- [ ] **Step 5: Commit**：`feat(mahjong): exchangeResult 协议随附片 + 紧凑规则摘要`（带 attribution）。
+- [x] **Step 5: Commit**：`feat(mahjong): exchangeResult 协议随附片 + 紧凑规则摘要`（带 attribution）。
 
 ---
 
@@ -202,17 +202,17 @@
   - 缩放：`u = min(W/1334, H/750)`（W/H 非法回退 1334×750）；所有输出 rect 用 `round2(ox + x*u)` 等；所有 tileW/tileH/gap/pitch/overlap/groupGap/drawnGap/lift/hub.cx/cy/r/bannerAnchors 同法变换。**base 里算 checks，缩放后再对实际 W/H 做一次 rect 越界检查**（同 v3 约定）。
 - `mahjong-claims.ts` `riverWindow(rawCount, visibleCap = 20)`：`visible=min(raw,cap)`；`overflow=raw-visible`；`windowCount = overflow>0 ? max(0, min(19, cap-1)) : visible`；其余字段同旧。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
   - `mahjong-layout-v21.test.ts`：从原型内嵌同一组 `CANVASES`（9 档：1334×750、1500×750、1623×750、1778×750、1334×833、1334×1000、1334×1334、2400×1080、2668×1500）与 15 个 `states`（normal/early/mid/top29/noDrawn/afterPeng/selfFourGang/fourMeldsNoDrawn/gangHeavy/overlayWorst/raw20/raw21/revealedSide/oneSideRevealed/revealedGang），断言 `checks === []`（135 例）。
   - 锚点（base 1334×750）：normal 手牌 `189.1..1144.9`；overlayWorst 14 张含摸牌 `147.2..1186.8`；mid 手牌 `332.4..1150.9` + 自副露 `183.1,666 135.4×72`；afterPeng `374.3..1109.1`；fourMeldsNoDrawn 手牌 `1008.5..1080.1`；selfFourGang 手牌 `966.6..1122.0` + 副露 `212.0..` 宽 `740.6`；gangHeavy topGroup `388.2..945.8`；raw20 四河 `windowCount=20,badgeCount=0,badgeRect=null`；raw21 四河 `19+2` + badgeRect 为第 20 格；prompt `{387,454,560,122}`；discard `{1226,658,96,64}`；playSlots `{1226,586,96,64}` / `{1226,514,96,64}`；四座位牌 124×48；四 callout 152×88；角标 36×18（缺右上 y = plate.top-6、状态右下 y = plate.top+height+4-18）。
   - 听牌带：tingCount 0 ⇒ rect 0×0、`bandTop=580`、`bandBottom=625` 恒定；1/6/9 张宽 30/190/286、x=667−w/2、y=580；>9 钳 9。
   - 缩放（高 5）：2400×1080 下 `u=1.44`、`offsetX=239.52`、`offsetY=0`；`2668×1500` 下 `u=2`、offset 0。**遍历式缩放断言**：以 `base = layout(1334,750,state)` 为基准，对 2400×1080 的每个嵌套输出断言 `scaledRect === {left: r2(ox+base.left*u), top: r2(oy+base.top*u), width: r2(base.width*u), height: r2(base.height*u)}`，覆盖 `rects.*`、`rivers.{top,own,left,right}` 的 `rect/badgeRect` 与 `tileW/tileH/gap`、`backs.{top,left,right}` 的 `rect/tileW/tileH/gap/pitch`、`melds.{self,top,left,right}` 的 `rect/tileW/tileH/overlap/groupGap`、`hand.rect/tileW/tileH/gap/drawnGap/meldGap/lift`、`ting.rect/band/tileW/tileH/bandTop/bandBottom`、`seatPlates.*`、`cornerBadges.*`、`prompt`、`discard`、`playSlots.*`、`callouts.*`、`bannerAnchors.*`、`hub` 的 rect/cx/cy/r；抽查 `rivers.own.rect.left`、`rivers.own.badgeRect`、`hand.rect.top`、`backs.left.pitch`、`melds.self.tileW`、`ting.rect.y`、`prompt` 缩放后仍只盖自家河。用 base 输出推导期望值而非手抄舍入常量（自副露宽精确 `72*75/113`）。
   - 防御：非法 W/H 回退 base；负弃牌归零；meldSizes 超 4 组截断、3/4 归一；不修改入参对象；`handCount` 显式有限数归一：0/-3→1、NaN/undefined→fallback、3.9→3、最小 1。
   - `mahjong-claims.test.ts`: `riverWindow(20) => visible20 overflow0 windowCount20 badgeCount0 latest19`；`riverWindow(21) => visible20 overflow1 windowStart2 windowCount19 badgeCount2 latest18`；`riverWindow(29) => visible20 overflow9 windowStart10 windowCount19 badgeCount10 latest18`；`riverWindow(25, 12) => visible12 overflow13 windowStart14 windowCount11 badgeCount14 latest10`（旧用例口径同步）。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-claims`。
-- [ ] **Step 3: 实现 `mahjong-layout-v21.ts` 与 `riverWindow` 修改**（逐行移植原型 + 全嵌套缩放）。
-- [ ] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`（暂时无引用方，只用 tsc 验类型）。
-- [ ] **Step 5: Commit**：`feat(mahjong): v21 几何纯函数 + 牌河 19+N 窗口`。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-layout-v21 mahjong-claims`。
+- [x] **Step 3: 实现 `mahjong-layout-v21.ts` 与 `riverWindow` 修改**（逐行移植原型 + 全嵌套缩放）。
+- [x] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`（暂时无引用方，只用 tsc 验类型）。
+- [x] **Step 5: Commit**：`feat(mahjong): v21 几何纯函数 + 牌河 19+N 窗口`。
 
 ---
 
@@ -272,7 +272,7 @@
   - **Board 源码闸/样式**：z-index 分层写入对应 class：`.mj__felt` z0；河槽/副露槽 z1；座位牌/听牌带 z2；角标 z3；决策带/侧栏槽 z4；callout/选中手牌 z5；托管遮罩 z6；弹层 z10。决策带与托管互斥（`showDecisionTray && !myTrustee` 的测试）。
   - 规则弹层：`.mj__rules` 点击 compact 摘要打开，点击遮罩关闭；源码用 `buildMahjongRuleSummary(view.mahjongRules, variant)`；无计时器。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
   - 新/改 `mahjong-river.test.ts`：只渲染窗口弃牌/`+N`/latest/claimSource；不渲染 melds/revealed；点击 emissions；窗口切片；固定 cols/rows 样式；源码闸确认无 `meldAxis`/`revealed`（prop 删除）。
   - 新 `mahjong-seat-chip.test.ts`：统一 plate props 渲染昵称/分数/头像 38；无变体类差异/无角标节点；昵称样式含 ellipsis/nowrap/overflow hidden 且 `min-width:0`；分数千分位完整（`1,234,567`、`—`）；源码无 `dim`/裸 hex/裸 1px；字号 15/600 与 12（可 `calc`）。
   - 新 `mahjong-hub.test.ts`：结构为倒计时胶囊 + 牌墙数字 34/800 + 牌墙余牌 11 + 状态 14（≤6 字省略）；无四扇形/方孔/旧徽标槽；指针仅 `pointerDir` 传入时渲染且方向定位 class；seconds<=5 变红、>5 不变；status 超 6 字截断；endedText 优先；flashKey animationend 行为保留；无 infinite（除白名单），源码无裸 1px。
@@ -292,10 +292,10 @@
     - **drawnSlot 两种形态（高 15）**：13→14 过渡时 `displayTiles` 含 drawn 包裹、`loads.self.drawnSlot=true`、layout 含 10u 摸牌缝；直接挂载 14 张快照（无 drawnType 推断）时 `drawnSlot=false`、无包裹、手牌仍按 14 张居中——两者都写测试。
     - **statusText 文案（低 16）**：play 我 active：`lackBlockedHint` ⇒ `先打完${mustDiscardName}`（优先）；`selected.length===1` ⇒ `再点一次出牌`；缺门 active 无拦截提示 ⇒ `先打完${mustDiscardName}`（旧「先打缺门万」文案同步更新测试）；默认 `请出牌`。等待态 `等待出牌/等待换三张/等待定缺/等待响应` 等沿用；Hub 统一 6 字截断。
     - **CSS 缩放与 Hub 模型测试（高 7）**：源码闸断言 SeatChip/DecisionTray/PlayActions/Callout/River 等使用 `var(--mj-u` 缩放设计尺寸，而 MahjongHub.vue 样式**不含** `var(--mj-u`（固定设计 px，仅根由 Board scale）；非 base 画布（如 canvas 2400×1080 直接挂载 Board）断言 hand/cornerBadges 位置与 hubStyle transform scale(1.44)。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-board mahjong-river mahjong-seat-chip mahjong-hub mahjong-hand-backs mahjong-tile-meld`。
-- [ ] **Step 3: 实现组件 + Board 接线**（暂保留 Task 4 之前的动作区接线方式，若编译冲突可先最小替换为过渡模板，但必须在 Task 4 删除旧组件）。
-- [ ] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`。
-- [ ] **Step 5: Commit**：`feat(mahjong): v21 几何接线与四家扇区组件（River/SeatChip/Hub/Board）`。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-board mahjong-river mahjong-seat-chip mahjong-hub mahjong-hand-backs mahjong-tile-meld`。
+- [x] **Step 3: 实现组件 + Board 接线**（暂保留 Task 4 之前的动作区接线方式，若编译冲突可先最小替换为过渡模板，但必须在 Task 4 删除旧组件）。
+- [x] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`。
+- [x] **Step 5: Commit**：`feat(mahjong): v21 几何接线与四家扇区组件（River/SeatChip/Hub/Board）`。
 
 ---
 
@@ -389,11 +389,11 @@
     - lack 我 active：缺牌摘要仅当 `view.exchangeResult` 存在（含方向标签和 3 张牌）、无字段省略；进入 lack 第一帧即呈现（不需等待/计时器）；点击圆钮 emit lack；我已交（lackWait）：等待文案 `未定 n/4`；重连/挂载在 lack 直接渲染（fixture mount at lack + exchangeResult）；
     - 等待他人 play / claim 非 active / `myTrustee`：无 DecisionTray、无 PlayActions；托管遮罩存在；z-index 互斥断言；
     - 旧 ActionBar 引用删除源码闸（Board 不含 `MahjongActionBar`/`.mj-action-bar`）。
-- [ ] **Step 1: 写失败测试**（上述四个测试文件，先红）。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-exchange mahjong-decision-tray mahjong-play-actions mahjong-board`。
-- [ ] **Step 3: 实现 DecisionTray/PlayActions/mahjong-exchange + Board 接线；删除 ActionBar 及旧测试；同步 animations/skin 闸。**
-- [ ] **Step 4: 跑绿（先重建 protocol/shared dist）**：`pnpm -C packages/protocol build && pnpm -C packages/shared build && pnpm -C apps/client test -- mahjong-exchange mahjong-decision-tray mahjong-play-actions mahjong-board animations mahjong-skin && pnpm -C apps/client run lint`。
-- [ ] **Step 5: Commit**：`feat(mahjong): v21 决策带/出牌侧栏槽操作区（DecisionTray + PlayActions）`。
+- [x] **Step 1: 写失败测试**（上述四个测试文件，先红）。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-exchange mahjong-decision-tray mahjong-play-actions mahjong-board`。
+- [x] **Step 3: 实现 DecisionTray/PlayActions/mahjong-exchange + Board 接线；删除 ActionBar 及旧测试；同步 animations/skin 闸。**
+- [x] **Step 4: 跑绿（先重建 protocol/shared dist）**：`pnpm -C packages/protocol build && pnpm -C packages/shared build && pnpm -C apps/client test -- mahjong-exchange mahjong-decision-tray mahjong-play-actions mahjong-board animations mahjong-skin && pnpm -C apps/client run lint`。
+- [x] **Step 5: Commit**：`feat(mahjong): v21 决策带/出牌侧栏槽操作区（DecisionTray + PlayActions）`。
 
 ---
 
@@ -429,7 +429,7 @@
   - `bannerAnchors` 布局字段仍存在（向后兼容/测试），但不再用 `translate(-100%)`：callout 槽定位于 rect；可移除 `bannerAnchors` 使用。
   - 事件文案：碰/杠/刮风/下雨/胡/自摸；胡 pill `番`；胡牌常驻 chip（血流同座多条逐张；≤3 + `+N`）。
   - xlch 已胡者亮牌仍显示在手牌位（Task 3 已实现）。
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
   - `mahjong-seat-callout.test.ts`：props.active 渲染 main/sub；无 active 无 chips 空；chips 按 huInfos 取最多 3 条 + `+N`（4/5 条）；chip 含 16×24 牌面与 `胡 万5` 文本；`anim-callout-pop` + `animationend`（前缀匹配）emit done；无计时器/infinite/裸 hex/1px。
   - `mahjong-board.test.ts` 段：
     - 新胡事件：FIFO 两条依次显示，第二条需等第一条 done；四槽锚点 rect 分别 = layout.callouts.{top,left,right,self}；挂载已有 huInfos 只 seed 不显示事件（但常驻胡牌 chip 显示）；
@@ -437,10 +437,10 @@
     - 胡牌张 chip：血流同座多条 huInfos 全部作为 chip（≤3 + +N）；按 seat 过滤，不串座；
     - reduced-motion：当前事件无 animationend 时下一版 view 出队，同版本重复不出队；settlementRevealed 清空队列；
     - 不再渲染 `MahjongHuBanner` 组件（源码/导入断言），不双播（同一事件只一条 callout）；`.anim-hu-banner`/`ftl-hu-banner` 已从 animations.scss 删除。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-seat-callout mahjong-board animations mahjong-skin`。
-- [ ] **Step 3: 实现组件 + Board 队列接线；删除 HuBanner；同步 animations.scss 与 animations/skin 测试。**
-- [ ] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`。
-- [ ] **Step 5: Commit**：`feat(mahjong): v21 SeatCallout（合并胡 banner 与座位事件 + 胡牌张 chip）`。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- mahjong-seat-callout mahjong-board animations mahjong-skin`。
+- [x] **Step 3: 实现组件 + Board 队列接线；删除 HuBanner；同步 animations.scss 与 animations/skin 测试。**
+- [x] **Step 4: 跑绿**：上述测试 + `pnpm -C apps/client run lint`。
+- [x] **Step 5: Commit**：`feat(mahjong): v21 SeatCallout（合并胡 banner 与座位事件 + 胡牌张 chip）`。
 
 ---
 
@@ -478,11 +478,11 @@ $ftl-color-mj-badge-muted-text: #dddddd;
 - `animations.test.ts` 更新（Task4/5 已同步硬引用；本任务补新类断言）：`.anim-callout-pop` 与 `.anim-decision-in` 必须是独立规则（不得分组，`parseAnimRules` 只捕获最后选择器）、一次性/backwards/无 infinite/起始可见（无 opacity:0）、进 reduced-motion 整组清单；麻将组件唯一 infinite 仍是 `.anim-claim-pulse`（DecisionTray 引用）。
 - `mahjong-skin.test.ts`：required list = Board/River/Meld/Tile/Hub/SeatChip/HandBacks/DecisionTray/PlayActions/SeatCallout（≥10）；扫描同一目录；新 token 断言。
 - `ui-tokens.test.ts`：追加 `uni.scss` 含 `$ftl-color-mj-suit-wan/tong/tiao` 定义（若该文件已有 mj 相关检查）；确保无裸 hex/裸 1px 仍绿。
-- [ ] **Step 1: 写/改测试**（先红）。
-- [ ] **Step 2: 跑红**：`pnpm -C apps/client test -- animations mahjong-skin ui-tokens`。
-- [ ] **Step 3: 实现 tokens/animations/测试更新**（组件中引用新 token/动画类已在 Task 3-5 写入；本任务补齐缺失并修闸）。
-- [ ] **Step 4: 跑绿**：上述测试全绿。
-- [ ] **Step 5: Commit**：`style(mahjong): v21 花色/徽标 token + callout/decision 动画与源码闸`。
+- [x] **Step 1: 写/改测试**（先红）。
+- [x] **Step 2: 跑红**：`pnpm -C apps/client test -- animations mahjong-skin ui-tokens`。
+- [x] **Step 3: 实现 tokens/animations/测试更新**（组件中引用新 token/动画类已在 Task 3-5 写入；本任务补齐缺失并修闸）。
+- [x] **Step 4: 跑绿**：上述测试全绿。
+- [x] **Step 5: Commit**：`style(mahjong): v21 花色/徽标 token + callout/decision 动画与源码闸`。
 
 ---
 
@@ -536,3 +536,44 @@ $ftl-color-mj-badge-muted-text: #dddddd;
 - **L4 SeatChip/文案/Hub urgent/6 字截断** → delta 不渲染；`先打完X` 文案统一并改旧测试；Hub 红色 `seconds>0 && seconds<=5`、`anim-mj-urgent` 仅 play；状态 6 字截断，`endedText` 优先。
 - **L5 长按弹层 tingTiles 门控** → 与 `tingVisible` 共用；phase 变化清 `handHintIndex`（已有）保留测试。
 - **L6 Board 既有行为保留清单/笔误/验证流程** → Review Focus 8 列保留清单并在 Task3 测试逐项覆盖；`sex`→`seq`；统一 `view.variant ?? 'xzdd'`；Task7 补 conformance test/lint、Docker 缺失登记、临时文件清理、推送部署步骤。
+
+
+## 代码审查记录（2026-12-14，独立 reviewer 审 b3b1505b..HEAD，并已合入真浏览器修复）
+
+结论：**需修订（Critical 1 / Important 3 / Minor 5）**；全部处置如下：
+
+### Critical（已修）
+- **C1 lack 决策带带 exchangeResult 溢出 560×122** → 定缺态改为紧凑单行 header（摘要缩略图
+  16×24 + 标题同行，head 高 28）+ 66 圆钮，去掉 lack-row margin-top、收紧 padding/gap；
+  真浏览器 DOM 验证 `trayOverflow = 0`（1334×750/1623×750/1334×1000/2400×1080 与 lack 场景）。
+  测试更新为 compact summary 16×24 + CSS 预算断言。
+
+### Important（已修）
+- **I1 重连 null→首个非空 view 补播副露事件/pop** → meld watcher 改为监听 `props.view?.melds` 并
+  在 `prev === undefined` 时只 seed `seenMeldKeys`；补 `view:null → 含副露/胡` 回归测试（无
+  callout 事件、无 anim-meld-pop、chips 常驻）。
+- **I2 杠后补牌 drawnSlot 丢失（手牌数减少触发不到 +1 启发式）** → `serverDrawnType` 优先取
+  play 当前行动者本人视图的 `lastDrawTile`；`effectiveDrawnType = lastDrawTile ?? length+1 启发式`；
+  补杠后补牌（10 张 + angang + lastDrawTile）回归测试（drawnSlot=true、补牌在摸牌位）。
+- **I3 点击 claim 来源牌误隐藏「过」** → `filteredClaims` 始终保留 `claim==='pass'`；测试加不同
+  牌型合成选项验证过滤仍有判别力且「过」保留。
+
+### Minor（已修）
+- **M1 事件+chips 超 88px 槽** → callout main 26px / sub 紧凑 / chip 牌面 14×21；真浏览器
+  `calloutOverflow = []`；组件测试同步。
+- **M2 callout 槽 x 坐标文档分歧** → 以原型代码为准 1162..1314，修正 spec §2 D11/§3.1 与原型注释。
+- **M3 长按弹层 ting 门控测试假绿** → 重写为：play 打开弹层显示听牌 → 同手牌 tingTiles 清空
+  弹层保持但听牌行消失 → 切 lack 弹层关闭且听牌带/标签隐藏。
+- **M4 tingCount NaN** → 显式有限数归一为 0，补 NaN/非数值/负数测试。
+- **M5 防御/覆盖** → view.ts `picks[seat]` 缺失防御；补结算不含 exchangeResult/myPick 断言（单测
+  + slice-36）；HandBacks 恢复「发牌错峰+竖排叠压合并」「tail=false 第 14 张仍播」测试；
+  临时 preview 文件清理。
+
+### 真浏览器验证（独立截图证据）
+- H5 真构建 `pnpm -C apps/client build:h5` DONE；Vite 临时 preview（生产 `layoutMetrics` +
+  stage `scale(k)`，非直接 `layout(2400,1080)` 口径）挂载真实 `MahjongBoard`，Chromium 1243
+  CDP 截图 12 张（`.superpowers/mahjong-v21/live-shots/`）：normal 1334×750 / 1623×750 /
+  1334×1000 / 2400×1080 + claim / exchange / lack / hu / selfplay / longname / melds / stress
+  @1334×750；全部 broken=0、控制台错误 0、trayOverflow=0、calloutOverflow=[]；长昵称
+  scrollWidth 75 > clientWidth 66 且 textOverflow=ellipsis；座位牌/角标/出牌按钮/playSlots
+  DOM rect 与 layout 逐值一致（2400×1080 物理缩放 1.44 验证）。
