@@ -49,9 +49,13 @@ printf '✅ [pack-apk] 已写入 apps/client/.env.production.local（%s）\n' "$
 LOG="$(mktemp)"
 trap 'rm -f "$LOG"' EXIT
 printf '⏳ [pack-apk] HBuilderX 云打包中（2–5 分钟）…\n'
-"$HX_CLI" pack --project "$PROJECT" --platform android \
+if ! "$HX_CLI" pack --project "$PROJECT" --platform android \
   --android.packagename "$APK_PACKAGE" --android.androidpacktype 3 \
-  --unimpads true --ad.domestic sigmob >"$LOG" 2>&1
+  --unimpads true --ad.domestic sigmob >"$LOG" 2>&1; then
+  printf '❌ [pack-apk] HBuilderX CLI 退出非 0 —— 输出尾部：\n' >&2
+  tail -30 "$LOG" >&2
+  exit 1
+fi
 URL="$(grep -aoE 'https://app\.liuyingyong\.cn/build/download/[a-f0-9-]+' "$LOG" | tail -1)"
 if [ -z "$URL" ]; then
   printf '❌ [pack-apk] 未拿到下载链接 —— HBuilderX 输出：\n' >&2
