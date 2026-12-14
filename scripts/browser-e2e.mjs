@@ -320,6 +320,7 @@ const READ_STATE = `(() => {
     isMyTurn: store.isMyTurn,
     gameType: store.view?.gameType ?? 'doudizhu',
     pdkPlayerCount: store.view?.playerCount ?? null,
+    pdkCurrentPlayer: store.view?.currentPlayer ?? null,
     pdkCanPass: store.view?.canPass ?? null,
     // 跑得快用服务端 canPass（pdkCanPass）；这里的窗口推断只服务斗地主（窗口 2）。
     // 等价性（「窗口里有非 null」⟺「lastPlayedHand !== null」）由 shared/ddz/recent.test.ts 的
@@ -1154,6 +1155,13 @@ async function runPdkScenario(cdp, playerCount = 3) {
     await waitForSelector(cdp, '.pdk__two-center', 12000);
     await waitForSelector(cdp, '.pdk__me', 12000);
   }
+  if (playerCount === 4) {
+    // 4 人：等紧凑环绕牌桌 DOM 挂载完整（座位 3 + stage + center + compact 3）再计数/量几何。
+    await waitForSelectorCount(cdp, '.pdk__four .pdk__seat', 3, 12000);
+    await waitForSelector(cdp, '.pdk__four-stage', 12000);
+    await waitForSelector(cdp, '.pdk__four-center', 12000);
+    await waitForSelectorCount(cdp, '.pdk__four .seat--compact', 3, 12000);
+  }
   const opponentSeats = await cdp.eval(`document.querySelectorAll('.pdk__seat').length`);
   check(
     `S6.4(${playerCount}p)：对手座位数 = playerCount - 1`,
@@ -1161,21 +1169,95 @@ async function runPdkScenario(cdp, playerCount = 3) {
     `.pdk__seat = ${opponentSeats}`,
   );
   if (playerCount === 4) {
-    const geometry = await cdp.eval(`(() => {
-      const top = document.querySelector('.pdk__seat--top');
-      const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
-      const right = document.querySelector('.pdk__seat--right');
-      if (!top || !left || !right) return null;
-      const t = top.getBoundingClientRect();
-      const l = left.getBoundingClientRect();
-      const r = right.getBoundingClientRect();
-      return { topBottom: t.bottom, leftTop: l.top, rightTop: r.top };
-    })()`);
-    check(
-      'S6.4(4p)：顶部对家在左右座上方',
-      geometry !== null && geometry.topBottom <= Math.max(geometry.leftTop, geometry.rightTop),
-      JSON.stringify(geometry),
-    );
+    try {
+      // 750 是最紧档；headless 默认 4:3 会漏测纵向预算，量几何前强制切 16:9。
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 720,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      let vp = null;
+      const vpDeadline = Date.now() + 3000;
+      while (Date.now() < vpDeadline) {
+        vp = await cdp.eval(`(() => {
+          const c = document.querySelector('.stage .canvas');
+          const r = c ? c.getBoundingClientRect() : null;
+          return { w: window.innerWidth, h: window.innerHeight, cw: r ? r.width : 0, ch: r ? r.height : 0 };
+        })()`);
+        if (
+          vp &&
+          vp.w === 1280 &&
+          vp.h === 720 &&
+          Math.abs(vp.cw - 1280) <= 2 &&
+          Math.abs(vp.ch - 720) <= 2
+        ) {
+          break;
+        }
+        await sleep(100);
+      }
+      const viewportOk =
+        vp !== null &&
+        vp.w === 1280 &&
+        vp.h === 720 &&
+        Math.abs(vp.cw - 1280) <= 2 &&
+        Math.abs(vp.ch - 720) <= 2;
+      check('S6.4(4p)：16:9 视口（1280×720）已生效', viewportOk, JSON.stringify(vp));
+      const state = await cdp.eval(READ_STATE);
+      const geometry = await cdp.eval(`(() => {
+        const top = document.querySelector('.pdk__seat--top');
+        const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
+        const right = document.querySelector('.pdk__seat--right');
+        const stage = document.querySelector('.pdk__four-stage');
+        const center = document.querySelector('.pdk__four-center');
+        const canvas = document.querySelector('.stage .canvas');
+        const bar = document.querySelector('.pdk__action-bar');
+        const topSlot = document.querySelector('.pdk__four-slot--top');
+        const topTimer = document.querySelector('.pdk__four-timer--top .turn-timer');
+        if (!top || !left || !right || !stage || !center || !canvas || !bar || !topSlot) return null;
+        const rect = (el) => {
+          const b = el.getBoundingClientRect();
+          return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+        };
+        return {
+          top: rect(top),
+          left: rect(left),
+          right: rect(right),
+          stage: rect(stage),
+          center: rect(center),
+          canvas: rect(canvas),
+          bar: rect(bar),
+          topSlot: rect(topSlot),
+          topTimer: topTimer ? rect(topTimer) : null,
+          compactCount: document.querySelectorAll('.pdk__four .seat--compact').length,
+        };
+      })()`);
+      check(
+        'S6.4(4p)：顶部对家在左右座上方',
+        geometry !== null &&
+          geometry.top.bottom <= Math.max(geometry.left.top, geometry.right.top) + 1,
+        JSON.stringify(geometry),
+      );
+      const canvasCenter = geometry ? (geometry.canvas.left + geometry.canvas.right) / 2 : 0;
+      const topCenter = geometry ? (geometry.top.left + geometry.top.right) / 2 : 0;
+      const stageCenter = geometry ? (geometry.stage.left + geometry.stage.right) / 2 : 0;
+      const centerTol = geometry ? geometry.canvas.width * 0.05 : 0;
+      check(
+        'S6.4(4p)：紧凑环绕几何（三座 compact、中央舞台居中且不重叠）',
+        geometry !== null &&
+          geometry.compactCount === 3 &&
+          Math.abs(topCenter - canvasCenter) <= centerTol &&
+          Math.abs(stageCenter - topCenter) <= centerTol &&
+          geometry.stage.left >= geometry.left.right - 1 &&
+          geometry.stage.right <= geometry.right.left + 1 &&
+          geometry.stage.top >= geometry.top.bottom - 1 &&
+          geometry.stage.bottom <= geometry.bar.top + 1 &&
+          (!geometry.topTimer || geometry.topTimer.bottom <= geometry.topSlot.top + 1),
+        JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
+      );
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
   }
   if (playerCount === 2) {
     const geometry = await cdp.eval(`(() => {

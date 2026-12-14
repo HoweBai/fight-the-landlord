@@ -191,3 +191,13 @@
 | 低 | 4 人 mySeat 映射夹具昵称/张数不可判别 | Task 3/spec §6 改用互异 names 与 cardCounts，逐座断言 |
 | 低 | 2/3 人回归未锁 PlayArea 默认 mid 牌档 | Task 3 测试补 2 人/3 人出牌用例 `.card--mid` 存在、`.card--small` 不存在 |
 | 低 | spec D8 右钟 x 区间未填定 | spec D8 补左钟 x∈[272,400]、右钟 x∈[934,1062]（1334×750 设计坐标） |
+
+## 执行记录（2026-12-14）
+
+- [x] Task 0：spec/plan 已提交（`4fc1799`）。
+- [x] Task 1：PlayArea size 档 TDD 红 → 绿（`play-area-size` 4 passed、`table-hud` + `card-hand-interaction` 44 passed）。
+- [x] Task 2：Seat compact/hero/mirror TDD 红 → 绿（`seat-layout` 13 passed、`table-seat-geometry` 9 passed）。
+- [x] Task 3：PdkBoard 4 人紧凑环绕 TDD 红 → 绿（`pdk-board` 25 passed、`seat-layout`/`play-area-size`/`ui-tokens`/`source-boundary`/`table-seat-geometry` 共 6 文件 91 用例通过；`apps/client run lint` 通过）。
+- [x] Task 4：`scripts/browser-e2e.mjs` 补 4 人等待/16:9 viewport override/几何断言；`node --check` 通过。
+- [ ] 真浏览器 `--scenario pdk4`：本机无 Docker（`docker: command not found`），未跑，按纪律登记。
+- 全量客户端测试与 H5 构建结果见交付报告。
