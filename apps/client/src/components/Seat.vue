@@ -13,6 +13,10 @@
  *    （地主徽挂头像**左上角**），`part="meta"` 昵称 / 金币紧贴头像**右侧**、与头像下缘
  *    对齐（像坐在头像左下角）；HUD 无底色浮在右下角；无钟、无剩牌数字牌。
  *    两个实例由 `table.vue` 摆放（CSS 在 `.table__me-foot/info`），默认 `part="all"` 仍是整组横排。
+ *  - **2026-12-14 水平档（`layout="horizontal"`，仅对手档）**：跑得快 2 人局顶座专用 ——
+ *    头像在左、昵称胶囊/资产/托管在右、剩余牌数徽章在右（`.seat__hero`）；
+ *    默认档（`layout="default"`）的模板与样式零变化。头像/徽标/资产等内容与默认档共享真源，
+ *    改动共用元素时两处模板需同步。
  *
  * 倒计时钟、「不出」与叫抢回显**均不在本组件**（2026-10-11 用户裁决）：
  *  - 对手迷你钟抽成 `TurnTimer.vue`，挂在 `table.vue` 的对手出牌/状态列；
@@ -158,14 +162,15 @@ const balanceText = computed(() => compactBalance(props.balance));
     class="seat"
     :class="[
       `seat--${size}`,
-      { 'seat--active': isActive, 'seat--right': mirror, 'seat--horizontal': layout === 'horizontal' },
+      { 'seat--active': isActive, 'seat--right': mirror, 'seat--horizontal': size === 'opponent' && layout === 'horizontal' },
     ]"
   >
     <!--
       ============ 对手：zt5 浮动组（zt4 等宽纵列 + 底部数字牌，无底板，照欢乐斗地主） ============
     -->
     <template v-if="size === 'opponent'">
-      <!-- 2026-12-14：跑得快 2 人顶座水平档（头像左 + 信息列 + 剩牌徽章右） -->
+      <!-- 2026-12-14：跑得快 2 人顶座水平档（头像左 + 信息列 + 剩牌徽章右）。
+           ⚠️ 头像槽/昵称/资产/徽标与下方默认档共用同一套展示内容，改动时两处同步。 -->
       <view v-if="layout === 'horizontal'" class="seat__hero">
         <view class="seat__avatar-slot">
           <view class="seat__avatar">
@@ -710,8 +715,9 @@ const balanceText = computed(() => compactBalance(props.balance));
 }
 /**
  * 水平档（2026-12-14）：跑得快 2 人局顶座。
- * ⚠️ 必须位于文件末尾并用 `.seat--opponent.seat--horizontal`（(0,3,0)）压过上面既有
- * `.seat--opponent *` 规则（同权时依赖源顺序，这里显式提高权重 + 追加末尾双保险）。
+ * 后代规则用 `.seat--opponent.seat--horizontal .seat__*`（(0,3,0)）高于旧 `.seat--opponent .seat__*`（(0,2,0)）；
+ * 根规则 `.seat--opponent.seat--horizontal`（(0,2,0)）与 `.seat--opponent.seat--right` 同权，
+ * 靠追加在文件末尾生效（当前也不会与 mirror 同时使用）。
  */
 .seat--opponent.seat--horizontal {
   align-items: center;
@@ -731,6 +737,7 @@ const balanceText = computed(() => compactBalance(props.balance));
 }
 .seat--opponent.seat--horizontal .seat__name {
   display: block;
+  box-sizing: border-box;
   width: auto;
   max-width: 100%;
   min-width: 0;

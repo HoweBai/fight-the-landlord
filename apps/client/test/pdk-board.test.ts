@@ -92,6 +92,8 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(2);
     expect(wrapper.find('.pdk__play-col--right').exists()).toBe(true);
     expect(wrapper.find('.pdk__center').exists()).toBe(true);
+    expect(wrapper.find('.pdk__phase-overlay').exists()).toBe(true);
+    expect(wrapper.find('.pdk__mid--two').exists()).toBe(false);
     expect(wrapper.find('.pdk--two').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-center').exists()).toBe(false);
@@ -258,6 +260,47 @@ describe('S6.1：PdkBoard', () => {
     expect(myTurn.find('.pdk__two-timer .turn-timer').exists()).toBe(false);
   });
 
+  it('2 人座位映射：余额与托管按 twoSeat 取值（mySeat=1 ⇒ 对手 seat 0）', () => {
+    const wrapper = mount(PdkBoard, {
+      props: boardProps({
+        mySeat: 1,
+        balances: [100, 200],
+        view: pdkView({
+          playerCount: 2,
+          cardCounts: [16, 3],
+          trustees: [true, false],
+        }),
+        seatNames: { 0: '乙' },
+      }),
+    });
+
+    expect(flat(wrapper.find('.pdk__two-opp .seat__coin-value').text())).toBe('100');
+    expect(flat(wrapper.find('.pdk__two-opp .seat__trustee').text())).toBe('托管中');
+  });
+
+  it('2 人：结算揭示隐藏中央提示；等待发牌不渲染顶部块与提示', () => {
+    const revealed = mount(PdkBoard, {
+      props: boardProps({
+        settlementRevealed: true,
+        view: pdkView({ playerCount: 2, cardCounts: [3, 16], trustees: [false, false] }),
+        seatNames: { 1: '甲' },
+        balances: [null, null],
+      }),
+    });
+    expect(revealed.find('.pdk__two-center').exists()).toBe(false);
+
+    const waiting = mount(PdkBoard, {
+      props: boardProps({
+        waitingForDeal: true,
+        view: pdkView({ playerCount: 2, cardCounts: [3, 16], trustees: [false, false] }),
+        seatNames: { 1: '甲' },
+        balances: [null, null],
+      }),
+    });
+    expect(waiting.find('.pdk__two-opp').exists()).toBe(false);
+    expect(waiting.find('.pdk__two-center').exists()).toBe(false);
+  });
+
   it('4 人布局：三个对手座；左=seat3、右=seat1、上=seat2；12 张手牌', () => {
     const hand12 = makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14);
     const wrapper = mount(PdkBoard, {
@@ -284,6 +327,8 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.find('.pdk--four').exists()).toBe(true);
     expect(wrapper.find('.pdk__mid--four').exists()).toBe(true);
     expect(wrapper.find('.pdk__center').exists()).toBe(true);
+    expect(wrapper.find('.pdk__phase-overlay').exists()).toBe(true);
+    expect(wrapper.find('.pdk__mid--two').exists()).toBe(false);
     expect(wrapper.find('.pdk--two').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-center').exists()).toBe(false);
