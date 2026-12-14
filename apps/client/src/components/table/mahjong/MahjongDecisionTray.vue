@@ -244,6 +244,7 @@ function scaled(n: number): number {
   justify-content: center;
   gap: calc(4px * var(--mj-u, 1));
   height: calc(56px * var(--mj-u, 1));
+  min-height: 0;
   min-width: calc(84px * var(--mj-u, 1));
   padding: 0 calc(10px * var(--mj-u, 1));
   border: $ftl-hairline solid $ftl-color-mj-border;
@@ -325,6 +326,7 @@ function scaled(n: number): number {
   justify-content: center;
   min-width: calc(116px * var(--mj-u, 1));
   height: calc(52px * var(--mj-u, 1));
+  min-height: 0;
   padding: 0 calc(8px * var(--mj-u, 1));
   border: $ftl-hairline solid $ftl-color-mj-border;
   border-radius: calc(12px * var(--mj-u, 1));
@@ -388,6 +390,7 @@ function scaled(n: number): number {
   justify-content: center;
   width: calc(66px * var(--mj-u, 1));
   height: calc(66px * var(--mj-u, 1));
+  min-height: 0;
   padding: 0;
   border: $ftl-hairline solid rgba(0, 0, 0, .35);
   border-radius: 50%;

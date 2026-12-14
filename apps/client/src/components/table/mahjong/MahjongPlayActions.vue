@@ -143,6 +143,7 @@ function scaled(n: number): number {
   align-items: center;
   justify-content: center;
   gap: calc(4px * var(--mj-u, 1));
+  min-height: 0;
   padding: 0;
   border: $ftl-hairline solid $ftl-color-mj-border;
   border-radius: calc(12px * var(--mj-u, 1));

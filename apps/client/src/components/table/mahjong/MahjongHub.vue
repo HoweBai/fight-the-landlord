@@ -44,7 +44,8 @@ const pulse = computed(() => urgent.value && props.phase === 'play');
 
 /** 金光播完才清键。scoped 构建会把 @keyframes 重命名（`ftl-mj-hub-flash-<hash>`）⇒ 只判前缀。 */
 function onFlashEnd(e: AnimationEvent): void {
-  if (e.animationName.startsWith('ftl-mj-hub-flash')) emit('flash-done');
+  const name = (e as Partial<AnimationEvent> | undefined)?.animationName ?? '';
+  if (name.startsWith('ftl-mj-hub-flash')) emit('flash-done');
 }
 </script>
 

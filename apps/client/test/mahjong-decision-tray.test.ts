@@ -223,6 +223,8 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(code).toContain('anim-claim-pulse');
     expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*height:\s*calc\(56px \* var\(--mj-u, 1\)\)/);
     expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-width:\s*calc\(84px \* var\(--mj-u, 1\)\)/);
+    expect(style).toMatch(/\.mj-tray__btn\s*\{[^}]*min-height:\s*0/);
+    expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*min-height:\s*0/);
     expect(style).toMatch(/\.mj-tray__lack-btn\s*\{[^}]*width:\s*calc\(66px \* var\(--mj-u, 1\)\)/);
   });
 });

@@ -162,5 +162,6 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     expect(css).toMatch(/\.mj-play\s*\{[^}]*z-index:\s*4/);
     expect(css).toMatch(/\.mj-play\s*\{[^}]*pointer-events:\s*none/);
     expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*pointer-events:\s*auto/);
+    expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*min-height:\s*0/);
   });
 });

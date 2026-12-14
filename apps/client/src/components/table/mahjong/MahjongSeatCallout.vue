@@ -42,7 +42,8 @@ function chipLabel(info: MahjongHuInfo): string {
 }
 
 function onAnimEnd(e: AnimationEvent): void {
-  if (e.animationName.startsWith('ftl-callout-pop')) emit('done');
+  const name = (e as Partial<AnimationEvent> | undefined)?.animationName ?? '';
+  if (name.startsWith('ftl-callout-pop')) emit('done');
 }
 </script>
 
