@@ -8,6 +8,7 @@ import { startGameSession, stopGameSession } from '../src/composables/useGameSes
 import { useGameStore } from '../src/stores/game';
 import { useAuthStore } from '../src/stores/auth';
 import { FakeSocket, makeCards } from './helpers/fake-socket';
+import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 /** 断言模板文本时先折叠空白。 */
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -95,6 +96,7 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.find('.pdk__phase-overlay').exists()).toBe(true);
     expect(wrapper.find('.pdk__mid--two').exists()).toBe(false);
     expect(wrapper.find('.pdk--two').exists()).toBe(false);
+    expect(wrapper.find('.pdk--four').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-center').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-play').exists()).toBe(false);
@@ -132,6 +134,7 @@ describe('S6.1：PdkBoard', () => {
     });
 
     expect(wrapper.find('.pdk--two').exists()).toBe(true);
+    expect(wrapper.find('.pdk--four').exists()).toBe(false);
     expect(wrapper.find('.pdk__mid--two').exists()).toBe(true);
     expect(wrapper.find('.pdk__mid--four').exists()).toBe(false);
     expect(wrapper.find('.pdk__two-opp').exists()).toBe(true);
@@ -517,6 +520,39 @@ describe('S6.1：PdkBoard', () => {
     expect(flat(nullSeat.find('.pdk__four-side--left .seat__count-tile').text())).toBe('14');
     expect(flat(nullSeat.find('.pdk__four-side--right .seat__name').text())).toBe('乙');
     expect(flat(nullSeat.find('.pdk__four-side--right .seat__count-tile').text())).toBe('12');
+  });
+
+  it('源码级：4 人 small 牌叠放/行列预算与关键布局规则', () => {
+    const files = collectSourceFiles();
+    const uni = files.find((f) => f.path === 'src/uni.scss');
+    const board = files.find((f) => f.path === 'src/components/table/pdk/PdkBoard.vue');
+    const seat = files.find((f) => f.path === 'src/components/Seat.vue');
+    expect(uni && board && seat).toBeDefined();
+    const uniCode = stripComments(uni!.content);
+    const boardCode = stripComments(board!.content);
+    const seatCode = stripComments(seat!.content);
+    const token = (name: string): number => {
+      const m = new RegExp(`\\$${name}:\\s*(\\d+)px`).exec(uniCode);
+      expect(m, `uni.scss 缺少 $${name}`).not.toBeNull();
+      return Number(m![1]);
+    };
+    const smallW = token('ftl-card-w-small');
+    const overlapSmall = token('ftl-card-overlap-small');
+    const cols = 2;
+    const sideCol = 292;
+    const columnGap = 8;
+    const innerW = 1334 - 2 * 12;
+    const stageW = innerW - 2 * sideCol - 2 * columnGap;
+    const slotW = (stageW - columnGap) / cols;
+    const twelveCards = smallW + 11 * (smallW - overlapSmall);
+    expect(twelveCards, '4 人 12 张 small 牌必须 ≤ 单列宽').toBeLessThanOrEqual(slotW);
+    expect(boardCode).toMatch(/grid-template-columns:\s*292px minmax\(0, 1fr\) 292px/);
+    expect(boardCode).toMatch(/grid-template-rows:\s*auto 32px auto/);
+    expect(boardCode).toMatch(/align-content:\s*start/);
+    expect(boardCode).toMatch(/\.pdk__four \.pdk__four-seat\s*\{[^}]*margin-bottom:\s*0/);
+    expect(boardCode).toMatch(/padding-left:\s*\$ftl-card-overlap-small/);
+    expect(boardCode).toMatch(/margin-left:\s*-\$ftl-card-overlap-small/);
+    expect(seatCode).toMatch(/\.seat--opponent\.seat--hero\.seat--right \.seat__trustee/);
   });
 
   it('4 人：结算揭示隐藏中央提示；等待发牌不渲染 .pdk__four', () => {

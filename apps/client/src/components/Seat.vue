@@ -179,7 +179,7 @@ const balanceText = computed(() => compactBalance(props.balance));
       ============ 对手：zt5 浮动组（zt4 等宽纵列 + 底部数字牌，无底板，照欢乐斗地主） ============
     -->
     <template v-if="size === 'opponent'">
-      <!-- 2026-12-14：跑得快 2 人顶座水平档（头像左 + 信息列 + 剩牌徽章右）。
+      <!-- 2026-12-14：hero 共享档（2 人 horizontal / 4 人 compact：头像左 + 信息列 + 剩牌徽章右）。
            ⚠️ 头像槽/昵称/资产/徽标与下方默认档共用同一套展示内容，改动时两处同步。 -->
       <view v-if="layout !== 'default'" class="seat__hero">
         <view class="seat__avatar-slot">
@@ -724,13 +724,16 @@ const balanceText = computed(() => compactBalance(props.balance));
   filter: drop-shadow(0 0 4px $ftl-color-danger-on-dark);
 }
 /**
- * 水平档（2026-12-14）：跑得快 2 人局顶座。
+ * hero 共享档（2026-12-14）：2 人 `horizontal` / 4 人 `compact` 共用。
  * 后代规则用 `.seat--opponent.seat--hero .seat__*`（(0,3,0)）高于旧 `.seat--opponent .seat__*`（(0,2,0)）；
  * 根规则 `.seat--opponent.seat--hero`（(0,2,0)）与 `.seat--opponent.seat--right` 同权，
- * 靠追加在文件末尾生效（当前也不会与 mirror 同时使用）。
+ * 4 人右座会同时带 `seat--hero` 与 `seat--right` ⇒ 后面显式加 `.seat--hero.seat--right` 贴右。
  */
 .seat--opponent.seat--hero {
   align-items: center;
+}
+.seat--opponent.seat--hero.seat--right {
+  align-items: flex-end;
 }
 .seat--opponent.seat--hero .seat__hero {
   display: flex;
@@ -799,7 +802,7 @@ const balanceText = computed(() => compactBalance(props.balance));
 .seat--opponent.seat--compact .seat__name {
   padding: 2px $ftl-space-4;
 }
-/* hero 镜像（2 人/4 人右座）：整体反序，信息列右对齐；昵称保持左对齐避免 ellipsis 裁头。 */
+/* hero 镜像（4 人右座）：整体反序，信息列/托管右对齐；昵称保持左对齐避免 ellipsis 裁头。 */
 .seat--opponent.seat--hero.seat--right .seat__hero {
   flex-direction: row-reverse;
 }
@@ -808,5 +811,8 @@ const balanceText = computed(() => compactBalance(props.balance));
 }
 .seat--opponent.seat--hero.seat--right .seat__name {
   text-align: left;
+}
+.seat--opponent.seat--hero.seat--right .seat__trustee {
+  align-self: flex-end;
 }
 </style>

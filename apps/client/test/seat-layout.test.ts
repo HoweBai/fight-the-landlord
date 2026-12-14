@@ -1,10 +1,13 @@
 /**
- * Seat.vue 的 `layout` 档位（2026-12-14 跑得快 2 人顶座）。
+ * Seat.vue 的 `layout` 档位（2026-12-14：跑得快 2 人 horizontal / 4 人 compact）。
  *
  * 判据：
  *  - 默认档（缺省 / `layout="default"`）保持既有 `.seat__stack > .seat__column + .seat__count-tile`；
- *  - `layout="horizontal"` 渲染 `.seat--horizontal` + `.seat__hero`，头像槽 / 信息列 / 剩余牌数三件齐全；
- *  - 金币/底分互斥、托管徽标、报单预警、活跃态在水平档均保留。
+ *  - `layout="horizontal"`（2 人顶座）与 `layout="compact"`（4 人三座）共用 `.seat__hero` 结构
+ *    与 `.seat--hero` 根类；水平档保留 `.seat--horizontal`，紧凑档用 `.seat--compact`；
+ *  - `mirror` 在 hero 档通过 `.seat--hero.seat--right` 镜像；`size="me"` 不挂 `seat--hero/--compact`；
+ *  - 金币/底分互斥、托管徽标、报单预警、活跃态在两种档位都保留；
+ *  - 源码级闸：共享样式前缀为 `.seat--opponent.seat--hero`、不再残留 `.seat--opponent.seat--horizontal`。
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
@@ -186,11 +189,15 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat--right').exists()).toBe(true);
   });
 
-  it('源码级：Seat 共享 hero 样式使用 seat--hero 前缀，不再残留 seat--horizontal 前缀', () => {
+  it('源码级：Seat hero 共享前缀/compact 尺寸/镜像/托管镜像规则存在', () => {
     const seat = collectSourceFiles().find((f) => f.path === 'src/components/Seat.vue');
     expect(seat, '源码扫描器必须真的读到 Seat.vue').toBeDefined();
     const code = stripComments(seat!.content);
     expect(code).toMatch(/\.seat--opponent\.seat--hero\b/);
     expect(code).not.toMatch(/\.seat--opponent\.seat--horizontal\b/);
+    expect(code).toMatch(/\.seat--opponent\.seat--compact \.seat__avatar-slot[\s\S]*?width:\s*80px/);
+    expect(code).toMatch(/\.seat--opponent\.seat--compact \.seat__hero-meta\s*\{[^}]*min-width:\s*120px[^}]*max-width:\s*160px/);
+    expect(code).toMatch(/\.seat--opponent\.seat--hero\.seat--right \.seat__hero\s*\{[^}]*flex-direction:\s*row-reverse/);
+    expect(code).toMatch(/\.seat--opponent\.seat--hero\.seat--right \.seat__trustee\s*\{[^}]*align-self:\s*flex-end/);
   });
 });
