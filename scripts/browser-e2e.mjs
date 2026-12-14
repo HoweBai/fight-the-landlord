@@ -1170,6 +1170,58 @@ async function runPdkScenario(cdp, playerCount = 3) {
       JSON.stringify(geometry),
     );
   }
+  if (playerCount === 2) {
+    // store 的 page=table/playerCount 早于牌桌 DOM 挂载 ⇒ 量几何前先有界等 DOM。
+    await waitForSelector(cdp, '.pdk__two-opp', 12000);
+    await waitForSelector(cdp, '.pdk__two-play', 12000);
+    await waitForSelector(cdp, '.pdk__two-center', 12000);
+    await waitForSelector(cdp, '.pdk__me', 12000);
+    const geometry = await cdp.eval(`(() => {
+      const opp = document.querySelector('.pdk__two-opp');
+      const play = document.querySelector('.pdk__two-play');
+      const center = document.querySelector('.pdk__two-center');
+      const me = document.querySelector('.pdk__me');
+      const bar = document.querySelector('.pdk__action-bar');
+      const canvas = document.querySelector('.stage .canvas');
+      if (!opp || !play || !center || !me) return null;
+      const o = opp.getBoundingClientRect();
+      const p = play.getBoundingClientRect();
+      const c = center.getBoundingClientRect();
+      const m = me.getBoundingClientRect();
+      const cv = canvas ? canvas.getBoundingClientRect() : null;
+      let actionContentTop = Infinity;
+      if (bar) {
+        for (const el of bar.querySelectorAll('*')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) actionContentTop = Math.min(actionContentTop, r.top);
+        }
+      }
+      const centerX = cv ? (cv.left + cv.right) / 2 : window.innerWidth / 2;
+      const width = cv ? cv.width : window.innerWidth;
+      return {
+        centerOffset: Math.abs((o.left + o.right) / 2 - centerX),
+        canvasWidth: width,
+        oppBottom: o.bottom,
+        playTop: p.top,
+        playBottom: p.bottom,
+        centerTop: c.top,
+        centerBottom: c.bottom,
+        actionContentTop,
+        meTop: m.top,
+      };
+    })()`);
+    check(
+      'S6.4(2p)：对手组水平居中、出牌区在其下方且不越手牌区/动作栏、中央提示不压牌',
+      geometry !== null &&
+        geometry.centerOffset <= geometry.canvasWidth * 0.05 &&
+        geometry.playTop >= geometry.oppBottom - 1 &&
+        geometry.playBottom <= geometry.meTop &&
+        geometry.playBottom <= geometry.actionContentTop + 1 &&
+        geometry.centerTop >= geometry.playBottom - 1 &&
+        geometry.centerBottom <= geometry.actionContentTop + 1,
+      JSON.stringify(geometry),
+    );
+  }
   const cards = await waitForSelectorCount(cdp, '.pdk__me .card', handSize, 12000);
   check(`S6.4：DOM 渲染 ${handSize} 张手牌（.pdk__me .card）`, cards === handSize, `.pdk__me .card = ${cards}`);
 

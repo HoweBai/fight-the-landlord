@@ -209,3 +209,13 @@
 | 低 | e2e 居中基准安全区/缩放、Task 3 不跑真栈矛盾、脚本裸 pnpm | Task 3 居中基准改 canvas、注明 dev server 与 pnpm 限制、能跑则跑否则登记未跑 |
 | 低 | 文档未提交与“工作区干净”冲突 | 新增 Task 0 单独提交 spec/plan |
 | 低 | 约束措辞与 px 字面量/注释过时 | Global Constraints 改为“令牌优先 + 既有 px 闸”；Task 1/2 更新 PdkBoard/Seat 陈旧注释 |
+
+## 执行记录（2026-12-14）
+
+- [x] Task 0：spec/plan 已提交（`425f1a1`）。
+- [x] Task 1：Seat 水平档 TDD 红 → 绿（`seat-layout` 5 passed、`table-seat-geometry` 9 passed、`ui-tokens` 13 passed）。
+- [x] Task 2：PdkBoard 2 人顶座 TDD 红 → 绿（`pdk-board` 19 passed、`ui-tokens` 13 passed、`source-boundary` 27 passed、`pdk-view`/`pdk-sound` 9 passed）。
+- [x] Task 3：`scripts/browser-e2e.mjs` 补 2 人 geometry 断言；`node --check` 通过。
+- [ ] 真浏览器 `--scenario pdk2`：本机无 Docker（`docker: command not found`），未跑，按纪律登记为未执行。
+- 说明：本机需先构建 `packages/test-utils` + `packages/protocol` 后 `apps/client` 的 `vue-tsc` 才能解析 workspace 类型（已构建，未入库）。
+- 全量客户端测试：`app-endpoint.test.ts` 为既有环境/无关失败（SyntaxError on importing `scripts/build-app.mjs`，本次未触碰），其余 128 文件通过（另 1 文件首次超时，单跑通过）。
