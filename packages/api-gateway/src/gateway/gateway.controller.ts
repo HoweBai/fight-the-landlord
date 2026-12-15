@@ -1787,7 +1787,7 @@ export class GatewayController {
  * ⚠️ 未列键仍然**静默丢弃**（`whitelistedQueryOf` 的玩家面先例）：筛选值本身不在这里
  * 校验 —— `mode` 非法 / `from>to` 由 user-service 的锁内校验给 400（网关不做第二份规则）。
  */
-const RECORDS_QUERY_KEYS = ['cursor', 'limit', 'gameType', 'mode', 'from', 'to'] as const;
+const RECORDS_QUERY_KEYS = ['cursor', 'limit', 'gameType', 'mode', 'from', 'to', 'playerCount'] as const;
 
 /**
  * 多玩法（Task 5.0）：`GET /api/rooms` 的 query 白名单 —— 恰 `gameType` 一键。

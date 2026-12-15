@@ -933,6 +933,20 @@ describe('GatewayController（记录片 T6：records/mine 转发与 query 白名
       {},
     );
   });
+  it('records/mine 白名单加入 playerCount（二人斗地主独立查询）', async () => {
+    const { controller, proxy } = make();
+    await controller.getMyRecords(
+      res,
+      req({ query: { gameType: 'doudizhu', playerCount: '2', smuggle: '1' } }),
+    );
+    expect(proxy.forwardToUserSvc).toHaveBeenLastCalledWith(
+      'GET',
+      '/api/records/mine?gameType=doudizhu&playerCount=2',
+      null,
+      res,
+      {},
+    );
+  });
 
   it('P1-6：筛选参数 mode/from/to 到达下游；未知键仍被丢弃', async () => {
     const { controller, proxy } = make();

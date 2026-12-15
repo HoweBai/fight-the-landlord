@@ -196,10 +196,12 @@ export class RecordsCleanupService implements OnModuleInit, OnApplicationShutdow
     // 先玩家、后父行（两组各自成对；pdk 表的 `ended_at` 是 BIGINT 毫秒，直接传 number）。
     const ddzPlayers = await this.deleteBatches('game_record_players', cutoff);
     const pdkPlayers = await this.deleteBatches('game_record_players_pdk', cutoff.getTime());
+    const ddz2Players = await this.deleteBatches('game_record_players_ddz2p', cutoff.getTime());
     const ddzRecords = await this.deleteBatches('game_records', cutoff);
     const pdkRecords = await this.deleteBatches('game_records_pdk', cutoff.getTime());
-    const playersDeleted = ddzPlayers + pdkPlayers;
-    const recordsDeleted = ddzRecords + pdkRecords;
+    const ddz2Records = await this.deleteBatches('game_records_ddz2p', cutoff.getTime());
+    const playersDeleted = ddzPlayers + pdkPlayers + ddz2Players;
+    const recordsDeleted = ddzRecords + pdkRecords + ddz2Records;
 
     const durationMs = Date.now() - startedAtMs;
     this.logger.log(
@@ -208,7 +210,7 @@ export class RecordsCleanupService implements OnModuleInit, OnApplicationShutdow
     );
     // 监控片 T6：成功分支（时间戳先行 —— 它的可达性不依赖后面的采样）。
     recordsCleanupLastSuccessTimestampSeconds.set(Date.now() / 1000);
-    incGame(recordsRowsDeletedTotal, 'doudizhu', ddzRecords);
+    incGame(recordsRowsDeletedTotal, 'doudizhu', ddzRecords + ddz2Records);
     incGame(recordsRowsDeletedTotal, 'paodekuai', pdkRecords);
     await this.sampleTableBytes();
     return { recordsDeleted, playersDeleted };
@@ -220,6 +222,8 @@ export class RecordsCleanupService implements OnModuleInit, OnApplicationShutdow
     'game_record_players',
     'game_records_pdk',
     'game_record_players_pdk',
+    'game_records_ddz2p',
+    'game_record_players_ddz2p',
   ] as const;
 
   /**
@@ -233,7 +237,7 @@ export class RecordsCleanupService implements OnModuleInit, OnApplicationShutdow
       const rows = await this.dataSource.query<Array<{ bytes?: number | string }>>(
         'SELECT COALESCE(SUM(`DATA_LENGTH` + `INDEX_LENGTH`), 0) AS bytes ' +
           'FROM information_schema.TABLES ' +
-          'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?, ?)',
+          'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?, ?, ?, ?)',
         [...RecordsCleanupService.SAMPLED_TABLES],
       );
       // 驱动对 SUM(BIGINT) 会回字符串（mysql2 的 Decimal）⇒ Number() 归一；
@@ -261,7 +265,7 @@ export class RecordsCleanupService implements OnModuleInit, OnApplicationShutdow
    *   下一轮（1h 后）继续收敛 —— 绝不为补齐计数冒死循环的风险。
    */
   private async deleteBatches(
-    table: 'game_record_players' | 'game_records' | 'game_record_players_pdk' | 'game_records_pdk',
+    table: 'game_record_players' | 'game_records' | 'game_record_players_pdk' | 'game_records_pdk' | 'game_record_players_ddz2p' | 'game_records_ddz2p',
     cutoff: Date | number,
   ): Promise<number> {
     let total = 0;

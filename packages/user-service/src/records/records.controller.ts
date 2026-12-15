@@ -1,7 +1,7 @@
 import { Controller, Get, Headers, Query } from '@nestjs/common';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { httpException, toHttpException } from '../http/errors';
-import { RecordsService, type MahjongRecordsPage, type MyRecordsPage, type PdkRecordsPage } from './records.service';
+import { RecordsService, type Ddz2RecordsPage, type MahjongRecordsPage, type MyRecordsPage, type PdkRecordsPage } from './records.service';
 
 /**
  * 记录片 T6（规格 §2.3 / 设计 D4）：`GET /api/records/mine` 的 **user-service HTTP 面**。
@@ -33,7 +33,8 @@ export class RecordsController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('gameType') gameType?: string,
-  ): Promise<{ code: ErrCode; data: MyRecordsPage | PdkRecordsPage | MahjongRecordsPage }> {
+    @Query('playerCount') playerCount?: string,
+  ): Promise<{ code: ErrCode; data: MyRecordsPage | PdkRecordsPage | MahjongRecordsPage | Ddz2RecordsPage }> {
     if (typeof userId !== 'string' || userId.length === 0) {
       throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
     }
@@ -46,6 +47,11 @@ export class RecordsController {
     ) {
       throw httpException(ErrCode.BAD_PARAM, 'gameType 必须是 doudizhu、paodekuai 或 mahjong');
     }
+    if (playerCount !== undefined) {
+      if (playerCount !== '2' || (gameType !== undefined && gameType !== 'doudizhu')) {
+        throw httpException(ErrCode.BAD_PARAM, 'playerCount 仅支持 doudizhu 的 2 人记录查询');
+      }
+    }
     try {
       // from/to 是字符串 query ⇒ 转 number；非法值留给 service 做静默忽略
       const fromMs = from !== undefined ? Number(from) : undefined;
@@ -54,11 +60,13 @@ export class RecordsController {
       return {
         code: ErrCode.OK,
         data:
-          gameType === 'paodekuai'
-            ? await this.recordsService.getMyPdkRecords(userId, query)
-            : gameType === 'mahjong'
-              ? await this.recordsService.getMyMahjongRecords(userId, query)
-              : await this.recordsService.getMyRecords(userId, query),
+          playerCount === '2'
+            ? await this.recordsService.getMyDdz2Records(userId, query)
+            : gameType === 'paodekuai'
+              ? await this.recordsService.getMyPdkRecords(userId, query)
+              : gameType === 'mahjong'
+                ? await this.recordsService.getMyMahjongRecords(userId, query)
+                : await this.recordsService.getMyRecords(userId, query),
       };
     } catch (err) {
       throw toHttpException(err);

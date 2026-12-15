@@ -19,6 +19,7 @@ import { PdkRecordPlayerBackfill1797000000004 } from '../src/migrations/17970000
 import { RiskReviewGameType1797000000005 } from '../src/migrations/1797000000005-RiskReviewGameType';
 import { MahjongCollationFix1798500000000 } from '../src/migrations/1798500000000-MahjongCollationFix';
 import { MahjongVariantHuHistory1798900000000 } from '../src/migrations/1798900000000-MahjongVariantHuHistory';
+import { Ddz2pRecords1799200000000 } from '../src/migrations/1799200000000-Ddz2pRecords';
 
 /**
  * E7（§10.3：「`synchronize: true` **仅限开发环境**；MVP 上线前须改为显式迁移脚本」）。
@@ -1014,6 +1015,45 @@ describe('麻将记录 variant/hu_history 迁移（血流 T21，spec §4.7 / D16
     expect(down).toEqual([
       'ALTER TABLE `game_record_players_mahjong` DROP COLUMN `hu_history`',
       'ALTER TABLE `game_records_mahjong` DROP COLUMN `variant`',
+    ]);
+  });
+});
+
+
+describe('二人斗地主战绩：Ddz2pRecords 迁移建出独立两表', () => {
+  function recordingRunner() {
+    const sqls: string[] = [];
+    const runner = {
+      query: async (sql: string) => {
+        sqls.push(sql);
+        return [];
+      },
+    };
+    return { runner: runner as unknown as QueryRunner, sqls };
+  }
+
+  it('up() 建 game_records_ddz2p / game_record_players_ddz2p（21 张 hand char(42)、dead_cards char(18)、唯一键）；down 先删子表', async () => {
+    const { runner, sqls } = recordingRunner();
+    const migration = new Ddz2pRecords1799200000000();
+    expect(migration.name).toBe('Ddz2pRecords1799200000000');
+    await migration.up(runner);
+    expect(sqls).toHaveLength(2);
+    expect(sqls[0]).toContain('CREATE TABLE IF NOT EXISTS `game_records_ddz2p`');
+    expect(sqls[0]).toContain('`player_count` tinyint NOT NULL DEFAULT 2');
+    expect(sqls[0]).toContain('`let_count` tinyint NOT NULL');
+    expect(sqls[0]).toContain('`grab_count` tinyint NOT NULL');
+    expect(sqls[0]).toContain('`dead_cards` char(18) NOT NULL');
+    expect(sqls[0]).toContain('UNIQUE KEY `uk_ddz2p_room_version` (`room_code`, `game_version`)');
+    expect(sqls[0]).toContain('`ended_at` bigint NOT NULL');
+    expect(sqls[1]).toContain('CREATE TABLE IF NOT EXISTS `game_record_players_ddz2p`');
+    expect(sqls[1]).toContain('`hand` char(42) NOT NULL');
+    expect(sqls[1]).toContain('UNIQUE KEY `uk_ddz2p_record_seat` (`record_id`, `seat`)');
+
+    const downSqls: string[] = [];
+    await migration.down({ query: async (sql: string) => { downSqls.push(sql); return []; } } as unknown as QueryRunner);
+    expect(downSqls).toEqual([
+      'DROP TABLE IF EXISTS `game_record_players_ddz2p`',
+      'DROP TABLE IF EXISTS `game_records_ddz2p`',
     ]);
   });
 });
