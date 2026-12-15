@@ -182,10 +182,15 @@ export class RoomsController {
       const gameType = dto?.gameType ?? DEFAULT_GAME_TYPE;
       // JSON `null` 也归一 `undefined`（`@IsOptional` 放行 null ⇒ 不得把它当「已提供」传第 4 参）。
       const variant = dto?.variant ?? undefined;
+      const playerCount = dto?.playerCount ?? undefined;
       const joined =
-        variant === undefined
+        variant === undefined && playerCount === undefined
           ? await this.roomsService.join(code, userId, gameType)
-          : await this.roomsService.join(code, userId, gameType, variant);
+          : variant === undefined
+            ? await this.roomsService.join(code, userId, gameType, undefined, playerCount)
+            : playerCount === undefined
+              ? await this.roomsService.join(code, userId, gameType, variant)
+              : await this.roomsService.join(code, userId, gameType, variant, playerCount);
       return { code: ErrCode.OK, data: toRoomInfo(joined) };
     } catch (err) {
       throw toHttpException(err);

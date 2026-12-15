@@ -75,6 +75,8 @@ export interface ConfigCacheStub {
   gameEnabled: ReturnType<typeof vi.fn>;
   /** 玩法开放开关（2026-10-24）：斗地主总开关（缺省 true）。 */
   doudizhuEnabled: ReturnType<typeof vi.fn>;
+  /** 斗地主 2 人竞技版开关（缺省 false）。 */
+  doudizhuTwoPlayerEnabled: ReturnType<typeof vi.fn>;
   /** 多玩法（Task 2.2）：房间人数是否可开（2/4 分别读两闸）。 */
   supportsRoomPlayerCount: ReturnType<typeof vi.fn>;
   baseScoreLevels: ReturnType<typeof vi.fn>;
@@ -99,6 +101,7 @@ export function makeConfigCache(
   const paodekuaiNonThreePlayerEnabled = vi.fn(() => false);
   const paodekuaiTwoPlayerEnabled = vi.fn(() => false);
   const doudizhuEnabled = vi.fn(() => true);
+  const doudizhuTwoPlayerEnabled = vi.fn(() => false);
   return {
     // 测试桩默认「好友房开着」：大多数用例不是在测好友房闸；闸的正反例显式 mockReturnValue。
     friendRoomEnabled: vi.fn(() => true),
@@ -128,6 +131,7 @@ export function makeConfigCache(
     paodekuaiEnabled,
     paodekuaiNonThreePlayerEnabled,
     paodekuaiTwoPlayerEnabled,
+    doudizhuTwoPlayerEnabled,
     pdkRules: vi.fn(() => ({ ...DEFAULT_PDK_RULES })),
     // 麻将两变体：按变体取由用例显式 mockReturnValue/mockImplementation（缺省 = 成都默认 / false）。
     mahjongRules: vi.fn((_variant?: MahjongVariant) => ({ ...DEFAULT_CHENGDU_RULES })),
@@ -145,6 +149,11 @@ export function makeConfigCache(
     }),
     supportsRoomPlayerCount: vi.fn((gameType: GameType, playerCount: number) => {
       if (!supportsPlayerCount(gameType, playerCount)) return false;
+      if (gameType === 'doudizhu') {
+        if (playerCount === 3) return true;
+        if (playerCount === 2) return doudizhuTwoPlayerEnabled();
+        return false;
+      }
       if (gameType !== 'paodekuai' || playerCount === 3) return true;
       if (playerCount === 2) return paodekuaiTwoPlayerEnabled();
       if (playerCount === 4) return paodekuaiNonThreePlayerEnabled();

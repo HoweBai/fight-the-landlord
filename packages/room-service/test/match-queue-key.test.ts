@@ -95,7 +95,13 @@ describe('parseMatchQueueKey（先 5 段、再 3 段；未知玩法/人数 ⇒ n
   it('未知玩法/不支持的人数/坏键 ⇒ null（调用方跳过，不得把整轮扫描带崩）', () => {
     expect(parseMatchQueueKey('match:queue:random:ranked:3:15:global')).toBeNull();
     expect(parseMatchQueueKey('match:queue:random:paodekuai:5:15:global')).toBeNull();
-    expect(parseMatchQueueKey('match:queue:random:doudizhu:2:15:global')).toBeNull();
+    expect(parseMatchQueueKey('match:queue:random:doudizhu:2:15:global')).toMatchObject({
+      gameType: 'doudizhu',
+      playerCount: 2,
+      legacy: false,
+    });
+    expect(parseMatchQueueKey('match:queue:random:doudizhu:3:15:global')).toBeNull();
+    expect(parseMatchQueueKey('match:queue:random:doudizhu:4:15:global')).toBeNull();
     expect(parseMatchQueueKey('match:queue:ranked:15:global')).toBeNull();
     expect(parseMatchQueueKey('match:queue:random:abc:global')).toBeNull();
     expect(parseMatchQueueKey('match:meta:u1')).toBeNull();

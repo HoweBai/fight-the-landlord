@@ -15,6 +15,7 @@ import {
   isPdkSettlementResult,
   isMahjongSettlementResult,
   type Ack,
+  type DdzSettlementResult,
   type GameType,
   type GameView,
   type MahjongHuInfo,
@@ -128,7 +129,11 @@ export interface DdzRecordEnvelope {
   bottomCards: string;
   /** 多玩法（S4）：缺失 = doudizhu（旧生产者）。 */
   gameType?: 'doudizhu';
-  playerCount?: 3;
+  playerCount?: 2 | 3;
+  /** 二人斗地主：9 张废牌（18 hex）与让牌/抢地主次数。 */
+  deadCards?: string;
+  letCount?: number;
+  grabCount?: number;
 }
 
 /** 跑得快记录信封（Task 4.3 / spec §4.3）：无底牌；`playedCount` 用于关牌；2 人局带扣牌。 */
@@ -1399,6 +1404,33 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
     const playerCount = record.playerCount ?? 3;
     const isPdk = record.gameType === 'paodekuai';
     const isMahjong = record.gameType === 'mahjong';
+    const isDdz2 = gameType === 'doudizhu' && playerCount === 2;
+    const ddz2Envelope = isDdz2 ? (record as DdzRecordEnvelope) : null;
+    const isDdz2ShapeOk =
+      !isDdz2 ||
+      (ddz2Envelope !== null &&
+        typeof ddz2Envelope.bottomCards === 'string' &&
+        ddz2Envelope.bottomCards.length === 6 &&
+        typeof ddz2Envelope.deadCards === 'string' &&
+        ddz2Envelope.deadCards.length === 18 &&
+        typeof ddz2Envelope.letCount === 'number' &&
+        Number.isInteger(ddz2Envelope.letCount) &&
+        ddz2Envelope.letCount >= 0 &&
+        ddz2Envelope.letCount <= 5 &&
+        ddz2Envelope.grabCount === ddz2Envelope.letCount &&
+        result !== undefined &&
+        result !== null &&
+        !isPdkSettlementResult(result) &&
+        !isMahjongSettlementResult(result) &&
+        Number.isInteger((result as DdzSettlementResult).landlordSeat) &&
+        ((result as DdzSettlementResult).landlordSeat === 0 ||
+          (result as DdzSettlementResult).landlordSeat === 1) &&
+        Array.isArray((result as DdzSettlementResult).farmerSeats) &&
+        (result as DdzSettlementResult).farmerSeats.length === 1 &&
+        (result as DdzSettlementResult).farmerSeats[0] ===
+          1 - (result as DdzSettlementResult).landlordSeat &&
+        (result as DdzSettlementResult).landlordScoreChange ===
+          -(result as DdzSettlementResult).farmerScoreChange);
     // 血流 T21（spec §4.5.6）：麻将信封的 variant/huHistory 是纯新增的可选字段。
     const mahjongEnvelope = isMahjong ? (record as MahjongRecordEnvelope) : null;
     const envelopeSeats = record.seats;
@@ -1417,7 +1449,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       // 结算形状必须与信封玩法一致（pdk 向量 / 麻将向量 / 旧 9 键地主结算）
       (isPdk && !isPdkSettlementResult(result)) ||
       (isMahjong && !isMahjongSettlementResult(result)) ||
-      (!isPdk && !isMahjong && (isPdkSettlementResult(result) || isMahjongSettlementResult(result)))
+      (!isPdk && !isMahjong && (isPdkSettlementResult(result) || isMahjongSettlementResult(result))) ||
+      !isDdz2ShapeOk
     ) {
       incGame(recordWriteFailuresTotal, record.gameType, 1, { kind: 'record_lost' });
       this.logger.warn(
@@ -1433,7 +1466,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       mode: room.mode,
       baseScore: room.baseScore,
       // 多玩法：pdk/麻将显式带 gameType/playerCount；斗地主**省略**以保持旧请求形状（缺省 = ddz/3）。
-      ...(isPdk || isMahjong ? { gameType, playerCount } : {}),
+      ...(isPdk || isMahjong || isDdz2 ? { gameType, playerCount } : {}),
       // 血流 T21（spec §4.5.6 / D16）：信封 variant 原样透传请求顶层；旧信封缺省 ⇒ 不带该键
       //（真源在 user-service：result.variant ?? req.variant ?? 'xzdd'）。
       ...(mahjongEnvelope?.variant === undefined ? {} : { variant: mahjongEnvelope.variant }),
@@ -1487,7 +1520,14 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           : { unusedCards: (record as PdkRecordEnvelope).unusedCards }
         : isMahjong
           ? {}
-          : { bottomCards: (record as DdzRecordEnvelope).bottomCards }),
+          : isDdz2
+            ? {
+                bottomCards: (record as DdzRecordEnvelope).bottomCards,
+                deadCards: (record as DdzRecordEnvelope).deadCards,
+                letCount: (record as DdzRecordEnvelope).letCount,
+                grabCount: (record as DdzRecordEnvelope).grabCount,
+              }
+            : { bottomCards: (record as DdzRecordEnvelope).bottomCards }),
       startedAt: record.startedAt,
       endedAt,
     };

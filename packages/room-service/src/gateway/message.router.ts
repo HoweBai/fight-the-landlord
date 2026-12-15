@@ -408,6 +408,7 @@ async function dispatch(
         message.payload.gameType,
         // 血流 T16（spec §4.5.4 / D18）：WS 入座的变体载荷（协议已校验「仅麻将合法」）。
         message.payload.variant,
+        message.payload.playerCount,
       );
 
     case 'room.leave':
@@ -751,6 +752,8 @@ async function handleJoin(
   gameType?: GameType,
   /** 血流 T16（spec §4.5.4 / D18）：麻将变体；缺省归一 `xzdd`（旧客户端）。 */
   variant?: MahjongVariant,
+  /** 2 人斗地主：客户端声明的房间容量人数；旧客户端缺省 ⇒ 12012。 */
+  playerCount?: number,
 ): Promise<Ack> {
   /**
    * **风控 T3 · 封禁读点 ④**（规格 §2.7-2 ④ / C9）：join 前读 `risk:banned:{userId}`，
@@ -812,6 +815,16 @@ async function handleJoin(
       ErrCode.GAME_UNAVAILABLE,
       roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
     );
+  }
+
+  // 斗地主 2 人竞技版：WS 入座无条件校验人数闸与客户端能力（在 socket.join/登记/清票前）。
+  if (roomGameType === 'doudizhu' && room.maxPlayers === 2) {
+    if (room.status === 'waiting' && !deps.configCache.supportsRoomPlayerCount('doudizhu', 2)) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
+    }
+    if (playerCount !== 2) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+    }
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：

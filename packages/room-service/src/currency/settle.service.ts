@@ -268,6 +268,19 @@ export function settlementShapeProblem(
   ) {
     return 'landlord/farmer score change is not an integer';
   }
+  if (!Array.isArray(result.farmerSeats)) return 'farmerSeats must be an array';
+  const expectedFarmers = seatNumbers.filter((s) => s !== result.landlordSeat);
+  const farmerSet = new Set(result.farmerSeats);
+  if (
+    farmerSet.size !== result.farmerSeats.length ||
+    result.farmerSeats.length !== expectedFarmers.length ||
+    expectedFarmers.some((s) => !farmerSet.has(s))
+  ) {
+    return 'farmerSeats must cover exactly the non-landlord seats';
+  }
+  if (seatNumbers.length === 2 && result.landlordScoreChange !== -result.farmerScoreChange) {
+    return '1v1 landlord/farmer score changes must be opposite';
+  }
   return null;
 }
 

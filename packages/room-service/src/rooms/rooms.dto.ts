@@ -86,4 +86,9 @@ export class JoinRoomDto {
   @IsOptional()
   @IsIn([...MAHJONG_VARIANTS])
   variant?: MahjongVariant;
+
+  /** 房间容量人数（仅 2 人斗地主需要客户端显式携带；旧客户端省略）。 */
+  @IsOptional()
+  @IsInt()
+  playerCount?: number;
 }

@@ -7,7 +7,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   entryFeeOf,
   ErrCode,
-  GAME_META,
+  capabilitiesFor,
   type Card,
   type CurrencyApplyData,
   type EntryFeeSkipReason,
@@ -235,6 +235,7 @@ export class RoomStartService {
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     const isPdk = gameType === 'paodekuai';
     const isMahjong = gameType === 'mahjong';
+    const isDdz2 = gameType === 'doudizhu' && room.maxPlayers === 2;
     /**
      * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的**第一个生产者**（`announce`）要从
      * 房间 meta 取变体 —— 麻将房旧 Hash 缺 variant 归一 `xzdd`（与 `RoomInfo` 同规则）；
@@ -243,7 +244,7 @@ export class RoomStartService {
      */
     const variant = isMahjong ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // pdk/麻将全程 strict：失败**不得**写 playing / 调 onSeats / 取消票。
-    const strict = isPdk || isMahjong ? true : options.strict;
+    const strict = isPdk || isMahjong || isDdz2 ? true : options.strict;
 
     /**
      * 血流 T17（spec §4.5.3 / D6）：xlch 关闸 ⇒ **fatal** —— 立即取消房 +
@@ -272,7 +273,7 @@ export class RoomStartService {
 
     const filled = await this.fillBots(code, room, variant);
     if (!filled) {
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         return this.failPdkStart(code, room, room.players, 'bot_fill', 'bot fill failed', options.onSeats);
       }
       incGame(gameStartFailuresTotal, gameType, 1, { reason: 'bot_fill' });
@@ -324,7 +325,7 @@ export class RoomStartService {
       }
     } catch (err) {
       this.logger.error(`Failed to store match:pending / reconnect record for ${code}: ${String(err)}`);
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         return this.failPdkStart(
           code, room, filled.seats, 'pending_write', 'match:pending write failed', options.onSeats,
         );
@@ -398,7 +399,7 @@ export class RoomStartService {
     }
 
     // 斗地主：`onSeats` 仍在开局**之前**（旧顺序逐字保留）；pdk 后置到 game.start 成功之后。
-    if (!isPdk && !isMahjong && options.onSeats) {
+    if (!isPdk && !isMahjong && !isDdz2 && options.onSeats) {
       try {
         await options.onSeats(filled.seats);
       } catch (err) {
@@ -415,7 +416,7 @@ export class RoomStartService {
       filled.bindings,
       strict,
       // pdk：读规则成功 → announce → game.start（顺序固定；好友房发布路径也如此）。
-      isPdk || isMahjong ? true : options.announceFirst === true,
+      isPdk || isMahjong || isDdz2 ? true : options.announceFirst === true,
       gameType,
       room.maxPlayers,
       // 血流 T16（§4.5.4）：`room.matched` 公告的变体维度（仅麻将；旧房归一 xzdd）。
@@ -425,7 +426,7 @@ export class RoomStartService {
     );
 
     if (!ok) {
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         // start_rpc 已在 startAndAnnounce 的 catch 计过；这里只做重试/取消
         return this.failPdkStart(code, room, filled.seats, null, 'game.start failed', options.onSeats);
       }
@@ -438,7 +439,7 @@ export class RoomStartService {
      * ④ pdk：`onSeats` **后置**到 `game.start` 成功之后（spec RH3-a/§4.6.3）。
      * 失败只 WARN —— 房已开成功；未删的票由下一轮扫描凭 claim（= roomCode）幂等清理。
      */
-    if ((isPdk || isMahjong) && options.onSeats) {
+    if ((isPdk || isMahjong || isDdz2) && options.onSeats) {
       try {
         await options.onSeats(filled.seats);
       } catch (err) {
@@ -457,7 +458,7 @@ export class RoomStartService {
       room.mode === 'gold'
         ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType, variant)
         : Promise.resolve(),
-      GAME_META[gameType].capabilities.cardCounter
+      capabilitiesFor(gameType, room.maxPlayers).cardCounter
         ? this.updateCardCounterStatuses(code, room.mode, filled.seats)
         : Promise.resolve(),
     ]);
@@ -572,6 +573,11 @@ export class RoomStartService {
     const botBindings: BotBinding[] = [];
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     try {
+      // 2 人斗地主竞技版：不补机器人、不恢复机器人（缺人返回 null，由 autostart 满座守卫兜底）。
+      if (gameType === 'doudizhu' && room.maxPlayers === 2) {
+        if (room.players.length >= room.maxPlayers) return { seats: room.players, bindings: [] };
+        return null;
+      }
       const empty = room.maxPlayers - room.players.length;
       for (let i = 0; i < empty; i += 1) {
         // 真正落到哪个座位由 `addBot` 内部的 **HSETNX** 决定（原子）—— 这里给的只是下界，

@@ -161,7 +161,11 @@ export function matchQueueKey(
   region = DEFAULT_REGION,
   variant?: MahjongVariant,
 ): string {
-  if (gameType === 'doudizhu') return `match:queue:${mode}:${baseScore}:${region}`;
+  if (gameType === 'doudizhu') {
+    // 3 人保持旧 3 段键（旧票零迁移）；2 人竞技版走新 5 段键与 3 人隔离。
+    if (playerCount === 2) return `match:queue:${mode}:doudizhu:2:${baseScore}:${region}`;
+    return `match:queue:${mode}:${baseScore}:${region}`;
+  }
   if (gameType === 'mahjong' && variant === 'xlch') {
     return `match:queue:${mode}:mahjong:xlch:${playerCount}:${baseScore}:${region}`;
   }
@@ -242,6 +246,8 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     const gameType = five[2]!;
     const playerCount = Number(five[3]);
     if (!isGameType(gameType) || !supportsPlayerCount(gameType, playerCount)) return null;
+    // 斗地主仅 2 人竞技版使用 5 段键；3 人走旧 3 段键。
+    if (gameType === 'doudizhu' && playerCount !== 2) return null;
     return {
       key,
       mode: five[1] as MatchMode,
@@ -1095,7 +1101,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 关闭 ⇒ 走独立的 `processQueueNoBots`：只接受 **playerCount 名真人**满座、缺人发等待提示、
      * 总等待上限到点发 12007 —— **绝不**问门禁、**绝不**用机器人给缺人子集开局。
      */
-    if (!this.botFillEnabled(mode, queue.gameType, variant)) {
+    const ddzTwo = queue.gameType === 'doudizhu' && queue.playerCount === 2;
+    if (ddzTwo || !this.botFillEnabled(mode, queue.gameType, variant)) {
       await this.processQueueNoBots(alive, tickets, queue, predicates, now, bumped);
       return;
     }

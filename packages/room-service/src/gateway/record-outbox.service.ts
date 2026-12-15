@@ -107,7 +107,16 @@ export function recordOutboxField(
 export function isValidRecordRequest(value: unknown): value is RecordWriteRequest {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Partial<RecordWriteRequest>;
+  const ddz2ShapeOk =
+    !(r.playerCount === 2 && (r.gameType === undefined || r.gameType === 'doudizhu')) ||
+    (typeof r.bottomCards === 'string' &&
+      r.bottomCards.length === 6 &&
+      typeof r.deadCards === 'string' &&
+      r.deadCards.length === 18 &&
+      Number.isInteger(r.letCount) &&
+      Number.isInteger(r.grabCount));
   return (
+    ddz2ShapeOk &&
     typeof r.roomCode === 'string' &&
     r.roomCode.length > 0 &&
     Number.isInteger(r.gameVersion) &&

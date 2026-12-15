@@ -421,6 +421,12 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     return typeof value === 'boolean' ? value : true;
   }
 
+  /** 斗地主 2 人竞技版开关（2026-12-16）：种子 false ⇒ 只开放 3 人。 */
+  doudizhuTwoPlayerEnabled(): boolean {
+    const value = this.snapshot?.['game.doudizhu.twoPlayerEnabled']?.value;
+    return typeof value === 'boolean' ? value : false;
+  }
+
   /** 玩法是否开放（两个玩法都读运营开关）。 */
   gameEnabled(gameType: GameType): boolean {
     switch (gameType) {
@@ -444,11 +450,17 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 房间人数是否可开（Task 2.2 / spec §4.6.2）：先查 `GameMeta.supportedPlayerCounts`，
-   * 再按 2/4 两闸分别收窄跑得快（3 人恒开）。斗地主只支持 3（`GameMeta` 单一真源）。
+   * 房间人数是否可开：先查 `GameMeta.supportedPlayerCounts`，
+   * 再按玩法收窄——斗地主 2 人读 `doudizhuTwoPlayerEnabled`（3 人恒开）；
+   * 跑得快 2/4 人读各自开关（3 人恒开）。
    */
   supportsRoomPlayerCount(gameType: GameType, playerCount: number): boolean {
     if (!supportsPlayerCount(gameType, playerCount)) return false;
+    if (gameType === 'doudizhu') {
+      if (playerCount === 3) return true;
+      if (playerCount === 2) return this.doudizhuTwoPlayerEnabled();
+      return false;
+    }
     if (gameType !== 'paodekuai' || playerCount === 3) return true;
     if (playerCount === 2) return this.paodekuaiTwoPlayerEnabled();
     if (playerCount === 4) return this.paodekuaiNonThreePlayerEnabled();

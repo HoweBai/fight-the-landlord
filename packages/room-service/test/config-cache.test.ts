@@ -1285,6 +1285,12 @@ describe('ConfigCacheService：多玩法配置（Task 2.2）', () => {
     expect(both.supportsRoomPlayerCount('paodekuai', 2)).toBe(true);
     expect(both.supportsRoomPlayerCount('paodekuai', 4)).toBe(true);
     both.onApplicationShutdown();
+
+    // 斗地主 2 人竞技版：默认关 ⇒ 2 人不可开；开闸 ⇒ 2 人可开、3 人恒开
+    const ddzOn = await bootCache({ 'game.doudizhu.twoPlayerEnabled': true });
+    expect(ddzOn.supportsRoomPlayerCount('doudizhu', 2)).toBe(true);
+    expect(ddzOn.supportsRoomPlayerCount('doudizhu', 3)).toBe(true);
+    ddzOn.onApplicationShutdown();
   });
 });
 

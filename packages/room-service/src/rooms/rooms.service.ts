@@ -353,6 +353,8 @@ export class RoomsService {
     gameType: GameType = DEFAULT_GAME_TYPE,
     /** 血流成河 S1（D5/D18）：客户端变体；缺省归一 `xzdd`（旧客户端）。 */
     variant?: MahjongVariant,
+    /** 2 人斗地主：客户端声明的房间容量人数（旧客户端缺省 ⇒ 被拒 12012）。 */
+    playerCount?: number,
   ): Promise<Room> {
     const room = await this.findOne(code);
     if (!room) throw new DomainError(ErrCode.ROOM_NOT_FOUND, '房间不存在');
@@ -412,6 +414,15 @@ export class RoomsService {
         ErrCode.GAME_UNAVAILABLE,
         roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
       );
+    }
+    // 斗地主 2 人竞技版：占座前校验人数闸与客户端能力（旧客户端缺 playerCount ⇒ 12012 不占座）。
+    if (roomGameType === 'doudizhu' && room.maxPlayers === 2) {
+      if (!this.configCache.supportsRoomPlayerCount('doudizhu', 2)) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
+      }
+      if (playerCount !== 2) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+      }
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
