@@ -214,6 +214,9 @@ export interface Ddz2PlayerView extends GameViewBase<Card> {
   winner?: 'landlord' | 'farmer';
 }
 
+/** 斗地主视图（3 人旧形状或 2 人竞技版）——客户端消费方联合类型。 */
+export type DdzPlayerView = PlayerView | Ddz2PlayerView;
+
 /** 出站对局视图联合（按 `gameType` 判别；缺失 ⇒ 斗地主）。 */
 export type GameView = PlayerView | Ddz2PlayerView | PdkPlayerView | MahjongPlayerView;
 
