@@ -29,7 +29,7 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from '@fight-the-landlord/protocol';
-import type { MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
+import type { Ddz2Record, MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
 import * as rest from '../../net/rest';
 import { dispatchRestFailure } from '../../net/errors';
 import { playerMessage } from '../../net/copy';
@@ -71,6 +71,8 @@ const records = ref<MyRecord[]>([]);
 const pdkRecords = ref<PdkRecord[]>([]);
 /** 四川麻将战绩（T12；与 ddz/pdk 分开存）。 */
 const mahjongRecords = ref<MahjongRecordView[]>([]);
+/** 二人斗地主战绩（独立表，与 3 人斗地主分开存）。 */
+const ddz2Records = ref<Ddz2Record[]>([]);
 /**
  * 玩法筛选（S6.3）：历史页按玩法分表（pdk 单独建表）。
  * 缺省斗地主 —— 旧行为/旧客户端零破坏；切玩法 = 重置列表 + cursor 重新拉第一页。
@@ -117,8 +119,9 @@ function toggleFilter(key: FilterKey) {
 }
 
 /** 标签 → 显示值（下拉触发按钮用）。 */
-const GAME_LABEL: Readonly<Record<typeof GAME_MODES[number]['id'], string>> = {
+const GAME_LABEL: Readonly<Record<HistoryGame, string>> = {
   doudizhu: '斗地主',
+  doudizhu2p: '二人斗地主',
   paodekuai: '跑得快',
   mahjong: '麻将',
 };
@@ -129,10 +132,16 @@ const GAME_LABEL: Readonly<Record<typeof GAME_MODES[number]['id'], string>> = {
  * （直接复用 `GAME_MODES` 会出现两条「麻将」，同一张表被筛两次且 `:key` 撞车）。
  * 标签取 `GAME_LABEL`（与触发按钮同源，显示「麻将」而不是某一张变体卡的名字）。
  */
-type HistoryGame = 'doudizhu' | 'paodekuai' | 'mahjong';
-const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = GAME_MODES.filter(
-  (mode, index, all) => all.findIndex((m) => m.id === mode.id) === index,
-).map((mode) => ({ id: mode.id, name: GAME_LABEL[mode.id] }));
+type HistoryGame = 'doudizhu' | 'doudizhu2p' | 'paodekuai' | 'mahjong';
+const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = (() => {
+  const base = GAME_MODES.filter(
+    (mode, index, all) => all.findIndex((m) => m.id === mode.id) === index,
+  ).map((mode) => ({ id: mode.id as HistoryGame, name: GAME_LABEL[mode.id] }));
+  const out = [...base];
+  const at = out.findIndex((m) => m.id === 'doudizhu');
+  out.splice(at + 1, 0, { id: 'doudizhu2p', name: '二人斗地主' });
+  return out;
+})();
 const MODE_LABEL_SHORT: Readonly<Record<string, string>> = {
   all: '全部',
   random: '匹配',
@@ -277,6 +286,28 @@ const pdkCards = computed(() =>
     open: expandedKeys.value.has(pdkKey(record)),
   })),
 );
+function ddz2Key(record: Ddz2Record): string {
+  return `ddz2:${record.roomCode}:${record.endedAt}`;
+}
+function ddz2MineOf(record: Ddz2Record): Ddz2Record['players'][number] | undefined {
+  return record.players.find((p) => p.seat === record.mySeat);
+}
+function ddz2Name(record: Ddz2Record, p: Ddz2Record['players'][number]): string {
+  return p.nickname ?? (p.seat === record.mySeat ? '我' : `玩家${p.seat}`);
+}
+const ddz2Cards = computed(() =>
+  ddz2Records.value.map((record) => {
+    const key = ddz2Key(record);
+    const mine = ddz2MineOf(record) ?? null;
+    return {
+      key,
+      record,
+      mine,
+      won: mine?.won === true,
+      open: expandedKeys.value.has(key),
+    };
+  }),
+);
 
 /** 变体标签（T32）：卡片玩法标签 —— 血战到底 / 血流成河。 */
 const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
@@ -374,6 +405,33 @@ async function load(cursor: string | undefined, replayed = false) {
         const page = res.data ?? { items: [], nextCursor: null };
         mahjongRecords.value =
           cursor === undefined ? page.items : [...mahjongRecords.value, ...page.items];
+        nextCursor.value = page.nextCursor;
+        notices.dismiss('history');
+        return;
+      }
+      await dispatchRestFailure(res, {
+        toast: (report) => {
+          error.value = `历史战绩加载失败：${playerMessage(report.code, {
+            context: 'rest',
+            serverMessage: report.message,
+          })}`;
+          showHistoryError(error.value);
+        },
+        signOutLocally: (report) => {
+          stopGameSession();
+          auth.sessionEnded(playerMessage(report.code, { context: 'auth' }));
+        },
+        replay: () => (replayed ? Promise.resolve() : load(cursor, true)),
+      });
+      return;
+    }
+    if (filterGame.value === 'doudizhu2p') {
+      const res = await rest.fetchDdz2Records(buildFetchOptions(cursor));
+      if (generation !== loadGeneration) return;
+      if (res.code === 0) {
+        const page = res.data ?? { items: [], nextCursor: null };
+        ddz2Records.value =
+          cursor === undefined ? page.items : [...ddz2Records.value, ...page.items];
         nextCursor.value = page.nextCursor;
         notices.dismiss('history');
         return;
@@ -612,7 +670,7 @@ onMounted(() => {
 
       <view class="history__body">
         <scroll-view
-          v-if="records.length > 0 || pdkRecords.length > 0 || mahjongRecords.length > 0"
+          v-if="records.length > 0 || ddz2Records.length > 0 || pdkRecords.length > 0 || mahjongRecords.length > 0"
           class="history__list"
           scroll-y
           @scrolltolower="loadMore"
@@ -667,6 +725,62 @@ onMounted(() => {
               </view>
             </view>
           </view>
+          </template>
+
+          <!-- 二人斗地主战绩（独立表；让牌数/21 张手牌/地主牌 3 张/废牌 9 张）。 -->
+          <template v-else-if="filterGame === 'doudizhu2p'">
+            <view v-for="card in ddz2Cards" :key="card.key" class="history__card history__card--pdk">
+              <button type="button" class="history__summary" @click="toggle(card.key)">
+                <view class="history__row">
+                  <text class="history__time">{{ formatTime(card.record.endedAt) }}</text>
+                  <text class="history__mode">{{ MODE_LABEL[card.record.mode] }}</text>
+                  <text class="history__mode">二人斗地主</text>
+                  <text class="history__mode">2 人局</text>
+                </view>
+                <view class="history__row">
+                  <text class="history__role">{{ card.mine ? ROLE_LABEL[card.mine.role] : '—' }}</text>
+                  <text
+                    class="history__result"
+                    :class="{
+                      'history__result--win': card.mine?.won === true,
+                      'history__result--lose': card.mine !== null && !card.mine.won,
+                    }"
+                  >{{ card.mine ? (card.mine.won ? '胜' : '负') : '—' }}</text>
+                  <text class="history__score">{{ card.mine ? formatDelta(card.mine.scoreChange) : '—' }}</text>
+                  <text class="history__mode">让牌 {{ card.record.letCount }} 张</text>
+                  <text class="history__mode">倍数 {{ card.record.multiplier }}</text>
+                  <text v-if="card.record.mode === 'gold'" class="history__money">
+                    {{ card.record.moneyDelta === null ? '—' : formatDelta(card.record.moneyDelta) }}
+                  </text>
+                  <text class="history__expand">{{ card.open ? '收起' : '展开' }}</text>
+                </view>
+              </button>
+
+              <view v-if="card.open" class="history__detail">
+                <view class="history__row history__pdk-tags">
+                  <text class="history__mode">已抢 {{ card.record.grabCount }} 次</text>
+                  <text v-if="card.record.spring !== 'none'" class="history__mode">
+                    {{ card.record.spring === 'spring' ? '春天' : '反春天' }}
+                  </text>
+                </view>
+                <view v-for="p in card.record.players" :key="p.seat" class="history__player">
+                  <view class="history__player-head">
+                    <text class="history__player-name">{{ ddz2Name(card.record, p) }}</text>
+                    <text class="history__player-role">{{ ROLE_LABEL[p.role] }}</text>
+                    <text class="history__player-score">{{ formatDelta(p.scoreChange) }}</text>
+                  </view>
+                  <Hand :cards="p.hand" size="small" enter="none" />
+                </view>
+                <view class="history__bottom">
+                  <text class="history__bottom-title">地主牌</text>
+                  <BottomCards :cards="card.record.bottomCards" />
+                </view>
+                <view class="history__bottom">
+                  <text class="history__bottom-title">废牌</text>
+                  <Hand :cards="card.record.deadCards" size="small" enter="none" />
+                </view>
+              </view>
+            </view>
           </template>
 
           <!-- S6.3：跑得快战绩（不同于斗地主：无地主/底牌；显示名次、剩余张数、倍数与标记）。 -->

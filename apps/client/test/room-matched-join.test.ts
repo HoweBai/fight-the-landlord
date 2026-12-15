@@ -108,6 +108,37 @@ describe('room.matched → 自动进房（§8.2 / R50）', () => {
     await vi.waitFor(() => expect(auth.page).toBe('table'));
   });
 
+  it('二人斗地主：room.matched playerCount=2 ⇒ room.join 带 playerCount:2（3 人/其他玩法不带）', async () => {
+    const { socket, auth, store } = await boot();
+    socket.push(
+      serverMessage(
+        'room.matched',
+        { roomCode: 'D2R1', seat: 1, gameType: 'doudizhu', playerCount: 2 },
+        0,
+      ),
+    );
+    const joins = socket.emittedOf('room.join');
+    expect(joins).toHaveLength(1);
+    expect(joins[0]!.env.payload).toEqual({
+      roomCode: 'D2R1',
+      gameType: 'doudizhu',
+      playerCount: 2,
+    });
+    expect(store.playerCount).toBe(2);
+    joins[0]!.ack(null, {
+      code: 0,
+      data: {
+        roomCode: 'D2R1',
+        seat: 1,
+        players: [
+          { id: 'p0', seat: 0 },
+          { id: 'p1', seat: 1 },
+        ],
+      },
+    });
+    await vi.waitFor(() => expect(auth.page).toBe('table'));
+  });
+
   it('R61：join 的 ack 不带 status → 不得沿用上一局的 roomStatus（更不得编一个）', async () => {
     const { socket, auth, store } = await boot();
 

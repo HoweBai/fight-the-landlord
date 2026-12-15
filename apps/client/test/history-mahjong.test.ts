@@ -117,15 +117,16 @@ async function chooseMahjong(wrapper: ReturnType<typeof mountHistory>['wrapper']
 }
 
 describe('T32 ① 玩法筛选：麻将按 GameType 去重（T25 双卡不得漏进筛选）', () => {
-  it('玩法下拉恰三条（斗地主/麻将/跑得快）——「麻将」只出现一次', async () => {
+  it('玩法下拉四条（斗地主/二人斗地主/麻将/跑得快）——「麻将」只出现一次', async () => {
     const { wrapper } = mountHistory();
     await flushPromises();
 
     await wrapper.find('.history__select').trigger('click');
     const labels = wrapper.findAll('.history__dropdown-item').map((i) => flat(i.text()));
 
-    expect(labels, '历史接口按 gameType 筛：一个玩法一条（麻将不得因双卡出现两条）').toEqual([
+    expect(labels, '历史接口按玩法/人数筛：斗地主、二人斗地主、麻将、跑得快').toEqual([
       '斗地主',
+      '二人斗地主',
       '麻将',
       '跑得快',
     ]);

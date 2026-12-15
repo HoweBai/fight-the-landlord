@@ -22,7 +22,8 @@ import {
   parseHand,
   type BeatTarget,
   type Card,
-  type PlayerView,
+  type Ddz2PlayerView,
+  type DdzPlayerView,
 } from "@fight-the-landlord/protocol";
 import BidPanel from "../../BidPanel.vue";
 import BottomCards from "../../BottomCards.vue";
@@ -42,7 +43,7 @@ import { useLandscapeViewport } from "../../../composables/useLandscapeViewport"
 /** 壳传入的会话事实与门控件（board 不从 store 取任何东西）。 */
 const props = defineProps<{
   /** 裁剪视图；`null` = 等待发牌（顶栏仍渲染） */
-  view: PlayerView | null;
+  view: DdzPlayerView | null;
   mySeat: number | null;
   /** 页面唯一的倒计时读数（壳的 `useCountdown`） */
   seconds: number;
@@ -86,6 +87,15 @@ const viewport = useLandscapeViewport();
 
 const view = computed(() => props.view);
 const mySeat = computed(() => props.mySeat);
+/** 本局人数（牌桌只信视图；旧服务端缺省 3）。 */
+const playerCount = computed(() => props.view?.playerCount ?? 3);
+const isTwoPlayer = computed(() => playerCount.value === 2);
+const ddz2View = computed<Ddz2PlayerView | null>(() =>
+  props.view && props.view.playerCount === 2 ? (props.view as Ddz2PlayerView) : null,
+);
+const letCount = computed<number | null>(() => ddz2View.value?.bidPhase.letCount ?? null);
+const grabCount = computed<number | null>(() => ddz2View.value?.bidPhase.grabCount ?? null);
+const deadCards = computed(() => ddz2View.value?.deadCards ?? null);
 const hand = computed<readonly Card[]>(() => props.view?.hand ?? []);
 const cardCounts = computed<readonly number[]>(() => props.view?.cardCounts ?? [0, 0, 0]);
 const bottomCards = computed(() => props.view?.bottomCards ?? null);
@@ -179,8 +189,19 @@ const myTrustee = computed<boolean>(() => {
  */
 const seats = computed<[number, number]>(() => {
   const me = props.mySeat;
+  if (isTwoPlayer.value) {
+    if (me === null) return [1, 0];
+    return [(me + 1) % 2, me];
+  }
   if (me === null) return [0, 1];
   return [(me + 2) % 3, (me + 1) % 3];
+});
+
+/** 2 人局唯一对手座位（顶部居中）。 */
+const twoSeat = computed<number | null>(() => {
+  if (!isTwoPlayer.value) return null;
+  const me = props.mySeat;
+  return me === null ? 1 : (me + 1) % 2;
 });
 
 /**
@@ -193,6 +214,9 @@ function actionOf(seat: number) {
 }
 const leftAction = computed(() => actionOf(seats.value[0]!));
 const rightAction = computed(() => actionOf(seats.value[1]!));
+const twoAction = computed(() =>
+  twoSeat.value === null ? null : actionOf(twoSeat.value),
+);
 const myAction = computed(() =>
   props.mySeat === null ? null : actionOf(props.mySeat),
 );
@@ -229,6 +253,9 @@ const leftBidEcho = computed(() =>
 );
 const rightBidEcho = computed(() =>
   showBidEcho.value && seats.value[1] !== undefined ? bidEchoOf(seats.value[1]) : null,
+);
+const twoBidEcho = computed(() =>
+  showBidEcho.value && twoSeat.value !== null ? bidEchoOf(twoSeat.value) : null,
 );
 
 function nameOf(seat: number): string {
@@ -344,7 +371,9 @@ const isLegalLocal = computed<boolean>(() => {
 });
 const isLandlord = computed(() => landlordSeat.value === props.mySeat);
 const passOnly = computed(() => beatTarget.value !== null && cannotBeat.value);
-const canPass = computed(() => beatTarget.value !== null || !isLandlord.value);
+const canPass = computed(() =>
+  isTwoPlayer.value ? beatTarget.value !== null : beatTarget.value !== null || !isLandlord.value,
+);
 const firstPlayDual = computed(
   () => !canPass.value && !passOnly.value && !cannotBeat.value,
 );
@@ -431,7 +460,7 @@ function onTrustee(on: boolean): void {
             记牌器横条：紧挨返回按钮。用户裁决：不挤底牌（底牌在 center 保持居中）。
           -->
           <CardCounter
-            v-if="cardCounterGate && !settlementRevealed"
+            v-if="cardCounterGate && !isTwoPlayer && !settlementRevealed"
             class="table__bar-counter"
           />
         </view>
@@ -506,6 +535,10 @@ function onTrustee(on: boolean): void {
         <text v-else class="table__phase">{{
           view?.state ?? "等待发牌"
         }}</text>
+        <text
+          v-if="isTwoPlayer && !redealVisible && letCount !== null"
+          class="table__let"
+        >让牌 {{ letCount }} 张{{ grabCount !== null ? ` · 已抢 ${grabCount} 次` : '' }}</text>
       </view>
 
       <!--
@@ -533,7 +566,46 @@ function onTrustee(on: boolean): void {
           ⚠️ 只有真有牌的一手才挂 PlayArea；空窗口下列里可能只有钟（轮到他）或什么都没有。
           ⚠️ `.table__center` 必须**常驻**，否则两侧座位会挤到中间去。
         -->
-        <view class="table__mid">
+        <view v-if="isTwoPlayer" class="table__mid table__mid--two">
+          <view class="table__two-opp">
+            <Seat
+              v-bind="seatProps(twoSeat ?? 0)"
+              layout="horizontal"
+              class="table__seat table__two-seat"
+            />
+            <view class="table__two-timer">
+              <TurnTimer v-bind="timerProps(twoSeat ?? 0)" />
+            </view>
+          </view>
+          <view class="table__two-play">
+            <PlayArea
+              v-if="twoAction && twoAction.cards"
+              class="table__played-slot"
+              :cards="twoAction.cards"
+            />
+            <text
+              v-else-if="twoAction && twoAction.cards === null"
+              class="table__play-pass anim-toast-in"
+              >不出</text
+            >
+            <text v-if="twoBidEcho" class="table__play-bid-echo anim-toast-in">{{
+              twoBidEcho
+            }}</text>
+          </view>
+          <view class="table__two-center">
+            <text v-if="sceneName !== null && !isPlaying" class="table__scene-name">{{
+              sceneName
+            }}</text>
+            <text v-if="sceneBase !== null" class="table__scene-base"
+              >底分 {{ sceneBase }}</text
+            >
+          </view>
+          <view v-if="isEnded && deadCards && deadCards.length > 0" class="table__two-dead">
+            <text class="table__two-dead-title">废牌</text>
+            <Hand :cards="deadCards" size="small" enter="none" reflow />
+          </view>
+        </view>
+        <view v-else class="table__mid">
           <Seat v-bind="seatProps(seats[0]!)" class="table__seat" />
           <view class="table__play-col table__play-col--left">
             <TurnTimer v-bind="timerProps(seats[0]!)" />
@@ -1125,6 +1197,68 @@ function onTrustee(on: boolean): void {
  * ⇒ 退役它们是安全的；`.table__center` 保留（它现在是「场次名 + 占位」的居中容器）。
  * ⚠️ `.table__center` 必须**常驻**（`v-if` 只加在里面的 PlayArea 上），否则两侧座位会挤到中间去。
  */
+.table__mid--two {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: $ftl-space-3;
+}
+.table__two-opp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.table__two-opp .table__two-seat {
+  align-self: center;
+  margin-bottom: 0;
+}
+.table__two-timer {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: $ftl-space-5;
+}
+.table__two-play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: $ftl-card-mid-h;
+}
+.table__two-play .table__played-slot {
+  flex: 0 1 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.table__two-center {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-4;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.table__two-dead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-2;
+  max-width: 100%;
+  overflow: hidden;
+}
+.table__two-dead-title {
+  color: rgba($ftl-color-on-primary, 0.5);
+  font-size: $ftl-font-xs;
+}
+.table__let {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba($ftl-color-night-deep, 0.6);
+  white-space: nowrap;
+}
 .table__mid {
   display: flex;
   flex-direction: row;

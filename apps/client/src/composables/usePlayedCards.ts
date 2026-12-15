@@ -69,8 +69,8 @@ export function usePlayedCards(): PlayedCardsTracker {
     // 自动追踪 ⇒ 不依赖「watch 源一定触发」的假设；flush:sync ⇒ 快照一到立即更新。
     watchEffect(
       () => {
-        // 开关关闭 ⇒ 清空并跳过累积（不白跑；旧页面留下的单例同样受控）。
-        if (!store.cardCounterEnabled) {
+        // 开关关闭或二人斗地主（2 人竞技版无记牌器）⇒ 清空并跳过累积。
+        if (!store.cardCounterEnabled || (store.view?.gameType !== 'paodekuai' && store.view?.playerCount === 2)) {
           if (played.size > 0) {
             played.clear();
             bump();

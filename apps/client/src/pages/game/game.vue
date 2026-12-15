@@ -27,6 +27,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
+  capabilitiesFor,
   type MahjongVariant,
   type RoomInfo,
 } from "@fight-the-landlord/protocol";
@@ -288,7 +289,7 @@ const ccPerHour = computed(() => store.cardCounterPricePerHourCoins);
  */
 const ccPanelVisible = computed(
   () =>
-    GAME_META[store.activeGameType].capabilities.cardCounter &&
+    capabilitiesFor(store.activeGameType, store.effectivePlayerCount).cardCounter &&
     store.cardCounterEnabled &&
     store.roomMode === "gold" &&
     typeof ccPerGame.value === "number" &&
@@ -364,6 +365,7 @@ function confirmCardCounterPurchase(label: string): Promise<boolean> {
 }
 
 async function loadCardCounterStatus(): Promise<void> {
+  if (store.activeGameType === 'doudizhu' && store.effectivePlayerCount === 2) return;
   try {
     const res = await rest.fetchCardCounterStatus();
     if (res.code === 0 && res.data) {
@@ -525,6 +527,7 @@ async function sendCardCounterPurchase(pending: PendingCardCounterPurchase): Pro
 
 /** 重挂载对账：同 userId、未超 24h 的待确认记录 ⇒ 同 requestId 重试。 */
 async function resumePendingCardCounterPurchase(): Promise<void> {
+  if (store.activeGameType === 'doudizhu' && store.effectivePlayerCount === 2) return;
   const pending = loadPendingCardCounterPurchase();
   if (!pending) return;
   if (pending.userId !== auth.userId) {
@@ -835,6 +838,25 @@ async function resolveJoinVariant(
 }
 
 /**
+ * 二人斗地主容量解析：新客户端进 2 人房必须在 REST/WS join 携带 playerCount=2
+ * （旧客户端不带会被服务端 12012 拒）。仅斗地主 2 人房带键，其余零变化。
+ */
+async function resolveJoinPlayerCount(
+  code: string,
+  known?: number,
+): Promise<number | undefined> {
+  if (store.activeGameType !== "doudizhu") return undefined;
+  const listOf = () => (Array.isArray(rooms.value) ? rooms.value : []);
+  let count = known ?? listOf().find((r) => r.code === code)?.maxPlayers;
+  // 手输房号且当前选的是 2 人 ⇒ 刷新一次列表解析容量；3 人路径保持旧行为（不多发列表请求）。
+  if (count === undefined && store.effectivePlayerCount === 2) {
+    await loadRooms();
+    count = listOf().find((r) => r.code === code)?.maxPlayers;
+  }
+  return count === 2 ? 2 : undefined;
+}
+
+/**
  * 进房：**同一条 `room.join` 的唯一实现**（R61/R454）。
  *
  * 三条入口全部走这里，**不得**复制第二份 `room.join` 逻辑：
@@ -864,7 +886,7 @@ async function resolveJoinVariant(
  * ⚠️ 归一化后的局部变量**叫 `code`**：`game-store-session-reset.test.ts` 的源码级断言
  * （R418：两条进房路径共用 `setRoom`）钉的就是 `store.setRoom(code,` 这个字面量。
  */
-async function join(entered?: string, replayed = false, knownVariant?: MahjongVariant) {
+async function join(entered?: string, replayed = false, knownVariant?: MahjongVariant, knownPlayerCount?: number) {
   const code = (entered ?? joinCode.value).trim().toUpperCase();
   if (!code || busy.value) return;
   busy.value = true;
@@ -872,8 +894,9 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
   try {
     // 血流成河 T28：变体只解析一次，REST 占座与 WS 挂载用同一个值。
     const variant = await resolveJoinVariant(code, knownVariant);
+    const joinPlayerCount = await resolveJoinPlayerCount(code, knownPlayerCount);
     // ① REST 占座（spec §3.2 的 ①）：失败就**不**发 WS、**不**进牌桌（R807）
-    const seated = await rest.joinRoom(code, store.activeGameType, variant);
+    const seated = await rest.joinRoom(code, store.activeGameType, variant, joinPlayerCount);
     if (seated.code !== 0) {
       /**
        * Task 9：REST 占座不是会话失效场景 —— 12001/12002/12004/12008 在 `CLIENT_ACTION`
@@ -902,7 +925,7 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
           stopGameSession();
           auth.sessionEnded(playerMessage(report.code, { context: "auth" }));
         },
-        replay: () => (replayed ? Promise.resolve() : join(code, true, variant)),
+        replay: () => (replayed ? Promise.resolve() : join(code, true, variant, knownPlayerCount)),
       });
       return;
     }
@@ -915,6 +938,7 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
       roomCode: code,
       gameType: store.activeGameType,
       ...(variant === undefined ? {} : { variant }),
+      ...(joinPlayerCount === undefined ? {} : { playerCount: joinPlayerCount }),
     });
     if (outcome.status === "blocked") {
       if (outcome.reason instanceof ConnectionDeadError) return;
@@ -968,6 +992,7 @@ async function createAndJoin(replayed = false) {
   notices.dismiss("game-error");
   let roomCode = "";
   let createdVariant: MahjongVariant | undefined;
+  let createdPlayerCount: number | undefined;
   try {
     const res = await rest.createRoom({
       mode: "practice",
@@ -1014,6 +1039,7 @@ async function createAndJoin(replayed = false) {
     // 血流成河 T28：建房回包的 `variant` 是权威变体（麻将必带；非麻将无此键）
     // ⇒ 进房直接用，免一次列表刷新去猜。
     createdVariant = res.data?.variant;
+    createdPlayerCount = res.data?.maxPlayers === 2 && store.activeGameType === 'doudizhu' ? 2 : undefined;
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
     reportError("game.createAndJoin", e);
@@ -1022,7 +1048,7 @@ async function createAndJoin(replayed = false) {
   } finally {
     busy.value = false;
   }
-  await join(roomCode, false, createdVariant);
+  await join(roomCode, false, createdVariant, createdPlayerCount);
 }
 
 onMounted(() => {

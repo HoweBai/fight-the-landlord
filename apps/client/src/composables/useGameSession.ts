@@ -199,6 +199,7 @@ export function createSessionOptions(
     roomCode: string,
     gameType: GameType,
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     const client = sessionRef.client;
     if (!client) return;
@@ -207,11 +208,17 @@ export function createSessionOptions(
      *（T28 的 `variantField()`）—— **仅「麻将 + 血流」**才带键；xzdd / 非麻将**省略键**
      *（缺键 = xzdd；非麻将带键会被协议校验拒成 10001，且 xzdd 零行为变化要求键集不动）。
      */
-    const payload: { roomCode: string; gameType: GameType; variant?: MahjongVariant } = {
+    const payload: {
+      roomCode: string;
+      gameType: GameType;
+      variant?: MahjongVariant;
+      playerCount?: number;
+    } = {
       roomCode,
       gameType,
     };
     if (gameType === 'mahjong' && variant === 'xlch') payload.variant = variant;
+    if (gameType === 'doudizhu' && playerCount === 2) payload.playerCount = 2;
     let outcome: RequestOutcome;
     try {
       // S5.3：所有 `room.join` 都带 gameType（旧服务端忽略；pdk 房缺它会被 12012 拒）。
@@ -275,7 +282,7 @@ export function createSessionOptions(
       // R49：已成局 → 匹配中状态终止（大厅按钮不再是「正在匹配…」）
       store.setMatching(false);
       // R50：§8.2 —— 收到推送后**主动进房**，成功才导航。
-      void joinMatchedRoom(payload.roomCode, gameType, variant);
+      void joinMatchedRoom(payload.roomCode, gameType, variant, payload.playerCount);
     },
     onRoomState: (payload) => {
       // 房态推送同样携带玩法/人数（旧服务端缺省 ⇒ 不清写）。

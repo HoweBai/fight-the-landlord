@@ -298,7 +298,7 @@ export function rooms(gameType?: GameType): Promise<RestResponse<RoomInfo[]>> {
  * `fetchClientConfig()` 与消费它的 store 都必须用**同一个**类型
  * （各写一份就是第二真源；`BaseScoreLevel` 的本仓定义已收敛进 protocol）。
  */
-export type { BaseScoreLevel, MahjongRecordView, PdkRecord, PdkRecordPlayer } from '@fight-the-landlord/protocol';
+export type { BaseScoreLevel, Ddz2Record, Ddz2RecordPlayer, MahjongRecordView, PdkRecord, PdkRecordPlayer } from '@fight-the-landlord/protocol';
 
 /**
  * 片⑦：**客户端配置** —— `GET /api/config` → `{ code, data: { baseScoreLevels, friendRoomEnabled, version } }`。
@@ -399,6 +399,7 @@ export function joinRoom(
   code: string,
   gameType?: GameType,
   variant?: MahjongVariant,
+  playerCount?: number,
 ): Promise<RestResponse<RoomInfo>> {
   /**
    * S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
@@ -411,6 +412,7 @@ export function joinRoom(
     {
       ...(gameType ? { gameType } : {}),
       ...(variant ? { variant } : {}),
+      ...(playerCount === 2 ? { playerCount } : {}),
     },
   );
 }
@@ -539,6 +541,12 @@ export interface MahjongRecordsPage {
   nextCursor: string | null;
 }
 
+/** 二人斗地主战绩分页（同端点、`gameType=doudizhu&playerCount=2`）。 */
+export interface Ddz2RecordsPage {
+  items: import('@fight-the-landlord/protocol').Ddz2Record[];
+  nextCursor: string | null;
+}
+
 /** 战绩筛选选项（全部可选；缺省 = 不过滤任何维度）。 */
 export interface FetchRecordsOptions {
   /** keyset 游标：客户端原样回传服务端签发的值，不解析不构造。 */
@@ -547,6 +555,8 @@ export interface FetchRecordsOptions {
   mode?: 'random' | 'practice' | 'gold';
   /** 多玩法（S5.4/S6.3）：缺省 = doudizhu（旧客户端零破坏）。 */
   gameType?: GameType;
+  /** 二人斗地主：仅 `gameType=doudizhu` 时传 2。 */
+  playerCount?: 2;
   /** 日期范围：epoch ms 整数，[from, to)；两者缺省则不过滤。 */
   from?: number;
   to?: number;
@@ -589,6 +599,14 @@ export function fetchMahjongRecords(
   >;
 }
 
+export function fetchDdz2Records(
+  options?: Omit<FetchRecordsOptions, 'gameType' | 'playerCount'>,
+): Promise<RestResponse<Ddz2RecordsPage>> {
+  return fetchMyRecords({ ...options, gameType: 'doudizhu', playerCount: 2 }) as unknown as Promise<
+    RestResponse<Ddz2RecordsPage>
+  >;
+}
+
 export function fetchMyRecords(options?: FetchRecordsOptions): Promise<RestResponse<MyRecordsPage>> {
   const params: string[] = [];
   if (options?.cursor !== undefined) params.push(`cursor=${encodeURIComponent(options.cursor)}`);
@@ -596,6 +614,7 @@ export function fetchMyRecords(options?: FetchRecordsOptions): Promise<RestRespo
   if (options?.from !== undefined) params.push(`from=${options.from}`);
   if (options?.to !== undefined) params.push(`to=${options.to}`);
   if (options?.gameType !== undefined) params.push(`gameType=${encodeURIComponent(options.gameType)}`);
+  if (options?.playerCount !== undefined) params.push(`playerCount=${options.playerCount}`);
   const path = params.length === 0 ? '/records/mine' : `/records/mine?${params.join('&')}`;
   return authedGet<MyRecordsPage>(path);
 }

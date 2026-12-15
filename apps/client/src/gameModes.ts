@@ -57,11 +57,17 @@ export const GAME_MODES = [
   {
     id: GAME_META.doudizhu.id,
     name: GAME_META.doudizhu.name,
-    tagline: '三人一局，比谁先出完手牌',
+    tagline: '三人经典 / 二人竞技，比谁先出完手牌',
     icon: undefined,
     description:
       '【基本规则】\n' +
       '三人一局，一人当地主（20 张），两人为农民（各 17 张）。地主先出牌，按逆时针依次轮流出牌，先出完牌的一方获胜。\n\n' +
+      '【二人斗地主 · 竞技版】\n' +
+      '· 54 张牌：每人 21 张 + 3 张暗置地主牌 + 9 张废牌（全程不可见，对局结束后公开）\n' +
+      '· 双方轮流抢地主，最多 5 次；每抢 1 次让牌数 +1（抢 4 次让牌 4 张、抢 5 次让牌 5 张）\n' +
+      '· 地主并入 3 张地主牌共 24 张，先出完即胜；农民剩余手牌 ≤ 让牌数（即出牌数 ≥ 21 - 让牌数）即胜\n' +
+      '· 牌型与三人斗地主一致；倍数 = 抢地主倍数（1+抢次数）× 2^炸弹数 × 春天/反春天（×2）\n' +
+      '· 二人场不补机器人、不开记牌器\n\n' +
       '【叫抢地主】\n' +
       '每局发 54 张牌：每人 17 张，剩余 3 张为底牌。\n' +
       '叫抢流程（一轮制）：\n' +
@@ -200,7 +206,7 @@ export function findModeByKey(key: string): GameMode | undefined {
  * 不会出现在人数切换里。
  */
 export const CLIENT_TABLE_PLAYER_COUNTS: Readonly<Record<GameType, readonly number[]>> = {
-  doudizhu: [3],
+  doudizhu: [2, 3],
   paodekuai: [2, 3, 4],
   mahjong: [4],
 };

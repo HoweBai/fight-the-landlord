@@ -201,7 +201,7 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
 
     expect(wrapper.findAll('.lobby__mode')).toHaveLength(1);
     expect(flat(wrapper.find('.lobby__mode-name').text())).toBe('斗地主');
-    expect(flat(wrapper.find('.lobby__mode-tagline').text())).toBe('三人一局，比谁先出完手牌');
+    expect(flat(wrapper.find('.lobby__mode-tagline').text())).toBe('三人经典 / 二人竞技，比谁先出完手牌');
     // R762：卡是 `<button>`（整卡可点），不是 `view` + `@click`。
     expect(wrapper.find('.lobby__mode').element.tagName, '玩法卡用 <button>（R762）').toBe('BUTTON');
     // R747：斗地主没有图标素材 ⇒ 走**CSS 兜底**（玩法名首字），不白屏。

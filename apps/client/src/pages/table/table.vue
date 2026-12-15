@@ -17,7 +17,7 @@
  * 「再来一局」：只写意向 + 回玩法页（`room.match` 的唯一实现仍在玩法页）。
  */
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
-import { ErrCode, isMahjongSettlementResult, isPdkSettlementResult, type Card, type MahjongAction } from "@fight-the-landlord/protocol";
+import { ErrCode, isMahjongSettlementResult, isPdkSettlementResult, type Card, type DdzPlayerView, type MahjongAction } from "@fight-the-landlord/protocol";
 import ConnectionOverlay from "../../components/ConnectionOverlay.vue";
 import NoticeStack from "../../components/NoticeStack.vue";
 import MoreMenu from "../../components/MoreMenu.vue";
@@ -127,9 +127,9 @@ const balances = computed<Array<number | null>>(() => {
  * S5.3：`store.view` 是 ddz/pdk/麻将联合；斗地主壳这一侧先窄化（S6/R T11 按 gameType 渲染 board）。
  * pdk/麻将视图不交给 DdzBoard（绝不把别的玩法当斗地主渲染）。
  */
-const ddzView = computed(() =>
+const ddzView = computed<DdzPlayerView | null>(() =>
   store.view && store.view.gameType !== 'paodekuai' && store.view.gameType !== 'mahjong'
-    ? store.view
+    ? (store.view as DdzPlayerView)
     : null,
 );
 
@@ -161,6 +161,31 @@ const mahjongSettlement = computed(() =>
  * 定义在首个使用点（人数闸 watch，immediate）之前 —— 否则 immediate 回调会撞 TDZ。
  */
 const LEAVE_TIMEOUT_MS = 5000;
+
+/** 斗地主人数守卫：客户端能力表不支持的人数 ⇒ 退房回大厅（旧服务端缺 playerCount 视为 3）。 */
+watch(
+  ddzView,
+  (v) => {
+    if (!v) return;
+    const count = v.playerCount ?? 3;
+    if (CLIENT_TABLE_PLAYER_COUNTS.doudizhu.includes(count)) return;
+    const roomCode = store.roomCode;
+    if (roomCode) {
+      void raceTimeout(
+        getGameSession()
+          .client.sendQueued("room.leave", { roomCode }, 5)
+          .catch(() => null),
+        LEAVE_TIMEOUT_MS,
+      );
+    }
+    notices.setNotice("ddz-unsupported", "当前客户端暂不支持该人数的斗地主，已返回大厅", {
+      level: "warn",
+    });
+    store.reset();
+    auth.navigate("lobby");
+  },
+  { immediate: true },
+);
 
 /**
  * S6.1：客户端已实现 2/3/4 人跑得快（2026-10-25）。
@@ -464,7 +489,7 @@ onMounted(() => {
       :seat-names="seatNames"
       :balances="balances"
       :level-name="store.viewLevelName"
-      :card-counter-gate="cardCounterGate"
+      :card-counter-gate="cardCounterGate && ddzView?.playerCount !== 2"
       :redeal-visible="redealVisible"
       :redeal-epoch="redealEpoch"
       :deal-enter-mode="dealEnterMode"

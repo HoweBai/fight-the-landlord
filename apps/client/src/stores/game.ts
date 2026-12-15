@@ -26,6 +26,8 @@ import {
   type MahjongRulesClientView,
   type MahjongVariant,
   type PlayerView,
+  type Ddz2PlayerView,
+  type DdzPlayerView,
   type RoomPlayer,
   type ServerMessage,
   type SettlementResult,
@@ -43,6 +45,11 @@ import {
 
 /** 快照类消息的处置结果。 */
 export type SnapshotOutcome = 'applied' | 'discarded' | 'rollback';
+
+/** 斗地主叫抢段（兼容 3 人 grabActions 读取；2 人视图无该字段）。 */
+export type DdzBidPhaseView =
+  | PlayerView['bidPhase']
+  | (Ddz2PlayerView['bidPhase'] & { grabActions?: number });
 
 /**
  * 当前玩法可显示的人数 = 客户端 UI 能力 ∩ 服务端开放。旧服务端无 `games` ⇒ 只有 3。
@@ -736,10 +743,10 @@ export const useGameStore = defineStore('game', {
     /** 麻将视图（窄化；非麻将 ⇒ null）。 */
     mahjongView: (s): MahjongPlayerView | null =>
       s.view && s.view.gameType === 'mahjong' ? s.view : null,
-    /** 斗地主视图（窄化；pdk/麻将 ⇒ null）。旧服务端视图没有 gameType ⇒ 视为 ddz。 */
-    ddzView: (s): PlayerView | null =>
+    /** 斗地主视图（3 人旧形状或 2 人竞技版；pdk/麻将 ⇒ null）。旧服务端视图没有 gameType ⇒ 视为 3 人 ddz。 */
+    ddzView: (s): DdzPlayerView | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView)
+        ? (s.view as DdzPlayerView)
         : null,
     /** 跑得快：服务端算好的过牌许可（非 pdk ⇒ false）。 */
     canPass: (s): boolean => (s.view?.gameType === 'paodekuai' ? s.view.canPass : false),
@@ -751,25 +758,25 @@ export const useGameStore = defineStore('game', {
     /** 跑得快：结束时的获胜座位。 */
     pdkWinnerSeats: (s): number[] | null =>
       s.view?.gameType === 'paodekuai' ? (s.view.winnerSeats ?? null) : null,
-    /** 斗地主叫抢段（非 ddz ⇒ null；页面/音效读它做窄化）。 */
-    ddzBidPhase: (s): PlayerView['bidPhase'] | null =>
+    /** 斗地主叫抢段（3 人/2 人共同字段；非 ddz ⇒ null）。 */
+    ddzBidPhase: (s): DdzBidPhaseView | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).bidPhase
+        ? ((s.view as DdzPlayerView).bidPhase as DdzBidPhaseView)
         : null,
     /** 斗地主出牌段（非 ddz ⇒ null）。 */
-    ddzPlayPhase: (s): PlayerView['playPhase'] | null =>
+    ddzPlayPhase: (s): DdzPlayerView['playPhase'] | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).playPhase
+        ? (s.view as DdzPlayerView).playPhase
         : null,
     /** 「谁是地主」的唯一来源（§6.4；非 ddz ⇒ null）。 */
     landlordSeat: (s): number | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).landlordSeat
+        ? (s.view as DdzPlayerView).landlordSeat
         : null,
-    /** 底牌：叫抢阶段恒为 null，state === 'playing' 后才可见（§6.4；非 ddz ⇒ null）。 */
+    /** 底牌：3 人叫抢阶段恒 null、playing 可见；2 人 ended 后可见（§6.4）。 */
     bottomCards: (s): Card[] | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).bottomCards
+        ? (s.view as DdzPlayerView).bottomCards
         : null,
     /**
      * 桌面历史牌（协议 ④）：斗地主窗口 2；跑得快按人数（2/3→2、4→3）；旧 → 新、「不出」是显式的 `cards: null`。
@@ -790,7 +797,7 @@ export const useGameStore = defineStore('game', {
       if (!v) return null;
       if (v.gameType === 'mahjong') return v.activeSeats[0] ?? null;
       if (v.state === 'bidding') {
-        return (v as PlayerView).bidPhase.currentBidder;
+        return (v as DdzPlayerView).bidPhase.currentBidder;
       }
       if (v.state === 'playing') return v.currentPlayer;
       return null;
