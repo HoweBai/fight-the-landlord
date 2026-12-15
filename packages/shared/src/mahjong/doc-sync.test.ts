@@ -70,7 +70,7 @@ describe('mahjong doc-sync', () => {
   it('§8 记录两变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 125 键').toContain('125');
+    expect(section, '§8 应写明全平台 126 键').toContain('126');
 
     // 保留域总闸（两变体共用）。
     expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');

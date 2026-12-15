@@ -199,6 +199,24 @@ describe('GET /api/config（C7 半边）', () => {
       // 旧字段仍是斗地主档位（不迁移、不双写）
       expect(after.data.baseScoreLevels).toEqual(body.data.baseScoreLevels);
 
+      // 斗地主 2 人竞技版：默认 [3]；开闸 [2,3]；关闸 [3]（不影响总开关）
+      db.rows.set('game.doudizhu.twoPlayerEnabled', {
+        value: true,
+        version: 2,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      const { body: ddzTwoOn } = await probe.get('/api/config');
+      expect(ddzTwoOn.data.games.doudizhu.supportedPlayerCounts).toEqual([2, 3]);
+      db.rows.set('game.doudizhu.twoPlayerEnabled', {
+        value: false,
+        version: 3,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      const { body: ddzTwoOff } = await probe.get('/api/config');
+      expect(ddzTwoOff.data.games.doudizhu.supportedPlayerCounts).toEqual([3]);
+
       // 斗地主开关：显式 false ⇒ 隐藏；缺键 ⇒ 默认 true（旧库兼容）
       db.rows.set('game.doudizhu.enabled', {
         value: false,
@@ -463,7 +481,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 125 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 126 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);

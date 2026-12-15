@@ -289,6 +289,8 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
   ['game.doudizhu.enabled', true],
+  // 斗地主 2 人竞技版开关（2026-12-16；来自 `DdzTwoPlayerSeed1799100000000`）
+  ['game.doudizhu.twoPlayerEnabled', false],
   // 配置平行化（2026-10-24；来自 `SplitGameConfig1796600000000`）
   ['game.doudizhu.freeRoomEnabled', true],
   ['game.doudizhu.goldRoomEnabled', true],

@@ -300,6 +300,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.paodekuai.multiplierCap', 64],
   ['game.paodekuai.baobenEnabled', true],
   ['game.doudizhu.enabled', true],
+  ['game.doudizhu.twoPlayerEnabled', false],
   // 配置平行化（2026-10-24；来自 `SplitGameConfig1796600000000`）
   ['game.doudizhu.freeRoomEnabled', true],
   ['game.doudizhu.goldRoomEnabled', true],
@@ -419,15 +420,15 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 124 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 125 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(124);
-    // SEED 124 键（含跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
-    // 麻将两变体 22 键）；完整 125 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
+    expect(rows).toHaveLength(125);
+    // SEED 125 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    // 麻将两变体 22 键）；完整 126 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
       expect(r.version).toBe(1);

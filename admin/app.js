@@ -499,6 +499,12 @@ const CONFIG_NOTES = {
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。'],
     ['注意', '两个玩法都关闭时大厅没有可选玩法；关闭期间已入队的票保留，重新开放后继续匹配。'],
   ],
+  'game.doudizhu.twoPlayerEnabled': [
+    ['作用', '斗地主 2 人竞技版开放开关 —— 开 ⇒ 客户端人数选择出现「2 人」、可匹配/建 2 人房；关 ⇒ 新匹配/建房/新入 wait 房 12012（在队票 12007）。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
+    ['生效', '保存后 config-service 派生 games.doudizhu.supportedPlayerCounts（[3] 或 [2,3]）、room-service 人数闸秒级生效（推送正常时）；最晚 ≤60s。'],
+    ['注意', '2 人竞技版（21 张让牌）不补机器人、不开记牌器；旧客户端会被服务端拒绝进入 2 人房；已在途 2 人局不受关闸影响。'],
+  ],
   'game.paodekuai.enabled': [
     ['作用', '跑得快总开关 —— 关 ⇒ 新的匹配入队 / 新建房被拒（12012）；进行中的对局与已有房间不受影响。'],
     ['取值', '严格 true / false。默认 false（暗上线）。'],
@@ -886,6 +892,7 @@ const CONFIG_IA = [
               'game.doudizhu.friendRoomEnabled',
               'game.doudizhu.freeBotFillEnabled',
               'game.doudizhu.goldBotFillEnabled',
+              'game.doudizhu.twoPlayerEnabled',
             ],
           },
           {
@@ -1315,7 +1322,8 @@ const CFG_GROUP_NAV = [
  * label = 行卡片中文短名（效果图评审基线，改名须同步改方案与探针）。
  */
 const CONFIG_CONTROLS = {
-  // 斗地主（13 简单键；档位/机器人三键是结构化键）
+  // 斗地主（14 简单键；档位/机器人三键是结构化键）
+  'game.doudizhu.twoPlayerEnabled': { label: '开放 2 人场', type: 'bool' },
   'game.doudizhu.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.doudizhu.goldRoomEnabled': { label: '金币场', type: 'bool' },
   'game.doudizhu.friendRoomEnabled': { label: '好友房', type: 'bool' },
@@ -2284,7 +2292,7 @@ async function login(username, password) {
   showMainView();
 }
 
-/** 拉全量 125 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
+/** 拉全量 126 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
 async function loadAll() {
   const epoch = agentsState.epoch;
   const { status, body } = await api('/api/admin/config');
@@ -2718,7 +2726,7 @@ function buildGameHeader(domain, key) {
   return card;
 }
 
-/** 100 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
+/** 101 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
 function buildSimpleRow(key) {
   const ctrl = CONFIG_CONTROLS[key];
   const writable = canWriteConfigKey(key);

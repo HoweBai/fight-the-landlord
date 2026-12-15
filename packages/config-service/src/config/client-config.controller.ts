@@ -93,7 +93,7 @@ function readReliefThreshold(byKey: ConfigByKey): number | null {
  *  - 每次请求都查库（`list()` 不缓存）—— 缓存会把「后台改了要生效」变成「改了要重启」。
  *
  * ⚠️ 缺行的兜底（**只在这里**，RPC 快照不兜）：子集形状恒二十三键、缺行取**与种子一致的默认**
- * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；115 键齐全由迁移
+ * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；126 键齐全由迁移
  * 种子保证，缺行只可能是建库事故 —— 此时「空档位 + 入口按种子」的既有客户端 fail-safe
  * 语义（§2.8）比 500 更稳。值的**合法性**由写入口的 `parseConfigValue` 保证；档位表在读取时
  * 复用同一个 parser 复核（坏值 ⇒ 空表，不 500）。
@@ -178,7 +178,8 @@ export class ClientConfigController {
 
     /**
      * 多玩法（Task 5.1 / spec §4.7.2）：`games` 是**新客户端**的玩法卡与档位来源。
-     * - 斗地主：恒开、恰 3 人、档位 = `game.levels.doudizhu`（旧键回退）；
+     * - 斗地主：总闸 `game.doudizhu.enabled`（缺键 true）；默认 3 人，`game.doudizhu.twoPlayerEnabled` 开启时放行 2 人；
+     *   档位 = `game.levels.doudizhu`（旧键回退）；
      * - 跑得快：开关/2-4 人闸读配置；档位读 `game.levels.paodekuai`（坏值 ⇒ 空表，不 500）。
      * 旧客户端只读顶层 `baseScoreLevels`，行为不变。
      */
@@ -193,6 +194,7 @@ export class ClientConfigController {
     );
     // 玩法开放开关（2026-10-24）：斗地主总开关；缺键 ⇒ true（旧库/旧快照保持现状）。
     const ddzEnabled = readBoolean(byKey, 'game.doudizhu.enabled', undefined, true);
+    const ddzTwo = readBoolean(byKey, 'game.doudizhu.twoPlayerEnabled', undefined, false);
 
     // 斗地主（旧键回退）与跑得快（代码默认）的场次/好友房/门槛。
     const ddzFree = readBoolean(
@@ -292,7 +294,8 @@ export class ClientConfigController {
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
-        supportedPlayerCounts: [...GAME_META.doudizhu.supportedPlayerCounts],
+        // 2 人竞技版由 `game.doudizhu.twoPlayerEnabled` 收窄（引擎/协议支持 2/3）。
+        supportedPlayerCounts: [...(ddzTwo ? [2] : []), 3],
         defaultPlayerCount: GAME_META.doudizhu.defaultPlayerCount,
         baseScoreLevels: levels,
         freeRoomEnabled: ddzFree,

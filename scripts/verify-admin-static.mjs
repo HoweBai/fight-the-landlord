@@ -10,8 +10,8 @@
  *     ⚠️ 本清单**另含非 G12 的片内针脚**（不在 slice-19 真源里；如销毁上账片的
  *     `fin-burn-line` / `销毁：残差 `）——「真源 = slice-19」仅覆盖 G12 那批。
  *  2. v2.1 结构断言：两栏壳/树/设置页新 id 就位；1a 三栏旧 id 与 #view-nav 已消失；
- *     nav-config-btn 以 hidden 锚点保留；CONFIG_IA 与 CONFIG_CONTROLS 覆盖 109 个 active 键
- *     （100 简单 + 9 结构化）。
+ *     nav-config-btn 以 hidden 锚点保留；CONFIG_IA 与 CONFIG_CONTROLS 覆盖 110 个 active 键
+ *     （101 简单 + 9 结构化）。
  *  3. 控件定稿表：100 简单键的 type/后缀/step 与方案 v2.1 逐键定论表一致（防单位臆造回潮）。
  *
  * 退出码：0 全过；1 有失败（逐条打印）。
@@ -222,9 +222,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 125, `protocol CONFIG_KEYS 恰 125 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 109, `active = CONFIG_KEYS − LEGACY 恰 109 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 109, `CONFIG_IA 覆盖 109 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 126, `protocol CONFIG_KEYS 恰 126 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 110, `active = CONFIG_KEYS − LEGACY 恰 110 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 110, `CONFIG_IA 覆盖 110 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -290,6 +290,7 @@ ok(/const IA_KEY_SET = new Set\([\s\S]*?groupHeaderKeys[\s\S]*?headerKeys/.test(
 ok((pdkDomainBlock.match(/'game\.paodekuai\.enabled'/g) ?? []).length === 1, 'pdk enabled 只出现一次（headerKeys）');
 const notesBlock = balancedBlock(app, 'const CONFIG_NOTES = {', '{', '}');
 ok(notesBlock.includes("'game.doudizhu.enabled'"), 'CONFIG_NOTES 含斗地主总开关');
+ok(/['"]game\.doudizhu\.twoPlayerEnabled['"]:\s*\[/.test(notesBlock), 'CONFIG_NOTES 含斗地主 2 人开关');
 ok(notesBlock.includes("'game.paodekuai.enabled'"), 'CONFIG_NOTES 含跑得快总开关');
 ok(
   /'game\.paodekuai\.risk\.winRateThreshold':\s*\[/.test(notesBlock) &&
@@ -312,7 +313,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 109, `CONFIG_NOTES 恰 109 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 110, `CONFIG_NOTES 恰 110 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -497,7 +498,7 @@ ok(
   'lastVariantWarning：非变体键不适用',
 );
 
-/* ── 5. CONFIG_CONTROLS：100 简单键 + 9 结构化键 = 109；定稿表 ─── */
+/* ── 5. CONFIG_CONTROLS：101 简单键 + 9 结构化键 = 110；定稿表 ─── */
 const STRUCT_KEYS = [
   'game.levels.doudizhu',
   'game.levels.paodekuai',
@@ -511,6 +512,7 @@ const STRUCT_KEYS = [
 ];
 const BOOL_KEYS = [
   'game.doudizhu.robot.ruleFallback',
+  'game.doudizhu.twoPlayerEnabled',
   'game.doudizhu.freeRoomEnabled',
   'game.doudizhu.goldRoomEnabled',
   'game.doudizhu.friendRoomEnabled',
@@ -627,12 +629,12 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 100, `CONFIG_CONTROLS 恰 100 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 101, `CONFIG_CONTROLS 恰 101 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '9 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '109 键 = 100 简单 ∪ 9 结构化（无遗漏）');
-ok(BOOL_KEYS.every((k) => entries.has(k)), '52 布尔键清单全部入表');
-ok(BOOL_KEYS.length === 52 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '52 布尔键 type=bool');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '110 键 = 101 简单 ∪ 9 结构化（无遗漏）');
+ok(BOOL_KEYS.every((k) => entries.has(k)), '53 布尔键清单全部入表');
+ok(BOOL_KEYS.length === 53 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '53 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
 ok(numberKeys.length === 46, `数字键定论表 46 个（实测 ${numberKeys.length}）`);

@@ -46,6 +46,7 @@ const json = (status, body) => ({ status, json: async () => body });
 
 const SNAPSHOT = {
   'game.doudizhu.enabled': true,
+  'game.doudizhu.twoPlayerEnabled': false,
   'game.doudizhu.cardCounterEnabled': false,
   'game.doudizhu.cardCounterPricePerGameCoins': 10,
   'game.doudizhu.cardCounterPricePerHourCoins': 100,
@@ -126,6 +127,7 @@ if (storedInput) {
 ok(clickEl(window, tabByText('场次开关')), '点击场次开关页签');
 await sleep(30);
 ok(onlyVisible('rooms') && panel('assist')?.hidden === true, '切换后仅 rooms 面板可见');
+ok(panel('rooms')?.querySelector('[data-key="game.doudizhu.twoPlayerEnabled"]') !== null, 'rooms 面板含斗地主 2 人开关');
 ok(clickEl(window, tabByText('对局辅助')), '点击对局辅助页签');
 await sleep(30);
 ok(onlyVisible('assist'), '切回后仅 assist 面板可见');
