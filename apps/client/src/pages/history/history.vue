@@ -430,8 +430,16 @@ async function load(cursor: string | undefined, replayed = false) {
       if (generation !== loadGeneration) return;
       if (res.code === 0) {
         const page = res.data ?? { items: [], nextCursor: null };
+        // 防御旧服务端忽略 playerCount 返回 3 人记录：只接受 2 人形状的行。
+        const safeItems = (page.items ?? []).filter(
+          (r) =>
+            r &&
+            r.playerCount === 2 &&
+            typeof (r as unknown as { letCount?: unknown }).letCount === 'number' &&
+            Array.isArray((r as unknown as { deadCards?: unknown }).deadCards),
+        );
         ddz2Records.value =
-          cursor === undefined ? page.items : [...ddz2Records.value, ...page.items];
+          cursor === undefined ? safeItems : [...ddz2Records.value, ...safeItems];
         nextCursor.value = page.nextCursor;
         notices.dismiss('history');
         return;

@@ -894,9 +894,19 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
   try {
     // 血流成河 T28：变体只解析一次，REST 占座与 WS 挂载用同一个值。
     const variant = await resolveJoinVariant(code, knownVariant);
-    const joinPlayerCount = await resolveJoinPlayerCount(code, knownPlayerCount);
+    let joinPlayerCount = await resolveJoinPlayerCount(code, knownPlayerCount);
     // ① REST 占座（spec §3.2 的 ①）：失败就**不**发 WS、**不**进牌桌（R807）
-    const seated = await rest.joinRoom(code, store.activeGameType, variant, joinPlayerCount);
+    let seated = await rest.joinRoom(code, store.activeGameType, variant, joinPlayerCount);
+    // 二人斗地主手输房号（列表未知容量）：首试被 12012 拒后，带 playerCount=2 重试一次。
+    if (
+      seated.code === ErrCode.GAME_UNAVAILABLE &&
+      joinPlayerCount === undefined &&
+      store.activeGameType === "doudizhu"
+    ) {
+      const retry = await rest.joinRoom(code, store.activeGameType, variant, 2);
+      if (retry.code === 0) joinPlayerCount = 2;
+      seated = retry;
+    }
     if (seated.code !== 0) {
       /**
        * Task 9：REST 占座不是会话失效场景 —— 12001/12002/12004/12008 在 `CLIENT_ACTION`
@@ -931,6 +941,10 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
     }
     // R804：以服务端回包的房号为准（输入框里那串只是候选）
     joinCode.value = (seated.data?.code ?? code).trim().toUpperCase();
+    if (joinPlayerCount === 2) {
+      store.setPlayerCount(2);
+      store.setSelectedPlayerCount(2);
+    }
 
     // ② WS 挂载（既有实现；S5.4：带客户端玩法，pdk 房缺它会被 12012 拒；
     //    血流成河 T28：REST 占座解析出的变体同值随行 —— 只有血流才带键）
