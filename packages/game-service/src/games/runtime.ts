@@ -66,7 +66,11 @@ export interface DdzRecordEnvelope {
   seats: Array<{ seat: number; playerId: string; hand: string }>;
   bottomCards: string;
   gameType?: 'doudizhu';
-  playerCount?: 3;
+  playerCount?: 2 | 3;
+  /** 二人斗地主：9 张废牌（18 hex）与让牌/抢地主次数。 */
+  deadCards?: string;
+  letCount?: number;
+  grabCount?: number;
 }
 export interface PdkRecordEnvelope {
   startedAt: number;

@@ -44,7 +44,7 @@ const PLAYERS = [0, 1, 2, 3].map((seat) => ({ id: `u${seat}`, seat, isRobot: fal
 function makeService(): GameService {
   const service = new GameService(redisDouble as unknown as Redis);
   const registry = new GameRegistry();
-  registry.register(new DdzRuntime());
+  registry.register(new DdzRuntime(), { playerCounts: [3] });
   registry.register(new MahjongRuntime());
   service.registry = registry;
   service.random = () => 0;

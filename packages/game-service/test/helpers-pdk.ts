@@ -14,7 +14,7 @@ import { fullGameDeck, pdkPlayers } from './fixtures/pdk-fixtures';
 
 export function pdkRegistry(): GameRegistry {
   const registry = new GameRegistry();
-  registry.register(new DdzRuntime());
+  registry.register(new DdzRuntime(), { playerCounts: [3] });
   registry.register(new PdkRuntime());
   return registry;
 }

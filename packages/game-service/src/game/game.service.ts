@@ -48,6 +48,7 @@ import {
   findSeatByUserId,
 } from './view.builder';
 import { DdzRuntime } from '../games/ddz/runtime';
+import { Ddz2Runtime } from '../games/ddz2/runtime';
 import { GameRegistry } from '../games/registry';
 import type { AnyGameRuntime, GameRuntime, RuntimeCtx } from '../games/runtime';
 import type { GameStartedResponse, StartGameRequest } from './dto';
@@ -55,6 +56,7 @@ import type { GameStartedResponse, StartGameRequest } from './dto';
 // `PlayerView` 归契约包（与 §3.2「内部类型形状必须与规格一致」同源）。
 import type {
   GamePlayerBase,
+  Ddz2Session,
   GameSession,
   GameSessionBase,
   GovernanceDurations,
@@ -70,7 +72,7 @@ import type {
  * 玩法专有字段（ddz 的 bidPhase、pdk 的 lastPlayedHand）**只**经 runtime 访问 ——
  * 本文件不得按 `gameType` 写规则分支（S1 替换清单）。
  */
-export type AnyGameSession = GameSession | PdkSession | MahjongSession;
+export type AnyGameSession = GameSession | Ddz2Session | PdkSession | MahjongSession;
 
 /**
  * 反序列化边界：部署窗口内的旧会话**可能没有** `gameType`/`playerCount`
@@ -79,7 +81,7 @@ export type AnyGameSession = GameSession | PdkSession | MahjongSession;
 type StoredSession = Omit<GameSessionBase, 'gameType' | 'playerCount'> & {
   gameType?: GameType;
   playerCount?: number;
-  bidPhase?: GameSession['bidPhase'];
+  bidPhase?: GameSession['bidPhase'] | Ddz2Session['bidPhase'];
 };
 
 /** Redis pub/sub 频道：对局 S→C 推送的**唯一**通路（§4.4）。 */
@@ -188,14 +190,16 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
   @Inject(GameRegistry)
   registry: GameRegistry | null = null;
   private readonly fallbackRuntime = new DdzRuntime();
+  private readonly fallbackDdz2Runtime = new Ddz2Runtime();
 
-  /** 按会话/请求的玩法取 runtime；未知/未装配的 pdk ⇒ 响亮失败。 */
-  private runtime(gameType: GameType = 'doudizhu'): AnyGameRuntime {
-    if (this.registry) return this.registry.get(gameType);
-    if (gameType !== 'doudizhu') {
-      throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法未开放：${gameType}`);
+  /** 按会话/请求的玩法与人数取 runtime；未知/未装配的玩法或人数 ⇒ 响亮失败。 */
+  private runtime(gameType: GameType = 'doudizhu', playerCount?: number): AnyGameRuntime {
+    if (this.registry) return this.registry.get(gameType, playerCount);
+    if (gameType === 'doudizhu') {
+      if (playerCount === 2) return this.fallbackDdz2Runtime;
+      if (playerCount === undefined || playerCount === 3) return this.fallbackRuntime;
     }
-    return this.fallbackRuntime;
+    throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法未开放：${gameType}`);
   }
 
   /**
@@ -203,7 +207,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
    * 但**分派仍是按 `gameType`** —— 不得回落到斗地主。
    */
   private runtimeFor(session: AnyGameSession): GameRuntime<AnyGameSession> {
-    return this.runtime(session.gameType) as unknown as GameRuntime<AnyGameSession>;
+    return this.runtime(session.gameType, session.playerCount) as unknown as GameRuntime<AnyGameSession>;
   }
 
   private runtimeCtx(actorSeat: number): RuntimeCtx {
@@ -286,6 +290,28 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       parsed.botIds = parsed.botIds?.map((id) =>
         typeof id === 'string' && id.length > 0 ? id : undefined,
       );
+
+      // ── 二人斗地主会话（2026-12-16）：早退，绝不进入 3 人 firstCaller 迁移 ──
+      if (parsed.gameType === 'doudizhu' && parsed.playerCount === 2) {
+        const ddz2 = parsed as unknown as Ddz2Session;
+        if (
+          !Array.isArray(ddz2.players) ||
+          ddz2.players.length !== 2 ||
+          !Array.isArray(ddz2.actionLog) ||
+          !Array.isArray(ddz2.landlordCards) ||
+          !Array.isArray(ddz2.deadCards) ||
+          !ddz2.bidPhase ||
+          typeof ddz2.currentPlayer !== 'number'
+        ) {
+          throw new Error('corrupt ddz2 session');
+        }
+        ddz2.players = ddz2.players.map((p) => ({
+          ...p,
+          timeoutCount: p.timeoutCount ?? 0,
+          trustee: p.trustee ?? false,
+        }));
+        return ddz2 as unknown as S;
+      }
 
       // ── 跑得快会话：只做形状守卫；玩法字段交给 PdkRuntime（S4）──────────
       if (parsed.gameType === 'paodekuai') {
@@ -510,7 +536,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
     }
     let created: AnyGameSession;
     try {
-      created = this.runtime(gameType).create({
+      created = this.runtime(gameType, playerCount).create({
         roomCode: dto.roomCode,
         gameType,
         playerCount,
