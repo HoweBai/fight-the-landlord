@@ -404,6 +404,12 @@ export interface RecordWriteRequest {
   }>;
   /** 斗地主底牌编码（3 张 = 6 hex）；跑得快必须省略。 */
   bottomCards?: string;
+  /** 二人斗地主：9 张废牌编码（18 hex）；其他玩法/3 人斗地主省略。 */
+  deadCards?: string;
+  /** 二人斗地主：让牌数（= grabCount，0..5）；其他玩法省略。 */
+  letCount?: number;
+  /** 二人斗地主：抢地主次数（0..5）；其他玩法省略。 */
+  grabCount?: number;
   /** 跑得快 2 人局扣下的 16 张（32 hex，仅审计）；其他玩法省略。 */
   unusedCards?: string;
   startedAt: number;

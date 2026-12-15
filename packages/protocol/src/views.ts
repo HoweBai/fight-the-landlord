@@ -179,8 +179,43 @@ export interface PlayerView extends GameViewBase<Card> {
   winner?: 'landlord' | 'farmer';
 }
 
+/**
+ * 二人斗地主（竞技版 · 21 张让牌）出站视图。
+ * `gameType:'doudizhu'` 与 `playerCount:2` **必填**（缺 gameType 的旧服务端视图只走 3 人 PlayerView）。
+ * 永不出站：`landlordCards`/`deadCards`（ended 前由校验器强制 null）、`initialHands`/`actionLog`/机器人内部字段。
+ */
+export interface Ddz2PlayerView extends GameViewBase<Card> {
+  gameType: 'doudizhu';
+  playerCount: 2;
+  state: 'init' | 'bidding' | 'playing' | 'ended';
+  cardCounts: number[];
+  trustees: boolean[];
+  /** 叫抢/出牌阶段恒为 null；ended 后为 3 张地主牌 */
+  bottomCards: Card[] | null;
+  /** 叫抢/出牌阶段恒为 null；ended 后为 9 张废牌 */
+  deadCards: Card[] | null;
+  /** 地主座位；未确定时为 `null` */
+  landlordSeat: number | null;
+  bidPhase: {
+    currentBidder: number;
+    bidMultiplier: number;
+    /** -1 表示本轮尚无 */
+    landlordCandidate: number;
+    /** 已抢地主次数（0..5） */
+    grabCount: number;
+    /** 让牌数（= grabCount；农民剩余 ≤ 该值即胜） */
+    letCount: number;
+    redealCount: number;
+    kind: 'rob';
+    /** 本轮已发生的叫抢决策（最多 6 条） */
+    decisions: BidDecision[];
+  };
+  playPhase: { bombCount: number };
+  winner?: 'landlord' | 'farmer';
+}
+
 /** 出站对局视图联合（按 `gameType` 判别；缺失 ⇒ 斗地主）。 */
-export type GameView = PlayerView | PdkPlayerView | MahjongPlayerView;
+export type GameView = PlayerView | Ddz2PlayerView | PdkPlayerView | MahjongPlayerView;
 
 /**
  * 视图玩法解析的**唯一入口**（spec §4.5.1 / S5.3）。

@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('完整键清单恰 125 键（两变体平行）；客户端子集不变', () => {
+  it('完整键清单恰 126 键（斗地主 2 人开关 + 两变体平行）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -73,6 +73,7 @@ describe('完整键清单与客户端子集', () => {
       'game.paodekuai.multiplierCap',
       'game.paodekuai.baobenEnabled',
       'game.doudizhu.enabled',
+      'game.doudizhu.twoPlayerEnabled',
       // 配置平行化（2026-10-24）：24 新键
       'game.doudizhu.freeRoomEnabled',
       'game.doudizhu.goldRoomEnabled',
@@ -579,7 +580,7 @@ describe('跑得快配置键（多玩法片）', () => {
     ).toThrow(ProtocolError);
   });
 
-  it('13 个 boolean 键严格 boolean', () => {
+  it('14 个 boolean 键严格 boolean', () => {
     for (const key of [
       'game.paodekuai.enabled',
       'game.paodekuai.twoPlayerEnabled',
@@ -594,6 +595,7 @@ describe('跑得快配置键（多玩法片）', () => {
       'game.paodekuai.springMultiplierEnabled',
       'game.paodekuai.baobenEnabled',
       'game.doudizhu.enabled',
+      'game.doudizhu.twoPlayerEnabled',
     ] as const) {
       expect(parseConfigValue(key, true)).toBe(true);
       expect(parseConfigValue(key, false)).toBe(false);
@@ -824,9 +826,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将两变体完整平行配置（2026-12-05）：键面 125 与解析', () => {
-  it('麻将两变体完整平行：CONFIG_KEYS 恰 125，新 22 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(125);
+describe('麻将两变体完整平行配置（2026-12-05）+ 斗地主 2 人开关：键面 126 与解析', () => {
+  it('CONFIG_KEYS 恰 126，麻将新 22 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(126);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.freeRoomEnabled',

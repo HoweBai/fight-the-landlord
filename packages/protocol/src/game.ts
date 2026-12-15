@@ -38,7 +38,7 @@ export interface GameCapabilities {
 export interface GameMeta {
   readonly id: GameType;
   readonly name: string;
-  /** 升序；首版跑得快 = [2, 3, 4]，斗地主 = [3]。 */
+  /** 升序；跑得快 = [2,3,4]，斗地主 = [2,3]，麻将 = [4]。 */
   readonly supportedPlayerCounts: readonly number[];
   readonly defaultPlayerCount: number;
   readonly capabilities: GameCapabilities;
@@ -55,7 +55,7 @@ export const GAME_META = {
   doudizhu: {
     id: 'doudizhu',
     name: '斗地主',
-    supportedPlayerCounts: [3],
+    supportedPlayerCounts: [2, 3],
     defaultPlayerCount: 3,
     capabilities: {
       cardCounter: true,
@@ -109,4 +109,16 @@ export function supportsPlayerCount(gameType: GameType, count: number): boolean 
   // 先拓宽成 `readonly number[]` 再 `includes`（否则联合调用签名求交成 never）。
   const counts: readonly number[] = GAME_META[gameType].supportedPlayerCounts;
   return counts.includes(count);
+}
+
+/**
+ * 按 `(gameType, playerCount)` 派生能力位（消费方单一真源）。
+ * 斗地主 2 人（竞技版）禁用机器人补位与记牌器；其余沿用 `GAME_META` 声明。
+ */
+export function capabilitiesFor(gameType: GameType, playerCount: number): GameCapabilities {
+  const capabilities = GAME_META[gameType].capabilities;
+  if (gameType === 'doudizhu' && playerCount === 2) {
+    return { ...capabilities, bots: false, cardCounter: false };
+  }
+  return capabilities;
 }

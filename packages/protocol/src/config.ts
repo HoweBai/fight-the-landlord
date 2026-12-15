@@ -1,7 +1,7 @@
 /**
  * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1 + 血流成河 T2 +
  * 麻将两变体完整平行配置（2026-12-05）：
- * 平台配置的**契约面**（125 键清单、校验函数、客户端子集）。
+ * 平台配置的**契约面**（126 键清单、校验函数、客户端子集）。
  *
  * ⚠️ 2026-10-21：写入口不再要求「缺省档 ∈ 档位表」——缺省改由档位表最低档推导，
  * 本包不再提供任何底分缺省常量。
@@ -137,6 +137,8 @@ export const CONFIG_KEYS = [
   /** 玩法开放开关（第 66 键）：斗地主总开关（严格 boolean、种子 true——保持现状；
    *  客户端不可见——折叠进 `games.doudizhu.enabled`）。关 ⇒ 新匹配/新建房 12012。 */
   'game.doudizhu.enabled',
+  /** 斗地主 2 人竞技版开关（种子 false；客户端由 games.doudizhu.supportedPlayerCounts 派生）。 */
+  'game.doudizhu.twoPlayerEnabled',
   /**
    * 多玩法配置平行化（2026-10-24）：以下 24 键把原平台级/斗地主专属键迁到
    * `game.<玩法>.*`，并新增平台救助门槛。旧键保留在清单尾部（只读回退）。
@@ -440,6 +442,7 @@ const PDK_BOOLEAN_KEYS: readonly ConfigKey[] = [
 
 /** 平行化（2026-10-24）：玩法级场次/好友房/补位/记牌器开关（严格 boolean）。 */
 const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
+  'game.doudizhu.twoPlayerEnabled',
   'game.doudizhu.freeRoomEnabled',
   'game.doudizhu.goldRoomEnabled',
   'game.doudizhu.friendRoomEnabled',

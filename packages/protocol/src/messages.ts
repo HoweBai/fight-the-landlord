@@ -52,7 +52,7 @@ export type ClientMessage =
    * 服务端按连接身份与 `match:meta` 定位票；票已不在（已开局/超时/取消）⇒ 幂等 no-op。
    */
   | { type: 'room.match.extend'; meta: RequestMeta; payload: Record<string, never> }
-  | { type: 'room.join'; meta: RequestMeta; payload: { roomCode: string; gameType?: GameType; variant?: MahjongVariant } }
+  | { type: 'room.join'; meta: RequestMeta; payload: { roomCode: string; gameType?: GameType; variant?: MahjongVariant; playerCount?: number } }
   | { type: 'room.leave'; meta: RequestMeta; payload: { roomCode: string } }
   | { type: 'game.bid'; meta: RequestMeta; payload: { grab: boolean } }
   | { type: 'game.play'; meta: RequestMeta; payload: { cards?: Card[]; mahjong?: MahjongAction } }

@@ -8,6 +8,7 @@ import {
   isGameType,
   parseGameType,
   supportsPlayerCount,
+  capabilitiesFor,
 } from './game';
 import { ProtocolError } from './validate';
 
@@ -25,7 +26,7 @@ describe('GameType / GameMeta', () => {
   });
 
   it('三玩法元数据：人数/默认人数/能力位', () => {
-    expect(GAME_META.doudizhu.supportedPlayerCounts).toEqual([3]);
+    expect(GAME_META.doudizhu.supportedPlayerCounts).toEqual([2, 3]);
     expect(GAME_META.doudizhu.defaultPlayerCount).toBe(3);
     expect(GAME_META.doudizhu.capabilities.cardCounter).toBe(true);
 
@@ -38,6 +39,17 @@ describe('GameType / GameMeta', () => {
     expect(GAME_META.mahjong.defaultPlayerCount).toBe(4);
     expect(GAME_META.mahjong.capabilities.cardCounter).toBe(false);
     expect(GAME_META.mahjong.capabilities.bots).toBe(true);
+  });
+
+  it('capabilitiesFor：斗地主 2 人关闭机器人与记牌器，3 人保持', () => {
+    const two = capabilitiesFor('doudizhu', 2);
+    expect(two.bots).toBe(false);
+    expect(two.cardCounter).toBe(false);
+    expect(two.goldRoom).toBe(true);
+    const three = capabilitiesFor('doudizhu', 3);
+    expect(three.bots).toBe(true);
+    expect(three.cardCounter).toBe(true);
+    expect(capabilitiesFor('paodekuai', 2)).toEqual(GAME_META.paodekuai.capabilities);
   });
 
   it('isGameType 只认规范 id', () => {
@@ -59,9 +71,10 @@ describe('GameType / GameMeta', () => {
     expect(() => parseGameType('texas')).toThrow(ProtocolError);
   });
 
-  it('supportsPlayerCount：跑得快 2/3/4，斗地主仅 3', () => {
+  it('supportsPlayerCount：跑得快 2/3/4，斗地主 2/3', () => {
     expect(supportsPlayerCount('doudizhu', 3)).toBe(true);
-    expect(supportsPlayerCount('doudizhu', 2)).toBe(false);
+    expect(supportsPlayerCount('doudizhu', 2)).toBe(true);
+    expect(supportsPlayerCount('doudizhu', 4)).toBe(false);
     expect(supportsPlayerCount('paodekuai', 2)).toBe(true);
     expect(supportsPlayerCount('paodekuai', 3)).toBe(true);
     expect(supportsPlayerCount('paodekuai', 4)).toBe(true);

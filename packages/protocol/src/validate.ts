@@ -20,7 +20,7 @@ import {
   type ServerMessage,
   type ServerMessageType,
 } from './messages';
-import type { Card, GameView, PlayerView, RoomPlayer } from './views';
+import type { Card, Ddz2PlayerView, GameView, PlayerView, RoomPlayer } from './views';
 import type { DdzSettlementResult } from './views';
 import type { PdkPlayerView, PdkSettlementResult } from './pdk/types';
 import type { MahjongAction } from './mahjong/actions';
@@ -56,6 +56,7 @@ export const FORBIDDEN_OUTBOUND_KEYS: readonly string[] = [
   'lastPlayedHand', // 规则跟牌目标；出站只给 recentActions 显示窗口
   'unusedCards', // 2 人局扣牌（审计用）
   'initialHands', // 发牌快照
+  'landlordCards', // 2 人地主牌（内部字段；出站只给 ended 后的 bottomCards）
   'botIds',
   'botSkillLevels',
   'botThinkingSpeeds',
@@ -186,6 +187,9 @@ function assertPlayerView(v: unknown, path: string): asserts v is PlayerView {
   if (!isObj(v)) throw new ProtocolError(`${path} must be a PlayerView object`);
   assertOptionalGameType(v.gameType, `${path}.gameType`);
   assertOptionalPlayerCount(v.playerCount, `${path}.playerCount`);
+  if (v.playerCount !== undefined && v.playerCount !== 3) {
+    throw new ProtocolError(`${path}.playerCount must be 3 for 3-player doudizhu PlayerView`);
+  }
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   if (v.state !== 'init' && v.state !== 'bidding' && v.state !== 'playing' && v.state !== 'ended') {
@@ -274,6 +278,115 @@ function assertPlayerView(v: unknown, path: string): asserts v is PlayerView {
       throw new ProtocolError(`${p}.grab must be a boolean, got ${JSON.stringify(d.grab)}`);
     }
   });
+}
+
+function assertDdz2PlayerView(v: unknown, path: string): asserts v is Ddz2PlayerView {
+  if (!isObj(v)) throw new ProtocolError(`${path} must be a Ddz2PlayerView object`);
+  if (v.gameType !== 'doudizhu') {
+    throw new ProtocolError(`${path}.gameType must be 'doudizhu' for 2-player doudizhu`);
+  }
+  if (v.playerCount !== 2) {
+    throw new ProtocolError(`${path}.playerCount must be 2 for 2-player doudizhu`);
+  }
+  assertStr(v.roomCode, `${path}.roomCode`);
+  assertNum(v.version, `${path}.version`);
+  if (v.state !== 'init' && v.state !== 'bidding' && v.state !== 'playing' && v.state !== 'ended') {
+    throw new ProtocolError(`${path}.state is not a valid game state: ${JSON.stringify(v.state)}`);
+  }
+  assertInt(v.seat, `${path}.seat`, 0, 1);
+  assertNum(v.baseScore, `${path}.baseScore`);
+  if ((v.baseScore as number) <= 0) {
+    throw new ProtocolError(`${path}.baseScore must be positive, got ${JSON.stringify(v.baseScore)}`);
+  }
+  assertCardArray(v.hand, `${path}.hand`);
+  if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== 2) {
+    throw new ProtocolError(`${path}.cardCounts must be a 2-tuple`);
+  }
+  v.cardCounts.forEach((n, i) => assertNum(n, `${path}.cardCounts[${i}]`));
+  if (!Array.isArray(v.trustees) || v.trustees.length !== 2) {
+    throw new ProtocolError(`${path}.trustees must be a 2-tuple`);
+  }
+  v.trustees.forEach((b, i) => {
+    if (typeof b !== 'boolean') {
+      throw new ProtocolError(`${path}.trustees[${i}] must be a boolean, got ${JSON.stringify(b)}`);
+    }
+  });
+  if (v.hand.length !== (v.cardCounts as number[])[v.seat as number]) {
+    throw new ProtocolError(
+      `${path}: hand.length (${v.hand.length}) must equal cardCounts[seat] (${String((v.cardCounts as number[])[v.seat as number])})`,
+    );
+  }
+  if (v.bottomCards !== null) {
+    if (!Array.isArray(v.bottomCards) || v.bottomCards.length !== 3) {
+      throw new ProtocolError(`${path}.bottomCards must be null or 3 cards`);
+    }
+    assertCardArray(v.bottomCards, `${path}.bottomCards`);
+  }
+  if (v.deadCards !== null) {
+    if (!Array.isArray(v.deadCards) || v.deadCards.length !== 9) {
+      throw new ProtocolError(`${path}.deadCards must be null or 9 cards`);
+    }
+    assertCardArray(v.deadCards, `${path}.deadCards`);
+  }
+  if (v.state !== 'ended' && (v.bottomCards !== null || v.deadCards !== null)) {
+    throw new ProtocolError(`${path}: bottomCards/deadCards must be null before ended`);
+  }
+  if (v.landlordSeat !== null) assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, 1);
+  assertInt(v.currentPlayer, `${path}.currentPlayer`, 0, 1);
+  if (!Array.isArray(v.recentActions)) {
+    throw new ProtocolError(`${path}.recentActions must be an array`);
+  }
+  if (v.recentActions.length > 2) {
+    throw new ProtocolError(`${path}.recentActions must have at most 2 items`);
+  }
+  v.recentActions.forEach((a, i) => {
+    const p = `${path}.recentActions[${i}]`;
+    if (!isObj(a)) throw new ProtocolError(`${p} must be an object`);
+    if (!('seat' in a)) throw new ProtocolError(`${p} must have a "seat" key`);
+    if (!('cards' in a)) throw new ProtocolError(`${p} must have a "cards" key`);
+    assertInt(a.seat, `${p}.seat`, 0, 1);
+    if (a.cards === null) return;
+    assertCardArray(a.cards, `${p}.cards`);
+    if ((a.cards as Card[]).length === 0) {
+      throw new ProtocolError(`${p}.cards must not be empty`);
+    }
+  });
+  assertNum(v.turnDeadlineAt, `${path}.turnDeadlineAt`);
+  if (!isObj(v.bidPhase)) throw new ProtocolError(`${path}.bidPhase must be an object`);
+  const bp = v.bidPhase as Record<string, unknown>;
+  assertInt(bp.currentBidder, `${path}.bidPhase.currentBidder`, 0, 1);
+  assertInt(bp.landlordCandidate, `${path}.bidPhase.landlordCandidate`, -1, 1);
+  assertInt(bp.grabCount, `${path}.bidPhase.grabCount`, 0, 5);
+  assertInt(bp.letCount, `${path}.bidPhase.letCount`, 0, 5);
+  if ((bp.letCount as number) > (bp.grabCount as number)) {
+    throw new ProtocolError(`${path}.bidPhase.letCount must be <= grabCount`);
+  }
+  assertNum(bp.bidMultiplier, `${path}.bidPhase.bidMultiplier`);
+  assertInt(bp.redealCount, `${path}.bidPhase.redealCount`, 0, 999);
+  if (bp.kind !== 'rob') {
+    throw new ProtocolError(`${path}.bidPhase.kind must be 'rob' for 2-player doudizhu`);
+  }
+  if (!Array.isArray(bp.decisions)) {
+    throw new ProtocolError(`${path}.bidPhase.decisions must be an array`);
+  }
+  if (bp.decisions.length > 6) {
+    throw new ProtocolError(`${path}.bidPhase.decisions must have at most 6 items`);
+  }
+  bp.decisions.forEach((d, i) => {
+    const p = `${path}.bidPhase.decisions[${i}]`;
+    if (!isObj(d)) throw new ProtocolError(`${p} must be an object`);
+    if (!('seat' in d)) throw new ProtocolError(`${p} must have a "seat" key`);
+    if (!('kind' in d)) throw new ProtocolError(`${p} must have a "kind" key`);
+    if (!('grab' in d)) throw new ProtocolError(`${p} must have a "grab" key`);
+    assertInt(d.seat, `${p}.seat`, 0, 1);
+    if (d.kind !== 'rob') throw new ProtocolError(`${p}.kind must be 'rob'`);
+    if (typeof d.grab !== 'boolean') throw new ProtocolError(`${p}.grab must be a boolean`);
+  });
+  if (!isObj(v.playPhase)) throw new ProtocolError(`${path}.playPhase must be an object`);
+  assertNum((v.playPhase as Record<string, unknown>).bombCount, `${path}.playPhase.bombCount`);
+  if (v.winner !== undefined && v.winner !== 'landlord' && v.winner !== 'farmer') {
+    throw new ProtocolError(`${path}.winner must be 'landlord' | 'farmer'`);
+  }
 }
 
 function assertPdkPlayerView(v: unknown, path: string): asserts v is PdkPlayerView {
@@ -556,6 +669,10 @@ function assertGameView(v: unknown, path: string): asserts v is GameView {
     assertMahjongPlayerView(v, path);
     return;
   }
+  if (isObj(v) && v.gameType === 'doudizhu' && v.playerCount === 2) {
+    assertDdz2PlayerView(v, path);
+    return;
+  }
   assertPlayerView(v, path);
 }
 
@@ -566,8 +683,21 @@ function assertDdzSettlement(v: unknown, path: string): asserts v is DdzSettleme
   if (v.winner !== 'landlord' && v.winner !== 'farmer') {
     throw new ProtocolError(`${path}.winner must be 'landlord' | 'farmer'`);
   }
-  assertNum(v.landlordSeat, `${path}.landlordSeat`);
-  if (!Array.isArray(v.farmerSeats)) throw new ProtocolError(`${path}.farmerSeats must be an array`);
+  assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, 2);
+  if (!Array.isArray(v.farmerSeats) || v.farmerSeats.length === 0) {
+    throw new ProtocolError(`${path}.farmerSeats must be a non-empty array`);
+  }
+  const seenFarmer = new Set<number>();
+  v.farmerSeats.forEach((s, i) => {
+    assertInt(s, `${path}.farmerSeats[${i}]`, 0, 2);
+    if (s === v.landlordSeat) {
+      throw new ProtocolError(`${path}.farmerSeats[${i}] must not equal landlordSeat`);
+    }
+    if (seenFarmer.has(s as number)) {
+      throw new ProtocolError(`${path}.farmerSeats must not contain duplicates`);
+    }
+    seenFarmer.add(s as number);
+  });
   assertNum(v.multiplier, `${path}.multiplier`);
   if (v.spring !== 'none' && v.spring !== 'spring' && v.spring !== 'anti-spring') {
     throw new ProtocolError(`${path}.spring must be 'none' | 'spring' | 'anti-spring'`);
@@ -894,6 +1024,7 @@ export function validateClientMessage(type: unknown, body: unknown): ClientMessa
     case 'room.join':
       assertStr(p.roomCode, '$.payload.roomCode');
       assertOptionalGameType(p.gameType, '$.payload.gameType');
+      assertOptionalPlayerCount(p.playerCount, '$.payload.playerCount');
       // 血流成河 S1：variant 仅麻将载荷合法（非麻将带 variant ⇒ 10001）。
       assertVariantOnlyForMahjong(p, '$.payload');
       break;

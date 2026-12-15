@@ -245,6 +245,16 @@ describe('金币场 RPC 契约（② §2.1 / §3）', () => {
     expect(() =>
       validateRecordMoneyDelta({ roomCode: 'ABC123', gameVersion: 3, deltas: pdkDeltas(3) }),
     ).not.toThrow();
+    // 斗地主 2 人（竞技版）合法；4 人不支持
+    expect(() =>
+      validateRecordMoneyDelta({
+        roomCode: 'ABC123',
+        gameVersion: 3,
+        gameType: 'doudizhu',
+        playerCount: 2,
+        deltas: pdkDeltas(2),
+      }),
+    ).not.toThrow();
 
     const cases: Array<[string, unknown]> = [
       [
@@ -256,8 +266,8 @@ describe('金币场 RPC 契约（② §2.1 / §3）', () => {
         { roomCode: 'ABC123', gameVersion: 3, gameType: 'paodekuai', playerCount: 5, deltas: pdkDeltas(5) },
       ],
       [
-        'ddz 2 人（斗地主只支持 3）',
-        { roomCode: 'ABC123', gameVersion: 3, gameType: 'doudizhu', playerCount: 2, deltas: pdkDeltas(2) },
+        'ddz 4 人（斗地主只支持 2/3）',
+        { roomCode: 'ABC123', gameVersion: 3, gameType: 'doudizhu', playerCount: 4, deltas: pdkDeltas(4) },
       ],
       [
         '非法 gameType',
