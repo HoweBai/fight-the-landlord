@@ -93,6 +93,7 @@
 
 - `room.match` 增 `gameType?: "doudizhu" | "paodekuai"`、`playerCount?: number`（缺省斗地主/3）；
   跑得快客户端按人数发 2/3/4（可用集合由 `/api/config` 与服务端闸决定）。
+- **二人斗地主（2026-12-16）**：`room.join`（WS/REST）新增可选 `playerCount`（= 房间容量 `maxPlayers`）；进 `doudizhu+2` 房必须带 `playerCount:2`，否则 `12012`（旧客户端被拒）。`Ddz2PlayerView` 新增（`gameType:'doudizhu'`, `playerCount:2`, `cardCounts/trustees` 长度 2, `bottomCards/deadCards` ended 后可见, `bidPhase.letCount/grabCount`, `kind:'rob'`）；`GET /api/records/mine?gameType=doudizhu&playerCount=2` 返回独立 `Ddz2Record`（21 张手牌/3 地主牌/9 废牌/让牌数/已抢次数）。
 - `room.join` 增 `gameType?`（缺省斗地主）；REST `POST /api/rooms/:code/join` body 为
   `{ gameType? }`。旧客户端进跑得快房 ⇒ `12012`，且 REST 不占座。
 - `room.matched` / `room.state_update` 增 `gameType?` / `playerCount?`；客户端自动 join 原样回传。

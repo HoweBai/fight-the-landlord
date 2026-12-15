@@ -1257,6 +1257,7 @@ socket.emit(type, { version: number, payload: unknown });
 | `record.retentionDays`（**记录片第 10 键**） | 整数 · `1 ≤ n ≤ 3650` | `365` | user-service（对局记录清理任务，§7.6 —— 该服务的**首条配置消费链**） |
 | `currency.signupGrant`（**货币核心第 11 键**） | 整数 · `0 ≤ n ≤ 1,000,000` | `0`（**默认不赠送**） | user-service（注册赠送链路读取——注册那一刻快照；缺失/坏值回落 0；**客户端不可见**，§2.8 货币核心规格） |
 | `game.doudizhu.freeRoomEnabled`（**金币场第 12 键**） | 严格 boolean | **`true`**（保持现状） | room-service + 客户端 |
+| `game.doudizhu.twoPlayerEnabled`（2026-12-16） | 严格 boolean | **`false`**（默认关；`/api/config` 派生 `games.doudizhu.supportedPlayerCounts = [2,3]` 或 `[3]`） | config-service + room-service + 客户端（2 人竞技版开关；2 人不补机器人/不开记牌器） |
 | `game.doudizhu.goldRoomEnabled`（**金币场第 13 键**） | 严格 boolean | **`true`**（**默认开** —— 2026-10-04 用户裁决，原默认关/暗上线） | room-service + 客户端 |
 | `game.doudizhu.entryMultiplier`（**金币场第 14 键**） | 整数 · `1 ≤ n ≤ 100` | `10` | room-service（入场门槛 = 底分 × 本值）+ 客户端（门槛提示）；跑得快对应 `game.paodekuai.entryMultiplier` |
 | `game.doudizhu.rakePercent`（**金币场第 15 键**） | 整数 · `0 ≤ n ≤ 50` | `0`（**默认不抽水**） | room-service（结算抽水；**客户端不可见**） |

@@ -180,7 +180,7 @@
 
 **实现**：
 - 规则文档补齐（D4 重置/起始/超时/可见性/记录字段/超时/托管）。
-- conformance：参数化 ddz-driver 或新 2 人驱动；slice-40 覆盖开闸/2 人匹配或好友房/抢地主让牌/提前胜/零和/独立表查询与旧查询隔离/关闸 12098?（12012）/旧客户端 join 拒；slice-14 加 ddz supportedPlayerCounts 断言；baselines 回填（环境可用才跑真栈；不可用登记偏差）。
+- conformance：参数化 ddz-driver 或新 2 人驱动；slice-40 覆盖开闸/2 人匹配或好友房/抢地主让牌/提前胜/零和/独立表查询与旧查询隔离/关闸 12012/旧客户端 join 拒；slice-14 加 ddz supportedPlayerCounts 断言；baselines 回填（环境可用才跑真栈；不可用登记偏差）。
 - browser-e2e：`ddz2` 场景（开闸、2 人牌桌结构/结算 2 行/让牌显示/无记牌器）；不可用登记偏差。
 - 全量验证：受影响包 test+lint、`corepack pnpm test`、`corepack pnpm lint`、`verify:admin`、`verify:admin-config-tabs`；记录结果。
 - 推动代码审查（独立 reviewer 审 BASE..HEAD），修 Critical/Important，回填 spec/plan，最终提交。
