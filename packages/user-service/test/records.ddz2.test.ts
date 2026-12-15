@@ -99,8 +99,10 @@ describe('records 查询：二人斗地主独立表', () => {
     await expect(
       controller.mine('u0', undefined, undefined, undefined, undefined, undefined, 'paodekuai', '2'),
     ).rejects.toThrow(/playerCount/);
+    await controller.mine('u0', undefined, undefined, undefined, undefined, undefined, 'doudizhu', '3');
+    expect(calls.at(-1)?.[0]).toBe('ddz3');
     await expect(
-      controller.mine('u0', undefined, undefined, undefined, undefined, undefined, 'doudizhu', '3'),
+      controller.mine('u0', undefined, undefined, undefined, undefined, undefined, 'doudizhu', '4'),
     ).rejects.toThrow(/playerCount/);
     await controller.mine('u0', undefined, undefined, undefined, undefined, undefined, 'doudizhu', undefined);
     expect(calls.at(-1)?.[0]).toBe('ddz3');

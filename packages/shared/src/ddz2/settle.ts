@@ -33,5 +33,6 @@ export function settleDdz2Game(session: Ddz2Session): Ddz2SettlementResult {
     spring,
     landlordScoreChange,
     farmerScoreChange,
+    playerCount: 2,
   };
 }

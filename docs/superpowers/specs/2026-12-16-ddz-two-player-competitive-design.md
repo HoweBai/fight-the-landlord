@@ -277,6 +277,29 @@
 
 （实现计划落盘后由独立 reviewer 对抗审查并回填。）
 
-## 12. 代码审查记录（待填）
+## 12. 代码审查记录（2026-12-16）
 
-（实现完成后由独立 reviewer 审查 BASE..HEAD 并记录处置。）
+独立 reviewer 审 `f022ee3..HEAD`（含后续修复提交前的工作树）：**Critical 0 / Important 3 / Minor 4**，处置如下（全部已修）：
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Important 1 | 客户端手输 2 人房（列表未知容量/选中 3 人）不带 playerCount 被 12012 拒；卡记牌器门控用选择人数而非实际房间人数 | `game.vue` REST 12012 后带 `playerCount:2` 重试一次并回写选择/store.playerCount；成功进 2p 房后同步人数 |
+| Important 2 | `record.write` 仅按长度校验 ddz2 手牌/底牌/废牌，非法 hex/重复牌会污染历史查询 | `invalidDdz2Reason` 用 `decodeHand/decodeCards` 校验规范编码、牌值与 54 张唯一；ws/outbox 加规范 hex 校验 |
+| Important 3 | 协议结算校验对 2 人/3 人跨字段不敏感（landlordSeat=2、farmerSeats 长度错可通过） | `DdzSettlementResult` 新增可选 `playerCount?: 2`；2 人结算显式携带；`assertDdzSettlement` 按 2/3 人强制座位范围、非地主座覆盖与 1v1 相反数；room/user-service 同步强校验 |
+| Minor 4 | 历史页「二人斗地主」在旧后端/未开放时仍渲染 3 人记录 | ddz2 查询结果按 `playerCount===2 && letCount 数字 && deadCards 数组` 过滤 |
+| Minor 5 | records/controller 拒绝 `playerCount=3` | 允许 doudizhu 的 2/3（3 走既有 3 人查询） |
+| Minor 6 | record-outbox 对 ddz2 `let/grab` 范围与 `grab===let` 未收紧 | 已加 0..5 与相等约束、hex 正则 |
+| Minor 7 | `loadSession` ddz2 形状守卫过弱 | 补 bidPhase/playPhase/hand/landlordCards/deadCards/currentPlayer 校验 |
+
+### 验证记录
+
+- `packages/shared`：55 文件 / 592 测试通过（含 ddz2 23 测试）；`lint` 通过；`build` 通过。
+- `packages/protocol`：29 文件 / 398 测试通过；`lint`/`build` 通过。
+- `packages/config-service`：27 文件 / 508 测试通过；`lint` 通过。
+- `packages/room-service`：67 文件 / 1178 测试通过；`lint` 通过。
+- `packages/game-service`：39 文件 / 312 测试通过；`lint` 通过。
+- `packages/user-service`：32 个可加载文件 / 455 测试通过；`test/auth.controller.test.ts`、`test/auth.service.test.ts` 因本机缺 bcrypt 原生模块 (`bcrypt_lib.node`) 无法加载（与本次改动无关的环境基线问题）；`lint` 通过。
+- `packages/api-gateway`：26 文件 / 511 测试通过；`lint` 通过。
+- `apps/client`：149 文件 / 2091 测试通过（2 skipped）；`test/app-endpoint.test.ts` 在 jsdom 中 import `scripts/build-app.mjs` 抛 `SyntaxError`（改动前既有环境/工具链问题，未改该文件）；`vue-tsc` 通过。
+- `tools/conformance`：`lint` 通过；真栈 slice-40/browser-e2e 未执行（本机无 Docker 真栈），登记为已接受缺口；既有 slice-39 键数已同步 126/116。
+- `verify:admin`：743 checks 通过；`verify:admin-config-tabs`：全部通过。

@@ -267,6 +267,11 @@ describe('POST /api/rooms/:code/join 的 variant（T18）', () => {
 
     expect(rooms.join).toHaveBeenCalledWith('OLD001', 'u1', 'doudizhu');
   });
+  it('二人斗地主 join body 带 playerCount=2 ⇒ 透传给 service（第 5 参）', async () => {
+    rooms.join.mockResolvedValue(room({ code: 'D2R1', maxPlayers: 2 }));
+    await controller.join('D2R1', 'u1', { gameType: 'doudizhu', playerCount: 2 });
+    expect(rooms.join).toHaveBeenCalledWith('D2R1', 'u1', 'doudizhu', undefined, 2);
+  });
 });
 
 /**

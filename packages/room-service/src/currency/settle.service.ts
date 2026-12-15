@@ -278,8 +278,13 @@ export function settlementShapeProblem(
   ) {
     return 'farmerSeats must cover exactly the non-landlord seats';
   }
-  if (seatNumbers.length === 2 && result.landlordScoreChange !== -result.farmerScoreChange) {
-    return '1v1 landlord/farmer score changes must be opposite';
+  if (seatNumbers.length === 2) {
+    if (result.playerCount !== 2) return '2-player settlement must carry playerCount 2';
+    if (result.landlordScoreChange !== -result.farmerScoreChange) {
+      return '1v1 landlord/farmer score changes must be opposite';
+    }
+  } else if (result.playerCount !== undefined && result.playerCount !== 2) {
+    return 'unexpected playerCount on settlement';
   }
   return null;
 }

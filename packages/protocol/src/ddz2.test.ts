@@ -129,12 +129,19 @@ describe('Ddz2PlayerView 协议校验', () => {
         ...payload,
       },
     });
-    expect(() => validateOutbound(settle({}))).not.toThrow();
+    const two = (payload: Record<string, unknown>) => settle({ playerCount: 2, ...payload });
+    expect(() => validateOutbound(settle({ farmerSeats: [1, 2], landlordScoreChange: 30, farmerScoreChange: -15 }))).not.toThrow();
+    expect(() => validateOutbound(settle({ farmerSeats: [1] }))).toThrow(/farmerSeats must have length 2/);
+    expect(() => validateOutbound(two({}))).not.toThrow();
+    expect(() => validateOutbound(two({ farmerSeats: [1, 2] }))).toThrow(/length 1/);
+    expect(() => validateOutbound(two({ landlordSeat: 2, farmerSeats: [0], landlordScoreChange: 15, farmerScoreChange: -15 }))).toThrow(/0\.\.1/);
+    expect(() => validateOutbound(two({ farmerSeats: [0] }))).toThrow(/landlordSeat/);
+    expect(() => validateOutbound(two({ landlordSeat: 1, farmerSeats: [0], landlordScoreChange: 15, farmerScoreChange: -15 }))).not.toThrow();
+    expect(() => validateOutbound(two({ landlordScoreChange: 30, farmerScoreChange: -15 }))).toThrow(/opposite/);
     expect(() => validateOutbound(settle({ farmerSeats: [] }))).toThrow(/farmerSeats/);
-    expect(() => validateOutbound(settle({ farmerSeats: [0] }))).toThrow(/landlordSeat/);
-    expect(() => validateOutbound(settle({ farmerSeats: [1, 1] }))).toThrow(/duplicates/);
+    expect(() => validateOutbound(settle({ farmerSeats: [0, 1] }))).toThrow(/landlordSeat/);
+    expect(() => validateOutbound(settle({ farmerSeats: [1, 1], landlordSeat: 2 }))).toThrow(/duplicates/);
     expect(() => validateOutbound(settle({ farmerSeats: [1, 3], farmerScoreChange: -7.5, landlordScoreChange: 15 }))).toThrow(/0\.\.2/);
-    expect(() => validateOutbound(settle({ farmerSeats: [1, 2], farmerScoreChange: -7.5, landlordScoreChange: 15 }))).not.toThrow();
     expect(() => validateOutbound(settle({ farmerSeats: [1, 2], farmerScoreChange: -15, landlordScoreChange: 15 }))).toThrow(/conserved/);
   });
 });

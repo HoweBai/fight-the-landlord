@@ -209,3 +209,12 @@
 | 低 3 | admin 计数/notes 锚点/probe 断言范围 | T3 明确 BOOL_KEYS/entries 计数、notes 不插入切片区间、probe 限定 rooms 面板 |
 | 低 4 | 房间/用户旧夹具潜在冲突 | T4/T6 实现前先跑既有夹具并同步（config-cache 真例、record-outbox 形状、records fake 独立） |
 | 低 5 | 文档/注释零散 125/115 同步 | T3/T8 列入 platform-config.entity/client-config 注释、mahjong.md、shared lint 冲突验证 |
+
+
+---
+
+## 执行与验证记录（2026-12-16）
+
+- T1→T8 全部实现并逐任务提交（`git log f022ee3..HEAD`）。
+- 追加代码审查修复提交（Important 3 项 + Minor 4 项，详见 spec §12）。
+- 验证证据见 spec §12「验证记录」；环境限制：user-service 两个 auth 测试因本机缺 bcrypt 原生二进制无法加载、client app-endpoint 测试在 jsdom import .mjs 报 SyntaxError（均为改动前既有环境问题）；真栈 conformance/browser-e2e 未运行（无 Docker 真栈），已登记缺口。

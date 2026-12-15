@@ -4,6 +4,8 @@ import { DataSource, type EntityManager } from 'typeorm';
 import {
   ErrCode,
   RPC_PATTERNS,
+  decodeCards,
+  decodeHand,
   isPdkSettlementResult,
   isMahjongSettlementResult,
   validateRecordMoneyDelta,
@@ -331,6 +333,9 @@ function invalidDdz2Reason(r: Partial<RecordWriteRequest>): string | null {
   if (ddz.spring !== 'none' && ddz.spring !== 'spring' && ddz.spring !== 'anti-spring') {
     return 'result.spring 必须是 none/spring/anti-spring';
   }
+  if ((ddz as { playerCount?: unknown }).playerCount !== 2) {
+    return 'result.playerCount 必须为 2（二人斗地主结算显式携带）';
+  }
   if (
     typeof ddz.landlordScoreChange !== 'number' ||
     typeof ddz.farmerScoreChange !== 'number' ||
@@ -361,6 +366,19 @@ function invalidDdz2Reason(r: Partial<RecordWriteRequest>): string | null {
   }
   if (typeof r.startedAt !== 'number' || !Number.isFinite(r.startedAt)) return 'startedAt 必须是有限数（epoch ms）';
   if (typeof r.endedAt !== 'number' || !Number.isFinite(r.endedAt)) return 'endedAt 必须是有限数（epoch ms）';
+  try {
+    const sorted = [...r.seats].sort((a, b) => a.seat - b.seat);
+    const h0 = decodeHand(sorted[0]!.hand, 21);
+    const h1 = decodeHand(sorted[1]!.hand, 21);
+    const bottom = decodeCards(r.bottomCards as string, 3);
+    const dead = decodeCards(r.deadCards as string, 9);
+    const all = [...h0, ...h1, ...bottom, ...dead];
+    if (new Set(all.map((c) => `${c.r}-${c.s}`)).size !== all.length) {
+      return '牌面编码非法：54 张牌中存在重复牌';
+    }
+  } catch {
+    return '手牌/地主牌/废牌编码非法（须为规范 hex 且牌值合法）';
+  }
   return null;
 }
 

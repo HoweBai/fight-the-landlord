@@ -294,14 +294,28 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       // ── 二人斗地主会话（2026-12-16）：早退，绝不进入 3 人 firstCaller 迁移 ──
       if (parsed.gameType === 'doudizhu' && parsed.playerCount === 2) {
         const ddz2 = parsed as unknown as Ddz2Session;
+        const bp = ddz2.bidPhase as unknown as Record<string, unknown> | undefined;
+        const pp = ddz2.playPhase as unknown as Record<string, unknown> | undefined;
         if (
           !Array.isArray(ddz2.players) ||
           ddz2.players.length !== 2 ||
+          ddz2.players.some((p) => !Array.isArray(p.hand)) ||
           !Array.isArray(ddz2.actionLog) ||
           !Array.isArray(ddz2.landlordCards) ||
+          ddz2.landlordCards.length !== 3 ||
           !Array.isArray(ddz2.deadCards) ||
-          !ddz2.bidPhase ||
-          typeof ddz2.currentPlayer !== 'number'
+          ddz2.deadCards.length !== 9 ||
+          !bp ||
+          typeof bp.currentBidder !== 'number' ||
+          typeof bp.grabCount !== 'number' ||
+          typeof bp.letCount !== 'number' ||
+          typeof bp.bidMultiplier !== 'number' ||
+          !Array.isArray(bp.decisions) ||
+          !pp ||
+          typeof pp.bombCount !== 'number' ||
+          typeof ddz2.currentPlayer !== 'number' ||
+          ddz2.currentPlayer < 0 ||
+          ddz2.currentPlayer > 1
         ) {
           throw new Error('corrupt ddz2 session');
         }

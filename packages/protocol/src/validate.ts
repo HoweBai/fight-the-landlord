@@ -683,13 +683,24 @@ function assertDdzSettlement(v: unknown, path: string): asserts v is DdzSettleme
   if (v.winner !== 'landlord' && v.winner !== 'farmer') {
     throw new ProtocolError(`${path}.winner must be 'landlord' | 'farmer'`);
   }
-  assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, 2);
+  if (v.playerCount !== undefined && v.playerCount !== 2) {
+    throw new ProtocolError(`${path}.playerCount must be 2 when present`);
+  }
+  const isTwo = v.playerCount === 2;
+  const maxSeat = isTwo ? 1 : 2;
+  assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, maxSeat);
   if (!Array.isArray(v.farmerSeats) || v.farmerSeats.length === 0) {
     throw new ProtocolError(`${path}.farmerSeats must be a non-empty array`);
   }
+  const expectedFarmerCount = isTwo ? 1 : 2;
+  if (v.farmerSeats.length !== expectedFarmerCount) {
+    throw new ProtocolError(
+      `${path}.farmerSeats must have length ${expectedFarmerCount} (${isTwo ? '2-player' : '3-player'})`,
+    );
+  }
   const seenFarmer = new Set<number>();
   v.farmerSeats.forEach((s, i) => {
-    assertInt(s, `${path}.farmerSeats[${i}]`, 0, 2);
+    assertInt(s, `${path}.farmerSeats[${i}]`, 0, maxSeat);
     if (s === v.landlordSeat) {
       throw new ProtocolError(`${path}.farmerSeats[${i}] must not equal landlordSeat`);
     }
@@ -698,12 +709,20 @@ function assertDdzSettlement(v: unknown, path: string): asserts v is DdzSettleme
     }
     seenFarmer.add(s as number);
   });
+  for (let s = 0; s <= maxSeat; s += 1) {
+    if (s !== v.landlordSeat && !seenFarmer.has(s)) {
+      throw new ProtocolError(`${path}.farmerSeats must cover every non-landlord seat`);
+    }
+  }
   assertNum(v.multiplier, `${path}.multiplier`);
   if (v.spring !== 'none' && v.spring !== 'spring' && v.spring !== 'anti-spring') {
     throw new ProtocolError(`${path}.spring must be 'none' | 'spring' | 'anti-spring'`);
   }
   assertNum(v.landlordScoreChange, `${path}.landlordScoreChange`);
   assertNum(v.farmerScoreChange, `${path}.farmerScoreChange`);
+  if (isTwo && v.landlordScoreChange !== -v.farmerScoreChange) {
+    throw new ProtocolError(`${path}: 1v1 landlord/farmer score changes must be opposite`);
+  }
   // 不变式：分数必须守恒（玩法 §8.4）
   const sum = (v.landlordScoreChange as number) + (v.farmerScoreChange as number) * (v.farmerSeats as number[]).length;
   if (sum !== 0) throw new ProtocolError(`${path}: score must be conserved, got sum=${sum}`);

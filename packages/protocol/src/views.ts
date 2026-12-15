@@ -261,6 +261,8 @@ export interface DdzSettlementResult {
   spring: 'none' | 'spring' | 'anti-spring';
   landlordScoreChange: number;
   farmerScoreChange: number;
+  /** 仅二人斗地主显式带 2；3 人旧形状省略（缺省 = 3）。 */
+  playerCount?: 2;
 }
 
 /** ack 响应（§6.2）。响应通过 socket.io 的 ack 回调返回，不是独立事件。 */

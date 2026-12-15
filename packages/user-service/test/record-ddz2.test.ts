@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import type { RecordMoneyDeltaRequest, RecordWriteRequest } from '@fight-the-landlord/protocol';
+import {
+  encodeCards,
+  encodeHand,
+  type Card,
+  type RecordMoneyDeltaRequest,
+  type RecordWriteRequest,
+} from '@fight-the-landlord/protocol';
 import { RecordRpcController } from '../src/rpc/record.rpc.controller';
 
-const HAND42 = '0f'.repeat(21);
-const BOTTOM6 = '0f'.repeat(3);
-const DEAD18 = '0f'.repeat(9);
+function fullDeck(): Card[] {
+  const cards: Card[] = [];
+  for (let r = 3; r <= 14; r += 1) for (let s = 0; s < 4; s += 1) cards.push({ r, s });
+  for (let s = 0; s < 4; s += 1) cards.push({ r: 17, s });
+  cards.push({ r: 20, s: 4 }, { r: 30, s: 4 });
+  return cards;
+}
+const DECK = fullDeck();
+const HAND42 = encodeHand(DECK.slice(0, 21), 21);
+const HAND42_B = encodeHand(DECK.slice(21, 42), 21);
+const BOTTOM6 = encodeCards(DECK.slice(42, 45), 3);
+const DEAD18 = encodeCards(DECK.slice(45, 54), 9);
 
 function validReq(over: Partial<RecordWriteRequest> = {}): RecordWriteRequest {
   return {
@@ -24,10 +39,11 @@ function validReq(over: Partial<RecordWriteRequest> = {}): RecordWriteRequest {
       spring: 'none',
       landlordScoreChange: 30,
       farmerScoreChange: -30,
+      playerCount: 2,
     },
     seats: [
       { seat: 0, userId: 'u0', isRobot: false, robotId: null, hand: HAND42 },
-      { seat: 1, userId: 'u1', isRobot: false, robotId: null, hand: HAND42 },
+      { seat: 1, userId: 'u1', isRobot: false, robotId: null, hand: HAND42_B },
     ],
     bottomCards: BOTTOM6,
     deadCards: DEAD18,
@@ -82,7 +98,7 @@ describe('record.write / new ddz2 branch', () => {
 
   it('校验反例：缺/错 deadCards、let/grab、hand、seats、farmerSeats、score 均拒', async () => {
     const bads: Array<[string, RecordWriteRequest]> = [
-      ['hand 34', validReq({ seats: [{ seat: 0, userId: 'u0', isRobot: false, robotId: null, hand: '0f'.repeat(17) }, { seat: 1, userId: 'u1', isRobot: false, robotId: null, hand: HAND42 }] })],
+      ['hand 34', validReq({ seats: [{ seat: 0, userId: 'u0', isRobot: false, robotId: null, hand: '0f'.repeat(17) }, { seat: 1, userId: 'u1', isRobot: false, robotId: null, hand: HAND42_B }] })],
       ['seats 3', validReq({ seats: [...validReq().seats, { seat: 2, userId: 'u2', isRobot: false, robotId: null, hand: HAND42 }] })],
       ['无 deadCards', validReq({ deadCards: undefined })],
       ['deadCards 6', validReq({ deadCards: BOTTOM6 })],
@@ -91,6 +107,8 @@ describe('record.write / new ddz2 branch', () => {
       ['farmerSeats 2', validReq({ result: { ...(validReq().result as unknown as Record<string, unknown>), farmerSeats: [1, 2] } as never })],
       ['farmerSeats 地主座', validReq({ result: { ...(validReq().result as unknown as Record<string, unknown>), farmerSeats: [0] } as never })],
       ['分差不相反', validReq({ result: { ...(validReq().result as unknown as Record<string, unknown>), farmerScoreChange: -15 } as never })],
+      ['非法 hex 手牌', validReq({ seats: [{ ...validReq().seats[0]!, hand: 'zz'.repeat(21) }, validReq().seats[1]!] })],
+      ['重复牌面', validReq({ seats: [{ ...validReq().seats[0]!, hand: HAND42 }, { ...validReq().seats[1]!, hand: HAND42 }] })],
     ];
     for (const [name, req] of bads) {
       const { controller, queries } = makeController();
@@ -123,7 +141,7 @@ describe('record.write / new ddz2 branch', () => {
       ],
     };
     const res = await controller.write(req as unknown as RecordWriteRequest);
-    expect(res.ok).toBe(true);
+    expect(res, JSON.stringify(res)).toMatchObject({ ok: true });
     expect(queries.some((q) => q.sql.startsWith('INSERT INTO `game_records`'))).toBe(true);
     expect(queries.some((q) => q.sql.includes('game_records_ddz2p'))).toBe(false);
   });

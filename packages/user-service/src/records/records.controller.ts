@@ -48,8 +48,11 @@ export class RecordsController {
       throw httpException(ErrCode.BAD_PARAM, 'gameType 必须是 doudizhu、paodekuai 或 mahjong');
     }
     if (playerCount !== undefined) {
-      if (playerCount !== '2' || (gameType !== undefined && gameType !== 'doudizhu')) {
-        throw httpException(ErrCode.BAD_PARAM, 'playerCount 仅支持 doudizhu 的 2 人记录查询');
+      if (
+        (playerCount !== '2' && playerCount !== '3') ||
+        (gameType !== undefined && gameType !== 'doudizhu')
+      ) {
+        throw httpException(ErrCode.BAD_PARAM, 'playerCount 仅支持 doudizhu 的 2/3 记录查询');
       }
     }
     try {

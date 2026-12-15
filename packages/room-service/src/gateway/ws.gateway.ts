@@ -1410,9 +1410,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       !isDdz2 ||
       (ddz2Envelope !== null &&
         typeof ddz2Envelope.bottomCards === 'string' &&
-        ddz2Envelope.bottomCards.length === 6 &&
+        /^[0-9a-f]{6}$/.test(ddz2Envelope.bottomCards) &&
         typeof ddz2Envelope.deadCards === 'string' &&
-        ddz2Envelope.deadCards.length === 18 &&
+        /^[0-9a-f]{18}$/.test(ddz2Envelope.deadCards) &&
         typeof ddz2Envelope.letCount === 'number' &&
         Number.isInteger(ddz2Envelope.letCount) &&
         ddz2Envelope.letCount >= 0 &&
@@ -1422,6 +1422,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
         result !== null &&
         !isPdkSettlementResult(result) &&
         !isMahjongSettlementResult(result) &&
+        (result as DdzSettlementResult).playerCount === 2 &&
         Number.isInteger((result as DdzSettlementResult).landlordSeat) &&
         ((result as DdzSettlementResult).landlordSeat === 0 ||
           (result as DdzSettlementResult).landlordSeat === 1) &&
