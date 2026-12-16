@@ -377,4 +377,33 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
     expect(start.variant).toBe('xlch');
     expect(start.rules).toEqual(DEFAULT_SBR_RULES);
   });
+
+  it('tdh：关闸 fatal（tdh_off）；开闸开局带 tdh 规则且不触发 SBR 闸', async () => {
+    const tdhRules = { ...DEFAULT_CHENGDU_RULES };
+    (tdhRules as { preset?: string }).preset = 'tuidaohu';
+    // 直接以 service 层建满 4 人（绕过 REST join 闸）
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    const roomCode = 'TDH02';
+    await rooms.create({ mode: 'gold', roomCode, gameType: 'mahjong', variant: 'tdh' });
+    for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join(roomCode, id, 'mahjong', 'tdh');
+    configCache.mahjongRules.mockReturnValue(tdhRules);
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    const before =
+      (await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'tdh_off' })) ?? 0;
+    const off = await service.startRoomOutcome(roomCode, { strict: false });
+    expect(off).toBe('fatal');
+    expect(
+      await exactSeriesValue(gameStartFailuresTotal, { game_type: 'mahjong', reason: 'tdh_off' }),
+    ).toBe(before + 1);
+
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    await rooms.create({ mode: 'gold', roomCode: 'TDH03', gameType: 'mahjong', variant: 'tdh' });
+    for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join('TDH03', id, 'mahjong', 'tdh');
+    configCache.mahjongRules.mockReturnValue(tdhRules);
+    const on = await service.startRoomOutcome('TDH03', { strict: false });
+    expect(on).toBe('started');
+    const start = calls.find((c) => c.pattern === RPC_PATTERNS.gameStart)?.data as { variant?: string; rules?: unknown };
+    expect(start.variant).toBe('tdh');
+    expect(start.rules).toEqual(tdhRules);
+  });
 });

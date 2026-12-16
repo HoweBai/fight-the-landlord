@@ -8,6 +8,7 @@ import {
   GAME_META,
   isGameType,
   isMahjongVariant,
+  mahjongVariantUnavailableMessage,
   type GameType,
   type MahjongVariant,
   type Seat,
@@ -412,7 +413,7 @@ export class RoomsService {
     if (roomGameType === 'mahjong' && !this.configCache.mahjongVariantEnabled(roomVariant)) {
       throw new DomainError(
         ErrCode.GAME_UNAVAILABLE,
-        roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+        mahjongVariantUnavailableMessage(roomVariant),
       );
     }
     // 斗地主 2 人竞技版：占座前校验人数闸与客户端能力（旧客户端缺 playerCount ⇒ 12012 不占座）。

@@ -4,6 +4,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   isGameType,
+  mahjongVariantUnavailableMessage,
   type GameType,
 } from '@fight-the-landlord/protocol';
 import { RoomsService, toRoomInfo } from './rooms.service';
@@ -129,7 +130,7 @@ export class RoomsController {
       if (variantForConfig !== undefined && !this.configCache.mahjongVariantEnabled(variantForConfig)) {
         throw new DomainError(
           ErrCode.GAME_UNAVAILABLE,
-          variantForConfig === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+          mahjongVariantUnavailableMessage(variantForConfig),
         );
       }
       // ⚠️ `timeoutMs` **不进 DTO**：`main.ts:44` 的 `ValidationPipe` 是

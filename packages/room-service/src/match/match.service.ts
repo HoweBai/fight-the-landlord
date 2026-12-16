@@ -166,8 +166,8 @@ export function matchQueueKey(
     if (playerCount === 2) return `match:queue:${mode}:doudizhu:2:${baseScore}:${region}`;
     return `match:queue:${mode}:${baseScore}:${region}`;
   }
-  if (gameType === 'mahjong' && variant === 'xlch') {
-    return `match:queue:${mode}:mahjong:xlch:${playerCount}:${baseScore}:${region}`;
+  if (gameType === 'mahjong' && variant && variant !== 'xzdd') {
+    return `match:queue:${mode}:mahjong:${variant}:${playerCount}:${baseScore}:${region}`;
   }
   return `match:queue:${mode}:${gameType}:${playerCount}:${baseScore}:${region}`;
 }
@@ -176,8 +176,8 @@ export function matchQueueKey(
 const MATCH_QUEUE_SCAN_PATTERN = 'match:queue:*';
 
 /** 血流 T14（D4）：6 段键 —— **仅 mahjong + xlch**；必须先于 5 段解析。 */
-const XLCH_QUEUE_KEY_PATTERN = new RegExp(
-  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:xlch:(\\d+):(\\d+):(.+)$`,
+const VARIANT_QUEUE_KEY_PATTERN = new RegExp(
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|tdh):(\\d+):(\\d+):(.+)$`,
 );
 /** 新 5 段键（跑得快 / 麻将 xzdd）；先于旧 3 段解析。 */
 const NEW_QUEUE_KEY_PATTERN = new RegExp(
@@ -226,19 +226,19 @@ export interface ParsedQueueKey {
  * （调用方跳过），坏键不得把整轮扫描带崩。
  */
 export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
-  const six = XLCH_QUEUE_KEY_PATTERN.exec(key);
+  const six = VARIANT_QUEUE_KEY_PATTERN.exec(key);
   if (six) {
-    const playerCount = Number(six[2]);
+    const playerCount = Number(six[3]);
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     return {
       key,
       mode: six[1] as MatchMode,
       gameType: 'mahjong',
       playerCount,
-      baseScore: Number(six[3]),
-      region: six[4]!,
+      baseScore: Number(six[4]),
+      region: six[5]!,
       legacy: false,
-      variant: 'xlch',
+      variant: six[2] as MahjongVariant,
     };
   }
   const five = NEW_QUEUE_KEY_PATTERN.exec(key);
@@ -533,8 +533,11 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.variant !== undefined && raw.variant !== '') {
       if (!isMahjongVariant(raw.variant)) {
         this.logger.warn(`match:meta:${playerId} has invalid variant ${JSON.stringify(raw.variant)} — treating as xzdd`);
-      } else if (raw.variant === 'xlch' && (ticket.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong') {
-        // 血流 T15（T14 Minor 3）：票面变体**仅麻将** —— 非麻将票上的脏字段丢弃（读侧不猜）。
+      } else if (
+        raw.variant !== DEFAULT_MAHJONG_VARIANT &&
+        (ticket.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong'
+      ) {
+        // 票面变体**仅麻将** —— 非麻将票上的脏字段丢弃（读侧不猜）。
         ticket.variant = raw.variant;
       }
     }
@@ -608,7 +611,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       playerCount: String(playerCount),
       queueKey,
     };
-    if (variant === 'xlch') meta.variant = variant;
+    if (variant && variant !== DEFAULT_MAHJONG_VARIANT) meta.variant = variant;
     if (extras?.ip !== undefined) meta.ip = extras.ip;
     if (extras?.deviceId !== undefined) meta.deviceId = extras.deviceId;
     await this.redis.hset(matchMetaKey(playerId), meta);
@@ -829,7 +832,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
   ): Promise<void> {
     const { mode, gameType, playerCount, baseScore } = queue;
     // 血流 T14：标签域有界 —— 只有 xlch 写自身，其余（xzdd/pdk/ddz）写空串。
-    const variant = queue.variant === 'xlch' ? 'xlch' : '';
+    const variant =
+      queue.variant && queue.variant !== DEFAULT_MAHJONG_VARIANT ? queue.variant : '';
     const aggKey = `${mode}|${gameType}|${playerCount}|${baseScore}|${variant}`;
     try {
       const depth = await this.redis.zcard(key);

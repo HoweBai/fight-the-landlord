@@ -8,6 +8,7 @@ import {
   entryFeeOf,
   ErrCode,
   capabilitiesFor,
+  mahjongVariantOffReason,
   type Card,
   type CurrencyApplyData,
   type EntryFeeSkipReason,
@@ -55,6 +56,7 @@ type PdkStartFailureReason =
   | 'sbr_gold_off'
   | 'xlch_off'
   | 'xzdd_off'
+  | 'tdh_off'
   | null;
 import { entryFeeConflictTotal, entryFeeSkippedTotal } from '../metrics/room.metrics';
 import { cardCounterConsumedTotal, cardCounterConsumeErrorTotal } from '../metrics/room.metrics';
@@ -264,7 +266,7 @@ export class RoomStartService {
         code,
         room,
         room.players,
-        variant === 'xlch' ? 'xlch_off' : 'xzdd_off',
+        mahjongVariantOffReason(variant),
         `${variant} disabled by config`,
         options.onSeats,
         true,
@@ -385,7 +387,7 @@ export class RoomStartService {
        * `fatal: true`（2026-12-06 裁决 A）：配置长期不可开局 ⇒ **一次终局**取消 + 10007
        * 「已取消」+ 清票 + 归池；retryable 会被匹配扫描器每轮重新成组 ⇒ 无限 10007 + 孤儿房。
        */
-      if (room.mode === 'gold' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
+      if (room.mode === 'gold' && variant !== 'tdh' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
           code,
           room,

@@ -622,3 +622,38 @@ describe('血流 T14：queueKeyOfTicket / match:meta（variant 仅 xlch 写）',
     expect(xzddCall[5], 'xzdd 建房的变体透传归一值（5 段键 → xzdd）').toBe('xzdd');
   });
 });
+
+
+describe('推倒胡 tdh 6 段队列键与 xzdd 5 段并存', () => {
+  it('matchQueueKey：非默认变体 tdh/xlch 走 6 段；xzdd 保持 5 段', () => {
+    expect(matchQueueKey('random', 'mahjong', 4, 15, 'global', 'tdh')).toBe(
+      'match:queue:random:mahjong:tdh:4:15:global',
+    );
+    expect(matchQueueKey('gold', 'mahjong', 4, 80, 'global', 'xlch')).toBe(
+      'match:queue:gold:mahjong:xlch:4:80:global',
+    );
+    expect(matchQueueKey('random', 'mahjong', 4, 15, 'global', 'xzdd')).toBe(
+      'match:queue:random:mahjong:4:15:global',
+    );
+    expect(matchQueueKey('random', 'mahjong', 4, 15)).toBe('match:queue:random:mahjong:4:15:global');
+  });
+
+  it('parseMatchQueueKey：tdh 6 段回 tdh；xzdd 5 段回 xzdd；未知变体 6 段拒', () => {
+    expect(parseMatchQueueKey('match:queue:random:mahjong:tdh:4:15:global')).toEqual({
+      key: 'match:queue:random:mahjong:tdh:4:15:global',
+      mode: 'random',
+      gameType: 'mahjong',
+      playerCount: 4,
+      baseScore: 15,
+      region: 'global',
+      legacy: false,
+      variant: 'tdh',
+    });
+    expect(parseMatchQueueKey('match:queue:random:mahjong:4:15:global')).toMatchObject({
+      gameType: 'mahjong',
+      legacy: false,
+      variant: 'xzdd',
+    });
+    expect(parseMatchQueueKey('match:queue:random:mahjong:bogus:4:15:global')).toBeNull();
+  });
+});

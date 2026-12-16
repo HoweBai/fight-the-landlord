@@ -4,6 +4,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
+  mahjongVariantUnavailableMessage,
   validateClientMessage,
   type Ack,
   type ClientMessage,
@@ -635,7 +636,7 @@ async function handleMatch(
   if (matchVariant !== undefined && !deps.configCache.mahjongVariantEnabled(matchVariant)) {
     return fail(
       ErrCode.GAME_UNAVAILABLE,
-      matchVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+      mahjongVariantUnavailableMessage(matchVariant),
     );
   }
 
@@ -706,8 +707,8 @@ async function handleMatch(
   await deps.match.addToQueue(userId, mode, baseScore, undefined, extras, {
     gameType: matchGameType,
     playerCount: matchPlayerCount,
-    // 血流 T14：**仅 xlch 写变体维度**（xzdd 保持旧调用形状 ⇒ 5 段键与旧 meta 形状）。
-    ...(matchVariant === 'xlch' ? { variant: matchVariant } : {}),
+    // 非默认变体写变体维度（xzdd 保持旧调用形状 ⇒ 5 段键与旧 meta 形状）。
+    ...(matchVariant !== undefined && matchVariant !== 'xzdd' ? { variant: matchVariant } : {}),
   });
   /**
    * **风控 T3 · `risk.deviceReport`**（规格 §2.8 发送侧 / C8 / ⚙️21）：**恰在入队成功后**
@@ -813,7 +814,7 @@ async function handleJoin(
   ) {
     return fail(
       ErrCode.GAME_UNAVAILABLE,
-      roomVariant === 'xlch' ? '血流成河暂未开放' : '血战到底暂未开放',
+      mahjongVariantUnavailableMessage(roomVariant),
     );
   }
 

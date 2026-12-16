@@ -1498,6 +1498,7 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
     try {
       expect(cache.mahjongVariantEnabled('xzdd')).toBe(true);
       expect(cache.mahjongVariantEnabled('xlch')).toBe(false);
+      expect(cache.mahjongVariantEnabled('tdh')).toBe(false);
       expect(cache.mahjongVariantPlayable('xzdd')).toBe(true);
     } finally {
       cache.onApplicationShutdown();
@@ -1524,6 +1525,7 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
     try {
       expect(cache.mahjongVariantEnabled('xzdd')).toBe(true);
       expect(cache.mahjongVariantEnabled('xlch')).toBe(false);
+      expect(cache.mahjongVariantEnabled('tdh')).toBe(false);
       // 变体缺键的 true 不合成总闸：`game.mahjong.enabled` 缺键 = 关。
       expect(cache.mahjongVariantPlayable('xzdd')).toBe(false);
       expect(cache.mahjongVariantPlayable('xlch')).toBe(false);
@@ -1536,6 +1538,7 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
     // 不调 onModuleInit：snapshot === null = 配置中心从未拉到过（缺键口径同上）。
     expect(cold.mahjongVariantEnabled('xzdd')).toBe(true);
     expect(cold.mahjongVariantEnabled('xlch')).toBe(false);
+    expect(cold.mahjongVariantEnabled('tdh')).toBe(false);
     cold.onApplicationShutdown();
   });
 
@@ -1599,7 +1602,7 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
   it('麻将场次/补位缺键 ⇒ 各自 false（不因变体改变缺省方向）', async () => {
     const cache = await cacheWith({ 'game.mahjong.enabled': true });
     try {
-      for (const v of ['xzdd', 'xlch'] as const) {
+      for (const v of ['xzdd', 'xlch', 'tdh'] as const) {
         expect(cache.friendRoomEnabled('mahjong', v)).toBe(false);
         expect(cache.freeRoomEnabled('mahjong', v)).toBe(false);
         expect(cache.goldRoomEnabled('mahjong', v)).toBe(false);
