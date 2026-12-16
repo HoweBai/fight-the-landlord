@@ -89,30 +89,48 @@ describe('Ddz2PlayerView 协议校验', () => {
     ).not.toThrow();
     expect(() => validateOutbound(mutate((p) => { p.state = 'playing'; p.landlordSeat = 0; }))).toThrow(/bottomCards/);
     expect(() =>
-      validateOutbound(mutate((p) => { p.state = 'playing'; p.bottomCards = [card(3), card(4), card(5)]; })),
+      validateOutbound(mutate((p) => {
+        p.state = 'playing';
+        p.bottomCards = [card(3), card(4), card(5)];
+        p.landlordSeat = 0;
+      })),
     ).not.toThrow();
     expect(() =>
       validateOutbound(mutate((p) => {
         p.state = 'playing';
+        p.bottomCards = [card(3), card(4), card(5)];
+      })),
+    ).toThrow(/landlordSeat/);
+    expect(() =>
+      validateOutbound(mutate((p) => {
+        p.state = 'playing';
         p.bottomCards = [card(3)];
+        p.landlordSeat = 0;
       })),
     ).toThrow(/bottomCards/);
     expect(() =>
       validateOutbound(mutate((p) => {
         p.state = 'playing';
         p.bottomCards = [card(3), card(4), card(5)];
+        p.landlordSeat = 0;
         p.deadCards = Array.from({ length: 9 }, (_, i) => card(6 + i));
       })),
     ).toThrow(/deadCards/);
   });
 
-  it('ended 后张数必须 3/9', () => {
+  it('ended 后张数必须 3/9 且 landlordSeat 必须已确定', () => {
     expect(() => validateOutbound(mutate((p) => { p.state = 'ended'; p.bottomCards = [card(3)]; }))).toThrow(/bottomCards/);
     expect(() => validateOutbound(mutate((p) => {
       p.state = 'ended';
       p.bottomCards = [card(3), card(4), card(5)];
       p.deadCards = [card(3)];
+      p.landlordSeat = 0;
     }))).toThrow(/deadCards/);
+    expect(() => validateOutbound(mutate((p) => {
+      p.state = 'ended';
+      p.bottomCards = [card(3), card(4), card(5)];
+      p.deadCards = Array.from({ length: 9 }, (_, i) => card(6 + i));
+    }))).toThrow(/landlordSeat/);
     expect(() =>
       validateOutbound(mutate((p) => {
         p.state = 'ended';

@@ -337,6 +337,9 @@ function assertDdz2PlayerView(v: unknown, path: string): asserts v is Ddz2Player
     }
   }
   if (v.landlordSeat !== null) assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, 1);
+  if ((v.state === 'playing' || v.state === 'ended') && v.landlordSeat === null) {
+    throw new ProtocolError(`${path}.landlordSeat must be 0 or 1 after bidding`);
+  }
   assertInt(v.currentPlayer, `${path}.currentPlayer`, 0, 1);
   if (!Array.isArray(v.recentActions)) {
     throw new ProtocolError(`${path}.recentActions must be an array`);

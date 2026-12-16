@@ -87,7 +87,7 @@
    - 1v1：地主胜 `landlord=+unitScore, farmer=-unitScore`；农民胜 `landlord=-unitScore, farmer=+unitScore`；
    - 春天：地主胜且 `farmerPlays===0`（×2）；反春：农民胜且 `landlordPlays===1`（×2）；
    - `settleDdz2Game` 校验未结束/无地主/baseScore 非正整数抛错（文案匹配既有 `rule-error.mapping`）。
-6. **可见性**：叫抢/出牌阶段 `bottomCards=null`、`deadCards=null`；`ended` 后 `bottomCards` 3 张地主牌、`deadCards` 9 张废牌（双方可见）；自己的手牌明文，对手只给 `cardCounts`；`landlordCards/deadCards/initialHands/actionLog` 内部字段不出站。
+6. **可见性**：叫抢阶段 `bottomCards=null`、`deadCards=null`；地主确定后（`playing` / `ended`）`bottomCards` 为 3 张地主牌（与三人版一致，2026-12-17 修订）；`ended` 后 `deadCards` 为 9 张废牌（双方可见）；自己的手牌明文，对手只给 `cardCounts`；`landlordCards/deadCards/initialHands/actionLog` 内部字段不出站。
 7. **超时/托管自动动作**：叫抢=不抢；出牌跟牌=最小可压（同牌型同长度最小，其次最小炸弹，其次王炸），无则过牌；首出=最小单张；与 3 人同一决策入口 `decideDdz2AutoAction`。
 8. **自动/托管/机器人**：2 人不驱动机器人（无 bot 座位）；超时/托管经 `Ddz2Runtime.onTimeout/autoAction`；`buildRobotInput` 显式抛错（不可达）。
 
@@ -110,7 +110,7 @@
 - `game.ts`：`GAME_META.doudizhu.supportedPlayerCounts: [2, 3]`（default 3）；新增 `capabilitiesFor(gameType, playerCount)`（ddz+2 覆写 `bots:false, cardCounter:false`）。
 - `config.ts`：在 `game.doudizhu.enabled` 后插入 `game.doudizhu.twoPlayerEnabled`（严格 boolean，默认 false，入 `GAME_BOOLEAN_KEYS`，不进入 `CLIENT_CONFIG_KEYS` 键名）；精确键数组 125→126、`toHaveLength` 同步。
 - `views.ts`：新增 `Ddz2PlayerView`：`gameType: 'doudizhu'`、`playerCount: 2`、`state`、`seat`、`hand: Card[]`、`cardCounts: number[]`、`trustees: boolean[]`、`baseScore`、`roomCode`、`version`、`currentPlayer`、`landlordSeat`、`bottomCards: Card[]|null`、`deadCards: Card[]|null`、`bidPhase{currentBidder, bidMultiplier, letCount, grabCount, landlordCandidate, kind:'rob', decisions, redealCount}`、`playPhase{bombCount}`、`recentActions`、`turnDeadlineAt`、`winner?`；`GameView` 联合加入 `Ddz2PlayerView`；`resolveGameType` 仍返回 `doudizhu`。
-- `validate.ts`：新增 `assertDdz2PlayerView`（`gameType==='doudizhu'` 且 `playerCount===2` 必填；数组长度 2；seat/currentPlayer/landlordSeat/currentBidder/landlordCandidate 0..1 或 -1；`letCount/grabCount/redealCount` 非负整数且 `grabCount<=5`、`letCount<=grabCount`；`decisions` 数组 ≤6，seat 0..1、kind 必须 `'rob'`、grab boolean；手牌长度==cardCounts[seat]；`bottomCards/deadCards` 为 null 除非 state==='ended'，非 null 时分别恰 3/9 张）；`assertGameView` 在 `gameType==='doudizhu' && playerCount===2` 分派 `assertDdz2PlayerView`（`gameType` 缺失仍走 3 人 `assertPlayerView`，保持旧服务端兼容）；`FORBIDDEN_OUTBOUND_KEYS` 加 `landlordCards`；`room.join` 校验 `playerCount` 可选（`assertOptionalPlayerCount`）；`assertDdzSettlement` 补 `farmerSeats` 整数/去重/不等地主且守恒；`validateRecordMoneyDelta` 文案更新并自动接受 ddz2。
+- `validate.ts`：新增 `assertDdz2PlayerView`（`gameType==='doudizhu'` 且 `playerCount===2` 必填；数组长度 2；seat/currentPlayer/landlordSeat/currentBidder/landlordCandidate 0..1 或 -1；`letCount/grabCount/redealCount` 非负整数且 `grabCount<=5`、`letCount<=grabCount`；`decisions` 数组 ≤6，seat 0..1、kind 必须 `'rob'`、grab boolean；手牌长度==cardCounts[seat]；`bottomCards` 叫抢/init 为 null、playing/ended 为 3 张，`deadCards` 仅 ended 后 9 张；playing/ended 的 `landlordSeat` 必须 0..1（2026-12-17 修订））；`assertGameView` 在 `gameType==='doudizhu' && playerCount===2` 分派 `assertDdz2PlayerView`（`gameType` 缺失仍走 3 人 `assertPlayerView`，保持旧服务端兼容）；`FORBIDDEN_OUTBOUND_KEYS` 加 `landlordCards`；`room.join` 校验 `playerCount` 可选（`assertOptionalPlayerCount`）；`assertDdzSettlement` 补 `farmerSeats` 整数/去重/不等地主且守恒；`validateRecordMoneyDelta` 文案更新并自动接受 ddz2。
 - `messages.ts`：`room.join` payload 加 `playerCount?: number`（注释：容量，= room.maxPlayers）。
 - `records.ts`：新增 `Ddz2RecordPlayer`/`Ddz2Record`（`gameType:'doudizhu'`、`playerCount:2`、`roomCode`、`mode`、`endedAt`、`baseScore`、`winner`、`landlordSeat`、`letCount`、`grabCount`、`multiplier`、`spring`、`landlordScoreChange`、`farmerScoreChange`、`mySeat`、`moneyDelta`、`bottomCards: Card[]`(3)、`deadCards: Card[]`(9)、`players[2]`，player `{seat,nickname,role,scoreChange,won,hand:Card[](21)}`）。
 - `rpc.ts`：`RecordWriteRequest` 加 `deadCards?: string`（18 hex）、`letCount?: number`、`grabCount?: number`（2 人斗地主必填）；注释/类型兼容 21 张；`RecordMoneyDeltaRequest` 注释更新。
@@ -139,7 +139,7 @@
 
 - `games/registry.ts`：支持 `register(runtime, opts?: { playerCounts?: readonly number[] })`；内部 key `${gameType}:${playerCount}` 或 `${gameType}:*`；`get(gameType, playerCount?)` 精确优先 → 无 count 时通配 → 存在多个精确时抛错；`has(gameType)` 任一时 true；`list()` 去重 gameType；重复注册同 key 抛错。
 - `games/ddz2/runtime.ts`：`Ddz2Runtime implements GameRuntime<Ddz2Session>`；`gameType='doudizhu'`、`meta=GAME_META.doudizhu`；`create` 校验 `playerCount===2` 且 2 players，调用 `createDdz2Session/dealDdz2Cards` 并设置 bot 字段（全 undefined）；`applyAction`/`onTimeout`/`isFinished`/`finish`/`settle`/`buildView`/`buildAllViews`/`currentActor`/`timerPhase`/`turnDuration`/`autoAction`；`buildRecord` 返回 2 人信封（`seats[].hand` 21 张=42 hex、`bottomCards` 3 张、`deadCards` 9 张、`letCount`、`grabCount`、`gameType:'doudizhu'`、`playerCount:2`），异常 catch 返回 undefined（测试形状错误路径）；`buildRobotInput` 抛显式错误。
-- `games/ddz2/view.ts`：`buildDdz2PlayerView` / `buildAllDdz2Views`（仅自己手牌明文；`bottomCards/deadCards` ended 前 null；调用 `validateOutbound`；`colorOf` 等复用）。
+- `games/ddz2/view.ts`：`buildDdz2PlayerView` / `buildAllDdz2Views`（仅自己手牌明文；`bottomCards` 叫抢期 null、定地主后 3 张；`deadCards` 仅 ended 后 9 张；调用 `validateOutbound`；`colorOf` 等复用）。
 - `game/game.service.ts`：`AnyGameSession` 加 `Ddz2Session`；`StoredSession` 放宽 bidPhase 类型；`runtime(gameType, playerCount?)`/`runtimeFor(session)` 按人数取；`fallbackRuntime` 改为按人数选择 DdzRuntime[3]/Ddz2Runtime[2]（未知 fail-closed）；`startGame` 调 `this.runtime(gameType, playerCount)`；`loadSession` 加 ddz2 早退分支（`gameType==='doudizhu' && playerCount===2`：校验 players 2、landlordCards/deadCards/bidPhase 字段并 return，不跑 3 人 `firstCaller` 迁移），旧 ddz 缺失 playerCount 仍补 3，且迁移仅用于 3 人；治理字段归一覆盖 ddz2；`activeSessionCountByGameType` 合并 ddz2 入 doudizhu（接受，指标仍 game_type 三值，文档注明）。
 - `game/game.module.ts`：注册 Ddz2Runtime 并显式 `registry.register(ddz,{playerCounts:[3]})`、`register(ddz2,{playerCounts:[2]})`、pdk/mahjong 通配。
 - 测试：registry 精确/通配/冲突/旧 API；ddz2 runtime 全流程/视图隐私/记录编码/超时/托管；game.service start/action/settle/record/loadSession 2 人不被补 3/3 人回归；module 注册。
@@ -176,7 +176,7 @@
   - `canPass = isTwoPlayer ? beatTarget !== null : (beatTarget !== null || !isLandlord)`；`firstPlayDual` 沿用推导。
   - 2 人叫抢 `bidKind` 读 `bidPhase.kind`（'rob'）；新增 computed `letCount/grabCount`（`'letCount' in bidPhase` 守卫）并在叫抢/出牌 UI 显示让牌数/目标（如「让牌 2 张」；农民剩余张数已有 cardCounts）。
   - 2 人 `cardCounterGate` 忽略（`v-if="cardCounterGate && !isTwoPlayer && !settlementRevealed"`）；`table.vue` 传 `cardCounterGate && ddzView?.playerCount !== 2`；`game.vue` 购买入口/状态拉取按 `capabilitiesFor(activeGameType, effectivePlayerCount).cardCounter` 或 `effectivePlayerCount!==2` 关闭；`usePlayedCards` 在 2 人不累积（可传 enabled 或 table.vue 条件）。
-  - ended 后 2 人可展示 `bottomCards`（BottomCards 已自动）与 `deadCards`（新增小行/文本或 Hand 展示 9 张，仅 ended 且 2 人；测试覆盖字段渲染）。
+  - 定地主后（playing）2 人即展示 `bottomCards`（BottomCards 已自动，2026-12-17 修订）；ended 后展示 `deadCards`（新增小行/文本或 Hand 展示 9 张，仅 ended 且 2 人；测试覆盖字段渲染）。
   - `table.vue`：为 `ddzView` 增加人数守卫（`const n = v.playerCount ?? 3; if (CLIENT_TABLE_PLAYER_COUNTS.doudizhu.includes(n)) return;` 照 pdk 成例带 roomCode 尽力 leave、提示、reset 回大厅）；保留老服务端缺 `playerCount` 视为 3。
 - `Settlement.vue`：现有 landlord + farmerSeats 行天然 1 行农民；补 2 人结算测试（2 行/金币列/春天/零和）。
 - 历史页 `history.vue` + `net/rest.ts`：
@@ -270,7 +270,7 @@
 | 高 12 | 记录信封/outbox 多处 3 人默认；结果形状检查无法识别错误 3 人结算 | 阻断 2/4 同处置；outbox 校验/重放测试 |
 | 高 13 | 规则模块从 3 人 copy 的硬编码与缺口（一次过牌成墩、早胜不变式、流局重置、随机注入、initialHands 生命周期、自动动作） | §4、§5.1：逐条明确规则口径与测试；命名独立 |
 | 低 14 | 后台页签选择/计数、config-service 派生/migration、conformance/driver/文档计数 | D17、§5.3、§5.8：ddz 用现有「场次开关」页签（不加第 7 页签）；probe SNAPSHOT 加键；机械计数；conformance slice/driver/docs 列入 |
-| 低 15 | 历史页 UI/游标决策缺失；table.vue 守卫 `??3`；ended bottom/dead 展示 | §5.7：独立筛选 `doudizhu2p` + 独立游标；守卫 `v.playerCount ?? 3`；2 人 ended 展示底牌/废牌 |
+| 低 15 | 历史页 UI/游标决策缺失；table.vue 守卫 `??3`；底牌/废牌展示时机 | §5.7：独立筛选 `doudizhu2p` + 独立游标；守卫 `v.playerCount ?? 3`；2 人定地主后展示底牌、ended 展示废牌 |
 | 低 16 | 两份 DdzRecordEnvelope、rpc 注释/文案、game.start 幂等响应、strict 策略、指标/文档 | §5.2/§5.4/§5.5/§5.8：两处副本同步；文案/注释更新；ddz2 strict；指标合并 game_type 接受并在文档注明 |
 
 ## 11. 实现计划审查记录（待填）

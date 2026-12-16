@@ -68,7 +68,7 @@ describe('Ddz2Runtime', () => {
     ).toThrow(/robot/);
   });
 
-  it('视图：叫抢/出牌不出站地主牌与废牌；ended 后公开 3/9 张；无 landlordCards 泄漏', () => {
+  it('视图：叫抢不出站地主牌与废牌；定地主后公开 3 张底牌；ended 后公开 9 张废牌；无 landlordCards 泄漏', () => {
     const runtime = new Ddz2Runtime();
     let session = runtime.create({
       roomCode: 'R2',
