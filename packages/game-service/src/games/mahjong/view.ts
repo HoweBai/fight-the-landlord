@@ -2,6 +2,7 @@
 import {
   countTiles,
   sortTiles,
+  tdhRulesOf,
   tileFromType,
   type MahjongClaimOption,
   type MahjongPlayerView,
@@ -18,6 +19,10 @@ import {
   isTing,
   lastHuOf,
   mustClearLack,
+  tdhCanGangFromDiscard,
+  tdhCanPeng,
+  tdhCheckHu,
+  tdhChiOptions,
   tingResult,
   variantOf,
 } from '@fight-the-landlord/shared';
@@ -41,18 +46,70 @@ function pendingSeats(session: MahjongSession): number[] {
 /** Batch 5：收集所有听牌座位。零作弊风险——只广播座位号。 */
 function tingSeatsOf(session: MahjongSession): number[] {
   const out: number[] = [];
-  const xlch = variantOf(session) === 'xlch';
+  const variant = variantOf(session);
+  const xlch = variant === 'xlch';
   for (const p of session.players) {
     if (!p || p.isOut) continue;
     // 血流已胡者手牌冻结，不再显示听牌（spec §4.4/D15）。
     if (xlch && isHued(p)) continue;
-    if (p.lackSuit === null) continue; // 未定缺不可能听
+    if (variant !== 'tdh' && p.lackSuit === null) continue; // 未定缺不可能听
     if (isTing(p.hand, p.melds, p.lackSuit, session.rules)) out.push(p.seat);
   }
   return out;
 }
 
+function claimsForMeTdh(session: MahjongSession, seat: number): MahjongClaimOption[] {
+  const player = session.players[seat];
+  if (!player || player.isOut) return [];
+  const rules = tdhRulesOf(session.rules);
+  const out: MahjongClaimOption[] = [];
+  const pc = session.pendingClaims;
+  if (session.state === 'claim' && pc?.candidates.includes(seat)) {
+    if (pc.responses.some((r) => r.seat === seat)) return [];
+    const shoot = pc.kind === 'claim' && pc.gangShootSeq !== undefined;
+    const hu = tdhCheckHu(session, seat, pc.discard, false, pc.kind === 'rob', shoot);
+    if (hu.ok) out.push({ claim: 'hu', tile: { ...pc.discard }, fan: hu.score!.fan });
+    if (pc.kind === 'claim') {
+      if (tdhCanGangFromDiscard(session, seat, pc.discard)) {
+        out.push({ claim: 'gang', tile: { ...pc.discard } });
+      }
+      if (tdhCanPeng(session, seat, pc.discard)) {
+        out.push({ claim: 'peng', tile: { ...pc.discard } });
+      }
+      if (rules.allowChi && seat === (pc.fromSeat + 1) % 4) {
+        for (const tiles of tdhChiOptions(player.hand, pc.discard)) {
+          out.push({ claim: 'chi', tile: { ...pc.discard }, tiles: tiles.map((t) => ({ ...t })) });
+        }
+      }
+    }
+    out.push({ claim: 'pass' });
+    return out;
+  }
+  if (session.state === 'play' && session.currentPlayer === seat) {
+    const last = session.lastDraw?.tile;
+    if (last) {
+      const hu = tdhCheckHu(session, seat, last, true);
+      if (hu.ok) out.push({ claim: 'hu', tile: { ...last }, fan: hu.score!.fan });
+    }
+    if (session.wall.length > rules.drawWallLeft) {
+      const counts = countTiles(player.hand, 34);
+      for (let type = 0; type < counts.length; type += 1) {
+        if (counts[type] === 4) out.push({ claim: 'gang', tile: tileFromType(type) });
+      }
+      for (const meld of player.melds) {
+        if (meld.kind !== 'peng') continue;
+        const tile = meld.tiles[0]!;
+        if (player.hand.some((t) => t.s === tile.s && t.r === tile.r)) {
+          out.push({ claim: 'gang', tile: { ...tile } });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[] {
+  if (variantOf(session) === 'tdh') return claimsForMeTdh(session, seat);
   const player = session.players[seat];
   if (!player || player.isOut) return [];
   const out: MahjongClaimOption[] = [];
@@ -124,9 +181,13 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
   const hued = isHued(player);
   const mustDiscardSuit = mustClearLack(player) ? player.lackSuit : null;
   const ting =
-    player.lackSuit === null || (variant === 'xlch' && hued)
-      ? undefined
-      : tingResult(player.hand, player.melds, player.lackSuit, session.rules);
+    variant === 'tdh'
+      ? hued
+        ? undefined
+        : tingResult(player.hand, player.melds, null, session.rules)
+      : player.lackSuit === null || (variant === 'xlch' && hued)
+        ? undefined
+        : tingResult(player.hand, player.melds, player.lackSuit, session.rules);
   // 血流可多次胡：全量历史（by-seat 分块，不保证全局时序）；旧会话回落 hu 单条。
   const huInfos = session.players.flatMap((p) => huHistoryOf(p));
   // xlch：胡后不退场 ⇒ 已胡即亮；xzdd 保持「退场 + 已胡」（现状）。

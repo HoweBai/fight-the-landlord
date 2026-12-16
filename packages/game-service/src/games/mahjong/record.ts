@@ -8,6 +8,8 @@ import type { MahjongSession } from '@fight-the-landlord/shared';
 import { huHistoryOf, lastHuOf, settleMahjong, variantOf } from '@fight-the-landlord/shared';
 
 export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelope {
+  const variant = variantOf(session);
+  const handTypes: 27 | 34 = variant === 'tdh' ? 34 : 27;
   let deltas = [0, 0, 0, 0];
   let burn: MahjongRecordEnvelope['resultSummary']['burn'] = [];
   let rakeTotal = 0;
@@ -37,7 +39,7 @@ export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelo
     startedAt: session.createdAt,
     gameType: 'mahjong',
     playerCount: 4,
-    variant: variantOf(session),
+    variant,
     dealerSeat: session.dealerSeat,
     rules: session.rules,
     rngSeed: session.rngSeed,
@@ -50,9 +52,13 @@ export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelo
         seat: p.seat,
         playerId: p.id,
         isRobot: p.isBot,
-        hand: encodeMahjongHand(session.initialHands?.[p.seat] ?? p.hand),
-        finalHand: encodeMahjongHand(p.hand),
-        melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+        hand: encodeMahjongHand(session.initialHands?.[p.seat] ?? p.hand, handTypes),
+        finalHand: encodeMahjongHand(p.hand, handTypes),
+        melds: p.melds.map((m) => ({
+          ...m,
+          tiles: m.tiles.map((t) => ({ ...t })),
+          ...(m.claimedTile ? { claimedTile: { ...m.claimedTile } } : {}),
+        })),
         discards: [...p.discards],
         lackSuit: p.lackSuit,
         isOut: p.isOut,
