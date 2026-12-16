@@ -79,3 +79,9 @@
 - 高「2 人 redeal 横幅随 overlay 消失且无测试」→ D7 在 `.table__two-status` 内复用横幅并新增 2 人 redeal 测试。
 - 高「ddz2-board playing 夹具 bottomCards:null 与新协议不符」→ T3 同步夹具为 3 张底牌并断言翻开渲染。
 - 高「局部缩尺需 `:deep`」→ D6 明确用 `:deep`，不改 Seat 默认档、不影响 3 人。
+
+### 代码审查记录（2026-12-17）
+
+- Important：playing/ended 未强制 `landlordSeat` 非 null → `assertDdz2PlayerView` 增加「playing/ended 必须 `landlordSeat∈{0,1}`」，同步协议测试（正/负例）。
+- Important：旧 spec 多处仍写 bottomCards 仅 ended 公开、game-service 用例标题过时 → 已逐处同步为「定地主后（playing/ended）3 张；ended 废牌 9 张」。
+- Important：2 人托管徽标撑高纵向预算；阶段胶囊缺 `box-sizing: border-box` → `.seat__trustee` 在 2 人对手座改为绝对定位贴头像左下（不参与布局），胶囊补 `box-sizing: border-box` 并加源码断言。

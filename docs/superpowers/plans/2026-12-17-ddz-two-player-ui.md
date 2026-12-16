@@ -48,6 +48,11 @@
 - 全量：`pnpm -C packages/protocol test`、`pnpm -C packages/protocol run build`、`pnpm -C packages/game-service test`、`pnpm -C apps/client test`、`pnpm -C apps/client run lint`。
 - 更新 spec/plan 审查记录；工作区干净；推 `dev`（如远端可推）。
 
+## 执行状态与代码审查记录
+
+- T1/T2/T3 已完成并提交；T4 已完成代码审查修复与验证。
+- 代码审查 Important 修复：protocol 强制 playing/ended 的 `landlordSeat`；旧 spec/用例标题同步；2 人对手托管徽标绝对定位 + 阶段胶囊 `box-sizing: border-box` 并加源码断言。
+
 ## 计划审查记录
 
 独立对抗审查（2026-12-17）阻断/高项均已并入 spec D6/D7/D10 与 T3 步骤：

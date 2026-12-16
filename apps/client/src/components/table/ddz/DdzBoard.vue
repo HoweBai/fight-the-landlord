@@ -1307,6 +1307,17 @@ function onTrustee(on: boolean): void {
   top: $ftl-space-2;
   margin-right: $ftl-space-4;
 }
+/* 2 人对手托管徽标：脱离文档流贴在头像左下，不撑高纵向预算 */
+.table--two .table__two-opp :deep(.seat__trustee) {
+  position: absolute;
+  right: 100%;
+  top: 78px;
+  margin-right: $ftl-space-3;
+  padding: 0 $ftl-space-3;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  z-index: 5;
+}
 .table--two .table__two-opp .table__two-timer :deep(.turn-timer) {
   width: 64px;
   height: 68px;
@@ -1329,6 +1340,7 @@ function onTrustee(on: boolean): void {
   flex: 0 0 auto;
 }
 .table__two-status-pill {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: $ftl-space-3;

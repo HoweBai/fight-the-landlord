@@ -210,6 +210,12 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     expect(src).toMatch(
       /\.table--two \.table__me :deep\(\.hand \.card \+ \.card\)\s*\{[^}]*margin-left:\s*-\$ftl-card-overlap-two;/,
     );
+    expect(src, '阶段胶囊含 2px 边框仍须锁 28px 高').toMatch(
+      /\.table__two-status-pill\s*\{[^}]*box-sizing:\s*border-box;/,
+    );
+    expect(src, '2 人对手托管徽标必须绝对定位（不撑高纵向预算）').toMatch(
+      /\.table--two \.table__two-opp :deep\(\.seat__trustee\)\s*\{[^}]*position:\s*absolute;/,
+    );
   });
 
   it('3 人视图回归：左右两对手座仍在', () => {
