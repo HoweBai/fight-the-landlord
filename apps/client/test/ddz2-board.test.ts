@@ -218,6 +218,20 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     );
   });
 
+  it('源码级：2 人底牌面板与废牌层必须低于结算遮罩（不覆盖结算页）', () => {
+    const sources = collectSourceFiles();
+    const ddz = stripComments(
+      sources.find((f) => f.path === 'src/components/table/ddz/DdzBoard.vue')!.content,
+    );
+    const table = stripComments(sources.find((f) => f.path === 'src/pages/table/table.vue')!.content);
+    const scrimZ = Number(/\.table__scrim\s*\{[^}]*z-index:\s*(\d+);/.exec(table)?.[1]);
+    const bottomZ = Number(/\.table__two-bottom\s*\{[^}]*z-index:\s*(\d+);/.exec(ddz)?.[1]);
+    const deadZ = Number(/\.table__two-dead\s*\{[^}]*z-index:\s*(\d+);/.exec(ddz)?.[1]);
+    expect(scrimZ, '结算遮罩 z-index 必须存在').toBeGreaterThan(0);
+    expect(bottomZ, '底牌面板 z-index 必须低于结算遮罩').toBeLessThan(scrimZ);
+    expect(deadZ, '废牌层 z-index 必须低于结算遮罩').toBeLessThan(scrimZ);
+  });
+
   it('3 人视图回归：左右两对手座仍在', () => {
     const three = {
       ...ddz2View(),

@@ -1316,7 +1316,7 @@ function onTrustee(on: boolean): void {
   padding: 0 $ftl-space-3;
   font-size: $ftl-font-xs;
   line-height: 1.2;
-  z-index: 5;
+  z-index: 0;
 }
 .table--two .table__two-opp .table__two-timer :deep(.turn-timer) {
   width: 64px;
@@ -1330,7 +1330,7 @@ function onTrustee(on: boolean): void {
   left: 100%;
   top: $ftl-space-4;
   margin-left: $ftl-space-4;
-  z-index: 4;
+  z-index: 0;
 }
 .table__two-status {
   display: flex;
@@ -1412,7 +1412,7 @@ function onTrustee(on: boolean): void {
   left: $ftl-space-6;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 4;
+  z-index: 0;
   width: 176px;
   padding: $ftl-space-4 $ftl-space-5 $ftl-space-5;
   display: flex;
@@ -1457,7 +1457,7 @@ function onTrustee(on: boolean): void {
   right: $ftl-space-6;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 4;
+  z-index: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
