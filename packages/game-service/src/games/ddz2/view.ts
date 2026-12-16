@@ -9,13 +9,15 @@ import {
   type Ddz2Session,
 } from '@fight-the-landlord/shared';
 
-/** 把内部 Ddz2Session 裁剪成接收者视角（仅自己手牌明文；ended 前不暴露地主牌/废牌）。 */
+/** 把内部 Ddz2Session 裁剪成接收者视角（仅自己手牌明文；地主确定后公开底牌，ended 后公开废牌）。 */
 export function buildDdz2PlayerView(session: Ddz2Session, seat: number): Ddz2PlayerView {
   if (!Number.isInteger(seat) || seat < 0 || seat > 1) {
     throw new Error(`seat must be 0 or 1, got ${String(seat)}`);
   }
   const players = session.players;
   const ended = session.state === GameState.Ended;
+  const bottomCardsVisible =
+    session.state !== GameState.Init && session.state !== GameState.Bidding;
   const landlord = players.find((p) => p.isLandlord && (p.seat === 0 || p.seat === 1));
   const candidate = session.bidPhase?.landlordCandidate ?? -1;
   const landlordSeat =
@@ -42,7 +44,7 @@ export function buildDdz2PlayerView(session: Ddz2Session, seat: number): Ddz2Pla
     hand,
     cardCounts,
     trustees,
-    bottomCards: ended ? session.landlordCards : null,
+    bottomCards: bottomCardsVisible ? session.landlordCards : null,
     deadCards: ended ? session.deadCards : null,
     landlordSeat,
     currentPlayer: session.currentPlayer,

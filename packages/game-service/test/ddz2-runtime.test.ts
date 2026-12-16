@@ -95,7 +95,8 @@ describe('Ddz2Runtime', () => {
     const s2 = runtime.applyAction(s1, { kind: 'bid', grab: false }, ctxFor(1)).session;
     expect(s2.state).toBe('playing');
     const vPlay = runtime.buildView(s2, 1) as Ddz2PlayerView;
-    expect(vPlay.bottomCards).toBeNull();
+    expect(vPlay.bottomCards).toEqual(s2.landlordCards);
+    expect(vPlay.bottomCards).toHaveLength(3);
     expect(vPlay.deadCards).toBeNull();
     expect(vPlay.landlordSeat).toBe(0);
     expect(vPlay.cardCounts).toEqual([24, 21]);

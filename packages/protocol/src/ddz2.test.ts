@@ -74,10 +74,54 @@ describe('Ddz2PlayerView 协议校验', () => {
     expect(() => validateOutbound(mutate((p) => { p.state = 'bogus'; }))).toThrow(/state/);
   });
 
-  it('end 前 bottomCards/deadCards 必须为 null；end 后张数必须 3/9', () => {
-    expect(() => validateOutbound(mutate((p) => { p.bottomCards = [card(3)]; }))).toThrow(/bottomCards/);
+  it('叫抢期 bottomCards/deadCards 必须为 null', () => {
+    expect(() => validateOutbound(mutate((p) => { p.bottomCards = [card(3), card(4), card(5)]; }))).toThrow(/bottomCards/);
+    expect(() => validateOutbound(mutate((p) => { p.deadCards = Array.from({ length: 9 }, (_, i) => card(6 + i)); }))).toThrow(/deadCards/);
+  });
+
+  it('playing 公开 3 张底牌；缺底牌或 deadCards 非 null 拒绝', () => {
+    expect(() =>
+      validateOutbound(mutate((p) => {
+        p.state = 'playing';
+        p.bottomCards = [card(3), card(4), card(5)];
+        p.landlordSeat = 0;
+      })),
+    ).not.toThrow();
+    expect(() => validateOutbound(mutate((p) => { p.state = 'playing'; p.landlordSeat = 0; }))).toThrow(/bottomCards/);
+    expect(() =>
+      validateOutbound(mutate((p) => { p.state = 'playing'; p.bottomCards = [card(3), card(4), card(5)]; })),
+    ).not.toThrow();
+    expect(() =>
+      validateOutbound(mutate((p) => {
+        p.state = 'playing';
+        p.bottomCards = [card(3)];
+      })),
+    ).toThrow(/bottomCards/);
+    expect(() =>
+      validateOutbound(mutate((p) => {
+        p.state = 'playing';
+        p.bottomCards = [card(3), card(4), card(5)];
+        p.deadCards = Array.from({ length: 9 }, (_, i) => card(6 + i));
+      })),
+    ).toThrow(/deadCards/);
+  });
+
+  it('ended 后张数必须 3/9', () => {
     expect(() => validateOutbound(mutate((p) => { p.state = 'ended'; p.bottomCards = [card(3)]; }))).toThrow(/bottomCards/);
-    expect(() => validateOutbound(mutate((p) => { p.state = 'ended'; p.deadCards = [card(3)]; }))).toThrow(/deadCards/);
+    expect(() => validateOutbound(mutate((p) => {
+      p.state = 'ended';
+      p.bottomCards = [card(3), card(4), card(5)];
+      p.deadCards = [card(3)];
+    }))).toThrow(/deadCards/);
+    expect(() =>
+      validateOutbound(mutate((p) => {
+        p.state = 'ended';
+        p.bottomCards = [card(3), card(4), card(5)];
+        p.deadCards = Array.from({ length: 9 }, (_, i) => card(6 + i));
+        p.landlordSeat = 0;
+        p.winner = 'landlord';
+      })),
+    ).not.toThrow();
   });
 
   it('bidPhase 范围与 kind/decisions 上限', () => {

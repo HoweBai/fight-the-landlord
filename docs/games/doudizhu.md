@@ -542,7 +542,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 ### 12.1 牌与发牌
 
 - 54 张标准牌（不分花色）；每人 **21 张** + **3 张暗置地主牌** + **9 张废牌**（42+3+9=54）。
-- 3 张地主牌在叫抢/出牌阶段对双方不可见；9 张废牌全程不可见；`state === 'ended'` 后视图公开（`bottomCards` 3 张、`deadCards` 9 张）。
+- 3 张地主牌在 init/叫抢阶段对双方不可见；地主确定后（`state === 'playing'` / `ended`）视图公开为 `bottomCards` 3 张（与三人版一致，2026-12-17 用户裁决）；9 张废牌全程不可见，`state === 'ended'` 后公开为 `deadCards` 9 张。
 - 发牌手牌按 `compareCards` 排序；`initialHands` 保存 21×2 冻结快照，流局重发覆盖。
 
 ### 12.2 抢地主

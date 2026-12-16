@@ -182,7 +182,7 @@ export interface PlayerView extends GameViewBase<Card> {
 /**
  * 二人斗地主（竞技版 · 21 张让牌）出站视图。
  * `gameType:'doudizhu'` 与 `playerCount:2` **必填**（缺 gameType 的旧服务端视图只走 3 人 PlayerView）。
- * 永不出站：`landlordCards`/`deadCards`（ended 前由校验器强制 null）、`initialHands`/`actionLog`/机器人内部字段。
+ * 永不出站：`landlordCards`（内部字段，出站只给公开后的 `bottomCards`）/`deadCards`（ended 前由校验器强制 null）、`initialHands`/`actionLog`/机器人内部字段。
  */
 export interface Ddz2PlayerView extends GameViewBase<Card> {
   gameType: 'doudizhu';
@@ -190,7 +190,7 @@ export interface Ddz2PlayerView extends GameViewBase<Card> {
   state: 'init' | 'bidding' | 'playing' | 'ended';
   cardCounts: number[];
   trustees: boolean[];
-  /** 叫抢/出牌阶段恒为 null；ended 后为 3 张地主牌 */
+  /** init/叫抢阶段为 null；地主确定后（playing/ended）为 3 张地主牌 */
   bottomCards: Card[] | null;
   /** 叫抢/出牌阶段恒为 null；ended 后为 9 张废牌 */
   deadCards: Card[] | null;

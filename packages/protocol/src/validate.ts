@@ -56,7 +56,7 @@ export const FORBIDDEN_OUTBOUND_KEYS: readonly string[] = [
   'lastPlayedHand', // 规则跟牌目标；出站只给 recentActions 显示窗口
   'unusedCards', // 2 人局扣牌（审计用）
   'initialHands', // 发牌快照
-  'landlordCards', // 2 人地主牌（内部字段；出站只给 ended 后的 bottomCards）
+  'landlordCards', // 2 人地主牌（内部字段；出站只给公开后的 bottomCards）
   'botIds',
   'botSkillLevels',
   'botThinkingSpeeds',
@@ -316,20 +316,25 @@ function assertDdz2PlayerView(v: unknown, path: string): asserts v is Ddz2Player
       `${path}: hand.length (${v.hand.length}) must equal cardCounts[seat] (${String((v.cardCounts as number[])[v.seat as number])})`,
     );
   }
-  if (v.bottomCards !== null) {
+  // 底牌：叫抢/init 阶段恒 null；地主确定后（playing/ended）公开 3 张（与三人版一致）。
+  // 废牌：仅 ended 后公开 9 张。
+  if (v.state === 'init' || v.state === 'bidding') {
+    if (v.bottomCards !== null || v.deadCards !== null) {
+      throw new ProtocolError(`${path}: bottomCards/deadCards must be null before playing`);
+    }
+  } else {
     if (!Array.isArray(v.bottomCards) || v.bottomCards.length !== 3) {
-      throw new ProtocolError(`${path}.bottomCards must be null or 3 cards`);
+      throw new ProtocolError(`${path}.bottomCards must be 3 cards after bidding`);
     }
     assertCardArray(v.bottomCards, `${path}.bottomCards`);
-  }
-  if (v.deadCards !== null) {
-    if (!Array.isArray(v.deadCards) || v.deadCards.length !== 9) {
-      throw new ProtocolError(`${path}.deadCards must be null or 9 cards`);
+    if (v.state === 'ended') {
+      if (!Array.isArray(v.deadCards) || v.deadCards.length !== 9) {
+        throw new ProtocolError(`${path}.deadCards must be 9 cards when ended`);
+      }
+      assertCardArray(v.deadCards, `${path}.deadCards`);
+    } else if (v.deadCards !== null) {
+      throw new ProtocolError(`${path}: deadCards must be null before ended`);
     }
-    assertCardArray(v.deadCards, `${path}.deadCards`);
-  }
-  if (v.state !== 'ended' && (v.bottomCards !== null || v.deadCards !== null)) {
-    throw new ProtocolError(`${path}: bottomCards/deadCards must be null before ended`);
   }
   if (v.landlordSeat !== null) assertInt(v.landlordSeat, `${path}.landlordSeat`, 0, 1);
   assertInt(v.currentPlayer, `${path}.currentPlayer`, 0, 1);

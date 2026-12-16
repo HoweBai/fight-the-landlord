@@ -41,7 +41,7 @@ export interface Ddz2Session extends GameSessionBase<Card> {
   baseScore: number;
   state: GameState;
   players: Ddz2Player[];
-  /** 3 张暗置地主牌（地主确定时并入地主手牌；ended 后出站为 bottomCards） */
+  /** 3 张地主牌（地主确定时并入地主手牌；叫抢期不出站，定地主后出站为 bottomCards） */
   landlordCards: Card[];
   /** 9 张废牌（全程不可见，ended 后出站为 deadCards） */
   deadCards: Card[];
