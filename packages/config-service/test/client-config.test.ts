@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLIENT_CONFIG_KEYS,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_TUIDAOHU_RULES,
   ErrCode,
   mahjongRulesClientView,
 } from '@fight-the-landlord/protocol';
@@ -147,6 +148,15 @@ describe('GET /api/config（C7 半边）', () => {
               friendRoomEnabled: false,
               mahjongRules: defaultRulesView,
             },
+            tdh: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES),
+            },
           },
         },
         paodekuai: {
@@ -282,7 +292,7 @@ describe('GET /api/config（C7 半边）', () => {
         goldRoomEnabled: false,
         friendRoomEnabled: false,
       });
-      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch']);
+      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh']);
       // 变体视图只属于麻将（其余玩法不加键）
       expect(cfg.games.doudizhu).not.toHaveProperty('variants');
       expect(cfg.games.paodekuai).not.toHaveProperty('variants');
@@ -481,7 +491,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 126 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 137 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);

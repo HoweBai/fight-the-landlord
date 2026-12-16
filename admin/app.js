@@ -693,7 +693,7 @@ const CONFIG_NOTES = {
   ],
   // ── 四川麻将两变体（2026-12-05）：域总闸 + 每变体 11 键 ×2 ──────────
   'game.mahjong.enabled': [
-    ['作用', '四川麻将域总闸（两变体共用）：关 ⇒ 血战到底/血流成河一起关闭，匹配/建房被拒绝（12012）。'],
+    ['作用', '麻将域总闸（三变体共用）：关 ⇒ 血战到底/血流成河/广东推倒胡一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
     ['注意', '总闸关闭时两个变体开关都不生效；每个变体的场次开关还需各自的 free/gold/friend 键与变体开关同时打开。'],
@@ -829,6 +829,73 @@ const CONFIG_NOTES = {
     ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认继承旧共用档位表。'],
     ['生效', '保存后新开的血流房间/匹配按新档位；已在局中的不受影响。'],
     ['注意', '客户端大厅按此表渲染血流场次卡；空表 ⇒ 不显示任何场次；与血战到底档位表各自独立。'],
+  ],
+  // ── 广东推倒胡（2026-12-17，麻将第三变体 tdh，暗上线）──────────
+  'game.mahjong.tdh.enabled': [
+    ['作用', '广东推倒胡变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示推倒胡卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与血战到底/血流成河各自独立。'],
+  ],
+  'game.mahjong.tdh.freeRoomEnabled': [
+    ['作用', '广东推倒胡免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.tdh.goldRoomEnabled': [
+    ['作用', '广东推倒胡金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '推倒胡无 SBR 预设，sbrGoldEnabled 对 tdh 不生效。'],
+  ],
+  'game.mahjong.tdh.friendRoomEnabled': [
+    ['作用', '广东推倒胡好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.tdh.freeBotFillEnabled': [
+    ['作用', '广东推倒胡免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
+  ],
+  'game.mahjong.tdh.goldBotFillEnabled': [
+    ['作用', '广东推倒胡金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按推倒胡自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.tdh.entryMultiplier': [
+    ['作用', '广东推倒胡金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'tdh 缺键/坏值回落 10（不回退 xzdd 倍率）；机器人水位按本倍率浮动。'],
+  ],
+  'game.mahjong.tdh.rakePercent': [
+    ['作用', '广东推倒胡金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.tdh.sbrGoldEnabled': [
+    ['作用', '保留按键（与两四川变体键形一致）；广东推倒胡无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 tdh 不生效（开局链不对 tdh 执行 sbr 资损闸）。'],
+    ['注意', '仅用于配置面形状一致，不要指望它放行/拦截任何 tdh 规则。'],
+  ],
+  'game.mahjong.tdh.rules': [
+    ['作用', '广东推倒胡规则快照（preset=tuidaohu，tdh 轻开关：吃牌/点炮/一炮多响/抢杠/流局阈值/退杠/杠分/附加倍率/牌型倍数）。'],
+    ['取值', 'JSON 原值编辑；服务端由 parseMahjongRules 按严格 schema 校验。'],
+    ['生效', '保存后新开的推倒胡房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '默认即广东口径；与四川两变体规则互不影响。'],
+  ],
+  'game.levels.mahjong.tdh': [
+    ['作用', '广东推倒胡底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的推倒胡房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染推倒胡场次卡；空表 ⇒ 不显示任何场次；与四川两变体档位表各自独立。'],
   ],
 };
 
@@ -989,7 +1056,7 @@ const CONFIG_IA = [
     ],
   },
   {
-    group: '四川麻将',
+    group: '麻将',
     groupHeaderKeys: ['game.mahjong.enabled'],
     domains: [
       {
@@ -1052,6 +1119,38 @@ const CONFIG_IA = [
               'game.mahjong.xlch.entryMultiplier',
               'game.mahjong.xlch.rakePercent',
               'game.mahjong.xlch.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-tdh',
+        name: '广东推倒胡',
+        headerKeys: ['game.mahjong.tdh.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.tdh', 'game.mahjong.tdh.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.tdh.freeRoomEnabled',
+              'game.mahjong.tdh.goldRoomEnabled',
+              'game.mahjong.tdh.friendRoomEnabled',
+              'game.mahjong.tdh.freeBotFillEnabled',
+              'game.mahjong.tdh.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.tdh.entryMultiplier',
+              'game.mahjong.tdh.rakePercent',
+              'game.mahjong.tdh.sbrGoldEnabled',
             ],
           },
         ],
@@ -1217,6 +1316,7 @@ const GAME_SWITCH_DEFAULTS = {
   'game.mahjong.enabled': false,
   'game.mahjong.xzdd.enabled': true,
   'game.mahjong.xlch.enabled': false,
+  'game.mahjong.tdh.enabled': false,
 };
 
 /**
@@ -1295,6 +1395,7 @@ const CFG_NAV = [
   { leaf: 'nav-cfg-pdk-btn', count: 'nav-count-pdk', domain: 'pdk' },
   { leaf: 'nav-cfg-mahjong-xzdd-btn', count: 'nav-count-mahjong-xzdd', domain: 'mahjong-xzdd' },
   { leaf: 'nav-cfg-mahjong-xlch-btn', count: 'nav-count-mahjong-xlch', domain: 'mahjong-xlch' },
+  { leaf: 'nav-cfg-mahjong-tdh-btn', count: 'nav-count-mahjong-tdh', domain: 'mahjong-tdh' },
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
@@ -1310,7 +1411,7 @@ const CFG_GROUP_NAV = [
   {
     title: 'nav-group-mahjong',
     state: 'nav-state-mahjong-group',
-    group: '四川麻将',
+    group: '麻将',
     masterKey: 'game.mahjong.enabled',
   },
 ];
@@ -1427,6 +1528,15 @@ const CONFIG_CONTROLS = {
   'game.mahjong.xlch.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
   'game.mahjong.xlch.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.mahjong.xlch.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.tdh.enabled': { label: '广东推倒胡开关', type: 'bool' },
+  'game.mahjong.tdh.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.tdh.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.tdh.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.tdh.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.tdh.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.tdh.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.tdh.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.tdh.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（tdh 不生效）', type: 'bool' },
 };
 
 /** 9 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-05：麻将拆成两变体档位表 + 两套规则。 */
@@ -1435,8 +1545,10 @@ const STRUCT_KEYS = new Set([
   'game.levels.paodekuai',
   'game.levels.mahjong.xzdd',
   'game.levels.mahjong.xlch',
+  'game.levels.mahjong.tdh',
   'game.mahjong.xzdd.rules',
   'game.mahjong.xlch.rules',
+  'game.mahjong.tdh.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -1449,6 +1561,8 @@ const STRUCT_META = {
   'game.levels.mahjong.xlch': { label: '血流成河档位表' },
   'game.mahjong.xzdd.rules': { label: '血战到底规则' },
   'game.mahjong.xlch.rules': { label: '血流成河规则' },
+  'game.levels.mahjong.tdh': { label: '广东推倒胡档位表' },
+  'game.mahjong.tdh.rules': { label: '广东推倒胡规则（JSON）' },
   'pay.rechargePackages': { label: '充值档位表' },
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
@@ -2116,7 +2230,7 @@ const riskState = {
 const RISK_GAME_TYPE_LABELS = {
   doudizhu: '斗地主',
   paodekuai: '跑得快',
-  mahjong: '四川麻将',
+  mahjong: '麻将',
   mixed: '混合',
   platform: '平台',
 };
@@ -2613,6 +2727,7 @@ function buildKeyCard(key) {
   if (GROUP_HEADER_KEY_SET.has(key)) {
     return buildGameHeader({ name: `${GROUP_HEADER_LABELS[key]}（总开关）` }, key);
   }
+  if (key === 'game.mahjong.tdh.rules') return buildJsonRow(key);
   if (STRUCT_KEYS.has(key)) return buildStructCard(key);
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
   return buildJsonRow(key);
@@ -3247,7 +3362,8 @@ function buildStructCard(key) {
     key === 'game.levels.doudizhu' ||
     key === 'game.levels.paodekuai' ||
     key === 'game.levels.mahjong.xzdd' ||
-    key === 'game.levels.mahjong.xlch'
+    key === 'game.levels.mahjong.xlch' ||
+    key === 'game.levels.mahjong.tdh'
   ) {
     buildLevelsEditor(body, ctx);
   } else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
@@ -4146,7 +4262,7 @@ function textCell(value, { num = false } = {}) {
 function gameLabelText(gameType) {
   if (gameType === 'doudizhu') return '斗地主';
   if (gameType === 'paodekuai') return '跑得快';
-  if (gameType === 'mahjong') return '四川麻将';
+  if (gameType === 'mahjong') return '麻将';
   return '—';
 }
 
@@ -5708,7 +5824,7 @@ function renderRiskDetail(td, row, d) {
   byGame.textContent =
     `分玩法：斗地主 ${ddzGames} 局 / ${ddzWins} 胜 · 胜率 ${ddzRate}；` +
     `跑得快 ${pdkGames} 局 / ${pdkWins} 胜 · 胜率 ${pdkRate}；` +
-    `四川麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
+    `麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
   td.append(byGame);
 
   // 跑得快分人数（2026-10-26）：旧 user-service 无 byPlayerCount 时按 0/— 渲染。

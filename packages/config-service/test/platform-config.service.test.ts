@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { DEFAULT_CHENGDU_RULES, ProtocolError } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES, ProtocolError } from '@fight-the-landlord/protocol';
 import {
   CONFIG_CHANGED_CHANNEL,
   PlatformConfigService,
@@ -376,6 +376,23 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
+  // 广东推倒胡（1799200000000-MahjongTdhConfig；2026-12-17 暗上线）
+  ['game.mahjong.tdh.enabled', false],
+  ['game.mahjong.tdh.freeRoomEnabled', false],
+  ['game.mahjong.tdh.goldRoomEnabled', false],
+  ['game.mahjong.tdh.friendRoomEnabled', false],
+  ['game.mahjong.tdh.freeBotFillEnabled', false],
+  ['game.mahjong.tdh.goldBotFillEnabled', false],
+  ['game.mahjong.tdh.entryMultiplier', 10],
+  ['game.mahjong.tdh.rakePercent', 0],
+  ['game.mahjong.tdh.sbrGoldEnabled', false],
+  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES],
+  ['game.levels.mahjong.tdh', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
@@ -420,13 +437,13 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 125 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 136 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(125);
+    expect(rows).toHaveLength(136);
     // SEED 125 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
     // 麻将两变体 22 键）；完整 126 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());

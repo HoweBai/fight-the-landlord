@@ -18,7 +18,7 @@ import {
 import { AdminController } from '../../src/config/admin.controller';
 import { ClientConfigController } from '../../src/config/client-config.controller';
 import { PlatformConfigService } from '../../src/config/platform-config.service';
-import { DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES } from '@fight-the-landlord/protocol';
 
 /**
  * T3 的测试夹具（**形态照** `test/platform-config.service.test.ts` —— 同一包的既有假库）。
@@ -283,6 +283,23 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.xlch.sbrGoldEnabled', false],
   ['game.mahjong.xlch.rules', DEFAULT_CHENGDU_RULES],
   ['game.levels.mahjong.xlch', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 广东推倒胡（1799200000000-MahjongTdhConfig；2026-12-17 暗上线）
+  ['game.mahjong.tdh.enabled', false],
+  ['game.mahjong.tdh.freeRoomEnabled', false],
+  ['game.mahjong.tdh.goldRoomEnabled', false],
+  ['game.mahjong.tdh.friendRoomEnabled', false],
+  ['game.mahjong.tdh.freeBotFillEnabled', false],
+  ['game.mahjong.tdh.goldBotFillEnabled', false],
+  ['game.mahjong.tdh.entryMultiplier', 10],
+  ['game.mahjong.tdh.rakePercent', 0],
+  ['game.mahjong.tdh.sbrGoldEnabled', false],
+  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES],
+  ['game.levels.mahjong.tdh', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },

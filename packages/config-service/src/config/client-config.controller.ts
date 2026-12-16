@@ -10,6 +10,7 @@ import {
   type ClientGameConfig,
   type ClientGameVariantConfig,
   type MahjongRulesClientView,
+  type MahjongVariant,
 } from '@fight-the-landlord/protocol';
 import { maxVersion, PlatformConfigService } from './platform-config.service';
 
@@ -18,9 +19,6 @@ import { maxVersion, PlatformConfigService } from './platform-config.service';
  * 新键存在但非法 ⇒ 走默认/空表，**不回退旧键**（与 spec D3 一致）。
  */
 type ConfigByKey = Map<string, unknown>;
-
-/** 麻将变体（2026-12-05 两变体完整平行配置）。 */
-type MahjongVariant = 'xzdd' | 'xlch';
 
 function pickRaw(byKey: ConfigByKey, key: string, legacyKey?: string): unknown {
   const value = byKey.get(key);
@@ -262,6 +260,20 @@ export class ClientConfigController {
             entryMultiplier = 10;
           }
         }
+      } else if (variant === 'tdh') {
+        // tdh：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
+        entryMultiplier = 10;
+        const raw = byKey.get('game.mahjong.tdh.entryMultiplier');
+        if (raw !== undefined) {
+          try {
+            entryMultiplier = parseConfigValue(
+              'game.mahjong.tdh.entryMultiplier',
+              raw,
+            ) as number;
+          } catch {
+            entryMultiplier = 10;
+          }
+        }
       }
       const rules = this.readMahjongRules(byKey, variant);
       return {
@@ -291,6 +303,7 @@ export class ClientConfigController {
     };
     const xzddVariant = readMahjongVariant('xzdd');
     const xlchVariant = readMahjongVariant('xlch');
+    const tdhVariant = readMahjongVariant('tdh');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
@@ -315,7 +328,7 @@ export class ClientConfigController {
         entryMultiplier: xzddVariant.entryMultiplier,
         ...(xzddVariant.mahjongRules ? { mahjongRules: xzddVariant.mahjongRules } : {}),
         // 对称两变体（D3：enabled = 总闸 && 变体开关；缺字段客户端按 spec §7.1 回落）
-        variants: { xzdd: xzddVariant, xlch: xlchVariant },
+        variants: { xzdd: xzddVariant, xlch: xlchVariant, tdh: tdhVariant },
       },
       paodekuai: {
         enabled: pdkEnabled,
