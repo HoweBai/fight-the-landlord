@@ -51,6 +51,7 @@
 ## 执行状态与代码审查记录
 
 - T1/T2/T3 已完成并提交；T4 已完成代码审查修复与验证。
+- 验证结果：protocol 29 文件 / 400 测试通过 + `tsc` 构建通过；game-service 全量 39 文件 / 312 测试通过，协议校验修订后 `ddz2-runtime` 6 测试重跑通过；client `vue-tsc --noEmit` 通过，定向测试全绿，全量 149 文件 / 2124 测试通过（仅 `test/app-endpoint.test.ts` 为既有环境语法失败，未触碰 `scripts/build-app.mjs`，`node --check` 通过）。
 - 代码审查 Important 修复：protocol 强制 playing/ended 的 `landlordSeat`；旧 spec/用例标题同步；2 人对手托管徽标绝对定位 + 阶段胶囊 `box-sizing: border-box` 并加源码断言。
 
 ## 计划审查记录
