@@ -8,6 +8,7 @@ import {
   decodeHand,
   isPdkSettlementResult,
   isMahjongSettlementResult,
+  isMahjongVariant,
   validateRecordMoneyDelta,
   type DdzSettlementResult,
   type MahjongSettlementResult,
@@ -252,17 +253,14 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   const result: MahjongSettlementResult = r.result;
   if (result.playerCount !== 4) return 'result.playerCount 必须是 4';
   if (r.playerCount !== undefined && r.playerCount !== 4) return 'playerCount 必须是 4';
-  // 血流 T21（spec §4.7 / D16）：variant 只允许两个合法值；真源 = result.variant ?? req.variant。
-  if (r.variant !== undefined && r.variant !== 'xzdd' && r.variant !== 'xlch') {
-    return 'variant 必须是 xzdd 或 xlch';
+  // 推倒胡 T6：variant 合法值来自协议单一真源；真源 = result.variant ?? req.variant。
+  if (r.variant !== undefined && !isMahjongVariant(r.variant)) {
+    return 'variant 必须是 xzdd/xlch/tdh 之一';
   }
-  if (
-    result.variant !== undefined &&
-    result.variant !== 'xzdd' &&
-    result.variant !== 'xlch'
-  ) {
-    return 'result.variant 必须是 xzdd 或 xlch';
+  if (result.variant !== undefined && !isMahjongVariant(result.variant)) {
+    return 'result.variant 必须是 xzdd/xlch/tdh 之一';
   }
+  const handLength = (result.variant ?? r.variant ?? 'xzdd') === 'tdh' ? 34 : 27;
   if (!Array.isArray(result.winnerSeats)) {
     // T21 起 `won` 由 winnerSeats 推导（D16）—— 形状不合法会让写入期解引用失败。
     return 'result.winnerSeats 必须是数组';
@@ -286,9 +284,14 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   if (sum !== 0) return 'scoreChanges 必须零和';
   if (!Array.isArray(result.burn)) return 'result.burn 必须是数组';
   for (const seat of r.seats) {
-    if (typeof seat.hand !== 'string' || seat.hand.length !== 27) return 'seats[].hand 必须是 27 位计数串';
-    if (seat.finalHand !== undefined && (typeof seat.finalHand !== 'string' || seat.finalHand.length !== 27)) {
-      return 'seats[].finalHand 必须是 27 位计数串';
+    if (typeof seat.hand !== 'string' || seat.hand.length !== handLength) {
+      return `seats[].hand 必须是 ${handLength} 位计数串`;
+    }
+    if (
+      seat.finalHand !== undefined &&
+      (typeof seat.finalHand !== 'string' || seat.finalHand.length !== handLength)
+    ) {
+      return `seats[].finalHand 必须是 ${handLength} 位计数串`;
     }
     // 血流 T21（D16）：huHistory 纯新增、可选；在场时校验最小形状（数组 + 元素 seat/fan/multiplier）。
     if (seat.huHistory !== undefined) {

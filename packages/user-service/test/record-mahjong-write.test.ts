@@ -433,4 +433,31 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     expect(db.records).toHaveLength(0);
     expect(db.players).toHaveLength(0);
   });
+
+  it('推倒胡 tdh：34 位手牌接受并写 variant=tdh；27 位 tdh 手牌拒收', async () => {
+    const HAND34 = '0'.repeat(34);
+    const base = mkMahjongReq();
+    const tdhReq = mkMahjongReq({
+      gameVersion: 31,
+      variant: 'tdh',
+      result: { ...(base.result as MahjongSettlementResult), variant: 'tdh' },
+      seats: base.seats.map((s) => ({ ...s, hand: HAND34, ...(s.finalHand ? { finalHand: HAND34 } : {}) })),
+    });
+    const ok = await makeController(db).write(tdhReq);
+    expect(ok).toEqual({ ok: true, data: { written: true } });
+    expect(db.records[0]!.params[5]).toBe('tdh');
+    expect(db.players.map((p) => p.params[6])).toEqual([HAND34, HAND34, HAND34, HAND34]);
+
+    const bad = await makeController(db).write(
+      mkMahjongReq({
+        gameVersion: 32,
+        variant: 'tdh',
+        result: { ...(base.result as MahjongSettlementResult), variant: 'tdh' },
+      }),
+    );
+    expect(bad.ok).toBe(false);
+    if (bad.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(bad.code).toBe(ErrCode.BAD_PARAM);
+    expect(bad.message).toMatch(/34/);
+  });
 });

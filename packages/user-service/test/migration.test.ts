@@ -20,6 +20,7 @@ import { RiskReviewGameType1797000000005 } from '../src/migrations/1797000000005
 import { MahjongCollationFix1798500000000 } from '../src/migrations/1798500000000-MahjongCollationFix';
 import { MahjongVariantHuHistory1798900000000 } from '../src/migrations/1798900000000-MahjongVariantHuHistory';
 import { Ddz2pRecords1799200000000 } from '../src/migrations/1799200000000-Ddz2pRecords';
+import { MahjongTdhHandWidth1799300000000 } from '../src/migrations/1799300000000-MahjongTdhHandWidth';
 
 /**
  * E7（§10.3：「`synchronize: true` **仅限开发环境**；MVP 上线前须改为显式迁移脚本」）。
@@ -1054,6 +1055,22 @@ describe('二人斗地主战绩：Ddz2pRecords 迁移建出独立两表', () => 
     expect(downSqls).toEqual([
       'DROP TABLE IF EXISTS `game_record_players_ddz2p`',
       'DROP TABLE IF EXISTS `game_records_ddz2p`',
+    ]);
+  });
+});
+
+
+describe('推倒胡手牌列宽迁移（1799300000000）', () => {
+  it('up 扩到 varchar(34)；down 回退 27', async () => {
+    const up: string[] = [];
+    await new MahjongTdhHandWidth1799300000000().up({ query: async (sql: string) => { up.push(sql); } } as unknown as QueryRunner);
+    expect(up).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` MODIFY COLUMN `hand` varchar(34) NOT NULL, MODIFY COLUMN `final_hand` varchar(34) NULL',
+    ]);
+    const down: string[] = [];
+    await new MahjongTdhHandWidth1799300000000().down({ query: async (sql: string) => { down.push(sql); } } as unknown as QueryRunner);
+    expect(down).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` MODIFY COLUMN `hand` varchar(27) NOT NULL, MODIFY COLUMN `final_hand` varchar(27) NULL',
     ]);
   });
 });
