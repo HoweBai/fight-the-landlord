@@ -49,7 +49,7 @@ describe('Tile 34 牌扩展（27 位四川保持）', () => {
     expect(tileType(t(3, 4))).toBe(30);
     expect(tileType(t(4, 1))).toBe(31);
     expect(tileType(t(4, 3))).toBe(33);
-    expect(tileLabel(t(0, 1))).toBe('万1');
+    expect(tileLabel(t(0, 1))).toBe('1万');
     expect(tileLabel(t(3, 1))).toBe('东');
     expect(tileLabel(t(4, 3))).toBe('白');
   });

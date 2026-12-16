@@ -77,7 +77,7 @@ export function tileFromType(type: number): Tile {
 
 /** 牌面文字（兼容 27/34 两种牌）。 */
 export function tileLabel(t: Tile): string {
-  if (t.s <= 2) return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+  if (t.s <= 2) return `${t.r}${MAHJONG_SUIT_NAMES[t.s]}`;
   if (t.s === 3) return HONOR_WIND_NAMES[t.r - 1] ?? `风${t.r}`;
   return HONOR_DRAGON_NAMES[t.r - 1] ?? `箭${t.r}`;
 }
