@@ -5,7 +5,7 @@
  */
 import { computed, ref, watch, type CSSProperties } from 'vue';
 import {
-  MAHJONG_SUIT_NAMES,
+  tileLabel,
   type MahjongClaimOption,
 } from '@fight-the-landlord/protocol';
 import MahjongTile from './MahjongTile.vue';
@@ -68,7 +68,7 @@ function pickGang(opt: MahjongClaimOption): void {
   emit('gang', opt);
 }
 function gangLabel(opt: MahjongClaimOption): string {
-  return opt.tile ? `${opt.tile.r}${MAHJONG_SUIT_NAMES[opt.tile.s]}` : '杠';
+  return opt.tile ? tileLabel(opt.tile) : '杠';
 }
 const safeHud = computed(() => {
   const h = props.hud;

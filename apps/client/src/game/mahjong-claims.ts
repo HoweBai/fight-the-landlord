@@ -45,7 +45,7 @@ function hiddenIndices(
       if (meld.fromSeat == null) continue;
       // 给了 seat 时只统计该座自己的副露；省略时全量计数。
       if (seat != null && meld.fromSeat !== seat) continue;
-      const first = meld.tiles[0];
+      const first = meld.claimedTile ?? meld.tiles[0];
       if (!first) continue; // 防御：空 tiles 不隐藏任何弃牌
       const type = tileType(first);
       counts.set(type, (counts.get(type) ?? 0) + 1);

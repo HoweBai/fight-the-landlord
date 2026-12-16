@@ -313,6 +313,7 @@ const ddz2Cards = computed(() =>
 const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
   xzdd: '血战到底',
   xlch: '血流成河',
+  tdh: '广东推倒胡',
 };
 
 /** 旧记录缺 `variant` ⇒ 按 xzdd 解读（全局缺省口径；T22 起读取面恒出）。 */

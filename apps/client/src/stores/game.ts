@@ -668,7 +668,8 @@ export const useGameStore = defineStore('game', {
         const legacy = legacyOf(s);
         return (
           isMahjongVariantPlayable(s.games, 'xzdd', legacy) ||
-          isMahjongVariantPlayable(s.games, 'xlch', legacy)
+          isMahjongVariantPlayable(s.games, 'xlch', legacy) ||
+          isMahjongVariantPlayable(s.games, 'tdh', legacy)
         );
       }
       const cfg = isGameType(id) ? s.games[id] : undefined;
@@ -851,6 +852,8 @@ export const useGameStore = defineStore('game', {
       if (xzdd) out.xzdd = xzdd;
       const xlch = this.mahjongVariantRules.xlch;
       if (xlch) out.xlch = xlch;
+      const tdh = this.mahjongVariantRules.tdh;
+      if (tdh) out.tdh = tdh;
       return out;
     },
     /** 倒计时基准：来自服务端的 `turnDeadlineAt`（F06：不用本地时间判断规则）。 */

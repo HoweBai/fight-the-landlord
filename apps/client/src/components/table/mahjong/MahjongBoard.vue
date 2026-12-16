@@ -22,6 +22,7 @@ import {
   buildMahjongRuleSummary,
   buildMahjongRuleSummaryCompact,
   sortTiles,
+  tileLabel,
   tileType,
   type MahjongAction,
   type MahjongClaimOption,
@@ -125,6 +126,7 @@ const mustDiscardName = computed(() =>
 const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsForMe ?? [])]);
 /** 血流成河：所有 xlch 差异化行为一律以此为门控（xzdd/缺省 = 血战零变化）。 */
 const isXlch = computed(() => props.view?.variant === 'xlch');
+const isTdh = computed(() => props.view?.variant === 'tdh');
 /** 我是否已胡（血流已胡不退场，`isOut` 仍专用于血战退场态）。 */
 const huedXlch = computed(
   () => isXlch.value && (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
@@ -200,7 +202,12 @@ function onDiscardClick(seat: number, payload: { tile: Tile; index: number }): v
       : payload.tile;
 }
 const claimsSignature = computed(() =>
-  myClaims.value.map((o) => `${o.claim}:${o.tile ? tileType(o.tile) : '-'}`).join(','),
+  myClaims.value
+    .map(
+      (o) =>
+        `${o.claim}:${o.tile ? tileType(o.tile) : '-'}:${(o.tiles ?? []).map(tileType).sort().join('.')}`,
+    )
+    .join(','),
 );
 const claimSourceSignature = computed(() => {
   const src = claimSrc.value;
@@ -697,7 +704,11 @@ function selfGangAction(tile: Tile): MahjongAction {
 }
 function onTrayClaim(opt: MahjongClaimOption): void {
   if (props.busy) return;
-  submit({ type: 'claim', claim: opt.claim });
+  submit({
+    type: 'claim',
+    claim: opt.claim,
+    ...(opt.claim === 'chi' && opt.tiles ? { tiles: opt.tiles } : {}),
+  });
 }
 function onTrayPass(): void {
   if (props.busy) return;
@@ -793,6 +804,9 @@ const handHintAffected = computed(() => {
 const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
 const statusText = computed(() => {
   if (phase.value === 'ended') {
+    if (isTdh.value) {
+      return (props.view?.huInfos.length ?? 0) > 0 ? '胡牌' : '流局';
+    }
     if (isXlch.value) {
       return (props.view?.huInfos.length ?? 0) > 0 ? '牌墙摸完' : '荒庄';
     }
@@ -1034,7 +1048,8 @@ const decisionMode = computed<TrayMode | null>(() => {
 });
 const showDecisionTray = computed(() => decisionMode.value !== null);
 function tileLabelOf(t: Tile): string {
-  return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+  if (t.s <= 2) return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+  return tileLabel(t);
 }
 const trayCaption = computed(() => {
   if (decisionMode.value === 'rob') {
@@ -1254,7 +1269,11 @@ watch(
         .filter((k): k is NonNullable<typeof k> => k?.kind === 'peng')
         .map((k) => `${k.seat}:${k.tileType}`),
     );
-    const added: Array<{ seat: number; kind: 'peng' | 'gang' | 'angang'; tileType: number }> = [];
+    const added: Array<{
+      seat: number;
+      kind: 'peng' | 'gang' | 'angang' | 'chi';
+      tileType: number;
+    }> = [];
     allMelds.forEach((seatMelds, seat) => {
       for (const m of seatMelds) {
         const k = meldKey(seat, m);
@@ -1269,6 +1288,7 @@ watch(
     for (const ev of added) {
       let main: string;
       if (ev.kind === 'peng') main = '碰';
+      else if (ev.kind === 'chi') main = '吃';
       else if (ev.kind === 'angang') main = '下雨';
       else main = prevPongs.has(`${ev.seat}:${ev.tileType}`) ? '杠' : '刮风';
       enqueueCallout({ seat: ev.seat, main });
@@ -1560,7 +1580,7 @@ function onMeldPopDone(key: string) {
     >
       <view class="mj__hand-hint-popup__card" @click.stop>
         <text class="mj__hand-hint-popup__title">
-          打出 {{ MAHJONG_SUIT_NAMES[handHintAffected.tile.s] }}{{ handHintAffected.tile.r }}
+          打出 {{ tileLabelOf(handHintAffected.tile) }}
         </text>
         <text class="mj__hand-hint-popup__result" :class="{
           'mj__hand-hint-popup__result--safe': handHintAffected.stillSafe,

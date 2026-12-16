@@ -35,7 +35,7 @@ export function meldKey(seat: number, meld: MahjongMeldView): string {
  * - 段数不是 3；
  * - seat 不是非负整数；
  * - kind 不是 `peng` / `gang` / `angang`；
- * - tileType 不是整数，或不在协议范围 `0..26`（外加空 tiles 的 `-1` 哨兵）。
+ * - tileType 不是整数，或不在协议范围 `0..33`（外加空 tiles 的 `-1` 哨兵）。
  */
 export function parseMeldKey(key: string): ParsedMeldKey | null {
   if (typeof key !== 'string') return null;
@@ -43,11 +43,11 @@ export function parseMeldKey(key: string): ParsedMeldKey | null {
   if (parts.length !== 3) return null;
   const [seatRaw, kindRaw, typeRaw] = parts as [string, string, string];
   if (!/^\d+$/.test(seatRaw)) return null;
-  if (kindRaw !== 'peng' && kindRaw !== 'gang' && kindRaw !== 'angang') return null;
+  if (kindRaw !== 'peng' && kindRaw !== 'gang' && kindRaw !== 'angang' && kindRaw !== 'chi') return null;
   if (!/^-?\d+$/.test(typeRaw)) return null;
   const seat = Number(seatRaw);
   const type = Number(typeRaw);
   if (!Number.isSafeInteger(seat) || !Number.isSafeInteger(type)) return null;
-  if (type !== -1 && (type < 0 || type > 26)) return null;
+  if (type !== -1 && (type < 0 || type > 33)) return null;
   return { seat, kind: kindRaw, tileType: type };
 }

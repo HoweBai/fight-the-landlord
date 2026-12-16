@@ -87,6 +87,7 @@ const huazhu = computed(() => new Set(props.settlement.huazhuSeats));
 
 /** 血流成河：差异化展示一律按 `variant === 'xlch'` 门控（xzdd/缺省 = 零变化）。 */
 const isXlch = computed(() => props.settlement.variant === 'xlch');
+const isTdh = computed(() => props.settlement.variant === 'tdh');
 
 interface HuDisplay {
   fan: string;
@@ -227,7 +228,7 @@ const eventLines = computed<string[]>(() => {
         break;
       case 'refund':
         lines.push(
-          `退税：${nameOf(e.fromSeat)} 退回 ${e.toSeats.map((t) => `${nameOf(t.seat)} ${t.amount}`).join('、')}`,
+          `${e.reason === 'drawRefund' ? '流局退杠' : '退税'}：${nameOf(e.fromSeat)} 退回 ${e.toSeats.map((t) => `${nameOf(t.seat)} ${t.amount}`).join('、')}`,
         );
         break;
       case 'huazhu':
@@ -245,6 +246,9 @@ const eventLines = computed<string[]>(() => {
 /** 结束原因精确文本（§4.8.2：xlch 用「牌墙摸完 / 荒庄」；xzdd 既有文案零变化）。 */
 const endText = computed(() => {
   const r = props.settlement.endReason;
+  if (isTdh.value) {
+    return r === 'win' ? '胡牌' : '流局（黄庄）';
+  }
   if (isXlch.value) {
     return props.settlement.liuju ? '荒庄' : '牌墙摸完';
   }
@@ -258,8 +262,17 @@ const rulesSummary = computed(() => {
   const r = props.settlement;
   const parts: string[] = [];
   if (isXlch.value) parts.push('血流成河');
+  if (isTdh.value) parts.push('广东推倒胡');
   parts.push(`底分 ${r.baseScore}`);
-  if (r.rulesPreset) parts.push(r.rulesPreset === 'chengdu' ? '成都预设' : r.rulesPreset);
+  if (r.rulesPreset) {
+    parts.push(
+      r.rulesPreset === 'chengdu'
+        ? '成都预设'
+        : r.rulesPreset === 'tuidaohu'
+          ? '广东推倒胡'
+          : r.rulesPreset,
+    );
+  }
   return parts.join(' · ');
 });
 </script>

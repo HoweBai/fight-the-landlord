@@ -7,7 +7,7 @@
  */
 import { computed } from 'vue';
 import {
-  MAHJONG_SUIT_NAMES,
+  tileLabel,
   type MahjongHuInfo,
 } from '@fight-the-landlord/protocol';
 import MahjongTile from './MahjongTile.vue';
@@ -38,7 +38,7 @@ function scaled(n: number): number {
 }
 
 function chipLabel(info: MahjongHuInfo): string {
-  return `胡 ${info.tile.r}${MAHJONG_SUIT_NAMES[info.tile.s]}`;
+  return `胡 ${tileLabel(info.tile)}`;
 }
 
 function onAnimEnd(e: AnimationEvent): void {

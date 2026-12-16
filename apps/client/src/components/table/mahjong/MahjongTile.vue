@@ -10,7 +10,7 @@
  * 见 `THIRD-PARTY-NOTICES.md`。
  */
 import { computed } from 'vue';
-import { MAHJONG_SUIT_NAMES, type Tile } from '@fight-the-landlord/protocol';
+import { MAHJONG_SUIT_NAMES, tileLabel, type Tile } from '@fight-the-landlord/protocol';
 
 type Direction = 'my' | 'top' | 'left' | 'right';
 
@@ -39,17 +39,22 @@ const emit = defineEmits<{ (e: 'click'): void }>();
 
 const SUIT_FILES = ['wan', 'tong', 'tiao'] as const;
 
+const showHonor = computed(() => !props.back && !!props.tile && props.tile.s >= 3);
 const src = computed(() => {
   const base = '/pages/table/static/mahjong/';
   const dir = `${props.direction ?? 'my'}/`;
   if (props.back || !props.tile) return `${base}${dir}back.png`;
-  const suit = SUIT_FILES[props.tile.s];
+  const s = props.tile.s;
+  const suit = s === 0 || s === 1 || s === 2 ? SUIT_FILES[s] : undefined;
+  if (!suit) return `${base}${dir}back.png`;
   return `${base}${dir}${suit}-${props.tile.r}.png`;
 });
 
 const label = computed(() => {
   if (props.back || !props.tile) return '牌背';
-  return `${MAHJONG_SUIT_NAMES[props.tile.s]}${props.tile.r}`;
+  const t = props.tile;
+  if (t.s <= 2) return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+  return tileLabel(t);
 });
 
 const tileStyle = computed(() =>
@@ -60,7 +65,22 @@ const tileStyle = computed(() =>
 </script>
 
 <template>
+  <view
+    v-if="showHonor"
+    class="mj-tile mj-tile--honor"
+    :class="[
+      `mj-tile--${size}`,
+      direction ? `mj-tile--dir-${direction}` : null,
+      { 'mj-tile--selected': selected },
+    ]"
+    :style="tileStyle"
+    :aria-label="label"
+    @click="emit('click')"
+  >
+    <text class="mj-tile__honor-text">{{ label }}</text>
+  </view>
   <image
+    v-else
     class="mj-tile"
     :class="[
       `mj-tile--${size}`,
@@ -111,6 +131,26 @@ const tileStyle = computed(() =>
  */
 .mj-tile:not(.mj-tile--back) {
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+}
+.mj-tile--honor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: $ftl-color-mj-cream;
+  border: $ftl-hairline solid $ftl-color-mj-border;
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.45);
+  color: $ftl-color-mj-suit-wan;
+  font-weight: 700;
+  line-height: 1;
+}
+.mj-tile__honor-text {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.mj-tile--honor.mj-tile--selected {
+  transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));
+  box-shadow: 0 0 0 2px $ftl-color-mj-gold, 0 6px 12px rgba(0, 0, 0, 0.4);
 }
 .mj-tile--selected {
   transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));

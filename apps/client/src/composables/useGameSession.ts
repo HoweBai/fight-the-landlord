@@ -217,7 +217,7 @@ export function createSessionOptions(
       roomCode,
       gameType,
     };
-    if (gameType === 'mahjong' && variant === 'xlch') payload.variant = variant;
+    if (gameType === 'mahjong' && variant !== undefined && variant !== 'xzdd') payload.variant = variant;
     if (gameType === 'doudizhu' && playerCount === 2) payload.playerCount = 2;
     let outcome: RequestOutcome;
     try {

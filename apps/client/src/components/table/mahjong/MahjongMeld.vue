@@ -56,7 +56,8 @@ const emit = defineEmits<{
 
 const styleClass = computed(() => {
   switch (props.meld.kind) {
-    case 'peng': return 'mj-meld--peng';
+    case 'peng':
+    case 'chi': return 'mj-meld--peng';
     case 'angang': return 'mj-meld--angang';
     default: return 'mj-meld--gang';
   }
@@ -66,7 +67,8 @@ const styleClass = computed(() => {
 const popAnimClass = computed(() => {
   if (!props.pop) return '';
   switch (props.meld.kind) {
-    case 'peng': return 'anim-meld-pop';
+    case 'peng':
+    case 'chi': return 'anim-meld-pop';
     case 'angang': return 'anim-meld-pop anim-meld-pop--angang';
     default: return 'anim-meld-pop anim-meld-pop--gang';
   }

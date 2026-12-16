@@ -7,6 +7,7 @@
 import { computed } from 'vue';
 import {
   MAHJONG_SUIT_NAMES,
+  tileLabel,
   type MahjongClaimOption,
   type MahjongExchangeResult,
   type MahjongSuit,
@@ -69,6 +70,11 @@ function claimLabel(opt: MahjongClaimOption): string {
   if (opt.claim === 'hu') return '胡';
   if (opt.claim === 'gang') return '杠';
   if (opt.claim === 'peng') return '碰';
+  if (opt.claim === 'chi') {
+    return opt.tiles && opt.tiles.length > 0
+      ? `吃 ${opt.tiles.map(tileLabel).join('')}`
+      : '吃';
+  }
   return '过';
 }
 
@@ -124,6 +130,7 @@ function scaled(n: number): number {
           :class="{
             'mj-tray__btn--primary': opt.claim === 'hu',
             'mj-tray__btn--gang': opt.claim === 'gang',
+            'mj-tray__btn--chi': opt.claim === 'chi',
             'mj-tray__btn--pass': opt.claim === 'pass',
           }"
           :disabled="busy"

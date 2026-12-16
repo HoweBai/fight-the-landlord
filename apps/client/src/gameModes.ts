@@ -49,6 +49,7 @@ import {
   GAME_META,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
+  MAHJONG_TDH_RULE_SUMMARY,
   type GameType,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
@@ -112,6 +113,14 @@ export const GAME_MODES = [
     tagline: '胡后不退场，可多次胡',
     icon: undefined,
     description: MAHJONG_XLCH_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'tdh',
+    name: '广东推倒胡',
+    tagline: '碰杠自摸，倍数表清晰',
+    icon: undefined,
+    description: MAHJONG_TDH_RULE_SUMMARY,
   },
   {
     id: GAME_META.paodekuai.id,

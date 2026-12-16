@@ -145,7 +145,7 @@ const selectedBaseScore = computed(() => store.selectedBaseScore);
  * 违反「xzdd 行为零变化」的全局约束（旧服务端不认该键）。
  */
 function variantField(): { variant?: MahjongVariant } {
-  return store.activeGameType === GAME_META.mahjong.id && store.activeVariant === "xlch"
+  return store.activeGameType === GAME_META.mahjong.id && store.activeVariant !== 'xzdd'
     ? { variant: store.activeVariant }
     : {};
 }
@@ -819,7 +819,7 @@ function roomVariantOf(code: string): MahjongVariant | undefined {
 async function resolveJoinVariant(
   code: string,
   known?: MahjongVariant,
-): Promise<"xlch" | undefined> {
+): Promise<MahjongVariant | undefined> {
   if (store.activeGameType !== GAME_META.mahjong.id) return undefined;
   let variant = known ?? roomVariantOf(code);
   if (variant === undefined) {
@@ -827,14 +827,14 @@ async function resolveJoinVariant(
     // ⚠️ 只有**血流**需要刷新：xzdd 兜底发送「省略键」（= xzdd），而列表已按
     // `activeVariant` 过滤 ⇒ 刷新结果里不可能冒出另一变体的房。xzdd 下刷新是
     // outcome-neutral 的多余请求，省掉。
-    if (store.activeVariant === "xlch") {
+    if (store.activeVariant !== 'xzdd') {
       await loadRooms();
       variant = roomVariantOf(code) ?? store.activeVariant;
     } else {
       variant = store.activeVariant;
     }
   }
-  return variant === "xlch" ? "xlch" : undefined;
+  return variant !== 'xzdd' ? variant : undefined;
 }
 
 /**

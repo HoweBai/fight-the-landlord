@@ -58,6 +58,7 @@ describe('parseMeldKey', () => {
       [0, { kind: 'peng', tiles: [t(0, 3), t(0, 3), t(0, 3)] }],
       [1, { kind: 'gang', tiles: [t(1, 7), t(1, 7), t(1, 7), t(1, 7)], fromSeat: 2 }],
       [3, { kind: 'angang', tiles: [t(2, 2), t(2, 2), t(2, 2), t(2, 2)] }],
+      [1, { kind: 'chi', tiles: [t(0, 1), t(0, 2), t(0, 3)], fromSeat: 0, claimedTile: t(0, 3) }],
     ];
     for (const [seat, meld] of cases) {
       expect(parseMeldKey(meldKey(seat, meld))).toEqual({
@@ -72,11 +73,13 @@ describe('parseMeldKey', () => {
     expect(parseMeldKey('0:angang:-1')).toEqual({ seat: 0, kind: 'angang', tileType: -1 });
   });
 
-  it('tileType 协议范围 0..26 + -1 哨兵：边界合法、越界拒绝', () => {
+  it('tileType 协议范围 0..33 + -1 哨兵：边界合法、越界拒绝；chi 合法', () => {
     expect(parseMeldKey('0:peng:0')).toEqual({ seat: 0, kind: 'peng', tileType: 0 });
     expect(parseMeldKey('0:peng:26')).toEqual({ seat: 0, kind: 'peng', tileType: 26 });
+    expect(parseMeldKey('0:peng:33')).toEqual({ seat: 0, kind: 'peng', tileType: 33 });
+    expect(parseMeldKey('0:chi:27')).toEqual({ seat: 0, kind: 'chi', tileType: 27 });
     expect(parseMeldKey('0:peng:-1')).toEqual({ seat: 0, kind: 'peng', tileType: -1 });
-    expect(parseMeldKey('0:peng:27')).toBeNull();
+    expect(parseMeldKey('0:peng:34')).toBeNull();
     expect(parseMeldKey('0:peng:99')).toBeNull();
     expect(parseMeldKey('0:peng:-2')).toBeNull();
   });
@@ -90,13 +93,12 @@ describe('parseMeldKey', () => {
       'x:peng:1',
       '-1:peng:1',
       '0.5:peng:1',
-      '0:chi:1',
       '0:PENG:1',
       '0:peng:1.5',
       '0:peng:x',
       '0:peng: 1',
       '0:peng:',
-      '0:peng:27',
+      '0:peng:34',
       '0:peng:99',
       '0:peng:-2',
     ];
