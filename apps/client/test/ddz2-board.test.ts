@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import type { Ddz2PlayerView } from '@fight-the-landlord/protocol';
 import DdzBoard from '../src/components/table/ddz/DdzBoard.vue';
 import { makeCards } from './helpers/fake-socket';
+import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 function ddz2View(over: Partial<Ddz2PlayerView> = {}): Ddz2PlayerView {
   return {
@@ -82,6 +83,7 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
       cardCounts: [24, 1],
       landlordSeat: 0,
       currentPlayer: 1,
+      bottomCards: makeCards(5, 6, 7),
       recentActions: [{ seat: 0, cards: makeCards(3) }],
     });
     const w1 = mount(DdzBoard, { props: props(follow, { mySeat: 1 }) });
@@ -96,6 +98,7 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
       cardCounts: [24, 2],
       landlordSeat: 0,
       currentPlayer: 1,
+      bottomCards: makeCards(7, 8, 9),
       recentActions: [{ seat: 1, cards: makeCards(4) }],
     });
     const w2 = mount(DdzBoard, { props: props(lead, { mySeat: 1 }) });
@@ -114,6 +117,99 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     expect(wrapper.find('.table__two-dead').exists()).toBe(true);
     expect(wrapper.find('.table__two-dead').text()).toContain('废牌');
     expect(wrapper.findAll('.table__two-dead .card')).toHaveLength(9);
+  });
+
+  it('2 人布局：场景胶囊唯一底分、左侧底牌面板、三人版座位结构、阶段胶囊与 HUD 去重', () => {
+    const wrapper = mount(DdzBoard, { props: props(ddz2View()) });
+    expect(wrapper.find('.table').classes()).toContain('table--two');
+    expect(wrapper.find('.table__bar-center--two .table__scene-name').text()).toBe('休闲场');
+    expect(wrapper.find('.table__bar-center--two .table__scene-base').text()).toBe('底分 15');
+    expect(wrapper.find('.table__bar-center .table__bottom').exists()).toBe(false);
+    expect(wrapper.findAll('.seat__score')).toHaveLength(0);
+
+    expect(wrapper.find('.table__two-center').exists()).toBe(false);
+    const seat = wrapper.find('.table__two-opp .table__seat');
+    expect(seat.exists()).toBe(true);
+    expect(seat.classes()).not.toContain('seat--horizontal');
+    expect(seat.classes()).not.toContain('seat--hero');
+    expect(seat.find('.seat__stack').exists()).toBe(true);
+    expect(seat.classes()).toContain('seat--identity');
+    expect(seat.find('.seat__avatar-img').exists()).toBe(false);
+    expect(seat.find('.seat__name').text()).toBe('对手');
+    expect(seat.find('.seat__count-tile').text().trim()).toBe('2');
+
+    const panel = wrapper.find('.table__two-bottom');
+    expect(panel.exists()).toBe(true);
+    expect(panel.find('.table__two-bottom-title').text()).toBe('底牌');
+    expect(panel.find('.table__badge-value').text()).toBe('2');
+    expect(panel.find('.table__bottom--hidden').exists()).toBe(true);
+    expect(panel.findAll('.table__bottom--hidden .card--back')).toHaveLength(3);
+    expect(panel.find('.table__muted').exists()).toBe(false);
+    expect(panel.find('.table__two-bottom-hint').text()).toBe('定地主后翻开');
+
+    expect(wrapper.find('.table__phase-overlay').exists()).toBe(false);
+    const status = wrapper.find('.table__two-status');
+    expect(status.exists()).toBe(true);
+    expect(status.find('.table__phase').text()).toBe('叫抢中');
+    expect(status.find('.table__let').text()).toContain('让牌 1 张');
+    expect(status.findAll('.table__grab-dot')).toHaveLength(5);
+    expect(status.findAll('.table__grab-dot--on')).toHaveLength(1);
+
+    expect(wrapper.find('.hud__item--multiplier').exists()).toBe(false);
+    expect(wrapper.find('.hud__item--bomb').exists()).toBe(true);
+    expect(wrapper.find('.hud__item--room').exists()).toBe(true);
+  });
+
+  it('2 人出牌：底牌翻开 3 张带翻转动画；场次名退场；对手行动钟在头像左侧', () => {
+    const playing = ddz2View({
+      state: 'playing',
+      seat: 0,
+      hand: makeCards(3, 4),
+      cardCounts: [2, 20],
+      landlordSeat: 0,
+      currentPlayer: 1,
+      bottomCards: makeCards(5, 6, 7),
+      recentActions: [{ seat: 1, cards: makeCards(4) }],
+    });
+    const wrapper = mount(DdzBoard, { props: props(playing) });
+    expect(wrapper.find('.table__bar-center--two .table__scene-name').exists()).toBe(false);
+    expect(wrapper.find('.table__bar-center--two .table__scene-base').text()).toBe('底分 15');
+    const panel = wrapper.find('.table__two-bottom');
+    expect(panel.find('.table__bottom--hidden').exists()).toBe(false);
+    expect(panel.find('.anim-reveal-in').exists()).toBe(true);
+    expect(panel.findAll('.table__bottom .card[data-value]').map((c) => c.attributes('data-value'))).toEqual([
+      '5',
+      '6',
+      '7',
+    ]);
+    expect(panel.find('.table__two-bottom-hint').text()).toBe('已并入地主手牌');
+    expect(wrapper.find('.table__two-opp .table__two-timer .turn-timer').exists()).toBe(true);
+    expect(wrapper.find('.table__two-play .card').exists()).toBe(true);
+    expect(wrapper.find('.table__two-play .table__play-bid-echo').exists()).toBe(false);
+  });
+
+  it('2 人重发：横幅替换阶段胶囊内容（原 phase 让位）', () => {
+    const wrapper = mount(DdzBoard, {
+      props: props(ddz2View(), { redealVisible: true, redealEpoch: 1 }),
+    });
+    expect(wrapper.find('.table__two-status .table__redeal-banner').exists()).toBe(true);
+    expect(wrapper.find('.table__two-status .table__redeal-text').text()).toBe('都不叫，重新发牌');
+    expect(wrapper.find('.table__two-status .table__phase').exists()).toBe(false);
+    expect(wrapper.find('.table__phase-overlay').exists()).toBe(false);
+  });
+
+  it('源码级：2 人 24 张手牌宽度账目 ≤1294 且重叠覆盖规则存在', () => {
+    const sources = collectSourceFiles();
+    const src = stripComments(
+      sources.find((f) => f.path === 'src/components/table/ddz/DdzBoard.vue')!.content,
+    );
+    const scss = stripComments(sources.find((f) => f.path === 'src/uni.scss')!.content);
+    const overlapTwo = Number(/\$ftl-card-overlap-two:\s*(\d+)px/.exec(scss)?.[1]);
+    expect(overlapTwo).toBeGreaterThan(0);
+    expect(155 + 23 * (155 - overlapTwo)).toBeLessThanOrEqual(1294);
+    expect(src).toMatch(
+      /\.table--two \.table__me :deep\(\.hand \.card \+ \.card\)\s*\{[^}]*margin-left:\s*-\$ftl-card-overlap-two;/,
+    );
   });
 
   it('3 人视图回归：左右两对手座仍在', () => {

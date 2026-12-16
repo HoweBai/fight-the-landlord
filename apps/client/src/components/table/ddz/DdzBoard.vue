@@ -277,10 +277,11 @@ function seatProps(seat: number) {
     isLandlord: landlordSeat.value === seat,
     isActive: actorSeat.value === seat,
     balance: props.balances[seat] ?? null,
-    baseScore: props.view?.baseScore ?? 0,
+    baseScore: isTwoPlayer.value ? 0 : (props.view?.baseScore ?? 0),
     trustee: trustees.value[seat] ?? false,
     showBacks: true,
     size: "opponent" as const,
+    avatarMode: isTwoPlayer.value ? ("identity" as const) : ("role" as const),
   };
 }
 
@@ -405,6 +406,7 @@ function onTrustee(on: boolean): void {
 <template>
   <view
       class="table"
+      :class="{ 'table--two': isTwoPlayer }"
       :style="{
         '--ftl-counter-scale': counterScale,
         '--ftl-counter-compensate': counterCompensate,
@@ -466,9 +468,17 @@ function onTrustee(on: boolean): void {
         </view>
 
         <!--
-          中：底牌居中 + 倍数徽章浮动在底牌右下角（不挤底牌）。
+          中：3 人 = 底牌居中 + 倍数徽章；2 人 = 场次/底分胶囊（全桌唯一底分展示处）。
         -->
-        <view class="table__bar-center">
+        <view v-if="isTwoPlayer" class="table__bar-center table__bar-center--two">
+          <view v-if="sceneBase !== null" class="table__scene table__scene--two">
+            <text v-if="sceneName !== null && !isPlaying" class="table__scene-name">{{
+              sceneName
+            }}</text>
+            <text class="table__scene-base">底分 {{ sceneBase }}</text>
+          </view>
+        </view>
+        <view v-else class="table__bar-center">
           <BottomCards :cards="bottomCards ?? null" />
           <view class="table__badge">
             <text class="table__badge-value">{{ hudMultiplier ?? "—" }}</text>
@@ -513,7 +523,7 @@ function onTrustee(on: boolean): void {
         那个断言需同步改为读 `.table__phase` 所在层的文本。
       -->
       <view
-        v-if="!settlementRevealed"
+        v-if="!settlementRevealed && !isTwoPlayer"
         class="table__phase-overlay"
       >
         <!--
@@ -567,16 +577,69 @@ function onTrustee(on: boolean): void {
           ⚠️ `.table__center` 必须**常驻**，否则两侧座位会挤到中间去。
         -->
         <view v-if="isTwoPlayer" class="table__mid table__mid--two">
+          <!-- 左侧居中：底牌面板（叫抢期牌背，定地主后翻开） -->
+          <view class="table__two-bottom">
+            <view class="table__two-bottom-head">
+              <text class="table__two-bottom-title">底牌</text>
+              <view class="table__badge table__badge--two">
+                <text class="table__badge-value">{{ hudMultiplier ?? "—" }}</text>
+                <text class="table__badge-unit">倍</text>
+              </view>
+            </view>
+            <BottomCards :cards="bottomCards ?? null" hide-label />
+            <text class="table__two-bottom-hint">{{
+              bottomCards ? "已并入地主手牌" : "定地主后翻开"
+            }}</text>
+          </view>
+
+          <!-- 对手座（顶部居中：三人版默认 Seat 结构 + 身份头像） -->
           <view class="table__two-opp">
             <Seat
               v-bind="seatProps(twoSeat ?? 0)"
-              layout="horizontal"
               class="table__seat table__two-seat"
             />
             <view class="table__two-timer">
               <TurnTimer v-bind="timerProps(twoSeat ?? 0)" />
             </view>
+            <text v-if="twoBidEcho" class="table__play-bid-echo table__two-bid-bubble anim-toast-in">{{
+              twoBidEcho
+            }}</text>
           </view>
+
+          <!-- 阶段 / 让牌流内胶囊（与三人版文字同源，不绝对定位遮挡） -->
+          <view v-if="!settlementRevealed" class="table__two-status">
+            <template v-if="redealVisible">
+              <view
+                :key="redealEpoch"
+                class="table__redeal-banner anim-redeal-banner"
+                :style="{ '--ftl-redeal-ms': `${REDEAL_BANNER_MS}ms` }"
+              >
+                <text class="table__redeal-text">都不叫，重新发牌</text>
+              </view>
+            </template>
+            <view v-else class="table__two-status-pill">
+              <text v-if="isBidding" class="table__phase">叫抢中</text>
+              <text v-else-if="isPlaying" class="table__phase">出牌中</text>
+              <text v-else-if="isEnded" class="table__phase">已结束</text>
+              <text v-else class="table__phase">{{ view?.state ?? "等待发牌" }}</text>
+              <template v-if="letCount !== null">
+                <text class="table__phase-sep"></text>
+                <text class="table__let"
+                  >让牌 {{ letCount }} 张{{ grabCount !== null ? ` · 已抢 ${grabCount} 次` : '' }}</text
+                >
+                <view v-if="grabCount !== null" class="table__grab-dots" aria-hidden="true">
+                  <view
+                    v-for="n in 5"
+                    :key="n"
+                    class="table__grab-dot"
+                    :class="{ 'table__grab-dot--on': n <= grabCount }"
+                  />
+                </view>
+              </template>
+            </view>
+          </view>
+
+          <!-- 上方落位：对手出牌 / 不出 -->
           <view class="table__two-play">
             <PlayArea
               v-if="twoAction && twoAction.cards"
@@ -588,18 +651,8 @@ function onTrustee(on: boolean): void {
               class="table__play-pass anim-toast-in"
               >不出</text
             >
-            <text v-if="twoBidEcho" class="table__play-bid-echo anim-toast-in">{{
-              twoBidEcho
-            }}</text>
           </view>
-          <view class="table__two-center">
-            <text v-if="sceneName !== null && !isPlaying" class="table__scene-name">{{
-              sceneName
-            }}</text>
-            <text v-if="sceneBase !== null" class="table__scene-base"
-              >底分 {{ sceneBase }}</text
-            >
-          </view>
+
           <view v-if="isEnded && deadCards && deadCards.length > 0" class="table__two-dead">
             <text class="table__two-dead-title">废牌</text>
             <Hand :cards="deadCards" size="small" enter="none" reflow />
@@ -917,8 +970,9 @@ function onTrustee(on: boolean): void {
               :is-landlord="landlordSeat === mySeat"
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
-              :base-score="sceneBase ?? 0"
+              :base-score="isTwoPlayer ? 0 : (sceneBase ?? 0)"
               :trustee="myTrustee"
+              :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
               size="me"
               part="avatar"
             />
@@ -930,8 +984,9 @@ function onTrustee(on: boolean): void {
                 :is-landlord="landlordSeat === mySeat"
                 :is-active="actorSeat === mySeat"
                 :balance="seatBalance(mySeat ?? 0)"
-                :base-score="sceneBase ?? 0"
+                :base-score="isTwoPlayer ? 0 : (sceneBase ?? 0)"
                 :trustee="myTrustee"
+                :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
                 size="me"
                 part="meta"
               />
@@ -944,6 +999,7 @@ function onTrustee(on: boolean): void {
                 :multiplier="hudMultiplier"
                 :bomb-count="hudBombCount"
                 :room-code="roomCode"
+                :hide-multiplier="isTwoPlayer"
               />
             </view>
           </view>
@@ -1197,11 +1253,12 @@ function onTrustee(on: boolean): void {
  * ⇒ 退役它们是安全的；`.table__center` 保留（它现在是「场次名 + 占位」的居中容器）。
  * ⚠️ `.table__center` 必须**常驻**（`v-if` 只加在里面的 PlayArea 上），否则两侧座位会挤到中间去。
  */
-.table__mid--two {
+/* ── 2 人斗地主专用布局（2026-12-17）：竖向中轴，3 人规则零改动 ── */
+.table__mid.table__mid--two {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: $ftl-space-3;
+  gap: $ftl-space-2;
 }
 .table__two-opp {
   position: relative;
@@ -1213,12 +1270,114 @@ function onTrustee(on: boolean): void {
   align-self: center;
   margin-bottom: 0;
 }
+/* 2 人纵向预算（750 高）：对手座 78px 头像 + 4px 间距 + 22px 昵称；数字牌按 78 重算对齐 */
+.table--two .table__two-opp :deep(.seat__column) {
+  width: 78px;
+}
+.table--two .table__two-opp :deep(.seat__avatar-slot),
+.table--two .table__two-opp :deep(.seat__avatar) {
+  width: 78px;
+  height: 78px;
+}
+.table--two .table__two-opp :deep(.seat__id) {
+  gap: $ftl-space-2;
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__name) {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat__count-tile) {
+  margin-top: calc(78px + #{$ftl-space-2} + (#{$ftl-font-xs} - #{$ftl-size-count-tile-h}) / 2);
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__coin) {
+  padding: 0 $ftl-space-3;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__coin-value) {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat__badge) {
+  width: $ftl-size-landlord-badge-sm-w;
+  height: $ftl-size-landlord-badge-sm-h;
+}
 .table__two-timer {
   position: absolute;
+  right: 100%;
+  top: $ftl-space-2;
+  margin-right: $ftl-space-4;
+}
+.table--two .table__two-opp .table__two-timer :deep(.turn-timer) {
+  width: 64px;
+  height: 68px;
+}
+.table--two .table__two-opp .table__two-timer :deep(.turn-timer__value) {
+  font-size: $ftl-font-md;
+}
+.table__two-bid-bubble {
+  position: absolute;
   left: 100%;
-  top: 50%;
-  transform: translateY(-50%);
-  margin-left: $ftl-space-5;
+  top: $ftl-space-4;
+  margin-left: $ftl-space-4;
+  z-index: 4;
+}
+.table__two-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  flex: 0 0 auto;
+}
+.table__two-status-pill {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-3;
+  height: 28px;
+  padding: 0 $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-on-primary, 0.16);
+  box-shadow: inset 0 2px 0 rgba($ftl-color-on-primary, 0.08);
+}
+.table__two-status .table__phase {
+  font-size: $ftl-font-xs;
+  line-height: 1;
+}
+.table__two-status .table__let {
+  font-size: $ftl-font-xs;
+  line-height: 1;
+  font-weight: 600;
+  text-shadow: none;
+}
+.table__phase-sep {
+  width: $ftl-hairline;
+  height: 14px;
+  background: rgba($ftl-color-on-primary, 0.2);
+}
+.table__grab-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+}
+.table__grab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-on-primary, 0.22);
+}
+.table__grab-dot--on {
+  background: $ftl-color-gold;
+  box-shadow: 0 0 6px rgba($ftl-color-gold, 0.7);
+}
+.table__two-status .table__redeal-banner {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+}
+.table__two-status .table__redeal-text {
+  font-size: $ftl-font-xs;
+  letter-spacing: 2px;
 }
 .table__two-play {
   display: flex;
@@ -1226,6 +1385,8 @@ function onTrustee(on: boolean): void {
   align-items: center;
   justify-content: center;
   width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: $ftl-card-mid-h;
 }
 .table__two-play .table__played-slot {
@@ -1233,19 +1394,63 @@ function onTrustee(on: boolean): void {
   max-width: 100%;
   min-width: 0;
 }
-.table__two-center {
+/* 左侧居中底牌面板（定位基准 = .table，750 高正中） */
+.table__two-bottom {
+  position: absolute;
+  left: $ftl-space-6;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 176px;
+  padding: $ftl-space-4 $ftl-space-5 $ftl-space-5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-3;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.35);
+  box-shadow:
+    inset 0 2px 0 rgba($ftl-color-on-primary, 0.08),
+    0 10px 26px rgba($ftl-color-night-deep, 0.5);
+}
+.table__two-bottom-head {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: $ftl-space-4;
-  pointer-events: none;
+  justify-content: space-between;
+  gap: $ftl-space-3;
+}
+.table__two-bottom-title {
+  font-size: $ftl-font-xs;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: $ftl-color-gold-light;
+  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
+}
+.table__two-bottom .table__badge {
+  padding: $ftl-space-2 $ftl-space-3;
+}
+.table__badge--two .table__badge-value {
+  font-size: $ftl-font-xs;
+}
+.table__two-bottom-hint {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  color: rgba($ftl-color-on-primary, 0.62);
   white-space: nowrap;
 }
 .table__two-dead {
+  position: absolute;
+  right: $ftl-space-6;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: $ftl-space-2;
-  max-width: 100%;
+  width: 320px;
   overflow: hidden;
 }
 .table__two-dead-title {
@@ -1258,6 +1463,29 @@ function onTrustee(on: boolean): void {
   font-weight: 600;
   text-shadow: 0 2px 6px rgba($ftl-color-night-deep, 0.6);
   white-space: nowrap;
+}
+/* 顶栏中央：2 人场次+底分胶囊（横向） */
+.table__scene.table__scene--two {
+  flex-direction: row;
+  align-items: center;
+  gap: $ftl-space-4;
+  padding: $ftl-space-2 $ftl-space-6;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.34);
+  box-shadow: inset 0 2px 0 rgba($ftl-color-on-primary, 0.08);
+  white-space: nowrap;
+}
+.table__scene--two .table__scene-name {
+  font-size: $ftl-font-sm;
+  line-height: 1;
+  color: $ftl-color-gold-light;
+  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
+}
+.table__scene--two .table__scene-base {
+  font-size: $ftl-font-sm;
+  line-height: 1;
+  color: rgba($ftl-color-on-primary, 0.92);
 }
 .table__mid {
   display: flex;
@@ -1635,6 +1863,19 @@ function onTrustee(on: boolean): void {
 }
 .table__me :deep(.hand .card + .card) {
   margin-left: -$ftl-card-overlap;
+}
+/* 2 人地主最多 24 张：固定重叠令牌收紧一档（pitch 48 ⇒ 24 张 1259 ≤ 1294） */
+.table--two .table__me :deep(.hand .card + .card) {
+  margin-left: -$ftl-card-overlap-two;
+}
+/* 2 人底栏头像随预览缩到 84px（与 78px 对手座、阶段 28、出牌 117 合计把 mid 预算做到 296） */
+.table--two .table__me-foot :deep(.seat__avatar-slot) {
+  width: 84px;
+  height: 84px;
+}
+.table--two .table__me-foot :deep(.seat__badge) {
+  width: $ftl-size-landlord-badge-sm-w;
+  height: $ftl-size-landlord-badge-sm-h;
 }
 /**
  * 动作行宿主（2026-10-11 第三轮，仿欢乐斗地主）：`.table` 列里的**独立整行**，位于
