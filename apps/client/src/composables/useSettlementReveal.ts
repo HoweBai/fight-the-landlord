@@ -34,8 +34,14 @@ export function useSettlementReveal() {
     }
   };
 
-  const isTwoPlayerDdz = (settlement: object): boolean =>
-    (settlement as { playerCount?: number }).playerCount === 2;
+  const isTwoPlayerDdz = (settlement: object): boolean => {
+    const s = settlement as { playerCount?: number; gameType?: string };
+    return (
+      s.playerCount === 2 &&
+      s.gameType !== 'paodekuai' &&
+      s.gameType !== 'mahjong'
+    );
+  };
 
   const revealNow = (): void => {
     if (!store.settlement) return;

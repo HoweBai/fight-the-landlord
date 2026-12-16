@@ -800,25 +800,27 @@ function onTrustee(on: boolean): void {
                结算延迟片：ended 下若窗口里有我的最后一手，先渲染它（不读 winner）；
                没有时保持「本局结束」。 -->
           <template v-else-if="isEnded">
-            <view
-              v-if="isTwoPlayer && settlementArrived && !settlementRevealed"
-              class="table__reveal-bar"
-            >
-              <text class="table__reveal-text">即将结算</text>
-              <button
-                type="button"
-                class="btn btn--primary table__skip-reveal"
-                @click="emit('skip-reveal')"
+            <view class="table__ended-row">
+              <PlayArea
+                v-if="myAction && myAction.cards"
+                class="table__my-play"
+                :cards="myAction.cards"
+              />
+              <text v-else class="table__ended">本局结束</text>
+              <view
+                v-if="isTwoPlayer && settlementArrived && !settlementRevealed"
+                class="table__reveal-bar"
               >
-                立即结算
-              </button>
+                <text class="table__reveal-text">即将结算</text>
+                <button
+                  type="button"
+                  class="btn btn--primary table__skip-reveal"
+                  @click="emit('skip-reveal')"
+                >
+                  立即结算
+                </button>
+              </view>
             </view>
-            <PlayArea
-              v-else-if="myAction && myAction.cards"
-              class="table__my-play"
-              :cards="myAction.cards"
-            />
-            <text v-else class="table__ended">本局结束</text>
           </template>
           <!-- 结算已到但 ended 视图缺失/迟到（fail-safe）：不给任何动作入口；2 人仍给「立即结算」。 -->
           <template v-else-if="settlementArrived">
@@ -1995,8 +1997,16 @@ function onTrustee(on: boolean): void {
   font-size: $ftl-font-md;
   padding: 0 $ftl-space-5;
 }
+.table__ended-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $ftl-space-5;
+  max-width: 100%;
+}
 .table__reveal-bar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: $ftl-space-5;
 }

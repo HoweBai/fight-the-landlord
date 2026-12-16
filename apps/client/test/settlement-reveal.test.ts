@@ -263,6 +263,16 @@ describe('useSettlementReveal', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('2 人跑得快/麻将结算仍按默认 2000ms（不被 2 人斗地主 3s 误伤）', async () => {
+    const store = useGameStore();
+    const { revealed } = mountComposable();
+    store.settlement = { ...FIXTURE_TWO, gameType: 'paodekuai' } as never;
+    await nextTick();
+    vi.advanceTimersByTime(2000);
+    await nextTick();
+    expect(revealed.value).toBe(true);
+  });
+
   it('测试覆写同时作用于两档延迟', () => {
     __setSettlementRevealDelayForTest(123);
     expect(getSettlementRevealDelayMs()).toBe(123);

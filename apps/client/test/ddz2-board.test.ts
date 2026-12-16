@@ -241,11 +241,16 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
       winner: 'landlord',
       bottomCards: makeCards(12, 13, 14),
       deadCards: makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11),
+      recentActions: [{ seat: 0, cards: makeCards(9, 9) }],
     });
     const wrapper = mount(DdzBoard, {
       props: props(ended, { settlementArrived: true, settlementRevealed: false }),
     });
     expect(wrapper.find('.table__reveal-text').text()).toBe('即将结算');
+    expect(
+      wrapper.findAll('.table__my-play .card').map((c) => c.attributes('data-value')),
+      '亮牌期间我的最后一手仍渲染（不被立即结算条挤掉）',
+    ).toEqual(['9', '9']);
     const btn = wrapper.find('.table__skip-reveal');
     expect(btn.text()).toBe('立即结算');
     await btn.trigger('click');

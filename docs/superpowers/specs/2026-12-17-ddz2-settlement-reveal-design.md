@@ -29,3 +29,8 @@
 - 2 人生产初值 3000ms 被测试 0ms 覆写掩盖 → 增加模块顶层 `INITIAL_TWO_PLAYER_DELAY_MS` 断言 3000。
 - 「返回结算」按钮底中遮挡手牌 → 移到右上角（`right:16; top:76`），避开手牌/底牌/废牌。
 - 新 settlement 直接替换时 `settlementMinimized` 不复位 → `watch(store.settlement)` 复位并补集成测试；补 3 人无「立即结算/查看牌桌」否定断言。
+
+### 代码审查记录（2026-12-17）
+
+- Important：仅凭 `settlement.playerCount===2` 会把 2 人跑得快也拖到 3s → 条件改为 `playerCount===2 && gameType!=='paodekuai' && gameType!=='mahjong'`；补 2 人跑得快 2000ms 回归测试。
+- Important：2 人亮牌期「立即结算」条抢占动作行，导致我的最后一手不渲染 → 改为 `.table__ended-row` 内并列渲染 `PlayArea` 与 `reveal-bar`；测试补 `recentActions` 与 `.table__my-play` 断言防假绿。
