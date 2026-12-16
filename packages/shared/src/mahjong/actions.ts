@@ -34,6 +34,7 @@ import {
   nextActiveSeat,
 } from './claims';
 import type { ScoreResult } from './scoring';
+import { applyTdhAction, autoTdhAction, timeoutTdh } from './tdh';
 
 function cloneSession(s: MahjongSession): MahjongSession {
   return {
@@ -505,6 +506,7 @@ export function applyMahjongAction(
   action: MahjongAction,
   random: () => number,
 ): MahjongSession {
+  if (variantOf(session) === 'tdh') return applyTdhAction(session, seat, action, random);
   const s = cloneSession(session);
   const player = s.players[seat];
   if (!player) throw new ProtocolError(`座位 ${seat} 不存在`);
@@ -672,6 +674,7 @@ export function applyMahjongAction(
 
 /** 窗口超时：对每个 pending 座位执行默认动作（换/缺/过/自动出牌）。 */
 export function timeoutMahjong(session: MahjongSession, random: () => number): MahjongSession {
+  if (variantOf(session) === 'tdh') return timeoutTdh(session, random);
   let s = session;
   if (s.state === 'exchange') {
     for (const p of s.players) {
@@ -708,6 +711,7 @@ export function timeoutMahjong(session: MahjongSession, random: () => number): M
 
 /** 单一自动决策入口：超时/托管/机器人共用。 */
 export function autoAction(session: MahjongSession, seat: number): MahjongAction {
+  if (variantOf(session) === 'tdh') return autoTdhAction(session, seat);
   const player = session.players[seat]!;
   if (session.state === 'exchange') {
     return { type: 'exchange', tiles: autoExchangePick(player.hand) };

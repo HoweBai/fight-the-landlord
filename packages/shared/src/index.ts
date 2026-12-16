@@ -68,3 +68,5 @@ export * from './mahjong/ting';
 export * from './mahjong/claims';
 export * from './mahjong/actions';
 export * from './mahjong/settle';
+
+export * from './mahjong/tdh';

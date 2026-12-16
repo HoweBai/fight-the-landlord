@@ -9,6 +9,7 @@ import { canMeldedGang, hasLackTiles } from './lack';
 import { huDecompositions } from './hu';
 import { scoreBestHand, type ScoreResult } from './scoring';
 import { EMPTY_HU_CONTEXT, type HuContext } from './features';
+import { tdhCanGangFromDiscard, tdhCanPeng, tdhCheckHu, tdhClaimCandidatesFor } from './tdh';
 
 export function activeSeats(session: MahjongSession): number[] {
   return session.players.filter((p) => !p.isOut).map((p) => p.seat);
@@ -68,6 +69,7 @@ export function checkHu(
   robbingKong = false,
   shootAfterKong = false,
 ): HuCheck {
+  if (variantOf(session) === 'tdh') return tdhCheckHu(session, seat, tile, selfDraw, robbingKong, shootAfterKong) as unknown as HuCheck;
   const player = session.players[seat];
   if (!player || player.isOut) return { ok: false };
   if (tile.s === player.lackSuit) return { ok: false };
@@ -103,6 +105,7 @@ function huedInXlch(session: MahjongSession, player: MahjongPlayer): boolean {
 }
 
 export function canPeng(session: MahjongSession, seat: number, tile: Tile): boolean {
+  if (variantOf(session) === 'tdh') return tdhCanPeng(session, seat, tile);
   const player = session.players[seat];
   if (!player || player.isOut) return false;
   if (huedInXlch(session, player)) return false;
@@ -111,6 +114,7 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
 }
 
 export function canGangFromDiscard(session: MahjongSession, seat: number, tile: Tile): boolean {
+  if (variantOf(session) === 'tdh') return tdhCanGangFromDiscard(session, seat, tile);
   const player = session.players[seat];
   if (!player || player.isOut) return false;
   if (huedInXlch(session, player)) return false;
@@ -126,6 +130,7 @@ export function canGangFromDiscard(session: MahjongSession, seat: number, tile: 
 export function claimCandidates(session: MahjongSession): number[] {
   const pc = session.pendingClaims;
   if (!pc) return [];
+  if (variantOf(session) === 'tdh') return tdhClaimCandidatesFor(session, pc.kind, pc.discard, pc.fromSeat);
   const out: number[] = [];
   for (const seat of activeSeats(session)) {
     if (seat === pc.fromSeat) continue;
@@ -153,6 +158,7 @@ export function claimCandidates(session: MahjongSession): number[] {
 
 /** 最后四张必胡：走 `checkHu` ⇒ 对 xlch 已胡者同样生效（§4.3.3）。 */
 export function isForcedHu(session: MahjongSession, seat: number, tile: Tile): boolean {
+  if (variantOf(session) === 'tdh') return false;
   const pc = session.pendingClaims;
   return (
     session.rules.lastFourForcedHu &&

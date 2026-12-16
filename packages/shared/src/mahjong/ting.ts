@@ -11,6 +11,7 @@ import {
 import { EMPTY_HU_CONTEXT } from './features';
 import { huDecompositions } from './hu';
 import { scoreBestHand } from './scoring';
+import { tdhTingResult, tdhTingTiles } from './tdh/score';
 
 export interface TingResult {
   tiles: Tile[];
@@ -21,9 +22,11 @@ export interface TingResult {
 export function tingTiles(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
-  lackSuit: MahjongSuit,
+  lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
 ): Tile[] {
+  if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh);
+  if (lackSuit === null) return [];
   const counts = countTiles(hand);
   const out: Tile[] = [];
   for (let type = 0; type < MAHJONG_TILE_TYPES; type += 1) {
@@ -48,9 +51,11 @@ export function tingTiles(
 export function tingResult(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
-  lackSuit: MahjongSuit,
+  lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
 ): TingResult {
+  if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
+  if (lackSuit === null) return { tiles: [], maxFan: 0 };
   const tiles = tingTiles(hand, melds, lackSuit, rules);
   let maxFan = 0;
   for (const tile of tiles) {
@@ -70,7 +75,7 @@ export function tingResult(
 export function isTing(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
-  lackSuit: MahjongSuit,
+  lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
 ): boolean {
   return tingTiles(hand, melds, lackSuit, rules).length > 0;

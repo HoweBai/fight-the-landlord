@@ -18,6 +18,7 @@ import type {
 import type { ActionLogEntryBase, GamePlayerBase, GameSessionBase } from '../core/session';
 import type { ExchangeDirection } from './exchange';
 import { dealMahjong } from './deck';
+import { createTdhSession } from './tdh/session';
 
 export interface MahjongPlayer extends GamePlayerBase<Tile> {
   melds: MahjongMeldView[];
@@ -115,6 +116,7 @@ export interface CreateMahjongSessionInput {
 
 /** 建局：发牌 4×13 + 56；换三张开则 state=exchange，否则直接 lack。 */
 export function createMahjongSession(input: CreateMahjongSessionInput): MahjongSession {
+  if (input.variant === 'tdh') return createTdhSession(input);
   const deal = dealMahjong(input.random, input.testWall);
   const players: MahjongPlayer[] = input.players
     .slice()
