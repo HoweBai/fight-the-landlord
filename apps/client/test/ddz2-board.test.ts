@@ -232,6 +232,31 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     expect(deadZ, '废牌层 z-index 必须低于结算遮罩').toBeLessThan(scrimZ);
   });
 
+  it('2 人终局结算延迟：显示即将结算/立即结算并 emit skip-reveal', async () => {
+    const ended = ddz2View({
+      state: 'ended',
+      hand: makeCards(3, 4),
+      cardCounts: [2, 20],
+      landlordSeat: 0,
+      winner: 'landlord',
+      bottomCards: makeCards(12, 13, 14),
+      deadCards: makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11),
+    });
+    const wrapper = mount(DdzBoard, {
+      props: props(ended, { settlementArrived: true, settlementRevealed: false }),
+    });
+    expect(wrapper.find('.table__reveal-text').text()).toBe('即将结算');
+    const btn = wrapper.find('.table__skip-reveal');
+    expect(btn.text()).toBe('立即结算');
+    await btn.trigger('click');
+    expect(wrapper.emitted('skip-reveal')).toHaveLength(1);
+
+    const revealed = mount(DdzBoard, {
+      props: props(ended, { settlementArrived: true, settlementRevealed: true }),
+    });
+    expect(revealed.find('.table__reveal-bar').exists()).toBe(false);
+  });
+
   it('3 人视图回归：左右两对手座仍在', () => {
     const three = {
       ...ddz2View(),

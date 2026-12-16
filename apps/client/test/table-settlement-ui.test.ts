@@ -269,6 +269,18 @@ describe('Settlement.vue（§12.1 F02：只展示服务端下发的值，零计�
    * **按文件**规则钉住（`Panel.vue` 里有 `panel-*.png` 字面路径 ⇒ 挂过去当场红），
    * 是本任务变异自证的一格（报告 M-B5-3）。
    */
+  it('showInspect：默认无查看牌桌按钮；开启后渲染并 emit inspect', async () => {
+    const plain = mountSettlement();
+    expect(plain.find('.settlement__inspect').exists()).toBe(false);
+
+    const w = mount(Settlement, { props: { settlement: FIXTURE, showInspect: true } });
+    mounted.push(w);
+    const btn = w.find('.settlement__inspect');
+    expect(btn.text()).toBe('查看牌桌');
+    await btn.trigger('click');
+    expect(w.emitted('inspect')).toHaveLength(1);
+  });
+
   it('绶带标题带（B5）：素材只做底、文字仍由 DOM 画；且槽位真的接在本组件上', () => {
     const w = mountSettlement();
     expect(w.find('.settlement__ribbon').exists(), '绶带是标题带的容器').toBe(true);

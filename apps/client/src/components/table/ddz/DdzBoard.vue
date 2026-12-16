@@ -81,6 +81,8 @@ const emit = defineEmits<{
   (e: "more"): void;
   /** 顶栏「返回大厅」；等待房/结算/进行中的不同处置由壳判定 */
   (e: "leave"): void;
+  /** 2 人终局结算延迟期间点击「立即结算」 */
+  (e: "skip-reveal"): void;
 }>();
 
 const viewport = useLandscapeViewport();
@@ -798,8 +800,21 @@ function onTrustee(on: boolean): void {
                结算延迟片：ended 下若窗口里有我的最后一手，先渲染它（不读 winner）；
                没有时保持「本局结束」。 -->
           <template v-else-if="isEnded">
+            <view
+              v-if="isTwoPlayer && settlementArrived && !settlementRevealed"
+              class="table__reveal-bar"
+            >
+              <text class="table__reveal-text">即将结算</text>
+              <button
+                type="button"
+                class="btn btn--primary table__skip-reveal"
+                @click="emit('skip-reveal')"
+              >
+                立即结算
+              </button>
+            </view>
             <PlayArea
-              v-if="myAction && myAction.cards"
+              v-else-if="myAction && myAction.cards"
               class="table__my-play"
               :cards="myAction.cards"
             />
@@ -1964,6 +1979,17 @@ function onTrustee(on: boolean): void {
   min-height: 60px;
   font-size: $ftl-font-md;
   padding: 0 $ftl-space-5;
+}
+.table__reveal-bar {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-5;
+}
+.table__reveal-text {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-md;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba($ftl-color-night-deep, 0.6);
 }
 .table__ended {
   font-size: $ftl-font-md;

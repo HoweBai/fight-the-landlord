@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, nextTick } from 'vue';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import type { DdzSettlementResult } from '@fight-the-landlord/protocol';
+import type { Ddz2PlayerView, DdzSettlementResult } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../src/stores/game';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import TablePage from '../src/pages/table/table.vue';
@@ -10,6 +10,7 @@ import { FakeSocket, makeCards, playerViewFixture, serverMessage } from './helpe
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 import {
   SETTLEMENT_REVEAL_DELAY_MS,
+  SETTLEMENT_REVEAL_TWO_PLAYER_DELAY_MS,
   __resetSettlementRevealDelayForTest,
   __setSettlementRevealDelayForTest,
   getSettlementRevealDelayMs,
@@ -39,6 +40,52 @@ const INITIAL_DELAY_MS = getSettlementRevealDelayMs();
 
 function settlement(): DdzSettlementResult {
   return { ...FIXTURE };
+}
+
+const FIXTURE_TWO: DdzSettlementResult = {
+  roomCode: 'ROOM01',
+  baseScore: 5,
+  playerCount: 2,
+  winner: 'landlord',
+  landlordSeat: 0,
+  farmerSeats: [1],
+  multiplier: 5,
+  spring: 'none',
+  landlordScoreChange: 25,
+  farmerScoreChange: -25,
+};
+
+function ddz2EndedView(): Ddz2PlayerView {
+  return {
+    roomCode: 'ROOM01',
+    gameType: 'doudizhu',
+    playerCount: 2,
+    version: 2,
+    state: 'ended',
+    baseScore: 5,
+    seat: 0,
+    hand: makeCards(3, 4),
+    cardCounts: [2, 20],
+    trustees: [false, false],
+    bottomCards: makeCards(12, 13, 14),
+    deadCards: makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11),
+    landlordSeat: 0,
+    currentPlayer: 0,
+    recentActions: [],
+    turnDeadlineAt: Date.now() + 30_000,
+    bidPhase: {
+      currentBidder: 0,
+      bidMultiplier: 2,
+      landlordCandidate: 0,
+      grabCount: 1,
+      letCount: 1,
+      redealCount: 0,
+      kind: 'rob',
+      decisions: [],
+    },
+    playPhase: { bombCount: 0 },
+    winner: 'landlord',
+  };
 }
 
 function mountComposable() {
@@ -177,10 +224,51 @@ describe('useSettlementReveal', () => {
 
   it('常量值恰为 2000（辅助断言）', () => {
     expect(SETTLEMENT_REVEAL_DELAY_MS).toBe(2000);
+    expect(SETTLEMENT_REVEAL_TWO_PLAYER_DELAY_MS).toBe(3000);
   });
 
   it('模块顶层观测到的生产初值 = 2000（防 let delayMs = 0 被 __reset 掩盖）', () => {
     expect(INITIAL_DELAY_MS).toBe(2000);
+  });
+
+  it('2 人斗地主生产默认 3000ms：2999ms 不揭示，3000ms 揭示', async () => {
+    const store = useGameStore();
+    store.$patch({ view: { gameType: 'doudizhu', playerCount: 2 } as never });
+    const { revealed } = mountComposable();
+    store.settlement = settlement();
+    await nextTick();
+    expect(revealed.value).toBe(false);
+
+    vi.advanceTimersByTime(2999);
+    await nextTick();
+    expect(revealed.value).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    await nextTick();
+    expect(revealed.value).toBe(true);
+  });
+
+  it('revealNow 立即揭示并清掉定时器', async () => {
+    const store = useGameStore();
+    const { revealed, revealNow } = mountComposable();
+    store.settlement = settlement();
+    await nextTick();
+    expect(revealed.value).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
+
+    revealNow();
+    await nextTick();
+    expect(revealed.value).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('测试覆写同时作用于两档延迟', () => {
+    __setSettlementRevealDelayForTest(123);
+    expect(getSettlementRevealDelayMs()).toBe(123);
+    expect(getSettlementRevealDelayMs(true)).toBe(123);
+    __resetSettlementRevealDelayForTest();
+    expect(getSettlementRevealDelayMs()).toBe(2000);
+    expect(getSettlementRevealDelayMs(true)).toBe(3000);
   });
 });
 
@@ -448,6 +536,76 @@ describe('table.vue 终局最后一手与动作 fail-safe', () => {
     expect(wrapper.find('.table__bid-pass').exists()).toBe(false);
     expect(wrapper.find('.table__ended').exists()).toBe(true);
     expect(socket.emittedOf('game.bid')).toHaveLength(0);
+  });
+});
+
+describe('table.vue 2 人斗地主结算延迟与查看牌桌', () => {
+  async function pushTwoPlayerEnded(socket: FakeSocket) {
+    socket.push(serverMessage('game.state_update', ddz2EndedView(), 2));
+    await nextTick();
+    socket.push(serverMessage('game.settlement', FIXTURE_TWO, 3));
+    await nextTick();
+  }
+
+  it('默认延迟 3s；延迟中显示立即结算，到点揭示', async () => {
+    __resetSettlementRevealDelayForTest();
+    __resetSettlementRevealArrivalsForTest();
+    vi.useFakeTimers();
+    try {
+      const { wrapper, socket } = mountTable();
+      await pushTwoPlayerEnded(socket);
+      expect(wrapper.find('.table__scrim').exists()).toBe(false);
+      expect(wrapper.find('.table__settlement').exists()).toBe(false);
+      expect(wrapper.find('.table__reveal-bar').exists()).toBe(true);
+
+      vi.advanceTimersByTime(2999);
+      await nextTick();
+      expect(wrapper.find('.table__settlement').exists()).toBe(false);
+
+      vi.advanceTimersByTime(1);
+      await nextTick();
+      expect(wrapper.find('.table__settlement').exists()).toBe(true);
+      expect(wrapper.find('.table__reveal-bar').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('点击立即结算：立即揭示结算并清掉延迟', async () => {
+    __resetSettlementRevealDelayForTest();
+    __resetSettlementRevealArrivalsForTest();
+    vi.useFakeTimers();
+    try {
+      const { wrapper, socket } = mountTable();
+      await pushTwoPlayerEnded(socket);
+      await wrapper.find('.table__skip-reveal').trigger('click');
+      await nextTick();
+      expect(wrapper.find('.table__scrim').exists()).toBe(true);
+      expect(wrapper.find('.table__settlement').exists()).toBe(true);
+      expect(wrapper.find('.table__reveal-bar').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('查看牌桌：隐藏结算与遮罩，显示返回结算并可恢复', async () => {
+    const { wrapper, socket } = mountTable();
+    await pushTwoPlayerEnded(socket);
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.settlement__inspect').text()).toBe('查看牌桌');
+
+    await wrapper.find('.settlement__inspect').trigger('click');
+    await nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(false);
+    expect(wrapper.find('.table__scrim').exists()).toBe(false);
+    expect(wrapper.find('.table__settlement-restore').exists()).toBe(true);
+    expect(wrapper.find('.table__settlement-restore').text()).toBe('返回结算');
+
+    await wrapper.find('.table__settlement-restore').trigger('click');
+    await nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.table__scrim').exists()).toBe(true);
+    expect(wrapper.find('.table__settlement-restore').exists()).toBe(false);
   });
 });
 

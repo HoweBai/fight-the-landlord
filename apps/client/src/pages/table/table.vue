@@ -284,13 +284,23 @@ watch(redealEpoch, (n, o) => {
 /** 项 3：进牌桌即启动记牌累积器（单例）。 */
 usePlayedCards();
 
-/** 终局结算延迟揭示（2s）。揭示瞬间复位「更多」开态。 */
-const { revealed: settlementRevealed, receivedAt: settlementReceivedAt } =
-  useSettlementReveal();
+/** 终局结算延迟揭示（默认 2s；2 人斗地主 3s，可「立即结算」跳过）。揭示瞬间复位「更多」开态。 */
+const {
+  revealed: settlementRevealed,
+  receivedAt: settlementReceivedAt,
+  revealNow: revealSettlementNow,
+} = useSettlementReveal();
+/** 2 人斗地主结算面板可临时收起「查看牌桌」。 */
+const settlementMinimized = ref(false);
 watch(settlementRevealed, (revealed) => {
-  if (!revealed) return;
+  if (!revealed) {
+    settlementMinimized.value = false;
+    return;
+  }
   moreOpen.value = false;
 });
+/** 2 人斗地主：结算面板「查看牌桌」按钮开关（3 人/跑得快/麻将不显示）。 */
+const isTwoPlayerDdz = computed(() => ddzView.value?.playerCount === 2);
 onUnmounted(() => {
   stopBgm();
   stopCues();
@@ -499,19 +509,30 @@ onMounted(() => {
       @trustee="onTrustee"
       @more="moreOpen = true"
       @leave="onBackToLobby"
+      @skip-reveal="revealSettlementNow"
     >
       <template #overlays>
         <view
-          v-if="store.settlement && settlementRevealed"
+          v-if="store.settlement && settlementRevealed && !settlementMinimized"
           class="table__scrim"
         />
         <Settlement
-          v-if="ddzSettlement && settlementRevealed"
+          v-if="ddzSettlement && settlementRevealed && !settlementMinimized"
           :settlement="ddzSettlement"
           :settlement-received-at="settlementReceivedAt ?? undefined"
+          :show-inspect="isTwoPlayerDdz"
+          @inspect="settlementMinimized = true"
           @again="onAgain"
           @back="auth.navigate('lobby')"
         />
+        <button
+          v-if="isTwoPlayerDdz && ddzSettlement && settlementRevealed && settlementMinimized"
+          type="button"
+          class="table__settlement-restore"
+          @click="settlementMinimized = false"
+        >
+          返回结算
+        </button>
         <MoreMenu
           v-if="moreOpen && !settlementRevealed"
           :music-on="musicOn"
@@ -668,5 +689,23 @@ onMounted(() => {
   left: 0;
   z-index: 1;
   background: rgb(0 0 0 / 45%);
+}
+/** 2 人斗地主「查看牌桌」期间的返回结算浮动按钮（结算面板临时收起）。 */
+.table__settlement-restore {
+  position: absolute;
+  left: 50%;
+  bottom: $ftl-space-6;
+  transform: translateX(-50%);
+  z-index: 5;
+  min-width: 160px;
+  min-height: $ftl-control-h-sm;
+  padding: 0 $ftl-space-7;
+  border: $ftl-hairline solid $ftl-color-gold;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.85);
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba($ftl-color-night-deep, 0.45);
 }
 </style>

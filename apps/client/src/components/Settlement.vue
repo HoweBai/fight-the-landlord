@@ -39,13 +39,22 @@ import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
 
-const props = defineProps<{
-  settlement: DdzSettlementResult;
-  /** settlement 到达时刻（毫秒时间戳）；缺省 ⇒ 从本组件挂载起算满 5s。 */
-  settlementReceivedAt?: number;
-}>();
+const props = withDefaults(
+  defineProps<{
+    settlement: DdzSettlementResult;
+    /** settlement 到达时刻（毫秒时间戳）；缺省 ⇒ 从本组件挂载起算满 5s。 */
+    settlementReceivedAt?: number;
+    /** 2 人斗地主：显示「查看牌桌」按钮（临时收起结算面板）。 */
+    showInspect?: boolean;
+  }>(),
+  { showInspect: false },
+);
 
-const emit = defineEmits<{ (e: 'again'): void; (e: 'back'): void }>();
+const emit = defineEmits<{
+  (e: 'again'): void;
+  (e: 'back'): void;
+  (e: 'inspect'): void;
+}>();
 
 const store = useGameStore();
 
@@ -292,6 +301,9 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
         再来一局
       </button>
       <button type="button" class="btn settlement__lobby" @click="emit('back')">返回大厅</button>
+    </view>
+    <view v-if="showInspect" class="settlement__inspect-row">
+      <button type="button" class="settlement__inspect" @click="emit('inspect')">查看牌桌</button>
     </view>
   </Panel>
 </template>
@@ -569,6 +581,24 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
 }
 .settlement__actions .btn {
   flex: 1 1 0;
+}
+.settlement__inspect-row {
+  display: flex;
+  justify-content: center;
+  margin-top: $ftl-space-4;
+}
+.settlement__inspect {
+  padding: $ftl-space-2 $ftl-space-6;
+  border: none;
+  border-radius: $ftl-radius-pill;
+  background: transparent;
+  color: rgba($ftl-color-on-primary, 0.85);
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.settlement__inspect:active {
+  color: $ftl-color-gold-light;
 }
 /**
  * 两个动作按钮是本组件模板里的**原生** `<button class="btn …">` ⇒ 它们必须在这里自持
