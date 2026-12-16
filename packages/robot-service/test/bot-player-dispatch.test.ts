@@ -133,6 +133,38 @@ describe('BotPlayer 玩法分派（Task 2.6）', () => {
     expect(getMove).toHaveBeenCalledTimes(1);
   });
 
+  it('ddz2：二人斗地主视图显式拒绝（不走 3 人 DouZero 决策器）', async () => {
+    const getMove = vi.fn();
+    const player = new BotPlayer(
+      { getMove } as unknown as DouZeroClient,
+      asConfigCache(makeConfigCache()),
+    );
+    const base = ddzRequest();
+    const req = {
+      ...base,
+      view: {
+        ...(base.view as PlayerView),
+        playerCount: 2,
+        cardCounts: [3, 3],
+        trustees: [false, false],
+        bottomCards: null,
+        deadCards: null,
+        bidPhase: {
+          currentBidder: 0,
+          bidMultiplier: 2,
+          landlordCandidate: 0,
+          grabCount: 1,
+          letCount: 1,
+          redealCount: 0,
+          kind: 'rob',
+          decisions: [],
+        },
+      },
+    } as unknown as RobotDecideRequest;
+    await expect(player.decide(req)).rejects.toThrow(/ddz2/);
+    expect(getMove).not.toHaveBeenCalled();
+  });
+
   it('pdk：走规则 bot（Task 3.6），绝不调用 DouZero、绝不套用 ddz 规则', async () => {
     const getMove = vi.fn();
     const player = new BotPlayer(

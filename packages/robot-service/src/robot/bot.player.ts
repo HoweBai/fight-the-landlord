@@ -89,13 +89,21 @@ export class BotPlayer {
     if (view.gameType === 'mahjong') {
       throw new Error(`mahjong decide must be handled by game-service (bot ${req.botId})`);
     }
+    // 二人斗地主（竞技版）不补机器人、不走 DouZero：显式拒绝，避免把 2 人视图套进 3 人决策器。
+    if (view.gameType === 'doudizhu' && view.playerCount === 2) {
+      throw new Error(`ddz2 decide is not supported (bot ${req.botId})`);
+    }
     // 片① R3：机器人在叫抢阶段**既不叫也不抢**（规格 §1-3）。
     // 叫抢没有 AI 模型可用（上游 kwai/DouZero 树里没有叫抢模型），
     // 而「按手牌强度抢」的策略已由用户裁决废除 ⇒ 恒 pass。
     if (view.state === 'bidding') return { kind: 'pass', source: 'rule' };
     // 多玩法（Task 2.6）：pdk 已在上面的分支拒绝；走到这里的一定是斗地主特征
     //（`RobotFeatures` 联合的判别位 = 玩法；旧服务缺 gameType 也按斗地主处理）。
-    return this.decidePlay({ ...req, view, features: req.features as DdzRobotFeatures });
+    return this.decidePlay({
+      ...req,
+      view: view as PlayerView,
+      features: req.features as DdzRobotFeatures,
+    });
   }
 
   /**
