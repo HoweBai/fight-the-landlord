@@ -212,6 +212,18 @@ export const CONFIG_KEYS = [
   'game.mahjong.xlch.sbrGoldEnabled',
   'game.mahjong.xlch.rules',
   'game.levels.mahjong.xlch',
+  /** 广东推倒胡（tdh，第三变体，暗上线默认关）：11 键（2026-12-17）。 */
+  'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.freeRoomEnabled',
+  'game.mahjong.tdh.goldRoomEnabled',
+  'game.mahjong.tdh.friendRoomEnabled',
+  'game.mahjong.tdh.freeBotFillEnabled',
+  'game.mahjong.tdh.goldBotFillEnabled',
+  'game.mahjong.tdh.entryMultiplier',
+  'game.mahjong.tdh.rakePercent',
+  'game.mahjong.tdh.sbrGoldEnabled',
+  'game.mahjong.tdh.rules',
+  'game.levels.mahjong.tdh',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -341,7 +353,7 @@ export interface ClientGameConfig {
   mahjongRules?: MahjongRulesClientView;
   /** 变体视图（2026-12-05 两变体对称）：`{ xzdd?: {...}, xlch?: {...} }`；
    *  缺键/旧服务端 ⇒ 客户端 fail-safe（xlch 卡不渲染）。不进 `/api/config` 顶层键集。 */
-  variants?: { xzdd?: ClientGameVariantConfig; xlch?: ClientGameVariantConfig };
+  variants?: { xzdd?: ClientGameVariantConfig; xlch?: ClientGameVariantConfig; tdh?: ClientGameVariantConfig };
 }
 export interface ClientConfig {
   baseScoreLevels: BaseScoreLevel[];
@@ -471,6 +483,13 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.xlch.freeBotFillEnabled',
   'game.mahjong.xlch.goldBotFillEnabled',
   'game.mahjong.xlch.sbrGoldEnabled',
+  'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.freeRoomEnabled',
+  'game.mahjong.tdh.goldRoomEnabled',
+  'game.mahjong.tdh.friendRoomEnabled',
+  'game.mahjong.tdh.freeBotFillEnabled',
+  'game.mahjong.tdh.goldBotFillEnabled',
+  'game.mahjong.tdh.sbrGoldEnabled',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [
@@ -478,12 +497,14 @@ const GAME_RAKE_KEYS: readonly ConfigKey[] = [
   'game.paodekuai.rakePercent',
   'game.mahjong.xzdd.rakePercent',
   'game.mahjong.xlch.rakePercent',
+  'game.mahjong.tdh.rakePercent',
 ];
 const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
   'game.paodekuai.entryMultiplier',
   'game.mahjong.xzdd.entryMultiplier',
   'game.mahjong.xlch.entryMultiplier',
+  'game.mahjong.tdh.entryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
@@ -563,10 +584,18 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (key === 'game.paodekuai.multiplierCap') return parseMultiplierCap(value);
   // ── 平行化（2026-10-24）────────────────────────────────────────────────
   if (key === 'game.levels.doudizhu') return parseBaseScoreLevels(value);
-  if (key === 'game.levels.mahjong.xzdd' || key === 'game.levels.mahjong.xlch') {
+  if (
+    key === 'game.levels.mahjong.xzdd' ||
+    key === 'game.levels.mahjong.xlch' ||
+    key === 'game.levels.mahjong.tdh'
+  ) {
     return parseBaseScoreLevels(value);
   }
-  if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
+  if (
+    key === 'game.mahjong.xzdd.rules' ||
+    key === 'game.mahjong.xlch.rules' ||
+    key === 'game.mahjong.tdh.rules'
+  ) {
     return parseMahjongRules(value);
   }
   if (GAME_BOOLEAN_KEYS.includes(key)) return parseStrictBoolean(key, value);

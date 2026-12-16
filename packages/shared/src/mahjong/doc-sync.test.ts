@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MAHJONG_FAN_INFO, MAHJONG_RULE_SUMMARY } from '@fight-the-landlord/protocol';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
+import { MAHJONG_FAN_INFO, MAHJONG_RULE_SUMMARY, MAHJONG_TDH_RULE_SUMMARY } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_TUIDAOHU_RULES } from './rules';
+import { DEFAULT_TDH_RULES } from '@fight-the-landlord/protocol';
 
 const doc = readFileSync(join(__dirname, '../../../../docs/games/mahjong.md'), 'utf8');
+const tdhDoc = readFileSync(join(__dirname, '../../../../docs/games/guangdong-tuidaohu.md'), 'utf8');
 
 /** 取以 `prefix` 开头的章节，直到下一个 `## ` 标题（末章取到文末）；缺章节返回空串。 */
 function extractSection(prefix: string): string {
@@ -70,7 +72,8 @@ describe('mahjong doc-sync', () => {
   it('§8 记录两变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 126 键').toContain('126');
+    expect(section, '§8 应写明全平台 137 键').toContain('137');
+    expect(section).toContain('三变体');
 
     // 保留域总闸（两变体共用）。
     expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');
@@ -94,8 +97,8 @@ describe('mahjong doc-sync', () => {
     expect(section, '缺每变体档位表键').toContain('game.levels.mahjong.<v>');
 
     // 默认值锚定表格单元格（xzdd 开 / xlch 暗）；描述文字里的 true/false 不能顶替默认格。
-    expect(section, '变体开关默认应为一对表格单元格 `true` | `false`').toMatch(
-      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|/,
+    expect(section, '变体开关默认应为三格 `true` | `false` | `false`').toMatch(
+      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
     );
 
     // 变体由房间/匹配维度决定，不在 rules 内。
@@ -119,5 +122,23 @@ describe('mahjong doc-sync', () => {
     }
     // `game.levels.mahjong` 只允许以 `game.levels.mahjong.<v>` 形态出现。
     expect(section).not.toMatch(/game\.levels\.mahjong(?!\.<v>)/);
+  });
+  it('tdh：136 张/默认广东口径/轻开关锁定文档', () => {
+    expect(DEFAULT_TUIDAOHU_RULES.preset).toBe('tuidaohu');
+    expect(DEFAULT_TUIDAOHU_RULES.tdh).toEqual(DEFAULT_TDH_RULES);
+    expect(DEFAULT_TDH_RULES.allowChi).toBe(false);
+    expect(DEFAULT_TDH_RULES.allowDiscardWin).toBe(false);
+    expect(DEFAULT_TDH_RULES.allowRobKong).toBe(true);
+    expect(DEFAULT_TDH_RULES.drawWallLeft).toBe(10);
+    expect(DEFAULT_TDH_RULES.refundGangOnDraw).toBe(false);
+    expect(DEFAULT_TDH_RULES.gangScores).toEqual({ melded: 3, added: 1, concealed: 2 });
+    expect(DEFAULT_TDH_RULES.fanTable.jiHu).toBe(1);
+    expect(DEFAULT_TDH_RULES.fanTable.shiSanYao).toBe(10);
+    for (const keyword of ['136 张', '不能吃', '抢补杠胡', '包三家', '黄庄', '首版不做']) {
+      expect(tdhDoc, keyword).toContain(keyword);
+    }
+    expect(MAHJONG_TDH_RULE_SUMMARY).toContain('136 张');
+    expect(MAHJONG_TDH_RULE_SUMMARY).toContain('广东推倒胡');
+    expect(MAHJONG_TDH_RULE_SUMMARY).toContain('底分 × 牌型最大倍数');
   });
 });

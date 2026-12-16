@@ -90,7 +90,7 @@ function nextTurn(s: MahjongSession, seat: number): void {
 
 function finish(
   s: MahjongSession,
-  reason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu',
+  reason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win',
 ): void {
   s.state = 'ended';
   s.endReason = reason;

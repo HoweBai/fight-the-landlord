@@ -42,6 +42,25 @@ const MAHJONG_GANG_SECTION =
   '· 杠上炮：本次杠分按房间设置处理；抢杠只抢补杠\n' +
   '· 荒庄：花猪 / 查大叫 / 退税按规则配置结算';
 
+/** 【广东推倒胡】—— 基本规则 + 动作/胡牌/计分/流局说明（静态缺省）。 */
+const MAHJONG_TDH_BASIC_SECTION =
+  '【广东推倒胡】\n' +
+  '· 基本规则：' +
+  '· 4 人，136 张（万/筒/条 1–9 + 东南西北 + 中发白），无花牌\n' +
+  '· 每人 13 张，庄家摸第 14 张先出；默认不能吃（可配），只能碰、杠\n' +
+  '· 胡牌：默认只能自摸或抢补杠胡（点炮/一炮多响可配）；胡牌即终局';
+
+const MAHJONG_TDH_SCORING_SECTION =
+  '【计分】\n' +
+  '· 底分 × 牌型最大倍数（不叠加），再乘各项附加倍率\n' +
+  '· 牌型：鸡胡 1、碰碰胡/七对/混一色 2、清一色/豪华七对/混碰 4、\n' +
+  '  混幺九/小三元/小四喜/清碰/清七对 6、字一色/清幺九/大三元 8、大四喜/十三幺 10\n' +
+  '· 附加倍率：自摸/杠上开花/抢杠胡/杠上炮/门清/断幺九/全带幺/海底 各 ×2（可配）\n' +
+  '· 抢杠胡由被抢者包三家（3 × 底分 × 总倍数）\n' +
+  '· 杠分：明杠点杠者付 3×底、补杠其余三家各 1×底、暗杠其余三家各 2×底（可配）\n' +
+  '· 流局：牌墙剩余 ≤ 5 墩（10 张，可配）即黄庄；流局默认杠分照算（可配退还）';
+
+
 /** 通用基础段（血战口径）= 基本规则 + 血战到底 + 刮风下雨。 */
 export const MAHJONG_BASE_SUMMARY = [
   MAHJONG_BASIC_SECTION,
@@ -68,6 +87,12 @@ export const MAHJONG_TIMEOUT_SECTION =
   '【超时与托管】\n' +
   '· 换三张/定缺超时自动选；响应窗口超时=过；最后 4 张的处理按房间设置\n' +
   '· 超时、托管、机器人共用同一套自动决策';
+
+export const MAHJONG_TDH_RULE_SUMMARY = [
+  MAHJONG_TDH_BASIC_SECTION,
+  MAHJONG_TDH_SCORING_SECTION,
+  MAHJONG_TIMEOUT_SECTION,
+].join('\n\n');
 
 /** 静态缺省文案（血战到底，`variant` 缺省 = xzdd）。 */
 export const MAHJONG_RULE_SUMMARY = [
@@ -281,6 +306,24 @@ export function buildMahjongRuleSummary(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
 ): string {
+  if (variant === 'tdh') {
+    if (!rules?.tdh) return MAHJONG_TDH_RULE_SUMMARY;
+    const t = rules.tdh;
+    const lines = [
+      '【当前推倒胡设置】',
+      `· 吃牌：${t.allowChi ? '允许下家吃' : '不允许'}`,
+      `· 点炮胡：${t.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；一炮多响：${t.allowMultiWin ? '开启' : '关闭'}；抢杠：${t.allowRobKong ? '允许' : '关闭'}`,
+      `· 流局：牌墙剩余 ≤ ${t.drawWallLeft} 张时黄庄；流局${t.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
+      `· 杠分倍数：明杠 ${t.gangScores.melded} / 补杠 ${t.gangScores.added} / 暗杠 ${t.gangScores.concealed}`,
+      `· 牌型倍数：鸡胡 ${t.fanTable.jiHu} · 碰碰胡 ${t.fanTable.pengPengHu} · 七对 ${t.fanTable.qiDui} · 清一色 ${t.fanTable.qingYiSe} · 十三幺 ${t.fanTable.shiSanYao}`,
+      `· 附加倍率：自摸 ×${t.multipliers.selfDraw} · 杠上开花 ×${t.multipliers.winAfterKong} · 抢杠 ×${t.multipliers.robbingKong} · 门清 ×${t.multipliers.menQing}`,
+    ];
+    return [
+      MAHJONG_TDH_BASIC_SECTION,
+      lines.join('\n'),
+      MAHJONG_TIMEOUT_SECTION,
+    ].join('\n\n');
+  }
   const xlch = variant === 'xlch';
   if (!rules) return xlch ? MAHJONG_XLCH_RULE_SUMMARY : MAHJONG_RULE_SUMMARY;
   return [
@@ -311,7 +354,16 @@ export function buildMahjongRuleSummaryCompact(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
 ): string {
-  void variant;
+  if (variant === 'tdh') {
+    const t = rules?.tdh;
+    return [
+      '广东推倒胡',
+      '136 张',
+      t?.allowChi ? '可吃' : '不能吃',
+      t?.allowDiscardWin ? '可点炮' : '只自摸/抢杠',
+      '倍数表',
+    ].join(' · ');
+  }
   const view = rules ?? mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
   return [
     `封顶 ${view.fanCap} 番`,

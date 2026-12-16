@@ -42,13 +42,15 @@ export function parseMahjongVariant(value: unknown, path: string): MahjongVarian
 
 export type MahjongPhase = 'exchange' | 'lack' | 'play' | 'claim' | 'rob' | 'draw' | 'ended';
 
-export type MahjongMeldKind = 'peng' | 'gang' | 'angang';
+export type MahjongMeldKind = 'peng' | 'gang' | 'angang' | 'chi';
 
 export interface MahjongMeldView {
   kind: MahjongMeldKind;
   tiles: Tile[];
-  /** 碰/明杠的来源座位；暗杠/补杠为 undefined。 */
+  /** 碰/明杠/吃的来源座位；暗杠/补杠为 undefined。 */
   fromSeat?: number;
+  /** 吃牌中被吃的那张弃牌（用于弃牌隐藏归类；缺省时按 tiles[0]）。 */
+  claimedTile?: Tile;
 }
 
 export interface MahjongHuInfo {
@@ -65,6 +67,8 @@ export interface MahjongHuInfo {
 export interface MahjongClaimOption {
   claim: MahjongClaim;
   tile?: Tile;
+  /** 吃候选的两张手牌（`tile` 为被吃的弃牌）。 */
+  tiles?: Tile[];
   /** 胡候选时的当前番（展示/排序用）。 */
   fan?: number;
 }
@@ -118,7 +122,7 @@ export type MahjongScoreEvent =
       ref: number;
       fromSeat: number;
       toSeats: Array<{ seat: number; amount: number }>;
-      reason: 'robbed' | 'shootAfterGang' | 'notReady';
+      reason: 'robbed' | 'shootAfterGang' | 'notReady' | 'drawRefund';
     }
   | { kind: 'chajiao'; seq: number; fromSeat: number; toSeat: number; amount: number; fan: number }
   | {
@@ -200,7 +204,7 @@ export interface MahjongSettlementResult extends SettlementVector {
   chajiao: Array<{ from: number; to: number; amount: number }>;
   liuju: boolean;
   huazhuSeats: number[];
-  endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu';
+  endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
   writtenOff: Array<{ seat: number; amount: number; reason: string }>;
   /** 已胡者亮牌（终局手牌快照；仅 winnerSeats 中的座位）。 */
   revealedHands?: Array<{ seat: number; tiles: Tile[]; huTile: Tile }>;
@@ -253,7 +257,7 @@ export interface MahjongRecordEnvelope {
     writtenOff: Array<{ seat: number; amount: number; reason: string }>;
     liuju: boolean;
     huazhuSeats: number[];
-    endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu';
+    endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
   };
 }
 

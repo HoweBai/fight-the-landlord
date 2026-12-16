@@ -10,12 +10,34 @@
  * 它由房间/匹配维度决定，规则只描述计分。
  */
 
-export const MAHJONG_VARIANTS = ['xzdd', 'xlch'] as const;
+export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'tdh'] as const;
 
 export type MahjongVariant = (typeof MAHJONG_VARIANTS)[number];
 
 /** 缺省变体（旧会话/旧客户端/滚动部署回落）。 */
 export const DEFAULT_MAHJONG_VARIANT: MahjongVariant = 'xzdd';
+
+/** 变体中文名（单一真源；大厅/错误文案/记录展示共用）。 */
+export const MAHJONG_VARIANT_LABELS: Readonly<Record<MahjongVariant, string>> = Object.freeze({
+  xzdd: '血战到底',
+  xlch: '血流成河',
+  tdh: '广东推倒胡',
+});
+
+/** 变体开关关闭时的统一文案。 */
+export function mahjongVariantUnavailableMessage(variant: MahjongVariant): string {
+  return `${MAHJONG_VARIANT_LABELS[variant]}暂未开放`;
+}
+
+/** 变体开闸 fatal 指标 reason（rooms.start 的 PdkStartFailureReason 子集）。 */
+export function mahjongVariantOffReason(variant: MahjongVariant): `${MahjongVariant}_off` {
+  return `${variant}_off`;
+}
+
+/** 是否默认变体（5 段键 / meta 可省略 variant 的旧形态）。 */
+export function isDefaultMahjongVariant(variant: MahjongVariant | undefined): boolean {
+  return (variant ?? DEFAULT_MAHJONG_VARIANT) === DEFAULT_MAHJONG_VARIANT;
+}
 
 /** 非抛谓词：`value` 是合法变体 id 时返回 true（`undefined`/`null` 都返回 false）。 */
 export function isMahjongVariant(value: unknown): value is MahjongVariant {

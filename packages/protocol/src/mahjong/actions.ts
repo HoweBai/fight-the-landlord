@@ -6,7 +6,7 @@
  */
 import type { MahjongSuit, Tile } from './tile';
 
-export type MahjongClaim = 'hu' | 'gang' | 'peng' | 'pass';
+export type MahjongClaim = 'hu' | 'gang' | 'peng' | 'chi' | 'pass';
 
 export type MahjongAction =
   | { type: 'exchange'; tiles: Tile[] }
@@ -15,7 +15,7 @@ export type MahjongAction =
   | { type: 'concealedGang'; tile: Tile }
   | { type: 'addedGang'; tile: Tile }
   | { type: 'selfDrawHu' }
-  | { type: 'claim'; claim: MahjongClaim };
+  | { type: 'claim'; claim: MahjongClaim; tiles?: Tile[] };
 
 /** 规则动作 + 服务端内部摸牌记录（只进记录/回放，不出站为动作）。 */
 export type MahjongActionRecord =

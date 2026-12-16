@@ -9,6 +9,7 @@ import type {
   MahjongScoringPolicy,
   MahjongSelfDrawMode,
 } from './rules';
+import type { TdhRulesConfig } from './tdh-rules';
 
 export interface MahjongRulesClientView {
   scoringPolicy: MahjongScoringPolicy;
@@ -28,6 +29,8 @@ export interface MahjongRulesClientView {
   gangTransfer: MahjongGangTransfer;
   huazhuMode: MahjongHuazhuMode;
   chajiaoEnabled: boolean;
+  /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 时存在，避免旧变体视图键集变化）。 */
+  tdh?: TdhRulesConfig;
 }
 
 export const MAHJONG_RULES_CLIENT_KEYS = [
@@ -57,5 +60,15 @@ export function mahjongRulesClientView(rules: MahjongRulesConfig): MahjongRulesC
     gangTransfer: rules.gangTransfer,
     huazhuMode: rules.huazhuMode,
     chajiaoEnabled: rules.chajiaoEnabled,
+    ...(rules.tdh
+      ? {
+          tdh: {
+            ...rules.tdh,
+            gangScores: { ...rules.tdh.gangScores },
+            multipliers: { ...rules.tdh.multipliers },
+            fanTable: { ...rules.tdh.fanTable },
+          },
+        }
+      : {}),
   };
 }

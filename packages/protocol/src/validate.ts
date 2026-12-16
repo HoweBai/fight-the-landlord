@@ -25,7 +25,7 @@ import type { DdzSettlementResult } from './views';
 import type { PdkPlayerView, PdkSettlementResult } from './pdk/types';
 import type { MahjongAction } from './mahjong/actions';
 import type { MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
-import { isTile, type Tile } from './mahjong/tile';
+import { isSichuanTile, isTile, type Tile } from './mahjong/tile';
 // 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
 import { isMahjongVariant } from './mahjong/variant';
 import { pdkRecentActionsWindow } from './pdk/window';
@@ -472,13 +472,17 @@ function assertPdkPlayerView(v: unknown, path: string): asserts v is PdkPlayerVi
   }
 }
 
-function assertTile(v: unknown, path: string): asserts v is Tile {
-  if (!isTile(v)) throw new ProtocolError(`${path} must be a mahjong tile {s:0|1|2,r:1..9}`);
+function assertTile(v: unknown, path: string, allowHonors = false): asserts v is Tile {
+  if (!(allowHonors ? isTile(v) : isSichuanTile(v))) {
+    throw new ProtocolError(
+      `${path} must be a mahjong tile ${allowHonors ? '{s:0..4,r:1..9|4|3}' : '{s:0|1|2,r:1..9}'}`,
+    );
+  }
 }
 
-function assertTileArray(v: unknown, path: string): asserts v is Tile[] {
+function assertTileArray(v: unknown, path: string, allowHonors = false): asserts v is Tile[] {
   if (!Array.isArray(v)) throw new ProtocolError(`${path} must be a Tile array`);
-  v.forEach((t, i) => assertTile(t, `${path}[${i}]`));
+  v.forEach((t, i) => assertTile(t, `${path}[${i}]`, allowHonors));
 }
 
 function assertClientMahjongAction(v: unknown, path: string): asserts v is MahjongAction {
@@ -501,13 +505,25 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
     case 'discard':
     case 'concealedGang':
     case 'addedGang':
-      assertTile(v.tile, `${path}.tile`);
+      assertTile(v.tile, `${path}.tile`, true);
       break;
     case 'selfDrawHu':
       break;
     case 'claim':
-      if (v.claim !== 'hu' && v.claim !== 'gang' && v.claim !== 'peng' && v.claim !== 'pass') {
-        throw new ProtocolError(`${path}.claim must be hu|gang|peng|pass`);
+      if (v.claim !== 'hu' && v.claim !== 'gang' && v.claim !== 'peng' && v.claim !== 'chi' && v.claim !== 'pass') {
+        throw new ProtocolError(`${path}.claim must be hu|gang|peng|chi|pass`);
+      }
+      if (v.claim === 'chi') {
+        assertTileArray(v.tiles, `${path}.tiles`, true);
+        if ((v.tiles as Tile[]).length !== 2) {
+          throw new ProtocolError(`${path}.tiles must have exactly 2 tiles for chi`);
+        }
+        const [a, b] = v.tiles as Tile[];
+        if (a!.s > 2 || b!.s > 2 || a!.s !== b!.s) {
+          throw new ProtocolError(`${path}.tiles must be two suited tiles of the same suit for chi`);
+        }
+      } else if (v.tiles !== undefined) {
+        throw new ProtocolError(`${path}.tiles is only allowed for claim chi`);
       }
       break;
     default:
@@ -520,15 +536,16 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
+  const allowHonors = v.variant === 'tdh';
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   assertNum(v.seat, `${path}.seat`);
   assertNum(v.baseScore, `${path}.baseScore`);
   const phases = ['exchange', 'lack', 'play', 'claim', 'rob', 'draw', 'ended'];
   if (!phases.includes(v.state as string)) throw new ProtocolError(`${path}.state is invalid`);
-  assertTileArray(v.hand, `${path}.hand`);
+  assertTileArray(v.hand, `${path}.hand`, allowHonors);
   // 血流：刚摸到的牌（仅本人；投影由 game-service 负责，这里只校验形状）。
-  if (v.lastDrawTile !== undefined) assertTile(v.lastDrawTile, `${path}.lastDrawTile`);
+  if (v.lastDrawTile !== undefined) assertTile(v.lastDrawTile, `${path}.lastDrawTile`, allowHonors);
   // v21 换三张结果：仅 lack 阶段、仅本人 myPick；方向三值枚举（拒绝 random）、3 张同花色。
   if (v.exchangeResult !== undefined) {
     if (v.state !== 'lack') {
@@ -601,7 +618,7 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (!Array.isArray(v.discards) || v.discards.length !== 4) {
     throw new ProtocolError(`${path}.discards must have length 4`);
   }
-  v.discards.forEach((d, i) => assertTileArray(d, `${path}.discards[${i}]`));
+  v.discards.forEach((d, i) => assertTileArray(d, `${path}.discards[${i}]`, allowHonors));
   if (!Array.isArray(v.isOut) || v.isOut.length !== 4) {
     throw new ProtocolError(`${path}.isOut must have length 4`);
   }
@@ -618,6 +635,7 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
+  const allowHonors = v.variant === 'tdh';
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);
@@ -639,7 +657,12 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   if (!Array.isArray(v.chajiao)) throw new ProtocolError(`${path}.chajiao must be an array`);
   if (typeof v.liuju !== 'boolean') throw new ProtocolError(`${path}.liuju must be boolean`);
   if (!Array.isArray(v.huazhuSeats)) throw new ProtocolError(`${path}.huazhuSeats must be an array`);
-  if (v.endReason !== 'threeWinners' && v.endReason !== 'wallEmpty' && v.endReason !== 'wallEmptyWithHu') {
+  if (
+    v.endReason !== 'threeWinners' &&
+    v.endReason !== 'wallEmpty' &&
+    v.endReason !== 'wallEmptyWithHu' &&
+    v.endReason !== 'win'
+  ) {
     throw new ProtocolError(`${path}.endReason is invalid`);
   }
   if (!Array.isArray(v.writtenOff)) throw new ProtocolError(`${path}.writtenOff must be an array`);
@@ -648,7 +671,7 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     v.revealedHands.forEach((h, i) => {
       if (!isObj(h)) throw new ProtocolError(`${path}.revealedHands[${i}] must be an object`);
       assertNum(h.seat, `${path}.revealedHands[${i}].seat`);
-      assertTileArray(h.tiles, `${path}.revealedHands[${i}].tiles`);
+      assertTileArray(h.tiles, `${path}.revealedHands[${i}].tiles`, allowHonors);
       if (!isObj(h.huTile)) throw new ProtocolError(`${path}.revealedHands[${i}].huTile must be a Tile`);
     });
   }
@@ -943,10 +966,11 @@ export function validateOutbound(msg: unknown): ServerMessage {
         if (
           p.endReason !== 'threeWinners' &&
           p.endReason !== 'wallEmpty' &&
-          p.endReason !== 'wallEmptyWithHu'
+          p.endReason !== 'wallEmptyWithHu' &&
+          p.endReason !== 'win'
         ) {
           throw new ProtocolError(
-            "$.payload.endReason must be 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu'",
+            "$.payload.endReason must be 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win'",
           );
         }
         if (!Array.isArray(p.huazhuSeats)) {

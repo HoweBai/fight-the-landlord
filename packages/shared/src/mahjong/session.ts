@@ -51,7 +51,7 @@ export interface MahjongPendingClaims {
   discard: Tile;
   fromSeat: number;
   candidates: number[];
-  responses: Array<{ seat: number; claim: 'hu' | 'gang' | 'peng' | 'pass' }>;
+  responses: Array<{ seat: number; claim: 'hu' | 'gang' | 'peng' | 'chi' | 'pass'; tiles?: Tile[] }>;
   /** 胡候选的当前番（过水加番判定/展示）。 */
   fanBySeat?: Record<number, number>;
   /** 抢杠窗口：待应用的补杠。 */
@@ -94,7 +94,7 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   windowSeq: number;
   /** 荒庄标记 / 结束原因（2026-10-30 起三值：墙空但已有人胡 ⇒ `wallEmptyWithHu`，不算荒庄）。 */
   liuju?: boolean;
-  endReason?: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu';
+  endReason?: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
 }
 
 /** T2 用：动作日志的基础形状（不含旧 ddz 的 play/pass 语义）。 */
@@ -215,7 +215,15 @@ export function isMahjongFinished(session: MahjongSession): boolean {
 
 export function finishMahjong(session: MahjongSession, now: number): MahjongSession {
   const winnerSeats = session.players.filter((p) => isHued(p)).map((p) => p.seat);
-  const endReason = session.endReason ?? (winnerSeats.length >= 3 ? 'threeWinners' : 'wallEmpty');
+  const endReason =
+    session.endReason ??
+    (variantOf(session) === 'tdh'
+      ? winnerSeats.length > 0
+        ? 'win'
+        : 'wallEmpty'
+      : winnerSeats.length >= 3
+        ? 'threeWinners'
+        : 'wallEmpty');
   return {
     ...session,
     state: 'ended',

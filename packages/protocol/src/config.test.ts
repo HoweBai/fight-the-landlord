@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('完整键清单恰 126 键（斗地主 2 人开关 + 两变体平行）；客户端子集不变', () => {
+  it('完整键清单恰 137 键（斗地主 2 人开关 + 三变体平行）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -139,6 +139,17 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.xlch.sbrGoldEnabled',
       'game.mahjong.xlch.rules',
       'game.levels.mahjong.xlch',
+      'game.mahjong.tdh.enabled',
+      'game.mahjong.tdh.freeRoomEnabled',
+      'game.mahjong.tdh.goldRoomEnabled',
+      'game.mahjong.tdh.friendRoomEnabled',
+      'game.mahjong.tdh.freeBotFillEnabled',
+      'game.mahjong.tdh.goldBotFillEnabled',
+      'game.mahjong.tdh.entryMultiplier',
+      'game.mahjong.tdh.rakePercent',
+      'game.mahjong.tdh.sbrGoldEnabled',
+      'game.mahjong.tdh.rules',
+      'game.levels.mahjong.tdh',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -826,9 +837,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将两变体完整平行配置（2026-12-05）+ 斗地主 2 人开关：键面 126 与解析', () => {
-  it('CONFIG_KEYS 恰 126，麻将新 22 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(126);
+describe('麻将三变体完整平行配置（2026-12-17 增 tdh）+ 斗地主 2 人开关：键面 137 与解析', () => {
+  it('CONFIG_KEYS 恰 137，麻将新 33 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(137);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.freeRoomEnabled',

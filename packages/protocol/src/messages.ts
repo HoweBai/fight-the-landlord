@@ -94,7 +94,7 @@ export type ServerMessage =
       payload:
         | { winner: 'landlord' | 'farmer' }
         | { gameType: 'paodekuai'; winnerSeats: number[] }
-        | { gameType: 'mahjong'; winnerSeats: number[]; endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu'; huazhuSeats: number[]; variant?: MahjongVariant };
+        | { gameType: 'mahjong'; winnerSeats: number[]; endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win'; huazhuSeats: number[]; variant?: MahjongVariant };
     }
   | { type: 'game.settlement'; version: number; payload: SettlementResult }
   /**

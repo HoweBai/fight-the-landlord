@@ -564,7 +564,7 @@ export const useGameStore = defineStore('game', {
       | {
           gameType: 'mahjong';
           winnerSeats: number[];
-          endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu';
+          endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
           huazhuSeats: number[];
         }
       | null,

@@ -5,8 +5,9 @@
  * shared 只 re-export 这里的 parser/defaults。
  */
 import { ProtocolError } from '../validate';
+import { DEFAULT_TDH_RULES, parseTdhRules, type TdhRulesConfig } from './tdh-rules';
 
-export type MahjongPreset = 'chengdu' | 'sbr';
+export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu';
 export type MahjongScoringPolicy = 'named' | 'additive';
 export type MahjongSelfDrawMode = 'addBase' | 'addFan' | 'addPoint' | 'none';
 export type MahjongExchangeDirection = 'random' | 'clockwise' | 'counterclockwise' | 'opposite';
@@ -60,6 +61,8 @@ export interface MahjongRulesConfig {
   claimWindowMs: number;
   exchangeWindowMs: number;
   lackWindowMs: number;
+  /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 出现；其它预设拒绝该键）。 */
+  tdh?: TdhRulesConfig;
 }
 
 export type MahjongRulesPublic = MahjongRulesConfig;
@@ -206,6 +209,24 @@ export const DEFAULT_SBR_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
   lackWindowMs: 15000,
 });
 
+const TDH_TOP_KEYS = new Set<string>(['preset', 'rulesVersion', 'claimWindowMs', 'tdh']);
+
+/**
+ * 广东推倒胡完整预设对象（填满旧字段默认，保证客户端守卫/类型形状一致）。
+ * 真正判分只用 `tdh`；任何四川字段对 `tuidaohu` 无意义。
+ */
+export const DEFAULT_TUIDAOHU_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'tuidaohu',
+  rulesVersion: 1,
+  fanTable: Object.freeze({}) as Record<string, number>,
+  additiveFanTable: Object.freeze({}) as Record<string, number>,
+  optionalFans: Object.freeze({ ...zeroOptionalFans }) as MahjongOptionalFans,
+  exchangeThreeEnabled: false,
+  claimWindowMs: 5000,
+  tdh: DEFAULT_TDH_RULES,
+});
+
 const TOP_KEYS = new Set<string>([
   'preset',
   'rulesVersion',
@@ -277,10 +298,33 @@ function fanTableOf(key: string, v: unknown, allowed: readonly string[]): Record
  * 合并 preset 默认值并严格校验；未知键/越界 ⇒ `ProtocolError`。
  * `undefined`/`null` ⇒ chengdu 默认副本（旧配置缺段）。
  */
+/**
+ * 合并 preset 默认值并严格校验；未知键/越界 ⇒ `ProtocolError`。
+ * `undefined`/`null` ⇒ chengdu 默认副本（旧配置缺段）。
+ */
 export function parseMahjongRules(input: unknown): MahjongRulesConfig {
   if (input === undefined || input === null) return clone(DEFAULT_CHENGDU_RULES);
   if (!isObj(input)) throw new ProtocolError('mahjongRules must be an object');
-  const preset = input.preset === undefined ? 'chengdu' : oneOf('preset', input.preset, ['chengdu', 'sbr'] as const);
+  const preset =
+    input.preset === undefined
+      ? 'chengdu'
+      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu'] as const);
+  if (preset === 'tuidaohu') {
+    for (const key of Object.keys(input)) {
+      if (!TDH_TOP_KEYS.has(key)) {
+        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset tuidaohu`);
+      }
+    }
+    const out = clone(DEFAULT_TUIDAOHU_RULES) as MahjongRulesConfig;
+    if (input.rulesVersion !== undefined) {
+      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
+    }
+    if (input.claimWindowMs !== undefined) {
+      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
+    }
+    if (input.tdh !== undefined) out.tdh = parseTdhRules(input.tdh);
+    return out;
+  }
   const out = clone(
     preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES,
   ) as MahjongRulesConfig;
@@ -369,5 +413,11 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
 }
 
 export function mahjongRulesPreset(preset: MahjongPreset): MahjongRulesConfig {
-  return clone(preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES) as MahjongRulesConfig;
+  return clone(
+    preset === 'sbr'
+      ? DEFAULT_SBR_RULES
+      : preset === 'tuidaohu'
+        ? DEFAULT_TUIDAOHU_RULES
+        : DEFAULT_CHENGDU_RULES,
+  ) as MahjongRulesConfig;
 }
