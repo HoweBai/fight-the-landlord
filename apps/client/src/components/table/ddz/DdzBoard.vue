@@ -601,7 +601,7 @@ function onTrustee(on: boolean): void {
             <view class="table__two-timer">
               <TurnTimer v-bind="timerProps(twoSeat ?? 0)" />
             </view>
-            <text v-if="twoBidEcho" class="table__play-bid-echo table__two-bid-bubble anim-toast-in">{{
+            <text v-if="twoBidEcho" class="table__play-bid-echo table__two-bid-echo anim-toast-in">{{
               twoBidEcho
             }}</text>
           </view>
@@ -1314,7 +1314,7 @@ function onTrustee(on: boolean): void {
 .table--two .table__two-opp .table__two-timer :deep(.turn-timer__value) {
   font-size: $ftl-font-md;
 }
-.table__two-bid-bubble {
+.table__two-bid-echo {
   position: absolute;
   left: 100%;
   top: $ftl-space-4;
