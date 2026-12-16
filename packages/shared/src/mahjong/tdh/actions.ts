@@ -374,6 +374,7 @@ export function applyTdhAction(
     }
     case 'concealedGang': {
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
+      if (!s.lastDraw || s.lastDraw.seat !== seat) throw new ProtocolError('吃/碰后需先出牌，未摸牌不能杠');
       if (s.wall.length <= rules.drawWallLeft) throw new ProtocolError('牌墙不足，不能杠');
       if (player.hand.filter((t) => t.s === action.tile.s && t.r === action.tile.r).length < 4) {
         throw new ProtocolError('手牌不足四张，不能暗杠');
@@ -387,6 +388,7 @@ export function applyTdhAction(
     }
     case 'addedGang': {
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
+      if (!s.lastDraw || s.lastDraw.seat !== seat) throw new ProtocolError('吃/碰后需先出牌，未摸牌不能杠');
       if (s.wall.length <= rules.drawWallLeft) throw new ProtocolError('牌墙不足，不能杠');
       const meldIndex = player.melds.findIndex(
         (m) =>

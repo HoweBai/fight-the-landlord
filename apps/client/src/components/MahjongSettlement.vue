@@ -264,14 +264,8 @@ const rulesSummary = computed(() => {
   if (isXlch.value) parts.push('血流成河');
   if (isTdh.value) parts.push('广东推倒胡');
   parts.push(`底分 ${r.baseScore}`);
-  if (r.rulesPreset) {
-    parts.push(
-      r.rulesPreset === 'chengdu'
-        ? '成都预设'
-        : r.rulesPreset === 'tuidaohu'
-          ? '广东推倒胡'
-          : r.rulesPreset,
-    );
+  if (r.rulesPreset && r.rulesPreset !== 'tuidaohu') {
+    parts.push(r.rulesPreset === 'chengdu' ? '成都预设' : r.rulesPreset);
   }
   return parts.join(' · ');
 });

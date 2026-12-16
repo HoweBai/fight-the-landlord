@@ -176,7 +176,7 @@
 - `types.ts`：`MahjongMeldKind` 加 `'chi'`；`MahjongMeldView` 加可选 `claimedTile?: Tile`；`MahjongClaimOption` 加可选 `tiles?: Tile[]`（**chi 选项约定**：`tile` = 被吃的弃牌、`tiles` = 两张手牌；`fan` 省略）；`MahjongSettlementResult/RecordEnvelope.endReason` 联合加 `'win'`（同步 `messages.ts` 的 `game.finished` 类型、`shared/mahjong/session.ts` 的 `MahjongSession.endReason`、`packages/protocol/src/validate.ts` 两处校验、客户端 store 事件类型）；`MahjongScoreEvent` 的 `refund.reason` 加 `'drawRefund'`；`MahjongPlayerView.mahjongRules` 的 `tdh` 走 `mahjongRulesClientView` 条件字段（不另加顶层 `tdhRules` 字段）。
 - `client-view.ts`：`MahjongRulesClientView` 加可选 `tdh?: TdhRulesClientView`；`mahjongRulesClientView` 在 `rules.tdh` 存在时输出；`MAHJONG_RULES_CLIENT_KEYS` 保持既有键（tdh 为条件键，客户端守卫判可选）。
 - `rule-summary.ts`：新增 `MAHJONG_TDH_RULE_SUMMARY` 静态默认；`buildMahjongRuleSummary(rules, variant)` 对 `tdh` 输出广东推倒胡流程 + 动态倍数/杠分/开关摘要。
-- `packages/protocol/src/validate.ts`（注意：不是 `mahjong/validate.ts`）：`endReason` 增加 `'win'`（两处：settlement 校验与 `game.finished` 校验）；`game.finished`、结算、outbound view 的 variant 枚举自动通过 `isMahjongVariant`；`assertTile(v,path,allowHonors=false)`：默认仅四川牌（`isSichuanTile`），`tdh` 路径传 `allowHonors=true`（xzdd/xlch 的动作/视图/结算/`game.finished` 仍拒字牌，避免放宽旧变体校验）；`assertMahjongPlayerView`/`assertMahjongSettlement` 按 variant 传 `allowHonors`；`assertClientMahjongAction` 的 `claim` 白名单加 `chi` 并校验 `tiles`：`chi` 时必填 2 张、合法牌、与同窗口弃牌同花色可成顺子（客户端侧只做形状/边界；服务端按会话权威判定）。
+- `packages/protocol/src/validate.ts`（注意：不是 `mahjong/validate.ts`）：`endReason` 增加 `'win'`（两处：settlement 校验与 `game.finished` 校验）；`game.finished`、结算、outbound view 的 variant 枚举自动通过 `isMahjongVariant`；`assertTile(v,path,allowHonors=false)`：默认仅四川牌（`isSichuanTile`），`tdh` 路径传 `allowHonors=true`（xzdd/xlch 的动作/视图/结算/`game.finished` 仍拒字牌，避免放宽旧变体校验）；`assertMahjongPlayerView`/`assertMahjongSettlement` 按 variant 传 `allowHonors`；`assertClientMahjongAction` 的 `claim` 白名单加 `chi` 并校验 `tiles`：`chi` 时必填 2 张、合法牌、与同窗口弃牌同花色可成顺子（客户端侧只做形状/边界；服务端按会话权威判定）。**入站动作说明**：`game.play` 载荷不含 variant，动作层的 `discard/concealedGang/addedGang` 只能按 34 牌形状校验（`allowHonors=true`）；旧变体的字牌拦截由服务端会话校验（手牌/弃牌/听牌不可含字牌）与出站视图校验（按 `variant` 的 `allowHonors`）承担，不依赖消息层。
 - `config.ts`：`CONFIG_KEYS` 追加 tdh 11 键（`game.mahjong.tdh.*` + `game.levels.mahjong.tdh`）；布尔/倍率/抽水键集同步；`parseConfigValue` 路由 `game.mahjong.tdh.rules` 到 `parseMahjongRules`、`game.levels.mahjong.tdh` 到档位解析；`ClientGameConfig.variants` 加 `tdh?`。
 
 ### 4.2 纯规则（`packages/shared/src/mahjong/tdh/`）
@@ -347,3 +347,21 @@
 | 低-3 | 抢杠多响付款方式未定 | §3.2/§4.2 明确 `allowMultiWin=true` 时每个赢家各自向被抢者包三家收取；`false` 时取最近一个 |
 
 **结论**：所有阻断/高优先级项已处置或登记；修订后进入实现计划与计划对抗审查。
+
+### 9.2 代码审查记录（2026-12-17，独立 reviewer，范围 e31fb85..HEAD）
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Critical | 无 | — |
+| Important-1 | `parseMahjongRules` 对 `tuidaohu` 未执行 4 键白名单（与 spec §3.3 冲突） | 恢复严格 4 键白名单；新增 `parseMahjongRulesSnapshot` 供 game-service 读已解析快照；配置种子改存 `DEFAULT_TUIDAOHU_RULES_INPUT` 规范 4 键 JSON；补单测 |
+| Important-2 | 吃/碰后（无 `lastDraw`）仍可 `concealedGang`/`addedGang` 并白拿补牌/杠分 | `actions.ts` 两个杠分支要求 `lastDraw?.seat === seat`；`view.ts` 杠候选同样以 `lastDraw` 为闸；补 shared 回归 |
+| Important-3 | conformance slice-39 仍硬编码 126 键断言 | 改为 137 并同步注释/run.ts 文案 |
+| Important-4 | 缺 slice-40 与注册 | 新增 `slice-40-mahjong-tdh`（配置快照开启 tdh→匹配/开局视图断言→驱动整局→结算零和→配置还原）并注册 `run.ts`/package.json |
+| Minor-1 | `mahjongSbrGoldEnabled('tdh')` 未显式恒 false | 函数首行 `if (v === 'tdh') return false;` |
+| Minor-2 | 入站动作层对旧变体放宽字牌校验 | 记录为协议层权衡：会话/出站按 variant 严格拒绝，见 §4.1 说明 |
+| Minor-3 | 结算摘要重复「广东推倒胡」 | `rulesSummary` 跳过 `rulesPreset='tuidaohu'` 的重复 push |
+| Minor-4 | tdh 卡片 tagline 与 spec 不一致 | 改为「碰杠自摸，倍数封顶清晰」 |
+| Minor-5 | `rules.ts` 重复 JSDoc | 已删除重复块 |
+| Minor-6 | match/metrics 注释仍写仅 xlch | 留作注释整理（不影响行为） |
+
+**验证基线说明**：`packages/user-service` 全量中 `auth.controller.test.ts`/`auth.service.test.ts` 因本机 `bcrypt_lib.node` 原生绑定缺失失败（与本次改动无关，改动相关用例全绿）；`apps/client` 全量中 `test/app-endpoint.test.ts` 为既有环境性失败（未改动 `scripts/build-app.mjs`），其余 150 文件 2139 用例全绿。

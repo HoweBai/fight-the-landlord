@@ -18,7 +18,7 @@ import {
 import { AdminController } from '../../src/config/admin.controller';
 import { ClientConfigController } from '../../src/config/client-config.controller';
 import { PlatformConfigService } from '../../src/config/platform-config.service';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
 
 /**
  * T3 的测试夹具（**形态照** `test/platform-config.service.test.ts` —— 同一包的既有假库）。
@@ -298,7 +298,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.tdh.entryMultiplier', 10],
   ['game.mahjong.tdh.rakePercent', 0],
   ['game.mahjong.tdh.sbrGoldEnabled', false],
-  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES],
+  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
   ['game.levels.mahjong.tdh', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },

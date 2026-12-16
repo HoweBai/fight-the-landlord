@@ -152,7 +152,7 @@ Files: `tools/conformance/src/lib/mahjong-driver.ts`、`tools/conformance/src/sl
 `tools/conformance/src/run.ts`、`tools/conformance/src/slices/slice-36-mahjong.ts`、`slice-38/39`（键集/变体集合最小同步）、
 `docs/client-protocol.md` 等。
 Steps:
-1. 更新 driver：`variant` 类型 `MahjongVariant`、非 xzdd 发键、重连 join 对非默认 variant 带键；新增 slice-40（好友房/配置/记录/关闸；本地编译 + 纯函数/driver 单测，真栈如无 Docker 记录未跑）。
+1. 更新 driver：`variant` 类型 `MahjongVariant`、非 xzdd 发键、重连 join 对非默认 variant 带键；新增 `slice-40-mahjong-tdh`（配置快照开 tdh → 4 人匹配/开局视图断言 → 驱动整局 → 结算零和 → 配置还原）并注册 `run.ts`/package.json；本地编译 + driver 单测通过，真栈因本机无 Docker 未跑。
 2. 同步现有 slice 的 137 键与三变体断言：`slice-38` 的 22 键快照清单改为显式键集/33 键；`slice-39-mahjong-parallel-config.ts:702,780,872` 的 126/22/down=116 算术与迁移回放夹具（新迁移后须重算，不撞 1799200000000 迁移）与 `tools/conformance/test` 循环；更新 `docs/client-protocol.md` 的变体/chi/endReason 说明。
 3. 全量验证：`npm -C packages/protocol test && npm -C packages/shared test && npm -C packages/game-service test && npm -C packages/room-service test && npm -C packages/config-service test && npm -C packages/user-service test && npm -C apps/client test`、各包 lint、`node scripts/verify-admin-static.mjs`、`node scripts/admin-mahjong-rules-form-probe.mjs`、`node scripts/admin-config-tabs-probe.mjs`、`npm -C tools/conformance test`（及 typecheck/build 可用命令）；记录 user-service baseline 两个 bcrypt 原生加载失败为环境既有。
 4. 代码审查（独立 reviewer）→ 修复 Critical/Important → 补测 → 复跑；回填 spec §9 审查记录与交付报告。
@@ -172,3 +172,9 @@ Steps:
 | 高-4 | verify/admin 精确断言行漏项（:376/:396/:632-643/:946-954/:1168/:1260；client-config :285/:290；mahjong-keys 旧测试） | T5/T7 逐条列出并同步 |
 | 高-5 | T2 缺 `responses.tiles` 类型与多项负例测试 | T2 真值表补齐伪造 chi tiles/关点炮/关多响/关抢杠/禁杠/退杠一次/庄家首摸等 |
 | 低 | 迁移号不撞、stub 兼容、settle/ws.gateway/records/rest/table 零改动确认点 | 已核并写入 T4/T6/T7 留痕要求 |
+
+### 代码审查后修订（2026-12-17）
+
+- Important 全部修复：严格 `tuidaohu` 4 键解析 + `parseMahjongRulesSnapshot` + 规范种子；吃/碰后禁杠（actions/view）；slice-39 137；新增并注册 slice-40。
+- Minor：`mahjongSbrGoldEnabled('tdh')` 恒 false；结算摘要去重；tagline 对齐 spec；重复注释清理；入站动作字牌校验权衡写入 spec §4.1。
+- 验证结果见交付报告；user-service bcrypt / client app-endpoint 两项为环境既有失败。

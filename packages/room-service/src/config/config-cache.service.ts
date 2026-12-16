@@ -523,6 +523,7 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 缺失/非 true ⇒ false（fail-closed：说不清就不放行）。
    */
   mahjongSbrGoldEnabled(v: MahjongVariant): boolean {
+    if (v === 'tdh') return false; // 推倒胡无 SBR 预设：键存在也不生效
     return this.snapshot?.[`game.mahjong.${v}.sbrGoldEnabled` as ConfigKey]?.value === true;
   }
 

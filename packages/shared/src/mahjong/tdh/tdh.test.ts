@@ -343,6 +343,7 @@ describe('tdh 动作/结算/分派', () => {
     rob.players[0]!.hand = [t(0, 1), t(0, 2), t(0, 3), t(0, 6), t(0, 7), t(0, 8), t(1, 1), t(1, 1), t(1, 1), t(2, 2), t(2, 3), t(2, 4), t(0, 5)];
     rob.players[2]!.hand = [t(0, 9), t(1, 9), t(1, 8), t(1, 7), t(2, 9), t(2, 8), t(2, 7), t(3, 1), t(3, 1), t(3, 1), t(4, 1), t(4, 1), t(4, 1)];
     rob.players[3]!.hand = [...rob.players[2]!.hand];
+    rob.lastDraw = { seat: 1, tile: t(0, 5), fromKong: false };
     const opened = applyMahjongAction(rob, 1, { type: 'addedGang', tile: t(0, 5) }, () => 0);
     expect(opened.state).toBe('claim');
     expect(opened.pendingClaims?.kind).toBe('rob');
@@ -369,6 +370,7 @@ describe('tdh 动作/结算/分派', () => {
     noRob.players[1]!.melds = [{ kind: 'peng', tiles: [t(0, 5), t(0, 5), t(0, 5)], fromSeat: 0 }];
     noRob.players[1]!.hand = [t(0, 5), t(0, 6), t(0, 7), t(0, 8), t(0, 9), t(1, 1), t(1, 1), t(1, 1), t(2, 2), t(2, 2), t(2, 3)];
     noRob.players[0]!.hand = [...rob.players[0]!.hand];
+    noRob.lastDraw = { seat: 1, tile: t(0, 5), fromKong: false };
     const applied = applyMahjongAction(noRob, 1, { type: 'addedGang', tile: t(0, 5) }, () => 0);
     expect(applied.state).toBe('play');
     expect(applied.players[1]!.melds[0]?.kind).toBe('gang');
@@ -395,8 +397,9 @@ describe('tdh 动作/结算/分派', () => {
     ]);
     expect(chi.players[1]!.hand).toHaveLength(11);
     expect(chi.actionLog).toBeDefined();
-    // 吃后无摸牌：autoAction 能直接弃牌（不软锁）
+    // 吃后无摸牌：autoAction 能直接弃牌（不软锁）；无 lastDraw 不能杠
     expect(autoAction(chi, 1).type).toBe('discard');
+    expect(() => applyMahjongAction(chi, 1, { type: 'concealedGang', tile: E }, () => 0)).toThrow(/未摸牌不能杠|吃\/碰/);
   });
 
   it('吃/碰/胡优先级与多响：allowMultiWin=false 只取最近座位；true 全取各自支付', () => {

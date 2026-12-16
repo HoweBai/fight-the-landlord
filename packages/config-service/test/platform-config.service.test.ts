@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES, ProtocolError } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
 import {
   CONFIG_CHANGED_CHANNEL,
   PlatformConfigService,
@@ -386,7 +386,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.tdh.entryMultiplier', 10],
   ['game.mahjong.tdh.rakePercent', 0],
   ['game.mahjong.tdh.sbrGoldEnabled', false],
-  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES],
+  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
   ['game.levels.mahjong.tdh', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },

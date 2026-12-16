@@ -118,7 +118,7 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'tdh',
     name: '广东推倒胡',
-    tagline: '碰杠自摸，倍数表清晰',
+    tagline: '碰杠自摸，倍数封顶清晰',
     icon: undefined,
     description: MAHJONG_TDH_RULE_SUMMARY,
   },

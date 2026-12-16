@@ -4,7 +4,9 @@ import {
   DEFAULT_CHENGDU_RULES,
   DEFAULT_SBR_RULES,
   DEFAULT_TUIDAOHU_RULES,
+  DEFAULT_TUIDAOHU_RULES_INPUT,
   mahjongRulesPreset,
+  parseMahjongRulesSnapshot,
   parseMahjongRules,
 } from './rules';
 import { DEFAULT_TDH_RULES, parseTdhRules, tdhRulesOf } from './tdh-rules';
@@ -83,6 +85,8 @@ describe('广东推倒胡规则 preset（tuidaohu）', () => {
     expect(() => parseMahjongRules({ preset: 'chengdu', tdh: {} })).toThrow(ProtocolError);
     expect(() => parseMahjongRules({ preset: 'sbr', tdh: {} })).toThrow(ProtocolError);
     expect(() => tdhRulesOf(DEFAULT_CHENGDU_RULES)).toThrow(ProtocolError);
-    expect(parseMahjongRules(DEFAULT_TUIDAOHU_RULES)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
+    expect(parseMahjongRules(DEFAULT_TUIDAOHU_RULES_INPUT)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
+    expect(parseMahjongRulesSnapshot(DEFAULT_TUIDAOHU_RULES)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
+    expect(() => parseMahjongRules(DEFAULT_TUIDAOHU_RULES)).toThrow(ProtocolError);
   });
 });

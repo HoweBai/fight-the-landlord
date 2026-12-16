@@ -15,7 +15,7 @@ import {
   createMahjongSession,
   finishMahjong,
   isMahjongFinished,
-  parseMahjongRules,
+  parseMahjongRulesSnapshot,
   settleMahjong,
   timeoutMahjong,
   turnDurationFor,
@@ -57,7 +57,7 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
     if (input.playerCount !== 4) {
       throw new Error(`mahjong requires playerCount 4, got ${String(input.playerCount)}`);
     }
-    const rules = parseMahjongRules(input.rules);
+    const rules = parseMahjongRulesSnapshot(input.rules);
     const ordered = [...input.players].sort((a, b) => a.seat - b.seat);
     const session = createMahjongSession({
       roomCode: input.roomCode,

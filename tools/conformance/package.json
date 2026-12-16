@@ -28,7 +28,8 @@
     "conformance:slice-07.4-pipeline": "node dist/run.js slice-07.4-pipeline",
     "conformance:slice-36-mahjong": "node dist/run.js slice-36-mahjong",
     "conformance:slice-38-mahjong-xlch": "node dist/run.js slice-38-mahjong-xlch",
-    "conformance:slice-39-mahjong-parallel-config": "node dist/run.js slice-39-mahjong-parallel-config"
+    "conformance:slice-39-mahjong-parallel-config": "node dist/run.js slice-39-mahjong-parallel-config",
+    "conformance:slice-40-mahjong-tdh": "node dist/run.js slice-40-mahjong-tdh"
   },
   "dependencies": {
     "@fight-the-landlord/protocol": "workspace:*",

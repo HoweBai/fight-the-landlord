@@ -91,7 +91,7 @@ function claimsForMeTdh(session: MahjongSession, seat: number): MahjongClaimOpti
       const hu = tdhCheckHu(session, seat, last, true);
       if (hu.ok) out.push({ claim: 'hu', tile: { ...last }, fan: hu.score!.fan });
     }
-    if (session.wall.length > rules.drawWallLeft) {
+    if (session.lastDraw?.seat === seat && session.wall.length > rules.drawWallLeft) {
       const counts = countTiles(player.hand, 34);
       for (let type = 0; type < counts.length; type += 1) {
         if (counts[type] === 4) out.push({ claim: 'gang', tile: tileFromType(type) });

@@ -1,5 +1,5 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
-import { DEFAULT_TUIDAOHU_RULES } from '@fight-the-landlord/protocol';
+import { DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
 
 import { MAHJONG_DEFAULT_LEVELS } from './1798100000000-MahjongConfigSeed';
 
@@ -45,7 +45,7 @@ export class MahjongTdhConfig1799200000000 implements MigrationInterface {
       ['game.mahjong.tdh.entryMultiplier', 10],
       ['game.mahjong.tdh.rakePercent', 0],
       ['game.mahjong.tdh.sbrGoldEnabled', false],
-      ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES],
+      ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
       ['game.levels.mahjong.tdh', MAHJONG_DEFAULT_LEVELS],
     ];
     const placeholders = entries.map(() => '(?, ?, ?, NOW(3), ?)').join(', ');
