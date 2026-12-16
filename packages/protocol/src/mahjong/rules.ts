@@ -209,8 +209,6 @@ export const DEFAULT_SBR_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
   lackWindowMs: 15000,
 });
 
-const TDH_TOP_KEYS = new Set<string>(['preset', 'rulesVersion', 'claimWindowMs', 'tdh']);
-
 /**
  * 广东推倒胡完整预设对象（填满旧字段默认，保证客户端守卫/类型形状一致）。
  * 真正判分只用 `tdh`；任何四川字段对 `tuidaohu` 无意义。
@@ -309,29 +307,21 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
     input.preset === undefined
       ? 'chengdu'
       : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu'] as const);
-  if (preset === 'tuidaohu') {
-    for (const key of Object.keys(input)) {
-      if (!TDH_TOP_KEYS.has(key)) {
-        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset tuidaohu`);
-      }
-    }
-    const out = clone(DEFAULT_TUIDAOHU_RULES) as MahjongRulesConfig;
-    if (input.rulesVersion !== undefined) {
-      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
-    }
-    if (input.claimWindowMs !== undefined) {
-      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
-    }
-    if (input.tdh !== undefined) out.tdh = parseTdhRules(input.tdh);
-    return out;
-  }
   const out = clone(
-    preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES,
+    preset === 'sbr'
+      ? DEFAULT_SBR_RULES
+      : preset === 'tuidaohu'
+        ? DEFAULT_TUIDAOHU_RULES
+        : DEFAULT_CHENGDU_RULES,
   ) as MahjongRulesConfig;
   out.preset = preset;
 
   for (const key of Object.keys(input)) {
     if (key === 'preset') continue;
+    if (key === 'tdh') {
+      if (preset !== 'tuidaohu') throw new ProtocolError(`mahjongRules contains unknown key "tdh"`);
+      continue;
+    }
     if (!TOP_KEYS.has(key)) throw new ProtocolError(`mahjongRules contains unknown key "${key}"`);
   }
   for (const key of BOOLEAN_KEYS) {
@@ -408,6 +398,9 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
   for (const key of ['claimWindowMs', 'exchangeWindowMs', 'lackWindowMs'] as const) {
     const v = input[key];
     if (v !== undefined) out[key] = intIn(`mahjongRules.${key}`, v, 1000, 60_000);
+  }
+  if (preset === 'tuidaohu') {
+    out.tdh = input.tdh === undefined ? clone(DEFAULT_TUIDAOHU_RULES).tdh : parseTdhRules(input.tdh);
   }
   return out;
 }

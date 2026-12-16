@@ -64,7 +64,8 @@ describe('广东推倒胡规则 preset（tuidaohu）', () => {
       { tdh: { fanTable: { nope: 1 } } },
       { tdh: { fanTable: { jiHu: 65 } } },
       { claimWindowMs: 999 },
-      { fanCap: 6 },
+      { scoringPolicy: 'bogus' },
+      { unknownKey: 1 },
       { tdh: 'x' },
     ]) {
       expect(() => parseMahjongRules({ preset: 'tuidaohu', ...bad }), JSON.stringify(bad)).toThrow(
@@ -82,5 +83,6 @@ describe('广东推倒胡规则 preset（tuidaohu）', () => {
     expect(() => parseMahjongRules({ preset: 'chengdu', tdh: {} })).toThrow(ProtocolError);
     expect(() => parseMahjongRules({ preset: 'sbr', tdh: {} })).toThrow(ProtocolError);
     expect(() => tdhRulesOf(DEFAULT_CHENGDU_RULES)).toThrow(ProtocolError);
+    expect(parseMahjongRules(DEFAULT_TUIDAOHU_RULES)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
   });
 });
