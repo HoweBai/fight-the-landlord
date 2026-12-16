@@ -299,8 +299,15 @@ watch(settlementRevealed, (revealed) => {
   }
   moreOpen.value = false;
 });
-/** 2 人斗地主：结算面板「查看牌桌」按钮开关（3 人/跑得快/麻将不显示）。 */
-const isTwoPlayerDdz = computed(() => ddzView.value?.playerCount === 2);
+/** 2 人斗地主：结算面板「查看牌桌」按钮开关（按 settlement.playerCount 判定，3 人/跑得快/麻将不显示）。 */
+const isTwoPlayerDdz = computed(() => ddzSettlement.value?.playerCount === 2);
+/** settlement 变化（含直接替换）时复位查看牌桌状态。 */
+watch(
+  () => store.settlement,
+  () => {
+    settlementMinimized.value = false;
+  },
+);
 onUnmounted(() => {
   stopBgm();
   stopCues();
@@ -693,9 +700,8 @@ onMounted(() => {
 /** 2 人斗地主「查看牌桌」期间的返回结算浮动按钮（结算面板临时收起）。 */
 .table__settlement-restore {
   position: absolute;
-  left: 50%;
-  bottom: $ftl-space-6;
-  transform: translateX(-50%);
+  right: $ftl-space-6;
+  top: 76px;
   z-index: 5;
   min-width: 160px;
   min-height: $ftl-control-h-sm;

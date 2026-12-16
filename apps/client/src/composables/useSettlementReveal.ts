@@ -34,10 +34,8 @@ export function useSettlementReveal() {
     }
   };
 
-  const isTwoPlayerDdz = (): boolean => {
-    const v = store.view as { gameType?: string; playerCount?: number } | null;
-    return v?.gameType === 'doudizhu' && v?.playerCount === 2;
-  };
+  const isTwoPlayerDdz = (settlement: object): boolean =>
+    (settlement as { playerCount?: number }).playerCount === 2;
 
   const revealNow = (): void => {
     if (!store.settlement) return;
@@ -61,7 +59,7 @@ export function useSettlementReveal() {
       }
       receivedAt.value = t0;
       if (revealed.value) return;
-      const delay = getSettlementRevealDelayMs(isTwoPlayerDdz());
+      const delay = getSettlementRevealDelayMs(isTwoPlayerDdz(settlement));
       const remaining = Math.max(0, delay - (Date.now() - t0));
       clear();
       if (remaining <= 0) {

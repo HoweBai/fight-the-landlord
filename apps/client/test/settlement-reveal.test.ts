@@ -37,6 +37,7 @@ const FIXTURE: DdzSettlementResult = {
  * 这是**生产模块初值**，不会被 `__reset` 掩盖。
  */
 const INITIAL_DELAY_MS = getSettlementRevealDelayMs();
+const INITIAL_TWO_PLAYER_DELAY_MS = getSettlementRevealDelayMs(true);
 
 function settlement(): DdzSettlementResult {
   return { ...FIXTURE };
@@ -227,15 +228,15 @@ describe('useSettlementReveal', () => {
     expect(SETTLEMENT_REVEAL_TWO_PLAYER_DELAY_MS).toBe(3000);
   });
 
-  it('模块顶层观测到的生产初值 = 2000（防 let delayMs = 0 被 __reset 掩盖）', () => {
+  it('模块顶层观测到的生产初值 = 2000 / 3000（防 let delayMs = 0 被 __reset 掩盖）', () => {
     expect(INITIAL_DELAY_MS).toBe(2000);
+    expect(INITIAL_TWO_PLAYER_DELAY_MS).toBe(3000);
   });
 
   it('2 人斗地主生产默认 3000ms：2999ms 不揭示，3000ms 揭示', async () => {
     const store = useGameStore();
-    store.$patch({ view: { gameType: 'doudizhu', playerCount: 2 } as never });
     const { revealed } = mountComposable();
-    store.settlement = settlement();
+    store.settlement = { ...FIXTURE_TWO };
     await nextTick();
     expect(revealed.value).toBe(false);
 
@@ -302,6 +303,7 @@ describe('table.vue 结算延迟揭示', () => {
       expect(wrapper.find('.table__more-mask').exists()).toBe(true);
       expect(wrapper.find('.counter').exists()).toBe(true);
       expect(wrapper.find('.table__settlement').exists()).toBe(false);
+      expect(wrapper.find('.table__reveal-bar').exists(), '3 人无 2 人立即结算条').toBe(false);
 
       // 2000ms：面板、横条一起消失
       vi.advanceTimersByTime(1);
@@ -310,6 +312,7 @@ describe('table.vue 结算延迟揭示', () => {
       expect(wrapper.find('.table__more').exists(), '揭示时更多触发器卸载').toBe(false);
       expect(wrapper.find('.counter').exists(), '揭示时记牌器横条让位').toBe(false);
       expect(wrapper.find('.table__settlement').exists()).toBe(true);
+      expect(wrapper.find('.settlement__inspect').exists(), '3 人无查看牌桌按钮').toBe(false);
 
       // 复位后横条重新出现（gate 还在，settlementRevealed 没了）
       store.settlement = null;
@@ -605,6 +608,19 @@ describe('table.vue 2 人斗地主结算延迟与查看牌桌', () => {
     await nextTick();
     expect(wrapper.find('.table__settlement').exists()).toBe(true);
     expect(wrapper.find('.table__scrim').exists()).toBe(true);
+    expect(wrapper.find('.table__settlement-restore').exists()).toBe(false);
+  });
+
+  it('查看牌桌中 settlement 被直接替换 ⇒ 自动复位（回到结算页）', async () => {
+    const { wrapper, socket, store } = mountTable();
+    await pushTwoPlayerEnded(socket);
+    await wrapper.find('.settlement__inspect').trigger('click');
+    await nextTick();
+    expect(wrapper.find('.table__settlement-restore').exists()).toBe(true);
+
+    store.settlement = { ...FIXTURE_TWO };
+    await nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
     expect(wrapper.find('.table__settlement-restore').exists()).toBe(false);
   });
 });

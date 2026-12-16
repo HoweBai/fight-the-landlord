@@ -820,8 +820,23 @@ function onTrustee(on: boolean): void {
             />
             <text v-else class="table__ended">本局结束</text>
           </template>
-          <!-- 结算已到但 ended 视图缺失/迟到（fail-safe）：不给任何动作入口。 -->
-          <text v-else-if="settlementArrived" class="table__ended">本局结束</text>
+          <!-- 结算已到但 ended 视图缺失/迟到（fail-safe）：不给任何动作入口；2 人仍给「立即结算」。 -->
+          <template v-else-if="settlementArrived">
+            <view
+              v-if="isTwoPlayer && !settlementRevealed"
+              class="table__reveal-bar"
+            >
+              <text class="table__reveal-text">即将结算</text>
+              <button
+                type="button"
+                class="btn btn--primary table__skip-reveal"
+                @click="emit('skip-reveal')"
+              >
+                立即结算
+              </button>
+            </view>
+            <text v-else class="table__ended">本局结束</text>
+          </template>
           <!--
             出牌期轮到我：按钮行（**过牌 / 提示 / 出牌** + 中央钟）。
             🔴 **按钮顺序（2026-10-18 用户裁决）**：左「过牌」→ 中央「倒计时」→ 右「提示」「出牌」；
