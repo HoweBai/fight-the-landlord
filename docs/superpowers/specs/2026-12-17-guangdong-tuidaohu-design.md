@@ -168,7 +168,7 @@
   - `isTile` 接受 34 牌（s 0..2 r1..9；s=3 r1..4；s=4 r1..3）；新增 `isSichuanTile`；`validate.ts` 对 xzdd/xlch 的视图/结算/记录仍用四川校验（若已有精确断言则更新为按 variant）。
   - `MAHJONG_SICHUAN_TILE_TYPES=27`、`MAHJONG_TILE_TYPES_ALL=34`；`MAHJONG_TILE_TYPES` 保留 27 兼容；
     `tileType(t)`：s<=2 保持 `s*9+r-1`（0..26）；s=3 → `27+r-1`；s=4 → `31+r-1`；`tileFromType` 支持 0..33。
-  - `countTiles(tiles, types=27)`、`tilesFromCounts(counts, types=27)`、`encodeMahjongHand(tiles, variantOrTypes='sichuan')`、`decodeMahjongHand(s, expectedCards?, variantOrTypes='sichuan')`：旧调用默认 27 位；`tdh` 用 34 位（前 27 位 + 风 4 + 箭 3）。记录写入/读取按 `result.variant` 选长度。
+  - `countTiles(tiles, types=27)`、`tilesFromCounts(counts, types=27)`、`encodeMahjongHand(tiles, types=27)`、`decodeMahjongHand(s, expectedCards?, types=27)`：旧调用默认 27 位；`tdh` 用 34 位（前 27 位 + 风 4 + 箭 3）；`countTiles` 遇到 `tileType >= types` 抛错（防字牌落入 27 长度数组产生 `NaN`）。记录写入/读取按 `result.variant` 选长度（34/27）。
   - `sortTiles` 以 `tileType` 升序（字牌排最后）。
 - `tdh-rules.ts`（新）：`TdhRulesConfig`、`TdhFanKey`、`DEFAULT_TDH_RULES`（**嵌套 `tdh` 对象默认值**）、`parseTdhRules`、`tdhRulesOf`、`MAHJONG_TDH_FAN_KEYS`、`TdhRulesClientView`。
 - `rules.ts`：`MahjongPreset` 加 `'tuidaohu'`；`MahjongRulesConfig` 加可选 `tdh?: TdhRulesConfig`；`DEFAULT_TUIDAOHU_RULES`（**完整 `MahjongRulesConfig` 预设对象**，`DEFAULT_TUIDAOHU_RULES.tdh = DEFAULT_TDH_RULES`）；`parseMahjongRules` 分支；`mahjongRulesPreset` 支持。两个常量命名固定不混用。
@@ -176,7 +176,7 @@
 - `types.ts`：`MahjongMeldKind` 加 `'chi'`；`MahjongMeldView` 加可选 `claimedTile?: Tile`；`MahjongClaimOption` 加可选 `tiles?: Tile[]`（**chi 选项约定**：`tile` = 被吃的弃牌、`tiles` = 两张手牌；`fan` 省略）；`MahjongSettlementResult/RecordEnvelope.endReason` 联合加 `'win'`（同步 `messages.ts` 的 `game.finished` 类型、`shared/mahjong/session.ts` 的 `MahjongSession.endReason`、`packages/protocol/src/validate.ts` 两处校验、客户端 store 事件类型）；`MahjongScoreEvent` 的 `refund.reason` 加 `'drawRefund'`；`MahjongPlayerView.mahjongRules` 的 `tdh` 走 `mahjongRulesClientView` 条件字段（不另加顶层 `tdhRules` 字段）。
 - `client-view.ts`：`MahjongRulesClientView` 加可选 `tdh?: TdhRulesClientView`；`mahjongRulesClientView` 在 `rules.tdh` 存在时输出；`MAHJONG_RULES_CLIENT_KEYS` 保持既有键（tdh 为条件键，客户端守卫判可选）。
 - `rule-summary.ts`：新增 `MAHJONG_TDH_RULE_SUMMARY` 静态默认；`buildMahjongRuleSummary(rules, variant)` 对 `tdh` 输出广东推倒胡流程 + 动态倍数/杠分/开关摘要。
-- `packages/protocol/src/validate.ts`（注意：不是 `mahjong/validate.ts`）：`endReason` 增加 `'win'`（两处：settlement 校验与 `game.finished` 校验）；`game.finished`、结算、outbound view 的 variant 枚举自动通过 `isMahjongVariant`；`assertTile` 消息改为 0..4 合法牌；`assertMahjongPlayerView` 按 variant 校验 tile 范围（tdh 允许字牌，xzdd/xlch 仍仅四川牌；`melds` 不深度校验形状的现状不改）；`assertClientMahjongAction` 的 `claim` 白名单加 `chi` 并校验 `tiles`：`chi` 时必填 2 张、合法牌、与同窗口弃牌同花色可成顺子（客户端侧只做形状/边界；服务端按会话权威判定）。
+- `packages/protocol/src/validate.ts`（注意：不是 `mahjong/validate.ts`）：`endReason` 增加 `'win'`（两处：settlement 校验与 `game.finished` 校验）；`game.finished`、结算、outbound view 的 variant 枚举自动通过 `isMahjongVariant`；`assertTile(v,path,allowHonors=false)`：默认仅四川牌（`isSichuanTile`），`tdh` 路径传 `allowHonors=true`（xzdd/xlch 的动作/视图/结算/`game.finished` 仍拒字牌，避免放宽旧变体校验）；`assertMahjongPlayerView`/`assertMahjongSettlement` 按 variant 传 `allowHonors`；`assertClientMahjongAction` 的 `claim` 白名单加 `chi` 并校验 `tiles`：`chi` 时必填 2 张、合法牌、与同窗口弃牌同花色可成顺子（客户端侧只做形状/边界；服务端按会话权威判定）。
 - `config.ts`：`CONFIG_KEYS` 追加 tdh 11 键（`game.mahjong.tdh.*` + `game.levels.mahjong.tdh`）；布尔/倍率/抽水键集同步；`parseConfigValue` 路由 `game.mahjong.tdh.rules` 到 `parseMahjongRules`、`game.levels.mahjong.tdh` 到档位解析；`ClientGameConfig.variants` 加 `tdh?`。
 
 ### 4.2 纯规则（`packages/shared/src/mahjong/tdh/`）
@@ -214,7 +214,7 @@
 
 - `session.ts`：`createMahjongSession` → `variant==='tdh'` 调 `createTdhSession`；`finishMahjong` 对 tdh 的 `endReason` 兜底为 `'win'`；`huHistoryOf/isHued` 通用不变。
 - `actions.ts`/`claims.ts`/`ting.ts`/`settle.ts`：入口第一行 `if (variantOf(session)==='tdh') return tdhXxx(...)`，四川分支一字不动。
-  - `checkHu` 被 view/claims 调用；`claimCandidates`、`isForcedHu` 对 tdh 走 tdh；`tingResult` 对 tdh 走 `tdhTingResult`（签名新增可选 variant；`isTing` 同理）。
+  - `checkHu` 被 view/claims 调用；`claimCandidates`、`isForcedHu` 对 tdh 走 tdh；`tingTiles/tingResult/isTing` 形参 `lackSuit` 放宽为 `MahjongSuit | null`，按 `rules.tdh` 存在分派 tdh（否则沿用四川实现）。
 - `createMahjongSession` 的 `dealMahjong` 对 tdh 用 136 发牌并把 `initialHands` 记录 13 张。
 
 ### 4.4 game-service
