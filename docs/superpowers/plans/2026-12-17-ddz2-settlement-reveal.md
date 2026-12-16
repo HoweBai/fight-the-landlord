@@ -20,4 +20,6 @@
   回填审查记录。
 
 ## 审查记录
-（待补充）
+
+- 独立对抗审查（spec/plan）与代码审查的阻断/高项均已处置，见 spec「审查记录」。
+- 验证：定向测试 `settlement-reveal`、`table-settlement-ui`、`ddz2-board`、`pdk-settlement` 60 项通过；`vue-tsc --noEmit` 通过；全量 client 149 文件 / 2135 测试通过（仅既有 `test/app-endpoint.test.ts` 环境 SyntaxError 未变）。
