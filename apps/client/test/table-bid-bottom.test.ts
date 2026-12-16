@@ -396,6 +396,16 @@ describe('➏ 叫抢面板与底牌位（§5-➏ / R657 / R647 / R661）', () =>
     ]);
   });
 
+  it('hideLabel：隐藏自带「底牌」标签（2 人左侧底牌面板用）', () => {
+    const hidden = mount(BottomCards, { props: { cards: null, hideLabel: true } });
+    mounted.push(hidden);
+    expect(hidden.find('.table__bottom--hidden').exists()).toBe(true);
+    expect(hidden.find('.table__muted').exists()).toBe(false);
+    const normal = mount(BottomCards, { props: { cards: null } });
+    mounted.push(normal);
+    expect(normal.find('.table__muted').text()).toBe('底牌');
+  });
+
   it('阶段互斥：叫抢期无出牌/过牌，出牌期无抢/不抢（R647 的既有判据面）', async () => {
     const { wrapper, socket } = mountTable({ mySeat: 0 });
     socket.push(

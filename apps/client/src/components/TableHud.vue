@@ -32,8 +32,10 @@ withDefaults(
     bombCount?: number | null;
     /** `store.roomCode`（弱化展示）；未知 ⇒ `null` ⇒ 显示「—」。 */
     roomCode?: string | null;
+    /** 2 人牌桌：倍数已由左侧底牌面板展示，HUD 不重复（只留炸弹/房间）。 */
+    hideMultiplier?: boolean;
   }>(),
-  { multiplier: null, bombCount: null, roomCode: null },
+  { multiplier: null, bombCount: null, roomCode: null, hideMultiplier: false },
 );
 </script>
 
@@ -56,7 +58,7 @@ withDefaults(
       吃掉（断言静默变成「倍数1」），且保存时的 Prettier 会把两个 text 折行 —— 插值两者都免疫，
       **不要把它改回裸空格**。
     -->
-    <view class="hud__item hud__item--multiplier">
+    <view v-if="!hideMultiplier" class="hud__item hud__item--multiplier">
       <text class="hud__label">倍数</text>{{ " "
       }}<text class="hud__value">{{ multiplier ?? "—" }}</text>
     </view>

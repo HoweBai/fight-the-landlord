@@ -226,6 +226,16 @@ describe('➐ HUD：只展示服务端数字，前端零换算', () => {
     expect(hud.find('.hud__item--room').text()).toBe('房间 R1');
   });
 
+  it('hideMultiplier：2 人牌桌隐藏重复的倍数项，只留炸弹/房间', () => {
+    const hud = mount(TableHud, {
+      props: { multiplier: 3, bombCount: 0, roomCode: 'R1', hideMultiplier: true },
+    });
+    mounted.push(hud);
+    expect(hud.find('.hud__item--multiplier').exists()).toBe(false);
+    expect(hud.find('.hud__item--bomb').text()).toBe('炸弹 0');
+    expect(hud.find('.hud__item--room').text()).toBe('房间 R1');
+  });
+
   /**
    * **F1 的推广**：牌桌区**能独立 mount 的**组件，`$el` 必须就是组件自己的根元素。
    *

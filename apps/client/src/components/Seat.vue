@@ -96,6 +96,11 @@ const props = withDefaults(
      * 两者共用 `.seat__hero` 结构；仅对手档生效。
      */
     layout?: "default" | "horizontal" | "compact";
+    /**
+     * 头像来源（2026-12-17 二人斗地主）：`role`（默认，三人版）= 地主/农民角色图；
+     * `identity` = 玩家身份头像（对手显示昵称首字蓝底，我显示默认头像），不随地主身份换脸。
+     */
+    avatarMode?: "role" | "identity";
   }>(),
   {
     balance: null,
@@ -105,6 +110,7 @@ const props = withDefaults(
     mirror: false,
     part: "all",
     layout: "default",
+    avatarMode: "role",
   },
 );
 
@@ -125,11 +131,14 @@ const initial = computed(() => props.name.slice(-1) || "?");
  * 版本 query 统一走 `tableAsset()`（dev no-cache / 生产 ?v=版本，见 src/asset.ts），
  * 不再手工 bump `?v=`。
  */
-const avatarSrc = computed(() =>
-  props.isLandlord
+const avatarSrc = computed(() => {
+  if (props.avatarMode === "identity") {
+    return props.size === "me" ? "/static/ui/default.png" : "";
+  }
+  return props.isLandlord
     ? tableAsset("av/Landlord.png")
-    : tableAsset("av/Farmer.png"),
-);
+    : tableAsset("av/Farmer.png");
+});
 
 /**
  * 报单 / 报双（剩 1–2 张）的数字牌预警档（纯展示）。数据是服务端 `cardCounts`，零规则。
@@ -169,6 +178,7 @@ const balanceText = computed(() => compactBalance(props.balance));
       {
         'seat--active': isActive,
         'seat--right': mirror,
+        'seat--identity': avatarMode === 'identity',
         'seat--horizontal': size === 'opponent' && layout === 'horizontal',
         'seat--compact': size === 'opponent' && layout === 'compact',
         'seat--hero': size === 'opponent' && layout !== 'default',
@@ -185,7 +195,7 @@ const balanceText = computed(() => compactBalance(props.balance));
         <view class="seat__avatar-slot">
           <view class="seat__avatar">
             <text class="seat__avatar-initial">{{ initial }}</text>
-            <image class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+            <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
           </view>
           <view class="seat__avatar-ring" />
           <view v-if="isLandlord" class="seat__badge" />
@@ -232,6 +242,7 @@ const balanceText = computed(() => compactBalance(props.balance));
                 <text class="seat__avatar-initial">{{ initial }}</text>
                 <!-- aspectFill：人物图铺满圆框，超出圆框的部分被 `.seat__avatar` 裁掉。 -->
                 <image
+                  v-if="avatarSrc"
                   class="seat__avatar-img"
                   :src="avatarSrc"
                   mode="aspectFill"
@@ -295,7 +306,7 @@ const balanceText = computed(() => compactBalance(props.balance));
       <view v-if="part !== 'meta'" class="seat__avatar-slot">
         <view class="seat__avatar">
           <text class="seat__avatar-initial">{{ initial }}</text>
-          <image class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+          <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
         </view>
         <!-- 头像环压框边（必须在裁切容器外，否则探出圆边的外环被裁）。 -->
         <view class="seat__avatar-ring" />
@@ -356,6 +367,14 @@ const balanceText = computed(() => compactBalance(props.balance));
  */
 .seat--active .seat__avatar {
   box-shadow: $ftl-shadow-primary-ring;
+}
+/** 身份头像（2 人斗地主）：对手显示蓝底首字，不随地主身份换脸。 */
+.seat--identity.seat--opponent .seat__avatar {
+  background: linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep);
+  color: $ftl-color-on-primary;
+}
+.seat--identity .seat__avatar-initial {
+  font-size: $ftl-font-xl;
 }
 /**
  * 头像槽：圆框头像、头像环、挂角地主徽/数字角标的共同定位基准。槽本身**不裁切**

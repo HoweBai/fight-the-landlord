@@ -189,6 +189,22 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat--right').exists()).toBe(true);
   });
 
+  it('avatarMode=identity：对手显首字、我显默认头像；默认 role 仍显角色图', () => {
+    const opp = mountSeat({ avatarMode: 'identity', name: '就是' });
+    expect(opp.find('.seat--identity').exists()).toBe(true);
+    expect(opp.find('.seat__avatar-img').exists()).toBe(false);
+    expect(flat(opp.find('.seat__avatar-initial').text())).toBe('是');
+
+    const me = mountSeat({ avatarMode: 'identity', size: 'me' });
+    expect(me.find('.seat--identity').exists()).toBe(true);
+    expect(me.find('.seat__avatar-img').attributes('src')).toContain('/static/ui/default.png');
+
+    const role = mountSeat({});
+    expect(role.find('.seat--identity').exists()).toBe(false);
+    expect(role.find('.seat__avatar-img').exists()).toBe(true);
+    expect(role.find('.seat__avatar-img').attributes('src')).toContain('av/');
+  });
+
   it('源码级：Seat hero 共享前缀/compact 尺寸/镜像/托管镜像规则存在', () => {
     const seat = collectSourceFiles().find((f) => f.path === 'src/components/Seat.vue');
     expect(seat, '源码扫描器必须真的读到 Seat.vue').toBeDefined();
