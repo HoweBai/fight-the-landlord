@@ -77,6 +77,18 @@ describe('mahjong-driver oracle', () => {
     expect(pickDiscardTile(noLack)).toEqual(t(0, 1));
   });
 
+  it('推倒胡 tdh：非默认变体带 variant；xzdd 省略；无缺门时打第一张（含字牌）', () => {
+    expect(mahjongMatchPayload({ variant: 'tdh' }).variant).toBe('tdh');
+    expect(mahjongMatchPayload({ variant: 'xlch' }).variant).toBe('xlch');
+    expect(mahjongMatchPayload({})).not.toHaveProperty('variant');
+    expect(mahjongJoinPayload('R1', 'tdh').variant).toBe('tdh');
+    expect(mahjongJoinPayload('R1', 'xzdd')).not.toHaveProperty('variant');
+    expect(mahjongJoinPayload('R1')).not.toHaveProperty('variant');
+    const tdhView = view({ variant: 'tdh', hand: [{ s: 3, r: 1 }, t(0, 1)] });
+    expect(pickDiscardTile(tdhView)).toEqual({ s: 3, r: 1 });
+    expect(pickMahjongAction(tdhView)).toEqual({ type: 'discard', tile: { s: 3, r: 1 } });
+  });
+
   it('响应窗口：能胡就胡，否则过', () => {
     const claim = view({
       state: 'claim',

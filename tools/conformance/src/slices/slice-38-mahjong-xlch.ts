@@ -361,14 +361,14 @@ export function chooseXlchAction(view: MahjongPlayerView): MahjongAction | null 
   if (view.state === 'ended') return null;
   if (view.state === 'exchange') {
     const counts: [number, number, number] = [0, 0, 0];
-    for (const t of view.hand) counts[t.s] += 1;
+    for (const t of view.hand) { if (t.s === 0) counts[0] += 1; else if (t.s === 1) counts[1] += 1; else if (t.s === 2) counts[2] += 1; }
     let suit: 0 | 1 | 2 = 0;
     for (const s of [1, 2] as const) if (counts[s] > counts[suit]) suit = s;
     return { type: 'exchange', tiles: view.hand.filter((t) => t.s === suit).slice(0, 3).map((t) => ({ ...t })) };
   }
   if (view.state === 'lack') {
     const counts: [number, number, number] = [0, 0, 0];
-    for (const t of view.hand) counts[t.s] += 1;
+    for (const t of view.hand) { if (t.s === 0) counts[0] += 1; else if (t.s === 1) counts[1] += 1; else if (t.s === 2) counts[2] += 1; }
     let suit: 0 | 1 | 2 = 0;
     for (const s of [1, 2] as const) if (counts[s] < counts[suit]) suit = s;
     return { type: 'lack', suit };

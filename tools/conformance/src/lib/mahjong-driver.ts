@@ -31,8 +31,8 @@ export interface MahjongRoom {
   bySeat: Map<number, HarnessClient>;
   deals: MahjongPlayerView[];
   matched: any[];
-  /** 血流 T34：仅 xlch 记录（xzdd/缺省为 undefined，保持旧形状）。 */
-  variant?: 'xlch';
+  /** 非默认变体记录（xzdd/缺省为 undefined，保持旧形状；支持 xlch/tdh）。 */
+  variant?: MahjongVariant;
 }
 
 /**
@@ -48,14 +48,16 @@ export function mahjongMatchPayload(options: {
   baseScore: number;
   gameType: 'mahjong';
   playerCount: 4;
-  variant?: 'xlch';
+  variant?: MahjongVariant;
 } {
   return {
     mode: options.mode ?? 'random',
     baseScore: options.baseScore ?? 15,
     gameType: 'mahjong',
     playerCount: 4,
-    ...(options.variant === 'xlch' ? { variant: 'xlch' as const } : {}),
+    ...(options.variant !== undefined && options.variant !== 'xzdd'
+      ? { variant: options.variant }
+      : {}),
   };
 }
 
@@ -66,11 +68,11 @@ export function mahjongMatchPayload(options: {
 export function mahjongJoinPayload(
   roomCode: string,
   variant?: MahjongVariant,
-): { roomCode: string; gameType: 'mahjong'; variant?: 'xlch' } {
+): { roomCode: string; gameType: 'mahjong'; variant?: MahjongVariant } {
   return {
     roomCode,
     gameType: 'mahjong',
-    ...(variant === 'xlch' ? { variant: 'xlch' as const } : {}),
+    ...(variant !== undefined && variant !== 'xzdd' ? { variant } : {}),
   };
 }
 
@@ -85,7 +87,8 @@ export async function startMahjongRoom(
     variant?: MahjongVariant;
   } = {},
 ): Promise<MahjongRoom> {
-  const variant = options.variant === 'xlch' ? ('xlch' as const) : undefined;
+  const variant =
+    options.variant === undefined || options.variant === 'xzdd' ? undefined : options.variant;
   const matchPayload = mahjongMatchPayload({
     mode: options.mode,
     baseScore: options.baseScore,
@@ -151,7 +154,11 @@ export function currentMahjongView(client: HarnessClient): MahjongPlayerView | u
 
 function suitCounts(hand: readonly Tile[]): [number, number, number] {
   const counts: [number, number, number] = [0, 0, 0];
-  for (const tile of hand) counts[tile.s] += 1;
+  for (const tile of hand) {
+    if (tile.s === 0) counts[0] += 1;
+    else if (tile.s === 1) counts[1] += 1;
+    else if (tile.s === 2) counts[2] += 1;
+  }
   return counts;
 }
 
@@ -345,7 +352,7 @@ export async function reconnectMahjongSeat(room: MahjongRoom, seat: number): Pro
   old.disconnect();
   await sleep(300);
   const client = await HarnessClient.connect(`S36-re${seat}`, old.user);
-  if (room.variant === 'xlch') {
+  if (room.variant !== undefined && room.variant !== 'xzdd') {
     const joinAck = await client.send('room.join', mahjongJoinPayload(room.roomCode, room.variant));
     if (joinAck.code !== ErrCode.OK) {
       throw new ConformanceError(

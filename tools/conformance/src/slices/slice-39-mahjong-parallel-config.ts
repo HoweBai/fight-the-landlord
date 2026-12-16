@@ -699,7 +699,7 @@ async function runMigrationFixture(
   checks.that(dump.includes('INSERT INTO'), '⑩ 已取得 platform_config 整表 mysqldump 快照');
   migrationFixtureDump = dump; // finally 兜底恢复的把手（成功收尾会清空）
   const beforeCount = mysqlNum('SELECT COUNT(*) FROM `platform_config`');
-  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（126）');
+  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（137）');
   const masterVersion = mysqlNum(
     "SELECT `version` FROM `platform_config` WHERE `key`='game.mahjong.enabled'",
   );
@@ -777,7 +777,7 @@ async function runMigrationFixture(
   let admin = await adminLogin();
   const up = await readAdminConfig(admin);
   const upKeys = Object.keys(up.config);
-  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（126）');
+  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（137）');
   const expectedUp = expectedUpConfigValues({
     freeRoomEnabled: true,
     goldRoomEnabled: false,
@@ -869,7 +869,7 @@ async function runMigrationFixture(
   mysqlExec(`DELETE FROM \`platform_config\` WHERE \`key\` IN (${newKeyList})`);
   admin = await adminLogin();
   const down = await readAdminConfig(admin);
-  checks.eq(Object.keys(down.config).length, 116, '⑩ down 后 platform_config 恰 116 键（126−22+12）');
+  checks.eq(Object.keys(down.config).length, 127, '⑩ down 后 platform_config 恰 127 键（137−22+12）');
   const downValueMismatch = Object.entries(expectedDown).filter(
     ([key, value]) => stableJson(down.config[key]?.value) !== stableJson(value),
   );
@@ -994,14 +994,14 @@ function chooseParallelAction(view: MahjongPlayerView): MahjongAction | null {
   if (view.state === 'ended') return null;
   if (view.state === 'exchange') {
     const counts: [number, number, number] = [0, 0, 0];
-    for (const t of view.hand) counts[t.s] += 1;
+    for (const t of view.hand) { if (t.s === 0) counts[0] += 1; else if (t.s === 1) counts[1] += 1; else if (t.s === 2) counts[2] += 1; }
     let suit: 0 | 1 | 2 = 0;
     for (const s of [1, 2] as const) if (counts[s] > counts[suit]) suit = s;
     return { type: 'exchange', tiles: view.hand.filter((t) => t.s === suit).slice(0, 3).map((t) => ({ ...t })) };
   }
   if (view.state === 'lack') {
     const counts: [number, number, number] = [0, 0, 0];
-    for (const t of view.hand) counts[t.s] += 1;
+    for (const t of view.hand) { if (t.s === 0) counts[0] += 1; else if (t.s === 1) counts[1] += 1; else if (t.s === 2) counts[2] += 1; }
     let suit: 0 | 1 | 2 = 0;
     for (const s of [1, 2] as const) if (counts[s] < counts[suit]) suit = s;
     return { type: 'lack', suit };
@@ -2225,7 +2225,7 @@ async function phaseMirrorAdminHalf(checks: Checks): Promise<void> {
     '⑧ 顶层 games.mahjong 保留旧客户端消费的 6 个字段',
   );
 
-  step('⑨ admin：/api/admin/config 恰 126 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
+  step('⑨ admin：/api/admin/config 恰 137 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
   const adminCfg = await readAdminConfig(admin);
   const adminKeys = Object.keys(adminCfg.config);
   checks.eq(adminKeys.length, 126, '⑨ 管理面配置恰 126 键');

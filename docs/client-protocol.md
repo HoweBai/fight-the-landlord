@@ -69,7 +69,9 @@
 ⚠️ **第 6 条的 `baseScore` 可选**：不传 ⇒ 服务端用缺省档；传了则**必须**是第 8 条
 `GET /api/config` 的 `baseScoreLevels` 里的一档，否则 `10001`。
 
-⚠️ `games.mahjong.mahjongRules?`：麻将规则客户端白名单（配分方式/番表/可选番/自摸/换三张/最后4张/过水/直杠/杠分转移/花猪/查叫）。不含计时窗口、`preset`、`rulesVersion`。从未取到 / 坏值 / 旧服务端 ⇒ 回退静态文案；已取到后字段消失 ⇒ 保留上次视图（store preserve semantics）。
+⚠️ `games.mahjong.mahjongRules?`：麻将规则客户端白名单（配分方式/番表/可选番/自摸/换三张/最后4张/过水/直杠/杠分转移/花猪/查叫；广东推倒胡 preset=tuidaohu 额外带 `tdh` 轻开关对象）。不含计时窗口、`preset`、`rulesVersion`。从未取到 / 坏值 / 旧服务端 ⇒ 回退静态文案；已取到后字段消失 ⇒ 保留上次视图（store preserve semantics）。
+
+⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子），`game.finished`/结算 `endReason` 可为 `win`（推倒胡胡牌终局）。
 
 **鉴权**：`Authorization: Bearer <accessToken>`。公开路径**恰好五条**（上表 1–3 + `/api/health` + `/api/health/live`），
 其余一律要令牌。
