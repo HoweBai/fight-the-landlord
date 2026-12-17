@@ -157,12 +157,13 @@ const REPO_ROOT = resolve(__dirname, '../../../..');
  */
 const repoRel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
 
-/** §10.1 逐字的 9 个字段（`room:{code}` 是 Hash；`gameType` 为多玩法新增、`variant` 为血流成河新增；旧房缺省分别读 doudizhu / undefined）。 */
+/** §10.1 逐字的 10 个字段（`room:{code}` 是 Hash；`gameType` 多玩法、`variant` 血流/推倒胡/山西、`sxRules` 山西快照；旧房缺省兼容）。 */
 const ROOM_META_FIELDS = [
   'code',
   'mode',
   'gameType',
   'variant',
+  'sxRules',
   'baseScore',
   'status',
   'maxPlayers',
@@ -355,7 +356,7 @@ function botMarkers(raw: unknown): string[] {
 }
 
 /**
- * 字段集比较（N9：`HKEYS room:{code}` 必须**恰好**是 §10.1 的 9 个字段）。
+ * 字段集比较（N9：`HKEYS room:{code}` 必须**恰好**是 §10.1 的 10 个字段）。
  *
  * **纯函数**（不碰 Redis）：本切片的 Redis 探针是只读的（§海森堡），
  * 正/负对照只能靠合成输入来证明谓词有判别力（R115/R212②）。

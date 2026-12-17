@@ -26,7 +26,7 @@
  *  ⑧ 旧客户端镜像：`/api/config` 顶层 `games.mahjong` 字段 = `variants.xzdd`（`enabled` 为
  *     `总闸 && xzdd.enabled`）；`variants` 两套；顶层键集仍恰 `CLIENT_CONFIG_KEYS`（23）；
  *     整份响应无内部键（`game.mahjong.*` / `game.levels.mahjong` / 两个旧 xlch 键）泄漏。
- *  ⑨ admin：`/api/admin/config` 恰 **137** 键（2026-12-16 起含斗地主 2 人开关）（与 protocol `CONFIG_KEYS` 精确相等）、旧 12 键
+ *  ⑨ admin：`/api/admin/config` 恰 **148** 键（2026-12-18 起含山西麻将 11 键）（与 protocol `CONFIG_KEYS` 精确相等）、旧 12 键
  *     缺席、两变体 rules/levels 在位（静态 admin UI 探针 = D1/D2，不在本 Node 片里跑）。
  *  ⑩ 真栈迁移升级夹具：mysqldump 整表快照 → seed 旧 12 键**非默认值**（rules 以 **JSON 字符串**
  *     形态入库 = `normalizeDbJson` 的字符串形态）→ 删 22 新键 + `migrations_config` 迁移行 →
@@ -699,7 +699,7 @@ async function runMigrationFixture(
   checks.that(dump.includes('INSERT INTO'), '⑩ 已取得 platform_config 整表 mysqldump 快照');
   migrationFixtureDump = dump; // finally 兜底恢复的把手（成功收尾会清空）
   const beforeCount = mysqlNum('SELECT COUNT(*) FROM `platform_config`');
-  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（137）');
+  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（148）');
   const masterVersion = mysqlNum(
     "SELECT `version` FROM `platform_config` WHERE `key`='game.mahjong.enabled'",
   );
@@ -777,7 +777,7 @@ async function runMigrationFixture(
   let admin = await adminLogin();
   const up = await readAdminConfig(admin);
   const upKeys = Object.keys(up.config);
-  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（137）');
+  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（148）');
   const expectedUp = expectedUpConfigValues({
     freeRoomEnabled: true,
     goldRoomEnabled: false,
@@ -869,7 +869,7 @@ async function runMigrationFixture(
   mysqlExec(`DELETE FROM \`platform_config\` WHERE \`key\` IN (${newKeyList})`);
   admin = await adminLogin();
   const down = await readAdminConfig(admin);
-  checks.eq(Object.keys(down.config).length, 127, '⑩ down 后 platform_config 恰 127 键（137−22+12）');
+  checks.eq(Object.keys(down.config).length, 138, '⑩ down 后 platform_config 恰 138 键（148−22+12；sx 11 键不被旧迁移删除）');
   const downValueMismatch = Object.entries(expectedDown).filter(
     ([key, value]) => stableJson(down.config[key]?.value) !== stableJson(value),
   );
@@ -2225,10 +2225,10 @@ async function phaseMirrorAdminHalf(checks: Checks): Promise<void> {
     '⑧ 顶层 games.mahjong 保留旧客户端消费的 6 个字段',
   );
 
-  step('⑨ admin：/api/admin/config 恰 137 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
+  step('⑨ admin：/api/admin/config 恰 148 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
   const adminCfg = await readAdminConfig(admin);
   const adminKeys = Object.keys(adminCfg.config);
-  checks.eq(adminKeys.length, 137, '⑨ 管理面配置恰 137 键');
+  checks.eq(adminKeys.length, 148, '⑨ 管理面配置恰 148 键');
   const keyViolations = fieldSetViolations(adminKeys, [...CONFIG_KEYS]);
   checks.eq(keyViolations.length, 0, `⑨ 管理面键集 = protocol CONFIG_KEYS（违例=${keyViolations.join(',') || '0'}）`);
   const oldHits = OLD_MAHJONG_KEYS.filter((key) => key in adminCfg.config);

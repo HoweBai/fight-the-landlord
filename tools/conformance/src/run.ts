@@ -55,6 +55,7 @@ import { runSlice37 } from './slices/slice-37-fund-anomaly';
 import { runSlice38 } from './slices/slice-38-mahjong-xlch';
 import { runSlice39 } from './slices/slice-39-mahjong-parallel-config';
 import { runSlice40 } from './slices/slice-40-mahjong-tdh';
+import { runSlice41 } from './slices/slice-41-mahjong-sx';
 
 interface Case {
   title: string;
@@ -164,6 +165,8 @@ const CASES: Record<string, Case> = {
   'slice-39-mahjong-parallel-config': { title: '麻将两变体完整平行配置（真栈：11 场景 + 迁移升级夹具）', run: runSlice39 },
   // 广东推倒胡（2026-12-17，spec §4.6）：真栈最小链路（匹配/开局/整局/结算/配置还原）。
   'slice-40-mahjong-tdh': { title: '广东推倒胡（真栈：匹配/开局/整局/结算/配置还原）', run: runSlice40 },
+  // 山西麻将（2026-12-18，spec §4.8）：真栈最小链路（匹配/开局/整局/结算/配置还原）。
+  'slice-41-mahjong-sx': { title: '山西麻将（真栈：匹配/开局/整局/结算/配置还原）', run: runSlice41 },
 };
 
 function printUsage(): void {
