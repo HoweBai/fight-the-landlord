@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsEnum, IsIn } from 'class-validator';
+import { IsInt, IsOptional, IsEnum, IsIn, IsObject } from 'class-validator';
 import {
   GAME_TYPES,
   MAHJONG_VARIANTS,
@@ -66,6 +66,14 @@ export class CreateRoomDto {
   @IsOptional()
   @IsIn([...MAHJONG_VARIANTS])
   variant?: MahjongVariant;
+
+  /**
+   * 山西麻将好友房自定义规则覆盖（仅 mode='practice' 且 variant='sx' 合法）。
+   * 必须显式声明：ValidationPipe({whitelist:true}) 会静默剥掉未声明字段。
+   */
+  @IsOptional()
+  @IsObject()
+  sxRules?: Record<string, unknown>;
 }
 
 /**

@@ -9,9 +9,14 @@ import {
   isGameType,
   isMahjongVariant,
   mahjongVariantUnavailableMessage,
+  parseMahjongRulesSnapshot,
+  parseSxRoomOverrides,
+  mergeSxRules,
+  toSxRulesInput,
   type GameType,
   type MahjongVariant,
   type Seat,
+  type SxRulesInput,
 } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
@@ -40,6 +45,8 @@ export interface RoomMeta {
    * 读侧归一：空串/缺失 ⇒ `undefined`（使用方按 `xzdd` 处理）；非空非法 ⇒ 坏房。
    */
   variant?: MahjongVariant;
+  /** 山西麻将规则快照（仅 sx 房；4 键含 claimWindowMs）。 */
+  sxRules?: SxRulesInput;
   baseScore: number;
   /** 容量 = 该玩法/人数的座位数（旧房间 3；跑得快 2/3/4 —— spec D6）。 */
   maxPlayers: number;
@@ -70,6 +77,8 @@ export interface RoomInfo {
    * 旧麻将房（Hash 缺 variant）出站归一为 `xzdd`。
    */
   variant?: MahjongVariant;
+  /** 山西麻将房间规则快照（仅 sx 房条件输出）。 */
+  sxRules?: SxRulesInput;
 }
 
 /**
@@ -116,6 +125,9 @@ export function toRoomInfo(room: Room): RoomInfo {
    */
   if (gameType === 'mahjong') {
     info.variant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  }
+  if (gameType === 'mahjong' && info.variant === 'sx' && room.sxRules !== undefined) {
+    info.sxRules = room.sxRules;
   }
   return info;
 }
@@ -230,6 +242,8 @@ export class RoomsService {
        *（非麻将携带 ⇒ `12012`，见下方校验）。缺省由使用方按 `xzdd` 归一（落盘空串）。
        */
       variant?: MahjongVariant;
+      /** 山西麻将建房自定义规则覆盖（仅 practice + sx 合法）。 */
+      sxRules?: unknown;
       /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（ddz 3 / pdk 3）。 */
       playerCount?: number;
     },
@@ -242,6 +256,22 @@ export class RoomsService {
      */
     if (gameType !== 'mahjong' && dto.variant !== undefined) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
+    }
+    if (dto.sxRules !== undefined) {
+      if (
+        gameType !== 'mahjong' ||
+        dto.variant !== 'sx' ||
+        dto.mode !== 'practice'
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅山西麻将好友房支持自定义规则');
+      }
+      if (
+        dto.sxRules === null ||
+        typeof dto.sxRules !== 'object' ||
+        Array.isArray(dto.sxRules)
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '建房 sxRules 覆盖必须是对象');
+      }
     }
     const playerCount = dto.playerCount ?? GAME_META[gameType].defaultPlayerCount;
     /**
@@ -315,6 +345,32 @@ export class RoomsService {
     }
 
     const code = dto.roomCode ?? this.generateCode();
+    // 山西麻将：建房/匹配建房时把全局默认 + 覆盖合并后冻结为 4 键快照（含 claimWindowMs）。
+    let sxRules: SxRulesInput | undefined;
+    if (gameType === 'mahjong' && (dto.variant ?? DEFAULT_MAHJONG_VARIANT) === 'sx') {
+      let base;
+      try {
+        base = this.configCache.mahjongRules('sx');
+      } catch (err) {
+        this.logger.warn(
+          `Mahjong sx rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      if (base.preset !== 'shanxi' || !base.sx) {
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      try {
+        const overrides = dto.sxRules === undefined ? {} : parseSxRoomOverrides(dto.sxRules);
+        const merged = mergeSxRules(base, overrides);
+        sxRules = toSxRulesInput(merged);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '山西麻将规则非法',
+        );
+      }
+    }
     // `createdAt` 与 `timeoutAt` **必须**来自同一个 `now`（同一个 `this.clock()`）：
     // 两次取时刻会让 `timeoutAt - createdAt` 抖动，判据就不可判了。
     const now = this.clock();
@@ -327,6 +383,7 @@ export class RoomsService {
       // ⚠️ 麻将两变体 B3（2026-12-05）：上面的 `levelsVariant` 归一**只用于配置读取**；
       // 落盘形态保持 T13 契约（未指定 ⇒ 空串，读侧一律归一 xzdd）—— 旧客户端行为零变化。
       ...(gameType === 'mahjong' && dto.variant !== undefined ? { variant: dto.variant } : {}),
+      ...(sxRules === undefined ? {} : { sxRules }),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
       status: 'waiting',
@@ -576,6 +633,7 @@ export class RoomsService {
     'mode',
     'gameType',
     'variant',
+    'sxRules',
     'baseScore',
     'maxPlayers',
     'status',
@@ -590,8 +648,9 @@ export class RoomsService {
    *
    * 血流成河 S1（D5）：`variant` 同属过渡期可选 —— 旧 Hash 缺它读作 `undefined`
    * （使用方归一 `xzdd`）；但**非空非法**不宽容（坏房 `null` + error，见 `readMeta`）。
+   * 山西麻将：`sxRules` 同属可选（旧房缺省 / 非 sx 写空串）。
    */
-  private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant'] as const;
+  private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant', 'sxRules'] as const;
 
   /**
    * 元数据写回（**一次 `HSET` 全字段**，不做逐字段读-改-写 —— C11 的教训）。
@@ -619,7 +678,11 @@ export class RoomsService {
             ? source.gameType === 'mahjong'
               ? (source.variant ?? '')
               : ''
-            : String(source[field]);
+            : field === 'sxRules'
+              ? source.gameType === 'mahjong' && source.variant === 'sx' && source.sxRules !== undefined
+                ? JSON.stringify(source.sxRules)
+                : ''
+              : String(source[field]);
     }
     await this.redis.hset(key, flat);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
@@ -668,12 +731,32 @@ export class RoomsService {
         return null;
       }
     }
+    let sxRules: SxRulesInput | undefined;
+    if (flat.sxRules !== undefined && flat.sxRules !== '') {
+      if (variant !== 'sx') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: sxRules present for non-sx room (variant=${JSON.stringify(flat.variant)})`,
+        );
+        return null;
+      }
+      try {
+        const parsed = parseMahjongRulesSnapshot(JSON.parse(flat.sxRules));
+        if (parsed.preset !== 'shanxi' || !parsed.sx) throw new Error('preset must be shanxi');
+        sxRules = toSxRulesInput(parsed);
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid sxRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
     return {
       code: flat.code,
       mode: flat.mode as RoomMode,
       gameType,
       // 键缺省（而不是 `variant: undefined`）与旧时代 `Room` 形状一致，避免键集断言漂移。
       ...(variant !== undefined ? { variant } : {}),
+      ...(sxRules !== undefined ? { sxRules } : {}),
       baseScore: Number(flat.baseScore),
       maxPlayers: Number(flat.maxPlayers),
       status: flat.status as RoomStatus,

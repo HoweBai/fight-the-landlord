@@ -5,6 +5,7 @@ import { Redis } from 'ioredis';
 import {
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
+  DEFAULT_SHANXI_RULES_INPUT,
   ErrCode,
   NO_BOT_MAX_WAIT_DEFAULT_MS,
   entryFeePercentsFromLevels,
@@ -513,7 +514,16 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 缺失 ⇒ chengdu 默认；非法 ⇒ 抛（开局前暴露）。
    */
   mahjongRules(v: MahjongVariant): MahjongRulesConfig {
-    const value = this.snapshot?.[`game.mahjong.${v}.rules` as ConfigKey]?.value;
+    const key = `game.mahjong.${v}.rules` as ConfigKey;
+    const value = this.snapshot?.[key]?.value;
+    if (v === 'sx') {
+      if (value === undefined) return parseMahjongRules(DEFAULT_SHANXI_RULES_INPUT);
+      const parsed = parseMahjongRules(value);
+      if (parsed.preset !== 'shanxi' || !parsed.sx) {
+        throw new Error(`${key} 必须使用 preset=shanxi 且包含 sx 规则`);
+      }
+      return parsed;
+    }
     return parseMahjongRules(value);
   }
 
@@ -523,7 +533,7 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 缺失/非 true ⇒ false（fail-closed：说不清就不放行）。
    */
   mahjongSbrGoldEnabled(v: MahjongVariant): boolean {
-    if (v === 'tdh') return false; // 推倒胡无 SBR 预设：键存在也不生效
+    if (v === 'tdh' || v === 'sx') return false; // 推倒胡/山西麻将无 SBR 预设：键存在也不生效
     return this.snapshot?.[`game.mahjong.${v}.sbrGoldEnabled` as ConfigKey]?.value === true;
   }
 

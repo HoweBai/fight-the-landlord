@@ -37,7 +37,7 @@ describe('RoomMeta / RoomInfo 多玩法字段（Task 2.2）', () => {
     Logger.overrideLogger(new Logger());
   });
 
-  it('create 默认写 gameType=doudizhu；Hash 恰九个字段（含空串 variant），且没有字符串 "undefined"', async () => {
+  it('create 默认写 gameType=doudizhu；Hash 恰十个字段（含空串 variant/sxRules），且没有字符串 "undefined"', async () => {
     const created = await service.create({ mode: 'random', roomCode: 'META01' });
 
     expect(created.gameType).toBe('doudizhu');
@@ -54,8 +54,10 @@ describe('RoomMeta / RoomInfo 多玩法字段（Task 2.2）', () => {
         'status',
         'timeoutAt',
         'variant',
+        'sxRules',
       ].sort(),
     );
+    expect(hash.sxRules).toBe('');
     expect(hash.gameType).toBe('doudizhu');
     expect(hash.gameType).not.toBe('undefined');
     // 血流成河 S1（D5）：非麻将写**空串** —— 绝不写字符串 "undefined"
@@ -184,6 +186,7 @@ const ROOM_META_KEYS = [
   'status',
   'timeoutAt',
   'variant',
+  'sxRules',
 ].sort();
 
 describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () => {
@@ -201,7 +204,7 @@ describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () =>
     Logger.overrideLogger(new Logger());
   });
 
-  it('麻将房 variant 落盘；未指定/非麻将 ⇒ 空串（Hash 恒九字段）', async () => {
+  it('麻将房 variant 落盘；未指定/非麻将 ⇒ 空串（Hash 恒十字段）', async () => {
     const xlch = await service.create({
       mode: 'random',
       roomCode: 'MJXL01',

@@ -148,6 +148,7 @@ export class RoomsController {
         ...(dto.gameType !== undefined ? { gameType: dto.gameType } : {}),
         ...(dto.playerCount !== undefined ? { playerCount: dto.playerCount } : {}),
         ...(dto.variant !== undefined ? { variant: dto.variant } : {}),
+        ...(dto.sxRules !== undefined ? { sxRules: dto.sxRules } : {}),
       };
       const room = await this.roomsService.create(input, { timeoutMs: MANUAL_ROOM_TIMEOUT_MS });
       await this.roomsService.setFillDeadline(room.code, manualFillDeadlineAt(Date.now(), Math.random));

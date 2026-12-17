@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
 import { supportsPlayerCount, type GameType, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { ConfigCacheService, CycleKey } from '../../src/config/config-cache.service';
 import { CYCLE_MS_DEFAULTS } from '../../src/config/config-cache.service';
@@ -133,8 +133,12 @@ export function makeConfigCache(
     paodekuaiTwoPlayerEnabled,
     doudizhuTwoPlayerEnabled,
     pdkRules: vi.fn(() => ({ ...DEFAULT_PDK_RULES })),
-    // 麻将两变体：按变体取由用例显式 mockReturnValue/mockImplementation（缺省 = 成都默认 / false）。
-    mahjongRules: vi.fn((_variant?: MahjongVariant) => ({ ...DEFAULT_CHENGDU_RULES })),
+    // 麻将变体：按变体取由用例显式 mockReturnValue/mockImplementation（缺省 = 成都默认 / sx 默认）。
+    mahjongRules: vi.fn((variant?: MahjongVariant) =>
+      variant === 'sx'
+        ? JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES))
+        : { ...DEFAULT_CHENGDU_RULES },
+    ),
     mahjongSbrGoldEnabled: vi.fn((_variant?: MahjongVariant) => false),
     doudizhuEnabled,
     gameEnabled: vi.fn((gameType: GameType) => {

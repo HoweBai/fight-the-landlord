@@ -353,3 +353,116 @@ describe('computeMahjongSettlement：截断明细 writtenOff（D12b）', () => {
     expect(pdk.writtenOff).toEqual([]);
   });
 });
+
+describe('computeMahjongSettlement：山西麻将 sx（variant=sx）', () => {
+  it('包牌 3 份 hu + 流局退杠事件：逐笔截断且零和（含抽水）', () => {
+    const sxResult: MahjongSettlementResult = {
+      ...result(),
+      variant: 'sx',
+      rulesPreset: 'shanxi',
+      endReason: 'wallEmpty',
+      liuju: true,
+      winnerSeats: [],
+      scoreChanges: [
+        { seat: 0, delta: 0 },
+        { seat: 1, delta: 0 },
+        { seat: 2, delta: 0 },
+        { seat: 3, delta: 0 },
+      ],
+      events: [
+        {
+          kind: 'gang',
+          seq: 1,
+          seat: 1,
+          gang: 'concealed',
+          tile: { s: 3, r: 1 },
+          payers: [
+            { seat: 0, amount: 20 },
+            { seat: 2, amount: 20 },
+            { seat: 3, amount: 20 },
+          ],
+        },
+        {
+          kind: 'refund',
+          seq: 2,
+          ref: 1,
+          fromSeat: 1,
+          toSeats: [
+            { seat: 0, amount: 20 },
+            { seat: 2, amount: 20 },
+            { seat: 3, amount: 20 },
+          ],
+          reason: 'drawRefund',
+        },
+      ],
+      fanDetails: [],
+      burn: [],
+      chajiao: [],
+      huazhuSeats: [],
+      writtenOff: [],
+    };
+    const out = computeMahjongSettlement({
+      roomCode: 'SX01',
+      version: 3,
+      round: 1,
+      result: sxResult,
+      seats: SEATS,
+      balances: bal({ alice: 100, bob: 100, carol: 100, dave: 30 }),
+      rakePercent: 0,
+    });
+    // 流局退杠后全员净额 0；dave 余额不足只影响中间步骤，最终通过 refund 归还
+    expect(out.deltas.every((d) => d.delta === 0)).toBe(true);
+    expect(out.entries).toEqual([]);
+    expect(out.residue).toBe(0);
+  });
+
+  it('sx 包三家 hu 事件：payer 一人付三份，余额不足按逐笔截断', () => {
+    const sxResult: MahjongSettlementResult = {
+      ...result(),
+      variant: 'sx',
+      rulesPreset: 'shanxi',
+      endReason: 'win',
+      liuju: false,
+      winnerSeats: [1],
+      scoreChanges: [
+        { seat: 0, delta: -60 },
+        { seat: 1, delta: 60 },
+        { seat: 2, delta: 0 },
+        { seat: 3, delta: 0 },
+      ],
+      events: [
+        {
+          kind: 'hu',
+          seq: 1,
+          seat: 1,
+          fromSeat: 0,
+          fan: 1,
+          multiplier: 2,
+          payers: [{ seat: 0, amount: 60 }],
+          items: ['平胡×1', '自摸×2'],
+        },
+      ],
+      burn: [],
+      chajiao: [],
+      huazhuSeats: [],
+      writtenOff: [],
+      fanDetails: [{ seat: 1, fan: 1, multiplier: 2, items: ['平胡×1', '自摸×2'] }],
+    };
+    const out = computeMahjongSettlement({
+      roomCode: 'SX02',
+      version: 4,
+      round: 1,
+      result: sxResult,
+      seats: SEATS,
+      balances: bal({ alice: 40, bob: 100, carol: 100, dave: 100 }),
+      rakePercent: 0,
+    });
+    expect(out.deltas).toEqual([
+      { seat: 0, delta: -40 },
+      { seat: 1, delta: 40 },
+      { seat: 2, delta: 0 },
+      { seat: 3, delta: 0 },
+    ]);
+    expect(out.writtenOff).toEqual([{ seat: 0, amount: 20, reason: 'insufficientBalance' }]);
+  });
+});

@@ -27,7 +27,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger, type LogRecord } from '@fight-the-landlord/shared';
-import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
 import { ErrCode, type ConfigKey, type ConfigSnapshot, type ConfigSnapshotResponse } from '@fight-the-landlord/protocol';
 import {
   CYCLE_MS_DEFAULTS,
@@ -1738,6 +1738,66 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
       expect(cache.entryFeePercents('mahjong', 'xlch')).toEqual([]);
     } finally {
       cache.onApplicationShutdown();
+    }
+  });
+});
+
+describe('山西麻将 sx 配置读取（2026-12-18）', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function cacheWith(over: Partial<Record<ConfigKey, unknown>>): Promise<ConfigCacheService> {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValue(snapshotWith(over));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    return cache;
+  }
+
+  it('mahjongRules(sx)：缺键回退 parsed 山西默认；合法读取；错 preset 抛', async () => {
+    const missing = await cacheWith({});
+    try {
+      expect(missing.mahjongRules('sx')).toEqual(JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES)));
+      expect(missing.mahjongRules('sx').preset).toBe('shanxi');
+    } finally {
+      missing.onApplicationShutdown();
+    }
+    const ok = await cacheWith({
+      'game.mahjong.sx.rules': { preset: 'shanxi', claimWindowMs: 9000, sx: { tingMode: 'required' } },
+    });
+    try {
+      expect(ok.mahjongRules('sx').claimWindowMs).toBe(9000);
+      expect(ok.mahjongRules('sx').sx?.tingMode).toBe('required');
+    } finally {
+      ok.onApplicationShutdown();
+    }
+    const bad = await cacheWith({ 'game.mahjong.sx.rules': { preset: 'chengdu' } });
+    try {
+      expect(() => bad.mahjongRules('sx')).toThrow();
+    } finally {
+      bad.onApplicationShutdown();
+    }
+  });
+
+  it('mahjongSbrGoldEnabled(sx) 恒 false；entryMultiplier(sx) 缺/坏 → 10；enabled 缺键 false', async () => {
+    const cache = await cacheWith({
+      'game.mahjong.sx.sbrGoldEnabled': true,
+      'game.mahjong.sx.entryMultiplier': 99,
+    });
+    try {
+      expect(cache.mahjongSbrGoldEnabled('sx')).toBe(false);
+      expect(cache.entryMultiplier('mahjong', 'sx')).toBe(99);
+      expect(cache.mahjongVariantEnabled('sx')).toBe(false);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+    const missing = await cacheWith({});
+    try {
+      expect(missing.entryMultiplier('mahjong', 'sx')).toBe(10);
+      expect(missing.mahjongSbrGoldEnabled('sx')).toBe(false);
+    } finally {
+      missing.onApplicationShutdown();
     }
   });
 });
