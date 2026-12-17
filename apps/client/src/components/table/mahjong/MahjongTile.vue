@@ -10,7 +10,7 @@
  * 见 `THIRD-PARTY-NOTICES.md`。
  */
 import { computed } from 'vue';
-import { MAHJONG_SUIT_NAMES, tileLabel, type Tile } from '@fight-the-landlord/protocol';
+import { isTile, MAHJONG_SUIT_NAMES, tileLabel, type Tile } from '@fight-the-landlord/protocol';
 
 type Direction = 'my' | 'top' | 'left' | 'right';
 
@@ -37,22 +37,21 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: 'click'): void }>();
 
-const SUIT_FILES = ['wan', 'tong', 'tiao'] as const;
+const SUIT_FILES = ['wan', 'tong', 'tiao', 'feng', 'jian'] as const;
 
-const showHonor = computed(() => !props.back && !!props.tile && props.tile.s >= 3);
+/** 牌背/无牌/非法牌（越界 s/r）统一回落牌背图，不拼缺图路径。 */
+const isBack = computed(() => props.back || !props.tile || !isTile(props.tile));
 const src = computed(() => {
   const base = '/pages/table/static/mahjong/';
   const dir = `${props.direction ?? 'my'}/`;
-  if (props.back || !props.tile) return `${base}${dir}back.png`;
-  const s = props.tile.s;
-  const suit = s === 0 || s === 1 || s === 2 ? SUIT_FILES[s] : undefined;
-  if (!suit) return `${base}${dir}back.png`;
-  return `${base}${dir}${suit}-${props.tile.r}.png`;
+  if (isBack.value) return `${base}${dir}back.png`;
+  const t = props.tile as Tile;
+  return `${base}${dir}${SUIT_FILES[t.s]}-${t.r}.png`;
 });
 
 const label = computed(() => {
-  if (props.back || !props.tile) return '牌背';
-  const t = props.tile;
+  if (isBack.value) return '牌背';
+  const t = props.tile as Tile;
   if (t.s <= 2) return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
   return tileLabel(t);
 });
@@ -65,28 +64,13 @@ const tileStyle = computed(() =>
 </script>
 
 <template>
-  <view
-    v-if="showHonor"
-    class="mj-tile mj-tile--honor"
-    :class="[
-      `mj-tile--${size}`,
-      direction ? `mj-tile--dir-${direction}` : null,
-      { 'mj-tile--selected': selected },
-    ]"
-    :style="tileStyle"
-    :aria-label="label"
-    @click="emit('click')"
-  >
-    <text class="mj-tile__honor-text">{{ label }}</text>
-  </view>
   <image
-    v-else
     class="mj-tile"
     :class="[
       `mj-tile--${size}`,
       direction ? `mj-tile--dir-${direction}` : null,
       {
-        'mj-tile--back': back || !tile,
+        'mj-tile--back': isBack,
         'mj-tile--selected': selected,
       },
     ]"
@@ -131,26 +115,6 @@ const tileStyle = computed(() =>
  */
 .mj-tile:not(.mj-tile--back) {
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
-}
-.mj-tile--honor {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  background: $ftl-color-mj-cream;
-  border: $ftl-hairline solid $ftl-color-mj-border;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.45);
-  color: $ftl-color-mj-suit-wan;
-  font-weight: 700;
-  line-height: 1;
-}
-.mj-tile__honor-text {
-  font-size: 14px;
-  white-space: nowrap;
-}
-.mj-tile--honor.mj-tile--selected {
-  transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));
-  box-shadow: 0 0 0 2px $ftl-color-mj-gold, 0 6px 12px rgba(0, 0, 0, 0.4);
 }
 .mj-tile--selected {
   transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));

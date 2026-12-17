@@ -46,17 +46,41 @@ function settlement(over: Partial<MahjongSettlementResult> = {}): MahjongSettlem
 }
 
 describe('客户端推倒胡（tdh）展示', () => {
-  it('字牌用文字牌面渲染（风/箭）与可访问 label；数字牌仍走图片', () => {
-    const east = mount(MahjongTile, { props: { tile: t(3, 1), size: 'sm' } });
-    expect(east.find('.mj-tile--honor').exists()).toBe(true);
-    expect(east.text()).toContain('东');
-    expect(east.attributes('aria-label')).toBe('东');
-    expect(east.find('image').exists()).toBe(false);
-    const white = mount(MahjongTile, { props: { tile: t(4, 3), direction: 'top' } });
-    expect(white.text()).toContain('白');
+  it('字牌走真牌面图片（风/箭 7 种 × 方向），可访问 label 仍为中文牌名', () => {
+    const cases: Array<[Tile, string, string]> = [
+      [t(3, 1), '东', 'feng-1'],
+      [t(3, 2), '南', 'feng-2'],
+      [t(3, 3), '西', 'feng-3'],
+      [t(3, 4), '北', 'feng-4'],
+      [t(4, 1), '中', 'jian-1'],
+      [t(4, 2), '发', 'jian-2'],
+      [t(4, 3), '白', 'jian-3'],
+    ];
+    for (const [tile, label, file] of cases) {
+      for (const direction of ['my', 'top', 'left', 'right'] as const) {
+        const w = mount(MahjongTile, { props: { tile, direction } });
+        expect(w.find('.mj-tile--honor').exists(), `${label}/${direction} 不应再走文字牌面`).toBe(false);
+        expect(w.find('image').exists(), `${label}/${direction} 应为图片`).toBe(true);
+        expect(w.find('image').attributes('src'), `${label}/${direction}`).toContain(
+          `/${direction}/${file}.png`,
+        );
+        expect(w.attributes('aria-label'), `${label}/${direction}`).toBe(label);
+      }
+    }
     const wan = mount(MahjongTile, { props: { tile: t(0, 5) } });
     expect(wan.find('image').exists()).toBe(true);
     expect(wan.attributes('aria-label')).toBe('万5');
+  });
+
+  it('非法牌（越界 s/r）回落牌背并带 mj-tile--back 类与「牌背」label', () => {
+    for (const tile of [t(3, 5), t(4, 0), { s: 5, r: 1 } as unknown as Tile]) {
+      const w = mount(MahjongTile, { props: { tile } });
+      const img = w.find('image');
+      expect(img.exists()).toBe(true);
+      expect(img.attributes('src')).toContain('/my/back.png');
+      expect(img.classes()).toContain('mj-tile--back');
+      expect(w.attributes('aria-label')).toBe('牌背');
+    }
   });
 
   it('决策带吃选项：显示「吃 1万2万」、带 chi 样式、点击 emit claim（含 tiles）', async () => {
