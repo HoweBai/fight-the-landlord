@@ -34,6 +34,8 @@ const base = {
   selectedCount: 0,
   huOption: null as MahjongClaimOption | null,
   gangOptions: [] as MahjongClaimOption[],
+  tingOptions: [] as readonly Tile[],
+  tingTile: null as Tile | null,
 };
 type Props = typeof base;
 
@@ -270,5 +272,35 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     expect(item).toContain(`flex: 0 0 calc(50% - 3px * var(--mj-u, 1) * ${hs})`);
     expect(item).toContain(`min-height: calc(40px * var(--mj-u, 1) * ${hs})`);
     expect(item).toContain(`font-size: calc(13px * var(--mj-u, 1) * ${hs})`);
+  });
+});
+
+describe('MahjongPlayActions：山西麻将报听槽（slot1 互斥胡）', () => {
+  it('tingOptions 有值且无 huOption ⇒ data-slot="ting"；未选合法牌 disabled；选中后 emit ting(tile)', async () => {
+    const tings: Tile[] = [t(0, 3), t(1, 8)];
+    const none = mountPlay({ tingOptions: tings, tingTile: null });
+    const slot = none.find('[data-slot="ting"]');
+    expect(slot.exists()).toBe(true);
+    const btn = slot.find('.mj-play__slot-action--ting');
+    expect(btn.text()).toBe('报听');
+    expect(btn.attributes('disabled')).toBeDefined();
+    await btn.trigger('click');
+    expect(none.emitted('ting')).toBeUndefined();
+
+    const ready = mountPlay({ tingOptions: tings, tingTile: t(0, 3) });
+    const btn2 = ready.find('[data-slot="ting"] .mj-play__slot-action--ting');
+    expect(btn2.attributes('disabled')).toBeUndefined();
+    await btn2.trigger('click');
+    expect(ready.emitted('ting')?.[0]).toEqual([t(0, 3)]);
+  });
+
+  it('huOption 与 tingOptions 同时存在 ⇒ 胡优先，不渲染报听槽', () => {
+    const w = mountPlay({
+      huOption: { claim: 'hu', tile: t(0, 3) },
+      tingOptions: [t(0, 3)],
+      tingTile: t(0, 3),
+    });
+    expect(w.find('[data-slot="hu"]').exists()).toBe(true);
+    expect(w.find('[data-slot="ting"]').exists()).toBe(false);
   });
 });

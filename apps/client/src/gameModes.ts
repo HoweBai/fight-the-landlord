@@ -50,6 +50,7 @@ import {
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
   MAHJONG_TDH_RULE_SUMMARY,
+  MAHJONG_SX_RULE_SUMMARY,
   type GameType,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
@@ -121,6 +122,14 @@ export const GAME_MODES = [
     tagline: '碰杠自摸，倍数封顶清晰',
     icon: undefined,
     description: MAHJONG_TDH_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'sx',
+    name: '山西麻将',
+    tagline: '全省统一，规则可配置',
+    icon: undefined,
+    description: MAHJONG_SX_RULE_SUMMARY,
   },
   {
     id: GAME_META.paodekuai.id,

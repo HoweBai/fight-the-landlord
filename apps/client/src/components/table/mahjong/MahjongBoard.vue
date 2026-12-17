@@ -127,6 +127,11 @@ const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsFor
 /** 血流成河：所有 xlch 差异化行为一律以此为门控（xzdd/缺省 = 血战零变化）。 */
 const isXlch = computed(() => props.view?.variant === 'xlch');
 const isTdh = computed(() => props.view?.variant === 'tdh');
+const isSx = computed(() => props.view?.variant === 'sx');
+const declaredTingSeats = computed<boolean[]>(() => props.view?.declaredTing ?? []);
+const isSxMyDeclared = computed(
+  () => isSx.value && declaredTingSeats.value[me.value] === true,
+);
 /** 我是否已胡（血流已胡不退场，`isOut` 仍专用于血战退场态）。 */
 const huedXlch = computed(
   () => isXlch.value && (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
@@ -549,9 +554,11 @@ watch(
   },
 );
 
-// —— T30 血流摸一打一 ——
+// —— T30 血流摸一打一 / 山西报听摸一打一 ——
 const lastDrawTile = computed<Tile | null>(() =>
-  huedXlch.value && phase.value === 'play' ? (props.view?.lastDrawTile ?? null) : null,
+  (huedXlch.value || isSxMyDeclared.value) && phase.value === 'play'
+    ? (props.view?.lastDrawTile ?? null)
+    : null,
 );
 const lastDrawIndex = computed<number | null>(() => {
   const draw = lastDrawTile.value;
@@ -726,6 +733,10 @@ function onPlayGang(opt: MahjongClaimOption): void {
   if (props.busy || !opt.tile) return;
   submit(selfGangAction(opt.tile));
 }
+function onPlayTing(tile: Tile): void {
+  if (props.busy) return;
+  submit({ type: 'declareTing', tile });
+}
 
 function nameOf(seat: number): string {
   if (seat === me.value) return '我';
@@ -804,7 +815,7 @@ const handHintAffected = computed(() => {
 const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
 const statusText = computed(() => {
   if (phase.value === 'ended') {
-    if (isTdh.value) {
+    if (isTdh.value || isSx.value) {
       return (props.view?.huInfos.length ?? 0) > 0 ? '胡牌' : '流局';
     }
     if (isXlch.value) {
@@ -877,6 +888,7 @@ function seatView(seat: number) {
     isOut: props.view?.isOut[seat] ?? false,
     trustee: props.view?.trustees[seat] ?? false,
     ting: seatTingVisible(seat),
+    declaredTing: declaredTingSeats.value[seat] === true,
     revealed: revealedFor(seat),
   };
 }
@@ -899,6 +911,9 @@ const badgesBySeat = computed<Record<number, BadgeState>>(() => {
     if (v.hu) {
       statusText = v.huCount > 1 ? `胡×${v.huCount}` : '胡';
       statusKind = 'hu';
+    } else if (v.declaredTing) {
+      statusText = '已报听';
+      statusKind = 'ting';
     } else if (v.ting) {
       statusText = '听';
       statusKind = 'ting';
@@ -1075,6 +1090,16 @@ const playHuOption = computed(
 const playGangOptions = computed(() =>
   visibleClaims.value.filter((o) => o.claim === 'gang'),
 );
+/** 山西麻将报听候选（仅当前行动者 play 阶段有值；未选中合法报听牌时 null）。 */
+const playTingTiles = computed<readonly Tile[]>(() =>
+  isSx.value && phase.value === 'play' ? (props.view?.declareTingTiles ?? []) : [],
+);
+const selectedTingTile = computed<Tile | null>(() => {
+  if (playTingTiles.value.length === 0) return null;
+  const picked = selectedTiles.value[0];
+  if (!picked || selectedTiles.value.length !== 1) return null;
+  return playTingTiles.value.find((t) => t.s === picked.s && t.r === picked.r) ?? null;
+});
 const playActionsVisible = computed(
   () =>
     !!props.view &&
@@ -1541,9 +1566,12 @@ function onMeldPopDone(key: string) {
         :selected-count="selected.length"
         :hu-option="playHuOption"
         :gang-options="playGangOptions"
+        :ting-options="playTingTiles"
+        :ting-tile="selectedTingTile"
         @discard="onPlayDiscard"
         @hu="onPlayHu"
         @gang="onPlayGang"
+        @ting="onPlayTing"
       />
 
       <view

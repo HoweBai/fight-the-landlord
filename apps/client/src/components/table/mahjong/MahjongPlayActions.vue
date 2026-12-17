@@ -7,6 +7,7 @@ import { computed, ref, watch, type CSSProperties } from 'vue';
 import {
   tileLabel,
   type MahjongClaimOption,
+  type Tile,
 } from '@fight-the-landlord/protocol';
 import MahjongTile from './MahjongTile.vue';
 
@@ -21,6 +22,8 @@ const props = withDefaults(
     selectedCount?: number;
     huOption?: MahjongClaimOption | null;
     gangOptions?: MahjongClaimOption[];
+    tingOptions?: readonly Tile[];
+    tingTile?: Tile | null;
   }>(),
   {
     u: 1,
@@ -29,6 +32,8 @@ const props = withDefaults(
     selectedCount: 0,
     huOption: null,
     gangOptions: () => [],
+    tingOptions: () => [],
+    tingTile: null,
   },
 );
 
@@ -36,6 +41,7 @@ const emit = defineEmits<{
   (e: 'discard'): void;
   (e: 'hu', option: MahjongClaimOption): void;
   (e: 'gang', option: MahjongClaimOption): void;
+  (e: 'ting', tile: Tile): void;
 }>();
 
 const gangOpen = ref(false);
@@ -53,6 +59,10 @@ function onDiscard(): void {
 function onHu(): void {
   if (props.busy || !props.huOption) return;
   emit('hu', props.huOption);
+}
+function onTing(): void {
+  if (props.busy || !props.tingTile) return;
+  emit('ting', props.tingTile);
 }
 function onGangClick(): void {
   if (props.busy || props.gangOptions.length === 0) return;
@@ -96,6 +106,19 @@ function scaled(n: number): number {
         :disabled="busy"
         @click="onHu"
       >胡</button>
+    </view>
+    <view
+      v-else-if="tingOptions.length > 0"
+      class="mj-play__slot"
+      data-slot="ting"
+      :style="slot1Style"
+    >
+      <button
+        type="button"
+        class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--ting"
+        :disabled="busy || !tingTile"
+        @click="onTing"
+      >报听</button>
     </view>
 
     <view v-if="gangOptions.length > 0" class="mj-play__slot" data-slot="gang" :style="slot2Style">

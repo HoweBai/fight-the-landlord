@@ -88,6 +88,7 @@ const huazhu = computed(() => new Set(props.settlement.huazhuSeats));
 /** 血流成河：差异化展示一律按 `variant === 'xlch'` 门控（xzdd/缺省 = 零变化）。 */
 const isXlch = computed(() => props.settlement.variant === 'xlch');
 const isTdh = computed(() => props.settlement.variant === 'tdh');
+const isSx = computed(() => props.settlement.variant === 'sx');
 
 interface HuDisplay {
   fan: string;
@@ -107,7 +108,9 @@ const huEntriesBySeat = computed(() => {
     const text =
       d.items.length > 0
         ? d.items.map((item) => fanEmoji(item) + item).join('+')
-        : `${d.fan} 番`;
+        : isSx.value
+          ? `得分 ${d.fan}`
+          : `${d.fan} 番`;
     const list = fansBySeat.get(d.seat) ?? [];
     list.push(text);
     fansBySeat.set(d.seat, list);
@@ -216,7 +219,7 @@ const eventLines = computed<string[]>(() => {
       case 'hu': {
         const rob = e.items.some((item) => item.includes('抢杠胡'));
         lines.push(
-          `胡：${nameOf(e.seat)} ${e.items.length > 0 ? e.items.map(item => fanEmoji(item) + item).join('+') : `${e.fan} 番`}${rob ? '（抢杠胡）' : e.fromSeat === null ? '（自摸）' : `（点炮 ${nameOf(e.fromSeat)}）`}`,
+          `胡：${nameOf(e.seat)} ${e.items.length > 0 ? e.items.map(item => fanEmoji(item) + item).join('+') : (isSx.value ? `得分 ${e.fan}` : `${e.fan} 番`)}${rob ? '（抢杠胡）' : e.fromSeat === null ? '（自摸）' : `（点炮 ${nameOf(e.fromSeat)}）`}`,
         );
         break;
       }
@@ -246,7 +249,7 @@ const eventLines = computed<string[]>(() => {
 /** 结束原因精确文本（§4.8.2：xlch 用「牌墙摸完 / 荒庄」；xzdd 既有文案零变化）。 */
 const endText = computed(() => {
   const r = props.settlement.endReason;
-  if (isTdh.value) {
+  if (isTdh.value || isSx.value) {
     return r === 'win' ? '胡牌' : '流局（黄庄）';
   }
   if (isXlch.value) {
@@ -263,8 +266,9 @@ const rulesSummary = computed(() => {
   const parts: string[] = [];
   if (isXlch.value) parts.push('血流成河');
   if (isTdh.value) parts.push('广东推倒胡');
+  if (isSx.value) parts.push('山西麻将');
   parts.push(`底分 ${r.baseScore}`);
-  if (r.rulesPreset && r.rulesPreset !== 'tuidaohu') {
+  if (r.rulesPreset && r.rulesPreset !== 'tuidaohu' && r.rulesPreset !== 'shanxi') {
     parts.push(r.rulesPreset === 'chengdu' ? '成都预设' : r.rulesPreset);
   }
   return parts.join(' · ');
@@ -293,7 +297,7 @@ const rulesSummary = computed(() => {
     <view class="mj-settlement__table">
       <view class="mj-settlement__tr mj-settlement__tr--head">
         <text class="mj-settlement__th mj-settlement__th--name">昵称</text>
-        <text class="mj-settlement__th mj-settlement__th--fan">番型</text>
+        <text class="mj-settlement__th mj-settlement__th--fan">{{ isSx ? '牌型/点数' : '番型' }}</text>
         <text class="mj-settlement__th mj-settlement__th--delta">分差</text>
         <text v-if="showGold" class="mj-settlement__th mj-settlement__th--gold">金币</text>
         <text class="mj-settlement__th mj-settlement__th--action">操作</text>

@@ -21,15 +21,18 @@
  * ⚠️ **跨页状态**：玩法 id、选中底分、**选中场次**（`store.roomMode`）都从 `game` store 读
  * —— **不得**在本页写死「斗地主」、任何底分字面量、或 `mode: 'random'`（R752 / M09 / ② §14）。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import {
   ClientAction,
   DEFAULT_MAHJONG_VARIANT,
+  DEFAULT_SX_RULES,
   ErrCode,
   GAME_META,
   capabilitiesFor,
   type MahjongVariant,
   type RoomInfo,
+  type SxRoomRulesOverrides,
+  type SxRulesConfig,
 } from "@fight-the-landlord/protocol";
 import {
   currentSession,
@@ -169,6 +172,92 @@ function roomVariantLabel(room: RoomInfo): string {
 
 /** 好友房弹层是否展开（**不是**路由 —— 页面栈的唯一真源仍是 `auth.page`）。 */
 const friendsOpen = ref(false);
+
+/** 当前是否选中山西麻将（好友房建房规则表单仅此变体显示）。 */
+const isSxActive = computed(
+  () => store.activeGameType === 'mahjong' && store.activeVariant === 'sx',
+);
+
+/** 山西麻将建房规则表单（初值来自全局规则视图，缺省用 protocol 静态默认，不另抄常量）。 */
+const sxRules = reactive<SxRulesConfig>(JSON.parse(JSON.stringify(DEFAULT_SX_RULES)));
+function resetSxRulesForm(): void {
+  const globalSx = store.mahjongRulesByVariant.sx?.sx;
+  Object.assign(sxRules, JSON.parse(JSON.stringify(globalSx ?? DEFAULT_SX_RULES)));
+}
+watch(
+  [friendsOpen, isSxActive],
+  ([open, sx]) => {
+    if (open && sx) resetSxRulesForm();
+  },
+  { immediate: true },
+);
+watch(
+  () => sxRules.tingMode,
+  (mode) => {
+    if (mode !== 'required') sxRules.baopaiMode = 'none';
+  },
+);
+function buildSxRulesPayload(): SxRoomRulesOverrides | null {
+  const ranges: Array<[string, number, number, number]> = [
+    ["drawWallStacks", sxRules.drawWallStacks, 1, 13],
+    ["drawWallStacksPerGang", sxRules.drawWallStacksPerGang, 0, 4],
+    ["dealerMultiplier", sxRules.dealerMultiplier, 1, 10],
+    ["gangScores.melded", sxRules.gangScores.melded, 0, 10],
+    ["gangScores.added", sxRules.gangScores.added, 0, 10],
+    ["gangScores.concealed", sxRules.gangScores.concealed, 0, 10],
+    ["multipliers.selfDraw", sxRules.multipliers.selfDraw, 1, 10],
+    ["multipliers.winAfterKong", sxRules.multipliers.winAfterKong, 1, 10],
+    ["multipliers.robbingKong", sxRules.multipliers.robbingKong, 1, 10],
+    ["multipliers.haiDi", sxRules.multipliers.haiDi, 1, 10],
+    ["pointMinSelfDraw", sxRules.pointMinSelfDraw, 1, 10],
+    ["pointMinDiscardWin", sxRules.pointMinDiscardWin, 1, 10],
+    ["pointSelfDrawMultiplier", sxRules.pointSelfDrawMultiplier, 1, 10],
+  ];
+  for (const [name, value, min, max] of ranges) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      showGameError("game-error", `山西规则参数无效：${name} 需为 ${min}–${max} 的整数`);
+      return null;
+    }
+  }
+  return {
+    tingMode: sxRules.tingMode,
+    lackMode: sxRules.lackMode,
+    jiangMode: sxRules.jiangMode,
+    allowDiscardWin: sxRules.allowDiscardWin,
+    allowMultiWin: sxRules.allowMultiWin,
+    allowRobKong: sxRules.allowRobKong,
+    scoringMode: sxRules.scoringMode,
+    baopaiMode: sxRules.tingMode === "required" ? sxRules.baopaiMode : "none",
+    refundGangOnDraw: sxRules.refundGangOnDraw,
+    drawWallStacks: sxRules.drawWallStacks,
+    drawWallStacksPerGang: sxRules.drawWallStacksPerGang,
+    dealerMultiplier: sxRules.dealerMultiplier,
+    gangScores: {
+      melded: sxRules.gangScores.melded,
+      added: sxRules.gangScores.added,
+      concealed: sxRules.gangScores.concealed,
+    },
+    multipliers: {
+      selfDraw: sxRules.multipliers.selfDraw,
+      winAfterKong: sxRules.multipliers.winAfterKong,
+      robbingKong: sxRules.multipliers.robbingKong,
+      haiDi: sxRules.multipliers.haiDi,
+    },
+    pointMinSelfDraw: sxRules.pointMinSelfDraw,
+    pointMinDiscardWin: sxRules.pointMinDiscardWin,
+    pointSelfDrawMultiplier: sxRules.pointSelfDrawMultiplier,
+  };
+}
+function sxRoomSummary(room: RoomInfo): string {
+  const s = room.sxRules?.sx;
+  if (!s) return "";
+  return [
+    s.tingMode === "required" ? "报听" : "不报听",
+    s.lackMode === "requireOne" ? "缺一门" : "不缺门",
+    s.jiangMode === "twoFiveEight" ? "2-5-8将" : "乱将",
+    s.scoringMode === "point" ? "扣点" : "倍数",
+  ].join(" · ");
+}
 
 const rooms = ref<RoomInfo[]>([]);
 const joinCode = ref("");
@@ -1007,6 +1096,15 @@ async function createAndJoin(replayed = false) {
   let roomCode = "";
   let createdVariant: MahjongVariant | undefined;
   let createdPlayerCount: number | undefined;
+  let sxRulesPayload: SxRoomRulesOverrides | undefined;
+  if (isSxActive.value) {
+    const payload = buildSxRulesPayload();
+    if (!payload) {
+      busy.value = false;
+      return;
+    }
+    sxRulesPayload = payload;
+  }
   try {
     const res = await rest.createRoom({
       mode: "practice",
@@ -1015,6 +1113,7 @@ async function createAndJoin(replayed = false) {
       ...(store.selectedBaseScore === null ? {} : { baseScore: store.selectedBaseScore }),
       // 血流成河 T28：**仅麻将 + 血流**带 variant（xzdd/非麻将省略键 —— 见 `variantField()`）。
       ...variantField(),
+      ...(sxRulesPayload === undefined ? {} : { sxRules: sxRulesPayload }),
     });
     if (res.code !== 0) {
       /**
@@ -1288,6 +1387,94 @@ onUnmounted(() => stopBgm());
 
           <!-- N30③/R454：§7.1 的 POST /api/rooms 前端入口（与「开始游戏」并列，不走匹配队列）。 -->
           <view class="game__create">
+            <!-- 山西麻将：建房可自定义规则（开关 + 核心数值；牌型表跟随后台全局默认） -->
+            <view v-if="isSxActive" class="game__sx-rules">
+              <text class="game__sx-title">山西规则（仅本房生效）</text>
+              <view class="game__sx-grid">
+                <label class="game__sx-field">
+                  <text>报听</text>
+                  <select v-model="sxRules.tingMode" data-field="tingMode">
+                    <option value="none">不强制</option>
+                    <option value="required">必须报听</option>
+                  </select>
+                </label>
+                <label class="game__sx-field">
+                  <text>缺门</text>
+                  <select v-model="sxRules.lackMode" data-field="lackMode">
+                    <option value="none">不要求</option>
+                    <option value="requireOne">必须缺一门</option>
+                  </select>
+                </label>
+                <label class="game__sx-field">
+                  <text>将牌</text>
+                  <select v-model="sxRules.jiangMode" data-field="jiangMode">
+                    <option value="any">乱将</option>
+                    <option value="twoFiveEight">2/5/8</option>
+                  </select>
+                </label>
+                <label class="game__sx-field">
+                  <text>计分</text>
+                  <select v-model="sxRules.scoringMode" data-field="scoringMode">
+                    <option value="fan">番数倍数</option>
+                    <option value="point">扣点</option>
+                  </select>
+                </label>
+                <label class="game__sx-field">
+                  <text>包牌</text>
+                  <select
+                    v-model="sxRules.baopaiMode"
+                    data-field="baopaiMode"
+                    :disabled="sxRules.tingMode !== 'required'"
+                  >
+                    <option value="none">不包牌</option>
+                    <option value="notReadyPaysAll">未报听点炮包三家</option>
+                  </select>
+                </label>
+                <label class="game__sx-field">
+                  <text>留墩</text>
+                  <input type="number" min="1" max="13" v-model.number="sxRules.drawWallStacks" data-field="drawWallStacks" />
+                </label>
+                <label class="game__sx-field">
+                  <text>每杠加墩</text>
+                  <input type="number" min="0" max="4" v-model.number="sxRules.drawWallStacksPerGang" data-field="drawWallStacksPerGang" />
+                </label>
+                <label class="game__sx-field">
+                  <text>庄倍率</text>
+                  <input type="number" min="1" max="10" v-model.number="sxRules.dealerMultiplier" data-field="dealerMultiplier" />
+                </label>
+                <label class="game__sx-field">
+                  <text>明/补/暗杠</text>
+                  <span class="game__sx-inline">
+                    <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.melded" data-field="gangScores.melded" />
+                    <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.added" data-field="gangScores.added" />
+                    <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.concealed" data-field="gangScores.concealed" />
+                  </span>
+                </label>
+                <label class="game__sx-field">
+                  <text>倍率(自摸/杠花/抢杠/海底)</text>
+                  <span class="game__sx-inline">
+                    <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.selfDraw" data-field="multipliers.selfDraw" />
+                    <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.winAfterKong" data-field="multipliers.winAfterKong" />
+                    <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.robbingKong" data-field="multipliers.robbingKong" />
+                    <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.haiDi" data-field="multipliers.haiDi" />
+                  </span>
+                </label>
+                <label class="game__sx-field">
+                  <text>扣点门槛/自摸倍率</text>
+                  <span class="game__sx-inline">
+                    <input type="number" min="1" max="10" v-model.number="sxRules.pointMinSelfDraw" data-field="pointMinSelfDraw" />
+                    <input type="number" min="1" max="10" v-model.number="sxRules.pointMinDiscardWin" data-field="pointMinDiscardWin" />
+                    <input type="number" min="1" max="10" v-model.number="sxRules.pointSelfDrawMultiplier" data-field="pointSelfDrawMultiplier" />
+                  </span>
+                </label>
+              </view>
+              <view class="game__sx-checks">
+                <label><input type="checkbox" v-model="sxRules.allowDiscardWin" data-field="allowDiscardWin" />点炮胡</label>
+                <label><input type="checkbox" v-model="sxRules.allowMultiWin" data-field="allowMultiWin" />一炮多响</label>
+                <label><input type="checkbox" v-model="sxRules.allowRobKong" data-field="allowRobKong" />抢杠胡</label>
+                <label><input type="checkbox" v-model="sxRules.refundGangOnDraw" data-field="refundGangOnDraw" />流局退杠</label>
+              </view>
+            </view>
             <button
               type="button"
               class="btn game__create-room"
@@ -1357,6 +1544,9 @@ onUnmounted(() => stopBgm());
                       room.maxPlayers
                     }}
                     · 底分 {{ room.baseScore }}
+                  </text>
+                  <text v-if="sxRoomSummary(room)" class="game__sx-room-summary">
+                    山西规则：{{ sxRoomSummary(room) }}
                   </text>
                 </view>
               </wd-cell>
@@ -1797,8 +1987,65 @@ onUnmounted(() => stopBgm());
   gap: $ftl-space-4;
   align-items: center;
 }
+.game__create {
+  flex-wrap: wrap;
+}
 .game__create .btn {
   flex: 1;
+}
+.game__sx-rules {
+  box-sizing: border-box;
+  width: 100%;
+  padding: $ftl-space-4;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.5);
+  color: $ftl-color-on-primary;
+  font-size: $ftl-font-xs;
+}
+.game__sx-title {
+  display: block;
+  margin-bottom: $ftl-space-3;
+  font-weight: 700;
+}
+.game__sx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $ftl-space-3;
+}
+.game__sx-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $ftl-space-2;
+}
+.game__sx-field select,
+.game__sx-field input {
+  width: 84px;
+  height: 30px;
+  box-sizing: border-box;
+  border: $ftl-hairline solid $ftl-color-border-control;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-color-surface;
+  color: $ftl-color-text;
+  font-size: $ftl-font-xs;
+}
+.game__sx-inline {
+  display: flex;
+  gap: $ftl-space-1;
+}
+.game__sx-inline input {
+  width: 42px;
+}
+.game__sx-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $ftl-space-3;
+  margin-top: $ftl-space-3;
+}
+.game__sx-room-summary {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-xs;
 }
 .game__join input {
   box-sizing: border-box;

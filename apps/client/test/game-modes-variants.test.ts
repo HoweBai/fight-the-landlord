@@ -27,18 +27,19 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
   it('modeKeyOf：非麻将 = id；麻将 = mahjong:<variant>；全部键唯一', () => {
     const keys = GAME_MODES.map((m) => modeKeyOf(m));
     // 顺序是数据契约的一部分（xzdd 在 xlch 前 ⇒ findMode('mahjong') 返回血战卡）。
-    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'paodekuai']);
+    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx', 'paodekuai']);
     expect(new Set(keys).size, '卡片键不得重复（复合键的核心判据）').toBe(GAME_MODES.length);
     // store 形态（activeMode + activeVariant）：同一函数服务 T27 的 activeModeKey getter。
     expect(modeKeyOf({ id: 'mahjong', variant: 'xlch' })).toBe('mahjong:xlch');
     expect(modeKeyOf({ id: 'mahjong', variant: 'tdh' })).toBe('mahjong:tdh');
+    expect(modeKeyOf({ id: 'mahjong', variant: 'sx' })).toBe('mahjong:sx');
     expect(modeKeyOf({ id: 'doudizhu' })).toBe('doudizhu');
     // 防御：麻将缺 variant ⇒ 回落 xzdd（全局缺省约定；永远给复合键）。
     expect(modeKeyOf({ id: 'mahjong' })).toBe('mahjong:xzdd');
   });
 
-  it('GameModeKey 复合键联合覆盖五张卡（类型层由 vue-tsc 检查）', () => {
-    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh'];
+  it('GameModeKey 复合键联合覆盖六张卡（类型层由 vue-tsc 检查）', () => {
+    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx'];
     expect(typed).toHaveLength(GAME_MODES.length);
   });
 
@@ -59,11 +60,11 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     ]);
   });
 
-  it('麻将拆成三条卡：同 id、key 唯一、名称各就位', () => {
+  it('麻将拆成四条卡：同 id、key 唯一、名称各就位', () => {
     const cards = GAME_MODES.filter((m) => m.id === MAHJONG);
-    expect(cards, '麻将必须是三条卡（血战 + 血流 + 广东推倒胡）').toHaveLength(3);
-    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh']);
-    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '广东推倒胡']);
+    expect(cards, '麻将必须是四条卡（血战 + 血流 + 广东推倒胡 + 山西麻将）').toHaveLength(4);
+    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx']);
+    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '广东推倒胡', '山西麻将']);
     for (const card of cards) {
       // `as const` 条目只含实际写出的键：icon 显式 undefined 是如实声明（既有纪律）。
       expect(card.icon, '每条都要显式写 icon 键').toBeUndefined();
@@ -75,6 +76,7 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     expect(xzdd.variant).toBe('xzdd');
     expect(xlch.variant).toBe('xlch');
     expect(findModeByKey('mahjong:tdh')?.variant).toBe('tdh');
+    expect(findModeByKey('mahjong:sx')?.variant).toBe('sx');
   });
 
   it('findModeByKey：复合键精确命中；裸 mahjong / 未知键 ⇒ undefined', () => {
@@ -87,6 +89,8 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     expect(findModeByKey('mahjong:xzdd')?.name).toBe('四川麻将·血战到底');
     expect(findModeByKey('mahjong:xlch')?.name).toBe('四川麻将·血流成河');
     expect(findModeByKey('mahjong:tdh')?.name).toBe('广东推倒胡');
+    expect(findModeByKey('mahjong:sx')?.name).toBe('山西麻将');
+    expect(findModeByKey('mahjong:sx')?.variant).toBe('sx');
     expect(findModeByKey('mahjong'), '裸 mahjong 不是合法卡片键（身份 = (id, variant)）').toBeUndefined();
     expect(findModeByKey('mahjong:xx')).toBeUndefined();
     expect(findModeByKey('nope')).toBeUndefined();

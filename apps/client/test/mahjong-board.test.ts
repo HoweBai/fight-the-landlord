@@ -2016,3 +2016,57 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     expect(plate('top').classes()).toContain('mj-chip--side-top');
   });
 });
+
+describe('MahjongBoard：山西麻将报听展示（sx）', () => {
+  const sxRules = {
+    ...DEFAULT_CHENGDU_RULES,
+    preset: 'shanxi' as const,
+    sx: {
+      tingMode: 'required' as const,
+      lackMode: 'none' as const,
+      jiangMode: 'any' as const,
+      allowDiscardWin: true,
+      allowMultiWin: false,
+      allowRobKong: true,
+      scoringMode: 'fan' as const,
+      baopaiMode: 'none' as const,
+      refundGangOnDraw: false,
+      drawWallStacks: 7,
+      drawWallStacksPerGang: 1,
+      dealerMultiplier: 1,
+      gangScores: { melded: 1, added: 1, concealed: 2 },
+      multipliers: { selfDraw: 2, winAfterKong: 2, robbingKong: 2, haiDi: 2 },
+      pointMinSelfDraw: 3,
+      pointMinDiscardWin: 6,
+      pointSelfDrawMultiplier: 2,
+      fanTable: { pingHu: 1, pengPengHu: 2, qiDui: 2, qingYiSe: 4, haoHuaQiDui: 4, yiTiaoLong: 4, qingLong: 8, ziYiSe: 8, shiSanYao: 8 },
+    },
+  };
+  it('declaredTing 座位显示「已报听」徽标；declareTingTiles 渲染报听槽', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'sx',
+          mahjongRules: sxRules,
+          declaredTing: [true, false, false, false],
+          claimsForMe: [],
+        }),
+      }),
+    });
+    expect(w.text()).toContain('已报听');
+    expect(w.find('[data-slot="ting"]').exists()).toBe(false);
+
+    const w2 = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'sx',
+          mahjongRules: sxRules,
+          declaredTing: [false, false, false, false],
+          declareTingTiles: [tile(0, 2)],
+          claimsForMe: [],
+        }),
+      }),
+    });
+    expect(w2.find('[data-slot="ting"]').exists()).toBe(true);
+  });
+});

@@ -15,6 +15,7 @@ import {
   type GameType,
   type MahjongRecordView,
   type MahjongVariant,
+  type SxRoomRulesOverrides,
   type PdkRecord,
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
@@ -374,6 +375,8 @@ export function createRoom(payload: {
    * 非麻将带 variant 会被服务端按 10001 拒）。
    */
   variant?: MahjongVariant;
+  /** 山西麻将好友房自定义规则覆盖（仅 variant='sx' + mode='practice' 时带上）。 */
+  sxRules?: SxRoomRulesOverrides;
 }): Promise<RestResponse<RoomInfo>> {
   return authedRequest<RoomInfo>('POST', '/rooms', payload);
 }
