@@ -4,6 +4,7 @@ import {
   CLIENT_CONFIG_KEYS,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_TUIDAOHU_RULES,
+  DEFAULT_SHANXI_RULES,
   ErrCode,
   mahjongRulesClientView,
 } from '@fight-the-landlord/protocol';
@@ -157,6 +158,15 @@ describe('GET /api/config（C7 半边）', () => {
               friendRoomEnabled: false,
               mahjongRules: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES),
             },
+            sx: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: mahjongRulesClientView(DEFAULT_SHANXI_RULES),
+            },
           },
         },
         paodekuai: {
@@ -292,7 +302,7 @@ describe('GET /api/config（C7 半边）', () => {
         goldRoomEnabled: false,
         friendRoomEnabled: false,
       });
-      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh']);
+      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
       // 变体视图只属于麻将（其余玩法不加键）
       expect(cfg.games.doudizhu).not.toHaveProperty('variants');
       expect(cfg.games.paodekuai).not.toHaveProperty('variants');
@@ -491,7 +501,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 137 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 148 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);
@@ -513,6 +523,8 @@ describe('GET /api/config（C7 半边）', () => {
         // 客户端视图里只有变体名与字段名，不含完整内部键名）
         'game.mahjong.xzdd.',
         'game.mahjong.xlch.',
+        'game.mahjong.tdh.',
+        'game.mahjong.sx.',
         'game.levels.mahjong.',
       ]) {
         expect(text, internalKey).not.toContain(internalKey);
@@ -755,4 +767,61 @@ describe('GET /api/config（C7 半边）', () => {
       }
     }
   }, 20000);
+});
+
+describe('games.mahjong.variants.sx（山西麻将配置下发）', () => {
+  it('sx 对称字段/规则视图/档位/倍率；顶层与其它变体形状不变', async () => {
+    const { svc, db } = makeService(seedDb());
+    const set = (key: string, value: unknown) =>
+      db.rows.set(key, { value, version: 3, updatedAt: 'admin', updatedBy: 'admin' });
+    const levels = [{ name: '山西档', baseScore: 25, entryFeePercent: 0 }];
+    set('game.mahjong.enabled', true);
+    set('game.mahjong.sx.enabled', true);
+    set('game.mahjong.sx.entryMultiplier', 30);
+    set('game.levels.mahjong.sx', levels);
+    set('game.mahjong.sx.freeRoomEnabled', true);
+    set('game.mahjong.sx.goldRoomEnabled', false);
+    set('game.mahjong.sx.friendRoomEnabled', true);
+    set('game.mahjong.sx.rules', { preset: 'shanxi', sx: { tingMode: 'required' } });
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      expect(Object.keys(body.data)).toHaveLength(23);
+      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
+      expect(body.data.games.mahjong.variants.sx).toMatchObject({
+        enabled: true,
+        entryMultiplier: 30,
+        baseScoreLevels: levels,
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+      });
+      expect(body.data.games.mahjong.variants.sx.mahjongRules?.sx?.tingMode).toBe('required');
+      expect(body.data.games.mahjong.variants.sx.mahjongRules?.sx?.lackMode).toBe('none');
+    } finally {
+      await probe.close();
+    }
+  });
+
+  it('sx 规则错 preset ⇒ 不下发 mahjongRules（静态回退）；缺 sx 键 ⇒ enabled false/倍率 10', async () => {
+    const { svc, db } = makeService(seedDb());
+    db.rows.set('game.mahjong.sx.rules', {
+      value: { preset: 'chengdu' },
+      version: 3,
+      updatedAt: 'admin',
+      updatedBy: 'admin',
+    });
+    db.rows.delete('game.mahjong.sx.enabled');
+    db.rows.delete('game.mahjong.sx.entryMultiplier');
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      const sx = body.data.games.mahjong.variants.sx;
+      expect(sx.enabled).toBe(false);
+      expect(sx.entryMultiplier).toBe(10);
+      expect(sx).not.toHaveProperty('mahjongRules');
+    } finally {
+      await probe.close();
+    }
+  });
 });

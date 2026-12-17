@@ -255,12 +255,13 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   if (r.playerCount !== undefined && r.playerCount !== 4) return 'playerCount 必须是 4';
   // 推倒胡 T6：variant 合法值来自协议单一真源；真源 = result.variant ?? req.variant。
   if (r.variant !== undefined && !isMahjongVariant(r.variant)) {
-    return 'variant 必须是 xzdd/xlch/tdh 之一';
+    return 'variant 必须是 xzdd/xlch/tdh/sx 之一';
   }
   if (result.variant !== undefined && !isMahjongVariant(result.variant)) {
-    return 'result.variant 必须是 xzdd/xlch/tdh 之一';
+    return 'result.variant 必须是 xzdd/xlch/tdh/sx 之一';
   }
-  const handLength = (result.variant ?? r.variant ?? 'xzdd') === 'tdh' ? 34 : 27;
+  const handVariant = result.variant ?? r.variant ?? 'xzdd';
+  const handLength = handVariant === 'tdh' || handVariant === 'sx' ? 34 : 27;
   if (!Array.isArray(result.winnerSeats)) {
     // T21 起 `won` 由 winnerSeats 推导（D16）—— 形状不合法会让写入期解引用失败。
     return 'result.winnerSeats 必须是数组';

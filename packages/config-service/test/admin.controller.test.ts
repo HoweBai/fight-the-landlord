@@ -166,7 +166,7 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(row(db, 'room.reapIntervalMs')).toMatchObject({ value: 61000, version: v0 + 1 });
   });
 
-  it('GET /api/admin/config：全量 CONFIG_KEYS（137 键）、每键 {value, version}、全局 version = MAX', async () => {
+  it('GET /api/admin/config：全量 CONFIG_KEYS（148 键）、每键 {value, version}、全局 version = MAX', async () => {
     const res = await probe.get('/api/admin/config', AUTH);
 
     expect(res.status).toBe(200);
@@ -180,10 +180,12 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(config['game.baseScoreLevels']!.value).toEqual(row(db, 'game.baseScoreLevels').value);
     // 金币场第 14 键：种子 10（本用例前面的 PUT 都未碰它）
     expect(config['currency.entryMultiplier']!.value).toBe(10);
-    // 麻将两变体（126 键；2026-12-16）：xzdd 默认开、xlch 强制暗上线（种子 false / 倍率 10）
+    // 麻将四变体（148 键；2026-12-18）：xzdd 默认开、xlch/tdh/sx 强制暗上线（种子 false / 倍率 10）
     expect(config['game.mahjong.xzdd.enabled']!.value).toBe(true);
     expect(config['game.mahjong.xlch.enabled']!.value).toBe(false);
     expect(config['game.mahjong.xlch.entryMultiplier']!.value).toBe(10);
+    expect(config['game.mahjong.sx.enabled']!.value).toBe(false);
+    expect(config['game.mahjong.sx.entryMultiplier']!.value).toBe(10);
     expect(res.body.data.version).toBe(Math.max(...Object.values(config).map((c) => c.version)));
   });
 });

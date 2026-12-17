@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
 import {
   CONFIG_CHANGED_CHANNEL,
   PlatformConfigService,
@@ -344,6 +344,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['currency.reliefThresholdCoins', 150],
   // 麻将两变体（2026-12-05；`1799000000000-MahjongVariantConfigSplit` 后的形态：
   // 旧 12 键已删除，两变体各 11 键；xlch.enabled 强制 false = 暗上线）
+  ['game.mahjong.enabled', false],
   ['game.mahjong.xzdd.enabled', true],
   ['game.mahjong.xzdd.freeRoomEnabled', false],
   ['game.mahjong.xzdd.goldRoomEnabled', false],
@@ -393,6 +394,23 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
+  // 山西麻将（1799400000000-MahjongSxConfig；2026-12-18 暗上线）
+  ['game.mahjong.sx.enabled', false],
+  ['game.mahjong.sx.freeRoomEnabled', false],
+  ['game.mahjong.sx.goldRoomEnabled', false],
+  ['game.mahjong.sx.friendRoomEnabled', false],
+  ['game.mahjong.sx.freeBotFillEnabled', false],
+  ['game.mahjong.sx.goldBotFillEnabled', false],
+  ['game.mahjong.sx.entryMultiplier', 10],
+  ['game.mahjong.sx.rakePercent', 0],
+  ['game.mahjong.sx.sbrGoldEnabled', false],
+  ['game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT],
+  ['game.levels.mahjong.sx', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
@@ -437,15 +455,15 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 136 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 148 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(136);
-    // SEED 125 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
-    // 麻将两变体 22 键）；完整 126 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
+    expect(rows).toHaveLength(148);
+    // SEED 148 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    // 麻将四变体 44 键）；完整 148 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
       expect(r.version).toBe(1);

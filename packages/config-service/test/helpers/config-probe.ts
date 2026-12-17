@@ -18,7 +18,7 @@ import {
 import { AdminController } from '../../src/config/admin.controller';
 import { ClientConfigController } from '../../src/config/client-config.controller';
 import { PlatformConfigService } from '../../src/config/platform-config.service';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
 
 /**
  * T3 的测试夹具（**形态照** `test/platform-config.service.test.ts` —— 同一包的既有假库）。
@@ -300,6 +300,23 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.tdh.sbrGoldEnabled', false],
   ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
   ['game.levels.mahjong.tdh', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 山西麻将（sx，1799400000000-MahjongSxConfig；2026-12-18 暗上线）
+  ['game.mahjong.sx.enabled', false],
+  ['game.mahjong.sx.freeRoomEnabled', false],
+  ['game.mahjong.sx.goldRoomEnabled', false],
+  ['game.mahjong.sx.friendRoomEnabled', false],
+  ['game.mahjong.sx.freeBotFillEnabled', false],
+  ['game.mahjong.sx.goldBotFillEnabled', false],
+  ['game.mahjong.sx.entryMultiplier', 10],
+  ['game.mahjong.sx.rakePercent', 0],
+  ['game.mahjong.sx.sbrGoldEnabled', false],
+  ['game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT],
+  ['game.levels.mahjong.sx', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },

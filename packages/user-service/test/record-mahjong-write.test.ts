@@ -460,4 +460,42 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     expect(bad.code).toBe(ErrCode.BAD_PARAM);
     expect(bad.message).toMatch(/34/);
   });
+
+  it('山西麻将 sx：34 位手牌接受并写 variant=sx；27 位 sx 手牌拒收；非法 variant 文案含 sx', async () => {
+    const HAND34 = '0'.repeat(34);
+    const base = mkMahjongReq();
+    const sxReq = mkMahjongReq({
+      gameVersion: 33,
+      variant: 'sx',
+      result: { ...(base.result as MahjongSettlementResult), variant: 'sx' },
+      seats: base.seats.map((s) => ({ ...s, hand: HAND34, ...(s.finalHand ? { finalHand: HAND34 } : {}) })),
+    });
+    const ok = await makeController(db).write(sxReq);
+    expect(ok).toEqual({ ok: true, data: { written: true } });
+    expect(db.records[0]!.params[5]).toBe('sx');
+    expect(db.players.map((p) => p.params[6])).toEqual([HAND34, HAND34, HAND34, HAND34]);
+
+    const bad = await makeController(db).write(
+      mkMahjongReq({
+        gameVersion: 34,
+        variant: 'sx',
+        result: { ...(base.result as MahjongSettlementResult), variant: 'sx' },
+      }),
+    );
+    expect(bad.ok).toBe(false);
+    if (bad.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(bad.code).toBe(ErrCode.BAD_PARAM);
+    expect(bad.message).toMatch(/34/);
+
+    const badVariant = await makeController(db).write(
+      mkMahjongReq({
+        gameVersion: 35,
+        variant: 'bogus' as never,
+        result: { ...(base.result as MahjongSettlementResult), variant: 'bogus' as never },
+      }),
+    );
+    expect(badVariant.ok).toBe(false);
+    if (badVariant.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+    expect(badVariant.message).toContain('xzdd/xlch/tdh/sx');
+  });
 });

@@ -68,6 +68,7 @@ import { PdkRiskConfigSeed1796700000000 } from '../src/migrations/1796700000000-
 import { PdkTwoPlayerSeed1796800000000 } from '../src/migrations/1796800000000-PdkTwoPlayerSeed';
 import { DdzTwoPlayerSeed1799100000000 } from '../src/migrations/1799100000000-DdzTwoPlayerSeed';
 import { MahjongTdhConfig1799200000000, TDH_CONFIG_KEYS } from '../src/migrations/1799200000000-MahjongTdhConfig';
+import { MahjongSxConfig1799400000000, SX_CONFIG_KEYS } from '../src/migrations/1799400000000-MahjongSxConfig';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
@@ -2561,5 +2562,45 @@ describe('广东推倒胡配置种子迁移（1799200000000）', () => {
     expect(downCalls).toHaveLength(1);
     expect(downCalls[0]!.sql).toContain('DELETE FROM');
     expect(downCalls[0]!.params).toEqual([...TDH_CONFIG_KEYS]);
+  });
+});
+
+describe('山西麻将配置种子迁移（1799400000000）', () => {
+  it('up：INSERT IGNORE 11 键（全暗上线/默认 10/规则 DEFAULT_SHANXI_RULES_INPUT）；down 删除 11 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799200000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongSxConfig1799400000000();
+    expect(m.name).toBe('MahjongSxConfig1799400000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(SX_CONFIG_KEYS.length * 4);
+    const byKey = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) byKey.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    expect([...byKey.keys()].sort()).toEqual([...SX_CONFIG_KEYS].sort());
+    expect(byKey.get('game.mahjong.sx.enabled')).toBe(false);
+    expect(byKey.get('game.mahjong.sx.entryMultiplier')).toBe(10);
+    expect(byKey.get('game.mahjong.sx.rakePercent')).toBe(0);
+    expect((byKey.get('game.mahjong.sx.rules') as { preset: string }).preset).toBe('shanxi');
+    expect((byKey.get('game.levels.mahjong.sx') as unknown[]).length).toBe(4);
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual([...SX_CONFIG_KEYS]);
   });
 });

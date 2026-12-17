@@ -135,7 +135,11 @@ export class ClientConfigController {
       return undefined;
     }
     try {
-      return mahjongRulesClientView(parseMahjongRules(raw));
+      const parsed = parseMahjongRules(raw);
+      if (variant === 'sx' && (parsed.preset !== 'shanxi' || !parsed.sx)) {
+        throw new Error('sx rules require preset=shanxi');
+      }
+      return mahjongRulesClientView(parsed);
     } catch {
       this.logger.warn(`${key} invalid; client intro falls back to static`);
       return undefined;
@@ -260,14 +264,14 @@ export class ClientConfigController {
             entryMultiplier = 10;
           }
         }
-      } else if (variant === 'tdh') {
-        // tdh：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
+      } else if (variant === 'tdh' || variant === 'sx') {
+        // tdh/sx：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
         entryMultiplier = 10;
-        const raw = byKey.get('game.mahjong.tdh.entryMultiplier');
+        const raw = byKey.get(`game.mahjong.${variant}.entryMultiplier`);
         if (raw !== undefined) {
           try {
             entryMultiplier = parseConfigValue(
-              'game.mahjong.tdh.entryMultiplier',
+              `game.mahjong.${variant}.entryMultiplier` as never,
               raw,
             ) as number;
           } catch {
@@ -304,6 +308,7 @@ export class ClientConfigController {
     const xzddVariant = readMahjongVariant('xzdd');
     const xlchVariant = readMahjongVariant('xlch');
     const tdhVariant = readMahjongVariant('tdh');
+    const sxVariant = readMahjongVariant('sx');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
@@ -328,7 +333,7 @@ export class ClientConfigController {
         entryMultiplier: xzddVariant.entryMultiplier,
         ...(xzddVariant.mahjongRules ? { mahjongRules: xzddVariant.mahjongRules } : {}),
         // 对称两变体（D3：enabled = 总闸 && 变体开关；缺字段客户端按 spec §7.1 回落）
-        variants: { xzdd: xzddVariant, xlch: xlchVariant, tdh: tdhVariant },
+        variants: { xzdd: xzddVariant, xlch: xlchVariant, tdh: tdhVariant, sx: sxVariant },
       },
       paodekuai: {
         enabled: pdkEnabled,
