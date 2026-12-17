@@ -43,10 +43,10 @@ Audio files under `apps/client/src/static/audio/`,
 recorded license. Their terms are unknown; they are not covered by the root
 `LICENSE`.
 
-四川麻将专用素材另记来源：
+麻将专用素材另记来源：
 
 - `apps/client/src/pages/table/static/mahjong/{my,top,left,right}/*.png`（四个方向的万/筒/条
-  1–9 牌面与牌背）
+  1–9、风（东南西北）、箭（中发白）牌面与牌背）
   从 **幼麟棋牌** `babykylin/babykylin_scmj` 的 Cocos 图集 `Z_my` / `Z_bottom` / `Z_left` /
   `Z_right` / `mjEmpty` 中按 plist 坐标裁切得到（脚本
   `scripts/extract-mahjong-tiles.mjs`）；同名衍生仓库 `zhaozhifei/scmj`、
