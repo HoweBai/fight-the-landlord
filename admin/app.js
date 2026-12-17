@@ -887,7 +887,7 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.tdh.rules': [
     ['作用', '广东推倒胡规则快照（preset=tuidaohu，tdh 轻开关：吃牌/点炮/一炮多响/抢杠/流局阈值/退杠/杠分/附加倍率/牌型倍数）。'],
-    ['取值', 'JSON 原值编辑；服务端由 parseMahjongRules 按严格 schema 校验。'],
+    ['取值', '分组表单编辑；服务端由 parseMahjongRules 按严格 schema 校验。'],
     ['生效', '保存后新开的推倒胡房间使用新规则；已在局中的沿用开局快照。'],
     ['注意', '默认即广东口径；与四川两变体规则互不影响。'],
   ],
@@ -1562,7 +1562,7 @@ const STRUCT_META = {
   'game.mahjong.xzdd.rules': { label: '血战到底规则' },
   'game.mahjong.xlch.rules': { label: '血流成河规则' },
   'game.levels.mahjong.tdh': { label: '广东推倒胡档位表' },
-  'game.mahjong.tdh.rules': { label: '广东推倒胡规则（JSON）' },
+  'game.mahjong.tdh.rules': { label: '广东推倒胡规则' },
   'pay.rechargePackages': { label: '充值档位表' },
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
@@ -2032,6 +2032,292 @@ const MAHJONG_RULES_FORM = {
       ],
     },
   ],
+};
+
+/* ── 广东推倒胡规则表单（2026-12-17，方案 A）────────────────────────
+ * 与四川表单同款纪律：描述表是**纯字面量**（无外部标识符、无函数、无正则；字符串内不放花括号），
+ * protocol 门禁 packages/protocol/src/mahjong/admin-tdh-rules-form.gate.test.ts 会从本文件提取它，
+ * 用真 parseMahjongRules 验证键集/范围/默认值——改这里必须同步协议。 */
+const TDH_RULES_FORM = {
+  // 归一化快照里 `DEFAULT_TUIDAOHU_RULES` 携带的四川遗留字段：读取忽略、保存不写回。
+  legacyTop: [
+    'scoringPolicy',
+    'fanBase',
+    'fanCap',
+    'fanTable',
+    'additiveFanTable',
+    'rootIncludesKong',
+    'selfDrawMode',
+    'minFanToHu',
+    'exchangeThreeEnabled',
+    'exchangeDirection',
+    'lastFourForcedHu',
+    'passHuMode',
+    'directGangMode',
+    'gangTransfer',
+    'refundOnDraw',
+    'huazhuMode',
+    'huazhuPayees',
+    'chajiaoEnabled',
+    'chajiaoAllSameState',
+    'optionalFans',
+    'exchangeWindowMs',
+    'lackWindowMs',
+  ],
+  defaults: {
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    tdh: {
+      allowChi: false,
+      allowDiscardWin: false,
+      allowMultiWin: false,
+      allowRobKong: true,
+      refundGangOnDraw: false,
+      drawWallLeft: 10,
+      gangScores: { melded: 3, added: 1, concealed: 2 },
+      multipliers: {
+        selfDraw: 2,
+        winAfterKong: 2,
+        robbingKong: 2,
+        shootAfterKong: 2,
+        menQing: 2,
+        duanYaoJiu: 2,
+        allYaoJiu: 2,
+        haiDi: 2,
+      },
+      fanTable: {
+        jiHu: 1,
+        pengPengHu: 2,
+        qiDui: 2,
+        hunYiSe: 2,
+        qingYiSe: 4,
+        haoHuaQiDui: 4,
+        hunPeng: 4,
+        hunYaoJiu: 6,
+        xiaoSanYuan: 6,
+        xiaoSiXi: 6,
+        qingPeng: 6,
+        qingQiDui: 6,
+        ziYiSe: 8,
+        qingYaoJiu: 8,
+        daSanYuan: 8,
+        daSiXi: 10,
+        shiSanYao: 10,
+      },
+    },
+  },
+  groups: [
+    {
+      id: 'switches',
+      title: '动作与胡牌开关',
+      note: '一炮多响仅在点炮/抢杠时生效。',
+      fields: [
+        { path: 'tdh.allowChi', type: 'bool', label: '允许吃牌', note: '下家可吃上家弃牌' },
+        { path: 'tdh.allowDiscardWin', type: 'bool', label: '允许点炮胡', note: '放炮者付底分×总倍数' },
+        { path: 'tdh.allowMultiWin', type: 'bool', label: '一炮多响', note: '仅点炮/抢杠时生效' },
+        { path: 'tdh.allowRobKong', type: 'bool', label: '允许抢杠胡', note: '允许抢补杠胡；被抢者包三家' },
+        { path: 'tdh.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '流局时每条杠生成反向退回' },
+      ],
+    },
+    {
+      id: 'pacing',
+      title: '节奏与流局',
+      fields: [
+        {
+          path: 'claimWindowMs',
+          type: 'int',
+          min: 1000,
+          max: 60000,
+          unit: '毫秒',
+          label: '响应窗口',
+          note: '超时自动过（不自动胡/碰/杠/吃）',
+        },
+        {
+          path: 'tdh.drawWallLeft',
+          type: 'int',
+          min: 0,
+          max: 32,
+          unit: '张',
+          label: '流局阈值',
+          note: '牌墙剩余 ≤ 本值即流局；10=5 墩，0=摸空',
+        },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠分倍数',
+      note: '倍底分，0=不计分。',
+      fields: [
+        {
+          path: 'tdh.gangScores.melded',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '明杠（直杠）',
+          note: '点杠者付 倍数×底分',
+        },
+        {
+          path: 'tdh.gangScores.added',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '补杠（弯杠）',
+          note: '其余三家各付 倍数×底分',
+        },
+        {
+          path: 'tdh.gangScores.concealed',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '暗杠（下雨）',
+          note: '其余三家各付 倍数×底分',
+        },
+      ],
+    },
+    {
+      id: 'multipliers',
+      title: '附加倍率',
+      note: '多项可同时成立并相乘；1=关闭该项。',
+      fields: [
+        { path: 'tdh.multipliers.selfDraw', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸', note: '自摸胡' },
+        {
+          path: 'tdh.multipliers.winAfterKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '杠上开花',
+          note: '杠后补牌自摸',
+        },
+        {
+          path: 'tdh.multipliers.robbingKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '抢杠胡',
+          note: '抢杠自动计入',
+        },
+        {
+          path: 'tdh.multipliers.shootAfterKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '杠上炮',
+          note: '杠后补牌弃牌被点炮（仅点炮胡）',
+        },
+        {
+          path: 'tdh.multipliers.menQing',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '门清',
+          note: '无任何副露（暗杠也算副露）',
+        },
+        {
+          path: 'tdh.multipliers.duanYaoJiu',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '断幺九',
+          note: '全牌无 1/9/字牌',
+        },
+        {
+          path: 'tdh.multipliers.allYaoJiu',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '全带幺',
+          note: '每副面子/将都含 1/9/字牌（七对/十三幺不触发）',
+        },
+        {
+          path: 'tdh.multipliers.haiDi',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '海底',
+          note: '胡牌时牌墙剩余 ≤ 流局阈值',
+        },
+      ],
+    },
+    {
+      id: 'fanTable',
+      title: '牌型倍数表',
+      table: 'tdh.fanTable',
+      note: '取满足条件的最大倍数（不叠加）；同值按固定优先级；0=0 倍（全部为 0 时回落 1）。',
+    },
+  ],
+  tables: {
+    'tdh.fanTable': {
+      min: 0,
+      max: 64,
+      keys: [
+        'jiHu',
+        'pengPengHu',
+        'qiDui',
+        'hunYiSe',
+        'qingYiSe',
+        'haoHuaQiDui',
+        'hunPeng',
+        'hunYaoJiu',
+        'xiaoSanYuan',
+        'xiaoSiXi',
+        'qingPeng',
+        'qingQiDui',
+        'ziYiSe',
+        'qingYaoJiu',
+        'daSanYuan',
+        'daSiXi',
+        'shiSanYao',
+      ],
+    },
+  },
+  fanLabels: {
+    jiHu: '鸡胡',
+    pengPengHu: '碰碰胡',
+    qiDui: '七对',
+    hunYiSe: '混一色',
+    qingYiSe: '清一色',
+    haoHuaQiDui: '豪华七对',
+    hunPeng: '混碰',
+    hunYaoJiu: '混幺九',
+    xiaoSanYuan: '小三元',
+    xiaoSiXi: '小四喜',
+    qingPeng: '清碰',
+    qingQiDui: '清七对',
+    ziYiSe: '字一色',
+    qingYaoJiu: '清幺九',
+    daSanYuan: '大三元',
+    daSiXi: '大四喜',
+    shiSanYao: '十三幺',
+  },
+  fanNotes: {
+    jiHu: { desc: '鸡胡：未命中其它牌型的基础型' },
+    pengPengHu: { desc: '碰碰胡：全刻子/杠，无顺子' },
+    qiDui: { desc: '七对：无副露、7 对；四张计两对' },
+    hunYiSe: { desc: '混一色：恰一门数牌 + 至少一张字牌' },
+    qingYiSe: { desc: '清一色：恰一门数牌、无字牌' },
+    haoHuaQiDui: { desc: '豪华七对：七对中至少一个四张同牌' },
+    hunPeng: { desc: '混碰：混一色 + 碰碰胡' },
+    hunYaoJiu: { desc: '混幺九：全为 1/9/字牌且数牌与字牌都有（标准型）' },
+    xiaoSanYuan: { desc: '小三元：两种箭牌刻子 + 第三种箭牌将' },
+    xiaoSiXi: { desc: '小四喜：三种风牌刻子 + 第四种风牌将' },
+    qingPeng: { desc: '清碰：清一色 + 碰碰胡' },
+    qingQiDui: { desc: '清七对：清一色 + 七对' },
+    ziYiSe: { desc: '字一色：全字牌' },
+    qingYaoJiu: { desc: '清幺九：全为同一门数牌 1/9' },
+    daSanYuan: { desc: '大三元：三种箭牌刻子' },
+    daSiXi: { desc: '大四喜：四种风牌刻子' },
+    shiSanYao: { desc: '十三幺：无副露；13 种幺九/字牌各至少 1 张且恰 1 种重复成对' },
+  },
 };
 
 /** 当前全量快照（登录后 loadAll 填充）：key -> {value, version}。 */
@@ -2727,7 +3013,6 @@ function buildKeyCard(key) {
   if (GROUP_HEADER_KEY_SET.has(key)) {
     return buildGameHeader({ name: `${GROUP_HEADER_LABELS[key]}（总开关）` }, key);
   }
-  if (key === 'game.mahjong.tdh.rules') return buildJsonRow(key);
   if (STRUCT_KEYS.has(key)) return buildStructCard(key);
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
   return buildJsonRow(key);
@@ -3319,6 +3604,318 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
 }
 
 /**
+ * 广东推倒胡规则表单编辑器（2026-12-17，方案 A）。
+ * 读取按 `TDH_RULES_FORM` 路径取快照值，缺字段/坏形状回落 defaults；输出严格 4 键
+ * `{preset:'tuidaohu', rulesVersion, claimWindowMs, tdh}`（四川遗留字段忽略不写回）；
+ * 未知字段默认透传（服务端严格解析拒绝）并提供「移除并保存」自救。
+ */
+function buildTdhRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = TDH_RULES_FORM.defaults;
+  const tdhSnap = isPlainObj(snap.tdh) ? snap.tdh : {};
+  const legacyTop = new Set(TDH_RULES_FORM.legacyTop);
+  const fanTableMeta = TDH_RULES_FORM.tables['tdh.fanTable'];
+  const knownTop = new Set(['preset', 'rulesVersion', 'claimWindowMs', 'tdh']);
+  const tdhTopKeys = new Set(['gangScores', 'multipliers', 'fanTable']);
+  const nestedKnown = {
+    gangScores: new Set(),
+    multipliers: new Set(),
+    fanTable: new Set(fanTableMeta.keys),
+  };
+  for (const g of TDH_RULES_FORM.groups) {
+    for (const f of g.fields ?? []) {
+      if (!f.path.startsWith('tdh.')) continue;
+      const segs = f.path.slice(4).split('.');
+      if (segs.length === 1) tdhTopKeys.add(segs[0]);
+      else if (Object.hasOwn(nestedKnown, segs[0])) nestedKnown[segs[0]].add(segs.slice(1).join('.'));
+    }
+  }
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const unknownTopMap = {};
+  for (const [k, v] of Object.entries(snap)) {
+    if (!knownTop.has(k) && !legacyTop.has(k)) unknownTopMap[k] = v;
+  }
+  const unknownTdhMap = {};
+  for (const [k, v] of Object.entries(tdhSnap)) {
+    if (!tdhTopKeys.has(k)) unknownTdhMap[k] = v;
+  }
+  const unknownNested = { gangScores: {}, multipliers: {}, fanTable: {} };
+  for (const tableName of ['gangScores', 'multipliers', 'fanTable']) {
+    const src = isPlainObj(tdhSnap[tableName]) ? tdhSnap[tableName] : {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!nestedKnown[tableName].has(k)) unknownNested[tableName][k] = v;
+    }
+  }
+  const unknownNames = [
+    ...Object.keys(unknownTopMap),
+    ...Object.keys(unknownTdhMap).map((k) => `tdh.${k}`),
+    ...Object.entries(unknownNested).flatMap(([t, m]) =>
+      Object.keys(m).map((k) => `tdh.${t}.${k}`),
+    ),
+  ];
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fanRefs = new Map();
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-tdh-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    const clearErr = () => {
+      errEl.textContent = '';
+    };
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        clearErr();
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+
+  function buildFanGroup(group) {
+    const meta = TDH_RULES_FORM.tables[group.table];
+    const src = isPlainObj(tdhSnap.fanTable) ? tdhSnap.fanTable : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    for (const fanKey of meta.keys) {
+      const fieldPath = `${group.table}.${fanKey}`;
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = fieldPath;
+      const labelText = TDH_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = `mj-tdh-${fieldPath.replace(/\./g, '-')}`;
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = src[fanKey];
+      const dv = getPath(DEFAULTS, fieldPath);
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        ctx.dirty();
+        ctx.state('', '');
+      });
+      row.append(input, errEl);
+      const note = TDH_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        row.append(noteEl);
+      }
+      fanRefs.set(fanKey, { input, errEl, label: labelText, meta });
+      details.append(row);
+    }
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', '当前预设：广东推倒胡'),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按默认重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          '按默认重置全部推倒胡规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。',
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'tuidaohu', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el('p', 'mj-group-note', '保存只写入推倒胡规则字段（preset=tuidaohu）；要整口径重置请用左侧按钮。'),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        let value;
+        try {
+          value = readValue();
+        } catch (err) {
+          removeUnknown = false;
+          ctx.state(err.message, 'err');
+          return;
+        }
+        drop.disabled = true;
+        const res = await putConfigKey(key, value);
+        drop.disabled = false;
+        if (res.ok) await loadAll();
+        else removeUnknown = false;
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (snap.preset !== 'tuidaohu') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 tuidaohu；保存将写为 preset='tuidaohu'。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTopMap)) out[k] = v;
+    }
+    out.preset = 'tuidaohu';
+    out.rulesVersion = rulesVersion;
+    const tdhOut = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTdhMap)) tdhOut[k] = v;
+      tdhOut.gangScores = { ...unknownNested.gangScores };
+      tdhOut.multipliers = { ...unknownNested.multipliers };
+      tdhOut.fanTable = { ...unknownNested.fanTable };
+    }
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(tdhOut, path.slice(4), value);
+    }
+    if (!isPlainObj(tdhOut.fanTable)) tdhOut.fanTable = {};
+    for (const [fanKey, ref] of fanRefs) {
+      const text = ref.input.value.trim();
+      if (text === '') throw fieldErr(ref.errEl, `「${ref.label}」不能为空`);
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < ref.meta.min || n > ref.meta.max) {
+        throw fieldErr(ref.errEl, `「${ref.label}」须为 ${ref.meta.min}–${ref.meta.max} 的整数`);
+      }
+      tdhOut.fanTable[fanKey] = n;
+    }
+    out.tdh = tdhOut;
+    return out;
+  }
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    fanRefs.clear();
+    const box = el('div', 'mj-groups');
+    for (const group of TDH_RULES_FORM.groups) {
+      if (group.table) {
+        box.append(buildFanGroup(group));
+      } else {
+        const sec = el('section', 'mj-group');
+        sec.dataset.group = group.id;
+        sec.append(el('h4', 'mj-group-title', group.title));
+        if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+        for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+        box.append(sec);
+      }
+    }
+    body.append(buildPresetBar(), buildBanners(), box);
+  }
+
+  ctx.bind(readValue, paint);
+  paint();
+}
+
+/**
  * 结构化键整卡编辑器：头部（标题/键名/版本/作用/更多）+ 专属编辑件 + 同款行内保存协议。
  * ctx.bind(getter, resetter)：getter 读 UI 值（不合法抛 Error ⇒ 行内拦截）；resetter 一键还原。
  */
@@ -3371,6 +3968,8 @@ function buildStructCard(key) {
   else if (key === 'game.doudizhu.robot.modelBySkill') buildModelEditor(body, ctx);
   else if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
     buildMahjongRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.tdh.rules') {
+    buildTdhRulesEditor(body, ctx, key);
   }
 
   revertBtn.addEventListener('click', () => {
