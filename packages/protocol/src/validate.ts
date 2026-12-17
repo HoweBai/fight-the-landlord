@@ -27,7 +27,7 @@ import type { MahjongAction } from './mahjong/actions';
 import type { MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
 import { isSichuanTile, isTile, type Tile } from './mahjong/tile';
 // 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
-import { isMahjongVariant } from './mahjong/variant';
+import { isMahjongVariant, MAHJONG_VARIANTS } from './mahjong/variant';
 import { pdkRecentActionsWindow } from './pdk/window';
 import type { SettlementResult } from './settlement';
 
@@ -120,7 +120,7 @@ function assertOptionalPlayerCount(v: unknown, path: string): void {
 function assertOptionalMahjongVariant(v: unknown, path: string): void {
   if (v === undefined) return;
   if (!isMahjongVariant(v)) {
-    throw new ProtocolError(`${path} must be one of xzdd | xlch, got ${JSON.stringify(v)}`);
+    throw new ProtocolError(`${path} must be one of ${MAHJONG_VARIANTS.join(' | ')}, got ${JSON.stringify(v)}`);
   }
 }
 
@@ -505,6 +505,7 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
     case 'discard':
     case 'concealedGang':
     case 'addedGang':
+    case 'declareTing':
       assertTile(v.tile, `${path}.tile`, true);
       break;
     case 'selfDrawHu':
@@ -536,7 +537,7 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
-  const allowHonors = v.variant === 'tdh';
+  const allowHonors = v.variant === 'tdh' || v.variant === 'sx';
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   assertNum(v.seat, `${path}.seat`);
@@ -628,6 +629,17 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (!isObj(v.mahjongRules)) throw new ProtocolError(`${path}.mahjongRules must be an object`);
   if (!Array.isArray(v.revealedHands)) throw new ProtocolError(`${path}.revealedHands must be an array`);
   if (v.windowId !== undefined) assertStr(v.windowId, `${path}.windowId`);
+  if (v.declaredTing !== undefined) {
+    if (!Array.isArray(v.declaredTing) || v.declaredTing.length !== 4) {
+      throw new ProtocolError(`${path}.declaredTing must have length 4`);
+    }
+    v.declaredTing.forEach((b, i) => {
+      if (typeof b !== 'boolean') throw new ProtocolError(`${path}.declaredTing[${i}] must be a boolean`);
+    });
+  }
+  if (v.declareTingTiles !== undefined) {
+    assertTileArray(v.declareTingTiles, `${path}.declareTingTiles`, allowHonors);
+  }
 }
 
 function assertMahjongSettlement(v: unknown, path: string): asserts v is MahjongSettlementResult {
@@ -635,7 +647,7 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
-  const allowHonors = v.variant === 'tdh';
+  const allowHonors = v.variant === 'tdh' || v.variant === 'sx';
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);

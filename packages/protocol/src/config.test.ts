@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('完整键清单恰 137 键（斗地主 2 人开关 + 三变体平行）；客户端子集不变', () => {
+  it('完整键清单恰 148 键（斗地主 2 人开关 + 四变体平行）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -150,6 +150,17 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.tdh.sbrGoldEnabled',
       'game.mahjong.tdh.rules',
       'game.levels.mahjong.tdh',
+      'game.mahjong.sx.enabled',
+      'game.mahjong.sx.freeRoomEnabled',
+      'game.mahjong.sx.goldRoomEnabled',
+      'game.mahjong.sx.friendRoomEnabled',
+      'game.mahjong.sx.freeBotFillEnabled',
+      'game.mahjong.sx.goldBotFillEnabled',
+      'game.mahjong.sx.entryMultiplier',
+      'game.mahjong.sx.rakePercent',
+      'game.mahjong.sx.sbrGoldEnabled',
+      'game.mahjong.sx.rules',
+      'game.levels.mahjong.sx',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -837,10 +848,25 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将三变体完整平行配置（2026-12-17 增 tdh）+ 斗地主 2 人开关：键面 137 与解析', () => {
-  it('CONFIG_KEYS 恰 137，麻将新 33 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(137);
+describe('麻将四变体完整平行配置（2026-12-18 增 sx）+ 斗地主 2 人开关：键面 148 与解析', () => {
+  it('CONFIG_KEYS 恰 148，麻将新 44 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(148);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
+    for (const key of [
+      'game.mahjong.sx.enabled',
+      'game.mahjong.sx.freeRoomEnabled',
+      'game.mahjong.sx.goldRoomEnabled',
+      'game.mahjong.sx.friendRoomEnabled',
+      'game.mahjong.sx.freeBotFillEnabled',
+      'game.mahjong.sx.goldBotFillEnabled',
+      'game.mahjong.sx.entryMultiplier',
+      'game.mahjong.sx.rakePercent',
+      'game.mahjong.sx.sbrGoldEnabled',
+      'game.mahjong.sx.rules',
+      'game.levels.mahjong.sx',
+    ]) {
+      expect(CONFIG_KEYS).toContain(key);
+    }
     for (const key of [
       'game.mahjong.freeRoomEnabled',
       'game.mahjong.goldRoomEnabled',

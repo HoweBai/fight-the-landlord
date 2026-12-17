@@ -185,6 +185,10 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
   exchangeResult?: MahjongExchangeResult;
   /** 当前多行动者窗口 id（客户端原样回传）。 */
   windowId?: string;
+  /** 报听/上架声明状态（按座位；山西麻将输出，其他变体可省略）。 */
+  declaredTing?: boolean[];
+  /** 当前行动者在本回合可用于报听的弃牌候选（仅 sx 报听模式当前行动者 play 阶段）。 */
+  declareTingTiles?: Tile[];
 }
 
 export interface MahjongSettlementResult extends SettlementVector {

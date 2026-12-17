@@ -9,6 +9,7 @@ import type { GameType } from './game';
 import type { PdkPlayerView } from './pdk/types';
 import type { MahjongPlayerView } from './mahjong/types';
 import type { MahjongVariant } from './mahjong/variant';
+import type { SxRulesInput } from './mahjong/sx-rules';
 import { ProtocolError } from './validate';
 
 /**
@@ -49,6 +50,8 @@ export interface RoomInfo {
    * `room.matched`/`room.state_update` 四处内联完成。
    */
   variant?: MahjongVariant;
+  /** 山西麻将房间规则快照（仅 sx 房条件输出；含 claimWindowMs 4 键）。 */
+  sxRules?: SxRulesInput;
 }
 
 /** 下发给客户端的房间成员（已裁剪，**绝不含 `isRobot`**） */

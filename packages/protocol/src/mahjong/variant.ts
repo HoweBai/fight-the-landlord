@@ -10,7 +10,7 @@
  * 它由房间/匹配维度决定，规则只描述计分。
  */
 
-export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'tdh'] as const;
+export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'tdh', 'sx'] as const;
 
 export type MahjongVariant = (typeof MAHJONG_VARIANTS)[number];
 
@@ -22,6 +22,7 @@ export const MAHJONG_VARIANT_LABELS: Readonly<Record<MahjongVariant, string>> = 
   xzdd: '血战到底',
   xlch: '血流成河',
   tdh: '广东推倒胡',
+  sx: '山西麻将',
 });
 
 /** 变体开关关闭时的统一文案。 */

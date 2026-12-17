@@ -10,6 +10,7 @@ import type {
   MahjongSelfDrawMode,
 } from './rules';
 import type { TdhRulesConfig } from './tdh-rules';
+import type { SxRulesConfig } from './sx-rules';
 
 export interface MahjongRulesClientView {
   scoringPolicy: MahjongScoringPolicy;
@@ -31,6 +32,8 @@ export interface MahjongRulesClientView {
   chajiaoEnabled: boolean;
   /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 时存在，避免旧变体视图键集变化）。 */
   tdh?: TdhRulesConfig;
+  /** 山西麻将统一配置（仅 `preset='shanxi'` 时存在）。 */
+  sx?: SxRulesConfig;
 }
 
 export const MAHJONG_RULES_CLIENT_KEYS = [
@@ -67,6 +70,16 @@ export function mahjongRulesClientView(rules: MahjongRulesConfig): MahjongRulesC
             gangScores: { ...rules.tdh.gangScores },
             multipliers: { ...rules.tdh.multipliers },
             fanTable: { ...rules.tdh.fanTable },
+          },
+        }
+      : {}),
+    ...(rules.sx
+      ? {
+          sx: {
+            ...rules.sx,
+            gangScores: { ...rules.sx.gangScores },
+            multipliers: { ...rules.sx.multipliers },
+            fanTable: { ...rules.sx.fanTable },
           },
         }
       : {}),

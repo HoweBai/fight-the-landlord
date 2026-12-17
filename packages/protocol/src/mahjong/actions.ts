@@ -14,6 +14,7 @@ export type MahjongAction =
   | { type: 'discard'; tile: Tile }
   | { type: 'concealedGang'; tile: Tile }
   | { type: 'addedGang'; tile: Tile }
+  | { type: 'declareTing'; tile: Tile }
   | { type: 'selfDrawHu' }
   | { type: 'claim'; claim: MahjongClaim; tiles?: Tile[] };
 

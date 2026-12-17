@@ -6,8 +6,15 @@
  */
 import { ProtocolError } from '../validate';
 import { DEFAULT_TDH_RULES, parseTdhRules, type TdhRulesConfig } from './tdh-rules';
+import {
+  DEFAULT_SX_RULES,
+  parseSxRules,
+  sxRulesOf,
+  type SxRoomRulesOverrides,
+  type SxRulesConfig,
+} from './sx-rules';
 
-export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu';
+export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu' | 'shanxi';
 export type MahjongScoringPolicy = 'named' | 'additive';
 export type MahjongSelfDrawMode = 'addBase' | 'addFan' | 'addPoint' | 'none';
 export type MahjongExchangeDirection = 'random' | 'clockwise' | 'counterclockwise' | 'opposite';
@@ -63,6 +70,8 @@ export interface MahjongRulesConfig {
   lackWindowMs: number;
   /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 出现；其它预设拒绝该键）。 */
   tdh?: TdhRulesConfig;
+  /** 山西麻将统一配置（仅 `preset='shanxi'` 出现；其它预设拒绝该键）。 */
+  sx?: SxRulesConfig;
 }
 
 export type MahjongRulesPublic = MahjongRulesConfig;
@@ -233,6 +242,28 @@ export const DEFAULT_TUIDAOHU_RULES_INPUT = Object.freeze({
   tdh: DEFAULT_TDH_RULES,
 });
 
+/**
+ * 山西麻将完整预设对象（中性旧字段底；真正规则只看 `sx`）。
+ * 旧字段显式关掉换三张/最后四张强胡/花猪/查叫，避免通用代码误触发旧流程。
+ */
+export const DEFAULT_SHANXI_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'shanxi',
+  rulesVersion: 1,
+  fanTable: Object.freeze({}) as Record<string, number>,
+  additiveFanTable: Object.freeze({}) as Record<string, number>,
+  optionalFans: Object.freeze({ ...zeroOptionalFans }) as MahjongOptionalFans,
+  exchangeThreeEnabled: false,
+  lastFourForcedHu: false,
+  passHuMode: 'off',
+  gangTransfer: 'none',
+  huazhuMode: 'off',
+  chajiaoEnabled: false,
+  chajiaoAllSameState: 'none',
+  claimWindowMs: 5000,
+  sx: DEFAULT_SX_RULES,
+});
+
 const TOP_KEYS = new Set<string>([
   'preset',
   'rulesVersion',
@@ -310,7 +341,24 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
   const preset =
     input.preset === undefined
       ? 'chengdu'
-      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu'] as const);
+      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu', 'shanxi'] as const);
+  if (preset === 'shanxi') {
+    for (const key of Object.keys(input)) {
+      if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'sx') {
+        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset shanxi`);
+      }
+    }
+    const out = clone(DEFAULT_SHANXI_RULES) as MahjongRulesConfig;
+    if (input.rulesVersion !== undefined) {
+      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
+    }
+    if (input.claimWindowMs !== undefined) {
+      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
+    }
+    if (input.sx !== undefined) out.sx = parseSxRules(input.sx);
+    else out.sx = parseSxRules(undefined);
+    return out;
+  }
   if (preset === 'tuidaohu') {
     for (const key of Object.keys(input)) {
       if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'tdh') {
@@ -421,6 +469,14 @@ export function parseMahjongRulesSnapshot(input: unknown): MahjongRulesConfig {
       ...(input.tdh === undefined ? {} : { tdh: input.tdh }),
     });
   }
+  if (isObj(input) && input.preset === 'shanxi') {
+    return parseMahjongRules({
+      preset: 'shanxi',
+      ...(input.rulesVersion === undefined ? {} : { rulesVersion: input.rulesVersion }),
+      ...(input.claimWindowMs === undefined ? {} : { claimWindowMs: input.claimWindowMs }),
+      ...(input.sx === undefined ? {} : { sx: input.sx }),
+    });
+  }
   return parseMahjongRules(input);
 }
 
@@ -430,6 +486,29 @@ export function mahjongRulesPreset(preset: MahjongPreset): MahjongRulesConfig {
       ? DEFAULT_SBR_RULES
       : preset === 'tuidaohu'
         ? DEFAULT_TUIDAOHU_RULES
-        : DEFAULT_CHENGDU_RULES,
+        : preset === 'shanxi'
+          ? DEFAULT_SHANXI_RULES
+          : DEFAULT_CHENGDU_RULES,
   ) as MahjongRulesConfig;
+}
+
+/** 建房覆盖合并：全局 sx 规则 + 白名单覆盖 → 完整解析（嵌套逐键合并；互斥在此校验）。 */
+export function mergeSxRules(
+  base: MahjongRulesConfig,
+  overrides: SxRoomRulesOverrides,
+): MahjongRulesConfig {
+  const baseSx = sxRulesOf(base);
+  const mergedSx: Record<string, unknown> = {
+    ...baseSx,
+    ...overrides,
+    gangScores: { ...baseSx.gangScores, ...(overrides.gangScores ?? {}) },
+    multipliers: { ...baseSx.multipliers, ...(overrides.multipliers ?? {}) },
+    fanTable: baseSx.fanTable,
+  };
+  return parseMahjongRules({
+    preset: 'shanxi',
+    rulesVersion: base.rulesVersion,
+    claimWindowMs: base.claimWindowMs,
+    sx: mergedSx,
+  });
 }

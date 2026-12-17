@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MAHJONG_FAN_INFO, MAHJONG_RULE_SUMMARY, MAHJONG_TDH_RULE_SUMMARY } from '@fight-the-landlord/protocol';
+import { MAHJONG_FAN_INFO, MAHJONG_RULE_SUMMARY, MAHJONG_SX_RULE_SUMMARY, MAHJONG_TDH_RULE_SUMMARY, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/protocol';
 import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_TUIDAOHU_RULES } from './rules';
-import { DEFAULT_TDH_RULES } from '@fight-the-landlord/protocol';
+import { DEFAULT_TDH_RULES, DEFAULT_SX_RULES } from '@fight-the-landlord/protocol';
 
 const doc = readFileSync(join(__dirname, '../../../../docs/games/mahjong.md'), 'utf8');
 const tdhDoc = readFileSync(join(__dirname, '../../../../docs/games/guangdong-tuidaohu.md'), 'utf8');
+const sxDoc = readFileSync(join(__dirname, '../../../../docs/games/shanxi-mahjong.md'), 'utf8');
 
 /** 取以 `prefix` 开头的章节，直到下一个 `## ` 标题（末章取到文末）；缺章节返回空串。 */
 function extractSection(prefix: string): string {
@@ -69,11 +70,11 @@ describe('mahjong doc-sync', () => {
     expect(section).not.toContain('血流成河');
   });
 
-  it('§8 记录两变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
+  it('§8 记录四变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 137 键').toContain('137');
-    expect(section).toContain('三变体');
+    expect(section, '§8 应写明全平台 148 键').toContain('148');
+    expect(section).toContain('四变体');
 
     // 保留域总闸（两变体共用）。
     expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');
@@ -96,9 +97,9 @@ describe('mahjong doc-sync', () => {
     }
     expect(section, '缺每变体档位表键').toContain('game.levels.mahjong.<v>');
 
-    // 默认值锚定表格单元格（xzdd 开 / xlch 暗）；描述文字里的 true/false 不能顶替默认格。
-    expect(section, '变体开关默认应为三格 `true` | `false` | `false`').toMatch(
-      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
+    // 默认值锚定表格单元格（xzdd 开 / xlch/tdh/sx 暗）；描述文字里的 true/false 不能顶替默认格。
+    expect(section, '变体开关默认应为四格 `true` | `false` | `false` | `false`').toMatch(
+      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
     );
 
     // 变体由房间/匹配维度决定，不在 rules 内。
@@ -140,5 +141,33 @@ describe('mahjong doc-sync', () => {
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('136 张');
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('广东推倒胡');
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('底分 × 牌型最大倍数');
+  });
+
+  it('sx：136 张/中性默认/报听缺门扣点/7 墩锁定文档', () => {
+    expect(DEFAULT_SHANXI_RULES.preset).toBe('shanxi');
+    expect(DEFAULT_SHANXI_RULES.sx).toEqual(DEFAULT_SX_RULES);
+    expect(DEFAULT_SX_RULES.tingMode).toBe('none');
+    expect(DEFAULT_SX_RULES.lackMode).toBe('none');
+    expect(DEFAULT_SX_RULES.jiangMode).toBe('any');
+    expect(DEFAULT_SX_RULES.allowDiscardWin).toBe(true);
+    expect(DEFAULT_SX_RULES.allowMultiWin).toBe(false);
+    expect(DEFAULT_SX_RULES.allowRobKong).toBe(true);
+    expect(DEFAULT_SX_RULES.scoringMode).toBe('fan');
+    expect(DEFAULT_SX_RULES.baopaiMode).toBe('none');
+    expect(DEFAULT_SX_RULES.drawWallStacks).toBe(7);
+    expect(DEFAULT_SX_RULES.drawWallStacksPerGang).toBe(1);
+    expect(DEFAULT_SX_RULES.gangScores).toEqual({ melded: 1, added: 1, concealed: 2 });
+    expect(DEFAULT_SX_RULES.fanTable.pingHu).toBe(1);
+    expect(DEFAULT_SX_RULES.fanTable.shiSanYao).toBe(8);
+    for (const keyword of [
+      '136 张', '不能吃', '报听', '缺门', '扣点', '流局', '首版不做',
+      '包三家', '报听 / 上架', '将牌', '杠分',
+    ]) {
+      expect(sxDoc, keyword).toContain(keyword);
+    }
+    expect(sxDoc).toContain('7 墩');
+    expect(MAHJONG_SX_RULE_SUMMARY).toContain('136 张');
+    expect(MAHJONG_SX_RULE_SUMMARY).toContain('山西麻将');
+    expect(MAHJONG_SX_RULE_SUMMARY).toContain('不能吃');
   });
 });

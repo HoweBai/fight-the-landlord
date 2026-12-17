@@ -11,8 +11,8 @@ const wire = (payload: unknown) => ({
 });
 
 describe('tdh 变体协议校验', () => {
-  it('MAHJONG_VARIANTS 三值；parse 缺省/tdh/非法', () => {
-    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'tdh']);
+  it('MAHJONG_VARIANTS 四值；parse 缺省/tdh/非法', () => {
+    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
     expect(isMahjongVariant('tdh')).toBe(true);
     expect(parseMahjongVariant('tdh', 'v')).toBe('tdh');
     expect(parseMahjongVariant(undefined, 'v')).toBe('xzdd');

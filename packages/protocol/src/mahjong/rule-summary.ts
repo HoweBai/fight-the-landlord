@@ -94,6 +94,32 @@ export const MAHJONG_TDH_RULE_SUMMARY = [
   MAHJONG_TIMEOUT_SECTION,
 ].join('\n\n');
 
+/** 【山西麻将】基本/流程/计分静态说明（中性默认口径）。 */
+const MAHJONG_SX_BASIC_SECTION =
+  '【山西麻将】\n' +
+  '· 4 人，136 张（万/筒/条 1–9 + 东南西北 + 中发白），无花牌；不能吃，只能碰、杠\n' +
+  '· 每人 13 张，庄家摸第 14 张先出；无换三张、无定缺\n' +
+  '· 默认不强制报听/缺门，乱将，可点炮+自摸；支持报听/上架、缺一门、扣点等规则开关（以房间设置为准）';
+
+const MAHJONG_SX_SCORING_SECTION =
+  '【计分】\n' +
+  '· 番数/倍数模式：底分 × 牌型最大倍数，再乘附加倍率（自摸/杠上开花/抢杠胡/海底）\n' +
+  '· 扣点模式：按所胡牌点数计分（数牌牌面点数，风字 10 分；自摸翻倍，门槛可配）\n' +
+  '· 杠分：明杠点杠者付、补杠/暗杠其余三家各付（可配）\n' +
+  '· 流局：留 7 墩起（每杠多留 1 墩，可配）；流局默认杠分照算（可配退还）\n' +
+  '· 抢杠胡由被抢者包三家；未报听点炮包三家可配';
+
+const MAHJONG_SX_TIMEOUT_SECTION =
+  '【超时与托管】\n' +
+  '· 响应窗口超时=过；出牌阶段能自摸则胡，已报听打出刚摸的牌，未报听按规则自动报听或弃牌\n' +
+  '· 超时、托管、机器人共用同一套自动决策；不自动碰/杠';
+
+export const MAHJONG_SX_RULE_SUMMARY = [
+  MAHJONG_SX_BASIC_SECTION,
+  MAHJONG_SX_SCORING_SECTION,
+  MAHJONG_SX_TIMEOUT_SECTION,
+].join('\n\n');
+
 /** 静态缺省文案（血战到底，`variant` 缺省 = xzdd）。 */
 export const MAHJONG_RULE_SUMMARY = [
   MAHJONG_BASE_SUMMARY,
@@ -117,6 +143,7 @@ import { MAHJONG_FAN_INFO, type MahjongFanInfo } from './fan-info';
 import type { MahjongRulesClientView } from './client-view';
 import { mahjongRulesClientView } from './client-view';
 import { DEFAULT_CHENGDU_RULES } from './rules';
+import { DEFAULT_SX_RULES } from './sx-rules';
 import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from './variant';
 
 function labelOf(key: string): string {
@@ -306,6 +333,21 @@ export function buildMahjongRuleSummary(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
 ): string {
+  if (variant === 'sx') {
+    if (!rules?.sx) return MAHJONG_SX_RULE_SUMMARY;
+    const s = rules.sx;
+    const lines = [
+      '【当前山西麻将设置】',
+      `· 报听：${s.tingMode === 'required' ? '必须报听（上架）' : '不强制报听'}；缺门：${s.lackMode === 'requireOne' ? '必须缺一门' : '不要求缺门'}；将牌：${s.jiangMode === 'twoFiveEight' ? '将牌限数牌 2/5/8' : '乱将'}`,
+      `· 点炮胡：${s.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；一炮多响：${s.allowMultiWin ? '开启' : '关闭（截胡）'}；抢杠：${s.allowRobKong ? '允许' : '关闭'}`,
+      `· 包牌：${s.baopaiMode === 'notReadyPaysAll' ? '未报听点炮包三家' : '不包牌'}；庄家倍率：×${s.dealerMultiplier}`,
+      `· 计分：${s.scoringMode === 'point' ? `扣点（自摸门槛 ${s.pointMinSelfDraw} / 点炮门槛 ${s.pointMinDiscardWin} / 自摸 ×${s.pointSelfDrawMultiplier}）` : '番数/倍数取最大牌型'}`,
+      `· 流局：留 ${s.drawWallStacks} 墩（每杠多留 ${s.drawWallStacksPerGang} 墩）；流局${s.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
+      `· 杠分底分倍数：明杠 ${s.gangScores.melded} / 补杠 ${s.gangScores.added} / 暗杠 ${s.gangScores.concealed}`,
+      `· 牌型倍数：平胡 ${s.fanTable.pingHu} · 碰碰胡 ${s.fanTable.pengPengHu} · 七对 ${s.fanTable.qiDui} · 清一色 ${s.fanTable.qingYiSe} · 一条龙 ${s.fanTable.yiTiaoLong} · 十三幺 ${s.fanTable.shiSanYao}`,
+    ];
+    return [MAHJONG_SX_BASIC_SECTION, lines.join('\n'), MAHJONG_SX_TIMEOUT_SECTION].join('\n\n');
+  }
   if (variant === 'tdh') {
     if (!rules?.tdh) return MAHJONG_TDH_RULE_SUMMARY;
     const t = rules.tdh;
@@ -354,6 +396,18 @@ export function buildMahjongRuleSummaryCompact(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
 ): string {
+  if (variant === 'sx') {
+    const s = rules?.sx ?? DEFAULT_SX_RULES;
+    return [
+      '山西麻将',
+      '136 张',
+      '不能吃',
+      s.tingMode === 'required' ? '必须报听' : '不报听',
+      s.lackMode === 'requireOne' ? '缺一门' : '不缺门',
+      s.jiangMode === 'twoFiveEight' ? '2-5-8将' : '乱将',
+      s.scoringMode === 'point' ? '扣点' : '倍数',
+    ].join(' · ');
+  }
   if (variant === 'tdh') {
     const t = rules?.tdh;
     return [

@@ -140,32 +140,33 @@
 - 超时/托管/机器人共用 `decideMahjongAutoAction`。
 - 血流成河：已胡者的自动决策 = **打刚摸的那张牌**；其 claim 自动决策 = 胡/过（见 §3A）。
 
-## 8. 配置键（三变体完整平行）
+## 8. 配置键（四变体完整平行）
 
-麻将配置域是**完整平行**的三套（2026-12-17 新增广东推倒胡 `tdh`）：全平台配置键共 **137** 个，其中麻将域 34 键 = 域总闸
-`game.mahjong.enabled`（三变体共用）+ 每变体 11 键 × 3（`<v>` = `xzdd` 血战到底 /
-`xlch` 血流成河 / `tdh` 广东推倒胡；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`）。
+麻将配置域是**完整平行**的四套（2026-12-18 新增山西麻将 `sx`）：全平台配置键共 **148** 个，其中麻将域 45 键 = 域总闸
+`game.mahjong.enabled`（四变体共用）+ 每变体 11 键 × 4（`<v>` = `xzdd` 血战到底 /
+`xlch` 血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `game.mahjong.enabled` | `false` | 域总闸（三变体共用）：关 ⇒ 三变体一起关；新入口 12012、存量票暂停保留、在途局打完 |
+| `game.mahjong.enabled` | `false` | 域总闸（四变体共用）：关 ⇒ 四变体一起关；新入口 12012、存量票暂停保留、在途局打完 |
 
-每变体 11 键（`<v>` = `xzdd` / `xlch` / `tdh`，三套独立读写；tdh 种子暗上线 `enabled=false`）：
+每变体 11 键（`<v>` = `xzdd` / `xlch` / `tdh` / `sx`，四套独立读写；tdh/sx 种子暗上线 `enabled=false`）：
 
-| 键 | xzdd 默认 | xlch 默认 | tdh 默认 | 说明 |
-|---|---|---|---|---|
-| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | 变体开关（xzdd 缺键默认开、xlch/tdh 缺键默认关；存在非法值 ⇒ false） |
-| `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | `false` | 免费场 |
-| `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | `false` | 金币场 |
-| `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | `false` | 好友房 |
-| `game.mahjong.<v>.freeBotFillEnabled` | `false` | `false` | `false` | 免费场机器人补位 |
-| `game.mahjong.<v>.goldBotFillEnabled` | `false` | `false` | `false` | 金币场机器人补位 |
-| `game.mahjong.<v>.entryMultiplier` | `10` | `10` | `10` | 入场门槛倍率（金币门槛 = 底分 × 本变体倍率；xlch 缺键回落 xzdd 倍率 → 10；tdh 缺键/坏值 → 10） |
-| `game.mahjong.<v>.rakePercent` | `0` | `0` | `0` | 结算抽水百分比（0–50；缺键/越界 ⇒ 0，不回退另一变体） |
-| `game.mahjong.<v>.sbrGoldEnabled` | `false` | `false` | `false` | 金币场是否允许 SBR 预设规则（tdh 无 SBR，恒不生效） |
-| `game.mahjong.<v>.rules` | 成都默认 | 成都默认 | `tuidaohu` 默认 | 变体规则对象（见下方规则字段表）；三变体各一份、可独立改 |
-| `game.levels.mahjong.<v>` | 默认四档 | 默认四档 | 默认四档 | 该变体档位表（默认 15/80/480/1200，台费 0） |
+| 键 | xzdd 默认 | xlch 默认 | tdh 默认 | sx 默认 | 说明 |
+|---|---|---|---|---|---|
+| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | `false` | 变体开关（xzdd 缺键默认开、xlch/tdh/sx 缺键默认关；存在非法值 ⇒ false） |
+| `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | `false` | `false` | 免费场 |
+| `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | `false` | `false` | 金币场 |
+| `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | `false` | `false` | 好友房 |
+| `game.mahjong.<v>.freeBotFillEnabled` | `false` | `false` | `false` | `false` | 免费场机器人补位 |
+| `game.mahjong.<v>.goldBotFillEnabled` | `false` | `false` | `false` | `false` | 金币场机器人补位 |
+| `game.mahjong.<v>.entryMultiplier` | `10` | `10` | `10` | `10` | 入场门槛倍率（金币门槛 = 底分 × 本变体倍率；xlch 缺键回落 xzdd 倍率 → 10；tdh/sx 缺键/坏值 → 10） |
+| `game.mahjong.<v>.rakePercent` | `0` | `0` | `0` | `0` | 结算抽水百分比（0–50；缺键/越界 ⇒ 0，不回退另一变体） |
+| `game.mahjong.<v>.sbrGoldEnabled` | `false` | `false` | `false` | `false` | 金币场是否允许 SBR 预设规则（tdh/sx 无 SBR，恒不生效） |
+| `game.mahjong.<v>.rules` | 成都默认 | 成都默认 | `tuidaohu` 默认 | `shanxi` 默认 | 变体规则对象（见下方规则字段表）；四变体各一份、可独立改 |
+| `game.levels.mahjong.<v>` | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 该变体档位表（默认 15/80/480/1200，台费 0） |
 
 **变体不在 `game.mahjong.<v>.rules` 内**：变体由房间/匹配维度决定（`RoomInfo.variant`、队列键、
 会话 `session.variant`）；开关/场次/补位/倍率/抽水/SBR/档位/规则全部按变体键取，
@@ -196,9 +197,9 @@
 | `exchangeWindowMs` | 15000 | 15000 |
 | `lackWindowMs` | 15000 | 15000 |
 
-**后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「广东推倒胡」子节点；
+**后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
-`game.mahjong.<v>.rules`（tdh 规则以 JSON 原值编辑，严格 schema 由服务端校验）。保存只写入表单里显示的字段、**不改变 `preset`**；
+`game.mahjong.<v>.rules`（tdh/sx 规则以 JSON 原值编辑，严格 schema 由服务端校验）。保存只写入表单里显示的字段、**不改变 `preset`**；
 整口径切换用「按预设重置全部规则」（服务端按所选预设补默认值）。番表项清空 = 关闭该番（写 0）——
 服务端对缺键会按预设默认合并，所以「删键」并不能关闭番项。
 
@@ -210,7 +211,7 @@
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `tdh_off`）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `tdh_off` / `sx_off`）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 
