@@ -1311,6 +1311,42 @@ ok(app.includes('按预设重置全部规则'), '预设重置按钮文案');
 ok(app.includes('移除这些未知字段并保存'), '未知字段自救按钮文案');
 ok(app.includes('按服务端默认补齐'), '缺字段补齐按钮文案');
 
+/* ── 13. 推倒胡规则表单（2026-12-17 方案 A）────────────────────── */
+const tdhFormBlock = balancedBlock(app, 'const TDH_RULES_FORM', '{', '}');
+ok(tdhFormBlock.length > 500, `推倒胡规则描述表块可提取且非空（实测 ${tdhFormBlock.length} 字符）`);
+ok(tdhFormBlock.includes('fanNotes:'), '推倒胡描述表含 fanNotes');
+ok(tdhFormBlock.includes('legacyTop:'), '推倒胡描述表含 legacyTop');
+for (const title of ['动作与胡牌开关', '节奏与流局', '杠分倍数', '附加倍率', '牌型倍数表']) {
+  ok(tdhFormBlock.includes(`title: '${title}'`), `推倒胡表单分组：${title}`);
+}
+ok(app.includes('function buildTdhRulesEditor(body, ctx, key)'), '推倒胡规则表单渲染器存在');
+const tdhBuildStructCardBlock = functionBody(app, 'function buildStructCard');
+ok(
+  tdhBuildStructCardBlock.includes("key === 'game.mahjong.tdh.rules'") &&
+    tdhBuildStructCardBlock.includes('buildTdhRulesEditor(body, ctx, key)'),
+  'buildStructCard dispatch 识别推倒胡规则键',
+);
+const tdhBuildKeyCardBlock = functionBody(app, 'function buildKeyCard');
+ok(!tdhBuildKeyCardBlock.includes('game.mahjong.tdh.rules'), 'buildKeyCard 不再对推倒胡规则键特判');
+ok(
+  tdhBuildKeyCardBlock.includes('if (STRUCT_KEYS.has(key)) return buildStructCard(key);'),
+  'buildKeyCard 仍走 STRUCT_KEYS → buildStructCard',
+);
+const tdhStructMetaBlock = balancedBlock(app, 'const STRUCT_META', '{', '}');
+ok(
+  /'game\.mahjong\.tdh\.rules':\s*\{\s*label:\s*'广东推倒胡规则'\s*\}/.test(tdhStructMetaBlock),
+  '推倒胡规则标题为结构化表单标题',
+);
+ok(
+  !/'game\.mahjong\.tdh\.rules':\s*\{[^}]*（JSON）/.test(tdhStructMetaBlock),
+  '推倒胡规则标题不再标注 JSON',
+);
+const tdhNotesEntry = app.match(/'game\.mahjong\.tdh\.rules': \[[\s\S]*?\n  \],/);
+ok(
+  tdhNotesEntry !== null && tdhNotesEntry[0].includes('分组表单'),
+  '推倒胡规则 CONFIG_NOTES 提示分组表单编辑',
+);
+
 /* ── 汇总 ────────────────────────────────────────────────────── */
 if (failures.length) {
   console.error(`admin static verify: ${failures.length} FAILED / ${checks} checks`);
