@@ -693,7 +693,7 @@ const CONFIG_NOTES = {
   ],
   // ── 四川麻将两变体（2026-12-05）：域总闸 + 每变体 11 键 ×2 ──────────
   'game.mahjong.enabled': [
-    ['作用', '麻将域总闸（三变体共用）：关 ⇒ 血战到底/血流成河/广东推倒胡一起关闭，匹配/建房被拒绝（12012）。'],
+    ['作用', '麻将域总闸（四变体共用）：关 ⇒ 血战到底/血流成河/广东推倒胡/山西麻将一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
     ['注意', '总闸关闭时两个变体开关都不生效；每个变体的场次开关还需各自的 free/gold/friend 键与变体开关同时打开。'],
@@ -896,6 +896,73 @@ const CONFIG_NOTES = {
     ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
     ['生效', '保存后新开的推倒胡房间/匹配按新档位；已在局中的不受影响。'],
     ['注意', '客户端大厅按此表渲染推倒胡场次卡；空表 ⇒ 不显示任何场次；与四川两变体档位表各自独立。'],
+  ],
+  // ── 山西麻将（2026-12-18，麻将第四变体 sx，暗上线）──────────
+  'game.mahjong.sx.enabled': [
+    ['作用', '山西麻将变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示山西麻将卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与其它麻将变体各自独立。'],
+  ],
+  'game.mahjong.sx.freeRoomEnabled': [
+    ['作用', '山西麻将免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.sx.goldRoomEnabled': [
+    ['作用', '山西麻将金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '山西麻将无 SBR 预设，sbrGoldEnabled 对 sx 不生效。'],
+  ],
+  'game.mahjong.sx.friendRoomEnabled': [
+    ['作用', '山西麻将好友房（房号加入）开关；同时也是建房自定义规则 sxRules 的入口开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房建房可提交 sxRules 覆盖（开关+核心数值，不含 fanTable）；服务端合并校验后冻结进房间快照。'],
+  ],
+  'game.mahjong.sx.freeBotFillEnabled': [
+    ['作用', '山西麻将免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '报听 required 模式下机器人自动决策会自动报听。'],
+  ],
+  'game.mahjong.sx.goldBotFillEnabled': [
+    ['作用', '山西麻将金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按山西麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.sx.entryMultiplier': [
+    ['作用', '山西麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'sx 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.sx.rakePercent': [
+    ['作用', '山西麻将金币场结算抽水比例（对事件后正收益计）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.sx.sbrGoldEnabled': [
+    ['作用', '保留按键（与其它变体键形一致）；山西麻将无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 sx 不生效。'],
+    ['注意', '仅用于配置面形状一致。'],
+  ],
+  'game.mahjong.sx.rules': [
+    ['作用', '山西麻将规则快照（preset=shanxi，含报听/缺门/将牌/点炮/多响/抢杠/扣点/包牌/杠分/留墩/庄闲倍率/牌型表）。'],
+    ['取值', 'JSON 原值编辑（4 键 {preset, rulesVersion, claimWindowMs, sx}）；服务端 parseMahjongRules 严格校验，错 preset/未知键/越界/互斥冲突拒绝。'],
+    ['生效', '保存后新开的山西麻将房间/匹配使用新默认；已在局的沿用开局快照。'],
+    ['注意', '建房自定义白名单不含 fanTable/claimWindowMs/preset；牌型表只读跟随本全局默认。'],
+  ],
+  'game.levels.mahjong.sx': [
+    ['作用', '山西麻将底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的山西麻将房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染山西麻将场次卡；空表 ⇒ 不显示任何场次。'],
   ],
 };
 
@@ -1155,6 +1222,38 @@ const CONFIG_IA = [
           },
         ],
       },
+      {
+        id: 'mahjong-sx',
+        name: '山西麻将',
+        headerKeys: ['game.mahjong.sx.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.sx', 'game.mahjong.sx.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.sx.freeRoomEnabled',
+              'game.mahjong.sx.goldRoomEnabled',
+              'game.mahjong.sx.friendRoomEnabled',
+              'game.mahjong.sx.freeBotFillEnabled',
+              'game.mahjong.sx.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.sx.entryMultiplier',
+              'game.mahjong.sx.rakePercent',
+              'game.mahjong.sx.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
     ],
   },
   {
@@ -1317,6 +1416,7 @@ const GAME_SWITCH_DEFAULTS = {
   'game.mahjong.xzdd.enabled': true,
   'game.mahjong.xlch.enabled': false,
   'game.mahjong.tdh.enabled': false,
+  'game.mahjong.sx.enabled': false,
 };
 
 /**
@@ -1396,6 +1496,7 @@ const CFG_NAV = [
   { leaf: 'nav-cfg-mahjong-xzdd-btn', count: 'nav-count-mahjong-xzdd', domain: 'mahjong-xzdd' },
   { leaf: 'nav-cfg-mahjong-xlch-btn', count: 'nav-count-mahjong-xlch', domain: 'mahjong-xlch' },
   { leaf: 'nav-cfg-mahjong-tdh-btn', count: 'nav-count-mahjong-tdh', domain: 'mahjong-tdh' },
+  { leaf: 'nav-cfg-mahjong-sx-btn', count: 'nav-count-mahjong-sx', domain: 'mahjong-sx' },
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
@@ -1537,18 +1638,29 @@ const CONFIG_CONTROLS = {
   'game.mahjong.tdh.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
   'game.mahjong.tdh.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.mahjong.tdh.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（tdh 不生效）', type: 'bool' },
+  'game.mahjong.sx.enabled': { label: '山西麻将开关', type: 'bool' },
+  'game.mahjong.sx.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.sx.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.sx.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.sx.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.sx.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.sx.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.sx.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.sx.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（sx 不生效）', type: 'bool' },
 };
 
-/** 9 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-05：麻将拆成两变体档位表 + 两套规则。 */
+/** 13 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-18：新增山西麻将档位表与规则。 */
 const STRUCT_KEYS = new Set([
   'game.levels.doudizhu',
   'game.levels.paodekuai',
   'game.levels.mahjong.xzdd',
   'game.levels.mahjong.xlch',
   'game.levels.mahjong.tdh',
+  'game.levels.mahjong.sx',
   'game.mahjong.xzdd.rules',
   'game.mahjong.xlch.rules',
   'game.mahjong.tdh.rules',
+  'game.mahjong.sx.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -1563,6 +1675,8 @@ const STRUCT_META = {
   'game.mahjong.xlch.rules': { label: '血流成河规则' },
   'game.levels.mahjong.tdh': { label: '广东推倒胡档位表' },
   'game.mahjong.tdh.rules': { label: '广东推倒胡规则' },
+  'game.levels.mahjong.sx': { label: '山西麻将档位表' },
+  'game.mahjong.sx.rules': { label: '山西麻将规则' },
   'pay.rechargePackages': { label: '充值档位表' },
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
@@ -3916,6 +4030,53 @@ function buildTdhRulesEditor(body, ctx, key) {
 }
 
 /**
+ * 山西麻将规则 JSON 编辑器：原值编辑 4 键输入（preset/rulesVersion/claimWindowMs/sx）。
+ * 非法 JSON/非对象由 read() 抛错 ⇒ saveRow 行内红字；服务端 parseMahjongRules 再做严格 schema 校验。
+ */
+function buildSxRulesJsonEditor(body, ctx, _key) {
+  const extract = (value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const out = {};
+    if ('preset' in value) out.preset = value.preset;
+    else out.preset = 'shanxi';
+    if ('rulesVersion' in value) out.rulesVersion = value.rulesVersion;
+    if ('claimWindowMs' in value) out.claimWindowMs = value.claimWindowMs;
+    if ('sx' in value) out.sx = value.sx;
+    return out;
+  };
+  const format = (value) => JSON.stringify(extract(value), null, 2);
+  const box = document.createElement('textarea');
+  box.className = 'json-box';
+  box.rows = 16;
+  box.spellcheck = false;
+  box.value = format(ctx.snap);
+  box.addEventListener('input', () => {
+    ctx.dirty();
+    ctx.state('', '');
+  });
+  body.append(box);
+  ctx.bind(
+    () => {
+      const raw = box.value.trim();
+      if (!raw) throw new Error('规则 JSON 不能为空');
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        throw new Error(`JSON 解析失败：${err.message}`);
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('规则必须是 JSON 对象');
+      }
+      return parsed;
+    },
+    () => {
+      box.value = format(ctx.snap);
+    },
+  );
+}
+
+/**
  * 结构化键整卡编辑器：头部（标题/键名/版本/作用/更多）+ 专属编辑件 + 同款行内保存协议。
  * ctx.bind(getter, resetter)：getter 读 UI 值（不合法抛 Error ⇒ 行内拦截）；resetter 一键还原。
  */
@@ -3960,7 +4121,8 @@ function buildStructCard(key) {
     key === 'game.levels.paodekuai' ||
     key === 'game.levels.mahjong.xzdd' ||
     key === 'game.levels.mahjong.xlch' ||
-    key === 'game.levels.mahjong.tdh'
+    key === 'game.levels.mahjong.tdh' ||
+    key === 'game.levels.mahjong.sx'
   ) {
     buildLevelsEditor(body, ctx);
   } else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
@@ -3970,6 +4132,8 @@ function buildStructCard(key) {
     buildMahjongRulesEditor(body, ctx, key);
   } else if (key === 'game.mahjong.tdh.rules') {
     buildTdhRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.sx.rules') {
+    buildSxRulesJsonEditor(body, ctx, key);
   }
 
   revertBtn.addEventListener('click', () => {
