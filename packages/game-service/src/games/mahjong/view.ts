@@ -2,10 +2,13 @@
 import {
   countTiles,
   sortTiles,
+  sxRulesOf,
   tdhRulesOf,
   tileFromType,
+  tileType,
   type MahjongClaimOption,
   type MahjongPlayerView,
+  type Tile,
 } from '@fight-the-landlord/protocol';
 import type { MahjongSession } from '@fight-the-landlord/shared';
 import {
@@ -19,6 +22,11 @@ import {
   isTing,
   lastHuOf,
   mustClearLack,
+  sxCanDeclareTing,
+  sxCanGangFromDiscard,
+  sxCanPeng,
+  sxCheckHu,
+  sxGangWallOk,
   tdhCanGangFromDiscard,
   tdhCanPeng,
   tdhCheckHu,
@@ -52,7 +60,11 @@ function tingSeatsOf(session: MahjongSession): number[] {
     if (!p || p.isOut) continue;
     // 血流已胡者手牌冻结，不再显示听牌（spec §4.4/D15）。
     if (xlch && isHued(p)) continue;
-    if (variant !== 'tdh' && p.lackSuit === null) continue; // 未定缺不可能听
+    if (variant !== 'tdh' && variant !== 'sx' && p.lackSuit === null) continue; // 未定缺不可能听
+    if (variant === 'sx' && session.rules.sx?.tingMode === 'required') {
+      if (p.declaredTing === true) out.push(p.seat);
+      continue;
+    }
     if (isTing(p.hand, p.melds, p.lackSuit, session.rules)) out.push(p.seat);
   }
   return out;
@@ -108,7 +120,74 @@ function claimsForMeTdh(session: MahjongSession, seat: number): MahjongClaimOpti
   return out;
 }
 
+function claimsForMeSx(session: MahjongSession, seat: number): MahjongClaimOption[] {
+  const player = session.players[seat];
+  if (!player || player.isOut) return [];
+  const rules = sxRulesOf(session.rules);
+  const out: MahjongClaimOption[] = [];
+  const pc = session.pendingClaims;
+  if (session.state === 'claim' && pc?.candidates.includes(seat)) {
+    if (pc.responses.some((r) => r.seat === seat)) return [];
+    const hu = sxCheckHu(session, seat, pc.discard, false, pc.kind === 'rob');
+    if (hu.ok) out.push({ claim: 'hu', tile: { ...pc.discard }, fan: hu.score!.fan });
+    if (pc.kind === 'claim') {
+      if (sxCanGangFromDiscard(session, seat, pc.discard)) {
+        out.push({ claim: 'gang', tile: { ...pc.discard } });
+      }
+      if (sxCanPeng(session, seat, pc.discard)) {
+        out.push({ claim: 'peng', tile: { ...pc.discard } });
+      }
+    }
+    out.push({ claim: 'pass' });
+    return out;
+  }
+  if (session.state === 'play' && session.currentPlayer === seat) {
+    const last = session.lastDraw?.tile;
+    if (last) {
+      const hu = sxCheckHu(session, seat, last, true);
+      if (hu.ok) out.push({ claim: 'hu', tile: { ...last }, fan: hu.score!.fan });
+    }
+    if (
+      session.lastDraw?.seat === seat &&
+      player.declaredTing !== true &&
+      sxGangWallOk(session, rules)
+    ) {
+      const counts = countTiles(player.hand, 34);
+      for (let type = 0; type < counts.length; type += 1) {
+        if (counts[type] === 4) out.push({ claim: 'gang', tile: tileFromType(type) });
+      }
+      for (const meld of player.melds) {
+        if (meld.kind !== 'peng') continue;
+        const tile = meld.tiles[0]!;
+        if (player.hand.some((t) => t.s === tile.s && t.r === tile.r)) {
+          out.push({ claim: 'gang', tile: { ...tile } });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function declareTingTilesFor(session: MahjongSession, seat: number): Tile[] | undefined {
+  if (variantOf(session) !== 'sx') return undefined;
+  const rules = sxRulesOf(session.rules);
+  if (rules.tingMode !== 'required') return undefined;
+  if (session.state !== 'play' || session.currentPlayer !== seat) return undefined;
+  const player = session.players[seat];
+  if (!player || player.isOut || player.declaredTing === true) return undefined;
+  const seen = new Set<number>();
+  const out: Tile[] = [];
+  for (const t of sortTiles(player.hand)) {
+    const type = tileType(t);
+    if (seen.has(type)) continue;
+    seen.add(type);
+    if (sxCanDeclareTing(session, seat, t)) out.push({ ...t });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[] {
+  if (variantOf(session) === 'sx') return claimsForMeSx(session, seat);
   if (variantOf(session) === 'tdh') return claimsForMeTdh(session, seat);
   const player = session.players[seat];
   if (!player || player.isOut) return [];
@@ -181,7 +260,7 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
   const hued = isHued(player);
   const mustDiscardSuit = mustClearLack(player) ? player.lackSuit : null;
   const ting =
-    variant === 'tdh'
+    variant === 'tdh' || variant === 'sx'
       ? hued
         ? undefined
         : tingResult(player.hand, player.melds, null, session.rules)
@@ -209,6 +288,7 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
           myPick: exchangePicks.map((t) => ({ ...t })),
         }
       : undefined;
+  const declareTingTiles = declareTingTilesFor(session, seat);
   return {
     roomCode: session.roomCode,
     gameType: 'mahjong',
@@ -242,6 +322,12 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     windowId: session.windowId,
     ...(lastDrawTile === undefined ? {} : { lastDrawTile }),
     ...(exchangeResult === undefined ? {} : { exchangeResult }),
+    ...(variant === 'sx'
+      ? {
+          declaredTing: session.players.map((p) => p.declaredTing === true),
+          ...(declareTingTiles === undefined ? {} : { declareTingTiles }),
+        }
+      : {}),
   };
 }
 

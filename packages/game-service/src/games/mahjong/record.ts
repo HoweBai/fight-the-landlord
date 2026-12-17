@@ -9,7 +9,7 @@ import { huHistoryOf, lastHuOf, settleMahjong, variantOf } from '@fight-the-land
 
 export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelope {
   const variant = variantOf(session);
-  const handTypes: 27 | 34 = variant === 'tdh' ? 34 : 27;
+  const handTypes: 27 | 34 = variant === 'tdh' || variant === 'sx' ? 34 : 27;
   let deltas = [0, 0, 0, 0];
   let burn: MahjongRecordEnvelope['resultSummary']['burn'] = [];
   let rakeTotal = 0;
