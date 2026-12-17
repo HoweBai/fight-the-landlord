@@ -4,12 +4,13 @@
  * 覆盖：管理面开启 sx 键 → 4 人匹配（带 variant）/入座 → 开局视图（136 牌/84→83 墙/无缺门/无换三张/规则快照 shanxi）
  * → 独立 oracle 驱动整局到终局 → 结算（variant=sx、规则 shanxi、零和、endReason=win|wallEmpty）→ 配置按快照还原。
  */
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { DEFAULT_SHANXI_RULES_INPUT, ErrCode } from '@fight-the-landlord/protocol';
 import { assertNoLeak, Checks, ConformanceError, info, sleep, step } from '../lib/assert';
 import { adminGetConfig, adminLogin, adminPutConfig } from '../lib/http';
 import { playMahjongToEnd, startMahjongRoom } from '../lib/mahjong-driver';
 
 const MASTER_KEY = 'game.mahjong.enabled';
+const SX_RULES_KEY = 'game.mahjong.sx.rules';
 const SX_KEYS = ['game.mahjong.sx.enabled', 'game.mahjong.sx.freeRoomEnabled'] as const;
 
 async function putOrThrow(admin: string, key: string, value: unknown): Promise<void> {
@@ -34,6 +35,11 @@ export async function runSlice41(): Promise<{ passed: string[] }> {
   }
   const prevSameIp = config['risk.predicate.sameIp']?.value === true;
   const prevSameDevice = config['risk.predicate.sameDevice']?.value === true;
+  const prevRules = config[SX_RULES_KEY]?.value;
+  checks.that(
+    typeof prevRules === 'object' && prevRules !== null,
+    '管理面存在 sx 规则键（对象）',
+  );
   let restored = false;
   const restore = async (): Promise<void> => {
     if (restored) return;
@@ -41,17 +47,26 @@ export async function runSlice41(): Promise<{ passed: string[] }> {
     await adminPutConfig('risk.predicate.sameIp', prevSameIp, admin);
     await adminPutConfig('risk.predicate.sameDevice', prevSameDevice, admin);
     for (const [key, value] of prev) await putOrThrow(admin, key, value);
+    if (prevRules !== undefined) await putOrThrow(admin, SX_RULES_KEY, prevRules);
     const after = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
     const afterCfg = after.body?.data?.config ?? {};
     for (const [key, value] of prev) {
       checks.eq(afterCfg[key]?.value, value, `还原后读数 ${key} = 快照原值`);
     }
-    info(`sx 配置已按快照还原（${prev.size} 键）`);
+    if (prevRules !== undefined) {
+      checks.eq(
+        JSON.stringify(afterCfg[SX_RULES_KEY]?.value),
+        JSON.stringify(prevRules),
+        '还原后读数 game.mahjong.sx.rules = 快照原值',
+      );
+    }
+    info(`sx 配置已按快照还原（${prev.size + 1} 键）`);
   };
 
   try {
     await putOrThrow(admin, 'risk.predicate.sameIp', false);
     await putOrThrow(admin, 'risk.predicate.sameDevice', false);
+    await putOrThrow(admin, SX_RULES_KEY, DEFAULT_SHANXI_RULES_INPUT);
     await putOrThrow(admin, 'game.mahjong.sx.freeRoomEnabled', true);
     await putOrThrow(admin, 'game.mahjong.sx.enabled', true);
     await putOrThrow(admin, MASTER_KEY, true);
@@ -75,8 +90,10 @@ export async function runSlice41(): Promise<{ passed: string[] }> {
       const total = view.cardCounts.reduce((a, b) => a + b, 0);
       checks.eq(total, 53, `deal[${i}] 总手牌 53（庄家 14 + 其余 13）`);
       checks.that(
-        view.mahjongRules.preset === 'shanxi' && view.mahjongRules.sx !== undefined,
-        `deal[${i}] 规则快照为 shanxi（含 sx 统一配置）`,
+        view.mahjongRules.preset === 'shanxi' &&
+          view.mahjongRules.sx !== undefined &&
+          view.mahjongRules.sx.tingMode === 'none',
+        `deal[${i}] 规则快照为 shanxi 中性默认（含 sx 统一配置）`,
       );
       checks.that(
         Array.isArray(view.declaredTing) && view.declaredTing.every((b) => b === false),

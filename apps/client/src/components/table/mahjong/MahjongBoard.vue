@@ -1243,7 +1243,7 @@ watch(
       enqueueCallout({
         seat: ev.seat,
         main: ev.selfDraw ? '自摸' : '胡',
-        ...(ev.fan > 0 ? { sub: `${ev.fan} 番` } : {}),
+        ...(ev.fan > 0 ? { sub: isSx.value ? `得分 ${ev.fan}` : `${ev.fan} 番` } : {}),
       });
     }
   },

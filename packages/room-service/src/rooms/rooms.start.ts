@@ -10,6 +10,7 @@ import {
   capabilitiesFor,
   mahjongVariantOffReason,
   parseMahjongRulesSnapshot,
+  toSxRulesInput,
   type Card,
   type CurrencyApplyData,
   type EntryFeeSkipReason,
@@ -373,10 +374,14 @@ export class RoomStartService {
     } else if (isMahjong) {
       try {
         if (variant === 'sx') {
-          rules =
-            room.sxRules !== undefined
-              ? parseMahjongRulesSnapshot(room.sxRules)
-              : this.configCache.mahjongRules('sx');
+          if (room.sxRules !== undefined) {
+            rules = parseMahjongRulesSnapshot(room.sxRules);
+          } else {
+            rules = this.configCache.mahjongRules('sx');
+            if (rules.preset === 'shanxi' && rules.sx) {
+              await this.rooms.setSxRulesSnapshot(code, toSxRulesInput(rules));
+            }
+          }
           if (rules.preset !== 'shanxi' || !rules.sx) {
             throw new Error('sx rules must use preset=shanxi');
           }

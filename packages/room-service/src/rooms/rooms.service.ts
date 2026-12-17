@@ -497,6 +497,16 @@ export class RoomsService {
   }
 
   /**
+   * 山西麻将缺省快照回填（旧/异常房无 sxRules 时，开局把本次解析出的 4 键快照写回 meta，
+   * 避免重试窗口内后台改默认导致同一房间下次重试拿到不同规则）。
+   */
+  async setSxRulesSnapshot(code: string, sxRules: SxRulesInput): Promise<void> {
+    const meta = await this.readMeta(code);
+    if (!meta || meta.variant !== 'sx') return;
+    await this.writeMeta({ ...meta, sxRules });
+  }
+
+  /**
    * 退房**腾座位**（本片 · spec §3.5 / R906）—— `join` 的对称操作。
    *
    * **为什么必须有它**：本片引入「满即开局 / 不足则补机器人」之后，漏座的 `3/3` 房间

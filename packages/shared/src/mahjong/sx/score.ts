@@ -109,6 +109,7 @@ export function sxScoreFeatures(
     const total = point * selfMul;
     const items = [`点数×${point}`];
     if (context.selfDraw) items.push(`自摸×${selfMul}`);
+    if (context.robbingKong) items.push('抢杠胡×1');
     return {
       fan: point,
       multiplier: total,
@@ -164,7 +165,9 @@ export function sxScoreBestHand(input: {
       (score.multiplier === best.multiplier && score.fan > best.fan) ||
       (score.multiplier === best.multiplier &&
         score.fan === best.fan &&
-        score.items.join('|') < best.items.join('|'))
+        (FAN_PRIORITY.indexOf(score.baseKey) < FAN_PRIORITY.indexOf(best.baseKey) ||
+          (FAN_PRIORITY.indexOf(score.baseKey) === FAN_PRIORITY.indexOf(best.baseKey) &&
+            score.items.join('|') < best.items.join('|'))))
     ) {
       best = score;
     }
@@ -197,8 +200,9 @@ export function sxTingTiles(
   melds: readonly MahjongMeldView[],
   rules: SxRulesConfig,
 ): Tile[] {
-  const counts = countTiles(hand, 34);
   const meldTiles = melds.flatMap((m) => m.tiles);
+  // 自己副露里的牌同样占用牌张：已碰/杠的牌不能计作可胡张（防“死听”）。
+  const counts = countTiles([...hand, ...meldTiles], 34);
   const out: Tile[] = [];
   for (let type = 0; type < 34; type += 1) {
     if (counts[type]! >= 4) continue;

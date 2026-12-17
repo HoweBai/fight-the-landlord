@@ -31,7 +31,7 @@ export interface MahjongRoom {
   bySeat: Map<number, HarnessClient>;
   deals: MahjongPlayerView[];
   matched: any[];
-  /** 非默认变体记录（xzdd/缺省为 undefined，保持旧形状；支持 xlch/tdh）。 */
+  /** 非默认变体记录（xzdd/缺省为 undefined，保持旧形状；支持 xlch/tdh/sx）。 */
   variant?: MahjongVariant;
 }
 
@@ -195,6 +195,10 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
   if (view.variant === 'xlch' && view.huInfos.some((h) => h.seat === view.seat) && view.lastDrawTile) {
     return { ...view.lastDrawTile };
   }
+  // 山西麻将已报听：只能打刚摸到的牌（服务端会拒绝其它弃牌）。
+  if (view.variant === 'sx' && view.declaredTing?.[view.seat] === true && view.lastDrawTile) {
+    return { ...view.lastDrawTile };
+  }
   const tile = view.hand[0];
   if (!tile) throw new ConformanceError('mahjong oracle：行动者手牌为空（对局应已结束）');
   return { ...tile };
@@ -224,6 +228,9 @@ export function pickMahjongAction(view: MahjongPlayerView): MahjongAction | null
   }
   if (view.state === 'play') {
     if (hu) return { type: 'selfDrawHu' };
+    if (view.variant === 'sx' && view.declareTingTiles && view.declareTingTiles.length > 0) {
+      return { type: 'declareTing', tile: { ...view.declareTingTiles[0]! } };
+    }
     return { type: 'discard', tile: pickDiscardTile(view) };
   }
   return null;

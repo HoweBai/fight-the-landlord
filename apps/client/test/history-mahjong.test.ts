@@ -349,3 +349,32 @@ describe('T32 ⑤ 旧记录兼容：huHistory 缺失/空 ⇒ 按 won 回落单�
     expect(flat(wrapper.find('.history__result').text())).toBe('胡');
   });
 });
+
+describe('山西麻将 sx 历史记录展示', () => {
+  it('显示山西麻将标签；缺门列显示 —；得分单位用「分」而非「番」', async () => {
+    const rec = mahjongRecord({
+      roomCode: 'MJ-SX',
+      variant: 'sx',
+      seats: [
+        seatFixture(0, { isOut: true, won: true, delta: 30, fan: 3, huHistory: [hu(0, { fan: 3, items: ['点数×3', '自摸×2'] })] }),
+        seatFixture(1, { delta: -10 }),
+        seatFixture(2, { delta: -10 }),
+        seatFixture(3, { delta: -10 }),
+      ],
+    });
+    const { wrapper } = mountHistory([rec]);
+    await flushPromises();
+    await chooseMahjong(wrapper);
+    const card = wrapper.find('.history__card');
+    expect(flat(card.text())).toContain('山西麻将');
+    expect(flat(card.text())).toContain('3 分');
+    expect(flat(card.text())).not.toContain('3 番');
+    expect(flat(card.text())).not.toContain('四川麻将');
+    await wrapper.find('.history__summary').trigger('click');
+    await flushPromises();
+    const expanded = flat(wrapper.find('.history__card').text());
+    expect(expanded).not.toContain('未定缺');
+    expect(expanded).toContain('—');
+    expect(expanded).not.toContain('番');
+  });
+});

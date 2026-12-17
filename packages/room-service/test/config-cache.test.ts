@@ -1602,7 +1602,7 @@ describe('麻将两变体配置（2026-12-05）：变体开关与按变体读取
   it('麻将场次/补位缺键 ⇒ 各自 false（不因变体改变缺省方向）', async () => {
     const cache = await cacheWith({ 'game.mahjong.enabled': true });
     try {
-      for (const v of ['xzdd', 'xlch', 'tdh'] as const) {
+      for (const v of ['xzdd', 'xlch', 'tdh', 'sx'] as const) {
         expect(cache.friendRoomEnabled('mahjong', v)).toBe(false);
         expect(cache.freeRoomEnabled('mahjong', v)).toBe(false);
         expect(cache.goldRoomEnabled('mahjong', v)).toBe(false);

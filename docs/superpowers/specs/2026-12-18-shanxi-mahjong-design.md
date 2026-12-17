@@ -379,3 +379,21 @@
 | 低-1..8 | 命名/错误文案/view 校验/读侧边界/compact 文案/client 默认源/settlement 空字段/文档同步 | 均在 §4.1/§4.4/§4.7/§4.8/§5 明确（`assertOptionalMahjongVariant` 文案由枚举生成；compact 固定字段；`settleSx` 空字段形状；非 sx 非空 sxRules 判坏房；静态默认从 protocol 导入；doc-sync 同步旧段落） |
 
 **结论**：所有阻断项与高优先级项已处置；修订后（v0.2）进入实现计划与计划对抗审查。
+
+### 9.2 代码审查记录（独立 reviewer，范围 `226a3db..fc322e7`）
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Critical | 无 | — |
+| Important-1 | `parseSxRules` 放行 `sx:null`，损坏配置/房间静默归一默认 | 仅 `undefined` 回落默认；`null` 抛 `ProtocolError`；补协议与 `readMeta` 负例测试 |
+| Important-2 | `sxTingTiles` 未计入副露已占用牌张，可出现“死听/报听” | 枚举时把手牌+副露合并计数，`>=4` 跳过；补副露满 4 张回归测试 |
+| Important-3 | conformance driver 未实现 sx 报听/已报听打摸牌，slice-41 可能假绿 | driver 支持 `declareTingTiles`→`declareTing` 与已报听只打 `lastDrawTile`；补 driver 单测；slice-41 显式设置并还原中性 sx 规则快照 |
+| Minor-4 | 扣点模式抢杠 items 无“抢杠胡”标记，结算显示点炮 | point 模式抢杠 items 追加 `抢杠胡×1`；补测试 |
+| Minor-5 | 牌桌胡牌播报对 sx 固定显示“N 番” | sx 改为“得分 N” |
+| Minor-6 | 历史页 sx 缺门列显示空串而非 `—` | 改为 `—`；补 history sx 测试 |
+| Minor-7 | `parseSxRoomOverrides` 显式 `undefined` 字段覆盖默认 | 跳过 `raw === undefined`；补测试 |
+| Minor-8 | `rooms.start` sx 缺快照回退全局时未写回 meta | 新增 `RoomsService.setSxRulesSnapshot`，回退时写回 4 键快照 |
+| Minor-9 | 测试遗漏（分派入口/副露死听/driver 报听/config-cache 循环） | 补 `checkHu/tingTiles/isTing/isForcedHu/claimCandidates/finishMahjong` 分派、副露死听、driver 报听、config-cache `sx` 循环测试 |
+| Minor-10 | 文档/注释残留与 tie-break 顺序 | 更新 `client-protocol.md`、`run.ts`/driver 注释；`sxScoreBestHand` 并列改为按固定 `FAN_PRIORITY` 裁决 |
+
+**验证补充**：修复后复跑 protocol 430、shared sx 17、room-service 相关 69、conformance 62、client 相关 18 + 全量（2152 通过 / 既有 app-endpoint 环境性失败）、`verify-admin-static` 810；lint 全绿。

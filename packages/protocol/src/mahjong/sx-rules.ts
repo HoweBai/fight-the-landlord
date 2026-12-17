@@ -329,9 +329,9 @@ function assertSxCrossRules(path: string, rules: SxRulesConfig): void {
   }
 }
 
-/** 合并默认值并严格校验完整 sx 规则对象；undefined/null ⇒ 默认副本。 */
+/** 合并默认值并严格校验完整 sx 规则对象；仅 undefined ⇒ 默认副本（null/非对象拒绝）。 */
 export function parseSxRules(input: unknown): SxRulesConfig {
-  if (input === undefined || input === null) return clone();
+  if (input === undefined) return clone();
   if (!isObj(input)) throw new ProtocolError('mahjongRules.sx 必须是对象');
   const out = clone();
   applyRuleFields(out, input, 'mahjongRules.sx', true);
@@ -347,10 +347,12 @@ export function parseSxRoomOverrides(input: unknown): SxRoomRulesOverrides {
   applyRuleFields(full, input, 'sxRules', false);
   const out: SxRoomRulesOverrides = {};
   for (const key of Object.keys(input)) {
+    const raw = input[key];
+    if (raw === undefined) continue; // 显式 undefined 视作未提供（不覆盖全局默认）
     if (key === 'gangScores') {
       out.gangScores = parsePartialSubInts<SxGangScores>(
         'sxRules.gangScores',
-        input.gangScores,
+        raw,
         ['melded', 'added', 'concealed'],
         0,
         10,
@@ -358,7 +360,7 @@ export function parseSxRoomOverrides(input: unknown): SxRoomRulesOverrides {
     } else if (key === 'multipliers') {
       out.multipliers = parsePartialSubInts<SxMultipliers>(
         'sxRules.multipliers',
-        input.multipliers,
+        raw,
         MAHJONG_SX_MULTIPLIER_KEYS,
         1,
         10,

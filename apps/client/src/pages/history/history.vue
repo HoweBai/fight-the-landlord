@@ -876,7 +876,7 @@ onMounted(() => {
                       {{ p.seat === card.record.ownSeat ? '我' : (p.nickname ?? `玩家${p.seat}`) }}
                     </text>
                     <text class="history__player-role">
-                      {{ card.variant === 'sx' ? '' : (p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}`) }}
+                      {{ card.variant === 'sx' ? '—' : (p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}`) }}
                     </text>
                     <!-- T32：每座是否胡过读 `won`（血流 isOut 恒 0；旧记录 won 由 T22 读取面补出）。 -->
                     <text class="history__player-role">{{ p.won ? '已胡' : '未胡' }}</text>

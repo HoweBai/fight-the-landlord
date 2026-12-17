@@ -6,9 +6,11 @@ import {
   type SxRulesConfig,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import { createMahjongSession, type MahjongSession } from '../session';
+import { createMahjongSession, finishMahjong, type MahjongSession } from '../session';
 import { applyMahjongAction, autoAction, timeoutMahjong } from '../actions';
 import { settleMahjong } from '../settle';
+import { checkHu, claimCandidates, isForcedHu } from '../claims';
+import { isTing, tingTiles } from '../ting';
 import { createSxDeck, SX_WALL_AFTER_DEAL } from './deck';
 import { sxHuDecompositions } from './hu';
 import { sxScoreBestHand, sxTingTiles } from './score';
@@ -245,6 +247,27 @@ describe('sx 胡牌/牌型/计分', () => {
     );
     expect(honorScore.fan).toBe(10);
     expect(honorScore.multiplier).toBe(10);
+    // point 模式抢杠须在 items 留下「抢杠胡」标记（客户端结算按此识别）
+    const pointRob = sxScoreBestHand(
+      ctx({
+        hand: pingHand(),
+        rules: point,
+        context: {
+          selfDraw: false, winAfterKong: false, robbingKong: true, haiDi: false,
+          winningTile: t(0, 3),
+        },
+      }),
+    );
+    expect(pointRob.items).toContain('抢杠胡×1');
+    // 副露已占满 4 张同牌 ⇒ 不再算听牌（防死听）
+    const meldsDead: MahjongMeldView[] = [
+      { kind: 'peng', tiles: [t(1, 5), t(1, 5), t(1, 5)], fromSeat: 1 },
+    ];
+    const handDead = [
+      t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6),
+      t(2, 7), t(2, 8), t(2, 9), t(1, 5),
+    ];
+    expect(sxTingTiles(handDead, meldsDead, sxOf())).toEqual([]);
     // 听 1 筒（1 点）在默认门槛下不可达
     const handWait1 = [t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6), t(0, 7), t(0, 8), t(0, 9), t(2, 1), t(2, 1), t(2, 1), t(1, 1)];
     expect(sxTingTiles(handWait1, [], point)).toEqual([]);
@@ -459,6 +482,30 @@ describe('sx 报听/动作/结算', () => {
     const sr = settleMahjong(refund);
     expect(sr.events.some((e) => e.kind === 'refund' && e.reason === 'drawRefund')).toBe(true);
     expect(sr.scoreChanges.every((c) => c.delta === 0)).toBe(true);
+  });
+
+  it('分派入口：checkHu/tingTiles/isTing/isForcedHu/finishMahjong 对 sx 生效', () => {
+    const s = feed(make());
+    s.players[0]!.hand = [t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6), t(1, 7), t(1, 8), t(1, 9), t(2, 1), t(2, 1), t(2, 1), t(1, 2), t(1, 2)];
+    s.lastDraw = { seat: 0, tile: t(1, 2), fromKong: false };
+    expect(checkHu(s, 0, t(1, 2), true).ok).toBe(true);
+    const handWait = [t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6), t(1, 7), t(1, 8), t(1, 9), t(2, 1), t(2, 1), t(2, 1), t(1, 2)];
+    expect(tingTiles(handWait, [], null, rules())).toEqual([t(1, 2)]);
+    expect(isTing(handWait, [], null, rules())).toBe(true);
+    s.wall = Array.from({ length: 2 }, () => t(2, 9));
+    expect(isForcedHu(s, 0, t(1, 2))).toBe(false);
+    s.pendingClaims = {
+      kind: 'claim', discard: t(3, 3), fromSeat: 1, candidates: [], responses: [],
+    };
+    expect(claimCandidates(s)).toEqual([]);
+    s.pendingClaims = null;
+    s.players[0]!.huHistory = [
+      { seat: 0, fromSeat: null, tile: t(1, 2), fan: 1, multiplier: 1, items: ['平胡×1'], selfDraw: true },
+    ];
+    const ended = finishMahjong(s, 100);
+    expect(ended.state).toBe('ended');
+    expect(ended.endReason).toBe('win');
+    expect(ended.winnerSeats).toEqual([0]);
   });
 
   it('性质：随机动作序列（默认规则）牌数守恒、零和、自动推进到终局', () => {

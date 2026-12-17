@@ -82,6 +82,7 @@ describe('sx 变体与规则对象', () => {
     expect(snap.claimWindowMs).toBe(5000);
     expect(snap.sx).toEqual(DEFAULT_SX_RULES);
     expect(parseMahjongRulesSnapshot(parsed)).toEqual(parsed);
+    expect(() => parseMahjongRulesSnapshot({ preset: 'shanxi', sx: null })).toThrow(ProtocolError);
     expect(toSxRulesInput(parsed)).toEqual(DEFAULT_SHANXI_RULES_INPUT);
   });
 
@@ -135,6 +136,7 @@ describe('sx 变体与规则对象', () => {
       { sx: { baopaiMode: 'notReadyPaysAll' } },
       { unknownKey: 1 },
       { sx: 'x' },
+      { sx: null },
       { preset: 'tuidaohu', sx: DEFAULT_SX_RULES },
     ]) {
       expect(
@@ -153,6 +155,9 @@ describe('sx 变体与规则对象', () => {
     });
     expect(parseSxRoomOverrides({ gangScores: { melded: 5 }, multipliers: { haiDi: 3 } })).toEqual({
       gangScores: { melded: 5 }, multipliers: { haiDi: 3 },
+    });
+    expect(parseSxRoomOverrides({ tingMode: 'required', lackMode: undefined })).toEqual({
+      tingMode: 'required',
     });
     for (const bad of [
       null,

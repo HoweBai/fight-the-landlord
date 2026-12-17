@@ -143,6 +143,10 @@ describe('rooms-service 山西麻将 sx：建房规则快照/覆盖/meta/队列'
     redis.hashes.get('room:SX0004')!.sxRules = JSON.stringify({ preset: 'chengdu' });
     expect(await service.findOne('SX0004')).toBeNull();
 
+    await service.create({ mode: 'practice', roomCode: 'SX0004B', gameType: 'mahjong', variant: 'sx' });
+    redis.hashes.get('room:SX0004B')!.sxRules = JSON.stringify({ preset: 'shanxi', sx: null });
+    expect(await service.findOne('SX0004B')).toBeNull();
+
     // 旧 sx 房缺 sxRules 键（模拟旧 Hash）→ 读回省略 sxRules（不判坏房）
     await service.create({ mode: 'practice', roomCode: 'SX0005', gameType: 'mahjong', variant: 'sx' });
     delete redis.hashes.get('room:SX0005')!.sxRules;

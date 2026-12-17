@@ -232,3 +232,34 @@ describe('mahjong-driver 匹配/入座载荷（变体门控：仅 xlch 带键）
     expect('variant' in mahjongJoinPayload('R1', 'xzdd')).toBe(false);
   });
 });
+
+describe('mahjong-driver oracle：山西麻将 sx 报听', () => {
+  it('declareTingTiles 存在 ⇒ pickMahjongAction 发 declareTing（确定取第一候选）', () => {
+    const v = view({
+      variant: 'sx',
+      declareTingTiles: [t(0, 3), t(1, 8)],
+      declaredTing: [false, false, false, false],
+    });
+    expect(pickMahjongAction(v)).toEqual({ type: 'declareTing', tile: t(0, 3) });
+  });
+
+  it('已报听（declaredTing=true）⇒ 只能打 lastDrawTile；无 declareTingTiles 时不再报听', () => {
+    const v = view({
+      variant: 'sx',
+      declaredTing: [true, false, false, false],
+      hand: [t(0, 1), t(1, 1), t(2, 1)],
+      lastDrawTile: t(2, 1),
+    });
+    expect(pickDiscardTile(v)).toEqual(t(2, 1));
+    expect(pickMahjongAction(v)).toEqual({ type: 'discard', tile: t(2, 1) });
+  });
+
+  it('sx 未报听且无 declareTingTiles ⇒ 按普通弃牌', () => {
+    const v = view({
+      variant: 'sx',
+      declaredTing: [false, false, false, false],
+      hand: [t(0, 1), t(1, 1)],
+    });
+    expect(pickMahjongAction(v)).toEqual({ type: 'discard', tile: t(0, 1) });
+  });
+});
