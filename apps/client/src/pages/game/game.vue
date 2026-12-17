@@ -2032,7 +2032,7 @@ onUnmounted(() => stopBgm());
 }
 .game__sx-inline {
   display: flex;
-  gap: $ftl-space-1;
+  gap: $ftl-space-2;
 }
 .game__sx-inline input {
   width: 42px;
