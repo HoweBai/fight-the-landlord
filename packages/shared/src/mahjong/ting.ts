@@ -12,6 +12,7 @@ import { EMPTY_HU_CONTEXT } from './features';
 import { huDecompositions } from './hu';
 import { scoreBestHand } from './scoring';
 import { tdhTingResult, tdhTingTiles } from './tdh/score';
+import { sxTingResult, sxTingTiles } from './sx/score';
 
 export interface TingResult {
   tiles: Tile[];
@@ -26,6 +27,7 @@ export function tingTiles(
   rules: MahjongRulesConfig,
 ): Tile[] {
   if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh);
+  if (rules.sx) return sxTingTiles(hand, melds, rules.sx);
   if (lackSuit === null) return [];
   const counts = countTiles(hand);
   const out: Tile[] = [];
@@ -55,6 +57,7 @@ export function tingResult(
   rules: MahjongRulesConfig,
 ): TingResult {
   if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
+  if (rules.sx) return sxTingResult(hand, melds, rules.sx);
   if (lackSuit === null) return { tiles: [], maxFan: 0 };
   const tiles = tingTiles(hand, melds, lackSuit, rules);
   let maxFan = 0;

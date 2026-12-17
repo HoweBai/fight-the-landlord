@@ -70,3 +70,4 @@ export * from './mahjong/actions';
 export * from './mahjong/settle';
 
 export * from './mahjong/tdh';
+export * from './mahjong/sx';

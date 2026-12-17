@@ -4,21 +4,23 @@
  * T2 先给内核窗口/类型判别提供形状；T5 再补完整状态机字段。
  * `actionLog` 用麻将自己的条目类型（`GameSessionBase<P,L>` 的 L 位）。
  */
-import type {
-  MahjongActionRecord,
-  MahjongHuInfo,
-  MahjongMeldView,
-  MahjongPhase,
-  MahjongRulesConfig,
-  MahjongScoreEvent,
-  MahjongSuit,
-  MahjongVariant,
-  Tile,
+import {
+  assertMahjongRulesVariant,
+  type MahjongActionRecord,
+  type MahjongHuInfo,
+  type MahjongMeldView,
+  type MahjongPhase,
+  type MahjongRulesConfig,
+  type MahjongScoreEvent,
+  type MahjongSuit,
+  type MahjongVariant,
+  type Tile,
 } from '@fight-the-landlord/protocol';
 import type { ActionLogEntryBase, GamePlayerBase, GameSessionBase } from '../core/session';
 import type { ExchangeDirection } from './exchange';
 import { dealMahjong } from './deck';
 import { createTdhSession } from './tdh/session';
+import { createSxSession } from './sx/session';
 
 export interface MahjongPlayer extends GamePlayerBase<Tile> {
   melds: MahjongMeldView[];
@@ -36,6 +38,8 @@ export interface MahjongPlayer extends GamePlayerBase<Tile> {
   exchangePick: Tile[];
   /** 过水锁：本次摸牌前不能胡的牌型 + 当时番。 */
   passedHu: Array<{ tile: number; fan: number }>;
+  /** 山西麻将：是否已报听/上架（旧会话/其他变体可省略）。 */
+  declaredTing?: boolean;
 }
 
 export type MahjongActionLogEntry = MahjongActionRecord;
@@ -116,6 +120,10 @@ export interface CreateMahjongSessionInput {
 
 /** 建局：发牌 4×13 + 56；换三张开则 state=exchange，否则直接 lack。 */
 export function createMahjongSession(input: CreateMahjongSessionInput): MahjongSession {
+  if (input.variant === 'sx' || input.rules.preset === 'shanxi') {
+    assertMahjongRulesVariant(input.variant ?? 'xzdd', input.rules);
+  }
+  if (input.variant === 'sx') return createSxSession(input);
   if (input.variant === 'tdh') return createTdhSession(input);
   const deal = dealMahjong(input.random, input.testWall);
   const players: MahjongPlayer[] = input.players
@@ -219,7 +227,7 @@ export function finishMahjong(session: MahjongSession, now: number): MahjongSess
   const winnerSeats = session.players.filter((p) => isHued(p)).map((p) => p.seat);
   const endReason =
     session.endReason ??
-    (variantOf(session) === 'tdh'
+    (variantOf(session) === 'tdh' || variantOf(session) === 'sx'
       ? winnerSeats.length > 0
         ? 'win'
         : 'wallEmpty'
