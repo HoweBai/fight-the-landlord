@@ -126,3 +126,14 @@
   7. 重置断言应随夹具 rulesVersion → 已采纳：夹具 rulesVersion=2。
   8. 控件 id 含点不利选择器 → 已采纳：id 用连字符替换点。
 - 已确认成立：D4 严格 4 键、D8 重置、`putConfigKey(key` 参数名避静态计数。
+
+## 10. 代码审查记录（2026-12-17）
+
+独立 reviewer 审 `ab0a07c..16cb39f`：**无 Critical / Important**。结论：严格 4 键输出、`legacyTop`
+忽略、缺字段/坏形状回落、`rulesVersion` 范围校验、重置/失败恢复、未知键提示与移除路径均正确；
+DOM 全走 `textContent` 无注入面；静态闸与探针用真解析器 + 载荷全等，判别力足够。
+
+登记 Minor（不阻塞，后续可顺手处理）：
+1. 未知键映射用普通对象 {}；若快照含 `__proto__` 等特殊键，保留/移除行为不完整（只影响异常手工数据）。
+2. 探针未覆盖「移除并保存」失败/`readValue` 抛错后的 `removeUnknown` 复位与按钮恢复；未知嵌套仅测 gangScores。
+3. 快照整体缺失时 preset 提示文案为「preset 为 null」，行为符合 D5，仅文案可更细。
