@@ -7,7 +7,7 @@
 
 - 只改客户端素材/展示与测试、切图脚本、素材溯源文档；不动协议/服务端/布局逻辑。
 - 字牌文件名：`feng-1..4.png`（东南西北，s=3 r=1..4）、`jian-1..3.png`（中发白，s=4 r=1..3），4 方向共 28 张。
-- `left/` 既有 `*-z.png` 历史文件不动。
+- `left/` 既有 `*z.png` 历史文件不动。
 - 提交信息末尾：`Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - 验证：定向客户端测试 → `npm -C apps/client test`、`npm -C apps/client run lint`（本机无 pnpm）；
   `node scripts/verify-admin-static.mjs` 不需要重跑（未改 admin）。
@@ -39,7 +39,7 @@
   删文字牌面断言并改测试名；非法牌 `t(3,5)`/`t(4,0)` 回落 `back.png` + `mj-tile--back` + aria-label '牌背'。
 - 增 `apps/client/test/mahjong-tile-assets.test.ts`：复用 `./helpers/source-scan` 的 `SRC_ROOT`（jsdom 下不可用
   `import.meta.url`）；四方向 ×（wan/tong/tiao 1..9 + feng 1..4 + jian 1..3 + back）= 140 文件存在且
-  size > 1024 B；每方向过滤 `^(feng|jian)-\d+\.png$` 恰 7 张（含 left 历史 `*-z.png` 不计入）；
+  size > 1024 B；每方向过滤 `^(feng|jian)-\d+\.png$` 恰 7 张（含 left 历史 `*z.png` 不计入）；
   28 张字牌 SHA-256 互异。
 - 改 `apps/client/test/asset-budget.test.ts`：`BUDGET_KIB` 增 `'table/mahjong'`（实测后定额：实测值 + 约 15–20%
   余量，并加下界自证 > 现有数牌体积，含 left 历史 6 文件）；`BUDGET_DIRS` 增

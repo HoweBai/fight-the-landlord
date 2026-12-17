@@ -271,7 +271,7 @@ async function main() {
   console.log(`\n=== 切图完成：${total} 张牌面 ===`);
   console.log('每方向文件数:', perDir);
   if (skipped.length > 0) {
-    console.log(`跳过 ${skipped.length} 个 frame（字牌花牌等），前 10 个:`, skipped.slice(0, 10));
+    console.log(`跳过 ${skipped.length} 个 frame（花牌等），前 10 个:`, skipped.slice(0, 10));
   }
 }
 

@@ -39,7 +39,7 @@ const BUDGET_KIB = {
   'table/av': 160, // 实测 136（2026-10-12 第二批头像素材）
   'table/audio': 2048, // 实测 ~1868（斗地主/跑得快 63 条 + 麻将 11 条；2026-10-28 麻将 T11，48kbps 单声道）
   'table/ui': 400, // 实测 ~329（bg_table）
-  'table/mahjong': 1500, // 实测 1224 KiB（2026-12-18 补齐字牌后 146 文件；含 left 6 个历史 *-z）
+  'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
   'main/ui': 768, // 实测 ~574（登录/大厅/共用 UI；牌桌专用图已移分包）
   'main/audio': 320, // 实测 ~260（仅大厅 BGM MusicEx_Welcome）
@@ -102,7 +102,7 @@ describe('① 各类素材体积 ≤ 预算', () => {
     expect(Object.keys(BUDGET_KIB)).toHaveLength(7);
     // 牌面至少有 400 KiB —— 若分包目录没拷进来这条当场红
     expect(dirSizeKiB(join(TABLE_STATIC, 'cards'))).toBeGreaterThan(400);
-    // 麻将四方向牌面实测 > 1000 KiB（含字牌后 1224 KiB）—— 防目录缺失时预算恒绿
+    // 麻将四方向牌面实测 > 1000 KiB（含字牌后 1043 KiB 逻辑字节）—— 防目录缺失时预算恒绿
     expect(dirSizeKiB(join(TABLE_STATIC, 'mahjong'))).toBeGreaterThan(1000);
     // 主包音频只剩大厅 BGM 一条：若有人把牌桌音频挪回主包，这条立刻红
     expect(readdirSync(join(STATIC, 'audio')).filter((f) => f.endsWith('.mp3'))).toEqual([

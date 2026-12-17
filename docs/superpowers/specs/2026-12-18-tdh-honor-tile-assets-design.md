@@ -31,13 +31,13 @@
 | D4 | 测试：更新 `mahjong-tdh-client.test.ts` 为表驱动覆盖 7 种字牌映射与方向、`image` 断言、越界 `t(3,5)/t(4,0)` 回落 `back`；新增 `mahjong-tile-assets.test.ts` 静态门禁：四方向 × 34 种 PNG 存在且非空，过滤 `^(feng\|jian)-\d+\.png$` 后每方向恰 7 张且 28 张字牌 SHA-256 互异 | 防漏切/空文件/错拷同一文件 |
 | D5 | 素材溯源：`THIRD-PARTY-NOTICES.md` 牌面说明补「风/箭（东南西北中发白）」，小节标题去「四川」专属措辞；授权状态不变 | 与既有同源素材记录一致 |
 | D6 | 视觉抽查：切完后用 Read 检查 `my/top` 与 `left/right` 的字牌图（风/箭各至少 1 张），确认朝向/内容正确 | 旋转还原方向错误肉眼可辨，防素材假绿 |
-| D7 | 把 `pages/table/static/mahjong` 纳入 `asset-budget.test.ts` 预算项 `table/mahjong`（实测后定额，初拟 ≤1400 KiB） | 新增 28 张后素材体积有机械上限 |
+| D7 | 把 `pages/table/static/mahjong` 纳入 `asset-budget.test.ts` 预算项 `table/mahjong`（实测 1043 KiB 逻辑字节，预算 ≤1250 KiB，约 +20%） | 新增 28 张后素材体积有机械上限 |
 
 ## 4. 错误处理与边界
 
 - 源目录缺失：脚本保留现有 `existsSync(SRC)` 报错退出；缺方向 plist 跳过并警告。
 - 运行期非法牌（s/r 越界）：`MahjongTile` 仍回落 `back.png`（不崩）。
-- `left/` 目录既有 6 个 `*-z.png` 历史文件不在本片范围（不动、不纳入门禁枚举）；门禁按
+- `left/` 目录既有 6 个 `*z.png` 历史文件不在本片范围（不动、不纳入门禁枚举）；门禁按
   `^(feng|jian)-\d+\.png$` 过滤后断言字牌恰 7 张，必需文件存在且非空。
 - 测试断言 `image` 渲染时兼容 uni-app `<image>` 转 DOM 后的 `src` 属性模式（沿用现有测试写法）。
 
@@ -67,8 +67,19 @@
   1. D3 拼路径对越界 s/r 会产出缺图且无 back 类 → 已采纳：合法牌统一 `isTile` 判定，非法/牌背走
      `back.png` + `mj-tile--back`；测试补 `t(3,5)/t(4,0)`。
 - **Important**
-  2. §4「字牌文件名集合精确」与 left 历史 `*-z.png` 矛盾 → 已采纳：按字牌正则过滤后精确比 7 张。
+  2. §4「字牌文件名集合精确」与 left 历史 `*z.png` 矛盾 → 已采纳：按字牌正则过滤后精确比 7 张。
   3. 四 plist 已核 7 字牌 frame 齐全；每方向只抽查 1 张不足 → 已采纳：left/right 各覆盖风+箭，my/top 亦查。
   4. `static/mahjong` 无预算闸 → 已采纳：新增 D7 `table/mahjong` 预算项（更新预算条目数自证断言）。
 - **Minor**
   5. 测试表驱动覆盖 7 映射并删文字断言；资产门禁加哈希互异；溯源措辞更新 → 已采纳写入 D4/D5/§5。
+
+## 8. 代码审查记录（2026-12-18）
+
+独立 reviewer 审 `2a84301..41c054e`：**无 Critical**；1 Important / 3 Minor 均已修复：
+
+- Important：预算/文档「实测 1224 KiB」混淆了 `du` 块占用与逻辑字节（门禁实测 1043 KiB）→ 预算改 1250 KiB，
+  注释与 ASSETS.md 改为 1043 KiB。
+- Minor：切图脚本跳过日志「字牌花牌等」→「花牌等」；文档/测试注释历史文件 `*-z.png` → `*z.png`；
+  资产门禁补 PNG 魔数校验。
+- 已核无问题：`MahjongTile` 越界回落、7 映射与四方向尺寸、无 honor 样式残留依赖、切图脚本无删除且既有
+  116 文件字节未变、`dirSizeKiB` 递归修复无回归、THIRD-PARTY 一致。
