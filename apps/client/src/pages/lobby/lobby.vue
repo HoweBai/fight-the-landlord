@@ -1125,17 +1125,21 @@ onUnmounted(() => stopBgm());
 
             <view v-if="sessionOptions.length > 0" class="lobby__level-list">
               <button
-                v-for="lv in store.activeLevels"
+                v-for="(lv, index) in store.activeLevels"
                 :key="lv.baseScore"
                 type="button"
                 class="lobby__level"
-                :class="{
-                  'lobby__level--active':
-                    lv.baseScore === store.selectedBaseScore,
-                  'lobby__level--locked': isLocked(lv.baseScore),
-                }"
+                :class="[
+                  `lobby__level--tone-${(index % 5) + 1}`,
+                  {
+                    'lobby__level--active':
+                      lv.baseScore === store.selectedBaseScore,
+                    'lobby__level--locked': isLocked(lv.baseScore),
+                  },
+                ]"
                 @click="enterLevel(lv.baseScore, store.activeVariant)"
               >
+                <view class="lobby__level-tone" aria-hidden="true" />
                 <text class="lobby__level-name">{{ lv.name }}</text>
                 <text class="lobby__level-base">底分 {{ lv.baseScore }}</text>
                 <!-- ② 金币门槛提示：`baseScore × entryMultiplier`（两个乘数都来自服务端——
@@ -1670,8 +1674,7 @@ onUnmounted(() => stopBgm());
  * 卡片所需：默认的 `margin-left/right: auto` 会把 flex 子项从拉伸变成内容宽居中，
  * `text-align: center` / `color: #000` / 不继承字体则会改掉卡内文字的排版。
  */
-.lobby__mode,
-.lobby__level {
+.lobby__mode {
   box-sizing: border-box;
   display: flex;
   margin: 0;
@@ -1682,6 +1685,62 @@ onUnmounted(() => stopBgm());
   color: rgba($ftl-color-on-primary, 0.9);
   font: inherit;
   cursor: pointer;
+}
+/**
+ * 底分卡（Task 7：拆为独立规则块，便于档位卡专属的定位/裁切/字号层级）：
+ * 竖排（场次名在上、底分在下）；`position: relative; overflow: hidden;` 供顶部色条
+ * 子元素定位并按圆角裁切。
+ *
+ * 走查修复（等高）：第三行「需 ≥ N 金币」只在金币场有门槛时才渲染、第四行「入场费 N 金币」还要
+ * 该档费率 > 0（免费场没有这些元素），于是各类卡天然差行高 —— 描边框一长一短。
+ * `align-items: stretch` 之外再给一张卡的**四行满配高度**兜底（上下 padding + 场次名行 +
+ * 三个 gap + 底分行 + 门槛槽行 + 入场费槽行），取值全部由令牌算（无字面量、不数像素）：
+ * 缺行的卡用底部留白补齐，两行文案仍是 v-if。字号用 Task 7 的新层级（名称 xl / 底分 sm）。
+ */
+.lobby__level {
+  box-sizing: border-box;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-3;
+  margin: 0;
+  padding: $ftl-space-5 $ftl-space-6;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.38);
+  color: rgba($ftl-color-on-primary, 0.9);
+  font: inherit;
+  cursor: pointer;
+  min-width: 240px;
+  min-height: $ftl-space-5 * 2 + $ftl-font-xl * 1.2 + $ftl-space-3 * 3 +
+    $ftl-font-sm * 1.2 + $ftl-font-xs * 1.2 * 2;
+}
+/** 档位色条（Task 7）：真实子元素（uni-button 宿主上伪元素渲染位置有前车之鉴）。 */
+.lobby__level-tone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 6px;
+  pointer-events: none;
+}
+.lobby__level--tone-1 .lobby__level-tone {
+  background: $ftl-color-level-tone-1;
+}
+.lobby__level--tone-2 .lobby__level-tone {
+  background: $ftl-color-level-tone-2;
+}
+.lobby__level--tone-3 .lobby__level-tone {
+  background: $ftl-color-level-tone-3;
+}
+.lobby__level--tone-4 .lobby__level-tone {
+  background: $ftl-color-level-tone-4;
+}
+.lobby__level--tone-5 .lobby__level-tone {
+  background: $ftl-color-level-tone-5;
 }
 /**
  * 玩法卡：等高兜底（与 `.lobby__level` 同款纪律）。
@@ -1696,24 +1755,6 @@ onUnmounted(() => stopBgm());
   text-align: left;
   min-height: $ftl-space-5 * 2 + $ftl-font-lg * 1.2 + $ftl-space-2 +
     $ftl-font-sm * 1.4 * 2;
-}
-/**
- * 底分卡：竖排（场次名在上、底分在下），与参考图 1 的卡片同形。
- *
- * 走查修复（等高）：第三行「需 ≥ N 金币」只在金币场有门槛时才渲染、第四行「入场费 N 金币」还要
- * 该档费率 > 0（免费场没有这些元素），于是各类卡天然差行高 —— 描边框一长一短。
- * `align-items: stretch` 之外再给一张卡的**四行满配高度**兜底（上下 padding + 场次名行 +
- * 三个 gap + 底分行 + 门槛槽行 + 入场费槽行），取值全部由令牌算（无字面量、不数像素）：
- * 缺行的卡用底部留白补齐，两行文案仍是 v-if。
- */
-.lobby__level {
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: $ftl-space-3;
-  min-width: 240px;
-  min-height: $ftl-space-5 * 2 + $ftl-font-lg * 1.2 + $ftl-space-3 * 3 +
-    $ftl-font-md * 1.2 + $ftl-font-xs * 1.2 * 2;
 }
 /** **选中**语言（§5.2.1）：描边金 + 底 `rgba(gold,.25)` + 字 `$ftl-color-gold-light` + 700。 */
 .lobby__mode--active,
@@ -1797,11 +1838,18 @@ onUnmounted(() => stopBgm());
   font-size: $ftl-font-xs;
   line-height: 1.2;
 }
-.lobby__mode-name,
-.lobby__level-name {
+.lobby__mode-name {
   color: inherit;
   font-size: $ftl-font-lg;
   font-weight: inherit;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/** 档位名（Task 7 第一层级）：比玩法名更大更粗，默认白字（选中态见金色覆盖）。 */
+.lobby__level-name {
+  color: $ftl-color-on-primary;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -1846,26 +1894,37 @@ onUnmounted(() => stopBgm());
   font-weight: 700;
   line-height: 1;
 }
-/** 「底分 N」：与场次名同一族，弱一档（面板内标签字）。 */
+/** 「底分 N」（Task 7 第二层级）：弱于档位名、强于门槛/入场费。 */
 .lobby__level-base {
-  color: inherit;
-  font-size: $ftl-font-md;
+  color: rgba($ftl-color-on-primary, 0.85);
+  font-size: $ftl-font-sm;
   line-height: 1.2;
   white-space: nowrap;
 }
 /** ② 金币门槛（`baseScore × entryMultiplier`）：卡内最弱一档的标签字。 */
 .lobby__level-need {
-  color: rgba($ftl-color-on-primary, 0.9);
+  color: rgba($ftl-color-on-primary, 0.75);
   font-size: $ftl-font-xs;
   line-height: 1.2;
   white-space: nowrap;
 }
 /* 台费「入场费」行：与门槛行同观感（同色同字号）——不引新令牌。 */
 .lobby__level-fee {
-  color: rgba($ftl-color-on-primary, 0.9);
+  color: rgba($ftl-color-on-primary, 0.75);
   font-size: $ftl-font-xs;
   line-height: 1.2;
   white-space: nowrap;
+}
+/** 选中态文字颜色优先级（Task 7）：档位名/底分保持金字（门槛/入场费略淡金）。 */
+.lobby__level--active .lobby__level-name {
+  color: $ftl-color-gold-light;
+}
+.lobby__level--active .lobby__level-base {
+  color: $ftl-color-gold-light;
+}
+.lobby__level--active .lobby__level-need,
+.lobby__level--active .lobby__level-fee {
+  color: rgba($ftl-color-gold-light, 0.85);
 }
 /**
  * ② 已判明余额不足的档位：**置灰**（降透明度）。
