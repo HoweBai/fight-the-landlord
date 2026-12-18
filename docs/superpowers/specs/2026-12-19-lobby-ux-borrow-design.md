@@ -88,7 +88,7 @@ interface LobbyPrefs {
 1. `selectMode`（解析到有效卡片后）/ `selectSession` / `enterLevel` 任一被调用 ⇒ `selectionTouched = true`、`prefsPending = false`（`enterLevel` 即使被金币门槛拦截也置位）。
 2. 只有**成功响应且 `res.code === 0 && res.data != null`** 的 `loadClientConfig` 分支调用 `applySavedSelectionOnce()`：
    - 若 `!prefsPending || selectionTouched` ⇒ 只置 `prefsPending = false` 并 return（绝不覆盖用户选择）；
-   - 否则：`lastModeKey` 能解析为 `findModeByKey` 且当前可玩（非麻将 `gamePlayable(id)`；麻将 `variantPlayable(variant)`）⇒ `setActiveMode(id, variant)`（非麻将归一变体 xzdd），并**立即对齐底分**：`lastBaseScore` 在当前 `activeLevels` 中存在则 `setSelectedBaseScore(lastBaseScore)`，否则调用共享的 `repairSelectedBaseScore()`（空表不动；否则回落到第一档）。恢复完成后 `prefsPending = false`。
+   - 否则：`lastModeKey` 能解析为 `findModeByKey` 且当前可玩（非麻将 `gamePlayable(id)`；麻将 `variantPlayable(variant)`）⇒ `setActiveMode(id, variant)`（非麻将归一变体 xzdd），并**立即对齐底分**：`lastBaseScore` 在当前 `activeLevels` 中存在则 `setSelectedBaseScore(lastBaseScore)`；否则**回落到当前玩法第一档**（`activeLevels` 非空时写 `activeLevels[0].baseScore`，空表不动）——不得保留旧会话/旧玩法的残留 `selectedBaseScore`，即使该数值恰好也存在于恢复后玩法的档位表中（非第一档）。恢复完成后 `prefsPending = false`。
    - 恢复后照常执行 `repairActiveMode()` / `repairActiveVariant()` / `repairRoomMode()`（若恢复值已不可玩/档位不存在，由既有修复链兜底）。
 3. 失败路径（非 0 信封 / `res.code === 0 && res.data == null` 违约 / catch 传输拒绝）**不应用偏好**、**不置 `prefsPending = false`**：若用户未交互，之后手动「重试」或 `dispatchRestFailure` replay 成功时仍可恢复一次；若用户重试前已点选，则 `selectionTouched` 阻止覆盖。首次终态失败本身不改变 `prefsPending`（无副作用）。
 4. 每个大厅挂载最多应用一次（恢复完成即 `prefsPending = false`）。
@@ -182,7 +182,6 @@ interface LobbyPrefs {
 | `apps/client/src/uni.scss` | 新增 6 个玩法主题色令牌（`$ftl-color-mode-*`）与 5 个档位色调令牌（`$ftl-color-level-tone-*`）；**不得**出现底分/倍数等规则字样（ui-tokens 闸扫描令牌文件） |
 | `apps/client/src/gameModes.ts` | `GameMode` 增加 `readonly theme: GameModeTheme`；导出 `GameModeTheme`；6 个条目补 `theme`（`ddz`/`xzdd`/`xlch`/`tdh`/`sx`/`pdk`）；`icon` 保持 `undefined` |
 | `apps/client/src/net/storage.ts` | 新增 `KEYS.LOBBY_PREFS`、`LobbyPrefs`、`loadLobbyPrefs`、`recordLobbyMode`、`recordLobbyEnter`（含逐字段清洗）；**不**加入 `clearSession` 删除清单 |
-| `apps/client/src/composables/useClientConfig.ts` | 导出 `repairSelectedBaseScore()`（原私有函数，供大厅偏好恢复对齐底分复用） |
 | `apps/client/src/pages/lobby/lobby.vue` | 玩法卡加 theme 类 + 「最近玩过」标记；`selectMode`/`selectSession`/`enterLevel` 设交互标志并写偏好；配置成功分支恢复偏好一次（状态机见 D2）；档位卡加 tone 类与层级样式；玩法规则弹层改用共享组件并删本地重复逻辑/样式 |
 | `apps/client/src/components/GameRuleDialog.vue` | 新增：规则弹层共享组件（`modeKey` + `prefix` props；样式自持，含 `@include ftl-btn`） |
 | `apps/client/src/pages/game/game.vue` | 顶栏新增「规则」「战绩」按钮与规则弹层接线；好友房双栏/折叠/重置/按钮位置调整；对应样式 |
@@ -220,7 +219,7 @@ game.vue 顶栏
 
 ### 4.3 关键细节
 
-- `applySavedSelectionOnce(saved)`: 判定顺序 `if (!prefsPending) return; prefsPending = false; if (selectionTouched) return; ...`。校验 `lastModeKey` 可解析且可玩；麻将变体用 `variantPlayable`，非麻将用 `gamePlayable`。设置模式/变体后先尝试 `lastBaseScore`（在 `store.activeLevels` 中才写），否则调用 `repairSelectedBaseScore()`（空表不动，否则回第一档），确保**不会残留上一个玩法的 selectedBaseScore**。最后调用方继续执行既有 repair 链。
+- `applySavedSelectionOnce(saved)`: 判定顺序 `if (!prefsPending) return; prefsPending = false; if (selectionTouched) return; if (saved.lastModeKey === '') return; ...`。校验 `lastModeKey` 可解析且可玩；麻将变体用 `variantPlayable`，非麻将用 `gamePlayable`。设置模式/变体后先尝试 `lastBaseScore`（在 `store.activeLevels` 中才写），否则**显式写 `activeLevels[0].baseScore`**（空表不动）——不调用 `repairSelectedBaseScore()`（它只在旧值不在表内/为 null 时才改，重叠的旧值会被保留）。最后调用方继续执行既有 repair 链。
 - `selectionTouched` 在 `selectMode`、`selectSession`、`enterLevel` 入口即置位（`enterLevel` 即使被余额门槛拦截也算用户已交互，不再自动回滚到旧偏好）。
 - `GameRuleDialog.vue` 通过 `computed mode = findModeByKey(props.modeKey)` + `computed sections` 渲染；lobby 中 `openRule(key)` 仍设置 `ruleModeKey`/`ruleOpen`，关闭清空 key；lobby 模板保留 `v-if="ruleOpen && currentRuleMode"` 以保持「无卡不渲染」语义。
 - 组件内部样式类使用静态 `rule-*` 选择器；动态 `${prefix}__*` 仅作测试/探针锚点。`btn` 相关排版在组件内自持。
@@ -294,8 +293,8 @@ game.vue 顶栏
 - 存储读失败/坏数据：按 D2 逐字段清洗；不阻塞大厅挂载。
 - 存储写失败（配额/隐私模式）：try-catch 吞掉，不阻断选玩法/进页。
 - 配置失败/`data:null`/传输拒绝：不应用偏好；fail-safe 仍按既有语义隐藏不可用入口；未交互时重试成功可恢复（D2 状态机）。
-- 恢复的玩法/变体被服务端关闭：不选中，交由既有修复链处理；被忽略后不得残留旧玩法的 `selectedBaseScore`（恢复对齐底分 + 既有 repair 链）。
-- 恢复的底分不在当前档位表：回落到当前玩法第一档（空表不动）。
+- 恢复的玩法/变体被服务端关闭：不选中，交由既有修复链处理（例如麻将整体仍可玩时 xlch 回落 xzdd）。
+- 恢复成功但底分缺失/不在当前档位表：一律回落到当前玩法第一档（空表不动）；旧会话残留且恰好命中新玩法非第一档的值也不得保留。
 - 规则弹层在 game 页：关闭后 `ruleOpen=false`，不残留；`.game__rule-dialog` 遮罩裸 click + 面板 `@click.stop`；非法 activeModeKey ⇒ 规则弹层按默认回落的 `mode` 展示，不出现死按钮。
 - 战绩在匹配中禁用；规则在匹配中可用。
 - 好友房高级区折叠：`v-if` 隐藏不丢 reactive 值；重置后联动 watcher（`tingMode !== 'required'` 清空包牌）照常，测试需等待 flush。
@@ -332,3 +331,16 @@ game.vue 顶栏
 | 低 L5 | 重写 CSS 易误删既有源码锚点 | 已在 D4/D7 列为硬约束，计划 Global Constraints 另列 |
 
 结论：阻断与高优先项均已处置，可进入实现计划。
+
+### 代码审查记录（2026-12-19，独立 reviewer，结论：需修复后交付）
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Important I1 | `applySavedSelectionOnce` 在 `lastBaseScore` 缺失/失效时调用 `repairSelectedBaseScore()`，旧会话残留的 `selectedBaseScore` 若恰好命中新玩法非第一档会被保留 | 已改为显式 `levels.length > 0 ⇒ setSelectedBaseScore(levels[0].baseScore)`；撤回 `repairSelectedBaseScore` 导出；补「旧值 15 命中 pdk 档位 [5,15] ⇒ 必得 5」用例；同步修订 spec/plan |
+| Important I2 | 写入侧校验测试恒真假绿（读侧清洗掩盖写入校验被删） | 已改为先种合法偏好 + 原始存储快照断言未改写，并补 `recordLobbyEnter` 非法 modeKey 用例与读侧 recent 截断用例 |
+| Minor M1 | `.game__sx-advanced-toggle` 的 `margin-top` 被 `.game__friends .btn:not(.btn--primary)` 覆盖 | 已用 `.game__friends .game__sx-advanced-toggle` 提高特指度 |
+| Minor M2 | `GameRuleDialog` 关闭按钮缺少旧 `.btn` 的 hover/active/transition/backdrop-filter 反馈 | 已在 `.rule-close` 补齐 |
+| Minor M3 | 计划状态/审查记录未更新 | 已更新计划状态、任务清单与代码审查处置记录 |
+| Minor M4 | 测试卫生缺口（selectSession/被拦截底分点击 touched、关闭/未知玩法前置判别力、GameRuleDialog wrapper 未 unmount） | 已补 3 条交互竞态用例、强化关闭/未知用例前置、组件测试统一 afterEach unmount |
+
+验证：受影响测试 47 passed；客户端全量 2205 passed / 2 skipped（唯一失败为未改动的 `app-endpoint.test.ts` 既有环境性 transform 错误）；`vue-tsc --noEmit` 通过。

@@ -252,8 +252,18 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   color: $ftl-color-on-primary;
   font-size: $ftl-font-sm;
   line-height: 1.2;
+  backdrop-filter: blur(10px);
+  transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   box-shadow:
     0 2px 6px rgba(0, 0, 0, 0.2),
     inset 0 2px 0 rgba(255, 255, 255, 0.06);
+}
+.rule-close:hover {
+  border-color: rgba(180, 190, 210, 0.7);
+  color: rgba($ftl-color-on-primary, 0.85);
+}
+.rule-close:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 </style>

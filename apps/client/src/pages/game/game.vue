@@ -2145,6 +2145,10 @@ onUnmounted(() => stopBgm());
 .game__sx-advanced-toggle {
   margin-top: $ftl-space-3;
 }
+/** 提高特指度覆盖 `.game__friends .btn:not(.btn--primary)` 的 `margin: 0`（简写会吞掉子属性）。 */
+.game__friends .game__sx-advanced-toggle {
+  margin-top: $ftl-space-3;
+}
 .game__sx-field {
   display: flex;
   align-items: center;

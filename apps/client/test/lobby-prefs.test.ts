@@ -114,25 +114,28 @@ describe('Task 2：大厅玩法偏好存储', () => {
     expect(loadLobbyPrefs('u2').lastModeKey).toBe('');
   });
 
-  it('写入侧校验：非法 modeKey 写入 no-op；非有限 baseScore 记 null', async () => {
+  it('写入侧校验：非法 modeKey 写入 no-op（存储原样不变）；非有限 baseScore 记 null', async () => {
     const { loadLobbyPrefs, recordLobbyMode, recordLobbyEnter } = await import('../src/net/storage');
+    // 先种一条合法偏好（非空前置），再用原始存储快照做「未被改写」对照 ——
+    // 只断言 loadLobbyPrefs 为空会假绿：读侧本来就会把非法值清洗掉。
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    const before = localStorage.getItem(KEY);
     recordLobbyMode('u1', '');
     recordLobbyMode('u1', 'a'.repeat(65));
     recordLobbyMode('u1', 123 as never);
-    expect(loadLobbyPrefs('u1')).toEqual({
-      userId: 'u1',
-      lastModeKey: '',
-      lastBaseScore: null,
-      recentModeKeys: [],
-    });
-
-    recordLobbyEnter('u1', 'doudizhu', Number.NaN as never);
+    recordLobbyEnter('u1', '', 15);
+    recordLobbyEnter('u1', 'a'.repeat(65), 15);
+    recordLobbyEnter('u1', 123 as never, 15);
+    expect(localStorage.getItem(KEY), '非法写入不得改写存储').toBe(before);
     expect(loadLobbyPrefs('u1')).toEqual({
       userId: 'u1',
       lastModeKey: 'doudizhu',
-      lastBaseScore: null,
+      lastBaseScore: 15,
       recentModeKeys: ['doudizhu'],
     });
+
+    recordLobbyEnter('u1', 'doudizhu', Number.NaN as never);
+    expect(loadLobbyPrefs('u1').lastBaseScore).toBeNull();
   });
 
   it('逐字段清洗：坏 JSON / 非对象 / userId 不符 ⇒ 空偏好', async () => {
@@ -194,6 +197,18 @@ describe('Task 2：大厅玩法偏好存储', () => {
       lastBaseScore: 15,
       recentModeKeys: ['doudizhu', 'mahjong:sx'],
     });
+
+    // 读侧截断：4 个合法 recent 项只保留前 3 个（最新在前）。
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        userId: 'u1',
+        lastModeKey: 'doudizhu',
+        lastBaseScore: 15,
+        recentModeKeys: ['a', 'b', 'c', 'd'],
+      }),
+    );
+    expect(loadLobbyPrefs('u1').recentModeKeys).toEqual(['a', 'b', 'c']);
   });
 
   it('宿主异常：无 uni 不抛且读空；存储后端不可用（setStorageSync 抛）不抛', async () => {
@@ -214,7 +229,13 @@ describe('Task 2：大厅玩法偏好存储', () => {
  * ------------------------------------------------------------------ */
 
 /** 配置夹具：所有玩法可玩；pdk 档位仅 [80]（用于底分对齐）；可开关金币场 / xlch。 */
-function makeConfig(opts: { gold?: boolean; xlchEnabled?: boolean } = {}) {
+function makeConfig(
+  opts: {
+    gold?: boolean;
+    xlchEnabled?: boolean;
+    pdkLevels?: Array<{ name: string; baseScore: number }>;
+  } = {},
+) {
   const gold = opts.gold === true;
   const variant = (levels: Array<{ name: string; baseScore: number }>, enabled = true) => ({
     enabled,
@@ -255,7 +276,7 @@ function makeConfig(opts: { gold?: boolean; xlchEnabled?: boolean } = {}) {
           enabled: true,
           supportedPlayerCounts: [3],
           defaultPlayerCount: 3,
-          baseScoreLevels: [{ name: '快跑场', baseScore: 80 }],
+          baseScoreLevels: opts.pdkLevels ?? [{ name: '快跑场', baseScore: 80 }],
           freeRoomEnabled: true,
           goldRoomEnabled: gold,
           friendRoomEnabled: true,
@@ -394,25 +415,47 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     expect(useGameStore().selectedBaseScore).toBe(80);
   });
 
+  it('非麻将恢复：旧底分恰在新档位表但非第一档 ⇒ lastBaseScore 缺失时仍回第一档', async () => {
+    loginAs();
+    useGameStore().setSelectedBaseScore(15); // 上一会话残留值，恰好也存在于新玩法档位表
+    recordLobbyMode('u1', 'paodekuai'); // lastBaseScore = null
+    stubFetch({
+      config: () =>
+        makeConfig({
+          pdkLevels: [
+            { name: '低场', baseScore: 5 },
+            { name: '高场', baseScore: 15 },
+          ],
+        }),
+    });
+    mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('paodekuai');
+    expect(useGameStore().selectedBaseScore, '必须回第一档 5，不得保留旧值 15').toBe(5);
+  });
+
   it('已关闭的麻将变体：不恢复，按修复链回落', async () => {
     loginAs();
     recordLobbyEnter('u1', 'mahjong:xlch', 10);
     const store = useGameStore();
+    store.setActiveMode('mahjong', 'xlch');
     const spy = vi.spyOn(store, 'setActiveMode');
     stubFetch({ config: () => makeConfig({ xlchEnabled: false }) });
     mountLobby();
     await flushPromises();
     expect(spy).not.toHaveBeenCalledWith('mahjong', 'xlch');
-    expect(store.activeModeKey).toBe('doudizhu');
+    expect(store.activeModeKey, '修复链把不可玩的 xlch 切到可玩的 xzdd').toBe('mahjong:xzdd');
   });
 
-  it.each(['mahjong:unknown', 'nope'])('未知偏好键 %s：忽略且不抛错', async (key) => {
+  it.each(['mahjong:unknown', 'nope'])('未知偏好键 %s：忽略且不抛错，修复链正常回落', async (key) => {
     loginAs();
     recordLobbyEnter('u1', key, 10);
+    const store = useGameStore();
+    store.setActiveMode('nope');
     stubFetch();
     mountLobby();
     await flushPromises();
-    expect(useGameStore().activeModeKey).toBe('doudizhu');
+    expect(store.activeModeKey).toBe('doudizhu');
   });
 
   it('恢复非麻将玩法时把残留麻将变体归一为 xzdd', async () => {
@@ -448,6 +491,52 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     await flushPromises();
     expect(store.activeModeKey, '不被旧偏好 doudizhu 覆盖').toBe('mahjong:xlch');
     expect(loadLobbyPrefs('u1').lastModeKey).toBe('mahjong:xlch');
+  });
+
+  it('配置在途时用户已切换场次：响应到达后不被旧偏好覆盖', async () => {
+    loginAs();
+    const store = useGameStore();
+    store.setClientConfig(normalizeClientConfig(makeConfig({ gold: true }).data as never));
+    recordLobbyEnter('u1', 'paodekuai', 80);
+    let resolveConfig!: (v: unknown) => void;
+    const pending = new Promise<unknown>((res) => {
+      resolveConfig = res;
+    });
+    stubFetch({ config: () => pending });
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    const goldBtn = wrapper.findAll('.lobby__session').find((s) => s.text().includes('金币场'));
+    expect(goldBtn, '前置：预置配置使场次切换可见').toBeDefined();
+    await goldBtn!.trigger('click');
+
+    resolveConfig(makeConfig({ gold: true }));
+    await flushPromises();
+    expect(store.activeModeKey, '点过场次即视为已交互，不恢复旧偏好').toBe('doudizhu');
+    expect(store.roomMode).toBe('gold');
+  });
+
+  it('配置在途时用户点了被拦截的底分卡：同样视为已交互，不恢复旧偏好', async () => {
+    loginAs();
+    const store = useGameStore();
+    store.setClientConfig(normalizeClientConfig(makeConfig({ gold: true }).data as never));
+    store.setWalletBalance(10); // 金币场门槛 150 ⇒ 点击被拦截
+    store.setRoomMode('gold');
+    recordLobbyEnter('u1', 'paodekuai', 80);
+    let resolveConfig!: (v: unknown) => void;
+    const pending = new Promise<unknown>((res) => {
+      resolveConfig = res;
+    });
+    stubFetch({ config: () => pending, balance: 10 });
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    await wrapper.findAll('.lobby__level')[0]!.trigger('click');
+    expect(useAuthStore().page, '被拦截不跳页').toBe('lobby');
+
+    resolveConfig(makeConfig({ gold: true }));
+    await flushPromises();
+    expect(store.activeModeKey, '被拦截的底分点击也算用户交互').toBe('doudizhu');
   });
 
   it('配置契约违约（code 0 data:null）不应用偏好', async () => {

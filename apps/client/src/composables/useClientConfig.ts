@@ -148,7 +148,7 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
  * 另一个变体的表里 —— 客户端**已知**的事实不该送出去撞墙（与场次修复同一条纪律）。
  * 空表（配置未到/失败）**不擦**已有选择：那不是「服务端说没有档位」，只是「还没取到」。
  */
-export function repairSelectedBaseScore(): void {
+function repairSelectedBaseScore(): void {
   const store = useGameStore();
   const levels = store.activeLevels;
   if (levels.length === 0) return;

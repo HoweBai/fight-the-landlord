@@ -63,7 +63,6 @@ import {
   repairActiveMode,
   repairActiveVariant,
   repairRoomMode,
-  repairSelectedBaseScore,
 } from "../../composables/useClientConfig";
 import { usePageAlignment } from "../../composables/usePageAlignment";
 import { useVersionCheck } from "../../composables/useVersionCheck";
@@ -143,13 +142,15 @@ function applySavedSelectionOnce(): void {
   if (!playable) return;
   store.setActiveMode(mode.id, mode.variant);
   if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
-  // 底分与模式一起对齐：有效则沿用；缺失/失效回当前玩法第一档（空表不动）——
-  // 绝不残留上一个玩法的 selectedBaseScore（非麻将的既有修复链不修这一项）。
+  // 底分与模式一起对齐：有效则沿用；缺失/失效**显式回当前玩法第一档**（空表不动）——
+  // 不调用 repairSelectedBaseScore（它只在旧值不在表内/为 null 时才改，旧会话残留的
+  // selectedBaseScore 若恰好也存在于恢复后玩法的档位表里（非第一档）会被原样留下）。
   const savedBase = savedPrefs.lastBaseScore;
-  if (savedBase !== null && store.activeLevels.some((l) => l.baseScore === savedBase)) {
+  const levels = store.activeLevels;
+  if (savedBase !== null && levels.some((l) => l.baseScore === savedBase)) {
     store.setSelectedBaseScore(savedBase);
-  } else {
-    repairSelectedBaseScore();
+  } else if (levels.length > 0) {
+    store.setSelectedBaseScore(levels[0]!.baseScore);
   }
 }
 

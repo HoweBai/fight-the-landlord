@@ -3,7 +3,18 @@
 > 日期：2026-12-19
 > 对应设计：`docs/superpowers/specs/2026-12-19-lobby-ux-borrow-design.md`（已修订版）
 > 分支：`dev`
-> 状态：已修订（计划对抗审查后），待开工
+> 状态：已实现并完成代码审查修复（2026-12-19）
+
+## 任务状态
+
+- [x] Task 1：玩法主题令牌与大厅玩法徽章（c3e40cc）
+- [x] Task 2：本地偏好持久化（4f30882）
+- [x] Task 3：大厅恢复上次选择 + 最近玩过（9bfda92 + 审查修复）
+- [x] Task 4：抽出 `GameRuleDialog.vue`（dca9835）
+- [x] Task 5：开始游戏页顶栏「规则 / 战绩」（11b10bb）
+- [x] Task 6：好友房弹层双栏 / 规则分组折叠 / 重置（dad26cd）
+- [x] Task 7：档位卡色调与层级（4ded951）
+- [x] Task 8：全量验证与收尾（审查修复提交见 git log）
 
 ## Global Constraints（每个任务都必须遵守）
 
@@ -118,14 +129,12 @@ export function recordLobbyEnter(userId: string, modeKey: string, baseScore: num
 ## Task 3：大厅恢复上次选择 + 最近玩过 + 写入时机
 
 **Files**
-- `apps/client/src/composables/useClientConfig.ts`
 - `apps/client/src/pages/lobby/lobby.vue`
 - `apps/client/test/lobby-prefs.test.ts`（追加大厅组）
 
 **Interfaces**
-- `useClientConfig.ts`：将 `repairSelectedBaseScore` 改为 `export function repairSelectedBaseScore(): void`（实现不变：`levels.length===0` 直接返回；`selectedBaseScore===null` 或不在 levels ⇒ 设第一档）。
 - `lobby.vue`：
-  - import `loadLobbyPrefs, recordLobbyMode, recordLobbyEnter` from `../../net/storage`；import `repairSelectedBaseScore` from `../../composables/useClientConfig`。
+  - import `loadLobbyPrefs, recordLobbyMode, recordLobbyEnter` from `../../net/storage`（不修改 `useClientConfig.ts`）。
   - setup 中：
     ```ts
     const savedPrefs = loadLobbyPrefs(auth.userId);
@@ -147,10 +156,12 @@ export function recordLobbyEnter(userId: string, modeKey: string, baseScore: num
     store.setActiveMode(mode.id, mode.variant);
     if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
     const savedBase = savedPrefs.lastBaseScore;
-    if (savedBase !== null && store.activeLevels.some((l) => l.baseScore === savedBase)) {
+    const levels = store.activeLevels;
+    if (savedBase !== null && levels.some((l) => l.baseScore === savedBase)) {
       store.setSelectedBaseScore(savedBase);
-    } else {
-      repairSelectedBaseScore();
+    } else if (levels.length > 0) {
+      // 显式回第一档（不调用 repairSelectedBaseScore：旧值恰好命中非第一档会被保留）
+      store.setSelectedBaseScore(levels[0]!.baseScore);
     }
     ```
   - `loadClientConfig` 成功分支改为：`const valid = res.data != null; const cfg = valid ? normalizeClientConfig(res.data) : FAILSAFE_CLIENT_CONFIG; store.setClientConfig(cfg); if (!valid) store.markClientConfigFailsafe(); if (valid) applySavedSelectionOnce(); repairActiveMode(); repairActiveVariant(); repairRoomMode(); ...`（失败/`data:null`/catch 分支**不**调用 `applySavedSelectionOnce`，且不改 `prefsPending`）。
@@ -376,3 +387,18 @@ corepack pnpm -C apps/client test test/source-boundary.test.ts test/ui-tokens.te
 | 低 1–9 | token 注释/`content`、面板 max-width、非 sx 分支、写入校验、类型收窄、`openHistory` 防御、文档收尾与观感复核、touched 位置、色值互异 | 已逐条并入约束/步骤与测试说明 |
 
 结论：阻断与高优先项均已处置，可按 Task 1 → Task 7 顺序开工。
+
+## 代码审查记录（2026-12-19，独立 reviewer）
+
+结论：需修复后交付 → 已全部处置（Critical 0；Important 2；Minor 4）。
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Important I1 | 恢复偏好时 `lastBaseScore` 缺失/失效调用 `repairSelectedBaseScore()`，旧会话残留值若恰好命中新玩法非第一档会被保留（如旧 15 + pdk 档位 [5,15] ⇒ 仍 15） | Task 3 改为 `else if (levels.length > 0) setSelectedBaseScore(levels[0].baseScore)`；撤回 `repairSelectedBaseScore` 导出（最终无 `useClientConfig.ts` 改动）；补「重叠档位」回归用例；同步 spec/plan 表述 |
+| Important I2 | 写入侧校验测试恒真（读侧清洗掩盖写入校验被删；NaN 经 JSON 变 null；缺非空前置/负对照） | `lobby-prefs.test.ts` 改为先种合法偏好 + 原始存储快照对比；补 `recordLobbyEnter` 非法键 no-op 与读侧 recent 截断用例 |
+| Minor M1 | `.game__sx-advanced-toggle` 的 `margin-top` 被 `.game__friends .btn:not(.btn--primary)` 的 `margin: 0` 覆盖 | 增加 `.game__friends .game__sx-advanced-toggle` 复合选择器覆盖 |
+| Minor M2 | `GameRuleDialog` 关闭按钮缺旧 `.btn` 的 hover/active/transition/backdrop-filter 反馈 | `.rule-close` 补齐 `backdrop-filter`、`transition` 与 hover/active 反馈 |
+| Minor M3 | 计划状态/审查记录未更新、偏差未登记 | 已更新任务状态、spec/plan 措辞与审查记录 |
+| Minor M4 | 测试卫生：缺 selectSession / 被拦截底分点击 touched 用例；关闭/未知玩法前置判别力弱；GameRuleDialog wrapper 未 unmount | 补 2 条配置在途交互竞态用例；关闭/未知用例预置 store 非默认状态证明修复链生效；组件测试 afterEach 统一 unmount |
+
+审查复核：受影响测试 47 passed；客户端全量 2205 passed / 2 skipped；`corepack pnpm -C apps/client run lint` 通过。已知既有环境问题：`test/app-endpoint.test.ts`（0 tests，transform `SyntaxError`，未改动文件；`node --check scripts/build-app.mjs` 与 Node 直接 import 均正常），非本批回归。

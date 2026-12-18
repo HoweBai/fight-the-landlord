@@ -9,21 +9,28 @@
  *  ④ 组件位于 src/components/** 且渲染 `class="btn"` ⇒ 样式自持：剥注释后的 `<style>` 必须
  *     含 `@include ftl-btn` 与 `.rule-close` 的小号/透明底声明（不依赖父页 scoped 样式）。
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import GameRuleDialog from '../src/components/GameRuleDialog.vue';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 let pinia: ReturnType<typeof createPinia>;
+const wrappers: VueWrapper[] = [];
 
 beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
 });
 
+afterEach(() => {
+  while (wrappers.length > 0) wrappers.pop()!.unmount();
+});
+
 function mountDialog(props: { modeKey: string; prefix: 'lobby' | 'game' }) {
-  return mount(GameRuleDialog, { props, global: { plugins: [pinia] } });
+  const wrapper = mount(GameRuleDialog, { props, global: { plugins: [pinia] } });
+  wrappers.push(wrapper);
+  return wrapper;
 }
 
 describe('Task 4：共享规则弹层组件', () => {
