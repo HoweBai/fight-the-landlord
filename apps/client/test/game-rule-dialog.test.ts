@@ -1,0 +1,76 @@
+/**
+ * Task 4：共享玩法规则弹层组件（GameRuleDialog.vue）。
+ *
+ * 判据：
+ *  ① `prefix` 决定锚点类前缀（lobby → `.lobby__rule-*`，game → `.game__rule-*`），
+ *     保留既有 `.lobby__rule-*` 契约；
+ *  ② 遮罩裸 click 关闭、面板点击不关闭、关闭按钮 emit close 恰一次；
+ *  ③ 无效 modeKey 不渲染（防死弹层）；
+ *  ④ 组件位于 src/components/** 且渲染 `class="btn"` ⇒ 样式自持：剥注释后的 `<style>` 必须
+ *     含 `@include ftl-btn` 与 `.rule-close` 的小号/透明底声明（不依赖父页 scoped 样式）。
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import GameRuleDialog from '../src/components/GameRuleDialog.vue';
+import { collectSourceFiles, stripComments } from './helpers/source-scan';
+
+let pinia: ReturnType<typeof createPinia>;
+
+beforeEach(() => {
+  pinia = createPinia();
+  setActivePinia(pinia);
+});
+
+function mountDialog(props: { modeKey: string; prefix: 'lobby' | 'game' }) {
+  return mount(GameRuleDialog, { props, global: { plugins: [pinia] } });
+}
+
+describe('Task 4：共享规则弹层组件', () => {
+  it('prefix=lobby：锚点/标题/正文正确；遮罩与关闭按钮 emit close，面板点击不关闭', async () => {
+    const wrapper = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    expect(wrapper.find('.lobby__rule-dialog').exists()).toBe(true);
+    expect(wrapper.find('.lobby__rule-title').text()).toContain('斗地主 玩法介绍');
+    expect(wrapper.find('.lobby__rule-body').text()).toContain('王炸');
+
+    await wrapper.find('.lobby__rule-dialog').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(1);
+
+    await wrapper.find('.rule-panel').trigger('click');
+    expect(wrapper.emitted('close'), '面板内点击不关闭').toHaveLength(1);
+
+    await wrapper.find('.lobby__rule-close').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(2);
+  });
+
+  it('prefix=game + 麻将变体：使用 game 锚点并显示对应变体规则', () => {
+    const wrapper = mountDialog({ modeKey: 'mahjong:xlch', prefix: 'game' });
+    expect(wrapper.find('.game__rule-dialog').exists()).toBe(true);
+    expect(wrapper.find('.lobby__rule-dialog').exists()).toBe(false);
+    expect(wrapper.find('.game__rule-title').text()).toContain('四川麻将·血流成河 玩法介绍');
+    expect(wrapper.find('.game__rule-body').text()).toContain('胡牌后不离场');
+  });
+
+  it('无效 modeKey ⇒ 不渲染根节点', () => {
+    const wrapper = mountDialog({ modeKey: 'nope', prefix: 'lobby' });
+    expect(wrapper.find('.rule-dialog').exists()).toBe(false);
+  });
+
+  it('源码级：组件样式自持（@include ftl-btn + 小号透明关闭按钮），剥离注释后断言', () => {
+    const component = collectSourceFiles().find(
+      (f) => f.path === 'src/components/GameRuleDialog.vue',
+    );
+    expect(component, 'GameRuleDialog.vue 必须存在').toBeDefined();
+    const code = stripComments(component!.content);
+    const style = [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    expect(style).toMatch(/@include\s+ftl-btn\s*;/);
+    const closeBlock = /\.rule-close\s*\{([^}]*)\}/.exec(style)?.[1] ?? '';
+    expect(closeBlock, '.rule-close 规则块必须存在').not.toBe('');
+    expect(closeBlock).toMatch(/min-height:\s*\$ftl-control-h-sm\s*;/);
+    expect(closeBlock).toMatch(/background:\s*transparent\s*;/);
+    expect(closeBlock).toMatch(/background-image:\s*none\s*;/);
+    expect(closeBlock).toMatch(/color:\s*\$ftl-color-on-primary\s*;/);
+  });
+});

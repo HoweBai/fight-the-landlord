@@ -46,7 +46,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   entryFeeOfLevel as feeOfLevel,
-  buildMahjongRuleSummary,
   DEFAULT_MAHJONG_VARIANT,
   GAME_META,
   type BaseScoreLevel,
@@ -94,6 +93,8 @@ import NoticeStack from "../../components/NoticeStack.vue";
 import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：大厅顶栏与开始游戏页左下是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
+/** 玩法规则介绍弹层共用件（Task 4）：与开始游戏页同一份实现与样式。 */
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
 import { GAME_MODES, findModeByKey, modeKeyOf } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
@@ -857,80 +858,8 @@ const ruleModeKey = ref<string | null>(null);
 const currentRuleMode = computed(() =>
   ruleModeKey.value !== null ? findModeByKey(ruleModeKey.value) : undefined,
 );
-
-/**
- * 把 description 纯字符串解析成结构化段数组（方案 A：运行时解析、不改数据模型）。
- *
- * 输入格式（gameModes.ts 的字符串约定）：
- *   【段标题】\n
- *   正文行…\n
- *   · 列表项…\n
- *   \n
- *   【下一段标题】\n
- *   …
- *
- * 输出：Section[] —— 每段有 title（去括号后）和 lines 数组。
- * lines 的 type:
- *   'bullet' — 以 `· ` 开头的行（去掉前缀）
- *   'text'   — 普通正文行
- *
- * ⚠️ 不改 GameMode 接口 —— 两个玩法的 description 字符串保持原样。
- */
-interface RuleLine {
-  readonly type: 'text' | 'bullet';
-  readonly content: string;
-}
-interface RuleSection {
-  readonly title: string;
-  readonly lines: RuleLine[];
-}
-const ruleSections = computed<readonly RuleSection[]>(() => {
-  const mode = currentRuleMode.value;
-  // 麻将：按后台配置 + **当前卡片的变体**动态生成介绍（T25/T27；2026-12-05 两变体起
-  // 规则正文按卡片的 variant 取 `mahjongRulesByVariant` —— 两变体各读各的规则视图，
-  // xzdd 缺省回落顶层单值，xlch 不得借用血战的番表）。无规则视图时
-  // `buildMahjongRuleSummary(undefined, variant)` 回退对应变体的静态文案（血流/血战各一份）；
-  // 有配置时只替换流程叙述段，**动态番表段保留**（每个变体各自的番表/封顶）。
-  const variant = mode?.variant ?? DEFAULT_MAHJONG_VARIANT;
-  const desc =
-    mode?.id === GAME_META.mahjong.id
-      ? buildMahjongRuleSummary(
-          store.mahjongRulesByVariant[variant],
-          variant,
-        )
-      : mode?.description;
-  if (!desc) return [];
-
-  const sections: RuleSection[] = [];
-  // 按 \n\n 分段 —— gameModes.ts 里段之间都用双换行隔开
-  const rawSections = desc.split(/\n\n+/);
-
-  for (const raw of rawSections) {
-    const lines = raw.split('\n').map((l) => l.trimEnd());
-    if (lines.length === 0) continue;
-
-    // 首行是【xxx】段标题，正则去括号
-    const titleMatch = lines[0]?.match(/^【(.+?)】$/);
-    if (!titleMatch) continue;
-
-    const title = titleMatch[1]!;
-    const bodyLines: RuleLine[] = [];
-    for (const l of lines.slice(1)) {
-      const trimmed = l.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith('·')) {
-        bodyLines.push({
-          type: 'bullet',
-          content: trimmed.replace(/^·\s*/, ''),
-        });
-      } else {
-        bodyLines.push({ type: 'text', content: trimmed });
-      }
-    }
-    sections.push({ title, lines: bodyLines });
-  }
-  return sections;
-});
+/** 传给共享弹层组件的精确键（v-if 保证 `currentRuleMode` 存在时 key 非空）。 */
+const currentRuleKey = computed(() => ruleModeKey.value ?? "");
 
 function openRule(key: string) {
   const mode = findModeByKey(key);
@@ -1324,54 +1253,15 @@ onUnmounted(() => stopBgm());
       </view>
 
       <!--
-        玩法规则介绍弹层（信息入口）：与玩家菜单 / 救助弹层**同一条**遮罩+面板语言。
-        面板内正文区 `overflow-y: auto` —— 斗地主规则 ≈ 300–500 字，超出面板高时自然滚动。
-        ⚠️ 遮罩关闭 = 裸 click + 面板 `@click.stop`，**不得**用 `.self`（MoreMenu.vue 记过根因）。
+        玩法规则介绍弹层（信息入口，Task 4 抽为共享组件）：
+        锚点类仍带 `lobby__rule-*`（组件按 prefix 动态拼），既有测试/探针不变。
       -->
-      <view
+      <GameRuleDialog
         v-if="ruleOpen && currentRuleMode"
-        class="lobby__rule-dialog"
-        @click="closeRule"
-      >
-        <view class="lobby__rule-panel" @click.stop>
-          <view class="lobby__rule-head">
-            <text class="lobby__rule-title">{{ currentRuleMode.name }} 玩法介绍</text>
-            <button
-              type="button"
-              class="btn btn--small lobby__rule-close"
-              @click="closeRule"
-            >
-              关闭
-            </button>
-          </view>
-          <!--
-            正文区：结构化渲染（运行时解析 description → section 列表）。
-            保留 .lobby__rule-body class（测试断言依赖 text() 包含「王炸」）。
-            overflow-y: auto 让长内容可滚；max-height 限死面板高度不溢出屏幕。
-          -->
-          <view class="lobby__rule-body">
-            <view
-              v-for="(section, si) in ruleSections"
-              :key="si"
-              class="lobby__rule-section"
-            >
-              <view class="lobby__rule-section-title">
-                {{ section.title }}
-              </view>
-              <template v-for="(line, li) in section.lines" :key="li">
-                <text
-                  v-if="line.type === 'text'"
-                  class="lobby__rule-line"
-                >{{ line.content }}</text>
-                <view v-else class="lobby__rule-bullet">
-                  <text class="lobby__rule-bullet-dot">·</text>
-                  <text class="lobby__rule-bullet-text">{{ line.content }}</text>
-                </view>
-              </template>
-            </view>
-          </view>
-        </view>
-      </view>
+        :mode-key="currentRuleKey"
+        prefix="lobby"
+        @close="closeRule"
+      />
     </view>
 
     <!-- 提示浮层（Task 8）：本地项 + 会话提示 + 连接死态都在这里，不占大厅文档流。 -->
@@ -1641,120 +1531,6 @@ onUnmounted(() => stopBgm());
   margin: 0;
   border-color: $ftl-color-gold-deep;
   background: $ftl-color-gold;
-  color: $ftl-color-on-primary;
-}
-/**
- * 玩法规则介绍弹层：与玩家菜单 / 救助弹层**同一条**遮罩+面板语言（遮罩
- * `rgba(night-deep,.62)` / 面板 `rgba(night,.62)` + 发丝描边 + radius-lg —— §5.2.1）。
- * 面板正文区可滚（规则 ≈ 300–500 字，max-height 限死不溢出屏幕）。
- */
-.lobby__rule-dialog {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba($ftl-color-night-deep, 0.62);
-}
-.lobby__rule-panel {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-5;
-  width: 640px;
-  max-width: 90%;
-  max-height: 80%;
-  padding: $ftl-space-6;
-  border: $ftl-hairline solid $ftl-color-night-deep;
-  border-radius: $ftl-radius-lg;
-  background: rgba($ftl-color-night, 0.85);
-}
-.lobby__rule-head {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: $ftl-space-5;
-}
-.lobby__rule-title {
-  color: $ftl-color-on-primary;
-  font-size: $ftl-font-lg;
-  font-weight: 700;
-  line-height: 1.2;
-}
-/**
- * 规则正文区（结构化渲染，2026-10-27 UI 层次优化）。
- * 不再是一段 white-space: pre-wrap 的纯文本 —— 而是多个 section（段）
- * 组成的 flex 列，每段有标题 + 正文/列表。
- */
-.lobby__rule-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-6;
-  overflow-y: auto;
-  padding-right: $ftl-space-2;
-}
-/**
- * 单个段（section）：段之间有 gap（由 body 提供），段内有自己的间距。
- */
-.lobby__rule-section {
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-3;
-}
-/**
- * 段标题：左色条（gold 4px 宽）+ 字重 700 + 稍大字号 + 金色。
- * 用 border-left 做色条，padding-left 出间距 —— 比 ::before 伪元素简单。
- */
-.lobby__rule-section-title {
-  padding-left: $ftl-space-3;
-  border-left: 4px solid $ftl-color-gold;
-  color: $ftl-color-gold-light;
-  font-size: $ftl-font-md;
-  font-weight: 700;
-  line-height: 1.3;
-}
-/** 普通正文行：基础字号 + 0.9 透明度 + 1.7 行距（比原来 1.6 松一点）。 */
-.lobby__rule-line {
-  color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
-}
-/** 列表行：flex 让圆点和文字对齐；圆点 0.7 透明度 + 缩进 8px。 */
-.lobby__rule-bullet {
-  display: flex;
-  gap: $ftl-space-2;
-  align-items: flex-start;
-}
-.lobby__rule-bullet-dot {
-  flex: 0 0 auto;
-  margin-top: 2px; /* 微调让圆点和文字基线对齐 */
-  color: rgba($ftl-color-gold, 0.8);
-  font-size: $ftl-font-md;
-  line-height: 1.7;
-}
-.lobby__rule-bullet-text {
-  color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
-}
-/**
- * 规则弹层里的按钮：次按钮语言（§5.2.1）——和菜单/救助弹层同款
- * （透明底 + night-soft 描边 + 白字）。选择器带 `.lobby__rule-dialog` 前缀
- * 的理由与菜单块/救助块逐字相同（`.btn` mixin 在文件末尾，同特指度后者胜）。
- */
-.lobby__rule-dialog .lobby__rule-close {
-  flex: 0 0 auto;
-  margin: 0;
-  border-color: $ftl-color-night-soft;
-  background: transparent;
-  background-image: none;
   color: $ftl-color-on-primary;
 }
 /**
