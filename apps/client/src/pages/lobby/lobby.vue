@@ -64,6 +64,7 @@ import {
   repairActiveMode,
   repairActiveVariant,
   repairRoomMode,
+  repairSelectedBaseScore,
 } from "../../composables/useClientConfig";
 import { usePageAlignment } from "../../composables/usePageAlignment";
 import { useVersionCheck } from "../../composables/useVersionCheck";
@@ -95,11 +96,61 @@ import { usePageNotices } from "../../composables/usePageNotices";
 import PlayerChip from "../../components/PlayerChip.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
 import { GAME_MODES, findModeByKey, modeKeyOf } from "../../gameModes";
+/** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
+import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
 usePageAlignment('lobby');
 const store = useGameStore();
+
+/* ------------------------------------------------------------------ *
+ * 大厅玩法偏好（Task 3）
+ *
+ * 恢复状态机（spec D2）：
+ *  - `prefsPending`：本挂载是否还没消费偏好（成功且有效配置到达后才消费一次）；
+ *  - `selectionTouched`：用户在本挂载内已主动选择（点玩法卡 / 场次 / 底分卡）——
+ *    配置在途或失败重试期间用户点过卡，之后成功响应不得把选择覆盖回旧偏好。
+ *  只有 `res.code === 0 && res.data != null` 的成功分支调用 `applySavedSelectionOnce`；
+ *  失败 / `data:null` / 传输拒绝不改 `prefsPending`（未交互时重试成功仍可恢复）。
+ * ------------------------------------------------------------------ */
+const savedPrefs = loadLobbyPrefs(auth.userId);
+const recentModeKeys = ref<string[]>([...savedPrefs.recentModeKeys]);
+let prefsPending = true;
+let selectionTouched = false;
+
+function markSelectionTouched(): void {
+  selectionTouched = true;
+  prefsPending = false;
+}
+
+function isRecent(key: string): boolean {
+  return recentModeKeys.value.includes(key);
+}
+
+function applySavedSelectionOnce(): void {
+  if (!prefsPending) return;
+  prefsPending = false;
+  if (selectionTouched) return;
+  if (savedPrefs.lastModeKey === '') return;
+  const mode = findModeByKey(savedPrefs.lastModeKey);
+  if (!mode) return;
+  const playable =
+    mode.variant === undefined
+      ? store.gamePlayable(mode.id)
+      : store.variantPlayable(mode.variant);
+  if (!playable) return;
+  store.setActiveMode(mode.id, mode.variant);
+  if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
+  // 底分与模式一起对齐：有效则沿用；缺失/失效回当前玩法第一档（空表不动）——
+  // 绝不残留上一个玩法的 selectedBaseScore（非麻将的既有修复链不修这一项）。
+  const savedBase = savedPrefs.lastBaseScore;
+  if (savedBase !== null && store.activeLevels.some((l) => l.baseScore === savedBase)) {
+    store.setSelectedBaseScore(savedBase);
+  } else {
+    repairSelectedBaseScore();
+  }
+}
 
 /**
  * 提示收敛（Task 8）：本页提示不再占文档流，统一走 `NoticeStack` 浮层
@@ -206,6 +257,7 @@ const sessionOptions = computed<{ mode: RoomMode; label: string }[]>(() => {
 
 /** 点场次 = **只切换选中**（写 store，开始游戏页的 `room.match` 读它）。**不跳页**。 */
 function selectSession(mode: RoomMode) {
+  markSelectionTouched();
   store.setRoomMode(mode);
   // 换场次 ⇒ 上一次的门槛提示作废（它说的是另一场的门槛）
   notices.dismiss('entry');
@@ -254,6 +306,7 @@ const visibleModes = computed(() =>
 function selectMode(key: string) {
   const mode = findModeByKey(key);
   if (!mode) return;
+  markSelectionTouched();
   store.setActiveMode(mode.id, mode.variant);
   if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
   const levels = store.activeLevels;
@@ -266,6 +319,8 @@ function selectMode(key: string) {
   levelsEmpty.value = levels.length === 0;
   // 切玩法后场次可能不再可用（如金币场只在斗地主开）⇒ 回落到该玩法可用场次。
   repairRoomMode();
+  // 只记「上次选择」；「最近玩过」只在真正点底分卡进入玩法页时记（enterLevel）。
+  recordLobbyMode(auth.userId, key);
 }
 
 /**
@@ -331,6 +386,7 @@ function isLocked(baseScore: number): boolean {
  * 14003 兜底（TOAST 直接展示服务端 message）。
  */
 function enterLevel(baseScore: number, variant: MahjongVariant) {
+  markSelectionTouched();
   const need = lockedNeed(baseScore);
   if (need !== null) {
     notices.setNotice('entry', `金币不足：该场次需要 ≥ ${need}`, { level: 'warn' });
@@ -340,6 +396,12 @@ function enterLevel(baseScore: number, variant: MahjongVariant) {
   if (store.activeMode === GAME_META.mahjong.id) {
     store.setActiveMode(store.activeMode, variant);
   }
+  const enteredKey = store.activeModeKey;
+  recordLobbyEnter(auth.userId, enteredKey, baseScore);
+  recentModeKeys.value = [
+    enteredKey,
+    ...recentModeKeys.value.filter((k) => k !== enteredKey),
+  ].slice(0, 3);
   auth.navigate("game");
 }
 
@@ -371,13 +433,15 @@ async function loadClientConfig(replayed = false) {
        * ⚠️ **成功** = 服务端说什么写什么（哑终端，含空表响应 —— 如实照收），
        * **缺键**才补缺省（§2.4 的归一化；`data` 整个缺失 = 违约响应 ⇒ 与失败同一处置）。
        */
-      const cfg =
-        res.data == null
-          ? FAILSAFE_CLIENT_CONFIG
-          : normalizeClientConfig(res.data);
+      const valid = res.data != null;
+      const cfg = valid
+        ? normalizeClientConfig(res.data)
+        : FAILSAFE_CLIENT_CONFIG;
       store.setClientConfig(cfg);
       // P1-10：`data === null` 是违约响应 —— 与失败同一处置（配置未知，不是「服务端说关」）。
-      if (res.data == null) store.markClientConfigFailsafe();
+      if (!valid) store.markClientConfigFailsafe();
+      // 偏好恢复只在「成功且有效配置」时发生（spec D2 状态机）：`data:null` 与失败同一处置。
+      if (valid) applySavedSelectionOnce();
       // 修复顺序（2026-12-05）：玩法 → 变体 → 场次/底分。
       // `repairRoomMode` 的场次开关与档位表从当前变体派生 ⇒ 必须在变体落定后跑。
       // S5.4：当前玩法若被服务端关闭 ⇒ 切到第一个可见玩法（并修复底分选中）
@@ -1066,6 +1130,10 @@ onUnmounted(() => stopBgm());
                   }}</text>
                 </view>
                 <view class="lobby__mode-text">
+                  <text
+                    v-if="isRecent(modeKeyOf(m))"
+                    class="lobby__mode-recent"
+                  >最近玩过</text>
                   <text class="lobby__mode-name">{{ m.name }}</text>
                   <text class="lobby__mode-tagline">{{ m.tagline }}</text>
                 </view>
@@ -1941,6 +2009,17 @@ onUnmounted(() => stopBgm());
   display: flex;
   flex-direction: column;
   gap: $ftl-space-2;
+}
+/** 「最近玩过」标记（Task 3）：小型金边胶囊，置于玩法名上方（不与名称同行抢宽）。 */
+.lobby__mode-recent {
+  align-self: flex-start;
+  padding: $ftl-space-2 $ftl-space-4;
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.6);
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-gold, 0.2);
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
 }
 .lobby__mode-name,
 .lobby__level-name {

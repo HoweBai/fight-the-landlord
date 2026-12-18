@@ -9,16 +9,36 @@
  *  ④ 宿主异常（无 uni / 存储后端不可用）不抛异常，读空、写 no-op。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installUniStub } from './helpers/uni-stub';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import LobbyPage from '../src/pages/lobby/lobby.vue';
+import { useAuthStore } from '../src/stores/auth';
+import { useGameStore } from '../src/stores/game';
+import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
+import { normalizeClientConfig } from '../src/composables/useClientConfig';
+import { clearSession, loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from '../src/net/storage';
+import { clientConfig } from '../src/config';
+import { installUniStub, type UniStub } from './helpers/uni-stub';
+import { FakeSocket } from './helpers/fake-socket';
 
 const KEY = 'ftl.lobbyPrefs';
 
+let pinia: ReturnType<typeof createPinia>;
+let uni: UniStub;
+const wrappers: VueWrapper[] = [];
+
 beforeEach(() => {
-  installUniStub();
+  pinia = createPinia();
+  setActivePinia(pinia);
+  uni = installUniStub();
   localStorage.clear();
+  clientConfig.token = '';
 });
 
 afterEach(() => {
+  while (wrappers.length > 0) wrappers.pop()!.unmount();
+  stopGameSession();
+  clearSession();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -186,5 +206,366 @@ describe('Task 2：大厅玩法偏好存储', () => {
     installUniStub();
     expect(() => recordLobbyEnter('u1', 'doudizhu', 15)).not.toThrow();
     expect(loadLobbyPrefs('u1').lastModeKey).toBe('');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 3：大厅恢复上次选择 + 最近玩过 + 写入时机
+ * ------------------------------------------------------------------ */
+
+/** 配置夹具：所有玩法可玩；pdk 档位仅 [80]（用于底分对齐）；可开关金币场 / xlch。 */
+function makeConfig(opts: { gold?: boolean; xlchEnabled?: boolean } = {}) {
+  const gold = opts.gold === true;
+  const variant = (levels: Array<{ name: string; baseScore: number }>, enabled = true) => ({
+    enabled,
+    entryMultiplier: 10,
+    baseScoreLevels: levels,
+    freeRoomEnabled: true,
+    goldRoomEnabled: gold,
+    friendRoomEnabled: true,
+  });
+  return {
+    code: 0,
+    data: {
+      baseScoreLevels: [
+        { name: '休闲场', baseScore: 15 },
+        { name: '标准场', baseScore: 80 },
+      ],
+      friendRoomEnabled: true,
+      freeRoomEnabled: true,
+      goldRoomEnabled: gold,
+      reliefEnabled: false,
+      entryMultiplier: 10,
+      version: 5,
+      games: {
+        doudizhu: {
+          enabled: true,
+          supportedPlayerCounts: [3],
+          defaultPlayerCount: 3,
+          baseScoreLevels: [
+            { name: '休闲场', baseScore: 15 },
+            { name: '标准场', baseScore: 80 },
+          ],
+          freeRoomEnabled: true,
+          goldRoomEnabled: gold,
+          friendRoomEnabled: true,
+          entryMultiplier: 10,
+        },
+        paodekuai: {
+          enabled: true,
+          supportedPlayerCounts: [3],
+          defaultPlayerCount: 3,
+          baseScoreLevels: [{ name: '快跑场', baseScore: 80 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: gold,
+          friendRoomEnabled: true,
+          entryMultiplier: 10,
+        },
+        mahjong: {
+          enabled: true,
+          supportedPlayerCounts: [4],
+          defaultPlayerCount: 4,
+          baseScoreLevels: [{ name: '麻将场', baseScore: 10 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: gold,
+          friendRoomEnabled: true,
+          entryMultiplier: 10,
+          variants: {
+            xzdd: variant([
+              { name: '血战场', baseScore: 15 },
+              { name: '血战高场', baseScore: 80 },
+            ]),
+            xlch: variant(
+              [
+                { name: '血流场', baseScore: 10 },
+                { name: '血流高场', baseScore: 20 },
+              ],
+              opts.xlchEnabled ?? true,
+            ),
+            tdh: variant([{ name: '推倒胡场', baseScore: 15 }]),
+            sx: variant([{ name: '山西场', baseScore: 15 }]),
+          },
+        },
+      },
+    },
+  };
+}
+
+interface FetchCall {
+  url: string;
+  init?: RequestInit;
+}
+
+function stubFetch(
+  opts: { config?: () => unknown | Promise<unknown>; balance?: number } = {},
+): FetchCall[] {
+  const calls: FetchCall[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.includes('/config')) {
+        const result = opts.config ? await opts.config() : makeConfig();
+        return { ok: true, status: 200, text: async () => JSON.stringify(result) };
+      }
+      if (url.includes('/wallet/balance')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ code: 0, data: { balance: opts.balance ?? 100000 } }),
+        };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: [] }) };
+    }),
+  );
+  return calls;
+}
+
+function loginAs(userId = 'u1') {
+  const auth = useAuthStore();
+  auth.applySession({
+    accessToken: 'a1',
+    refreshToken: 'r1',
+    user: { id: userId, phone: '13800000000', nickname: '阿豆' },
+  });
+  uni.resetCalls();
+  return auth;
+}
+
+function mountLobby(): VueWrapper {
+  startGameSession(() => new FakeSocket());
+  const wrapper = mount(LobbyPage, { global: { plugins: [pinia] } });
+  wrappers.push(wrapper);
+  return wrapper;
+}
+
+function flat(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+describe('Task 3：大厅恢复上次选择与最近玩过', () => {
+  it('恢复上次进入的麻将变体与底分，且只在该卡显示「最近玩过」', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'mahjong:xlch', 10);
+    stubFetch();
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    const store = useGameStore();
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+    expect(store.selectedBaseScore).toBe(10);
+    const active = wrapper.findAll('.lobby__mode--active');
+    expect(active).toHaveLength(1);
+    expect(flat(active[0]!.text())).toContain('血流成河');
+    const recent = wrapper.findAll('.lobby__mode-recent');
+    expect(recent).toHaveLength(1);
+    expect(flat(recent[0]!.text())).toBe('最近玩过');
+    expect(flat(active[0]!.text())).toContain('最近玩过');
+  });
+
+  it('全新用户：无「最近玩过」标记，默认首个可玩玩法', async () => {
+    loginAs();
+    stubFetch();
+    const wrapper = mountLobby();
+    await flushPromises();
+    expect(wrapper.findAll('.lobby__mode-recent')).toHaveLength(0);
+    expect(useGameStore().activeModeKey).toBe('doudizhu');
+  });
+
+  it('非麻将恢复：lastBaseScore 缺失 ⇒ 对齐到当前玩法第一档，不残留旧玩法值', async () => {
+    loginAs();
+    useGameStore().setSelectedBaseScore(15);
+    recordLobbyMode('u1', 'paodekuai');
+    stubFetch();
+    mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('paodekuai');
+    expect(useGameStore().selectedBaseScore).toBe(80);
+  });
+
+  it('非麻将恢复：lastBaseScore 不在当前档位表 ⇒ 落第一档', async () => {
+    loginAs();
+    useGameStore().setSelectedBaseScore(15);
+    recordLobbyEnter('u1', 'paodekuai', 15);
+    stubFetch();
+    mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('paodekuai');
+    expect(useGameStore().selectedBaseScore).toBe(80);
+  });
+
+  it('已关闭的麻将变体：不恢复，按修复链回落', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'mahjong:xlch', 10);
+    const store = useGameStore();
+    const spy = vi.spyOn(store, 'setActiveMode');
+    stubFetch({ config: () => makeConfig({ xlchEnabled: false }) });
+    mountLobby();
+    await flushPromises();
+    expect(spy).not.toHaveBeenCalledWith('mahjong', 'xlch');
+    expect(store.activeModeKey).toBe('doudizhu');
+  });
+
+  it.each(['mahjong:unknown', 'nope'])('未知偏好键 %s：忽略且不抛错', async (key) => {
+    loginAs();
+    recordLobbyEnter('u1', key, 10);
+    stubFetch();
+    mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('doudizhu');
+  });
+
+  it('恢复非麻将玩法时把残留麻将变体归一为 xzdd', async () => {
+    loginAs();
+    useGameStore().setActiveVariant('xlch');
+    recordLobbyMode('u1', 'paodekuai');
+    stubFetch();
+    mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('paodekuai');
+    expect(useGameStore().activeVariant).toBe('xzdd');
+  });
+
+  it('配置在途时用户已点选玩法：响应到达后不被旧偏好覆盖', async () => {
+    loginAs();
+    const store = useGameStore();
+    store.setClientConfig(normalizeClientConfig(makeConfig().data as never));
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    let resolveConfig!: (v: unknown) => void;
+    const pending = new Promise<unknown>((res) => {
+      resolveConfig = res;
+    });
+    stubFetch({ config: () => pending });
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    const xlchCard = wrapper.findAll('.lobby__mode').find((c) => c.text().includes('血流成河'));
+    expect(xlchCard, '前置：预置配置使 xlch 卡已渲染').toBeDefined();
+    await xlchCard!.trigger('click');
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+
+    resolveConfig(makeConfig());
+    await flushPromises();
+    expect(store.activeModeKey, '不被旧偏好 doudizhu 覆盖').toBe('mahjong:xlch');
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('mahjong:xlch');
+  });
+
+  it('配置契约违约（code 0 data:null）不应用偏好', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    const store = useGameStore();
+    const spy = vi.spyOn(store, 'setActiveMode');
+    stubFetch({ config: () => ({ code: 0, data: null }) });
+    mountLobby();
+    await flushPromises();
+    expect(spy, '失败路径不得执行恢复').not.toHaveBeenCalled();
+  });
+
+  it('配置失败（10007）不应用偏好，并出现可重试的 levels 提示', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    const store = useGameStore();
+    const spy = vi.spyOn(store, 'setActiveMode');
+    stubFetch({ config: () => ({ code: 10007, message: '下游不可用', data: null }) });
+    const wrapper = mountLobby();
+    await flushPromises();
+    expect(spy).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-notice-id="levels"]').exists()).toBe(true);
+  });
+
+  it('传输拒绝（fetch 抛错）不应用偏好', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    const store = useGameStore();
+    const spy = vi.spyOn(store, 'setActiveMode');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    mountLobby();
+    await flushPromises();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('首次失败后用户未交互，重试成功仍恢复偏好', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'paodekuai', 80);
+    let response: unknown = { code: 10007, message: '下游不可用', data: null };
+    stubFetch({ config: () => response });
+    const wrapper = mountLobby();
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('doudizhu');
+
+    const action = wrapper.find('[data-notice-id="levels"] .notice__action');
+    expect(action.exists()).toBe(true);
+    response = makeConfig();
+    await action.trigger('click');
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('paodekuai');
+    expect(useGameStore().selectedBaseScore).toBe(80);
+  });
+
+  it('首次失败后用户已点选，重试成功不覆盖用户选择', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'paodekuai', 80);
+    let response: unknown = { code: 10007, message: '下游不可用', data: null };
+    stubFetch({ config: () => response });
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    await wrapper.find('.lobby__mode').trigger('click'); // 失败态下唯一可见的斗地主
+    response = makeConfig();
+    await wrapper.find('[data-notice-id="levels"] .notice__action').trigger('click');
+    await flushPromises();
+    expect(useGameStore().activeModeKey).toBe('doudizhu');
+    expect(useGameStore().selectedBaseScore).not.toBe(80);
+  });
+
+  it('点玩法卡写入 lastModeKey，但不进入最近玩过、不跳页', async () => {
+    loginAs();
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    stubFetch();
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    const pdk = wrapper.findAll('.lobby__mode').find((c) => c.text().includes('跑得快'))!;
+    await pdk.trigger('click');
+    expect(useAuthStore().page).toBe('lobby');
+    const prefs = loadLobbyPrefs('u1');
+    expect(prefs.lastModeKey).toBe('paodekuai');
+    expect(prefs.lastBaseScore).toBeNull();
+    expect(prefs.recentModeKeys).toEqual(['doudizhu']);
+  });
+
+  it('点底分卡进入玩法页并记录 lastBaseScore 与最近玩过', async () => {
+    loginAs();
+    stubFetch();
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    await wrapper.findAll('.lobby__level')[0]!.trigger('click');
+    expect(useAuthStore().page).toBe('game');
+    expect(loadLobbyPrefs('u1')).toMatchObject({
+      lastModeKey: 'doudizhu',
+      lastBaseScore: 15,
+      recentModeKeys: ['doudizhu'],
+    });
+  });
+
+  it('金币不足被拦截：不跳页且不写偏好', async () => {
+    loginAs();
+    stubFetch({ config: () => makeConfig({ gold: true }), balance: 10 });
+    const wrapper = mountLobby();
+    await flushPromises();
+
+    const goldBtn = wrapper.findAll('.lobby__session').find((s) => s.text().includes('金币场'))!;
+    await goldBtn.trigger('click');
+    expect(useGameStore().roomMode).toBe('gold');
+    await wrapper.findAll('.lobby__level')[0]!.trigger('click');
+    expect(useAuthStore().page).toBe('lobby');
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('');
+    expect(loadLobbyPrefs('u1').recentModeKeys).toEqual([]);
   });
 });
