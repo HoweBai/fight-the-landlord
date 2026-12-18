@@ -57,7 +57,7 @@ import {
   PENDING_CARD_COUNTER_TTL_MS,
   type PendingCardCounterPurchase,
 } from "../../net/storage";
-import { refreshClientConfig } from "../../composables/useClientConfig";
+import { refreshClientConfig, refreshMahjongRules } from "../../composables/useClientConfig";
 import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
@@ -75,6 +75,8 @@ import NoticeStack from "../../components/NoticeStack.vue";
 import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：与大厅顶栏是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
+/** 玩法规则介绍弹层共用件（Task 5）：与大厅同一份实现与样式。 */
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -131,6 +133,26 @@ const ROOM_LOCAL_CODES = new Set([
 const mode = computed(
   () => findModeByKey(store.activeModeKey) ?? findMode(DEFAULT_MODE_ID)!,
 );
+
+/**
+ * 顶栏「规则」弹层（Task 5）：modeKey 传**已解析的 mode** 复合键（非法 activeModeKey
+ * 已由上面的 computed 回落默认），避免死按钮；刷新只对麻将触发（按解析后的 mode 判断，
+ * 不按残留的 activeVariant —— 非麻将页不得多发 /config）。组件本身无副作用。
+ */
+const ruleOpen = ref(false);
+const ruleModeKey = computed(() => modeKeyOf(mode.value));
+function openRule(): void {
+  if (mode.value.id === GAME_META.mahjong.id) {
+    void refreshMahjongRules(mode.value.variant ?? DEFAULT_MAHJONG_VARIANT);
+  }
+  ruleOpen.value = true;
+}
+
+/** 顶栏「战绩」（Task 5）：复用历史页（子页压栈），匹配中与好友房同守卫。 */
+function openHistory(): void {
+  if (matching.value) return;
+  uni.navigateTo({ url: "/pages/history/history" });
+}
 
 /** 中央：场次名（**按选中的底分查档位表**；查不到就是 `null` —— 不编名字）。 */
 const levelName = computed(() => store.selectedLevelName);
@@ -1216,6 +1238,21 @@ onUnmounted(() => stopBgm());
         >
           返回大厅
         </button>
+        <button
+          type="button"
+          class="btn btn--small game__rule-open"
+          @click="openRule"
+        >
+          规则
+        </button>
+        <button
+          type="button"
+          class="btn btn--small game__history-open"
+          :disabled="matching"
+          @click="openHistory"
+        >
+          战绩
+        </button>
         <!-- 记牌器入口（2026-10-19 入口改造）：与牌桌顶栏的记牌器入口同形同文案。
              可见条件沿用旧购买面板：总开关开 + 金币场 + 两价格均为数值 + 未在匹配。
              ⚠️ 入口必须在**顶栏**（`.game__bar`）：用例按作用域断言，挪回中央区会红。 -->
@@ -1691,6 +1728,14 @@ onUnmounted(() => stopBgm());
                提示可见且不挤压面板；入口圆点仍由 `ccAttention`（ccError）驱动。 -->
         </view>
       </view>
+
+      <!-- 玩法规则介绍弹层（Task 5）：与大厅共用 GameRuleDialog，锚点类前缀 game。 -->
+      <GameRuleDialog
+        v-if="ruleOpen"
+        :mode-key="ruleModeKey"
+        prefix="game"
+        @close="ruleOpen = false"
+      />
     </view>
 
     <!-- 提示浮层（Task 9）：本地项 + 会话提示 + 连接死态都在这里，不占玩法页文档流。 -->
