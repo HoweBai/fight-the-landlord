@@ -1043,7 +1043,10 @@ onUnmounted(() => stopBgm());
               <button
                 type="button"
                 class="lobby__mode"
-                :class="{ 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey }"
+                :class="[
+                  `lobby__mode--${m.theme}`,
+                  { 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey },
+                ]"
                 @click="selectMode(modeKeyOf(m))"
               >
                 <!-- 图标位（R747）：给了文件名就渲染图，没给就走下面的 CSS 兜底 -->
@@ -1053,7 +1056,11 @@ onUnmounted(() => stopBgm());
                   :src="`/static/ui/${m.icon}`"
                   mode="aspectFit"
                 />
-                <view v-else class="lobby__mode-icon lobby__mode-icon--fallback">
+                <view
+                  v-else
+                  class="lobby__mode-icon lobby__mode-icon--fallback"
+                  :class="`lobby__mode-icon--${m.theme}`"
+                >
                   <text class="lobby__mode-icon-char">{{
                     m.name.slice(0, 1)
                   }}</text>
@@ -1884,6 +1891,46 @@ onUnmounted(() => stopBgm());
   justify-content: center;
   border-radius: $ftl-radius-md;
   background: $ftl-color-primary;
+}
+/**
+ * 玩法主题徽章（Task 1）：复合选择器写在 fallback 之后，确保主题渐变覆盖兜底蓝底
+ * （单类同特更度会被上面的 `background: $ftl-color-primary` 反盖）。
+ */
+.lobby__mode--ddz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-ddz;
+}
+.lobby__mode--xzdd {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xzdd;
+}
+.lobby__mode--xlch {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xlch;
+}
+.lobby__mode--tdh {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-tdh;
+}
+.lobby__mode--sx {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-sx;
+}
+.lobby__mode--pdk {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-pdk;
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--ddz {
+  background: linear-gradient(160deg, $ftl-color-mode-ddz, rgba($ftl-color-mode-ddz, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xzdd {
+  background: linear-gradient(160deg, $ftl-color-mode-xzdd, rgba($ftl-color-mode-xzdd, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xlch {
+  background: linear-gradient(160deg, $ftl-color-mode-xlch, rgba($ftl-color-mode-xlch, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--tdh {
+  background: linear-gradient(160deg, $ftl-color-mode-tdh, rgba($ftl-color-mode-tdh, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--sx {
+  background: linear-gradient(160deg, $ftl-color-mode-sx, rgba($ftl-color-mode-sx, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--pdk {
+  background: linear-gradient(160deg, $ftl-color-mode-pdk, rgba($ftl-color-mode-pdk, 0.55));
 }
 .lobby__mode-icon-char {
   color: $ftl-color-on-primary;

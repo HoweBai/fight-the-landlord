@@ -12,6 +12,12 @@
  * 装不下第二个玩法。`icon` 给了文件名就渲染 `<image>`、没给就走 CSS 兜底
  * —— 与 `Card.vue` 的 `manifest.json` 同一形态（查得到用图，查不到不白屏）。
  */
+/**
+ * 玩法主题标识（大厅玩法卡主题色 / 图标徽章）。纯视觉标识，不承载规则语义；
+ * 必填：新增玩法漏配 theme 会在 vue-tsc 阶段即报错。
+ */
+export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'tdh' | 'sx' | 'pdk';
+
 export interface GameMode {
   readonly id: string;
   /**
@@ -21,6 +27,8 @@ export interface GameMode {
   readonly variant?: MahjongVariant;
   readonly name: string;
   readonly tagline: string;
+  /** 主题标识（Task 1）：决定玩法卡主题色与图标徽章渐变（令牌见 uni.scss 的 `$ftl-color-mode-*`）。 */
+  readonly theme: GameModeTheme;
   /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（片③ 没有图标素材）。 */
   readonly icon?: string;
   /** 玩法规则介绍：info 图标点击后弹出的弹层正文；缺省 ⇒ 不渲染 info 图标。 */
@@ -60,6 +68,7 @@ export const GAME_MODES = [
     id: GAME_META.doudizhu.id,
     name: GAME_META.doudizhu.name,
     tagline: '三人经典 / 二人竞技，比谁先出完手牌',
+    theme: 'ddz',
     icon: undefined,
     description:
       '【基本规则】\n' +
@@ -104,6 +113,7 @@ export const GAME_MODES = [
     variant: 'xzdd',
     name: '四川麻将·血战到底',
     tagline: '血战到底，四家继续打',
+    theme: 'xzdd',
     icon: undefined,
     description: MAHJONG_RULE_SUMMARY,
   },
@@ -112,6 +122,7 @@ export const GAME_MODES = [
     variant: 'xlch',
     name: '四川麻将·血流成河',
     tagline: '胡后不退场，可多次胡',
+    theme: 'xlch',
     icon: undefined,
     description: MAHJONG_XLCH_RULE_SUMMARY,
   },
@@ -120,6 +131,7 @@ export const GAME_MODES = [
     variant: 'tdh',
     name: '广东推倒胡',
     tagline: '碰杠自摸，倍数封顶清晰',
+    theme: 'tdh',
     icon: undefined,
     description: MAHJONG_TDH_RULE_SUMMARY,
   },
@@ -128,6 +140,7 @@ export const GAME_MODES = [
     variant: 'sx',
     name: '山西麻将',
     tagline: '全省统一，规则可配置',
+    theme: 'sx',
     icon: undefined,
     description: MAHJONG_SX_RULE_SUMMARY,
   },
@@ -135,6 +148,7 @@ export const GAME_MODES = [
     id: GAME_META.paodekuai.id,
     name: GAME_META.paodekuai.name,
     tagline: '剩牌越少越赢',
+    theme: 'pdk',
     icon: undefined,
     description:
       '【基本规则】\n' +

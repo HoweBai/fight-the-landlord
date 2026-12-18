@@ -139,6 +139,15 @@ $ftl-color-night-deep: #0b2545;
 $ftl-color-night: #143a68;
 $ftl-color-night-soft: #1d4f8c;
 
+/// 玩法主题色（大厅玩法徽章与卡片主题标识，6 个值互不相同；纯装饰，不承载规则语义）。
+/// 只加不改；后续玩法新增 theme 时在此补对应令牌（缺令牌会在玩法卡上渲染成灰底或被闸挡住）。
+$ftl-color-mode-ddz: #e08a2e;
+$ftl-color-mode-xzdd: #c94d3a;
+$ftl-color-mode-xlch: #a4467d;
+$ftl-color-mode-tdh: #2f9e7a;
+$ftl-color-mode-sx: #c79a2e;
+$ftl-color-mode-pdk: #3f7fd6;
+
 /// 四川麻将桌底（深绿/亮绿渐变）
 $ftl-color-mahjong-table-deep: #0e4f28;
 $ftl-color-mahjong-table: #1a7a3a;
