@@ -59,6 +59,14 @@ const KEYS = {
    * `clearSession`（登出/换号）必须清除（F12 的反面：这是**会话身份相关**的数据）。
    */
   PENDING_CARD_COUNTER: 'ftl.cardCounter.pendingPurchase',
+  /**
+   * 大厅玩法偏好（Task 2）：按 `userId` 隔离的「上次选择 + 最近玩过」。
+   *
+   * ⚠️ **不进 `clearSession` 的删除清单**：它是**账号**的偏好而非会话凭据；令牌过期/被踢
+   * 后同账号重新登录仍应保留（换账号因 `userId` 不匹配自然读空 ⇒ 不串号）。
+   * 与 `DEVICE_ID` 同属「不随会话清」的类别，但按账号分区。
+   */
+  LOBBY_PREFS: 'ftl.lobbyPrefs',
 } as const;
 
 /**
@@ -274,4 +282,112 @@ export function clearPendingCardCounterPurchase(): void {
   } catch {
     // 同上：清理失败不阻断。
   }
+}
+
+/**
+ * 大厅玩法偏好（Task 2）：**按账号隔离**的「上次选择 + 最近玩过」。
+ *
+ * 语义：
+ *  - `lastModeKey` 卡片复合键（如 `mahjong:xlch` / `doudizhu`），空串 = 无；
+ *  - `lastBaseScore` 只与 `lastModeKey` 配对（换玩法时清空）；
+ *  - `recentModeKeys` 真正进入过玩法页的键，最新在前、去重、最多 3 个。
+ *
+ * 存储内容视为不可信输入：**逐字段清洗**（单个字段非法只清洗该字段，其余合法字段保留）。
+ * 无 uni 宿主 / 配额异常：读写不抛异常（读空、写 no-op）。
+ * ⚠️ 写入必须保持 `uni.setStorageSync` 的**直接成员调用**（uni-api-access 闸）。
+ */
+export interface LobbyPrefs {
+  userId: string;
+  lastModeKey: string;
+  lastBaseScore: number | null;
+  recentModeKeys: string[];
+}
+
+const LOBBY_MODE_KEY_MAX = 64;
+const LOBBY_RECENT_MAX = 3;
+
+function emptyLobbyPrefs(userId: string): LobbyPrefs {
+  return { userId, lastModeKey: '', lastBaseScore: null, recentModeKeys: [] };
+}
+
+function cleanLobbyModeKey(value: unknown): string {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= LOBBY_MODE_KEY_MAX
+    ? value
+    : '';
+}
+
+function cleanLobbyBaseScore(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function cleanRecentModeKeys(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const key = cleanLobbyModeKey(item);
+    if (key !== '' && !out.includes(key)) out.push(key);
+    if (out.length >= LOBBY_RECENT_MAX) break;
+  }
+  return out;
+}
+
+export function loadLobbyPrefs(userId: string): LobbyPrefs {
+  const empty = emptyLobbyPrefs(userId);
+  if (userId === '' || !hasUni()) return empty;
+  try {
+    const raw = uni.getStorageSync(KEYS.LOBBY_PREFS);
+    if (typeof raw !== 'string' || raw === '') return empty;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return empty;
+    const p = parsed as Record<string, unknown>;
+    if (p.userId !== userId) return empty;
+    return {
+      userId,
+      lastModeKey: cleanLobbyModeKey(p.lastModeKey),
+      lastBaseScore: cleanLobbyBaseScore(p.lastBaseScore),
+      recentModeKeys: cleanRecentModeKeys(p.recentModeKeys),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function writeLobbyPrefs(prefs: LobbyPrefs): void {
+  if (!hasUni()) return;
+  try {
+    uni.setStorageSync(KEYS.LOBBY_PREFS, JSON.stringify(prefs));
+  } catch {
+    // 配额/隐私模式：持久化失败不应阻断选玩法 / 进入页面。
+  }
+}
+
+/** 点玩法卡（只切换选中）时记录 lastModeKey；换玩法清掉旧玩法的 lastBaseScore。 */
+export function recordLobbyMode(userId: string, modeKey: string): void {
+  const key = cleanLobbyModeKey(modeKey);
+  if (userId === '' || key === '') return;
+  const prev = loadLobbyPrefs(userId);
+  writeLobbyPrefs({
+    userId,
+    lastModeKey: key,
+    lastBaseScore: prev.lastModeKey === key ? prev.lastBaseScore : null,
+    recentModeKeys: prev.recentModeKeys,
+  });
+}
+
+/** 真正进入玩法页（点底分卡）时记录：更新上次选择 + 最近玩过（去重、最多 3 个、最新在前）。 */
+export function recordLobbyEnter(userId: string, modeKey: string, baseScore: number): void {
+  const key = cleanLobbyModeKey(modeKey);
+  if (userId === '' || key === '') return;
+  const prev = loadLobbyPrefs(userId);
+  writeLobbyPrefs({
+    userId,
+    lastModeKey: key,
+    lastBaseScore: cleanLobbyBaseScore(baseScore),
+    recentModeKeys: [key, ...prev.recentModeKeys.filter((k) => k !== key)].slice(
+      0,
+      LOBBY_RECENT_MAX,
+    ),
+  });
 }
