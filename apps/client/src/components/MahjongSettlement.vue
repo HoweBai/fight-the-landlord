@@ -5,7 +5,7 @@
  * 只渲染服务端 `MahjongSettlementResult` 的字段。**一个数都不算**。
  */
 import { computed, ref } from 'vue';
-import type { MahjongMeldView, MahjongScoreEvent, MahjongSettlementResult, Tile } from '@fight-the-landlord/protocol';
+import { isXlchFlow, type MahjongMeldView, type MahjongScoreEvent, type MahjongSettlementResult, type Tile } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
@@ -86,7 +86,7 @@ const winners = computed(() => new Set(props.settlement.winnerSeats));
 const huazhu = computed(() => new Set(props.settlement.huazhuSeats));
 
 /** 血流成河：差异化展示一律按 `variant === 'xlch'` 门控（xzdd/缺省 = 零变化）。 */
-const isXlch = computed(() => props.settlement.variant === 'xlch');
+const isXlch = computed(() => isXlchFlow(props.settlement.variant));
 const isTdh = computed(() => props.settlement.variant === 'tdh');
 const isSx = computed(() => props.settlement.variant === 'sx');
 

@@ -18,6 +18,8 @@ import {
   GAME_META,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
+  MAHJONG_XZDD_HZ_RULE_SUMMARY,
+  MAHJONG_XLCH_HZ_RULE_SUMMARY,
   MAHJONG_TDH_RULE_SUMMARY,
 } from '@fight-the-landlord/protocol';
 
@@ -27,10 +29,12 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
   it('modeKeyOf：非麻将 = id；麻将 = mahjong:<variant>；全部键唯一', () => {
     const keys = GAME_MODES.map((m) => modeKeyOf(m));
     // 顺序是数据契约的一部分（xzdd 在 xlch 前 ⇒ findMode('mahjong') 返回血战卡）。
-    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx', 'paodekuai']);
+    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx', 'paodekuai']);
     expect(new Set(keys).size, '卡片键不得重复（复合键的核心判据）').toBe(GAME_MODES.length);
     // store 形态（activeMode + activeVariant）：同一函数服务 T27 的 activeModeKey getter。
     expect(modeKeyOf({ id: 'mahjong', variant: 'xlch' })).toBe('mahjong:xlch');
+    expect(modeKeyOf({ id: 'mahjong', variant: 'xzdd_hz' })).toBe('mahjong:xzdd_hz');
+    expect(modeKeyOf({ id: 'mahjong', variant: 'xlch_hz' })).toBe('mahjong:xlch_hz');
     expect(modeKeyOf({ id: 'mahjong', variant: 'tdh' })).toBe('mahjong:tdh');
     expect(modeKeyOf({ id: 'mahjong', variant: 'sx' })).toBe('mahjong:sx');
     expect(modeKeyOf({ id: 'doudizhu' })).toBe('doudizhu');
@@ -38,8 +42,8 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     expect(modeKeyOf({ id: 'mahjong' })).toBe('mahjong:xzdd');
   });
 
-  it('GameModeKey 复合键联合覆盖六张卡（类型层由 vue-tsc 检查）', () => {
-    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx'];
+  it('GameModeKey 复合键联合覆盖八张卡（类型层由 vue-tsc 检查）', () => {
+    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx'];
     expect(typed).toHaveLength(GAME_MODES.length);
   });
 
@@ -60,11 +64,11 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     ]);
   });
 
-  it('麻将拆成四条卡：同 id、key 唯一、名称各就位', () => {
+  it('麻将拆成六条卡：同 id、key 唯一、名称各就位', () => {
     const cards = GAME_MODES.filter((m) => m.id === MAHJONG);
-    expect(cards, '麻将必须是四条卡（血战 + 血流 + 广东推倒胡 + 山西麻将）').toHaveLength(4);
-    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:tdh', 'mahjong:sx']);
-    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '广东推倒胡', '山西麻将']);
+    expect(cards, '麻将必须是六条卡（血战 + 血流 + 红中血战 + 红中血流 + 广东推倒胡 + 山西麻将）').toHaveLength(6);
+    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx']);
+    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '四川麻将·红中血战', '四川麻将·红中血流', '广东推倒胡', '山西麻将']);
     for (const card of cards) {
       // `as const` 条目只含实际写出的键：icon 显式 undefined 是如实声明（既有纪律）。
       expect(card.icon, '每条都要显式写 icon 键').toBeUndefined();
@@ -75,6 +79,8 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     const xlch = findModeByKey('mahjong:xlch')!;
     expect(xzdd.variant).toBe('xzdd');
     expect(xlch.variant).toBe('xlch');
+    expect(findModeByKey('mahjong:xzdd_hz')?.variant).toBe('xzdd_hz');
+    expect(findModeByKey('mahjong:xlch_hz')?.variant).toBe('xlch_hz');
     expect(findModeByKey('mahjong:tdh')?.variant).toBe('tdh');
     expect(findModeByKey('mahjong:sx')?.variant).toBe('sx');
   });
@@ -88,6 +94,8 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     }
     expect(findModeByKey('mahjong:xzdd')?.name).toBe('四川麻将·血战到底');
     expect(findModeByKey('mahjong:xlch')?.name).toBe('四川麻将·血流成河');
+    expect(findModeByKey('mahjong:xzdd_hz')?.name).toBe('四川麻将·红中血战');
+    expect(findModeByKey('mahjong:xlch_hz')?.name).toBe('四川麻将·红中血流');
     expect(findModeByKey('mahjong:tdh')?.name).toBe('广东推倒胡');
     expect(findModeByKey('mahjong:sx')?.name).toBe('山西麻将');
     expect(findModeByKey('mahjong:sx')?.variant).toBe('sx');
@@ -131,5 +139,22 @@ describe('T25 麻将双卡：按变体的规则文案', () => {
     }
     expect(tdh.description).toBe(MAHJONG_TDH_RULE_SUMMARY);
     expect(tdh.tagline).toContain('倍数');
+  });
+});
+
+
+describe('T25 红中玩法卡片', () => {
+  it('红中卡文案与静态摘要', () => {
+    const xzddHz = findModeByKey('mahjong:xzdd_hz')!;
+    const xlchHz = findModeByKey('mahjong:xlch_hz')!;
+    expect(xzddHz.description).toBe(MAHJONG_XZDD_HZ_RULE_SUMMARY);
+    expect(xlchHz.description).toBe(MAHJONG_XLCH_HZ_RULE_SUMMARY);
+    expect(xzddHz.description).toContain('112 张');
+    expect(xzddHz.description).toContain('红中');
+    expect(xlchHz.description).toContain('血流成河');
+    expect(xzddHz.tagline).toContain('红中');
+    expect(xlchHz.tagline).toContain('胡后不退场');
+    expect(xzddHz.theme).toBe('xzdd_hz');
+    expect(xlchHz.theme).toBe('xlch_hz');
   });
 });

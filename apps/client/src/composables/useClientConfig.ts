@@ -66,6 +66,41 @@ function isMahjongRulesView(value: unknown): value is MahjongRulesClientView {
     && typeof v.optionalFans === 'object' && v.optionalFans !== null;
 }
 
+const HZ_BOOL_GROUPS: Record<string, readonly string[]> = {
+  hongzhong: ['discardable', 'discardHuable', 'discardMeldable', 'meldable', 'exchangeable'],
+  wildcard: ['substituteLackSuit', 'allowOverFour', 'asWinningTile', 'useInClaims'],
+  fan: ['effectivePatterns', 'sevenPairsWithWildcard', 'wildcardRoot', 'wildcardLongQiDui'],
+  other: ['tingIncludesRedDragon'],
+};
+
+function isValidHzView(hz: unknown): boolean {
+  if (typeof hz !== 'object' || hz === null) return false;
+  const h = hz as Record<string, unknown>;
+  for (const [group, keys] of Object.entries(HZ_BOOL_GROUPS)) {
+    const g = h[group];
+    if (typeof g !== 'object' || g === null) return false;
+    const obj = g as Record<string, unknown>;
+    for (const key of keys) {
+      if (typeof obj[key] !== 'boolean') return false;
+    }
+    if (group === 'fan') {
+      const mode = obj.goldenWaitMode;
+      if (mode !== 'off' && mode !== 'natural' && mode !== 'effective') return false;
+    }
+  }
+  return true;
+}
+
+/** 基础字段合法即通过；hz 坏形状时忽略该字段（保留基础视图，不把坏对象传出）。 */
+function normalizeMahjongRulesView(value: unknown): MahjongRulesClientView | null {
+  if (!isMahjongRulesView(value)) return null;
+  if (value.hz !== undefined && !isValidHzView(value.hz)) {
+    const { hz: _bad, ...rest } = value as MahjongRulesClientView & { hz?: unknown };
+    return rest as MahjongRulesClientView;
+  }
+  return value;
+}
+
 /** 响应归一化（缺键语义见文件头）。 */
 export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConfigState {
   // 麻将规则客户端视图住在 `games.mahjong.mahjongRules`；归一化时**提升到顶层**，
@@ -79,7 +114,8 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
     for (const variant of MAHJONG_VARIANTS) {
       const rules: unknown = (rawVariants as Record<string, { mahjongRules?: unknown }>)[variant]
         ?.mahjongRules;
-      if (isMahjongRulesView(rules)) mahjongRulesByVariant[variant] = rules;
+      const view = normalizeMahjongRulesView(rules);
+      if (view) mahjongRulesByVariant[variant] = view;
     }
   }
   return {
@@ -134,7 +170,7 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
     agentInviteRequired: raw?.agentInviteRequired === true,
     // 多玩法（S5.4）：新服务端下发 `games`；缺省 = 旧服务端（只有斗地主可见）。
     games: raw?.games,
-    mahjongRules: isMahjongRulesView(rawMahjongRules) ? rawMahjongRules : null,
+    mahjongRules: normalizeMahjongRulesView(rawMahjongRules),
     mahjongRulesByVariant:
       Object.keys(mahjongRulesByVariant).length > 0 ? mahjongRulesByVariant : null,
     version: raw?.version ?? 0,
@@ -292,8 +328,9 @@ export function refreshMahjongRules(variant: MahjongVariant): Promise<boolean> {
         variant === DEFAULT_MAHJONG_VARIANT
           ? mahjong?.variants?.xzdd?.mahjongRules ?? mahjong?.mahjongRules
           : mahjong?.variants?.[variant]?.mahjongRules;
-      if (!isMahjongRulesView(rules)) return false;
-      useGameStore().setMahjongRules(variant, rules);
+      const view = normalizeMahjongRulesView(rules);
+      if (!view) return false;
+      useGameStore().setMahjongRules(variant, view);
       return true;
     } catch {
       return false;

@@ -23,6 +23,7 @@ import {
   buildMahjongRuleSummaryCompact,
   sortTiles,
   tileLabel,
+  isXlchFlow,
   tileType,
   type MahjongAction,
   type MahjongClaimOption,
@@ -125,7 +126,7 @@ const mustDiscardName = computed(() =>
 );
 const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsForMe ?? [])]);
 /** 血流成河：所有 xlch 差异化行为一律以此为门控（xzdd/缺省 = 血战零变化）。 */
-const isXlch = computed(() => props.view?.variant === 'xlch');
+const isXlch = computed(() => isXlchFlow(props.view?.variant));
 const isTdh = computed(() => props.view?.variant === 'tdh');
 const isSx = computed(() => props.view?.variant === 'sx');
 const declaredTingSeats = computed<boolean[]>(() => props.view?.declaredTing ?? []);

@@ -1791,6 +1791,12 @@ onUnmounted(() => stopBgm());
 .lobby__mode--xlch {
   box-shadow: inset 6px 0 0 $ftl-color-mode-xlch;
 }
+.lobby__mode--xzdd_hz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xzdd_hz;
+}
+.lobby__mode--xlch_hz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xlch_hz;
+}
 .lobby__mode--tdh {
   box-shadow: inset 6px 0 0 $ftl-color-mode-tdh;
 }
@@ -1808,6 +1814,12 @@ onUnmounted(() => stopBgm());
 }
 .lobby__mode-icon--fallback.lobby__mode-icon--xlch {
   background: linear-gradient(160deg, $ftl-color-mode-xlch, rgba($ftl-color-mode-xlch, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xzdd_hz {
+  background: linear-gradient(160deg, $ftl-color-mode-xzdd_hz, rgba($ftl-color-mode-xzdd_hz, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xlch_hz {
+  background: linear-gradient(160deg, $ftl-color-mode-xlch_hz, rgba($ftl-color-mode-xlch_hz, 0.55));
 }
 .lobby__mode-icon--fallback.lobby__mode-icon--tdh {
   background: linear-gradient(160deg, $ftl-color-mode-tdh, rgba($ftl-color-mode-tdh, 0.55));

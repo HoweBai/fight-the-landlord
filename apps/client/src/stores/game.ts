@@ -666,11 +666,8 @@ export const useGameStore = defineStore('game', {
     gamePlayable: (s) => (id: string): boolean => {
       if (id === 'mahjong') {
         const legacy = legacyOf(s);
-        return (
-          isMahjongVariantPlayable(s.games, 'xzdd', legacy) ||
-          isMahjongVariantPlayable(s.games, 'xlch', legacy) ||
-          isMahjongVariantPlayable(s.games, 'tdh', legacy) ||
-          isMahjongVariantPlayable(s.games, 'sx', legacy)
+        return MAHJONG_VARIANTS.some((variant) =>
+          isMahjongVariantPlayable(s.games, variant, legacy),
         );
       }
       const cfg = isGameType(id) ? s.games[id] : undefined;
@@ -849,14 +846,13 @@ export const useGameStore = defineStore('game', {
      */
     mahjongRulesByVariant(): Partial<Record<MahjongVariant, MahjongRulesClientView>> {
       const out: Partial<Record<MahjongVariant, MahjongRulesClientView>> = {};
-      const xzdd = this.mahjongVariantRules.xzdd ?? this.mahjongRules;
-      if (xzdd) out.xzdd = xzdd;
-      const xlch = this.mahjongVariantRules.xlch;
-      if (xlch) out.xlch = xlch;
-      const tdh = this.mahjongVariantRules.tdh;
-      if (tdh) out.tdh = tdh;
-      const sx = this.mahjongVariantRules.sx;
-      if (sx) out.sx = sx;
+      for (const variant of MAHJONG_VARIANTS) {
+        const rules =
+          variant === 'xzdd'
+            ? this.mahjongVariantRules.xzdd ?? this.mahjongRules
+            : this.mahjongVariantRules[variant];
+        if (rules) out[variant] = rules;
+      }
       return out;
     },
     /** 倒计时基准：来自服务端的 `turnDeadlineAt`（F06：不用本地时间判断规则）。 */

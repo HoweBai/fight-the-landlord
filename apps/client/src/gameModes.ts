@@ -16,7 +16,7 @@
  * 玩法主题标识（大厅玩法卡主题色 / 图标徽章）。纯视觉标识，不承载规则语义；
  * 必填：新增玩法漏配 theme 会在 vue-tsc 阶段即报错。
  */
-export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'tdh' | 'sx' | 'pdk';
+export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx' | 'pdk';
 
 export interface GameMode {
   readonly id: string;
@@ -57,6 +57,8 @@ import {
   GAME_META,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
+  MAHJONG_XZDD_HZ_RULE_SUMMARY,
+  MAHJONG_XLCH_HZ_RULE_SUMMARY,
   MAHJONG_TDH_RULE_SUMMARY,
   MAHJONG_SX_RULE_SUMMARY,
   type GameType,
@@ -125,6 +127,24 @@ export const GAME_MODES = [
     theme: 'xlch',
     icon: undefined,
     description: MAHJONG_XLCH_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xzdd_hz',
+    name: '四川麻将·红中血战',
+    tagline: '红中万能癞子，血战到底',
+    theme: 'xzdd_hz',
+    icon: undefined,
+    description: MAHJONG_XZDD_HZ_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xlch_hz',
+    name: '四川麻将·红中血流',
+    tagline: '红中万能癞子，胡后不退场',
+    theme: 'xlch_hz',
+    icon: undefined,
+    description: MAHJONG_XLCH_HZ_RULE_SUMMARY,
   },
   {
     id: GAME_META.mahjong.id,
