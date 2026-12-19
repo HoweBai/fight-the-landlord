@@ -199,3 +199,12 @@ export const HZ_RULE_DEPENDENCIES: readonly HzRuleDependency[] = [
 | 低 | P-L14 | mahjong.md 旧句对 HZ 矛盾 | 文档按四川/推倒胡/红中/山西分别改写；doc-sync 断言新分区文案并锁定旧 JSON 表述消失。 |
 | 低 | P-L15 | 探针细节遗漏（warn 作用域/confirm/依赖修复清除/hz 根不列未知/levels 回归） | 并入探针场景 1/2/3/5/6/8 与回归断言；`.mj-warn` 仅校验黄条不含 SBR 预设。 |
 | 低 | P-L16 | 门禁/验证细节 | Task 1 首错顺序改强制消息断言；Task 2 校验 `!== undefined`/preset/rulesVersion/requires 前缀与 bool 目标；notes 文案禁不平衡花括号；验证补 protocol/shared lint+build；部署走正式 `deploy-dev.sh`。 |
+
+## 代码审查记录（2026-12-20）
+
+独立 reviewer 审 `d665e3a..HEAD`：Critical 无 / Important 无；Minor 5 项已修并复跑：
+- 探针未知字段提示条改精确名单断言（防 `hz` 根误列）与坏形状名单断言；
+- 400/500 失败补自身快照/版本未变断言；
+- 补还原按钮恢复快照/清错用例、`fanBase=0` 合法非默认用例、搜索态全文档 `[id]` 唯一、分组渲染顺序断言；
+- 文档与 doc-sync 补缺字段按默认补齐/未知字段显式移除锚点。
+- 复核：协议依赖真源/首错顺序、D3 番表语义、标量回落、preset/rulesVersion/hz/未知保留、removeUnknown 复位、id 唯一、AGENTS.md 未触碰均无问题。

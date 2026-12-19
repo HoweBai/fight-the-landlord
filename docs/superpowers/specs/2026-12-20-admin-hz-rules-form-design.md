@@ -256,3 +256,15 @@ export const HZ_RULE_DEPENDENCIES: readonly HzRuleDependency[] = [
 | 低 | P-L14 文档旧句子对 HZ 矛盾 | 文档按四川/推倒胡/红中/山西分别改写；doc-sync 断言旧表述已改写而非仅消失一句。 |
 | 低 | P-L15 探针细节遗漏（warn 作用域、confirm、依赖修复清除、hz 根不列未知、levels 回归等） | 分别并入探针场景 1/2/3/5/6/8 与回归断言。 |
 | 低 | P-L16 门禁/验证细节 | Task 1 首错顺序改强制消息断言；Task 2 校验 `!== undefined`/preset/rulesVersion/requires 前缀与 bool 目标；notes 文案禁不平衡花括号；验证补 protocol/shared lint+build；部署走正式 `deploy-dev.sh`。 |
+
+### 9.3 代码审查（独立 reviewer，2026-12-20）
+
+结论：通过（Critical 无 / Important 无）；Minor 已顺手修复并补测：
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Minor | 探针未知字段正则无法检出 `hz` 根被列作顶层未知键 | 改为解析提示条名单精确 `deepStrictEqual`（`zzzTop`/`fanTable.futureFan`/`hz.futureGroup`/`hz.hongzhong.futureBool`），坏形状循环补 `!names.includes('hz')` 与 `['hz.futureGroup']`/`[]` 精确断言。 |
+| Minor | 未知/500 失败场景未断言自身快照/版本未变 | 补 `ownBefore` 快照/版本断言（400 与 500 两处）。 |
+| Minor | 探针覆盖小缺口：还原按钮、`fanBase=0`、搜索态「全文档」id、分组顺序 | 主夹具加 `fanBase:0` 与初值/保存断言；主场景新增依赖非法后「还原」恢复快照/清错/清 dirty 并保存等于快照；搜索态改为全文档 `[id]` 唯一无点；补 HZ 四组顺序与复用四川 8 组顺序断言。 |
+| Minor | `docs/games/mahjong.md` 漏写缺字段补齐/未知字段移除语义 | 文档与 `doc-sync.test.ts` 补锚点。 |
+| 核对 | 协议依赖真源/解析顺序、D3 番表语义、标量回落、preset/rulesVersion/hz/未知保留、removeUnknown 复位、id 唯一、未触碰 AGENTS.md | 复核无问题。 |

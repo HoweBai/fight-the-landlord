@@ -192,6 +192,8 @@ describe('红中变体 S1 文档锚点', () => {
     expect(section).toContain("固定 `preset='chengdu_hz'`");
     expect(section).toContain('parseHzRules');
     expect(section).toContain('无预设下拉');
+    expect(section).toContain('缺字段/坏形状按默认展示并在保存时补齐');
+    expect(section).toContain('移除这些未知字段并保存');
     expect(section).toContain('仅山西麻将（`sx`）仍为 JSON 原值编辑');
     expect(section).not.toContain('红中两变体规则以 JSON 原值编辑');
     expect(section).not.toContain('红中保存须保留');

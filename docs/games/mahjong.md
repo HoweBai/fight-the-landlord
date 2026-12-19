@@ -213,8 +213,9 @@ S1 仅接入变体骨架/配置解析/112 张牌堆接口，红中癞子胡牌�
   并复用四川顶层字段与三张番表；每个字段带中文说明与默认值。依赖关系
   （`discardHuable` 需 `discardable && asWinningTile`；`discardMeldable` 需 `discardable && meldable`）
   前端禁用/提示并预校验，服务端 `parseHzRules` 严格校验兜底。保存固定 `preset='chengdu_hz'` 并保留
-  `rulesVersion`、`hz` 与未知字段；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
-  番表项清空同四川 D9（已有键清空写 0、缺键省略）；`huazhuMode='burn48'` 在金币场还需对应变体
+  `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
+  并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
+  番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
   `game.mahjong.<v>.sbrGoldEnabled=开`。当前 S1 阶段红中/癞子引擎行为随后续切片生效。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述

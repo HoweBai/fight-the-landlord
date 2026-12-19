@@ -84,6 +84,7 @@ const NON_DEFAULT_RULES = parseMahjongRules({
   preset: 'chengdu_hz',
   rulesVersion: 2,
   fanCap: 5,
+  fanBase: 0,
   claimWindowMs: 6000,
   exchangeThreeEnabled: false,
   passHuMode: 'sameTile',
@@ -223,6 +224,17 @@ const dropUnknownBtn = (w, variant) =>
   [...qa(w, `[data-key="${rulesKeyOf(variant)}"] .mj-banner .btn`)].find(
     (b) => b.textContent === '移除这些未知字段并保存',
   );
+/** 解析未知字段提示条里的名单（没有该提示条返回 []）。 */
+const unknownBannerNames = (w, variant) => {
+  const texts = qa(w, `[data-key="${rulesKeyOf(variant)}"] .mj-banner-warn`).map(
+    (n) => n.textContent ?? '',
+  );
+  for (const text of texts) {
+    const m = /未认识的新字段：(.+)（保存时原样保留）。/.exec(text);
+    if (m) return m[1].split('、');
+  }
+  return [];
+};
 
 /* ── 场景 1：渲染 + 非默认夹具直接保存 + 修改保存 ─────────────────────── */
 async function runMainScenario(variant) {
@@ -255,6 +267,19 @@ async function runMainScenario(variant) {
   ok(new Set(ids).size === ids.length, `${tag} 卡内控件 id 唯一`);
   ok(ids.every((id) => !id.includes('.')), `${tag} 控件 id 不含点号`);
   ok(card?.querySelector('.mj-fan-group')?.tagName === 'DETAILS', `${tag} 番表组为折叠 details`);
+  const groupTitles = qa(w, `[data-key="${rulesKey}"] .mj-group`).map((g) =>
+    (g.querySelector('.mj-group-title, summary')?.textContent ?? '').trim(),
+  );
+  ok(
+    same(groupTitles.slice(0, 4), ['红中相关', '癞子相关', '番型相关', '其余规则']),
+    `${tag} HZ 四组顺序为 红中/癞子/番型/其余规则（实测 ${groupTitles.slice(0, 4).join('|')}）`,
+  );
+  ok(
+    groupTitles[4] === '计分' &&
+      groupTitles.some((t) => t.includes('命名番表')) &&
+      groupTitles[groupTitles.length - 1] === '决策时长',
+    `${tag} 复用四川 8 组顺序（计分/番表…/决策时长）`,
+  );
 
   // 初始值反映非默认合法夹具
   ok(controlOf(w, variant, 'hz.hongzhong.exchangeable')?.checked === true, `${tag} exchangeable 初值 true`);
@@ -263,6 +288,7 @@ async function runMainScenario(variant) {
   ok(controlOf(w, variant, 'hz.other.tingIncludesRedDragon')?.checked === false, `${tag} tingIncludesRedDragon 初值 false`);
   ok(controlOf(w, variant, 'hz.wildcard.substituteLackSuit')?.checked === true, `${tag} substituteLackSuit 初值 true`);
   ok(controlOf(w, variant, 'fanCap')?.value === '5', `${tag} fanCap 初值 5`);
+  ok(controlOf(w, variant, 'fanBase')?.value === '0', `${tag} fanBase 非默认数值 0 初值`);
   ok(controlOf(w, variant, 'claimWindowMs')?.value === '6000', `${tag} claimWindowMs 初值 6000`);
   ok(controlOf(w, variant, 'exchangeThreeEnabled')?.checked === false, `${tag} exchangeThreeEnabled 初值 false`);
   ok(controlOf(w, variant, 'passHuMode')?.value === 'sameTile', `${tag} passHuMode 初值 sameTile`);
@@ -287,6 +313,7 @@ async function runMainScenario(variant) {
   ok(same(dom.state.lastPut?.body.value, NON_DEFAULT_RULES), `${tag} 未修改保存 body = 非默认夹具完整对象`);
   ok(dom.state.lastPut?.body.value.preset === 'chengdu_hz', `${tag} 保存保留 preset=chengdu_hz`);
   ok(dom.state.lastPut?.body.value.rulesVersion === 2, `${tag} 保存保留 rulesVersion=2`);
+  ok(dom.state.lastPut?.body.value.fanBase === 0, `${tag} 保存保留 fanBase 数值 0`);
   ok(same(dom.state.snapshot[sibKey], siblingBefore), `${tag} 主保存不动另一变体快照`);
   ok((dom.state.versions[sibKey] ?? 1) === siblingVerBefore, `${tag} 主保存不动另一变体版本`);
 
@@ -317,6 +344,29 @@ async function runMainScenario(variant) {
   ok(dom.state.lastPut?.body.value.preset === 'chengdu_hz', `${tag} 修改保存保留 preset`);
   ok(same(dom.state.snapshot[sibKey], siblingBefore), `${tag} 修改保存不动另一变体快照`);
   ok(controlOf(w, variant, 'hz.hongzhong.exchangeable')?.checked === false, `${tag} 保存后重渲染显示新值`);
+
+  // 还原按钮：修改值并触发依赖错误后点击「还原」→ 回快照值、清错误/脏标记，保存等于当前快照
+  setCheck(controlOf(w, variant, 'hz.wildcard.asWinningTile'), false);
+  ok(
+    fieldOf(w, variant, 'hz.hongzhong.discardHuable')?.classList.contains('mj-dep-invalid') === true,
+    `${tag} 修改触发依赖非法后点击还原`,
+  );
+  const revertBtn = [...cardOf(w, variant).querySelectorAll('.struct-foot .btn')].find(
+    (b) => b.textContent === '还原',
+  );
+  clickEl(w, revertBtn);
+  ok(controlOf(w, variant, 'hz.wildcard.asWinningTile')?.checked === true, `${tag} 还原恢复快照 asWinningTile=true`);
+  ok(controlOf(w, variant, 'hz.hongzhong.exchangeable')?.checked === false, `${tag} 还原恢复快照 exchangeable=false`);
+  ok(cardOf(w, variant)?.classList.contains('dirty') === false, `${tag} 还原清除 dirty`);
+  ok(cardOf(w, variant)?.querySelector('.mj-dep-invalid') == null, `${tag} 还原清除依赖非法标记`);
+  ok(
+    (fieldOf(w, variant, 'hz.hongzhong.discardHuable')?.querySelector('.mj-field-err')?.textContent ?? '') === '',
+    `${tag} 还原清除字段错误`,
+  );
+  dom.state.lastPut = null;
+  clickEl(w, saveBtnOf(w, variant));
+  await waitVersion(w, variant, 4);
+  ok(same(dom.state.lastPut?.body.value, expected), `${tag} 还原后保存仍等于已保存快照`);
   ok(dom.errors.length === 0, `${tag} 主场景零异常（实测 ${dom.errors.length}）`);
 }
 
@@ -569,13 +619,19 @@ async function runUnknownScenario(variant) {
   const w = dom.window;
   const siblingBefore = clone(dom.state.snapshot[sibKey]);
   const siblingVerBefore = dom.state.versions[sibKey] ?? 1;
-  const banner = cardOf(w, variant)?.querySelector('.mj-banner-warn')?.textContent ?? '';
+  const banner = qa(w, `[data-key="${rulesKey}"] .mj-banner-warn`).map((n) => n.textContent ?? '').join('\n');
   ok(banner.includes('未认识的新字段'), `${tag} 未知键提示条出现`);
-  for (const name of ['zzzTop', 'fanTable.futureFan', 'hz.futureGroup', 'hz.hongzhong.futureBool']) {
+  const expectedUnknown = ['zzzTop', 'fanTable.futureFan', 'hz.futureGroup', 'hz.hongzhong.futureBool'];
+  ok(
+    same(unknownBannerNames(w, variant), expectedUnknown),
+    `${tag} 未知键名单精确（hz 根不计入顶层未知键；实测 ${unknownBannerNames(w, variant).join('|')}）`,
+  );
+  for (const name of expectedUnknown) {
     ok(banner.includes(name), `${tag} 提示条列出未知键 ${name}`);
   }
-  ok(!/未认识的新字段：[^（]*\bhz\b（/.test(banner), `${tag} hz 根不被列作顶层未知键`);
 
+  const ownBefore = clone(dom.state.snapshot[rulesKey]);
+  const ownVerBefore = dom.state.versions[rulesKey] ?? 1;
   dom.state.lastPut = null;
   clickEl(w, saveBtnOf(w, variant));
   await sleep(80);
@@ -585,7 +641,8 @@ async function runUnknownScenario(variant) {
   ok(dom.state.lastPut?.body.value.hz.futureGroup?.a === 1, `${tag} hz 未知组原样保留`);
   ok(dom.state.lastPut?.body.value.hz.hongzhong.futureBool === true, `${tag} hz 嵌套未知键原样保留`);
   ok(dom.state.lastPut?.parseError !== null, `${tag} 透传载荷被真解析拒绝`);
-  ok((dom.state.versions[rulesKey] ?? 1) === 1, `${tag} 400 后版本未变`);
+  ok((dom.state.versions[rulesKey] ?? 1) === ownVerBefore, `${tag} 400 后自身版本未变`);
+  ok(same(dom.state.snapshot[rulesKey], ownBefore), `${tag} 400 后自身快照未变`);
   ok(same(dom.state.snapshot[sibKey], siblingBefore), `${tag} 未知键保存不动另一变体快照`);
 
   // removeUnknown 失败复位 1：readValue 抛错（先设非法数值）
@@ -607,12 +664,19 @@ async function runUnknownScenario(variant) {
   ok(dom.state.lastPut?.parseError !== null, `${tag} 抛错后普通保存仍被真解析拒绝`);
 
   // removeUnknown 失败复位 2：PUT 返回 500
+  const ownBefore500 = clone(dom.state.snapshot[rulesKey]);
+  const ownVerBefore500 = dom.state.versions[rulesKey] ?? 1;
   dom.state.failNextPut = 500;
   dom.state.lastPut = null;
   clickEl(w, dropUnknownBtn(w, variant));
   await waitFor(() => dom.state.lastPut !== null);
   await waitFor(() => dropUnknownBtn(w, variant)?.disabled === false);
   ok(dom.state.lastPut?.parseError?.includes('forced HTTP 500'), `${tag} 移除按钮收到 500`);
+  ok(
+    same(dom.state.snapshot[rulesKey], ownBefore500) &&
+      (dom.state.versions[rulesKey] ?? 1) === ownVerBefore500,
+    `${tag} 500 后自身快照/版本未变`,
+  );
   dom.state.lastPut = null;
   clickEl(w, saveBtnOf(w, variant));
   await sleep(80);
@@ -710,11 +774,18 @@ async function runMissingAndBadScenario(variant) {
     );
     ok(!cardBad.textContent.includes('hz.0'), `${tag} ${label} 不产生 hz.0 伪未知键`);
     ok(!cardBad.textContent.includes('hz.hongzhong.0'), `${tag} ${label} 不产生 hz.hongzhong.0 伪未知键`);
-    ok(controlOf(wb, variant, 'hz.hongzhong.discardable')?.checked === true, `${tag} ${label} hz 字段回落默认`);
+    const badNames = unknownBannerNames(wb, variant);
+    ok(!badNames.includes('hz'), `${tag} ${label} 提示条不把 hz 根列作未知键`);
+    ok(!badNames.some((n) => n.includes('.0')), `${tag} ${label} 未知名单无 .0 伪键`);
     if (label === '已知组数组') {
-      const banner = cardBad?.querySelector('.mj-banner-warn')?.textContent ?? '';
-      ok(banner.includes('hz.futureGroup'), `${tag} ${label} 仍列未知组 hz.futureGroup`);
+      ok(
+        same(badNames, ['hz.futureGroup']),
+        `${tag} ${label} 未知名单恰为 hz.futureGroup（实测 ${badNames.join('|')}）`,
+      );
+    } else {
+      ok(same(badNames, []), `${tag} ${label} 无未知字段名单`);
     }
+    ok(controlOf(wb, variant, 'hz.hongzhong.discardable')?.checked === true, `${tag} ${label} hz 字段回落默认`);
     ok(domBad.errors.length === 0, `${tag} ${label} 实例零异常（实测 ${domBad.errors.length}）`);
   }
 }
@@ -775,7 +846,7 @@ async function runSearchScenario() {
     await waitFor(() => cardOf(w, 'xzdd_hz') !== null && cardOf(w, 'xlch_hz') !== null),
     '搜索 chengdu_hz 同时渲染两张红中规则卡',
   );
-  const allIds = qa(w, '#settings-rows [id]').map((n) => n.id);
+  const allIds = [...w.document.querySelectorAll('[id]')].map((n) => n.id);
   ok(new Set(allIds).size === allIds.length, '搜索态全表 id 无重复');
   ok(allIds.every((id) => !id.includes('.')), '搜索态全表 id 不含点号');
   const xzddId = controlOf(w, 'xzdd_hz', 'fanCap')?.id;
