@@ -18,7 +18,7 @@ import {
 import { AdminController } from '../../src/config/admin.controller';
 import { ClientConfigController } from '../../src/config/client-config.controller';
 import { PlatformConfigService } from '../../src/config/platform-config.service';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES_INPUT, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
 
 /**
  * T3 的测试夹具（**形态照** `test/platform-config.service.test.ts` —— 同一包的既有假库）。
@@ -366,6 +366,39 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.paodekuai.risk.player4.minGames', 100],
   ['game.paodekuai.risk.autoThrottleScore', 50],
   ['currency.reliefThresholdCoins', 150],
+  // 红中血战到底 / 红中血流成河（1799500000000-MahjongHzConfig；2026-12-19 S1 暗上线）
+  ['game.mahjong.xzdd_hz.enabled', false],
+  ['game.mahjong.xzdd_hz.freeRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.goldRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.friendRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.entryMultiplier', 10],
+  ['game.mahjong.xzdd_hz.rakePercent', 0],
+  ['game.mahjong.xzdd_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xzdd_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xzdd_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  ['game.mahjong.xlch_hz.enabled', false],
+  ['game.mahjong.xlch_hz.freeRoomEnabled', false],
+  ['game.mahjong.xlch_hz.goldRoomEnabled', false],
+  ['game.mahjong.xlch_hz.friendRoomEnabled', false],
+  ['game.mahjong.xlch_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.entryMultiplier', 10],
+  ['game.mahjong.xlch_hz.rakePercent', 0],
+  ['game.mahjong.xlch_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xlch_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xlch_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],

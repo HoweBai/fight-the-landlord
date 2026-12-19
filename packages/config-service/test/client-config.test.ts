@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import {
   CLIENT_CONFIG_KEYS,
+  DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_TUIDAOHU_RULES,
   DEFAULT_SHANXI_RULES,
@@ -148,6 +149,24 @@ describe('GET /api/config（C7 半边）', () => {
               goldRoomEnabled: false,
               friendRoomEnabled: false,
               mahjongRules: defaultRulesView,
+            },
+            xzdd_hz: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES),
+            },
+            xlch_hz: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES),
             },
             tdh: {
               enabled: false,
@@ -302,7 +321,7 @@ describe('GET /api/config（C7 半边）', () => {
         goldRoomEnabled: false,
         friendRoomEnabled: false,
       });
-      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
+      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
       // 变体视图只属于麻将（其余玩法不加键）
       expect(cfg.games.doudizhu).not.toHaveProperty('variants');
       expect(cfg.games.paodekuai).not.toHaveProperty('variants');
@@ -501,7 +520,7 @@ describe('GET /api/config（C7 半边）', () => {
     }
   });
 
-  it('不泄漏内部键：出站 JSON 里没有任何 148 键键名（外层恰好二十三键 + 值域检查）', async () => {
+  it('不泄漏内部键：出站 JSON 里没有任何 170 键键名（外层恰好二十三键 + 值域检查）', async () => {
     const probe = await startHttpProbe(makeService(seedDb()).svc);
     try {
       const text = JSON.stringify((await probe.get('/api/config')).body);
@@ -787,7 +806,7 @@ describe('games.mahjong.variants.sx（山西麻将配置下发）', () => {
     try {
       const { body } = await probe.get('/api/config');
       expect(Object.keys(body.data)).toHaveLength(23);
-      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
+      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
       expect(body.data.games.mahjong.variants.sx).toMatchObject({
         enabled: true,
         entryMultiplier: 30,
@@ -820,6 +839,58 @@ describe('games.mahjong.variants.sx（山西麻将配置下发）', () => {
       expect(sx.enabled).toBe(false);
       expect(sx.entryMultiplier).toBe(10);
       expect(sx).not.toHaveProperty('mahjongRules');
+    } finally {
+      await probe.close();
+    }
+  });
+});
+
+
+describe('games.mahjong.variants.xzdd_hz/xlch_hz（S1 红中变体）', () => {
+  it('六槽顺序；S1 硬闸 enabled 恒 false；缺键规则默认 hz（112 张）；倍率读自身键', async () => {
+    const { svc, db } = makeService(seedDb());
+    const set = (key: string, value: unknown) =>
+      db.rows.set(key, { value, version: 3, updatedAt: 'admin', updatedBy: 'admin' });
+    set('game.mahjong.enabled', true);
+    // 即使脏数据/管理员写入 true，S1 硬闸也必须输出 false
+    set('game.mahjong.xzdd_hz.enabled', true);
+    set('game.mahjong.xlch_hz.enabled', true);
+    set('game.mahjong.xzdd_hz.entryMultiplier', 25);
+    // 删除 xlch_hz.rules 验证缺键默认 hz 规则
+    db.rows.delete('game.mahjong.xlch_hz.rules');
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual([
+        'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx',
+      ]);
+      expect(body.data.games.mahjong.variants.xzdd_hz).toMatchObject({
+        enabled: false,
+        entryMultiplier: 25,
+      });
+      expect(body.data.games.mahjong.variants.xzdd_hz.mahjongRules?.hz).toBeDefined();
+      expect(body.data.games.mahjong.variants.xlch_hz).toMatchObject({
+        enabled: false,
+        entryMultiplier: 10,
+      });
+      expect(body.data.games.mahjong.variants.xlch_hz.mahjongRules?.hz?.fan?.goldenWaitMode).toBe(
+        'natural',
+      );
+    } finally {
+      await probe.close();
+    }
+  });
+
+  it('hz 规则坏 preset ⇒ 不下发 mahjongRules；缺 hz 键也拒绝', async () => {
+    const { svc, db } = makeService(seedDb());
+    db.rows.set('game.mahjong.xzdd_hz.rules', {
+      value: { preset: 'chengdu' },
+      version: 3, updatedAt: 'admin', updatedBy: 'admin',
+    });
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      expect(body.data.games.mahjong.variants.xzdd_hz).not.toHaveProperty('mahjongRules');
     } finally {
       await probe.close();
     }

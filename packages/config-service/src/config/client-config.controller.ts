@@ -2,6 +2,9 @@ import { Controller, Get, Logger } from '@nestjs/common';
 import {
   ErrCode,
   GAME_META,
+  DEFAULT_CHENGDU_HZ_RULES_INPUT,
+  assertMahjongRulesVariant,
+  isHongzhongVariant,
   mahjongRulesClientView,
   parseConfigValue,
   parseMahjongRules,
@@ -126,7 +129,13 @@ export class ClientConfigController {
   ): MahjongRulesClientView | undefined {
     const key = `game.mahjong.${variant}.rules`;
     const raw = byKey.get(key);
-    if (raw === undefined) return undefined; // 旧服务端/缺行：正常，不告警
+    if (raw === undefined) {
+      // 红中变体缺键 ⇒ 使用 hz 默认规则（112 张），不得回落 chengdu（108 张）。
+      if (isHongzhongVariant(variant)) {
+        return mahjongRulesClientView(parseMahjongRules(DEFAULT_CHENGDU_HZ_RULES_INPUT));
+      }
+      return undefined; // 旧服务端/缺行：正常，不告警
+    }
     if (
       raw === null ||
       (typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length === 0)
@@ -139,6 +148,7 @@ export class ClientConfigController {
       if (variant === 'sx' && (parsed.preset !== 'shanxi' || !parsed.sx)) {
         throw new Error('sx rules require preset=shanxi');
       }
+      assertMahjongRulesVariant(variant, parsed);
       return mahjongRulesClientView(parsed);
     } catch {
       this.logger.warn(`${key} invalid; client intro falls back to static`);
@@ -245,6 +255,7 @@ export class ClientConfigController {
       10,
     );
     const readMahjongVariantEnabled = (variant: MahjongVariant): boolean => {
+      if (isHongzhongVariant(variant)) return false; // S1 硬闸：红中玩法引擎未完成，禁止开启（S2 移除）
       const raw = byKey.get(`game.mahjong.${variant}.enabled`);
       if (raw === undefined) return variant === 'xzdd'; // 缺键：xzdd 默认开 / xlch 暗上线
       return typeof raw === 'boolean' ? raw : false; // 存在非法 ⇒ false（kill-switch）
@@ -264,7 +275,7 @@ export class ClientConfigController {
             entryMultiplier = 10;
           }
         }
-      } else if (variant === 'tdh' || variant === 'sx') {
+      } else if (variant === 'tdh' || variant === 'sx' || variant === 'xzdd_hz' || variant === 'xlch_hz') {
         // tdh/sx：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
         entryMultiplier = 10;
         const raw = byKey.get(`game.mahjong.${variant}.entryMultiplier`);
@@ -307,6 +318,8 @@ export class ClientConfigController {
     };
     const xzddVariant = readMahjongVariant('xzdd');
     const xlchVariant = readMahjongVariant('xlch');
+    const xzddHzVariant = readMahjongVariant('xzdd_hz');
+    const xlchHzVariant = readMahjongVariant('xlch_hz');
     const tdhVariant = readMahjongVariant('tdh');
     const sxVariant = readMahjongVariant('sx');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
@@ -333,7 +346,14 @@ export class ClientConfigController {
         entryMultiplier: xzddVariant.entryMultiplier,
         ...(xzddVariant.mahjongRules ? { mahjongRules: xzddVariant.mahjongRules } : {}),
         // 对称两变体（D3：enabled = 总闸 && 变体开关；缺字段客户端按 spec §7.1 回落）
-        variants: { xzdd: xzddVariant, xlch: xlchVariant, tdh: tdhVariant, sx: sxVariant },
+        variants: {
+          xzdd: xzddVariant,
+          xlch: xlchVariant,
+          xzdd_hz: xzddHzVariant,
+          xlch_hz: xlchHzVariant,
+          tdh: tdhVariant,
+          sx: sxVariant,
+        },
       },
       paodekuai: {
         enabled: pdkEnabled,

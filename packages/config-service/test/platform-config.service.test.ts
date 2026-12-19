@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES_INPUT, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
 import {
   CONFIG_CHANGED_CHANNEL,
   PlatformConfigService,
@@ -411,6 +411,39 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
+  // 红中血战到底 / 红中血流成河（1799500000000-MahjongHzConfig；2026-12-19 S1 暗上线）
+  ['game.mahjong.xzdd_hz.enabled', false],
+  ['game.mahjong.xzdd_hz.freeRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.goldRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.friendRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.entryMultiplier', 10],
+  ['game.mahjong.xzdd_hz.rakePercent', 0],
+  ['game.mahjong.xzdd_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xzdd_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xzdd_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  ['game.mahjong.xlch_hz.enabled', false],
+  ['game.mahjong.xlch_hz.freeRoomEnabled', false],
+  ['game.mahjong.xlch_hz.goldRoomEnabled', false],
+  ['game.mahjong.xlch_hz.friendRoomEnabled', false],
+  ['game.mahjong.xlch_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.entryMultiplier', 10],
+  ['game.mahjong.xlch_hz.rakePercent', 0],
+  ['game.mahjong.xlch_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xlch_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xlch_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
@@ -455,15 +488,15 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 148 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 170 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(148);
-    // SEED 148 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
-    // 麻将四变体 44 键）；完整 148 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
+    expect(rows).toHaveLength(170);
+    // SEED 170 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    // 麻将六变体 66 键）；完整 170 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
       expect(r.version).toBe(1);
