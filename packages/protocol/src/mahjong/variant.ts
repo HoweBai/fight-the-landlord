@@ -10,7 +10,7 @@
  * 它由房间/匹配维度决定，规则只描述计分。
  */
 
-export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'tdh', 'sx'] as const;
+export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx'] as const;
 
 export type MahjongVariant = (typeof MAHJONG_VARIANTS)[number];
 
@@ -21,6 +21,8 @@ export const DEFAULT_MAHJONG_VARIANT: MahjongVariant = 'xzdd';
 export const MAHJONG_VARIANT_LABELS: Readonly<Record<MahjongVariant, string>> = Object.freeze({
   xzdd: '血战到底',
   xlch: '血流成河',
+  xzdd_hz: '红中血战到底',
+  xlch_hz: '红中血流成河',
   tdh: '广东推倒胡',
   sx: '山西麻将',
 });
@@ -43,4 +45,30 @@ export function isDefaultMahjongVariant(variant: MahjongVariant | undefined): bo
 /** 非抛谓词：`value` 是合法变体 id 时返回 true（`undefined`/`null` 都返回 false）。 */
 export function isMahjongVariant(value: unknown): value is MahjongVariant {
   return typeof value === 'string' && (MAHJONG_VARIANTS as readonly string[]).includes(value);
+}
+
+
+/** 基础流程类型（红中变体复用血战/血流流程，tdh/sx 为自身流程）。 */
+export type MahjongFlow = 'xzdd' | 'xlch' | 'tdh' | 'sx';
+
+/** 是否四川麻将系变体（xzdd/xlch 及两红中变体）。 */
+export function isSichuanVariant(variant: MahjongVariant): boolean {
+  return variant === 'xzdd' || variant === 'xlch' || variant === 'xzdd_hz' || variant === 'xlch_hz';
+}
+
+/** 是否红中玩法变体（xzdd_hz/xlch_hz）。 */
+export function isHongzhongVariant(variant: MahjongVariant): boolean {
+  return variant === 'xzdd_hz' || variant === 'xlch_hz';
+}
+
+/** 变体对应的基础流程：红中变体映射回 xzdd/xlch，tdh/sx 返回自身。 */
+export function mahjongFlowOf(variant: MahjongVariant): MahjongFlow {
+  if (variant === 'xzdd' || variant === 'xzdd_hz') return 'xzdd';
+  if (variant === 'xlch' || variant === 'xlch_hz') return 'xlch';
+  return variant;
+}
+
+/** 是否血流成河流程（含红中血流）。 */
+export function isXlchFlow(variant: MahjongVariant | undefined): boolean {
+  return variant !== undefined && mahjongFlowOf(variant) === 'xlch';
 }

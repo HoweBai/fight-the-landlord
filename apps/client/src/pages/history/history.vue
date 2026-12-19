@@ -313,6 +313,8 @@ const ddz2Cards = computed(() =>
 const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
   xzdd: '血战到底',
   xlch: '血流成河',
+  xzdd_hz: '红中血战到底',
+  xlch_hz: '红中血流成河',
   tdh: '广东推倒胡',
   sx: '山西麻将',
 };

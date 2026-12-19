@@ -14,6 +14,12 @@ import type { RecordWriteRequest, StartGameRequest } from '../rpc';
 import {
   isMahjongVariant,
   parseMahjongVariant,
+  MAHJONG_VARIANTS,
+  MAHJONG_VARIANT_LABELS,
+  isSichuanVariant,
+  isHongzhongVariant,
+  mahjongFlowOf,
+  isXlchFlow,
   type MahjongHuInfo,
   type MahjongPlayerView,
   type MahjongRecordEnvelope,
@@ -586,5 +592,48 @@ describe('RoomInfo / 记录 / 机器人 / RPC 的 variant 可选字段（类型�
     expect('huHistory' in write.seats[0]!).toBe(false);
     expect(writeXlch.variant).toBe('xlch');
     expect(writeXlch.seats[0]!.huHistory).toHaveLength(1);
+  });
+});
+
+describe('红中玩法变体（xzdd_hz/xlch_hz）', () => {
+  it('六值顺序与标签', () => {
+    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+    expect(MAHJONG_VARIANT_LABELS.xzdd_hz).toBe('红中血战到底');
+    expect(MAHJONG_VARIANT_LABELS.xlch_hz).toBe('红中血流成河');
+    expect(isMahjongVariant('xzdd_hz')).toBe(true);
+    expect(isMahjongVariant('xlch_hz')).toBe(true);
+    expect(parseMahjongVariant('xzdd_hz', 'v')).toBe('xzdd_hz');
+    expect(parseMahjongVariant('xlch_hz', 'v')).toBe('xlch_hz');
+  });
+
+  it('流程辅助真值表', () => {
+    expect(isSichuanVariant('xzdd')).toBe(true);
+    expect(isSichuanVariant('xlch')).toBe(true);
+    expect(isSichuanVariant('xzdd_hz')).toBe(true);
+    expect(isSichuanVariant('xlch_hz')).toBe(true);
+    expect(isSichuanVariant('tdh')).toBe(false);
+    expect(isSichuanVariant('sx')).toBe(false);
+
+    expect(isHongzhongVariant('xzdd_hz')).toBe(true);
+    expect(isHongzhongVariant('xlch_hz')).toBe(true);
+    expect(isHongzhongVariant('xzdd')).toBe(false);
+    expect(isHongzhongVariant('xlch')).toBe(false);
+    expect(isHongzhongVariant('tdh')).toBe(false);
+    expect(isHongzhongVariant('sx')).toBe(false);
+
+    expect(mahjongFlowOf('xzdd')).toBe('xzdd');
+    expect(mahjongFlowOf('xlch')).toBe('xlch');
+    expect(mahjongFlowOf('xzdd_hz')).toBe('xzdd');
+    expect(mahjongFlowOf('xlch_hz')).toBe('xlch');
+    expect(mahjongFlowOf('tdh')).toBe('tdh');
+    expect(mahjongFlowOf('sx')).toBe('sx');
+
+    expect(isXlchFlow('xlch')).toBe(true);
+    expect(isXlchFlow('xlch_hz')).toBe(true);
+    expect(isXlchFlow('xzdd')).toBe(false);
+    expect(isXlchFlow('xzdd_hz')).toBe(false);
+    expect(isXlchFlow('tdh')).toBe(false);
+    expect(isXlchFlow('sx')).toBe(false);
+    expect(isXlchFlow(undefined)).toBe(false);
   });
 });

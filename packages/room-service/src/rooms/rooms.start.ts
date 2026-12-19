@@ -58,6 +58,8 @@ type PdkStartFailureReason =
   | 'sbr_gold_off'
   | 'xlch_off'
   | 'xzdd_off'
+  | 'xzdd_hz_off'
+  | 'xlch_hz_off'
   | 'tdh_off'
   | 'sx_off'
   | null;

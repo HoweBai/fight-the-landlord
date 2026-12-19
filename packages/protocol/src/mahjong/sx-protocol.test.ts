@@ -33,7 +33,7 @@ const wire = (payload: unknown) => ({
 
 describe('sx 变体与规则对象', () => {
   it('MAHJONG_VARIANTS 四值/标签/parse/isMahjongVariant', () => {
-    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'tdh', 'sx']);
+    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
     expect(MAHJONG_VARIANT_LABELS.sx).toBe('山西麻将');
     expect(isMahjongVariant('sx')).toBe(true);
     expect(parseMahjongVariant('sx', 'v')).toBe('sx');
