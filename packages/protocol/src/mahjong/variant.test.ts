@@ -637,3 +637,68 @@ describe('红中玩法变体（xzdd_hz/xlch_hz）', () => {
     expect(isXlchFlow(undefined)).toBe(false);
   });
 });
+
+describe('红中变体协议校验模式', () => {
+  const rd = { s: 4, r: 1 } as unknown as Tile;
+  const wind = { s: 3, r: 1 } as unknown as Tile;
+  const fa = { s: 4, r: 2 } as unknown as Tile;
+  const viewPayload = (variant: string, hand: Tile[]) => ({
+    type: 'game.state_update' as const,
+    version: 1,
+    payload: baseView({
+      variant: variant as MahjongPlayerView['variant'],
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+    }),
+  });
+
+  it('hz 变体接受红中，拒绝风牌/发财/白板', () => {
+    for (const variant of ['xzdd_hz', 'xlch_hz'] as const) {
+      expect(() => validateOutbound(viewPayload(variant, [rd, tile(0, 1)]))).not.toThrow();
+      for (const bad of [wind, fa, { s: 4, r: 3 }, { s: 0, r: 0 }]) {
+        expect(() =>
+          validateOutbound(viewPayload(variant, [bad as Tile, tile(0, 1)])),
+        ).toThrow(ProtocolError);
+      }
+    }
+  });
+
+  it('普通四川拒绝红中；tdh/sx 接受红中', () => {
+    for (const variant of [undefined, 'xzdd', 'xlch'] as const) {
+      expect(() => validateOutbound(viewPayload(variant ?? 'xzdd', [rd, tile(0, 1)]))).toThrow(
+        ProtocolError,
+      );
+    }
+    expect(() => validateOutbound(viewPayload(undefined as never, [rd, tile(0, 1)]))).toThrow(
+      ProtocolError,
+    );
+    for (const variant of ['tdh', 'sx'] as const) {
+      expect(() => validateOutbound(viewPayload(variant, [rd, tile(0, 1)]))).not.toThrow();
+    }
+  });
+
+  it('结算亮牌按变体校验红中与 huTile', () => {
+    const settlement = (variant: string, tiles: Tile[], huTile: unknown) =>
+      baseSettlement({
+        variant: variant as MahjongSettlementResult['variant'],
+        revealedHands: [{ seat: 0, tiles, huTile: huTile as Tile }],
+      });
+    const wireSettlement = (payload: unknown) => ({
+      type: 'game.settlement' as const,
+      version: 1,
+      payload,
+    });
+    expect(() =>
+      validateOutbound(wireSettlement(settlement('xzdd_hz', [rd], rd))),
+    ).not.toThrow();
+    expect(() =>
+      validateOutbound(wireSettlement(settlement('xzdd_hz', [rd], { s: 8, r: 1 }))),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      validateOutbound(wireSettlement(settlement('xzdd', [rd], rd))),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      validateOutbound(wireSettlement(settlement('tdh', [rd], rd))),
+    ).not.toThrow();
+  });
+});

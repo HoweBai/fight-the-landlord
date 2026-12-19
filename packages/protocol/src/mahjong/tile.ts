@@ -57,6 +57,16 @@ export function isSichuanTile(value: unknown): value is Tile {
   return isTile(value) && value.s <= 2;
 }
 
+/** 精确红中 `{s:4,r:1}`（箭牌「中」）。 */
+export function isRedDragon(t: Tile): boolean {
+  return t.s === 4 && t.r === 1;
+}
+
+/** 四川数牌或精确红中（红中变体校验用）；仍拒绝风牌/发财/白板。 */
+export function isSichuanOrRedDragonTile(value: unknown): value is Tile {
+  return isTile(value) && (value.s <= 2 || (value.s === 4 && value.r === 1));
+}
+
 /** 牌型 id：0..26 四川编码（万1..9=0..8，筒1..9=9..17，条1..9=18..26）；27..33 字牌（风 27..30，箭 31..33）。 */
 export function tileType(t: Tile): number {
   if (t.s <= 2) return t.s * 9 + (t.r - 1);
