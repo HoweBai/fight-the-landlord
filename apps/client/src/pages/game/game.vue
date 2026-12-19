@@ -160,6 +160,26 @@ const levelName = computed(() => store.selectedLevelName);
 const selectedBaseScore = computed(() => store.selectedBaseScore);
 
 /**
+ * 人数选择器（人本化）：
+ *  - 斗地主：3 人经典是默认推荐 ⇒ 显示顺序 [3,2]（默认 3 在左）；
+ *  - 其他玩法保持能力表/服务端交集的原升序（跑得快 2/3/4）。
+ *  高亮/文案一律绑定 `effectivePlayerCount`（配置收窄后 selected 可能是陈旧值）。
+ */
+const playerCountOptions = computed(() =>
+  store.activeGameType === GAME_META.doudizhu.id
+    ? [...store.activePlayerCounts].sort((a, b) => b - a)
+    : store.activePlayerCounts,
+);
+const playerCountHint = computed(() => {
+  const count = store.effectivePlayerCount;
+  if (store.activeGameType === GAME_META.doudizhu.id) {
+    if (count === 3) return '推荐 · 三人经典：一名地主对战两名农民';
+    if (count === 2) return '二人竞技版：专属二人规则，不补机器人、不支持记牌器';
+  }
+  return `以 ${count} 人开始对局`;
+});
+
+/**
  * 匹配 / 建房载荷里 `variant` 字段的**唯一门控**（血流成河 T28 / spec §4.8.1 / D18）。
  *
  * - **仅「麻将 + 血流」**才带 `variant` 键；
@@ -1288,17 +1308,30 @@ onUnmounted(() => stopBgm());
         <!-- 跑得快 2 人场：人数选择（仅当客户端能力 ∩ 服务端开放 > 1 时出现）。
              ⚠️ 刻意放在 `.game__match` **之外**：既有探针按 `.game__match button`
              取唯一的「开始游戏」，控件不得挤进那条选择器。 -->
-        <view v-if="!matching && store.activePlayerCounts.length > 1" class="game__players">
-          <button
-            v-for="n in store.activePlayerCounts"
-            :key="n"
-            type="button"
-            class="game__player-option"
-            :class="{ 'game__player-option--active': store.effectivePlayerCount === n }"
-            @click="store.setSelectedPlayerCount(n)"
-          >
-            {{ n }} 人
-          </button>
+        <!-- 人数选择：标签 + 320px 分段控件 + 动态说明（高亮/文案绑定 effectivePlayerCount）。 -->
+        <view
+          v-if="!matching && store.activePlayerCounts.length > 1"
+          class="game__players"
+          role="group"
+          aria-label="对局人数"
+        >
+          <view class="game__players-row">
+            <text class="game__players-label">人数</text>
+            <view class="game__players-tabs">
+              <button
+                v-for="n in playerCountOptions"
+                :key="n"
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': store.effectivePlayerCount === n }"
+                :aria-pressed="store.effectivePlayerCount === n ? 'true' : 'false'"
+                @click="store.setSelectedPlayerCount(n)"
+              >
+                {{ n }} 人
+              </button>
+            </view>
+          </view>
+          <text class="game__players-hint">{{ playerCountHint }}</text>
         </view>
 
         <view class="game__match">
@@ -1855,21 +1888,64 @@ onUnmounted(() => stopBgm());
 /** 人数分段（跑得快 2 人场；仅 >1 个可选人数时渲染）。 */
 .game__players {
   display: flex;
-  gap: $ftl-space-3;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-5;
+  width: 100%;
+  max-width: 640px;
 }
-.game__player-option {
-  padding: $ftl-space-2 $ftl-space-5;
-  border: $ftl-hairline solid $ftl-color-night-deep;
-  border-radius: $ftl-radius-pill;
-  background: rgba($ftl-color-night, 0.85);
-  color: $ftl-color-text-muted;
+.game__players-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-3;
+  width: 320px;
+}
+.game__players-label {
+  color: rgba($ftl-color-on-primary, 0.9);
   font-size: $ftl-font-sm;
   line-height: 1.2;
 }
+.game__players-tabs {
+  box-sizing: border-box;
+  display: flex;
+  gap: $ftl-space-3;
+  width: 100%;
+  padding: $ftl-space-2;
+  border: $ftl-hairline solid $ftl-color-night-deep;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-color-night, 0.6);
+}
+.game__player-option {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: $ftl-control-h;
+  margin: 0;
+  padding: 0 $ftl-space-5;
+  border: $ftl-hairline solid transparent;
+  border-radius: $ftl-radius-md;
+  background: transparent;
+  color: rgba($ftl-color-on-primary, 0.9);
+  font-size: $ftl-font-md;
+  line-height: 1.2;
+  cursor: pointer;
+}
 .game__player-option--active {
-  border-color: $ftl-color-gold-deep;
-  background: rgba($ftl-color-night-deep, 0.85);
+  border-color: $ftl-color-gold;
+  background: rgba($ftl-color-gold, 0.25);
   color: $ftl-color-gold-light;
+  font-weight: 700;
+}
+.game__players-hint {
+  max-width: 640px;
+  min-height: $ftl-font-xs * 1.4;
+  color: rgba($ftl-color-on-primary, 0.78);
+  font-size: $ftl-font-xs;
+  line-height: 1.4;
+  text-align: center;
 }
 /**
  * 中央大标题：白字 + **多层 `text-shadow`** 深色描边（§5.2.1 定稿的排版手法）。
