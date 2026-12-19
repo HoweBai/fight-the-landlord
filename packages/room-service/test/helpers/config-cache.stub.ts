@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
 import { supportsPlayerCount, type GameType, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { ConfigCacheService, CycleKey } from '../../src/config/config-cache.service';
 import { CYCLE_MS_DEFAULTS } from '../../src/config/config-cache.service';
