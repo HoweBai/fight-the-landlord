@@ -41,3 +41,5 @@
 ## 5. 审查记录
 
 设计对抗审查（独立 reviewer）：1 阻断（`font: inherit` 丢字号、缺 flex 居中）→ 已改为显式 `font-size`/居中；4 高（新文案未设色继承深灰、56px 触控不足 44 CSS px、说明行宽度与预留高度矛盾、未钉死用 `effectivePlayerCount`）→ 已逐条修订并补陈旧 selected 用例；1 低（源码闸/字面量风险、源码断言方式、group/aria 判据）→ 已并入。结论：修订后可进入计划。
+
+代码审查（独立 reviewer，提交 aa32e9d）：Important 1（选项 `uni-button` 默认 `::after` 细边在透明底上浮现）→ 已加 `&::after { border: none; }` 并补源码断言；Minor 3（斗地主优先顺序改显式 [3,2] 防未来 4 人挤走 3、补 label/hint/active/`::after` 源码断言、修正并合并重复模板注释）→ 已全部处理。定性：可交付。

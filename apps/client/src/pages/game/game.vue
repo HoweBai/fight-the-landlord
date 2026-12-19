@@ -165,11 +165,18 @@ const selectedBaseScore = computed(() => store.selectedBaseScore);
  *  - 其他玩法保持能力表/服务端交集的原升序（跑得快 2/3/4）。
  *  高亮/文案一律绑定 `effectivePlayerCount`（配置收窄后 selected 可能是陈旧值）。
  */
-const playerCountOptions = computed(() =>
-  store.activeGameType === GAME_META.doudizhu.id
-    ? [...store.activePlayerCounts].sort((a, b) => b - a)
-    : store.activePlayerCounts,
-);
+/** 斗地主推荐顺序：3 人经典优先、其次 2 人竞技；其余人数按升序垫后（将来开放 4 人不挤走 3）。 */
+const DOUDIZHU_COUNT_PRIORITY: readonly number[] = [3, 2];
+const playerCountOptions = computed(() => {
+  const counts = [...store.activePlayerCounts];
+  if (store.activeGameType !== GAME_META.doudizhu.id) return counts;
+  return counts.sort((a, b) => {
+    const ia = DOUDIZHU_COUNT_PRIORITY.indexOf(a);
+    const ib = DOUDIZHU_COUNT_PRIORITY.indexOf(b);
+    if (ia === -1 && ib === -1) return a - b;
+    return (ia === -1 ? Number.MAX_SAFE_INTEGER : ia) - (ib === -1 ? Number.MAX_SAFE_INTEGER : ib);
+  });
+});
 const playerCountHint = computed(() => {
   const count = store.effectivePlayerCount;
   if (store.activeGameType === GAME_META.doudizhu.id) {
@@ -1305,10 +1312,10 @@ onUnmounted(() => stopBgm());
           >
         </view>
 
-        <!-- 跑得快 2 人场：人数选择（仅当客户端能力 ∩ 服务端开放 > 1 时出现）。
+        <!-- 人数选择（仅当客户端能力 ∩ 服务端开放 > 1 且非匹配中）：标签 + 320px 分段控件 + 动态说明；
+             斗地主推荐 3 人在前，高亮/文案绑定 effectivePlayerCount。
              ⚠️ 刻意放在 `.game__match` **之外**：既有探针按 `.game__match button`
              取唯一的「开始游戏」，控件不得挤进那条选择器。 -->
-        <!-- 人数选择：标签 + 320px 分段控件 + 动态说明（高亮/文案绑定 effectivePlayerCount）。 -->
         <view
           v-if="!matching && store.activePlayerCounts.length > 1"
           class="game__players"
@@ -1932,6 +1939,10 @@ onUnmounted(() => stopBgm());
   font-size: $ftl-font-md;
   line-height: 1.2;
   cursor: pointer;
+  /* uni-button 宿主默认 ::after 细边在透明底上会直接浮现 ⇒ 显式干掉（同 ftl-btn mixin）。 */
+  &::after {
+    border: none;
+  }
 }
 .game__player-option--active {
   border-color: $ftl-color-gold;

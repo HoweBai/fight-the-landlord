@@ -69,3 +69,7 @@
 ## 计划审查记录
 
 独立计划对抗审查：高×2（计划示例 CSS 无空格与源码断言不一致、删 `font:inherit`；matching/只开 3 人断言可能恒真）→ 已统一 CSS 格式/断言容忍空白、补正对照与 `nextTick`；低×3（分段控件宽度 320 与标签排布、源码块提取边界/扁平选择器、测试脚手架/auth.page/nextTick）→ 已定 `.game__players-row` 纵向 + `.game__players-tabs` 100% 宽 320、扁平 `--active` 规则、脚手架对齐既有文件。结论：修订后可开工。
+
+## 代码审查记录
+
+独立代码审查（aa32e9d）：Important 1（uni-button 默认 `::after` 细边在透明底上浮现）→ 加 `&::after { border: none; }` + 源码断言；Minor 3（显式推荐优先级 [3,2]、补齐 label/hint/active/`::after` 断言、合并模板注释）→ 已处理。任务状态：实现与审查修复完成。
