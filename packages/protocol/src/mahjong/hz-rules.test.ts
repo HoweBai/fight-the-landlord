@@ -6,10 +6,12 @@ import {
   DEFAULT_CHENGDU_HZ_RULES_INPUT,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_HZ_RULES,
+  HZ_RULE_DEPENDENCIES,
   mahjongRulesPreset,
   parseHzRules,
   parseMahjongRules,
   parseMahjongRulesSnapshot,
+  type HzRulesConfig,
   type MahjongVariant,
 } from './index';
 
@@ -144,6 +146,89 @@ describe('hz 规则对象（chengdu_hz）', () => {
       expect(() => parseMahjongRules(bad), JSON.stringify(bad)).toThrow(ProtocolError);
     }
     expect(parseMahjongRules({})).toEqual(clone(DEFAULT_CHENGDU_RULES));
+  });
+
+  it('HZ_RULE_DEPENDENCIES：内容与 requires 顺序', () => {
+    expect(HZ_RULE_DEPENDENCIES).toEqual([
+      {
+        path: 'hongzhong.discardMeldable',
+        requires: ['hongzhong.meldable', 'hongzhong.discardable'],
+      },
+      {
+        path: 'hongzhong.discardHuable',
+        requires: ['hongzhong.discardable', 'wildcard.asWinningTile'],
+      },
+    ]);
+  });
+
+  it('HZ_RULE_DEPENDENCIES 与 parseHzRules 拒绝语义一致（32 组合真值表）', () => {
+    const boolAt = (hz: Pick<HzRulesConfig, 'hongzhong' | 'wildcard'>, path: string): boolean => {
+      const [group, key] = path.split('.') as ['hongzhong' | 'wildcard', string];
+      return (hz[group] as unknown as Record<string, boolean>)[key]!;
+    };
+    for (let mask = 0; mask < 32; mask += 1) {
+      const input = {
+        hongzhong: {
+          discardable: Boolean(mask & 1),
+          meldable: Boolean(mask & 2),
+          discardHuable: Boolean(mask & 4),
+          discardMeldable: Boolean(mask & 8),
+        },
+        wildcard: {
+          asWinningTile: Boolean(mask & 16),
+        },
+      };
+      const merged = {
+        hongzhong: { ...DEFAULT_HZ_RULES.hongzhong, ...input.hongzhong },
+        wildcard: { ...DEFAULT_HZ_RULES.wildcard, ...input.wildcard },
+      };
+      const violated = HZ_RULE_DEPENDENCIES.some(
+        (dep) =>
+          boolAt(merged, dep.path) &&
+          dep.requires.some((req) => !boolAt(merged, req)),
+      );
+      if (violated) {
+        expect(() => parseHzRules(input), `mask=${mask} 应拒绝`).toThrow(ProtocolError);
+      } else {
+        expect(() => parseHzRules(input), `mask=${mask} 应接受`).not.toThrow();
+        const parsed = parseHzRules(input);
+        expect(parsed.hongzhong).toEqual(merged.hongzhong);
+        expect(parsed.wildcard.asWinningTile).toBe(merged.wildcard.asWinningTile);
+      }
+    }
+  });
+
+  it('parseHzRules：依赖冲突首错顺序与 HZ_RULE_DEPENDENCIES 顺序一致', () => {
+    // discardMeldable 先查 meldable，再查 discardable；discardHuable 后查且先查 discardable
+    expect(() =>
+      parseHzRules({
+        hongzhong: { discardable: false, meldable: false, discardMeldable: true, discardHuable: true },
+        wildcard: { asWinningTile: false },
+      }),
+    ).toThrow(/discardMeldable=true 要求 meldable=true/);
+    expect(() =>
+      parseHzRules({
+        hongzhong: { discardable: false, meldable: true, discardMeldable: true, discardHuable: true },
+        wildcard: { asWinningTile: false },
+      }),
+    ).toThrow(/discardMeldable=true 要求 discardable=true/);
+    expect(() =>
+      parseHzRules({
+        hongzhong: { discardable: false, discardHuable: true },
+      }),
+    ).toThrow(/discardHuable=true 要求 discardable=true/);
+    expect(() =>
+      parseHzRules({
+        hongzhong: { discardable: false, discardHuable: true },
+        wildcard: { asWinningTile: false },
+      }),
+    ).toThrow(/discardHuable=true 要求 discardable=true/);
+    expect(() =>
+      parseHzRules({
+        hongzhong: { discardable: true, discardHuable: true },
+        wildcard: { asWinningTile: false },
+      }),
+    ).toThrow(/discardHuable=true 要求 mahjongRules\.hz\.wildcard\.asWinningTile=true/);
   });
 
   it('assertMahjongRulesVariant：红中变体 ⇔ chengdu_hz+hz，其它变体互斥', () => {

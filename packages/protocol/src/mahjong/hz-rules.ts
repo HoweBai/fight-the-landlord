@@ -80,6 +80,23 @@ export const DEFAULT_HZ_RULES: Readonly<HzRulesConfig> = Object.freeze({
   other: Object.freeze({ tingIncludesRedDragon: true }) as HzOtherRules,
 });
 
+/** 依赖关系真源：path=true 时 requires 中每一项都必须为 true（顺序同 parseHzRules 首错顺序）。 */
+export interface HzRuleDependency {
+  readonly path: string;
+  readonly requires: readonly string[];
+}
+
+export const HZ_RULE_DEPENDENCIES: readonly HzRuleDependency[] = Object.freeze([
+  Object.freeze({
+    path: 'hongzhong.discardMeldable',
+    requires: Object.freeze(['hongzhong.meldable', 'hongzhong.discardable']),
+  }),
+  Object.freeze({
+    path: 'hongzhong.discardHuable',
+    requires: Object.freeze(['hongzhong.discardable', 'wildcard.asWinningTile']),
+  }),
+]);
+
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
