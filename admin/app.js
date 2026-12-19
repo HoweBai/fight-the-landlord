@@ -2373,6 +2373,228 @@ const MAHJONG_RULES_FORM = {
   ],
 };
 
+/* ── 红中麻将规则表单（2026-12-20，方案 A）──────────────────────────
+ * 纯字面量：protocol 门禁 admin-hz-rules-form.gate.test.ts 从本文件提取它，
+ * 用真 parseHzRules / parseMahjongRules 验证 hz 字段集合、默认值、枚举、依赖。
+ * 顶层四川字段与番表复用 MAHJONG_RULES_FORM 的 8 组（同一份描述表）。
+ * 字符串与注释内容不放花括号（静态闸 balancedBlock 不跳字符串/注释）。 */
+const HZ_PRESET_LABEL = '成都红中麻将';
+
+const HZ_RULES_FORM = {
+  defaults: {
+    preset: 'chengdu_hz',
+    rulesVersion: 1,
+    scoringPolicy: 'named',
+    fanBase: 1,
+    fanCap: 6,
+    fanTable: {
+      pingHu: 1,
+      duiDuiHu: 2,
+      qingYiSe: 3,
+      daiYaoJiu: 3,
+      qiDui: 3,
+      qingDui: 4,
+      jiangDui: 4,
+      longQiDui: 5,
+      qingQiDui: 5,
+      qingYaoJiu: 5,
+      qingLongQiDui: 6,
+      gangShangHua: 1,
+      gangShangPao: 1,
+      qiangGangHu: 1,
+      jinGouDiao: 1,
+      gen: 1,
+      ziMo: 1,
+    },
+    additiveFanTable: {},
+    rootIncludesKong: false,
+    selfDrawMode: 'addBase',
+    minFanToHu: 0,
+    exchangeThreeEnabled: true,
+    exchangeDirection: 'random',
+    lastFourForcedHu: true,
+    passHuMode: 'sameTileOrHigherFan',
+    directGangMode: 'contract',
+    gangTransfer: 'toEachWinner',
+    refundOnDraw: 'nonReadyAll',
+    huazhuMode: 'payEach',
+    huazhuPayees: 'active',
+    chajiaoEnabled: true,
+    chajiaoAllSameState: 'pay',
+    optionalFans: {
+      duanYaoJiu: 0,
+      haiDi: 0,
+      perGang: 0,
+      shuangLong: 0,
+      sanLong: 0,
+      shiBaLuoHan: 0,
+      tianHu: 0,
+      diHu: 0,
+    },
+    claimWindowMs: 5000,
+    exchangeWindowMs: 15000,
+    lackWindowMs: 15000,
+    hz: {
+      hongzhong: {
+        discardable: true,
+        discardHuable: false,
+        discardMeldable: false,
+        meldable: false,
+        exchangeable: false,
+      },
+      wildcard: {
+        substituteLackSuit: false,
+        allowOverFour: true,
+        asWinningTile: true,
+        useInClaims: false,
+      },
+      fan: {
+        effectivePatterns: true,
+        sevenPairsWithWildcard: true,
+        wildcardRoot: false,
+        wildcardLongQiDui: false,
+        goldenWaitMode: 'natural',
+      },
+      other: {
+        tingIncludesRedDragon: true,
+      },
+    },
+  },
+  topNotes: {
+    exchangeThreeEnabled: '是否启用换三张流程（开局按交换方向换牌后再定缺）。',
+    lastFourForcedHu: '牌墙最后四张时，听牌者摸到可胡之牌强制胡牌。',
+    claimWindowMs: '出牌响应窗口时长（毫秒）。',
+    exchangeWindowMs: '换三张选牌窗口时长（毫秒）。',
+    lackWindowMs: '定缺选门窗口时长（毫秒）。',
+    fanBase: '番数起算基准：1 表示番从 1 起算，0 表示 0 番按 1 倍底结算。',
+  },
+  groups: [
+    {
+      id: 'hzHongzhong',
+      title: '红中相关',
+      note: '当前阶段配置仅落库，红中/癞子引擎行为随对应切片生效。以下开关控制红中作为万能癞子的基本行为与副露、换三张。',
+      fields: [
+        {
+          path: 'hz.hongzhong.discardable',
+          label: '红中可打出',
+          type: 'bool',
+          note: '默认开。红中可正常打出；关闭后红中不可主动打出，仅当手中没有任何可合法打出的非红中牌时作为兜底可打。',
+        },
+        {
+          path: 'hz.hongzhong.discardHuable',
+          label: '红中可点炮胡',
+          type: 'bool',
+          requires: ['hz.hongzhong.discardable', 'hz.wildcard.asWinningTile'],
+          note: '默认关。打出的红中可被点炮胡；需要同时开启「红中可打出」与「红中可作胡牌张」。',
+        },
+        {
+          path: 'hz.hongzhong.discardMeldable',
+          label: '红中可被碰/杠',
+          type: 'bool',
+          requires: ['hz.hongzhong.meldable', 'hz.hongzhong.discardable'],
+          note: '默认关。打出的红中可被碰/直杠（天然红中按字牌）；需要同时开启「天然红中可碰/杠」与「红中可打出」。',
+        },
+        {
+          path: 'hz.hongzhong.meldable',
+          label: '天然红中可碰/杠',
+          type: 'bool',
+          note: '默认关。天然红中可碰/杠/暗杠/补杠（字牌副露）；手牌内红中仍作癞子参与胡牌分解。',
+        },
+        {
+          path: 'hz.hongzhong.exchangeable',
+          label: '红中可参与换三张',
+          type: 'bool',
+          note: '默认关。换三张选牌可含红中补任意花色，三张全红中亦可。',
+        },
+      ],
+    },
+    {
+      id: 'hzWildcard',
+      title: '癞子相关',
+      fields: [
+        {
+          path: 'hz.wildcard.substituteLackSuit',
+          label: '癞子可代缺门牌',
+          type: 'bool',
+          note: '默认关。仅手牌分解可代缺门牌；碰/杠响应仍不能代缺门牌。',
+        },
+        {
+          path: 'hz.wildcard.allowOverFour',
+          label: '有效牌可超过四张',
+          type: 'bool',
+          note: '默认开。代位后手牌与副露的有效牌同型允许超过 4 张；关闭则任一同型不得超过 4 张。',
+        },
+        {
+          path: 'hz.wildcard.asWinningTile',
+          label: '红中可作胡牌张',
+          type: 'bool',
+          note: '默认开。红中可作自摸/点炮/抢杠的胡牌张总闸；关闭后红中不能作为任何胡牌张，且「红中可点炮胡」必须关闭。',
+        },
+        {
+          path: 'hz.wildcard.useInClaims',
+          label: '癞子可参与碰/杠副露',
+          type: 'bool',
+          note: '默认关。红中可替任意非缺门数牌参与碰/直杠响应；不能用于暗杠，被响应牌为红中时走字牌副露开关。',
+        },
+      ],
+    },
+    {
+      id: 'hzFan',
+      title: '番型相关',
+      fields: [
+        {
+          path: 'hz.fan.effectivePatterns',
+          label: '按有效牌判定番型',
+          type: 'bool',
+          note: '默认开。清一色/带幺九/将对/全 258/对对胡等按红中代位后的有效牌判定；关闭后含癞子代位的分解不成立这些番型。',
+        },
+        {
+          path: 'hz.fan.sevenPairsWithWildcard',
+          label: '七对允许红中补对',
+          type: 'bool',
+          note: '默认开。七对允许红中补单张或两红中成对；关闭后含红中的手牌不能走七对，天然七对不受影响。',
+        },
+        {
+          path: 'hz.fan.wildcardRoot',
+          label: '癞子代位计根',
+          type: 'bool',
+          note: '默认关。红中代位凑成的有效四张可计根；每型最多 1 根，天然四张与癞子合并不重复计根。',
+        },
+        {
+          path: 'hz.fan.wildcardLongQiDui',
+          label: '癞子可成龙七对',
+          type: 'bool',
+          note: '默认关。七对中红中代位凑成的四张可触发龙七对/清龙七对/双龙/三龙。',
+        },
+        {
+          path: 'hz.fan.goldenWaitMode',
+          label: '金钩钓判定模式',
+          type: 'enum',
+          options: [
+            ['off', '关闭（金钩钓恒不成立）'],
+            ['natural', '自然（仅天然胡牌张在将牌）'],
+            ['effective', '有效（红中作胡牌张且将牌含红中可成立）'],
+          ],
+          note: '默认 natural。按每个胡牌分解判定，与自摸/点炮无关，真实对局与听牌/查叫同口径。',
+        },
+      ],
+    },
+    {
+      id: 'hzOther',
+      title: '其余规则',
+      note: '下方复用四川顶层规则分组（计分/番表/可选番、换牌与流程、杠与转账、花猪与查叫、决策时长）。',
+      fields: [
+        {
+          path: 'hz.other.tingIncludesRedDragon',
+          label: '听牌/查叫包含红中',
+          type: 'bool',
+          note: '默认开。关闭后听牌提示、查叫、荒庄退税均不把红中列为胡张；实际对局自摸/点炮红中仍按「红中可作胡牌张」结算。',
+        },
+      ],
+    },
+  ],
+};
+
 /* ── 广东推倒胡规则表单（2026-12-17，方案 A）────────────────────────
  * 与四川表单同款纪律：描述表是**纯字面量**（无外部标识符、无函数、无正则；字符串内不放花括号），
  * protocol 门禁 packages/protocol/src/mahjong/admin-tdh-rules-form.gate.test.ts 会从本文件提取它，
