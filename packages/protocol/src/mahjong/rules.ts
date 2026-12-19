@@ -6,6 +6,7 @@
  */
 import { ProtocolError } from '../validate';
 import { DEFAULT_TDH_RULES, parseTdhRules, type TdhRulesConfig } from './tdh-rules';
+import { DEFAULT_HZ_RULES, parseHzRules, type HzRulesConfig } from './hz-rules';
 import {
   DEFAULT_SX_RULES,
   parseSxRules,
@@ -14,7 +15,7 @@ import {
   type SxRulesConfig,
 } from './sx-rules';
 
-export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu' | 'shanxi';
+export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu' | 'shanxi' | 'chengdu_hz';
 export type MahjongScoringPolicy = 'named' | 'additive';
 export type MahjongSelfDrawMode = 'addBase' | 'addFan' | 'addPoint' | 'none';
 export type MahjongExchangeDirection = 'random' | 'clockwise' | 'counterclockwise' | 'opposite';
@@ -72,6 +73,8 @@ export interface MahjongRulesConfig {
   tdh?: TdhRulesConfig;
   /** 山西麻将统一配置（仅 `preset='shanxi'` 出现；其它预设拒绝该键）。 */
   sx?: SxRulesConfig;
+  /** 红中麻将统一配置（仅 `preset='chengdu_hz'` 出现；其它预设拒绝该键）。 */
+  hz?: HzRulesConfig;
 }
 
 export type MahjongRulesPublic = MahjongRulesConfig;
@@ -264,6 +267,21 @@ export const DEFAULT_SHANXI_RULES: Readonly<MahjongRulesConfig> = Object.freeze(
   sx: DEFAULT_SX_RULES,
 });
 
+/**
+ * 红中麻将完整预设对象：顶层复用成都默认字段，`hz` 承载红中/癞子/番型/其余配置。
+ */
+export const DEFAULT_CHENGDU_HZ_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'chengdu_hz',
+  rulesVersion: 1,
+  hz: DEFAULT_HZ_RULES,
+});
+
+/** 红中麻将配置输入形态（DB 种子与后台编辑的规范 JSON）。 */
+export const DEFAULT_CHENGDU_HZ_RULES_INPUT: Readonly<MahjongRulesConfig> = Object.freeze(
+  JSON.parse(JSON.stringify(DEFAULT_CHENGDU_HZ_RULES)) as MahjongRulesConfig,
+);
+
 const TOP_KEYS = new Set<string>([
   'preset',
   'rulesVersion',
@@ -341,7 +359,7 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
   const preset =
     input.preset === undefined
       ? 'chengdu'
-      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu', 'shanxi'] as const);
+      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu', 'shanxi', 'chengdu_hz'] as const);
   if (preset === 'shanxi') {
     for (const key of Object.keys(input)) {
       if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'sx') {
@@ -375,11 +393,15 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
     if (input.tdh !== undefined) out.tdh = parseTdhRules(input.tdh);
     return out;
   }
-  const out = clone(preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES) as MahjongRulesConfig;
+  const hzPreset = preset === 'chengdu_hz';
+  const out = clone(
+    hzPreset ? DEFAULT_CHENGDU_HZ_RULES : preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES,
+  ) as MahjongRulesConfig;
   out.preset = preset;
 
   for (const key of Object.keys(input)) {
     if (key === 'preset') continue;
+    if (hzPreset && key === 'hz') continue;
     if (!TOP_KEYS.has(key)) throw new ProtocolError(`mahjongRules contains unknown key "${key}"`);
   }
   for (const key of BOOLEAN_KEYS) {
@@ -457,6 +479,10 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
     const v = input[key];
     if (v !== undefined) out[key] = intIn(`mahjongRules.${key}`, v, 1000, 60_000);
   }
+  if (hzPreset) {
+    if (input.hz !== undefined) out.hz = parseHzRules(input.hz);
+    else out.hz = parseHzRules(undefined);
+  }
   return out;
 }
 
@@ -488,7 +514,9 @@ export function mahjongRulesPreset(preset: MahjongPreset): MahjongRulesConfig {
         ? DEFAULT_TUIDAOHU_RULES
         : preset === 'shanxi'
           ? DEFAULT_SHANXI_RULES
-          : DEFAULT_CHENGDU_RULES,
+          : preset === 'chengdu_hz'
+            ? DEFAULT_CHENGDU_HZ_RULES
+            : DEFAULT_CHENGDU_RULES,
   ) as MahjongRulesConfig;
 }
 

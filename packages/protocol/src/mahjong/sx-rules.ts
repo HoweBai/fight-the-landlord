@@ -399,15 +399,27 @@ export function toSxRulesInput(rules: {
 /** 变体与规则预设一致性校验：sx ⇔ preset='shanxi'+sx；非 sx 不得 shanxi。 */
 export function assertMahjongRulesVariant(
   variant: MahjongVariant,
-  rules: { preset?: string; sx?: SxRulesConfig },
+  rules: { preset?: string; sx?: unknown; hz?: unknown },
 ): void {
   if (variant === 'sx') {
-    if (rules.preset !== 'shanxi' || !rules.sx) {
+    if (rules.preset !== 'shanxi' || !rules.sx || rules.hz !== undefined) {
       throw new ProtocolError(`variant=sx 需要 preset=shanxi 规则（收到 ${JSON.stringify(rules.preset)}）`);
     }
     return;
   }
+  if (variant === 'xzdd_hz' || variant === 'xlch_hz') {
+    if (rules.preset !== 'chengdu_hz' || rules.hz === undefined) {
+      throw new ProtocolError(
+        `variant=${variant} 需要 preset=chengdu_hz 且包含 hz 规则（收到 ${JSON.stringify(rules.preset)}）`,
+      );
+    }
+    if (rules.sx !== undefined) throw new ProtocolError(`variant=${variant} 不接受 shanxi 规则`);
+    return;
+  }
   if (rules.preset === 'shanxi' || rules.sx !== undefined) {
     throw new ProtocolError(`variant=${variant} 不接受 shanxi 规则`);
+  }
+  if (rules.preset === 'chengdu_hz' || rules.hz !== undefined) {
+    throw new ProtocolError(`variant=${variant} 不接受 chengdu_hz/hz 规则`);
   }
 }
