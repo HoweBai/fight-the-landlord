@@ -70,11 +70,11 @@ describe('mahjong doc-sync', () => {
     expect(section).not.toContain('血流成河');
   });
 
-  it('§8 记录四变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
+  it('§8 记录六变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 148 键').toContain('148');
-    expect(section).toContain('四变体');
+    expect(section, '§8 应写明全平台 170 键').toContain('170');
+    expect(section).toContain('六变体');
 
     // 保留域总闸（两变体共用）。
     expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');
@@ -98,8 +98,8 @@ describe('mahjong doc-sync', () => {
     expect(section, '缺每变体档位表键').toContain('game.levels.mahjong.<v>');
 
     // 默认值锚定表格单元格（xzdd 开 / xlch/tdh/sx 暗）；描述文字里的 true/false 不能顶替默认格。
-    expect(section, '变体开关默认应为四格 `true` | `false` | `false` | `false`').toMatch(
-      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
+    expect(section, '变体开关默认应为六格 `true` | `false` ×5').toMatch(
+      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
     );
 
     // 变体由房间/匹配维度决定，不在 rules 内。

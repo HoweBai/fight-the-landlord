@@ -12,6 +12,7 @@
  * 机械要点沿用 `pdk-driver`：按座位取行动者、每次动作带 `windowId`、失败关闭全部客户端。
  */
 import {
+  isXlchFlow,
   ErrCode,
   type MahjongAction,
   type MahjongPlayerView,
@@ -192,7 +193,7 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
     const lackTile = view.hand.find((t) => t.s === lack);
     if (lackTile) return { ...lackTile };
   }
-  if (view.variant === 'xlch' && view.huInfos.some((h) => h.seat === view.seat) && view.lastDrawTile) {
+  if (isXlchFlow(view.variant) && view.huInfos.some((h) => h.seat === view.seat) && view.lastDrawTile) {
     return { ...view.lastDrawTile };
   }
   // 山西麻将已报听：只能打刚摸到的牌（服务端会拒绝其它弃牌）。

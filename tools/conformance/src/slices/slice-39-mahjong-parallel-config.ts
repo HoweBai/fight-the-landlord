@@ -699,7 +699,7 @@ async function runMigrationFixture(
   checks.that(dump.includes('INSERT INTO'), '⑩ 已取得 platform_config 整表 mysqldump 快照');
   migrationFixtureDump = dump; // finally 兜底恢复的把手（成功收尾会清空）
   const beforeCount = mysqlNum('SELECT COUNT(*) FROM `platform_config`');
-  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（148）');
+  checks.eq(beforeCount, CONFIG_KEYS.length, '⑩ 迁移前 platform_config 恰全量 CONFIG_KEYS 键（170）');
   const masterVersion = mysqlNum(
     "SELECT `version` FROM `platform_config` WHERE `key`='game.mahjong.enabled'",
   );
@@ -777,7 +777,7 @@ async function runMigrationFixture(
   let admin = await adminLogin();
   const up = await readAdminConfig(admin);
   const upKeys = Object.keys(up.config);
-  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（148）');
+  checks.eq(upKeys.length, CONFIG_KEYS.length, '⑩ up 后 platform_config 恰全量 CONFIG_KEYS 键（170）');
   const expectedUp = expectedUpConfigValues({
     freeRoomEnabled: true,
     goldRoomEnabled: false,
@@ -869,7 +869,7 @@ async function runMigrationFixture(
   mysqlExec(`DELETE FROM \`platform_config\` WHERE \`key\` IN (${newKeyList})`);
   admin = await adminLogin();
   const down = await readAdminConfig(admin);
-  checks.eq(Object.keys(down.config).length, 138, '⑩ down 后 platform_config 恰 138 键（148−22+12；sx 11 键不被旧迁移删除）');
+  checks.eq(Object.keys(down.config).length, 160, '⑩ down 后 platform_config 恰 160 键（170−22+12；sx 11 键与红中两变体 22 键不被旧迁移删除）');
   const downValueMismatch = Object.entries(expectedDown).filter(
     ([key, value]) => stableJson(down.config[key]?.value) !== stableJson(value),
   );
@@ -2225,10 +2225,10 @@ async function phaseMirrorAdminHalf(checks: Checks): Promise<void> {
     '⑧ 顶层 games.mahjong 保留旧客户端消费的 6 个字段',
   );
 
-  step('⑨ admin：/api/admin/config 恰 148 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
+  step('⑨ admin：/api/admin/config 恰 170 键（= protocol CONFIG_KEYS）、旧 12 键缺席、两变体 rules/levels 在位');
   const adminCfg = await readAdminConfig(admin);
   const adminKeys = Object.keys(adminCfg.config);
-  checks.eq(adminKeys.length, 148, '⑨ 管理面配置恰 148 键');
+  checks.eq(adminKeys.length, 170, '⑨ 管理面配置恰 170 键');
   const keyViolations = fieldSetViolations(adminKeys, [...CONFIG_KEYS]);
   checks.eq(keyViolations.length, 0, `⑨ 管理面键集 = protocol CONFIG_KEYS（违例=${keyViolations.join(',') || '0'}）`);
   const oldHits = OLD_MAHJONG_KEYS.filter((key) => key in adminCfg.config);
