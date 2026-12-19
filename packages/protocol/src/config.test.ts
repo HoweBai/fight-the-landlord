@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('完整键清单恰 148 键（斗地主 2 人开关 + 四变体平行）；客户端子集不变', () => {
+  it('完整键清单恰 170 键（斗地主 2 人开关 + 六变体平行）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -161,6 +161,28 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.sx.sbrGoldEnabled',
       'game.mahjong.sx.rules',
       'game.levels.mahjong.sx',
+      'game.mahjong.xzdd_hz.enabled',
+      'game.mahjong.xzdd_hz.freeRoomEnabled',
+      'game.mahjong.xzdd_hz.goldRoomEnabled',
+      'game.mahjong.xzdd_hz.friendRoomEnabled',
+      'game.mahjong.xzdd_hz.freeBotFillEnabled',
+      'game.mahjong.xzdd_hz.goldBotFillEnabled',
+      'game.mahjong.xzdd_hz.entryMultiplier',
+      'game.mahjong.xzdd_hz.rakePercent',
+      'game.mahjong.xzdd_hz.sbrGoldEnabled',
+      'game.mahjong.xzdd_hz.rules',
+      'game.levels.mahjong.xzdd_hz',
+      'game.mahjong.xlch_hz.enabled',
+      'game.mahjong.xlch_hz.freeRoomEnabled',
+      'game.mahjong.xlch_hz.goldRoomEnabled',
+      'game.mahjong.xlch_hz.friendRoomEnabled',
+      'game.mahjong.xlch_hz.freeBotFillEnabled',
+      'game.mahjong.xlch_hz.goldBotFillEnabled',
+      'game.mahjong.xlch_hz.entryMultiplier',
+      'game.mahjong.xlch_hz.rakePercent',
+      'game.mahjong.xlch_hz.sbrGoldEnabled',
+      'game.mahjong.xlch_hz.rules',
+      'game.levels.mahjong.xlch_hz',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -848,9 +870,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将四变体完整平行配置（2026-12-18 增 sx）+ 斗地主 2 人开关：键面 148 与解析', () => {
-  it('CONFIG_KEYS 恰 148，麻将新 44 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(148);
+describe('麻将六变体完整平行配置 + 斗地主 2 人开关：键面 170 与解析', () => {
+  it('CONFIG_KEYS 恰 170，麻将新 66 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(170);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1029,5 +1051,75 @@ describe('麻将四变体完整平行配置（2026-12-18 增 sx）+ 斗地主 2 
       variants: { xlch: { enabled: true, entryMultiplier: 'x' } },
     };
     expect(wrongShape.variants).toBeDefined();
+  });
+});
+
+
+describe('红中变体配置键与规则预设互斥', () => {
+  const HZ_RULES = { preset: 'chengdu_hz' as const };
+
+  it('hz 变体 11 键存在且解析路由正确', () => {
+    for (const suffix of [
+      'enabled', 'freeRoomEnabled', 'goldRoomEnabled', 'friendRoomEnabled',
+      'freeBotFillEnabled', 'goldBotFillEnabled', 'entryMultiplier', 'rakePercent',
+      'sbrGoldEnabled', 'rules',
+    ]) {
+      expect(CONFIG_KEYS).toContain(`game.mahjong.xzdd_hz.${suffix}`);
+      expect(CONFIG_KEYS).toContain(`game.mahjong.xlch_hz.${suffix}`);
+    }
+    expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
+    expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
+    expect(CONFIG_KEYS.slice(-22)).toEqual([
+      ...['xzdd_hz', 'xlch_hz'].flatMap((v) => [
+        `game.mahjong.${v}.enabled`,
+        `game.mahjong.${v}.freeRoomEnabled`,
+        `game.mahjong.${v}.goldRoomEnabled`,
+        `game.mahjong.${v}.friendRoomEnabled`,
+        `game.mahjong.${v}.freeBotFillEnabled`,
+        `game.mahjong.${v}.goldBotFillEnabled`,
+        `game.mahjong.${v}.entryMultiplier`,
+        `game.mahjong.${v}.rakePercent`,
+        `game.mahjong.${v}.sbrGoldEnabled`,
+        `game.mahjong.${v}.rules`,
+        `game.levels.mahjong.${v}`,
+      ]),
+    ]);
+    expect(parseConfigValue('game.mahjong.xzdd_hz.enabled', true)).toBe(true);
+    expect(parseConfigValue('game.mahjong.xlch_hz.entryMultiplier', 10)).toBe(10);
+    expect(parseConfigValue('game.mahjong.xzdd_hz.rakePercent', 5)).toBe(5);
+    expect(
+      parseConfigValue('game.levels.mahjong.xzdd_hz', [{ name: 'H', baseScore: 15 }]),
+    ).toEqual([{ name: 'H', baseScore: 15 }]);
+    expect(
+      (parseConfigValue('game.mahjong.xzdd_hz.rules', HZ_RULES) as { preset: string }).preset,
+    ).toBe('chengdu_hz');
+    expect(
+      (parseConfigValue('game.mahjong.xlch_hz.rules', HZ_RULES) as { preset: string }).preset,
+    ).toBe('chengdu_hz');
+  });
+
+  it('rules 按 key 变体强制互斥：普通变体拒 chengdu_hz/hz；hz 变体拒 chengdu/sbr/shanxi/tdh', () => {
+    for (const key of ['game.mahjong.xzdd.rules', 'game.mahjong.xlch.rules'] as const) {
+      expect(() => parseConfigValue(key, { preset: 'chengdu_hz' })).toThrow(ProtocolError);
+      expect(() => parseConfigValue(key, { preset: 'chengdu', hz: {} })).toThrow(ProtocolError);
+      expect(parseConfigValue(key, { preset: 'chengdu' })).toMatchObject({ preset: 'chengdu' });
+    }
+    for (const key of ['game.mahjong.xzdd_hz.rules', 'game.mahjong.xlch_hz.rules'] as const) {
+      for (const bad of [
+        {},
+        { preset: 'chengdu' },
+        { preset: 'sbr' },
+        { preset: 'tuidaohu' },
+        { preset: 'shanxi' },
+      ]) {
+        expect(() => parseConfigValue(key, bad), JSON.stringify(bad)).toThrow(ProtocolError);
+      }
+      expect(() => parseConfigValue(key, { preset: 'chengdu_hz', unknown: 1 })).toThrow(
+        ProtocolError,
+      );
+    }
+    expect(() => parseConfigValue('game.mahjong.tdh.rules', { preset: 'chengdu_hz' })).toThrow(
+      ProtocolError,
+    );
   });
 });

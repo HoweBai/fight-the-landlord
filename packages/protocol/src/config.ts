@@ -9,6 +9,7 @@
 import { ProtocolError } from './validate'; // 真实位置 `validate.ts:24-29`（errors.ts 无此导出——r1 计划审查订正）
 import type { GameType } from './game';
 import { parseMahjongRules } from './mahjong/rules';
+import { assertMahjongRulesVariant } from './mahjong/sx-rules';
 import type { MahjongRulesClientView } from './mahjong/client-view';
 
 export const CONFIG_KEYS = [
@@ -236,6 +237,30 @@ export const CONFIG_KEYS = [
   'game.mahjong.sx.sbrGoldEnabled',
   'game.mahjong.sx.rules',
   'game.levels.mahjong.sx',
+  /** 红中血战到底（xzdd_hz，第五变体，S1 暗上线默认关）：11 键。 */
+  'game.mahjong.xzdd_hz.enabled',
+  'game.mahjong.xzdd_hz.freeRoomEnabled',
+  'game.mahjong.xzdd_hz.goldRoomEnabled',
+  'game.mahjong.xzdd_hz.friendRoomEnabled',
+  'game.mahjong.xzdd_hz.freeBotFillEnabled',
+  'game.mahjong.xzdd_hz.goldBotFillEnabled',
+  'game.mahjong.xzdd_hz.entryMultiplier',
+  'game.mahjong.xzdd_hz.rakePercent',
+  'game.mahjong.xzdd_hz.sbrGoldEnabled',
+  'game.mahjong.xzdd_hz.rules',
+  'game.levels.mahjong.xzdd_hz',
+  /** 红中血流成河（xlch_hz，第六变体，S1 暗上线默认关）：11 键。 */
+  'game.mahjong.xlch_hz.enabled',
+  'game.mahjong.xlch_hz.freeRoomEnabled',
+  'game.mahjong.xlch_hz.goldRoomEnabled',
+  'game.mahjong.xlch_hz.friendRoomEnabled',
+  'game.mahjong.xlch_hz.freeBotFillEnabled',
+  'game.mahjong.xlch_hz.goldBotFillEnabled',
+  'game.mahjong.xlch_hz.entryMultiplier',
+  'game.mahjong.xlch_hz.rakePercent',
+  'game.mahjong.xlch_hz.sbrGoldEnabled',
+  'game.mahjong.xlch_hz.rules',
+  'game.levels.mahjong.xlch_hz',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -365,7 +390,14 @@ export interface ClientGameConfig {
   mahjongRules?: MahjongRulesClientView;
   /** 变体视图（2026-12-05 两变体对称）：`{ xzdd?: {...}, xlch?: {...} }`；
    *  缺键/旧服务端 ⇒ 客户端 fail-safe（xlch 卡不渲染）。不进 `/api/config` 顶层键集。 */
-  variants?: { xzdd?: ClientGameVariantConfig; xlch?: ClientGameVariantConfig; tdh?: ClientGameVariantConfig; sx?: ClientGameVariantConfig };
+  variants?: {
+    xzdd?: ClientGameVariantConfig;
+    xlch?: ClientGameVariantConfig;
+    xzdd_hz?: ClientGameVariantConfig;
+    xlch_hz?: ClientGameVariantConfig;
+    tdh?: ClientGameVariantConfig;
+    sx?: ClientGameVariantConfig;
+  };
 }
 export interface ClientConfig {
   baseScoreLevels: BaseScoreLevel[];
@@ -509,6 +541,20 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.sx.freeBotFillEnabled',
   'game.mahjong.sx.goldBotFillEnabled',
   'game.mahjong.sx.sbrGoldEnabled',
+  'game.mahjong.xzdd_hz.enabled',
+  'game.mahjong.xzdd_hz.freeRoomEnabled',
+  'game.mahjong.xzdd_hz.goldRoomEnabled',
+  'game.mahjong.xzdd_hz.friendRoomEnabled',
+  'game.mahjong.xzdd_hz.freeBotFillEnabled',
+  'game.mahjong.xzdd_hz.goldBotFillEnabled',
+  'game.mahjong.xzdd_hz.sbrGoldEnabled',
+  'game.mahjong.xlch_hz.enabled',
+  'game.mahjong.xlch_hz.freeRoomEnabled',
+  'game.mahjong.xlch_hz.goldRoomEnabled',
+  'game.mahjong.xlch_hz.friendRoomEnabled',
+  'game.mahjong.xlch_hz.freeBotFillEnabled',
+  'game.mahjong.xlch_hz.goldBotFillEnabled',
+  'game.mahjong.xlch_hz.sbrGoldEnabled',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [
@@ -518,6 +564,8 @@ const GAME_RAKE_KEYS: readonly ConfigKey[] = [
   'game.mahjong.xlch.rakePercent',
   'game.mahjong.tdh.rakePercent',
   'game.mahjong.sx.rakePercent',
+  'game.mahjong.xzdd_hz.rakePercent',
+  'game.mahjong.xlch_hz.rakePercent',
 ];
 const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
@@ -526,6 +574,8 @@ const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.mahjong.xlch.entryMultiplier',
   'game.mahjong.tdh.entryMultiplier',
   'game.mahjong.sx.entryMultiplier',
+  'game.mahjong.xzdd_hz.entryMultiplier',
+  'game.mahjong.xlch_hz.entryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
@@ -608,6 +658,8 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (
     key === 'game.levels.mahjong.xzdd' ||
     key === 'game.levels.mahjong.xlch' ||
+    key === 'game.levels.mahjong.xzdd_hz' ||
+    key === 'game.levels.mahjong.xlch_hz' ||
     key === 'game.levels.mahjong.tdh' ||
     key === 'game.levels.mahjong.sx'
   ) {
@@ -618,6 +670,13 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
     if (parsed.preset !== 'shanxi' || !parsed.sx) {
       throw new ProtocolError('game.mahjong.sx.rules 必须使用 preset=shanxi 且包含 sx 规则');
     }
+    assertMahjongRulesVariant('sx', parsed);
+    return parsed;
+  }
+  if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
+    const variant = key === 'game.mahjong.xzdd_hz.rules' ? 'xzdd_hz' : 'xlch_hz';
+    const parsed = parseMahjongRules(value);
+    assertMahjongRulesVariant(variant, parsed);
     return parsed;
   }
   if (
@@ -625,7 +684,10 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
     key === 'game.mahjong.xlch.rules' ||
     key === 'game.mahjong.tdh.rules'
   ) {
-    return parseMahjongRules(value);
+    const variant = key === 'game.mahjong.xzdd.rules' ? 'xzdd' : key === 'game.mahjong.xlch.rules' ? 'xlch' : 'tdh';
+    const parsed = parseMahjongRules(value);
+    assertMahjongRulesVariant(variant, parsed);
+    return parsed;
   }
   if (GAME_BOOLEAN_KEYS.includes(key)) return parseStrictBoolean(key, value);
   if (GAME_RAKE_KEYS.includes(key)) return parseRakePercent(value, key);

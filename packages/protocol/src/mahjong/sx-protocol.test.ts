@@ -215,7 +215,7 @@ describe('sx 变体与规则对象', () => {
       expect(CONFIG_KEYS).toContain(`game.mahjong.sx.${suffix}`);
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.sx');
-    expect(CONFIG_KEYS).toHaveLength(148);
+    expect(CONFIG_KEYS).toHaveLength(170);
     const parsed = parseConfigValue('game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT) as MahjongRulesConfig;
     expect(parsed.preset).toBe('shanxi');
     expect(parsed.sx).toEqual(DEFAULT_SX_RULES);
