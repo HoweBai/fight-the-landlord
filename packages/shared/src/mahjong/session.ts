@@ -6,6 +6,7 @@
  */
 import {
   assertMahjongRulesVariant,
+  isHongzhongVariant,
   type MahjongActionRecord,
   type MahjongHuInfo,
   type MahjongMeldView,
@@ -120,12 +121,13 @@ export interface CreateMahjongSessionInput {
 
 /** 建局：发牌 4×13 + 56；换三张开则 state=exchange，否则直接 lack。 */
 export function createMahjongSession(input: CreateMahjongSessionInput): MahjongSession {
-  if (input.variant === 'sx' || input.rules.preset === 'shanxi') {
-    assertMahjongRulesVariant(input.variant ?? 'xzdd', input.rules);
-  }
-  if (input.variant === 'sx') return createSxSession(input);
-  if (input.variant === 'tdh') return createTdhSession(input);
-  const deal = dealMahjong(input.random, input.testWall);
+  const variant = input.variant ?? 'xzdd';
+  assertMahjongRulesVariant(variant, input.rules);
+  if (variant === 'sx') return createSxSession(input);
+  if (variant === 'tdh') return createTdhSession(input);
+  // S1 硬闸：红中玩法引擎尚未实现（S2 移除）。
+  if (isHongzhongVariant(variant)) throw new Error('红中玩法暂未开放');
+  const deal = dealMahjong(input.random, input.testWall, input.rules);
   const players: MahjongPlayer[] = input.players
     .slice()
     .sort((a, b) => a.seat - b.seat)

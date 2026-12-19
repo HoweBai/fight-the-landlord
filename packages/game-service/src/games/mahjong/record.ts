@@ -1,6 +1,7 @@
 /** 麻将记录信封（服务端内部；历史接口再用 MahjongRecordView 裁剪）。 */
 import {
   encodeMahjongHand,
+  isHongzhongVariant,
   type MahjongRecordEnvelope,
   type MahjongScoreEvent,
 } from '@fight-the-landlord/protocol';
@@ -9,7 +10,7 @@ import { huHistoryOf, lastHuOf, settleMahjong, variantOf } from '@fight-the-land
 
 export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelope {
   const variant = variantOf(session);
-  const handTypes: 27 | 34 = variant === 'tdh' || variant === 'sx' ? 34 : 27;
+  const handTypes: 27 | 34 = variant === 'tdh' || variant === 'sx' || isHongzhongVariant(variant) ? 34 : 27;
   let deltas = [0, 0, 0, 0];
   let burn: MahjongRecordEnvelope['resultSummary']['burn'] = [];
   let rakeTotal = 0;

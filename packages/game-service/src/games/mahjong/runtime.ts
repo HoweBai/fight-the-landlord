@@ -1,6 +1,7 @@
 /** 四川麻将 runtime（game-service 适配层；规则全在 shared/mahjong）。 */
 import {
   assertMahjongRulesVariant,
+  isHongzhongVariant,
   GAME_META,
   type GameType,
   type GameView,
@@ -59,9 +60,10 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
       throw new Error(`mahjong requires playerCount 4, got ${String(input.playerCount)}`);
     }
     const rules = parseMahjongRulesSnapshot(input.rules);
-    if (input.variant === 'sx' || rules.preset === 'shanxi') {
-      assertMahjongRulesVariant(input.variant ?? 'xzdd', rules);
-    }
+    const variant = input.variant ?? 'xzdd';
+    assertMahjongRulesVariant(variant, rules);
+    // S1 硬闸：红中玩法引擎尚未实现（S2 移除）。
+    if (isHongzhongVariant(variant)) throw new Error('红中玩法暂未开放');
     const ordered = [...input.players].sort((a, b) => a.seat - b.seat);
     const session = createMahjongSession({
       roomCode: input.roomCode,

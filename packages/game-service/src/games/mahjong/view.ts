@@ -1,6 +1,7 @@
 /** 麻将视图投影（只给自己的手牌；牌墙/他人手牌/RNG 永不出站）。 */
 import {
   countTiles,
+  isXlchFlow,
   sortTiles,
   sxRulesOf,
   tdhRulesOf,
@@ -55,7 +56,7 @@ function pendingSeats(session: MahjongSession): number[] {
 function tingSeatsOf(session: MahjongSession): number[] {
   const out: number[] = [];
   const variant = variantOf(session);
-  const xlch = variant === 'xlch';
+  const xlch = isXlchFlow(variant);
   for (const p of session.players) {
     if (!p || p.isOut) continue;
     // 血流已胡者手牌冻结，不再显示听牌（spec §4.4/D15）。
@@ -214,15 +215,15 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
   if (session.state === 'play' && session.currentPlayer === seat) {
     // 血流已胡者只能摸一打一：可自摸胡，但不能再暗杠（仍可弯杠，见下方 peng 分支）。
     // 服务端在 actions 层同样拒绝，这里过滤是为了不给死按钮（T6 报告 concern #1）。
-    const huedXlch = variantOf(session) === 'xlch' && isHued(player);
+    const huedXlch = isXlchFlow(variantOf(session)) && isHued(player);
     const last = session.lastDraw?.tile;
     if (last) {
       const hu = checkHu(session, seat, last, true);
       if (hu.ok) out.push({ claim: 'hu', tile: last, fan: hu.score!.fan });
     }
     if (!huedXlch) {
-      const counts = countTiles(player.hand);
-      for (let type = 0; type < counts.length; type += 1) {
+      const counts = countTiles(player.hand, 34);
+      for (let type = 0; type < 27; type += 1) {
         if (counts[type] === 4) {
           const tile = tileFromType(type);
           // 缺门牌不能杠（与 canPeng/canMeldedGang 同一条规则）。
@@ -264,14 +265,14 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
       ? hued
         ? undefined
         : tingResult(player.hand, player.melds, null, session.rules)
-      : player.lackSuit === null || (variant === 'xlch' && hued)
+      : player.lackSuit === null || (isXlchFlow(variant) && hued)
         ? undefined
         : tingResult(player.hand, player.melds, player.lackSuit, session.rules);
   // 血流可多次胡：全量历史（by-seat 分块，不保证全局时序）；旧会话回落 hu 单条。
   const huInfos = session.players.flatMap((p) => huHistoryOf(p));
   // xlch：胡后不退场 ⇒ 已胡即亮；xzdd 保持「退场 + 已胡」（现状）。
   const revealedHands = session.players
-    .filter((p) => (variant === 'xlch' ? isHued(p) : p.isOut && isHued(p)))
+    .filter((p) => (isXlchFlow(variant) ? isHued(p) : p.isOut && isHued(p)))
     .map((p) => ({ seat: p.seat, tiles: sortTiles([...p.hand]), huTile: lastHuOf(p)!.tile }));
   // D21 信息边界：刚摸到的牌只进本人视图（play 阶段当前行动者）。
   const lastDrawTile =

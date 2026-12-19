@@ -496,6 +496,34 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     );
     expect(badVariant.ok).toBe(false);
     if (badVariant.ok) throw new Error('unreachable: 上一行已断言 ok=false');
-    expect(badVariant.message).toContain('xzdd/xlch/tdh/sx');
+    expect(badVariant.message).toContain('xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx');
+  });
+
+  it('红中变体 xzdd_hz/xlch_hz：34 位手牌接受；27 位拒收', async () => {
+    const HAND34 = '0'.repeat(34);
+    for (const [idx, variant] of (['xzdd_hz', 'xlch_hz'] as const).entries()) {
+      const base = mkMahjongReq();
+      const okReq = mkMahjongReq({
+        gameVersion: 40 + idx * 2,
+        variant,
+        result: { ...(base.result as MahjongSettlementResult), variant },
+        seats: base.seats.map((s) => ({ ...s, hand: HAND34, ...(s.finalHand ? { finalHand: HAND34 } : {}) })),
+      });
+      const ok = await makeController(db).write(okReq);
+      expect(ok, variant).toEqual({ ok: true, data: { written: true } });
+      expect(db.records.at(-1)!.params[5]).toBe(variant);
+
+      const bad = await makeController(db).write(
+        mkMahjongReq({
+          gameVersion: 41 + idx * 2,
+          variant,
+          result: { ...(base.result as MahjongSettlementResult), variant },
+        }),
+      );
+      expect(bad.ok, variant).toBe(false);
+      if (bad.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+      expect(bad.code).toBe(ErrCode.BAD_PARAM);
+      expect(bad.message).toMatch(/34/);
+    }
   });
 });

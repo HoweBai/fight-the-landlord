@@ -5,6 +5,7 @@
  * 本文件只负责规则上的零和事件与 flower-pig burn 标记。
  */
 import {
+  isXlchFlow,
   tileType,
   type MahjongSettlementResult,
   type MahjongScoreEvent,
@@ -81,9 +82,9 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
   // 荒庄结算闸（D10 / §4.3.4）：xzdd 只在 `wallEmpty`；xlch 在两种墙空结局都跑。
   const drawSettlement =
     session.endReason === 'wallEmpty' ||
-    (variant === 'xlch' && session.endReason === 'wallEmptyWithHu');
+    (isXlchFlow(variant) && session.endReason === 'wallEmptyWithHu');
   // 参与集合：xlch = 未胡者（胡后不退场）；xzdd = 未退场者（旧 activeSeats 口径）。
-  const eligible = variant === 'xlch' ? notHuedSeats(session) : activeSeats(session);
+  const eligible = isXlchFlow(variant) ? notHuedSeats(session) : activeSeats(session);
   const eligibleSet = new Set(eligible);
 
   if (drawSettlement) {

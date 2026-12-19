@@ -39,6 +39,9 @@ export const MAHJONG_HAND_SIZE = 14;
 export const MAHJONG_WALL_SIZE = 108;
 /** 推倒胡 136 张牌墙（发牌前）。 */
 export const MAHJONG_TDH_WALL_SIZE = 136;
+/** 红中牌实体的牌面与张数（红中变体牌堆 108 + 4 = 112）。 */
+export const MAHJONG_RED_DRAGON_TILE = Object.freeze({ s: 4 as const, r: 1 }) as { readonly s: 4; readonly r: 1 };
+export const MAHJONG_RED_DRAGON_COUNT = 4;
 
 export function isTile(value: unknown): value is Tile {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;

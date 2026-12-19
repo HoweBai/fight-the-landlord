@@ -5,6 +5,9 @@
  */
 export {
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_CHENGDU_HZ_RULES,
+  DEFAULT_CHENGDU_HZ_RULES_INPUT,
+  DEFAULT_HZ_RULES,
   DEFAULT_SBR_RULES,
   DEFAULT_TUIDAOHU_RULES,
   DEFAULT_TUIDAOHU_RULES_INPUT,
@@ -21,6 +24,7 @@ export {
   toSxRulesInput,
   sxRulesOf,
   assertMahjongRulesVariant,
+  parseHzRules,
   MAHJONG_TDH_FAN_KEYS,
   MAHJONG_TDH_MULTIPLIER_KEYS,
   MAHJONG_SX_FAN_KEYS,
@@ -43,6 +47,8 @@ export type {
   MahjongPreset,
   MahjongRefundOnDraw,
   MahjongRulesConfig,
+  HzRulesConfig,
+  HzGoldenWaitMode,
   MahjongRulesPublic,
   MahjongScoringPolicy,
   MahjongSelfDrawMode,

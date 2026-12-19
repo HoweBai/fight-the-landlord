@@ -6,6 +6,7 @@
  */
 import {
   MAHJONG_SUIT_NAMES,
+  isXlchFlow,
   ProtocolError,
   tileType,
   type MahjongAction,
@@ -111,14 +112,14 @@ function finish(
  * 所有 `finish` 调用点用它决定 `wallEmpty` vs `wallEmptyWithHu`。
  */
 function hasWinners(s: MahjongSession): boolean {
-  return variantOf(s) === 'xlch'
+  return isXlchFlow(variantOf(s))
     ? s.players.some((p) => isHued(p))
     : s.players.some((p) => p.isOut);
 }
 
 function checkFinished(s: MahjongSession): boolean {
   // 血流成河只有墙空结束（已胡者不退场，不存在三家胡）。
-  if (variantOf(s) === 'xlch') {
+  if (isXlchFlow(variantOf(s))) {
     if (s.wall.length === 0) {
       finish(s, hasWinners(s) ? 'wallEmptyWithHu' : 'wallEmpty');
       return true;
@@ -264,7 +265,7 @@ function markHu(
   firstWinner: boolean,
 ): void {
   const player = s.players[seat]!;
-  if (variantOf(s) === 'xlch') {
+  if (isXlchFlow(variantOf(s))) {
     if (fromSeat === null) {
       // 自摸：移出刚摸到的牌。
       player.hand = removeTile(player.hand, tile);
@@ -536,7 +537,7 @@ export function applyMahjongAction(
       if (s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       // 血流已胡者摸一打一：只能打刚摸的牌（D9/§4.3.3）。缺门守卫保留在下方——
       // 已胡者摸到自己的缺门牌时，刚摸的牌正是缺门牌，两条规则一致放行同一张。
-      if (variantOf(s) === 'xlch' && isHued(player)) {
+      if (isXlchFlow(variantOf(s)) && isHued(player)) {
         const drawn = s.lastDraw?.seat === seat ? s.lastDraw.tile : null;
         if (!drawn || drawn.s !== action.tile.s || drawn.r !== action.tile.r) {
           throw new ProtocolError('血流成河已胡后只能打出刚摸的牌');
@@ -582,7 +583,7 @@ export function applyMahjongAction(
     case 'concealedGang': {
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       // 血流已胡者不能暗杠（可弯杠，见 addedGang；D9/§4.3.3）。
-      if (variantOf(s) === 'xlch' && isHued(player)) {
+      if (isXlchFlow(variantOf(s)) && isHued(player)) {
         throw new ProtocolError('血流成河已胡后不能暗杠');
       }
       if (s.wall.length === 0) throw new ProtocolError('牌墙已空，不能杠');
@@ -743,7 +744,7 @@ export function autoAction(session: MahjongSession, seat: number): MahjongAction
     const tile = session.lastDraw?.tile;
     if (tile && checkHu(session, seat, tile, true).ok) return { type: 'selfDrawHu' };
     // 血流已胡者摸一打一（D20）：只能打刚摸的牌，不得走 sorted[0]（会打出非法牌软锁）。
-    if (variantOf(session) === 'xlch' && isHued(player)) {
+    if (isXlchFlow(variantOf(session)) && isHued(player)) {
       if (tile && session.lastDraw?.seat === seat) {
         return { type: 'discard', tile };
       }

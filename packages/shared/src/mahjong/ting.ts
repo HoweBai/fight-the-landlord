@@ -13,6 +13,7 @@ import { huDecompositions } from './hu';
 import { scoreBestHand } from './scoring';
 import { tdhTingResult, tdhTingTiles } from './tdh/score';
 import { sxTingResult, sxTingTiles } from './sx/score';
+import { hzRulesOf } from './wildcard';
 
 export interface TingResult {
   tiles: Tile[];
@@ -28,6 +29,7 @@ export function tingTiles(
 ): Tile[] {
   if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh);
   if (rules.sx) return sxTingTiles(hand, melds, rules.sx);
+  if (rules.preset === 'chengdu_hz' || hzRulesOf(rules)) return []; // S1：癞子胡牌尚未实现
   if (lackSuit === null) return [];
   const counts = countTiles(hand);
   const out: Tile[] = [];
@@ -58,6 +60,7 @@ export function tingResult(
 ): TingResult {
   if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
   if (rules.sx) return sxTingResult(hand, melds, rules.sx);
+  if (rules.preset === 'chengdu_hz' || hzRulesOf(rules)) return { tiles: [], maxFan: 0 };
   if (lackSuit === null) return { tiles: [], maxFan: 0 };
   const tiles = tingTiles(hand, melds, lackSuit, rules);
   let maxFan = 0;

@@ -1,0 +1,88 @@
+/**
+ * 红中麻将牌规则唯一真源（S1：牌堆/红中拆分类 helpers；癞子分解在 S2）。
+ *
+ * 只有 `preset === 'chengdu_hz'` 且带 `hz` 配置的规则启用红中规则；普通四川/tdh/sx 返回空/null。
+ */
+import {
+  MAHJONG_RED_DRAGON_COUNT,
+  MAHJONG_RED_DRAGON_TILE,
+  MAHJONG_SICHUAN_TILE_TYPES,
+  type HzRulesConfig,
+  type MahjongRulesConfig,
+  type MahjongSuit,
+  type Tile,
+} from '@fight-the-landlord/protocol';
+
+export const RED_DRAGON_TILE: Readonly<Tile> = Object.freeze({
+  s: MAHJONG_RED_DRAGON_TILE.s,
+  r: MAHJONG_RED_DRAGON_TILE.r,
+}) as Readonly<Tile>;
+
+/** 红中规则对象；仅 chengdu_hz 预设返回，否则 null。 */
+export function hzRulesOf(rules: MahjongRulesConfig): HzRulesConfig | null {
+  return rules.preset === 'chengdu_hz' && rules.hz ? rules.hz : null;
+}
+
+/** 本局癞子牌；仅红中变体返回 `{s:4,r:1}`。 */
+export function wildcardTileOf(rules: MahjongRulesConfig): Tile | null {
+  return hzRulesOf(rules) ? { s: 4, r: 1 } : null;
+}
+
+export function isWildcardTile(tile: Tile, rules: MahjongRulesConfig): boolean {
+  const w = wildcardTileOf(rules);
+  return w !== null && tile.s === w.s && tile.r === w.r;
+}
+
+/** 拆分天然牌与红中张数（无红中规则时全部视为天然）。 */
+export function splitWildcards(
+  tiles: readonly Tile[],
+  rules: MahjongRulesConfig,
+): { natural: Tile[]; wildcardCount: number } {
+  const wildcard = wildcardTileOf(rules);
+  if (wildcard === null) return { natural: [...tiles], wildcardCount: 0 };
+  const natural: Tile[] = [];
+  let wildcardCount = 0;
+  for (const tile of tiles) {
+    if (tile.s === wildcard.s && tile.r === wildcard.r) wildcardCount += 1;
+    else natural.push(tile);
+  }
+  return { natural, wildcardCount };
+}
+
+/** 癞子可代位的牌型 id 集合：默认排除缺门（18 型）；substituteLackSuit=true 时 27 型。 */
+export function allowedSubstituteTypes(
+  lackSuit: MahjongSuit,
+  rules: MahjongRulesConfig,
+): number[] {
+  const hz = hzRulesOf(rules);
+  if (!hz) return [];
+  const out: number[] = [];
+  for (let type = 0; type < MAHJONG_SICHUAN_TILE_TYPES; type += 1) {
+    if (!hz.wildcard.substituteLackSuit && Math.floor(type / 9) === lackSuit) continue;
+    out.push(type);
+  }
+  return out;
+}
+
+/** 按规则生成完整牌堆：普通四川 108；红中变体 108 + 4 红中。 */
+export function deckTilesForRules(rules?: MahjongRulesConfig | null): Tile[] {
+  const out: Tile[] = [];
+  for (let s = 0 as 0 | 1 | 2; s <= 2; s = (s + 1) as 0 | 1 | 2) {
+    for (let r = 1; r <= 9; r += 1) {
+      for (let copy = 0; copy < 4; copy += 1) out.push({ s, r });
+    }
+  }
+  if (rules && hzRulesOf(rules)) {
+    for (let i = 0; i < MAHJONG_RED_DRAGON_COUNT; i += 1) {
+      out.push({ s: MAHJONG_RED_DRAGON_TILE.s, r: MAHJONG_RED_DRAGON_TILE.r });
+    }
+  }
+  return out;
+}
+
+/** 发牌前牌堆张数：普通四川 108；红中变体 112；tdh/sx 136。 */
+export function wallSizeForRules(rules: MahjongRulesConfig): number {
+  if (hzRulesOf(rules)) return 108 + MAHJONG_RED_DRAGON_COUNT;
+  if (rules.preset === 'tuidaohu' || rules.preset === 'shanxi') return 136;
+  return 108;
+}

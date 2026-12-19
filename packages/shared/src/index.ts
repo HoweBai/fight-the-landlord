@@ -61,6 +61,7 @@ export * from './mahjong/exchange';
 export * from './mahjong/lack';
 export * from './mahjong/meld';
 export * from './mahjong/rules';
+export * from './mahjong/wildcard';
 export * from './mahjong/hu';
 export * from './mahjong/features';
 export * from './mahjong/scoring';

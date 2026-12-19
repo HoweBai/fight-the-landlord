@@ -1,5 +1,6 @@
 /** 响应窗口候选/胡牌合法性（服务端唯一裁决）。 */
 import {
+  isXlchFlow,
   tileType,
   type MahjongMeldView,
   type Tile,
@@ -108,7 +109,7 @@ export function checkHu(
  * 弯杠（addedGang）仍允许，在 actions 层单独判定。xzdd 的已胡者本就 `isOut`。
  */
 function huedInXlch(session: MahjongSession, player: MahjongPlayer): boolean {
-  return variantOf(session) === 'xlch' && isHued(player);
+  return isXlchFlow(variantOf(session)) && isHued(player);
 }
 
 export function canPeng(session: MahjongSession, seat: number, tile: Tile): boolean {

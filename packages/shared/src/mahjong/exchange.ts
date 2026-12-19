@@ -5,7 +5,7 @@ export type ExchangeDirection = 'clockwise' | 'counterclockwise' | 'opposite';
 
 export function suitCounts(hand: readonly Tile[]): number[] {
   const counts = [0, 0, 0];
-  for (const t of hand) counts[t.s] += 1;
+  for (const t of hand) if (t.s === 0 || t.s === 1 || t.s === 2) counts[t.s] += 1;
   return counts;
 }
 
@@ -78,7 +78,7 @@ export function autoExchangePick(hand: readonly Tile[]): Tile[] {
   );
   const suit = candidates[0];
   if (suit === undefined) {
-    // 13 张牌必有一门 ≥5，理论不可达；防御性抛错。
+    // 13 张含最多 4 张红中 ⇒ 至少 9 张数牌 ⇒ 必有一门 ≥3；防御性抛错。
     throw new ProtocolError('手牌不足 3 张同花色，无法自动换三张');
   }
   const ofSuit = hand
