@@ -1141,6 +1141,11 @@ input[type="datetime-local"]:focus {
 .mj-note { color: var(--dim); }
 .mj-field-err { color: var(--err); }
 .mj-field-err:empty { display: none; }
+.mj-dep-hint { grid-column: 2; margin: 0; font-size: 11px; color: var(--warn); }
+.mj-dep-hint:empty { display: none; }
+.mj-field.mj-dep-blocked .switch { opacity: 0.5; }
+.mj-field.mj-dep-invalid .mj-dep-hint { color: var(--err); }
+.mj-field.mj-dep-invalid .switch-track { border-color: var(--err); }
 .mj-fan-group summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .mj-fan-row { display: flex; align-items: center; gap: 10px; padding: 3px 0 3px 12px; flex-wrap: wrap; }
 .mj-fan-name { width: 120px; font-size: 13px; }

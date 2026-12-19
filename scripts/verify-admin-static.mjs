@@ -1374,16 +1374,45 @@ ok(app.includes('按预设重置全部规则'), '预设重置按钮文案');
 ok(app.includes('移除这些未知字段并保存'), '未知字段自救按钮文案');
 ok(app.includes('按服务端默认补齐'), '缺字段补齐按钮文案');
 
-/* 红中麻将 S1 规则 JSON 编辑器 */
+/* 红中麻将规则分组表单（2026-12-20 方案 A） */
+const hzRulesFormBlock = balancedBlock(app, 'const HZ_RULES_FORM', '{', '}');
+ok(hzRulesFormBlock.length > 500, `红中规则描述表可提取且非空（实测 ${hzRulesFormBlock.length} 字符）`);
+for (const title of ['红中相关', '癞子相关', '番型相关', '其余规则']) {
+  ok(hzRulesFormBlock.includes(`title: '${title}'`), `红中规则表单分组：${title}`);
+}
+ok(hzRulesFormBlock.includes('requires:'), '红中规则描述表含依赖声明 requires');
+ok(hzRulesFormBlock.includes('topNotes:'), '红中规则描述表含顶层字段补充说明 topNotes');
+ok(
+  hzRulesFormBlock.includes('goldenWaitMode') &&
+    hzRulesFormBlock.includes('tingIncludesRedDragon'),
+  '红中规则描述表块完整（含末尾字段 goldenWaitMode/tingIncludesRedDragon）',
+);
+ok(app.includes('function buildHzRulesEditor(body, ctx, key)'), '红中规则分组表单渲染器存在');
+ok(!app.includes('function buildHzRulesJsonEditor'), '红中规则 JSON 原值编辑器已移除');
 const hzBuildStructCardBlock = functionBody(app, 'function buildStructCard');
-ok(app.includes('function buildHzRulesJsonEditor(body, ctx)'), '红中麻将规则 JSON 编辑器存在');
 ok(
   hzBuildStructCardBlock.includes("key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules'") &&
-    hzBuildStructCardBlock.includes('buildHzRulesJsonEditor(body, ctx, key)'),
-  'buildStructCard 识别红中规则键并走 JSON 原值编辑器',
+    hzBuildStructCardBlock.includes('buildHzRulesEditor(body, ctx, key)'),
+  'buildStructCard 识别红中规则键并走分组表单渲染器（key 参数）',
 );
 ok(hzBuildStructCardBlock.includes("key === 'game.levels.mahjong.xzdd_hz'"), 'buildStructCard levels 分支含红中血战档位');
 ok(hzBuildStructCardBlock.includes("key === 'game.levels.mahjong.xlch_hz'"), 'buildStructCard levels 分支含红中血流档位');
+for (const key of ['game.mahjong.xzdd_hz.rules', 'game.mahjong.xlch_hz.rules']) {
+  const escaped = key.replace(/\./g, '\\.');
+  const entry = app.match(new RegExp(`'${escaped}': \\[[\\s\\S]*?\\n  \\],`));
+  ok(
+    entry !== null && entry[0].includes('分组表单') && !entry[0].includes('JSON 原值'),
+    `${key} CONFIG_NOTES 提示分组表单编辑（非 JSON 原值）`,
+  );
+}
+ok(app.includes("const HZ_PRESET_LABEL = '成都红中麻将'"), '红中预设标签常量存在');
+const mahjongPresetLabelsBlock = balancedBlock(app, 'const MAHJONG_PRESET_LABELS', '{', '}');
+ok(
+  mahjongPresetLabelsBlock.includes('chengdu:') &&
+    mahjongPresetLabelsBlock.includes('sbr:') &&
+    !mahjongPresetLabelsBlock.includes('chengdu_hz'),
+  'MAHJONG_PRESET_LABELS 仍仅 chengdu/sbr（四川重置下拉不被红中预设污染）',
+);
 
 /* ── 13. 推倒胡规则表单（2026-12-17 方案 A）────────────────────── */
 const tdhFormBlock = balancedBlock(app, 'const TDH_RULES_FORM', '{', '}');

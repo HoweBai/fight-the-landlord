@@ -1020,9 +1020,9 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xzdd_hz.rules': [
     ['作用', '红中血战到底规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
-    ['取值', 'JSON 原值编辑（完整默认对象）；服务端 parseMahjongRules 严格校验，未知键/类型错/互斥冲突拒绝。'],
-    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。'],
-    ['注意', '保存必须保留 preset=chengdu_hz 与 hz 对象；S1 阶段变体不可开启。'],
+    ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
+    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S1 阶段红中/癞子引擎行为仍以暗上线与 S1 硬闸为准。'],
+    ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
   ],
   'game.levels.mahjong.xzdd_hz': [
     ['作用', '红中血战到底底分表（场次名/底分/台费比例）。'],
@@ -1086,9 +1086,9 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xlch_hz.rules': [
     ['作用', '红中血流成河规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
-    ['取值', 'JSON 原值编辑（完整默认对象）；服务端 parseMahjongRules 严格校验，未知键/类型错/互斥冲突拒绝。'],
-    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。'],
-    ['注意', '保存必须保留 preset=chengdu_hz 与 hz 对象；S1 阶段变体不可开启。'],
+    ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
+    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S1 阶段红中/癞子引擎行为仍以暗上线与 S1 硬闸为准。'],
+    ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
   ],
   'game.levels.mahjong.xlch_hz': [
     ['作用', '红中血流成河底分表（场次名/底分/台费比例）。'],
@@ -4524,47 +4524,562 @@ function buildSxRulesJsonEditor(body, ctx, _key) {
 }
 
 /**
- * 红中麻将规则 JSON 原值编辑器（S1）：保留完整对象（含 preset=chengdu_hz 与 hz 四组规则），
- * 缺省/保存均不得改写 preset；服务端 parseMahjongRules 做严格 schema 校验。
+ * 红中麻将规则分组表单编辑器（2026-12-20，方案 A）。
+ * 四组 hz 字段（HZ_RULES_FORM）+ 复用四川顶层 8 组（MAHJONG_RULES_FORM）；
+ * 固定 preset='chengdu_hz'；保留 rulesVersion/hz/未知字段；依赖提示/禁用 + 前端预校验；
+ * 服务端 parseHzRules 严格校验兜底。参数名固定 key（不触碰四川静态闸的 rulesKey 计数）。
  */
-function buildHzRulesJsonEditor(body, ctx) {
-  const format = (value) =>
-    JSON.stringify(
-      value && typeof value === 'object' && !Array.isArray(value)
-        ? value
-        : { preset: 'chengdu_hz' },
-      null,
-      2,
+function buildHzRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = HZ_RULES_FORM.defaults;
+  const HZ_GROUP_NAMES = ['hongzhong', 'wildcard', 'fan', 'other'];
+  const hzFields = HZ_RULES_FORM.groups.flatMap((g) => g.fields ?? []);
+  const topGroups = MAHJONG_RULES_FORM.groups;
+  const topFields = topGroups.flatMap((g) => g.fields ?? []);
+  const allFields = [...hzFields, ...topFields];
+  const tableNames = Object.keys(MAHJONG_RULES_FORM.tables);
+  const hzGroupAllowed = {
+    hongzhong: new Set(),
+    wildcard: new Set(),
+    fan: new Set(),
+    other: new Set(),
+  };
+  for (const field of hzFields) {
+    const segs = field.path.split('.');
+    if (segs[0] === 'hz' && hzGroupAllowed[segs[1]]) hzGroupAllowed[segs[1]].add(segs[2]);
+  }
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) &&
+    snap.rulesVersion >= 1 &&
+    snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  const sbrGoldKey = key.replace(/\.rules$/, '.sbrGoldEnabled');
+  const idPrefix = `mj-${key.replace(/[^a-zA-Z0-9_]+/g, '-')}-`;
+  const controlId = (path) => idPrefix + path.replace(/\./g, '-');
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur) || !Object.hasOwn(cur, seg)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const hzSnap = isPlainObj(snap.hz) ? snap.hz : null;
+  const hzBadShape =
+    (snap.hz !== undefined && !isPlainObj(snap.hz)) ||
+    HZ_GROUP_NAMES.some(
+      (g) => hzSnap && hzSnap[g] !== undefined && !isPlainObj(hzSnap[g]),
     );
-  const box = document.createElement('textarea');
-  box.className = 'json-box';
-  box.rows = 18;
-  box.spellcheck = false;
-  box.value = format(ctx.snap);
-  box.addEventListener('input', () => {
+
+  const knownTopScalars = new Set(topFields.map((f) => f.path));
+  const unknownTop = [];
+  for (const k of Object.keys(snap)) {
+    if (k === 'preset' || k === 'rulesVersion' || k === 'hz') continue;
+    if (knownTopScalars.has(k) || tableNames.includes(k)) continue;
+    unknownTop.push(k);
+  }
+  const unknownFan = {};
+  for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
+    const src = isPlainObj(snap[table]) ? snap[table] : {};
+    const extra = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!meta.keys.includes(k)) extra[k] = v;
+    }
+    unknownFan[table] = extra;
+  }
+  const unknownHzTop = [];
+  const unknownHzGroup = { hongzhong: {}, wildcard: {}, fan: {}, other: {} };
+  if (hzSnap) {
+    for (const [k, v] of Object.entries(hzSnap)) {
+      if (!HZ_GROUP_NAMES.includes(k)) {
+        unknownHzTop.push(k);
+        continue;
+      }
+      if (!isPlainObj(v)) continue;
+      for (const [gk, gv] of Object.entries(v)) {
+        if (!hzGroupAllowed[k].has(gk)) unknownHzGroup[k][gk] = gv;
+      }
+    }
+  }
+  const unknownFanNames = Object.entries(unknownFan).flatMap(([t, m]) =>
+    Object.keys(m).map((k) => `${t}.${k}`),
+  );
+  const unknownHzNames = [
+    ...unknownHzTop.map((k) => `hz.${k}`),
+    ...HZ_GROUP_NAMES.flatMap((g) => Object.keys(unknownHzGroup[g]).map((k) => `hz.${g}.${k}`)),
+  ];
+  const unknownNames = [...unknownTop, ...unknownFanNames, ...unknownHzNames];
+  const missingFields = allFields.filter((f) => getPath(snap, f.path) === undefined);
+
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const tableRefs = new Map();
+  const warnings = el('div', 'mj-warnings');
+
+  function onChange() {
+    for (const ref of fieldRefs.values()) {
+      if ((ref.field.requires ?? []).length > 0) ref.errEl.textContent = '';
+    }
     ctx.dirty();
     ctx.state('', '');
-  });
-  body.append(box);
-  ctx.bind(
-    () => {
-      const raw = box.value.trim();
-      if (!raw) throw new Error('规则 JSON 不能为空');
-      let parsed;
+    refreshDeps();
+    refreshWarnings();
+  }
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const id = controlId(field.path);
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = id;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    const ref = { input: null, read: null, errEl, row, field, depHint: null };
+
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = id;
+      input.checked = typeof raw === 'boolean' ? raw : dv === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      ref.input = input;
+      ref.read = () => input.checked;
+      input.addEventListener('change', () => {
+        if (input.disabled) {
+          input.checked = false;
+          return;
+        }
+        errEl.textContent = '';
+        onChange();
+      });
+    } else if (field.type === 'enum') {
+      const input = document.createElement('select');
+      input.className = 'mj-select';
+      input.id = id;
+      for (const [value, text] of field.options ?? []) {
+        const opt = document.createElement('option');
+        opt.value = String(value);
+        opt.textContent = text;
+        input.append(opt);
+      }
+      let init = dv;
+      if (field.valueType === 'number') {
+        if (typeof raw === 'number' && (field.options ?? []).some(([v]) => v === raw)) init = raw;
+      } else if (
+        typeof raw === 'string' &&
+        (field.options ?? []).some(([v]) => v === raw)
+      ) {
+        init = raw;
+      }
+      input.value = String(init);
+      row.append(input);
+      ref.input = input;
+      ref.read = () => (field.valueType === 'number' ? Number(input.value) : input.value);
+      input.addEventListener('change', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = id;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (
+        typeof raw === 'number' &&
+        Number.isInteger(raw) &&
+        raw >= field.min &&
+        raw <= field.max
+      ) {
+        init = raw;
+      }
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      ref.input = input;
+      ref.read = () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      };
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+    }
+
+    if (!field.path.startsWith('hz.')) {
+      const parts = [];
+      if (field.note) parts.push(field.note);
+      if (HZ_RULES_FORM.topNotes[field.path]) parts.push(HZ_RULES_FORM.topNotes[field.path]);
+      const dv = getPath(DEFAULTS, field.path);
+      if (dv !== undefined) parts.push(`默认：${JSON.stringify(dv)}`);
+      row.append(el('p', 'mj-note', parts.join(' ')));
+    } else if (field.note) {
+      row.append(el('p', 'mj-note', field.note));
+    }
+    if (field.path === 'huazhuMode') {
+      row.append(
+        el(
+          'p',
+          'mj-note',
+          `金币场启用「销毁 48× 底（burn48）」还需 ${sbrGoldKey}=开。`,
+        ),
+      );
+    }
+    if ((field.requires ?? []).length > 0) {
+      const depHint = el('p', 'mj-dep-hint');
+      ref.depHint = depHint;
+      row.append(depHint);
+    }
+    row.append(errEl);
+    fieldRefs.set(field.path, ref);
+    return row;
+  }
+
+  function buildFieldGroup(group) {
+    const sec = el('section', 'mj-group');
+    sec.dataset.group = group.id;
+    sec.append(el('h4', 'mj-group-title', group.title));
+    if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+    for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+    return sec;
+  }
+
+  function buildFanGroup(group) {
+    const meta = MAHJONG_RULES_FORM.tables[group.table];
+    const src = isPlainObj(snap[group.table]) ? snap[group.table] : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    const rows = new Map();
+    for (const fanKey of meta.keys) {
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = `${group.table}.${fanKey}`;
+      const labelText = MAHJONG_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = controlId(`${group.table}.${fanKey}`);
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = Object.hasOwn(src, fanKey) ? src[fanKey] : undefined;
+      const hadValue = typeof raw === 'number' && Number.isFinite(raw);
+      if (hadValue) input.value = String(raw);
+      else input.placeholder = '未设置';
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+      row.append(input, errEl);
+      const note = MAHJONG_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.dataset.noteFor = `${group.table}.${fanKey}`;
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        if (note.example) noteEl.append(el('p', 'mj-fan-example', `例：${note.example}`));
+        if (note.playerCaveat) noteEl.append(el('p', 'mj-fan-caveat', `⚠ ${note.playerCaveat}`));
+        if (note.adminOnly) noteEl.append(el('p', 'mj-fan-admin', `内部：${note.adminOnly}`));
+        if (note.wired === false) noteEl.append(el('span', 'mj-fan-wired', '当前版本未接入'));
+        row.append(noteEl);
+      }
+      rows.set(fanKey, { input, errEl, hadValue, label: labelText, meta });
+      details.append(row);
+    }
+    tableRefs.set(group.table, rows);
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', `当前预设：${HZ_PRESET_LABEL}`),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按预设重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          `按「${HZ_PRESET_LABEL}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n保存固定 preset='chengdu_hz'；金币场 burn48 还需 ${sbrGoldKey}=开。`,
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'chengdu_hz', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el(
+        'p',
+        'mj-group-note',
+        '保存固定 preset=chengdu_hz，只写入表单字段并原样保留未知字段；要整口径重置请用左侧按钮。',
+      ),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        let value;
+        try {
+          value = readValue();
+        } catch (err) {
+          removeUnknown = false;
+          ctx.state(err.message, 'err');
+          return;
+        }
+        drop.disabled = true;
+        const res = await putConfigKey(key, value);
+        drop.disabled = false;
+        if (res.ok) await loadAll();
+        else removeUnknown = false;
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (hzBadShape) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(el('span', '', '快照 hz 形状非法或缺少分组，保存将替换为完整 hz 对象。'));
+      box.append(b);
+    }
+    if (snap.preset !== 'chengdu_hz') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 chengdu_hz；保存将写为 preset='chengdu_hz'。`,
+        ),
+      );
+      box.append(b);
+    }
+    if (missingFields.length > 0) {
+      const b = el('div', 'mj-banner');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照较旧：缺少 ${missingFields.length} 个规则字段（保存时按默认补齐）。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function labelOfPath(path) {
+    const ref = fieldRefs.get(path);
+    if (ref) return ref.field.label;
+    const field = allFields.find((f) => f.path === path);
+    return field ? field.label : path;
+  }
+
+  function refreshDeps() {
+    for (const ref of fieldRefs.values()) {
+      const requires = ref.field.requires ?? [];
+      if (requires.length === 0) continue;
+      const missing = requires.filter((p) => {
+        const target = fieldRefs.get(p);
+        return !target || target.read() !== true;
+      });
+      const checked = ref.input.checked;
+      if (missing.length > 0) {
+        const names = missing.map((p) => `「${labelOfPath(p)}」`).join('、');
+        if (checked) {
+          ref.input.disabled = false;
+          ref.row.classList.remove('mj-dep-blocked');
+          ref.row.classList.add('mj-dep-invalid');
+          if (ref.depHint) {
+            ref.depHint.textContent = `当前组合非法：${names}未开启；保存会被拦截。`;
+          }
+        } else {
+          ref.input.disabled = true;
+          ref.row.classList.remove('mj-dep-invalid');
+          ref.row.classList.add('mj-dep-blocked');
+          if (ref.depHint) {
+            ref.depHint.textContent = `需同时开启：${names}（未开启前本项不可选）。`;
+          }
+        }
+      } else {
+        ref.input.disabled = false;
+        ref.row.classList.remove('mj-dep-blocked', 'mj-dep-invalid');
+        if (ref.depHint) ref.depHint.textContent = '';
+      }
+    }
+  }
+
+  function currentPolicy() {
+    const ref = fieldRefs.get('scoringPolicy');
+    return ref ? ref.read() : DEFAULTS.scoringPolicy;
+  }
+
+  function fanTableAllZero(table) {
+    const rows = tableRefs.get(table);
+    if (!rows) return true;
+    for (const ref of rows.values()) {
+      const raw = ref.input.value.trim();
+      if (raw !== '' && Number(raw) > 0) return false;
+    }
+    return true;
+  }
+
+  function refreshWarnings() {
+    warnings.textContent = '';
+    const list = [];
+    if (currentPolicy() === 'additive' && fanTableAllZero('additiveFanTable')) {
+      list.push(
+        '当前计分方式为加法番表，但加法番表全为 0 或未设置，只按底分结算；请填写加法番表或改用命名番表。',
+      );
+    }
+    if (currentPolicy() === 'named' && fanTableAllZero('fanTable')) {
+      list.push('命名番表为空：绝大多数牌只按平胡兜底 1 番，请先补齐番值。');
+    }
+    const minHu = fieldRefs.get('minFanToHu');
+    const cap = fieldRefs.get('fanCap');
+    if (minHu && cap) {
       try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        throw new Error(`JSON 解析失败：${err.message}`);
+        if (minHu.read() > cap.read()) list.push('起胡番高于封顶番数：永远无法胡牌。');
+      } catch {
+        /* 输入未填完时不提示（错误由保存拦截） */
       }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('规则必须是 JSON 对象');
+    }
+    for (const text of list) warnings.append(el('p', 'mj-warn', text));
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const k of unknownTop) out[k] = snap[k];
+    }
+    out.preset = 'chengdu_hz';
+    out.rulesVersion = rulesVersion;
+    const hzOut = {};
+    if (!removeUnknown) {
+      for (const k of unknownHzTop) hzOut[k] = snap.hz[k];
+    }
+    for (const g of HZ_GROUP_NAMES) {
+      hzOut[g] = {};
+      if (!removeUnknown) Object.assign(hzOut[g], unknownHzGroup[g]);
+    }
+    for (const [path, ref] of fieldRefs) {
+      const value = ref.read();
+      if (path.startsWith('hz.')) {
+        setPath(hzOut, path.slice(3), value);
+      } else {
+        out[path] = value;
       }
-      return parsed;
-    },
-    () => {
-      box.value = format(ctx.snap);
-    },
-  );
+    }
+    for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
+      const tableOut = removeUnknown ? {} : { ...unknownFan[table] };
+      const rows = tableRefs.get(table);
+      for (const [fanKey, ref] of rows ?? []) {
+        const raw = ref.input.value.trim();
+        if (raw === '') {
+          if (ref.hadValue) tableOut[fanKey] = 0;
+          continue;
+        }
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < meta.min || n > meta.max) {
+          throw fieldErr(ref.errEl, `「${ref.label}」须为 ${meta.min}–${meta.max} 的整数`);
+        }
+        tableOut[fanKey] = n;
+      }
+      out[table] = tableOut;
+    }
+    out.hz = hzOut;
+
+    const h = hzOut.hongzhong;
+    const w = hzOut.wildcard;
+    if (h.discardMeldable && !h.meldable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardMeldable').errEl,
+        '「红中可被碰/杠」需要先开启「天然红中可碰/杠」',
+      );
+    }
+    if (h.discardMeldable && !h.discardable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardMeldable').errEl,
+        '「红中可被碰/杠」需要先开启「红中可打出」',
+      );
+    }
+    if (h.discardHuable && !h.discardable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardHuable').errEl,
+        '「红中可点炮胡」需要先开启「红中可打出」',
+      );
+    }
+    if (h.discardHuable && !w.asWinningTile) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardHuable').errEl,
+        '「红中可点炮胡」需要先开启「红中可作胡牌张」',
+      );
+    }
+    return out;
+  }
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    tableRefs.clear();
+    const box = el('div', 'mj-groups');
+    for (const group of HZ_RULES_FORM.groups) box.append(buildFieldGroup(group));
+    for (const group of topGroups) {
+      box.append(group.table ? buildFanGroup(group) : buildFieldGroup(group));
+    }
+    body.append(buildPresetBar(), buildBanners(), box, warnings);
+    refreshDeps();
+    refreshWarnings();
+  }
+
+  ctx.bind(readValue, paint);
+  paint();
 }
 
 /**
@@ -4628,7 +5143,7 @@ function buildStructCard(key) {
   } else if (key === 'game.mahjong.sx.rules') {
     buildSxRulesJsonEditor(body, ctx, key);
   } else if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
-    buildHzRulesJsonEditor(body, ctx, key);
+    buildHzRulesEditor(body, ctx, key);
   }
 
   revertBtn.addEventListener('click', () => {
