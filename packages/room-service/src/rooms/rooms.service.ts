@@ -8,6 +8,7 @@ import {
   GAME_META,
   isGameType,
   isMahjongVariant,
+  isHongzhongVariant,
   mahjongVariantUnavailableMessage,
   parseMahjongRulesSnapshot,
   parseSxRoomOverrides,
@@ -256,6 +257,18 @@ export class RoomsService {
      */
     if (gameType !== 'mahjong' && dto.variant !== undefined) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
+    }
+    // S1 硬闸防御：红中变体在服务层直接造房也拒绝（生产外部入口已由 controller 拦截）。
+    if (
+      gameType === 'mahjong' &&
+      dto.variant !== undefined &&
+      isHongzhongVariant(dto.variant) &&
+      !this.configCache.mahjongVariantEnabled(dto.variant)
+    ) {
+      throw new DomainError(
+        ErrCode.GAME_UNAVAILABLE,
+        mahjongVariantUnavailableMessage(dto.variant),
+      );
     }
     if (dto.sxRules !== undefined) {
       if (

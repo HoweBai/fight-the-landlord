@@ -171,3 +171,17 @@ describe('mahjong doc-sync', () => {
     expect(MAHJONG_SX_RULE_SUMMARY).toContain('不能吃');
   });
 });
+
+
+describe('红中变体 S1 文档锚点', () => {
+  it('§8 写明六变体/170/chengdu_hz 与红中两节点', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('六变体');
+    expect(section).toContain('170');
+    expect(section).toContain('chengdu_hz');
+    expect(section).toContain('红中血战到底');
+    expect(section).toContain('红中血流成河');
+    expect(section).toContain('xzdd_hz_off');
+    expect(section).toContain('xlch_hz_off');
+  });
+});

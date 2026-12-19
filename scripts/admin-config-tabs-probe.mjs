@@ -61,6 +61,12 @@ const SNAPSHOT = {
   'game.mahjong.xlch.enabled': false,
   'game.mahjong.xlch.freeRoomEnabled': true,
   'game.mahjong.xlch.entryMultiplier': 10,
+  'game.mahjong.xzdd_hz.enabled': false,
+  'game.mahjong.xzdd_hz.freeRoomEnabled': false,
+  'game.mahjong.xzdd_hz.entryMultiplier': 10,
+  'game.mahjong.xlch_hz.enabled': false,
+  'game.mahjong.xlch_hz.freeRoomEnabled': false,
+  'game.mahjong.xlch_hz.entryMultiplier': 10,
   'ad.reliefAdpid': 'adunit-1',
 };
 
@@ -230,6 +236,17 @@ ok(
   $(window, 'nav-cfg-mahjong-xlch-btn')?.classList.contains('active'),
   '血流域叶高亮（cfgUI.domainId=mahjong-xlch）',
 );
+// S1 红中玩法两叶（2026-12-19）：可见、3 页签、开关键卡在位
+ok($(window, 'nav-cfg-mahjong-xzdd_hz-btn') !== null, '存在红中血战变体叶 #nav-cfg-mahjong-xzdd_hz-btn');
+ok($(window, 'nav-cfg-mahjong-xlch_hz-btn') !== null, '存在红中血流变体叶 #nav-cfg-mahjong-xlch_hz-btn');
+ok(clickIf(window, 'nav-cfg-mahjong-xzdd_hz-btn'), '点击红中血战变体叶');
+await sleep(40);
+ok(tabs().length === 3, `红中血战 3 个页签（实测 ${tabs().length}）`);
+ok(keyCard('game.mahjong.xzdd_hz.enabled') !== null, '红中血战变体开关键卡存在');
+ok(clickIf(window, 'nav-cfg-mahjong-xlch_hz-btn'), '点击红中血流变体叶');
+await sleep(40);
+ok(tabs().length === 3, `红中血流 3 个页签（实测 ${tabs().length}）`);
+ok(keyCard('game.mahjong.xlch_hz.enabled') !== null, '红中血流变体开关键卡存在');
 // 左树组标题行显示组头总闸状态（组头键不占叶）。
 ok($(window, 'nav-group-mahjong')?.hidden === false, '组标题行可见');
 ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '组标题行显示总闸状态');

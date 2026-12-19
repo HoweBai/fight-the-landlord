@@ -105,6 +105,21 @@ import { redisRaw, redisReplyText } from '../lib/redis';
 const REPO_ROOT = resolve(__dirname, '../../../..');
 
 const VARIANTS: readonly MahjongVariant[] = ['xzdd', 'xlch'];
+/** S1 红中变体（暗上线；不并入迁移夹具的旧两变体 22 键集）。 */
+const HZ_VARIANTS: readonly MahjongVariant[] = ['xzdd_hz', 'xlch_hz'];
+const HZ_CONFIG_KEYS = HZ_VARIANTS.flatMap((v) => [
+  `game.mahjong.${v}.enabled`,
+  `game.mahjong.${v}.freeRoomEnabled`,
+  `game.mahjong.${v}.goldRoomEnabled`,
+  `game.mahjong.${v}.friendRoomEnabled`,
+  `game.mahjong.${v}.freeBotFillEnabled`,
+  `game.mahjong.${v}.goldBotFillEnabled`,
+  `game.mahjong.${v}.entryMultiplier`,
+  `game.mahjong.${v}.rakePercent`,
+  `game.mahjong.${v}.sbrGoldEnabled`,
+  `game.mahjong.${v}.rules`,
+  `game.levels.mahjong.${v}`,
+]);
 
 /** 域总闸（两变体共用；spec §4.2 保留的唯一旧键）。 */
 const MASTER_KEY = 'game.mahjong.enabled';
@@ -2233,7 +2248,7 @@ async function phaseMirrorAdminHalf(checks: Checks): Promise<void> {
   checks.eq(keyViolations.length, 0, `⑨ 管理面键集 = protocol CONFIG_KEYS（违例=${keyViolations.join(',') || '0'}）`);
   const oldHits = OLD_MAHJONG_KEYS.filter((key) => key in adminCfg.config);
   checks.eq(oldHits.length, 0, `⑨ 旧 12 键缺席（命中=${oldHits.join(',') || '0'}）`);
-  for (const variant of VARIANTS) {
+  for (const variant of [...VARIANTS, ...HZ_VARIANTS]) {
     checks.that(
       typeof adminCfg.config[`game.mahjong.${variant}.rules`]?.value === 'object' &&
         adminCfg.config[`game.mahjong.${variant}.rules`]?.value !== null,
@@ -2342,6 +2357,31 @@ export async function runSlice39(): Promise<{ passed: string[] }> {
         shapeCfg.body?.data?.games?.mahjong?.variants?.xlch !== undefined,
       '① /api/config 同时交付 variants.xzdd 与 variants.xlch',
     );
+    for (const variant of HZ_VARIANTS) {
+      checks.eq(
+        shapeCfg.body?.data?.games?.mahjong?.variants?.[variant]?.enabled,
+        false,
+        `① /api/config ${variant}.enabled=false（S1 硬闸）`,
+      );
+      checks.that(
+        shapeCfg.body?.data?.games?.mahjong?.variants?.[variant]?.mahjongRules?.hz !== undefined,
+        `① /api/config ${variant} 规则视图含 hz（缺键默认 hz）`,
+      );
+    }
+    for (const key of HZ_CONFIG_KEYS) {
+      checks.that(initialCfg.config[key] !== undefined, `① 管理面存在红中键 ${key}`);
+    }
+    for (const variant of HZ_VARIANTS) {
+      checks.eq(initialCfg.config[`game.mahjong.${variant}.enabled`]?.value, false, `① ${variant}.enabled 种子 false`);
+      checks.that(
+        (initialCfg.config[`game.mahjong.${variant}.rules`]?.value as { preset?: string })?.preset === 'chengdu_hz',
+        `① ${variant}.rules preset=chengdu_hz`,
+      );
+      checks.that(
+        Array.isArray(initialCfg.config[`game.levels.mahjong.${variant}`]?.value),
+        `① ${variant} 档位表是数组`,
+      );
+    }
 
     // ══════════════════════════════════════════════════════════════════════
     // ⑩ 真栈迁移升级夹具（最先跑：后续场景全部建立在「迁移态恢复原样」之上）

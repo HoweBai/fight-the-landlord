@@ -406,4 +406,22 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
     expect(start.variant).toBe('tdh');
     expect(start.rules).toEqual(tdhRules);
   });
+
+  it('红中变体 S1 硬闸：服务层 create 直接拒绝 12012；开局闸 fatal 且 reason 为 xzdd_hz_off', async () => {
+    // 服务层防御：默认桩 mahjongVariantEnabled 对 hz 返回 false
+    await expect(
+      rooms.create({ mode: 'practice', roomCode: 'HZDENY', gameType: 'mahjong', variant: 'xzdd_hz' }),
+    ).rejects.toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+    expect(redis.hashes.has('room:HZDENY')).toBe(false);
+
+    // 正常建房/入座后关闸 → startRoomOutcome fatal
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    await rooms.create({ mode: 'gold', roomCode: 'HZ01', gameType: 'mahjong', variant: 'xzdd_hz' });
+    for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join('HZ01', id, 'mahjong', 'xzdd_hz');
+    configCache.mahjongVariantEnabled.mockReturnValue(false);
+    const outcome = await service.startRoomOutcome('HZ01', { strict: false });
+    expect(outcome).toBe('fatal');
+    expect((await rooms.findOne('HZ01'))!.status).toBe('cancelled');
+    expect(calls.some((c) => c.pattern === RPC_PATTERNS.gameStart)).toBe(false);
+  });
 });

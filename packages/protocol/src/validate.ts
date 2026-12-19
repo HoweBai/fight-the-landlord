@@ -658,6 +658,12 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   });
   if (!isObj(v.mahjongRules)) throw new ProtocolError(`${path}.mahjongRules must be an object`);
   if (!Array.isArray(v.revealedHands)) throw new ProtocolError(`${path}.revealedHands must be an array`);
+  v.revealedHands.forEach((h, i) => {
+    if (!isObj(h)) throw new ProtocolError(`${path}.revealedHands[${i}] must be an object`);
+    assertNum(h.seat, `${path}.revealedHands[${i}].seat`);
+    assertTileArray(h.tiles, `${path}.revealedHands[${i}].tiles`, tileMode);
+    assertTile(h.huTile, `${path}.revealedHands[${i}].huTile`, tileMode);
+  });
   if (v.windowId !== undefined) assertStr(v.windowId, `${path}.windowId`);
   if (v.declaredTing !== undefined) {
     if (!Array.isArray(v.declaredTing) || v.declaredTing.length !== 4) {

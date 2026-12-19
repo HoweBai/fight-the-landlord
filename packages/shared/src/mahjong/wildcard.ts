@@ -76,6 +76,14 @@ export function deckTilesForRules(rules?: MahjongRulesConfig | null): Tile[] {
     for (let i = 0; i < MAHJONG_RED_DRAGON_COUNT; i += 1) {
       out.push({ s: MAHJONG_RED_DRAGON_TILE.s, r: MAHJONG_RED_DRAGON_TILE.r });
     }
+  } else if (rules && (rules.preset === 'tuidaohu' || rules.preset === 'shanxi')) {
+    // 136 张完整牌（含风牌 4×4 与箭牌 3×4）；与 wallSizeForRules 的 136 自洽。
+    for (let r = 1; r <= 4; r += 1) {
+      for (let copy = 0; copy < 4; copy += 1) out.push({ s: 3, r });
+    }
+    for (let r = 1; r <= 3; r += 1) {
+      for (let copy = 0; copy < 4; copy += 1) out.push({ s: 4, r });
+    }
   }
   return out;
 }

@@ -181,5 +181,10 @@ describe('hz 规则对象（chengdu_hz）', () => {
     // sx 原校验保持 + 拒绝 hz
     expect(() => assertMahjongRulesVariant('sx', { preset: 'chengdu' })).toThrow(ProtocolError);
     expect(() => assertMahjongRulesVariant('sx', { ...shankxi, hz: {} })).toThrow(ProtocolError);
+    // 四川普通变体拒绝 tuidaohu/shanxi 预设（I2）
+    for (const variant of ['xzdd', 'xlch'] as const) {
+      expect(() => assertMahjongRulesVariant(variant, { preset: 'tuidaohu' })).toThrow(ProtocolError);
+      expect(() => assertMahjongRulesVariant(variant, { preset: 'shanxi', sx: {} })).toThrow(ProtocolError);
+    }
   });
 });

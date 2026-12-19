@@ -422,4 +422,7 @@ export function assertMahjongRulesVariant(
   if (rules.preset === 'chengdu_hz' || rules.hz !== undefined) {
     throw new ProtocolError(`variant=${variant} 不接受 chengdu_hz/hz 规则`);
   }
+  if ((variant === 'xzdd' || variant === 'xlch') && (rules.preset === 'tuidaohu' || rules.preset === 'shanxi')) {
+    throw new ProtocolError(`variant=${variant} 不接受 ${String(rules.preset)} 规则`);
+  }
 }

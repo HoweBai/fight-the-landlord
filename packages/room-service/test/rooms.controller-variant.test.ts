@@ -341,3 +341,21 @@ describe('GET /api/rooms 的变体逐房过滤（B3）', () => {
     expect(rooms.findAll).not.toHaveBeenCalled();
   });
 });
+
+
+describe('红中变体 S1 硬闸（REST 创建）', () => {
+  it('xzdd_hz/xlch_hz 默认 mahjongVariantEnabled=false ⇒ 12012 入口短路', async () => {
+    const cache = makeConfigCache();
+    cache.friendRoomEnabled.mockReturnValue(true);
+    const rooms = { findAll: vi.fn(), create: vi.fn(), join: vi.fn(), setFillDeadline: vi.fn() };
+    const controller = new RoomsController(rooms as never, asConfigCache(cache));
+    for (const variant of ['xzdd_hz', 'xlch_hz'] as const) {
+      const err = await controller
+        .create({ mode: RoomMode.PRACTICE, gameType: 'mahjong', variant })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(HttpException);
+      expect((err as HttpException).getResponse()).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+      expect(rooms.create).not.toHaveBeenCalled();
+    }
+  });
+});

@@ -702,3 +702,25 @@ describe('红中变体协议校验模式', () => {
     ).not.toThrow();
   });
 });
+
+describe('玩家视图 revealedHands 按变体校验（I1）', () => {
+  const rd = { s: 4, r: 1 } as unknown as Tile;
+  const wind = { s: 3, r: 1 } as unknown as Tile;
+  const playerViewPayload = (variant: string, tiles: Tile[], huTile: unknown) =>
+    ({
+      type: 'game.state_update' as const,
+      version: 1,
+      payload: baseView({
+        variant: variant as MahjongPlayerView['variant'],
+        revealedHands: [{ seat: 0, tiles, huTile: huTile as Tile }],
+      }),
+    });
+  it('hz 红中通过、风牌拒绝；普通四川红中拒绝；tdh 红中通过', () => {
+    expect(() => validateOutbound(playerViewPayload('xzdd_hz', [rd], rd))).not.toThrow();
+    expect(() => validateOutbound(playerViewPayload('xlch_hz', [rd], rd))).not.toThrow();
+    expect(() => validateOutbound(playerViewPayload('xzdd_hz', [wind], wind))).toThrow(ProtocolError);
+    expect(() => validateOutbound(playerViewPayload('xzdd_hz', [rd], wind))).toThrow(ProtocolError);
+    expect(() => validateOutbound(playerViewPayload('xzdd', [rd], rd))).toThrow(ProtocolError);
+    expect(() => validateOutbound(playerViewPayload('tdh', [rd], rd))).not.toThrow();
+  });
+});

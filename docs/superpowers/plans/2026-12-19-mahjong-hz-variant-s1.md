@@ -266,3 +266,19 @@ export function assertMahjongRulesVariant(variant: MahjongVariant, rules: { pres
 | 高 H6 | admin hz 保存路径会丢 preset/hz；缺门禁 | Task10 通用 JSON 编辑器 + gate 测试 |
 | 高 H7 | Task11 验证缺 build/lint/api-gateway/conformance | Task11 补全 |
 | 低 | helper 真值表/顺序/`{}`与null/schema守卫/探针夹具/doc-sync 列 | 已分别纳入 Task1/2/4/7/9/10 |
+
+## S1 完成记录（2026-12-19）
+
+- 实现提交：`5c987c1`（变体标识）→ `50da91e`（hz 规则解析）→ `c24dc50`（视图/摘要）→ `f4fb70a`（170 配置键）→
+  `6057ad0`（协议校验）→ `655b5fd`（shared 牌堆/记录/硬闸骨架）→ `47e15d9`（config-service 迁移/六变体配置）→
+  `1ef7e47`（room-service 缓存/队列/硬闸）→ `610e49c`（客户端卡片/主题/配置）→ `16da0f3`（admin/文档/静态闸/conformance）→
+  `13c0461`（stub 导入）及代码审查修复提交。
+- 代码审查处置：I1 玩家视图 revealedHands 变体校验；I2 tdh/sx 136 牌堆自洽 + 普通四川拒绝 tuidaohu/shanxi 预设；
+  I3 新增 `scripts/admin-hz-rules-form-probe.mjs` 行为探针 + 扩展 config-tabs 探针；I4 RoomsService 服务层 hz 硬闸 +
+  create/start 入口测试；I5 conformance slice-39 增加 hz 22 键/API variants/rules 断言。Minor 文档锚点/说明同步。
+- 验证：protocol 450、shared 635、config-service 515、game-service 324、room-service（全量 + 新增用例）、
+  conformance 62、admin `verify:admin` 860 checks + config-tabs/mahjong/tdh/hz 探针、各包 lint/build 通过；
+  `apps/client` 2216 passed（唯一 `app-endpoint.test.ts` 为既有 `.mjs` 导入环境错误，与 S1 无关）；
+  `user-service` 2 suite 因本机缺少 bcrypt 原生模块失败（其余 32 suite/459 tests 通过）。
+- S1 硬闸确认：config-service 输出 hz enabled 恒 false；room-service cache/controller/service/start 拒绝；
+  game-service runtime 与 shared createMahjongSession 抛 `红中玩法暂未开放`；新变体种子 enabled=false。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MahjongRulesConfig, Tile } from '@fight-the-landlord/protocol';
-import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES } from './rules';
+import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_TUIDAOHU_RULES, DEFAULT_SHANXI_RULES } from './rules';
 import { createMahjongDeck, dealMahjong } from './deck';
 import { createMahjongSession } from './session';
 import { suitCounts, autoExchangePick } from './exchange';
@@ -157,5 +157,21 @@ describe('exchange/lack/ting 红中安全', () => {
     const hand = [rd, t(0, 1), t(0, 2), t(0, 3), t(1, 1), t(1, 2), t(1, 3), t(2, 1), t(2, 2), t(2, 3), t(0, 4), t(0, 5), t(0, 6)];
     expect(tingTiles(hand, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual([]);
     expect(tingResult(hand, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual({ tiles: [], maxFan: 0 });
+  });
+});
+
+
+describe('tdh/sx deck 自洽（I2）', () => {
+  it('136 张牌堆与 wallSizeForRules 一致且可发牌', () => {
+    for (const rules of [DEFAULT_TUIDAOHU_RULES, DEFAULT_SHANXI_RULES] as const) {
+      expect(wallSizeForRules(rules)).toBe(136);
+      const deck = deckTilesForRules(rules);
+      expect(deck).toHaveLength(136);
+      expect(deck.filter((t) => t.s === 3)).toHaveLength(16);
+      expect(deck.filter((t) => t.s === 4)).toHaveLength(12);
+      const dealt = dealMahjong(() => 0.5, deck, rules);
+      expect(dealt.hands.map((h) => h.length)).toEqual([13, 13, 13, 13]);
+      expect(dealt.wall).toHaveLength(84);
+    }
   });
 });
