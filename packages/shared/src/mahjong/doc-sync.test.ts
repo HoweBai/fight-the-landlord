@@ -184,4 +184,16 @@ describe('红中变体 S1 文档锚点', () => {
     expect(section).toContain('xzdd_hz_off');
     expect(section).toContain('xlch_hz_off');
   });
+
+  it('§8 后台编辑：红中为分组表单、固定 chengdu_hz、依赖校验；旧 JSON 表述已移除', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('红中两变体');
+    expect(section).toContain('分组表单');
+    expect(section).toContain("固定 `preset='chengdu_hz'`");
+    expect(section).toContain('parseHzRules');
+    expect(section).toContain('无预设下拉');
+    expect(section).toContain('仅山西麻将（`sx`）仍为 JSON 原值编辑');
+    expect(section).not.toContain('红中两变体规则以 JSON 原值编辑');
+    expect(section).not.toContain('红中保存须保留');
+  });
 });

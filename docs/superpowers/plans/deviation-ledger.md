@@ -845,3 +845,13 @@
   game-service 306 / conformance 58 + lint；build:h5 DONE；真浏览器 44/44（DOM 最大偏差
   0.01 物理 px、tray/callout overrun/overlap 0、Hub 最小余量 5.05px、picker gap ≥14px）。
 - **部署**：2026-12-15 推 dev `96bb5860` → tag `dev-96bb586` 部署测试服成功；回滚点 `dev-024f566`。
+
+## 红中麻将后台规则分组表单片（2026-12-20）
+
+- **取代 S1 Task10 红中临时 JSON 原值编辑器**：S1 交付的 `buildHzRulesJsonEditor` 改为方案 A 纯分组结构化表单
+  `buildHzRulesEditor`（`HZ_RULES_FORM` 四组 + 复用 `MAHJONG_RULES_FORM` 顶层 8 组；固定 `preset='chengdu_hz'`，
+  保存保留 `rulesVersion`/`hz`/未知字段，依赖禁用/提示 + 前端预校验 + 服务端 `parseHzRules` 兜底）。
+  原 S1 计划 `docs/superpowers/plans/2026-12-19-mahjong-hz-variant-s1.md` Task10 的 JSON 编辑器表述以本片为准。
+- **协议导出 `HZ_RULE_DEPENDENCIES` 作为依赖真源**：`parseHzRules` 语义/错误文案不变，32 组合真值表 + 首错顺序测试锁定；
+  门禁 `admin-hz-rules-form.gate.test.ts` 锁定 `HZ_RULES_FORM` 字段/默认值/枚举/依赖与协议一致。
+- **范围**：不改协议引擎/后端/客户端；仅 admin 表单、静态闸、探针、文档与协议依赖导出。
