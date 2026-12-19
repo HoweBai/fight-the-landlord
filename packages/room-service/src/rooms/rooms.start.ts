@@ -1,7 +1,7 @@
 // packages/room-service/src/rooms/rooms.start.ts
 import { Injectable, Logger } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import type { BotInstance, Seat } from '@fight-the-landlord/protocol';
+import { assertMahjongRulesVariant, type BotInstance, type Seat } from '@fight-the-landlord/protocol';
 import {
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
@@ -389,6 +389,7 @@ export class RoomStartService {
           }
         } else {
           rules = this.configCache.mahjongRules(variant ?? DEFAULT_MAHJONG_VARIANT);
+          assertMahjongRulesVariant(variant ?? DEFAULT_MAHJONG_VARIANT, rules);
         }
       } catch (err) {
         return this.failPdkStart(

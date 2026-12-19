@@ -137,7 +137,9 @@ export function makeConfigCache(
     mahjongRules: vi.fn((variant?: MahjongVariant) =>
       variant === 'sx'
         ? JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES))
-        : { ...DEFAULT_CHENGDU_RULES },
+        : variant === 'xzdd_hz' || variant === 'xlch_hz'
+          ? JSON.parse(JSON.stringify(DEFAULT_CHENGDU_HZ_RULES))
+          : { ...DEFAULT_CHENGDU_RULES },
     ),
     mahjongSbrGoldEnabled: vi.fn((_variant?: MahjongVariant) => false),
     doudizhuEnabled,

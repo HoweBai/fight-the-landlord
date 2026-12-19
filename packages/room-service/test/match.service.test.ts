@@ -2989,3 +2989,21 @@ describe('MatchService', () => {
     });
   });
 });
+
+
+describe('红中变体 6 段队列键（S1）', () => {
+  it('xzdd_hz/xlch_hz：matchQueueKey ↔ parseMatchQueueKey 往返', () => {
+    for (const variant of ['xzdd_hz', 'xlch_hz'] as const) {
+      const key = matchQueueKey('random', 'mahjong', 4, 15, 'global', variant);
+      expect(key).toBe(`match:queue:random:mahjong:${variant}:4:15:global`);
+      expect(parseMatchQueueKey(key)).toMatchObject({
+        gameType: 'mahjong',
+        playerCount: 4,
+        baseScore: 15,
+        region: 'global',
+        variant,
+        legacy: false,
+      });
+    }
+  });
+});

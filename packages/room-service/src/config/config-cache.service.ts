@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import {
+  DEFAULT_CHENGDU_HZ_RULES_INPUT,
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
   DEFAULT_SHANXI_RULES_INPUT,
   ErrCode,
   NO_BOT_MAX_WAIT_DEFAULT_MS,
+  assertMahjongRulesVariant,
   entryFeePercentsFromLevels,
+  isHongzhongVariant,
   parseConfigValue,
   supportsPlayerCount,
   type BaseScoreLevel,
@@ -339,6 +342,8 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    *（说不清就不放行；xlch 暗上线方向不变）。
    */
   mahjongVariantEnabled(v: MahjongVariant): boolean {
+    // S1 硬闸：红中玩法引擎未完成，即使配置 enabled=true 也强制关闭（S2 移除）。
+    if (isHongzhongVariant(v)) return false;
     const key = `game.mahjong.${v}.enabled` as ConfigKey;
     if (this.snapshot === null || !Object.hasOwn(this.snapshot, key)) {
       return v === DEFAULT_MAHJONG_VARIANT; // 缺键：xzdd true / xlch false
@@ -522,9 +527,20 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       if (parsed.preset !== 'shanxi' || !parsed.sx) {
         throw new Error(`${key} 必须使用 preset=shanxi 且包含 sx 规则`);
       }
+      assertMahjongRulesVariant(v, parsed);
       return parsed;
     }
-    return parseMahjongRules(value);
+    if (isHongzhongVariant(v)) {
+      const parsed =
+        value === undefined
+          ? parseMahjongRules(DEFAULT_CHENGDU_HZ_RULES_INPUT)
+          : parseMahjongRules(value);
+      assertMahjongRulesVariant(v, parsed);
+      return parsed;
+    }
+    const parsed = parseMahjongRules(value);
+    assertMahjongRulesVariant(v, parsed);
+    return parsed;
   }
 
   /**

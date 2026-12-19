@@ -1801,3 +1801,69 @@ describe('山西麻将 sx 配置读取（2026-12-18）', () => {
     }
   });
 });
+
+
+describe('红中变体配置缓存（S1 骨架）', () => {
+  it('mahjongRules：缺键回落 hz 默认（112 张）；错 preset 拒绝；普通/红中互斥', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValue(
+      snapshotWith({
+        'game.mahjong.xzdd_hz.rules': { preset: 'chengdu_hz', hz: { hongzhong: { exchangeable: true } } },
+        'game.mahjong.xzdd.rules': { preset: 'chengdu_hz' },
+      }),
+    );
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    try {
+      expect(cache.mahjongRules('xlch_hz').preset).toBe('chengdu_hz');
+      expect(cache.mahjongRules('xlch_hz').hz?.hongzhong.discardable).toBe(true);
+      expect(cache.mahjongRules('xzdd_hz').hz?.hongzhong.exchangeable).toBe(true);
+      expect(() => cache.mahjongRules('xzdd')).toThrow();
+    } finally {
+      cache.onApplicationShutdown();
+    }
+
+    const { client: badClient, snapshot: badSnapshot } = makeClient();
+    badSnapshot.mockResolvedValue(
+      snapshotWith({
+        'game.mahjong.xzdd_hz.rules': { preset: 'chengdu' },
+        'game.mahjong.xzdd.rules': { preset: 'chengdu_hz' },
+      }),
+    );
+    const bad = new ConfigCacheService(badClient);
+    bad.onModuleInit();
+    await bad.waitForFirstSnapshot();
+    try {
+      expect(() => bad.mahjongRules('xzdd_hz')).toThrow();
+      expect(() => bad.mahjongRules('xzdd')).toThrow();
+    } finally {
+      bad.onApplicationShutdown();
+    }
+  });
+
+  it('S1 硬闸：hz 变体 enabled=true 也强制 false；倍率读自身键缺省 10', async () => {
+    const { client: hzClient, snapshot: hzSnapshot } = makeClient();
+    hzSnapshot.mockResolvedValue(
+      snapshotWith({
+        'game.mahjong.enabled': true,
+        'game.mahjong.xzdd_hz.enabled': true,
+        'game.mahjong.xlch_hz.enabled': true,
+        'game.mahjong.xzdd_hz.entryMultiplier': 25,
+      }),
+    );
+    const cache = new ConfigCacheService(hzClient);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    try {
+      expect(cache.mahjongVariantEnabled('xzdd_hz')).toBe(false);
+      expect(cache.mahjongVariantEnabled('xlch_hz')).toBe(false);
+      expect(cache.mahjongVariantPlayable('xzdd_hz')).toBe(false);
+      expect(cache.mahjongVariantPlayable('xlch_hz')).toBe(false);
+      expect(cache.entryMultiplier('mahjong', 'xzdd_hz')).toBe(25);
+      expect(cache.entryMultiplier('mahjong', 'xlch_hz')).toBe(10);
+    } finally {
+      cache.onApplicationShutdown();
+    }
+  });
+});

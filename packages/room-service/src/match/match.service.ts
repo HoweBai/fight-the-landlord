@@ -177,7 +177,7 @@ const MATCH_QUEUE_SCAN_PATTERN = 'match:queue:*';
 
 /** 血流 T14（D4）：6 段键 —— **仅 mahjong + xlch**；必须先于 5 段解析。 */
 const VARIANT_QUEUE_KEY_PATTERN = new RegExp(
-  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|tdh|sx):(\\d+):(\\d+):(.+)$`,
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|xzdd_hz|xlch_hz|tdh|sx):(\\d+):(\\d+):(.+)$`,
 );
 /** 新 5 段键（跑得快 / 麻将 xzdd）；先于旧 3 段解析。 */
 const NEW_QUEUE_KEY_PATTERN = new RegExp(
