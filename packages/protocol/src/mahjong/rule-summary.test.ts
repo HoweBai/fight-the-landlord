@@ -45,9 +45,9 @@ describe('MAHJONG_RULE_SUMMARY fallback', () => {
   });
 });
 
-import { DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
+import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
 import { mahjongRulesClientView } from './client-view';
-import { buildMahjongRuleSummary, buildMahjongRuleSummaryCompact } from './rule-summary';
+import { buildMahjongRuleSummary, buildMahjongRuleSummaryCompact, MAHJONG_XZDD_HZ_RULE_SUMMARY, MAHJONG_XLCH_HZ_RULE_SUMMARY } from './rule-summary';
 
 const chengdu = mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
 
@@ -236,5 +236,36 @@ describe('buildMahjongRuleSummaryCompact（v21 顶栏单行摘要）', () => {
     expect(compact).toContain('封顶 5 番');
     expect(compact).not.toContain('封顶 6 番');
     expect(buildMahjongRuleSummary(undefined).length).toBeGreaterThan(compact.length);
+  });
+});
+
+
+describe('红中变体规则摘要', () => {
+  it('静态缺省文案为 112 张红中玩法', () => {
+    expect(MAHJONG_XZDD_HZ_RULE_SUMMARY).toContain('112 张');
+    expect(MAHJONG_XZDD_HZ_RULE_SUMMARY).toContain('4 张红中');
+    expect(MAHJONG_XZDD_HZ_RULE_SUMMARY).toContain('血战到底');
+    expect(MAHJONG_XLCH_HZ_RULE_SUMMARY).toContain('112 张');
+    expect(MAHJONG_XLCH_HZ_RULE_SUMMARY).toContain('血流成河');
+  });
+
+  it('动态摘要含红中配置状态与当前流程', () => {
+    const view = mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES);
+    const text = buildMahjongRuleSummary(view, 'xlch_hz');
+    expect(text).toContain('112 张');
+    expect(text).toContain('红中');
+    expect(text).toContain('带红中');
+    expect(text).toContain('金钩钓');
+    expect(text).toContain('当前流程设置');
+    expect(text).toContain('【红中规则】');
+    expect(text).not.toContain('108 张');
+  });
+
+  it('compact hz 含红中/万能癞子；普通仍不含', () => {
+    const view = mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES);
+    expect(buildMahjongRuleSummaryCompact(view, 'xzdd_hz')).toContain('红中');
+    expect(buildMahjongRuleSummaryCompact(view, 'xzdd_hz')).toContain('万能癞子');
+    expect(buildMahjongRuleSummaryCompact(chengdu, 'xzdd')).not.toContain('红中');
+    expect(buildMahjongRuleSummaryCompact(chengdu, 'xlch')).not.toContain('红中');
   });
 });

@@ -134,6 +134,47 @@ export const MAHJONG_XLCH_RULE_SUMMARY = [
   MAHJONG_TIMEOUT_SECTION,
 ].join('\n\n');
 
+/** 【红中玩法】基本段（112 张 = 108 数牌 + 4 红中）。 */
+const MAHJONG_HZ_BASIC_SECTION =
+  '【红中玩法】\n' +
+  '· 4 人，112 张（万/筒/条 1–9 各 4 张 + 4 张红中），红中为万能癞子\n' +
+  '· 红中可代替任意非缺门数牌参与胡牌；红中不属于任何花色，定缺/花猪忽略红中\n' +
+  '· 换三张（可配）→ 定缺 → 庄家摸第 14 张；定缺后必须先打完缺门牌';
+
+/** 静态缺省文案（红中血战到底）。 */
+export const MAHJONG_XZDD_HZ_RULE_SUMMARY = [
+  MAHJONG_HZ_BASIC_SECTION,
+  MAHJONG_XZDD_FLOW_SECTION,
+  MAHJONG_GANG_SECTION,
+  MAHJONG_DEFAULT_SCORING,
+  MAHJONG_TIMEOUT_SECTION,
+].join('\n\n');
+
+/** 静态缺省文案（红中血流成河）。 */
+export const MAHJONG_XLCH_HZ_RULE_SUMMARY = [
+  MAHJONG_HZ_BASIC_SECTION,
+  MAHJONG_XLCH_FLOW_SECTION,
+  MAHJONG_GANG_SECTION,
+  MAHJONG_DEFAULT_SCORING,
+  MAHJONG_TIMEOUT_SECTION,
+].join('\n\n');
+
+function buildHzSettingsSection(rules: MahjongRulesClientView): string {
+  const hz = rules.hz;
+  if (!hz) return '【红中规则】\n· 未配置红中规则（使用默认口径）';
+  const h = hz.hongzhong;
+  const w = hz.wildcard;
+  const f = hz.fan;
+  const o = hz.other;
+  return [
+    '【红中规则】',
+    `· 带红中：${h.exchangeable ? '可参与换三张' : '不可参与换三张'}；红中${h.discardable ? '可打出' : '不可主动打出'}；${h.discardHuable ? '可被点炮胡' : '不可被点炮胡'}；${h.discardMeldable ? '弃牌可被碰杠' : '弃牌不可被碰杠'}；${h.meldable ? '可碰/杠' : '不可碰/杠'}`,
+    `· 癞子：${w.substituteLackSuit ? '可代缺门牌' : '不可代缺门牌'}；${w.allowOverFour ? '允许有效牌超过4张' : '有效牌每型不超过4张'}；红中${w.asWinningTile ? '可作为胡牌张' : '不可作为胡牌张'}；${w.useInClaims ? '可替牌碰杠' : '不可替牌碰杠'}`,
+    `· 番型：${f.effectivePatterns ? '按代位有效牌判定番型' : '仅天然牌判定基础番型'}；七对${f.sevenPairsWithWildcard ? '可红中补对' : '不可红中补对'}；红中${f.wildcardRoot ? '计入根' : '不计根'}；${f.wildcardLongQiDui ? '可触发龙七对' : '不触发龙七对'}；金钩钓：${f.goldenWaitMode === 'off' ? '关闭' : f.goldenWaitMode === 'effective' ? '含红中作将' : '仅天然胡牌张在将'}`,
+    `· 其余：听牌${o.tingIncludesRedDragon ? '包含红中' : '不包含红中'}`,
+  ].join('\n');
+}
+
 import {
   MAHJONG_ADDITIVE_FAN_KEYS,
   MAHJONG_NAMED_FAN_KEYS,
@@ -142,9 +183,9 @@ import {
 import { MAHJONG_FAN_INFO, type MahjongFanInfo } from './fan-info';
 import type { MahjongRulesClientView } from './client-view';
 import { mahjongRulesClientView } from './client-view';
-import { DEFAULT_CHENGDU_RULES } from './rules';
+import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES } from './rules';
 import { DEFAULT_SX_RULES } from './sx-rules';
-import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from './variant';
+import { DEFAULT_MAHJONG_VARIANT, isHongzhongVariant, isXlchFlow, type MahjongVariant } from './variant';
 
 function labelOf(key: string): string {
   return MAHJONG_FAN_INFO[key]?.label ?? key;
@@ -366,7 +407,20 @@ export function buildMahjongRuleSummary(
       MAHJONG_TIMEOUT_SECTION,
     ].join('\n\n');
   }
-  const xlch = variant === 'xlch';
+  if (isHongzhongVariant(variant)) {
+    const xlchHz = isXlchFlow(variant);
+    if (!rules) return xlchHz ? MAHJONG_XLCH_HZ_RULE_SUMMARY : MAHJONG_XZDD_HZ_RULE_SUMMARY;
+    return [
+      MAHJONG_HZ_BASIC_SECTION,
+      xlchHz ? MAHJONG_XLCH_FLOW_SECTION : MAHJONG_XZDD_FLOW_SECTION,
+      MAHJONG_GANG_SECTION,
+      buildScoringSection(rules),
+      buildFlowSection(rules),
+      buildHzSettingsSection(rules),
+      MAHJONG_TIMEOUT_SECTION,
+    ].join('\n\n');
+  }
+  const xlch = isXlchFlow(variant);
   if (!rules) return xlch ? MAHJONG_XLCH_RULE_SUMMARY : MAHJONG_RULE_SUMMARY;
   return [
     xlch ? MAHJONG_XLCH_BASE_SUMMARY : MAHJONG_BASE_SUMMARY,
@@ -416,6 +470,18 @@ export function buildMahjongRuleSummaryCompact(
       t?.allowChi ? '可吃' : '不能吃',
       t?.allowDiscardWin ? '可点炮' : '只自摸/抢杠',
       '倍数表',
+    ].join(' · ');
+  }
+  if (isHongzhongVariant(variant)) {
+    const view = rules ?? mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES);
+    return [
+      '112 张',
+      '带红中',
+      '万能癞子',
+      `封顶 ${view.fanCap} 番`,
+      view.exchangeThreeEnabled ? '换三张' : '不换三张',
+      compactSelfDrawText(view.selfDrawMode),
+      view.scoringPolicy === 'named' ? '命名番表' : '加法番表',
     ].join(' · ');
   }
   const view = rules ?? mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
