@@ -24,10 +24,15 @@ import type { Card, Ddz2PlayerView, GameView, PlayerView, RoomPlayer } from './v
 import type { DdzSettlementResult } from './views';
 import type { PdkPlayerView, PdkSettlementResult } from './pdk/types';
 import type { MahjongAction } from './mahjong/actions';
-import type { MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
+import type { MahjongMeldView, MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
 import { isSichuanOrRedDragonTile, isSichuanTile, isTile, type Tile } from './mahjong/tile';
 // 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
-import { isMahjongVariant, MAHJONG_VARIANTS } from './mahjong/variant';
+import {
+  isHongzhongVariant,
+  isMahjongVariant,
+  MAHJONG_VARIANTS,
+  type MahjongVariant,
+} from './mahjong/variant';
 import { pdkRecentActionsWindow } from './pdk/window';
 import type { SettlementResult } from './settlement';
 
@@ -506,6 +511,64 @@ function assertTileArray(v: unknown, path: string, mode: TileMode | boolean = 's
   v.forEach((t, i) => assertTile(t, `${path}[${i}]`, mode));
 }
 
+
+/**
+ * 麻将副露运行期校验（view / settlement / 记录接收侧共用）。
+ *
+ * - 普通副露（无 effectiveType/wildcardCount）对所有变体放行；
+ * - hz 变体：effectiveType 可选整数 0..31；wildcardCount 可选整数 0..3；
+ *   wildcardCount>0 ⇒ effectiveType 0..26 且 kind∈{peng,gang}；
+ *   effectiveType=31 ⇒ wildcardCount 缺省或 0；
+ * - 非 hz 变体不得出现任一特殊字段（undefined 才算缺省）。
+ */
+export function assertMahjongMeldView(
+  v: unknown,
+  path: string,
+  variant: MahjongVariant | undefined,
+): asserts v is MahjongMeldView {
+  if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongMeldView object`);
+  const kind = v.kind;
+  if (kind !== 'peng' && kind !== 'gang' && kind !== 'angang' && kind !== 'chi') {
+    throw new ProtocolError(`${path}.kind must be peng|gang|angang|chi`);
+  }
+  const tileMode = tileModeOfVariant(variant);
+  if (!Array.isArray(v.tiles) || v.tiles.length === 0) {
+    throw new ProtocolError(`${path}.tiles must be a non-empty Tile array`);
+  }
+  v.tiles.forEach((tile, i) => assertTile(tile, `${path}.tiles[${i}]`, tileMode));
+  if (v.claimedTile !== undefined) {
+    assertTile(v.claimedTile, `${path}.claimedTile`, tileMode);
+  }
+  if (v.fromSeat !== undefined) assertNum(v.fromSeat, `${path}.fromSeat`);
+  if (!isHongzhongVariant(variant ?? 'xzdd')) {
+    if (v.effectiveType !== undefined || v.wildcardCount !== undefined) {
+      throw new ProtocolError(
+        `${path}.effectiveType/wildcardCount are only allowed for hongzhong variants`,
+      );
+    }
+    return;
+  }
+  if (v.effectiveType !== undefined) {
+    assertInt(v.effectiveType, `${path}.effectiveType`, 0, 31);
+  }
+  if (v.wildcardCount !== undefined) {
+    assertInt(v.wildcardCount, `${path}.wildcardCount`, 0, 3);
+  }
+  const et = v.effectiveType as number | undefined;
+  const wc = v.wildcardCount as number | undefined;
+  if (wc !== undefined && wc > 0) {
+    if (et === undefined || et < 0 || et > 26) {
+      throw new ProtocolError(`${path}: wildcardCount>0 requires effectiveType in 0..26`);
+    }
+    if (kind !== 'peng' && kind !== 'gang') {
+      throw new ProtocolError(`${path}: wildcardCount>0 is only allowed for peng|gang melds`);
+    }
+  }
+  if (et === 31 && wc !== undefined && wc !== 0) {
+    throw new ProtocolError(`${path}: effectiveType=31 requires wildcardCount omitted or 0`);
+  }
+}
+
 function assertClientMahjongAction(v: unknown, path: string): asserts v is MahjongAction {
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongAction object`);
   assertStr(v.type, `${path}.type`);
@@ -637,6 +700,17 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (!Array.isArray(v.melds) || v.melds.length !== 4) {
     throw new ProtocolError(`${path}.melds must have length 4`);
   }
+  {
+    const viewVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
+    v.melds.forEach((list, seat) => {
+      if (!Array.isArray(list)) {
+        throw new ProtocolError(`${path}.melds[${seat}] must be an array`);
+      }
+      list.forEach((meld, i) => {
+        assertMahjongMeldView(meld, `${path}.melds[${seat}][${i}]`, viewVariant);
+      });
+    });
+  }
   if (!Array.isArray(v.discards) || v.discards.length !== 4) {
     throw new ProtocolError(`${path}.discards must have length 4`);
   }
@@ -725,10 +799,14 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   }
   if (v.meldsBySeat !== undefined) {
     if (!Array.isArray(v.meldsBySeat)) throw new ProtocolError(`${path}.meldsBySeat must be an array`);
+    const settlementVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
     v.meldsBySeat.forEach((m, i) => {
       if (!isObj(m)) throw new ProtocolError(`${path}.meldsBySeat[${i}] must be an object`);
       assertNum(m.seat, `${path}.meldsBySeat[${i}].seat`);
       if (!Array.isArray(m.melds)) throw new ProtocolError(`${path}.meldsBySeat[${i}].melds must be an array`);
+      m.melds.forEach((meld, j) => {
+        assertMahjongMeldView(meld, `${path}.meldsBySeat[${i}].melds[${j}]`, settlementVariant);
+      });
     });
   }
   if (v.lackSuits !== undefined) {
