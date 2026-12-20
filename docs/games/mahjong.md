@@ -16,6 +16,7 @@
 1. 洗牌 108；每家 **13 张**（庄家也 13）。
 2. **换三张**（配置 `exchangeThreeEnabled`，默认开）：
    - 每家选 **3 张同花色**；某花色不足 3 张不能选。
+   - 红中变体 `hz.hongzhong.exchangeable=true` 时红中可参与换三张：非红中牌仍须同花色，红中可补任意花色（3 张全红中亦可）；`exchangeable=false`（默认）仍仅数牌同花色。
    - 全部选完后按方向同时交换：下家/上家/对家；默认随机（掷骰），可配固定方向。
    - 交换后仍 13 张。
 3. **定缺**：每家选一门缺。
@@ -145,7 +146,7 @@
 麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **170** 个，其中麻将域 67 键 = 域总闸
 `game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠），S6–S7 完成前禁止开启）。
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌），S7 完成前禁止开启）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
@@ -216,7 +217,9 @@ S4 已完成 `useInClaims` 副露：红中可替任意非缺门数牌参与碰/�
 补杠按 `effectiveMeldType` 匹配、用天然同型牌补第 4 张并保留字段（抢杠红中仍只受 `asWinningTile` 控制，暗杠不使用癞子）；
 协议与记录校验 `effectiveType/wildcardCount` 值域且普通变体不得出现；客户端 `meldKey`/claimSource 按有效牌型与副露下标唯一化。
 
-S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然红中可碰/直杠打出的红中，`meldable` 时 4 张天然红中可红中字牌暗杠、红中字牌碰可用红中补杠（副露 `effectiveType=31,wildcardCount=0`；客户端暗杠按既有约定显示牌背）；杠分/`kongCount` 计入、`rootCount` 不计（含 `rootIncludesKong=true`），`effectivePatterns=false` 仍计对对胡；协议补 `effectiveType=31` 形状校验；听牌红中候选仍只数手牌红中<4（总设计 §4.2.4）。红中两变体仍默认 `enabled=false`，S6–S7（`exchangeable`、客户端/后台/conformance）完成前禁止开启。
+S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然红中可碰/直杠打出的红中，`meldable` 时 4 张天然红中可红中字牌暗杠、红中字牌碰可用红中补杠（副露 `effectiveType=31,wildcardCount=0`；客户端暗杠按既有约定显示牌背）；杠分/`kongCount` 计入、`rootCount` 不计（含 `rootIncludesKong=true`），`effectivePatterns=false` 仍计对对胡；协议补 `effectiveType=31` 形状校验；听牌红中候选仍只数手牌红中<4（总设计 §4.2.4）。红中两变体仍默认 `enabled=false`，S7（客户端完整交互/后台完整章节/conformance 新 slice）完成前禁止开启。
+
+S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exchange` 载荷协议层不再校验同花色，只校验恰好 3 张且每张为合法四川数牌或精确红中（风牌/发财/白板/非法结构仍拒绝）；同花色/红中允许性/手牌归属由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验（`exchangeable=false` 与普通变体要求 3 张同花色数牌；`exchangeable=true` 要求非红中牌同花色、红中可补任意花色且 3 张全红中合法）；协议导出 `isValidMahjongExchangePick(tiles, allowRedDragon)` 供引擎/出站/客户端共用（不校验手牌归属）；出站 `exchangeResult.myPick` 在 hz 且 `exchangeable=true` 时允许红中，其余变体沿用同花数牌限制；`exchangeHands` 接收 rules 并实体转移红中，`exchangeResult` 快照/视图/34 位记录保留红中；`autoExchangePick` 仍只选数牌同花色、不选红中；客户端 `MahjongBoard`/`DecisionTray` 按 `exchangeable` 门控红中点击与确认（`exchangeable=false` 红中不可选/不可确认）。红中两变体仍默认 `enabled=false`、`exchangeable=false`，S7 完成前禁止开启。
 
 **后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
@@ -233,7 +236,7 @@ S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然
   `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
   并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
   番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
-  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎与 S3 交互、S4/S5 副露口径见上；S6–S7 前禁止开启红中变体开关。
+  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎、S3 交互、S4/S5 副露与 S6 换三张口径见上；S7 完成前禁止开启红中变体开关。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
 不一致；该差异另立片对账，本表按当前实际行为标注。
@@ -243,7 +246,7 @@ S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S6–S7 完成前禁止开启）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S7 完成前禁止开启）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 

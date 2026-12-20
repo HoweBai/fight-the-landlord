@@ -214,7 +214,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('112 张');
     expect(section).toContain('60 牌墙');
     expect(section).toContain('tingIncludesRedDragon');
-    expect(section).toContain('S6–S7');
+    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
     expect(section).not.toContain('S1 读侧/运行期硬闸');
     expect(section).not.toContain('红中癞子胡牌与全部配置分支在后续切片实现');
@@ -227,7 +228,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('tileType=31');
     expect(section).toContain('抢杠红中仅受');
     expect(section).toContain('不挂 `gangShootSeq`');
-    expect(section).toContain('S6–S7');
+    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
   });
 
@@ -238,7 +240,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('wildcardCount');
     expect(section).toContain('claimedTile');
     expect(section).toContain('effectiveMeldType');
-    expect(section).toContain('S6–S7');
+    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
   });
 
@@ -247,6 +250,19 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('S5 已完成');
     expect(section).toContain('红中字牌暗杠');
     expect(section).toContain('红中字牌碰');
-    expect(section).toContain('S6–S7');
+    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).not.toContain('S6–S7');
+  });
+
+  it('§8 写明 S6 换三张红中完成口径（旧文不存在的锚点）', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('S6 已完成');
+    expect(section).toContain('exchangeable');
+    expect(section).toContain('isValidMahjongExchangePick');
+    expect(section).toContain('validateExchangePick');
+    expect(section).toContain('exchangeHands');
+    expect(section).toContain('协议层不再校验同花色');
+    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).not.toContain('S6–S7');
   });
 });
