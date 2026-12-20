@@ -925,3 +925,14 @@
 - **验证**：protocol 476 / shared 813（oracle+compact；performance 单独 1 pass 且全量重跑通过，阈值未改；首次全量出现 base 中位数抖动 ratio 11.38x 环境性波动，同 S5 记录）/ game-service 362 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2249 passed + 2 skipped（既有 app-endpoint `.mjs` SyntaxError 环境失败区分）/ admin static 881 + 3 探针 / 各包 lint 通过 / doc-sync 17。
 - **代码审查**：独立 reviewer 无 Critical/Important；4 Minor：M1 已修复（Board 已选红中可点击取消）、M2 已修复（shared hz 缺 hongzhong 容错）、M3 登记（shared 未单列 xlch/xlch_hz 动作流，路径无关且出站/客户端/全量回归覆盖）、M4 已同步文档；修复提交 `c79577b`。
 - **已知边界/下一片**：S7 客户端完整交互、后台表单/探针完整红中章节、conformance 新 slice、全量收口；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记。
+
+## 红中麻将 S7 客户端/后台/文档/conformance 收口片（2026-12-20）
+
+- **交付**：客户端 `lackRecommendationOf` 纯 helper（只统计万/筒/条，红中忽略）、Settlement hz 文案（红中血战到底/红中血流成河/成都红中预设）、GameRuleDialog/History/Board hz 测试；后台 `HZ_RULES_FORM` 分组 note 已完成口径、`admin/app.js`/`verify-admin-static`/protocol gate 发布顺序+暗上线文案（种子与默认 `enabled=false`/`exchangeable=false` 不变）；`docs/games/mahjong.md` 新增 §3B 红中变体完整章节、§8 门禁整句重写与 doc-sync 5 处旧断言更新+S7 锚点；conformance `slice-42-mahjong-hz`（两变体免费匹配/112 牌 60 墙/换三张/整局结算/34 位记录/显式 PUT 两变体 rules 与 finally 还原 GET 自证）+ `mahjong-driver` 可选 `stepTimeoutMs` 与 hz `discardable=false` 红中兜底 + run.ts/package.json 注册与单测。
+- **偏差/裁决**：
+  - 客户端视觉样式/动画/提示按总设计 §7/§11.3 未定义新规范，S7 不做重设计（仅展示性收口与测试）；红中种子保持暗上线。
+  - conformance 本机无 Docker CLI（`which docker` 不存在），slice-42 按 slice-40/41 先例仅做实现/注册/build/test/lint，真栈未跑；`baselines.json` 的 slice-40/41/42 条目待合 master 权威全序轮回填并校验 `check-baselines full`（不在本片伪造回填）。
+  - code review M5：定缺 helper 测试锁定推荐输出，`counts[t.s]++` 越界写法过滤作为实现/审查约定；不增加内部实现断言。
+- **验证**：protocol 476 / shared 814（含 doc-sync 18、oracle/compact/性能）/ game-service 362 / config-service 515 / room-service 1198 / user-service 463 passed（2 auth bcrypt 既有环境失败）/ api-gateway 511 / client 2255 passed + 2 skipped（既有 app-endpoint `.mjs` 环境失败）/ conformance build+70+lint / admin static 886 + 4 探针 / 各包 lint 通过。并发执行两包全量曾 1 项环境性失败，串行复跑全绿。
+- **代码审查**：独立 reviewer 无 Critical/Important；5 Minor：M1 driver 非已胡红中兜底推广+注释、M2 driver xzdd_hz/stepTimeoutMs 单测、M3 slice-42 终局视图断言、M4 plan/docs 同步与 baselines 待回填登记、M5 helper 单测约定；修复提交 `00cd669`。
+- **已知边界/后续**：S7 为最后一片；新视觉动画/提示或强制客户端版本机制如需另立项；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记；红中两变体仍默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）并经确认。

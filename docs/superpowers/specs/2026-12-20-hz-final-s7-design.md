@@ -1,7 +1,7 @@
 # 红中麻将 S7：客户端/后台/文档/conformance 收口设计
 
 - 日期：2026-12-20
-- 状态：v3（已按设计审查 H1–H6/M1–M5 与计划审查 H1–H2/L1–L4 修订）
+- 状态：v4（实现完成；已按设计/计划/代码审查修订）
 - 上游总设计：`docs/superpowers/specs/2026-12-19-chengdu-hongzhong-exchange-design.md`（v4，重点 §4.2、§5.2、§7、§9、§10 S7 行、§11.3、§12、§13）
 - 已完成：S1 骨架、S2 引擎、S3 交互、S4 useInClaims、S5 字牌副露、S6 exchangeable（基线 `b0bd12f`，已部署 `dev-b0bd12f`）
 - 流程依据：`docs/dev-process.md`
@@ -172,3 +172,19 @@ else if (r.rulesPreset && r.rulesPreset !== 'tuidaohu' && r.rulesPreset !== 'sha
 | 低 | L2 | driver hz 兜底读取路径/夹具未写实 | D7/§2.1 明确 `view.mahjongRules.hz?.hongzhong.discardable === false`、`isRedDragon`、`stepTimeoutMs` 用于错误文案、单测显式 hz 规则夹具 |
 | 低 | L3 | 探针依赖 protocol dist；baselines 40/41/42 待回填 | Task2 先 `npm -C packages/protocol run build`（或 root verify 脚本）；§2.1/Task5 登记 40/41/42 待权威轮回填 |
 | 低 | L4 | §3B 插入位置/verify 泛化负断言/admin 默认 false 断言保留 | D5/§2.1 明确插在 §3A 后 §4 前；verify 加 `!/完成前禁止开启/` 泛化断言并保留 445/446 默认 false 检查 |
+
+### 9.3 代码审查（独立 reviewer，2026-12-20，`b0bd12f..f19ac91`，修复 `00cd669`）
+
+结论：无 Critical / Important；5 项 Minor（部分修复/登记）：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 次要 | M1 | driver hz `discardable=false` 兜底仅覆盖 xlch 已胡摸红中；非已胡 hand[0] 仍可能出红中非法；注释旧 | 已修复：非已胡/全部 hz 路径均优先非红中、仅红中兜底；注释同步 |
+| 次要 | M2 | 缺 xzdd_hz 定缺/出牌动作与 stepTimeoutMs 显式单测 | 已补 driver 单测（xzdd_hz exchange/lack/兜底 + playMahjongToEnd 可选参数类型） |
+| 次要 | M3 | slice-42 未断言终局视图无 exchangeResult；restore/客户端失败路径 | 已补 finalViews 无 exchangeResult 断言；客户端关闭/还原由 finally 保证，restore 异常向调用方抛出 |
+| 次要 | M4 | plan Spec 版本仍 v2；docs §3B effectivePatterns 细节 | 已同步 plan v3、docs 补 `hasTerminalTile`/七对独立控制说明；baselines 40/41/42 在完成记录/台账登记待权威轮回填 |
+| 次要 | M5 | helper 单测对 `counts[t.s]++` 越界写法判别力有限 | 登记：spec D1 已明示测试锁输出 + helper 显式三门过滤；不增加对内部实现的脆弱断言 |
+
+### 9.4 完成记录（2026-12-20）
+
+- 提交/验证/边界见 S7 plan 完成记录；基线 `b0bd12f`（S6）。红中两变体种子/默认配置保持 `enabled=false`、`exchangeable=false`；未开启玩法；未提交 `AGENTS.md`；conformance 真栈因本机无 Docker 未跑（已登记）。
