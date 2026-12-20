@@ -25,13 +25,13 @@ describe('mahjong hu decomposition', () => {
       t(1, 5),
       t(1, 5),
     ];
-    expect(canHuShape(hand, [], 2)).toBe(true);
-    expect(huDecompositions(hand, [], 2).length).toBeGreaterThan(0);
+    expect(canHuShape(hand, [], 2, null)).toBe(true);
+    expect(huDecompositions(hand, [], 2, null).length).toBeGreaterThan(0);
   });
 
   it('缺门有牌 ⇒ 不能胡', () => {
     const hand = [...tiles(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3]), t(2, 5), t(2, 5)];
-    expect(canHuShape(hand, [], 2)).toBe(false);
+    expect(canHuShape(hand, [], 2, null)).toBe(false);
   });
 
   it('七对：四张算两对', () => {
@@ -39,7 +39,7 @@ describe('mahjong hu decomposition', () => {
       ...tiles(0, [1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]),
     ];
     expect(isSevenPairs(hand)).toBe(true);
-    expect(canHuShape(hand, [], 1)).toBe(true);
+    expect(canHuShape(hand, [], 1, null)).toBe(true);
   });
 });
 

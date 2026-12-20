@@ -7,11 +7,23 @@ import {
   MAHJONG_RED_DRAGON_COUNT,
   MAHJONG_RED_DRAGON_TILE,
   MAHJONG_SICHUAN_TILE_TYPES,
+  tileType,
   type HzRulesConfig,
+  type MahjongMeldView,
   type MahjongRulesConfig,
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
+
+/** 癞子分解/计分所需 options（`null` = 普通无癞子快路径）。定义于此作为唯一真源。 */
+export interface HuWildcardOptions {
+  wildcard: Tile;
+  allowOverFour: boolean;
+  substituteLackSuit: boolean;
+  sevenPairsWithWildcard: boolean;
+  wildcardRoot: boolean;
+  wildcardLongQiDui: boolean;
+}
 
 export const RED_DRAGON_TILE: Readonly<Tile> = Object.freeze({
   s: MAHJONG_RED_DRAGON_TILE.s,
@@ -93,4 +105,63 @@ export function wallSizeForRules(rules: MahjongRulesConfig): number {
   if (hzRulesOf(rules)) return 108 + MAHJONG_RED_DRAGON_COUNT;
   if (rules.preset === 'tuidaohu' || rules.preset === 'shanxi') return 136;
   return 108;
+}
+
+/** 由规则生成癞子分解 options；非 chengdu_hz 规则返回 null（走无癞子快路径）。 */
+export function huWildcardOptionsOf(rules: MahjongRulesConfig): HuWildcardOptions | null {
+  const hz = hzRulesOf(rules);
+  const wildcard = wildcardTileOf(rules);
+  if (!hz || !wildcard) return null;
+  return {
+    wildcard,
+    allowOverFour: hz.wildcard.allowOverFour,
+    substituteLackSuit: hz.wildcard.substituteLackSuit,
+    sevenPairsWithWildcard: hz.fan.sevenPairsWithWildcard,
+    wildcardRoot: hz.fan.wildcardRoot,
+    wildcardLongQiDui: hz.fan.wildcardLongQiDui,
+  };
+}
+
+function validEffectiveType(meld: MahjongMeldView): number | null {
+  const et: unknown = meld.effectiveType;
+  if (typeof et === 'number' && Number.isInteger(et)) return et;
+  return null;
+}
+
+/** 副露有效牌型 id（0..33）：有效整数 effectiveType 优先，否则取 tiles[0] 的 tileType；空副露 -1。 */
+export function effectiveMeldType(meld: MahjongMeldView): number {
+  const et = validEffectiveType(meld);
+  if (et !== null) return et;
+  const first = meld.tiles[0];
+  return first ? tileType(first) : -1;
+}
+
+/** 副露中作为癞子代位的红中张数（缺省 0）。 */
+export function effectiveMeldWildcardCount(meld: MahjongMeldView): number {
+  return meld.wildcardCount ?? 0;
+}
+
+/** 副露是否含癞子代位（wildcardCount>0）。 */
+export function meldHasWildcardSubstitution(meld: MahjongMeldView): boolean {
+  return effectiveMeldWildcardCount(meld) > 0;
+}
+
+/**
+ * 副露有效数牌计数（27 型）：
+ * - effectiveType 为有效整数：0..26 ⇒ 整副张数计入该型；其余（字牌/越界）忽略；
+ * - effectiveType 缺失/非整数：逐张按 tile.s<=2 的 tileType 计入（字牌忽略）。
+ */
+export function effectiveMeldNumberCounts(melds: readonly MahjongMeldView[]): number[] {
+  const counts = new Array<number>(MAHJONG_SICHUAN_TILE_TYPES).fill(0);
+  for (const meld of melds) {
+    const et = validEffectiveType(meld);
+    if (et !== null) {
+      if (et >= 0 && et < MAHJONG_SICHUAN_TILE_TYPES) counts[et]! += meld.tiles.length;
+      continue;
+    }
+    for (const tile of meld.tiles) {
+      if (tile.s <= 2) counts[tile.s * 9 + (tile.r - 1)]! += 1;
+    }
+  }
+  return counts;
 }

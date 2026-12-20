@@ -13,7 +13,7 @@ import { huDecompositions } from './hu';
 import { scoreBestHand } from './scoring';
 import { tdhTingResult, tdhTingTiles } from './tdh/score';
 import { sxTingResult, sxTingTiles } from './sx/score';
-import { hzRulesOf } from './wildcard';
+import { hzRulesOf, huWildcardOptionsOf } from './wildcard';
 
 export interface TingResult {
   tiles: Tile[];
@@ -38,7 +38,7 @@ export function tingTiles(
     const tile = tileFromType(type);
     if (tile.s === lackSuit) continue;
     const candidate = [...hand, tile];
-    if (huDecompositions(candidate, melds, lackSuit).length === 0) continue;
+    if (huDecompositions(candidate, melds, lackSuit, huWildcardOptionsOf(rules)).length === 0) continue;
     const score = scoreBestHand({
       hand: candidate,
       melds,

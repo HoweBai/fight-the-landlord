@@ -8,6 +8,7 @@ import {
 import { isHued, variantOf, type MahjongPlayer, type MahjongSession } from './session';
 import { canMeldedGang, hasLackTiles } from './lack';
 import { huDecompositions } from './hu';
+import { huWildcardOptionsOf } from './wildcard';
 import { scoreBestHand, type ScoreResult } from './scoring';
 import { EMPTY_HU_CONTEXT, type HuContext } from './features';
 import { tdhCanGangFromDiscard, tdhCanPeng, tdhCheckHu, tdhClaimCandidatesFor } from './tdh';
@@ -82,7 +83,9 @@ export function checkHu(
   if (!player || player.isOut) return { ok: false };
   if (tile.s === player.lackSuit) return { ok: false };
   const hand = selfDraw ? player.hand : [...player.hand, tile];
-  if (huDecompositions(hand, player.melds, player.lackSuit!).length === 0) return { ok: false };
+  if (huDecompositions(hand, player.melds, player.lackSuit!, huWildcardOptionsOf(session.rules)).length === 0) {
+    return { ok: false };
+  }
   const score = scoreBestHand({
     hand,
     melds: player.melds,

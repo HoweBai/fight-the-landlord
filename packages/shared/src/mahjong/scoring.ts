@@ -14,6 +14,7 @@ import {
   type Tile,
 } from '@fight-the-landlord/protocol';
 import { huDecompositions } from './hu';
+import { huWildcardOptionsOf } from './wildcard';
 import { deriveFeatures, type HandFeatures, type HuContext } from './features';
 
 export interface ScoreItem {
@@ -248,7 +249,12 @@ export function scoreBestHand(input: {
   context: HuContext;
   rules: MahjongRulesConfig;
 }): ScoreResult {
-  const decomps = huDecompositions(input.hand, input.melds, input.lackSuit);
+  const decomps = huDecompositions(
+    input.hand,
+    input.melds,
+    input.lackSuit,
+    huWildcardOptionsOf(input.rules),
+  );
   if (decomps.length === 0) throw new ProtocolError('手牌不是合法胡牌型');
   let best: ScoreResult | undefined;
   for (const d of decomps) {

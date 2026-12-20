@@ -51,6 +51,10 @@ export interface MahjongMeldView {
   fromSeat?: number;
   /** 吃牌中被吃的那张弃牌（用于弃牌隐藏归类；缺省时按 tiles[0]）。 */
   claimedTile?: Tile;
+  /** 红中变体特殊副露：癞子替牌 = 0..26 的有效牌型；天然红中字牌副露 = 31；普通天然数牌副露缺省。 */
+  effectiveType?: number;
+  /** 该副露中作为癞子代位的红中张数（0..3）；普通/字牌红中副露缺省。 */
+  wildcardCount?: number;
 }
 
 export interface MahjongHuInfo {
