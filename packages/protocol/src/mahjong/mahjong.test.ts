@@ -100,12 +100,26 @@ describe('mahjong protocol', () => {
         payload: { cards: [{ r: 3, s: 0 }], mahjong: { type: 'selfDrawHu' } },
       }),
     ).toThrow(ProtocolError);
+    // S6：协议层不再校验同花色（由引擎 validateExchangePick 权威校验）。
     expect(() =>
       validateClientMessage('game.play', {
         ...body,
         payload: { mahjong: { type: 'exchange', tiles: [tile(0, 1), tile(1, 2), tile(0, 3)] } },
       }),
-    ).toThrow(/same suit/);
+    ).not.toThrow();
+    // 形状非法（风牌/非 3 张）仍协议层拒绝。
+    expect(() =>
+      validateClientMessage('game.play', {
+        ...body,
+        payload: { mahjong: { type: 'exchange', tiles: [{ s: 3, r: 1 }, tile(0, 2), tile(0, 3)] } },
+      }),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      validateClientMessage('game.play', {
+        ...body,
+        payload: { mahjong: { type: 'exchange', tiles: [tile(0, 1), tile(0, 2)] } },
+      }),
+    ).toThrow(ProtocolError);
   });
 
   it('outbound mahjong view passes leak guard', () => {

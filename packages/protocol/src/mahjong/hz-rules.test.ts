@@ -44,6 +44,22 @@ describe('hz 规则对象（chengdu_hz）', () => {
     });
   });
 
+  it('exchangeable：默认 false；单项开启仅改该项且不引入依赖冲突', () => {
+    expect(DEFAULT_HZ_RULES.hongzhong.exchangeable).toBe(false);
+    expect(parseHzRules({ hongzhong: { exchangeable: true } })).toEqual({
+      ...DEFAULT_HZ_RULES,
+      hongzhong: { ...DEFAULT_HZ_RULES.hongzhong, exchangeable: true },
+    });
+    const parsed = parseMahjongRules({
+      preset: 'chengdu_hz',
+      hz: { hongzhong: { exchangeable: true } },
+    });
+    expect(parsed.hz?.hongzhong.exchangeable).toBe(true);
+    expect(parsed.hz?.hongzhong.discardable).toBe(DEFAULT_HZ_RULES.hongzhong.discardable);
+    expect(parsed.hz?.hongzhong.meldable).toBe(DEFAULT_HZ_RULES.hongzhong.meldable);
+    expect(parsed.exchangeThreeEnabled).toBe(DEFAULT_CHENGDU_RULES.exchangeThreeEnabled);
+  });
+
   it('parseHzRules：缺省/部分合并默认/合法开启', () => {
     expect(parseHzRules(undefined)).toEqual(DEFAULT_HZ_RULES);
     expect(parseHzRules({})).toEqual(DEFAULT_HZ_RULES);

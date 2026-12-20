@@ -268,4 +268,20 @@ describe('红中变体规则摘要', () => {
     expect(buildMahjongRuleSummaryCompact(chengdu, 'xzdd')).not.toContain('红中');
     expect(buildMahjongRuleSummaryCompact(chengdu, 'xlch')).not.toContain('红中');
   });
+
+  it('exchangeable 摘要文案：默认不可参与，开启后显示可参与', () => {
+    const baseView = mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES);
+    const off = buildMahjongRuleSummary(baseView, 'xzdd_hz');
+    expect(off).toContain('带红中：不可参与换三张');
+    expect(off).not.toContain('带红中：可参与换三张');
+    const onView = {
+      ...baseView,
+      hz: {
+        ...baseView.hz!,
+        hongzhong: { ...baseView.hz!.hongzhong, exchangeable: true },
+      },
+    };
+    const on = buildMahjongRuleSummary(onView, 'xzdd_hz');
+    expect(on).toContain('带红中：可参与换三张');
+  });
 });

@@ -33,6 +33,7 @@ import {
   tileType,
   type Tile,
 } from './mahjong/tile';
+import { isValidMahjongExchangePick } from './mahjong/exchange';
 // 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
 import {
   isHongzhongVariant,
@@ -611,11 +612,10 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
   assertStr(v.type, `${path}.type`);
   switch (v.type) {
     case 'exchange': {
-      assertTileArray(v.tiles, `${path}.tiles`);
+      // S6：协议层只校验形状（3 张四川数牌或红中），不校验同花色/配置/手牌归属；
+      // 这些由引擎 validateExchangePick(hand, tiles, rules) 权威校验。
+      assertTileArray(v.tiles, `${path}.tiles`, 'sichuan+redDragon');
       if (v.tiles.length !== 3) throw new ProtocolError(`${path}.tiles must have exactly 3 tiles`);
-      if (new Set(v.tiles.map((t) => t.s)).size !== 1) {
-        throw new ProtocolError(`${path}.tiles must be the same suit`);
-      }
       break;
     }
     case 'lack':
@@ -653,11 +653,22 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
   }
 }
 
+function hzExchangeableFlag(rules: unknown): boolean {
+  if (!isObj(rules)) return false;
+  if (rules.preset !== 'chengdu_hz') return false;
+  const hz = rules.hz;
+  if (!isObj(hz)) return false;
+  const hongzhong = hz.hongzhong;
+  if (!isObj(hongzhong)) return false;
+  return hongzhong.exchangeable === true;
+}
+
 function assertMahjongPlayerView(v: unknown, path: string): asserts v is MahjongPlayerView {
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongPlayerView object`);
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
   if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
+  const viewVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
   const tileMode = tileModeOfVariant(v.variant);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
@@ -668,7 +679,8 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   assertTileArray(v.hand, `${path}.hand`, tileMode);
   // 血流：刚摸到的牌（仅本人；投影由 game-service 负责，这里只校验形状）。
   if (v.lastDrawTile !== undefined) assertTile(v.lastDrawTile, `${path}.lastDrawTile`, tileMode);
-  // v21 换三张结果：仅 lack 阶段、仅本人 myPick；方向三值枚举（拒绝 random）、3 张同花色。
+  // v21 换三张结果：仅 lack 阶段、仅本人 myPick；方向三值枚举（拒绝 random）。
+  // S6：hz 且 hz.hongzhong.exchangeable=true 允许红中参与校验；其余沿用同花四川数牌限制。
   if (v.exchangeResult !== undefined) {
     if (v.state !== 'lack') {
       throw new ProtocolError(`${path}.exchangeResult is only allowed in lack state`);
@@ -687,10 +699,14 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
     if (!Array.isArray(er.myPick) || er.myPick.length !== 3) {
       throw new ProtocolError(`${path}.exchangeResult.myPick must have length 3`);
     }
-    er.myPick.forEach((t, i) => assertTile(t, `${path}.exchangeResult.myPick[${i}]`));
-    const suit = (er.myPick[0] as Tile).s;
-    if ((er.myPick as Tile[]).some((t) => t.s !== suit)) {
-      throw new ProtocolError(`${path}.exchangeResult.myPick must be same suit`);
+    const allowExchangeRedDragon =
+      isHongzhongVariant(viewVariant ?? 'xzdd') && hzExchangeableFlag(v.mahjongRules);
+    if (!isValidMahjongExchangePick(er.myPick, allowExchangeRedDragon)) {
+      throw new ProtocolError(
+        allowExchangeRedDragon
+          ? `${path}.exchangeResult.myPick must be 3 tiles of the same suit or red dragons`
+          : `${path}.exchangeResult.myPick must be 3 Sichuan tiles of the same suit`,
+      );
     }
   }
   if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== 4) {
@@ -738,7 +754,6 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
     throw new ProtocolError(`${path}.melds must have length 4`);
   }
   {
-    const viewVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
     v.melds.forEach((list, seat) => {
       if (!Array.isArray(list)) {
         throw new ProtocolError(`${path}.melds[${seat}] must be an array`);
