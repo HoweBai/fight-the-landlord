@@ -287,3 +287,23 @@ it('§8 后台编辑说明麻将总览唯一总闸与大厅可见条件', () => 
   - **Important 3**：缺取消/PUT 失败回滚测试与成功状态等待竞态 → 新增 confirm=false、PUT 500 场景；成功切换后 `waitFor` 表格行刷新、重查 checkbox、限定 `.game-switch-card .mj-goto-overview` 与 `.mj-variant-status .mj-goto-overview` 选择器；已写入 Task 2/3。
   - **Minor**：`makeDom` 明确返回 `state`；无总闸键第二 DOM 校验 `errors.length===0`；nav 计数用 `waitFor`；补 `normalizeCfgDomain` 含 `domainSnapshotCount(` 静态断言；已写入 Task 1/2/3。
 - 计划审查后状态：可进入 TDD 实现。
+
+## 执行完成记录（2026-12-20）
+
+- [x] **Task 1**：`a36c184` — `mahjongVariantState` 纯函数 + `verify-admin-static.mjs` 真值表（红 → 绿）。
+- [x] **Task 2**：`a129ca5` — 总览域/左树叶/总览页/搜索只读总闸/变体页去总闸卡 + probe/静态闸（红 → 绿）；三规则表单探针回归绿。
+- [x] **Task 3**：`7707afc` — 变体页 5 状态只读引导 + 防死按钮 + probe/静态闸（红 → 绿）；三规则表单探针回归绿。
+- [x] **Task 4**：`4aaacc1` — `docs/games/mahjong.md` §8 + `doc-sync.test.ts` 锚点（红 → 绿） + shared lint。
+- [x] **Task 5 代码审查**：独立 subagent `1f7b3d7..HEAD`，无 Critical/Important；4 Minor 已修复/登记（`519a6ab`）。
+- [x] **Task 5 全量验证**：
+  - `node scripts/verify-admin-static.mjs` → 949 checks passed
+  - `node scripts/admin-config-tabs-probe.mjs` → 192 checks passed
+  - `node scripts/admin-mahjong-rules-form-probe.mjs` → 123 checks passed
+  - `node scripts/admin-tdh-rules-form-probe.mjs` → 70 checks passed
+  - `node scripts/admin-hz-rules-form-probe.mjs` → 416 checks passed
+  - `npm -C packages/protocol test` → 38 files / 476 tests passed
+  - `npm -C packages/shared test` → 70 files / 815 tests passed（含 doc-sync 19）
+  - `npm -C packages/shared run lint` → 通过
+- [x] 任务 5 完成记录/台账：spec §10、本 plan、`deviation-ledger.md` 已更新；工作区仅剩既有 `AGENTS.md` 修改。
+- 推送 `dev` / 部署测试服：本次交付执行（handoff §5 临时 token 方式，不打印 token/不改配置；结果见交付报告）。
+- 交付报告：变更内容/验证证据/commit/推送部署结果/已知边界。

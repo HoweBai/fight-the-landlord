@@ -936,3 +936,16 @@
 - **验证**：protocol 476 / shared 814（含 doc-sync 18、oracle/compact/性能）/ game-service 362 / config-service 515 / room-service 1198 / user-service 463 passed（2 auth bcrypt 既有环境失败）/ api-gateway 511 / client 2255 passed + 2 skipped（既有 app-endpoint `.mjs` 环境失败）/ conformance build+70+lint / admin static 886 + 4 探针 / 各包 lint 通过。并发执行两包全量曾 1 项环境性失败，串行复跑全绿。
 - **代码审查**：独立 reviewer 无 Critical/Important；5 Minor：M1 driver 非已胡红中兜底推广+注释、M2 driver xzdd_hz/stepTimeoutMs 单测、M3 slice-42 终局视图断言、M4 plan/docs 同步与 baselines 待回填登记、M5 helper 单测约定；修复提交 `00cd669`。
 - **已知边界/后续**：S7 为最后一片；新视觉动画/提示或强制客户端版本机制如需另立项；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记；红中两变体仍默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）并经确认。
+
+## 后台麻将总览页优化（方案 A，2026-12-20）
+
+- **交付**：麻将组新增「麻将总览」域/左树叶（`mahjong-overview` / `nav-cfg-mahjong-overview-btn`）；总览页顶部唯一可编辑「麻将总开关（影响全部 6 个变体）」卡 + 大厅可见条件说明 + 6 变体只读状态表（变体开关/三场次/档位表/规则/大厅可见性与缺失项/进入配置跳转）；搜索态总闸改只读卡片并引导回总览；变体页去组头总闸卡、保留本变体开关键卡与 5 状态只读引导；`mahjongVariantState` 纯函数；计数规则（总览计数=总闸键数，变体计数不含总闸）；探针/静态闸/文档/doc-sync/台账同步。提交 `a36c184`、`a129ca5`、`7707afc`、`4aaacc1`、`519a6ab`。
+- **偏差/裁决**：
+  - 按用户要求总览页是域视图唯一可修改 `game.mahjong.enabled` 的页面；搜索态命中总闸时改为只读卡（无 input，按钮跳总览），不再搜索态直接 PUT。
+  - 总闸键未下发时总览叶隐藏且变体页不出「去麻将总览」死按钮；rooms 页签无已下发键时不出「去『场次开关』」按钮。
+  - 可见条件严格按用户确认的四条件（含档位表非空）；客户端 `isMahjongVariantPlayable` 对 xzdd 旧回落较宽松的差异记录于 spec，不改客户端/后端；档位/规则列用 `未下发` 区分快照缺键与空/坏值。
+  - 变体页状态优先级 `master-off > variant-off > rooms-off > levels-empty > visible`，避免变体关闭时误报「变体已开」；档位表为空不误报「当前已开放到大厅」。
+  - 范围边界：仅改 admin 前端、探针/静态闸、文档/测试与流程产物；未改配置键/后端契约/默认值/玩法；红中两变体仍默认暗上线（`enabled=false`、`exchangeable=false`）；未提交既有 `AGENTS.md`。
+- **验证**：admin static 949 checks / config-tabs probe 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 / protocol 476（38 files）/ shared 815（70 files，doc-sync 19）/ shared lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；4 Minor（总览职责注释、静态闸关键文案以运行时探针兜底、探针补无场次键防死按钮且变体 confirm/tail 沿用既有纯函数测试、流程记录）已修复/登记（`519a6ab`）。
+- **已知边界/后续**：总览机制当前仅麻将组服务，其它组新增 `groupHeaderKeys` 须同步提供总览域；静态闸关键文案子串断言以运行时探针为准；既有红中/麻将缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用既有登记。

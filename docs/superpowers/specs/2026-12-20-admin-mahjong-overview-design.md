@@ -252,3 +252,20 @@ function buildGameHeader(domain, key, { readOnly = false } = {}) {
   - D11/§5.6：可见夹具放 tdh/sx/xzdd_hz，保留 xzdd/xlch 原页签断言；探针加有状态 PUT mock、confirm 捕获、六变体遍历、无总闸键 DOM 场景。
   - D7：rooms 按钮要求 rooms 页签存在且在快照中有键；§5.3 明确遍历全部组头键且 N 动态派生；文档 §8 纳入更新。
 - 设计审查后状态：可进入实现计划。
+
+### 代码审查（2026-12-20）
+
+- reviewer：独立 subagent（只读审查 `1f7b3d7..HEAD` 实现 diff，对照 spec/plan，≤15 次工具调用；实跑 5 个 admin 门禁全绿；未改文件）。
+- 结论：**无 Critical / 无 Important**；4 Minor：
+  1. 总闸逻辑当前非通用（仅麻将组有组头键；`renderCfgDomain` 不再渲染组头键、搜索只读卡固定跳 `mahjong-overview`）→ 已加职责注释；登记为后续若其它组新增组头键须同步提供总览域。
+  2. 静态闸关键文案为子串断言，可能被注释/未用字符串满足 → 已由运行时探针与 `new Function` 纯函数真值表兜底；登记后续关键文案以 DOM 探针为准。
+  3. 探针缺口：rooms 页签键全未下发不出 `mj-goto-rooms`、变体关闭 confirm/last tail 的 DOM 层断言 → 已补「无场次键快照不放死按钮」探针；变体 confirm/tail 沿用既有 `lastVariantWarning`/`lastEnabledGameWarning` 真值表测试（`buildGameHeader` tail 逻辑保持未改）。
+  4. 流程待办（spec/plan 完成记录与台账）→ 本节与下文、plan、台账已更新。
+- 处置提交：`519a6ab`（次要项）。审查后无 Critical/Important 遗留。
+
+### 完成记录（2026-12-20）
+
+- 实现提交：`a36c184`（`mahjongVariantState` 纯函数 + 静态真值表）、`a129ca5`（总览域/左树/总览页/只读搜索总闸/变体页去总闸卡）、`7707afc`（变体页只读状态引导）、`4aaacc1`（文档 §8 + doc-sync）、`519a6ab`（代码审查次要项）。
+- 全量验证：`verify-admin-static.mjs` 949 checks；`admin-config-tabs-probe.mjs` 192 checks；`admin-mahjong-rules-form-probe.mjs` 123；`admin-tdh-rules-form-probe.mjs` 70；`admin-hz-rules-form-probe.mjs` 416；`packages/protocol test` 476 passed / 38 files；`packages/shared test` 815 passed / 70 files（含 doc-sync 19）；`packages/shared run lint` 通过。
+- 范围核查：仅改 admin 前端、探针/静态闸、文档/测试与流程产物；未改配置键/后端契约/默认值/玩法；红中两变体仍默认暗上线；工作区仅保留既有 `AGENTS.md` 未提交修改。
+- 推送/部署：全量验证通过后推送 `dev` 并部署测试服（见交付报告）。
