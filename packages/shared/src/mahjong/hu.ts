@@ -31,7 +31,7 @@ export interface SetDesc {
 }
 
 export interface Decomposition {
-  /** 标准型：4 副（含副露）；七对：空数组。 */
+  /** 标准型：4 副（含副露）；七对：空数组。只读约定：同结构变体共享数组，不得原地修改。 */
   sets: SetDesc[];
   /** 标准型将牌牌型；七对 -1。 */
   pair: number;
@@ -40,7 +40,7 @@ export interface Decomposition {
   quadTypes: number[];
   /** 本分解用掉的红中（手牌内）张数；无癞子路径恒 0。 */
   wildcardsUsed: number;
-  /** 天然 + 红中代位后的有效手牌（不含红中本体，按牌型升序）。 */
+  /** 天然 + 红中代位后的有效手牌（不含红中本体，按牌型升序）。只读约定：同结构变体共享数组，不得原地修改。 */
   effectiveHandTiles: Tile[];
   /** 标准型将牌中的天然牌张数；七对固定 0。 */
   pairNaturalCount: number;
@@ -179,7 +179,7 @@ function legacyHuDecompositions(
 
 /** 分解器后缀记忆化缓存（同一 ting 多次候选可共享；键含 allowedMask）。 */
 export interface HuSetMemo {
-  mask?: string;
+  mask?: number;
   setLists: Map<number, Map<number, number[]>>;
   allWildLists: Map<number, number[]>;
 }
@@ -336,7 +336,10 @@ interface WildcardCollected {
   sevenOut: Map<string, number[]>;
 }
 
-/** 紧凑分解结构（供 ting 性能路径；与 huDecompositions 同集合/同口径）。 */
+/**
+ * 紧凑分解结构（内部性能路径，供 ting/scoreBestHand 使用；与 huDecompositions 同集合/同口径）。
+ * 不是对外稳定契约，后续切片不应依赖。
+ */
 export interface HuCompact {
   needSets: number;
   wildcardsUsed: number;
@@ -360,12 +363,8 @@ export function collectHuCompact(
     wildcardsUsed: collected.W,
     quadTypes: collected.quadTypes,
     meldCounts: collected.meldCounts,
-    standard: [...collected.standardOut.values()].map((r) => ({
-      pair: r.pair,
-      setsPacked: r.setsPacked,
-      variantMask: r.variantMask,
-    })),
-    sevenPairs: [...collected.sevenOut.values()].map((counts) => [...counts]),
+    standard: [...collected.standardOut.values()],
+    sevenPairs: [...collected.sevenOut.values()],
   };
 }
 
@@ -421,8 +420,10 @@ function collectWildcardInternal(
     allowed[type] = true;
     allowedTypes.push(type);
   }
-  let allowedMask = '';
-  for (let type = 0; type < MAHJONG_TILE_TYPES; type += 1) allowedMask += allowed[type] ? '1' : '0';
+  let allowedMask = 0;
+  for (let type = 0; type < MAHJONG_TILE_TYPES; type += 1) {
+    if (allowed[type]) allowedMask |= 1 << type;
+  }
   const meldCounts = options.allowOverFour ? null : effectiveMeldNumberCounts(melds);
   let memo = memoInput ?? createHuSetMemo();
   if (memo.mask !== undefined && memo.mask !== allowedMask) memo = createHuSetMemo();
@@ -520,113 +521,108 @@ function collectWildcardInternal(
     const cached = outerMap?.get(innerKey);
     if (cached) return cached;
 
-    let results: number[] = [];
     const first = mask === 0 ? -1 : 31 - Math.clz32(mask & -mask);
     if (first < 0) {
-      if (wLeft === setsLeft * 3) results = allWildCombos(setsLeft);
-    } else {
-      const tripletId = 27 + first;
-      const maxNatural = Math.min(3, counts[first]!);
-      const firstPow = FIVE_POW[first < 9 ? first : first < 18 ? first - 9 : first - 18]!;
-      for (let k = 1; k <= maxNatural; k += 1) {
-        const needWild = 3 - k;
-        if (needWild > 0 && (!allowed[first] || wLeft < needWild)) continue;
-        const dec = k * firstPow;
-        const ng0 = first < 9 ? g0 - dec : g0;
-        const ng1 = first >= 9 && first < 18 ? g1 - dec : g1;
-        const ng2 = first >= 18 ? g2 - dec : g2;
-        counts[first]! -= k;
-        const ngMask = counts[first] === 0 ? mask & ~(1 << first) : mask;
-        for (const suffix of enumerateSets(counts, ngMask, ng0, ng1, ng2, wLeft - needWild, setsLeft - 1)) {
-          results.push(prependSet(suffix, setsLeft - 1, tripletId));
-        }
-        counts[first]! += k;
+      const combos = wLeft === setsLeft * 3 ? allWildCombos(setsLeft) : [];
+      let outer = memo.setLists.get(outerKey);
+      if (!outer) {
+        outer = new Map();
+        memo.setLists.set(outerKey, outer);
       }
-      const base = Math.floor(first / 9) * 9;
-      const baseG0 = first < 9 ? g0 - firstPow : g0;
-      const baseG1 = first >= 9 && first < 18 ? g1 - firstPow : g1;
-      const baseG2 = first >= 18 ? g2 - firstPow : g2;
-      for (let offset = 0; offset <= 2; offset += 1) {
-        const start = first - offset;
-        if (start < base || start + 2 > base + 8) continue;
-        const t1 = offset === 0 ? start + 1 : start;
-        const t2 = offset === 2 ? start + 1 : start + 2;
-        const p1 = FIVE_POW[t1 < 9 ? t1 : t1 < 18 ? t1 - 9 : t1 - 18]!;
-        const p2 = FIVE_POW[t2 < 9 ? t2 : t2 < 18 ? t2 - 9 : t2 - 18]!;
-        const hasNat1 = counts[t1]! > 0;
-        const hasNat2 = counts[t2]! > 0;
-        const canWild1 = wLeft > 0 && allowed[t1];
-        const canWild2 = wLeft > 0 && allowed[t2];
-        counts[first]! -= 1;
-        const baseMask = counts[first] === 0 ? mask & ~(1 << first) : mask;
-        // 1) 两个位置都用天然
-        if (hasNat1 && hasNat2) {
-          counts[t1]! -= 1;
-          counts[t2]! -= 1;
-          let ng0 = baseG0;
-          let ng1 = baseG1;
-          let ng2 = baseG2;
-          if (t1 < 9) ng0 -= p1;
-          else if (t1 < 18) ng1 -= p1;
-          else ng2 -= p1;
-          if (t2 < 9) ng0 -= p2;
-          else if (t2 < 18) ng1 -= p2;
-          else ng2 -= p2;
-          const m1 = counts[t1] === 0 ? baseMask & ~(1 << t1) : baseMask;
-          const m2 = counts[t2] === 0 ? m1 & ~(1 << t2) : m1;
-          for (const suffix of enumerateSets(counts, m2, ng0, ng1, ng2, wLeft, setsLeft - 1)) {
-            results.push(prependSet(suffix, setsLeft - 1, start));
-          }
-          counts[t2]! += 1;
-          counts[t1]! += 1;
-        }
-        // 2) t1 天然 + t2 红中
-        if (hasNat1 && canWild2) {
-          counts[t1]! -= 1;
-          let ng0 = baseG0;
-          let ng1 = baseG1;
-          let ng2 = baseG2;
-          if (t1 < 9) ng0 -= p1;
-          else if (t1 < 18) ng1 -= p1;
-          else ng2 -= p1;
-          const m1 = counts[t1] === 0 ? baseMask & ~(1 << t1) : baseMask;
-          for (const suffix of enumerateSets(counts, m1, ng0, ng1, ng2, wLeft - 1, setsLeft - 1)) {
-            results.push(prependSet(suffix, setsLeft - 1, start));
-          }
-          counts[t1]! += 1;
-        }
-        // 3) t1 红中 + t2 天然
-        if (canWild1 && hasNat2) {
-          counts[t2]! -= 1;
-          let ng0 = baseG0;
-          let ng1 = baseG1;
-          let ng2 = baseG2;
-          if (t2 < 9) ng0 -= p2;
-          else if (t2 < 18) ng1 -= p2;
-          else ng2 -= p2;
-          const m2 = counts[t2] === 0 ? baseMask & ~(1 << t2) : baseMask;
-          for (const suffix of enumerateSets(counts, m2, ng0, ng1, ng2, wLeft - 1, setsLeft - 1)) {
-            results.push(prependSet(suffix, setsLeft - 1, start));
-          }
-          counts[t2]! += 1;
-        }
-        // 4) 两个位置都用红中
-        if (canWild1 && canWild2 && wLeft >= 2) {
-          for (const suffix of enumerateSets(counts, baseMask, baseG0, baseG1, baseG2, wLeft - 2, setsLeft - 1)) {
-            results.push(prependSet(suffix, setsLeft - 1, start));
-          }
-        }
-        counts[first]! += 1;
+      outer.set(innerKey, combos);
+      return combos;
+    }
+    const resultSet = new Set<number>();
+    const tripletId = 27 + first;
+    const maxNatural = Math.min(3, counts[first]!);
+    const firstPow = FIVE_POW[first < 9 ? first : first < 18 ? first - 9 : first - 18]!;
+    for (let k = 1; k <= maxNatural; k += 1) {
+      const needWild = 3 - k;
+      if (needWild > 0 && (!allowed[first] || wLeft < needWild)) continue;
+      const dec = k * firstPow;
+      const ng0 = first < 9 ? g0 - dec : g0;
+      const ng1 = first >= 9 && first < 18 ? g1 - dec : g1;
+      const ng2 = first >= 18 ? g2 - dec : g2;
+      counts[first]! -= k;
+      const ngMask = counts[first] === 0 ? mask & ~(1 << first) : mask;
+      for (const suffix of enumerateSets(counts, ngMask, ng0, ng1, ng2, wLeft - needWild, setsLeft - 1)) {
+        resultSet.add(prependSet(suffix, setsLeft - 1, tripletId));
       }
+      counts[first]! += k;
     }
-
-    const seen = new Set<number>();
-    const deduped: number[] = [];
-    for (const packed of results) {
-      if (seen.has(packed)) continue;
-      seen.add(packed);
-      deduped.push(packed);
+    const base = Math.floor(first / 9) * 9;
+    const baseG0 = first < 9 ? g0 - firstPow : g0;
+    const baseG1 = first >= 9 && first < 18 ? g1 - firstPow : g1;
+    const baseG2 = first >= 18 ? g2 - firstPow : g2;
+    for (let offset = 0; offset <= 2; offset += 1) {
+      const start = first - offset;
+      if (start < base || start + 2 > base + 8) continue;
+      const t1 = offset === 0 ? start + 1 : start;
+      const t2 = offset === 2 ? start + 1 : start + 2;
+      const p1 = FIVE_POW[t1 < 9 ? t1 : t1 < 18 ? t1 - 9 : t1 - 18]!;
+      const p2 = FIVE_POW[t2 < 9 ? t2 : t2 < 18 ? t2 - 9 : t2 - 18]!;
+      const hasNat1 = counts[t1]! > 0;
+      const hasNat2 = counts[t2]! > 0;
+      const canWild1 = wLeft > 0 && allowed[t1];
+      const canWild2 = wLeft > 0 && allowed[t2];
+      counts[first]! -= 1;
+      const baseMask = counts[first] === 0 ? mask & ~(1 << first) : mask;
+      if (hasNat1 && hasNat2) {
+        counts[t1]! -= 1;
+        counts[t2]! -= 1;
+        let ng0 = baseG0;
+        let ng1 = baseG1;
+        let ng2 = baseG2;
+        if (t1 < 9) ng0 -= p1;
+        else if (t1 < 18) ng1 -= p1;
+        else ng2 -= p1;
+        if (t2 < 9) ng0 -= p2;
+        else if (t2 < 18) ng1 -= p2;
+        else ng2 -= p2;
+        const m1 = counts[t1] === 0 ? baseMask & ~(1 << t1) : baseMask;
+        const m2 = counts[t2] === 0 ? m1 & ~(1 << t2) : m1;
+        for (const suffix of enumerateSets(counts, m2, ng0, ng1, ng2, wLeft, setsLeft - 1)) {
+          resultSet.add(prependSet(suffix, setsLeft - 1, start));
+        }
+        counts[t2]! += 1;
+        counts[t1]! += 1;
+      }
+      if (hasNat1 && canWild2) {
+        counts[t1]! -= 1;
+        let ng0 = baseG0;
+        let ng1 = baseG1;
+        let ng2 = baseG2;
+        if (t1 < 9) ng0 -= p1;
+        else if (t1 < 18) ng1 -= p1;
+        else ng2 -= p1;
+        const m1 = counts[t1] === 0 ? baseMask & ~(1 << t1) : baseMask;
+        for (const suffix of enumerateSets(counts, m1, ng0, ng1, ng2, wLeft - 1, setsLeft - 1)) {
+          resultSet.add(prependSet(suffix, setsLeft - 1, start));
+        }
+        counts[t1]! += 1;
+      }
+      if (canWild1 && hasNat2) {
+        counts[t2]! -= 1;
+        let ng0 = baseG0;
+        let ng1 = baseG1;
+        let ng2 = baseG2;
+        if (t2 < 9) ng0 -= p2;
+        else if (t2 < 18) ng1 -= p2;
+        else ng2 -= p2;
+        const m2 = counts[t2] === 0 ? baseMask & ~(1 << t2) : baseMask;
+        for (const suffix of enumerateSets(counts, m2, ng0, ng1, ng2, wLeft - 1, setsLeft - 1)) {
+          resultSet.add(prependSet(suffix, setsLeft - 1, start));
+        }
+        counts[t2]! += 1;
+      }
+      if (canWild1 && canWild2 && wLeft >= 2) {
+        for (const suffix of enumerateSets(counts, baseMask, baseG0, baseG1, baseG2, wLeft - 2, setsLeft - 1)) {
+          resultSet.add(prependSet(suffix, setsLeft - 1, start));
+        }
+      }
+      counts[first]! += 1;
     }
+    const deduped = [...resultSet];
     let outer = memo.setLists.get(outerKey);
     if (!outer) {
       outer = new Map();

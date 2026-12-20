@@ -136,6 +136,11 @@ export function createHzFeatureContext(
         const first = meld.tiles[0];
         if (
           first &&
+          meld.tiles.length === 4 &&
+          (meld.effectiveType === undefined ||
+            (Number.isInteger(meld.effectiveType) &&
+              first.s <= 2 &&
+              meld.effectiveType === tileType(first))) &&
           meld.tiles.every(
             (tile) => tile.s <= 2 && tile.s === first.s && tile.r === first.r,
           )

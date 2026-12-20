@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyMahjongAction,
   createMahjongSession,
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
@@ -136,6 +137,29 @@ describe('视图听牌缓存（版本 + 座位）', () => {
     expect(mockedTing).toHaveBeenCalledTimes(2);
   });
 
+  it('真实动作路径：applyMahjongAction bump version 后缓存失效重算', () => {
+    const mockedTing = vi.mocked(tingResult);
+    const s = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [READY, [], [], []]);
+    s.players[1]!.lackSuit = null;
+    s.players[2]!.lackSuit = null;
+    s.players[3]!.lackSuit = null;
+    buildMahjongView(s, 0);
+    mockedTing.mockClear();
+
+    const next = applyMahjongAction(
+      s,
+      0,
+      { type: 'discard', tile: { ...READY[0]! } },
+      () => 0,
+    );
+    expect(next).not.toBe(s);
+    expect(next.version).toBe(s.version + 1);
+    mockedTing.mockClear();
+    const after = buildMahjongView(next, 0);
+    expect(mockedTing).toHaveBeenCalledTimes(1);
+    expect(after.version).toBe(next.version);
+  });
+
   it('四端口 view.tingSeats 同源：只胡红中手牌受 tingIncludesRedDragon 控制', () => {
     const on = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [RED_ONLY, [], [], []]);
     const vOn = buildMahjongView(on, 0);
@@ -170,6 +194,14 @@ describe('红中视图 claimsForMe / revealedHands / record 同步', () => {
     };
     const claimed = buildMahjongView(s, 0);
     expect(claimed.claimsForMe).toEqual([{ claim: 'pass' }]);
+
+    // 伪造红中碰副露：默认 meldable=false 不显示红中补杠死按钮
+    const forged = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [[RED, ...H('123456789m')], [], [], []]);
+    forged.players[0]!.melds = [
+      { kind: 'peng', tiles: [{ ...RED }, { ...RED }, { ...RED }], effectiveType: 31, wildcardCount: 0 },
+    ];
+    const forgedView = buildMahjongView(forged, 0);
+    expect(forgedView.claimsForMe.some((o) => o.claim === 'gang' && o.tile?.s === 4)).toBe(false);
   });
 
   it('revealedHands 红中排末尾（xlch_hz）', () => {

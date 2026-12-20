@@ -518,6 +518,32 @@ describe('红中癞子分解器独立暴力 oracle', () => {
     }
   }, 90000);
 
+  it('生产输出按独立规范 key 升序（排序稳定性复核）', () => {
+    const fixtures: Array<[Tile[], 0 | 1 | 2, HuWildcardOptions]> = [
+      [H('123456789m123p中中'), 2, opts()],
+      [H('111m222m333m444m中中'), 2, opts()],
+      [H('1234567899m中中中中'), 2, opts({ substituteLackSuit: true })],
+      [H('1111m23456789m中中'), 2, opts({ allowOverFour: false })],
+    ];
+    for (const [hand, lack, options] of fixtures) {
+      const keys = huDecompositions(hand, [], lack, options).map((d) => {
+        const eff = new Array<number>(27).fill(0);
+        for (const tile of d.effectiveHandTiles) eff[tileType(tile)] += 1;
+        return normKey({
+          sets: d.sets.map((s) => ({ ...s })),
+          pair: d.pair,
+          sevenPairs: d.sevenPairs,
+          quadTypes: [...d.quadTypes],
+          wildcardsUsed: d.wildcardsUsed,
+          effCounts: eff,
+          pairNaturalCount: d.pairNaturalCount,
+          pairWildcards: d.pairWildcards,
+        });
+      });
+      expect(keys, JSON.stringify(hand)).toEqual([...keys].sort());
+    }
+  });
+
   it('allowOverFour=false：5 张同型分解在双方均不存在；true 侧双方均存在', () => {
     const hand = H('1111m23456789m中中');
     const countType0 = (decomps: Decomposition[]): number =>

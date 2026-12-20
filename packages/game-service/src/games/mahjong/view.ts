@@ -17,7 +17,9 @@ import {
   canGangFromDiscard,
   canPeng,
   checkHu,
+  hzRulesOf,
   huHistoryOf,
+  isWildcardTile,
   isForcedHu,
   isHued,
   isTing,
@@ -58,6 +60,11 @@ interface SichuanTingCacheEntry {
   seats?: number[];
 }
 
+/**
+ * 缓存契约：键 = session 对象 + session.version。所有会改变手牌/副露/定缺/规则的
+ * 变更路径必须 bump version（生产 applyMahjongAction 统一 bump；loadSession 反序列化
+ * 产生新对象自然 miss）；调用方不得在未 bump 的情况下原地改 session 后复用视图。
+ */
 const tingCaches = new WeakMap<MahjongSession, SichuanTingCacheEntry>();
 
 function tingCacheFor(session: MahjongSession): SichuanTingCacheEntry {
@@ -269,9 +276,17 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
         }
       }
     }
+    const hzRules = hzRulesOf(session.rules);
     for (const meld of player.melds) {
       if (meld.kind !== 'peng') continue;
       const tile = meld.tiles[0]!;
+      if (
+        hzRules &&
+        isWildcardTile(tile, session.rules) &&
+        !hzRules.hongzhong.meldable
+      ) {
+        continue;
+      }
       if (player.hand.some((t) => t.s === tile.s && t.r === tile.r)) {
         out.push({ claim: 'gang', tile });
       }

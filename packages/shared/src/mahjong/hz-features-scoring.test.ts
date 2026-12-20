@@ -346,6 +346,30 @@ describe('deriveFeatures：rootCount / dragonCount', () => {
     expect(onWithKong.kongCount).toBe(3);
   });
 
+  it('防御：畸形副露（3 张 gang / effectiveType 不一致）不计天然杠根', () => {
+    const hand = H('55p');
+    const decomp = decompOf([], 13);
+    const malformed: MahjongMeldView[] = [
+      { kind: 'gang', tiles: [t(0, 1), t(0, 1), t(0, 1)] },
+      {
+        kind: 'gang',
+        tiles: [t(0, 2), t(0, 2), t(0, 2), t(0, 2)],
+        effectiveType: 3,
+      },
+    ];
+    const features = deriveFeatures(
+      hand,
+      malformed,
+      decomp,
+      t(1, 5),
+      EMPTY_HU_CONTEXT,
+      true,
+      DEFAULT_CHENGDU_HZ_RULES.hz,
+    );
+    expect(features.kongCount).toBe(2);
+    expect(features.rootCount).toBe(0);
+  });
+
   it('dragonCount / wildcardLongQiDui 双向：龙七对、清龙七对、双龙、三龙与 gen 扣 1', () => {
     // 天然龙七对（四张 1m）
     const naturalLong = H('1111m22m33m44p55p66p');

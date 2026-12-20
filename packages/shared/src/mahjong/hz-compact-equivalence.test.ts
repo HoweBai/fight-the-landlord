@@ -324,6 +324,139 @@ describe('紧凑评分路径与公共完整路径等价', () => {
         },
       }),
     },
+    {
+      name: '天胡 early-return',
+      hand: H('123456789m123p55p'),
+      melds: [],
+      winning: t(0, 1),
+      context: { ...EMPTY_HU_CONTEXT, selfDraw: true, tianHu: true },
+      rules: hzRules({
+        top: {
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, tianHu: 6 },
+        },
+      }),
+    },
+    {
+      name: '地胡 early-return',
+      hand: H('123456789m123p55p'),
+      melds: [],
+      winning: t(0, 1),
+      context: { ...EMPTY_HU_CONTEXT, diHu: true },
+      rules: hzRules({
+        top: {
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, diHu: 6 },
+        },
+      }),
+    },
+    {
+      name: 'selfDrawMode=addBase selfDrawBonusBase',
+      hand: H('中中中中123456789m5p'),
+      melds: [],
+      winning: t(1, 5),
+      context: { ...EMPTY_HU_CONTEXT, selfDraw: true },
+      rules: hzRules({ top: { selfDrawMode: 'addBase' } }),
+    },
+    {
+      name: 'selfDrawMode=addPoint selfDrawBonusBase',
+      hand: H('中中中中123456789m5p'),
+      melds: [],
+      winning: t(1, 5),
+      context: { ...EMPTY_HU_CONTEXT, selfDraw: true },
+      rules: hzRules({ top: { selfDrawMode: 'addPoint' } }),
+    },
+    {
+      name: 'selfDrawMode=none',
+      hand: H('中中中中123456789m5p'),
+      melds: [],
+      winning: t(1, 5),
+      context: { ...EMPTY_HU_CONTEXT, selfDraw: true },
+      rules: hzRules({ top: { selfDrawMode: 'none' } }),
+    },
+    {
+      name: 'optionalFans perGang',
+      hand: H('123m456m789m55p'),
+      melds: [
+        { kind: 'gang', tiles: [t(0, 1), t(0, 1), t(0, 1), t(0, 1)] },
+      ],
+      winning: t(1, 5),
+      context: EMPTY_HU_CONTEXT,
+      rules: hzRules({
+        top: {
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, perGang: 1 },
+        },
+      }),
+    },
+    {
+      name: 'optionalFans haiDi',
+      hand: H('123456789m123p55p'),
+      melds: [],
+      winning: t(0, 1),
+      context: { ...EMPTY_HU_CONTEXT, underTheSea: true },
+      rules: hzRules({
+        top: {
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, haiDi: 1 },
+        },
+      }),
+    },
+    {
+      name: 'optionalFans shuangLong',
+      hand: H('1111m2222m33p44p55p'),
+      melds: [],
+      winning: t(0, 1),
+      context: EMPTY_HU_CONTEXT,
+      rules: hzRules({
+        top: {
+          fanCap: 8,
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, shuangLong: 8 },
+        },
+      }),
+    },
+    {
+      name: 'optionalFans sanLong',
+      hand: H('1111m2222m3333m55p'),
+      melds: [],
+      winning: t(0, 1),
+      context: EMPTY_HU_CONTEXT,
+      rules: hzRules({
+        top: {
+          fanCap: 8,
+          optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, sanLong: 8 },
+        },
+      }),
+    },
+    {
+      name: 'fanCap 金钩钓 true/false 同 fan 时 items 决胜 + 多将牌构成',
+      hand: H('111m222m333m444m中中'),
+      melds: [],
+      winning: t(0, 1),
+      context: EMPTY_HU_CONTEXT,
+      rules: hzRules({ top: { fanCap: 2 } }),
+    },
+    {
+      name: 'additive + 七对',
+      hand: H('112233m445566p77p'),
+      melds: [],
+      winning: t(0, 1),
+      context: EMPTY_HU_CONTEXT,
+      rules: hzRules({
+        top: {
+          scoringPolicy: 'additive',
+          fanBase: 0,
+          fanCap: 3,
+          additiveFanTable: {
+            root: 1,
+            allPungs: 1,
+            goldenWait: 1,
+            fullFlush: 2,
+            sevenPairs: 2,
+            winAfterKong: 1,
+            shootAfterKong: 1,
+            robbingKong: 1,
+            underTheSea: 1,
+          },
+        },
+      }),
+    },
   ];
 
   for (const c of scoreCases) {

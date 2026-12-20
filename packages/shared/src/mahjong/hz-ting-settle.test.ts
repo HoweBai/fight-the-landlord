@@ -241,7 +241,7 @@ describe('checkHu 红中门控真值表（双门控）', () => {
     ).toBe(true);
   });
 
-  it('非红中牌不受红中门控影响；普通非 hz 变体不进入门控', () => {
+  it('非红中牌不受红中门控影响', () => {
     const rules = hzRules({ wildcard: { asWinningTile: false } });
     // 普通数牌 5p 点炮胡仍成立
     const s = baseSession('xzdd_hz', rules, [H('123m456m789m111p5p'), H('123m456m789m111p5p'), [], []]);
