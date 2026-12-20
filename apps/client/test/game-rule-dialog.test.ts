@@ -12,7 +12,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import {
+  DEFAULT_CHENGDU_HZ_RULES,
+  mahjongRulesClientView,
+} from '@fight-the-landlord/protocol';
 import GameRuleDialog from '../src/components/GameRuleDialog.vue';
+import { useGameStore } from '../src/stores/game';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 let pinia: ReturnType<typeof createPinia>;
@@ -56,6 +61,43 @@ describe('Task 4：共享规则弹层组件', () => {
     expect(wrapper.find('.lobby__rule-dialog').exists()).toBe(false);
     expect(wrapper.find('.game__rule-title').text()).toContain('四川麻将·血流成河 玩法介绍');
     expect(wrapper.find('.game__rule-body').text()).toContain('胡牌后不离场');
+  });
+
+  it('红中变体：静态回退显示 112 张/红中与血战或血流；动态读取 hz 配置状态', () => {
+    const xzddStatic = mountDialog({ modeKey: 'mahjong:xzdd_hz', prefix: 'lobby' });
+    const xzddStaticText = xzddStatic.find('.lobby__rule-body').text();
+    expect(xzddStaticText).toContain('112 张');
+    expect(xzddStaticText).toContain('红中');
+    expect(xzddStaticText).toContain('血战到底');
+
+    const xlchStatic = mountDialog({ modeKey: 'mahjong:xlch_hz', prefix: 'lobby' });
+    const xlchStaticText = xlchStatic.find('.lobby__rule-body').text();
+    expect(xlchStaticText).toContain('112 张');
+    expect(xlchStaticText).toContain('红中');
+    expect(xlchStaticText).toContain('血流成河');
+
+    const store = useGameStore();
+    const baseView = mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES);
+    store.setMahjongRules('xzdd_hz', baseView);
+    const off = mountDialog({ modeKey: 'mahjong:xzdd_hz', prefix: 'lobby' });
+    const offText = off.find('.lobby__rule-body').text();
+    expect(offText).toContain('红中规则');
+    expect(offText).toContain('112 张');
+    expect(offText).toContain('带红中：不可参与换三张');
+    expect(offText).not.toContain('带红中：可参与换三张');
+
+    const onView = {
+      ...baseView,
+      hz: {
+        ...baseView.hz!,
+        hongzhong: { ...baseView.hz!.hongzhong, exchangeable: true },
+      },
+    };
+    store.setMahjongRules('xzdd_hz', onView);
+    const on = mountDialog({ modeKey: 'mahjong:xzdd_hz', prefix: 'lobby' });
+    const onText = on.find('.lobby__rule-body').text();
+    expect(onText).toContain('带红中：可参与换三张');
+    expect(onText).not.toContain('带红中：不可参与换三张');
   });
 
   it('无效 modeKey ⇒ 不渲染根节点', () => {

@@ -54,6 +54,7 @@ import {
   type VisibleDiscardsOpts,
 } from '../../../game/mahjong-claims';
 import { meldKey, parseMeldKey } from '../../../game/mahjong-keys';
+import { lackRecommendationOf } from '../../../game/mahjong-lack-recommend';
 import MahjongSeatChip from './MahjongSeatChip.vue';
 import MahjongHandBacks from './MahjongHandBacks.vue';
 import MahjongRiver from './MahjongRiver.vue';
@@ -1162,24 +1163,7 @@ const playActionsVisible = computed(
 
 const lackRecommendation = computed<MahjongSuit | null>(() => {
   if (phase.value !== 'lack' || !amActive.value) return null;
-  if (hand.value.length < 10) return null;
-  const counts = [0, 0, 0];
-  for (const t of hand.value) counts[t.s]++;
-  let minIdx = 0;
-  let minCount = counts[0]!;
-  let hasUniqueMin = true;
-  for (let i = 1; i < 3; i++) {
-    if (counts[i]! < minCount) {
-      minCount = counts[i]!;
-      minIdx = i;
-      hasUniqueMin = true;
-    } else if (counts[i] === minCount) {
-      hasUniqueMin = false;
-    }
-  }
-  if (!hasUniqueMin) return null;
-  if (minCount === 0) return null;
-  return minIdx as MahjongSuit;
+  return lackRecommendationOf(hand.value);
 });
 
 // —— SeatCallout 统一事件队列（合并原 HuBanner 与座位事件大字；不双播）——

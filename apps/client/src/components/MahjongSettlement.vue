@@ -5,7 +5,7 @@
  * 只渲染服务端 `MahjongSettlementResult` 的字段。**一个数都不算**。
  */
 import { computed, ref } from 'vue';
-import { isXlchFlow, type MahjongMeldView, type MahjongScoreEvent, type MahjongSettlementResult, type Tile } from '@fight-the-landlord/protocol';
+import { isHongzhongVariant, isXlchFlow, type MahjongMeldView, type MahjongScoreEvent, type MahjongSettlementResult, type Tile } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
@@ -85,8 +85,9 @@ const rows = computed(() =>
 const winners = computed(() => new Set(props.settlement.winnerSeats));
 const huazhu = computed(() => new Set(props.settlement.huazhuSeats));
 
-/** 血流成河：差异化展示一律按 `variant === 'xlch'` 门控（xzdd/缺省 = 零变化）。 */
+/** 血流成河：差异化展示一律按 `isXlchFlow` 门控（xzdd/缺省 = 零变化）。 */
 const isXlch = computed(() => isXlchFlow(props.settlement.variant));
+const isHz = computed(() => isHongzhongVariant(props.settlement.variant ?? 'xzdd'));
 const isTdh = computed(() => props.settlement.variant === 'tdh');
 const isSx = computed(() => props.settlement.variant === 'sx');
 
@@ -264,12 +265,15 @@ const endText = computed(() => {
 const rulesSummary = computed(() => {
   const r = props.settlement;
   const parts: string[] = [];
-  if (isXlch.value) parts.push('血流成河');
+  if (isHz.value) parts.push(isXlch.value ? '红中血流成河' : '红中血战到底');
+  else if (isXlch.value) parts.push('血流成河');
   if (isTdh.value) parts.push('广东推倒胡');
   if (isSx.value) parts.push('山西麻将');
   parts.push(`底分 ${r.baseScore}`);
   if (r.rulesPreset && r.rulesPreset !== 'tuidaohu' && r.rulesPreset !== 'shanxi') {
-    parts.push(r.rulesPreset === 'chengdu' ? '成都预设' : r.rulesPreset);
+    if (r.rulesPreset === 'chengdu') parts.push('成都预设');
+    else if (r.rulesPreset === 'chengdu_hz') parts.push('成都红中预设');
+    else parts.push(r.rulesPreset);
   }
   return parts.join(' · ');
 });

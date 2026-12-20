@@ -172,6 +172,22 @@ describe('T32 ② 变体标签：record.variant ⇒ 血战到底 / 血流成河�
     expect(flat(wrapper.find('.history__card').text())).toContain('血战到底');
     expect(flat(wrapper.find('.history__card').text())).not.toContain('血流成河');
   });
+
+  it('红中变体标签：xzdd_hz 红中血战到底 / xlch_hz 红中血流成河', async () => {
+    const { wrapper } = mountHistory([
+      mahjongRecord({ roomCode: 'MJ-HZ-XLCH', endedAt: T0 + 120_000, variant: 'xlch_hz' }),
+      mahjongRecord({ roomCode: 'MJ-HZ-XZDD', endedAt: T0, variant: 'xzdd_hz' }),
+    ]);
+    await flushPromises();
+    await chooseMahjong(wrapper);
+    const texts = wrapper.findAll('.history__card').map((c) => flat(c.text()));
+    expect(texts.some((x) => x.includes('红中血流成河'))).toBe(true);
+    expect(texts.some((x) => x.includes('红中血战到底'))).toBe(true);
+    const xlchCard = texts.find((x) => x.includes('红中血流成河'))!;
+    expect(xlchCard).not.toContain('血战到底');
+    const xzddCard = texts.find((x) => x.includes('红中血战到底'))!;
+    expect(xzddCard).not.toContain('血流成河');
+  });
 });
 
 describe('T32 ③ 胜口径：胡/未胡读 won（不读 isOut）', () => {

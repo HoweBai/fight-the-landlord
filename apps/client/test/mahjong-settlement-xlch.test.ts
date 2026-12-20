@@ -415,4 +415,59 @@ describe('T31：variant 文案与结束原因（§4.8.2）', () => {
     );
     expect(liuju.find('.mj-settlement__formula-text').text()).toContain('荒庄（牌墙摸空）');
   });
+
+  it('红中变体：xzdd_hz 红中血战到底 / xlch_hz 红中血流成河，chengdu_hz 显示成都红中预设', () => {
+    const xzddHz = mountSettlement(
+      settlement({ variant: 'xzdd_hz', rulesPreset: 'chengdu_hz', endReason: 'threeWinners' }),
+    );
+    const xzddText = xzddHz.find('.mj-settlement__formula-text').text();
+    expect(xzddText).toContain('红中血战到底');
+    expect(xzddText).toContain('成都红中预设');
+    expect(xzddText).toContain('三家胡牌');
+    expect(xzddText).not.toContain('血流成河');
+    expect(xzddText).not.toContain('chengdu_hz');
+
+    const xlchHz = mountSettlement(
+      settlement({ variant: 'xlch_hz', rulesPreset: 'chengdu_hz', endReason: 'wallEmptyWithHu', liuju: false }),
+    );
+    const xlchText = xlchHz.find('.mj-settlement__formula-text').text();
+    expect(xlchText).toContain('红中血流成河');
+    expect(xlchText).toContain('成都红中预设');
+    expect(xlchText).toContain('牌墙摸完');
+    expect(xlchText).not.toContain('红中血战到底');
+    expect(xlchText).not.toContain('摸最后一张自摸');
+
+    const xlchHzDraw = mountSettlement(
+      settlement({
+        variant: 'xlch_hz',
+        rulesPreset: 'chengdu_hz',
+        winnerSeats: [],
+        scoreChanges: [
+          { seat: 0, delta: 0 },
+          { seat: 1, delta: 0 },
+          { seat: 2, delta: 0 },
+          { seat: 3, delta: 0 },
+        ],
+        fanDetails: [],
+        events: [],
+        liuju: true,
+        endReason: 'wallEmpty',
+      }),
+    );
+    expect(xlchHzDraw.find('.mj-settlement__formula-text').text()).toContain('荒庄');
+
+    // 普通变体回归（无红中字样）
+    const xzdd = mountSettlement(settlement({ variant: 'xzdd', rulesPreset: 'chengdu' }));
+    const xzddNorm = xzdd.find('.mj-settlement__formula-text').text();
+    expect(xzddNorm).toContain('成都预设');
+    expect(xzddNorm).not.toContain('红中');
+    const xlch = mountSettlement(settlement({ variant: 'xlch', rulesPreset: 'chengdu' }));
+    const xlchNorm = xlch.find('.mj-settlement__formula-text').text();
+    expect(xlchNorm).toContain('血流成河');
+    expect(xlchNorm).not.toContain('红中');
+    const tdh = mountSettlement(settlement({ variant: 'tdh', rulesPreset: 'tuidaohu' }));
+    expect(tdh.find('.mj-settlement__formula-text').text()).toContain('广东推倒胡');
+    const sx = mountSettlement(settlement({ variant: 'sx', rulesPreset: 'shanxi' }));
+    expect(sx.find('.mj-settlement__formula-text').text()).toContain('山西麻将');
+  });
 });
