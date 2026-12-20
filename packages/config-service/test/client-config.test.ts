@@ -846,13 +846,12 @@ describe('games.mahjong.variants.sx（山西麻将配置下发）', () => {
 });
 
 
-describe('games.mahjong.variants.xzdd_hz/xlch_hz（S1 红中变体）', () => {
-  it('六槽顺序；S1 硬闸 enabled 恒 false；缺键规则默认 hz（112 张）；倍率读自身键', async () => {
+describe('games.mahjong.variants.xzdd_hz/xlch_hz（红中变体配置）', () => {
+  it('六槽顺序；enabled 按自身键与总闸合成、缺键 false；缺键规则默认 hz（112 张）；倍率读自身键', async () => {
     const { svc, db } = makeService(seedDb());
     const set = (key: string, value: unknown) =>
       db.rows.set(key, { value, version: 3, updatedAt: 'admin', updatedBy: 'admin' });
     set('game.mahjong.enabled', true);
-    // 即使脏数据/管理员写入 true，S1 硬闸也必须输出 false
     set('game.mahjong.xzdd_hz.enabled', true);
     set('game.mahjong.xlch_hz.enabled', true);
     set('game.mahjong.xzdd_hz.entryMultiplier', 25);
@@ -865,17 +864,25 @@ describe('games.mahjong.variants.xzdd_hz/xlch_hz（S1 红中变体）', () => {
         'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx',
       ]);
       expect(body.data.games.mahjong.variants.xzdd_hz).toMatchObject({
-        enabled: false,
+        enabled: true,
         entryMultiplier: 25,
       });
       expect(body.data.games.mahjong.variants.xzdd_hz.mahjongRules?.hz).toBeDefined();
       expect(body.data.games.mahjong.variants.xlch_hz).toMatchObject({
-        enabled: false,
+        enabled: true,
         entryMultiplier: 10,
       });
       expect(body.data.games.mahjong.variants.xlch_hz.mahjongRules?.hz?.fan?.goldenWaitMode).toBe(
         'natural',
       );
+      // 缺键默认 false
+      db.rows.delete('game.mahjong.xzdd_hz.enabled');
+      const missing = await probe.get('/api/config');
+      expect(missing.body.data.games.mahjong.variants.xzdd_hz.enabled).toBe(false);
+      // 总闸关 ⇒ 合成 false
+      set('game.mahjong.enabled', false);
+      const off = await probe.get('/api/config');
+      expect(off.body.data.games.mahjong.variants.xlch_hz.enabled).toBe(false);
     } finally {
       await probe.close();
     }

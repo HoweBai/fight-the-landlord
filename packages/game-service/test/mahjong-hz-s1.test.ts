@@ -3,6 +3,7 @@ import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   createMahjongDeck,
+  deckTilesForRules,
   type MahjongSession,
 } from '@fight-the-landlord/shared';
 import type { MahjongRecordEnvelope, Tile } from '@fight-the-landlord/protocol';
@@ -28,22 +29,23 @@ function normalSession(): MahjongSession {
   });
 }
 
-describe('红中玩法 S1 骨架与硬闸', () => {
-  it('MahjongRuntime.create 对 hz 变体抛 S1 硬闸错误；错 preset 也拒绝', () => {
+describe('红中玩法 S1 骨架与运行期建局', () => {
+  it('MahjongRuntime.create hz 真实建局成功（112 张/60 牌墙）；错 preset 拒绝', () => {
     const runtime = new MahjongRuntime();
     for (const variant of ['xzdd_hz', 'xlch_hz'] as const) {
-      expect(() =>
-        runtime.create({
-          roomCode: `H-${variant}`,
-          gameType: 'mahjong',
-          playerCount: 4,
-          baseScore: 10,
-          players,
-          variant,
-          rules: DEFAULT_CHENGDU_HZ_RULES,
-          random: () => 0,
-        }),
-      ).toThrow(/红中玩法暂未开放/);
+      const session = runtime.create({
+        roomCode: `H-${variant}`,
+        gameType: 'mahjong',
+        playerCount: 4,
+        baseScore: 10,
+        players,
+        variant,
+        rules: DEFAULT_CHENGDU_HZ_RULES,
+        random: () => 0,
+        testTiles: deckTilesForRules(DEFAULT_CHENGDU_HZ_RULES),
+      });
+      expect(session.variant).toBe(variant);
+      expect(session.wall.length).toBe(60);
       expect(() =>
         runtime.create({
           roomCode: `H2-${variant}`,

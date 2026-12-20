@@ -180,7 +180,7 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(config['game.baseScoreLevels']!.value).toEqual(row(db, 'game.baseScoreLevels').value);
     // 金币场第 14 键：种子 10（本用例前面的 PUT 都未碰它）
     expect(config['currency.entryMultiplier']!.value).toBe(10);
-    // 麻将六变体（170 键；2026-12-19）：xzdd 默认开，xlch/tdh/sx 强制暗上线；xzdd_hz/xlch_hz S1 硬闸输出 false
+    // 麻将六变体（170 键；2026-12-19）：xzdd 默认开，xlch/tdh/sx 强制暗上线；xzdd_hz/xlch_hz 种子暗上线 false
     expect(config['game.mahjong.xzdd.enabled']!.value).toBe(true);
     expect(config['game.mahjong.xlch.enabled']!.value).toBe(false);
     expect(config['game.mahjong.xlch.entryMultiplier']!.value).toBe(10);

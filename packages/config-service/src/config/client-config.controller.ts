@@ -244,7 +244,7 @@ export class ClientConfigController {
      * - 顶层旧字段镜像 xzdd（旧客户端继续按血战工作，不会误入血流）；
      * - `variants` 对称交付 xzdd/xlch，`enabled` 已与总闸合成
      *   （`master && 变体开关`）；
-     * - 缺键口径（spec §6.1）：xzdd enabled 缺 ⇒ true、xlch 缺 ⇒ false；
+     * - 缺键口径（spec §6.1）：xzdd enabled 缺 ⇒ true、其余变体缺 ⇒ false；
      *   存在但非法 ⇒ false（kill-switch）；xlch 倍率缺键回落 xzdd → 10。
      */
     const mahjongMaster = readBoolean(byKey, 'game.mahjong.enabled', undefined, false);
@@ -255,7 +255,6 @@ export class ClientConfigController {
       10,
     );
     const readMahjongVariantEnabled = (variant: MahjongVariant): boolean => {
-      if (isHongzhongVariant(variant)) return false; // S1 硬闸：红中玩法引擎未完成，禁止开启（S2 移除）
       const raw = byKey.get(`game.mahjong.${variant}.enabled`);
       if (raw === undefined) return variant === 'xzdd'; // 缺键：xzdd 默认开 / xlch 暗上线
       return typeof raw === 'boolean' ? raw : false; // 存在非法 ⇒ false（kill-switch）

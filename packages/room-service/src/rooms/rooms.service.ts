@@ -258,7 +258,7 @@ export class RoomsService {
     if (gameType !== 'mahjong' && dto.variant !== undefined) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
     }
-    // S1 硬闸防御：红中变体在服务层直接造房也拒绝（生产外部入口已由 controller 拦截）。
+    // 服务层变体开关防御：红中变体开关关闭时直接造房也拒绝（生产外部入口已由 controller 拦截）。
     if (
       gameType === 'mahjong' &&
       dto.variant !== undefined &&

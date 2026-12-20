@@ -91,20 +91,21 @@ describe('deck/session 红中骨架', () => {
     expect(() => dealMahjong(() => 0.5, hzWall, DEFAULT_CHENGDU_RULES)).toThrow(/108/);
   });
 
-  it('createMahjongSession：S1 硬闸拒绝红中变体；错 preset 拒绝；普通变体不受影响', () => {
+  it('createMahjongSession：红中变体真实建局（112 张/60 牌墙）；错 preset 拒绝；普通变体不受影响', () => {
     const players = [0, 1, 2, 3].map((seat) => ({ id: `p${seat}`, seat, isBot: false }));
     for (const variant of ['xzdd_hz', 'xlch_hz'] as const) {
-      expect(() =>
-        createMahjongSession({
-          roomCode: 'H1',
-          baseScore: 1,
-          players,
-          rules: DEFAULT_CHENGDU_HZ_RULES,
-          variant,
-          random: () => 0.5,
-          testWall: deckTilesForRules(DEFAULT_CHENGDU_HZ_RULES),
-        }),
-      ).toThrow(/红中玩法暂未开放/);
+      const s = createMahjongSession({
+        roomCode: 'H1',
+        baseScore: 1,
+        players,
+        rules: DEFAULT_CHENGDU_HZ_RULES,
+        variant,
+        random: () => 0.5,
+        testWall: deckTilesForRules(DEFAULT_CHENGDU_HZ_RULES),
+      });
+      expect(s.variant).toBe(variant);
+      expect(s.wallCount).toBe(60);
+      expect(s.players.map((p) => p.hand.length)).toEqual([13, 13, 13, 13]);
       expect(() =>
         createMahjongSession({
           roomCode: 'H2',

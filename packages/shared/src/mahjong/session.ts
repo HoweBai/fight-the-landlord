@@ -6,7 +6,6 @@
  */
 import {
   assertMahjongRulesVariant,
-  isHongzhongVariant,
   type MahjongActionRecord,
   type MahjongHuInfo,
   type MahjongMeldView,
@@ -125,8 +124,6 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
   assertMahjongRulesVariant(variant, input.rules);
   if (variant === 'sx') return createSxSession(input);
   if (variant === 'tdh') return createTdhSession(input);
-  // S1 硬闸：红中玩法引擎尚未实现（S2 移除）。
-  if (isHongzhongVariant(variant)) throw new Error('红中玩法暂未开放');
   const deal = dealMahjong(input.random, input.testWall, input.rules);
   const players: MahjongPlayer[] = input.players
     .slice()

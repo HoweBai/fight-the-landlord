@@ -338,12 +338,10 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 麻将变体开关（2026-12-05，spec §6.1 / D5）：**只读变体键** `game.mahjong.<v>.enabled`
    *（域总闸不在这里合成 —— 见 `mahjongVariantPlayable`）。
    *
-   * 失败语义（kill-switch）：**缺键 xzdd true / xlch false；存在非法 ⇒ false**
-   *（说不清就不放行；xlch 暗上线方向不变）。
+   * 失败语义（kill-switch）：**缺键 xzdd true / 其余变体 false；存在非法 ⇒ false**
+   *（说不清就不放行；暗上线方向不变）。
    */
   mahjongVariantEnabled(v: MahjongVariant): boolean {
-    // S1 硬闸：红中玩法引擎未完成，即使配置 enabled=true 也强制关闭（S2 移除）。
-    if (isHongzhongVariant(v)) return false;
     const key = `game.mahjong.${v}.enabled` as ConfigKey;
     if (this.snapshot === null || !Object.hasOwn(this.snapshot, key)) {
       return v === DEFAULT_MAHJONG_VARIANT; // 缺键：xzdd true / xlch false

@@ -343,7 +343,7 @@ describe('GET /api/rooms 的变体逐房过滤（B3）', () => {
 });
 
 
-describe('红中变体 S1 硬闸（REST 创建）', () => {
+describe('红中变体开关（REST 创建）', () => {
   it('xzdd_hz/xlch_hz 默认 mahjongVariantEnabled=false ⇒ 12012 入口短路', async () => {
     const cache = makeConfigCache();
     cache.friendRoomEnabled.mockReturnValue(true);

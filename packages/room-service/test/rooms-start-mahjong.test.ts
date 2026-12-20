@@ -407,7 +407,7 @@ describe('RoomStartService：麻将 sbr 金币场资损闸', () => {
     expect(start.rules).toEqual(tdhRules);
   });
 
-  it('红中变体 S1 硬闸：服务层 create 直接拒绝 12012；开局闸 fatal 且 reason 为 xzdd_hz_off', async () => {
+  it('红中变体开关闸：服务层 create 默认拒绝 12012；开局闸 fatal 且 reason 为 xzdd_hz_off', async () => {
     // 服务层防御：默认桩 mahjongVariantEnabled 对 hz 返回 false
     await expect(
       rooms.create({ mode: 'practice', roomCode: 'HZDENY', gameType: 'mahjong', variant: 'xzdd_hz' }),

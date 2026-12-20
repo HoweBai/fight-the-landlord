@@ -2361,7 +2361,7 @@ export async function runSlice39(): Promise<{ passed: string[] }> {
       checks.eq(
         shapeCfg.body?.data?.games?.mahjong?.variants?.[variant]?.enabled,
         false,
-        `① /api/config ${variant}.enabled=false（S1 硬闸）`,
+        `① /api/config ${variant}.enabled=false（种子暗上线）`,
       );
       checks.that(
         shapeCfg.body?.data?.games?.mahjong?.variants?.[variant]?.mahjongRules?.hz !== undefined,

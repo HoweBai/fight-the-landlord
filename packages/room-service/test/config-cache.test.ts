@@ -1842,7 +1842,7 @@ describe('红中变体配置缓存（S1 骨架）', () => {
     }
   });
 
-  it('S1 硬闸：hz 变体 enabled=true 也强制 false；倍率读自身键缺省 10', async () => {
+  it('配置驱动：hz 变体 enabled 按自身键；缺键默认 false；倍率读自身键缺省 10', async () => {
     const { client: hzClient, snapshot: hzSnapshot } = makeClient();
     hzSnapshot.mockResolvedValue(
       snapshotWith({
@@ -1856,14 +1856,25 @@ describe('红中变体配置缓存（S1 骨架）', () => {
     cache.onModuleInit();
     await cache.waitForFirstSnapshot();
     try {
-      expect(cache.mahjongVariantEnabled('xzdd_hz')).toBe(false);
-      expect(cache.mahjongVariantEnabled('xlch_hz')).toBe(false);
-      expect(cache.mahjongVariantPlayable('xzdd_hz')).toBe(false);
-      expect(cache.mahjongVariantPlayable('xlch_hz')).toBe(false);
+      expect(cache.mahjongVariantEnabled('xzdd_hz')).toBe(true);
+      expect(cache.mahjongVariantEnabled('xlch_hz')).toBe(true);
+      expect(cache.mahjongVariantPlayable('xzdd_hz')).toBe(true);
+      expect(cache.mahjongVariantPlayable('xlch_hz')).toBe(true);
       expect(cache.entryMultiplier('mahjong', 'xzdd_hz')).toBe(25);
       expect(cache.entryMultiplier('mahjong', 'xlch_hz')).toBe(10);
     } finally {
       cache.onApplicationShutdown();
+    }
+    const { client: missingClient, snapshot: missingSnapshot } = makeClient();
+    missingSnapshot.mockResolvedValue(snapshotWith({}));
+    const missing = new ConfigCacheService(missingClient);
+    missing.onModuleInit();
+    await missing.waitForFirstSnapshot();
+    try {
+      expect(missing.mahjongVariantEnabled('xzdd_hz')).toBe(false);
+      expect(missing.mahjongVariantEnabled('xlch_hz')).toBe(false);
+    } finally {
+      missing.onApplicationShutdown();
     }
   });
 });
