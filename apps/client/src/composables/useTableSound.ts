@@ -130,11 +130,11 @@ export function useTableSound(): void {
    * 只比较服务端视图的**增量事实**：新增的碰/明杠/暗杠、已胡人数上涨、手牌/弃牌增长。
    * 挂载后第一版只登记、不补播（与 bootstrap 同一条纪律）。
    *
-   * 副露 key 带**座位**（`meldKey` = `${seat}:${kind}:${首张 type}`）：同一座位、同一牌型
+   * 副露 key 带**座位**（`meldKey` = `${seat}:${kind}:${有效牌型 type}:${副露下标}`）：同一座位、同一牌型
    * 才算同一条副露 ⇒ 「碰→杠」可判为补杠（MjGang），跨座的同牌直杠仍是刮风（MjGuafeng）。
    */
   const mahjongMeldKeys = (v: MahjongPlayerView | null): string[] =>
-    (v?.melds ?? []).flatMap((melds, seat) => melds.map((m) => meldKey(seat, m)));
+    (v?.melds ?? []).flatMap((melds, seat) => melds.map((m, i) => meldKey(seat, m, i)));
 
   /**
    * 局首谓词（与 Board 的 `dealEpoch` 同一口径）：本局第一版（version === 1）

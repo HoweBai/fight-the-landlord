@@ -372,3 +372,22 @@ describe('MahjongMeld：rob 来源高亮（highlight）', () => {
     expect(body, '不得用 border（会改盒模型/布局）').not.toMatch(/\bborder\s*:/);
   });
 });
+
+
+describe('S4 红中癞子副露展示', () => {
+  const RED: Tile = { s: 4, r: 1 };
+  it('癞子碰渲染实际牌面（天然 + 红中 + claimed）', () => {
+    const meld: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [{ s: 0, r: 5 }, RED, { s: 0, r: 5 }],
+      fromSeat: 1,
+      claimedTile: { s: 0, r: 5 },
+      effectiveType: 4,
+      wildcardCount: 1,
+    };
+    const w = mount(MahjongMeld, { props: { meld } });
+    const tiles = w.findAll('.mj-tile');
+    expect(tiles).toHaveLength(3);
+    expect(tiles.map((t) => t.attributes('aria-label'))).toEqual(['万5', '中', '万5']);
+  });
+});

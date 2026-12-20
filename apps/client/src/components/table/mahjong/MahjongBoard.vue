@@ -1007,8 +1007,8 @@ function backsProps(seat: number) {
   };
 }
 function riverMelds(seat: number) {
-  return (props.view?.melds[seat] ?? []).map((m) => {
-    const key = meldKey(seat, m);
+  return (props.view?.melds[seat] ?? []).map((m, i) => {
+    const key = meldKey(seat, m, i);
     return { key, meld: m, pop: newMeldKeySet.value.has(key) };
   });
 }
@@ -1302,7 +1302,7 @@ watch(
 function bootstrapSeen(): void {
   for (const [seat, n] of countHuBySeat(props.view?.huInfos ?? [])) seenHuCounts.set(seat, n);
   (props.view?.melds ?? []).forEach((seatMelds, seat) => {
-    for (const m of seatMelds) seenMeldKeys.add(meldKey(seat, m));
+    seatMelds.forEach((m, i) => seenMeldKeys.add(meldKey(seat, m, i)));
   });
   initialBootDone.value = true;
 }
@@ -1314,7 +1314,7 @@ watch(
     // 首个非空 view（重连/中途进房/挂载时 view 为 null）只 seed，不补播事件/动画。
     if (prev === undefined) {
       allMelds.forEach((seatMelds, seat) => {
-        for (const m of seatMelds) seenMeldKeys.add(meldKey(seat, m));
+        seatMelds.forEach((m, i) => seenMeldKeys.add(meldKey(seat, m, i)));
       });
       initialBootDone.value = true;
       return;
@@ -1332,15 +1332,15 @@ watch(
       tileType: number;
     }> = [];
     allMelds.forEach((seatMelds, seat) => {
-      for (const m of seatMelds) {
-        const k = meldKey(seat, m);
+      seatMelds.forEach((m, i) => {
+        const k = meldKey(seat, m, i);
         if (!seenMeldKeys.has(k)) {
           seenMeldKeys.add(k);
           newMeldKeySet.value.add(k);
           const parsed = parseMeldKey(k);
           if (parsed) added.push(parsed);
         }
-      }
+      });
     });
     for (const ev of added) {
       let main: string;

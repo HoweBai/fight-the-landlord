@@ -372,7 +372,7 @@ describe('claimSource', () => {
     expect(info.sourceSeat).toBeNull();
     expect(info.canClick).toBe(false);
     // 条 7 = type 2*9 + 6 = 24
-    expect(info.claimSourceMeldKey).toBe('1:peng:24');
+    expect(info.claimSourceMeldKey).toBe('1:peng:24:1');
   });
 
   it('rob 窗口：无同 type 碰（同 type 杠不算）⇒ claimSourceMeldKey null', () => {
@@ -426,5 +426,91 @@ describe('claimSource', () => {
     const snapshot = JSON.parse(JSON.stringify(v)) as unknown;
     claimSource(v, 0);
     expect(v).toEqual(snapshot);
+  });
+});
+
+
+describe('S4 红中癞子副露：claimedTile 优先与 claimSource 有效牌型匹配', () => {
+  const RED: Tile = { s: 4, r: 1 };
+
+  it('claimedTile 优先于 tiles[0]：wc=2 癞子碰隐藏来源座 5m 而不隐藏红中', () => {
+    const raw = [t(0, 5), RED];
+    const melds = meldsAt([
+      [
+        1,
+        {
+          kind: 'peng',
+          tiles: [RED, RED, t(0, 5)],
+          fromSeat: 0,
+          claimedTile: t(0, 5),
+          effectiveType: 4,
+          wildcardCount: 2,
+        },
+      ],
+    ]);
+    const visible = visibleDiscards(raw, melds, { phase: 'play', seat: 0 });
+    expect(visible).toEqual([RED]);
+    // claimedTile 优先的负例：tiles 全 5m 但 claimedTile 声明为 3m ⇒ 隐藏 3m
+    const raw2 = [t(0, 3), t(0, 5)];
+    const melds2 = meldsAt([
+      [
+        1,
+        {
+          kind: 'peng',
+          tiles: [t(0, 5), t(0, 5), t(0, 5)],
+          fromSeat: 0,
+          claimedTile: t(0, 3),
+        },
+      ],
+    ]);
+    expect(visibleDiscards(raw2, melds2, { phase: 'play', seat: 0 })).toEqual([t(0, 5)]);
+  });
+
+  it('claimSource rob 按 effectiveType 匹配癞子碰（wc=1/2）并返回带 index key', () => {
+    const source = t(0, 5);
+    const wc2: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, t(0, 5)],
+      fromSeat: 0,
+      claimedTile: t(0, 5),
+      effectiveType: 4,
+      wildcardCount: 2,
+    };
+    const wc1: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [t(0, 5), RED, t(0, 5)],
+      fromSeat: 0,
+      claimedTile: t(0, 5),
+      effectiveType: 4,
+      wildcardCount: 1,
+    };
+    for (const [meld, expected] of [
+      [wc2, '1:peng:4:0'],
+      [wc1, '1:peng:4:0'],
+    ] as const) {
+      const info = claimSource(
+        view({
+          windowId: 'rob:1',
+          currentPlayer: 1,
+          activeSeats: [0],
+          claimsForMe: [{ claim: 'hu', tile: source }],
+          melds: [[], [meld], [], []],
+        }),
+        0,
+      );
+      expect(info.claimSourceMeldKey).toBe(expected);
+    }
+    // 同座两组同型癞子碰：取最新一组（index 1）
+    const infoDup = claimSource(
+      view({
+        windowId: 'rob:1',
+        currentPlayer: 1,
+        activeSeats: [0],
+        claimsForMe: [{ claim: 'hu', tile: source }],
+        melds: [[], [wc2, wc1], [], []],
+      }),
+      0,
+    );
+    expect(infoDup.claimSourceMeldKey).toBe('1:peng:4:1');
   });
 });

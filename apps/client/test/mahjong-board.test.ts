@@ -2381,3 +2381,49 @@ describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
     expect(wBroken.emitted('select')).toHaveLength(1);
   });
 });
+
+describe('S4 红中癞子副露展示（Board）', () => {
+  const RED: Tile = { s: 4, r: 1 };
+  it('同座两组同型癞子碰渲染为两个 MahjongMeld（唯一 key）且含红中牌面', () => {
+    const meldA: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, tile(1, 5)],
+      fromSeat: 0,
+      claimedTile: tile(1, 5),
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    const meldB: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, tile(1, 5)],
+      fromSeat: 2,
+      claimedTile: tile(1, 5),
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          mahjongRules: DEFAULT_CHENGDU_HZ_RULES,
+          melds: [[], [meldA, meldB], [], []],
+        }),
+      }),
+    });
+    const layer = w.find('[data-meld-layer="right"]');
+    expect(layer.exists()).toBe(true);
+    const melds = layer.findAllComponents(MahjongMeld);
+    expect(melds).toHaveLength(2);
+    for (const m of melds) {
+      expect(
+        m
+          .findAll('.mj-tile')
+          .map((x: { attributes: (name: string) => string | undefined }) => x.attributes('aria-label')),
+      ).toEqual([
+        '中',
+        '中',
+        '筒5',
+      ]);
+    }
+  });
+});

@@ -47,6 +47,33 @@ describe('meldKey', () => {
     expect(meldKey(2, m)).toBe(`2:gang:${tileType(t(2, 9))}`);
   });
 
+
+  it('effectiveType 优先（tiles[0] 为红中）且非法 effectiveType 回退首张', () => {
+    const red: Tile = { s: 4, r: 1 };
+    const wild: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [red, red, t(1, 5)],
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    expect(meldKey(1, wild)).toBe('1:peng:13');
+    expect(meldKey(1, wild, 2)).toBe('1:peng:13:2');
+    expect(meldKey(1, { ...wild, effectiveType: -1 })).toBe('1:peng:31');
+    expect(meldKey(1, { ...wild, effectiveType: 99 })).toBe('1:peng:31');
+    expect(meldKey(1, { ...wild, effectiveType: 1.5 })).toBe('1:peng:31');
+  });
+
+  it('可选副露下标：唯一 key 与 parseMeldKey 3/4 段兼容', () => {
+    const meld: MahjongMeldView = { kind: 'peng', tiles: [t(0, 5), t(0, 5), t(0, 5)] };
+    expect(meldKey(0, meld, 0)).toBe('0:peng:4:0');
+    expect(meldKey(0, meld, 1)).toBe('0:peng:4:1');
+    const parsed4 = parseMeldKey('0:peng:4:1');
+    expect(parsed4).toEqual({ seat: 0, kind: 'peng', tileType: 4, index: 1 });
+    const parsed3 = parseMeldKey(meldKey(0, meld));
+    expect(parsed3).toEqual({ seat: 0, kind: 'peng', tileType: 4 });
+    expect('index' in parsed3!).toBe(false);
+  });
+
   it('空 tiles 的防御值 -1（服务端不应出站，但 key 必须仍可解析）', () => {
     expect(meldKey(0, { kind: 'angang', tiles: [] })).toBe('0:angang:-1');
   });
@@ -89,7 +116,6 @@ describe('parseMeldKey', () => {
       '',
       '0',
       '0:peng',
-      '0:peng:1:2',
       'x:peng:1',
       '-1:peng:1',
       '0.5:peng:1',
@@ -101,6 +127,10 @@ describe('parseMeldKey', () => {
       '0:peng:34',
       '0:peng:99',
       '0:peng:-2',
+      '0:peng:1:-1',
+      '0:peng:1:1.5',
+      '0:peng:0:x',
+      '0:peng:1:2:3',
     ];
     for (const key of malformed) {
       expect(parseMeldKey(key)).toBeNull();

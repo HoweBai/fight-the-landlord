@@ -17,7 +17,7 @@ import {
   type MahjongPlayerView,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import { meldKey } from './mahjong-keys';
+import { meldKey, meldKeyType } from './mahjong-keys';
 
 export interface VisibleDiscardsOpts {
   phase: MahjongPhase;
@@ -180,11 +180,10 @@ export function claimSource(view: MahjongPlayerView, mySeat: number): ClaimSourc
     const list = view.melds[view.currentPlayer] ?? [];
     // 从末尾扫：同 type 的最新一组碰。
     for (let i = list.length - 1; i >= 0; i -= 1) {
-      const meld = list[i];
+      const meld = list[i]!;
       if (meld.kind !== 'peng') continue;
-      const first = meld.tiles[0];
-      if (!first || tileType(first) !== tileType(tile)) continue;
-      claimSourceMeldKey = meldKey(view.currentPlayer, meld);
+      if (meldKeyType(meld) !== tileType(tile)) continue;
+      claimSourceMeldKey = meldKey(view.currentPlayer, meld, i);
       break;
     }
   }
