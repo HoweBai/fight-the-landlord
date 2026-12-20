@@ -3510,7 +3510,10 @@ function renderConfigRows({ preserve = false } = {}) {
   }
 }
 
-/** 非搜索域渲染：总览域走总览页；普通域渲染域开关键卡 → 页签条 + 全部面板 / 分区标题 + 键。 */
+/**
+ * 非搜索域渲染：总览域走总览页；普通域渲染域开关键卡 → 页签条 + 全部面板 / 分区标题 + 键。
+ * 组级总闸只在总览域渲染；若未来其它组新增组头键，须同步提供对应总览域。
+ */
 function renderCfgDomain(host, domain) {
   if (domain.overview) return renderMahjongOverview(host, domain);
   let rendered = 0;
@@ -3852,6 +3855,7 @@ function buildGameHeader(domain, key, { readOnly = false } = {}) {
   card.append(main, ctl);
 
   if (readOnly) {
+    // 当前仅麻将组有组头键：只读总闸卡引导回麻将总览唯一编辑入口。
     ctl.append(el('span', 'mj-readonly-state', enabled ? '已开启' : '已关闭'));
     const go = btn('前往麻将总览', 'btn mini mj-goto-overview');
     go.addEventListener('click', () => openCfgDomain(MAHJONG_OVERVIEW_DOMAIN_ID));

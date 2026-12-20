@@ -591,6 +591,30 @@ ok(
 );
 ok(noMaster.errors.length === 0, `无总闸快照：零异常（实测 ${noMaster.errors.length}）`);
 
+// 场次页签全部键未下发：rooms-off 状态不渲染「去『场次开关』」死按钮。
+const noRoomsKeysSnapshot = { ...SNAPSHOT };
+delete noRoomsKeysSnapshot['game.mahjong.xzdd_hz.freeRoomEnabled'];
+const noRoomsKeys = makeDom(noRoomsKeysSnapshot);
+const w3 = noRoomsKeys.window;
+ok(await waitFor(() => $(w3, 'nav-cfg-mahjong-xzdd_hz-btn')?.hidden === false), '无场次键快照：红中血战叶可见');
+clickIf(w3, 'nav-cfg-mahjong-xzdd_hz-btn');
+ok(
+  await waitFor(() => q(w3, '#settings-rows .mj-variant-status') !== null),
+  '无场次键快照：红中血战页渲染状态条',
+);
+const noRoomsStatus = q(w3, '#settings-rows .mj-variant-status');
+ok(noRoomsStatus?.dataset.status === 'rooms-off', '无场次键快照：状态=rooms-off');
+ok(
+  noRoomsStatus?.querySelector('.mj-variant-status-text')?.textContent ===
+    '变体已开，但场次全关，大厅不会显示',
+  '无场次键快照：rooms-off 文案',
+);
+ok(
+  noRoomsStatus?.querySelector('.mj-goto-rooms') == null,
+  '无场次键快照：不出「去『场次开关』」死按钮',
+);
+ok(noRoomsKeys.errors.length === 0, `无场次键快照：零异常（实测 ${noRoomsKeys.errors.length}）`);
+
 ok(errors.length === 0, `零运行时异常（实测 ${errors.length}）`);
 ok(unhandled.length === 0, `零未处理 rejection（实测 ${unhandled.length}）`);
 
