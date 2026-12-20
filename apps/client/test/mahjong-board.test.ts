@@ -2296,4 +2296,88 @@ describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
     await w.find('.mj-play__discard').trigger('click');
     expect(w.emitted('mahjong')).toBeUndefined();
   });
+
+  it('xlch_hz 已胡 discardable=false 摸非红中：保持 drawOnly（仅刚摸可点，红中也禁）', async () => {
+    const drawn = tile(1, 9);
+    const hand = [tile(0, 5), drawn, { ...RED_TILE }];
+    const v = view({
+      variant: 'xlch_hz',
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+      lastDrawTile: { ...drawn },
+      huInfos: [hu(0)],
+      mahjongRules: hzDiscardRules(false),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    expect(w.findAll('.mj__hand-tile--draw-muted')).toHaveLength(2);
+    const lasts = w.findAll('.mj__hand-tile--last-draw');
+    expect(lasts).toHaveLength(1);
+    expect(lasts[0]!.attributes('aria-label')).toBe('筒9');
+    await labelOf(w, '万5').trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    await labelOf(w, '筒9').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+  });
+
+  it('hz 双门控：preset 非 chengdu_hz 或缺少 hz/hongzhong 时不拦截不抛错', async () => {
+    const chengduWithHz = {
+      ...DEFAULT_CHENGDU_RULES,
+      hz: DEFAULT_CHENGDU_HZ_RULES.hz,
+    } as MahjongRulesConfig;
+    const wPreset = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [tile(0, 5), { ...RED_TILE }],
+          cardCounts: [2, 13, 13, 13],
+          mahjongRules: chengduWithHz,
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(wPreset, '中').trigger('click');
+    expect(wPreset.emitted('select')).toHaveLength(1);
+
+    const noHzObj = { ...DEFAULT_CHENGDU_HZ_RULES } as { hz?: unknown };
+    delete noHzObj.hz;
+    const noHz = noHzObj as unknown as MahjongRulesConfig;
+    const wNoHz = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [tile(0, 5), { ...RED_TILE }],
+          cardCounts: [2, 13, 13, 13],
+          mahjongRules: noHz,
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(wNoHz, '中').trigger('click');
+    expect(wNoHz.emitted('select')).toHaveLength(1);
+
+    const brokenHz = {
+      ...DEFAULT_CHENGDU_HZ_RULES,
+      hz: { ...DEFAULT_CHENGDU_HZ_RULES.hz!, hongzhong: undefined },
+    } as unknown as MahjongRulesConfig;
+    const wBroken = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [tile(0, 5), { ...RED_TILE }],
+          cardCounts: [2, 13, 13, 13],
+          mahjongRules: brokenHz,
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(wBroken, '中').trigger('click');
+    expect(wBroken.emitted('select')).toHaveLength(1);
+  });
 });

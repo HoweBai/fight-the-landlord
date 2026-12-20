@@ -286,6 +286,33 @@ describe('asWinningTile / tingIncludesRedDragon 视图端口同源', () => {
     const vOff = buildMahjongView(off, 0);
     expect(vOff.claimsForMe.some((o) => o.claim === 'hu')).toBe(false);
   });
+
+  it('lastDraw.seat !== seat：视图不给出自摸红中胡按钮', () => {
+    const selfHand = H('123m456m789m111p5p中');
+    const s = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [selfHand, [], [], []], {
+      lastDraw: { seat: 1, tile: { ...RED }, fromKong: false },
+    });
+    const v = buildMahjongView(s, 0);
+    expect(v.claimsForMe.some((o) => o.claim === 'hu')).toBe(false);
+  });
+
+  it('手牌 1 红中 + 外部弃牌 2 红中 + 红中副露：红中仍在听牌候选（只数手牌）', () => {
+    const oneRed = H('123m456m789m中');
+    const s = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [oneRed, [], [], []], {
+      melds: [[{ kind: 'peng', tiles: H('555p'), fromSeat: 1 }]],
+    });
+    s.players[1]!.discards = [{ ...RED }, { ...RED }];
+    const v = buildMahjongView(s, 0);
+    expect(v.tingTiles?.some((x) => x.s === 4)).toBe(true);
+    expect(v.tingSeats).toContain(0);
+
+    const sMeld = makeHzSession(DEFAULT_CHENGDU_HZ_RULES, [oneRed, [], [], []], {
+      melds: [[{ kind: 'peng', tiles: [RED, RED, RED], fromSeat: 1 }]],
+    });
+    sMeld.players[1]!.discards = [{ ...RED }];
+    const vMeld = buildMahjongView(sMeld, 0);
+    expect(vMeld.tingTiles?.some((x) => x.s === 4)).toBe(true);
+  });
 });
 
 describe('视图听牌缓存契约（version 键）与红中兜底弃牌', () => {

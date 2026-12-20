@@ -657,7 +657,7 @@ export function applyMahjongAction(
     }
     case 'selfDrawHu': {
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
-      const tile = s.lastDraw?.tile;
+      const tile = s.lastDraw?.seat === seat ? s.lastDraw.tile : null;
       if (!tile) throw new ProtocolError('没有刚摸到的牌');
       const check = checkHu(s, seat, tile, true);
       if (!check.ok) throw new ProtocolError('当前手牌不能自摸胡');
@@ -780,7 +780,7 @@ export function autoAction(session: MahjongSession, seat: number): MahjongAction
     return { type: 'claim', claim: 'pass' };
   }
   if (session.state === 'play') {
-    const tile = session.lastDraw?.tile;
+    const tile = session.lastDraw?.seat === seat ? session.lastDraw.tile : null;
     if (tile && checkHu(session, seat, tile, true).ok) return { type: 'selfDrawHu' };
     const hz = sessionHzRules(session);
     const lack = player.lackSuit!;

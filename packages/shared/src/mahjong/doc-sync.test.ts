@@ -226,7 +226,7 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('已胡摸红中');
     expect(section).toContain('tileType=31');
     expect(section).toContain('抢杠红中仅受');
-    expect(section).toContain('discardHuable');
+    expect(section).toContain('不挂 `gangShootSeq`');
     expect(section).toContain('S4–S7');
   });
 });

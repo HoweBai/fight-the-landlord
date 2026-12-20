@@ -169,6 +169,53 @@ describe('红中弃牌点炮结算', () => {
   });
 });
 
+describe('xlch_hz 红中弃牌/杠后炮结算', () => {
+  it('xlch_hz 红中弃牌点炮（discardHuable=true）：赢家不退场、hu 事件/零和', () => {
+    const rules = hzRules({ hongzhong: { discardHuable: true } });
+    let s = hzSession({
+      variant: 'xlch_hz',
+      rules,
+      hands: [H('5m9p中'), RED_WAIT, [], []],
+    });
+    s = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    s = applyMahjongAction(s, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    expect(s.players[1]!.isOut).toBe(false);
+    s.endReason = 'threeWinners';
+    const result = settleMahjong(finishMahjong(s, Date.now()));
+    expect(result.winnerSeats).toEqual([1]);
+    expect(result.events.some((e) => e.kind === 'hu' && e.seat === 1 && e.fromSeat === 0)).toBe(
+      true,
+    );
+    expect(sumDeltas(result)).toBe(0);
+  });
+
+  it('xlch_hz 杠后补红中打出被胡：transfer 转移、不重复荒庄退税、零和', () => {
+    const rules = hzRules({ hongzhong: { discardHuable: true } });
+    let s = hzSession({
+      variant: 'xlch_hz',
+      rules,
+      hands: [[...H('5555p'), ...H('123m456m789m')], RED_WAIT, [], []],
+      wall: [{ ...RED }, ...createMahjongDeck().slice(52)],
+    });
+    s = applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(1, 5) }, () => 0);
+    const gang = s.scoreEvents.find((e) => e.kind === 'gang')!;
+    s = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    s = applyMahjongAction(s, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    expect(s.players[1]!.isOut).toBe(false);
+    s.endReason = 'wallEmptyWithHu';
+    const result = settleMahjong(finishMahjong(s, Date.now()));
+    expect(
+      result.events.some((e) => e.kind === 'transfer' && e.ref === gang.seq && e.toSeat === 1),
+    ).toBe(true);
+    expect(
+      result.events.some(
+        (e) => e.kind === 'refund' && e.reason === 'notReady' && e.ref === gang.seq,
+      ),
+    ).toBe(false);
+    expect(sumDeltas(result)).toBe(0);
+  });
+});
+
 describe('杠后补红中打出被胡的结算', () => {
   function redGangShoot(rules: MahjongRulesConfig): MahjongSession {
     let s = hzSession({

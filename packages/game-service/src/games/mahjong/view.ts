@@ -261,7 +261,7 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
     // 血流已胡者只能摸一打一：可自摸胡，但不能再暗杠（仍可弯杠，见下方 peng 分支）。
     // 服务端在 actions 层同样拒绝，这里过滤是为了不给死按钮（T6 报告 concern #1）。
     const huedXlch = isXlchFlow(variantOf(session)) && isHued(player);
-    const last = session.lastDraw?.tile;
+    const last = session.lastDraw?.seat === seat ? session.lastDraw.tile : undefined;
     if (last) {
       const hu = checkHu(session, seat, last, true);
       if (hu.ok) out.push({ claim: 'hu', tile: last, fan: hu.score!.fan });
