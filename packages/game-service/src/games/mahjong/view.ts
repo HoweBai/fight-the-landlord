@@ -267,6 +267,8 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
       const hu = checkHu(session, seat, last, true);
       if (hu.ok) out.push({ claim: 'hu', tile: last, fan: hu.score!.fan });
     }
+    const hzRules =
+      isHongzhongVariant(variantOf(session)) ? hzRulesOf(session.rules) : null;
     if (!huedXlch) {
       const counts = countTiles(player.hand, 34);
       for (let type = 0; type < 27; type += 1) {
@@ -276,9 +278,10 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
           if (tile.s !== player.lackSuit) out.push({ claim: 'gang', tile });
         }
       }
+      if (hzRules && hzRules.hongzhong.meldable && counts[31] === 4) {
+        out.push({ claim: 'gang', tile: tileFromType(31) });
+      }
     }
-    const hzRules =
-      isHongzhongVariant(variantOf(session)) ? hzRulesOf(session.rules) : null;
     const seenGangTypes = new Set<number>();
     for (let i = player.melds.length - 1; i >= 0; i -= 1) {
       const meld = player.melds[i]!;
