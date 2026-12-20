@@ -527,3 +527,127 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     }
   });
 });
+
+describe('S4：record.write 麻将副露 effectiveType/wildcardCount 校验', () => {
+  let db: FakeMahjongDb;
+
+  beforeEach(() => {
+    db = new FakeMahjongDb();
+    db.users.set('u-A', '甲');
+    db.users.set('u-B', '乙');
+    db.users.set('u-C', '丙');
+  });
+
+  function reqWithVariant(
+    variant: 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx',
+    over: Partial<RecordWriteRequest> = {},
+  ): RecordWriteRequest {
+    const base = mkMahjongReq();
+    const hand = variant === 'xzdd' || variant === 'xlch' ? HAND27 : '0'.repeat(34);
+    const req = mkMahjongReq({
+      variant,
+      result: { ...(base.result as MahjongSettlementResult), variant },
+      seats: base.seats.map((s) => ({
+        ...s,
+        hand,
+        ...(s.finalHand ? { finalHand: hand } : {}),
+      })),
+    });
+    return { ...req, ...over };
+  }
+
+  function withSeat2Melds(req: RecordWriteRequest, melds: unknown): RecordWriteRequest {
+    return {
+      ...req,
+      seats: req.seats.map((s) => (s.seat === 2 ? { ...s, melds: melds as never } : s)),
+    };
+  }
+
+  it('hz 合法副露落库保留字段与 claimedTile', async () => {
+    const melds = [
+      { kind: 'peng', tiles: [{ s: 0, r: 5 }, { s: 0, r: 5 }, { s: 0, r: 5 }] },
+      {
+        kind: 'peng',
+        tiles: [{ s: 0, r: 5 }, { s: 4, r: 1 }, { s: 0, r: 5 }],
+        fromSeat: 1,
+        claimedTile: { s: 0, r: 5 },
+        effectiveType: 4,
+        wildcardCount: 1,
+      },
+      {
+        kind: 'peng',
+        tiles: [{ s: 4, r: 1 }, { s: 4, r: 1 }, { s: 4, r: 1 }],
+        fromSeat: 1,
+        effectiveType: 31,
+        wildcardCount: 0,
+      },
+    ];
+    const res = await makeController(db).write(withSeat2Melds(reqWithVariant('xzdd_hz'), melds));
+    expect(res).toEqual({ ok: true, data: { written: true } });
+    const seat2 = db.players.find((p) => p.seat === 2)!;
+    expect(JSON.parse(String(seat2.params[8]))).toEqual(melds);
+  });
+
+  it('hz 非法字段拒绝（BAD_PARAM、message 含 melds、事务未调用）', async () => {
+    const cases: Array<[string, unknown]> = [
+      ['effectiveType out of range', [{ kind: 'peng', tiles: [{ s: 0, r: 5 }], effectiveType: 32 }]],
+      ['effectiveType non-integer', [{ kind: 'peng', tiles: [{ s: 0, r: 5 }], effectiveType: 1.5 }]],
+      ['wc>0 without et', [{ kind: 'peng', tiles: [{ s: 4, r: 1 }], wildcardCount: 1 }]],
+      ['wc>0 et=27', [{ kind: 'peng', tiles: [{ s: 4, r: 1 }], effectiveType: 27, wildcardCount: 1 }]],
+      ['et=31 wc=1', [{ kind: 'peng', tiles: [{ s: 4, r: 1 }], effectiveType: 31, wildcardCount: 1 }]],
+      ['angang + wc>0', [{ kind: 'angang', tiles: [{ s: 4, r: 1 }], effectiveType: 4, wildcardCount: 1 }]],
+      ['wc out of range', [{ kind: 'peng', tiles: [{ s: 4, r: 1 }], effectiveType: 4, wildcardCount: 4 }]],
+      ['melds not array', { nope: true }],
+    ];
+    for (const [name, melds] of cases) {
+      db = new FakeMahjongDb();
+      const res = await makeController(db).write(withSeat2Melds(reqWithVariant('xlch_hz'), melds));
+      expect(res.ok, name).toBe(false);
+      if (res.ok) throw new Error('unreachable: 上一行已断言 ok=false');
+      expect(res.code, name).toBe(ErrCode.BAD_PARAM);
+      expect(res.message, name).toMatch(/melds/);
+      expect(db.records, name).toHaveLength(0);
+      expect(db.players, name).toHaveLength(0);
+      expect(db.transactionCalls, name).toBe(0);
+      expect(db.queries, name).toHaveLength(0);
+    }
+  });
+
+  it('普通变体（xzdd/xlch/tdh/sx）带特殊字段拒绝、合法普通副露与缺省放行', async () => {
+    const special = [
+      {
+        kind: 'peng',
+        tiles: [{ s: 0, r: 5 }, { s: 0, r: 5 }, { s: 0, r: 5 }],
+        effectiveType: 4,
+        wildcardCount: 1,
+      },
+    ];
+    for (const variant of ['xzdd', 'xlch', 'tdh', 'sx'] as const) {
+      db = new FakeMahjongDb();
+      const bad = await makeController(db).write(withSeat2Melds(reqWithVariant(variant), special));
+      expect(bad.ok, variant).toBe(false);
+      if (bad.ok) throw new Error('unreachable');
+      expect(bad.code, variant).toBe(ErrCode.BAD_PARAM);
+      expect(bad.message, variant).toMatch(/melds/);
+      expect(db.transactionCalls, variant).toBe(0);
+    }
+    for (const variant of ['xzdd', 'xlch', 'tdh', 'sx'] as const) {
+      db = new FakeMahjongDb();
+      const normal = [{ kind: 'peng', tiles: [{ s: 0, r: 5 }, { s: 0, r: 5 }, { s: 0, r: 5 }] }];
+      const ok = await makeController(db).write(withSeat2Melds(reqWithVariant(variant), normal));
+      expect(ok, variant).toEqual({ ok: true, data: { written: true } });
+    }
+    // 旧请求：melds 缺省放行
+    db = new FakeMahjongDb();
+    const base = reqWithVariant('xlch');
+    const omitted = {
+      ...base,
+      seats: base.seats.map((s) => {
+        const { melds: _m, ...rest } = s;
+        return rest;
+      }),
+    };
+    const okOld = await makeController(db).write(omitted);
+    expect(okOld).toEqual({ ok: true, data: { written: true } });
+  });
+});

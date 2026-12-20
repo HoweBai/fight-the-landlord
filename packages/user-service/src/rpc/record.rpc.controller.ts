@@ -6,6 +6,7 @@ import {
   RPC_PATTERNS,
   decodeCards,
   decodeHand,
+  assertMahjongMeldView,
   isPdkSettlementResult,
   isHongzhongVariant,
   isMahjongSettlementResult,
@@ -286,7 +287,7 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   }
   if (sum !== 0) return 'scoreChanges 必须零和';
   if (!Array.isArray(result.burn)) return 'result.burn 必须是数组';
-  for (const seat of r.seats) {
+  for (const [i, seat] of r.seats.entries()) {
     if (typeof seat.hand !== 'string' || seat.hand.length !== handLength) {
       return `seats[].hand 必须是 ${handLength} 位计数串`;
     }
@@ -310,6 +311,16 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
           typeof hu.multiplier !== 'number'
         ) {
           return `seats[].huHistory[${i}] 形状不合法（seat 0..3、fan/multiplier 数值）`;
+        }
+      }
+    }
+    if (seat.melds !== undefined) {
+      if (!Array.isArray(seat.melds)) return `seats[${i}].melds 必须是数组`;
+      for (const [j, meld] of seat.melds.entries()) {
+        try {
+          assertMahjongMeldView(meld, `seats[${i}].melds[${j}]`, handVariant);
+        } catch (err) {
+          return `seats[${i}].melds[${j}] 不合法：${err instanceof Error ? err.message : String(err)}`;
         }
       }
     }
