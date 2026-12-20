@@ -87,7 +87,7 @@
 | 癞子相关 | `hz.wildcard.allowOverFour` | `true` | 允许代位后手牌+副露有效牌同型超过 4 张；关闭则任一同型有效牌 ≤4 |
 | 癞子相关 | `hz.wildcard.asWinningTile` | `true` | 红中可作胡牌张总闸（自摸/点炮/抢杠；点炮另受 `discardHuable`） |
 | 癞子相关 | `hz.wildcard.useInClaims` | `false` | 红中可替任意非缺门数牌参与碰/直杠；天然同型优先、红中补足，副露记 `effectiveType/wildcardCount/claimedTile` |
-| 番型相关 | `hz.fan.effectivePatterns` | `true` | 清一色/带幺九/将对/全 258/对对胡按有效牌判定；关闭时含癞子代位的分解排除（天然红中字牌副露仍计对对胡） |
+| 番型相关 | `hz.fan.effectivePatterns` | `true` | 清一色/带幺九/将对/全 258/对对胡按有效牌判定；关闭时含癞子代位的分解排除（天然红中字牌副露仍计对对胡）；断幺九的 `hasTerminalTile` 同步改天然数牌口径；七对由 `sevenPairsWithWildcard` 独立控制 |
 | 番型相关 | `hz.fan.sevenPairsWithWildcard` | `true` | 七对允许红中补对；关闭时含红中手牌不能走七对（天然七对不受影响） |
 | 番型相关 | `hz.fan.wildcardRoot` | `false` | 红中代位凑成的四张有效牌计入根（默认无根）；天然四张/天然杠仍按原根口径 |
 | 番型相关 | `hz.fan.wildcardLongQiDui` | `false` | 红中补四张计入龙七对（默认无龙七对）；`dragonCount` 独立于根 |

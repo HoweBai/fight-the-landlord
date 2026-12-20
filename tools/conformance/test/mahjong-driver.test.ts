@@ -15,6 +15,9 @@ import {
   pickExchangeTiles,
   pickLackSuit,
   pickMahjongAction,
+  playMahjongToEnd,
+  type MahjongOutcome,
+  type MahjongRoom,
 } from '../src/lib/mahjong-driver';
 
 /** 独立 oracle 的纯策略单测（不连真栈；真栈由 slice-36 覆盖）。 */
@@ -269,6 +272,59 @@ describe('mahjong-driver 红中变体（S7）', () => {
       huInfos: [huInfo(0)],
     });
     expect(pickDiscardTile(plainXlch)).toEqual(t(2, 9));
+  });
+
+  it('xzdd_hz / 非已胡 + discardable=false：红中非首选，手仅红中时兜底；exchange/lack 动作', () => {
+    const withNonRed = view({
+      variant: 'xzdd_hz',
+      hand: [{ ...RED }, t(0, 1), t(1, 2)],
+      mahjongRules: hzRules(false),
+    });
+    expect(pickDiscardTile(withNonRed)).toEqual(t(0, 1));
+    const onlyRed = view({
+      variant: 'xzdd_hz',
+      hand: [{ ...RED }],
+      mahjongRules: hzRules(false),
+    });
+    expect(pickDiscardTile(onlyRed)).toEqual(RED);
+
+    const hand: Tile[] = [
+      { ...RED }, { ...RED }, { ...RED },
+      t(0, 1), t(0, 2), t(0, 3), t(0, 4),
+      t(1, 1), t(1, 2), t(1, 3), t(1, 4),
+      t(2, 1), t(2, 2),
+    ];
+    const exchangeView = view({
+      variant: 'xzdd_hz',
+      state: 'exchange',
+      hand,
+      activeSeats: [0],
+      mahjongRules: hzRules(true),
+    });
+    const exchange = pickMahjongAction(exchangeView);
+    expect(exchange?.type).toBe('exchange');
+    if (exchange?.type === 'exchange') {
+      expect(exchange.tiles).toHaveLength(3);
+      expect(exchange.tiles.every((x) => x.s <= 2 && x.s === exchange.tiles[0]!.s)).toBe(true);
+    }
+    const lackView = view({
+      variant: 'xzdd_hz',
+      state: 'lack',
+      hand,
+      activeSeats: [0],
+      mahjongRules: hzRules(true),
+    });
+    expect(pickMahjongAction(lackView)).toEqual({ type: 'lack', suit: 2 });
+  });
+
+  it('playMahjongToEnd 支持可选 stepTimeoutMs（旧调用形态兼容）', () => {
+    const withOptions: (
+      room: MahjongRoom,
+      options?: { stepTimeoutMs?: number },
+    ) => Promise<MahjongOutcome> = playMahjongToEnd;
+    expect(typeof withOptions).toBe('function');
+    const withDefault: (room: MahjongRoom) => Promise<MahjongOutcome> = playMahjongToEnd;
+    expect(typeof withDefault).toBe('function');
   });
 });
 

@@ -181,12 +181,13 @@ export function pickLackSuit(hand: readonly Tile[]): 0 | 1 | 2 {
 }
 
 /**
- * 出牌优先级（spec §4.9.1）：**缺门牌 >（xlch 且该座已胡时的 `lastDrawTile`）> hand[0]**。
+ * 出牌优先级（spec §4.9.1）：**缺门牌 >（xlch 且该座已胡时的 `lastDrawTile`）> hz discardable=false 兜底 > hand[0]**。
  *
  * - 缺门牌必须先行（服务端同样拒绝非缺门出牌）；
- * - 血流已胡者只能打刚摸的牌 —— 判据只读视图（`variant==='xlch'` + 本座在 `huInfos` 中）；
- * - `lastDrawTile` 缺失（旧服务端/投影缺口）⇒ 回落 `hand[0]`，由服务端兜底裁决；
- * - 其余（含整个 xzdd 路径）逐字保持旧行为 = `hand[0]`。
+ * - 血流已胡者只能打刚摸的牌 —— 判据只读视图（`isXlchFlow(variant)` + 本座在 `huInfos` 中）；
+ * - hz `discardable=false`：已胡摸红中/非已胡路径均优先非红中，手牌仅红中时兜底打红中；
+ * - `lastDrawTile` 缺失（旧服务端/投影缺口）⇒ 回落 `hand[0]`（hz discardable=false 走上述兜底），
+ *   由服务端兜底裁决；其余（含整个 xzdd 路径）逐字保持旧行为 = `hand[0]`。
  */
 export function pickDiscardTile(view: MahjongPlayerView): Tile {
   const lack = view.lackSuits[view.seat];
@@ -207,6 +208,13 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
   // 山西麻将已报听：只能打刚摸到的牌（服务端会拒绝其它弃牌）。
   if (view.variant === 'sx' && view.declaredTing?.[view.seat] === true && view.lastDrawTile) {
     return { ...view.lastDrawTile };
+  }
+  // 红中变体 discardable=false：红中非首选，手牌仅红中时兜底（覆盖非已胡路径）。
+  if (view.mahjongRules.hz?.hongzhong.discardable === false) {
+    const nonRed = view.hand.find((t) => !isRedDragon(t));
+    if (nonRed) return { ...nonRed };
+    const red = view.hand.find(isRedDragon);
+    if (red) return { ...red };
   }
   const tile = view.hand[0];
   if (!tile) throw new ConformanceError('mahjong oracle：行动者手牌为空（对局应已结束）');

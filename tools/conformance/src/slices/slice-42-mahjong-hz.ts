@@ -143,6 +143,10 @@ async function runVariant(
     checks.that(!settlementJson.includes('"exchangeResult"'), `${variant} 结算不含 exchangeResult`);
     checks.that(!settlementJson.includes('"myPick"'), `${variant} 结算不含 myPick`);
     checks.that(out.actions > 0, `${variant} 整局至少推进 1 步（实测 ${out.actions}）`);
+    checks.that(
+      out.finalViews.every((v) => !('exchangeResult' in (v as unknown as Record<string, unknown>))),
+      `${variant} 终局视图不带 exchangeResult`,
+    );
 
     step(`③ ${variant} 记录：GET /api/records/mine 34 位手牌、variant、无内部泄漏`);
     const token = room.clients[0]!.user.accessToken;
