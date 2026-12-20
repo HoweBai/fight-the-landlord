@@ -26,7 +26,7 @@ export function validateExchangePick(
   if (!Array.isArray(pick) || pick.length !== 3) {
     throw new ProtocolError(`换三张必须恰好 3 张，收到 ${Array.isArray(pick) ? pick.length : typeof pick}`);
   }
-  const allowRedDragon = hzRulesOf(rules)?.hongzhong.exchangeable === true;
+  const allowRedDragon = hzRulesOf(rules)?.hongzhong?.exchangeable === true;
   if (!isValidMahjongExchangePick(pick, allowRedDragon)) {
     throw new ProtocolError(
       allowRedDragon ? '换三张的牌型非法或非红中牌不同花色' : '换三张的 3 张必须同花色（仅数牌）',

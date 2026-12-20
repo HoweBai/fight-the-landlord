@@ -678,6 +678,7 @@ function onTileClick(index: number): void {
     phase.value === 'exchange' &&
     entry &&
     !exchangeAllowRedDragon.value &&
+    !selected.value.includes(index) &&
     isRedDragonTile(entry.tile)
   ) {
     lackBlockedHint.value = false;

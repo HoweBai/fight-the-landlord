@@ -148,6 +148,17 @@ describe('validateExchangePick(hand, tiles, rules) 矩阵', () => {
       expect(() => validateExchangePick(hzHand, [RED, t(0, 1), t(0, 2)], rules)).toThrow(/同花色/);
       expect(() => validateExchangePick(hzHand, [RED, RED, RED], rules)).toThrow(/同花色/);
     }
+    // 坏 hz 规则（缺 hongzhong）容错按 false，不抛 TypeError
+    const missingHongzhong = {
+      ...DEFAULT_CHENGDU_HZ_RULES,
+      hz: {} as unknown as NonNullable<MahjongRulesConfig['hz']>,
+    } as MahjongRulesConfig;
+    expect(() =>
+      validateExchangePick(hzHand, [t(0, 1), t(0, 2), t(0, 3)], missingHongzhong),
+    ).not.toThrow();
+    expect(() =>
+      validateExchangePick(hzHand, [RED, RED, RED], missingHongzhong),
+    ).toThrow(/同花色/);
     const forged = {
       ...DEFAULT_CHENGDU_RULES,
       hz: hzRules(true).hz,

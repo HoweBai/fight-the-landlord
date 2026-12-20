@@ -2668,6 +2668,12 @@ describe('S6 exchangeable 换三张红中选牌', () => {
     expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeDefined();
     await w.find('.mj-tray__confirm').trigger('click');
     expect(w.emitted('mahjong')).toBeUndefined();
+    // 已选红中仍可点击取消（规则切换后允许重新组同花 3 张）
+    await byLabel(w, '中').trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(2);
+    await byLabel(w, '万3').trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(3);
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
   });
 
   it('exchangeable=false：红中不可选中不 emit select；同花数牌仍可确认', async () => {
