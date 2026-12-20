@@ -885,7 +885,19 @@
   - 服务端弃牌规则集中在 shared `lack.ts` 的 `canDiscardWithRules`（hz 双门控由调用方 `sessionHzRules` 传入）；客户端仅做展示性镜像谓词（`isHongzhongVariant` + `preset==='chengdu_hz'` + `hz`），服务端权威。
   - 既有行为缺口登记（不属 S3 修复）：`passedHu` 不在摸牌时清空；`addedGang` 开抢杠窗口前不校验手牌确有第 4 张；`ting` 红中候选只按手牌计数（S5 红中字牌副露后复核）；红中一炮多响物理弃牌 L-2。`lastDraw.seat` 校验为 S3 审计补强（与既有状态不变量一致，异常态不产出被拒动作）。
   - 范围边界：未实现 S4 `useInClaims`/协议字段值域/记录 schema/客户端副露；未实现 S5 `meldable`/`discardMeldable` 完整字牌副露/暗杠/补杠/杠分/番型与按钮（仅沿用 S2 门控与 `meldable=true` 现有 `addedGang` 抢杠基本路径验证）；未实现 S6 `exchangeable`；未实现 S7 完整交互/后台/conformance 新 slice。
-  - 红中两变体种子/探针/默认配置仍 `enabled=false`；**S4–S7 完成前禁止开启**；`admin/app.js` 帮助文案与 `verify-admin-static.mjs` 仅同步开闸提示，不改后台表单结构/字段。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；**S4–S7 完成前禁止开启**（S4 已完成，后续门禁见下条 S4 记录：S5–S7 前禁止开启）；`admin/app.js` 帮助文案与 `verify-admin-static.mjs` 仅同步开闸提示，不改后台表单结构/字段。
 - **验证**：protocol 460 / shared 767 / game-service 342 / client 2226（既有 app-endpoint `.mjs` 环境失败区分，2 skipped）/ admin static 878 + config-tabs/mahjong-rules/hz-rules 探针 / shared·game·client lint 通过；`hz-oracle`/`hz-compact-equivalence`/`hz-performance`（阈值未放宽，单独运行连续通过；全量并发下曾出现 base 中位数抖动导致 ratio 偶发超阈值的环境性波动，重跑全量通过）。
 - **代码审查**：独立 reviewer 无 Critical，3 Important（非放宽 `xlch_hz` 边界、`xlch_hz` 响应/结算覆盖、台账/完成记录）+ 5 Minor 已修复/补测（`4f8f536`）。
 - **已知边界/下一片**：S4 `useInClaims` 副露模型 `effectiveType/wildcardCount` 值域校验、天然优先消耗、补杠 effectiveType 匹配、记录 schema、客户端副露展示；随后 S5/S6/S7。
+
+## 红中麻将 S4 useInClaims 副露实现片（2026-12-20）
+
+- **交付**：协议 `assertMahjongMeldView`（hz `effectiveType 0..31`/`wildcardCount 0..3`/组合与癞子副露形状校验；普通变体禁止字段；view/settlement/user-service 复用）；shared `makePeng/makeMeldedGang` 天然优先+红中补足、`makeAddedGang` 按有效牌型保留字段/天然补杠、`canPeng/canGangFromDiscard` `useInClaims` 门控、`addedGang` 最新有效牌型匹配+手牌校验+抢杠联动、`allowOverFour` 边界锁定、`claimedTile` 深拷贝；game-service `claimsForMe` 补杠按有效牌型最新去重；user-service 记录副露 schema 校验；客户端 `meldKey`（effectiveType+可选 index）、`parseMeldKey` 3/4 段、`claimSource`/`hiddenIndices` 有效牌型与 claimedTile、Board/useTableSound 索引；文档/admin 开闸提示推进到 `S5–S7`。
+- **偏差/裁决**：
+  - `allowOverFour=false` 依总设计 §4.2.2 仅在分解器/ting/oracle 过滤，claims 阶段不预拒绝；补测试锁定超 4 有效同型的分解被过滤。
+  - 客户端副露展示继续渲染实际牌面（天然+红中+claimed），不新增视觉/计时器；`meldKey` 第 4 段 index 仅调用方传参时追加（3 段旧格式/parse 兼容）；`claimSource` 按有效牌型与最新碰匹配，`addedGang` 同步取最新。
+  - 协议校验新增癞子副露形状约束（wc>0：peng 3/gang 4、红中数=wc、至少 1 天然有效牌且牌型=effectiveType），拒绝畸形出站/记录数据；`claimedTile` 缺省时客户端按有效牌型隐藏。
+  - 未实现 S5（`meldable`/`discardMeldable` 完整红中字牌副露/暗杠/补杠/杠分/番型/按钮）、S6（`exchangeable`）、S7（完整交互/后台/conformance）；红中种子/默认配置保持 `enabled=false`。
+- **验证**：protocol 466 / shared 786（oracle+compact 34、performance 单独通过阈值未改）/ game-service 348 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2235（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；7 Minor（注释、协议癞子形状校验、claimedTile 回退、负例隔离、测试缺口、客户端展示断言、占位标题）已修复/补测（`1d7f631`）。
+- **已知边界/下一片**：S5 `meldable`/`discardMeldable` 红中字牌副露/暗杠/补杠/杠分/番型及 `claimsForMe` 按钮；随后 S6 `exchangeable`、S7 收口。

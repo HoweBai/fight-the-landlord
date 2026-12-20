@@ -289,3 +289,21 @@ function claimMeldOptions(s: MahjongSession): MeldWildcardOptions | undefined {
 | 低 | L2 | `claimedTile` 深拷贝在 cloneSession/view/settle 不完整 | D7/§5.5：统一深拷贝并补引用不等断言 |
 | 低 | L3 | 测试矩阵缺普通 `effectiveType` 不一致负例/红中目标传 options/record claimedTile clone/room & api-gateway | §5.2/5.3/5.5/5.6 补入；验证加 room-service record-mahjong、api-gateway 出站测试（可跑时） |
 | 低 | L4 | 未写 attribution、工作区 AGENTS.md 保留、审查记录回填 | §2.2 已有声明；plan Global Constraints 写 attribution 与显式 `git add`；本节已回填 |
+
+### 9.2 代码审查（独立 reviewer，2026-12-20，`aece250..62319ce`，修复 `1d7f631`）
+
+结论：无 Critical / Important；7 项 Minor 已修复/补测：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 次要 | M1 | 客户端 `mahjong-keys`/`mahjong-claims` 注释仍写首张 type/三段/未提 claimedTile 优先 | 同步注释（effectiveType 优先、可选 index、claimedTile 优先） |
+| 次要 | M2 | 协议未校验癞子副露 tiles 形状（全红/数量/非红类型），畸形数据可先开 rob 窗口再在 makeAddedGang 失败 | `assertMahjongMeldView` 对 wc>0 校验 peng=3/gang=4、红中数===wc、至少 1 张非红中、非红中牌型===effectiveType；补正反测试 |
+| 次要 | M3 | 缺 `claimedTile` 的癞子副露 `hiddenIndices` 回退 `tiles[0]` 会误隐藏红中 | `mahjong-claims` 优先 `claimedTile`，缺省用 `meldKeyType`（effectiveType 优先）；补测试 |
+| 次要 | M4 | 协议 view/settlement 普通变体负例夹具含红中，可被 tileMode 提前拦截 | 改用纯数牌 + 字段的副露，隔离非 hz 字段拒绝 |
+| 次要 | M5 | 测试缺口：`makeMeldedGang` 红中目标、useInClaims=false claimCandidates、view 3天然+红中暗杠、user-service xlch_hz/空 melds | 逐项补测 |
+| 次要 | M6 | 客户端测试缺癞子杠/赤龙素材/Board rob 高亮唯一 key 断言 | 补 `MahjongMeld` 杠+`jian-1.png` 与 Board rob 高亮最新组用例 |
+| 次要 | M7 | spec/plan 残留“待执行”空标题 | 删除占位标题 |
+
+### 9.3 完成记录（2026-12-20）
+
+- 提交/验证/边界见 S4 plan 完成记录；实现基线 `aece250`。
