@@ -524,8 +524,10 @@ function assertTileArray(v: unknown, path: string, mode: TileMode | boolean = 's
  *
  * - 普通副露（无 effectiveType/wildcardCount）对所有变体放行；
  * - hz 变体：effectiveType 可选整数 0..31；wildcardCount 可选整数 0..3；
- *   wildcardCount>0 ⇒ effectiveType 0..26 且 kind∈{peng,gang}；
- *   effectiveType=31 ⇒ wildcardCount 缺省或 0；
+ *   wildcardCount>0 ⇒ effectiveType 0..26 且 kind∈{peng,gang}，且 tiles 形状匹配（peng 3/gang 4、
+ *   红中数=wildcardCount、至少 1 张非红中且牌型=effectiveType）；
+ *   effectiveType=31 ⇒ wildcardCount 缺省或 0，kind∈{peng,gang,angang}，tiles 为全红中
+ *   （peng 3 / gang|angang 4）且不得携带 claimedTile；
  * - 非 hz 变体不得出现任一特殊字段（undefined 才算缺省）。
  */
 export function assertMahjongMeldView(

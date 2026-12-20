@@ -273,9 +273,13 @@ describe('S5 红中字牌响应门控', () => {
     num.state = 'claim';
     num.pendingClaims = pending(t(0, 5));
     expect(claimCandidates(num)).toEqual([]);
+    num.pendingClaims = { ...pending(t(0, 5)), candidates: [1] };
     expect(() =>
       applyMahjongAction(num, 1, { type: 'claim', claim: 'peng' }, () => 0),
-    ).toThrow();
+    ).toThrow(/不能碰这张牌/);
+    expect(() =>
+      applyMahjongAction(num, 1, { type: 'claim', claim: 'gang' }, () => 0),
+    ).toThrow(/不能杠这张牌/);
 
     const red = hzSession({ rules, hands: [[], [RED, RED, RED], [], []] });
     expect(canPeng(red, 1, RED)).toBe(true);
@@ -423,6 +427,9 @@ describe('S5 动作流：红中字牌碰/直杠/暗杠/补杠/抢杠', () => {
     expect(win.pendingClaims?.discard).toEqual(RED);
     const robbed = applyMahjongAction(win, 2, { type: 'claim', claim: 'hu' }, () => 0);
     expect(robbed.scoreEvents.some((e) => e.kind === 'gang')).toBe(false);
+    expect(
+      robbed.scoreEvents.some((e) => e.kind === 'transfer' || e.kind === 'refund'),
+    ).toBe(false);
     expect(robbed.players[1]!.melds[0]!.kind).toBe('peng');
     expect(robbed.players[1]!.hand).toEqual([t(1, 9)]);
     expect(robbed.players[2]!.isOut).toBe(true);
@@ -453,6 +460,7 @@ describe('S5 动作流：红中字牌碰/直杠/暗杠/补杠/抢杠', () => {
       applyMahjongAction(sNoRed, 1, { type: 'addedGang', tile: { ...RED } }, () => 0),
     ).toThrow(/没有可补杠的牌/);
     expect(sNoRed.pendingClaims).toBeNull();
+    expect(sNoRed.players[1]!.melds[0]!.kind).toBe('peng');
   });
 });
 
@@ -569,6 +577,23 @@ describe('S5 红中字牌杠分/杠上炮/结算与番型根', () => {
     );
     expect(features.kongCount).toBe(1);
     expect(features.rootCount).toBe(0);
+    const perGangRules = hzRules({
+      hongzhong: { meldable: true },
+      top: {
+        rootIncludesKong: true,
+        optionalFans: { ...DEFAULT_CHENGDU_HZ_RULES.optionalFans, perGang: 1 },
+      },
+    });
+    const perGangScore = scoreBestHand({
+      hand,
+      melds: [redGang],
+      lackSuit: 2,
+      winningTile: t(1, 5),
+      context: EMPTY_HU_CONTEXT,
+      rules: perGangRules,
+    });
+    expect(perGangScore.items.join('|')).toContain('每杠+1');
+    expect(perGangScore.items.join('|')).not.toContain('根');
 
     const pungsHand = H('111m222m333m44m');
     const offRules = hzRules({

@@ -275,6 +275,74 @@ describe('S5 视图/记录/出站与听牌口径', () => {
       effectiveType: 31,
       wildcardCount: 0,
     });
+    expect(record.seats[1]!.hand).toHaveLength(34);
+
+    // 直杠（红中弃牌 claim gang）
+    const sGangClaim = makeSession({
+      rules: redWordRules(),
+      hands: [H('5m9p中'), [RED, RED, RED, t(1, 9)], [], []],
+    });
+    const winClaim = applyMahjongAction(
+      sGangClaim,
+      0,
+      { type: 'discard', tile: { ...RED } },
+      () => 0,
+    );
+    const doneClaim = applyMahjongAction(winClaim, 1, { type: 'claim', claim: 'gang' }, () => 0);
+    const vClaim = buildMahjongView(doneClaim, 1);
+    expect(vClaim.melds[1]![0]).toEqual({
+      kind: 'gang',
+      tiles: [RED, RED, RED, RED],
+      fromSeat: 0,
+      effectiveType: 31,
+      wildcardCount: 0,
+    });
+    expect(() =>
+      validateOutbound({ type: 'game.state_update', version: vClaim.version, payload: vClaim }),
+    ).not.toThrow();
+    const recClaim = buildMahjongRecord(doneClaim) as MahjongRecordEnvelope;
+    expect(recClaim.seats[1]!.melds[0]).toEqual({
+      kind: 'gang',
+      tiles: [RED, RED, RED, RED],
+      fromSeat: 0,
+      effectiveType: 31,
+      wildcardCount: 0,
+    });
+    expect(recClaim.seats[1]!.hand).toHaveLength(34);
+
+    // 补杠（红中字牌碰 + 手红中）
+    const sAdded = makeSession({
+      rules: rules({ meldable: true }),
+      hands: [[], [RED, t(1, 9)], [], []],
+      melds: [
+        [],
+        [{ kind: 'peng', tiles: [RED, RED, RED], fromSeat: 0, effectiveType: 31, wildcardCount: 0 }],
+        [],
+        [],
+      ],
+      currentPlayer: 1,
+    });
+    const doneAdded = applyMahjongAction(sAdded, 1, { type: 'addedGang', tile: { ...RED } }, () => 0);
+    const vAdded = buildMahjongView(doneAdded, 1);
+    expect(vAdded.melds[1]![0]).toEqual({
+      kind: 'gang',
+      tiles: [RED, RED, RED, RED],
+      fromSeat: 0,
+      effectiveType: 31,
+      wildcardCount: 0,
+    });
+    expect(() =>
+      validateOutbound({ type: 'game.state_update', version: vAdded.version, payload: vAdded }),
+    ).not.toThrow();
+    const recAdded = buildMahjongRecord(doneAdded) as MahjongRecordEnvelope;
+    expect(recAdded.seats[1]!.melds[0]).toEqual({
+      kind: 'gang',
+      tiles: [RED, RED, RED, RED],
+      fromSeat: 0,
+      effectiveType: 31,
+      wildcardCount: 0,
+    });
+    expect(recAdded.seats[1]!.hand).toHaveLength(34);
 
     const sGang = makeSession({
       rules: rules({ meldable: true }),
