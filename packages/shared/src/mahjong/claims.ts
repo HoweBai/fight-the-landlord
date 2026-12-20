@@ -131,6 +131,23 @@ function huedInXlch(session: MahjongSession, player: MahjongPlayer): boolean {
   return isXlchFlow(variantOf(session)) && isHued(player);
 }
 
+
+/** hz + useInClaims：红中可替非缺门非红中数牌补足碰/直杠需求（天然同型优先）。 */
+function canWildcardClaim(
+  session: MahjongSession,
+  player: MahjongPlayer,
+  tile: Tile,
+  need: number,
+): boolean {
+  const hz = sessionHzRules(session);
+  if (!hz || !hz.wildcard.useInClaims) return false;
+  if (tile.s > 2 || isWildcardTile(tile, session.rules)) return false;
+  if (tile.s === player.lackSuit) return false;
+  const natural = player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length;
+  const wild = player.hand.filter((t) => isWildcardTile(t, session.rules)).length;
+  return natural + wild >= need;
+}
+
 export function canPeng(session: MahjongSession, seat: number, tile: Tile): boolean {
   if (variantOf(session) === 'tdh') return tdhCanPeng(session, seat, tile);
   if (variantOf(session) === 'sx') return sxCanPeng(session, seat, tile);
@@ -142,6 +159,7 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
   if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
     return false;
   }
+  if (canWildcardClaim(session, player, tile, 2)) return true;
   return player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length >= 2;
 }
 
@@ -155,6 +173,7 @@ export function canGangFromDiscard(session: MahjongSession, seat: number, tile: 
   if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
     return false;
   }
+  if (canWildcardClaim(session, player, tile, 3)) return true;
   return canMeldedGang(player.hand, player.lackSuit!, tile);
 }
 

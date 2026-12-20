@@ -194,7 +194,14 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
     .sort((a, b) => a.seat - b.seat);
 
   const meldsBySeat = session.players
-    .map((p) => ({ seat: p.seat, melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })) }))
+    .map((p) => ({
+      seat: p.seat,
+      melds: p.melds.map((m) => ({
+        ...m,
+        tiles: [...m.tiles],
+        ...(m.claimedTile ? { claimedTile: { ...m.claimedTile } } : {}),
+      })),
+    }))
     .sort((a, b) => a.seat - b.seat);
 
   const lackSuits = session.players.map((p) => p.lackSuit);

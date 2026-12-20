@@ -19,7 +19,7 @@ import {
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import { hzRulesOf, isWildcardTile } from './wildcard';
+import { effectiveMeldType, hzRulesOf, isWildcardTile, wildcardTileOf } from './wildcard';
 import { huHistoryOf, isHued, variantOf, type MahjongSession } from './session';
 import {
   autoExchangePick,
@@ -34,7 +34,13 @@ import {
   removeTile,
   validateLackSuit,
 } from './lack';
-import { makeAddedGang, makeConcealedGang, makeMeldedGang, makePeng } from './meld';
+import {
+  makeAddedGang,
+  makeConcealedGang,
+  makeMeldedGang,
+  makePeng,
+  type MeldWildcardOptions,
+} from './meld';
 import {
   activeSeats,
   canGangFromDiscard,
@@ -53,6 +59,13 @@ function sessionHzRules(s: MahjongSession): HzRulesConfig | null {
   return hzRulesOf(s.rules);
 }
 
+function claimMeldOptions(s: MahjongSession): MeldWildcardOptions | undefined {
+  const hz = sessionHzRules(s);
+  if (!hz || !hz.wildcard.useInClaims) return undefined;
+  const wildcard = wildcardTileOf(s.rules);
+  return wildcard ? { wildcard } : undefined;
+}
+
 function cloneSession(s: MahjongSession): MahjongSession {
   return {
     ...s,
@@ -60,7 +73,11 @@ function cloneSession(s: MahjongSession): MahjongSession {
     players: s.players.map((p) => ({
       ...p,
       hand: [...p.hand],
-      melds: p.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      melds: p.melds.map((m) => ({
+        ...m,
+        tiles: [...m.tiles],
+        ...(m.claimedTile ? { claimedTile: { ...m.claimedTile } } : {}),
+      })),
       discards: [...p.discards],
       // 深拷 huHistory（每条新对象）；旧会话无字段时经 helper 回退 hu。
       huHistory: huHistoryOf(p).map((h) => ({ ...h })),
@@ -453,7 +470,7 @@ function resolveClaims(s: MahjongSession): void {
   const gangResponse = pc.responses.find((r) => r.claim === 'gang');
   if (gangResponse && canGangFromDiscard(s, gangResponse.seat, pc.discard)) {
     const player = s.players[gangResponse.seat]!;
-    const made = makeMeldedGang(player.hand, pc.discard, pc.fromSeat);
+    const made = makeMeldedGang(player.hand, pc.discard, pc.fromSeat, claimMeldOptions(s));
     player.hand = made.hand;
     player.melds.push(made.meld);
     s.pendingClaims = null;
@@ -465,7 +482,7 @@ function resolveClaims(s: MahjongSession): void {
   const pengResponse = pc.responses.find((r) => r.claim === 'peng');
   if (pengResponse && canPeng(s, pengResponse.seat, pc.discard)) {
     const player = s.players[pengResponse.seat]!;
-    const made = makePeng(player.hand, pc.discard, pc.fromSeat);
+    const made = makePeng(player.hand, pc.discard, pc.fromSeat, claimMeldOptions(s));
     player.hand = made.hand;
     player.melds.push(made.meld);
     s.pendingClaims = null;
@@ -641,10 +658,19 @@ export function applyMahjongAction(
       if (hz && isWildcardTile(action.tile, s.rules) && !hz.hongzhong.meldable) {
         throw new ProtocolError('红中不能补杠');
       }
-      const meldIndex = player.melds.findIndex(
-        (m) => m.kind === 'peng' && m.tiles[0]?.s === action.tile.s && m.tiles[0]?.r === action.tile.r,
-      );
+      const actionTileType = tileType(action.tile);
+      let meldIndex = -1;
+      for (let i = player.melds.length - 1; i >= 0; i -= 1) {
+        const meld = player.melds[i]!;
+        if (meld.kind === 'peng' && effectiveMeldType(meld) === actionTileType) {
+          meldIndex = i;
+          break;
+        }
+      }
       if (meldIndex < 0) throw new ProtocolError('没有可补杠的碰');
+      if (!player.hand.some((t) => t.s === action.tile.s && t.r === action.tile.r)) {
+        throw new ProtocolError('没有可补杠的牌');
+      }
       const robbers = activeSeats(s).filter(
         (x) => x !== seat && checkHu(s, x, action.tile, false, true).ok,
       );
