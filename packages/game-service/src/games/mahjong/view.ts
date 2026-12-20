@@ -11,7 +11,7 @@ import {
   type MahjongPlayerView,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import type { MahjongSession } from '@fight-the-landlord/shared';
+import type { MahjongSession, TingResult } from '@fight-the-landlord/shared';
 import {
   activeSeats,
   canGangFromDiscard,
@@ -52,16 +52,54 @@ function pendingSeats(session: MahjongSession): number[] {
   return [];
 }
 
+interface SichuanTingCacheEntry {
+  version: number;
+  bySeat: Map<number, TingResult>;
+  seats?: number[];
+}
+
+const tingCaches = new WeakMap<MahjongSession, SichuanTingCacheEntry>();
+
+function tingCacheFor(session: MahjongSession): SichuanTingCacheEntry {
+  let entry = tingCaches.get(session);
+  if (!entry || entry.version !== session.version) {
+    entry = { version: session.version, bySeat: new Map() };
+    tingCaches.set(session, entry);
+  }
+  return entry;
+}
+
+function cachedSichuanTing(session: MahjongSession, seat: number): TingResult {
+  const entry = tingCacheFor(session);
+  let result = entry.bySeat.get(seat);
+  if (!result) {
+    const player = session.players[seat]!;
+    result = tingResult(player.hand, player.melds, player.lackSuit, session.rules);
+    entry.bySeat.set(seat, result);
+  }
+  return result;
+}
+
 /** Batch 5：收集所有听牌座位。零作弊风险——只广播座位号。 */
 function tingSeatsOf(session: MahjongSession): number[] {
-  const out: number[] = [];
   const variant = variantOf(session);
-  const xlch = isXlchFlow(variant);
+  if (variant !== 'tdh' && variant !== 'sx') {
+    const entry = tingCacheFor(session);
+    if (entry.seats) return [...entry.seats];
+    const xlch = isXlchFlow(variant);
+    const out: number[] = [];
+    for (const p of session.players) {
+      if (!p || p.isOut) continue;
+      if (xlch && isHued(p)) continue;
+      if (p.lackSuit === null) continue;
+      if (cachedSichuanTing(session, p.seat).tiles.length > 0) out.push(p.seat);
+    }
+    entry.seats = out;
+    return [...out];
+  }
+  const out: number[] = [];
   for (const p of session.players) {
     if (!p || p.isOut) continue;
-    // 血流已胡者手牌冻结，不再显示听牌（spec §4.4/D15）。
-    if (xlch && isHued(p)) continue;
-    if (variant !== 'tdh' && variant !== 'sx' && p.lackSuit === null) continue; // 未定缺不可能听
     if (variant === 'sx' && session.rules.sx?.tingMode === 'required') {
       if (p.declaredTing === true) out.push(p.seat);
       continue;
@@ -267,7 +305,7 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
         : tingResult(player.hand, player.melds, null, session.rules)
       : player.lackSuit === null || (isXlchFlow(variant) && hued)
         ? undefined
-        : tingResult(player.hand, player.melds, player.lackSuit, session.rules);
+        : cachedSichuanTing(session, seat);
   // 血流可多次胡：全量历史（by-seat 分块，不保证全局时序）；旧会话回落 hu 单条。
   const huInfos = session.players.flatMap((p) => huHistoryOf(p));
   // xlch：胡后不退场 ⇒ 已胡即亮；xzdd 保持「退场 + 已胡」（现状）。
@@ -316,7 +354,12 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     huInfos,
     claimsForMe: claimsForMe(session, seat),
     mustDiscardSuit,
-    ...(ting === undefined ? {} : { tingTiles: ting.tiles, maxFanForMe: ting.maxFan }),
+    ...(ting === undefined
+      ? {}
+      : {
+          tingTiles: ting.tiles.map((tile) => ({ ...tile })),
+          maxFanForMe: ting.maxFan,
+        }),
     mahjongRules: session.rules,
     pendingScoreChanges: pendingScoreChanges(session),
     revealedHands,
