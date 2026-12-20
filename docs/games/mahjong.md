@@ -145,7 +145,7 @@
 麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **170** 个，其中麻将域 67 键 = 域总闸
 `game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算），S3–S7 完成前禁止开启）。
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控），S4–S7 完成前禁止开启）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
@@ -202,8 +202,15 @@
 S2 已实现红中癞子分解（`huDecompositions` 必填 options，普通局 `null` 快路径逐字不变）、番型特征与计分
 （`effectivePatterns` / `sevenPairsWithWildcard` / `wildcardRoot` / `wildcardLongQiDui` / `goldenWaitMode`；
 默认无根、无龙七对、金钩钓 `natural`）、听牌/提示/查叫/花猪/退税（`tingIncludesRedDragon` 四端口同源）、
-默认红中弃牌碰杠与红中暗杠/补杠门控；112 张牌堆（发牌后 60 牌墙）。红中两变体仍默认 `enabled=false`，
-S3–S7（`discardable` 兜底、`useInClaims`、`meldable`、`exchangeable`、客户端/后台/conformance）完成前禁止开启。
+默认红中弃牌碰杠与红中暗杠/补杠门控；112 张牌堆（发牌后 60 牌墙）。
+
+S3 已完成红中交互：`discardable=false` 兜底（无缺门牌且无合法非红中弃牌时红中可打；`xlch_hz` 已胡摸红中可改打任意非红中、仅红中兜底；自动/超时/托管/机器人与客户端 drawOnly 同规则，缺门优先不变）；
+`discardHuable=false && discardMeldable=false` 时红中弃牌不开 claim 窗口、不写 `passedHu`、不挂 `gangShootSeq` 并直接下家摸牌；
+`discardHuable=true` 时红中弃牌正常开窗口（杠后补红中弃牌照常挂 `gangShootSeq` 走杠上炮转移/退回，过水按 `passHuMode` 记 `tileType=31`，最后四张必胡同口径）；
+抢杠红中仅受 `asWinningTile` 控制（`discardHuable` 不控制抢杠）；
+`asWinningTile=false` 时自摸/点炮/抢杠红中均禁且听牌不列红中（无弃牌死锁）；
+`tingIncludesRedDragon=false` 时提示/`tingSeats`/查叫/退税统一按未听（实际对局红中胡仍按 `asWinningTile`）。红中两变体仍默认 `enabled=false`，
+S4–S7（`useInClaims`、`meldable`、`exchangeable`、客户端/后台/conformance）完成前禁止开启。
 
 **后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
@@ -220,7 +227,7 @@ S3–S7（`discardable` 兜底、`useInClaims`、`meldable`、`exchangeable`、�
   `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
   并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
   番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
-  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎口径见上；S3–S7 前禁止开启红中变体开关。
+  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎与 S3 交互口径见上；S4–S7 前禁止开启红中变体开关。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
 不一致；该差异另立片对账，本表按当前实际行为标注。
@@ -230,7 +237,7 @@ S3–S7（`discardable` 兜底、`useInClaims`、`meldable`、`exchangeable`、�
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S3–S7 完成前禁止开启）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S4–S7 完成前禁止开启）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 

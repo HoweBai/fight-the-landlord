@@ -214,8 +214,19 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('112 张');
     expect(section).toContain('60 牌墙');
     expect(section).toContain('tingIncludesRedDragon');
-    expect(section).toContain('S3–S7');
+    expect(section).toContain('S4–S7');
+    expect(section).not.toContain('S3–S7');
     expect(section).not.toContain('S1 读侧/运行期硬闸');
     expect(section).not.toContain('红中癞子胡牌与全部配置分支在后续切片实现');
+  });
+
+  it('§8 写明 S3 红中交互完成口径（旧文不存在的锚点）', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('S3 已完成红中交互');
+    expect(section).toContain('已胡摸红中');
+    expect(section).toContain('tileType=31');
+    expect(section).toContain('抢杠红中仅受');
+    expect(section).toContain('discardHuable');
+    expect(section).toContain('S4–S7');
   });
 });
