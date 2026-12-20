@@ -145,7 +145,7 @@
 麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **170** 个，其中麻将域 67 键 = 域总闸
 `game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露，S5–S7 完成前禁止开启）。
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠），S6–S7 完成前禁止开启）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
@@ -215,7 +215,8 @@ S4 已完成 `useInClaims` 副露：红中可替任意非缺门数牌参与碰/�
 `effectiveType`（有效牌型）、`wildcardCount`（代位红中张数）与 `claimedTile` 记录；天然足够时产出普通副露（无特殊字段）；
 补杠按 `effectiveMeldType` 匹配、用天然同型牌补第 4 张并保留字段（抢杠红中仍只受 `asWinningTile` 控制，暗杠不使用癞子）；
 协议与记录校验 `effectiveType/wildcardCount` 值域且普通变体不得出现；客户端 `meldKey`/claimSource 按有效牌型与副露下标唯一化。
-红中两变体仍默认 `enabled=false`，S5–S7（`meldable`、`exchangeable`、客户端/后台/conformance）完成前禁止开启。
+
+S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然红中可碰/直杠打出的红中，`meldable` 时 4 张天然红中可红中字牌暗杠、红中字牌碰可用红中补杠（副露 `effectiveType=31,wildcardCount=0`；客户端暗杠按既有约定显示牌背）；杠分/`kongCount` 计入、`rootCount` 不计（含 `rootIncludesKong=true`），`effectivePatterns=false` 仍计对对胡；协议补 `effectiveType=31` 形状校验；听牌红中候选仍只数手牌红中<4（总设计 §4.2.4）。红中两变体仍默认 `enabled=false`，S6–S7（`exchangeable`、客户端/后台/conformance）完成前禁止开启。
 
 **后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
@@ -232,7 +233,7 @@ S4 已完成 `useInClaims` 副露：红中可替任意非缺门数牌参与碰/�
   `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
   并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
   番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
-  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎与 S3 交互口径见上；S5–S7 前禁止开启红中变体开关。
+  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎与 S3 交互、S4/S5 副露口径见上；S6–S7 前禁止开启红中变体开关。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
 不一致；该差异另立片对账，本表按当前实际行为标注。
@@ -242,7 +243,7 @@ S4 已完成 `useInClaims` 副露：红中可替任意非缺门数牌参与碰/�
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S5–S7 完成前禁止开启）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S6–S7 完成前禁止开启）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 
