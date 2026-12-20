@@ -696,7 +696,7 @@ const CONFIG_NOTES = {
     ['作用', '麻将域总闸（六变体共用）：关 ⇒ 血战到底/血流成河/红中血战到底/红中血流成河/广东推倒胡/山西麻将一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
-    ['注意', '总闸关闭时各变体开关都不生效；每个变体的场次开关还需各自的 free/gold/friend 键与变体开关同时打开。'],
+    ['注意', '总闸仅在「麻将总览」页修改；总闸关闭时各变体开关都不生效。大厅显示某变体还需：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。'],
   ],
   'game.mahjong.xzdd.enabled': [
     ['作用', '血战到底变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示血战卡。'],
@@ -1259,6 +1259,11 @@ const CONFIG_IA = [
     groupHeaderKeys: ['game.mahjong.enabled'],
     domains: [
       {
+        id: 'mahjong-overview',
+        name: '麻将总览',
+        overview: true,
+      },
+      {
         id: 'mahjong-xzdd',
         name: '血战到底',
         headerKeys: ['game.mahjong.xzdd.enabled'],
@@ -1600,6 +1605,13 @@ const IA_DOMAINS = CONFIG_IA.flatMap((g) =>
   g.domains.map((d) => ({ ...d, group: g.group, groupHeaderKeys: g.groupHeaderKeys ?? [] })),
 );
 
+/** 麻将组总览域（2026-12-20）：总闸唯一可修改入口与 6 变体只读状态页。 */
+const MAHJONG_OVERVIEW_DOMAIN_ID = 'mahjong-overview';
+const MAHJONG_GROUP_NAME = '麻将';
+const MAHJONG_VARIANT_DOMAINS = IA_DOMAINS.filter(
+  (d) => d.group === MAHJONG_GROUP_NAME && !d.overview && d.id.startsWith('mahjong-'),
+);
+
 /**
  * 玩法开关键的**默认值**（缺键/未加载时按它显示；键集合必须与 IA 的开关键一致）。
  * 2026-12-05：组头总闸与两个麻将变体开关都显式登记；只此一份 ——
@@ -1729,7 +1741,7 @@ const IA_KEY_SET = new Set(
   IA_DOMAINS.flatMap((d) => [
     ...d.groupHeaderKeys,
     ...(d.headerKeys ?? []),
-    ...d.tabs.flatMap((t) => t.keys),
+    ...(d.tabs ?? []).flatMap((t) => t.keys),
   ]),
 );
 /** 快照表外键的虚拟域（计数 0 时不渲染）。 */
@@ -1745,6 +1757,7 @@ const DEFAULT_CFG_UI = () => ({ domainId: 'ddz', query: '', tabId: null, tabDoma
 const CFG_NAV = [
   { leaf: 'nav-cfg-ddz-btn', count: 'nav-count-ddz', domain: 'ddz' },
   { leaf: 'nav-cfg-pdk-btn', count: 'nav-count-pdk', domain: 'pdk' },
+  { leaf: 'nav-cfg-mahjong-overview-btn', count: 'nav-count-mahjong-overview', domain: 'mahjong-overview' },
   { leaf: 'nav-cfg-mahjong-xzdd-btn', count: 'nav-count-mahjong-xzdd', domain: 'mahjong-xzdd' },
   { leaf: 'nav-cfg-mahjong-xlch-btn', count: 'nav-count-mahjong-xlch', domain: 'mahjong-xlch' },
   { leaf: 'nav-cfg-mahjong-xzdd_hz-btn', count: 'nav-count-mahjong-xzdd_hz', domain: 'mahjong-xzdd_hz' },
@@ -3337,13 +3350,13 @@ function ungroupedKeys() {
 }
 
 /**
- * 某域在当前快照中的键数（= 其各页签 + 组头总闸 + 域开关键已下发键的并集计数）。
- * 2026-12-05：组头总闸计入组一次（组级字段只出现一次，不复制到两个子域重复计）。
+ * 某域在当前快照中的键数：组总览域只计组头总闸键（已下发数），普通域计域开关键 + 页签键。
+ * 2026-12-20：总闸归属「麻将总览」叶，变体叶不再把组头总闸重复计入。
  */
 function domainSnapshotCount(domain) {
   if (!domain) return 0;
   const keys = new Set([
-    ...(domain.groupHeaderKeys ?? []),
+    ...(domain.overview ? domain.groupHeaderKeys ?? [] : []),
     ...(domain.headerKeys ?? []),
     ...(domain.tabs ?? []).flatMap((t) => t.keys),
   ]);
@@ -3497,14 +3510,10 @@ function renderConfigRows({ preserve = false } = {}) {
   }
 }
 
-/** 非搜索域渲染：组头总闸卡 → 域开关键卡 →（多页签）页签条 + 全部面板 /（单页签）分区标题 + 键。 */
+/** 非搜索域渲染：总览域走总览页；普通域渲染域开关键卡 → 页签条 + 全部面板 / 分区标题 + 键。 */
 function renderCfgDomain(host, domain) {
+  if (domain.overview) return renderMahjongOverview(host, domain);
   let rendered = 0;
-  // 组头总闸卡（2026-12-05）：选中任一子域时，在域头/页签条之前渲染组级总开关。
-  for (const key of domain.groupHeaderKeys ?? []) {
-    host.append(buildGameHeader({ name: `${domain.group}（总开关）` }, key));
-    rendered += 1;
-  }
   // 玩法域顶部开关卡：域级开关，永远在页签条之前。
   for (const key of domain.headerKeys ?? []) {
     host.append(buildGameHeader(domain, key));
@@ -3538,6 +3547,94 @@ function renderCfgDomain(host, domain) {
       rendered += 1;
     }
   }
+  return rendered;
+}
+
+/**
+ * 麻将总览页（2026-12-20）：顶部唯一可编辑总闸卡 + 大厅可见条件 + 6 变体只读状态表。
+ * 表格内无任何可编辑开关；每行「进入配置」跳转对应变体域。
+ */
+function renderMahjongOverview(host, domain) {
+  let rendered = 0;
+  for (const key of domain.groupHeaderKeys ?? []) {
+    host.append(buildGameHeader({ name: domain.group }, key));
+    rendered += 1;
+  }
+  host.append(
+    el(
+      'p',
+      'hint mj-overview-rule',
+      '大厅可见条件：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。',
+    ),
+  );
+  host.append(el('h3', 'settings-section', '变体状态一览'));
+  const table = document.createElement('table');
+  table.className = 'data-table mj-overview-table';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const label of [
+    '变体',
+    '变体开关',
+    '免费场',
+    '金币场',
+    '好友房',
+    '档位表',
+    '规则',
+    '大厅可见性',
+    '操作',
+  ]) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = document.createElement('tbody');
+  for (const vd of MAHJONG_VARIANT_DOMAINS) {
+    const variant = vd.id.slice('mahjong-'.length);
+    const s = mahjongVariantState(currentConfig, variant, GAME_SWITCH_DEFAULTS);
+    const tr = document.createElement('tr');
+    tr.className = 'mj-overview-row';
+    tr.dataset.variant = variant;
+    tr.dataset.visible = s.visible ? 'true' : 'false';
+    const cell = (text) => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      return td;
+    };
+    const levelsText = !s.levelsLoaded
+      ? '未下发'
+      : s.levelsNonEmpty
+        ? `有（${s.levelsCount} 档）`
+        : '无（空表）';
+    const rulesText = !s.rulesLoaded ? '未下发' : s.rulesPresent ? '有' : '无';
+    const visTd = document.createElement('td');
+    visTd.append(
+      el(
+        'span',
+        `row-state ${s.visible ? 'ok' : 'warn'}`,
+        s.visible ? '已开放到大厅' : `未开放到大厅：${s.missing.join('、')}`,
+      ),
+    );
+    const opTd = document.createElement('td');
+    const openBtn = btn('进入配置', 'btn mini mj-overview-open');
+    openBtn.dataset.domain = `mahjong-${variant}`;
+    openBtn.addEventListener('click', () => openCfgDomain(`mahjong-${variant}`));
+    opTd.append(openBtn);
+    tr.append(
+      cell(vd.name),
+      cell(s.variantOn ? '开' : '关'),
+      cell(s.rooms.free ? '开' : '关'),
+      cell(s.rooms.gold ? '开' : '关'),
+      cell(s.rooms.friend ? '开' : '关'),
+      cell(levelsText),
+      cell(rulesText),
+      visTd,
+      opTd,
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  host.append(table);
   return rendered;
 }
 
@@ -3624,9 +3721,9 @@ function btn(text, className) {
 }
 
 function buildKeyCard(key) {
-  // 组头总闸（搜索/兜底态）：按组头卡渲染，不落普通布尔行。
+  // 组头总闸（搜索/兜底态）：只读总闸卡，标题醒目并引导到麻将总览页修改。
   if (GROUP_HEADER_KEY_SET.has(key)) {
-    return buildGameHeader({ name: `${GROUP_HEADER_LABELS[key]}（总开关）` }, key);
+    return buildGameHeader({ name: GROUP_HEADER_LABELS[key] }, key, { readOnly: true });
   }
   if (STRUCT_KEYS.has(key)) return buildStructCard(key);
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
@@ -3655,34 +3752,46 @@ function buildEffectAndDetail(card, key) {
 }
 
 /**
- * 玩法域顶部「开放该玩法」卡：立即 PUT（关闭前 confirm）；缺键/未加载按默认值显示并禁用。
- * 复用行卡片/开关样式；`data-key` 供渲染后的焦点恢复。
+ * 玩法域顶部「开放该玩法」卡 / 麻将总闸卡 / 搜索态只读总闸卡。
+ * 可编辑路径立即 PUT（关闭前 confirm）；缺键/未加载按默认值显示并禁用。
+ * 总闸键（GAME_SWITCH_VARIANTS[key]）使用醒目标题与全变体确认文案；readOnly 只读并引导到麻将总览。
  */
-function buildGameHeader(domain, key) {
+function buildGameHeader(domain, key, { readOnly = false } = {}) {
   const loaded = key in currentConfig;
   const enabled = loaded
     ? currentConfig[key].value === true
     : GAME_SWITCH_DEFAULTS[key] === true;
-  const card = el('div', 'row-card game-switch-card');
+  const master = GAME_SWITCH_VARIANTS[key];
+  const variantCount = master ? master.keys.length : 0;
+  const titleText = master
+    ? `${GROUP_HEADER_LABELS[key] ?? master.name}总开关（影响全部 ${variantCount} 个变体）`
+    : `开放「${domain.name}」`;
+  const effectText = master
+    ? `影响全部 ${variantCount} 个麻将变体：关闭后新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。${readOnly ? '请到「麻将总览」页修改。' : ''}`
+    : '关闭后：新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。';
+  const card = el('div', `row-card game-switch-card${readOnly ? ' mj-master-readonly' : ''}`);
   card.dataset.key = key;
 
   const main = el('div', 'row-main');
   const titleLine = el('div');
   titleLine.append(
-    el('span', 'row-title', `开放「${domain.name}」`),
+    el('span', 'row-title', titleText),
     el('span', 'row-key', key),
     el('span', 'row-ver', loaded ? `v${currentConfig[key]?.version ?? '?'}` : '未加载'),
   );
-  main.append(
-    titleLine,
-    el(
-      'div',
-      'row-effect',
-      '关闭后：新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。',
-    ),
-  );
-
+  main.append(titleLine, el('div', 'row-effect', effectText));
   const ctl = el('div', 'row-ctl');
+  card.append(main, ctl);
+
+  if (readOnly) {
+    ctl.append(el('span', 'mj-readonly-state', enabled ? '已开启' : '已关闭'));
+    const go = btn('前往麻将总览', 'btn mini mj-goto-overview');
+    go.addEventListener('click', () => openCfgDomain(MAHJONG_OVERVIEW_DOMAIN_ID));
+    ctl.append(go);
+    if (!loaded) card.append(el('div', 'row-state', '配置未加载：按默认值显示。'));
+    return card;
+  }
+
   const label = el('label', 'switch');
   const input = document.createElement('input');
   input.type = 'checkbox';
@@ -3692,7 +3801,6 @@ function buildGameHeader(domain, key) {
   const val = el('span', 'switch-val', enabled ? '已开放' : '已关闭');
   label.append(input, track, val);
   ctl.append(label);
-  card.append(main, ctl);
   if (!loaded) {
     card.append(el('div', 'row-state', '配置未加载：按默认值显示，暂不可修改。'));
   }
@@ -3719,9 +3827,13 @@ function buildGameHeader(domain, key) {
         : lastGame
           ? '\n这是最后一个开放的玩法，关闭后大厅将没有可选玩法。'
           : '';
+      const closeLabel = master ? titleText : domain.name;
+      const masterLine = master
+        ? `\n关闭后全部 ${variantCount} 个麻将变体都将关闭（各变体自身开关保持不变）。`
+        : '';
       if (
         !confirm(
-          `关闭「${domain.name}」？\n新的匹配/建房将被拒绝（12012），进行中的对局与已有房间不受影响。${tail}`,
+          `关闭「${closeLabel}」？\n新的匹配/建房将被拒绝（12012），进行中的对局与已有房间不受影响。${masterLine}${tail}`,
         )
       ) {
         input.checked = !next;

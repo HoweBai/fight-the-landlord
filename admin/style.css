@@ -844,6 +844,10 @@ input[type="datetime-local"]:focus {
 /* 玩法域顶部开关卡（2026-10-24）：复用行卡片布局，仅强调边界与说明文字。 */
 .game-switch-card { border-color: var(--accent); margin-bottom: 14px; }
 .game-switch-card .row-state { color: var(--dim); }
+/* 麻将总览（2026-12-20）：条件说明、只读状态表与搜索态只读总闸卡。 */
+.mj-overview-rule { margin: 0 0 6px; }
+.mj-overview-table { margin-bottom: 14px; }
+.mj-readonly-state { font-size: 12px; color: var(--dim); }
 
 .row-main { min-width: 0; }
 .row-title { font-size: 14px; font-weight: 600; }

@@ -61,16 +61,26 @@ const SNAPSHOT = {
   'game.mahjong.xlch.enabled': false,
   'game.mahjong.xlch.freeRoomEnabled': true,
   'game.mahjong.xlch.entryMultiplier': 10,
-  'game.mahjong.xzdd_hz.enabled': false,
+  'game.mahjong.xzdd_hz.enabled': true,
   'game.mahjong.xzdd_hz.freeRoomEnabled': false,
   'game.mahjong.xzdd_hz.entryMultiplier': 10,
-  'game.mahjong.xlch_hz.enabled': false,
-  'game.mahjong.xlch_hz.freeRoomEnabled': false,
+  'game.levels.mahjong.xzdd_hz': [{ name: '红中血战休闲', baseScore: 15, entryFeePercent: 0 }],
+  'game.mahjong.xzdd_hz.rules': { preset: 'chengdu_hz' },
+  'game.mahjong.xlch_hz.enabled': true,
+  'game.mahjong.xlch_hz.freeRoomEnabled': true,
   'game.mahjong.xlch_hz.entryMultiplier': 10,
+  'game.mahjong.tdh.enabled': true,
+  'game.mahjong.tdh.goldRoomEnabled': true,
+  'game.mahjong.tdh.entryMultiplier': 10,
+  'game.levels.mahjong.tdh': [{ name: '推倒胡休闲', baseScore: 15, entryFeePercent: 0 }],
+  'game.mahjong.tdh.rules': { preset: 'tuidaohu' },
+  'game.mahjong.sx.enabled': false,
+  'game.mahjong.sx.freeRoomEnabled': false,
+  'game.mahjong.sx.entryMultiplier': 10,
   'ad.reliefAdpid': 'adunit-1',
 };
 
-function makeDom() {
+function makeDom(initial = SNAPSHOT) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message ?? e)));
@@ -82,16 +92,44 @@ function makeDom() {
   });
   const { window } = dom;
   window.addEventListener('error', (e) => errors.push(String(e.message)));
-  window.confirm = () => true;
-  window.fetch = async (url) => {
+  const state = {
+    snapshot: JSON.parse(JSON.stringify(initial)),
+    versions: {},
+    lastPut: null,
+    confirms: [],
+    confirmResult: true,
+    putStatus: 200,
+  };
+  window.confirm = (msg) => {
+    state.confirms.push(String(msg));
+    return state.confirmResult;
+  };
+  window.fetch = async (url, opts = {}) => {
     const u = String(url);
-    if (u.startsWith('/api/admin/ad-channel')) {
-      return json(200, { code: 0, data: { keys: [] } });
+    const method = (opts.method ?? 'GET').toUpperCase();
+    if (u.startsWith('/api/admin/config/') && method === 'PUT') {
+      const key = decodeURIComponent(u.slice('/api/admin/config/'.length));
+      const body = JSON.parse(opts.body);
+      state.lastPut = { key, value: body?.value };
+      if (state.putStatus !== 200) {
+        return json(state.putStatus, { code: 500, message: 'stub fail' });
+      }
+      state.snapshot[key] = body?.value;
+      state.versions[key] = (state.versions[key] ?? 1) + 1;
+      return json(200, {
+        code: 0,
+        data: { saved: true, announced: true, version: state.versions[key] },
+      });
     }
     if (u.startsWith('/api/admin/config')) {
       const config = {};
-      for (const [k, v] of Object.entries(SNAPSHOT)) config[k] = { value: v, version: 1 };
+      for (const [k, v] of Object.entries(state.snapshot)) {
+        config[k] = { value: v, version: state.versions[k] ?? 1 };
+      }
       return json(200, { code: 0, data: { config, version: 1 } });
+    }
+    if (u.startsWith('/api/admin/ad-channel')) {
+      return json(200, { code: 0, data: { keys: [] } });
     }
     return json(200, { code: 0, data: {} });
   };
@@ -99,15 +137,17 @@ function makeDom() {
   window.sessionStorage.setItem('ftl-admin-username', 'admin');
   window.sessionStorage.setItem('ftl-admin-role', 'super_admin');
   window.eval(appJs);
-  return { window, errors };
+  return { window, state, errors };
 }
 
-const { window, errors } = makeDom();
+const { window, state, errors } = makeDom();
 const tabs = () => qa(window, '#settings-rows .cfg-tabs .tab-btn');
 const tabByText = (text) => tabs().find((b) => b.textContent === text);
 const activeTabText = () => tabs().find((b) => b.classList.contains('active'))?.textContent;
 const panel = (id) => q(window, `#settings-rows .cfg-tab-panel[data-tab="${id}"]`);
 const keyCard = (key) => q(window, `#settings-rows [data-key="${key}"]`);
+const keyCards = (key) => qa(window, `#settings-rows [data-key="${key}"]`);
+const cardTitle = (card) => card?.querySelector('.row-title')?.textContent ?? '';
 const visiblePanels = () => qa(window, '#settings-rows .cfg-tab-panel').filter((p) => !p.hidden);
 const onlyVisible = (id) => {
   const v = visiblePanels();
@@ -207,18 +247,97 @@ ok(
   '重复点 active 页签不重建 DOM',
 );
 
-// 麻将两变体域叶（2026-12-05）：组头总闸 + 两个变体子域，各 3 页签。
-// 旧单叶删除后，刷新配置页仍须有血战/血流两个入口（2026-10-28 漏叶回归的变体形态）。
+// 麻将组（2026-12-05 六变体；2026-12-20 总览叶）：总览叶 + 组标题状态 + 变体页去总闸卡。
 ok($(window, 'nav-cfg-mahjong-btn') === null, '旧单麻将域叶 #nav-cfg-mahjong-btn 已移除');
+ok($(window, 'nav-cfg-mahjong-overview-btn') !== null, '存在麻将总览叶 #nav-cfg-mahjong-overview-btn');
+ok(await waitFor(() => $(window, 'nav-cfg-mahjong-overview-btn')?.hidden === false), '麻将总览叶可见');
+ok(
+  await waitFor(() => $(window, 'nav-count-mahjong-overview')?.textContent === '1'),
+  `总览叶计数=总闸键数 1（实测 ${$(window, 'nav-count-mahjong-overview')?.textContent}）`,
+);
+ok(
+  $(window, 'nav-count-mahjong-xzdd')?.textContent === '3',
+  `血战叶计数不含总闸（实测 ${$(window, 'nav-count-mahjong-xzdd')?.textContent}）`,
+);
 ok($(window, 'nav-cfg-mahjong-xzdd-btn') !== null, '存在血战变体叶 #nav-cfg-mahjong-xzdd-btn');
 ok($(window, 'nav-cfg-mahjong-xlch-btn') !== null, '存在血流变体叶 #nav-cfg-mahjong-xlch-btn');
 ok($(window, 'nav-cfg-mahjong-xzdd-btn')?.hidden === false, '血战变体叶可见（快照含血战键）');
 ok($(window, 'nav-cfg-mahjong-xlch-btn')?.hidden === false, '血流变体叶可见（快照含血流键）');
+
+// 麻将总览页：唯一可编辑总闸卡 + 6 变体只读状态表。
+ok(clickIf(window, 'nav-cfg-mahjong-overview-btn'), '点击麻将总览叶');
+await sleep(40);
+ok(
+  $(window, 'nav-cfg-mahjong-overview-btn')?.classList.contains('active'),
+  '总览叶高亮（cfgUI.domainId=mahjong-overview）',
+);
+ok(tabs().length === 0, '总览页无页签条');
+ok(keyCards('game.mahjong.enabled').length === 1, '总览页恰一张总闸卡');
+const masterCard = keyCard('game.mahjong.enabled');
+ok(masterCard?.classList.contains('game-switch-card') === true, '总闸卡使用游戏开关卡样式');
+ok(
+  cardTitle(masterCard) === '麻将总开关（影响全部 6 个变体）',
+  `总闸卡标题醒目（实测 ${cardTitle(masterCard)}）`,
+);
+ok(masterCard?.querySelector('input[type="checkbox"]') != null, '总览总闸卡可编辑（checkbox）');
+ok(
+  (q(window, '#settings-rows .mj-overview-rule')?.textContent ?? '').includes(
+    '总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空',
+  ),
+  '总览页展示大厅可见条件',
+);
+const overviewRows = qa(window, '#settings-rows .mj-overview-table .mj-overview-row');
+ok(overviewRows.length === 6, `总览表恰 6 行（实测 ${overviewRows.length}）`);
+ok(qa(window, '#settings-rows .mj-overview-table input').length === 0, '总览表只读无 input');
+const rowOf = (v) => q(window, `.mj-overview-table .mj-overview-row[data-variant="${v}"]`);
+const rowText = (v) => rowOf(v)?.textContent ?? '';
+ok(rowOf('tdh')?.dataset.visible === 'true', 'tdh 四条件满足 ⇒ data-visible=true');
+ok(rowText('tdh').includes('已开放到大厅'), 'tdh 大厅可见性=已开放到大厅');
+ok(rowText('tdh').includes('有（1 档）'), 'tdh 档位表=有（1 档）');
+ok(rowOf('xzdd')?.dataset.visible === 'false', 'xzdd 缺档位表 ⇒ 未开放');
+ok(rowText('xzdd').includes('未开放到大厅：档位表为空'), 'xzdd 缺失项标注档位表为空');
+ok(rowText('xzdd').includes('未下发'), 'xzdd 档位列标注未下发');
+ok(
+  rowText('xlch').includes('变体开关未开') && rowText('xlch').includes('档位表为空'),
+  'xlch 缺失项标注变体开关未开+档位表为空',
+);
+ok(
+  rowOf('xzdd_hz')?.dataset.visible === 'false' &&
+    rowText('xzdd_hz').includes('未开放到大厅：场次全关'),
+  'xzdd_hz 缺失项标注场次全关',
+);
+ok(
+  rowOf('xlch_hz')?.dataset.visible === 'false' &&
+    rowText('xlch_hz').includes('未开放到大厅：档位表为空'),
+  'xlch_hz 缺失项标注档位表为空',
+);
+ok(
+  rowOf('sx')?.dataset.visible === 'false' &&
+    rowText('sx').includes('变体开关未开') &&
+    rowText('sx').includes('场次全关') &&
+    rowText('sx').includes('档位表为空'),
+  'sx 多缺失项直接标注',
+);
+ok(rowText('sx').includes('未下发'), 'sx 档位/规则列标注未下发');
+ok(clickEl(window, rowOf('tdh')?.querySelector('.mj-overview-open')), '点击 tdh 进入配置');
+await sleep(40);
+ok(
+  $(window, 'nav-cfg-mahjong-tdh-btn')?.classList.contains('active'),
+  '进入配置后 tdh 叶高亮',
+);
+ok(tabs().length === 3, `广东推倒胡 3 个页签（实测 ${tabs().length}）`);
+ok(keyCard('game.mahjong.tdh.enabled') !== null, 'tdh 变体开关键卡存在');
+ok(keyCard('game.mahjong.enabled') === null, 'tdh 变体页无总闸卡');
+ok(clickIf(window, 'nav-cfg-mahjong-overview-btn'), '返回麻将总览');
+await sleep(40);
+ok(tabs().length === 0 && keyCards('game.mahjong.enabled').length === 1, '返回总览仍唯一总闸卡');
+
+// 变体页（2026-12-20）：不再渲染组头总闸卡，只保留本变体开关与页签。
 ok(clickIf(window, 'nav-cfg-mahjong-xzdd-btn'), '点击血战变体叶');
 await sleep(40);
 ok(tabs().length === 3, `血战到底 3 个页签（实测 ${tabs().length}）`);
 ok(activeTabText() === '场次开关', `血战默认=第一个有键页签（实测 ${activeTabText()}）`);
-ok(keyCard('game.mahjong.enabled') !== null, '组头总闸卡在血战视图顶部');
+ok(keyCard('game.mahjong.enabled') === null, '变体页不再渲染麻将总闸卡');
 ok(keyCard('game.mahjong.xzdd.enabled') !== null, '血战变体开关键卡存在');
 ok(keyCard('game.mahjong.xzdd.freeRoomEnabled') !== null, '血战免费场键卡存在');
 ok(
@@ -229,7 +348,7 @@ ok(clickIf(window, 'nav-cfg-mahjong-xlch-btn'), '点击血流变体叶');
 await sleep(40);
 ok(tabs().length === 3, `血流成河 3 个页签（实测 ${tabs().length}）`);
 ok(activeTabText() === '场次开关', `血流默认=第一个有键页签（实测 ${activeTabText()}）`);
-ok(keyCard('game.mahjong.enabled') !== null, '组头总闸卡在血流视图顶部');
+ok(keyCard('game.mahjong.enabled') === null, '变体页不再渲染麻将总闸卡');
 ok(keyCard('game.mahjong.xlch.enabled') !== null, '血流变体开关键卡存在');
 ok(keyCard('game.mahjong.xlch.freeRoomEnabled') !== null, '血流免费场键卡存在');
 ok(
@@ -242,16 +361,26 @@ ok($(window, 'nav-cfg-mahjong-xlch_hz-btn') !== null, '存在红中血流变体�
 ok(clickIf(window, 'nav-cfg-mahjong-xzdd_hz-btn'), '点击红中血战变体叶');
 await sleep(40);
 ok(tabs().length === 3, `红中血战 3 个页签（实测 ${tabs().length}）`);
+ok(keyCard('game.mahjong.enabled') === null, '红中血战页无总闸卡');
 ok(keyCard('game.mahjong.xzdd_hz.enabled') !== null, '红中血战变体开关键卡存在');
 ok(clickIf(window, 'nav-cfg-mahjong-xlch_hz-btn'), '点击红中血流变体叶');
 await sleep(40);
 ok(tabs().length === 3, `红中血流 3 个页签（实测 ${tabs().length}）`);
+ok(keyCard('game.mahjong.enabled') === null, '红中血流页无总闸卡');
 ok(keyCard('game.mahjong.xlch_hz.enabled') !== null, '红中血流变体开关键卡存在');
+// 遍历六变体：每页均无总闸卡；最后停在 xlch_hz（供下方搜索清空回归）。
+for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'tdh', 'sx', 'xlch_hz']) {
+  ok(clickIf(window, `nav-cfg-mahjong-${v}-btn`), `点击 ${v} 变体叶`);
+  await sleep(40);
+  ok(keyCard('game.mahjong.enabled') === null, `${v} 变体页无总闸卡`);
+  ok(keyCard(`game.mahjong.${v}.enabled`) !== null, `${v} 变体开关键卡存在`);
+  ok(tabs().length === 3, `${v} 3 页签（实测 ${tabs().length}）`);
+}
 // 左树组标题行显示组头总闸状态（组头键不占叶）。
 ok($(window, 'nav-group-mahjong')?.hidden === false, '组标题行可见');
 ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '组标题行显示总闸状态');
 
-// 搜索：组头总闸走组头卡渲染（不当普通布尔行），变体键正常命中。
+// 搜索：总闸按只读组头卡渲染（醒目标题、跳总览），变体键为普通布尔行。
 search.value = 'mahjong';
 search.dispatchEvent(new window.Event('input', { bubbles: true }));
 await sleep(40);
@@ -259,13 +388,123 @@ const searchedMaster = keyCard('game.mahjong.enabled');
 ok(searchedMaster !== null, '搜索结果含组头总闸键');
 ok(
   searchedMaster?.classList.contains('game-switch-card') === true,
-  '搜索态组头总闸按组头卡渲染（非普通布尔行）',
+  '搜索态总闸按组头卡渲染（非普通布尔行）',
 );
-ok(keyCard('game.mahjong.xzdd.enabled') !== null, '搜索结果含血战变体开关');
+ok(
+  cardTitle(searchedMaster) === '麻将总开关（影响全部 6 个变体）',
+  `搜索态总闸标题醒目（实测 ${cardTitle(searchedMaster)}）`,
+);
+ok(searchedMaster?.querySelector('input') === null, '搜索态总闸卡只读无 input');
+ok(
+  searchedMaster?.querySelector('.mj-goto-overview')?.textContent === '前往麻将总览',
+  '搜索态总闸卡提供前往总览按钮',
+);
+const searchedXzdd = keyCard('game.mahjong.xzdd.enabled');
+ok(searchedXzdd !== null, '搜索结果含血战变体开关');
+ok(cardTitle(searchedXzdd) === '血战到底开关', '搜索态变体开关键为普通布尔行（与总闸可区分）');
 search.value = '';
 search.dispatchEvent(new window.Event('input', { bubbles: true }));
 await sleep(40);
 ok(tabs().length === 3, '清空搜索回到血流变体 3 页签');
+
+// 搜索态只读总闸卡：点击「前往麻将总览」进入总览页。
+search.value = 'mahjong';
+search.dispatchEvent(new window.Event('input', { bubbles: true }));
+await sleep(40);
+ok(
+  clickEl(window, keyCard('game.mahjong.enabled')?.querySelector('.mj-goto-overview')),
+  '点击搜索态总闸卡前往麻将总览',
+);
+await sleep(40);
+ok(
+  $(window, 'nav-cfg-mahjong-overview-btn')?.classList.contains('active'),
+  '搜索跳转后总览叶高亮',
+);
+ok(search.value === '', '搜索跳转后搜索框清空');
+ok(
+  keyCard('game.mahjong.enabled')?.querySelector('input[type="checkbox"]') != null,
+  '跳转后总览总闸卡可编辑',
+);
+
+// 总闸切换：取消确认不写；PUT 失败回滚；成功确认文案含全部 6 变体并刷新全页状态。
+const masterInput = () =>
+  keyCard('game.mahjong.enabled')?.querySelector('input[type="checkbox"]');
+state.confirmResult = false;
+let mjMasterInput = masterInput();
+mjMasterInput.checked = false;
+mjMasterInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+await sleep(40);
+ok(state.lastPut === null, '取消关闭总闸不发 PUT');
+ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '取消关闭后组标题仍总闸开');
+ok(masterInput()?.checked === true, '取消关闭后 checkbox 复位为开');
+
+state.confirmResult = true;
+state.putStatus = 500;
+state.lastPut = null;
+mjMasterInput = masterInput();
+mjMasterInput.checked = false;
+mjMasterInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+ok(
+  await waitFor(
+    () => state.lastPut !== null && masterInput()?.checked === true && masterInput()?.disabled === false,
+  ),
+  'PUT 失败后 checkbox/按钮回滚',
+);
+ok(
+  state.lastPut?.key === 'game.mahjong.enabled' && state.lastPut?.value === false,
+  'PUT 失败请求键与值正确',
+);
+ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', 'PUT 失败后组标题仍总闸开');
+ok(
+  keyCard('game.mahjong.enabled')?.querySelector('.switch-val')?.textContent === '已开放',
+  'PUT 失败后开关文案复位已开放',
+);
+
+state.putStatus = 200;
+state.lastPut = null;
+const confirmsBefore = state.confirms.length;
+mjMasterInput = masterInput();
+mjMasterInput.checked = false;
+mjMasterInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+ok(
+  await waitFor(
+    () =>
+      q(window, '.mj-overview-table .mj-overview-row[data-variant="tdh"]')?.dataset.visible ===
+      'false',
+  ),
+  '关闭总闸后总览 tdh 行刷新为未开放',
+);
+ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸关', '关闭总闸后组标题总闸关');
+ok(
+  state.lastPut?.key === 'game.mahjong.enabled' && state.lastPut?.value === false,
+  '关闭总闸 PUT game.mahjong.enabled=false',
+);
+const offConfirm = state.confirms.slice(confirmsBefore).join('\n');
+ok(
+  offConfirm.includes('关闭「麻将总开关（影响全部 6 个变体）」？'),
+  '关闭总闸确认标题含醒目总闸名',
+);
+ok(offConfirm.includes('关闭后全部 6 个麻将变体都将关闭'), '关闭总闸确认明确影响全部 6 个变体');
+ok(
+  qa(window, '.mj-overview-table .mj-overview-row').length === 6 &&
+    qa(window, '.mj-overview-table .mj-overview-row').every(
+      (r) => r.dataset.visible === 'false' && r.textContent.includes('总闸未开'),
+    ),
+  '关闭总闸后总览 6 行均标注总闸未开',
+);
+mjMasterInput = masterInput();
+ok(mjMasterInput != null && mjMasterInput.checked === false, '重新查询重渲染后的总闸 checkbox');
+mjMasterInput.checked = true;
+mjMasterInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+ok(
+  await waitFor(
+    () =>
+      q(window, '.mj-overview-table .mj-overview-row[data-variant="tdh"]')?.dataset.visible ===
+      'true',
+  ),
+  '重新开启总闸后 tdh 行恢复已开放',
+);
+ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '重新开启总闸后组标题总闸开');
 
 // 单页签域：无页签条
 clickIf(window, 'nav-cfg-dataad-btn');

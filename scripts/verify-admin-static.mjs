@@ -127,6 +127,7 @@ for (const id of [
   'settings-rows',
   'nav-cfg-ddz-btn',
   'nav-cfg-pdk-btn',
+  'nav-cfg-mahjong-overview-btn',
   'nav-cfg-mahjong-xzdd-btn',
   'nav-cfg-mahjong-xlch-btn',
   'nav-cfg-mahjong-xzdd_hz-btn',
@@ -436,6 +437,7 @@ for (const gone of [
 const mjMasterNote =
   /'game\.mahjong\.enabled': \[([\s\S]*?)\n  \],/.exec(notesBlock)?.[1] ?? '';
 ok(mjMasterNote.includes('六变体'), '麻将总闸备注改写为六变体共用总闸（防旧文案回潮）');
+ok(mjMasterNote.includes('麻将总览'), '麻将总闸备注提及「麻将总览」页');
 const defaultsBlock = balancedBlock(app, 'const GAME_SWITCH_DEFAULTS = {', '{', '}');
 ok(/['"]game\.doudizhu\.enabled['"]\s*:\s*true/.test(defaultsBlock), '默认值：斗地主 true');
 ok(/['"]game\.paodekuai\.enabled['"]\s*:\s*false/.test(defaultsBlock), '默认值：跑得快 false');
@@ -1119,12 +1121,35 @@ for (const needle of [
   'tabs.length > 1',
   'cfg-tab-panel',
   'cfg-tab-empty',
-  'groupHeaderKeys',
-  '（总开关）',
+  'renderMahjongOverview(',
+  'buildGameHeader(',
 ]) {
   ok(renderCfgDomainBlock.includes(needle), `renderCfgDomain 含 ${JSON.stringify(needle)}`);
 }
-ok(renderCfgDomainBlock.includes('buildGameHeader('), 'renderCfgDomain 渲染玩法开关键卡');
+ok(
+  !renderCfgDomainBlock.includes('groupHeaderKeys'),
+  'renderCfgDomain 不再渲染组头总闸（变体页无总闸卡）',
+);
+const renderMahjongOverviewBlock = functionBody(app, 'function renderMahjongOverview');
+ok(renderMahjongOverviewBlock !== '', '找到 renderMahjongOverview 函数体');
+for (const needle of [
+  'buildGameHeader(',
+  '大厅可见条件：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。',
+  '变体状态一览',
+  'mj-overview-table',
+  '已开放到大厅',
+  '未开放到大厅',
+  '进入配置',
+  'mj-overview-open',
+  'openCfgDomain(',
+  '未下发',
+  '无（空表）',
+]) {
+  ok(
+    renderMahjongOverviewBlock.includes(needle),
+    `renderMahjongOverview 含 ${JSON.stringify(needle)}`,
+  );
+}
 const resolveCfgTabBlock = functionBody(app, 'function resolveCfgTab');
 ok(
   resolveCfgTabBlock !== '' && resolveCfgTabBlock.includes('tabDomainId === domain.id'),
@@ -1136,6 +1161,10 @@ const normalizeCfgDomainBlock = functionBody(app, 'function normalizeCfgDomain')
 ok(
   normalizeCfgDomainBlock !== '' && normalizeCfgDomainBlock.includes('tabDomainId = null'),
   'normalizeCfgDomain 复位 tabDomainId',
+);
+ok(
+  normalizeCfgDomainBlock.includes('domainSnapshotCount('),
+  'normalizeCfgDomain 按快照键数回退（无总闸键不落空总览）',
 );
 let iaDomainsForTabs = [];
 if (iaBlock !== '') {
@@ -1178,8 +1207,18 @@ ok(
   '麻将组 groupHeaderKeys 精确',
 );
 ok(
-  (mjGroup?.domains ?? []).map((d) => d.id).join(',') === 'mahjong-xzdd,mahjong-xlch,mahjong-xzdd_hz,mahjong-xlch_hz,mahjong-tdh,mahjong-sx',
-  '麻将组恰六变体域（xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx）',
+  (mjGroup?.domains ?? []).map((d) => d.id).join(',') ===
+    'mahjong-overview,mahjong-xzdd,mahjong-xlch,mahjong-xzdd_hz,mahjong-xlch_hz,mahjong-tdh,mahjong-sx',
+  '麻将组 = 总览域 + 恰六变体域（overview/xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx）',
+);
+const mjOverviewDomain = (mjGroup?.domains ?? [])[0];
+ok(
+  mjOverviewDomain?.id === 'mahjong-overview' &&
+    mjOverviewDomain?.name === '麻将总览' &&
+    mjOverviewDomain?.overview === true &&
+    (mjOverviewDomain?.headerKeys ?? []).length === 0 &&
+    (mjOverviewDomain?.tabs ?? []).length === 0,
+  '麻将总览域：无键/无页签/overview=true',
 );
 for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']) {
   const d = (mjGroup?.domains ?? []).find((x) => x.id === `mahjong-${v}`);
@@ -1200,13 +1239,27 @@ for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']) {
 ok((iaBlock.match(/'game\.mahjong\.enabled'/g) ?? []).length === 1, '组头键在 CONFIG_IA 只出现一次（不重复计两子域）');
 ok(iaKeySet.has('game.mahjong.enabled'), '组头键在 IA_KEY_SET（不落未分组）');
 const domainCountBlock = functionBody(app, 'function domainSnapshotCount');
-ok(domainCountBlock.includes('groupHeaderKeys'), 'domainSnapshotCount 计入组头键');
+ok(domainCountBlock.includes('domain.overview'), 'domainSnapshotCount 按 overview 区分组头键归属');
+ok(domainCountBlock.includes('groupHeaderKeys'), 'domainSnapshotCount 识别组头键');
 const updateCfgNavBlockStatic = functionBody(app, 'function updateCfgNav');
 ok(updateCfgNavBlockStatic.includes('CFG_GROUP_NAV'), 'updateCfgNav 组标题行显示组头键状态');
 const cfgGroupNavBlock = balancedBlock(app, 'const CFG_GROUP_NAV');
 ok(cfgGroupNavBlock.includes("masterKey: 'game.mahjong.enabled'"), '组标题行登记组头总闸键');
 const buildKeyCardBlock = functionBody(app, 'function buildKeyCard');
 ok(buildKeyCardBlock.includes('GROUP_HEADER_KEY_SET'), 'buildKeyCard 识别组头键（搜索不落普通布尔行）');
+ok(buildKeyCardBlock.includes('readOnly: true'), 'buildKeyCard 组头键走只读总闸卡');
+const buildGameHeaderBlock = functionBody(app, 'function buildGameHeader');
+ok(buildGameHeaderBlock !== '', '找到 buildGameHeader 函数体');
+for (const needle of [
+  'GAME_SWITCH_VARIANTS[key]',
+  '总开关（影响全部',
+  '关闭后全部',
+  'readOnly',
+  '前往麻将总览',
+  'mj-goto-overview',
+]) {
+  ok(buildGameHeaderBlock.includes(needle), `buildGameHeader 含 ${JSON.stringify(needle)}`);
+}
 
 
 /* ── 11. 2026-10-22 玩家管理页 ────────────────────────────────────── */
@@ -1390,7 +1443,13 @@ ok(iaGameDomainIds.length > 0, 'CONFIG_IA 含玩法域（headerKeys 非空）');
 for (const id of iaGameDomainIds) {
   ok(cfgNavDomainIds.includes(id), `玩法域 '${id}' 已登记左树叶（CFG_NAV.domain）`);
 }
-/* 2026-12-05 四川麻将两变体：两片变体叶；组头键不占叶。 */
+/* 2026-12-05 四川麻将两变体；2026-12-20 麻将总览叶 + 六变体叶；组头键不占键叶。 */
+ok(
+  cfgNavDomainIds.includes('mahjong-overview') &&
+    cfgNavLeaves.includes('nav-cfg-mahjong-overview-btn') &&
+    cfgNavCounts.includes('nav-count-mahjong-overview'),
+  '左树登记麻将总览叶与计数锚点',
+);
 ok(
   cfgNavDomainIds.includes('mahjong-xzdd') &&
     cfgNavDomainIds.includes('mahjong-xlch') &&
@@ -1398,7 +1457,7 @@ ok(
     cfgNavDomainIds.includes('mahjong-xlch_hz') &&
     cfgNavDomainIds.includes('mahjong-tdh') &&
     cfgNavDomainIds.includes('mahjong-sx'),
-  '四变体域已登记左树叶',
+  '六变体域已登记左树叶',
 );
 ok(!cfgNavDomainIds.includes('mahjong'), '左树无旧单麻将域叶');
 ok(!cfgNavBlock.includes("'game.mahjong.enabled'"), '组头键不占独立叶');
