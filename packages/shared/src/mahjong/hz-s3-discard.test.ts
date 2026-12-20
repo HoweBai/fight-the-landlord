@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ProtocolError,
+  tileType,
   type MahjongMeldView,
   type MahjongRulesConfig,
   type MahjongSuit,
@@ -12,6 +13,8 @@ import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES } from './rules';
 import { createMahjongSession, type MahjongSession } from './session';
 import { canDiscard, canDiscardWithRules } from './lack';
 import { applyMahjongAction, autoAction, timeoutMahjong } from './actions';
+import { canGangFromDiscard, canPeng, checkHu, claimCandidates } from './claims';
+import { tingTiles } from './ting';
 
 const RED: Tile = { s: 4, r: 1 };
 const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
@@ -456,5 +459,318 @@ describe('机器人/托管自动驱动一致性', () => {
     }
     expect(cur.state).toBe('play');
     expect(cur.players[0]!.discards).toHaveLength(1);
+  });
+});
+
+const RED_WAIT = H('123m456m789m111p5p'); // 13 张：加红中成将即胡（缺条）
+const huableRules = hzRules({ hongzhong: { discardHuable: true } });
+
+function redGangFixture(rules: MahjongRulesConfig): MahjongSession {
+  const gangHand = [...H('5555p'), ...H('123m456m789m')]; // 13：暗杠 5p 后补红中（非胡形）
+  return hzSession({
+    rules,
+    hands: [gangHand, RED_WAIT, [], []],
+    wall: [{ ...RED }, ...createMahjongDeck().slice(52)],
+  });
+}
+
+describe('红中弃牌响应（discardHuable）与过水 tileType=31', () => {
+  it('默认 discardHuable=false && discardMeldable=false：不开窗口、不写 passedHu、直接下家摸牌', () => {
+    const s = hzSession({
+      rules: DEFAULT_CHENGDU_HZ_RULES,
+      hands: [H('5m9p中'), RED_WAIT, H('中中中123m456m789m'), []],
+    });
+    expect(canPeng(s, 1, RED)).toBe(false);
+    expect(canGangFromDiscard(s, 1, RED)).toBe(false);
+    expect(canPeng(s, 2, RED)).toBe(false);
+    expect(canGangFromDiscard(s, 2, RED)).toBe(false);
+    const next = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(next.state).toBe('play');
+    expect(next.currentPlayer).toBe(1);
+    expect(next.pendingClaims).toBeNull();
+    expect(next.players[0]!.discards).toEqual([RED]);
+    expect(next.players[1]!.passedHu).toEqual([]);
+    expect(next.scoreEvents).toEqual([]);
+  });
+
+  it('discardHuable=true：开窗口、候选仅胡（无碰/杠）、胡成立；tileType(红中)=31', () => {
+    expect(tileType(RED)).toBe(31);
+    const s = hzSession({
+      rules: huableRules,
+      hands: [H('5m9p中'), RED_WAIT, H('中中中123m456m789m'), []],
+    });
+    expect(canPeng(s, 2, RED)).toBe(false);
+    expect(canGangFromDiscard(s, 2, RED)).toBe(false);
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    expect(win.pendingClaims?.kind).toBe('claim');
+    expect(win.pendingClaims?.discard).toEqual(RED);
+    expect(win.pendingClaims?.candidates).toEqual([1]);
+    expect(win.pendingClaims?.gangShootSeq).toBeUndefined();
+    expect(claimCandidates(win)).toEqual([1]);
+
+    const done = applyMahjongAction(win, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    expect(done.players[1]!.isOut).toBe(true);
+    expect(done.players[1]!.huHistory[0]!.tile).toEqual(RED);
+    expect(done.players[1]!.hand).toHaveLength(14);
+    const hu = done.scoreEvents.find((e) => e.kind === 'hu');
+    expect(hu?.kind === 'hu' ? hu.fromSeat : null).toBe(0);
+    expect(done.scoreEvents.some((e) => e.kind === 'transfer' || e.kind === 'refund')).toBe(false);
+  });
+
+  it('discardHuable=true 真实窗口 pass：写 passedHu {tile:31,fan} 并推进', () => {
+    const s = hzSession({ rules: huableRules, hands: [H('5m9p中'), RED_WAIT, [], []] });
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    const pass = applyMahjongAction(win, 1, { type: 'claim', claim: 'pass' }, () => 0);
+    expect(pass.players[1]!.passedHu).toHaveLength(1);
+    expect(pass.players[1]!.passedHu[0]!.tile).toBe(31);
+    expect(pass.players[1]!.passedHu[0]!.fan).toBeGreaterThan(0);
+  });
+
+  it('过水锁：sameTile 禁止再胡红中；sameTileOrHigherFan 按 tileType=31 比较番', () => {
+    const fanBase = checkHu(
+      hzSession({ rules: huableRules, hands: [H('5m9p中'), RED_WAIT, [], []] }),
+      1,
+      RED,
+      false,
+    ).score!.fan;
+    expect(fanBase).toBeGreaterThan(0);
+
+    const same = hzRules({ hongzhong: { discardHuable: true }, top: { passHuMode: 'sameTile' } });
+    const sSame = hzSession({ rules: same, hands: [H('5m9p中'), RED_WAIT, [], []] });
+    expect(checkHu(sSame, 1, RED, false).ok).toBe(true);
+    sSame.players[1]!.passedHu = [{ tile: 31, fan: fanBase - 1 }];
+    expect(checkHu(sSame, 1, RED, false).ok).toBe(false);
+
+    const higher = hzRules({
+      hongzhong: { discardHuable: true },
+      top: { passHuMode: 'sameTileOrHigherFan' },
+    });
+    const sHi = hzSession({ rules: higher, hands: [H('5m9p中'), RED_WAIT, [], []] });
+    sHi.players[1]!.passedHu = [{ tile: 31, fan: fanBase }];
+    expect(checkHu(sHi, 1, RED, false).ok).toBe(false);
+    sHi.players[1]!.passedHu = [{ tile: 31, fan: fanBase - 1 }];
+    expect(checkHu(sHi, 1, RED, false).ok).toBe(true);
+  });
+});
+
+describe('杠后补红中打出（gangShootSeq）与转移/退回', () => {
+  it('discardHuable=false：杠后补红中弃牌不开窗口、不挂 gangShootSeq、无转移/退回', () => {
+    let s = redGangFixture(DEFAULT_CHENGDU_HZ_RULES);
+    s = applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(1, 5) }, () => 0);
+    expect(s.lastDraw).toMatchObject({ seat: 0, tile: RED, fromKong: true });
+    const next = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(next.pendingClaims).toBeNull();
+    expect(next.players[1]!.passedHu).toEqual([]);
+    expect(next.scoreEvents.filter((e) => e.kind === 'gang')).toHaveLength(1);
+    expect(next.scoreEvents.some((e) => e.kind === 'transfer' || e.kind === 'refund')).toBe(false);
+  });
+
+  it('discardHuable=true：挂 gangShootSeq；toEachWinner 转移杠分且胡 items 含杠上炮', () => {
+    let s = redGangFixture(huableRules);
+    s = applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(1, 5) }, () => 0);
+    const gang = s.scoreEvents.find((e) => e.kind === 'gang')!;
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    expect(win.pendingClaims?.kind).toBe('claim');
+    expect(win.pendingClaims?.gangShootSeq).toBe(gang.seq);
+    expect(win.pendingClaims?.candidates).toEqual([1]);
+
+    const done = applyMahjongAction(win, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    const transfer = done.scoreEvents.find((e) => e.kind === 'transfer' && e.ref === gang.seq);
+    expect(transfer).toMatchObject({
+      kind: 'transfer',
+      fromSeat: 0,
+      toSeat: 1,
+      amount: 60,
+      reason: 'gangShoot',
+    });
+    const hu = done.scoreEvents.find((e) => e.kind === 'hu');
+    expect(hu?.kind === 'hu' ? hu.items.join('|') : '').toContain('杠上炮');
+  });
+
+  it('discardHuable=true + gangTransfer=none：退回原付款人（shootAfterGang）', () => {
+    const rules = hzRules({
+      hongzhong: { discardHuable: true },
+      top: { gangTransfer: 'none' },
+    });
+    let s = redGangFixture(rules);
+    s = applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(1, 5) }, () => 0);
+    const gang = s.scoreEvents.find((e) => e.kind === 'gang')!;
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    const done = applyMahjongAction(win, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    const refund = done.scoreEvents.find((e) => e.kind === 'refund' && e.ref === gang.seq);
+    expect(refund).toMatchObject({ kind: 'refund', reason: 'shootAfterGang', fromSeat: 0 });
+    if (refund?.kind === 'refund') {
+      expect(refund.toSeats.map((x) => x.amount)).toEqual([20, 20, 20]);
+    }
+    expect(done.scoreEvents.some((e) => e.kind === 'transfer')).toBe(false);
+  });
+
+  it('discardHuable=true + gangTransfer=split：双赢家均分杠分', () => {
+    const rules = hzRules({
+      hongzhong: { discardHuable: true },
+      top: { gangTransfer: 'split' },
+    });
+    let s = hzSession({
+      rules,
+      hands: [[...H('5555p'), ...H('123m456m789m')], RED_WAIT, RED_WAIT, []],
+      wall: [{ ...RED }, ...createMahjongDeck().slice(52)],
+    });
+    s = applyMahjongAction(s, 0, { type: 'concealedGang', tile: t(1, 5) }, () => 0);
+    const gang = s.scoreEvents.find((e) => e.kind === 'gang')!;
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.pendingClaims?.candidates).toEqual([1, 2]);
+    let after = applyMahjongAction(win, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    after = applyMahjongAction(after, 2, { type: 'claim', claim: 'hu' }, () => 0);
+    const transfers = after.scoreEvents.filter(
+      (e) => e.kind === 'transfer' && e.ref === gang.seq,
+    );
+    expect(transfers).toHaveLength(2);
+    expect(transfers.map((e) => (e.kind === 'transfer' ? [e.toSeat, e.amount] : null))).toEqual([
+      [1, 30],
+      [2, 30],
+    ]);
+  });
+});
+
+describe('最后四张必胡与红中弃牌', () => {
+  it('discardHuable=true：pass 被拒、timeoutMahjong 自动胡红中', () => {
+    const s = hzSession({ rules: huableRules, hands: [H('5m9p中'), RED_WAIT, [], []] });
+    s.wall = [t(2, 5), t(2, 6), t(2, 7), t(2, 8)];
+    s.wallCount = 4;
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    expect(() =>
+      applyMahjongAction(win, 1, { type: 'claim', claim: 'pass' }, () => 0),
+    ).toThrow(/能胡必胡/);
+    const timed = timeoutMahjong(win, () => 0);
+    expect(timed.players[1]!.isOut).toBe(true);
+    expect(timed.players[1]!.huHistory[0]!.tile).toEqual(RED);
+  });
+
+  it('discardHuable=false：最后四张也不开红中窗口', () => {
+    const s = hzSession({
+      rules: DEFAULT_CHENGDU_HZ_RULES,
+      hands: [H('5m9p中'), RED_WAIT, [], []],
+    });
+    s.wall = [t(2, 5), t(2, 6), t(2, 7), t(2, 8)];
+    s.wallCount = 4;
+    const next = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(next.pendingClaims).toBeNull();
+    expect(next.players[1]!.isOut).toBe(false);
+    expect(next.players[1]!.huHistory).toEqual([]);
+    expect(next.scoreEvents).toEqual([]);
+  });
+});
+
+describe('抢红中杠（meldable=true 基本路径）与 asWinningTile 真值', () => {
+  function robKongSession(rules: MahjongRulesConfig): MahjongSession {
+    return hzSession({
+      rules,
+      hands: [H('中123456789m'), RED_WAIT, [], []],
+      melds: [[{ kind: 'peng', tiles: [RED, RED, RED], fromSeat: 1 }]],
+    });
+  }
+
+  it('asWinningTile=true（discardHuable=false）可抢杠：杠不成立、无 gang 事件、副露仍 3 张 peng', () => {
+    const rules = hzRules({ hongzhong: { meldable: true } });
+    const s = robKongSession(rules);
+    const win = applyMahjongAction(s, 0, { type: 'addedGang', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    expect(win.pendingClaims?.kind).toBe('rob');
+    expect(win.pendingClaims?.discard).toEqual(RED);
+    expect(win.pendingClaims?.candidates).toEqual([1]);
+    expect(win.pendingClaims?.gangMeldIndex).toBe(0);
+
+    const done = applyMahjongAction(win, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    expect(done.scoreEvents.some((e) => e.kind === 'gang')).toBe(false);
+    expect(done.players[0]!.melds[0]!.kind).toBe('peng');
+    expect(done.players[0]!.melds[0]!.tiles).toHaveLength(3);
+    expect(done.players[0]!.hand.some((x) => x.s === 4 && x.r === 1)).toBe(false);
+    expect(done.players[1]!.isOut).toBe(true);
+    expect(done.players[1]!.huHistory[0]!.tile).toEqual(RED);
+    const hu = done.scoreEvents.find((e) => e.kind === 'hu');
+    expect(hu?.kind === 'hu' ? hu.items.join('|') : '').toContain('抢杠');
+  });
+
+  it('asWinningTile=false：无抢杠窗口，补杠成立 4 张 gang、产生 gang 事件并补牌', () => {
+    const rules = hzRules({
+      hongzhong: { meldable: true },
+      wildcard: { asWinningTile: false },
+    });
+    const s = robKongSession(rules);
+    const done = applyMahjongAction(s, 0, { type: 'addedGang', tile: { ...RED } }, () => 0);
+    expect(done.pendingClaims).toBeNull();
+    expect(done.players[0]!.melds[0]!.kind).toBe('gang');
+    expect(done.players[0]!.melds[0]!.tiles).toHaveLength(4);
+    const gang = done.scoreEvents.find((e) => e.kind === 'gang');
+    expect(gang?.kind === 'gang' ? gang.gang : null).toBe('added');
+    expect(done.lastDraw).toMatchObject({ seat: 0, fromKong: true });
+    expect(done.state).toBe('play');
+    expect(done.currentPlayer).toBe(0);
+    expect(done.players[1]!.huHistory).toEqual([]);
+  });
+});
+
+describe('asWinningTile=false 审计与无死锁', () => {
+  it('自摸红中：默认可胡；asWinningTile=false 拒绝；lastFour 摸红中不自动胡', () => {
+    const selfHand = H('123m456m789m111p5p中');
+    const sOn = hzSession({
+      rules: DEFAULT_CHENGDU_HZ_RULES,
+      hands: [selfHand, [], [], []],
+      lastDraw: { seat: 0, tile: { ...RED }, fromKong: false },
+    });
+    const hu = applyMahjongAction(sOn, 0, { type: 'selfDrawHu' }, () => 0);
+    expect(hu.players[0]!.huHistory[0]!.tile).toEqual(RED);
+
+    const rulesOff = hzRules({ wildcard: { asWinningTile: false } });
+    const sOff = hzSession({
+      rules: rulesOff,
+      hands: [selfHand, [], [], []],
+      lastDraw: { seat: 0, tile: { ...RED }, fromKong: false },
+    });
+    expect(() =>
+      applyMahjongAction(sOff, 0, { type: 'selfDrawHu' }, () => 0),
+    ).toThrow(/不能自摸胡/);
+
+    // 最后四张摸红中：asWinningTile=false 不自动自摸胡
+    const sDrawOff = hzSession({ rules: rulesOff, hands: [H('5m9p'), RED_WAIT, [], []] });
+    sDrawOff.wall = [{ ...RED }, t(2, 5), t(2, 6), t(2, 7)];
+    sDrawOff.wallCount = 4;
+    const nextOff = applyMahjongAction(sDrawOff, 0, { type: 'discard', tile: t(0, 5) }, () => 0);
+    expect(nextOff.state).toBe('play');
+    expect(nextOff.currentPlayer).toBe(1);
+    expect(nextOff.players[1]!.huHistory).toEqual([]);
+    expect(nextOff.players[1]!.hand).toContainEqual(RED);
+
+    // 正例：默认 asWinningTile=true 时 drawFor 最后四张自摸红中自动胡
+    const sDrawOn = hzSession({
+      rules: hzRules(),
+      hands: [H('5m9p'), RED_WAIT, [], []],
+    });
+    sDrawOn.wall = [{ ...RED }, t(2, 5), t(2, 6), t(2, 7)];
+    sDrawOn.wallCount = 4;
+    const nextOn = applyMahjongAction(sDrawOn, 0, { type: 'discard', tile: t(0, 5) }, () => 0);
+    expect(nextOn.players[1]!.huHistory).toHaveLength(1);
+    expect(nextOn.players[1]!.huHistory[0]!.tile).toEqual(RED);
+    expect(nextOn.players[1]!.huHistory[0]!.selfDraw).toBe(true);
+  });
+
+  it('红中听牌/点炮候选只看手牌红中数（4 红中不列；外部弃牌不影响）', () => {
+    const redOnlyHand = H('1111m444m555m666m');
+    expect(tileType(RED)).toBe(31);
+    // 手牌 0 红中：红中作为候选（tingIncludesRedDragon 默认开）
+    expect(tingTiles(redOnlyHand, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual([RED]);
+    // 手牌 4 红中：红中不在候选（现有口径只数手牌）
+    const fourRed = H('中中中中123456789m');
+    expect(tingTiles(fourRed, [], 2, DEFAULT_CHENGDU_HZ_RULES).some((x) => x.s === 4)).toBe(false);
+    // checkHu 点炮红中：默认 discardHuable=false 拒；discardHuable=true 可胡（只看手牌+红中）
+    const s = hzSession({ rules: DEFAULT_CHENGDU_HZ_RULES, hands: [redOnlyHand, [], [], []] });
+    s.players[1]!.discards = [{ ...RED }, { ...RED }];
+    expect(checkHu(s, 0, RED, false).ok).toBe(false);
+    const huable = hzSession({ rules: huableRules, hands: [redOnlyHand, [], [], []] });
+    expect(checkHu(huable, 0, RED, false).ok).toBe(true);
   });
 });
