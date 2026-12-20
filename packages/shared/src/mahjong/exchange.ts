@@ -1,5 +1,14 @@
-/** 换三张：3 张同花色；方向（下家/上家/对家）同时交换。 */
-import { MAHJONG_SUITS, ProtocolError, tileType, type MahjongSuit, type Tile } from '@fight-the-landlord/protocol';
+/** 换三张：3 张同花色数牌；hz `exchangeable=true` 时红中可补任意花色（3 红亦可）。方向（下家/上家/对家）同时交换。 */
+import {
+  MAHJONG_SUITS,
+  ProtocolError,
+  isValidMahjongExchangePick,
+  tileType,
+  type MahjongRulesConfig,
+  type MahjongSuit,
+  type Tile,
+} from '@fight-the-landlord/protocol';
+import { hzRulesOf } from './wildcard';
 
 export type ExchangeDirection = 'clockwise' | 'counterclockwise' | 'opposite';
 
@@ -9,13 +18,19 @@ export function suitCounts(hand: readonly Tile[]): number[] {
   return counts;
 }
 
-export function validateExchangePick(hand: readonly Tile[], pick: readonly Tile[]): void {
+export function validateExchangePick(
+  hand: readonly Tile[],
+  pick: readonly Tile[],
+  rules: MahjongRulesConfig,
+): void {
   if (!Array.isArray(pick) || pick.length !== 3) {
     throw new ProtocolError(`换三张必须恰好 3 张，收到 ${Array.isArray(pick) ? pick.length : typeof pick}`);
   }
-  const suit = pick[0]!.s;
-  if (!MAHJONG_SUITS.includes(suit) || pick.some((t) => t.s !== suit)) {
-    throw new ProtocolError('换三张的 3 张必须同花色');
+  const allowRedDragon = hzRulesOf(rules)?.hongzhong.exchangeable === true;
+  if (!isValidMahjongExchangePick(pick, allowRedDragon)) {
+    throw new ProtocolError(
+      allowRedDragon ? '换三张的牌型非法或非红中牌不同花色' : '换三张的 3 张必须同花色（仅数牌）',
+    );
   }
   const need = new Map<number, number>();
   for (const t of pick) need.set(tileType(t), (need.get(tileType(t)) ?? 0) + 1);
@@ -52,11 +67,12 @@ export function exchangeHands(
   hands: readonly Tile[][],
   picks: readonly Tile[][],
   direction: ExchangeDirection,
+  rules: MahjongRulesConfig,
 ): Tile[][] {
   if (hands.length !== 4 || picks.length !== 4) {
     throw new ProtocolError('换三张需要 4 家手牌与 4 份选择');
   }
-  hands.forEach((hand, seat) => validateExchangePick(hand, picks[seat]!));
+  hands.forEach((hand, seat) => validateExchangePick(hand, picks[seat]!, rules));
   return hands.map((hand, seat) => {
     const own = [...hand];
     for (const t of picks[seat]!) {
@@ -70,7 +86,7 @@ export function exchangeHands(
   });
 }
 
-/** 超时自动：在张数 ≥3 的花色里选最少的一门，取最小 3 张。 */
+/** 超时自动：在张数 ≥3 的花色里选最少的一门，取最小 3 张（不选红中）。 */
 export function autoExchangePick(hand: readonly Tile[]): Tile[] {
   const counts = suitCounts(hand);
   const candidates = MAHJONG_SUITS.filter((s) => counts[s]! >= 3).sort(
@@ -78,7 +94,7 @@ export function autoExchangePick(hand: readonly Tile[]): Tile[] {
   );
   const suit = candidates[0];
   if (suit === undefined) {
-    // 13 张含最多 4 张红中 ⇒ 至少 9 张数牌 ⇒ 必有一门 ≥3；防御性抛错。
+    // 13 张含最多 4 张红中 ⇒ 至少 9 张数牌 ⇒ 必有一门 ≥3；防御性抛错（不回退红中）。
     throw new ProtocolError('手牌不足 3 张同花色，无法自动换三张');
   }
   const ofSuit = hand

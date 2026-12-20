@@ -34,7 +34,7 @@ export interface MahjongPlayer extends GamePlayerBase<Tile> {
    * 的在途会话）缺该字段，读点统一走 `huHistoryOf` / `isHued` / `lastHuOf`。
    */
   huHistory: MahjongHuInfo[];
-  /** 换三张选择（3 张同花色）；窗口结算后清空。 */
+  /** 换三张选择（3 张同花色数牌；hz exchangeable=true 时可含红中）；窗口结算后清空。 */
   exchangePick: Tile[];
   /** 过水锁：本次摸牌前不能胡的牌型 + 当时番。 */
   passedHu: Array<{ tile: number; fan: number }>;

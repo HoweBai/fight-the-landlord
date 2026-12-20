@@ -516,7 +516,7 @@ function startExchange(s: MahjongSession, random: () => number): void {
     throw new ProtocolError('换三张尚未全部完成');
   }
   const direction = exchangeDirectionFor(random, s.rules.exchangeDirection);
-  const hands = exchangeHands(s.players.map((p) => p.hand), picks, direction);
+  const hands = exchangeHands(s.players.map((p) => p.hand), picks, direction, s.rules);
   // v21：清空 exchangePick 前先快照每座换出牌 + 方向（供本人 lack 阶段摘要）。
   s.exchangeResult = { direction, picks: picks.map((p) => p.map((t) => ({ ...t }))) };
   hands.forEach((hand, seat) => {
@@ -554,7 +554,7 @@ export function applyMahjongAction(
     case 'exchange': {
       if (s.state !== 'exchange') throw new ProtocolError('当前不是换三张阶段');
       if (player.exchangePick.length > 0) throw new ProtocolError('换三张已提交');
-      validateExchangePick(player.hand, action.tiles);
+      validateExchangePick(player.hand, action.tiles, s.rules);
       player.exchangePick = [...action.tiles];
       if (s.players.every((p) => p.exchangePick.length === 3)) startExchange(s, random);
       break;
