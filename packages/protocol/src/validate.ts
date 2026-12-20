@@ -585,6 +585,23 @@ export function assertMahjongMeldView(
   if (et === 31 && wc !== undefined && wc !== 0) {
     throw new ProtocolError(`${path}: effectiveType=31 requires wildcardCount omitted or 0`);
   }
+  if (et === 31) {
+    if (kind !== 'peng' && kind !== 'gang' && kind !== 'angang') {
+      throw new ProtocolError(
+        `${path}: effectiveType=31 is only allowed for peng|gang|angang melds`,
+      );
+    }
+    const tiles = v.tiles as Tile[];
+    const expectedLen = kind === 'peng' ? 3 : 4;
+    if (tiles.length !== expectedLen || !tiles.every((tile) => isRedDragon(tile))) {
+      throw new ProtocolError(
+        `${path}: effectiveType=31 meld tiles must be ${expectedLen} red dragons`,
+      );
+    }
+    if (v.claimedTile !== undefined) {
+      throw new ProtocolError(`${path}: effectiveType=31 meld must not include claimedTile`);
+    }
+  }
 }
 
 function assertClientMahjongAction(v: unknown, path: string): asserts v is MahjongAction {

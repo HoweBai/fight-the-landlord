@@ -92,8 +92,10 @@ describe('assertMahjongMeldView 基础与红中值域', () => {
       peng({ effectiveType: 13, wildcardCount: 2, tiles: [RED, RED, t(1, 5)], claimedTile: t(1, 5) }),
       peng({ effectiveType: 27 }),
       peng({ effectiveType: 30, wildcardCount: 0 }),
-      peng({ effectiveType: 31 }),
+      peng({ effectiveType: 31, tiles: [RED, RED, RED] }),
       peng({ effectiveType: 31, wildcardCount: 0, tiles: [RED, RED, RED] }),
+      { kind: 'gang', tiles: [RED, RED, RED, RED], effectiveType: 31, wildcardCount: 0 },
+      { kind: 'gang', tiles: [RED, RED, RED, RED], effectiveType: 31 },
       { kind: 'angang', tiles: [RED, RED, RED, RED], effectiveType: 31, wildcardCount: 0 },
       peng({ effectiveType: 13, wildcardCount: 0 }),
       { kind: 'chi', tiles: [t(0, 1), t(0, 2), t(0, 3)], claimedTile: t(0, 3) },
@@ -135,6 +137,12 @@ describe('assertMahjongMeldView 基础与红中值域', () => {
       ['peng wc1 no red in tiles', { kind: 'peng', tiles: [t(0, 5), t(0, 5), t(0, 5)], effectiveType: 4, wildcardCount: 1 }],
       ['peng wc1 wrong non-red type', { kind: 'peng', tiles: [RED, t(0, 5), t(0, 6)], effectiveType: 4, wildcardCount: 1 }],
       ['gang wc1 short tiles', { kind: 'gang', tiles: [RED, t(0, 5), t(0, 5)], effectiveType: 4, wildcardCount: 1 }],
+      ['et31 chi', { kind: 'chi', tiles: [RED, RED, RED], effectiveType: 31, wildcardCount: 0 }],
+      ['et31 peng short', { kind: 'peng', tiles: [RED, RED], effectiveType: 31, wildcardCount: 0 }],
+      ['et31 peng non-red', { kind: 'peng', tiles: [RED, RED, t(0, 5)], effectiveType: 31, wildcardCount: 0 }],
+      ['et31 gang short', { kind: 'gang', tiles: [RED, RED, RED], effectiveType: 31, wildcardCount: 0 }],
+      ['et31 angang short', { kind: 'angang', tiles: [RED, RED, RED], effectiveType: 31, wildcardCount: 0 }],
+      ['et31 claimedTile', peng({ effectiveType: 31, tiles: [RED, RED, RED], claimedTile: RED })],
     ];
     for (const [name, meld] of invalid) {
       expect(() => assertHzMeld(meld), name).toThrow(ProtocolError);
@@ -166,9 +174,10 @@ describe('协议出站接入：view 与 settlement melds', () => {
       tiles: [t(1, 5), RED, t(1, 5)],
       claimedTile: t(1, 5),
     });
+    const redWordMeld = peng({ effectiveType: 31, tiles: [RED, RED, RED] });
     const hzView = baseView({
       variant: 'xzdd_hz',
-      melds: [[], [hzMeld], [], []],
+      melds: [[], [hzMeld, redWordMeld], [], []],
     });
     expect(() =>
       validateOutbound({ type: 'game.state_update', version: 1, payload: hzView }),
@@ -211,9 +220,10 @@ describe('协议出站接入：view 与 settlement melds', () => {
 
   it('settlement meldsBySeat：hz 合法通过、普通变体带字段拒绝、旧形状通过', () => {
     const hzMeld = peng({ effectiveType: 13, wildcardCount: 2, tiles: [RED, RED, t(1, 5)], claimedTile: t(1, 5) });
+    const redWordMeld = peng({ effectiveType: 31, tiles: [RED, RED, RED] });
     const ok = baseSettlement({
       variant: 'xlch_hz',
-      meldsBySeat: [{ seat: 1, melds: [hzMeld] }],
+      meldsBySeat: [{ seat: 1, melds: [hzMeld, redWordMeld] }],
     });
     expect(() =>
       validateOutbound({ type: 'game.settlement', version: 1, payload: ok }),
