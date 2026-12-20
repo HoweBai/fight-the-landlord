@@ -531,3 +531,46 @@ describe('S4 红中癞子副露：claimedTile 优先与 claimSource 有效牌型
     expect(infoDup.claimSourceMeldKey).toBe('1:peng:4:1');
   });
 });
+
+
+describe('S5 红中字牌副露：et31/wc0 无 claimedTile 隐藏与 rob 高亮', () => {
+  const RED: Tile = { s: 4, r: 1 };
+
+  it('visibleDiscards 按 et31 隐藏来源座红中（无 claimedTile）', () => {
+    const raw = [RED, t(0, 5)];
+    const melds = meldsAt([
+      [
+        1,
+        {
+          kind: 'peng',
+          tiles: [RED, RED, RED],
+          fromSeat: 0,
+          effectiveType: 31,
+          wildcardCount: 0,
+        },
+      ],
+    ]);
+    expect(visibleDiscards(raw, melds, { phase: 'play', seat: 0 })).toEqual([t(0, 5)]);
+  });
+
+  it('claimSource rob 对 et31 红中碰返回带 index 的唯一 key', () => {
+    const meld: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, RED],
+      fromSeat: 0,
+      effectiveType: 31,
+      wildcardCount: 0,
+    };
+    const info = claimSource(
+      view({
+        windowId: 'rob:1',
+        currentPlayer: 1,
+        activeSeats: [0],
+        claimsForMe: [{ claim: 'hu', tile: RED }],
+        melds: [[], [meld], [], []],
+      }),
+      0,
+    );
+    expect(info.claimSourceMeldKey).toBe('1:peng:31:0');
+  });
+});

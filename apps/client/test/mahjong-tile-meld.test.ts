@@ -410,3 +410,51 @@ describe('S4 红中癞子副露展示', () => {
     expect(srcs.some((src) => src.endsWith('/my/jian-1.png'))).toBe(true);
   });
 });
+
+
+describe('S5 红中字牌副露展示', () => {
+  const RED: Tile = { s: 4, r: 1 };
+  it('红中字牌碰/杠显示红中牌面；红中暗杠按既有约定显示 4 张牌背', () => {
+    const peng = mount(MahjongMeld, {
+      props: {
+        meld: {
+          kind: 'peng',
+          tiles: [RED, RED, RED],
+          fromSeat: 1,
+          effectiveType: 31,
+          wildcardCount: 0,
+        },
+      },
+    });
+    expect(peng.findAll('.mj-tile').map((t) => t.attributes('aria-label'))).toEqual(['中', '中', '中']);
+
+    const gang = mount(MahjongMeld, {
+      props: {
+        meld: {
+          kind: 'gang',
+          tiles: [RED, RED, RED, RED],
+          fromSeat: 1,
+          effectiveType: 31,
+          wildcardCount: 0,
+        },
+      },
+    });
+    expect(gang.findAll('.mj-tile')).toHaveLength(4);
+    expect(gang.findAll('.mj-tile').every((t) => t.attributes('aria-label') === '中')).toBe(true);
+
+    const angang = mount(MahjongMeld, {
+      props: {
+        meld: {
+          kind: 'angang',
+          tiles: [RED, RED, RED, RED],
+          effectiveType: 31,
+          wildcardCount: 0,
+        },
+      },
+    });
+    const srcs = angang.findAll('image').map((i) => i.attributes('src') ?? '');
+    expect(srcs).toHaveLength(4);
+    expect(srcs.every((s) => s.endsWith('/back.png'))).toBe(true);
+    expect(angang.findAll('.mj-tile').every((t) => t.attributes('aria-label') === '牌背')).toBe(true);
+  });
+});

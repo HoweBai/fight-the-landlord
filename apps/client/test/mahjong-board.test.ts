@@ -2464,3 +2464,86 @@ describe('S4 红中癞子副露展示（Board）', () => {
     expect(melds[1]!.props('highlight')).toBe(true);
   });
 });
+
+
+describe('S5 红中字牌副露按钮与展示', () => {
+  const RED: Tile = { s: 4, r: 1 };
+
+  it('play 红中暗杠候选（手 4 红）点击 emit concealedGang；红中碰+手 1 红 emit addedGang', async () => {
+    const hand4 = [RED, RED, RED, RED, tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5), tile(0, 6), tile(0, 7), tile(0, 8), tile(0, 9)];
+    const wConcealed = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          hand: hand4,
+          cardCounts: [hand4.length, 13, 13, 13],
+          claimsForMe: [{ claim: 'gang', tile: RED }],
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await wConcealed.find('.mj-play__slot-action--gang').trigger('click');
+    expect(wConcealed.emitted('mahjong')?.[0]?.[0]).toEqual({
+      type: 'concealedGang',
+      tile: RED,
+    });
+
+    const redPeng: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, RED],
+      fromSeat: 1,
+      effectiveType: 31,
+      wildcardCount: 0,
+    };
+    const hand1 = [RED, tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5), tile(0, 6), tile(0, 7), tile(0, 8), tile(0, 9)];
+    const wAdded = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          hand: hand1,
+          cardCounts: [hand1.length, 13, 13, 13],
+          melds: [[redPeng], [], [], []],
+          claimsForMe: [{ claim: 'gang', tile: RED }],
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await wAdded.find('.mj-play__slot-action--gang').trigger('click');
+    expect(wAdded.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'addedGang', tile: RED });
+    expect(wAdded.findAllComponents(MahjongMeld)[0]!.findAll('.mj-tile').map((x) => x.attributes('aria-label'))).toEqual([
+      '中',
+      '中',
+      '中',
+    ]);
+  });
+
+  it('claim 红中碰/杠按钮渲染并 emit claim（tile 红中）', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          claimsForMe: [
+            { claim: 'gang', tile: RED },
+            { claim: 'peng', tile: RED },
+            { claim: 'pass' },
+          ],
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray__caption').text()).toBe('甲 打出 中 · 请响应');
+    expect(w.findAll('.mj-tray__btn').map((b) => b.text())).toEqual(['杠', '碰', '过']);
+    await w.findAll('.mj-tray__btn')[0]!.trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'claim', claim: 'gang' },
+      'claim:1',
+    ]);
+    await w.findAll('.mj-tray__btn')[1]!.trigger('click');
+    expect(w.emitted('mahjong')?.[1]).toEqual([
+      { type: 'claim', claim: 'peng' },
+      'claim:1',
+    ]);
+  });
+});
