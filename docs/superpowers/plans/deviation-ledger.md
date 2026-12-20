@@ -913,3 +913,15 @@
 - **验证**：protocol 466 / shared 800（oracle+compact 50、performance 单独通过阈值未改）/ game-service 357 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2240（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / 各包 lint 通过。
 - **代码审查**：独立 reviewer 无 Critical/Important；5 Minor（伪造 claim 精确错误、rob 无 transfer/refund、直杠/补杠视图记录出站、perGang 计分、JSDoc/占位标题）已修复/补测（`d150118`）。
 - **已知边界/下一片**：S6 `exchangeable=true` 协议形状放宽/引擎校验/出站/客户端选牌/自动选牌；随后 S7 完整客户端交互/后台/conformance 收口。
+
+## 红中麻将 S6 exchangeable 换三张红中实现片（2026-12-20）
+
+- **交付**：protocol 新增 `isValidMahjongExchangePick(tiles, allowRedDragon)`（长度 3 + 合法四川数牌/精确红中 + 非红中同花色，不校验手牌归属），动作 `game.play` `exchange` 仅形状校验不校验同花色（混合花色协议层通过、引擎权威拒绝），出站 `exchangeResult.myPick` 按 hz variant + `preset='chengdu_hz'` + `exchangeable===true` 允许红中（缺字段/坏规则/普通/tdh/sx/错配 preset 按 false）；shared `validateExchangePick(hand, tiles, rules)` 接管形状/手牌归属校验、`exchangeHands(..., rules)` 与 `actions.ts` 传 `s.rules`、`autoExchangePick` 仍只选数牌同花色；客户端 `MahjongBoard` 红中点击/`exchangeReady` 复用协议函数与 `exchangeable` 门控、`MahjongDecisionTray` 可选副标题；视图/34 位记录保留红中；文档 §8 补 S6 完成语义、doc-sync/admin/verify 开闸推进到 `S7 完成前禁止开启`。
+- **偏差/裁决**：
+  - 协议旧测试契约更新：`mahjong.test.ts` 混合花色 exchange 由协议拒绝改为协议通过（引擎测试断言 `ProtocolError`）；客户端 S3「换三张阶段不被红中兜底拦截」夹具改为 `discardable=false + exchangeable=true` 以匹配 S6 新契约（`exchangeable=false` 红中不可选）。
+  - 出站旧行为核对：旧 `validate.ts:690` `assertTile` 默认 `'sichuan'`，全变体均同花四川数牌限制；新 `allowRedDragon=false` 与旧一致，仅 hz `exchangeable=true` 放行红中；`hzExchangeableFlag` 同时要求 `preset='chengdu_hz'` 对齐引擎/客户端双门控。
+  - `autoExchangePick` 合法 13 张手牌至多 4 红中 ⇒ ≥9 张数牌必有 ≥3 同花，异常手牌维持抛错不回退红中（总设计 §4.2.1「理论上不会」）；`validateExchangePick` 只信任 rules，会话入口强制 `assertMahjongRulesVariant` 不变式并补错配负测。
+  - 未实现 S7（客户端完整交互/后台完整章节/conformance 新 slice）；红中种子/默认配置保持 `enabled=false`、`exchangeable=false`；未提交 `AGENTS.md`。
+- **验证**：protocol 476 / shared 813（oracle+compact；performance 单独 1 pass 且全量重跑通过，阈值未改；首次全量出现 base 中位数抖动 ratio 11.38x 环境性波动，同 S5 记录）/ game-service 362 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2249 passed + 2 skipped（既有 app-endpoint `.mjs` SyntaxError 环境失败区分）/ admin static 881 + 3 探针 / 各包 lint 通过 / doc-sync 17。
+- **代码审查**：独立 reviewer 无 Critical/Important；4 Minor：M1 已修复（Board 已选红中可点击取消）、M2 已修复（shared hz 缺 hongzhong 容错）、M3 登记（shared 未单列 xlch/xlch_hz 动作流，路径无关且出站/客户端/全量回归覆盖）、M4 已同步文档；修复提交 `c79577b`。
+- **已知边界/下一片**：S7 客户端完整交互、后台表单/探针完整红中章节、conformance 新 slice、全量收口；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记。

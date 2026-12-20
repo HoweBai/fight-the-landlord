@@ -1,7 +1,7 @@
 # 红中麻将 S6：`exchangeable` 换三张红中设计
 
 - 日期：2026-12-20
-- 状态：v3（已按 v1 设计审查 H1–H4/L1–L5 与 v1 计划审查 H1–H2/L1–L4 修订）
+- 状态：v3（实现完成；已按 v1 设计审查 H1–H4/L1–L5、v1 计划审查 H1–H2/L1–L4 与代码审查 Minor 修订）
 - 上游总设计：`docs/superpowers/specs/2026-12-19-chengdu-hongzhong-exchange-design.md`（v4，重点 §4.2.1、§4.3、§6.1、§6.6、§10 S6 行、§11.1、§11.2、§11.3、§12、§13）
 - 上游已完成：S1（变体/配置骨架）、S2（引擎/听牌/结算/视图缓存/oracle/性能）、S3（交互，基线 `aece250`）、S4（`useInClaims`，基线 `2072a2a`）、S5（红中字牌副露，基线 `c015ed2`）
 - 流程依据：`docs/dev-process.md`
@@ -51,7 +51,7 @@ S1–S5 已交付红中变体骨架、癞子引擎、基础交互、`useInClaims
 | D1 | 纯形状函数语义与位置 | A. 仅校验牌面与长度；**B. 校验长度+牌面+非红中同花色+红中允许性（allowRedDragon）** | 采用 B，放 `packages/protocol/src/mahjong/exchange.ts` 并从 mahjong/index 导出。理由：总设计 §4.3 明确 `exchangeable=false` 为「全数牌同花色」、`true` 为「非红中同花色+红中补任意花色、3 红亦可」，该规则同时适用于引擎、出站与客户端确认；「纯形状」仅排除手牌归属。函数以 `unknown` 入参做运行期安全判断，非法结构/风牌/发财/白板/红中（allow=false）均返回 false。 |
 | D2 | 协议动作 `exchange` 校验 | A. protocol 调用纯函数 allow=true 并强校验同花色（会拒绝混合花色）；**B. 协议层仅校验 3 张且每张为四川数牌或红中，不校验同花色** | 采用 B：`validateClientMessage` 在 room 解析前运行、无 rules 上下文；同花色/配置/手牌归属全部由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验。混合花色（含不同花色数牌、红中+不同花色数牌）在协议层通过，由引擎抛 `ProtocolError`。 |
 | D3 | 出站 `exchangeResult.myPick` | — | `allowRedDragon = isHongzhongVariant(viewVariant) && hzExchangeableFlag(v.mahjongRules)`（helper 逐层 `isObj` 守卫 `rules.preset === 'chengdu_hz' && rules.hz.hongzhong.exchangeable === true`，缺字段/坏形状/错配 preset 按 false，不抛错——与引擎 `hzRulesOf`/客户端 `hzHongzhong` 双门控一致）；myPick 用 `isValidMahjongExchangePick(myPick, allowRedDragon)` 校验，长度错误保留原 `must have length 3` 文案；**非 hz 变体（含 tdh/sx）与 hz exchangeable!=true 一律 allow=false**。现状核对：旧 `validate.ts:690` 的 `assertTile(t, path)` 未传 mode，默认 `'sichuan'`，即旧实现对所有变体都要求「3 张同花色四川数牌、拒绝红中/字牌」；D3 对 allow=false 情况**与旧行为一致**（hz false 拒绝 3 红、tdh/sx 拒绝同花字牌为原行为延续），仅 hz exchangeable=true 新增红中/混红放行。补对应正反测试，并确认无外部依赖旧文案 `myPick must be same suit`。复用同一 `viewVariant` 给 `melds` 校验，避免重复计算。 |
-| D4 | 引擎校验签名与规则来源 | A. rules 可选，缺省普通规则；**B. `validateExchangePick(hand, tiles, rules)` / `exchangeHands(..., rules)` 必填 rules** | 采用 B：编译期强制全部调用方显式传 rules，避免漏传导致红中规则失效。`allowRedDragon = hzRulesOf(rules)?.hongzhong.exchangeable === true`（`hzRulesOf` 仅 `preset='chengdu_hz'` 且含 `hz` 时返回；普通/tdh/sx 规则恒 false）。先调用协议 `isValidMahjongExchangePick(pick, allowRedDragon)`；失败文案：allow=false 用 `换三张的 3 张必须同花色（仅数牌）`，allow=true 用 `换三张的牌型非法或非红中牌不同花色`（均含「同花色」锚点，或清晰区分非法牌型）；随后按 `tileType` 计数校验手牌归属（保持原错误文案）。**双门控边界**：`validateExchangePick` 只信任 rules；会话入口 `createMahjongSession`/`MahjongRuntime.create` 已强制 `assertMahjongRulesVariant(variant, rules)`，普通 variant 不可能带 `chengdu_hz` 规则；补 variant↔rules 错配负测锁定。`actions.ts` 仍用 `s.rules` 传入。 |
+| D4 | 引擎校验签名与规则来源 | A. rules 可选，缺省普通规则；**B. `validateExchangePick(hand, tiles, rules)` / `exchangeHands(..., rules)` 必填 rules** | 采用 B：编译期强制全部调用方显式传 rules，避免漏传导致红中规则失效。`allowRedDragon = hzRulesOf(rules)?.hongzhong?.exchangeable === true`（`hzRulesOf` 仅 `preset='chengdu_hz'` 且含 `hz` 时返回；普通/tdh/sx 规则恒 false；坏规则缺 `hongzhong` 按 false 不抛 TypeError）。先调用协议 `isValidMahjongExchangePick(pick, allowRedDragon)`；失败文案：allow=false 用 `换三张的 3 张必须同花色（仅数牌）`，allow=true 用 `换三张的牌型非法或非红中牌不同花色`（均含「同花色」锚点，或清晰区分非法牌型）；随后按 `tileType` 计数校验手牌归属（保持原错误文案）。**双门控边界**：`validateExchangePick` 只信任 rules；会话入口 `createMahjongSession`/`MahjongRuntime.create` 已强制 `assertMahjongRulesVariant(variant, rules)`，普通 variant 不可能带 `chengdu_hz` 规则；补 variant↔rules 错配负测锁定。`actions.ts` 仍用 `s.rules` 传入。 |
 | D5 | 动作流/自动选牌 | — | `applyMahjongAction` 的 `exchange` 传 `s.rules`；`startExchange` 调 `exchangeHands(..., s.rules)`；`exchangeHands` 按 `s/r` 精确移除实体并转移 picks（含红中，保持总张数与红中守恒），`exchangeResult.picks` 深拷贝保留红中。`autoExchangePick` 不改签名/算法（`suitCounts` 已忽略红中、只筛 `s<=2`），锁定「不主动选红中、红中不影响自动换牌合法性」；合法 13 张手牌最多 4 红中 ⇒ ≥9 张数牌 ⇒ 必有一门 ≥3，故不存在「凑不出」；异常手牌维持原抛错而非回退红中（总设计 §4.2.1「理论上不会」口径，记入台账）；`timeoutMahjong`/`autoAction` 自动路径经 apply 校验恒通过。 |
 | D6 | 客户端最小同步 | — | 复用现有 `hzHongzhong` computed（`variant` 为 hz + `preset='chengdu_hz'` + `hz` 存在，否则 null 不抛错）派生 `exchangeAllowRedDragon = hzHongzhong.value?.exchangeable === true`。`onTileClick` exchange 分支在 `!exchangeAllowRedDragon && isRedDragonTile(entry.tile)` 时直接返回（不选中、不 emit select、不触发 haptic），与 play 阶段 `isHzRedBlocked`（`discardable` 兜底）互不干扰；`exchangeReady = phase==='exchange' && isValidMahjongExchangePick(selectedTiles, exchangeAllowRedDragon)`。允许选中 3 张混合花色但 confirm 禁用；允许 3 红/红中+同花数牌确认。状态文案按门控切换（`选3张（红中可补花）` / `选同花3张`）；`MahjongDecisionTray` 增加可选 `exchangeAllowRedDragon?: boolean` 仅切换 exchange 副标题（默认 false 保持旧文案），不新增布局/视觉/计时器。 |
 | D7 | 视图/记录/规则摘要 | — | `game-service/view.ts` 已按 `session.state==='lack'` 投影 `exchangeResult.myPick` 深拷贝，无需改生产代码；`buildMahjongRecord` 34 位编码与 `rules` 原样保留无需改。`rule-summary.ts` 已动态输出「可参与换三张/不可参与换三张」，无需改文案，仅补测试锁定。 |
@@ -143,10 +143,10 @@ export function validateExchangePick(
   if (!Array.isArray(pick) || pick.length !== 3) {
     throw new ProtocolError(`换三张必须恰好 3 张，收到 ${Array.isArray(pick) ? pick.length : typeof pick}`);
   }
-  const allowRedDragon = hzRulesOf(rules)?.hongzhong.exchangeable === true;
+  const allowRedDragon = hzRulesOf(rules)?.hongzhong?.exchangeable === true;
   if (!isValidMahjongExchangePick(pick, allowRedDragon)) {
     throw new ProtocolError(
-      allowRedDragon ? '换三张的非红中牌必须同花色' : '换三张的 3 张必须同花色',
+      allowRedDragon ? '换三张的牌型非法或非红中牌不同花色' : '换三张的 3 张必须同花色（仅数牌）',
     );
   }
   // 手牌归属计数校验保持原实现（tileType 对红中=31）。
@@ -266,7 +266,7 @@ const exchangeReady = computed(
 | `exchangeable=false`（普通/tdh/sx/hz 默认）pick 含红中 | 协议动作形状通过、出站/引擎/客户端按 allow=false 拒绝；引擎 `ProtocolError`（文案含「同花色」） |
 | `exchangeable=true` 3 张全红中 | 协议/出站/引擎/客户端均允许；引擎要求手牌确有 3 张红中，否则 `不在手牌` |
 | `exchangeable=true` 红中+同花色数牌 | 允许；非红中同花色；手牌归属逐牌型计数校验 |
-| `exchangeable=true` 红中+不同花色数牌 / 混合花色数牌 | 协议动作形状通过、引擎/出站/客户端拒绝（`非红中牌必须同花色`/confirm 禁用） |
+| `exchangeable=true` 红中+不同花色数牌 / 混合花色数牌 | 协议动作形状通过、引擎/出站/客户端拒绝（引擎「牌型非法或非红中牌不同花色」/出站文案/confirm 禁用） |
 | 手牌归属不足/重复张数超手牌 | 引擎原有 `换三张的牌不在手牌中（牌型 X 需要 N 张）`；不修改任何状态 |
 | 红中换出/换入 | `exchangeHands` 按 `s/r` 精确实体转移；`exchangeResult.picks` 深拷贝保留红中；牌堆/牌墙总数、红中总数守恒；记录 34 位编码 |
 | 自动选牌/超时 | `autoExchangePick` 只从 `s<=2` 数牌选张数最少且 ≥3 花色，不选红中；对 allow=true/false 均合法；`exchangeable=true` 不改变自动选牌 |
@@ -325,3 +325,18 @@ const exchangeReady = computed(
 | 低 | L2 | 缺 tdh/sx 规则红中拒测；回归脚本缺 performance；验证范围说明；236 行机械替换会重复「前禁止开启」；stale 注释 | §5.2/plan Task2 补 `DEFAULT_TUIDAOHU_RULES`/`DEFAULT_SHANXI_RULES` 红中拒测；Task2/5 注明 performance 单独跑；plan 注明配置/迁移/conformance 未改沿用用户验证清单；D8/plan Task5 明确 236 行整句改写；Task1/2/5 顺手更新 `exchange.ts:1`/`session.ts:37`/`validate.ts:671`/`mahjong.md:18` 过时注释 |
 | 低 | L3 | 出站 `hzExchangeableFlag` 未要求 preset='chengdu_hz'，与引擎/客户端双门控不一致 | §4.2 helper 增加 `rules.preset === 'chengdu_hz'`；§5.1 补错配 preset 负例 |
 | 低 | L4 | 客户端 3 张红中同名，`labelOf` 只取首张会反复 toggle | plan Task4 明确按 `handAll(w).filter(aria-label==='中')[i]` 分别点击；可选补选中后规则切换 confirm 失效断言 |
+
+### 9.3 代码审查（独立 reviewer，2026-12-20，`c015ed2..e6cde7a`，修复 `c79577b`）
+
+结论：无 Critical / Important；4 项 Minor（2 项已修复+补测，2 项文档/登记）：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 次要 | M1 | exchange 阶段红中早退未区分已选中：规则从 true 切 false 后已选红中无法点击取消 | Board 早退条件加 `!selected.value.includes(index)`；客户端测试补取消红中后重新组同花 3 张可确认 |
+| 次要 | M2 | shared `hzRulesOf(rules)?.hongzhong.exchangeable` 在 hz 缺 hongzhong 时抛 TypeError，与协议/客户端容错不一致 | 改 `?.hongzhong?.exchangeable === true`；shared 测试补坏 hz（缺 hongzhong）按 false 不抛 |
+| 次要 | M3 | shared 动作流仅覆盖 xzdd/xzdd_hz，未单列 xlch/xlch_hz | 登记为低风险：交换路径与变体无关，协议出站与客户端测试已覆盖两 hz 变体，全量测试回归 xlch/xlch_hz |
+| 次要 | M4 | plan Spec 版本仍写 v2；spec §4.3 失败文案与实现/D4 不一致；完成记录未写 | 本完成记录同步 plan v3、spec §4.3 文案与完成记录 |
+
+### 9.4 完成记录（2026-12-20）
+
+- 提交/验证/边界见 S6 plan 完成记录；基线 `c015ed2`（S5）。红中两变体种子/默认配置保持 `enabled=false`、`exchangeable=false`；未实现 S7；未提交 `AGENTS.md`。
