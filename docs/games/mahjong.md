@@ -58,6 +58,49 @@
 7. **下家摸牌**：点炮胡后**放炮者下家**摸牌；自摸胡后胡牌者下家摸牌；抢杠胡后被抢者下家摸牌。
 8. **同口径**：抢杠、过水、最后 4 张能胡必胡、海底、呼叫转移与血战一致。
 
+## 3B. 红中变体（红中血战到底 / 红中血流成河）
+
+红中变体为独立玩法 `xzdd_hz`（红中血战到底）与 `xlch_hz`（红中血流成河），规则对象固定 `preset='chengdu_hz'` 并携带 `hz` 四组配置；默认暗上线（`enabled=false`）。除本节差异外，发牌/摸打/响应/杠/结算口径沿用血战（§2/§3/§4/§5）；`xlch_hz` 另沿用 §3A 血流成河。
+
+### 3B.1 牌堆与编码
+
+- **112 张** = 108 张数牌（万/筒/条 1–9 各 4 张）+ 4 张红中 `{s:4,r:1}`；发牌 4×13 后余 **60 牌墙**（庄家摸第 14 张后 59）。
+- 红中手牌/记录使用 **34 位**编码（牌型 31 为红中）；记录 `variant` 保留 `xzdd_hz` / `xlch_hz`，`gameType='mahjong'`。
+- 红中不属于万/筒/条：定缺、花猪与换三张花色统计忽略红中，红中不参与定缺选择。
+
+### 3B.2 流程与换三张
+
+- **换三张**（`exchangeThreeEnabled` 默认开）：`exchangeable=false`（默认）沿用 3 张同花色数牌；`exchangeable=true` 时非红中牌仍须同花色，红中可补任意花色（3 张全红中亦可）。协议层只校验恰好 3 张合法四川数牌或精确红中，同花色/红中允许性/手牌归属由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验；`exchangeHands` 实体转移红中。
+- **定缺**：同 §2；红中不参与定缺；定缺后必须先打完缺门牌，缺门牌不能碰/杠/胡。
+- **流程**：`xzdd_hz` 沿用血战到底（3 家胡或牌墙摸空）；`xlch_hz` 沿用 §3A 血流成河（胡后不退场、摸一打一、可多次胡、仅牌墙摸完终局）。
+
+### 3B.3 `hz` 四组配置（15 项）与默认值
+
+| 组 | 配置 | 默认 | 语义 |
+|---|---|---|---|
+| 红中相关 | `hz.hongzhong.discardable` | `true` | 红中可打出；`false` 时红中不可主动打出，若手中无非红中合法弃牌则红中兜底可打（`xlch_hz` 已胡摸红中可改打任意非红中，仅红中兜底） |
+| 红中相关 | `hz.hongzhong.discardHuable` | `false` | 打出的红中可被点炮胡（含杠后补红中弃牌杠上炮）；需 `discardable && asWinningTile` |
+| 红中相关 | `hz.hongzhong.discardMeldable` | `false` | 打出的红中可被天然红中碰/直杠（字牌副露）；需 `discardable && meldable` |
+| 红中相关 | `hz.hongzhong.meldable` | `false` | 天然红中可碰/杠/暗杠/补杠（字牌副露 `effectiveType=31,wildcardCount=0`）；手牌内仍作癞子参与胡牌分解 |
+| 红中相关 | `hz.hongzhong.exchangeable` | `false` | 红中可参与换三张补任意花色；默认 `exchangeable=false` 仅数牌同花色 |
+| 癞子相关 | `hz.wildcard.substituteLackSuit` | `false` | 手牌分解红中可代缺门牌；碰/杠响应永远不能代缺门牌 |
+| 癞子相关 | `hz.wildcard.allowOverFour` | `true` | 允许代位后手牌+副露有效牌同型超过 4 张；关闭则任一同型有效牌 ≤4 |
+| 癞子相关 | `hz.wildcard.asWinningTile` | `true` | 红中可作胡牌张总闸（自摸/点炮/抢杠；点炮另受 `discardHuable`） |
+| 癞子相关 | `hz.wildcard.useInClaims` | `false` | 红中可替任意非缺门数牌参与碰/直杠；天然同型优先、红中补足，副露记 `effectiveType/wildcardCount/claimedTile` |
+| 番型相关 | `hz.fan.effectivePatterns` | `true` | 清一色/带幺九/将对/全 258/对对胡按有效牌判定；关闭时含癞子代位的分解排除（天然红中字牌副露仍计对对胡） |
+| 番型相关 | `hz.fan.sevenPairsWithWildcard` | `true` | 七对允许红中补对；关闭时含红中手牌不能走七对（天然七对不受影响） |
+| 番型相关 | `hz.fan.wildcardRoot` | `false` | 红中代位凑成的四张有效牌计入根（默认无根）；天然四张/天然杠仍按原根口径 |
+| 番型相关 | `hz.fan.wildcardLongQiDui` | `false` | 红中补四张计入龙七对（默认无龙七对）；`dragonCount` 独立于根 |
+| 番型相关 | `hz.fan.goldenWaitMode` | `natural` | 金钩钓：`off` 恒否；`natural` 仅天然胡牌张在将；`effective` 额外允许红中作将/红中胡牌张 |
+| 其余规则 | `hz.other.tingIncludesRedDragon` | `true` | 听牌/提示/查叫/退税是否把红中列为胡张（四端口同源） |
+
+- **`natural` 金钩钓**：`allPungs && 胡牌张为天然牌 && pair === tileType(winningTile) && pairNaturalCount >= 1`；自摸红中不成立。
+- **根/龙七对**：`naturalQuads`（天然四张）+ `naturalKongs`（`rootIncludesKong` 时天然数牌杠）+ `wildcardRoot` 时 `wildcardQuads`；`dragonCount` 按 `wildcardLongQiDui` 计算七对四张型（每型最多 1），`longQiDui`/`qingLongQiDui`/`shuangLong`/`sanLong` 由其驱动；`rootsForFan = max(0, rootCount - (longBase ? 1 : 0))`。
+- **副露**：癞子替牌副露使用 `effectiveType`（0..26）、`wildcardCount`（1..3）与可选 `claimedTile`；天然红中字牌副露 `effectiveType=31,wildcardCount=0`；普通天然数牌副露两字段缺省。补杠按 `effectiveMeldType` 匹配并保留字段。
+- **交互边界**：`discardable=false` 时红中不可主动打出（仅红中可打兜底）；`discardHuable=false && discardMeldable=false` 时红中弃牌不开 claim 窗口、不写 `passedHu`、不挂 `gangShootSeq`；抢杠红中仅受 `asWinningTile` 控制；红中作胡牌张受 `asWinningTile`/`discardHuable` 门控；`tingIncludesRedDragon=false` 时测听/查叫/退税四端口统一按未听（实际胡牌仍按 `asWinningTile`）。
+- **后台**：红中两变体使用 `HZ_RULES_FORM` 四组（红中相关 / 癞子相关 / 番型相关 / 其余规则）+ 四川顶层字段与三张番表；依赖关系（`discardHuable ⇒ discardable && asWinningTile`；`discardMeldable ⇒ discardable && meldable`）前后端校验；保存固定 `preset='chengdu_hz'` 并保留 `hz`/`rulesVersion`/未知字段，重置按 `chengdu_hz` 预设；服务端 `parseHzRules` 严格校验未知键/类型/枚举/依赖。
+- **暗上线与发布**：两变体种子及默认配置保持 `enabled=false`、`exchangeable=false`；开启须按发布顺序：先升级全部服务（含 `game-service`/`room-service`/`user-service`/`api-gateway`/`config-service`/后台），再按运营确认开启；旧客户端无新卡/不带新 variant/队列隔离。回滚先关闭变体开关并等待在途局结束，再逆序回滚服务。**S7 已完成**：客户端完整交互、后台章节、文档与 conformance 收口均已完成。
+
 ## 4. 番型与计分
 
 > **变体口径**：血流成河（§3A）只改流程，**不改番表/封顶/自摸加成**；两变体共用本节的番型与计分。
@@ -146,7 +189,7 @@
 麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **170** 个，其中麻将域 67 键 = 域总闸
 `game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌），S7 完成前禁止开启）。
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌）、S7 已完成客户端/后台/文档/conformance 收口），默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
@@ -217,9 +260,9 @@ S4 已完成 `useInClaims` 副露：红中可替任意非缺门数牌参与碰/�
 补杠按 `effectiveMeldType` 匹配、用天然同型牌补第 4 张并保留字段（抢杠红中仍只受 `asWinningTile` 控制，暗杠不使用癞子）；
 协议与记录校验 `effectiveType/wildcardCount` 值域且普通变体不得出现；客户端 `meldKey`/claimSource 按有效牌型与副露下标唯一化。
 
-S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然红中可碰/直杠打出的红中，`meldable` 时 4 张天然红中可红中字牌暗杠、红中字牌碰可用红中补杠（副露 `effectiveType=31,wildcardCount=0`；客户端暗杠按既有约定显示牌背）；杠分/`kongCount` 计入、`rootCount` 不计（含 `rootIncludesKong=true`），`effectivePatterns=false` 仍计对对胡；协议补 `effectiveType=31` 形状校验；听牌红中候选仍只数手牌红中<4（总设计 §4.2.4）。红中两变体仍默认 `enabled=false`，S7（客户端完整交互/后台完整章节/conformance 新 slice）完成前禁止开启。
+S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然红中可碰/直杠打出的红中，`meldable` 时 4 张天然红中可红中字牌暗杠、红中字牌碰可用红中补杠（副露 `effectiveType=31,wildcardCount=0`；客户端暗杠按既有约定显示牌背）；杠分/`kongCount` 计入、`rootCount` 不计（含 `rootIncludesKong=true`），`effectivePatterns=false` 仍计对对胡；协议补 `effectiveType=31` 形状校验；听牌红中候选仍只数手牌红中<4（总设计 §4.2.4）。红中两变体仍默认 `enabled=false`，默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）；S7 已完成 客户端/后台/文档/conformance 收口。
 
-S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exchange` 载荷协议层不再校验同花色，只校验恰好 3 张且每张为合法四川数牌或精确红中（风牌/发财/白板/非法结构仍拒绝）；同花色/红中允许性/手牌归属由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验（`exchangeable=false` 与普通变体要求 3 张同花色数牌；`exchangeable=true` 要求非红中牌同花色、红中可补任意花色且 3 张全红中合法）；协议导出 `isValidMahjongExchangePick(tiles, allowRedDragon)` 供引擎/出站/客户端共用（不校验手牌归属）；出站 `exchangeResult.myPick` 在 hz 且 `exchangeable=true` 时允许红中，其余变体沿用同花数牌限制；`exchangeHands` 接收 rules 并实体转移红中，`exchangeResult` 快照/视图/34 位记录保留红中；`autoExchangePick` 仍只选数牌同花色、不选红中；客户端 `MahjongBoard`/`DecisionTray` 按 `exchangeable` 门控红中点击与确认（`exchangeable=false` 红中不可选/不可确认）。红中两变体仍默认 `enabled=false`、`exchangeable=false`，S7 完成前禁止开启。
+S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exchange` 载荷协议层不再校验同花色，只校验恰好 3 张且每张为合法四川数牌或精确红中（风牌/发财/白板/非法结构仍拒绝）；同花色/红中允许性/手牌归属由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验（`exchangeable=false` 与普通变体要求 3 张同花色数牌；`exchangeable=true` 要求非红中牌同花色、红中可补任意花色且 3 张全红中合法）；协议导出 `isValidMahjongExchangePick(tiles, allowRedDragon)` 供引擎/出站/客户端共用（不校验手牌归属）；出站 `exchangeResult.myPick` 在 hz 且 `exchangeable=true` 时允许红中，其余变体沿用同花数牌限制；`exchangeHands` 接收 rules 并实体转移红中，`exchangeResult` 快照/视图/34 位记录保留红中；`autoExchangePick` 仍只选数牌同花色、不选红中；客户端 `MahjongBoard`/`DecisionTray` 按 `exchangeable` 门控红中点击与确认（`exchangeable=false` 红中不可选/不可确认）。红中两变体仍默认 `enabled=false`、`exchangeable=false`，默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）；S7 已完成 客户端/后台/文档/conformance 收口。
 
 **后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
@@ -236,7 +279,7 @@ S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exch
   `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
   并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
   番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
-  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎、S3 交互、S4/S5 副露与 S6 换三张口径见上；S7 完成前禁止开启红中变体开关。
+  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎、S3 交互、S4/S5 副露与 S6 换三张口径见上；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
 不一致；该差异另立片对账，本表按当前实际行为标注。
@@ -246,7 +289,7 @@ S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exch
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S7 完成前禁止开启）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`；开启须按发布顺序，先升级全部服务/网关/后台）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 

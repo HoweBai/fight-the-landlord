@@ -214,7 +214,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('112 张');
     expect(section).toContain('60 牌墙');
     expect(section).toContain('tingIncludesRedDragon');
-    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
     expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
     expect(section).not.toContain('S1 读侧/运行期硬闸');
@@ -228,7 +229,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('tileType=31');
     expect(section).toContain('抢杠红中仅受');
     expect(section).toContain('不挂 `gangShootSeq`');
-    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
     expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
   });
@@ -240,7 +242,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('wildcardCount');
     expect(section).toContain('claimedTile');
     expect(section).toContain('effectiveMeldType');
-    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
     expect(section).not.toContain('S6–S7');
     expect(section).not.toContain('S5–S7');
   });
@@ -250,7 +253,8 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('S5 已完成');
     expect(section).toContain('红中字牌暗杠');
     expect(section).toContain('红中字牌碰');
-    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
     expect(section).not.toContain('S6–S7');
   });
 
@@ -262,7 +266,31 @@ describe('红中变体 S2 文档锚点', () => {
     expect(section).toContain('validateExchangePick');
     expect(section).toContain('exchangeHands');
     expect(section).toContain('协议层不再校验同花色');
-    expect(section).toContain('S7 完成前禁止开启');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
     expect(section).not.toContain('S6–S7');
+  });
+
+  it('§3B 写明红中变体完整规则与 S7 收口口径（旧文不存在的锚点）', () => {
+    const section = extractSection('## 3B.');
+    expect(section, '缺少 §3B 红中变体章节').not.toBe('');
+    expect(section).toContain('112 张');
+    expect(section).toContain('60 牌墙');
+    expect(section).toContain('红中相关');
+    expect(section).toContain('癞子相关');
+    expect(section).toContain('番型相关');
+    expect(section).toContain('其余规则');
+    expect(section).toContain('默认无根');
+    expect(section).toContain('无龙七对');
+    expect(section).toContain('natural');
+    expect(section).toContain('effectiveType');
+    expect(section).toContain('wildcardCount');
+    expect(section).toContain('exchangeable=false');
+    expect(section).toContain('S7 已完成');
+    expect(section).toContain('开启须按发布顺序');
+    expect(section).not.toMatch(/完成前禁止开启/);
+    const s8 = extractSection('## 8.');
+    expect(s8).toContain('S7 已完成');
+    expect(s8).not.toMatch(/完成前禁止开启/);
   });
 });
