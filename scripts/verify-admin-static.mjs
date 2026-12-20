@@ -1466,11 +1466,16 @@ ok(
   '山西麻将规则标题为结构化键标题',
 );
 
-/* 红中变体硬闸移除后的运营文案（2026-12-20 S2 收口；S6 红中换三张完成后开闸门禁推进到 S7）：不得再宣称硬闸恒关/写 true 不开放。 */
+/* 红中变体运营文案（2026-12-20 S7 收口）：默认暗上线，开启须按发布顺序；不得宣称完成前禁止开启或配置仅落库。 */
 ok(!app.includes('S1 硬闸'), 'admin 文案不再残留 S1 硬闸表述');
 ok(!app.includes('S1 阶段'), 'admin 文案不再残留 S1 阶段表述');
 ok(!app.includes('硬闸恒关闭'), 'admin 文案不再宣称硬闸恒关闭');
-ok(app.includes('S7 完成前禁止开启'), 'admin 红中文案提示 S7 完成前禁止开启');
+ok(app.includes('开启须按发布顺序'), 'admin 红中文案提示开启须按发布顺序');
+ok(app.includes('S7 已实现'), 'admin 红中文案注明 S7 收口已实现');
+ok(!app.includes('S7 完成前禁止开启'), 'admin 文案不再残留 S7 完成前禁止开启');
+ok(!/完成前禁止开启/.test(app), 'admin 文案不再残留任何完成前禁止开启表述');
+ok(!app.includes('当前阶段配置仅落库'), 'admin 红中表单分组说明不再写仅落库');
+ok(!app.includes('默认暗上线；默认暗上线'), 'admin 文案无重复默认暗上线');
 ok(app.includes('S6 已实现红中换三张'), 'admin 红中文案注明 S6 红中换三张已实现');
 ok(!app.includes('S6–S7'), 'admin 文案不再残留 S6–S7 未完成表述');
 ok(!app.includes('S5–S7'), 'admin 文案不再残留 S5–S7 未完成表述');

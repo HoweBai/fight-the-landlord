@@ -134,7 +134,8 @@ describe('HZ_RULES_FORM ⇄ protocol', () => {
     ]);
     expect(new Set(HZ_PATHS).size).toBe(HZ_PATHS.length);
     expect(HZ_FIELDS).toHaveLength(15);
-    expect(FORM.groups[0]?.note).toContain('当前阶段配置仅落库');
+    expect(FORM.groups[0]?.note).toContain('红中/癞子/番型');
+    expect(FORM.groups[0]?.note).not.toContain('当前阶段配置仅落库');
   });
 
   it('hz 字段集合 = DEFAULT_HZ_RULES 全部叶路径；bool/enum 类型对齐', () => {
