@@ -124,6 +124,15 @@ describe('mahjong doc-sync', () => {
     // `game.levels.mahjong` 只允许以 `game.levels.mahjong.<v>` 形态出现。
     expect(section).not.toMatch(/game\.levels\.mahjong(?!\.<v>)/);
   });
+  it('§8 后台编辑说明麻将总览唯一总闸与大厅可见条件', () => {
+    const section = extractSection('## 8.');
+    expect(section, '文档缺 §8 配置键章节').not.toBe('');
+    expect(section).toContain('麻将总览');
+    expect(section).toContain('唯一');
+    expect(section).toContain('大厅可见条件');
+    expect(section).toContain('总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空');
+    expect(section).not.toContain('（组头 = 域总闸）');
+  });
   it('tdh：136 张/默认广东口径/轻开关锁定文档', () => {
     expect(DEFAULT_TUIDAOHU_RULES.preset).toBe('tuidaohu');
     expect(DEFAULT_TUIDAOHU_RULES.tdh).toEqual(DEFAULT_TDH_RULES);

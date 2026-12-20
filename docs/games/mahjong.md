@@ -264,7 +264,9 @@ S5 已完成红中字牌副露：`discardMeldable && meldable` 时 2/3 张天然
 
 S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exchange` 载荷协议层不再校验同花色，只校验恰好 3 张且每张为合法四川数牌或精确红中（风牌/发财/白板/非法结构仍拒绝）；同花色/红中允许性/手牌归属由引擎 `validateExchangePick(hand, tiles, rules)` 权威校验（`exchangeable=false` 与普通变体要求 3 张同花色数牌；`exchangeable=true` 要求非红中牌同花色、红中可补任意花色且 3 张全红中合法）；协议导出 `isValidMahjongExchangePick(tiles, allowRedDragon)` 供引擎/出站/客户端共用（不校验手牌归属）；出站 `exchangeResult.myPick` 在 hz 且 `exchangeable=true` 时允许红中，其余变体沿用同花数牌限制；`exchangeHands` 接收 rules 并实体转移红中，`exchangeResult` 快照/视图/34 位记录保留红中；`autoExchangePick` 仍只选数牌同花色、不选红中；客户端 `MahjongBoard`/`DecisionTray` 按 `exchangeable` 门控红中点击与确认（`exchangeable=false` 红中不可选/不可确认）。红中两变体仍默认 `enabled=false`、`exchangeable=false`，默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）；S7 已完成 客户端/后台/文档/conformance 收口。
 
-**后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
+**后台编辑**：配置中心 → 玩法 → 麻将组（组标题显示「总闸开/关」）→「麻将总览」叶是域视图内唯一可修改域总闸 `game.mahjong.enabled` 的页面（搜索态命中总闸时为只读卡并引导回总览）；总览页同时只读展示 6 个变体的变体开关、免费/金币/好友场次、档位表、规则与大厅可见性，并提供「进入配置」跳转到对应变体子节点。
+大厅可见条件：`总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空`；缺失项在总览页与变体页直接标注。
+变体子节点「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」各自只有本变体「开放」开关卡与只读状态引导（总闸关 / 变体关 / 场次全关 / 档位表为空 / 当前已开放到大厅），不再重复渲染域总闸卡；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
 `game.mahjong.<v>.rules`。四川两变体、广东推倒胡与红中两变体均使用分组结构化表单；仅山西麻将（`sx`）仍为 JSON 原值编辑（严格 schema 由服务端校验）。
 
