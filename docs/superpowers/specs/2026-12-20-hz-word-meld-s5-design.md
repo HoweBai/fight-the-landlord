@@ -253,3 +253,19 @@ if (!huedXlch) {
 | 低 | L5 | grep 残留排除集未定义 | Task5 明确仅检查 `docs/games/**`、`admin/**`、`scripts/verify-*`、业务代码；排除 `docs/superpowers/**`、负断言、台账历史段 |
 | 低 | L6 | 台账 S3 遗留 ting 复核项 | Task5 完成记录明确 D10 保持旧口径关闭该复核项 |
 | 低 | L7 | Task3 “3红+其他不含”断言过宽 | Task3 改为精确 `!claimsForMe.some(o=>o.claim==='gang' && o.tile?.s===4)` |
+
+### 9.2 代码审查（独立 reviewer，2026-12-20，`2072a2a..7616767`，修复 `d150118`）
+
+结论：无 Critical / Important；5 项 Minor 已修复/补测：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 次要 | M1 | H1 独立组合伪造 claim 因 `candidates:[]` 在候选检查处抛错，未走到能碰/能杠门控 | 独立窗口设 `candidates:[1]`，分别断言 `不能碰这张牌`/`不能杠这张牌` |
+| 次要 | M2 | `sNoRed.pendingClaims null` 无等待者恒真；抢杠成功未断言无 transfer/refund | 增加等待者夹具保留缺红拒；rob 成功补无 transfer/refund 断言 |
+| 次要 | M3 | 视图/记录/出站漏测红中直杠与补杠动作流 | game-service 测试补红中claim gang / red peng addedGang 的 view/record/validateOutbound 与 34 位手牌断言 |
+| 次要 | M4 | 未断言 `perGang` 对红中字牌杠实际计分 | 增加 `optionalFans.perGang=1` scoreBestHand 断言 `每杠+1` 且无根 |
+| 次要 | M5 | 协议 JSDoc 未写 et31 形状约束；spec 残留“待执行”空标题 | 同步 JSDoc（kind/全红/长度/禁 claimedTile）；删除占位标题 |
+
+### 9.3 完成记录（2026-12-20）
+
+- 提交/验证/边界见 S5 plan 完成记录；基线 `2072a2a`。

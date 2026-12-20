@@ -901,3 +901,15 @@
 - **验证**：protocol 466 / shared 786（oracle+compact 34、performance 单独通过阈值未改）/ game-service 348 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2235（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / lint 通过。
 - **代码审查**：独立 reviewer 无 Critical/Important；7 Minor（注释、协议癞子形状校验、claimedTile 回退、负例隔离、测试缺口、客户端展示断言、占位标题）已修复/补测（`1d7f631`）。
 - **已知边界/下一片**：S5 `meldable`/`discardMeldable` 红中字牌副露/暗杠/补杠/杠分/番型及 `claimsForMe` 按钮；随后 S6 `exchangeable`、S7 收口。
+
+## 红中麻将 S5 meldable/discardMeldable 红中字牌副露实现片（2026-12-20）
+
+- **交付**：`assertMahjongMeldView` 补 `et=31,wc=0` 形状（kind/全红/碰3杠4/禁 claimedTile）；shared `MeldWildcardOptions.useInClaims?/redDragonMeld?`、红中字牌碰/直杠 `et31,wc0`、`makeConcealedGang wordDragon`、`makeAddedGang` 红中碰补杠、`canPeng/canGangFromDiscard` 红中目标 `discardMeldable&&meldable` 双门控、`claimMeldOptions` 显式 `useInClaims/redDragonMeld`；view 4 天然红中暗杠候选；杠分/杠上炮三策略/结算零和/番型根/perGang 测试；客户端红中按钮/暗杠牌背/牌河隐藏测试；文档/admin 闸门推进 `S6–S7`。
+- **偏差/裁决**：
+  - 红中字牌副露统一 `effectiveType=31, wildcardCount=0`、无 `claimedTile`；暗杠客户端保留既有 4 张牌背约定（不破坏普通暗杠视觉）。
+  - 听牌红中候选按总设计 §4.2.4 维持仅数手牌红中<4（D10），己方红中碰/杠后仍列红中；关闭 S3 台账遗留复核项，S3/S4 测试未改；若改为全可见计数需另立片同步。
+  - 杠上炮测试拆分：红中字牌杠耗尽 4 红、补牌不可能红中，用「红中字牌暗杠 + 杠后补非红中被胡」验证 `ref` 指向红中字牌 gang 与 gangTransfer 三档；S3 数牌杠+红中弃牌组合仅作回归。
+  - 未实现 S6（`exchangeable`）、S7（客户端完整交互/后台/conformance）；红中种子/默认配置仍 `enabled=false`。
+- **验证**：protocol 466 / shared 800（oracle+compact 50、performance 单独通过阈值未改）/ game-service 357 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2240（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / 各包 lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；5 Minor（伪造 claim 精确错误、rob 无 transfer/refund、直杠/补杠视图记录出站、perGang 计分、JSDoc/占位标题）已修复/补测（`d150118`）。
+- **已知边界/下一片**：S6 `exchangeable=true` 协议形状放宽/引擎校验/出站/客户端选牌/自动选牌；随后 S7 完整客户端交互/后台/conformance 收口。

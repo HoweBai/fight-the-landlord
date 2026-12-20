@@ -1,6 +1,6 @@
 # 红中麻将 S5：`meldable`/`discardMeldable` 红中字牌副露实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 按总设计 v4 §10 S5 交付红中字牌副露：`discardMeldable&&meldable` 红中弃牌碰/直杠（`effectiveType=31,wildcardCount=0`）、`meldable` 4 天然红中暗杠/红中碰补杠（含抢杠/杠分）、`claimsForMe` 按钮、番型/根/kongCount 语义与结算零和、协议 `et31` 形状校验、记录/客户端展示；开闸推进 `S6–S7`。
 
@@ -43,14 +43,14 @@
 - Modify: `packages/protocol/src/validate.ts`（`assertMahjongMeldView` et31 形状；import 保持）
 - Test: Modify `packages/protocol/src/mahjong/hz-meld-validate.test.ts`
 
-- [ ] Step 1: 写失败测试：
+- [x] Step 1: 写失败测试：
   - 更新有效 fixture：`et=31`（wc 缺省/0）使用全红中 tiles（peng 3、gang 4、angang 4）；
   - 新增负例：`et=31` + `chi`；peng 1/2 张或含非红；gang/angang 3 张或含非红；`et=31` 携带 `claimedTile`；`et=31,wc=1` 已存在；
   - view/settlement 正例使用真实红中 et31 形状；保持非 hz 拒绝字段隔离用例（纯数牌 et4/wc0）。
-- [ ] Step 2: 跑红：`npm -C packages/protocol test -- src/mahjong/hz-meld-validate.test.ts`。
-- [ ] Step 3: 实现 `validate.ts` `et31` 形状校验（`et === 31 && (wc===undefined||wc===0)` → kind 限 peng/gang/angang、tiles 全 `isRedDragon`、长度 3/4/4）。
-- [ ] Step 4: `npm -C packages/protocol run build && npm -C packages/protocol test && npm -C packages/protocol run lint`。
-- [ ] Step 5: Commit `feat(protocol): 红中字牌副露 effectiveType=31 形状校验`。
+- [x] Step 2: 跑红：`npm -C packages/protocol test -- src/mahjong/hz-meld-validate.test.ts`。
+- [x] Step 3: 实现 `validate.ts` `et31` 形状校验（`et === 31 && (wc===undefined||wc===0)` → kind 限 peng/gang/angang、tiles 全 `isRedDragon`、长度 3/4/4）。
+- [x] Step 4: `npm -C packages/protocol run build && npm -C packages/protocol test && npm -C packages/protocol run lint`。
+- [x] Step 5: Commit `feat(protocol): 红中字牌副露 effectiveType=31 形状校验`。
 
 ### Task 2: shared 构造/门控/动作/杠分/番型/结算
 
@@ -72,17 +72,17 @@ export function makeConcealedGang(hand, tile, options?: { wordDragon?: boolean }
 - `claimMeldOptions(s)`：`hz && wildcardTileOf(s.rules)` 且 `(useInClaims || (discardMeldable && meldable))` 时返回 `{ wildcard, useInClaims: hz.wildcard.useInClaims, redDragonMeld: discardMeldable && meldable }`。
 - `actions.concealedGang`：既有红中 meldable 门控后 `wordDragon = hz && meldable && isWildcardTile(action.tile, rules)`；传 `{ wordDragon: true } | undefined`。
 
-- [ ] Step 1: 写失败测试（沿用覆写 variant/rules 建局模式；`hzRules` patch 支持 `meldable`/`discardMeldable`/`useInClaims`）：
+- [x] Step 1: 写失败测试（沿用覆写 variant/rules 建局模式；`hzRules` patch 支持 `meldable`/`discardMeldable`/`useInClaims`）：
   - 构造：makePeng/makeMeldedGang 红中目标 `{wildcard,redDragonMeld:true}`（2/3 红、字段 et31/wc0、无 claimedTile、不足抛错）；不传 redDragonMeld 保持旧形状；`useInClaims=false + redDragonMeld:true` 非红中目标 1天然+2红抛错（不耗红）；`useInClaims=true` 非红中目标保持 S4 天然优先/补足；makeConcealedGang wordDragon 4 红成功/非红抛错/3 红抛错/旧形状不变；makeAddedGang 红中字牌碰（et31,wc0，长度3无 claimedTile）补杠成功保留字段/缺红/错牌型拒/et31 带 claimedTile 或非3张拒；
   - 门控：`meldable=true,discardMeldable=false` 红中弃牌 canPeng/canGang false + claimCandidates 空；合成 `discardMeldable=true,meldable=false` false；`discardMeldable=true,meldable=true` 2红 peng/直杠 false、3红 peng+gang true、1红 false、`useInClaims=true/false` 不影响红中计数、缺门目标 false、目标红中不借其他牌；
   - **独立组合用例（H2）**：规则 `{meldable:true,discardMeldable:true,useInClaims:false}`：2/3 红中弃牌可 peng/gang 且动作产出 et31/wc0；数牌弃牌下手牌 `[5m,中,中]` 无 peng/gang 候选、伪造 claim 抛 `不能碰/杠这张牌`；直接 `makePeng/makeMeldedGang` 传 `{wildcard:RED,useInClaims:false,redDragonMeld:true}` 非红中目标抛不足牌错；
   - 动作流：红中弃牌 → claim peng（2红）meld 字段/手牌/转播；claim gang（3红）meld 4红字段/杠事件/补牌；`discardMeldable=false` 无窗口/候选空；`meldable=true` 4红 concealedGang → angang 字段 et31/wc0/杠事件（payers 2×）/补牌；3红+其他抛错；`meldable=false` 抛 `红中不能暗杠`；红中字牌碰后 addedGang 红中 → gang 字段保留/added 杠事件（1×）/补牌；有等待红中者开 rob 窗口（asWinningTile=false 无抢杠直接补杠；true 抢杠胡成立副露仍 peng/无 gang 事件）；手无红中伪造 addedGang 抛 `没有可补杠的牌`；
   - 杠分/结算：`directGangMode='contract'|'everyone'` 直杠支付事件；红中字牌暗杠/补杠/直杠 `addGangEvent` 支付；杠上炮拆两组：(a) `et31` 红中字牌杠（如 4 红暗杠，墙顶放**非红中**牌）杠后补牌打出被胡，断言 `transfer`/`refund` `ref` 指向红中字牌 `gang.seq`、`gang.tile` 为红中、`gangTransfer` 三档、零和；(b) S3 数牌暗杠+红中弃牌 `discardHuable=true` 组合回归单列；结算先 `finishMahjong`/显式 `endReason` 构造 ended 再 `settleMahjong`；
   - 番型/根/听牌：构造/动作产物红中字牌碰/杠 `effectivePatterns=false` 对对胡计入、清一色等 false、`meldHasWildcardSubstitution(meld)===false` 与 `createHzFeatureContext(...).hasWildcardMeldSubstitution===false`；`kongCount` 计入红中字牌杠；`rootIncludesKong=true` 时 `naturalKongs/rootCount` 不计红中字牌杠；`perGang` 配置影响（若适用）；`tingTiles`/`checkHu` 含红中字牌副露正常；己方红中碰/杠后手牌红中<4 仍列红中（D10 旧口径锁定）。
-- [ ] Step 2: 跑红：`npm -C packages/shared test -- src/mahjong/hz-s5-word.test.ts`。
-- [ ] Step 3: 实现 `meld.ts`/`claims.ts`/`actions.ts`。
-- [ ] Step 4: `npm -C packages/protocol run build && npm -C packages/shared run build`；跑绿新测试 + `npm -C packages/shared test -- src/mahjong/hz-s4-claims.test.ts src/mahjong/hz-claims-gates.test.ts src/mahjong/hz-s3-discard.test.ts src/mahjong/actions.test.ts src/mahjong/tiles.test.ts src/mahjong/tdh/tdh.test.ts src/mahjong/sx/sx.test.ts` + lint。
-- [ ] Step 5: Commit `feat(shared): meldable/discardMeldable 红中字牌副露/暗杠/补杠`。
+- [x] Step 2: 跑红：`npm -C packages/shared test -- src/mahjong/hz-s5-word.test.ts`。
+- [x] Step 3: 实现 `meld.ts`/`claims.ts`/`actions.ts`。
+- [x] Step 4: `npm -C packages/protocol run build && npm -C packages/shared run build`；跑绿新测试 + `npm -C packages/shared test -- src/mahjong/hz-s4-claims.test.ts src/mahjong/hz-claims-gates.test.ts src/mahjong/hz-s3-discard.test.ts src/mahjong/actions.test.ts src/mahjong/tiles.test.ts src/mahjong/tdh/tdh.test.ts src/mahjong/sx/sx.test.ts` + lint。
+- [x] Step 5: Commit `feat(shared): meldable/discardMeldable 红中字牌副露/暗杠/补杠`。
 
 ### Task 3: game-service 视图按钮/记录/出站
 
@@ -90,29 +90,29 @@ export function makeConcealedGang(hand, tile, options?: { wordDragon?: boolean }
 - Modify: `packages/game-service/src/games/mahjong/view.ts`（hzRules 提前；4 红暗杠候选）
 - Test: 新增 `packages/game-service/test/mahjong-hz-s5-view.test.ts`
 
-- [ ] Step 1: 写测试：
+- [x] Step 1: 写测试：
   - 真实红中弃牌 `discardMeldable=true,meldable=true`：seat 2 红 → `claimsForMe` 含 `peng`、不含 `gang`；3 红 → `gang`+`peng`；`claimCandidates` 一致；与 `discardHuable=true` 组合胡/碰杠选项顺序（hu 优先）不回归；默认 `discardMeldable=false` / `meldable=true,discardMeldable=false` 无窗口/无候选/伪造窗口仅 pass；**`useInClaims=false` 组合下数字牌手 `[5m,中,中]` 伪造窗口无 peng/gang（精确断言）**；
   - play 4 红手牌：`meldable=true` `claimsForMe` 含 `{claim:'gang', tile:RED}`；`meldable=false` 不含；3红+其他精确断言 `!claimsForMe.some(o => o.claim==='gang' && o.tile?.s===4)`（手牌可含其他 4 张数牌时仍成立）；红中字牌碰（et31,wc0）+ 手红中 `meldable=true` 含补杠候选、默认隐藏；普通数牌暗杠/补杠不回归；
   - 动作流产生红中字牌碰/直杠/暗杠/补杠后 view.melds 保留 `effectiveType:31,wildcardCount:0`，`validateOutbound`（hz view/settlement）通过；`buildMahjongRecord` 保留字段、34 位；普通变体无字段；`claimsForMe` 与共享 `canPeng/canGangFromDiscard` 交叉断言；
   - 缓存契约不回归。
-- [ ] Step 2: 跑红：`npm -C packages/protocol run build && npm -C packages/shared run build && npm -C packages/game-service test -- test/mahjong-hz-s5-view.test.ts`。
-- [ ] Step 3: 实现 `view.ts`。
-- [ ] Step 4: 跑绿新测试 + `npm -C packages/game-service test -- test/mahjong-hz-s4-view-record.test.ts test/mahjong-hz-s3-view.test.ts test/mahjong-hz-view-cache.test.ts` + lint。
-- [ ] Step 5: Commit `feat(game-service): 红中字牌副露/暗杠/补杠视图候选与记录出站`。
+- [x] Step 2: 跑红：`npm -C packages/protocol run build && npm -C packages/shared run build && npm -C packages/game-service test -- test/mahjong-hz-s5-view.test.ts`。
+- [x] Step 3: 实现 `view.ts`。
+- [x] Step 4: 跑绿新测试 + `npm -C packages/game-service test -- test/mahjong-hz-s4-view-record.test.ts test/mahjong-hz-s3-view.test.ts test/mahjong-hz-view-cache.test.ts` + lint。
+- [x] Step 5: Commit `feat(game-service): 红中字牌副露/暗杠/补杠视图候选与记录出站`。
 
 ### Task 4: 客户端按钮/展示最小测试
 
 **Files:**
 - Test: Modify `apps/client/test/mahjong-board.test.ts`、`apps/client/test/mahjong-tile-meld.test.ts`、`apps/client/test/mahjong-claims.test.ts`（预计无生产代码改动；如测试暴露问题最小修复）
 
-- [ ] Step 1: 写测试：
+- [x] Step 1: 写测试：
   - Board play 当前玩家 `claimsForMe` 含 `{claim:'gang', tile:RED}`：按钮显示/点击 emit `concealedGang`（手 4 红）或 `addedGang`（手 1 红+红中碰）；claim 窗口含红中 `peng`/`gang` 选项点击 emit `{type:'claim',claim:'peng'|'gang'}`；`meldable=false` 视图无选项不显示（服务端控制）。
   - `MahjongMeld` 红中字牌碰/杠渲染红中牌面；红中暗杠渲染 4 张牌背（保持既有暗杠视觉约定）。
   - `mahjong-claims`：`et31,wc0` 无 `claimedTile` 红中字牌副露隐藏来源座红中；rob 窗口 `claimSource` 高亮 `et31` 红中碰（key 含 index）；`meldKey` 对 et31 红中副露（无 claimedTile）有效。
-- [ ] Step 2: 跑红（如预期绿则确认行为并记录）。
-- [ ] Step 3: 必要最小修复（不得改普通暗杠牌背/新增视觉/计时器）。
-- [ ] Step 4: `npm -C packages/protocol run build`；跑绿 `mahjong-board/mahjong-tile-meld/mahjong-claims/mahjong-keys/audio` + `npm -C apps/client run lint`。
-- [ ] Step 5: Commit `test(client): 红中字牌副露/按钮与牌河隐藏最小覆盖`（如有修复用 fix）。
+- [x] Step 2: 跑红（如预期绿则确认行为并记录）。
+- [x] Step 3: 必要最小修复（不得改普通暗杠牌背/新增视觉/计时器）。
+- [x] Step 4: `npm -C packages/protocol run build`；跑绿 `mahjong-board/mahjong-tile-meld/mahjong-claims/mahjong-keys/audio` + `npm -C apps/client run lint`。
+- [x] Step 5: Commit `test(client): 红中字牌副露/按钮与牌河隐藏最小覆盖`（如有修复用 fix）。
 
 ### Task 5: 文档/开闸推进 + 代码审查 + 全量验证 + 完成记录
 
@@ -123,12 +123,12 @@ export function makeConcealedGang(hand, tile, options?: { wordDragon?: boolean }
 - Modify: `scripts/verify-admin-static.mjs`（注释/断言 `S6–S7`，增加 `!app.includes('S5–S7')`）
 - Modify: `docs/superpowers/plans/deviation-ledger.md`、本 plan 完成记录
 
-- [ ] Step 1: 先改 doc-sync 测试跑红（旧文档含 S5–S7/缺 S5 锚点）：`npm -C packages/shared test -- src/mahjong/doc-sync.test.ts`。
-- [ ] Step 2: 更新 docs/admin/静态闸断言；负检查范围仅 `docs/games/**`、`admin/**`、`scripts/verify-*`、业务代码（排除 `docs/superpowers/**`、doc-sync/verify 的负断言、台账历史段）；跑绿 doc-sync + `node scripts/verify-admin-static.mjs` + admin 三个探针（config-tabs/mahjong/hz）。
-- [ ] Step 3: Commit `docs(hz): S5 红中字牌副露文档与开闸提示推进到 S6–S7`。
-- [ ] Step 4: 派独立 subagent 代码审查本片 diff（`2072a2a..HEAD`），Critical/Important 必修+补测，结论写入 spec §9.2/plan。
-- [ ] Step 5: 修复审查问题并跑受影响测试。
-- [ ] Step 6: 全量验证（严格构建顺序）：
+- [x] Step 1: 先改 doc-sync 测试跑红（旧文档含 S5–S7/缺 S5 锚点）：`npm -C packages/shared test -- src/mahjong/doc-sync.test.ts`。
+- [x] Step 2: 更新 docs/admin/静态闸断言；负检查范围仅 `docs/games/**`、`admin/**`、`scripts/verify-*`、业务代码（排除 `docs/superpowers/**`、doc-sync/verify 的负断言、台账历史段）；跑绿 doc-sync + `node scripts/verify-admin-static.mjs` + admin 三个探针（config-tabs/mahjong/hz）。
+- [x] Step 3: Commit `docs(hz): S5 红中字牌副露文档与开闸提示推进到 S6–S7`。
+- [x] Step 4: 派独立 subagent 代码审查本片 diff（`2072a2a..HEAD`），Critical/Important 必修+补测，结论写入 spec §9.2/plan。
+- [x] Step 5: 修复审查问题并跑受影响测试。
+- [x] Step 6: 全量验证（严格构建顺序）：
   - `npm -C packages/protocol run build && npm -C packages/protocol test`
   - `npm -C packages/shared run build && npm -C packages/shared test && npm -C packages/shared run lint`
   - `npm -C packages/game-service test && npm -C packages/game-service run lint`
@@ -138,8 +138,8 @@ export function makeConcealedGang(hand, tile, options?: { wordDragon?: boolean }
   - `npm -C apps/client test && npm -C apps/client run lint`（app-endpoint 既有环境失败区分）
   - `node scripts/verify-admin-static.mjs` + admin-config-tabs/mahjong-rules/hz-rules probes
   - 记录测试数/oracle/性能（阈值未改）；确认 `AGENTS.md` 未暂存。
-- [ ] Step 7: 更新 spec §9.2/plan 完成记录、deviation-ledger（提交 SHA、验证证据、已知边界与 S6 建议；明确 D10：维持 `ting.ts` 仅数手牌红中<4、己方 et31 碰/杠后仍列红中、S3/S4 测试未改，关闭 S3 遗留复核项）；Commit `docs(hz): S5 实现完成记录与台账同步`。
-- [ ] Step 8: 推送 dev；部署测试服 `bash scripts/deploy/deploy-dev.sh`（gh 不在 PATH 按 handoff §5 临时 token，不打印 token/不改配置）；工作区仅保留既有 `AGENTS.md`。
+- [x] Step 7: 更新 spec §9.2/plan 完成记录、deviation-ledger（提交 SHA、验证证据、已知边界与 S6 建议；明确 D10：维持 `ting.ts` 仅数手牌红中<4、己方 et31 碰/杠后仍列红中、S3/S4 测试未改，关闭 S3 遗留复核项）；Commit `docs(hz): S5 实现完成记录与台账同步`。
+- [x] Step 8: 推送 dev；部署测试服 `bash scripts/deploy/deploy-dev.sh`（gh 不在 PATH 按 handoff §5 临时 token，不打印 token/不改配置）；工作区仅保留既有 `AGENTS.md`。
 
 ## 计划审查记录
 
@@ -159,3 +159,18 @@ export function makeConcealedGang(hand, tile, options?: { wordDragon?: boolean }
 | 低 | L6 | 台账 S3 ting 复核项未关闭 | Task5 完成记录明确 D10 关闭 |
 | 低 | L7 | Task3 断言过宽 | 改精确 `!claimsForMe.some(...tile.s===4)` |
 
+
+## 代码审查记录
+
+### 代码审查（独立 reviewer，2026-12-20，`2072a2a..7616767`，修复 `d150118`）
+
+- 结论：无 Critical / Important；5 项 Minor（H1 独立组合伪造 claim 精确错误、rob 无 transfer/refund+缺红夹具、直杠/补杠视图记录出站、perGang 红中字牌杠计分、JSDoc/占位标题）已在 `d150118` 修复/补测。
+
+## 完成记录（2026-12-20）
+
+- 提交：`4d2c9b9`（spec/plan + 对抗审查处置）→ `9fcfe91`（Task1 协议 et31 形状校验）→ `7cdb67e`（Task2 shared 字牌副露/暗杠/补杠/杠分/番型/结算与测试）→ `f743ffc`（Task3 game-service 暗杠候选/视图记录出站）→ `953ce2e`（Task4 客户端按钮/展示最小测试）→ `7616767`（Task5 文档/开闸推进 S6–S7）→ `d150118`（代码审查 Minor 修复）；本完成记录随收口文档提交。
+- 实现范围：协议 `assertMahjongMeldView` 对 `et=31,wc=0` 校验 kind∈{peng,gang,angang}、全红中、碰3/杠4、禁 claimedTile；`MeldWildcardOptions` 增加 `useInClaims?`/`redDragonMeld?` 与红中阶段构造 `et31,wc0`；`makeConcealedGang` `{wordDragon}`；`makeAddedGang` 红中碰补杠保留字段并校验形状；`canPeng/canGangFromDiscard` 红中目标要求 `discardMeldable && meldable`；`actions.claimMeldOptions` 显式 `useInClaims`/`redDragonMeld`，`concealedGang` 传 `wordDragon`；`view.claimsForMe` 增加 4 天然红中暗杠候选；行为测试覆盖碰/直杠/暗杠/补杠/抢杠、directGang/杠上炮三策略、结算零和、番型根/perGang；客户端红中按钮/副露/暗杠牌背/牌河隐藏测试。
+- 验证证据：protocol build+466 tests；shared build+800 tests（含 oracle+compact 50、performance 单独通过阈值未改）+lint；game-service 357 tests+lint；user-service record 18 tests+lint；room-service record-mahjong 3 tests；api-gateway proxy 63 tests；client 2240 passed/2 skipped（既有 app-endpoint 环境失败区分）+vue-tsc lint；admin static 879 checks + config-tabs/mahjong-rules/hz-rules 探针；doc-sync 通过。
+- 听牌红中候选口径（D10）：按总设计 §4.2.4 维持 `ting.ts` 仅数手牌红中<4；己方红中碰/杠后仍列红中（S3/S4 测试未改），关闭 S3 台账遗留复核项；若产品改为全可见计数需另立片。
+- 暗上线状态：红中两变体种子/探针/默认配置保持 `enabled=false`，**S6–S7 完成前禁止开启**；未实现 S6 `exchangeable` / S7 客户端完整交互/后台/conformance；未提交 `AGENTS.md`。
+- 已知边界/下一片：S6 `exchangeable=true`（协议形状放宽/引擎校验/出站/客户端选牌/自动选牌）；S7 客户端完整交互/后台/探针/完整红中章节/conformance 新 slice 收口。既有缺口：`passedHu` 不清空；红中一炮多响物理弃牌 L-2。
