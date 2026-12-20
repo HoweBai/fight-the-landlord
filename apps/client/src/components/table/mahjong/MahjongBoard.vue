@@ -23,6 +23,7 @@ import {
   buildMahjongRuleSummaryCompact,
   sortTiles,
   tileLabel,
+  isHongzhongVariant,
   isXlchFlow,
   tileType,
   type MahjongAction,
@@ -137,6 +138,23 @@ const isSxMyDeclared = computed(
 const huedXlch = computed(
   () => isXlch.value && (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
 );
+/** S3：红中玩法规则读取（镜像 hzRulesOf：hz 变体 + preset='chengdu_hz' + hz；旧视图缺字段按 null）。 */
+const hzHongzhong = computed(() => {
+  const v = props.view;
+  if (!v || !isHongzhongVariant(v.variant ?? 'xzdd')) return null;
+  if (v.mahjongRules?.preset !== 'chengdu_hz' || !v.mahjongRules.hz) return null;
+  return v.mahjongRules.hz.hongzhong;
+});
+function isRedDragonTile(t: Tile): boolean {
+  return t.s === 4 && t.r === 1;
+}
+/** 血流已胡摸到红中且 discardable=false：放宽摸一打一（任意非红中 / 仅红中兜底）。 */
+const hzRedFallbackRelax = computed(() => {
+  const hz = hzHongzhong.value;
+  if (!hz || hz.discardable !== false || !huedXlch.value) return false;
+  const draw = props.view?.lastDrawTile;
+  return !!draw && isRedDragonTile(draw);
+});
 /** 手牌区唯一渲染源：血战已胡 ⇒ 亮牌快照；血流已胡者继续渲染本人手牌。 */
 const shownRevealedHand = computed(() => (huedXlch.value ? null : myRevealed.value));
 
@@ -572,7 +590,7 @@ const lastDrawIndex = computed<number | null>(() => {
   const anyIdx = entries.findIndex((e) => e.tile.s === draw.s && e.tile.r === draw.r);
   return anyIdx >= 0 ? anyIdx : null;
 });
-const drawOnly = computed(() => lastDrawIndex.value !== null);
+const drawOnly = computed(() => lastDrawIndex.value !== null && !hzRedFallbackRelax.value);
 watch([drawOnly, lastDrawIndex], () => {
   if (!drawOnly.value) return;
   if (selected.value.length !== 1 || selected.value[0] !== lastDrawIndex.value) {
@@ -593,6 +611,13 @@ function isLackFirst(entry: HandEntry): boolean {
 function isLackBlocked(entry: HandEntry): boolean {
   return mustDiscardSuit.value !== null && entry.tile.s !== mustDiscardSuit.value;
 }
+/** S3：discardable=false 时，手中仍有非红中牌则红中不可打（服务端权威，这里只做展示拦截）。 */
+function isHzRedBlocked(tile: Tile): boolean {
+  const hz = hzHongzhong.value;
+  if (!hz || hz.discardable !== false) return false;
+  if (!isRedDragonTile(tile)) return false;
+  return hand.value.some((t) => !isRedDragonTile(t));
+}
 function dealOffsetX(index: number): string {
   const count = displayTiles.value.filter((e) => !e.drawn).length;
   const center = (count - 1) / 2;
@@ -611,7 +636,7 @@ function handTileBind(entry: HandEntry, i: number) {
       'anim-deal-in-radial':
         entry.dealNonce != null && entry.dealNonce === dealEpoch.value && !entry.drawn,
       'mj__hand-tile--drawn': entry.drawn,
-      'mj__hand-tile--last-draw': drawOnly.value && i === lastDrawIndex.value,
+      'mj__hand-tile--last-draw': lastDrawIndex.value !== null && i === lastDrawIndex.value,
       'mj__hand-tile--lack-first': isLackFirst(entry),
       'mj__hand-tile--lack-blocked': isLackBlocked(entry),
       'mj__hand-tile--draw-muted': lockedByDraw,
@@ -638,6 +663,11 @@ function onTileClick(index: number): void {
   const entry = displayTiles.value[index];
   if (guard !== null && entry && entry.tile.s !== guard) {
     lackBlockedHint.value = true;
+    lastClickIndex.value = -1;
+    return;
+  }
+  if (phase.value === 'play' && entry && isHzRedBlocked(entry.tile)) {
+    lackBlockedHint.value = false;
     lastClickIndex.value = -1;
     return;
   }
@@ -699,6 +729,7 @@ function onDiscard(): void {
     const draw = lastDrawTile.value;
     if (!draw || tile.s !== draw.s || tile.r !== draw.r) return;
   }
+  if (phase.value === 'play' && isHzRedBlocked(tile)) return;
   submit({ type: 'discard', tile });
 }
 function onTrustee(on: boolean): void {

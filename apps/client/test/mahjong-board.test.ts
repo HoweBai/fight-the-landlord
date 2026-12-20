@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { computed, nextTick } from 'vue';
 import {
+  DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   type MahjongClaimOption,
   type MahjongHuInfo,
   type MahjongMeldView,
   type MahjongPlayerView,
+  type MahjongRulesConfig,
   type Tile,
 } from '@fight-the-landlord/protocol';
 import MahjongBoard from '../src/components/table/mahjong/MahjongBoard.vue';
@@ -2068,5 +2070,230 @@ describe('MahjongBoard：山西麻将报听展示（sx）', () => {
       }),
     });
     expect(w2.find('[data-slot="ting"]').exists()).toBe(true);
+  });
+});
+
+describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
+  const RED_TILE: Tile = { s: 4, r: 1 };
+
+  function hzDiscardRules(discardable: boolean): MahjongRulesConfig {
+    const base = DEFAULT_CHENGDU_HZ_RULES;
+    const hz = base.hz!;
+    return {
+      ...base,
+      hz: {
+        hongzhong: { ...hz.hongzhong, discardable },
+        wildcard: { ...hz.wildcard },
+        fan: { ...hz.fan },
+        other: { ...hz.other },
+      },
+    };
+  }
+
+  function labelOf(w: Wrapper, label: string) {
+    const found = handAll(w).find((x) => x.attributes('aria-label') === label);
+    expect(found, `缺手牌 ${label}`).toBeTruthy();
+    return found!;
+  }
+
+  it('xlch_hz 已胡摸红中 discardable=false：红中禁选禁双击、非红中可出、无 draw-muted、金边保留', async () => {
+    const hand = [tile(0, 1), tile(0, 2), tile(0, 3), tile(1, 5), { ...RED_TILE }];
+    const v = view({
+      variant: 'xlch_hz',
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+      lastDrawTile: { ...RED_TILE },
+      huInfos: [hu(0)],
+      mahjongRules: hzDiscardRules(false),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    const red = labelOf(w, '中');
+    await red.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    await red.trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
+
+    const lasts = w.findAll('.mj__hand-tile--last-draw');
+    expect(lasts).toHaveLength(1);
+    expect(lasts[0]!.attributes('aria-label')).toBe('中');
+    expect(w.findAll('.mj__hand-tile--draw-muted')).toHaveLength(0);
+
+    await labelOf(w, '万1').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    const discard = w.find('.mj-play__discard');
+    expect(discard.exists()).toBe(true);
+    await discard.trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: tile(0, 1) });
+  });
+
+  it('xlch_hz 已胡摸红中 discardable=false 手仅红中：红中兜底可选中并出牌', async () => {
+    const hand = [{ ...RED_TILE }, { ...RED_TILE }];
+    const v = view({
+      variant: 'xlch_hz',
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+      lastDrawTile: { ...RED_TILE },
+      huInfos: [hu(0)],
+      mahjongRules: hzDiscardRules(false),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    await w.find('.mj-play__discard').trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: RED_TILE });
+  });
+
+  it('xlch_hz 已胡摸红中 discardable=true：保持 drawOnly（仅刚摸红中可点、有 draw-muted）', async () => {
+    const hand = [tile(0, 1), tile(1, 5), { ...RED_TILE }];
+    const v = view({
+      variant: 'xlch_hz',
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+      lastDrawTile: { ...RED_TILE },
+      huInfos: [hu(0)],
+      mahjongRules: hzDiscardRules(true),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    expect(w.findAll('.mj__hand-tile--draw-muted')).toHaveLength(2);
+    await labelOf(w, '万1').trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+  });
+
+  it('普通 play discardable=false：红中点击/双击被拦，非红中双击出牌', async () => {
+    const v = view({
+      variant: 'xzdd_hz',
+      hand: [tile(0, 5), tile(1, 9), { ...RED_TILE }],
+      cardCounts: [3, 13, 13, 13],
+      mahjongRules: hzDiscardRules(false),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    const red = labelOf(w, '中');
+    await red.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    await red.trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
+
+    const m5 = labelOf(w, '万5');
+    await m5.trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    await m5.trigger('click');
+    expect(w.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: tile(0, 5) });
+  });
+
+  it('普通 play discardable=false 手仅红中：红中可点；discardable=true/缺 hz 旧视图不拦', async () => {
+    const onlyRed = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [{ ...RED_TILE }],
+          cardCounts: [1, 13, 13, 13],
+          mahjongRules: hzDiscardRules(false),
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(onlyRed, '中').trigger('click');
+    expect(onlyRed.emitted('select')).toHaveLength(1);
+    await onlyRed.find('.mj-play__discard').trigger('click');
+    expect(onlyRed.emitted('mahjong')?.[0]?.[0]).toEqual({ type: 'discard', tile: RED_TILE });
+
+    const enabled = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [tile(0, 5), { ...RED_TILE }],
+          cardCounts: [2, 13, 13, 13],
+          mahjongRules: hzDiscardRules(true),
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(enabled, '中').trigger('click');
+    expect(enabled.emitted('select')).toHaveLength(1);
+
+    const oldRules = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          hand: [tile(0, 5), { ...RED_TILE }],
+          cardCounts: [2, 13, 13, 13],
+          mahjongRules: DEFAULT_CHENGDU_RULES,
+          currentPlayer: 0,
+          activeSeats: [0],
+        }),
+      }),
+    });
+    await labelOf(oldRules, '中').trigger('click');
+    expect(oldRules.emitted('select')).toHaveLength(1);
+  });
+
+  it('缺门优先：discardable=false 缺门守卫仍拦截红中并保留原提示', async () => {
+    const v = view({
+      variant: 'xzdd_hz',
+      mustDiscardSuit: 0,
+      hand: [tile(0, 1), { ...RED_TILE }],
+      cardCounts: [2, 13, 13, 13],
+      mahjongRules: hzDiscardRules(false),
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    expect(hubOf(w).props('statusText')).toBe('先打完万');
+  });
+
+  it('换三张阶段不被红中兜底拦截（门控仅 play）', async () => {
+    const v = view({
+      variant: 'xzdd_hz',
+      state: 'exchange',
+      windowId: 'exchange',
+      activeSeats: [0],
+      hand: [tile(0, 5), tile(0, 6), { ...RED_TILE }],
+      cardCounts: [3, 13, 13, 13],
+      mahjongRules: hzDiscardRules(false),
+    });
+    const w = mount(MahjongBoard, { props: props({ view: v }) });
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+  });
+
+  it('选中红中后规则切换为 discardable=false：onDiscard 守卫阻止出牌', async () => {
+    const base = {
+      variant: 'xzdd_hz' as const,
+      hand: [tile(0, 5), { ...RED_TILE }],
+      cardCounts: [2, 13, 13, 13] as [number, number, number, number],
+      currentPlayer: 0,
+      activeSeats: [0],
+    };
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ ...base, version: 1, mahjongRules: hzDiscardRules(true) }) }),
+    });
+    await labelOf(w, '中').trigger('click');
+    expect(w.emitted('select')).toHaveLength(1);
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+
+    await w.setProps({
+      view: view({ ...base, version: 2, mahjongRules: hzDiscardRules(false) }),
+    });
+    await nextTick();
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    await w.find('.mj-play__discard').trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
   });
 });
