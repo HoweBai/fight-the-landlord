@@ -6,9 +6,11 @@
  */
 import {
   MAHJONG_SUIT_NAMES,
+  isHongzhongVariant,
   isXlchFlow,
   ProtocolError,
   tileType,
+  type HzRulesConfig,
   type MahjongAction,
   type MahjongHuInfo,
   type MahjongMeldView,
@@ -16,6 +18,7 @@ import {
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
+import { hzRulesOf, isWildcardTile } from './wildcard';
 import { huHistoryOf, isHued, variantOf, type MahjongSession } from './session';
 import {
   autoExchangePick,
@@ -37,6 +40,11 @@ import {
 import type { ScoreResult } from './scoring';
 import { applyTdhAction, autoTdhAction, timeoutTdh } from './tdh';
 import { applySxAction, autoSxAction, timeoutSx } from './sx';
+
+function sessionHzRules(s: MahjongSession): HzRulesConfig | null {
+  if (!isHongzhongVariant(variantOf(s))) return null;
+  return hzRulesOf(s.rules);
+}
 
 function cloneSession(s: MahjongSession): MahjongSession {
   return {
@@ -590,6 +598,10 @@ export function applyMahjongAction(
       if (player.lackSuit !== null && action.tile.s === player.lackSuit) {
         throw new ProtocolError('缺门牌不能杠');
       }
+      const hz = sessionHzRules(s);
+      if (hz && isWildcardTile(action.tile, s.rules) && !hz.hongzhong.meldable) {
+        throw new ProtocolError('红中不能暗杠');
+      }
       const made = makeConcealedGang(player.hand, action.tile);
       player.hand = made.hand;
       player.melds.push(made.meld);
@@ -602,6 +614,10 @@ export function applyMahjongAction(
       // 他们仍可继续被抢杠胡）——此处不做 isHued 门控，勿误加。
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       if (s.wall.length === 0) throw new ProtocolError('牌墙已空，不能杠');
+      const hz = sessionHzRules(s);
+      if (hz && isWildcardTile(action.tile, s.rules) && !hz.hongzhong.meldable) {
+        throw new ProtocolError('红中不能补杠');
+      }
       const meldIndex = player.melds.findIndex(
         (m) => m.kind === 'peng' && m.tiles[0]?.s === action.tile.s && m.tiles[0]?.r === action.tile.r,
       );

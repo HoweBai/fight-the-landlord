@@ -1,15 +1,17 @@
 /** 响应窗口候选/胡牌合法性（服务端唯一裁决）。 */
 import {
+  isHongzhongVariant,
   isXlchFlow,
   tileType,
+  type HzRulesConfig,
   type MahjongMeldView,
   type Tile,
 } from '@fight-the-landlord/protocol';
 import { isHued, variantOf, type MahjongPlayer, type MahjongSession } from './session';
 import { canMeldedGang, hasLackTiles } from './lack';
 import { huDecompositions } from './hu';
-import { huWildcardOptionsOf } from './wildcard';
-import { scoreBestHand, type ScoreResult } from './scoring';
+import { hzRulesOf, huWildcardOptionsOf, isWildcardTile } from './wildcard';
+import { scoreDecomps, type ScoreResult } from './scoring';
 import { EMPTY_HU_CONTEXT, type HuContext } from './features';
 import { tdhCanGangFromDiscard, tdhCanPeng, tdhCheckHu, tdhClaimCandidatesFor } from './tdh';
 import {
@@ -18,6 +20,12 @@ import {
   sxCheckHu,
   sxClaimCandidatesFor,
 } from './sx/claims';
+
+/** D13 双门控：仅红中变体 + chengdu_hz 规则启用红中语义。 */
+function sessionHzRules(session: MahjongSession): HzRulesConfig | null {
+  if (!isHongzhongVariant(variantOf(session))) return null;
+  return hzRulesOf(session.rules);
+}
 
 export function activeSeats(session: MahjongSession): number[] {
   return session.players.filter((p) => !p.isOut).map((p) => p.seat);
@@ -82,14 +90,22 @@ export function checkHu(
   const player = session.players[seat];
   if (!player || player.isOut) return { ok: false };
   if (tile.s === player.lackSuit) return { ok: false };
-  const hand = selfDraw ? player.hand : [...player.hand, tile];
-  if (huDecompositions(hand, player.melds, player.lackSuit!, huWildcardOptionsOf(session.rules)).length === 0) {
-    return { ok: false };
+  const hz = sessionHzRules(session);
+  if (hz && isWildcardTile(tile, session.rules)) {
+    if (!hz.wildcard.asWinningTile) return { ok: false };
+    if (!selfDraw && !robbingKong && !hz.hongzhong.discardHuable) return { ok: false };
   }
-  const score = scoreBestHand({
+  const hand = selfDraw ? player.hand : [...player.hand, tile];
+  const decomps = huDecompositions(
+    hand,
+    player.melds,
+    player.lackSuit!,
+    huWildcardOptionsOf(session.rules),
+  );
+  if (decomps.length === 0) return { ok: false };
+  const score = scoreDecomps(decomps, {
     hand,
     melds: player.melds,
-    lackSuit: player.lackSuit!,
     winningTile: tile,
     context: huContext(session, seat, selfDraw, robbingKong, shootAfterKong),
     rules: session.rules,
@@ -122,6 +138,10 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
   if (!player || player.isOut) return false;
   if (huedInXlch(session, player)) return false;
   if (tile.s === player.lackSuit) return false;
+  const hz = sessionHzRules(session);
+  if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
+    return false;
+  }
   return player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length >= 2;
 }
 
@@ -131,6 +151,10 @@ export function canGangFromDiscard(session: MahjongSession, seat: number, tile: 
   const player = session.players[seat];
   if (!player || player.isOut) return false;
   if (huedInXlch(session, player)) return false;
+  const hz = sessionHzRules(session);
+  if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
+    return false;
+  }
   return canMeldedGang(player.hand, player.lackSuit!, tile);
 }
 

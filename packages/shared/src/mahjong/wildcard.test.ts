@@ -153,10 +153,19 @@ describe('exchange/lack/ting 红中安全', () => {
     expect(new Set(pick.map((x) => x.s)).size).toBe(1);
   });
 
-  it('tingTiles/tingResult 对红中手牌不抛错（S1 返回空）', () => {
-    const hand = [rd, t(0, 1), t(0, 2), t(0, 3), t(1, 1), t(1, 2), t(1, 3), t(2, 1), t(2, 2), t(2, 3), t(0, 4), t(0, 5), t(0, 6)];
-    expect(tingTiles(hand, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual([]);
-    expect(tingResult(hand, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual({ tiles: [], maxFan: 0 });
+  it('缺门红中手牌 ting 返回空；非缺门红中手牌可正常听牌', () => {
+    const handWithLack = [rd, t(0, 1), t(0, 2), t(0, 3), t(1, 1), t(1, 2), t(1, 3), t(2, 1), t(2, 2), t(2, 3), t(0, 4), t(0, 5), t(0, 6)];
+    expect(tingTiles(handWithLack, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual([]);
+    expect(tingResult(handWithLack, [], 2, DEFAULT_CHENGDU_HZ_RULES)).toEqual({ tiles: [], maxFan: 0 });
+
+    const handOk = [
+      rd,
+      t(0, 1), t(0, 2), t(0, 3),
+      t(1, 1), t(1, 2), t(1, 3),
+      t(0, 4), t(0, 5), t(0, 6), t(0, 7), t(0, 8), t(0, 9),
+    ];
+    const r = tingResult(handOk, [], 2, DEFAULT_CHENGDU_HZ_RULES);
+    expect(r.tiles.length).toBeGreaterThan(0);
   });
 });
 
