@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   type MahjongHuInfo,
   type MahjongPlayerView,
+  type MahjongRulesConfig,
   type Tile,
 } from '@fight-the-landlord/protocol';
 import {
@@ -190,6 +192,83 @@ describe('mahjong-driver 血流出牌优先级（缺门 > hued lastDraw > hand[0
       huInfos: [huInfo(0)],
     });
     expect(pickDiscardTile(v)).toEqual(t(0, 1));
+  });
+});
+
+describe('mahjong-driver 红中变体（S7）', () => {
+  const RED: Tile = { s: 4, r: 1 };
+  function hzRules(discardable: boolean): MahjongRulesConfig {
+    const base = DEFAULT_CHENGDU_HZ_RULES;
+    const hz = base.hz!;
+    return {
+      ...base,
+      hz: { ...hz, hongzhong: { ...hz.hongzhong, discardable } },
+    };
+  }
+
+  it('pickExchangeTiles：红中不参与换三张选牌，取数牌最多/同花 3 张', () => {
+    const hand: Tile[] = [
+      { ...RED }, { ...RED },
+      t(0, 1), t(0, 2), t(0, 3), t(0, 4),
+      t(1, 1), t(1, 2), t(1, 3),
+      t(2, 1), t(2, 2), t(2, 3), { ...RED },
+    ];
+    const picked = pickExchangeTiles(hand);
+    expect(picked).toHaveLength(3);
+    expect(picked.every((x) => x.s <= 2)).toBe(true);
+    expect(picked.every((x) => x.s === 0)).toBe(true);
+    expect(picked.some((x) => x.s === 4)).toBe(false);
+  });
+
+  it('xlch_hz 已胡：优先打 lastDrawTile（isXlchFlow 覆盖红中血流）', () => {
+    const v = view({
+      variant: 'xlch_hz',
+      hand: [t(0, 1), t(1, 2)],
+      lastDrawTile: t(2, 9),
+      huInfos: [huInfo(0)],
+      mahjongRules: hzRules(true),
+    });
+    expect(pickDiscardTile(v)).toEqual(t(2, 9));
+    expect(pickMahjongAction(v)).toEqual({ type: 'discard', tile: t(2, 9) });
+  });
+
+  it('xlch_hz 已胡 + discardable=false + 摸红中：有非红中打非红中，仅红中打红中', () => {
+    const withNonRed = view({
+      variant: 'xlch_hz',
+      hand: [{ ...RED }, t(0, 1), t(1, 2)],
+      lastDrawTile: { ...RED },
+      huInfos: [huInfo(0)],
+      mahjongRules: hzRules(false),
+    });
+    expect(pickDiscardTile(withNonRed)).toEqual(t(0, 1));
+
+    const onlyRed = view({
+      variant: 'xlch_hz',
+      hand: [{ ...RED }, { ...RED }],
+      lastDrawTile: { ...RED },
+      huInfos: [huInfo(0)],
+      mahjongRules: hzRules(false),
+    });
+    expect(pickDiscardTile(onlyRed)).toEqual(RED);
+  });
+
+  it('discardable=true 或非 hz：已胡摸红中仍按 lastDrawTile 打（行为不变）', () => {
+    const discardableTrue = view({
+      variant: 'xlch_hz',
+      hand: [{ ...RED }, t(0, 1)],
+      lastDrawTile: { ...RED },
+      huInfos: [huInfo(0)],
+      mahjongRules: hzRules(true),
+    });
+    expect(pickDiscardTile(discardableTrue)).toEqual(RED);
+
+    const plainXlch = view({
+      variant: 'xlch',
+      hand: [t(0, 1), t(1, 2)],
+      lastDrawTile: t(2, 9),
+      huInfos: [huInfo(0)],
+    });
+    expect(pickDiscardTile(plainXlch)).toEqual(t(2, 9));
   });
 });
 

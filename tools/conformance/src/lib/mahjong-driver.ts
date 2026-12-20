@@ -13,6 +13,7 @@
  */
 import {
   isXlchFlow,
+  isRedDragon,
   ErrCode,
   type MahjongAction,
   type MahjongPlayerView,
@@ -194,6 +195,13 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
     if (lackTile) return { ...lackTile };
   }
   if (isXlchFlow(view.variant) && view.huInfos.some((h) => h.seat === view.seat) && view.lastDrawTile) {
+    if (
+      view.mahjongRules.hz?.hongzhong.discardable === false &&
+      isRedDragon(view.lastDrawTile)
+    ) {
+      const nonRed = view.hand.find((t) => !isRedDragon(t));
+      return { ...(nonRed ?? view.lastDrawTile) };
+    }
     return { ...view.lastDrawTile };
   }
   // 山西麻将已报听：只能打刚摸到的牌（服务端会拒绝其它弃牌）。
@@ -254,9 +262,13 @@ export interface MahjongOutcome {
  * 把一局从 `game.deal` 驱到 `game.finished`（4 个真人）。
  * 判据留在切片里；本函数只做推进 + 事实回传。动作被拒/超时 ⇒ 抛。
  */
-export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcome> {
+export async function playMahjongToEnd(
+  room: MahjongRoom,
+  options: { stepTimeoutMs?: number } = {},
+): Promise<MahjongOutcome> {
+  const stepTimeoutMs = options.stepTimeoutMs ?? MAHJONG_STEP_TIMEOUT_MS;
   const sent = new Set<string>();
-  const deadline = Date.now() + MAHJONG_STEP_TIMEOUT_MS;
+  const deadline = Date.now() + stepTimeoutMs;
   let actions = 0;
   let mustDiscardSeen = 0;
   const lackViews: MahjongPlayerView[] = [];
@@ -324,7 +336,7 @@ export async function playMahjongToEnd(room: MahjongRoom): Promise<MahjongOutcom
   }
 
   const finished = finishedOn();
-  if (!finished) throw new ConformanceError(`麻将对局 ${MAHJONG_STEP_TIMEOUT_MS}ms 内未结束`);
+  if (!finished) throw new ConformanceError(`麻将对局 ${stepTimeoutMs}ms 内未结束`);
   let settlement: any;
   for (let i = 0; i < 100 && settlement === undefined; i += 1) {
     for (const client of room.clients) {
