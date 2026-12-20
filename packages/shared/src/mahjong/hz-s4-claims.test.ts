@@ -197,6 +197,10 @@ describe('useInClaims 副露构造：天然优先消耗与字段', () => {
       effectiveType: tileType(t(0, 5)),
     });
 
+    const redTargetGang = makeMeldedGang([RED, RED, RED, t(0, 5)], RED, 1, wildOpts);
+    expect(redTargetGang.hand).toEqual([t(0, 5)]);
+    expect(redTargetGang.meld).toEqual({ kind: 'gang', tiles: [RED, RED, RED, RED], fromSeat: 1 });
+    expect(() => makeMeldedGang([RED, RED, t(0, 5), t(0, 5)], RED, 1, wildOpts)).toThrow(ProtocolError);
     expect(() => makeMeldedGang([RED, t(0, 5)], t(0, 5), 1, wildOpts)).toThrow(ProtocolError);
     expect(() => makeMeldedGang([RED, t(0, 5), t(0, 5)], t(0, 5), 1)).toThrow(ProtocolError);
   });
@@ -331,6 +335,10 @@ describe('canPeng/canGangFromDiscard/claimCandidates：useInClaims 门控矩阵'
     expect(canGangFromDiscard(s3, 1, t(0, 5))).toBe(true);
     const sRed = hzSession({ rules, hands: [[], [RED, RED, RED], [], []] });
     expect(canPeng(sRed, 1, RED)).toBe(false);
+    const sc = hzSession({ rules, hands: [[], [RED, RED], [], []] });
+    sc.state = 'claim';
+    sc.pendingClaims = pending(t(0, 5));
+    expect(claimCandidates(sc)).toEqual([]);
   });
 
   it('discardMeldable=true 时红中目标仍按天然红中数（S2 正向回归）', () => {

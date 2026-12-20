@@ -389,5 +389,24 @@ describe('S4 红中癞子副露展示', () => {
     const tiles = w.findAll('.mj-tile');
     expect(tiles).toHaveLength(3);
     expect(tiles.map((t) => t.attributes('aria-label'))).toEqual(['万5', '中', '万5']);
+    const srcs = w.findAll('image').map((i) => i.attributes('src') ?? '');
+    expect(srcs.some((src) => src.endsWith('/my/jian-1.png'))).toBe(true);
+  });
+
+  it('癞子杠（wc=2）渲染 4 张牌面并保留红中素材', () => {
+    const meld: MahjongMeldView = {
+      kind: 'gang',
+      tiles: [{ s: 1, r: 5 }, RED, RED, { s: 1, r: 5 }],
+      fromSeat: 1,
+      claimedTile: { s: 1, r: 5 },
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    const w = mount(MahjongMeld, { props: { meld } });
+    const tiles = w.findAll('.mj-tile');
+    expect(tiles).toHaveLength(4);
+    expect(tiles.map((t) => t.attributes('aria-label'))).toEqual(['筒5', '中', '中', '筒5']);
+    const srcs = w.findAll('image').map((i) => i.attributes('src') ?? '');
+    expect(srcs.some((src) => src.endsWith('/my/jian-1.png'))).toBe(true);
   });
 });

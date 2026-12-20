@@ -45,9 +45,9 @@ function hiddenIndices(
       if (meld.fromSeat == null) continue;
       // 给了 seat 时只统计该座自己的副露；省略时全量计数。
       if (seat != null && meld.fromSeat !== seat) continue;
-      const first = meld.claimedTile ?? meld.tiles[0];
-      if (!first) continue; // 防御：空 tiles 不隐藏任何弃牌
-      const type = tileType(first);
+      // claimedTile 优先；缺省时按有效牌型（effectiveType 优先）归类，避免癞子副露 tiles[0]=红中误隐藏红中。
+      const type = meld.claimedTile ? tileType(meld.claimedTile) : meldKeyType(meld);
+      if (type < 0) continue; // 防御：空 tiles 不隐藏任何弃牌
       counts.set(type, (counts.get(type) ?? 0) + 1);
     }
   }
@@ -80,7 +80,7 @@ function hiddenIndices(
  *
  * 算法（v12 §1）：
  *  1. `counts[type]` = 该座（`fromSeat === seat`；`seat` 省略时全量）每张副露的计数，
- *     副露以 `tiles[0]` 的 type 归类；
+ *     副露以 `claimedTile` 优先（缺省按有效牌型 `effectiveType ?? 首张`）归类；
  *  2. claim 窗口（`claim:` 且来源座匹配）保护 `raw.length - 1`（当前 claim 牌）；
  *  3. 对每个 type，从后往前收集候选（排除受保护位），隐藏前 `count` 张；
  *  4. 按原始顺序返回剩余牌，不修改 `raw` / `melds`。

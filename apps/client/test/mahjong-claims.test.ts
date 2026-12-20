@@ -466,6 +466,23 @@ describe('S4 红中癞子副露：claimedTile 优先与 claimSource 有效牌型
     expect(visibleDiscards(raw2, melds2, { phase: 'play', seat: 0 })).toEqual([t(0, 5)]);
   });
 
+  it('缺 claimedTile 的癞子副露按 effectiveType 隐藏（不隐藏红中）', () => {
+    const raw = [RED, t(0, 5)];
+    const melds = meldsAt([
+      [
+        1,
+        {
+          kind: 'peng',
+          tiles: [RED, RED, t(0, 5)],
+          fromSeat: 0,
+          effectiveType: 4,
+          wildcardCount: 2,
+        },
+      ],
+    ]);
+    expect(visibleDiscards(raw, melds, { phase: 'play', seat: 0 })).toEqual([RED]);
+  });
+
   it('claimSource rob 按 effectiveType 匹配癞子碰（wc=1/2）并返回带 index key', () => {
     const source = t(0, 5);
     const wc2: MahjongMeldView = {

@@ -25,7 +25,14 @@ import type { DdzSettlementResult } from './views';
 import type { PdkPlayerView, PdkSettlementResult } from './pdk/types';
 import type { MahjongAction } from './mahjong/actions';
 import type { MahjongMeldView, MahjongPlayerView, MahjongSettlementResult } from './mahjong/types';
-import { isSichuanOrRedDragonTile, isSichuanTile, isTile, type Tile } from './mahjong/tile';
+import {
+  isRedDragon,
+  isSichuanOrRedDragonTile,
+  isSichuanTile,
+  isTile,
+  tileType,
+  type Tile,
+} from './mahjong/tile';
 // 变体的叶子谓词（零 import，不会与 validate.ts 成环）。
 import {
   isHongzhongVariant,
@@ -562,6 +569,17 @@ export function assertMahjongMeldView(
     }
     if (kind !== 'peng' && kind !== 'gang') {
       throw new ProtocolError(`${path}: wildcardCount>0 is only allowed for peng|gang melds`);
+    }
+    const tiles = v.tiles as Tile[];
+    const redCount = tiles.filter((tile) => isRedDragon(tile)).length;
+    const expectedLen = kind === 'peng' ? 3 : 4;
+    if (
+      tiles.length !== expectedLen ||
+      redCount !== wc ||
+      wc >= tiles.length ||
+      !tiles.every((tile) => isRedDragon(tile) || tileType(tile) === et)
+    ) {
+      throw new ProtocolError(`${path}: wildcard meld tiles shape is invalid`);
     }
   }
   if (et === 31 && wc !== undefined && wc !== 0) {

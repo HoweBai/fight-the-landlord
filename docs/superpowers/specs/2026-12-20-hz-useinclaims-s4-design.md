@@ -271,7 +271,6 @@ function claimMeldOptions(s: MahjongSession): MeldWildcardOptions | undefined {
 
 ## 9. 审查记录
 
-### 9.1 设计对抗审查 v1（独立 reviewer，待执行）
 
 ### 9.1 设计对抗审查 v1（独立 reviewer，2026-12-20）
 

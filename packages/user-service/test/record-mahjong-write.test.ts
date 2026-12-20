@@ -588,6 +588,28 @@ describe('S4：record.write 麻将副露 effectiveType/wildcardCount 校验', ()
     expect(JSON.parse(String(seat2.params[8]))).toEqual(melds);
   });
 
+  it('xlch_hz 合法副露接受；显式 melds=[] 放行', async () => {
+    db = new FakeMahjongDb();
+    const melds = [
+      {
+        kind: 'peng',
+        tiles: [{ s: 1, r: 5 }, { s: 4, r: 1 }, { s: 1, r: 5 }],
+        fromSeat: 1,
+        claimedTile: { s: 1, r: 5 },
+        effectiveType: 13,
+        wildcardCount: 1,
+      },
+    ];
+    const ok = await makeController(db).write(withSeat2Melds(reqWithVariant('xlch_hz'), melds));
+    expect(ok).toEqual({ ok: true, data: { written: true } });
+    const seat2 = db.players.find((p) => p.seat === 2)!;
+    expect(JSON.parse(String(seat2.params[8]))).toEqual(melds);
+
+    db = new FakeMahjongDb();
+    const empty = await makeController(db).write(withSeat2Melds(reqWithVariant('xlch_hz'), []));
+    expect(empty).toEqual({ ok: true, data: { written: true } });
+  });
+
   it('hz 非法字段拒绝（BAD_PARAM、message 含 melds、事务未调用）', async () => {
     const cases: Array<[string, unknown]> = [
       ['effectiveType out of range', [{ kind: 'peng', tiles: [{ s: 0, r: 5 }], effectiveType: 32 }]],

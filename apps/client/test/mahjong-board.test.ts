@@ -2426,4 +2426,41 @@ describe('S4 红中癞子副露展示（Board）', () => {
       ]);
     }
   });
+
+  it('rob 窗口同座双同型癞子碰：高亮最新一组（key 与 claimSource 一致）', () => {
+    const meldA: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, tile(1, 5)],
+      fromSeat: 0,
+      claimedTile: tile(1, 5),
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    const meldB: MahjongMeldView = {
+      kind: 'peng',
+      tiles: [RED, RED, tile(1, 5)],
+      fromSeat: 2,
+      claimedTile: tile(1, 5),
+      effectiveType: 13,
+      wildcardCount: 2,
+    };
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd_hz',
+          mahjongRules: DEFAULT_CHENGDU_HZ_RULES,
+          state: 'claim',
+          windowId: 'rob:1',
+          currentPlayer: 1,
+          activeSeats: [0],
+          claimsForMe: [{ claim: 'hu', tile: tile(1, 5) }],
+          melds: [[], [meldA, meldB], [], []],
+        }),
+      }),
+    });
+    const melds = w.find('[data-meld-layer="right"]').findAllComponents(MahjongMeld);
+    expect(melds).toHaveLength(2);
+    expect(melds[0]!.props('highlight')).toBe(false);
+    expect(melds[1]!.props('highlight')).toBe(true);
+  });
 });

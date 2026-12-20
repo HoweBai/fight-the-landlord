@@ -3,8 +3,8 @@
  *
  * 格式：`${seat}:${kind}:${有效牌型 type}`（effectiveType 优先，否则首张牌 tileType；
  * 可选第 4 段 `:${index}` 用于同座同有效牌型副露唯一化）。
- * 同一座位、同一副露种类、同一牌型视为同一条副露 —— 服务端增量追加时 key 稳定，
- * 供 Board（pop 增量）、River（`claimSourceMeldKey`）与 useTableSound 共用。
+ * 可选第 4 段 `:${index}`（副露数组下标）在同座出现两组同有效牌型副露时保持唯一；
+ * 服务端追加副露不改已有序号，供 Board（pop 增量）、River（`claimSourceMeldKey`）与 useTableSound 共用。
  */
 
 import {
@@ -21,12 +21,6 @@ export interface ParsedMeldKey {
   index?: number;
 }
 
-/**
- * 副露 key：`${seat}:${kind}:${首张 type}`。
- *
- * 空 `tiles`（服务端不应出站）时回退为 `-1`，保证 key 仍是三段可解析字符串；
- * 解析端把 `-1` 当作“空 tiles 哨兵”保留，不额外抛错。
- */
 /** 副露有效牌型（与 claimSource 共用）：有效整数 effectiveType（0..33）优先，否则首张牌型；空 tiles -1。 */
 export function meldKeyType(meld: MahjongMeldView): number {
   const et = meld.effectiveType;
@@ -35,6 +29,10 @@ export function meldKeyType(meld: MahjongMeldView): number {
   return first ? tileType(first) : -1;
 }
 
+/**
+ * 副露 key：`${seat}:${kind}:${有效牌型 type}` + 可选 `:${index}`（副露数组下标）。
+ * 空 `tiles` 回退 `-1`（三段可解析哨兵）；3 段格式保持旧兼容，index 仅在调用方传入时追加。
+ */
 export function meldKey(seat: number, meld: MahjongMeldView, index?: number): string {
   const base = `${seat}:${meld.kind}:${meldKeyType(meld)}`;
   return index === undefined ? base : `${base}:${index}`;
@@ -42,10 +40,11 @@ export function meldKey(seat: number, meld: MahjongMeldView, index?: number): st
 
 /**
  * 解析副露 key ⇒ `{ seat, kind, tileType }`；非法格式一律返回 null：
- * - 段数不是 3；
+ * - 段数不是 3 或 4；
  * - seat 不是非负整数；
- * - kind 不是 `peng` / `gang` / `angang`；
- * - tileType 不是整数，或不在协议范围 `0..33`（外加空 tiles 的 `-1` 哨兵）。
+ * - kind 不是 `peng` / `gang` / `angang` / `chi`；
+ * - tileType 不是整数，或不在协议范围 `0..33`（外加空 tiles 的 `-1` 哨兵）；
+ * - 4 段时 index 不是非负整数。
  */
 export function parseMeldKey(key: string): ParsedMeldKey | null {
   if (typeof key !== 'string') return null;

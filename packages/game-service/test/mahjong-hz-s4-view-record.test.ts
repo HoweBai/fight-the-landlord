@@ -249,6 +249,17 @@ describe('S4 视图 play 补杠候选：按有效牌型最新且去重', () => {
       melds: [[{ kind: 'peng', tiles: [t(0, 5), t(0, 5), t(0, 5)], fromSeat: 1 }], [], [], []],
     });
     expect(buildMahjongView(normal, 0).claimsForMe).toContainEqual({ claim: 'gang', tile: t(0, 5) });
+
+    // 3 天然 + 红中：不出现 5m 暗杠候选（癞子不能暗杠）
+    const noAngang = makeSession({
+      rules: useRules(),
+      hands: [H('555m中123m123p789p5p'), [], [], []],
+    });
+    expect(
+      buildMahjongView(noAngang, 0).claimsForMe.some(
+        (o) => o.claim === 'gang' && o.tile?.s === 0 && o.tile?.r === 5,
+      ),
+    ).toBe(false);
   });
 });
 

@@ -87,8 +87,8 @@ describe('assertMahjongMeldView 基础与红中值域', () => {
   it('hz 合法特殊字段与边界：effectiveType 0..31、wildcardCount 0..3、组合约束', () => {
     const valid: MahjongMeldView[] = [
       peng({ effectiveType: 0 }),
-      peng({ effectiveType: 26, wildcardCount: 1 }),
-      peng({ effectiveType: 26, wildcardCount: 3, tiles: [RED, RED, RED] }),
+      peng({ effectiveType: 26, wildcardCount: 1, tiles: [RED, t(2, 9), t(2, 9)] }),
+      { kind: 'gang', tiles: [RED, RED, RED, t(2, 9)], effectiveType: 26, wildcardCount: 3 },
       peng({ effectiveType: 13, wildcardCount: 2, tiles: [RED, RED, t(1, 5)], claimedTile: t(1, 5) }),
       peng({ effectiveType: 27 }),
       peng({ effectiveType: 30, wildcardCount: 0 }),
@@ -131,6 +131,10 @@ describe('assertMahjongMeldView 基础与红中值域', () => {
       ['claimedTile invalid', peng({ claimedTile: { s: 9, r: 1 } as unknown as Tile })],
       ['fromSeat string', peng({ fromSeat: '1' as unknown as number })],
       ['not object', null],
+      ['peng wc3 all-red', { kind: 'peng', tiles: [RED, RED, RED], effectiveType: 13, wildcardCount: 3 }],
+      ['peng wc1 no red in tiles', { kind: 'peng', tiles: [t(0, 5), t(0, 5), t(0, 5)], effectiveType: 4, wildcardCount: 1 }],
+      ['peng wc1 wrong non-red type', { kind: 'peng', tiles: [RED, t(0, 5), t(0, 6)], effectiveType: 4, wildcardCount: 1 }],
+      ['gang wc1 short tiles', { kind: 'gang', tiles: [RED, t(0, 5), t(0, 5)], effectiveType: 4, wildcardCount: 1 }],
     ];
     for (const [name, meld] of invalid) {
       expect(() => assertHzMeld(meld), name).toThrow(ProtocolError);
@@ -170,9 +174,10 @@ describe('协议出站接入：view 与 settlement melds', () => {
       validateOutbound({ type: 'game.state_update', version: 1, payload: hzView }),
     ).not.toThrow();
 
+    const normalMeld = peng({ effectiveType: 4, wildcardCount: 0 });
     const normalView = baseView({
       variant: 'xzdd',
-      melds: [[hzMeld], [], [], []],
+      melds: [[normalMeld], [], [], []],
     });
     expect(() =>
       validateOutbound({ type: 'game.state_update', version: 1, payload: normalView }),
@@ -216,7 +221,7 @@ describe('协议出站接入：view 与 settlement melds', () => {
 
     const badNormal = baseSettlement({
       variant: 'xlch',
-      meldsBySeat: [{ seat: 1, melds: [hzMeld] }],
+      meldsBySeat: [{ seat: 1, melds: [peng({ effectiveType: 4, wildcardCount: 0 })] }],
     });
     expect(() =>
       validateOutbound({ type: 'game.settlement', version: 1, payload: badNormal }),

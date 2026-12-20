@@ -175,7 +175,6 @@ export function makeMeldedGang(hand, tile, fromSeat, options?: MeldWildcardOptio
 
 ## 计划审查记录
 
-### 计划对抗审查 v1（独立 reviewer，2026-12-20，待执行）
 
 ### 计划对抗审查 v1（独立 reviewer，2026-12-20）
 
