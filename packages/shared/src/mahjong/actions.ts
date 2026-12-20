@@ -7,6 +7,7 @@
 import {
   MAHJONG_SUIT_NAMES,
   isHongzhongVariant,
+  isRedDragon,
   isXlchFlow,
   ProtocolError,
   tileType,
@@ -26,7 +27,13 @@ import {
   exchangeHands,
   validateExchangePick,
 } from './exchange';
-import { autoLackSuit, canDiscard, hasLackTiles, removeTile, validateLackSuit } from './lack';
+import {
+  autoLackSuit,
+  canDiscardWithRules,
+  hasLackTiles,
+  removeTile,
+  validateLackSuit,
+} from './lack';
 import { makeAddedGang, makeConcealedGang, makeMeldedGang, makePeng } from './meld';
 import {
   activeSeats,
@@ -543,17 +550,33 @@ export function applyMahjongAction(
     case 'discard': {
       if (s.state !== 'play') throw new ProtocolError('当前不是出牌阶段');
       if (s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
+      const hz = sessionHzRules(s);
+      const drawn = s.lastDraw?.seat === seat ? s.lastDraw.tile : null;
+      const huedXlch = isXlchFlow(variantOf(s)) && isHued(player);
+      const hzRelax =
+        hz !== null && !hz.hongzhong.discardable && drawn !== null && isRedDragon(drawn);
       // 血流已胡者摸一打一：只能打刚摸的牌（D9/§4.3.3）。缺门守卫保留在下方——
       // 已胡者摸到自己的缺门牌时，刚摸的牌正是缺门牌，两条规则一致放行同一张。
-      if (isXlchFlow(variantOf(s)) && isHued(player)) {
-        const drawn = s.lastDraw?.seat === seat ? s.lastDraw.tile : null;
+      // S3：hz 摸红中且 discardable=false 时放宽为任意非红中 / 仅红中兜底（见 canDiscardWithRules）。
+      if (huedXlch && !hzRelax) {
         if (!drawn || drawn.s !== action.tile.s || drawn.r !== action.tile.r) {
           throw new ProtocolError('血流成河已胡后只能打出刚摸的牌');
         }
       }
       const lack = player.lackSuit!;
-      if (!canDiscard(player.hand, lack, action.tile)) {
-        throw new ProtocolError(hasLackTiles(player.hand, lack) ? '必须先打完缺门牌' : '牌不在手牌中');
+      if (
+        !canDiscardWithRules(player.hand, lack, action.tile, {
+          hz,
+          xlchHued: huedXlch,
+          drawnTile: drawn,
+        })
+      ) {
+        if (hasLackTiles(player.hand, lack)) throw new ProtocolError('必须先打完缺门牌');
+        if (!player.hand.some((t) => t.s === action.tile.s && t.r === action.tile.r)) {
+          throw new ProtocolError('牌不在手牌中');
+        }
+        if (hz && isRedDragon(action.tile)) throw new ProtocolError('红中不可打出');
+        throw new ProtocolError('血流成河已胡后只能打出刚摸的牌');
       }
       // 杠上炮判定：本张弃牌来自杠后补牌 ⇒ 记下那一次杠事件，胡牌时生成呼叫转移/退回。
       const gangShootSeq =
@@ -759,21 +782,44 @@ export function autoAction(session: MahjongSession, seat: number): MahjongAction
   if (session.state === 'play') {
     const tile = session.lastDraw?.tile;
     if (tile && checkHu(session, seat, tile, true).ok) return { type: 'selfDrawHu' };
-    // 血流已胡者摸一打一（D20）：只能打刚摸的牌，不得走 sorted[0]（会打出非法牌软锁）。
-    if (isXlchFlow(variantOf(session)) && isHued(player)) {
-      if (tile && session.lastDraw?.seat === seat) {
-        return { type: 'discard', tile };
-      }
-      throw new ProtocolError('血流成河已胡后没有刚摸的牌可打');
-    }
+    const hz = sessionHzRules(session);
     const lack = player.lackSuit!;
     const sorted = [...player.hand].sort((a, b) => {
       const aLack = a.s === lack ? 0 : 1;
       const bLack = b.s === lack ? 0 : 1;
       return aLack - bLack || a.r - b.r || a.s - b.s;
     });
-    const pick = sorted[0]!;
-    return { type: 'discard', tile: pick };
+    // 血流已胡者摸一打一（D20）：只能打刚摸的牌；S3 hz 摸红中 + discardable=false
+    // 放宽为任意非红中 / 仅红中兜底（与 discard 动作共用 canDiscardWithRules）。
+    if (isXlchFlow(variantOf(session)) && isHued(player)) {
+      const drawn = session.lastDraw?.seat === seat ? session.lastDraw.tile : null;
+      if (!drawn) throw new ProtocolError('血流成河已胡后没有刚摸的牌可打');
+      const pick = sorted.find((x) =>
+        canDiscardWithRules(player.hand, lack, x, {
+          hz,
+          xlchHued: true,
+          drawnTile: drawn,
+        }),
+      );
+      if (!pick) {
+        // 与 discard 动作同错：不产出会被 applyMahjongAction 拒绝的弃牌。
+        throw new ProtocolError(
+          hasLackTiles(player.hand, lack)
+            ? '必须先打完缺门牌'
+            : '血流成河已胡后只能打出刚摸的牌',
+        );
+      }
+      return { type: 'discard', tile: pick };
+    }
+    const pick = sorted.find((x) =>
+      canDiscardWithRules(player.hand, lack, x, {
+        hz,
+        xlchHued: false,
+        drawnTile: null,
+      }),
+    );
+    if (pick) return { type: 'discard', tile: pick };
+    throw new ProtocolError('没有合法弃牌');
   }
   throw new ProtocolError(`当前状态 ${session.state} 没有自动动作`);
 }
