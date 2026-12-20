@@ -871,9 +871,21 @@
   - 视图缓存契约 = session 对象 + `version`（返回 tiles/seats 拷贝）；所有变更路径须 bump version（生产 actions 已 bump，
     `loadSession` 新对象自然 miss）；`claimsForMe` 红中补杠在 `!meldable` 时过滤。
   - 输出分解的 `sets`/`effectiveHandTiles` 在同结构将牌构成变体间共享（只读约定，共享 tile 对象冻结）；外部不得原地修改。
-  - 红中两变体种子/探针/默认配置仍 `enabled=false`；S3–S7 完成前禁止开启；`rooms.service.create` 保留配置驱动 hz 开关检查。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；S3–S7 完成前禁止开启（S3 已完成，后续门禁见下条 S3 记录：S4–S7 前禁止开启）；`rooms.service.create` 保留配置驱动 hz 开关检查。
 - **验证**：V2 全量 protocol 460 / shared 713 / game-service 330 / config 515 / room 1198 / conformance 62 /
   admin 877 + 4 探针 / client 2216（app-endpoint 既有环境错误）/ user-service 459（2 auth suite 既有 bcrypt 环境错误）；
   lint 通过；性能与 oracle 数值见 S2 plan 完成记录。
-- **已知边界**：S3 discardable 兜底/discardHuable 窗口/杠上炮；S4 useInClaims；S5 meldable/discardMeldable 完整字牌副露；
+- **已知边界**：S3（已完成，见下条 S3 记录）；S4 useInClaims；S5 meldable/discardMeldable 完整字牌副露；
   S6 exchangeable；S7 客户端/后台完整规则章节/conformance 新 slice。
+
+## 红中麻将 S3 红中/癞子交互实现片（2026-12-20）
+
+- **交付**：`canDiscardWithRules` 弃牌合法性唯一真源（`discardable=false` 兜底/缺门优先/`xlch_hz` 已胡摸红中放宽）；`discard`/`autoAction` 共用谓词与错误、`selfDrawHu`/`autoAction`/`view.claimsForMe` 校验 `lastDraw.seat`；`discardHuable` 红中弃牌响应/过水 `tileType=31`/杠后补红中 `gangShootSeq` 转移与退回/抢红中杠 `asWinningTile` 真值表/`asWinningTile=false` 无死锁/`tingIncludesRedDragon` 四端口与结算组合零和锁定；客户端 `MahjongBoard` drawOnly/红中兜底最小同步；文档、doc-sync 锚点、admin 开闸提示与静态闸推进到 `S4–S7`。
+- **偏差/裁决**：
+  - 服务端弃牌规则集中在 shared `lack.ts` 的 `canDiscardWithRules`（hz 双门控由调用方 `sessionHzRules` 传入）；客户端仅做展示性镜像谓词（`isHongzhongVariant` + `preset==='chengdu_hz'` + `hz`），服务端权威。
+  - 既有行为缺口登记（不属 S3 修复）：`passedHu` 不在摸牌时清空；`addedGang` 开抢杠窗口前不校验手牌确有第 4 张；`ting` 红中候选只按手牌计数（S5 红中字牌副露后复核）；红中一炮多响物理弃牌 L-2。`lastDraw.seat` 校验为 S3 审计补强（与既有状态不变量一致，异常态不产出被拒动作）。
+  - 范围边界：未实现 S4 `useInClaims`/协议字段值域/记录 schema/客户端副露；未实现 S5 `meldable`/`discardMeldable` 完整字牌副露/暗杠/补杠/杠分/番型与按钮（仅沿用 S2 门控与 `meldable=true` 现有 `addedGang` 抢杠基本路径验证）；未实现 S6 `exchangeable`；未实现 S7 完整交互/后台/conformance 新 slice。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；**S4–S7 完成前禁止开启**；`admin/app.js` 帮助文案与 `verify-admin-static.mjs` 仅同步开闸提示，不改后台表单结构/字段。
+- **验证**：protocol 460 / shared 767 / game-service 342 / client 2226（既有 app-endpoint `.mjs` 环境失败区分，2 skipped）/ admin static 878 + config-tabs/mahjong-rules/hz-rules 探针 / shared·game·client lint 通过；`hz-oracle`/`hz-compact-equivalence`/`hz-performance`（阈值未放宽，单独运行连续通过；全量并发下曾出现 base 中位数抖动导致 ratio 偶发超阈值的环境性波动，重跑全量通过）。
+- **代码审查**：独立 reviewer 无 Critical，3 Important（非放宽 `xlch_hz` 边界、`xlch_hz` 响应/结算覆盖、台账/完成记录）+ 5 Minor 已修复/补测（`4f8f536`）。
+- **已知边界/下一片**：S4 `useInClaims` 副露模型 `effectiveType/wildcardCount` 值域校验、天然优先消耗、补杠 effectiveType 匹配、记录 schema、客户端副露展示；随后 S5/S6/S7。

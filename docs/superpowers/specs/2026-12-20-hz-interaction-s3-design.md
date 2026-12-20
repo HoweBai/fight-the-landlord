@@ -303,3 +303,22 @@ export function canDiscardWithRules(
 | 低 | L7 | ting 红中候选只数手牌不看弃牌/副露 | §5.1 锁既有口径；§7.6 注明 S5 复核 |
 | 低 | L8 | 审查记录/台账/流程 | 本节处置已写回 spec v2；后续 plan/台账/提交按要求 |
 
+
+### 9.2 代码审查（独立 reviewer，2026-12-20，`b695588..842f8e5`，修复 `4f8f536`）
+
+结论：无 Critical；3 Important + 5 Minor 均已处置并补测：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 重要 | I1 | 未锁定 `xlch_hz` 非放宽边界（`discardable=false` 且摸非红中） | 补纯函数矩阵、动作/auto/timeout 与客户端 drawOnly 用例：仍仅刚摸牌合法、红中拒、缺门优先 |
+| 重要 | I2 | 红中弃牌响应/结算测试只覆盖 `xzdd_hz` | 补 `xlch_hz` 无窗口/开窗胡（`isOut=false`、冻结手牌不收红中、来源弃牌移除）/pass `passedHu`/杠后补红中 transfer 与 refund/结算零和 |
+| 重要 | I3 | 活跃台账残留 `S3–S7` 且 S3 完成记录未落盘 | 更新 `deviation-ledger.md` S2/S3 条目、plan 完成记录、spec §9.2 |
+| 次要 | M4 | `tingTiles` 外部弃牌/副露不影响用例未真正断言 | 补手牌 1 红中 + 外部 2 红中弃牌/红中副露听红中（shared 与 view） |
+| 次要 | M5 | 错误优先级标题/顺序不一致且缺「无缺门红中不在手牌」 | 修正标题并补动作层断言（`牌不在手牌中`） |
+| 次要 | M6 | `selfDrawHu`/`autoAction`/视图自摸未校验 `lastDraw.seat` | `actions.ts` 与 `view.ts` 加 `lastDraw.seat===seat` 校验，补 14 张胡形错 seat 负例 |
+| 次要 | M7 | 客户端 hz 双门控测试未隔离条件 | 补 `preset!=='chengdu_hz'`+有 `hz`、缺 `hz`、缺 `hongzhong` 三例 |
+| 次要 | M8 | doc-sync `discardHuable` 锚点旧文已存在 | 改为 `不挂 \`gangShootSeq\`` 等旧文不存在锚点 |
+
+### 9.3 完成记录（2026-12-20）
+
+- 实现/测试/文档提交见 S3 plan 完成记录（`a83a681..4f8f536` + 收口文档提交）；验证与已知边界详见 plan 完成记录。

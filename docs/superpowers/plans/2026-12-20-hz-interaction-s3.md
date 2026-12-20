@@ -1,6 +1,6 @@
 # 红中麻将 S3：红中/癞子交互实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 按总设计 v4 §10 S3 交付红中交互：`discardable=false` 弃牌兜底 + `xlch_hz` 已胡摸红中 + `autoAction`/超时/托管/机器人同规则 + 客户端 drawOnly 最小同步；`discardHuable` 红中弃牌窗口/杠上炮/过水/抢杠验证；`asWinningTile`/`tingIncludesRedDragon` 全端口审计补测；结算组合零和；默认门控/视图一致；文档/开闸提示同步。
 
@@ -59,13 +59,13 @@ export function canDiscardWithRules(
 - `discard` 错误判定：`huedXlch && !hzRelax` 先做旧精确检查（`血流成河已胡后只能打出刚摸的牌`）；谓词失败按 `hasLackTiles` → `必须先打完缺门牌`，牌不在手牌 → `牌不在手牌中`，hz 红中被禁 → `红中不可打出`，否则 `血流成河已胡后只能打出刚摸的牌`。
 - `autoAction` 排序保持 `lack?0:1 || a.r-b.r || a.s-b.s`；已胡缺 `lastDraw`/seat 不匹配仍抛 `血流成河已胡后没有刚摸的牌可打`；无合法牌抛 `ProtocolError(hasLackTiles ? '必须先打完缺门牌' : '血流成河已胡后只能打出刚摸的牌')`。
 
-- [ ] Step 1: 写失败测试（`hz-s3-discard.test.ts`）：
+- [x] Step 1: 写失败测试（`hz-s3-discard.test.ts`）：
   - `canDiscardWithRules` 矩阵：普通等价 `canDiscard`；`discardable=true`；`discardable=false`（有非红中禁红中、仅红中/双红中/4 副露仅红中兜底、缺门优先）；`xlchHued`（摸非红中、摸红中 relax 打任意非红中/打红中被拒/仅红中兜底、`discardable=true` 仅刚摸红中、缺 `drawnTile`、手含缺门+摸非缺门无合法牌）。
   - 动作层：错误优先级四条；`discardable=false` 红中拒/非红中过；`discardable=true` 动作层红中可打（正例）；4 副露+摸红中双红中直接 `discard` 红中过（墙长 >4）；`asWinningTile=false` 与高 `minFanToHu` 下 `autoAction`/`timeoutMahjong` 弃红中不抛、`discard` 成功（无自摸胡截断；摸非红中场景用高 `minFanToHu`/非胡手牌）；`xlch_hz` 已胡摸红中 `discardable=false` 打非红中成功/打红中被拒/仅红中兜底/auto 与 timeout 同牌；`discardable=true` 仅刚摸；`lastDraw.seat !== seat` 视为无刚摸（13 张非胡手牌）；已胡+手含缺门+摸非缺门 auto 与 discard 同错；机器人驱动（`timeoutMahjong` 推进 + play 状态 auto 循环 + claim 窗口按候选座位）。
-- [ ] Step 2: 跑红：`npm -C packages/shared test -- src/mahjong/hz-s3-discard.test.ts`（预期缺 `canDiscardWithRules`/失败断言）。
-- [ ] Step 3: 实现 `lack.ts`、`actions.ts`。
-- [ ] Step 4: 跑绿上述 + `npm -C packages/shared test -- src/mahjong/actions.test.ts src/mahjong/tiles.test.ts src/mahjong/tdh src/mahjong/sx` + `npm -C packages/shared run lint`；`npm -C packages/shared run build`。
-- [ ] Step 5: Commit `feat(shared): 红中弃牌兜底与自动决策同规则`。
+- [x] Step 2: 跑红：`npm -C packages/shared test -- src/mahjong/hz-s3-discard.test.ts`（预期缺 `canDiscardWithRules`/失败断言）。
+- [x] Step 3: 实现 `lack.ts`、`actions.ts`。
+- [x] Step 4: 跑绿上述 + `npm -C packages/shared test -- src/mahjong/actions.test.ts src/mahjong/tiles.test.ts src/mahjong/tdh src/mahjong/sx` + `npm -C packages/shared run lint`；`npm -C packages/shared run build`。
+- [x] Step 5: Commit `feat(shared): 红中弃牌兜底与自动决策同规则`。
 
 ### Task 2: `discardHuable` 红中弃牌响应 / 抢红中杠 / 杠上炮 / `asWinningTile` 审计测试
 
@@ -78,16 +78,16 @@ export function canDiscardWithRules(
 - 等红中 13 张手牌：`H('123m456m789m111p5p')`（缺条）；杠后补红中夹具：`5p×4 + H('123m456m789m')` 手牌 + 墙顶红中，`concealedGang 5p` → `lastDraw.fromKong=true`，弃牌者手牌非胡形、墙长 >4。
 - 抢红中杠夹具：`meldable=true`，手三红中碰副露 + 手牌含 1 红中 + 其余合法数牌、`fromSeat=1`。
 
-- [ ] Step 1: 写测试：
+- [x] Step 1: 写测试：
   - 默认 `discardHuable=false && discardMeldable=false`：真实红中弃牌后 `state='play'` 下家摸牌、`pendingClaims=null`、各座 `passedHu=[]`、无 transfer/refund、弃牌者 discards 含红中；杠后补红中弃牌无窗口/无 `gangShootSeq`/仅 gang 事件。
   - `discardHuable=true`：开窗口 `kind='claim'`、候选 `[1]`、`discard` 红中；胡成立（xzdd 赢家 `isOut`/手牌 +红中；`players[1].hu?.tile`/`huInfos` 为红中、事件 payer 0；`hu` score event 无 tile 字段）；真实窗口 `pass` 写 `passedHu=[{tile:31, fan}]` 且 `tileType(RED)===31`；`sameTile`/`sameTileOrHigherFan` 用预置 `passedHu` 新会话 + `checkHu` 断言；`discardMeldable=false` 无碰/杠候选。
   - 杠后补红中 `discardHuable=true`：窗口 `gangShootSeq===gang.seq`；胡生成 transfer（`toEachWinner` 全额 / 双赢家 `split` 均分）或 refund（`gangTransfer='none'`, reason `shootAfterGang`）；胡 items 含 `杠上炮`；`discardHuable=false` 无事件。
   - 最后四张：墙长 ≤4 且下一家不能自摸，红中弃牌 `discardHuable=true` pass 被拒 / `timeoutMahjong` 自动胡；`discardHuable=false` 不开窗口。
   - 抢红中杠：`asWinningTile=true`（`discardHuable=false`）打开 `kind='rob'` 候选 [1]，抢杠胡后无 gang 事件、副露仍 3 张 peng、来源手牌红中 -1；`asWinningTile=false` 无窗口、补杠成立 4 张 gang + gang 事件 + 补牌；普通牌抢杠示例回归。
   - `asWinningTile=false` 审计：自摸/点炮/抢杠红中拒；`lastFourForcedHu` 摸红中不自摸胡；红中听牌候选只数手牌（手 1 红中 + 弃牌 2 红中仍列红中，手 4 红中不列红中）。
-- [ ] Step 2: 跑红/确认行为：`npm -C packages/shared test -- src/mahjong/hz-s3-discard.test.ts`（若既有代码已有行为则确认绿；暴露问题则先红再最小修）。`hzSession` 必须 `variant` hz 变体 + 覆写 `rules`；默认负向用例附 `discardHuable=true` 正向对照。
-- [ ] Step 3: 必要时最小修复并跑绿；`npm -C packages/shared test -- src/mahjong/hz-ting-settle.test.ts src/mahjong/hz-claims-gates.test.ts src/mahjong/actions.test.ts src/mahjong/tdh src/mahjong/sx` + lint。
-- [ ] Step 4: Commit `test(shared): 红中弃牌响应/抢杠/杠上炮与asWinningTile交互覆盖`（如有修复用 `fix(shared): ...` 并在消息说明）。
+- [x] Step 2: 跑红/确认行为：`npm -C packages/shared test -- src/mahjong/hz-s3-discard.test.ts`（若既有代码已有行为则确认绿；暴露问题则先红再最小修）。`hzSession` 必须 `variant` hz 变体 + 覆写 `rules`；默认负向用例附 `discardHuable=true` 正向对照。
+- [x] Step 3: 必要时最小修复并跑绿；`npm -C packages/shared test -- src/mahjong/hz-ting-settle.test.ts src/mahjong/hz-claims-gates.test.ts src/mahjong/actions.test.ts src/mahjong/tdh src/mahjong/sx` + lint。
+- [x] Step 4: Commit `test(shared): 红中弃牌响应/抢杠/杠上炮与asWinningTile交互覆盖`（如有修复用 `fix(shared): ...` 并在消息说明）。
 
 ### Task 3: 结算与查叫/花猪/退税组合测试
 
@@ -102,9 +102,9 @@ export function canDiscardWithRules(
 - 荒庄组合：variant 用 `xlch_hz` + `endReason='wallEmptyWithHu'`（或明确 xzdd `wallEmpty` 语义，避免 `finishMahjong` 默认归因与真实 `checkFinished` 不一致）；花猪忽略红中、查叫（`tingIncludesRedDragon` 双向 + `asWinningTile=false` 只胡红中按未听）、退税（未听/花猪退杠）、`huazhuMode='burn48'`；含红中胡 + 杠 + 花猪 + 查叫 + 退税的组合事件账零和。
 - `passedHu` 过水（`tileType=31`）在结算不产生额外事件（动作层已写）。
 
-- [ ] Step 1: 写测试并运行 `npm -C packages/shared test -- src/mahjong/hz-s3-settle.test.ts`（先确认失败/缺失夹具或通过）。
-- [ ] Step 2: 必要时最小修复，跑绿 + `npm -C packages/shared test -- src/mahjong/settle.test.ts src/mahjong/hz-ting-settle.test.ts src/mahjong/tdh src/mahjong/sx` + lint + `npm -C packages/shared run build`。
-- [ ] Step 3: Commit `test(shared): 红中交互结算与花猪/查叫/退税组合零和`（如有修复用 fix）。
+- [x] Step 1: 写测试并运行 `npm -C packages/shared test -- src/mahjong/hz-s3-settle.test.ts`（先确认失败/缺失夹具或通过）。
+- [x] Step 2: 必要时最小修复，跑绿 + `npm -C packages/shared test -- src/mahjong/settle.test.ts src/mahjong/hz-ting-settle.test.ts src/mahjong/tdh src/mahjong/sx` + lint + `npm -C packages/shared run build`。
+- [x] Step 3: Commit `test(shared): 红中交互结算与花猪/查叫/退税组合零和`（如有修复用 fix）。
 
 ### Task 4: 视图 `claimsForMe` / 抢杠候选 / 听牌端口 / 缓存契约
 
@@ -121,9 +121,9 @@ export function canDiscardWithRules(
 - `asWinningTile=false`：当前玩家摸红中 14 张手牌，默认 `claimsForMe` 含 `hu` 红中，关闭时不含；`tingTiles/tingSeats` 对只胡红中手牌在 `tingIncludesRedDragon=false`/`asWinningTile=false` 双向一致（补齐 `tingTiles===[]`）。
 - 缓存：同一 session 对象 `version += 1` 前后 spy `tingResult` 重算（计次前 `mockClear()`；断言四川/hz 不调用 `isTing` 前也 `mockClear()`）；`applyMahjongAction` 红中兜底弃牌新对象 `version` 增 1 且新视图反映新弃牌/手牌（clone 路径不作为版本键单独证据）。
 
-- [ ] Step 1: 写测试；先 `npm -C packages/shared run build` 确保 dist 最新；运行 `npm -C packages/game-service test -- test/mahjong-hz-s3-view.test.ts`（先红/或确认行为）。
-- [ ] Step 2: 必要时最小修复；跑绿该文件 + `npm -C packages/game-service test -- test/mahjong-hz-view-cache.test.ts test/mahjong-hz-s1.test.ts` + `npm -C packages/shared run build`/game-service lint。
-- [ ] Step 3: Commit `test(game-service): 红中交互视图/抢杠候选/听牌端口与缓存契约`（如有修复用 fix）。
+- [x] Step 1: 写测试；先 `npm -C packages/shared run build` 确保 dist 最新；运行 `npm -C packages/game-service test -- test/mahjong-hz-s3-view.test.ts`（先红/或确认行为）。
+- [x] Step 2: 必要时最小修复；跑绿该文件 + `npm -C packages/game-service test -- test/mahjong-hz-view-cache.test.ts test/mahjong-hz-s1.test.ts` + `npm -C packages/shared run build`/game-service lint。
+- [x] Step 3: Commit `test(game-service): 红中交互视图/抢杠候选/听牌端口与缓存契约`（如有修复用 fix）。
 
 ### Task 5: 客户端 drawOnly / 红中兜底最小同步
 
@@ -152,17 +152,17 @@ function isHzRedBlocked(tile: Tile): boolean // play 阶段 && hz.discardable===
 - `onTileClick`：drawOnly 拒绝 → 缺门守卫 → `phase==='play' && isHzRedBlocked(entry.tile)` 拦截（`lackBlockedHint=false; lastClickIndex=-1; return;`）→ 之后的 `emit('select')`/换三张/双击分支。
 - `onDiscard`：既有 drawOnly 校验后加 `if (phase.value === 'play' && isHzRedBlocked(tile)) return;`。
 
-- [ ] Step 1: 写失败测试：
+- [x] Step 1: 写失败测试：
   - `xlch_hz` 已胡摸红中 + `discardable=false` 手含非红中：红中单击无 `select`、双击无 `discard`；非红中可选中并出牌 emit 非红中；无 `draw-muted`；`--last-draw` 在红中上；选中清理/再点正常。
   - 同规则手仅红中（如 2 红中/4 副露单红中）：红中可选中并出牌。
   - `discardable=true` 保持 drawOnly（仅摸到的红中可点、非红中被拦、有 `draw-muted`）。
   - 普通 play `discardable=false`：含非红中红中点击/双击被拦、非红中可点/双击出牌；手仅红中可点；缺门优先场景原提示/拦截；旧视图 `mahjongRules` 缺少 `hz` 不抛错；换三张 exchange 阶段红中仍可被选择（不被 play 拦截影响）；
   - 选中后规则切换：先以 `discardable=true` 选中红中（同手牌），`setProps` 切到 `discardable=false`（手牌类型不变、selected 保留），再点出牌按钮不应 emit（验证 `onDiscard` 共用守卫）；`isHzRedBlocked` 对 `entry` 做防御判断。
   - 测试用 `DEFAULT_CHENGDU_HZ_RULES` 完整规则 + patch `hongzhong.discardable`；`discardable=true` 夹具必须 `variant='xlch_hz'`/`preset='chengdu_hz'` 避免空断言。
-- [ ] Step 2: 跑红：`npm -C apps/client test -- test/mahjong-board.test.ts`（预期新用例失败）。
-- [ ] Step 3: 实现 `MahjongBoard.vue` 最小改动。
-- [ ] Step 4: 跑绿 `npm -C apps/client test -- test/mahjong-board.test.ts` + `npm -C apps/client run lint`（vue-tsc）。
-- [ ] Step 5: Commit `feat(client): 红中弃牌兜底与血流摸红中 drawOnly 最小同步`。
+- [x] Step 2: 跑红：`npm -C apps/client test -- test/mahjong-board.test.ts`（预期新用例失败）。
+- [x] Step 3: 实现 `MahjongBoard.vue` 最小改动。
+- [x] Step 4: 跑绿 `npm -C apps/client test -- test/mahjong-board.test.ts` + `npm -C apps/client run lint`（vue-tsc）。
+- [x] Step 5: Commit `feat(client): 红中弃牌兜底与血流摸红中 drawOnly 最小同步`。
 
 ### Task 6: 文档/开闸提示同步 + 代码审查 + 全量验证 + 完成记录/推送部署
 
@@ -174,20 +174,20 @@ function isHzRedBlocked(tile: Tile): boolean // play 阶段 && hz.discardable===
 - Modify: `docs/superpowers/plans/deviation-ledger.md`、本 plan 完成记录
 - Test: `npm -C packages/shared test -- src/mahjong/doc-sync.test.ts`、`node scripts/verify-admin-static.mjs`
 
-- [ ] Step 1: 更新文档/doc-sync 先红（旧锚点 `S3–S7` 断言失败），运行 `npm -C packages/shared test -- src/mahjong/doc-sync.test.ts`。
-- [ ] Step 2: 实现文档/锚点/admin 文案/静态闸断言；跑绿 doc-sync、`node scripts/verify-admin-static.mjs`；检查无残留 §8 `S3–S7`。
-- [ ] Step 3: Commit `docs(hz): S3 红中交互文档与开闸提示同步`（或与验证提交分步）。
-- [ ] Step 4: 派独立 subagent 对本片 diff（基线 `b695588..HEAD`）做代码审查（对照 spec/plan、Critical/Important 必须修+补测、记录审查结论到 spec §9.2/plan）。
-- [ ] Step 5: 修复 Critical/Important（如有）并补测，跑受影响测试。
-- [ ] Step 6: 全量验证：
+- [x] Step 1: 更新文档/doc-sync 先红（旧锚点 `S3–S7` 断言失败），运行 `npm -C packages/shared test -- src/mahjong/doc-sync.test.ts`。
+- [x] Step 2: 实现文档/锚点/admin 文案/静态闸断言；跑绿 doc-sync、`node scripts/verify-admin-static.mjs`；检查无残留 §8 `S3–S7`。
+- [x] Step 3: Commit `docs(hz): S3 红中交互文档与开闸提示同步`（或与验证提交分步）。
+- [x] Step 4: 派独立 subagent 对本片 diff（基线 `b695588..HEAD`）做代码审查（对照 spec/plan、Critical/Important 必须修+补测、记录审查结论到 spec §9.2/plan）。
+- [x] Step 5: 修复 Critical/Important（如有）并补测，跑受影响测试。
+- [x] Step 6: 全量验证：
   - `npm -C packages/protocol run build && npm -C packages/protocol test`（若 dist 过期；protocol 未改也跑）
   - `npm -C packages/shared run build && npm -C packages/shared test && npm -C packages/shared run lint`
   - `npm -C packages/game-service test && npm -C packages/game-service run lint`
   - `npm -C apps/client test && npm -C apps/client run lint`（app-endpoint.test.ts 既有环境失败区分记录）
   - `node scripts/verify-admin-static.mjs`、`npm run verify:admin-mahjong-rules`、`npm run verify:admin-hz-rules`（必跑；依赖 protocol build 已先执行）
   - 记录测试数/性能/oracle 结果；确认 `hz-performance` 阈值未放宽。
-- [ ] Step 7: 更新 spec/plan 完成记录、deviation-ledger（提交 SHA、审查结论、验证证据、已知边界与 S4 建议）；Commit `docs(hz): S3 交互实现完成记录与台账同步`。
-- [ ] Step 8: 推送 dev（代理失败用 `git -c http.proxy= -c https.proxy= push origin dev`）；部署测试服 `bash scripts/deploy/deploy-dev.sh`（gh 不在 PATH 时按 handoff §5 临时 token 方式，不打印 token、不改配置）；工作区核查：仅既有 `AGENTS.md` 保留未提交修改（全程显式路径 `git add`，不暂存/不覆盖 `AGENTS.md`）。
+- [x] Step 7: 更新 spec/plan 完成记录、deviation-ledger（提交 SHA、审查结论、验证证据、已知边界与 S4 建议）；Commit `docs(hz): S3 交互实现完成记录与台账同步`。
+- [x] Step 8: 推送 dev（代理失败用 `git -c http.proxy= -c https.proxy= push origin dev`）；部署测试服 `bash scripts/deploy/deploy-dev.sh`（gh 不在 PATH 时按 handoff §5 临时 token 方式，不打印 token、不改配置）；工作区核查：仅既有 `AGENTS.md` 保留未提交修改（全程显式路径 `git add`，不暂存/不覆盖 `AGENTS.md`）。
 
 ## 计划审查记录
 
@@ -207,3 +207,28 @@ function isHzRedBlocked(tile: Tile): boolean // play 阶段 && hz.discardable===
 | 低 | L5 | Task 6 文档 line 206 仍把 `discardable` 兜底列为未完成；工作区干净与 AGENTS.md 矛盾；admin 探针脚本确实存在 | Task 6 写明移出已完成项、仅 AGENTS.md 保留既有修改且显式路径 add、必跑 `verify:admin-mahjong-rules`/`verify:admin-hz-rules` |
 | 低 | L6 | view partial mock 计次被取期望值污染；`isTing` 断言前需清 spy | Task 4 明确沿用 `vi.fn(actual.*)` 且每次计次前 `mockClear()` |
 
+
+## 代码审查记录
+
+### 代码审查（独立 reviewer，2026-12-20，`b695588..842f8e5` 后修复提交 `4f8f536`）
+
+- 结论：无 Critical；3 项 Important 与 5 项 Minor，均已修复/补测（`4f8f536`）：
+  - I1 未锁定 `xlch_hz` 非放宽边界（`discardable=false` 且摸非红中）⇒ 补纯函数/动作/auto/timeout/客户端 drawOnly 用例；
+  - I2 红中弃牌响应/结算测试只覆盖 `xzdd_hz` ⇒ 补 `xlch_hz` 默认无窗口、开窗胡（`isOut=false`/冻结手牌不收红中/来源弃牌移除）、pass 写 `passedHu`、杠后补红中 transfer/refund 及结算零和；
+  - I3 活跃台账 `S3–S7` 残留与 S3 完成记录缺失 ⇒ 更新台账/本计划/spec §9.2；
+  - M4 手牌 1 红中 + 外部弃牌/红中副露听红中锁定；M5 错误优先级标题/无缺门红中不在手牌补测；M6 `selfDrawHu`/`autoAction`/`view.claimsForMe` 增加 `lastDraw.seat===seat` 校验与错 seat 负例；M7 客户端 `preset`/`hz`/`hongzhong` 双门控隔离用例；M8 doc-sync 移除旧文已有 `discardHuable` 锚点改为 `不挂 \`gangShootSeq\``。
+
+## 完成记录（2026-12-20）
+
+- 提交：`a83a681`（spec/plan + 对抗审查处置）→ `6439091`（Task1 `canDiscardWithRules` + `discard`/`autoAction`）→
+  `363c245`（Task2 红中弃牌响应/抢杠/杠上炮/asWinningTile 测试）→ `5c19439`（Task3 结算/花猪/查叫/退税组合）→
+  `0d2c6b0`（Task4 game-service 视图/缓存）→ `af108e5`（Task5 客户端 drawOnly/红中兜底最小同步）→
+  `842f8e5`（Task6 文档/doc-sync/admin 开闸文案与静态闸）→ `4f8f536`（代码审查修复）；本完成记录随收口文档提交。
+- 实现范围：`lack.ts` 新增 `canDiscardWithRules` 唯一真源；`actions.ts` `discard`/`autoAction` 共用并统一错误与 `lastDraw.seat` 校验；`view.claimsForMe` 自摸 `lastDraw.seat` 校验；`MahjongBoard.vue` hz 双门控最小同步（drawOnly relax、红中兜底拦截、`--last-draw` 保留、play 阶段门控）；文档与 admin 开闸提示改为 `S4–S7`。
+- 验证证据（本机，2026-12-20）：
+  - protocol build + test：460 passed；shared build + test：767 passed（`hz-performance.test.ts` 固定夹具/阈值未改，单独运行连续通过；全量并发下曾出现 base13 中位数抖动导致 ratio 偶发 >10× 的环境性波动，重跑全量通过）；
+  - shared lint、game-service test 342 passed + lint、client test 2226 passed + 2 skipped（既有 `test/app-endpoint.test.ts` `.mjs` SyntaxError 环境性失败，非本次回归）+ client lint（vue-tsc）通过；
+  - admin `verify-admin-static.mjs` 878 checks + `admin-config-tabs-probe` / `admin-mahjong-rules-form-probe` / `admin-hz-rules-form-probe` 全过；
+  - `hz-oracle.test.ts` / `hz-compact-equivalence.test.ts` 保持全绿（阈值与夹具未改）。
+- 暗上线状态：红中两变体种子/探针/默认配置保持 `enabled=false`，**S4–S7 完成前禁止开启**；未改协议/配置/记录 schema/exchange。
+- 已知边界：S4 `useInClaims` 副露构造/天然优先消耗/`effectiveType` 匹配/协议值域/记录 schema/客户端副露展示；S5 `meldable`/`discardMeldable` 完整红中字牌副露/暗杠/补杠/杠分/番型及按钮；S6 `exchangeable`；S7 客户端完整交互/后台/探针/完整红中章节/conformance 新 slice。既有缺口登记：`passedHu` 不在摸牌清空；`addedGang` 开抢杠窗口前不校验手牌第 4 张；`ting` 红中候选只数手牌（S5 复核）；红中一炮多响物理弃牌 L-2。
