@@ -61,9 +61,12 @@ function sessionHzRules(s: MahjongSession): HzRulesConfig | null {
 
 function claimMeldOptions(s: MahjongSession): MeldWildcardOptions | undefined {
   const hz = sessionHzRules(s);
-  if (!hz || !hz.wildcard.useInClaims) return undefined;
+  if (!hz) return undefined;
   const wildcard = wildcardTileOf(s.rules);
-  return wildcard ? { wildcard } : undefined;
+  if (!wildcard) return undefined;
+  const redDragonMeld = hz.hongzhong.discardMeldable && hz.hongzhong.meldable;
+  if (!hz.wildcard.useInClaims && !redDragonMeld) return undefined;
+  return { wildcard, useInClaims: hz.wildcard.useInClaims, redDragonMeld };
 }
 
 function cloneSession(s: MahjongSession): MahjongSession {
@@ -642,7 +645,13 @@ export function applyMahjongAction(
       if (hz && isWildcardTile(action.tile, s.rules) && !hz.hongzhong.meldable) {
         throw new ProtocolError('红中不能暗杠');
       }
-      const made = makeConcealedGang(player.hand, action.tile);
+      const wordDragon =
+        hz !== null && hz.hongzhong.meldable && isWildcardTile(action.tile, s.rules);
+      const made = makeConcealedGang(
+        player.hand,
+        action.tile,
+        wordDragon ? { wordDragon: true } : undefined,
+      );
       player.hand = made.hand;
       player.melds.push(made.meld);
       addGangEvent(s, seat, 'concealed', action.tile);

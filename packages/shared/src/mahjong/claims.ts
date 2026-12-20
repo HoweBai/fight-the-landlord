@@ -156,7 +156,11 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
   if (huedInXlch(session, player)) return false;
   if (tile.s === player.lackSuit) return false;
   const hz = sessionHzRules(session);
-  if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
+  if (
+    hz &&
+    isWildcardTile(tile, session.rules) &&
+    !(hz.hongzhong.discardMeldable && hz.hongzhong.meldable)
+  ) {
     return false;
   }
   if (canWildcardClaim(session, player, tile, 2)) return true;
@@ -170,7 +174,11 @@ export function canGangFromDiscard(session: MahjongSession, seat: number, tile: 
   if (!player || player.isOut) return false;
   if (huedInXlch(session, player)) return false;
   const hz = sessionHzRules(session);
-  if (hz && isWildcardTile(tile, session.rules) && !hz.hongzhong.discardMeldable) {
+  if (
+    hz &&
+    isWildcardTile(tile, session.rules) &&
+    !(hz.hongzhong.discardMeldable && hz.hongzhong.meldable)
+  ) {
     return false;
   }
   if (canWildcardClaim(session, player, tile, 3)) return true;

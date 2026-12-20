@@ -14,13 +14,18 @@ function take(hand: readonly Tile[], tile: Tile, n: number): { removed: Tile[]; 
 }
 
 export interface MeldWildcardOptions {
-  /** 癞子牌（红中）；仅在 hz 变体 + useInClaims 时由调用方传入。 */
+  /** 癞子牌（红中）；仅在 hz 变体时由调用方传入。 */
   wildcard: Tile;
+  /** 是否允许非红中目标用红中补足（缺省 true 兼容 S4 直接调用；动作层传 hz.wildcard.useInClaims）。 */
+  useInClaims?: boolean;
+  /** hz + discardMeldable && meldable：响应红中时产出红中字牌副露（effectiveType=31,wildcardCount=0）。 */
+  redDragonMeld?: boolean;
 }
 
 function wildcardApplicable(tile: Tile, options?: MeldWildcardOptions): boolean {
   return (
     options !== undefined &&
+    options.useInClaims !== false &&
     tile.s <= 2 &&
     !(tile.s === options.wildcard.s && tile.r === options.wildcard.r)
   );
@@ -39,6 +44,23 @@ function buildClaimMeld(
   need: number,
   options?: MeldWildcardOptions,
 ): { meld: MahjongMeldView; hand: Tile[] } {
+  const isWildTarget =
+    options !== undefined &&
+    tile.s === options.wildcard.s &&
+    tile.r === options.wildcard.r;
+  if (isWildTarget && options?.redDragonMeld) {
+    const { removed, rest } = take(hand, tile, need);
+    return {
+      meld: {
+        kind,
+        tiles: [...removed, tile],
+        fromSeat,
+        effectiveType: 31,
+        wildcardCount: 0,
+      },
+      hand: rest,
+    };
+  }
   if (!wildcardApplicable(tile, options)) {
     const { removed, rest } = take(hand, tile, need);
     return { meld: { kind, tiles: [...removed, tile], fromSeat }, hand: rest };
@@ -101,9 +123,18 @@ export function makeMeldedGang(
 export function makeConcealedGang(
   hand: readonly Tile[],
   tile: Tile,
+  options?: { wordDragon?: boolean },
 ): { meld: MahjongMeldView; hand: Tile[] } {
+  if (options?.wordDragon && tileType(tile) !== 31) {
+    throw new ProtocolError('红中字牌暗杠只能使用红中');
+  }
   const { removed, rest } = take(hand, tile, 4);
-  return { meld: { kind: 'angang', tiles: removed }, hand: rest };
+  return {
+    meld: options?.wordDragon
+      ? { kind: 'angang', tiles: removed, effectiveType: 31, wildcardCount: 0 }
+      : { kind: 'angang', tiles: removed },
+    hand: rest,
+  };
 }
 
 export function makeAddedGang(
@@ -155,6 +186,12 @@ export function makeAddedGang(
     }
     if (tileType(tile) !== tileType(first)) {
       throw new ProtocolError('补杠的牌型必须与碰一致');
+    }
+    if (
+      et === 31 &&
+      (meld.tiles.length !== 3 || meld.claimedTile !== undefined)
+    ) {
+      throw new ProtocolError('补杠的碰副露形状非法');
     }
   }
   const { removed, rest } = take(hand, tile, 1);
