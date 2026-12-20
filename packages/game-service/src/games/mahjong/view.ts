@@ -1,6 +1,7 @@
 /** 麻将视图投影（只给自己的手牌；牌墙/他人手牌/RNG 永不出站）。 */
 import {
   countTiles,
+  isHongzhongVariant,
   isXlchFlow,
   sortTiles,
   sxRulesOf,
@@ -17,9 +18,9 @@ import {
   canGangFromDiscard,
   canPeng,
   checkHu,
+  effectiveMeldType,
   hzRulesOf,
   huHistoryOf,
-  isWildcardTile,
   isForcedHu,
   isHued,
   isTing,
@@ -276,17 +277,18 @@ function claimsForMe(session: MahjongSession, seat: number): MahjongClaimOption[
         }
       }
     }
-    const hzRules = hzRulesOf(session.rules);
-    for (const meld of player.melds) {
+    const hzRules =
+      isHongzhongVariant(variantOf(session)) ? hzRulesOf(session.rules) : null;
+    const seenGangTypes = new Set<number>();
+    for (let i = player.melds.length - 1; i >= 0; i -= 1) {
+      const meld = player.melds[i]!;
       if (meld.kind !== 'peng') continue;
-      const tile = meld.tiles[0]!;
-      if (
-        hzRules &&
-        isWildcardTile(tile, session.rules) &&
-        !hzRules.hongzhong.meldable
-      ) {
-        continue;
-      }
+      const et = effectiveMeldType(meld);
+      if (!((et >= 0 && et <= 26) || (et === 31 && hzRules !== null))) continue;
+      if (et === 31 && !hzRules!.hongzhong.meldable) continue;
+      if (seenGangTypes.has(et)) continue;
+      seenGangTypes.add(et);
+      const tile = tileFromType(et);
       if (player.hand.some((t) => t.s === tile.s && t.r === tile.r)) {
         out.push({ claim: 'gang', tile });
       }
@@ -363,7 +365,13 @@ export function buildMahjongView(session: MahjongSession, seat: number): Mahjong
     dealerSeat: session.dealerSeat,
     wallCount: session.wall.length,
     lackSuits: session.players.map((p) => p.lackSuit),
-    melds: session.players.map((p) => p.melds.map((m) => ({ ...m, tiles: [...m.tiles] }))),
+    melds: session.players.map((p) =>
+      p.melds.map((m) => ({
+        ...m,
+        tiles: [...m.tiles],
+        ...(m.claimedTile ? { claimedTile: { ...m.claimedTile } } : {}),
+      })),
+    ),
     discards: session.players.map((p) => [...p.discards]),
     isOut: session.players.map((p) => p.isOut),
     huInfos,
