@@ -434,3 +434,20 @@ export function decompositionTieKey(d: Decomposition): string;
 | 低 | L3 | 副露异常值防御未写清 | spec §4.2 明确有效整数判断/越界忽略/异常不抛错，并补异常副露测试 |
 | 低 | L4 | `standardDecompositions`/`canHuShape` 覆盖不足 | plan Task 1 测试显式断言 standardDecompositions 新字段与 canHuShape options 正反 |
 | 低 | L5 | 文档/探针收口跨 Task 空隙 | Task 5 V1 即跑 verify:admin* 探针；Task 7 V2 复跑并清理文档 148/159/202/219/229 全部硬闸表述 |
+
+### 9.3 代码审查（独立 reviewer，2026-12-20，`e800cf6..3ffd522`）
+
+结论：无 Critical；3 项 Important 与 7 项 Minor 已处置/登记：
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 重要 | I1 | 紧凑路径与公共路径逻辑重复、等价性测试覆盖缺口（天/地胡、自摸模式、可选番、fanCap 金钩钓 tie、additive 七对、多将牌构成） | 统一 `scoreNamed`/`scoreAdditive` 复用 `fastNamedScore`/`fastAdditiveScore`；`pickNamedBase` 作为唯一主番选择公式（compact 仅读 fan）；`hz-compact-equivalence.test.ts` 扩至 31 用例覆盖上述分支与多将牌构成；离散特征循环由等价测试锁定 |
+| 重要 | I2 | 性能基准余量偏小（hz13 ~7.3×） | 枚举改原位回溯 + 数值 allowed mask + Set 直接去重 + 位掩码找首牌；多次实测 hz13 ratio 6.9–8.5×（阈值 10×）、全项 ≤50ms；数值记录于 plan/台账 |
+| 重要 | I3 | 视图缓存失效契约仅依赖 version+对象身份 | `view.ts` 增加缓存契约注释；测试补真实 `applyMahjongAction` bump version 后重算；明确所有 session 变更必须 bump、`loadSession` 新对象自然 miss；game-service 全量回归通过 |
+| 次要 | M1 | `claimsForMe` 伪造红中碰未按 `meldable` 过滤补杠按钮 | view 对红中 peng 且 `!meldable` 过滤 + 伪造用例 |
+| 次要 | M2 | `naturalKongs` 未校验 gang 恰 4 张及 effectiveType 一致 | features 上下文补防御 + 畸形副露用例 |
+| 次要 | M3 | 输出 `sets`/`effectiveHandTiles` 同结构共享可变数组 | 文档化只读契约（共享 tile 对象冻结；不原地修改） |
+| 次要 | M4 | 测试名声称非 hz 双门控但未构造 | 改名聚焦实际断言 |
+| 次要 | M5 | `referenceTing` 镜像候选门控 | 保持作紧凑等价参考；门控独立由 `hz-ting-settle` 锁定 |
+| 次要 | M6 | oracle 未断言输出排序 | oracle 新增独立规范 key 升序断言 |
+| 次要 | M7 | 新增性能导出/第 5 参数超出 spec 接口 | 注明内部性能路径、不对外稳定；文档同步 |

@@ -855,3 +855,25 @@
 - **协议导出 `HZ_RULE_DEPENDENCIES` 作为依赖真源**：`parseHzRules` 语义/错误文案不变，32 组合真值表 + 首错顺序测试锁定；
   门禁 `admin-hz-rules-form.gate.test.ts` 锁定 `HZ_RULES_FORM` 字段/默认值/枚举/依赖与协议一致。
 - **范围**：不改协议引擎/后端/客户端；仅 admin 表单、静态闸、探针、文档与协议依赖导出。
+
+## 红中麻将 S2 引擎实现片（2026-12-20）
+
+- **交付**：癞子分解器（必填 options + null 快路径）、`wildcard.ts` 唯一 helpers、`features`/`scoring` 按 §4.2.3 特征化、
+  `ting` 统一计算与红中候选门控、`checkHu` 红中总闸、默认红中弃牌/暗杠门控、结算口径测试、视图听牌缓存、
+  独立暴力 oracle、固定夹具性能基准；S1 运行期与读侧硬闸在 V1 全量验证 + 主代码审查后移除（`10c49e1`）。
+- **偏差/裁决**：
+  - hz 性能路径使用内部紧凑结构 `collectHuCompact` + 等价快速 fan/最佳分解选择（`scoreCompactHuFan`/`scoreBestHandCompact`），
+    不改变公共 `huDecompositions` 完整契约与代表分解；等价性由 `hz-compact-equivalence.test.ts` 31 例锁定；
+    `scoreNamed`/`scoreAdditive` 统一复用 fast 评分公式，`namedBase` 选主番公式收敛到 `pickNamedBase`。
+  - 性能基准夹具：同用 hz 默认规则且无红中作基线；base13 为九莲（含红中候选 10 waits），base14 在 spike 后由单分解
+    `11112345678999m` 改为多分解代表 `11223344556677m`；hz13 ratio 实测 6.9–8.5×、单次远低于 50ms。
+  - 协议仅新增 `MahjongMeldView` 可选 `effectiveType/wildcardCount` 类型；值域校验/构造/客户端归 S4/S5。
+  - 视图缓存契约 = session 对象 + `version`（返回 tiles/seats 拷贝）；所有变更路径须 bump version（生产 actions 已 bump，
+    `loadSession` 新对象自然 miss）；`claimsForMe` 红中补杠在 `!meldable` 时过滤。
+  - 输出分解的 `sets`/`effectiveHandTiles` 在同结构将牌构成变体间共享（只读约定，共享 tile 对象冻结）；外部不得原地修改。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；S3–S7 完成前禁止开启；`rooms.service.create` 保留配置驱动 hz 开关检查。
+- **验证**：V2 全量 protocol 460 / shared 713 / game-service 330 / config 515 / room 1198 / conformance 62 /
+  admin 873 + 4 探针 / client 2216（app-endpoint 既有环境错误）/ user-service 459（2 auth suite 既有 bcrypt 环境错误）；
+  lint 通过；性能与 oracle 数值见 S2 plan 完成记录。
+- **已知边界**：S3 discardable 兜底/discardHuable 窗口/杠上炮；S4 useInClaims；S5 meldable/discardMeldable 完整字牌副露；
+  S6 exchangeable；S7 客户端/后台完整规则章节/conformance 新 slice。

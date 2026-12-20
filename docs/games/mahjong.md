@@ -145,7 +145,7 @@
 麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **170** 个，其中麻将域 67 键 = 域总闸
 `game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，S1 暗上线种子 `enabled=false`，且 S1 读侧/运行期硬闸禁止开启）。
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算），S3–S7 完成前禁止开启）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 | 键 | 默认 | 说明 |
@@ -156,7 +156,7 @@
 
 | 键 | xzdd 默认 | xlch 默认 | xzdd_hz 默认 | xlch_hz 默认 | tdh 默认 | sx 默认 | 说明 |
 |---|---|---|---|---|---|---|---|
-| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | `false` | `false` | `false` | 变体开关（xzdd 缺键默认开、其余变体缺键默认关；红中变体 S1 读侧/运行期硬闸恒关；存在非法值 ⇒ false） |
+| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | `false` | `false` | `false` | 变体开关（xzdd 缺键默认开、其余变体缺键默认关；红中两变体默认暗上线，按自身键读取；存在非法值 ⇒ false） |
 | `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 免费场 |
 | `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场 |
 | `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 好友房 |
@@ -199,7 +199,11 @@
 
 **红中变体 `hz` 规则对象（`preset='chengdu_hz'`）**：`hz` 分四组（红中相关 / 癞子相关 / 番型相关 / 其余规则），
 默认值、严格校验与交互语义见 `docs/superpowers/specs/2026-12-19-chengdu-hongzhong-exchange-design.md` §4；
-S1 仅接入变体骨架/配置解析/112 张牌堆接口，红中癞子胡牌与全部配置分支在后续切片实现。
+S2 已实现红中癞子分解（`huDecompositions` 必填 options，普通局 `null` 快路径逐字不变）、番型特征与计分
+（`effectivePatterns` / `sevenPairsWithWildcard` / `wildcardRoot` / `wildcardLongQiDui` / `goldenWaitMode`；
+默认无根、无龙七对、金钩钓 `natural`）、听牌/提示/查叫/花猪/退税（`tingIncludesRedDragon` 四端口同源）、
+默认红中弃牌碰杠与红中暗杠/补杠门控；112 张牌堆（发牌后 60 牌墙）。红中两变体仍默认 `enabled=false`，
+S3–S7（`discardable` 兜底、`useInClaims`、`meldable`、`exchangeable`、客户端/后台/conformance）完成前禁止开启。
 
 **后台编辑**：配置中心 → 玩法 → 麻将（组头 = 域总闸）→「血战到底」/「血流成河」/「红中血战到底」/「红中血流成河」/「广东推倒胡」/「山西麻将」子节点；
 每个变体三个页签（玩法规则 / 场次开关 / 金币场经济），规则表单写各自的
@@ -216,7 +220,7 @@ S1 仅接入变体骨架/配置解析/112 张牌堆接口，红中癞子胡牌�
   `rulesVersion`、`hz` 与未知字段；缺字段/坏形状按默认展示并在保存时补齐；未知字段默认原样保留，
   并提供「移除这些未知字段并保存」显式清理按钮；「按预设重置全部规则」固定按 `chengdu_hz` 预设重置（无预设下拉）。
   番表项清空同四川 D9（已有键清空写 0、缺键省略；空输入不报错）；`huazhuMode='burn48'` 在金币场还需对应变体
-  `game.mahjong.<v>.sbrGoldEnabled=开`。当前 S1 阶段红中/癞子引擎行为随后续切片生效。
+  `game.mahjong.<v>.sbrGoldEnabled=开`。S2 引擎口径见上；S3–S7 前禁止开启红中变体开关。
 
 `chajiaoAllSameState`：代码当前两档（`none` / `pay`）**无可观测差异**，与 §6 第 2 条的描述
 不一致；该差异另立片对账，本表按当前实际行为标注。
@@ -226,7 +230,7 @@ S1 仅接入变体骨架/配置解析/112 张牌堆接口，红中癞子胡牌�
 
 **变体开关执法**：总闸关 ⇒ 新匹配/建房/入座 12012、存量票暂停保留、在途局按已快照规则打完；
 变体关 ⇒ 新入口 12012、存量票 30s 后 12007、开局最后防线 fatal 取消 + `system_warning(10007)`
-（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体 S1 阶段读侧/运行期硬闸恒关闭）。关一个变体不影响另一个变体。
+（指标 reason `xzdd_off` / `xlch_off` / `xzdd_hz_off` / `xlch_hz_off` / `tdh_off` / `sx_off`；红中两变体默认暗上线 `enabled=false`，S3–S7 完成前禁止开启）。关一个变体不影响另一个变体。
 
 **非麻将**：斗地主 / 跑得快的配置键与读取路径不变（不读麻将变体键）。
 
