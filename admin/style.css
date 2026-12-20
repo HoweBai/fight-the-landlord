@@ -848,6 +848,24 @@ input[type="datetime-local"]:focus {
 .mj-overview-rule { margin: 0 0 6px; }
 .mj-overview-table { margin-bottom: 14px; }
 .mj-readonly-state { font-size: 12px; color: var(--dim); }
+/* 麻将变体页只读大厅可见性状态/引导（2026-12-20）。 */
+.mj-variant-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.mj-variant-status[data-status="visible"] { border-color: var(--ok); color: var(--ok); }
+.mj-variant-status[data-status="variant-off"],
+.mj-variant-status[data-status="rooms-off"],
+.mj-variant-status[data-status="levels-empty"],
+.mj-variant-status[data-status="master-off"] { color: var(--warn); }
 
 .row-main { min-width: 0; }
 .row-title { font-size: 14px; font-weight: 600; }

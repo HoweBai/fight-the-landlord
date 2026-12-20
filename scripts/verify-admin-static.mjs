@@ -1260,6 +1260,36 @@ for (const needle of [
 ]) {
   ok(buildGameHeaderBlock.includes(needle), `buildGameHeader 含 ${JSON.stringify(needle)}`);
 }
+const mjVariantOfDomainBlock = functionBody(app, 'function mahjongVariantOfDomain');
+ok(mjVariantOfDomainBlock !== '', '找到 mahjongVariantOfDomain 函数体');
+const mjVariantStatusBlock = functionBody(app, 'function buildMahjongVariantStatus');
+ok(mjVariantStatusBlock !== '', '找到 buildMahjongVariantStatus 函数体');
+for (const needle of [
+  'master-off',
+  'variant-off',
+  'rooms-off',
+  'levels-empty',
+  'visible',
+  '麻将总闸已关闭，本变体当前不生效',
+  '本变体开关已关闭，大厅不会显示',
+  '变体已开，但场次全关，大厅不会显示',
+  '档位表为空，大厅不会显示',
+  '当前已开放到大厅',
+  'mj-goto-overview',
+  'mj-goto-rooms',
+  "applyCfgTabUI('rooms')",
+  'masterLoaded',
+  'settings-host',
+]) {
+  ok(
+    mjVariantStatusBlock.includes(needle),
+    `buildMahjongVariantStatus 含 ${JSON.stringify(needle)}`,
+  );
+}
+ok(
+  renderCfgDomainBlock.includes('buildMahjongVariantStatus('),
+  'renderCfgDomain 渲染麻将变体只读状态',
+);
 
 
 /* ── 11. 2026-10-22 玩家管理页 ────────────────────────────────────── */

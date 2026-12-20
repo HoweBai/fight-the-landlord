@@ -3519,6 +3519,10 @@ function renderCfgDomain(host, domain) {
     host.append(buildGameHeader(domain, key));
     rendered += 1;
   }
+  if (mahjongVariantOfDomain(domain)) {
+    const status = buildMahjongVariantStatus(domain);
+    if (status) host.append(status);
+  }
   const tabs = domain.tabs ?? [];
   if (tabs.length > 1) {
     const active = resolveCfgTab(domain, tabs);
@@ -3636,6 +3640,70 @@ function renderMahjongOverview(host, domain) {
   table.append(thead, tbody);
   host.append(table);
   return rendered;
+}
+
+/** 麻将变体域 → 变体短名（非麻将组/总览域返回 null）。 */
+function mahjongVariantOfDomain(domain) {
+  if (!domain || domain.group !== MAHJONG_GROUP_NAME || domain.overview) return null;
+  return domain.id.startsWith('mahjong-') ? domain.id.slice('mahjong-'.length) : null;
+}
+
+/**
+ * 麻将变体页只读状态/引导（2026-12-20）：不新增可编辑总闸开关。
+ * 优先级：master-off > variant-off > rooms-off > levels-empty > visible；
+ * 按钮按可达性门控（总闸键未下发不出总览按钮；rooms 页签无已下发键不出场次按钮）。
+ */
+function buildMahjongVariantStatus(domain) {
+  const variant = mahjongVariantOfDomain(domain);
+  if (!variant) return null;
+  const s = mahjongVariantState(currentConfig, variant, GAME_SWITCH_DEFAULTS);
+  let status;
+  let text;
+  let action = null;
+  if (!s.masterOn) {
+    status = 'master-off';
+    text = '麻将总闸已关闭，本变体当前不生效';
+    if (s.masterLoaded) {
+      action = {
+        label: '去麻将总览',
+        cls: 'btn mini mj-goto-overview',
+        run: () => openCfgDomain(MAHJONG_OVERVIEW_DOMAIN_ID),
+      };
+    }
+  } else if (!s.variantOn) {
+    status = 'variant-off';
+    text = '本变体开关已关闭，大厅不会显示';
+  } else if (!s.anyRoomOn) {
+    status = 'rooms-off';
+    text = '变体已开，但场次全关，大厅不会显示';
+    const roomsTab = (domain.tabs ?? []).find((t) => t.id === 'rooms');
+    if (roomsTab && roomsTab.keys.some((k) => k in currentConfig)) {
+      action = {
+        label: '去「场次开关」',
+        cls: 'btn mini mj-goto-rooms',
+        run: () => {
+          applyCfgTabUI('rooms');
+          $('settings-host').scrollTop = 0;
+        },
+      };
+    }
+  } else if (!s.levelsNonEmpty) {
+    status = 'levels-empty';
+    text = '档位表为空，大厅不会显示';
+  } else {
+    status = 'visible';
+    text = '当前已开放到大厅';
+  }
+  const box = el('div', 'mj-variant-status');
+  box.dataset.status = status;
+  box.dataset.variant = variant;
+  box.append(el('span', 'mj-variant-status-text', text));
+  if (action) {
+    const actionBtn = btn(action.label, action.cls);
+    actionBtn.addEventListener('click', action.run);
+    box.append(actionBtn);
+  }
+  return box;
 }
 
 /** 当前页签解析：tabId 必须与 tabDomainId 配对（ddz/pdk 有同名页签）。 */

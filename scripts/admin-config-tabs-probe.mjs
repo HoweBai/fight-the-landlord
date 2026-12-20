@@ -148,6 +148,9 @@ const panel = (id) => q(window, `#settings-rows .cfg-tab-panel[data-tab="${id}"]
 const keyCard = (key) => q(window, `#settings-rows [data-key="${key}"]`);
 const keyCards = (key) => qa(window, `#settings-rows [data-key="${key}"]`);
 const cardTitle = (card) => card?.querySelector('.row-title')?.textContent ?? '';
+const mjStatus = () => q(window, '#settings-rows .mj-variant-status');
+const mjStatusText = () =>
+  mjStatus()?.querySelector('.mj-variant-status-text')?.textContent ?? '';
 const visiblePanels = () => qa(window, '#settings-rows .cfg-tab-panel').filter((p) => !p.hidden);
 const onlyVisible = (id) => {
   const v = visiblePanels();
@@ -328,6 +331,10 @@ ok(
 ok(tabs().length === 3, `广东推倒胡 3 个页签（实测 ${tabs().length}）`);
 ok(keyCard('game.mahjong.tdh.enabled') !== null, 'tdh 变体开关键卡存在');
 ok(keyCard('game.mahjong.enabled') === null, 'tdh 变体页无总闸卡');
+ok(
+  mjStatus()?.dataset.status === 'visible' && mjStatusText() === '当前已开放到大厅',
+  'tdh 变体页只读状态=当前已开放到大厅',
+);
 ok(clickIf(window, 'nav-cfg-mahjong-overview-btn'), '返回麻将总览');
 await sleep(40);
 ok(tabs().length === 0 && keyCards('game.mahjong.enabled').length === 1, '返回总览仍唯一总闸卡');
@@ -368,14 +375,39 @@ await sleep(40);
 ok(tabs().length === 3, `红中血流 3 个页签（实测 ${tabs().length}）`);
 ok(keyCard('game.mahjong.enabled') === null, '红中血流页无总闸卡');
 ok(keyCard('game.mahjong.xlch_hz.enabled') !== null, '红中血流变体开关键卡存在');
-// 遍历六变体：每页均无总闸卡；最后停在 xlch_hz（供下方搜索清空回归）。
+// 遍历六变体：每页均无总闸卡且只读状态正确；最后停在 xlch_hz（供下方搜索清空回归）。
+const MJ_STATUS_EXPECT = {
+  xzdd: ['levels-empty', '档位表为空，大厅不会显示'],
+  xlch: ['variant-off', '本变体开关已关闭，大厅不会显示'],
+  xzdd_hz: ['rooms-off', '变体已开，但场次全关，大厅不会显示'],
+  tdh: ['visible', '当前已开放到大厅'],
+  sx: ['variant-off', '本变体开关已关闭，大厅不会显示'],
+  xlch_hz: ['levels-empty', '档位表为空，大厅不会显示'],
+};
 for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'tdh', 'sx', 'xlch_hz']) {
   ok(clickIf(window, `nav-cfg-mahjong-${v}-btn`), `点击 ${v} 变体叶`);
   await sleep(40);
   ok(keyCard('game.mahjong.enabled') === null, `${v} 变体页无总闸卡`);
   ok(keyCard(`game.mahjong.${v}.enabled`) !== null, `${v} 变体开关键卡存在`);
   ok(tabs().length === 3, `${v} 3 页签（实测 ${tabs().length}）`);
+  const [expStatus, expText] = MJ_STATUS_EXPECT[v];
+  ok(
+    mjStatus()?.dataset.status === expStatus && mjStatusText() === expText,
+    `${v} 变体页只读状态=${expStatus}（实测 ${mjStatus()?.dataset.status} / ${mjStatusText()}）`,
+  );
+  ok(mjStatus()?.querySelector('input, select') == null, `${v} 变体页状态条只读无输入控件`);
 }
+// xzdd_hz「场次全关」引导到「场次开关」页签。
+ok(clickIf(window, 'nav-cfg-mahjong-xzdd_hz-btn'), '点击红中血战检查场次引导');
+await sleep(40);
+ok(
+  clickEl(window, mjStatus()?.querySelector('.mj-goto-rooms')),
+  '点击去「场次开关」按钮',
+);
+await sleep(40);
+ok(activeTabText() === '场次开关' && panel('rooms')?.hidden === false, '引导切到场次开关页签');
+ok(clickIf(window, 'nav-cfg-mahjong-xlch_hz-btn'), '回到红中血流变体叶');
+await sleep(40);
 // 左树组标题行显示组头总闸状态（组头键不占叶）。
 ok($(window, 'nav-group-mahjong')?.hidden === false, '组标题行可见');
 ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '组标题行显示总闸状态');
@@ -492,6 +524,20 @@ ok(
     ),
   '关闭总闸后总览 6 行均标注总闸未开',
 );
+// 总闸关时变体页只读状态 + 去总览按钮；再回总览重新开启。
+ok(clickIf(window, 'nav-cfg-mahjong-xzdd-btn'), '总闸关时点击血战变体叶');
+await sleep(40);
+ok(mjStatus()?.dataset.status === 'master-off', '总闸关时变体页状态=master-off');
+ok(
+  mjStatusText() === '麻将总闸已关闭，本变体当前不生效',
+  '总闸关时变体页提示本变体当前不生效',
+);
+ok(clickEl(window, mjStatus()?.querySelector('.mj-goto-overview')), '点击去麻将总览按钮');
+await sleep(40);
+ok(
+  $(window, 'nav-cfg-mahjong-overview-btn')?.classList.contains('active') && tabs().length === 0,
+  '去麻将总览按钮返回总览页',
+);
 mjMasterInput = masterInput();
 ok(mjMasterInput != null && mjMasterInput.checked === false, '重新查询重渲染后的总闸 checkbox');
 mjMasterInput.checked = true;
@@ -515,6 +561,35 @@ ok(
   q(window, '#settings-rows h3.settings-section')?.textContent === '广告位',
   '单页签域保留分区标题（广告位）',
 );
+
+// 无总闸键快照：总览叶隐藏，变体页 master-off 不出「去麻将总览」死按钮。
+const noMasterSnapshot = { ...SNAPSHOT };
+delete noMasterSnapshot['game.mahjong.enabled'];
+const noMaster = makeDom(noMasterSnapshot);
+const w2 = noMaster.window;
+ok(await waitFor(() => q(w2, '#settings-rows [data-key]')), '无总闸快照：首屏渲染落定');
+ok($(w2, 'nav-cfg-mahjong-overview-btn')?.hidden === true, '无总闸快照：总览叶隐藏');
+ok(
+  await waitFor(() => $(w2, 'nav-cfg-mahjong-xzdd-btn')?.hidden === false),
+  '无总闸快照：血战叶可见',
+);
+clickIf(w2, 'nav-cfg-mahjong-xzdd-btn');
+ok(
+  await waitFor(() => q(w2, '#settings-rows .mj-variant-status') !== null),
+  '无总闸快照：血战页渲染状态条',
+);
+const noMasterStatus = q(w2, '#settings-rows .mj-variant-status');
+ok(noMasterStatus?.dataset.status === 'master-off', '无总闸快照：血战页状态=master-off');
+ok(
+  noMasterStatus?.querySelector('.mj-variant-status-text')?.textContent ===
+    '麻将总闸已关闭，本变体当前不生效',
+  '无总闸快照：master-off 文案',
+);
+ok(
+  noMasterStatus?.querySelector('.mj-goto-overview') == null,
+  '无总闸快照：不出「去麻将总览」死按钮',
+);
+ok(noMaster.errors.length === 0, `无总闸快照：零异常（实测 ${noMaster.errors.length}）`);
 
 ok(errors.length === 0, `零运行时异常（实测 ${errors.length}）`);
 ok(unhandled.length === 0, `零未处理 rejection（实测 ${unhandled.length}）`);
