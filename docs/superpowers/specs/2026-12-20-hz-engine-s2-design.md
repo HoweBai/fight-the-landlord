@@ -451,3 +451,13 @@ export function decompositionTieKey(d: Decomposition): string;
 | 次要 | M5 | `referenceTing` 镜像候选门控 | 保持作紧凑等价参考；门控独立由 `hz-ting-settle` 锁定 |
 | 次要 | M6 | oracle 未断言输出排序 | oracle 新增独立规范 key 升序断言 |
 | 次要 | M7 | 新增性能导出/第 5 参数超出 spec 接口 | 注明内部性能路径、不对外稳定；文档同步 |
+
+### 9.4 收口复审（独立 reviewer，2026-12-20，`3ffd522..d3a3598`）
+
+| 级别 | 编号 | 发现 | 处置 |
+|---|---|---|---|
+| 重要 | I1 | `admin/app.js` 红中帮助文案仍写「S1 阶段运行期硬闸恒关闭/即使写 true 也不会真正开放」，与硬闸移除后事实相反，可能误导运营在 S3–S7 前开启 | 文案改为「默认暗下线；S3–S7 完成前禁止开启」并说明 S2 已完成引擎；`verify-admin-static.mjs` 增加禁止残留 `S1 硬闸`/`S1 阶段`/`硬闸恒关闭` 与含 S3–S7 提示断言 |
+| 次要 | M1 | game-service hz 真实建局用例未串 view/record | 真实 112/60 会话补 `buildMahjongView`/`buildMahjongRecord` 断言 |
+| 次要 | M2 | plan 完成记录以「本条提交」指代 Task7 | 改为实际 SHA `d3a3598` |
+| 次要 | M3 | `rooms.service.create` 用 `mahjongVariantEnabled` 而非 `mahjongVariantPlayable`（行为同为 12012） | 登记；总闸关时后续 `gameEnabled` 仍 12012，不阻断 |
+| 次要 | M4 | S1 历史计划保留 S1 硬闸表述 | 作为历史记录保留并加 S2 已移除交叉说明 |

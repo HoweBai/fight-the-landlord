@@ -1466,6 +1466,12 @@ ok(
   '山西麻将规则标题为结构化键标题',
 );
 
+/* 红中变体硬闸移除后的运营文案（2026-12-20 S2 收口）：不得再宣称硬闸恒关/写 true 不开放。 */
+ok(!app.includes('S1 硬闸'), 'admin 文案不再残留 S1 硬闸表述');
+ok(!app.includes('S1 阶段'), 'admin 文案不再残留 S1 阶段表述');
+ok(!app.includes('硬闸恒关闭'), 'admin 文案不再宣称硬闸恒关闭');
+ok(app.includes('S3–S7 完成前禁止开启'), 'admin 红中文案提示 S3–S7 完成前禁止开启');
+
 /* ── 汇总 ────────────────────────────────────────────────────── */
 if (failures.length) {
   console.error(`admin static verify: ${failures.length} FAILED / ${checks} checks`);

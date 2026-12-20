@@ -873,7 +873,7 @@
   - 输出分解的 `sets`/`effectiveHandTiles` 在同结构将牌构成变体间共享（只读约定，共享 tile 对象冻结）；外部不得原地修改。
   - 红中两变体种子/探针/默认配置仍 `enabled=false`；S3–S7 完成前禁止开启；`rooms.service.create` 保留配置驱动 hz 开关检查。
 - **验证**：V2 全量 protocol 460 / shared 713 / game-service 330 / config 515 / room 1198 / conformance 62 /
-  admin 873 + 4 探针 / client 2216（app-endpoint 既有环境错误）/ user-service 459（2 auth suite 既有 bcrypt 环境错误）；
+  admin 877 + 4 探针 / client 2216（app-endpoint 既有环境错误）/ user-service 459（2 auth suite 既有 bcrypt 环境错误）；
   lint 通过；性能与 oracle 数值见 S2 plan 完成记录。
 - **已知边界**：S3 discardable 兜底/discardHuable 窗口/杠上炮；S4 useInClaims；S5 meldable/discardMeldable 完整字牌副露；
   S6 exchangeable；S7 客户端/后台完整规则章节/conformance 新 slice。

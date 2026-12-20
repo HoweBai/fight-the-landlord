@@ -1,5 +1,7 @@
 # 红中麻将玩法 S1：变体接入与规则配置契约 实现计划
 
+> 注（2026-12-20）：S1 读侧/运行期硬闸已由 S2 收口提交 `10c49e1` 移除；本文件保留为历史计划记录。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 全平台识别 `xzdd_hz` / `xlch_hz` 两个红中麻将变体及 `chengdu_hz` + `hz` 规则配置（S1 硬闸：默认关闭且强制不可开启），为 S2 癞子引擎提供契约与骨架。

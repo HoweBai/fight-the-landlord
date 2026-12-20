@@ -46,6 +46,13 @@ describe('红中玩法 S1 骨架与运行期建局', () => {
       });
       expect(session.variant).toBe(variant);
       expect(session.wall.length).toBe(60);
+      expect(session.players.map((p) => p.hand.length)).toEqual([13, 13, 13, 13]);
+      const view = buildMahjongView(session, 0);
+      expect(view.variant).toBe(variant);
+      expect(view.wallCount).toBe(60);
+      const record = buildMahjongRecord(session) as MahjongRecordEnvelope;
+      expect(record.variant).toBe(variant);
+      expect(record.seats[0]!.hand).toHaveLength(34);
       expect(() =>
         runtime.create({
           roomCode: `H2-${variant}`,
