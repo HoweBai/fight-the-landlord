@@ -13,8 +13,8 @@ import {
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
-import { huDecompositions } from './hu';
-import { huWildcardOptionsOf } from './wildcard';
+import { decompositionTieKey, huDecompositions, type Decomposition } from './hu';
+import { hzRulesOf, huWildcardOptionsOf } from './wildcard';
 import { deriveFeatures, type HandFeatures, type HuContext } from './features';
 
 export interface ScoreItem {
@@ -84,18 +84,18 @@ function namedBase(features: HandFeatures, rules: MahjongRulesConfig): ScoreItem
   if (features.sevenPairs) add('qiDui', tableValue(t, 'qiDui'));
   if (features.fullFlush && features.allPungs) add('qingDui', tableValue(t, 'qingDui'));
   if (features.allPungs && features.all258) add('jiangDui', tableValue(t, 'jiangDui'));
-  if (features.sevenPairs && features.rootCount >= 1) add('longQiDui', tableValue(t, 'longQiDui'));
+  if (features.sevenPairs && features.dragonCount >= 1) add('longQiDui', tableValue(t, 'longQiDui'));
   if (features.fullFlush && features.sevenPairs) add('qingQiDui', tableValue(t, 'qingQiDui'));
   if (features.fullFlush && features.terminals) add('qingYaoJiu', tableValue(t, 'qingYaoJiu'));
-  if (features.fullFlush && features.sevenPairs && features.rootCount >= 1) {
+  if (features.fullFlush && features.sevenPairs && features.dragonCount >= 1) {
     add('qingLongQiDui', tableValue(t, 'qingLongQiDui'));
   }
 
   const opt = rules.optionalFans;
-  if (opt.shuangLong > 0 && features.sevenPairs && features.rootCount >= 2) {
+  if (opt.shuangLong > 0 && features.sevenPairs && features.dragonCount >= 2) {
     add('shuangLong', opt.shuangLong);
   }
-  if (opt.sanLong > 0 && features.sevenPairs && features.rootCount >= 3) {
+  if (opt.sanLong > 0 && features.sevenPairs && features.dragonCount >= 3) {
     add('sanLong', opt.sanLong);
   }
   if (opt.shiBaLuoHan > 0 && features.allPungs && features.kongCount >= 4) {
@@ -240,43 +240,71 @@ export function scoreFeatures(features: HandFeatures, rules: MahjongRulesConfig)
     : scoreNamed(features, rules);
 }
 
-/** 多分解取最优；并列按 items 字典序稳定裁决。 */
-export function scoreBestHand(input: {
+export interface ScoreInput {
   hand: readonly Tile[];
   melds: readonly MahjongMeldView[];
-  lackSuit: MahjongSuit;
+  lackSuit?: MahjongSuit;
   winningTile: Tile;
   context: HuContext;
   rules: MahjongRulesConfig;
-}): ScoreResult {
+}
+
+function isBetterScore(
+  score: ScoreResult,
+  decomp: Decomposition,
+  best: ScoreResult,
+  bestDecomp: Decomposition,
+  hzActive: boolean,
+): boolean {
+  if (score.fan !== best.fan) return score.fan > best.fan;
+  if (score.multiplier !== best.multiplier) return score.multiplier > best.multiplier;
+  const itemsA = score.items.join('|');
+  const itemsB = best.items.join('|');
+  if (itemsA !== itemsB) return itemsA < itemsB;
+  if (hzActive) return decompositionTieKey(decomp) < decompositionTieKey(bestDecomp);
+  return false;
+}
+
+/** 复用已算分解计分；hf 存在时并列追加完整规范分解键决胜（输入顺序无关）。 */
+export function scoreDecomps(
+  decomps: readonly Decomposition[],
+  input: ScoreInput,
+): ScoreResult {
+  if (decomps.length === 0) throw new ProtocolError('手牌不是合法胡牌型');
+  const hz = hzRulesOf(input.rules);
+  let best: ScoreResult | undefined;
+  let bestDecomp: Decomposition | undefined;
+  for (const decomp of decomps) {
+    const features = deriveFeatures(
+      input.hand,
+      input.melds,
+      decomp,
+      input.winningTile,
+      input.context,
+      input.rules.rootIncludesKong,
+      hz,
+    );
+    const score = scoreFeatures(features, input.rules);
+    if (
+      best === undefined ||
+      isBetterScore(score, decomp, best, bestDecomp!, hz !== null)
+    ) {
+      best = score;
+      bestDecomp = decomp;
+    }
+  }
+  return best!;
+}
+
+/** 多分解取最优；并列按 items 字典序（hz 再按完整规范分解键）稳定裁决。 */
+export function scoreBestHand(
+  input: ScoreInput & { lackSuit: MahjongSuit },
+): ScoreResult {
   const decomps = huDecompositions(
     input.hand,
     input.melds,
     input.lackSuit,
     huWildcardOptionsOf(input.rules),
   );
-  if (decomps.length === 0) throw new ProtocolError('手牌不是合法胡牌型');
-  let best: ScoreResult | undefined;
-  for (const d of decomps) {
-    const features = deriveFeatures(
-      input.hand,
-      input.melds,
-      d,
-      input.winningTile,
-      input.context,
-      input.rules.rootIncludesKong,
-    );
-    const score = scoreFeatures(features, input.rules);
-    if (
-      best === undefined ||
-      score.fan > best.fan ||
-      (score.fan === best.fan && score.multiplier > best.multiplier) ||
-      (score.fan === best.fan &&
-        score.multiplier === best.multiplier &&
-        score.items.join('|') < best.items.join('|'))
-    ) {
-      best = score;
-    }
-  }
-  return best!;
+  return scoreDecomps(decomps, input);
 }
