@@ -21,6 +21,7 @@ const base = {
   exchangeReady: false,
   recommendedSuit: null as 0 | 1 | 2 | null,
   exchangeResult: null as MahjongExchangeResult | null,
+  exchangeAllowRedDragon: false,
   submittedCount: 0,
   waitingCount: 0,
   u: 1,
@@ -95,6 +96,24 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(w.find('.mj-tray__caption').text()).toBe('抢杠胡 · 来自 甲 的杠牌');
     expect(w.findAll('.mj-tray__btn')).toHaveLength(1);
     expect(w.findAll('.mj-tray__btn')[0]!.text()).toBe('胡');
+  });
+
+  it('exchange 副标题按 exchangeAllowRedDragon 切换（默认/true）', () => {
+    const off = mountTray({
+      mode: 'exchange',
+      exchangeAllowRedDragon: false,
+      selectedTiles: [t(0, 1), t(0, 2)],
+      selectedCount: 2,
+    });
+    expect(off.text()).toContain('选 3 张同花色的牌');
+    expect(off.text()).not.toContain('红中可补花色');
+    const on = mountTray({
+      mode: 'exchange',
+      exchangeAllowRedDragon: true,
+      selectedTiles: [t(0, 1), t(0, 2)],
+      selectedCount: 2,
+    });
+    expect(on.text()).toContain('选 3 张同花色牌（红中可补花色）');
   });
 
   it('exchange 选择：3 槽预览、已选 x/3、确认按钮仅 3 同花可点、busy 禁用', async () => {

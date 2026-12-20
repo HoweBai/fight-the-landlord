@@ -27,6 +27,8 @@ const props = withDefaults(
     selectedTiles?: Tile[];
     selectedCount?: number;
     exchangeReady?: boolean;
+    /** S6：hz exchangeable=true 时 exchange 副标题提示红中可补花色。 */
+    exchangeAllowRedDragon?: boolean;
     recommendedSuit?: MahjongSuit | null;
     exchangeResult?: MahjongExchangeResult | null;
     submittedCount?: number;
@@ -41,6 +43,7 @@ const props = withDefaults(
     selectedTiles: () => [],
     selectedCount: 0,
     exchangeReady: false,
+    exchangeAllowRedDragon: false,
     recommendedSuit: null,
     exchangeResult: null,
     submittedCount: 0,
@@ -152,7 +155,9 @@ function scaled(n: number): number {
       <view class="mj-tray__exchange-row">
         <view class="mj-tray__exchange-left">
           <text class="mj-tray__title">换三张</text>
-          <text class="mj-tray__subtitle">选 3 张同花色的牌</text>
+          <text class="mj-tray__subtitle">{{
+            exchangeAllowRedDragon ? '选 3 张同花色牌（红中可补花色）' : '选 3 张同花色的牌'
+          }}</text>
         </view>
         <view class="mj-tray__slots">
           <view v-for="i in slotIndexes" :key="`slot-${i}`" class="mj-tray__slot">

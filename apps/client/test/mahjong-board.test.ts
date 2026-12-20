@@ -2076,13 +2076,13 @@ describe('MahjongBoard：山西麻将报听展示（sx）', () => {
 describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
   const RED_TILE: Tile = { s: 4, r: 1 };
 
-  function hzDiscardRules(discardable: boolean): MahjongRulesConfig {
+  function hzDiscardRules(discardable: boolean, exchangeable = false): MahjongRulesConfig {
     const base = DEFAULT_CHENGDU_HZ_RULES;
     const hz = base.hz!;
     return {
       ...base,
       hz: {
-        hongzhong: { ...hz.hongzhong, discardable },
+        hongzhong: { ...hz.hongzhong, discardable, exchangeable },
         wildcard: { ...hz.wildcard },
         fan: { ...hz.fan },
         other: { ...hz.other },
@@ -2257,7 +2257,7 @@ describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
     expect(hubOf(w).props('statusText')).toBe('先打完万');
   });
 
-  it('换三张阶段不被红中兜底拦截（门控仅 play）', async () => {
+  it('换三张阶段不被红中兜底拦截（门控仅 play；exchangeable=true 允许红中）', async () => {
     const v = view({
       variant: 'xzdd_hz',
       state: 'exchange',
@@ -2265,7 +2265,7 @@ describe('红中弃牌兜底与 drawOnly 最小同步（S3）', () => {
       activeSeats: [0],
       hand: [tile(0, 5), tile(0, 6), { ...RED_TILE }],
       cardCounts: [3, 13, 13, 13],
-      mahjongRules: hzDiscardRules(false),
+      mahjongRules: hzDiscardRules(false, true),
     });
     const w = mount(MahjongBoard, { props: props({ view: v }) });
     await labelOf(w, '中').trigger('click');
@@ -2545,5 +2545,222 @@ describe('S5 红中字牌副露按钮与展示', () => {
       { type: 'claim', claim: 'peng' },
       'claim:1',
     ]);
+  });
+});
+
+describe('S6 exchangeable 换三张红中选牌', () => {
+  const RED: Tile = { s: 4, r: 1 };
+
+  function hzExchangeRules(exchangeable: boolean, discardable = true): MahjongRulesConfig {
+    const base = DEFAULT_CHENGDU_HZ_RULES;
+    const hz = base.hz!;
+    return {
+      ...base,
+      hz: {
+        hongzhong: { ...hz.hongzhong, discardable, exchangeable },
+        wildcard: { ...hz.wildcard },
+        fan: { ...hz.fan },
+        other: { ...hz.other },
+      },
+    };
+  }
+
+  function exchangeView(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
+    const hand = over.hand ?? [
+      tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5), tile(0, 6), tile(0, 7),
+      tile(1, 1), tile(1, 2), tile(1, 3), tile(2, 1), tile(2, 2), tile(2, 3),
+    ];
+    return view({
+      variant: 'xzdd_hz',
+      state: 'exchange',
+      windowId: 'exchange',
+      activeSeats: [0],
+      hand,
+      cardCounts: [hand.length, 13, 13, 13],
+      ...over,
+    });
+  }
+
+  function byLabel(w: Wrapper, label: string, index = 0) {
+    const found = handAll(w).filter((x) => x.attributes('aria-label') === label);
+    expect(found.length, `缺手牌 ${label}#${index}`).toBeGreaterThan(index);
+    return found[index]!;
+  }
+
+  it('exchangeable=true：3 红可选中并确认 emit exchange；状态/副标题/道具同步', async () => {
+    const hand = [
+      tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5), tile(0, 6), tile(0, 7),
+      tile(1, 1), tile(1, 2), tile(1, 3),
+      { ...RED }, { ...RED }, { ...RED },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: exchangeView({ hand, mahjongRules: hzExchangeRules(true) }),
+      }),
+    });
+    expect(hubOf(w).props('statusText')).toBe('选3张（红中可补花）');
+    expect(w.findComponent(MahjongDecisionTray).props('exchangeAllowRedDragon')).toBe(true);
+    const reds = handAll(w).filter((x) => x.attributes('aria-label') === '中');
+    expect(reds).toHaveLength(3);
+    for (const red of reds) await red.trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(3);
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'exchange', tiles: [RED, RED, RED] },
+      'exchange',
+    ]);
+  });
+
+  it('exchangeable=true：红中 + 同花色数牌可确认 emit', async () => {
+    const hand = [
+      tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4),
+      tile(1, 1), tile(1, 2), tile(1, 3), tile(1, 4),
+      tile(2, 1), tile(2, 2), tile(2, 3),
+      { ...RED }, { ...RED },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({ view: exchangeView({ hand, mahjongRules: hzExchangeRules(true) }) }),
+    });
+    await byLabel(w, '万1').trigger('click');
+    await byLabel(w, '万2').trigger('click');
+    await byLabel(w, '中').trigger('click');
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'exchange', tiles: [tile(0, 1), tile(0, 2), RED] },
+      'exchange',
+    ]);
+  });
+
+  it('exchangeable=true：混合不同花色数牌已选 3/3 但不可确认', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: exchangeView({ mahjongRules: hzExchangeRules(true) }) }),
+    });
+    await byLabel(w, '万1').trigger('click');
+    await byLabel(w, '筒1').trigger('click');
+    await byLabel(w, '条1').trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(3);
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeDefined();
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
+  });
+
+  it('exchangeable 选中后规则切到 false：确认按钮失效', async () => {
+    const hand = [
+      tile(0, 1), tile(0, 2), tile(0, 3),
+      tile(1, 1), tile(1, 2), tile(1, 3), tile(1, 4), tile(1, 5), tile(1, 6), tile(1, 7),
+      tile(2, 1), tile(2, 2), { ...RED },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: exchangeView({ hand, mahjongRules: hzExchangeRules(true), version: 1 }),
+      }),
+    });
+    await byLabel(w, '万1').trigger('click');
+    await byLabel(w, '万2').trigger('click');
+    await byLabel(w, '中').trigger('click');
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    await w.setProps({
+      view: exchangeView({ hand, mahjongRules: hzExchangeRules(false), version: 2 }),
+    });
+    await nextTick();
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeDefined();
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')).toBeUndefined();
+  });
+
+  it('exchangeable=false：红中不可选中不 emit select；同花数牌仍可确认', async () => {
+    const hand = [
+      tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4),
+      tile(1, 1), tile(1, 2), tile(1, 3), tile(1, 4), tile(1, 5), tile(1, 6), tile(1, 7), tile(1, 8),
+      { ...RED },
+    ];
+    const w = mount(MahjongBoard, {
+      props: props({ view: exchangeView({ hand, mahjongRules: hzExchangeRules(false) }) }),
+    });
+    expect(hubOf(w).props('statusText')).toBe('选同花3张');
+    expect(w.findComponent(MahjongDecisionTray).props('exchangeAllowRedDragon')).toBe(false);
+    await byLabel(w, '中').trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(0);
+    await byLabel(w, '万1').trigger('click');
+    await byLabel(w, '万2').trigger('click');
+    await byLabel(w, '万3').trigger('click');
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    await w.find('.mj-tray__confirm').trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'exchange', tiles: [tile(0, 1), tile(0, 2), tile(0, 3)] },
+      'exchange',
+    ]);
+  });
+
+  it('exchangeable=false + discardable=false：红中不可选、红中+2同花不可确认', async () => {
+    const hand = [tile(0, 1), tile(0, 2), tile(0, 3), { ...RED }];
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: exchangeView({ hand, mahjongRules: hzExchangeRules(false, false) }),
+      }),
+    });
+    await byLabel(w, '万1').trigger('click');
+    await byLabel(w, '万2').trigger('click');
+    await byLabel(w, '中').trigger('click');
+    expect(w.findAll('.mj-tile--selected')).toHaveLength(2);
+    expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeDefined();
+  });
+
+  it('缺少 hz/hongzhong 或 preset 非 chengdu_hz 的旧视图：按同花行为，不抛错', async () => {
+    const hand = [tile(0, 1), tile(0, 2), tile(0, 3), { ...RED }];
+    const noHz = { ...DEFAULT_CHENGDU_HZ_RULES } as { hz?: unknown };
+    delete noHz.hz;
+    const wrongPreset = {
+      ...DEFAULT_CHENGDU_RULES,
+      hz: DEFAULT_CHENGDU_HZ_RULES.hz,
+    } as MahjongRulesConfig;
+    for (const mahjongRules of [noHz as unknown as MahjongRulesConfig, wrongPreset]) {
+      const w = mount(MahjongBoard, {
+        props: props({
+          view: exchangeView({ hand, mahjongRules }),
+        }),
+      });
+      await byLabel(w, '中').trigger('click');
+      expect(w.emitted('select')).toBeUndefined();
+      expect(w.findAll('.mj-tile--selected')).toHaveLength(0);
+      await byLabel(w, '万1').trigger('click');
+      await byLabel(w, '万2').trigger('click');
+      await byLabel(w, '万3').trigger('click');
+      expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    }
+  });
+
+  it('普通 xzdd/xlch：同花 3 张可确认，混合花色不可确认', async () => {
+    for (const variant of ['xzdd', 'xlch'] as const) {
+      const hand = [
+        tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4),
+        tile(1, 1), tile(1, 2), tile(1, 3), tile(1, 4),
+        tile(2, 1), tile(2, 2), tile(2, 3), tile(2, 4), tile(0, 5),
+      ];
+      const w = mount(MahjongBoard, {
+        props: props({
+          view: exchangeView({
+            variant,
+            hand,
+            mahjongRules: DEFAULT_CHENGDU_RULES,
+          }),
+        }),
+      });
+      await byLabel(w, '万1').trigger('click');
+      await byLabel(w, '筒1').trigger('click');
+      await byLabel(w, '条1').trigger('click');
+      expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeDefined();
+      // 取消混合选择后选同花 3 张可确认
+      await byLabel(w, '万1').trigger('click');
+      await byLabel(w, '筒1').trigger('click');
+      await byLabel(w, '条1').trigger('click');
+      await byLabel(w, '万1').trigger('click');
+      await byLabel(w, '万2').trigger('click');
+      await byLabel(w, '万3').trigger('click');
+      expect(w.find('.mj-tray__confirm').attributes('disabled')).toBeUndefined();
+    }
   });
 });

@@ -25,6 +25,7 @@ import {
   tileLabel,
   isHongzhongVariant,
   isXlchFlow,
+  isValidMahjongExchangePick,
   tileType,
   type MahjongAction,
   type MahjongClaimOption,
@@ -145,6 +146,8 @@ const hzHongzhong = computed(() => {
   if (v.mahjongRules?.preset !== 'chengdu_hz' || !v.mahjongRules.hz) return null;
   return v.mahjongRules.hz.hongzhong;
 });
+/** S6：exchangeable=true 时换三张允许红中补任意花色（旧视图/缺字段按 false 不抛）。 */
+const exchangeAllowRedDragon = computed(() => hzHongzhong.value?.exchangeable === true);
 function isRedDragonTile(t: Tile): boolean {
   return t.s === 4 && t.r === 1;
 }
@@ -671,6 +674,16 @@ function onTileClick(index: number): void {
     lastClickIndex.value = -1;
     return;
   }
+  if (
+    phase.value === 'exchange' &&
+    entry &&
+    !exchangeAllowRedDragon.value &&
+    isRedDragonTile(entry.tile)
+  ) {
+    lackBlockedHint.value = false;
+    lastClickIndex.value = -1;
+    return;
+  }
   lackBlockedHint.value = false;
   emit('select');
   haptic('light');
@@ -707,8 +720,7 @@ const selectedTiles = computed<Tile[]>(() =>
 const exchangeReady = computed(
   () =>
     phase.value === 'exchange' &&
-    selectedTiles.value.length === 3 &&
-    selectedTiles.value.every((t) => t.s === selectedTiles.value[0]!.s),
+    isValidMahjongExchangePick(selectedTiles.value, exchangeAllowRedDragon.value),
 );
 
 function submit(action: MahjongAction): void {
@@ -857,7 +869,11 @@ const statusText = computed(() => {
   }
   switch (phase.value) {
     case 'exchange':
-      return amActive.value ? '选同花3张' : '等待换三张';
+      return amActive.value
+        ? exchangeAllowRedDragon.value
+          ? '选3张（红中可补花）'
+          : '选同花3张'
+        : '等待换三张';
     case 'lack':
       return amActive.value ? '请定缺' : '等待定缺';
     case 'play':
@@ -1560,6 +1576,7 @@ function onMeldPopDone(key: string) {
         :selected-tiles="selectedTiles"
         :selected-count="selected.length"
         :exchange-ready="exchangeReady"
+        :exchange-allow-red-dragon="exchangeAllowRedDragon"
         :recommended-suit="lackRecommendation"
         :exchange-result="exchangeResultForTray"
         :submitted-count="exchangeSubmittedCount"
