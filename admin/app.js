@@ -1663,6 +1663,60 @@ function lastEnabledGameWarning(currentConfig, targetKey, defaults, switchKeys, 
     });
 }
 
+/**
+ * 麻将变体大厅可见状态（纯函数；不依赖外部闭包，便于静态闸 new Function 提取）。
+ * 条件 = 总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空（2026-12-20 麻将总览片）。
+ * 开关缺键按 defaults 兜底、存在值严格 === true；场次缺键/坏值 false；
+ * 档位表仅非空数组算满足；规则仅非 null 非数组对象算「有」。
+ */
+function mahjongVariantState(currentConfig, variant, defaults) {
+  const readBool = (key, fallback) => {
+    if (!(key in currentConfig)) return fallback === true;
+    return currentConfig[key]?.value === true;
+  };
+  const masterKey = 'game.mahjong.enabled';
+  const masterLoaded = masterKey in currentConfig;
+  const masterOn = readBool(masterKey, defaults?.[masterKey]);
+  const variantKey = `game.mahjong.${variant}.enabled`;
+  const variantOn = readBool(variantKey, defaults?.[variantKey]);
+  const rooms = {
+    free: readBool(`game.mahjong.${variant}.freeRoomEnabled`, false),
+    gold: readBool(`game.mahjong.${variant}.goldRoomEnabled`, false),
+    friend: readBool(`game.mahjong.${variant}.friendRoomEnabled`, false),
+  };
+  const anyRoomOn = rooms.free || rooms.gold || rooms.friend;
+  const levelsKey = `game.levels.mahjong.${variant}`;
+  const levelsLoaded = levelsKey in currentConfig;
+  const levelsValue = currentConfig[levelsKey]?.value;
+  const levelsCount = Array.isArray(levelsValue) ? levelsValue.length : 0;
+  const levelsNonEmpty = levelsCount > 0;
+  const rulesKey = `game.mahjong.${variant}.rules`;
+  const rulesLoaded = rulesKey in currentConfig;
+  const rulesValue = currentConfig[rulesKey]?.value;
+  const rulesPresent =
+    rulesValue !== null && typeof rulesValue === 'object' && !Array.isArray(rulesValue);
+  const missing = [];
+  if (!masterOn) missing.push('总闸未开');
+  if (!variantOn) missing.push('变体开关未开');
+  if (!anyRoomOn) missing.push('场次全关');
+  if (!levelsNonEmpty) missing.push('档位表为空');
+  return {
+    variant,
+    masterLoaded,
+    masterOn,
+    variantOn,
+    rooms,
+    anyRoomOn,
+    levelsLoaded,
+    levelsCount,
+    levelsNonEmpty,
+    rulesLoaded,
+    rulesPresent,
+    missing,
+    visible: missing.length === 0,
+  };
+}
+
 /** 组头总闸键（组级 groupHeaderKeys 并集）：搜索/兜底按组头卡渲染，不落普通布尔行。 */
 const GROUP_HEADER_KEY_SET = new Set(CONFIG_IA.flatMap((g) => g.groupHeaderKeys ?? []));
 /** 组头键 ⇒ 组名（组头卡标题）。 */

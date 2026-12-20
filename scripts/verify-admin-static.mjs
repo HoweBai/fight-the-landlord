@@ -544,6 +544,149 @@ ok(
   'lastVariantWarning：非变体键不适用',
 );
 
+/* ── 4b. 麻将变体大厅可见性纯函数（2026-12-20 麻将总览片）真值表 ── */
+const mjVariantStateBody = functionBody(app, 'function mahjongVariantState');
+ok(mjVariantStateBody !== '', '找到 mahjongVariantState 函数体');
+let mjVariantStateFn = () => null;
+if (mjVariantStateBody !== '') {
+  try {
+    mjVariantStateFn = new Function(
+      `return function mahjongVariantState(currentConfig, variant, defaults) ${mjVariantStateBody}`,
+    )();
+  } catch {
+    mjVariantStateFn = () => null;
+  }
+}
+const mjVariantState = (...args) => mjVariantStateFn(...args) ?? {};
+const mjDefaults = {
+  'game.mahjong.enabled': false,
+  'game.mahjong.xzdd.enabled': true,
+  'game.mahjong.xlch.enabled': false,
+};
+const mjVisibleState = mjVariantState(
+  {
+    'game.mahjong.enabled': { value: true },
+    'game.mahjong.xzdd.enabled': { value: true },
+    'game.mahjong.xzdd.freeRoomEnabled': { value: true },
+    'game.levels.mahjong.xzdd': { value: [{ baseScore: 15 }, { baseScore: 80 }] },
+    'game.mahjong.xzdd.rules': { value: { preset: 'chengdu' } },
+  },
+  'xzdd',
+  mjDefaults,
+);
+ok(mjVisibleState.visible === true, 'mahjongVariantState：四条件满足 ⇒ visible=true');
+ok(
+  JSON.stringify(mjVisibleState.missing) === '[]',
+  'mahjongVariantState：四条件满足 ⇒ missing 为空',
+);
+ok(
+  mjVisibleState.levelsCount === 2 && mjVisibleState.rulesPresent === true,
+  'mahjongVariantState：档位表计数与规则存在识别',
+);
+ok(
+  mjVisibleState.masterLoaded === true &&
+    mjVisibleState.levelsLoaded === true &&
+    mjVisibleState.rulesLoaded === true,
+  'mahjongVariantState：三个 loaded 标志',
+);
+const mjMissingDefaults = mjVariantState({}, 'xzdd', mjDefaults);
+ok(
+  mjMissingDefaults.masterLoaded === false &&
+    mjMissingDefaults.masterOn === false &&
+    mjMissingDefaults.variantOn === true,
+  'mahjongVariantState：{} + xzdd 缺键按 defaults（总闸关/血战开）',
+);
+ok(
+  JSON.stringify(mjMissingDefaults.missing) ===
+    JSON.stringify(['总闸未开', '场次全关', '档位表为空']),
+  'mahjongVariantState：{} + xzdd 缺失项顺序',
+);
+const mjXlchMasterOn = mjVariantState({}, 'xlch', { 'game.mahjong.enabled': true });
+ok(
+  mjXlchMasterOn.masterLoaded === false &&
+    mjXlchMasterOn.masterOn === true &&
+    mjXlchMasterOn.variantOn === false,
+  'mahjongVariantState：{} + xlch + defaults 总闸开 ⇒ masterLoaded=false/masterOn=true/variantOn=false',
+);
+ok(
+  JSON.stringify(mjXlchMasterOn.missing) ===
+    JSON.stringify(['变体开关未开', '场次全关', '档位表为空']),
+  'mahjongVariantState：masterOn=true 时 missing 不含总闸未开',
+);
+const mjAllMissing = mjVariantState({}, 'xlch', { 'game.mahjong.enabled': false });
+ok(
+  JSON.stringify(mjAllMissing.missing) ===
+    JSON.stringify(['总闸未开', '变体开关未开', '场次全关', '档位表为空']),
+  'mahjongVariantState：缺键缺失项顺序固定',
+);
+const mjBad = mjVariantState(
+  {
+    'game.mahjong.enabled': { value: 'true' },
+    'game.mahjong.xzdd.enabled': { value: 1 },
+    'game.levels.mahjong.xzdd': { value: { a: 1 } },
+    'game.mahjong.xzdd.rules': { value: [] },
+  },
+  'xzdd',
+  mjDefaults,
+);
+ok(
+  mjBad.masterOn === false && mjBad.variantOn === false,
+  'mahjongVariantState：开关坏值严格按 false',
+);
+ok(
+  mjBad.levelsLoaded === true &&
+    mjBad.levelsCount === 0 &&
+    mjBad.rulesLoaded === true &&
+    mjBad.rulesPresent === false,
+  'mahjongVariantState：档位/规则坏值识别且 loaded 区分',
+);
+const mjBad2 = mjVariantState(
+  {
+    'game.mahjong.enabled': { value: true },
+    'game.mahjong.xzdd.enabled': { value: true },
+    'game.levels.mahjong.xzdd': { value: 'x' },
+    'game.mahjong.xzdd.rules': { value: null },
+  },
+  'xzdd',
+  mjDefaults,
+);
+ok(
+  mjBad2.levelsCount === 0 && mjBad2.rulesPresent === false,
+  'mahjongVariantState：档位表字符串 / 规则 null 视为无效',
+);
+const mjGold = mjVariantState(
+  {
+    'game.mahjong.enabled': { value: true },
+    'game.mahjong.xzdd.enabled': { value: true },
+    'game.mahjong.xzdd.goldRoomEnabled': { value: true },
+    'game.levels.mahjong.xzdd': { value: [] },
+  },
+  'xzdd',
+  mjDefaults,
+);
+ok(
+  mjGold.anyRoomOn === true && mjGold.rooms.gold === true && mjGold.rooms.free === false,
+  'mahjongVariantState：场次并集（仅金币场开）',
+);
+ok(
+  JSON.stringify(mjGold.missing) === JSON.stringify(['档位表为空']),
+  'mahjongVariantState：空档位表缺失项',
+);
+const mjDefaultsVisible = mjVariantState(
+  {
+    'game.mahjong.xzdd.goldRoomEnabled': { value: true },
+    'game.levels.mahjong.xzdd': { value: [{ baseScore: 15 }] },
+  },
+  'xzdd',
+  { 'game.mahjong.enabled': true, 'game.mahjong.xzdd.enabled': true },
+);
+ok(
+  mjDefaultsVisible.masterOn === true &&
+    mjDefaultsVisible.variantOn === true &&
+    mjDefaultsVisible.visible === true,
+  'mahjongVariantState：defaults 兜底参与可见性',
+);
+
 /* ── 5. CONFIG_CONTROLS：119 简单键 + 13 结构化键 = 132；定稿表 ─── */
 const STRUCT_KEYS = [
   'game.levels.doudizhu',
