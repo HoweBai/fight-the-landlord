@@ -254,6 +254,8 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
     playerCount?: number;
     /** 血流 T16（spec §4.5.4）：麻将房变体（旧房归一 xzdd；非麻将不出现该键）。 */
     variant?: string;
+    /** 2026-12-21：option profileId（仅 option profile 房）。 */
+    profileId?: string;
   }> = [];
   /** §6.6.1 的投递链路恢复：路由只回调，副作用由 gateway 完成。 */
   const reconnected: Array<{ socket: Socket; view: unknown }> = [];
@@ -286,6 +288,7 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
               gameType: info.gameType,
               playerCount: info.playerCount,
               ...(info.variant === undefined ? {} : { variant: info.variant }),
+              ...(info.profileId === undefined ? {} : { profileId: info.profileId }),
             }),
       }),
     onReconnected: (socket, view) => {

@@ -208,6 +208,8 @@ export type MatchEvent =
       gameType?: GameType;
       playerCount?: number;
       variant?: MahjongVariant;
+      /** 2026-12-21：option profileId（仅 option profile 房间）。 */
+      profileId?: string;
     }
   | {
       event: 'match.timeout';
@@ -615,6 +617,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
             ? {}
             : { gameType: room.gameType, playerCount: room.maxPlayers }),
           ...(variant === undefined ? {} : { variant }),
+          ...(room.profileId === undefined ? {} : { profileId: room.profileId }),
         }),
       );
       // 记牌器收费片：连接补推也要带本局开通状态（fail-open：读失败只 warn）。
@@ -892,6 +895,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
                   gameType: info.gameType,
                   playerCount: info.playerCount,
                   ...(info.variant === undefined ? {} : { variant: info.variant }),
+                  ...(info.profileId === undefined ? {} : { profileId: info.profileId }),
                 }),
           }),
         );
@@ -1060,6 +1064,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           // 血流 T16（spec §4.5.4 / D18）：新生产者（announce）对麻将房恒写 variant；
           // 部署窗口里旧 producer 缺省 ⇒ 同样不凭空补。
           ...(event.variant === undefined ? {} : { variant: event.variant }),
+          ...(event.profileId === undefined ? {} : { profileId: event.profileId }),
         }),
       );
     }

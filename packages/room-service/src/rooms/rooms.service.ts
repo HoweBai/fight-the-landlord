@@ -727,6 +727,7 @@ export class RoomsService {
    * 血流成河 S1（D5）：`variant` 同属过渡期可选 —— 旧 Hash 缺它读作 `undefined`
    * （使用方归一 `xzdd`）；但**非空非法**不宽容（坏房 `null` + error，见 `readMeta`）。
    * 山西麻将：`sxRules` 同属可选（旧房缺省 / 非 sx 写空串）。
+   * 2026-12-21：`profileId` 为 option profile 房间可选字段（base 房不写该键，保持既有字段集）。
    */
   private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant', 'profileId', 'sxRules'] as const;
 

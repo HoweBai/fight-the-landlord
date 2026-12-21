@@ -337,6 +337,7 @@ function exchangeSelectedOf(mode: object): boolean {
 function selectExchange(key: string, mode: object, on: boolean): void {
   const variant = 'variant' in mode ? (mode as { variant?: MahjongVariant }).variant : undefined;
   if (variant === undefined) return;
+  if (store.matching) return;
   selectMode(key);
   store.setMahjongExchangeThree(variant, on);
 }

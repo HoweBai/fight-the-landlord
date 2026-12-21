@@ -10,7 +10,7 @@
  */
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue';
 import type { GameType, MahjongVariant } from '@fight-the-landlord/protocol';
-import { DEFAULT_MAHJONG_VARIANT, isGameType } from '@fight-the-landlord/protocol';
+import { DEFAULT_MAHJONG_VARIANT, isGameType, mahjongProfileById } from '@fight-the-landlord/protocol';
 import type { SocketFactory } from '../net/transport';
 import type { ConnectionState, RequestOutcome } from '../net/socket';
 import {
@@ -200,6 +200,7 @@ export function createSessionOptions(
     gameType: GameType,
     variant?: MahjongVariant,
     playerCount?: number,
+    profileId?: string,
   ): Promise<void> {
     const client = sessionRef.client;
     if (!client) return;
@@ -213,11 +214,13 @@ export function createSessionOptions(
       gameType: GameType;
       variant?: MahjongVariant;
       playerCount?: number;
+      profileId?: string;
     } = {
       roomCode,
       gameType,
     };
     if (gameType === 'mahjong' && variant !== undefined && variant !== 'xzdd') payload.variant = variant;
+    if (gameType === 'mahjong' && profileId !== undefined) payload.profileId = profileId;
     if (gameType === 'doudizhu' && playerCount === 2) payload.playerCount = 2;
     let outcome: RequestOutcome;
     try {
@@ -277,12 +280,18 @@ export function createSessionOptions(
       const variant: MahjongVariant = payload.variant ?? DEFAULT_MAHJONG_VARIANT;
       store.setActiveMode(gameType, variant);
       store.setPlayerCount(payload.playerCount ?? 3);
+      if (gameType === 'mahjong' && payload.profileId !== undefined) {
+        const def = mahjongProfileById(payload.profileId);
+        if (def?.options.exchangeThree !== undefined) {
+          store.setMahjongExchangeThree(def.baseVariant, def.options.exchangeThree);
+        }
+      }
       // 先记住房间号：重连、离开、`game.resync` 的兜底都要用它（§8.2）。
       store.setRoom(payload.roomCode, payload.seat);
       // R49：已成局 → 匹配中状态终止（大厅按钮不再是「正在匹配…」）
       store.setMatching(false);
       // R50：§8.2 —— 收到推送后**主动进房**，成功才导航。
-      void joinMatchedRoom(payload.roomCode, gameType, variant, payload.playerCount);
+      void joinMatchedRoom(payload.roomCode, gameType, variant, payload.playerCount, payload.profileId);
     },
     onRoomState: (payload) => {
       // 房态推送同样携带玩法/人数（旧服务端缺省 ⇒ 不清写）。
@@ -292,6 +301,12 @@ export function createSessionOptions(
        *（旧服务端/非麻将房不带该键 ⇒ 不得把已回写/已选择的变体清掉）。
        */
       if (payload.variant !== undefined) store.setActiveVariant(payload.variant);
+      if (payload.profileId !== undefined) {
+        const def = mahjongProfileById(payload.profileId);
+        if (def?.options.exchangeThree !== undefined) {
+          store.setMahjongExchangeThree(def.baseVariant, def.options.exchangeThree);
+        }
+      }
       if (typeof payload.playerCount === 'number') {
         store.setPlayerCount(payload.playerCount);
       }

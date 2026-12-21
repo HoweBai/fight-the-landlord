@@ -475,6 +475,8 @@ export class RoomStartService {
       room.maxPlayers,
       // 血流 T16（§4.5.4）：`room.matched` 公告的变体维度（仅麻将；旧房归一 xzdd）。
       variant,
+      // 2026-12-21：option profile 随公告下发（仅 option profile 房间有值）。
+      room.profileId,
       rules,
       { seed: options.seed, testDeck: options.testDeck, testTiles: options.testTiles },
     );
@@ -1099,6 +1101,8 @@ export class RoomStartService {
     playerCount: number,
     /** 血流 T16（spec §4.5.4 / D18）：麻将变体（仅麻将房有值；旧房归一 `xzdd`）。 */
     variant: MahjongVariant | undefined,
+    /** option profile（仅 option profile 房间有值）。 */
+    profileId: string | undefined,
     /** pdk 的规则快照（D19：局中改配置不影响进行中的牌局）；斗地主为 undefined。 */
     rules: PdkRulesConfig | MahjongRulesConfig | undefined,
     /** 内部测试钩子（Task 4.4）：仅 conformance 传入；生产 undefined。 */
@@ -1107,7 +1111,7 @@ export class RoomStartService {
     const players = this.buildStartPlayers(seats, bindings);
     // 🔴 匹配路径：**先公告、再开局**（见 `startRoom` 的 `announceFirst` 说明 ——
     //    否则 `game.deal` 会在玩家登记座位之前发出去，三家都收不到）
-    if (announceFirst) await this.announce(code, seats, gameType, playerCount, variant);
+    if (announceFirst) await this.announce(code, seats, gameType, playerCount, variant, profileId);
     let ok = true;
     try {
       /**
@@ -1152,7 +1156,7 @@ export class RoomStartService {
      *     之后，这条重试会把同一局计两次。
      */
     if (ok) incGame(gamesStartedTotal, gameType);
-    if (!announceFirst) await this.announce(code, seats, gameType, playerCount, variant);
+    if (!announceFirst) await this.announce(code, seats, gameType, playerCount, variant, profileId);
     return ok;
   }
 
@@ -1196,6 +1200,8 @@ export class RoomStartService {
     playerCount: number,
     /** 血流 T16（spec §4.5.4 / D18）：麻将房恒有值（旧房归一 `xzdd`）；非麻将 `undefined`。 */
     variant?: MahjongVariant,
+    /** 2026-12-21：option profileId（仅 option profile 房）。 */
+    profileId?: string,
   ): Promise<void> {
     const humans = humanSeats(seats);
     if (humans.length === 0) return;
@@ -1211,6 +1217,7 @@ export class RoomStartService {
           playerCount,
           // 血流 T16（spec §4.5.4 / D18）：变体随公告下发（协议：仅麻将载荷合法）。
           ...(variant === undefined ? {} : { variant }),
+          ...(profileId === undefined ? {} : { profileId }),
         }),
       );
     } catch (err) {

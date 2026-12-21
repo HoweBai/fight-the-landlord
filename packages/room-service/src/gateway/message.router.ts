@@ -137,7 +137,7 @@ export interface RouterDeps {
     roomCode: string,
     status: string,
     players: RoomPlayer[],
-    info: { gameType: GameType; playerCount: number; variant?: MahjongVariant },
+    info: { gameType: GameType; playerCount: number; variant?: MahjongVariant; profileId?: string },
   ) => void;
   /**
    * 重连成功后的**投递链路恢复**（§6.6.1）：
@@ -836,6 +836,9 @@ async function handleJoin(
    * 客户端旧载荷缺 variant = xzdd）—— xzdd 房/旧客户端零变化；xlch 房缺/错 variant ⇒ 12012。
    */
   const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  if (roomGameType !== 'mahjong' && profileId !== undefined) {
+    return fail(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+  }
   if (roomGameType === 'mahjong') {
     const resolved = resolveMahjongProfileRequest(variant, profileId);
     if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
@@ -950,6 +953,7 @@ async function handleJoin(
     gameType: room.gameType ?? DEFAULT_GAME_TYPE,
     playerCount: room.maxPlayers,
     ...(metaVariant === undefined ? {} : { variant: metaVariant }),
+    ...(room.profileId === undefined ? {} : { profileId: room.profileId }),
   });
   // ⚠️ **真实 id**（`room.players`），不是 `players`（出站已掩码）——见 R48。
   // 登记成 `seat-1` 会让 `game.deal` 投递到一个不存在的玩家：机器人座位永远收不到牌。
@@ -1052,6 +1056,7 @@ async function handleLeave(socket: Socket, deps: RouterDeps, roomCode: string, u
         gameType: updated.gameType ?? DEFAULT_GAME_TYPE,
         playerCount: updated.maxPlayers,
         ...(metaVariant === undefined ? {} : { variant: metaVariant }),
+        ...(updated.profileId === undefined ? {} : { profileId: updated.profileId }),
       });
     }
   }

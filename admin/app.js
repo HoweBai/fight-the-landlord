@@ -1100,13 +1100,13 @@ const CONFIG_NOTES = {
     ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
     ['取值', '严格 true / false。默认 false（暗上线）。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled。'],
   ],
   'game.mahjong.xlch.exchangeThreeSelectable': [
     ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
     ['取值', '严格 true / false。默认 false（暗上线）。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled。'],
   ],
   'game.mahjong.xzdd_hz.exchangeThreeSelectable': [
     ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],

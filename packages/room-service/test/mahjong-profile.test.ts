@@ -13,6 +13,8 @@ import { ReconnectService } from '../src/reconnect/reconnect.service';
 import { createFakeRedis, asRedis, type FakeRedis } from './helpers/fake-redis';
 import { asConfigCache, makeConfigCache, type ConfigCacheStub } from './helpers/config-cache.stub';
 import { makeMatchServiceHarness } from './helpers/match-service-harness';
+import { C, makeDeps, makeSocket, route } from './helpers/router-deps';
+import { CHANNELS } from '../src/channels';
 
 describe('麻将 profile 队列键（2026-12-21）', () => {
   it('option profile 使用独立 p 段键；解析回 baseVariant/profileId；未知 profile 拒绝', () => {
@@ -155,6 +157,11 @@ describe('RoomsService / RoomStartService：option profile 建房入房开局', 
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
     expect(await service.startRoomOutcome('OPT004', { strict: false })).toBe('started');
     expect(startRules().rules?.exchangeThreeEnabled).toBe(false);
+    const announced = (redis.publish as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([ch]) => ch === CHANNELS.matchEvents)
+      .map(([, raw]) => JSON.parse(String(raw)) as { event?: string; profileId?: string })
+      .filter((e) => e.event === 'room.matched');
+    expect(announced.some((e) => e.profileId === 'xzdd_exchange_off')).toBe(true);
 
     await optionRoom('OPT005', 'xzdd_exchange_on');
     configCache.mahjongRules.mockReturnValue({ ...DEFAULT_CHENGDU_RULES });
@@ -169,5 +176,107 @@ describe('RoomsService / RoomStartService：option profile 建房入房开局', 
     expect(await service.startRoomOutcome('OPT006', { strict: false })).toBe('fatal');
     expect(calls.some((c) => c.pattern === RPC_PATTERNS.gameStart)).toBe(false);
     expect((await rooms.findOne('OPT006'))!.status).toBe('cancelled');
+  });
+});
+
+describe('message.router：换三张大厅选项 profile 校验', () => {
+  it('room.match：option profile + selectable=true 入队携带 profileId；selectable=false 拒绝 12012', async () => {
+    const { deps, match, configCache } = makeDeps();
+    match.readMeta.mockResolvedValue(null);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    configCache.mahjongExchangeThreeSelectable.mockReturnValue(true);
+    const ok = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.match', {
+        mode: 'random',
+        baseScore: 15,
+        gameType: 'mahjong',
+        profileId: 'xzdd_exchange_off',
+      }),
+    );
+    expect(ok.code).toBe(0);
+    expect(match.addToQueue).toHaveBeenCalledWith(
+      'alice',
+      'random',
+      15,
+      undefined,
+      expect.any(Object),
+      expect.objectContaining({
+        gameType: 'mahjong',
+        playerCount: 4,
+        profileId: 'xzdd_exchange_off',
+      }),
+    );
+
+    const { deps: deps2, match: match2, configCache: config2 } = makeDeps();
+    match2.readMeta.mockResolvedValue(null);
+    config2.mahjongVariantEnabled.mockReturnValue(true);
+    config2.mahjongExchangeThreeSelectable.mockReturnValue(false);
+    const denied = await route(
+      deps2,
+      makeSocket('bob'),
+      C('room.match', {
+        mode: 'random',
+        baseScore: 15,
+        gameType: 'mahjong',
+        profileId: 'xzdd_exchange_off',
+      }),
+    );
+    expect(denied.code).toBe(ErrCode.GAME_UNAVAILABLE);
+    expect(match2.addToQueue).not.toHaveBeenCalled();
+  });
+
+  it('room.join：option 房要求相同 profileId；base 请求或缺 profileId 均拒绝 12012', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    configCache.mahjongExchangeThreeSelectable.mockReturnValue(true);
+    rooms.findOne.mockResolvedValue({
+      code: 'ROOM1',
+      mode: 'practice',
+      players: [{ userId: 'u1', seat: 0, isRobot: false }],
+      maxPlayers: 4,
+      status: 'waiting',
+      baseScore: 15,
+      createdAt: Date.now(),
+      timeoutAt: Date.now() + 30_000,
+      gameType: 'mahjong',
+      variant: 'xzdd',
+      profileId: 'xzdd_exchange_off',
+    });
+    const missing = await route(
+      deps,
+      makeSocket('bob'),
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd' }),
+    );
+    expect(missing.code).toBe(ErrCode.GAME_UNAVAILABLE);
+    const base = await route(
+      deps,
+      makeSocket('bob'),
+      C('room.join', { roomCode: 'ROOM1', gameType: 'mahjong', variant: 'xzdd', profileId: 'xzdd' }),
+    );
+    expect(base.code).toBe(ErrCode.GAME_UNAVAILABLE);
+    const wrong = await route(
+      deps,
+      makeSocket('bob'),
+      C('room.join', {
+        roomCode: 'ROOM1',
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        profileId: 'xzdd_exchange_on',
+      }),
+    );
+    expect(wrong.code).toBe(ErrCode.GAME_UNAVAILABLE);
+    const ok = await route(
+      deps,
+      makeSocket('u1'),
+      C('room.join', {
+        roomCode: 'ROOM1',
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        profileId: 'xzdd_exchange_off',
+      }),
+    );
+    expect(ok.code).toBe(0);
   });
 });

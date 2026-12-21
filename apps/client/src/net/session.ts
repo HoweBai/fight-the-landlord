@@ -83,6 +83,8 @@ export interface CreateSessionOptions {
      * 生产者均带；旧服务端缺失 ⇒ 调用方按 xzdd 归一）。非麻将房恒缺省。
      */
     variant?: MahjongVariant;
+    /** 2026-12-21：option profileId（仅 option profile 房间）。 */
+    profileId?: string;
   }) => void;
   onRoomState: (payload: {
     status: string;
@@ -91,6 +93,8 @@ export interface CreateSessionOptions {
     playerCount?: number;
     /** 血流成河 T29：房间变体的权威事实；旧服务端/非麻将房缺省。 */
     variant?: MahjongVariant;
+    /** 2026-12-21：option profileId（仅 option profile 房间）。 */
+    profileId?: string;
   }) => void;
   /**
    * 机器人补位开关片：`match.wait_prompt`（补机器人开关关、缺人越过等待窗口时的友好提示；
