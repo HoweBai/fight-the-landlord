@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>大厅玩法选择 · 方案2 Demo</title>
+<style>
+  :root {
+    --night-deep: #0b2545;
+    --night: #143a68;
+    --night-soft: #1d4f8c;
+    --on-primary: #ffffff;
+    --gold: #ffb302;
+    --gold-light: #ffd766;
+    --gold-deep: #e07b00;
+    --ddz: #e08a2e;
+    --xzdd: #c94d3a;
+    --xlch: #a4467d;
+    --xzdd_hz: #c0392b;
+    --xlch_hz: #7d3c98;
+    --tdh: #2f9e7a;
+    --sx: #c79a2e;
+    --pdk: #3f7fd6;
+    --tone-1: #3fa36b;
+    --tone-2: #3f7fd6;
+    --tone-3: #8a5bd6;
+    --tone-4: #e08a2e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: #071626;
+    color: #fff;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 18px 16px 40px;
+  }
+  .demo-bar {
+    max-width: 1334px;
+    margin: 0 auto 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: rgba(255,255,255,.82);
+  }
+  .demo-bar h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 700; color: #fff; }
+  .demo-bar .spacer { flex: 1; }
+  .seg {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.12);
+  }
+  .seg button {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: rgba(255,255,255,.82);
+    padding: 6px 14px;
+    border-radius: 7px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .seg button.active {
+    border-color: var(--gold);
+    background: rgba(255,179,2,.2);
+    color: var(--gold-light);
+    font-weight: 700;
+  }
+  .demo-hint { opacity: .72; }
+  .scale-wrap { position: relative; max-width: 1334px; margin: 0 auto; }
+  .canvas {
+    width: 1334px;
+    height: 750px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: top left;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 18px 60px rgba(0,0,0,.45);
+    background:
+      radial-gradient(900px 420px at 78% 12%, rgba(255, 196, 112, .32), transparent 62%),
+      radial-gradient(760px 420px at 16% 92%, rgba(28, 118, 132, .45), transparent 65%),
+      linear-gradient(165deg, #163d5e 0%, #1c4a5c 42%, #133248 100%);
+  }
+  /* 背景远山/水面氛围 */
+  .canvas::before {
+    content: "";
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(520px 120px at 30% 68%, rgba(8,30,48,.65), transparent 70%),
+      radial-gradient(680px 140px at 74% 76%, rgba(8,30,48,.55), transparent 70%),
+      linear-gradient(180deg, transparent 58%, rgba(6,22,36,.55) 100%);
+    pointer-events: none;
+  }
+  .art-hill {
+    position: absolute; left: -5%; right: -5%; bottom: 0; height: 32%;
+    background:
+      radial-gradient(60% 120% at 20% 100%, rgba(7,29,42,.85), transparent 70%),
+      radial-gradient(55% 120% at 70% 105%, rgba(7,29,42,.78), transparent 72%);
+    pointer-events: none;
+  }
+  .topbar {
+    position: absolute; z-index: 2;
+    top: 16px; left: 26px; right: 26px; height: 56px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    height: 40px; padding: 0 14px;
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 999px;
+    background: rgba(11,37,69,.55);
+    color: rgba(255,255,255,.92);
+    font-size: 14px;
+  }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: linear-gradient(160deg, #5a9ad6, #2c6aab);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700;
+  }
+  .coin-dot {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffe9a8, var(--gold) 62%, var(--gold-deep));
+  }
+  .topbar .spacer { flex: 1; }
+  .glass-btn {
+    height: 38px; padding: 0 15px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.22);
+    background: rgba(11,37,69,.45);
+    color: rgba(255,255,255,.9);
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .body {
+    position: absolute; z-index: 2;
+    top: 84px; left: 26px; right: 26px; bottom: 20px;
+    display: grid;
+    grid-template-columns: 432px 1fr;
+    gap: 20px;
+    min-height: 0;
+  }
+  .panel {
+    border: 1px solid rgba(11,37,69,.9);
+    border-radius: 16px;
+    background: rgba(20,58,104,.86);
+    padding: 18px 18px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+    min-height: 0;
+    backdrop-filter: blur(2px);
+  }
+  .panel-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .panel-title { font-size: 18px; font-weight: 700; line-height: 1.2; }
+  .panel-sub { font-size: 12px; color: rgba(255,255,255,.68); }
+
+  /* 最近玩过 */
+  .recent-row { display: flex; align-items: center; gap: 8px; min-height: 32px; flex-wrap: wrap; }
+  .recent-label { font-size: 12px; color: rgba(255,255,255,.65); white-space: nowrap; }
+  .recent-chip {
+    appearance: none;
+    border: 1px solid rgba(255,179,2,.45);
+    background: rgba(255,179,2,.12);
+    color: var(--gold-light);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .recent-chip:hover { background: rgba(255,179,2,.22); }
+
+  /* 一级分类 */
+  .family-tabs { display: flex; gap: 8px; }
+  .family-tab {
+    flex: 1 1 0;
+    appearance: none;
+    min-height: 44px;
+    border: 1px solid var(--night-soft);
+    border-radius: 10px;
+    background: rgba(11,37,69,.36);
+    color: rgba(255,255,255,.86);
+    font: inherit; font-size: 15px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .family-tab .count {
+    font-size: 11px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(255,255,255,.12); color: rgba(255,255,255,.78);
+  }
+  .family-tab.active {
+    border-color: var(--gold);
+    background: rgba(255,179,2,.2);
+    color: var(--gold-light);
+    font-weight: 700;
+  }
+  .family-tab.active .count { background: rgba(255,179,2,.24); color: var(--gold-light); }
+
+  /* 二级玩法网格 */
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    overflow-y: auto;
+    min-height: 0;
+    padding-right: 2px;
+  }
+  .mode-grid.single { grid-template-columns: 1fr; }
+  .mode-card {
+    position: relative;
+    appearance: none;
+    text-align: left;
+    font: inherit;
+    color: rgba(255,255,255,.9);
+    border: 1px solid var(--night-soft);
+    border-radius: 12px;
+    background: rgba(11,37,69,.38);
+    box-shadow: inset 6px 0 0 var(--theme);
+    padding: 12px 12px 11px 16px;
+    min-height: 92px;
+    cursor: pointer;
+    display: flex; align-items: center; gap: 11px;
+  }
+  .mode-card:hover { border-color: rgba(255,255,255,.35); }
+  .mode-card.active {
+    border-color: var(--gold);
+    background: rgba(255,179,2,.2);
+    color: var(--gold-light);
+  }
+  .mode-icon {
+    flex: 0 0 auto;
+    width: 42px; height: 42px;
+    border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 19px; font-weight: 700; color: #fff;
+    background: linear-gradient(160deg, var(--theme), color-mix(in srgb, var(--theme) 52%, transparent));
+  }
+  .mode-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-right: 16px; }
+  .mode-name { font-size: 17px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+  .mode-card.active .mode-name { color: var(--gold-light); }
+  .mode-tagline {
+    font-size: 12px; line-height: 1.35; color: rgba(255,255,255,.78);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .mode-card.active .mode-tagline { color: rgba(255,240,205,.9); }
+  .mode-recent {
+    position: absolute; left: 62px; top: 5px;
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid rgba(255,179,2,.5);
+    background: rgba(255,179,2,.16); color: var(--gold-light);
+  }
+  .mode-info {
+    position: absolute; top: 8px; right: 8px; z-index: 1;
+    width: 24px; height: 24px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.45);
+    background: rgba(11,37,69,.42);
+    color: rgba(255,255,255,.85);
+    font-size: 12px; font-style: italic; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .mode-info:hover { border-color: var(--gold); color: var(--gold-light); }
+
+  /* 右栏 */
+  .levels-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .selected-brief {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(11,37,69,.45);
+    border: 1px solid rgba(255,255,255,.14);
+    font-size: 12px; color: rgba(255,255,255,.85);
+  }
+  .selected-brief b { color: var(--gold-light); font-weight: 700; }
+  .sessions {
+    display: flex; gap: 8px; padding: 6px; border-radius: 10px;
+    background: rgba(11,37,69,.55);
+    align-self: flex-start;
+  }
+  .session {
+    appearance: none; border: 1px solid var(--night-soft);
+    background: transparent; color: rgba(255,255,255,.86);
+    padding: 8px 22px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+  .session.active {
+    border-color: var(--gold); background: rgba(255,179,2,.18);
+    color: var(--gold-light); font-weight: 700;
+  }
+  .level-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .level-card {
+    position: relative; overflow: hidden;
+    appearance: none; text-align: left; font: inherit;
+    border: 1px solid var(--night-soft);
+    border-radius: 12px;
+    background: rgba(11,37,69,.38);
+    color: rgba(255,255,255,.9);
+    padding: 16px 16px 14px;
+    min-height: 112px;
+    cursor: pointer;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .level-card.active {
+    border-color: var(--gold); background: rgba(255,179,2,.2);
+    color: var(--gold-light); font-weight: 700;
+  }
+  .level-tone { position: absolute; top: 0; left: 0; right: 0; height: 6px; background: var(--tone); }
+  .level-name { font-size: 22px; line-height: 1.2; font-weight: 700; }
+  .level-base { font-size: 14px; color: rgba(255,255,255,.82); font-weight: 400; }
+  .level-card.active .level-base { color: rgba(255,240,205,.92); }
+  .levels-foot {
+    margin-top: auto; padding-top: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 12px; color: rgba(255,255,255,.66);
+  }
+  .enter-hint {
+    padding: 7px 12px; border-radius: 8px;
+    border: 1px dashed rgba(255,255,255,.24);
+    color: rgba(255,255,255,.78);
+  }
+
+  /* 旧版对照 */
+  .old-panel { gap: 10px; }
+  .old-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; padding-right: 2px; }
+  .old-card {
+    position: relative; flex: 0 0 auto;
+    appearance: none; text-align: left; font: inherit;
+    color: rgba(255,255,255,.9);
+    border: 1px solid var(--night-soft);
+    border-radius: 12px;
+    background: rgba(11,37,69,.38);
+    box-shadow: inset 6px 0 0 var(--theme);
+    padding: 12px 14px 12px 18px;
+    min-height: 92px;
+    display: flex; align-items: center; gap: 14px;
+    cursor: pointer;
+  }
+  .old-card.active { border-color: var(--gold); background: rgba(255,179,2,.2); color: var(--gold-light); }
+  .old-card .mode-name { font-size: 20px; white-space: normal; }
+  .old-card .mode-tagline { font-size: 13px; }
+  .old-scroll-note {
+    font-size: 11px; color: rgba(255,255,255,.58);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .old-scroll-note::before { content: "↕"; opacity: .8; }
+
+  /* 弹层/提示 */
+  .rule-mask {
+    position: absolute; inset: 0; z-index: 8;
+    background: rgba(4,14,26,.66);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rule-mask[hidden] { display: none; }
+  .rule-box {
+    width: 560px; max-height: 520px; overflow-y: auto;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.18);
+    background: #123459;
+    padding: 20px 22px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .rule-head h2 { margin: 0; font-size: 18px; }
+  .rule-body { font-size: 13px; line-height: 1.75; color: rgba(255,255,255,.84); white-space: pre-line; }
+  .rule-close {
+    appearance: none; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(11,37,69,.5); color: #fff; border-radius: 8px;
+    width: 32px; height: 32px; cursor: pointer; font-size: 16px;
+  }
+  .toast {
+    position: absolute; z-index: 9; left: 50%; bottom: 28px;
+    transform: translateX(-50%) translateY(10px);
+    padding: 9px 16px; border-radius: 999px;
+    background: rgba(11,37,69,.92);
+    border: 1px solid rgba(255,179,2,.55);
+    color: var(--gold-light); font-size: 13px;
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+  <div class="demo-bar">
+    <h1>大厅玩法选择 Demo</h1>
+    <div class="seg" id="versionSeg">
+      <button type="button" data-version="new" class="active">方案2（推荐）</button>
+      <button type="button" data-version="old">旧版对比</button>
+    </div>
+    <span class="demo-hint">可点击：分类页签 / 玩法卡 / i 规则入口 / 最近玩过 / 底分卡</span>
+    <span class="spacer"></span>
+    <span class="demo-hint">画布 1334×750（16:9 最小横屏）</span>
+  </div>
+
+  <div class="scale-wrap" id="scaleWrap">
+    <div class="canvas" id="canvas">
+      <div class="art-hill"></div>
+
+      <div class="topbar">
+        <span class="chip"><span class="avatar">玩</span>玩家昵称</span>
+        <span class="chip"><span class="coin-dot"></span>12,800</span>
+        <span class="spacer"></span>
+        <button type="button" class="glass-btn">领取救助</button>
+        <button type="button" class="glass-btn">退出</button>
+      </div>
+
+      <div class="body" id="body"></div>
+      <div class="rule-mask" id="ruleMask" hidden>
+        <div class="rule-box">
+          <div class="rule-head">
+            <h2 id="ruleTitle">玩法规则</h2>
+            <button type="button" class="rule-close" id="ruleClose">✕</button>
+          </div>
+          <div class="rule-body" id="ruleBody"></div>
+        </div>
+      </div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const MODES = [
+    { key: 'doudizhu', family: 'card', name: '斗地主', short: '斗地主', tagline: '三人经典 / 二人竞技，比谁先出完手牌', theme: 'var(--ddz)', icon: '斗',
+      description: '【基本规则】\n三人一局，一人当地主（20 张），两人为农民（各 17 张）。地主先出牌，先出完牌的一方获胜。\n\n【二人斗地主 · 竞技版】\n54 张牌，抢地主倍数 × 2^炸弹数 × 春天/反春天。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:xzdd', family: 'mahjong', name: '四川麻将·血战到底', short: '血战到底', tagline: '血战到底，四家继续打', theme: 'var(--xzdd)', icon: '血',
+      description: '【基本规则】\n四川麻将血战到底：四家均可继续打，胡牌不退场，直到只剩最后一家。\n\n【换三张】\n可在玩法页开始游戏前选择换三张「开 / 关」。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:xlch', family: 'mahjong', name: '四川麻将·血流成河', short: '血流成河', tagline: '胡后不退场，可多次胡', theme: 'var(--xlch)', icon: '流',
+      description: '【基本规则】\n血流成河：玩家胡牌后不退场，可以多次胡牌，直至牌墙摸完。\n\n【换三张】\n可在玩法页开始游戏前选择换三张「开 / 关」。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:xzdd_hz', family: 'mahjong', name: '四川麻将·红中血战', short: '红中血战', tagline: '红中万能癞子，血战到底', theme: 'var(--xzdd_hz)', icon: '中',
+      description: '【基本规则】\n红中作为万能癞子参与组合，采用血战到底结算方式。\n\n【换三张】\n可在玩法页开始游戏前选择换三张「开 / 关」。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:xlch_hz', family: 'mahjong', name: '四川麻将·红中血流', short: '红中血流', tagline: '红中万能癞子，胡后不退场', theme: 'var(--xlch_hz)', icon: '红',
+      description: '【基本规则】\n红中作为万能癞子，采用血流成河规则，胡牌后可继续多次胡牌。\n\n【换三张】\n可在玩法页开始游戏前选择换三张「开 / 关」。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:tdh', family: 'mahjong', name: '广东推倒胡', short: '广东推倒胡', tagline: '碰杠自摸，倍数封顶清晰', theme: 'var(--tdh)', icon: '推',
+      description: '【基本规则】\n广东推倒胡：可吃、可碰、可杠，支持点炮与自摸，轻开关可配置。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'mahjong:sx', family: 'mahjong', name: '山西麻将', short: '山西麻将', tagline: '全省统一，规则可配置', theme: 'var(--sx)', icon: '晋',
+      description: '【基本规则】\n山西麻将：报听/缺门/2·5·8 将等规则可配置，计分与封顶清晰。', levels: [
+        { name: '休闲场', base: 15, tone: 'var(--tone-1)' }, { name: '标准场', base: 80, tone: 'var(--tone-2)' },
+        { name: '高倍场', base: 480, tone: 'var(--tone-3)' }, { name: '豪侠场', base: 1200, tone: 'var(--tone-4)' } ] },
+    { key: 'paodekuai', family: 'card', name: '跑得快', short: '跑得快', tagline: '剩牌越少越赢', theme: 'var(--pdk)', icon: '跑',
+      description: '【基本规则】\n跑得快：2 / 3 / 4 人场，先出完手牌者获胜；支持炸弹、关牌、春天等倍数。', levels: [
+        { name: '快跑场', base: 80, tone: 'var(--tone-2)' }, { name: '标准场', base: 160, tone: 'var(--tone-3)' } ] },
+  ];
+  const FAMILIES = [
+    { id: 'card', name: '扑克' },
+    { id: 'mahjong', name: '麻将' },
+  ];
+  const RECENT_KEYS = ['mahjong:xzdd', 'mahjong:xzdd_hz', 'paodekuai'];
+
+  const state = {
+    version: 'new',
+    family: 'mahjong',
+    selectedKey: 'mahjong:xzdd',
+    selectedLevel: { key: 'mahjong:xzdd', base: 80 },
+    session: 'free',
+  };
+
+  const body = document.getElementById('body');
+  const toastEl = document.getElementById('toast');
+  const ruleMask = document.getElementById('ruleMask');
+  const ruleTitle = document.getElementById('ruleTitle');
+  const ruleBody = document.getElementById('ruleBody');
+  let toastTimer = null;
+
+  function familiesOfVisible() {
+    const map = new Map();
+    for (const m of MODES) {
+      if (!map.has(m.family)) map.set(m.family, []);
+      map.get(m.family).push(m);
+    }
+    return [...map.entries()].map(([id, modes]) => ({
+      id,
+      name: id === 'mahjong' ? '麻将' : '扑克',
+      modes,
+    }));
+  }
+
+  function selectedMode() {
+    return MODES.find((m) => m.key === state.selectedKey) || MODES[0];
+  }
+
+  function modeOfFamily(family) {
+    const fam = familiesOfVisible().find((f) => f.id === family);
+    if (!fam) return MODES[0];
+    if (fam.modes.some((m) => m.key === state.selectedKey)) return selectedMode();
+    return fam.modes[0];
+  }
+
+  function levelsOfSelected() {
+    const m = selectedMode();
+    const levels = m.levels;
+    const found = levels.some((l) => l.base === state.selectedLevel.base);
+    return { levels, activeBase: found ? state.selectedLevel.base : levels[0].base };
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  }
+
+  function selectMode(key) {
+    state.selectedKey = key;
+    const m = selectedMode();
+    state.family = m.family;
+    if (!m.levels.some((l) => l.base === state.selectedLevel.base)) {
+      state.selectedLevel = { key, base: m.levels[0].base };
+    }
+    render();
+    showToast('已选择：' + m.short);
+  }
+
+  function selectFamily(familyId) {
+    state.family = familyId;
+    const m = modeOfFamily(familyId);
+    state.selectedKey = m.key;
+    if (!m.levels.some((l) => l.base === state.selectedLevel.base)) {
+      state.selectedLevel = { key: m.key, base: m.levels[0].base };
+    }
+    render();
+  }
+
+  function openRule(mode) {
+    ruleTitle.textContent = mode.name + ' · 玩法介绍';
+    ruleBody.textContent = mode.description;
+    ruleMask.hidden = false;
+  }
+
+  function renderRightPanel() {
+    const m = selectedMode();
+    const { levels, activeBase } = levelsOfSelected();
+    return `
+      <section class="panel">
+        <div class="levels-head">
+          <span class="panel-title">选择底分</span>
+          <span class="selected-brief">当前玩法：<b>${esc(m.short)}</b></span>
+        </div>
+        <div class="sessions">
+          <button type="button" class="session ${state.session === 'free' ? 'active' : ''}" data-session="free">免费场</button>
+          <button type="button" class="session ${state.session === 'gold' ? 'active' : ''}" data-session="gold">金币场</button>
+        </div>
+        <div class="level-grid">
+          ${levels.map((l) => `
+            <button type="button" class="level-card ${l.base === activeBase ? 'active' : ''}" data-level="${l.base}">
+              <span class="level-tone" style="--tone:${l.tone}"></span>
+              <span class="level-name">${esc(l.name)}</span>
+              <span class="level-base">底分 ${l.base}</span>
+            </button>`).join('')}
+        </div>
+        <div class="levels-foot">
+          <span>已选：${esc(m.short)} · ${esc(levels.find((l) => l.base === activeBase).name)}（底分 ${activeBase}）</span>
+          <span class="enter-hint">点击底分卡进入玩法页</span>
+        </div>
+      </section>`;
+  }
+
+  function renderNew() {
+    const fams = familiesOfVisible();
+    const fam = fams.find((f) => f.id === state.family) || fams[0];
+    const isPoker = fam.id !== 'mahjong';
+    const cards = fam.modes.map((m) => `
+      <button type="button" class="mode-card ${m.key === state.selectedKey ? 'active' : ''}" data-mode="${esc(m.key)}" style="--theme:${m.theme}">
+        ${RECENT_KEYS.includes(m.key) ? '<span class="mode-recent">最近玩过</span>' : ''}
+        <span class="mode-icon" style="--theme:${m.theme}">${esc(m.icon)}</span>
+        <span class="mode-text">
+          <span class="mode-name">${esc(m.short)}</span>
+          <span class="mode-tagline">${esc(m.tagline)}</span>
+        </span>
+        <span class="mode-info" data-info="${esc(m.key)}" role="button" aria-label="规则介绍">i</span>
+      </button>`).join('');
+
+    return `
+      <section class="panel">
+        <div class="panel-title-row">
+          <span class="panel-title">选择玩法</span>
+          <span class="panel-sub">当前分类 ${fam.modes.length} 个玩法</span>
+        </div>
+        <div class="recent-row">
+          <span class="recent-label">最近玩过</span>
+          ${RECENT_KEYS.map((k) => {
+            const m = MODES.find((x) => x.key === k);
+            return m ? `<button type="button" class="recent-chip" data-recent="${esc(k)}">${esc(m.short)}</button>` : '';
+          }).join('')}
+        </div>
+        <div class="family-tabs">
+          ${fams.map((f) => `
+            <button type="button" class="family-tab ${f.id === state.family ? 'active' : ''}" data-family="${f.id}">
+              ${esc(f.name)}<span class="count">${f.modes.length}</span>
+            </button>`).join('')}
+        </div>
+        <div class="mode-grid ${isPoker ? 'single' : ''}">${cards}</div>
+      </section>
+      ${renderRightPanel()}`;
+  }
+
+  function renderOld() {
+    return `
+      <section class="panel old-panel">
+        <div class="panel-title-row">
+          <span class="panel-title">选择玩法</span>
+          <span class="panel-sub">全部 8 个玩法（竖排滚动）</span>
+        </div>
+        <div class="old-list">
+          ${MODES.map((m) => `
+            <button type="button" class="old-card ${m.key === state.selectedKey ? 'active' : ''}" data-mode="${esc(m.key)}" style="--theme:${m.theme}">
+              ${RECENT_KEYS.includes(m.key) ? '<span class="mode-recent">最近玩过</span>' : ''}
+              <span class="mode-icon" style="--theme:${m.theme}">${esc(m.icon)}</span>
+              <span class="mode-text">
+                <span class="mode-name">${esc(m.name)}</span>
+                <span class="mode-tagline">${esc(m.tagline)}</span>
+              </span>
+              <span class="mode-info" data-info="${esc(m.key)}" role="button" aria-label="规则介绍">i</span>
+            </button>`).join('')}
+        </div>
+        <div class="old-scroll-note">玩法越多，这里越长，后面的玩法需要滚动才能看到</div>
+      </section>
+      ${renderRightPanel()}`;
+  }
+
+  function render() {
+    body.innerHTML = state.version === 'old' ? renderOld() : renderNew();
+  }
+
+  body.addEventListener('click', (e) => {
+    const info = e.target.closest('[data-info]');
+    if (info) {
+      e.stopPropagation();
+      const m = MODES.find((x) => x.key === info.getAttribute('data-info'));
+      if (m) openRule(m);
+      return;
+    }
+    const modeBtn = e.target.closest('[data-mode]');
+    if (modeBtn) {
+      selectMode(modeBtn.getAttribute('data-mode'));
+      return;
+    }
+    const famBtn = e.target.closest('[data-family]');
+    if (famBtn) {
+      selectFamily(famBtn.getAttribute('data-family'));
+      return;
+    }
+    const recent = e.target.closest('[data-recent]');
+    if (recent) {
+      selectMode(recent.getAttribute('data-recent'));
+      return;
+    }
+    const session = e.target.closest('[data-session]');
+    if (session) {
+      state.session = session.getAttribute('data-session');
+      render();
+      return;
+    }
+    const level = e.target.closest('[data-level]');
+    if (level) {
+      state.selectedLevel = { key: state.selectedKey, base: Number(level.getAttribute('data-level')) };
+      render();
+      const m = selectedMode();
+      const lv = m.levels.find((l) => l.base === state.selectedLevel.base);
+      showToast('进入玩法页：' + m.short + ' · ' + lv.name + '（底分 ' + lv.base + '）');
+    }
+  });
+
+  document.getElementById('versionSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-version]');
+    if (!btn) return;
+    state.version = btn.getAttribute('data-version');
+    document.querySelectorAll('#versionSeg button').forEach((b) => b.classList.toggle('active', b === btn));
+    render();
+  });
+
+  document.getElementById('ruleClose').addEventListener('click', () => { ruleMask.hidden = true; });
+  ruleMask.addEventListener('click', (e) => { if (e.target === ruleMask) ruleMask.hidden = true; });
+
+  function fit() {
+    const wrap = document.getElementById('scaleWrap');
+    const canvas = document.getElementById('canvas');
+    const available = Math.min(window.innerWidth - 32, 1334);
+    const scale = Math.max(0.35, available / 1334);
+    canvas.style.transform = 'scale(' + scale + ')';
+    wrap.style.height = (750 * scale) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+  render();
+})();
+</script>
+</body>
+</html>
