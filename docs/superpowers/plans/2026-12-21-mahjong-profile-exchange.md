@@ -96,4 +96,4 @@ export const MAHJONG_PROFILES = [
 - 代码审查：无 Critical/Important 遗留；Minor 已修复/登记。
 - 最终全量验证（2026-12-21）：protocol 39 files/481 passed + build + lint；shared 70 files/816 passed + build + lint；config-service 27 files/517 passed + lint；room-service 70 files/1206 passed + lint；game-service 47 files/362 passed + lint；client 162 passed + 2 skipped files（2261 passed / 2 skipped）+ 既有环境失败 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test；基线既有）+ vue-tsc lint 通过；admin static 953 checks；探针 config-tabs 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 全部通过。无回归，无需修复提交。
 - 工作区仅余既有 `M AGENTS.md`（不提交/不覆盖）。
-- 推送与部署：见 `deviation-ledger` 收尾记录与交付报告。
+- 推送与部署：`dev` 已推送至 `4257a77`；测试服 tag `dev-4257a77` 部署成功（images run `50738074450`，冒烟三条通过，钉 IP `119.28.232.11` 复核 `/api/health` 200 与 `/admin/app.js` 逐字节一致）；部署后台账收尾提交仅文档变更。

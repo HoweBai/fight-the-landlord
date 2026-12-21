@@ -105,4 +105,4 @@
   - `client`：test 162 files passed + 2 skipped（2261 passed / 2 skipped），仅 1 个既有环境失败套件 `test/app-endpoint.test.ts`（0 test，`.mjs` `SyntaxError: Invalid or unexpected token`，与基线一致，非本次变更引入）；`vue-tsc --noEmit` lint 通过。
   - admin：`verify-admin-static` 953 checks；`admin-config-tabs-probe` 192 checks、`admin-mahjong-rules-form-probe` 123 checks、`admin-tdh-rules-form-probe` 70 checks、`admin-hz-rules-form-probe` 416 checks 全部通过。
   - 工作区确认仅余既有 `M AGENTS.md`（未提交/未覆盖）。
-- **推送/部署**：`git push origin dev` 与测试服部署（`dev-<7sha>`、钉 IP 复核）见交付报告与 `deviation-ledger` 收尾记录。
+- **推送/部署**：`git push origin dev` 已推送至 `4257a77`；测试服部署 tag `dev-4257a77` 成功（GitHub images 构建 run `50738074450`；部署冒烟三条第 2/60 次通过；钉 IP 复核 `ssh.yobeeo.com → 119.28.232.11`：`/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `26721eb1cb71…`）。部署后台账收尾提交仅文档变更。
