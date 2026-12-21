@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Card } from '@fight-the-landlord/protocol';
+import type { Card, DdzRulesConfig } from '@fight-the-landlord/protocol';
 import { GameState } from '../ddz/types';
 import { createDdz2Session, dealDdz2Cards } from './game';
 import { settleDdz2Game } from './settle';
@@ -15,6 +15,7 @@ function finished(over: {
   landlordPlays?: number;
   farmerPlays?: number;
   baseScore?: number;
+  rules?: DdzRulesConfig;
 }): Ddz2Session {
   const base = dealDdz2Cards(createDdz2Session('R1', ['u0', 'u1'], () => 0, over.baseScore ?? 15), () => 0);
   const players = base.players.map((p, seat) => {
@@ -42,6 +43,7 @@ function finished(over: {
       farmerPlays: over.farmerPlays ?? 1,
       consecutivePasses: 0,
     },
+    ...(over.rules === undefined ? {} : { rules: over.rules }),
   };
 }
 
@@ -93,5 +95,41 @@ describe('ddz2 settlement', () => {
     expect(r.farmerScoreChange).toBe(30);
     expect(r.landlordScoreChange + r.farmerScoreChange).toBe(0);
     expect(r.farmerSeats).toHaveLength(1);
+  });
+
+  it('好友房计分规则：炸弹/春天关闭与封顶倍数', () => {
+    const offBomb = settleDdz2Game(
+      finished({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 2,
+        farmerPlays: 1,
+        rules: { bombMultiplierEnabled: false, springMultiplierEnabled: true, multiplierCap: null },
+      }),
+    );
+    expect(offBomb.multiplier).toBe(2);
+
+    const offSpring = settleDdz2Game(
+      finished({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 0,
+        farmerPlays: 0,
+        rules: { bombMultiplierEnabled: true, springMultiplierEnabled: false, multiplierCap: null },
+      }),
+    );
+    expect(offSpring.spring).toBe('spring');
+    expect(offSpring.multiplier).toBe(2);
+
+    const capped = settleDdz2Game(
+      finished({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 2,
+        farmerPlays: 0,
+        rules: { bombMultiplierEnabled: true, springMultiplierEnabled: true, multiplierCap: 4 },
+      }),
+    );
+    expect(capped.multiplier).toBe(4);
   });
 });

@@ -1,5 +1,7 @@
 import type { Ddz2SettlementResult, Ddz2Session } from './types';
+import { DEFAULT_DDZ_RULES } from '@fight-the-landlord/protocol';
 import { checkDdz2WinCondition } from './play';
+import { computeDdzMultiplier } from '../ddz/settle';
 
 /** 2 人结算：1v1 零和；farmerSeats 长度 1。 */
 export function settleDdz2Game(session: Ddz2Session): Ddz2SettlementResult {
@@ -17,8 +19,13 @@ export function settleDdz2Game(session: Ddz2Session): Ddz2SettlementResult {
   else if (winner === 'farmer' && session.playPhase.landlordPlays === 1) spring = 'anti-spring';
   const springMultiplier = spring === 'none' ? 1 : 2;
 
-  const multiplier =
-    session.bidPhase.bidMultiplier * 2 ** session.playPhase.bombCount * springMultiplier;
+  const rules = session.rules ?? DEFAULT_DDZ_RULES;
+  const multiplier = computeDdzMultiplier(
+    session.bidPhase.bidMultiplier,
+    session.playPhase.bombCount,
+    springMultiplier,
+    rules,
+  );
   const unitScore = session.baseScore * multiplier;
   const landlordScoreChange = winner === 'landlord' ? unitScore : -unitScore;
   const farmerScoreChange = -landlordScoreChange;

@@ -1,6 +1,7 @@
 import type {
   BidDecision,
   Card,
+  DdzRulesConfig,
   DdzSettlementResult,
   LastPlayedHand,
 } from '@fight-the-landlord/protocol';
@@ -36,7 +37,8 @@ export interface Ddz2BidPhase {
 export interface Ddz2Session extends GameSessionBase<Card> {
   gameType: 'doudizhu';
   playerCount: 2;
-  rules?: never;
+  /** 好友房计分规则快照；旧会话/匹配房缺省 ⇒ 默认全开不封顶。 */
+  rules?: DdzRulesConfig;
   roomCode: string;
   baseScore: number;
   state: GameState;

@@ -1,4 +1,4 @@
-import type { Card, LastPlayedHand, BidDecision } from '@fight-the-landlord/protocol';
+import type { Card, LastPlayedHand, BidDecision, DdzRulesConfig } from '@fight-the-landlord/protocol';
 import type {
   GameSessionBase,
   GamePlayerBase,
@@ -48,7 +48,8 @@ export interface ActionLogEntry extends ActionLogEntryBase<Card> {}
 export interface GameSession extends GameSessionBase<Card> {
   gameType: 'doudizhu';
   playerCount: 3;
-  rules?: never;
+  /** 好友房计分规则快照；旧会话/匹配房缺省 ⇒ 默认全开不封顶。 */
+  rules?: DdzRulesConfig;
   roomCode: string;
   /** 底分（§3.2）。开局时由 room-service 从档位表推导、经 `game.start` 显式写入（无代码缺省）。 */
   baseScore: number;
