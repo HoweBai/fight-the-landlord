@@ -279,4 +279,58 @@ describe('message.router：换三张大厅选项 profile 校验', () => {
     );
     expect(ok.code).toBe(0);
   });
+
+  it('room.join：带 mahjongRules 快照的房忽略大厅 profileId，只校验 baseVariant', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    // selectable=false 也不应拦截快照房（规则由房间快照决定）
+    configCache.mahjongExchangeThreeSelectable.mockReturnValue(false);
+    const snapshot = { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false };
+    rooms.findOne.mockResolvedValue({
+      code: 'SNAP01',
+      mode: 'practice',
+      players: [{ userId: 'u1', seat: 0, isRobot: false }],
+      maxPlayers: 4,
+      status: 'waiting',
+      baseScore: 15,
+      createdAt: Date.now(),
+      timeoutAt: Date.now() + 30_000,
+      gameType: 'mahjong',
+      variant: 'xzdd',
+      mahjongRules: snapshot,
+    });
+    for (const payload of [
+      { gameType: 'mahjong', variant: 'xzdd' },
+      { gameType: 'mahjong', variant: 'xzdd', profileId: 'xzdd_exchange_on' },
+      { gameType: 'mahjong', profileId: 'xzdd_exchange_off' },
+    ]) {
+      const ack = await route(
+        deps,
+        makeSocket('u1'),
+        C('room.join', { roomCode: 'SNAP01', ...payload }),
+      );
+      expect(ack.code, JSON.stringify(payload)).toBe(0);
+    }
+    const wrongVariant = await route(
+      deps,
+      makeSocket('u1'),
+      C('room.join', {
+        roomCode: 'SNAP01',
+        gameType: 'mahjong',
+        variant: 'xlch',
+        profileId: 'xlch_exchange_on',
+      }),
+    );
+    expect(wrongVariant.code).toBe(ErrCode.GAME_UNAVAILABLE);
+    const crossProfile = await route(
+      deps,
+      makeSocket('u1'),
+      C('room.join', {
+        roomCode: 'SNAP01',
+        gameType: 'mahjong',
+        profileId: 'xlch_exchange_on',
+      }),
+    );
+    expect(crossProfile.code).toBe(ErrCode.GAME_UNAVAILABLE);
+  });
 });

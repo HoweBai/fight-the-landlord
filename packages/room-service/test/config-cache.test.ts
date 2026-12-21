@@ -27,7 +27,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger, type LogRecord } from '@fight-the-landlord/shared';
-import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_SHANXI_RULES, DEFAULT_TUIDAOHU_RULES } from '@fight-the-landlord/shared';
 import { ErrCode, type ConfigKey, type ConfigSnapshot, type ConfigSnapshotResponse } from '@fight-the-landlord/protocol';
 import {
   CYCLE_MS_DEFAULTS,
@@ -1876,5 +1876,20 @@ describe('红中变体配置缓存（S1 骨架）', () => {
     } finally {
       missing.onApplicationShutdown();
     }
+  });
+});
+
+describe('config-cache：mahjongRules(tdh) 缺行/错 preset（2026-12-22）', () => {
+  it('缺行 ⇒ tuidaohu 默认；存在错 preset ⇒ 抛错', async () => {
+    const missing = await bootCache({});
+    expect(missing.mahjongRules('tdh').preset).toBe('tuidaohu');
+    expect(missing.mahjongRules('tdh')).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
+    missing.onApplicationShutdown();
+
+    const bad = await bootCache({
+      'game.mahjong.tdh.rules': { preset: 'chengdu' },
+    } as never);
+    expect(() => bad.mahjongRules('tdh')).toThrow();
+    bad.onApplicationShutdown();
   });
 });

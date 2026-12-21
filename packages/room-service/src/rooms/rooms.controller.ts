@@ -155,6 +155,9 @@ export class RoomsController {
         ...(dto.variant !== undefined ? { variant: dto.variant } : {}),
         ...(dto.profileId !== undefined ? { profileId: dto.profileId } : {}),
         ...(dto.sxRules !== undefined ? { sxRules: dto.sxRules } : {}),
+        ...(dto.pdkRules !== undefined ? { pdkRules: dto.pdkRules } : {}),
+        ...(dto.mahjongRules !== undefined ? { mahjongRules: dto.mahjongRules } : {}),
+        ...(dto.ddzRules !== undefined ? { ddzRules: dto.ddzRules } : {}),
       };
       const room = await this.roomsService.create(input, { timeoutMs: MANUAL_ROOM_TIMEOUT_MS });
       await this.roomsService.setFillDeadline(room.code, manualFillDeadlineAt(Date.now(), Math.random));

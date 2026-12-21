@@ -842,19 +842,27 @@ async function handleJoin(
   if (roomGameType === 'mahjong') {
     const resolved = resolveMahjongProfileRequest(variant, profileId);
     if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
-    const roomCanonical = room.profileId ?? roomVariant;
-    const reqCanonical = resolved.profileId ?? resolved.baseVariant;
-    if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
-    }
-    if (
-      resolved.option &&
-      !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
-    ) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
-    }
-    if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+    if (room.mahjongRules !== undefined) {
+      // 与 REST `RoomsService.join` 同语义：带房间规则快照的麻将房只校验变体一致，
+      // 忽略客户端大厅 profileId / exchangeThreeSelectable 门控。
+      if (resolved.baseVariant !== roomVariant) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+      }
+    } else {
+      const roomCanonical = room.profileId ?? roomVariant;
+      const reqCanonical = resolved.profileId ?? resolved.baseVariant;
+      if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+      }
+      if (
+        resolved.option &&
+        !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
+      ) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      }
+      if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      }
     }
   } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');

@@ -1,7 +1,14 @@
 // packages/room-service/src/rooms/rooms.start.ts
 import { Injectable, Logger } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import { assertMahjongRulesVariant, type BotInstance, type Seat } from '@fight-the-landlord/protocol';
+import {
+  assertMahjongRulesVariant,
+  mahjongPresetMatchesVariant,
+  parseMahjongRoomRulesSnapshot,
+  type BotInstance,
+  type DdzRulesConfig,
+  type Seat,
+} from '@fight-the-landlord/protocol';
 import {
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
@@ -381,10 +388,10 @@ export class RoomStartService {
      * ③ pdk 规则快照（spec §4.6.3 / RH3-e）：**必须在 announce / onSeats / game.start 之前**读。
      * 失败 ⇒ 不 announce、不 start、不调 onSeats；房间留 `waiting`，重试预算 +1。
      */
-    let rules: PdkRulesConfig | MahjongRulesConfig | undefined;
+    let rules: PdkRulesConfig | MahjongRulesConfig | DdzRulesConfig | undefined;
     if (isPdk) {
       try {
-        rules = this.configCache.pdkRules();
+        rules = room.pdkRules ?? this.configCache.pdkRules();
       } catch (err) {
         return this.failPdkStart(
           code,
@@ -411,17 +418,27 @@ export class RoomStartService {
           }
         } else {
           const baseVariant = variant ?? DEFAULT_MAHJONG_VARIANT;
-          let loaded = this.configCache.mahjongRules(baseVariant);
-          assertMahjongRulesVariant(baseVariant, loaded);
-          if (room.profileId !== undefined) {
-            const def = mahjongProfileById(room.profileId);
-            if (!def || !def.option || def.baseVariant !== baseVariant) {
-              throw new Error(`mahjong profile invalid: ${room.profileId}`);
-            }
-            loaded = resolveMahjongProfileRules(loaded, def);
+          if (room.mahjongRules !== undefined) {
+            // 好友房自定义规则快照优先（不读实时全局配置、不套 profile）。
+            rules = parseMahjongRoomRulesSnapshot(baseVariant, room.mahjongRules);
+          } else {
+            let loaded = this.configCache.mahjongRules(baseVariant);
             assertMahjongRulesVariant(baseVariant, loaded);
+            if (!mahjongPresetMatchesVariant(baseVariant, loaded)) {
+              throw new Error(
+                `mahjong rules preset mismatch: variant=${baseVariant} preset=${JSON.stringify(loaded.preset)}`,
+              );
+            }
+            if (room.profileId !== undefined) {
+              const def = mahjongProfileById(room.profileId);
+              if (!def || !def.option || def.baseVariant !== baseVariant) {
+                throw new Error(`mahjong profile invalid: ${room.profileId}`);
+              }
+              loaded = resolveMahjongProfileRules(loaded, def);
+              assertMahjongRulesVariant(baseVariant, loaded);
+            }
+            rules = loaded;
           }
-          rules = loaded;
         }
       } catch (err) {
         return this.failPdkStart(
@@ -439,7 +456,7 @@ export class RoomStartService {
        * `fatal: true`（2026-12-06 裁决 A）：配置长期不可开局 ⇒ **一次终局**取消 + 10007
        * 「已取消」+ 清票 + 归池；retryable 会被匹配扫描器每轮重新成组 ⇒ 无限 10007 + 孤儿房。
        */
-      if (room.mode === 'gold' && variant !== 'tdh' && variant !== 'sx' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
+      if (room.mode === 'gold' && variant !== 'tdh' && variant !== 'sx' && (rules as MahjongRulesConfig).huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
           code,
           room,
@@ -450,6 +467,8 @@ export class RoomStartService {
           true,
         );
       }
+    } else if (room.ddzRules !== undefined) {
+      rules = room.ddzRules;
     }
 
     // 斗地主：`onSeats` 仍在开局**之前**（旧顺序逐字保留）；pdk 后置到 game.start 成功之后。
@@ -1103,8 +1122,8 @@ export class RoomStartService {
     variant: MahjongVariant | undefined,
     /** option profile（仅 option profile 房间有值）。 */
     profileId: string | undefined,
-    /** pdk 的规则快照（D19：局中改配置不影响进行中的牌局）；斗地主为 undefined。 */
-    rules: PdkRulesConfig | MahjongRulesConfig | undefined,
+    /** 本局规则快照（跑得快 / 麻将 / 斗地主；局中改配置不影响进行中的牌局）。 */
+    rules: PdkRulesConfig | MahjongRulesConfig | DdzRulesConfig | undefined,
     /** 内部测试钩子（Task 4.4）：仅 conformance 传入；生产 undefined。 */
     testHooks: { seed?: number; testDeck?: Card[]; testTiles?: Tile[] },
   ): Promise<boolean> {

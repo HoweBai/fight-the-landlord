@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES, DEFAULT_SHANXI_RULES } from '@fight-the-landlord/shared';
+import { DEFAULT_PDK_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES, DEFAULT_SHANXI_RULES, DEFAULT_TUIDAOHU_RULES } from '@fight-the-landlord/shared';
 import { supportsPlayerCount, type GameType, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { ConfigCacheService, CycleKey } from '../../src/config/config-cache.service';
 import { CYCLE_MS_DEFAULTS } from '../../src/config/config-cache.service';
@@ -139,9 +139,11 @@ export function makeConfigCache(
     mahjongRules: vi.fn((variant?: MahjongVariant) =>
       variant === 'sx'
         ? JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES))
-        : variant === 'xzdd_hz' || variant === 'xlch_hz'
-          ? JSON.parse(JSON.stringify(DEFAULT_CHENGDU_HZ_RULES))
-          : { ...DEFAULT_CHENGDU_RULES },
+        : variant === 'tdh'
+          ? JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES))
+          : variant === 'xzdd_hz' || variant === 'xlch_hz'
+            ? JSON.parse(JSON.stringify(DEFAULT_CHENGDU_HZ_RULES))
+            : { ...DEFAULT_CHENGDU_RULES },
     ),
     mahjongSbrGoldEnabled: vi.fn((_variant?: MahjongVariant) => false),
     mahjongExchangeThreeSelectable: vi.fn((_variant?: MahjongVariant) => false),

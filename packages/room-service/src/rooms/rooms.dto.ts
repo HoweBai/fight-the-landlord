@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsEnum, IsIn, IsObject, IsString } from 'class-validator';
+import { IsInt, IsOptional, IsEnum, IsIn, IsObject, IsString, Allow } from 'class-validator';
 import {
   GAME_TYPES,
   MAHJONG_VARIANTS,
@@ -79,6 +79,24 @@ export class CreateRoomDto {
   @IsOptional()
   @IsObject()
   sxRules?: Record<string, unknown>;
+
+  /**
+   * 跑得快 / 麻将（非 sx） / 斗地主 好友房规则覆盖（2026-12-22）。
+   * ⚠️ 用 `@Allow()` 而不是 `@IsObject()`：`@IsObject` 会让 Nest ValidationPipe 在
+   * 进入服务层前直接抛非信封 400，客户端会误映射成 10007；`@Allow` 只保留白名单字段，
+   * 形状校验统一由 `RoomsService.create` 返回 `10001` 信封。
+   */
+  @IsOptional()
+  @Allow()
+  pdkRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  mahjongRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  ddzRules?: Record<string, unknown>;
 }
 
 /**

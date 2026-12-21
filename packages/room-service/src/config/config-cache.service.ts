@@ -7,6 +7,7 @@ import {
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
   DEFAULT_SHANXI_RULES_INPUT,
+  DEFAULT_TUIDAOHU_RULES_INPUT,
   ErrCode,
   NO_BOT_MAX_WAIT_DEFAULT_MS,
   assertMahjongRulesVariant,
@@ -524,6 +525,17 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       const parsed = parseMahjongRules(value);
       if (parsed.preset !== 'shanxi' || !parsed.sx) {
         throw new Error(`${key} 必须使用 preset=shanxi 且包含 sx 规则`);
+      }
+      assertMahjongRulesVariant(v, parsed);
+      return parsed;
+    }
+    if (v === 'tdh') {
+      const parsed =
+        value === undefined
+          ? parseMahjongRules(DEFAULT_TUIDAOHU_RULES_INPUT)
+          : parseMahjongRules(value);
+      if (parsed.preset !== 'tuidaohu') {
+        throw new Error(`${key} 必须使用 preset=tuidaohu`);
       }
       assertMahjongRulesVariant(v, parsed);
       return parsed;
