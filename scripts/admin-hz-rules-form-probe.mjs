@@ -108,6 +108,8 @@ function baseSnapshot(xzddRules, xlchRules) {
     'game.levels.mahjong.xlch_hz': clone(LEVELS),
     'game.mahjong.xzdd_hz.rules': clone(xzddRules),
     'game.mahjong.xlch_hz.rules': clone(xlchRules),
+    'game.mahjong.xzdd_hz.exchangeThreeSelectable': false,
+    'game.mahjong.xlch_hz.exchangeThreeSelectable': false,
   };
 }
 
@@ -134,8 +136,10 @@ function makeDom(snapshot) {
     snapshot: clone(snapshot),
     versions: {},
     lastPut: null,
+    putLog: [],
     lastConfirm: '',
     failNextPut: null,
+    failPutNext: [],
   };
   window.confirm = (msg) => {
     state.lastConfirm = String(msg ?? '');
@@ -149,22 +153,35 @@ function makeDom(snapshot) {
       const body = JSON.parse(opts.body);
       const put = { key, body, parsed: null, parseError: null };
       state.lastPut = put;
+      state.putLog.push({ key, value: clone(body.value) });
       if (state.failNextPut) {
         const status = state.failNextPut;
         state.failNextPut = null;
         put.parseError = `forced HTTP ${status}`;
         return json(status, { code: status, message: put.parseError });
       }
-      const m = /^game\.mahjong\.(xzdd_hz|xlch_hz)\.rules$/.exec(key);
+      if (state.failPutNext.length > 0) {
+        const next = state.failPutNext[0];
+        if (next.key === key || next.key === '*') {
+          state.failPutNext.shift();
+          put.parseError = `forced HTTP ${next.status}`;
+          return json(next.status, { code: next.status, message: put.parseError });
+        }
+      }
+      const m = /^game\.mahjong\.(xzdd_hz|xlch_hz)\.(rules|exchangeThreeSelectable)$/.exec(key);
       try {
-        if (!m) throw new Error(`unexpected rules key ${key}`);
-        put.parsed = parseMahjongRules(body.value);
-        assertMahjongRulesVariant(m[1], put.parsed);
+        if (!m) throw new Error(`unexpected config key ${key}`);
+        if (m[2] === 'exchangeThreeSelectable') {
+          if (typeof body.value !== 'boolean') throw new Error('selectable must be boolean');
+        } else {
+          put.parsed = parseMahjongRules(body.value);
+          assertMahjongRulesVariant(m[1], put.parsed);
+        }
       } catch (err) {
         put.parseError = String(err?.message ?? err);
         return json(400, { code: 400, message: put.parseError });
       }
-      state.snapshot[key] = clone(put.parsed);
+      state.snapshot[key] = m[2] === 'rules' ? clone(put.parsed) : body.value;
       state.versions[key] = (state.versions[key] ?? 1) + 1;
       return json(200, { code: 0, data: { version: state.versions[key], announced: true } });
     }
@@ -248,6 +265,10 @@ async function runMainScenario(variant) {
   const siblingVerBefore = dom.state.versions[sibKey] ?? 1;
   const card = cardOf(w, variant);
   ok(card !== null, `${tag} 打开变体后渲染红中规则卡`);
+  ok(
+    q(w, `[data-key="game.mahjong.${variant}.exchangeThreeSelectable"]`) === null,
+    `${tag} selectable 独立卡不单独渲染`,
+  );
   ok(card?.querySelector('textarea.json-box') == null, `${tag} 不再使用 JSON 原值编辑器`);
   ok(qa(w, `[data-key="${rulesKey}"] .mj-group`).length === 12,
     `${tag} 12 个分组（4 红中 + 8 四川；实测 ${qa(w, `[data-key="${rulesKey}"] .mj-group`).length}）`);
@@ -290,7 +311,7 @@ async function runMainScenario(variant) {
   ok(controlOf(w, variant, 'fanCap')?.value === '5', `${tag} fanCap 初值 5`);
   ok(controlOf(w, variant, 'fanBase')?.value === '0', `${tag} fanBase 非默认数值 0 初值`);
   ok(controlOf(w, variant, 'claimWindowMs')?.value === '6000', `${tag} claimWindowMs 初值 6000`);
-  ok(controlOf(w, variant, 'exchangeThreeEnabled')?.checked === false, `${tag} exchangeThreeEnabled 初值 false`);
+  ok(controlOf(w, variant, 'exchangeThreeEnabled')?.value === 'fixed_off', `${tag} 换三张模式初值 fixed_off`);
   ok(controlOf(w, variant, 'passHuMode')?.value === 'sameTile', `${tag} passHuMode 初值 sameTile`);
   ok(controlOf(w, variant, 'fanTable.pingHu')?.value === '2', `${tag} fanTable.pingHu 初值 2`);
   ok(controlOf(w, variant, 'optionalFans.tianHu')?.value === '1', `${tag} optionalFans.tianHu 初值 1`);
@@ -325,7 +346,7 @@ async function runMainScenario(variant) {
   setSelect(controlOf(w, variant, 'exchangeDirection'), 'clockwise');
   setInput(controlOf(w, variant, 'fanTable.pingHu'), '4');
   setInput(controlOf(w, variant, 'optionalFans.tianHu'), '0');
-  setCheck(controlOf(w, variant, 'exchangeThreeEnabled'), true);
+  setSelect(controlOf(w, variant, 'exchangeThreeEnabled'), 'fixed_on');
   dom.state.lastPut = null;
   clickEl(w, saveBtnOf(w, variant));
   await waitVersion(w, variant, 3);
@@ -718,11 +739,17 @@ async function runMissingAndBadScenario(variant) {
       fan: { goldenWaitMode: 'weird' },
     },
   };
-  const dom = makeDom(snapshotFor(variant, raw));
+  const missSnap = snapshotFor(variant, raw);
+  missSnap[`game.mahjong.${variant}.exchangeThreeSelectable`] = 'true';
+  const dom = makeDom(missSnap);
   await openVariant(dom, variant);
   const w = dom.window;
   const card = cardOf(w, variant);
   ok(card !== null, `${tag} 缺字段/坏形状快照仍能渲染`);
+  ok(
+    controlOf(w, variant, 'exchangeThreeEnabled')?.value === 'fixed_on',
+    `${tag} 缺/坏 exchangeThreeEnabled 回落 DEFAULTS fixed_on`,
+  );
   ok(controlOf(w, variant, 'fanCap')?.value === '6', `${tag} 越界 fanCap 回落默认 6`);
   ok(controlOf(w, variant, 'fanBase')?.value === '1', `${tag} 非法 fanBase 回落默认 1`);
   ok(controlOf(w, variant, 'scoringPolicy')?.value === 'named', `${tag} 非法 scoringPolicy 回落 named`);
@@ -753,6 +780,7 @@ async function runMissingAndBadScenario(variant) {
   ok(body.hz.hongzhong.exchangeable === true, `${tag} 合法非默认 hz bool 保留`);
   ok(body.hz.fan.goldenWaitMode === 'natural', `${tag} 非法枚举补齐 default`);
   ok(body.hz.wildcard.asWinningTile === true, `${tag} 缺失 hz 组补齐默认`);
+  ok(body.exchangeThreeEnabled === true, `${tag} 缺/坏 enabled 补齐默认 true`);
   ok(same(body.fanTable, { qingYiSe: 3 }), `${tag} 坏类型番键省略、合法番键保留`);
   ok(same(body.additiveFanTable, {}), `${tag} 数组表输出空对象`);
   ok(same(body.optionalFans, {}), `${tag} null 表输出空对象`);
@@ -867,6 +895,196 @@ async function runSearchScenario() {
   ok(dom.errors.length === 0, `搜索态零异常（实测 ${dom.errors.length}）`);
 }
 
+/* ── 场景 9：换三张模式四态合并（仅可选/双键/回滚/401/防重入/移除未知） ── */
+async function runModeScenarioHz(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
+  const selectableKey = `game.mahjong.${variant}.exchangeThreeSelectable`;
+  const sibKey = rulesKeyOf(sibOf(variant));
+  const modeSel = (w) => controlOf(w, variant, 'exchangeThreeEnabled');
+
+  // 仅 selectable 变化：fixed_off -> selectable_off，只写 selectable 键
+  const dom = makeDom(snapshotFor(variant, NON_DEFAULT_RULES));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  ok(modeSel(w)?.value === 'fixed_off', `${tag} 模式场景：NON_DEFAULT 初值 fixed_off`);
+  dom.state.putLog.length = 0;
+  setSelect(modeSel(w), 'selectable_off');
+  clickEl(w, saveBtnOf(w, variant));
+  await waitFor(
+    () =>
+      dom.state.putLog.length === 1 &&
+      !cardOf(w, variant)?.classList.contains('saving') &&
+      modeSel(w)?.value === 'selectable_off',
+  );
+  ok(
+    dom.state.putLog.length === 1 &&
+      dom.state.putLog[0]?.key === selectableKey &&
+      dom.state.putLog[0]?.value === true,
+    `${tag} 仅 selectable 变化只 PUT selectable(true)（实测 ${dom.state.putLog.map((p) => p.key).join(',')}）`,
+  );
+  ok(same(dom.state.snapshot[rulesKey], NON_DEFAULT_RULES), `${tag} 仅 selectable 保存不改规则快照`);
+
+  // 双键变化：selectable_off -> selectable_on（enabled false->true, selectable true 不变？）
+  // 改为 fixed_on -> selectable_on 才能同时变两键；当前 enabled=false, selectable=true：
+  // selectable_off -> selectable_on 改 enabled + selectable 不变？先切到 fixed_off 再 selectable_on。
+  dom.state.putLog.length = 0;
+  setSelect(modeSel(w), 'fixed_off');
+  clickEl(w, saveBtnOf(w, variant));
+  await waitFor(
+    () =>
+      dom.state.putLog.length === 1 &&
+      !cardOf(w, variant)?.classList.contains('saving') &&
+      modeSel(w)?.value === 'fixed_off',
+  );
+  ok(dom.state.putLog[0]?.value === false && dom.state.putLog[0]?.key === selectableKey, `${tag} 回 fixed_off 仅写 selectable`);
+
+  dom.state.putLog.length = 0;
+  setSelect(modeSel(w), 'selectable_on');
+  clickEl(w, saveBtnOf(w, variant));
+  await waitFor(
+    () =>
+      dom.state.putLog.length === 2 &&
+      !cardOf(w, variant)?.classList.contains('saving') &&
+      modeSel(w)?.value === 'selectable_on',
+  );
+  ok(dom.state.putLog[0]?.key === rulesKey && dom.state.putLog[0]?.value?.exchangeThreeEnabled === true, `${tag} 双键先 PUT 规则 enabled=true`);
+  ok(dom.state.putLog[1]?.key === selectableKey && dom.state.putLog[1]?.value === true, `${tag} 双键后 PUT selectable=true`);
+  ok(modeSel(w)?.value === 'selectable_on', `${tag} 双键保存后重渲染 selectable_on`);
+
+  // 双键时 selectable PUT 失败 → 静默回滚规则原值（putLog 第 3 条为旧规则）
+  const rbDom = makeDom(snapshotFor(variant, NON_DEFAULT_RULES));
+  await openVariant(rbDom, variant);
+  const rw = rbDom.window;
+  setSelect(modeSel(rw), 'selectable_on');
+  rbDom.state.failPutNext = [{ key: selectableKey, status: 400 }];
+  rbDom.state.putLog.length = 0;
+  clickEl(rw, saveBtnOf(rw, variant));
+  await waitFor(() => rbDom.state.putLog.length === 3 && !cardOf(rw, variant)?.classList.contains('saving'));
+  ok(rbDom.state.putLog.length === 3, `${tag} 失败回滚共 3 条 PUT（实测 ${rbDom.state.putLog.length}）`);
+  ok(rbDom.state.putLog[0]?.key === rulesKey && rbDom.state.putLog[0]?.value?.exchangeThreeEnabled === true, `${tag} 回滚前首条为规则新值`);
+  ok(rbDom.state.putLog[1]?.key === selectableKey, `${tag} 第二条为失败 selectable`);
+  ok(
+    rbDom.state.putLog[2]?.key === rulesKey &&
+      rbDom.state.putLog[2]?.value?.exchangeThreeEnabled === false,
+    `${tag} 第三条静默回滚规则旧值`,
+  );
+  ok(same(rbDom.state.snapshot[rulesKey], NON_DEFAULT_RULES), `${tag} 回滚后规则快照恢复原值`);
+  ok(cardOf(rw, variant)?.classList.contains('dirty') === true, `${tag} 回滚后卡片保留脏状态`);
+  ok(rbDom.state.lastPut?.key === rulesKey && rbDom.state.lastPut?.parseError === null, `${tag} 末条回滚被真解析接受`);
+  ok(
+    (rw.document.getElementById('status')?.textContent ?? '').includes('换三张模式未生效'),
+    `${tag} 回滚成功提示文案`,
+  );
+  ok(rbDom.errors.length === 0, `${tag} 回滚实例零异常`);
+
+  // 回滚也失败 → 提示部分生效
+  const rbFailDom = makeDom(snapshotFor(variant, NON_DEFAULT_RULES));
+  await openVariant(rbFailDom, variant);
+  const rfw = rbFailDom.window;
+  setSelect(modeSel(rfw), 'selectable_on');
+  rbFailDom.state.failPutNext = [
+    { key: selectableKey, status: 400 },
+    { key: rulesKey, status: 500 },
+  ];
+  rbFailDom.state.putLog.length = 0;
+  clickEl(rfw, saveBtnOf(rfw, variant));
+  await waitFor(() => rbFailDom.state.putLog.length === 3 && !cardOf(rfw, variant)?.classList.contains('saving'));
+  ok(rbFailDom.state.putLog.length === 3, `${tag} 回滚失败路径 3 条 PUT`);
+  ok(
+    (rfw.document.getElementById('status')?.textContent ?? '').includes('保存部分生效'),
+    `${tag} 回滚失败提示「保存部分生效」`,
+  );
+  ok(same(rbFailDom.state.snapshot[rulesKey], rbFailDom.state.putLog[0]?.value), `${tag} 回滚失败时规则保持新值可核对`);
+  ok(rbFailDom.errors.length === 0, `${tag} 回滚失败实例零异常`);
+
+  // 第二次 PUT 401 → 不回滚（仅 2 条 PUT）
+  const authDom = makeDom(snapshotFor(variant, NON_DEFAULT_RULES));
+  await openVariant(authDom, variant);
+  const aw = authDom.window;
+  setSelect(modeSel(aw), 'selectable_on');
+  authDom.state.failPutNext = [{ key: selectableKey, status: 401 }];
+  authDom.state.putLog.length = 0;
+  clickEl(aw, saveBtnOf(aw, variant));
+  await waitFor(() => authDom.state.putLog.length === 2);
+  await sleep(40);
+  ok(authDom.state.putLog.length === 2, `${tag} 次键 401 不回滚（PUT 仍为 2 条）`);
+  ok(authDom.state.putLog.every((p) => p.key !== rulesKey || p.value?.exchangeThreeEnabled === true), `${tag} 401 后无规则回滚 PUT`);
+
+  // 防重入：saving 中重复点击只发一轮请求
+  const reDom = makeDom(snapshotFor(variant, NON_DEFAULT_RULES));
+  await openVariant(reDom, variant);
+  const reW = reDom.window;
+  setSelect(modeSel(reW), 'selectable_on');
+  const origFetch = reW.fetch;
+  let release;
+  let held = false;
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  reW.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (!held && u.includes('/api/admin/config/') && (opts.method ?? 'GET').toUpperCase() === 'PUT') {
+      held = true;
+      await gate;
+    }
+    return origFetch(url, opts);
+  };
+  reDom.state.putLog.length = 0;
+  clickEl(reW, saveBtnOf(reW, variant));
+  await waitFor(() => held);
+  clickEl(reW, saveBtnOf(reW, variant));
+  await sleep(20);
+  release();
+  await waitFor(() => reDom.state.putLog.length === 2 && !cardOf(reW, variant)?.classList.contains('saving'));
+  await sleep(40);
+  ok(reDom.state.putLog.length === 2, `${tag} 保存中重复点击只发一轮双键请求`);
+  ok(reDom.errors.length === 0, `${tag} 防重入实例零异常`);
+
+  // 移除未知字段 + 模式切换走双键保存
+  const unknownRules = clone(NON_DEFAULT_RULES);
+  unknownRules.zzzFuture = 1;
+  const uDom = makeDom(snapshotFor(variant, unknownRules));
+  await openVariant(uDom, variant);
+  const uw = uDom.window;
+  setSelect(modeSel(uw), 'selectable_on');
+  uDom.state.putLog.length = 0;
+  clickEl(uw, dropUnknownBtn(uw, variant));
+  await waitFor(() => uDom.state.putLog.length === 2 && !cardOf(uw, variant)?.classList.contains('saving'));
+  ok(uDom.state.putLog.length === 2, `${tag} 移除未知+模式切换走双键 2 条 PUT`);
+  ok(
+    uDom.state.putLog[0]?.key === rulesKey &&
+      !('zzzFuture' in (uDom.state.putLog[0]?.value ?? {})) &&
+      uDom.state.putLog[0]?.value?.exchangeThreeEnabled === true,
+    `${tag} 移除未知首条规则移除未知字段且写 enabled=true`,
+  );
+  ok(uDom.state.putLog[1]?.key === selectableKey && uDom.state.putLog[1]?.value === true, `${tag} 移除未知次条写 selectable`);
+
+  // 移除未知失败后 removeUnknown 复位：后续普通保存仍保留未知键
+  const uFail = makeDom(snapshotFor(variant, unknownRules));
+  await openVariant(uFail, variant);
+  const ufw = uFail.window;
+  setSelect(modeSel(ufw), 'selectable_on');
+  uFail.state.failPutNext = [{ key: rulesKey, status: 400 }];
+  uFail.state.putLog.length = 0;
+  clickEl(ufw, dropUnknownBtn(ufw, variant));
+  await waitFor(() => uFail.state.putLog.length === 1 && !cardOf(ufw, variant)?.classList.contains('saving'));
+  ok(uFail.state.putLog.length === 1, `${tag} 移除未知首键失败不发 selectable`);
+  uFail.state.putLog.length = 0;
+  clickEl(ufw, saveBtnOf(ufw, variant));
+  await waitFor(() => uFail.state.putLog.length >= 1);
+  ok(
+    uFail.state.putLog[0]?.key === rulesKey && 'zzzFuture' in (uFail.state.putLog[0]?.value ?? {}),
+    `${tag} 失败后普通保存仍保留未知字段（removeUnknown 已复位）`,
+  );
+  ok(uFail.state.snapshot[sibKey] !== undefined, `${tag} 负对照：兄弟快照未被误写`);
+  ok(uDom.errors.length === 0 && uFail.errors.length === 0, `${tag} 移除未知双键实例零异常`);
+  ok(
+    JSON.stringify(snapshotFor(variant, NON_DEFAULT_RULES)) !== JSON.stringify({}),
+    `${tag} 夹具非空`,
+  );
+}
+
 /* ── 矩阵 ─────────────────────────────────────────────────────────────── */
 for (const variant of VARIANTS) {
   await runMainScenario(variant);
@@ -876,6 +1094,7 @@ for (const variant of VARIANTS) {
   await runUnknownScenario(variant);
   await runMissingAndBadScenario(variant);
   await runPresetWarnScenario(variant);
+  await runModeScenarioHz(variant);
 }
 await runSearchScenario();
 

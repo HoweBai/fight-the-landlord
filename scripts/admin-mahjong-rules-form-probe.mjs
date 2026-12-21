@@ -139,6 +139,8 @@ function baseSnapshot(xzddRules, xlchRules) {
     'game.levels.mahjong.xlch': [{ name: '血流休闲', baseScore: 15, entryFeePercent: 0 }],
     'game.mahjong.xzdd.rules': xzddRules,
     'game.mahjong.xlch.rules': xlchRules,
+    'game.mahjong.xzdd.exchangeThreeSelectable': false,
+    'game.mahjong.xlch.exchangeThreeSelectable': false,
   };
 }
 
@@ -160,7 +162,13 @@ function makeDom(snapshot) {
   const { window } = dom;
   window.addEventListener('error', (e) => errors.push(String(e.message)));
   window.confirm = () => true;
-  const state = { snapshot: JSON.parse(JSON.stringify(snapshot)), versions: {}, lastPut: null };
+  const state = {
+    snapshot: JSON.parse(JSON.stringify(snapshot)),
+    versions: {},
+    lastPut: null,
+    putLog: [],
+    failPutNext: null,
+  };
   window.fetch = async (url, opts = {}) => {
     const u = String(url);
     const method = (opts.method ?? 'GET').toUpperCase();
@@ -168,6 +176,14 @@ function makeDom(snapshot) {
       const key = decodeURIComponent(u.slice('/api/admin/config/'.length));
       const body = JSON.parse(opts.body);
       state.lastPut = { key, body };
+      state.putLog.push({ key, value: JSON.parse(JSON.stringify(body.value)) });
+      if (Array.isArray(state.failPutNext) && state.failPutNext.length > 0) {
+        const next = state.failPutNext[0];
+        if (next.key === key || next.key === '*') {
+          state.failPutNext.shift();
+          return json(next.status, { code: next.status, message: `forced HTTP ${next.status}` });
+        }
+      }
       state.snapshot[key] = body.value;
       state.versions[key] = (state.versions[key] ?? 1) + 1;
       return json(200, { code: 0, data: { version: state.versions[key], announced: true } });
@@ -242,6 +258,13 @@ async function runMainScenario(variant) {
   );
   ok(qa(w, '#settings-rows .mj-group').length === 8, `${tag} 8 个分组（实测 ${qa(w, '#settings-rows .mj-group').length}）`);
   ok(qa(w, '#settings-rows .mj-field').length === 20, `${tag} 20 个字段控件（实测 ${qa(w, '#settings-rows .mj-field').length}）`);
+  const selectableKeyMain = `game.mahjong.${variant}.exchangeThreeSelectable`;
+  ok(cardOf(w, selectableKeyMain) === null, `${tag} 换三张可选键不单独渲染简单行`);
+  const modeSelectMain = fieldOf(w, rulesKey, 'exchangeThreeEnabled')?.querySelector('select');
+  ok(
+    modeSelectMain?.tagName === 'SELECT' && modeSelectMain.value === 'fixed_on',
+    `${tag} 换三张模式初值 fixed_on（RULES enabled=true / selectable=false）`,
+  );
   const fanRows = qa(w, '#settings-rows .mj-fan-row');
   ok(fanRows.length === expectedFanRows, `${tag} 番表行数 = 三表键数（实测 ${fanRows.length}/${expectedFanRows}）`);
   const noteRows = fanRows.filter((row) => row.querySelector('.mj-fan-note'));
@@ -453,6 +476,136 @@ async function runMissingFieldScenario(variant) {
   ok(dom.errors.length === 0, `${tag} 缺字段实例零异常（实测 ${dom.errors.length}）`);
 }
 
+/* ── 用例 7：换三张模式四态合并（双键/仅可选/校验/搜索/缺字段/坏值） ────── */
+async function runModeScenario(variant) {
+  const tag = `[${variant}]`;
+  const rulesKey = rulesKeyOf(variant);
+  const selectableKey = `game.mahjong.${variant}.exchangeThreeSelectable`;
+  const dom = makeDom(snapshotFor(variant, RULES));
+  await openVariant(dom, variant);
+  const w = dom.window;
+  ok(cardOf(w, selectableKey) === null, `${tag} 模式场景：selectable 独立卡不渲染`);
+  const modeSelect = () => fieldOf(w, rulesKey, 'exchangeThreeEnabled')?.querySelector('select');
+  ok(modeSelect()?.value === 'fixed_on', `${tag} 模式场景：初值 fixed_on`);
+
+  // fixed_on -> selectable_off：rules 与 selectable 都变化，顺序 rules → selectable
+  dom.state.putLog.length = 0;
+  setInput(modeSelect(), 'selectable_off');
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitFor(
+    () =>
+      dom.state.putLog.length === 2 &&
+      !cardOf(w, rulesKey)?.classList.contains('saving') &&
+      modeSelect()?.value === 'selectable_off',
+  );
+  ok(dom.state.putLog.length === 2, `${tag} 双键保存恰 2 条 PUT（实测 ${dom.state.putLog.length}）`);
+  ok(dom.state.putLog[0]?.key === rulesKey, `${tag} 第一条 PUT 规则键`);
+  ok(dom.state.putLog[0]?.value?.exchangeThreeEnabled === false, `${tag} 双键保存规则 enabled=false`);
+  ok(dom.state.putLog[1]?.key === selectableKey, `${tag} 第二条 PUT selectable 键`);
+  ok(dom.state.putLog[1]?.value === true, `${tag} 双键保存 selectable=true`);
+  ok(modeSelect()?.value === 'selectable_off', `${tag} 双键保存后重渲染 selectable_off`);
+
+  // selectable_off -> fixed_off：enabled 未变、selectable 变 → 仅 1 条 selectable PUT
+  dom.state.putLog.length = 0;
+  setInput(modeSelect(), 'fixed_off');
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await waitFor(
+    () =>
+      dom.state.putLog.length === 1 &&
+      !cardOf(w, rulesKey)?.classList.contains('saving') &&
+      modeSelect()?.value === 'fixed_off',
+  );
+  ok(
+    dom.state.putLog.length === 1 && dom.state.putLog[0]?.key === selectableKey && dom.state.putLog[0]?.value === false,
+    `${tag} 仅 selectable 变化只 PUT selectable(false)（实测 ${dom.state.putLog.map((p) => p.key).join(',')}）`,
+  );
+  ok(dom.state.snapshot[rulesKey].exchangeThreeEnabled === false, `${tag} 仅 selectable 保存不改规则快照`);
+
+  // 本地校验失败 + 改模式 → 零请求
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '9');
+  setInput(modeSelect(), 'selectable_on');
+  dom.state.putLog.length = 0;
+  clickEl(w, saveBtnOf(w, rulesKey));
+  await sleep(40);
+  ok(dom.state.putLog.length === 0, `${tag} 本地校验失败时干选不 PUT`);
+  ok((footStateOf(w, rulesKey)?.textContent ?? '').includes('封顶番数'), `${tag} 本地校验错误写卡片状态行（实测 ${footStateOf(w, rulesKey)?.textContent ?? ''}）`);
+  setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '6');
+
+  // 搜索隐藏键：映射到规则卡、去重、标题计数 1、卡片文案含隐藏键名
+  const search = q(w, '#settings-search');
+  search.value = selectableKey;
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(40);
+  ok(q(w, `[data-key="${rulesKey}"]`) !== null, `${tag} 搜索隐藏键映射到规则卡`);
+  ok(q(w, `[data-key="${selectableKey}"]`) === null, `${tag} 搜索隐藏键不出独立卡`);
+  ok(
+    qa(w, 'h3.settings-section').some((n) => n.textContent === '搜索结果（1）'),
+    `${tag} 搜索映射去重后标题计数 1（实测 ${qa(w, 'h3.settings-section').map((n) => n.textContent).join('|')}）`,
+  );
+  ok(
+    (q(w, `[data-key="${rulesKey}"]`)?.textContent ?? '').includes(selectableKey),
+    `${tag} 规则卡文案含隐藏键名以解释命中`,
+  );
+  search.value = '';
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await sleep(40);
+
+  // 仅 selectable 无 rules：不出幽灵卡
+  const ghostSnap = snapshotFor(variant, RULES);
+  delete ghostSnap[rulesKey];
+  const ghostDom = makeDom(ghostSnap);
+  await waitFor(() => $(ghostDom.window, `nav-cfg-mahjong-${variant}-btn`));
+  await waitFor(() => q(ghostDom.window, '#settings-rows [data-key]'));
+  clickEl(ghostDom.window, $(ghostDom.window, `nav-cfg-mahjong-${variant}-btn`));
+  await sleep(40);
+  const gs = q(ghostDom.window, '#settings-search');
+  gs.value = selectableKey;
+  gs.dispatchEvent(new ghostDom.window.Event('input', { bubbles: true }));
+  await sleep(40);
+  ok(
+    q(ghostDom.window, `[data-key="${rulesKey}"]`) === null &&
+      q(ghostDom.window, `[data-key="${selectableKey}"]`) === null,
+    `${tag} rules 缺失时不出幽灵卡`,
+  );
+  ok(ghostDom.errors.length === 0, `${tag} 幽灵卡实例零异常`);
+
+  // 缺 exchangeThreeEnabled：mode 行不存在，保存 body 不含该键
+  const missRules = JSON.parse(JSON.stringify(RULES));
+  delete missRules.exchangeThreeEnabled;
+  const missDom = makeDom(snapshotFor(variant, missRules));
+  await openVariant(missDom, variant);
+  const mw = missDom.window;
+  ok(fieldOf(mw, rulesKey, 'exchangeThreeEnabled') === null, `${tag} 缺字段不渲染 mode 行`);
+  missDom.state.putLog.length = 0;
+  clickEl(mw, saveBtnOf(mw, rulesKey));
+  await waitFor(() => missDom.state.putLog.length === 1);
+  ok(missDom.state.putLog[0]?.key === rulesKey, `${tag} 缺字段保存写规则键`);
+  ok(!('exchangeThreeEnabled' in (missDom.state.putLog[0]?.value ?? {})), `${tag} 缺字段保存不补写该键`);
+  ok(missDom.errors.length === 0, `${tag} 缺字段实例零异常`);
+
+  // 坏值：enabled="true" / selectable="true" 均严格回落 false 初值 fixed_off
+  const badSnap = snapshotFor(variant, RULES);
+  badSnap[rulesKey] = { ...badSnap[rulesKey], exchangeThreeEnabled: 'true' };
+  badSnap[selectableKey] = 'true';
+  const badDom = makeDom(badSnap);
+  await openVariant(badDom, variant);
+  const bw = badDom.window;
+  ok(
+    fieldOf(bw, rulesKey, 'exchangeThreeEnabled')?.querySelector('select')?.value === 'fixed_off',
+    `${tag} enabled/selectable 坏值严格回落固定关初值`,
+  );
+  badDom.state.putLog.length = 0;
+  clickEl(bw, saveBtnOf(bw, rulesKey));
+  await waitFor(() => badDom.state.putLog.length === 1);
+  ok(
+    badDom.state.putLog[0]?.key === rulesKey &&
+      badDom.state.putLog[0]?.value?.exchangeThreeEnabled === false,
+    `${tag} 坏值保存归一 enabled=false 且不回写坏 selectable`,
+  );
+  ok(badDom.errors.length === 0, `${tag} 坏值实例零异常`);
+  ok(dom.errors.length === 0, `${tag} 模式场景零异常（实测 ${dom.errors.length}）`);
+}
+
 /* ── 矩阵：两变体 × 全组用例 ───────────────────────────────────────────── */
 for (const variant of VARIANTS) {
   await runMainScenario(variant);
@@ -461,6 +614,7 @@ for (const variant of VARIANTS) {
   await runZeroNamedScenario(variant);
   await runUnknownKeyScenario(variant);
   await runMissingFieldScenario(variant);
+  await runModeScenario(variant);
 }
 
 ok(unhandled.length === 0, `零未处理 rejection（实测 ${unhandled.length}）`);

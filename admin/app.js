@@ -756,7 +756,7 @@ const CONFIG_NOTES = {
     ['作用', '血战到底规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
     ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
     ['生效', '保存后新开的血战房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）。'],
+    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在大厅可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xzdd.exchangeThreeSelectable 合并为「换三张模式」四态。'],
   ],
   'game.levels.mahjong.xzdd': [
     ['作用', '血战到底底分表（场次名/底分/台费比例）。'],
@@ -822,7 +822,7 @@ const CONFIG_NOTES = {
     ['作用', '血流成河规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
     ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
     ['生效', '保存后新开的血流房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）。'],
+    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在大厅可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xlch.exchangeThreeSelectable 合并为「换三张模式」四态。'],
   ],
   'game.levels.mahjong.xlch': [
     ['作用', '血流成河底分表（场次名/底分/台费比例）。'],
@@ -1020,6 +1020,7 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xzdd_hz.rules': [
     ['作用', '红中血战到底规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xzdd_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：大厅可选时玩家选择覆盖默认值，未开启时按固定值生效。'],
     ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
     ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
     ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
@@ -1086,6 +1087,7 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xlch_hz.rules': [
     ['作用', '红中血流成河规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xlch_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：大厅可选时玩家选择覆盖默认值，未开启时按固定值生效。'],
     ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
     ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
     ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
@@ -1097,28 +1099,28 @@ const CONFIG_NOTES = {
     ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
   ],
   'game.mahjong.xzdd.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled。'],
+    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
   ],
   'game.mahjong.xlch.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled。'],
+    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
   ],
   'game.mahjong.xzdd_hz.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd_hz.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
   ],
   'game.mahjong.xlch_hz.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch_hz.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
   ],
 };
 
@@ -2001,6 +2003,149 @@ const STRUCT_META = {
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
 };
+
+/* ── 后台「换三张模式」四态合并（2026-12-21 方案 B）────────────────────
+ * 成都四变体规则卡的 exchangeThreeEnabled 字段与独立简单行
+ * game.mahjong.<v>.exchangeThreeSelectable 合并为一个四态控件；底层仍写两个既有配置键。 */
+const EXCHANGE_THREE_MODES = [
+  { id: 'fixed_off', label: '固定关（不换三张）', enabled: false, selectable: false },
+  { id: 'fixed_on', label: '固定开（始终换三张）', enabled: true, selectable: false },
+  { id: 'selectable_off', label: '玩家可选（默认关）', enabled: false, selectable: true },
+  { id: 'selectable_on', label: '玩家可选（默认开）', enabled: true, selectable: true },
+];
+const MERGED_MODE_RULES_KEY = {
+  'game.mahjong.xzdd.exchangeThreeSelectable': 'game.mahjong.xzdd.rules',
+  'game.mahjong.xlch.exchangeThreeSelectable': 'game.mahjong.xlch.rules',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': 'game.mahjong.xzdd_hz.rules',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': 'game.mahjong.xlch_hz.rules',
+};
+const MERGED_MODE_KEYS = new Set(Object.keys(MERGED_MODE_RULES_KEY));
+
+function exchangeModeId(enabled, selectable) {
+  const mode = EXCHANGE_THREE_MODES.find((m) => m.enabled === enabled && m.selectable === selectable);
+  return (mode ?? EXCHANGE_THREE_MODES[0]).id;
+}
+
+/** 递归深比较（键序无关；用于判断规则表单值相对快照是否变化）。 */
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    return a.every((v, i) => deepEqual(v, b[i]));
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
+}
+
+/** 规则卡内「换三张模式」行：div.mj-field 容器 + select.mj-select，返回 { row, read }。 */
+function buildExchangeThreeModeRow({ id, enabled, selectable, onChange }) {
+  const row = el('div', 'mj-field mj-exchange-mode');
+  row.dataset.field = 'exchangeThreeEnabled';
+  const label = el('label', 'mj-label', '换三张模式');
+  label.htmlFor = id;
+  row.append(label, el('code', 'mj-key', 'exchangeThreeEnabled + exchangeThreeSelectable'));
+  const select = document.createElement('select');
+  select.className = 'mj-select';
+  select.id = id;
+  for (const mode of EXCHANGE_THREE_MODES) {
+    const opt = document.createElement('option');
+    opt.value = mode.id;
+    opt.textContent = mode.label;
+    select.append(opt);
+  }
+  select.value = exchangeModeId(enabled, selectable);
+  select.addEventListener('change', onChange);
+  row.append(
+    select,
+    el(
+      'p',
+      'mj-note',
+      '固定开/关：大厅不显示选项，按固定值执行（固定关时不进入换三张流程）。玩家可选：大厅显示开/关，默认选中括号内选项，玩家可自行切换；保存同时写入规则 exchangeThreeEnabled 与大厅可选开关。',
+    ),
+    el('p', 'mj-field-err'),
+  );
+  const read = () => {
+    const mode = EXCHANGE_THREE_MODES.find((m) => m.id === select.value) ?? EXCHANGE_THREE_MODES[0];
+    return { enabled: mode.enabled, selectable: mode.selectable };
+  };
+  return { row, read };
+}
+
+/**
+ * 规则卡共享保存（含换三张模式双键）：本地校验零请求 → 按值变化分派只写规则键/只写
+ * selectable 键/先规则后 selectable；第二次失败回滚规则原值（401 不回滚）。
+ */
+async function saveExchangeModeRules(
+  rulesKey,
+  selectableKey,
+  card,
+  readRules,
+  readMode,
+  { disableEl = null, onFailure = null } = {},
+) {
+  if (card.classList.contains('saving')) return false;
+  card.classList.add('saving');
+  if (disableEl) disableEl.disabled = true;
+  const fail = () => {
+    if (typeof onFailure === 'function') onFailure();
+    return false;
+  };
+  try {
+    let rulesValue;
+    try {
+      rulesValue = readRules();
+    } catch (err) {
+      setRowState(card, err.message, 'err');
+      return fail();
+    }
+    const prevRules = currentConfig[rulesKey]?.value;
+    const prevSelectable = currentConfig[selectableKey]?.value === true;
+    const mode = typeof readMode === 'function' ? readMode() : null;
+    const selectableChanged = mode !== null && mode.selectable !== prevSelectable;
+    const rulesChanged = !deepEqual(rulesValue, prevRules);
+    if (selectableChanged && !rulesChanged) {
+      const res = await putConfigKey(selectableKey, mode.selectable);
+      if (!res.ok) return fail();
+    } else if (rulesChanged && !selectableChanged) {
+      const res = await putConfigKey(rulesKey, rulesValue);
+      if (!res.ok) return fail();
+    } else if (rulesChanged && selectableChanged) {
+      const rulesRes = await putConfigKey(rulesKey, rulesValue);
+      if (!rulesRes.ok) return fail();
+      const selRes = await putConfigKey(selectableKey, mode.selectable);
+      if (!selRes.ok) {
+        const failed = fail();
+        if (selRes.status === 401) return failed;
+        card.classList.add('dirty');
+        if (prevRules !== undefined) {
+          const rb = await putConfigKey(rulesKey, prevRules, { quiet: true });
+          if (rb.ok) {
+            showMsg('换三张模式未生效，规则已恢复原值，请重试', 'err');
+          } else {
+            showMsg('保存部分生效：请刷新后核对配置', 'err');
+          }
+        } else {
+          showMsg('保存部分生效：请刷新后核对配置', 'err');
+        }
+        return failed;
+      }
+    } else {
+      const res = await putConfigKey(rulesKey, rulesValue);
+      if (!res.ok) return fail();
+    }
+    drafts.delete(rulesKey);
+    drafts.delete(selectableKey);
+    await loadAll();
+    return true;
+  } finally {
+    card.classList.remove('saving');
+    if (disableEl) disableEl.disabled = false;
+  }
+}
 
 /* ── 四川麻将规则表单（2026-10-29）────────────────────────────────
  * 描述表是**纯字面量**（无外部标识符、无函数，可含注释）：protocol 门禁
@@ -3499,11 +3644,18 @@ function renderConfigRows({ preserve = false } = {}) {
   let rendered = 0;
   let multiTab = false;
   if (q) {
-    const keys = snapshotKeys().filter(
+    const matched = snapshotKeys().filter(
       (k) =>
         !LEGACY_KEY_SET.has(k) &&
         (k.toLowerCase().includes(q) || notesHaystack(k).includes(q)),
     );
+    const keys = [
+      ...new Set(
+        matched
+          .map((k) => MERGED_MODE_RULES_KEY[k] ?? k)
+          .filter((k) => !MERGED_MODE_KEYS.has(k) && Object.hasOwn(currentConfig, k)),
+      ),
+    ];
     if (keys.length > 0) {
       const title = document.createElement('h3');
       title.className = 'settings-section';
@@ -3559,7 +3711,7 @@ function renderCfgDomain(host, domain) {
     const active = resolveCfgTab(domain, tabs);
     host.append(buildConfigTabStrip(tabs));
     for (const t of tabs) {
-      const keys = t.keys.filter((k) => k in currentConfig);
+      const keys = t.keys.filter((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
       const panel = el('div', 'cfg-tab-panel');
       panel.dataset.tab = t.id;
       panel.hidden = t.id !== active?.id;
@@ -3574,7 +3726,7 @@ function renderCfgDomain(host, domain) {
     return rendered;
   }
   for (const t of tabs) {
-    const keys = t.keys.filter((k) => k in currentConfig);
+    const keys = t.keys.filter((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
     if (keys.length === 0) continue;
     host.append(el('h3', 'settings-section', t.name));
     for (const key of keys) {
@@ -3739,13 +3891,13 @@ function buildMahjongVariantStatus(domain) {
 
 /** 当前页签解析：tabId 必须与 tabDomainId 配对（ddz/pdk 有同名页签）。 */
 function resolveCfgTab(domain, tabs) {
+  const hasVisibleKey = (t) =>
+    t.keys.some((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
   const stored =
-    cfgUI.tabDomainId === domain.id ? tabs.find((t) => t.id === cfgUI.tabId) : null;
-  const active =
-    stored ??
-    tabs.find((t) => t.keys.some((k) => k in currentConfig)) ??
-    tabs[0] ??
-    null;
+    cfgUI.tabDomainId === domain.id
+      ? tabs.find((t) => t.id === cfgUI.tabId && hasVisibleKey(t))
+      : null;
+  const active = stored ?? tabs.find(hasVisibleKey) ?? tabs[0] ?? null;
   cfgUI.tabId = active?.id ?? null;
   cfgUI.tabDomainId = active ? domain.id : null;
   return active;
@@ -3820,6 +3972,13 @@ function btn(text, className) {
 }
 
 function buildKeyCard(key) {
+  // 隐藏的换三张可选键：已并入对应规则卡「换三张模式」控件；理论不可达时给安全占位。
+  if (MERGED_MODE_KEYS.has(key)) {
+    const card = el('div', 'row-card');
+    card.dataset.key = key;
+    card.append(el('p', 'row-state', '已并入对应规则卡的「换三张模式」控件。'));
+    return card;
+  }
   // 组头总闸（搜索/兜底态）：只读总闸卡，标题醒目并引导到麻将总览页修改。
   if (GROUP_HEADER_KEY_SET.has(key)) {
     return buildGameHeader({ name: GROUP_HEADER_LABELS[key] }, key, { readOnly: true });
@@ -4075,6 +4234,8 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
   const snap = ctx.snap && typeof ctx.snap === 'object' ? ctx.snap : {};
   /** 本变体金币场 SBR 开关键（仅提示文案）：…rules → …sbrGoldEnabled。 */
   const sbrGoldKey = rulesKey.replace(/\.rules$/, '.sbrGoldEnabled');
+  const selectableKey = rulesKey.replace(/\.rules$/, '.exchangeThreeSelectable');
+  let modeRead = null;
   const tableNames = new Set(Object.keys(MAHJONG_RULES_FORM.tables));
   const knownPaths = new Set();
   for (const g of MAHJONG_RULES_FORM.groups) {
@@ -4192,6 +4353,17 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     if (group.note) sec.append(el('p', 'mj-group-note', group.note));
     for (const field of group.fields ?? []) {
       if (!Object.hasOwn(snap, field.path)) continue;
+      if (field.path === 'exchangeThreeEnabled') {
+        const built = buildExchangeThreeModeRow({
+          id: `mj-mode-${rulesKey.replace(/[^a-zA-Z0-9_]+/g, '-')}-exchangeThreeEnabled`,
+          enabled: snap.exchangeThreeEnabled === true,
+          selectable: currentConfig[selectableKey]?.value === true,
+          onChange,
+        });
+        modeRead = built.read;
+        sec.append(built.row);
+        continue;
+      }
       sec.append(buildFieldRow(field));
     }
     return sec;
@@ -4327,19 +4499,19 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
       drop.addEventListener('click', async () => {
         if (!confirm(`移除以下字段并保存？\n${names.join('\n')}\n（移除后不可恢复）`)) return;
         removeUnknown = true;
-        let value;
-        try {
-          value = readValue();
-        } catch (err) {
-          removeUnknown = false;
-          ctx.state(err.message, 'err');
-          return;
-        }
-        drop.disabled = true;
-        const res = await putConfigKey(rulesKey, value);
-        drop.disabled = false;
-        if (res.ok) await loadAll();
-        else removeUnknown = false;
+        await saveExchangeModeRules(
+          rulesKey,
+          selectableKey,
+          ctx.card,
+          readValue,
+          () => (modeRead ? modeRead() : null),
+          {
+            disableEl: drop,
+            onFailure: () => {
+              removeUnknown = false;
+            },
+          },
+        );
       });
       b.append(drop);
       box.append(b);
@@ -4391,6 +4563,7 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     for (const [path, read] of fieldRefs) {
       out[path] = read();
     }
+    if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
     out.preset = snap.preset ?? 'chengdu';
     out.rulesVersion = snap.rulesVersion ?? 1;
     for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
@@ -4427,6 +4600,11 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
   }
 
   ctx.bind(readValue, paint);
+  ctx.setSave(({ card }) =>
+    saveExchangeModeRules(rulesKey, selectableKey, card, readValue, () =>
+      modeRead ? modeRead() : null,
+    ),
+  );
   paint();
 }
 
@@ -4822,6 +5000,8 @@ function buildHzRulesEditor(body, ctx, key) {
       ? snap.rulesVersion
       : DEFAULTS.rulesVersion;
   const sbrGoldKey = key.replace(/\.rules$/, '.sbrGoldEnabled');
+  const selectableKey = key.replace(/\.rules$/, '.exchangeThreeSelectable');
+  let modeRead = null;
   const idPrefix = `mj-${key.replace(/[^a-zA-Z0-9_]+/g, '-')}-`;
   const controlId = (path) => idPrefix + path.replace(/\./g, '-');
 
@@ -5036,7 +5216,21 @@ function buildHzRulesEditor(body, ctx, key) {
     sec.dataset.group = group.id;
     sec.append(el('h4', 'mj-group-title', group.title));
     if (group.note) sec.append(el('p', 'mj-group-note', group.note));
-    for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+    for (const field of group.fields ?? []) {
+      if (field.path === 'exchangeThreeEnabled') {
+        const raw = getPath(snap, field.path);
+        const built = buildExchangeThreeModeRow({
+          id: controlId(field.path),
+          enabled: typeof raw === 'boolean' ? raw : DEFAULTS.exchangeThreeEnabled === true,
+          selectable: currentConfig[selectableKey]?.value === true,
+          onChange,
+        });
+        modeRead = built.read;
+        sec.append(built.row);
+        continue;
+      }
+      sec.append(buildFieldRow(field));
+    }
     return sec;
   }
 
@@ -5133,19 +5327,19 @@ function buildHzRulesEditor(body, ctx, key) {
       drop.addEventListener('click', async () => {
         if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
         removeUnknown = true;
-        let value;
-        try {
-          value = readValue();
-        } catch (err) {
-          removeUnknown = false;
-          ctx.state(err.message, 'err');
-          return;
-        }
-        drop.disabled = true;
-        const res = await putConfigKey(key, value);
-        drop.disabled = false;
-        if (res.ok) await loadAll();
-        else removeUnknown = false;
+        await saveExchangeModeRules(
+          key,
+          selectableKey,
+          ctx.card,
+          readValue,
+          () => (modeRead ? modeRead() : null),
+          {
+            disableEl: drop,
+            onFailure: () => {
+              removeUnknown = false;
+            },
+          },
+        );
       });
       b.append(drop);
       box.append(b);
@@ -5282,6 +5476,7 @@ function buildHzRulesEditor(body, ctx, key) {
         out[path] = value;
       }
     }
+    if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
     for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
       const tableOut = removeUnknown ? {} : { ...unknownFan[table] };
       const rows = tableRefs.get(table);
@@ -5345,6 +5540,11 @@ function buildHzRulesEditor(body, ctx, key) {
   }
 
   ctx.bind(readValue, paint);
+  ctx.setSave(({ card }) =>
+    saveExchangeModeRules(key, selectableKey, card, readValue, () =>
+      modeRead ? modeRead() : null,
+    ),
+  );
   paint();
 }
 
@@ -5370,6 +5570,7 @@ function buildStructCard(key) {
   foot.append(state, revertBtn, saveBtn);
 
   const ctx = {
+    card,
     snap: currentConfig[key]?.value,
     state(msg, kind) {
       state.textContent = msg;
@@ -5386,6 +5587,10 @@ function buildStructCard(key) {
   ctx.bind = (getter, resetter) => {
     read = getter;
     reset = resetter;
+  };
+  let saveHandler = null;
+  ctx.setSave = (fn) => {
+    saveHandler = fn;
   };
 
   if (
@@ -5417,7 +5622,10 @@ function buildStructCard(key) {
     card.classList.remove('dirty');
     ctx.state('', '');
   });
-  saveBtn.addEventListener('click', () => saveRow(key, card, read));
+  saveBtn.addEventListener('click', () => {
+    if (saveHandler) saveHandler({ card });
+    else saveRow(key, card, read);
+  });
 
   card.append(head, effect, detail, body, foot);
   return card;
@@ -5751,36 +5959,38 @@ function buildModelEditor(box, ctx) {
  * 单键保存契约：PUT /api/admin/config/{encodeURIComponent(key)}，body {value}。
  * 只按 HTTP status 分流（M1，不读 body.code）；成功返回 {ok:true,data}，其余 {ok:false}。
  */
-async function putConfigKey(key, value) {
+async function putConfigKey(key, value, { quiet = false } = {}) {
   const { status, body } = await api(
     `/api/admin/config/${encodeURIComponent(key)}`,
     { method: 'PUT', body: JSON.stringify({ value }) },
   );
   if (status === 400) {
-    showMsg(`未保存：${body?.message ?? ''}`, 'err');
-    return { ok: false };
+    if (!quiet) showMsg(`未保存：${body?.message ?? ''}`, 'err');
+    return { ok: false, status };
   }
   if (status === 401) {
     backToLogin();
-    showMsg('令牌过期，请重新登录', 'err');
-    return { ok: false };
+    if (!quiet) showMsg('令牌过期，请重新登录', 'err');
+    return { ok: false, status };
   }
   if (status === 0) {
-    showMsg('无法连接服务端', 'err');
-    return { ok: false };
+    if (!quiet) showMsg('无法连接服务端', 'err');
+    return { ok: false, status };
   }
   if (status !== 200 || !body?.data) {
-    showMsg(`保存失败（HTTP ${status}）`, 'err');
-    return { ok: false };
+    if (!quiet) showMsg(`保存失败（HTTP ${status}）`, 'err');
+    return { ok: false, status };
   }
   // 文案逐字（规格 §2.5 / 设计 D6；「读到新值」口径 = 节奏/清理旋钮管理化片设计 r1 🟡10 裁决）：
   // announced 如实透传 —— publish 失败不拦写；「读到新值」≠「已生效」——节奏类键最坏等一个旧间隔。
-  showMsg(
-    body.data.announced
-      ? `已保存（版本 ${body.data.version}）；各服务 ≤60s 内读到新值（节奏类键自下一轮排期起生效）`
-      : `已保存（版本 ${body.data.version}）；推送失败，安全网将在 ≤60s 内拉到新值（节奏类键自下一轮排期起生效）`,
-    body.data.announced ? 'ok' : 'warn',
-  );
+  if (!quiet) {
+    showMsg(
+      body.data.announced
+        ? `已保存（版本 ${body.data.version}）；各服务 ≤60s 内读到新值（节奏类键自下一轮排期起生效）`
+        : `已保存（版本 ${body.data.version}）；推送失败，安全网将在 ≤60s 内拉到新值（节奏类键自下一轮排期起生效）`,
+      body.data.announced ? 'ok' : 'warn',
+    );
+  }
   return { ok: true, data: body.data };
 }
 

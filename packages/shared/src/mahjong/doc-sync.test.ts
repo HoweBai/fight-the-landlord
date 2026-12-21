@@ -127,6 +127,9 @@ describe('mahjong doc-sync', () => {
   it('§8 写明换三张大厅选项配置键（成都四变体）', () => {
     const section = extractSection('## 8.');
     expect(section).toContain('exchangeThreeSelectable');
+    expect(section).toContain('换三张模式');
+    expect(section).toContain('玩家可选（默认关）');
+    expect(section).toContain('玩家可选（默认开）');
     expect(section).toContain('换三张大厅选项');
   });
   it('§8 后台编辑说明麻将总览唯一总闸与大厅可见条件', () => {

@@ -1604,8 +1604,70 @@ ok(
 );
 ok(!app.includes("putConfigKey('game.mahjong.rules'"), '规则表单 PUT 不再硬编码旧共用键');
 ok(
-  (app.match(/putConfigKey\(rulesKey/g) ?? []).length === 3,
-  '预设重置/默认补齐/移除未知三处 PUT 均使用 rulesKey',
+  (app.match(/putConfigKey\(rulesKey/g) ?? []).length === 6,
+  '规则 PUT 共 6 处（预设重置/默认补齐 + 共享保存 4 处含 quiet 回滚）',
+);
+const saveExchangeBlock = functionBody(app, 'async function saveExchangeModeRules');
+ok(
+  saveExchangeBlock !== '' &&
+    saveExchangeBlock.includes('putConfigKey(rulesKey, rulesValue)') &&
+    saveExchangeBlock.includes('putConfigKey(rulesKey, prevRules, { quiet: true })') &&
+    saveExchangeBlock.includes('putConfigKey(selectableKey, mode.selectable)') &&
+    saveExchangeBlock.includes('deepEqual(rulesValue, prevRules)'),
+  'saveExchangeModeRules 含规则/可选双键写与 quiet 回滚',
+);
+const mjEditorBlockForSave = functionBody(app, 'function buildMahjongRulesEditor');
+ok(
+  (mjEditorBlockForSave.match(/putConfigKey\(rulesKey/g) ?? []).length === 2 &&
+    mjEditorBlockForSave.includes('ctx.setSave(') &&
+    mjEditorBlockForSave.includes('saveExchangeModeRules(') &&
+    mjEditorBlockForSave.includes('buildExchangeThreeModeRow('),
+  '血战/血流规则编辑器只保留预设/补齐直接 PUT，保存与移除未知走共享双键保存',
+);
+const hzEditorBlockForSave = functionBody(app, 'function buildHzRulesEditor');
+ok(
+  hzEditorBlockForSave.includes('ctx.setSave(') &&
+    hzEditorBlockForSave.includes('saveExchangeModeRules(') &&
+    hzEditorBlockForSave.includes('buildExchangeThreeModeRow('),
+  '红中规则编辑器接入换三张模式与共享双键保存',
+);
+ok(
+  (app.match(/id: 'fixed_off'/g) ?? []).length === 1 &&
+    app.includes("id: 'fixed_on'") &&
+    app.includes("id: 'selectable_off'") &&
+    app.includes("id: 'selectable_on'") &&
+    app.includes("'固定关（不换三张）'") &&
+    app.includes("'玩家可选（默认关）'"),
+  'EXCHANGE_THREE_MODES 四态选项完整',
+);
+const modeRowBlock = functionBody(app, 'function buildExchangeThreeModeRow');
+ok(
+  modeRowBlock.includes("el('div', 'mj-field mj-exchange-mode')") &&
+    modeRowBlock.includes("row.dataset.field = 'exchangeThreeEnabled'") &&
+    modeRowBlock.includes("select.className = 'mj-select'") &&
+    modeRowBlock.includes('mj-note'),
+  'mode 行保持 div.mj-field 结构 + select.mj-select + note',
+);
+ok(
+  app.includes("MERGED_MODE_KEYS.has(k)") &&
+    app.includes('MERGED_MODE_RULES_KEY[k] ?? k') &&
+    app.includes('new Set('),
+  '隐藏 selectable 键渲染过滤与搜索映射去重存在',
+);
+ok(
+  functionBody(app, 'function buildKeyCard').includes('MERGED_MODE_KEYS.has(key)'),
+  'buildKeyCard 对隐藏键有安全处理',
+);
+ok(
+  functionBody(app, 'function resolveCfgTab').includes('MERGED_MODE_KEYS.has(k)'),
+  'resolveCfgTab 以可见键过滤',
+);
+const putConfigBlock = functionBody(app, 'async function putConfigKey');
+ok(
+  app.includes('putConfigKey(key, value, { quiet = false } = {})') &&
+    putConfigBlock.includes('if (!quiet) showMsg(') &&
+    putConfigBlock.includes('return { ok: false, status };'),
+  'putConfigKey 支持 quiet 与返回 status',
 );
 ok(
   app.includes("rulesKey.replace(/\\.rules$/, '.sbrGoldEnabled')"),
