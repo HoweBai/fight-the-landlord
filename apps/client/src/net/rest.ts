@@ -375,6 +375,8 @@ export function createRoom(payload: {
    * 非麻将带 variant 会被服务端按 10001 拒）。
    */
   variant?: MahjongVariant;
+  /** 麻将 option profile（仅开放换三张大厅选项时携带）。 */
+  profileId?: string;
   /** 山西麻将好友房自定义规则覆盖（仅 variant='sx' + mode='practice' 时带上）。 */
   sxRules?: SxRoomRulesOverrides;
 }): Promise<RestResponse<RoomInfo>> {
@@ -403,6 +405,7 @@ export function joinRoom(
   gameType?: GameType,
   variant?: MahjongVariant,
   playerCount?: number,
+  profileId?: string,
 ): Promise<RestResponse<RoomInfo>> {
   /**
    * S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
@@ -415,6 +418,7 @@ export function joinRoom(
     {
       ...(gameType ? { gameType } : {}),
       ...(variant ? { variant } : {}),
+      ...(profileId ? { profileId } : {}),
       ...(playerCount === 2 ? { playerCount } : {}),
     },
   );

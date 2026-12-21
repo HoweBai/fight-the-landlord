@@ -18,6 +18,7 @@ import {
 } from '@fight-the-landlord/protocol';
 import GameRuleDialog from '../src/components/GameRuleDialog.vue';
 import { useGameStore } from '../src/stores/game';
+import { FAILSAFE_CLIENT_CONFIG } from '../src/composables/useClientConfig';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 let pinia: ReturnType<typeof createPinia>;
@@ -100,6 +101,54 @@ describe('Task 4：共享规则弹层组件', () => {
     expect(onText).not.toContain('带红中：不可参与换三张');
   });
 
+
+  it('换三张大厅选项：规则弹层按当前选择覆盖显示（开/关）', async () => {
+    const store = useGameStore();
+    const rules = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_HZ_RULES,
+      preset: 'chengdu' as never,
+    });
+    const chengdu = { ...rules };
+    store.setMahjongRules('xzdd', chengdu);
+    store.setClientConfig({
+      ...FAILSAFE_CLIENT_CONFIG,
+      games: {
+        mahjong: {
+          enabled: true,
+          supportedPlayerCounts: [4],
+          defaultPlayerCount: 4,
+          baseScoreLevels: [{ name: '场', baseScore: 15 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: false,
+          friendRoomEnabled: false,
+          entryMultiplier: 10,
+          mahjongRules: chengdu,
+          variants: {
+            xzdd: {
+              enabled: true,
+              entryMultiplier: 10,
+              baseScoreLevels: [{ name: '场', baseScore: 15 }],
+              freeRoomEnabled: true,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              exchangeThreeSelectable: true,
+              mahjongRules: chengdu,
+            },
+          },
+        },
+      },
+      mahjongRules: chengdu,
+      mahjongRulesByVariant: { xzdd: chengdu },
+    });
+    store.setMahjongExchangeThree('xzdd', false);
+    const wrapper = mountDialog({ modeKey: 'mahjong:xzdd', prefix: 'lobby' });
+    const text = wrapper.find('.lobby__rule-body').text();
+    expect(text).toContain('换三张：关');
+    expect(text).not.toContain('换三张：开');
+    store.setMahjongExchangeThree('xzdd', true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.lobby__rule-body').text()).toContain('换三张：开');
+  });
   it('无效 modeKey ⇒ 不渲染根节点', () => {
     const wrapper = mountDialog({ modeKey: 'nope', prefix: 'lobby' });
     expect(wrapper.find('.rule-dialog').exists()).toBe(false);

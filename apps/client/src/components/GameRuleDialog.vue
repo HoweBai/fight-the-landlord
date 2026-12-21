@@ -60,9 +60,16 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   // xzdd 缺省回落顶层单值，xlch 不得借用血战的番表）。无规则视图时
   // `buildMahjongRuleSummary(undefined, variant)` 回退对应变体的静态文案。
   const variant: MahjongVariant = current.variant ?? DEFAULT_MAHJONG_VARIANT;
+  const baseRules = store.mahjongRulesByVariant[variant];
+  const rules =
+    current.id === GAME_META.mahjong.id &&
+    baseRules !== undefined &&
+    store.mahjongExchangeThreeSelectable(variant)
+      ? { ...baseRules, exchangeThreeEnabled: store.mahjongExchangeThreeSelected(variant) }
+      : baseRules;
   const desc =
     current.id === GAME_META.mahjong.id
-      ? buildMahjongRuleSummary(store.mahjongRulesByVariant[variant], variant)
+      ? buildMahjongRuleSummary(rules, variant)
       : current.description;
   if (!desc) return [];
 

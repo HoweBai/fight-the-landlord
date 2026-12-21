@@ -230,6 +230,49 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
     expect(wrapper.find('.lobby__rule-dialog').exists(), '点遮罩关闭弹层').toBe(false);
   });
 
+  it('成都麻将卡内换三张选项：仅开放时展示，点击开/关写 store', async () => {
+    const base = gamesConfig(false) as {
+      code: number;
+      data: { games: Record<string, unknown> } & Record<string, unknown>;
+    };
+    base.data.games.mahjong = {
+      enabled: true,
+      supportedPlayerCounts: [4],
+      defaultPlayerCount: 4,
+      baseScoreLevels: [{ name: '血战档', baseScore: 15 }],
+      freeRoomEnabled: true,
+      goldRoomEnabled: false,
+      friendRoomEnabled: false,
+      entryMultiplier: 10,
+      variants: {
+        xzdd: {
+          enabled: true,
+          entryMultiplier: 10,
+          baseScoreLevels: [{ name: '血战档', baseScore: 15 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: false,
+          friendRoomEnabled: false,
+          exchangeThreeSelectable: true,
+        },
+      },
+    };
+    const { wrapper, store } = mountLobby([], base);
+    await flushPromises();
+    const exchange = wrapper.find('.lobby__exchange');
+    expect(exchange.exists(), '开放选项的成都变体卡渲染换三张选项').toBe(true);
+    expect(flat(exchange.text())).toContain('换三张');
+    const buttons = exchange.findAll('.lobby__exchange-btn');
+    expect(buttons).toHaveLength(2);
+    await buttons[1]!.trigger('click');
+    expect(store.mahjongExchangeThreeSelected('xzdd')).toBe(false);
+    expect(store.activeMahjongProfileId).toBe('xzdd_exchange_off');
+    await wrapper.find('.lobby__exchange-btn--active').trigger('click');
+    // 当前 active 为「关」，再点它仍是关（防误触测试：点「开」按钮）
+    await wrapper.findAll('.lobby__exchange-btn')[0]!.trigger('click');
+    expect(store.mahjongExchangeThreeSelected('xzdd')).toBe(true);
+    expect(store.activeMahjongProfileId).toBe('xzdd_exchange_on');
+  });
+
   it('点玩法卡 ⇒ 只写 store 的 activeMode、**不跳页**（片规格 §3 裁决一 · 行为变更）', async () => {
     const { wrapper, store } = mountLobby();
     await flushPromises();

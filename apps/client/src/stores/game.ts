@@ -16,6 +16,7 @@ import {
   ErrCode,
   isGameType,
   MAHJONG_VARIANTS,
+  optionMahjongProfile,
   resolveGameType,
   type ClientConfig,
   type ClientGameConfig,
@@ -430,6 +431,8 @@ export const useGameStore = defineStore('game', {
      * getter `mahjongRulesByVariant` 合并本表与顶层单值（xzdd 缺省回落顶层）。
      */
     mahjongVariantRules: {} as Partial<Record<MahjongVariant, MahjongRulesClientView>>,
+    /** 换三张大厅选项选择（按变体记忆；未选时取规则视图默认值）。 */
+    mahjongExchangeThree: {} as Partial<Record<MahjongVariant, boolean>>,
     /**
      * 入场门槛倍率（`currency.entryMultiplier`，客户端可见的唯一货币键）。
      *
@@ -855,6 +858,51 @@ export const useGameStore = defineStore('game', {
       }
       return out;
     },
+    /** 换三张大厅选项是否对该变体开放（读变体配置 `exchangeThreeSelectable`，缺省/坏值 false）。 */
+    mahjongExchangeThreeSelectable: (s) => (variant: MahjongVariant): boolean => {
+      const raw = s.games.mahjong?.variants?.[variant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      return raw?.exchangeThreeSelectable === true;
+    },
+    /** 换三张选项默认值：取该变体规则视图的 `exchangeThreeEnabled`（缺省 false）。 */
+    mahjongExchangeThreeDefault: (s) => (variant: MahjongVariant): boolean => {
+      const rules =
+        variant === 'xzdd'
+          ? s.mahjongVariantRules.xzdd ?? s.mahjongRules
+          : s.mahjongVariantRules[variant];
+      return rules?.exchangeThreeEnabled === true;
+    },
+    /** 当前生效的换三张选择（未开放选项时恒为默认值）。 */
+    mahjongExchangeThreeSelected: (s) => (variant: MahjongVariant): boolean => {
+      const raw = s.games.mahjong?.variants?.[variant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      const rules =
+        variant === 'xzdd'
+          ? s.mahjongVariantRules.xzdd ?? s.mahjongRules
+          : s.mahjongVariantRules[variant];
+      const fallback = rules?.exchangeThreeEnabled === true;
+      if (raw?.exchangeThreeSelectable !== true) return fallback;
+      const choice = s.mahjongExchangeThree[variant];
+      return typeof choice === 'boolean' ? choice : fallback;
+    },
+    /** 当前麻将卡片对应的 profileId（仅开放换三张选项的成都变体返回 option profile）。 */
+    activeMahjongProfileId(): string | undefined {
+      if (this.activeMode !== 'mahjong') return undefined;
+      const raw = this.games.mahjong?.variants?.[this.activeVariant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      if (raw?.exchangeThreeSelectable !== true) return undefined;
+      const rules =
+        this.activeVariant === 'xzdd'
+          ? this.mahjongVariantRules.xzdd ?? this.mahjongRules
+          : this.mahjongVariantRules[this.activeVariant];
+      const fallback = rules?.exchangeThreeEnabled === true;
+      const choice = this.mahjongExchangeThree[this.activeVariant];
+      const on = typeof choice === 'boolean' ? choice : fallback;
+      return optionMahjongProfile(this.activeVariant, on)?.id;
+    },
     /** 倒计时基准：来自服务端的 `turnDeadlineAt`（F06：不用本地时间判断规则）。 */
     deadlineAt: (s): number | null => s.view?.turnDeadlineAt ?? null,
     /**
@@ -1046,11 +1094,22 @@ export const useGameStore = defineStore('game', {
       if (variant === DEFAULT_MAHJONG_VARIANT) this.mahjongRules = rules;
     },
 
+    /** 设置某变体的换三张大厅选项选择（仅当该变体开放选项时页面会调用）。 */
+    setMahjongExchangeThree(variant: MahjongVariant, on: boolean) {
+      this.mahjongExchangeThree[variant] = on === true;
+    },
+
     setClientConfig(cfg: ClientConfigState) {      // P1-10：服务端配置到达 ⇒ 上一轮的「失败标记」退场（false 现在是权威的「关」）。
       this.clientConfigFailsafe = false;
       this.baseScoreLevels = cfg.baseScoreLevels;
       // 多玩法（S5.4）：`games` 缺省 = 旧服务端（只有斗地主可见）。
       this.games = cfg.games ?? {};
+      for (const variant of MAHJONG_VARIANTS) {
+        const raw = this.games.mahjong?.variants?.[variant] as
+          | { exchangeThreeSelectable?: unknown }
+          | undefined;
+        if (raw?.exchangeThreeSelectable !== true) delete this.mahjongExchangeThree[variant];
+      }
       this.friendRoomEnabled = cfg.friendRoomEnabled;
       this.freeRoomEnabled = cfg.freeRoomEnabled;
       this.goldRoomEnabled = cfg.goldRoomEnabled;

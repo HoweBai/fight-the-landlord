@@ -29,6 +29,7 @@ import {
   ErrCode,
   GAME_META,
   capabilitiesFor,
+  mahjongProfileById,
   type MahjongVariant,
   type RoomInfo,
   type SxRoomRulesOverrides,
@@ -202,6 +203,12 @@ function variantField(): { variant?: MahjongVariant } {
     : {};
 }
 
+/** 麻将 option profile 载荷门控：仅当前变体开放换三张大厅选项时携带 profileId。 */
+function profileField(): { profileId?: string } {
+  const profileId = store.activeMahjongProfileId;
+  return profileId === undefined ? {} : { profileId };
+}
+
 /**
  * 变体展示名（好友房列表标签）：按复合键查卡片名（`GAME_MODES` 是名称的单一真源）。
  */
@@ -216,7 +223,10 @@ function variantLabel(variant: MahjongVariant): string {
  */
 function roomVariantLabel(room: RoomInfo): string {
   if (room.gameType !== GAME_META.mahjong.id) return "";
-  return variantLabel(room.variant ?? DEFAULT_MAHJONG_VARIANT);
+  const base = variantLabel(room.variant ?? DEFAULT_MAHJONG_VARIANT);
+  const def = room.profileId === undefined ? null : mahjongProfileById(room.profileId);
+  const exchange = def?.options.exchangeThree;
+  return exchange === undefined ? base : `${base}·换三张${exchange ? '开' : '关'}`;
 }
 
 /** 好友房弹层是否展开（**不是**路由 —— 页面栈的唯一真源仍是 `auth.page`）。 */
@@ -727,9 +737,12 @@ function setRoomsFailure(reason: string): void {
  */
 function filterRoomsByVariant(list: RoomInfo[]): RoomInfo[] {
   if (store.activeGameType !== GAME_META.mahjong.id) return list;
-  return list.filter(
-    (room) => (room.variant ?? DEFAULT_MAHJONG_VARIANT) === store.activeVariant,
-  );
+  const activeProfile = store.activeMahjongProfileId;
+  return list.filter((room) => {
+    if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== store.activeVariant) return false;
+    if (activeProfile !== undefined) return room.profileId === activeProfile;
+    return room.profileId === undefined;
+  });
 }
 
 /**
@@ -813,6 +826,7 @@ async function match() {
       // 血流成河 T28（spec §4.8.1）：**仅麻将 + 血流**带 variant；xzdd/非麻将省略键
       //（唯一门控点见 `variantField()`；再来一局走的也是本函数 ⇒ 天然保留变体）。
       ...variantField(),
+      ...profileField(),
       // 风控 T8：设备指纹随行（服务器可见、玩家面永不出站 —— K3）
       deviceId: getDeviceId(),
     });
@@ -949,6 +963,21 @@ function roomVariantOf(code: string): MahjongVariant | undefined {
 }
 
 /**
+ * 进房 profile 解析（2026-12-21）：列表项/建房回包给出房间 profile（base 房为 undefined）；
+ * 手输未知房号时退回当前选择的 profile（服务端权威校验，错配 12012）。
+ */
+async function resolveJoinProfile(
+  code: string,
+  knownProfileId?: string,
+): Promise<string | undefined> {
+  if (store.activeGameType !== GAME_META.mahjong.id) return undefined;
+  if (knownProfileId !== undefined) return knownProfileId;
+  const found = rooms.value.find((r) => r.code === code);
+  if (found !== undefined) return found.profileId;
+  return store.activeMahjongProfileId;
+}
+
+/**
  * 进房变体的**唯一解析点**（血流成河 T28 / spec §4.8.1 / D18）——返回值只有 `'xlch'` 或
  * `undefined`（= 载荷省略 variant 键）：
  *
@@ -1029,7 +1058,13 @@ async function resolveJoinPlayerCount(
  * ⚠️ 归一化后的局部变量**叫 `code`**：`game-store-session-reset.test.ts` 的源码级断言
  * （R418：两条进房路径共用 `setRoom`）钉的就是 `store.setRoom(code,` 这个字面量。
  */
-async function join(entered?: string, replayed = false, knownVariant?: MahjongVariant, knownPlayerCount?: number) {
+async function join(
+  entered?: string,
+  replayed = false,
+  knownVariant?: MahjongVariant,
+  knownPlayerCount?: number,
+  knownProfileId?: string,
+) {
   const code = (entered ?? joinCode.value).trim().toUpperCase();
   if (!code || busy.value) return;
   busy.value = true;
@@ -1037,16 +1072,23 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
   try {
     // 血流成河 T28：变体只解析一次，REST 占座与 WS 挂载用同一个值。
     const variant = await resolveJoinVariant(code, knownVariant);
+    const profileId = await resolveJoinProfile(code, knownProfileId);
     let joinPlayerCount = await resolveJoinPlayerCount(code, knownPlayerCount);
     // ① REST 占座（spec §3.2 的 ①）：失败就**不**发 WS、**不**进牌桌（R807）
-    let seated = await rest.joinRoom(code, store.activeGameType, variant, joinPlayerCount);
+    let seated = await rest.joinRoom(
+      code,
+      store.activeGameType,
+      variant,
+      joinPlayerCount,
+      profileId,
+    );
     // 二人斗地主手输房号（列表未知容量）：首试被 12012 拒后，带 playerCount=2 重试一次。
     if (
       seated.code === ErrCode.GAME_UNAVAILABLE &&
       joinPlayerCount === undefined &&
       store.activeGameType === "doudizhu"
     ) {
-      const retry = await rest.joinRoom(code, store.activeGameType, variant, 2);
+      const retry = await rest.joinRoom(code, store.activeGameType, variant, 2, profileId);
       if (retry.code === 0) joinPlayerCount = 2;
       seated = retry;
     }
@@ -1078,7 +1120,7 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
           stopGameSession();
           auth.sessionEnded(playerMessage(report.code, { context: "auth" }));
         },
-        replay: () => (replayed ? Promise.resolve() : join(code, true, variant, knownPlayerCount)),
+        replay: () => (replayed ? Promise.resolve() : join(code, true, variant, knownPlayerCount, knownProfileId)),
       });
       return;
     }
@@ -1095,6 +1137,7 @@ async function join(entered?: string, replayed = false, knownVariant?: MahjongVa
       roomCode: code,
       gameType: store.activeGameType,
       ...(variant === undefined ? {} : { variant }),
+      ...(profileId === undefined ? {} : { profileId }),
       ...(joinPlayerCount === undefined ? {} : { playerCount: joinPlayerCount }),
     });
     if (outcome.status === "blocked") {
@@ -1149,6 +1192,7 @@ async function createAndJoin(replayed = false) {
   notices.dismiss("game-error");
   let roomCode = "";
   let createdVariant: MahjongVariant | undefined;
+  let createdProfileId: string | undefined;
   let createdPlayerCount: number | undefined;
   let sxRulesPayload: SxRoomRulesOverrides | undefined;
   if (isSxActive.value) {
@@ -1167,6 +1211,7 @@ async function createAndJoin(replayed = false) {
       ...(store.selectedBaseScore === null ? {} : { baseScore: store.selectedBaseScore }),
       // 血流成河 T28：**仅麻将 + 血流**带 variant（xzdd/非麻将省略键 —— 见 `variantField()`）。
       ...variantField(),
+      ...profileField(),
       ...(sxRulesPayload === undefined ? {} : { sxRules: sxRulesPayload }),
     });
     if (res.code !== 0) {
@@ -1206,6 +1251,7 @@ async function createAndJoin(replayed = false) {
     // 血流成河 T28：建房回包的 `variant` 是权威变体（麻将必带；非麻将无此键）
     // ⇒ 进房直接用，免一次列表刷新去猜。
     createdVariant = res.data?.variant;
+    createdProfileId = res.data?.profileId;
     createdPlayerCount = res.data?.maxPlayers === 2 && store.activeGameType === 'doudizhu' ? 2 : undefined;
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
@@ -1215,7 +1261,7 @@ async function createAndJoin(replayed = false) {
   } finally {
     busy.value = false;
   }
-  await join(roomCode, false, createdVariant, createdPlayerCount);
+  await join(roomCode, false, createdVariant, createdPlayerCount, createdProfileId);
 }
 
 onMounted(() => {
