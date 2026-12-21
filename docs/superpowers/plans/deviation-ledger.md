@@ -977,3 +977,4 @@
 - **提交**：`50bd0dd`（spec/plan）、`955e761`（客户端迁移+测试）、`24cae5e`（admin/docs 文案）、`bbeffa7`（审查修复）、收尾文档提交。
 - **验证**：定向 client 6 文件/80 项；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test）环境失败；`vue-tsc --noEmit` 通过；admin static 962 + 4 探针通过；doc-sync 20 + shared lint 通过；工作区仅余既有 `M AGENTS.md`。
 - **已知边界/残留**：`CONFIG_CONTROLS` 隐藏键标签「大厅可选换三张」保留；room-service 玩家可见错误文案「该变体未开放大厅换三张选项」未改（后端范围）；store 注释/getter 仍称大厅选项（语义不变）。
+- **部署**：`dev-0700290` 部署测试服成功（GitHub images 构建 run `50810765999`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。
