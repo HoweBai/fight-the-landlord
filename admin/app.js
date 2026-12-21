@@ -756,7 +756,7 @@ const CONFIG_NOTES = {
     ['作用', '血战到底规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
     ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
     ['生效', '保存后新开的血战房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在大厅可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xzdd.exchangeThreeSelectable 合并为「换三张模式」四态。'],
+    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在玩法页开始游戏前可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xzdd.exchangeThreeSelectable 合并为「换三张模式」四态。'],
   ],
   'game.levels.mahjong.xzdd': [
     ['作用', '血战到底底分表（场次名/底分/台费比例）。'],
@@ -822,7 +822,7 @@ const CONFIG_NOTES = {
     ['作用', '血流成河规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
     ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
     ['生效', '保存后新开的血流房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在大厅可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xlch.exchangeThreeSelectable 合并为「换三张模式」四态。'],
+    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在玩法页开始游戏前可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xlch.exchangeThreeSelectable 合并为「换三张模式」四态。'],
   ],
   'game.levels.mahjong.xlch': [
     ['作用', '血流成河底分表（场次名/底分/台费比例）。'],
@@ -1020,7 +1020,7 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xzdd_hz.rules': [
     ['作用', '红中血战到底规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
-    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xzdd_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：大厅可选时玩家选择覆盖默认值，未开启时按固定值生效。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xzdd_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：玩法页开始游戏前开放可选后玩家选择覆盖默认值，未开启时按固定值生效。'],
     ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
     ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
     ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
@@ -1087,7 +1087,7 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.xlch_hz.rules': [
     ['作用', '红中血流成河规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
-    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xlch_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：大厅可选时玩家选择覆盖默认值，未开启时按固定值生效。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xlch_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：玩法页开始游戏前开放可选后玩家选择覆盖默认值，未开启时按固定值生效。'],
     ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
     ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
     ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
@@ -1099,28 +1099,28 @@ const CONFIG_NOTES = {
     ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
   ],
   'game.mahjong.xzdd.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd.exchangeThreeSelectable）。'],
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd.exchangeThreeSelectable）。'],
     ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
   ],
   'game.mahjong.xlch.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch.exchangeThreeSelectable）。'],
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch.exchangeThreeSelectable）。'],
     ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
   ],
   'game.mahjong.xzdd_hz.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd_hz.exchangeThreeSelectable）。'],
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd_hz.exchangeThreeSelectable）。'],
     ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
   ],
   'game.mahjong.xlch_hz.exchangeThreeSelectable': [
-    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch_hz.exchangeThreeSelectable）。'],
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch_hz.exchangeThreeSelectable）。'],
     ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
-    ['注意', '四态：固定关=不换三张且大厅无选项；固定开=始终换三张且大厅无选项；玩家可选=大厅展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
   ],
 };
 
@@ -2064,7 +2064,7 @@ function buildExchangeThreeModeRow({ id, enabled, selectable, onChange }) {
     el(
       'p',
       'mj-note',
-      '固定开/关：大厅不显示选项，按固定值执行（固定关时不进入换三张流程）。玩家可选：大厅显示开/关，默认选中括号内选项，玩家可自行切换；保存同时写入规则 exchangeThreeEnabled 与大厅可选开关。',
+      '固定开/关：玩法页开始游戏前不显示选项，按固定值执行（固定关时不进入换三张流程）。玩家可选：玩法页开始游戏前显示开/关，默认选中括号内选项，玩家可自行切换；保存同时写入规则 exchangeThreeEnabled 与可选开关。',
     ),
     el('p', 'mj-field-err'),
   );
