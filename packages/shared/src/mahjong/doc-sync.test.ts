@@ -73,7 +73,7 @@ describe('mahjong doc-sync', () => {
   it('§8 记录六变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 170 键').toContain('170');
+    expect(section, '§8 应写明全平台 174 键').toContain('174');
     expect(section).toContain('六变体');
 
     // 保留域总闸（两变体共用）。
@@ -123,6 +123,11 @@ describe('mahjong doc-sync', () => {
     }
     // `game.levels.mahjong` 只允许以 `game.levels.mahjong.<v>` 形态出现。
     expect(section).not.toMatch(/game\.levels\.mahjong(?!\.<v>)/);
+  });
+  it('§8 写明换三张大厅选项配置键（成都四变体）', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('exchangeThreeSelectable');
+    expect(section).toContain('换三张大厅选项');
   });
   it('§8 后台编辑说明麻将总览唯一总闸与大厅可见条件', () => {
     const section = extractSection('## 8.');
@@ -186,7 +191,7 @@ describe('红中变体 S1 文档锚点', () => {
   it('§8 写明六变体/170/chengdu_hz 与红中两节点', () => {
     const section = extractSection('## 8.');
     expect(section).toContain('六变体');
-    expect(section).toContain('170');
+    expect(section).toContain('174');
     expect(section).toContain('chengdu_hz');
     expect(section).toContain('红中血战到底');
     expect(section).toContain('红中血流成河');
