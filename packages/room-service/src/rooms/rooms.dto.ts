@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsEnum, IsIn, IsObject } from 'class-validator';
+import { IsInt, IsOptional, IsEnum, IsIn, IsObject, IsString } from 'class-validator';
 import {
   GAME_TYPES,
   MAHJONG_VARIANTS,
@@ -67,6 +67,11 @@ export class CreateRoomDto {
   @IsIn([...MAHJONG_VARIANTS])
   variant?: MahjongVariant;
 
+  /** 麻将 option profile（仅麻将合法；option profile 须大厅换三张选项开启）。 */
+  @IsOptional()
+  @IsString()
+  profileId?: string;
+
   /**
    * 山西麻将好友房自定义规则覆盖（仅 mode='practice' 且 variant='sx' 合法）。
    * 必须显式声明：ValidationPipe({whitelist:true}) 会静默剥掉未声明字段。
@@ -94,6 +99,11 @@ export class JoinRoomDto {
   @IsOptional()
   @IsIn([...MAHJONG_VARIANTS])
   variant?: MahjongVariant;
+
+  /** 麻将 option profile（仅麻将合法；应与房间一致）。 */
+  @IsOptional()
+  @IsString()
+  profileId?: string;
 
   /** 房间容量人数（仅 2 人斗地主需要客户端显式携带；旧客户端省略）。 */
   @IsOptional()

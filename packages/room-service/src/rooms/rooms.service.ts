@@ -8,6 +8,8 @@ import {
   GAME_META,
   isGameType,
   isMahjongVariant,
+  isMahjongProfileId,
+  mahjongProfileById,
   isHongzhongVariant,
   mahjongVariantUnavailableMessage,
   parseMahjongRulesSnapshot,
@@ -23,6 +25,7 @@ import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { claimSeat, readSeats, releaseSeat, cardCountKey, fillAtKey, nicknamesKey, roomBalancesKey, ccstateKey, seatsKey, startAttemptsKey, ROOM_TTL_SECONDS } from './rooms.seats';
 import { MANUAL_ROOM_TIMEOUT_MS, WAITING_TIMEOUT_MS, manualFillDeadlineAt } from './rooms.timeout';
+import { resolveMahjongProfileRequest } from './mahjong-profile';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'cancelled';
 /**
@@ -46,6 +49,8 @@ export interface RoomMeta {
    * 读侧归一：空串/缺失 ⇒ `undefined`（使用方按 `xzdd` 处理）；非空非法 ⇒ 坏房。
    */
   variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 房；缺省 = base profile = variant）。 */
+  profileId?: string;
   /** 山西麻将规则快照（仅 sx 房；4 键含 claimWindowMs）。 */
   sxRules?: SxRulesInput;
   baseScore: number;
@@ -78,6 +83,8 @@ export interface RoomInfo {
    * 旧麻将房（Hash 缺 variant）出站归一为 `xzdd`。
    */
   variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 房条件输出；缺省 = base profile）。 */
+  profileId?: string;
   /** 山西麻将房间规则快照（仅 sx 房条件输出）。 */
   sxRules?: SxRulesInput;
 }
@@ -126,6 +133,7 @@ export function toRoomInfo(room: Room): RoomInfo {
    */
   if (gameType === 'mahjong') {
     info.variant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+    if (room.profileId !== undefined) info.profileId = room.profileId;
   }
   if (gameType === 'mahjong' && info.variant === 'sx' && room.sxRules !== undefined) {
     info.sxRules = room.sxRules;
@@ -243,6 +251,8 @@ export class RoomsService {
        *（非麻将携带 ⇒ `12012`，见下方校验）。缺省由使用方按 `xzdd` 归一（落盘空串）。
        */
       variant?: MahjongVariant;
+      /** 麻将 option profile（仅麻将合法；option profile 须大厅选项开启）。 */
+      profileId?: string;
       /** 山西麻将建房自定义规则覆盖（仅 practice + sx 合法）。 */
       sxRules?: unknown;
       /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（ddz 3 / pdk 3）。 */
@@ -258,16 +268,34 @@ export class RoomsService {
     if (gameType !== 'mahjong' && dto.variant !== undefined) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
     }
+    if (gameType !== 'mahjong' && dto.profileId !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+    }
+    const resolvedProfile =
+      gameType === 'mahjong' ? resolveMahjongProfileRequest(dto.variant, dto.profileId) : null;
+    if (gameType === 'mahjong' && (resolvedProfile === null || !resolvedProfile.ok)) {
+      throw new DomainError(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    }
+    const effectiveVariant = resolvedProfile && resolvedProfile.ok ? resolvedProfile.baseVariant : dto.variant;
+    const optionProfileId =
+      resolvedProfile && resolvedProfile.ok ? resolvedProfile.profileId : undefined;
+    if (
+      optionProfileId !== undefined &&
+      effectiveVariant !== undefined &&
+      !this.configCache.mahjongExchangeThreeSelectable(effectiveVariant)
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+    }
     // 服务层变体开关防御：红中变体开关关闭时直接造房也拒绝（生产外部入口已由 controller 拦截）。
     if (
       gameType === 'mahjong' &&
-      dto.variant !== undefined &&
-      isHongzhongVariant(dto.variant) &&
-      !this.configCache.mahjongVariantEnabled(dto.variant)
+      effectiveVariant !== undefined &&
+      isHongzhongVariant(effectiveVariant) &&
+      !this.configCache.mahjongVariantEnabled(effectiveVariant)
     ) {
       throw new DomainError(
         ErrCode.GAME_UNAVAILABLE,
-        mahjongVariantUnavailableMessage(dto.variant),
+        mahjongVariantUnavailableMessage(effectiveVariant),
       );
     }
     if (dto.sxRules !== undefined) {
@@ -312,7 +340,7 @@ export class RoomsService {
     // 这里 REST 建房与匹配 `createGameRoom` 的**共同校验点**；否则 xlch 专属底分会被
     // xzdd 表拒成 10001。非麻将**不带第 2 实参**（调用形状与旧代码逐字一致）。
     const levelsVariant =
-      gameType === 'mahjong' ? (dto.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+      gameType === 'mahjong' ? (effectiveVariant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // 🔴 **拿不到档位表就失败，绝不静默放行** —— 否则非法值直接绕过校验。
     // 2026-10-21：省略 baseScore 也读表 —— 缺省 = 表内**数值最小档**（不再有代码常量）。
     let levels: { name: string; baseScore: number }[];
@@ -395,7 +423,10 @@ export class RoomsService {
       // 非麻将由上方闸拒绝，这里防御性不落变体。
       // ⚠️ 麻将两变体 B3（2026-12-05）：上面的 `levelsVariant` 归一**只用于配置读取**；
       // 落盘形态保持 T13 契约（未指定 ⇒ 空串，读侧一律归一 xzdd）—— 旧客户端行为零变化。
-      ...(gameType === 'mahjong' && dto.variant !== undefined ? { variant: dto.variant } : {}),
+      ...(gameType === 'mahjong' && (dto.variant !== undefined || optionProfileId !== undefined)
+        ? { variant: effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT }
+        : {}),
+      ...(optionProfileId !== undefined ? { profileId: optionProfileId } : {}),
       ...(sxRules === undefined ? {} : { sxRules }),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
@@ -426,6 +457,8 @@ export class RoomsService {
     variant?: MahjongVariant,
     /** 2 人斗地主：客户端声明的房间容量人数（旧客户端缺省 ⇒ 被拒 12012）。 */
     playerCount?: number,
+    /** 麻将 option profile（仅麻将；缺省 = base profile）。 */
+    profileId?: string,
   ): Promise<Room> {
     const room = await this.findOne(code);
     if (!room) throw new DomainError(ErrCode.ROOM_NOT_FOUND, '房间不存在');
@@ -470,7 +503,29 @@ export class RoomsService {
      * 双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；客户端旧载荷缺 variant = xzdd）——
      * xzdd 房/旧客户端行为零变化；xlch 房缺/错 variant 的旧客户端因此进不来。
      */
-    if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+    if (roomGameType !== 'mahjong' && profileId !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+    }
+    if (roomGameType === 'mahjong') {
+      const resolved = resolveMahjongProfileRequest(variant, profileId);
+      if (!resolved.ok) {
+        throw new DomainError(ErrCode.BAD_PARAM, '麻将规则配置无效');
+      }
+      const roomCanonical = room.profileId ?? roomVariant;
+      const reqCanonical = resolved.profileId ?? resolved.baseVariant;
+      if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+      }
+      if (
+        resolved.option &&
+        !this.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
+      ) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      }
+      if (room.profileId !== undefined && !this.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
+        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      }
+    } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
     }
     /**
@@ -673,7 +728,7 @@ export class RoomsService {
    * （使用方归一 `xzdd`）；但**非空非法**不宽容（坏房 `null` + error，见 `readMeta`）。
    * 山西麻将：`sxRules` 同属可选（旧房缺省 / 非 sx 写空串）。
    */
-  private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant', 'sxRules'] as const;
+  private static readonly OPTIONAL_META_FIELDS = ['gameType', 'variant', 'profileId', 'sxRules'] as const;
 
   /**
    * 元数据写回（**一次 `HSET` 全字段**，不做逐字段读-改-写 —— C11 的教训）。
@@ -706,6 +761,9 @@ export class RoomsService {
                 ? JSON.stringify(source.sxRules)
                 : ''
               : String(source[field]);
+    }
+    if (source.gameType === 'mahjong' && source.profileId !== undefined) {
+      flat.profileId = source.profileId;
     }
     await this.redis.hset(key, flat);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
@@ -754,6 +812,30 @@ export class RoomsService {
         return null;
       }
     }
+    let profileId: string | undefined;
+    if (flat.profileId !== undefined && flat.profileId !== '') {
+      if (!isMahjongProfileId(flat.profileId)) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid profileId ${JSON.stringify(flat.profileId)}`,
+        );
+        return null;
+      }
+      const def = mahjongProfileById(flat.profileId);
+      if (!def || !def.option) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: unknown/invalid profileId ${JSON.stringify(flat.profileId)}`,
+        );
+        return null;
+      }
+      if (variant !== undefined && def.baseVariant !== variant) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: profileId ${JSON.stringify(flat.profileId)} mismatches variant ${JSON.stringify(variant)}`,
+        );
+        return null;
+      }
+      profileId = flat.profileId;
+      if (variant === undefined) variant = def.baseVariant;
+    }
     let sxRules: SxRulesInput | undefined;
     if (flat.sxRules !== undefined && flat.sxRules !== '') {
       if (variant !== 'sx') {
@@ -779,6 +861,7 @@ export class RoomsService {
       gameType,
       // 键缺省（而不是 `variant: undefined`）与旧时代 `Room` 形状一致，避免键集断言漂移。
       ...(variant !== undefined ? { variant } : {}),
+      ...(profileId !== undefined ? { profileId } : {}),
       ...(sxRules !== undefined ? { sxRules } : {}),
       baseScore: Number(flat.baseScore),
       maxPlayers: Number(flat.maxPlayers),
@@ -836,8 +919,9 @@ export class RoomsService {
      * variant 写 `xzdd`，不再依赖空串缺省）；非麻将省略（防御性带值由 `create()` 的既有闸拒绝）。
      */
     variant?: MahjongVariant,
+    profileId?: string,
   ): Promise<Room> {
-    const room = await this.create({ mode, baseScore, gameType, playerCount, variant });
+    const room = await this.create({ mode, baseScore, gameType, playerCount, variant, profileId });
     for (const playerId of playerIds) {
       const claimed = await claimSeat(this.redis, room.code, playerId, false, room.maxPlayers);
       if (!claimed) throw new DomainError(ErrCode.ROOM_FULL, '房间已满');

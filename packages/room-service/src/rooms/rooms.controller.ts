@@ -8,6 +8,7 @@ import {
   type GameType,
 } from '@fight-the-landlord/protocol';
 import { RoomsService, toRoomInfo } from './rooms.service';
+import { resolveMahjongProfileRequest } from './mahjong-profile';
 import { MANUAL_ROOM_TIMEOUT_MS, manualFillDeadlineAt } from './rooms.timeout';
 import { CreateRoomDto, JoinRoomDto } from './rooms.dto';
 import { DomainError, httpException, toHttpException } from '../http/errors';
@@ -110,8 +111,12 @@ export class RoomsController {
        * 开关会被 xzdd 的值误伤 —— 缺键 false 时会拒掉所有麻将好友房建房。
        * 非麻将**不传第 2 实参**（调用形状与旧代码逐字一致）。
        */
+      const resolvedForController =
+        gameType === 'mahjong' ? resolveMahjongProfileRequest(dto.variant, dto.profileId) : null;
       const variantForConfig =
-        gameType === 'mahjong' ? (dto.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+        gameType === 'mahjong'
+          ? (resolvedForController?.ok ? resolvedForController.baseVariant : (dto.variant ?? DEFAULT_MAHJONG_VARIANT))
+          : undefined;
       if (
         !this.configCache.friendRoomEnabled(
           gameType,
@@ -148,6 +153,7 @@ export class RoomsController {
         ...(dto.gameType !== undefined ? { gameType: dto.gameType } : {}),
         ...(dto.playerCount !== undefined ? { playerCount: dto.playerCount } : {}),
         ...(dto.variant !== undefined ? { variant: dto.variant } : {}),
+        ...(dto.profileId !== undefined ? { profileId: dto.profileId } : {}),
         ...(dto.sxRules !== undefined ? { sxRules: dto.sxRules } : {}),
       };
       const room = await this.roomsService.create(input, { timeoutMs: MANUAL_ROOM_TIMEOUT_MS });
@@ -185,14 +191,17 @@ export class RoomsController {
       // JSON `null` 也归一 `undefined`（`@IsOptional` 放行 null ⇒ 不得把它当「已提供」传第 4 参）。
       const variant = dto?.variant ?? undefined;
       const playerCount = dto?.playerCount ?? undefined;
+      const profileId = dto?.profileId ?? undefined;
       const joined =
-        variant === undefined && playerCount === undefined
-          ? await this.roomsService.join(code, userId, gameType)
-          : variant === undefined
-            ? await this.roomsService.join(code, userId, gameType, undefined, playerCount)
-            : playerCount === undefined
-              ? await this.roomsService.join(code, userId, gameType, variant)
-              : await this.roomsService.join(code, userId, gameType, variant, playerCount);
+        profileId !== undefined
+          ? await this.roomsService.join(code, userId, gameType, variant, playerCount, profileId)
+          : variant === undefined && playerCount === undefined
+            ? await this.roomsService.join(code, userId, gameType)
+            : variant === undefined
+              ? await this.roomsService.join(code, userId, gameType, undefined, playerCount)
+              : playerCount === undefined
+                ? await this.roomsService.join(code, userId, gameType, variant)
+                : await this.roomsService.join(code, userId, gameType, variant, playerCount);
       return { code: ErrCode.OK, data: toRoomInfo(joined) };
     } catch (err) {
       throw toHttpException(err);

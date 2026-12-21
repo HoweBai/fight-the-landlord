@@ -9,6 +9,8 @@ import {
   ErrCode,
   capabilitiesFor,
   mahjongVariantOffReason,
+  mahjongProfileById,
+  resolveMahjongProfileRules,
   parseMahjongRulesSnapshot,
   toSxRulesInput,
   type Card,
@@ -277,6 +279,26 @@ export class RoomStartService {
         true,
       );
     }
+    if (isMahjong && room.profileId !== undefined) {
+      const def = mahjongProfileById(room.profileId);
+      if (
+        !def ||
+        !def.option ||
+        variant === undefined ||
+        def.baseVariant !== variant ||
+        !this.configCache.mahjongExchangeThreeSelectable(variant)
+      ) {
+        return this.failPdkStart(
+          code,
+          room,
+          room.players,
+          'rules',
+          'mahjong profile unavailable',
+          options.onSeats,
+          true,
+        );
+      }
+    }
 
     const filled = await this.fillBots(code, room, variant);
     if (!filled) {
@@ -388,8 +410,18 @@ export class RoomStartService {
             throw new Error('sx rules must use preset=shanxi');
           }
         } else {
-          rules = this.configCache.mahjongRules(variant ?? DEFAULT_MAHJONG_VARIANT);
-          assertMahjongRulesVariant(variant ?? DEFAULT_MAHJONG_VARIANT, rules);
+          const baseVariant = variant ?? DEFAULT_MAHJONG_VARIANT;
+          let loaded = this.configCache.mahjongRules(baseVariant);
+          assertMahjongRulesVariant(baseVariant, loaded);
+          if (room.profileId !== undefined) {
+            const def = mahjongProfileById(room.profileId);
+            if (!def || !def.option || def.baseVariant !== baseVariant) {
+              throw new Error(`mahjong profile invalid: ${room.profileId}`);
+            }
+            loaded = resolveMahjongProfileRules(loaded, def);
+            assertMahjongRulesVariant(baseVariant, loaded);
+          }
+          rules = loaded;
         }
       } catch (err) {
         return this.failPdkStart(

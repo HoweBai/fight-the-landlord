@@ -32,6 +32,7 @@ import { CurrencyServiceError, type CurrencyClient } from '../currency/currency.
 import type { ConfigCacheService } from '../config/config-cache.service';
 import type { ReconnectService } from '../reconnect/reconnect.service';
 import type { RoomsService, Room } from '../rooms/rooms.service';
+import { resolveMahjongProfileRequest } from '../rooms/mahjong-profile';
 import { RoomStartService } from '../rooms/rooms.start';
 import { cardCountKey, roomBalancesKey } from '../rooms/rooms.seats';
 // 记牌器收费片：重连/resync 的状态补发（房间状态读/发共用件）。
@@ -389,6 +390,7 @@ async function dispatch(
         message.payload.playerCount,
         // 血流 T14（§4.5.2 / D4）：变体维度进匹配（协议已校验「仅麻将载荷合法」）。
         message.payload.variant,
+        message.payload.profileId,
       );
 
     case 'room.unmatch':
@@ -410,6 +412,7 @@ async function dispatch(
         // 血流 T16（spec §4.5.4 / D18）：WS 入座的变体载荷（协议已校验「仅麻将合法」）。
         message.payload.variant,
         message.payload.playerCount,
+        message.payload.profileId,
       );
 
     case 'room.leave':
@@ -470,6 +473,7 @@ async function handleMatch(
    * 非麻将在这里防御性归一为 `undefined`。
    */
   variant?: MahjongVariant,
+  profileId?: string,
 ): Promise<Ack> {
   /**
    * 维度解析（Task 2.1）：只在这里做一次，后面所有键/比较/入队都读这两个值。
@@ -481,8 +485,20 @@ async function handleMatch(
    * 血流 T14：变体维度的**归一值**（仅麻将；缺省/旧客户端 = xzdd）。
    * 非麻将恒 `undefined` —— 这样 `sameDimensions` 对 ddz/pdk 的比较语义与旧代码等价。
    */
-  const matchVariant =
-    matchGameType === 'mahjong' ? (variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+  let matchVariant: MahjongVariant | undefined;
+  let matchProfileId: string | undefined;
+  if (matchGameType === 'mahjong') {
+    const resolved = resolveMahjongProfileRequest(variant, profileId);
+    if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    matchVariant = resolved.baseVariant;
+    matchProfileId = resolved.profileId;
+    if (
+      matchProfileId !== undefined &&
+      !deps.configCache.mahjongExchangeThreeSelectable(matchVariant)
+    ) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+    }
+  }
   /**
    * **风控 T3 · 封禁读点 ③**（规格 §2.7-2 ③ / C9）：**入队前**读 `risk:banned:{userId}`，
    * 命中 ⇒ ack `11003`（既有码；消息用既有登录面同款文案）。
@@ -553,10 +569,20 @@ async function handleMatch(
    */
   const metaVariant =
     metaGameType === 'mahjong' ? (meta?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+  const metaProfileId = (meta as { profileId?: string } | null)?.profileId;
   const probeVariant = meta === null ? matchVariant : metaVariant;
+  const probeProfileId = meta === null ? matchProfileId : metaProfileId;
   const probeKey =
     meta === null
-      ? matchQueueKey(probeMode, probeGameType, probePlayerCount, probeBaseScore, probeRegion, probeVariant)
+      ? matchQueueKey(
+          probeMode,
+          probeGameType,
+          probePlayerCount,
+          probeBaseScore,
+          probeRegion,
+          probeVariant,
+          probeProfileId,
+        )
       : queueKeyOfTicket(meta);
   /**
    * ② §2.1 三值化：探测**除 `probeMode` 之外的其余两种模式**（原实现只探「另一个」模式
@@ -570,7 +596,15 @@ async function handleMatch(
     deps.redis.zscore(probeKey, userId),
     ...otherModes.map((m) =>
       deps.redis.zscore(
-        matchQueueKey(m, probeGameType, probePlayerCount, probeBaseScore, probeRegion, probeVariant),
+        matchQueueKey(
+          m,
+          probeGameType,
+          probePlayerCount,
+          probeBaseScore,
+          probeRegion,
+          probeVariant,
+          probeProfileId,
+        ),
         userId,
       ),
     ),
@@ -601,7 +635,8 @@ async function handleMatch(
       meta.region === DEFAULT_REGION &&
       // 血流 T14（§4.5.2）：变体是维度的一部分（xzdd 缺失 = 显式 xzdd）；
       // 非麻将双方都归一 undefined ⇒ 比较语义与旧代码等价。
-      metaVariant === matchVariant;
+      metaVariant === matchVariant &&
+      (metaProfileId ?? undefined) === (matchProfileId ?? undefined);
     if (sameDimensions) {
       return fail(ErrCode.ALREADY_IN_QUEUE, 'Already in the match queue');
     }
@@ -709,6 +744,7 @@ async function handleMatch(
     playerCount: matchPlayerCount,
     // 非默认变体写变体维度（xzdd 保持旧调用形状 ⇒ 5 段键与旧 meta 形状）。
     ...(matchVariant !== undefined && matchVariant !== 'xzdd' ? { variant: matchVariant } : {}),
+    ...(matchProfileId !== undefined ? { profileId: matchProfileId } : {}),
   });
   /**
    * **风控 T3 · `risk.deviceReport`**（规格 §2.8 发送侧 / C8 / ⚙️21）：**恰在入队成功后**
@@ -755,6 +791,8 @@ async function handleJoin(
   variant?: MahjongVariant,
   /** 2 人斗地主：客户端声明的房间容量人数；旧客户端缺省 ⇒ 12012。 */
   playerCount?: number,
+  /** 麻将 option profile（仅麻将；缺省 = base profile）。 */
+  profileId?: string,
 ): Promise<Ack> {
   /**
    * **风控 T3 · 封禁读点 ④**（规格 §2.7-2 ④ / C9）：join 前读 `risk:banned:{userId}`，
@@ -798,7 +836,24 @@ async function handleJoin(
    * 客户端旧载荷缺 variant = xzdd）—— xzdd 房/旧客户端零变化；xlch 房缺/错 variant ⇒ 12012。
    */
   const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
-  if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+  if (roomGameType === 'mahjong') {
+    const resolved = resolveMahjongProfileRequest(variant, profileId);
+    if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    const roomCanonical = room.profileId ?? roomVariant;
+    const reqCanonical = resolved.profileId ?? resolved.baseVariant;
+    if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+    }
+    if (
+      resolved.option &&
+      !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
+    ) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+    }
+    if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+    }
+  } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
   }
   /**

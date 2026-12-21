@@ -71,6 +71,8 @@ export interface ConfigCacheStub {
   mahjongRules: ReturnType<typeof vi.fn>;
   /** T11：金币场 sbr burn48 资损闸（缺省 false）。 */
   mahjongSbrGoldEnabled: ReturnType<typeof vi.fn>;
+  /** 换三张大厅选项开关（缺省 false）。 */
+  mahjongExchangeThreeSelectable: ReturnType<typeof vi.fn>;
   /** 多玩法（Task 2.2）：玩法是否开放（2026-10-24 起两个玩法都读开关）。 */
   gameEnabled: ReturnType<typeof vi.fn>;
   /** 玩法开放开关（2026-10-24）：斗地主总开关（缺省 true）。 */
@@ -142,6 +144,7 @@ export function makeConfigCache(
           : { ...DEFAULT_CHENGDU_RULES },
     ),
     mahjongSbrGoldEnabled: vi.fn((_variant?: MahjongVariant) => false),
+    mahjongExchangeThreeSelectable: vi.fn((_variant?: MahjongVariant) => false),
     doudizhuEnabled,
     gameEnabled: vi.fn((gameType: GameType) => {
       switch (gameType) {

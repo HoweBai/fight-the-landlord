@@ -546,6 +546,14 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * `game.mahjong.<v>.sbrGoldEnabled`）。
    * 缺失/非 true ⇒ false（fail-closed：说不清就不放行）。
    */
+  /** 换三张大厅选项开关（成都四变体；缺键/非 true ⇒ false，fail-closed）。 */
+  mahjongExchangeThreeSelectable(v: MahjongVariant): boolean {
+    if (v !== 'xzdd' && v !== 'xlch' && v !== 'xzdd_hz' && v !== 'xlch_hz') return false;
+    return (
+      this.snapshot?.[`game.mahjong.${v}.exchangeThreeSelectable` as ConfigKey]?.value === true
+    );
+  }
+
   mahjongSbrGoldEnabled(v: MahjongVariant): boolean {
     if (v === 'tdh' || v === 'sx') return false; // 推倒胡/山西麻将无 SBR 预设：键存在也不生效
     return this.snapshot?.[`game.mahjong.${v}.sbrGoldEnabled` as ConfigKey]?.value === true;

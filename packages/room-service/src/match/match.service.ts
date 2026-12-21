@@ -8,6 +8,8 @@ import {
   ErrCode,
   GAME_META,
   isGameType,
+  isMahjongProfileId,
+  mahjongProfileById,
   isMahjongVariant,
   supportsPlayerCount,
   type GameType,
@@ -160,7 +162,12 @@ export function matchQueueKey(
   baseScore: number,
   region = DEFAULT_REGION,
   variant?: MahjongVariant,
+  /** 麻将 option profile（非 base；base 省略保持既有键形状）。 */
+  profileId?: string,
 ): string {
+  if (gameType === 'mahjong' && profileId !== undefined) {
+    return `match:queue:${mode}:mahjong:p:${profileId}:${playerCount}:${baseScore}:${region}`;
+  }
   if (gameType === 'doudizhu') {
     // 3 人保持旧 3 段键（旧票零迁移）；2 人竞技版走新 5 段键与 3 人隔离。
     if (playerCount === 2) return `match:queue:${mode}:doudizhu:2:${baseScore}:${region}`;
@@ -175,6 +182,10 @@ export function matchQueueKey(
 /** 扫描队列键的模式（`cancelQueue` 的兜底与每轮匹配扫描共用同一个形状）。 */
 const MATCH_QUEUE_SCAN_PATTERN = 'match:queue:*';
 
+/** 麻将 option profile 队列键（2026-12-21）：`match:queue:<mode>:mahjong:p:<profileId>:<pc>:<score>:<region>`，优先解析。 */
+const PROFILE_QUEUE_KEY_PATTERN = new RegExp(
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:p:([a-z][a-z0-9_]{1,48}):(\\d+):(\\d+):(.+)$`,
+);
 /** 血流 T14（D4）：6 段键 —— **仅 mahjong + xlch**；必须先于 5 段解析。 */
 const VARIANT_QUEUE_KEY_PATTERN = new RegExp(
   `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|xzdd_hz|xlch_hz|tdh|sx):(\\d+):(\\d+):(.+)$`,
@@ -202,6 +213,8 @@ export interface ParsedQueueKey {
   region: string;
   /** 旧 3 段键（部署窗口里的存量队列/旧票）；新 5/6 段键为 false。 */
   legacy: boolean;
+  /** 麻将 option profile（仅 p 段键）。 */
+  profileId?: string;
   /**
    * 血流 T14（D4/§4.5.2）：麻将变体 —— 6 段键 ⇒ `'xlch'`；5 段麻将键 ⇒ `'xzdd'`；
    * 非麻将键该字段**缺省**（ddz/pdk 的既有精确夹具不动）。
@@ -226,6 +239,24 @@ export interface ParsedQueueKey {
  * （调用方跳过），坏键不得把整轮扫描带崩。
  */
 export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
+  const prof = PROFILE_QUEUE_KEY_PATTERN.exec(key);
+  if (prof) {
+    const playerCount = Number(prof[3]);
+    if (!supportsPlayerCount('mahjong', playerCount)) return null;
+    const def = mahjongProfileById(prof[2]!);
+    if (!def || !def.option) return null;
+    return {
+      key,
+      mode: prof[1] as MatchMode,
+      gameType: 'mahjong',
+      playerCount,
+      baseScore: Number(prof[4]),
+      region: prof[5]!,
+      legacy: false,
+      variant: def.baseVariant,
+      profileId: def.id,
+    };
+  }
   const six = VARIANT_QUEUE_KEY_PATTERN.exec(key);
   if (six) {
     const playerCount = Number(six[3]);
@@ -304,6 +335,8 @@ export interface MatchTicket {
    * ddz/pdk 票与旧 xzdd 票都不带此字段，既有精确 `toEqual` 夹具不变。
    */
   variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 票）。 */
+  profileId?: string;
   /**
    * 风控 §2.3/§2.4-2（T2）：`match:meta` 的 `ip` —— 谓词 `sameIp` 的判定输入。
    * 缺 = 字段不存在（fail-open：谓词视为允许；写入点是 T3 的 `addToQueue` 扩展）。
@@ -337,6 +370,7 @@ export function queueKeyOfTicket(ticket: MatchTicket): string {
     ticket.baseScore,
     ticket.region,
     ticket.variant,
+    ticket.profileId,
   );
 }
 
@@ -509,6 +543,11 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.queueKey !== undefined && raw.queueKey !== 'undefined' && raw.queueKey !== '') {
       ticket.queueKey = raw.queueKey;
     }
+    if (raw.profileId !== undefined && raw.profileId !== '') {
+      const def = isMahjongProfileId(raw.profileId) ? mahjongProfileById(raw.profileId) : null;
+      if (def && def.option) ticket.profileId = def.id;
+      else this.logger.warn(`match:meta:${playerId} has invalid profileId ${JSON.stringify(raw.profileId)} — ignoring`);
+    }
     if (raw.gameType !== undefined) {
       if (isGameType(raw.gameType)) {
         ticket.gameType = raw.gameType;
@@ -585,7 +624,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 血流 T14（§4.5.2）：`variant` 只对麻将生效（非麻将传了也按缺省，不自造 12012 ——
      * 协议/入口已先拒）；**仅 `xlch` 写 meta 字段**（缺失 = xzdd），xzdd 仍走 5 段键。
      */
-    dimensions?: { gameType?: GameType; playerCount?: number; variant?: MahjongVariant },
+    dimensions?: { gameType?: GameType; playerCount?: number; variant?: MahjongVariant; profileId?: string },
   ): Promise<void> {
     const gameType = dimensions?.gameType ?? DEFAULT_GAME_TYPE;
     const playerCount = dimensions?.playerCount ?? GAME_META[gameType].defaultPlayerCount;
@@ -596,8 +635,20 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      */
     const variant =
       gameType === 'mahjong' ? (dimensions?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+    const profileId =
+      gameType === 'mahjong' && dimensions?.profileId !== undefined
+        ? dimensions.profileId
+        : undefined;
     await this.assertKnownBaseScore(gameType, baseScore, variant);
-    const queueKey = matchQueueKey(mode, gameType, playerCount, baseScore, region, variant);
+    const queueKey = matchQueueKey(
+      mode,
+      gameType,
+      playerCount,
+      baseScore,
+      region,
+      variant,
+      profileId,
+    );
     const now = this.clock();
     const meta: Record<string, string> = {
       playerId,
@@ -612,6 +663,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       queueKey,
     };
     if (variant && variant !== DEFAULT_MAHJONG_VARIANT) meta.variant = variant;
+    if (profileId !== undefined) meta.profileId = profileId;
     if (extras?.ip !== undefined) meta.ip = extras.ip;
     if (extras?.deviceId !== undefined) meta.deviceId = extras.deviceId;
     await this.redis.hset(matchMetaKey(playerId), meta);
@@ -1073,6 +1125,14 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      */
     const variant = this.variantOf(queue);
     if (variant !== undefined && !this.configCache.mahjongVariantEnabled(variant)) {
+      await this.failExpired(alive, now, queue);
+      return;
+    }
+    if (
+      queue.profileId !== undefined &&
+      variant !== undefined &&
+      !this.configCache.mahjongExchangeThreeSelectable(variant)
+    ) {
       await this.failExpired(alive, now, queue);
       return;
     }
@@ -1699,6 +1759,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       // 房间 meta）—— B3/B4 的开局/结算/好友房列表按 `room.variant ?? 'xzdd'` 读取，
       // 建房起就写入保证全链一致。非麻将不带第 6 参（ddz/pdk 旧调用面零变化）。
       ...(variant === undefined ? [] : ([variant] as const)),
+      ...(queue.profileId === undefined ? [] : ([queue.profileId] as const)),
     );
     // 多玩法 Task 2.4（spec §4.6.1）：claim 的值 = **roomCode**（不是 '1'）——
     // 下一轮扫描据此识别「已开局但票未删」（onSeats 延迟/失败），幂等 cancelQueue 清理。
