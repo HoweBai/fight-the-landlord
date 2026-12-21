@@ -139,6 +139,7 @@ export function parsePdkRules(input: unknown): PdkRulesConfig {
 /** 形状守卫（客户端读取 `/api/config` 基线用）：只认完整 `PdkRulesConfig` 形状。 */
 export function isPdkRulesConfig(value: unknown): value is PdkRulesConfig {
   if (!isObj(value)) return false;
+  if (Object.keys(value).some((k) => !ALL_KEYS.has(k))) return false;
   for (const key of BOOLEAN_KEYS) {
     if (typeof value[key] !== 'boolean') return false;
   }

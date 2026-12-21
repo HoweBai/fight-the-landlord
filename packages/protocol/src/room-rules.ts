@@ -138,6 +138,7 @@ export function parseDdzRules(input: unknown): DdzRulesConfig {
 /** 形状守卫（客户端读取 `/api/config` 基线用）。 */
 export function isDdzRulesConfig(value: unknown): value is DdzRulesConfig {
   if (!isObj(value)) return false;
+  if (Object.keys(value).some((k) => !DDZ_KEYS.has(k))) return false;
   if (typeof value.bombMultiplierEnabled !== 'boolean') return false;
   if (typeof value.springMultiplierEnabled !== 'boolean') return false;
   const cap = value.multiplierCap;
@@ -622,6 +623,43 @@ export function parseMahjongRoomRulesSnapshot(
 ): MahjongRulesConfig {
   if (variant === 'sx') {
     throw new ProtocolError('山西麻将快照请使用 sxRules');
+  }
+  if (variant === 'tdh' && isObj(input)) {
+    // 房间快照可能以完整 MahjongRulesConfig（tuidaohu 预设）形态落盘（merge 产物），
+    // 其余顶层字段会被 parseMahjongRulesSnapshot 忽略；这里只拒绝未知键。
+    const allowed = new Set([
+      'preset',
+      'rulesVersion',
+      'claimWindowMs',
+      'tdh',
+      'scoringPolicy',
+      'fanBase',
+      'fanCap',
+      'fanTable',
+      'additiveFanTable',
+      'rootIncludesKong',
+      'selfDrawMode',
+      'minFanToHu',
+      'exchangeThreeEnabled',
+      'exchangeDirection',
+      'lastFourForcedHu',
+      'passHuMode',
+      'directGangMode',
+      'gangTransfer',
+      'refundOnDraw',
+      'huazhuMode',
+      'huazhuPayees',
+      'chajiaoEnabled',
+      'chajiaoAllSameState',
+      'optionalFans',
+      'exchangeWindowMs',
+      'lackWindowMs',
+    ]);
+    for (const key of Object.keys(input)) {
+      if (!allowed.has(key)) {
+        throw new ProtocolError(`variant=tdh 规则快照含未知键 "${key}"`);
+      }
+    }
   }
   const parsed = parseMahjongRulesSnapshot(input);
   assertMahjongPresetForVariant(variant, parsed);

@@ -8,6 +8,7 @@ import {
   assertMahjongRulesVariant,
   isSichuanVariant,
   isHongzhongVariant,
+  mahjongPresetMatchesVariant,
   mahjongRulesClientView,
   parseConfigValue,
   parseMahjongRules,
@@ -154,6 +155,9 @@ export class ClientConfigController {
         throw new Error('sx rules require preset=shanxi');
       }
       assertMahjongRulesVariant(variant, parsed);
+      if (variant === 'tdh' && !mahjongPresetMatchesVariant('tdh', parsed)) {
+        throw new Error('tdh rules require preset=tuidaohu');
+      }
       return mahjongRulesClientView(parsed);
     } catch {
       this.logger.warn(`${key} invalid; client intro falls back to static`);

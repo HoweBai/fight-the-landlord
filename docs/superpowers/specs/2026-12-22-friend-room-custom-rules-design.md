@@ -1,7 +1,7 @@
 # 好友房自定义规则（除山西麻将外全玩法）
 
 - 日期：2026-12-22
-- 状态：设计稿（待对抗审查）
+- 状态：已实现（设计与计划对抗审查、代码审查已处置；见文末实现进度）
 - 基线：`dev` @ `b7d72e4`（工作区既有 `AGENTS.md` 修改不触碰）
 - 关联：`docs/superpowers/plans/2026-12-22-friend-room-custom-rules.md`
 
@@ -86,12 +86,12 @@
 | D7 | 入房兼容 | 房间带 `mahjongRules` 快照时，REST/WS `join` 只校验 `baseVariant` 相等，忽略客户端 `profileId` 规范值相等与 `exchangeThreeSelectable` 门控（换三张由房间快照决定）；无快照房保持既有 profile 相等逻辑 |
 | D8 | 游戏服务 | 麻将/跑得快已把 `dto.rules` 存入会话并下发视图/机器人，无需改核心；斗地主/二人斗地主会话新增可选 `rules?: DdzRulesConfig`，runtime 解析写入，视图按需带 `ddzRules`，`settle` 按规则计算倍率；旧会话无 `rules` ⇒ 默认全开不封顶 |
 | D9 | 客户端配置 | `/api/config` 的 `games.paodekuai` 增加 `pdkRules`，`games.doudizhu` 增加 `ddzRules`（均为服务端计算的默认值；麻将已有 `mahjongRules`）；**`MahjongRulesClientView` 增加 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState` 3 字段**（表单需要完整服务端初值与白名单一致；同步更新 protocol `client-view.test.ts` 的禁用列表与键集）；旧服务端缺 `pdkRules`/`ddzRules` 或形状非法 ⇒ 客户端用 protocol 默认常量作**基线**（仅 diff 比较，不直接提交，见 D15） |
-| D10 | 客户端好友房表单 | `game.vue` 好友房弹层按当前玩法/变体渲染规则表单（SX 原样；新增斗地主/跑得快/推倒胡/成都四变体/红中扩展组）；**提交只含用户改动字段的稀疏覆盖对象**（相对打开表单时的服务端基线逐字段/逐嵌套子键 diff；无改动则**省略整个覆盖字段**，由服务端按当前全局配置生效；避免缓存陈旧/缺字段时空覆盖全局默认）；数值越界/非整数、红中依赖冲突在本地校验拦截；麻将非 sx 创建**不**发送 `profileId`；创建后自进房传 `knownProfileId=null`（已知无 profile，不再回落大厅 `activeMahjongProfileId`） |
+| D10 | 客户端好友房表单 | `game.vue` 好友房弹层按当前玩法/变体渲染规则表单（SX 原样；新增斗地主/跑得快/推倒胡/成都四变体/红中扩展组）；**提交只含用户改动字段的稀疏覆盖对象**（相对打开表单时的服务端基线逐字段/逐嵌套子键 diff；无改动时成都四变体仍发送空覆盖对象 `mahjongRules: {}` 让服务端按当前全局规则冻结房间快照——保证房间形态/列表过滤/派生 profileId/旧客户端一致；其余玩法无改动则**省略整个覆盖字段**）；数值越界/非整数、红中依赖冲突在本地校验拦截；麻将非 sx 创建**不**发送 `profileId`；创建后自进房传 `knownProfileId=null`（已知无 profile，不再回落大厅 `activeMahjongProfileId`） |
 | D11 | 房型信息 | `RoomInfo` 条件输出 `pdkRules`/`mahjongRules`/`ddzRules`（仅对应房间存在快照时）；`sxRules` 不变；非对应玩法不出现新键。**旧客户端兼容**：成都四变体带 `mahjongRules` 快照的房间，`toRoomInfo` **派生输出**（不落盘）与 `exchangeThreeEnabled` 一致的 `profileId`（`optionMahjongProfile(variant, exchange)`，如 `xzdd_exchange_on/off`）；房间 meta 的 `profileId` 仍缺省，join 放宽依据是 `room.mahjongRules !== undefined` |
 | D12 | 协议落点 | `parsePdkRules`/`DEFAULT_PDK_RULES` 迁入 protocol（保留 `Object.freeze` 与 `undefined/null ⇒ 副本` 语义；shared 原路径 re-export 保持兼容）；新增 `packages/protocol/src/room-rules.ts` 承载各玩法覆盖类型、partial 解析、合并与快照校验，并导出 `isPdkRulesConfig`/`isDdzRulesConfig` 供客户端校验配置形状；`ClientGameConfig` 增加 `pdkRules?`/`ddzRules?`；同步更新 `rpc.ts` 的 `StartGameRequest.rules` 注释 |
 | D13 | 文档/机械闸 | 更新 `tools/conformance/src/slices/slice-07.2-hardening.ts` 的 `ROOM_META_FIELDS`（10→13）；更新 `docs/client-protocol.md` 与 `docs/games/paodekuai.md`、`docs/games/guangdong-tuidaohu.md`、`docs/games/mahjong.md`、`docs/games/shanxi-mahjong.md` 的建房规则说明；不改 config 键计数/admin 静态计数 |
 | D14 | 客户端列表过滤 | `filterRoomsByVariant`：带 `mahjongRules` 快照的麻将在同变体内**不受大厅 `activeMahjongProfileId` 过滤**（始终展示）；无快照房维持现有 profile 过滤；房间标签换三张优先读 `room.mahjongRules.exchangeThreeEnabled`（tdh/sx 不显示换三张标签）；既有 `game-mahjong-exchange-ui.test.ts` 的 profile 过滤/进房用例保持，并补快照房用例 |
-| D15 | 客户端载荷去向 | `createAndJoin` 去掉 `profileField()`；麻将非 sx 只附带非空 `mahjongRules` diff；创建成功后的 join 以 `knownProfileId=null` 表示「已知该房无 profile」`resolveJoinProfile` 直接返回 `undefined`（不回落大厅选项）；列表点击仍取 `room.profileId`（快照房为服务端派生值）；手输未知房号保留既有回落语义 |
+| D15 | 客户端载荷去向 | `createAndJoin` 去掉 `profileField()`；麻将非 sx 只附带非空 `mahjongRules` diff（成都四变体空 diff 发 `{}`）；创建成功后的 join 以 `knownProfileId=null` 表示「已知该房无 profile」`resolveJoinProfile` 直接返回 `undefined`（不回落大厅选项）；列表点击仍取 `room.profileId`（快照房为服务端派生值）；手输未知房号保留既有回落语义 |
 | D16 | 发布顺序 | 后端（protocol 构建产物 + config-service/room-service/game-service）全部先于客户端发布；滚动窗口内旧 room-service 的 DTO whitelist 会静默剥离新字段、旧 game-service 会忽略 ddz rules、旧 `readMeta` 会忽略新字段——不承诺跨版本兼容，登记 `deviation-ledger.md`。客户端表单对坏/缺失配置仅作基线 diff，不主动提交未改动字段，降低静默覆盖面 |
 | D17 | 红中表单联动 | 红中表单按 `HZ_RULE_DEPENDENCIES` 做 UI 联动：`discardMeldable` 仅在 `meldable && discardable` 时可勾选，否则强制取消；`discardHuable` 仅在 `discardable && wildcard.asWinningTile` 时可勾选，否则强制取消；build 前再做一次依赖校验，违例本地报错不发请求（同 SX 报听→包牌联动先例） |
 | D18 | 已知边界 | 规则介绍弹层 `GameRuleDialog` 仍展示服务端全局规则（好友房自定义规则以牌桌视图快照 `mahjongRules`/`pdkRules`/`ddzRules` 为准），不在本片改弹层；斗地主 HUD/结算仍显示「春天」事实字段，但 `multiplier` 按开关计算（`view.ddzRules` 已下发，展示增强另立片）；斗地主牌型规则另立片 |
@@ -324,3 +324,28 @@
 - **低-9（配置形状守卫/规则弹层差异）**：已增 D12 形状守卫；GameRuleDialog 差异登记 D18。
 - **低-10（细节）**：已更新文档实际文件名、ddz2 早退分支 loadSession 校验、错误优先级、
   configCache 失败语义、DdzBoard 展示边界、pdk 迁移保留 freeze 语义（D5/D12/4.4/4.7/D18）。
+
+### 2026-12-22 独立代码审查（b7d72e4..c8fe7a6）
+
+- **C1（Critical：成都四变体未改表单建房无快照 → 列表被 profile 过滤隐藏）**：已修复——客户端对成都四变体空 diff 仍发送 `mahjongRules: {}`；服务端按全局冻结快照 → 列表可见/派生 profileId/旧客户端一致。补客户端测试（未改表单创建 payload 含 `{}`）。
+- **I1（规则校验早于既有 12012 闸）**：已修复——override 范围/形状校验移到 `gameEnabled`/`supportsRoomPlayerCount`/底分档位闸之后；`profileId + mahjongRules` 互斥提前到 selectable 闸之前；补顺序测试。
+- **I2（滚动部署偏差未登记）**：已在 `deviation-ledger.md` 登记发布顺序与三类静默降级。
+- **I3（3 人 loadSession 坏 rules 缺测试）**：已补 3 人坏 rules ⇒ null 回归测试。
+- **Minor 处置**：protocol `isPdkRulesConfig`/`isDdzRulesConfig` 拒绝未知键；tdh 快照拒绝未知顶层键（允许完整 MahjongRulesConfig 已知键，因房间存完整快照）；config-service `readMahjongRules` 对 tdh 严格 `preset=tuidaohu`；补 tdh `rulesVersion`/`claimWindowMs` 保留 base 断言；补客户端跑得快越界本地拦截测试；`rooms-custom-rules` 覆盖空覆盖对象冻结快照。
+
+## 9. 实现进度（2026-12-22）
+
+- 提交：`1a3cc27` protocol、`1783fdd` shared、`ed57c82` room-service、`c465ab7` game-service、`b8eabb5` config-service、`6a72f97` client、`c8fe7a6` docs/conformance，以及代码审查修复提交（见 git log）。
+- 已实现：protocol 覆盖解析/合并/快照校验与客户端视图 3 字段；shared ddz/ddz2 计分规则；room-service 建房校验/快照/readMeta/toRoomInfo 派生/join 放宽/start 快照优先/config-cache tdh 默认；game-service ddz 规则入会话/视图/loadSession 校验；config-service `/api/config` pdkRules/ddzRules；client 全玩法规则表单/稀疏 diff/红中联动/列表过滤与标签/knownProfileId；conformance ROOM_META_FIELDS 13；文档更新。
+- 验证与审查修复记录见文末/计划与 deviation-ledger。
+
+## 10. 最终验证（2026-12-22）
+
+- protocol：build + 40 files / 489 passed + lint
+- shared：build + 70 files / 818 passed + lint
+- room-service：72 files / 1224 passed + lint
+- game-service：47 files / 366 passed + lint
+- config-service：27 files / 518 passed + lint（并行负载下 `admin-accounts` 单测曾超时，单独复跑 27 passed）
+- client：165 passed + 2 skipped files（2294 passed / 2 skipped；仅既有环境失败 `test/app-endpoint.test.ts`：`.mjs` SyntaxError，0 test）+ `vue-tsc --noEmit` 通过
+- conformance：lint + 6 files / 70 passed
+- 工作区仅余既有 `M AGENTS.md` 未提交修改（未触碰）

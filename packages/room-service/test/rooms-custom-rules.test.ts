@@ -114,10 +114,26 @@ describe('好友房自定义规则（pdkRules / mahjongRules / ddzRules）', () 
       mahjongRules: { exchangeThreeEnabled: true },
     });
     expect(toRoomInfo({ ...on, players: [] }).profileId).toBe('xlch_exchange_on');
+
+    // 空覆盖对象（客户端未改表单但仍要冻结快照）⇒ 按全局规则冻结并派生 profileId
+    cache.mahjongRules.mockReturnValue(DEFAULT_CHENGDU_RULES);
+    const emptyOv = await service.create({
+      mode: 'practice',
+      roomCode: 'MJCR03',
+      gameType: 'mahjong',
+      variant: 'xzdd',
+      mahjongRules: {},
+    });
+    expect(emptyOv.mahjongRules).toEqual(DEFAULT_CHENGDU_RULES);
+    expect(toRoomInfo({ ...emptyOv, players: [] }).profileId).toBe('xzdd_exchange_on');
   });
 
   it('推倒胡：tdh 4 键合并保留 fanTable 与未覆盖子键；base 缺 tdh 用默认', async () => {
-    cache.mahjongRules.mockReturnValue(DEFAULT_TUIDAOHU_RULES);
+    cache.mahjongRules.mockReturnValue({
+      ...DEFAULT_TUIDAOHU_RULES,
+      rulesVersion: 7,
+      claimWindowMs: 8000,
+    });
     const created = await service.create({
       mode: 'practice',
       roomCode: 'TDHCR1',
@@ -126,6 +142,8 @@ describe('好友房自定义规则（pdkRules / mahjongRules / ddzRules）', () 
       mahjongRules: { tdh: { allowChi: true, gangScores: { melded: 8 } } },
     });
     expect(created.mahjongRules?.preset).toBe('tuidaohu');
+    expect(created.mahjongRules?.rulesVersion).toBe(7);
+    expect(created.mahjongRules?.claimWindowMs).toBe(8000);
     expect(created.mahjongRules?.tdh).toMatchObject({
       allowChi: true,
       gangScores: meldedGang(8),
@@ -367,6 +385,43 @@ describe('好友房自定义规则（pdkRules / mahjongRules / ddzRules）', () 
     await expect(
       service.join('JOIN02', 'u1', 'mahjong', undefined, undefined, 'xzdd_exchange_on'),
     ).rejects.toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+  });
+
+  it('错误优先级：既有 12012 闸先于规则校验；profileId+mahjongRules 互斥先于 selectable 闸', async () => {
+    cache.paodekuaiEnabled.mockReturnValue(false);
+    await expect(
+      service.create({
+        mode: 'practice',
+        roomCode: 'ORD001',
+        gameType: 'paodekuai',
+        pdkRules: { nope: 1 },
+      }),
+    ).rejects.toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+    expect(redis.hashes.has('room:ORD001')).toBe(false);
+
+    cache.doudizhuTwoPlayerEnabled.mockReturnValue(false);
+    await expect(
+      service.create({
+        mode: 'practice',
+        roomCode: 'ORD002',
+        gameType: 'doudizhu',
+        playerCount: 2,
+        ddzRules: { nope: 1 },
+      }),
+    ).rejects.toMatchObject({ code: ErrCode.GAME_UNAVAILABLE });
+
+    cache.mahjongExchangeThreeSelectable.mockReturnValue(false);
+    await expect(
+      service.create({
+        mode: 'practice',
+        roomCode: 'ORD003',
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        profileId: 'xzdd_exchange_on',
+        mahjongRules: {},
+      }),
+    ).rejects.toMatchObject({ code: ErrCode.BAD_PARAM });
+    expect(redis.hashes.has('room:ORD003')).toBe(false);
   });
 
   it('ValidationPipe：新规则字段用 @Allow 不在 pipe 层抛 400；未声明字段仍被剥离', async () => {

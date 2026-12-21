@@ -533,7 +533,7 @@ function buildDdzRulesPayload(): DdzRoomRulesOverrides | null {
   const rawCap = ddzForm.multiplierCap;
   const cap = rawCap === "" || rawCap === null ? null : rawCap;
   if (cap !== null && !validInt(cap, 1, 1024)) {
-    showGameError("game-error", "斗地主规则参数无效：封顶倍数需为 1–1024 的整数");
+    showGameError("game-error", "本玩法规则参数无效：封顶倍数需为 1–1024 的整数");
     return null;
   }
   const full: DdzRulesConfig = {
@@ -1730,7 +1730,13 @@ async function createAndJoin(replayed = false) {
       busy.value = false;
       return;
     }
-    if (Object.keys(payload).length > 0) mahjongRulesPayload = payload;
+    if (Object.keys(payload).length > 0) {
+      mahjongRulesPayload = payload;
+    } else if (isSichuanVariant(store.activeVariant)) {
+      // 成都四变体：即使未改表单也发送空覆盖对象，让服务端按当前全局规则冻结快照，
+      // 从而固定房间形态（RoomInfo 派生 profileId、列表过滤/旧客户端兼容一致）。
+      mahjongRulesPayload = {};
+    }
   }
   try {
     const res = await rest.createRoom({
@@ -2196,7 +2202,7 @@ onUnmounted(() => stopBgm());
                 </view>
                 <view v-else-if="isDdzActive" class="game__rule-form game__ddz-rules">
                   <view class="game__sx-title-row">
-                    <text class="game__sx-title">斗地主规则（仅本房生效）</text>
+                    <text class="game__sx-title">{{ mode.name }}规则（仅本房生效）</text>
                     <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
                   </view>
                   <view class="game__sx-checks">

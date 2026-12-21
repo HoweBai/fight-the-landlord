@@ -63,6 +63,7 @@ describe('斗地主规则（ddzRules）', () => {
     expect(isDdzRulesConfig(DEFAULT_DDZ_RULES)).toBe(true);
     expect(isDdzRulesConfig({ ...DEFAULT_DDZ_RULES, multiplierCap: 0 })).toBe(false);
     expect(isDdzRulesConfig({ ...DEFAULT_DDZ_RULES, bombMultiplierEnabled: 1 })).toBe(false);
+    expect(isDdzRulesConfig({ ...DEFAULT_DDZ_RULES, nope: true })).toBe(false);
   });
 });
 
@@ -96,6 +97,7 @@ describe('跑得快规则（pdkRules）', () => {
     expect(isPdkRulesConfig(DEFAULT_PDK_RULES)).toBe(true);
     expect(isPdkRulesConfig({ ...DEFAULT_PDK_RULES, airplaneWings: 'bad' })).toBe(false);
     expect(isPdkRulesConfig(undefined)).toBe(false);
+    expect(isPdkRulesConfig({ ...DEFAULT_PDK_RULES, nope: 1 })).toBe(false);
   });
 });
 
@@ -171,7 +173,7 @@ describe('麻将房间规则覆盖（mahjongRules）', () => {
     expect(() => parseMahjongRoomOverrides('sx', {})).toThrow();
   });
 
-  it(' td h：只接受 tdh 子集，4 键构造合并保留 base fanTable 与未覆盖子键', () => {
+  it('tdh：只接受 tdh 子集，4 键构造合并保留 base fanTable 与未覆盖子键', () => {
     const base = {
       ...DEFAULT_TUIDAOHU_RULES,
       tdh: {
@@ -295,5 +297,11 @@ describe('麻将房间规则覆盖（mahjongRules）', () => {
     expect(() => parseMahjongRoomRulesSnapshot('xzdd', DEFAULT_CHENGDU_HZ_RULES)).toThrow();
     expect(() => parseMahjongRoomRulesSnapshot('xzdd_hz', DEFAULT_CHENGDU_RULES)).toThrow();
     expect(() => parseMahjongRoomRulesSnapshot('sx', DEFAULT_CHENGDU_RULES)).toThrow();
+    expect(() =>
+      parseMahjongRoomRulesSnapshot('tdh', {
+        preset: 'tuidaohu',
+        nope: true,
+      }),
+    ).toThrow();
   });
 });

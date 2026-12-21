@@ -281,6 +281,7 @@ describe('T28：建房 / 入座载荷的 variant（REST + WS 同一条进房链�
       gameType: 'mahjong',
       playerCount: 4,
       variant: 'xlch',
+      mahjongRules: {},
     });
 
     const restJoin = calls.find(
@@ -325,6 +326,7 @@ describe('T28：建房 / 入座载荷的 variant（REST + WS 同一条进房链�
       baseScore: 80,
       gameType: 'mahjong',
       playerCount: 4,
+      mahjongRules: {},
     });
 
     const restJoin = calls.find(

@@ -331,6 +331,14 @@ export class RoomsService {
     const effectiveVariant = resolvedProfile && resolvedProfile.ok ? resolvedProfile.baseVariant : dto.variant;
     const optionProfileId =
       resolvedProfile && resolvedProfile.ok ? resolvedProfile.profileId : undefined;
+    const rulesVariant =
+      gameType === 'mahjong'
+        ? (effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT)
+        : undefined;
+    // 规则覆盖与 profileId 互斥：先于 option/selectable 12012 闸（D2 错误优先级）。
+    if (dto.profileId !== undefined && dto.mahjongRules !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, 'mahjongRules 与 profileId 不能同时指定');
+    }
     if (
       optionProfileId !== undefined &&
       effectiveVariant !== undefined &&
@@ -365,48 +373,6 @@ export class RoomsService {
       ) {
         throw new DomainError(ErrCode.BAD_PARAM, '建房 sxRules 覆盖必须是对象');
       }
-    }
-    // 其他玩法规则覆盖（2026-12-22）：仅好友房 + 对应玩法/变体。
-    const rulesVariant =
-      gameType === 'mahjong'
-        ? (effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT)
-        : undefined;
-    if (dto.pdkRules !== undefined) {
-      if (dto.mode !== 'practice' || gameType !== 'paodekuai') {
-        throw new DomainError(ErrCode.BAD_PARAM, '仅跑得快好友房支持自定义规则');
-      }
-    }
-    if (dto.ddzRules !== undefined) {
-      if (dto.mode !== 'practice' || gameType !== 'doudizhu') {
-        throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
-      }
-    }
-    if (dto.mahjongRules !== undefined) {
-      if (dto.mode !== 'practice' || gameType !== 'mahjong' || rulesVariant === undefined) {
-        throw new DomainError(ErrCode.BAD_PARAM, '仅麻将好友房支持自定义规则');
-      }
-      if (rulesVariant === 'sx') {
-        throw new DomainError(ErrCode.BAD_PARAM, '山西麻将规则请使用 sxRules');
-      }
-      if (dto.profileId !== undefined) {
-        throw new DomainError(ErrCode.BAD_PARAM, 'mahjongRules 与 profileId 不能同时指定');
-      }
-    }
-    // 先做覆盖对象的形状/范围校验（坏请求不应被配置故障掩盖成 10007）。
-    let pdkOverrides: PdkRoomRulesOverrides | undefined;
-    let ddzOverrides: DdzRoomRulesOverrides | undefined;
-    let mahjongOverrides: MahjongRoomRulesOverrides | undefined;
-    try {
-      if (dto.pdkRules !== undefined) pdkOverrides = parsePdkRoomOverrides(dto.pdkRules);
-      if (dto.ddzRules !== undefined) ddzOverrides = parseDdzRoomOverrides(dto.ddzRules);
-      if (dto.mahjongRules !== undefined && rulesVariant !== undefined) {
-        mahjongOverrides = parseMahjongRoomOverrides(rulesVariant, dto.mahjongRules);
-      }
-    } catch (err) {
-      throw new DomainError(
-        ErrCode.BAD_PARAM,
-        err instanceof Error ? err.message : '建房规则覆盖非法',
-      );
     }
     const playerCount = dto.playerCount ?? GAME_META[gameType].defaultPlayerCount;
     /**
@@ -477,6 +443,41 @@ export class RoomsService {
     }
     if (dto.baseScore !== undefined && !levels.some((l) => l.baseScore === dto.baseScore)) {
       throw new DomainError(ErrCode.BAD_PARAM, '底分不属于档位表');
+    }
+    // 其他玩法规则覆盖（2026-12-22）：在既有玩法/人数/底分闸之后校验与预解析
+    // （既有 12012/10007 优先级不变；坏请求形状仍在读规则配置之前返回 10001）。
+    if (dto.pdkRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'paodekuai') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅跑得快好友房支持自定义规则');
+      }
+    }
+    if (dto.ddzRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'doudizhu') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
+      }
+    }
+    if (dto.mahjongRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'mahjong') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅麻将好友房支持自定义规则');
+      }
+      if (rulesVariant === 'sx') {
+        throw new DomainError(ErrCode.BAD_PARAM, '山西麻将规则请使用 sxRules');
+      }
+    }
+    let pdkOverrides: PdkRoomRulesOverrides | undefined;
+    let ddzOverrides: DdzRoomRulesOverrides | undefined;
+    let mahjongOverrides: MahjongRoomRulesOverrides | undefined;
+    try {
+      if (dto.pdkRules !== undefined) pdkOverrides = parsePdkRoomOverrides(dto.pdkRules);
+      if (dto.ddzRules !== undefined) ddzOverrides = parseDdzRoomOverrides(dto.ddzRules);
+      if (dto.mahjongRules !== undefined && rulesVariant !== undefined) {
+        mahjongOverrides = parseMahjongRoomOverrides(rulesVariant, dto.mahjongRules);
+      }
+    } catch (err) {
+      throw new DomainError(
+        ErrCode.BAD_PARAM,
+        err instanceof Error ? err.message : '建房规则覆盖非法',
+      );
     }
 
     const code = dto.roomCode ?? this.generateCode();

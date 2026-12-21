@@ -337,6 +337,43 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     expect(body).not.toHaveProperty('profileId');
   });
 
+  it('成都麻将：未改表单创建也发送空 mahjongRules（服务端冻结快照，列表可见）', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ exchangeThreeSelectable: true }));
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('XZNEW2', { gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.mahjongRules).toEqual({});
+    expect(body).not.toHaveProperty('profileId');
+  });
+
+  it('跑得快：封顶倍数越界本地报错且不发请求', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('paodekuai');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.url.includes('/card-counter/status')
+        ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+        : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__pdk-rules [data-field="multiplierCap"]').setValue('0');
+    await clickCreate();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
   it('红中依赖联动：关闭 meldable 自动清 discardMeldable，提交合法', async () => {
     const hzView = mahjongRulesClientView(
       parseMahjongRules({

@@ -304,6 +304,11 @@ describe('GameService 斗地主规则快照（ddzRules）', () => {
       rules?: unknown;
     };
     expect(loaded.rules).toEqual(rules);
+    // 3 人坏 rules ⇒ loadSession fail-closed null
+    const raw = JSON.parse((await redisDouble.get('game:session:DDR1'))!) as Record<string, unknown>;
+    raw.rules = { bombMultiplierEnabled: 'yes' };
+    await redisDouble.set('game:session:DDR1', JSON.stringify(raw));
+    expect(await fresh.loadSession('DDR1')).toBeNull();
 
     await service.startGame({
       roomCode: 'DDR2',

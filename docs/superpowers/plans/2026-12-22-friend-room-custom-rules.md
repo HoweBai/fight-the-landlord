@@ -256,3 +256,9 @@
   登记、`parseDdzRules(null)` 显式测试（loadSession null 坏会话）。
 
 > 说明：审查开始时 Task 1–2 已在工作区实现（方向一致）；本记录之后按修订计划继续 Task 3–7。
+
+## 实现完成记录（2026-12-22）
+
+- 全部任务已完成并提交（protocol/shared/room-service/game-service/config-service/client/docs+conformance）。
+- 代码审查 Critical 1 / Important 3 / Minor 若干均已处置（详见 spec §8 代码审查与 deviation-ledger）。
+- 最终验证：protocol 489、shared 818、room-service 1224、game-service 366、config-service 518、client 2294（+2 skipped，仅既有 `app-endpoint.test.ts` 环境失败）、conformance 70，全部 lint/typecheck 通过。
