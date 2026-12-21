@@ -171,7 +171,7 @@ describe('Task 1：玩法主题标识', () => {
     }
   });
 
-  it('大厅 6 张卡各自恰有一个主题类，图标徽章带主题类、首字兜底不变', async () => {
+  it('大厅 8 张卡各自恰有一个主题类，图标徽章带主题类与显式 iconChar', async () => {
     useAuthStore().navigate('lobby');
     startGameSession(() => new FakeSocket());
     vi.stubGlobal(

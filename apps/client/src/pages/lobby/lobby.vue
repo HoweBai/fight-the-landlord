@@ -307,6 +307,13 @@ function namePrefixOf(mode: Pick<GameMode, "name" | "shortName">): string {
     ? mode.name.slice(0, mode.name.length - mode.shortName.length)
     : "";
 }
+/** 卡片可访问名称：完整玩法名 + 最近玩过 + 一句话说明（不改可见短名）。 */
+function modeAriaLabel(mode: GameMode): string {
+  const parts = [mode.name];
+  if (isRecent(modeKeyOf(mode))) parts.push("最近玩过");
+  if (mode.tagline !== "") parts.push(mode.tagline);
+  return parts.join("，");
+}
 
 const visibleFamilies = computed(() =>
   GAME_FAMILIES.map((f) => ({
@@ -1083,9 +1090,9 @@ onUnmounted(() => stopBgm());
 
       <view class="lobby__body">
         <!--
-          左：玩法列表（规格 §3）。当前四张卡：斗地主 / 四川麻将·血战到底 / 四川麻将·血流成河 /
-          跑得快（麻将按 `(id, variant)` 复合键拆两条），结构上是**列表容器**（`v-for`）
-          —— 增删玩法只改 `GAME_MODES` 数据、不改结构。
+          左：玩法选择（2026-12-21 方案 2）：一级分类页签（扑克/麻将）+ 两列变体网格 +
+          最近玩过快捷。卡片仍按 `GAME_MODES` 渲染（`v-for`），非当前分类用 v-show 隐藏 wrap；
+          点分类页签只切换浏览视图，点玩法卡才切换选中。
           🔴 **点卡 = 只切换选中**（不再跳页）：进开始游戏页靠右栏的底分卡。
           ⚠️ 玩法卡只显示名称与一句话说明：后端 `RoomInfo` 里**没有**的字段一律不造（不新增数据源）——
           例如「在线人数」后端根本没给这个字段，造它等于凭空新增一个数据源。
@@ -1104,7 +1111,10 @@ onUnmounted(() => stopBgm());
               :key="modeKeyOf(recent)"
               type="button"
               class="lobby__recent-chip"
+              tabindex="0"
               @click="selectRecent(modeKeyOf(recent))"
+              @keydown.enter.prevent="selectRecent(modeKeyOf(recent))"
+              @keydown.space.prevent="selectRecent(modeKeyOf(recent))"
             >
               {{ displayNameOf(recent) }}
             </button>
@@ -1121,9 +1131,12 @@ onUnmounted(() => stopBgm());
               type="button"
               class="lobby__family-tab"
               role="tab"
+              tabindex="0"
               :class="{ 'lobby__family-tab--active': family.id === activeFamily }"
               :aria-selected="family.id === activeFamily ? 'true' : 'false'"
               @click="selectFamily(family.id)"
+              @keydown.enter.prevent="selectFamily(family.id)"
+              @keydown.space.prevent="selectFamily(family.id)"
             >
               <text class="lobby__family-name">{{ family.name }}</text>
               <text class="lobby__family-count">{{ family.count }}</text>
@@ -1144,12 +1157,16 @@ onUnmounted(() => stopBgm());
               <button
                 type="button"
                 class="lobby__mode"
-                :aria-label="m.name"
+                role="button"
+                tabindex="0"
+                :aria-label="modeAriaLabel(m)"
                 :class="[
                   `lobby__mode--${m.theme}`,
                   { 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey },
                 ]"
                 @click="selectMode(modeKeyOf(m))"
+                @keydown.enter.prevent="selectMode(modeKeyOf(m))"
+                @keydown.space.prevent="selectMode(modeKeyOf(m))"
               >
                 <!-- 图标位（R747）：给了文件名就渲染图，没给就走下面的 CSS 兜底 -->
                 <image
@@ -1182,7 +1199,12 @@ onUnmounted(() => stopBgm());
               <view
                 v-if="m.description"
                 class="lobby__mode-info"
+                role="button"
+                tabindex="0"
+                :aria-label="`${m.name} 规则介绍`"
                 @click="openRule(modeKeyOf(m))"
+                @keydown.enter.prevent="openRule(modeKeyOf(m))"
+                @keydown.space.prevent="openRule(modeKeyOf(m))"
               >
                 <text class="lobby__mode-info-char">i</text>
               </view>
@@ -1970,7 +1992,7 @@ onUnmounted(() => stopBgm());
   color: $ftl-color-gold-light;
   font-weight: 700;
 }
-/** 图标位（R747）：有素材时是 `<image>`，缺素材时走 CSS 兜底（令牌底 + 玩法名首字，不白屏）。 */
+/** 图标位（R747）：有素材时是 `<image>`，缺素材时走 CSS 兜底（令牌底 + `iconChar` 徽章字，不白屏）。 */
 .lobby__mode-icon {
   flex: 0 0 auto;
   width: $ftl-space-10;

@@ -275,6 +275,24 @@ describe('分类页签 + 变体网格', () => {
     expect(store.activeModeKey).toBe('doudizhu');
   });
 
+  it('键盘可达：页签/玩法卡 Enter 激活（uni-button 无原生键盘行为）', async () => {
+    loginAs('u1');
+    stubFetch(ALL);
+    const wrapper = mountLobby();
+    await flushPromises();
+    const store = useGameStore();
+    expect(familyTab(wrapper, '麻将')!.attributes('tabindex')).toBe('0');
+    await familyTab(wrapper, '麻将')!.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(familyTab(wrapper, '麻将')!.attributes('aria-selected')).toBe('true');
+    expect(store.activeModeKey).toBe('doudizhu');
+    const xlch = cardOf(wrapper, 'mahjong:xlch')!;
+    expect(xlch.attributes('tabindex')).toBe('0');
+    await xlch.trigger('keydown', { key: ' ' });
+    await flushPromises();
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+  });
+
   it('初始/恢复选中麻将时自动展开麻将分类（不默认死守扑克）', async () => {
     loginAs('u1');
     const store = useGameStore();
@@ -370,7 +388,9 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     const nameEl = flow.find('.lobby__mode-name');
     expect(nameEl.element.textContent, '全名文本节点（隐藏前缀+短名零空白）').toBe('四川麻将·血流成河');
     expect(flat(flow.find('.lobby__mode-name-prefix').text())).toBe('四川麻将·');
-    expect(flow.attributes('aria-label')).toBe('四川麻将·血流成河');
+    expect(flow.attributes('aria-label')).toBe('四川麻将·血流成河，胡后不退场，可多次胡');
+    expect(flow.attributes('tabindex')).toBe('0');
+    expect(flow.attributes('role')).toBe('button');
     expect(flat(flow.find('.lobby__mode-icon-char').text())).toBe('流');
     const pdk = cardOf(wrapper, 'paodekuai')!;
     expect(pdk.find('.lobby__mode-name-prefix').exists()).toBe(false);
@@ -398,6 +418,53 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     expect(mj.findAll('.lobby__family-tab')).toHaveLength(0);
     expect(isShown(mj, 'mahjong:xzdd')).toBe(true);
     expect(isShown(mj, 'mahjong:sx')).toBe(true);
+    mj.unmount();
+    wrappers.pop();
+    stopGameSession();
+    clearSession();
+
+    loginAs('u1');
+    stubFetch({
+      code: 0,
+      data: {
+        baseScoreLevels: [],
+        friendRoomEnabled: false,
+        freeRoomEnabled: false,
+        goldRoomEnabled: false,
+        reliefEnabled: false,
+        entryMultiplier: 10,
+        version: 5,
+        games: {},
+      },
+    });
+    const none = mountLobby();
+    await flushPromises();
+    expect(flat(none.find('.lobby__modes-empty').text())).toBe('暂无开放的玩法，请稍后再试');
+    expect(none.findAll('.lobby__family-tab')).toHaveLength(0);
+    expect(none.findAll('.lobby__mode')).toHaveLength(0);
+    expect(none.find('.lobby__levels').exists()).toBe(false);
+  });
+
+  it('配置失败 fail-safe 时浏览分类失效不空白；不可玩的最近键被过滤', async () => {
+    loginAs('u1');
+    recordLobbyEnter('u1', 'mahjong:sx', 15); // 扑克夹具下不可玩 ⇒ 最近行不渲染
+    useGameStore().setClientConfig(normalizeClientConfig(allModesData() as never));
+    let resolveConfig!: (v: unknown) => void;
+    const pending = new Promise<unknown>((r) => {
+      resolveConfig = r;
+    });
+    stubFetch(() => pending);
+    const wrapper = mountLobby();
+    await flushPromises();
+    await familyTab(wrapper, '麻将')!.trigger('click');
+    resolveConfig({ code: 10007, message: '下游不可用', data: null });
+    await flushPromises();
+    const visibleCards = wrapper
+      .findAll('.lobby__mode')
+      .filter((c) => (c.element.parentElement as HTMLElement).style.display !== 'none');
+    expect(visibleCards.length, 'fail-safe 后至少有一张可见卡（不出现全隐藏空白）').toBeGreaterThan(0);
+    expect(wrapper.find('.lobby__recent').exists()).toBe(false);
+    expect(wrapper.findAll('.lobby__mode-recent')).toHaveLength(0);
   });
 
   it('源码样式锚点：520 左列 / 网格 / 隐藏前缀 / wrap 定位与等高', () => {
