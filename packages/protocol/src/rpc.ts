@@ -239,7 +239,7 @@ export interface StartGameRequest {
   gameType?: GameType;
   /** 过渡期可选；缺失 = GameMeta.defaultPlayerCount。 */
   playerCount?: number;
-  /** 跑得快规则快照；斗地主不用。 */
+  /** 本局规则快照（跑得快 / 麻将 / 斗地主好友房）；无规则快照时省略。 */
   rules?: unknown;
   /** 麻将变体（内部 RPC；仅麻将；缺失 = xzdd）。 */
   variant?: MahjongVariant;

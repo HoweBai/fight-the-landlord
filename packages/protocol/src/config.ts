@@ -395,6 +395,10 @@ export interface ClientGameConfig {
   entryMultiplier?: number;
   /** 麻将规则客户端视图；旧服务端/坏值 ⇒ 缺省，客户端回退静态介绍。 */
   mahjongRules?: MahjongRulesClientView;
+  /** 跑得快规则默认值（好友房规则表单基线；旧服务端缺省 ⇒ 客户端回落 protocol 默认）。 */
+  pdkRules?: import('./pdk/rules').PdkRulesConfig;
+  /** 斗地主规则默认值（好友房规则表单基线；旧服务端缺省 ⇒ 客户端回落 protocol 默认）。 */
+  ddzRules?: import('./room-rules').DdzRulesConfig;
   /** 变体视图（2026-12-05 两变体对称）：`{ xzdd?: {...}, xlch?: {...} }`；
    *  缺键/旧服务端 ⇒ 客户端 fail-safe（xlch 卡不渲染）。不进 `/api/config` 顶层键集。 */
   variants?: {

@@ -1,10 +1,13 @@
 import type {
+  MahjongChajiaoAllSameState,
   MahjongDirectGangMode,
   MahjongExchangeDirection,
   MahjongGangTransfer,
   MahjongHuazhuMode,
+  MahjongHuazhuPayees,
   MahjongOptionalFans,
   MahjongPassHuMode,
+  MahjongRefundOnDraw,
   MahjongRulesConfig,
   MahjongScoringPolicy,
   MahjongSelfDrawMode,
@@ -29,8 +32,11 @@ export interface MahjongRulesClientView {
   passHuMode: MahjongPassHuMode;
   directGangMode: MahjongDirectGangMode;
   gangTransfer: MahjongGangTransfer;
+  refundOnDraw: MahjongRefundOnDraw;
   huazhuMode: MahjongHuazhuMode;
+  huazhuPayees: MahjongHuazhuPayees;
   chajiaoEnabled: boolean;
+  chajiaoAllSameState: MahjongChajiaoAllSameState;
   /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 时存在，避免旧变体视图键集变化）。 */
   tdh?: TdhRulesConfig;
   /** 山西麻将统一配置（仅 `preset='shanxi'` 时存在）。 */
@@ -43,8 +49,8 @@ export const MAHJONG_RULES_CLIENT_KEYS = [
   'scoringPolicy', 'fanBase', 'fanCap', 'fanTable', 'additiveFanTable',
   'optionalFans', 'rootIncludesKong', 'selfDrawMode', 'minFanToHu',
   'exchangeThreeEnabled', 'exchangeDirection', 'lastFourForcedHu',
-  'passHuMode', 'directGangMode', 'gangTransfer', 'huazhuMode',
-  'chajiaoEnabled',
+  'passHuMode', 'directGangMode', 'gangTransfer', 'refundOnDraw',
+  'huazhuMode', 'huazhuPayees', 'chajiaoEnabled', 'chajiaoAllSameState',
 ] as const;
 
 export function mahjongRulesClientView(rules: MahjongRulesConfig): MahjongRulesClientView {
@@ -64,8 +70,11 @@ export function mahjongRulesClientView(rules: MahjongRulesConfig): MahjongRulesC
     passHuMode: rules.passHuMode,
     directGangMode: rules.directGangMode,
     gangTransfer: rules.gangTransfer,
+    refundOnDraw: rules.refundOnDraw,
     huazhuMode: rules.huazhuMode,
+    huazhuPayees: rules.huazhuPayees,
     chajiaoEnabled: rules.chajiaoEnabled,
+    chajiaoAllSameState: rules.chajiaoAllSameState,
     ...(rules.tdh
       ? {
           tdh: {

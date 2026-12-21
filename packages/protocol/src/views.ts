@@ -6,10 +6,13 @@
  */
 
 import type { GameType } from './game';
+import type { PdkRulesConfig } from './pdk/rules';
 import type { PdkPlayerView } from './pdk/types';
 import type { MahjongPlayerView } from './mahjong/types';
+import type { MahjongRulesConfig } from './mahjong/rules';
 import type { MahjongVariant } from './mahjong/variant';
 import type { SxRulesInput } from './mahjong/sx-rules';
+import type { DdzRulesConfig } from './room-rules';
 import { ProtocolError } from './validate';
 
 /**
@@ -54,6 +57,12 @@ export interface RoomInfo {
   profileId?: string;
   /** 山西麻将房间规则快照（仅 sx 房条件输出；含 claimWindowMs 4 键）。 */
   sxRules?: SxRulesInput;
+  /** 跑得快房间规则快照（仅 pdk 房带自定义规则快照时输出）。 */
+  pdkRules?: PdkRulesConfig;
+  /** 麻将房间规则快照（非 sx；房间带自定义规则快照时输出）。 */
+  mahjongRules?: MahjongRulesConfig;
+  /** 斗地主/二人斗地主房间规则快照（房间带计分规则快照时输出）。 */
+  ddzRules?: DdzRulesConfig;
 }
 
 /** 下发给客户端的房间成员（已裁剪，**绝不含 `isRobot`**） */
@@ -182,6 +191,8 @@ export interface PlayerView extends GameViewBase<Card> {
   };
   playPhase: { bombCount: number };
   winner?: 'landlord' | 'farmer';
+  /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
+  ddzRules?: DdzRulesConfig;
 }
 
 /**
@@ -217,6 +228,8 @@ export interface Ddz2PlayerView extends GameViewBase<Card> {
   };
   playPhase: { bombCount: number };
   winner?: 'landlord' | 'farmer';
+  /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
+  ddzRules?: DdzRulesConfig;
 }
 
 /** 斗地主视图（3 人旧形状或 2 人竞技版）——客户端消费方联合类型。 */

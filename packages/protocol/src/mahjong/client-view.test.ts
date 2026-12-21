@@ -7,8 +7,7 @@ describe('MahjongRulesClientView', () => {
     const view = mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
     expect(Object.keys(view).sort()).toEqual([...MAHJONG_RULES_CLIENT_KEYS].sort());
     for (const forbidden of [
-      'preset', 'rulesVersion', 'claimWindowMs', 'exchangeWindowMs',
-      'lackWindowMs', 'refundOnDraw', 'huazhuPayees', 'chajiaoAllSameState',
+      'preset', 'rulesVersion', 'claimWindowMs', 'exchangeWindowMs', 'lackWindowMs',
     ]) {
       expect(view).not.toHaveProperty(forbidden);
     }
@@ -22,7 +21,8 @@ describe('MahjongRulesClientView', () => {
       exchangeThreeEnabled: true, exchangeDirection: 'random',
       lastFourForcedHu: true, passHuMode: 'sameTileOrHigherFan',
       directGangMode: 'contract', gangTransfer: 'toEachWinner',
-      huazhuMode: 'payEach', chajiaoEnabled: true,
+      refundOnDraw: 'nonReadyAll', huazhuMode: 'payEach', huazhuPayees: 'active',
+      chajiaoEnabled: true, chajiaoAllSameState: 'pay',
     });
     expect(view.fanTable.pingHu).toBe(1);
     expect(view.optionalFans.perGang).toBe(0);
