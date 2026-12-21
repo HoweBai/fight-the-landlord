@@ -89,3 +89,11 @@ export const MAHJONG_PROFILES = [
 ## 计划审查记录
 
 - 基于本会话前序三轮独立对抗审查（通用 profile 方案 v1/v2/v3）与 spec §6 登记的偏差；本片按可交付实现范围收敛为上述 5 任务，后续 C 单入口聚合另片。
+
+## 完成记录（2026-12-21）
+
+- Tasks 1–5 全部完成；提交链：`845274d`（spec/plan）→ `970e189`（protocol）→ `3d72586`（config-service/admin）→ `af3cf92`（room-service）→ `83f550b`（client）→ `4bb6271`（docs/doc-sync）→ `770588a`（代码审查 Important 修复）→ `72e193b`（进度记录）→ 本收尾提交（最终验证记录/台账）。
+- 代码审查：无 Critical/Important 遗留；Minor 已修复/登记。
+- 最终全量验证（2026-12-21）：protocol 39 files/481 passed + build + lint；shared 70 files/816 passed + build + lint；config-service 27 files/517 passed + lint；room-service 70 files/1206 passed + lint；game-service 47 files/362 passed + lint；client 162 passed + 2 skipped files（2261 passed / 2 skipped）+ 既有环境失败 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test；基线既有）+ vue-tsc lint 通过；admin static 953 checks；探针 config-tabs 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 全部通过。无回归，无需修复提交。
+- 工作区仅余既有 `M AGENTS.md`（不提交/不覆盖）。
+- 推送与部署：见 `deviation-ledger` 收尾记录与交付报告。

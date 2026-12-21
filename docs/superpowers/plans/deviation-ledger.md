@@ -950,13 +950,13 @@
 - **代码审查**：独立 reviewer 无 Critical/Important；4 Minor（总览职责注释、静态闸关键文案以运行时探针兜底、探针补无场次键防死按钮且变体 confirm/tail 沿用既有纯函数测试、流程记录）已修复/登记（`519a6ab`）。
 - **已知边界/后续**：总览机制当前仅麻将组服务，其它组新增 `groupHeaderKeys` 须同步提供总览域；静态闸关键文案子串断言以运行时探针为准；既有红中/麻将缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用既有登记。
 
-## 麻将通用 profile 选项层与换三张大厅选项（2026-12-21，实现中/待收口）
+## 麻将通用 profile 选项层与换三张大厅选项（2026-12-21，已完成）
 
 - **交付（已提交）**：protocol 不可变 profile 注册表（base profile + 成都四变体换三张 on/off option profiles）、`room.match/join/matched/state_update/RoomInfo` 可选 `profileId` 与校验、4 个 `game.mahjong.<v>.exchangeThreeSelectable` 配置键（默认 false、严格 boolean）；config-service 迁移 `1799600000000` 与客户端变体下发、admin 配置行/备注/静态闸（174/158/141）；room-service option profile 队列键/解析/取消、房间入房 profile 相等校验、`rooms.start` 规则覆盖与 selectable 门禁、match/join router 校验、`room.matched/state_update` 透传 profileId；客户端 profile 选择 store、大厅成都四卡内换三张开关、规则弹层覆盖、match/create/join/rematch profileId 透传与房间过滤/标签；文档 §8 174 键与换三张大厅选项说明；doc-sync 20。
 - **实现偏差/裁决（相对 v3）**：
   - 采用 4 个 per-variant 简单布尔配置键（而非单一结构化 `game.mahjong.profiles` 键），沿用现有 admin 简单行/严格解析；profile 注册表仍为通用底座。
   - wire 保留 `variant` 作为 base profile 标识，option profile 显式携带 `profileId`（base 省略）；完整强制 profileId/删除 variant 与单入口聚合留后续切片 C。
   - 房间冻结 `profileId`（option 不漂移）；其它规则仍按现有开局读取语义；未持久化完整 rules JSON。
-- **已跑验证（当前 HEAD 前）**：protocol 481 / game-service 362 / config-service 517 / shared doc-sync 20 / room-service 1206 / admin static 953 + 4 探针（192/123/70/416）/ client 定向 114（全量此前 2255 + 既有 app-endpoint `.mjs` 环境失败）；shared 全量曾 1 项 comment-stripping 源闸 5s 超时（环境性，需复跑）。各包 lint 通过。
+- **最终全量验证（2026-12-21，HEAD 基于 `72e193b`）**：protocol build + 39 files/481 passed + lint；shared build + 70 files/816 passed + lint（comment-stripping gate 本次未超时）；config-service 27 files/517 passed + lint；room-service 70 files/1206 passed + lint；game-service 47 files/362 passed + lint；client 162 passed + 2 skipped files（2261 passed / 2 skipped），仅既有环境失败 `test/app-endpoint.test.ts`（0 test，`.mjs` SyntaxError，基线既有）+ `vue-tsc --noEmit` 通过；admin static 953 checks；探针 config-tabs 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 全部通过。无回归，无需修复提交。
 - **代码审查**：独立 reviewer 无 Critical；2 Important（room.matched/state_update 透传 profileId + 补路由/组件测试；现已修复 `770588a`）、6 Minor（注释错挂/实现细节/matching 门禁/备注文案/台账/WS 非麻将 profileId 校验）已修复或登记。
-- **待收口**：新会话复跑全量验证（含 shared 全量、client 全量并区分既有 app-endpoint）、更新 spec/plan 完成记录、确认工作区仅剩 `AGENTS.md`、push `dev`、按 handoff §5 部署测试服并交付报告。
+- **收尾状态**：工作区仅剩既有 `M AGENTS.md`（未提交/未覆盖）；spec §7 / plan 完成记录已更新并提交；推送 `dev` 与测试服部署（`dev-<7sha>`、钉 IP 复核）结果见本轮交付报告及后续收尾记录。
