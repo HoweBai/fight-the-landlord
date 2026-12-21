@@ -261,6 +261,11 @@ export const CONFIG_KEYS = [
   'game.mahjong.xlch_hz.sbrGoldEnabled',
   'game.mahjong.xlch_hz.rules',
   'game.levels.mahjong.xlch_hz',
+  /** 换三张大厅选项（2026-12-21 · 成都四变体，严格 boolean，默认 false）。 */
+  'game.mahjong.xzdd.exchangeThreeSelectable',
+  'game.mahjong.xlch.exchangeThreeSelectable',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -373,6 +378,8 @@ export interface ClientGameVariantConfig {
   freeRoomEnabled?: boolean;
   goldRoomEnabled?: boolean;
   friendRoomEnabled?: boolean;
+  /** 换三张大厅可选开关（成都四变体；缺省/旧服务端 ⇒ false fail-safe）。 */
+  exchangeThreeSelectable?: boolean;
   mahjongRules?: MahjongRulesClientView;
 }
 /** 新客户端按玩法读取的配置（旧客户端只读 `baseScoreLevels`，零变化）。 */
@@ -555,6 +562,10 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.xlch_hz.freeBotFillEnabled',
   'game.mahjong.xlch_hz.goldBotFillEnabled',
   'game.mahjong.xlch_hz.sbrGoldEnabled',
+  'game.mahjong.xzdd.exchangeThreeSelectable',
+  'game.mahjong.xlch.exchangeThreeSelectable',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [

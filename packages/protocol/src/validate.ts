@@ -41,6 +41,7 @@ import {
   MAHJONG_VARIANTS,
   type MahjongVariant,
 } from './mahjong/variant';
+import { isMahjongProfileId } from './mahjong/profile';
 import { pdkRecentActionsWindow } from './pdk/window';
 import type { SettlementResult } from './settlement';
 
@@ -152,6 +153,21 @@ function assertVariantOnlyForMahjong(p: Record<string, unknown>, path: string): 
     );
   }
   assertOptionalMahjongVariant(p.variant, `${path}.variant`);
+}
+
+/** 麻将 profileId（2026-12-21）：仅麻将载荷合法、形状受注册表 id 约束。 */
+function assertProfileIdOnlyForMahjong(p: Record<string, unknown>, path: string): void {
+  if (p.profileId === undefined) return;
+  if (p.gameType !== 'mahjong') {
+    throw new ProtocolError(
+      `${path}.profileId is only valid for mahjong payloads (gameType must be 'mahjong', got ${JSON.stringify(p.gameType)})`,
+    );
+  }
+  if (!isMahjongProfileId(p.profileId)) {
+    throw new ProtocolError(
+      `${path}.profileId must match /^[a-z][a-z0-9_]{1,48}$/, got ${JSON.stringify(p.profileId)}`,
+    );
+  }
 }
 
 /**
@@ -1085,6 +1101,7 @@ export function validateOutbound(msg: unknown): ServerMessage {
       assertOptionalGameType(p.gameType, '$.payload.gameType');
       assertOptionalPlayerCount(p.playerCount, '$.payload.playerCount');
       assertVariantOnlyForMahjong(p, '$.payload');
+      assertProfileIdOnlyForMahjong(p, '$.payload');
       break;
     }
     case 'room.state_update': {
@@ -1097,6 +1114,7 @@ export function validateOutbound(msg: unknown): ServerMessage {
        * 与 `room.matched` 同闸（非麻将带 variant / 非法枚举 ⇒ 10001）。
        */
       assertVariantOnlyForMahjong(p, '$.payload');
+      assertProfileIdOnlyForMahjong(p, '$.payload');
       if (!Array.isArray(p.players)) throw new ProtocolError('$.payload.players must be an array');
       p.players.forEach((pl, i) => assertRoomPlayer(pl, `$.payload.players[${i}]`));
       break;
@@ -1249,6 +1267,7 @@ export function validateClientMessage(type: unknown, body: unknown): ClientMessa
       }
       // 血流成河 S1：variant 仅麻将载荷合法（非麻将带 variant ⇒ 10001）。
       assertVariantOnlyForMahjong(p, '$.payload');
+      assertProfileIdOnlyForMahjong(p, '$.payload');
       break;
     case 'room.join':
       assertStr(p.roomCode, '$.payload.roomCode');
@@ -1256,6 +1275,7 @@ export function validateClientMessage(type: unknown, body: unknown): ClientMessa
       assertOptionalPlayerCount(p.playerCount, '$.payload.playerCount');
       // 血流成河 S1：variant 仅麻将载荷合法（非麻将带 variant ⇒ 10001）。
       assertVariantOnlyForMahjong(p, '$.payload');
+      assertProfileIdOnlyForMahjong(p, '$.payload');
       break;
     case 'room.leave':
       assertStr(p.roomCode, '$.payload.roomCode');

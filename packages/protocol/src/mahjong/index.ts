@@ -1,5 +1,6 @@
 export * from './tile';
 export * from './exchange';
+export * from './profile';
 export * from './actions';
 export * from './rules';
 export * from './tdh-rules';
