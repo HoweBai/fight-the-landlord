@@ -3,18 +3,22 @@ import {
   ErrCode,
   GAME_META,
   DEFAULT_CHENGDU_HZ_RULES_INPUT,
+  DEFAULT_DDZ_RULES,
+  PDK_RULES_KEYS,
   assertMahjongRulesVariant,
   isSichuanVariant,
   isHongzhongVariant,
   mahjongRulesClientView,
   parseConfigValue,
   parseMahjongRules,
+  parsePdkRules,
   type BaseScoreLevel,
   type ClientConfig,
   type ClientGameConfig,
   type ClientGameVariantConfig,
   type MahjongRulesClientView,
   type MahjongVariant,
+  type PdkRulesConfig,
 } from '@fight-the-landlord/protocol';
 import { maxVersion, PlatformConfigService } from './platform-config.service';
 
@@ -158,6 +162,25 @@ export class ClientConfigController {
   }
 
   /**
+   * 跑得快规则默认值（好友房规则表单基线）：复用现有 11 个配置键组装后走
+   * `parsePdkRules` 严格校验；缺键用代码默认；存在非法值 ⇒ WARN + 不下发
+   * （客户端回落 protocol 默认基线）。
+   */
+  private readPdkRules(byKey: ConfigByKey): PdkRulesConfig | undefined {
+    const input: Record<string, unknown> = {};
+    for (const key of PDK_RULES_KEYS) {
+      const raw = byKey.get(`game.paodekuai.${key}`);
+      if (raw !== undefined) input[key] = raw;
+    }
+    try {
+      return parsePdkRules(input);
+    } catch {
+      this.logger.warn('game.paodekuai.* rules invalid; client pdkRules omitted');
+      return undefined;
+    }
+  }
+
+  /**
    * 代理分润（2026-10-26，r3 Critical #1）：**登录前**公开启动配置。
    *
    * 登录页在无令牌时无法调用 `GET /api/config`（需玩家验签）⇒ 注册页的邀请码输入框
@@ -197,6 +220,7 @@ export class ClientConfigController {
      * 旧客户端只读顶层 `baseScoreLevels`，行为不变。
      */
     const pdkLevels = readLevels(byKey, 'game.levels.paodekuai');
+    const pdkRules = this.readPdkRules(byKey);
     const pdkEnabled = readBoolean(byKey, 'game.paodekuai.enabled', undefined, false);
     const pdkTwo = readBoolean(byKey, 'game.paodekuai.twoPlayerEnabled', undefined, false);
     const pdkFour = readBoolean(
@@ -343,6 +367,7 @@ export class ClientConfigController {
         goldRoomEnabled: ddzGold,
         friendRoomEnabled: ddzFriend,
         entryMultiplier: ddzEntryMultiplier,
+        ddzRules: { ...DEFAULT_DDZ_RULES },
       },
       mahjong: {
         // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
@@ -380,6 +405,7 @@ export class ClientConfigController {
         goldRoomEnabled: pdkGold,
         friendRoomEnabled: pdkFriend,
         entryMultiplier: pdkEntryMultiplier,
+        ...(pdkRules ? { pdkRules } : {}),
       },
     };
 

@@ -4,6 +4,8 @@ import {
   CLIENT_CONFIG_KEYS,
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_PDK_RULES,
   DEFAULT_TUIDAOHU_RULES,
   DEFAULT_SHANXI_RULES,
   ErrCode,
@@ -120,6 +122,7 @@ describe('GET /api/config（C7 半边）', () => {
           goldRoomEnabled: true,
           friendRoomEnabled: false,
           entryMultiplier: 10,
+          ddzRules: { ...DEFAULT_DDZ_RULES },
         },
         mahjong: {
           enabled: false, // 总闸（种子 false）&& xzdd.enabled
@@ -206,6 +209,7 @@ describe('GET /api/config（C7 半边）', () => {
           goldRoomEnabled: false,
           friendRoomEnabled: false,
           entryMultiplier: 10,
+          pdkRules: { ...DEFAULT_PDK_RULES },
         },
       });
 
@@ -925,6 +929,40 @@ describe('games.mahjong.variants.xzdd_hz/xlch_hz（红中变体配置）', () =>
     try {
       const { body } = await probe.get('/api/config');
       expect(body.data.games.mahjong.variants.xzdd_hz).not.toHaveProperty('mahjongRules');
+    } finally {
+      await probe.close();
+    }
+  });
+});
+
+describe('GET /api/config：pdkRules / ddzRules（好友房规则表单基线）', () => {
+  it('pdkRules 随现有跑得快配置键变化；坏值 ⇒ 不下发（客户端回落默认）', async () => {
+    const { svc, db } = makeService(seedDb());
+    const probe = await startHttpProbe(svc);
+    try {
+      db.rows.set('game.paodekuai.multiplierCap', {
+        value: 32,
+        version: 2,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      const { body } = await probe.get('/api/config');
+      expect(body.data.games.paodekuai.pdkRules).toEqual({
+        ...DEFAULT_PDK_RULES,
+        multiplierCap: 32,
+      });
+      expect(body.data.games.doudizhu.ddzRules).toEqual({ ...DEFAULT_DDZ_RULES });
+
+      db.rows.set('game.paodekuai.multiplierCap', {
+        value: 9999,
+        version: 3,
+        updatedAt: 'admin',
+        updatedBy: 'admin',
+      });
+      const { body: bad } = await probe.get('/api/config');
+      expect(bad.code).toBe(ErrCode.OK);
+      expect(bad.data.games.paodekuai).not.toHaveProperty('pdkRules');
+      expect(bad.data.games.doudizhu.ddzRules).toEqual({ ...DEFAULT_DDZ_RULES });
     } finally {
       await probe.close();
     }
