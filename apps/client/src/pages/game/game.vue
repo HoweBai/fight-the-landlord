@@ -406,7 +406,7 @@ function setMahjongExchange(on: boolean): void {
   store.setMahjongExchangeThree(exchangeVariant.value, on);
   // 好友房列表在加载时按 profile 过滤（filterRoomsByVariant）⇒ 切换后重拉并先清旧列表。
   rooms.value = [];
-  void loadRooms();
+  void loadRooms(false, { keepGameError: true });
 }
 
 /* ─── 记牌器收费片：购买面板（规格 §2.7；仅开局前、仅金币场）───────────────── */
@@ -790,10 +790,13 @@ function filterRoomsByVariant(list: RoomInfo[]): RoomInfo[] {
  * Task 9：失败原因走浮层 sticky 项（`rooms`），不再占页面文档流；成功时收起。
  * 血流成河 T28：成功分支按 `activeVariant` 过滤（见 `filterRoomsByVariant`）。
  */
-async function loadRooms(replayed = false) {
-  notices.dismiss("game-error");
+let roomsLoadSeq = 0;
+async function loadRooms(replayed = false, { keepGameError = false } = {}) {
+  const seq = (roomsLoadSeq += 1);
+  if (!keepGameError) notices.dismiss("game-error");
   try {
     const res = await rest.rooms(store.activeGameType);
+    if (seq !== roomsLoadSeq) return;
     if (res.code === 0) {
       rooms.value = filterRoomsByVariant(res.data ?? []);
       notices.dismiss("rooms");
@@ -815,6 +818,7 @@ async function loadRooms(replayed = false) {
       replay: () => (replayed ? Promise.resolve() : loadRooms(true)),
     });
   } catch (e) {
+    if (seq !== roomsLoadSeq) return;
     // 房间列表失败不该阻塞主路径（匹配按钮仍然可用）；原始异常只进上报链。
     reportError("game.loadRooms", e);
     setRoomsFailure("网络异常，请稍后重试");

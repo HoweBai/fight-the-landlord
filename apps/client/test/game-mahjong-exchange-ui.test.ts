@@ -159,6 +159,7 @@ function mountGame(route: (call: FetchCall) => unknown) {
     sockets.push(socket);
     return socket;
   };
+  stopGameSession();
   startGameSession(factory);
   const wrapper = mount(GamePage, { global: { plugins: [pinia] } });
   wrappers.push(wrapper);
@@ -373,6 +374,13 @@ describe('玩法页换三张分段控件', () => {
     const roomGetsBefore = calls.filter(
       (c) => (c.init?.method ?? 'GET') === 'GET' && c.url.includes('/rooms'),
     ).length;
+    // 点当前已选项（开）短路：不重复拉列表
+    await wrapper.findAll('.game__exchange .game__player-option')[0]!.trigger('click');
+    await flushPromises();
+    expect(
+      calls.filter((c) => (c.init?.method ?? 'GET') === 'GET' && c.url.includes('/rooms')).length,
+      '点当前已选项不重拉房间列表',
+    ).toBe(roomGetsBefore);
     await wrapper.findAll('.game__exchange .game__player-option')[1]!.trigger('click');
     await flushPromises();
     expect(store.activeMahjongProfileId).toBe('xzdd_exchange_off');

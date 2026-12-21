@@ -260,6 +260,7 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
     await flushPromises();
     expect(wrapper.find('.lobby__exchange').exists(), '大厅玩法列表不再渲染换三张控件').toBe(false);
     expect(wrapper.findAll('.lobby__mode').length, '正对照：麻将玩法卡正常渲染').toBeGreaterThan(0);
+    expect(flat(wrapper.find('.lobby__modes').text())).toContain('血战到底');
   });
 
   it('源码级：lobby.vue 不再残留换三张选择 UI/helper', () => {
