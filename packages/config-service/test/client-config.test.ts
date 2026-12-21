@@ -139,6 +139,7 @@ describe('GET /api/config（C7 半边）', () => {
               freeRoomEnabled: false,
               goldRoomEnabled: false,
               friendRoomEnabled: false,
+              exchangeThreeSelectable: false,
               mahjongRules: defaultRulesView,
             },
             xlch: {
@@ -148,6 +149,7 @@ describe('GET /api/config（C7 半边）', () => {
               freeRoomEnabled: false,
               goldRoomEnabled: false,
               friendRoomEnabled: false,
+              exchangeThreeSelectable: false,
               mahjongRules: defaultRulesView,
             },
             xzdd_hz: {
@@ -157,6 +159,7 @@ describe('GET /api/config（C7 半边）', () => {
               freeRoomEnabled: false,
               goldRoomEnabled: false,
               friendRoomEnabled: false,
+              exchangeThreeSelectable: false,
               mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES),
             },
             xlch_hz: {
@@ -166,6 +169,7 @@ describe('GET /api/config（C7 半边）', () => {
               freeRoomEnabled: false,
               goldRoomEnabled: false,
               friendRoomEnabled: false,
+              exchangeThreeSelectable: false,
               mahjongRules: mahjongRulesClientView(DEFAULT_CHENGDU_HZ_RULES),
             },
             tdh: {
@@ -334,6 +338,29 @@ describe('GET /api/config（C7 半边）', () => {
       expect(off.data.games.mahjong.enabled).toBe(false);
       expect(off.data.games.mahjong.variants?.xzdd?.enabled).toBe(false);
       expect(off.data.games.mahjong.variants?.xlch?.enabled).toBe(false);
+    } finally {
+      await probe.close();
+    }
+  }, 20000);
+
+  it('exchangeThreeSelectable：成都四变体下发（默认 false / true / 坏值 fail-safe）；tdh/sx 不出现', async () => {
+    const { svc, db } = makeService(seedDb());
+    const set = (key: string, value: unknown) =>
+      db.rows.set(key, { value, version: 2, updatedAt: 'admin', updatedBy: 'admin' });
+    set('game.mahjong.enabled', true);
+    set('game.mahjong.xzdd.enabled', true);
+    set('game.mahjong.xzdd.exchangeThreeSelectable', true);
+    set('game.mahjong.xlch.exchangeThreeSelectable', 'yes');
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      const variants = body.data.games.mahjong.variants;
+      expect(variants.xzdd.exchangeThreeSelectable).toBe(true);
+      expect(variants.xlch.exchangeThreeSelectable).toBe(false);
+      expect(variants.xzdd_hz.exchangeThreeSelectable).toBe(false);
+      expect(variants.xlch_hz.exchangeThreeSelectable).toBe(false);
+      expect(variants.tdh).not.toHaveProperty('exchangeThreeSelectable');
+      expect(variants.sx).not.toHaveProperty('exchangeThreeSelectable');
     } finally {
       await probe.close();
     }

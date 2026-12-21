@@ -1096,6 +1096,30 @@ const CONFIG_NOTES = {
     ['生效', '保存后新开的红中房间/匹配按新档位；已在局中的不受影响。'],
     ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
   ],
+  'game.mahjong.xzdd.exchangeThreeSelectable': [
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
+  'game.mahjong.xlch.exchangeThreeSelectable': [
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': [
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': [
+    ['作用', '大厅该变体卡是否展示「换三张 开/关」选项（仅成都四变体）。开启后玩家可选，服务端生成对应 profile 规则快照。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '默认选择值取该变体 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
 };
 
 
@@ -1271,7 +1295,7 @@ const CONFIG_IA = [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong.xzdd', 'game.mahjong.xzdd.rules'],
+            keys: ['game.levels.mahjong.xzdd', 'game.mahjong.xzdd.rules', 'game.mahjong.xzdd.exchangeThreeSelectable'],
           },
           {
             id: 'rooms',
@@ -1303,7 +1327,7 @@ const CONFIG_IA = [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong.xlch', 'game.mahjong.xlch.rules'],
+            keys: ['game.levels.mahjong.xlch', 'game.mahjong.xlch.rules', 'game.mahjong.xlch.exchangeThreeSelectable'],
           },
           {
             id: 'rooms',
@@ -1335,7 +1359,7 @@ const CONFIG_IA = [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong.xzdd_hz', 'game.mahjong.xzdd_hz.rules'],
+            keys: ['game.levels.mahjong.xzdd_hz', 'game.mahjong.xzdd_hz.rules', 'game.mahjong.xzdd_hz.exchangeThreeSelectable'],
           },
           {
             id: 'rooms',
@@ -1367,7 +1391,7 @@ const CONFIG_IA = [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong.xlch_hz', 'game.mahjong.xlch_hz.rules'],
+            keys: ['game.levels.mahjong.xlch_hz', 'game.mahjong.xlch_hz.rules', 'game.mahjong.xlch_hz.exchangeThreeSelectable'],
           },
           {
             id: 'rooms',
@@ -1931,6 +1955,10 @@ const CONFIG_CONTROLS = {
   'game.mahjong.xlch_hz.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
   'game.mahjong.xlch_hz.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.mahjong.xlch_hz.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xzdd.exchangeThreeSelectable': { label: '大厅可选换三张（血战）', type: 'bool' },
+  'game.mahjong.xlch.exchangeThreeSelectable': { label: '大厅可选换三张（血流）', type: 'bool' },
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血战）', type: 'bool' },
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血流）', type: 'bool' },
 };
 
 /** 13 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-18：新增山西麻将档位表与规则。 */

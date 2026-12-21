@@ -4,6 +4,7 @@ import {
   GAME_META,
   DEFAULT_CHENGDU_HZ_RULES_INPUT,
   assertMahjongRulesVariant,
+  isSichuanVariant,
   isHongzhongVariant,
   mahjongRulesClientView,
   parseConfigValue,
@@ -312,6 +313,16 @@ export class ClientConfigController {
           undefined,
           false,
         ),
+        ...(isSichuanVariant(variant)
+          ? {
+              exchangeThreeSelectable: readBoolean(
+                byKey,
+                `game.mahjong.${variant}.exchangeThreeSelectable`,
+                undefined,
+                false,
+              ),
+            }
+          : {}),
         ...(rules ? { mahjongRules: rules } : {}),
       };
     };

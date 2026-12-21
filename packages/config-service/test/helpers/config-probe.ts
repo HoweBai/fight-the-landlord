@@ -399,6 +399,11 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
     { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
   ]],
+  // 换三张大厅选项（1799600000000-MahjongExchangeOption；2026-12-21 暗上线默认关）
+  ['game.mahjong.xzdd.exchangeThreeSelectable', false],
+  ['game.mahjong.xlch.exchangeThreeSelectable', false],
+  ['game.mahjong.xzdd_hz.exchangeThreeSelectable', false],
+  ['game.mahjong.xlch_hz.exchangeThreeSelectable', false],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
