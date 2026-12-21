@@ -10,6 +10,7 @@ import {
   encodeHand,
   validateOutbound,
   type Ddz2PlayerView,
+  type PlayerView,
   type DdzSettlementResult,
   type GameView,
 } from '@fight-the-landlord/protocol';
@@ -256,5 +257,134 @@ describe('GameService 二人斗地主集成', () => {
     });
     const view: GameView = await service.actAndView('D2R2', 'u0', 'bid', { grab: false });
     expect(view.playerCount).toBe(2);
+  });
+});
+
+describe('GameService 斗地主规则快照（ddzRules）', () => {
+  let service: GameService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRedisDouble();
+    service = new GameService(redisDouble as unknown as Redis);
+    service.random = () => 0;
+    const registry = new GameRegistry();
+    registry.register(new DdzRuntime(), { playerCounts: [3] });
+    registry.register(new Ddz2Runtime(), { playerCounts: [2] });
+    service.registry = registry;
+  });
+
+  it('3 人：rules 入会话/视图；loadSession 读回一致；无 rules 不带键', async () => {
+    const rules = {
+      bombMultiplierEnabled: false,
+      springMultiplierEnabled: true,
+      multiplierCap: 16 as number | null,
+    };
+    await service.startGame({
+      roomCode: 'DDR1',
+      gameType: 'doudizhu',
+      playerCount: 3,
+      baseScore: 15,
+      rules,
+      players: [
+        { id: 'u0', seat: 0, isRobot: false },
+        { id: 'u1', seat: 1, isRobot: false },
+        { id: 'u2', seat: 2, isRobot: false },
+      ],
+    });
+    const view = (await service.getView('DDR1', 0)) as PlayerView;
+    expect(view.ddzRules).toEqual(rules);
+    expect(() =>
+      validateOutbound({ type: 'game.state_update', version: view.version, payload: view }),
+    ).not.toThrow();
+
+    const fresh = new GameService(redisDouble as unknown as Redis);
+    fresh.registry = service.registry;
+    const loaded = (await fresh.loadSession('DDR1')) as unknown as {
+      rules?: unknown;
+    };
+    expect(loaded.rules).toEqual(rules);
+
+    await service.startGame({
+      roomCode: 'DDR2',
+      gameType: 'doudizhu',
+      playerCount: 3,
+      baseScore: 15,
+      players: [
+        { id: 'a', seat: 0, isRobot: false },
+        { id: 'b', seat: 1, isRobot: false },
+        { id: 'c', seat: 2, isRobot: false },
+      ],
+    });
+    const plainView = (await service.getView('DDR2', 0)) as PlayerView;
+    expect('ddzRules' in plainView).toBe(false);
+  });
+
+  it('2 人：rules 入会话/视图；早退分支 loadSession 校验合法/坏 rules', async () => {
+    const rules = { bombMultiplierEnabled: true, springMultiplierEnabled: false, multiplierCap: null };
+    await service.startGame({
+      roomCode: 'DDR3',
+      gameType: 'doudizhu',
+      playerCount: 2,
+      baseScore: 15,
+      rules,
+      players: [
+        { id: 'u0', seat: 0, isRobot: false },
+        { id: 'u1', seat: 1, isRobot: false },
+      ],
+    });
+    const view = (await service.getView('DDR3', 0)) as Ddz2PlayerView;
+    expect(view.ddzRules).toEqual(rules);
+    const fresh = new GameService(redisDouble as unknown as Redis);
+    fresh.registry = service.registry;
+    const loaded = (await fresh.loadSession<Ddz2Session>('DDR3'))!;
+    expect(loaded.rules).toEqual(rules);
+
+    // 坏 rules ⇒ loadSession fail-closed null（2 人早退分支）
+    const raw = JSON.parse((await redisDouble.get('game:session:DDR3'))!) as Record<string, unknown>;
+    raw.rules = { bombMultiplierEnabled: 'yes' };
+    await redisDouble.set('game:session:DDR3', JSON.stringify(raw));
+    expect(await fresh.loadSession('DDR3')).toBeNull();
+  });
+
+  it('非法 rules ⇒ startGame 拒绝 10001（BAD_PARAM）', async () => {
+    await expect(
+      service.startGame({
+        roomCode: 'DDR4',
+        gameType: 'doudizhu',
+        playerCount: 3,
+        baseScore: 15,
+        rules: { nope: true },
+        players: [
+          { id: 'x', seat: 0, isRobot: false },
+          { id: 'y', seat: 1, isRobot: false },
+          { id: 'z', seat: 2, isRobot: false },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 10001 });
+  });
+
+  it('麻将会话带 rules 时 loadSession 不被 ddz 规则校验误杀（回归）', async () => {
+    const mahjongRules = { preset: 'chengdu', rulesVersion: 1 };
+    await redisDouble.set(
+      'game:session:MJLOAD',
+      JSON.stringify({
+        roomCode: 'MJLOAD',
+        gameType: 'mahjong',
+        playerCount: 4,
+        state: 'play',
+        players: [
+          { id: 'u0', seat: 0, hand: [], melds: [], isOut: false, huHistory: [] },
+          { id: 'u1', seat: 1, hand: [], melds: [], isOut: false, huHistory: [] },
+          { id: 'u2', seat: 2, hand: [], melds: [], isOut: false, huHistory: [] },
+          { id: 'u3', seat: 3, hand: [], melds: [], isOut: false, huHistory: [] },
+        ],
+        rules: mahjongRules,
+      }),
+    );
+    const fresh = new GameService(redisDouble as unknown as Redis);
+    const loaded = await fresh.loadSession('MJLOAD');
+    expect(loaded).not.toBeNull();
+    expect((loaded as unknown as { rules?: unknown }).rules).toEqual(mahjongRules);
   });
 });

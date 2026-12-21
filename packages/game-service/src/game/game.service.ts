@@ -7,6 +7,7 @@ import {
   GAME_META,
   ProtocolError,
   parseGameType,
+  parseDdzRules,
   parseMahjongVariant,
   supportsPlayerCount,
   type GameType,
@@ -324,6 +325,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           timeoutCount: p.timeoutCount ?? 0,
           trustee: p.trustee ?? false,
         }));
+        if ((ddz2 as { rules?: unknown }).rules !== undefined) {
+          (ddz2 as { rules?: unknown }).rules = parseDdzRules((ddz2 as { rules?: unknown }).rules);
+        }
         return ddz2 as unknown as S;
       }
 
@@ -413,6 +417,12 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         timeoutCount: p.timeoutCount ?? 0,
         trustee: p.trustee ?? false,
       }));
+      if (
+        (session as { gameType?: string; rules?: unknown }).gameType === 'doudizhu' &&
+        (session as { rules?: unknown }).rules !== undefined
+      ) {
+        (session as { rules?: unknown }).rules = parseDdzRules((session as { rules?: unknown }).rules);
+      }
       return session as unknown as S;
     } catch {
       this.logger.error(`Corrupt session in Redis for room ${roomCode}`);
