@@ -4,6 +4,13 @@
 > 代码口径（`docs/superpowers/specs/2026-10-23-multi-game-platform-paodekuai-design.md` §5）
 > 与本文冲突时，**以本文为准**，并同步修正测试。
 
+## 好友房自定义规则（2026-12-22）
+
+好友房（`mode='practice'`）建房可通过 `pdkRules` 提交以下字段的稀疏覆盖（合并全局默认后冻结为房间快照，局中改后台配置不影响该房；未知键/越界拒绝）：
+
+- 牌型：`bareTrioEnabled`、`trioWithPairEnabled`、`bareAirplaneEnabled`、`fourWithTwoEnabled`、`fourWithTwoPairKickerAllowed`、`airplaneWings`
+- 计分：`bombMultiplierEnabled`、`guanMultiplierEnabled`、`springMultiplierEnabled`、`baobenEnabled`、`multiplierCap`（1..1024）
+
 ## 1. 用牌
 
 - 使用一副扑克中的 **48 张**：54 张去掉大小王、黑桃 2、梅花 2、方块 2、黑桃 A。

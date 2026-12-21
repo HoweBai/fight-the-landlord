@@ -315,3 +315,7 @@ S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exch
 - 天胡/地胡：计分分支已有、触发检测未接线；当前版本预留未启用，配置开启也不会触发。
 - 断幺九/每杠/双龙/三龙/十八罗汉默认关（SBR 预设的海底为 1 分，见 §3）。
 - ML 机器人、观战/完整复盘 UI、语音素材（首版 `voiceAnnouncements=false`）。
+
+## 好友房自定义规则（2026-12-22）
+
+好友房（`mode='practice'`）建房可通过 `mahjongRules` 覆盖成都四变体通用字段：`exchangeThreeEnabled`、`exchangeDirection`、`lastFourForcedHu`、`passHuMode`、`minFanToHu`、`fanCap`、`directGangMode`、`gangTransfer`、`refundOnDraw`、`huazhuMode`、`huazhuPayees`、`chajiaoEnabled`、`chajiaoAllSameState`；红中两变体另可覆盖 `hz` 子集（红中/癞子/番型/其余规则白名单，依赖关系由服务端校验）。`fanTable`/`additiveFanTable`/`optionalFans`/超时窗口不下放。换三张在好友房由规则覆盖 `exchangeThreeEnabled` 决定（不受大厅 `exchangeThreeSelectable` 门控），房间快照冻结后旧客户端 `RoomInfo.profileId` 按快照派生。客户端规则视图 `MahjongRulesClientView` 增加 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState` 三字段。

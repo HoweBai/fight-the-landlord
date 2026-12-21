@@ -71,7 +71,9 @@
 
 ⚠️ `games.mahjong.mahjongRules?`：麻将规则客户端白名单（配分方式/番表/可选番/自摸/换三张/最后4张/过水/直杠/杠分转移/花猪/查叫；广东推倒胡 preset=tuidaohu 额外带 `tdh` 轻开关对象）。不含计时窗口、`preset`、`rulesVersion`。从未取到 / 坏值 / 旧服务端 ⇒ 回退静态文案；已取到后字段消失 ⇒ 保留上次视图（store preserve semantics）。
 
-⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）/ `sx`（山西麻将，136 张，规则可配置）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子）；山西麻将新增动作 `declareTing`（`tile` 为报听弃牌）、视图字段 `declaredTing`/`declareTingTiles`，建房可带 `sxRules` 覆盖；`game.finished`/结算 `endReason` 可为 `win`（推倒胡/山西麻将胡牌终局）。
+⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）/ `sx`（山西麻将，136 张，规则可配置）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子）；山西麻将新增动作 `declareTing`（`tile` 为报听弃牌）、视图字段 `declaredTing`/`declareTingTiles`；`game.finished`/结算 `endReason` 可为 `win`（推倒胡/山西麻将胡牌终局）。
+
+⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）；服务端合并全局默认并冻结房间快照，`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ddzRules`。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。
 
 **鉴权**：`Authorization: Bearer <accessToken>`。公开路径**恰好五条**（上表 1–3 + `/api/health` + `/api/health/live`），
 其余一律要令牌。

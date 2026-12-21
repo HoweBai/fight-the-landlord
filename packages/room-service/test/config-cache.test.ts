@@ -1780,6 +1780,24 @@ describe('山西麻将 sx 配置读取（2026-12-18）', () => {
     }
   });
 
+  it('mahjongRules(tdh)：缺行 ⇒ tuidaohu 默认；存在错 preset ⇒ 抛错', async () => {
+    const missing = await cacheWith({});
+    try {
+      expect(missing.mahjongRules('tdh').preset).toBe('tuidaohu');
+      expect(missing.mahjongRules('tdh')).toEqual(
+        JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)),
+      );
+    } finally {
+      missing.onApplicationShutdown();
+    }
+    const bad = await cacheWith({ 'game.mahjong.tdh.rules': { preset: 'chengdu' } });
+    try {
+      expect(() => bad.mahjongRules('tdh')).toThrow();
+    } finally {
+      bad.onApplicationShutdown();
+    }
+  });
+
   it('mahjongSbrGoldEnabled(sx) 恒 false；entryMultiplier(sx) 缺/坏 → 10；enabled 缺键 false', async () => {
     const cache = await cacheWith({
       'game.mahjong.sx.sbrGoldEnabled': true,
@@ -1876,20 +1894,5 @@ describe('红中变体配置缓存（S1 骨架）', () => {
     } finally {
       missing.onApplicationShutdown();
     }
-  });
-});
-
-describe('config-cache：mahjongRules(tdh) 缺行/错 preset（2026-12-22）', () => {
-  it('缺行 ⇒ tuidaohu 默认；存在错 preset ⇒ 抛错', async () => {
-    const missing = await bootCache({});
-    expect(missing.mahjongRules('tdh').preset).toBe('tuidaohu');
-    expect(missing.mahjongRules('tdh')).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
-    missing.onApplicationShutdown();
-
-    const bad = await bootCache({
-      'game.mahjong.tdh.rules': { preset: 'chengdu' },
-    } as never);
-    expect(() => bad.mahjongRules('tdh')).toThrow();
-    bad.onApplicationShutdown();
   });
 });

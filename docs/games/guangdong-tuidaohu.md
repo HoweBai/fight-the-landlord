@@ -154,3 +154,7 @@
 - 赖子/鬼牌、买马、漂分/押注、跟庄、漏碰锁、十三幺抢暗杠、庄家轮庄/多局连打。
 - 2/3 人推倒胡、花牌（144 张）、有鬼硬胡/软胡倍数。
 - 福州/潮汕等地方变体特殊规则。
+
+## 好友房自定义规则（2026-12-22）
+
+好友房（`mode='practice'`）建房可通过 `mahjongRules: { tdh: {...} }` 覆盖 `tdh` 轻开关子集：`allowChi`、`allowDiscardWin`、`allowMultiWin`、`allowRobKong`、`refundGangOnDraw`、`drawWallLeft`、`gangScores`（子集）、`multipliers`（子集）；`fanTable` 不下放（跟随后台全局默认）。合并全局默认后冻结为房间快照。
