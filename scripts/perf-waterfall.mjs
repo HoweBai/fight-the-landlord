@@ -361,7 +361,7 @@ async function runFull(cdp, markers) {
   if (lobby === 0) throw new Error('注册/登录后 30s 未进大厅');
   markers.t_lobby = Date.now();
 
-  await cdp.eval(`(() => { const el = document.querySelector('.lobby__mode'); if (el) el.click(); return el ? 'ok' : 'none'; })()`);
+  await cdp.eval(`(() => { const el = [...document.querySelectorAll('.lobby__mode')].find((x) => x.offsetParent !== null) || document.querySelector('.lobby__mode'); if (el) el.click(); return el ? 'ok' : 'none'; })()`);
   const level = await waitForSelector(cdp, '.lobby__level', 20000);
   await cdp.eval(`(() => { const el = document.querySelector('.lobby__level'); if (el) el.click(); return el ? 'ok' : 'none'; })()`);
   const match = await waitForSelector(cdp, '.game__match .btn', 20000);

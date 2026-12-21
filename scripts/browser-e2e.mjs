@@ -419,6 +419,23 @@ async function waitForSelectorCount(cdp, selector, min, timeoutMs = 12000) {
   return n;
 }
 
+/**
+ * 等「**可见**元素」达到 N 个（方案 2 大厅：非当前分类的卡片仍在 DOM，但 v-show display:none）。
+ * `offsetParent === null` 对自身或祖先 display:none 的元素成立 ⇒ 只数当前分类可见卡。
+ */
+async function waitForVisibleSelectorCount(cdp, selector, min, timeoutMs = 12000) {
+  const deadline = Date.now() + timeoutMs;
+  let n = 0;
+  while (Date.now() < deadline) {
+    n = await cdp.eval(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.offsetParent !== null).length`,
+    );
+    if (n >= min) return n;
+    await sleep(150);
+  }
+  return n;
+}
+
 async function registerFresh(cdp) {
   const phone = `1${String(Date.now()).slice(-9)}${Math.floor(Math.random() * 10)}`;
   /**
@@ -497,11 +514,14 @@ async function matchAndWaitDeal(cdp, label) {
    * 现在按**两步**走，并各留一条判据：这正是本片要守的那条行为变更。
    */
   await waitForSelector(cdp, '.lobby__mode, .game__match .btn', 20000);
-  const onLobby = await cdp.eval(`document.querySelectorAll('.lobby__mode').length`);
+  const onLobby = await cdp.eval(
+    `[...document.querySelectorAll('.lobby__mode')].filter((el) => el.offsetParent !== null).length`,
+  );
   if (onLobby > 0) {
-    // ① 点玩法卡：**只切换选中、不得跳页**
+    // ① 点可见玩法卡：**只切换选中、不得跳页**（方案 2：隐藏分类的卡仍在 DOM）
     const clickedMode = await cdp.eval(`(() => {
-      const el = document.querySelector('.lobby__mode');
+      const el = [...document.querySelectorAll('.lobby__mode')].find((x) => x.offsetParent !== null)
+        || document.querySelector('.lobby__mode');
       if (!el) return 'not-found';
       el.click();
       return 'clicked';
@@ -752,7 +772,7 @@ async function ensureGamePage(cdp, label) {
   if (st.page === 'lobby') {
     // ⚠️ 片② 客户端：点玩法卡**只切换选中**，进页要点**底分卡**（片规格 §3 裁决一）。
     await waitForSelector(cdp, '.lobby__mode', 20000);
-    await cdp.eval(`(() => { const el = document.querySelector('.lobby__mode'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
+    await cdp.eval(`(() => { const el = [...document.querySelectorAll('.lobby__mode')].find((x) => x.offsetParent !== null) || document.querySelector('.lobby__mode'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
     await waitForSelector(cdp, '.lobby__level', 20000);
     await cdp.eval(`(() => { const el = document.querySelector('.lobby__level'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
     st = await waitFor(cdp, `${label}：进入开始游戏页`, (s) => s.page === 'game', 15000);
@@ -1095,17 +1115,24 @@ async function runPdkScenario(cdp, playerCount = 3) {
   await newPageSession(cdp, 'S6.4（跑得快）');
   await registerFresh(cdp);
 
-  // ① 大厅：跑得快卡片可见（enabled=true 生效）并点选
-  const modeReady = await waitForSelectorCount(cdp, '.lobby__mode', 2, 20000);
+  // ① 大厅：先确保扑克分类页签选中（若存在），再找**可见**的跑得快卡并点选
+  await waitForSelector(cdp, '.lobby__mode', 20000);
+  await cdp.eval(`(() => {
+    const tabs = [...document.querySelectorAll('.lobby__family-tab')];
+    const poker = tabs.find((t) => t.querySelector('.lobby__family-name')?.textContent.trim() === '扑克');
+    if (poker && poker.getAttribute('aria-selected') !== 'true') poker.click();
+    return poker ? 'ok' : 'no-tabs';
+  })()`);
+  const modeReady = await waitForVisibleSelectorCount(cdp, '.lobby__mode', 1, 20000);
   // 卡片文本 = 图标兜底首字 + 名称 + tagline ⇒ 不能按整卡 textContent 精确匹配，按 `.lobby__mode-name` 找。
   const clickedMode = await cdp.eval(`(() => {
-    const cards = [...document.querySelectorAll('.lobby__mode')];
+    const cards = [...document.querySelectorAll('.lobby__mode')].filter((c) => c.offsetParent !== null);
     const el = cards.find((c) => c.querySelector('.lobby__mode-name')?.textContent.trim() === '跑得快');
     if (!el) return 'not-found';
     el.click();
     return 'clicked';
   })()`);
-  check('S6.4：大厅渲染出「跑得快」玩法卡（配置开关已生效）', modeReady >= 2 && clickedMode === 'clicked', `mode=${clickedMode} cards=${modeReady}`);
+  check('S6.4：大厅渲染出「跑得快」玩法卡（配置开关已生效）', modeReady >= 1 && clickedMode === 'clicked', `mode=${clickedMode} cards=${modeReady}`);
   await waitForSelector(cdp, '.lobby__level', 20000);
   await cdp.eval(`(() => { const el = document.querySelector('.lobby__level'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
   const gamePage = await waitFor(cdp, 'S6.4：进入玩法页', (s) => s.page === 'game', 15000);

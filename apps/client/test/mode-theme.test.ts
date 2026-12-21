@@ -23,6 +23,7 @@ import { collectSourceFiles, stripComments } from './helpers/source-scan';
 import { FakeSocket } from './helpers/fake-socket';
 
 const THEMES = ['ddz', 'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'pdk'] as const;
+const ICONS = ['斗', '血', '流', '中', '红', '推', '晋', '跑'] as const;
 
 /** 6 张玩法卡全部可见的客户端配置（每个非 xzdd 麻将变体必须 enabled + 非空档位表）。 */
 const ALL_MODES_CONFIG = {
@@ -161,9 +162,10 @@ afterEach(() => {
 });
 
 describe('Task 1：玩法主题标识', () => {
-  it('GAME_MODES 的 theme 与顺序逐一对应、两两不同；icon 仍为 undefined', () => {
+  it('GAME_MODES 的 theme/iconChar 与顺序逐一对应、两两不同；icon 仍为 undefined', () => {
     expect(GAME_MODES.map((m) => (m as { theme?: string }).theme)).toEqual([...THEMES]);
     expect(new Set(GAME_MODES.map((m) => (m as { theme?: string }).theme)).size).toBe(8);
+    expect(GAME_MODES.map((m) => m.iconChar)).toEqual([...ICONS]);
     for (const m of GAME_MODES) {
       expect(m.icon, `${m.name} 的 icon 仍为显式 undefined`).toBeUndefined();
     }
@@ -201,7 +203,8 @@ describe('Task 1：玩法主题标识', () => {
         expect(themeClasses, `第 ${i + 1} 张卡的主题类`).toEqual([`lobby__mode--${theme}`]);
         expect(card.find(`.lobby__mode-icon--${theme}`).exists()).toBe(true);
         const name = card.find('.lobby__mode-name').text().replace(/\s+/g, ' ').trim();
-        expect(card.find('.lobby__mode-icon-char').text().trim()).toBe(name.slice(0, 1));
+        expect(name, '全名文本节点保持完整').toBe(GAME_MODES[i]!.name);
+        expect(card.find('.lobby__mode-icon-char').text().trim()).toBe(ICONS[i]);
       });
     } finally {
       wrapper.unmount();

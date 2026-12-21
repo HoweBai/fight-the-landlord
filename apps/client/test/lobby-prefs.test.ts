@@ -375,9 +375,17 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     const store = useGameStore();
     expect(store.activeModeKey).toBe('mahjong:xlch');
     expect(store.selectedBaseScore).toBe(10);
+    const mjTab = wrapper
+      .findAll('.lobby__family-tab')
+      .find((t) => flat(t.text()).includes('麻将'));
+    expect(mjTab?.attributes('aria-selected'), '恢复麻将变体 ⇒ 麻将分类页签激活').toBe('true');
     const active = wrapper.findAll('.lobby__mode--active');
     expect(active).toHaveLength(1);
     expect(flat(active[0]!.text())).toContain('血流成河');
+    expect(
+      (active[0]!.element.parentElement as HTMLElement).style.display,
+      '当前选中卡所在分类可见',
+    ).not.toBe('none');
     const recent = wrapper.findAll('.lobby__mode-recent');
     expect(recent).toHaveLength(1);
     expect(flat(recent[0]!.text())).toBe('最近玩过');
@@ -482,8 +490,17 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     const wrapper = mountLobby();
     await flushPromises();
 
+    const mjTab = wrapper
+      .findAll('.lobby__family-tab')
+      .find((t) => flat(t.text()).includes('麻将'));
+    expect(mjTab, '前置：双分类页签存在').toBeDefined();
+    await mjTab!.trigger('click');
     const xlchCard = wrapper.findAll('.lobby__mode').find((c) => c.text().includes('血流成河'));
     expect(xlchCard, '前置：预置配置使 xlch 卡已渲染').toBeDefined();
+    expect(
+      (xlchCard!.element.parentElement as HTMLElement).style.display,
+      '切到麻将分类后 xlch 卡可见',
+    ).not.toBe('none');
     await xlchCard!.trigger('click');
     expect(store.activeModeKey).toBe('mahjong:xlch');
 

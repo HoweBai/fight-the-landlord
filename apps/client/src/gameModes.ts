@@ -18,6 +18,15 @@
  */
 export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx' | 'pdk';
 
+/** 玩法大类（大厅一级分类页签；顺序由 `GAME_FAMILIES` 固定）。 */
+export type GameModeFamily = 'poker' | 'mahjong';
+
+/** 大厅分类页签（固定顺序：扑克 → 麻将）。 */
+export const GAME_FAMILIES = [
+  { id: 'poker', name: '扑克' },
+  { id: 'mahjong', name: '麻将' },
+] as const satisfies readonly { readonly id: GameModeFamily; readonly name: string }[];
+
 export interface GameMode {
   readonly id: string;
   /**
@@ -26,6 +35,12 @@ export interface GameMode {
    */
   readonly variant?: MahjongVariant;
   readonly name: string;
+  /** 展示用短名（大厅网格卡片）；`name` 仍是完整名称（规则弹层/测试锚点）。 */
+  readonly shortName: string;
+  /** 大厅一级分类。 */
+  readonly family: GameModeFamily;
+  /** 图标兜底徽章字（显式定义，避免同类变体首字重复）。 */
+  readonly iconChar: string;
   readonly tagline: string;
   /** 主题标识（Task 1）：决定玩法卡主题色与图标徽章渐变（令牌见 uni.scss 的 `$ftl-color-mode-*`）。 */
   readonly theme: GameModeTheme;
@@ -69,6 +84,9 @@ export const GAME_MODES = [
   {
     id: GAME_META.doudizhu.id,
     name: GAME_META.doudizhu.name,
+    shortName: GAME_META.doudizhu.name,
+    family: 'poker',
+    iconChar: '斗',
     tagline: '三人经典 / 二人竞技，比谁先出完手牌',
     theme: 'ddz',
     icon: undefined,
@@ -114,6 +132,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'xzdd',
     name: '四川麻将·血战到底',
+    shortName: '血战到底',
+    family: 'mahjong',
+    iconChar: '血',
     tagline: '血战到底，四家继续打',
     theme: 'xzdd',
     icon: undefined,
@@ -123,6 +144,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'xlch',
     name: '四川麻将·血流成河',
+    shortName: '血流成河',
+    family: 'mahjong',
+    iconChar: '流',
     tagline: '胡后不退场，可多次胡',
     theme: 'xlch',
     icon: undefined,
@@ -132,6 +156,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'xzdd_hz',
     name: '四川麻将·红中血战',
+    shortName: '红中血战',
+    family: 'mahjong',
+    iconChar: '中',
     tagline: '红中万能癞子，血战到底',
     theme: 'xzdd_hz',
     icon: undefined,
@@ -141,6 +168,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'xlch_hz',
     name: '四川麻将·红中血流',
+    shortName: '红中血流',
+    family: 'mahjong',
+    iconChar: '红',
     tagline: '红中万能癞子，胡后不退场',
     theme: 'xlch_hz',
     icon: undefined,
@@ -150,6 +180,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'tdh',
     name: '广东推倒胡',
+    shortName: '广东推倒胡',
+    family: 'mahjong',
+    iconChar: '推',
     tagline: '碰杠自摸，倍数封顶清晰',
     theme: 'tdh',
     icon: undefined,
@@ -159,6 +192,9 @@ export const GAME_MODES = [
     id: GAME_META.mahjong.id,
     variant: 'sx',
     name: '山西麻将',
+    shortName: '山西麻将',
+    family: 'mahjong',
+    iconChar: '晋',
     tagline: '全省统一，规则可配置',
     theme: 'sx',
     icon: undefined,
@@ -167,6 +203,9 @@ export const GAME_MODES = [
   {
     id: GAME_META.paodekuai.id,
     name: GAME_META.paodekuai.name,
+    shortName: GAME_META.paodekuai.name,
+    family: 'poker',
+    iconChar: '跑',
     tagline: '剩牌越少越赢',
     theme: 'pdk',
     icon: undefined,

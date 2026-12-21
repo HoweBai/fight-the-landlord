@@ -95,7 +95,7 @@ import PlayerChip from "../../components/PlayerChip.vue";
 /** 玩法规则介绍弹层共用件（Task 4）：与开始游戏页同一份实现与样式。 */
 import GameRuleDialog from "../../components/GameRuleDialog.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
-import { GAME_MODES, findModeByKey, modeKeyOf } from "../../gameModes";
+import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
 
@@ -295,6 +295,62 @@ const visibleModes = computed(() =>
   }),
 );
 
+/** 展示短名：网格卡片可见文本（name 保持全名用于规则弹层/兼容锚点）。 */
+function displayNameOf(mode: Pick<GameMode, "name" | "shortName">): string {
+  return mode.shortName || mode.name;
+}
+/** 视觉隐藏的全名前缀（如「四川麻将·」），与短名拼回完整 name 文本节点。 */
+function namePrefixOf(mode: Pick<GameMode, "name" | "shortName">): string {
+  return mode.shortName !== "" &&
+    mode.name !== mode.shortName &&
+    mode.name.endsWith(mode.shortName)
+    ? mode.name.slice(0, mode.name.length - mode.shortName.length)
+    : "";
+}
+
+const visibleFamilies = computed(() =>
+  GAME_FAMILIES.map((f) => ({
+    id: f.id,
+    name: f.name,
+    count: visibleModes.value.filter((m) => m.family === f.id).length,
+  })).filter((f) => f.count > 0),
+);
+/** 用户通过页签浏览的分类（仅本地 UI 状态：不写 store/prefs，不改变选中玩法）。 */
+const viewFamily = ref<GameModeFamily | null>(null);
+const selectedVisibleMode = computed(
+  () => visibleModes.value.find((m) => modeKeyOf(m) === store.activeModeKey) ?? null,
+);
+const activeFamily = computed<GameModeFamily | null>(() => {
+  if (
+    viewFamily.value !== null &&
+    visibleFamilies.value.some((f) => f.id === viewFamily.value)
+  ) {
+    return viewFamily.value;
+  }
+  const selectedFamily = selectedVisibleMode.value?.family;
+  if (
+    selectedFamily !== undefined &&
+    visibleFamilies.value.some((f) => f.id === selectedFamily)
+  ) {
+    return selectedFamily;
+  }
+  return visibleFamilies.value[0]?.id ?? null;
+});
+const activeFamilyCount = computed(
+  () => visibleFamilies.value.find((f) => f.id === activeFamily.value)?.count ?? 0,
+);
+const selectedModeLabel = computed(() => {
+  const m = selectedVisibleMode.value;
+  return m ? displayNameOf(m) : "";
+});
+/** 最近玩过快捷：按偏好顺序映射为当前可玩玩法（未知/不可玩键忽略）。 */
+const recentModes = computed(() =>
+  recentModeKeys.value
+    .map((key) => findModeByKey(key))
+    .filter((m): m is GameMode => m !== undefined)
+    .filter((m) => visibleModes.value.some((v) => modeKeyOf(v) === modeKeyOf(m))),
+);
+
 /**
  * 点玩法卡 = **只切换选中**（片规格 §3 裁决一）。**不跳页**。
  *
@@ -323,6 +379,19 @@ function selectMode(key: string) {
   repairRoomMode();
   // 只记「上次选择」；「最近玩过」只在真正点底分卡进入玩法页时记（enterLevel）。
   recordLobbyMode(auth.userId, key);
+}
+
+/** 点分类页签：只切浏览视图（不改变选中玩法/store/偏好/底分/场次）。 */
+function selectFamily(familyId: GameModeFamily): void {
+  viewFamily.value = familyId;
+}
+
+/** 点最近玩过 chip：先切到该玩法所属分类展示目标卡，再走点卡同款选中。 */
+function selectRecent(key: string): void {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  viewFamily.value = mode.family;
+  selectMode(key);
 }
 
 /**
@@ -1022,7 +1091,44 @@ onUnmounted(() => stopBgm());
           例如「在线人数」后端根本没给这个字段，造它等于凭空新增一个数据源。
         -->
         <view class="lobby__modes">
-          <text class="lobby__modes-title">选择玩法</text>
+          <view class="lobby__modes-head">
+            <text class="lobby__modes-title">选择玩法</text>
+            <text v-if="activeFamilyCount > 0" class="lobby__modes-sub"
+              >当前分类 {{ activeFamilyCount }} 个玩法</text
+            >
+          </view>
+          <view v-if="recentModes.length > 0" class="lobby__recent">
+            <text class="lobby__recent-label">最近玩过</text>
+            <button
+              v-for="recent in recentModes"
+              :key="modeKeyOf(recent)"
+              type="button"
+              class="lobby__recent-chip"
+              @click="selectRecent(modeKeyOf(recent))"
+            >
+              {{ displayNameOf(recent) }}
+            </button>
+          </view>
+          <view
+            v-if="visibleFamilies.length > 1"
+            class="lobby__family-tabs"
+            role="tablist"
+            aria-label="玩法分类"
+          >
+            <button
+              v-for="family in visibleFamilies"
+              :key="family.id"
+              type="button"
+              class="lobby__family-tab"
+              role="tab"
+              :class="{ 'lobby__family-tab--active': family.id === activeFamily }"
+              :aria-selected="family.id === activeFamily ? 'true' : 'false'"
+              @click="selectFamily(family.id)"
+            >
+              <text class="lobby__family-name">{{ family.name }}</text>
+              <text class="lobby__family-count">{{ family.count }}</text>
+            </button>
+          </view>
           <view class="lobby__mode-list">
             <!--
               外层 `.lobby__mode-wrap` 是**纯定位容器**（position: relative）—— 不接收 click，
@@ -1032,11 +1138,13 @@ onUnmounted(() => stopBgm());
             <view
               v-for="m in visibleModes"
               :key="modeKeyOf(m)"
+              v-show="m.family === activeFamily"
               class="lobby__mode-wrap"
             >
               <button
                 type="button"
                 class="lobby__mode"
+                :aria-label="m.name"
                 :class="[
                   `lobby__mode--${m.theme}`,
                   { 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey },
@@ -1055,16 +1163,14 @@ onUnmounted(() => stopBgm());
                   class="lobby__mode-icon lobby__mode-icon--fallback"
                   :class="`lobby__mode-icon--${m.theme}`"
                 >
-                  <text class="lobby__mode-icon-char">{{
-                    m.name.slice(0, 1)
-                  }}</text>
+                  <text class="lobby__mode-icon-char">{{ m.iconChar }}</text>
                 </view>
                 <view class="lobby__mode-text">
                   <text
                     v-if="isRecent(modeKeyOf(m))"
                     class="lobby__mode-recent"
                   >最近玩过</text>
-                  <text class="lobby__mode-name">{{ m.name }}</text>
+                  <text class="lobby__mode-name"><text v-if="namePrefixOf(m)" class="lobby__mode-name-prefix">{{ namePrefixOf(m) }}</text>{{ displayNameOf(m) }}</text>
                   <text class="lobby__mode-tagline">{{ m.tagline }}</text>
                 </view>
               </button>
@@ -1092,7 +1198,12 @@ onUnmounted(() => stopBgm());
           🔴 点卡 = **进开始游戏页**（裁决一）。拿不到档位表 ⇒ 一张卡都不渲染（不猜底分）。
         -->
         <view v-if="visibleModes.length > 0" class="lobby__levels">
-          <text class="lobby__levels-title">选择底分</text>
+          <view class="lobby__levels-head">
+            <text class="lobby__levels-title">选择底分</text>
+            <text v-if="selectedModeLabel !== ''" class="lobby__levels-current"
+              >当前玩法：{{ selectedModeLabel }}</text
+            >
+          </view>
           <!--
             ⚠️ **三段互斥**（`v-if` / `v-else-if` / `v-else`），不是「把加载中文案塞进 error 行」：
             一个叫 `error` 的元素装非错误内容，下一个人读代码时无从判断它到底是不是错误。
@@ -1599,7 +1710,7 @@ onUnmounted(() => stopBgm());
 .lobby__body {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 420px 1fr;
+  grid-template-columns: 520px 1fr;
   gap: $ftl-space-6;
   min-height: 0;
 }
@@ -1627,10 +1738,99 @@ onUnmounted(() => stopBgm());
   font-weight: 700;
   line-height: 1.2;
 }
-/** 玩法列表：**竖滚**（规格 §3）。 */
-.lobby__mode-list {
+.lobby__modes-head,
+.lobby__levels-head {
   display: flex;
-  flex-direction: column;
+  flex: 0 0 auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $ftl-space-5;
+}
+.lobby__modes-sub,
+.lobby__levels-current {
+  color: rgba($ftl-color-on-primary, 0.68);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/** 最近玩过快捷行（方案 2）：无最近记录时整行不渲染。 */
+.lobby__recent {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.lobby__recent-label {
+  color: rgba($ftl-color-on-primary, 0.68);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.lobby__recent-chip {
+  margin: 0;
+  padding: $ftl-space-3 $ftl-space-5;
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.6);
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-gold, 0.16);
+  color: $ftl-color-gold-light;
+  font: inherit;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  cursor: pointer;
+}
+/** 一级分类页签（方案 2）：仅 >1 个可见分类时渲染。 */
+.lobby__family-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: $ftl-space-4;
+}
+.lobby__family-tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: $ftl-space-4;
+  min-width: 0;
+  min-height: $ftl-control-h-action;
+  margin: 0;
+  padding: 0 $ftl-space-5;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.36);
+  color: rgba($ftl-color-on-primary, 0.86);
+  font: inherit;
+  font-size: $ftl-font-md;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.lobby__family-tab--active {
+  border-color: $ftl-color-gold;
+  background: rgba($ftl-color-gold, 0.2);
+  color: $ftl-color-gold-light;
+  font-weight: 700;
+}
+.lobby__family-name {
+  white-space: nowrap;
+}
+.lobby__family-count {
+  padding: $ftl-space-2 $ftl-space-4;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-on-primary, 0.12);
+  color: rgba($ftl-color-on-primary, 0.78);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.lobby__family-tab--active .lobby__family-count {
+  background: rgba($ftl-color-gold, 0.24);
+  color: $ftl-color-gold-light;
+}
+/** 玩法网格（方案 2）：两列自适应；非当前分类用 v-show 隐藏 wrap。 */
+.lobby__mode-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-content: start;
   gap: $ftl-space-4;
   min-height: 0;
   overflow-y: auto;
@@ -1638,10 +1838,12 @@ onUnmounted(() => stopBgm());
 /**
  * 玩法卡外层包装：**纯定位容器**（position: relative）。
  * 作用 = 给 sibling 的 info 图标提供绝对定位基准；它自己不接收任何事件。
- * ⚠️ gap 已经在 `.lobby__mode-list` 上，这里只负责 relative + 子元素高度跟随。
+ * 方案 2：作为 grid 项拉伸到同行等高，内部 button 撑满；v-show 隐藏整棵子树（含 info）。
  */
 .lobby__mode-wrap {
   position: relative;
+  display: flex;
+  min-width: 0;
 }
 .lobby__modes-empty {
   color: $ftl-color-text-secondary;
@@ -1678,8 +1880,11 @@ onUnmounted(() => stopBgm());
 .lobby__mode {
   box-sizing: border-box;
   display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
   margin: 0;
-  padding: $ftl-space-5 $ftl-space-6;
+  padding: $ftl-space-5 $ftl-space-5 $ftl-space-5 $ftl-space-6;
   border: $ftl-hairline solid $ftl-color-night-soft;
   border-radius: $ftl-radius-md;
   background: rgba($ftl-color-night-deep, 0.38);
@@ -1752,10 +1957,10 @@ onUnmounted(() => stopBgm());
 .lobby__mode {
   align-items: center;
   justify-content: flex-start;
-  gap: $ftl-space-5;
+  gap: $ftl-space-4;
   text-align: left;
-  min-height: $ftl-space-5 * 2 + $ftl-font-lg * 1.2 + $ftl-space-2 +
-    $ftl-font-sm * 1.4 * 2;
+  min-height: $ftl-space-5 * 2 + $ftl-font-sm * 1.2 + $ftl-space-2 +
+    $ftl-font-xs * 1.4 * 2;
 }
 /** **选中**语言（§5.2.1）：描边金 + 底 `rgba(gold,.25)` + 字 `$ftl-color-gold-light` + 700。 */
 .lobby__mode--active,
@@ -1768,8 +1973,8 @@ onUnmounted(() => stopBgm());
 /** 图标位（R747）：有素材时是 `<image>`，缺素材时走 CSS 兜底（令牌底 + 玩法名首字，不白屏）。 */
 .lobby__mode-icon {
   flex: 0 0 auto;
-  width: $ftl-control-h-sm;
-  height: $ftl-control-h-sm;
+  width: $ftl-space-10;
+  height: $ftl-space-10;
 }
 .lobby__mode-icon--fallback {
   display: flex;
@@ -1832,13 +2037,15 @@ onUnmounted(() => stopBgm());
 }
 .lobby__mode-icon-char {
   color: $ftl-color-on-primary;
-  font-size: $ftl-font-lg;
+  font-size: $ftl-font-sm;
   font-weight: 600;
 }
 .lobby__mode-text {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: $ftl-space-2;
+  min-width: 0;
 }
 /** 「最近玩过」标记（Task 3）：小型金边胶囊，置于玩法名上方（不与名称同行抢宽）。 */
 .lobby__mode-recent {
@@ -1853,10 +2060,16 @@ onUnmounted(() => stopBgm());
 }
 .lobby__mode-name {
   color: inherit;
-  font-size: $ftl-font-lg;
+  font-size: $ftl-font-sm;
   font-weight: inherit;
   line-height: 1.2;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/** 方案 2：短名视觉显示；全名前缀仅保留在 DOM 文本中（可访问性/兼容锚点），不占宽。 */
+.lobby__mode-name-prefix {
+  display: none;
 }
 /** 档位名（Task 7 第一层级）：比玩法名更大更粗，默认白字（选中态见金色覆盖）。 */
 .lobby__level-name {
@@ -1872,7 +2085,7 @@ onUnmounted(() => stopBgm());
     将来加更长 tagline 时也不会撑破等高布局。 */
 .lobby__mode-tagline {
   color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
+  font-size: $ftl-font-xs;
   line-height: 1.4;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1886,13 +2099,13 @@ onUnmounted(() => stopBgm());
  */
 .lobby__mode-info {
   position: absolute;
-  top: $ftl-space-3;
-  right: $ftl-space-3;
+  top: $ftl-space-2;
+  right: $ftl-space-2;
   z-index: 1;
   box-sizing: border-box;
   display: flex;
-  width: 36px;
-  height: 36px;
+  width: $ftl-space-9;
+  height: $ftl-space-9;
   align-items: center;
   justify-content: center;
   border: $ftl-hairline solid rgba($ftl-color-on-primary, 0.5);

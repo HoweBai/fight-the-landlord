@@ -91,8 +91,16 @@ describe('麻将规则介绍动态文案', () => {
     const wrapper = mount(LobbyPage, { global: { plugins: [pinia] } });
     await flushPromises();
 
+    const mjTab = wrapper
+      .findAll('.lobby__family-tab')
+      .find((t) => flat(t.text()).includes('麻将'));
+    if (mjTab) await mjTab.trigger('click');
     const cards = wrapper.findAll('.lobby__mode');
-    const mahjongCard = cards.find((c) => flat(c.text()).includes('四川麻将'));
+    const mahjongCard = cards.find(
+      (c) =>
+        flat(c.text()).includes('四川麻将') &&
+        (c.element.parentElement as HTMLElement).style.display !== 'none',
+    );
     expect(mahjongCard, '麻将玩法卡可见').toBeTruthy();
     const wrap = mahjongCard!.element.parentElement!;
     const info = wrap.querySelector('.lobby__mode-info') as HTMLElement;
@@ -128,8 +136,16 @@ describe('麻将规则介绍动态文案', () => {
     const wrapper = mount(LobbyPage, { global: { plugins: [pinia] } });
     await flushPromises();
 
+    const mjTab2 = wrapper
+      .findAll('.lobby__family-tab')
+      .find((t) => flat(t.text()).includes('麻将'));
+    if (mjTab2) await mjTab2.trigger('click');
     const cards = wrapper.findAll('.lobby__mode');
-    const mahjongCard = cards.find((c) => flat(c.text()).includes('四川麻将'))!;
+    const mahjongCard = cards.find(
+      (c) =>
+        flat(c.text()).includes('四川麻将') &&
+        (c.element.parentElement as HTMLElement).style.display !== 'none',
+    )!;
     const info = mahjongCard.element.parentElement!.querySelector(
       '.lobby__mode-info',
     ) as HTMLElement;
