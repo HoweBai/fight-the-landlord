@@ -527,7 +527,7 @@ async function runModeScenario(variant) {
   dom.state.putLog.length = 0;
   clickEl(w, saveBtnOf(w, rulesKey));
   await sleep(40);
-  ok(dom.state.putLog.length === 0, `${tag} 本地校验失败时干选不 PUT`);
+  ok(dom.state.putLog.length === 0, `${tag} 本地校验失败时改选不 PUT`);
   ok((footStateOf(w, rulesKey)?.textContent ?? '').includes('封顶番数'), `${tag} 本地校验错误写卡片状态行（实测 ${footStateOf(w, rulesKey)?.textContent ?? ''}）`);
   setInput(fieldOf(w, rulesKey, 'fanCap').querySelector('input'), '6');
 
@@ -579,6 +579,7 @@ async function runModeScenario(variant) {
   missDom.state.putLog.length = 0;
   clickEl(mw, saveBtnOf(mw, rulesKey));
   await waitFor(() => missDom.state.putLog.length === 1);
+  ok(missDom.state.putLog.length === 1, `${tag} 缺字段保存恰 1 条 PUT`);
   ok(missDom.state.putLog[0]?.key === rulesKey, `${tag} 缺字段保存写规则键`);
   ok(!('exchangeThreeEnabled' in (missDom.state.putLog[0]?.value ?? {})), `${tag} 缺字段保存不补写该键`);
   ok(missDom.errors.length === 0, `${tag} 缺字段实例零异常`);
@@ -596,11 +597,15 @@ async function runModeScenario(variant) {
   );
   badDom.state.putLog.length = 0;
   clickEl(bw, saveBtnOf(bw, rulesKey));
-  await waitFor(() => badDom.state.putLog.length === 1);
+  await waitFor(() => badDom.state.putLog.length >= 1 && !cardOf(bw, rulesKey)?.classList.contains('saving'));
+  ok(
+    badDom.state.putLog.length === 1 && badDom.state.putLog.every((p) => p.key === rulesKey),
+    `${tag} 坏值保存恰 1 条 PUT 且不回写坏 selectable`,
+  );
   ok(
     badDom.state.putLog[0]?.key === rulesKey &&
       badDom.state.putLog[0]?.value?.exchangeThreeEnabled === false,
-    `${tag} 坏值保存归一 enabled=false 且不回写坏 selectable`,
+    `${tag} 坏值保存归一 enabled=false`,
   );
   ok(badDom.errors.length === 0, `${tag} 坏值实例零异常`);
   ok(dom.errors.length === 0, `${tag} 模式场景零异常（实测 ${dom.errors.length}）`);

@@ -2087,7 +2087,10 @@ async function saveExchangeModeRules(
   readMode,
   { disableEl = null, onFailure = null } = {},
 ) {
-  if (card.classList.contains('saving')) return false;
+  if (card.classList.contains('saving')) {
+    if (typeof onFailure === 'function') onFailure();
+    return false;
+  }
   card.classList.add('saving');
   if (disableEl) disableEl.disabled = true;
   const fail = () => {
@@ -2125,7 +2128,7 @@ async function saveExchangeModeRules(
           const rb = await putConfigKey(rulesKey, prevRules, { quiet: true });
           if (rb.ok) {
             showMsg('换三张模式未生效，规则已恢复原值，请重试', 'err');
-          } else {
+          } else if (rb.status !== 401) {
             showMsg('保存部分生效：请刷新后核对配置', 'err');
           }
         } else {

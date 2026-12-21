@@ -923,6 +923,7 @@ async function runModeScenarioHz(variant) {
       dom.state.putLog[0]?.value === true,
     `${tag} 仅 selectable 变化只 PUT selectable(true)（实测 ${dom.state.putLog.map((p) => p.key).join(',')}）`,
   );
+  ok(modeSel(w)?.value === 'selectable_off', `${tag} 仅 selectable 保存后重渲染 selectable_off`);
   ok(same(dom.state.snapshot[rulesKey], NON_DEFAULT_RULES), `${tag} 仅 selectable 保存不改规则快照`);
 
   // 双键变化：selectable_off -> selectable_on（enabled false->true, selectable true 不变？）
@@ -1079,10 +1080,50 @@ async function runModeScenarioHz(variant) {
   );
   ok(uFail.state.snapshot[sibKey] !== undefined, `${tag} 负对照：兄弟快照未被误写`);
   ok(uDom.errors.length === 0 && uFail.errors.length === 0, `${tag} 移除未知双键实例零异常`);
-  ok(
-    JSON.stringify(snapshotFor(variant, NON_DEFAULT_RULES)) !== JSON.stringify({}),
-    `${tag} 夹具非空`,
+
+  // 保存进行中点「移除未知」：被 saving 拦截并复位 removeUnknown，后续普通保存仍保留未知键
+  const raceDom = makeDom(snapshotFor(variant, unknownRules));
+  await openVariant(raceDom, variant);
+  const raceW = raceDom.window;
+  const origRaceFetch = raceW.fetch;
+  let releaseRace;
+  let heldRace = false;
+  const raceGate = new Promise((r) => {
+    releaseRace = r;
+  });
+  raceW.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (
+      !heldRace &&
+      u.includes('/api/admin/config/') &&
+      (opts.method ?? 'GET').toUpperCase() === 'PUT'
+    ) {
+      heldRace = true;
+      await raceGate;
+    }
+    return origRaceFetch(url, opts);
+  };
+  raceDom.state.putLog.length = 0;
+  clickEl(raceW, saveBtnOf(raceW, variant));
+  await waitFor(() => heldRace);
+  clickEl(raceW, dropUnknownBtn(raceW, variant));
+  await sleep(20);
+  releaseRace();
+  await waitFor(
+    () =>
+      raceDom.state.putLog.length === 1 &&
+      !cardOf(raceW, variant)?.classList.contains('saving'),
   );
+  ok(raceDom.state.putLog.length === 1, `${tag} 保存中 drop 被拦截不发额外请求`);
+  raceDom.state.putLog.length = 0;
+  clickEl(raceW, saveBtnOf(raceW, variant));
+  await waitFor(() => raceDom.state.putLog.length >= 1);
+  ok(
+    raceDom.state.putLog[0]?.key === rulesKey &&
+      'zzzFuture' in (raceDom.state.putLog[0]?.value ?? {}),
+    `${tag} saving 拦截 drop 后普通保存仍保留未知字段`,
+  );
+  ok(raceDom.errors.length === 0, `${tag} 保存中 drop 实例零异常`);
 }
 
 /* ── 矩阵 ─────────────────────────────────────────────────────────────── */
