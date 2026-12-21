@@ -960,3 +960,11 @@
 - **最终全量验证（2026-12-21，HEAD 基于 `72e193b`）**：protocol build + 39 files/481 passed + lint；shared build + 70 files/816 passed + lint（comment-stripping gate 本次未超时）；config-service 27 files/517 passed + lint；room-service 70 files/1206 passed + lint；game-service 47 files/362 passed + lint；client 162 passed + 2 skipped files（2261 passed / 2 skipped），仅既有环境失败 `test/app-endpoint.test.ts`（0 test，`.mjs` SyntaxError，基线既有）+ `vue-tsc --noEmit` 通过；admin static 953 checks；探针 config-tabs 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 全部通过。无回归，无需修复提交。
 - **代码审查**：独立 reviewer 无 Critical；2 Important（room.matched/state_update 透传 profileId + 补路由/组件测试；现已修复 `770588a`）、6 Minor（注释错挂/实现细节/matching 门禁/备注文案/台账/WS 非麻将 profileId 校验）已修复或登记。
 - **收尾状态**：工作区仅剩既有 `M AGENTS.md`（未提交/未覆盖）；spec §7 / plan 完成记录已更新并提交（`4257a77`）；`dev` 已推送 origin；测试服部署 `dev-4257a77` 成功（images 构建 run `50738074450`，冒烟三条第 2/60 次通过，钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200 与 `/admin/app.js` 逐字节一致 sha256 `26721eb1cb71…`）；部署后本台账收尾提交仅文档变更。
+
+## 后台「换三张模式」四态合并（方案 B，2026-12-21）
+
+- **交付**：成都四变体规则卡内把 `rules.exchangeThreeEnabled` 与 `game.mahjong.<v>.exchangeThreeSelectable` 合并为单个「换三张模式」四态控件（固定关/固定开/玩家可选默认关/玩家可选默认开）；隐藏 selectable 独立简单行（域渲染/页签/搜索过滤，搜索命中映射到规则卡并去重）；规则卡按需双键保存（仅 selectable 变只写 selectable，双键先 rules 后 selectable，失败静默回滚 rules/回滚失败提示，401 不回滚，saving 防重入，移除未知走共享保存并失败复位 removeUnknown）；`putConfigKey` 支持 quiet；更新 8 条 CONFIG_NOTES、`docs/games/mahjong.md` §8 与 doc-sync；探针/静态闸同步（静态闸 962 checks；探针 192/183/70/492）。不改配置键/默认值/迁移/协议/服务端/客户端/键数。
+- **审查**：设计对抗（阻断 1/高 6/低 5）、计划对抗（阻断 3/高 6/低 4）均已处置；代码审查无 Critical，Important 1（saving 早返回致 removeUnknown 残留）于 `a3cfdfa` 修复并补测；Minor 回滚 401 提示、探针等待/断言、文档静态闸计数（6 处）已处置。
+- **提交**：`190dc8b`（spec/plan）、`7b118fd`（实现+探针/静态闸/文档）、`a3cfdfa`（代码审查修复）、收尾文档提交。
+- **验证**：admin static 962；config-tabs 192；mahjong-rules 183；tdh-rules 70；hz-rules 492；protocol 481 + lint；shared 816 + lint（并行首次 1 项失败，单独复跑全绿；doc-sync 20）；工作区仅余既有 `M AGENTS.md`。
+- **已知边界**：双键保存非事务（回滚 best-effort）；模式控件在结构化卡内无旧简单行 drafts；左树叶计数仍按底层键数；xzdd/xlch 缺 exchangeThreeEnabled 不渲染不写入；hz 缺/坏回落 DEFAULTS（true）；坏 selectable 不自愈。单入口/强制 profileId 留切片 C。

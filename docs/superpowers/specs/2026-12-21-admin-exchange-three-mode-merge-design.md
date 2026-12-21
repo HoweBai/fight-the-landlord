@@ -1,7 +1,7 @@
 # 后台「换三张模式」四态合并（方案 B）
 
 - 日期：2026-12-21
-- 状态：设计已修订（经设计审查与计划审查，阻断/高项已处置）
+- 状态：已完成（设计审查、计划审查、代码审查均完成；验证通过）
 - 关联：`docs/superpowers/specs/2026-12-21-mahjong-profile-exchange-design.md`
 - 基线：`dev` @ `5162f41`（工作区既有 `AGENTS.md` 修改不触碰）
 - 计划：`docs/superpowers/plans/2026-12-21-admin-exchange-three-mode-merge.md`
@@ -38,7 +38,7 @@
 | D6 | 预设重置/默认补齐/移除未知 | 预设重置与默认补齐仍只写规则键固定载荷；**移除未知字段并保存**消费 `readValue()`，走 D5 共享双键保存（含顺序、回滚、失败复位、按钮禁用/恢复）。 |
 | D7 | 文案 | selectable 4 键 `CONFIG_NOTES` 说明已并入规则卡「换三张模式」、列出隐藏键名 `game.mahjong.<v>.exchangeThreeSelectable` 与四态含义；规则键备注补充「玩家可选时玩家选择覆盖 exchangeThreeEnabled，未开启时按此固定生效」并包含隐藏键名锚点；mode 行内 note 说明四态与「固定关时不再进入换三张流程」。`docs/games/mahjong.md` §8 过时句同步改写；保留 `分组表单` 描述且规则备注不含 `JSON 原值`。 |
 | D8 | `putConfigKey` | `putConfigKey(key, value, { quiet = false } = {})`：quiet 抑制全部 `showMsg`，401 仍 `backToLogin()`；所有失败分支返回 `{ ok:false, status }`。 |
-| D9 | 测试 | 四变体探针：初值/坏值（selectable 缺/坏严格 false；hz 缺/坏 enabled→`fixed_on`；xzdd/xlch 坏 enabled→false）、独立行消失、未修改保存仍 PUT rules（deepEqual 键序无关）、仅 selectable/仅 rules/双键保存的条数与顺序与值、本地校验零请求、第二键失败回滚、回滚失败提示、401 不回滚、防重入（deferred PUT）、移除未知双键与失败复位、搜索映射（两键命中仅一卡且标题计数 1/仅 selectable 映射/缺 rules 不幽灵/卡片含隐藏键名）、xzdd/xlch 缺字段省略；桩保留 `lastPut`/`failNextPut`，追加 `putLog` 与 key 定向 `failPutOnce`；等待判据不依赖 rules 版本徽标。静态闸用 `functionBody` 限定函数体更新/新增断言；全文件 `putConfigKey(rulesKey` 按实际 4 处（预设/补齐/规则PUT/回滚PUT），不使用参数别名规避；不改 `MAHJONG_RULES_FORM`/`HZ_RULES_FORM.topNotes` 字面量字段（含 note/label）。 |
+| D9 | 测试 | 四变体探针：初值/坏值（selectable 缺/坏严格 false；hz 缺/坏 enabled→`fixed_on`；xzdd/xlch 坏 enabled→false）、独立行消失、未修改保存仍 PUT rules（deepEqual 键序无关）、仅 selectable/仅 rules/双键保存的条数与顺序与值、本地校验零请求、第二键失败回滚、回滚失败提示、401 不回滚、防重入（deferred PUT）、移除未知双键与失败复位、搜索映射（两键命中仅一卡且标题计数 1/仅 selectable 映射/缺 rules 不幽灵/卡片含隐藏键名）、xzdd/xlch 缺字段省略；桩保留 `lastPut`/`failNextPut`，追加 `putLog` 与 key 定向 `failPutOnce`；等待判据不依赖 rules 版本徽标。静态闸用 `functionBody` 限定函数体更新/新增断言；全文件 `putConfigKey(rulesKey` 按实际 6 处（预设/补齐 + 共享保存 4 处含 quiet 回滚），不使用参数别名规避；不改 `MAHJONG_RULES_FORM`/`HZ_RULES_FORM.topNotes` 字面量字段（含 note/label）。 |
 
 ## 4. 实现设计
 

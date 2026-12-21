@@ -25,7 +25,7 @@
      - 现有 `exchangeThreeEnabled` checkbox 断言改 select：NON_DEFAULT（false）初值 `fixed_off`；修改用 `setSelect(...,'fixed_on')`（enabled true / selectable false，仍只 PUT rules）。
      - 新增场景：`fixed_off -> selectable_off` 仅 selectable PUT；`fixed_off -> selectable_on` 双键顺序；双键时 selectable PUT 失败 → 第 3 条 PUT 静默回滚 rules 原值、快照/版本不变、卡片 dirty 且状态提示；回滚 PUT 也失败 → 提示「部分生效，请刷新核对」；次键 401 → 不回滚；防重入 deferred PUT 只发一次；移除未知 + 模式切换走双键且失败后 `removeUnknown` 复位（普通保存仍保留未知键）；缺/坏 enabled 场景初值 `fixed_on`。
      - 搜索/去重标题计数（两键同命中仅一卡且 `搜索结果（1）`）在任一探针覆盖。
-   - `verify-admin-static.mjs`：全文件 `putConfigKey(rulesKey` 期望 4（预设/补齐/共享保存规则 PUT/回滚 PUT），用 `functionBody` 断言两编辑器含 `ctx.setSave(` 与 `saveExchangeModeRules(`、共享保存函数含 rules 正常+quiet 回滚、`EXCHANGE_THREE_MODES` 四选项、`MERGED_MODE_KEYS` 过滤/映射、`deepEqual`、`putConfigKey` quiet；既有 IA/计数/表单块断言保持。
+   - `verify-admin-static.mjs`：全文件 `putConfigKey(rulesKey` 期望 6（预设/补齐 + 共享保存 4 处含 quiet 回滚；初稿误记 4，实施时按实际修正），用 `functionBody` 断言两编辑器含 `ctx.setSave(` 与 `saveExchangeModeRules(`、共享保存函数含 rules 正常+quiet 回滚、`EXCHANGE_THREE_MODES` 四选项、`MERGED_MODE_KEYS` 过滤/映射、`deepEqual`、`putConfigKey` quiet；既有 IA/计数/表单块断言保持。
    - `docs/games/mahjong.md` §8 增补「换三张模式」四态合并说明并改写旧句；doc-sync 断言含 `换三张模式`。
    - 跑红：`node scripts/admin-mahjong-rules-form-probe.mjs`、`node scripts/admin-hz-rules-form-probe.mjs`、`node scripts/verify-admin-static.mjs`、`npm -C packages/shared test -- doc-sync` 失败。
 
@@ -58,3 +58,11 @@
 ## 计划审查记录
 
 - 独立对抗审查（2026-12-21）：阻断 3（静态闸计数按实际范围 4 处+functionBody；hz 缺/坏 enabled 回落应为 `fixed_on`；`currentConfig[selectableKey]?.value` 可选链与探针补 selectable 键）；高 6（removeUnknown 失败复位；`ctx.setSave` 绑定与 `try/finally`；hz mode 不入 `fieldRefs`；等待判据不依赖 rules 版本与 drop 恢复；D9 补齐 401/回滚失败/防重入/去重标题计数；`deepEqual` 键序无关；桩保留 `lastPut`/`failNextPut`）；低 4（文案含隐藏键名与 doc 旧句；resolveCfgTab stored/buildKeyCard 边界；表单字面量/topNotes/分组表单约束；表述统一）。已全部纳入 spec/plan 修订。
+
+## 完成记录（2026-12-21）
+
+- 提交：`190dc8b`（spec/plan）→ `7b118fd`（admin 合并控件+双键保存+探针/静态闸/文档）→ `a3cfdfa`（代码审查修复）→ 本收尾文档提交。
+- 代码审查：无 Critical；Important 1 项（保存进行中点「移除未知」早返回导致 `removeUnknown` 残留）已在 `a3cfdfa` 修复（早返回调用 `onFailure` 复位）并补 hz 探针竞态用例；Minor 2（回滚 PUT 401 不再显示「保存部分生效」）、Minor 4（探针等待/坏值恰 1 条 PUT 断言、仅 selectable 保存重渲染断言）已修；Minor 3（静态闸计数文档改 6 处）在收尾文档修正；其余覆盖缺口登记为可接受。
+- 最终验证（2026-12-21）：`verify-admin-static` 962 checks 通过；`admin-config-tabs-probe` 192、`admin-mahjong-rules-form-probe` 183、`admin-tdh-rules-form-probe` 70、`admin-hz-rules-form-probe` 492 全部通过；`protocol` 39 files/481 passed + lint 通过；`shared` 70 files/816 passed + lint 通过（首次并行跑 1 项失败，单独复跑全绿；doc-sync 20 passed）。
+- 工作区仅余既有 `M AGENTS.md`（未提交/未覆盖）。
+- 已知边界见 spec §6（双键保存非事务回滚、结构化卡无 drafts、左树计数按底层键、xzdd/xlch 缺字段不写、hz 缺/坏回落默认 true、坏 selectable 不自愈）。
