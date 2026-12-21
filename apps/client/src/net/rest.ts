@@ -13,8 +13,11 @@ import {
   type Card as ProtocolCard,
   type ClientConfig,
   type GameType,
+  type DdzRoomRulesOverrides,
   type MahjongRecordView,
+  type MahjongRoomRulesOverrides,
   type MahjongVariant,
+  type PdkRoomRulesOverrides,
   type SxRoomRulesOverrides,
   type PdkRecord,
   type RoomInfo,
@@ -379,6 +382,12 @@ export function createRoom(payload: {
   profileId?: string;
   /** 山西麻将好友房自定义规则覆盖（仅 variant='sx' + mode='practice' 时带上）。 */
   sxRules?: SxRoomRulesOverrides;
+  /** 跑得快好友房规则覆盖（稀疏 diff；仅 paodekuai）。 */
+  pdkRules?: PdkRoomRulesOverrides;
+  /** 麻将（非 sx）好友房规则覆盖（稀疏 diff）。 */
+  mahjongRules?: MahjongRoomRulesOverrides;
+  /** 斗地主（3/2 人）好友房计分规则覆盖（稀疏 diff）。 */
+  ddzRules?: DdzRoomRulesOverrides;
 }): Promise<RestResponse<RoomInfo>> {
   return authedRequest<RoomInfo>('POST', '/rooms', payload);
 }

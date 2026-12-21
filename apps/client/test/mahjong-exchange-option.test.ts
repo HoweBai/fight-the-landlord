@@ -21,8 +21,11 @@ function rulesView(exchangeThreeEnabled: boolean): MahjongRulesClientView {
     passHuMode: DEFAULT_CHENGDU_RULES.passHuMode,
     directGangMode: DEFAULT_CHENGDU_RULES.directGangMode,
     gangTransfer: DEFAULT_CHENGDU_RULES.gangTransfer,
+    refundOnDraw: DEFAULT_CHENGDU_RULES.refundOnDraw,
     huazhuMode: DEFAULT_CHENGDU_RULES.huazhuMode,
+    huazhuPayees: DEFAULT_CHENGDU_RULES.huazhuPayees,
     chajiaoEnabled: DEFAULT_CHENGDU_RULES.chajiaoEnabled,
+    chajiaoAllSameState: DEFAULT_CHENGDU_RULES.chajiaoAllSameState,
   };
 }
 

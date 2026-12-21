@@ -1,0 +1,504 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import {
+  DEFAULT_CHENGDU_HZ_RULES,
+  DEFAULT_CHENGDU_RULES,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_PDK_RULES,
+  DEFAULT_TUIDAOHU_RULES,
+  mahjongRulesClientView,
+  parseMahjongRules,
+  type MahjongRulesClientView,
+  type RoomInfo,
+} from '@fight-the-landlord/protocol';
+import GamePage from '../src/pages/game/game.vue';
+import { useGameStore, type ClientConfigState } from '../src/stores/game';
+import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
+import { clearSession } from '../src/net/storage';
+import { clientConfig } from '../src/config';
+import { FakeSocket } from './helpers/fake-socket';
+
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+function ok(body: unknown) {
+  return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+}
+
+function roomFixture(code: string, over: Partial<RoomInfo> = {}): RoomInfo {
+  return {
+    code,
+    mode: 'practice',
+    status: 'waiting',
+    playerCount: 1,
+    maxPlayers: 3,
+    baseScore: 15,
+    gameType: 'doudizhu',
+    ...over,
+  };
+}
+
+const LEVELS = [{ name: '场', baseScore: 15 }];
+
+function variantCfg(mahjongRules?: MahjongRulesClientView, exchangeThreeSelectable = false) {
+  return {
+    enabled: true,
+    entryMultiplier: 10,
+    baseScoreLevels: LEVELS,
+    freeRoomEnabled: true,
+    goldRoomEnabled: false,
+    friendRoomEnabled: true,
+    ...(exchangeThreeSelectable ? { exchangeThreeSelectable: true } : {}),
+    ...(mahjongRules ? { mahjongRules } : {}),
+  };
+}
+
+function makeConfig(opts: {
+  ddzRules?: unknown;
+  pdkRules?: unknown;
+  mahjongRulesByVariant?: Partial<Record<string, MahjongRulesClientView>>;
+  exchangeThreeSelectable?: boolean;
+} = {}): ClientConfigState {
+  const views = opts.mahjongRulesByVariant ?? {};
+  const xzddView = views.xzdd ?? mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
+  const mahjongVariant = (v: string) =>
+    variantCfg(views[v as keyof typeof views], opts.exchangeThreeSelectable === true);
+  return {
+    baseScoreLevels: LEVELS,
+    friendRoomEnabled: true,
+    freeRoomEnabled: true,
+    goldRoomEnabled: false,
+    reliefEnabled: false,
+    reliefAdpid: '',
+    entryMultiplier: 10,
+    rechargeEnabled: false,
+    withdrawEnabled: false,
+    coinPerYuan: null,
+    rechargePackages: [],
+    withdrawMinCoins: null,
+    withdrawMaxCoinsPerOrder: null,
+    withdrawDailyMaxCoins: null,
+    withdrawReAuthEnabled: false,
+    version: 5,
+    mahjongRules: xzddView,
+    mahjongRulesByVariant: { xzdd: xzddView, ...(views as Record<string, MahjongRulesClientView>) },
+    games: {
+      doudizhu: {
+        enabled: true,
+        supportedPlayerCounts: [3],
+        defaultPlayerCount: 3,
+        baseScoreLevels: LEVELS,
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+        entryMultiplier: 10,
+        ...(opts.ddzRules !== undefined ? { ddzRules: opts.ddzRules as never } : {}),
+      },
+      paodekuai: {
+        enabled: true,
+        supportedPlayerCounts: [3],
+        defaultPlayerCount: 3,
+        baseScoreLevels: LEVELS,
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+        entryMultiplier: 10,
+        ...(opts.pdkRules !== undefined ? { pdkRules: opts.pdkRules as never } : {}),
+      },
+      mahjong: {
+        enabled: true,
+        supportedPlayerCounts: [4],
+        defaultPlayerCount: 4,
+        baseScoreLevels: LEVELS,
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+        entryMultiplier: 10,
+        mahjongRules: xzddView,
+        variants: {
+          xzdd: mahjongVariant('xzdd'),
+          xlch: mahjongVariant('xlch'),
+          xzdd_hz: mahjongVariant('xzdd_hz'),
+          xlch_hz: mahjongVariant('xlch_hz'),
+          tdh: mahjongVariant('tdh'),
+          sx: mahjongVariant('sx'),
+        },
+      },
+    },
+  } as ClientConfigState;
+}
+
+interface FetchCall {
+  url: string;
+  init?: RequestInit;
+}
+
+describe('客户端好友房自定义规则表单（除山西外全玩法）', () => {
+  let pinia: ReturnType<typeof createPinia>;
+  let wrapper: VueWrapper | null = null;
+
+  beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
+    localStorage.clear();
+    clientConfig.token = '';
+  });
+
+  afterEach(() => {
+    stopGameSession();
+    clearSession();
+    wrapper?.unmount();
+    wrapper = null;
+    vi.unstubAllGlobals();
+  });
+
+  function mountGame(route: (call: FetchCall) => unknown = () => ({ code: 0, data: [] })) {
+    const calls: FetchCall[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return ok(route({ url: String(url), init }));
+      }),
+    );
+    startGameSession(() => new FakeSocket());
+    wrapper = mount(GamePage, { global: { plugins: [pinia] } });
+    return { calls };
+  }
+
+  async function openFriends(): Promise<void> {
+    const btn = wrapper!.findAll('button').find((b) => flat(b.text()) === '好友房');
+    await btn!.trigger('click');
+    await flushPromises();
+  }
+
+  async function clickCreate(): Promise<void> {
+    const btn = wrapper!.findAll('button').find((b) => flat(b.text()) === '创建房间');
+    await btn!.trigger('click');
+    await flushPromises();
+  }
+
+  function posts(calls: FetchCall[]): FetchCall[] {
+    return calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/rooms'));
+  }
+
+  function mountDdzWithNonDefaultBaseline() {
+    const store = useGameStore();
+    store.setClientConfig(
+      makeConfig({
+        ddzRules: { ...DEFAULT_DDZ_RULES, bombMultiplierEnabled: false },
+      }),
+    );
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    return mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('DDZNEW', { gameType: 'doudizhu' }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+  }
+
+  it('斗地主：服务端基线非默认；未修改时 payload 不含 ddzRules', async () => {
+    const { calls } = mountDdzWithNonDefaultBaseline();
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__ddz-rules').exists()).toBe(true);
+    const bomb = wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
+    expect((bomb.element as HTMLInputElement).checked).toBe(false);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect('ddzRules' in body).toBe(false);
+    expect('sxRules' in body).toBe(false);
+    expect('profileId' in body).toBe(false);
+  });
+
+  it('斗地主：改动只发送 diff 字段（含改回协议默认值）', async () => {
+    const { calls } = mountDdzWithNonDefaultBaseline();
+    await flushPromises();
+    await openFriends();
+    const bomb = wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
+    await bomb.setValue(true);
+    await wrapper!.find('.game__ddz-rules [data-field="multiplierCap"]').setValue('32');
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.ddzRules).toEqual({
+      bombMultiplierEnabled: true,
+      multiplierCap: 32,
+    });
+    expect(body).not.toHaveProperty('sxRules');
+    expect(body).not.toHaveProperty('profileId');
+  });
+
+  it('斗地主：封顶倍数越界本地报错且不发请求', async () => {
+    const { calls } = mountDdzWithNonDefaultBaseline();
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__ddz-rules [data-field="multiplierCap"]').setValue('0');
+    await clickCreate();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it('跑得快：基线非默认；只提交被改动的字段', async () => {
+    const store = useGameStore();
+    store.setClientConfig(
+      makeConfig({ pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 32 } }),
+    );
+    store.setActiveMode('paodekuai');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('PDKNEW', { gameType: 'paodekuai' }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__pdk-rules').exists()).toBe(true);
+    expect(
+      (wrapper!.find('.game__pdk-rules [data-field="multiplierCap"]').element as HTMLInputElement)
+        .value,
+    ).toBe('32');
+    const bareTrio = wrapper!.find('.game__pdk-rules [data-field="bareTrioEnabled"]');
+    expect((bareTrio.element as HTMLInputElement).checked).toBe(true);
+    await bareTrio.setValue(false);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.pdkRules).toEqual({ bareTrioEnabled: false });
+    expect(body).not.toHaveProperty('profileId');
+  });
+
+  it('推倒胡：展示 tdh 组，改动只提交 mahjongRules.tdh diff，不含番表/时间键', async () => {
+    const tdhView = mahjongRulesClientView(
+      parseMahjongRules({ preset: 'tuidaohu', tdh: { allowChi: true } }),
+    );
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ mahjongRulesByVariant: { tdh: tdhView } }));
+    store.setActiveMode('mahjong', 'tdh');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('TDHNEW', { gameType: 'mahjong', variant: 'tdh', maxPlayers: 4 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__mahjong-rules').exists()).toBe(true);
+    expect(
+      (wrapper!.find('[data-field="allowChi"]').element as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(wrapper!.find('[data-field="fanTable"]').exists()).toBe(false);
+    await wrapper!.find('[data-field="allowDiscardWin"]').setValue(true);
+    await wrapper!.find('[data-field="gangScores.melded"]').setValue('8');
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.mahjongRules).toEqual({
+      tdh: { allowDiscardWin: true, gangScores: { melded: 8 } },
+    });
+    expect(body).not.toHaveProperty('profileId');
+    expect(body).not.toHaveProperty('sxRules');
+  });
+
+  it('成都麻将：换三张进规则表单；不发送 profileId；旧视图缺 3 字段逐字段回落', async () => {
+    const view = mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
+    const legacy = { ...view } as unknown as Record<string, unknown>;
+    delete legacy.refundOnDraw;
+    delete legacy.huazhuPayees;
+    delete legacy.chajiaoAllSameState;
+    const store = useGameStore();
+    store.setClientConfig(
+      makeConfig({
+        mahjongRulesByVariant: { xzdd: legacy as unknown as MahjongRulesClientView },
+        exchangeThreeSelectable: true,
+      }),
+    );
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+    expect(store.activeMahjongProfileId).toBe('xzdd_exchange_on');
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('XZNEW', { gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__mahjong-rules').exists()).toBe(true);
+    await wrapper!.find('[data-field="exchangeThreeEnabled"]').setValue(false);
+    await wrapper!.find('[data-field="fanCap"]').setValue('4');
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.mahjongRules).toEqual({ exchangeThreeEnabled: false, fanCap: 4 });
+    expect(body).not.toHaveProperty('profileId');
+  });
+
+  it('红中依赖联动：关闭 meldable 自动清 discardMeldable，提交合法', async () => {
+    const hzView = mahjongRulesClientView(
+      parseMahjongRules({
+        preset: 'chengdu_hz',
+        hz: { hongzhong: { meldable: true, discardMeldable: true, discardable: true } },
+      }),
+    );
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ mahjongRulesByVariant: { xzdd_hz: hzView } }));
+    store.setActiveMode('mahjong', 'xzdd_hz');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('HZNEW', { gameType: 'mahjong', variant: 'xzdd_hz', maxPlayers: 4 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    const meldable = wrapper!.find('[data-field="hongzhong.meldable"]');
+    const discardMeldable = wrapper!.find('[data-field="hongzhong.discardMeldable"]');
+    expect((meldable.element as HTMLInputElement).checked).toBe(true);
+    expect((discardMeldable.element as HTMLInputElement).checked).toBe(true);
+    await meldable.setValue(false);
+    await flushPromises();
+    expect((discardMeldable.element as HTMLInputElement).checked).toBe(false);
+    expect((discardMeldable.element as HTMLInputElement).disabled).toBe(true);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.mahjongRules).toEqual({
+      hz: { hongzhong: { meldable: false, discardMeldable: false } },
+    });
+  });
+
+  it('列表过滤与标签：快照房不受大厅 profile 过滤；标签读快照换三张', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ exchangeThreeSelectable: true }));
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+    expect(store.activeMahjongProfileId).toBe('xzdd_exchange_on');
+    const snapshotRules = { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false };
+    const rooms: RoomInfo[] = [
+      roomFixture('SNAPX1', {
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: snapshotRules,
+      }),
+      roomFixture('BASE01', {
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        profileId: 'xzdd_exchange_on',
+      }),
+      roomFixture('BASE02', { gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }),
+    ];
+    mountGame((call) =>
+      call.url.includes('/card-counter/status')
+        ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+        : { code: 0, data: rooms },
+    );
+    await flushPromises();
+    await openFriends();
+    const text = wrapper!.text();
+    expect(text).toContain('SNAPX1');
+    expect(text).toContain('BASE01');
+    expect(text).not.toContain('BASE02');
+    expect(text).toContain('换三张关');
+  });
+
+  it('推倒胡快照房标签不显示换三张', async () => {
+    const tdhView = mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES);
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ mahjongRulesByVariant: { tdh: tdhView } }));
+    store.setActiveMode('mahjong', 'tdh');
+    store.setSelectedBaseScore(15);
+    const rooms: RoomInfo[] = [
+      roomFixture('TDH001', {
+        gameType: 'mahjong',
+        variant: 'tdh',
+        maxPlayers: 4,
+        mahjongRules: DEFAULT_TUIDAOHU_RULES,
+      }),
+    ];
+    mountGame((call) =>
+      call.url.includes('/card-counter/status')
+        ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+        : { code: 0, data: rooms },
+    );
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.text()).toContain('TDH001');
+    expect(wrapper!.text()).not.toContain('换三张');
+  });
+
+  it('创建后自进房：knownProfileId=null 不回落大厅 profileId（即使大厅选了换三张）', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ exchangeThreeSelectable: true }));
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+    expect(store.activeMahjongProfileId).toBe('xzdd_exchange_on');
+    const { calls } = mountGame((call) => {
+      if (call.init?.method === 'POST' && call.url.includes('/join')) {
+        return { code: 0, data: roomFixture('XZNEW', { gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }) };
+      }
+      if (call.init?.method === 'POST') {
+        return { code: 0, data: roomFixture('XZNEW', { gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }) };
+      }
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [] };
+    });
+    await flushPromises();
+    await openFriends();
+    await clickCreate();
+    const joinCall = calls.find(
+      (c) => c.init?.method === 'POST' && c.url.includes('/rooms/XZNEW/join'),
+    );
+    expect(joinCall).toBeDefined();
+    const joinBody = JSON.parse(String(joinCall!.init!.body)) as Record<string, unknown>;
+    expect('profileId' in joinBody).toBe(false);
+  });
+
+  it('建房回包带派生 profileId 时 join 用回包值（不是大厅相反的 option）', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ exchangeThreeSelectable: true }));
+    store.setActiveMode('mahjong', 'xzdd');
+    store.setSelectedBaseScore(15);
+    const snapshotRules = { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false };
+    const { calls } = mountGame((call) => {
+      if (call.init?.method === 'POST') {
+        return {
+          code: 0,
+          data: roomFixture('XZNEW', {
+            gameType: 'mahjong',
+            variant: 'xzdd',
+            maxPlayers: 4,
+            profileId: 'xzdd_exchange_off',
+            mahjongRules: snapshotRules,
+          }),
+        };
+      }
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [] };
+    });
+    await flushPromises();
+    await openFriends();
+    await clickCreate();
+    const joinCall = calls.find(
+      (c) => c.init?.method === 'POST' && c.url.includes('/rooms/XZNEW/join'),
+    );
+    expect(JSON.parse(String(joinCall!.init!.body))).toMatchObject({
+      gameType: 'mahjong',
+      profileId: 'xzdd_exchange_off',
+    });
+  });
+});
+
+// 保证默认常量被使用（避免夹具与协议默认漂移时未察觉）
+void DEFAULT_CHENGDU_HZ_RULES;
+void DEFAULT_TUIDAOHU_RULES;
