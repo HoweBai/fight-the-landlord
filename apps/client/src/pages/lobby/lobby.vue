@@ -325,23 +325,6 @@ function selectMode(key: string) {
   recordLobbyMode(auth.userId, key);
 }
 
-/** 换三张大厅选项（2026-12-21）：仅开放选项的成都变体卡展示开/关。 */
-function exchangeSelectableOf(mode: object): boolean {
-  const variant = 'variant' in mode ? (mode as { variant?: MahjongVariant }).variant : undefined;
-  return variant !== undefined && store.mahjongExchangeThreeSelectable(variant);
-}
-function exchangeSelectedOf(mode: object): boolean {
-  const variant = 'variant' in mode ? (mode as { variant?: MahjongVariant }).variant : undefined;
-  return variant !== undefined && store.mahjongExchangeThreeSelected(variant);
-}
-function selectExchange(key: string, mode: object, on: boolean): void {
-  const variant = 'variant' in mode ? (mode as { variant?: MahjongVariant }).variant : undefined;
-  if (variant === undefined) return;
-  if (store.matching) return;
-  selectMode(key);
-  store.setMahjongExchangeThree(variant, on);
-}
-
 /**
  * 某档位的**金币门槛**（② §14：金币档位卡阈值提示 `baseScore × entryMultiplier`）。
  *
@@ -1085,21 +1068,6 @@ onUnmounted(() => stopBgm());
                   <text class="lobby__mode-tagline">{{ m.tagline }}</text>
                 </view>
               </button>
-              <view v-if="exchangeSelectableOf(m)" class="lobby__exchange">
-                <text class="lobby__exchange-label">换三张</text>
-                <button
-                  type="button"
-                  class="lobby__exchange-btn"
-                  :class="{ 'lobby__exchange-btn--active': exchangeSelectedOf(m) }"
-                  @click="selectExchange(modeKeyOf(m), m, true)"
-                >开</button>
-                <button
-                  type="button"
-                  class="lobby__exchange-btn"
-                  :class="{ 'lobby__exchange-btn--active': !exchangeSelectedOf(m) }"
-                  @click="selectExchange(modeKeyOf(m), m, false)"
-                >关</button>
-              </view>
               <!--
                 info 图标（规则介绍入口）：**只在有 description 时才渲染**。
                 绝对定位在卡片右上角（z-index 1 确保盖在 button 之上）。
@@ -1910,31 +1878,6 @@ onUnmounted(() => stopBgm());
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-}
-/** 换三张大厅选项行（2026-12-21）：与玩法卡同列、位于卡下。 */
-.lobby__exchange {
-  display: flex;
-  align-items: center;
-  gap: $ftl-space-2;
-  margin-top: $ftl-space-2;
-  padding: 0 $ftl-space-2;
-}
-.lobby__exchange-label {
-  color: rgba($ftl-color-on-primary, 0.75);
-  font-size: $ftl-font-xs;
-}
-.lobby__exchange-btn {
-  padding: 2px 10px;
-  border: $ftl-hairline solid rgba($ftl-color-on-primary, 0.45);
-  border-radius: 999px;
-  background: rgba($ftl-color-night-deep, 0.4);
-  color: rgba($ftl-color-on-primary, 0.85);
-  font-size: $ftl-font-xs;
-  line-height: 1.4;
-}
-.lobby__exchange-btn--active {
-  border-color: $ftl-color-gold;
-  color: $ftl-color-gold;
 }
 /**
  * info 图标（规则介绍入口）：圆形描边 + 小写 "i" 字符。

@@ -30,6 +30,7 @@ import {
   GAME_META,
   capabilitiesFor,
   mahjongProfileById,
+  optionMahjongProfile,
   type MahjongVariant,
   type RoomInfo,
   type SxRoomRulesOverrides,
@@ -374,6 +375,39 @@ watch(
 );
 onUnmounted(stopMatchTimer);
 const busy = ref(false);
+
+/**
+ * 换三张选择（2026-12-21）：从大厅玩法列表迁到开始游戏前，复用人数分段 UI。
+ * 仅成都四变体（有 option profile）+ 服务端开放 selectable 时显示；匹配/在途 busy 隐藏。
+ */
+const exchangeVariant = computed<MahjongVariant | null>(() => {
+  if (mode.value.id !== GAME_META.mahjong.id) return null;
+  const variant = mode.value.variant ?? DEFAULT_MAHJONG_VARIANT;
+  return optionMahjongProfile(variant, true) !== null ? variant : null;
+});
+const mahjongExchangeSelectable = computed(
+  () =>
+    exchangeVariant.value !== null &&
+    store.mahjongExchangeThreeSelectable(exchangeVariant.value),
+);
+const mahjongExchangeSelected = computed(
+  () =>
+    exchangeVariant.value !== null &&
+    mahjongExchangeSelectable.value &&
+    store.mahjongExchangeThreeSelected(exchangeVariant.value),
+);
+const mahjongExchangeHint = computed(() =>
+  mahjongExchangeSelected.value ? "开启：开局交换三张牌" : "关闭：开局不换三张",
+);
+function setMahjongExchange(on: boolean): void {
+  if (matching.value || busy.value || exchangeVariant.value === null) return;
+  if (!mahjongExchangeSelectable.value) return;
+  if (mahjongExchangeSelected.value === on) return;
+  store.setMahjongExchangeThree(exchangeVariant.value, on);
+  // 好友房列表在加载时按 profile 过滤（filterRoomsByVariant）⇒ 切换后重拉并先清旧列表。
+  rooms.value = [];
+  void loadRooms();
+}
 
 /* ─── 记牌器收费片：购买面板（规格 §2.7；仅开局前、仅金币场）───────────────── */
 const ccStatus = ref<rest.CardCounterStatusData | null>(null);
@@ -1387,6 +1421,40 @@ onUnmounted(() => stopBgm());
           <text class="game__players-hint">{{ playerCountHint }}</text>
         </view>
 
+        <!-- 换三张选择（成都四变体 + 服务端开放 selectable）：复用人数分段控件结构，
+             放在 .game__match 之外，不挤进 `.game__match button` 锚点。 -->
+        <view
+          v-if="!matching && !busy && mahjongExchangeSelectable"
+          class="game__players game__players--exchange game__exchange"
+          role="group"
+          aria-label="换三张"
+        >
+          <view class="game__players-row">
+            <text class="game__players-label">换三张</text>
+            <view class="game__players-tabs">
+              <button
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': mahjongExchangeSelected }"
+                :aria-pressed="mahjongExchangeSelected ? 'true' : 'false'"
+                @click="setMahjongExchange(true)"
+              >
+                开
+              </button>
+              <button
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': !mahjongExchangeSelected }"
+                :aria-pressed="mahjongExchangeSelected ? 'false' : 'true'"
+                @click="setMahjongExchange(false)"
+              >
+                关
+              </button>
+            </view>
+          </view>
+          <text class="game__players-hint">{{ mahjongExchangeHint }}</text>
+        </view>
+
         <view class="game__match">
           <button
             v-if="!matching && store.activeHasSessions"
@@ -1938,7 +2006,7 @@ onUnmounted(() => stopBgm());
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
 }
-/** 人数分段（跑得快 2 人场；仅 >1 个可选人数时渲染）。 */
+/** 分段选项（人数；换三张复用同款样式；仅开放时渲染）。 */
 .game__players {
   display: flex;
   flex-direction: column;
