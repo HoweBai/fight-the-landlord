@@ -91,3 +91,10 @@
   1. 后台策略采用 4 个 per-variant 简单布尔键，而 v3 草案曾提单一结构化 `game.mahjong.profiles` 键（原因：admin 简单行/严格解析/迁移成本更低；通用 profile 注册表与未来 C 片不冲突）。
   2. wire 保留 `variant` 作为 base profile 标识与基础能力，option profile 使用 `profileId`；未在 A/B 片删除全部 variant 字段/实现全客户端 profile store 重写（C 片/后续片的范围）。
   3. 房间快照冻结 `profileId` 而非完整 rules JSON；选项不漂移，其它规则仍按现有开局读取语义。
+
+## 7. 实现进度与完成记录（截至 2026-12-21 会话中断）
+
+- 已提交：`970e189` protocol profile/配置键；`3d72586` config-service/admin；`af3cf92` room-service；`83f550b` client；`4bb6271` docs/doc-sync；`845274d`（spec/plan）；`770588a` 代码审查修复（room 事件透传 profileId、测试补强）。
+- 代码审查：无 Critical/Important 遗留（审查报告 2 Important 于 `770588a` 修复）；Minor 已修复/登记。
+- 当前验证样例：protocol 481 / game-service 362 / config-service 517 / room-service 1206 / admin static 953 + 4 探针 / client 定向 114 / doc-sync 20 / 各包 lint 通过；client 全量此前 2255 passed + 既有 app-endpoint `.mjs` 失败；shared 全量待复跑（comment-stripping gate 曾超时）。
+- 未完成：全量最终复跑、完成记录/台账终稿提交、push dev、部署测试服、交付报告（见交接提示）。
