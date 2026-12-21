@@ -45,3 +45,10 @@
 ## 计划审查记录
 
 - 独立对抗审查（2026-12-21）：阻断 0；高 2（测试脚手架/fixture 与 `/config` 路由及 rooms 静态混合列表/ack 码等可执行性细节→§1 测试与实现细化；admin 文案同步遗漏 selectable `作用` 行与 mode note 3 处→Task 2.1）；低 6（按钮显式实参→§1.2；测试作用域/正对照/xzdd_hz/规则弹层先开后关→§1.1；源码负向用 stripComments 扫全 helper→§1；同值点击短路避免多余重拉→§1.2；后端错误文案「大厅换三张选项」属后端范围登记边界、docs 保留 272 行锚点→Task 2.2/边界；ledger 计数脚本与计划审查记录→Task 2.4；rematch 路径不受影响可低成本补测）。已全部纳入。
+
+## 完成记录（2026-12-21）
+
+- 提交：`50bd0dd`（spec/plan）、`955e761`（客户端迁移+测试）、`24cae5e`（admin/docs 文案）、`bbeffa7`（代码审查 Minor 修复）、本收尾文档提交。
+- 代码审查：无 Critical/Important；Minor 4 项已修复/补测（`loadRooms` 序号守卫、keepGameError、测试 session 复用与同值短路/大厅卡名断言）。
+- 验证：定向 client 6 文件/80 项通过；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped）+ 既有 `app-endpoint` 环境失败；`vue-tsc` 通过；admin static 962 + 4 探针通过；doc-sync 20 + shared lint 通过。
+- 工作区仅余 `M AGENTS.md`；未推送/部署（待用户确认）。

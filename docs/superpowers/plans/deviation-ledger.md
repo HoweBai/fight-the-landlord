@@ -969,3 +969,11 @@
 - **验证**：admin static 962；config-tabs 192；mahjong-rules 183；tdh-rules 70；hz-rules 492；protocol 481 + lint；shared 816 + lint（并行首次 1 项失败，单独复跑全绿；doc-sync 20）；工作区仅余既有 `M AGENTS.md`。
 - **已知边界**：双键保存非事务（回滚 best-effort）；模式控件在结构化卡内无旧简单行 drafts；左树叶计数仍按底层键数；xzdd/xlch 缺 exchangeThreeEnabled 不渲染不写入；hz 缺/坏回落 DEFAULTS（true）；坏 selectable 不自愈。单入口/强制 profileId 留切片 C。
 - **部署**：`dev-8ed9100` 部署测试服成功（GitHub images 构建 run `50804174470`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `c53942f21732…`）；部署后本记录提交仅文档变更。
+
+## 麻将「换三张」选择 UI 迁到玩法页（2026-12-21）
+
+- **交付**：`lobby.vue` 移除大厅玩法列表内的换三张选择 UI/helper/样式；`game.vue` 开始游戏前新增「换三张」分段控件（复用跑得快人数 `.game__players*` 样式与结构，`role=group aria-label=换三张`、开/关选项、aria-pressed、动态提示）；仅解析后的麻将 + 成都四变体（`optionMahjongProfile`）+ `exchangeThreeSelectable` 显示；`matching || busy`（含 match ack 在途）隐藏并守卫；切换后清空并重拉好友房列表（`loadRooms` 请求序号防乱序、自动重拉保留 `game-error`）；规则弹层同步；admin 可见 mode note/rules 备注/selectable 备注与 `docs/games/mahjong.md` §8 三处文案改为「玩法页开始游戏前」（保留 `换三张模式`/`换三张大厅选项`/`exchangeThreeSelectable`/`大厅可见条件` 锚点）。
+- **审查**：设计对抗（阻断 1/高 3/低 2）、计划对抗（阻断 0/高 2/低 6）已处置；代码审查无 Critical/Important，Minor 4 项于 `bbeffa7` 修复并补测。
+- **提交**：`50bd0dd`（spec/plan）、`955e761`（客户端迁移+测试）、`24cae5e`（admin/docs 文案）、`bbeffa7`（审查修复）、收尾文档提交。
+- **验证**：定向 client 6 文件/80 项；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test）环境失败；`vue-tsc --noEmit` 通过；admin static 962 + 4 探针通过；doc-sync 20 + shared lint 通过；工作区仅余既有 `M AGENTS.md`。
+- **已知边界/残留**：`CONFIG_CONTROLS` 隐藏键标签「大厅可选换三张」保留；room-service 玩家可见错误文案「该变体未开放大厅换三张选项」未改（后端范围）；store 注释/getter 仍称大厅选项（语义不变）。

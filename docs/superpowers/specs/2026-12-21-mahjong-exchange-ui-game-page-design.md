@@ -1,7 +1,7 @@
 # 麻将「换三张」选择 UI 迁移到玩法页（参考跑得快人数分段控件）
 
 - 日期：2026-12-21
-- 状态：设计已修订（经设计对抗审查，阻断/高/低项已处置）
+- 状态：已完成（设计/计划/代码审查均完成；验证通过）
 - 关联：`docs/superpowers/specs/2026-12-21-mahjong-profile-exchange-design.md`
 - 基线：`dev` @ `143a44b`（工作区既有 `AGENTS.md` 修改不触碰）
 
@@ -65,3 +65,10 @@
 ## 7. 审查记录
 
 - 设计对抗审查（2026-12-21）：阻断 1（玩法页切换后好友房列表按旧 profile 过滤→D4/D7 切换清空并重拉+进房测试）；高 3（可见 admin 文案与 docs 3 处漏改、doc-sync 锚点→D6/§4；`match()` ack 在途窗口→D1/D7 `busy` 门禁+测试；测试假绿/漏测与 fixture→D7/§4 作用域选择器、门禁/在途/房间/规则弹层/源码负向断言/完整规则夹具）；低 2（类名语义/提示长度→D3 `.game__players--exchange`+短文案；门禁统一用解析 `mode` 且限成都四变体→D2；handler 也校验 selectable→D1；store 注释残留不在本片范围）。全部已纳入。
+
+## 8. 完成记录（2026-12-21）
+
+- 提交：`50bd0dd`（spec/plan）→ `955e761`（客户端迁移+测试）→ `24cae5e`（admin/docs 文案同步）→ `bbeffa7`（代码审查修复）→ 本收尾文档提交。
+- 代码审查：无 Critical/Important；Minor 4 项已处置（`loadRooms` 请求序号防乱序、自动重拉不清 `game-error`、二次挂载 session 替身、点当前已选项短路/大厅麻将卡名正断言；规则弹层请求已由既有用例覆盖）。
+- 验证：定向 client 6 文件/80 项通过；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped），仅既有环境失败 `test/app-endpoint.test.ts`（0 test，`.mjs` SyntaxError）；`vue-tsc --noEmit` 通过；admin static 962 checks + 4 探针通过；`doc-sync` 20 passed + shared lint 通过。
+- 已知残留：`CONFIG_CONTROLS` 中隐藏键标签「大厅可选换三张」保留（合并模式行不渲染，属后台内部标签）；room-service 玩家可见错误文案「该变体未开放大厅换三张选项」未改（后端范围，留后续切片）。工作区仅余 `M AGENTS.md`。
