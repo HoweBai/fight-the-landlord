@@ -978,3 +978,11 @@
 - **验证**：定向 client 6 文件/80 项；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test）环境失败；`vue-tsc --noEmit` 通过；admin static 962 + 4 探针通过；doc-sync 20 + shared lint 通过；工作区仅余既有 `M AGENTS.md`。
 - **已知边界/残留**：`CONFIG_CONTROLS` 隐藏键标签「大厅可选换三张」保留；room-service 玩家可见错误文案「该变体未开放大厅换三张选项」未改（后端范围）；store 注释/getter 仍称大厅选项（语义不变）。
 - **部署**：`dev-0700290` 部署测试服成功（GitHub images 构建 run `50810765999`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。
+
+## 大厅玩法选择方案 2（分类页签+变体网格+最近快捷，2026-12-21）
+
+- **交付**：`GAME_MODES` 增加展示元数据 `family`/`shortName`/`iconChar` 与 `GAME_FAMILIES`（扑克/麻将）；`lobby.vue` 左栏改为分类页签（`role=tab`/aria-selected，仅 >1 可见分类渲染）+ 最近玩过 chips（可玩过滤、无则不渲染）+ 两列自适应玩法网格（短名显示、全名隐藏前缀保留文本节点+aria-label、`iconChar` 徽章）；分类页签只切本地 `viewFamily` 不写 store/prefs/底分/场次；右栏顶部显示当前选中玩法；左列 420→520px；新交互控件补 `tabindex`+Enter/Space 与 info `role=button`/aria-label；`browser-e2e`/`perf-waterfall` 玩法卡选择按可见元素过滤并适配 S6.4 扑克页签。
+- **审查**：设计对抗（阻断 1/高 4/低 4）、计划对抗（阻断 0/高 4/低 3）已处置；代码审查无 Critical，Important 1（H5 uni-button 键盘可达）于 `5772c0a` 修复并补测，Minor 已处置。
+- **提交**：`8f99c2f`（spec/plan）、`de61032`（实现+测试+e2e）、`5772c0a`（审查修复）、收尾文档提交。
+- **验证**：定向 client 12 文件/203 passed + 1 skipped；全量 client 164 passed + 2 skipped（2281 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError）环境失败；`vue-tsc --noEmit` 通过；`node --check` e2e/perf 通过；工作区仅余既有 `M AGENTS.md`。
+- **已知边界**：右栏底分卡 2 张/行；≥2 张麻将卡带最近徽章时模式网格可能列内滚动；全仓既有 button 的 H5 键盘限制未全量处理；未改协议/后端/store/偏好存储格式。

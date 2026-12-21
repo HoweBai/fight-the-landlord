@@ -47,3 +47,10 @@
 ## 计划审查记录
 
 - 独立对抗审查（2026-12-21）：阻断 0；高 4（恢复/初始麻将选中分类回落测试→§1 测试+现有跨分类测试适配；viewFamily 失效回落实现与仅扑克/fail-safe 测试→§1；最近 chips 跨分类切页签展示目标卡→§1/D4；新测试缺 loginAs userId→§1 脚手架）；低 3（标题严格文本只放主标题→§1.2；宽度预算扣边框/wrap position:relative→§1.1/§1.2；e2e 可见过滤与 S6.4 页签/可见 count/`node --check`→§1.1）。已全部纳入。
+
+## 完成记录（2026-12-21）
+
+- 提交：`8f99c2f`（spec/plan）、`de61032`（方案 2 实现+测试+e2e 适配）、`5772c0a`（代码审查修复）、本收尾文档提交。
+- 代码审查：无 Critical/Important 遗留（Important 键盘可达已修复并补键盘测试；aria/测试缺口/注释已处置）。
+- 验证：定向 12 文件 203 passed + 1 skipped；全量 client 164 passed + 2 skipped（2281 passed / 2 skipped）+ 既有 `app-endpoint` 环境失败；`vue-tsc` 通过；`node --check` e2e/perf 通过。
+- 工作区仅余 `M AGENTS.md`；未推送/部署（待用户确认）。

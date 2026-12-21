@@ -72,3 +72,10 @@
 - 设计对抗审查（2026-12-21）：阻断 1（页签调 selectMode 丢偏好/清底分/配置竞态→D2/D3 本地 `viewFamily` 只浏览+右栏当前玩法指示+测试）；高 4（两列宽度预算→D5 520px/234px 列宽精确算账+等高/ellipsis；v-show 隐藏整棵 wrap 与 e2e/测试契约→D2/D5/D7 e2e 可见过滤+隐藏 info 测试；v-show 落点→D2/D5 外层 wrap；图标重复→D1 iconChar 按 demo 六字）；低 4（隐藏前缀零空白+display:none→D5；页签 aria/等高/最近胶囊预算→D3/D5；右列折行阈值变化→D6/§6；回归面 DoD 扩展全量 client+源码闸/e2e 源码更新→D7/D8/§5）。全部已处置。
 
 - 计划对抗审查（2026-12-21）：阻断 0；高 4（恢复/初始麻将选中分类回落测试→D7/D8；viewFamily 失效回落实现与仅扑克/fail-safe 测试→D2/D7；最近 chips 跨分类切页签展示目标卡→D4/D8；新测试缺 loginAs userId→D8 实施）；低 3（标题严格文本只放主标题→D6；宽度预算扣边框/wrap position relative→D5/D7；e2e 可见过滤与 S6.4 页签/可见 count/语法校验→D7）。全部已纳入。
+
+## 8. 完成记录（2026-12-21）
+
+- 提交：`8f99c2f`（spec/plan）→ `de61032`（客户端方案 2 + 测试/e2e 适配）→ `5772c0a`（代码审查修复）→ 本收尾文档提交。
+- 代码审查：无 Critical；Important 1（uni-app H5 `<button>` 编译为 `uni-button` 无原生键盘行为）已修复：新页签/最近 chips/玩法卡/info 入口补 `tabindex="0"` + Enter/Space 激活、玩法卡 `role="button"`、aria-label 改含完整名+最近+tagline、info 增 `aria-label`；全仓既有 button 同类框架限制记为已知边界。Minor：测试补空态/fail-safe 回落/不可玩最近键过滤/键盘激活；过期注释同步。
+- 验证：定向 client 12 文件/203 passed + 1 skipped；全量 client 164 passed + 2 skipped（2281 passed / 2 skipped），仅既有环境失败 `test/app-endpoint.test.ts`（0 test，`.mjs` SyntaxError）；`vue-tsc --noEmit` 通过；`node --check scripts/browser-e2e.mjs scripts/perf-waterfall.mjs` 通过。
+- 已知边界/残留：左列 520 使右栏底分卡 2 张/行；6 张麻将 3 行网格在 ≥2 张卡带「最近玩过」徽章并叠加 chips/页签时可能触发列内滚动（可滚不破版）；全仓既有 `<button>` H5 键盘问题不在本片范围；工作区仅余 `M AGENTS.md`。
