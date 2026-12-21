@@ -968,3 +968,4 @@
 - **提交**：`190dc8b`（spec/plan）、`7b118fd`（实现+探针/静态闸/文档）、`a3cfdfa`（代码审查修复）、收尾文档提交。
 - **验证**：admin static 962；config-tabs 192；mahjong-rules 183；tdh-rules 70；hz-rules 492；protocol 481 + lint；shared 816 + lint（并行首次 1 项失败，单独复跑全绿；doc-sync 20）；工作区仅余既有 `M AGENTS.md`。
 - **已知边界**：双键保存非事务（回滚 best-effort）；模式控件在结构化卡内无旧简单行 drafts；左树叶计数仍按底层键数；xzdd/xlch 缺 exchangeThreeEnabled 不渲染不写入；hz 缺/坏回落 DEFAULTS（true）；坏 selectable 不自愈。单入口/强制 profileId 留切片 C。
+- **部署**：`dev-8ed9100` 部署测试服成功（GitHub images 构建 run `50804174470`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `c53942f21732…`）；部署后本记录提交仅文档变更。
