@@ -986,3 +986,4 @@
 - **提交**：`8f99c2f`（spec/plan）、`de61032`（实现+测试+e2e）、`5772c0a`（审查修复）、收尾文档提交。
 - **验证**：定向 client 12 文件/203 passed + 1 skipped；全量 client 164 passed + 2 skipped（2281 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError）环境失败；`vue-tsc --noEmit` 通过；`node --check` e2e/perf 通过；工作区仅余既有 `M AGENTS.md`。
 - **已知边界**：右栏底分卡 2 张/行；≥2 张麻将卡带最近徽章时模式网格可能列内滚动；全仓既有 button 的 H5 键盘限制未全量处理；未改协议/后端/store/偏好存储格式。
+- **部署**：`dev-0b6c990` 部署测试服成功（GitHub images 构建 run `50822766701`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。
