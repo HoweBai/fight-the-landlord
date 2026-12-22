@@ -382,6 +382,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 5：`Settlement.vue` 规则说明 + `table.vue` 传递 ddz 快照
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Modify: `apps/client/src/components/Settlement.vue`

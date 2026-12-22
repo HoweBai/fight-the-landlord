@@ -20,7 +20,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import type { PlayerView, DdzSettlementResult } from '@fight-the-landlord/protocol';
+import type {
+  PlayerView,
+  DdzSettlementResult,
+  Ddz2PlayerView,
+  DdzRulesConfig,
+  DdzHandRulesConfig,
+} from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES, DEFAULT_DDZ_RULES } from '@fight-the-landlord/protocol';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { useGameStore } from '../src/stores/game';
 import {
@@ -585,5 +592,254 @@ describe('结算延迟片：金币列 5s 绝对契约', () => {
       vi.useRealTimers();
       __setSettlementRevealDelayForTest(0);
     }
+  });
+});
+
+describe('Settlement 规则说明（ddzRules / ddzHandRules，零计算）', () => {
+  const rules: DdzRulesConfig = {
+    ...DEFAULT_DDZ_RULES,
+    bombMultiplierEnabled: false,
+    springMultiplierEnabled: false,
+    multiplierCap: 8,
+  };
+  const hand: DdzHandRulesConfig = {
+    ...DEFAULT_DDZ_HAND_RULES,
+    trioWithSingleEnabled: false,
+    straightMinLength: 4,
+  };
+
+  function mountWith(over: Record<string, unknown> = {}) {
+    const w = mount(Settlement, {
+      props: { settlement: defaultSettlement(), ...over },
+    });
+    mounted.push(w);
+    return w;
+  }
+
+  it('计分+牌型偏差：显示本局规则说明；数字仍逐字来自载荷，春天事实行并存', () => {
+    const w = mountWith({ ddzRules: rules, ddzHandRules: hand });
+    const rulesText = w.get('.settlement__rules').text();
+    expect(rulesText).toContain('本局规则：');
+    expect(rulesText).toContain('炸弹不翻倍');
+    expect(rulesText).toContain('春天/反春不翻倍');
+    expect(rulesText).toContain('封顶 8 倍');
+    expect(rulesText).toContain('禁用三带一');
+    expect(rulesText).toContain('顺子至少 4 张');
+    expect(w.text()).not.toMatch(/undefined|null 倍/);
+    const formula = w.get('.settlement__formula').text();
+    expect(formula).toContain('底分 100');
+    expect(formula).toContain('倍数 4');
+    expect(formula).toContain('春天 春天');
+    expect(w.get('.settlement__landlord-delta').text()).toBe('777');
+    expect(w.get('.settlement__farmer-delta').text()).toBe('-388.5');
+  });
+
+  it('仅 rules 非默认 / 仅 handRules 非默认分别生效', () => {
+    const onlyRules = mountWith({ ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 32 } });
+    expect(onlyRules.get('.settlement__rules').text()).toContain('封顶 32 倍');
+    expect(onlyRules.text()).not.toContain('禁用三带一');
+
+    const onlyHand = mountWith({ ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 } });
+    expect(onlyHand.get('.settlement__rules').text()).toContain('顺子至少 4 张');
+    expect(onlyHand.text()).not.toContain('封顶');
+  });
+
+  it('默认/缺省/部分坏对象不显示规则说明', () => {
+    for (const over of [
+      {},
+      { ddzRules: { ...DEFAULT_DDZ_RULES }, ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES } },
+      { ddzRules: { multiplierCap: 8 } as never },
+      { ddzHandRules: { straightMinLength: 4 } as never },
+    ]) {
+      const w = mountWith(over);
+      expect(w.find('.settlement__rules').exists()).toBe(false);
+      expect(w.text()).not.toContain('undefined');
+    }
+  });
+
+  it('ddz2（playerCount:2）同样显示规则说明（DdzSettlementResult 零和夹具）', () => {
+    const two: DdzSettlementResult = {
+      roomCode: 'ROOM01',
+      baseScore: 5,
+      playerCount: 2,
+      winner: 'landlord',
+      landlordSeat: 0,
+      farmerSeats: [1],
+      multiplier: 5,
+      spring: 'none',
+      landlordScoreChange: 25,
+      farmerScoreChange: -25,
+    };
+    const w = mountWith({ settlement: two, ddzRules: rules });
+    expect(w.find('.settlement__rules').exists()).toBe(true);
+    expect(w.get('.settlement__rules').text()).toContain('炸弹不翻倍');
+  });
+});
+
+describe('table.vue 传递 ddzRules/ddzHandRules 到结算（三人/二人/等待态）', () => {
+  const rules: DdzRulesConfig = {
+    ...DEFAULT_DDZ_RULES,
+    bombMultiplierEnabled: false,
+    multiplierCap: 8,
+  };
+  const hand: DdzHandRulesConfig = {
+    ...DEFAULT_DDZ_HAND_RULES,
+    trioWithSingleEnabled: false,
+  };
+
+  it('三人视图带规则字段 → 结算出现本局规则说明（数字仍是 777 原文）', async () => {
+    const { wrapper, socket } = mountTable(0);
+    socket.push(
+      serverMessage(
+        'game.state_update',
+        playingView({
+          roomCode: 'ROOM01',
+          version: 2,
+          ddzRules: rules,
+          ddzHandRules: hand,
+        }),
+        2,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+    socket.push(serverMessage('game.settlement', FIXTURE, 3));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    const el = wrapper.find('.settlement__rules');
+    expect(el.exists()).toBe(true);
+    expect(el.text()).toContain('炸弹不翻倍');
+    expect(el.text()).toContain('禁用三带一');
+    expect(wrapper.get('.settlement__landlord-delta').text()).toBe('777');
+  });
+
+  it('视图不带规则字段 → 结算渲染但无规则说明', async () => {
+    const { wrapper, socket } = mountTable(0);
+    socket.push(
+      serverMessage(
+        'game.state_update',
+        playingView({ roomCode: 'ROOM01', version: 2, ddzRules: undefined, ddzHandRules: undefined }),
+        2,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+    socket.push(serverMessage('game.settlement', FIXTURE, 3));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.settlement__rules').exists()).toBe(false);
+  });
+
+  it('view 变 null 时不回退 roomSnapshot（等待/丢视图不标错规则）', async () => {
+    const { wrapper, socket, store } = mountTable(0);
+    store.setRoomSnapshot({
+      code: 'ROOM01',
+      mode: 'practice',
+      status: 'waiting',
+      playerCount: 1,
+      maxPlayers: 3,
+      baseScore: 100,
+      gameType: 'doudizhu',
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 },
+    });
+    socket.push(
+      serverMessage(
+        'game.state_update',
+        playingView({
+          roomCode: 'ROOM01',
+          version: 2,
+          ddzRules: rules,
+          ddzHandRules: hand,
+        }),
+        2,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+    socket.push(serverMessage('game.settlement', FIXTURE, 3));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.settlement__rules').exists()).toBe(true);
+
+    store.$patch({ view: null });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists(), '结算面板仍在（观测面有效）').toBe(true);
+    expect(wrapper.find('.settlement__rules').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('封顶 16 倍');
+  });
+
+  it('二人斗地主端到端：合法 Ddz2PlayerView + 零和结算 → 结算规则说明出现', async () => {
+    const { wrapper, socket } = mountTable(0);
+    const view: Ddz2PlayerView = {
+      roomCode: 'ROOM01',
+      gameType: 'doudizhu',
+      playerCount: 2,
+      version: 2,
+      state: 'ended',
+      baseScore: 5,
+      seat: 0,
+      hand: makeCards(3, 4),
+      cardCounts: [2, 20],
+      trustees: [false, false],
+      bottomCards: makeCards(12, 13, 14),
+      deadCards: makeCards(3, 4, 5, 6, 7, 8, 9, 10, 11),
+      landlordSeat: 0,
+      currentPlayer: 0,
+      recentActions: [],
+      turnDeadlineAt: Date.now() + 30_000,
+      bidPhase: {
+        currentBidder: 0,
+        bidMultiplier: 2,
+        landlordCandidate: 0,
+        grabCount: 1,
+        letCount: 1,
+        redealCount: 0,
+        kind: 'rob',
+        decisions: [],
+      },
+      playPhase: { bombCount: 0 },
+      winner: 'landlord',
+    };
+    socket.push(serverMessage('game.state_update', view, 2));
+    await wrapper.vm.$nextTick();
+    const settlement: DdzSettlementResult = {
+      roomCode: 'ROOM01',
+      baseScore: 5,
+      playerCount: 2,
+      winner: 'landlord',
+      landlordSeat: 0,
+      farmerSeats: [1],
+      multiplier: 5,
+      spring: 'none',
+      landlordScoreChange: 25,
+      farmerScoreChange: -25,
+    };
+    // 视图不带 ddzRules 时无说明；带 ddzRules 时显示（同一夹具改 version/rule 再推）
+    socket.push(serverMessage('game.settlement', settlement, 3));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.settlement__rules').exists()).toBe(false);
+
+    const viewWithRules: Ddz2PlayerView = { ...view, version: 4, ddzRules: rules };
+    socket.push(serverMessage('game.state_update', viewWithRules, 4));
+    await wrapper.vm.$nextTick();
+    // 结算揭示后 view 仍可更新；重新推结算（version 5）触发规则说明
+    socket.push(serverMessage('game.settlement', settlement, 5));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__settlement').exists()).toBe(true);
+    expect(wrapper.find('.settlement__rules').exists()).toBe(true);
+    expect(wrapper.find('.settlement__rules').text()).toContain('炸弹不翻倍');
+  });
+
+  it('源码：仅 ddz 分支 Settlement 传 ddz props（PdkBoard 分支不传）', () => {
+    const table = collectSourceFiles().find((f) => f.path === 'src/pages/table/table.vue');
+    expect(table).toBeDefined();
+    const code = stripComments(table!.content);
+    expect(code.match(/:ddz-rules=/g), 'ddz Settlement 恰一处传 ddz-rules').toHaveLength(1);
+    expect(code.match(/:ddz-hand-rules=/g), 'ddz Settlement 恰一处传 ddz-hand-rules').toHaveLength(1);
+    const pdkStart = code.indexOf('<PdkBoard');
+    const mjStart = code.indexOf('<MahjongBoard');
+    expect(pdkStart).toBeGreaterThan(-1);
+    expect(mjStart).toBeGreaterThan(pdkStart);
+    const pdkBranch = code.slice(pdkStart, mjStart);
+    expect(pdkBranch).not.toContain(':ddz-rules');
+    expect(pdkBranch).not.toContain(':ddz-hand-rules');
   });
 });

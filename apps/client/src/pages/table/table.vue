@@ -17,7 +17,18 @@
  * 「再来一局」：只写意向 + 回玩法页（`room.match` 的唯一实现仍在玩法页）。
  */
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
-import { ErrCode, isMahjongSettlementResult, isPdkSettlementResult, type Card, type DdzPlayerView, type MahjongAction } from "@fight-the-landlord/protocol";
+import {
+  ErrCode,
+  isDdzHandRulesConfig,
+  isDdzRulesConfig,
+  isMahjongSettlementResult,
+  isPdkSettlementResult,
+  type Card,
+  type DdzHandRulesConfig,
+  type DdzPlayerView,
+  type DdzRulesConfig,
+  type MahjongAction,
+} from "@fight-the-landlord/protocol";
 import ConnectionOverlay from "../../components/ConnectionOverlay.vue";
 import NoticeStack from "../../components/NoticeStack.vue";
 import MoreMenu from "../../components/MoreMenu.vue";
@@ -139,6 +150,16 @@ const ddzView = computed<DdzPlayerView | null>(() =>
     ? (store.view as DdzPlayerView)
     : null,
 );
+
+/** 本局斗地主规则快照（形状守卫；只用于结算说明，缺失/坏形状为 undefined，不回退 roomSnapshot）。 */
+const ddzRules = computed<DdzRulesConfig | undefined>(() => {
+  const raw = ddzView.value?.ddzRules;
+  return isDdzRulesConfig(raw) ? raw : undefined;
+});
+const ddzHandRules = computed<DdzHandRulesConfig | undefined>(() => {
+  const raw = ddzView.value?.ddzHandRules;
+  return isDdzHandRulesConfig(raw) ? raw : undefined;
+});
 
 /** S5.3：结算联合；斗地主结算面板只接旧 9 键形状（pdk/麻将各自面板）。 */
 const ddzSettlement = computed(() =>
@@ -543,6 +564,8 @@ onMounted(() => {
           :settlement="ddzSettlement"
           :settlement-received-at="settlementReceivedAt ?? undefined"
           :show-inspect="isTwoPlayerDdz"
+          :ddz-rules="ddzRules"
+          :ddz-hand-rules="ddzHandRules"
           @inspect="settlementMinimized = true"
           @again="onAgain"
           @back="auth.navigate('lobby')"
