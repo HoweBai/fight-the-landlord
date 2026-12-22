@@ -5,6 +5,7 @@ import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
   DEFAULT_PDK_RULES,
   DEFAULT_TUIDAOHU_RULES,
   mahjongRulesClientView,
@@ -55,6 +56,8 @@ function variantCfg(mahjongRules?: MahjongRulesClientView, exchangeThreeSelectab
 
 function makeConfig(opts: {
   ddzRules?: unknown;
+  ddzHandRules?: unknown;
+  ddzPlayerCounts?: number[];
   pdkRules?: unknown;
   mahjongRulesByVariant?: Partial<Record<string, MahjongRulesClientView>>;
   exchangeThreeSelectable?: boolean;
@@ -85,7 +88,7 @@ function makeConfig(opts: {
     games: {
       doudizhu: {
         enabled: true,
-        supportedPlayerCounts: [3],
+        supportedPlayerCounts: opts.ddzPlayerCounts ?? [3],
         defaultPlayerCount: 3,
         baseScoreLevels: LEVELS,
         freeRoomEnabled: true,
@@ -93,6 +96,7 @@ function makeConfig(opts: {
         friendRoomEnabled: true,
         entryMultiplier: 10,
         ...(opts.ddzRules !== undefined ? { ddzRules: opts.ddzRules as never } : {}),
+        ...(opts.ddzHandRules !== undefined ? { ddzHandRules: opts.ddzHandRules as never } : {}),
       },
       paodekuai: {
         enabled: true,
@@ -238,6 +242,203 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     await wrapper!.find('.game__ddz-rules [data-field="multiplierCap"]').setValue('0');
     await clickCreate();
     expect(posts(calls)).toHaveLength(0);
+  });
+
+  function mountDdzWithHandBaseline(handRules: unknown, playerCounts = [3]) {
+    const store = useGameStore();
+    store.setClientConfig(
+      makeConfig({ ddzHandRules: handRules, ddzPlayerCounts: playerCounts }),
+    );
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    if (playerCounts.includes(2)) store.selectedPlayerCount = 2;
+    return mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('DDZHNEW', { gameType: 'doudizhu' }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+  }
+
+  it('斗地主牌型：基线自定义、未改动不发送 ddzHandRules', async () => {
+    const base = {
+      ...DEFAULT_DDZ_HAND_RULES,
+      straightMinLength: 4,
+      trioWithSingleEnabled: false,
+    };
+    const { calls } = mountDdzWithHandBaseline(base);
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__ddz-rules').exists()).toBe(true);
+    const straight = wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]');
+    expect((straight.element as HTMLInputElement).value).toBe('4');
+    const trio = wrapper!.find('.game__ddz-rules [data-field="trioWithSingleEnabled"]');
+    expect((trio.element as HTMLInputElement).checked).toBe(false);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('ddzHandRules');
+    expect(body).not.toHaveProperty('ddzRules');
+  });
+
+  it('斗地主牌型：依赖形状基线（master false / pairKicker true）未改动也不发送 diff', async () => {
+    const base = {
+      ...DEFAULT_DDZ_HAND_RULES,
+      fourWithTwoEnabled: false,
+      fourWithTwoPairKickerAllowed: true,
+    };
+    const { calls } = mountDdzWithHandBaseline(base);
+    await flushPromises();
+    await openFriends();
+    const pairKicker = wrapper!.find(
+      '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
+    );
+    expect((pairKicker.element as HTMLInputElement).checked).toBe(false);
+    expect((pairKicker.element as HTMLInputElement).disabled).toBe(true);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('ddzHandRules');
+  });
+
+  it('斗地主牌型：稀疏 diff（只发改动字段）与计分独立混合提交', async () => {
+    const base = {
+      ...DEFAULT_DDZ_HAND_RULES,
+      straightMinLength: 4,
+      trioWithSingleEnabled: false,
+    };
+    const { calls } = mountDdzWithHandBaseline(base);
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]').setValue('6');
+    await wrapper!.find('.game__ddz-rules [data-field="trioWithSingleEnabled"]').setValue(true);
+    await flushPromises();
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.ddzHandRules).toEqual({
+      straightMinLength: 6,
+      trioWithSingleEnabled: true,
+    });
+    expect(body).not.toHaveProperty('ddzRules');
+
+    // 重置后同时改计分 + 牌型
+    wrapper!.unmount();
+    wrapper = null;
+    const next = mountDdzWithHandBaseline(base);
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]').setValue(false);
+    await wrapper!.find('.game__ddz-rules [data-field="pairStraightMinLength"]').setValue('2');
+    await flushPromises();
+    await clickCreate();
+    const body2 = JSON.parse(String(posts(next.calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body2.ddzRules).toEqual({ bombMultiplierEnabled: false });
+    expect(body2.ddzHandRules).toEqual({ pairStraightMinLength: 2 });
+  });
+
+  it('斗地主牌型：本地范围/非整数校验失败不发请求', async () => {
+    const cases: Array<[string, string]> = [
+      ['straightMinLength', '2'],
+      ['straightMinLength', '13'],
+      ['pairStraightMinLength', '1'],
+      ['pairStraightMinLength', '13'],
+      ['straightMinLength', '4.5'],
+    ];
+    for (const [field, value] of cases) {
+      wrapper?.unmount();
+      wrapper = null;
+      const { calls } = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
+      await flushPromises();
+      await openFriends();
+      await wrapper!.find(`.game__ddz-rules [data-field="${field}"]`).setValue(value);
+      await clickCreate();
+      expect(posts(calls), `${field}=${value}`).toHaveLength(0);
+    }
+
+    // 合法边界可发请求（3/12、2/12）
+    wrapper?.unmount();
+    wrapper = null;
+    const { calls } = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]').setValue('12');
+    await wrapper!.find('.game__ddz-rules [data-field="pairStraightMinLength"]').setValue('12');
+    await flushPromises();
+    await clickCreate();
+    expect(posts(calls)).toHaveLength(1);
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.ddzHandRules).toEqual({ straightMinLength: 12, pairStraightMinLength: 12 });
+  });
+
+  it('斗地主牌型：四带二 master 联动强制关闭并禁用 pairKicker', async () => {
+    const { calls } = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
+    await flushPromises();
+    await openFriends();
+    const master = wrapper!.find('.game__ddz-rules [data-field="fourWithTwoEnabled"]');
+    const pairKicker = wrapper!.find(
+      '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
+    );
+    await master.setValue(false);
+    await flushPromises();
+    expect((pairKicker.element as HTMLInputElement).checked).toBe(false);
+    expect((pairKicker.element as HTMLInputElement).disabled).toBe(true);
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.ddzHandRules).toEqual({
+      fourWithTwoEnabled: false,
+      fourWithTwoPairKickerAllowed: false,
+    });
+
+    // 再打开 master：pairKicker 保持 false 且可操作，diff 只发 pairKicker=false
+    wrapper!.unmount();
+    wrapper = null;
+    const second = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
+    await flushPromises();
+    await openFriends();
+    const master2 = wrapper!.find('.game__ddz-rules [data-field="fourWithTwoEnabled"]');
+    await master2.setValue(false);
+    await flushPromises();
+    await master2.setValue(true);
+    await flushPromises();
+    const pair2 = wrapper!.find(
+      '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
+    );
+    expect((pair2.element as HTMLInputElement).checked).toBe(false);
+    expect((pair2.element as HTMLInputElement).disabled).toBe(false);
+    await clickCreate();
+    const body2 = JSON.parse(String(posts(second.calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body2.ddzHandRules).toEqual({ fourWithTwoPairKickerAllowed: false });
+  });
+
+  it('斗地主牌型：重置恢复服务端基线', async () => {
+    const base = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    const { calls } = mountDdzWithHandBaseline(base);
+    await flushPromises();
+    await openFriends();
+    const input = wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]');
+    await input.setValue('6');
+    await wrapper!.find('.game__ddz-rules .game__rule-reset').trigger('click');
+    await flushPromises();
+    expect(
+      (wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]').element as HTMLInputElement)
+        .value,
+    ).toBe('4');
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('ddzHandRules');
+  });
+
+  it('斗地主牌型：2 人模式同样展示表单并可提交', async () => {
+    const base = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 6 };
+    const { calls } = mountDdzWithHandBaseline(base, [2, 3]);
+    await flushPromises();
+    await openFriends();
+    expect(wrapper!.find('.game__ddz-rules').exists()).toBe(true);
+    await wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]').setValue('4');
+    await flushPromises();
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body.playerCount).toBe(2);
+    expect(body.ddzHandRules).toEqual({ straightMinLength: 4 });
   });
 
   it('跑得快：基线非默认；只提交被改动的字段', async () => {

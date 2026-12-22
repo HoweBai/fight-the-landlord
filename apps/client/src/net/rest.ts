@@ -14,6 +14,7 @@ import {
   type ClientConfig,
   type GameType,
   type DdzRoomRulesOverrides,
+  type DdzHandRoomRulesOverrides,
   type MahjongRecordView,
   type MahjongRoomRulesOverrides,
   type MahjongVariant,
@@ -388,6 +389,8 @@ export function createRoom(payload: {
   mahjongRules?: MahjongRoomRulesOverrides;
   /** 斗地主（3/2 人）好友房计分规则覆盖（稀疏 diff）。 */
   ddzRules?: DdzRoomRulesOverrides;
+  /** 斗地主（3/2 人）好友房牌型规则覆盖（稀疏 diff）。 */
+  ddzHandRules?: DdzHandRoomRulesOverrides;
 }): Promise<RestResponse<RoomInfo>> {
   return authedRequest<RoomInfo>('POST', '/rooms', payload);
 }

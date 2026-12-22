@@ -26,6 +26,9 @@ import {
   ClientAction,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
+  DDZ_PAIR_STRAIGHT_MIN_RANGE,
+  DDZ_STRAIGHT_MIN_RANGE,
   DEFAULT_HZ_RULES,
   DEFAULT_MAHJONG_VARIANT,
   DEFAULT_PDK_RULES,
@@ -35,6 +38,7 @@ import {
   GAME_META,
   capabilitiesFor,
   isDdzRulesConfig,
+  isDdzHandRulesConfig,
   isHongzhongVariant,
   isPdkRulesConfig,
   isSichuanVariant,
@@ -42,6 +46,8 @@ import {
   optionMahjongProfile,
   type DdzRoomRulesOverrides,
   type DdzRulesConfig,
+  type DdzHandRulesConfig,
+  type DdzHandRoomRulesOverrides,
   type HzRoomRulesOverrides,
   type MahjongRoomRulesOverrides,
   type MahjongVariant,
@@ -283,9 +289,21 @@ interface DdzFormState {
   bombMultiplierEnabled: boolean;
   springMultiplierEnabled: boolean;
   multiplierCap: number | string | null;
+  trioWithSingleEnabled: boolean;
+  trioWithPairEnabled: boolean;
+  airplaneWithWingsEnabled: boolean;
+  fourWithTwoEnabled: boolean;
+  fourWithTwoPairKickerAllowed: boolean;
+  fourWithTwoPairsEnabled: boolean;
+  straightMinLength: number | string;
+  pairStraightMinLength: number | string;
 }
-const ddzForm = reactive<DdzFormState>({ ...DEFAULT_DDZ_RULES });
+const ddzForm = reactive<DdzFormState>({
+  ...DEFAULT_DDZ_RULES,
+  ...DEFAULT_DDZ_HAND_RULES,
+});
 let ddzBaseline: DdzRulesConfig = { ...DEFAULT_DDZ_RULES };
+let ddzHandBaseline: DdzHandRulesConfig = { ...DEFAULT_DDZ_HAND_RULES };
 
 const pdkBoolFields = [
   { key: "bareTrioEnabled", label: "三张可单出" },
@@ -443,10 +461,21 @@ function resetDdzForm(): void {
   const raw = store.games.doudizhu?.ddzRules;
   const base: DdzRulesConfig = isDdzRulesConfig(raw) ? raw : DEFAULT_DDZ_RULES;
   ddzBaseline = { ...base };
+  const handRaw = store.games.doudizhu?.ddzHandRules;
+  const handBase: DdzHandRulesConfig = isDdzHandRulesConfig(handRaw)
+    ? handRaw
+    : DEFAULT_DDZ_HAND_RULES;
+  const effectivePairKicker =
+    handBase.fourWithTwoEnabled && handBase.fourWithTwoPairKickerAllowed;
+  ddzHandBaseline = {
+    ...handBase,
+    fourWithTwoPairKickerAllowed: effectivePairKicker,
+  };
   Object.assign(ddzForm, {
     bombMultiplierEnabled: base.bombMultiplierEnabled,
     springMultiplierEnabled: base.springMultiplierEnabled,
     multiplierCap: base.multiplierCap,
+    ...ddzHandBaseline,
   });
 }
 function resetPdkForm(): void {
@@ -527,6 +556,73 @@ watch(
 
 function validInt(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+watch(
+  () => ddzForm.fourWithTwoEnabled,
+  (enabled) => {
+    if (!enabled) ddzForm.fourWithTwoPairKickerAllowed = false;
+  },
+);
+
+function buildDdzHandRulesPayload(): DdzHandRoomRulesOverrides | null {
+  const straight = ddzForm.straightMinLength;
+  if (
+    !validInt(
+      straight,
+      DDZ_STRAIGHT_MIN_RANGE.min,
+      DDZ_STRAIGHT_MIN_RANGE.max,
+    )
+  ) {
+    showGameError(
+      "game-error",
+      `本玩法规则参数无效：顺子最少张数需为 ${DDZ_STRAIGHT_MIN_RANGE.min}–${DDZ_STRAIGHT_MIN_RANGE.max} 的整数`,
+    );
+    return null;
+  }
+  const pairStraight = ddzForm.pairStraightMinLength;
+  if (
+    !validInt(
+      pairStraight,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.min,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.max,
+    )
+  ) {
+    showGameError(
+      "game-error",
+      `本玩法规则参数无效：连对最少对子数需为 ${DDZ_PAIR_STRAIGHT_MIN_RANGE.min}–${DDZ_PAIR_STRAIGHT_MIN_RANGE.max} 的整数`,
+    );
+    return null;
+  }
+  const full: DdzHandRulesConfig = {
+    trioWithSingleEnabled: ddzForm.trioWithSingleEnabled,
+    trioWithPairEnabled: ddzForm.trioWithPairEnabled,
+    airplaneWithWingsEnabled: ddzForm.airplaneWithWingsEnabled,
+    fourWithTwoEnabled: ddzForm.fourWithTwoEnabled,
+    fourWithTwoPairKickerAllowed: ddzForm.fourWithTwoPairKickerAllowed,
+    fourWithTwoPairsEnabled: ddzForm.fourWithTwoPairsEnabled,
+    straightMinLength: straight,
+    pairStraightMinLength: pairStraight,
+  };
+  const out: DdzHandRoomRulesOverrides = {};
+  const boolKeys = [
+    "trioWithSingleEnabled",
+    "trioWithPairEnabled",
+    "airplaneWithWingsEnabled",
+    "fourWithTwoEnabled",
+    "fourWithTwoPairKickerAllowed",
+    "fourWithTwoPairsEnabled",
+  ] as const;
+  for (const key of boolKeys) {
+    if (full[key] !== ddzHandBaseline[key]) out[key] = full[key];
+  }
+  if (full.straightMinLength !== ddzHandBaseline.straightMinLength) {
+    out.straightMinLength = full.straightMinLength;
+  }
+  if (full.pairStraightMinLength !== ddzHandBaseline.pairStraightMinLength) {
+    out.pairStraightMinLength = full.pairStraightMinLength;
+  }
+  return out;
 }
 
 function buildDdzRulesPayload(): DdzRoomRulesOverrides | null {
@@ -1703,6 +1799,7 @@ async function createAndJoin(replayed = false) {
   let pdkRulesPayload: PdkRoomRulesOverrides | undefined;
   let mahjongRulesPayload: MahjongRoomRulesOverrides | undefined;
   let ddzRulesPayload: DdzRoomRulesOverrides | undefined;
+  let ddzHandRulesPayload: DdzHandRoomRulesOverrides | undefined;
   if (isSxActive.value) {
     const payload = buildSxRulesPayload();
     if (!payload) {
@@ -1717,6 +1814,12 @@ async function createAndJoin(replayed = false) {
       return;
     }
     if (Object.keys(payload).length > 0) ddzRulesPayload = payload;
+    const handPayload = buildDdzHandRulesPayload();
+    if (handPayload === null) {
+      busy.value = false;
+      return;
+    }
+    if (Object.keys(handPayload).length > 0) ddzHandRulesPayload = handPayload;
   } else if (isPdkActive.value) {
     const payload = buildPdkRulesPayload();
     if (payload === null) {
@@ -1750,6 +1853,7 @@ async function createAndJoin(replayed = false) {
       ...(pdkRulesPayload === undefined ? {} : { pdkRules: pdkRulesPayload }),
       ...(mahjongRulesPayload === undefined ? {} : { mahjongRules: mahjongRulesPayload }),
       ...(ddzRulesPayload === undefined ? {} : { ddzRules: ddzRulesPayload }),
+      ...(ddzHandRulesPayload === undefined ? {} : { ddzHandRules: ddzHandRulesPayload }),
     });
     if (res.code !== 0) {
       /**
@@ -2213,6 +2317,24 @@ onUnmounted(() => stopBgm());
                     <label class="game__sx-field">
                       <text>封顶倍数（留空不限）</text>
                       <input type="number" min="1" max="1024" v-model.number="ddzForm.multiplierCap" data-field="multiplierCap" placeholder="不限" />
+                    </label>
+                  </view>
+                  <view class="game__sx-checks">
+                    <label><input type="checkbox" v-model="ddzForm.trioWithSingleEnabled" data-field="trioWithSingleEnabled" />三带一</label>
+                    <label><input type="checkbox" v-model="ddzForm.trioWithPairEnabled" data-field="trioWithPairEnabled" />三带二</label>
+                    <label><input type="checkbox" v-model="ddzForm.airplaneWithWingsEnabled" data-field="airplaneWithWingsEnabled" />飞机带翅膀</label>
+                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoEnabled" data-field="fourWithTwoEnabled" />四带二</label>
+                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoPairKickerAllowed" data-field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled" />四带二带对</label>
+                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoPairsEnabled" data-field="fourWithTwoPairsEnabled" />四带两对</label>
+                  </view>
+                  <view class="game__sx-grid">
+                    <label class="game__sx-field">
+                      <text>顺子最少张数</text>
+                      <input type="number" :min="DDZ_STRAIGHT_MIN_RANGE.min" :max="DDZ_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.straightMinLength" data-field="straightMinLength" />
+                    </label>
+                    <label class="game__sx-field">
+                      <text>连对最少对子数</text>
+                      <input type="number" :min="DDZ_PAIR_STRAIGHT_MIN_RANGE.min" :max="DDZ_PAIR_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.pairStraightMinLength" data-field="pairStraightMinLength" />
                     </label>
                   </view>
                 </view>
