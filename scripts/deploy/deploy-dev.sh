@@ -136,6 +136,36 @@ done
   exit 1
 }
 set -a; . ./.env.deploy.local; set +a
+: "${SSH_HOST:?缺 SSH_HOST}"
+: "${SSH_KEY:?缺 SSH_KEY}"
+SSH_USER_="${SSH_USER:-ubuntu}"
+SSH_TARGET="${SSH_USER_}@${SSH_HOST}"
+SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+IMAGE_PREFIX_BASE="ghcr.io/howebai/fight-the-landlord"
+PREV_DEV_TAGS=()
+PREV_CAPTURE_OK=0
+if prev_images="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'docker ps --format "{{.Image}}"' 2>/dev/null)"; then
+  PREV_CAPTURE_OK=1
+  raw_prev=()
+  while IFS= read -r img || [ -n "$img" ]; do
+    [ -n "$img" ] || continue
+    case "$img" in
+      "$IMAGE_PREFIX_BASE"-*:dev-*)
+        tag="${img##*:}"
+        if [[ "$tag" =~ ^dev-[0-9a-f]{7,40}$ ]]; then
+          raw_prev+=("$tag")
+        fi
+        ;;
+    esac
+  done <<< "$prev_images"
+  if [ "${#raw_prev[@]}" -gt 0 ]; then
+    while IFS= read -r t; do
+      [ -n "$t" ] && PREV_DEV_TAGS+=("$t")
+    done < <(printf '%s\n' "${raw_prev[@]}" | sort -u)
+  fi
+else
+  printf '⚠️ [deploy-dev] 无法读取测试服部署前运行 tag；本次跳过旧镜像清理（保留全部旧版本；退出码 2）\n' >&2
+fi
 printf '\n=== [deploy-dev] ③ 部署 %s ===\n' "$TAG"
 bash scripts/deploy/deploy.sh "$TAG"
 
@@ -163,6 +193,29 @@ if [ "$live_sum" != "$tag_sum" ]; then
 fi
 printf '✅ [deploy-dev] /admin/app.js 与 tag 逐字节一致（sha256 %s…）\n' "${live_sum:0:12}"
 
+# ── ⑤ 清理测试服旧 dev 镜像（仅部署成功 + 复核通过之后）──────────────────────────
+maintenance_rc=0
+if [ "$PREV_CAPTURE_OK" != 1 ]; then
+  maintenance_rc=2
+else
+  cleanup_cmd="bash -s -- $(printf '%q' "$TAG")"
+  for t in "${PREV_DEV_TAGS[@]}"; do
+    cleanup_cmd="${cleanup_cmd} $(printf '%q' "$t")"
+  done
+  printf '\n=== [deploy-dev] ⑤ 清理旧 dev 镜像（保留当前 tag + 上一运行 tag）===\n'
+  if ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$cleanup_cmd" < scripts/deploy/cleanup-dev-images.sh; then
+    printf '✅ [deploy-dev] 旧镜像清理完成\n'
+  else
+    printf '⚠️ [deploy-dev] 旧镜像清理失败（不影响已上线版本；请排查后重跑）\n' >&2
+    maintenance_rc=2
+  fi
+fi
+
+if [ "$maintenance_rc" -ne 0 ]; then
+  printf '\n⚠️ [deploy-dev] 完成：dev@%s → 测试服（tag `%s`）已部署并复核通过，但旧镜像清理未完成（退出码 %s）\n' "$SHA" "$TAG" "$maintenance_rc" >&2
+  printf '   回滚（秒级，镜像仍在 GHCR/服务器）：bash scripts/deploy/rollback.sh <上一个 dev-tag>\n'
+  exit "$maintenance_rc"
+fi
 printf '\n🎉 [deploy-dev] 完成：dev@%s → 测试服（tag `%s`）\n' "$SHA" "$TAG"
-printf '   回滚（秒级，镜像仍在 GHCR/服务器）：bash scripts/deploy/rollback.sh <上一个 dev-tag>\n'
-printf '   服务器腾空间（镜像按 tag 累积）：`docker image prune -a -f`（只删未使用镜像；GHCR 可重拉）\n'
+printf '   回滚（秒级，保留当前 + 上一个运行 tag；更早 tag 可从 GHCR 回拉）：bash scripts/deploy/rollback.sh <上一个 dev-tag>\n'
+printf '   旧镜像已自动清理（保留当前 + 上一个运行 tag；同 tag 重跑额外保留最新旧 tag）\n'
