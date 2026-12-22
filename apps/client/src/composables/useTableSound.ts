@@ -87,7 +87,7 @@ export function useTableSound(): void {
       if (cue) playCue(cue);
       return;
     }
-    const cue = cueForPlay(newest.cards);
+    const cue = cueForPlay(newest.cards, store.ddzHandRules);
     if (cue) playCue(cue);
   });
 

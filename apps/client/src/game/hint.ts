@@ -12,7 +12,18 @@
  * 20 张手牌候选数 < 100，parseHand+canBeat 自检 < 5ms。
  */
 import type { Card, RecentAction } from "@fight-the-landlord/protocol";
-import { canBeat, HandType, parseHand, type BeatTarget, type ParsedHand } from "@fight-the-landlord/protocol";
+import {
+  DDZ_MAX_PAIR_STRAIGHT_LENGTH,
+  DDZ_MAX_PLANE_LENGTH,
+  DDZ_MAX_STRAIGHT_LENGTH,
+  DEFAULT_DDZ_HAND_RULES,
+  canBeat,
+  HandType,
+  parseHand,
+  type BeatTarget,
+  type DdzHandRulesConfig,
+  type ParsedHand,
+} from "@fight-the-landlord/protocol";
 
 /** 跟牌目标：解析后的牌型（type/keyRank/length）。`null` 表示「我是首出，无目标」。 */
 export type BeatTargetView = BeatTarget | null;
@@ -31,13 +42,14 @@ export type BeatTargetView = BeatTarget | null;
 export function buildBeatTarget(
   recentActions: readonly RecentAction[],
   mySeat: number,
+  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
 ): BeatTargetView {
   // 从后往前找第一条非 null
   for (let i = recentActions.length - 1; i >= 0; i--) {
     const a = recentActions[i]!;
     if (!a.cards) continue;
     if (a.seat === mySeat) return null; // 最后一手是我出的 ⇒ 我首出
-    return parseHand(a.cards);
+    return parseHand(a.cards, rules);
   }
   return null; // 窗口里全是 pass 或空 ⇒ 首出
 }
@@ -54,7 +66,11 @@ export interface HintCandidate {
  * 返回顺序：同型按 keyRank 升序（最小的先给），炸弹在同型之后，王炸最后。
  * 每个候选都经 `parseHand` + `canBeat` 自检（非法 / 压不过的丢弃）。
  */
-export function suggestPlays(hand: readonly Card[], target: BeatTargetView): HintCandidate[] {
+export function suggestPlays(
+  hand: readonly Card[],
+  target: BeatTargetView,
+  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
+): HintCandidate[] {
   const counts = new Map<number, Card[]>();
   for (const c of hand) {
     const arr = counts.get(c.r) ?? [];
@@ -68,7 +84,7 @@ export function suggestPlays(hand: readonly Card[], target: BeatTargetView): Hin
     if (cards.length === 0) return;
     let parsed: ParsedHand;
     try {
-      parsed = parseHand(cards);
+      parsed = parseHand(cards, rules);
     } catch {
       return;
     }
@@ -105,9 +121,10 @@ export function suggestPlays(hand: readonly Card[], target: BeatTargetView): Hin
       run.push(counts.get(cur)![0]!);
       cur++;
     }
-    if (run.length >= 5) {
-      // 枚举所有长度 ≥5 的连续子段
-      for (let len = 5; len <= run.length; len++) {
+    if (run.length >= rules.straightMinLength) {
+      // 枚举所有合法长度（最短由本局规则快照决定，最大受点数上限约束）的连续子段
+      const maxLen = Math.min(run.length, DDZ_MAX_STRAIGHT_LENGTH);
+      for (let len = rules.straightMinLength; len <= maxLen; len++) {
         for (let start = 0; start + len <= run.length; start++) {
           tryPush(run.slice(start, start + len));
         }
@@ -152,6 +169,7 @@ export function suggestPlays(hand: readonly Card[], target: BeatTargetView): Hin
 export function hasBeatablePlay(
   hand: readonly Card[],
   target: BeatTargetView,
+  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
 ): boolean {
   // 我首出（无目标）⇒ 永远能出，按钮全显。
   if (!target) return true;
@@ -168,7 +186,7 @@ export function hasBeatablePlay(
   const beats = (cards: Card[]): boolean => {
     let parsed: ParsedHand;
     try {
-      parsed = parseHand(cards);
+      parsed = parseHand(cards, rules);
     } catch {
       return false;
     }
@@ -320,8 +338,8 @@ export function hasBeatablePlay(
     // 顺子：等长连续单张窗（长度不同压不过，由 canBeat 自检兜底）。
     case HandType.Straight: {
       const len = target.length;
-      // parseHand 只可能产出 5..12 张顺子；超出即枚举盲区 ⇒ 保守放行。
-      if (len < 5 || len > 12) return true;
+      // 长度越界即枚举盲区 ⇒ 保守放行（上下界来自本局规则 + protocol 上限常量）。
+      if (len < rules.straightMinLength || len > DDZ_MAX_STRAIGHT_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const cards = windowCards(w, 1);
         if (cards && beats(cards)) return true;
@@ -329,10 +347,10 @@ export function hasBeatablePlay(
       return wildcardBeater();
     }
 
-    // 连对：等长连续对子窗（≥3 对）。
+    // 连对：等长连续对子窗。
     case HandType.PairStraight: {
       const len = target.length;
-      if (len < 3 || len > 10) return true;
+      if (len < rules.pairStraightMinLength || len > DDZ_MAX_PAIR_STRAIGHT_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const cards = windowCards(w, 2);
         if (cards && beats(cards)) return true;
@@ -343,7 +361,7 @@ export function hasBeatablePlay(
     // 飞机（裸）：等长连续三张窗（≥2 节）。
     case HandType.Plane: {
       const len = target.length;
-      if (len < 2 || len > 12) return true;
+      if (len < 2 || len > DDZ_MAX_PLANE_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const cards = windowCards(w, 3);
         if (cards && beats(cards)) return true;
@@ -354,7 +372,7 @@ export function hasBeatablePlay(
     // 飞机带单：连续三张主体 + len 张翅膀（每点 1 或 2 张；含 4 三张特判）。
     case HandType.PlaneWithSingles: {
       const len = target.length;
-      if (len < 2 || len > 12) return true;
+      if (len < 2 || len > DDZ_MAX_PLANE_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const body = windowCards(w, 3);
         if (body && tryPlaneSinglesWings(body, w, len)) return true;
@@ -365,7 +383,7 @@ export function hasBeatablePlay(
     // 飞机带对：连续三张主体 + len 个异点对翼。
     case HandType.PlaneWithPairs: {
       const len = target.length;
-      if (len < 2 || len > 12) return true;
+      if (len < 2 || len > DDZ_MAX_PLANE_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const body = windowCards(w, 3);
         if (!body) continue;

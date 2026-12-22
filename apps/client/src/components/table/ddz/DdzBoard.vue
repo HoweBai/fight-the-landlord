@@ -17,12 +17,15 @@
  */
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import {
+  DEFAULT_DDZ_HAND_RULES,
   HandType,
   canBeat,
+  isDdzHandRulesConfig,
   parseHand,
   type BeatTarget,
   type Card,
   type Ddz2PlayerView,
+  type DdzHandRulesConfig,
   type DdzPlayerView,
 } from "@fight-the-landlord/protocol";
 import BidPanel from "../../BidPanel.vue";
@@ -343,27 +346,33 @@ watchEffect(() => {
   void props.view?.version;
   hintIndex.value = 0;
 });
+const ddzHandRules = computed<DdzHandRulesConfig>(() => {
+  const raw = props.view?.ddzHandRules;
+  return isDdzHandRulesConfig(raw) ? raw : DEFAULT_DDZ_HAND_RULES;
+});
 const beatTarget = computed(() => {
   const me = props.mySeat;
   if (me === null || me === undefined) return null;
-  return buildBeatTarget(recentActions.value, me);
+  return buildBeatTarget(recentActions.value, me, ddzHandRules.value);
 });
 const hintCandidates = computed(() => {
   if (!isMyTurn.value || !isPlaying.value) return [];
   const me = props.mySeat;
   if (me === null || me === undefined) return [];
   if (!hand.value || hand.value.length === 0) return [];
-  return suggestPlays(hand.value, beatTarget.value);
+  return suggestPlays(hand.value, beatTarget.value, ddzHandRules.value);
 });
 const cannotBeat = computed(
-  () => beatTarget.value !== null && !hasBeatablePlay(hand.value, beatTarget.value),
+  () =>
+    beatTarget.value !== null &&
+    !hasBeatablePlay(hand.value, beatTarget.value, ddzHandRules.value),
 );
 const isLegalLocal = computed<boolean>(() => {
   const cards = selected.value.map((i) => hand.value[i]!).filter(Boolean);
   if (cards.length === 0) return false;
   let parsed: BeatTarget;
   try {
-    parsed = parseHand(cards as Card[]);
+    parsed = parseHand(cards as Card[], ddzHandRules.value);
   } catch {
     return false;
   }

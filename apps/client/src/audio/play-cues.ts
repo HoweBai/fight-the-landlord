@@ -6,7 +6,12 @@
  *
  * 点数编码（DouZero）：3–14 / 17(=2) / 20(小王) / 30(大王)；素材序号 15 = 2。
  */
-import { HandType, parseHand, type Card } from '@fight-the-landlord/protocol';
+import {
+  HandType,
+  parseHand,
+  type Card,
+  type DdzHandRulesConfig,
+} from '@fight-the-landlord/protocol';
 import type { CueName } from './cues';
 
 const SINGLE_BY_RANK: Record<number, CueName> = {
@@ -79,12 +84,15 @@ export function cueForTrioRank(r: number): CueName | null {
  * 空牌 / 非法牌型 / 未知点数 / `parseHand` 抛错 ⇒ `null`（调用方静默）。
  * 绝不抛：音频层不得把牌桌打崩。
  */
-export function cueForPlay(cards: Card[]): CueName | null {
+export function cueForPlay(
+  cards: Card[],
+  rules?: Partial<DdzHandRulesConfig>,
+): CueName | null {
   if (!Array.isArray(cards) || cards.length === 0) return null;
 
   let parsed: ReturnType<typeof parseHand>;
   try {
-    parsed = parseHand(cards);
+    parsed = parseHand(cards, rules);
   } catch {
     return null;
   }

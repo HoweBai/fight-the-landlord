@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card, RecentAction } from "@fight-the-landlord/protocol";
-import { HandType, parseHand } from "@fight-the-landlord/protocol";
+import { DEFAULT_DDZ_HAND_RULES, HandType, parseHand } from "@fight-the-landlord/protocol";
 import { buildBeatTarget, hasBeatablePlay, suggestPlays } from "../src/game/hint";
 
 const c = (r: number, s = 0): Card => ({ r, s });
@@ -349,6 +349,98 @@ describe("hasBeatablePlay（穷尽型存在性判定）", () => {
     ).toBe(true);
     expect(
       hasBeatablePlay([c(3)], { type: HandType.Plane, keyRank: 3, length: 1 }),
+    ).toBe(true);
+  });
+});
+
+describe('自定义牌型规则（视图快照）', () => {
+  const rules = (over: Record<string, unknown>) => ({
+    ...(DEFAULT_DDZ_HAND_RULES as unknown as Record<string, unknown>),
+    ...over,
+  }) as never;
+
+  it('buildBeatTarget 用规则解析目标', () => {
+    const actions: RecentAction[] = [{ seat: 2, cards: [c(3), c(4), c(5)] }];
+    expect(buildBeatTarget(actions, 0, rules({ straightMinLength: 3 }))).toMatchObject({
+      type: HandType.Straight,
+      keyRank: 3,
+      length: 3,
+    });
+    expect(buildBeatTarget(actions, 0)!.type).toBe(HandType.Invalid);
+  });
+
+  it('suggestPlays 顺子枚举跟随 straightMinLength', () => {
+    const short = suggestPlays([c(3), c(4), c(5)], null, rules({ straightMinLength: 3 }));
+    expect(
+      short.some((p) => p.parsed.type === HandType.Straight && p.parsed.length === 3),
+    ).toBe(true);
+    expect(suggestPlays([c(3), c(4), c(5)], null).some((p) => p.parsed.type === HandType.Straight)).toBe(
+      false,
+    );
+
+    const follow = suggestPlays(
+      [c(4), c(5), c(6), c(7)],
+      { type: HandType.Straight, keyRank: 3, length: 4 },
+      rules({ straightMinLength: 4 }),
+    );
+    expect(follow.some((p) => p.parsed.type === HandType.Straight && p.parsed.length === 4)).toBe(
+      true,
+    );
+  });
+
+  it('hasBeatablePlay 在自定义规则下零误杀/正确判有解', () => {
+    const noBeatPair2 = hasBeatablePlay(
+      [c(3), c(3), c(4), c(4)],
+      { type: HandType.PairStraight, keyRank: 10, length: 2 },
+      rules({ pairStraightMinLength: 2 }),
+    );
+    expect(noBeatPair2).toBe(false);
+    expect(
+      hasBeatablePlay([c(3), c(3), c(4), c(4)], {
+        type: HandType.PairStraight,
+        keyRank: 10,
+        length: 2,
+      }),
+    ).toBe(true);
+
+    expect(
+      hasBeatablePlay(
+        [c(4), c(4), c(5), c(5)],
+        { type: HandType.PairStraight, keyRank: 3, length: 2 },
+        rules({ pairStraightMinLength: 2 }),
+      ),
+    ).toBe(true);
+
+    expect(
+      hasBeatablePlay(
+        [c(3), c(4), c(5), c(6)],
+        { type: HandType.Straight, keyRank: 10, length: 4 },
+        rules({ straightMinLength: 4 }),
+      ),
+    ).toBe(false);
+
+    expect(
+      hasBeatablePlay(
+        [c(4), c(4), c(4), c(5)],
+        { type: HandType.TrioWithSingle, keyRank: 3, length: 0 },
+        rules({ trioWithSingleEnabled: false }),
+      ),
+    ).toBe(false);
+    expect(
+      hasBeatablePlay([c(4), c(4), c(4), c(5)], {
+        type: HandType.TrioWithSingle,
+        keyRank: 3,
+        length: 0,
+      }),
+    ).toBe(true);
+
+    // 禁用四带二后四张同点仍是合法炸弹：存在可压动作
+    expect(
+      hasBeatablePlay(
+        [c(4), c(4), c(4), c(4), c(5), c(6)],
+        { type: HandType.FourWithTwo, keyRank: 3, length: 0 },
+        rules({ fourWithTwoEnabled: false }),
+      ),
     ).toBe(true);
   });
 });

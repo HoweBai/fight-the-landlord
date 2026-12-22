@@ -12,8 +12,10 @@
  */
 import { defineStore } from 'pinia';
 import {
+  DEFAULT_DDZ_HAND_RULES,
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
+  isDdzHandRulesConfig,
   isGameType,
   MAHJONG_VARIANTS,
   optionMahjongProfile,
@@ -21,6 +23,7 @@ import {
   type ClientConfig,
   type ClientGameConfig,
   type ClientGameVariantConfig,
+  type DdzHandRulesConfig,
   type GameType,
   type GameView,
   type MahjongPlayerView,
@@ -757,6 +760,14 @@ export const useGameStore = defineStore('game', {
       s.view?.gameType === 'paodekuai' ? s.view.bombCount : 0,
     /** 跑得快：本局规则快照（hint/bot 共用；非 pdk ⇒ null）。 */
     pdkRules: (s) => (s.view?.gameType === 'paodekuai' ? s.view.pdkRules : null),
+    /** 斗地主：本局牌型规则快照（旧视图缺字段/坏形状回落标准规则）。 */
+    ddzHandRules: (s): DdzHandRulesConfig => {
+      const raw =
+        s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
+          ? (s.view as DdzPlayerView).ddzHandRules
+          : undefined;
+      return isDdzHandRulesConfig(raw) ? raw : DEFAULT_DDZ_HAND_RULES;
+    },
     /** 跑得快：结束时的获胜座位。 */
     pdkWinnerSeats: (s): number[] | null =>
       s.view?.gameType === 'paodekuai' ? (s.view.winnerSeats ?? null) : null,
