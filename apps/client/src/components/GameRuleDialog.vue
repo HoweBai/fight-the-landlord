@@ -5,8 +5,9 @@
  * 大厅（`prefix="lobby"`）与开始游戏页（`prefix="game"`）共用同一份实现与样式：
  *  - 锚点类双写：静态样式类 `rule-*` + 动态锚点类 `${prefix}__rule-*`（保留既有
  *    `.lobby__rule-*` 契约与测试锚点，game 页用 `.game__rule-*`）；
- *  - 数据：麻将按 `(id, variant)` 取 `buildMahjongRuleSummary(store.mahjongRulesByVariant[variant], variant)`
- *    （无规则视图回退对应变体静态文案）；其余玩法取 `description`；
+ *  - 数据（2026-12-23）：可选 `view`/`room` 快照优先（view 存在时只读 view，绝不读 room）；
+ *    无快照回落全局配置/静态文案。麻将按 `(id, variant)` 走 `buildMahjongRuleSummary`；斗地主/跑得快
+ *    经纯展示 helper 按快照改写可配置段落（默认等值保持静态原文）；
  *  - 组件**无副作用**：麻将规则的轻量刷新由打开方（lobby/game 的 openRule）负责，
  *    这样「点开规则只多一次 /config」的既有判据不会被重复触发；
  *  - 遮罩关闭 = 裸 click + 面板 `@click.stop`（不 `.self`，uni-app H5 上 `.self` 恒真）；
@@ -19,20 +20,257 @@ import {
   buildMahjongRuleSummary,
   DEFAULT_MAHJONG_VARIANT,
   GAME_META,
+  isDdzHandRulesConfig,
+  isDdzRulesConfig,
+  isGameType,
+  isPdkRulesConfig,
+  mahjongProfileById,
+  mahjongRulesClientView,
+  MAHJONG_VARIANTS,
+  parseMahjongRoomRulesSnapshot,
+  parseMahjongRulesSnapshot,
+  resolveGameType,
+  type DdzHandRulesConfig,
+  type DdzRulesConfig,
+  type GameType,
+  type GameView,
+  type MahjongRulesClientView,
   type MahjongVariant,
+  type PdkRulesConfig,
+  type RoomInfo,
 } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { findModeByKey } from '../gameModes';
+import { applyDdzRuleSnapshot, applyPdkRuleSnapshot } from '../game/rule-display';
 
 const props = defineProps<{
-  modeKey: string;
-  prefix: 'lobby' | 'game';
+  modeKey?: string;
+  prefix: 'lobby' | 'game' | 'table';
+  room?: RoomInfo;
+  view?: GameView;
 }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const store = useGameStore();
 
-/** 当前弹层要展示的卡片 —— 按复合键查，找不到 ⇒ undefined（无效键不渲染）。 */
-const mode = computed(() => findModeByKey(props.modeKey));
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isRoomInfoLike(v: unknown): v is RoomInfo {
+  return isObject(v) && typeof v.code === 'string';
+}
+
+function normalizeVariant(v: unknown): MahjongVariant {
+  return typeof v === 'string' && (MAHJONG_VARIANTS as readonly string[]).includes(v)
+    ? (v as MahjongVariant)
+    : DEFAULT_MAHJONG_VARIANT;
+}
+
+interface RuleContext {
+  readonly kind: 'view' | 'room';
+  readonly gameType: GameType;
+  readonly variant: MahjongVariant;
+  readonly raw: Record<string, unknown>;
+}
+
+/**
+ * 来源上下文。`hasViewProp` 为真时来源已被 view 占用：即使 view 解析失败也只回落
+ * modeKey/全局/静态，绝不读取 `room`（滚动升级下旧 game-service 未应用房间快照）。
+ */
+const hasViewProp = computed(() => props.view !== undefined && props.view !== null);
+const context = computed<RuleContext | null>(() => {
+  if (hasViewProp.value) {
+    const raw = props.view as unknown;
+    if (!isObject(raw)) return null;
+    try {
+      const gameType = resolveGameType(raw as unknown as GameView);
+      const variant =
+        gameType === GAME_META.mahjong.id
+          ? normalizeVariant(raw.variant)
+          : DEFAULT_MAHJONG_VARIANT;
+      return { kind: 'view', gameType, variant, raw };
+    } catch {
+      return null;
+    }
+  }
+  const rawRoom = props.room as unknown;
+  if (!isRoomInfoLike(rawRoom)) return null;
+  const raw = rawRoom as unknown as Record<string, unknown>;
+  const gt = raw.gameType;
+  const gameType: GameType = isGameType(gt) ? gt : GAME_META.doudizhu.id;
+  const variant =
+    gameType === GAME_META.mahjong.id
+      ? normalizeVariant(raw.variant)
+      : DEFAULT_MAHJONG_VARIANT;
+  return { kind: 'room', gameType, variant, raw };
+});
+
+/** 当前弹层要展示的卡片 —— 快照来源优先，回落 modeKey；都无效 ⇒ undefined（不渲染）。 */
+const mode = computed(() => {
+  const ctx = context.value;
+  if (ctx) {
+    const key =
+      ctx.gameType === GAME_META.mahjong.id
+        ? `${ctx.gameType}:${ctx.variant}`
+        : ctx.gameType;
+    const resolved = findModeByKey(key);
+    if (resolved) return resolved;
+  }
+  return typeof props.modeKey === 'string' && props.modeKey.length > 0
+    ? findModeByKey(props.modeKey)
+    : undefined;
+});
+
+function parseMahjongForDisplay(
+  raw: unknown,
+  variant: MahjongVariant,
+): MahjongRulesClientView | null {
+  if (!isObject(raw)) return null;
+  try {
+    if (variant === 'sx') {
+      if (raw.preset !== 'shanxi' || !isObject(raw.sx)) return null;
+      const parsed = parseMahjongRulesSnapshot(raw);
+      if (parsed.preset !== 'shanxi' || !parsed.sx) return null;
+      return mahjongRulesClientView(parsed);
+    }
+    if (typeof raw.preset !== 'string') return null;
+    const parsed = parseMahjongRoomRulesSnapshot(variant, raw);
+    return mahjongRulesClientView(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function pickDdzSnapshot(raw: Record<string, unknown>): {
+  ddzRules: DdzRulesConfig | null;
+  ddzHandRules: DdzHandRulesConfig | null;
+} {
+  return {
+    ddzRules: isDdzRulesConfig(raw.ddzRules) ? raw.ddzRules : null,
+    ddzHandRules: isDdzHandRulesConfig(raw.ddzHandRules) ? raw.ddzHandRules : null,
+  };
+}
+
+function pickPdkSnapshot(raw: Record<string, unknown>): PdkRulesConfig | null {
+  return isPdkRulesConfig(raw.pdkRules) ? raw.pdkRules : null;
+}
+
+type RuleScope = 'view' | 'room' | 'global' | 'static';
+const SCOPE_LABEL: Record<RuleScope, string> = {
+  view: '本局规则（对局快照）',
+  room: '本房规则（房间快照）',
+  global: '全局配置（按最近配置）',
+  static: '通用规则说明',
+};
+
+const resolved = computed<{
+  scope: RuleScope;
+  description: string;
+}>(() => {
+  const current = mode.value;
+  if (!current) return { scope: 'static', description: '' };
+  const ctx = context.value;
+  const gameType: GameType = ctx?.gameType ?? (current.id as GameType);
+  const variant: MahjongVariant =
+    ctx?.variant ?? current.variant ?? DEFAULT_MAHJONG_VARIANT;
+
+  let scope: RuleScope = 'static';
+  let mahjongView: MahjongRulesClientView | null = null;
+  let ddzRules: DdzRulesConfig | null = null;
+  let ddzHandRules: DdzHandRulesConfig | null = null;
+  let pdkRules: PdkRulesConfig | null = null;
+
+  if (ctx?.kind === 'view') {
+    if (gameType === GAME_META.mahjong.id) {
+      mahjongView = parseMahjongForDisplay(ctx.raw.mahjongRules, variant);
+      if (mahjongView) scope = 'view';
+    } else if (gameType === GAME_META.doudizhu.id) {
+      const picked = pickDdzSnapshot(ctx.raw);
+      if (picked.ddzRules || picked.ddzHandRules) {
+        ddzRules = picked.ddzRules;
+        ddzHandRules = picked.ddzHandRules;
+        scope = 'view';
+      }
+    } else if (gameType === GAME_META.paodekuai.id) {
+      pdkRules = pickPdkSnapshot(ctx.raw);
+      if (pdkRules) scope = 'view';
+    }
+  } else if (ctx?.kind === 'room') {
+    if (gameType === GAME_META.mahjong.id) {
+      const raw = variant === 'sx' ? ctx.raw.sxRules : ctx.raw.mahjongRules;
+      mahjongView = parseMahjongForDisplay(raw, variant);
+      if (mahjongView) scope = 'room';
+    } else if (gameType === GAME_META.doudizhu.id) {
+      const picked = pickDdzSnapshot(ctx.raw);
+      if (picked.ddzRules || picked.ddzHandRules) {
+        ddzRules = picked.ddzRules;
+        ddzHandRules = picked.ddzHandRules;
+        scope = 'room';
+      }
+    } else if (gameType === GAME_META.paodekuai.id) {
+      pdkRules = pickPdkSnapshot(ctx.raw);
+      if (pdkRules) scope = 'room';
+    }
+  }
+
+  // 全局配置回落（view 存在但无快照时也不会读取 room，ctx.kind === 'view' 时不走 room 分支）
+  if (scope !== 'view' && scope !== 'room') {
+    if (gameType === GAME_META.mahjong.id) {
+      const base = store.mahjongRulesByVariant[variant];
+      if (base) {
+        let rules = base;
+        if (ctx?.kind === 'room') {
+          const profileId =
+            typeof ctx.raw.profileId === 'string' ? ctx.raw.profileId : null;
+          const profile = profileId ? mahjongProfileById(profileId) : null;
+          if (
+            profile &&
+            profile.baseVariant === variant &&
+            profile.options.exchangeThree !== undefined
+          ) {
+            rules = { ...base, exchangeThreeEnabled: profile.options.exchangeThree };
+          }
+        } else if (!ctx) {
+          if (store.mahjongExchangeThreeSelectable(variant)) {
+            rules = {
+              ...base,
+              exchangeThreeEnabled: store.mahjongExchangeThreeSelected(variant),
+            };
+          }
+        }
+        mahjongView = rules;
+        scope = 'global';
+      }
+    } else if (gameType === GAME_META.doudizhu.id) {
+      const r = store.games.doudizhu?.ddzRules;
+      const h = store.games.doudizhu?.ddzHandRules;
+      if (isDdzRulesConfig(r) || isDdzHandRulesConfig(h)) {
+        ddzRules = isDdzRulesConfig(r) ? r : null;
+        ddzHandRules = isDdzHandRulesConfig(h) ? h : null;
+        scope = 'global';
+      }
+    } else if (gameType === GAME_META.paodekuai.id) {
+      const r = store.games.paodekuai?.pdkRules;
+      if (isPdkRulesConfig(r)) {
+        pdkRules = r;
+        scope = 'global';
+      }
+    }
+  }
+
+  const baseDescription = current.description ?? '';
+  let description: string;
+  if (gameType === GAME_META.mahjong.id) {
+    description = buildMahjongRuleSummary(mahjongView ?? undefined, variant);
+  } else if (gameType === GAME_META.doudizhu.id) {
+    description = applyDdzRuleSnapshot(baseDescription, ddzRules, ddzHandRules);
+  } else {
+    description = applyPdkRuleSnapshot(baseDescription, pdkRules);
+  }
+  return { scope, description };
+});
+
+const scopeLabel = computed(() => SCOPE_LABEL[resolved.value.scope]);
 
 /**
  * 把 description 纯字符串解析成结构化段数组（从 lobby 原样迁移）。
@@ -54,23 +292,8 @@ interface RuleSection {
   readonly lines: RuleLine[];
 }
 const ruleSections = computed<readonly RuleSection[]>(() => {
-  const current = mode.value;
-  if (!current) return [];
-  // 麻将：按后台配置 + **当前卡片的变体**动态生成介绍（两变体各读各的规则视图，
-  // xzdd 缺省回落顶层单值，xlch 不得借用血战的番表）。无规则视图时
-  // `buildMahjongRuleSummary(undefined, variant)` 回退对应变体的静态文案。
-  const variant: MahjongVariant = current.variant ?? DEFAULT_MAHJONG_VARIANT;
-  const baseRules = store.mahjongRulesByVariant[variant];
-  const rules =
-    current.id === GAME_META.mahjong.id &&
-    baseRules !== undefined &&
-    store.mahjongExchangeThreeSelectable(variant)
-      ? { ...baseRules, exchangeThreeEnabled: store.mahjongExchangeThreeSelected(variant) }
-      : baseRules;
-  const desc =
-    current.id === GAME_META.mahjong.id
-      ? buildMahjongRuleSummary(rules, variant)
-      : current.description;
+  if (!mode.value) return [];
+  const desc = resolved.value.description;
   if (!desc) return [];
 
   const sections: RuleSection[] = [];
@@ -128,6 +351,7 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
         overflow-y: auto 让长内容可滚；max-height 限死面板高度不溢出屏幕。
       -->
       <view class="rule-body" :class="`${prefix}__rule-body`">
+        <text class="rule-scope" :class="`${prefix}__rule-scope`">{{ scopeLabel }}</text>
         <view
           v-for="(section, si) in ruleSections"
           :key="si"
@@ -171,6 +395,18 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   align-items: center;
   justify-content: center;
   background: rgba($ftl-color-night-deep, 0.62);
+  /* 放在 LandscapeStage #overlay（父级 pointer-events:none）时仍可点击/关闭 */
+  pointer-events: auto;
+}
+/* 牌桌 overlay 槽内需高于同槽 NoticeStack（z-index 15）；lobby/game 保持原 10 */
+.table__rule-dialog {
+  z-index: 16;
+}
+.rule-scope {
+  display: block;
+  color: rgba($ftl-color-gold-light, 0.95);
+  font-size: $ftl-font-xs;
+  line-height: 1.4;
 }
 .rule-panel {
   box-sizing: border-box;

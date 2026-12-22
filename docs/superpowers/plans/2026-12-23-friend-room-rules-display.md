@@ -137,6 +137,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 2：`GameRuleDialog` 快照 props / 来源解析 / 范围标签
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Modify: `apps/client/src/components/GameRuleDialog.vue`

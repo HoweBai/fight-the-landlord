@@ -14,9 +14,26 @@ import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
+  DEFAULT_CHENGDU_RULES,
+  DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_PDK_RULES,
+  DEFAULT_SHANXI_RULES_INPUT,
+  DEFAULT_TUIDAOHU_RULES,
   mahjongRulesClientView,
+  type DdzHandRulesConfig,
+  type DdzRulesConfig,
+  type GameView,
+  type MahjongPlayerView,
+  type MahjongRulesConfig,
+  type PdkPlayerView,
+  type PdkRulesConfig,
+  type RoomInfo,
+  type SxRulesInput,
+  type ClientGameConfig,
 } from '@fight-the-landlord/protocol';
 import GameRuleDialog from '../src/components/GameRuleDialog.vue';
+import { playerViewFixture } from './helpers/fake-socket';
 import { useGameStore } from '../src/stores/game';
 import { FAILSAFE_CLIENT_CONFIG } from '../src/composables/useClientConfig';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
@@ -33,10 +50,167 @@ afterEach(() => {
   while (wrappers.length > 0) wrappers.pop()!.unmount();
 });
 
-function mountDialog(props: { modeKey: string; prefix: 'lobby' | 'game' }) {
+function mountDialog(props: {
+  modeKey?: string;
+  prefix: 'lobby' | 'game' | 'table';
+  room?: RoomInfo;
+  view?: GameView;
+}) {
   const wrapper = mount(GameRuleDialog, { props, global: { plugins: [pinia] } });
   wrappers.push(wrapper);
   return wrapper;
+}
+
+function roomFixture(over: Partial<RoomInfo> = {}): RoomInfo {
+  return {
+    code: 'ROOM01',
+    mode: 'practice',
+    status: 'waiting',
+    playerCount: 1,
+    maxPlayers: 3,
+    baseScore: 15,
+    gameType: 'doudizhu',
+    ...over,
+  };
+}
+
+function gameCfg(extra: Partial<ClientGameConfig> = {}): ClientGameConfig {
+  return {
+    enabled: true,
+    supportedPlayerCounts: [3, 2, 4],
+    defaultPlayerCount: 3,
+    baseScoreLevels: [{ name: '场', baseScore: 15 }],
+    ...extra,
+  };
+}
+
+function storeWithGames(opts: {
+  ddzRules?: DdzRulesConfig;
+  ddzHandRules?: DdzHandRulesConfig;
+  pdkRules?: PdkRulesConfig;
+  mahjongRulesByVariant?: Record<string, ReturnType<typeof mahjongRulesClientView>>;
+  exchangeThreeSelectable?: boolean;
+  ddzPlayerCounts?: number[];
+} = {}) {
+  const store = useGameStore();
+  const views = opts.mahjongRulesByVariant ?? {};
+  const xzdd = views.xzdd ?? mahjongRulesClientView(DEFAULT_CHENGDU_RULES);
+  store.setClientConfig({
+    ...FAILSAFE_CLIENT_CONFIG,
+    games: {
+      doudizhu: gameCfg({
+        supportedPlayerCounts: opts.ddzPlayerCounts ?? [3, 2],
+        ...(opts.ddzRules ? { ddzRules: opts.ddzRules } : {}),
+        ...(opts.ddzHandRules ? { ddzHandRules: opts.ddzHandRules } : {}),
+      }),
+      paodekuai: gameCfg({
+        supportedPlayerCounts: [2, 3, 4],
+        ...(opts.pdkRules ? { pdkRules: opts.pdkRules } : {}),
+      }),
+      mahjong: gameCfg({
+        supportedPlayerCounts: [4],
+        defaultPlayerCount: 4,
+        variants: {
+          xzdd: {
+            enabled: true,
+            entryMultiplier: 10,
+            baseScoreLevels: [{ name: '场', baseScore: 15 }],
+            freeRoomEnabled: true,
+            goldRoomEnabled: false,
+            friendRoomEnabled: false,
+            ...(opts.exchangeThreeSelectable ? { exchangeThreeSelectable: true } : {}),
+            mahjongRules: xzdd,
+          },
+        },
+      } as ClientGameConfig),
+    },
+    mahjongRules: xzdd,
+    mahjongRulesByVariant: { xzdd, ...views },
+  });
+  return store;
+}
+
+function pdkView(rules: PdkRulesConfig, over: Record<string, unknown> = {}): PdkPlayerView {
+  return {
+    roomCode: 'ROOM01',
+    gameType: 'paodekuai',
+    playerCount: 3,
+    version: 1,
+    state: 'playing',
+    baseScore: 15,
+    seat: 0,
+    hand: [],
+    cardCounts: [0, 0, 0],
+    trustees: [false, false, false],
+    currentPlayer: 0,
+    recentActions: [],
+    turnDeadlineAt: 0,
+    canPass: false,
+    bombCount: 0,
+    pdkRules: rules,
+    ...over,
+  } as PdkPlayerView;
+}
+
+function mjView(
+  variant: MahjongPlayerView['variant'],
+  rules: MahjongRulesConfig | undefined,
+  over: Record<string, unknown> = {},
+): MahjongPlayerView {
+  return {
+    roomCode: 'ROOM01',
+    gameType: 'mahjong',
+    playerCount: 4,
+    version: 1,
+    state: 'play',
+    baseScore: 15,
+    seat: 0,
+    hand: [],
+    cardCounts: [0, 0, 0, 0],
+    trustees: [false, false, false, false],
+    currentPlayer: 0,
+    recentActions: [],
+    turnDeadlineAt: 0,
+    ...(variant === undefined ? {} : { variant }),
+    dealerSeat: 0,
+    wallCount: 0,
+    lackSuits: [null, null, null, null],
+    melds: [[], [], [], []],
+    discards: [[], [], [], []],
+    isOut: [false, false, false, false],
+    huInfos: [],
+    claimsForMe: [],
+    mahjongRules: rules,
+    revealedHands: [],
+    ...over,
+  } as unknown as MahjongPlayerView;
+}
+
+function customDdz(): { ddzRules: DdzRulesConfig; ddzHandRules: DdzHandRulesConfig } {
+  return {
+    ddzRules: {
+      ...DEFAULT_DDZ_RULES,
+      bombMultiplierEnabled: false,
+      springMultiplierEnabled: false,
+      multiplierCap: 8,
+    },
+    ddzHandRules: {
+      ...DEFAULT_DDZ_HAND_RULES,
+      trioWithSingleEnabled: false,
+      straightMinLength: 4,
+    },
+  };
+}
+
+function customSxRules(): SxRulesInput {
+  return {
+    ...DEFAULT_SHANXI_RULES_INPUT,
+    sx: {
+      ...DEFAULT_SHANXI_RULES_INPUT.sx,
+      tingMode: 'required',
+      lackMode: 'requireOne',
+    },
+  };
 }
 
 describe('Task 4：共享规则弹层组件', () => {
@@ -170,5 +344,514 @@ describe('Task 4：共享规则弹层组件', () => {
     expect(closeBlock).toMatch(/background:\s*transparent\s*;/);
     expect(closeBlock).toMatch(/background-image:\s*none\s*;/);
     expect(closeBlock).toMatch(/color:\s*\$ftl-color-on-primary\s*;/);
+  });
+});
+
+describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
+  const flat = (text: string) => text.replace(/\s+/g, ' ');
+
+  it('全局配置：合法默认快照保持静态文案但标全局；非默认按全局配置动态展示', () => {
+    const store = storeWithGames({
+      ddzRules: { ...DEFAULT_DDZ_RULES },
+      ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES },
+      pdkRules: { ...DEFAULT_PDK_RULES },
+    });
+    const ddzDefault = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    expect(ddzDefault.find('.lobby__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(flat(ddzDefault.find('.lobby__rule-body').text())).toContain(
+      '综合倍数 = 叫抢倍数 × 2^(局内炸弹数) × 春天倍数',
+    );
+
+    storeWithGames({
+      ddzRules: { ...DEFAULT_DDZ_RULES, bombMultiplierEnabled: false },
+      ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES, trioWithSingleEnabled: false },
+      pdkRules: { ...DEFAULT_PDK_RULES, bareTrioEnabled: false },
+    });
+    const ddz = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    expect(ddz.find('.lobby__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const ddzText = flat(ddz.find('.lobby__rule-body').text());
+    expect(ddzText).toContain('综合倍数 = 叫抢倍数，炸弹不翻倍，春天/反春翻倍，不封顶');
+    expect(ddzText).toContain('三带一：关闭；三带二：允许');
+    expect(ddzText).not.toContain('禁用三带一');
+
+    const pdk = mountDialog({ modeKey: 'paodekuai', prefix: 'game' });
+    expect(pdk.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const pdkText = flat(pdk.find('.game__rule-body').text());
+    expect(pdkText).toContain('裸三张：关闭；三带二：关闭');
+    expect(pdkText).toContain('倍数构成：炸弹翻倍；关牌翻倍；春天翻倍；封顶 64 倍');
+    void store;
+  });
+
+  it('无全局配置 → 静态文案 + 通用规则说明（含 table 前缀锚点）', () => {
+    const w = mountDialog({ modeKey: 'doudizhu', prefix: 'table' });
+    expect(w.find('.table__rule-dialog').exists()).toBe(true);
+    expect(w.find('.table__rule-title').text()).toContain('斗地主 玩法介绍');
+    expect(w.find('.table__rule-scope').text()).toBe('通用规则说明');
+    expect(w.find('.table__rule-body').text()).toContain('王炸');
+  });
+
+  it('room 快照：斗地主 3/2 人计分+牌型展示弹层文案（非 notes 文案）', () => {
+    const custom = customDdz();
+    const three = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'game',
+      room: roomFixture({ ...custom }),
+    });
+    expect(three.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    const text = flat(three.find('.game__rule-body').text());
+    expect(text).toContain('综合倍数 = 叫抢倍数，炸弹不翻倍，春天/反春不翻倍，封顶 8 倍');
+    expect(text).toContain('三带一：关闭；三带二：允许');
+    expect(text).toContain('顺子：4 张及以上');
+    expect(text).not.toContain('禁用三带一');
+
+    const two = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'game',
+      room: roomFixture({ maxPlayers: 2, ...custom }),
+    });
+    expect(two.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(flat(two.find('.game__rule-body').text())).toContain('封顶 8 倍');
+  });
+
+  it('room 快照：跑得快开关按快照展示', () => {
+    const pdkRules: PdkRulesConfig = {
+      ...DEFAULT_PDK_RULES,
+      bareTrioEnabled: false,
+      trioWithPairEnabled: true,
+      fourWithTwoEnabled: false,
+      baobenEnabled: false,
+      multiplierCap: 128,
+    };
+    const w = mountDialog({
+      modeKey: 'paodekuai',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'paodekuai', maxPlayers: 3, pdkRules }),
+    });
+    expect(w.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    const text = flat(w.find('.game__rule-body').text());
+    expect(text).toContain('裸三张：关闭；三带二：开启');
+    expect(text).toContain('四带二：关闭；两张带牌：随四带二关闭');
+    expect(text).toContain('倍数构成：炸弹翻倍；关牌翻倍；春天翻倍；封顶 128 倍');
+    expect(text).toContain('保本：关闭（输家剩 1 张照常支付）');
+  });
+
+  it('room 快照麻将：tdh / 成都 / 红中 / sx，且不套大厅换三张选项', () => {
+    const tdh: MahjongRulesConfig = {
+      ...DEFAULT_TUIDAOHU_RULES,
+      tdh: { ...DEFAULT_TUIDAOHU_RULES.tdh!, allowChi: false, drawWallLeft: 9 },
+    };
+    const tdhW = mountDialog({
+      modeKey: 'mahjong:tdh',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 4, mahjongRules: tdh }),
+    });
+    expect(tdhW.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    const tdhText = flat(tdhW.find('.game__rule-body').text());
+    expect(tdhText).toContain('当前推倒胡设置');
+    expect(tdhText).toContain('吃牌：不允许');
+    expect(tdhText).toContain('牌墙剩余 ≤ 9 张时黄庄');
+
+    const store = storeWithGames({ exchangeThreeSelectable: true });
+    store.setMahjongExchangeThree('xzdd', true);
+    const xzddOff: MahjongRulesConfig = {
+      ...DEFAULT_CHENGDU_RULES,
+      exchangeThreeEnabled: false,
+      fanCap: 5,
+    };
+    const xzddW = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4, mahjongRules: xzddOff }),
+    });
+    const xzddText = flat(xzddW.find('.game__rule-body').text());
+    expect(xzddText).toContain('换三张：关');
+    expect(xzddText).toContain('封顶 5 番');
+    expect(xzddText).not.toContain('换三张：开');
+
+    store.setMahjongExchangeThree('xzdd', false);
+    const xzddOn: MahjongRulesConfig = {
+      ...DEFAULT_CHENGDU_RULES,
+      exchangeThreeEnabled: true,
+    };
+    const xzddOnW = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4, mahjongRules: xzddOn }),
+    });
+    const xzddOnText = flat(xzddOnW.find('.game__rule-body').text());
+    expect(xzddOnText).toContain('换三张：开');
+    expect(xzddOnText).not.toContain('换三张：关');
+
+    const hz: MahjongRulesConfig = {
+      ...DEFAULT_CHENGDU_HZ_RULES,
+      hz: {
+        ...DEFAULT_CHENGDU_HZ_RULES.hz!,
+        hongzhong: { ...DEFAULT_CHENGDU_HZ_RULES.hz!.hongzhong, exchangeable: true },
+      },
+    };
+    const hzW = mountDialog({
+      modeKey: 'mahjong:xzdd_hz',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd_hz',
+        maxPlayers: 4,
+        mahjongRules: hz,
+      }),
+    });
+    expect(flat(hzW.find('.game__rule-body').text())).toContain('带红中：可参与换三张');
+
+    const sxW = mountDialog({
+      modeKey: 'mahjong:sx',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'sx',
+        maxPlayers: 4,
+        sxRules: customSxRules(),
+      }),
+    });
+    expect(sxW.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    const sxText = flat(sxW.find('.game__rule-body').text());
+    expect(sxText).toContain('当前山西麻将设置');
+    expect(sxText).toContain('报听：必须报听（上架）');
+    expect(sxText).toContain('缺门：必须缺一门');
+  });
+
+  it('旧房麻将无快照：按 profile 覆盖且不套大厅选择；错 variant profile 忽略', () => {
+    const globalView = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_RULES,
+      exchangeThreeEnabled: true,
+      fanCap: 5,
+    });
+    const store = storeWithGames({
+      mahjongRulesByVariant: { xzdd: globalView },
+      exchangeThreeSelectable: true,
+    });
+    store.setMahjongExchangeThree('xzdd', true);
+    const profileOff = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        profileId: 'xzdd_exchange_off',
+      }),
+    });
+    expect(profileOff.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const offText = flat(profileOff.find('.game__rule-body').text());
+    expect(offText).toContain('换三张：关');
+    expect(offText).toContain('封顶 5 番');
+    expect(offText).not.toContain('换三张：开');
+
+    // 无 profile 的旧房也不套大厅选择（全局视图 exchangeThree=true，大厅选择=false）
+    store.setMahjongExchangeThree('xzdd', false);
+    const noProfile = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'xzdd', maxPlayers: 4 }),
+    });
+    expect(flat(noProfile.find('.game__rule-body').text())).toContain('换三张：开');
+
+    // 错 variant profile 被忽略，仍按全局视图
+    const wrongProfile = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        profileId: 'xlch_exchange_off',
+      }),
+    });
+    expect(flat(wrongProfile.find('.game__rule-body').text())).toContain('换三张：开');
+  });
+
+  it('旧房麻将无快照/坏快照：null、{}、sx 缺 sx 不被 parser 补默认误判为本房规则', () => {
+    const globalView = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_RULES,
+      fanCap: 5,
+      exchangeThreeEnabled: true,
+    });
+    storeWithGames({ mahjongRulesByVariant: { xzdd: globalView } });
+    for (const mahjongRules of [null, {}] as unknown[]) {
+      const w = mountDialog({
+        modeKey: 'mahjong:xzdd',
+        prefix: 'game',
+        room: roomFixture({
+          gameType: 'mahjong',
+          variant: 'xzdd',
+          maxPlayers: 4,
+          mahjongRules: mahjongRules as never,
+        }),
+      });
+      expect(w.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+      const text = flat(w.find('.game__rule-body').text());
+      expect(text).toContain('封顶 5 番');
+      expect(text).not.toContain('undefined');
+    }
+
+    const sxBad = mountDialog({
+      modeKey: 'mahjong:sx',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'sx',
+        maxPlayers: 4,
+        // 只有 preset，缺 sx（parser 会补默认，必须在 helper 处拦截）
+        sxRules: { preset: 'shanxi' } as never,
+      }),
+    });
+    expect(sxBad.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+  });
+
+  it('跨玩法快照字段忽略：pdk 房带 ddzRules 不展示斗地主规则', () => {
+    const custom = customDdz();
+    const w = mountDialog({
+      modeKey: 'paodekuai',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'paodekuai',
+        maxPlayers: 3,
+        ...custom,
+      }),
+    });
+    expect(w.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(flat(w.find('.game__rule-body').text())).not.toContain('炸弹不翻倍');
+  });
+
+  it('view 快照优先：ddz/pdk/mahjong 用区分性值覆盖 room 与全局', () => {
+    const custom = customDdz();
+    storeWithGames({
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 32 },
+      pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 64 - 1 },
+      mahjongRulesByVariant: {
+        xzdd: mahjongRulesClientView({ ...DEFAULT_CHENGDU_RULES, fanCap: 7 }),
+      },
+    });
+    const ddzView = playerViewFixture({
+      roomCode: 'ROOM01',
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 8 },
+    });
+    const ddzW = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'table',
+      view: ddzView,
+      room: roomFixture({ ...custom, ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 } }),
+    });
+    expect(ddzW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const ddzText = flat(ddzW.find('.table__rule-body').text());
+    expect(ddzText).toContain('封顶 8 倍');
+    expect(ddzText).not.toContain('封顶 16 倍');
+    expect(ddzText).not.toContain('封顶 32 倍');
+
+    const pdkW = mountDialog({
+      modeKey: 'paodekuai',
+      prefix: 'table',
+      view: pdkView({ ...DEFAULT_PDK_RULES, multiplierCap: 99 }),
+      room: roomFixture({
+        gameType: 'paodekuai',
+        maxPlayers: 3,
+        pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 88 },
+      }),
+    });
+    expect(pdkW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const pdkText = flat(pdkW.find('.table__rule-body').text());
+    expect(pdkText).toContain('封顶 99 倍');
+    expect(pdkText).not.toContain('封顶 88 倍');
+
+    const mjW = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'table',
+      view: mjView('xzdd', { ...DEFAULT_CHENGDU_RULES, fanCap: 4 }),
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: { ...DEFAULT_CHENGDU_RULES, fanCap: 5 },
+      }),
+    });
+    expect(mjW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const mjText = flat(mjW.find('.table__rule-body').text());
+    expect(mjText).toContain('封顶 4 番');
+    expect(mjText).not.toContain('封顶 5 番');
+    expect(mjText).not.toContain('封顶 7 番');
+  });
+
+  it('阻断-1：view 存在但无 ddz/麻将快照 → 回落全局/静态，绝不读取 room', () => {
+    const custom = customDdz();
+    storeWithGames({
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 32 },
+      mahjongRulesByVariant: {
+        xzdd: mahjongRulesClientView({ ...DEFAULT_CHENGDU_RULES, fanCap: 7 }),
+      },
+    });
+    const ddzView = playerViewFixture({ roomCode: 'ROOM01' });
+    const w = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'table',
+      view: ddzView,
+      room: roomFixture({ ...custom, ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 } }),
+    });
+    expect(w.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const text = flat(w.find('.table__rule-body').text());
+    expect(text).toContain('封顶 32 倍');
+    expect(text).not.toContain('封顶 16 倍');
+    expect(text).not.toContain('本房规则');
+
+    const mjW = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'table',
+      view: mjView('xzdd', undefined),
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: { ...DEFAULT_CHENGDU_RULES, fanCap: 5 },
+      }),
+    });
+    expect(mjW.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const mjText = flat(mjW.find('.table__rule-body').text());
+    expect(mjText).toContain('封顶 7 番');
+    expect(mjText).not.toContain('封顶 5 番');
+    expect(mjText).not.toContain('本房规则');
+
+    // view 合法默认快照仍标本局
+    const defaultViewW = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'table',
+      view: playerViewFixture({ roomCode: 'ROOM01', ddzRules: { ...DEFAULT_DDZ_RULES } }),
+      room: roomFixture({ ...custom }),
+    });
+    expect(defaultViewW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(flat(defaultViewW.find('.table__rule-body').text())).toContain(
+      '综合倍数 = 叫抢倍数 × 2^(局内炸弹数) × 春天倍数',
+    );
+  });
+
+  it('坏形状/非法 view 与 room 守卫：不抛错、不读 room、回落 modeKey/不渲染', () => {
+    const custom = customDdz();
+    // 非法 gameType view + room 自定义 → 不读 room，回落 modeKey 静态
+    const badGameType = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'table',
+      view: { ...playerViewFixture({ roomCode: 'ROOM01' }), gameType: 'nope' } as never,
+      room: roomFixture({ ...custom }),
+    });
+    expect(badGameType.find('.table__rule-scope').text()).toBe('通用规则说明');
+    expect(flat(badGameType.find('.table__rule-body').text())).not.toContain('炸弹不翻倍');
+
+    // 缺 gameType 的 pdk 视图（带 canPass）→ resolveGameType 抛错但被捕获
+    const badPdk = mountDialog({
+      modeKey: 'paodekuai',
+      prefix: 'table',
+      view: {
+        roomCode: 'ROOM01',
+        canPass: false,
+        pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 99 },
+      } as never,
+      room: roomFixture({
+        gameType: 'paodekuai',
+        maxPlayers: 3,
+        pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 88 },
+      }),
+    });
+    expect(badPdk.find('.table__rule-scope').text()).toBe('通用规则说明');
+    const badPdkText = flat(badPdk.find('.table__rule-body').text());
+    expect(badPdkText).not.toContain('封顶 99 倍');
+    expect(badPdkText).not.toContain('封顶 88 倍');
+
+    // 非法 variant → xzdd
+    const badVariant = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd_bad' as never,
+        maxPlayers: 4,
+      }),
+    });
+    expect(badVariant.find('.game__rule-title').text()).toContain('四川麻将·血战到底');
+
+    // room 非 RoomInfo 形状：[] / {data:[]} / {code:123} 被忽略 → 回落 modeKey 静态
+    for (const badRoom of [[], { data: [] }, { code: 123 }] as unknown[]) {
+      const w = mountDialog({
+        modeKey: 'doudizhu',
+        prefix: 'game',
+        room: badRoom as never,
+      });
+      expect(w.find('.game__rule-scope').text()).toBe('通用规则说明');
+    }
+
+    // {} view 按旧 ddz 上下文（无快照回落静态），且不读 room
+    const emptyView = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'table',
+      view: {} as never,
+      room: roomFixture({ ...custom }),
+    });
+    expect(emptyView.find('.table__rule-scope').text()).toBe('通用规则说明');
+    expect(flat(emptyView.find('.table__rule-body').text())).not.toContain('炸弹不翻倍');
+
+    // 无 modeKey 且无有效来源 → 不渲染
+    const none = mountDialog({ prefix: 'lobby' });
+    expect(none.find('.rule-dialog').exists()).toBe(false);
+  });
+
+  it('错 preset / 非 sx 缺 preset 的麻将快照不标为本房规则', () => {
+    storeWithGames({
+      mahjongRulesByVariant: {
+        xzdd: mahjongRulesClientView({ ...DEFAULT_CHENGDU_RULES, fanCap: 7 }),
+      },
+    });
+    const wrongPreset = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: { ...DEFAULT_CHENGDU_HZ_RULES } as never,
+      }),
+    });
+    expect(wrongPreset.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(flat(wrongPreset.find('.game__rule-body').text())).toContain('封顶 7 番');
+
+    const missingPreset = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: { ...DEFAULT_CHENGDU_RULES, preset: undefined } as never,
+      }),
+    });
+    expect(missingPreset.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+  });
+
+  it('room.gameType/variant 缺省：旧房按斗地主/ xzdd 解析且不崩溃', () => {
+    const noGameType = mountDialog({
+      modeKey: 'doudizhu',
+      prefix: 'game',
+      room: roomFixture({ ...customDdz(), gameType: undefined }),
+    });
+    expect(noGameType.find('.game__rule-title').text()).toContain('斗地主 玩法介绍');
+    expect(noGameType.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+
+    storeWithGames();
+    const noVariant = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: undefined,
+        maxPlayers: 4,
+        mahjongRules: { ...DEFAULT_CHENGDU_RULES, fanCap: 4 },
+      }),
+    });
+    expect(noVariant.find('.game__rule-title').text()).toContain('四川麻将·血战到底');
+    expect(noVariant.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
   });
 });
