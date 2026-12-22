@@ -53,10 +53,11 @@ describe('RoomStartService 好友房规则快照优先（pdk / mahjong / ddz）'
     );
   });
 
-  function gameStartPayload(): { rules?: unknown; variant?: string } {
+  function gameStartPayload(): { rules?: unknown; variant?: string; ddzHandRules?: unknown } {
     return calls.find((c) => c.pattern === RPC_PATTERNS.gameStart)!.data as {
       rules?: unknown;
       variant?: string;
+      ddzHandRules?: unknown;
     };
   }
 
@@ -160,5 +161,66 @@ describe('RoomStartService 好友房规则快照优先（pdk / mahjong / ddz）'
       springMultiplierEnabled: false,
       multiplierCap: 8,
     });
+  });
+
+  it('斗地主 3 人：ddzHandRules 快照独立随 game.start 传递（不污染 rules）', async () => {
+    await rooms.create({
+      mode: 'practice',
+      roomCode: 'DDZH3S',
+      gameType: 'doudizhu',
+      ddzRules: { bombMultiplierEnabled: false },
+      ddzHandRules: { trioWithSingleEnabled: false, straightMinLength: 4 },
+    });
+    for (const id of ['u1', 'u2', 'u3']) await rooms.join('DDZH3S', id, 'doudizhu');
+    const ok = await service.startRoom('DDZH3S', { strict: true });
+    expect(ok).toBe(true);
+    const payload = gameStartPayload();
+    expect(payload.ddzHandRules).toEqual({
+      trioWithSingleEnabled: false,
+      trioWithPairEnabled: true,
+      airplaneWithWingsEnabled: true,
+      fourWithTwoEnabled: true,
+      fourWithTwoPairKickerAllowed: true,
+      fourWithTwoPairsEnabled: true,
+      straightMinLength: 4,
+      pairStraightMinLength: 3,
+    });
+    expect(payload.rules).toEqual({
+      bombMultiplierEnabled: false,
+      springMultiplierEnabled: true,
+      multiplierCap: null,
+    });
+
+    // 仅 ddzHandRules：rules 省略（不把牌型字段塞进 rules）
+    await rooms.create({
+      mode: 'practice',
+      roomCode: 'DDZH3T',
+      gameType: 'doudizhu',
+      ddzHandRules: { straightMinLength: 4 },
+    });
+    for (const id of ['u1', 'u2', 'u3']) await rooms.join('DDZH3T', id, 'doudizhu');
+    calls.length = 0;
+    expect(await service.startRoom('DDZH3T', { strict: true })).toBe(true);
+    expect(gameStartPayload().rules).toBeUndefined();
+    expect(gameStartPayload().ddzHandRules).toMatchObject({ straightMinLength: 4 });
+  });
+
+  it('二人斗地主：ddzHandRules 快照独立随 game.start 传递', async () => {
+    configCache.doudizhuTwoPlayerEnabled.mockReturnValue(true);
+    configCache.supportsRoomPlayerCount.mockImplementation(
+      (gameType: string, playerCount: number) =>
+        gameType === 'doudizhu' && (playerCount === 2 || playerCount === 3),
+    );
+    await rooms.create({
+      mode: 'practice',
+      roomCode: 'DDZH2S',
+      gameType: 'doudizhu',
+      playerCount: 2,
+      ddzHandRules: { pairStraightMinLength: 2 },
+    });
+    for (const id of ['u1', 'u2']) await rooms.join('DDZH2S', id, 'doudizhu', undefined, 2);
+    expect(await service.startRoom('DDZH2S', { strict: true })).toBe(true);
+    expect(gameStartPayload().ddzHandRules).toMatchObject({ pairStraightMinLength: 2 });
+    expect(gameStartPayload().rules).toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import {
   DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
@@ -16,11 +17,14 @@ import {
   mahjongPresetMatchesVariant,
   mahjongVariantUnavailableMessage,
   mergeDdzRoomRules,
+  mergeDdzHandRoomRules,
   mergeMahjongRoomRules,
   mergePdkRoomRules,
   optionMahjongProfile,
   parseDdzRoomOverrides,
   parseDdzRules,
+  parseDdzHandRoomOverrides,
+  parseDdzHandRules,
   parseMahjongRoomOverrides,
   parseMahjongRoomRulesSnapshot,
   parseMahjongRulesSnapshot,
@@ -30,6 +34,8 @@ import {
   mergeSxRules,
   toSxRulesInput,
   type DdzRulesConfig,
+  type DdzHandRulesConfig,
+  type DdzHandRoomRulesOverrides,
   type GameType,
   type MahjongRulesConfig,
   type MahjongRoomRulesOverrides,
@@ -78,6 +84,8 @@ export interface RoomMeta {
   mahjongRules?: MahjongRulesConfig;
   /** 斗地主/二人斗地主规则快照（好友房带覆盖时）。 */
   ddzRules?: DdzRulesConfig;
+  /** 斗地主/二人斗地主牌型规则快照（好友房带覆盖时）。 */
+  ddzHandRules?: DdzHandRulesConfig;
   baseScore: number;
   /** 容量 = 该玩法/人数的座位数（旧房间 3；跑得快 2/3/4 —— spec D6）。 */
   maxPlayers: number;
@@ -118,6 +126,8 @@ export interface RoomInfo {
   mahjongRules?: MahjongRulesConfig;
   /** 斗地主房间规则快照（好友房带计分规则时输出）。 */
   ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（好友房带牌型规则时输出）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /**
@@ -183,6 +193,9 @@ export function toRoomInfo(room: Room): RoomInfo {
   }
   if (gameType === 'doudizhu' && room.ddzRules !== undefined) {
     info.ddzRules = room.ddzRules;
+  }
+  if (gameType === 'doudizhu' && room.ddzHandRules !== undefined) {
+    info.ddzHandRules = room.ddzHandRules;
   }
   return info;
 }
@@ -307,6 +320,8 @@ export class RoomsService {
       mahjongRules?: unknown;
       /** 斗地主建房自定义规则覆盖（仅 practice + doudizhu 合法）。 */
       ddzRules?: unknown;
+      /** 斗地主建房牌型规则覆盖（仅 practice + doudizhu 合法）。 */
+      ddzHandRules?: unknown;
       /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（ddz 3 / pdk 3）。 */
       playerCount?: number;
     },
@@ -456,6 +471,11 @@ export class RoomsService {
         throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
       }
     }
+    if (dto.ddzHandRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'doudizhu') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
+      }
+    }
     if (dto.mahjongRules !== undefined) {
       if (dto.mode !== 'practice' || gameType !== 'mahjong') {
         throw new DomainError(ErrCode.BAD_PARAM, '仅麻将好友房支持自定义规则');
@@ -466,10 +486,12 @@ export class RoomsService {
     }
     let pdkOverrides: PdkRoomRulesOverrides | undefined;
     let ddzOverrides: DdzRoomRulesOverrides | undefined;
+    let ddzHandOverrides: DdzHandRoomRulesOverrides | undefined;
     let mahjongOverrides: MahjongRoomRulesOverrides | undefined;
     try {
       if (dto.pdkRules !== undefined) pdkOverrides = parsePdkRoomOverrides(dto.pdkRules);
       if (dto.ddzRules !== undefined) ddzOverrides = parseDdzRoomOverrides(dto.ddzRules);
+      if (dto.ddzHandRules !== undefined) ddzHandOverrides = parseDdzHandRoomOverrides(dto.ddzHandRules);
       if (dto.mahjongRules !== undefined && rulesVariant !== undefined) {
         mahjongOverrides = parseMahjongRoomOverrides(rulesVariant, dto.mahjongRules);
       }
@@ -539,6 +561,17 @@ export class RoomsService {
         );
       }
     }
+    let ddzHandRules: DdzHandRulesConfig | undefined;
+    if (ddzHandOverrides !== undefined) {
+      try {
+        ddzHandRules = mergeDdzHandRoomRules({ ...DEFAULT_DDZ_HAND_RULES }, ddzHandOverrides);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '斗地主牌型规则非法',
+        );
+      }
+    }
     let mahjongRules: MahjongRulesConfig | undefined;
     if (mahjongOverrides !== undefined && rulesVariant !== undefined) {
       let base: MahjongRulesConfig;
@@ -586,6 +619,7 @@ export class RoomsService {
       ...(pdkRules === undefined ? {} : { pdkRules }),
       ...(mahjongRules === undefined ? {} : { mahjongRules }),
       ...(ddzRules === undefined ? {} : { ddzRules }),
+      ...(ddzHandRules === undefined ? {} : { ddzHandRules }),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
       status: 'waiting',
@@ -881,6 +915,7 @@ export class RoomsService {
     'pdkRules',
     'mahjongRules',
     'ddzRules',
+    'ddzHandRules',
     'baseScore',
     'maxPlayers',
     'status',
@@ -906,6 +941,7 @@ export class RoomsService {
     'pdkRules',
     'mahjongRules',
     'ddzRules',
+    'ddzHandRules',
   ] as const;
 
   /**
@@ -954,6 +990,12 @@ export class RoomsService {
         value =
           (source.gameType ?? DEFAULT_GAME_TYPE) === 'doudizhu' && source.ddzRules !== undefined
             ? JSON.stringify(source.ddzRules)
+            : '';
+      } else if (field === 'ddzHandRules') {
+        value =
+          (source.gameType ?? DEFAULT_GAME_TYPE) === 'doudizhu' &&
+          source.ddzHandRules !== undefined
+            ? JSON.stringify(source.ddzHandRules)
             : '';
       } else {
         value = String(source[field]);
@@ -1087,6 +1129,23 @@ export class RoomsService {
         return null;
       }
     }
+    let ddzHandRules: DdzHandRulesConfig | undefined;
+    if (flat.ddzHandRules !== undefined && flat.ddzHandRules !== '') {
+      if (gameType !== 'doudizhu') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: ddzHandRules present for non-ddz room (gameType=${JSON.stringify(flat.gameType)})`,
+        );
+        return null;
+      }
+      try {
+        ddzHandRules = parseDdzHandRules(JSON.parse(flat.ddzHandRules));
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid ddzHandRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
     let mahjongRules: MahjongRulesConfig | undefined;
     if (flat.mahjongRules !== undefined && flat.mahjongRules !== '') {
       if (
@@ -1120,6 +1179,7 @@ export class RoomsService {
       ...(pdkRules !== undefined ? { pdkRules } : {}),
       ...(mahjongRules !== undefined ? { mahjongRules } : {}),
       ...(ddzRules !== undefined ? { ddzRules } : {}),
+      ...(ddzHandRules !== undefined ? { ddzHandRules } : {}),
       baseScore: Number(flat.baseScore),
       maxPlayers: Number(flat.maxPlayers),
       status: flat.status as RoomStatus,

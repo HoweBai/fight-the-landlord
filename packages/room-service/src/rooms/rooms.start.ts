@@ -6,6 +6,7 @@ import {
   mahjongPresetMatchesVariant,
   parseMahjongRoomRulesSnapshot,
   type BotInstance,
+  type DdzHandRulesConfig,
   type DdzRulesConfig,
   type Seat,
 } from '@fight-the-landlord/protocol';
@@ -497,6 +498,7 @@ export class RoomStartService {
       // 2026-12-21：option profile 随公告下发（仅 option profile 房间有值）。
       room.profileId,
       rules,
+      room.ddzHandRules,
       { seed: options.seed, testDeck: options.testDeck, testTiles: options.testTiles },
     );
 
@@ -1124,6 +1126,8 @@ export class RoomStartService {
     profileId: string | undefined,
     /** 本局规则快照（跑得快 / 麻将 / 斗地主；局中改配置不影响进行中的牌局）。 */
     rules: PdkRulesConfig | MahjongRulesConfig | DdzRulesConfig | undefined,
+    /** 斗地主牌型规则快照（独立于计分 `rules`；无快照/非斗地主时 undefined）。 */
+    ddzHandRules: DdzHandRulesConfig | undefined,
     /** 内部测试钩子（Task 4.4）：仅 conformance 传入；生产 undefined。 */
     testHooks: { seed?: number; testDeck?: Card[]; testTiles?: Tile[] },
   ): Promise<boolean> {
@@ -1148,6 +1152,7 @@ export class RoomStartService {
         // 血流 T17（spec §4.5.3）：变体是**独立参数**（不进 rules 快照）；非麻将恒 undefined。
         ...(variant === undefined ? {} : { variant }),
         ...(rules === undefined ? {} : { rules }),
+        ...(ddzHandRules === undefined ? {} : { ddzHandRules }),
         ...(testHooks.seed === undefined ? {} : { seed: testHooks.seed }),
         ...(testHooks.testDeck === undefined ? {} : { testDeck: testHooks.testDeck }),
         ...(testHooks.testTiles === undefined ? {} : { testTiles: testHooks.testTiles }),

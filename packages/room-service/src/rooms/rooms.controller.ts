@@ -158,6 +158,7 @@ export class RoomsController {
         ...(dto.pdkRules !== undefined ? { pdkRules: dto.pdkRules } : {}),
         ...(dto.mahjongRules !== undefined ? { mahjongRules: dto.mahjongRules } : {}),
         ...(dto.ddzRules !== undefined ? { ddzRules: dto.ddzRules } : {}),
+        ...(dto.ddzHandRules !== undefined ? { ddzHandRules: dto.ddzHandRules } : {}),
       };
       const room = await this.roomsService.create(input, { timeoutMs: MANUAL_ROOM_TIMEOUT_MS });
       await this.roomsService.setFillDeadline(room.code, manualFillDeadlineAt(Date.now(), Math.random));

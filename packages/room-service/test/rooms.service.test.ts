@@ -44,7 +44,7 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
     expect(await redis.ttl('room:NEW001')).toBe(ROOM_TTL_SECONDS);
   });
 
-  it('N9：room:{code} 的字段**恰好** 13 个（§10.1 + 多玩法 gameType + 血流 variant + 山西 sxRules + 三玩法规则快照），且每个值都是字符串', async () => {
+  it('N9：room:{code} 的字段**恰好** 14 个（§10.1 + 多玩法 gameType + 血流 variant + 山西 sxRules + 四规则快照），且每个值都是字符串', async () => {
     const created = await service.create({ mode: 'random' });
     const key = `room:${created.code}`;
     const hash = redis.hashes.get(key)!;
@@ -64,13 +64,14 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
         'pdkRules',
         'mahjongRules',
         'ddzRules',
+        'ddzHandRules',
       ].sort(),
     );
     for (const [field, value] of Object.entries(hash)) {
       expect(typeof value, `${field} 必须是字符串`).toBe('string');
     }
     // 判别力：多一个字段（例如把 players 塞回来）必须让上面那条红
-    expect(Object.keys({ ...hash, players: '[]' }).length).toBe(14);
+    expect(Object.keys({ ...hash, players: '[]' }).length).toBe(15);
   });
 
   it('N9/E6：读回时类型必须还原（Number 字段不得变字符串）', async () => {
@@ -297,7 +298,7 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
       await expect(service.cancelIfStillWaiting('NOPE01')).resolves.toBe(false);
     });
 
-    it('不变量：CAS 之后 `room:{code}` 仍是**恰好十三个**字段（不得引入新字段）', async () => {
+    it('不变量：CAS 之后 `room:{code}` 仍是**恰好十四个**字段（不得引入新字段）', async () => {
       await service.create({ mode: 'practice', roomCode: 'CAS005' });
 
       await service.cancelIfStillWaiting('CAS005');
@@ -317,6 +318,7 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
           'pdkRules',
           'mahjongRules',
           'ddzRules',
+          'ddzHandRules',
         ].sort(),
       );
     });
