@@ -37,6 +37,8 @@ Task 0（开工前，单独提交）：设计 spec 与实现计划（含设计/�
 
 ## Task 1：纯展示 helper `rule-display.ts`
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Create: `apps/client/src/game/rule-display.ts`
