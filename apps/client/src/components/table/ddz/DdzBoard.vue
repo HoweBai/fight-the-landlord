@@ -452,7 +452,7 @@ function onTrustee(on: boolean): void {
         `.notice__text`（Task 10；`scripts/browser-e2e.mjs` 的同步在 Task 11）。
         ⚠️ `.table__bar` 必须仍含**阶段状态文字**（`table-ended-ui:103-105` 读的是它的文本）⇒ R730。
         ⚠️ `.table__more`（更多）是**活按钮** —— 它真的有反应（打开弹层），不是占位那一类。
-        ⚠️ 弹层内两个 `table__art-btn` 与它们的 `.table__art-btn` 样式都在 `MoreMenu.vue`
+        ⚠️ 弹层内 `table__art-btn`（背包/规则/设置）与它们的样式都在 `MoreMenu.vue`
         （`scoped` 样式不跨组件）；顶栏的托管按钮样式在**本文件**（`.table__trustee--on`）。
       -->
       <view class="table__bar">

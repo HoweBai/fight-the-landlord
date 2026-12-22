@@ -315,6 +315,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 4：牌桌「更多 → 规则」入口与 `GameRuleDialog` 叠层接线
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Modify: `apps/client/src/components/MoreMenu.vue`

@@ -21,6 +21,7 @@ import { ErrCode, isMahjongSettlementResult, isPdkSettlementResult, type Card, t
 import ConnectionOverlay from "../../components/ConnectionOverlay.vue";
 import NoticeStack from "../../components/NoticeStack.vue";
 import MoreMenu from "../../components/MoreMenu.vue";
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import Settlement from "../../components/Settlement.vue";
 import PdkSettlement from "../../components/PdkSettlement.vue";
 import MahjongSettlement from "../../components/MahjongSettlement.vue";
@@ -82,6 +83,12 @@ const { items: noticeItems } = notices;
 const busy = ref(false);
 /** 二级弹层（D16）开合；开在壳、由 board 的「更多」emit 触发。 */
 const moreOpen = ref(false);
+/** 牌桌规则弹层（2026-12-23）：由「更多 → 规则」打开，按 view（或等待期 roomSnapshot）展示。 */
+const ruleOpen = ref(false);
+function openRules(): void {
+  moreOpen.value = false;
+  ruleOpen.value = true;
+}
 
 /**
  * 记牌器权益门（统一判定表，spec §2.7）：壳计算，board 只消费结果。
@@ -298,7 +305,15 @@ watch(settlementRevealed, (revealed) => {
     return;
   }
   moreOpen.value = false;
+  ruleOpen.value = false;
 });
+/** 换房（view.roomCode 变化）时关闭规则弹层，避免展示上一房内容。 */
+watch(
+  () => store.roomCode,
+  () => {
+    ruleOpen.value = false;
+  },
+);
 /** 2 人斗地主：结算面板「查看牌桌」按钮开关（按 settlement.playerCount 判定，3 人/跑得快/麻将不显示）。 */
 const isTwoPlayerDdz = computed(() => ddzSettlement.value?.playerCount === 2);
 /** settlement 变化（含直接替换）时复位查看牌桌状态。 */
@@ -547,6 +562,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -608,6 +624,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -662,6 +679,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -678,6 +696,14 @@ onMounted(() => {
     </MahjongBoard>
 
     <template #overlay>
+      <GameRuleDialog
+        v-if="ruleOpen"
+        :mode-key="store.activeModeKey"
+        prefix="table"
+        :view="store.view ?? undefined"
+        :room="store.view === null ? (store.roomSnapshot ?? undefined) : undefined"
+        @close="ruleOpen = false"
+      />
       <NoticeStack :items="noticeItems" surface="table" @dismiss="notices.dismiss" />
     </template>
   </LandscapeStage>

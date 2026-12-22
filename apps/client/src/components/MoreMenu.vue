@@ -9,6 +9,7 @@
  *    在「更多」左边）—— 不再属于本弹层（一键可达，不藏在二级弹层里）；
  *  - **背包**：仍是 `disabled` 占位（功能需要协议或另立片）。
  *    本仓明文忌讳「造一排点了没反应的活按钮」（`table.vue` 的既有注释逐字）；
+ *  - **规则**（2026-12-23）：已翻活 —— emit `rules`，由宿主打开 `GameRuleDialog`（按本局/等待快照展示）；
  *  - **设置**：已翻活 —— 点开本组件内部的设置区（音乐 / 音效 / 震动开关 + 音量）。
  *
  * ⚠️ **本组件是哑的**：不读 store、不发请求、不知道牌局状态 —— 开合由**宿主**控制，
@@ -55,6 +56,7 @@ const props = withDefaults(
  */
 const emit = defineEmits<{
   (e: "close"): void;
+  (e: "rules"): void;
   (e: "music", on: boolean): void;
   (e: "sfx", on: boolean): void;
   (e: "haptics", on: boolean): void;
@@ -113,10 +115,17 @@ function stepVolume(delta: number): void {
         />
       </view>
 
-      <!-- 入口：设置已翻活；只剩「背包」是 disabled 占位（功能另立片）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
+      <!-- 入口：规则/设置已翻活；只剩「背包」是 disabled 占位（功能另立片）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
       <view class="table__more-grid">
         <button type="button" class="btn btn--small table__art-btn" disabled>
           背包
+        </button>
+        <button
+          type="button"
+          class="btn btn--small table__art-btn table__art-btn--live table__art-btn--rules"
+          @click="emit('rules')"
+        >
+          规则
         </button>
         <button
           type="button"
@@ -262,10 +271,10 @@ function stepVolume(delta: number): void {
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
 }
-/** 入口 2×2 网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
+/** 入口 3 列网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
 .table__more-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: $ftl-space-5;
 }
 /**

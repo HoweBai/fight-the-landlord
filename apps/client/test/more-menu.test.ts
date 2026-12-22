@@ -13,7 +13,8 @@
  *     结算遮罩（`z-index: 1`）之上**、盖住「再来一局 / 返回大厅」⇒ 结算揭示后弹层必须
  *     **不在 DOM**（宿主 `v-if="moreOpen && !settlementRevealed"`；测试环境延迟为 0）。
  *
- * ⚠️ **红线**：两个入口里，**只剩「背包」是 `disabled` 占位**；**「设置」已翻活**（A 档第①片）—— 点开
+ * ⚠️ **红线**：三个入口里，**只剩「背包」是 `disabled` 占位**；**「规则」与「设置」已翻活**（规则入口
+ * 2026-12-23 起；设置 A 档第①片）—— 设置点开
  * 面板内的音频/震动设置区。记牌器入口已移到顶栏左侧（记牌器片，`.table__counter`）；「托管」按钮
  * （挂机治理 C27）**已移到顶栏右侧、更多左边**（`.table__trustee`），不再属于本弹层。
  * 本仓明文忌讳「造一排点了没反应的活按钮」—— 占位功能落地时**只翻 `disabled` 这一个属性**。
@@ -25,7 +26,18 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import type { SettlementResult } from '@fight-the-landlord/protocol';
+import type {
+  DdzHandRulesConfig,
+  DdzRulesConfig,
+  PdkPlayerView,
+  PdkRulesConfig,
+  SettlementResult,
+} from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_PDK_RULES,
+} from '@fight-the-landlord/protocol';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { useGameStore } from '../src/stores/game';
 import TablePage from '../src/pages/table/table.vue';
@@ -80,8 +92,8 @@ const SETTLEMENT_FIXTURE: SettlementResult = {
   farmerScoreChange: -388.5,
 };
 
-/** 两个入口按钮的**逐字**文案与顺序（R728 的排位；翻活只改 `disabled`/状态，不改文案与顺序）。 */
-const ART_LABELS = ['背包', '设置'];
+/** 三个入口按钮的**逐字**文案与顺序（R728 的排位；翻活只改 `disabled`/状态，不改文案与顺序）。 */
+const ART_LABELS = ['背包', '规则', '设置'];
 
 /** 直接挂载组件（不需要 pinia / 牌桌 —— 哑就是这个意思）。 */
 function mountMenu(props: Record<string, unknown> = {}) {
@@ -124,7 +136,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(wrapper.find('.table__phase-overlay .table__phase').exists()).toBe(true);
   });
 
-  it('点「更多」⇒ 弹层打开，两个入口出现：设置已翻活，背包仍 disabled 占位', async () => {
+  it('点「更多」⇒ 弹层打开，三个入口出现：规则/设置已翻活，背包仍 disabled 占位', async () => {
     const { wrapper } = mountTable();
     await wrapper.find('.table__more').trigger('click');
 
@@ -132,7 +144,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(wrapper.find('.table__more-panel').exists()).toBe(true);
 
     const btns = wrapper.findAll('.table__art-btn');
-    expect(btns).toHaveLength(2);
+    expect(btns).toHaveLength(3);
     expect(btns.map((b) => b.text())).toEqual(ART_LABELS);
     // 背包仍 **disabled 占位**；托管已移到顶栏右侧（`.table__trustee`），不在本弹层。
     expect(btns.find((x) => x.text() === '背包')!.attributes('disabled'), '背包仍是占位').toBeDefined();
@@ -140,7 +152,9 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
       btns.some((x) => x.text() === '托管'),
       '托管按钮不得再出现在「更多」弹层里',
     ).toBe(false);
-    // 「设置」已翻活（A 档第①片），且设置区初始收着
+    // 「规则」「设置」已翻活；设置区初始收着
+    const rulesBtn = btns.find((x) => x.text() === '规则')!;
+    expect(rulesBtn.attributes('disabled')).toBeUndefined();
     const settingsBtn = btns.find((x) => x.text() === '设置')!;
     expect(settingsBtn.attributes('disabled')).toBeUndefined();
     expect(wrapper.find('.table__more-settings').exists()).toBe(false);
@@ -165,7 +179,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
   it('点关闭 ⇒ 弹层收起、入口按钮重新不在 DOM', async () => {
     const { wrapper } = mountTable();
     await wrapper.find('.table__more').trigger('click');
-    expect(wrapper.findAll('.table__art-btn')).toHaveLength(2); // 先证明「开着」这一半能观测到（R115）
+    expect(wrapper.findAll('.table__art-btn')).toHaveLength(3); // 先证明「开着」这一半能观测到（R115）
 
     await wrapper.find('.table__more-close').trigger('click');
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
@@ -181,7 +195,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     // 下 `.self` 的 target/currentTarget 恒为两个 facade ⇒ 守卫恒真、handler 恒被吞；
     // 根因与真浏览器取证见 2026-09-29 修复轮②报告/账本）。
     await wrapper.find('.table__more-panel').trigger('click');
-    expect(wrapper.findAll('.table__art-btn'), '点面板内部不得关闭（面板根的 `@click.stop`）').toHaveLength(2);
+    expect(wrapper.findAll('.table__art-btn'), '点面板内部不得关闭（面板根的 `@click.stop`）').toHaveLength(3);
 
     await wrapper.find('.table__more-mask').trigger('click');
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
@@ -235,7 +249,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     await wrapper.find('.table__more').trigger('click');
     // 前提一：弹层真的开着（入口按钮在 DOM 里）
     expect(wrapper.find('.table__more-mask').exists(), '前提：弹层真的开着').toBe(true);
-    expect(wrapper.findAll('.table__art-btn')).toHaveLength(2);
+    expect(wrapper.findAll('.table__art-btn')).toHaveLength(3);
 
     socket.push(serverMessage('game.settlement', SETTLEMENT_FIXTURE, 3));
     await wrapper.vm.$nextTick();
@@ -248,6 +262,189 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     // 红线：弹层让位 —— 整棵子树不在 DOM（不是 CSS 藏着）
     expect(wrapper.find('.table__more-mask').exists(), '结算揭示 ⇒ 弹层让位（z-index 10 会盖住它）').toBe(false);
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
+  });
+
+  it('MoreMenu「规则」按钮：哑组件 emit rules；网格 3 列源码断言', async () => {
+    const w = mountMenu();
+    const rulesBtn = w.find('.table__art-btn--rules');
+    expect(rulesBtn.exists()).toBe(true);
+    expect(rulesBtn.text()).toBe('规则');
+    expect(rulesBtn.attributes('disabled')).toBeUndefined();
+    await rulesBtn.trigger('click');
+    expect(w.emitted('rules')).toHaveLength(1);
+
+    const file = collectSourceFiles().find((f) => f.path === 'src/components/MoreMenu.vue');
+    expect(file).toBeDefined();
+    const code = stripComments(file!.content);
+    const gridBlock = /\.table__more-grid\s*\{([^}]*)\}/.exec(code)?.[1] ?? '';
+    expect(gridBlock).toMatch(/grid-template-columns:\s*repeat\(3,\s*1fr\)/);
+  });
+
+  it('牌桌更多→规则：按 view 快照展示、关闭更多、结算揭示关闭；源码层叠断言', async () => {
+    const { wrapper, socket } = mountTable();
+    const rules: DdzRulesConfig = {
+      ...DEFAULT_DDZ_RULES,
+      bombMultiplierEnabled: false,
+      multiplierCap: 8,
+    };
+    const hand: DdzHandRulesConfig = {
+      ...DEFAULT_DDZ_HAND_RULES,
+      trioWithSingleEnabled: false,
+    };
+    socket.push(
+      serverMessage(
+        'game.state_update',
+        playerViewFixture({
+          roomCode: 'MOCK01',
+          state: 'playing',
+          version: 2,
+          landlordSeat: 2,
+          bottomCards: makeCards(3, 4, 5),
+          ddzRules: rules,
+          ddzHandRules: hand,
+        }),
+        2,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('.table__more').trigger('click');
+    const ruleBtn = wrapper.findAll('.table__art-btn').find((b) => b.text() === '规则')!;
+    await ruleBtn.trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.table__more-mask').exists(), '打开规则后更多弹层关闭').toBe(false);
+    expect(wrapper.find('.table__rule-dialog').exists()).toBe(true);
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const body = wrapper.find('.table__rule-body').text().replace(/\s+/g, ' ');
+    expect(body).toContain('炸弹不翻倍');
+    expect(body).toContain('封顶 8 倍');
+    expect(body).toContain('三带一：关闭');
+    expect(body).not.toContain('禁用三带一');
+
+    // 源码级：规则弹层在 overlay 槽可点击且仅 table 前缀 z-index 16（lobby/game 保持 10）
+    const dialogFile = collectSourceFiles().find(
+      (f) => f.path === 'src/components/GameRuleDialog.vue',
+    );
+    expect(dialogFile).toBeDefined();
+    const dialogCode = stripComments(dialogFile!.content);
+    const tableRuleBlock = /\.table__rule-dialog\s*\{([^}]*)\}/.exec(dialogCode)?.[1] ?? '';
+    expect(tableRuleBlock).toMatch(/z-index:\s*16/);
+    const baseRuleBlock = /\.rule-dialog\s*\{([^}]*)\}/.exec(dialogCode)?.[1] ?? '';
+    expect(baseRuleBlock).toMatch(/pointer-events:\s*auto/);
+    expect(baseRuleBlock).not.toMatch(/z-index:\s*16/);
+
+    // 同槽 NoticeStack 常驻（层叠由 z-index 保证）
+    expect(wrapper.find('.stage__overlay .notice-stack').exists()).toBe(true);
+
+    socket.push(serverMessage('game.settlement', SETTLEMENT_FIXTURE, 3));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__rule-dialog').exists(), '结算揭示关闭规则弹层').toBe(false);
+  });
+
+  it('等待发牌：规则弹层用 roomSnapshot；view 到达同房切 view，换房关闭', async () => {
+    const socket = new FakeSocket();
+    startGameSession(() => socket);
+    const store = useGameStore();
+    store.setRoom('WAIT01', 0);
+    store.setRoomSnapshot({
+      code: 'WAIT01',
+      mode: 'practice',
+      status: 'waiting',
+      playerCount: 1,
+      maxPlayers: 3,
+      baseScore: 15,
+      gameType: 'doudizhu',
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 },
+    });
+    const wrapper = mount(TablePage, { global: { plugins: [pinia] } });
+    mounted.push(wrapper);
+
+    await wrapper.find('.table__more').trigger('click');
+    await wrapper.findAll('.table__art-btn').find((b) => b.text() === '规则')!.trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(wrapper.find('.table__rule-body').text()).toContain('封顶 16 倍');
+
+    // 同一房间 view 到达 → 弹层仍开着并切到 view 快照（不同区分值）
+    socket.push(
+      serverMessage(
+        'game.deal',
+        playerViewFixture({
+          roomCode: 'WAIT01',
+          version: 1,
+          state: 'playing',
+          landlordSeat: 0,
+          bottomCards: makeCards(3, 4, 5),
+          ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 8 },
+        }),
+        1,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const viewText = wrapper.find('.table__rule-body').text();
+    expect(viewText).toContain('封顶 8 倍');
+    expect(viewText).not.toContain('封顶 16 倍');
+
+    // 换房（view.roomCode 变化）→ 规则弹层关闭
+    socket.push(
+      serverMessage(
+        'game.state_update',
+        playerViewFixture({
+          roomCode: 'OTHER1',
+          version: 2,
+          state: 'playing',
+          landlordSeat: 0,
+          bottomCards: makeCards(3, 4, 5),
+        }),
+        2,
+      ),
+    );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__rule-dialog').exists(), '换房关闭规则弹层').toBe(false);
+  });
+
+  it('跑得快分支接线：更多→规则打开并按 pdk view 展示；table.vue 三处 @rules 接线', async () => {
+    const socket = new FakeSocket();
+    startGameSession(() => socket);
+    const store = useGameStore();
+    const pdkRules: PdkRulesConfig = { ...DEFAULT_PDK_RULES, multiplierCap: 77 };
+    const view: PdkPlayerView = {
+      roomCode: 'PDK01',
+      gameType: 'paodekuai',
+      playerCount: 3,
+      version: 1,
+      state: 'playing',
+      baseScore: 15,
+      seat: 0,
+      hand: makeCards(3, 4, 5),
+      cardCounts: [3, 16, 16],
+      trustees: [false, false, false],
+      currentPlayer: 0,
+      recentActions: [],
+      turnDeadlineAt: 1_700_000_030_000,
+      canPass: false,
+      bombCount: 0,
+      pdkRules,
+    };
+    store.setRoom('PDK01', 0);
+    expect(store.applySnapshot(view)).toBe('applied');
+    const wrapper = mount(TablePage, { global: { plugins: [pinia] } });
+    mounted.push(wrapper);
+
+    await wrapper.find('.pdk__more').trigger('click');
+    await wrapper.findAll('.table__art-btn').find((b) => b.text() === '规则')!.trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.table__rule-dialog').exists()).toBe(true);
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const body = wrapper.find('.table__rule-body').text().replace(/\s+/g, ' ');
+    expect(body).toContain('倍数构成：炸弹翻倍；关牌翻倍；春天翻倍；封顶 77 倍');
+
+    const tableFile = collectSourceFiles().find((f) => f.path === 'src/pages/table/table.vue');
+    expect(tableFile).toBeDefined();
+    const tableCode = stripComments(tableFile!.content);
+    expect(tableCode.match(/@rules="openRules"/g), '三个 board 分支均接线').toHaveLength(3);
   });
 });
 
