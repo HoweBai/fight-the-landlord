@@ -111,7 +111,7 @@
 
 - 推 `dev`（零 CI）；需要发版时合 `master`（权威轮），打 `v*` tag 出包。
 - 测试服部署：`bash scripts/deploy/deploy-dev.sh`
-  （tag → **GitHub Actions 构建** → deploy → 钉 IP 复核；本机不需要 Docker，需 `gh` 已登录）。
+  （tag → **GitHub Actions 构建** → deploy → 钉 IP 复核 → **自动清理旧 dev 镜像**：保留当前 tag + 部署前运行 tag（同 tag 重跑额外保留最新旧 tag），删除其余旧 `dev-*` 镜像；清理失败/跳过以退出码 2 提示，不影响已上线版本。本机不需要 Docker，需 `gh` 已登录）。生产 `deploy.sh`/`release.yml` 仍只允许 `docker image prune -f`（红线，R1307/R1314）。
 - 快速预览（只有静态面改动时）：`bash scripts/deploy/preview.sh`
   （admin/agent 秒级直投；H5 本地构建后直投；检测到需重建镜像的改动会拒绝并提示走正式部署）。
 - 合并远端新提交后必须**重新跑验证**再推送。

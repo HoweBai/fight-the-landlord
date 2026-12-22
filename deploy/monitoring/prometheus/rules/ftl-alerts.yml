@@ -53,7 +53,7 @@ groups:
           severity: warning
         annotations:
           summary: 根分区可用空间 < 20%
-          runbook: 先 `docker system df`（镜像与 build cache 是主要增长源）；再查 `/home/ubuntu/ftl-backups` 与 prometheus-data 卷
+          runbook: 先 `docker system df`（镜像与 build cache 是主要增长源）；测试服 `deploy-dev.sh` 成功部署后自动保留当前 + 上一个运行 tag、清理旧 dev 镜像（失败/跳过退出码 2）；生产只许 `docker image prune -f`（禁止 `-af`）；盘满致部署失败时先人工保留当前+上一个运行 tag 清更旧 dev tag；再查 `/home/ubuntu/ftl-backups` 与 prometheus-data 卷
       - alert: HostDiskSpaceCritical
         expr: '(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}) < 0.1'
         for: 10m
@@ -61,7 +61,7 @@ groups:
           severity: critical
         annotations:
           summary: 根分区可用空间 < 10%（写满 = MySQL 挂）
-          runbook: 同 HostDiskSpaceLow，先删旧镜像/构建缓存；备份保留期见「数据没了怎么办」
+          runbook: 同 HostDiskSpaceLow；先清旧镜像（测试服保留当前+上一运行 tag 运行 cleanup-dev-images.sh；生产只许 `docker image prune -f`，禁止 `-af`）/构建缓存；备份保留期见「数据没了怎么办」
       - alert: HostMemoryAvailableLow
         expr: node_memory_MemAvailable_bytes < 800 * 1024 * 1024
         for: 10m

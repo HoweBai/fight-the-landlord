@@ -91,6 +91,7 @@ const PREFIX_FILES = [
   'scripts/deploy/conformance-stack.sh',
   'scripts/deploy/deploy.sh',
   'scripts/deploy/deploy-dev.sh',
+  'scripts/deploy/cleanup-dev-images.sh',
   'scripts/deploy/rollback.sh',
   'scripts/ops/backup.sh',
   'scripts/ops/restore.sh',

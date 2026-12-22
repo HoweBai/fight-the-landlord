@@ -2036,7 +2036,7 @@ pnpm lint                                        # tsc --noEmit
 
 `ci.yml` 另有第三个 job **`security-scan`**（M0.1，每次 push 与 PR 跑）：三路全阻断——依赖漏洞（`scripts/security/check-audit.mjs`，`pnpm audit --prod` 的 critical/high 必须清零，机器可读豁免 = `scripts/security/audit-exceptions.json`，2026-10-27 起为**空集**）· 密钥泄露（gitleaks v8.30.1 钉版全历史）· 配置误配（trivy v0.75.0 钉版 config）。它与 `render-gate` 同理由**不进六阶段**（六阶段真源在 `scripts/ci.sh`）。判据 = `slice-07.4-pipeline` 的 C1–C25。
 
-**成本控制**（R1314，与具体额度数字无关）：① 构建走 buildx + GHA 缓存 ② 触发分级（**三个工作流表**）③ **额度吃紧时的降级路径**：把 `conformance.yml` 的 `on.push.branches` 删掉 ⇒ 真栈 conformance 只在 tag 上跑（`render-gate` 不受影响，仍在每次 push 跑）；⚠️ **但已不是「一行改动」**（2026-09-25 订正）：`slice-07.4-pipeline` 把触发集合钉成恰好 {push, workflow_call, workflow_dispatch} ⇒ 删 `on.push` 会让它红 —— **得分两处一起改** ④ CI runner 侧允许 `docker image prune -af`，**服务器侧只许 `-f`** ⑤ tag 路径的构建次数 = **2**（`images` + `conformance` 复用拉取）。
+**成本控制**（R1314，与具体额度数字无关）：① 构建走 buildx + GHA 缓存 ② 触发分级（**三个工作流表**）③ **额度吃紧时的降级路径**：把 `conformance.yml` 的 `on.push.branches` 删掉 ⇒ 真栈 conformance 只在 tag 上跑（`render-gate` 不受影响，仍在每次 push 跑）；⚠️ **但已不是「一行改动」**（2026-09-25 订正）：`slice-07.4-pipeline` 把触发集合钉成恰好 {push, workflow_call, workflow_dispatch} ⇒ 删 `on.push` 会让它红 —— **得分两处一起改** ④ CI runner 侧允许 `docker image prune -af`，**生产服务器侧只许 `-f`**（测试服 `deploy-dev.sh` 的旧 dev 镜像清理见 §15.4 例外） ⑤ tag 路径的构建次数 = **2**（`images` + `conformance` 复用拉取）。
 
 ### 13.5 当前达标状况 `[已修复]`
 
@@ -2213,7 +2213,7 @@ docker compose up -d && docker compose ps                     # 开发形态 11 
 - **发布** = 打 tag（`v*`）→ `release.yml`（`images → conformance → deploy`，`needs` 串行）。
 - **回滚** = `bash scripts/deploy/rollback.sh <旧 tag>` 或 `workflow_dispatch` 填 `image_tag`。
 - 操作手册：`docs/ops/first-deploy.md`（①–⑨，每条命令带预期输出；「〇 服务器预备」是手工一次的）。
-- **服务器磁盘纪律**（🔴）：只许 `docker image prune -f`（只删悬空）。`-af` 会删掉上一个 tag 的镜像，把秒级回滚变成一次几 GB 的网络拉取（R1307/R1314）。
+- **服务器磁盘纪律**（🔴）：**生产**（`deploy.sh`/`release.yml`）只许 `docker image prune -f`（只删悬空）。`-af` 会删掉上一个 tag 的镜像，把秒级回滚变成一次几 GB 的网络拉取（R1307/R1314）。**测试服例外**：`scripts/deploy/deploy-dev.sh` 在部署成功并钉 IP 复核后调用 `scripts/deploy/cleanup-dev-images.sh`，保留当前 tag + 部署前运行 tag（同 tag 重跑额外保留最新旧 tag），删除其余旧 `dev-*` 镜像；清理失败/跳过以退出码 2 提示且不影响已上线版本；该清理只用于测试服，生产不得复用。
 - **凭据面**：镜像由同仓工作流推送 ⇒ 服务器用同一个内置 token 拉取 ⇒ **长期密钥数 = 0**；部署私钥是专用的（不复用登录私钥）。登出是三层（脚本 `trap` · 工作流 `if: always()` · 部署后 `--assert-clean` 断言），见 R1306。
 
 ---
