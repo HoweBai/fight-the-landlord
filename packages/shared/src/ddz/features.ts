@@ -1,4 +1,4 @@
-import type { DdzRobotFeatures } from '@fight-the-landlord/protocol';
+import { isDdzHandRulesConfig, type DdzRobotFeatures } from '@fight-the-landlord/protocol';
 import type { GameSession } from './types';
 
 /**
@@ -80,6 +80,9 @@ export function buildPublicFeatures(session: GameSession, seat: number): DdzRobo
   return {
     // 多玩法（Task 2.6）：联合类型判别位；斗地主恒 doudizhu。
     gameType: 'doudizhu',
+    ...(session.ddzHandRules !== undefined && isDdzHandRulesConfig(session.ddzHandRules)
+      ? { ddzHandRules: session.ddzHandRules }
+      : {}),
     position,
     // 同上：投影回 DouZero 点数（AI 契约不带花色）
     lastMove: (session.lastPlayedHand?.cards ?? []).map(c => c.r),

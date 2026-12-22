@@ -4,6 +4,7 @@ import { GameState } from './types';
 import { createSession, dealCards } from './game';
 import { HandType } from '../rule/rule';
 import type { Card } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES } from '@fight-the-landlord/protocol';
 import { Rank } from '../card/card';
 
 /**
@@ -28,11 +29,13 @@ const h = (...ranks: number[]): Card[] => ranks.map((r) => ({ r, s: 0 }));
 const { engine } = vi.hoisted(() => ({ engine: vi.fn() }));
 vi.mock('../rule/autoplay', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../rule/autoplay')>();
-  const spied = ((hand: unknown, target: unknown) => {
+  const spied = ((...args: unknown[]) => {
     // 无论是否被用例接管，都**经过 `engine`**（否则「被调用」这条断言会假绿）
-    const result = engine(hand, target);
+    const result = engine(...args);
     if (engine.getMockImplementation()) return result;
-    return actual.findSmallestBeatingCards(hand as never, target as never);
+    return actual.findSmallestBeatingCards(
+      ...(args as Parameters<typeof actual.findSmallestBeatingCards>),
+    );
   }) as typeof actual.findSmallestBeatingCards;
   return { ...actual, findSmallestBeatingCards: spied };
 });
@@ -140,6 +143,38 @@ describe('handlePlayCards', () => {
    * 旧实现下这句是从 `parseHand` 内部抛出的；若不显式拒绝，非法牌型会一路走到
    * `canBeat` 并被判成「压不过上一手」（另一条文案），§11.1 的逐因映射随之出错。
    */
+  /**
+   * 自定义牌型规则：出牌校验读取会话快照（缺省标准规则由既有用例覆盖）。
+   */
+  it('自定义牌型规则：禁用三带一拒绝，缩短顺子合法', () => {
+    const rules = {
+      ...DEFAULT_DDZ_HAND_RULES,
+      trioWithSingleEnabled: false,
+      straightMinLength: 4,
+    };
+    const base = {
+      ...session,
+      ddzHandRules: rules,
+      state: GameState.Playing,
+      currentPlayer: 1,
+      lastPlayerIdx: -1,
+      lastPlayedHand: null,
+      players: session.players.map((p, idx) => ({
+        ...p,
+        hand: idx === 1 ? h(3, 3, 3, 4, 5, 6) : p.hand,
+        isLandlord: idx === 0,
+      })),
+    };
+    expect(() => handlePlayCards(base, 'user-2', h(3, 3, 3, 4))).toThrow(/不支持的牌型/);
+    const next = handlePlayCards(base, 'user-2', h(3, 4, 5, 6));
+    expect(next.lastPlayedHand).toMatchObject({
+      cards: h(3, 4, 5, 6),
+      type: HandType.Straight,
+      keyRank: 3,
+      length: 4,
+    });
+  });
+
   it('非法牌型 ⇒ 显式拒绝，文案逐字 `不支持的牌型`（C6/R203）', () => {
     const base = {
       ...session,
@@ -455,6 +490,31 @@ describe('handlePlayTimeout（玩法 §9.1 的出牌超时）', () => {
 
     expect(next.lastPlayedHand!.cards).toEqual(h(4, 5, 6, 7, 8));
     expect(next.lastPlayedHand!.type).toBe(HandType.Straight);
+  });
+
+  it('自定义规则：4 张顺子目标在 straightMinLength=4 下超时跟牌（spy 传规则）', () => {
+    engine.mockClear();
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    const s = {
+      ...following({
+        hand: h(4, 5, 6, 7),
+        last: {
+          cards: h(3, 4, 5, 6),
+          type: HandType.Straight,
+          keyRank: 3,
+          length: 4,
+        },
+      }),
+      ddzHandRules: rules,
+    };
+    const next = handlePlayTimeout(s, 'user-1');
+    expect(next.lastPlayedHand).toMatchObject({
+      cards: h(4, 5, 6, 7),
+      type: HandType.Straight,
+      keyRank: 4,
+      length: 4,
+    });
+    expect(engine.mock.calls[0]?.[2]).toEqual(rules);
   });
 
   it('③ 无可压 ⇒ 过牌（§9.1 第 ④ 步）；正对照见上方 ①（可压时必须 play）', () => {

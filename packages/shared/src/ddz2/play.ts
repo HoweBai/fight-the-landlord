@@ -22,7 +22,7 @@ export function handleDdz2PlayCards(
     hand.splice(idx, 1);
   }
 
-  const playedHand = parseHand(cards);
+  const playedHand = parseHand(cards, session.ddzHandRules);
   if (playedHand.type === HandType.Invalid) {
     throw new Error(`不支持的牌型: ${cards.map((c) => c.r).join(',')}`);
   }
@@ -123,16 +123,20 @@ export function handleDdz2PlayTimeout(session: Ddz2Session, playerId: string): D
   if (hand.length === 0) throw new Error(`Player ${playerId} has no card to play`);
 
   if (session.lastPlayedHand !== null) {
-    const beating = findSmallestBeatingCards(hand, session.lastPlayedHand);
+    const beating = findSmallestBeatingCards(hand, session.lastPlayedHand, session.ddzHandRules);
     if (beating && beating.length > 0) return handleDdz2PlayCards(session, playerId, beating);
     return handleDdz2Pass(session, playerId);
   }
 
-  const smallest = findSmallestBeatingCards(hand, {
-    type: HandType.Invalid,
-    keyRank: 0 as Rank,
-    length: 0,
-  });
+  const smallest = findSmallestBeatingCards(
+    hand,
+    {
+      type: HandType.Invalid,
+      keyRank: 0 as Rank,
+      length: 0,
+    },
+    session.ddzHandRules,
+  );
   if (!smallest || smallest.length === 0) {
     throw new Error(`Player ${playerId} has no card to play`);
   }

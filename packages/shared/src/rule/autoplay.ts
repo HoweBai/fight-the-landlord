@@ -1,4 +1,5 @@
-import type { Card } from '@fight-the-landlord/protocol';
+import type { Card, DdzHandRulesConfig } from '@fight-the-landlord/protocol';
+import { resolveDdzHandRules } from '@fight-the-landlord/protocol';
 import { Rank } from '../card/card';
 import { HandType, ParsedHand, analyzeCards, parseHand, type BeatTarget } from './rule';
 
@@ -27,7 +28,9 @@ import { HandType, ParsedHand, analyzeCards, parseHand, type BeatTarget } from '
 export function findSmallestBeatingCards(
   playerHand: Card[],
   opponentHand: ParsedHand | BeatTarget,
+  rules?: Partial<DdzHandRulesConfig>,
 ): Card[] | null {
+  const r = resolveDdzHandRules(rules);
   // ③ 首出 / 一墩回到自己：打**最小**单张
   if (opponentHand.type === HandType.Invalid) {
     if (playerHand.length === 0) return null;
@@ -39,7 +42,7 @@ export function findSmallestBeatingCards(
   if (opponentHand.type === HandType.Rocket) return null;
 
   // ① 同型跟牌
-  const sameType = findSameTypeBeat(playerHand, opponentHand);
+  const sameType = findSameTypeBeat(playerHand, opponentHand, r);
   if (sameType) return sameType;
 
   // ④ 炸弹兜底：面对非炸弹牌型，最小的炸弹即可压过；面对炸弹则要更大的炸弹。
@@ -52,8 +55,12 @@ export function findSmallestBeatingCards(
   return takeRocket(playerHand);
 }
 
-/** 同型最小可压；无解（或该型由兜底段处理）返回 `null`。 */
-function findSameTypeBeat(hand: Card[], opp: ParsedHand | BeatTarget): Card[] | null {
+/** 同型最小可压；无解（或该型由兜底段处理/当前规则禁用）返回 `null`。 */
+function findSameTypeBeat(
+  hand: Card[],
+  opp: ParsedHand | BeatTarget,
+  rules: DdzHandRulesConfig,
+): Card[] | null {
   switch (opp.type) {
     case HandType.Single:
       return takeSingle(hand, opp.keyRank);
@@ -62,23 +69,23 @@ function findSameTypeBeat(hand: Card[], opp: ParsedHand | BeatTarget): Card[] | 
     case HandType.Trio:
       return takeTrio(hand, opp.keyRank);
     case HandType.TrioWithSingle:
-      return takeTrioWithKickers(hand, opp.keyRank, 1);
+      return takeTrioWithKickers(hand, opp.keyRank, 1, rules);
     case HandType.TrioWithPair:
-      return takeTrioWithKickers(hand, opp.keyRank, 2);
+      return takeTrioWithKickers(hand, opp.keyRank, 2, rules);
     case HandType.Straight:
-      return takeRun(hand, opp.keyRank, opp.length, 1);
+      return takeRun(hand, opp.keyRank, opp.length, 1, rules);
     case HandType.PairStraight:
-      return takeRun(hand, opp.keyRank, opp.length, 2);
+      return takeRun(hand, opp.keyRank, opp.length, 2, rules);
     case HandType.Plane:
-      return takeRun(hand, opp.keyRank, opp.length, 3);
+      return takeRun(hand, opp.keyRank, opp.length, 3, rules);
     case HandType.PlaneWithSingles:
-      return takePlaneWithWings(hand, opp.keyRank, opp.length, 1);
+      return takePlaneWithWings(hand, opp.keyRank, opp.length, 1, rules);
     case HandType.PlaneWithPairs:
-      return takePlaneWithWings(hand, opp.keyRank, opp.length, 2);
+      return takePlaneWithWings(hand, opp.keyRank, opp.length, 2, rules);
     case HandType.FourWithTwo:
-      return takeFourWithKickers(hand, opp.keyRank, 2, false);
+      return takeFourWithKickers(hand, opp.keyRank, 2, false, rules);
     case HandType.FourWithTwoPairs:
-      return takeFourWithKickers(hand, opp.keyRank, 2, true);
+      return takeFourWithKickers(hand, opp.keyRank, 2, true, rules);
     default:
       // `Bomb` / `Rocket` / `Invalid`：由调用方的兜底段处理
       return null;
@@ -161,7 +168,13 @@ function takeTrio(hand: Card[], keyRank: number): Card[] | null {
  *
  * 若最小主体的点数凑不出带牌，则**依次试更大的主体**（不能因为一个组合不成型就宣布无解）。
  */
-function takeTrioWithKickers(hand: Card[], keyRank: number, kickerSize: 1 | 2): Card[] | null {
+function takeTrioWithKickers(
+  hand: Card[],
+  keyRank: number,
+  kickerSize: 1 | 2,
+  rules: DdzHandRulesConfig,
+): Card[] | null {
+  if (kickerSize === 1 ? !rules.trioWithSingleEnabled : !rules.trioWithPairEnabled) return null;
   const counts = countByRank(hand);
   const trioRanks = [...counts.keys()]
     .filter((r) => r > keyRank && counts.get(r)! >= 3)
@@ -209,8 +222,20 @@ function takeKickers(rest: Card[], singles: number, pairs: number, exclude: Read
  *
  * 主体必须**连续**且不含 2 与王（`r < Rank2`），起点取**最小**的可压值。
  */
-function takeRun(hand: Card[], keyRank: number, length: number, groupLen: 1 | 2 | 3): Card[] | null {
-  if (length < MIN_RUN_LENGTH[groupLen]) return null;
+function takeRun(
+  hand: Card[],
+  keyRank: number,
+  length: number,
+  groupLen: 1 | 2 | 3,
+  rules: DdzHandRulesConfig,
+): Card[] | null {
+  const minLen =
+    groupLen === 1
+      ? rules.straightMinLength
+      : groupLen === 2
+        ? rules.pairStraightMinLength
+        : MIN_RUN_LENGTH[3];
+  if (length < minLen) return null;
   const counts = countByRank(hand);
   for (let start = Rank.Rank3; start + length - 1 < Rank.Rank2; start++) {
     if (start <= keyRank) continue;
@@ -236,8 +261,14 @@ function takeRun(hand: Card[], keyRank: number, length: number, groupLen: 1 | 2 
 const MIN_RUN_LENGTH: Record<1 | 2 | 3, number> = { 1: 5, 2: 3, 3: 2 };
 
 /** 飞机带单 / 飞机带对：主体取最小可压的连续三张，翅膀取**去掉主体后**最小的合法组合。 */
-function takePlaneWithWings(hand: Card[], keyRank: number, planeLen: number, wingSize: 1 | 2): Card[] | null {
-  if (planeLen < MIN_RUN_LENGTH[3]) return null;
+function takePlaneWithWings(
+  hand: Card[],
+  keyRank: number,
+  planeLen: number,
+  wingSize: 1 | 2,
+  rules: DdzHandRulesConfig,
+): Card[] | null {
+  if (!rules.airplaneWithWingsEnabled || planeLen < MIN_RUN_LENGTH[3]) return null;
   const counts = countByRank(hand);
   for (let start = Rank.Rank3; start + planeLen - 1 < Rank.Rank2; start++) {
     if (start <= keyRank) continue;
@@ -268,7 +299,7 @@ function takePlaneWithWings(hand: Card[], keyRank: number, planeLen: number, win
        * 不是飞机带单；此外特判会按「主体起点」重新归类。候选必须恰好是
        * PlaneWithSingles / 同长度 / 同起点才算数。
        */
-      const parsed = parseHand(candidate);
+      const parsed = parseHand(candidate, rules);
       if (
         parsed.type !== HandType.PlaneWithSingles ||
         parsed.length !== planeLen ||
@@ -364,7 +395,14 @@ function takePlaneSinglesWings(
  *
  * 四张主体必须是**炸弹**（点数 4 张）且大于 `keyRank`；带牌取最小合法组合（不拆更大的炸弹）。
  */
-function takeFourWithKickers(hand: Card[], keyRank: number, count: number, asPairs: boolean): Card[] | null {
+function takeFourWithKickers(
+  hand: Card[],
+  keyRank: number,
+  count: number,
+  asPairs: boolean,
+  rules: DdzHandRulesConfig,
+): Card[] | null {
+  if (asPairs ? !rules.fourWithTwoPairsEnabled : !rules.fourWithTwoEnabled) return null;
   const counts = countByRank(hand);
   const fourRanks = [...counts.keys()].filter((r) => counts.get(r) === 4).sort((a, b) => a - b);
 
@@ -381,8 +419,11 @@ function takeFourWithKickers(hand: Card[], keyRank: number, count: number, asPai
       if (pairs === null) continue;
       return [...body, ...pairs];
     }
-    // 四带二：2 张单牌**或** 1 个对子（两者同点数 ⇒ 张数与 `count` 相同，故这一条可以合并判定）
-    const wings = takeKickers(rest, 0, 1, excludeBody) ?? takeKickers(rest, count, 0, excludeBody);
+    // 四带二：2 张单牌**或** 1 个对子（对子带牌仅 `fourWithTwoPairKickerAllowed` 时允许）
+    const pairWings = rules.fourWithTwoPairKickerAllowed
+      ? takeKickers(rest, 0, 1, excludeBody)
+      : null;
+    const wings = pairWings ?? takeKickers(rest, count, 0, excludeBody);
     if (wings === null || wings.length !== count) continue;
     return [...body, ...wings];
   }

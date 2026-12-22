@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES, HandType } from '@fight-the-landlord/protocol';
 import { GameState } from '../ddz/types';
 import { createDdz2Session, dealDdz2Cards } from './game';
 import {
@@ -159,5 +160,47 @@ describe('ddz2 play', () => {
   it('叫抢阶段自动动作=不抢', () => {
     const s = dealDdz2Cards(createDdz2Session('R1', ['u0', 'u1'], () => 0), () => 0);
     expect(decideDdz2AutoAction(s, 0)).toEqual({ kind: 'bid', grab: false });
+  });
+});
+
+describe('ddz2 自定义牌型规则', () => {
+  it('handleDdz2PlayCards 读取 session.ddzHandRules：禁用三带一拒绝', () => {
+    const s = {
+      ...playing([[c(3), c(3), c(3), c(4)], [c(5), c(6)]]),
+      ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES, trioWithSingleEnabled: false },
+    };
+    expect(() =>
+      handleDdz2PlayCards(s, 'u0', [c(3), c(3), c(3), c(4)]),
+    ).toThrow(/不支持的牌型/);
+    const ok = handleDdz2PlayCards(
+      playing([[c(3), c(3), c(3), c(4)], [c(5), c(6)]]),
+      'u0',
+      [c(3), c(3), c(3), c(4)],
+    );
+    expect(ok.lastPlayedHand?.type).toBe(HandType.TrioWithSingle);
+  });
+
+  it('autoAction / timeout 读取 session.ddzHandRules：4 张顺子目标按规则可跟', () => {
+    const last = {
+      cards: [c(3), c(4), c(5), c(6)],
+      type: HandType.Straight,
+      keyRank: 3,
+      length: 4,
+    };
+    const make = (rules?: typeof DEFAULT_DDZ_HAND_RULES) => ({
+      ...playing(
+        [[c(3), c(4), c(5), c(6)], [c(4), c(5), c(6), c(7)]],
+        { currentPlayer: 1, lastPlayerIdx: 0, lastPlayedHand: last },
+      ),
+      ...(rules ? { ddzHandRules: rules } : {}),
+    });
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    expect(decideDdz2AutoAction(make(rules), 1)).toEqual({
+      kind: 'play',
+      cards: [c(4), c(5), c(6), c(7)],
+    });
+    expect(decideDdz2AutoAction(make(), 1)).toEqual({ kind: 'pass' });
+    const timed = handleDdz2PlayTimeout(make(rules), 'u1');
+    expect(timed.lastPlayedHand?.cards).toEqual([c(4), c(5), c(6), c(7)]);
   });
 });

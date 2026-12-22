@@ -17,7 +17,7 @@ export function decideDdz2AutoAction(session: Ddz2Session, seat: number): GameAc
     keyRank: 0 as Rank,
     length: 0,
   };
-  const beating = findSmallestBeatingCards(hand, target);
+  const beating = findSmallestBeatingCards(hand, target, session.ddzHandRules);
   if (beating && beating.length > 0) return { kind: 'play', cards: beating };
   return { kind: 'pass' };
 }

@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Card } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES } from '@fight-the-landlord/protocol';
 import { GameState } from './types';
 import type { GameSession } from './types';
 import { buildPublicFeatures, botPositionOf } from './features';
@@ -130,6 +131,17 @@ describe('buildPublicFeatures（C8/R205）', () => {
 
   it('多玩法（Task 2.6）：斗地主公开特征带 gameType=doudizhu（联合类型判别位）', () => {
     expect(buildPublicFeatures(playingSession(), 0).gameType).toBe('doudizhu');
+  });
+
+  it('位置映射：斗地主牌型规则快照投影到公开特征（缺省/坏形状不输出）', () => {
+    const withRules = {
+      ...playingSession(),
+      ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 },
+    };
+    expect(buildPublicFeatures(withRules, 0).ddzHandRules).toEqual(withRules.ddzHandRules);
+    expect(buildPublicFeatures(playingSession(), 0)).not.toHaveProperty('ddzHandRules');
+    const bad = { ...playingSession(), ddzHandRules: { nope: true } } as never;
+    expect(buildPublicFeatures(bad, 0)).not.toHaveProperty('ddzHandRules');
   });
 
   it('位置映射：地主/下家/上家按座位轮转，叫抢阶段无地主时为 null', () => {    const playing = playingSession();

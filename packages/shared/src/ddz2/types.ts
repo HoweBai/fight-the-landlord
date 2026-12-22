@@ -1,6 +1,7 @@
 import type {
   BidDecision,
   Card,
+  DdzHandRulesConfig,
   DdzRulesConfig,
   DdzSettlementResult,
   LastPlayedHand,
@@ -39,6 +40,8 @@ export interface Ddz2Session extends GameSessionBase<Card> {
   playerCount: 2;
   /** 好友房计分规则快照；旧会话/匹配房缺省 ⇒ 默认全开不封顶。 */
   rules?: DdzRulesConfig;
+  /** 好友房牌型规则快照；旧会话/匹配房缺省 ⇒ 标准规则。 */
+  ddzHandRules?: DdzHandRulesConfig;
   roomCode: string;
   baseScore: number;
   state: GameState;
