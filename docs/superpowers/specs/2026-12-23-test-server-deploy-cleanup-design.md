@@ -1,7 +1,7 @@
 # 测试服部署自动清理旧镜像（HostDiskSpaceLow）
 
 - 日期：2026-12-23
-- 状态：设计/计划对抗审查已处置，待实现
+- 状态：已实现并部署测试服验证（`dev-8e9d15d`；见文末与台账）
 - 基线：`dev` @ `914027d`
 - 关联：`scripts/deploy/deploy-dev.sh`、`scripts/deploy/deploy.sh`、`scripts/deploy/rollback.sh`、`docs/design.md` §15.4、`docs/ops/first-deploy.md` §7.3、`deploy/monitoring/prometheus/rules/ftl-alerts.yml`
 
