@@ -21,6 +21,7 @@ import {
   DEFAULT_SHANXI_RULES_INPUT,
   DEFAULT_TUIDAOHU_RULES,
   mahjongRulesClientView,
+  parseMahjongRulesSnapshot,
   type DdzHandRulesConfig,
   type DdzRulesConfig,
   type GameView,
@@ -853,5 +854,109 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     });
     expect(noVariant.find('.game__rule-title').text()).toContain('四川麻将·血战到底');
     expect(noVariant.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+  });
+});
+
+describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将与 sx / 稀疏快照守卫', () => {
+  const flat = (text: string) => text.replace(/\s+/g, ' ');
+
+  it('麻将：view 快照时不套大厅换三张选项（反向值）', () => {
+    const globalView = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_RULES,
+      exchangeThreeEnabled: true,
+      fanCap: 7,
+    });
+    const store = storeWithGames({
+      mahjongRulesByVariant: { xzdd: globalView },
+      exchangeThreeSelectable: true,
+    });
+    store.setMahjongExchangeThree('xzdd', true);
+    const w = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'table',
+      view: mjView('xzdd', { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false, fanCap: 4 }),
+    });
+    expect(w.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const text = flat(w.find('.table__rule-body').text());
+    expect(text).toContain('换三张：关');
+    expect(text).toContain('封顶 4 番');
+    expect(text).not.toContain('换三张：开');
+    expect(text).not.toContain('封顶 7 番');
+  });
+
+  it('非法 view + 大厅换三张开：不套大厅选择，回落全局视图', () => {
+    const globalView = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_RULES,
+      exchangeThreeEnabled: false,
+      fanCap: 5,
+    });
+    const store = storeWithGames({
+      mahjongRulesByVariant: { xzdd: globalView },
+      exchangeThreeSelectable: true,
+    });
+    store.setMahjongExchangeThree('xzdd', true);
+    const w = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'table',
+      view: { gameType: 'nope' } as never,
+    });
+    expect(w.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    const text = flat(w.find('.table__rule-body').text());
+    expect(text).toContain('换三张：关');
+    expect(text).toContain('封顶 5 番');
+    expect(text).not.toContain('换三张：开');
+  });
+
+  it('view sx 快照：按本局快照展示', () => {
+    const sxFull = parseMahjongRulesSnapshot(customSxRules());
+    const w = mountDialog({
+      modeKey: 'mahjong:sx',
+      prefix: 'table',
+      view: mjView('sx', sxFull),
+    });
+    expect(w.find('.table__rule-title').text()).toContain('山西麻将');
+    expect(w.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const text = flat(w.find('.table__rule-body').text());
+    expect(text).toContain('当前山西麻将设置');
+    expect(text).toContain('报听：必须报听（上架）');
+  });
+
+  it('稀疏快照（只有 preset / sx 空对象）不被 parser 补默认误判为本房规则', () => {
+    const globalView = mahjongRulesClientView({
+      ...DEFAULT_CHENGDU_RULES,
+      fanCap: 7,
+    });
+    storeWithGames({ mahjongRulesByVariant: { xzdd: globalView } });
+    const minimalChengdu = mountDialog({
+      modeKey: 'mahjong:xzdd',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'xzdd',
+        maxPlayers: 4,
+        mahjongRules: { preset: 'chengdu' } as never,
+      }),
+    });
+    expect(minimalChengdu.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(flat(minimalChengdu.find('.game__rule-body').text())).toContain('封顶 7 番');
+
+    const minimalSx = mountDialog({
+      modeKey: 'mahjong:sx',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'sx',
+        maxPlayers: 4,
+        sxRules: { preset: 'shanxi', sx: {} } as never,
+      }),
+    });
+    expect(minimalSx.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+
+    const minimalSxView = mountDialog({
+      modeKey: 'mahjong:sx',
+      prefix: 'table',
+      view: mjView('sx', { preset: 'shanxi', sx: {} } as never),
+    });
+    expect(minimalSxView.find('.table__rule-scope').text()).not.toBe('本局规则（对局快照）');
   });
 });

@@ -200,7 +200,7 @@ function transformDdzHandLines(
 ): string[] | null {
   const fourWithTwo = handRules.fourWithTwoEnabled
     ? `允许（${handRules.fourWithTwoPairKickerAllowed ? '两张带牌可同点成对' : '两张带牌须不同点数'}）`
-    : '关闭（随四带二关闭）';
+    : '关闭（两张带牌随四带二关闭）';
   return replaceMappedLines(lines, [
     {
       match: (line) => line.startsWith('· 三带一 / 三带二：'),

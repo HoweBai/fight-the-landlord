@@ -871,6 +871,7 @@ describe('好友房列表规则入口与进房快照（展示对齐）', () => {
     await flushPromises();
     const joinReq = sockets[0]!.emittedOf('room.join')[0];
     expect(joinReq, '前置：REST 占座成功后发出 WS room.join').toBeDefined();
+    expect(store.roomSnapshot, 'WS ack 前不写入 roomSnapshot').toBeNull();
     joinReq!.ack(null, { code: 0, data: { seat: 0, players: [] } });
     await flushPromises();
     expect(store.roomSnapshot).toEqual(room);
@@ -900,6 +901,61 @@ describe('好友房列表规则入口与进房快照（展示对齐）', () => {
     joinReq!.ack(null, { code: 0, data: { seat: 0, players: [] } });
     await flushPromises();
     expect(store.roomSnapshot).toBeNull();
+  });
+
+  it('进房回包缺少 data（undefined）→ roomSnapshot 为 null', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    const oldRoom = roomFixture('NODATA');
+    mountGameWithSockets((call) => {
+      if (call.url.includes('/join')) return { code: 0 };
+      if (call.init?.method === 'POST') return { code: 0, data: oldRoom };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [oldRoom] };
+    });
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__item').trigger('click');
+    await flushPromises();
+    sockets[0]!.emittedOf('room.join')[0]!.ack(null, {
+      code: 0,
+      data: { seat: 0, players: [] },
+    });
+    await flushPromises();
+    expect(store.roomSnapshot).toBeNull();
+  });
+
+  it('建房流程（createAndJoin → join）同样在 REST 回包后写入 roomSnapshot', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    const created = roomFixture('NEWROM', {
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 24 },
+    });
+    mountGameWithSockets((call) => {
+      if (call.url.includes('/join')) return { code: 0, data: created };
+      if (call.init?.method === 'POST') return { code: 0, data: created };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [] };
+    });
+    await flushPromises();
+    await openFriends();
+    const createBtn = wrapper!.findAll('button').find((b) => flat(b.text()) === '创建房间');
+    await createBtn!.trigger('click');
+    await flushPromises();
+    const joinReq = sockets[0]!.emittedOf('room.join')[0];
+    expect(joinReq, '创建后复用 join 发 room.join').toBeDefined();
+    expect(store.roomSnapshot).toBeNull();
+    joinReq!.ack(null, { code: 0, data: { seat: 0, players: [] } });
+    await flushPromises();
+    expect(store.roomSnapshot).toEqual(created);
   });
 
   it('旧房对象无规则字段：roomSnapshot 仍存结构（弹层由 GameRuleDialog 回落全局/静态）', async () => {

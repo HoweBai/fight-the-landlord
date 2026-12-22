@@ -5,7 +5,7 @@
  *  ① **「收进弹层」的语义 = 关着的时候它们不在 DOM 里**（否则这件事无法证伪 ——
  *     `v-show` 那种「CSS 藏着但还在 DOM」的实现会让「收进弹层」变成一句空话）；
  *  ② 顶栏仍是三段（左「返回大厅 · 阶段状态」· 中「底牌 · 倍数徽章」· 右「托管 · 更多」）
- *     —— 弹层里的入口（背包 / 设置）**一个都不在** `.table__bar` 里；
+ *     —— 弹层里的入口（背包 / 规则 / 设置）**一个都不在** `.table__bar` 里；
  *     ⚠️ 托管按钮（挂机治理 C27）自 2026-10-18 用户裁决起**就在顶栏右侧**（更多左边），
  *     不在弹层里 —— 它的判据在 `table-trustee.test.ts`；
  *  ③ 开/关两个方向都可观测：点「更多」开、点关闭收（回到 ①）；
@@ -281,7 +281,17 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
   });
 
   it('牌桌更多→规则：按 view 快照展示、关闭更多、结算揭示关闭；源码层叠断言', async () => {
-    const { wrapper, socket } = mountTable();
+    const { wrapper, socket, store } = mountTable();
+    store.setRoomSnapshot({
+      code: 'MOCK01',
+      mode: 'practice',
+      status: 'waiting',
+      playerCount: 1,
+      maxPlayers: 3,
+      baseScore: 15,
+      gameType: 'doudizhu',
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 },
+    });
     const rules: DdzRulesConfig = {
       ...DEFAULT_DDZ_RULES,
       bombMultiplierEnabled: false,
@@ -319,6 +329,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     const body = wrapper.find('.table__rule-body').text().replace(/\s+/g, ' ');
     expect(body).toContain('炸弹不翻倍');
     expect(body).toContain('封顶 8 倍');
+    expect(body).not.toContain('封顶 16 倍');
     expect(body).toContain('三带一：关闭');
     expect(body).not.toContain('禁用三带一');
 

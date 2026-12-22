@@ -284,7 +284,7 @@ function stepVolume(delta: number): void {
 .table__art-btn {
   opacity: 0.5;
 }
-/** 已翻活的入口（设置）：恢复不透明，与占位按钮形成可辨差异。 */
+/** 已翻活的入口（规则 / 设置）：恢复不透明，与占位按钮形成可辨差异。 */
 .table__art-btn--live {
   opacity: 1;
 }

@@ -155,6 +155,16 @@ describe('applyDdzRuleSnapshot（弹层段落改写）', () => {
     expect(out).toContain('· 综合倍数 = 叫抢倍数 × 2^(局内炸弹数) × 春天倍数');
   });
 
+  it('四带二关闭：明确展示「两张带牌随四带二关闭」，不出现自指文案；四带两对仍可允许', () => {
+    const out = applyDdzRuleSnapshot(
+      ddzBase,
+      null,
+      handRules({ fourWithTwoEnabled: false, fourWithTwoPairsEnabled: true }),
+    );
+    expect(out).toContain('· 四带二：关闭（两张带牌随四带二关闭）；四带两对：允许');
+    expect(out).not.toContain('关闭（随四带二关闭）');
+  });
+
   it('规则默认 + 牌型非默认：只改写可出牌型，计分保持原文', () => {
     const out = applyDdzRuleSnapshot(
       ddzBase,

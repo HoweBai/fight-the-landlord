@@ -2,9 +2,10 @@
 /**
  * 共享玩法规则介绍弹层（Task 4，从 lobby.vue 抽出）。
  *
- * 大厅（`prefix="lobby"`）与开始游戏页（`prefix="game"`）共用同一份实现与样式：
+ * 大厅（`prefix="lobby"`）、开始游戏页（`prefix="game"`）与牌桌（`prefix="table"`）
+ * 共用同一份实现与样式：
  *  - 锚点类双写：静态样式类 `rule-*` + 动态锚点类 `${prefix}__rule-*`（保留既有
- *    `.lobby__rule-*` 契约与测试锚点，game 页用 `.game__rule-*`）；
+ *    `.lobby__rule-*` 契约与测试锚点，game 页用 `.game__rule-*`，牌桌用 `.table__rule-*`）；
  *  - 数据（2026-12-23）：可选 `view`/`room` 快照优先（view 存在时只读 view，绝不读 room）；
  *    无快照回落全局配置/静态文案。麻将按 `(id, variant)` 走 `buildMahjongRuleSummary`；斗地主/跑得快
  *    经纯展示 helper 按快照改写可配置段落（默认等值保持静态原文）；
@@ -23,6 +24,7 @@ import {
   isDdzHandRulesConfig,
   isDdzRulesConfig,
   isGameType,
+  isHongzhongVariant,
   isPdkRulesConfig,
   mahjongProfileById,
   mahjongRulesClientView,
@@ -40,7 +42,7 @@ import {
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
-import { findModeByKey } from '../gameModes';
+import { findModeByKey, modeKeyOf } from '../gameModes';
 import { applyDdzRuleSnapshot, applyPdkRuleSnapshot } from '../game/rule-display';
 
 const props = defineProps<{
@@ -109,11 +111,7 @@ const context = computed<RuleContext | null>(() => {
 const mode = computed(() => {
   const ctx = context.value;
   if (ctx) {
-    const key =
-      ctx.gameType === GAME_META.mahjong.id
-        ? `${ctx.gameType}:${ctx.variant}`
-        : ctx.gameType;
-    const resolved = findModeByKey(key);
+    const resolved = findModeByKey(modeKeyOf({ id: ctx.gameType, variant: ctx.variant }));
     if (resolved) return resolved;
   }
   return typeof props.modeKey === 'string' && props.modeKey.length > 0
@@ -121,11 +119,71 @@ const mode = computed(() => {
     : undefined;
 });
 
+/**
+ * 完整麻将快照的顶层必需键（防空对象/只有 preset 的稀疏形状被 parser 补默认后误判为快照）。
+ * 真实 room/view 快照均由 protocol strict parser 产出为完整 `MahjongRulesConfig`。
+ */
+const MAHJONG_SNAPSHOT_REQUIRED_KEYS = [
+  'preset',
+  'rulesVersion',
+  'claimWindowMs',
+  'exchangeWindowMs',
+  'lackWindowMs',
+  'scoringPolicy',
+  'fanBase',
+  'fanCap',
+  'fanTable',
+  'additiveFanTable',
+  'rootIncludesKong',
+  'selfDrawMode',
+  'minFanToHu',
+  'exchangeThreeEnabled',
+  'exchangeDirection',
+  'lastFourForcedHu',
+  'passHuMode',
+  'directGangMode',
+  'gangTransfer',
+  'refundOnDraw',
+  'huazhuMode',
+  'huazhuPayees',
+  'chajiaoEnabled',
+  'chajiaoAllSameState',
+  'optionalFans',
+] as const;
+
+function isMahjongSnapshotShape(raw: Record<string, unknown>, variant: MahjongVariant): boolean {
+  if (variant === 'sx') {
+    // 房间 sxRules 是 SxRulesInput（4 键），视图 mahjongRules 是完整配置；两者都含 preset/sx 与窗口键
+    return (
+      raw.preset === 'shanxi' &&
+      isObject(raw.sx) &&
+      'rulesVersion' in raw &&
+      'claimWindowMs' in raw
+    );
+  }
+  for (const key of MAHJONG_SNAPSHOT_REQUIRED_KEYS) {
+    if (!(key in raw) || raw[key] === undefined) return false;
+  }
+  if (
+    !isObject(raw.fanTable) ||
+    !isObject(raw.additiveFanTable) ||
+    !isObject(raw.optionalFans)
+  ) {
+    return false;
+  }
+  if (raw.preset !== 'chengdu' && raw.preset !== 'sbr' && raw.preset !== 'tuidaohu' && raw.preset !== 'chengdu_hz') {
+    return false;
+  }
+  if (variant === 'tdh') return isObject(raw.tdh);
+  if (isHongzhongVariant(variant)) return isObject(raw.hz);
+  return true;
+}
+
 function parseMahjongForDisplay(
   raw: unknown,
   variant: MahjongVariant,
 ): MahjongRulesClientView | null {
-  if (!isObject(raw)) return null;
+  if (!isObject(raw) || !isMahjongSnapshotShape(raw, variant)) return null;
   try {
     if (variant === 'sx') {
       if (raw.preset !== 'shanxi' || !isObject(raw.sx)) return null;
@@ -230,7 +288,7 @@ const resolved = computed<{
           ) {
             rules = { ...base, exchangeThreeEnabled: profile.options.exchangeThree };
           }
-        } else if (!ctx) {
+        } else if (!ctx && !hasViewProp.value) {
           if (store.mahjongExchangeThreeSelectable(variant)) {
             rules = {
               ...base,
