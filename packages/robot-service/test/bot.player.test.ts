@@ -122,9 +122,13 @@ function makePlayer(getMove: (ctx: unknown) => Promise<number[]>) {
 
 describe('BotPlayer —— 地主不再补底牌（C15/R101）', () => {
   it('地主的手牌原样送给 DouZero：20 张，不是 23 张', async () => {
-    const { bot, captured } = makePlayer(async () => []); // 空数组 = pass
+    const { bot, captured } = makePlayer(async () => []); // 跟牌时空数组 = 明确 pass
 
-    await bot.decide(request());
+    await bot.decide(
+      request({
+        features: features({ lastMoveMeta: { type: 1, keyRank: 5, length: 0 } }),
+      }),
+    );
 
     expect(captured).toHaveLength(1);
     expect(captured[0]!.position).toBe('landlord');
@@ -141,7 +145,10 @@ describe('BotPlayer —— 地主不再补底牌（C15/R101）', () => {
     await bot.decide(
       request({
         view: view({ seat: 1, hand: asCards(FARMER_HAND), landlordSeat: 0 }),
-        features: features({ position: 'landlord_down' }),
+        features: features({
+          position: 'landlord_down',
+          lastMoveMeta: { type: 1, keyRank: 5, length: 0 },
+        }),
       }),
     );
 
@@ -161,6 +168,7 @@ describe('BotPlayer —— 特征来自请求（C7/C8/§9.5）', () => {
           actionSeq: [[3, 3], []],
           lastMove: [7],
           lastMovePosition: 'landlord_up',
+          lastMoveMeta: { type: 1, keyRank: 5, length: 0 },
         }),
       }),
     );
