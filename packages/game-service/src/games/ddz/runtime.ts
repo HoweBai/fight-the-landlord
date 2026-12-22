@@ -8,6 +8,7 @@ import {
   GAME_META,
   encodeCards,
   parseDdzRules,
+  parseDdzHandRules,
   encodeHand,
   type GameType,
   type GameView,
@@ -58,6 +59,9 @@ export class DdzRuntime implements GameRuntime<GameSession> {
     session.botSkillLevels = input.players.map((p) => (p.isRobot ? p.skillLevel : undefined));
     session.botThinkingSpeeds = input.players.map((p) => (p.isRobot ? p.thinkingSpeed : undefined));
     if (input.rules !== undefined) session.rules = parseDdzRules(input.rules);
+    if (input.ddzHandRules !== undefined) {
+      session.ddzHandRules = parseDdzHandRules(input.ddzHandRules);
+    }
     return dealCards(session);
   }
 
@@ -165,7 +169,7 @@ export class DdzRuntime implements GameRuntime<GameSession> {
       keyRank: 0,
       length: 0,
     };
-    const beating = findSmallestBeatingCards(hand, target);
+    const beating = findSmallestBeatingCards(hand, target, session.ddzHandRules);
     return beating && beating.length > 0
       ? { kind: 'play', cards: beating }
       : { kind: 'pass' };

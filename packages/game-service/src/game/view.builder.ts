@@ -124,6 +124,7 @@ export function buildPlayerView(session: GameSession, seat: number): PlayerView 
 
   if (session.winner) view.winner = session.winner;
   if (session.rules) view.ddzRules = session.rules;
+  if (session.ddzHandRules) view.ddzHandRules = session.ddzHandRules;
 
   // 机械地拦住越界出站（§6.4 / §4.2）。消息类型只是为了复用契约校验器。
   validateOutbound({ type: 'game.state_update', version: view.version, payload: view });

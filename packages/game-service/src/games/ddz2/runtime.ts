@@ -2,6 +2,7 @@ import {
   GAME_META,
   encodeCards,
   parseDdzRules,
+  parseDdzHandRules,
   encodeHand,
   type GameType,
   type GameView,
@@ -55,6 +56,9 @@ export class Ddz2Runtime implements GameRuntime<Ddz2Session> {
     session.botSkillLevels = input.players.map(() => undefined);
     session.botThinkingSpeeds = input.players.map(() => undefined);
     if (input.rules !== undefined) session.rules = parseDdzRules(input.rules);
+    if (input.ddzHandRules !== undefined) {
+      session.ddzHandRules = parseDdzHandRules(input.ddzHandRules);
+    }
     return dealDdz2Cards(session, input.random);
   }
 

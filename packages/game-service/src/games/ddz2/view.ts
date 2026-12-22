@@ -64,6 +64,7 @@ export function buildDdz2PlayerView(session: Ddz2Session, seat: number): Ddz2Pla
   };
   if (session.winner) view.winner = session.winner;
   if (session.rules) view.ddzRules = session.rules;
+  if (session.ddzHandRules) view.ddzHandRules = session.ddzHandRules;
   validateOutbound({ type: 'game.state_update', version: view.version, payload: view });
   return view;
 }

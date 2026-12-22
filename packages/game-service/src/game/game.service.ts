@@ -8,6 +8,7 @@ import {
   ProtocolError,
   parseGameType,
   parseDdzRules,
+  parseDdzHandRules,
   parseMahjongVariant,
   supportsPlayerCount,
   type GameType,
@@ -328,6 +329,11 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         if ((ddz2 as { rules?: unknown }).rules !== undefined) {
           (ddz2 as { rules?: unknown }).rules = parseDdzRules((ddz2 as { rules?: unknown }).rules);
         }
+        if ((ddz2 as { ddzHandRules?: unknown }).ddzHandRules !== undefined) {
+          (ddz2 as { ddzHandRules?: unknown }).ddzHandRules = parseDdzHandRules(
+            (ddz2 as { ddzHandRules?: unknown }).ddzHandRules,
+          );
+        }
         return ddz2 as unknown as S;
       }
 
@@ -423,6 +429,14 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       ) {
         (session as { rules?: unknown }).rules = parseDdzRules((session as { rules?: unknown }).rules);
       }
+      if (
+        (session as { gameType?: string; ddzHandRules?: unknown }).gameType === 'doudizhu' &&
+        (session as { ddzHandRules?: unknown }).ddzHandRules !== undefined
+      ) {
+        (session as { ddzHandRules?: unknown }).ddzHandRules = parseDdzHandRules(
+          (session as { ddzHandRules?: unknown }).ddzHandRules,
+        );
+      }
       return session as unknown as S;
     } catch {
       this.logger.error(`Corrupt session in Redis for room ${roomCode}`);
@@ -498,6 +512,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
 
     // 泛型取宽（联合会话）：下面的变体比较需要 `variant`/`MahjongSession` 分支，
     // 而默认泛型 `GameSession` 会把 `gameType` 收窄成 `'doudizhu'` ⇒ TS2367。
+    if (dto.ddzHandRules !== undefined && gameType !== 'doudizhu') {
+      throw new GameError(ErrCode.BAD_PARAM, 'ddzHandRules 仅适用于斗地主');
+    }
     const existing = await this.getSession<AnyGameSession>(dto.roomCode);
     if (existing) {
       /**
@@ -527,6 +544,15 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       if (JSON.stringify(existing.rules ?? null) !== JSON.stringify(dto.rules ?? null)) {
         this.logger.warn(
           `Rules snapshot drift for room ${dto.roomCode}: keeping the first snapshot (config changed during start retry)`,
+        );
+      }
+      if (
+        JSON.stringify(
+          (existing as { ddzHandRules?: unknown }).ddzHandRules ?? null,
+        ) !== JSON.stringify(dto.ddzHandRules ?? null)
+      ) {
+        this.logger.warn(
+          `Hand rules snapshot drift for room ${dto.roomCode}: keeping the first snapshot (config changed during start retry)`,
         );
       }
       this.logger.log(`Reusing existing session for room ${dto.roomCode}`);
@@ -567,6 +593,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         baseScore: dto.baseScore,
         players,
         rules: dto.rules,
+        ddzHandRules: dto.ddzHandRules,
         // 血流成河 S1（§4.4）：麻将变体透传；非麻将恒 undefined（上面已拒绝）。
         variant,
         random: this.random,

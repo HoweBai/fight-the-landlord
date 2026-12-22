@@ -35,8 +35,10 @@ export interface CreateGameInput {
   baseScore: number;
   /** 已按 seat 升序。 */
   players: StartGamePlayer[];
-  /** 玩法规则快照；斗地主不用。 */
+  /** 玩法规则快照；斗地主计分规则用。 */
   rules?: unknown;
+  /** 斗地主好友房牌型规则快照（独立于 `rules`）；无快照省略。 */
+  ddzHandRules?: unknown;
   /** 麻将玩法变体（缺省 `xzdd`）；其他玩法忽略。 */
   variant?: MahjongVariant;
   random: () => number;
