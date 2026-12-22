@@ -5,6 +5,7 @@ import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
   DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
   DEFAULT_PDK_RULES,
   DEFAULT_TUIDAOHU_RULES,
   DEFAULT_SHANXI_RULES,
@@ -123,6 +124,7 @@ describe('GET /api/config（C7 半边）', () => {
           friendRoomEnabled: false,
           entryMultiplier: 10,
           ddzRules: { ...DEFAULT_DDZ_RULES },
+          ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES },
         },
         mahjong: {
           enabled: false, // 总闸（种子 false）&& xzdd.enabled

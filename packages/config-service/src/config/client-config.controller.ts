@@ -4,6 +4,7 @@ import {
   GAME_META,
   DEFAULT_CHENGDU_HZ_RULES_INPUT,
   DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
   PDK_RULES_KEYS,
   assertMahjongRulesVariant,
   isSichuanVariant,
@@ -372,6 +373,7 @@ export class ClientConfigController {
         friendRoomEnabled: ddzFriend,
         entryMultiplier: ddzEntryMultiplier,
         ddzRules: { ...DEFAULT_DDZ_RULES },
+        ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES },
       },
       mahjong: {
         // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
