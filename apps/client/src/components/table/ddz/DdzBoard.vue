@@ -21,12 +21,14 @@ import {
   HandType,
   canBeat,
   isDdzHandRulesConfig,
+  isDdzRulesConfig,
   parseHand,
   type BeatTarget,
   type Card,
   type Ddz2PlayerView,
   type DdzHandRulesConfig,
   type DdzPlayerView,
+  type DdzRulesConfig,
 } from "@fight-the-landlord/protocol";
 import BidPanel from "../../BidPanel.vue";
 import BottomCards from "../../BottomCards.vue";
@@ -39,6 +41,7 @@ import TurnTimer from "../../TurnTimer.vue";
 import TableHud from "../../TableHud.vue";
 import { REDEAL_BANNER_MS } from "../../../composables/useRedealNotice";
 import { buildBeatTarget, hasBeatablePlay, suggestPlays } from "../../../game/hint";
+import { ddzRuleNotes } from "../../../game/rule-display";
 import { haptic } from "../../../feedback/haptics";
 import { layoutMetrics } from "../../../composables/useLandscapeCanvas";
 import { useLandscapeViewport } from "../../../composables/useLandscapeViewport";
@@ -346,10 +349,20 @@ watchEffect(() => {
   void props.view?.version;
   hintIndex.value = 0;
 });
-const ddzHandRules = computed<DdzHandRulesConfig>(() => {
-  const raw = props.view?.ddzHandRules;
-  return isDdzHandRulesConfig(raw) ? raw : DEFAULT_DDZ_HAND_RULES;
+const rawDdzRules = computed<DdzRulesConfig | null>(() => {
+  const raw = props.view?.ddzRules;
+  return isDdzRulesConfig(raw) ? raw : null;
 });
+const rawDdzHandRules = computed<DdzHandRulesConfig | null>(() => {
+  const raw = props.view?.ddzHandRules;
+  return isDdzHandRulesConfig(raw) ? raw : null;
+});
+const ddzHandRules = computed<DdzHandRulesConfig>(
+  () => rawDdzHandRules.value ?? DEFAULT_DDZ_HAND_RULES,
+);
+/** HUD 规则偏差说明（只读服务端快照字段→文案，无本地计算）。 */
+const ruleNotes = computed(() => ddzRuleNotes(rawDdzRules.value, rawDdzHandRules.value));
+const ruleNoteText = computed(() => ruleNotes.value.join(" · "));
 const beatTarget = computed(() => {
   const me = props.mySeat;
   if (me === null || me === undefined) return null;
@@ -1036,12 +1049,15 @@ function onTrustee(on: boolean): void {
                 ⚠️ 模板在 `TableHud.vue` 里，**一个字都不改** —— `.hud__item--room` 的文本被
                 `table-hud.test.ts:211` 断言为 `房间 R1`，且标签与数值之间的**那个空格是判据的一部分**。
               -->
-              <TableHud
-                :multiplier="hudMultiplier"
-                :bomb-count="hudBombCount"
-                :room-code="roomCode"
-                :hide-multiplier="isTwoPlayer"
-              />
+              <view class="table__hud-wrap">
+                <TableHud
+                  :multiplier="hudMultiplier"
+                  :bomb-count="hudBombCount"
+                  :room-code="roomCode"
+                  :hide-multiplier="isTwoPlayer"
+                />
+                <text v-if="ruleNoteText" class="table__rules-note">{{ ruleNoteText }}</text>
+              </view>
             </view>
           </view>
 
@@ -1877,6 +1893,23 @@ function onTrustee(on: boolean): void {
 }
 .table__me-info .table__hud {
   flex: 0 0 auto;
+}
+/** HUD + 本局规则偏差说明（2026-12-23）：竖向堆叠、右对齐、不挤压牌桌布局。 */
+.table__hud-wrap {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $ftl-space-2;
+  min-width: 0;
+}
+.table__rules-note {
+  max-width: 360px;
+  color: rgba($ftl-color-on-primary, 0.7);
+  font-size: $ftl-font-xs;
+  line-height: 1.35;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 /**
  * 手牌区（片② R732 / 2026-10-10 用户裁决）：牌**互相压住**，**恒单行**，

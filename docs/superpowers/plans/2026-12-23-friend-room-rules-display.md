@@ -457,6 +457,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 6：`DdzBoard` HUD 规则提示
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Modify: `apps/client/src/components/table/ddz/DdzBoard.vue`
