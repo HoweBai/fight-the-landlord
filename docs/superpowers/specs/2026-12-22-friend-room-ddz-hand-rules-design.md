@@ -1,7 +1,7 @@
 # 斗地主好友房牌型规则（另立片）
 
 - 日期：2026-12-22
-- 状态：设计对抗审查已处置，待实现计划
+- 状态：已实现（设计与计划对抗审查、独立代码审查与全量验证已处置；见文末）
 - 基线：`dev` @ `66d3086`（工作区既有 `AGENTS.md` 修改不触碰）
 - 关联：`docs/superpowers/specs/2026-12-22-friend-room-custom-rules-design.md`（上一片：除山西外全玩法规则覆盖）；`docs/superpowers/plans/deviation-ledger.md`
 
