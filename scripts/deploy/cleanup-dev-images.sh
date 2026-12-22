@@ -166,7 +166,7 @@ fi
 # 清理后回读：原存在的保留 tag 必须仍在。
 if after_out="$(docker image ls --format '{{.Tag}}' 2>/dev/null)"; then
   for t in "${KEEP_ORDER[@]}"; do
-    if [ -n "${TAG_NEWEST[$t]:-}" ] && ! printf '%s\n' "$after_out" | grep -Fxq "$t"; then
+    if [ -n "${TAG_NEWEST[$t]:-}" ] && ! grep -Fxq "$t" <<< "$after_out"; then
       failed=$((failed + 1))
       printf '❌ [cleanup-dev] 保留 tag 在清理后丢失：%s\n' "$t" >&2
     fi

@@ -76,7 +76,7 @@ export function ghcrPathAgrees(path: string, services: string[] = buildServices(
 }
 
 /**
- * M9 的扫描面：四个工作流 + `scripts/deploy/` 下的**五个**脚本 + `scripts/ops/` 下的**五个** ops 脚本
+ * M9 的扫描面：四个工作流 + `scripts/deploy/` 下的**六个**脚本 + `scripts/ops/` 下的**五个** ops 脚本
  * （脚本按**文本**读）。
  *
  * ⚠️ ops 那五个**逐个列出**、**不是** glob（设计 §5 第三轮 Minor 3）：写字面量

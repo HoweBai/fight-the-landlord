@@ -860,10 +860,16 @@ Total reclaimed space: 1.734GB
 
 **测试服自动清理（`deploy-dev.sh`）**：测试服每次部署（`bash scripts/deploy/deploy-dev.sh`）在 `deploy.sh` 成功且钉 IP 复核通过后，自动调用 `scripts/deploy/cleanup-dev-images.sh`：保留**当前部署 tag + 部署前运行中 tag（上一个运行 tag）**（同 tag 重跑时额外保留最新创建的一个旧 tag），删除其余本仓 14 个服务的 `dev-*` 镜像引用，最后再跑 `docker image prune -f`。不触碰 volumes、备份目录、运行中容器、上游基础镜像与非 `dev-*` tag。清理失败或被跳过时不回滚已上线版本，但脚本打印警告并以**退出码 2** 结束（部署本身退出码非 0/2 仍按失败处理）。正常连续部署后测试服保留约 2 个版本（≈20GB）；更早的 tag 仍可从 GHCR 重新拉取。
 
-⚠️ **盘满导致部署失败时的人工安全处置**：
-1. `docker system df` 与 `docker ps --format '{{.Image}}'` 确认当前运行 tag 与（如可辨认）上一个运行 tag；
-2. 在测试服上只清理更旧的 `dev-*` tag（可运行 `bash scripts/deploy/cleanup-dev-images.sh <当前tag> <上一个tag>`，保留当前+上一 tag），不要手工执行 `docker image prune -af` / `docker system prune -a --volumes`；
-3. 生产服务器仍按 R1307/R1314：只允许 `docker image prune -f`；若生产盘吃紧，应扩盘或按备份/日志排查，不能套用测试服的旧 tag 清理。
+⚠️ **盘满导致部署失败时的人工安全处置**（清理脚本只存在于 Git 仓库，不在服务器 `/srv/pokergame`）：
+1. 在本地仓库根先读取 `.env.deploy.local` 并确认当前运行 tag / 上一个运行 tag：
+   `set -a; . ./.env.deploy.local; set +a`
+   `ssh -i "$SSH_KEY" "${SSH_USER:-ubuntu}@$SSH_HOST" 'docker ps --format "{{.Image}}"'`
+   `ssh -i "$SSH_KEY" "${SSH_USER:-ubuntu}@$SSH_HOST" 'docker image ls --format "{{.Repository}}:{{.Tag}} {{.CreatedAt}}"'`
+2. 经 SSH stdin 运行仓库内清理脚本（只保留当前 + 上一个运行 tag，删除更旧 `dev-*`）：
+   `ssh -i "$SSH_KEY" "${SSH_USER:-ubuntu}@$SSH_HOST" "bash -s -- <当前tag> <上一个tag>" < scripts/deploy/cleanup-dev-images.sh`
+   不要手工执行 `docker image prune -af` / `docker system prune -a --volumes`。
+3. 若某个旧镜像因**已停止容器**引用而 `Conflict` 失败：在服务器用 `docker ps -a --filter status=exited` 定位引用旧镜像的容器，确认其已停止且不再需要后 `docker container rm <容器名>`，再重跑第 2 步；不要删除 volumes/备份/运行中容器。
+4. 生产服务器仍按 R1307/R1314：只允许 `docker image prune -f`；若生产盘吃紧，应扩盘或按备份/日志排查，不能套用测试服的旧 tag 清理。
 
 ⚠️ **已知设计点**：生产流水线的 `-f` **不会**动**带 tag 的旧版本镜像**（每版 14 个 ≈10.1GB）—— 它们被有意留下用于 ⑧ 的「秒级回滚」；生产磁盘增长仍以扩盘/运维为主。测试服已通过 `deploy-dev.sh` 自动限制旧 tag 累积。
 

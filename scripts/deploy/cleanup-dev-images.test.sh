@@ -34,17 +34,23 @@ dir="$FAKE_DIR"
 fmt=""
 case "${1:-} ${2:-}" in
   "ps --format")
+    if [ "${3:-}" != "{{.Image}}" ]; then echo "unexpected ps format: ${3:-}" >&2; exit 64; fi
     if [ "${FAKE_FAIL_PS:-0}" = 1 ]; then echo "ps failed" >&2; exit 1; fi
     cat "$dir/ps.txt"
     exit 0
     ;;
   "image ls")
+    if [ "${3:-}" != "--format" ]; then echo "unexpected ls args: $*" >&2; exit 64; fi
     if [ "${FAKE_FAIL_LS:-0}" = 1 ]; then echo "ls failed" >&2; exit 1; fi
     fmt="${4:-}"
     if [ "$fmt" = "{{.Tag}}" ]; then
+      if [ "${FAKE_FAIL_TAGLS:-0}" = 1 ]; then echo "tag ls failed" >&2; exit 1; fi
       sort -u "$dir/tags.txt"
-    else
+    elif [ "$fmt" = "{{.Repository}}:{{.Tag}} {{.CreatedAt}}" ]; then
       cat "$dir/images.tsv"
+    else
+      echo "unexpected ls format: $fmt" >&2
+      exit 64
     fi
     exit 0
     ;;
@@ -93,6 +99,9 @@ ${PREFIX}-unknown-svc:dev-0700290	2026-12-19 09:00:00 +0800 CST
 ${PREFIX}-edge:latest	2026-12-18 09:00:00 +0800 CST
 other/repo:dev-0700290	2026-12-17 09:00:00 +0800 CST
 ${PREFIX}-edge:dev-not-a-sha	2026-12-16 09:00:00 +0800 CST
+<none>:<none>	2026-12-15 09:00:00 +0800 CST
+mysql:8.0	2026-12-14 09:00:00 +0800 CST
+redis:7-alpine	2026-12-14 09:00:00 +0800 CST
 EOF
   cut -f1 "$dir/data/images.tsv" | sed 's/.*://' | sort -u > "$dir/data/tags.txt"
 }
@@ -128,6 +137,7 @@ check "A 不删未知服务" "! grep -Fq 'image rm -- ${PREFIX}-unknown-svc:dev-
 check "A 不删 latest" "! grep -Fq 'image rm -- ${PREFIX}-edge:latest' '$dir/data/log'"
 check "A 不删其它仓库" "! grep -Fq 'image rm -- other/repo:dev-0700290' '$dir/data/log'"
 check "A 不删非 sha tag" "! grep -Fq 'image rm -- ${PREFIX}-edge:dev-not-a-sha' '$dir/data/log'"
+check "A 不删 <none>/上游镜像" "! grep -Eq 'image rm -- (<none>:<none>|mysql:8.0|redis:7-alpine)' '$dir/data/log'"
 check "A rm 不带 -f" "! grep -Eq 'CMD image rm [^\\n]*-f' '$dir/data/log'"
 check "A prune 恰为 -f" "grep -Fxq 'CMD image prune -f' '$dir/data/log'"
 check "A 无 prune -a" "! grep -Eq 'CMD image prune [^\\n]*-a' '$dir/data/log'"
@@ -219,6 +229,17 @@ rc=$?
 set -e
 check "H prune 失败非零" "[ $rc -ne 0 ]"
 check "H prune 失败仍打印摘要" "printf '%s' \"\$out\" | grep -q '保留 tag' && printf '%s' \"\$out\" | grep -q 'prune'"
+
+# H2: 清理后回读失败 ⇒ 非零且打印失败摘要
+dir="$(make_case tagls_fail)"
+write_fixtures "$dir" "${PREFIX}-edge:dev-1c8ae30
+"
+set +e
+out="$(FAKE_FAIL_TAGLS=1 run_cleanup "$dir" direct dev-1c8ae30 dev-0b6c990 2>&1)"
+rc=$?
+set -e
+check "H2 回读失败非零" "[ $rc -ne 0 ]"
+check "H2 回读失败仍打印摘要" "printf '%s' \"\$out\" | grep -q '保留 tag' && printf '%s' \"\$out\" | grep -q '失败'"
 
 # I: 无效 current / keep 参数 fail-closed
 for badval in 'latest' 'dev-*' 'dev-1c8ae30 bad' ''; do

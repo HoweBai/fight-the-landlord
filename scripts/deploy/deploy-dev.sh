@@ -6,6 +6,10 @@
 #
 # 用法：bash scripts/deploy/deploy-dev.sh        # 无参数
 #
+# 流程：① tag → ② GitHub images 构建 → ③ deploy.sh → ④ 钉 IP 复核 → ⑤ 清理旧 dev 镜像
+#      （仅部署成功并复核通过后；保留当前 tag + 部署前运行 tag，同 tag 重跑额外保留最新旧 tag；
+#       采集失败跳过清理并以退出码 2 结束，不影响已上线版本）。
+#
 # 2026-10-27 起**本机不再构建**（本地可能没有 Docker）：
 #   ① `git tag dev-<7 位短 sha>` + 推 origin —— 推 tag 即触发 GitHub `images` workflow；
 #   ② 用 `gh` 等该 tag 的构建成功（幂等：已有成功 run 直接复用）；
@@ -142,6 +146,7 @@ SSH_USER_="${SSH_USER:-ubuntu}"
 SSH_TARGET="${SSH_USER_}@${SSH_HOST}"
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
 IMAGE_PREFIX_BASE="ghcr.io/howebai/fight-the-landlord"
+ALLOWED_SERVICES="$(bash scripts/deploy/cleanup-dev-images.sh --list-services)"
 PREV_DEV_TAGS=()
 PREV_CAPTURE_OK=0
 if prev_images="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'docker ps --format "{{.Image}}"' 2>/dev/null)"; then
@@ -151,8 +156,10 @@ if prev_images="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'docker ps --format "{{.Ima
     [ -n "$img" ] || continue
     case "$img" in
       "$IMAGE_PREFIX_BASE"-*:dev-*)
+        repo="${img%:*}"
+        svc="${repo#"$IMAGE_PREFIX_BASE"-}"
         tag="${img##*:}"
-        if [[ "$tag" =~ ^dev-[0-9a-f]{7,40}$ ]]; then
+        if printf '%s\n' "$ALLOWED_SERVICES" | grep -Fxq "$svc" && [[ "$tag" =~ ^dev-[0-9a-f]{7,40}$ ]]; then
           raw_prev+=("$tag")
         fi
         ;;
