@@ -444,3 +444,16 @@ describe('自定义牌型规则（视图快照）', () => {
     ).toBe(true);
   });
 });
+
+describe('hint 部分规则对象入口归一（防御）', () => {
+  it('部分规则未给 pairStraightMinLength 时按默认 3（保守放行长度 2 目标）', () => {
+    const partial = { straightMinLength: 4 } as never;
+    expect(
+      hasBeatablePlay(
+        [c(3), c(3), c(4), c(4)],
+        { type: HandType.PairStraight, keyRank: 10, length: 2 },
+        partial,
+      ),
+    ).toBe(true);
+  });
+});

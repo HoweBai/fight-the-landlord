@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ValidationPipe } from '@nestjs/common';
 import {
   DEFAULT_DDZ_HAND_RULES,
-  DEFAULT_DDZ_RULES,
   ErrCode,
 } from '@fight-the-landlord/protocol';
 import { RoomsService, toRoomInfo } from '../src/rooms/rooms.service';
@@ -239,6 +238,5 @@ describe('好友房斗地主牌型规则（ddzHandRules）', () => {
       service as unknown as { writeMeta: (room: unknown) => Promise<void> }
     ).writeMeta({ ...created3, players: [], gameType: 'paodekuai' });
     expect(redis.hashes.get('room:DDZHM7')!.ddzHandRules).toBe('');
-    expect(DEFAULT_DDZ_RULES).toBeDefined();
   });
 });

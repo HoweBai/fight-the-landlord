@@ -234,7 +234,7 @@ function takeRun(
       ? rules.straightMinLength
       : groupLen === 2
         ? rules.pairStraightMinLength
-        : MIN_RUN_LENGTH[3];
+        : MIN_PLANE_LENGTH;
   if (length < minLen) return null;
   const counts = countByRank(hand);
   for (let start = Rank.Rank3; start + length - 1 < Rank.Rank2; start++) {
@@ -257,8 +257,8 @@ function takeRun(
   return null;
 }
 
-/** 各主体的**最小**组数（玩法 §4：顺子 ≥5 张、连对 ≥3 组、飞机 ≥2 组）。 */
-const MIN_RUN_LENGTH: Record<1 | 2 | 3, number> = { 1: 5, 2: 3, 3: 2 };
+/** 飞机主体的最小连续组数（顺子/连对最短长度由本局 `DdzHandRulesConfig` 决定）。 */
+const MIN_PLANE_LENGTH = 2;
 
 /** 飞机带单 / 飞机带对：主体取最小可压的连续三张，翅膀取**去掉主体后**最小的合法组合。 */
 function takePlaneWithWings(
@@ -268,7 +268,7 @@ function takePlaneWithWings(
   wingSize: 1 | 2,
   rules: DdzHandRulesConfig,
 ): Card[] | null {
-  if (!rules.airplaneWithWingsEnabled || planeLen < MIN_RUN_LENGTH[3]) return null;
+  if (!rules.airplaneWithWingsEnabled || planeLen < MIN_PLANE_LENGTH) return null;
   const counts = countByRank(hand);
   for (let start = Rank.Rank3; start + planeLen - 1 < Rank.Rank2; start++) {
     if (start <= keyRank) continue;

@@ -73,8 +73,9 @@ export class BotPlayer {
   /**
    * §4.2 / §9.4 的唯一入口。
    *
-   * ⚠️ **动作是否合法由 game-service 裁判**（R206 末段）：本服务只做「明显非法」的自检
-   * （空动作 / 牌不在自己的裁剪手牌里）；被 game-service 拒绝后由**它**回退规则引擎重决策。
+   * ⚠️ **动作是否合法由 game-service 裁判**（R206 末段）：本服务按当前规则做不在手 /
+   * 牌型非法 / 压不过 / 首出空数组的自检，失败回落规则引擎；被 game-service 拒绝后由**它**
+   * 再以规则引擎重决策（权威兜底）。
    */
   async decide(req: RobotDecideRequest): Promise<RobotDecideResponse> {
     const view = req.view;
@@ -123,9 +124,10 @@ export class BotPlayer {
    * 难度差异只体现在 `model`（`skillLevel` → `MODEL_BY_SKILL` 随请求下发）。
    *
    * ```
-   * 三档一律先走 DouZero → douzero  ├─ 合法动作 ⇒ { kind:'play', source:'douzero' }
-   *                                ├─ 空数组 ⇒ { kind:'pass', source:'douzero' }（明确 pass，不降级）
-   *                                └─ 超时/HTTP 错/明显非法 ⇒ 落到规则引擎
+   * 三档一律先走 DouZero → douzero  ├─ 合法动作（在手 + 当前规则牌型合法 + 压得过目标）
+   *                                │   ⇒ { kind:'play', source:'douzero' }
+   *                                ├─ 跟牌空数组 ⇒ { kind:'pass', source:'douzero' }（明确 pass，不降级）
+   *                                └─ 超时/HTTP 错/不在手/牌型非法/压不过/首出空数组 ⇒ 落到规则引擎
    * 落到规则引擎 → rule            ├─ 有解 ⇒ { kind:'play', source:'rule' }
    *                                └─ 无解 ⇒ { kind:'pass', source:'rule' }
    * ```

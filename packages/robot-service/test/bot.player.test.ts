@@ -204,8 +204,8 @@ describe('BotPlayer —— lastMoveMeta 键缺失的一次性告警（Minor 5）
   it('键缺失 ⇒ 恰好一条 WARN（第二次不再记）；合法的 null 不告警', async () => {
     const { sink, records } = createCapturingSink();
     Logger.overrideLogger(createRedactingLogger(sink, { service: 'robot-service' }));
-    // 片② D1：三档**都**先走 DouZero ⇒ 替身必须**抛错**，决策才会回退到 ruleDecide（一次性 WARN 记在那里）。
-    // 替身若返回 `[]`，空数组按协议是「明确 pass」⇒ 不进 ruleDecide ⇒ 本条用例空转。
+    // 片② D1：三档**都**先走 DouZero ⇒ 替身抛错可稳定进入 ruleDecide（一次性 WARN 记在那里）。
+    // （注意：现在是跟牌目标存在时空数组才会直接 pass/douzero；缺失 meta 按首出处理，空数组也会回退。）
     const { bot } = makePlayer(async () => {
       throw new Error('boom');
     });
@@ -220,7 +220,7 @@ describe('BotPlayer —— lastMoveMeta 键缺失的一次性告警（Minor 5）
     expect(warns[0]!.msg).toContain('bot-1234abcd');
 
     // 正对照：合法的 `null`（首出）不记 —— 用**新实例**（一次性闸是实例级的，别被上一条吃掉）；
-    // 同样须**抛错**：不抛则 `[]` ⇒ pass/douzero，`null` 分支根本没被考到（假绿）。
+    // 这里同样用抛错替身稳定进入 ruleDecide，`null` 分支才会被考到（否则可能走 DouZero 决策轨）。
     const { bot: freshBot } = makePlayer(async () => {
       throw new Error('boom');
     });

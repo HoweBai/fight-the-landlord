@@ -17,6 +17,7 @@ import {
   DDZ_MAX_PLANE_LENGTH,
   DDZ_MAX_STRAIGHT_LENGTH,
   DEFAULT_DDZ_HAND_RULES,
+  resolveDdzHandRules,
   canBeat,
   HandType,
   parseHand,
@@ -42,14 +43,15 @@ export type BeatTargetView = BeatTarget | null;
 export function buildBeatTarget(
   recentActions: readonly RecentAction[],
   mySeat: number,
-  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
+  rules: Partial<DdzHandRulesConfig> = DEFAULT_DDZ_HAND_RULES,
 ): BeatTargetView {
+  const r = resolveDdzHandRules(rules);
   // 从后往前找第一条非 null
   for (let i = recentActions.length - 1; i >= 0; i--) {
     const a = recentActions[i]!;
     if (!a.cards) continue;
     if (a.seat === mySeat) return null; // 最后一手是我出的 ⇒ 我首出
-    return parseHand(a.cards, rules);
+    return parseHand(a.cards, r);
   }
   return null; // 窗口里全是 pass 或空 ⇒ 首出
 }
@@ -69,8 +71,9 @@ export interface HintCandidate {
 export function suggestPlays(
   hand: readonly Card[],
   target: BeatTargetView,
-  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
+  rules: Partial<DdzHandRulesConfig> = DEFAULT_DDZ_HAND_RULES,
 ): HintCandidate[] {
+  const r = resolveDdzHandRules(rules);
   const counts = new Map<number, Card[]>();
   for (const c of hand) {
     const arr = counts.get(c.r) ?? [];
@@ -84,7 +87,7 @@ export function suggestPlays(
     if (cards.length === 0) return;
     let parsed: ParsedHand;
     try {
-      parsed = parseHand(cards, rules);
+      parsed = parseHand(cards, r);
     } catch {
       return;
     }
@@ -112,7 +115,7 @@ export function suggestPlays(
   const bigJoker = hand.find((c) => c.r === 30);
   if (smallJoker && bigJoker) tryPush([smallJoker, bigJoker]);
 
-  // 顺子（5+ 连续单张，不含 2/王）
+  // 顺子：连续单张，最短长度按本局规则 `straightMinLength`，不含 2/王
   const straightRanks = ranks.filter((r) => r >= 3 && r <= 14);
   for (let i = 0; i < straightRanks.length; i++) {
     const run: Card[] = [];
@@ -121,10 +124,10 @@ export function suggestPlays(
       run.push(counts.get(cur)![0]!);
       cur++;
     }
-    if (run.length >= rules.straightMinLength) {
+    if (run.length >= r.straightMinLength) {
       // 枚举所有合法长度（最短由本局规则快照决定，最大受点数上限约束）的连续子段
       const maxLen = Math.min(run.length, DDZ_MAX_STRAIGHT_LENGTH);
-      for (let len = rules.straightMinLength; len <= maxLen; len++) {
+      for (let len = r.straightMinLength; len <= maxLen; len++) {
         for (let start = 0; start + len <= run.length; start++) {
           tryPush(run.slice(start, start + len));
         }
@@ -169,10 +172,11 @@ export function suggestPlays(
 export function hasBeatablePlay(
   hand: readonly Card[],
   target: BeatTargetView,
-  rules: DdzHandRulesConfig = DEFAULT_DDZ_HAND_RULES,
+  rules: Partial<DdzHandRulesConfig> = DEFAULT_DDZ_HAND_RULES,
 ): boolean {
   // 我首出（无目标）⇒ 永远能出，按钮全显。
   if (!target) return true;
+  const r = resolveDdzHandRules(rules);
 
   const groups = new Map<number, Card[]>();
   for (const card of hand) {
@@ -186,7 +190,7 @@ export function hasBeatablePlay(
   const beats = (cards: Card[]): boolean => {
     let parsed: ParsedHand;
     try {
-      parsed = parseHand(cards, rules);
+      parsed = parseHand(cards, r);
     } catch {
       return false;
     }
@@ -339,7 +343,7 @@ export function hasBeatablePlay(
     case HandType.Straight: {
       const len = target.length;
       // 长度越界即枚举盲区 ⇒ 保守放行（上下界来自本局规则 + protocol 上限常量）。
-      if (len < rules.straightMinLength || len > DDZ_MAX_STRAIGHT_LENGTH) return true;
+      if (len < r.straightMinLength || len > DDZ_MAX_STRAIGHT_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const cards = windowCards(w, 1);
         if (cards && beats(cards)) return true;
@@ -350,7 +354,7 @@ export function hasBeatablePlay(
     // 连对：等长连续对子窗。
     case HandType.PairStraight: {
       const len = target.length;
-      if (len < rules.pairStraightMinLength || len > DDZ_MAX_PAIR_STRAIGHT_LENGTH) return true;
+      if (len < r.pairStraightMinLength || len > DDZ_MAX_PAIR_STRAIGHT_LENGTH) return true;
       for (const w of continuousWindows(len)) {
         const cards = windowCards(w, 2);
         if (cards && beats(cards)) return true;

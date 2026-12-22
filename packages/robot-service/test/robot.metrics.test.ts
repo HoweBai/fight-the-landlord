@@ -154,6 +154,27 @@ describe('robot 决策指标（监控片 T5 / 规格 §2.2）', () => {
     expect(await counterValue('robot_decision_errors_total', { reason: 'douzero_invalid_cards' })).toBe(before + 1);
   });
 
+  it('②‴ DouZero 首出返回空数组 ⇒ errors{reason="douzero_invalid_cards"} +1 并回落规则引擎', async () => {
+    const { service } = makeService(async () => []);
+    const before = await counterValue('robot_decision_errors_total', { reason: 'douzero_invalid_cards' });
+
+    const res = await service.decide(
+      request({
+        view: view({ recentActions: [] }),
+        features: features({
+          lastMove: [],
+          lastMovePosition: '',
+          lastMoveMeta: null,
+          playedCards: { landlord: [], landlord_down: [], landlord_up: [] },
+          actionSeq: [],
+        }),
+      }),
+    );
+
+    expect(res).toEqual({ kind: 'play', cards: [5], source: 'rule' });
+    expect(await counterValue('robot_decision_errors_total', { reason: 'douzero_invalid_cards' })).toBe(before + 1);
+  });
+
   it('③ 叫抢期恒 {result="rule"} 但**不是失败**（Y4：不调 DouZero、errors 不增）', async () => {
     const { service, client } = makeService(async () => []);
     const beforeRule = await counterValue('robot_decisions_total', { result: 'rule', skill: 'advanced' });
