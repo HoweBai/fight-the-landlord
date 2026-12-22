@@ -11,6 +11,11 @@
 - 牌型：`bareTrioEnabled`、`trioWithPairEnabled`、`bareAirplaneEnabled`、`fourWithTwoEnabled`、`fourWithTwoPairKickerAllowed`、`airplaneWings`
 - 计分：`bombMultiplierEnabled`、`guanMultiplierEnabled`、`springMultiplierEnabled`、`baobenEnabled`、`multiplierCap`（1..1024）
 
+展示层（2026-12-23）：好友房列表项「规则」与牌桌「更多 → 规则」按 `RoomInfo.pdkRules` /
+`PdkPlayerView.pdkRules` 快照展示上述可配置规则；默认等值保持静态通用说明，无快照/坏形状回落
+全局配置或静态文案；`view` 存在时只读 `view`（等待发牌期间才使用进房回包房间快照）；客户端只做
+字段展示，不本地计算倍数或胜负。
+
 ## 1. 用牌
 
 - 使用一副扑克中的 **48 张**：54 张去掉大小王、黑桃 2、梅花 2、方块 2、黑桃 A。

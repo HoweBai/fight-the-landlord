@@ -3,7 +3,7 @@
 - 日期：2026-12-23
 - 基线：`dev` @ `8e9d15d`
 - 设计 spec：`docs/superpowers/specs/2026-12-23-friend-room-rules-display-design.md`
-- 状态：待计划对抗审查
+- 状态：已实现（Task 0–7 完成，含设计/计划/代码审查与全量验证；见文末）
 
 ## Global Constraints
 
@@ -507,6 +507,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 6.5：独立代码审查（BASE..HEAD）与修复
 
+- 状态：[x] 已完成（独立 reviewer 无 Critical；Important 5 / Minor 5 已处置；修复提交 `24005d8`）
+
 **流程**
 
 1. 暂停功能开发，核对 `git status` 工作区；确保本片已完成 Task 1–6 提交。
@@ -523,6 +525,8 @@ export function applyPdkRuleSnapshot(
 ---
 
 ## Task 7：文档/台账、spec/plan 完成记录与全量验证
+
+- 状态：[x] 已完成（文档/台账/完成记录已补；全量验证见文末）
 
 **Files**
 
@@ -603,3 +607,30 @@ export function applyPdkRuleSnapshot(
 - **低优先级**：Task 1 补 helper 边界、Task 3 补回归命令、Task 4 `.table__rule-dialog` 局部 z-index
   不改变 lobby/game 通知层级、Task 7 doc-sync 规避与 `git diff --check`/ledger 脚本、旧 spec D18
   关闭说明。
+
+## 代码审查记录（独立 reviewer，8e9d15d..24005d8）
+
+- 结论：无 Critical；Important 5 / Minor 5。
+- Important 处置：
+  1. 手拼麻将复合 `modeKey` → 改用 `modeKeyOf` 单源（`24005d8`）。
+  2. 非法 view 下仍套大厅换三张选择 → 条件收紧为 `!ctx && !hasViewProp` + 回归测试。
+  3. DDZ 四带二关闭文案自指 → 改为「关闭（两张带牌随四带二关闭）」+ 单测 + spec 同步。
+  4. Task 7 文档/完成记录/全量验证 → 已补 4 份文档 + 台账 + spec/plan 记录并执行验证。
+  5. 测试判别力缺口 → 补 WS ack 前不写快照、`data` 缺失、`createAndJoin`、view 麻将/sx
+     不套大厅选择、非法 view、table view 覆盖 roomSnapshot、DDZ 四带二关闭用例。
+- Minor 处置：稀疏麻将快照完整键守卫（sx 区分 `SxRulesInput`）+ 测试；陈旧注释同步；
+  HUD 多偏差提示行未做真浏览器视觉走查登记为已知边界；helper 静态子句锚点由测试锁定；
+  并行提交 `08ac95e` 非本片，未触碰未回滚。
+
+## 完成与验证记录（2026-12-23）
+
+- 本片提交：`47e2814`（spec/plan）、`855b2ce`（helper）、`067555e`（GameRuleDialog）、
+  `42bbe9c`（store + game.vue）、`79ed67c`（MoreMenu + table 规则入口）、`4567292`（Settlement）、
+  `49ea841`（DdzBoard HUD）、`24005d8`（代码审查修复）、收尾文档提交（本记录）。
+- 验证：
+  - `pnpm -C apps/client test`：167 passed + 2 skipped files（2371 passed / 2 skipped）；
+    仅既有环境失败 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test，基线既有）。
+  - `pnpm -C apps/client run lint`（`vue-tsc --noEmit`）：通过。
+  - `pnpm -C packages/shared test`：70 files / 828 passed（含 `mahjong/doc-sync.test.ts`）。
+  - `git diff --check`：无输出；`node scripts/ledger-counts.mjs`：§0 与 §1.x 逐区一致。
+  - 工作区仅余既有 `M AGENTS.md`（未触碰）；未推送、未合 master、未部署。

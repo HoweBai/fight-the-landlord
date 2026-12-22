@@ -1,8 +1,7 @@
 # 好友房规则展示对齐（仅展示层）
 
 - 日期：2026-12-23
-- 状态：设计与计划对抗审查已处置，待实现（计划见
-  `docs/superpowers/plans/2026-12-23-friend-room-rules-display.md`）
+- 状态：已实现（设计/计划对抗审查、独立代码审查与全量验证已处置；见文末）
 - 基线：`dev` @ `8e9d15d`（工作区既有 `M AGENTS.md` 不触碰；另不触碰任何
   `docs/*test-server-deploy-cleanup*`、`scripts/deploy/*cleanup*` 等非本片文件）
 - 关联：`docs/superpowers/specs/2026-12-22-friend-room-custom-rules-design.md`（D18 已知边界）、
@@ -567,3 +566,38 @@ export function applyPdkRuleSnapshot(
 - **低优先级**：补充 helper 边界、pdk/mahjong 反向换三张、`game-page-variant`/`lobby-ux` 等回归命令、
   `.table__rule-dialog` 局部 z-index、PdkBoard Settlement 不传 props、HUD CSS 源码断言、文档
   doc-sync 规避与 `git diff --check`。
+
+### 2026-12-23 独立代码审查（8e9d15d..24005d8）
+
+结论：**无 Critical；Important 5 / Minor 5**，全部处置：
+
+- **Important-1（手拼麻将复合 modeKey 违反 `modeKeyOf` 单源）**：已改为
+  `findModeByKey(modeKeyOf({ id: ctx.gameType, variant: ctx.variant }))`，见 `24005d8`。
+- **Important-2（非法 view 下仍套大厅换三张选择）**：条件收紧为 `!ctx && !hasViewProp`；
+  补「非法 view（`gameType:'nope'`）+ 大厅换三张开 → 显示全局关」回归测试。
+- **Important-3（DDZ 四带二关闭文案自指）**：改为 `关闭（两张带牌随四带二关闭）`，补
+  `fourWithTwoEnabled=false && fourWithTwoPairsEnabled=true` 单测并同步本 spec §4.1。
+- **Important-4（Task 7 文档/完成记录/全量验证）**：已补 `docs/client-protocol.md`、
+  `docs/games/doudizhu.md`、`docs/games/paodekuai.md`、`docs/games/mahjong.md`、台账、spec/plan
+  完成记录并执行全量验证（见 §10）。
+- **Important-5（测试判别力缺口）**：补 WS ack 前不写 `roomSnapshot`、`data` 缺失、
+  `createAndJoin` 写快照、view 麻将/sx 快照不套大厅选择、非法 view 不套大厅选择、
+  table 同场景 view 覆盖 roomSnapshot 相反值、DDZ 四带二关闭文案测试。
+- **Minor-1（只有 preset 的稀疏麻将快照被 parser 补默认）**：新增完整快照必需键守卫
+  `isMahjongSnapshotShape`（sx 按 `SxRulesInput`/完整配置分别校验），补
+  `{preset:'chengdu'}`、`{preset:'shanxi', sx:{}}` 回落测试。
+- **Minor-2（陈旧注释）**：同步 MoreMenu/DdzBoard/GameRuleDialog/more-menu.test 的入口清单与
+  lobby/game/table 前缀说明。
+- **Minor-3（HUD 多偏差提示行长度风险）**：保留 `max-width` + 自动换行与组件/CSS 源码断言；
+  本片未做真浏览器视觉走查，登记为已知边界（完整规则见规则弹层）。
+- **Minor-4（helper 含静态子句）**：输出子句与 `GAME_MODES` 关键锚点由单测锁定；登记为维护锚点。
+- **Minor-5（审查区间混入非本片提交）**：`08ac95e` 为并行测试服清理片文档提交，未触碰、未回滚、
+  不计入本片交付。
+
+## 10. 最终验证（2026-12-23）
+
+- client 全量：`167 passed | 2 skipped files`（`2371 passed | 2 skipped`），仅既有环境失败
+  `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test，基线既有）；`vue-tsc --noEmit` 通过。
+- shared 全量：`70 files / 828 passed`（含 `mahjong/doc-sync.test.ts`）。
+- `git diff --check` 无输出；`node scripts/ledger-counts.mjs` 输出「§0 与 §1.x 逐区一致」。
+- 工作区仅余既有 `M AGENTS.md`（未触碰）。

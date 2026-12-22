@@ -75,6 +75,8 @@
 
 ⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）/ `ddzHandRules`（斗地主 3/2 人牌型规则：三带一/三带二/飞机带翅膀/四带二三开关/顺子·连对最短长度，独立字段）；服务端合并全局默认并冻结房间快照，`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules`。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules` 与 `ddzHandRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。斗地主对局视图（3/2 人 `PlayerView`/`Ddz2PlayerView`）在房间带牌型快照时输出 `ddzHandRules`，客户端提示/本地合法性/播报必须使用该快照而非写死标准规则；字段名不得叫 `rules`。
 
+⚠️ 规则展示契约（2026-12-23，客户端展示层）：`GameRuleDialog` 支持可选 `room`/`view` 快照（大厅/玩法页顶部规则仍为全局/静态）。来源优先级严格为「`view` 存在只读 `view`（无有效快照回落全局/静态，不读 `room`）→ `view` 为空才读 `room` 快照 → 全局配置（客户端最近一次配置）→ 静态文案」；范围标签区分 `本局规则（对局快照）` / `本房规则（房间快照）` / `全局配置（按最近配置）` / `通用规则说明`。麻将文案走 `buildMahjongRuleSummary`；斗地主/跑得快经纯展示 helper 按快照改写可配置段落（默认等值保持静态原文）。好友房列表项「规则」入口打开房间快照（不触发进房/导航/额外请求）；牌桌「更多 → 规则」展示本局视图快照，等待发牌期间可用 REST 占座回包 `RoomInfo` 作为客户端内部 `roomSnapshot`（`view` 到达后只以 `view` 为准）。斗地主 HUD 与结算面板按 `ddzRules`/`ddzHandRules` 展示非默认偏差说明（炸弹不翻倍/春天·反春不翻倍/封顶 N 倍/牌型偏差）；结算数字仍逐字渲染服务端 `settlement` 字段，不本地计算；本片不新增任何线上字段，`rules` 仍为禁出站键。
+
 **鉴权**：`Authorization: Bearer <accessToken>`。公开路径**恰好五条**（上表 1–3 + `/api/health` + `/api/health/live`），
 其余一律要令牌。
 

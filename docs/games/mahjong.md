@@ -307,6 +307,7 @@ S6 已完成 `exchangeable` 换三张红中：协议动作 `game.play` 的 `exch
 - 点开介绍只刷新规则视图，不改变玩家选中的玩法/场次。
 - 打开介绍时不会实时推送；后台改动在下一次点开时生效。
 - 玩法介绍按 variant 参数化：xlch 卡弹层展示血流成河流程文案（§3A 口径），计分/番表段仍读后台配置；xzdd 卡文案不变。
+- 展示层（2026-12-23）：房间/对局快照优先（`RoomInfo.mahjongRules`/`sxRules` 或 `MahjongPlayerView.mahjongRules`），有快照时直接用 `buildMahjongRuleSummary` 展示且不套大厅换三张选项；旧房无快照时按 `profileId`（校验 `baseVariant`）覆盖换三张，否则回落全局配置；好友房列表/牌桌规则弹层统一使用该来源优先级。
 
 ## 9. 首版不做
 
