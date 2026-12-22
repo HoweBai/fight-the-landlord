@@ -76,7 +76,7 @@ export function botNamesLockKey(code: string): string {
 /**
  * **补位死线**（本片 · spec §3.1 / R904b）：派生键 `room:{code}:fillat`，值是**毫秒时间戳**。
  *
- * ⚠️ 为什么不是元数据 Hash 的一个字段：§10.1 的 `META_FIELDS` **恰好九个**，
+ * ⚠️ 为什么不是元数据 Hash 的一个字段：§10.1 的 `META_FIELDS` 由机械枚举维护，
  * 加字段会让 `readMeta` 把它当坏数据。⇒ 走派生键（与 `seats` / `cardcount` 同形）。
  *
  * ⚠️ 为什么要落盘：每轮扫描现抽会让同一个房间的死线**漂移**
@@ -91,7 +91,7 @@ export function fillAtKey(code: string): string {
  * INCR 计数（成功开局/重试预算耗尽后随房回收）。
  *
  * ⚠️ 为什么落派生键而不是 `RoomMeta` 字段：§10.1 的 `META_FIELDS` 是**机械闸**（恰好
- * 那几个字段），加字段会让 `readMeta` 把它当坏数据。
+ * 枚举出的字段），加字段会让 `readMeta` 把它当坏数据。
  * ⚠️ **必须进 `deleteRoom` 的删除集**（RH3-d），否则回收后留孤儿键。
  */
 export function startAttemptsKey(code: string): string {

@@ -231,6 +231,28 @@ if (grabActions >= (antiRobGranted ? 4 : 3)):   // ② 收口（对决策计数�
 
 不满足上表任一组合的牌组为**非法**，服务端必须拒绝该次出牌，返回错误码 `13006`。
 
+### 4.4 好友房牌型规则（`ddzHandRules`，2026-12-22）
+
+好友房创建时（仅 `mode='practice'` + `gameType='doudizhu'`，3 人/2 人共用）可提交稀疏覆盖
+`ddzHandRules`（独立于计分规则 `ddzRules`；字段名不得叫 `rules`）。服务端合并默认并冻结
+房间快照，默认值恒等于本节 §4 标准规则，旧房/无快照路径逐字不变：
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `trioWithSingleEnabled` | `true` | 三带一 |
+| `trioWithPairEnabled` | `true` | 三带二 |
+| `airplaneWithWingsEnabled` | `true` | 飞机带单/带对（含 4 三张特判）；裸飞机不受影响 |
+| `fourWithTwoEnabled` | `true` | 6 张四带二总开关 |
+| `fourWithTwoPairKickerAllowed` | `true` | 四带二的两张带牌可同点成对（仅 `fourWithTwoEnabled=true` 时生效） |
+| `fourWithTwoPairsEnabled` | `true` | 8 张四带两对 |
+| `straightMinLength` | `5` | 顺子最少张数（整数 3..12） |
+| `pairStraightMinLength` | `3` | 连对最少对子组数（整数 2..12） |
+
+- 被关闭的牌型解析为非法（`13006`）；牌型比较仍按 §5 不变（同牌型、同 `length` 才能互压）。
+- 炸弹/王炸/单张/对子/三张/裸飞机始终合法；顺子/连对主体仍不含 2 与王；带牌宽松约束不变。
+- 客户端提示/本地合法性/牌型播报读取对局视图 `ddzHandRules` 快照并调用 protocol 规则函数，
+  不写死规则常量；旧视图缺字段回落标准规则。
+
 ---
 
 ## 5. 牌型比较
@@ -505,6 +527,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 | 54 张牌堆、17×3 + 3 底牌 | `[已实现]` |
 | 点数大小（DouZero 编码，§1.3 唯一） | `[已实现]` |
 | 14 种牌型识别 | `[已实现]`（判定优先级正确：`3333` 判为炸弹而非三带一） |
+| **好友房牌型规则（`ddzHandRules`）** | `[已实现]`（§4.4；protocol 规则感知 `parseHand`/autoplay、room/game 快照、robot 自检、客户端提示/表单统一走快照；默认等于标准规则） |
 | 顺子/连对/飞机主体不含 2 与王 | `[已实现]`（`isContinuous` 已拦截主体） |
 | **带牌/翅膀允许 2 与王，且翅膀结构已校验** | `[已实现]`（宽松派；`a.ones.length` / `a.pairs.length` 已校验翅膀结构） |
 | 牌型比较 | `[已实现]`（决策顺序**等价**；唯一分歧输入 `(王炸, 王炸)` 在一副牌下不可达） |
@@ -515,7 +538,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 | **春天 / 反春天** | `[已实现]`（`shared/src/ddz/settle.ts:27-28,63-64` 的 `resolveSpring()`；`settle.test.ts:72,78`） |
 | **`turnDeadlineAt` 字段** | `[已实现]`（`shared/src/ddz/types.ts:67` **必填** + `protocol/src/views.ts:66` ⇒ 客户端可显示倒计时） |
 | **牌值映射单一真源** | `[已实现]`（映射唯一实现在 `protocol/src/codec.ts`；`ddz/game.ts`/`ddz/play.ts` 均引用它；旧 `robot-service` 的 `getAllCards()` **已删除** —— C7/`a0ebda6`，全仓生产代码 0 命中） |
-| **机器人服务产出的动作合法性** | `[已实现]`（DouZero 侧**仍可**产出玩法判非法的动作：`douzero/src/move_generator.py` 的同点数两张充当飞机带单翅膀、`move_detector.py` 认 `3333+4444` 为四带两对；但 `game-service/src/game/game.service.ts:546-556` 在**同一次转移内**回退规则引擎重决策 —— §9.4 逐字「动作被规则拒绝 ⇒ 必须回退规则引擎重决策，不得直接 pass」⇒ **不再「白送回合」**。⚠️ 残留观察：机器人侧 `bot.player.ts:137-146` 的 `isPlausible()` 只查「牌在不在手」、不查牌型 —— 属内部质量，不是规格缺口） |
+| **机器人服务产出的动作合法性** | `[已实现]`（DouZero 侧仍可能产出玩法/当前规则判非法的动作；`robot-service/src/robot/bot.player.ts` 已增加牌型/压牌自检：不在手 / 牌型非法 / 压不过 / 首出空 pass 均按 `douzero_invalid_cards` 回落规则引擎；`game-service/src/game/game.service.ts` 仍在**同一次转移内**权威校验并回退规则引擎重决策 —— §9.4 逐字「动作被规则拒绝 ⇒ 必须回退规则引擎重决策，不得直接 pass」⇒ **不再「白送回合」**） |
 
 ### 11.1 错误码映射
 
@@ -555,7 +578,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 
 ### 12.3 出牌与胜负
 
-- 牌型与比较完全同 §4/§5（14 种牌型、炸弹、王炸、顺子类限制等），复用 `rule.ts`。
+- 牌型与比较完全同 §4/§5（14 种牌型、炸弹、王炸、顺子类限制等），复用 `rule.ts`；好友房 `ddzHandRules` 牌型规则快照与 3 人共用同一份（默认标准规则）。
 - 地主先出；轮流出牌；领出不能过牌；对手过牌即结束一墩（`lastPlayedHand=null`、`currentPlayer=lastPlayerIdx`），最后出牌者重新领出。
 - **地主胜**：地主出完 24 张（手牌为空）。
 - **农民胜**：农民剩余手牌数 ≤ `letCount`（即已出牌数 ≥ 21 − 让牌数）时立即获胜。
@@ -570,6 +593,6 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 
 ### 12.5 超时 / 托管 / 机器人 / 记牌器
 
-- 叫抢超时 = 不抢；出牌超时 = 与 §9.1 相同四步（最小同型可压 → 最小炸弹 → 王炸 → 过牌；首出最小单张）；托管共用 `decideDdz2AutoAction`。
+- 叫抢超时 = 不抢；出牌超时 = 与 §9.1 相同四步（最小同型可压 → 最小炸弹 → 王炸 → 过牌；首出最小单张）；托管共用 `decideDdz2AutoAction`；超时/托管自动动作读取会话 `ddzHandRules` 快照，不产出被禁牌型。
 - 2 人场**不补机器人**、**不开记牌器**（`capabilitiesFor('doudizhu', 2)`：`bots=false, cardCounter=false`）。
 - 旧客户端入 2 人房：REST/WS `room.join` 须带 `playerCount:2`，否则 `12012` 不占座。

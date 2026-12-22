@@ -73,7 +73,7 @@
 
 ⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）/ `sx`（山西麻将，136 张，规则可配置）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子）；山西麻将新增动作 `declareTing`（`tile` 为报听弃牌）、视图字段 `declaredTing`/`declareTingTiles`；`game.finished`/结算 `endReason` 可为 `win`（推倒胡/山西麻将胡牌终局）。
 
-⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）；服务端合并全局默认并冻结房间快照，`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ddzRules`。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。
+⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）/ `ddzHandRules`（斗地主 3/2 人牌型规则：三带一/三带二/飞机带翅膀/四带二三开关/顺子·连对最短长度，独立字段）；服务端合并全局默认并冻结房间快照，`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules`。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules` 与 `ddzHandRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。斗地主对局视图（3/2 人 `PlayerView`/`Ddz2PlayerView`）在房间带牌型快照时输出 `ddzHandRules`，客户端提示/本地合法性/播报必须使用该快照而非写死标准规则；字段名不得叫 `rules`。
 
 **鉴权**：`Authorization: Bearer <accessToken>`。公开路径**恰好五条**（上表 1–3 + `/api/health` + `/api/health/live`），
 其余一律要令牌。
@@ -90,6 +90,11 @@
   baseScore: number;
   /** 多玩法：缺失 = doudizhu（旧服务端）。 */
   gameType?: "doudizhu" | "paodekuai";
+  /** 好友房规则快照（存在时条件输出；字段名不叫 rules）。 */
+  pdkRules?: unknown;
+  mahjongRules?: unknown;
+  ddzRules?: unknown;
+  ddzHandRules?: unknown;
 }
 ```
 
@@ -111,6 +116,7 @@
 - `game.settlement` 跑得快为 `SettlementVector`（`winnerSeats` + `scoreChanges` + `remaining` /
   `multiplier` / `bombCount` / `guan` / `spring` / `baobenSeats`）；斗地主仍旧 9 键。
 - `pdkRules` 仅供 hint/展示：客户端**不得**本地实现规则；牌型判定只用 `protocol/pdk/rule.ts`。
+- `ddzHandRules` 仅供斗地主 hint/本地合法性/牌型播报：客户端**不得**本地实现规则或写死规则常量；牌型判定用 `protocol.parseHand(cards, view.ddzHandRules)` 等规则函数，旧视图缺字段用 `DEFAULT_DDZ_HAND_RULES`。
 
 🔴 **令牌过期的唯一正确处置**（`10004`）：**用 refresh token 换一对新的，然后重放原请求一次**。
 **只轮换一次、只重放一次，不循环**。轮换也失败 → 把 `10004` 交给上层按第 7 节的处置表处理。
@@ -260,7 +266,10 @@ ack 的形状：`{ code: number, message?: string, data?: unknown }` —— 同�
               kind: 'call' | 'rob';      // 协议③：行动者该用「叫地主/不叫」还是「抢地主/不抢」
               decisions: { seat: number; kind: 'call' | 'rob'; grab: boolean }[] };  // 协议⑦：本轮已发生的决策
   playPhase: { bombCount: number };
-  winner?: 'landlord' | 'farmer' }
+  winner?: 'landlord' | 'farmer';
+  ddzRules?: unknown;       // 好友房计分规则快照（存在时）
+  ddzHandRules?: unknown;   // 好友房牌型规则快照（存在时；提示/本地合法性必须读它）
+}
 ```
 
 ⚠️ `recentActions` **只用于展示**（窗口 2、旧 → 新；`cards: null` = 该座位这一手**「不出」**）。

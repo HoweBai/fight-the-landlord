@@ -157,7 +157,7 @@ const REPO_ROOT = resolve(__dirname, '../../../..');
  */
 const repoRel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
 
-/** §10.1 逐字的 13 个字段（`room:{code}` 是 Hash；`gameType` 多玩法、`variant` 血流/推倒胡/山西、`sxRules` 山西快照、`pdkRules`/`mahjongRules`/`ddzRules` 好友房规则快照；旧房缺省兼容）。 */
+/** §10.1 逐字的 14 个字段（`room:{code}` 是 Hash；`gameType` 多玩法、`variant` 血流/推倒胡/山西、`sxRules` 山西快照、`pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules` 好友房规则快照；旧房缺省兼容）。 */
 const ROOM_META_FIELDS = [
   'code',
   'mode',
@@ -167,6 +167,7 @@ const ROOM_META_FIELDS = [
   'pdkRules',
   'mahjongRules',
   'ddzRules',
+  'ddzHandRules',
   'baseScore',
   'status',
   'maxPlayers',
@@ -359,7 +360,7 @@ function botMarkers(raw: unknown): string[] {
 }
 
 /**
- * 字段集比较（N9：`HKEYS room:{code}` 必须**恰好**是 §10.1 的 10 个字段（2026-12-22 起 13 个））。
+ * 字段集比较（N9：`HKEYS room:{code}` 必须**恰好**是 §10.1 的 10 个字段（2026-12-22 起 14 个））。
  *
  * **纯函数**（不碰 Redis）：本切片的 Redis 探针是只读的（§海森堡），
  * 正/负对照只能靠合成输入来证明谓词有判别力（R115/R212②）。

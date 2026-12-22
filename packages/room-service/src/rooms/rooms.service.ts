@@ -142,7 +142,7 @@ export interface RoomInfo {
  *
  * ⚠️ 只改 `status` 与 `timeoutAt` 两格 —— 与 `updateStatus()` 离开 `waiting` 时改的**是同一对**
  *（`{...room, status, timeoutAt}` 在 `status !== 'waiting'` 时只有这两格变化）
- * ⇒ §10.1 的 `META_FIELDS` **恰好九个**不受影响（不是重写整张 Hash）。
+ * ⇒ §10.1 的 `META_FIELDS` 字段集不受影响（不是重写整张 Hash）。
  */
 export const CANCEL_IF_WAITING_LUA = `
 if redis.call('HGET', KEYS[1], 'status') == 'waiting' then
@@ -804,7 +804,7 @@ export class RoomsService {
   /**
    * 读 / 写**补位死线**（本片 · spec §3.1 / R904b）。
    *
-   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 恰好九个，加字段会让 `readMeta`
+   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 由机械枚举维护，加字段会让 `readMeta`
    * 把它当坏数据。⚠️ TTL 与房间一致（3600s）—— 它与 `seats` / `cardcount` 同为派生物。
    */
   async setFillDeadline(code: string, at: number): Promise<void> {
@@ -900,8 +900,8 @@ export class RoomsService {
   }
 
   /**
-   * §10.1：`room:{code}` 是 **Hash**（N9），字段**恰好**这九个（Task 2.2 起含 `gameType`，
-   * 血流成河 S1 起含 `variant`）。
+   * §10.1：`room:{code}` 是 **Hash**（N9），字段集**恰好**是下面 `META_FIELDS`（Task 2.2 起含 `gameType`，
+   * 血流成河 S1 起含 `variant`；2026-12-22 起含规则快照字段）。
    *
    * 这张表同时驱动 `writeMeta`（落盘哪些字段）与 `readMeta`（字段集校验），
    * 因此**不存在**「写多了一个字段」或「读少了一个字段」的漂移面。
