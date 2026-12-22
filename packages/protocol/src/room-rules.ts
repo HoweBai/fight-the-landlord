@@ -7,6 +7,13 @@
  */
 import { ProtocolError } from './validate';
 import {
+  DDZ_HAND_RULES_KEYS,
+  DDZ_PAIR_STRAIGHT_MIN_RANGE,
+  DDZ_STRAIGHT_MIN_RANGE,
+  parseDdzHandRules,
+  type DdzHandRulesConfig,
+} from './ddz-hand-rules';
+import {
   PDK_AIRPLANE_WINGS,
   PDK_RULES_KEYS,
   parsePdkRules,
@@ -179,6 +186,60 @@ export function mergeDdzRoomRules(
     if (value !== undefined) merged[key] = value;
   }
   return parseDdzRules(merged);
+}
+
+// ─── 斗地主牌型规则（2026-12-22，独立字段 ddzHandRules）─────────────────
+
+export type DdzHandRoomRulesOverrides = Partial<DdzHandRulesConfig>;
+
+const DDZ_HAND_KEYS = new Set<string>(DDZ_HAND_RULES_KEYS);
+
+const DDZ_HAND_BOOL_KEYS = [
+  'trioWithSingleEnabled',
+  'trioWithPairEnabled',
+  'airplaneWithWingsEnabled',
+  'fourWithTwoEnabled',
+  'fourWithTwoPairKickerAllowed',
+  'fourWithTwoPairsEnabled',
+] as const;
+
+/** 解析建房 `ddzHandRules` 覆盖（稀疏白名单）。 */
+export function parseDdzHandRoomOverrides(input: unknown): DdzHandRoomRulesOverrides {
+  if (!isObj(input)) throw new ProtocolError('建房 ddzHandRules 覆盖必须是对象');
+  assertAllowedKeys('ddzHandRules', input, DDZ_HAND_KEYS);
+  const out: Record<string, unknown> = {};
+  for (const key of DDZ_HAND_BOOL_KEYS) {
+    if (input[key] !== undefined) out[key] = boolAt(`ddzHandRules.${key}`, input[key]);
+  }
+  if (input.straightMinLength !== undefined) {
+    out.straightMinLength = intIn(
+      'ddzHandRules.straightMinLength',
+      input.straightMinLength,
+      DDZ_STRAIGHT_MIN_RANGE.min,
+      DDZ_STRAIGHT_MIN_RANGE.max,
+    );
+  }
+  if (input.pairStraightMinLength !== undefined) {
+    out.pairStraightMinLength = intIn(
+      'ddzHandRules.pairStraightMinLength',
+      input.pairStraightMinLength,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.min,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.max,
+    );
+  }
+  return out as DdzHandRoomRulesOverrides;
+}
+
+/** 全局默认 + 覆盖 → 完整校验后的斗地主牌型规则快照。 */
+export function mergeDdzHandRoomRules(
+  base: DdzHandRulesConfig,
+  overrides: DdzHandRoomRulesOverrides,
+): DdzHandRulesConfig {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return parseDdzHandRules(merged);
 }
 
 // ─── 跑得快：全部 11 键可覆盖 ─────────────────────────────────────────

@@ -241,6 +241,8 @@ export interface StartGameRequest {
   playerCount?: number;
   /** 本局规则快照（跑得快 / 麻将 / 斗地主好友房）；无规则快照时省略。 */
   rules?: unknown;
+  /** 斗地主好友房牌型规则快照（独立于计分 `rules`）；无快照/非斗地主时省略。 */
+  ddzHandRules?: unknown;
   /** 麻将变体（内部 RPC；仅麻将；缺失 = xzdd）。 */
   variant?: MahjongVariant;
   /** 内部测试专用：固定随机种子/牌堆（仅 INTERNAL_TEST_HOOKS=1，生产默认关闭）。 */

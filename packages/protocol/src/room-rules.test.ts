@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_DDZ_HAND_RULES,
   DEFAULT_DDZ_RULES,
   DEFAULT_HZ_RULES,
   DEFAULT_PDK_RULES,
@@ -9,13 +10,17 @@ import {
   DEFAULT_TUIDAOHU_RULES,
   parseDdzRoomOverrides,
   parseDdzRules,
+  parseDdzHandRoomOverrides,
+  parseDdzHandRules,
   parseMahjongRoomOverrides,
   parseMahjongRoomRulesSnapshot,
   parsePdkRoomOverrides,
   mergeDdzRoomRules,
+  mergeDdzHandRoomRules,
   mergeMahjongRoomRules,
   mergePdkRoomRules,
   isDdzRulesConfig,
+  isDdzHandRulesConfig,
   isPdkRulesConfig,
 } from './index';
 
@@ -303,5 +308,24 @@ describe('麻将房间规则覆盖（mahjongRules）', () => {
         nope: true,
       }),
     ).toThrow();
+  });
+});
+
+describe('斗地主牌型规则（ddzHandRules）', () => {
+  it('稀疏覆盖解析与合并（复用 protocol 校验）', () => {
+    const ov = parseDdzHandRoomOverrides({ trioWithSingleEnabled: false, straightMinLength: 4 });
+    expect(ov).toEqual({ trioWithSingleEnabled: false, straightMinLength: 4 });
+    expect(mergeDdzHandRoomRules(DEFAULT_DDZ_HAND_RULES, ov)).toEqual({
+      ...DEFAULT_DDZ_HAND_RULES,
+      trioWithSingleEnabled: false,
+      straightMinLength: 4,
+    });
+    expect(mergeDdzHandRoomRules(DEFAULT_DDZ_HAND_RULES, {})).toEqual(DEFAULT_DDZ_HAND_RULES);
+    expect(parseDdzHandRules(undefined)).toEqual(DEFAULT_DDZ_HAND_RULES);
+    expect(isDdzHandRulesConfig(DEFAULT_DDZ_HAND_RULES)).toBe(true);
+    expect(isDdzHandRulesConfig({ ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 2 })).toBe(false);
+    for (const bad of [null, [], 'x', { nope: 1 }, { straightMinLength: 2 }]) {
+      expect(() => parseDdzHandRoomOverrides(bad), JSON.stringify(bad)).toThrow();
+    }
   });
 });

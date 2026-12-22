@@ -13,6 +13,7 @@ import type { MahjongRulesConfig } from './mahjong/rules';
 import type { MahjongVariant } from './mahjong/variant';
 import type { SxRulesInput } from './mahjong/sx-rules';
 import type { DdzRulesConfig } from './room-rules';
+import type { DdzHandRulesConfig } from './ddz-hand-rules';
 import { ProtocolError } from './validate';
 
 /**
@@ -63,6 +64,8 @@ export interface RoomInfo {
   mahjongRules?: MahjongRulesConfig;
   /** 斗地主/二人斗地主房间规则快照（房间带计分规则快照时输出）。 */
   ddzRules?: DdzRulesConfig;
+  /** 斗地主/二人斗地主房间牌型规则快照（房间带牌型规则快照时输出）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /** 下发给客户端的房间成员（已裁剪，**绝不含 `isRobot`**） */
@@ -193,6 +196,8 @@ export interface PlayerView extends GameViewBase<Card> {
   winner?: 'landlord' | 'farmer';
   /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
   ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（仅好友房带牌型规则快照时出现）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /**
@@ -230,6 +235,8 @@ export interface Ddz2PlayerView extends GameViewBase<Card> {
   winner?: 'landlord' | 'farmer';
   /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
   ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（仅好友房带牌型规则快照时出现）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /** 斗地主视图（3 人旧形状或 2 人竞技版）——客户端消费方联合类型。 */

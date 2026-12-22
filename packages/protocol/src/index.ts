@@ -18,6 +18,7 @@ export * from './errors';
 export * from './views';
 export * from './settlement';
 export * from './rule';
+export * from './ddz-hand-rules';
 export * from './robot';
 export * from './rpc';
 export * from './messages';

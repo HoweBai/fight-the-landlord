@@ -16,6 +16,7 @@ import type { GameView } from './views';
 import type { GameType } from './game';
 import type { PdkRobotFeatures } from './pdk/types';
 import type { MahjongRobotFeatures } from './mahjong/types';
+import type { DdzHandRulesConfig } from './ddz-hand-rules';
 
 /** §9.3 的三档难度。 */
 export type SkillLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -106,6 +107,8 @@ export interface DdzRobotFeatures {
    * 缺失按 doudizhu 处理。
    */
   gameType?: 'doudizhu';
+  /** 斗地主好友房牌型规则快照（无快照/旧服务省略 ⇒ 标准规则）。 */
+  ddzHandRules?: DdzHandRulesConfig;
   position: 'landlord' | 'landlord_down' | 'landlord_up';
   /** 上一手牌（公开）。 */
   lastMove: number[];
