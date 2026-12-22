@@ -251,6 +251,8 @@ export function applyPdkRuleSnapshot(
 
 ## Task 3：store `roomSnapshot` + `game.vue` 好友房规则入口与进房快照
 
+- 状态：[x] 已完成
+
 **Files**
 
 - Modify: `apps/client/src/stores/game.ts`

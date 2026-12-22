@@ -14,6 +14,7 @@ import {
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
 import GamePage from '../src/pages/game/game.vue';
+import { useAuthStore } from '../src/stores/auth';
 import { useGameStore, type ClientConfigState } from '../src/stores/game';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { clearSession } from '../src/net/storage';
@@ -740,3 +741,190 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
 // 保证默认常量被使用（避免夹具与协议默认漂移时未察觉）
 void DEFAULT_CHENGDU_HZ_RULES;
 void DEFAULT_TUIDAOHU_RULES;
+
+describe('好友房列表规则入口与进房快照（展示对齐）', () => {
+  let pinia: ReturnType<typeof createPinia>;
+  let wrapper: VueWrapper | null = null;
+  let sockets: FakeSocket[] = [];
+
+  beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
+    localStorage.clear();
+    clientConfig.token = '';
+    sockets = [];
+  });
+
+  afterEach(() => {
+    stopGameSession();
+    clearSession();
+    wrapper?.unmount();
+    wrapper = null;
+    vi.unstubAllGlobals();
+  });
+
+  interface FetchCall {
+    url: string;
+    init?: RequestInit;
+  }
+
+  function mountGameWithSockets(
+    route: (call: FetchCall) => unknown = () => ({ code: 0, data: [] }),
+  ) {
+    const calls: FetchCall[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return ok(route({ url: String(url), init }));
+      }),
+    );
+    startGameSession(() => {
+      const s = new FakeSocket();
+      sockets.push(s);
+      return s;
+    });
+    wrapper = mount(GamePage, { global: { plugins: [pinia] } });
+    return { calls };
+  }
+
+  async function openFriends(): Promise<void> {
+    const btn = wrapper!.findAll('button').find((b) => flat(b.text()) === '好友房');
+    await btn!.trigger('click');
+    await flushPromises();
+  }
+
+  it('房间列表「规则」按钮：按房间快照展示，不进房/不导航/不发请求；顶部规则可切回全局', async () => {
+    const store = useGameStore();
+    const roomRules = {
+      ...DEFAULT_DDZ_RULES,
+      bombMultiplierEnabled: false,
+      multiplierCap: 8,
+    };
+    const globalRules = { ...DEFAULT_DDZ_RULES, multiplierCap: 32 };
+    store.setClientConfig(makeConfig({ ddzRules: globalRules }));
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+
+    const room = roomFixture('SNAPRM', { gameType: 'doudizhu', ddzRules: roomRules });
+    const { calls } = mountGameWithSockets((call) => {
+      if (call.init?.method === 'POST') return { code: 0, data: room };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [room] };
+    });
+    await flushPromises();
+    await openFriends();
+
+    const item = wrapper!.find('.game__item');
+    expect(item.exists(), '前置：房间列表项存在').toBe(true);
+    const rulesBtn = item.find('.game__item-rules');
+    expect(rulesBtn.exists()).toBe(true);
+    expect(flat(rulesBtn.text())).toBe('规则');
+
+    const fetchCount = calls.length;
+    const navSpy = vi.spyOn(useAuthStore(), 'navigate');
+    await rulesBtn.trigger('click');
+    await flushPromises();
+
+    expect(wrapper!.find('.game__rule-dialog').exists()).toBe(true);
+    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('本房规则（房间快照）');
+    const body = flat(wrapper!.find('.game__rule-body').text());
+    expect(body).toContain('炸弹不翻倍');
+    expect(body).toContain('封顶 8 倍');
+    expect(body).not.toContain('封顶 32 倍');
+    expect(calls.length, '点规则不发任何请求').toBe(fetchCount);
+    expect(sockets.every((s) => s.emittedOf('room.join').length === 0)).toBe(true);
+    expect(navSpy).not.toHaveBeenCalled();
+    expect(wrapper!.find('.game__friends').exists(), '好友房弹层仍在（未进房）').toBe(true);
+
+    // 房间规则弹层仍开着时点顶部「规则」→ 清空 ruleRoom，改显示全局配置
+    await wrapper!.find('.game__rule-open').trigger('click');
+    await flushPromises();
+    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('全局配置（按最近配置）');
+    const globalBody = flat(wrapper!.find('.game__rule-body').text());
+    expect(globalBody).toContain('封顶 32 倍');
+    expect(globalBody).not.toContain('封顶 8 倍');
+  });
+
+  it('进房 REST 回包 RoomInfo 在 WS ack 后写入 roomSnapshot；数组/缺失回包 → null', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    const room = roomFixture('SNAPRM', {
+      ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 },
+    });
+
+    mountGameWithSockets((call) => {
+      if (call.url.includes('/join')) return { code: 0, data: room };
+      if (call.init?.method === 'POST') return { code: 0, data: room };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [room] };
+    });
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__item').trigger('click');
+    await flushPromises();
+    const joinReq = sockets[0]!.emittedOf('room.join')[0];
+    expect(joinReq, '前置：REST 占座成功后发出 WS room.join').toBeDefined();
+    joinReq!.ack(null, { code: 0, data: { seat: 0, players: [] } });
+    await flushPromises();
+    expect(store.roomSnapshot).toEqual(room);
+  });
+
+  it('进房回包 data=[] → roomSnapshot 为 null', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    const oldRoom = roomFixture('OLDROOM');
+
+    mountGameWithSockets((call) => {
+      if (call.url.includes('/join')) return { code: 0, data: [] };
+      if (call.init?.method === 'POST') return { code: 0, data: oldRoom };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [oldRoom] };
+    });
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__item').trigger('click');
+    await flushPromises();
+    const joinReq = sockets[0]!.emittedOf('room.join')[0];
+    expect(joinReq).toBeDefined();
+    joinReq!.ack(null, { code: 0, data: { seat: 0, players: [] } });
+    await flushPromises();
+    expect(store.roomSnapshot).toBeNull();
+  });
+
+  it('旧房对象无规则字段：roomSnapshot 仍存结构（弹层由 GameRuleDialog 回落全局/静态）', async () => {
+    const store = useGameStore();
+    store.setClientConfig(makeConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    const oldRoom = roomFixture('OLDROOM');
+    mountGameWithSockets((call) => {
+      if (call.url.includes('/join')) return { code: 0, data: oldRoom };
+      if (call.init?.method === 'POST') return { code: 0, data: oldRoom };
+      if (call.url.includes('/card-counter/status')) {
+        return { code: 0, data: { credits: 0, passExpiresAt: null } };
+      }
+      return { code: 0, data: [oldRoom] };
+    });
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('.game__item').trigger('click');
+    await flushPromises();
+    sockets[0]!.emittedOf('room.join')[0]!.ack(null, {
+      code: 0,
+      data: { seat: 0, players: [] },
+    });
+    await flushPromises();
+    expect(store.roomSnapshot).toEqual(oldRoom);
+  });
+});

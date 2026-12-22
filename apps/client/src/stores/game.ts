@@ -33,6 +33,7 @@ import {
   type Ddz2PlayerView,
   type DdzPlayerView,
   type RoomPlayer,
+  type RoomInfo,
   type ServerMessage,
   type SettlementResult,
   type Card,
@@ -285,6 +286,11 @@ export const useGameStore = defineStore('game', {
     /** 本局人数（`view.playerCount` / `room.matched.playerCount`；旧服务端缺省 3）。 */
     playerCount: 3 as number,
     roomCode: null as string | null,
+    /**
+     * REST 占座/建房回包中的 RoomInfo 快照（2026-12-23 规则展示对齐）：
+     * 等待发牌期间（`view === null`）规则弹层用；view 到达后以 view 为准；`reset()` 清空。
+     */
+    roomSnapshot: null as RoomInfo | null,
     roomStatus: null as string | null,
     /** R49：是否正在匹配中。页面不持有它 —— 否则 12007 到达时页面无法感知。 */
     matching: false,
@@ -999,6 +1005,17 @@ export const useGameStore = defineStore('game', {
       this.mySeat = seat;
     },
 
+    /** 写/清房间快照（仅接受普通对象且 code 为字符串；数组/缺字段/空值 → null）。 */
+    setRoomSnapshot(room: RoomInfo | null) {
+      this.roomSnapshot =
+        room !== null &&
+        typeof room === 'object' &&
+        !Array.isArray(room) &&
+        typeof (room as { code?: unknown }).code === 'string'
+          ? room
+          : null;
+    },
+
     setMatching(matching: boolean) {
       if (matching) {
         // 已在匹配中再次置 true（页面重挂载 / 匹配中换底分再匹配）⇒ **不重置**起点：
@@ -1447,6 +1464,8 @@ export const useGameStore = defineStore('game', {
       this.view = null;
       this.mySeat = null;
       this.roomCode = null;
+      // 规则展示快照随房间生命周期清空（换房/退出/销毁会话不残留上一房规则）。
+      this.roomSnapshot = null;
       this.roomStatus = null;
       // 记牌器收费片：本房状态随房间清空（跨房不复用）。
       this.cardCounterStatus = null;

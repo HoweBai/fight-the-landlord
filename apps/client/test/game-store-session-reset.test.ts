@@ -203,3 +203,49 @@ describe('钱包摘要共享状态：序号化写入与 reset 失效', () => {
     expect(store.walletBalance).toBeNull();
   });
 });
+
+describe('房间快照 roomSnapshot（等待发牌规则弹层用）', () => {
+  const room = (code: string) => ({
+    code,
+    mode: 'practice' as const,
+    status: 'waiting' as const,
+    playerCount: 1,
+    maxPlayers: 3,
+    baseScore: 15,
+    gameType: 'doudizhu' as const,
+  });
+
+  it('合法对象存储；null/undefined/数组/缺 code → null', () => {
+    setActivePinia(createPinia());
+    const store = useGameStore();
+    store.setRoomSnapshot(room('ROOM01'));
+    expect(store.roomSnapshot).toEqual(room('ROOM01'));
+    store.setRoomSnapshot(null);
+    expect(store.roomSnapshot).toBeNull();
+    store.setRoomSnapshot(undefined as never);
+    expect(store.roomSnapshot).toBeNull();
+    store.setRoomSnapshot([] as never);
+    expect(store.roomSnapshot).toBeNull();
+    store.setRoomSnapshot({ code: 123 } as never);
+    expect(store.roomSnapshot).toBeNull();
+  });
+
+  it('reset 清空；换房 setRoom 触发 reset 后写入新快照可保留（锁定顺序）；同房覆盖', () => {
+    setActivePinia(createPinia());
+    const store = useGameStore();
+    store.setRoom('AAAAAA', 0);
+    store.setRoomSnapshot(room('AAAAAA'));
+    expect(store.roomSnapshot?.code).toBe('AAAAAA');
+
+    store.setRoom('BBBBBB', 0);
+    expect(store.roomSnapshot, '换房 reset 清空旧快照').toBeNull();
+    store.setRoomSnapshot(room('BBBBBB'));
+    expect(store.roomSnapshot?.code).toBe('BBBBBB');
+
+    store.setRoomSnapshot(room('BBBBBB'));
+    expect(store.roomSnapshot?.code).toBe('BBBBBB');
+
+    store.reset();
+    expect(store.roomSnapshot).toBeNull();
+  });
+});

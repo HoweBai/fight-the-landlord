@@ -164,12 +164,23 @@ const mode = computed(
  * 不按残留的 activeVariant —— 非麻将页不得多发 /config）。组件本身无副作用。
  */
 const ruleOpen = ref(false);
+/** 好友房列表项打开规则弹层时携带的 RoomInfo 快照（顶部「规则」打开时清空）。 */
+const ruleRoom = ref<RoomInfo | null>(null);
 const ruleModeKey = computed(() => modeKeyOf(mode.value));
 function openRule(): void {
   if (mode.value.id === GAME_META.mahjong.id) {
     void refreshMahjongRules(mode.value.variant ?? DEFAULT_MAHJONG_VARIANT);
   }
+  ruleRoom.value = null;
   ruleOpen.value = true;
+}
+function openRoomRule(room: RoomInfo): void {
+  ruleRoom.value = room;
+  ruleOpen.value = true;
+}
+function closeRule(): void {
+  ruleOpen.value = false;
+  ruleRoom.value = null;
 }
 
 /** 顶栏「战绩」（Task 5）：复用历史页（子页压栈），匹配中与好友房同守卫。 */
@@ -1761,6 +1772,7 @@ async function join(
       | undefined;
     store.setRoom(code, typeof data?.seat === "number" ? data.seat : -1);
     store.applyRoomState({ players: data?.players ?? [] });
+    store.setRoomSnapshot(seated.data ?? null);
     auth.navigate("table");
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
@@ -2608,6 +2620,13 @@ onUnmounted(() => stopBgm());
                   <text v-if="sxRoomSummary(room)" class="game__sx-room-summary">
                     山西规则：{{ sxRoomSummary(room) }}
                   </text>
+                  <button
+                    type="button"
+                    class="btn btn--small game__item-rules"
+                    @click.stop="openRoomRule(room)"
+                  >
+                    规则
+                  </button>
                 </view>
               </wd-cell>
             </wd-cell-group>
@@ -2758,8 +2777,9 @@ onUnmounted(() => stopBgm());
       <GameRuleDialog
         v-if="ruleOpen"
         :mode-key="ruleModeKey"
+        :room="ruleRoom ?? undefined"
         prefix="game"
-        @close="ruleOpen = false"
+        @close="closeRule"
       />
     </view>
 
