@@ -4,6 +4,7 @@
  * 外框尺寸/位置由布局 rect + --mj-hs 决定；右侧 38h padding 为角标安全区（信息区仍 66h 宽）。
  */
 import { computed } from 'vue';
+import { avatarCharOf, avatarToneOf } from '../../../game/avatar';
 
 type SeatSide = 'top' | 'left' | 'right' | 'self';
 
@@ -48,7 +49,12 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
     ]"
   >
     <view class="mj-chip__avatar-box">
-      <image class="mj-chip__avatar" src="/static/ui/default.png" mode="aspectFit" />
+      <view
+        class="mj-chip__avatar"
+        :class="`ftl-avatar-tone-${avatarToneOf(name)}`"
+      >
+        <text class="mj-chip__avatar-char">{{ avatarCharOf(name) }}</text>
+      </view>
     </view>
     <view class="mj-chip__info">
       <view class="mj-chip__nameline">
@@ -104,9 +110,19 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
 }
 .mj-chip__avatar {
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs, 1));
+  background: var(--ftl-avatar-bg, rgba($ftl-color-mj-hub-core, 0.6));
+}
+.mj-chip__avatar-char {
+  color: $ftl-color-mj-cream;
+  font-size: calc(18px * var(--mj-u, 1) * var(--mj-hs, 1));
+  font-weight: 700;
+  line-height: 1;
 }
 .mj-chip__info {
   display: flex;

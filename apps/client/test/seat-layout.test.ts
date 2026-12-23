@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import Seat from '../src/components/Seat.vue';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
+import { avatarToneOf } from '../src/game/avatar';
 
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const mounted: VueWrapper[] = [];
@@ -189,19 +190,41 @@ describe('Seat layout 档位', () => {
     expect(wrapper.find('.seat--right').exists()).toBe(true);
   });
 
-  it('avatarMode=identity：对手显首字、我显默认头像；默认 role 仍显角色图', () => {
+  it('avatarMode=identity：对手/我都显首字 + tone 类（无 default.png）；默认 role 仍显角色图', () => {
     const opp = mountSeat({ avatarMode: 'identity', name: '就是' });
     expect(opp.find('.seat--identity').exists()).toBe(true);
     expect(opp.find('.seat__avatar-img').exists()).toBe(false);
-    expect(flat(opp.find('.seat__avatar-initial').text())).toBe('是');
+    expect(flat(opp.find('.seat__avatar-initial').text())).toBe('就');
+    expect(opp.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('就是')}`);
 
     const me = mountSeat({ avatarMode: 'identity', size: 'me' });
     expect(me.find('.seat--identity').exists()).toBe(true);
-    expect(me.find('.seat__avatar-img').attributes('src')).toContain('/static/ui/default.png');
+    expect(me.find('.seat__avatar-img').exists(), '我：不再渲染 default.png 图片').toBe(false);
+    expect(flat(me.find('.seat__avatar-initial').text())).toBe('甲');
+    expect(me.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('甲')}`);
 
     const role = mountSeat({});
     expect(role.find('.seat--identity').exists()).toBe(false);
     expect(role.find('.seat__avatar-img').exists()).toBe(true);
+    expect(role.find('.seat__avatar-img').attributes('src')).toContain('av/');
+  });
+
+  it('identity 三分支（hero/horizontal、compact、part=all）均带 tone 类与首字；role 仍 av/ 图', () => {
+    const hero = mountSeat({ layout: 'horizontal', avatarMode: 'identity', name: '乙' });
+    expect(hero.find('.seat__hero .seat__avatar').exists()).toBe(true);
+    expect(hero.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('乙')}`);
+    expect(flat(hero.find('.seat__avatar-initial').text())).toBe('乙');
+    expect(hero.find('.seat__avatar-img').exists()).toBe(false);
+
+    const compact = mountSeat({ layout: 'compact', avatarMode: 'identity', name: '丙' });
+    expect(compact.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('丙')}`);
+    expect(compact.find('.seat__avatar-img').exists()).toBe(false);
+
+    const all = mountSeat({ part: 'all', avatarMode: 'identity', name: '丁' });
+    expect(all.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('丁')}`);
+    expect(all.find('.seat__avatar-img').exists()).toBe(false);
+
+    const role = mountSeat({ layout: 'compact', name: '戊' });
     expect(role.find('.seat__avatar-img').attributes('src')).toContain('av/');
   });
 

@@ -13,11 +13,16 @@ import { mount } from '@vue/test-utils';
 import PlayerChip from '../src/components/PlayerChip.vue';
 import Seat from '../src/components/Seat.vue';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
+import { avatarToneOf } from '../src/game/avatar';
 
 describe('PlayerChip：头像 + 昵称 + 货币占位（D12）', () => {
   it('① 三个部分都在，且昵称就是传进来的那个值', () => {
     const w = mount(PlayerChip, { props: { name: '阿豆' } });
-    expect(w.find('.chip__avatar').exists(), '头像位必须在（R693：不白屏）').toBe(true);
+    const avatar = w.find('.chip__avatar');
+    expect(avatar.exists(), '头像位必须在（R693：不白屏）').toBe(true);
+    expect(avatar.find('image').exists(), '不再使用 default.png 图片头像').toBe(false);
+    expect(avatar.classes()).toContain(`ftl-avatar-tone-${avatarToneOf('阿豆')}`);
+    expect(avatar.find('.chip__avatar-char').text()).toBe('阿');
     expect(w.find('.chip__name').text()).toBe('阿豆');
     expect(w.find('.chip__coin').exists(), '货币位必须在').toBe(true);
     expect(w.find('.chip__coin-icon').attributes('src'), '货币图标为金币（coin.png）').toBe(

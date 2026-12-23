@@ -43,6 +43,7 @@
  * 牌背（`Card.faceDown`）只由底牌位使用。
  */
 import { computed } from "vue";
+import { avatarCharOf, avatarToneOf } from "../game/avatar";
 import { tableAsset } from "../asset";
 
 const props = withDefaults(
@@ -120,7 +121,7 @@ const props = withDefaults(
  * §6.4 起头像走素材图（牌桌分包 `pages/table/static/av/`）—— 这个字块降为**兜底**：图片没加载出来时
  * 头像位仍然有东西可看（R693 同精神：不白屏）。它**不是**第二套头像设计。
  */
-const initial = computed(() => props.name.slice(-1) || "?");
+const initial = computed(() => avatarCharOf(props.name));
 
 /**
  * 地主 / 农民两张头像（牌桌分包 `pages/table/static/av/`，项 6）。
@@ -132,13 +133,16 @@ const initial = computed(() => props.name.slice(-1) || "?");
  * 不再手工 bump `?v=`。
  */
 const avatarSrc = computed(() => {
-  if (props.avatarMode === "identity") {
-    return props.size === "me" ? "/static/ui/default.png" : "";
-  }
+  if (props.avatarMode === "identity") return "";
   return props.isLandlord
     ? tableAsset("av/Landlord.png")
     : tableAsset("av/Farmer.png");
 });
+
+/** identity 模式下的确定性头像 tone 类（挂在根上，变量被子树继承）。 */
+const avatarToneClass = computed(() =>
+  props.avatarMode === "identity" ? `ftl-avatar-tone-${avatarToneOf(props.name)}` : "",
+);
 
 /**
  * 报单 / 报双（剩 1–2 张）的数字牌预警档（纯展示）。数据是服务端 `cardCounts`，零规则。
@@ -175,6 +179,7 @@ const balanceText = computed(() => compactBalance(props.balance));
     class="seat"
     :class="[
       `seat--${size}`,
+      avatarToneClass,
       {
         'seat--active': isActive,
         'seat--right': mirror,
@@ -368,9 +373,13 @@ const balanceText = computed(() => compactBalance(props.balance));
 .seat--active .seat__avatar {
   box-shadow: $ftl-shadow-primary-ring;
 }
-/** 身份头像（2 人斗地主）：对手显示蓝底首字，不随地主身份换脸。 */
-.seat--identity.seat--opponent .seat__avatar {
-  background: linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep);
+/** 身份头像（2 人斗地主 + 2026-12-24 项9）：确定性 tone 渐变底 + 首字，不随地主身份换脸。 */
+.seat--identity.seat--opponent .seat__avatar,
+.seat--identity .seat__avatar {
+  background: var(
+    --ftl-avatar-bg,
+    linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep)
+  );
   color: $ftl-color-on-primary;
 }
 .seat--identity .seat__avatar-initial {

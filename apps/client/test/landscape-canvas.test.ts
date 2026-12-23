@@ -525,7 +525,7 @@ describe('⑤ 八页接入与全局配置（源码级）', () => {
     const inlineDoubleStr = '{ backgroundImage: "url(\'/static/ui/bg.jpg\')" }';
     const inlineKebab = "{ 'background-image': 'url(/static/ui/x.png)' }";
     const inlineKebabDouble = '{ "background-image": url(/static/ui/x.png) }';
-    const imageTag = '<image class="chip__avatar" src="/static/ui/default.png" mode="aspectFit" />';
+    const imageTag = '<image class="chip__avatar" src="/static/ui/icon-info.png" mode="aspectFit" />';
     const tokenOnly = '.x { background-image: $ftl-art-coin; }';
 
     for (const [label, sample] of [

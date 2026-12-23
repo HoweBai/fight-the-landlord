@@ -18,10 +18,9 @@
  *  「免费场恒 —」**不是**本组件判断的：宿主的金币场实例才是给值的那一个
  *  （牌桌上由服务端决定下不下发，见 `Seat.vue` 同款）。
  *
- * ⚠️ 头像是**静态兜底图** `default.png`（D13 的 `resources/UI/` 授权范围内，片① 已入库）：
- * 服务端今天**不下发**头像 URL，所以没有「按用户取头像」这回事（不造数据源）。
- * 走 `<image src="/static/ui/…">` 而不是 `$ftl-art-*` 槽 —— 与登录页样板的
- * `logo.png` 同形；槽的接通留给片③（见计划的「明确不做」）。
+ * ⚠️ 头像（2026-12-24 项9）：确定性首字头像 —— 昵称哈希取 tone 0–5 渐变底（全局变量类
+ * `.ftl-avatar-tone-*`）＋ 首字（`src/game/avatar.ts` 纯函数）。服务端暂不下发头像 URL，
+ * 故不再使用统一静态图 `default.png`；真实上传头像仍需服务端协议（已知边界）。
  *
  * ⚠️ **`part`（支付片 T14）**：大厅顶栏把「身份」（头像+昵称 ⇒ 打开玩家菜单）与
  * 「钱包」（金币视图 ⇒ 进钱包页，规格 §4 的 `wallet-entry`）拆成**两个并列按钮** ——
@@ -30,6 +29,7 @@
  * 唯一一处渲染，不给第二个组件/页面留副本（抽件理由见上）。
  */
 import { coinIconSrc } from "../game/ui-icons";
+import { avatarCharOf, avatarToneOf } from "../game/avatar";
 
 withDefaults(
   defineProps<{ name?: string; balance?: number | null; part?: 'all' | 'identity' | 'coin' }>(),
@@ -45,7 +45,13 @@ withDefaults(
       `part`（支付片 T14）只决定**渲染哪几个部件**：identity = 头像+昵称、coin = 金币视图、
       all（缺省）= 两者（牌桌与既有调用点一字不改）。
     -->
-    <image v-if="part !== 'coin'" class="chip__avatar" src="/static/ui/default.png" mode="aspectFit" />
+    <view
+      v-if="part !== 'coin'"
+      class="chip__avatar"
+      :class="`ftl-avatar-tone-${avatarToneOf(name)}`"
+    >
+      <text class="chip__avatar-char">{{ avatarCharOf(name) }}</text>
+    </view>
     <text v-if="part !== 'coin'" class="chip__name">{{ name }}</text>
     <view v-if="part !== 'identity'" class="chip__coin">
       <image class="chip__coin-icon" :src="coinIconSrc()" mode="aspectFit" />
@@ -77,12 +83,21 @@ withDefaults(
  * 不写机械判据），要改就改这一个数。
  */
 .chip__avatar {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
   border: $ftl-hairline solid $ftl-color-on-primary;
   border-radius: $ftl-radius-pill;
-  background: $ftl-color-surface;
+  background: var(--ftl-avatar-bg, $ftl-color-primary);
+}
+.chip__avatar-char {
+  color: $ftl-color-on-primary;
+  font-size: $ftl-font-md;
+  font-weight: 700;
+  line-height: 1;
 }
 .chip__name {
   overflow: hidden;

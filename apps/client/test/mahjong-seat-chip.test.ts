@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import MahjongSeatChip from '../src/components/table/mahjong/MahjongSeatChip.vue';
 import { stripComments } from './helpers/source-scan';
+import { avatarToneOf } from '../src/game/avatar';
 
 const base = {
   name: '枫叶',
@@ -33,6 +34,11 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(w.find('.mj-chip__self-sub').exists()).toBe(false);
     expect(w.find('.mj-chip__avatar-box').exists()).toBe(true);
     expect(w.find('.mj-chip__avatar').exists()).toBe(true);
+    expect(w.find('.mj-chip__avatar image').exists(), '不再使用 default.png 图片').toBe(false);
+    expect(w.find('.mj-chip__avatar').classes()).toContain(
+      `ftl-avatar-tone-${avatarToneOf('枫叶')}`,
+    );
+    expect(w.find('.mj-chip__avatar-char').text()).toBe('枫');
     expect(w.find('.mj-chip__name').text()).toBe('枫叶');
     expect(w.find('.mj-chip__score').text()).toBe('15,500');
     expect(w.text()).not.toContain('13');
