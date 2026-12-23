@@ -680,6 +680,12 @@ describe('MahjongBoard v21：手牌实际张数契约与视觉白名单', () => 
     const popup = w.find('.mj__hand-hint-popup');
     expect(popup.exists()).toBe(true);
     expect(popup.text()).toContain('听 2 张');
+    expect(
+      popup.find('.mj__hand-hint-popup__result-icon').attributes('src'),
+      '安全提示用 check 图标',
+    ).toBe('/pages/table/static/ui/icons/icon-check.png');
+    expect(popup.text()).toContain('仍能听牌');
+    expect(popup.text()).not.toContain('✓');
     // 同一手牌、tingTiles 清空：弹层保持打开，但听牌行消失（真实驱动 shownTingTiles）
     await w.setProps({ view: view({ ...base, version: 2, tingTiles: [] }) });
     await nextTick();
@@ -698,6 +704,30 @@ describe('MahjongBoard v21：手牌实际张数契约与视觉白名单', () => 
     expect(w.find('.mj__hand-hint-popup').exists()).toBe(false);
     expect(w.find('.mj__ting').exists()).toBe(false);
     expect(w.find('.mj__ting-label').exists()).toBe(false);
+  });
+
+  it('长按看牌型弹层（警示态）：手牌还有同牌 ⇒ 用 warn 图标与「可能影响听牌」', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'play',
+          currentPlayer: 0,
+          activeSeats: [0],
+          hand: [tile(0, 1), tile(0, 1), tile(0, 2)],
+          cardCounts: [3, 13, 13, 13],
+          tingTiles: [tile(0, 4)],
+        }),
+      }),
+    });
+    await handAll(w)[0]!.trigger('longpress');
+    await nextTick();
+    const popup = w.find('.mj__hand-hint-popup');
+    expect(popup.exists()).toBe(true);
+    expect(popup.find('.mj__hand-hint-popup__result-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/icon-warn.png',
+    );
+    expect(popup.text()).toContain('可能影响听牌');
+    expect(popup.text()).not.toContain('⚠');
   });
 
   it('座位高亮与 winner 语义：exchange/lack 我 active strong；ended 赢家 winner', () => {

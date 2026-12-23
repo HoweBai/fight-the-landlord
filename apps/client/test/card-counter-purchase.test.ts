@@ -184,6 +184,11 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     expect(free.wrapper.text()).not.toContain('金币场免费');
     await openShop(free.wrapper);
     expect(free.wrapper.text()).toContain('金币场免费');
+    expect(free.wrapper.text()).not.toContain('🎉');
+    expect(
+      free.wrapper.find('.game__cardcounter-free-icon').attributes('src'),
+      '免费提示图标改为 icon-sparkle.png',
+    ).toBe('/static/ui/icon-sparkle.png');
     expect(free.wrapper.findAll('.game__cardcounter-buy')).toHaveLength(0);
     free.wrapper.unmount();
 

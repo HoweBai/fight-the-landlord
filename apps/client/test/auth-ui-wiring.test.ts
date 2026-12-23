@@ -707,6 +707,11 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
       expect(wrapper.find('.game__waitprompt-layer').exists()).toBe(true);
       expect(wrapper.find('.game__waitprompt').exists()).toBe(true);
       expect(wrapper.find('.game__waitprompt-text').text()).toBe(PROMPT_TEXT);
+      expect(
+        wrapper.find('.game__waitprompt-icon').attributes('src'),
+        '等待提示图标改为 icon-hourglass.png（非 ⏳ emoji）',
+      ).toBe('/static/ui/icon-hourglass.png');
+      expect(wrapper.find('.game__waitprompt').text()).not.toContain('⏳');
       // 浮层必须在中央舞台之外，且是 .game 的直接子元素（不参与布局的结构证据）。
       expect(wrapper.find('.game__stage .game__waitprompt').exists()).toBe(false);
       expect(

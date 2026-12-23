@@ -217,6 +217,10 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
 
     const info = wrapper.find('.lobby__mode-info');
     expect(info.exists(), '有 description 时渲染 info 图标').toBe(true);
+    expect(info.find('.lobby__mode-info-icon').attributes('src'), 'info 入口用图标素材').toBe(
+      '/static/ui/icon-info.png',
+    );
+    expect(info.find('.lobby__mode-info-char').exists(), '不再渲染字符 i').toBe(false);
     const before = store.activeMode;
 
     await info.trigger('click');

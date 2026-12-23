@@ -67,8 +67,11 @@ function goldCell(seat: number): string {
     const value = balances[seat];
     return value === undefined ? '—' : String(value);
   }
-  if (goldFrozen.value) return '🔒 结算中…';
   return '结算中…';
+}
+/** 锁定态（余额未达且进入 5s 定格窗口）才显示锁图标；到达后永不加锁。 */
+function goldCellLocked(): boolean {
+  return store.settlementBalances === null && goldFrozen.value;
 }
 
 const rows = computed(() =>
@@ -360,7 +363,20 @@ const rulesSummary = computed(() => {
             :class="row.delta >= 0 ? 'mj-settlement__delta--pos' : 'mj-settlement__delta--neg'"
             >{{ row.delta > 0 ? `+${row.delta}` : String(row.delta) }}</text
           >
-          <text v-if="showGold" class="mj-settlement__gold">{{ goldCell(row.seat) }}</text>
+          <view
+            v-if="showGold"
+            class="mj-settlement__gold"
+            :aria-label="goldCellLocked() ? '结算中' : undefined"
+          >
+            <image
+              v-if="goldCellLocked()"
+              class="mj-settlement__gold-lock"
+              src="/static/ui/icon-lock.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>{{ goldCell(row.seat) }}</text>
+          </view>
           <view class="mj-settlement__action-wrap">
             <button
               v-if="hasDetail(row.seat)"
@@ -540,7 +556,16 @@ const rulesSummary = computed(() => {
 }
 .mj-settlement__th--gold,
 .mj-settlement__gold {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   text-align: right;
+}
+.mj-settlement__gold-lock {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
 }
 .mj-settlement__th--action {
   flex: 0 0 auto;

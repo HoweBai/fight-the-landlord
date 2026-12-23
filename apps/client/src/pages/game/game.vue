@@ -2158,7 +2158,12 @@ onUnmounted(() => stopBgm());
       <view v-if="waitPrompt && !hasGameError && !connectionDead" class="game__waitprompt-layer">
         <view class="game__waitprompt anim-float-up">
           <view class="game__waitprompt-main">
-            <text class="game__waitprompt-icon" aria-hidden="true">⏳</text>
+            <image
+              class="game__waitprompt-icon"
+              src="/static/ui/icon-hourglass.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
             <text class="game__waitprompt-text" role="status">{{ waitPrompt }}</text>
           </view>
           <view class="game__waitprompt-actions">
@@ -2674,9 +2679,15 @@ onUnmounted(() => stopBgm());
             </button>
           </view>
 
-          <text v-if="ccFree" class="game__cardcounter-line game__cardcounter-line--free">
-            🎉 金币场免费使用
-          </text>
+          <view v-if="ccFree" class="game__cardcounter-line game__cardcounter-line--free">
+            <image
+              class="game__cardcounter-free-icon"
+              src="/static/ui/icon-sparkle.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>金币场免费使用</text>
+          </view>
 
           <template v-else>
             <!-- 单局卡 -->
@@ -3034,8 +3045,8 @@ onUnmounted(() => stopBgm());
 }
 .game__waitprompt-icon {
   flex: 0 0 auto;
-  font-size: $ftl-font-xl;
-  line-height: 1;
+  width: 32px;
+  height: 32px;
 }
 .game__waitprompt-text {
   color: $ftl-color-on-primary;
@@ -3490,10 +3501,19 @@ onUnmounted(() => stopBgm());
 
 /* —— 免费提示（ccFree 分支） —— */
 .game__cardcounter-line--free {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   text-align: center;
   color: $ftl-color-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 600;
+}
+.game__cardcounter-free-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 
 /* —— 商品卡片（两个购买选项） ——

@@ -17,6 +17,7 @@
  *  - 无新 JS 计时器。
  */
 import { computed, inject, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue';
+import { hintIconSrc } from '../../../game/ui-icons';
 import {
   MAHJONG_SUIT_NAMES,
   buildMahjongRuleSummary,
@@ -1644,12 +1645,21 @@ function onMeldPopDone(key: string) {
         <text class="mj__hand-hint-popup__title">
           打出 {{ tileLabelOf(handHintAffected.tile) }}
         </text>
-        <text class="mj__hand-hint-popup__result" :class="{
-          'mj__hand-hint-popup__result--safe': handHintAffected.stillSafe,
-          'mj__hand-hint-popup__result--warn': !handHintAffected.stillSafe,
-        }">
-          {{ handHintAffected.stillSafe ? '✓ 仍能听牌' : '⚠ 可能影响听牌' }}
-        </text>
+        <view
+          class="mj__hand-hint-popup__result"
+          :class="{
+            'mj__hand-hint-popup__result--safe': handHintAffected.stillSafe,
+            'mj__hand-hint-popup__result--warn': !handHintAffected.stillSafe,
+          }"
+        >
+          <image
+            class="mj__hand-hint-popup__result-icon"
+            :src="hintIconSrc(handHintAffected.stillSafe ? 'check' : 'warn')"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <text>{{ handHintAffected.stillSafe ? '仍能听牌' : '可能影响听牌' }}</text>
+        </view>
         <text v-if="shownTingTiles.length > 0" class="mj__hand-hint-popup__ting">
           听 {{ shownTingTiles.length }} 张
         </text>
@@ -2079,6 +2089,17 @@ function onMeldPopDone(key: string) {
   gap: 8px;
 }
 .mj__hand-hint-popup__title { color: rgba(255,255,255,0.9); font-size: 16px; }
+.mj__hand-hint-popup__result {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.mj__hand-hint-popup__result-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
 .mj__hand-hint-popup__result--safe { color: $ftl-color-hint-safe; font-size: 18px; font-weight: 700; }
 .mj__hand-hint-popup__result--warn { color: $ftl-color-hint-warn; font-size: 18px; font-weight: 700; }
 .mj__hand-hint-popup__ting { color: $ftl-color-text-muted; font-size: 12px; }

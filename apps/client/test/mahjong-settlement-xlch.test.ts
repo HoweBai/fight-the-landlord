@@ -12,7 +12,7 @@
  *
  * ⚠️ 面板是**哑终端**：这里只验证「服务端给什么就显示什么」，不重算任何金额。
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -341,6 +341,53 @@ describe('T31：多胡逐条列出 + 合计净额（D15/§4.8.2）', () => {
     const r2 = rowBySeat(onlyType, 1);
     expect(r2.find('.mj-settlement__row-fan').exists()).toBe(false);
     expect(r2.find('.mj-settlement__hu-type').text().replace(/\s+/g, '')).toBe('自摸');
+  });
+
+  it('金币列三态：未达未定格「结算中…」无锁；定格后带锁图标；余额到达后数字无锁', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = useGameStore();
+      store.$patch({ seatBalances: { 0: 1, 1: 2, 2: 3, 3: 4 } });
+      const w = mountSettlement(settlement());
+      await nextTick();
+      const firstBefore = w.find('.mj-settlement__gold');
+      expect(firstBefore.text().trim()).toBe('结算中…');
+      expect(firstBefore.find('.mj-settlement__gold-lock').exists()).toBe(false);
+      expect(firstBefore.attributes('aria-label')).toBeUndefined();
+      expect(w.text()).not.toContain('🔒');
+
+      vi.advanceTimersByTime(5000);
+      await nextTick();
+      const firstFrozen = w.find('.mj-settlement__gold');
+      expect(firstFrozen.text().trim()).toBe('结算中…');
+      expect(firstFrozen.find('.mj-settlement__gold-lock').attributes('src')).toBe(
+        '/static/ui/icon-lock.png',
+      );
+      expect(firstFrozen.attributes('aria-label')).toBe('结算中');
+
+      store.applyBalances({
+        balances: [
+          { seat: 0, balance: 11 },
+          { seat: 1, balance: 22 },
+          { seat: 2, balance: 33 },
+          { seat: 3, balance: 44 },
+        ],
+        writtenOff: [],
+      });
+      await nextTick();
+      expect(w.findAll('.mj-settlement__gold').map((t) => t.text())).toEqual([
+        '11',
+        '22',
+        '33',
+        '44',
+      ]);
+      expect(w.find('.mj-settlement__gold-lock').exists()).toBe(false);
+      expect(
+        w.findAll('.mj-settlement__gold').every((g) => g.attributes('aria-label') === undefined),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('事件明细去 emoji：保留原始番型文本与数值后缀', async () => {

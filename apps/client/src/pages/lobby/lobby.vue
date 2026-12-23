@@ -1215,7 +1215,12 @@ onUnmounted(() => stopBgm());
                 @keydown.enter.prevent="openRule(modeKeyOf(m))"
                 @keydown.space.prevent="openRule(modeKeyOf(m))"
               >
-                <text class="lobby__mode-info-char">i</text>
+                <image
+                  class="lobby__mode-info-icon"
+                  src="/static/ui/icon-info.png"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
               </view>
             </view>
           </view>
@@ -2187,12 +2192,9 @@ onUnmounted(() => stopBgm());
   background: rgba($ftl-color-night-deep, 0.4);
   cursor: pointer;
 }
-.lobby__mode-info-char {
-  color: rgba($ftl-color-on-primary, 0.85);
-  font-size: $ftl-font-sm;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1;
+.lobby__mode-info-icon {
+  width: 20px;
+  height: 20px;
 }
 /** 「底分 N」（Task 7 第二层级）：弱于档位名、强于门槛/入场费。 */
 .lobby__level-base {
