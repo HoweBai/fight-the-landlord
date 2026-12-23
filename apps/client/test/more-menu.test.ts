@@ -525,3 +525,19 @@ describe('MoreMenu 设置区（哑组件契约）', () => {
     expect(min.emitted('volume')).toBeUndefined();
   });
 });
+
+describe('牌桌更多菜单入口图标（P1，Task 4）', () => {
+  it('三个入口按钮内嵌图标且文案/顺序/disabled 不变', async () => {
+    const { wrapper } = mountTable();
+    await wrapper.find('.table__more').trigger('click');
+    const btns = wrapper.findAll('.table__art-btn');
+    expect(btns.map((b) => b.text())).toEqual(['背包', '规则', '设置']);
+    btns.forEach((b) => expect(b.findAll('.table__art-icon')).toHaveLength(1));
+    expect(btns.map((b) => b.find('.table__art-icon').attributes('src'))).toEqual([
+      '/pages/table/static/ui/icons/more-bag.png',
+      '/pages/table/static/ui/icons/more-rules.png',
+      '/pages/table/static/ui/icons/more-settings.png',
+    ]);
+    expect(btns[0]!.attributes('disabled'), '背包仍是 disabled 占位').toBeDefined();
+  });
+});

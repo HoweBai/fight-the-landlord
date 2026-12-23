@@ -35,6 +35,7 @@
  * 的「渲染 `class="btn"` 的组件必须自己 `@include ftl-btn`」）。
  */
 import { computed, ref } from "vue";
+import { moreMenuIconSrc } from "../game/ui-icons";
 
 /**
  * 设置区的当前值由宿主喂入（组件不直接读音频/触感模块 —— 保持「哑组件」，
@@ -118,6 +119,7 @@ function stepVolume(delta: number): void {
       <!-- 入口：规则/设置已翻活；只剩「背包」是 disabled 占位（功能另立片）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
       <view class="table__more-grid">
         <button type="button" class="btn btn--small table__art-btn" disabled>
+          <image class="table__art-icon" :src="moreMenuIconSrc('bag')" mode="aspectFit" />
           背包
         </button>
         <button
@@ -125,6 +127,7 @@ function stepVolume(delta: number): void {
           class="btn btn--small table__art-btn table__art-btn--live table__art-btn--rules"
           @click="emit('rules')"
         >
+          <image class="table__art-icon" :src="moreMenuIconSrc('rules')" mode="aspectFit" />
           规则
         </button>
         <button
@@ -133,6 +136,7 @@ function stepVolume(delta: number): void {
           :aria-expanded="settingsOpen"
           @click="settingsOpen = !settingsOpen"
         >
+          <image class="table__art-icon" :src="moreMenuIconSrc('settings')" mode="aspectFit" />
           设置
         </button>
       </view>
@@ -282,7 +286,13 @@ function stepVolume(delta: number): void {
  * ⚠️ 这一段随入口按钮**从 `table.vue` 搬来**（`scoped` 不跨组件：留在原处等于没有样式）。
  */
 .table__art-btn {
+  gap: $ftl-space-3;
   opacity: 0.5;
+}
+.table__art-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
 }
 /** 已翻活的入口（规则 / 设置）：恢复不透明，与占位按钮形成可辨差异。 */
 .table__art-btn--live {

@@ -189,7 +189,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 4：P1 牌桌「更多」菜单图标
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 **Files**
 
