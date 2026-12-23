@@ -1129,6 +1129,9 @@ onMounted(() => {
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+  background-image: $ftl-art-panel-texture;
+  background-repeat: repeat;
+  background-size: 128px 128px;
 }
 /**
  * 面板内的中性标签字（「加载中…」/静态失败态/空态共用）。Task 6 起失败**原因**在

@@ -35,6 +35,7 @@ const SLOTS = [
   'ftl-art-countdown',
   'ftl-art-bottom-bar',
   'ftl-art-settlement-ribbon',
+  'ftl-art-panel-texture',
 ] as const;
 
 /** 取一个令牌的真值（未找到返回 null）。 */
@@ -77,9 +78,11 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     'ftl-art-countdown': "url('/static/ui/countdown.png')", // 200×200 闹钟（旧 jishianniudi 不接裁决已被新素材满足）
     'ftl-art-bottom-bar': 'none', // 619×122 胶囊；2026-10-11 第七轮起无消费点（HUD 去底）；2026-10-12 素材删除，槽置 none
     'ftl-art-settlement-ribbon': "url('/static/ui/jujsidai.png')", // 片③ 新增（B5 接通）
+    // 2026-12-24 项7：面板轻量暗纹 tile（128×128 无缝，面板 background-image 叠底）
+    'ftl-art-panel-texture': "url(ftl-asset-url('/static/ui/texture-panel.png'))",
   };
 
-  it('九个槽都被**显式登记**，且值逐槽等于约定值（`none` 或 `url(...)`）', () => {
+  it('十个槽都被**显式登记**，且值逐槽等于约定值（`none` 或 `url(...)`）', () => {
     for (const slot of SLOTS) {
       const v = tokenValue(slot);
       expect(v, `未找到素材槽令牌 $${slot}`).not.toBeNull();
@@ -162,7 +165,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     ).toBe(true);
   });
 
-  it('正对照：九个槽**都真的被模板/样式引用**（防止「加了令牌却没人用」）', () => {
+  it('正对照：十个槽**都真的被模板/样式引用**（防止「加了令牌却没人用」）', () => {
     /**
      * 已退役槽（2026-10-11 第七轮用户裁决）：HUD 去掉整条胶囊底板 ⇒
      * `ftl-art-bottom-bar` 的消费点（TableHud 的 border-image）被删，但**槽位保留登记**

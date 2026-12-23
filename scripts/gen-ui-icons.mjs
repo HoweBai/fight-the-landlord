@@ -592,6 +592,18 @@ const EXTRA_MAIN_ICONS = {
      <path d="M48 53 V42 M43 47 L48 41.5 L53 47" fill="none" stroke="#fff8e8" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`,
     COIN_DEFS,
   ),
+
+  'texture-panel.png': svg(
+    128,
+    `<g fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="1.5">
+       ${[0, 32, 64, 96, 128].map((o) => `<path d="M ${o} 0 L ${o + 128} 128"/><path d="M ${o} 0 L ${o - 128} 128"/>`).join('')}
+     </g>
+     <g fill="none" stroke="#ffd766" stroke-opacity="0.075" stroke-width="1.2">
+       <path d="M0 64 H128 M64 0 V128"/>
+     </g>
+     ${[[0, 0], [64, 0], [0, 64], [64, 64]].map(([x, y]) => `<path d="${star4(x, y, 3.4)}" fill="#ffd766" fill-opacity="0.1"/>`).join('')}
+     ${[[32, 32], [96, 32], [32, 96], [96, 96]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.4" fill="#9bc4ff" fill-opacity="0.07"/>`).join('')}`,
+  ),
 };
 
 /** 2026-12-24：牌桌听牌提示图标（走 tableAsset('ui/icons/...')）。 */

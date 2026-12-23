@@ -875,6 +875,9 @@ function onBack() {
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+  background-image: $ftl-art-panel-texture;
+  background-repeat: repeat;
+  background-size: 128px 128px;
 }
 .wallet__section-title {
   color: $ftl-color-on-primary;

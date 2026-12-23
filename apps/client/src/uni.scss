@@ -492,6 +492,10 @@ $ftl-art-bottom-bar: none;
 ///
 /// ⚠️ 槽名的**用词避开 M09 保留词**（`baseScore` / `multiplier` / `底分` / `倍数`）。
 $ftl-art-settlement-ribbon: url('/static/ui/jujsidai.png');
+/// 面板轻量暗纹 tile（2026-12-24 项7，`texture-panel.png` 128×128 无缝透明叠加）。
+/// 消费点：大厅两栏 / 登录 / 钱包 / 历史主面板（`background-image` 叠在 `background` 简写之后，
+/// `background-repeat: repeat; background-size: 128px 128px;`）。
+$ftl-art-panel-texture: url(ftl-asset-url('/static/ui/texture-panel.png'));
 
 // ---------------------------------------------------------------------------
 // 横屏分区尺寸（片② spec §2.2 / §2.3）—— 参考图实测值换算到画布（系数 0.689049）

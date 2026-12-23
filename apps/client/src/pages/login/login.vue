@@ -356,6 +356,9 @@ async function submit() {
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+  background-image: $ftl-art-panel-texture;
+  background-repeat: repeat;
+  background-size: 128px 128px;
 }
 /**
  * 品牌 logo（U3）。新图 768×384（2026-12-24，比例 2.0）⇒ 盒宽 192、高 **96**（2× 设计尺寸）；

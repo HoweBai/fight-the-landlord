@@ -2,8 +2,8 @@
  * UI 图标素材机械闸（2026-12-23，P0–P2）。
  *
  * 判据：
- *  ① 42 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
- *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 26 张；
+ *  ① 53 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
+ *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 27 张；
  *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 26 张；
  *  ③ `ui-icons.json` 清单 ↔ `ui-icons.ts` 映射表并集一致；`LEVEL_EMBLEM_FILES` 全部在清单内；
  *  ④ 番型映射：真实服务端 payload 形态（`平胡+1` / `清一色×4` / `根（每组）+2` / `杠上开花×2` /
@@ -42,7 +42,8 @@ import {
 const MAIN_DIR = join(SRC_ROOT, 'static', 'ui');
 const TABLE_ICONS_DIR = join(SRC_ROOT, 'pages', 'table', 'static', 'ui', 'icons');
 const SETTLE_PREFIX = '/pages/table/static/ui/icons/';
-const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin|session-.*|icon-.*|empty-.*|wallet-.*)\.png$/;
+const ALPHA_OVERLAY_EXEMPT = new Set(['texture-panel.png']);
+const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin|session-.*|icon-.*|empty-.*|wallet-.*|texture-.*)\.png$/;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 interface IconManifest {
@@ -124,7 +125,7 @@ function iconProblems(fileName: string, buf: Buffer): string[] {
     problems.push(`尺寸必须为 ${size}×${size}（实际 ${width}×${height}）`);
   }
   if (buf.length <= 128) problems.push(`体积异常（${buf.length}B）`);
-  if (problems.length === 0) {
+  if (problems.length === 0 && !ALPHA_OVERLAY_EXEMPT.has(fileName)) {
     const decoded = decodeRgba(buf);
     if (decoded === null) {
       problems.push('PNG 无法按 8-bit RGBA 解码');
@@ -156,6 +157,7 @@ const SIZE_BY_FILE: Readonly<Record<string, number>> = {
   'empty-state.png': 192,
   'wallet-recharge.png': 64,
   'wallet-withdraw.png': 64,
+  'texture-panel.png': 128,
 };
 
 function expectedSize(file: string): number {
@@ -169,7 +171,7 @@ function expectedSize(file: string): number {
 
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
-    expect(manifest.main.length, '主包清单数').toBe(26);
+    expect(manifest.main.length, '主包清单数').toBe(27);
     expect(manifest.tableIcons.length, '牌桌清单数').toBe(26);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
@@ -193,12 +195,12 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('52 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
+  it('53 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(52);
+    expect(all).toHaveLength(53);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);

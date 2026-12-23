@@ -25,7 +25,8 @@
     "icon-offline.png",
     "empty-state.png",
     "wallet-recharge.png",
-    "wallet-withdraw.png"
+    "wallet-withdraw.png",
+    "texture-panel.png"
   ],
   "tableIcons": [
     "more-bag.png",
