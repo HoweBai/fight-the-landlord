@@ -10,7 +10,7 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { SRC_ROOT } from './helpers/source-scan';
 
@@ -62,20 +62,100 @@ function pngProblems(buf: Buffer, expectW: number, expectH: number, maxKiB: numb
   if (w !== expectW || h !== expectH) problems.push(`尺寸必须为 ${expectW}×${expectH}（实际 ${w}×${h}）`);
   if (buf.length > maxKiB * 1024) problems.push(`体积 ${(buf.length / 1024).toFixed(1)} KiB 超过上限 ${maxKiB} KiB`);
   if (problems.length === 0) {
-    // 只解四角 alpha：支持 filter 0（生成器只用 filter 0；跑全量 unfilter 也可，这里复用标准流程）
-    const raw = inflateSync(idatOf(buf));
-    const stride = w * 4;
-    // 对 filter 0 的 PNG 直接定位四角；若不是 filter 0 则跳过透明度检查（生成器自写编码恒为 0）
-    const filters = new Set<number>();
-    for (let y = 0; y < h; y += 1) filters.add(raw[y * (stride + 1)]!);
-    if (filters.size === 1 && filters.has(0)) {
-      for (const [cx, cy] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]] as const) {
-        const alpha = raw[cy * (stride + 1) + 1 + cx * 4 + 3];
+    const decoded = decodeRgba(buf);
+    if (decoded === null) {
+      problems.push('PNG 无法按 8-bit RGBA 解码');
+    } else {
+      for (const [cx, cy] of [
+        [0, 0],
+        [decoded.width - 1, 0],
+        [0, decoded.height - 1],
+        [decoded.width - 1, decoded.height - 1],
+      ] as const) {
+        const alpha = decoded.data[(cy * decoded.width + cx) * 4 + 3];
         if (alpha !== 0) problems.push(`四角必须透明（(${cx},${cy}) alpha=${alpha}）`);
       }
     }
   }
   return problems;
+}
+
+/** 完整 PNG 解码（8-bit RGBA 非隔行，filter 0–4）—— logo.png 由系统字体 PNG 编码器导出，
+ *  scanline filter 实测包含 1/2/3/4，不能只处理 filter 0。 */
+function decodeRgba(buf: Buffer): { width: number; height: number; data: Buffer } | null {
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  if (buf[24] !== 8 || buf[25] !== 6) return null;
+  const raw = inflateSync(idatOf(buf));
+  const bpp = 4;
+  const stride = w * bpp;
+  const out = Buffer.alloc(h * stride);
+  const paeth = (a: number, b: number, c: number): number => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < h; y += 1) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= bpp ? out[y * stride + x - bpp]! : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x]! : 0;
+      const c = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp]! : 0;
+      let v = row[x]!;
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += Math.floor((a + b) / 2);
+      else if (filter === 4) v += paeth(a, b, c);
+      out[y * stride + x] = v & 0xff;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(b: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < b.length; i += 1) c = CRC_TABLE[(c ^ b[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+/** 以 filter 0 重新编码 RGBA PNG（仅供负对照构造不透明角样本）。 */
+function encodeRgba(w: number, h: number, rgba: Buffer): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const stride = w * 4 + 1;
+  const raw = Buffer.alloc(stride * h);
+  for (let y = 0; y < h; y += 1) {
+    raw[y * stride] = 0;
+    rgba.copy(raw, y * stride + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  return Buffer.concat([
+    PNG_MAGIC,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 function idatOf(buf: Buffer): Buffer {
@@ -124,5 +204,9 @@ describe('项6 新底图与 logo', () => {
     badSize.writeUInt32BE(383, 20);
     expect(pngProblems(badSize, 768, 384, 240).join()).toContain('尺寸必须为 768×384');
     expect(pngProblems(logo, 768, 384, 10).join()).toContain('超过上限');
+    const decoded = decodeRgba(logo)!;
+    decoded.data[3] = 255; // 左上角改不透明
+    const opaqueCorner = encodeRgba(decoded.width, decoded.height, decoded.data);
+    expect(pngProblems(opaqueCorner, 768, 384, 240).join()).toContain('四角必须透明');
   });
 });

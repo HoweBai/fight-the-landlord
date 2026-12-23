@@ -10,6 +10,8 @@ import { AVATAR_TONE_COUNT, avatarCharOf, avatarToneOf } from '../src/game/avata
 describe('avatar（确定性首字头像）', () => {
   it('确定性 + tone 范围 0..5', () => {
     expect(AVATAR_TONE_COUNT).toBe(6);
+    expect(avatarToneOf(''), '空名稳定为 0').toBe(0);
+    expect(avatarToneOf('   '), '纯空白稳定为 0').toBe(0);
     for (const name of ['阿豆', '枫叶', '江南烟雨客', 'player1', '']) {
       const a = avatarToneOf(name);
       expect(Number.isInteger(a)).toBe(true);

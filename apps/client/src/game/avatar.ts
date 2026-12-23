@@ -8,8 +8,10 @@ export const AVATAR_TONE_COUNT = 6;
 
 /** FNV-1a（按 Unicode code point 迭代）→ 0..5。同输入恒同输出；空/空白稳定为 0。 */
 export function avatarToneOf(name: string): number {
+  const trimmed = name.trim();
+  if (trimmed === '') return 0;
   let hash = 2166136261;
-  for (const ch of name.trim()) {
+  for (const ch of trimmed) {
     hash ^= ch.codePointAt(0)!;
     hash = Math.imul(hash, 16777619);
   }

@@ -1143,6 +1143,8 @@ onMounted(() => {
   color: rgba($ftl-color-on-primary, 0.9);
   font-size: $ftl-font-sm;
   line-height: 1.4;
+}
+.history__empty {
   display: flex;
   flex-direction: column;
   align-items: center;

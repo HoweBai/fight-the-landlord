@@ -554,7 +554,9 @@ const rulesSummary = computed(() => {
 .mj-settlement__delta {
   text-align: center;
 }
-.mj-settlement__th--gold,
+.mj-settlement__th--gold {
+  text-align: right;
+}
 .mj-settlement__gold {
   display: flex;
   align-items: center;

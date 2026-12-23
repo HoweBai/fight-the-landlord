@@ -125,11 +125,11 @@ function iconProblems(fileName: string, buf: Buffer): string[] {
     problems.push(`尺寸必须为 ${size}×${size}（实际 ${width}×${height}）`);
   }
   if (buf.length <= 128) problems.push(`体积异常（${buf.length}B）`);
-  if (problems.length === 0 && !ALPHA_OVERLAY_EXEMPT.has(fileName)) {
+  if (problems.length === 0) {
     const decoded = decodeRgba(buf);
     if (decoded === null) {
       problems.push('PNG 无法按 8-bit RGBA 解码');
-    } else {
+    } else if (!ALPHA_OVERLAY_EXEMPT.has(fileName)) {
       for (const [cx, cy] of [
         [0, 0],
         [decoded.width - 1, 0],
