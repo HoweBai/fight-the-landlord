@@ -70,8 +70,8 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx']);
     expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '四川麻将·红中血战', '四川麻将·红中血流', '广东推倒胡', '山西麻将']);
     for (const card of cards) {
-      // `as const` 条目只含实际写出的键：icon 显式 undefined 是如实声明（既有纪律）。
-      expect(card.icon, '每条都要显式写 icon 键').toBeUndefined();
+      // `as const` 条目只含实际写出的键：每条都显式写 icon（P0 图标素材文件名）。
+      expect(card.icon, '每条都要显式写 icon 键').toMatch(/^mode-[a-z0-9-]+\.png$/);
       expect(card.description.length).toBeGreaterThan(100);
       expect(card.tagline.length).toBeGreaterThan(0);
     }

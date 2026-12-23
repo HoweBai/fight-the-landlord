@@ -204,8 +204,11 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
     expect(flat(wrapper.find('.lobby__mode-tagline').text())).toBe('三人经典 / 二人竞技，比谁先出完手牌');
     // R762：卡是 `<button>`（整卡可点），不是 `view` + `@click`。
     expect(wrapper.find('.lobby__mode').element.tagName, '玩法卡用 <button>（R762）').toBe('BUTTON');
-    // R747：斗地主没有图标素材 ⇒ 走**CSS 兜底**（玩法名首字），不白屏。
-    expect(flat(wrapper.find('.lobby__mode-icon-char').text()), '缺素材时图标位走 CSS 兜底').toBe('斗');
+    // R747 图标位：斗地主素材已接入（mode-ddz.png）；CSS 兜底保留但不渲染。
+    const icon = wrapper.find('.lobby__mode-icon');
+    expect(icon.exists(), '图标位渲染为图片').toBe(true);
+    expect(icon.attributes('src'), '斗地主图标素材').toBe('/static/ui/mode-ddz.png');
+    expect(wrapper.find('.lobby__mode-icon-char').exists(), '有素材时不渲染兜底字').toBe(false);
   });
 
   it('info 图标打开玩法规则弹层：内容/关闭/遮罩关闭，且不改变选中玩法', async () => {

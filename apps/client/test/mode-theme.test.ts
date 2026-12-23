@@ -2,9 +2,9 @@
  * Task 1：玩法主题标识（GameMode.theme + 主题色令牌 + 大厅玩法徽章）。
  *
  * 判据：
- *  ① 数据层：6 个玩法的 theme 与 GAME_MODES 顺序逐一对应、两两不同；icon 仍为 undefined；
- *  ② 渲染层：6 张玩法卡各自恰有一个 `lobby__mode--<theme>` 主题类、图标徽章带
- *     `lobby__mode-icon--<theme>`、首字兜底文案不变；
+ *  ① 数据层：8 个玩法的 theme 与 GAME_MODES 顺序逐一对应、两两不同；icon 为唯一 mode-*.png；
+ *  ② 渲染层：8 张玩法卡各自恰有一个 `lobby__mode--<theme>` 主题类、图标徽章带
+ *     `lobby__mode-icon--<theme>` 且渲染 `<image>`（素材已接入；v-else 兜底分支保留）；
  *  ③ 源码级（剥注释后的 <style>）：uni.scss 定义 6 个互不相同的 `$ftl-color-mode-*` 令牌；
  *     lobby 样式消费全部 6 个令牌，主题徽章用复合选择器（位于 fallback 之后，防被
  *     `$ftl-color-primary` 背景覆盖），并带正/负对照证明检查器真的会报错。
@@ -162,13 +162,15 @@ afterEach(() => {
 });
 
 describe('Task 1：玩法主题标识', () => {
-  it('GAME_MODES 的 theme/iconChar 与顺序逐一对应、两两不同；icon 仍为 undefined', () => {
+  it('GAME_MODES 的 theme/iconChar 与顺序逐一对应、两两不同；icon 指向唯一 mode-*.png', () => {
     expect(GAME_MODES.map((m) => (m as { theme?: string }).theme)).toEqual([...THEMES]);
     expect(new Set(GAME_MODES.map((m) => (m as { theme?: string }).theme)).size).toBe(8);
     expect(GAME_MODES.map((m) => m.iconChar)).toEqual([...ICONS]);
-    for (const m of GAME_MODES) {
-      expect(m.icon, `${m.name} 的 icon 仍为显式 undefined`).toBeUndefined();
+    const icons = GAME_MODES.map((m) => m.icon);
+    for (const icon of icons) {
+      expect(icon, '玩法图标素材文件名').toMatch(/^mode-[a-z0-9-]+\.png$/);
     }
+    expect(new Set(icons).size, '8 个玩法图标文件互不相同').toBe(8);
   });
 
   it('大厅 8 张卡各自恰有一个主题类，图标徽章带主题类与显式 iconChar', async () => {
@@ -201,10 +203,16 @@ describe('Task 1：玩法主题标识', () => {
           .classes()
           .filter((c) => c.startsWith('lobby__mode--') && !c.endsWith('--active'));
         expect(themeClasses, `第 ${i + 1} 张卡的主题类`).toEqual([`lobby__mode--${theme}`]);
-        expect(card.find(`.lobby__mode-icon--${theme}`).exists()).toBe(true);
+        const icon = card.find(`.lobby__mode-icon--${theme}`);
+        expect(icon.exists(), '图标带主题类').toBe(true);
+        expect(icon.classes()).toContain('lobby__mode-icon');
+        expect(icon.classes()).not.toContain('lobby__mode-icon--fallback');
+        expect(icon.attributes('src'), '图标 src 指向对应素材').toBe(
+          `/static/ui/${GAME_MODES[i]!.icon}`,
+        );
         const name = card.find('.lobby__mode-name').text().replace(/\s+/g, ' ').trim();
         expect(name, '全名文本节点保持完整').toBe(GAME_MODES[i]!.name);
-        expect(card.find('.lobby__mode-icon-char').text().trim()).toBe(ICONS[i]);
+        expect(card.find('.lobby__mode-icon-char').exists(), '有素材时不渲染兜底字').toBe(false);
       });
     } finally {
       wrapper.unmount();
@@ -226,6 +234,10 @@ describe('Task 1：玩法主题标识', () => {
     expect(new Set(values).size, '8 个主题色值必须互不相同').toBe(8);
 
     expect(themeSourceProblems(scss, style)).toEqual([]);
+    // 模板仍保留 helper 守卫与 v-else 兜底分支（素材缺失时回落首字）
+    expect(lobby, '模板用 modeIconSrc(m) 守卫').toContain('modeIconSrc(m)');
+    expect(lobby, '兜底分支保留').toContain('lobby__mode-icon--fallback');
+    expect(lobby, '兜底分支仍读 m.iconChar').toContain('m.iconChar');
   });
 
   it('正/负对照：缺映射的合成源码必须被检查器报出', () => {

@@ -127,7 +127,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 2：P0 大厅玩法卡图标接线
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 **Files**
 

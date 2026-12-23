@@ -98,6 +98,7 @@ import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
+import { modeIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -1168,11 +1169,12 @@ onUnmounted(() => stopBgm());
                 @keydown.enter.prevent="selectMode(modeKeyOf(m))"
                 @keydown.space.prevent="selectMode(modeKeyOf(m))"
               >
-                <!-- 图标位（R747）：给了文件名就渲染图，没给就走下面的 CSS 兜底 -->
+                <!-- 图标位（R747）：有素材渲染图（modeIconSrc 守卫避免 as const 真值收窄）；缺图走下面的 CSS 兜底 -->
                 <image
-                  v-if="m.icon"
+                  v-if="modeIconSrc(m)"
                   class="lobby__mode-icon"
-                  :src="`/static/ui/${m.icon}`"
+                  :class="`lobby__mode-icon--${m.theme}`"
+                  :src="modeIconSrc(m)"
                   mode="aspectFit"
                 />
                 <view

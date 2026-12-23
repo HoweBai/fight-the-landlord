@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAHJONG_FAN_INFO } from '@fight-the-landlord/protocol';
 import { SRC_ROOT } from './helpers/source-scan';
+import { GAME_MODES } from '../src/gameModes';
 import {
   FAN_ICON_ALIASES,
   FAN_ICON_FILES,
@@ -162,6 +163,26 @@ describe('③ 清单 ↔ 映射表', () => {
       'level-emblem-4.png',
       'level-emblem-5.png',
     ]);
+  });
+});
+
+describe('Task 2：GAME_MODES 图标与清单一致', () => {
+  it('8 条玩法 icon 显式、唯一、连字符命名且都在主包清单内', () => {
+    expect(GAME_MODES.map((m) => m.icon)).toEqual([
+      'mode-ddz.png',
+      'mode-xzdd.png',
+      'mode-xlch.png',
+      'mode-xzdd-hz.png',
+      'mode-xlch-hz.png',
+      'mode-tdh.png',
+      'mode-sx.png',
+      'mode-pdk.png',
+    ]);
+    expect(new Set(GAME_MODES.map((m) => m.icon)).size).toBe(8);
+    for (const m of GAME_MODES) {
+      expect(m.icon, `${m.name} 的 icon 必须在主包清单内`).toMatch(/^mode-[a-z0-9-]+\.png$/);
+      expect(manifest.main, `${m.icon} 必须在 main 清单内`).toContain(m.icon);
+    }
   });
 });
 

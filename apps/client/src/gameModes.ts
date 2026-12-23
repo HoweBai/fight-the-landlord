@@ -44,7 +44,7 @@ export interface GameMode {
   readonly tagline: string;
   /** 主题标识（Task 1）：决定玩法卡主题色与图标徽章渐变（令牌见 uni.scss 的 `$ftl-color-mode-*`）。 */
   readonly theme: GameModeTheme;
-  /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（片③ 没有图标素材）。 */
+  /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（图标素材 2026-12-23 起已接入）。 */
   readonly icon?: string;
   /** 玩法规则介绍：info 图标点击后弹出的弹层正文；缺省 ⇒ 不渲染 info 图标。 */
   readonly description?: string;
@@ -89,7 +89,7 @@ export const GAME_MODES = [
     iconChar: '斗',
     tagline: '三人经典 / 二人竞技，比谁先出完手牌',
     theme: 'ddz',
-    icon: undefined,
+    icon: 'mode-ddz.png',
     description:
       '【基本规则】\n' +
       '三人一局，一人当地主（20 张），两人为农民（各 17 张）。地主先出牌，按逆时针依次轮流出牌，先出完牌的一方获胜。\n\n' +
@@ -137,7 +137,7 @@ export const GAME_MODES = [
     iconChar: '血',
     tagline: '血战到底，四家继续打',
     theme: 'xzdd',
-    icon: undefined,
+    icon: 'mode-xzdd.png',
     description: MAHJONG_RULE_SUMMARY,
   },
   {
@@ -149,7 +149,7 @@ export const GAME_MODES = [
     iconChar: '流',
     tagline: '胡后不退场，可多次胡',
     theme: 'xlch',
-    icon: undefined,
+    icon: 'mode-xlch.png',
     description: MAHJONG_XLCH_RULE_SUMMARY,
   },
   {
@@ -161,7 +161,7 @@ export const GAME_MODES = [
     iconChar: '中',
     tagline: '红中万能癞子，血战到底',
     theme: 'xzdd_hz',
-    icon: undefined,
+    icon: 'mode-xzdd-hz.png',
     description: MAHJONG_XZDD_HZ_RULE_SUMMARY,
   },
   {
@@ -173,7 +173,7 @@ export const GAME_MODES = [
     iconChar: '红',
     tagline: '红中万能癞子，胡后不退场',
     theme: 'xlch_hz',
-    icon: undefined,
+    icon: 'mode-xlch-hz.png',
     description: MAHJONG_XLCH_HZ_RULE_SUMMARY,
   },
   {
@@ -185,7 +185,7 @@ export const GAME_MODES = [
     iconChar: '推',
     tagline: '碰杠自摸，倍数封顶清晰',
     theme: 'tdh',
-    icon: undefined,
+    icon: 'mode-tdh.png',
     description: MAHJONG_TDH_RULE_SUMMARY,
   },
   {
@@ -197,7 +197,7 @@ export const GAME_MODES = [
     iconChar: '晋',
     tagline: '全省统一，规则可配置',
     theme: 'sx',
-    icon: undefined,
+    icon: 'mode-sx.png',
     description: MAHJONG_SX_RULE_SUMMARY,
   },
   {
@@ -208,7 +208,7 @@ export const GAME_MODES = [
     iconChar: '跑',
     tagline: '剩牌越少越赢',
     theme: 'pdk',
-    icon: undefined,
+    icon: 'mode-pdk.png',
     description:
       '【基本规则】\n' +
       '· 2 人 / 3 人各 16 张，4 人 12 张；使用 48 张牌（去掉大小王、黑桃/梅花/方块 2 和黑桃 A，保留红桃 2）\n' +

@@ -391,11 +391,15 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     expect(flow.attributes('aria-label')).toBe('四川麻将·血流成河，胡后不退场，可多次胡');
     expect(flow.attributes('tabindex')).toBe('0');
     expect(flow.attributes('role')).toBe('button');
-    expect(flat(flow.find('.lobby__mode-icon-char').text())).toBe('流');
+    const flowIcon = flow.find('.lobby__mode-icon');
+    expect(flowIcon.attributes('src')).toBe('/static/ui/mode-xlch.png');
+    expect(flow.find('.lobby__mode-icon-char').exists()).toBe(false);
     const pdk = cardOf(wrapper, 'paodekuai')!;
     expect(pdk.find('.lobby__mode-name-prefix').exists()).toBe(false);
     expect(pdk.find('.lobby__mode-name').element.textContent).toBe('跑得快');
-    expect(flat(pdk.find('.lobby__mode-icon-char').text())).toBe('跑');
+    const pdkIcon = pdk.find('.lobby__mode-icon');
+    expect(pdkIcon.attributes('src')).toBe('/static/ui/mode-pdk.png');
+    expect(pdk.find('.lobby__mode-icon-char').exists()).toBe(false);
   });
 
   it('单分类（仅扑克 / 仅麻将）不渲染页签；全关为空态', async () => {
