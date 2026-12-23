@@ -212,7 +212,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 5：P2 麻将结算番型 / 胡牌类型图标
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 **Files**
 

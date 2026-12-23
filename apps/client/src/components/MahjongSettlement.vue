@@ -10,6 +10,7 @@ import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
 import MahjongTile from './table/mahjong/MahjongTile.vue';
+import { fanIconSrc, huTypeIconSrc } from '../game/ui-icons';
 
 const props = defineProps<{
   settlement: MahjongSettlementResult;
@@ -70,15 +71,6 @@ function goldCell(seat: number): string {
   return '结算中…';
 }
 
-/** 番型 emoji 映射表（纯展示）。 */
-const FAN_EMOJI: Record<string, string> = {
-  清一色: '🎴', 七对: '👯', 根: '🌳', 杠上开花: '💥',
-  海底捞月: '🌙', 十三幺: '👻', 对对胡: '🃏', 平胡: '✨', 抢杠胡: '⚡',
-};
-function fanEmoji(name: string): string {
-  return FAN_EMOJI[name] ?? '';
-}
-
 const rows = computed(() =>
   [...props.settlement.scoreChanges].sort((a, b) => a.seat - b.seat),
 );
@@ -92,7 +84,10 @@ const isTdh = computed(() => props.settlement.variant === 'tdh');
 const isSx = computed(() => props.settlement.variant === 'sx');
 
 interface HuDisplay {
-  fan: string;
+  /** 番型项（保留原始 item 文本，如 `平胡+1`；icon 为空串表示未知番型只渲染文字）。 */
+  fanItems: Array<{ name: string; icon: string }>;
+  /** 无 items 时的文本回落（`N 番` / `得分 N`）。 */
+  fanText: string;
   type: { label: string; icon: string } | null;
 }
 
@@ -104,16 +99,23 @@ interface HuDisplay {
  * 这里不合并、不覆盖 —— 旧实现的 `Map.set` 会把同座第二胡的番型/小标顶掉。
  */
 const huEntriesBySeat = computed(() => {
-  const fansBySeat = new Map<number, string[]>();
+  const fansBySeat = new Map<
+    number,
+    Array<Pick<HuDisplay, 'fanItems' | 'fanText'>>
+  >();
   for (const d of props.settlement.fanDetails) {
-    const text =
+    const entry =
       d.items.length > 0
-        ? d.items.map((item) => fanEmoji(item) + item).join('+')
-        : isSx.value
-          ? `得分 ${d.fan}`
-          : `${d.fan} 番`;
+        ? {
+            fanItems: d.items.map((name) => ({ name, icon: fanIconSrc(name) })),
+            fanText: '',
+          }
+        : {
+            fanItems: [],
+            fanText: isSx.value ? `得分 ${d.fan}` : `${d.fan} 番`,
+          };
     const list = fansBySeat.get(d.seat) ?? [];
-    list.push(text);
+    list.push(entry);
     fansBySeat.set(d.seat, list);
   }
 
@@ -123,10 +125,10 @@ const huEntriesBySeat = computed(() => {
     if (e.kind !== 'hu') continue;
     const rob = e.items.some((item) => item.includes('抢杠胡'));
     const type = rob
-      ? { label: '抢杠胡', icon: '⚡' }
+      ? { label: '抢杠胡', icon: huTypeIconSrc('抢杠胡') }
       : e.fromSeat === null
-        ? { label: '自摸', icon: '🌀' }
-        : { label: '点炮', icon: '💥' };
+        ? { label: '自摸', icon: huTypeIconSrc('自摸') }
+        : { label: '点炮', icon: huTypeIconSrc('点炮') };
     const list = typesBySeat.get(e.seat) ?? [];
     list.push(type);
     typesBySeat.set(e.seat, list);
@@ -138,7 +140,8 @@ const huEntriesBySeat = computed(() => {
     const types = typesBySeat.get(seat) ?? [];
     const entries: HuDisplay[] = [];
     for (let i = 0; i < Math.max(fans.length, types.length); i += 1) {
-      entries.push({ fan: fans[i] ?? '', type: types[i] ?? null });
+      const fan = fans[i] ?? { fanItems: [], fanText: '' };
+      entries.push({ fanItems: fan.fanItems, fanText: fan.fanText, type: types[i] ?? null });
     }
     map.set(seat, entries);
   }
@@ -220,7 +223,7 @@ const eventLines = computed<string[]>(() => {
       case 'hu': {
         const rob = e.items.some((item) => item.includes('抢杠胡'));
         lines.push(
-          `胡：${nameOf(e.seat)} ${e.items.length > 0 ? e.items.map(item => fanEmoji(item) + item).join('+') : (isSx.value ? `得分 ${e.fan}` : `${e.fan} 番`)}${rob ? '（抢杠胡）' : e.fromSeat === null ? '（自摸）' : `（点炮 ${nameOf(e.fromSeat)}）`}`,
+          `胡：${nameOf(e.seat)} ${e.items.length > 0 ? e.items.join('+') : (isSx.value ? `得分 ${e.fan}` : `${e.fan} 番`)}${rob ? '（抢杠胡）' : e.fromSeat === null ? '（自摸）' : `（点炮 ${nameOf(e.fromSeat)}）`}`,
         );
         break;
       }
@@ -325,10 +328,31 @@ const rulesSummary = computed(() => {
               v-for="(hu, hi) in huEntriesBySeat.get(row.seat) ?? []"
               :key="`hu-${row.seat}-${hi}`"
             >
-              <text v-if="hu.fan" class="mj-settlement__row-fan">{{ hu.fan }}</text>
-              <text v-if="hu.type" class="mj-settlement__hu-type">
-                {{ hu.type.icon }} {{ hu.type.label }}
-              </text>
+              <view
+                v-if="hu.fanItems.length > 0"
+                class="mj-settlement__row-fan mj-settlement__row-fan--icons"
+              >
+                <template v-for="(item, ii) in hu.fanItems" :key="`fan-${ii}`">
+                  <text v-if="ii > 0" class="mj-settlement__fan-sep">+</text>
+                  <image
+                    v-if="item.icon"
+                    class="mj-settlement__fan-icon"
+                    :src="item.icon"
+                    mode="aspectFit"
+                  />
+                  <text class="mj-settlement__fan-name">{{ item.name }}</text>
+                </template>
+              </view>
+              <text v-else-if="hu.fanText" class="mj-settlement__row-fan">{{ hu.fanText }}</text>
+              <view v-if="hu.type" class="mj-settlement__hu-type">
+                <image
+                  v-if="hu.type.icon"
+                  class="mj-settlement__hu-type-icon"
+                  :src="hu.type.icon"
+                  mode="aspectFit"
+                />
+                <text>{{ hu.type.label }}</text>
+              </view>
             </template>
           </view>
           <text
@@ -574,10 +598,36 @@ const rulesSummary = computed(() => {
   align-items: center;
   gap: 2px;
 }
+.mj-settlement__row-fan--icons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+  line-height: 1.2;
+}
+.mj-settlement__fan-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
+.mj-settlement__fan-sep {
+  color: rgba($ftl-color-on-primary, 0.45);
+}
 .mj-settlement__hu-type {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   font-size: 11px;
   color: rgba($ftl-color-gold, 0.85);
   letter-spacing: 0.5px;
+}
+.mj-settlement__hu-type-icon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
 }
 .mj-settlement__hand {
   display: flex;

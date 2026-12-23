@@ -45,8 +45,8 @@ function settlement(over: Partial<MahjongSettlementResult> = {}): MahjongSettlem
       { seat: 2, delta: -2 },
       { seat: 3, delta: -2 },
     ],
-    fanDetails: [{ seat: 1, fan: 1, multiplier: 1, items: ['平胡'] }],
-    events: [huEvent(1, 1, null, ['平胡'])],
+    fanDetails: [{ seat: 1, fan: 1, multiplier: 1, items: ['平胡+1'] }],
+    events: [huEvent(1, 1, null, ['平胡+1'])],
     burn: [],
     rakeTotal: 0,
     chajiao: [],
@@ -111,14 +111,14 @@ function multiHuSettlement(): MahjongSettlementResult {
       { seat: 3, delta: -3 },
     ],
     fanDetails: [
-      { seat: 1, fan: 1, multiplier: 1, items: ['平胡'] },
-      { seat: 1, fan: 2, multiplier: 2, items: ['对对胡'] },
-      { seat: 2, fan: 2, multiplier: 2, items: ['清一色'] },
+      { seat: 1, fan: 1, multiplier: 1, items: ['平胡+1'] },
+      { seat: 1, fan: 2, multiplier: 2, items: ['对对胡+2'] },
+      { seat: 2, fan: 4, multiplier: 4, items: ['清一色+4'] },
     ],
     events: [
-      huEvent(1, 1, null, ['平胡']),
-      huEvent(2, 1, 0, ['对对胡']),
-      huEvent(3, 2, 3, ['清一色']),
+      huEvent(1, 1, null, ['平胡+1']),
+      huEvent(2, 1, 0, ['对对胡+2']),
+      huEvent(3, 2, 3, ['清一色+4']),
     ],
     endReason: 'wallEmptyWithHu',
   });
@@ -129,18 +129,38 @@ describe('T31：多胡逐条列出 + 合计净额（D15/§4.8.2）', () => {
     const w = mountSettlement(multiHuSettlement());
 
     const row1 = rowBySeat(w, 1);
+    const row1Fans = row1.findAll('.mj-settlement__row-fan');
     expect(
-      row1.findAll('.mj-settlement__row-fan').map((t) => t.text()),
-      '座位 1 两次胡的番型必须各占一行（旧实现 Map.set 只留最后一条）',
-    ).toEqual(['✨平胡', '🃏对对胡']);
+      row1Fans.map((t) => t.text().replace(/\s+/g, '')),
+      '座位 1 两次胡的番型必须各占一行（旧实现 Map.set 只留最后一条）；文本保留原始后缀',
+    ).toEqual(['平胡+1', '对对胡+2']);
     expect(
-      row1.findAll('.mj-settlement__hu-type').map((t) => t.text().replace(/\s+/g, '')),
-      '两次胡的自摸/点炮小标也必须逐条对应',
-    ).toEqual(['🌀自摸', '💥点炮']);
+      row1Fans.map((t) => t.find('.mj-settlement__fan-icon').attributes('src')),
+      '番型图标按项匹配',
+    ).toEqual([
+      '/pages/table/static/ui/icons/settle-pinghu.png',
+      '/pages/table/static/ui/icons/settle-duiduihu.png',
+    ]);
+    const row1Types = row1.findAll('.mj-settlement__hu-type');
+    expect(
+      row1Types.map((t) => t.text().replace(/\s+/g, '')),
+      '两次胡的自摸/点炮小标也必须逐条对应（无 emoji）',
+    ).toEqual(['自摸', '点炮']);
+    expect(
+      row1Types.map((t) => t.find('.mj-settlement__hu-type-icon').attributes('src')),
+    ).toEqual([
+      '/pages/table/static/ui/icons/settle-zimo.png',
+      '/pages/table/static/ui/icons/settle-dianpao.png',
+    ]);
     expect(row1.find('.mj-settlement__delta').text(), 'delta 列 = 合计净额').toBe('+8');
 
     const row2 = rowBySeat(w, 2);
-    expect(row2.findAll('.mj-settlement__row-fan').map((t) => t.text())).toEqual(['🎴清一色']);
+    expect(row2.findAll('.mj-settlement__row-fan').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
+      '清一色+4',
+    ]);
+    expect(row2.find('.mj-settlement__fan-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/settle-qingyise.png',
+    );
     expect(row2.find('.mj-settlement__delta').text()).toBe('-2');
   });
 
@@ -185,13 +205,152 @@ describe('T31：多胡逐条列出 + 合计净额（D15/§4.8.2）', () => {
     ).not.toContain('mj-settlement__row--winner');
   });
 
-  it('xzdd 单胡：番型列与今天一致（一条），行为零变化', () => {
+  it('xzdd 单胡：番型列与今天一致（一条），文本保留后缀并配图标', () => {
     const w = mountSettlement(settlement());
     const row1 = rowBySeat(w, 1);
-    expect(row1.findAll('.mj-settlement__row-fan').map((t) => t.text())).toEqual(['✨平胡']);
-    expect(row1.findAll('.mj-settlement__hu-type').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
-      '🌀自摸',
+    expect(row1.findAll('.mj-settlement__row-fan').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
+      '平胡+1',
     ]);
+    expect(row1.find('.mj-settlement__fan-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/settle-pinghu.png',
+    );
+    expect(row1.findAll('.mj-settlement__hu-type').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
+      '自摸',
+    ]);
+    expect(row1.find('.mj-settlement__hu-type-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/settle-zimo.png',
+    );
+  });
+
+  it('多项番型：分隔符在项前、项间恰一个 + 且无尾随 +', () => {
+    const w = mountSettlement(
+      settlement({
+        fanDetails: [{ seat: 1, fan: 4, multiplier: 4, items: ['平胡+1', '根+1', '杠上花+2'] }],
+        events: [huEvent(1, 1, null, ['平胡+1', '根+1', '杠上花+2'])],
+      }),
+    );
+    const row1 = rowBySeat(w, 1);
+    const fans = row1.findAll('.mj-settlement__row-fan');
+    expect(fans).toHaveLength(1);
+    expect(fans[0]!.findAll('.mj-settlement__fan-name').map((t) => t.text())).toEqual([
+      '平胡+1',
+      '根+1',
+      '杠上花+2',
+    ]);
+    expect(fans[0]!.text().replace(/\s+/g, '')).toBe('平胡+1+根+1+杠上花+2');
+    expect(fans[0]!.findAll('.mj-settlement__fan-icon').map((i) => i.attributes('src'))).toEqual([
+      '/pages/table/static/ui/icons/settle-pinghu.png',
+      '/pages/table/static/ui/icons/settle-gen.png',
+      '/pages/table/static/ui/icons/settle-gangshangkaihua.png',
+    ]);
+  });
+
+  it('别名与 × 后缀：碰碰胡/龙七对/根（每组）/十三幺/自摸×2/海底 命中图标且原文保留', () => {
+    const w = mountSettlement(
+      settlement({
+        variant: 'sx',
+        fanDetails: [
+          { seat: 1, fan: 5, multiplier: 6, items: ['碰碰胡+2', '龙七对+4', '自摸×2', '海底+1'] },
+          { seat: 2, fan: 3, multiplier: 2, items: ['根（每组）+2', '十三幺×10'] },
+        ],
+        events: [
+          huEvent(1, 1, null, ['碰碰胡+2', '龙七对+4', '自摸×2', '海底+1']),
+          huEvent(2, 2, 3, ['根（每组）+2', '十三幺×10']),
+        ],
+      }),
+    );
+    const row1 = rowBySeat(w, 1);
+    expect(
+      row1.findAll('.mj-settlement__row-fan .mj-settlement__fan-name').map((t) => t.text()),
+    ).toEqual(['碰碰胡+2', '龙七对+4', '自摸×2', '海底+1']);
+    expect(row1.findAll('.mj-settlement__fan-icon').map((i) => i.attributes('src'))).toEqual([
+      '/pages/table/static/ui/icons/settle-duiduihu.png',
+      '/pages/table/static/ui/icons/settle-qidui.png',
+      '/pages/table/static/ui/icons/settle-zimo.png',
+      '/pages/table/static/ui/icons/settle-haidilaoyue.png',
+    ]);
+    const row2 = rowBySeat(w, 2);
+    expect(row2.findAll('.mj-settlement__fan-icon').map((i) => i.attributes('src'))).toEqual([
+      '/pages/table/static/ui/icons/settle-gen.png',
+      '/pages/table/static/ui/icons/settle-shisanyao.png',
+    ]);
+  });
+
+  it('抢杠胡事件：类型小标用闪电图标（非 emoji）', () => {
+    const w = mountSettlement(
+      settlement({
+        events: [huEvent(1, 1, 2, ['抢杠胡+1'])],
+        fanDetails: [{ seat: 1, fan: 1, multiplier: 1, items: ['抢杠胡+1'] }],
+      }),
+    );
+    const row1 = rowBySeat(w, 1);
+    const type = row1.find('.mj-settlement__hu-type');
+    expect(type.text().replace(/\s+/g, '')).toBe('抢杠胡');
+    expect(type.find('.mj-settlement__hu-type-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/settle-qiangganghu.png',
+    );
+    expect(row1.find('.mj-settlement__fan-icon').attributes('src')).toBe(
+      '/pages/table/static/ui/icons/settle-qiangganghu.png',
+    );
+  });
+
+  it('未知番型只渲染原文、无图标；空 items 仍显示番数文本', () => {
+    const w = mountSettlement(
+      settlement({
+        variant: 'tdh',
+        fanDetails: [
+          { seat: 1, fan: 1, multiplier: 2, items: ['鸡胡×1', '自摸×2'] },
+          { seat: 2, fan: 2, multiplier: 2, items: [] },
+        ],
+        events: [huEvent(1, 1, null, ['鸡胡×1', '自摸×2']), huEvent(2, 2, 1, [])],
+      }),
+    );
+    const row1 = rowBySeat(w, 1);
+    expect(
+      row1.findAll('.mj-settlement__row-fan .mj-settlement__fan-name').map((t) => t.text()),
+    ).toEqual(['鸡胡×1', '自摸×2']);
+    expect(row1.findAll('.mj-settlement__fan-icon').map((i) => i.attributes('src'))).toEqual([
+      '/pages/table/static/ui/icons/settle-zimo.png',
+    ]);
+    const row2 = rowBySeat(w, 2);
+    expect(row2.findAll('.mj-settlement__row-fan').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
+      '2番',
+    ]);
+    expect(row2.find('.mj-settlement__fan-icon').exists()).toBe(false);
+  });
+
+  it('仅有番型（无 hu 事件）/ 仅有类型（无 fanDetails）都不抛错且分别渲染', () => {
+    const onlyFan = mountSettlement(
+      settlement({
+        events: [],
+        fanDetails: [{ seat: 1, fan: 1, multiplier: 1, items: ['平胡+1'] }],
+      }),
+    );
+    const r1 = rowBySeat(onlyFan, 1);
+    expect(r1.findAll('.mj-settlement__row-fan').map((t) => t.text().replace(/\s+/g, ''))).toEqual([
+      '平胡+1',
+    ]);
+    expect(r1.find('.mj-settlement__hu-type').exists()).toBe(false);
+
+    const onlyType = mountSettlement(
+      settlement({
+        fanDetails: [],
+        events: [huEvent(1, 1, null, ['平胡+1'])],
+      }),
+    );
+    const r2 = rowBySeat(onlyType, 1);
+    expect(r2.find('.mj-settlement__row-fan').exists()).toBe(false);
+    expect(r2.find('.mj-settlement__hu-type').text().replace(/\s+/g, '')).toBe('自摸');
+  });
+
+  it('事件明细去 emoji：保留原始番型文本与数值后缀', async () => {
+    const w = mountSettlement(multiHuSettlement());
+    await expandEvents(w);
+    const lines = w.findAll('.mj-settlement__event').map((t) => t.text());
+    const huLine = lines.find((l) => l.startsWith('胡：'));
+    expect(huLine).toBeDefined();
+    expect(huLine).toContain('平胡+1');
+    expect(lines.join('\n')).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
   });
 });
 
