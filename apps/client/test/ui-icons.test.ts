@@ -10,11 +10,11 @@
  *     `十三幺×10` 等）经归一化 + 别名命中；未知项返回 ''（fail-safe）；映射键漂移检查；
  *  ⑤ 路径 helper 正负对照（有图/无图/缺键）。
  *
- * ⚠️ `GAME_MODES` / `GAME_FAMILIES` 的 icon 与清单一致性在 Task 2 / Task 3 的测试里断言
- *    （Task 1 提交时数据层尚未改动）。
+ * ⚠️ `GAME_MODES` / `GAME_FAMILIES` 的 icon 与清单一致性在本文件下半部的 Task 2 / Task 3 用例断言。
  * ⚠️ 读盘复用 `helpers/source-scan.ts` 的 `SRC_ROOT`（jsdom 下 `import.meta.url` 不是 file://）。
  */
 import { createHash } from 'node:crypto';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -50,13 +50,64 @@ const manifest = JSON.parse(
   readFileSync(join(SRC_ROOT, 'game', 'ui-icons.json'), 'utf8'),
 ) as IconManifest;
 
-/** PNG 检查器（正/负对照共用）：返回问题列表 + 解析出的 IHDR 信息。 */
-function inspectPng(buf: Buffer): {
-  problems: string[];
-  info: { width: number; height: number; colorType: number } | null;
-} {
+/** 最小 PNG 解码（8-bit RGBA、非隔行；支持 filter 0–4），用于透明底检查。 */
+function decodeRgba(buf: Buffer): { width: number; height: number; data: Buffer } | null {
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idats: Buffer[] = [];
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8]!;
+      colorType = data[9]!;
+      interlace = data[12]!;
+    } else if (type === 'IDAT') {
+      idats.push(data);
+    }
+    off += 12 + len;
+  }
+  if (bitDepth !== 8 || colorType !== 6 || interlace !== 0) return null;
+  const raw = inflateSync(Buffer.concat(idats));
+  const bpp = 4;
+  const stride = width * bpp;
+  const out = Buffer.alloc(height * stride);
+  const paeth = (a: number, b: number, c: number): number => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)]!;
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= bpp ? out[y * stride + x - bpp]! : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x]! : 0;
+      const c = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp]! : 0;
+      let v = row[x]!;
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += Math.floor((a + b) / 2);
+      else if (filter === 4) v += paeth(a, b, c);
+      out[y * stride + x] = v & 0xff;
+    }
+  }
+  return { width, height, data: out };
+}
+
+/** 图标校验器（正例与负对照共用同一判据）：魔数 / 位深 / RGBA / 精确尺寸 / 体积 / 透明四角。 */
+function iconProblems(fileName: string, buf: Buffer): string[] {
   const problems: string[] = [];
-  if (buf.length < 26) return { problems: ['文件过短'], info: null };
+  if (buf.length < 26) return ['文件过短'];
   if (!buf.subarray(0, 8).equals(PNG_MAGIC)) problems.push('PNG 魔数不匹配');
   const width = buf.readUInt32BE(16);
   const height = buf.readUInt32BE(20);
@@ -64,7 +115,28 @@ function inspectPng(buf: Buffer): {
   const colorType = buf[25];
   if (bitDepth !== 8) problems.push(`位深必须为 8（实际 ${bitDepth}）`);
   if (colorType !== 6) problems.push(`必须为 RGBA（colorType 6，实际 ${colorType}）`);
-  return { problems, info: { width, height, colorType } };
+  const size = expectedSize(fileName);
+  if (width !== size || height !== size) {
+    problems.push(`尺寸必须为 ${size}×${size}（实际 ${width}×${height}）`);
+  }
+  if (buf.length <= 512) problems.push(`体积异常（${buf.length}B）`);
+  if (problems.length === 0) {
+    const decoded = decodeRgba(buf);
+    if (decoded === null) {
+      problems.push('PNG 无法按 8-bit RGBA 解码');
+    } else {
+      for (const [cx, cy] of [
+        [0, 0],
+        [decoded.width - 1, 0],
+        [0, decoded.height - 1],
+        [decoded.width - 1, decoded.height - 1],
+      ] as const) {
+        const alpha = decoded.data[(cy * decoded.width + cx) * 4 + 3];
+        if (alpha !== 0) problems.push(`四角必须透明（(${cx},${cy}) alpha=${alpha}）`);
+      }
+    }
+  }
+  return problems;
 }
 
 function expectedSize(file: string): number {
@@ -110,13 +182,8 @@ describe('①+② 图标文件与目录精确集合', () => {
     for (const file of all) {
       const buf = readFileSync(file);
       const base = file.split(/[\\/]/).pop()!;
-      const { problems, info } = inspectPng(buf);
+      const problems = iconProblems(base, buf);
       expect(problems, `${base}: ${problems.join('；')}`).toEqual([]);
-      const size = expectedSize(base);
-      expect(
-        { w: info!.width, h: info!.height },
-        `${base} 尺寸必须为 2× 设计尺寸`,
-      ).toEqual({ w: size, h: size });
       expect(statSync(file).size, `${base} 体积异常`).toBeGreaterThan(512);
       const hash = createHash('sha256').update(buf).digest('hex');
       expect(seen.has(hash), `${base} 与 ${seen.get(hash)} 字节完全相同`).toBe(false);
@@ -124,22 +191,68 @@ describe('①+② 图标文件与目录精确集合', () => {
     }
   });
 
-  it('判别力正/负对照：坏魔数 / 错尺寸 / 非 RGBA 必须被检查器报出', () => {
+  it('判别力正/负对照：坏魔数 / 错尺寸 / 非 RGBA / 不透明四角必须被检查器报出', () => {
     const sample = readFileSync(join(MAIN_DIR, 'mode-ddz.png'));
-    expect(inspectPng(sample).problems).toEqual([]);
-    expect(inspectPng(sample).info).toMatchObject({ width: 80, height: 80, colorType: 6 });
+    expect(iconProblems('mode-ddz.png', sample)).toEqual([]);
 
     const badMagic = Buffer.from(sample);
     badMagic[0] = 0x00;
-    expect(inspectPng(badMagic).problems).toContain('PNG 魔数不匹配');
+    expect(iconProblems('mode-ddz.png', badMagic)).toContain('PNG 魔数不匹配');
 
     const badWidth = Buffer.from(sample);
     badWidth.writeUInt32BE(79, 16);
-    expect(inspectPng(badWidth).info?.width).toBe(79);
+    expect(iconProblems('mode-ddz.png', badWidth).join('；')).toContain('尺寸必须为 80×80');
+    expect(
+      iconProblems('family-poker.png', sample).join('；'),
+      '同一张 80×80 图按 64×64 文件名校验必须报错',
+    ).toContain('尺寸必须为 64×64');
 
     const rgbOnly = Buffer.from(sample);
     rgbOnly[25] = 2;
-    expect(inspectPng(rgbOnly).problems.join()).toContain('colorType 6');
+    expect(iconProblems('mode-ddz.png', rgbOnly).join('；')).toContain('colorType 6');
+
+    // 不透明四角：把解码逻辑用作像素改写自证（改一张不透明角图）
+    const opaque = Buffer.from(sample);
+    const decoded = decodeRgba(opaque)!;
+    expect(decoded.data[3], '正例左上角 alpha=0').toBe(0);
+    decoded.data[3] = 255;
+    // 重新编码一张左上角不透明的 PNG（filter 0），验证透明底判据真的能报出
+    const stride = decoded.width * 4 + 1;
+    const raw = Buffer.alloc(stride * decoded.height);
+    for (let y = 0; y < decoded.height; y += 1) {
+      decoded.data.copy(raw, y * stride + 1, y * decoded.width * 4, (y + 1) * decoded.width * 4);
+    }
+    const idat = deflateSync(raw);
+    const crcTable = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n += 1) {
+        let c = n;
+        for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+    const crc32 = (b: Buffer): number => {
+      let c = 0xffffffff;
+      for (let i = 0; i < b.length; i += 1) c = crcTable[(c ^ b[i]!) & 0xff]! ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type: string, data: Buffer): Buffer => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(td));
+      return Buffer.concat([len, td, crc]);
+    };
+    const ihdr = Buffer.from(sample.subarray(8, 8 + 4 + 4 + 13 + 4)); // 保留原 IHDR chunk
+    const png = Buffer.concat([
+      PNG_MAGIC,
+      ihdr,
+      chunk('IDAT', idat),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+    expect(iconProblems('mode-ddz.png', png).join('；')).toContain('四角必须透明');
   });
 });
 
@@ -214,12 +327,20 @@ describe('④ 番型 / 胡牌类型图标映射（真实 payload 形态）', () 
     expect(fanIconSrc('平胡'), '裸名同样命中').toBe(`${SETTLE_PREFIX}settle-pinghu.png`);
   });
 
-  it('未知/空串 fail-safe 返回空串（不抛错、不拼坏路径）', () => {
+  it('未知/空串/原型链键 fail-safe 返回空串（不抛错、不拼坏路径）', () => {
     expect(fanIconSrc('鸡胡×1')).toBe('');
     expect(fanIconSrc('点数×3')).toBe('');
     expect(fanIconSrc('')).toBe('');
     expect(fanIconSrc('   ')).toBe('');
+    expect(fanIconSrc('toString')).toBe('');
+    expect(fanIconSrc('__proto__')).toBe('');
     expect(huTypeIconSrc('未知类型')).toBe('');
+    expect(huTypeIconSrc('toString')).toBe('');
+    expect(huTypeIconSrc('constructor')).toBe('');
+    expect(huTypeIconSrc('__proto__')).toBe('');
+    expect(moreMenuIconSrc('toString' as never)).toBe('');
+    expect(levelEmblemSrc(Number.NaN)).toBe('');
+    expect(levelEmblemSrc(Number.POSITIVE_INFINITY)).toBe('');
   });
 
   it('胡牌类型：自摸 / 点炮 / 抢杠胡', () => {

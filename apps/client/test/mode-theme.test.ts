@@ -5,8 +5,8 @@
  *  ① 数据层：8 个玩法的 theme 与 GAME_MODES 顺序逐一对应、两两不同；icon 为唯一 mode-*.png；
  *  ② 渲染层：8 张玩法卡各自恰有一个 `lobby__mode--<theme>` 主题类、图标徽章带
  *     `lobby__mode-icon--<theme>` 且渲染 `<image>`（素材已接入；v-else 兜底分支保留）；
- *  ③ 源码级（剥注释后的 <style>）：uni.scss 定义 6 个互不相同的 `$ftl-color-mode-*` 令牌；
- *     lobby 样式消费全部 6 个令牌，主题徽章用复合选择器（位于 fallback 之后，防被
+ *  ③ 源码级（剥注释后的 <style>）：uni.scss 定义 8 个互不相同的 `$ftl-color-mode-*` 令牌；
+ *     lobby 样式消费全部 8 个令牌，主题徽章用复合选择器（位于 fallback 之后，防被
  *     `$ftl-color-primary` 背景覆盖），并带正/负对照证明检查器真的会报错。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -219,7 +219,7 @@ describe('Task 1：玩法主题标识', () => {
     }
   });
 
-  it('源码级：6 个主题令牌互不相同，lobby 样式消费全部令牌且图标规则为复合选择器', () => {
+  it('源码级：8 个主题令牌互不相同，lobby 样式消费全部令牌且图标规则为复合选择器', () => {
     const sources = collectSourceFiles();
     const scss = stripComments(sources.find((f) => f.path === 'src/uni.scss')!.content);
     const lobby = stripComments(sources.find((f) => f.path === 'src/pages/lobby/lobby.vue')!.content);

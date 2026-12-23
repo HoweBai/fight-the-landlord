@@ -78,8 +78,14 @@ export function familyIconSrc(family: IconRef): string {
   return family.icon ? assetUrl(`/static/ui/${family.icon}`) : '';
 }
 
+/** 只认自有键（防 `toString`/`__proto__` 等原型链键拼出坏 URL）。 */
+function hasKey(table: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(table, key);
+}
+
 export function moreMenuIconSrc(key: MoreMenuIconKey): string {
-  return tableAsset(`${MORE_MENU_ICON_DIR}${MORE_MENU_ICON_FILES[key]}`);
+  const file = hasKey(MORE_MENU_ICON_FILES, key) ? MORE_MENU_ICON_FILES[key] : '';
+  return file ? tableAsset(`${MORE_MENU_ICON_DIR}${file}`) : '';
 }
 
 function settlementIconSrc(file: string): string {
@@ -95,19 +101,21 @@ function normalizeFanItem(item: string): string {
 export function fanIconSrc(item: string): string {
   const base = normalizeFanItem(item);
   if (base === '') return '';
-  const canonical = FAN_ICON_ALIASES[base] ?? base;
-  const file = FAN_ICON_FILES[canonical];
+  const canonical = hasKey(FAN_ICON_ALIASES, base) ? FAN_ICON_ALIASES[base]! : base;
+  const file = hasKey(FAN_ICON_FILES, canonical) ? FAN_ICON_FILES[canonical]! : '';
   return file ? settlementIconSrc(file) : '';
 }
 
 /** 胡牌类型小标（自摸 / 点炮 / 抢杠胡）→ 图标 URL；未知返回 ''。 */
 export function huTypeIconSrc(label: string): string {
-  const file = HU_TYPE_ICON_FILES[label];
+  const file = hasKey(HU_TYPE_ICON_FILES, label) ? HU_TYPE_ICON_FILES[label]! : '';
   return file ? settlementIconSrc(file) : '';
 }
 
-/** 档位徽标：与 `.lobby__level--tone-N` 同一循环公式（index % 5 + 1）。 */
+/** 档位徽标：与 `.lobby__level--tone-N` 同一循环公式（index % 5 + 1）；非有限数返回 ''。 */
 export function levelEmblemSrc(index: number): string {
+  if (!Number.isFinite(index)) return '';
   const tone = ((Math.trunc(index) % 5) + 5) % 5;
-  return assetUrl(`/static/ui/${LEVEL_EMBLEM_FILES[tone]}`);
+  const file = LEVEL_EMBLEM_FILES[tone];
+  return file ? assetUrl(`/static/ui/${file}`) : '';
 }

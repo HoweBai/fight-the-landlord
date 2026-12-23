@@ -350,7 +350,9 @@ describe('T31：多胡逐条列出 + 合计净额（D15/§4.8.2）', () => {
     const huLine = lines.find((l) => l.startsWith('胡：'));
     expect(huLine).toBeDefined();
     expect(huLine).toContain('平胡+1');
-    expect(lines.join('\n')).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+    expect(lines.join('\n'), '事件明细不得残留任何 emoji/象形符号').not.toMatch(
+      /\p{Extended_Pictographic}/u,
+    );
   });
 });
 

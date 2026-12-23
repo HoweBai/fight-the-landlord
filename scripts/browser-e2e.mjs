@@ -1124,7 +1124,7 @@ async function runPdkScenario(cdp, playerCount = 3) {
     return poker ? 'ok' : 'no-tabs';
   })()`);
   const modeReady = await waitForVisibleSelectorCount(cdp, '.lobby__mode', 1, 20000);
-  // 卡片文本 = 图标兜底首字 + 名称 + tagline ⇒ 不能按整卡 textContent 精确匹配，按 `.lobby__mode-name` 找。
+  // 卡片内含图标（image）+ 名称 + tagline ⇒ 不能按整卡 textContent 精确匹配，按 `.lobby__mode-name` 找。
   const clickedMode = await cdp.eval(`(() => {
     const cards = [...document.querySelectorAll('.lobby__mode')].filter((c) => c.offsetParent !== null);
     const el = cards.find((c) => c.querySelector('.lobby__mode-name')?.textContent.trim() === '跑得快');
