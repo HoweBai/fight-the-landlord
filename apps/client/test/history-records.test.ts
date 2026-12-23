@@ -191,6 +191,11 @@ describe('① 入口：头像可点 → 弹层（列表结构）→ navigateTo�
 
     expect(wrapper.find('.lobby__menu').exists(), '点头像 ⇒ 页内弹层打开（**不是**跳页）').toBe(true);
     expect(
+      wrapper.find('.lobby__menu-close .lobby__menu-close-icon').attributes('src'),
+      '玩家菜单关闭按钮带 icon-close 图标',
+    ).toBe('/static/ui/icon-close.png');
+    expect(wrapper.find('.lobby__menu-close').text().trim()).toBe('关闭');
+    expect(
       wrapper.find('.lobby__menu-list').exists(),
       '1 项也做列表结构（将来加「设置」只加数据、不改结构）',
     ).toBe(true);
@@ -620,6 +625,8 @@ describe('⑤ 返回按钮', () => {
     expect(back.exists(), '历史页必须有返回入口（全局 navigationStyle: custom ⇒ 没有原生返回键）').toBe(
       true,
     );
+    expect(back.text().trim()).toBe('返回');
+    expect(back.find('.history__back-icon').attributes('src')).toBe('/static/ui/back_arrow.png');
     await back.trigger('click');
 
     expect(uni.calls.navigateBack).toEqual([1]);

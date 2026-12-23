@@ -179,6 +179,11 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     await compact.trigger('click');
     expect(w.find('.mj__rules').exists()).toBe(true);
     expect(w.find('.mj__rules').text()).toContain('【基本规则】');
+    expect(
+      w.find('.mj__rules-close .mj__rules-close-icon').attributes('src'),
+      '规则关闭按钮用 icon-close 图标（非 × 字符）',
+    ).toBe('/static/ui/icon-close.png');
+    expect(w.find('.mj__rules-close').text().trim()).toBe('');
     await w.find('.mj__rules-close').trigger('click');
     expect(w.find('.mj__rules').exists()).toBe(false);
     // 遮罩点击关闭
@@ -199,6 +204,11 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
 
   it('返回按钮 emit leave；托管/更多按钮 emit trustee/more', async () => {
     const w = mount(MahjongBoard, { props: props() });
+    expect(
+      w.find('.mj__back .mj__back-icon').attributes('src'),
+      '返回按钮用 back_arrow.png 图标（非 ‹ 字符）',
+    ).toBe('/static/ui/back_arrow.png');
+    expect(w.find('.mj__back').text().trim()).toBe('');
     await w.find('.mj__back').trigger('click');
     expect(w.emitted('leave')).toHaveLength(1);
     await w.find('.mj__trustee').trigger('click');

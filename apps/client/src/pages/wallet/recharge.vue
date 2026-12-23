@@ -125,6 +125,12 @@ function onBack() {
     <view class="wallet-recharge">
       <view class="wallet-recharge__bar">
         <button type="button" class="btn btn--small wallet-recharge__back" @click="onBack">
+          <image
+            class="wallet-recharge__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           返回
         </button>
         <text class="wallet-recharge__title">充值</text>
@@ -191,11 +197,17 @@ function onBack() {
  */
 .wallet-recharge .wallet-recharge__back {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.wallet-recharge__back-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 .wallet-recharge__title {
   color: $ftl-color-on-primary;

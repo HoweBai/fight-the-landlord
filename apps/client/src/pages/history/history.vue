@@ -570,7 +570,15 @@ onMounted(() => {
     <view class="history">
       <view class="history__bar">
         <!-- 返回：次按钮语言（§5.2.1）。全局 navigationStyle: custom ⇒ 没有原生返回键。 -->
-        <button type="button" class="btn btn--small history__back" @click="onBack">返回</button>
+        <button type="button" class="btn btn--small history__back" @click="onBack">
+          <image
+            class="history__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          返回
+        </button>
         <text class="history__title">历史战绩</text>
       </view>
 
@@ -1083,11 +1091,17 @@ onMounted(() => {
  */
 .history .history__back {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.history__back-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 .history__title {
   color: $ftl-color-on-primary;

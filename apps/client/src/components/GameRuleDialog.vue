@@ -401,6 +401,12 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
           :class="`${prefix}__rule-close`"
           @click="emit('close')"
         >
+          <image
+            class="rule-close-icon"
+            src="/static/ui/icon-close.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           关闭
         </button>
       </view>
@@ -544,6 +550,7 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
 .rule-close {
   @include ftl-btn;
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   min-height: $ftl-control-h-sm;
   padding: 0 $ftl-space-6;
@@ -558,6 +565,11 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   box-shadow:
     0 2px 6px rgba(0, 0, 0, 0.2),
     inset 0 2px 0 rgba(255, 255, 255, 0.06);
+}
+.rule-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 .rule-close:hover {
   border-color: rgba(180, 190, 210, 0.7);

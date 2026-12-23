@@ -227,7 +227,10 @@ describe('Task 4：共享规则弹层组件', () => {
     await wrapper.find('.rule-panel').trigger('click');
     expect(wrapper.emitted('close'), '面板内点击不关闭').toHaveLength(1);
 
-    await wrapper.find('.lobby__rule-close').trigger('click');
+    const closeBtn = wrapper.find('.lobby__rule-close');
+    expect(closeBtn.text().trim()).toBe('关闭');
+    expect(closeBtn.find('.rule-close-icon').attributes('src')).toBe('/static/ui/icon-close.png');
+    await closeBtn.trigger('click');
     expect(wrapper.emitted('close')).toHaveLength(2);
   });
 

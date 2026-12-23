@@ -602,7 +602,15 @@ function onBack() {
     <view class="wallet">
       <view class="wallet__bar">
         <!-- 返回：次按钮语言（§5.2.1）。全局 navigationStyle: custom ⇒ 没有原生返回键。 -->
-        <button type="button" class="btn btn--small wallet__back" @click="onBack">返回</button>
+        <button type="button" class="btn btn--small wallet__back" @click="onBack">
+          <image
+            class="wallet__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          返回
+        </button>
         <text class="wallet__title">钱包</text>
       </view>
 
@@ -658,6 +666,12 @@ function onBack() {
               class="btn btn--small wallet__return-dismiss"
               @click="dismissReturn"
             >
+              <image
+                class="wallet__return-dismiss-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -779,11 +793,22 @@ function onBack() {
  */
 .wallet .wallet__back {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.wallet__back-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+}
+.wallet__return-dismiss-icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
 }
 .wallet__title {
   color: $ftl-color-on-primary;
@@ -932,6 +957,7 @@ function onBack() {
 .wallet .wallet__return-dismiss,
 .wallet .wallet__return-refresh {
   margin: 0;
+  gap: $ftl-space-2;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;

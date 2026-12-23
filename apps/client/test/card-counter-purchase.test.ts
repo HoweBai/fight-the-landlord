@@ -596,6 +596,11 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
 
     // 关闭按钮
     await openShop(wrapper);
+    expect(
+      wrapper.find('.game__cardcounter-close .game__cardcounter-close-icon').attributes('src'),
+      '关闭按钮改为 icon-close 图标（非 × 字符）',
+    ).toBe('/static/ui/icon-close.png');
+    expect(wrapper.find('.game__cardcounter-close').attributes('aria-label')).toBe('关闭');
     await wrapper.find('.game__cardcounter-close').trigger('click');
     await flushPromises();
     expect(wrapper.find('.game__cardcounter').exists()).toBe(false);

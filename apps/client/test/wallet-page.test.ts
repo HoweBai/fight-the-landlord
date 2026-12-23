@@ -102,6 +102,14 @@ describe('⓪ 提示浮层化（G3）', () => {
 // ---------------------------------------------------------------------------
 
 describe('① A1 布局 + 入口卡 + 开关隐藏（2026-10-23 拆分）', () => {
+  it('返回按钮带 back_arrow.png 图标且文本仍为「返回」（项3）', async () => {
+    const { wrapper } = mountWallet();
+    await flushPromises();
+    const back = wrapper.find('.wallet__back');
+    expect(back.text().trim()).toBe('返回');
+    expect(back.find('.wallet__back-icon').attributes('src')).toBe('/static/ui/back_arrow.png');
+  });
+
   it('顶部横条：余额/可提额度来自摘要 + 两张入口卡 + 记录区（全宽）', async () => {
     const { wrapper } = mountWallet();
     await flushPromises();
@@ -488,6 +496,11 @@ describe('⑤ 回跳 ?pay=：详情面板 + 轮询 3s×10 + 手动刷新', () =>
 
     expect(wrapper.find('.wallet__return').exists(), '回跳面板出现').toBe(true);
     expect(wrapper.find('.wallet__return-no').text()).toBe('pay_r1');
+    const dismiss = wrapper.find('.wallet__return-dismiss');
+    expect(dismiss.text().trim()).toBe('关闭');
+    expect(dismiss.find('.wallet__return-dismiss-icon').attributes('src')).toBe(
+      '/static/ui/icon-close.png',
+    );
     expect(useGameStore().walletReturnOrderNo, '载体保留到终态/关闭（H5 重挂可重启轮询）').toBe(
       'pay_r1',
     );

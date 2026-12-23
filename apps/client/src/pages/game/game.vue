@@ -2201,6 +2201,12 @@ onUnmounted(() => stopBgm());
               class="btn btn--small game__friends-close"
               @click="friendsOpen = false"
             >
+              <image
+                class="game__friends-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -2675,7 +2681,12 @@ onUnmounted(() => stopBgm());
               aria-label="关闭"
               @click="ccShopOpen = false"
             >
-              ×
+              <image
+                class="game__cardcounter-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
             </button>
           </view>
 
@@ -3139,11 +3150,17 @@ onUnmounted(() => stopBgm());
 /** 弹层里的按钮：**次按钮语言**（§5.2.1）。 */
 .game__friends-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.game__friends-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 .game__friends .btn:not(.btn--primary) {
   margin: 0;
@@ -3487,6 +3504,10 @@ onUnmounted(() => stopBgm());
 .game__cardcounter-close:hover {
   background: rgba($ftl-color-night-soft, 0.9);
   color: $ftl-color-on-primary;
+}
+.game__cardcounter-close-icon {
+  width: 24px;
+  height: 24px;
 }
 
 /* —— 入口提示点（顶栏按钮内） —— */

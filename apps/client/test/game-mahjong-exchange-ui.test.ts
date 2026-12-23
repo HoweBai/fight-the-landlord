@@ -368,6 +368,11 @@ describe('玩法页换三张分段控件', () => {
     expect(wrapper.text()).not.toContain('ROOMOFF');
     expect(wrapper.text()).not.toContain('ROOMBASE');
     expect(wrapper.text()).not.toContain('ROOMXL');
+    expect(
+      wrapper.find('.game__friends-close .game__friends-close-icon').attributes('src'),
+      '好友房关闭按钮带 icon-close 图标',
+    ).toBe('/static/ui/icon-close.png');
+    expect(wrapper.find('.game__friends-close').text().trim()).toBe('关闭');
     await wrapper.find('.game__friends-close').trigger('click');
     await flushPromises();
 

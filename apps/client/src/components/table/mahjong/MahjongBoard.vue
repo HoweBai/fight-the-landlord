@@ -1369,7 +1369,12 @@ function onMeldPopDone(key: string) {
     <view class="mj__bar">
       <view class="mj__bar-left">
         <button type="button" class="mj__back" aria-label="返回大厅" @click="emit('leave')">
-          <text class="mj__back-glyph">‹</text>
+          <image
+            class="mj__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
         </button>
         <text v-if="barTitle" class="mj__bar-title">{{ barTitle }}</text>
         <text v-if="roomCode" class="mj__bar-sub">房间 {{ roomCode }}</text>
@@ -1630,7 +1635,14 @@ function onMeldPopDone(key: string) {
       <view class="mj__rules" @click.stop>
         <view class="mj__rules-head">
           <text class="mj__rules-title">规则介绍</text>
-          <button type="button" class="mj__rules-close" @click="rulesOpen = false">×</button>
+          <button type="button" class="mj__rules-close" aria-label="关闭" @click="rulesOpen = false">
+            <image
+              class="mj__rules-close-icon"
+              src="/static/ui/icon-close.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+          </button>
         </view>
         <text class="mj__rules-body">{{ fullRules }}</text>
       </view>
@@ -1817,8 +1829,9 @@ function onMeldPopDone(key: string) {
     border: none;
   }
 }
-.mj__back-glyph {
-  line-height: 1;
+.mj__back-icon {
+  width: calc(26px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  height: calc(26px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
 }
 
 .mj__waiting {
@@ -2046,6 +2059,9 @@ function onMeldPopDone(key: string) {
   font-weight: 700;
 }
 .mj__rules-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: calc(32px * var(--mj-u, 1));
   height: calc(32px * var(--mj-u, 1));
   padding: 0;
@@ -2058,6 +2074,10 @@ function onMeldPopDone(key: string) {
   &::after {
     border: none;
   }
+}
+.mj__rules-close-icon {
+  width: calc(24px * var(--mj-u, 1));
+  height: calc(24px * var(--mj-u, 1));
 }
 .mj__rules-body {
   display: block;

@@ -62,6 +62,16 @@ function stubRoute(route: ReturnType<typeof makeRoute>) {
 }
 
 describe('① 提现子页：数据卡 / 说明卡 / 开关守卫', () => {
+  it('返回按钮带 back_arrow.png 图标且文本仍为「返回」（项3）', async () => {
+    const { wrapper } = mountWithdraw();
+    await flushPromises();
+    const back = wrapper.find('.wallet-withdraw__back');
+    expect(back.text().trim()).toBe('返回');
+    expect(back.find('.wallet-withdraw__back-icon').attributes('src')).toBe(
+      '/static/ui/back_arrow.png',
+    );
+  });
+
   it('数值全部来自服务端：可提额度、当日剩余、门槛、单笔、单日', async () => {
     const { wrapper } = mountWithdraw();
     await flushPromises();

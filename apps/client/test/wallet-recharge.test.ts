@@ -58,6 +58,16 @@ function mountRecharge(route = makeRoute()) {
 }
 
 describe('① 充值子页：档位卡 / 下单 / 收银台', () => {
+  it('返回按钮带 back_arrow.png 图标且文本仍为「返回」（项3）', async () => {
+    const { wrapper } = mountRecharge();
+    await flushPromises();
+    const back = wrapper.find('.wallet-recharge__back');
+    expect(back.text().trim()).toBe('返回');
+    expect(back.find('.wallet-recharge__back-icon').attributes('src')).toBe(
+      '/static/ui/back_arrow.png',
+    );
+  });
+
   it('档位卡：恰 N 个 + 两行文案逐字 + 钩子 pay-package-{yuan}', async () => {
     const { wrapper } = mountRecharge();
     await flushPromises();

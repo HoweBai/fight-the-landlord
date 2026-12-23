@@ -1357,6 +1357,12 @@ onUnmounted(() => stopBgm());
               class="btn btn--small lobby__menu-close"
               @click="playerMenuOpen = false"
             >
+              <image
+                class="lobby__menu-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -1396,6 +1402,12 @@ onUnmounted(() => stopBgm());
               class="btn btn--small lobby__relief-close"
               @click="closeRelief"
             >
+              <image
+                class="lobby__relief-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -1625,6 +1637,12 @@ onUnmounted(() => stopBgm());
 }
 .lobby__menu .lobby__menu-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
+}
+.lobby__menu-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 /** 菜单项：整行可点、左对齐（列表项语言，不是居中按钮）。 */
 .lobby__menu .lobby__menu-item {
@@ -1697,6 +1715,12 @@ onUnmounted(() => stopBgm());
 }
 .lobby__relief-dialog .lobby__relief-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
+}
+.lobby__relief-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 /** 确认按钮：主按钮语言（金色，§5.2.1）——与菜单块的自持写法一致。 */
 .lobby__relief-dialog .lobby__relief-confirm {
