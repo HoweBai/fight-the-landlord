@@ -424,14 +424,124 @@ const COIN_ICONS = {
   ),
 };
 
+/** 2026-12-24 UI 细节片：主包新增小素材（场次/字符图标/钱包/空态）。 */
+const EXTRA_MAIN_ICONS = {
+  'session-free.png': svg(
+    56,
+    `<g transform="rotate(-8 28 28)">
+       <rect x="7" y="16" width="42" height="24" rx="5" fill="url(#cream)" stroke="#ffd766" stroke-width="2.5"/>
+       <path d="M19 17 V39" stroke="#c9a45c" stroke-width="2" stroke-dasharray="3 3"/>
+       <path d="${star4(34, 28, 8)}" fill="url(#gold)" stroke="#b87814" stroke-width="1"/>
+     </g>`,
+  ),
+  'icon-hourglass.png': svg(
+    56,
+    `<rect x="14" y="8" width="28" height="5.5" rx="2.7" fill="url(#gold)" stroke="#b87814" stroke-width="1"/>
+     <rect x="14" y="42.5" width="28" height="5.5" rx="2.7" fill="url(#gold)" stroke="#b87814" stroke-width="1"/>
+     <path d="M17 14 C17 24 26 26 28 28 C26 30 17 32 17 42 H39 C39 32 30 30 28 28 C30 26 39 24 39 14 Z" fill="url(#cream)" stroke="#ffd766" stroke-width="2"/>
+     <path d="M20.5 37 C23 33 26 31.5 28 28.5 C30 31.5 33 33 35.5 37 Z" fill="#ffd766"/>
+     <path d="M22.5 18.5 H33.5 C32.5 22.5 29.5 24.5 28 25.5 C26.5 24.5 23.5 22.5 22.5 18.5 Z" fill="#ffd766" fill-opacity="0.95"/>`,
+  ),
+  'icon-sparkle.png': svg(
+    56,
+    `<path d="${star4(23, 27, 15)}" fill="url(#gold)" stroke="#b87814" stroke-width="1"/>
+     <path d="${star4(42, 15, 8)}" fill="url(#cream)"/>
+     <path d="${star4(41, 41, 6)}" fill="url(#cream)" fill-opacity="0.9"/>
+     <circle cx="12" cy="44" r="2.2" fill="#fff8e8" fill-opacity="0.9"/>`,
+  ),
+  'icon-info.png': svg(
+    40,
+    `<g transform="translate(0,1.4)" opacity="0.3" fill="#0b2545">
+       <circle cx="20" cy="11" r="3.1"/>
+       <rect x="17.4" y="16.5" width="5.2" height="13.5" rx="2.6"/>
+     </g>
+     <circle cx="20" cy="20" r="16" fill="none" stroke="#bfe0ff" stroke-opacity="0.55" stroke-width="2"/>
+     <circle cx="20" cy="11" r="3.1" fill="#fff8e8"/>
+     <rect x="17.4" y="16.5" width="5.2" height="13.5" rx="2.6" fill="#fff8e8"/>`,
+  ),
+  'icon-close.png': svg(
+    56,
+    `<circle cx="28" cy="28" r="21" fill="none" stroke="#bfe0ff" stroke-opacity="0.35" stroke-width="1.6"/>
+     <g transform="translate(0,1.6)" opacity="0.25" stroke-linecap="round"><path d="M17 17 L39 39" stroke="#0b2545" stroke-width="7"/><path d="M39 17 L17 39" stroke="#0b2545" stroke-width="7"/></g>
+     <g stroke-linecap="round"><path d="M17 17 L39 39" stroke="#fff8e8" stroke-width="6"/><path d="M39 17 L17 39" stroke="#fff8e8" stroke-width="6"/></g>`,
+  ),
+  'icon-lock.png': svg(
+    48,
+    `<path d="M15 22 V16 C15 9 19 6 24 6 C29 6 33 9 33 16 V22" fill="none" stroke="url(#gold)" stroke-width="4.6" stroke-linecap="round"/>
+     <rect x="10" y="21" width="28" height="20" rx="5" fill="url(#gold)" stroke="#b87814" stroke-width="1.5"/>
+     <circle cx="24" cy="29" r="3" fill="#5a2a08"/>
+     <rect x="22.4" y="30" width="3.2" height="6" rx="1.6" fill="#5a2a08"/>`,
+  ),
+  'icon-offline.png': svg(
+    96,
+    `<g fill="none" stroke="#bfe0ff" stroke-width="6" stroke-linecap="round">
+       <path d="M30 48 Q48 34 66 48"/>
+       <path d="M21 39 Q48 18 75 39" stroke-opacity="0.9"/>
+       <path d="M12 30 Q48 6 84 30" stroke-opacity="0.75"/>
+     </g>
+     <circle cx="48" cy="61" r="5" fill="#eaf4ff"/>
+     <path d="M20 20 L76 76" stroke="#ff8a80" stroke-width="7" stroke-linecap="round"/>
+     <path d="M20 20 L76 76" stroke="#fff8e8" stroke-width="2" stroke-linecap="round" stroke-opacity="0.5"/>`,
+  ),
+  'empty-state.png': svg(
+    192,
+    `<circle cx="96" cy="96" r="74" fill="#143a68" fill-opacity="0.35" stroke="#7fb6ff" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="8 10"/>
+     <g transform="rotate(-12 84 100)">
+       <rect x="60" y="64" width="46" height="66" rx="7" fill="#1d4f8c" stroke="#7fb6ff" stroke-opacity="0.45" stroke-width="2.5"/>
+       <rect x="68" y="76" width="30" height="42" rx="4" fill="#143a68" fill-opacity="0.7"/>
+     </g>
+     <g transform="rotate(10 112 98)">
+       <rect x="90" y="62" width="48" height="68" rx="7" fill="#0b2545" stroke="#ffd766" stroke-opacity="0.55" stroke-width="2.5"/>
+       <path d="M114 82 L122 96 L114 110 L106 96 Z" fill="#ffd766" fill-opacity="0.65"/>
+     </g>
+     <path d="${star4(150, 56, 9)}" fill="#ffd766" fill-opacity="0.8"/>
+     <path d="${star4(42, 132, 6)}" fill="#bfe0ff" fill-opacity="0.6"/>`,
+  ),
+  'wallet-recharge.png': svg(
+    64,
+    `<circle cx="27" cy="32" r="20" fill="url(#coinGold)" stroke="#b87814" stroke-width="2"/>
+     <circle cx="27" cy="32" r="15.5" fill="none" stroke="#fff3b0" stroke-opacity="0.7" stroke-width="1.8"/>
+     <path d="${star4(27, 32, 8)}" fill="#fff4bc" stroke="#b87814" stroke-width="1"/>
+     <circle cx="48" cy="47" r="12" fill="#2f9e63" stroke="#fff8e8" stroke-width="2.2"/>
+     <path d="M48 41 V53 M42 47 H54" stroke="#fff8e8" stroke-width="3.4" stroke-linecap="round"/>`,
+    COIN_DEFS,
+  ),
+  'wallet-withdraw.png': svg(
+    64,
+    `<circle cx="27" cy="32" r="20" fill="url(#coinGold)" stroke="#b87814" stroke-width="2"/>
+     <circle cx="27" cy="32" r="15.5" fill="none" stroke="#fff3b0" stroke-opacity="0.7" stroke-width="1.8"/>
+     <path d="${star4(27, 32, 8)}" fill="#fff4bc" stroke="#b87814" stroke-width="1"/>
+     <circle cx="48" cy="47" r="12" fill="#3f7fd6" stroke="#fff8e8" stroke-width="2.2"/>
+     <path d="M48 53 V42 M43 47 L48 41.5 L53 47" fill="none" stroke="#fff8e8" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    COIN_DEFS,
+  ),
+};
+
+/** 2026-12-24：牌桌听牌提示图标（走 tableAsset('ui/icons/...')）。 */
+const TABLE_HINT_ICONS = {
+  'icon-check.png': svg(
+    48,
+    `<circle cx="24" cy="24" r="20" fill="#2f9e63" stroke="#d6ffe0" stroke-width="2.5"/>
+     <path d="M14 24 L21 31 L34 17" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  ),
+  'icon-warn.png': svg(
+    48,
+    `<path d="M24 6 L45 41 H3 Z" fill="#e08a2e" stroke="#ffe9a3" stroke-width="2.5" stroke-linejoin="round"/>
+     <rect x="21.5" y="18" width="5" height="13" rx="2.5" fill="#fff8e8"/>
+     <circle cx="24" cy="35.5" r="2.8" fill="#fff8e8"/>`,
+  ),
+};
+
 const GROUPS = [
-  { dir: MAIN_OUT, icons: { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...LEVEL_ICONS } },
-  { dir: TABLE_OUT, icons: { ...MORE_ICONS, ...SETTLE_ICONS } },
+  { dir: MAIN_OUT, icons: { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...LEVEL_ICONS, ...EXTRA_MAIN_ICONS } },
+  { dir: TABLE_OUT, icons: { ...TABLE_HINT_ICONS, ...MORE_ICONS, ...SETTLE_ICONS } },
 ];
-const ALL = { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...MORE_ICONS, ...SETTLE_ICONS, ...LEVEL_ICONS };
+const ALL = { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...EXTRA_MAIN_ICONS, ...TABLE_HINT_ICONS, ...MORE_ICONS, ...SETTLE_ICONS, ...LEVEL_ICONS };
 
 const QUANT_RGB = 8;
 const QUANT_A = 16;
+/** 个别大面积插画用更粗的通道量化以控体积（其余默认 8）。 */
+const QUANT_RGB_BY_FILE = { 'empty-state.png': 24, 'wallet-recharge.png': 16, 'wallet-withdraw.png': 16, 'icon-offline.png': 16 };
 async function render(name, svgStr, outDir) {
   const m = /width="(\d+)"/.exec(svgStr);
   const size = Number(m[1]);
@@ -441,11 +551,12 @@ async function render(name, svgStr, outDir) {
   ctx.drawImage(img, 0, 0, size, size);
   const d = ctx.getImageData(0, 0, size, size);
   const px = d.data;
+  const q = QUANT_RGB_BY_FILE[name] ?? QUANT_RGB;
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
-    px[i] = Math.min(255, Math.round(px[i] / QUANT_RGB) * QUANT_RGB);
-    px[i + 1] = Math.min(255, Math.round(px[i + 1] / QUANT_RGB) * QUANT_RGB);
-    px[i + 2] = Math.min(255, Math.round(px[i + 2] / QUANT_RGB) * QUANT_RGB);
+    px[i] = Math.min(255, Math.round(px[i] / q) * q);
+    px[i + 1] = Math.min(255, Math.round(px[i + 1] / q) * q);
+    px[i + 2] = Math.min(255, Math.round(px[i + 2] / q) * q);
     px[i + 3] = Math.min(255, Math.round(px[i + 3] / QUANT_A) * QUANT_A);
   }
   const buf = encodePngRGBA(size, size, px);
@@ -476,7 +587,9 @@ async function sheet(scale, outName) {
   const rows = [
     Object.keys(MODE_ICONS),
     [...Object.keys(FAMILY_ICONS), ...Object.keys(COIN_ICONS)],
+    Object.keys(EXTRA_MAIN_ICONS),
     Object.keys(MORE_ICONS),
+    Object.keys(TABLE_HINT_ICONS),
     [...Object.keys(LEVEL_ICONS), ...Object.keys(SETTLE_ICONS).slice(0, 5)],
     Object.keys(SETTLE_ICONS).slice(5),
   ];

@@ -15,7 +15,17 @@
     "level-emblem-2.png",
     "level-emblem-3.png",
     "level-emblem-4.png",
-    "level-emblem-5.png"
+    "level-emblem-5.png",
+    "session-free.png",
+    "icon-hourglass.png",
+    "icon-sparkle.png",
+    "icon-info.png",
+    "icon-close.png",
+    "icon-lock.png",
+    "icon-offline.png",
+    "empty-state.png",
+    "wallet-recharge.png",
+    "wallet-withdraw.png"
   ],
   "tableIcons": [
     "more-bag.png",
@@ -31,6 +41,8 @@
     "settle-pinghu.png",
     "settle-qiangganghu.png",
     "settle-zimo.png",
-    "settle-dianpao.png"
+    "settle-dianpao.png",
+    "icon-check.png",
+    "icon-warn.png"
   ]
 }

@@ -25,6 +25,18 @@ export const MORE_MENU_ICON_FILES: Readonly<Record<MoreMenuIconKey, string>> = {
   settings: 'more-settings.png',
 };
 
+/** 场次切换图标：免费场用礼券、金币场复用圆金币。 */
+export const SESSION_ICON_FILES: Readonly<Record<string, string>> = {
+  random: 'session-free.png',
+  gold: 'coin.png',
+};
+
+/** 牌桌听牌提示图标（走牌桌分包 `ui/icons/`）。 */
+export const HINT_ICON_FILES: Readonly<Record<string, string>> = {
+  check: 'icon-check.png',
+  warn: 'icon-warn.png',
+};
+
 export const LEVEL_EMBLEM_FILES = [
   'level-emblem-1.png',
   'level-emblem-2.png',
@@ -81,6 +93,23 @@ export function familyIconSrc(family: IconRef): string {
 /** 只认自有键（防 `toString`/`__proto__` 等原型链键拼出坏 URL）。 */
 function hasKey(table: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(table, key);
+}
+
+/** 场次图标（`random` / `gold`）→ 主包 URL；未知/原型键返回 ''。 */
+export function sessionIconSrc(mode: string): string {
+  const file = hasKey(SESSION_ICON_FILES, mode) ? SESSION_ICON_FILES[mode]! : '';
+  return file ? assetUrl(`/static/ui/${file}`) : '';
+}
+
+/** 货币图标（圆金币）→ 主包 URL。 */
+export function coinIconSrc(): string {
+  return assetUrl('/static/ui/coin.png');
+}
+
+/** 听牌提示图标（`check` / `warn`）→ 牌桌分包 URL；未知/原型键返回 ''。 */
+export function hintIconSrc(kind: string): string {
+  const file = hasKey(HINT_ICON_FILES, kind) ? HINT_ICON_FILES[kind]! : '';
+  return file ? tableAsset(`${MORE_MENU_ICON_DIR}${file}`) : '';
 }
 
 export function moreMenuIconSrc(key: MoreMenuIconKey): string {

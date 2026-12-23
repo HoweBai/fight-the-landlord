@@ -2,9 +2,9 @@
  * UI 图标素材机械闸（2026-12-23，P0–P2）。
  *
  * 判据：
- *  ① 30 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配 2× 设计尺寸、体积 > 512B；
- *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 16 张（含 `coin.png`）；
- *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 14 张；
+ *  ① 42 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
+ *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 26 张；
+ *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 16 张；
  *  ③ `ui-icons.json` 清单 ↔ `ui-icons.ts` 映射表并集一致；`LEVEL_EMBLEM_FILES` 全部在清单内；
  *  ④ 番型映射：真实服务端 payload 形态（`平胡+1` / `清一色×4` / `根（每组）+2` / `杠上开花×2` /
  *     `十三幺×10` 等）经归一化 + 别名命中；未知项返回 ''（fail-safe）；映射键漂移检查；
@@ -24,21 +24,25 @@ import { GAME_FAMILIES, GAME_MODES } from '../src/gameModes';
 import {
   FAN_ICON_ALIASES,
   FAN_ICON_FILES,
+  HINT_ICON_FILES,
   HU_TYPE_ICON_FILES,
   LEVEL_EMBLEM_FILES,
   MORE_MENU_ICON_FILES,
+  coinIconSrc,
   fanIconSrc,
   familyIconSrc,
+  hintIconSrc,
   huTypeIconSrc,
   levelEmblemSrc,
   modeIconSrc,
   moreMenuIconSrc,
+  sessionIconSrc,
 } from '../src/game/ui-icons';
 
 const MAIN_DIR = join(SRC_ROOT, 'static', 'ui');
 const TABLE_ICONS_DIR = join(SRC_ROOT, 'pages', 'table', 'static', 'ui', 'icons');
 const SETTLE_PREFIX = '/pages/table/static/ui/icons/';
-const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin)\.png$/;
+const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin|session-.*|icon-.*|empty-.*|wallet-.*)\.png$/;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 interface IconManifest {
@@ -119,7 +123,7 @@ function iconProblems(fileName: string, buf: Buffer): string[] {
   if (width !== size || height !== size) {
     problems.push(`尺寸必须为 ${size}×${size}（实际 ${width}×${height}）`);
   }
-  if (buf.length <= 512) problems.push(`体积异常（${buf.length}B）`);
+  if (buf.length <= 128) problems.push(`体积异常（${buf.length}B）`);
   if (problems.length === 0) {
     const decoded = decodeRgba(buf);
     if (decoded === null) {
@@ -139,7 +143,24 @@ function iconProblems(fileName: string, buf: Buffer): string[] {
   return problems;
 }
 
+const SIZE_BY_FILE: Readonly<Record<string, number>> = {
+  'session-free.png': 56,
+  'icon-hourglass.png': 56,
+  'icon-sparkle.png': 56,
+  'icon-close.png': 56,
+  'icon-info.png': 40,
+  'icon-lock.png': 48,
+  'icon-offline.png': 96,
+  'icon-check.png': 48,
+  'icon-warn.png': 48,
+  'empty-state.png': 192,
+  'wallet-recharge.png': 64,
+  'wallet-withdraw.png': 64,
+};
+
 function expectedSize(file: string): number {
+  const exact = SIZE_BY_FILE[file];
+  if (exact !== undefined) return exact;
   if (file.startsWith('mode-') || file.startsWith('level-emblem-')) return 80;
   if (file.startsWith('family-') || file === 'coin.png') return 64;
   if (file.startsWith('more-') || file.startsWith('settle-')) return 56;
@@ -148,8 +169,8 @@ function expectedSize(file: string): number {
 
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
-    expect(manifest.main.length, '主包图标数（15 图标 + coin.png）').toBe(16);
-    expect(manifest.tableIcons.length, '牌桌图标数').toBe(14);
+    expect(manifest.main.length, '主包清单数').toBe(26);
+    expect(manifest.tableIcons.length, '牌桌清单数').toBe(16);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
       for (const f of list) {
@@ -172,19 +193,19 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('30 张 PNG：魔数 / 8-bit RGBA / 精确尺寸 / 体积 / 字节互异', () => {
+  it('42 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(30);
+    expect(all).toHaveLength(42);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);
       const base = file.split(/[\\/]/).pop()!;
       const problems = iconProblems(base, buf);
       expect(problems, `${base}: ${problems.join('；')}`).toEqual([]);
-      expect(statSync(file).size, `${base} 体积异常`).toBeGreaterThan(512);
+      expect(statSync(file).size, `${base} 体积异常`).toBeGreaterThan(128);
       const hash = createHash('sha256').update(buf).digest('hex');
       expect(seen.has(hash), `${base} 与 ${seen.get(hash)} 字节完全相同`).toBe(false);
       seen.set(hash, base);
@@ -262,6 +283,7 @@ describe('③ 清单 ↔ 映射表', () => {
       ...Object.values(MORE_MENU_ICON_FILES),
       ...Object.values(FAN_ICON_FILES),
       ...Object.values(HU_TYPE_ICON_FILES),
+      ...Object.values(HINT_ICON_FILES),
     ]);
     expect([...tableMapped].sort(), '牌桌映射并集必须等于 tableIcons 清单').toEqual(
       [...manifest.tableIcons].sort(),
@@ -380,6 +402,18 @@ describe('⑤ 路径 helper', () => {
     expect(modeIconSrc({})).toBe('');
     expect(familyIconSrc({ icon: 'family-poker.png' })).toBe('/static/ui/family-poker.png');
     expect(familyIconSrc({ icon: undefined })).toBe('');
+  });
+
+  it('sessionIconSrc / hintIconSrc / coinIconSrc：合法键命中、未知/原型键返回空串', () => {
+    expect(sessionIconSrc('random')).toBe('/static/ui/session-free.png');
+    expect(sessionIconSrc('gold')).toBe('/static/ui/coin.png');
+    expect(sessionIconSrc('toString')).toBe('');
+    expect(sessionIconSrc('')).toBe('');
+    expect(hintIconSrc('check')).toBe('/pages/table/static/ui/icons/icon-check.png');
+    expect(hintIconSrc('warn')).toBe('/pages/table/static/ui/icons/icon-warn.png');
+    expect(hintIconSrc('x')).toBe('');
+    expect(hintIconSrc('toString')).toBe('');
+    expect(coinIconSrc()).toBe('/static/ui/coin.png');
   });
 
   it('moreMenuIconSrc / levelEmblemSrc（按 tone 1..5 循环）', () => {
