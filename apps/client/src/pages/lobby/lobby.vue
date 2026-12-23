@@ -98,7 +98,7 @@ import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
-import { familyIconSrc, levelEmblemSrc, modeIconSrc } from "../../game/ui-icons";
+import { familyIconSrc, levelEmblemSrc, modeIconSrc, sessionIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -1256,13 +1256,27 @@ onUnmounted(() => stopBgm());
                 :class="{ 'lobby__session--active': s.mode === store.roomMode }"
                 @click="selectSession(s.mode)"
               >
+                <image
+                  v-if="sessionIconSrc(s.mode)"
+                  class="lobby__session-icon"
+                  :src="sessionIconSrc(s.mode)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
                 {{ s.label }}
               </button>
             </view>
             <view v-else-if="sessionOptions.length === 1" class="lobby__sessions">
-              <text
-                class="lobby__session lobby__session--active lobby__session--static"
-              >{{ sessionOptions[0]!.label }}</text>
+              <view class="lobby__session lobby__session--active lobby__session--static">
+                <image
+                  v-if="sessionIconSrc(sessionOptions[0]!.mode)"
+                  class="lobby__session-icon"
+                  :src="sessionIconSrc(sessionOptions[0]!.mode)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
+                <text>{{ sessionOptions[0]!.label }}</text>
+              </view>
             </view>
             <text v-else class="lobby__sessions-empty">当前没有开放的场次</text>
 
@@ -1715,6 +1729,7 @@ onUnmounted(() => stopBgm());
   align-items: center;
   justify-content: center;
   margin: 0;
+  gap: $ftl-space-3;
   padding: 0 $ftl-space-6;
   min-height: $ftl-control-h-action;
   border: $ftl-hairline solid $ftl-color-night-soft;
@@ -1731,6 +1746,11 @@ onUnmounted(() => stopBgm());
   background: rgba($ftl-color-gold, 0.18);
   color: $ftl-color-gold-light;
   font-weight: 700;
+}
+.lobby__session-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
 }
 /** 单场次：静态标识 —— 没有第二个选项，不做成按钮（死按钮），也不给手型光标。 */
 .lobby__session--static {

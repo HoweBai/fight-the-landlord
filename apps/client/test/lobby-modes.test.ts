@@ -519,12 +519,25 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
     return { wrapper, store: useGameStore() };
   }
 
+  it('场次图标源码级：.lobby__session-icon 显式 28×28（防 uni-app image 默认盒撑爆）', () => {
+    const src = collectSourceFiles().find((f) => f.path === 'src/pages/lobby/lobby.vue')!.content;
+    const code = stripComments(src);
+    const m = /\.lobby__session-icon\s*\{([^}]*)\}/.exec(code);
+    expect(m, '.lobby__session-icon 规则块必须存在').not.toBeNull();
+    expect(m![1]).toMatch(/width:\s*28px;/);
+    expect(m![1]).toMatch(/height:\s*28px;/);
+  });
+
   it('双开 ⇒ 两个选项（免费场默认选中）；点「金币场」只写 store.roomMode、不跳页', async () => {
     const { wrapper, store } = mountWithConfig(GOLD_CONFIG);
     await flushPromises();
 
     const sessions = wrapper.findAll('.lobby__session');
     expect(sessions.map((s) => flat(s.text()))).toEqual(['免费场', '金币场']);
+    expect(
+      sessions.map((s) => s.find('.lobby__session-icon').attributes('src')),
+      '场次图标：免费场礼券 / 金币场圆金币',
+    ).toEqual(['/static/ui/session-free.png', '/static/ui/coin.png']);
     expect(wrapper.findAll('button.lobby__session'), '双开：两段都是可点按钮').toHaveLength(2);
     expect(flat(wrapper.find('.lobby__session--active').text()), '缺省选中免费场').toBe('免费场');
     expect(useAuthStore().page, '前置：仍在大厅').toBe('lobby');
@@ -552,6 +565,10 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
       freeOnly.wrapper.find('.lobby__session--static').exists(),
       '单开：静态标识仍要显示当前场次',
     ).toBe(true);
+    expect(
+      freeOnly.wrapper.find('.lobby__session--static .lobby__session-icon').attributes('src'),
+      '单开免费：静态标识带礼券图标',
+    ).toBe('/static/ui/session-free.png');
     expect(freeOnly.store.roomMode, '免费场可用 ⇒ 保持缺省').toBe('random');
     freeOnly.wrapper.unmount();
 
@@ -563,6 +580,10 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
     expect(goldOnly.wrapper.findAll('.lobby__session').map((s) => flat(s.text()))).toEqual(['金币场']);
     expect(goldOnly.wrapper.findAll('button.lobby__session'), '单开金币：同样不得渲染按钮').toHaveLength(0);
     expect(goldOnly.wrapper.find('.lobby__session--static').exists()).toBe(true);
+    expect(
+      goldOnly.wrapper.find('.lobby__session--static .lobby__session-icon').attributes('src'),
+      '单开金币：静态标识带圆金币图标',
+    ).toBe('/static/ui/coin.png');
     expect(
       goldOnly.store.roomMode,
       '「免费场」被服务端关掉、金币场开着 ⇒ 选中修复为金币场（否则开始游戏必撞 12010）',
