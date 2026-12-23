@@ -1,7 +1,7 @@
 # UI 图标补齐 P0–P2（大厅玩法 / 分类页签 / 牌桌更多 / 麻将结算 / 档位徽标）
 
 - 日期：2026-12-23
-- 状态：设计已对抗审查并修订（待计划）
+- 状态：已实现（设计 / 计划 / 代码审查与全量验证均已处置；见 §9）
 - 基线：`dev` @ `b15e874`（工作区既有 `M AGENTS.md` 不触碰）
 - 关联：`apps/client/src/static/ASSETS.md`、
   `docs/superpowers/specs/2026-09-21-ui-art-brief.md`（素材只做底/框/图标、不画字、2×、透明 PNG）
@@ -211,3 +211,40 @@
 | 低 L1 | D7「DOM 顺序放在文字前避免盖字」层叠理由不成立（绝对定位后代画在同级文字之上） | 改为 `.lobby__level { isolation: isolate; }` + emblem `z-index: -1`，卡内文字之下、背景之上 |
 | 低 L2 | 番型图标 24px 小于 26px 文字；多番换行/窄列细节缺失 | 番型图标改 **28px 显示 / 56×56 资产**；CSS 写全 `flex-wrap/justify-content/max-width/gap/line-height`；胡牌类型图标 14px |
 | 低 L3 | SHA-256 互异不证明图形语义互异；生成脚本写入范围无自证 | D10 增加精确目录集合断言（防孤儿/漏生成），SHA 仅称「字节重复防线」，语义区分以脚本图形定义 + 联系表目视走查为判据 |
+
+### 计划对抗审查（独立 reviewer，2026-12-23）
+
+结论：**阻断 2 / 高 2 / 低 7**；已全部处置并修订 plan（详见 plan 的「计划审查记录」）：
+Task 1 测试范围与任务边界解耦（`GAME_MODES`/`GAME_FAMILIES` 一致性断言移入 Task 2/3）、漂移白名单补
+`十三幺` 并断言别名值落键、番型分隔符置于项前 + 多 item 夹具、`hu.type`/fan 分支守卫与「仅 fan / 仅 type」
+夹具、真实 payload 形态/别名归一化、`mode-*` 连字符命名列表、`SRC_ROOT` 读盘、脚本路径用
+`import.meta.url` 推导、verify 清单形状校验、注释/计数收口。
+
+### 代码审查（独立 reviewer，`b15e874..d47b974`）
+
+结论：**Critical 0 / Important 0 / Minor 5**，已全部处置：
+
+1. 负对照未走同一尺寸判据 → 抽出共享 `iconProblems(fileName, buf)`（魔数/位深/RGBA/精确尺寸/体积/
+   四角透明），正例与四个负例共用同一判据；
+2. 事件明细 emoji 断言范围漏 U+1F0CF → 改为对全部行断言 `\p{Extended_Pictographic}` 不命中；
+3. 映射表未防原型链键（`toString`/`__proto__` 可拼坏 URL）→ `hasKey` 自有键守卫；
+   `levelEmblemSrc` 非有限数返回 `''`；补正负对照测试；
+4. 未校验透明底 → 测试内置最小 PNG 解码器（RGBA/filter 0–4）断言四角 alpha=0，并构造不透明角
+   负对照样本自证判据；
+5. 过时注释与文档状态 → Task 7 一并收口（`uni.scss`、`browser-e2e.mjs`、`asset-budget.test.ts`、
+   `mode-theme.test.ts`、本 spec / plan 状态）。
+   另：真实页面截图未走查（本环境未做真浏览器走查），以联系表 + H5 构建产物清单腿为视觉/产物判据。
+
+### 验证记录（2026-12-23，提交 `7ffdc64..d47b974`）
+
+- `corepack pnpm -C apps/client test`：168 passed / 1 failed（基线已知 `app-endpoint.test.ts` Windows
+  `SyntaxError`，与本片无关）/ 2 skipped；Tests 2391 passed / 2 skipped（基线 2371 + 本片新增 20）。
+- `corepack pnpm -C apps/client run lint`（`vue-tsc --noEmit`）：通过。
+- `corepack pnpm -C apps/client run build:h5` → `node scripts/verify-asset-paths.mjs`：全部通过
+  （图标清单腿 29 张：主包 15 + 牌桌 14 均在产物）。
+- `node scripts/gen-ui-icons.mjs` 二次运行字节一致；主包 `static/ui` 32 文件 757.0 KiB ≤ 768；
+  牌桌 `table/ui` 16 文件 356.1 KiB ≤ 400。
+- 目视：联系表 2×/1× 与抽样原图确认透明底、无文字、风格统一（`.superpowers/ui-icons/preview/`，
+  gitignored）。
+- 未推送、未合 `master`、未部署；工作区仅剩既有 `M AGENTS.md`。
+

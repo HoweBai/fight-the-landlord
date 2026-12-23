@@ -3,7 +3,7 @@
 - 日期：2026-12-23
 - 基线：`dev` @ `b15e874`
 - 设计 spec：`docs/superpowers/specs/2026-12-23-ui-icon-set-design.md`（已按设计对抗审查修订）
-- 状态：计划已对抗审查并修订（可开工）
+- 状态：已实现（Task 0–7 完成，含设计/计划/代码审查与全量验证；见文末）
 
 ## Global Constraints
 
@@ -315,7 +315,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 7：代码审查处置 + 全量验证 + 文档收口
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 1. 独立 reviewer 审 `BASE..HEAD` diff，对照 spec/plan 逐条核对（Critical/Important 必须修，Minor 登记或顺手修）。
 2. 修复后补/改测试，跑受影响测试。
@@ -350,3 +350,20 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 | 低 P-L5 | 生成脚本/verify 脚本路径依赖 cwd；verify 清单需形状校验 | 生成脚本用 `import.meta.url`/`fileURLToPath` 推导根路径；verify 清单路径相对脚本定位，校验非空数组/无重复/无 `/`，坏形状直接失败 |
 | 低 P-L6 | 多处注释/文档计数过期（ASSETS.md 牌桌 ui 文件数、uni.scss:399、gameModes.ts:47、mode-theme 用例名、lobby-modes 行引用、browser-e2e 注释） | Task 1 / Task 7 同步订正（牌桌 ui 加图标后 16 个文件；主包 ui 32 个） |
 | 低 P-L7 | Task 6 徽标层叠需真机确认 | Task 7 验证加入：有 headless 浏览器则截图走查，否则如实以联系表 + H5 构建产物为判据 |
+
+## 完成与验证记录（2026-12-23）
+
+- 提交序列：`7ffdc64`（spec+plan）→ `b36c32d`（Task 1 素材/映射/清单腿）→ `8e089e6`（Task 2 P0）→
+  `8d82754`（Task 3 P1 页签）→ `f57ab3d`（Task 4 P1 更多菜单）→ `e86d63e`（Task 5 P2 结算）→
+  `0f025de`（Task 6 P2 档位水印）→ `d47b974`（代码审查处置）→ 本文档收口。
+- 代码审查：独立 reviewer 结论 Critical 0 / Important 0 / Minor 5，全部处置（详见 spec §9）。
+- 全量验证（审查修复后重跑）：
+  - `corepack pnpm -C apps/client test`：168 passed / 1 failed（基线已知 `app-endpoint.test.ts`）/
+    2 skipped；Tests 2391 passed / 2 skipped。
+  - `corepack pnpm -C apps/client run lint`：通过。
+  - `corepack pnpm -C apps/client run build:h5` + `node scripts/verify-asset-paths.mjs`：全部通过
+    （图标清单腿 29 张均在产物）。
+  - `node scripts/gen-ui-icons.mjs` 二次运行字节一致；`git status --short` 仅剩既有 `M AGENTS.md`。
+  - 预算：`static/ui` 757.0 KiB ≤ 768；`pages/table/static/ui` 356.1 KiB ≤ 400。
+- 未推送、未合 `master`、未部署。
+
