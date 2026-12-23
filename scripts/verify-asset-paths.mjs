@@ -242,7 +242,13 @@ if (bareOldPrefix > 0) {
 }
 
 // ─── 判据 4：static 素材不许被哈希（不走 Vite asset 管线） ────────────────
-const hashed = [...referenced.keys()].filter((u) => /-[A-Za-z0-9_]{8}\./.test(u));
+// ⚠️ 2026-12-24：`wallet-recharge.png` / `wallet-withdraw.png` 这类「连字符 + 8 位英文单词」
+// 会被哈希启发式误报 —— 源盘存在同名文件即可证明它是原样静态路径、不是 Vite 哈希产物。
+const isSourceStatic = (u) =>
+  existsSync(join(ROOT, 'apps', 'client', 'src', u.split('?')[0].slice(1)));
+const hashed = [...referenced.keys()].filter(
+  (u) => /-[A-Za-z0-9_]{8}\./.test(u) && !isSourceStatic(u),
+);
 if (hashed.length > 0) {
   failed += 1;
   console.error(`  ❌ 这些 URL 看起来被哈希了（static/ 应当原样复制）：${hashed.slice(0, 3).join(', ')}`);
