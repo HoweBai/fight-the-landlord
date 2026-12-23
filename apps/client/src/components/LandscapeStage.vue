@@ -87,14 +87,14 @@ const portrait = computed(() => {
  * 牌桌分包图必须在 `src/pages/table/static/ui/` 里存在。
  */
 const BACKDROPS = {
-  default: assetUrl("/static/ui/bg.png"),
+  default: assetUrl("/static/ui/bg.jpg"),
   /**
-   * 牌桌专用底纹（2026-10-12 换图：旧 `Common_BG4_2x.png` 退役删除 ——
+   * 牌桌专用底纹（2026-12-24 换 2668×1500 JPEG：旧 `bg_table.png` 退役删除 ——
    * 不删旧图（236 KiB）`ui/` 目录会破 1536 KiB 预算闸）。
    * 项 6 分包：底纹只在牌桌用 ⇒ 随牌桌分包走（`tableAsset`），不占微信主包。
    * 版本 query 统一走 `tableAsset()`（dev no-cache / 生产 ?v=版本），不再手工 bump。
    */
-  table: tableAsset("ui/bg_table.png"),
+  table: tableAsset("ui/bg_table.jpg"),
 } as const;
 
 const props = withDefaults(

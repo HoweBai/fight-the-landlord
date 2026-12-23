@@ -358,7 +358,7 @@ async function submit() {
   background: rgba($ftl-color-night, 0.85);
 }
 /**
- * 品牌 logo（U3）。源图 237×147（比例 1.612）⇒ 盒宽 192、高 **96**（Task 2b 压缩，原 120）；
+ * 品牌 logo（U3）。新图 768×384（2026-12-24，比例 2.0）⇒ 盒宽 192、高 **96**（2× 设计尺寸）；
  * `aspectFit` 按高适配（不裁切、不变形，左右留空）。
  */
 .login__logo {

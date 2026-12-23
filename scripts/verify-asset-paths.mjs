@@ -185,6 +185,21 @@ if (!existsSync(ICON_MANIFEST_PATH)) {
   }
 }
 
+// ─── 判据 2c（核心 UI 素材，2026-12-24）：底图与 logo 必须在产物里 ──────────
+// 底图在 LandscapeStage 以 assetUrl/tableAsset 运行期拼接；logo 走 <image src> 字面量。
+const CORE_UI_ASSETS = [
+  'static/ui/bg.jpg',
+  'static/ui/logo.png',
+  'pages/table/static/ui/bg_table.jpg',
+];
+const missingCore = CORE_UI_ASSETS.filter((rel) => !existsSync(join(DIST, rel)));
+if (missingCore.length > 0) {
+  failed += 1;
+  console.error(`  ❌ 核心 UI 素材在产物里找不到：${missingCore.join(', ')}`);
+} else {
+  console.log(`  ✅ 核心 UI 素材：${CORE_UI_ASSETS.length} 项在产物里都存在`);
+}
+
 // ─── 判据 3：牌桌素材的运行期基址必须真的在包里（运行期拼装） ─────────────
 // ⚠️ 这条防的是「基址被改坏」而清单腿发现不了的情形：清单腿只证明**文件在**，
 //    不证明**代码找得到它们**。两条合起来才是「URL ⇔ 文件」。

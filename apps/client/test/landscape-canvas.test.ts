@@ -484,7 +484,7 @@ describe('⑤ 八页接入与全局配置（源码级）', () => {
    * R713 的**非 CSS 通道**补强（B89 · 评审者点名的盲区 (a)）。
    *
    * 上面 `backdropWriters()` 认的是「**铺底纹**」的 CSS/JS 写法 ⇒ 它对
-   * `<image src="/static/ui/bg.png">` 这种**非 CSS 通道一点都看不见**。
+   * `<image src="/static/ui/bg.jpg">` 这种**非 CSS 通道一点都看不见**。
    * 但「图名只在映射表里」这条性质**对所有通道都成立** ⇒ 换个角度扫**名字本身**：
    * 映射表里每个 `/static/ui/<name>` **字面量路径**，只允许出现在 `LandscapeStage.vue`。
    *
@@ -517,12 +517,12 @@ describe('⑤ 八页接入与全局配置（源码级）', () => {
    * `<image src>` 恰是**舞台自己的合法形态**，这一条的分量比以往更重。
    */
   it('R713 射程自证：3 族 8 个铺底纹写法样本都命中，`<image src>` 这类**不**命中', () => {
-    const cssLiteral = '.x {\n  background-image: url(\'/static/ui/bg.png\');\n}';
+    const cssLiteral = '.x {\n  background-image: url(\'/static/ui/bg.jpg\');\n}';
     const cssShorthand = '.x {\n  background: rgba(0, 0, 0, 0.5) url(/static/ui/x.png);\n}';
     const cssUnquoted = '.x { background-image: url(/static/ui/grad.jpg); }';
-    const inlineTpl = '<view :style="{ backgroundImage: `url(\'/static/ui/bg.png\')` }" />';
+    const inlineTpl = '<view :style="{ backgroundImage: `url(\'/static/ui/bg.jpg\')` }" />';
     const inlineStr = "{ backgroundImage: 'url(/static/ui/x.png)' }";
-    const inlineDoubleStr = '{ backgroundImage: "url(\'/static/ui/bg.png\')" }';
+    const inlineDoubleStr = '{ backgroundImage: "url(\'/static/ui/bg.jpg\')" }';
     const inlineKebab = "{ 'background-image': 'url(/static/ui/x.png)' }";
     const inlineKebabDouble = '{ "background-image": url(/static/ui/x.png) }';
     const imageTag = '<image class="chip__avatar" src="/static/ui/default.png" mode="aspectFit" />';
