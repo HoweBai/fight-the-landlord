@@ -396,12 +396,12 @@ $ftl-hairline: 2px;
 // A′ 档到位的 `countdown.png`（200×200 闹钟）就是等来的那张（见本槽注释）。
 // 旧文件的孤儿状况在 `src/static/ASSETS.md` 登记。
 //
-// `src/static/ui/` 现有 **32 个文件**（2026-12-23 图标 P0–P2 后）：`btn{1,2}.png` · `logo.png` ·
-// `back_arrow.png`（补登记）· `panel-{blue,orange}.png` ＋ 片① 在库 5 张（**含底纹 `bg.png`**；
-// 旧底纹 `new_BJ.png` 已从本目录移出，源图仍在 `resources/`；`setting`/`jishianniudi`/`nongmin2` 已删，
-// `bg_table.png` 移入牌桌分包）＋ A′ 档 6 张（`landlord-badge` / `count-tile{,-warn}` /
-// `avatar-ring` / `bid-badge` / `countdown`；`bottom-bar` 已删）＋ 2026-12-23 图标 15 张
-// （`mode-*.png`×8 / `family-{poker,mahjong}.png` / `level-emblem-{1..5}.png`，见 ASSETS.md §3.1）。
+// `src/static/ui/` 现有 **42 个文件**（2026-12-24 UI 细节片后）：`btn{1,2}.png` · `logo.png`（2026-12-24 重绘）·
+// `back_arrow.png` · `panel-{blue,orange}.png` · 底图 `bg.jpg`（2026-12-24 替换退役的 `bg.png`）＋
+// A′ 档 6 张（`landlord-badge` / `count-tile{,-warn}` / `avatar-ring` / `bid-badge` / `countdown`；
+// `bottom-bar` 已删）＋ 图标/纹理 27 张（`mode-*`×8 / `family-*`×2 / `level-emblem-*`×5 / `coin` /
+// `session-free` / `icon-*`×6 / `empty-state` / `wallet-*`×2 / `texture-panel`，见 ASSETS.md §3.1；
+// 旧 `dou.png` / `default.png` 已退役删除，`bg_table.jpg` 在牌桌分包）。
 //
 // 交付规格见 `docs/superpowers/specs/2026-09-21-ui-art-brief.md`（尺寸 / 格式 / 九宫格与否 / 命名）。
 

@@ -7,14 +7,14 @@
  *
  *   .stage   position:fixed; inset:0; padding:安全区; overflow:hidden
  *            background = 兜底色（CSS 纯色）+ **底纹层**（<image class="stage__backdrop"
- *            mode="aspectFill">，绝对定位垫底；页面声明的那张，默认 bg.png）
+ *            mode="aspectFill">，绝对定位垫底；页面声明的那张，默认 bg.jpg）
  *     ├─ 竖屏 ⇒ 旋转提示层
  *     └─ .canvas  设计尺寸 = 安全区 ÷ k（宽恒 ≥1334、高恒 ≥750），transform: scale(k)
  *                 ⇒ 缩放后**恰好铺满安全框**，任意宽高比零留边（见 useLandscapeCanvas）
  *
  * 🔴 **底纹为什么是 `<image>` 垫底层而不是内联 `background-image`**（2026-10-13 发布包
  * 素材修复，真机+模拟器截图实证）：
- *   · App **发布态**页面走 `file://`，元素**内联样式**里的绝对 `url('/static/ui/bg.png')`
+ *   · App **发布态**页面走 `file://`，元素**内联样式**里的绝对 `url('/static/ui/bg.jpg')`
  *     （以及 `/pages/table/static/…`）会解析到**文件系统根** ⇒ 底纹 404，页面只剩兜底色
  *     （登录页/玩法页/牌桌页整片近白）；基座 dev-run（http 本地服务）与 H5 因此**从未暴露**；
  *   · `<image>` 组件按绝对本地路径加载是**发布包实测可用**的形态（卡面 /pages/…、头像 /static/…

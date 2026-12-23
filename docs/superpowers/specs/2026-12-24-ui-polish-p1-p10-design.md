@@ -1,7 +1,7 @@
 # UI 细节完善 P1–P10（图标补全 / 控件统一 / 空态 / 背景与材质 / 头像 / 真浏览器走查）
 
 - 日期：2026-12-24
-- 状态：设计待对抗审查
+- 状态：已实现（设计 / 计划 / 代码审查与全量验证已处置；见 §8）
 - 基线：`dev` @ `dba93ef`（本地领先 `origin/dev` 1 个圆金币修复提交 `dba93ef`，本次一并推送）
 - 关联：`docs/superpowers/specs/2026-12-23-ui-icon-set-design.md`、
   `apps/client/src/static/ASSETS.md`、`docs/superpowers/plans/deviation-ledger.md`
@@ -229,3 +229,32 @@
 | 低 | `default.png` 零引用断言范围模糊 | 明确只扫 `apps/client/src/**` 运行时代码 + 更新后测试，历史文档/ASSETS 在 Task 12 统一更新 |
 | 低 | 空态包装后 class 落点不清 | 明确外层 view 保留原 class（`.history__empty` / `.wallet__muted wallet__empty` / `.lobby__modes-empty`），art 与 `<text>` 为子节点，测试断言 art 位于该节点内且文本不变 |
 
+### 代码审查（独立 reviewer，`dba93ef..ddb8657`）
+
+结论：**Critical 0 / Important 3 / Minor 5**，已全部处置：
+
+1. Important：`ui-art.test.ts` 的 logo 四角透明只处理 filter 0、实际扫描线含 1/2/3/4 ⇒ 假绿。已实现完整
+   PNG unfilter（filter 0–4）+ 构造不透明角负对照样本断言 `四角必须透明`；
+2. Important：`avatarToneOf('')` 返回 1 与 D16「空名稳定为 0」矛盾 → 空/纯空白直接返回 0 + 测试；
+3. Important：`.history__muted, .history__empty` 合并规则误加 flex 把加载/失败态居中 → 拆分为
+   `.history__empty` 单独 flex 规则；
+4. Minor：`texture-panel.png` 整段跳过解码 → 改为仍做 RGBA 解码、仅跳过四角 alpha 检查；
+5. Minor：图标体积下限 512B→128B（`icon-info`/`icon-warn` 等极简图标合法偏小）—— 已在测试注释与
+   本记录登记（仍防 0 字节/截断文件）；
+6. Minor：`.mj-settlement__th--gold`（`<text>` 表头）与 `.mj-settlement__gold` 拆分规则（flex 仅给后者）；
+7. Minor：过时注释/ASSETS 计数在本片 Task 12 统一收口（已完成：`uni.scss`、`LandscapeStage.vue`、
+   `asset-budget.test.ts`、`ASSETS.md`）；
+8. Minor：`landscape-canvas.test.ts` 中历史 `bg.png` 说明属演进记录，保留。
+
+### 验证记录（2026-12-24，`dba93ef..HEAD`）
+
+- `corepack pnpm -C apps/client test`：**171 passed / 1 failed（基线既有 `app-endpoint.test.ts` Windows
+  SyntaxError）/ 2 skipped；Tests 2416 passed / 2 skipped**（基线 2371 + 本片新增 45）。
+- `corepack pnpm -C apps/client run lint`（`vue-tsc --noEmit`）：通过。
+- `corepack pnpm -C apps/client run build:h5` + `node scripts/verify-asset-paths.mjs`：全部通过
+  （字面量 26、牌面 55、图标清单 53 张〔主包 27 + 牌桌 26〕、核心 UI 素材 3 项）；
+  `verify-asset-paths.mjs` 的哈希启发式已排除「源盘同名静态文件」（修 `wallet-recharge/withdraw.png` 误报）。
+- 资产实测：主包 `static/ui` 42 文件 **612.1 KiB ≤ 768**；牌桌 `table/ui` 28 文件 **202.7 KiB ≤ 400**；
+  `bg.jpg` 83.8/130 KiB、`bg_table.jpg` 152.8/190 KiB、`logo.png` 221.6/240 KiB。
+- `node scripts/gen-ui-icons.mjs` 二次运行字节一致；`gen-ui-art.mjs` 产物入库（不做跨机字节断言）。
+- 真浏览器走查与测试服部署：见 plan 的完成记录（Chrome headless 截图）。
