@@ -57,6 +57,16 @@ export const FAN_ICON_FILES: Readonly<Record<string, string>> = {
   十三幺: 'settle-shisanyao.png',
   抢杠胡: 'settle-qiangganghu.png',
   自摸: 'settle-zimo.png',
+  带幺九: 'settle-daiyaojiu.png',
+  清对: 'settle-qingdui.png',
+  将对: 'settle-jiangdui.png',
+  金钩钓: 'settle-jingoudiao.png',
+  杠上炮: 'settle-gangshangpao.png',
+  断幺九: 'settle-duanyaojiu.png',
+  每杠: 'settle-meigang.png',
+  十八罗汉: 'settle-shibaluohan.png',
+  天胡: 'settle-tianhu.png',
+  地胡: 'settle-dihu.png',
 };
 
 /**

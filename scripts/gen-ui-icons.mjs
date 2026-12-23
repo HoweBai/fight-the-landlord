@@ -374,6 +374,83 @@ const SETTLE_ICONS = {
      <circle cx="24" cy="24" r="5.4" fill="#f5e6c8"/>
      <circle cx="24" cy="24" r="2.4" fill="#e6a52a"/>`,
   ),
+  'settle-daiyaojiu.png': medallion(
+    `<g fill="url(#cream)" stroke="#d4a24c" stroke-width="1">
+       <rect x="8" y="13" width="13" height="22" rx="2.5"/><rect x="27" y="13" width="13" height="22" rx="2.5"/>
+     </g>
+     <circle cx="14.5" cy="24" r="4" fill="#d64545"/>
+     <g fill="#d64545">
+       <circle cx="30.2" cy="20" r="1.3"/><circle cx="33.5" cy="20" r="1.3"/><circle cx="36.8" cy="20" r="1.3"/>
+       <circle cx="30.2" cy="24" r="1.3"/><circle cx="33.5" cy="24" r="1.3"/><circle cx="36.8" cy="24" r="1.3"/>
+       <circle cx="30.2" cy="28" r="1.3"/><circle cx="33.5" cy="28" r="1.3"/><circle cx="36.8" cy="28" r="1.3"/>
+     </g>`,
+  ),
+  'settle-qingdui.png': medallion(
+    `<g fill="#2f9e63" stroke="#d6ffe0" stroke-width="1">
+       <rect x="8" y="15" width="8.5" height="18" rx="2"/><rect x="19.75" y="15" width="8.5" height="18" rx="2"/><rect x="31.5" y="15" width="8.5" height="18" rx="2"/>
+     </g>
+     <g fill="#ffd873">
+       <circle cx="12.25" cy="24" r="1.7"/><circle cx="24" cy="24" r="1.7"/><circle cx="35.75" cy="24" r="1.7"/>
+     </g>`,
+  ),
+  'settle-jiangdui.png': medallion(
+    `<g transform="rotate(-8 17 26)"><rect x="9" y="15" width="13" height="21" rx="2.5" fill="url(#cream)" stroke="#ffd873" stroke-width="1.6"/></g>
+     <g transform="rotate(8 31 26)"><rect x="26" y="15" width="13" height="21" rx="2.5" fill="url(#cream)" stroke="#ffd873" stroke-width="1.6"/></g>
+     <path d="${star4(24, 25, 7)}" fill="#ffd873" stroke="#b87814" stroke-width="0.8"/>`,
+  ),
+  'settle-jingoudiao.png': medallion(
+    `<path d="M24 8 V24 C24 32 18 37 13 33 C10 30 11 25 16 24" fill="none" stroke="#ffd873" stroke-width="3" stroke-linecap="round"/>
+     <circle cx="16" cy="24" r="2.2" fill="#f5e6c8"/>
+     <path d="${star4(33, 20, 8)}" fill="url(#cream)"/>
+     <path d="M29 28 C33 26 38 29 39 34 C35 34 31 33 29 30 Z" fill="#ffd873" fill-opacity="0.9"/>`,
+  ),
+  'settle-gangshangpao.png': medallion(
+    `<g transform="rotate(-28 24 30)">
+       <rect x="17" y="17" width="14" height="27" rx="4" fill="#d64545" stroke="#f5e6c8" stroke-width="1.5"/>
+       <path d="M24 17 V9" stroke="#f5e6c8" stroke-width="2" stroke-linecap="round"/>
+     </g>
+     <path d="${burst(37, 15, 9, 4.5, 6)}" fill="#ffd873"/>
+     <circle cx="37" cy="15" r="2.6" fill="#fff3b0"/>`,
+  ),
+  'settle-duanyaojiu.png': medallion(
+    `<g fill="url(#cream)" stroke="#d4a24c" stroke-width="1" fill-opacity="0.75">
+       <rect x="8" y="13" width="12" height="22" rx="2.5"/><rect x="28" y="13" width="12" height="22" rx="2.5"/>
+     </g>
+     <circle cx="14" cy="24" r="3.4" fill="#d64545" fill-opacity="0.8"/>
+     <g fill="#d64545" fill-opacity="0.8">
+       <circle cx="31" cy="20" r="1.1"/><circle cx="34" cy="20" r="1.1"/><circle cx="37" cy="20" r="1.1"/>
+       <circle cx="31" cy="24" r="1.1"/><circle cx="34" cy="24" r="1.1"/><circle cx="37" cy="24" r="1.1"/>
+       <circle cx="31" cy="28" r="1.1"/><circle cx="34" cy="28" r="1.1"/><circle cx="37" cy="28" r="1.1"/>
+     </g>
+     <path d="M9 39 L39 9" stroke="#ff8a80" stroke-width="4.2" stroke-linecap="round"/>`,
+  ),
+  'settle-meigang.png': medallion(
+    `<rect x="10" y="22" width="28" height="4" rx="2" fill="#f5e6c8"/>
+     <g fill="url(#cream)" stroke="#d4a24c" stroke-width="1">
+       <rect x="9" y="14" width="5.5" height="20" rx="2"/><rect x="16" y="17" width="4.5" height="14" rx="2"/>
+       <rect x="27.5" y="17" width="4.5" height="14" rx="2"/><rect x="33.5" y="14" width="5.5" height="20" rx="2"/>
+     </g>
+     <circle cx="24" cy="24" r="2.2" fill="#ffd873"/>`,
+  ),
+  'settle-shibaluohan.png': medallion(
+    `<path d="M24 7 L35 18 H13 Z" fill="#ffd873"/>
+     <rect x="18" y="17" width="12" height="5" rx="1.5" fill="#f5e6c8"/>
+     <path d="M24 20 L39 29 H9 Z" fill="#ffd873"/>
+     <rect x="19.5" y="28" width="9" height="5" rx="1.5" fill="#f5e6c8"/>
+     <rect x="13" y="33" width="22" height="5" rx="2" fill="#ffd873" stroke="#c98f1c" stroke-width="0.8"/>`,
+  ),
+  'settle-tianhu.png': medallion(
+    `<g stroke="#ffd873" stroke-width="2" stroke-linecap="round">
+       <path d="M24 8 V12"/><path d="M12 12 L15 15"/><path d="M36 12 L33 15"/>
+     </g>
+     <circle cx="24" cy="22" r="8.5" fill="#ffd873" stroke="#fff3b0" stroke-width="1.5"/>
+     <path d="M9 35 C12 31 16 31 18 34 C20 31 25 31 27 34 C30 31 35 32 37 36 H9 Z" fill="url(#cream)"/>`,
+  ),
+  'settle-dihu.png': medallion(
+    `<path d="${star4(24, 12, 6)}" fill="#ffd873"/>
+     <path d="M6 37 L17 23 L24 30 L32 20 L42 37 Z" fill="url(#cream)" stroke="#d4a24c" stroke-width="1"/>
+     <path d="M6 39 H42" stroke="#ffd873" stroke-width="2.4" stroke-linecap="round"/>`,
+  ),
 };
 
 const LEVEL_TONES = ['#3fa36b', '#3f7fd6', '#8a5bd6', '#e08a2e', '#d25555'];
@@ -594,7 +671,7 @@ async function sheet(scale, outName) {
     Object.keys(SETTLE_ICONS).slice(5),
   ];
   const cell = Math.ceil(80 * scale) + 16;
-  const cols = 11;
+  const cols = 16;
   const w = cols * cell + 16;
   const h = rows.length * cell + 16;
   const c = createCanvas(w, h);

@@ -276,6 +276,35 @@ describe('T31：多胡逐条列出 + 合计净额（D15/§4.8.2）', () => {
     ]);
   });
 
+  it('新增 10 个番型图标：带幺九/清对/将对/金钩钓/杠上炮/断幺九/每杠/十八罗汉/天胡/地胡', () => {
+    const cases: Array<[string, string]> = [
+      ['带幺九+2', 'daiyaojiu'],
+      ['清对+2', 'qingdui'],
+      ['将对+4', 'jiangdui'],
+      ['金钩钓+4', 'jingoudiao'],
+      ['杠上炮+1', 'gangshangpao'],
+      ['断幺九+1', 'duanyaojiu'],
+      ['每杠+1', 'meigang'],
+      ['十八罗汉+64', 'shibaluohan'],
+      ['天胡+32', 'tianhu'],
+      ['地胡+8', 'dihu'],
+    ];
+    for (const [item, slug] of cases) {
+      const w = mountSettlement(
+        settlement({
+          fanDetails: [{ seat: 1, fan: 2, multiplier: 2, items: [item] }],
+          events: [huEvent(1, 1, null, [item])],
+        }),
+      );
+      const row1 = rowBySeat(w, 1);
+      expect(row1.find('.mj-settlement__row-fan').text().replace(/\s+/g, '')).toBe(item);
+      expect(
+        row1.find('.mj-settlement__fan-icon').attributes('src'),
+        `${item} 的图标`,
+      ).toBe(`/pages/table/static/ui/icons/settle-${slug}.png`);
+    }
+  });
+
   it('抢杠胡事件：类型小标用闪电图标（非 emoji）', () => {
     const w = mountSettlement(
       settlement({
