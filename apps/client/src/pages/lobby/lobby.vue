@@ -98,7 +98,7 @@ import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
-import { familyIconSrc, levelEmblemSrc, modeIconSrc, sessionIconSrc } from "../../game/ui-icons";
+import { coinIconSrc, familyIconSrc, levelEmblemSrc, modeIconSrc, sessionIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -1310,7 +1310,7 @@ onUnmounted(() => stopBgm());
                 <view class="lobby__level-tone" aria-hidden="true" />
                 <image
                   class="lobby__level-emblem"
-                  :src="levelEmblemSrc(index)"
+                  :src="store.roomMode === 'gold' ? coinIconSrc() : levelEmblemSrc(index)"
                   mode="aspectFit"
                   aria-hidden="true"
                 />

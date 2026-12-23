@@ -29,6 +29,8 @@
  * 所以两件事必须是**兄弟**节点。拆的是**宿主结构**，不是渲染 —— 两个部件仍从本组件
  * 唯一一处渲染，不给第二个组件/页面留副本（抽件理由见上）。
  */
+import { coinIconSrc } from "../game/ui-icons";
+
 withDefaults(
   defineProps<{ name?: string; balance?: number | null; part?: 'all' | 'identity' | 'coin' }>(),
   { name: '', balance: null, part: 'all' },
@@ -46,7 +48,7 @@ withDefaults(
     <image v-if="part !== 'coin'" class="chip__avatar" src="/static/ui/default.png" mode="aspectFit" />
     <text v-if="part !== 'coin'" class="chip__name">{{ name }}</text>
     <view v-if="part !== 'identity'" class="chip__coin">
-      <image class="chip__coin-icon" src="/static/ui/coin.png" mode="aspectFit" />
+      <image class="chip__coin-icon" :src="coinIconSrc()" mode="aspectFit" />
       <!-- ② 金币场：数字就是服务端下发的真值；缺省/`null` ⇒ 「—」（不编数字）。 -->
       <text class="chip__currency">{{ balance ?? '—' }}</text>
     </view>

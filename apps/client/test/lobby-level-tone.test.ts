@@ -200,6 +200,24 @@ describe('Task 7：大厅档位卡色调与层级', () => {
     });
   });
 
+  it('档位水印语境：免费场用 tone 宝石，金币场改用圆金币 coin.png（项8）', async () => {
+    const w = await mountLobbyWithLevels();
+    const store = useGameStore();
+    store.setRoomMode('random');
+    await nextTick();
+    expect(
+      w.findAll('.lobby__level-emblem').map((e) => e.attributes('src')),
+      '免费场：按 tone 循环的宝石水印',
+    ).toEqual([1, 2, 3, 4, 5, 1].map((n) => `/static/ui/level-emblem-${n}.png`));
+
+    store.setRoomMode('gold');
+    await nextTick();
+    expect(
+      w.findAll('.lobby__level-emblem').map((e) => e.attributes('src')),
+      '金币场：全部档位用圆金币水印',
+    ).toEqual(Array(6).fill('/static/ui/coin.png'));
+  });
+
   it('同一张卡可同时具备 tone + active + locked（金币场选中 + 余额不足）', async () => {
     const w = await mountLobbyWithLevels();
     const store = useGameStore();
