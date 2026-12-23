@@ -257,4 +257,11 @@
 - 资产实测：主包 `static/ui` 42 文件 **612.1 KiB ≤ 768**；牌桌 `table/ui` 28 文件 **202.7 KiB ≤ 400**；
   `bg.jpg` 83.8/130 KiB、`bg_table.jpg` 152.8/190 KiB、`logo.png` 221.6/240 KiB。
 - `node scripts/gen-ui-icons.mjs` 二次运行字节一致；`gen-ui-art.mjs` 产物入库（不做跨机字节断言）。
-- 真浏览器走查与测试服部署：见 plan 的完成记录（Chrome headless 截图）。
+- 测试服部署：`dev-cb096d8`（GitHub images run `51388646948`；首次 deploy 遇 GHCR 拉取超时，重跑成功；
+  冒烟第 2/60 次通过；钉 IP `/api/health` 200、`/admin/app.js` 逐字节一致；清理保留
+  `dev-cb096d8` + `dev-6a386b2`，删除 14 个旧镜像引用失败 0）。
+- 真浏览器走查（项 10）：Chrome headless + CDP 于测试服截图 01-login / 02-lobby-free / 03-lobby-gold /
+  03b-lobby-mahjong / 04-rule-dialog / 05-game，确认新 logo、bg.jpg/bg_table.jpg、面板纹理、8 玩法图标、
+  分类/场次图标、免费宝石 vs 金币场圆金币水印、关闭图标、首字头像与圆金币图标均按预期渲染。
+  边界：测试服注册需邀请码 ⇒ `/api/*` 用 CDP Fetch 打桩（页面与静态资源来自真实测试服 dev-cb096d8），
+  假 token 的死态提示在截图前隐藏（测试桩产物）；4 人麻将结算/牌桌以单测 + 联系表为准。
