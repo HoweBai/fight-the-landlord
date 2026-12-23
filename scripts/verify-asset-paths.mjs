@@ -42,6 +42,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = process.cwd();
 const dirFlag = process.argv.indexOf('--dir');
@@ -130,6 +131,58 @@ if (missingFaces.length > 0) {
   );
 } else {
   console.log(`  ✅ 清单腿：manifest 的 ${manifestEntries.length} 个值在产物里都存在`);
+}
+
+// ─── 判据 2b（图标清单腿，2026-12-23 P0–P2）：ui-icons.json 里的图标都真的被拷进产物 ──
+// 图标 URL 与牌面一样是运行期拼出来的（assetUrl('/static/ui/' + icon) / tableAsset('ui/icons/...')），
+// 字面量腿抓不到 ⇒ 用显式清单逐张绑回产物文件。清单路径相对本脚本定位（不依赖 cwd）。
+const ICON_MANIFEST_PATH = fileURLToPath(
+  new URL('../apps/client/src/game/ui-icons.json', import.meta.url),
+);
+if (!existsSync(ICON_MANIFEST_PATH)) {
+  failed += 1;
+  console.error(`  ❌ 图标清单不存在：${ICON_MANIFEST_PATH}`);
+} else {
+  const iconManifest = JSON.parse(readFileSync(ICON_MANIFEST_PATH, 'utf8'));
+  const shapeProblems = [];
+  for (const key of ['main', 'tableIcons']) {
+    const list = iconManifest[key];
+    if (!Array.isArray(list) || list.length === 0) {
+      shapeProblems.push(`${key} 必须是非空数组`);
+      continue;
+    }
+    if (new Set(list).size !== list.length) shapeProblems.push(`${key} 含重复项`);
+    for (const f of list) {
+      if (typeof f !== 'string' || !/^[a-z0-9-]+\.png$/.test(f)) {
+        shapeProblems.push(`${key} 含非法文件名：${String(f)}`);
+      }
+    }
+  }
+  if (shapeProblems.length > 0) {
+    failed += 1;
+    console.error(`  ❌ 图标清单形状非法：${shapeProblems.join('；')}`);
+  } else {
+    const iconTargets = [
+      ...iconManifest.main.map((f) => ['static/ui', f]),
+      ...iconManifest.tableIcons.map((f) => ['pages/table/static/ui/icons', f]),
+    ];
+    const missingIcons = iconTargets.filter(
+      ([dir, f]) => !existsSync(join(DIST, dir, f)),
+    );
+    if (missingIcons.length > 0) {
+      failed += 1;
+      console.error(
+        `  ❌ 图标清单腿：${missingIcons.length} 个图标在产物里找不到：${missingIcons
+          .slice(0, 5)
+          .map(([dir, f]) => `${dir}/${f}`)
+          .join(', ')}`,
+      );
+    } else {
+      console.log(
+        `  ✅ 图标清单腿：${iconTargets.length} 个图标（主包 ${iconManifest.main.length} + 牌桌 ${iconManifest.tableIcons.length}）在产物里都存在`,
+      );
+    }
+  }
 }
 
 // ─── 判据 3：牌桌素材的运行期基址必须真的在包里（运行期拼装） ─────────────

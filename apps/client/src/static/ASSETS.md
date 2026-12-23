@@ -105,10 +105,10 @@
 | --------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | --------------------------------------------- | --------- |
 | `pages/table/static/cards/` | **table 分包** | 54 张牌面 + `CardBack.png` + `manifest.json`                                                                                                                                                                                               | 55 + 1 | **437 KiB**                                   | ≤ 500 KiB |
 | `pages/table/static/av/`    | **table 分包** | `Landlord.png` / `Farmer.png`                                                                                                                                                                                                              | 2      | **136 KiB**（2026-10-12 第二批 128×128 头像） | ≤ 160 KiB |
-| `pages/table/static/ui/`    | **table 分包** | 牌桌底纹 `bg_table.png`（329 KiB）                                                                                                                                                                                                         | 1      | **329 KiB**                                   | ≤ 400 KiB |
+| `pages/table/static/ui/`    | **table 分包** | 牌桌底纹 `bg_table.png`、`mahjong-table/Z_bg_bottom.png`、`icons/`（14 张：更多菜单 3 + 麻将结算 11；见 §3.1）                                                                                                                          | 16     | **356 KiB**（2026-12-23 图标后）              | ≤ 400 KiB |
 | `pages/table/static/audio/` | **table 分包** | 63 条牌桌音效 + 牌桌/胜负 BGM（含 50 条牌型播报；见 §5）                                                                                                                                                                                   | 63     | **~829 KiB**                                  | ≤ 1024 KiB |
 | `pages/table/static/mahjong/` | **table 分包** | 四方向（`my/top/left/right`）麻将牌面：万/筒/条 1–9 + 风（东南西北）+ 箭（中发白）+ 牌背；`left/` 另有 6 个历史 `*z.png` | 146    | **1043 KiB**（逻辑字节；2026-12-18 补齐字牌） | ≤ 1250 KiB |
-| `static/ui/`                | **主包**       | 大厅/通用 UI 共 16 张：`bg.png`、`logo.png`、`btn{1,2}.png`、`panel-{blue,orange}.png`、`dou.png`、`close_btn.png`、`default.png`、`jujsidai.png`、`countdown.png`、`count-tile{,-warn}.png`、`{avatar-ring,bid-badge,landlord-badge}.png` | 16     | **~574 KiB**                                  | ≤ 768 KiB |
+| `static/ui/`                | **主包**       | 大厅/通用 UI 共 32 张：`bg.png`、`logo.png`、`back_arrow.png`（2026-12-23 补登记，原有漏登）、`btn{1,2}.png`、`panel-{blue,orange}.png`、`dou.png`、`close_btn.png`、`default.png`、`jujsidai.png`、`countdown.png`、`count-tile{,-warn}.png`、`{avatar-ring,bid-badge,landlord-badge}.png` + 2026-12-23 图标 15 张（`mode-*.png`×8、`family-{poker,mahjong}.png`、`level-emblem-{1..5}.png`；见 §3.1） | 32     | **757 KiB**（2026-12-23 图标后）              | ≤ 768 KiB |
 | `static/audio/`             | **主包**       | **仅** `MusicEx_Welcome.mp3`（大厅 BGM）                                                                                                                                                                                                   | 1      | **~260 KiB**                                  | ≤ 320 KiB |
 
 > 主包组直接关系微信 **2 MB 主包配额**，预算从紧；分包组随牌桌分包按需下载，沿用历史宽限。
@@ -118,6 +118,26 @@
 > 以 `asset-budget.test.ts` 的 1024 KiB 音频预算为准。
 
 > `audio/` 的预算与 spec §6.2.4 的 800 KiB 不同 —— **用户裁决 U4**（2026-09-21），理由见 §5。
+
+### 3.1 UI 图标（2026-12-23，P0–P2）
+
+| 组 | 路径（相对 `src/`） | 文件 | 交付/显示尺寸 | 用途 | 实测 |
+|---|---|---|---|---|---|
+| P0 玩法徽章 | `static/ui/` | `mode-{ddz,xzdd,xlch,xzdd-hz,xlch-hz,tdh,sx,pdk}.png`（8） | 80×80 / 40px | 大厅玩法卡图标（`GAME_MODES[].icon`） | 26.2 KiB |
+| P1 分类页签 | `static/ui/` | `family-{poker,mahjong}.png`（2） | 64×64 / 32px | 大厅分类页签图标（`GAME_FAMILIES[].icon`） | 2.6 KiB |
+| P2 档位徽标 | `static/ui/` | `level-emblem-{1..5}.png`（5） | 80×80 / 40px 水印 | 大厅底分档位卡右下装饰水印 | 5.7 KiB |
+| P1 更多菜单 | `pages/table/static/ui/icons/` | `more-{bag,rules,settings}.png`（3） | 56×56 / 28px | 牌桌「更多」弹层入口图标 | 3.5 KiB |
+| P2 麻将结算 | `pages/table/static/ui/icons/` | `settle-{qingyise,qidui,gen,gangshangkaihua,haidilaoyue,shisanyao,duiduihu,pinghu,qiangganghu,zimo,dianpao}.png`（11） | 56×56 / 番型 28px、胡型 14px | 麻将结算番型 / 自摸·点炮·抢杠胡 小标 | 23.6 KiB |
+
+- **来源**：`scripts/gen-ui-icons.mjs`（仓库内原创矢量模板 → `@napi-rs/canvas` 栅格化 → 通道量化
+  RGB 步长 8 / alpha 步长 16 → 自写 PNG 编码 `node:zlib` level 9；两次运行字节一致）。
+- **授权**：**项目原创**（无第三方素材、无字体、不依赖图像生成服务）；图内**不画任何文字**。
+- **换图**：保持同名覆盖即可（dev 无缓存；生产走 `assetUrl`/`tableAsset` 的 `?v=` 版本 query）。
+- **机械闸**：`apps/client/test/ui-icons.test.ts`（文件精确集合 / RGBA / 尺寸 / 映射表 / 番型归一化与
+  别名漂移）；`scripts/verify-asset-paths.mjs` 的图标清单腿（读 `src/game/ui-icons.json`，校验产物
+  中 29 张图标存在）。
+- **映射**：`apps/client/src/game/ui-icons.ts`（`modeIconSrc` / `familyIconSrc` / `moreMenuIconSrc` /
+  `fanIconSrc` / `huTypeIconSrc` / `levelEmblemSrc`）。
 
 ---
 

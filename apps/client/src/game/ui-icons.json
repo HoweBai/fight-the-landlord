@@ -1,0 +1,35 @@
+{
+  "main": [
+    "mode-ddz.png",
+    "mode-xzdd.png",
+    "mode-xlch.png",
+    "mode-xzdd-hz.png",
+    "mode-xlch-hz.png",
+    "mode-tdh.png",
+    "mode-sx.png",
+    "mode-pdk.png",
+    "family-poker.png",
+    "family-mahjong.png",
+    "level-emblem-1.png",
+    "level-emblem-2.png",
+    "level-emblem-3.png",
+    "level-emblem-4.png",
+    "level-emblem-5.png"
+  ],
+  "tableIcons": [
+    "more-bag.png",
+    "more-rules.png",
+    "more-settings.png",
+    "settle-qingyise.png",
+    "settle-qidui.png",
+    "settle-gen.png",
+    "settle-gangshangkaihua.png",
+    "settle-haidilaoyue.png",
+    "settle-shisanyao.png",
+    "settle-duiduihu.png",
+    "settle-pinghu.png",
+    "settle-qiangganghu.png",
+    "settle-zimo.png",
+    "settle-dianpao.png"
+  ]
+}
