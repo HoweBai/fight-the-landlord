@@ -190,6 +190,12 @@ describe('Task 7：大厅档位卡色调与层级', () => {
       const bar = card.find('.lobby__level-tone');
       expect(bar.exists(), '色条子元素存在').toBe(true);
       expect(bar.attributes('aria-hidden')).toBe('true');
+      const emblem = card.find('.lobby__level-emblem');
+      expect(emblem.exists(), '档位徽标水印存在').toBe(true);
+      expect(emblem.attributes('src'), '徽标按 tone 循环取图').toBe(
+        `/static/ui/level-emblem-${expected[i]}.png`,
+      );
+      expect(emblem.attributes('aria-hidden')).toBe('true');
       expect(card.find('.lobby__level-base').text()).toContain(`底分 ${SCORES[i]}`);
     });
   });
@@ -211,6 +217,20 @@ describe('Task 7：大厅档位卡色调与层级', () => {
   it('源码级：令牌/规则块/色条/字号层级/选中态/既有锚点全部满足', () => {
     const { scss, style } = styleOfGame();
     expect(toneProblems(scss, style)).toEqual([]);
+  });
+
+  it('源码级：徽标水印 isolation + 负 z-index + 40px + pointer-events none', () => {
+    const { style } = styleOfGame();
+    const rules = topRules(style);
+    const rule = (selector: string) => rules.find((r) => r.selector === selector)?.body ?? '';
+    expect(rule('.lobby__level')).toContain('isolation: isolate');
+    const emblem = rule('.lobby__level-emblem');
+    expect(emblem).toContain('position: absolute');
+    expect(emblem).toContain('width: 40px');
+    expect(emblem).toContain('height: 40px');
+    expect(emblem).toContain('opacity: 0.22');
+    expect(emblem).toContain('pointer-events: none');
+    expect(emblem).toContain('z-index: -1');
   });
 
   it('正/负对照：把 min-height 改回旧字号、删掉 tone 规则必须被检查器报出', () => {

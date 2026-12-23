@@ -290,7 +290,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 6：P2 大厅底分档位卡徽标水印
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 **Files**
 

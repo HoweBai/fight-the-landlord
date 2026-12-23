@@ -98,7 +98,7 @@ import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
-import { familyIconSrc, modeIconSrc } from "../../game/ui-icons";
+import { familyIconSrc, levelEmblemSrc, modeIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -1283,6 +1283,12 @@ onUnmounted(() => stopBgm());
                 @click="enterLevel(lv.baseScore, store.activeVariant)"
               >
                 <view class="lobby__level-tone" aria-hidden="true" />
+                <image
+                  class="lobby__level-emblem"
+                  :src="levelEmblemSrc(index)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
                 <text class="lobby__level-name">{{ lv.name }}</text>
                 <text class="lobby__level-base">底分 {{ lv.baseScore }}</text>
                 <!-- ② 金币门槛提示：`baseScore × entryMultiplier`（两个乘数都来自服务端——
@@ -1944,6 +1950,7 @@ onUnmounted(() => stopBgm());
   display: flex;
   position: relative;
   overflow: hidden;
+  isolation: isolate;
   flex: 0 0 auto;
   flex-direction: column;
   align-items: flex-start;
@@ -1968,6 +1975,17 @@ onUnmounted(() => stopBgm());
   left: 0;
   height: 6px;
   pointer-events: none;
+}
+/** 档位徽标水印（P2）：isolation + 负 z-index ⇒ 画在卡片背景之上、文字之下，不盖文案。 */
+.lobby__level-emblem {
+  position: absolute;
+  right: $ftl-space-5;
+  bottom: $ftl-space-4;
+  width: 40px;
+  height: 40px;
+  opacity: 0.22;
+  pointer-events: none;
+  z-index: -1;
 }
 .lobby__level--tone-1 .lobby__level-tone {
   background: $ftl-color-level-tone-1;
