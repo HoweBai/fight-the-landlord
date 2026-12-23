@@ -163,7 +163,7 @@ export function levelEmblemSrc(index: number): string; // tone = ((trunc(index) 
 
 ## Task 3：P1 大厅玩法分类页签图标
 
-- 状态：[ ]
+- 状态：[x] 已完成
 
 **Files**
 

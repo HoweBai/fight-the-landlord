@@ -98,7 +98,7 @@ import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
 /** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
 import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
-import { modeIconSrc } from "../../game/ui-icons";
+import { familyIconSrc, modeIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -320,6 +320,7 @@ const visibleFamilies = computed(() =>
   GAME_FAMILIES.map((f) => ({
     id: f.id,
     name: f.name,
+    icon: f.icon,
     count: visibleModes.value.filter((m) => m.family === f.id).length,
   })).filter((f) => f.count > 0),
 );
@@ -1139,6 +1140,12 @@ onUnmounted(() => stopBgm());
               @keydown.enter.prevent="selectFamily(family.id)"
               @keydown.space.prevent="selectFamily(family.id)"
             >
+              <image
+                v-if="familyIconSrc(family)"
+                class="lobby__family-icon"
+                :src="familyIconSrc(family)"
+                mode="aspectFit"
+              />
               <text class="lobby__family-name">{{ family.name }}</text>
               <text class="lobby__family-count">{{ family.count }}</text>
             </button>
@@ -1834,6 +1841,11 @@ onUnmounted(() => stopBgm());
   background: rgba($ftl-color-gold, 0.2);
   color: $ftl-color-gold-light;
   font-weight: 700;
+}
+.lobby__family-icon {
+  flex: 0 0 auto;
+  width: $ftl-space-9;
+  height: $ftl-space-9;
 }
 .lobby__family-name {
   white-space: nowrap;

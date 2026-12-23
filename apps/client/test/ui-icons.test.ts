@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAHJONG_FAN_INFO } from '@fight-the-landlord/protocol';
 import { SRC_ROOT } from './helpers/source-scan';
-import { GAME_MODES } from '../src/gameModes';
+import { GAME_FAMILIES, GAME_MODES } from '../src/gameModes';
 import {
   FAN_ICON_ALIASES,
   FAN_ICON_FILES,
@@ -182,6 +182,15 @@ describe('Task 2：GAME_MODES 图标与清单一致', () => {
     for (const m of GAME_MODES) {
       expect(m.icon, `${m.name} 的 icon 必须在主包清单内`).toMatch(/^mode-[a-z0-9-]+\.png$/);
       expect(manifest.main, `${m.icon} 必须在 main 清单内`).toContain(m.icon);
+    }
+  });
+});
+
+describe('Task 3：GAME_FAMILIES 图标与清单一致', () => {
+  it('分类页签 icon 顺序固定为 扑克/麻将 且都在主包清单内', () => {
+    expect(GAME_FAMILIES.map((f) => f.icon)).toEqual(['family-poker.png', 'family-mahjong.png']);
+    for (const icon of GAME_FAMILIES.map((f) => f.icon)) {
+      expect(manifest.main, `${icon} 必须在 main 清单内`).toContain(icon);
     }
   });
 });

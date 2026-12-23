@@ -23,9 +23,13 @@ export type GameModeFamily = 'poker' | 'mahjong';
 
 /** 大厅分类页签（固定顺序：扑克 → 麻将）。 */
 export const GAME_FAMILIES = [
-  { id: 'poker', name: '扑克' },
-  { id: 'mahjong', name: '麻将' },
-] as const satisfies readonly { readonly id: GameModeFamily; readonly name: string }[];
+  { id: 'poker', name: '扑克', icon: 'family-poker.png' },
+  { id: 'mahjong', name: '麻将', icon: 'family-mahjong.png' },
+] as const satisfies readonly {
+  readonly id: GameModeFamily;
+  readonly name: string;
+  readonly icon: string;
+}[];
 
 export interface GameMode {
   readonly id: string;

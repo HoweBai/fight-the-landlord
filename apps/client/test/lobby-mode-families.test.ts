@@ -198,6 +198,7 @@ describe('大厅玩法分类数据', () => {
       { id: 'poker', name: '扑克' },
       { id: 'mahjong', name: '麻将' },
     ]);
+    expect(GAME_FAMILIES.map((f) => f.icon)).toEqual(['family-poker.png', 'family-mahjong.png']);
     const byKey = Object.fromEntries(GAME_MODES.map((m) => [modeKeyOf(m), m]));
     expect(byKey['doudizhu']).toMatchObject({ family: 'poker', shortName: '斗地主', iconChar: '斗' });
     expect(byKey['paodekuai']).toMatchObject({ family: 'poker', shortName: '跑得快', iconChar: '跑' });
@@ -226,6 +227,10 @@ describe('分类页签 + 变体网格', () => {
 
     const tabs = wrapper.findAll('.lobby__family-tab');
     expect(tabs.map((t) => flat(t.find('.lobby__family-name').text()))).toEqual(['扑克', '麻将']);
+    expect(
+      tabs.map((t) => t.find('.lobby__family-icon').attributes('src')),
+      '分类页签图标按 扑克/麻将 顺序渲染',
+    ).toEqual(['/static/ui/family-poker.png', '/static/ui/family-mahjong.png']);
     expect(tabs.map((t) => flat(t.find('.lobby__family-count').text()))).toEqual(['2', '6']);
     expect(tabs[0]!.attributes('aria-selected')).toBe('true');
     expect(tabs[1]!.attributes('aria-selected')).toBe('false');
