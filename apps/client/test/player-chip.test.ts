@@ -20,6 +20,9 @@ describe('PlayerChip：头像 + 昵称 + 货币占位（D12）', () => {
     expect(w.find('.chip__avatar').exists(), '头像位必须在（R693：不白屏）').toBe(true);
     expect(w.find('.chip__name').text()).toBe('阿豆');
     expect(w.find('.chip__coin').exists(), '货币位必须在').toBe(true);
+    expect(w.find('.chip__coin-icon').attributes('src'), '货币图标为金币（coin.png）').toBe(
+      '/static/ui/coin.png',
+    );
   });
 
   it('② 缺省余额恒为占位符 —— 不编数字（未知 = 免费场 / 读失败 / 还没取到）', () => {

@@ -429,9 +429,9 @@ $ftl-art-count-tile: url(ftl-asset-url('/static/ui/count-tile.png'));
 /// 「警报」，常态冷蓝不抢戏。消费点另叠红色 drop-shadow 光晕，**不再**用 hue-rotate
 /// （预警有了自己的素材，滤镜时代结束）。
 $ftl-art-count-tile-warn: url(ftl-asset-url('/static/ui/count-tile-warn.png'));
-/// 货币图标（参考图：金色圆币）—— 片③ 阶段 B 接通（`dou.png` 早在库里，51×51 正方形 ⇒
-/// 容器 28×28 的 `100% 100%` 不会变形）。
-$ftl-art-coin: url('/static/ui/dou.png');
+/// 货币图标（参考图：金色圆币）—— 2026-12-24 换成真正的圆金币 `coin.png`（64×64 正方形 ⇒
+/// 容器 28×28 的 `100% 100%` 不会变形；旧金色豆形 `dou.png` 退役删除）。
+$ftl-art-coin: url('/static/ui/coin.png');
 /// 头像环（参考图：头像外的白色圆环）—— A′ 档接通：
 /// `avatar-ring.png` **256×256**（珍珠白圆环 + 左上金色高光，中心透明）。
 ///

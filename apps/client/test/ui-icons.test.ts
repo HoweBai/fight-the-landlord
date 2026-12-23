@@ -2,8 +2,8 @@
  * UI 图标素材机械闸（2026-12-23，P0–P2）。
  *
  * 判据：
- *  ① 29 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配 2× 设计尺寸、体积 > 512B；
- *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 15 张；
+ *  ① 30 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配 2× 设计尺寸、体积 > 512B；
+ *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 16 张（含 `coin.png`）；
  *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 14 张；
  *  ③ `ui-icons.json` 清单 ↔ `ui-icons.ts` 映射表并集一致；`LEVEL_EMBLEM_FILES` 全部在清单内；
  *  ④ 番型映射：真实服务端 payload 形态（`平胡+1` / `清一色×4` / `根（每组）+2` / `杠上开花×2` /
@@ -38,7 +38,7 @@ import {
 const MAIN_DIR = join(SRC_ROOT, 'static', 'ui');
 const TABLE_ICONS_DIR = join(SRC_ROOT, 'pages', 'table', 'static', 'ui', 'icons');
 const SETTLE_PREFIX = '/pages/table/static/ui/icons/';
-const MAIN_ICON_RE = /^(?:mode|family|level-emblem)-[a-z0-9-]+\.png$/;
+const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin)\.png$/;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 interface IconManifest {
@@ -141,14 +141,14 @@ function iconProblems(fileName: string, buf: Buffer): string[] {
 
 function expectedSize(file: string): number {
   if (file.startsWith('mode-') || file.startsWith('level-emblem-')) return 80;
-  if (file.startsWith('family-')) return 64;
+  if (file.startsWith('family-') || file === 'coin.png') return 64;
   if (file.startsWith('more-') || file.startsWith('settle-')) return 56;
   throw new Error(`未知图标文件名：${file}`);
 }
 
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
-    expect(manifest.main.length, '主包图标数').toBe(15);
+    expect(manifest.main.length, '主包图标数（15 图标 + coin.png）').toBe(16);
     expect(manifest.tableIcons.length, '牌桌图标数').toBe(14);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
@@ -172,12 +172,12 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('29 张 PNG：魔数 / 8-bit RGBA / 精确尺寸 / 体积 / 字节互异', () => {
+  it('30 张 PNG：魔数 / 8-bit RGBA / 精确尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(29);
+    expect(all).toHaveLength(30);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);

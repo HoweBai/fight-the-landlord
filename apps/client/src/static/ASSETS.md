@@ -33,7 +33,7 @@
 | ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bg.png`           | `resources/UI/bg.png`                 | **默认底纹（片① 起）**                                                                                                                                                                                                                                                    |
 | `bg_table.png`     | 用户提供（2026-10-12，来源/授权待补） | **牌桌专用底纹（2026-10-12 起）**：替换旧 `Common_BG4_2x.png`（片③ 用图，同日退役删除）；当前文件 329 KiB。缓存策略已统一（2026-10-12）：dev 对 static 资源给 `no-cache`、生产 URL 自动带 `?v=<版本>`（见 `src/asset.ts` / `uni.scss` 的 `ftl-asset-url`），不再手工 bump |
-| `dou.png`          | 同名                                  | 货币图标（片② 起；**B6 已接槽 `$ftl-art-coin`**）                                                                                                                                                                                                                         |
+| `dou.png`          | 同名                                  | 货币图标（片② 起；**B6 已接槽 `$ftl-art-coin`**）—— ⚠️ **2026-12-24 被项目原创 `coin.png`（圆金币）替换并退役删除**（源图仍在 `resources/`；原图为金色豆形，非圆币）                                                                                                          |
 | `jishianniudi.png` | 同名                                  | 倒计时钟（片③）—— ⚠️ **从未接槽，2026-10-12 已删除**（见下）                                                                                                                                                                                                              |
 | `jujsidai.png`     | 同名                                  | 结算面板标题带（片③；**B5 已接槽**，2026-09-29 起走 9-slice）                                                                                                                                                                                                             |
 | `setting.png`      | 同名                                  | 设置按钮（片② 起）—— ⚠️ **零引用，2026-10-12 已删除**（见下）                                                                                                                                                                                                             |
@@ -108,7 +108,7 @@
 | `pages/table/static/ui/`    | **table 分包** | 牌桌底纹 `bg_table.png`、`mahjong-table/Z_bg_bottom.png`、`icons/`（14 张：更多菜单 3 + 麻将结算 11；见 §3.1）                                                                                                                          | 16     | **356 KiB**（2026-12-23 图标后）              | ≤ 400 KiB |
 | `pages/table/static/audio/` | **table 分包** | 63 条牌桌音效 + 牌桌/胜负 BGM（含 50 条牌型播报；见 §5）                                                                                                                                                                                   | 63     | **~829 KiB**                                  | ≤ 1024 KiB |
 | `pages/table/static/mahjong/` | **table 分包** | 四方向（`my/top/left/right`）麻将牌面：万/筒/条 1–9 + 风（东南西北）+ 箭（中发白）+ 牌背；`left/` 另有 6 个历史 `*z.png` | 146    | **1043 KiB**（逻辑字节；2026-12-18 补齐字牌） | ≤ 1250 KiB |
-| `static/ui/`                | **主包**       | 大厅/通用 UI 共 32 张：`bg.png`、`logo.png`、`back_arrow.png`（2026-12-23 补登记，原有漏登）、`btn{1,2}.png`、`panel-{blue,orange}.png`、`dou.png`、`close_btn.png`、`default.png`、`jujsidai.png`、`countdown.png`、`count-tile{,-warn}.png`、`{avatar-ring,bid-badge,landlord-badge}.png` + 2026-12-23 图标 15 张（`mode-*.png`×8、`family-{poker,mahjong}.png`、`level-emblem-{1..5}.png`；见 §3.1） | 32     | **757 KiB**（2026-12-23 图标后）              | ≤ 768 KiB |
+| `static/ui/`                | **主包**       | 大厅/通用 UI 共 32 张：`bg.png`、`logo.png`、`back_arrow.png`（2026-12-23 补登记，原有漏登）、`btn{1,2}.png`、`panel-{blue,orange}.png`、`coin.png`（2026-12-24 替换旧 `dou.png`）、`close_btn.png`、`default.png`、`jujsidai.png`、`countdown.png`、`count-tile{,-warn}.png`、`{avatar-ring,bid-badge,landlord-badge}.png` + 图标 16 张（`mode-*.png`×8、`family-{poker,mahjong}.png`、`coin.png`、`level-emblem-{1..5}.png`；见 §3.1） | 32     | **754.5 KiB**（2026-12-24 coin.png 替换 dou.png 后） | ≤ 768 KiB |
 | `static/audio/`             | **主包**       | **仅** `MusicEx_Welcome.mp3`（大厅 BGM）                                                                                                                                                                                                   | 1      | **~260 KiB**                                  | ≤ 320 KiB |
 
 > 主包组直接关系微信 **2 MB 主包配额**，预算从紧；分包组随牌桌分包按需下载，沿用历史宽限。
@@ -125,6 +125,7 @@
 |---|---|---|---|---|---|
 | P0 玩法徽章 | `static/ui/` | `mode-{ddz,xzdd,xlch,xzdd-hz,xlch-hz,tdh,sx,pdk}.png`（8） | 80×80 / 40px | 大厅玩法卡图标（`GAME_MODES[].icon`） | 26.2 KiB |
 | P1 分类页签 | `static/ui/` | `family-{poker,mahjong}.png`（2） | 64×64 / 32px | 大厅分类页签图标（`GAME_FAMILIES[].icon`） | 2.6 KiB |
+| 货币图标 | `static/ui/` | `coin.png`（1；2026-12-24 替换旧 `dou.png` 金豆） | 64×64 / 32px（牌桌 28px） | 大厅/开始游戏页余额 chip + 牌桌座位金币位（`$ftl-art-coin`） | 2.7 KiB |
 | P2 档位徽标 | `static/ui/` | `level-emblem-{1..5}.png`（5） | 80×80 / 40px 水印 | 大厅底分档位卡右下装饰水印 | 5.7 KiB |
 | P1 更多菜单 | `pages/table/static/ui/icons/` | `more-{bag,rules,settings}.png`（3） | 56×56 / 28px | 牌桌「更多」弹层入口图标 | 3.5 KiB |
 | P2 麻将结算 | `pages/table/static/ui/icons/` | `settle-{qingyise,qidui,gen,gangshangkaihua,haidilaoyue,shisanyao,duiduihu,pinghu,qiangganghu,zimo,dianpao}.png`（11） | 56×56 / 番型 28px、胡型 14px | 麻将结算番型 / 自摸·点炮·抢杠胡 小标 | 23.6 KiB |
@@ -135,7 +136,7 @@
 - **换图**：保持同名覆盖即可（dev 无缓存；生产走 `assetUrl`/`tableAsset` 的 `?v=` 版本 query）。
 - **机械闸**：`apps/client/test/ui-icons.test.ts`（文件精确集合 / RGBA / 尺寸 / 映射表 / 番型归一化与
   别名漂移）；`scripts/verify-asset-paths.mjs` 的图标清单腿（读 `src/game/ui-icons.json`，校验产物
-  中 29 张图标存在）。
+  中 30 张图标存在）。
 - **映射**：`apps/client/src/game/ui-icons.ts`（`modeIconSrc` / `familyIconSrc` / `moreMenuIconSrc` /
   `fanIconSrc` / `huTypeIconSrc` / `levelEmblemSrc`）。
 

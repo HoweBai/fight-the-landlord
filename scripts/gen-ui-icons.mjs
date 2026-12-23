@@ -3,9 +3,9 @@
  *
  * 用法（仓库根目录执行）：`node scripts/gen-ui-icons.mjs`
  *
- * 产物（共 29 张，均为 2× 设计像素 RGBA 透明底 PNG，不画任何文字）：
+ * 产物（共 30 张，均为 2× 设计像素 RGBA 透明底 PNG，不画任何文字）：
  *  - 主包 `apps/client/src/static/ui/`：mode-*.png ×8（80×80）、family-*.png ×2（64×64）、
- *    level-emblem-{1..5}.png ×5（80×80）
+ *    coin.png ×1（64×64；2026-12-24 货币图标）、level-emblem-{1..5}.png ×5（80×80）
  *  - 牌桌分包 `apps/client/src/pages/table/static/ui/icons/`：more-*.png ×3（56×56）、
  *    settle-*.png ×11（56×56）
  *
@@ -400,11 +400,35 @@ LEVEL_TONES.forEach((color, i) => {
   );
 });
 
+/** 货币图标（2026-12-24 替换旧金豆 dou.png）：圆金币 + 内圈 + 星纹 + 高光，2× 设计尺寸 64×64（显示 32px）。 */
+const COIN_DEFS = `
+<radialGradient id="coinGold" cx="0.34" cy="0.28" r="0.85">
+  <stop offset="0" stop-color="#fff8d0"/><stop offset="0.42" stop-color="#ffd766"/>
+  <stop offset="0.82" stop-color="#e6a52a"/><stop offset="1" stop-color="#b87814"/>
+</radialGradient>
+<linearGradient id="coinInner" x1="0" y1="0" x2="0.6" y2="1">
+  <stop offset="0" stop-color="#ffe28a"/><stop offset="1" stop-color="#d9941f"/>
+</linearGradient>`;
+const COIN_ICONS = {
+  'coin.png': svg(
+    64,
+    `<circle cx="32" cy="34" r="27" fill="#0b2545" fill-opacity="0.28"/>
+     <circle cx="32" cy="31" r="27" fill="url(#coinGold)"/>
+     <circle cx="32" cy="31" r="24.2" fill="none" stroke="#a86a12" stroke-width="2.2" stroke-opacity="0.85"/>
+     <circle cx="32" cy="31" r="21.6" fill="url(#coinInner)" stroke="#fff3b0" stroke-opacity="0.75" stroke-width="1.6"/>
+     <path d="M32 20 L35.6 27.4 L43 31 L35.6 34.6 L32 42 L28.4 34.6 L21 31 L28.4 27.4 Z" fill="#fff4bc" stroke="#b87814" stroke-width="1.2" stroke-linejoin="round"/>
+     <path d="M32 24 L33.8 29.2 L39 31 L33.8 32.8 L32 38 L30.2 32.8 L25 31 L30.2 29.2 Z" fill="#ffd766" fill-opacity="0.9"/>
+     <path d="M12.5 22.5 A 22 22 0 0 1 33 9.8" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="3.2" stroke-linecap="round"/>
+     <path d="${star4(51.5, 12.5, 4.2)}" fill="#fffbe8" fill-opacity="0.9"/>`,
+    COIN_DEFS,
+  ),
+};
+
 const GROUPS = [
-  { dir: MAIN_OUT, icons: { ...MODE_ICONS, ...FAMILY_ICONS, ...LEVEL_ICONS } },
+  { dir: MAIN_OUT, icons: { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...LEVEL_ICONS } },
   { dir: TABLE_OUT, icons: { ...MORE_ICONS, ...SETTLE_ICONS } },
 ];
-const ALL = { ...MODE_ICONS, ...FAMILY_ICONS, ...MORE_ICONS, ...SETTLE_ICONS, ...LEVEL_ICONS };
+const ALL = { ...MODE_ICONS, ...FAMILY_ICONS, ...COIN_ICONS, ...MORE_ICONS, ...SETTLE_ICONS, ...LEVEL_ICONS };
 
 const QUANT_RGB = 8;
 const QUANT_A = 16;
@@ -451,7 +475,7 @@ console.log('TOTAL', Object.keys(ALL).length, 'files,', total, 'bytes', (total /
 async function sheet(scale, outName) {
   const rows = [
     Object.keys(MODE_ICONS),
-    Object.keys(FAMILY_ICONS),
+    [...Object.keys(FAMILY_ICONS), ...Object.keys(COIN_ICONS)],
     Object.keys(MORE_ICONS),
     [...Object.keys(LEVEL_ICONS), ...Object.keys(SETTLE_ICONS).slice(0, 5)],
     Object.keys(SETTLE_ICONS).slice(5),

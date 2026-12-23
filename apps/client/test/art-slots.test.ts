@@ -54,7 +54,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
    * 都会当场红。这比原形态**更强**：原形态只要求「全是 none」，新形态要求
    * 「每一个都等于**我们说好的那个值**」。
    *
-   * ⚠️ `coin` 的**终态是 `url(...)`**（`dou.png` 早已入库）—— B5 先登记为 `none`（一次只改一处），
+   * ⚠️ `coin` 的**终态是 `url(...)`**（2026-12-24 起为圆金币 `coin.png`，替换旧 `dou.png`）—— B5 先登记为 `none`（一次只改一处），
    * **Task B6 已接通**：值与 `uni.scss` 同步翻成 `url(...)`；把它**改回 `none`** 是「最像正确答案的
    * 那个错」（“还没轮到我接图”）⇒ 本表当场红（B6 变异 M1 自证）。
    *
@@ -71,7 +71,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     // 2026-10-12：常态换冷蓝（融入冷蓝牌桌），暖橙旧图下移到 warn 槽只在报单/报双出现
     'ftl-art-count-tile': "url(ftl-asset-url('/static/ui/count-tile.png'))", // 冷蓝牌（2026-10-12 第三次重换）⇒ 容器 36×49
     'ftl-art-count-tile-warn': "url(ftl-asset-url('/static/ui/count-tile-warn.png'))", // 96×132 @2x 预警牌（2026-10-12 重换），仅 --warn
-    'ftl-art-coin': "url('/static/ui/dou.png')", // Task B6 接通（51×51，正方形 ⇒ 容器 28×28 无变形）
+    'ftl-art-coin': "url('/static/ui/coin.png')", // 2026-12-24 换真金币图标（64×64，正方形 ⇒ 容器 28×28 无变形；dou.png 退役）
     'ftl-art-avatar-ring': "url('/static/ui/avatar-ring.png')", // 256×256 正方形圆环
     'ftl-art-bid-badge': "url('/static/ui/bid-badge.png')", // 200×110 白瓷横牌 + 橙金内框
     'ftl-art-countdown': "url('/static/ui/countdown.png')", // 200×200 闹钟（旧 jishianniudi 不接裁决已被新素材满足）

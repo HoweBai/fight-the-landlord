@@ -46,7 +46,7 @@ withDefaults(
     <image v-if="part !== 'coin'" class="chip__avatar" src="/static/ui/default.png" mode="aspectFit" />
     <text v-if="part !== 'coin'" class="chip__name">{{ name }}</text>
     <view v-if="part !== 'identity'" class="chip__coin">
-      <image class="chip__coin-icon" src="/static/ui/dou.png" mode="aspectFit" />
+      <image class="chip__coin-icon" src="/static/ui/coin.png" mode="aspectFit" />
       <!-- ② 金币场：数字就是服务端下发的真值；缺省/`null` ⇒ 「—」（不编数字）。 -->
       <text class="chip__currency">{{ balance ?? '—' }}</text>
     </view>
