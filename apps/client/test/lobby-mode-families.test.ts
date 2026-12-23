@@ -449,6 +449,9 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     const none = mountLobby();
     await flushPromises();
     expect(flat(none.find('.lobby__modes-empty').text())).toBe('暂无开放的玩法，请稍后再试');
+    expect(none.find('.lobby__modes-empty .lobby__modes-empty-art').attributes('src')).toBe(
+      '/static/ui/empty-state.png',
+    );
     expect(none.findAll('.lobby__family-tab')).toHaveLength(0);
     expect(none.findAll('.lobby__mode')).toHaveLength(0);
     expect(none.find('.lobby__levels').exists()).toBe(false);

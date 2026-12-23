@@ -102,6 +102,25 @@ describe('⓪ 提示浮层化（G3）', () => {
 // ---------------------------------------------------------------------------
 
 describe('① A1 布局 + 入口卡 + 开关隐藏（2026-10-23 拆分）', () => {
+  it('入口卡图标 + 记录空态插画（项4）', async () => {
+    const { wrapper } = mountWallet();
+    await flushPromises();
+    expect(
+      wrapper.find('.wallet-recharge-entry .wallet__entry-icon').attributes('src'),
+      '充值入口图标',
+    ).toBe('/static/ui/wallet-recharge.png');
+    expect(
+      wrapper.find('.wallet-withdraw-entry .wallet__entry-icon').attributes('src'),
+      '提现入口图标',
+    ).toBe('/static/ui/wallet-withdraw.png');
+    expect(wrapper.find('.wallet-recharge-entry').text()).toContain('充值');
+    expect(wrapper.find('.wallet-withdraw-entry').text()).toContain('提现');
+    const empty = wrapper.find('.wallet__records .wallet__muted');
+    expect(empty.exists(), '默认空列表 ⇒ 空态').toBe(true);
+    expect(empty.text().trim(), '空态文本不变').toBe('暂无记录');
+    expect(empty.find('.wallet__empty-art').attributes('src')).toBe('/static/ui/empty-state.png');
+  });
+
   it('返回按钮带 back_arrow.png 图标且文本仍为「返回」（项3）', async () => {
     const { wrapper } = mountWallet();
     await flushPromises();

@@ -1224,9 +1224,15 @@ onUnmounted(() => stopBgm());
               </view>
             </view>
           </view>
-          <text v-if="visibleModes.length === 0" class="lobby__modes-empty"
-            >暂无开放的玩法，请稍后再试</text
-          >
+          <view v-if="visibleModes.length === 0" class="lobby__modes-empty">
+            <image
+              class="lobby__modes-empty-art"
+              src="/static/ui/empty-state.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>暂无开放的玩法，请稍后再试</text>
+          </view>
         </view>
 
         <!--
@@ -1937,8 +1943,16 @@ onUnmounted(() => stopBgm());
   min-width: 0;
 }
 .lobby__modes-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-4;
   color: $ftl-color-text-secondary;
   font-size: $ftl-font-sm;
+}
+.lobby__modes-empty-art {
+  width: 96px;
+  height: 96px;
 }
 /** 底分档位：**横滚**（规格 §3）。 */
 .lobby__level-list {

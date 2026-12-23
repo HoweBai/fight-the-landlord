@@ -394,6 +394,9 @@ describe('③ 历史页：列表与摘要（F2 · 规格 §2.3 的展示面）',
     await flushPromises();
 
     expect(flat(wrapper.find('.history__empty').text())).toBe('还没有对局记录');
+    expect(wrapper.find('.history__empty .history__empty-art').attributes('src')).toBe(
+      '/static/ui/empty-state.png',
+    );
     expect(wrapper.findAll('.history__card')).toHaveLength(0);
     expect(wrapper.find('[data-notice-id="history"]').exists(), '空页不是失败：不得有错误提示项').toBe(
       false,

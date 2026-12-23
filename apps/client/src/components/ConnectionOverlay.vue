@@ -80,6 +80,12 @@ const message = computed(() => copy.value?.message ?? "");
     <!-- 终态：遮罩 + 卡片，阻断牌桌，等用户做决定。 -->
     <view v-else class="connection-overlay__scrim">
       <view class="connection-overlay__panel">
+        <image
+          class="connection-overlay__icon"
+          src="/static/ui/icon-offline.png"
+          mode="aspectFit"
+          aria-hidden="true"
+        />
         <text class="connection-overlay__title">{{ title }}</text>
         <text class="connection-overlay__message">{{ message }}</text>
         <view class="connection-overlay__actions">
@@ -167,6 +173,10 @@ const message = computed(() => copy.value?.message ?? "");
   padding: $ftl-space-6;
   background: rgb(0 0 0 / 55%);
   pointer-events: auto;
+}
+.connection-overlay__icon {
+  width: 48px;
+  height: 48px;
 }
 .connection-overlay__panel {
   box-sizing: border-box;

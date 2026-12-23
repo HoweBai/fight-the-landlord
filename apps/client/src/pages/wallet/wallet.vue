@@ -642,7 +642,15 @@ function onBack() {
               class="wallet__entry wallet__entry--recharge wallet-recharge-entry"
               @click="openRecharge"
             >
-              <text class="wallet__entry-title">充值</text>
+              <view class="wallet__entry-head">
+                <image
+                  class="wallet__entry-icon"
+                  src="/static/ui/wallet-recharge.png"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
+                <text class="wallet__entry-title">充值</text>
+              </view>
               <text class="wallet__entry-note">补充金币</text>
             </button>
             <button
@@ -651,7 +659,15 @@ function onBack() {
               class="wallet__entry wallet-withdraw-entry"
               @click="openWithdraw"
             >
-              <text class="wallet__entry-title">提现</text>
+              <view class="wallet__entry-head">
+                <image
+                  class="wallet__entry-icon"
+                  src="/static/ui/wallet-withdraw.png"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
+                <text class="wallet__entry-title">提现</text>
+              </view>
               <text class="wallet__entry-note">提取金币</text>
             </button>
           </view>
@@ -753,7 +769,15 @@ function onBack() {
             </template>
           </scroll-view>
           <text v-else-if="lists[activeTab].loading" class="wallet__muted">加载中…</text>
-          <text v-else-if="!lists[activeTab].error" class="wallet__muted">暂无记录</text>
+          <view v-else-if="!lists[activeTab].error" class="wallet__muted wallet__empty">
+            <image
+              class="wallet__empty-art"
+              src="/static/ui/empty-state.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>暂无记录</text>
+          </view>
         </view>
       </view>
     </view>
@@ -915,6 +939,26 @@ function onBack() {
 .wallet__entry--recharge {
   border-color: $ftl-color-gold-deep;
   color: $ftl-color-gold-light;
+}
+.wallet__entry-head {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-3;
+}
+.wallet__entry-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+}
+.wallet__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.wallet__empty-art {
+  width: 96px;
+  height: 96px;
 }
 .wallet__entry-title {
   color: inherit;

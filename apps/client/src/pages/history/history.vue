@@ -905,7 +905,15 @@ onMounted(() => {
           这里保证关掉浮层后仍能区分「失败了」与「还没有对局记录」（三段互斥不变）。
         -->
         <text v-else-if="error" class="history__muted">历史战绩加载失败</text>
-        <text v-else class="history__empty">还没有对局记录</text>
+        <view v-else class="history__empty">
+          <image
+            class="history__empty-art"
+            src="/static/ui/empty-state.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <text>还没有对局记录</text>
+        </view>
       </view>
     </view>
 
@@ -1132,6 +1140,14 @@ onMounted(() => {
   color: rgba($ftl-color-on-primary, 0.9);
   font-size: $ftl-font-sm;
   line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.history__empty-art {
+  width: 96px;
+  height: 96px;
 }
 /** 列表：`scroll-view` 是**自己的**滚动容器（舞台整页不滚动，见文件头）。 */
 .history__list {
