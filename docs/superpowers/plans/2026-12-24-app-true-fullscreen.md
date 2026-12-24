@@ -62,3 +62,16 @@
 - 验证：`apps/client` 定向 4 文件 70 passed；source-boundary/ui-tokens/animations 73 passed；
   `vue-tsc` exit 0；全量 `test` 仅基线 `app-endpoint.test.ts` + 并发负载下 `mahjong-tile-assets.test.ts`
   超时（单独重跑 3 passed）。
+
+## 落地记录（2026-12-24）
+
+- 提交：`8e53c51`（spec/plan）、`91ce0fa`（实现 + 测试 + pack-apk 闸）。
+- 打包：`HX_CLI=D:/softwares/HBuilderX/cli.exe bash scripts/deploy/pack-apk.sh ssh.yobeeo.com` → exit 0；
+  `deploy/download/ubigame.apk`，20,503,652 bytes，sha256 `139105555485d3b92ca4dc1d00252617508116c3deb33a14055bd3c45dbbccf0`，
+  版本 `0.1.17/117`；产物含 `getInsetsController` / `setDecorFitsSystemWindows` / `setSystemUiVisibility`。
+- 测试服：`bash scripts/deploy/preview.sh download` 上传成功；钉 IP 回读 `/download/ubigame.apk` HTTP 200、
+  sha256 与本地逐字节一致。
+- H5：`corepack pnpm -C apps/client build:h5` → Build complete（在本机验证 H5 构建未受 import 影响；
+  未部署 H5）。
+- 已知：GitHub Release `apk-latest` 未更新（环境无 `gh`）；测试服为预览通道，正式 `deploy-dev.sh`
+  重建镜像会覆盖回旧资产。真机待验：顶部无空白条、底部导航栏隐藏、边缘滑动可临时呼出、广告/后台返回仍全屏。
