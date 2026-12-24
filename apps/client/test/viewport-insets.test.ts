@@ -31,9 +31,14 @@ import { readViewport } from '../src/composables/useLandscapeCanvas';
 import LandscapeStage from '../src/components/LandscapeStage.vue';
 
 /** 造一个 `plus` 全局替身（模拟 App 平台的 HTML5+ 环境）。 */
-function installPlus(getSafeAreaInsets: () => unknown): void {
+function installPlus(
+  getSafeAreaInsets: () => unknown,
+  isFullscreen?: () => boolean,
+): void {
   (globalThis as { plus?: unknown }).plus = {
-    navigator: { getSafeAreaInsets },
+    navigator: isFullscreen
+      ? { getSafeAreaInsets, isFullscreen }
+      : { getSafeAreaInsets },
   };
 }
 
@@ -143,6 +148,76 @@ describe('readViewport：安全区来源合并（Android 硬零化的左/右/下
       h: 0,
       insets: { top: 0, right: 0, bottom: 0, left: 0 },
     });
+  });
+
+  it('全屏态（Android + isFullscreen() === true）⇒ top/bottom 置 0，横屏刘海 left/right 保持', () => {
+    stub.getSystemInfoSync = () => ({
+      uniPlatform: 'app',
+      osName: 'android',
+      windowWidth: 858,
+      windowHeight: 390,
+      safeArea: { left: 0, top: 28, right: 825, bottom: 390 },
+    });
+    installPlus(
+      () => ({ top: 28, right: 33, bottom: 24, left: 44 }),
+      () => true,
+    );
+    expect(readViewport()).toEqual({
+      w: 858,
+      h: 390,
+      insets: { top: 0, right: 33, bottom: 0, left: 44 },
+    });
+  });
+
+  it('iOS 即使 isFullscreen() === true 也不清零（保留底部 home indicator 安全区）', () => {
+    stub.getSystemInfoSync = () => ({
+      uniPlatform: 'app',
+      osName: 'ios',
+      windowWidth: 858,
+      windowHeight: 390,
+      safeArea: { left: 44, top: 28, right: 858, bottom: 366 },
+    });
+    installPlus(
+      () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
+      () => true,
+    );
+    expect(readViewport()).toEqual({
+      w: 858,
+      h: 390,
+      insets: { top: 28, right: 0, bottom: 24, left: 44 },
+    });
+  });
+
+  it('非全屏 / isFullscreen 缺失 / 抛错 ⇒ 合并结果逐字不变（不误伤旧读数）', () => {
+    stub.getSystemInfoSync = () => ({
+      uniPlatform: 'app',
+      osName: 'android',
+      windowWidth: 858,
+      windowHeight: 390,
+      safeArea: { left: 0, top: 28, right: 858, bottom: 390 },
+    });
+    const expected = {
+      w: 858,
+      h: 390,
+      insets: { top: 28, right: 0, bottom: 24, left: 44 },
+    };
+    // 显式 false
+    installPlus(
+      () => ({ top: 28, right: 0, bottom: 24, left: 44 }),
+      () => false,
+    );
+    expect(readViewport()).toEqual(expected);
+    // 缺失 isFullscreen（旧替身/旧宿主形态）
+    installPlus(() => ({ top: 28, right: 0, bottom: 24, left: 44 }));
+    expect(readViewport()).toEqual(expected);
+    // 抛错 ⇒ 按非全屏处理
+    installPlus(
+      () => ({ top: 28, right: 0, bottom: 24, left: 44 }),
+      () => {
+        throw new Error('plus not ready');
+      },
+    );
+    expect(readViewport()).toEqual(expected);
   });
 });
 

@@ -359,13 +359,21 @@ describe('⑤ 八页接入与全局配置（源码级）', () => {
     const m = JSON.parse(
       stripComments(sources.find((f) => f.path === 'src/manifest.json')!.content),
     ) as {
-      'app-plus'?: { screenOrientation?: string[]; fullscreen?: boolean };
+      'app-plus'?: {
+        screenOrientation?: string[];
+        fullscreen?: boolean;
+        distribute?: { android?: { immersed?: string } };
+      };
     };
     expect(m['app-plus']?.screenOrientation, 'App 锁横屏').toEqual([
       'landscape-primary',
       'landscape-secondary',
     ]);
     expect(m['app-plus']?.fullscreen, 'App 全屏').toBe(true);
+    expect(
+      m['app-plus']?.distribute?.android?.immersed,
+      'Android 15+ edge-to-edge（真全屏窗口铺到系统栏后）',
+    ).toBe('edgeToEdge');
   });
 
   /**

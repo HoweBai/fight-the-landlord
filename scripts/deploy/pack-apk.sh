@@ -78,6 +78,15 @@ if [ "${HITS:-0}" -lt 1 ]; then
   exit 1
 fi
 printf '✅ [pack-apk] 运行时全屏已在包内\n'
+APP_SVC="$(unzip -p "deploy/download/$APK_NAME" "assets/apps/__UNI__CE6765E/www/app-service.js")"
+for SYMBOL in getInsetsController setDecorFitsSystemWindows setSystemUiVisibility; do
+  HITS_SYM="$(printf '%s' "$APP_SVC" | grep -c "$SYMBOL" || true)"
+  if [ "${HITS_SYM:-0}" -lt 1 ]; then
+    printf '❌ [pack-apk] 产物 app-service.js 未包含 %s —— Android 原生真全屏代码没进包，拒绝继续\n' "$SYMBOL" >&2
+    exit 1
+  fi
+done
+printf '✅ [pack-apk] Android 原生全屏代码已在包内（edgeToEdge 需真机验收）\n'
 unzip -p "deploy/download/$APK_NAME" "assets/apps/__UNI__CE6765E/www/manifest.json" | grep -o '"fullscreen"[^,}]*' || true
 VER="$(unzip -p "deploy/download/$APK_NAME" "assets/apps/__UNI__CE6765E/www/manifest.json" 2>/dev/null \
   | grep -oE '"version":\{[^}]*\}' | head -1 || true)"

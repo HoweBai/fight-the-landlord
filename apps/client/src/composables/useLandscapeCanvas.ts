@@ -31,6 +31,7 @@
  */
 
 import type { ComputedRef, InjectionKey } from 'vue';
+import { isAndroidFullscreen } from './appFullscreen';
 
 /**
  * 设计坐标的**最小**尺寸（16:9）。视口恰为 16:9 时画布正好等于这个尺寸；
@@ -268,6 +269,7 @@ export function readViewport(): Viewport {
     const info = uni.getSystemInfoSync() as {
       windowWidth?: number;
       windowHeight?: number;
+      osName?: string;
       safeArea?: { left?: number; top?: number; right?: number; bottom?: number } | null;
     };
     const w = Number(info.windowWidth) || 0;
@@ -282,13 +284,17 @@ export function readViewport(): Viewport {
           bottom: Math.max(0, h - (Number(sa.bottom) || h)),
         }
       : { ...ZERO_INSETS };
+    // 仅 Android 全屏态（setFullscreen(true)）：系统栏已隐藏但 uni 可能残留旧
+    // statusBarHeight ⇒ top/bottom 置 0；左/右（横屏刘海/挖孔）仍保留。
+    // iOS / 无 plus / 读数缺失或抛错 ⇒ false（行为不变）。
+    const fullscreen = isAndroidFullscreen({ osName: info.osName });
     return {
       w,
       h,
       insets: {
-        top: Math.max(base.top, plusInsets.top),
+        top: fullscreen ? 0 : Math.max(base.top, plusInsets.top),
         right: Math.max(base.right, plusInsets.right),
-        bottom: Math.max(base.bottom, plusInsets.bottom),
+        bottom: fullscreen ? 0 : Math.max(base.bottom, plusInsets.bottom),
         left: Math.max(base.left, plusInsets.left),
       },
     };
