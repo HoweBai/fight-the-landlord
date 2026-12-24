@@ -103,7 +103,7 @@ export const CUES = {
   MjDeal: `${TABLE_AUDIO}/Mj_deal.mp3`,
   MjShuffle: `${TABLE_AUDIO}/Mj_shuffle.mp3`,
   MjSort: `${TABLE_AUDIO}/Mj_sort.mp3`,
-  /** ── 麻将数牌/吃牌语音（2026-12-24，幼麟素材）：万=21–29、筒=1–9、条=11–19 ── */
+  /** ── 麻将数牌/吃牌语音（2026-12-24，幼麟素材）：筒=21–29、条=1–9、万=11–19 ── */
   MjVoiceWan1: `${TABLE_AUDIO}/Mj_voice_wan_1.mp3`,
   MjVoiceWan2: `${TABLE_AUDIO}/Mj_voice_wan_2.mp3`,
   MjVoiceWan3: `${TABLE_AUDIO}/Mj_voice_wan_3.mp3`,

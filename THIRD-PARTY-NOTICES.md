@@ -54,8 +54,8 @@ recorded license. Their terms are unknown; they are not covered by the root
 - `apps/client/src/pages/table/static/audio/Mj_*.mp3`（碰/杠/胡/刮风/下雨/
   发牌/洗牌/理牌/倒计时/两首 BGM）同出该仓库的音频目录。
 - `apps/client/src/pages/table/static/audio/Mj_voice_*.mp3`（万/筒/条 1–9 与「吃」
-  共 28 条）从该仓库 `client/assets/resources/sounds/nv/` 的 `1–9`、`11–19`、`21–29`
-  与 `chi.mp3` 复制并重命名。
+  共 28 条）从该仓库 `client/assets/resources/sounds/nv/` 复制并重命名：万←`11–19`、
+  筒←`21–29`、条←`1–9`，以及 `chi.mp3`。
 
 上述素材**未取得独立书面授权**，权属与再分发条款仍待核实，不适用根 `LICENSE`。
 

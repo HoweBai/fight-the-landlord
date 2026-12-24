@@ -50,7 +50,7 @@
 | D6 | 山西麻将后台用结构化 `SX_RULES_FORM` + `buildSxRulesEditor` 替换 `buildSxRulesJsonEditor`：固定 `preset='shanxi'`，覆盖 `sx` 全部 18 字段与 `fanTable`（9 项）、`claimWindowMs`；保留未知字段并可显式移除；本地校验范围与 `baopaiMode='notReadyPaysAll' ⇒ tingMode='required'`，服务端 `parseMahjongRules` 仍权威 | 与 TDH 表单同款交互；`fanTable` 在全局后台可编辑（建房白名单仍不下放）；`rulesVersion` 原样保留 |
 | D7 | `robot.availability('mahjong')` 与 `paodekuai` 一样恒可给（麻将机器人实例由 robot-service 提供，决策由 game-service 自动决策，不需 DouZero）；`join` 对任意 `waiting` 房统一执行 `gameEnabled(roomGameType)` 与 `supportsRoomPlayerCount(roomGameType, room.maxPlayers)`，`ddz2` 仍额外要求客户端带 `playerCount=2`；`playing` 在途局不拦 | 修复关闸后旧房仍可进；不打断在途局；保持旧客户端入 2 人房 12012 |
 | D8 | 记录 outbox 指标补 `mahjong` 桶（size/oldest），坏条目仍按 doudizhu 计数 | 与 `GameType` 全集对齐 |
-| D9 | 麻将语音使用 28 个新素材（27 张数牌 + 吃），扁平命名 `Mj_voice_{wan,tong,tiao}_{1..9}.mp3` / `Mj_voice_chi.mp3`；出牌按 `discards[seat]` 增长 diff 播报（有语音用语音；无语音且本人出牌回落 `MjSort`；本人出牌始终保留轻震）；`chi` 副露播 `MjVoiceChi`；碰/杠/胡/刮风/下雨沿用现有 `Mj_*` | 数牌映射沿用幼麟 `getAudioURLByMJID`：万 21–29、筒 1–9、条 11–19；字牌/红中无语音素材，不硬造；`sfxOn` 关闭时全部静默；`chi` 只在 tdh/sx 出现，`useTableSound` 显式分派；bootstrap/结算锁不补播 |
+| D9 | 麻将语音使用 28 个新素材（27 张数牌 + 吃），扁平命名 `Mj_voice_{wan,tong,tiao}_{1..9}.mp3` / `Mj_voice_chi.mp3`；出牌按 `discards[seat]` 增长 diff 播报（有语音用语音；无语音且本人出牌回落 `MjSort`；本人出牌始终保留轻震）；`chi` 副露播 `MjVoiceChi`；碰/杠/胡/刮风/下雨沿用现有 `Mj_*` | 数牌映射沿用幼麟 `getAudioURLByMJID`：筒 21–29、条 1–9、万 11–19（幼麟牌序为筒/条/万）；字牌/红中无语音素材，不硬造；`sfxOn` 关闭时全部静默；`chi` 只在 tdh/sx 出现，`useTableSound` 显式分派；bootstrap/结算锁不补播 |
 | D10 | 跑得快 2/4 人金币场已有 `slice-33-pdk-risk-gold` 真栈切片（含 2/4 人 gold 真局、截断、记录），本轮只登记确认，不重复造切片 | 以现有测试与基线为准 |
 
 ## 4. 实现设计
