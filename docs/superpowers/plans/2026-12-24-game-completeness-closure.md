@@ -245,3 +245,39 @@
 - **高**：H1 查叫红测改为混合状态对拍 + 源码契约闸；H2 补 `doc-sync.test.ts` 与 admin probe 断言更新；H3 join 契约更新测试矩阵；H4 语音 diff 改序列 key。
 - **低**：L1 旧会话回退近似已注明；L2 用 `isHued`；L3 语音增量按实测约 112 KiB 记录（预算仍 ≤2048）；L4 SX defaults 用完整 4 键对象，静态断言/探针计数同步。
 - 结论：无未处置阻断，可开工。
+
+---
+
+## 实施完成记录（2026-12-24）
+
+- 规格/计划：`2fb442b`
+- S1 麻将规则对齐：`cb4df2c`
+- S2 二人斗地主平台边界：`f745661`（胜率/风控）、`f2a1fbb`（资金异常）、`56e6211`（C2 对账/后台玩家）
+- S3 山西结构化表单：`b8470ed`
+- S4 横向修复：`f736684`；入房测试适配 `7132d86`
+- S5 麻将语音：`045730f`；文档措辞 `fa28739`
+- 代码审查处置：`c75d16d`
+
+### 验证读数
+
+- `packages/protocol`：511 passed；lint 通过
+- `packages/shared`：835 passed；lint 通过
+- `packages/user-service`：受影响用例全绿；全量本地 471 passed，`auth.controller`/`auth.service` 两个文件因本机缺少 `bcrypt` 原生二进制无法加载（环境问题，未改相关代码）
+- `packages/currency-service`：616 passed；lint 通过
+- `packages/room-service`：1238 passed（复审修正后定向 + 全量）；lint 通过
+- `packages/robot-service`：155 passed；lint 通过
+- `apps/client`：2421 passed + 2 skipped；`audio`/`asset-budget`/`mahjong-voice` 定向通过；`vue-tsc` 通过；`app-endpoint.test.ts` 因既有 `scripts/build-app.mjs` 导入在 vitest 报 SyntaxError（未改该文件）
+- admin：`verify-admin-static` 964 checks；mahjong/HZ/TDH/SX 四个规则表单 probe 全绿；`admin-players-probe` 全绿
+- 跑得快 2/4 人金币场：既有 `tools/conformance/src/slices/slice-33-pdk-risk-gold.ts` 已覆盖真局/截断/记录（`baselines.json` floor 60），本轮未新增切片
+
+## 代码审查记录（独立 reviewer）
+
+- **Important 1（已修）**：WS `room.join` 缺好友房门禁 → `message.router.ts` 补 waiting+practice+`friendRoomEnabled` 12006，补 WS 测试。
+- **Important 2（已修）**：地胡一炮多响缺 `applyMahjongAction` 集成回归 → `claims.test.ts` 补两名闲家均 `地胡+6` 用例。
+- **Important 3（已修）**：高抽水 refs 跨来源冲突/重复累计 → `fund-scan.ts` 跨 3/2 人同 `room:version` 跳过、同用户同 ref 去重，补测试。
+- **Minor 4（已修）**：DDZ2 同设备 SQL 补 `NOT EXISTS` 机器人局。
+- **Minor 5（已修）**：对账 DDZ2 内部键前缀统一为 `ddz2:`。
+- **Minor 6（已修）**：补语音 `sfxOn=false` 静默测试；同签名极端场景留作低风险边界。
+- **Minor 7（已修）**：SX gate 补 `defaults.sx` 键集全等与逐字段默认值存在断言。
+- **Minor 8（已修）**：`admin-players` 的 DDZ2 查询补 `NOT EXISTS` 机器人整局排除。
+- 结论：无 Critical；Important 全部修复并验证。
