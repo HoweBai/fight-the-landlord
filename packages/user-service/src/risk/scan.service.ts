@@ -61,7 +61,9 @@ export const RISK_SCAN_LOCK_TTL_SECONDS = 600;
  * （banned 用户跳过统计是 ⚙️10 分支层的判定，这里是第二道）。
  */
 export const RISK_WIN_RATE_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
+  " UNION ALL " +
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 
 /**
  * 跑得快胜率统计（2026-10-25 **SQL1b**，spec §5.4 逐字）：独立两表 +
@@ -429,9 +431,11 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       }
     }
     for (const row of winRows ?? []) {
-      ensure(String(row.user_id)).byGame.doudizhu = {
-        games: Number(row.games),
-        wins: Number(row.wins),
+      const stat = ensure(String(row.user_id));
+      const prev = stat.byGame.doudizhu ?? { games: 0, wins: 0 };
+      stat.byGame.doudizhu = {
+        games: prev.games + Number(row.games),
+        wins: prev.wins + Number(row.wins),
       };
     }
     for (const row of mjWinRows ?? []) {

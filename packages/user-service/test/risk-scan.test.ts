@@ -70,7 +70,9 @@ const SPEC_RISK_UPSERT_LOCK_SQL =
   'SELECT id,status,score,handled_by,handled_at,game_type,reasons FROM risk_reviews WHERE user_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE';
 /** 规格 §2.5-2 SQL1（胜率）逐字。 */
 const SPEC_RISK_WIN_RATE_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
+  " UNION ALL " +
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 /** 2026-10-25 跑得快胜率 SQL 逐字（spec §5.4）；2026-10-26 加 player_count + 机器人整局剔除。 */
 const SPEC_RISK_WIN_RATE_PDK_SQL =
   "SELECT p.user_id, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, r.player_count";
@@ -521,15 +523,16 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     expect(RISK_USER_STATUS_SQL).toBe(SPEC_RISK_USER_STATUS_SQL);
   });
 
-  it('麻将胜率 = 净胜口径（D17）：score_change > 0 且排除 burn 花猪座；ddz/pdk SQL 不变', () => {
+  it('麻将胜率 = 净胜口径（D17）：score_change > 0 且排除 burn 花猪座；ddz 合并二人场 / pdk 不变', () => {
     // 净胜分子：规则事件账净额为正（不含 rake/截断），且 burn48 花猪不计胜；
     // xlch 多胡但净负者（won=1、score_change<=0）不再计胜。
     expect(RISK_WIN_RATE_MAHJONG_SQL).toContain(
       "SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins",
     );
     expect(RISK_WIN_RATE_MAHJONG_SQL).not.toContain('SUM(p.won)');
-    // xzdd 判定不动：斗地主/跑得快 SQL 文本保持原样（判胜列不含净胜/花猪语义）。
+    // xzdd 判定不动：斗地主（3 人 + 2 人）与跑得快 SQL 文本按规格钉住（判胜列不含净胜/花猪语义）。
     expect(RISK_WIN_RATE_SQL).toBe(SPEC_RISK_WIN_RATE_SQL);
+    expect(RISK_WIN_RATE_SQL).toContain('game_record_players_ddz2p');
     expect(RISK_WIN_RATE_PDK_SQL).toBe(SPEC_RISK_WIN_RATE_PDK_SQL);
     expect(RISK_WIN_RATE_SQL).not.toContain('JSON_CONTAINS');
     expect(RISK_WIN_RATE_PDK_SQL).not.toContain('JSON_CONTAINS');
@@ -1602,6 +1605,25 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
           {
             check: 'winRate',
             detail: { gameType: 'doudizhu', games: 101, wins: 85, winRate: 85 / 101 },
+          },
+        ],
+      });
+    });
+
+    it('二人斗地主并入 doudizhu 桶：3 人+2 人行累加而非覆盖', async () => {
+      db.winRows = [
+        { user_id: 'u-ddz2', games: 60, wins: 50 },
+        { user_id: 'u-ddz2', games: 50, wins: 42 },
+      ];
+
+      await mkSvc(makeScanConfig({ minGames: 100, winRateThreshold: 0.8 })).runScanOnce(T0);
+
+      expect(callsByUser()['u-ddz2']).toEqual({
+        score: 25,
+        reasons: [
+          {
+            check: 'winRate',
+            detail: { gameType: 'doudizhu', games: 110, wins: 92, winRate: 92 / 110 },
           },
         ],
       });

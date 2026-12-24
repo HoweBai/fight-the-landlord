@@ -34,6 +34,10 @@ export const ACTIONS_SELECT_BASE =
 export const RISK_STATS_SQL =
   "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players p JOIN game_records r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold')";
 
+/** 详情页 stats 的二人斗地主半边（并入 doudizhu 桶；DDZ2 表无 winner_seat，用 p.won）。 */
+export const RISK_STATS_DDZ2_SQL =
+  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+
 /**
  * 详情页 stats 的跑得快半边（2026-10-25；单用户形态）。
  * 口径同扫描 SQL1b：`random|gold`、`is_robot=0`、`seat = winner_seat` 判胜；
@@ -391,6 +395,10 @@ export class AdminRiskService {
       games?: unknown;
       wins?: unknown;
     }>;
+    const ddz2StatsRows = (await this.dataSource.query(RISK_STATS_DDZ2_SQL, [userId])) as Array<{
+      games?: unknown;
+      wins?: unknown;
+    }>;
     const pdkStatsRows = (await this.dataSource.query(RISK_STATS_PDK_SQL, [userId])) as Array<{
       player_count?: unknown;
       games?: unknown;
@@ -402,8 +410,10 @@ export class AdminRiskService {
     }>;
     const mjGames = toCount(mjStatsRows[0]?.games);
     const mjWins = toCount(mjStatsRows[0]?.wins);
-    const ddzGames = toCount(statsRows[0]?.games);
-    const ddzWins = toCount(statsRows[0]?.wins);
+    const ddz3Games = toCount(statsRows[0]?.games);
+    const ddz3Wins = toCount(statsRows[0]?.wins);
+    const ddzGames = ddz3Games + toCount(ddz2StatsRows[0]?.games);
+    const ddzWins = ddz3Wins + toCount(ddz2StatsRows[0]?.wins);
     const byPlayerCount: Record<
       '2' | '3' | '4',
       { games: number; wins: number; winRate: number }
