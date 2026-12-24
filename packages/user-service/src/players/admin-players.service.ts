@@ -95,6 +95,7 @@ const PLAYERS_FROM_SQL = `
     FROM game_record_players_ddz2p p
     JOIN game_records_ddz2p r ON r.id = p.record_id
     WHERE p.user_id IS NOT NULL AND p.is_robot = 0 AND r.mode IN ('random','gold')
+      AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)
     GROUP BY p.user_id
   ) dg ON dg.user_id = u.id`;
 
@@ -235,6 +236,7 @@ export class AdminPlayersService {
                 p.money_delta, p.ended_at
          FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
          WHERE p.user_id = ? AND p.is_robot = 0
+           AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)
          ORDER BY p.ended_at DESC, p.record_id DESC LIMIT ?`,
         [userId, limit],
       ) as Promise<Array<Record<string, unknown>>>,
@@ -390,6 +392,7 @@ export class AdminPlayersService {
         `SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins, MAX(p.ended_at) AS last_game_ms
          FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
          WHERE p.user_id IN (${ph}) AND p.is_robot = 0 AND r.mode IN ('random','gold')
+           AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)
          GROUP BY p.user_id`,
         ids,
       ) as Promise<Array<Record<string, unknown>>>,

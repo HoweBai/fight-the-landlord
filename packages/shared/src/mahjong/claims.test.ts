@@ -297,4 +297,19 @@ describe('规则对齐：过水锁 / 天胡地胡', () => {
     });
     expect(checkHu(hadGang, 1, t(1, 4), false).score?.baseName).not.toBe('diHu');
   });
+
+  it('一炮多响地胡：两名闲家经 applyMahjongAction 均记为地胡（不因首赢家 markHu 翻转）', () => {
+    const rules = withFans({ diHu: 6 });
+    const s = makeGame([discarder(t(1, 4)), wait4, wait4, junk], 0, rules);
+    const window = applyMahjongAction(s, 0, { type: 'discard', tile: t(1, 4) }, () => 0);
+    expect(window.state).toBe('claim');
+    expect([...(window.pendingClaims?.candidates ?? [])].sort()).toEqual([1, 2]);
+    const after1 = applyMahjongAction(window, 1, { type: 'claim', claim: 'hu' }, () => 0);
+    const after2 = applyMahjongAction(after1, 2, { type: 'claim', claim: 'hu' }, () => 0);
+    const hued = after2.players.filter((p) => p.huHistory.length > 0);
+    expect(hued).toHaveLength(2);
+    for (const p of hued) {
+      expect(p.huHistory[0]!.items, `seat ${p.seat}`).toContain('地胡+6');
+    }
+  });
 });

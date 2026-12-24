@@ -203,7 +203,7 @@ function toNullableNumber(value: unknown): number | null {
 
 function recordKeyOf(record: RecordAgg): string {
   return record.source === 'ddz2'
-    ? `doudizhu2:${record.roomCode}:${record.gameVersion}`
+    ? `ddz2:${record.roomCode}:${record.gameVersion}`
     : `${record.gameType}:${record.roomCode}:${record.gameVersion}`;
 }
 

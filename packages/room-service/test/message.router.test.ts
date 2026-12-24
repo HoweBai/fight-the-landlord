@@ -1062,6 +1062,15 @@ describe('routeClientMessage', () => {
     expect(pdkOff.code).toBe(ErrCode.GAME_UNAVAILABLE);
   });
 
+  it('room.join：practice waiting 房好友房关 ⇒ 12006（REST/WS 同矩阵）', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    rooms.findOne.mockResolvedValue({ ...roomInfo('ROOM4'), mode: 'practice' });
+    configCache.friendRoomEnabled.mockReturnValue(false);
+    const ack = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM4' }));
+    expect(ack.code).toBe(ErrCode.FRIEND_ROOM_FAILED);
+    expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('doudizhu');
+  });
+
   it('room.join returns the trimmed RoomPlayer list and records seat owners', async () => {
     const { deps, rooms, seatEvents, redis } = makeDeps();
     rooms.findOne.mockResolvedValue({

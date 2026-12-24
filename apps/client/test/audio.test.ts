@@ -1415,6 +1415,21 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
     expect(stub.calls.vibrateShort).toBe(shortAfterMine);
   });
 
+  it('音效关闭：新出牌语音不播放（不新建音频上下文）', async () => {
+    const { wrapper, socket } = mountTable(0);
+    await pushView(wrapper, socket, 'game.deal', mahjongView({ version: 1, state: 'exchange' }));
+    await pushView(wrapper, socket, 'game.state_update', mahjongView({ version: 2, state: 'play' }));
+    setSfxOn(false);
+    const before = audioContexts.length;
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      mahjongView({ version: 3, state: 'play', discards: [[tile(0, 1)], [], [], []] }),
+    );
+    expect(audioContexts.length).toBe(before);
+  });
+
   it('吃牌副露 ⇒ MjVoiceChi（不落入杠声分支）', async () => {
     const { wrapper, socket } = mountTable(0);
     await pushView(wrapper, socket, 'game.deal', mahjongView({ version: 1, state: 'exchange' }));

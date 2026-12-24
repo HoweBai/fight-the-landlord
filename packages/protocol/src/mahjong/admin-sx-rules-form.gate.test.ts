@@ -86,6 +86,15 @@ function sxPayload(over: Record<string, unknown> = {}) {
   return { preset: 'shanxi', sx: { ...over } };
 }
 
+function getPath(source: unknown, path: string): unknown {
+  let cur: unknown = source;
+  for (const seg of path.split('.')) {
+    if (typeof cur !== 'object' || cur === null || Array.isArray(cur)) return undefined;
+    cur = (cur as Record<string, unknown>)[seg];
+  }
+  return cur;
+}
+
 describe('SX_RULES_FORM ⇄ protocol', () => {
   it('描述表可被提取且 6 组标题覆盖各分区', () => {
     expect(FORM).toBeTruthy();
@@ -208,7 +217,14 @@ describe('SX_RULES_FORM ⇄ protocol', () => {
     expect([...FORM.legacyTop].sort()).toEqual(expected);
   });
 
-  it('按描述表 defaults 经真解析器往返等于默认口径', () => {
+  it('defaults.sx 键集与协议默认全等、每个字段默认值存在，且真解析往返等于默认口径', () => {
+    expect(Object.keys(FORM.defaults.sx).sort()).toEqual(Object.keys(DEFAULT_SX_RULES).sort());
+    for (const f of FIELDS) {
+      expect(getPath(FORM.defaults, f.path), `${f.path} 缺默认值`).not.toBeUndefined();
+    }
+    expect(FORM.defaults.preset).toBe('shanxi');
+    expect(FORM.defaults.rulesVersion).toBe(1);
+    expect(FORM.defaults.claimWindowMs).toBe(5000);
     expect(parseMahjongRules(FORM.defaults)).toEqual(
       JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES)),
     );

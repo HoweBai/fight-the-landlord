@@ -118,7 +118,7 @@ export const FUND_SAME_DEVICE_DDZ2_SQL =
   'JOIN user_devices e ON e.user_id = b.user_id AND e.device_id = d.device_id ' +
   "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
   "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
-  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = a.record_id AND x.is_robot = 1) AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
   'GROUP BY a.user_id, b.user_id, d.device_id ' +
   'HAVING COUNT(*) >= ? ' +
   'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
@@ -617,7 +617,23 @@ export class FundScanCollector {
     }
     const countsDdzAll =
       countsDdz === null || countsDdz2 === null ? null : [...countsDdz, ...countsDdz2];
-    const refsDdzAll = refsDdz === null || refsDdz2 === null ? null : [...refsDdz, ...refsDdz2];
+    // refs 合并：同一 room:version 同时出现在 3 人/2 人两表（room code 复用）时无法判定
+    // 抽水归属 ⇒ 整条 ref 跳过（不合并、不双计）；同表重复行按 user+ref 去重。
+    const refKeyOf = (r: WinRefRow): string =>
+      `${String(r.room_code)}:${String(r.game_version)}`;
+    const ddzRefKeys = new Set((refsDdz ?? []).map(refKeyOf));
+    const ddz2RefKeys = new Set((refsDdz2 ?? []).map(refKeyOf));
+    const collidingRefs = new Set([...ddzRefKeys].filter((k) => ddz2RefKeys.has(k)));
+    const refsDdzAll =
+      refsDdz === null || refsDdz2 === null
+        ? null
+        : [
+            ...new Map(
+              [...refsDdz, ...refsDdz2]
+                .filter((r) => !collidingRefs.has(refKeyOf(r)))
+                .map((r) => [`${String(r.user_id)}|${refKeyOf(r)}`, r]),
+            ).values(),
+          ];
     const rakeByGame: Array<{
       gameType: GameType;
       counts: CountRow[] | null;

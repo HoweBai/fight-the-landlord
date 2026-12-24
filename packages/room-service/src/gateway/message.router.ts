@@ -822,6 +822,17 @@ async function handleJoin(
   ) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
+  // 好友房（practice）与 REST join 同口径：waiting 房按房间所属玩法/变体复检好友房开关。
+  if (
+    room.status === 'waiting' &&
+    room.mode === 'practice' &&
+    !deps.configCache.friendRoomEnabled(
+      roomGameType,
+      ...(roomGameType === 'mahjong' ? [room.variant ?? DEFAULT_MAHJONG_VARIANT] : []),
+    )
+  ) {
+    return fail(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
+  }
 
   /**
    * 多玩法（Task 2.2 / D16）：WS `room.join` 与 REST join 语义一致 —— 旧客户端

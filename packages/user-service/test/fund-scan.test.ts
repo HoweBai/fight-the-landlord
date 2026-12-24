@@ -112,7 +112,7 @@ describe('C3 SQL 全文（spec §5.3）', () => {
         'JOIN user_devices e ON e.user_id = b.user_id AND e.device_id = d.device_id ' +
         "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
         "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
-        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
+        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = a.record_id AND x.is_robot = 1) AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
         'GROUP BY a.user_id, b.user_id, d.device_id ' +
         'HAVING COUNT(*) >= ? ' +
         'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
@@ -566,6 +566,25 @@ describe('C3 FundScanCollector（spec §5.4）', () => {
     const result = await collect(db);
     expect(result.degradedGames).toEqual(['doudizhu']);
     expect(result.failures).toEqual([{ scope: 'doudizhu', reason: 'sql' }]);
+  });
+
+  it('高抽水 refs 合并：跨来源同 ref 跳过；同用户重复 ref 只计一次', async () => {
+    const collide = new FakeFundDb();
+    collide.countsDdz = [{ user_id: 'u-A', games: 10 }];
+    collide.countsDdz2 = [{ user_id: 'u-A', games: 10 }];
+    collide.refsDdz = [{ user_id: 'u-A', room_code: 'R9', game_version: 1 }];
+    collide.refsDdz2 = [{ user_id: 'u-A', room_code: 'R9', game_version: 1 }];
+    collide.ops = [{ ref_id: 'R9:1', burned_rake: 9000 }];
+    expect(reasonsOf(await collect(collide), 'u-A', 'highRake')).toEqual([]);
+
+    const dup = new FakeFundDb();
+    dup.countsDdz = [{ user_id: 'u-A', games: 20 }];
+    dup.refsDdz = [
+      { user_id: 'u-A', room_code: 'R1', game_version: 1 },
+      { user_id: 'u-A', room_code: 'R1', game_version: 1 },
+    ];
+    dup.ops = [{ ref_id: 'R1:1', burned_rake: 3000 }];
+    expect(reasonsOf(await collect(dup), 'u-A', 'highRake')).toEqual([]);
   });
 
   it('截断：对子分组超 cap ⇒ truncated + 仅 paodekuai 降级（审查 M7b）', async () => {
