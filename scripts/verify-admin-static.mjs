@@ -1754,11 +1754,12 @@ ok(
   '推倒胡规则 CONFIG_NOTES 提示分组表单编辑',
 );
 
-/* 山西麻将规则 JSON 编辑器 + 结构化分派（2026-12-18）。 */
-ok(app.includes('function buildSxRulesJsonEditor(body, ctx, _key)'), '山西麻将规则 JSON 编辑器存在');
+/* 山西麻将规则结构化编辑器 + 分派（2026-12-24）。 */
+ok(app.includes('function buildSxRulesEditor(body, ctx, key)'), '山西麻将规则结构化编辑器存在');
+ok(!app.includes('function buildSxRulesJsonEditor'), '山西麻将规则 JSON 原值编辑器已移除');
 ok(
   tdhBuildStructCardBlock.includes("key === 'game.mahjong.sx.rules'") &&
-    tdhBuildStructCardBlock.includes('buildSxRulesJsonEditor(body, ctx, key)'),
+    tdhBuildStructCardBlock.includes('buildSxRulesEditor(body, ctx, key)'),
   'buildStructCard dispatch 识别山西麻将规则键',
 );
 ok(
@@ -1768,6 +1769,11 @@ ok(
 ok(
   /'game\.mahjong\.sx\.rules':\s*\{\s*label:\s*'山西麻将规则'\s*\}/.test(tdhStructMetaBlock),
   '山西麻将规则标题为结构化键标题',
+);
+const sxNotesEntry = app.match(/'game\.mahjong\.sx\.rules': \[[\s\S]*?\n  \],/);
+ok(
+  sxNotesEntry !== null && sxNotesEntry[0].includes('分组表单') && !sxNotesEntry[0].includes('JSON 原值'),
+  '山西麻将规则 CONFIG_NOTES 提示分组表单编辑（非 JSON 原值）',
 );
 
 /* 红中变体运营文案（2026-12-20 S7 收口）：默认暗上线，开启须按发布顺序；不得宣称完成前禁止开启或配置仅落库。 */

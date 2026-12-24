@@ -21,7 +21,8 @@
     "verify:admin-config-tabs": "node scripts/admin-config-tabs-probe.mjs",
     "verify:admin-mahjong-rules": "node scripts/admin-mahjong-rules-form-probe.mjs",
     "verify:admin-tdh-rules": "npm -C packages/protocol run build && node scripts/admin-tdh-rules-form-probe.mjs",
-    "verify:admin-hz-rules": "npm -C packages/protocol run build && node scripts/admin-hz-rules-form-probe.mjs"
+    "verify:admin-hz-rules": "npm -C packages/protocol run build && node scripts/admin-hz-rules-form-probe.mjs",
+    "verify:admin-sx-rules": "npm -C packages/protocol run build && node scripts/admin-sx-rules-form-probe.mjs"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.0.13",

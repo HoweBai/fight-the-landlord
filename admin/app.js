@@ -954,9 +954,9 @@ const CONFIG_NOTES = {
   ],
   'game.mahjong.sx.rules': [
     ['作用', '山西麻将规则快照（preset=shanxi，含报听/缺门/将牌/点炮/多响/抢杠/扣点/包牌/杠分/留墩/庄闲倍率/牌型表）。'],
-    ['取值', 'JSON 原值编辑（4 键 {preset, rulesVersion, claimWindowMs, sx}）；服务端 parseMahjongRules 严格校验，错 preset/未知键/越界/互斥冲突拒绝。'],
+    ['取值', '分组表单编辑（报听/缺门/将牌/计分/包牌、胡牌与流局开关、节奏与流局、杠分、倍率与点数、牌型表）；服务端 parseMahjongRules 严格校验，错 preset/未知键/越界/互斥冲突拒绝。'],
     ['生效', '保存后新开的山西麻将房间/匹配使用新默认；已在局的沿用开局快照。'],
-    ['注意', '建房自定义白名单不含 fanTable/claimWindowMs/preset；牌型表只读跟随本全局默认。'],
+    ['注意', '建房自定义白名单不含 fanTable/claimWindowMs/preset；全局牌型表可在本页编辑，建房不能覆盖。'],
   ],
   'game.levels.mahjong.sx': [
     ['作用', '山西麻将底分表（场次名/底分/台费比例）。'],
@@ -3125,6 +3125,219 @@ const TDH_RULES_FORM = {
   },
 };
 
+/* ── 山西麻将规则表单（2026-12-24）──────────────────────────────────
+ * 纯字面量：protocol 门禁 admin-sx-rules-form.gate.test.ts 从本文件提取它，
+ * 用真 parseMahjongRules 验证字段/范围/默认值/互斥。 */
+const SX_RULES_FORM = {
+  legacyTop: [
+    'scoringPolicy',
+    'fanBase',
+    'fanCap',
+    'fanTable',
+    'additiveFanTable',
+    'rootIncludesKong',
+    'selfDrawMode',
+    'minFanToHu',
+    'exchangeThreeEnabled',
+    'exchangeDirection',
+    'lastFourForcedHu',
+    'passHuMode',
+    'directGangMode',
+    'gangTransfer',
+    'refundOnDraw',
+    'huazhuMode',
+    'huazhuPayees',
+    'chajiaoEnabled',
+    'chajiaoAllSameState',
+    'optionalFans',
+    'exchangeWindowMs',
+    'lackWindowMs',
+  ],
+  defaults: {
+    preset: 'shanxi',
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    sx: {
+      tingMode: 'none',
+      lackMode: 'none',
+      jiangMode: 'any',
+      allowDiscardWin: true,
+      allowMultiWin: false,
+      allowRobKong: true,
+      scoringMode: 'fan',
+      baopaiMode: 'none',
+      refundGangOnDraw: false,
+      drawWallStacks: 7,
+      drawWallStacksPerGang: 1,
+      dealerMultiplier: 1,
+      gangScores: { melded: 1, added: 1, concealed: 2 },
+      multipliers: { selfDraw: 2, winAfterKong: 2, robbingKong: 2, haiDi: 2 },
+      pointMinSelfDraw: 3,
+      pointMinDiscardWin: 6,
+      pointSelfDrawMultiplier: 2,
+      fanTable: {
+        pingHu: 1,
+        pengPengHu: 2,
+        qiDui: 2,
+        qingYiSe: 4,
+        haoHuaQiDui: 4,
+        yiTiaoLong: 4,
+        qingLong: 8,
+        ziYiSe: 8,
+        shiSanYao: 8,
+      },
+    },
+  },
+  groups: [
+    {
+      id: 'modes',
+      title: '玩法模式',
+      note: '报听、缺门、将牌、计分方式与包牌模式。',
+      fields: [
+        {
+          path: 'sx.tingMode',
+          type: 'enum',
+          label: '报听模式',
+          options: [
+            ['none', '不强制报听'],
+            ['required', '必须报听才能胡'],
+          ],
+          note: 'required 时须先报听；报听后每回合只能打刚摸的牌，且不能再碰/杠。',
+        },
+        {
+          path: 'sx.lackMode',
+          type: 'enum',
+          label: '缺一门',
+          options: [
+            ['none', '不限制'],
+            ['requireOne', '胡牌须缺至少一门数牌'],
+          ],
+          note: 'requireOne 时胡牌（含抢杠）与听牌枚举都要求三门数牌至少缺一门；字牌不参与。',
+        },
+        {
+          path: 'sx.jiangMode',
+          type: 'enum',
+          label: '将牌规则',
+          options: [
+            ['any', '任意对子（乱将）'],
+            ['twoFiveEight', '数牌 2/5/8 作将'],
+          ],
+          note: 'twoFiveEight 时标准型将牌须为数牌 2/5/8 的对子，字牌不得作将；七对/十三幺不受限。',
+        },
+        {
+          path: 'sx.scoringMode',
+          type: 'enum',
+          label: '计分模式',
+          options: [
+            ['fan', '番型倍数制'],
+            ['point', '扣点制（按胡牌点数）'],
+          ],
+          note: 'fan 使用牌型倍数表与附加倍率；point 使用点数与点数倍率，不使用 fanTable/multipliers。',
+        },
+        {
+          path: 'sx.baopaiMode',
+          type: 'enum',
+          label: '包牌模式',
+          options: [
+            ['none', '不包牌'],
+            ['notReadyPaysAll', '点炮者未报听包三家；已报听三家互付'],
+          ],
+          note: 'notReadyPaysAll 仅点炮生效，且必须搭配「必须报听才能胡」。',
+        },
+      ],
+    },
+    {
+      id: 'switches',
+      title: '胡牌与流局开关',
+      fields: [
+        { path: 'sx.allowDiscardWin', type: 'bool', label: '允许点炮胡', note: '关闭后只能自摸/抢杠胡。' },
+        { path: 'sx.allowMultiWin', type: 'bool', label: '一炮多响', note: '关闭时只取点炮者之后最近座位的赢家（截胡）。' },
+        { path: 'sx.allowRobKong', type: 'bool', label: '允许抢杠胡', note: '仅抢补杠（弯杠）；暗杠/明杠不可抢。' },
+        { path: 'sx.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '流局时每条杠生成反向退回事件。' },
+      ],
+    },
+    {
+      id: 'pacing',
+      title: '节奏与流局',
+      fields: [
+        { path: 'claimWindowMs', type: 'int', min: 1000, max: 60000, unit: '毫秒', label: '响应窗口', note: '弃牌后的响应窗口时长。' },
+        { path: 'sx.drawWallStacks', type: 'int', min: 1, max: 13, unit: '墩', label: '基础留墩', note: '牌墙剩余墩数 ≤ 阈值时流局（每墩 2 张）。' },
+        { path: 'sx.drawWallStacksPerGang', type: 'int', min: 0, max: 4, unit: '墩', label: '每杠加留', note: '每发生 1 次杠，流局阈值额外增加本值墩。' },
+        { path: 'sx.dealerMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '庄闲倍率', note: '胡牌份额在赢家/付款人含庄家时乘此倍率；1=关闭；不作用于杠分。' },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠分倍数',
+      note: '倍底分，0=不计分但事件仍记录。',
+      fields: [
+        { path: 'sx.gangScores.melded', type: 'int', min: 0, max: 10, unit: '倍', label: '明杠（直杠）', note: '点杠者付 倍数×底分。' },
+        { path: 'sx.gangScores.added', type: 'int', min: 0, max: 10, unit: '倍', label: '补杠（弯杠）', note: '其余三家各付 倍数×底分。' },
+        { path: 'sx.gangScores.concealed', type: 'int', min: 0, max: 10, unit: '倍', label: '暗杠（下雨）', note: '其余三家各付 倍数×底分。' },
+      ],
+    },
+    {
+      id: 'scoring',
+      title: '点数与倍率',
+      note: 'fan 模式用附加倍率；point 模式用点位门槛与点数倍率（均按当前计分模式生效）。',
+      fields: [
+        { path: 'sx.multipliers.selfDraw', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸倍率', note: 'fan 模式自摸胡。' },
+        { path: 'sx.multipliers.winAfterKong', type: 'int', min: 1, max: 10, unit: '倍', label: '杠上开花倍率', note: 'fan 模式杠后补牌自摸。' },
+        { path: 'sx.multipliers.robbingKong', type: 'int', min: 1, max: 10, unit: '倍', label: '抢杠胡倍率', note: 'fan 模式抢杠自动计入。' },
+        { path: 'sx.multipliers.haiDi', type: 'int', min: 1, max: 10, unit: '倍', label: '海底倍率', note: 'fan 模式胡牌时牌墙剩余 ≤ 流局阈值。' },
+        { path: 'sx.pointMinSelfDraw', type: 'int', min: 1, max: 10, unit: '分', label: '自摸最低点数', note: 'point 模式自摸门槛；低于此点数不能胡。' },
+        { path: 'sx.pointMinDiscardWin', type: 'int', min: 1, max: 10, unit: '分', label: '点炮最低点数', note: 'point 模式点炮/抢杠门槛。' },
+        { path: 'sx.pointSelfDrawMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸点数倍率', note: 'point 模式自摸总点数 = 点数 × 本值。' },
+      ],
+    },
+    {
+      id: 'fanTable',
+      title: '牌型倍数表',
+      table: 'sx.fanTable',
+      note: '取满足条件的最大倍数（不叠加）；同值按固定优先级；0=0 倍（全部为 0 时回落 1）。',
+    },
+  ],
+  tables: {
+    'sx.fanTable': {
+      min: 0,
+      max: 64,
+      keys: [
+        'pingHu',
+        'pengPengHu',
+        'qiDui',
+        'qingYiSe',
+        'haoHuaQiDui',
+        'yiTiaoLong',
+        'qingLong',
+        'ziYiSe',
+        'shiSanYao',
+      ],
+    },
+  },
+  fanLabels: {
+    pingHu: '平胡',
+    pengPengHu: '碰碰胡',
+    qiDui: '七对',
+    qingYiSe: '清一色',
+    haoHuaQiDui: '豪华七对',
+    yiTiaoLong: '一条龙',
+    qingLong: '龙套龙',
+    ziYiSe: '字一色',
+    shiSanYao: '十三幺',
+  },
+  fanNotes: {
+    pingHu: { desc: '平胡：基础型或未命中其他牌型' },
+    pengPengHu: { desc: '碰碰胡：全刻子/杠，无顺子' },
+    qiDui: { desc: '七对：无副露，7 个对子；四张计两对' },
+    qingYiSe: { desc: '清一色：恰一门数牌，无字牌' },
+    haoHuaQiDui: { desc: '豪华七对：七对中至少一组四张同牌' },
+    yiTiaoLong: { desc: '一条龙：同门 123、456、789 三顺子' },
+    qingLong: { desc: '龙套龙：清一色 + 一条龙' },
+    ziYiSe: { desc: '字一色：全部为字牌' },
+    shiSanYao: { desc: '十三幺：十三种幺九/字牌各至少一张且恰一种成对' },
+  },
+};
+
 /** 当前全量快照（登录后 loadAll 填充）：key -> {value, version}。 */
 let currentConfig = {};
 /** 简单键未保存草稿（切域/重渲染不丢；保存成功或点还原后删除）。 */
@@ -4933,50 +5146,345 @@ function buildTdhRulesEditor(body, ctx, key) {
 }
 
 /**
- * 山西麻将规则 JSON 编辑器：原值编辑 4 键输入（preset/rulesVersion/claimWindowMs/sx）。
- * 非法 JSON/非对象由 read() 抛错 ⇒ saveRow 行内红字；服务端 parseMahjongRules 再做严格 schema 校验。
+ * 山西麻将规则结构化表单编辑器（2026-12-24）。
+ * 与推倒胡表单同款纪律：`SX_RULES_FORM` 描述表驱动；固定 preset='shanxi'；
+ * 保留 rulesVersion；未知字段默认透传（服务端严格解析拒绝）并提供移除按钮；
+ * 本地校验范围与互斥（baopaiMode=notReadyPaysAll 需 tingMode=required）。
  */
-function buildSxRulesJsonEditor(body, ctx, _key) {
-  const extract = (value) => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    const out = {};
-    if ('preset' in value) out.preset = value.preset;
-    else out.preset = 'shanxi';
-    if ('rulesVersion' in value) out.rulesVersion = value.rulesVersion;
-    if ('claimWindowMs' in value) out.claimWindowMs = value.claimWindowMs;
-    if ('sx' in value) out.sx = value.sx;
-    return out;
+function buildSxRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = SX_RULES_FORM.defaults;
+  const sxSnap = isPlainObj(snap.sx) ? snap.sx : {};
+  const legacyTop = new Set(SX_RULES_FORM.legacyTop);
+  const fanTableMeta = SX_RULES_FORM.tables['sx.fanTable'];
+  const knownTop = new Set(['preset', 'rulesVersion', 'claimWindowMs', 'sx']);
+  const sxTopKeys = new Set(['gangScores', 'multipliers', 'fanTable']);
+  const nestedKnown = {
+    gangScores: new Set(),
+    multipliers: new Set(),
+    fanTable: new Set(fanTableMeta.keys),
   };
-  const format = (value) => JSON.stringify(extract(value), null, 2);
-  const box = document.createElement('textarea');
-  box.className = 'json-box';
-  box.rows = 16;
-  box.spellcheck = false;
-  box.value = format(ctx.snap);
-  box.addEventListener('input', () => {
-    ctx.dirty();
-    ctx.state('', '');
-  });
-  body.append(box);
-  ctx.bind(
-    () => {
-      const raw = box.value.trim();
-      if (!raw) throw new Error('规则 JSON 不能为空');
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        throw new Error(`JSON 解析失败：${err.message}`);
+  for (const g of SX_RULES_FORM.groups) {
+    for (const f of g.fields ?? []) {
+      if (!f.path.startsWith('sx.')) continue;
+      const segs = f.path.slice(3).split('.');
+      if (segs.length === 1) sxTopKeys.add(segs[0]);
+      else if (Object.hasOwn(nestedKnown, segs[0])) nestedKnown[segs[0]].add(segs.slice(1).join('.'));
+    }
+  }
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const unknownTopMap = {};
+  for (const [k, v] of Object.entries(snap)) {
+    if (!knownTop.has(k) && !legacyTop.has(k)) unknownTopMap[k] = v;
+  }
+  const unknownSxMap = {};
+  for (const [k, v] of Object.entries(sxSnap)) {
+    if (!sxTopKeys.has(k)) unknownSxMap[k] = v;
+  }
+  const unknownNested = { gangScores: {}, multipliers: {}, fanTable: {} };
+  for (const tableName of ['gangScores', 'multipliers', 'fanTable']) {
+    const src = isPlainObj(sxSnap[tableName]) ? sxSnap[tableName] : {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!nestedKnown[tableName].has(k)) unknownNested[tableName][k] = v;
+    }
+  }
+  const unknownNames = [
+    ...Object.keys(unknownTopMap),
+    ...Object.keys(unknownSxMap).map((k) => `sx.${k}`),
+    ...Object.entries(unknownNested).flatMap(([t, m]) =>
+      Object.keys(m).map((k) => `sx.${t}.${k}`),
+    ),
+  ];
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fieldErrEls = new Map();
+  const fanRefs = new Map();
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-sx-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    fieldErrEls.set(field.path, errEl);
+    const clearErr = () => {
+      errEl.textContent = '';
+    };
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else if (field.type === 'enum') {
+      const input = document.createElement('select');
+      input.className = 'mj-select';
+      input.id = inputId;
+      for (const [value, text] of field.options) {
+        const opt = document.createElement('option');
+        opt.value = String(value);
+        opt.textContent = text;
+        input.append(opt);
       }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('规则必须是 JSON 对象');
+      const allowed = (field.options ?? []).map(([v]) => String(v));
+      input.value = allowed.includes(String(raw)) ? String(raw) : String(dv);
+      row.append(input);
+      fieldRefs.set(field.path, () => input.value);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= field.min && raw <= field.max) {
+        init = raw;
       }
-      return parsed;
-    },
-    () => {
-      box.value = format(ctx.snap);
-    },
-  );
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        clearErr();
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+
+  function buildFanGroup(group) {
+    const meta = SX_RULES_FORM.tables[group.table];
+    const src = isPlainObj(sxSnap.fanTable) ? sxSnap.fanTable : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    for (const fanKey of meta.keys) {
+      const fieldPath = `${group.table}.${fanKey}`;
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = fieldPath;
+      const labelText = SX_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = `mj-sx-${fieldPath.replace(/\./g, '-')}`;
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = src[fanKey];
+      const dv = getPath(DEFAULTS, fieldPath);
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        ctx.dirty();
+        ctx.state('', '');
+      });
+      row.append(input, errEl);
+      const note = SX_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        row.append(noteEl);
+      }
+      fanRefs.set(fanKey, { input, errEl, label: labelText, meta });
+      details.append(row);
+    }
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', '当前预设：山西麻将'),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按默认重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          '按默认重置全部山西麻将规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。',
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'shanxi', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el('p', 'mj-group-note', '保存只写入山西麻将规则字段（preset=shanxi）；要整口径重置请用左侧按钮。'),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        let value;
+        try {
+          value = readValue();
+        } catch (err) {
+          removeUnknown = false;
+          ctx.state(err.message, 'err');
+          return;
+        }
+        drop.disabled = true;
+        const res = await putConfigKey(key, value);
+        drop.disabled = false;
+        if (res.ok) await loadAll();
+        else removeUnknown = false;
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (snap.preset !== 'shanxi') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 shanxi；保存将写为 preset='shanxi'。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTopMap)) out[k] = v;
+    }
+    out.preset = 'shanxi';
+    out.rulesVersion = rulesVersion;
+    const sxOut = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownSxMap)) sxOut[k] = v;
+      sxOut.gangScores = { ...unknownNested.gangScores };
+      sxOut.multipliers = { ...unknownNested.multipliers };
+      sxOut.fanTable = { ...unknownNested.fanTable };
+    }
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(sxOut, path.slice(3), value);
+    }
+    if (!isPlainObj(sxOut.fanTable)) sxOut.fanTable = {};
+    for (const [fanKey, ref] of fanRefs) {
+      const text = ref.input.value.trim();
+      if (text === '') throw fieldErr(ref.errEl, `「${ref.label}」不能为空`);
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < ref.meta.min || n > ref.meta.max) {
+        throw fieldErr(ref.errEl, `「${ref.label}」须为 ${ref.meta.min}–${ref.meta.max} 的整数`);
+      }
+      sxOut.fanTable[fanKey] = n;
+    }
+    if (sxOut.baopaiMode === 'notReadyPaysAll' && sxOut.tingMode !== 'required') {
+      throw fieldErr(
+        fieldErrEls.get('sx.baopaiMode'),
+        '「包牌模式」选「点炮者未报听包三家」需要先将「报听模式」设为「必须报听才能胡」',
+      );
+    }
+    out.sx = sxOut;
+    return out;
+  }
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    fanRefs.clear();
+    const box = el('div', 'mj-groups');
+    for (const group of SX_RULES_FORM.groups) {
+      if (group.table) {
+        box.append(buildFanGroup(group));
+      } else {
+        const sec = el('section', 'mj-group');
+        sec.dataset.group = group.id;
+        sec.append(el('h4', 'mj-group-title', group.title));
+        if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+        for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+        box.append(sec);
+      }
+    }
+    body.append(buildPresetBar(), buildBanners(), box);
+  }
+
+  ctx.bind(readValue, paint);
+  paint();
 }
 
 /**
@@ -5633,7 +6141,7 @@ function buildStructCard(key) {
   } else if (key === 'game.mahjong.tdh.rules') {
     buildTdhRulesEditor(body, ctx, key);
   } else if (key === 'game.mahjong.sx.rules') {
-    buildSxRulesJsonEditor(body, ctx, key);
+    buildSxRulesEditor(body, ctx, key);
   } else if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
     buildHzRulesEditor(body, ctx, key);
   }
