@@ -563,6 +563,16 @@ describe('自重排链：10s 常量周期 + 关停闸（照 rooms.reaper 成例�
     expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'doudizhu' })).toBe(ddz);
   });
 
+  it('A1：麻将 outbox 条目单独计入 game_type=mahjong gauge', async () => {
+    const h = makeHarness();
+    const sweeper = makeSweeper(h);
+    await seedMoney(h, moneyEntry({ gameType: 'mahjong', createdAt: Date.now() }));
+    h.record.moneyDelta.mockResolvedValueOnce({ matched: [0] }); // 部分匹配 ⇒ 留箱
+    await sweeper.sweepOnce(Date.now());
+    expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'mahjong' })).toBe(1);
+    expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'doudizhu' })).toBe(0);
+  });
+
   it('A1：未知 gameType 的 outbox 条目归 ddz 并汇总 WARN', async () => {
     const h = makeHarness();
     const sweeper = makeSweeper(h);

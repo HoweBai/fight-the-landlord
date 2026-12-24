@@ -808,17 +808,19 @@ async function handleJoin(
   const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
 
   /**
-   * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4）：WS `room.join` 此前缺**麻将总闸**
-   * 检查 —— 总闸关时已有 `waiting` 麻将房仍可经 WS 入座/登记投递。与 REST join 同口径：
-   * 新入座 `12012`；**只拦 `waiting` 房**（进行中的 `playing` 房不拦 —— 关闸不打断在途局，
-   * 断线回来的玩家照常回桌）。非麻将零变化（条件限定 `mahjong`，不新读任何开关）。
+   * 玩法总闸 / 人数闸（2026-12-24）：WS `room.join` 与 REST join 同矩阵 —— 仅 `waiting` 房
+   * 复检，`playing` 在途局不拦；`maxPlayers` 非法（旧房）跳过人数闸。
    */
-  if (
-    roomGameType === 'mahjong' &&
-    room.status === 'waiting' &&
-    !deps.configCache.gameEnabled('mahjong')
-  ) {
+  if (room.status === 'waiting' && !deps.configCache.gameEnabled(roomGameType)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+  }
+  if (
+    room.status === 'waiting' &&
+    Number.isInteger(room.maxPlayers) &&
+    room.maxPlayers > 0 &&
+    !deps.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers)
+  ) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
 
   /**
@@ -884,14 +886,9 @@ async function handleJoin(
     );
   }
 
-  // 斗地主 2 人竞技版：WS 入座无条件校验人数闸与客户端能力（在 socket.join/登记/清票前）。
-  if (roomGameType === 'doudizhu' && room.maxPlayers === 2) {
-    if (room.status === 'waiting' && !deps.configCache.supportsRoomPlayerCount('doudizhu', 2)) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
-    }
-    if (playerCount !== 2) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
-    }
+  // 斗地主 2 人竞技版：WS 入座客户端能力校验（人数闸已在上面统一检查）。
+  if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：

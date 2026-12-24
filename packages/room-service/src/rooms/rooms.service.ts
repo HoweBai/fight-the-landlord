@@ -657,17 +657,19 @@ export class RoomsService {
     const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
     const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
     /**
-     * 麻将两变体（2026-12-05，B3 / spec §6.2 执法点 4/5）：**join 此前缺总闸检查** ——
-     * 总闸关时已有 `waiting` 麻将房仍可 REST/WS 入座。与 `create()`/匹配同口径 `12012`；
-     * 只拦 `waiting` 房（在途局按已快照规则打完 —— 关闸不打断）。非麻将零变化：
-     * 条件里带 `roomGameType === 'mahjong'`，不会为 ddz/pdk 新读任何开关。
+     * 玩法总闸 / 人数闸（2026-12-24）：`waiting` 房入座前统一复检，与 `create()`/匹配同口径
+     * `12012`；`playing` 在途局不拦（关闸不打断）。旧房 `maxPlayers` 非法时跳过人数闸。
      */
-    if (
-      roomGameType === 'mahjong' &&
-      room.status === 'waiting' &&
-      !this.configCache.gameEnabled('mahjong')
-    ) {
+    if (room.status === 'waiting' && !this.configCache.gameEnabled(roomGameType)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+    }
+    if (
+      room.status === 'waiting' &&
+      Number.isInteger(room.maxPlayers) &&
+      room.maxPlayers > 0 &&
+      !this.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers)
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
     // 平行化（2026-10-24）：好友房（practice）按**房间所属玩法**的开关执法；匹配房不经过
     // 好友房闸（它由 createGameRoom 直接占座，永远不会走本方法）。
@@ -741,14 +743,9 @@ export class RoomsService {
         mahjongVariantUnavailableMessage(roomVariant),
       );
     }
-    // 斗地主 2 人竞技版：占座前校验人数闸与客户端能力（旧客户端缺 playerCount ⇒ 12012 不占座）。
-    if (roomGameType === 'doudizhu' && room.maxPlayers === 2) {
-      if (!this.configCache.supportsRoomPlayerCount('doudizhu', 2)) {
-        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
-      }
-      if (playerCount !== 2) {
-        throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
-      }
+    // 斗地主 2 人竞技版：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座；人数闸已在上面统一检查）。
+    if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);

@@ -157,6 +157,42 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
     await expect(service.join('PLAY01', 'user-1')).rejects.toThrow('游戏已开始');
   });
 
+  it('join：斗地主总闸关 + waiting ⇒ 12012；playing 在途局不拦', async () => {
+    await service.create({ mode: 'random', roomCode: 'DDZOFF' });
+    await service.create({ mode: 'random', roomCode: 'DDZPLY' });
+    cache.doudizhuEnabled.mockReturnValue(false);
+    const err = await service.join('DDZOFF', 'u1').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+    expect(await redis.hgetall('room:DDZOFF:seats')).toEqual({});
+
+    await service.updateStatus('DDZPLY', 'playing');
+    await expect(service.join('DDZPLY', 'u1')).rejects.toThrow('游戏已开始');
+  });
+
+  it('join：跑得快 2/4 人人数闸关 + waiting ⇒ 12012，零占座', async () => {
+    cache.paodekuaiEnabled.mockReturnValue(true);
+    cache.paodekuaiTwoPlayerEnabled.mockReturnValue(true);
+    cache.paodekuaiNonThreePlayerEnabled.mockReturnValue(true);
+    await service.create({ mode: 'random', roomCode: 'PDK2OFF', gameType: 'paodekuai', playerCount: 2 });
+    await service.create({ mode: 'random', roomCode: 'PDK4OFF', gameType: 'paodekuai', playerCount: 4 });
+    cache.paodekuaiTwoPlayerEnabled.mockReturnValue(false);
+    cache.paodekuaiNonThreePlayerEnabled.mockReturnValue(false);
+
+    for (const [code, count] of [['PDK2OFF', 2], ['PDK4OFF', 4]] as const) {
+      const err = await service.join(code, 'u1', 'paodekuai', undefined, count).catch((e: unknown) => e);
+      expect(err, `${count}p`).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂不支持该人数' });
+      expect(await redis.hgetall(`room:${code}:seats`)).toEqual({});
+    }
+  });
+
+  it('join：practice 房总闸关 ⇒ 12012 优先于好友房 12006', async () => {
+    await service.create({ mode: 'practice', roomCode: 'PRTOFF' });
+    cache.doudizhuEnabled.mockReturnValue(false);
+    cache.friendRoomEnabled.mockReturnValue(false);
+    const err = await service.join('PRTOFF', 'u1').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+  });
+
   it('addBot 用 isRobot: true 占**下一个**空位', async () => {
     await service.create({ mode: 'random', roomCode: 'BOT001' });
     await service.join('BOT001', 'user-1');

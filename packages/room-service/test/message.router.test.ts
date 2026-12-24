@@ -1032,6 +1032,36 @@ describe('routeClientMessage', () => {
     expect(data.players.map((p) => p.seat)).toEqual([2, 0, 1]); // 顺序 = room.players 的顺序
   });
 
+  it('room.join：waiting 房总闸关/人数闸关 ⇒ 12012；playing 不拦', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    rooms.findOne.mockResolvedValue({ ...roomInfo('ROOM1'), gameType: 'doudizhu' });
+    configCache.doudizhuEnabled.mockReturnValue(false);
+    const closed = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM1' }));
+    expect(closed.code).toBe(ErrCode.GAME_UNAVAILABLE);
+
+    rooms.findOne.mockResolvedValue({
+      ...roomInfo('ROOM2'),
+      gameType: 'doudizhu',
+      status: 'playing',
+    });
+    const playing = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM2' }));
+    expect(playing.code).not.toBe(ErrCode.GAME_UNAVAILABLE);
+
+    configCache.doudizhuEnabled.mockReturnValue(true);
+    configCache.paodekuaiEnabled.mockReturnValue(true);
+    rooms.findOne.mockResolvedValue({
+      ...roomInfo('ROOM3'),
+      gameType: 'paodekuai',
+      maxPlayers: 4,
+    });
+    const pdkOff = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.join', { roomCode: 'ROOM3', gameType: 'paodekuai' }),
+    );
+    expect(pdkOff.code).toBe(ErrCode.GAME_UNAVAILABLE);
+  });
+
   it('room.join returns the trimmed RoomPlayer list and records seat owners', async () => {
     const { deps, rooms, seatEvents, redis } = makeDeps();
     rooms.findOne.mockResolvedValue({

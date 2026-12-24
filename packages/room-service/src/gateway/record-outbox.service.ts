@@ -398,10 +398,12 @@ export class RecordOutboxService {
     const sizes = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     const oldest = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     let bad = 0;
     for (const [field, raw] of snapshot) {
@@ -427,7 +429,7 @@ export class RecordOutboxService {
     if (bad > 0) {
       this.logger.warn(`record outbox gauge: ${bad} unparseable/invalid entr(ies) counted as doudizhu`);
     }
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       setGame(recordOutboxSize, gameType, sizes.get(gameType) ?? 0);
       setGame(recordOutboxOldestSeconds, gameType, oldest.get(gameType) ?? 0);
     }

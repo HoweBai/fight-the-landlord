@@ -76,7 +76,7 @@ describe('RobotService 的玩法贯通（Task 2.6）', () => {
     expect(pool.release).toHaveBeenCalledWith(['bot-1']);
   });
 
-  it('availability：ddz 问 DouZero；pdk 不依赖模型（规则 bot）', async () => {
+  it('availability：ddz 问 DouZero；pdk/mahjong 不依赖模型', async () => {
     const { service, health } = makeService({
       health: { canProvide: vi.fn().mockResolvedValue({ canProvide: false, reason: 'douzero-unreachable' }) },
     });
@@ -85,6 +85,7 @@ describe('RobotService 的玩法贯通（Task 2.6）', () => {
     expect(health.canProvide).toHaveBeenCalledTimes(1);
 
     await expect(service.availability('paodekuai')).resolves.toEqual({ canProvide: true });
+    await expect(service.availability('mahjong')).resolves.toEqual({ canProvide: true });
     expect(health.canProvide, 'pdk 不得检查 DouZero').toHaveBeenCalledTimes(1);
   });
 

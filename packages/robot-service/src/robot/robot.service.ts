@@ -53,10 +53,11 @@ export class RobotService {
    */
   availability(gameType: GameType = DEFAULT_GAME_TYPE): Promise<RobotAvailabilityResponse> {
     /**
-     * 多玩法（Task 2.6 / spec §4.8）：跑得快是**规则 bot**，不依赖 DouZero/模型 ⇒
-     * 恒可给（新 bot 可按需创建；池容量不是门禁）。斗地主仍走 DouZero 六态探测。
+     * 多玩法（Task 2.6 / spec §4.8）：跑得快是**规则 bot**、麻将是 game-service
+     * 统一自动决策（机器人实例仍由本服务按需创建）⇒ 均不依赖 DouZero/模型，恒可给。
+     * 斗地主仍走 DouZero 六态探测。
      */
-    if (gameType === 'paodekuai') return Promise.resolve({ canProvide: true });
+    if (gameType === 'paodekuai' || gameType === 'mahjong') return Promise.resolve({ canProvide: true });
     return this.health.canProvide();
   }
 
