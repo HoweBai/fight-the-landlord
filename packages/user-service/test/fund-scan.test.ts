@@ -18,17 +18,21 @@ import {
   FUND_PAIR_MIN_GAMES_7D,
   FUND_PAIR_MIN_NET_WIN,
   FUND_PAIR_PDK_SQL,
+  FUND_PAIR_DDZ2_SQL,
   FUND_PAIR_WIN_RATE,
   FUND_QUERY_MAX_EXECUTION_MS,
   FUND_RAKE_COUNTS_DDZ_SQL,
+  FUND_RAKE_COUNTS_DDZ2_SQL,
   FUND_RAKE_COUNTS_PDK_SQL,
   FUND_RAKE_MIN_AMOUNT,
   FUND_RAKE_MIN_GAMES,
   FUND_SAME_DEVICE_DDZ_SQL,
+  FUND_SAME_DEVICE_DDZ2_SQL,
   FUND_SAME_DEVICE_MIN_GAMES,
   FUND_SAME_DEVICE_PDK_SQL,
   FUND_SCAN_WINDOW_24H_MS,
   FUND_WIN_REFS_DDZ_SQL,
+  FUND_WIN_REFS_DDZ2_SQL,
   FUND_WIN_REFS_PDK_SQL,
   FUND_WINDOW_7D_MS,
   FundScanCollector,
@@ -94,6 +98,63 @@ describe('C3 SQL 全文（spec §5.3）', () => {
         'GROUP BY a.user_id, b.user_id, d.device_id ' +
         'HAVING COUNT(*) >= ? ' +
         'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
+        'LIMIT ?',
+    );
+  });
+
+  it('②b 同设备同桌 · 二人斗地主：同形 + _ddz2p 表（混合参数类型）', () => {
+    expect(FUND_SAME_DEVICE_DDZ2_SQL).toBe(
+      'SELECT /*+ MAX_EXECUTION_TIME(30000) */ a.user_id AS user_a, b.user_id AS user_b, d.device_id AS device_id, COUNT(*) AS games ' +
+        'FROM game_record_players_ddz2p a ' +
+        'JOIN game_record_players_ddz2p b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+        'JOIN game_records_ddz2p r ON r.id = a.record_id ' +
+        'JOIN user_devices d ON d.user_id = a.user_id ' +
+        'JOIN user_devices e ON e.user_id = b.user_id AND e.device_id = d.device_id ' +
+        "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+        "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
+        'GROUP BY a.user_id, b.user_id, d.device_id ' +
+        'HAVING COUNT(*) >= ? ' +
+        'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
+        'LIMIT ?',
+    );
+  });
+
+  it('③b DDZ2 2 人对子：用 a.won/b.won、NOT EXISTS 排除机器人局', () => {
+    expect(FUND_PAIR_DDZ2_SQL).toBe(
+      'SELECT /*+ MAX_EXECUTION_TIME(30000) */ a.user_id AS user_a, b.user_id AS user_b, COUNT(*) AS games_7d, SUM(CASE WHEN a.won = 1 THEN 1 ELSE 0 END) AS wins_a, SUM(CASE WHEN b.won = 1 THEN 1 ELSE 0 END) AS wins_b, COALESCE(SUM(a.money_delta), 0) AS net_a, COALESCE(SUM(b.money_delta), 0) AS net_b, SUM(CASE WHEN r.ended_at >= ? THEN 1 ELSE 0 END) AS games_24h ' +
+        'FROM game_record_players_ddz2p a ' +
+        'JOIN game_record_players_ddz2p b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+        'JOIN game_records_ddz2p r ON r.id = a.record_id ' +
+        "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+        "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = a.record_id AND x.is_robot = 1) " +
+        'GROUP BY a.user_id, b.user_id ' +
+        'HAVING COUNT(*) >= ? ' +
+        'ORDER BY games_7d DESC, a.user_id ASC, b.user_id ASC ' +
+        'LIMIT ?',
+    );
+  });
+
+  it('⑤b/⑤c 金币局局数与胜局 ref · 二人斗地主', () => {
+    expect(FUND_RAKE_COUNTS_DDZ2_SQL).toBe(
+      'SELECT /*+ MAX_EXECUTION_TIME(30000) */ p.user_id AS user_id, COUNT(*) AS games ' +
+        'FROM game_record_players_ddz2p p ' +
+        'JOIN game_records_ddz2p r ON r.id = p.record_id ' +
+        "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) " +
+        'GROUP BY p.user_id ' +
+        'HAVING COUNT(*) >= ? ' +
+        'ORDER BY games DESC, p.user_id ASC ' +
+        'LIMIT ?',
+    );
+    expect(FUND_WIN_REFS_DDZ2_SQL).toBe(
+      'SELECT /*+ MAX_EXECUTION_TIME(30000) */ p.user_id AS user_id, r.room_code AS room_code, r.game_version AS game_version ' +
+        'FROM game_record_players_ddz2p p ' +
+        'JOIN game_records_ddz2p r ON r.id = p.record_id ' +
+        "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+        "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND p.won = 1 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) " +
+        'ORDER BY p.id ASC ' +
         'LIMIT ?',
     );
   });
@@ -186,10 +247,14 @@ type Row = Record<string, unknown>;
 /** 8 条 SQL 的回执面（按常量精确识别；未识别 ⇒ reject，形状漂移当场红）。 */
 class FakeFundDb {
   sameDeviceDdz: Row[] = [];
+  sameDeviceDdz2: Row[] = [];
   sameDevicePdk: Row[] = [];
   pair: Row[] = [];
+  pairDdz2: Row[] = [];
   countsDdz: Row[] = [];
   refsDdz: Row[] = [];
+  countsDdz2: Row[] = [];
+  refsDdz2: Row[] = [];
   countsPdk: Row[] = [];
   refsPdk: Row[] = [];
   ops: Row[] = [];
@@ -203,14 +268,22 @@ class FakeFundDb {
       switch (sql) {
         case FUND_SAME_DEVICE_DDZ_SQL:
           return Promise.resolve(this.sameDeviceDdz);
+        case FUND_SAME_DEVICE_DDZ2_SQL:
+          return Promise.resolve(this.sameDeviceDdz2);
         case FUND_SAME_DEVICE_PDK_SQL:
           return Promise.resolve(this.sameDevicePdk);
         case FUND_PAIR_PDK_SQL:
           return Promise.resolve(this.pair);
+        case FUND_PAIR_DDZ2_SQL:
+          return Promise.resolve(this.pairDdz2);
         case FUND_RAKE_COUNTS_DDZ_SQL:
           return Promise.resolve(this.countsDdz);
         case FUND_WIN_REFS_DDZ_SQL:
           return Promise.resolve(this.refsDdz);
+        case FUND_RAKE_COUNTS_DDZ2_SQL:
+          return Promise.resolve(this.countsDdz2);
+        case FUND_WIN_REFS_DDZ2_SQL:
+          return Promise.resolve(this.refsDdz2);
         case FUND_RAKE_COUNTS_PDK_SQL:
           return Promise.resolve(this.countsPdk);
         case FUND_WIN_REFS_PDK_SQL:
@@ -239,9 +312,13 @@ describe('C3 FundScanCollector（spec §5.4）', () => {
     expect(db.queries.map((q) => q.sql)).toEqual([
       FUND_SAME_DEVICE_DDZ_SQL,
       FUND_SAME_DEVICE_PDK_SQL,
+      FUND_SAME_DEVICE_DDZ2_SQL,
       FUND_PAIR_PDK_SQL,
+      FUND_PAIR_DDZ2_SQL,
       FUND_RAKE_COUNTS_DDZ_SQL,
       FUND_WIN_REFS_DDZ_SQL,
+      FUND_RAKE_COUNTS_DDZ2_SQL,
+      FUND_WIN_REFS_DDZ2_SQL,
       FUND_RAKE_COUNTS_PDK_SQL,
       FUND_WIN_REFS_PDK_SQL,
       FUND_OPS_SQL,
@@ -266,29 +343,46 @@ describe('C3 FundScanCollector（spec §5.4）', () => {
       FUND_SAME_DEVICE_MIN_GAMES,
       FUND_GROUP_CAP + 1,
     ]);
+    // ②b DDZ2 同设备：前两参 DDZ2 ended_at BIGINT ⇒ number；后两参 user_devices ⇒ Date。
     expect(db.queries[2]!.params).toEqual([
+      T0 - FUND_WINDOW_7D_MS,
+      T0,
+      from7d,
+      from7d,
+      FUND_SAME_DEVICE_MIN_GAMES,
+      FUND_GROUP_CAP + 1,
+    ]);
+    expect(db.queries[3]!.params).toEqual([
       T0 - FUND_SCAN_WINDOW_24H_MS,
       T0 - FUND_WINDOW_7D_MS,
       T0,
       FUND_PAIR_MIN_GAMES_7D,
       FUND_GROUP_CAP + 1,
     ]);
-    expect(db.queries[3]!.params).toEqual([
+    expect(db.queries[4]!.params).toEqual(db.queries[3]!.params);
+    expect(db.queries[5]!.params).toEqual([
       from26h,
       new Date(T0),
       FUND_RAKE_MIN_GAMES,
       FUND_GROUP_CAP + 1,
     ]);
-    expect(db.queries[4]!.params).toEqual([from26h, new Date(T0), FUND_DETAIL_CAP + 1]);
-    // ⑥⑦ PDK 的 `ended_at` 是 BIGINT epoch-ms ⇒ number（绑 Date 会静默空窗，2026-10-29 真栈实证）。
-    expect(db.queries[5]!.params).toEqual([
+    expect(db.queries[6]!.params).toEqual([from26h, new Date(T0), FUND_DETAIL_CAP + 1]);
+    expect(db.queries[7]!.params).toEqual([
       T0 - FUND_SCAN_WINDOW_24H_MS,
       T0,
       FUND_RAKE_MIN_GAMES,
       FUND_GROUP_CAP + 1,
     ]);
-    expect(db.queries[6]!.params).toEqual([T0 - FUND_SCAN_WINDOW_24H_MS, T0, FUND_DETAIL_CAP + 1]);
-    expect(db.queries[7]!.params).toEqual([from27h, new Date(T0), FUND_DETAIL_CAP + 1]);
+    expect(db.queries[8]!.params).toEqual([T0 - FUND_SCAN_WINDOW_24H_MS, T0, FUND_DETAIL_CAP + 1]);
+    // ⑨⑩ PDK 的 `ended_at` 是 BIGINT epoch-ms ⇒ number（绑 Date 会静默空窗，2026-10-29 真栈实证）。
+    expect(db.queries[9]!.params).toEqual([
+      T0 - FUND_SCAN_WINDOW_24H_MS,
+      T0,
+      FUND_RAKE_MIN_GAMES,
+      FUND_GROUP_CAP + 1,
+    ]);
+    expect(db.queries[10]!.params).toEqual([T0 - FUND_SCAN_WINDOW_24H_MS, T0, FUND_DETAIL_CAP + 1]);
+    expect(db.queries[11]!.params).toEqual([from27h, new Date(T0), FUND_DETAIL_CAP + 1]);
   });
 
   it('空数据 ⇒ 零命中/零降级/零失败/hitUsers=0', async () => {
@@ -430,6 +524,48 @@ describe('C3 FundScanCollector（spec §5.4）', () => {
     expect(detailA.netWin).toBe(1500);
     expect(detailB.pairUserId).toBe('u-A');
     expect(result.hitUsers).toBe(2);
+  });
+
+  it('二人斗地主：同设备/对子/高抽水（与 3 人合并计数）均归 doudizhu 桶', async () => {
+    const db = new FakeFundDb();
+    db.sameDeviceDdz2 = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-2', games: 3 }];
+    db.pairDdz2 = [
+      {
+        user_a: 'u-A', user_b: 'u-B', games_7d: 5, wins_a: 5, wins_b: 0,
+        net_a: 1000, net_b: -1000, games_24h: 10,
+      },
+    ];
+    db.countsDdz = [{ user_id: 'u-A', games: 12 }];
+    db.countsDdz2 = [{ user_id: 'u-A', games: 8 }];
+    db.refsDdz = [{ user_id: 'u-A', room_code: 'R1', game_version: 1 }];
+    db.refsDdz2 = [{ user_id: 'u-A', room_code: 'R2', game_version: 2 }];
+    db.ops = [
+      { ref_id: 'R1:1', burned_rake: 3000 },
+      { ref_id: 'R2:2', burned_rake: 2100 },
+    ];
+
+    const result = await collect(db);
+
+    expect(reasonsOf(result, 'u-A', 'sameDevice')[0]!.detail).toEqual({
+      gameType: 'doudizhu', windowHours: 168, pairUserId: 'u-B', deviceId: 'dev-2', games: 3,
+    });
+    expect(reasonsOf(result, 'u-A', 'pairWinRate')[0]!.detail).toMatchObject({
+      gameType: 'doudizhu', playerCount: 2, games: 5, wins: 5, winRate: 1, netWin: 1000,
+    });
+    expect(reasonsOf(result, 'u-A', 'pairFrequency')[0]!.detail).toMatchObject({
+      gameType: 'doudizhu', playerCount: 2, games: 10,
+    });
+    expect(reasonsOf(result, 'u-A', 'highRake')[0]!.detail).toEqual({
+      gameType: 'doudizhu', windowHours: 26, games: 20, rakeUpperBound: 5100,
+    });
+  });
+
+  it('二人斗地主查询失败 ⇒ doudizhu 降级', async () => {
+    const db = new FakeFundDb();
+    db.failSql.add(FUND_SAME_DEVICE_DDZ2_SQL);
+    const result = await collect(db);
+    expect(result.degradedGames).toEqual(['doudizhu']);
+    expect(result.failures).toEqual([{ scope: 'doudizhu', reason: 'sql' }]);
   });
 
   it('截断：对子分组超 cap ⇒ truncated + 仅 paodekuai 降级（审查 M7b）', async () => {

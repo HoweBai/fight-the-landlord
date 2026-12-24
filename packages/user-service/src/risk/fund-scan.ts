@@ -106,6 +106,42 @@ export const FUND_SAME_DEVICE_PDK_SQL =
   'LIMIT ?';
 
 /**
+ * ②b 同设备同桌 · 二人斗地主（params 同 ①，但前两参为 DDZ2 BIGINT ended_at，绑 number；
+ * 后两参为 user_devices DATETIME，绑 Date；表 = `_ddz2p`）。
+ */
+export const FUND_SAME_DEVICE_DDZ2_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ a.user_id AS user_a, b.user_id AS user_b, d.device_id AS device_id, COUNT(*) AS games ` +
+  'FROM game_record_players_ddz2p a ' +
+  'JOIN game_record_players_ddz2p b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+  'JOIN game_records_ddz2p r ON r.id = a.record_id ' +
+  'JOIN user_devices d ON d.user_id = a.user_id ' +
+  'JOIN user_devices e ON e.user_id = b.user_id AND e.device_id = d.device_id ' +
+  "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+  "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
+  'GROUP BY a.user_id, b.user_id, d.device_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ③b DDZ2 2 人对子（7d 聚合 + 26h 条件计数；胜负用 p.won，表无 winner_seat）。
+ * params: `[cutoff26h:number, from7d:number, now:number, min7d:number, limit:number]`
+ */
+export const FUND_PAIR_DDZ2_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ a.user_id AS user_a, b.user_id AS user_b, COUNT(*) AS games_7d, SUM(CASE WHEN a.won = 1 THEN 1 ELSE 0 END) AS wins_a, SUM(CASE WHEN b.won = 1 THEN 1 ELSE 0 END) AS wins_b, COALESCE(SUM(a.money_delta), 0) AS net_a, COALESCE(SUM(b.money_delta), 0) AS net_b, SUM(CASE WHEN r.ended_at >= ? THEN 1 ELSE 0 END) AS games_24h ` +
+  'FROM game_record_players_ddz2p a ' +
+  'JOIN game_record_players_ddz2p b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+  'JOIN game_records_ddz2p r ON r.id = a.record_id ' +
+  "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+  "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = a.record_id AND x.is_robot = 1) " +
+  'GROUP BY a.user_id, b.user_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games_7d DESC, a.user_id ASC, b.user_id ASC ' +
+  'LIMIT ?';
+
+/**
  * ③ PDK 2 人对子（7d 聚合 + 26h 条件计数）。
  * params: `[cutoff26h:number, from7d:number, now:number, min7d:number, limit:number]`
  */
@@ -147,6 +183,32 @@ export const FUND_WIN_REFS_DDZ_SQL =
   'JOIN game_records r ON r.id = p.record_id ' +
   "JOIN users u ON u.id = p.user_id AND u.status='active' " +
   "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND p.won = 1 " +
+  'ORDER BY p.id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ⑤b 金币局局数 · 二人斗地主（params 同 ④，但时间绑 number；表 = `_ddz2p`）。
+ */
+export const FUND_RAKE_COUNTS_DDZ2_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ p.user_id AS user_id, COUNT(*) AS games ` +
+  'FROM game_record_players_ddz2p p ' +
+  'JOIN game_records_ddz2p r ON r.id = p.record_id ' +
+  "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) " +
+  'GROUP BY p.user_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games DESC, p.user_id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ⑤c 金币局胜局 ref · 二人斗地主（params 同 ⑤；时间绑 number；p.won 来自独立表写入）。
+ */
+export const FUND_WIN_REFS_DDZ2_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ p.user_id AS user_id, r.room_code AS room_code, r.game_version AS game_version ` +
+  'FROM game_record_players_ddz2p p ' +
+  'JOIN game_records_ddz2p r ON r.id = p.record_id ' +
+  "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND p.won = 1 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) " +
   'ORDER BY p.id ASC ' +
   'LIMIT ?';
 
@@ -376,10 +438,23 @@ export class FundScanCollector {
       'paodekuai',
       groupCap,
     );
+    const sameDeviceDdz2 = await run<SameDeviceRow>(
+      FUND_SAME_DEVICE_DDZ2_SQL,
+      // 同上：DDZ2 ended_at 是 BIGINT（number），user_devices 是 DATETIME（Date）。
+      [from7dMs, nowMs, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      'doudizhu',
+      groupCap,
+    );
     const pairRows = await run<PairRow>(
       FUND_PAIR_PDK_SQL,
       [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
       'paodekuai',
+      groupCap,
+    );
+    const pairDdz2Rows = await run<PairRow>(
+      FUND_PAIR_DDZ2_SQL,
+      [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
+      'doudizhu',
       groupCap,
     );
     const countsDdz = await run<CountRow>(
@@ -391,6 +466,18 @@ export class FundScanCollector {
     const refsDdz = await run<WinRefRow>(
       FUND_WIN_REFS_DDZ_SQL,
       [from26h, nowDate, detailCap + 1],
+      'doudizhu',
+      detailCap,
+    );
+    const countsDdz2 = await run<CountRow>(
+      FUND_RAKE_COUNTS_DDZ2_SQL,
+      [from26hMs, nowMs, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      'doudizhu',
+      groupCap,
+    );
+    const refsDdz2 = await run<WinRefRow>(
+      FUND_WIN_REFS_DDZ2_SQL,
+      [from26hMs, nowMs, detailCap + 1],
       'doudizhu',
       detailCap,
     );
@@ -435,6 +522,7 @@ export class FundScanCollector {
     // ── 同设备同桌（① ②）：games 再复核（正确性不依赖 SQL HAVING）───────────────
     for (const [rows, gameType] of [
       [sameDeviceDdz, 'doudizhu'],
+      [sameDeviceDdz2, 'doudizhu'],
       [sameDevicePdk, 'paodekuai'],
     ] as const) {
       for (const row of rows ?? []) {
@@ -458,62 +546,66 @@ export class FundScanCollector {
       }
     }
 
-    // ── PDK 2 人对子（③）────────────────────────────────────────────────────
-    for (const row of pairRows ?? []) {
-      const games = toInt(row.games_7d);
-      if (games < FUND_PAIR_MIN_GAMES_7D) continue;
-      const winsA = toInt(row.wins_a);
-      const winsB = toInt(row.wins_b);
-      const netA = toInt(row.net_a);
-      const netB = toInt(row.net_b);
-      const dominantUserId = winsA >= winsB ? String(row.user_a) : String(row.user_b);
-      const wins = Math.max(winsA, winsB);
-      const winRate = wins / games;
-      const netWin = winsA >= winsB ? netA : netB;
+    // ── 2 人对子（③ PDK / ③b 二人斗地主）────────────────────────────────────
+    const addPairSignals = (rows: PairRow[] | null, gameType: GameType): void => {
+      for (const row of rows ?? []) {
+        const games = toInt(row.games_7d);
+        if (games < FUND_PAIR_MIN_GAMES_7D) continue;
+        const winsA = toInt(row.wins_a);
+        const winsB = toInt(row.wins_b);
+        const netA = toInt(row.net_a);
+        const netB = toInt(row.net_b);
+        const dominantUserId = winsA >= winsB ? String(row.user_a) : String(row.user_b);
+        const wins = Math.max(winsA, winsB);
+        const winRate = wins / games;
+        const netWin = winsA >= winsB ? netA : netB;
 
-      if (winRate >= FUND_PAIR_WIN_RATE && netWin >= FUND_PAIR_MIN_NET_WIN) {
-        add(row.user_a, 'pairWinRate', 'paodekuai', netWin, String(row.user_b), {
-          gameType: 'paodekuai',
-          playerCount: 2,
-          windowHours: windowHours7d,
-          pairUserId: String(row.user_b),
-          dominantUserId,
-          games,
-          wins,
-          winRate,
-          netWin,
-        });
-        add(row.user_b, 'pairWinRate', 'paodekuai', netWin, String(row.user_a), {
-          gameType: 'paodekuai',
-          playerCount: 2,
-          windowHours: windowHours7d,
-          pairUserId: String(row.user_a),
-          dominantUserId,
-          games,
-          wins,
-          winRate,
-          netWin,
-        });
-      }
+        if (winRate >= FUND_PAIR_WIN_RATE && netWin >= FUND_PAIR_MIN_NET_WIN) {
+          add(row.user_a, 'pairWinRate', gameType, netWin, String(row.user_b), {
+            gameType,
+            playerCount: 2,
+            windowHours: windowHours7d,
+            pairUserId: String(row.user_b),
+            dominantUserId,
+            games,
+            wins,
+            winRate,
+            netWin,
+          });
+          add(row.user_b, 'pairWinRate', gameType, netWin, String(row.user_a), {
+            gameType,
+            playerCount: 2,
+            windowHours: windowHours7d,
+            pairUserId: String(row.user_a),
+            dominantUserId,
+            games,
+            wins,
+            winRate,
+            netWin,
+          });
+        }
 
-      const games24h = toInt(row.games_24h);
-      if (games24h >= FUND_PAIR_MIN_GAMES_24H) {
-        add(row.user_a, 'pairFrequency', 'paodekuai', games24h, String(row.user_b), {
-          gameType: 'paodekuai',
-          playerCount: 2,
-          windowHours: windowHours24h,
-          pairUserId: String(row.user_b),
-          games: games24h,
-        });
-        add(row.user_b, 'pairFrequency', 'paodekuai', games24h, String(row.user_a), {
-          gameType: 'paodekuai',
-          playerCount: 2,
-          windowHours: windowHours24h,
-          pairUserId: String(row.user_a),
-          games: games24h,
-        });
+        const games24h = toInt(row.games_24h);
+        if (games24h >= FUND_PAIR_MIN_GAMES_24H) {
+          add(row.user_a, 'pairFrequency', gameType, games24h, String(row.user_b), {
+            gameType,
+            playerCount: 2,
+            windowHours: windowHours24h,
+            pairUserId: String(row.user_b),
+            games: games24h,
+          });
+          add(row.user_b, 'pairFrequency', gameType, games24h, String(row.user_a), {
+            gameType,
+            playerCount: 2,
+            windowHours: windowHours24h,
+            pairUserId: String(row.user_a),
+            games: games24h,
+          });
+        }
       }
-    }
+    };
+    addPairSignals(pairRows, 'paodekuai');
+    addPairSignals(pairDdz2Rows, 'doudizhu');
 
     // ── 高抽水（④–⑦ ⑧）：金币局 ≥20 + 胜局抽水上界 ≥5000 ──────────────────────
     const refRake = new Map<string, number>();
@@ -523,20 +615,27 @@ export class FundScanCollector {
       const prev = refRake.get(ref);
       if (prev === undefined || rake > prev) refRake.set(ref, rake); // 同 ref 取 max（防 r2/重试双计）
     }
+    const countsDdzAll =
+      countsDdz === null || countsDdz2 === null ? null : [...countsDdz, ...countsDdz2];
+    const refsDdzAll = refsDdz === null || refsDdz2 === null ? null : [...refsDdz, ...refsDdz2];
     const rakeByGame: Array<{
       gameType: GameType;
       counts: CountRow[] | null;
       refs: WinRefRow[] | null;
     }> = [
-      { gameType: 'doudizhu', counts: countsDdz, refs: refsDdz },
+      { gameType: 'doudizhu', counts: countsDdzAll, refs: refsDdzAll },
       { gameType: 'paodekuai', counts: countsPdk, refs: refsPdk },
     ];
     for (const { gameType, counts, refs } of rakeByGame) {
       if (counts === null || refs === null || ops === null) continue; // 数据不全 ⇒ 该玩法已降级
-      const qualifying = new Map<string, number>();
+      const gamesByUser = new Map<string, number>();
       for (const row of counts) {
-        const games = toInt(row.games);
-        if (games >= FUND_RAKE_MIN_GAMES) qualifying.set(String(row.user_id), games);
+        const userId = String(row.user_id);
+        gamesByUser.set(userId, (gamesByUser.get(userId) ?? 0) + toInt(row.games));
+      }
+      const qualifying = new Map<string, number>();
+      for (const [userId, games] of gamesByUser) {
+        if (games >= FUND_RAKE_MIN_GAMES) qualifying.set(userId, games);
       }
       if (qualifying.size === 0) continue;
       const rakeUpper = new Map<string, number>();

@@ -50,12 +50,16 @@ import {
 } from '../src/risk/risk.metrics';
 import {
   FUND_OPS_SQL,
+  FUND_PAIR_DDZ2_SQL,
   FUND_PAIR_PDK_SQL,
   FUND_RAKE_COUNTS_DDZ_SQL,
+  FUND_RAKE_COUNTS_DDZ2_SQL,
   FUND_RAKE_COUNTS_PDK_SQL,
   FUND_SAME_DEVICE_DDZ_SQL,
+  FUND_SAME_DEVICE_DDZ2_SQL,
   FUND_SAME_DEVICE_PDK_SQL,
   FUND_WIN_REFS_DDZ_SQL,
+  FUND_WIN_REFS_DDZ2_SQL,
   FUND_WIN_REFS_PDK_SQL,
 } from '../src/risk/fund-scan';
 
@@ -281,10 +285,14 @@ class FakeScanDb {
   failDevice = false;
   /** C3（2026-10-28）：8 条只读查询的回执 + 逐 SQL 故障注入。 */
   fundSameDeviceDdz: Array<Record<string, unknown>> = [];
+  fundSameDeviceDdz2: Array<Record<string, unknown>> = [];
   fundSameDevicePdk: Array<Record<string, unknown>> = [];
   fundPair: Array<Record<string, unknown>> = [];
+  fundPairDdz2: Array<Record<string, unknown>> = [];
   fundCountsDdz: Array<Record<string, unknown>> = [];
   fundRefsDdz: Array<Record<string, unknown>> = [];
+  fundCountsDdz2: Array<Record<string, unknown>> = [];
+  fundRefsDdz2: Array<Record<string, unknown>> = [];
   fundCountsPdk: Array<Record<string, unknown>> = [];
   fundRefsPdk: Array<Record<string, unknown>> = [];
   fundOps: Array<Record<string, unknown>> = [];
@@ -325,14 +333,22 @@ class FakeScanDb {
       switch (sql) {
         case FUND_SAME_DEVICE_DDZ_SQL:
           return Promise.resolve(this.fundSameDeviceDdz);
+        case FUND_SAME_DEVICE_DDZ2_SQL:
+          return Promise.resolve(this.fundSameDeviceDdz2);
         case FUND_SAME_DEVICE_PDK_SQL:
           return Promise.resolve(this.fundSameDevicePdk);
         case FUND_PAIR_PDK_SQL:
           return Promise.resolve(this.fundPair);
+        case FUND_PAIR_DDZ2_SQL:
+          return Promise.resolve(this.fundPairDdz2);
         case FUND_RAKE_COUNTS_DDZ_SQL:
           return Promise.resolve(this.fundCountsDdz);
         case FUND_WIN_REFS_DDZ_SQL:
           return Promise.resolve(this.fundRefsDdz);
+        case FUND_RAKE_COUNTS_DDZ2_SQL:
+          return Promise.resolve(this.fundCountsDdz2);
+        case FUND_WIN_REFS_DDZ2_SQL:
+          return Promise.resolve(this.fundRefsDdz2);
         case FUND_RAKE_COUNTS_PDK_SQL:
           return Promise.resolve(this.fundCountsPdk);
         case FUND_WIN_REFS_PDK_SQL:
@@ -1687,7 +1703,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       });
     });
 
-    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 八条 → 自愈名单 → open 计数', async () => {
+    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 十二条 → 自愈名单 → open 计数', async () => {
       await mkSvc().runScanOnce(T0);
 
       expect(db.queries.map((q) => q.sql)).toEqual([
@@ -1697,9 +1713,13 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         SPEC_RISK_DEVICE_COUNT_SQL,
         FUND_SAME_DEVICE_DDZ_SQL,
         FUND_SAME_DEVICE_PDK_SQL,
+        FUND_SAME_DEVICE_DDZ2_SQL,
         FUND_PAIR_PDK_SQL,
+        FUND_PAIR_DDZ2_SQL,
         FUND_RAKE_COUNTS_DDZ_SQL,
         FUND_WIN_REFS_DDZ_SQL,
+        FUND_RAKE_COUNTS_DDZ2_SQL,
+        FUND_WIN_REFS_DDZ2_SQL,
         FUND_RAKE_COUNTS_PDK_SQL,
         FUND_WIN_REFS_PDK_SQL,
         FUND_OPS_SQL,
