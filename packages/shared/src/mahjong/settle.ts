@@ -134,7 +134,9 @@ export function settleMahjong(session: MahjongSession): MahjongSettlementResult 
       });
     }
 
-    if (session.rules.chajiaoEnabled && !(session.rules.chajiaoAllSameState === 'none' && notReady.length === 0)) {
+    // `chajiaoAllSameState` 已废弃：两档在“所有未胡者同状态”时不存在付款/收款对，
+    // 本就不产生事件；引擎不再读取该字段（协议兼容保留）。
+    if (session.rules.chajiaoEnabled) {
       for (const from of notReady) {
         for (const to of ready) {
           const p = session.players[to]!;

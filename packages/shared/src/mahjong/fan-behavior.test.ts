@@ -249,7 +249,28 @@ describe('番型行为审计', () => {
     expect(r.baseName).not.toBe('shiBaLuoHan');
   });
 
-  it('huContext 不置位天胡/地胡（接线守卫）', () => {
+  it('huContext 置位天胡/地胡并防御旧会话缺字段', () => {
+    const base = {
+      lastDraw: null,
+      wall: [],
+      dealerSeat: 0,
+      players: [0, 1, 2, 3].map((seat) => ({ seat, discards: [], huHistory: [], hu: null })),
+      scoreEvents: [],
+      discardCount: 0,
+      lastDiscard: null,
+    } as unknown as MahjongSession;
+    expect(huContext(base, 0, true).tianHu).toBe(true);
+    expect(huContext(base, 1, true).tianHu).toBe(false);
+    expect(huContext(base, 0, true).diHu).toBe(false);
+
+    const di = {
+      ...base,
+      discardCount: 1,
+      lastDiscard: { seat: 0, tile: t(1, 4) },
+    } as unknown as MahjongSession;
+    expect(huContext(di, 1, false).diHu).toBe(true);
+    expect(huContext(di, 0, false).diHu).toBe(false);
+
     const fake = { lastDraw: null, wall: [] } as unknown as MahjongSession;
     expect(huContext(fake, 0, true).tianHu).toBe(false);
     expect(huContext(fake, 0, true).diHu).toBe(false);

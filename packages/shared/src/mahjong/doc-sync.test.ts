@@ -50,7 +50,7 @@ describe('mahjong doc-sync', () => {
 
   it('文档包含客户端动态番表说明与 mahjongRules 字段', () => {
     expect(doc).toContain('mahjongRules');
-    expect(doc).toContain('当前版本预留未启用');
+    expect(doc).toContain('默认 0 关闭');
   });
 
   it('§3A 血流成河章节存在且锁定关键口径', () => {

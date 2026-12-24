@@ -158,10 +158,10 @@ describe('红中弃牌点炮结算', () => {
 
   it('过水（tileType=31）后结束：passedHu 不产生额外结算事件、零和', () => {
     const rules = hzRules({ hongzhong: { discardHuable: true } });
-    let s = hzSession({ rules, hands: [H('5m9p中'), RED_WAIT, [], []] });
+    let s = hzSession({ rules, hands: [H('5m9p中'), [], RED_WAIT, []] });
     s = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
-    s = applyMahjongAction(s, 1, { type: 'claim', claim: 'pass' }, () => 0);
-    expect(s.players[1]!.passedHu[0]!.tile).toBe(31);
+    s = applyMahjongAction(s, 2, { type: 'claim', claim: 'pass' }, () => 0);
+    expect(s.players[2]!.passedHu[0]!.tile).toBe(31);
     s.endReason = 'threeWinners';
     const result = settleMahjong(finishMahjong(s, Date.now()));
     expect(result.events).toEqual([]);

@@ -565,14 +565,25 @@ describe('红中弃牌响应（discardHuable）与过水 tileType=31', () => {  
     expect(done.scoreEvents.some((e) => e.kind === 'transfer' || e.kind === 'refund')).toBe(false);
   });
 
-  it('discardHuable=true 真实窗口 pass：写 passedHu {tile:31,fan} 并推进', () => {
+  it('discardHuable=true 真实窗口 pass：写 passedHu {tile:31,fan} 并推进（非下家过水仍保留）', () => {
+    const s = hzSession({ rules: huableRules, hands: [H('5m9p中'), [], RED_WAIT, []] });
+    const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
+    expect(win.state).toBe('claim');
+    expect(win.pendingClaims?.candidates).toEqual([2]);
+    const pass = applyMahjongAction(win, 2, { type: 'claim', claim: 'pass' }, () => 0);
+    expect(pass.players[2]!.passedHu).toHaveLength(1);
+    expect(pass.players[2]!.passedHu[0]!.tile).toBe(31);
+    expect(pass.players[2]!.passedHu[0]!.fan).toBeGreaterThan(0);
+  });
+
+  it('discardHuable=true 下家过水后立即自己摸牌 ⇒ passedHu 清除（摸牌后解禁）', () => {
     const s = hzSession({ rules: huableRules, hands: [H('5m9p中'), RED_WAIT, [], []] });
     const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
     expect(win.state).toBe('claim');
     const pass = applyMahjongAction(win, 1, { type: 'claim', claim: 'pass' }, () => 0);
-    expect(pass.players[1]!.passedHu).toHaveLength(1);
-    expect(pass.players[1]!.passedHu[0]!.tile).toBe(31);
-    expect(pass.players[1]!.passedHu[0]!.fan).toBeGreaterThan(0);
+    expect(pass.currentPlayer).toBe(1);
+    expect(pass.lastDraw?.seat).toBe(1);
+    expect(pass.players[1]!.passedHu).toEqual([]);
   });
 
   it('过水锁：sameTile 禁止再胡红中；sameTileOrHigherFan 按 tileType=31 比较番', () => {
@@ -639,17 +650,18 @@ describe('xlch_hz 红中弃牌响应（markHu 冻结手牌语义）', () => {
     expect(hu?.kind === 'hu' ? hu.fromSeat : null).toBe(0);
   });
 
-  it('discardHuable=true 真实窗口 pass：写 passedHu tile=31 并推进', () => {
+  it('discardHuable=true 真实窗口 pass：写 passedHu tile=31 并推进（非下家过水仍保留）', () => {
     const rules = hzRules({ hongzhong: { discardHuable: true } });
     const s = hzSession({
       variant: 'xlch_hz',
       rules,
-      hands: [H('5m9p中'), RED_WAIT, [], []],
+      hands: [H('5m9p中'), [], RED_WAIT, []],
     });
     const win = applyMahjongAction(s, 0, { type: 'discard', tile: { ...RED } }, () => 0);
     expect(win.state).toBe('claim');
-    const pass = applyMahjongAction(win, 1, { type: 'claim', claim: 'pass' }, () => 0);
-    expect(pass.players[1]!.passedHu[0]!.tile).toBe(31);
+    expect(win.pendingClaims?.candidates).toEqual([2]);
+    const pass = applyMahjongAction(win, 2, { type: 'claim', claim: 'pass' }, () => 0);
+    expect(pass.players[2]!.passedHu[0]!.tile).toBe(31);
     expect(pass.state).toBe('play');
     expect(pass.currentPlayer).toBe(1);
   });

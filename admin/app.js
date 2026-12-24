@@ -2392,18 +2392,18 @@ const MAHJONG_RULES_FORM = {
       "wired": true
     },
     "tianHu": {
-      "desc": "主番候选：天胡（庄家开局即胡）。",
-      "example": "庄家发牌后未出牌即成胡",
-      "playerCaveat": "当前版本预留未启用。",
-      "adminOnly": "计分侧已有分支（scoring.ts），但 huContext() 从未置位；配置开启也不会触发。",
-      "wired": false
+      "desc": "主番候选：天胡（庄家第一手自成胡）。",
+      "example": "庄家发牌/换三张定缺后未出牌，首摸即成胡",
+      "playerCaveat": "默认 0 关闭；后台配 >0 启用。成立时只算该主番，不再叠加其他主番/另加番。",
+      "adminOnly": "触发：庄家自摸，且全场弃牌数为 0、未发生杠/胡、非杠后补牌。",
+      "wired": true
     },
     "diHu": {
-      "desc": "主番候选：地胡（闲家首巡即胡）。",
-      "example": "闲家首巡成胡",
-      "playerCaveat": "当前版本预留未启用。",
-      "adminOnly": "计分侧已有分支（scoring.ts），但 huContext() 从未置位；地胡定义（首摸/首打被胡）尚未裁决。",
-      "wired": false
+      "desc": "主番候选：地胡（闲家胡庄家本局第一张弃牌）。",
+      "example": "庄家打出本局第一张牌，闲家用该牌点炮胡",
+      "playerCaveat": "默认 0 关闭；后台配 >0 启用。抢杠、庄家胡、已有杠/第二张弃牌不触发；成立时只算该主番。",
+      "adminOnly": "触发：非庄家点炮胡庄家本局第一张弃牌（全场弃牌数=1、无杠/无胡、非抢杠）。",
+      "wired": true
     }
   },
   tables: {
@@ -2522,10 +2522,10 @@ const MAHJONG_RULES_FORM = {
           type: 'enum',
           options: [
             ['off', '不过水（可立即再胡）'],
-            ['sameTile', '同张不可再胡'],
-            ['sameTileOrHigherFan', '同张需番更高'],
+            ['sameTile', '自己摸牌前不可再胡同一张'],
+            ['sameTileOrHigherFan', '自己摸牌前同一张需番更高'],
           ],
-          note: '过水：off = 过胡后可立即再胡；sameTile = 同一张牌过胡后本局不能再胡同一张；sameTileOrHigherFan = 同上，但番更高可胡。（代码未实现「自己摸牌后解禁」，与文档 §3 有差异，另立片对账。）',
+          note: '过水：off = 过胡后可立即再胡；sameTile/sameTileOrHigherFan = 过胡后到自己的下一次摸牌前不能再胡同一张（自己摸牌/杠后补牌后解除）。',
         },
       ],
     },
@@ -2594,13 +2594,14 @@ const MAHJONG_RULES_FORM = {
         { path: 'chajiaoEnabled', label: '查大叫', type: 'bool', note: '查大叫：荒庄时未听牌者赔每个听牌者「该听牌者最大可胡番」；花猪不参与。' },
         {
           path: 'chajiaoAllSameState',
-          label: '全员同状态',
+          label: '全员同状态（已废弃）',
           type: 'enum',
+          deprecated: true,
           options: [
-            ['none', '不结算（当前实现与「照常赔付」同义）'],
-            ['pay', '照常赔付'],
+            ['none', '同义（已废弃）'],
+            ['pay', '同义（已废弃）'],
           ],
-          note: '当前代码两档无可观测差异（settle.ts 的守卫分支不产生查叫事件）；文档描述的差异尚未实现，另立片对账。',
+          note: '已废弃：两档无可观测差异，引擎不再读取；表单隐藏并保留原值兼容旧快照。',
         },
       ],
     },
@@ -4241,8 +4242,12 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
   let modeRead = null;
   const tableNames = new Set(Object.keys(MAHJONG_RULES_FORM.tables));
   const knownPaths = new Set();
+  const deprecatedPaths = new Set();
   for (const g of MAHJONG_RULES_FORM.groups) {
-    for (const f of g.fields ?? []) knownPaths.add(f.path);
+    for (const f of g.fields ?? []) {
+      knownPaths.add(f.path);
+      if (f.deprecated === true) deprecatedPaths.add(f.path);
+    }
   }
   const unknownTop = Object.keys(snap).filter(
     (k) => k !== 'preset' && k !== 'rulesVersion' && !knownPaths.has(k) && !tableNames.has(k),
@@ -4259,7 +4264,7 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
   const unknownFanNames = Object.entries(unknownFan).flatMap(([t, m]) =>
     Object.keys(m).map((k) => `${t}.${k}`),
   );
-  const missingTop = [...knownPaths].filter((p) => !Object.hasOwn(snap, p));
+  const missingTop = [...knownPaths].filter((p) => !deprecatedPaths.has(p) && !Object.hasOwn(snap, p));
   let removeUnknown = false;
   const fieldRefs = new Map();
   const tableRefs = new Map();
@@ -4355,6 +4360,7 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     sec.append(el('h4', 'mj-group-title', group.title));
     if (group.note) sec.append(el('p', 'mj-group-note', group.note));
     for (const field of group.fields ?? []) {
+      if (field.deprecated === true) continue;
       if (!Object.hasOwn(snap, field.path)) continue;
       if (field.path === 'exchangeThreeEnabled') {
         const built = buildExchangeThreeModeRow({
@@ -4565,6 +4571,9 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     }
     for (const [path, read] of fieldRefs) {
       out[path] = read();
+    }
+    for (const path of deprecatedPaths) {
+      if (Object.hasOwn(snap, path)) out[path] = snap[path];
     }
     if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
     out.preset = snap.preset ?? 'chengdu';
@@ -4984,6 +4993,9 @@ function buildHzRulesEditor(body, ctx, key) {
   const hzFields = HZ_RULES_FORM.groups.flatMap((g) => g.fields ?? []);
   const topGroups = MAHJONG_RULES_FORM.groups;
   const topFields = topGroups.flatMap((g) => g.fields ?? []);
+  const deprecatedTopPaths = new Set(
+    topFields.filter((f) => f.deprecated === true).map((f) => f.path),
+  );
   const allFields = [...hzFields, ...topFields];
   const tableNames = Object.keys(MAHJONG_RULES_FORM.tables);
   const hzGroupAllowed = {
@@ -5075,7 +5087,9 @@ function buildHzRulesEditor(body, ctx, key) {
     ...HZ_GROUP_NAMES.flatMap((g) => Object.keys(unknownHzGroup[g]).map((k) => `hz.${g}.${k}`)),
   ];
   const unknownNames = [...unknownTop, ...unknownFanNames, ...unknownHzNames];
-  const missingFields = allFields.filter((f) => getPath(snap, f.path) === undefined);
+  const missingFields = allFields.filter(
+    (f) => f.deprecated !== true && getPath(snap, f.path) === undefined,
+  );
 
   let removeUnknown = false;
   const fieldRefs = new Map();
@@ -5220,6 +5234,7 @@ function buildHzRulesEditor(body, ctx, key) {
     sec.append(el('h4', 'mj-group-title', group.title));
     if (group.note) sec.append(el('p', 'mj-group-note', group.note));
     for (const field of group.fields ?? []) {
+      if (field.deprecated === true) continue;
       if (field.path === 'exchangeThreeEnabled') {
         const raw = getPath(snap, field.path);
         const built = buildExchangeThreeModeRow({
@@ -5478,6 +5493,9 @@ function buildHzRulesEditor(body, ctx, key) {
       } else {
         out[path] = value;
       }
+    }
+    for (const path of deprecatedTopPaths) {
+      if (Object.hasOwn(snap, path)) out[path] = snap[path];
     }
     if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
     for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {

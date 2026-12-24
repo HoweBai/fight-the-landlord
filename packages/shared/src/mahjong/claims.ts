@@ -52,6 +52,31 @@ export function huContext(
   shootAfterKong = false,
 ): HuContext {
   const last = session.lastDraw;
+  const players = session.players ?? [];
+  const discardCount =
+    typeof session.discardCount === 'number'
+      ? session.discardCount
+      : players.reduce((n, p) => n + (p.discards?.length ?? 0), 0);
+  const anyGang = (session.scoreEvents ?? []).some((e) => e.kind === 'gang');
+  const anyHu = players.some((p) => isHued(p));
+  const dealer = session.dealerSeat;
+  const tianHu =
+    selfDraw &&
+    discardCount === 0 &&
+    dealer !== undefined &&
+    seat === dealer &&
+    !anyGang &&
+    !anyHu &&
+    last?.fromKong !== true;
+  const diHu =
+    !selfDraw &&
+    !robbingKong &&
+    discardCount === 1 &&
+    dealer !== undefined &&
+    seat !== dealer &&
+    session.lastDiscard?.seat === dealer &&
+    !anyGang &&
+    !anyHu;
   return {
     ...EMPTY_HU_CONTEXT,
     selfDraw,
@@ -63,6 +88,8 @@ export function huContext(
     robbingKong,
     underTheSea: session.wall.length === 0,
     lastFour: session.wall.length <= 4,
+    tianHu,
+    diHu,
   };
 }
 

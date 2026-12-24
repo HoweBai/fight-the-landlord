@@ -52,9 +52,9 @@ describe('MAHJONG_FAN_INFO', () => {
     }
   });
 
-  it('天胡/地胡 wired=false；其余 wired=true', () => {
+  it('全部番型 wired=true（含天胡/地胡）', () => {
     for (const key of ALL_KEYS) {
-      expect(MAHJONG_FAN_INFO[key]?.wired, key).toBe(key !== 'tianHu' && key !== 'diHu');
+      expect(MAHJONG_FAN_INFO[key]?.wired, key).toBe(true);
     }
   });
 });

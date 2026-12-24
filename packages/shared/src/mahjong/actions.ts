@@ -180,6 +180,8 @@ function drawFor(s: MahjongSession, seat: number, fromKong: boolean): void {
   }
   const player = s.players[seat]!;
   player.hand.push(next);
+  // 过水锁：自己摸牌后解除（含杠后补牌；§3/§5.2）。放在强胡检查之前。
+  player.passedHu = [];
   s.lastDraw = { seat, tile: next, fromKong };
   nextTurn(s, seat);
   // 最后 4 张能胡必胡：自摸自动胡。
@@ -417,6 +419,7 @@ function resolveClaims(s: MahjongSession): void {
   const pc = s.pendingClaims;
   if (!pc) return;
   const huSeats: number[] = [];
+  const huScores = new Map<number, ScoreResult>();
   for (const seat of pc.candidates) {
     if (pc.responses.some((r) => r.seat === seat && r.claim === 'hu')) {
       const check = checkHu(
@@ -427,7 +430,10 @@ function resolveClaims(s: MahjongSession): void {
         pc.kind === 'rob',
         pc.kind === 'claim' && pc.gangShootSeq !== undefined,
       );
-      if (check.ok) huSeats.push(seat);
+      if (check.ok) {
+        huSeats.push(seat);
+        huScores.set(seat, check.score!);
+      }
     }
   }
 
@@ -438,19 +444,14 @@ function resolveClaims(s: MahjongSession): void {
     }
     for (let i = 0; i < huSeats.length; i += 1) {
       const seat = huSeats[i]!;
-      const check = checkHu(
-        s,
-        seat,
-        pc.discard,
-        false,
-        pc.kind === 'rob',
-        pc.kind === 'claim' && pc.gangShootSeq !== undefined,
-      );
+      // 复用候选阶段算好的分：一炮多响时首个 markHu 会改动来源弃牌/胡历史，
+      // 若此处重算，天胡/地胡上下文可能被第二个赢家看到而翻转。
+      const score = huScores.get(seat)!;
       // 抢杠一炮多响：物理杠牌只从杠者手牌移除一次；后续赢家按「复制一张」处理
       //（tileFromHand=false 不会去 discards 删除，只把牌加入自己手牌）——xzdd 既有行为。
       // xlch：来源移除只由第一个赢家执行（firstWinner），赢家手牌均不加牌；
       // `tileFromHand` 只在 firstWinner 时有意义（抢杠 i=0 为 true）。
-      markHu(s, seat, pc.fromSeat, pc.discard, check.score!, pc.kind === 'rob' && i === 0, i === 0);
+      markHu(s, seat, pc.fromSeat, pc.discard, score, pc.kind === 'rob' && i === 0, i === 0);
     }
     s.pendingClaims = null;
     if (checkFinished(s)) return;
@@ -603,8 +604,13 @@ export function applyMahjongAction(
         s.lastDraw?.fromKong === true
           ? [...s.scoreEvents].reverse().find((e) => e.kind === 'gang' && e.seat === seat)?.seq
           : undefined;
+      const priorDiscards =
+        typeof s.discardCount === 'number'
+          ? s.discardCount
+          : s.players.reduce((n, p) => n + p.discards.length, 0);
       player.hand = removeTile(player.hand, action.tile);
       player.discards.push(action.tile);
+      s.discardCount = priorDiscards + 1;
       s.lastDiscard = { seat, tile: action.tile };
       s.lastDraw = null;
       const pc = {

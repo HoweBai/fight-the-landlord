@@ -83,6 +83,11 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   pendingClaims: MahjongPendingClaims | null;
   lastDiscard: { seat: number; tile: Tile } | null;
   lastDraw: { seat: number; tile: Tile; fromKong: boolean } | null;
+  /**
+   * 本局累计弃牌次数（**单调递增，不因 markHu 删除来源弃牌而回落**）。
+   * 用于天胡/地胡判定；旧会话缺字段时 `huContext` 回退按 `players[].discards` 求和。
+   */
+  discardCount?: number;
   scoreEvents: MahjongScoreEvent[];
   /** 换三张方向（记录/回放审计）。 */
   exchangeDirection?: 'clockwise' | 'counterclockwise' | 'opposite';
@@ -167,6 +172,7 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
     pendingClaims: null,
     lastDiscard: null,
     lastDraw: null,
+    discardCount: 0,
     scoreEvents: [],
     windowId: exchange ? 'exchange' : 'lack',
     windowSeq: 0,

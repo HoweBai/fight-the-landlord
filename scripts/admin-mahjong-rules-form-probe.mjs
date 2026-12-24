@@ -257,7 +257,7 @@ async function runMainScenario(variant) {
     `${tag} 视图中不渲染另一变体规则卡（实测 ${cardOf(w, sibKey) === null ? '无' : '有'}）`,
   );
   ok(qa(w, '#settings-rows .mj-group').length === 8, `${tag} 8 个分组（实测 ${qa(w, '#settings-rows .mj-group').length}）`);
-  ok(qa(w, '#settings-rows .mj-field').length === 20, `${tag} 20 个字段控件（实测 ${qa(w, '#settings-rows .mj-field').length}）`);
+  ok(qa(w, '#settings-rows .mj-field').length === 19, `${tag} 19 个字段控件（实测 ${qa(w, '#settings-rows .mj-field').length}）`);
   const selectableKeyMain = `game.mahjong.${variant}.exchangeThreeSelectable`;
   ok(cardOf(w, selectableKeyMain) === null, `${tag} 换三张可选键不单独渲染简单行`);
   const modeSelectMain = fieldOf(w, rulesKey, 'exchangeThreeEnabled')?.querySelector('select');
@@ -276,9 +276,9 @@ async function runMainScenario(variant) {
   ok(descOf('fanTable.qingYiSe').includes('同一花色'), `${tag} 清一色说明渲染`);
   ok(caveatOf('fanTable.gen').includes('不计'), `${tag} 根边界说明渲染`);
   ok(descOf('optionalFans.perGang').includes('每个副露杠'), `${tag} 每杠说明渲染`);
-  ok(adminOf('optionalFans.tianHu').includes('从未置位'), `${tag} 天胡内部说明渲染`);
-  ok(fieldOf(w, rulesKey, 'optionalFans.tianHu')?.querySelector('.mj-fan-wired')?.textContent.includes('未接入'),
-    `${tag} 天胡 wired 徽标`);
+  ok(adminOf('optionalFans.tianHu').includes('触发：'), `${tag} 天胡内部说明渲染`);
+  ok(fieldOf(w, rulesKey, 'optionalFans.tianHu')?.querySelector('.mj-fan-wired') === null,
+    `${tag} 天胡无未接入徽标`);
   const descRows = fanRows.filter((row) => row.querySelector('.mj-fan-desc'));
   const uniqueDesc = new Set(descRows.map((row) => row.querySelector('.mj-fan-desc')?.textContent));
   ok(uniqueDesc.size === descRows.length, `${tag} 说明不是同一段复制（实测 ${uniqueDesc.size}/${descRows.length}）`);

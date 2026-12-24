@@ -2468,8 +2468,8 @@ onUnmounted(() => stopBgm());
                         <text>过水规则</text>
                         <select v-model="chengduForm.passHuMode" data-field="passHuMode">
                           <option value="off">不限制</option>
-                          <option value="sameTile">同张可胡</option>
-                          <option value="sameTileOrHigherFan">同张或加番可胡</option>
+                          <option value="sameTile">自己摸牌前不可再胡同一张</option>
+                          <option value="sameTileOrHigherFan">自己摸牌前需番更高</option>
                         </select>
                       </label>
                       <label class="game__sx-field">
@@ -2507,13 +2507,6 @@ onUnmounted(() => stopBgm());
                         <select v-model="chengduForm.huazhuPayees" data-field="huazhuPayees">
                           <option value="active">未退场者付</option>
                           <option value="nonFlowerPig">非花猪者付</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>查叫</text>
-                        <select v-model="chengduForm.chajiaoAllSameState" data-field="chajiaoAllSameState">
-                          <option value="pay">同状态赔付</option>
-                          <option value="none">不赔付</option>
                         </select>
                       </label>
                       <label class="game__sx-field">

@@ -102,14 +102,15 @@ describe('buildMahjongRuleSummary', () => {
     expect(text).not.toContain('清七对 5 番');
   });
 
-  it('天胡/地胡值 > 0 但 wired=false ⇒ 只进预留列表', () => {
+  it('天胡/地胡已接线：配值 > 0 进入正式番行，不再列入预留', () => {
     const view = {
       ...chengdu,
       optionalFans: { ...chengdu.optionalFans, tianHu: 6, diHu: 6 },
     };
     const text = buildMahjongRuleSummary(view);
-    expect(text).toContain('预留未启用：天胡、地胡');
-    expect(text).not.toMatch(/· 天胡 \d+ 番/);
+    expect(text).not.toContain('预留未启用');
+    expect(text).toContain('天胡 6 番');
+    expect(text).toContain('地胡 6 番');
   });
 
   it('pingHu=0 ⇒ 明示引擎兜底 1 番，且不混进未启用列表', () => {

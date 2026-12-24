@@ -273,7 +273,7 @@ async function runMainScenario(variant) {
   ok(qa(w, `[data-key="${rulesKey}"] .mj-group`).length === 12,
     `${tag} 12 个分组（4 红中 + 8 四川；实测 ${qa(w, `[data-key="${rulesKey}"] .mj-group`).length}）`);
   const fieldRows = qa(w, `[data-key="${rulesKey}"] .mj-field`);
-  ok(fieldRows.length === 35, `${tag} 35 个字段控件（实测 ${fieldRows.length}）`);
+  ok(fieldRows.length === 34, `${tag} 34 个字段控件（实测 ${fieldRows.length}）`);
   const fanRows = qa(w, `[data-key="${rulesKey}"] .mj-fan-row`);
   ok(fanRows.length === 34, `${tag} 34 个番表行（实测 ${fanRows.length}）`);
   ok(

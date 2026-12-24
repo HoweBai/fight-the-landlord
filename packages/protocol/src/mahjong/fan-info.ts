@@ -216,18 +216,18 @@ const FAN_INFO: Record<string, MahjongFanInfo> = {
     playerCaveat: '按副露杠数判定；手牌未杠四张不算。',
   },
   tianHu: {
-    label: '天胡', kind: 'optionalMain', wired: false,
-    desc: '主番候选：天胡（庄家开局即胡）。',
-    example: '庄家发牌后未出牌即成胡',
-    playerCaveat: '当前版本预留未启用。',
-    adminOnly: '计分侧已有分支（scoring.ts），但 huContext() 从未置位；配置开启也不会触发。',
+    label: '天胡', kind: 'optionalMain', wired: true,
+    desc: '主番候选：天胡（庄家第一手自成胡）。',
+    example: '庄家发牌/换三张定缺后未出牌，首摸即成胡',
+    playerCaveat: '默认 0 关闭；后台配 >0 启用。成立时只算该主番，不再叠加其他主番/另加番。',
+    adminOnly: '触发：庄家自摸，且全场弃牌数为 0、未发生杠/胡、非杠后补牌。',
   },
   diHu: {
-    label: '地胡', kind: 'optionalMain', wired: false,
-    desc: '主番候选：地胡（闲家首巡即胡）。',
-    example: '闲家首巡成胡',
-    playerCaveat: '当前版本预留未启用。',
-    adminOnly: '计分侧已有分支（scoring.ts），但 huContext() 从未置位；地胡定义（首摸/首打被胡）尚未裁决。',
+    label: '地胡', kind: 'optionalMain', wired: true,
+    desc: '主番候选：地胡（闲家胡庄家本局第一张弃牌）。',
+    example: '庄家打出本局第一张牌，闲家用该牌点炮胡',
+    playerCaveat: '默认 0 关闭；后台配 >0 启用。抢杠、庄家胡、已有杠/第二张弃牌不触发；成立时只算该主番。',
+    adminOnly: '触发：非庄家点炮胡庄家本局第一张弃牌（全场弃牌数=1、无杠/无胡、非抢杠）。',
   },
 };
 

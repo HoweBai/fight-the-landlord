@@ -8,6 +8,8 @@
  * - `huazhuPayees='nonFlowerPig'` 的有意修正（参与集合改 eligible）；
  * - 零和与 `variant` 返回（D16 记录真源）。
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type {
   MahjongHuInfo,
@@ -358,5 +360,53 @@ describe('旧会话兼容：缺省 variant 按 xzdd 结算', () => {
     const result = settleMahjong(legacy);
     expect(result.variant).toBe('xzdd');
     expectZeroSum(result);
+  });
+});
+
+describe('规则对齐：查叫全员同状态已废弃', () => {
+  it('混合状态：none/pay 两档事件账完全一致（都产生查叫）', () => {
+    const base = settleMahjong(endedSession({
+      variant: 'xzdd',
+      hands: [READY, NOT_READY, NOT_READY_2, FLOWER_PIG],
+      endReason: 'wallEmpty',
+    }));
+    const withNone = settleMahjong(endedSession({
+      variant: 'xzdd',
+      hands: [READY, NOT_READY, NOT_READY_2, FLOWER_PIG],
+      endReason: 'wallEmpty',
+      rules: { ...DEFAULT_CHENGDU_RULES, huazhuMode: 'off', chajiaoAllSameState: 'none' },
+    }));
+    const withPay = settleMahjong(endedSession({
+      variant: 'xzdd',
+      hands: [READY, NOT_READY, NOT_READY_2, FLOWER_PIG],
+      endReason: 'wallEmpty',
+      rules: { ...DEFAULT_CHENGDU_RULES, huazhuMode: 'off', chajiaoAllSameState: 'pay' },
+    }));
+    expect(base.chajiao.length).toBeGreaterThan(0);
+    expect(withNone.chajiao).toEqual(withPay.chajiao);
+    expect(withNone.events).toEqual(withPay.events);
+    expect(withNone.scoreChanges).toEqual(withPay.scoreChanges);
+  });
+
+  it('全员同状态（全听/全未听）：两档都不产生查叫事件', () => {
+    for (const hands of [
+      [READY, READY, READY, READY] as [Tile[], Tile[], Tile[], Tile[]],
+      [NOT_READY, NOT_READY_2, NOT_READY, NOT_READY_2] as [Tile[], Tile[], Tile[], Tile[]],
+    ]) {
+      for (const mode of ['none', 'pay'] as const) {
+        const r = settleMahjong(endedSession({
+          variant: 'xzdd',
+          hands,
+          endReason: 'wallEmpty',
+          rules: { ...DEFAULT_CHENGDU_RULES, huazhuMode: 'off', chajiaoAllSameState: mode },
+        }));
+        expect(r.chajiao, mode).toEqual([]);
+      }
+    }
+  });
+
+  it('源码契约：settle.ts 不再读取 chajiaoAllSameState', () => {
+    const src = readFileSync(join(__dirname, 'settle.ts'), 'utf8');
+    expect(src).not.toContain('rules.chajiaoAllSameState');
   });
 });

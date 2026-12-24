@@ -238,8 +238,8 @@ function directionText(dir: MahjongRulesClientView['exchangeDirection']): string
 
 function passHuText(mode: MahjongRulesClientView['passHuMode']): string {
   switch (mode) {
-    case 'sameTile': return '同张不可再胡';
-    case 'sameTileOrHigherFan': return '同张或加番可胡';
+    case 'sameTile': return '同张不可再胡（自己摸牌后解除）';
+    case 'sameTileOrHigherFan': return '同张或加番可胡（自己摸牌后解除）';
     default: return '不限制';
   }
 }

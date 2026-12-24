@@ -6,7 +6,7 @@
  * 失败、房间软锁。本文件锁死 claims 层门控。
  */
 import { describe, expect, it } from 'vitest';
-import { ProtocolError } from '@fight-the-landlord/protocol';
+import { ProtocolError, tileType } from '@fight-the-landlord/protocol';
 import type { MahjongHuInfo, MahjongVariant, Tile } from '@fight-the-landlord/protocol';
 import { createMahjongDeck } from './deck';
 import { createMahjongSession } from './session';
@@ -200,5 +200,101 @@ describe('血流成河（xlch）：已胡者响应窗口只可胡/过', () => {
     xzdd.players[1]!.hu = xzdd.players[1]!.huHistory[0]!;
     expect(canPeng(xzdd, 1, t(1, 9))).toBe(false);
     expect(canGangFromDiscard(xzdd, 1, t(1, 9))).toBe(false);
+  });
+});
+
+describe('规则对齐：过水锁 / 天胡地胡', () => {
+  const withFans = (over: Partial<typeof DEFAULT_CHENGDU_RULES.optionalFans>) => ({
+    ...DEFAULT_CHENGDU_RULES,
+    optionalFans: { ...DEFAULT_CHENGDU_RULES.optionalFans, ...over },
+  });
+
+  it('过水：自己摸牌后清除 passedHu；过水后碰（未摸牌）仍保持锁', () => {
+    const rules = { ...DEFAULT_CHENGDU_RULES, passHuMode: 'sameTile' as const };
+    const s = makeGame([wait4, junk, junk, [t(1, 9), ...junk.slice(0, 12)]], 3, rules);
+    s.players[0]!.passedHu.push({ tile: tileType(t(1, 4)), fan: 1 });
+    expect(checkHu(s, 0, t(1, 4), false).ok, '自己摸牌前仍锁').toBe(false);
+
+    const afterDraw = applyMahjongAction(s, 3, { type: 'discard', tile: t(1, 9) }, () => 0);
+    expect(afterDraw.lastDraw?.seat).toBe(0);
+    expect(afterDraw.players[0]!.passedHu, 'drawFor 后 passedHu 清空').toEqual([]);
+    expect(afterDraw.discardCount).toBe(1);
+
+    // 过水 → 碰（不摸牌）⇒ 仍锁定；不能用“碰后刷新”绕过
+    const peng = makeGame([wait4, [t(1, 1), t(1, 1), ...junk.slice(0, 11)], junk, junk], 1, rules);
+    peng.players[0]!.passedHu.push({ tile: tileType(t(1, 1)), fan: 1 });
+    const claim = applyMahjongAction(peng, 1, { type: 'discard', tile: t(1, 1) }, () => 0);
+    expect(claim.state).toBe('claim');
+    const afterPeng = applyMahjongAction(claim, 0, { type: 'claim', claim: 'peng' }, () => 0);
+    expect(afterPeng.currentPlayer).toBe(0);
+    expect(afterPeng.lastDraw).toBeNull();
+    expect(afterPeng.players[0]!.passedHu, '碰不摸牌，过水锁保留').toHaveLength(1);
+  });
+
+  it('天胡：庄家首手自摸（无弃牌/无杠/无胡/非杠后补牌）成立；反例不成立', () => {
+    const rules = withFans({ tianHu: 6 });
+    const winning14 = [...ranks(0, [1, 2, 3, 4, 5, 6, 7, 8, 9]), ...ranks(1, [1, 1, 1, 5, 5])];
+    const base = makeGame([winning14, junk, junk, junk], 0, rules);
+    const hit = checkHu(base, 0, t(1, 5), true);
+    expect(hit.ok).toBe(true);
+    expect(hit.score?.baseName).toBe('tianHu');
+
+    const withDiscard = makeGame([winning14, junk, junk, junk], 0, rules);
+    withDiscard.discardCount = 1;
+    expect(checkHu(withDiscard, 0, t(1, 5), true).score?.baseName).not.toBe('tianHu');
+
+    const afterKong = makeGame([winning14, junk, junk, junk], 0, rules);
+    afterKong.lastDraw = { seat: 0, tile: t(1, 5), fromKong: true };
+    expect(checkHu(afterKong, 0, t(1, 5), true).score?.baseName).not.toBe('tianHu');
+
+    const hadGang = makeGame([winning14, junk, junk, junk], 0, rules);
+    hadGang.scoreEvents.push({
+      kind: 'gang', seq: 1, seat: 0, gang: 'concealed', tile: t(0, 1), payers: [],
+    });
+    expect(checkHu(hadGang, 0, t(1, 5), true).score?.baseName).not.toBe('tianHu');
+
+    const hadHu = makeGame([winning14, junk, junk, junk], 0, rules);
+    hadHu.players[2]!.huHistory.push(priorHu(2));
+    expect(checkHu(hadHu, 0, t(1, 5), true).score?.baseName).not.toBe('tianHu');
+  });
+
+  it('地胡：闲家胡庄家第一张弃牌成立；一炮多响均成立且不依赖 discards 长度', () => {
+    const rules = withFans({ diHu: 6 });
+    const s = makeGame([discarder(t(1, 4)), wait4, wait4, junk], 0, rules);
+    s.players[0]!.discards = [t(1, 4)];
+    s.lastDiscard = { seat: 0, tile: t(1, 4) };
+    s.discardCount = 1;
+    const hit1 = checkHu(s, 1, t(1, 4), false);
+    expect(hit1.ok).toBe(true);
+    expect(hit1.score?.baseName).toBe('diHu');
+    const hit2 = checkHu(s, 2, t(1, 4), false);
+    expect(hit2.score?.baseName).toBe('diHu');
+
+    // 稳定性：markHu 删掉来源弃牌后 discards 为空，但 discardCount 仍为 1
+    s.players[0]!.discards = [];
+    expect(checkHu(s, 1, t(1, 4), false).score?.baseName).toBe('diHu');
+
+    const second = makeGame([discarder(t(1, 4)), wait4, junk, junk], 0, rules);
+    second.lastDiscard = { seat: 0, tile: t(1, 4) };
+    second.discardCount = 2;
+    expect(checkHu(second, 1, t(1, 4), false).score?.baseName).not.toBe('diHu');
+
+    const otherDiscarder = makeGame([discarder(t(1, 4)), wait4, junk, junk], 0, rules);
+    otherDiscarder.lastDiscard = { seat: 2, tile: t(1, 4) };
+    otherDiscarder.discardCount = 1;
+    expect(checkHu(otherDiscarder, 1, t(1, 4), false).score?.baseName).not.toBe('diHu');
+
+    const rob = makeGame([discarder(t(1, 4)), wait4, junk, junk], 0, rules);
+    rob.lastDiscard = { seat: 0, tile: t(1, 4) };
+    rob.discardCount = 1;
+    expect(checkHu(rob, 1, t(1, 4), false, true).score?.baseName).not.toBe('diHu');
+
+    const hadGang = makeGame([discarder(t(1, 4)), wait4, junk, junk], 0, rules);
+    hadGang.lastDiscard = { seat: 0, tile: t(1, 4) };
+    hadGang.discardCount = 1;
+    hadGang.scoreEvents.push({
+      kind: 'gang', seq: 1, seat: 0, gang: 'melded', tile: t(0, 1), payers: [],
+    });
+    expect(checkHu(hadGang, 1, t(1, 4), false).score?.baseName).not.toBe('diHu');
   });
 });
