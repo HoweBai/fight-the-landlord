@@ -33,6 +33,7 @@ import {
 } from '../metrics/currency.metrics';
 import {
   RECORDS_RECONCILE_DDZ_SQL,
+  RECORDS_RECONCILE_DDZ2_SQL,
   RECORDS_RECONCILE_FLOWS_SQL,
   RECORDS_RECONCILE_OPS_SQL,
   RECORDS_RECONCILE_PDK_SQL,
@@ -128,6 +129,8 @@ type PlayerRow = {
 
 type RecordAgg = {
   gameType: GameType;
+  /** 记录来源表；DDZ2 与 3 人同 gameType='doudizhu'，内部键需区分。 */
+  source: 'ddz' | 'ddz2' | 'pdk';
   roomCode: string;
   gameVersion: number;
   mode: string;
@@ -199,7 +202,9 @@ function toNullableNumber(value: unknown): number | null {
 }
 
 function recordKeyOf(record: RecordAgg): string {
-  return `${record.gameType}:${record.roomCode}:${record.gameVersion}`;
+  return record.source === 'ddz2'
+    ? `doudizhu2:${record.roomCode}:${record.gameVersion}`
+    : `${record.gameType}:${record.roomCode}:${record.gameVersion}`;
 }
 
 function ownerKeyOf(player: PlayerRow): string {
@@ -403,6 +408,14 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           maxTotalRows,
           'player_id',
         );
+        const ddz2 = await fetchAll<Record<string, unknown>>(
+          manager,
+          RECORDS_RECONCILE_DDZ2_SQL,
+          [marginFrom, marginTo], // game_records_ddz2p.ended_at = BIGINT(ms) ⇒ 绑 number
+          pageSize,
+          maxTotalRows,
+          'player_id',
+        );
         const pdk = await fetchAll<Record<string, unknown>>(
           manager,
           RECORDS_RECONCILE_PDK_SQL,
@@ -419,7 +432,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           maxTotalRows,
           'id',
         );
-        return { ops, flows, ddz, pdk, skips };
+        return { ops, flows, ddz, ddz2, pdk, skips };
       } finally {
         for (const sql of [
           'SET SESSION max_execution_time = DEFAULT',
@@ -444,6 +457,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
       ops: Array<Record<string, unknown>>;
       flows: Array<Record<string, unknown>>;
       ddz: Array<Record<string, unknown>>;
+      ddz2: Array<Record<string, unknown>>;
       pdk: Array<Record<string, unknown>>;
       skips: Array<Record<string, unknown>>;
     },
@@ -524,9 +538,10 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
     const records = new Map<string, RecordAgg>();
     const recordsByRoomVersion = new Map<string, RecordAgg[]>();
     const recordsByRoom = new Map<string, RecordAgg[]>();
-    for (const [rows, fixedGameType] of [
-      [data.ddz, 'doudizhu' as const],
-      [data.pdk, null],
+    for (const [rows, fixedGameType, source] of [
+      [data.ddz, 'doudizhu' as const, 'ddz' as const],
+      [data.ddz2, 'doudizhu' as const, 'ddz2' as const],
+      [data.pdk, null, 'pdk' as const],
     ] as const) {
       for (const raw of rows) {
         const recordId = Number(raw['record_id']);
@@ -534,11 +549,15 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
         const roomCode = String(raw['room_code'] ?? '');
         const gameVersion = Number(raw['game_version']);
         const endedAt = toEpochMs(raw['ended_at']);
-        const key = `${gameType}:${roomCode}:${gameVersion}`;
+        const key =
+          source === 'ddz2'
+            ? `ddz2:${roomCode}:${gameVersion}`
+            : `${gameType}:${roomCode}:${gameVersion}`;
         let record = records.get(key);
         if (record === undefined) {
           record = {
             gameType,
+            source,
             roomCode,
             gameVersion,
             mode: String(raw['mode'] ?? ''),
@@ -613,8 +632,12 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
       }
       const candidates = recordsByRoomVersion.get(key) ?? [];
       const exact = records.get(`${opGameType}:${key}`);
-      if (exact === undefined && candidates.length > 1) {
-        // 精确玩法缺失且 room:version 命中多条 ⇒ 无法判定配对（不静默并入正常）。
+      const sameGameSources = new Set(
+        candidates.filter((candidate) => candidate.gameType === opGameType).map((c) => c.source),
+      );
+      if ((exact === undefined && candidates.length > 1) || sameGameSources.size > 1) {
+        // 精确玩法缺失且 room:version 命中多条，或多个来源表争同一 room:version
+        // ⇒ 无法判定配对（不静默并入正常）。
         if (opInTarget || candidates.some((candidate) => inWindow(candidate.endedAt))) {
           buckets[opGameType].amountMismatch.add(`op:${op.id}:ambiguous`);
         }

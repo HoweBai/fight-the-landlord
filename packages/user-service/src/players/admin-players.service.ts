@@ -61,11 +61,12 @@ const SUMMARY_TTL_MS = 60_000;
  *  - PDK `ended_at` 本身就是 BIGINT ms。
  */
 const LAST_ACTIVE_MS_EXPR =
-  'CASE WHEN d.last_seen IS NULL AND g.last_game IS NULL AND pg.last_game_ms IS NULL THEN NULL ' +
+  'CASE WHEN d.last_seen IS NULL AND g.last_game IS NULL AND pg.last_game_ms IS NULL AND dg.last_game_ms IS NULL THEN NULL ' +
   'ELSE GREATEST(' +
   "COALESCE(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', d.last_seen) DIV 1000, 0), " +
   "COALESCE(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', g.last_game) DIV 1000, 0), " +
-  'COALESCE(pg.last_game_ms, 0)' +
+  'COALESCE(pg.last_game_ms, 0), ' +
+  'COALESCE(dg.last_game_ms, 0)' +
   ') END';
 
 /** 玩家列表/汇总共用的 from 片段（设备 + DDZ 最近局 + PDK 最近局）。 */
@@ -88,7 +89,14 @@ const PLAYERS_FROM_SQL = `
     JOIN game_records_pdk r ON r.id = p.record_id
     WHERE p.user_id IS NOT NULL AND p.is_robot = 0 AND r.mode IN ('random','gold')
     GROUP BY p.user_id
-  ) pg ON pg.user_id = u.id`;
+  ) pg ON pg.user_id = u.id
+  LEFT JOIN (
+    SELECT p.user_id, MAX(p.ended_at) AS last_game_ms
+    FROM game_record_players_ddz2p p
+    JOIN game_records_ddz2p r ON r.id = p.record_id
+    WHERE p.user_id IS NOT NULL AND p.is_robot = 0 AND r.mode IN ('random','gold')
+    GROUP BY p.user_id
+  ) dg ON dg.user_id = u.id`;
 
 /**
  * 玩家管理页读面（2026-10-22）。
@@ -197,6 +205,8 @@ export class AdminPlayersService {
     Array<{
       recordId: number;
       gameType: 'doudizhu' | 'paodekuai';
+      /** 仅二人斗地主行显式带 2（用于后台区分 2 人/3 人斗地主）。 */
+      playerCount?: number;
       mode: string;
       baseScore: number;
       role: string | null;
@@ -211,11 +221,19 @@ export class AdminPlayersService {
     ])) as Array<{ id: unknown }>;
     if (users.length === 0) throw new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户');
 
-    // 两表各自取 limit 后合并（排序/截断在合并后做；不按 mode 过滤 —— 保留 DDZ 现行为）。
-    const [ddzRows, pdkRows] = await Promise.all([
+    // 三表各自取 limit 后合并（排序/截断在合并后做；不按 mode 过滤 —— 保留 DDZ 现行为）。
+    const [ddzRows, ddz2Rows, pdkRows] = await Promise.all([
       this.dataSource.query(
         `SELECT p.record_id, r.mode, r.base_score, p.role, p.won, p.score_change, p.money_delta, p.ended_at
          FROM game_record_players p JOIN game_records r ON r.id = p.record_id
+         WHERE p.user_id = ? AND p.is_robot = 0
+         ORDER BY p.ended_at DESC, p.record_id DESC LIMIT ?`,
+        [userId, limit],
+      ) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(
+        `SELECT p.record_id, r.mode, r.base_score, p.role, p.won, p.score_change,
+                p.money_delta, p.ended_at
+         FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
          WHERE p.user_id = ? AND p.is_robot = 0
          ORDER BY p.ended_at DESC, p.record_id DESC LIMIT ?`,
         [userId, limit],
@@ -242,6 +260,19 @@ export class AdminPlayersService {
         moneyDelta:
           r.money_delta === null || r.money_delta === undefined ? null : Number(r.money_delta),
         endedAt: toEpochMs(r.ended_at),
+      })),
+      ...ddz2Rows.map((r) => ({
+        recordId: Number(r.record_id),
+        gameType: 'doudizhu' as const,
+        playerCount: 2 as const,
+        mode: String(r.mode),
+        baseScore: Number(r.base_score),
+        role: String(r.role),
+        won: Number(r.won) === 1,
+        scoreChange: Number(r.score_change),
+        moneyDelta:
+          r.money_delta === null || r.money_delta === undefined ? null : Number(r.money_delta),
+        endedAt: Number(r.ended_at),
       })),
       ...pdkRows.map((r) => ({
         recordId: Number(r.record_id),
@@ -342,7 +373,7 @@ export class AdminPlayersService {
     const out = new Map<string, { devices: number; games: number; wins: number; lastGame: number | null; riskStatus: string | null }>();
     if (ids.length === 0) return out;
     const ph = ids.map(() => '?').join(',');
-    const [deviceRows, gameRows, pdkGameRows, riskRows] = await Promise.all([
+    const [deviceRows, gameRows, ddz2GameRows, pdkGameRows, riskRows] = await Promise.all([
       this.dataSource.query(
         `SELECT user_id, COUNT(DISTINCT device_id) AS devices FROM user_devices
          WHERE user_id IN (${ph}) AND last_seen_at >= ? GROUP BY user_id`,
@@ -351,6 +382,13 @@ export class AdminPlayersService {
       this.dataSource.query(
         `SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins, MAX(p.ended_at) AS last_game
          FROM game_record_players p JOIN game_records r ON r.id = p.record_id
+         WHERE p.user_id IN (${ph}) AND p.is_robot = 0 AND r.mode IN ('random','gold')
+         GROUP BY p.user_id`,
+        ids,
+      ) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(
+        `SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins, MAX(p.ended_at) AS last_game_ms
+         FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
          WHERE p.user_id IN (${ph}) AND p.is_robot = 0 AND r.mode IN ('random','gold')
          GROUP BY p.user_id`,
         ids,
@@ -376,6 +414,16 @@ export class AdminPlayersService {
       e.games = Number(r.games ?? 0);
       e.wins = Number(r.wins ?? 0);
       e.lastGame = r.last_game === null || r.last_game === undefined ? null : toEpochMs(r.last_game);
+    }
+    // 二人斗地主并入（games/wins 相加；lastGame 取较晚者，BIGINT ms）
+    for (const r of ddz2GameRows) {
+      const e = out.get(String(r.user_id))!;
+      e.games += Number(r.games ?? 0);
+      e.wins += Number(r.wins ?? 0);
+      if (r.last_game_ms !== null && r.last_game_ms !== undefined) {
+        const ms = Number(r.last_game_ms);
+        if (Number.isFinite(ms)) e.lastGame = e.lastGame === null ? ms : Math.max(e.lastGame, ms);
+      }
     }
     // A2：PDK 聚合并入（games/wins 相加；lastGame 取较晚者，BIGINT ms）
     for (const r of pdkGameRows) {

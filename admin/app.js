@@ -6529,8 +6529,8 @@ function textCell(value, { num = false } = {}) {
 }
 
 /** A2：玩法中文标签（null/undefined = 未标注/非游戏流水）。 */
-function gameLabelText(gameType) {
-  if (gameType === 'doudizhu') return '斗地主';
+function gameLabelText(gameType, playerCount) {
+  if (gameType === 'doudizhu') return playerCount === 2 ? '斗地主（2 人）' : '斗地主';
   if (gameType === 'paodekuai') return '跑得快';
   if (gameType === 'mahjong') return '麻将';
   return '—';
@@ -8092,7 +8092,7 @@ function renderRiskDetail(td, row, d) {
       ? d.stats.byGame.mahjong.winRate.toFixed(3)
       : '—';
   byGame.textContent =
-    `分玩法：斗地主 ${ddzGames} 局 / ${ddzWins} 胜 · 胜率 ${ddzRate}；` +
+    `分玩法：斗地主（含二人场）${ddzGames} 局 / ${ddzWins} 胜 · 胜率 ${ddzRate}；` +
     `跑得快 ${pdkGames} 局 / ${pdkWins} 胜 · 胜率 ${pdkRate}；` +
     `麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
   td.append(byGame);
@@ -9412,7 +9412,7 @@ async function showPlayerDetail(row) {
   line(`用户ID：${p.userId ?? row.userId}`);
   line(`手机号：${p.phone ?? row.phone}　昵称：${p.nickname ?? '—'}`);
   line(`状态：${p.status ?? row.status}　在线：${(p.online ?? row.online) ? '是' : '否'}　注册：${fmtTime(p.createdAt)}`);
-  line(`最后活跃：${fmtTime(row.lastActiveAt)}　设备数（窗口）：${d.stats?.deviceCount ?? row.deviceCount}　对局/胜场（两玩法合计）：${d.stats?.games ?? row.games} / ${d.stats?.wins ?? row.wins}`);
+  line(`最后活跃：${fmtTime(row.lastActiveAt)}　设备数（窗口）：${d.stats?.deviceCount ?? row.deviceCount}　对局/胜场（全部玩法合计）：${d.stats?.games ?? row.games} / ${d.stats?.wins ?? row.wins}`);
 
   section('余额与充值');
   const recharge = playersState.recharges.get(row.userId);
@@ -9427,7 +9427,7 @@ async function showPlayerDetail(row) {
   box.append(simpleTable(
     ['玩法', '模式', '底分', '身份', '结果', '积分变化', '时间'],
     gameRows.map((g) => [
-      gameLabelText(g.gameType),
+      gameLabelText(g.gameType, g.playerCount),
       g.mode,
       g.baseScore,
       g.role ?? '—',
