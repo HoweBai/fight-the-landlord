@@ -39,6 +39,7 @@ describe('GameType / GameMeta', () => {
     expect(GAME_META.mahjong.defaultPlayerCount).toBe(4);
     expect(GAME_META.mahjong.capabilities.cardCounter).toBe(false);
     expect(GAME_META.mahjong.capabilities.bots).toBe(true);
+    expect(GAME_META.mahjong.capabilities.voiceAnnouncements).toBe(true);
   });
 
   it('capabilitiesFor：斗地主 2 人关闭机器人与记牌器，3 人保持', () => {

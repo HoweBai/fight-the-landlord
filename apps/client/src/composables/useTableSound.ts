@@ -29,6 +29,7 @@ import { useGameStore } from '../stores/game';
 import { playCue, cueForBid, cueForPass } from '../audio';
 import { cueForPlay } from '../audio/play-cues';
 import { cueForPdkPlay } from '../audio/pdk-play-cues';
+import { mahjongMeldVoiceCue, mahjongTileVoiceCue } from '../audio/mahjong-voice';
 import { haptic } from '../feedback/haptics';
 import { meldKey, parseMeldKey, type ParsedMeldKey } from '../game/mahjong-keys';
 
@@ -136,6 +137,10 @@ export function useTableSound(): void {
   const mahjongMeldKeys = (v: MahjongPlayerView | null): string[] =>
     (v?.melds ?? []).flatMap((melds, seat) => melds.map((m, i) => meldKey(seat, m, i)));
 
+  /** 每座弃牌序列指纹（牌面 s:r 逗号串）：不依赖长度，覆盖 markHu 删除弃牌。 */
+  const mahjongDiscardSigs = (v: MahjongPlayerView | null): string[] =>
+    (v?.discards ?? []).map((d) => d.map((t) => `${t.s}:${t.r}`).join(','));
+
   /**
    * 局首谓词（与 Board 的 `dealEpoch` 同一口径）：本局第一版（version === 1）
    * 且仍处于换三张 / 定缺。v>1 只可能是中途挂载 / 重连 ⇒ 不补洗牌。
@@ -146,7 +151,7 @@ export function useTableSound(): void {
   let lastMjMelds = new Set(mahjongMeldKeys(store.mahjongView));
   let lastMjHu = (store.mahjongView?.huInfos ?? []).length;
   let lastMjHandLen = (store.mahjongView?.hand ?? []).length;
-  let lastMjDiscards = (store.mahjongView?.discards ?? []).map((d) => d.length);
+  let lastMjDiscards = mahjongDiscardSigs(store.mahjongView);
   let lastMjClaims = (store.mahjongView?.claimsForMe ?? []).length;
   let lastMjCurrent = store.mahjongView?.currentPlayer ?? null;
   let lastMjPhase = store.mahjongView?.state ?? null;
@@ -161,7 +166,7 @@ export function useTableSound(): void {
     lastMjMelds = new Set(mahjongMeldKeys(v));
     lastMjHu = (v.huInfos ?? []).length;
     lastMjHandLen = (v.hand ?? []).length;
-    lastMjDiscards = (v.discards ?? []).map((d) => d.length);
+    lastMjDiscards = mahjongDiscardSigs(v);
     lastMjClaims = (v.claimsForMe ?? []).length;
     lastMjCurrent = v.currentPlayer;
     lastMjPhase = v.state;
@@ -210,6 +215,7 @@ export function useTableSound(): void {
         if (!parsed) continue;
         if (parsed.kind === 'peng') playCue('MjPeng');
         else if (parsed.kind === 'angang') playCue('MjRain');
+        else if (parsed.kind === 'chi') playCue(mahjongMeldVoiceCue('chi') ?? 'MjPeng');
         else {
           // 同座同牌的碰升级为补杠 ⇒ 通用杠声；其余新杠 ⇒ 刮风。
           playCue(
@@ -234,14 +240,28 @@ export function useTableSound(): void {
       // 碰/杠/胡提示：claimsForMe 从无到有（服务端算好的候选）⇒ 理牌声。
       if (lastMjClaims === 0 && (v.claimsForMe ?? []).length > 0) playCue('MjSort');
       const mySeat = store.mySeat ?? v.seat;
-      // 自己出牌：**我的**弃牌数组增长才响（服务端确认后的视图 diff，不在 emit 路径补回声）。
-      // 出牌是轻响的 MjSort（v5 §2.3 / v6 §4 裁定，不播 MjDeal）。
+      const discSigs = mahjongDiscardSigs(v);
+      // 出牌：按座位弃牌序列差分（不依赖长度——点炮胡时 markHu 会删除来源弃牌）。
+      // 有数牌语音则播报；无语音（字牌/红中）仅本人出牌回落 MjSort；本人出牌恒轻震。
       // 不按相位过滤：出牌后若有人可碰/杠/胡，同一版视图的 state 已是 `claim`，弃牌仍是我出的。
-      if (
-        ((v.discards ?? [])[mySeat]?.length ?? 0) > (lastMjDiscards[mySeat] ?? 0)
-      ) {
-        playCue('MjSort');
-        haptic('light');
+      for (let seat = 0; seat < discSigs.length; seat += 1) {
+        const prevSig = lastMjDiscards[seat] ?? '';
+        const nextSig = discSigs[seat] ?? '';
+        if (prevSig === nextSig) continue;
+        const oldLen = prevSig === '' ? 0 : prevSig.split(',').length;
+        const newLen = nextSig === '' ? 0 : nextSig.split(',').length;
+        const oldLast = prevSig === '' ? '' : prevSig.slice(prevSig.lastIndexOf(',') + 1);
+        const nextArr = (v.discards ?? [])[seat] ?? [];
+        const newLastTile = nextArr[nextArr.length - 1];
+        if (!newLastTile) continue;
+        const newLast = `${newLastTile.s}:${newLastTile.r}`;
+        const appended =
+          newLen > oldLen || (newLen === oldLen && newLen > 0 && newLast !== oldLast);
+        if (!appended) continue;
+        const cue = mahjongTileVoiceCue(newLastTile);
+        if (cue) playCue(cue);
+        else if (seat === mySeat) playCue('MjSort');
+        if (seat === mySeat) haptic('light');
       }
       // 回合切换：轮到我（play）⇒ 轻震一次（进入 play 那一版也算）。
       if (
@@ -254,7 +274,7 @@ export function useTableSound(): void {
       lastMjMelds = new Set(melds);
       lastMjHu = (v.huInfos ?? []).length;
       lastMjHandLen = (v.hand ?? []).length;
-      lastMjDiscards = (v.discards ?? []).map((d) => d.length);
+      lastMjDiscards = discSigs;
       lastMjClaims = (v.claimsForMe ?? []).length;
       lastMjCurrent = v.currentPlayer;
       lastMjPhase = v.state;

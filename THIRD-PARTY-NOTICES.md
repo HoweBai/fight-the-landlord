@@ -51,8 +51,11 @@ recorded license. Their terms are unknown; they are not covered by the root
   `Z_right` / `mjEmpty` 中按 plist 坐标裁切得到（脚本
   `scripts/extract-mahjong-tiles.mjs`）；同名衍生仓库 `zhaozhifei/scmj`、
   `copperlib/majiang-cocos-creator` 的素材与本仓库所取文件逐字节一致。
-- `apps/client/src/pages/table/static/audio/mahjong/*.mp3`（碰/杠/胡/刮风/下雨/
+- `apps/client/src/pages/table/static/audio/Mj_*.mp3`（碰/杠/胡/刮风/下雨/
   发牌/洗牌/理牌/倒计时/两首 BGM）同出该仓库的音频目录。
+- `apps/client/src/pages/table/static/audio/Mj_voice_*.mp3`（万/筒/条 1–9 与「吃」
+  共 28 条）从该仓库 `client/assets/resources/sounds/nv/` 的 `1–9`、`11–19`、`21–29`
+  与 `chi.mp3` 复制并重命名。
 
 上述素材**未取得独立书面授权**，权属与再分发条款仍待核实，不适用根 `LICENSE`。
 

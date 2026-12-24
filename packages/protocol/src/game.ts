@@ -85,7 +85,7 @@ export const GAME_META = {
       cardCounter: false,
       bots: true,
       goldRoom: true,
-      voiceAnnouncements: false,
+      voiceAnnouncements: true,
     },
   },
 } as const satisfies Readonly<Record<GameType, GameMeta>>;

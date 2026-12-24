@@ -62,7 +62,7 @@ beforeEach(() => {
 describe('cue 表（纯数据）', () => {
   it('每个值都指向本地 audio 目录（主包 /static/audio 或牌桌分包 /pages/table/static/audio）的 .mp3', () => {
     const entries = Object.entries(CUES);
-    expect(entries).toHaveLength(75);
+    expect(entries).toHaveLength(103);
     // 项 6 分包后：牌桌音效在分包，大厅 BGM 留主包。
     const localMp3 = /^\/(?:static|pages\/table\/static)\/audio\/(?:[A-Za-z0-9_]+\/)?[A-Za-z0-9_]+\.mp3$/;
     for (const [name, src] of entries) {
@@ -1322,7 +1322,7 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
     expect(stub.calls.vibrateLong, '胡牌重震').toBe(longBefore + 1);
   });
 
-  it('自己出牌：我的弃牌数组增长 ⇒ MjSort + 轻震；别人出牌不响', async () => {
+  it('出牌语音：我出数牌 ⇒ 对应语音 + 轻震（不播 MjSort）；别人出数牌也播语音', async () => {
     const { wrapper, socket } = mountTable(0);
     await pushView(wrapper, socket, 'game.deal', mahjongView({ version: 1, state: 'exchange' }));
     await pushView(wrapper, socket, 'game.state_update', mahjongView({ version: 2, state: 'play' }));
@@ -1340,7 +1340,8 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
         discards: [[tile(1, 1)], [], [], []],
       }),
     );
-    expect(countCue(beforeMine, CUES.MjSort), '我出牌 ⇒ MjSort（服务端确认后）').toBe(1);
+    expect(countCue(beforeMine, CUES.MjVoiceTong1), '1 筒出牌 ⇒ 筒 1 语音').toBe(1);
+    expect(countCue(beforeMine, CUES.MjSort), '有语音时不再播 MjSort').toBe(0);
     expect(stub.calls.vibrateShort, '我出牌轻震').toBe(shortBefore + 1);
 
     const beforeOther = audioContexts.length;
@@ -1356,10 +1357,11 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
         discards: [[tile(1, 1)], [tile(2, 2)], [], []],
       }),
     );
+    expect(countCue(beforeOther, CUES.MjVoiceTiao2), '别人出 2 条也播条 2 语音').toBe(1);
     expect(countCue(beforeOther, CUES.MjSort), '别人的出牌不播理牌声').toBe(0);
     expect(stub.calls.vibrateShort, '别人的出牌不震').toBe(shortAfterMine);
 
-    // 出牌后**立刻**进入 claim 窗口（有人可碰/杠/胡）：弃牌仍是我出的，声音不能丢
+    // 出牌后**立刻**进入 claim 窗口（有人可碰/杠/胡）：弃牌仍是我出的，语音不能丢
     const beforeClaimView = audioContexts.length;
     await pushView(
       wrapper,
@@ -1372,7 +1374,65 @@ describe('麻将音效（Task 9）：局首 / 发牌 / 副露 / 提示', () => {
         discards: [[tile(1, 1), tile(2, 3)], [tile(2, 2)], [], []],
       }),
     );
-    expect(countCue(beforeClaimView, CUES.MjSort), '出牌直接开 claim 窗口也要响').toBe(1);
+    expect(countCue(beforeClaimView, CUES.MjVoiceTiao3), '出牌直接开 claim 窗口也要播语音').toBe(1);
+  });
+
+  it('无语音素材（字牌）：本人出牌回落 MjSort + 轻震；别人出牌不响', async () => {
+    const east: Tile = { s: 3, r: 1 };
+    const { wrapper, socket } = mountTable(0);
+    await pushView(wrapper, socket, 'game.deal', mahjongView({ version: 1, state: 'exchange', variant: 'sx' }));
+    await pushView(wrapper, socket, 'game.state_update', mahjongView({ version: 2, state: 'play', variant: 'sx' }));
+
+    const beforeMine = audioContexts.length;
+    const shortBefore = stub.calls.vibrateShort;
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      mahjongView({ version: 3, state: 'play', variant: 'sx', discards: [[east], [], [], []] }),
+    );
+    // 字牌不触发任何 MjVoice*；本人回落 MjSort
+    const honorCues = cuesSince(beforeMine);
+    expect(honorCues.some((src) => src.includes('Mj_voice_'))).toBe(false);
+    expect(honorCues).toContain(CUES.MjSort);
+    expect(stub.calls.vibrateShort).toBe(shortBefore + 1);
+
+    const beforeOther = audioContexts.length;
+    const shortAfterMine = stub.calls.vibrateShort;
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      mahjongView({
+        version: 4,
+        state: 'play',
+        variant: 'sx',
+        discards: [[east], [{ s: 3, r: 2 }], [], []],
+      }),
+    );
+    expect(cuesSince(beforeOther).some((src) => src.includes('Mj_voice_'))).toBe(false);
+    expect(cuesSince(beforeOther)).not.toContain(CUES.MjSort);
+    expect(stub.calls.vibrateShort).toBe(shortAfterMine);
+  });
+
+  it('吃牌副露 ⇒ MjVoiceChi（不落入杠声分支）', async () => {
+    const { wrapper, socket } = mountTable(0);
+    await pushView(wrapper, socket, 'game.deal', mahjongView({ version: 1, state: 'exchange' }));
+    const chi: MahjongMeldView = {
+      kind: 'chi',
+      tiles: [tile(0, 2), tile(0, 3), tile(0, 4)],
+      fromSeat: 0,
+    };
+    const before = audioContexts.length;
+    await pushView(
+      wrapper,
+      socket,
+      'game.state_update',
+      mahjongView({ version: 2, state: 'play', melds: [[], [chi], [], []] }),
+    );
+    expect(cuesSince(before)).toContain(CUES.MjVoiceChi);
+    expect(cuesSince(before)).not.toContain(CUES.MjGang);
+    expect(cuesSince(before)).not.toContain(CUES.MjGuafeng);
   });
 
   it('回合切换：currentPlayer 变成我 ⇒ 轻震（只在 play 相位）', async () => {
