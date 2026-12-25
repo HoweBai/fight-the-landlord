@@ -12,7 +12,7 @@ export const userRegistrationsTotal: ReturnType<typeof createCounter> = createCo
 /** 注册失败计数（2026-11-03；reason 固定枚举，防标签基数漂移）。 */
 export const userRegistrationFailuresTotal: ReturnType<typeof createCounter> = createCounter(
   'user_registration_failures_total',
-  '注册失败计数（reason = invite_missing/invite_invalid/phone_taken/rate_limited/upstream/db）。',
+  '注册失败计数（reason = register_disabled/invite_missing/invite_invalid/phone_taken/rate_limited/upstream/db）。',
   ['reason'],
 );
 

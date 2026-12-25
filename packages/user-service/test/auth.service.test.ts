@@ -35,6 +35,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
     deviceBindingEnabled: ReturnType<typeof vi.fn>;
     agentInviteEnabled: ReturnType<typeof vi.fn>;
     agentInviteRequired: ReturnType<typeof vi.fn>;
+    registerEnabled: ReturnType<typeof vi.fn>;
   };
   /** 货币客户端假件（货币片 T6：`currency.apply` 的发送点）。 */
   let currency: {
@@ -61,6 +62,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       deviceBindingEnabled: vi.fn(() => false),
       agentInviteEnabled: vi.fn(() => false),
       agentInviteRequired: vi.fn(() => false),
+      registerEnabled: vi.fn(() => true),
     };
     currency = {
       apply: vi.fn(async () => ({ opId: 1, actionId: 'x', entries: [], replayed: false })),
@@ -77,6 +79,32 @@ describe('AuthService（§5.1 / §7.2）', () => {
       // 设备绑定片：构造器第 6 参（登录/注册/refresh 的绑定闸委托它）。
       deviceBindings as any,
     );
+  });
+
+  it('注册闸关 ⇒ 11008/403，且在 Redis 手机锁/查重/货币/落库之前拒绝；登录照常', async () => {
+    configCache.registerEnabled.mockReturnValue(false);
+    await expect(
+      service.register({ phone: '13800000001', password: 'passw0rd', nickname: '阿豆' } as any),
+    ).rejects.toMatchObject({ code: ErrCode.REGISTER_DISABLED, message: '当前暂停注册，请稍后再试' });
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(repo.findByPhone).not.toHaveBeenCalled();
+    expect(currency.apply).not.toHaveBeenCalled();
+    expect(currency.agentBind).not.toHaveBeenCalled();
+    expect(repo.create).not.toHaveBeenCalled();
+    const mapped = toHttpException(new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'));
+    expect(mapped.getStatus()).toBe(403);
+
+    const hash = await bcrypt.hash('right', 10);
+    repo.findByPhone.mockResolvedValueOnce({
+      id: 'u1',
+      phone: '13800000001',
+      passwordHash: hash,
+      status: 'active',
+      nickname: null,
+    });
+    await expect(service.login({ phone: '13800000001', password: 'right' } as any)).resolves.toMatchObject({
+      accessToken: expect.any(String),
+    });
   });
 
   it('register 返回双令牌 + user，并把密码哈希（不是明文）落库', async () => {

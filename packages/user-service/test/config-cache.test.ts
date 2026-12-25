@@ -923,3 +923,20 @@ describe('ConfigCacheService 版本单调守卫（user-service 紧急止血）',
     cache.onApplicationShutdown();
   });
 });
+
+describe('registerEnabled getter（紧急止血）', () => {
+  it('严格 boolean：false ⇒ false；true/缺失/坏值/快照空 ⇒ true', async () => {
+    const off = await cachedWith({ 'auth.registerEnabled': false });
+    expect(off.registerEnabled()).toBe(false);
+    off.onApplicationShutdown();
+    const on = await cachedWith({ 'auth.registerEnabled': true });
+    expect(on.registerEnabled()).toBe(true);
+    on.onApplicationShutdown();
+    const missing = await cachedWith({});
+    expect(missing.registerEnabled()).toBe(true);
+    missing.onApplicationShutdown();
+    const bad = await cachedWith({ 'auth.registerEnabled': 'false' });
+    expect(bad.registerEnabled()).toBe(true);
+    bad.onApplicationShutdown();
+  });
+});

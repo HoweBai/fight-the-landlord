@@ -416,6 +416,15 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
+   * 注册闸（紧急止血 2026-12-26，第 176 键 `auth.registerEnabled`，种子 true；严格 boolean）。
+   * 缺失 / 类型漂移 / 快照不可用 ⇒ **true**（保持现有注册行为，fail-open）。
+   */
+  registerEnabled(): boolean {
+    const value = this.snapshot?.['auth.registerEnabled']?.value;
+    return typeof value === 'boolean' ? value : true;
+  }
+
+  /**
    * 代理邀请码入口开关（第 101 键 `agent.inviteEnabled`，种子 false；严格 boolean）。
    * 缺失 / 类型漂移 / 快照整体不可用 ⇒ false。
    */

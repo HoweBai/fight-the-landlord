@@ -143,6 +143,14 @@ describe('AuthController（§5.1 / §11.1）', () => {
     expect(body.data).toBeNull();
   });
 
+  it('注册闸关 → 403 + 11008', async () => {
+    auth.register.mockRejectedValue(new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'));
+    const resp = await post('/api/auth/register', { phone: '13800000002', password: 'passw0rd' });
+    expect(resp.status).toBe(403);
+    const body = await resp.json();
+    expect(body).toEqual({ code: 11008, message: '当前暂停注册，请稍后再试', data: null });
+  });
+
   it('login 凭证错误 → 401 + 11002、用户不存在 → 404 + 11004', async () => {
     auth.login.mockRejectedValueOnce(new DomainError(ErrCode.BAD_CREDENTIALS, '密码错误'));
     const bad = await post('/api/auth/login', { phone: '13800000001', password: 'x' });
