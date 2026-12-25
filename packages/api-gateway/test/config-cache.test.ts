@@ -379,3 +379,50 @@ describe('ConfigCacheService 版本单调守卫（紧急止血）', () => {
     cache.onApplicationShutdown();
   });
 });
+
+describe('ConfigCacheService 每键版本守卫（同全局 MAX 连续写）', () => {
+  it('两键交替写、旧快照同全局 MAX 晚到 ⇒ 不回退较新键', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce({
+      config: {
+        'site.maintenanceEnabled': { value: false, version: 2 },
+        'client.h5Enabled': { value: true, version: 2 },
+      } as unknown as ConfigSnapshot,
+      version: 2,
+    });
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    // 写 site=false→true（site v3，h5 仍 v2，全局 MAX=3）
+    snapshot.mockResolvedValueOnce({
+      config: {
+        'site.maintenanceEnabled': { value: true, version: 3 },
+        'client.h5Enabled': { value: false, version: 2 },
+      } as unknown as ConfigSnapshot,
+      version: 3,
+    });
+    await refresh();
+    // 写 h5=true→false 后新快照：site v3=true，h5 v3=false，全局仍 3
+    snapshot.mockResolvedValueOnce({
+      config: {
+        'site.maintenanceEnabled': { value: true, version: 3 },
+        'client.h5Enabled': { value: false, version: 3 },
+      } as unknown as ConfigSnapshot,
+      version: 3,
+    });
+    await refresh();
+    // 晚到的旧快照（site v3=true, h5 v2=true，全局同 3）不得把 h5 回退为 true
+    snapshot.mockResolvedValueOnce({
+      config: {
+        'site.maintenanceEnabled': { value: true, version: 3 },
+        'client.h5Enabled': { value: true, version: 2 },
+      } as unknown as ConfigSnapshot,
+      version: 3,
+    });
+    await refresh();
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+    expect(cache.snapshotOrNull()?.['client.h5Enabled']?.value).toBe(false);
+    cache.onApplicationShutdown();
+  });
+});

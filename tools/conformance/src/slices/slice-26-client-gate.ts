@@ -44,6 +44,7 @@ import { io, type Socket } from 'socket.io-client';
 import { Checks, ConformanceError, info, sleep, step } from '../lib/assert';
 import {
   GATEWAY_URL,
+  HARNESS_PASSWORD,
   INTERNAL_TOKEN,
   NAMESPACE,
   adminGetConfig,
@@ -654,7 +655,21 @@ export async function runSlice26(): Promise<Checks> {
     // ══════════════════════════════════════════════════════════════════════
     // G 紧急止血（2026-12-26）：全站维护闸 + 注册闸（真栈）
     // ══════════════════════════════════════════════════════════════════════
-    step('G：紧急止血 —— 全站维护 503/10009 + 豁免 + 还原；注册闸 403/11008 + 还原');
+    step('G：紧急止血 —— 全站维护 503/10009 + 豁免 + WS 拒 + 还原；注册闸 403/11008 + 登录成功 + 还原');
+    checks.eq(
+      await adminGetConfigValue(admin, 'site.maintenanceEnabled'),
+      false,
+      'G 前置基线：site.maintenanceEnabled = false',
+    );
+    checks.eq(
+      await adminGetConfigValue(admin, 'auth.registerEnabled'),
+      true,
+      'G 前置基线：auth.registerEnabled = true',
+    );
+    const metricsBeforeG = execCurl('ftl-api-gateway', 9000, '/metrics', INTERNAL_TOKEN);
+    const maintBlockedBefore = seriesValue(metricsBeforeG.body, 'maintenance_blocked_total', {
+      transport: 'http',
+    }) ?? 0;
     const putMaintOn = await adminPutConfig('site.maintenanceEnabled', true, admin);
     checks.eq(putMaintOn.body?.code, ErrCode.OK, 'G PUT site.maintenanceEnabled=true ⇒ code 0');
     let maintLast: ProbeResult = { status: 0, code: undefined, message: undefined };
@@ -673,6 +688,24 @@ export async function runSlice26(): Promise<Checks> {
     );
     const healthDuringMaint = await fetchJson('/api/health');
     checks.eq(healthDuringMaint.status, 200, 'G 维护期 /api/health 豁免仍 200');
+    const maintSock = openSocket(player, 'app');
+    await settleSocket(maintSock, 1_500);
+    info(describeSocket('G 维护期新 WS 探针', maintSock));
+    checks.that(!maintSock.connected, 'G 维护期新 WS 连接被拒（不 connected）');
+    closeSocket(maintSock);
+    const metricsDuringG = execCurl('ftl-api-gateway', 9000, '/metrics', INTERNAL_TOKEN);
+    const maintBlockedAfter = seriesValue(metricsDuringG.body, 'maintenance_blocked_total', {
+      transport: 'http',
+    }) ?? 0;
+    checks.atLeast(
+      maintBlockedAfter - maintBlockedBefore,
+      1,
+      'G maintenance_blocked_total{transport="http"} 增量 ≥ 1（维护拦截计数可见）',
+    );
+    checks.that(
+      seriesValue(metricsDuringG.body, 'maintenance_blocked_total', { transport: 'ws' }) !== null,
+      'G maintenance_blocked_total{transport="ws"} 序列在场',
+    );
     const putMaintOff = await adminPutConfig('site.maintenanceEnabled', false, admin);
     checks.eq(putMaintOff.body?.code, ErrCode.OK, 'G PUT site.maintenanceEnabled=false（还原）⇒ code 0');
     let maintBack = false;
@@ -696,10 +729,10 @@ export async function runSlice26(): Promise<Checks> {
     let regHit = false;
     for (let round = 1; round <= GATE_WAIT_ROUNDS; round += 1) {
       await sleep(500);
-      const suffix = String(Date.now()).slice(-7) + round;
+      // 用片内已存在账号的手机号轮询：闸开 ⇒ 409/11001（零副作用）；闸关 ⇒ 403/11008
       regLast = await fetchJson('/api/auth/register', {
         method: 'POST',
-        body: { phone: `139${suffix}`.slice(0, 11), password: 'passw0rd', nickname: `cf-${suffix}` },
+        body: { phone: player.phone, password: HARNESS_PASSWORD, nickname: player.nickname },
       });
       if (regLast.status === 403 && regLast.code === ErrCode.REGISTER_DISABLED) {
         regHit = true;
@@ -708,8 +741,14 @@ export async function runSlice26(): Promise<Checks> {
     }
     checks.that(
       regHit,
-      `G 注册闸生效：注册 403 + 11008（末次 ${regLast.status}/${JSON.stringify(regLast.code)}）`,
+      `G 注册闸生效：已有手机号注册 403 + 11008（末次 ${regLast.status}/${JSON.stringify(regLast.code)}）`,
     );
+    const loginWhileRegOff = await fetchJson('/api/auth/login', {
+      method: 'POST',
+      body: { phone: player.phone, password: HARNESS_PASSWORD },
+    });
+    checks.eq(loginWhileRegOff.status, 200, 'G 注册闸关时已有账号登录仍成功（200）');
+    checks.eq(loginWhileRegOff.code, ErrCode.OK, 'G 注册闸关时登录 code=0');
     const putRegOn = await adminPutConfig('auth.registerEnabled', true, admin);
     checks.eq(putRegOn.body?.code, ErrCode.OK, 'G PUT auth.registerEnabled=true（还原）⇒ code 0');
     checks.eq(

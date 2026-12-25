@@ -56,13 +56,15 @@ import { ConfigCacheService } from './config/config-cache.service';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    // 顺序**不可交换**（R141 + 片⑦ D6② + 客户端接入片 T5，顺序即契约）：
-    //  ⓪ `ClientGateMiddleware` 最先：端闸（自报头判定、不依赖身份）；⛔ 它不读也未验任何
-    //     身份头 —— 插最前不改变 ①②③ 的相对序与验真纪律；
+    // 顺序**不可交换**（R141 + 片⑦ D6② + 客户端接入片 T5 + 紧急止血 2026-12-26，顺序即契约）：
+    //  ⓪ `MaintenanceMiddleware` 最先：全站维护闸（豁免 admin/health/config；不依赖身份/端标识）；
+    // ⓪′ `ClientGateMiddleware` 次之：端闸（自报头判定、不依赖身份）；⛔ 它不读也未验任何
+    //     身份头 —— 插在维护闸之后不改变其余相对序与验真纪律；
     //  ① `JwtMiddleware` 先跑：剥掉客户端自带的身份头（R146）、验玩家令牌；对 `/api/admin/*`
     //     整段跳过玩家验签（D6①）；
     //  ② `AdminAuthMiddleware` 第二：剥伪造 `X-Admin` → 验管理令牌（aud=ftl-admin）→
     //     注入 `X-Admin: 1` + `req.adminTokenFp`（D6②）；
+    //  ②′ `AgentAuthMiddleware`：代理令牌自证（`/api/agent/*`）；
     //  ③ `HttpRateLimitMiddleware` 最后：此时 `x-user-id` / `x-admin` / `adminTokenFp`
     //     才都是**验真产物**（T10 的两个 admin 桶按它们取键）。
     // 任何一步提前 ⇒ 限流桶可被客户端自带的头投毒（R141 的形态），或 admin 桶读到未验真的值。

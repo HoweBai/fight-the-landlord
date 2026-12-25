@@ -522,6 +522,17 @@ describe('parseConfigValue', () => {
     expect(() => parseConfigValue('client.appEnabled', null)).toThrow(/boolean/);
     expect(() => parseConfigValue('client.h5Enabled', [])).toThrow(/boolean/);
   });
+  it('紧急止血第 175–176 键：site.maintenanceEnabled / auth.registerEnabled = 严格 boolean', () => {
+    expect(parseConfigValue('site.maintenanceEnabled', false)).toBe(false);
+    expect(parseConfigValue('site.maintenanceEnabled', true)).toBe(true);
+    expect(parseConfigValue('auth.registerEnabled', true)).toBe(true);
+    expect(parseConfigValue('auth.registerEnabled', false)).toBe(false);
+    for (const key of ['site.maintenanceEnabled', 'auth.registerEnabled'] as const) {
+      for (const bad of ['true', 'false', 1, 0, null, undefined, [], {}]) {
+        expect(() => parseConfigValue(key, bad), `${key}:${JSON.stringify(bad)}`).toThrow(/boolean/);
+      }
+    }
+  });
   it('未知键 ⇒ 抛', () => {
     expect(() => parseConfigValue('nope.key' as never, 1)).toThrow();
   });

@@ -1057,3 +1057,4 @@
   2. 全站维护不覆盖 Caddy 直连/直出面（`/pay/notify/*`、`/pay/cashier/*`、`/ad/notify/*`、静态页、`/grafana/*`）；既有 WS 不踢，在途对局中掉线玩家维护期无法重连；配置中心不可达时冷启按默认 fail-open（维护开启期避免滚动发布/HPA，核对新 Pod 日志 `config snapshot applied (version=…)`）；
   3. 旧版客户端未知 10009 显示中性兜底文案、WS 被拒走通用「连接被终止」文案（不自动重连），属预期；
   4. conformance slice-26 G 组与 slice-39 修改已通过 `tsc` 静态检查，但本机无 Docker 真栈，**未在真栈运行**（上线/权威轮前需跑）；baselines 为下限未改。
+- 代码审查收口（2026-12-26）：ConfigCache 守卫改为**按 key 版本比较**（同全局 MAX 下两键交替写——如连点注册闸关闭再开维护——旧快照不再覆盖较新键）；slice-26 G 组补 WS 拒绝/注册闸关登录成功/指标检查并改用既有账号手机号轮询（零副作用）；WS 测试补 roomSock 未连接窗口与计数断言。

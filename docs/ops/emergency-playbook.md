@@ -16,7 +16,7 @@
 
 | 事故类型 | 管理页路径 | 操作 | 预期效果 | 不受影响 |
 |---|---|---|---|---|
-| **全站紧急停新**（严重资损/被攻击/重大故障） | 风控安全 → 紧急止血 | `site.maintenanceEnabled = true` | 非豁免 HTTP 请求 `503 + 10009`；新 WS 握手被拒 `10009`；既有 WS 上 `room.match/room.match.extend/room.unmatch/room.join` 被拒；`game.*` 与 `room.leave` 继续 | 管理面 `/api/admin/*`、`/api/health*`、`/api/config*` 豁免；已在线对局/在途动作继续；**断线玩家维护期无法重连回局** |
+| **全站紧急停新**（严重资损/被攻击/重大故障） | 风控安全 → 紧急止血 | `site.maintenanceEnabled = true` | 非豁免 HTTP 请求 `503 + 10009`；新 WS 握手被拒 `10009`；既有 WS 上 `room.match/room.match.extend/room.unmatch/room.join` 被拒；`game.*` 与 `room.leave` 继续 | 豁免仅**精确**路径：`/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`（`/api/healthz`、`/api/configx` 等不豁免）；已在线对局/在途动作继续；**断线玩家维护期无法重连回局** |
 | **批量注册 / 薅赠币** | 风控安全 → 紧急止血 | `auth.registerEnabled = false` | 新注册 `403 + 11008`（在手机号锁/查重/邀请码/赠币/落库之前拒绝） | 登录、refresh、reauth、logout、已在线会话照常 |
 | **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 开关 | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将六变体各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
 | **某场次（免费/金币/好友房）异常** | 玩法 → 对应玩法 → 场次开关 | 关 `freeRoomEnabled` / `goldRoomEnabled` / `friendRoomEnabled` 等 | 对应场次拒绝新匹配/新房（`12010`/`12006`） | 其他场次与在途对局 |
@@ -36,7 +36,7 @@
 
 ## 2. 全站维护操作 SOP
 
-1. 确认当前值：`curl https://<域名>/api/admin/config -H "Authorization: Bearer <admin-token>" -H "X-Admin: 1"`（或管理页查看）。
+1. 确认当前值：`curl https://<域名>/api/admin/config -H "Authorization: Bearer <admin-token>"`（或管理页查看；`X-Admin` 由网关注入，客户端无需自带）。
 2. 管理页 → 风控安全 → 紧急止血 → 打开 `全站维护开关` → 点该行「保存」。
 3. 验证：普通接口（如 `POST /api/auth/login`）返回 `503` + `{"code":10009,"message":"系统维护中，请稍后再试","data":null}`；
    管理页/管理 API 仍可操作；`/api/health`、`/api/health/live` 仍 200；Grafana `maintenance_blocked_total{transport="http"|"ws"}` 增长。
@@ -47,6 +47,8 @@
 
 - **不主动踢线**：已建立 WS 连接保持连接；在途对局 `game.*` 与 `room.leave` 继续放行；但既有连接的入局类消息
   （`room.match`/`room.match.extend`/`room.unmatch`/`room.join`）被拒 `10009`。
+- **维护前已入队的匹配票**：匹配器仍可能为这些票开出房间并推 `room.matched`，随后客户端自动 `room.join` 被拒 `10009`
+  （不会真正开局，但玩家会收到一次 10009 且留下待回收房间）—— 需要彻底停匹配时同时关对应玩法/场次开关。
 - **在途对局中断线的玩家无法重连回局**（新握手被拒 `10009`）。需要允许重连/对局敏感的维护，请改用
   「单玩法/场次开关」或选低峰窗口。
 - **不覆盖 Caddy 直连/直出面**：`/pay/notify/*`（支付宝回调）、`/pay/cashier/*`（收银台桥接页）、

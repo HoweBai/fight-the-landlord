@@ -45,11 +45,11 @@
 - Modify: `scripts/verify-admin-static.mjs`（176/160/160/143/87 与清单两键、`160=143∪17`、risk 域页签断言）、`scripts/admin-config-tabs-probe.mjs`（SNAPSHOT 注入两新键并新增「风控安全 → 紧急止血」真实 DOM 子用例：bool 开关非 JSON 输入、改值保存/还原）
 - Modify: `docs/games/mahjong.md`（174→176）、`packages/shared/src/mahjong/doc-sync.test.ts`（两处 174→176）
 
-- [ ] 写红测：protocol config.test 完整键清单追加两键（按键序末尾）与 176；parseConfigValue 严格布尔；profile/sx 测试 176；迁移测试 up/down/幂等/version；config-probe/platform SEED 两行与 176；admin PUT 两键审计广播；更新 verify-admin-static 计数与 probe 断言；shared doc-sync 176。
-- [ ] 跑 `npm -C packages/protocol test`、`npm -C packages/config-service test`、`node scripts/verify-admin-static.mjs` 确认红。
-- [ ] 实现：两键与解析；迁移（照 1799600000000 骨架、INSERT IGNORE、MAX version、down 删除、无额外导出）；SEED；admin 三处；verify 脚本与 probe；mahjong 文档 + doc-sync。
-- [ ] 跑 protocol/config-service/shared doc-sync、`verify-admin-static.mjs`、probe 至绿；build protocol/shared。
-- [ ] Commit：`feat(config): 新增全站维护/注册止血配置键（协议/种子/后台/文档）`
+- [x] 写红测：protocol config.test 完整键清单追加两键（按键序末尾）与 176；parseConfigValue 严格布尔；profile/sx 测试 176；迁移测试 up/down/幂等/version；config-probe/platform SEED 两行与 176；admin PUT 两键审计广播；更新 verify-admin-static 计数与 probe 断言；shared doc-sync 176。
+- [x] 跑 `npm -C packages/protocol test`、`npm -C packages/config-service test`、`node scripts/verify-admin-static.mjs` 确认红。
+- [x] 实现：两键与解析；迁移（照 1799600000000 骨架、INSERT IGNORE、MAX version、down 删除、无额外导出）；SEED；admin 三处；verify 脚本与 probe；mahjong 文档 + doc-sync。
+- [x] 跑 protocol/config-service/shared doc-sync、`verify-admin-static.mjs`、probe 至绿；build protocol/shared。
+- [x] Commit：`feat(config): 新增全站维护/注册止血配置键（协议/种子/后台/文档）`
 
 ---
 
@@ -62,11 +62,11 @@
 - Modify: `docs/client-protocol.md`（按 `| \`10009\` | ... |` 普通反引号格式加两行）
 - Test: `packages/protocol/src/errors.test.ts`、`apps/client/test/copy-coverage.test.ts`（关键码硬编码加 10009/11008 必须在 FIXED）、`auth-error-copy.test.ts`、`connection-copy.test.ts`/`connection-dead.test.ts`/`connection-rejected.test.ts`（补 10009：可重试、固定文案、只 disconnect 无 system.error 时 dead 且不自动重连/中性文案）、`apps/client/test/protocol-doc-sync.test.ts`
 
-- [ ] 写红测：errors SPEC_CODES + TOAST；copy-coverage 关键码与 `playerMessage(10009,{serverMessage:'site maintenance'})` 固定中文；11008 文案；connection 死态/踢线 10009 可重试与丢失帧负对照；auth 登录/注册 toast；protocol-doc-sync 两行。
-- [ ] 跑 protocol/client 定向测试确认红。
-- [ ] 实现：errors 枚举/CLIENT_ACTION；client copy/connection-copy/auth；agent ERROR_TEXT + verify-agent-static；docs/client-protocol.md。
-- [ ] 跑 protocol errors、client 定向、`node scripts/verify-agent-static.mjs` 至绿。
-- [ ] Commit：`feat(errors): 增维护/注册闸错误码与客户端固定文案处置`
+- [x] 写红测：errors SPEC_CODES + TOAST；copy-coverage 关键码与 `playerMessage(10009,{serverMessage:'site maintenance'})` 固定中文；11008 文案；connection 死态/踢线 10009 可重试与丢失帧负对照；auth 登录/注册 toast；protocol-doc-sync 两行。
+- [x] 跑 protocol/client 定向测试确认红。
+- [x] 实现：errors 枚举/CLIENT_ACTION；client copy/connection-copy/auth；agent ERROR_TEXT + verify-agent-static；docs/client-protocol.md。
+- [x] 跑 protocol errors、client 定向、`node scripts/verify-agent-static.mjs` 至绿。
+- [x] Commit：`feat(errors): 增维护/注册闸错误码与客户端固定文案处置`
 
 ---
 
@@ -76,10 +76,10 @@
 - Modify: `packages/api-gateway/src/config/config-cache.service.ts`、`packages/user-service/src/config/config-cache.service.ts`
 - Test: 两包 `test/config-cache.test.ts`
 
-- [ ] 写红测：应用 v2 后迟到 v1 丢弃（快照保持 v2、`warnedWhileEmpty` 不重置、不排退避定时器）；deferred 并发：v1 挂起、v2 完成、resolve v1 后仍 v2；同版本刷新允许；维护开→关→开快速切换终态正确。
-- [ ] 实现两处 `appliedVersion` 守卫（只应用 `appliedVersion === null || res.version >= appliedVersion`；stale 仅 warn 返回）。
-- [ ] 跑两包 config-cache 测试至绿。
-- [ ] Commit：`fix(config-cache): 丢弃旧版本快照响应防止闸状态回退`
+- [x] 写红测：应用 v2 后迟到 v1 丢弃（快照保持 v2、`warnedWhileEmpty` 不重置、不排退避定时器）；deferred 并发：v1 挂起、v2 完成、resolve v1 后仍 v2；同版本刷新允许；维护开→关→开快速切换终态正确。
+- [x] 实现两处 `appliedVersion` 守卫（只应用 `appliedVersion === null || res.version >= appliedVersion`；stale 仅 warn 返回）。
+- [x] 跑两包 config-cache 测试至绿。
+- [x] Commit：`fix(config-cache): 丢弃旧版本快照响应防止闸状态回退`
 
 ---
 
@@ -95,12 +95,12 @@
 - `ProxyGateway` 构造第 5 参 `SiteGateService`（或明确实际参数序，按现有构造在计划实现时核对；保证全部夹具同步）。
 - `maintenanceBlockedTotal{transport="http"|"ws"}`。
 
-- [ ] 写红测（中间件，真 Nest 链 + enableCors）：维护关放行；开 ⇒ 普通路径 503 + `{code:10009,message:'系统维护中，请稍后再试',data:null}`；豁免 5 路径放行；`/api/healthz` `/api/configx` `/api/adminx` `/api/agent/login` 拦；`?query` 判定与 warn 日志无 query；OPTIONS 不被改写；null/缺键/坏值放行；维护+端闸都关 ⇒ 10009 非 10008；计数 +1；warn 限频（同 transport 5s 内 1 条，实例字段便于重置；计数不丢）；`maintenanceBlockedTotal.reset()`。
-- [ ] 写红测（WS）：维护开 + 有效 token + `clientPlatform:'app'` ⇒ `system.error{10009}` 并断，spy 断言 `session.isActive`/`clientGate.allows`/`jwt.verify` 未调、`client_gate_blocked_total` 不增；维护关+端闸关 ⇒ 10008；维护关 ⇒ 正常；**既有连接**（真 handleConnection 后翻转快照）：不 disconnect，`game.play` 转发；`room.match`/`room.match.extend`/`room.unmatch`/`room.join` 在 `pendingOutbound` 入队**之前**拦截（覆盖 roomSock 未连接窗口），ack 回错误信封、不转发、计数 +1；无 ack 时 `system.error{version:0,payload:{code:10009,message}}`；`room.leave` 转发。
-- [ ] 跑 gateway 定向确认红。
-- [ ] 实现：指标/服务/中间件/AppModule/ProxyGateway；中间件 `requestPath` → 豁免 → 判定 → inc + 限频 warn + 抛 `ServiceUnavailableException({code,message,data:null})`；WS 握手在 disconnect 监听后、端闸前；消息回调在最前检查入局四类。
-- [ ] 更新 order gate 与全部构造/DI 夹具；跑 gateway 全量 + lint 至绿。
-- [ ] Commit：`feat(gateway): 全站维护闸（HTTP/WS 握手/既有连接入局拦截）`
+- [x] 写红测（中间件，真 Nest 链 + enableCors）：维护关放行；开 ⇒ 普通路径 503 + `{code:10009,message:'系统维护中，请稍后再试',data:null}`；豁免 5 路径放行；`/api/healthz` `/api/configx` `/api/adminx` `/api/agent/login` 拦；`?query` 判定与 warn 日志无 query；OPTIONS 不被改写；null/缺键/坏值放行；维护+端闸都关 ⇒ 10009 非 10008；计数 +1；warn 限频（同 transport 5s 内 1 条，实例字段便于重置；计数不丢）；`maintenanceBlockedTotal.reset()`。
+- [x] 写红测（WS）：维护开 + 有效 token + `clientPlatform:'app'` ⇒ `system.error{10009}` 并断，spy 断言 `session.isActive`/`clientGate.allows`/`jwt.verify` 未调、`client_gate_blocked_total` 不增；维护关+端闸关 ⇒ 10008；维护关 ⇒ 正常；**既有连接**（真 handleConnection 后翻转快照）：不 disconnect，`game.play` 转发；`room.match`/`room.match.extend`/`room.unmatch`/`room.join` 在 `pendingOutbound` 入队**之前**拦截（覆盖 roomSock 未连接窗口），ack 回错误信封、不转发、计数 +1；无 ack 时 `system.error{version:0,payload:{code:10009,message}}`；`room.leave` 转发。
+- [x] 跑 gateway 定向确认红。
+- [x] 实现：指标/服务/中间件/AppModule/ProxyGateway；中间件 `requestPath` → 豁免 → 判定 → inc + 限频 warn + 抛 `ServiceUnavailableException({code,message,data:null})`；WS 握手在 disconnect 监听后、端闸前；消息回调在最前检查入局四类。
+- [x] 更新 order gate 与全部构造/DI 夹具；跑 gateway 全量 + lint 至绿。
+- [x] Commit：`feat(gateway): 全站维护闸（HTTP/WS 握手/既有连接入局拦截）`
 
 ---
 
@@ -110,11 +110,11 @@
 - Modify: `packages/user-service/src/config/config-cache.service.ts`、`auth/auth.service.ts`、`http/errors.ts`、`metrics/player.metrics.ts`
 - Test: `test/auth.service.test.ts`、`test/auth.controller.test.ts`（11008→403 映射）、`test/config-cache.test.ts`、`test/registration-metrics.test.ts`
 
-- [ ] 写红测：关 ⇒ `DomainError(11008)`、Redis `SET`/`findByPhone`/currency/agent/落库均未调、`user_registration_failures_total{reason="register_disabled"}` +1；开/缺键/坏值照常；登录/refresh/reauth/logout 关态照常；`toHttpException(DomainError(11008))` status 403；config-cache getter 严格 boolean。
-- [ ] 跑定向确认红（同步更新 configCache 假对象）。
-- [ ] 实现 getter、`register()` 最前检查（`acquirePhoneLock` 之前）、HTTP_STATUS、指标 help。
-- [ ] 跑 user-service 全量（bcrypt env 失败如实记录）+ lint 至绿。
-- [ ] Commit：`feat(user): 注册暂停开关（auth.registerEnabled）`
+- [x] 写红测：关 ⇒ `DomainError(11008)`、Redis `SET`/`findByPhone`/currency/agent/落库均未调、`user_registration_failures_total{reason="register_disabled"}` +1；开/缺键/坏值照常；登录/refresh/reauth/logout 关态照常；`toHttpException(DomainError(11008))` status 403；config-cache getter 严格 boolean。
+- [x] 跑定向确认红（同步更新 configCache 假对象）。
+- [x] 实现 getter、`register()` 最前检查（`acquirePhoneLock` 之前）、HTTP_STATUS、指标 help。
+- [x] 跑 user-service 全量（bcrypt env 失败如实记录）+ lint 至绿。
+- [x] Commit：`feat(user): 注册暂停开关（auth.registerEnabled）`
 
 ---
 
@@ -127,19 +127,19 @@
   - `tools/conformance/src/slices/slice-39-mahjong-parallel-config.ts:887,2246`（及注释 :717/:795/:2243）：改成 `CONFIG_KEYS.length` / down `CONFIG_KEYS.length - 10`（176/166），不再硬编码 160/170；
   - 扩展 `slice-26-client-gate.ts`：维护开 ⇒ 普通 HTTP 503/10009、豁免管理/健康、WS 新连拒、关维护恢复、注册闸关 11008 且登录成功；正常路径 GET 复验 `site.maintenanceEnabled=false`、`auth.registerEnabled=true`，`finally` 兜底还原（照 slice-26 既有硬还原纪律 :11-18/:655-698）；既有对局继续场景若无 game driver 则明示放手工验收（不造弱判据）；baselines `full.slice-26-client-gate` 是下限，**不加断言则不改**；若扩展改变用例数按真栈/纪律记录（本机无 Docker 时如实登记未跑）。
 
-- [ ] 写 `emergency-playbook.md`（事故矩阵、管理页路径、预期/不涉及范围、验证、恢复；D15 边缘不覆盖面；既有连接/断线重连边界；5xx 告警预期；维护期避免滚动发布/HPA 并核对新 Pod `config snapshot applied (version=…)`；Redis 故障管理面也被既有 admin 限流 fail-closed 的降级）。
-- [ ] 更新文档/roadmap/alert/ledger；跑相关 doc-sync（已随 Task 1/2 绿）、`node scripts/verify-monitoring.mjs`（若适用）、`node scripts/ledger-counts.mjs`。
-- [ ] 更新 conformance slice-39 与 slice-26；`node --check` 或 tsc/测试范围内验证（conformance 本机不可真栈跑则记录）。
-- [ ] Commit：`docs: 紧急止血运维手册与协议/设计/台账/一致性测试同步`
+- [x] 写 `emergency-playbook.md`（事故矩阵、管理页路径、预期/不涉及范围、验证、恢复；D15 边缘不覆盖面；既有连接/断线重连边界；5xx 告警预期；维护期避免滚动发布/HPA 并核对新 Pod `config snapshot applied (version=…)`；Redis 故障管理面也被既有 admin 限流 fail-closed 的降级）。
+- [x] 更新文档/roadmap/alert/ledger；跑相关 doc-sync（已随 Task 1/2 绿）、`node scripts/verify-monitoring.mjs`（若适用）、`node scripts/ledger-counts.mjs`。
+- [x] 更新 conformance slice-39 与 slice-26；`node --check` 或 tsc/测试范围内验证（conformance 本机不可真栈跑则记录）。
+- [x] Commit：`docs: 紧急止血运维手册与协议/设计/台账/一致性测试同步`
 
 ---
 
 ### Task 7：全量验证、代码审查与修复
 
-- [ ] 构建 protocol/shared 后全量：`npm -C packages/protocol test`、`shared test`、`config-service test`、`api-gateway test`、`user-service test`（记录 env 失败）、`apps/client test`（仅基线 `app-endpoint` 失败）、`apps/client run lint`、`node scripts/verify-admin-static.mjs`、`node scripts/verify-agent-static.mjs`、`node scripts/verify-monitoring.mjs`（若适用）、`node scripts/admin-config-tabs-probe.mjs` 与其它 admin probe。
-- [ ] 派独立 reviewer 审 `BASE..HEAD` diff；Critical/Important 必须修并补测试，记录到 spec/plan。
-- [ ] 修复后复跑受影响测试与全量；工作区干净；Commit。
-- [ ] `git push origin dev`；`bash scripts/deploy/deploy-dev.sh` 部署测试服；记录 tag 到文档并提交（按仓库惯例）。
+- [x] 构建 protocol/shared 后全量：`npm -C packages/protocol test`、`shared test`、`config-service test`、`api-gateway test`、`user-service test`（记录 env 失败）、`apps/client test`（仅基线 `app-endpoint` 失败）、`apps/client run lint`、`node scripts/verify-admin-static.mjs`、`node scripts/verify-agent-static.mjs`、`node scripts/verify-monitoring.mjs`（若适用）、`node scripts/admin-config-tabs-probe.mjs` 与其它 admin probe。
+- [x] 派独立 reviewer 审 `BASE..HEAD` diff；Critical/Important 必须修并补测试，记录到 spec/plan。
+- [x] 修复后复跑受影响测试与全量；工作区干净；Commit。
+- [x] `git push origin dev`；`bash scripts/deploy/deploy-dev.sh` 部署测试服；记录 tag 到文档并提交（按仓库惯例）。
 
 ---
 
@@ -152,3 +152,14 @@
 - 高 5：`verify-agent-static` 补 10009 与 Task 7 增跑 `verify-agent-static`/`verify-monitoring`。
 - 高 6：admin 备注两条各 4 行；risk 域 emergency 页签末尾且 keys 单行；probe 挂接明确扩展既有 probe 注入两键。
 - 中低 7–11：Task 3 deferred 并发/不重置 warnedWhileEmpty；Task 2 补丢帧负对照与 connection-copy 三处；Task 1/2 落点精确化（config-probe SEED、PUT 审计广播、auth.controller 11008→403、两处 174、client-protocol 反引号格式、doc-sync 先红后绿、限频实例字段与 ack/system.error 形状）。均已并入。
+
+## 实施完成与代码审查记录（2026-12-26）
+
+- 实现提交：`022e6eb`（配置键/迁移/后台/文档闸）→ `bda5eba`（错误码/客户端文案/代理门户）→ `e28b4de`（ConfigCache 守卫）→ `b5e7627`（网关维护闸）→ `013528a`（注册闸）→ `8e8457d`（运维手册/文档/conformance/台账）。背包占位移除为独立提交 `cd2952a`。
+- 全量验证：protocol 512、shared 836、config-service 520、api-gateway 525、user-service 474（`auth.controller/auth.service` 因本机缺 bcrypt 原生二进制未加载，已静态核对 + lint 通过）、apps/client 2460（仅既有 `app-endpoint.test.ts` 环境失败）、`vue-tsc`、admin static 967、agent static 113、monitoring 303、全部 admin probe、conformance 纯函数 70 + tsc。
+- 独立代码审查（reviewer）：**Critical 0**；Important 3 已修：
+  1. ConfigCache 版本守卫改为**按 key 版本比较**（同全局 MAX 下两键交替写不互相回退；补同全局 MAX 旧快照晚到用例）；
+  2. WS 测试改用 `peer.connected=false` 真验证 roomSock 未连接窗口不入队、补 `client_gate_blocked_total` 不增与 WS warn 限频断言；
+  3. slice-26 G 组补维护期新 WS 拒绝、注册闸关时登录成功、基线 GET 复验、`maintenance_blocked_total` 检查，注册轮询改用既有账号手机号（零副作用）。
+- Minor 处置：playbook 豁免路径改精确、去掉 X-Admin 示例、补匹配票边界；app.module 顺序注释同步；protocol 新键严格 boolean 用例；admin probe 补草稿还原；计划勾选更新。
+- 已知边界（见偏差台账）：其他服务 ConfigCache 同族竞态未改；conformance 新断言本机无 Docker 真栈未跑；旧客户端未知码中性文案；维护不覆盖 Caddy 直连面。

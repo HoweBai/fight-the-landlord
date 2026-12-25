@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import type { Socket } from 'socket.io';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { maintenanceBlockedTotal } from '../src/metrics/maintenance.metrics';
+import { clientGateBlockedTotal } from '../src/metrics/client-gate.metrics';
+import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
 
 const peerSockets: Array<Record<string, any>> = [];
 const peerConnectCalls: Array<{ url: string; options: Record<string, unknown> }> = [];
@@ -85,6 +87,11 @@ async function count(): Promise<number> {
   return values.filter((v) => v.labels.transport === 'ws').reduce((n, v) => n + v.value, 0);
 }
 
+async function clientGateCount(): Promise<number> {
+  const { values } = await clientGateBlockedTotal.get();
+  return values.reduce((n, v) => n + v.value, 0);
+}
+
 describe('ProxyGateway 全站维护闸（WS 握手 + 既有连接入局拦截）', () => {
   let gateway: InstanceType<typeof ProxyGateway>;
   let jwt: { verify: ReturnType<typeof vi.fn> };
@@ -98,6 +105,7 @@ describe('ProxyGateway 全站维护闸（WS 握手 + 既有连接入局拦截）
     peerSockets.length = 0;
     peerConnectCalls.length = 0;
     maintenanceBlockedTotal.reset();
+    clientGateBlockedTotal.reset();
     process.env.INTERNAL_SERVICE_TOKEN = 'internal-secret';
     maintenance = false;
     jwt = { verify: vi.fn().mockReturnValue({ sub: 'user-1', typ: 'access', jti: 'jti-1' }) };
@@ -140,6 +148,7 @@ describe('ProxyGateway 全站维护闸（WS 握手 + 既有连接入局拦截）
     expect(session.isActive).not.toHaveBeenCalled();
     expect(peerConnectCalls).toHaveLength(0);
     expect(await count()).toBe(1);
+    expect(await clientGateCount(), '维护拒绝不增 client_gate_blocked_total').toBe(0);
   });
 
   it('双向对照：维护关 + 端闸关 ⇒ 10008；维护开 + 端闸关 ⇒ 10009', async () => {
@@ -191,16 +200,43 @@ describe('ProxyGateway 全站维护闸（WS 握手 + 既有连接入局拦截）
   });
 
   it('既有连接无 ack 的入局消息 ⇒ 尽力发 system.error{10009} 且不转发；roomSock 未连接窗口也不入队', async () => {
-    // 让下游连接延迟：peer 尚未 connected
     const client = makeClient({ token: 'valid-token', clientPlatform: 'app' });
     await gateway.handleConnection(client);
-    // 用新连接模拟 roomSock 未连好窗口：先设置维护再触发（回调同步注册于 handleConnection）
+    const peer = peerSockets[0]!;
+    peer.connected = false; // roomSock 尚未连好的窗口
+    const emittedBefore = peer.emitted.length;
     maintenance = true;
     client.trigger('room.match', {});
     const frame = lastErrorFrame(client);
     expect(frame?.payload.code).toBe(ErrCode.SERVICE_MAINTENANCE);
-    // 不得进入 pendingOutbound 队列
+    expect(peer.emitted.length, '被拦截消息不得转发给下游').toBe(emittedBefore);
     const pending = (gateway as unknown as { pendingOutbound: Map<string, unknown[]> }).pendingOutbound;
+    expect((pending.get(client.id) ?? []).length, '不得进入 pendingOutbound 队列').toBe(0);
+    // 有 ack 的同窗口拦截：ack 回 10009 且不入队
+    const ack = vi.fn();
+    client.trigger('room.join', {}, ack);
+    expect(ack).toHaveBeenCalledWith({
+      code: ErrCode.SERVICE_MAINTENANCE,
+      message: '系统维护中，请稍后再试',
+      data: null,
+    });
     expect((pending.get(client.id) ?? []).length).toBe(0);
+    expect(peer.emitted.length).toBe(emittedBefore);
+  });
+
+  it('WS 维护拒绝 warn 5s 限频采样（计数每次增，warn 只 1 条）', async () => {
+    const { sink, records } = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
+    maintenance = true;
+    for (let i = 0; i < 4; i += 1) {
+      const client = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+      (client as unknown as { id: string }).id = `client-${i}`;
+      await gateway.handleConnection(client);
+    }
+    expect(await count()).toBe(4);
+    const warns = (records as Array<{ level: string; msg?: string; message?: string }>).filter(
+      (r) => r.level === 'warn' && JSON.stringify(r).includes('site maintenance blocked'),
+    );
+    expect(warns.length).toBe(1);
   });
 });

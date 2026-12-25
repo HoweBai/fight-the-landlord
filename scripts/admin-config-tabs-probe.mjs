@@ -574,6 +574,22 @@ ok(
   '两键初值来自快照（false / true）',
 );
 const mtInput = mtCard?.querySelector('input[type="checkbox"]');
+// 草稿「还原」：改值后点还原应回到快照原值（不产生 PUT）
+const regInput = regCard?.querySelector('input[type="checkbox"]');
+if (regInput) {
+  regInput.checked = false;
+  regInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await sleep(20);
+  const revertBtn = [...(keyCard('auth.registerEnabled')?.querySelectorAll('.row-actions button') ?? [])].find(
+    (b) => b.textContent === '还原',
+  );
+  ok(clickEl(window, revertBtn), '点击注册闸草稿还原');
+  await sleep(20);
+  ok(
+    keyCard('auth.registerEnabled')?.querySelector('input[type="checkbox"]')?.checked === true,
+    '草稿还原回快照原值 true',
+  );
+}
 if (mtInput) {
   mtInput.checked = true;
   mtInput.dispatchEvent(new window.Event('change', { bubbles: true }));
