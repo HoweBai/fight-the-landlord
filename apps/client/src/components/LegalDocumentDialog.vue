@@ -53,13 +53,21 @@ const content = computed(() => LEGAL_DOCS[props.doc]);
 .legal__head { display: flex; align-items: center; justify-content: space-between; }
 .legal__title { font-size: $ftl-font-lg; font-weight: 700; }
 .legal__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 48px;
   height: 48px;
+  margin: 0;
+  padding: 0;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-sm;
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink;
   font-size: $ftl-font-md;
+  font-weight: 700;
+  line-height: 1;
+  &::after { border: none; }
 }
 .legal__meta { font-size: $ftl-font-sm; color: $ftl-gf-ink-soft; }
 .legal__body { display: flex; flex-direction: column; gap: $ftl-space-5; min-height: 0; overflow-y: auto; }

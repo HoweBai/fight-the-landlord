@@ -87,45 +87,76 @@ function step(delta: number): void {
 .settings__head { display: flex; align-items: center; justify-content: space-between; }
 .settings__title { font-size: $ftl-font-lg; font-weight: 700; }
 .settings__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 48px;
   height: 48px;
+  margin: 0;
+  padding: 0;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-sm;
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink;
   font-size: $ftl-font-md;
+  font-weight: 700;
+  line-height: 1;
+  &::after { border: none; }
 }
 .settings__row { display: flex; align-items: center; justify-content: space-between; gap: $ftl-space-5; }
 .settings__label { font-size: $ftl-font-md; font-weight: 700; color: $ftl-gf-ink-soft; }
 .settings__switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 96px;
   min-height: $ftl-control-h-sm;
+  margin: 0;
+  padding: 0 $ftl-space-5;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-md;
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink-soft;
   font-size: $ftl-font-sm;
   font-weight: 700;
+  line-height: 1;
+  &::after { border: none; }
 }
 .settings__switch--on { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
 .settings__vol { display: flex; align-items: center; gap: $ftl-space-5; }
 .settings__step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 64px;
   height: $ftl-control-h-sm;
+  margin: 0;
+  padding: 0;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-md;
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink;
   font-size: $ftl-font-md;
+  font-weight: 700;
+  line-height: 1;
+  &::after { border: none; }
 }
 .settings__pct { min-width: 90px; text-align: center; font-size: $ftl-font-sm; font-weight: 700; }
 .settings__legal { display: flex; gap: $ftl-space-6; justify-content: center; margin-top: $ftl-space-3; }
 .settings__link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
   border: none;
   background: transparent;
+  box-shadow: none;
   color: $ftl-gf-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 700;
+  line-height: 1.2;
   text-decoration: underline;
+  &::after { border: none; }
 }
 </style>
