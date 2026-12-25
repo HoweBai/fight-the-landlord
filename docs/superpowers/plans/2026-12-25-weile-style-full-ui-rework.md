@@ -37,28 +37,28 @@
 
 **Files:**
 - Modify: `apps/client/src/uni.scss`, `apps/client/src/styles/animations.scss`
-- Test: `apps/client/test/ui-tokens.test.ts`, `apps/client/test/animations.test.ts`, 新增 `apps/client/test/gf-palette.test.ts`
+- Test: `apps/client/test/ui-tokens.test.ts`, `apps/client/test/animations.test.ts`, `apps/client/test/table-bid-bottom.test.ts`, 新增 `apps/client/test/gf-palette.test.ts`
 
 **Interfaces:**
-- Produces: `$ftl-gf-*` 令牌（spec §4 精确值）；`$ftl-radius-xl: 20px`；`$ftl-art-paper-texture`、`$ftl-art-hero-login`（值 `none`）、`$ftl-art-emblem-jade`、`$ftl-art-emblem-win`；动画类 `.ftl-page-in`、`.ftl-pop-in`、`.ftl-float-soft`、`.ftl-pulse-ring`、`.ftl-sheen`、`.ftl-result-in`。
+- Produces: `$ftl-gf-*` 令牌（spec §4 精确值）；`$ftl-radius-xl: 20px`；动画类 `.ftl-page-in`、`.ftl-pop-in`、`.ftl-float-soft`、`.ftl-pulse-ring`、`.ftl-sheen`、`.ftl-result-in`。**本 task 不加 `$ftl-art-*` 槽**（避免 art-slots 集合相等/在用槽断言红，槽随消费片 T3/T7 一起加）。
 
 - [ ] **Step 1:** 写 `gf-palette.test.ts`（读 `uni.scss` 真值断言 spec §4 所有合法配对 ≥4.5/≥3，含正负对照）；扩展 `ui-tokens.test.ts` 断言新令牌存在且扫描通过。
 - [ ] **Step 2:** 运行 `corepack pnpm -C apps/client test test/gf-palette.test.ts test/ui-tokens.test.ts` 确认红。
 - [ ] **Step 3:** 在 `uni.scss` 加令牌与槽位；在 `animations.scss` 加新 keyframes/类并全部加入 reduced-motion 块（只动 transform/box-shadow、无 opacity:0 起手、入口 backwards、错峰 `--ftl-delay`）。
-- [ ] **Step 4:** 扩展 `animations.test.ts` 通用解析闸：所有 `.anim-*`/新增类在降级块；起始帧无 `opacity:0`；属性白名单；入口 fill-mode；使用动画类的 `.vue` 必须 `@import animations.scss`（既有例外显式白名单）；补正负对照。运行测试到绿。
+- [ ] **Step 4:** 扩展 `animations.test.ts` 通用解析闸：所有 `.anim-*`/新增类在降级块；起始帧无 `opacity:0`；属性白名单；入口 fill-mode；使用动画类的 `.vue` 必须 `@import animations.scss`（既有例外显式白名单）；补正负对照。加固 `table-bid-bottom.test.ts` 主按钮贴图闸为支持嵌套块解析（正对照：`&:hover` 内 `background-image` 必须被抓）。扩展 `ui-tokens` 裸色/1px 扫描说明/射程（覆盖新样式块，模板/脚本内联由测试/收口 grep 核对）。运行测试到绿。
 - [ ] **Step 5:** Commit `feat(client): 新增雅致新中式令牌与动效基座及通用闸`。
 
 ### Task 2: 素材生成脚本、素材与预算/清单闸
 
 **Files:**
 - Modify/Create: `scripts/gen-ui-art.mjs`、`scripts/gen-ui-icons.mjs`、新增 `scripts/gen-ui-emblem.mjs`、`scripts/verify-asset-paths.mjs`、新增 `scripts/verify-mp-main-size.mjs`
-- Assets: `apps/client/src/static/ui/{bg.jpg,logo.png,emblem-jade.png,emblem-win.png,texture-paper.png,icon-{rules,history,counter,gift,settings}.png,...重绘既有图标}`；`apps/client/src/pages/table/static/ui/bg_table.jpg` 与 `icons/*` 可在此先重绘（视觉在消费片生效）
+- Assets: **本 task 只落新文件**：`emblem-jade.png`、`emblem-win.png`、`texture-paper.png`、`icon-{rules,history,counter,gift,settings}.png`；**不覆盖**既有 `bg/logo/旧图标/bg_table/icons/*`（这些重绘文件在各消费片 T3/T4/T5/T6 才同名覆盖）。扩展生成脚本供后续片调用。
 - Test: `apps/client/test/ui-art.test.ts`、`ui-icons.test.ts`、`asset-budget.test.ts`、`art-slots.test.ts`、`backdrop.test.ts`；文档 `apps/client/src/static/ASSETS.md`
 
 **Interfaces:**
-- Produces: 新素材按 spec §5.1 规格/上限（bg ≤140、logo ≤200、emblem 360×420 ≤30×2、texture-paper ≤16、5 新图标 56×56 ≤4；`manifest.main=32`）；`verify-mp-main-size.mjs` 读 `dist/build/mp-weixin` 统计主包，>2048 KiB 非 0。
+- Produces: 新素材按 spec §5.1 规格/上限（emblem 360×420 ≤30×2、texture-paper ≤16、5 新图标 56×56 ≤4；`manifest.main` = **33**、总数 59，`texture-paper.png` 进 `SIZE_BY_FILE`(128) 与 `ALPHA_OVERLAY_EXEMPT`）；`verify-mp-main-size.mjs` 读 `dist/build/mp-weixin` 统计主包，>2048 KiB 非 0。
 
-- [ ] **Step 1:** 更新测试期望（40 个图标尺寸表、预算 896、核心清单 emblem/texture、新增徽章/底图尺寸体积断言；修正 `ui-art.test.ts` 全部硬编码阈值与正负对照；`art-slots.test.ts` 登记 4 新槽；`ASSETS.md` 漂移校正）→ 运行确认红。
+- [ ] **Step 1:** 更新测试期望（`manifest.main` 33/总 59、`SIZE_BY_FILE` 加 5 新图标+`texture-paper`、`ALPHA_OVERLAY_EXEMPT` 加 `texture-paper.png`、预算 896、核心清单 emblem/texture、emblem/texture 尺寸体积断言；`ui-art.test.ts` 全部硬编码阈值/正负对照；本 task 不加 art slot；`ASSETS.md` 校正）→ 运行确认红。
 - [ ] **Step 2:** 实现生成脚本（原创 SVG→canvas：山水云雾 bg/bg_table、新 logo、玉牌印徽两态、纸纹、图标线描/印章风重绘）并运行生成素材；写 `verify-mp-main-size.mjs`。
 - [ ] **Step 3:** 运行 `corepack pnpm -C apps/client test test/ui-art.test.ts test/ui-icons.test.ts test/asset-budget.test.ts test/art-slots.test.ts test/backdrop.test.ts` 与 `node scripts/verify-asset-paths.mjs` 到绿。
 - [ ] **Step 4:** Commit `feat(assets): 雅致新中式素材、生成脚本与预算/主包闸`。
@@ -68,10 +68,10 @@
 **Files:**
 - Modify: `components/LandscapeStage.vue`, `pages/login/login.vue`, `components/NoticeStack.vue`, `components/ConnectionOverlay.vue`
 - Create: `components/GameConfirmDialog.vue`, `components/SettingsDialog.vue`, `components/LegalDocumentDialog.vue`, `src/legal/documents.ts`, `src/legal/consent.ts`
-- Test: `login-screen.test.ts`, `login-layout.test.ts`, 新增 `legal-consent.test.ts`、`settings-dialog.test.ts`、`game-confirm-dialog.test.ts`、`landscape-stage-tone.test.ts`、`animations.test.ts`
+- Test: `login-screen.test.ts`, `login-layout.test.ts`, `panel-texture.test.ts`（同步 `.login__panel` 目标）, `art-slots.test.ts`（登记新槽）, 新增 `legal-consent.test.ts`、`settings-dialog.test.ts`、`game-confirm-dialog.test.ts`、`landscape-stage-tone.test.ts`、`animations.test.ts`
 
 **Interfaces:**
-- `LandscapeStage` 新增 prop `tone?: 'night' | 'day'`（默认 `night`；day 轻遮罩 + ink 旋转文字 + `$ftl-gf-sky-2` 兜底）。
+- `LandscapeStage` 新增 prop `tone?: 'night' | 'day'`（默认 `night`；day 轻遮罩 + ink 旋转文字 + `$ftl-gf-sky-2` 兜底）。T3 同步新增槽：`$ftl-art-paper-texture`（login 样式消费）、`$ftl-art-emblem-jade`（login 样式/兜底消费）、`$ftl-art-hero-login`（值 `none`，登记 RETIRED 并在 uni.scss 注明「待高保真主视觉」）；`$ftl-art-emblem-win` 留到 T7 与结算一起加。T3 覆盖 `bg.jpg`/`logo.png`/登录用到的重绘图标。
 - `GameConfirmDialog` props `{title, message, confirmText?, cancelText?, danger?}` emits `confirm/cancel`；`SettingsDialog` props `{musicOn,sfxOn,hapticsOn,volume}` emits `music/sfx/haptics/volume/close/openLegal`；`LegalDocumentDialog` props `{doc:'terms'|'privacy'}` emits `close`；`legal/consent.ts` 导出 `LEGAL_VERSION`、`hasConsent(userId)`、`recordConsent(userId)`（storage key `ftl.legal.consent`）。
 
 - [ ] **Step 1:** 写/改失败测试：未勾选协议不发请求并提示；勾选后发请求并记录同意；版本变更重新确认；协议弹层开关；启动层在 `auth.page!=='login'` 时渲染；双栏/滚动/.btn--ghost 直接子元素/不设 inputmode；`LandscapeStage tone=day`；设置/确认弹层回调语义。
@@ -83,8 +83,8 @@
 ### Task 4: 大厅页
 
 **Files:**
-- Modify: `pages/lobby/lobby.vue`, `App.vue`（头像 tone 令牌）
-- Test: `lobby-modes.test.ts`、`lobby-ux.test.ts`、`lobby-mode-families.test.ts`、`lobby-level-tone.test.ts`、`lobby-prefs.test.ts`、`mode-theme.test.ts`、`panel-texture.test.ts`、`lobby-*.test.ts`
+- Modify: `pages/lobby/lobby.vue`, `components/PlayerChip.vue`, `App.vue`（头像 tone 令牌）
+- Test: `lobby-modes.test.ts`、`lobby-ux.test.ts`、`lobby-mode-families.test.ts`、`lobby-level-tone.test.ts`、`lobby-prefs.test.ts`、`mode-theme.test.ts`、`panel-texture.test.ts`、`player-chip.test.ts`、`lobby-*.test.ts`
 
 **Interfaces:**
 - 顶栏新增「战绩」「设置」入口（复用 `navigateTo(history)` / `SettingsDialog`）；退出走 `GameConfirmDialog`；`.lobby__level-list` 可滚；`.lobby__mode-info` 保持按钮兄弟。
@@ -99,7 +99,7 @@
 
 **Files:**
 - Modify: `pages/game/game.vue`, `components/GameRuleDialog.vue`
-- Test: `game-page-entries.test.ts`、`game-friends-layout.test.ts`、`game-rule-dialog.test.ts`、`lobby-ux.test.ts`（玩法页部分）、`game-mahjong-exchange-ui.test.ts`、`game-player-count-ui.test.ts`、`rule-display.test.ts`、`table-hud.test.ts`
+- Test: `game-page-entries.test.ts`、`game-friends-layout.test.ts`、`game-rule-dialog.test.ts`、`lobby-ux.test.ts`（玩法页部分）、`game-mahjong-exchange-ui.test.ts`、`game-player-count-ui.test.ts`、`rule-display.test.ts`、`table-hud.test.ts`、`card-counter-purchase.test.ts`（改用 GameConfirmDialog 驱动）、`animations.test.ts`（保留 `anim-float-up` 或同步锚点）、`player-chip` 如涉及
 
 **Interfaces:**
 - 顶栏新增「设置」入口（`SettingsDialog`）；记牌器购买确认换 `GameConfirmDialog`；`.game__stage` 可滚兜底；房间列表 wd-* 走 `:deep()` 新中式皮肤。
@@ -113,7 +113,7 @@
 ### Task 6: 扑克牌桌与结算（斗地主/跑得快 + 共享组件 + Panel）
 
 **Files:**
-- Modify: `components/Panel.vue`、`Seat.vue`、`PlayerChip.vue`、`Hand.vue`、`Card.vue`、`BottomCards.vue`、`PlayArea.vue`、`BidPanel.vue`、`TableHud.vue`、`TurnTimer.vue`、`CardCounter.vue`、`MoreMenu.vue`、`Settlement.vue`、`PdkSettlement.vue`、`table/ddz/DdzBoard.vue`、`table/pdk/PdkBoard.vue`、`pages/table/table.vue`（退出确认）
+- Modify: `components/Panel.vue`、`Seat.vue`、`Hand.vue`、`Card.vue`、`BottomCards.vue`、`PlayArea.vue`、`BidPanel.vue`、`TableHud.vue`、`TurnTimer.vue`、`CardCounter.vue`、`MoreMenu.vue`、`Settlement.vue`、`PdkSettlement.vue`、`table/ddz/DdzBoard.vue`、`table/pdk/PdkBoard.vue`、`pages/table/table.vue`（退出确认）
 - Test: `table-*`、`seat-layout`、`table-settlement-ui`、`settlement-*`、`ddz-*`、`pdk-*`、`player-chip`、`panel`、`more-menu`、`card-counter*`
 
 **Interfaces:**
@@ -128,7 +128,7 @@
 ### Task 7: 麻将牌桌与麻将结算
 
 **Files:**
-- Modify: `uni.scss`（`$ftl-color-mj-*` 新值）、`components/table/mahjong/*.vue`（10）、`components/MahjongSettlement.vue`
+- Modify: `uni.scss`（`$ftl-color-mj-*` 新值 + 登记/消费 `$ftl-art-emblem-win` 槽）、`components/table/mahjong/*.vue`（10）、`components/MahjongSettlement.vue`
 - Test: `mahjong-*.test.ts`、`mahjong-skin.test.ts`、`table-seat-geometry.test.ts`
 
 **Interfaces:**
@@ -172,3 +172,5 @@
 - 类型契约：`SettingsDialog`/`GameConfirmDialog`/`LegalDocumentDialog` 接口在 T3 定义，T4/T5/T6/T8 只消费。
 - 检查点：T3 后 C0 截图确认登录样板；T5 后 C1 确认主链路；T7 后 C2 可选；T9 全链路。
 - 已识别的执行顺序：依赖 T1→T2→T3→…→T9；每 task 独立 commit，问题按逆序回滚。
+
+> 计划审查（独立 reviewer）结论已并入上方：manifest.main=33/ALPHA_OVERLAY_EXEMPT/texture-paper、T3 加 panel-texture、T5 加 card-counter-purchase 与 animations、art-slots 槽随消费片 T3/T7 加入、PlayerChip 移到 T4、T1 加 table-bid-bottom 嵌套解析与 ui-tokens 射程、T2 只落新文件不覆盖旧素材。
