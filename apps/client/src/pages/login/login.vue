@@ -439,13 +439,18 @@ async function submit() {
 .login__agree-tick { color: $ftl-gf-paper; font-size: $ftl-font-sm; font-weight: 700; }
 .login__agree-text { font-size: $ftl-font-sm; color: $ftl-gf-ink-soft; }
 .login__agree-link {
-  border: 0 solid transparent;
+  border: none;
   background: transparent;
   padding: 0;
+  margin: 0;
+  min-height: 0;
+  line-height: 1.2;
+  box-shadow: none;
   color: $ftl-gf-jade-deep;
   font-size: $ftl-font-sm;
   font-weight: 700;
   text-decoration: underline;
+  &::after { border: none; }
 }
 .login__actions { display: flex; flex-direction: row; gap: $ftl-space-5; margin-top: $ftl-space-6; }
 .login__actions .btn {
@@ -463,13 +468,12 @@ async function submit() {
   color: $ftl-gf-ink;
   background-image: none;
 }
-.btn--primary {
+.login__actions .btn--primary {
   border-color: $ftl-gf-jade-deep;
   background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
   color: $ftl-gf-paper;
   border-radius: $ftl-radius-md;
   box-shadow: $ftl-gf-shadow-btn;
-  background-image: none;
 }
 .btn--ghost {
   position: absolute;

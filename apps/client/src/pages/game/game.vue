@@ -1144,6 +1144,12 @@ function createCardCounterRequestId(kind: "game" | "hour"): string {
 
 const ccConfirmMessage = ref('');
 let ccConfirmResolve: ((ok: boolean) => void) | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function selectValue(e: Event): any {
+  const t = e?.target as { value?: string } | null;
+  return t?.value ?? "";
+}
+
 function confirmCardCounterPurchase(label: string): Promise<boolean> {
   ccConfirmMessage.value = `确认购买${label}？`;
   return new Promise((resolve) => {
@@ -2279,36 +2285,35 @@ onUnmounted(() => stopBgm());
                   <view class="game__sx-grid">
                     <label class="game__sx-field">
                       <text>报听</text>
-                      <select v-model="sxRules.tingMode" data-field="tingMode">
+                      <select :value="sxRules.tingMode" @change="sxRules.tingMode = selectValue($event)" data-field="tingMode">
                         <option value="none">不强制</option>
                         <option value="required">必须报听</option>
                       </select>
                     </label>
                     <label class="game__sx-field">
                       <text>缺门</text>
-                      <select v-model="sxRules.lackMode" data-field="lackMode">
+                      <select :value="sxRules.lackMode" @change="sxRules.lackMode = selectValue($event)" data-field="lackMode">
                         <option value="none">不要求</option>
                         <option value="requireOne">必须缺一门</option>
                       </select>
                     </label>
                     <label class="game__sx-field">
                       <text>将牌</text>
-                      <select v-model="sxRules.jiangMode" data-field="jiangMode">
+                      <select :value="sxRules.jiangMode" @change="sxRules.jiangMode = selectValue($event)" data-field="jiangMode">
                         <option value="any">乱将</option>
                         <option value="twoFiveEight">2/5/8</option>
                       </select>
                     </label>
                     <label class="game__sx-field">
                       <text>计分</text>
-                      <select v-model="sxRules.scoringMode" data-field="scoringMode">
+                      <select :value="sxRules.scoringMode" @change="sxRules.scoringMode = selectValue($event)" data-field="scoringMode">
                         <option value="fan">番数倍数</option>
                         <option value="point">扣点</option>
                       </select>
                     </label>
                     <label class="game__sx-field">
                       <text>包牌</text>
-                      <select
-                        v-model="sxRules.baopaiMode"
+                      <select :value="sxRules.baopaiMode" @change="sxRules.baopaiMode = selectValue($event)"
                         data-field="baopaiMode"
                         :disabled="sxRules.tingMode !== 'required'"
                       >
@@ -2422,7 +2427,7 @@ onUnmounted(() => stopBgm());
                   <view class="game__sx-grid">
                     <label class="game__sx-field">
                       <text>飞机翅膀</text>
-                      <select v-model="pdkForm.airplaneWings" data-field="airplaneWings">
+                      <select :value="pdkForm.airplaneWings" @change="pdkForm.airplaneWings = selectValue($event)" data-field="airplaneWings">
                         <option value="pairs">仅对子</option>
                         <option value="singles">仅单张</option>
                         <option value="both">对子或单张</option>
@@ -2505,7 +2510,7 @@ onUnmounted(() => stopBgm());
                     <view class="game__sx-grid">
                       <label class="game__sx-field">
                         <text>换三张方向</text>
-                        <select v-model="chengduForm.exchangeDirection" data-field="exchangeDirection">
+                        <select :value="chengduForm.exchangeDirection" @change="chengduForm.exchangeDirection = selectValue($event)" data-field="exchangeDirection">
                           <option value="random">随机</option>
                           <option value="clockwise">顺时针</option>
                           <option value="counterclockwise">逆时针</option>
@@ -2514,7 +2519,7 @@ onUnmounted(() => stopBgm());
                       </label>
                       <label class="game__sx-field">
                         <text>过水规则</text>
-                        <select v-model="chengduForm.passHuMode" data-field="passHuMode">
+                        <select :value="chengduForm.passHuMode" @change="chengduForm.passHuMode = selectValue($event)" data-field="passHuMode">
                           <option value="off">不限制</option>
                           <option value="sameTile">自己摸牌前不可再胡同一张</option>
                           <option value="sameTileOrHigherFan">自己摸牌前需番更高</option>
@@ -2522,14 +2527,14 @@ onUnmounted(() => stopBgm());
                       </label>
                       <label class="game__sx-field">
                         <text>直杠付分</text>
-                        <select v-model="chengduForm.directGangMode" data-field="directGangMode">
+                        <select :value="chengduForm.directGangMode" @change="chengduForm.directGangMode = selectValue($event)" data-field="directGangMode">
                           <option value="contract">仅点杠者付</option>
                           <option value="everyone">三家付</option>
                         </select>
                       </label>
                       <label class="game__sx-field">
                         <text>杠分转移</text>
-                        <select v-model="chengduForm.gangTransfer" data-field="gangTransfer">
+                        <select :value="chengduForm.gangTransfer" @change="chengduForm.gangTransfer = selectValue($event)" data-field="gangTransfer">
                           <option value="none">不转移</option>
                           <option value="toEachWinner">给每个赢家</option>
                           <option value="split">平分</option>
@@ -2537,14 +2542,14 @@ onUnmounted(() => stopBgm());
                       </label>
                       <label class="game__sx-field">
                         <text>流局退税</text>
-                        <select v-model="chengduForm.refundOnDraw" data-field="refundOnDraw">
+                        <select :value="chengduForm.refundOnDraw" @change="chengduForm.refundOnDraw = selectValue($event)" data-field="refundOnDraw">
                           <option value="nonReadyAll">未听牌全退</option>
                           <option value="kongDeclarerOnly">仅退杠者</option>
                         </select>
                       </label>
                       <label class="game__sx-field">
                         <text>花猪</text>
-                        <select v-model="chengduForm.huazhuMode" data-field="huazhuMode">
+                        <select :value="chengduForm.huazhuMode" @change="chengduForm.huazhuMode = selectValue($event)" data-field="huazhuMode">
                           <option value="payEach">三家付</option>
                           <option value="burn48">48倍封顶</option>
                           <option value="off">不罚</option>
@@ -2552,7 +2557,7 @@ onUnmounted(() => stopBgm());
                       </label>
                       <label class="game__sx-field">
                         <text>花猪赔付对象</text>
-                        <select v-model="chengduForm.huazhuPayees" data-field="huazhuPayees">
+                        <select :value="chengduForm.huazhuPayees" @change="chengduForm.huazhuPayees = selectValue($event)" data-field="huazhuPayees">
                           <option value="active">未退场者付</option>
                           <option value="nonFlowerPig">非花猪者付</option>
                         </select>
@@ -2584,7 +2589,7 @@ onUnmounted(() => stopBgm());
                       <view class="game__sx-grid">
                         <label class="game__sx-field">
                           <text>金钩钓模式</text>
-                          <select v-model="hzForm.fan.goldenWaitMode" data-field="fan.goldenWaitMode">
+                          <select :value="hzForm.fan.goldenWaitMode" @change="hzForm.fan.goldenWaitMode = selectValue($event)" data-field="fan.goldenWaitMode">
                             <option value="off">关闭</option>
                             <option value="natural">仅天然胡牌张在将</option>
                             <option value="effective">含红中作将</option>

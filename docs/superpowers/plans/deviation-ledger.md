@@ -1040,3 +1040,8 @@
 - 牌桌/麻将/历史/钱包采用 day 舞台 + 纸纹/深青玉令牌；未逐文件重绘旧 9-slice `panel-*.png` / `more-*` / `settle-*` 图标（函数与行为测试全绿；后续可继续替换为线描/印章风）。
 - `build:mp-weixin` 在 `game.vue` 报既有 `v-model can only be used on <input>` 编译错误（H5 构建通过），`verify-mp-main-size.mjs` 已提供但未取得 mp 产物；未做真浏览器截图走查（时间/token 限制）。
 - 全量客户端测试：177 文件通过 / 2454 用例通过，仅既有环境失败 `app-endpoint.test.ts`；`vue-tsc` 通过；`build:h5` + `verify-asset-paths` 通过。
+
+### 后续补完（2026-12-26）
+- **mp-weixin 构建修复**：`game.vue` 好友房规则表单的 `<select v-model>` 在 mp-weixin 编译时报 `v-model can only be used on <input>...`；改为 `:value` + `@change="字段 = selectValue($event)"`（`selectValue` 返回 any 以兼容各枚举字段）。`build:mp-weixin` 现已通过。
+- **mp 主包体积闸**：`node scripts/verify-mp-main-size.mjs` 实测 **2639.7 KiB > 2048 KiB（超 591.7 KiB）**。主要构成为既有共享牌桌组件 WXSS 内联 base64 图片重复（Settlement 187KB/Seat 174KB/MahjongSettlement 138KB/PdkSettlement 134KB 中约 577KB 为 data URI），非本次新增素材导致；修复需将共享组件下沉分包或去 base64，属独立架构任务，本次未做。
+- **真浏览器截图**：以本地静态服务 + Chrome headless 截取构建后 H5 登录页（`.superpowers/ui-polish/screens/weile-login.png`），确认新中式登录样板：双栏布局、玉牌印徽、协议勾选行、青玉主按钮显示正常（修复了主按钮 `background-image: none` 覆盖渐变的问题）。完整登录→大厅→牌桌全链路走查仍需后端/mock 栈与更多时间，未完成。
