@@ -101,7 +101,7 @@ const props = withDefaults(
   defineProps<{ backdrop?: keyof typeof BACKDROPS; tone?: "night" | "day" }>(),
   {
     backdrop: "default",
-    tone: "night",
+    tone: "day",
   },
 );
 

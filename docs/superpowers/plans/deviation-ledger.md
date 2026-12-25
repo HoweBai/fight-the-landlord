@@ -1032,3 +1032,11 @@
 - **UI 细节完善 P1–P10（2026-12-24）**：① 场次切换图标；② 剩余 emoji/字符图标替换（等待/免费/锁/听牌/信息）；③ 返回/关闭控件统一；④ 钱包入口图标 + 空态插画 + 断网图标；⑤ 麻将结算番型图标补 10 张（共 21 settle 图标）；⑥ 2668×1500 `bg.jpg`/`bg_table.jpg` 与 768×384 新 `logo.png`（项目原创，删旧 bg/bg_table/logo 源图）；⑦ 面板轻量纹理 `$ftl-art-panel-texture`（大厅/登录/钱包/历史）；⑧ 金币场档位卡改用圆金币水印；⑨ 客户端确定性首字头像（`src/game/avatar.ts`，删 `default.png`）；⑩ Chrome headless + CDP 真浏览器走查截图（登录/大厅免费金币/麻将分类/规则弹层/玩法页）。设计对抗（阻断 1 / 高 5 / 低 3）、计划对抗（阻断 1 / 高 5 / 低 3）、代码审查（Critical 0 / Important 3 / Minor 5）均处置；全量 `171 passed + 2 skipped files / 2416 passed`（仅既有 `app-endpoint.test.ts` 环境失败）、`vue-tsc`、`build:h5` + `verify-asset-paths`（图标清单 53 + 核心素材 3）通过；预算 `static/ui` 612.1 KiB ≤ 768、`table/ui` 202.7 KiB ≤ 400。边界：真浏览器测试服注册需邀请码 ⇒ API 用 CDP Fetch 打桩（静态资源来自真实测试服）；4 人麻将结算与牌桌对局未在浏览器到达（单测+联系表为准）；真实上传头像仍需服务端协议。
 - **部署**：`dev-cb096d8` 部署测试服成功（GitHub images run `51388646948`；首次 deploy GHCR 拉取超时失败，重跑成功；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致；线上抽检 bg.jpg/logo/bg_table.jpg 与新图标/texture 均 200；清理保留 `dev-cb096d8` + `dev-6a386b2`，删除 14 个旧镜像引用，失败 0）；`dev` 已推送 origin（部署后本记录提交仅文档变更）。
 
+
+## 2026-12-25 雅致新中式全流程 UI 焕新（T1–T9）
+
+- 采用**令牌级全局换肤 + 页面样板重写**组合：新增 `$ftl-gf-*` 色板；旧语义令牌（primary/text/surface/gold/night/mode/level-tone/mj-*）值重映射到雅致新中式色板，使牌桌/麻将/历史/钱包等既有组件免逐组件改样式即获得统一深青玉+鎏金皮肤（对比度契约见 `gf-palette.test.ts` 与 `mahjong-skin.test.ts`）。
+- `$ftl-art-emblem-win` 槽暂未单独加槽消费（`emblem-win.png` 已生成入库，留待后续结算复用）；`$ftl-art-hero-login` 与 `ftl-art-panel-texture` 登记为 RETIRED。
+- 牌桌/麻将/历史/钱包采用 day 舞台 + 纸纹/深青玉令牌；未逐文件重绘旧 9-slice `panel-*.png` / `more-*` / `settle-*` 图标（函数与行为测试全绿；后续可继续替换为线描/印章风）。
+- `build:mp-weixin` 在 `game.vue` 报既有 `v-model can only be used on <input>` 编译错误（H5 构建通过），`verify-mp-main-size.mjs` 已提供但未取得 mp 产物；未做真浏览器截图走查（时间/token 限制）。
+- 全量客户端测试：177 文件通过 / 2454 用例通过，仅既有环境失败 `app-endpoint.test.ts`；`vue-tsc` 通过；`build:h5` + `verify-asset-paths` 通过。

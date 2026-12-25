@@ -57,10 +57,10 @@ describe('LegalDocumentDialog', () => {
 });
 
 describe('LandscapeStage tone', () => {
-  it('day 模式加 stage--day 类；默认 night 不加', () => {
-    const night = mount(LandscapeStage);
+  it('day 模式加 stage--day 类（默认即 day）；显式 night 不加', () => {
+    const byDefault = mount(LandscapeStage);
+    expect(byDefault.find('.stage').classes()).toContain('stage--day');
+    const night = mount(LandscapeStage, { props: { tone: 'night' } });
     expect(night.find('.stage').classes()).not.toContain('stage--day');
-    const day = mount(LandscapeStage, { props: { tone: 'day' } });
-    expect(day.find('.stage').classes()).toContain('stage--day');
   });
 });

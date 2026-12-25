@@ -1,7 +1,7 @@
 # 微乐风全流程 UI/交互焕新（登录 → 大厅 → 玩法 → 牌桌 → 结算）设计 spec
 
 > 日期：2026-12-25
-> 状态：已修订（builder check + 设计对抗审查已处置；待用户批准）
+> 状态：已实现（T1–T9；见 `docs/superpowers/plans/deviation-ledger.md` 2026-12-25 记录）
 > 基准产品：微乐麻将（微乐四川麻将移动版 / 微乐家乡麻将移动版的公开界面）
 > 适用分支：`dev`
 > 关联文档：`docs/dev-process.md`、`docs/superpowers/specs/2026-12-19-lobby-ux-borrow-design.md`、`docs/superpowers/specs/2026-12-24-ui-polish-p1-p10-design.md`、`apps/client/src/static/ASSETS.md`
