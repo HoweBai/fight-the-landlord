@@ -1265,6 +1265,9 @@ onUnmounted(() => stopBgm());
                   <text class="lobby__mode-name"><text v-if="namePrefixOf(m)" class="lobby__mode-name-prefix">{{ namePrefixOf(m) }}</text>{{ displayNameOf(m) }}</text>
                   <text class="lobby__mode-tagline">{{ m.tagline }}</text>
                 </view>
+                <view v-if="modeKeyOf(m) === store.activeModeKey" class="lobby__mode-check" aria-hidden="true">
+                  <text class="lobby__mode-check-text">已选</text>
+                </view>
               </button>
               <!--
                 info 图标（规则介绍入口）：**只在有 description 时才渲染**。
@@ -2530,4 +2533,33 @@ onUnmounted(() => stopBgm());
 .lobby__level { min-width: 0; min-height: 152px; padding: 14px 16px; gap: 6px; flex: initial; }
 .lobby__level-emblem { width: 96px; height: 96px; opacity: 0.22; }
 .lobby__level-name { margin: 0; }
+/* 选中玩法：金框 + 金晕 + 抬升 + 已选徽标（与未选卡明显区分） */
+.lobby__mode { position: relative; }
+.lobby__mode--active {
+  border-color: $ftl-gf-gold-light;
+  background: linear-gradient(135deg, rgba($ftl-gf-gold, 0.28), $ftl-gf-paper 72%);
+  box-shadow:
+    0 0 0 2px $ftl-gf-gold-light,
+    0 0 22px rgba($ftl-gf-gold, 0.45),
+    0 8px 18px rgba(0, 0, 0, 0.35);
+  transform: translateY(-2px);
+}
+.lobby__mode--active .lobby__mode-name { color: $ftl-gf-gold-light; }
+.lobby__mode--active .lobby__mode-icon {
+  box-shadow: 0 0 0 2px $ftl-gf-gold-light, 0 0 14px rgba($ftl-gf-gold, 0.55);
+}
+.lobby__mode-check {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 12px;
+  border: $ftl-hairline solid $ftl-gf-gold-deep;
+  border-radius: $ftl-radius-pill;
+  background: linear-gradient(180deg, $ftl-gf-gold-light, $ftl-gf-gold);
+  pointer-events: none;
+  z-index: 1;
+}
+.lobby__mode-check-text { color: $ftl-gf-ink-on-gold; font-size: $ftl-font-xs; font-weight: 700; line-height: 1.2; }
 </style>

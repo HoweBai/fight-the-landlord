@@ -3914,4 +3914,20 @@ onUnmounted(() => stopBgm());
 .game__match { width: 780px; max-width: 100%; }
 .game__match .btn--primary { min-height: 82px; font-size: $ftl-font-lg; }
 .game__friends-open { width: 780px; max-width: 100%; min-height: 64px; }
+
+/* —— 2026-12-26 小屏高度收敛：顶部对齐 + 紧凑横幅/场次/选项，避免文字与顶栏/按钮重叠 —— */
+.game__stage { justify-content: flex-start; overflow-y: auto; gap: 12px; padding: 8px 0 12px; }
+.game__hero { padding: 12px 22px; gap: 16px; }
+.game__hero-icon { width: 64px; height: 64px; font-size: $ftl-font-lg; }
+.game__hero-name { font-size: $ftl-font-lg; }
+.game__scene { padding: 14px 24px; }
+.game__scene-emblem { width: 64px; height: 64px; font-size: $ftl-font-lg; }
+.game__players { gap: 6px; }
+.game__players-row { flex-direction: row; align-items: center; width: 100%; gap: 12px; }
+.game__players-label { flex: 0 0 auto; }
+.game__players-tabs { flex: 1 1 auto; width: auto; }
+.game__player-option { min-height: $ftl-control-h-sm; }
+.game__players-hint { text-align: left; max-width: none; }
+.game__match .btn--primary { min-height: 68px; }
+.game__friends-open { min-height: 56px; }
 </style>
