@@ -33,6 +33,8 @@ const FIXED_COPY: Partial<Record<number, string>> = {
   [ErrCode.RATE_LIMITED]: '操作太频繁，请稍后再试',
   [ErrCode.UPSTREAM_UNAVAILABLE]: '服务暂时不可用，请稍后重试',
   [ErrCode.CLIENT_DISABLED]: '当前客户端已暂停服务，请稍后再试或更换客户端',
+  [ErrCode.SERVICE_MAINTENANCE]: '系统维护中，请稍后再试',
+  [ErrCode.REGISTER_DISABLED]: '当前暂停注册，请稍后再试',
   [ErrCode.USER_BANNED]: '该账号已被封禁，如有异议请联系客服',
   [ErrCode.ROOM_NOT_FOUND]: '房间不存在',
   [ErrCode.ROOM_FULL]: '房间已满',

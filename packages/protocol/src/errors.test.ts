@@ -8,8 +8,10 @@ import { ErrCode, CLIENT_ACTION, ClientAction, isBenign, isReserved } from './er
 const SPEC_CODES: number[] = [
   0,
   10001, 10002, 10003, 10004, 10005, 10006, 10007, 10008, // 10008 = 客户端接入闸（本片）
+  10009, // 10009 = 全站维护闸（紧急止血）
   11001, 11002, 11003, 11004, 11005, // 11005 = 设备绑定（账号已绑定其他设备）
   11006, 11007, // 代理分润：邀请码无效 / 冻结代理
+  11008, // 11008 = 注册闸（紧急止血）
   12001, 12002, 12003, 12004, 12005, 12006, 12007, 12008, 12009, 12010, // 12010 = 金币场（场次开关关闭）
   12011, // 在局/在房匹配守卫（本片）
   12012, // 多玩法片：玩法未开放/人数不支持/客户端与房间玩法不符
@@ -56,6 +58,11 @@ describe('error codes', () => {
     expect(CLIENT_ACTION[ErrCode.ROOM_MODE_DISABLED]).toBe(ClientAction.TOAST);
     expect(CLIENT_ACTION[ErrCode.E_ENTRY_THRESHOLD]).toBe(ClientAction.TOAST);
     expect(CLIENT_ACTION[ErrCode.E_RELIEF_UNAVAILABLE]).toBe(ClientAction.TOAST);
+  });
+
+  it('紧急止血 10009 / 11008 映射 TOAST', () => {
+    expect(CLIENT_ACTION[ErrCode.SERVICE_MAINTENANCE]).toBe(ClientAction.TOAST);
+    expect(CLIENT_ACTION[ErrCode.REGISTER_DISABLED]).toBe(ClientAction.TOAST);
   });
 
   it('多玩法 12012 映射 TOAST', () => {

@@ -54,6 +54,7 @@ export function connectionDeadCopy(state: ConnectionState): ConnectionCopy {
       (state.deadCode === null ||
         state.deadCode === ErrCode.RATE_LIMITED ||
         state.deadCode === ErrCode.CLIENT_DISABLED ||
+        state.deadCode === ErrCode.SERVICE_MAINTENANCE ||
         state.deadCode === ErrCode.UPSTREAM_UNAVAILABLE));
   const canRelogin = state.deadReason === 'session_expired' || rejected;
 
@@ -85,6 +86,9 @@ export function connectionDeadCopy(state: ConnectionState): ConnectionCopy {
     if (state.deadCode === ErrCode.CLIENT_DISABLED) {
       // 与登录 toast 同源（copy.ts 的 §0 全串）——四面同串。
       return { title, message: authErrorMessage(ErrCode.CLIENT_DISABLED, '连接'), canRetry, canRelogin };
+    }
+    if (state.deadCode === ErrCode.SERVICE_MAINTENANCE) {
+      return { title, message: authErrorMessage(ErrCode.SERVICE_MAINTENANCE, '连接'), canRetry, canRelogin };
     }
     /**
      * 握手拒绝的其余「可解释」码：用登录路径同源的友好文案（10002/10004/10005
@@ -120,6 +124,9 @@ export function connectionDeadCopy(state: ConnectionState): ConnectionCopy {
 export function connectionKickMessage(code: number | null): string {
   if (code === ErrCode.USER_BANNED) return authErrorMessage(ErrCode.USER_BANNED, '操作');
   if (code === ErrCode.CLIENT_DISABLED) return authErrorMessage(ErrCode.CLIENT_DISABLED, '连接');
+  if (code === ErrCode.SERVICE_MAINTENANCE) {
+    return authErrorMessage(ErrCode.SERVICE_MAINTENANCE, '连接');
+  }
   if (code === ErrCode.RATE_LIMITED) {
     return RATE_LIMITED_MESSAGE;
   }

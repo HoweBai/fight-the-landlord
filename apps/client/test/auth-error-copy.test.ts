@@ -23,6 +23,8 @@ describe('➊ 登录/注册错误码 → 人话文案', () => {
     // 客户端接入片（C34）：§0 全串（唯一真源）——登录 toast / socket 兜底 / 两死态组件
     // 四面全部复用它；表里这一条就是「怎么说给玩家听」的唯一出处。
     [ErrCode.CLIENT_DISABLED, '当前客户端已暂停服务，请稍后再试或更换客户端'],
+    [ErrCode.SERVICE_MAINTENANCE, '系统维护中，请稍后再试'],
+    [ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'],
     [ErrCode.UNAUTHENTICATED, '登录状态已失效，请重新登录'],
     [ErrCode.TOKEN_EXPIRED, '登录状态已失效，请重新登录'],
     [ErrCode.TOKEN_INVALID, '登录状态已失效，请重新登录'],

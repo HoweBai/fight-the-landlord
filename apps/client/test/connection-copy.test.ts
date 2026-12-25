@@ -69,4 +69,16 @@ describe('连接文案单一真源', () => {
     expect(copy.canRetry).toBe(true);
     expect(copy.canRelogin).toBe(true);
   });
+
+  it('10009 系统维护：固定中文文案、可重试、踢线文案同源', () => {
+    const copy = connectionDeadCopy({
+      ...base,
+      deadReason: 'server_rejected',
+      deadCode: ErrCode.SERVICE_MAINTENANCE,
+    });
+    expect(copy.message).toBe('系统维护中，请稍后再试');
+    expect(copy.canRetry).toBe(true);
+    expect(copy.canRelogin).toBe(true);
+    expect(connectionKickMessage(ErrCode.SERVICE_MAINTENANCE)).toBe('系统维护中，请稍后再试');
+  });
 });

@@ -180,8 +180,10 @@ export const useAuthStore = defineStore('auth', {
           // BACK_TO_LOBBY 分支只调 `signOutLocally`、toast 不可达；10008 本身就走 toast，
           // 不存在那个可达性问题（照位置直搬会复刻同一教训）。
           this.error =
-            report.code === ErrCode.CLIENT_DISABLED
-              ? authErrorMessage(ErrCode.CLIENT_DISABLED, label)
+            report.code === ErrCode.CLIENT_DISABLED ||
+            report.code === ErrCode.SERVICE_MAINTENANCE ||
+            report.code === ErrCode.REGISTER_DISABLED
+              ? authErrorMessage(report.code, label)
               : report.message || authErrorMessage(report.code, label);
         },
         signOutLocally: () => {
