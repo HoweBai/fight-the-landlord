@@ -79,7 +79,7 @@ describe('换三张大厅选项后台配置键', () => {
         expect(() => parseConfigValue(key, bad), `${key}:${JSON.stringify(bad)}`).toThrow();
       }
     }
-    expect(CONFIG_KEYS).toHaveLength(174);
+    expect(CONFIG_KEYS).toHaveLength(176);
   });
 });
 

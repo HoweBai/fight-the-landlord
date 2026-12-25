@@ -1122,6 +1122,18 @@ const CONFIG_NOTES = {
     ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
     ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
   ],
+  'site.maintenanceEnabled': [
+    ['作用', '全站维护闸（紧急止血）：开 ⇒ 阻止新的玩家 HTTP 请求、新 WS 握手，以及既有 WS 连接上的入局动作（匹配/加入/离开匹配）；在途对局与离房照常；管理面、健康检查、客户端配置拉取不受影响；不主动断开已在线连接（断线玩家维护期无法重连）。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（维护关）。'],
+    ['生效', '保存后 api-gateway 秒级生效（推送正常时）；最晚 ≤60s（安全网兜底）。'],
+    ['注意', '只拦新/入局动作、不踢在途；不覆盖 Caddy 直连面（支付/广告回调、收银台、静态页、Grafana）；配置中心不可达冷启按 false；操作前核对影响面（无二次确认）。'],
+  ],
+  'auth.registerEnabled': [
+    ['作用', '注册闸（紧急止血）：关 ⇒ 新用户注册被拒（11008「当前暂停注册，请稍后再试」）；登录、刷新令牌、重新认证、登出与已在线会话不受影响。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 true（允许注册）。'],
+    ['生效', '保存后 user-service 秒级生效（推送正常时）；最晚 ≤60s。'],
+    ['注意', '只挡新注册（在手机号短锁/查重/邀请码绑定/赠币/落库之前拒绝）；存量玩家登录照常；配置中心不可达冷启按 true。'],
+  ],
 };
 
 
@@ -1563,6 +1575,11 @@ const CONFIG_IA = [
             name: '客户端接入',
             keys: ['client.appEnabled', 'client.h5Enabled'],
           },
+          {
+            id: 'emergency',
+            name: '紧急止血',
+            keys: ['site.maintenanceEnabled', 'auth.registerEnabled'],
+          },
         ],
       },
       {
@@ -1961,6 +1978,9 @@ const CONFIG_CONTROLS = {
   'game.mahjong.xlch.exchangeThreeSelectable': { label: '大厅可选换三张（血流）', type: 'bool' },
   'game.mahjong.xzdd_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血战）', type: 'bool' },
   'game.mahjong.xlch_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血流）', type: 'bool' },
+  // 紧急止血（2026-12-26，第 175/176 键）
+  'site.maintenanceEnabled': { label: '全站维护开关', type: 'bool' },
+  'auth.registerEnabled': { label: '暂停注册', type: 'bool' },
 };
 
 /** 13 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-18：新增山西麻将档位表与规则。 */

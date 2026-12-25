@@ -15,7 +15,7 @@ import {
 import { ProtocolError } from './validate';
 
 describe('完整键清单与客户端子集', () => {
-  it('完整键清单恰 174 键（斗地主 2 人开关 + 六变体平行 + 换三张大厅选项）；客户端子集不变', () => {
+  it('完整键清单恰 176 键（斗地主 2 人开关 + 六变体平行 + 换三张大厅选项 + 紧急止血两键）；客户端子集不变', () => {
     expect(CONFIG_KEYS).toEqual([
       'robot.skillDistribution', 'robot.ruleFallback', 'robot.modelBySkill',
       'robot.reclaimIntervalMs', 'room.matchScanIntervalMs',
@@ -187,6 +187,9 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.xlch.exchangeThreeSelectable',
       'game.mahjong.xzdd_hz.exchangeThreeSelectable',
       'game.mahjong.xlch_hz.exchangeThreeSelectable',
+      // 紧急止血（2026-12-26）：全站维护闸 / 注册闸（均服务端私有）
+      'site.maintenanceEnabled',
+      'auth.registerEnabled',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -874,9 +877,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将六变体完整平行配置 + 斗地主 2 人开关：键面 174 与解析', () => {
-  it('CONFIG_KEYS 恰 174，麻将新 66 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(174);
+describe('麻将六变体完整平行配置 + 斗地主 2 人开关：键面 176 与解析', () => {
+  it('CONFIG_KEYS 恰 176，麻将新 66 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(176);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1073,7 +1076,7 @@ describe('红中变体配置键与规则预设互斥', () => {
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
-    expect(CONFIG_KEYS.slice(-26)).toEqual([
+    expect(CONFIG_KEYS.slice(-28)).toEqual([
       ...['xzdd_hz', 'xlch_hz'].flatMap((v) => [
         `game.mahjong.${v}.enabled`,
         `game.mahjong.${v}.freeRoomEnabled`,
@@ -1091,6 +1094,8 @@ describe('红中变体配置键与规则预设互斥', () => {
       'game.mahjong.xlch.exchangeThreeSelectable',
       'game.mahjong.xzdd_hz.exchangeThreeSelectable',
       'game.mahjong.xlch_hz.exchangeThreeSelectable',
+      'site.maintenanceEnabled',
+      'auth.registerEnabled',
     ]);
     expect(parseConfigValue('game.mahjong.xzdd_hz.enabled', true)).toBe(true);
     expect(parseConfigValue('game.mahjong.xlch_hz.entryMultiplier', 10)).toBe(10);

@@ -226,9 +226,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 174, `protocol CONFIG_KEYS 恰 174 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 158, `active = CONFIG_KEYS − LEGACY 恰 158 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 158, `CONFIG_IA 覆盖 158 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 176, `protocol CONFIG_KEYS 恰 176 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 160, `active = CONFIG_KEYS − LEGACY 恰 160 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 160, `CONFIG_IA 覆盖 160 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -252,6 +252,13 @@ ok(riskDomainBlock.includes("id: 'clientGate'"), 'risk 域含 clientGate 页签'
 ok(
   riskDomainBlock.includes("'client.appEnabled'") && riskDomainBlock.includes("'client.h5Enabled'"),
   '客户端接入两键位于 risk 域内',
+);
+ok(
+  riskDomainBlock.includes("id: 'emergency'") &&
+    riskDomainBlock.includes("name: '紧急止血'") &&
+    riskDomainBlock.includes("'site.maintenanceEnabled'") &&
+    riskDomainBlock.includes("'auth.registerEnabled'"),
+  '紧急止血页签与两键位于 risk 域内',
 );
 const pdkStart = iaBlock.indexOf("id: 'pdk'");
 const pdkEnd = pdkStart >= 0 ? iaBlock.indexOf("group: '通用设置'", pdkStart) : -1;
@@ -321,7 +328,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 158, `CONFIG_NOTES 恰 158 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 160, `CONFIG_NOTES 恰 160 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -730,6 +737,8 @@ const BOOL_KEYS = [
   'pay.withdrawEnabled',
   'client.appEnabled',
   'client.h5Enabled',
+  'site.maintenanceEnabled',
+  'auth.registerEnabled',
   'agent.inviteEnabled',
   'agent.inviteRequired',
   'risk.withdrawReAuthEnabled',
@@ -867,12 +876,12 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 141, `CONFIG_CONTROLS 恰 141 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 143, `CONFIG_CONTROLS 恰 143 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '17 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '158 键 = 141 简单 ∪ 17 结构化（无遗漏）');
-ok(BOOL_KEYS.every((k) => entries.has(k)), '81 布尔键清单全部入表');
-ok(BOOL_KEYS.length === 85 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '85 布尔键 type=bool');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '160 键 = 143 简单 ∪ 17 结构化（无遗漏）');
+ok(BOOL_KEYS.every((k) => entries.has(k)), '83 布尔键清单全部入表');
+ok(BOOL_KEYS.length === 87 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '87 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
 ok(numberKeys.length === 54, `数字键定论表 54 个（实测 ${numberKeys.length}）`);

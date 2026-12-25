@@ -166,7 +166,27 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(row(db, 'room.reapIntervalMs')).toMatchObject({ value: 61000, version: v0 + 1 });
   });
 
-  it('GET /api/admin/config：全量 CONFIG_KEYS（170 键）、每键 {value, version}、全局 version = MAX', async () => {
+  it('紧急止血两键可写：PUT site.maintenanceEnabled=true 落库、记审计、广播', async () => {
+    const v0 = row(db, 'site.maintenanceEnabled').version;
+    const res = await probe.putJson('/api/admin/config/site.maintenanceEnabled', { value: true }, AUTH);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      code: ErrCode.OK,
+      data: { saved: true, announced: true, version: v0 + 1 },
+    });
+    expect(row(db, 'site.maintenanceEnabled')).toMatchObject({ value: true, version: v0 + 1 });
+    expect(db.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'site.maintenanceEnabled', oldValue: false, newValue: true, actor: 'admin' }),
+      ]),
+    );
+    expect(publish).toHaveBeenCalledWith(
+      'config:changed',
+      JSON.stringify({ keys: ['site.maintenanceEnabled'] }),
+    );
+  });
+
+  it('GET /api/admin/config：全量 CONFIG_KEYS（176 键）、每键 {value, version}、全局 version = MAX', async () => {
     const res = await probe.get('/api/admin/config', AUTH);
 
     expect(res.status).toBe(200);

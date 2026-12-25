@@ -266,6 +266,10 @@ export const CONFIG_KEYS = [
   'game.mahjong.xlch.exchangeThreeSelectable',
   'game.mahjong.xzdd_hz.exchangeThreeSelectable',
   'game.mahjong.xlch_hz.exchangeThreeSelectable',
+  /** 紧急止血（2026-12-26，第 175 键）：全站维护闸（严格 boolean、种子 false、服务端私有——不进 CLIENT_CONFIG_KEYS）。 */
+  'site.maintenanceEnabled',
+  /** 紧急止血（2026-12-26，第 176 键）：注册闸（严格 boolean、种子 true、服务端私有——不进 CLIENT_CONFIG_KEYS）。 */
+  'auth.registerEnabled',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -656,6 +660,8 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (key === 'ad.reliefAdpid') return parseReliefAdpid(value);
   if (key === 'client.appEnabled') return parseStrictBoolean(key, value);
   if (key === 'client.h5Enabled') return parseStrictBoolean(key, value);
+  if (key === 'site.maintenanceEnabled') return parseStrictBoolean(key, value);
+  if (key === 'auth.registerEnabled') return parseStrictBoolean(key, value);
   if (key === 'agent.inviteEnabled') return parseStrictBoolean(key, value);
   if (key === 'agent.inviteRequired') return parseStrictBoolean(key, value);
   if (key === 'room.freeBotFillEnabled') return parseStrictBoolean(key, value);

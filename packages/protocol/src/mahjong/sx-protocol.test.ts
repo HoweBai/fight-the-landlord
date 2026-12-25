@@ -206,7 +206,7 @@ describe('sx 变体与规则对象', () => {
     );
   });
 
-  it('config：sx 11 键、174 总数、parseConfigValue 路由/错 preset 拒绝/返回完整规则', () => {
+  it('config：sx 11 键、176 总数、parseConfigValue 路由/错 preset 拒绝/返回完整规则', () => {
     for (const suffix of [
       'enabled', 'freeRoomEnabled', 'goldRoomEnabled', 'friendRoomEnabled',
       'freeBotFillEnabled', 'goldBotFillEnabled', 'entryMultiplier', 'rakePercent',
@@ -215,7 +215,7 @@ describe('sx 变体与规则对象', () => {
       expect(CONFIG_KEYS).toContain(`game.mahjong.sx.${suffix}`);
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.sx');
-    expect(CONFIG_KEYS).toHaveLength(174);
+    expect(CONFIG_KEYS).toHaveLength(176);
     const parsed = parseConfigValue('game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT) as MahjongRulesConfig;
     expect(parsed.preset).toBe('shanxi');
     expect(parsed.sx).toEqual(DEFAULT_SX_RULES);

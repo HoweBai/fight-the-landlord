@@ -407,6 +407,9 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
+  // 紧急止血（1799700000000-EmergencyKillSwitchSeed；2026-12-26）
+  ['site.maintenanceEnabled', false],
+  ['auth.registerEnabled', true],
 ];
 
 export function seedDb(): FakePlatformDb {

@@ -78,6 +78,8 @@ const SNAPSHOT = {
   'game.mahjong.sx.freeRoomEnabled': false,
   'game.mahjong.sx.entryMultiplier': 10,
   'ad.reliefAdpid': 'adunit-1',
+  'site.maintenanceEnabled': false,
+  'auth.registerEnabled': true,
 };
 
 function makeDom(initial = SNAPSHOT) {
@@ -551,6 +553,40 @@ ok(
   '重新开启总闸后 tdh 行恢复已开放',
 );
 ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '重新开启总闸后组标题总闸开');
+
+// 紧急止血（2026-12-26）：risk 域末尾页签；两键渲染 bool 复选框而非 JSON/文本输入；可保存。
+ok(clickIf(window, 'nav-cfg-riskcfg-btn'), '点击风控安全域叶');
+await sleep(60);
+ok(tabs().some((b) => b.textContent === '紧急止血'), '风控安全域含紧急止血页签');
+ok(clickEl(window, tabByText('紧急止血')), '点击紧急止血页签');
+await sleep(40);
+const mtCard = keyCard('site.maintenanceEnabled');
+const regCard = keyCard('auth.registerEnabled');
+ok(mtCard?.querySelector('input[type="checkbox"]') != null, '全站维护键渲染为 bool 复选框');
+ok(regCard?.querySelector('input[type="checkbox"]') != null, '注册闸键渲染为 bool 复选框');
+ok(
+  mtCard?.querySelector('textarea') == null && mtCard?.querySelector('.text-input') == null,
+  '全站维护键不是 JSON/文本输入',
+);
+ok(
+  mtCard?.querySelector('input[type="checkbox"]')?.checked === false &&
+    regCard?.querySelector('input[type="checkbox"]')?.checked === true,
+  '两键初值来自快照（false / true）',
+);
+const mtInput = mtCard?.querySelector('input[type="checkbox"]');
+if (mtInput) {
+  mtInput.checked = true;
+  mtInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+}
+await sleep(20);
+const mtSave = keyCard('site.maintenanceEnabled')?.querySelector('.row-actions .btn.primary');
+ok(clickEl(window, mtSave), '点击全站维护保存');
+ok(
+  await waitFor(
+    () => state.lastPut?.key === 'site.maintenanceEnabled' && state.lastPut?.value === true,
+  ),
+  'PUT 保存 site.maintenanceEnabled=true',
+);
 
 // 单页签域：无页签条
 clickIf(window, 'nav-cfg-dataad-btn');
