@@ -163,3 +163,8 @@
   3. slice-26 G 组补维护期新 WS 拒绝、注册闸关时登录成功、基线 GET 复验、`maintenance_blocked_total` 检查，注册轮询改用既有账号手机号（零副作用）。
 - Minor 处置：playbook 豁免路径改精确、去掉 X-Admin 示例、补匹配票边界；app.module 顺序注释同步；protocol 新键严格 boolean 用例；admin probe 补草稿还原；计划勾选更新。
 - 已知边界（见偏差台账）：其他服务 ConfigCache 同族竞态未改；conformance 新断言本机无 Docker 真栈未跑；旧客户端未知码中性文案；维护不覆盖 Caddy 直连面。
+
+## 部署记录（2026-12-26）
+
+- 测试服部署：`dev@0a328c3` → tag `dev-0a328c3`（GitHub images 构建）→ `deploy-dev.sh` 首次 SSH 拉取连接重置失败，重跑成功；冒烟三条第 2/60 次通过；钉 IP 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致（sha256 `18b2582debd1…`）；旧镜像清理保留 `dev-0a328c3` / `dev-d72b538`（删除 14 个旧引用，失败 0）。
+- 说明：本机无 gh CLI，使用 `.superpowers/bin/gh` 公开 GitHub API 等价完成构建等待；conformance 新增断言未在真栈运行（本机无 Docker），已登记台账。
