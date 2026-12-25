@@ -302,6 +302,10 @@ describe('房间列表（§3.1 / R22）与大厅登出', () => {
     expect(signOut, '大厅必须有「退出」按钮').toBeDefined();
     await signOut!.trigger('click');
     await flushPromises();
+    // D20：大厅退出先弹确认，确认后才登出。
+    expect(wrapper.find('.confirm__panel').exists(), '退出前必须有二次确认').toBe(true);
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
 
     const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/logout'));
     expect(logoutCall, '登出必须调服务端（§5.1）').toBeDefined();
@@ -1011,6 +1015,7 @@ describe('login.vue 登录成功后重建会话', () => {
      * 驱动登录的入口就是 `.login__actions` 里的主按钮。
      * **语义不变**：断言仍然是「用户在登录表单上提交 ⇒ 用新令牌重新握手」。
      */
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1043,6 +1048,7 @@ describe('login.vue 登录成功后重建会话', () => {
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('wrong');
     // Task 2（P10）：同上一处，`form` → `view`，锚点改为登录按钮（语义不变：提交登录表单）。
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1072,6 +1078,7 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1101,6 +1108,7 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
 
@@ -1127,6 +1135,7 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();

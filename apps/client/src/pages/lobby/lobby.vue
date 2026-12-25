@@ -80,7 +80,25 @@ import { dispatchRestFailure } from "../../net/errors";
 import { playerMessage } from "../../net/copy";
 /** 传输拒绝的原始异常只进上报链（排查靠上报，不靠把 e.message 拼进玩家文案）。 */
 import { reportError } from "../../observability/reporter";
-import { loadAudioPrefs, playBgm, stopBgm } from "../../audio";
+import {
+  loadAudioPrefs,
+  playBgm,
+  stopBgm,
+  isMusicOn,
+  isSfxOn,
+  setMusicOn,
+  setSfxOn,
+  getVolume,
+  setVolume,
+} from "../../audio";
+import {
+  loadHapticsPrefs,
+  isHapticsEnabled,
+  setHapticsEnabled,
+} from "../../feedback/haptics";
+import SettingsDialog from "../../components/SettingsDialog.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
+import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
 /** 片①：横屏画布（R710）。 */
 import LandscapeStage from "../../components/LandscapeStage.vue";
@@ -166,6 +184,43 @@ function applySavedSelectionOnce(): void {
  */
 const notices = usePageNotices();
 const { items: noticeItems } = notices;
+
+/** D25 入口级设置 / D20 退出确认 / D24 协议阅读。 */
+const settingsOpen = ref(false);
+const legalDoc = ref<'terms' | 'privacy' | null>(null);
+const signOutConfirm = ref(false);
+const musicOn = ref(isMusicOn());
+const sfxOn = ref(isSfxOn());
+const hapticsOn = ref(isHapticsEnabled());
+const audioVolume = ref(getVolume());
+function onMusic(on: boolean): void {
+  setMusicOn(on);
+  musicOn.value = on;
+  if (on) playBgm(CUES.BgmLobby);
+  else stopBgm();
+}
+function onSfx(on: boolean): void {
+  setSfxOn(on);
+  sfxOn.value = on;
+}
+function onHaptics(on: boolean): void {
+  setHapticsEnabled(on);
+  hapticsOn.value = on;
+}
+function onVolume(value: number): void {
+  setVolume(value);
+  audioVolume.value = value;
+}
+function openHistoryPage(): void {
+  uni.navigateTo({ url: '/pages/history/history' });
+}
+function confirmSignOut(): void {
+  signOutConfirm.value = false;
+  void onSignOut();
+}
+function openLegal(doc: 'terms' | 'privacy'): void {
+  legalDoc.value = doc;
+}
 
 /** 项 9：H5 发版更新提示（模块单例；非 H5 恒 false）。 */
 const { updateAvailable } = useVersionCheck();
@@ -1015,13 +1070,18 @@ onMounted(() => {
  * `playBgm` 自身会先停掉当前曲 ⇒ 大厅 → 牌桌的切换不会叠放两首。
  */
 loadAudioPrefs();
+loadHapticsPrefs();
+musicOn.value = isMusicOn();
+sfxOn.value = isSfxOn();
+hapticsOn.value = isHapticsEnabled();
+audioVolume.value = getVolume();
 playBgm(CUES.BgmLobby);
 onUnmounted(() => stopBgm());
 </script>
 
 <template>
-  <LandscapeStage>
-    <view class="lobby">
+  <LandscapeStage tone="day">
+    <view class="lobby ftl-page-in">
       <!--
         标签映射（派工单 A）：`section/header/div/ul/li → view`、`span/p/h1/h2 → text`；
         `button`/`input` 保持 uni-app core 组件。class 名一个不改（探针与测试的锚点）。
@@ -1064,6 +1124,12 @@ onUnmounted(() => stopBgm());
             />
           </button>
         </view>
+        <button type="button" class="btn btn--small lobby__history" @click="openHistoryPage">
+          <image class="lobby__entry-icon" src="/static/ui/icon-history.png" mode="aspectFit" aria-hidden="true" />战绩
+        </button>
+        <button type="button" class="btn btn--small lobby__settings" @click="settingsOpen = true">
+          <image class="lobby__entry-icon" src="/static/ui/icon-settings.png" mode="aspectFit" aria-hidden="true" />设置
+        </button>
         <button
           v-if="
             store.reliefAvailable &&
@@ -1074,12 +1140,12 @@ onUnmounted(() => stopBgm());
           class="btn btn--small lobby__relief"
           @click="openRelief"
         >
-          领取救助
+          <image class="lobby__entry-icon" src="/static/ui/icon-gift.png" mode="aspectFit" aria-hidden="true" />领取救助
         </button>
         <button
           type="button"
           class="btn btn--small lobby__exit"
-          @click="onSignOut"
+          @click="signOutConfirm = true"
         >
           退出
         </button>
@@ -1452,6 +1518,30 @@ onUnmounted(() => stopBgm());
         prefix="lobby"
         @close="closeRule"
       />
+      <GameConfirmDialog
+        v-if="signOutConfirm"
+        title="退出登录"
+        message="确定退出当前账号？"
+        confirm-text="退出"
+        cancel-text="取消"
+        danger
+        @confirm="confirmSignOut"
+        @cancel="signOutConfirm = false"
+      />
+      <SettingsDialog
+        v-if="settingsOpen"
+        :music-on="musicOn"
+        :sfx-on="sfxOn"
+        :haptics-on="hapticsOn"
+        :volume="audioVolume"
+        @close="settingsOpen = false"
+        @music="onMusic"
+        @sfx="onSfx"
+        @haptics="onHaptics"
+        @volume="onVolume"
+        @open-legal="openLegal"
+      />
+      <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
     </view>
 
     <!-- 提示浮层（Task 8）：本地项 + 会话提示 + 连接死态都在这里，不占大厅文档流。 -->
@@ -1462,6 +1552,7 @@ onUnmounted(() => stopBgm());
 </template>
 
 <style scoped lang="scss">
+@import "../../styles/animations.scss";
 /**
  * 片② 客户端：**顶栏 + 左右两栏**（规格 §3 的形态）。
  *
@@ -1821,7 +1912,7 @@ onUnmounted(() => stopBgm());
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
-  background-image: $ftl-art-panel-texture;
+  background-image: $ftl-art-paper-texture;
   background-repeat: repeat;
   background-size: 128px 128px;
 }
@@ -2317,4 +2408,96 @@ onUnmounted(() => stopBgm());
   transform: none !important;
   filter: grayscale(0.4);
 }
+
+/* —— 2026-12-25 T4 雅致新中式皮肤（后置覆盖，保留既有结构属性与测试锚点）—— */
+.lobby__bar {
+  padding: $ftl-space-3 $ftl-space-5;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-gf-paper, 0.9);
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.lobby__history, .lobby__settings, .lobby__relief, .lobby__exit {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+  border-color: $ftl-gf-outline;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-ink;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+  box-shadow: none;
+}
+.lobby__relief { background: $ftl-gf-gold-light; border-color: $ftl-gf-gold-deep; }
+.lobby__entry-icon { width: 32px; height: 32px; flex: 0 0 auto; }
+.lobby__modes, .lobby__levels {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.lobby__modes-title, .lobby__levels-title { color: $ftl-gf-ink; letter-spacing: 2px; }
+.lobby__modes-sub, .lobby__levels-current, .lobby__recent { color: $ftl-gf-ink-soft; }
+.lobby__recent-chip {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink;
+}
+.lobby__family-tab {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.55);
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink-soft;
+}
+.lobby__family-tab--active { border-color: $ftl-gf-jade-deep; background: $ftl-gf-jade; color: $ftl-gf-paper; }
+.lobby__family-count { background: rgba($ftl-gf-ink, 0.08); color: $ftl-gf-ink-soft; }
+.lobby__family-tab--active .lobby__family-count { background: rgba($ftl-gf-paper, 0.2); color: $ftl-gf-paper; }
+.lobby__modes-empty { color: $ftl-gf-ink-soft; }
+.lobby__mode {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.6);
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: 0 3px 10px rgba($ftl-gf-ink, 0.08);
+}
+.lobby__mode--active { border-color: $ftl-gf-gold; box-shadow: $ftl-gf-focus-ring, 0 4px 14px rgba($ftl-gf-ink, 0.14); }
+.lobby__mode-name { color: $ftl-gf-ink; }
+.lobby__mode-tagline { color: $ftl-gf-ink-soft; }
+.lobby__mode-info { background: $ftl-gf-paper-deep; border-color: $ftl-gf-outline; }
+.lobby__mode-recent { background: $ftl-gf-vermilion-deep; color: $ftl-gf-paper; }
+.lobby__sessions { background: $ftl-gf-paper-deep; border: $ftl-hairline solid $ftl-gf-outline; }
+.lobby__session { color: $ftl-gf-ink-soft; }
+.lobby__session--active { background: $ftl-gf-jade; color: $ftl-gf-paper; }
+.lobby__level {
+  border: $ftl-hairline solid $ftl-gf-gold;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-paper;
+  box-shadow: 0 5px 14px rgba($ftl-gf-ink, 0.2);
+}
+.lobby__level--tone-1 { background: linear-gradient(155deg, $ftl-gf-jade, $ftl-gf-felt-1 55%, $ftl-gf-jade-deep); }
+.lobby__level--tone-2 { background: linear-gradient(155deg, $ftl-gf-azure, $ftl-gf-azure-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-3 { background: linear-gradient(155deg, $ftl-gf-azure-deep, $ftl-gf-jade-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-4 { background: linear-gradient(155deg, $ftl-gf-gold, $ftl-gf-gold-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-5 { background: linear-gradient(155deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--active { border-color: $ftl-gf-gold-light; box-shadow: 0 0 0 2px $ftl-gf-gold-light, 0 8px 18px rgba($ftl-gf-ink, 0.28); }
+.lobby__level-emblem { opacity: 0.85; }
+.lobby__level-need, .lobby__level-fee { color: $ftl-gf-paper; }
+.lobby__level-list { overflow-y: auto; align-content: flex-start; flex: 1; }
+.lobby__levels-empty { color: $ftl-gf-ink-soft; }
+.lobby__mode-list { overflow-y: auto; }
+.lobby__menu-panel, .lobby__relief-panel {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.lobby__menu-title, .lobby__relief-title { color: $ftl-gf-ink; }
+.lobby__relief-copy, .lobby__relief-note { color: $ftl-gf-ink-soft; }
 </style>

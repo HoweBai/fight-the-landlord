@@ -89,19 +89,19 @@ withDefaults(
   justify-content: center;
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
-  border: $ftl-hairline solid $ftl-color-on-primary;
+  border: $ftl-hairline solid $ftl-gf-gold;
   border-radius: $ftl-radius-pill;
-  background: var(--ftl-avatar-bg, $ftl-color-primary);
+  background: var(--ftl-avatar-bg, $ftl-gf-jade);
 }
 .chip__avatar-char {
-  color: $ftl-color-on-primary;
+  color: $ftl-gf-paper;
   font-size: $ftl-font-md;
   font-weight: 700;
   line-height: 1;
 }
 .chip__name {
   overflow: hidden;
-  color: $ftl-color-on-primary;
+  color: $ftl-gf-ink;
   font-size: $ftl-font-md;
   font-weight: 600;
   line-height: 1.2;
@@ -120,7 +120,7 @@ withDefaults(
 }
 /** 货币占位（D12）：弱化到「看得出是个空槽」。 */
 .chip__currency {
-  color: rgba($ftl-color-on-primary, 0.9);
+  color: $ftl-gf-ink-soft;
   font-size: $ftl-font-md;
   line-height: 1.2;
 }

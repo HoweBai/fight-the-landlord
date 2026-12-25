@@ -73,10 +73,10 @@ page {
  * 确定性首字头像的 6 档底色变量（2026-12-24 项9）。
  * 组件以 `background: var(--ftl-avatar-bg, <兜底>)` 消费（变量继承不受 scoped 选择器优先级影响）。
  */
-.ftl-avatar-tone-0 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-primary, $ftl-color-night-soft); }
-.ftl-avatar-tone-1 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-gold, $ftl-color-gold-deep); }
-.ftl-avatar-tone-2 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-mode-tdh, $ftl-color-mahjong-table-deep); }
-.ftl-avatar-tone-3 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-mode-xlch, $ftl-color-mode-xlch_hz); }
-.ftl-avatar-tone-4 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-mode-xzdd, $ftl-color-mode-xzdd_hz); }
-.ftl-avatar-tone-5 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-color-mode-pdk, $ftl-color-level-tone-3); }
+.ftl-avatar-tone-0 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-azure, $ftl-gf-azure-deep); }
+.ftl-avatar-tone-1 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-gold-light, $ftl-gf-gold-deep); }
+.ftl-avatar-tone-2 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-jade, $ftl-gf-jade-deep); }
+.ftl-avatar-tone-3 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep); }
+.ftl-avatar-tone-4 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-wood, $ftl-gf-wood-deep); }
+.ftl-avatar-tone-5 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-felt-1, $ftl-gf-felt-3); }
 </style>

@@ -26,6 +26,7 @@ const TARGETS: Target[] = [
     selector: '.lobby__modes, .lobby__levels',
     ruleRe: /\.lobby__modes,\s*\.lobby__levels\s*\{([^}]*)\}/,
     templateNeedle: 'class="lobby__modes"',
+    token: 'paper-texture',
   },
   {
     path: 'src/pages/login/login.vue',
