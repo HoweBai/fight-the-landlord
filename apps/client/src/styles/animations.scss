@@ -412,6 +412,56 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
   animation-delay: var(--ftl-delay, 0ms);
 }
 
+// —— 雅致新中式通用动效（2026-12-25 T1）——
+// 全部只动 transform / box-shadow、无起始 opacity:0、入口用 backwards、错峰走 --ftl-delay。
+@keyframes ftl-page-in {
+  from { transform: translateY(10px) scale(0.99); }
+  to { transform: none; }
+}
+.ftl-page-in {
+  animation: ftl-page-in 0.32s $ftl-ease backwards;
+}
+@keyframes ftl-pop-in {
+  from { transform: translateY(8px) scale(0.97); }
+  to { transform: none; }
+}
+.ftl-pop-in {
+  animation: ftl-pop-in 0.26s $ftl-ease backwards;
+  animation-delay: var(--ftl-delay, 0ms);
+}
+@keyframes ftl-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.ftl-float-soft {
+  animation: ftl-float-soft 4s ease-in-out infinite;
+  animation-delay: var(--ftl-delay, 0ms);
+}
+@keyframes ftl-pulse-ring {
+  0% { transform: scale(0.92); }
+  70% { transform: scale(1.18); }
+  100% { transform: scale(1.24); }
+}
+.ftl-pulse-ring {
+  animation: ftl-pulse-ring 1.6s $ftl-ease infinite;
+  animation-delay: var(--ftl-delay, 0ms);
+}
+@keyframes ftl-sheen {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+.ftl-sheen {
+  animation: ftl-sheen 2.4s $ftl-ease infinite;
+}
+@keyframes ftl-result-in {
+  from { transform: translateY(12px) scale(0.98); }
+  to { transform: none; }
+}
+.ftl-result-in {
+  animation: ftl-result-in 0.3s $ftl-ease backwards;
+  animation-delay: var(--ftl-delay, 0ms);
+}
+
 /**
  * spec §8 的「**必须**」：`prefers-reduced-motion` 降级。
  * 形态照参考实现（`transition: none` + `animation: none !important`）。
@@ -443,7 +493,13 @@ $ftl-ease: cubic-bezier(.22, 1, .36, 1);
   .anim-meld-pop--gang,
   .anim-meld-pop--angang,
   .anim-claim-pulse,
-  .anim-mj-settlement-in {
+  .anim-mj-settlement-in,
+  .ftl-page-in,
+  .ftl-pop-in,
+  .ftl-float-soft,
+  .ftl-pulse-ring,
+  .ftl-sheen,
+  .ftl-result-in {
     animation: none !important;
     transition: none !important;
     transform: none !important;

@@ -701,3 +701,95 @@ describe('Task 4：结算行错峰（anim-mj-settlement-row）', () => {
     expect(block, '结算行错峰必须进降级清单').toContain('.anim-mj-settlement-row');
   });
 });
+
+/**
+ * 通用动画闸（2026-12-25 T1）：新增 `.anim-*` / `.ftl-*` 类必须被降级块覆盖、
+ * 关键帧起始不得 opacity:0、只动 transform/box-shadow、新入口类不得 both/forwards。
+ * 既有类中的 both/forwards 用显式白名单登记（新增类不得加入白名单）。
+ */
+describe('通用动画闸（新中式 T1）', () => {
+  const raw = stripComments(anim!.content);
+  const reducedAt = raw.search(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  const reducedBlock = (() => {
+    if (reducedAt < 0) return '';
+    const open = raw.indexOf('{', reducedAt);
+    let depth = 0;
+    for (let i = open; i < raw.length; i += 1) {
+      if (raw[i] === '{') depth += 1;
+      else if (raw[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return raw.slice(open + 1, i);
+      }
+    }
+    return '';
+  })();
+  const LEGACY_FILL_ALLOW = new Set([
+    'anim-redeal-banner', 'anim-played-in', 'anim-reveal-in', 'anim-settlement-in',
+    'anim-toast-in', 'anim-meld-pop', 'anim-meld-pop--gang', 'anim-meld-pop--angang',
+    'anim-mj-settlement-in', 'anim-discard-land', 'anim-mj-hub-flash',
+  ]);
+  const classRules = [...raw.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => {
+    const sel = m[1]!.trim();
+    if (sel.startsWith('@') || sel.includes('prefers-reduced-motion')) return [];
+    if (/animation:\s*none\b/.test(m[2]!)) return [];
+    const classes = [...sel.matchAll(/\.((?:anim|ftl)-[\w-]+)/g)].map((x) => x[1]!);
+    return classes.map((name) => ({ name, body: m[2]! }));
+  });
+
+  it('所有动画类都在 reduced-motion 降级块中登记', () => {
+    expect(classRules.length).toBeGreaterThan(20);
+    const missing = classRules.filter((c) => !reducedBlock.includes(`.${c.name}`)).map((c) => c.name);
+    expect(missing, `未进降级块：${missing.join(', ')}`).toEqual([]);
+  });
+
+  it('每个动画引用的 keyframes 存在且起始帧无 opacity:0、属性只含 transform/box-shadow/opacity', () => {
+    const keyframes = new Map<string, string>();
+    for (const m of raw.matchAll(/@keyframes\s+([\w-]+)\s*\{/g)) {
+      let depth = 0;
+      let end = m.index! + m[0].length - 1;
+      for (let i = end; i < raw.length; i += 1) {
+        if (raw[i] === '{') depth += 1;
+        else if (raw[i] === '}') {
+          depth -= 1;
+          if (depth === 0) { end = i; break; }
+        }
+      }
+      keyframes.set(m[1]!, raw.slice(m.index! + m[0].length, end));
+    }
+    const problems: string[] = [];
+    for (const c of classRules) {
+      const decl = /animation:\s*([\w-]+)/.exec(c.body)?.[1];
+      if (!decl) continue;
+      const body = keyframes.get(decl);
+      if (!body) { problems.push(`${c.name}: 缺 keyframes ${decl}`); continue; }
+      const start = /(?:^|\})\s*(?:from|0%)\s*\{([^}]*)\}/.exec(body);
+      if (start && /opacity\s*:\s*0(?!\.)/.test(start[1]!)) problems.push(`${c.name}: 起始 opacity:0`);
+      for (const prop of body.matchAll(/([a-z-]+)\s*:/g)) {
+        if (!['transform', 'box-shadow', 'opacity'].includes(prop[1]!)) problems.push(`${c.name}: 属性 ${prop[1]}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('新动画类（非白名单）不得用 both/forwards 填充', () => {
+    const offenders = classRules
+      .filter((c) => !LEGACY_FILL_ALLOW.has(c.name))
+      .filter((c) => /\b(?:both|forwards)\b/.test(c.body))
+      .map((c) => c.name);
+    expect(offenders).toEqual([]);
+    // 正对照：合成样本必须能被识别
+    expect(/\b(?:both|forwards)\b/.test('animation: x 1s both;')).toBe(true);
+  });
+
+  it('使用动画类的 .vue 必须 @import animations.scss（防定义存在但真机不生效）', () => {
+    const names = classRules.map((c) => c.name);
+    const files = collectSourceFiles().filter((f) => f.path.endsWith('.vue'));
+    const missing: string[] = [];
+    for (const f of files) {
+      const code = stripComments(f.content);
+      const used = names.some((n) => new RegExp(`(?:class|:class)[^\\n]*\\b${n}\\b`).test(code));
+      if (used && !code.includes('animations.scss')) missing.push(f.path);
+    }
+    expect(missing, `使用动画类但未 @import animations.scss：${missing.join(', ')}`).toEqual([]);
+  });
+});

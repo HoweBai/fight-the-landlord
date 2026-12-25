@@ -617,13 +617,34 @@ describe('组件内按钮的样式必须自持（F3：父组件 scoped 规则进
      * · `\bbackground-(image|size)\s*:` 不误吃 `background:` 简写（要求连字符）。
      */
     function primaryPlateDeclarations(componentSource: string): string[] {
-      return styleBlocks(componentSource)
-        .flatMap((block) => [...block.matchAll(/([^{}]*)\{([^{}]*)\}/g)])
-        .filter((m) => /\.btn--primary\b/.test(m[1]!.replace(/:not\([^)]*\)/g, '')))
-        .flatMap((m) => [
-          ...[...m[2]!.matchAll(/\bbackground-(?:image|size)\s*:/g)].map((hit) => hit[0]!),
-          ...[...m[2]!.matchAll(/@include\s+[\w-]+/g)].map((hit) => hit[0]!),
-        ]);
+      // 支持嵌套块（如 .btn--primary { &:hover { background-image: … } }）：用花括号配平取整块体。
+      const found: string[] = [];
+      for (const block of styleBlocks(componentSource)) {
+        for (const m of block.matchAll(/([^{}]+)\{/g)) {
+          const sel = m[1]!.replace(/:not\([^)]*\)/g, '');
+          if (!/\.btn--primary\b/.test(sel)) continue;
+          const open = m.index! + m[0]!.length - 1;
+          let depth = 0;
+          let end = open;
+          for (let i = open; i < block.length; i += 1) {
+            if (block[i] === '{') depth += 1;
+            else if (block[i] === '}') {
+              depth -= 1;
+              if (depth === 0) {
+                end = i;
+                break;
+              }
+            }
+          }
+          const body = block.slice(open + 1, end);
+          for (const hit of body.matchAll(/\bbackground-image\s*:\s*([^;]+);/g)) {
+            if (hit[1]!.trim() !== 'none') found.push('background-image:');
+          }
+          for (const hit of body.matchAll(/\bbackground-size\s*:/g)) found.push(hit[0]!);
+          for (const hit of body.matchAll(/@include\s+[\w-]+/g)) found.push(hit[0]!);
+        }
+      }
+      return [...new Set(found)];
     }
 
     const files = collectSourceFiles().filter((f) => f.path.endsWith('.vue'));
@@ -697,5 +718,14 @@ describe('组件内按钮的样式必须自持（F3：父组件 scoped 规则进
       primaryPlateDeclarations(syntheticInclude),
       '`@include` 未展开 ⇒ 必须报出（含 `.btn` 上那个合法的 include 不得混进来）',
     ).toEqual(['@include ftl-btn']);
+
+    // ── 正对照 ④（2026-12-25）：嵌套规则里的贴图不得静默漏检 ──
+    const syntheticNested = syntheticGold.replace(
+      '  background: $ftl-color-gold;',
+      '  background: $ftl-color-gold;\n  &:hover { background-image: url(x.png); }',
+    );
+    expect(primaryPlateDeclarations(syntheticNested), '嵌套 &:hover 的 background-image 必须被抓').toContain(
+      'background-image:',
+    );
   });
 });
