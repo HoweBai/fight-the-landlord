@@ -36,6 +36,9 @@ const SLOTS = [
   'ftl-art-bottom-bar',
   'ftl-art-settlement-ribbon',
   'ftl-art-panel-texture',
+  'ftl-art-paper-texture',
+  'ftl-art-emblem-jade',
+  'ftl-art-hero-login',
 ] as const;
 
 /** 取一个令牌的真值（未找到返回 null）。 */
@@ -80,6 +83,9 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     'ftl-art-settlement-ribbon': "url('/static/ui/jujsidai.png')", // 片③ 新增（B5 接通）
     // 2026-12-24 项7：面板轻量暗纹 tile（128×128 无缝，面板 background-image 叠底）
     'ftl-art-panel-texture': "url(ftl-asset-url('/static/ui/texture-panel.png'))",
+    'ftl-art-paper-texture': "url(ftl-asset-url('/static/ui/texture-paper.png'))",
+    'ftl-art-emblem-jade': "url('/static/ui/emblem-jade.png')",
+    'ftl-art-hero-login': 'none',
   };
 
   it('十个槽都被**显式登记**，且值逐槽等于约定值（`none` 或 `url(...)`）', () => {
@@ -172,7 +178,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
      * （素材仍在 static/ui/，EXPECTED_SLOT_VALUES 仍钉其值；将来胶囊底栏复活时重新接通即可）。
      * 新增退役槽必须在 uni.scss 该槽注释里写明裁决原因，否则不许进这个表。
      */
-    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar'];
+    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar', 'ftl-art-hero-login'];
     const active = SLOTS.filter((s) => !RETIRED.includes(s));
     const all = sources.map((f) => stripComments(f.content)).join('\n');
     const unused = active.filter((s) => !all.includes(`$${s}`) || all.indexOf(`$${s}`) === all.lastIndexOf(`$${s}`));

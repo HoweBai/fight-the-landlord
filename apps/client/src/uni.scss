@@ -534,6 +534,13 @@ $ftl-art-settlement-ribbon: url('/static/ui/jujsidai.png');
 /// 消费点：大厅两栏 / 登录 / 钱包 / 历史主面板（`background-image` 叠在 `background` 简写之后，
 /// `background-repeat: repeat; background-size: 128px 128px;`）。
 $ftl-art-panel-texture: url(ftl-asset-url('/static/ui/texture-panel.png'));
+/// 新纸纹（2026-12-25 雅致新中式）：128×128 可平铺米白纸面；S2 起 login 消费，后续页逐步迁移。
+$ftl-art-paper-texture: url(ftl-asset-url('/static/ui/texture-paper.png'));
+/// 玉牌印徽（常规）：360×420 透明底；T3 登录圆环消费，后续空态/结算复用。
+$ftl-art-emblem-jade: url('/static/ui/emblem-jade.png');
+/// 高保真登录主视觉槽：本片无图保持 none（CSS 圆环 + `$ftl-art-emblem-jade` 兜底）；
+/// RETIRED（art-slots.test.ts 登记）：待后续 S2 素材到位后再接通。
+$ftl-art-hero-login: none;
 
 // ---------------------------------------------------------------------------
 // 横屏分区尺寸（片② spec §2.2 / §2.3）—— 参考图实测值换算到画布（系数 0.689049）

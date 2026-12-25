@@ -17,6 +17,7 @@ interface Target {
   selector: string;
   ruleRe: RegExp;
   templateNeedle: string;
+  token?: string;
 }
 
 const TARGETS: Target[] = [
@@ -31,6 +32,7 @@ const TARGETS: Target[] = [
     selector: '.login__panel',
     ruleRe: /\.login__panel\s*\{([^}]*)\}/,
     templateNeedle: 'class="login__panel"',
+    token: 'paper-texture',
   },
   {
     path: 'src/pages/wallet/wallet.vue',
@@ -46,14 +48,15 @@ const TARGETS: Target[] = [
   },
 ];
 
-function textureProblems(src: string, ruleRe: RegExp): string[] {
+function textureProblems(src: string, ruleRe: RegExp, tokenName = 'panel-texture'): string[] {
   const problems: string[] = [];
   const m = ruleRe.exec(src);
   if (!m) return ['规则块缺失'];
   const body = m[1]!;
+  const token = `$ftl-art-${tokenName}`;
   const bgAt = body.indexOf('background:');
-  const imgAt = body.indexOf('background-image: $ftl-art-panel-texture');
-  if (imgAt < 0) problems.push('缺 background-image: $ftl-art-panel-texture');
+  const imgAt = body.indexOf(`background-image: ${token}`);
+  if (imgAt < 0) problems.push(`缺 background-image: ${token}`);
   if (bgAt < 0) problems.push('缺 background 简写');
   if (bgAt >= 0 && imgAt >= 0 && imgAt < bgAt) problems.push('background-image 在 background 之前（会被简写重置）');
   if (!/background-size:\s*128px\s+128px/.test(body)) problems.push('缺 background-size: 128px 128px');
@@ -66,7 +69,7 @@ describe('项7 面板轻量纹理', () => {
     it(`${t.path} 的 ${t.selector} 接入纹理且顺序正确`, () => {
       const src = code(t.path);
       expect(src.includes(t.templateNeedle), `${t.selector} 必须真的出现在模板里`).toBe(true);
-      expect(textureProblems(src, t.ruleRe)).toEqual([]);
+      expect(textureProblems(src, t.ruleRe, t.token)).toEqual([]);
     });
   }
 

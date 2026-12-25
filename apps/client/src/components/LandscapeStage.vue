@@ -98,9 +98,10 @@ const BACKDROPS = {
 } as const;
 
 const props = withDefaults(
-  defineProps<{ backdrop?: keyof typeof BACKDROPS }>(),
+  defineProps<{ backdrop?: keyof typeof BACKDROPS; tone?: "night" | "day" }>(),
   {
     backdrop: "default",
+    tone: "night",
   },
 );
 
@@ -144,7 +145,7 @@ const canvasStyle = computed(() => ({
 </script>
 
 <template>
-  <view class="stage" :style="stageStyle">
+  <view class="stage" :class="{ 'stage--day': tone === 'day' }" :style="stageStyle">
     <!--
       底纹层（2026-10-13 起）：**`<image>` 垫底层**，替代原先的内联 `background-image`——
       发布包 file:// 下内联样式里的绝对 url() 解析到文件系统根 ⇒ 底纹 404（组件头注释有全文）。
@@ -305,5 +306,21 @@ const canvasStyle = computed(() => ({
 .stage__rotate-hint {
   color: $ftl-color-on-primary;
   font-size: $ftl-font-md;
+}
+/* 雅致新中式 day 模式（2026-12-25 T3）：淡青兜底 + 轻遮罩 + ink 旋转提示。 */
+.stage--day {
+  background-color: $ftl-gf-sky-2;
+}
+.stage--day .stage__scrim {
+  background:
+    radial-gradient(
+      ellipse 85% 70% at 50% 50%,
+      rgba($ftl-gf-paper, 0.06) 0%,
+      rgba($ftl-gf-sky-1, 0.28) 100%
+    );
+}
+.stage--day .stage__rotate-title,
+.stage--day .stage__rotate-hint {
+  color: $ftl-gf-ink;
 }
 </style>
