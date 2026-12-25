@@ -1045,3 +1045,5 @@
 - **mp-weixin 构建修复**：`game.vue` 好友房规则表单的 `<select v-model>` 在 mp-weixin 编译时报 `v-model can only be used on <input>...`；改为 `:value` + `@change="字段 = selectValue($event)"`（`selectValue` 返回 any 以兼容各枚举字段）。`build:mp-weixin` 现已通过。
 - **mp 主包体积闸**：`node scripts/verify-mp-main-size.mjs` 实测 **2639.7 KiB > 2048 KiB（超 591.7 KiB）**。主要构成为既有共享牌桌组件 WXSS 内联 base64 图片重复（Settlement 187KB/Seat 174KB/MahjongSettlement 138KB/PdkSettlement 134KB 中约 577KB 为 data URI），非本次新增素材导致；修复需将共享组件下沉分包或去 base64，属独立架构任务，本次未做。
 - **真浏览器截图**：以本地静态服务 + Chrome headless 截取构建后 H5 登录页（`.superpowers/ui-polish/screens/weile-login.png`），确认新中式登录样板：双栏布局、玉牌印徽、协议勾选行、青玉主按钮显示正常（修复了主按钮 `background-image: none` 覆盖渐变的问题）。完整登录→大厅→牌桌全链路走查仍需后端/mock 栈与更多时间，未完成。
+
+- **主题切换（2026-12-26）**：用户选定方案 A「墨玉鎏金」；`$ftl-gf-*` 改为深青玉底 + 鎏金线 + 象牙白文字，新增 `ivory`/`ink-on-gold` 令牌，重生成深色 `bg.jpg`/`bg_table.jpg`/`texture-paper.png`，`gf-palette` 对比度配对同步；登录页真浏览器截图已验证（`theme-a-login.png`）。

@@ -3737,7 +3737,7 @@ onUnmounted(() => stopBgm());
   color: $ftl-gf-ink;
 }
 .game__scene-name { color: $ftl-gf-ink; }
-.game__scene-base { color: $ftl-gf-jade-deep; }
+.game__scene-base { color: $ftl-gf-gold-light; }
 .game__players, .game__exchange {
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-md;
@@ -3750,13 +3750,13 @@ onUnmounted(() => stopBgm());
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink-soft;
 }
-.game__player-option--active { background: $ftl-gf-jade; border-color: $ftl-gf-jade-deep; color: $ftl-gf-paper; }
+.game__player-option--active { background: $ftl-gf-jade; border-color: $ftl-gf-gold-light; color: $ftl-gf-ivory; }
 .game__hint, .game__players-hint { color: $ftl-gf-ink-soft; }
 .game__match .btn--primary {
-  border-color: $ftl-gf-jade-deep;
+  border-color: $ftl-gf-gold-light;
   border-radius: $ftl-radius-md;
   background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
-  color: $ftl-gf-paper;
+  color: $ftl-gf-ivory;
   box-shadow: $ftl-gf-shadow-btn;
 }
 .game__friends-open {
@@ -3764,7 +3764,7 @@ onUnmounted(() => stopBgm());
   border-radius: $ftl-radius-md;
   background: $ftl-gf-paper;
   background-image: none;
-  color: $ftl-gf-azure-deep;
+  color: $ftl-gf-gold-light;
   box-shadow: $ftl-gf-shadow-card;
 }
 .game__matching { color: $ftl-gf-ink; }
@@ -3798,9 +3798,9 @@ onUnmounted(() => stopBgm());
   color: $ftl-gf-ink;
 }
 .game__friends .btn--primary, .game__cardcounter .btn--primary {
-  border-color: $ftl-gf-jade-deep;
+  border-color: $ftl-gf-gold-light;
   background: $ftl-gf-jade;
-  color: $ftl-gf-paper;
+  color: $ftl-gf-ivory;
 }
 .game__list { background: $ftl-gf-paper; border-radius: $ftl-radius-md; }
 .game__list :deep(.wd-cell) { background: $ftl-gf-paper; color: $ftl-gf-ink; }

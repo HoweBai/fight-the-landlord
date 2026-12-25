@@ -107,7 +107,7 @@ function step(delta: number): void {
   font-size: $ftl-font-sm;
   font-weight: 700;
 }
-.settings__switch--on { border-color: $ftl-gf-jade-deep; background: $ftl-gf-jade; color: $ftl-gf-paper; }
+.settings__switch--on { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
 .settings__vol { display: flex; align-items: center; gap: $ftl-space-5; }
 .settings__step {
   width: 64px;
@@ -123,7 +123,7 @@ function step(delta: number): void {
 .settings__link {
   border: none;
   background: transparent;
-  color: $ftl-gf-jade-deep;
+  color: $ftl-gf-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 700;
   text-decoration: underline;

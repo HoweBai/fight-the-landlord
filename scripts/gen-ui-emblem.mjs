@@ -94,13 +94,13 @@ function emblemSvg(win) {
 function textureSvg() {
   const parts = [];
   for (let i = 0; i < 128; i += 16) {
-    parts.push(`<path d="M${i} 0 L128 ${128 - i}" stroke="#b89a68" stroke-opacity="0.06" stroke-width="1.5"/>`);
-    parts.push(`<path d="M0 ${i} L${128 - i} 128" stroke="#b89a68" stroke-opacity="0.05" stroke-width="1.5"/>`);
+    parts.push(`<path d="M${i} 0 L128 ${128 - i}" stroke="#e7c98a" stroke-opacity="0.08" stroke-width="1.5"/>`);
+    parts.push(`<path d="M0 ${i} L${128 - i} 128" stroke="#e7c98a" stroke-opacity="0.06" stroke-width="1.5"/>`);
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-    <rect width="128" height="128" fill="#fbf7ec"/>
+    <rect width="128" height="128" fill="#173f34"/>
     ${parts.join('')}
-    <g fill="#c99a3e" fill-opacity="0.05">
+    <g fill="#e7c98a" fill-opacity="0.09">
       <circle cx="20" cy="20" r="2"/><circle cx="84" cy="36" r="2"/><circle cx="44" cy="92" r="2"/><circle cx="108" cy="104" r="2"/>
     </g>
   </svg>`;

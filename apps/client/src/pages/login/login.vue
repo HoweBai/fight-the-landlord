@@ -302,7 +302,7 @@ async function submit() {
 .login__boot { display: flex; flex-direction: column; align-items: center; gap: $ftl-space-6; }
 .login__boot-logo { width: 384px; height: 192px; }
 .login__boot-emblem { width: 220px; height: 256px; }
-.login__boot-dots { font-size: $ftl-font-md; color: $ftl-gf-gold-deep; letter-spacing: 6px; }
+.login__boot-dots { font-size: $ftl-font-md; color: $ftl-gf-gold-light; letter-spacing: 6px; }
 
 .login__brand { position: absolute; left: $ftl-space-10; top: $ftl-space-8; z-index: 2; }
 .login__logo { width: 192px; height: 96px; }
@@ -389,7 +389,7 @@ async function submit() {
   font-weight: 700;
   line-height: 1.2;
 }
-.login__seg-item--active { background: $ftl-gf-jade; border-color: $ftl-gf-jade-deep; color: $ftl-gf-paper; }
+.login__seg-item--active { background: $ftl-gf-jade; border-color: $ftl-gf-gold-light; color: $ftl-gf-ivory; }
 
 .login__form { display: flex; flex-direction: column; gap: $ftl-space-4; }
 .login__field {
@@ -419,7 +419,7 @@ async function submit() {
   padding: 0;
   border: 0 solid transparent;
   background: transparent;
-  color: $ftl-gf-jade-deep;
+  color: $ftl-gf-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 700;
   line-height: 1.2;
@@ -435,8 +435,8 @@ async function submit() {
   align-items: center;
   justify-content: center;
 }
-.login__agree-box--on { background: $ftl-gf-jade; border-color: $ftl-gf-jade-deep; }
-.login__agree-tick { color: $ftl-gf-paper; font-size: $ftl-font-sm; font-weight: 700; }
+.login__agree-box--on { background: $ftl-gf-jade; border-color: $ftl-gf-gold-light; }
+.login__agree-tick { color: $ftl-gf-ivory; font-size: $ftl-font-sm; font-weight: 700; }
 .login__agree-text { font-size: $ftl-font-sm; color: $ftl-gf-ink-soft; }
 .login__agree-link {
   border: none;
@@ -446,7 +446,7 @@ async function submit() {
   min-height: 0;
   line-height: 1.2;
   box-shadow: none;
-  color: $ftl-gf-jade-deep;
+  color: $ftl-gf-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 700;
   text-decoration: underline;
@@ -469,9 +469,9 @@ async function submit() {
   background-image: none;
 }
 .login__actions .btn--primary {
-  border-color: $ftl-gf-jade-deep;
+  border-color: $ftl-gf-gold-light;
   background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
-  color: $ftl-gf-paper;
+  color: $ftl-gf-ivory;
   border-radius: $ftl-radius-md;
   box-shadow: $ftl-gf-shadow-btn;
 }

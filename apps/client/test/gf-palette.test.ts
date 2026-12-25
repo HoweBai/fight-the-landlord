@@ -30,6 +30,7 @@ describe('雅致新中式令牌与对比度', () => {
   it('uni.scss 定义全部 $ftl-gf-* 色板与圆角令牌', () => {
     for (const name of [
       'gf-sky-1', 'gf-sky-2', 'gf-sky-3', 'gf-paper', 'gf-paper-deep',
+      'gf-ivory', 'gf-ink-on-gold',
       'gf-ink', 'gf-ink-soft', 'gf-ink-muted', 'gf-outline',
       'gf-jade', 'gf-jade-deep', 'gf-jade-light',
       'gf-azure', 'gf-azure-deep', 'gf-vermilion', 'gf-vermilion-deep',
@@ -43,13 +44,13 @@ describe('雅致新中式令牌与对比度', () => {
 
   it('spec §4 合法配对全部 ≥ 4.5:1', () => {
     const pairs: ReadonlyArray<readonly [string, string]> = [
-      ['gf-ink', 'gf-paper'], ['gf-ink-soft', 'gf-paper'], ['gf-jade', 'gf-paper'],
-      ['gf-jade-deep', 'gf-paper'], ['gf-azure-deep', 'gf-paper'], ['gf-vermilion-deep', 'gf-paper'],
-      ['gf-gold-deep', 'gf-paper'], ['gf-ink', 'gf-paper-deep'], ['gf-ink-soft', 'gf-paper-deep'],
-      ['gf-ink', 'gf-gold'], ['gf-ink', 'gf-gold-light'],
-      ['gf-paper', 'gf-jade'], ['gf-paper', 'gf-jade-deep'], ['gf-paper', 'gf-azure'],
-      ['gf-paper', 'gf-azure-deep'], ['gf-paper', 'gf-vermilion'], ['gf-paper', 'gf-vermilion-deep'],
-      ['gf-paper', 'gf-felt-1'], ['gf-paper', 'gf-felt-2'], ['gf-paper', 'gf-felt-3'],
+      ['gf-ink', 'gf-paper'], ['gf-ink-soft', 'gf-paper'], ['gf-ink-muted', 'gf-paper'],
+      ['gf-gold-light', 'gf-paper'], ['gf-jade-light', 'gf-paper'],
+      ['gf-ink', 'gf-paper-deep'], ['gf-ink-soft', 'gf-paper-deep'], ['gf-ink-muted', 'gf-paper-deep'],
+      ['gf-ink-on-gold', 'gf-gold'], ['gf-ink-on-gold', 'gf-gold-light'],
+      ['gf-ivory', 'gf-jade'], ['gf-ivory', 'gf-jade-deep'], ['gf-ivory', 'gf-azure-deep'],
+      ['gf-ivory', 'gf-vermilion'], ['gf-ivory', 'gf-vermilion-deep'], ['gf-ivory', 'gf-felt-1'],
+      ['gf-ivory', 'gf-felt-2'], ['gf-ivory', 'gf-felt-3'],
       ['gf-gold-light', 'gf-felt-2'], ['gf-gold-light', 'gf-felt-3'],
     ];
     for (const [fg, bg] of pairs) {
@@ -58,8 +59,8 @@ describe('雅致新中式令牌与对比度', () => {
     }
   });
 
-  it('判别力正负对照：ink-muted on paper 低于 4.5 必须判负；判别函数非恒真', () => {
-    expect(contrast(token('gf-ink-muted'), token('gf-paper'))).toBeLessThan(4.5);
+  it('判别力正负对照：金底低对比组合必须判负；判别函数非恒真', () => {
+    expect(contrast(token('gf-gold-deep'), token('gf-paper'))).toBeLessThan(4.5);
     expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 0);
   });
 

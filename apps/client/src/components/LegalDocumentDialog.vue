@@ -64,6 +64,6 @@ const content = computed(() => LEGAL_DOCS[props.doc]);
 .legal__meta { font-size: $ftl-font-sm; color: $ftl-gf-ink-soft; }
 .legal__body { display: flex; flex-direction: column; gap: $ftl-space-5; min-height: 0; overflow-y: auto; }
 .legal__section { display: flex; flex-direction: column; gap: $ftl-space-3; }
-.legal__heading { font-size: $ftl-font-md; font-weight: 700; color: $ftl-gf-jade-deep; }
+.legal__heading { font-size: $ftl-font-md; font-weight: 700; color: $ftl-gf-gold-light; }
 .legal__text { font-size: $ftl-font-sm; line-height: 1.55; color: $ftl-gf-ink-soft; }
 </style>

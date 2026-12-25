@@ -589,8 +589,8 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
 }
 .rule-title { color: $ftl-gf-ink; }
 .rule-body { color: $ftl-gf-ink-soft; }
-.rule-section-title { color: $ftl-gf-jade-deep; }
+.rule-section-title { color: $ftl-gf-gold-light; }
 .rule-line, .rule-bullet-text { color: $ftl-gf-ink-soft; }
-.rule-scope { color: $ftl-gf-gold-deep; }
+.rule-scope { color: $ftl-gf-gold-light; }
 .rule-close { border-color: $ftl-gf-outline; color: $ftl-gf-ink; }
 </style>

@@ -75,21 +75,20 @@
 - **S2** 用户提供素材/设计图（后续可选）：本 spec 为登录主视觉、玉牌印徽预留可替换槽位与文件命名；将来同名覆盖即可。
 - **S3** 先用 S1 搭好结构与动效，角色/立绘位留槽、后续换 S2 素材（选定）。
 
-## 4. 视觉方向与设计语言（「雅致新中式 · 青玉鎏金」）
+## 4. 视觉方向与设计语言（「方案 A · 墨玉鎏金」，2026-12-26 用户选定）
 
 > 纯原创方向，由开发方定为默认（用户已授权「按建议来」）；首版 Demo 骨架图（卡通风）经用户反馈「太卡通、需要稍微正式一点」后已改为本方向并重画骨架图；S2 样板出来后经检查点 C0 由用户目视确认/纠偏。
 
 - **气质**：清雅新中式棋牌——宣纸米白、青玉/黛蓝/朱砂的稳重配色、细金线、宋体标题、云雾山水与玉牌印徽；**克制、正式、耐看**，不走糖果色/粗黑描边/大眼睛卡通玉牌印徽/emoji 的萌系路线；也不是夜色深蓝或旧红金。
-- **配色（新增 `$ftl-gf-*` 令牌族，值只定义在 `uni.scss`；旧 `$ftl-color-gold*`/`night*` 为遗留，迁移页不得再引用）**：
-  - 天空/底：`$ftl-gf-sky-1: #cfdfe0`、`$ftl-gf-sky-2: #e6f0ee`、`$ftl-gf-sky-3: #f6f2e6`；纸面：`$ftl-gf-paper: #fbf7ec`、`$ftl-gf-paper-deep: #efe6d2`；墨色文字：`$ftl-gf-ink: #2b2620`、`$ftl-gf-ink-soft: #5f5748`、`$ftl-gf-ink-muted: #958b79`（仅用于禁用/占位/装饰，不用于正文）；描边：`$ftl-gf-outline: #8a6d3f`。
-  - 主色青玉：`$ftl-gf-jade: #1c6e5a`、`$ftl-gf-jade-deep: #14523f`、`$ftl-gf-jade-light: #7fb7a5`；辅色黛蓝：`$ftl-gf-azure: #3b6e93`、`$ftl-gf-azure-deep: #2c5573`；朱砂：`$ftl-gf-vermilion: #a84838`、`$ftl-gf-vermilion-deep: #8a3427`；鎏金：`$ftl-gf-gold: #c99a3e`、`$ftl-gf-gold-light: #e7c98a`、`$ftl-gf-gold-deep: #8f6a26`；木色：`$ftl-gf-wood: #5a3d29`、`$ftl-gf-wood-deep: #3e2a1c`。
-  - 牌桌毡面三档：`$ftl-gf-felt-1: #1f6b58`、`$ftl-gf-felt-2: #185446`、`$ftl-gf-felt-3: #113d33`；桌沿胡桃木 `$ftl-gf-wood` + 细金线 `$ftl-gf-gold`。
-- **可读性契约（全局，可机械测）**：正文/功能文字与其背景对比度 ≥ 4.5:1；仅 ≥24px 粗体大字/纯图标可放宽到 ≥3:1；装饰/禁用态不承载信息。已核对的合法组合（S1 用 `gf-palette` 测试从 `uni.scss` 读真值逐对断言，不硬编码背景）：
-  - 纸面/纸面深底：`ink`（14.00/12.08）、`ink-soft`（6.66/5.75）、`jade`（5.72）、`jade-deep`（7.33）、`azure-deep`（7.39）、`vermilion-deep`（7.54）、`gold-deep`（4.61）；
-  - 金底：`ink`（`#c99a3e` 5.84 / `#e7c98a` 9.37）；
-  - 承载浅色字的按钮/徽章：`jade`（6.13）、`jade-deep`（9.10）、`azure`（5.47）、`azure-deep`（7.91）、`vermilion`（5.75）、`vermilion-deep`（8.07）、`felt-1`（6.36）；`gold-light` 上放 `ink`。
-  - 牌桌毡面：`paper` on `felt-1`（5.94）、`gold-light` on `felt-2`（5.48）/ `felt-3`（7.54）；**`felt-1` 上的小字只能用 `paper`（`gold-light` on `felt-1` 仅 3.97 不达标；`gold` on `felt-1` 2.48 禁用）**；`gold` 只作装饰/水印低透明度。
-  - 新增色/组合若未列入配对表不得用于正文；`ink-muted`（纸面 3.14）仅限非信息性文字/描边/装饰。
+- **配色（方案 A · 墨玉鎏金，2026-12-26 用户选定；值只定义在 `uni.scss`）**：
+  - 底：`$ftl-gf-sky-1: #0b211c`、`$ftl-gf-sky-2: #143d32`、`$ftl-gf-sky-3: #0a1815`；面板/卡面：`$ftl-gf-paper: #173f34`、`$ftl-gf-paper-deep: #0f2c25`；浅色文字：`$ftl-gf-ivory: #f0e6cf`、`$ftl-gf-ink: #f0e6cf`、`$ftl-gf-ink-soft: #cdbfa3`、`$ftl-gf-ink-muted: #b3a68f`；金底深字：`$ftl-gf-ink-on-gold: #113d33`；描边：`$ftl-gf-outline: #b88f46`。
+  - 主色青玉：`$ftl-gf-jade: #17705a`、`$ftl-gf-jade-deep: #0f5f49`、`$ftl-gf-jade-light: #7fb7a5`；黛蓝：`$ftl-gf-azure: #3b6e93`、`$ftl-gf-azure-deep: #2c5573`；朱砂：`$ftl-gf-vermilion: #a84838`、`$ftl-gf-vermilion-deep: #8a3427`；鎏金：`$ftl-gf-gold: #c99a3e`、`$ftl-gf-gold-light: #e7c98a`、`$ftl-gf-gold-deep: #8f6a26`；木色：`$ftl-gf-wood: #5a3d29`、`$ftl-gf-wood-deep: #3e2a1c`。
+  - 牌桌毡面三档：`$ftl-gf-felt-1: #1f6b58`、`$ftl-gf-felt-2: #185446`、`$ftl-gf-felt-3: #113d33`。
+- **可读性契约（全局，可机械测，`gf-palette.test.ts`）**：功能文字 ≥4.5:1、大字/图标 ≥3:1；已核对配对：
+  - 面板/卡面（`paper` #173f34 / `paper-deep` #0f2c25）：`ink`/`ivory`（9.42/12.03）、`ink-soft`（6.44/8.23）、`ink-muted`（≥4.88）、`gold-light`（7.30）、`jade-light`（5.13）；
+  - 金底：`ink-on-gold` on `gold`（4.70）/`gold-light`（7.54）；
+  - 承载 `ivory` 字的按钮/徽章：`jade`（4.83）、`jade-deep`（6.15）、`azure-deep`（6.38）、`vermilion`（4.64）、`vermilion-deep`（6.51）、`felt-1`（5.13）；
+  - 毡面小字：`ivory`（felt-1 5.13 起）；`gold-light` 只用于 felt-2/3（5.48/7.54）；`felt-1` 不用 `gold-light`（3.97）/`gold`（2.48）；`paper` 是深色面，不作浅字色。
 - **语义色用法**：主操作（登录/注册/开始游戏/再来一局/确认）= 青玉 `jade→jade-deep`；奖励、选中、高亮、胜方、王冠 = 鎏金 `gold-light/gold`（不用于正文底）；危险、退出、胡、失败/扣分、危险确认 = 朱砂 `vermilion→vermilion-deep`；辅助、提示、信息、负方/次要操作 = 黛蓝 `azure→azure-deep` 或纸面/细描边；同一类操作不得跨页面混用主色与金色。
 - **字号与密度**：信息文字最小使用既有 `$ftl-font-sm`（26px 设计像素），主要文案 `$ftl-font-md` 及以上；确需更小字阶只可为非必需角标/水印并 ≥20px 且不承载必需信息；**骨架图的字号/密度只是示意，实现不得照抄**——实际排版一律走现有 `$ftl-font-*` 令牌并在 844×390 真机缩放（k≈0.52）下走查；放不下时减标签/副文案或改用滚动，不得缩小字号硬塞。
 - **形状与质感**：中等圆角（卡片 14–18px、按钮/页签 10–14px）；`$ftl-hairline`(2px) 暖金棕细描边（不用粗黑棕描边）；柔和投影 + 细金色内描边/顶部 1px 高光；按钮做轻量立体（底边 3px 压感），不做夸张玩具厚边；纸面纹理克制；标题用宋体（系统宋体优先：`STZhongsong/SimSun/Songti SC/serif`，无宋体端回退无衬线但保留字重/字距）；不依赖 emoji 作图标。
@@ -427,3 +426,7 @@
 | 8 | **宋体跨端回退**：Android 无 STZhongsong/SimSun，可能回退 Noto Serif/Sans | 字体只用于标题/大字且不依赖精确字宽（自适应容器、可换行）；回退无衬线仍保留字重/字距；C0/S8 至少在桌面 Chrome 与一个 Android 真机/模拟器核验（按既有可用环境，如实记录） |
 | 9 | **骨架图只覆盖默认态**：注册态、设置/协议/确认弹层、匹配中、断线/失败/空态、6 档滚动等未画图 | 已由 §8.1 状态矩阵与 D24/D25 定义；这些以 S2–S7 的真实页面 + C0/C1 截图验收，不以骨架图替代 |
 | 10 | **新图标数量与清单同步**：新增 5 个主包图标（rules/history/counter/gift/settings）后 `manifest.main` 27→33、`SIZE_BY_FILE`/`expectedSize`/`verify-asset-paths`/`ASSETS.md` 均需更新 | 仍按 §5.1/D4/S1 冻结清单执行；S1 测试同步（清单已写 32） |
+
+### 12.6.1 主题切换记录（2026-12-26）
+
+用户反馈浅色宣纸版「太白」，对比三方案 mockup 后选定 **方案 A 墨玉鎏金**。已将 `$ftl-gf-*` 重映射为深青玉/墨绿底 + 鎏金线 + 象牙白文字，新增 `$ftl-gf-ivory` / `$ftl-gf-ink-on-gold`；重新生成深色 `bg.jpg`/`bg_table.jpg` 与深色 `texture-paper.png`；更新 `gf-palette.test.ts` 对比度配对；登录页真浏览器截图复核通过（`.superpowers/ui-polish/screens/theme-a-login.png`）。

@@ -94,7 +94,7 @@ withDefaults(
   background: var(--ftl-avatar-bg, $ftl-gf-jade);
 }
 .chip__avatar-char {
-  color: $ftl-gf-paper;
+  color: $ftl-gf-ivory;
   font-size: $ftl-font-md;
   font-weight: 700;
   line-height: 1;

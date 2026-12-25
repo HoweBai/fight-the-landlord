@@ -70,6 +70,6 @@ const emit = defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>();
   font-weight: 700;
   line-height: 1.2;
 }
-.confirm__btn--primary { border-color: $ftl-gf-jade-deep; background: $ftl-gf-jade; color: $ftl-gf-paper; }
+.confirm__btn--primary { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
 .confirm__btn--danger { border-color: $ftl-gf-vermilion-deep; background: $ftl-gf-vermilion; }
 </style>

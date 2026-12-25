@@ -315,7 +315,7 @@ const canvasStyle = computed(() => ({
   background:
     radial-gradient(
       ellipse 85% 70% at 50% 50%,
-      rgba($ftl-gf-paper, 0.06) 0%,
+      rgba($ftl-gf-ivory, 0.08) 0%,
       rgba($ftl-gf-sky-1, 0.28) 100%
     );
 }
