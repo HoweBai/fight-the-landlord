@@ -38,7 +38,7 @@ const BUDGET_KIB = {
   'table/cards': 500, // 实测 437
   'table/av': 160, // 实测 136（2026-10-12 第二批头像素材）
   'table/audio': 2048, // 实测 ~1868（斗地主/跑得快 63 条 + 麻将 11 条；2026-10-28 麻将 T11，48kbps 单声道）
-  'table/ui': 400, // 实测 202.7（bg_table.jpg + mahjong-table + icons ×26；2026-12-24 细节片后）
+  'table/ui': 400, // 实测 202.3（bg_table.jpg + mahjong-table + icons ×25；2026-12-26 移除 more-bag 后）
   'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
   'main/ui': 896, // 2026-12-25 雅致新中式：768→896（emb/纹/新图标 + 重绘余量）

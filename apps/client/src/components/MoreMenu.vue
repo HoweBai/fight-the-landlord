@@ -7,8 +7,6 @@
  *  - **记牌器**：记牌器片起入口已移到顶栏左侧（`.table__counter`），不再属于本弹层；
  *  - **托管**：挂机治理片起已翻活，**2026-10-18 用户裁决移到顶栏右侧**（`.table__trustee`，
  *    在「更多」左边）—— 不再属于本弹层（一键可达，不藏在二级弹层里）；
- *  - **背包**：仍是 `disabled` 占位（功能需要协议或另立片）。
- *    本仓明文忌讳「造一排点了没反应的活按钮」（`table.vue` 的既有注释逐字）；
  *  - **规则**（2026-12-23）：已翻活 —— emit `rules`，由宿主打开 `GameRuleDialog`（按本局/等待快照展示）；
  *  - **设置**：已翻活 —— 点开本组件内部的设置区（音乐 / 音效 / 震动开关 + 音量）。
  *
@@ -116,15 +114,11 @@ function stepVolume(delta: number): void {
         />
       </view>
 
-      <!-- 入口：规则/设置已翻活；只剩「背包」是 disabled 占位（功能另立片）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
+      <!-- 入口：规则 / 设置（均已翻活；背包占位已按 2026-12-26 用户裁决移除）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
       <view class="table__more-grid">
-        <button type="button" class="btn btn--small table__art-btn" disabled>
-          <image class="table__art-icon" :src="moreMenuIconSrc('bag')" mode="aspectFit" />
-          背包
-        </button>
         <button
           type="button"
-          class="btn btn--small table__art-btn table__art-btn--live table__art-btn--rules"
+          class="btn btn--small table__art-btn table__art-btn--rules"
           @click="emit('rules')"
         >
           <image class="table__art-icon" :src="moreMenuIconSrc('rules')" mode="aspectFit" />
@@ -132,7 +126,7 @@ function stepVolume(delta: number): void {
         </button>
         <button
           type="button"
-          class="btn btn--small table__art-btn table__art-btn--live"
+          class="btn btn--small table__art-btn"
           :aria-expanded="settingsOpen"
           @click="settingsOpen = !settingsOpen"
         >
@@ -275,28 +269,23 @@ function stepVolume(delta: number): void {
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
 }
-/** 入口 3 列网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
+/** 入口 2 列网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
 .table__more-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: $ftl-space-5;
 }
 /**
- * 占位按钮（R728）：弹层内仅剩「背包」是 `disabled`，用降透明度让它一眼可辨「还没接」。
+ * 入口按钮布局（图标 + 文案）。
  * ⚠️ 这一段随入口按钮**从 `table.vue` 搬来**（`scoped` 不跨组件：留在原处等于没有样式）。
  */
 .table__art-btn {
   gap: $ftl-space-3;
-  opacity: 0.5;
 }
 .table__art-icon {
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
-}
-/** 已翻活的入口（规则 / 设置）：恢复不透明，与占位按钮形成可辨差异。 */
-.table__art-btn--live {
-  opacity: 1;
 }
 .btn {
   @include ftl-btn;

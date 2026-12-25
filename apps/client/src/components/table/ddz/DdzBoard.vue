@@ -450,13 +450,13 @@ function onTrustee(on: boolean): void {
           ③ `.table__me`       我的区域：**手牌在前** → 座位行 → HUD（R736）
           ④ `.table__actions`  **中央动作区**（片③ R735 退役：从「绝对定位浮层」**搬进** `.table__center`）
 
-        🔴 **D16（片③ spec §3.1 / 用户裁决）**：原背包 / 设置入口从顶栏**收进二级弹层**
-        （`MoreMenu.vue`，由右段的「更多」打开；2026-12-23 起弹层内为背包 / 规则 / 设置三项）。
+        🔴 **D16（片③ spec §3.1 / 用户裁决）**：原规则 / 设置入口从顶栏**收进二级弹层**
+        （`MoreMenu.vue`，由右段的「更多」打开；2026-12-23 起弹层内为规则 / 设置两项；背包占位 2026-12-26 移除）。
         记牌器入口（记牌器片）已移到本栏左侧的
         `.table__counter`（服务端开关 `cardCounterEnabled` 门控）；**托管按钮（挂机治理 C27）
         2026-10-18 用户裁决移到本栏右侧的 `.table__trustee`（「更多」左边）**，都不属于弹层。
         收进弹层时它们全是 `disabled` 占位（D16 只裁决「收进弹层」）；此后逐片翻活：设置（A 档第①片）、
-        规则（2026-12-23）—— 弹层内现只剩**背包**是占位。
+        规则（2026-12-23）—— 弹层内入口均已翻活（背包占位 2026-12-26 移除）。
 
         ⚠️ **锚点一个不改**：`.table__bar .btn`（逐字「返回大厅」，探针按**文本**匹配）· `.table__me .card`
         （只数得到手牌，R660）· `.table__me-foot`（底部信息条：头像件 + 昵称/金币/HUD 信息簇）·
@@ -466,7 +466,7 @@ function onTrustee(on: boolean): void {
         `.notice__text`（Task 10；`scripts/browser-e2e.mjs` 的同步在 Task 11）。
         ⚠️ `.table__bar` 必须仍含**阶段状态文字**（`table-ended-ui:103-105` 读的是它的文本）⇒ R730。
         ⚠️ `.table__more`（更多）是**活按钮** —— 它真的有反应（打开弹层），不是占位那一类。
-        ⚠️ 弹层内 `table__art-btn`（背包/规则/设置）与它们的样式都在 `MoreMenu.vue`
+        ⚠️ 弹层内 `table__art-btn`（规则/设置）与它们的样式都在 `MoreMenu.vue`
         （`scoped` 样式不跨组件）；顶栏的托管按钮样式在**本文件**（`.table__trustee--on`）。
       -->
       <view class="table__bar">
@@ -1287,7 +1287,7 @@ function onTrustee(on: boolean): void {
   font-size: $ftl-font-xs;
 }
 /**
- * ⚠️ `.table__art-btn` 的占位样式（`opacity: .5` + 恒 `disabled`）**已随入口按钮搬进
+ * ⚠️ `.table__art-btn` 的样式（图标 + 文案布局；旧占位态已随背包入口移除）**已随入口按钮搬进
  * `MoreMenu.vue`** —— `scoped` 样式只作用于本组件模板，把规则留在这里等于**没有样式**
  * （判据也搬走了：`test/more-menu.test.ts`）。
  */

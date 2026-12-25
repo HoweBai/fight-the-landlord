@@ -9,7 +9,7 @@
  */
 import { assetUrl, tableAsset } from '../asset';
 
-export type MoreMenuIconKey = 'bag' | 'rules' | 'settings';
+export type MoreMenuIconKey = 'rules' | 'settings';
 
 /**
  * 模板守卫用的最小形状 —— 刻意不是字面量联合类型：`v-if="modeIconSrc(m)"` 只调用函数，
@@ -20,7 +20,6 @@ export type IconRef = { readonly icon?: string | undefined };
 export const MORE_MENU_ICON_DIR = 'ui/icons/';
 
 export const MORE_MENU_ICON_FILES: Readonly<Record<MoreMenuIconKey, string>> = {
-  bag: 'more-bag.png',
   rules: 'more-rules.png',
   settings: 'more-settings.png',
 };

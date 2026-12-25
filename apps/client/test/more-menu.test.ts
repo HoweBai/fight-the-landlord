@@ -5,7 +5,7 @@
  *  ① **「收进弹层」的语义 = 关着的时候它们不在 DOM 里**（否则这件事无法证伪 ——
  *     `v-show` 那种「CSS 藏着但还在 DOM」的实现会让「收进弹层」变成一句空话）；
  *  ② 顶栏仍是三段（左「返回大厅 · 阶段状态」· 中「底牌 · 倍数徽章」· 右「托管 · 更多」）
- *     —— 弹层里的入口（背包 / 规则 / 设置）**一个都不在** `.table__bar` 里；
+ *     —— 弹层里的入口（规则 / 设置）**一个都不在** `.table__bar` 里；
  *     ⚠️ 托管按钮（挂机治理 C27）自 2026-10-18 用户裁决起**就在顶栏右侧**（更多左边），
  *     不在弹层里 —— 它的判据在 `table-trustee.test.ts`；
  *  ③ 开/关两个方向都可观测：点「更多」开、点关闭收（回到 ①）；
@@ -13,8 +13,8 @@
  *     结算遮罩（`z-index: 1`）之上**、盖住「再来一局 / 返回大厅」⇒ 结算揭示后弹层必须
  *     **不在 DOM**（宿主 `v-if="moreOpen && !settlementRevealed"`；测试环境延迟为 0）。
  *
- * ⚠️ **红线**：三个入口里，**只剩「背包」是 `disabled` 占位**；**「规则」与「设置」已翻活**（规则入口
- * 2026-12-23 起；设置 A 档第①片）—— 设置点开
+ * ⚠️ **红线**：弹层内**不再有 `disabled` 占位入口**（「背包」占位 2026-12-26 按用户裁决移除）；
+ * 现有入口「规则」与「设置」均已翻活（规则入口 2026-12-23 起；设置 A 档第①片）—— 设置点开
  * 面板内的音频/震动设置区。记牌器入口已移到顶栏左侧（记牌器片，`.table__counter`）；「托管」按钮
  * （挂机治理 C27）**已移到顶栏右侧、更多左边**（`.table__trustee`），不再属于本弹层。
  * 本仓明文忌讳「造一排点了没反应的活按钮」—— 占位功能落地时**只翻 `disabled` 这一个属性**。
@@ -92,8 +92,8 @@ const SETTLEMENT_FIXTURE: SettlementResult = {
   farmerScoreChange: -388.5,
 };
 
-/** 三个入口按钮的**逐字**文案与顺序（R728 的排位；翻活只改 `disabled`/状态，不改文案与顺序）。 */
-const ART_LABELS = ['背包', '规则', '设置'];
+/** 入口按钮的**逐字**文案与顺序（规则 → 设置；背包占位已移除）。 */
+const ART_LABELS = ['规则', '设置'];
 
 /** 直接挂载组件（不需要 pinia / 牌桌 —— 哑就是这个意思）。 */
 function mountMenu(props: Record<string, unknown> = {}) {
@@ -136,7 +136,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(wrapper.find('.table__phase-overlay .table__phase').exists()).toBe(true);
   });
 
-  it('点「更多」⇒ 弹层打开，三个入口出现：规则/设置已翻活，背包仍 disabled 占位', async () => {
+  it('点「更多」⇒ 弹层打开，入口为规则/设置（均已翻活，无背包占位）', async () => {
     const { wrapper } = mountTable();
     await wrapper.find('.table__more').trigger('click');
 
@@ -144,15 +144,12 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(wrapper.find('.table__more-panel').exists()).toBe(true);
 
     const btns = wrapper.findAll('.table__art-btn');
-    expect(btns).toHaveLength(3);
+    expect(btns).toHaveLength(2);
     expect(btns.map((b) => b.text())).toEqual(ART_LABELS);
-    // 背包仍 **disabled 占位**；托管已移到顶栏右侧（`.table__trustee`），不在本弹层。
-    expect(btns.find((x) => x.text() === '背包')!.attributes('disabled'), '背包仍是占位').toBeDefined();
-    expect(
-      btns.some((x) => x.text() === '托管'),
-      '托管按钮不得再出现在「更多」弹层里',
-    ).toBe(false);
-    // 「规则」「设置」已翻活；设置区初始收着
+    // 背包占位已移除；托管在顶栏右侧（`.table__trustee`），不在本弹层。
+    expect(btns.some((x) => x.text() === '背包'), '背包占位不得再出现在「更多」弹层里').toBe(false);
+    expect(btns.some((x) => x.text() === '托管'), '托管按钮不得再出现在「更多」弹层里').toBe(false);
+    // 「规则」「设置」均已翻活；设置区初始收着
     const rulesBtn = btns.find((x) => x.text() === '规则')!;
     expect(rulesBtn.attributes('disabled')).toBeUndefined();
     const settingsBtn = btns.find((x) => x.text() === '设置')!;
@@ -179,7 +176,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
   it('点关闭 ⇒ 弹层收起、入口按钮重新不在 DOM', async () => {
     const { wrapper } = mountTable();
     await wrapper.find('.table__more').trigger('click');
-    expect(wrapper.findAll('.table__art-btn')).toHaveLength(3); // 先证明「开着」这一半能观测到（R115）
+    expect(wrapper.findAll('.table__art-btn')).toHaveLength(2); // 先证明「开着」这一半能观测到（R115）
 
     await wrapper.find('.table__more-close').trigger('click');
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
@@ -195,7 +192,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     // 下 `.self` 的 target/currentTarget 恒为两个 facade ⇒ 守卫恒真、handler 恒被吞；
     // 根因与真浏览器取证见 2026-09-29 修复轮②报告/账本）。
     await wrapper.find('.table__more-panel').trigger('click');
-    expect(wrapper.findAll('.table__art-btn'), '点面板内部不得关闭（面板根的 `@click.stop`）').toHaveLength(3);
+    expect(wrapper.findAll('.table__art-btn'), '点面板内部不得关闭（面板根的 `@click.stop`）').toHaveLength(2);
 
     await wrapper.find('.table__more-mask').trigger('click');
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
@@ -249,7 +246,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     await wrapper.find('.table__more').trigger('click');
     // 前提一：弹层真的开着（入口按钮在 DOM 里）
     expect(wrapper.find('.table__more-mask').exists(), '前提：弹层真的开着').toBe(true);
-    expect(wrapper.findAll('.table__art-btn')).toHaveLength(3);
+    expect(wrapper.findAll('.table__art-btn')).toHaveLength(2);
 
     socket.push(serverMessage('game.settlement', SETTLEMENT_FIXTURE, 3));
     await wrapper.vm.$nextTick();
@@ -264,7 +261,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(wrapper.findAll('.table__art-btn')).toHaveLength(0);
   });
 
-  it('MoreMenu「规则」按钮：哑组件 emit rules；网格 3 列源码断言', async () => {
+  it('MoreMenu「规则」按钮：哑组件 emit rules；网格 2 列源码断言', async () => {
     const w = mountMenu();
     const rulesBtn = w.find('.table__art-btn--rules');
     expect(rulesBtn.exists()).toBe(true);
@@ -277,7 +274,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     expect(file).toBeDefined();
     const code = stripComments(file!.content);
     const gridBlock = /\.table__more-grid\s*\{([^}]*)\}/.exec(code)?.[1] ?? '';
-    expect(gridBlock).toMatch(/grid-template-columns:\s*repeat\(3,\s*1fr\)/);
+    expect(gridBlock).toMatch(/grid-template-columns:\s*repeat\(2,\s*1fr\)/);
   });
 
   it('牌桌更多→规则：按 view 快照展示、关闭更多、结算揭示关闭；源码层叠断言', async () => {
@@ -527,17 +524,16 @@ describe('MoreMenu 设置区（哑组件契约）', () => {
 });
 
 describe('牌桌更多菜单入口图标（P1，Task 4）', () => {
-  it('三个入口按钮内嵌图标且文案/顺序/disabled 不变', async () => {
+  it('入口按钮内嵌图标且文案/顺序不变（规则 → 设置）', async () => {
     const { wrapper } = mountTable();
     await wrapper.find('.table__more').trigger('click');
     const btns = wrapper.findAll('.table__art-btn');
-    expect(btns.map((b) => b.text())).toEqual(['背包', '规则', '设置']);
+    expect(btns.map((b) => b.text())).toEqual(['规则', '设置']);
     btns.forEach((b) => expect(b.findAll('.table__art-icon')).toHaveLength(1));
     expect(btns.map((b) => b.find('.table__art-icon').attributes('src'))).toEqual([
-      '/pages/table/static/ui/icons/more-bag.png',
       '/pages/table/static/ui/icons/more-rules.png',
       '/pages/table/static/ui/icons/more-settings.png',
     ]);
-    expect(btns[0]!.attributes('disabled'), '背包仍是 disabled 占位').toBeDefined();
+    btns.forEach((b) => expect(b.attributes('disabled')).toBeUndefined());
   });
 });

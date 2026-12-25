@@ -2,9 +2,9 @@
  * UI 图标素材机械闸（2026-12-23，P0–P2）。
  *
  * 判据：
- *  ① 53 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
- *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 27 张；
- *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 26 张；
+ *  ① 58 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
+ *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 33 张；
+ *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 25 张；
  *  ③ `ui-icons.json` 清单 ↔ `ui-icons.ts` 映射表并集一致；`LEVEL_EMBLEM_FILES` 全部在清单内；
  *  ④ 番型映射：真实服务端 payload 形态（`平胡+1` / `清一色×4` / `根（每组）+2` / `杠上开花×2` /
  *     `十三幺×10` 等）经归一化 + 别名命中；未知项返回 ''（fail-safe）；映射键漂移检查；
@@ -178,7 +178,7 @@ function expectedSize(file: string): number {
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
     expect(manifest.main.length, '主包清单数').toBe(33);
-    expect(manifest.tableIcons.length, '牌桌清单数').toBe(26);
+    expect(manifest.tableIcons.length, '牌桌清单数').toBe(25);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
       for (const f of list) {
@@ -201,12 +201,12 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('59 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
+  it('58 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(59);
+    expect(all).toHaveLength(58);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);
@@ -436,7 +436,7 @@ describe('⑤ 路径 helper', () => {
   });
 
   it('moreMenuIconSrc / levelEmblemSrc（按 tone 1..5 循环）', () => {
-    expect(moreMenuIconSrc('bag')).toBe(`${SETTLE_PREFIX}more-bag.png`);
+    expect(moreMenuIconSrc('bag' as never), '背包占位入口移除后 bag 不再是合法键').toBe('');
     expect(moreMenuIconSrc('rules')).toBe(`${SETTLE_PREFIX}more-rules.png`);
     expect(moreMenuIconSrc('settings')).toBe(`${SETTLE_PREFIX}more-settings.png`);
     expect(levelEmblemSrc(0)).toBe('/static/ui/level-emblem-1.png');

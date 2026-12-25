@@ -230,19 +230,6 @@ function gearPath(cx, cy, teeth, rOuter, rRoot) {
 }
 
 const MORE_ICONS = {
-  'more-bag.png': svg(
-    56,
-    `<g transform="translate(0,2)" opacity="0.25">
-       <path d="M20 19 C20 8 36 8 36 19" stroke="#0b2545" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-       <rect x="11" y="18" width="34" height="30" rx="9" fill="#0b2545"/>
-     </g>
-     <path d="M20 19 C20 8 36 8 36 19" stroke="#fff8e8" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-     <rect x="11" y="16" width="34" height="32" rx="9" fill="url(#cream)" stroke="#fff3d6" stroke-opacity="0.5" stroke-width="1.5"/>
-     <path d="M11 25 C19 21 37 21 45 25" stroke="#e6a52a" stroke-width="2.5" fill="none" stroke-opacity="0.8"/>
-     <rect x="17" y="31" width="22" height="12" rx="4" fill="#ffd766" stroke="#c98f1c" stroke-width="1.2"/>
-     <path d="M17 36 H39" stroke="#c98f1c" stroke-width="1.5" stroke-opacity="0.7"/>
-     <circle cx="19" cy="27" r="2.2" fill="#e6a52a"/><circle cx="37" cy="27" r="2.2" fill="#e6a52a"/>`,
-  ),
   'more-rules.png': svg(
     56,
     `<g transform="translate(0,2)" opacity="0.25">
