@@ -174,3 +174,10 @@
 - 已识别的执行顺序：依赖 T1→T2→T3→…→T9；每 task 独立 commit，问题按逆序回滚。
 
 > 计划审查（独立 reviewer）结论已并入上方：manifest.main=33/ALPHA_OVERLAY_EXEMPT/texture-paper、T3 加 panel-texture、T5 加 card-counter-purchase 与 animations、art-slots 槽随消费片 T3/T7 加入、PlayerChip 移到 T4、T1 加 table-bid-bottom 嵌套解析与 ui-tokens 射程、T2 只落新文件不覆盖旧素材。
+
+## 落地记录（2026-12-26）
+
+- 代码提交：`19ebf5d`…`9165f2e`（T1–T9 实现/修复）；版本 `0.1.19/119` 提交 `311713c`（已推送 `dev`）。
+- 测试服部署：`deploy-dev.sh` → tag `dev-311713c` → GitHub images 构建（run 51815759651）→ deploy → 钉 IP 复核通过（`/api/health` 200、`/admin/app.js` 与 tag 一致），旧镜像清理完成（保留 `dev-311713c` / `dev-e2ad689`）。
+- APK：`HX_CLI=D:/softwares/HBuilderX/cli.exe bash scripts/deploy/pack-apk.sh ssh.yobeeo.com --publish` → exit 0；`deploy/download/ubigame.apk` **20,190,216 bytes**，sha256 `4ba3cd9aeb7d39b6aba1f4f096ca7134ad3bbe6b5c4ac764594435ec9be08819`，版本 `0.1.19/119`，含运行时全屏/Android 原生全屏断言；已替换 GitHub Release `apk-latest` 资产并上传测试服 `/srv/download/ubigame.apk`（SSH 复核 sha256 与本地逐字节一致）。
+- 备注：测试服镜像构建发生在 APK 发布之后，edge 镜像已烘入新 APK；mp-weixin 构建已修复但主包 2639.7 KiB > 2048 KiB 的既有共享组件 WXSS base64 重复问题未处理（见 deviation-ledger）。
