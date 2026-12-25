@@ -561,7 +561,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <LandscapeStage>
+  <LandscapeStage tone="day">
     <!--
       ⚠️ 本注释**必须**在根元素**内部**（R685）：写在根元素之前会让页面变成 fragment root，
       `classes()` 静默返回 `[]`（单根闸 `table-hud.test.ts` 盯着六页）。
@@ -1129,7 +1129,7 @@ onMounted(() => {
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
-  background-image: $ftl-art-panel-texture;
+  background-image: $ftl-art-paper-texture;
   background-repeat: repeat;
   background-size: 128px 128px;
 }

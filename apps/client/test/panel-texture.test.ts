@@ -40,12 +40,14 @@ const TARGETS: Target[] = [
     selector: '.wallet__panel',
     ruleRe: /\.wallet__panel\s*\{([^}]*)\}/,
     templateNeedle: 'class="wallet__panel',
+    token: 'paper-texture',
   },
   {
     path: 'src/pages/history/history.vue',
     selector: '.history__body',
     ruleRe: /\.history__body\s*\{([^}]*)\}/,
     templateNeedle: 'class="history__body"',
+    token: 'paper-texture',
   },
 ];
 

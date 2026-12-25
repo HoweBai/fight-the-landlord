@@ -117,7 +117,7 @@ function onBack() {
 </script>
 
 <template>
-  <LandscapeStage>
+  <LandscapeStage tone="day">
     <!--
       ⚠️ 本注释**必须**在根元素**内部**（R685）：写在根元素之前会让页面变成 fragment root，
       `classes()` 静默返回 `[]`（单根闸盯着全部页面）。

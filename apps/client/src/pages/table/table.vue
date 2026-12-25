@@ -78,6 +78,7 @@ import {
   setHapticsEnabled,
 } from "../../feedback/haptics";
 import LandscapeStage from "../../components/LandscapeStage.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 
 const store = useGameStore();
 const auth = useAuthStore();
@@ -459,21 +460,18 @@ function onAgain() {
 /**
  * 顶栏「返回大厅」的唯一处理体（K1/K3）：等待房/结算只导航；进行中确认后 `room.leave`。
  */
+const leaveConfirm = ref(false);
 function onBackToLobby(): void {
   const v = store.view;
   if (v === null || v.state === "ended") {
     auth.navigate("lobby");
     return;
   }
-  uni.showModal({
-    title: "退出本局",
-    content: "本局将由系统自动打完（金币场按结果结算），期间无法回到本局。",
-    confirmText: "退出",
-    cancelText: "取消",
-    success: (res) => {
-      if (res.confirm) void doLeave();
-    },
-  });
+  leaveConfirm.value = true;
+}
+function confirmLeave(): void {
+  leaveConfirm.value = false;
+  void doLeave();
 }
 
 /**
@@ -717,6 +715,17 @@ onMounted(() => {
         />
       </template>
     </MahjongBoard>
+
+    <GameConfirmDialog
+      v-if="leaveConfirm"
+      title="退出本局"
+      message="本局将由系统自动打完（金币场按结果结算），期间无法回到本局。"
+      confirm-text="退出"
+      cancel-text="取消"
+      danger
+      @confirm="confirmLeave"
+      @cancel="leaveConfirm = false"
+    />
 
     <template #overlay>
       <GameRuleDialog

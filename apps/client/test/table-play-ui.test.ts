@@ -335,21 +335,13 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
 
     await backButton(wrapper).trigger('click');
 
-    expect(uniStub.calls.showModal, '进行中必须弹一个确认（且只有一个）').toHaveLength(1);
-    const opts = uniStub.calls.showModal[0]!;
-    // §0.3-8 逐字：四段文字一个字都不许漂（承诺的是服务端的实际行为）
-    expect({
-      title: opts.title,
-      content: opts.content,
-      confirmText: opts.confirmText,
-      cancelText: opts.cancelText,
-    }).toEqual({
-      title: '退出本局',
-      content: '本局将由系统自动打完（金币场按结果结算），期间无法回到本局。',
-      confirmText: '退出',
-      cancelText: '取消',
-    });
-    expect(typeof opts.success, '弹窗必须挂 success —— 确认/取消在这里分流').toBe('function');
+    expect(wrapper.find('.confirm__panel').exists(), '进行中必须弹一个确认（且只有一个）').toBe(true);
+    expect(wrapper.find('.confirm__title').text()).toBe('退出本局');
+    expect(wrapper.find('.confirm__msg').text()).toBe(
+      '本局将由系统自动打完（金币场按结果结算），期间无法回到本局。',
+    );
+    expect(wrapper.find('.confirm__btn--primary').text()).toBe('退出');
+    expect(wrapper.find('.confirm__btn:not(.confirm__btn--primary)').text()).toBe('取消');
     // 弹窗还没被回答 ⇒ 什么都不该发生（确认前零副作用）
     expect(socket.emittedOf('room.leave')).toHaveLength(0);
     expect(auth.page).not.toBe('lobby');
@@ -360,7 +352,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: false });
+    await wrapper.find('.confirm').trigger('click');
     await flushPromises();
 
     expect(socket.emittedOf('room.leave'), '取消 ≠ 弃局：一条 leave 都不许发').toHaveLength(0);
@@ -376,7 +368,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     await flushPromises();
 
     const sent = socket.emittedOf('room.leave');
@@ -400,7 +392,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     await flushPromises();
     socket.emittedOf('room.leave')[0]!.ack(null, { code: 10006, message: 'too many requests' });
     await flushPromises();
@@ -435,7 +427,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     await flushPromises();
     socket.emittedOf('room.leave')[0]!.ack(null, { code: 12001, message: 'room not found' });
     await flushPromises();
@@ -486,7 +478,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     // 前置自证：leave 已经真的发出去了（假定时器不阻碍 socket emit —— 它是同步的）；
     // 没有它的话「超时留守」可能只是「什么都没发」的假绿。
     expect(socket.emittedOf('room.leave')).toHaveLength(1);
@@ -504,7 +496,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     const { wrapper, socket, store, auth } = await setupPlaying();
     await backButton(wrapper).trigger('click');
 
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     await vi.advanceTimersByTimeAsync(5000);
 
     // 前置自证：超时分支已经落地（否则本用例就没有「迟到」可言）
@@ -532,7 +524,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     getGameSession().client.destroy();
 
     await backButton(wrapper).trigger('click');
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
     await flushPromises();
     await wrapper.vm.$nextTick();
 

@@ -42,42 +42,42 @@ $ftl-asset-version: '' !default;
 // 颜色
 // ---------------------------------------------------------------------------
 
-/// 主色（品牌蓝）
-$ftl-color-primary: #1565c0;
+/// 主色（雅致新中式 青玉，2026-12-25 全局换肤）
+$ftl-color-primary: #1c6e5a;
 /// 主色浅底（选中/悬停背景）
-$ftl-color-primary-soft: #f5f9ff;
+$ftl-color-primary-soft: #f3ecd9;
 /// 反色文字（主色底上）
-$ftl-color-on-primary: #ffffff;
+$ftl-color-on-primary: #fbf7ec;
 /// 页面底色 / 卡片底
-$ftl-color-surface: #ffffff;
+$ftl-color-surface: #fbf7ec;
 /// 弱化底（我方手牌区、底牌区）
-$ftl-color-surface-muted: #fafafa;
+$ftl-color-surface-muted: #f3ecd9;
 /// 常规文字
-$ftl-color-text: #212121;
+$ftl-color-text: #2b2620;
 /// 次级文字（说明、标签）
-$ftl-color-text-secondary: #616161;
+$ftl-color-text-secondary: #5f5748;
 /// 弱化文字（提示、占位）
-$ftl-color-text-muted: #757575;
+$ftl-color-text-muted: #6f6554;
 /// 最弱文字（空态）
-$ftl-color-text-disabled: #9e9e9e;
+$ftl-color-text-disabled: #8f8572;
 /// 常规边框 / 分割线
-$ftl-color-border: #e0e0e0;
+$ftl-color-border: #d8c8a6;
 /// 控件边框（按钮、输入框）
-$ftl-color-border-control: #cfcfcf;
+$ftl-color-border-control: #b89a68;
 // $ftl-color-border-card 已删除（2026-10-11 第八轮去牌白边：容器不再画牌框，零消费）。
 /// 危险 / 错误 / 红色牌面
-$ftl-color-danger: #c62828;
+$ftl-color-danger: #a84838;
 /// 强调 / 地主标记
-$ftl-color-accent: #ef6c00;
+$ftl-color-accent: #b8862e;
 
 /// 金色阶（片① 视觉基座 / 参考图的主按钮与徽章色）。
 ///
 /// ⚠️ **只加不改**：本片不动任何现有令牌的**值**。这些是给片②③ 重写页面时取的词汇表，
 /// 当前没有任何组件引用它们（`ui-tokens.test.ts` 只断言「阶 ≥3 档」这个结构性质）。
 /// ⚠️ **色号会在片① 验收（真浏览器截图并排）时迭代** —— 观感没有机械判据（规格 §7.3）。
-$ftl-color-gold-light: #ffd766;
-$ftl-color-gold: #ffb302;
-$ftl-color-gold-deep: #e07b00;
+$ftl-color-gold-light: #e7c98a;
+$ftl-color-gold: #c99a3e;
+$ftl-color-gold-deep: #8f6a26;
 
 /// 川麻红金牌桌（2026-11-07 重做，设计 v4 §8）。
 ///
@@ -86,35 +86,35 @@ $ftl-color-gold-deep: #e07b00;
 ///
 /// ⚠️ `MahjongHub.vue` 的 6px 金环直接消费本令牌（SCSS 规则里的 `border`）；
 /// 组件样式同样读 `$ftl-color-mj-gold`，**没有**内联色值副本（旧 `ringStyle` 已删）。
-$ftl-color-mj-gold: #d4a24c;
-$ftl-color-mj-gold-light: #f5d98a;
-$ftl-color-mj-gold-soft: rgba(212, 162, 76, 0.55);
-$ftl-color-mj-lacquer: #1c0808;
-$ftl-color-mj-cream: #f5e6c8;
-$ftl-color-mj-urgent: #ff6b5a;
+$ftl-color-mj-gold: #c99a3e;
+$ftl-color-mj-gold-light: #e7c98a;
+$ftl-color-mj-gold-soft: rgba(201, 154, 62, 0.55);
+$ftl-color-mj-lacquer: #14523f;
+$ftl-color-mj-cream: #f0e6cf;
+$ftl-color-mj-urgent: #e07a66;
 
 /// 红金牌桌皮肤 pass（2026-11-08 Task 1，mockup `.superpowers/mahjong-redgold/mockup/index.html`）：
 /// 边框阶（牌面/角标/血战盘共用金棕）、画布留边（stage 比 frame 更深）、
 /// 绒面三档径向渐变、内圈金线 / 顶栏 / 弱文字 / 状态 / 正 delta / 金底深字。
 /// ⚠️ `MahjongBoard.vue` 的 `.mj__felt` 背景与框线是**内联 JS 样式**（读不到 SCSS 变量），
 /// 其中的 rgb 字面量与 `-felt-1/2/3` / `-frame` / `-border` 同值；改本组令牌时**两处一起改**。
-$ftl-color-mj-border: #8c6224;
-$ftl-color-mj-edge: #a8792e;
-$ftl-color-mj-frame: #2b0c0c;
-$ftl-color-mj-stage: #120404;
-$ftl-color-mj-highlight: #ffd873;
-$ftl-color-mj-sheen: #ffe7a8;
-$ftl-color-mj-muted: #c9a9a0;
-$ftl-color-mj-status: #e8c56a;
-$ftl-color-mj-positive: #6fe3a0;
-$ftl-color-mj-bar-top: #2a0e0e;
-$ftl-color-mj-ink: #2b1608;
-$ftl-color-mj-dot: #6b4a2a;
-$ftl-color-mj-hub-core: #3a1414;
-$ftl-color-mj-felt-1: #6a2420;
-$ftl-color-mj-felt-2: #4a1515;
-$ftl-color-mj-felt-3: #2b0c0c;
-$ftl-color-mj-gold-line: rgba(212, 162, 76, 0.35);
+$ftl-color-mj-border: #8f6a26;
+$ftl-color-mj-edge: #b88f46;
+$ftl-color-mj-frame: #113d33;
+$ftl-color-mj-stage: #0f3a30;
+$ftl-color-mj-highlight: #e7c98a;
+$ftl-color-mj-sheen: #f0dca8;
+$ftl-color-mj-muted: #c9c0aa;
+$ftl-color-mj-status: #e7c98a;
+$ftl-color-mj-positive: #7fb7a5;
+$ftl-color-mj-bar-top: #14523f;
+$ftl-color-mj-ink: #2b2620;
+$ftl-color-mj-dot: #8f6a26;
+$ftl-color-mj-hub-core: #0f3a30;
+$ftl-color-mj-felt-1: #1f6b58;
+$ftl-color-mj-felt-2: #185446;
+$ftl-color-mj-felt-3: #113d33;
+$ftl-color-mj-gold-line: rgba(201, 154, 62, 0.35);
 
 /// v21 花色/角标（设计 v21 D19）：仅新增，不改既有 mj-* 值。
 $ftl-color-mj-suit-wan: #e25b4a;
@@ -135,20 +135,20 @@ $ftl-color-mj-seat-top: #99c3ff;
 $ftl-color-mj-seat-left: #d8b4ff;
 
 /// 深蓝底阶（片① 视觉基座 / 参考图的背景与牌桌底色）。
-$ftl-color-night-deep: #0b2545;
-$ftl-color-night: #143a68;
-$ftl-color-night-soft: #1d4f8c;
+$ftl-color-night-deep: #113d33;
+$ftl-color-night: #185446;
+$ftl-color-night-soft: #2a7f69;
 
 /// 玩法主题色（大厅玩法徽章与卡片主题标识，8 个值互不相同；纯装饰，不承载规则语义）。
 /// 只加不改；后续玩法新增 theme 时在此补对应令牌（缺令牌会在玩法卡上渲染成灰底或被闸挡住）。
-$ftl-color-mode-ddz: #e08a2e;
-$ftl-color-mode-xzdd: #c94d3a;
-$ftl-color-mode-xlch: #a4467d;
-$ftl-color-mode-xzdd_hz: #c0392b;
-$ftl-color-mode-xlch_hz: #7d3c98;
-$ftl-color-mode-tdh: #2f9e7a;
-$ftl-color-mode-sx: #c79a2e;
-$ftl-color-mode-pdk: #3f7fd6;
+$ftl-color-mode-ddz: #8f6a26;
+$ftl-color-mode-xzdd: #8a3427;
+$ftl-color-mode-xlch: #6b4a5e;
+$ftl-color-mode-xzdd_hz: #a84838;
+$ftl-color-mode-xlch_hz: #5e4b7a;
+$ftl-color-mode-tdh: #1c6e5a;
+$ftl-color-mode-sx: #9a7330;
+$ftl-color-mode-pdk: #2c5573;
 
 /// 档位色调（大厅档位卡顶部色条，按档位序号循环 5 档；纯装饰、与数值无语义绑定）。
 $ftl-color-level-tone-1: #1c6e5a;
@@ -533,6 +533,7 @@ $ftl-art-settlement-ribbon: url('/static/ui/jujsidai.png');
 /// 面板轻量暗纹 tile（2026-12-24 项7，`texture-panel.png` 128×128 无缝透明叠加）。
 /// 消费点：大厅两栏 / 登录 / 钱包 / 历史主面板（`background-image` 叠在 `background` 简写之后，
 /// `background-repeat: repeat; background-size: 128px 128px;`）。
+/// RETIRED：2026-12-25 全站切到 `ftl-art-paper-texture`；旧暗纹槽保留登记、无消费者。
 $ftl-art-panel-texture: url(ftl-asset-url('/static/ui/texture-panel.png'));
 /// 新纸纹（2026-12-25 雅致新中式）：128×128 可平铺米白纸面；S2 起 login 消费，后续页逐步迁移。
 $ftl-art-paper-texture: url(ftl-asset-url('/static/ui/texture-paper.png'));

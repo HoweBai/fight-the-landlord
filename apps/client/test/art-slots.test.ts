@@ -178,7 +178,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
      * （素材仍在 static/ui/，EXPECTED_SLOT_VALUES 仍钉其值；将来胶囊底栏复活时重新接通即可）。
      * 新增退役槽必须在 uni.scss 该槽注释里写明裁决原因，否则不许进这个表。
      */
-    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar', 'ftl-art-hero-login'];
+    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar', 'ftl-art-hero-login', 'ftl-art-panel-texture'];
     const active = SLOTS.filter((s) => !RETIRED.includes(s));
     const all = sources.map((f) => stripComments(f.content)).join('\n');
     const unused = active.filter((s) => !all.includes(`$${s}`) || all.indexOf(`$${s}`) === all.lastIndexOf(`$${s}`));
