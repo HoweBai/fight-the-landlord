@@ -41,12 +41,13 @@
 - 不使用任何第三方素材或抓取微乐素材（素材继续走项目原创生成脚本，`ASSETS.md`/`THIRD-PARTY-NOTICES.md` 口径不变）；为后续替换更高保真立绘预留槽位（S3 策略）。
 - 不做竖屏布局（App 锁横屏；H5 竖屏只保留既有旋转提示）；不做深色模式；不提供旧皮肤开关。
 - **不新增主包大图解决微信 game 页分包底图问题**：维持 2026-10-13 已登记限制（mp-weixin 未进桌时 game 页取不到 `bg_table.jpg`，透出舞台兜底色）；本计划把 `LandscapeStage` 兜底色在 day 模式改为明亮天空渐变令牌并加页面装饰，保证不出现难看的空白。
-- **微乐有、但本仓没有服务端能力/数据源、本次明确不做（对照审查结论）**：
-  - 登录/注册：短信验证码、一键登录/微信登录、忘记密码/找回密码、用户协议与隐私政策勾选（需产品/法务文本与服务端）；头像上传与真实头像 URL（现为确定性首字头像 + 头像环）。
-  - 牌桌社交：快捷语、表情/互动贴纸、语音聊天、角色皮肤/专属特效/头像框商城、观战、分享战绩/炫耀。
+- **微乐有、但本仓没有服务端能力/数据源、本次明确不做（对照审查结论 + 用户 2026-12-25 裁决）**：
+  - 登录/注册：用户确认**不做**短信验证码、一键登录/微信登录、忘记密码/找回密码；头像上传与真实头像 URL 不做（现为确定性首字头像 + 头像环）。
+  - 牌桌社交：用户确认**本次不做**快捷语、表情/互动贴纸、战绩分享；语音聊天、角色皮肤/专属特效/头像框商城、观战亦不做（角色立绘留槽后续换素材，见 S3 策略）。
   - 大厅运营：活动中心、签到、任务、月卡、商城、背包、邮件、公告、好友/亲友圈、排位段位、排行榜、赛事、省份地图、在线人数/热度。
-  - 其他：新手引导/残局教学、桌面 BGM 开关入口（现仅牌桌 MoreMenu 有音乐/音效/震动/音量设置，大厅与玩法页保持现状）、结算金币飞入/数字滚动连续动画（需 JS 时钟，违反牌桌/组件区零定时器纪律，改用 CSS 错峰 + 静态定值）、3D 透视牌桌与角色立绘（S3 已授权留槽后续替换）。
-  - 以上若用户需要，均为独立的新需求（涉协议/服务端/素材），不在本片范围。
+  - 其他：用户确认**本次不做**新手引导/残局教学；结算金币飞入/数字滚动连续动画（需 JS 时钟，违反牌桌/组件区零定时器纪律，改用 CSS 错峰 + 静态定值）；3D 透视牌桌与角色立绘（S3 已授权留槽后续替换）。
+  - **用户 2026-12-25 明确要求新增**（覆盖此前排除项）：① 用户协议与隐私政策（勾选 + 文档 + 客户端同意记录，D24）；② 大厅/玩法页入口级设置（音乐/音效/震动/音量，D25）。
+  - 其余若用户需要，均为独立的新需求（涉协议/服务端/素材），不在本片范围。
 
 ### 2.3 成功标准
 
@@ -116,11 +117,14 @@
 | D16 | 测试与闸加固 | 每片 TDD（先红后绿）+ 独立代码审查 + 真浏览器截图走查；S1 加固：新动画通用闸（reduced-motion 全覆盖、起始无 opacity:0、属性白名单、fill-mode、import 接线、带既有例外白名单）、贴图闸嵌套解析、新调色对比度闸、裸色/1px 扫描扩到新文件模板/脚本或显式声明射程、素材/预算/核心清单闸；探针/源码闸新增断言（见 §7） | dev-process 要求；对抗审查指出多处假绿风险 |
 | D17 | 已知边界 | 生成矢量插画的精细度低于微乐 3D 商业美术（S3 已授权）；牌面素材不重绘；不新增音效；mp-weixin game 页分包底图限制维持；完整随机的麻将对局浏览器走查不设硬门槛；真机 APK 按需；`ASSETS.md` 与代码漂移在 S1/S8 校正 | 如实登记 |
 | D18 | 渠道与主包 | 视觉验收以 H5/App 为主；mp-weixin 功能不破坏 + 主包 ≤2048 KiB 机械闸（S1 新增脚本，S8 必跑记录）；不为 game 页新增主包底图 | 控制主包体积；延续已登记限制 |
-| D19 | 检查点与交付 | C0（S2 后，登录页截图目视确认风格）→ C1（S4 后，主链路截图确认再进牌桌）→ C2（S6 后可选牌桌确认）→ S8 全链路走查；截图本地 Chrome headless；测试服部署用于用户点击走查（可行时） | 提早暴露方向偏差，避免 S1–S4 成组返工 |
+| D19 | 检查点与交付 | D0（实现计划前：Demo 骨架图 6 屏交用户确认，D26）→ C0（S2 后，登录页截图目视确认风格）→ C1（S4 后，主链路截图确认再进牌桌）→ C2（S6 后可选牌桌确认）→ S8 全链路走查；截图本地 Chrome headless；测试服部署用于用户点击走查（可行时） | 提早暴露方向偏差，避免 S1–S4 成组返工 |
 | D20 | 原生对话框与确认交互（对照微乐补漏） | 新增共享 `GameConfirmDialog.vue`（亮色国风确认弹层：标题/正文/取消/确认，遮罩裸 click + 面板 `@click.stop`，纯客户端、复用既有回调语义），替换三处系统弹窗观感：① 牌桌进行中返回确认（原 `uni.showModal`，文案逐字保留）；② 玩法页记牌器购买确认（原 `uni.showModal`，保留 `requestId`/幂等/待确认记录逻辑与测试语义）；③ **新增**大厅「退出」二次确认（"确定退出当前账号？" 取消/退出；原为点退出直接登出，防误触）。**例外**：提现密码输入继续用 `uni.showModal({editable,inputType:'password'})`（平台安全输入/横屏软键盘风险，S7 只换周边样式并登记为有意例外）。所有涉及 `uni.showModal` 的单测同步改为驱动 `GameConfirmDialog`（按钮/回调语义等价） | 微乐式全流程不应在关键节点弹出白色系统框；同时避免为密码输入自造键盘风险 |
 | D21 | 状态覆盖与启动/加载态（对照微乐补漏） | **状态矩阵**：所有页面/组件必须按 §8.1 清单覆盖 loading/empty/error/offline/locked/disabled/busy/pressed/selected/urgent/waiting/reconnect 等既有的每个状态，不允许只换默认态；**启动闪屏**：S2 登录页在 `auth.page !== 'login'`（本地有令牌、即将对齐跳大厅）时只渲染品牌启动层（新 logo + 吉祥物/加载点，纯 CSS 动画、无新定时器/网络），避免登录表单闪一帧；大厅/玩法/历史/钱包既有「加载中/失败/空」状态全部换亮色文案样式；结算延迟揭示/锁定态按原时序展示新皮肤 | 提升全流程连贯感，避免「静态页换了、状态页还是旧的」与冷启动闪表单 |
 | D22 | 组件库控件与字符图标（对照微乐补漏） | `wot-design-uni` 控件（玩法页房间列表 `wd-cell-group`/`wd-cell`/`wd-tag`/`wd-loadmore`、三个结算的 `wd-divider`）不自动吃新令牌：在 S4/S5/S6 用 `:deep()` + wot CSS 变量（或在不破坏测试锚点/行为前提下换成原生 `view`）统一成亮色纸面/国风标签；历史页筛选下拉字符 `▾` 用 CSS 画箭头图标（不新增素材），并统一下拉面板/遮罩/展开态；巡检全仓剩余字符图标（如 `×`/`✓` 等）只在既有文本锚点允许处保留 | 组件库默认白底灰字会破坏新皮肤一致性；`▾` 等字符在缩放画布上观感差 |
 | D23 | 大厅显性入口（对照微乐补漏） | 顶栏在身份/金币/救助/退出之外**新增可见的「战绩」图标入口**（复用 `icon-history.png` 与现有历史页 `navigateTo`，不新增路由/接口；原头像菜单里的「历史战绩」保留，测试锚点不变） | 微乐主界面直接可见战绩；当前本仓只能点头像→菜单，路径过深 |
+| D24 | 用户协议与隐私政策（用户 2026-12-25 要求） | **纯客户端**：新增 `src/legal/documents.ts`（文档版本号 + 用户协议/隐私政策正文，平台利益导向：账号归属与使用规范、虚拟货币/道具规则与提现边界、禁止外挂/作弊/多开/套现/扰乱秩序及处罚（警告/冻结/封禁/没收违规所得/追偿）、用户内容与授权、服务变更中断与免责/责任限制、赔偿与追偿、通知与送达、协议更新/生效/终止、可分割性、争议解决与管辖、未成年人保护；隐私政策如实覆盖手机号/昵称/登录令牌、设备标识与防作弊信息、对局记录、充提/订单、广告 SDK（Sigmob/uni-ad）、日志与安全、存储/保留/删除、用户权利与联系方式、第三方共享清单）；新增共享 `LegalDocumentDialog.vue` 全屏/大面板滚动阅读（用户协议/隐私政策两个入口）；登录与注册态新增**默认不勾选**的同意行「我已阅读并同意《用户协议》和《隐私政策》」，未勾选提交拦截并通过 NoticeStack 提示「请先阅读并同意用户协议和隐私政策」；同意后本地记录 `ftl.legal.consent`（`{version, acceptedAt, userId}`，版本变化需重新确认）；设置弹层与登录页均可查看两份文档。**上线前需法务终审**；服务端留痕（同意时间/IP/版本）列为后续可选加强，不在本片。登录相关既有测试统一改为先勾选再提交（正负对照：未勾选不发请求） | 用户要求「你来加，按平台利益最大化加」；合规与平台风险控制；纯客户端不破协议边界 |
+| D25 | 大厅/玩法页入口级设置（用户 2026-12-25 要求） | 新增共享 `SettingsDialog.vue`（亮色国风面板：音乐/音效/震动三个开关 + 音量 −/+ 档位（0.25 步进），与牌桌 MoreMenu 设置区同一语义/持久化，走既有 `audio`/`haptics` API，不新增存储键/协议）；大厅顶栏与玩法页顶栏各加一个齿轮入口按钮（新主包图标 `icon-settings.png` 56×56；文本/aria-label「设置」）；牌桌保留 MoreMenu 内设置区（S5 换新肤）；设置弹层内加「用户协议」「隐私政策」查看入口（D24）。**哑组件**：值由宿主从音频/触感层读取后喂入、变更 emit 给宿主持久化（与 MoreMenu 同纪律），便于单测与多端一致 | 用户要求「在大厅/玩法页也加入口级别的设置（音乐/音效/震动）」；复牌桌既有设置能力，不造新能力 |
+| D26 | Demo 骨架图（用户 2026-12-25 要求） | 实现前先产出**一次性 spike**（不入主流程、不写测试、标注 throwaway）：`.superpowers/weile-mockup/` 下静态 HTML/CSS 骨架图（1600×900，含登录、大厅、玩法、斗地主桌、麻将桌、结算 6 屏，用 §4 配色/圆角/层次/吉祥物占位），用本机 Chrome headless 截图成 PNG 交用户目视；用户确认骨架方向后再写实现计划；发现的方向调整回写 S1 令牌与 §4 | 用户问「是否可以先画一个 demo 骨架图先看看」；spike 是最便宜的视觉对齐方式 |
 
 ### 5.1 素材冻结清单（D4）
 
@@ -133,13 +137,13 @@
 | `hero-login.png` | 720×960 8-bit RGBA，四角 alpha=0 | ≤ 90 KiB | 登录主视觉；显示盒约 440×586，CSS 显式宽高 | S2 |
 | `mascot-happy.png` / `mascot-cheer.png` / `mascot-win.png` | 256×256 8-bit RGBA，四角 alpha=0，字节互异 | 各 ≤ 28 KiB | 吉祥物三态；显示盒 96–160px，CSS 显式宽高 | S2/S3/S5/S6 |
 | `texture-paper.png` | 128×128 8-bit RGBA 可平铺（不透明例外同旧纹理） | ≤ 16 KiB | 新纸纹 `$ftl-art-paper-texture` | S2 |
-| `icon-rules.png` / `icon-history.png` / `icon-counter.png` / `icon-gift.png` | 56×56 8-bit RGBA，四角透明，字节互异 | 各 ≤ 4 KiB | 玩法页顶栏 规则/战绩/记牌器、大厅 领取救助；进 `ui-icons.json` | S1 产出，S3/S4 消费 |
+| `icon-rules.png` / `icon-history.png` / `icon-counter.png` / `icon-gift.png` / `icon-settings.png` | 56×56 8-bit RGBA，四角透明，字节互异 | 各 ≤ 4 KiB | 玩法页顶栏 规则/战绩/记牌器、大厅 战绩/领取救助、大厅与玩法页 设置（D25）；进 `ui-icons.json` | S1 产出，S3/S4 消费 |
 | 既有 `mode-*`×8、`family-*`×2、`level-emblem-*`×5、`coin.png`、`session-free.png`、`icon-{hourglass,sparkle,info,close,lock,offline}.png`、`empty-state.png`、`wallet-{recharge,withdraw}.png`、`back_arrow.png` | 沿用现有尺寸/命名 | 总体不超出预算 | 亮色高光风重绘 | S1（产出）/ S2–S7（消费） |
 | `avatar-ring.png`、`countdown.png`、`close_btn.png`、`bid-badge.png`、`count-tile.png`、`count-tile-warn.png`、`jujsidai.png`、`landlord-badge.png`、`panel-{blue,orange}.png`、`btn{1,2}.png` | 沿用现有尺寸/命名（`panel-*` 重生成纸面 9-slice；`btn1/2` 若新皮肤零引用则退役） | 计量入 `main/ui` 896 预算 | 牌桌/结算共享素材换新肤 | S5（产出/消费）；`btn*` 退役评估 S5/S8 |
 
 牌桌分包 `pages/table/static/ui/`：`bg_table.jpg`（2668×1500 JPEG ≤190 KiB，S4 替换）、`icons/more-*`×3（56×56，S5 重绘）、`icons/settle-*`×21（56×56，S6 重绘）、`mahjong-table/Z_bg_bottom.png`（S6 视需要替换，计入 400 KiB 预算）。
 
-所有新图：PNG 必须 8-bit RGBA、四角透明（整幅不透明的纹理登记为例外）、字节互异；`ui-icons.test.ts` 的 `SIZE_BY_FILE`/`manifest.main` 计数（27 → 31）同步；`verify-asset-paths.mjs` 的 `CORE_UI_ASSETS` 加入 `hero-login.png`、`mascot-*.png`、`texture-paper.png`；`ui-art.test.ts` 增加 hero/mascot 断言（尺寸/alpha/体积）与正负对照。
+所有新图：PNG 必须 8-bit RGBA、四角透明（整幅不透明的纹理登记为例外）、字节互异；`ui-icons.test.ts` 的 `SIZE_BY_FILE`/`manifest.main` 计数（27 → 32）同步；`verify-asset-paths.mjs` 的 `CORE_UI_ASSETS` 加入 `hero-login.png`、`mascot-*.png`、`texture-paper.png`；`ui-art.test.ts` 增加 hero/mascot 断言（尺寸/alpha/体积）与正负对照。
 
 ## 6. 分片实施设计
 
@@ -149,7 +153,7 @@
 
 | 组件 | 归属片 | 说明 |
 |---|---|---|
-| `NoticeStack.vue`、`ConnectionOverlay.vue`、**新增 `GameConfirmDialog.vue`** | S2 | 登录/大厅/玩法/钱包/牌桌共用，先换浅色；确认弹层 S3/S4/S5 接入（D20） |
+| `NoticeStack.vue`、`ConnectionOverlay.vue`、**新增 `GameConfirmDialog.vue`**、**新增 `SettingsDialog.vue`**、**新增 `LegalDocumentDialog.vue`** | S2 | 登录/大厅/玩法/钱包/牌桌共用，先换浅色；确认弹层 S3/S4/S5 接入（D20）；设置弹层 S3/S4 接入（D25）；协议弹层 S2 起登录/设置接入（D24） |
 | `PlayerChip.vue`、`App.vue` 头像 tone | S3 | 大厅/玩法/牌桌共用 |
 | `GameRuleDialog.vue` | S4 | 大厅/玩法/牌桌三处 prefix 共用 |
 | `Panel.vue` + `panel-*.png` | S5 | 三个结算根容器；改纸面 9-slice + 令牌化颜色 |
@@ -164,14 +168,15 @@
 - **令牌**（`uni.scss`）：新增 `$ftl-gf-*`（§4）、`$ftl-radius-xl`、3D 按钮/卡片/光晕阴影、新 art slots（`$ftl-art-paper-texture`、`$ftl-art-hero-login`、`$ftl-art-mascot-{happy,cheer,win}`）；不改旧令牌值与旧槽位。
 - **动效**（`animations.scss`）：新增页面入场 `.ftl-page-in`、卡片/按钮按压、漂浮装饰、匹配脉冲环、结算标题/行入场等（只动 transform/box-shadow、无起始 opacity:0、入口用 backwards、错峰 `--ftl-delay`、全部进 reduced-motion 块）；新增通用动画闸（解析全部动画类/关键帧：降级覆盖、起始态、属性白名单、fill-mode、`@import` 接线；既有动画例外用显式白名单登记，如 `ftl-redeal-banner-life`、`ftl-mj-hub-flash`、`anim-played-in` 等）。
 - **生成脚本与素材**：扩展 `gen-ui-art.mjs`（新 bg/bg_table/logo）+ 新增 `scripts/gen-ui-mascot.mjs`（hero + 三吉祥物）+ 扩展 `gen-ui-icons.mjs`（重绘图标 + 4 个新图标 + 纸纹）；S1 产出全部新素材文件（不替换旧文件：新图标/hero/mascot/纹理落盘，重绘的旧文件在对应消费片覆盖落盘，或 S1 一次性产出到同名文件但先确认不影响未迁移页——**裁定：旧文件同名替换放到各自消费片**，避免 S1 让未迁移页面半换肤）。
-- **测试/文档**：`ui-tokens.test.ts` 新令牌结构与对比度配对（新增 `gf-palette` 断言）；`animations.test.ts` 通用闸；`art-slots.test.ts` 新槽位；`ui-icons.test.ts` 新图标/尺寸表/计数 31；`ui-art.test.ts` 新文件规格 + 全部硬编码阈值改表；`asset-budget.test.ts` `main/ui` 896；`table/audio` 等 `ASSETS.md` 漂移校正；新增 `scripts/verify-mp-main-size.mjs` 并测当前基线；`table-bid-bottom.test.ts` 贴图闸嵌套解析加固；`ui-tokens` 裸色/1px 扫描射程说明或扩展（含新文件模板/脚本）。
+- **测试/文档**：`ui-tokens.test.ts` 新令牌结构与对比度配对（新增 `gf-palette` 断言）；`animations.test.ts` 通用闸；`art-slots.test.ts` 新槽位；`ui-icons.test.ts` 新图标/尺寸表/计数 32；`ui-art.test.ts` 新文件规格 + 全部硬编码阈值改表；`asset-budget.test.ts` `main/ui` 896；`table/audio` 等 `ASSETS.md` 漂移校正；新增 `scripts/verify-mp-main-size.mjs` 并测当前基线；`table-bid-bottom.test.ts` 贴图闸嵌套解析加固；`ui-tokens` 裸色/1px 扫描射程说明或扩展（含新文件模板/脚本）。
 
 #### S2 登录 / 注册（样板）+ 全局壳层
 
 - `LandscapeStage`：新增 `tone` prop（day：亮色轻遮罩或去暗化、旋转提示改 `ink`、兜底底为亮天空渐变）；登录传 `tone="day"`；替换 `bg.jpg`、`logo.png` 为新素材；登录消费 `hero-login.png`、吉祥物、新纸纹；`Icon`/`back_arrow` 等被登录用到的重绘制图在 S2 覆盖。
 - 布局：左主视觉区（logo 在上、hero + 漂浮装饰，装饰 `pointer-events:none`+`aria-hidden`）+ 右 `.login__panel` 浅纸卡片（大圆角、粗描边、纸纹、高光）；`login__seg` 胶囊切换；输入框白底圆角/聚焦光晕；主按钮金色 3D（`background:` 简写、无贴图/无伪元素扫光，用真实子元素高光层）；`文字/占位/错误配色按 §4 对比度契约。
 - 保留行为与锚点：字段顺序/文案/占位符、5 字段注册、邀请码懒拉、NoticeStack 浮层、`.btn--ghost` 直接子元素、不设 `inputmode="tel"`；`.login` 整列滚动、`.login__panel` 不内滚。
-- 共享组件：`NoticeStack`、`ConnectionOverlay` 换浅纸色（覆盖其全部状态：error/warn/info/success、带 actions、可关闭、非 dead 的 toast 条 vs dead 面板）；新增 `GameConfirmDialog.vue` 亮色国风确认弹层（供 S3/S4/S5 使用）。
+- 共享组件：`NoticeStack`、`ConnectionOverlay` 换浅纸色（覆盖其全部状态：error/warn/info/success、带 actions、可关闭、非 dead 的 toast 条 vs dead 面板）；新增 `GameConfirmDialog.vue` 亮色国风确认弹层（供 S3/S4/S5 使用）；新增 `SettingsDialog.vue`（音乐/音效/震动开关 + 音量 −/+，与 MoreMenu 同语义；内含「用户协议」「隐私政策」查看入口，D25）与 `LegalDocumentDialog.vue`（全屏/大面板滚动阅读，D24）。
+- 协议与同意（D24）：新增 `src/legal/documents.ts`（版本号 + 两份平台利益导向正文）与 `src/legal/consent.ts`（本地 `ftl.legal.consent` 读写，版本变化需重新确认）；登录/注册态 `.login__panel` 内新增默认不勾选的同意行「我已阅读并同意《用户协议》和《隐私政策》」（两个可点文档入口），未勾选提交拦截并在 NoticeStack 提示「请先阅读并同意用户协议和隐私政策」，勾选并提交成功后记录同意；`.login__field` 增加该行后仍满足整列滚动/1334×750 与 844×390 可用。测试：`login-screen.test.ts` 既有提交用例统一改为先勾选（单独新增未勾选拦截正负对照、协议弹层开合、版本变更重新确认、本地存储读写）。
 - 启动/加载态（D21）：登录页在 `auth.page !== 'login'` 时只渲染品牌启动层（logo + 吉祥物 + 加载点），避免令牌恢复重定向时闪一帧登录表单；纯 CSS 动画、无新定时器/网络。
 - 动效：`.login` 加 `@import "../../../styles/animations.scss"`；根 `.ftl-page-in`、主视觉浮入、面板弹入、字段错峰、按钮扫光（子元素）；reduced-motion 全关。
 - 测试：`login-screen.test.ts` 行为全绿；`login-layout.test.ts` 更新双栏/滚动/锚点断言；新增动画 import 接线。
@@ -179,7 +184,7 @@
 
 #### S3 大厅页
 
-- 顶栏：浅色玻璃条——头像（新头像环 + 新 `App.vue` 头像 tone 令牌）+ 昵称 + 金币胶囊（金币图标 + 余额，点击仍进钱包）+ **新增可见「战绩」图标入口**（`icon-history.png`，复用现有历史页 `navigateTo`，原头像菜单项保留）+ 领取救助（条件不变，`icon-gift.png`）+ 退出（圆钮/文字保留，点击弹 `GameConfirmDialog` 二次确认后登出，D20）。
+- 顶栏：浅色玻璃条——头像（新头像环 + 新 `App.vue` 头像 tone 令牌）+ 昵称 + 金币胶囊（金币图标 + 余额，点击仍进钱包）+ **新增可见「战绩」图标入口**（`icon-history.png`，复用现有历史页 `navigateTo`，原头像菜单项保留）+ **新增「设置」齿轮入口**（`icon-settings.png`，打开 `SettingsDialog`，D25）+ 领取救助（条件不变，`icon-gift.png`）+ 退出（圆钮/文字保留，点击弹 `GameConfirmDialog` 二次确认后登出，D20）。
 - 左栏 `.lobby__modes`：纸面大面板；标题 + 最近玩过金胶囊；分类页签立体胶囊（图标+名称+计数）；玩法卡 2 列：主题色渐变底 + 大图标徽章 + 短名 + 一句话说明 + 「最近玩过」角标；选中态金边/抬升/勾标（不与右上 info 重叠）；`.lobby__mode-info` 仍为 `.lobby__mode-wrap` 内按钮的兄弟；info 圆钮 `icon-info.png` 重绘。
 - 右栏 `.lobby__levels`：场次切换双胶囊分段（免费场/金币场带图标）；档位卡 2 列五档渐变大卡 + 徽标水印（金币场为金币）+ 大号场次名 + 「底分 N」徽章 + 门槛/入场费 + 选中高亮/锁定态；`.lobby__level-list` 纵向滚动兜底（6 档/奇数档位可完整浏览）；三态空/错/加载文案保留。
 - 弹层：玩家菜单、救助确认换浅色面板；大厅改用 `$ftl-art-paper-texture`（`panel-texture.test.ts` 大厅选择器同步）；`lobby.vue` 加 `@import animations.scss`；`<LandscapeStage tone="day">`。
@@ -190,7 +195,7 @@
 #### S4 玩法页 + 匹配 + 好友房 + 共享规则弹层
 
 - 替换 `bg_table.jpg` 为亮色（玩法页与牌桌共用；中间态旧牌桌配亮底图，接受混合观感，C1 不截旧牌桌）。
-- 顶栏 `.game__bar`：返回按钮（`back_arrow.png` + 「返回大厅」文本）、玩法名 `.game__title`（配主题徽章）、右侧图标胶囊按钮「规则 / 战绩 / 记牌器」（新 `icon-rules/history/counter.png`，文本、禁用、门控不变；主包资源，不得引用分包图标）。
+- 顶栏 `.game__bar`：返回按钮（`back_arrow.png` + 「返回大厅」文本）、玩法名 `.game__title`（配主题徽章）、右侧图标胶囊按钮「规则 / 战绩 / 记牌器 / 设置」（新 `icon-rules/history/counter/settings.png` 与 `SettingsDialog`，D25；文本、禁用、门控不变；主包资源，不得引用分包图标）。
 - 中央 `.game__stage`：玩法主题主视觉横幅（模式图标 + 名称 + 主题渐变）→ `.game__scene` 场次大卡（场次名 + 底分徽章）→ 人数/换三张胶囊页签（仍在 `.game__match` 外）→ `.game__match` 内大号 3D 「开始游戏」→ 匹配中脉冲环/光晕 + 动态点 + 秒表（沿用文案/类）+ 「取消匹配」→ `.game__friends-open` 次级插画卡按钮（门控不变）；高度预算与 `.game__stage` 滚动兜底（D11）。
 - 左下 PlayerChip 亮色胶囊；等待提示卡亮色（`.game__waitprompt-layer` 仍是 `.game` 直接子元素）。
 - 好友房弹层：亮色双栏（左创建房间：规则表单分组卡片/胶囊单选/大号玉青主按钮；右加入房间 + 房间列表卡）；字段、折叠、重置、创建/加入逻辑不变。房间列表的 `wd-cell-group`/`wd-cell`/`wd-tag`/`wd-loadmore` 通过 `:deep()` + wot CSS 变量（或等价原生 view）统一成亮色纸面/国风标签（D22），保留 `.game__item`/`.game__code`/`.game__empty` 等锚点与文案。
@@ -248,7 +253,7 @@
 
 1. **令牌/样式**：新 `$ftl-gf-*` / 新槽位在 `uni.scss` 定义；`gf-palette` 从 `uni.scss` 读真值断言 §4 配对 ≥4.5（大字/图标 ≥3）；迁移后的 `.vue`/`.scss` 无裸 hex；无 `1px`（用 `$ftl-hairline`）；无 `rpx`；`line-height` 无单位、禁 `em/rem/vw/vh/pt`。扫描射程若只覆盖 style 块须在注释与 spec 写明，新增模板/脚本内联不得含有色字面量（S8 用扩展 grep 核对）。
 2. **动效**：新增动画类全部在 `prefers-reduced-motion` 降级块；起始帧无 `opacity: 0`；只动 `transform`/`box-shadow`；入口动画 `backwards`（不得 `both/forwards` 压住状态 transform）；`--ftl-delay` 错峰；牌桌区无 `setTimeout/setInterval`；任何使用动画类的 `.vue` 必须 `@import` `animations.scss`（正负对照）。
-3. **素材**：D4 清单逐文件魔数/尺寸/位深/四角透明/体积；字节互异；`ui-icons.json` 与 `ui-icons.test.ts`（`manifest.main` 31、`SIZE_BY_FILE`、`expectedSize`）一致；`art-slots.test.ts` 登记新槽位；`asset-budget.test.ts` 新预算（`main/ui` 896、`table/ui` 400、其余不变）；`verify-asset-paths.mjs` 核心清单含 hero/mascot/texture-paper；`ASSETS.md` 同步；`verify-mp-main-size.mjs` 主包 ≤2048 KiB。
+3. **素材**：D4 清单逐文件魔数/尺寸/位深/四角透明/体积；字节互异；`ui-icons.json` 与 `ui-icons.test.ts`（`manifest.main` 32、`SIZE_BY_FILE`、`expectedSize`）一致；`art-slots.test.ts` 登记新槽位；`asset-budget.test.ts` 新预算（`main/ui` 896、`table/ui` 400、其余不变）；`verify-asset-paths.mjs` 核心清单含 hero/mascot/texture-paper；`ASSETS.md` 同步；`verify-mp-main-size.mjs` 主包 ≤2048 KiB。
 4. **行为不回退**：现有组件/页面行为测试（登录校验/邀请码、大厅选择/偏好/金币场/门槛、玩法页匹配/好友房/规则/人数/换三张、牌桌出牌/结算零计算/金币三态/揭示时序、历史/钱包/充提状态）全部保持绿；仅当布局/样式确实变化时同步更新对应源码断言并在提交说明写明。
 5. **锚点/边界**：D8 所列 class / 文案 / `aria-label` / DOM 顺序与父级关系 / 事件语义 / z 序不变；不引入 `.self`；不新增依赖；客户端 import 边界不变；不新增假数据。
 6. **观感**：真浏览器截图走查（C0、C1、可选 C2、S8）由用户/开发方目视确认；不以单测替代观感判断，不造假观感判据。
@@ -326,7 +331,8 @@
 
 - 令牌/全局：`apps/client/src/uni.scss`、`apps/client/src/styles/animations.scss`、`apps/client/src/App.vue`、`apps/client/src/components/LandscapeStage.vue`
 - 页面：`apps/client/src/pages/login/login.vue`、`pages/lobby/lobby.vue`、`pages/game/game.vue`、`pages/table/table.vue`、`pages/history/history.vue`、`pages/wallet/{wallet,recharge,withdraw}.vue`
-- 共享组件：`components/Panel.vue`、`GameRuleDialog.vue`、**新增 `GameConfirmDialog.vue`**、`MoreMenu.vue`、`NoticeStack.vue`、`ConnectionOverlay.vue`、`PlayerChip.vue`、`Seat.vue`、`Hand.vue`、`Card.vue`、`BottomCards.vue`、`PlayArea.vue`、`BidPanel.vue`、`TableHud.vue`、`TurnTimer.vue`、`CardCounter.vue`、`Settlement.vue`、`PdkSettlement.vue`、`MahjongSettlement.vue`
+- 共享组件：`components/Panel.vue`、`GameRuleDialog.vue`、**新增 `GameConfirmDialog.vue`、`SettingsDialog.vue`、`LegalDocumentDialog.vue`**、`MoreMenu.vue`、`NoticeStack.vue`、`ConnectionOverlay.vue`、`PlayerChip.vue`、`Seat.vue`、`Hand.vue`、`Card.vue`、`BottomCards.vue`、`PlayArea.vue`、`BidPanel.vue`、`TableHud.vue`、`TurnTimer.vue`、`CardCounter.vue`、`Settlement.vue`、`PdkSettlement.vue`、`MahjongSettlement.vue`
+- 协议内容与本地同意记录：新增 `src/legal/documents.ts`、`src/legal/consent.ts`（纯客户端，D24）
 - 牌桌：`components/table/ddz/DdzBoard.vue`、`components/table/pdk/PdkBoard.vue`、`components/table/mahjong/*.vue`（10 个）
 - 资源与生成：`apps/client/src/static/ui/*`、`apps/client/src/pages/table/static/ui/*`、`apps/client/src/game/ui-icons.json`、`apps/client/src/game/ui-icons.ts`、`scripts/gen-ui-art.mjs`、`scripts/gen-ui-icons.mjs`（新增 `scripts/gen-ui-mascot.mjs`）、`scripts/verify-asset-paths.mjs`、新增 `scripts/verify-mp-main-size.mjs`、`apps/client/src/static/ASSETS.md`
 - 测试：`apps/client/test/` 下 UI 相关测试（`ui-tokens`、`ui-art`、`ui-icons`、`asset-budget`、`art-slots`、`animations`、`backdrop`、`panel`、`panel-texture`、`mode-theme`、`login-*`、`lobby-*`、`game-*`、`table-*`、`seat-layout`、`player-chip`、`settlement-*`、`mahjong-*`、`history-*`、`wallet-*`、`rule-display`、`table-bid-bottom` 等，按片更新/新增）
@@ -367,7 +373,7 @@
 | 高 1 | 登录/大厅/历史/钱包未 `@import animations.scss`，新动效假绿 | D7/§7.2/S1：新增 import 接线闸（正负对照）；S2/S3/S7 明确补 import |
 | 高 2 | reduced-motion/起始态/属性/fill-mode 闸只覆盖旧清单 | D7/§7.2/S1：通用解析器 + 既例外白名单；入口只用 backwards；§7.1 明示 |
 | 高 3 | 按钮伪元素扫光踩 uni-button 坑；贴图闸对嵌套规则失明 | D7：改用真实子元素/固定层；`.btn--primary` 只许 `background:` 简写；扩展 `table-bid-bottom` 解析器 + 正负对照 |
-| 高 4 | 新图标清单/归属包未冻结，主包图标计数与校验会连锁红 | §5.1/D4：冻结 4 个新主包图标（rules/history/counter/gift 56×56）、现有图标清单、主包/分包归属、`manifest.main` 27→31、`SIZE_BY_FILE`/`expectedSize`/verify/ASSETS 同步；主包页不得引用分包图标 |
+| 高 4 | 新图标清单/归属包未冻结，主包图标计数与校验会连锁红 | §5.1/D4：冻结 5 个新主包图标（rules/history/counter/gift/settings 56×56）、现有图标清单、主包/分包归属、`manifest.main` 27→32、`SIZE_BY_FILE`/`expectedSize`/verify/ASSETS 同步；主包页不得引用分包图标 |
 | 高 5 | 大厅 6 档/玩法页新横幅在 1334×750 会纵向溢出且无滚动 | D10/D11/§8：`.lobby__level-list` 纵向滚动、玩法页高度预算 + `.game__stage` 滚动兜底；每片截图核对 1334×750 与 844×390；奇数档位 2 列左对齐 |
 | 高 6 | 共享组件归属不清、C1 暴露深色 NoticeStack；z 序描述与事实相反；漏列测试 | §6.0 归属表（NoticeStack/ConnectionOverlay 归 S2、GameRuleDialog S4、Panel S5）；D8 按既有分页 z 序（10/16/15/20）；补 `mode-theme`/`panel-texture`/`rule-display`/`table-hud` 等测试到对应片 |
 | 高 7 | 牌桌换肤与零底板/固定几何/9-slice 源码闸冲突 | §7.3 牌桌不可变契约表 + 各片验收清单；`table-center`/`table-settlement-ui`/`mahjong-board` z 序等明确保留 |
@@ -391,3 +397,11 @@
 | 6 | 历史页筛选 `▾` 字符箭头、筛选遮罩/下拉、钱包三 tab/回跳查询面板/充值档位/提现统计等细节控件未逐项列出；历史/钱包只写「统一换肤」 | 细化遗漏 | S7 增加逐页状态与控件清单；D22 规定 `▾` 换 CSS 箭头并巡检残留字符图标 |
 | 7 | 2 人斗地主结算「查看牌桌 / 返回结算」、重发提示条、更多菜单设置、麻将等待/托管/提示弹层/桌内规则弹层等既有状态未点名 | 细化遗漏 | S5/S6 增加状态覆盖清单 |
 | 8 | 微乐有但本仓无服务端/数据支撑的体验（短信/一键登录、找回密码、用户协议勾选、上传头像、快捷语/表情/语音聊天、商城/活动/签到/任务/好友/排位/排行榜/省份地图/在线人数、新手引导、分享、金币飞入数字滚动动画、3D 牌桌立绘、大厅 BGM 开关等）在 spec 中未明确排除 | 范围边界 | §2.2 增加明确「不做清单」；若要做属独立新需求（协议/服务端/素材） |
+
+### 12.4 用户裁决补录（2026-12-25）
+
+- 用户协议与隐私政策：**加**，由开发方起草，按平台利益最大化（D24；纯客户端勾选/文档/本地同意记录，上线前法务终审）。
+- 短信验证码、一键登录、忘记密码：**不做**。
+- 大厅/玩法页入口级设置（音乐/音效/震动）：**加**（D25，共享 `SettingsDialog` + 顶栏齿轮入口，复用既有音频/触感持久化）。
+- 新手引导、快捷语/表情、战绩分享、角色立绘等：**本次坚持不做**（已在 §2.2 固化）。
+- Demo 骨架图：**先画**（D26，`.superpowers/weile-mockup/` 一次性 spike，6 屏：登录/大厅/玩法/斗地主桌/麻将桌/结算；不写测试、不入主流程；确认方向后再写实现计划）。
