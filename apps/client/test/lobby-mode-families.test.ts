@@ -479,10 +479,10 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     expect(wrapper.findAll('.lobby__mode-recent')).toHaveLength(0);
   });
 
-  it('源码样式锚点：520 左列 / 网格 / 隐藏前缀 / wrap 定位与等高', () => {
+  it('源码样式锚点：1.42fr 左列 / 网格 / 隐藏前缀 / wrap 定位与等高', () => {
     const lobby = collectSourceFiles().find((f) => f.path === 'src/pages/lobby/lobby.vue')!;
     const style = stripComments(lobby.content);
-    expect(style).toMatch(/\.lobby__body\s*\{[^}]*grid-template-columns:\s*520px\s+1fr/);
+    expect(style).toMatch(/\.lobby__body\s*\{[^}]*grid-template-columns:\s*1\.42fr\s+1fr/);
     expect(style).toMatch(/\.lobby__mode-list\s*\{[^}]*display:\s*grid/);
     expect(style).toMatch(/\.lobby__mode-list\s*\{[^}]*minmax\(180px,\s*1fr\)/);
     expect(style).toMatch(/\.lobby__mode-name-prefix\s*\{[^}]*display:\s*none/);

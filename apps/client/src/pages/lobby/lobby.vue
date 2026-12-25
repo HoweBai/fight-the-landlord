@@ -2500,4 +2500,34 @@ onUnmounted(() => stopBgm());
 }
 .lobby__menu-title, .lobby__relief-title { color: $ftl-gf-ink; }
 .lobby__relief-copy, .lobby__relief-note { color: $ftl-gf-ink-soft; }
+
+/* —— 2026-12-26 对齐方案 A mockup 的布局（比例 / 顶栏 / 卡片 / 档位网格）—— */
+.lobby__body { grid-template-columns: 1.42fr 1fr; gap: 20px; }
+.lobby__bar { justify-content: flex-start; gap: 14px; padding: 10px 18px; }
+.lobby__history { margin-left: auto; }
+.lobby__modes, .lobby__levels { padding: 22px 24px; gap: 12px; }
+.lobby__modes-head, .lobby__levels-head { display: flex; align-items: baseline; justify-content: space-between; }
+.lobby__modes-title, .lobby__levels-title { font-size: $ftl-font-lg; }
+.lobby__family-tabs { justify-content: flex-start; width: auto; }
+.lobby__family-tab { flex: 0 0 auto; min-height: 60px; padding: 0 20px; border-radius: $ftl-radius-md; }
+.lobby__family-icon { width: 30px; height: 30px; }
+.lobby__mode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.lobby__mode-wrap { min-height: 112px; }
+.lobby__mode { padding: 14px 16px; gap: 14px; align-items: center; }
+.lobby__mode-icon { width: 62px; height: 62px; border-radius: $ftl-radius-md; }
+.lobby__mode-text { display: flex; flex-direction: column; gap: 4px; }
+.lobby__mode-name { font-size: $ftl-font-md; }
+.lobby__mode-tagline { font-size: $ftl-font-xs; line-height: 1.25; }
+.lobby__recent-chip { padding: 6px 16px; border-radius: $ftl-radius-pill; }
+.lobby__level-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1;
+  align-content: start;
+  overflow-y: auto;
+}
+.lobby__level { min-width: 0; min-height: 152px; padding: 14px 16px; gap: 6px; flex: initial; }
+.lobby__level-emblem { width: 96px; height: 96px; opacity: 0.22; }
+.lobby__level-name { margin: 0; }
 </style>

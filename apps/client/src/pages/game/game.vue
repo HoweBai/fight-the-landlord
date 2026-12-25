@@ -2057,12 +2057,25 @@ onUnmounted(() => stopBgm());
 
       <!-- 中央：场次名 + 底分 + 开始游戏 + 好友房 -->
       <view class="game__stage">
+        <view class="game__hero">
+          <view class="game__hero-icon">{{ mode.iconChar }}</view>
+          <view class="game__hero-body">
+            <text class="game__hero-name">{{ mode.name }}</text>
+            <text class="game__hero-sub">{{ mode.tagline }}</text>
+          </view>
+          <view class="game__hero-tags">
+            <text class="game__hero-tag">{{ store.effectivePlayerCount }} 人</text>
+          </view>
+        </view>
         <view class="game__scene">
-          <!-- 场次名**从档位表按选中的底分查**（片规格 §4；查不到就不渲染 —— 不编名字） -->
-          <text v-if="levelName" class="game__scene-name">{{ levelName }}</text>
-          <text v-if="selectedBaseScore !== null" class="game__scene-base"
-            >底分 {{ selectedBaseScore }}</text
-          >
+          <view class="game__scene-info">
+            <!-- 场次名**从档位表按选中的底分查**（片规格 §4；查不到就不渲染 —— 不编名字） -->
+            <text v-if="levelName" class="game__scene-name">{{ levelName }}</text>
+            <text v-if="selectedBaseScore !== null" class="game__scene-base"
+              >底分 {{ selectedBaseScore }}</text
+            >
+          </view>
+          <view class="game__scene-emblem">{{ mode.iconChar }}</view>
         </view>
 
         <!-- 人数选择（仅当客户端能力 ∩ 服务端开放 > 1 且非匹配中）：标签 + 320px 分段控件 + 动态说明；
@@ -3807,4 +3820,98 @@ onUnmounted(() => stopBgm());
 .game__list :deep(.wd-tag) { border-color: $ftl-gf-outline; color: $ftl-gf-ink-soft; background: $ftl-gf-paper-deep; }
 .game__empty :deep(.wd-divider) { color: $ftl-gf-ink-soft; }
 .game__waitprompt-layer { z-index: 12; }
+
+/* —— 2026-12-26 对齐方案 A mockup 的布局（顶栏排序 / 玩法横幅 / 场次卡 / 主按钮）—— */
+.game__bar { justify-content: flex-start; gap: 12px; }
+.game__bar > .btn:first-child { order: 0; }
+.game__title {
+  order: 1;
+  margin-right: auto;
+  padding: 9px 22px;
+  border: $ftl-hairline solid $ftl-gf-gold-light;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
+  color: $ftl-gf-ivory;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-md;
+  font-weight: 700;
+}
+.game__bar > .btn, .game__bar > .game__settings-open { order: 2; }
+.game__hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: 780px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 18px 26px;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: linear-gradient(120deg, $ftl-gf-paper, $ftl-gf-paper-deep);
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__hero-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  flex: 0 0 auto;
+  border: $ftl-hairline solid $ftl-gf-gold-light;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep);
+  color: $ftl-gf-ivory;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
+}
+.game__hero-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.game__hero-name {
+  color: $ftl-gf-ink;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+.game__hero-sub { color: $ftl-gf-ink-soft; font-size: $ftl-font-sm; }
+.game__hero-tags { margin-left: auto; display: flex; gap: 8px; }
+.game__hero-tag {
+  padding: 5px 14px;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+}
+.game__scene {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 780px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 20px 28px;
+}
+.game__scene-info { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.game__scene-name { color: $ftl-gf-ink; text-shadow: none; font-size: $ftl-font-xl; letter-spacing: 2px; }
+.game__scene-base { color: $ftl-gf-jade-light; font-size: $ftl-font-md; }
+.game__scene-emblem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 78px;
+  height: 78px;
+  border: $ftl-hairline solid $ftl-gf-gold-light;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-jade, $ftl-gf-jade-deep);
+  color: $ftl-gf-gold-light;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
+}
+.game__players { max-width: 780px; }
+.game__match { width: 780px; max-width: 100%; }
+.game__match .btn--primary { min-height: 82px; font-size: $ftl-font-lg; }
+.game__friends-open { width: 780px; max-width: 100%; min-height: 64px; }
 </style>
