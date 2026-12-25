@@ -1300,6 +1300,8 @@ socket.emit(type, { version: number, payload: unknown });
 | `ad.reliefAdpid`（**广告片第 41 键**） | string · trim 后 `''`（合法=未配置）或 `^[0-9A-Za-z]{1,32}$`（base62） | `''`（**空串 = 未配置**，暗上线；迁移种子里以 JSON 字面量 `'""'` 表示——string 种子首例） | 客户端（救助入口的广告位 adpid；**客户端可见**——下发裸名 `reliefAdpid`，第 15 键；**服务端不消费本键**） |
 | `client.appEnabled`（**客户端接入第 43 键**） | 严格 boolean | **`true`**（**暗上线 = 全开**：种子即现状，闸行为零变化） | api-gateway（App 端准入闸：关 ⇒ app 端 HTTP 403/10008 + socket 握手拒；**客户端不可见**——不进 `CLIENT_CONFIG_KEYS`） |
 | `client.h5Enabled`（**客户端接入第 44 键**） | 严格 boolean | **`true`**（暗上线 = 全开） | api-gateway（H5 端准入闸；语义同第 43 键、两键独立；**客户端不可见**） |
+| `site.maintenanceEnabled`（**紧急止血第 175 键**） | 严格 boolean | **`false`**（维护关） | api-gateway（全站维护闸：HTTP 503/10009 + WS 握手拒 + 既有连接入局消息拦；管理/健康/配置豁免；**客户端不可见**） |
+| `auth.registerEnabled`（**紧急止血第 176 键**） | 严格 boolean | **`true`**（允许注册） | user-service（注册闸：关 ⇒ 注册 403/11008，在手机锁/查重/绑码/发币之前拒绝；登录不受影响；**客户端不可见**） |
 | `game.doudizhu.freeBotFillEnabled`（**机器人补位开关第 45 键**） | 严格 boolean | **`true`**（**保持现状**：匹配缺人仍补机器人） | room-service（免费场 `random` 缺人补机器人开关；**关** ⇒ 绝不补机器人，缺人改走 `match.wait_prompt` 提示 + 总上限；好友房不受本键影响；**客户端不可见**） |
 | `game.doudizhu.goldBotFillEnabled`（**机器人补位开关第 46 键**） | 严格 boolean | **`true`**（保持现状） | room-service（金币场 `gold` 缺人补机器人开关；语义同第 45 键、两键独立；**客户端不可见**） |
 | `room.matchNoBotMaxWaitMs`（**机器人补位开关第 47 键**） | 整数毫秒 · `30000 ≤ n ≤ 1800000`（30s～30min） | `300000`（=5min） | room-service（**仅上面两个补位开关关闭时有效**：真人间匹配的**总等待上限**，自原始入队时刻起算、玩家延长**不重置**；到点 ⇒ 12007；期间每 30s 可经 `match.wait_prompt` 由玩家延长；**客户端不可见**） |

@@ -79,7 +79,7 @@ groups:
           severity: warning
         annotations:
           summary: WS 连接数 > 4000
-          runbook: 先看是否推广/活动带来的正常增长；再看 `ratelimit:ws-conn:*` 是否有单 IP 刷连接
+          runbook: 先看是否推广/活动带来的正常增长；再看 `ratelimit:ws-conn:*` 是否有单 IP 刷连接；按 docs/ops/emergency-playbook.md §1（不做自动暂停登录）
       - alert: WsConnectionsCritical
         expr: sum(ws_connections) > 8000
         for: 5m
@@ -87,7 +87,7 @@ groups:
           severity: critical
         annotations:
           summary: WS 连接数 > 8000（达 M0.3 既定线）
-          runbook: 先看 `docker stats` 与 room-service 日志；必要时限流/扩容决策由人拍板
+          runbook: 先看 `docker stats` 与 room-service 日志；必要时限流/扩容决策由人拍板（docs/ops/emergency-playbook.md §1；不做自动暂停登录）
 
       # ── 容器重启潮 ──────────────────────────────────────────────────────
       # 语义 = **同 ID 重启（crash-loop）**。⚠️ 容器**重建**（每次发布 recreate）是否计入，

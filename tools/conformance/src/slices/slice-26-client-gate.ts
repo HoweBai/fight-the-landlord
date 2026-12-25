@@ -652,6 +652,73 @@ export async function runSlice26(): Promise<Checks> {
     );
 
     // ══════════════════════════════════════════════════════════════════════
+    // G 紧急止血（2026-12-26）：全站维护闸 + 注册闸（真栈）
+    // ══════════════════════════════════════════════════════════════════════
+    step('G：紧急止血 —— 全站维护 503/10009 + 豁免 + 还原；注册闸 403/11008 + 还原');
+    const putMaintOn = await adminPutConfig('site.maintenanceEnabled', true, admin);
+    checks.eq(putMaintOn.body?.code, ErrCode.OK, 'G PUT site.maintenanceEnabled=true ⇒ code 0');
+    let maintLast: ProbeResult = { status: 0, code: undefined, message: undefined };
+    let maintHit = false;
+    for (let round = 1; round <= GATE_WAIT_ROUNDS; round += 1) {
+      await sleep(500);
+      maintLast = await fetchJson('/api/auth/login', { method: 'POST', body: {} });
+      if (maintLast.status === 503 && maintLast.code === ErrCode.SERVICE_MAINTENANCE) {
+        maintHit = true;
+        break;
+      }
+    }
+    checks.that(
+      maintHit,
+      `G 全站维护生效：登录接口 503 + 10009（${GATE_WAIT_ROUNDS} 轮内；末次 ${maintLast.status}/${JSON.stringify(maintLast.code)}）`,
+    );
+    const healthDuringMaint = await fetchJson('/api/health');
+    checks.eq(healthDuringMaint.status, 200, 'G 维护期 /api/health 豁免仍 200');
+    const putMaintOff = await adminPutConfig('site.maintenanceEnabled', false, admin);
+    checks.eq(putMaintOff.body?.code, ErrCode.OK, 'G PUT site.maintenanceEnabled=false（还原）⇒ code 0');
+    let maintBack = false;
+    for (let round = 1; round <= GATE_WAIT_ROUNDS; round += 1) {
+      await sleep(500);
+      const probe = await fetchJson('/api/auth/login', { method: 'POST', body: {} });
+      if (probe.status !== 503 && probe.code !== ErrCode.SERVICE_MAINTENANCE) {
+        maintBack = true;
+        break;
+      }
+    }
+    checks.that(maintBack, 'G 关闭维护后登录接口恢复非 503/10009');
+    checks.eq(
+      await adminGetConfigValue(admin, 'site.maintenanceEnabled'),
+      false,
+      'G 收尾读数：site.maintenanceEnabled = false',
+    );
+    const putRegOff = await adminPutConfig('auth.registerEnabled', false, admin);
+    checks.eq(putRegOff.body?.code, ErrCode.OK, 'G PUT auth.registerEnabled=false ⇒ code 0');
+    let regLast: ProbeResult = { status: 0, code: undefined, message: undefined };
+    let regHit = false;
+    for (let round = 1; round <= GATE_WAIT_ROUNDS; round += 1) {
+      await sleep(500);
+      const suffix = String(Date.now()).slice(-7) + round;
+      regLast = await fetchJson('/api/auth/register', {
+        method: 'POST',
+        body: { phone: `139${suffix}`.slice(0, 11), password: 'passw0rd', nickname: `cf-${suffix}` },
+      });
+      if (regLast.status === 403 && regLast.code === ErrCode.REGISTER_DISABLED) {
+        regHit = true;
+        break;
+      }
+    }
+    checks.that(
+      regHit,
+      `G 注册闸生效：注册 403 + 11008（末次 ${regLast.status}/${JSON.stringify(regLast.code)}）`,
+    );
+    const putRegOn = await adminPutConfig('auth.registerEnabled', true, admin);
+    checks.eq(putRegOn.body?.code, ErrCode.OK, 'G PUT auth.registerEnabled=true（还原）⇒ code 0');
+    checks.eq(
+      await adminGetConfigValue(admin, 'auth.registerEnabled'),
+      true,
+      'G 收尾读数：auth.registerEnabled = true',
+    );
+
+    // ══════════════════════════════════════════════════════════════════════
     // 收尾：两键还原 true（知基线）+ GET 确认 + 复验探针 + 连接全断
     // ══════════════════════════════════════════════════════════════════════
     step('收尾：两键还原 true + GET 确认 + 复验探针（无头/带头均非 10008）+ 连接全断 + owner 落档');
@@ -694,6 +761,13 @@ export async function runSlice26(): Promise<Checks> {
       for (const key of [H5_KEY, APP_KEY]) {
         const res = await adminPutConfig(key, ENTRY_GATE_SEED, admin);
         info(`finally 兜底：${key} 已尽力写回 ${JSON.stringify(ENTRY_GATE_SEED)}（code=${JSON.stringify(res.body?.code)}）`);
+      }
+      for (const [key, baseline] of [
+        ['site.maintenanceEnabled', false],
+        ['auth.registerEnabled', true],
+      ] as const) {
+        const res = await adminPutConfig(key, baseline, admin);
+        info(`finally 兜底：${key} 已尽力写回 ${JSON.stringify(baseline)}（code=${JSON.stringify(res.body?.code)}）`);
       }
     } catch (err) {
       info(

@@ -1047,3 +1047,13 @@
 - **真浏览器截图**：以本地静态服务 + Chrome headless 截取构建后 H5 登录页（`.superpowers/ui-polish/screens/weile-login.png`），确认新中式登录样板：双栏布局、玉牌印徽、协议勾选行、青玉主按钮显示正常（修复了主按钮 `background-image: none` 覆盖渐变的问题）。完整登录→大厅→牌桌全链路走查仍需后端/mock 栈与更多时间，未完成。
 
 - **主题切换（2026-12-26）**：用户选定方案 A「墨玉鎏金」；`$ftl-gf-*` 改为深青玉底 + 鎏金线 + 象牙白文字，新增 `ivory`/`ink-on-gold` 令牌，重生成深色 `bg.jpg`/`bg_table.jpg`/`texture-paper.png`，`gf-palette` 对比度配对同步；登录页真浏览器截图已验证（`theme-a-login.png`）。
+
+## 紧急止血开关片（2026-12-26）
+
+- 规格：`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`（v1.1，独立设计对抗审查 3 阻断/8 高已处置）；计划：`docs/superpowers/plans/2026-12-26-emergency-kill-switch.md`（v1.1，计划对抗审查已并入）；手册：`docs/ops/emergency-playbook.md`。
+- 落地：配置键 `site.maintenanceEnabled`（种子 false）/ `auth.registerEnabled`（种子 true），`CONFIG_KEYS` 174→176，种子迁移 `1799700000000-EmergencyKillSwitchSeed`；错误码 `SERVICE_MAINTENANCE=10009`（503）/ `REGISTER_DISABLED=11008`（403）；api-gateway 新增 `MaintenanceMiddleware`（链上最先，豁免 admin/health/config，复用 `public-paths.ts`）+ WS 握手拒绝 + 既有连接入局四类消息拦截（在 `pendingOutbound` 入队前进拦截，ack 回 10009 / 无 ack 尽力 `system.error`）+ `maintenance_blocked_total{transport}` 与 5s 限频 warn；user-service 注册入口（手机锁/查重/赠币/落库前）拒绝；网关与 user-service `ConfigCache` 版本单调守卫（`res.version < appliedVersion` 丢弃）；客户端 `FIXED_COPY` 两码固定中文、连接死态/踢线同源、登录/注册 toast 固定文案；代理门户 `ERROR_TEXT` 补 10009；admin 风控安全→紧急止血页签（两键 `CONFIG_CONTROLS` bool + `CONFIG_NOTES` 两条）；conformance slice-39 键数改 `CONFIG_KEYS.length`、slice-26 增 G 组（维护 503/10009 + 豁免 + 还原；注册 403/11008 + 还原）。
+- 已知边界/后续：
+  1. 其他服务（payment/room/robot/currency 等）同构 `ConfigCache` 仍存在旧版本响应覆盖竞态（本片只修网关与 user-service 两个新闸消费方），后续可同族修复；
+  2. 全站维护不覆盖 Caddy 直连/直出面（`/pay/notify/*`、`/pay/cashier/*`、`/ad/notify/*`、静态页、`/grafana/*`）；既有 WS 不踢，在途对局中掉线玩家维护期无法重连；配置中心不可达时冷启按默认 fail-open（维护开启期避免滚动发布/HPA，核对新 Pod 日志 `config snapshot applied (version=…)`）；
+  3. 旧版客户端未知 10009 显示中性兜底文案、WS 被拒走通用「连接被终止」文案（不自动重连），属预期；
+  4. conformance slice-26 G 组与 slice-39 修改已通过 `tsc` 静态检查，但本机无 Docker 真栈，**未在真栈运行**（上线/权威轮前需跑）；baselines 为下限未改。

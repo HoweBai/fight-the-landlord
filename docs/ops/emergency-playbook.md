@@ -1,0 +1,88 @@
+# 紧急止血运维手册（Emergency Playbook）
+
+> 适用：线上出现资损、异常注册、某玩法/场次故障、支付/退款异常、连接过载等需要快速止损的场景。
+> 配套设计：`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`。
+> 所有止血开关都在 **管理页**（`https://<域名>/admin`）配置中心保存后热生效（正常秒级，最晚 ≤60s），
+> 变更自动写入「审计 → 配置变更」；**没有服务端配置回滚，草稿可点「还原」，已保存的值需手动改回**。
+
+## 0. 总原则
+
+1. 先判断是否涉及**资金/数据/全站**，再选**最小**开关，不要一上来关全站。
+2. 操作前核对影响面；每次操作记录：时间、操作人、变更键、旧值→新值。
+3. 只拦新建/入场，**不踢在途**是绝大多数开关的共同语义（在途对局/订单继续走完）。
+4. 恢复时按相反顺序逐个回开，并验证 `GET /api/admin/config` 读回值 / 健康检查 / 真实玩家路径。
+
+## 1. 事故 → 开关速查表
+
+| 事故类型 | 管理页路径 | 操作 | 预期效果 | 不受影响 |
+|---|---|---|---|---|
+| **全站紧急停新**（严重资损/被攻击/重大故障） | 风控安全 → 紧急止血 | `site.maintenanceEnabled = true` | 非豁免 HTTP 请求 `503 + 10009`；新 WS 握手被拒 `10009`；既有 WS 上 `room.match/room.match.extend/room.unmatch/room.join` 被拒；`game.*` 与 `room.leave` 继续 | 管理面 `/api/admin/*`、`/api/health*`、`/api/config*` 豁免；已在线对局/在途动作继续；**断线玩家维护期无法重连回局** |
+| **批量注册 / 薅赠币** | 风控安全 → 紧急止血 | `auth.registerEnabled = false` | 新注册 `403 + 11008`（在手机号锁/查重/邀请码/赠币/落库之前拒绝） | 登录、refresh、reauth、logout、已在线会话照常 |
+| **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 开关 | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将六变体各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
+| **某场次（免费/金币/好友房）异常** | 玩法 → 对应玩法 → 场次开关 | 关 `freeRoomEnabled` / `goldRoomEnabled` / `friendRoomEnabled` 等 | 对应场次拒绝新匹配/新房（`12010`/`12006`） | 其他场次与在途对局 |
+| **金币场/台费/抽水异常** | 玩法 → 对应玩法 → 场次/经济开关 | 关 `goldRoomEnabled`；必要时 `rakePercent` 调回 0 / `entryMultiplier` 调高 | 停止新增金币场对局 | 免费场、在途金币局 |
+| **充值异常/渠道故障** | 支付与提现 → 充值 | `pay.rechargeEnabled = false` | 新建充值单被拒 `15008` | 在途订单继续由回调/扫描收敛 |
+| **提现异常/打款人力不足** | 支付与提现 → 提现 | `pay.withdrawEnabled = false`；或调低 `withdrawMinCoins`/`withdrawMaxCoinsPerOrder`/`withdrawDailyMaxCoins` | 新提现申请被拒 `15003` / 超限 `15004` | 已提交申请按审核/超时流程走完 |
+| **机器人异常/补位成本过高** | 玩法 → 对应玩法 → 场次开关 | 关 `freeBotFillEnabled` / `goldBotFillEnabled` | 不再补机器人；真人等待到点 `12007` | 真人匹配与其他功能 |
+| **某客户端版本/端事故** | 风控安全 → 客户端接入 | 关 `client.appEnabled` / `client.h5Enabled` | 带端标识请求/握手被拒 `403/10008`（软开关：**未带标识的旧端/脚本不受控**） | 另一端点与未识别流量 |
+| **每日救助/广告异常** | 货币经济 → 每日救助 | `currency.reliefEnabled = false` | 救助入口隐藏/领取被拒 `14004` | 其他功能 |
+| **记牌器异常** | 玩法 → 斗地主 → 对局辅助 | `game.doudizhu.cardCounterEnabled = false` | 客户端入口不渲染、累积器不启动 | 对局 |
+| **风控误杀** | 风控安全 → 谓词与处置 / 风控视图 | 关 `risk.predicate.sameDevice/sameIp` 或 `risk.autoThrottle`；人工处置/解绑 | 停止对应谓词/自动限流；解封走人工 `unban` | 其他风控面 |
+| **WS/连接过载** | —— | 看 Grafana / 告警 `WsConnectionsHigh/Critical`（4000/8000）；K8s HPA 按连接数自动扩缩；人工决定扩容/限流；极端时才用全站维护 | 本设计**不做**自动暂停登录；自动拒登不降低已有连接负载 | 已有连接 |
+| **版本级事故** | —— | `bash scripts/deploy/rollback.sh <tag>` 秒级回滚镜像 | 回到上一 tag | 按发布回滚流程 |
+
+> **登录-only 需求**：没有独立「暂停登录」键；要停新登录用全站维护 `site.maintenanceEnabled`（影响面为全站），
+> 或临时调整账号/风控处置。只停注册用 `auth.registerEnabled`。
+
+## 2. 全站维护操作 SOP
+
+1. 确认当前值：`curl https://<域名>/api/admin/config -H "Authorization: Bearer <admin-token>" -H "X-Admin: 1"`（或管理页查看）。
+2. 管理页 → 风控安全 → 紧急止血 → 打开 `全站维护开关` → 点该行「保存」。
+3. 验证：普通接口（如 `POST /api/auth/login`）返回 `503` + `{"code":10009,"message":"系统维护中，请稍后再试","data":null}`；
+   管理页/管理 API 仍可操作；`/api/health`、`/api/health/live` 仍 200；Grafana `maintenance_blocked_total{transport="http"|"ws"}` 增长。
+4. 恢复：关闭 `全站维护开关` 保存 → 验证普通接口恢复；观察 `maintenance_blocked_total` 不再增长。
+5. **finally 复原**：任何中断/报错后必须确认 `site.maintenanceEnabled=false`、`auth.registerEnabled=true`。
+
+### 全站维护的已知边界（务必知情）
+
+- **不主动踢线**：已建立 WS 连接保持连接；在途对局 `game.*` 与 `room.leave` 继续放行；但既有连接的入局类消息
+  （`room.match`/`room.match.extend`/`room.unmatch`/`room.join`）被拒 `10009`。
+- **在途对局中断线的玩家无法重连回局**（新握手被拒 `10009`）。需要允许重连/对局敏感的维护，请改用
+  「单玩法/场次开关」或选低峰窗口。
+- **不覆盖 Caddy 直连/直出面**：`/pay/notify/*`（支付宝回调）、`/pay/cashier/*`（收银台桥接页）、
+  `/ad/notify/*`（广告回调）、`/admin/*`、`/agent/*` 静态页、`/grafana/*`、H5 静态资源**不受维护闸影响**。
+  涉及这些面的事故需用业务开关（`pay.*`）、渠道侧或 edge 层处理。
+- **配置中心不可达**：维护开启后 config-service 抖动/拉取失败 → 网关保留 last-good 快照继续拦；
+  若此时 Pod 重启/HPA 扩容，新 Pod 冷启拉不到快照会按默认 `false`（fail-open）对外服务 →
+  **维护开启期间避免滚动发布/扩缩容**；确需变更时确认新 Pod 日志出现 `config snapshot applied (version=…)`
+  且版本不早于开启维护的版本。
+- **管理员自身被挡**：`/api/admin/*` 与 `/admin` 静态页豁免；但若 Redis 故障，既有 `HttpRateLimitMiddleware`
+  对 admin 也 fail-closed（503/10007）→ 此时走回滚 tag / 服务器直连排查，不宣称管理员总能进管理页。
+- **告警副作用**：维护期间普通请求 503 可能触发 `Http5xxRatioHigh/Critical`（属预期）；先看
+  `maintenance_blocked_total` 与开关状态；warn 日志按 5s 限频采样（计数不丢）。
+- **旧版客户端**：未知码 10009 显示中性兜底文案（不是固定中文）；WS 被拒走通用「连接被终止」文案且不自动重连。
+- **安全边界**：维护闸/注册闸是 ops 控制手段，不是安全边界，不防伪造。
+
+## 3. 配置键默认值与恢复基线
+
+| 键 | 默认/基线 | 说明 |
+|---|---|---|
+| `site.maintenanceEnabled` | `false` | 全站维护 |
+| `auth.registerEnabled` | `true` | 允许注册 |
+| `client.appEnabled` / `client.h5Enabled` | `true` | 端准入 |
+| `game.<玩法>.enabled` 及场次开关 | 见管理页备注 | 各玩法/场次默认暗上线或开，按运营配置 |
+| `pay.rechargeEnabled` / `pay.withdrawEnabled` | `false` | 支付暗上线 |
+
+## 4. 发布/回滚
+
+- 出问题优先 **秒级回滚 tag**：`bash scripts/deploy/rollback.sh <tag>`（详见 `docs/ops/first-deploy.md` ⑧）。
+- 数据事故：按 `docs/ops/first-deploy.md`「数据没了怎么办」处置。
+
+## 5. 验收清单（上线前/演练）
+
+- [ ] 管理页「风控安全 → 紧急止血」可见两个 bool 开关，可保存/还原。
+- [ ] 开维护：普通 HTTP 503/10009；`/api/health` 与 `/api/admin/*` 正常；新 WS 连接被拒 10009；
+      已开牌桌可继续到结束；既有连接 `room.match` 被拒 10009。
+- [ ] 关维护：普通请求恢复；≤60s 生效。
+- [ ] 关注册：注册被拒 403/11008；已有账号登录成功。
+- [ ] 记录：变更出现在「审计 → 配置变更」，带操作人与旧值→新值。

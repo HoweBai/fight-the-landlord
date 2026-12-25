@@ -66,7 +66,7 @@ bash scripts/deploy/rollback.sh v0.9.0
 
 - 镜像由 CI 构建进私有 GHCR（`ghcr.io/howebai/fight-the-landlord-<svc>:<tag>`）；服务器**只拉取**。
 - 服务器形态：`/srv/pokergame/` 只有 `docker-compose.yml` + `.env`（无仓库、无部署密钥、无长期镜像库凭据）。
-- 逐条命令与预期输出见 [docs/ops/first-deploy.md](docs/ops/first-deploy.md)。
+- 逐条命令与预期输出见 [docs/ops/first-deploy.md](docs/ops/first-deploy.md)；线上事故紧急止血见 [docs/ops/emergency-playbook.md](docs/ops/emergency-playbook.md)。
 
 ## Docker 编排
 
