@@ -7,6 +7,7 @@ import { ProxyGateway } from '../src/gateway/proxy.gateway';
 import { REDIS, SessionGuard } from '../src/auth/session.guard';
 // 客户端接入片 T6：ProxyGateway 第 4 参（端闸）的 DI 解析 —— 见下面 providers 的放行桩。
 import { ClientGateService } from '../src/auth/client-gate.service';
+import { SiteGateService } from '../src/auth/site-gate.service';
 import { wsConnRateLimitKey } from '../src/http/rate-limit';
 import { makeFakeRateLimitEval } from './helpers/rate-limit-fake';
 
@@ -225,6 +226,7 @@ describe('N15/R246：WS 连接限额在 engine.io allowRequest（端到端，真
         // `clientPlatform`**（未识别桶）⇒ 闸不会被咨询；放行桩只为满足 DI 解析
         // ——⛔ 不为它拉真 ConfigCacheService/ConfigClient（会引入配置边与启动时序）。
         { provide: ClientGateService, useValue: { allows: () => true } },
+        { provide: SiteGateService, useValue: { maintenanceEnabled: () => false } },
       ],
     }).compile();
 

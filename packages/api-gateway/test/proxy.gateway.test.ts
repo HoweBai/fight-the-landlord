@@ -185,7 +185,7 @@ describe('ProxyGateway (WS proxy)', () => {
     // ⇒ 闸不会被咨询；放行桩满足构造即可，⛔ 不为其拉真 ConfigCacheService）。
     gateway = new ProxyGateway(jwt as never, session as never, redis as never, {
       allows: () => true,
-    } as never);
+    } as never, { maintenanceEnabled: () => false } as never);
   });
 
   /**

@@ -143,7 +143,7 @@ describe('T6：socket 握手端闸（auth.clientPlatform；C17/C18）', () => {
     gateAllows = vi.fn(() => true); // 缺省开闸（关闸格显式改值）
     gateway = new ProxyGateway(jwt as never, session as never, redis as never, {
       allows: gateAllows,
-    } as never);
+    } as never, { maintenanceEnabled: () => false } as never);
   });
 
   it('① C17：关闸端 `app` + 有效令牌 ⇒ system.error{10008} 帧 + disconnect(true)，零验签、零下游连接', async () => {
