@@ -41,7 +41,7 @@ const BUDGET_KIB = {
   'table/ui': 400, // 实测 202.7（bg_table.jpg + mahjong-table + icons ×26；2026-12-24 细节片后）
   'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
-  'main/ui': 768, // 实测 612.1（登录/大厅/共用 UI + 图标/纹理/bg.jpg/新 logo；2026-12-24 后）
+  'main/ui': 896, // 2026-12-25 雅致新中式：768→896（emb/纹/新图标 + 重绘余量）
   'main/audio': 320, // 实测 ~260（仅大厅 BGM MusicEx_Welcome）
 } as const;
 

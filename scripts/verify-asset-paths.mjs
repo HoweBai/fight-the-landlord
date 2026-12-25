@@ -190,6 +190,9 @@ if (!existsSync(ICON_MANIFEST_PATH)) {
 const CORE_UI_ASSETS = [
   'static/ui/bg.jpg',
   'static/ui/logo.png',
+  'static/ui/emblem-jade.png',
+  'static/ui/emblem-win.png',
+  'static/ui/texture-paper.png',
   'pages/table/static/ui/bg_table.jpg',
 ];
 const missingCore = CORE_UI_ASSETS.filter((rel) => !existsSync(join(DIST, rel)));

@@ -187,6 +187,15 @@ describe('项6 新底图与 logo', () => {
     expect(statSync(LOGO).size).toBeGreaterThan(1024);
   });
 
+  it('玉牌印徽 emblem-jade/win：360×420 RGBA 四角透明，各 ≤ 30 KiB 且字节互异', () => {
+    const jade = readFileSync(join(SRC_ROOT, 'static', 'ui', 'emblem-jade.png'));
+    const win = readFileSync(join(SRC_ROOT, 'static', 'ui', 'emblem-win.png'));
+    expect(pngProblems(jade, 360, 420, 30)).toEqual([]);
+    expect(pngProblems(win, 360, 420, 30)).toEqual([]);
+    expect(jade.equals(win), '常规与胜利印徽不得同图').toBe(false);
+    expect(pngProblems(jade, 360, 420, 10).join()).toContain('超过上限');
+  });
+
   it('判别力正/负对照：坏 JPEG / 错尺寸 / 超限 / 坏 PNG 必须报错', () => {
     const bg = readFileSync(BG);
     expect(jpegProblems(bg, 130)).toEqual([]);

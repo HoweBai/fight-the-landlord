@@ -23,10 +23,16 @@
     "icon-close.png",
     "icon-lock.png",
     "icon-offline.png",
+    "icon-rules.png",
+    "icon-history.png",
+    "icon-counter.png",
+    "icon-gift.png",
+    "icon-settings.png",
     "empty-state.png",
     "wallet-recharge.png",
     "wallet-withdraw.png",
-    "texture-panel.png"
+    "texture-panel.png",
+    "texture-paper.png"
   ],
   "tableIcons": [
     "more-bag.png",

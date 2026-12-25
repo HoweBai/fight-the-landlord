@@ -106,9 +106,9 @@
 | `pages/table/static/cards/` | **table 分包** | 54 张牌面 + `CardBack.png` + `manifest.json`                                                                                                                                                                                               | 55 + 1 | **437 KiB**                                   | ≤ 500 KiB |
 | `pages/table/static/av/`    | **table 分包** | `Landlord.png` / `Farmer.png`                                                                                                                                                                                                              | 2      | **136 KiB**（2026-10-12 第二批 128×128 头像） | ≤ 160 KiB |
 | `pages/table/static/ui/`    | **table 分包** | 牌桌底图 `bg_table.jpg`（152.8 KiB，2026-12-24）、`mahjong-table/Z_bg_bottom.png`、`icons/`（26 张：更多菜单 3 + 听牌 2 + 麻将结算 21；见 §3.1）                                                                                          | 28     | **202.7 KiB**（2026-12-24 后）                | ≤ 400 KiB |
-| `pages/table/static/audio/` | **table 分包** | 63 条牌桌音效 + 牌桌/胜负 BGM（含 50 条牌型播报；见 §5）                                                                                                                                                                                   | 63     | **~829 KiB**                                  | ≤ 1024 KiB |
+| `pages/table/static/audio/` | **table 分包** | 102 个文件（2026-12-25 实测校正；含 50 条牌型播报与胜负 BGM；见 §5）                                                                                                                                                                      | 102    | **~1737.7 KiB**                               | ≤ 2048 KiB |
 | `pages/table/static/mahjong/` | **table 分包** | 四方向（`my/top/left/right`）麻将牌面：万/筒/条 1–9 + 风（东南西北）+ 箭（中发白）+ 牌背；`left/` 另有 6 个历史 `*z.png` | 146    | **1043 KiB**（逻辑字节；2026-12-18 补齐字牌） | ≤ 1250 KiB |
-| `static/ui/`                | **主包**       | 大厅/通用 UI 共 42 张：`bg.jpg`（2668×1500）、`logo.png`（768×384，2026-12-24 重绘）、`back_arrow.png`、`btn{1,2}.png`、`panel-{blue,orange}.png`、`close_btn.png`、`jujsidai.png`、`countdown.png`、`count-tile{,-warn}.png`、`{avatar-ring,bid-badge,landlord-badge}.png` + 清单图标/纹理 27 张（`mode-*`×8、`family-*`×2、`level-emblem-*`×5、`coin`、`session-free`、`icon-*`×6、`empty-state`、`wallet-*`×2、`texture-panel`；见 §3.1） | 42     | **612.1 KiB**（2026-12-24 细节片后）          | ≤ 768 KiB |
+| `static/ui/`                | **主包**       | 通用 UI + 清单图标/纹理 **33 张**（`mode-*`×8、`family-*`×2、`level-emblem-*`×5、`coin`、`session-free`、`icon-*`×11、`empty-state`、`wallet-*`×2、`texture-panel`、`texture-paper`；见 §3.1/§3.2）+ 底图/logo/`emblem-jade`/`emblem-win` 等 | —      | 预算 896 KiB（2026-12-25 上调）                | ≤ 896 KiB |
 | `static/audio/`             | **主包**       | **仅** `MusicEx_Welcome.mp3`（大厅 BGM）                                                                                                                                                                                                   | 1      | **~260 KiB**                                  | ≤ 320 KiB |
 
 > 主包组直接关系微信 **2 MB 主包配额**，预算从紧；分包组随牌桌分包按需下载，沿用历史宽限。
@@ -308,3 +308,15 @@ spec §6.2.4 设的「转 mp3 后 ≤ 800KB」在保留全部 5 条 BGM 时**做
   离桌时 `stopCues()` 与 `stopBgm()` 都要调。
 - **音效不得进入判据路径**：探针不验证声音；单测验证的是「该响时用正确的 src 调了播放」，
   不是「真的听见了」。
+
+### 3.2 雅致新中式新增素材（2026-12-25）
+
+| 文件 | 规格 | 上限 | 用途 |
+|---|---|---|---|
+| `static/ui/emblem-jade.png` | 360×420 8-bit RGBA，四角透明，`scripts/gen-ui-emblem.mjs` 生成 | 30 KiB（实测 19.2） | 玉牌印徽（登录/大厅/玩法/结算） |
+| `static/ui/emblem-win.png` | 360×420 8-bit RGBA，四角透明，字节互异 | 30 KiB（实测 19.8） | 胜利版印徽（后续结算用） |
+| `static/ui/texture-paper.png` | 128×128 8-bit RGBA，整幅不透明（`ALPHA_OVERLAY_EXEMPT`） | 16 KiB（实测 0.8） | 新纸纹 `$ftl-art-paper-texture` |
+| `static/ui/icon-{rules,history,counter,gift,settings}.png` | 56×56 8-bit RGBA，四角透明，字节互异 | 各 4 KiB（实测 1.3–1.6） | 大厅/玩法页顶栏入口图标（进 `ui-icons.json`，`manifest.main` 33 / 总 59） |
+
+- 2026-12-25 校正：`table/audio` 实际 102 文件 ~1737.7 KiB（预算 2048 KiB）；旧行「63 条 ~829 KiB / ≤1024」已过期。
+- `main/ui` 预算由 768 → 896 KiB；mp-weixin 主包体积闸：`node scripts/verify-mp-main-size.mjs`（≤2048 KiB）。

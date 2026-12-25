@@ -42,7 +42,7 @@ import {
 const MAIN_DIR = join(SRC_ROOT, 'static', 'ui');
 const TABLE_ICONS_DIR = join(SRC_ROOT, 'pages', 'table', 'static', 'ui', 'icons');
 const SETTLE_PREFIX = '/pages/table/static/ui/icons/';
-const ALPHA_OVERLAY_EXEMPT = new Set(['texture-panel.png']);
+const ALPHA_OVERLAY_EXEMPT = new Set(['texture-panel.png', 'texture-paper.png']);
 const MAIN_ICON_RE = /^(?:mode-.*|family-.*|level-emblem-.*|coin|session-.*|icon-.*|empty-.*|wallet-.*|texture-.*)\.png$/;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -158,6 +158,12 @@ const SIZE_BY_FILE: Readonly<Record<string, number>> = {
   'wallet-recharge.png': 64,
   'wallet-withdraw.png': 64,
   'texture-panel.png': 128,
+  'texture-paper.png': 128,
+  'icon-rules.png': 56,
+  'icon-history.png': 56,
+  'icon-counter.png': 56,
+  'icon-gift.png': 56,
+  'icon-settings.png': 56,
 };
 
 function expectedSize(file: string): number {
@@ -171,7 +177,7 @@ function expectedSize(file: string): number {
 
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
-    expect(manifest.main.length, '主包清单数').toBe(27);
+    expect(manifest.main.length, '主包清单数').toBe(33);
     expect(manifest.tableIcons.length, '牌桌清单数').toBe(26);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
@@ -195,12 +201,12 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('53 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
+  it('59 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(53);
+    expect(all).toHaveLength(59);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);
