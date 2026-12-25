@@ -871,3 +871,55 @@ describe('跑得快按人数风控键与自动限流阈值（2026-10-26）', () 
     cache.onApplicationShutdown();
   });
 });
+
+describe('ConfigCacheService 版本单调守卫（user-service 紧急止血）', () => {
+  let savedEnv: Record<string, string | undefined>;
+  beforeEach(() => {
+    savedEnv = {};
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    redisState.instances.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    vi.useRealTimers();
+  });
+
+  it('旧版本响应晚到不得覆盖已应用的新快照（安全网 + 并发乱序）', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'auth.registerEnabled': false }, 2));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    const internal = cache as unknown as {
+      snapshot: ConfigSnapshot | null;
+      refreshOnce(): Promise<void>;
+    };
+    expect(internal.snapshot?.['auth.registerEnabled']?.value).toBe(false);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'auth.registerEnabled': true }, 1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(internal.snapshot?.['auth.registerEnabled']?.value).toBe(false);
+
+    let resolveOld!: (v: ConfigSnapshotResponse) => void;
+    const oldP = new Promise<ConfigSnapshotResponse>((r) => {
+      resolveOld = r;
+    });
+    snapshot.mockImplementationOnce(() => oldP);
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'auth.registerEnabled': false }, 5));
+    const first = internal.refreshOnce();
+    const second = internal.refreshOnce();
+    await second;
+    resolveOld(snapshotWith({ 'auth.registerEnabled': true }, 4));
+    await first;
+    expect(internal.snapshot?.['auth.registerEnabled']?.value).toBe(false);
+    cache.onApplicationShutdown();
+  });
+});

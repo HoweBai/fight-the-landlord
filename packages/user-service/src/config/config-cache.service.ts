@@ -161,6 +161,8 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
 
   /** 进程内快照（`null` = 从未拉到 —— 「拿不到」的定义见类注）。 */
   private snapshot: ConfigSnapshot | null = null;
+  /** 已应用快照版本（版本单调守卫：乱序返回的旧版本响应不得把开关状态覆盖回旧值）。 */
+  private appliedVersion: number | null = null;
   /** 专用订阅连接（`CONFIG_SYNC_DISABLE_PUSH` 时**不创建**）。 */
   private subscriber: Redis | null = null;
   private safetyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -522,6 +524,13 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   /** 拉全量快照并**整体换缓存**（成功路径：通知/安全网/启动重试共用）。 */
   private async refreshOnce(): Promise<void> {
     const res = await this.client.snapshot();
+    if (this.appliedVersion !== null && res.version < this.appliedVersion) {
+      this.logger.warn(
+        `config snapshot ignored (stale version=${res.version}, applied=${this.appliedVersion})`,
+      );
+      return;
+    }
+    this.appliedVersion = res.version;
     this.snapshot = res.config;
     this.warnedWhileEmpty = false;
     // 首次成功 ⇒ 停掉启动重试（若已由安全网抢先成功，这里清掉的是一次多余的重试）。

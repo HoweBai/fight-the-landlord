@@ -299,3 +299,83 @@ describe('ConfigCacheService（客户端接入片 T4：网关快照缓存）', (
     expect(CONFIG_CHANGED_CHANNEL).toBe('config:changed');
   });
 });
+
+describe('ConfigCacheService 版本单调守卫（紧急止血）', () => {
+  let savedEnv: Record<string, string | undefined>;
+  beforeEach(() => {
+    savedEnv = {};
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    redisState.instances.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    vi.useRealTimers();
+  });
+
+  it('旧版本响应晚到不得覆盖已应用的新快照（安全网路径）', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': true }, 2));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': false }, 1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+    cache.onApplicationShutdown();
+  });
+
+  it('deferred 并发乱序：先发 v1 挂起、v2 完成、再 resolve v1 ⇒ 仍保持 v2；同版本允许刷新', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': false }, 1));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+
+    let resolveOld!: (v: ConfigSnapshotResponse) => void;
+    const oldP = new Promise<ConfigSnapshotResponse>((r) => {
+      resolveOld = r;
+    });
+    snapshot.mockImplementationOnce(() => oldP);
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': true }, 3));
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    const first = refresh();
+    const second = refresh();
+    await second;
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+    resolveOld(snapshotWith({ 'site.maintenanceEnabled': false }, 2));
+    await first;
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': false }, 3));
+    await refresh();
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(false);
+    cache.onApplicationShutdown();
+  });
+
+  it('快速切换 开→关→开 终态正确且 stale 不重置空窗告警状态', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': true }, 5));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': false }, 6));
+    await refresh();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': true }, 7));
+    await refresh();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'site.maintenanceEnabled': false }, 6));
+    await refresh();
+    expect(cache.snapshotOrNull()?.['site.maintenanceEnabled']?.value).toBe(true);
+    cache.onApplicationShutdown();
+  });
+});
