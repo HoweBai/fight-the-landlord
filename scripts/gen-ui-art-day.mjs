@@ -78,3 +78,19 @@ lctx.fillRect(236, 232, 296, 3);
 const lbuf = lc.toBuffer('image/png');
 writeFileSync(join(UI, 'logo.png'), lbuf);
 console.log(`logo.png ${(lbuf.length / 1024).toFixed(1)} KiB`);
+
+// 牌桌/玩法页底图（稍深/更简版，2668×1500 JPEG ≤190 KiB）
+import { mkdirSync as _mkdir } from 'node:fs';
+const TABLE_UI = join(ROOT, 'apps', 'client', 'src', 'pages', 'table', 'static', 'ui');
+_mkdir(TABLE_UI, { recursive: true });
+const tc = createCanvas(bw, bh);
+const tctx = tc.getContext('2d');
+tctx.drawImage(img, 0, 0, bw, bh);
+const veil = tctx.createLinearGradient(0, 0, 0, bh);
+veil.addColorStop(0, 'rgba(31,107,88,0.30)');
+veil.addColorStop(1, 'rgba(17,61,51,0.48)');
+tctx.fillStyle = veil;
+tctx.fillRect(0, 0, bw, bh);
+const tbuf = tc.toBuffer('image/jpeg', 0.84);
+writeFileSync(join(TABLE_UI, 'bg_table.jpg'), tbuf);
+console.log(`bg_table.jpg ${(tbuf.length / 1024).toFixed(1)} KiB`);

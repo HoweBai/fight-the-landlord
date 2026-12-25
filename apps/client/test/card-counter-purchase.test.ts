@@ -241,9 +241,10 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    expect(uniStub.calls.showModal).toHaveLength(1);
-    expect(String(uniStub.calls.showModal[0]!.content)).toContain('10 金币/局');
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    expect(wrapper.find('.confirm__panel').exists()).toBe(true);
+    expect(wrapper.find('.confirm__msg').text()).toContain('10 金币/局');
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
 
     const purchases = purchaseCalls(calls);
@@ -266,7 +267,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: false });
+    await wrapper.find('.confirm').trigger('click');
+    await flushPromises();
     await flushPromises();
     expect(purchaseCalls(calls)).toHaveLength(0);
     expect(loadPendingCardCounterPurchase()).toBeNull();
@@ -281,7 +283,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
 
     expect(calls.some((c) => c.url.includes('/api/config'))).toBe(true);
@@ -301,7 +304,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
 
     expect(wrapper.find('[data-notice-id="cc-error"] .notice__text').text()).toContain('价格刷新失败');
@@ -315,7 +319,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
     expect(wrapper.find('[data-notice-id="cc-error"] .notice__text').text()).toContain('金币不足');
     expect(loadPendingCardCounterPurchase()).toBeNull();
@@ -328,7 +333,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
 
     expect(wrapper.find('[data-notice-id="cc-error"] .notice__text').text()).toContain('结果确认中');
@@ -345,17 +351,18 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
     const first = purchaseCalls(calls)[0]!.body as { requestId: string };
-    expect(uniStub.calls.showModal).toHaveLength(1);
+    expect(wrapper.find('.confirm__panel').exists()).toBe(false);
 
     // 未决记录在场 ⇒ 再点购买应直接重试原号（不得开新确认框/新 actionId）
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
     const second = purchaseCalls(calls)[1]!.body as { requestId: string };
     expect(second.requestId).toBe(first.requestId);
-    expect(uniStub.calls.showModal).toHaveLength(1);
+    expect(wrapper.find('.confirm__panel').exists()).toBe(false);
     expect(loadPendingCardCounterPurchase()?.requestId).toBe(first.requestId);
     wrapper.unmount();
   });
@@ -386,7 +393,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
     expect(
       wrapper.find('.game__bar .game__cardcounter-entry .game__cardcounter-dot').exists(),
@@ -400,7 +408,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
     const firstId = (purchaseCalls(firstCalls)[0]!.body as { requestId: string }).requestId;
     const dot = () => wrapper.find('.game__bar .game__cardcounter-entry .game__cardcounter-dot');
@@ -410,7 +419,7 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     const secondCalls = stubFetch();
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    expect(uniStub.calls.showModal).toHaveLength(1);
+    expect(wrapper.find('.confirm__panel').exists()).toBe(false);
     expect(
       (purchaseCalls(secondCalls)[0]!.body as { requestId: string }).requestId,
       '必须复用原 requestId',
@@ -426,7 +435,8 @@ describe('开始游戏页：记牌器购买入口 + 弹层', () => {
     await openShop(wrapper);
     await wrapper.findAll('.game__cardcounter-buy')[0]!.trigger('click');
     await flushPromises();
-    uniStub.calls.showModal[0]!.success?.({ confirm: true });
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
     await flushPromises();
 
     // 请求在途（永不 resolve）：此时记录已落盘，关掉弹层后入口必须已经提示

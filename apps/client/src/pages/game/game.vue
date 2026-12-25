@@ -86,7 +86,11 @@ import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
 import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameModes";
-import { loadAudioPrefs, playBgm, stopBgm } from "../../audio";
+import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
+import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
+import SettingsDialog from "../../components/SettingsDialog.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
+import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
 /** 片①：横屏画布（R710）。 */
 import LandscapeStage from "../../components/LandscapeStage.vue";
@@ -998,6 +1002,34 @@ function clearCcError(): void {
 }
 /** 确认弹窗在途守卫（防双击开两个确认框、并发覆盖待确认记录）。 */
 const confirming = ref(false);
+/** D25 设置 / D24 协议弹层。 */
+const settingsOpen = ref(false);
+const legalDoc = ref<'terms' | 'privacy' | null>(null);
+const musicOn = ref(true);
+const sfxOn = ref(true);
+const hapticsOn = ref(true);
+const audioVolume = ref(1);
+function onMusic(on: boolean): void {
+  setMusicOn(on);
+  musicOn.value = on;
+  if (on) playBgm(CUES.BgmLobby);
+  else stopBgm();
+}
+function onSfx(on: boolean): void {
+  setSfxOn(on);
+  sfxOn.value = on;
+}
+function onHaptics(on: boolean): void {
+  setHapticsEnabled(on);
+  hapticsOn.value = on;
+}
+function onVolume(value: number): void {
+  setVolume(value);
+  audioVolume.value = value;
+}
+function openLegal(doc: 'terms' | 'privacy'): void {
+  legalDoc.value = doc;
+}
 /**
  * 记牌器购买弹层（2026-10-19 入口改造）：主界面只留顶栏小入口，购买内容收进弹层。
  * 弹层只承载「购买/权益」，**不改变**购买逻辑（幂等/待确认/14003 预检全在原函数里）。
@@ -1110,15 +1142,19 @@ function createCardCounterRequestId(kind: "game" | "hour"): string {
   return `cc-${kind}-${Date.now().toString(36)}-${rand}`;
 }
 
+const ccConfirmMessage = ref('');
+let ccConfirmResolve: ((ok: boolean) => void) | null = null;
 function confirmCardCounterPurchase(label: string): Promise<boolean> {
+  ccConfirmMessage.value = `确认购买${label}？`;
   return new Promise((resolve) => {
-    uni.showModal({
-      title: "购买记牌器",
-      content: `确认购买${label}？`,
-      success: (res) => resolve(res.confirm === true),
-      fail: () => resolve(false),
-    });
+    ccConfirmResolve = resolve;
   });
+}
+function resolveCcConfirm(ok: boolean): void {
+  ccConfirmMessage.value = '';
+  const fn = ccConfirmResolve;
+  ccConfirmResolve = null;
+  fn?.(ok);
 }
 
 async function loadCardCounterStatus(): Promise<void> {
@@ -1948,13 +1984,18 @@ onMounted(() => {
  * `playBgm` 自身会先停掉当前曲 ⇒ 大厅 → 牌桌的切换不会叠放两首。
  */
 loadAudioPrefs();
+loadHapticsPrefs();
+musicOn.value = isMusicOn();
+sfxOn.value = isSfxOn();
+hapticsOn.value = isHapticsEnabled();
+audioVolume.value = getVolume();
 playBgm(CUES.BgmLobby);
 onUnmounted(() => stopBgm());
 </script>
 
 <template>
-  <LandscapeStage backdrop="table">
-    <view class="game">
+  <LandscapeStage backdrop="table" tone="day">
+    <view class="game ftl-page-in">
       <!--
         ⚠️ **本注释必须在根元素内部**：模板注释放在根元素**之前**会让整页变成**多根**页面，
         `@vue/test-utils` 的 `wrapper.classes()` 于是静默返回 `[]`（`table-hud` 的单根闸盯着）。
@@ -1996,6 +2037,13 @@ onUnmounted(() => stopBgm());
         >
           记牌器
           <text v-if="ccAttention" class="game__cardcounter-dot" />
+        </button>
+        <button
+          type="button"
+          class="btn btn--small game__settings-open"
+          @click="settingsOpen = true"
+        >
+          <image class="game__entry-icon" src="/static/ui/icon-settings.png" mode="aspectFit" aria-hidden="true" />设置
         </button>
         <!-- R752：玩法名**从 store 读**（本页不得写死「斗地主」字面量） -->
         <text class="game__title">{{ mode.name }}</text>
@@ -2796,6 +2844,29 @@ onUnmounted(() => stopBgm());
         prefix="game"
         @close="closeRule"
       />
+      <GameConfirmDialog
+        v-if="ccConfirmMessage !== ''"
+        title="购买记牌器"
+        :message="ccConfirmMessage"
+        confirm-text="确定"
+        cancel-text="取消"
+        @confirm="resolveCcConfirm(true)"
+        @cancel="resolveCcConfirm(false)"
+      />
+      <SettingsDialog
+        v-if="settingsOpen"
+        :music-on="musicOn"
+        :sfx-on="sfxOn"
+        :haptics-on="hapticsOn"
+        :volume="audioVolume"
+        @close="settingsOpen = false"
+        @music="onMusic"
+        @sfx="onSfx"
+        @haptics="onHaptics"
+        @volume="onVolume"
+        @open-legal="openLegal"
+      />
+      <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
     </view>
 
     <!-- 提示浮层（Task 9）：本地项 + 会话提示 + 连接死态都在这里，不占玩法页文档流。 -->
@@ -3635,4 +3706,100 @@ onUnmounted(() => stopBgm());
   padding-top: $ftl-space-3;
   border-top: $ftl-hairline solid rgba($ftl-color-night-soft, 0.5);
 }
+
+/* —— 2026-12-25 T5 雅致新中式皮肤（后置覆盖，保留结构属性与测试锚点）—— */
+.game__bar { align-items: center; }
+.game__bar .btn, .game__settings-open {
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+  border-color: $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-ink;
+  font-weight: 700;
+  box-shadow: none;
+}
+.game__entry-icon { width: 30px; height: 30px; flex: 0 0 auto; }
+.game__title { color: $ftl-gf-ink; font-weight: 700; }
+.game__stage { overflow-y: auto; }
+.game__scene {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.game__scene-name { color: $ftl-gf-ink; }
+.game__scene-base { color: $ftl-gf-jade-deep; }
+.game__players, .game__exchange {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink-soft;
+}
+.game__player-option {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.5);
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink-soft;
+}
+.game__player-option--active { background: $ftl-gf-jade; border-color: $ftl-gf-jade-deep; color: $ftl-gf-paper; }
+.game__hint, .game__players-hint { color: $ftl-gf-ink-soft; }
+.game__match .btn--primary {
+  border-color: $ftl-gf-jade-deep;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
+  color: $ftl-gf-paper;
+  box-shadow: $ftl-gf-shadow-btn;
+}
+.game__friends-open {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-azure-deep;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__matching { color: $ftl-gf-ink; }
+.game__player {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-gf-paper, 0.94);
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__waitprompt {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__friends-panel, .game__cardcounter {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__friends-title, .game__cardcounter-title, .game__col-title { color: $ftl-gf-ink; }
+.game__color, .game__sx-title { color: $ftl-gf-ink-soft; }
+.game__friends .btn, .game__cardcounter .btn {
+  border-color: $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  background-image: none;
+  color: $ftl-gf-ink;
+}
+.game__friends .btn--primary, .game__cardcounter .btn--primary {
+  border-color: $ftl-gf-jade-deep;
+  background: $ftl-gf-jade;
+  color: $ftl-gf-paper;
+}
+.game__list { background: $ftl-gf-paper; border-radius: $ftl-radius-md; }
+.game__list :deep(.wd-cell) { background: $ftl-gf-paper; color: $ftl-gf-ink; }
+.game__list :deep(.wd-tag) { border-color: $ftl-gf-outline; color: $ftl-gf-ink-soft; background: $ftl-gf-paper-deep; }
+.game__empty :deep(.wd-divider) { color: $ftl-gf-ink-soft; }
+.game__waitprompt-layer { z-index: 12; }
 </style>

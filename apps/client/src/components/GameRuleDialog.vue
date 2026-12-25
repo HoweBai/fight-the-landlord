@@ -579,4 +579,18 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   transform: translateY(2px);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
 }
+/* —— 2026-12-25 新中式弹层覆盖 —— */
+.rule-panel {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.rule-title { color: $ftl-gf-ink; }
+.rule-body { color: $ftl-gf-ink-soft; }
+.rule-section-title { color: $ftl-gf-jade-deep; }
+.rule-line, .rule-bullet-text { color: $ftl-gf-ink-soft; }
+.rule-scope { color: $ftl-gf-gold-deep; }
+.rule-close { border-color: $ftl-gf-outline; color: $ftl-gf-ink; }
 </style>
