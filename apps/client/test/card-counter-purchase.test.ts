@@ -20,7 +20,6 @@ import {
   loadPendingCardCounterPurchase,
   savePendingCardCounterPurchase,
 } from '../src/net/storage';
-import { installUniStub, type UniStub } from './helpers/uni-stub';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 interface FetchCall {
@@ -119,12 +118,9 @@ async function openShop(wrapper: Awaited<ReturnType<typeof mountGame>>['wrapper'
 }
 
 describe('开始游戏页：记牌器购买入口 + 弹层', () => {
-  let uniStub: UniStub;
-
   beforeEach(() => {
     localStorage.clear();
     clearPendingCardCounterPurchase();
-    uniStub = installUniStub();
   });
 
   afterEach(() => {
