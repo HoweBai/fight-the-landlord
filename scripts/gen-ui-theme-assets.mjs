@@ -86,8 +86,9 @@ const COLORS = {
   ink: ['#2a3a36', '#14211e'],
 };
 
-function seal(size, ch, color = 'jade', glyphColor = '#f0e6cf') {
+function seal(size, ch, color = 'jade', glyphColor) {
   const [c1, c2] = COLORS[color];
+  const fg = glyphColor ?? (color === 'gold' ? '#113d33' : '#f0e6cf');
   const r = Math.round(size * 0.22);
   const font = Math.round(size * (ch.length > 1 ? 0.42 : 0.58));
   const sw = Math.max(2, Math.round(size / 28));
@@ -95,7 +96,7 @@ function seal(size, ch, color = 'jade', glyphColor = '#f0e6cf') {
   <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
   <rect x="${sw}" y="${sw}" width="${size - sw * 2}" height="${size - sw * 2}" rx="${r}" fill="url(#b)" stroke="#c9a96a" stroke-width="${sw}"/>
   <rect x="${sw * 2.2}" y="${sw * 2.2}" width="${size - sw * 4.4}" height="${size - sw * 4.4}" rx="${Math.max(2, r - sw * 1.5)}" fill="none" stroke="#e7c98a" stroke-opacity="0.4" stroke-width="${Math.max(1, sw / 2)}"/>
-  <text x="${size / 2}" y="${size * 0.66}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${font}" fill="${glyphColor}">${ch}</text>
+  <text x="${size / 2}" y="${size * 0.66}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${font}" fill="${fg}">${ch}</text>
   </svg>`;
 }
 
@@ -120,8 +121,9 @@ await render(MAIN, 'family-mahjong.png', seal(64, '麻', 'jade'));
 await render(MAIN, 'session-free.png', seal(56, '免', 'jade'));
 await render(MAIN, 'wallet-recharge.png', seal(64, '充', 'jade'));
 await render(MAIN, 'wallet-withdraw.png', seal(64, '提', 'gold', '#113d33'));
-await render(MAIN, 'btn1.png', seal(245, '开始', 'jade'), 16, 16);
-await render(MAIN, 'btn2.png', seal(241, '', 'jade'), 16, 16);
+const buttonSvg = (w, h, label) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8a70"/><stop offset="1" stop-color="#0f5f49"/></linearGradient></defs><rect x="3" y="3" width="${w - 6}" height="${h - 6}" rx="${Math.round(h * 0.22)}" fill="url(#b)" stroke="#c9a96a" stroke-width="3"/>${label ? `<text x="${w / 2}" y="${h * 0.65}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="34" fill="#f0e6cf">${label}</text>` : ''}</svg>`;
+await render(MAIN, 'btn1.png', buttonSvg(245, 82, ''), 16, 16);
+await render(MAIN, 'btn2.png', buttonSvg(241, 79, ''), 16, 16);
 
 // 主包图标（尺寸沿用 ui-icons.test 尺寸表）
 await render(MAIN, 'icon-hourglass.png', seal(56, '时', 'gold', '#113d33'));
