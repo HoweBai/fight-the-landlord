@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import {
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
+  MAHJONG_VARIANTS,
   decodeCards,
   decodeHand,
   isMahjongVariant,
@@ -10,6 +11,7 @@ import {
   type Ddz2Record,
   type MahjongHuInfo,
   type MahjongRecordView,
+  type MahjongVariant,
   type PdkRecord,
 } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
@@ -238,8 +240,11 @@ export function clampRecordsLimit(raw: unknown): number {
 /** 不透明游标的明文形态：`epochMs:playerRowId`（收在服务端内部）。 */
 const CURSOR_RE = /^(\d{1,15}):(\d{1,15})$/;
 
-function throwInvalidParam(field: string): never {
-  throw new DomainError(ErrCode.BAD_PARAM, `records 筛选参数不合法：${field} 须为 ${RECORDS_MODE_VALUES.join('/')}`);
+function throwInvalidParam(
+  field: string,
+  allowed: readonly string[] = RECORDS_MODE_VALUES,
+): never {
+  throw new DomainError(ErrCode.BAD_PARAM, `records 筛选参数不合法：${field} 须为 ${allowed.join('/')}`);
 }
 
 /**
@@ -424,7 +429,14 @@ export class RecordsService {
    */
   async getMyMahjongRecords(
     userId: string,
-    query: { cursor?: unknown; limit?: unknown; mode?: unknown; from?: unknown; to?: unknown } = {},
+    query: {
+      cursor?: unknown;
+      limit?: unknown;
+      mode?: unknown;
+      from?: unknown;
+      to?: unknown;
+      variant?: unknown;
+    } = {},
   ): Promise<MahjongRecordsPage> {
     const limit = clampRecordsLimit(query.limit);
     const cursor = query.cursor === undefined ? null : decodeRecordsCursor(query.cursor as string);
@@ -434,9 +446,15 @@ export class RecordsService {
         : query.mode === undefined
           ? null
           : throwInvalidParam('mode');
+    const variant: MahjongVariant | null =
+      typeof query.variant === 'string' && isMahjongVariant(query.variant)
+        ? query.variant
+        : query.variant === undefined
+          ? null
+          : throwInvalidParam('variant', MAHJONG_VARIANTS);
     const dateRange = parseDateRange(query.from, query.to);
 
-    const pageRows = await this.queryMahjongPage(userId, cursor, limit, mode, dateRange);
+    const pageRows = await this.queryMahjongPage(userId, cursor, limit, mode, variant, dateRange);
     const hasMore = pageRows.length > limit;
     const rows = hasMore ? pageRows.slice(0, limit) : pageRows;
     if (rows.length === 0) return { items: [], nextCursor: null };
@@ -492,6 +510,7 @@ export class RecordsService {
     cursor: { endedAtMs: number; playerRowId: number } | null,
     limit: number,
     mode: RecordsMode | null,
+    variant: MahjongVariant | null,
     dateRange: { fromMs: number; toMs: number } | null,
   ): Promise<MahjongPageRow[]> {
     const whereClauses: string[] = ['mine.`user_id` = ?'];
@@ -499,6 +518,15 @@ export class RecordsService {
     if (mode !== null) {
       whereClauses.push('r.`mode` = ?');
       params.push(mode);
+    }
+    if (variant !== null) {
+      if (variant === DEFAULT_MAHJONG_VARIANT) {
+        whereClauses.push('(r.`variant` = ? OR r.`variant` IS NULL)');
+        params.push(variant);
+      } else {
+        whereClauses.push('r.`variant` = ?');
+        params.push(variant);
+      }
     }
     if (dateRange !== null) {
       whereClauses.push('mine.`ended_at` >= ?');

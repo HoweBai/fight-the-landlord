@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ErrCode } from '@fight-the-landlord/protocol';
 import { RecordsService } from '../src/records/records.service';
 
 /**
@@ -201,5 +202,45 @@ describe('RecordsService.getMyMahjongRecords', () => {
     const out = await service.getMyMahjongRecords('u-me', { limit: '1' });
     expect(out.items).toHaveLength(1);
     expect(out.nextCursor).not.toBeNull();
+  });
+
+  it('variant 筛选：非 xzdd 精确匹配；SQL 与 params 同序（userId → mode → variant → from/to → limit+1）', async () => {
+    const { service, calls } = serviceWith({ page, players });
+    await service.getMyMahjongRecords('u-me', {
+      mode: 'gold',
+      variant: 'xlch',
+      from: T0,
+      to: T0 + 86_400_000,
+      limit: '1',
+    });
+    const q = calls[0]!;
+    expect(q.params).toEqual(['u-me', 'gold', 'xlch', T0, T0 + 86_400_000, 2]);
+    expect(q.sql).toMatch(
+      /r\.`mode` = \? AND r\.`variant` = \? AND mine\.`ended_at` >= \? AND mine\.`ended_at` < \?/,
+    );
+  });
+
+  it('variant=xzdd 时包含旧行 variant IS NULL；无 variant 不追加子句', async () => {
+    const a = serviceWith({ page, players });
+    await a.service.getMyMahjongRecords('u-me', { variant: 'xzdd' });
+    expect(a.calls[0]!.sql).toContain('(r.`variant` = ? OR r.`variant` IS NULL)');
+    expect(a.calls[0]!.params).toEqual(['u-me', 'xzdd', 21]);
+
+    const b = serviceWith({ page, players });
+    await b.service.getMyMahjongRecords('u-me');
+    expect(b.calls[0]!.sql).not.toContain('r.`variant` = ?');
+    expect(b.calls[0]!.params).toEqual(['u-me', 21]);
+  });
+
+  it('非法 variant 抛 BAD_PARAM，文案列出合法变体（不是 mode 取值）', async () => {
+    const { service } = serviceWith({ page, players });
+    for (const bad of ['bogus', '']) {
+      const err = await service.getMyMahjongRecords('u-me', { variant: bad }).catch((e: unknown) => e);
+      expect(err).toMatchObject({
+        code: ErrCode.BAD_PARAM,
+        message: expect.stringContaining('variant 须为 xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx'),
+      });
+      expect((err as Error).message).not.toContain('random/practice/gold');
+    }
   });
 });
