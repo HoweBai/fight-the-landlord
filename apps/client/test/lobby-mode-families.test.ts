@@ -217,7 +217,7 @@ describe('大厅玩法分类数据', () => {
 });
 
 describe('分类页签 + 变体网格', () => {
-  it('页签计数/默认视图；点分类只切视图不改选中/偏好/底分/场次；点卡才选中', async () => {
+  it('页签计数/默认视图；点分类自动选中该分类首个玩法；点卡切换变体', async () => {
     loginAs('u1');
     stubFetch(ALL);
     const wrapper = mountLobby();
@@ -240,18 +240,11 @@ describe('分类页签 + 变体网格', () => {
     expect(flat(wrapper.find('.lobby__levels-current').text())).toContain('斗地主');
 
     store.setRoomMode('random');
-    const before = {
-      modeKey: store.activeModeKey,
-      base: store.selectedBaseScore,
-      room: store.roomMode,
-      prefs: JSON.stringify(loadLobbyPrefs('u1')),
-    };
     await tabs[1]!.trigger('click');
     await flushPromises();
-    expect(store.activeModeKey, '点分类不改选中').toBe(before.modeKey);
-    expect(store.selectedBaseScore).toBe(before.base);
-    expect(store.roomMode).toBe(before.room);
-    expect(JSON.stringify(loadLobbyPrefs('u1'))).toBe(before.prefs);
+    expect(store.activeModeKey, '切到麻将分类自动选中首个可玩玩法').toBe('mahjong:xzdd');
+    expect(store.roomMode, '场次可用时不改变').toBe('random');
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('mahjong:xzdd');
     expect(familyTab(wrapper, '麻将')!.attributes('aria-selected')).toBe('true');
     expect(isShown(wrapper, 'mahjong:xzdd')).toBe(true);
     expect(isShown(wrapper, 'mahjong:xlch')).toBe(true);
@@ -260,7 +253,8 @@ describe('分类页签 + 变体网格', () => {
       (wrapOf(wrapper, 'doudizhu')!.querySelector('.lobby__mode-info') as HTMLElement | null) !== null,
       '隐藏卡内 info 仍在 wrap 子树下（随 wrap display:none 隐藏）',
     ).toBe(true);
-    expect(flat(wrapper.find('.lobby__levels-current').text())).toContain('斗地主');
+    expect(flat(wrapper.find('.lobby__levels-current').text())).toContain('血战到底');
+    expect(cardOf(wrapper, 'mahjong:xzdd')!.classes()).toContain('lobby__mode--active');
 
     await cardOf(wrapper, 'mahjong:xlch')!.trigger('click');
     await flushPromises();
@@ -270,11 +264,17 @@ describe('分类页签 + 变体网格', () => {
     expect(cardOf(wrapper, 'mahjong:xlch')!.classes()).toContain('lobby__mode--active');
     expect(familyTab(wrapper, '麻将')!.attributes('aria-selected')).toBe('true');
 
+    // 当前选中已在目标分类：再点同页签保持选中不变
+    await familyTab(wrapper, '麻将')!.trigger('click');
+    await flushPromises();
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+
     await familyTab(wrapper, '扑克')!.trigger('click');
     await flushPromises();
-    expect(store.activeModeKey, '切回扑克分类不自动改选中').toBe('mahjong:xlch');
+    expect(store.activeModeKey, '切回扑克自动选中首个扑克玩法').toBe('doudizhu');
     expect(isShown(wrapper, 'doudizhu')).toBe(true);
     expect(isShown(wrapper, 'mahjong:xlch')).toBe(false);
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('doudizhu');
     await cardOf(wrapper, 'doudizhu')!.trigger('click');
     await flushPromises();
     expect(store.activeModeKey).toBe('doudizhu');
@@ -290,7 +290,7 @@ describe('分类页签 + 变体网格', () => {
     await familyTab(wrapper, '麻将')!.trigger('keydown', { key: 'Enter' });
     await flushPromises();
     expect(familyTab(wrapper, '麻将')!.attributes('aria-selected')).toBe('true');
-    expect(store.activeModeKey).toBe('doudizhu');
+    expect(store.activeModeKey).toBe('mahjong:xzdd');
     const xlch = cardOf(wrapper, 'mahjong:xlch')!;
     expect(xlch.attributes('tabindex')).toBe('0');
     await xlch.trigger('keydown', { key: ' ' });
@@ -311,7 +311,7 @@ describe('分类页签 + 变体网格', () => {
     expect(isShown(wrapper, 'doudizhu')).toBe(false);
   });
 
-  it('配置在途点页签不阻止上次偏好恢复（恢复 mahjong:xlch/10）', async () => {
+  it('配置在途点页签：自动选中首个玩法并视为已交互，不被旧偏好覆盖', async () => {
     loginAs('u1');
     useGameStore().setClientConfig(normalizeClientConfig(allModesData() as never));
     recordLobbyEnter('u1', 'mahjong:xlch', 15);
@@ -323,14 +323,36 @@ describe('分类页签 + 变体网格', () => {
     const wrapper = mountLobby();
     await flushPromises();
     await familyTab(wrapper, '麻将')!.trigger('click');
+    const store = useGameStore();
+    expect(store.activeModeKey).toBe('mahjong:xzdd');
     resolveConfig(ALL);
     await flushPromises();
-    const store = useGameStore();
-    expect(store.activeModeKey, '页签不算用户已选，偏好仍恢复').toBe('mahjong:xlch');
-    expect(store.selectedBaseScore).toBe(15);
+    expect(store.activeModeKey, '点页签即用户交互，不被旧偏好覆盖').toBe('mahjong:xzdd');
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('mahjong:xzdd');
     expect(familyTab(wrapper, '麻将')!.attributes('aria-selected')).toBe('true');
-    expect(isShown(wrapper, 'mahjong:xlch')).toBe(true);
+    expect(isShown(wrapper, 'mahjong:xzdd')).toBe(true);
     expect(isShown(wrapper, 'doudizhu')).toBe(false);
+  });
+
+  it('配置在途点「当前已选中分类」页签：仍视为已交互，不被旧偏好覆盖', async () => {
+    loginAs('u1');
+    const store = useGameStore();
+    store.setClientConfig(normalizeClientConfig(allModesData() as never));
+    recordLobbyEnter('u1', 'paodekuai', 80);
+    let resolveConfig!: (v: unknown) => void;
+    const pending = new Promise<unknown>((r) => {
+      resolveConfig = r;
+    });
+    stubFetch(() => pending);
+    const wrapper = mountLobby();
+    await flushPromises();
+    expect(store.activeModeKey).toBe('doudizhu');
+
+    await familyTab(wrapper, '扑克')!.trigger('click'); // 当前已在扑克分类
+    resolveConfig(ALL);
+    await flushPromises();
+    expect(store.activeModeKey, '不被旧偏好 paodekuai 覆盖').toBe('doudizhu');
+    expect(familyTab(wrapper, '扑克')!.attributes('aria-selected')).toBe('true');
   });
 
   it('浏览分类在配置后失效（仅剩扑克）自动回落扑克，不出现全隐藏空白', async () => {

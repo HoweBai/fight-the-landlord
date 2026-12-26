@@ -379,7 +379,7 @@ const visibleFamilies = computed(() =>
     count: visibleModes.value.filter((m) => m.family === f.id).length,
   })).filter((f) => f.count > 0),
 );
-/** 用户通过页签浏览的分类（仅本地 UI 状态：不写 store/prefs，不改变选中玩法）。 */
+/** 用户通过页签浏览的分类（本地 UI 状态；切页签会在当前选中不属于该分类时自动选中该分类首个玩法）。 */
 const viewFamily = ref<GameModeFamily | null>(null);
 const selectedVisibleMode = computed(
   () => visibleModes.value.find((m) => modeKeyOf(m) === store.activeModeKey) ?? null,
@@ -445,9 +445,18 @@ function selectMode(key: string) {
   recordLobbyMode(auth.userId, key);
 }
 
-/** 点分类页签：只切浏览视图（不改变选中玩法/store/偏好/底分/场次）。 */
+/**
+ * 点分类页签：切浏览视图，并保证选中玩法落在当前分类（2026-12-26）。
+ *  - 点页签即用户交互（配置在途/重试时不被旧偏好覆盖，含点当前已选分类页签）；
+ *  - 当前选中已属于目标分类 ⇒ 保持不变；
+ *  - 否则自动选中该分类第一个可见/可玩玩法（走 `selectMode`：底分/场次回落 + 记上次选择）。
+ */
 function selectFamily(familyId: GameModeFamily): void {
+  markSelectionTouched();
   viewFamily.value = familyId;
+  if (selectedVisibleMode.value?.family === familyId) return;
+  const first = visibleModes.value.find((m) => m.family === familyId);
+  if (first) selectMode(modeKeyOf(first));
 }
 
 /** 点最近玩过 chip：先切到该玩法所属分类展示目标卡，再走点卡同款选中。 */
@@ -1160,7 +1169,8 @@ onUnmounted(() => stopBgm());
         <!--
           左：玩法选择（2026-12-21 方案 2）：一级分类页签（扑克/麻将）+ 两列变体网格 +
           最近玩过快捷。卡片仍按 `GAME_MODES` 渲染（`v-for`），非当前分类用 v-show 隐藏 wrap；
-          点分类页签只切换浏览视图，点玩法卡才切换选中。
+          点分类页签切浏览视图，并在当前选中不属于该分类时自动选中该分类首个玩法；
+          点玩法卡切换选中（2026-12-26）。
           🔴 **点卡 = 只切换选中**（不再跳页）：进开始游戏页靠右栏的底分卡。
           ⚠️ 玩法卡只显示名称与一句话说明：后端 `RoomInfo` 里**没有**的字段一律不造（不新增数据源）——
           例如「在线人数」后端根本没给这个字段，造它等于凭空新增一个数据源。
