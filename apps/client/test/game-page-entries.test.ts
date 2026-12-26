@@ -86,6 +86,7 @@ function gameConfig(): ClientConfigState {
     version: 5,
     games: {
       doudizhu: game('doudizhu'),
+      paodekuai: game('paodekuai'),
       mahjong: {
         ...game('mahjong'),
         variants: {
@@ -107,13 +108,15 @@ function mahjongRules(fanCap: number) {
   };
 }
 
-function setupStore(mode: { id: 'doudizhu' } | { id: 'mahjong'; variant: 'xzdd' | 'xlch' }) {
+function setupStore(
+  mode: { id: 'doudizhu' } | { id: 'paodekuai' } | { id: 'mahjong'; variant: 'xzdd' | 'xlch' },
+) {
   const store = useGameStore();
   store.setClientConfig(gameConfig());
   store.setMahjongRules('xzdd', mahjongRules(6));
   store.setMahjongRules('xlch', mahjongRules(5));
   if (mode.id === 'mahjong') store.setActiveMode('mahjong', mode.variant);
-  else store.setActiveMode('doudizhu');
+  else store.setActiveMode(mode.id);
   store.setSelectedBaseScore(15);
   return store;
 }
@@ -176,6 +179,37 @@ describe('Task 5：开始游戏页顶栏规则 / 战绩入口', () => {
     await flushPromises();
     expect(flat(wrapper.find('.game__bar .game__rule-open').text())).toBe('规则');
     expect(flat(wrapper.find('.game__bar .game__history-open').text())).toBe('战绩');
+  });
+
+  it('玩法横幅使用真实图标素材，场次卡不再重复显示 iconChar 徽章', async () => {
+    setupStore({ id: 'paodekuai' });
+    loginAndEnterGame();
+    const wrapper = mountGame();
+    await flushPromises();
+    const icon = wrapper.find('.game__hero-icon');
+    expect(icon.classes()).toContain('game__hero-icon--image');
+    expect(icon.attributes('src')).toBe('/static/ui/mode-pdk.png');
+    expect(wrapper.findAll('.game__hero-icon')).toHaveLength(1);
+    expect(wrapper.find('.game__hero-icon--fallback').exists()).toBe(false);
+    expect(wrapper.find('.game__scene-emblem').exists()).toBe(false);
+
+    const code = stripComments(
+      collectSourceFiles().find((f) => f.path === 'src/pages/game/game.vue')!.content,
+    );
+    expect(code, '缺图兜底分支保留').toContain('game__hero-icon--fallback');
+    expect(code).toContain('mode.iconChar');
+    const fallbackBlock = /\.game__hero-icon--fallback\s*\{([^}]*)\}/.exec(code)?.[1] ?? '';
+    expect(fallbackBlock, '兜底样式只挂 fallback').toMatch(/background:\s*linear-gradient/);
+    const imageBlock = /\.game__hero-icon--image\s*\{([^}]*)\}/.exec(code)?.[1] ?? '';
+    expect(imageBlock).not.toMatch(/background(?:-image)?\s*:/);
+    expect(imageBlock).not.toMatch(/border(?:-color)?\s*:/);
+    // 共享基块与小屏收敛块也不得带背景/边框（否则图片分支会继承朱红底/金框）
+    const baseBlocks = [...code.matchAll(/\.game__hero-icon\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+    expect(baseBlocks.length).toBeGreaterThanOrEqual(2);
+    for (const block of baseBlocks) {
+      expect(block).not.toMatch(/background(?:-image)?\s*:/);
+      expect(block).not.toMatch(/border(?:-color)?\s*:/);
+    }
   });
 
   it('点规则打开弹层且不跳页；关闭按钮与遮罩关闭，面板点击不关闭', async () => {

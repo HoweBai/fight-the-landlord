@@ -86,6 +86,7 @@ import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
 import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameModes";
+import { modeIconSrc } from "../../game/ui-icons";
 import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
 import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
 import SettingsDialog from "../../components/SettingsDialog.vue";
@@ -2058,7 +2059,14 @@ onUnmounted(() => stopBgm());
       <!-- 中央：场次名 + 底分 + 开始游戏 + 好友房 -->
       <view class="game__stage">
         <view class="game__hero">
-          <view class="game__hero-icon">{{ mode.iconChar }}</view>
+          <image
+            v-if="modeIconSrc(mode)"
+            class="game__hero-icon game__hero-icon--image"
+            :src="modeIconSrc(mode)"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <view v-else class="game__hero-icon game__hero-icon--fallback">{{ mode.iconChar }}</view>
           <view class="game__hero-body">
             <text class="game__hero-name">{{ mode.name }}</text>
             <text class="game__hero-sub">{{ mode.tagline }}</text>
@@ -2075,7 +2083,6 @@ onUnmounted(() => stopBgm());
               >底分 {{ selectedBaseScore }}</text
             >
           </view>
-          <view class="game__scene-emblem">{{ mode.iconChar }}</view>
         </view>
 
         <!-- 人数选择（仅当客户端能力 ∩ 服务端开放 > 1 且非匹配中）：标签 + 320px 分段控件 + 动态说明；
@@ -3857,8 +3864,13 @@ onUnmounted(() => stopBgm());
   width: 84px;
   height: 84px;
   flex: 0 0 auto;
-  border: $ftl-hairline solid $ftl-gf-gold-light;
   border-radius: $ftl-radius-md;
+}
+.game__hero-icon--image {
+  box-sizing: border-box;
+}
+.game__hero-icon--fallback {
+  border: $ftl-hairline solid $ftl-gf-gold-light;
   background: linear-gradient(180deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep);
   color: $ftl-gf-ivory;
   font-family: "STZhongsong", "SimSun", "Songti SC", serif;
@@ -3896,20 +3908,6 @@ onUnmounted(() => stopBgm());
 .game__scene-info { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .game__scene-name { color: $ftl-gf-ink; text-shadow: none; font-size: $ftl-font-xl; letter-spacing: 2px; }
 .game__scene-base { color: $ftl-gf-jade-light; font-size: $ftl-font-md; }
-.game__scene-emblem {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 78px;
-  height: 78px;
-  border: $ftl-hairline solid $ftl-gf-gold-light;
-  border-radius: $ftl-radius-md;
-  background: linear-gradient(180deg, $ftl-gf-jade, $ftl-gf-jade-deep);
-  color: $ftl-gf-gold-light;
-  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
-  font-size: $ftl-font-xl;
-  font-weight: 700;
-}
 .game__players { max-width: 780px; }
 .game__match { width: 780px; max-width: 100%; }
 .game__match .btn--primary { min-height: 82px; font-size: $ftl-font-lg; }
@@ -3918,10 +3916,10 @@ onUnmounted(() => stopBgm());
 /* —— 2026-12-26 小屏高度收敛：顶部对齐 + 紧凑横幅/场次/选项，避免文字与顶栏/按钮重叠 —— */
 .game__stage { justify-content: flex-start; overflow-y: auto; gap: 12px; padding: 8px 0 12px; }
 .game__hero { padding: 12px 22px; gap: 16px; }
-.game__hero-icon { width: 64px; height: 64px; font-size: $ftl-font-lg; }
+.game__hero-icon { width: 64px; height: 64px; }
+.game__hero-icon--fallback { font-size: $ftl-font-lg; }
 .game__hero-name { font-size: $ftl-font-lg; }
 .game__scene { padding: 14px 24px; }
-.game__scene-emblem { width: 64px; height: 64px; font-size: $ftl-font-lg; }
 .game__players { gap: 6px; }
 .game__players-row { flex-direction: row; align-items: center; width: 100%; gap: 12px; }
 .game__players-label { flex: 0 0 auto; }
