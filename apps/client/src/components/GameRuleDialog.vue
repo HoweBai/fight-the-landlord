@@ -16,7 +16,7 @@
  *    必须 `@include ftl-btn;` 并在本组件样式里覆盖小号/透明底/白字（父页 scoped `.btn`
  *    进不了子组件内部元素）。
  */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   buildMahjongRuleSummary,
   DEFAULT_MAHJONG_VARIANT,
@@ -383,6 +383,29 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   }
   return sections;
 });
+
+/** 当前选中的规则章节（左目录点击切换；越界由 activeIndex 收敛）。 */
+const activeSection = ref(0);
+const activeIndex = computed(() =>
+  Math.min(activeSection.value, Math.max(0, ruleSections.value.length - 1)),
+);
+function selectSection(index: number): void {
+  activeSection.value = index;
+}
+// 切玩法（含麻将规则异步刷新）后回到第一段。
+watch(
+  () => (mode.value ? modeKeyOf(mode.value) : ''),
+  () => {
+    activeSection.value = 0;
+  },
+);
+// sections 数量收缩时收敛到最后一个存在的章节，避免空白。
+watch(
+  () => ruleSections.value.length,
+  (len) => {
+    if (activeSection.value >= len) activeSection.value = Math.max(0, len - 1);
+  },
+);
 </script>
 
 <template>
@@ -394,7 +417,10 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   >
     <view class="rule-panel" :class="`${prefix}__rule-panel`" @click.stop>
       <view class="rule-head" :class="`${prefix}__rule-head`">
-        <text class="rule-title" :class="`${prefix}__rule-title`">{{ mode.name }} 玩法介绍</text>
+        <view class="rule-heading">
+          <text class="rule-title" :class="`${prefix}__rule-title`">{{ mode.name }} 玩法介绍</text>
+          <text class="rule-scope" :class="`${prefix}__rule-scope`">{{ scopeLabel }}</text>
+        </view>
         <button
           type="button"
           class="btn btn--small rule-close"
@@ -411,31 +437,50 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
         </button>
       </view>
       <!--
-        正文区：结构化渲染（运行时解析 description → section 列表）。
-        overflow-y: auto 让长内容可滚；max-height 限死面板高度不溢出屏幕。
+        正文区：左侧章节导航 + 右侧单段阅读。
+        ⚠️ 全部 section 必须留在 `.rule-body` DOM 内（v-show 只切可见性）——
+        既有测试按 `.xx__rule-body.text()` 读取全量规则文本。
       -->
-      <view class="rule-body" :class="`${prefix}__rule-body`">
-        <text class="rule-scope" :class="`${prefix}__rule-scope`">{{ scopeLabel }}</text>
-        <view
-          v-for="(section, si) in ruleSections"
-          :key="si"
-          class="rule-section"
-          :class="`${prefix}__rule-section`"
-        >
-          <view class="rule-section-title" :class="`${prefix}__rule-section-title`">
-            {{ section.title }}
-          </view>
-          <template v-for="(line, li) in section.lines" :key="li">
-            <text
-              v-if="line.type === 'text'"
-              class="rule-line"
-              :class="`${prefix}__rule-line`"
-            >{{ line.content }}</text>
-            <view v-else class="rule-bullet" :class="`${prefix}__rule-bullet`">
-              <text class="rule-bullet-dot" :class="`${prefix}__rule-bullet-dot`">·</text>
-              <text class="rule-bullet-text" :class="`${prefix}__rule-bullet-text`">{{ line.content }}</text>
+      <view class="rule-content" :class="`${prefix}__rule-content`">
+        <view class="rule-nav" :class="`${prefix}__rule-nav`" role="tablist" aria-label="规则章节">
+          <button
+            v-for="(section, si) in ruleSections"
+            :key="si"
+            type="button"
+            class="rule-nav-item"
+            :class="[
+              `${prefix}__rule-nav-item`,
+              { 'rule-nav-item--active': si === activeIndex },
+            ]"
+            role="tab"
+            :aria-selected="si === activeIndex ? 'true' : 'false'"
+            @click="selectSection(si)"
+          >{{ section.title }}</button>
+        </view>
+        <view class="rule-body" :class="`${prefix}__rule-body`" :key="activeIndex">
+          <view
+            v-for="(section, si) in ruleSections"
+            :key="si"
+            v-show="si === activeIndex"
+            class="rule-section"
+            :class="`${prefix}__rule-section`"
+            role="tabpanel"
+          >
+            <view class="rule-section-title" :class="`${prefix}__rule-section-title`">
+              {{ section.title }}
             </view>
-          </template>
+            <template v-for="(line, li) in section.lines" :key="li">
+              <text
+                v-if="line.type === 'text'"
+                class="rule-line"
+                :class="`${prefix}__rule-line`"
+              >{{ line.content }}</text>
+              <view v-else class="rule-bullet" :class="`${prefix}__rule-bullet`">
+                <text class="rule-bullet-dot" :class="`${prefix}__rule-bullet-dot`">·</text>
+                <text class="rule-bullet-text" :class="`${prefix}__rule-bullet-text`">{{ line.content }}</text>
+              </view>
+            </template>
+          </view>
         </view>
       </view>
     </view>
@@ -477,10 +522,10 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   display: flex;
   flex-direction: column;
   gap: $ftl-space-5;
-  width: 640px;
-  max-width: 90%;
-  max-height: 80%;
-  padding: $ftl-space-6;
+  width: 1040px;
+  max-width: 88%;
+  max-height: 86%;
+  padding: $ftl-space-7;
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
@@ -492,14 +537,65 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   justify-content: space-between;
   gap: $ftl-space-5;
 }
+.rule-heading {
+  display: flex;
+  flex-direction: column;
+  gap: $ftl-space-2;
+  min-width: 0;
+}
 .rule-title {
   color: $ftl-color-on-primary;
   font-size: $ftl-font-lg;
   font-weight: 700;
   line-height: 1.2;
 }
+.rule-content {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: $ftl-space-6;
+  min-height: 0;
+}
+.rule-nav {
+  display: flex;
+  flex: 0 0 220px;
+  flex-direction: column;
+  gap: $ftl-space-3;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: $ftl-space-2;
+}
+.rule-nav-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: $ftl-space-4 $ftl-space-5;
+  border: $ftl-hairline solid transparent;
+  border-radius: $ftl-radius-md;
+  background: transparent;
+  background-image: none;
+  color: $ftl-gf-ink-soft;
+  font-size: $ftl-font-sm;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.rule-nav-item::after {
+  border: none;
+}
+.rule-nav-item--active {
+  border-color: $ftl-gf-gold-light;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink;
+  font-weight: 700;
+}
 .rule-body {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -510,24 +606,28 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
 .rule-section {
   display: flex;
   flex-direction: column;
-  gap: $ftl-space-3;
+  gap: $ftl-space-4;
+  padding: $ftl-space-6;
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.35);
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-gf-paper-deep, 0.55);
 }
 .rule-section-title {
   padding-left: $ftl-space-3;
   border-left: 4px solid $ftl-color-gold;
   color: $ftl-color-gold-light;
-  font-size: $ftl-font-md;
+  font-size: $ftl-font-lg;
   font-weight: 700;
   line-height: 1.3;
 }
 .rule-line {
   color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
+  font-size: $ftl-font-md;
+  line-height: 1.8;
 }
 .rule-bullet {
   display: flex;
-  gap: $ftl-space-2;
+  gap: $ftl-space-3;
   align-items: flex-start;
 }
 .rule-bullet-dot {
@@ -535,12 +635,12 @@ const ruleSections = computed<readonly RuleSection[]>(() => {
   margin-top: 2px;
   color: rgba($ftl-color-gold, 0.8);
   font-size: $ftl-font-md;
-  line-height: 1.7;
+  line-height: 1.8;
 }
 .rule-bullet-text {
   color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
+  font-size: $ftl-font-md;
+  line-height: 1.8;
 }
 /**
  * 关闭按钮样式自持：`@include ftl-btn` 提供骨架/干掉 uni-button ::after 细边；

@@ -11,6 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
@@ -961,5 +962,56 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
       view: mjView('sx', { preset: 'shanxi', sx: {} } as never),
     });
     expect(minimalSxView.find('.table__rule-scope').text()).not.toBe('本局规则（对局快照）');
+  });
+});
+
+describe('2026-12-26 规则弹层：加宽 + 章节导航', () => {
+  it('章节导航：默认第一段可见，点击切换只显示目标 section，全文仍在 DOM', async () => {
+    const wrapper = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    const navItems = wrapper.findAll('.rule-nav-item');
+    const sections = wrapper.findAll('.rule-section');
+    expect(navItems.length).toBe(sections.length);
+    expect(navItems.length).toBeGreaterThan(1);
+    expect(navItems.map((n) => n.text().trim())).toEqual(
+      wrapper.findAll('.rule-section-title').map((t) => t.text().trim()),
+    );
+    expect(navItems[0]!.classes()).toContain('rule-nav-item--active');
+    expect(sections[0]!.element.style.display).not.toBe('none');
+    expect(sections[1]!.element.style.display).toBe('none');
+
+    await navItems[1]!.trigger('click');
+    expect(wrapper.findAll('.rule-nav-item')[1]!.classes()).toContain('rule-nav-item--active');
+    expect(wrapper.findAll('.rule-section')[0]!.element.style.display).toBe('none');
+    expect(wrapper.findAll('.rule-section')[1]!.element.style.display).not.toBe('none');
+    expect(wrapper.find('.rule-body').text(), '非当前段文本仍在 DOM').toContain('王炸');
+  });
+
+  it('切换 modeKey 后章节复位到第一段，不越界', async () => {
+    const wrapper = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    const navItems = wrapper.findAll('.rule-nav-item');
+    await navItems[navItems.length - 1]!.trigger('click');
+    await wrapper.setProps({ modeKey: 'paodekuai' });
+    await nextTick();
+    const first = wrapper.findAll('.rule-section')[0]!;
+    expect(first.element.style.display).not.toBe('none');
+    expect(wrapper.findAll('.rule-nav-item')[0]!.classes()).toContain('rule-nav-item--active');
+    expect(wrapper.find('.rule-body').text()).toContain('超时与托管');
+  });
+
+  it('源码级：加宽面板、flex 内容区与双写锚点', () => {
+    const component = collectSourceFiles().find(
+      (f) => f.path === 'src/components/GameRuleDialog.vue',
+    )!;
+    const code = stripComments(component.content);
+    const style = [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    expect(style).toMatch(/\.rule-panel\s*\{[^}]*width:\s*1040px/);
+    expect(style).toMatch(/\.rule-panel\s*\{[^}]*max-width:\s*88%/);
+    expect(style).toMatch(/\.rule-panel\s*\{[^}]*max-height:\s*86%/);
+    expect(style).toMatch(/\.rule-content\s*\{[^}]*min-height:\s*0/);
+    expect(style).toMatch(/\.rule-nav\s*\{[^}]*min-height:\s*0/);
+    expect(code).toContain('v-show="si === activeIndex"');
+    expect(code).toContain('${prefix}__rule-nav');
   });
 });
