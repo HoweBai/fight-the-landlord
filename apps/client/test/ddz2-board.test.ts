@@ -198,7 +198,7 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     expect(wrapper.find('.table__phase-overlay').exists()).toBe(false);
   });
 
-  it('源码级：2 人 24 张手牌宽度账目 ≤1294 且重叠覆盖规则存在', () => {
+  it('源码级：2 人 24 张手牌宽度账目 ≤1278 且重叠覆盖规则存在', () => {
     const sources = collectSourceFiles();
     const src = stripComments(
       sources.find((f) => f.path === 'src/components/table/ddz/DdzBoard.vue')!.content,
@@ -206,7 +206,7 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     const scss = stripComments(sources.find((f) => f.path === 'src/uni.scss')!.content);
     const overlapTwo = Number(/\$ftl-card-overlap-two:\s*(\d+)px/.exec(scss)?.[1]);
     expect(overlapTwo).toBeGreaterThan(0);
-    expect(155 + 23 * (155 - overlapTwo)).toBeLessThanOrEqual(1294);
+    expect(155 + 23 * (155 - overlapTwo)).toBeLessThanOrEqual(1278);
     expect(src).toMatch(
       /\.table--two \.table__me :deep\(\.hand \.card \+ \.card\)\s*\{[^}]*margin-left:\s*-\$ftl-card-overlap-two;/,
     );

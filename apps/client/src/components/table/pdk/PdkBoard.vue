@@ -1286,9 +1286,9 @@ function onTrustee(on: boolean): void {
 }
 /* 2026-12-26 方案 A：深青玉绒面 + 木金感桌沿（不改变任何几何/锚点） */
 .pdk {
-  margin: 10px;
-  width: auto;
-  height: auto;
+  margin: $ftl-space-4;
+  width: calc(100% - #{$ftl-space-4 * 2});
+  height: calc(100% - #{$ftl-space-4 * 2});
   border-radius: 28px;
   background: radial-gradient(ellipse at 50% 42%, $ftl-gf-felt-1 0%, $ftl-gf-felt-2 48%, $ftl-gf-felt-3 100%);
   box-shadow:

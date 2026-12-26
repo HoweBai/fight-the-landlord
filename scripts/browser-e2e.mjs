@@ -1241,7 +1241,8 @@ async function runPdkScenario(cdp, playerCount = 3) {
         const bar = document.querySelector('.pdk__action-bar');
         const topSlot = document.querySelector('.pdk__four-slot--top');
         const topTimer = document.querySelector('.pdk__four-timer--top .turn-timer');
-        if (!top || !left || !right || !stage || !center || !canvas || !bar || !topSlot) return null;
+        const board = document.querySelector('.pdk');
+        if (!top || !left || !right || !stage || !center || !canvas || !bar || !topSlot || !board) return null;
         const rect = (el) => {
           const b = el.getBoundingClientRect();
           return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
@@ -1253,6 +1254,7 @@ async function runPdkScenario(cdp, playerCount = 3) {
           stage: rect(stage),
           center: rect(center),
           canvas: rect(canvas),
+          board: rect(board),
           bar: rect(bar),
           topSlot: rect(topSlot),
           topTimer: topTimer ? rect(topTimer) : null,
@@ -1281,6 +1283,17 @@ async function runPdkScenario(cdp, playerCount = 3) {
           geometry.stage.bottom <= geometry.bar.top + 1 &&
           (!geometry.topTimer || geometry.topTimer.bottom <= geometry.topSlot.top + 1),
         JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
+      );
+      check(
+        'S6.4(4p)：牌桌铺满画布（.pdk 宽高 ≥ 96% 画布）',
+        geometry !== null &&
+          geometry.board.width >= geometry.canvas.width * 0.96 &&
+          geometry.board.height >= geometry.canvas.height * 0.96,
+        JSON.stringify({
+          board: geometry?.board,
+          canvas: geometry?.canvas,
+          currentPlayer: state.pdkCurrentPlayer,
+        }),
       );
     } finally {
       await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {});

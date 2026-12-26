@@ -1815,12 +1815,12 @@ function onTrustee(on: boolean): void {
  *
  * 2026-10-11 用户裁决：**白色底板整段删除**（旧 `$ftl-color-surface-muted` + 圆角）——
  * 欢乐斗地主的手牌与底栏直接浮在牌桌底纹上，没有横贯底部的白卡。内边距保留（它还是
- * U1「可用宽 1294」账目的一项，见 `card-hand-interaction` 的源码闸）。
+ * U1「可用宽 1278」账目的一项，见 `card-hand-interaction` 的源码闸）。
  *
  * ⚠️ 手牌与信息条都留在本块内：`.table__me .card` 必须只数得到手牌（探针数它 ≥17）。
- * ⚠️ **左右内边距必须是 `$ftl-space-4`(8)** —— 它是 U1 算账那个「16:9 最紧档可用宽 1294」
- * 的一项（最小设计宽 1334 − `.table` 两侧 12 − 本块两侧 8）。改它就必须**一起重算**
- * `card-hand-interaction` 的 U1 判据；非 16:9 设计宽更大，1294 是最坏值而非常态值。
+ * ⚠️ **左右内边距必须是 `$ftl-space-4`(8)** —— 它是 U1 算账那个「16:9 最紧档可用宽 1278」
+ * 的一项（最小设计宽 1334 − 牌桌根 2×8 margin − `.table` 两侧 12 − 本块两侧 8）。改它就必须**一起重算**
+ * `card-hand-interaction` 的 U1 判据；非 16:9 设计宽更大，1278 是最坏值而非常态值。
  * ⚠️ 竖向内边距给小：手牌已经 202 高，再多就把中段挤没了（纵向预算见 spec §2.2）。
  */
 .table__me {
@@ -1916,11 +1916,11 @@ function onTrustee(on: boolean): void {
  * 手牌区（片② R732 / 2026-10-10 用户裁决）：牌**互相压住**，**恒单行**，
  * 相邻牌重叠量是**恒等令牌**（不随张数变化，参考欢乐斗地主）。
  *
- * 算账（**16:9 最紧档**：最小设计宽 1334，可用宽 **1294** = 1334 − `.table` 两侧 12 −
- * `.table__me` 两侧 8；宽于 16:9 的视口设计宽更大，手牌两侧只多居中余量，账目更宽松）：
+ * 算账（**16:9 最紧档**：最小设计宽 1334，可用宽 **1278** = 1334 − 牌桌根 2×8 margin −
+ * `.table` 两侧 12 − `.table__me` 两侧 8；宽于 16:9 的视口设计宽更大，手牌两侧只多居中余量，账目更宽松）：
  *   pitch = 155 − 96 = 59
  *   13 张 = 155 + 12 × 59 = 863；17 张 = 1099
- *   20 张 = 155 + 19 × 59 = **1276** ≤ 1294 ✅ 最密极端也单行，余量 18
+ *   20 张 = 155 + 19 × 59 = **1276** ≤ 1278 ✅ 最密极端也单行，余量 2
  * 牌行短时 `justify-content: center` 居中留白 —— **不拉伸**（牌本身 flex: 0 0 固定宽）。
  * 牌高 `$ftl-card-h`(202)，比例 0.767，贴住源图 80×104 的 0.769（差 0.3%）。
  *
@@ -1951,7 +1951,7 @@ function onTrustee(on: boolean): void {
 .table__me :deep(.hand .card + .card) {
   margin-left: -$ftl-card-overlap;
 }
-/* 2 人地主最多 24 张：固定重叠令牌收紧一档（pitch 48 ⇒ 24 张 1259 ≤ 1294） */
+/* 2 人地主最多 24 张：固定重叠令牌收紧一档（pitch 48 ⇒ 24 张 1259 ≤ 1278） */
 .table--two .table__me :deep(.hand .card + .card) {
   margin-left: -$ftl-card-overlap-two;
 }
@@ -2149,9 +2149,9 @@ function onTrustee(on: boolean): void {
 }
 /* 2026-12-26 方案 A：深青玉绒面 + 木金感桌沿（不改变任何几何/锚点） */
 .table {
-  margin: 10px;
-  width: auto;
-  height: auto;
+  margin: $ftl-space-4;
+  width: calc(100% - #{$ftl-space-4 * 2});
+  height: calc(100% - #{$ftl-space-4 * 2});
   border-radius: 28px;
   background: radial-gradient(ellipse at 50% 42%, $ftl-gf-felt-1 0%, $ftl-gf-felt-2 48%, $ftl-gf-felt-3 100%);
   box-shadow:
