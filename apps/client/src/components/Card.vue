@@ -54,8 +54,8 @@ const props = withDefaults(
     suit?: number;
     selected?: boolean;
     disabled?: boolean;
-    /** 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（40×52）。片② / R731。 */
-    size?: "normal" | "mid" | "small";
+    /** 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（50×65）· `play4` = 跑得快 4 人出牌（66×86）。片② / R731；2026-12-26 新增 play4。 */
+    size?: "normal" | "mid" | "small" | "play4";
     /**
      * 牌背（➌「牌背扇」的依赖，➏ 的底牌位共用同一份实现）。
      *
@@ -238,6 +238,14 @@ function onClick() {
   /* 牌小阴影同步减半（底牌簇再由 BottomCards 放大尺寸，投影仍用本小档，观感一致）。 */
   box-shadow: $ftl-shadow-card-sm;
 }
+/** 跑得快 4 人共用出牌档（66×86；四家出牌统一使用，2026-12-26）。 */
+.card--play4 {
+  flex-basis: $ftl-card-play4-w;
+  width: $ftl-card-play4-w;
+  height: $ftl-card-play4-h;
+  font-size: $ftl-font-card-small;
+  box-shadow: $ftl-shadow-card-sm;
+}
 .card--red {
   color: $ftl-color-danger;
 }
@@ -307,7 +315,8 @@ function onClick() {
   font-size: $ftl-font-card;
   line-height: 1;
 }
-.card--small .card__center {
+.card--small .card__center,
+.card--play4 .card__center {
   font-size: $ftl-font-card-small;
 }
 /**

@@ -571,7 +571,7 @@ describe('➍ 源码级判据（F10）', () => {
    * ⚠️ **2026-10-10 用户裁决：重叠恒等**（参考欢乐斗地主）：间距不随张数变化，
    * 不再有 `handOverlap` 压缩分支 —— 令牌值直接按最密极端（20 张）取档。
    */
-  it('源码级：三档牌框各自贴住真牌 0.769；手牌重叠恒等且 1..20 张全部单行（U1 算账；固定间距）', () => {
+  it('源码级：四档牌框各自贴住真牌 0.769；手牌重叠恒等且 1..20 张全部单行（U1 算账；固定间距）', () => {
     /** 从 `uni.scss` 现读一个 **px** 令牌的数值。 */
     const token = (name: string): number => {
       const m = new RegExp(`^\\$${name}:\\s*(\\d+)px;`, 'm').exec(UNI_SCSS);
@@ -588,6 +588,7 @@ describe('➍ 源码级判据（F10）', () => {
       ['手牌', 'ftl-card-w', 'ftl-card-h'],
       ['出牌', 'ftl-card-mid-w', 'ftl-card-mid-h'],
       ['底牌', 'ftl-card-w-small', 'ftl-card-h-small'],
+      ['4人出牌', 'ftl-card-play4-w', 'ftl-card-play4-h'],
     ];
     for (const [label, wTok, hTok] of tiers) {
       const tw = token(wTok);
@@ -677,6 +678,21 @@ describe('➍ 源码级判据（F10）', () => {
    * 扇形里牌按 DOM 顺序绘制，后一张本来压着前一张右缘；若选中牌带 `z-index`，
    * 它会跳到后一张之上、盖住邻牌左上角的点数角标。jsdom 不布局 ⇒ 只能钉源码。
    */
+  it('源码级：Card.vue 定义 .card--play4 尺寸规则与 play4 中心字号降档', () => {
+    const card = stripComments(
+      collectSourceFiles().find((f) => f.path === 'src/components/Card.vue')!.content,
+    );
+    const block = /\.card--play4\s*\{([^}]*)\}/.exec(card)?.[1] ?? '';
+    expect(block, '.card--play4 规则必须存在').not.toBe('');
+    expect(block).toMatch(/flex-basis:\s*\$ftl-card-play4-w;/);
+    expect(block).toMatch(/width:\s*\$ftl-card-play4-w;/);
+    expect(block).toMatch(/height:\s*\$ftl-card-play4-h;/);
+    const center =
+      /\.card--small \.card__center,\s*\.card--play4 \.card__center\s*\{([^}]*)\}/.exec(card)?.[1] ??
+      '';
+    expect(center).toContain('$ftl-font-card-small');
+  });
+
   it('源码级：.card--selected 不得声明 z-index（抬起不改变绘制顺序 ⇒ 不新增遮挡）', () => {
     const card = collectSourceFiles().find((f) => f.path === 'src/components/Card.vue');
     expect(card, '源码扫描器必须真的读到 Card.vue').toBeDefined();

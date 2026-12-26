@@ -34,13 +34,13 @@ const props = withDefaults(
      */
     selected?: readonly number[];
     /**
-     * 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（40×52）。
+     * 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（50×65）· `play4` = 跑得快 4 人出牌（66×86）。
      *
      * ⚠️ **默认是 `mid`**（片② / R731 起）：出牌区（`PlayArea`）**不传** `size`，走的就是这个默认值，
      * 而它的档位正是 `mid`。三个消费方：手牌 = `normal`（显式传）· 出牌区 = `mid`（走默认）·
      * 底牌 = `small`（`BottomCards` 显式传）。**不要把默认值改回 `small`。**
      */
-    size?: 'normal' | 'mid' | 'small';
+    size?: 'normal' | 'mid' | 'small' | 'play4';
     emptyText?: string;
     /**
      * §8 入场动效档。**由本组件统一持有**（它是渲染牌的那个组件），消费方只挑档：
