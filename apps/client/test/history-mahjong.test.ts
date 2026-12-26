@@ -102,27 +102,34 @@ function mountHistory(records: MahjongRecordView[] = []) {
   return { wrapper, calls };
 }
 
-/**
- * 选麻将：按「文本包含 麻将」找选项（不钉死标签形态 —— 标签形态由第一个用例单独钉）。
- * 这样本文件其余用例在「去重前」也能走到渲染面，RED 失败点各自有判别力。
- */
-async function chooseMahjong(wrapper: ReturnType<typeof mountHistory>['wrapper']): Promise<void> {
+async function chooseMahjong(
+  wrapper: ReturnType<typeof mountHistory>['wrapper'],
+  variantName = '全部麻将',
+): Promise<void> {
   await wrapper.find('.history__select').trigger('click');
-  const item = wrapper
+  const mother = wrapper
     .findAll('.history__dropdown-item')
-    .find((w) => flat(w.text()).includes('麻将'));
-  expect(item, '缺麻将玩法选项').toBeTruthy();
+    .find((w) => flat(w.find('.history__dropdown-label').text()) === '麻将');
+  expect(mother, '缺麻将一级选项').toBeTruthy();
+  await mother!.trigger('click');
+  await flushPromises();
+  const item = wrapper
+    .findAll('.history__dropdown-sub .history__dropdown-item')
+    .find((w) => flat(w.text()) === variantName);
+  expect(item, `缺麻将子选项：${variantName}`).toBeTruthy();
   await item!.trigger('click');
   await flushPromises();
 }
 
-describe('T32 ① 玩法筛选：麻将按 GameType 去重（T25 双卡不得漏进筛选）', () => {
+describe('T32 ① 玩法筛选：一级玩法 + 麻将二级变体', () => {
   it('玩法下拉四条（斗地主/二人斗地主/麻将/跑得快）——「麻将」只出现一次', async () => {
     const { wrapper } = mountHistory();
     await flushPromises();
 
     await wrapper.find('.history__select').trigger('click');
-    const labels = wrapper.findAll('.history__dropdown-item').map((i) => flat(i.text()));
+    const labels = wrapper
+      .findAll('.history__dropdown > .history__dropdown-item .history__dropdown-label')
+      .map((i) => flat(i.text()));
 
     expect(labels, '历史接口按玩法/人数筛：斗地主、二人斗地主、麻将、跑得快').toEqual([
       '斗地主',
@@ -142,6 +149,194 @@ describe('T32 ① 玩法筛选：麻将按 GameType 去重（T25 双卡不得漏
     expect(calls.at(-1)!.url).toContain('gameType=mahjong');
     expect(wrapper.findAll('.history__card')).toHaveLength(1);
     expect(flat(wrapper.find('.history__card').text())).toContain('4 人局');
+  });
+
+  it('点「麻将」不立即请求，展开全部麻将 + 6 个变体；选变体带 variant 查询', async () => {
+    const { wrapper, calls } = mountHistory([mahjongRecord()]);
+    await flushPromises();
+    const before = calls.length;
+    await wrapper.find('.history__select').trigger('click');
+    const mother = wrapper
+      .findAll('.history__dropdown-item')
+      .find((w) => flat(w.find('.history__dropdown-label').text()) === '麻将');
+    await mother!.trigger('click');
+    await flushPromises();
+    expect(calls.length, '点一级麻将只展开子菜单').toBe(before);
+    expect(
+      wrapper.findAll('.history__dropdown-sub .history__dropdown-item').map((w) => flat(w.text())),
+    ).toEqual([
+      '全部麻将',
+      '血战到底',
+      '血流成河',
+      '红中血战',
+      '红中血流',
+      '广东推倒胡',
+      '山西麻将',
+    ]);
+
+    const xzdd = wrapper
+      .findAll('.history__dropdown-sub .history__dropdown-item')
+      .find((w) => flat(w.text()) === '血战到底')!;
+    await xzdd.trigger('click');
+    await flushPromises();
+    const url = calls.at(-1)!.url;
+    expect(url).toContain('gameType=mahjong');
+    expect(url).toContain('variant=xzdd');
+    expect(flat(wrapper.find('.history__select-value').text())).toBe('麻将·血战到底');
+    expect(wrapper.findAll('.history__card')).toHaveLength(1);
+  });
+
+  it('全部麻将不带 variant；切到斗地主后再切回麻将变体正常', async () => {
+    const { wrapper, calls } = mountHistory();
+    await flushPromises();
+    await chooseMahjong(wrapper, '血流成河');
+    expect(calls.at(-1)!.url).toContain('variant=xlch');
+
+    await wrapper.find('.history__select').trigger('click');
+    const mother = wrapper.findAll('.history__dropdown-item').find(
+      (w) => flat(w.find('.history__dropdown-label').text()) === '麻将',
+    )!;
+    await mother.trigger('click');
+    await flushPromises();
+    const allMj = wrapper.findAll('.history__dropdown-sub .history__dropdown-item').find(
+      (w) => flat(w.text()) === '全部麻将',
+    )!;
+    await allMj.trigger('click');
+    await flushPromises();
+    expect(calls.at(-1)!.url).toContain('gameType=mahjong');
+    expect(calls.at(-1)!.url).not.toContain('variant=');
+    expect(flat(wrapper.find('.history__select-value').text())).toBe('麻将');
+
+    await wrapper.find('.history__select').trigger('click');
+    const ddz = wrapper.findAll('.history__dropdown-item').find(
+      (w) => flat(w.find('.history__dropdown-label').text()) === '斗地主',
+    )!;
+    await ddz.trigger('click');
+    await flushPromises();
+    expect(calls.at(-1)!.url).not.toContain('gameType=');
+    expect(calls.at(-1)!.url).not.toContain('variant=');
+
+    await wrapper.find('.history__select').trigger('click');
+    const mother2 = wrapper.findAll('.history__dropdown-item').find(
+      (w) => flat(w.find('.history__dropdown-label').text()) === '麻将',
+    )!;
+    await mother2.trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.history__dropdown-sub .history__dropdown-item--active')).toHaveLength(0);
+    const xlch = wrapper.findAll('.history__dropdown-sub .history__dropdown-item').find(
+      (w) => flat(w.text()) === '血流成河',
+    )!;
+    await xlch.trigger('click');
+    await flushPromises();
+    expect(calls.at(-1)!.url).toContain('gameType=mahjong');
+    expect(calls.at(-1)!.url).toContain('variant=xlch');
+    expect(flat(wrapper.find('.history__select-value').text())).toBe('麻将·血流成河');
+  });
+
+  it('单菜单互斥：子菜单展开后点「场次」再回「玩法」不残留；遮罩点击收起', async () => {
+    const { wrapper } = mountHistory();
+    await flushPromises();
+    await wrapper.find('.history__select').trigger('click');
+    const mother = wrapper.findAll('.history__dropdown-item').find(
+      (w) => flat(w.find('.history__dropdown-label').text()) === '麻将',
+    )!;
+    await mother.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.history__dropdown-sub').exists()).toBe(true);
+
+    const groups = wrapper.findAll('.history__filter-group');
+    await groups[1]!.find('.history__select').trigger('click'); // 场次
+    await flushPromises();
+    await groups[0]!.find('.history__select').trigger('click'); // 回玩法
+    await flushPromises();
+    expect(wrapper.find('.history__dropdown-sub').exists(), '子菜单不残留').toBe(false);
+
+    await wrapper.find('.history__filter-shade').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.history__dropdown').exists()).toBe(false);
+  });
+
+  it('二人斗地主 → 空结果麻将变体：显示空态而不是空白列表', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('playerCount=2')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                code: 0,
+                data: {
+                  items: [
+                    {
+                      gameType: 'doudizhu',
+                      playerCount: 2,
+                      roomCode: 'D2',
+                      mode: 'random',
+                      endedAt: T0,
+                      baseScore: 15,
+                      winner: 'landlord',
+                      landlordSeat: 0,
+                      letCount: 0,
+                      grabCount: 0,
+                      multiplier: 1,
+                      spring: 'none',
+                      landlordScoreChange: 15,
+                      farmerScoreChange: -15,
+                      mySeat: 0,
+                      moneyDelta: null,
+                      bottomCards: [
+                        { r: 3, s: 0 },
+                        { r: 4, s: 0 },
+                        { r: 5, s: 0 },
+                      ],
+                      deadCards: Array.from({ length: 9 }, () => ({ r: 6, s: 0 })),
+                      players: [
+                        {
+                          seat: 0,
+                          nickname: null,
+                          role: 'landlord',
+                          scoreChange: 15,
+                          won: true,
+                          hand: Array.from({ length: 21 }, () => ({ r: 3, s: 0 })),
+                        },
+                        {
+                          seat: 1,
+                          nickname: null,
+                          role: 'farmer',
+                          scoreChange: -15,
+                          won: false,
+                          hand: Array.from({ length: 21 }, () => ({ r: 3, s: 0 })),
+                        },
+                      ],
+                    },
+                  ],
+                  nextCursor: null,
+                },
+              }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ code: 0, data: { items: [], nextCursor: null } }),
+        };
+      }),
+    );
+    const wrapper = mount(HistoryPage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    await wrapper.find('.history__select').trigger('click');
+    const ddz2 = wrapper
+      .findAll('.history__dropdown-item')
+      .find((w) => flat(w.text()).includes('二人斗地主'))!;
+    await ddz2.trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.history__card')).toHaveLength(1);
+
+    await chooseMahjong(wrapper, '血战到底');
+    expect(wrapper.findAll('.history__card')).toHaveLength(0);
+    expect(flat(wrapper.find('.history__empty').text())).toContain('还没有对局记录');
   });
 });
 

@@ -739,6 +739,14 @@ describe('⑦ 下拉选择器：flex 居中骨架（uni-button 基样式 display
     const itemBlock = historySrc.slice(itemStart, itemStart + 1200);
     expect(itemBlock, '下拉选项必须是 flex 居中').toMatch(/display\s*:\s*flex\s*;/);
   });
+
+  it('下拉与子菜单样式：min-width 200px，选项不换行', () => {
+    const historySrc = stripComments(readFileSync(join(SRC_ROOT, 'pages/history/history.vue'), 'utf8'));
+    expect(historySrc).toMatch(/\.history__dropdown\s*\{[^}]*min-width:\s*200px/);
+    expect(historySrc).toMatch(/\.history__dropdown-sub\s*\{[^}]*min-width:\s*200px/);
+    const itemBlock = /\.history__dropdown-item\s*\{([^}]*)\}/.exec(historySrc)?.[1] ?? '';
+    expect(itemBlock).toContain('white-space: nowrap');
+  });
 });
 
 /**

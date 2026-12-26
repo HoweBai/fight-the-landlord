@@ -78,6 +78,10 @@ const ddz2Records = ref<Ddz2Record[]>([]);
  * 缺省斗地主 —— 旧行为/旧客户端零破坏；切玩法 = 重置列表 + cursor 重新拉第一页。
  */
 const filterGame = ref<HistoryGame>('doudizhu');
+/** 麻将二级变体筛选：`undefined` = 全部麻将；仅 `filterGame === 'mahjong'` 时有意义。 */
+const filterMahjongVariant = ref<MahjongVariant | undefined>(undefined);
+/** 麻将二级子菜单展开态（与 activeFilter 互斥复位）。 */
+const mahjongSubmenuOpen = ref(false);
 /** 不透明游标：`null` = 没有下一页。 */
 const nextCursor = ref<string | null>(null);
 /** 首次请求在挂载时发出 ⇒ 初值 `true`，防「加载中 → 空态」闪跳。 */
@@ -115,7 +119,13 @@ const activeFilter = ref<FilterKey | null>(null);
  * 点另一个 trigger 切换打开项。
  */
 function toggleFilter(key: FilterKey) {
-  activeFilter.value = activeFilter.value === key ? null : key;
+  if (activeFilter.value === key) {
+    activeFilter.value = null;
+    mahjongSubmenuOpen.value = false;
+    return;
+  }
+  activeFilter.value = key;
+  mahjongSubmenuOpen.value = false;
 }
 
 /** 标签 → 显示值（下拉触发按钮用）。 */
@@ -126,11 +136,9 @@ const GAME_LABEL: Readonly<Record<HistoryGame, string>> = {
   mahjong: '麻将',
 };
 /**
- * 历史页可筛的玩法（三种记录表都已接入）：**按 GameType 去重**（T32）。
- * T25 把 `GAME_MODES` 的麻将拆成「血战到底 / 血流成河」两条**卡片**，但历史接口
- * 仍按 `gameType=mahjong` 一次覆盖两种变体 ⇒ 下拉必须一个玩法一条
- * （直接复用 `GAME_MODES` 会出现两条「麻将」，同一张表被筛两次且 `:key` 撞车）。
- * 标签取 `GAME_LABEL`（与触发按钮同源，显示「麻将」而不是某一张变体卡的名字）。
+ * 历史页一级玩法（三种记录表都已接入）：**按 GameType 去重**（T32）。
+ * 麻将的具体变体（血战/血流/红中/推倒胡/山西）走二级子菜单（2026-12-26），
+ * 一级仍只有一条「麻将」；子项数据与大厅 `GAME_MODES.shortName` 同源。
  */
 type HistoryGame = 'doudizhu' | 'doudizhu2p' | 'paodekuai' | 'mahjong';
 const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = (() => {
@@ -142,6 +150,22 @@ const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = (()
   out.splice(at + 1, 0, { id: 'doudizhu2p', name: '二人斗地主' });
   return out;
 })();
+/** 麻将二级子项：从 `GAME_MODES` 的麻将条目生成（显式收窄 `variant`，`as const` 联合无此键）。 */
+const HISTORY_MAHJONG_VARIANTS: ReadonlyArray<{ variant: MahjongVariant; name: string }> =
+  GAME_MODES.reduce<Array<{ variant: MahjongVariant; name: string }>>((acc, m) => {
+    const mode = m as { variant?: MahjongVariant; name: string; shortName: string };
+    if (mode.variant !== undefined) {
+      acc.push({ variant: mode.variant, name: mode.shortName || mode.name });
+    }
+    return acc;
+  }, []);
+/** 触发按钮文案：非麻将用一级标签；麻将选了具体变体显示「麻将·短名」。 */
+const historyGameLabel = computed(() => {
+  if (filterGame.value !== 'mahjong') return GAME_LABEL[filterGame.value];
+  if (filterMahjongVariant.value === undefined) return GAME_LABEL.mahjong;
+  const found = HISTORY_MAHJONG_VARIANTS.find((v) => v.variant === filterMahjongVariant.value);
+  return found ? `${GAME_LABEL.mahjong}·${found.name}` : GAME_LABEL.mahjong;
+});
 const MODE_LABEL_SHORT: Readonly<Record<string, string>> = {
   all: '全部',
   random: '匹配',
@@ -158,6 +182,12 @@ const DATE_LABEL: Readonly<Record<DatePreset, string>> = {
 /** 关闭下拉（遮罩或 ESC 用）。 */
 function closeFilterMenu() {
   activeFilter.value = null;
+  mahjongSubmenuOpen.value = false;
+}
+
+/** 展开/收起麻将二级子菜单（不触发查询）。 */
+function toggleMahjongSubmenu() {
+  mahjongSubmenuOpen.value = !mahjongSubmenuOpen.value;
 }
 
 /** 日期预设 → `[from, to)` epoch ms 区间；`null` = 不筛。 */
@@ -198,14 +228,18 @@ function selectMode(mode?: MyRecord['mode']) {
   onFilterChange();
 }
 
-/** 选玩法（S6.3）：切表 + 重置列表。 */
-function selectGame(game: HistoryGame) {
-  if (filterGame.value === game) {
+/** 选玩法（S6.3 + 2026-12-26 麻将二级变体）：切表/切变体 + 重置列表；同项仅收起。 */
+function selectGame(game: HistoryGame, variant?: MahjongVariant) {
+  const nextVariant = game === 'mahjong' ? variant : undefined;
+  if (filterGame.value === game && filterMahjongVariant.value === nextVariant) {
     activeFilter.value = null;
+    mahjongSubmenuOpen.value = false;
     return;
   }
   filterGame.value = game;
+  filterMahjongVariant.value = nextVariant;
   activeFilter.value = null;
+  mahjongSubmenuOpen.value = false;
   onFilterChange();
 }
 
@@ -389,6 +423,9 @@ function buildFetchOptions(cursor: string | undefined) {
   const opts: rest.FetchRecordsOptions = {};
   if (cursor !== undefined) opts.cursor = cursor;
   if (filterMode.value !== undefined) opts.mode = filterMode.value;
+  if (filterGame.value === 'mahjong' && filterMahjongVariant.value !== undefined) {
+    opts.variant = filterMahjongVariant.value;
+  }
   const dr = dateRangeOf(filterDate.value);
   if (dr) {
     if (dr.from !== undefined) opts.from = dr.from;
@@ -466,6 +503,7 @@ async function load(cursor: string | undefined, replayed = false) {
     }
     if (filterGame.value === 'paodekuai') {
       const res = await rest.fetchPdkRecords(buildFetchOptions(cursor));
+      if (generation !== loadGeneration) return;
       if (res.code === 0) {
         const page = res.data ?? { items: [], nextCursor: null };
         pdkRecords.value = cursor === undefined ? page.items : [...pdkRecords.value, ...page.items];
@@ -542,6 +580,7 @@ async function load(cursor: string | undefined, replayed = false) {
 /** 第一页 = 重置列表 + cursor 后 load(undefined)。筛选改变时调这个。 */
 async function loadFirst() {
   records.value = [];
+  ddz2Records.value = [];
   pdkRecords.value = [];
   mahjongRecords.value = [];
   nextCursor.value = null;
@@ -603,18 +642,59 @@ onMounted(() => {
               :class="{ 'history__select--open': activeFilter === 'game' }"
               @click="toggleFilter('game')"
             >
-              <text class="history__select-value">{{ GAME_LABEL[filterGame] }}</text>
+              <text class="history__select-value">{{ historyGameLabel }}</text>
               <text class="history__select-arrow">▾</text>
             </button>
             <view v-if="activeFilter === 'game'" class="history__dropdown">
-              <button
-                v-for="m in HISTORY_GAME_MODES"
-                :key="m.id"
-                type="button"
-                class="history__dropdown-item"
-                :class="{ 'history__dropdown-item--active': filterGame === m.id }"
-                @click="selectGame(m.id)"
-              >{{ m.name }}</button>
+              <template v-for="m in HISTORY_GAME_MODES" :key="m.id">
+                <button
+                  v-if="m.id === 'mahjong'"
+                  type="button"
+                  class="history__dropdown-item history__dropdown-item--has-sub"
+                  aria-haspopup="menu"
+                  :aria-expanded="mahjongSubmenuOpen ? 'true' : 'false'"
+                  @click="toggleMahjongSubmenu"
+                >
+                  <text class="history__dropdown-label">{{ m.name }}</text>
+                  <text class="history__dropdown-arrow" aria-hidden="true">▸</text>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{ 'history__dropdown-item--active': filterGame === m.id }"
+                  @click="selectGame(m.id)"
+                >
+                  <text class="history__dropdown-label">{{ m.name }}</text>
+                </button>
+              </template>
+              <!-- 二级子菜单：与一级按钮同级（定位父级 = .history__dropdown），不嵌在 button 内。 -->
+              <view v-if="mahjongSubmenuOpen" class="history__dropdown-sub" role="menu">
+                <button
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{
+                    'history__dropdown-item--active':
+                      filterGame === 'mahjong' && filterMahjongVariant === undefined,
+                  }"
+                  @click="selectGame('mahjong', undefined)"
+                >
+                  <text class="history__dropdown-label">全部麻将</text>
+                </button>
+                <button
+                  v-for="v in HISTORY_MAHJONG_VARIANTS"
+                  :key="v.variant"
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{
+                    'history__dropdown-item--active':
+                      filterGame === 'mahjong' && filterMahjongVariant === v.variant,
+                  }"
+                  @click="selectGame('mahjong', v.variant)"
+                >
+                  <text class="history__dropdown-label">{{ v.name }}</text>
+                </button>
+              </view>
             </view>
           </view>
         </view>
@@ -1052,7 +1132,7 @@ onMounted(() => {
   position: absolute;
   top: calc(100% + $ftl-space-2);
   left: 0;
-  min-width: 120px;
+  min-width: 200px;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -1060,6 +1140,22 @@ onMounted(() => {
   border: $ftl-hairline solid rgba($ftl-color-night-deep, 0.8);
   border-radius: $ftl-radius-md;
   background: rgba($ftl-color-night, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+/** 麻将二级子菜单：右侧弹出，定位父级是 `.history__dropdown`。 */
+.history__dropdown-sub {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  min-width: 200px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  margin-left: $ftl-space-2;
+  padding: $ftl-space-2;
+  border: $ftl-hairline solid rgba($ftl-color-night-deep, 0.8);
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night, 0.96);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 .history__dropdown-item {
@@ -1078,8 +1174,19 @@ onMounted(() => {
   line-height: 1.4;
   background-image: none;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
+}
+.history__dropdown-label {
+  white-space: nowrap;
+}
+.history__dropdown-arrow {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: rgba($ftl-color-on-primary, 0.5);
+  font-size: $ftl-font-xs;
+  line-height: 1;
 }
 .history__dropdown-item:hover {
   background: rgba($ftl-color-night-deep, 0.5);

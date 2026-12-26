@@ -173,4 +173,68 @@ describe('S6.3：历史页跑得快战绩', () => {
     expect(calls.at(-1)!.url).not.toContain('gameType=');
     expect(wrapper.find('.history__card--pdk').exists()).toBe(false);
   });
+
+  it('翻页在途改日期筛选：旧跑得快响应后到不追加、不污染 nextCursor', async () => {
+    const calls: string[] = [];
+    let releaseOldPage!: (response: unknown) => void;
+    const body = (items: PdkRecord[], nextCursor: string | null) => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ code: 0, data: { items, nextCursor } }),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        calls.push(url);
+        const index = calls.length - 1;
+        if (index === 0) {
+          return Promise.resolve(body([], null));
+        }
+        if (index === 1) {
+          return Promise.resolve(body([pdkRecord({ roomCode: 'PDK-A', multiplier: 2 })], 'C1'));
+        }
+        if (index === 2) {
+          return new Promise((resolve) => {
+            releaseOldPage = resolve;
+          });
+        }
+        if (index === 3) {
+          return Promise.resolve(body([pdkRecord({ roomCode: 'PDK-B', multiplier: 7 })], null));
+        }
+        return Promise.reject(new Error(`unexpected request #${index}: ${url}`));
+      }),
+    );
+    const wrapper = mount(HistoryPage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    await chooseGame(wrapper, '跑得快');
+    expect(calls).toHaveLength(2); // 第 1 发默认斗地主 + 第 2 发切跑得快
+
+    // 第 3 发：加载更多（挂起）
+    await wrapper.find('.history__list').trigger('scrolltolower');
+    await flushPromises();
+    expect(calls).toHaveLength(3);
+
+    // 第 4 发：改日期筛选，立即返回 PDK-B（终页）
+    const groups = wrapper.findAll('.history__filter-group');
+    await groups[2]!.find('.history__select').trigger('click');
+    await flushPromises();
+    const today = wrapper.findAll('.history__dropdown-item').find((w) => flat(w.text()) === '今日')!;
+    await today.trigger('click');
+    await flushPromises();
+    expect(calls).toHaveLength(4);
+    expect(calls.at(-1)!).toContain('gameType=paodekuai');
+
+    // 旧第 3 发后到：不得追加、不得覆盖 nextCursor
+    releaseOldPage(body([pdkRecord({ roomCode: 'PDK-OLD', multiplier: 9 })], 'C_OLD'));
+    await flushPromises();
+    const cards = wrapper.findAll('.history__card--pdk');
+    expect(cards).toHaveLength(1);
+    expect(flat(cards[0]!.text())).toContain('倍数 7');
+    expect(flat(cards[0]!.text())).not.toContain('倍数 9');
+
+    // 新列表已是终页 ⇒ 触底不再发请求（旧游标若覆盖会多第 5 发）
+    await wrapper.find('.history__list').trigger('scrolltolower');
+    await flushPromises();
+    expect(calls).toHaveLength(4);
+  });
 });
