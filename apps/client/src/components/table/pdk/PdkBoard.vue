@@ -74,6 +74,8 @@ const clockUrgent = computed(() => props.seconds > 0 && props.seconds <= 5);
 
 /** 本局人数（牌桌**只信视图**；旧服务端缺省 3）。 */
 const playerCount = computed(() => props.view?.playerCount ?? 3);
+/** 我的出牌牌面档：4 人局与三家对手统一 play4；2/3 人沿用 mid。 */
+const myPlaySize = computed(() => (playerCount.value === 4 ? "play4" : "mid"));
 
 /** 2 人唯一对手（顶部居中）；3/4 人恒 null。 */
 const twoSeat = computed<number | null>(() => {
@@ -283,6 +285,7 @@ function onTrustee(on: boolean): void {
         </button>
       </view>
       <view class="pdk__bar-center">
+        <text v-if="playerCount === 4 && levelName" class="pdk__level">{{ levelName }}</text>
         <text v-if="sceneBase !== null" class="pdk__base">底分 {{ sceneBase }}</text>
         <text class="pdk__bombs">炸弹 {{ bombCount }}</text>
       </view>
@@ -360,20 +363,16 @@ function onTrustee(on: boolean): void {
                 v-if="topAction && topAction.cards"
                 class="pdk__played-slot"
                 :cards="topAction.cards"
-                size="small"
+                size="play4"
               />
               <text v-else-if="topAction && topAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
-            </view>
-            <view v-if="!settlementRevealed" class="pdk__four-center">
-              <text v-if="levelName" class="pdk__four-center-name">{{ levelName }}</text>
-              <text v-if="sceneBase !== null" class="pdk__four-center-base">底分 {{ sceneBase }}</text>
             </view>
             <view class="pdk__four-slot pdk__four-slot--left">
               <PlayArea
                 v-if="leftAction && leftAction.cards"
                 class="pdk__played-slot"
                 :cards="leftAction.cards"
-                size="small"
+                size="play4"
               />
               <text v-else-if="leftAction && leftAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
             </view>
@@ -382,7 +381,7 @@ function onTrustee(on: boolean): void {
                 v-if="rightAction && rightAction.cards"
                 class="pdk__played-slot"
                 :cards="rightAction.cards"
-                size="small"
+                size="play4"
               />
               <text v-else-if="rightAction && rightAction.cards === null" class="pdk__play-pass anim-toast-in">不出</text>
             </view>
@@ -542,7 +541,12 @@ function onTrustee(on: boolean): void {
           </view>
         </view>
         <template v-else-if="isEnded">
-          <PlayArea v-if="myAction && myAction.cards" class="pdk__my-play" :cards="myAction.cards" />
+          <PlayArea
+            v-if="myAction && myAction.cards"
+            class="pdk__my-play"
+            :cards="myAction.cards"
+            :size="myPlaySize"
+          />
           <text v-else class="pdk__ended">本局结束</text>
         </template>
         <text v-else-if="settlementArrived" class="pdk__ended">本局结束</text>
@@ -550,6 +554,7 @@ function onTrustee(on: boolean): void {
           v-else-if="isPlaying && myAction && myAction.cards"
           class="pdk__my-play"
           :cards="myAction.cards"
+          :size="myPlaySize"
         />
         <text v-else-if="isPlaying && myPassEcho" class="pdk__my-pass anim-toast-in">{{ myPassEcho }}</text>
         <text v-else-if="isPlaying" class="pdk__muted">等待其他玩家…</text>
@@ -669,6 +674,15 @@ function onTrustee(on: boolean): void {
   color: rgba($ftl-color-on-primary, 0.9);
   line-height: 1.2;
 }
+.pdk__level {
+  font-size: $ftl-font-sm;
+  color: rgba($ftl-color-on-primary, 0.9);
+  line-height: 1.2;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pdk__trustee--on {
   border-color: $ftl-color-gold-deep;
   color: $ftl-color-gold-light;
@@ -779,7 +793,7 @@ function onTrustee(on: boolean): void {
   min-width: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto 32px auto;
+  grid-template-rows: auto auto;
   align-items: center;
   justify-items: center;
   align-content: start;
@@ -792,31 +806,19 @@ function onTrustee(on: boolean): void {
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: $ftl-card-h-small;
+  min-height: $ftl-card-play4-h;
 }
 .pdk__four-slot--top {
   grid-column: 1 / 3;
   grid-row: 1;
 }
-.pdk__four-center {
-  grid-column: 1 / 3;
-  grid-row: 2;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: $ftl-space-4;
-  pointer-events: none;
-  white-space: nowrap;
-}
 .pdk__four-slot--left {
   grid-column: 1;
-  grid-row: 3;
+  grid-row: 2;
 }
 .pdk__four-slot--right {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 2;
 }
 .pdk__four-slot .pdk__played-slot {
   flex: 0 1 100%;
@@ -827,7 +829,9 @@ function onTrustee(on: boolean): void {
   width: 100%;
   max-width: 100%;
 }
-/** 4 人最多 12 张：small 牌 50 + overlap-small 24 叠放 ⇒ 12 张宽 336 ≤ 最小列宽 351，强制单行。 */
+/** 4 人最多 12 张：play4 66 + overlap-play4 41 叠放（pitch 25）⇒ 12 张宽 341 ≤ 最小列宽 343，强制单行。
+ *  ⚠️ 必须保持 `.hand .card` 统一负 margin + `padding-left` 形态（首张也负 margin、靠 padding 抵消）；
+ *     改成 `.card + .card` 会多出 41px 首张偏移导致越界。 */
 .pdk__four-slot .pdk__played-slot :deep(.hand) {
   box-sizing: border-box;
   width: 100%;
@@ -835,26 +839,10 @@ function onTrustee(on: boolean): void {
   justify-content: center;
   column-gap: 0;
   row-gap: 0;
-  padding-left: $ftl-card-overlap-small;
+  padding-left: $ftl-card-overlap-play4;
 }
 .pdk__four-slot .pdk__played-slot :deep(.hand .card) {
-  margin-left: -$ftl-card-overlap-small;
-}
-.pdk__four-center-name {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: rgba($ftl-color-on-primary, 0.5);
-  font-size: $ftl-font-sm;
-  font-weight: 600;
-  line-height: 1.2;
-  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
-}
-.pdk__four-center-base {
-  color: rgba($ftl-color-on-primary, 0.4);
-  font-size: $ftl-font-xs;
-  line-height: 1.2;
-  white-space: nowrap;
+  margin-left: -$ftl-card-overlap-play4;
 }
 
 /* —— 中段（2/3 人） —— */
@@ -1047,6 +1035,10 @@ function onTrustee(on: boolean): void {
   max-width: 100%;
   min-height: 0;
 }
+/** 4 人自家出牌与对手槽同用 play4：必须覆盖 PlayArea 的 mid overlap（56），改走 play4 overlap（41）。 */
+.pdk--four .pdk__my-play :deep(.card + .card) {
+  margin-left: -$ftl-card-overlap-play4;
+}
 .pdk__my-pass {
   flex: 0 0 auto;
   padding: 0 $ftl-space-7;
@@ -1068,6 +1060,10 @@ function onTrustee(on: boolean): void {
   width: 100%;
   height: $ftl-size-action-bar-h;
   overflow: visible;
+}
+/** 4 人动作栏专用高度：容纳 play4 86 / 时钟 92 / 按钮 60，并把纵向空间还给 4 人舞台。 */
+.pdk--four .pdk__action-bar {
+  height: $ftl-size-action-bar-h-four;
 }
 /**
  * 出牌期动作行 grid 三列：两侧 flex 轨道等宽配平 ⇒ 钟恒居中。

@@ -1183,10 +1183,10 @@ async function runPdkScenario(cdp, playerCount = 3) {
     await waitForSelector(cdp, '.pdk__me', 12000);
   }
   if (playerCount === 4) {
-    // 4 人：等紧凑环绕牌桌 DOM 挂载完整（座位 3 + stage + center + compact 3）再计数/量几何。
+    // 4 人：等紧凑环绕牌桌 DOM 挂载完整（座位 3 + stage + top slot + compact 3）再计数/量几何。
     await waitForSelectorCount(cdp, '.pdk__four .pdk__seat', 3, 12000);
     await waitForSelector(cdp, '.pdk__four-stage', 12000);
-    await waitForSelector(cdp, '.pdk__four-center', 12000);
+    await waitForSelector(cdp, '.pdk__four-slot--top', 12000);
     await waitForSelectorCount(cdp, '.pdk__four .seat--compact', 3, 12000);
   }
   const opponentSeats = await cdp.eval(`document.querySelectorAll('.pdk__seat').length`);
@@ -1236,13 +1236,12 @@ async function runPdkScenario(cdp, playerCount = 3) {
         const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
         const right = document.querySelector('.pdk__seat--right');
         const stage = document.querySelector('.pdk__four-stage');
-        const center = document.querySelector('.pdk__four-center');
         const canvas = document.querySelector('.stage .canvas');
         const bar = document.querySelector('.pdk__action-bar');
         const topSlot = document.querySelector('.pdk__four-slot--top');
         const topTimer = document.querySelector('.pdk__four-timer--top .turn-timer');
         const board = document.querySelector('.pdk');
-        if (!top || !left || !right || !stage || !center || !canvas || !bar || !topSlot || !board) return null;
+        if (!top || !left || !right || !stage || !canvas || !bar || !topSlot || !board) return null;
         const rect = (el) => {
           const b = el.getBoundingClientRect();
           return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
@@ -1252,7 +1251,6 @@ async function runPdkScenario(cdp, playerCount = 3) {
           left: rect(left),
           right: rect(right),
           stage: rect(stage),
-          center: rect(center),
           canvas: rect(canvas),
           board: rect(board),
           bar: rect(bar),
