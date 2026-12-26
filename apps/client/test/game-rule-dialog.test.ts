@@ -976,13 +976,13 @@ describe('2026-12-26 规则弹层：加宽 + 章节导航', () => {
       wrapper.findAll('.rule-section-title').map((t) => t.text().trim()),
     );
     expect(navItems[0]!.classes()).toContain('rule-nav-item--active');
-    expect(sections[0]!.element.style.display).not.toBe('none');
-    expect(sections[1]!.element.style.display).toBe('none');
+    expect((sections[0]!.element as HTMLElement).style.display).not.toBe('none');
+    expect((sections[1]!.element as HTMLElement).style.display).toBe('none');
 
     await navItems[1]!.trigger('click');
     expect(wrapper.findAll('.rule-nav-item')[1]!.classes()).toContain('rule-nav-item--active');
-    expect(wrapper.findAll('.rule-section')[0]!.element.style.display).toBe('none');
-    expect(wrapper.findAll('.rule-section')[1]!.element.style.display).not.toBe('none');
+    expect((wrapper.findAll('.rule-section')[0]!.element as HTMLElement).style.display).toBe('none');
+    expect((wrapper.findAll('.rule-section')[1]!.element as HTMLElement).style.display).not.toBe('none');
     expect(wrapper.find('.rule-body').text(), '非当前段文本仍在 DOM').toContain('王炸');
   });
 
@@ -993,7 +993,7 @@ describe('2026-12-26 规则弹层：加宽 + 章节导航', () => {
     await wrapper.setProps({ modeKey: 'paodekuai' });
     await nextTick();
     const first = wrapper.findAll('.rule-section')[0]!;
-    expect(first.element.style.display).not.toBe('none');
+    expect((first.element as HTMLElement).style.display).not.toBe('none');
     expect(wrapper.findAll('.rule-nav-item')[0]!.classes()).toContain('rule-nav-item--active');
     expect(wrapper.find('.rule-body').text()).toContain('超时与托管');
   });
