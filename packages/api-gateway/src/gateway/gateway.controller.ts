@@ -1782,12 +1782,13 @@ export class GatewayController {
  * 记录片 T6（I1 / 设计 D4）+ P1-6（战绩筛选）：`GET /api/records/mine` 的 query
  * **白名单** —— `cursor`/`limit`（分页）+ `gameType`（多玩法 Task 5.0：缺省下游按
  * 斗地主）+ `mode`/`from`/`to` 筛选（与客户端 `fetchMyRecords` 及 user-service
- * `records.controller` 的入参逐字同套）。数组顺序即拼装顺序（确定性，便于断言与排障）。
+ * `records.controller` 的入参逐字同套）+ `variant`（仅 `gameType=mahjong` 有意义）。
+ * 数组顺序即拼装顺序（确定性，便于断言与排障）。
  *
  * ⚠️ 未列键仍然**静默丢弃**（`whitelistedQueryOf` 的玩家面先例）：筛选值本身不在这里
- * 校验 —— `mode` 非法 / `from>to` 由 user-service 的锁内校验给 400（网关不做第二份规则）。
+ * 校验 —— `mode` 非法 / `from>to` / `variant` 非法或非麻将携带 由 user-service 的锁内校验给 400（网关不做第二份规则）。
  */
-const RECORDS_QUERY_KEYS = ['cursor', 'limit', 'gameType', 'mode', 'from', 'to', 'playerCount'] as const;
+const RECORDS_QUERY_KEYS = ['cursor', 'limit', 'gameType', 'mode', 'from', 'to', 'playerCount', 'variant'] as const;
 
 /**
  * 多玩法（Task 5.0）：`GET /api/rooms` 的 query 白名单 —— 恰 `gameType` 一键。
