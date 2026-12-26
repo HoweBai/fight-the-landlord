@@ -1345,6 +1345,8 @@ watch(
       });
     });
     for (const ev of added) {
+      // 自家副露由副露牌弹出 + 音效反馈；座位 callout 只给其他三家（2026-12-26）。
+      if (props.mySeat !== null && ev.seat === props.mySeat) continue;
       let main: string;
       if (ev.kind === 'peng') main = '碰';
       else if (ev.kind === 'chi') main = '吃';

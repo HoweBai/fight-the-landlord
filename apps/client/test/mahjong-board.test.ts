@@ -1497,6 +1497,43 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
     expect(topSeatIdx).toBe(2);
   });
 
+  it('自家新增副露不弹座位 callout，副露组与弹出动画仍在', async () => {
+    const peng = { kind: 'peng' as const, tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] };
+    const w = mount(MahjongBoard, { props: props({ view: view({ melds: [[], [], [], []] }) }) });
+    await w.setProps({
+      view: view({ version: 2, melds: [[peng], [], [], []] }), // seat0 = 我
+    });
+    await nextTick();
+    expect(activeMain(w), '自家副露不弹 callout').toBeNull();
+    expect(w.find('.mj__meld-layer[data-meld-layer="self"] .mj__meld-group').exists()).toBe(true);
+    expect(
+      w.find('.mj__meld-layer[data-meld-layer="self"] .anim-meld-pop').exists(),
+      '自家副露弹出动画仍在',
+    ).toBe(true);
+  });
+
+  it('同一更新自家与对手同时新增副露：只弹对手座位 callout', async () => {
+    const peng = { kind: 'peng' as const, tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] };
+    const w = mount(MahjongBoard, { props: props({ view: view({ melds: [[], [], [], []] }) }) });
+    await w.setProps({
+      view: view({ version: 2, melds: [[peng], [], [peng], []] }),
+    });
+    await nextTick();
+    expect(activeMain(w)).toBe('碰');
+    expect(w.find('.mj-callout--top .mj-callout__main').exists()).toBe(true);
+    expect(w.find('.mj-callout--self .mj-callout__main').exists()).toBe(false);
+  });
+
+  it('mySeat=null 时 seat0 新增副露仍弹 callout（不依赖 me.value 的 null→0 缺省）', async () => {
+    const peng = { kind: 'peng' as const, tiles: [tile(0, 5), tile(0, 5), tile(0, 5)] };
+    const w = mount(MahjongBoard, {
+      props: props({ mySeat: null, view: view({ melds: [[], [], [], []] }) }),
+    });
+    await w.setProps({ view: view({ version: 2, melds: [[peng], [], [], []] }) });
+    await nextTick();
+    expect(w.find('.mj-callout--self .mj-callout__main').text()).toBe('碰');
+  });
+
   it('挂载时已有副露/胡：只 seed 不补播事件；同座血流多胡逐张 chip', async () => {
     const w = mount(MahjongBoard, {
       props: props({
