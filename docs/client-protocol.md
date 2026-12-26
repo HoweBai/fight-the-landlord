@@ -110,6 +110,7 @@
 - `room.matched` / `room.state_update` 增 `gameType?` / `playerCount?`；客户端自动 join 原样回传。
 - `GET /api/rooms?gameType=`：缺省只返回斗地主房；`GET /api/records/mine?gameType=paodekuai`
   返回跑得快战绩（**单独两表**；缺省只查斗地主表）。
+- **战绩麻将变体筛选（2026-12-26）**：`GET /api/records/mine?gameType=mahjong&variant=xzdd|xlch|xzdd_hz|xlch_hz|tdh|sx`；缺省 `variant` = 全部麻将；旧记录 `variant=NULL` 在 `xzdd` 筛选下计入。非麻将携带 `variant` 或非法值 ⇒ `400/10001`。发布顺序：先网关 + user-service，再客户端（旧网关白名单会丢弃未知 query）。
 - `game.play` / `game.pass` 复用；跑得快**没有** `game.bid`（收到即 `13001`）。
 - `PdkPlayerView`（`GameView` 联合成员）关键字段：`gameType:'paodekuai'`、`playerCount`、
   `state:'playing'|'ended'`、`canPass`（服务端算好）、`bombCount`、`pdkRules`（本局规则快照，

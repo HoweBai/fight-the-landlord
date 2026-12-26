@@ -305,6 +305,19 @@ describe('② rest.fetchMyRecords：GET /api/records/mine（信封 + 游标透�
     expect(res.code).toBe(10007);
     expect(res.data).toBeNull();
   });
+
+  it('fetchMahjongRecords({ variant }) ⇒ gameType=mahjong&variant=xlch；不传 variant URL 不变', async () => {
+    clientConfig.token = 'a1';
+    saveSession({ accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '', nickname: '' });
+    const { calls } = stubFetch(() => ({ code: 0, data: page([], null) }));
+
+    await rest.fetchMahjongRecords({ variant: 'xlch' });
+    expect(calls[0]!.url).toContain('/records/mine?gameType=mahjong&variant=xlch');
+
+    await rest.fetchMahjongRecords();
+    expect(calls[1]!.url).toContain('/records/mine?gameType=mahjong');
+    expect(calls[1]!.url).not.toContain('variant=');
+  });
 });
 
 // ---------------------------------------------------------------------------

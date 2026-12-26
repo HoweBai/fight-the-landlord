@@ -574,6 +574,8 @@ export interface FetchRecordsOptions {
   mode?: 'random' | 'practice' | 'gold';
   /** 多玩法（S5.4/S6.3）：缺省 = doudizhu（旧客户端零破坏）。 */
   gameType?: GameType;
+  /** 麻将变体筛选：仅 `gameType=mahjong`；缺省 = 全部麻将（xzdd 可显式传）。 */
+  variant?: MahjongVariant;
   /** 二人斗地主：仅 `gameType=doudizhu` 时传 2。 */
   playerCount?: 2;
   /** 日期范围：epoch ms 整数，[from, to)；两者缺省则不过滤。 */
@@ -633,6 +635,7 @@ export function fetchMyRecords(options?: FetchRecordsOptions): Promise<RestRespo
   if (options?.from !== undefined) params.push(`from=${options.from}`);
   if (options?.to !== undefined) params.push(`to=${options.to}`);
   if (options?.gameType !== undefined) params.push(`gameType=${encodeURIComponent(options.gameType)}`);
+  if (options?.variant !== undefined) params.push(`variant=${encodeURIComponent(options.variant)}`);
   if (options?.playerCount !== undefined) params.push(`playerCount=${options.playerCount}`);
   const path = params.length === 0 ? '/records/mine' : `/records/mine?${params.join('&')}`;
   return authedGet<MyRecordsPage>(path);
