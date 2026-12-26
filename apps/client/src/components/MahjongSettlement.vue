@@ -288,6 +288,7 @@ const rulesSummary = computed(() => {
 <template>
   <Panel class="mj-settlement anim-mj-settlement-in" variant="blue">
     <view class="mj-settlement__head">
+      <image class="mj-settlement__emblem" src="/static/ui/emblem-win.png" mode="aspectFit" aria-hidden="true" />
       <view class="mj-settlement__ribbon">
         <text class="mj-settlement__title">结算</text>
       </view>
@@ -878,4 +879,7 @@ const rulesSummary = computed(() => {
     box-shadow: 0 2px 0 $ftl-color-mj-edge, 0 4px 10px rgba($ftl-color-mj-gold, .3);
   }
 }
+/* 2026-12-26 方案 A：结算徽章 */
+.mj-settlement__head { position: relative; }
+.mj-settlement__emblem { position: absolute; right: 8px; top: -10px; width: 92px; height: 108px; pointer-events: none; opacity: 0.95; }
 </style>

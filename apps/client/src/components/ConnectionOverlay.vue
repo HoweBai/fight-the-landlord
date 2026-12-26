@@ -262,4 +262,10 @@ const message = computed(() => copy.value?.message ?? "");
       inset 0 3px 8px rgb(0 0 0 / 0.2);
   }
 }
+/* 2026-12-26 方案 A：断线/死态浮层 */
+.connection-overlay__toast { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-md; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.connection-overlay__toast-text { color: $ftl-gf-ink; }
+.connection-overlay__panel { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-lg; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.connection-overlay__title { color: $ftl-gf-ink; }
+.connection-overlay__message { color: $ftl-gf-ink-soft; }
 </style>

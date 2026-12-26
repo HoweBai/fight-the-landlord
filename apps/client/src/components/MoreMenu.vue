@@ -371,4 +371,13 @@ function stepVolume(delta: number): void {
   font-size: $ftl-font-sm;
   text-align: center;
 }
+/* 2026-12-26 方案 A：更多菜单 */
+.table__more-mask { background: rgba($ftl-gf-sky-3, 0.62); }
+.table__more-panel { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-lg; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.table__more-title { color: $ftl-gf-ink; }
+.table__art-btn { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; background-image: none; color: $ftl-gf-ink; }
+.table__set-label, .table__vol-value { color: $ftl-gf-ink-soft; }
+.table__switch { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; color: $ftl-gf-ink-soft; }
+.table__switch--on { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
+.table__vol-btn { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; background-image: none; color: $ftl-gf-ink; }
 </style>

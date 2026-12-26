@@ -92,6 +92,7 @@ const myHeadline = computed<{ won: boolean; delta: number } | null>(() => {
   <Panel class="pdk-settlement anim-settlement-in" variant="blue">
     <!-- 绶带标题带 -->
     <view class="pdk-settlement__head">
+      <image class="pdk-settlement__emblem" src="/static/ui/emblem-win.png" mode="aspectFit" aria-hidden="true" />
       <view class="pdk-settlement__ribbon">
         <text class="pdk-settlement__title">结算</text>
       </view>
@@ -392,4 +393,7 @@ const myHeadline = computed<{ won: boolean; delta: number } | null>(() => {
       inset 0 2px 4px rgba(0, 0, 0, 0.2);
   }
 }
+/* 2026-12-26 方案 A：结算徽章 */
+.pdk-settlement__head { position: relative; }
+.pdk-settlement__emblem { position: absolute; right: 8px; top: -10px; width: 92px; height: 108px; pointer-events: none; opacity: 0.95; }
 </style>

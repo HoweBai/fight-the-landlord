@@ -206,6 +206,7 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
       所以 `.table__settlement` 这个稳定锚点仍然有效。
     -->
     <view class="settlement__head">
+      <image class="settlement__emblem" src="/static/ui/emblem-win.png" mode="aspectFit" aria-hidden="true" />
       <!--
         绶带标题带（片③ 阶段 B）：`$ftl-art-settlement-ribbon` 是**装饰槽**，
         文字仍由 DOM 渲染（素材不画字 —— art brief §0 的总则：
@@ -691,4 +692,7 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
   transform: none !important;
   filter: grayscale(0.4);
 }
+/* 2026-12-26 方案 A：结算徽章 */
+.settlement__head { position: relative; }
+.settlement__emblem { position: absolute; right: 8px; top: -10px; width: 92px; height: 108px; pointer-events: none; opacity: 0.95; }
 </style>
