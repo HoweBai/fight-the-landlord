@@ -392,6 +392,35 @@ const activeIndex = computed(() =>
 function selectSection(index: number): void {
   activeSection.value = index;
 }
+/** 章节导航键盘操作（uni-button 无原生键盘行为）：Enter/Space 选中，方向键/Home/End 切换。 */
+function onNavKeydown(event: KeyboardEvent, index: number): void {
+  const len = ruleSections.value.length;
+  if (len === 0) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    selectSection(index);
+    return;
+  }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+    event.preventDefault();
+    selectSection((index - 1 + len) % len);
+    return;
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    selectSection((index + 1) % len);
+    return;
+  }
+  if (event.key === 'Home') {
+    event.preventDefault();
+    selectSection(0);
+    return;
+  }
+  if (event.key === 'End') {
+    event.preventDefault();
+    selectSection(len - 1);
+  }
+}
 // 切玩法（含麻将规则异步刷新）后回到第一段。
 watch(
   () => (mode.value ? modeKeyOf(mode.value) : ''),
@@ -446,25 +475,31 @@ watch(
           <button
             v-for="(section, si) in ruleSections"
             :key="si"
+            :id="`${prefix}-rule-tab-${si}`"
             type="button"
             class="rule-nav-item"
             :class="[
               `${prefix}__rule-nav-item`,
               { 'rule-nav-item--active': si === activeIndex },
             ]"
+            tabindex="0"
             role="tab"
+            :aria-controls="`${prefix}-rule-panel-${si}`"
             :aria-selected="si === activeIndex ? 'true' : 'false'"
             @click="selectSection(si)"
+            @keydown="onNavKeydown($event, si)"
           >{{ section.title }}</button>
         </view>
         <view class="rule-body" :class="`${prefix}__rule-body`" :key="activeIndex">
           <view
             v-for="(section, si) in ruleSections"
             :key="si"
+            :id="`${prefix}-rule-panel-${si}`"
             v-show="si === activeIndex"
             class="rule-section"
             :class="`${prefix}__rule-section`"
             role="tabpanel"
+            :aria-labelledby="`${prefix}-rule-tab-${si}`"
           >
             <view class="rule-section-title" :class="`${prefix}__rule-section-title`">
               {{ section.title }}

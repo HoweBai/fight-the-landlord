@@ -998,6 +998,31 @@ describe('2026-12-26 规则弹层：加宽 + 章节导航', () => {
     expect(wrapper.find('.rule-body').text()).toContain('超时与托管');
   });
 
+  it('章节导航键盘可达：Enter/Space 切换章节，ARIA 关联 tab 与 panel', async () => {
+    const wrapper = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
+    const navItems = wrapper.findAll('.rule-nav-item');
+    expect(navItems[0]!.attributes('tabindex')).toBe('0');
+    expect(navItems[1]!.attributes('aria-controls')).toBe(
+      wrapper.findAll('.rule-section')[1]!.attributes('id'),
+    );
+    expect(wrapper.findAll('.rule-section')[1]!.attributes('aria-labelledby')).toBe(
+      navItems[1]!.attributes('id'),
+    );
+
+    await navItems[1]!.trigger('keydown', { key: 'Enter' });
+    expect((wrapper.findAll('.rule-section')[1]!.element as HTMLElement).style.display).not.toBe(
+      'none',
+    );
+    expect((wrapper.findAll('.rule-section')[0]!.element as HTMLElement).style.display).toBe('none');
+
+    const navAfter = wrapper.findAll('.rule-nav-item');
+    await navAfter[2]!.trigger('keydown', { key: ' ' });
+    expect((wrapper.findAll('.rule-section')[2]!.element as HTMLElement).style.display).not.toBe(
+      'none',
+    );
+    expect((wrapper.findAll('.rule-section')[1]!.element as HTMLElement).style.display).toBe('none');
+  });
+
   it('源码级：加宽面板、flex 内容区与双写锚点', () => {
     const component = collectSourceFiles().find(
       (f) => f.path === 'src/components/GameRuleDialog.vue',
