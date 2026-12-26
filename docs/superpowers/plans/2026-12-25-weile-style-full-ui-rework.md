@@ -186,3 +186,4 @@
 - 2026-12-26 小屏修复：`0778c6a` 玩法页改顶部对齐 + 紧凑横幅/场次/横排选项（消除文字遮挡与好友房被裁）；大厅选中玩法加金框金晕抬升 + 「已选」徽标；168 定向用例通过；部署 `dev-0778c6a`。
 - 2026-12-26 弹层符号对齐：`d72b538` 设置/协议弹层的关闭 × 与音量 −/+ 改为 flex 居中、margin/padding 归零、去 uni-button 默认 ::after 边；62 定向用例通过；部署 `dev-d72b538`。
 - 2026-12-26 设计核对补齐：`34f04bc` 玩法页规则/战绩/记牌器补图标、匹配增加脉冲光环；大厅档位水印改金色字印（闲/准/高/豪/尊）；全站次按钮冷灰渐变改深色纸面令牌；227 定向用例通过；部署 `dev-34f04bc`。
+- 2026-12-26 素材与组件补齐：`b3335eb` 新增 `scripts/gen-ui-theme-assets.mjs` 重绘方案 A 既有素材（mode×8/family×2/coin/session/icon/钱包/空态/panel×2/jujsidai/countdown/close/徽章/avatar-ring/btn1-2/more×2/settle×21/check-warn）；NoticeStack/ConnectionOverlay/MoreMenu 深色纸面精修；三结算页加胜利印徽；资产/图标/面板测试全绿、H5 构建与 verify-asset-paths 通过；部署 `dev-b3335eb`。
