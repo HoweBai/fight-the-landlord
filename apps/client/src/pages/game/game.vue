@@ -2022,7 +2022,7 @@ onUnmounted(() => stopBgm());
           class="btn btn--small game__rule-open"
           @click="openRule"
         >
-          规则
+          <image class="game__entry-icon" src="/static/ui/icon-rules.png" mode="aspectFit" aria-hidden="true" />规则
         </button>
         <button
           type="button"
@@ -2030,7 +2030,7 @@ onUnmounted(() => stopBgm());
           :disabled="matching"
           @click="openHistory"
         >
-          战绩
+          <image class="game__entry-icon" src="/static/ui/icon-history.png" mode="aspectFit" aria-hidden="true" />战绩
         </button>
         <!-- 记牌器入口（2026-10-19 入口改造）：与牌桌顶栏的记牌器入口同形同文案。
              可见条件沿用旧购买面板：总开关开 + 金币场 + 两价格均为数值 + 未在匹配。
@@ -2042,7 +2042,7 @@ onUnmounted(() => stopBgm());
           :aria-expanded="ccShopOpen"
           @click="openCounterShop"
         >
-          记牌器
+          <image class="game__entry-icon" src="/static/ui/icon-counter.png" mode="aspectFit" aria-hidden="true" />记牌器
           <text v-if="ccAttention" class="game__cardcounter-dot" />
         </button>
         <button
@@ -2159,6 +2159,7 @@ onUnmounted(() => stopBgm());
             开始游戏
           </button>
           <template v-else-if="matching">
+            <view class="game__matching-pulse ftl-pulse-ring" aria-hidden="true" />
             <text class="game__matching">
               正在匹配
               <text class="game__matching-dots">
@@ -3443,8 +3444,8 @@ onUnmounted(() => stopBgm());
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);
@@ -3656,7 +3657,7 @@ onUnmounted(() => stopBgm());
   white-space: nowrap;
 }
 .game__cardcounter-card-desc {
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-xs;
   line-height: 1.3;
   white-space: nowrap;
@@ -3909,7 +3910,19 @@ onUnmounted(() => stopBgm());
 .game__scene-name { color: $ftl-gf-ink; text-shadow: none; font-size: $ftl-font-xl; letter-spacing: 2px; }
 .game__scene-base { color: $ftl-gf-jade-light; font-size: $ftl-font-md; }
 .game__players { max-width: 780px; }
-.game__match { width: 780px; max-width: 100%; }
+.game__match { position: relative; width: 780px; max-width: 100%; }
+.game__matching-pulse {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border: $ftl-hairline solid $ftl-gf-gold;
+  border-radius: 50%;
+  opacity: 0.32;
+  pointer-events: none;
+}
 .game__match .btn--primary { min-height: 82px; font-size: $ftl-font-lg; }
 .game__friends-open { width: 780px; max-width: 100%; min-height: 64px; }
 

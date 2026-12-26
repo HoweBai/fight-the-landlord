@@ -2343,7 +2343,7 @@ onUnmounted(() => stopBgm());
 }
 /** 「底分 N」（Task 7 第二层级）：弱于档位名、强于门槛/入场费。 */
 .lobby__level-base {
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-sm;
   line-height: 1.2;
   white-space: nowrap;
@@ -2397,8 +2397,8 @@ onUnmounted(() => stopBgm());
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

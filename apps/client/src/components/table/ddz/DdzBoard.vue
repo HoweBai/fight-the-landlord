@@ -2079,8 +2079,8 @@ function onTrustee(on: boolean): void {
   /* 覆盖 ftl-btn 里的 btn2.png 贴图 —— 我们有自己的渐变兜底 */
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

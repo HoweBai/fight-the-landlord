@@ -241,7 +241,7 @@ const myHeadline = computed<{ won: boolean; delta: number } | null>(() => {
 /* 表头：全部 flex:1 等分，按列与内容共享 text-align */
 .pdk-settlement__th {
   flex: 1 1 0;
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-sm;
   font-weight: 600;
 }
@@ -361,8 +361,8 @@ const myHeadline = computed<{ won: boolean; delta: number } | null>(() => {
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

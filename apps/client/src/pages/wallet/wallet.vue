@@ -930,7 +930,7 @@ function onBack() {
   border: $ftl-hairline solid $ftl-color-night-soft;
   border-radius: $ftl-radius-md;
   background: transparent;
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font: inherit;
   text-align: left;
   cursor: pointer;

@@ -476,7 +476,7 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
 /** 表头：**标签住在这里**（参考图二的形态 —— 格子里只写裸值）。 */
 .settlement__th {
   flex: 1 1 0;
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-sm;
   font-weight: 600;
 }
@@ -619,7 +619,7 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
   border: none;
   border-radius: $ftl-radius-pill;
   background: transparent;
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-sm;
   font-weight: 600;
   line-height: 1.4;
@@ -644,8 +644,8 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

@@ -221,13 +221,13 @@ const message = computed(() => copy.value?.message ?? "");
   border-color: rgba(160, 170, 190, 0.5);
   border-radius: $ftl-radius-md;
   background: linear-gradient(180deg, rgba(120, 130, 150, 0.35), rgba(80, 90, 110, 0.5));
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(10px);
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
+    border-color: $ftl-gf-gold-light;
     color: rgba($ftl-color-on-primary, 0.95);
   }
   &:active {

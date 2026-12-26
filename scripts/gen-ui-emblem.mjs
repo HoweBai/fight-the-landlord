@@ -153,3 +153,16 @@ const ASSETS = [
 ];
 for (const [name, svgStr, rgb, a] of ASSETS) await render(name, svgStr, rgb, a);
 
+
+// 档位水印（方案 A）：金色印章式单字「闲/准/高/豪/尊」，80×80 透明底，覆盖旧宝石图。
+const LEVEL_CHARS = ['闲', '准', '高', '豪', '尊'];
+for (let i = 0; i < LEVEL_CHARS.length; i += 1) {
+  const ch = LEVEL_CHARS[i];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0dca8"/><stop offset="1" stop-color="#c99a3e"/></linearGradient></defs>
+    <circle cx="40" cy="40" r="34" fill="none" stroke="url(#g)" stroke-width="3" opacity="0.85"/>
+    <circle cx="40" cy="40" r="28" fill="none" stroke="#e7c98a" stroke-width="1.5" opacity="0.5"/>
+    <text x="40" y="53" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="42" fill="url(#g)">${ch}</text>
+  </svg>`;
+  await render(`level-emblem-${i + 1}.png`, svg, 8, 16);
+}

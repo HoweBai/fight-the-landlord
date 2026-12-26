@@ -672,8 +672,8 @@ watch(
   height: 22px;
 }
 .rule-close:hover {
-  border-color: rgba(180, 190, 210, 0.7);
-  color: rgba($ftl-color-on-primary, 0.85);
+  border-color: $ftl-gf-gold-light;
+  color: $ftl-gf-ink;
 }
 .rule-close:active {
   transform: translateY(2px);
