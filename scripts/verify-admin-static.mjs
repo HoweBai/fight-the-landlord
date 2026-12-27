@@ -1749,7 +1749,7 @@ ok(
 const tdhBuildKeyCardBlock = functionBody(app, 'function buildKeyCard');
 ok(!tdhBuildKeyCardBlock.includes('game.mahjong.tdh.rules'), 'buildKeyCard 不再对推倒胡规则键特判');
 ok(
-  tdhBuildKeyCardBlock.includes('if (STRUCT_KEYS.has(key)) return buildStructCard(key);'),
+  tdhBuildKeyCardBlock.includes('if (STRUCT_KEYS.has(key)) return buildStructCard(key, { flat });'),
   'buildKeyCard 仍走 STRUCT_KEYS → buildStructCard',
 );
 const tdhStructMetaBlock = balancedBlock(app, 'const STRUCT_META', '{', '}');

@@ -1193,3 +1193,46 @@ input[type="datetime-local"]:focus {
   border-radius: 4px;
   padding: 0 4px;
 }
+
+/* ── 麻将规则卡内子页签（2026-12-28）────────────────────────── */
+.mj-subtab-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.mj-subtab-label { font-size: 11px; letter-spacing: 0.06em; color: var(--dim); white-space: nowrap; }
+.mj-subtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.mj-subtab-btn {
+  font-family: inherit;
+  font-size: 13px;
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--dim);
+  cursor: pointer;
+}
+.mj-subtab-btn:hover { color: var(--text); border-color: var(--dim); }
+.mj-subtab-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(77, 163, 255, 0.16);
+  font-weight: 600;
+}
+.mj-subtab-err-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--err);
+  vertical-align: 1px;
+}
+.mj-subtab-pane { display: flex; flex-direction: column; }
+.mj-subtab-pane > .mj-group:first-child { border-top: none; margin-top: 8px; padding-top: 0; }

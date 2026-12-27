@@ -2829,7 +2829,7 @@ const HZ_RULES_FORM = {
     {
       id: 'hzOther',
       title: '其余规则',
-      note: '下方复用四川顶层规则分组（计分/番表/可选番、换牌与流程、杠与转账、花猪与查叫、决策时长）。',
+      note: '听牌/查叫相关的红中行为。',
       fields: [
         {
           path: 'hz.other.tingIncludesRedDragon',
@@ -3195,7 +3195,7 @@ const SX_RULES_FORM = {
     {
       id: 'modes',
       title: '玩法模式',
-      note: '报听、缺门、将牌、计分方式与包牌模式。',
+      note: '报听、缺门、将牌与包牌模式。',
       fields: [
         {
           path: 'sx.tingMode',
@@ -3228,16 +3228,6 @@ const SX_RULES_FORM = {
           note: 'twoFiveEight 时标准型将牌须为数牌 2/5/8 的对子，字牌不得作将；七对/十三幺不受限。',
         },
         {
-          path: 'sx.scoringMode',
-          type: 'enum',
-          label: '计分模式',
-          options: [
-            ['fan', '番型倍数制'],
-            ['point', '扣点制（按胡牌点数）'],
-          ],
-          note: 'fan 使用牌型倍数表与附加倍率；point 使用点数与点数倍率，不使用 fanTable/multipliers。',
-        },
-        {
           path: 'sx.baopaiMode',
           type: 'enum',
           label: '包牌模式',
@@ -3266,7 +3256,6 @@ const SX_RULES_FORM = {
         { path: 'claimWindowMs', type: 'int', min: 1000, max: 60000, unit: '毫秒', label: '响应窗口', note: '弃牌后的响应窗口时长。' },
         { path: 'sx.drawWallStacks', type: 'int', min: 1, max: 13, unit: '墩', label: '基础留墩', note: '牌墙剩余墩数 ≤ 阈值时流局（每墩 2 张）。' },
         { path: 'sx.drawWallStacksPerGang', type: 'int', min: 0, max: 4, unit: '墩', label: '每杠加留', note: '每发生 1 次杠，流局阈值额外增加本值墩。' },
-        { path: 'sx.dealerMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '庄闲倍率', note: '胡牌份额在赢家/付款人含庄家时乘此倍率；1=关闭；不作用于杠分。' },
       ],
     },
     {
@@ -3284,6 +3273,17 @@ const SX_RULES_FORM = {
       title: '点数与倍率',
       note: 'fan 模式用附加倍率；point 模式用点位门槛与点数倍率（均按当前计分模式生效）。',
       fields: [
+        {
+          path: 'sx.scoringMode',
+          type: 'enum',
+          label: '计分模式',
+          options: [
+            ['fan', '番型倍数制'],
+            ['point', '扣点制（按胡牌点数）'],
+          ],
+          note: 'fan 使用牌型倍数表与附加倍率；point 使用点数与点数倍率，不使用 fanTable/multipliers。',
+        },
+        { path: 'sx.dealerMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '庄闲倍率', note: '胡牌份额在赢家/付款人含庄家时乘此倍率；1=关闭；不作用于杠分。' },
         { path: 'sx.multipliers.selfDraw', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸倍率', note: 'fan 模式自摸胡。' },
         { path: 'sx.multipliers.winAfterKong', type: 'int', min: 1, max: 10, unit: '倍', label: '杠上开花倍率', note: 'fan 模式杠后补牌自摸。' },
         { path: 'sx.multipliers.robbingKong', type: 'int', min: 1, max: 10, unit: '倍', label: '抢杠胡倍率', note: 'fan 模式抢杠自动计入。' },
@@ -3882,7 +3882,7 @@ function renderConfigRows({ preserve = false } = {}) {
       title.textContent = `搜索结果（${keys.length}）`;
       host.append(title);
       for (const key of keys) {
-        host.append(buildKeyCard(key));
+        host.append(buildKeyCard(key, { flat: true }));
         rendered += 1;
       }
     }
@@ -4191,7 +4191,7 @@ function btn(text, className) {
   return b;
 }
 
-function buildKeyCard(key) {
+function buildKeyCard(key, { flat = false } = {}) {
   // 隐藏的换三张可选键：已并入对应规则卡「换三张模式」控件；理论不可达时给安全占位。
   if (MERGED_MODE_KEYS.has(key)) {
     const card = el('div', 'row-card');
@@ -4203,7 +4203,7 @@ function buildKeyCard(key) {
   if (GROUP_HEADER_KEY_SET.has(key)) {
     return buildGameHeader({ name: GROUP_HEADER_LABELS[key] }, key, { readOnly: true });
   }
-  if (STRUCT_KEYS.has(key)) return buildStructCard(key);
+  if (STRUCT_KEYS.has(key)) return buildStructCard(key, { flat });
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
   return buildJsonRow(key);
 }
@@ -4450,6 +4450,168 @@ function buildSimpleRow(key) {
  * 番表语义（D9）：快照中存在的番键清空 ⇒ 写 0；不存在的番键清空 ⇒ 省略。
  * 保存永不改写 preset（D3）：preset/rulesVersion 直接取快照值。
  */
+
+/* ── 麻将规则卡内子页签（2026-12-28）────────────────────────────────
+ * 纯前端视图层分组：所有分组常驻 DOM、只切 hidden；整张规则卡一个保存/还原。
+ * 映射表为 admin 侧独立常量（不改 *_RULES_FORM 字面量），静态闸校验覆盖完整性。 */
+const MAHJONG_RULE_SUBTABS = [
+  { id: 'flow', name: '规则与流程', groups: ['flow'] },
+  { id: 'scoring', name: '计分', groups: ['scoring'] },
+  { id: 'fanTables', name: '番表', groups: ['namedFan', 'additiveFan', 'optionalFan'] },
+  { id: 'settle', name: '结算', groups: ['gang', 'settle'] },
+  { id: 'timing', name: '时长', groups: ['timing'] },
+];
+const HZ_RULE_SUBTABS = [
+  { id: 'hz', name: '红中与癞子', groups: ['hzHongzhong', 'hzWildcard'] },
+  { id: 'flow', name: '规则与流程', groups: ['flow'] },
+  { id: 'scoring', name: '计分', groups: ['scoring'] },
+  { id: 'fanTables', name: '番型与番表', groups: ['hzFan', 'namedFan', 'additiveFan', 'optionalFan'] },
+  { id: 'settle', name: '结算', groups: ['gang', 'settle', 'hzOther'] },
+  { id: 'timing', name: '时长', groups: ['timing'] },
+];
+const TDH_RULE_SUBTABS = [
+  { id: 'switches', name: '动作与胡牌', groups: ['switches'] },
+  { id: 'pacing', name: '流局与时长', groups: ['pacing'] },
+  { id: 'scoring', name: '计分', groups: ['gang', 'multipliers'] },
+  { id: 'fanTables', name: '牌型倍数表', groups: ['fanTable'] },
+];
+const SX_RULE_SUBTABS = [
+  { id: 'modes', name: '玩法模式与开关', groups: ['modes', 'switches'] },
+  { id: 'pacing', name: '流局与时长', groups: ['pacing'] },
+  { id: 'scoring', name: '计分', groups: ['gang', 'scoring'] },
+  { id: 'fanTables', name: '牌型倍数表', groups: ['fanTable'] },
+];
+const mjSubtabUI = new Map();
+
+/** 读取包装：读前清空卡内错误；抛错后定位出错页签（展开折叠 details）并标红点。 */
+function withSubtabErrorReveal(getView, readValue) {
+  return () => {
+    const view = typeof getView === 'function' ? getView() : null;
+    if (view) view.clearErrors();
+    try {
+      return readValue();
+    } catch (err) {
+      if (view) view.revealError();
+      throw err;
+    }
+  };
+}
+
+/** 构建麻将规则卡子页签（flat=true 为搜索态：无页签条、全组平铺）。 */
+function buildMjSubtabView(subtabs, groupNodes, stateKey, { flat = false } = {}) {
+  if (flat) {
+    const box = el('div', 'mj-groups');
+    for (const node of groupNodes.values()) box.append(node);
+    return {
+      root: box,
+      flat: true,
+      apply() {},
+      clearErrors() {
+        for (const errEl of box.querySelectorAll('.mj-field-err')) errEl.textContent = '';
+      },
+      revealError() {},
+      syncErrors() {},
+    };
+  }
+  const root = el('div', 'mj-subtab-view');
+  const nav = el('div', 'mj-subtab-nav');
+  nav.append(el('span', 'mj-subtab-label', '规则分区'));
+  const strip = el('div', 'mj-subtabs');
+  strip.setAttribute('role', 'tablist');
+  const panes = new Map();
+  const buttons = new Map();
+  const used = new Set();
+  let firstPane = null;
+  for (const st of subtabs) {
+    const pane = el('div', 'mj-subtab-pane');
+    pane.dataset.subtab = st.id;
+    pane.hidden = true;
+    for (const gid of st.groups ?? []) {
+      const node = groupNodes.get(gid);
+      if (node && !used.has(gid)) {
+        pane.append(node);
+        used.add(gid);
+      }
+    }
+    const btn = el('button', 'mj-subtab-btn');
+    btn.type = 'button';
+    btn.dataset.subtab = st.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', 'false');
+    btn.append(document.createTextNode(st.name));
+    const dot = el('span', 'mj-subtab-err-dot');
+    dot.hidden = true;
+    btn.append(dot);
+    btn.addEventListener('click', () => apply(st.id));
+    strip.append(btn);
+    root.append(pane);
+    panes.set(st.id, pane);
+    buttons.set(st.id, btn);
+    if (!firstPane) firstPane = pane;
+  }
+  for (const [gid, node] of groupNodes) {
+    if (!used.has(gid) && firstPane) {
+      firstPane.append(node);
+      used.add(gid);
+    }
+  }
+  nav.append(strip);
+  root.prepend(nav);
+
+  function apply(id) {
+    if (!panes.has(id)) return;
+    mjSubtabUI.set(stateKey, id);
+    for (const [sid, pane] of panes) pane.hidden = sid !== id;
+    for (const [sid, btn] of buttons) {
+      const on = sid === id;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+  function clearErrors() {
+    for (const errEl of root.querySelectorAll('.mj-field-err')) errEl.textContent = '';
+  }
+  function paneHasError(pane) {
+    for (const errEl of pane.querySelectorAll('.mj-field-err')) {
+      if (errEl.textContent.trim() !== '') return true;
+    }
+    return false;
+  }
+  function syncErrors() {
+    for (const [sid, btn] of buttons) {
+      const dot = btn.querySelector('.mj-subtab-err-dot');
+      if (dot) dot.hidden = !(panes.get(sid) && paneHasError(panes.get(sid)));
+    }
+  }
+  function revealError() {
+    let errEl = null;
+    for (const pane of panes.values()) {
+      for (const p of pane.querySelectorAll('.mj-field-err')) {
+        if (p.textContent.trim() !== '') {
+          errEl = p;
+          break;
+        }
+      }
+      if (errEl) break;
+    }
+    if (!errEl) return;
+    let details = errEl.closest('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement ? details.parentElement.closest('details') : null;
+    }
+    const pane = errEl.closest('.mj-subtab-pane');
+    if (pane && panes.has(pane.dataset.subtab)) apply(pane.dataset.subtab);
+    syncErrors();
+  }
+  root.addEventListener('input', () => syncErrors());
+  root.addEventListener('change', () => syncErrors());
+  const stored = mjSubtabUI.get(stateKey);
+  const initial = stored && panes.has(stored) ? stored : subtabs[0]?.id ?? null;
+  if (initial) apply(initial);
+  return { root, flat: false, apply, clearErrors, revealError, syncErrors };
+}
+
 function buildMahjongRulesEditor(body, ctx, rulesKey) {
   const snap = ctx.snap && typeof ctx.snap === 'object' ? ctx.snap : {};
   /** 本变体金币场 SBR 开关键（仅提示文案）：…rules → …sbrGoldEnabled。 */
@@ -4642,12 +4804,12 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     return details;
   }
 
-  function buildGroups() {
-    const box = el('div', 'mj-groups');
+  function buildGroupNodes() {
+    const nodes = new Map();
     for (const group of MAHJONG_RULES_FORM.groups) {
-      box.append(group.table ? buildFanGroup(group) : buildFieldGroup(group));
+      nodes.set(group.id, group.table ? buildFanGroup(group) : buildFieldGroup(group));
     }
-    return box;
+    return nodes;
   }
 
   function buildPresetBar() {
@@ -4728,7 +4890,7 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
           rulesKey,
           selectableKey,
           ctx.card,
-          readValue,
+          readWithReveal,
           () => (modeRead ? modeRead() : null),
           {
             disableEl: drop,
@@ -4819,17 +4981,26 @@ function buildMahjongRulesEditor(body, ctx, rulesKey) {
     return out;
   }
 
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
   function paint() {
     body.textContent = '';
     fieldRefs.clear();
     tableRefs.clear();
-    body.append(buildPresetBar(), buildBanners(), buildGroups(), warnings);
+    subtabsView = buildMjSubtabView(
+      MAHJONG_RULE_SUBTABS,
+      buildGroupNodes(),
+      rulesKey,
+      { flat: ctx.flat },
+    );
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root, warnings);
     refreshWarnings();
   }
 
-  ctx.bind(readValue, paint);
+  ctx.bind(readWithReveal, paint);
   ctx.setSave(({ card }) =>
-    saveExchangeModeRules(rulesKey, selectableKey, card, readValue, () =>
+    saveExchangeModeRules(rulesKey, selectableKey, card, readWithReveal, () =>
       modeRead ? modeRead() : null,
     ),
   );
@@ -5062,7 +5233,7 @@ function buildTdhRulesEditor(body, ctx, key) {
         removeUnknown = true;
         let value;
         try {
-          value = readValue();
+          value = readWithReveal();
         } catch (err) {
           removeUnknown = false;
           ctx.state(err.message, 'err');
@@ -5124,27 +5295,31 @@ function buildTdhRulesEditor(body, ctx, key) {
     return out;
   }
 
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
   function paint() {
     body.textContent = '';
     fieldRefs.clear();
     fanRefs.clear();
-    const box = el('div', 'mj-groups');
+    const nodes = new Map();
     for (const group of TDH_RULES_FORM.groups) {
       if (group.table) {
-        box.append(buildFanGroup(group));
+        nodes.set(group.id, buildFanGroup(group));
       } else {
         const sec = el('section', 'mj-group');
         sec.dataset.group = group.id;
         sec.append(el('h4', 'mj-group-title', group.title));
         if (group.note) sec.append(el('p', 'mj-group-note', group.note));
         for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
-        box.append(sec);
+        nodes.set(group.id, sec);
       }
     }
-    body.append(buildPresetBar(), buildBanners(), box);
+    subtabsView = buildMjSubtabView(TDH_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root);
   }
 
-  ctx.bind(readValue, paint);
+  ctx.bind(readWithReveal, paint);
   paint();
 }
 
@@ -5398,7 +5573,7 @@ function buildSxRulesEditor(body, ctx, key) {
         removeUnknown = true;
         let value;
         try {
-          value = readValue();
+          value = readWithReveal();
         } catch (err) {
           removeUnknown = false;
           ctx.state(err.message, 'err');
@@ -5466,27 +5641,50 @@ function buildSxRulesEditor(body, ctx, key) {
     return out;
   }
 
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
+  function refreshBaopaiError() {
+    const errEl = fieldErrEls.get('sx.baopaiMode');
+    if (!errEl) return;
+    try {
+      const tingFn = fieldRefs.get('sx.tingMode');
+      const bpFn = fieldRefs.get('sx.baopaiMode');
+      const ting = tingFn ? tingFn() : undefined;
+      const bp = bpFn ? bpFn() : undefined;
+      errEl.textContent =
+        bp === 'notReadyPaysAll' && ting !== 'required'
+          ? '「包牌模式」选「点炮者未报听包三家」需要先将「报听模式」设为「必须报听才能胡」'
+          : '';
+    } catch {
+      /* 输入未填完时不实时重算 */
+    }
+  }
+
   function paint() {
     body.textContent = '';
     fieldRefs.clear();
     fanRefs.clear();
-    const box = el('div', 'mj-groups');
+    const nodes = new Map();
     for (const group of SX_RULES_FORM.groups) {
       if (group.table) {
-        box.append(buildFanGroup(group));
+        nodes.set(group.id, buildFanGroup(group));
       } else {
         const sec = el('section', 'mj-group');
         sec.dataset.group = group.id;
         sec.append(el('h4', 'mj-group-title', group.title));
         if (group.note) sec.append(el('p', 'mj-group-note', group.note));
         for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
-        box.append(sec);
+        nodes.set(group.id, sec);
       }
     }
-    body.append(buildPresetBar(), buildBanners(), box);
+    subtabsView = buildMjSubtabView(SX_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    subtabsView.root.addEventListener('input', refreshBaopaiError);
+    subtabsView.root.addEventListener('change', refreshBaopaiError);
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root);
   }
 
-  ctx.bind(readValue, paint);
+  ctx.bind(readWithReveal, paint);
   paint();
 }
 
@@ -5860,7 +6058,7 @@ function buildHzRulesEditor(body, ctx, key) {
           key,
           selectableKey,
           ctx.card,
-          readValue,
+          readWithReveal,
           () => (modeRead ? modeRead() : null),
           {
             disableEl: drop,
@@ -6057,23 +6255,27 @@ function buildHzRulesEditor(body, ctx, key) {
     return out;
   }
 
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
   function paint() {
     body.textContent = '';
     fieldRefs.clear();
     tableRefs.clear();
-    const box = el('div', 'mj-groups');
-    for (const group of HZ_RULES_FORM.groups) box.append(buildFieldGroup(group));
+    const nodes = new Map();
+    for (const group of HZ_RULES_FORM.groups) nodes.set(group.id, buildFieldGroup(group));
     for (const group of topGroups) {
-      box.append(group.table ? buildFanGroup(group) : buildFieldGroup(group));
+      nodes.set(group.id, group.table ? buildFanGroup(group) : buildFieldGroup(group));
     }
-    body.append(buildPresetBar(), buildBanners(), box, warnings);
+    subtabsView = buildMjSubtabView(HZ_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root, warnings);
     refreshDeps();
     refreshWarnings();
   }
 
-  ctx.bind(readValue, paint);
+  ctx.bind(readWithReveal, paint);
   ctx.setSave(({ card }) =>
-    saveExchangeModeRules(key, selectableKey, card, readValue, () =>
+    saveExchangeModeRules(key, selectableKey, card, readWithReveal, () =>
       modeRead ? modeRead() : null,
     ),
   );
@@ -6084,7 +6286,7 @@ function buildHzRulesEditor(body, ctx, key) {
  * 结构化键整卡编辑器：头部（标题/键名/版本/作用/更多）+ 专属编辑件 + 同款行内保存协议。
  * ctx.bind(getter, resetter)：getter 读 UI 值（不合法抛 Error ⇒ 行内拦截）；resetter 一键还原。
  */
-function buildStructCard(key) {
+function buildStructCard(key, { flat = false } = {}) {
   const card = el('div', 'struct-card');
   card.dataset.key = key;
   const head = el('div', 'struct-head');
@@ -6103,6 +6305,7 @@ function buildStructCard(key) {
 
   const ctx = {
     card,
+    flat,
     snap: currentConfig[key]?.value,
     state(msg, kind) {
       state.textContent = msg;
@@ -6572,6 +6775,7 @@ function showLoginView() {
   currentConfig = {};
   // v2.1 IA 组件同步清零：设置行/草稿/搜索词不跨会话残留，UI 状态回默认域。
   drafts.clear();
+  mjSubtabUI.clear();
   cfgUI = DEFAULT_CFG_UI();
   $('settings-rows').textContent = '';
   $('settings-search').value = '';

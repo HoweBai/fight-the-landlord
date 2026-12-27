@@ -292,15 +292,15 @@ async function runMainScenario(variant) {
     (g.querySelector('.mj-group-title, summary')?.textContent ?? '').trim(),
   );
   ok(
-    same(groupTitles.slice(0, 4), ['红中相关', '癞子相关', '番型相关', '其余规则']),
-    `${tag} HZ 四组顺序为 红中/癞子/番型/其余规则（实测 ${groupTitles.slice(0, 4).join('|')}）`,
+    same(groupTitles.slice(0, 4), ['红中相关', '癞子相关', '换牌与流程', '计分']) &&
+      groupTitles[4] === '番型相关' &&
+      groupTitles[5].includes('命名番表') &&
+      same(groupTitles.slice(8, 11), ['杠与转账', '花猪与查叫', '其余规则']) &&
+      groupTitles[11] === '决策时长',
+    `${tag} 子页签 DOM 顺序按 pane（实测 ${groupTitles.join('|')}）`,
   );
-  ok(
-    groupTitles[4] === '计分' &&
-      groupTitles.some((t) => t.includes('命名番表')) &&
-      groupTitles[groupTitles.length - 1] === '决策时长',
-    `${tag} 复用四川 8 组顺序（计分/番表…/决策时长）`,
-  );
+  ok(card?.querySelector('.mj-subtab-nav .mj-subtab-label')?.textContent === '规则分区', `${tag} 含规则分区条`);
+  ok(qa(w, `[data-key="${rulesKey}"] .mj-subtab-btn`).length === 6, `${tag} 6 个子页签按钮`);
 
   // 初始值反映非默认合法夹具
   ok(controlOf(w, variant, 'hz.hongzhong.exchangeable')?.checked === true, `${tag} exchangeable 初值 true`);
