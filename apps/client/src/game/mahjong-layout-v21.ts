@@ -84,6 +84,10 @@ export interface BacksSideV21 {
   tileH: number;
   pitch: number;
   count: number;
+  /** 1 = 普通牌背列；2 = 已胡亮牌 2 列网格。 */
+  cols: number;
+  /** 网格列/行间距（普通牌背为 0）。 */
+  gap: number;
 }
 
 export interface HandLayoutV21 {
@@ -205,6 +209,10 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   sideBackH: 45.714,
   sideBackPitchMax: 22,
   sideBackPitchMin: 8,
+  sideRevealCols: 2,
+  sideRevealTileW: 56,
+  sideRevealTileH: 45.714,
+  sideRevealMeldOverlap: 6,
   sidePlateTop: 290,
   sideBackGap: 48,
   sideMeldScale: 0.65,
@@ -591,35 +599,55 @@ function layoutFrame(
   );
   const sideBackHeight = (count: number): number =>
     (count - 1) * sideBackPitch + T.sideBackH;
-  const leftBacks = rect(
-    sideBackLeft,
-    sideBackTop,
-    sideBackW,
-    sideBackHeight(seats.left.handCount),
-  );
-  const rightBacks = rect(
-    sideBackRight,
-    sideBackTop,
-    sideBackW,
-    sideBackHeight(seats.right.handCount),
-  );
+  // 已胡亮牌：左右家改用 2 列网格（56×45.714、gap 4），纵向从 sideBackTop 起。
+  const revealCols = T.sideRevealCols;
+  const revealGridW = revealCols * T.sideRevealTileW + (revealCols - 1) * T.gap;
+  const revealGridH = (count: number): number => {
+    const rows = Math.max(1, Math.ceil(count / revealCols));
+    return rows * T.sideRevealTileH + (rows - 1) * T.gap;
+  };
+  const leftRevealed = seats.left.revealed;
+  const rightRevealed = seats.right.revealed;
+  const leftBacks = leftRevealed
+    ? rect(sideBackLeft, sideBackTop, revealGridW, revealGridH(seats.left.handCount))
+    : rect(sideBackLeft, sideBackTop, sideBackW, sideBackHeight(seats.left.handCount));
+  const rightBacks = rightRevealed
+    ? rect(
+        W - sideBackLeft - revealGridW,
+        sideBackTop,
+        revealGridW,
+        revealGridH(seats.right.handCount),
+      )
+    : rect(sideBackRight, sideBackTop, sideBackW, sideBackHeight(seats.right.handCount));
 
   const sideMeldTileW = T.sideMeldVisualW * T.sideMeldScale;
   const sideMeldTileH = T.sideMeldVisualH * T.sideMeldScale;
-  const sideMeldBox = (sizes: number[], x: number): Rect => {
+  const sideMeldBox = (
+    sizes: number[],
+    x: number,
+    top: number,
+    overlap: number = T.sideMeldOverlap,
+  ): Rect => {
     if (sizes.length === 0) return zero();
     const groupH = (n: number): number =>
-      n > 0 ? n * sideMeldTileH - (n - 1) * T.sideMeldOverlap : 0;
+      n > 0 ? n * sideMeldTileH - (n - 1) * overlap : 0;
     const h =
       sizes.reduce((sum, n) => sum + groupH(n), 0) +
       (sizes.length - 1) * T.sideMeldGroupGap;
-    return rect(x, sideBackTop, sideMeldTileW + 4, h);
+    return rect(x, top, sideMeldTileW + 4, h);
   };
   const leftMeldX = sideBackLeft + sideBackW + 4; // base h=1 时 210.34
-  const leftMelds = sideMeldBox(seats.left.meldSizes, leftMeldX);
+  const leftMelds = sideMeldBox(
+    seats.left.meldSizes,
+    leftRevealed ? sideBackLeft : leftMeldX,
+    leftRevealed ? bottom(leftBacks) + T.gap : sideBackTop,
+    leftRevealed ? T.sideRevealMeldOverlap : T.sideMeldOverlap,
+  );
   const rightMelds = sideMeldBox(
     seats.right.meldSizes,
-    W - leftMeldX - (sideMeldTileW + 4),
+    rightRevealed ? W - sideBackLeft - (sideMeldTileW + 4) : W - leftMeldX - (sideMeldTileW + 4),
+    rightRevealed ? bottom(rightBacks) + T.gap : sideBackTop,
+    rightRevealed ? T.sideRevealMeldOverlap : T.sideMeldOverlap,
   );
 
   // —— 顶部：牌背（实际张数）+ 副露同排居中成组 ——
@@ -884,8 +912,13 @@ function layoutFrame(
   if (!near(right(callouts.top), FW - outer - 8)) checks.push('calloutTop 未贴右');
   if (!near(callouts.left.left, outer + 4)) checks.push('calloutLeft 未贴左');
   if (!near(right(callouts.right), FW - outer - 8)) checks.push('calloutRight 未贴右');
-  if (leftMelds.width > 0 && !near(leftMelds.left, leftMeldX)) checks.push('leftMelds 未贴左列');
-  if (rightMelds.width > 0 && !near(right(rightMelds), FW - leftMeldX)) {
+  if (leftMelds.width > 0 && !near(leftMelds.left, leftRevealed ? sideBackLeft : leftMeldX)) {
+    checks.push('leftMelds 未贴左列');
+  }
+  if (
+    rightMelds.width > 0 &&
+    !near(right(rightMelds), rightRevealed ? FW - sideBackLeft : FW - leftMeldX)
+  ) {
     checks.push('rightMelds 未贴右列');
   }
   if (!near(leftBacks.left, outer + seatW + T.sideBackGap)) checks.push('leftBacks 未贴左列');
@@ -930,11 +963,37 @@ function layoutFrame(
   if (!near(sideBackTop, T.sideBackTop + dy)) checks.push('sideBackTop 未随中线弹性');
   if (!near(leftBacks.top, T.sideBackTop + dy)) checks.push('leftBacks 未随中线弹性');
   if (!near(rightBacks.top, T.sideBackTop + dy)) checks.push('rightBacks 未随中线弹性');
-  if (leftMelds.width > 0 && !near(leftMelds.top, T.sideBackTop + dy)) {
+  if (leftMelds.width > 0 && !near(leftMelds.top, leftRevealed ? bottom(leftBacks) + T.gap : T.sideBackTop + dy)) {
     checks.push('leftMelds 未随中线弹性');
   }
-  if (rightMelds.width > 0 && !near(rightMelds.top, T.sideBackTop + dy)) {
+  if (rightMelds.width > 0 && !near(rightMelds.top, rightRevealed ? bottom(rightBacks) + T.gap : T.sideBackTop + dy)) {
     checks.push('rightMelds 未随中线弹性');
+  }
+  if (
+    leftRevealed &&
+    (!near(leftBacks.width, revealGridW) ||
+      !near(leftBacks.height, revealGridH(seats.left.handCount)))
+  ) {
+    checks.push('leftBacks 亮牌网格尺寸异常');
+  }
+  if (
+    rightRevealed &&
+    (!near(rightBacks.width, revealGridW) ||
+      !near(rightBacks.height, revealGridH(seats.right.handCount)))
+  ) {
+    checks.push('rightBacks 亮牌网格尺寸异常');
+  }
+  if (leftRevealed && leftMelds.width > 0 && !near(leftMelds.top, bottom(leftBacks) + T.gap)) {
+    checks.push('leftMelds 未排在亮牌下方');
+  }
+  if (rightRevealed && rightMelds.width > 0 && !near(rightMelds.top, bottom(rightBacks) + T.gap)) {
+    checks.push('rightMelds 未排在亮牌下方');
+  }
+  if (leftMelds.width > 0 && bottom(leftMelds) > handTop - T.handLift - 4 + 0.01) {
+    checks.push('leftMelds 距上浮手牌不足 4');
+  }
+  if (rightMelds.width > 0 && bottom(rightMelds) > handTop - T.handLift - 4 + 0.01) {
+    checks.push('rightMelds 距上浮手牌不足 4');
   }
   if (!near(callouts.left.top, T.sidePlateTop + dy - outY - 4 - calloutH)) {
     checks.push('calloutLeft 未随中线弹性');
@@ -985,17 +1044,21 @@ function layoutFrame(
       top: { rect: topBacks, tileW: T.topBackW, tileH: T.topBackH, gap: gapT, count: seats.top.handCount },
       left: {
         rect: leftBacks,
-        tileW: sideBackW,
-        tileH: T.sideBackH,
+        tileW: leftRevealed ? T.sideRevealTileW : sideBackW,
+        tileH: leftRevealed ? T.sideRevealTileH : T.sideBackH,
         pitch: sideBackPitch,
         count: seats.left.handCount,
+        cols: leftRevealed ? revealCols : 1,
+        gap: leftRevealed ? T.gap : 0,
       },
       right: {
         rect: rightBacks,
-        tileW: sideBackW,
-        tileH: T.sideBackH,
+        tileW: rightRevealed ? T.sideRevealTileW : sideBackW,
+        tileH: rightRevealed ? T.sideRevealTileH : T.sideBackH,
         pitch: sideBackPitch,
         count: seats.right.handCount,
+        cols: rightRevealed ? revealCols : 1,
+        gap: rightRevealed ? T.gap : 0,
       },
     },
     melds: {
@@ -1021,7 +1084,7 @@ function layoutFrame(
         rect: leftMelds,
         tileW: sideMeldTileW,
         tileH: sideMeldTileH,
-        overlap: T.sideMeldOverlap,
+        overlap: leftRevealed ? T.sideRevealMeldOverlap : T.sideMeldOverlap,
         groupGap: T.sideMeldGroupGap,
         axis: 'column',
         sizes: seats.left.meldSizes,
@@ -1030,7 +1093,7 @@ function layoutFrame(
         rect: rightMelds,
         tileW: sideMeldTileW,
         tileH: sideMeldTileH,
-        overlap: T.sideMeldOverlap,
+        overlap: rightRevealed ? T.sideRevealMeldOverlap : T.sideMeldOverlap,
         groupGap: T.sideMeldGroupGap,
         axis: 'column',
         sizes: seats.right.meldSizes,
@@ -1192,6 +1255,8 @@ export function mahjongTableLayoutV21(
       tileH: len(base.backs.left.tileH),
       pitch: len(base.backs.left.pitch),
       count: base.backs.left.count,
+      cols: base.backs.left.cols,
+      gap: len(base.backs.left.gap),
     },
     right: {
       rect: tr(base.backs.right.rect),
@@ -1199,6 +1264,8 @@ export function mahjongTableLayoutV21(
       tileH: len(base.backs.right.tileH),
       pitch: len(base.backs.right.pitch),
       count: base.backs.right.count,
+      cols: base.backs.right.cols,
+      gap: len(base.backs.right.gap),
     },
   };
   const melds = {

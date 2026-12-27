@@ -32,12 +32,34 @@ const props = withDefaults(
     tail?: boolean;
     /** 亮牌翻转帧序号：0/null = seed 不播；>0 播翻转。 */
     revealNonce?: number;
+    /** 竖排亮牌列数（1 = 旧单列叠压；2 = 左右家 2 列网格）。 */
+    revealedCols?: number;
   }>(),
-  { gap: 0, pitch: 0, revealed: null, dealNonce: null, tail: false, revealNonce: 0 },
+  { gap: 0, pitch: 0, revealed: null, dealNonce: null, tail: false, revealNonce: 0, revealedCols: 1 },
 );
 
 const shown = computed(() => Math.max(0, Math.min(14, Math.floor(props.count))));
 const vertical = computed(() => props.direction === 'left' || props.direction === 'right');
+/** 竖排亮牌 2 列网格（列优先：左列前 rows 张）；非有限/≤1 回退旧路径。 */
+const revealColumns = computed(() => {
+  const revealed = props.revealed;
+  const tiles = revealed?.tiles ?? [];
+  const rawCols = Number.isFinite(props.revealedCols) ? Math.floor(props.revealedCols) : 1;
+  const cols = Math.min(Math.max(1, rawCols), tiles.length);
+  if (!revealed || !vertical.value || cols <= 1 || tiles.length === 0) return null;
+  const rows = Math.ceil(tiles.length / cols);
+  return Array.from({ length: cols }, (_, c) => ({
+    key: `col-${c}`,
+    tiles: tiles
+      .map((tile, idx) => ({ tile, idx }))
+      .slice(c * rows, c * rows + rows),
+  })).filter((col) => col.tiles.length > 0);
+});
+const rootStyle = computed(() =>
+  revealColumns.value
+    ? { gap: `${props.gap}px` }
+    : { gap: vertical.value ? '0px' : `${props.gap}px` },
+);
 const overlapTop = computed(() =>
   vertical.value && props.pitch > 0 ? props.pitch - props.tileH : 0,
 );
@@ -84,11 +106,34 @@ function backAnimated(i: number): boolean {
     class="mj-backs"
     :class="[
       `mj-backs--${direction}`,
-      { 'mj-backs--vertical': vertical, 'mj-backs--revealed': !!revealed },
+      {
+        'mj-backs--vertical': vertical,
+        'mj-backs--revealed': !!revealed,
+        'mj-backs--grid': !!revealColumns,
+      },
     ]"
-    :style="{ gap: vertical ? '0px' : `${gap}px` }"
+    :style="rootStyle"
   >
-    <template v-if="revealed">
+    <template v-if="revealColumns">
+      <view
+        v-for="col in revealColumns"
+        :key="col.key"
+        class="mj-backs__col"
+        :style="{ gap: `${gap}px` }"
+      >
+        <MahjongTile
+          v-for="item in col.tiles"
+          :key="`revealed-${revealNonce}-${item.idx}`"
+          :tile="item.tile"
+          :direction="direction"
+          :w="tileW"
+          :h="tileH"
+          :class="{ 'anim-reveal-in': revealNonce > 0 }"
+          :style="{ '--ftl-delay': `${item.idx * 40}ms` }"
+        />
+      </view>
+    </template>
+    <template v-else-if="revealed">
       <MahjongTile
         v-for="(t, i) in revealed.tiles"
         :key="`revealed-${revealNonce}-${i}`"
@@ -142,6 +187,19 @@ function backAnimated(i: number): boolean {
   flex-direction: column;
   flex-wrap: nowrap;
   /* 列顶与同侧牌河顶对齐；剩余高度放在脚下 */
+  justify-content: flex-start;
+}
+/* 亮牌 2 列网格：必须声明在 .mj-backs--vertical 之后覆盖 column/center。 */
+.mj-backs--grid {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.mj-backs__col {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
   justify-content: flex-start;
 }
 .mj-backs--revealed {

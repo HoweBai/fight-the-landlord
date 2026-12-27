@@ -385,6 +385,11 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
     expect(w.findAll('.mj-backs-slot--right .mj-tile')).toHaveLength(10);
     expect(w.findAll('.mj-backs-slot--top .mj-tile')).toHaveLength(7);
     expect(w.findAll('.mj-backs-slot--left .mj-tile')).toHaveLength(0);
+    const normalSide = w.findAllComponents(MahjongHandBacks).find((c) =>
+      c.classes().includes('mj-backs-slot--left'),
+    )!;
+    expect(normalSide.props('revealedCols')).toBe(1);
+    expect(normalSide.props('gap')).toBe(0);
 
     const leftHu = mount(MahjongBoard, {
       props: props({
@@ -404,6 +409,24 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       tiles: [tile(0, 1), tile(1, 2)],
       huTile: tile(1, 2),
     });
+    const layoutHu = mahjongTableLayoutV21(
+      1334,
+      750,
+      {
+        ...loadsFor(view(), 0),
+        left: { discards: 2, meldSizes: [], handCount: 2, drawnSlot: false, revealed: true },
+      },
+    );
+    expect(backs.props('revealedCols')).toBe(2);
+    expect(backs.props('gap')).toBe(4);
+    expect(backs.props('tileW')).toBeCloseTo(56, 2);
+    expect(backs.props('tileH')).toBeCloseTo(45.714, 2);
+    expect(backs.attributes('style') ?? '').toContain(`width: ${layoutHu.backs.left.rect.width}px`);
+    const cols = leftHu.findAll('.mj-backs-slot--left .mj-backs__col');
+    expect(cols).toHaveLength(2);
+    expect(cols[0]!.findAll('.mj-tile')).toHaveLength(1);
+    expect(cols[1]!.findAll('.mj-tile')).toHaveLength(1);
+    expect(backs.classes()).toContain('mj-backs--grid');
     const tiles = leftHu.findAll('.mj-backs-slot--left .mj-tile');
     expect(tiles).toHaveLength(2);
     expect(tiles[0]!.attributes('src')).toContain('/left/wan-1.png');
@@ -423,6 +446,11 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       }),
     });
     expect(topHu.findAll('.mj-backs-slot--top .mj-tile')).toHaveLength(2);
+    const topBacks = topHu.findAllComponents(MahjongHandBacks).find((c) =>
+      c.classes().includes('mj-backs-slot--top'),
+    )!;
+    expect(topBacks.props('revealedCols') ?? 1).toBe(1);
+    expect(topHu.findAll('.mj-backs-slot--top .mj-backs__col')).toHaveLength(0);
   });
 
   it('亮牌翻转 revealNonce：挂载已有亮牌只 seed；新座位亮牌自增并传到 backs', async () => {

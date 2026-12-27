@@ -332,6 +332,10 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     close(normal.backs.left.tileW, 30.34);
     close(normal.backs.left.tileH, 45.71);
     expect(normal.backs.left.pitch).toBe(22);
+    expect(normal.backs.left.cols).toBe(1);
+    expect(normal.backs.left.gap).toBe(0);
+    expect(normal.backs.right.cols).toBe(1);
+    expect(normal.backs.right.gap).toBe(0);
     close(normal.backs.right.rect.left, 1127.66);
     close(right(normal.backs.right.rect), 1158);
     const withLeftMeld = base('mid');
@@ -341,6 +345,63 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     close(withLeftMeld.melds.left.tileH, 29.7141);
     expect(withLeftMeld.melds.left.axis).toBe('column');
     expect(normal.melds.top.axis).toBe('row');
+  });
+
+  it('左右家已胡亮牌：2 列网格 56×45.714、gap 4、宽 116；对家/自家不受影响', () => {
+    const l = mahjongTableLayoutV21(1334, 750, STATES.revealedSide!);
+    expect(l.checks).toEqual([]);
+    close(l.backs.left.rect.left, 176, 0.01);
+    close(l.backs.left.rect.top, 128, 0.01);
+    close(l.backs.left.rect.width, 116, 0.01);
+    close(l.backs.left.rect.height, 343.998, 0.01);
+    close(l.backs.left.tileW, 56, 0.01);
+    close(l.backs.left.tileH, 45.714, 0.01);
+    expect(l.backs.left.cols).toBe(2);
+    expect(l.backs.left.gap).toBe(4);
+    close(l.backs.right.rect.left, 1042, 0.01);
+    close(l.backs.right.rect.top, 128, 0.01);
+    close(l.backs.right.rect.width, 116, 0.01);
+    close(right(l.backs.right.rect), 1158, 0.01);
+    close(l.backs.right.rect.height, 343.998, 0.01);
+    close(l.backs.right.tileW, 56, 0.01);
+    expect(l.backs.right.cols).toBe(2);
+    expect(l.backs.right.gap).toBe(4);
+    // 对家仍是顶部横排
+    expect(l.backs.top.tileW).toBeCloseTo(30.53, 2);
+    expect(l.backs.top.rect.left).toBeGreaterThan(300);
+  });
+
+  it('亮牌侧副露排在网格下方：左右 revealed + [3,3] 精确 rect 与 overlap 6', () => {
+    const st = input({
+      left: seat(8, [3, 3], 8, { revealed: true }),
+      right: seat(8, [3, 3], 8, { revealed: true }),
+    });
+    const l = mahjongTableLayoutV21(1334, 750, st);
+    expect(l.checks).toEqual([]);
+    close(l.backs.left.rect.height, 194.856, 0.01);
+    close(l.backs.right.rect.height, 194.856, 0.01);
+    close(l.melds.left.rect.left, 176, 0.01);
+    close(l.melds.left.rect.top, 326.856, 0.01);
+    close(l.melds.left.rect.width, 40.4, 0.01);
+    close(l.melds.left.rect.height, 162.2846, 0.01);
+    expect(l.melds.left.overlap).toBe(6);
+    expect(l.melds.right.overlap).toBe(6);
+    close(right(l.melds.right.rect), 1158, 0.01);
+    close(l.melds.right.rect.top, 326.856, 0.01);
+    close(l.melds.right.rect.width, 40.4, 0.01);
+    close(l.melds.right.rect.height, 162.2846, 0.01);
+  });
+
+  it('revealedGang：1 张亮牌 + 4 组 4 杠副露（overlap 6）底边 605.14，距上浮手牌 ≥4，checks 空', () => {
+    const l = mahjongTableLayoutV21(1334, 750, STATES.revealedGang!);
+    expect(l.checks).toEqual([]);
+    close(l.backs.left.rect.height, 45.714, 0.01);
+    close(l.melds.left.rect.top, 177.714, 0.01);
+    close(l.melds.left.rect.height, 427.4256, 0.01);
+    expect(l.melds.left.overlap).toBe(6);
+    const meldBottom = l.melds.left.rect.top + l.melds.left.rect.height;
+    close(meldBottom, 605.1396, 0.01);
+    expect(meldBottom).toBeLessThanOrEqual(l.hand.rect.top - l.hand.lift - 4 + 0.01);
   });
 
   it('牌河 19+N：raw20 满格无徽标；raw21 四河 19+2 且 badgeRect 落第 20 格', () => {
@@ -479,6 +540,8 @@ describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）',
         numEq(a.tileW, b.tileW, `backs.${key}.tileW`);
         numEq(a.tileH, b.tileH, `backs.${key}.tileH`);
         numEq(a.pitch, b.pitch, `backs.${key}.pitch`);
+        expect(a.cols).toBe(b.cols);
+        numEq(a.gap, b.gap, `backs.${key}.gap`);
       }
       for (const key of ['self', 'top', 'left', 'right'] as const) {
         const b = base.melds[key];
@@ -1230,6 +1293,12 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       'rightBacks 距 calloutRight 不足 4',
       'leftBacks 距 calloutLeft 不足 4',
       'cornerBadge ${side}.${slot}×上浮手牌 相交',
+      'leftBacks 亮牌网格尺寸异常',
+      'rightBacks 亮牌网格尺寸异常',
+      'leftMelds 未排在亮牌下方',
+      'rightMelds 未排在亮牌下方',
+      'leftMelds 距上浮手牌不足 4',
+      'rightMelds 距上浮手牌不足 4',
       'bannerAnchors.${side} 非 callout 中心',
       'ting.band 位置/尺寸异常',
       'bar 输出非全宽/64u',

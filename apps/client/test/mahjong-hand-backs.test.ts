@@ -259,4 +259,88 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
     const style = src.slice(src.indexOf('<style'));
     expect(style).toMatch(/@import\s+['"][^'"]*styles\/animations\.scss['"]/);
   });
+
+  it('revealedCols=2 竖排亮牌：列优先 2 列、无 margin-top、gap 传递、全局错峰', () => {
+    const tiles = [t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5)];
+    const w = mount(MahjongHandBacks, {
+      props: {
+        count: 5,
+        direction: 'left',
+        tileW: 56,
+        tileH: 45.714,
+        gap: 4,
+        revealedCols: 2,
+        revealed: { tiles, huTile: tiles[1]! },
+        revealNonce: 2,
+      },
+    });
+    expect(w.classes()).toContain('mj-backs--grid');
+    expect(w.attributes('style') ?? '').toContain('gap: 4px');
+    const cols = w.findAll('.mj-backs__col');
+    expect(cols).toHaveLength(2);
+    expect(cols[0]!.findAll('.mj-tile')).toHaveLength(3);
+    expect(cols[1]!.findAll('.mj-tile')).toHaveLength(2);
+    expect(cols[0]!.attributes('style') ?? '').toContain('gap: 4px');
+    const all = w.findAll('.mj-tile');
+    expect(all).toHaveLength(5);
+    for (const img of all) expect(img.attributes('style') ?? '').not.toContain('margin-top');
+    expect(all[0]!.attributes('src')).toContain('/left/wan-1.png');
+    expect(all[5 - 1]!.attributes('src')).toContain('/left/wan-5.png');
+    expect(all[3]!.attributes('src')).toContain('/left/wan-4.png');
+    const delays = all.map((img) => /--ftl-delay:\s*(\d+)ms/.exec(img.attributes('style') ?? '')?.[1]);
+    expect(delays).toEqual(['0', '40', '80', '120', '160']);
+  });
+
+  it('revealedCols=2 边界：1 张回退单列无空列；NaN/Infinity/1 回退旧路径', () => {
+    const one = mount(MahjongHandBacks, {
+      props: {
+        count: 1,
+        direction: 'right',
+        tileW: 56,
+        tileH: 45.714,
+        gap: 4,
+        revealedCols: 2,
+        revealed: { tiles: [t(0, 1)], huTile: t(0, 1) },
+      },
+    });
+    // 1 张时列数回退 1 ⇒ 走旧单列路径（不产生空列）
+    expect(one.findAll('.mj-backs__col')).toHaveLength(0);
+    expect(one.classes()).not.toContain('mj-backs--grid');
+    expect(one.findAll('.mj-tile')).toHaveLength(1);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1]) {
+      const old = mount(MahjongHandBacks, {
+        props: {
+          count: 2,
+          direction: 'left',
+          tileW: 30,
+          tileH: 45,
+          pitch: 22,
+          revealedCols: bad,
+          revealed: { tiles: [t(0, 1), t(0, 2)], huTile: t(0, 2) },
+        },
+      });
+      expect(old.classes(), String(bad)).not.toContain('mj-backs--grid');
+      expect(old.find('.mj-backs__col').exists()).toBe(false);
+      expect(old.findAll('.mj-tile')[1]!.attributes('style') ?? '').toContain('margin-top');
+    }
+  });
+
+  it('源码闸：.mj-backs--grid 规则在 .mj-backs--vertical 之后（row/flex-start）；列规则 flex column', () => {
+    const src = readFileSync('src/components/table/mahjong/MahjongHandBacks.vue', 'utf8');
+    const style = [...stripComments(src).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    const flat = style.replace(/\s+/g, ' ');
+    const vIdx = flat.indexOf('.mj-backs--vertical {');
+    const gIdx = flat.indexOf('.mj-backs--grid {');
+    expect(vIdx).toBeGreaterThanOrEqual(0);
+    expect(gIdx).toBeGreaterThan(vIdx);
+    const gridBody = /\.mj-backs--grid \{([^}]*)\}/.exec(flat)?.[1] ?? '';
+    for (const needle of ['flex-direction: row', 'flex-wrap: nowrap', 'align-items: flex-start', 'justify-content: flex-start']) {
+      expect(gridBody, needle).toContain(needle);
+    }
+    const colBody = /\.mj-backs__col \{([^}]*)\}/.exec(flat)?.[1] ?? '';
+    expect(colBody).toContain('display: flex');
+    expect(colBody).toContain('flex-direction: column');
+  });
 });
