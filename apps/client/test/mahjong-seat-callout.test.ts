@@ -20,6 +20,7 @@ function huInfo(seat: number, tilex: Tile = t(0, 5), fan = 1): MahjongHuInfo {
 
 const base = {
   slot: 'right' as 'top' | 'left' | 'right' | 'self',
+  variant: 'stack' as 'stack' | 'row',
   active: null as { main: string; sub?: string } | null,
   seq: 0,
   huInfos: [] as MahjongHuInfo[],
@@ -134,6 +135,41 @@ describe('MahjongSeatCallout（v21：合并 HuBanner + 座位事件 + 胡牌张 
     expect(rule('.mj-callout__chips')).not.toContain('--mj-hs-soft');
     // 无 hud prop
     expect(code).not.toMatch(/\bhud\b/);
+  });
+
+  it('variant=row：根挂 mj-callout--row；默认/stack 不挂；row 单行 + chips nowrap + z-index 7 源码闸', () => {
+    const row = mountCallout({
+      slot: 'self',
+      variant: 'row',
+      active: { main: '自摸', sub: '1 番' },
+      huInfos: [huInfo(0)],
+    });
+    expect(row.classes()).toContain('mj-callout--row');
+    expect(row.classes()).toContain('mj-callout--self');
+    expect(row.find('.mj-callout__main').text()).toBe('自摸');
+    expect(row.find('.mj-callout__chip').exists()).toBe(true);
+
+    const stack = mountCallout({ slot: 'right' });
+    expect(stack.classes()).not.toContain('mj-callout--row');
+
+    const rule = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(`(?:^|[\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(style);
+      expect(m, `${selector} 规则必须存在`).not.toBeNull();
+      return m![1]!.replace(/\s+/g, ' ');
+    };
+    const rowRule = rule('.mj-callout--row');
+    expect(rowRule).toContain('flex-direction: row');
+    expect(rowRule).toContain('flex-wrap: nowrap');
+    expect(rowRule).toContain('white-space: nowrap');
+    expect(rowRule).toContain('z-index: 7');
+    expect(rowRule).toContain('calc(4px * var(--mj-u, 1) * var(--mj-hs-soft, 1))');
+    expect(rule('.mj-callout--row .mj-callout__chips')).toContain('flex-wrap: nowrap');
+    expect(rule('.mj-callout')).toContain('z-index: 5');
+    // 覆盖顺序：row 规则必须在基础 .mj-callout 之后（同特异性，顺序决定 z-index 7 生效）
+    const baseAt = style.search(/\.mj-callout\s*\{/);
+    const rowAt = style.search(/\.mj-callout--row\s*\{/);
+    expect(rowAt).toBeGreaterThan(baseAt);
   });
 
   it('源码闸：无计时器/裸 hex/裸 1px/infinite；样式走 --mj-u；导入 animations；无 dim', () => {

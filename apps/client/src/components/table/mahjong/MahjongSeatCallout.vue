@@ -15,12 +15,14 @@ import MahjongTile from './MahjongTile.vue';
 const props = withDefaults(
   defineProps<{
     slot: 'top' | 'left' | 'right' | 'self';
+    variant?: 'stack' | 'row';
     active?: { main: string; sub?: string } | null;
     seq?: number;
     huInfos?: MahjongHuInfo[];
     u?: number;
   }>(),
   {
+    variant: 'stack',
     active: null,
     seq: 0,
     huInfos: () => [],
@@ -50,7 +52,7 @@ function onAnimEnd(e: AnimationEvent): void {
 <template>
   <view
     class="mj-callout"
-    :class="`mj-callout--${slot}`"
+    :class="[`mj-callout--${slot}`, { 'mj-callout--row': variant === 'row' }]"
     :data-callout="slot"
   >
     <view
@@ -93,6 +95,16 @@ function onAnimEnd(e: AnimationEvent): void {
   height: 100%;
   pointer-events: none;
   text-align: center;
+}
+.mj-callout--row {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: calc(4px * var(--mj-u, 1) * var(--mj-hs-soft, 1));
+  white-space: nowrap;
+  z-index: 7;
+}
+.mj-callout--row .mj-callout__chips {
+  flex-wrap: nowrap;
 }
 .mj-callout__event {
   box-sizing: border-box;
