@@ -45,7 +45,7 @@ const revealColumns = computed(() => {
   const revealed = props.revealed;
   const tiles = revealed?.tiles ?? [];
   const rawCols = Number.isFinite(props.revealedCols) ? Math.floor(props.revealedCols) : 1;
-  const cols = Math.min(Math.max(1, rawCols), tiles.length);
+  const cols = Math.max(1, rawCols);
   if (!revealed || !vertical.value || cols <= 1 || tiles.length === 0) return null;
   const rows = Math.ceil(tiles.length / cols);
   return Array.from({ length: cols }, (_, c) => ({

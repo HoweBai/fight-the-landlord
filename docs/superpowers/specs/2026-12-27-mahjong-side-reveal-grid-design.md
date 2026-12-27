@@ -1,6 +1,6 @@
 # 左右家已胡亮牌 2 列网格放大（图1 方案 A）设计 spec
 
-> 日期：2026-12-27。分支：`dev`。状态：设计定稿（已过独立设计对抗审查并修订，见 §5）。
+> 日期：2026-12-27。分支：`dev`。状态：已实现并通过独立代码审查（设计审查见 §5，代码审查见 §6）。
 > 依据：用户 2026-12-27 截图图1 反馈左右家胡牌亮牌太小看不清，确认采用 mockup 方案 A
 > （`docs/superpowers/demos/2026-12-27-mahjong-side-reveal-options-compare.png`）：
 > 左右家亮牌由 1 列重叠竖排改为 **2 列 × 最多 7 行网格**，每张约 56×45.7 设计 px、完整不重叠。
@@ -63,3 +63,14 @@
 | 高 1 | revealed+4 杠副露底边 629.14 与选中上浮手牌（handLift=10，顶 620）横向重叠 ~9px，现有 solid checks 用未上浮 hand 抓不到 | 采纳：`sideRevealMeldOverlap: 6` 用于亮牌侧副露（普通侧仍 4），底边 605.14 ≤616 预算；`melds.left/right.overlap` 输出同步 6；新增 checks `leftMelds 距上浮手牌不足 4` / `rightMelds 距上浮手牌不足 4`（`bottom > handTop - handLift - 4`）并在测试断言 revealedGang checks 空 |
 | 高 2 | D5 CSS 契约不完整：vi 未覆盖 `.mj-backs--vertical`(column/center) 与 gap=0，两列会竖排/不对齐/无 gap | 采纳：新增 `.mj-backs--grid` 规则置于 vertical 之后（row + flex-start + nowrap），根 inline style 按模式给 gap；列 `.mj-backs__col` 自身 gap；测试+源码闸断言 |
 | 低 | 列优先/动画 delay/key、右侧 revealed+meld 无矩阵覆盖、缩放循环 cols/gap 断言、handoverlap 数值措辞、revealedCols 非有限回退、旧 check 文案保留 | 已纳入 D5/D7 与计划测试清单（新增右侧 revealed+[3,3] 精确用例；保留旧 `leftMelds 未随中线弹性` 文案分支） |
+
+
+## 6. 代码审查记录（独立代码审查 · 2026-12-27）
+
+审查范围：`c18da6a..HEAD`（`c32d25a` 实现 + 后续修复）。结论：无 Critical；Important 1 项已修：
+- `revealColumns` 对列数加了 `tiles.length` 上限，导致 1 张亮牌回退旧单列路径（56px 牌在 116 槽内居中而非左对齐、丢 grid class）；已移除上限，仅保留空列过滤；测试改为断言 1 张仍走网格且只渲染 1 个非空列。
+- Minor：部分新 check 为自引式措辞回归针（真实守护为精确值测试/solid 碰撞/上浮手牌间距 checks）——保留；plan 状态回填完成。
+
+验证记录：
+- 定向：`mahjong-layout-v21`、`mahjong-hand-backs`、`mahjong-board` 149 例通过；`ui-tokens`/`mahjong-skin`/`animations` 59 例通过；`vue-tsc --noEmit` 通过。
+- 全量 client：`vitest run` 183 files passed / 2 skipped，2541 tests passed / 2 skipped；审查修复后定向 149 例复跑通过。

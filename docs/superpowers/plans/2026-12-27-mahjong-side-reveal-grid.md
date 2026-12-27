@@ -122,4 +122,4 @@
 - 审查发现（High 1）亮牌+4 杠副露与上浮手牌重叠 → 采纳 `sideRevealMeldOverlap=6` + 上浮手牌间距 checks/测试。
 - 审查发现（High 2）HandBacks 网格 CSS 契约 → 采纳 `.mj-backs--grid` 置于 vertical 之后 + 列 gap + 源码闸。
 - 低优：列优先全局 delay/key、右侧 revealed+副露精确用例、缩放 cols/gap 断言、旧 check 文案保留、revealedCols 回退 → 已纳入 Task 1。
-- 状态：Task 1/2 待实现。
+- 状态：Task 1（`c32d25a`）完成；Task 2 全量验证与独立代码审查完成（Important 1 项修复另提交；验证见 spec §6）。

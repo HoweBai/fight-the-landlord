@@ -291,7 +291,7 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
     expect(delays).toEqual(['0', '40', '80', '120', '160']);
   });
 
-  it('revealedCols=2 边界：1 张回退单列无空列；NaN/Infinity/1 回退旧路径', () => {
+  it('revealedCols=2 边界：1 张仍走网格且只渲染 1 个非空列；NaN/Infinity/1 回退旧路径', () => {
     const one = mount(MahjongHandBacks, {
       props: {
         count: 1,
@@ -303,9 +303,10 @@ describe('MahjongHandBacks（v21：亮牌无 dim，亮牌仍在手牌位）', ()
         revealed: { tiles: [t(0, 1)], huTile: t(0, 1) },
       },
     });
-    // 1 张时列数回退 1 ⇒ 走旧单列路径（不产生空列）
-    expect(one.findAll('.mj-backs__col')).toHaveLength(0);
-    expect(one.classes()).not.toContain('mj-backs--grid');
+    // 1 张时仍走 2 列网格：只渲染 1 个非空列、左对齐（不产生空列），不被旧路径居中
+    expect(one.classes()).toContain('mj-backs--grid');
+    expect(one.findAll('.mj-backs__col')).toHaveLength(1);
+    expect(one.findAll('.mj-backs__col .mj-tile')).toHaveLength(1);
     expect(one.findAll('.mj-tile')).toHaveLength(1);
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1]) {
       const old = mount(MahjongHandBacks, {
