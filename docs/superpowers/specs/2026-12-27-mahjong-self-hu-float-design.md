@@ -72,7 +72,7 @@
 | D2 | `MahjongSeatCallout` 新增 `variant?: 'stack' | 'row'`（默认 `'stack'`），root 加 `mj-callout--row` 类；`row` 下容器 `flex-direction: row`、`gap` 用 `--mj-u`/`--mj-hs-soft`、`white-space: nowrap`、`chips` 单独顶层规则 `.mj-callout--row .mj-callout__chips { flex-wrap: nowrap }`；**row 覆盖 `z-index: 7`**（高于 Board 托管遮罩 z 6）；不新增字体/颜色 token，复用现有 `__event/__main/__sub/__chip/__more` 样式 | 单一组件承载四家；默认 `stack` 对对手零回归；row 复用既有排版，mockup 字体/描边与现有 callout 一致；chips 最多 3 张 + `+N` 逻辑不变；z-index 7 防止托管自动胡时浮条被 `.mj__trustee-mask`（z 6，居中覆盖 580 带）整块盖住（对抗审查 H1）；`pointer-events: none` 不挡「取消托管」点击 |
 | D3 | `layout-v21` 碰撞：`solidNames` 仍保留 `calloutSelf`，只在主循环里跳过 `calloutSelf×ting` 这一对（`(a==='calloutSelf'&&b==='ting')\|\|(a==='ting'&&b==='calloutSelf')` 时 continue），其余 solid 与 `cornerBadges` 碰撞检查原样生效；新增显式 checks：`calloutSelf×ownRiver 相交`、`calloutSelf×hand 相交`、`calloutSelf×hub 相交`、`calloutSelf 距自家河不足 4`、`calloutSelf 距手牌不足 4`、`calloutSelf 未水平居中`、`calloutSelf 未贴手牌上`、`calloutSelf 尺寸异常`；原 `calloutSelf 未贴左` / `未贴底组` 删除；`prompt` 碰撞清单保留 `calloutSelf`（上下间距 ≥4）；`bannerAnchors` 统一用各自 rect 的 width/height 求中心 | `calloutSelf` 与 `ting` rect 几何上重叠是**设计内互斥**（见 D4），只跳过这一对；若整项排除 `calloutSelf`，未来与 playSlot/selfMeld/侧列/座位牌/角标的碰撞会静默通过（对抗审查 L1）。显式 checks 钉住真正禁止的相交（河/手牌/中心盘/决策带）；`bannerAnchors.self` 仍为 callout 中心（当前无 UI 消费方，测试钉） |
 | D4 | `MahjongBoard` 新增 `myHuShown = computed(() => huInfos.some(h => h.seat === me.value))`；`myTingVisible` 增加 `&& !myHuShown`（在现有 `!myIsOut && !huedXlch` 之上兜底）。同时 `badgesBySeat` 中 `v.hu && seat === me.value` ⇒ `statusText = null`、`statusKind = null`（不落回 `已报听`）；自家非胡的 `听/已报听` 与其他三家 `胡/胡×N` 保持不变 | 保证浮动条与听牌带绝不叠字（即使服务端在胡后仍下发 `tingTiles` 或 `isOut` 尚未翻）；自家胡信息由浮动条（事件 + 胡牌张 + `+N`）完整表达，取消重复的右下角「胡」；角标 rect 仍在（仅不渲染）。`mySeat=null` 时 seat0 副露事件仍进 self 槽（既有语义），可能与听牌带同带重叠——生产仅异常/看牌态，记 §6 边界不处理 |
-| D5 | `MahjongSeatChip` 删除 `relation` prop 与 `.mj-chip__rel` 节点/样式（含 `.mj-chip--side-* .mj-chip__rel` 颜色规则）；保留 `relationLabel?: string`，在 `.mj-chip__nameline` 上加 `role="group"` 与 `:aria-label="relationLabel || undefined"`（`<view>` 是通用元素，裸 `aria-label` 对 AT 不可靠，需 `role="group"` 让组命名合法，子节点昵称仍单独播报）；`MahjongBoard` 不再传 `relation`，`relationOf` 缩为 `relationLabelOf(side)` 返回 `上家/对家/下家/''`；文件头注释「四色主题 + 方位」同步去掉方位 | 视觉上昵称行只剩昵称，昵称获得完整宽度；读屏仍可区分上/对/下且不吞昵称；四方位主题边框/头像环不受影响；不传 `relation` 后无残留 prop；测试断言 role/aria 属性（属性级钉住，真实 AT 行为不宣称已端到端验证） |
+| D5 | `MahjongSeatChip` 删除 `relation` prop 与 `.mj-chip__rel` 节点/样式（含 `.mj-chip--side-* .mj-chip__rel` 颜色规则）；保留 `relationLabel?: string`，在 `.mj-chip__nameline` 上加条件 `:role="relationLabel ? 'group' : undefined"` 与 `:aria-label="relationLabel || undefined"`（`<view>` 是通用元素，裸 `aria-label` 对 AT 不可靠，需 `role="group"` 让组命名合法，子节点昵称仍单独播报；无 `relationLabel` 时两者都不输出）；`MahjongBoard` 不再传 `relation`，`relationOf` 缩为 `relationLabelOf(side)` 返回 `上家/对家/下家/''`；文件头注释「四色主题 + 方位」同步去掉方位 | 视觉上昵称行只剩昵称，昵称获得完整宽度；读屏仍可区分上/对/下且不吞昵称；四方位主题边框/头像环不受影响；不传 `relation` 后无残留 prop；测试断言 role/aria 属性（属性级钉住，真实 AT 行为不宣称已端到端验证） |
 | D6 | 自家 callout 仍在 `seatEntries` 四家循环内渲染，slot 保持 `'self'`，只多传 `:variant="p.side === 'self' ? 'row' : 'stack'"`；左列 `callouts.left`（上家）位置/尺寸/样式零变化 | 队列、`data-callout`、动画 `done`、reduced-motion 出队、settlement 清空、seed 不补播全部沿用；测试选择器 `.mj-callout--self` 保持可用 |
 | D7 | 测试同步：布局锚点/检查/token（含 400 例主矩阵 + 256 例 HUD 矩阵）、Board 自家胡/听互斥与角标/托管叠层、callout row 变体与源闸、seat chip 去方位字与 role/aria、旋转用例 aria-label | 防假绿：可见性（无 `.mj-chip__rel`、无 `self-status`、有 `.mj-callout--row`）+ 几何（`callouts.self` 精确 rect 与中心、checks 空）+ 源码闸（row 嵌套 chips nowrap、row z-index 7、无裸色值、relation prop 正则不含 relationLabel）同时钉住 |
 
@@ -212,8 +212,8 @@
 - Props：删除 `relation?: '上' | '对' | '下' | null` 与默认值 `relation: null`；保留
   `relationLabel?: string`（默认 `''`）。
 - 模板：`__nameline` 内删除 `<text v-if="relation" class="mj-chip__rel">…</text>`；
-  nameline 增加 `role="group"` 与 `:aria-label="relationLabel || undefined"`；
-  昵称仍是 `.mj-chip__name`。
+  nameline 增加 `:role="relationLabel ? 'group' : undefined"` 与
+  `:aria-label="relationLabel || undefined"`；昵称仍是 `.mj-chip__name`。
 - 样式：删除 `.mj-chip__rel` 规则块与四方位主题下的 `.mj-chip__rel { color: … }` 行
   （主题边框与头像环规则不动）。`sideClass` 保留。文件头注释「四色主题 + 方位」改为「四色主题」。
 
@@ -282,3 +282,7 @@
 | 低 L1 | 把 `calloutSelf` 整项移出 `solidNames` 丢掉与 playSlot/selfMeld/侧列/座位牌/角标的碰撞检查 | D3/§4.1 改为保留 `calloutSelf`，只跳过 `calloutSelf×ting` 这一对；§5 增加「只豁免 ting 一对」用例 |
 | 低 L2 | 测试判据漏 400 例主矩阵与具体断言行；源闸 `relation` 子串会误伤 `relationLabel`；row 只断言 root 不能证明 chips 不换行；互斥用例若用 xlch 会假绿；缺「自家胡+declaredTing」与 `variant` 夹具 | §5 全部补齐并点名行号/正则/非 xlch 条件；§4.2 改两条平铺规则便于精确匹配 |
 | 低 L3 | §1.2 方位字颜色/对齐描述不准；4u 重叠数值不准（实际 ≤1.25u）；「手牌正上方」实际居中于 hubCx（底组居中）；mySeat=null 边界；文件头注释 | 已修订 §1.2、§5、§6、§7、D1、D5；保留 H=44 不降 40（余量过紧） |
+
+**计划对抗审查连带修订（2026-12-27）**：`role="group"` 改为条件绑定
+`:role="relationLabel ? 'group' : undefined"`（仅在传入 `relationLabel` 时输出），
+避免与「无 `relationLabel` 时无 `role`」判据冲突；其余实施顺序/断言补强见计划审查记录。
