@@ -1,4 +1,5 @@
 /** T3 新弹层：确认 / 设置 / 舞台 day 模式。 */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import GameConfirmDialog from '../src/components/GameConfirmDialog.vue';
@@ -17,6 +18,25 @@ describe('GameConfirmDialog', () => {
     expect(w.emitted('confirm')).toHaveLength(1);
     await w.find('.confirm').trigger('click');
     expect(w.emitted('cancel')).toHaveLength(1);
+  });
+
+  it('按钮文字居中（flex 居中 + 清 padding + line-height 1）；源码闸无 1px/裸 hex', () => {
+    const src = readFileSync('src/components/GameConfirmDialog.vue', 'utf8');
+    const style = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join('\n');
+    const m = /\.confirm__btn\s*\{([^}]*)\}/.exec(style);
+    expect(m, '.confirm__btn 规则必须存在').not.toBeNull();
+    const body = m![1]!.replace(/\s+/g, ' ');
+    expect(body).toContain('display: flex');
+    expect(body).toContain('align-items: center');
+    expect(body).toContain('justify-content: center');
+    expect(body).toContain('padding: 0 $ftl-space-4');
+    expect(body).toMatch(/line-height:\s*1;/);
+    expect(body).toContain('height: $ftl-control-h-sm');
+    expect(style).toMatch(/\.confirm__btn\s*\{[^}]*&::after\s*\{\s*border:\s*none;/);
+    for (const line of style.split('\n')) {
+      expect(/(?:^|[^\d])1px\b/.test(line), line).toBe(false);
+      expect(/#[0-9a-fA-F]{3,8}\b/.test(line), line).toBe(false);
+    }
   });
 });
 

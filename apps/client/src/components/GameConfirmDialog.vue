@@ -60,15 +60,26 @@ const emit = defineEmits<{ (e: 'confirm'): void; (e: 'cancel'): void }>();
 .confirm__msg { font-size: $ftl-font-sm; line-height: 1.5; color: $ftl-gf-ink-soft; }
 .confirm__actions { display: flex; gap: $ftl-space-6; }
 .confirm__btn {
+  box-sizing: border-box;
+  display: flex;
   flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: $ftl-control-h-sm;
   min-height: $ftl-control-h-sm;
+  margin: 0;
+  padding: 0 $ftl-space-4;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-md;
   background: $ftl-gf-paper-deep;
   color: $ftl-gf-ink;
   font-size: $ftl-font-md;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1;
+  text-align: center;
+  &::after {
+    border: none;
+  }
 }
 .confirm__btn--primary { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
 .confirm__btn--danger { border-color: $ftl-gf-vermilion-deep; background: $ftl-gf-vermilion; }
