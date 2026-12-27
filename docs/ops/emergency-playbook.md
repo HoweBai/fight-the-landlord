@@ -18,16 +18,16 @@
 |---|---|---|---|---|
 | **全站紧急停新**（严重资损/被攻击/重大故障） | 风控安全 → 紧急止血 | `site.maintenanceEnabled = true` | 非豁免 HTTP 请求 `503 + 10009`；新 WS 握手被拒 `10009`；既有 WS 上 `room.match/room.match.extend/room.unmatch/room.join` 被拒；`game.*` 与 `room.leave` 继续 | 豁免仅**精确**路径：`/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`（`/api/healthz`、`/api/configx` 等不豁免）；已在线对局/在途动作继续；**断线玩家维护期无法重连回局** |
 | **批量注册 / 薅赠币** | 风控安全 → 紧急止血 | `auth.registerEnabled = false` | 新注册 `403 + 11008`（在手机号锁/查重/邀请码/赠币/落库之前拒绝） | 登录、refresh、reauth、logout、已在线会话照常 |
-| **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 开关 | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将六变体各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
+| **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 顶部玩法开关卡（麻将组总闸在「麻将总览」） | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将六变体各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
 | **某场次（免费/金币/好友房）异常** | 玩法 → 对应玩法 → 场次开关 | 关 `freeRoomEnabled` / `goldRoomEnabled` / `friendRoomEnabled` 等 | 对应场次拒绝新匹配/新房（`12010`/`12006`） | 其他场次与在途对局 |
-| **金币场/台费/抽水异常** | 玩法 → 对应玩法 → 场次/经济开关 | 关 `goldRoomEnabled`；必要时 `rakePercent` 调回 0 / `entryMultiplier` 调高 | 停止新增金币场对局 | 免费场、在途金币局 |
+| **金币场/台费/抽水异常** | 玩法 → 对应玩法 → 场次开关 / 金币场经济 | 关 `goldRoomEnabled`；必要时 `rakePercent` 调回 0 / `entryMultiplier` 调高 | 停止新增金币场对局 | 免费场、在途金币局 |
 | **充值异常/渠道故障** | 支付与提现 → 充值 | `pay.rechargeEnabled = false` | 新建充值单被拒 `15008` | 在途订单继续由回调/扫描收敛 |
 | **提现异常/打款人力不足** | 支付与提现 → 提现 | `pay.withdrawEnabled = false`；或调低 `withdrawMinCoins`/`withdrawMaxCoinsPerOrder`/`withdrawDailyMaxCoins` | 新提现申请被拒 `15003` / 超限 `15004` | 已提交申请按审核/超时流程走完 |
 | **机器人异常/补位成本过高** | 玩法 → 对应玩法 → 场次开关 | 关 `freeBotFillEnabled` / `goldBotFillEnabled` | 不再补机器人；真人等待到点 `12007` | 真人匹配与其他功能 |
 | **某客户端版本/端事故** | 风控安全 → 客户端接入 | 关 `client.appEnabled` / `client.h5Enabled` | 带端标识请求/握手被拒 `403/10008`（软开关：**未带标识的旧端/脚本不受控**） | 另一端点与未识别流量 |
-| **每日救助/广告异常** | 货币经济 → 每日救助 | `currency.reliefEnabled = false` | 救助入口隐藏/领取被拒 `14004` | 其他功能 |
+| **每日救助/广告异常** | 货币经济 → 经济与救助 | `currency.reliefEnabled = false` | 救助入口隐藏/领取被拒 `14004` | 其他功能 |
 | **记牌器异常** | 玩法 → 斗地主 → 对局辅助 | `game.doudizhu.cardCounterEnabled = false` | 客户端入口不渲染、累积器不启动 | 对局 |
-| **风控误杀** | 风控安全 → 谓词与处置 / 风控视图 | 关 `risk.predicate.sameDevice/sameIp` 或 `risk.autoThrottle`；人工处置/解绑 | 停止对应谓词/自动限流；解封走人工 `unban` | 其他风控面 |
+| **风控误杀** | 风控安全 → 设备与匹配风控 / 风控视图 | 关 `risk.predicate.sameDevice/sameIp` 或 `risk.autoThrottle`；人工处置/解绑 | 停止对应谓词/自动限流；解封走人工 `unban` | 其他风控面 |
 | **WS/连接过载** | —— | 看 Grafana / 告警 `WsConnectionsHigh/Critical`（4000/8000）；K8s HPA 按连接数自动扩缩；人工决定扩容/限流；极端时才用全站维护 | 本设计**不做**自动暂停登录；自动拒登不降低已有连接负载 | 已有连接 |
 | **版本级事故** | —— | `bash scripts/deploy/rollback.sh <tag>` 秒级回滚镜像 | 回到上一 tag | 按发布回滚流程 |
 
