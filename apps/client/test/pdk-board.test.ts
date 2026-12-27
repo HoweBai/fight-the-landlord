@@ -372,9 +372,14 @@ describe('S6.1：PdkBoard', () => {
       .find((w) => !w.classes().includes('pdk__seat--right') && !w.classes().includes('pdk__seat--top'));
     expect(flat(left!.find('.seat__name').text())).toBe('丁');
     expect(wrapper.find('.pdk__four-top .pdk__seat--top').exists()).toBe(true);
+    expect(wrapper.findAll('.pdk__four-top .pdk__seat')).toHaveLength(3);
     expect(wrapper.find('.pdk__four-side--left .pdk__seat').exists()).toBe(true);
     expect(wrapper.find('.pdk__four-side--right .pdk__seat--right').exists()).toBe(true);
     expect(wrapper.find('.pdk__four-side--right .seat--right').exists()).toBe(true);
+    // body 直接子节点只允许 stage；stage 下恰 3 个槽
+    expect(wrapper.findAll('.pdk__four-body > *')).toHaveLength(1);
+    expect(wrapper.find('.pdk__four-body > .pdk__four-stage').exists()).toBe(true);
+    expect(wrapper.findAll('.pdk__four-stage > .pdk__four-slot')).toHaveLength(3);
     expect(wrapper.find('.pdk__top').exists()).toBe(false);
     expect(wrapper.find('.pdk__mid').exists()).toBe(false);
     expect(wrapper.find('.pdk__mid--four').exists()).toBe(false);
@@ -447,10 +452,11 @@ describe('S6.1：PdkBoard', () => {
       }),
     });
     expect(played.find('.pdk__four-slot--top .pdk__played-slot').exists()).toBe(true);
-    expect(played.findAll('.pdk__four-slot--top .card--play4')).toHaveLength(1);
+    expect(played.findAll('.pdk__four-slot--top .card--mid')).toHaveLength(1);
     expect(flat(played.find('.pdk__four-slot--left .pdk__play-pass').text())).toBe('不出');
-    expect(played.findAll('.pdk__four-slot--right .card--play4')).toHaveLength(1);
-    expect(played.findAll('.pdk__four-slot .card--mid')).toHaveLength(0);
+    expect(played.findAll('.pdk__four-slot--right .card--mid')).toHaveLength(1);
+    expect(played.findAll('.pdk__four-slot .card--small')).toHaveLength(0);
+    expect(played.findAll('.pdk__four-slot .card--play4')).toHaveLength(0);
 
     const allThree = mount(PdkBoard, {
       props: boardProps({
@@ -464,10 +470,10 @@ describe('S6.1：PdkBoard', () => {
         }),
       }),
     });
-    expect(allThree.findAll('.pdk__four-slot--top .card--play4')).toHaveLength(1);
-    expect(allThree.findAll('.pdk__four-slot--left .card--play4')).toHaveLength(1);
-    expect(allThree.findAll('.pdk__four-slot--right .card--play4')).toHaveLength(1);
-    expect(allThree.findAll('.pdk__four-slot .card--mid')).toHaveLength(0);
+    expect(allThree.findAll('.pdk__four-slot--top .card--mid')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot--left .card--mid')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot--right .card--mid')).toHaveLength(1);
+    expect(allThree.findAll('.pdk__four-slot .card--small')).toHaveLength(0);
 
     const noAction = mount(PdkBoard, { props: boardProps({ ...extra, view: fourView() }) });
     expect(noAction.findAll('.pdk__four-slot')).toHaveLength(3);
@@ -484,8 +490,8 @@ describe('S6.1：PdkBoard', () => {
       }),
     });
     expect(mineOnly.findAll('.pdk__four-slot .card')).toHaveLength(0);
-    expect(mineOnly.find('.pdk__my-play .card--play4').exists()).toBe(true);
-    expect(mineOnly.find('.pdk__my-play .card--mid').exists()).toBe(false);
+    expect(mineOnly.find('.pdk__my-play .card--mid').exists()).toBe(true);
+    expect(mineOnly.find('.pdk__my-play .card--play4').exists()).toBe(false);
 
     const ended = mount(PdkBoard, {
       props: boardProps({
@@ -497,8 +503,8 @@ describe('S6.1：PdkBoard', () => {
         }),
       }),
     });
-    expect(ended.find('.pdk__my-play .card--play4').exists()).toBe(true);
-    expect(ended.find('.pdk__my-play .card--mid').exists()).toBe(false);
+    expect(ended.find('.pdk__my-play .card--mid').exists()).toBe(true);
+    expect(ended.find('.pdk__my-play .card--play4').exists()).toBe(false);
   });
 
   it('4 人倒计时：对家/左家/右家/我回合钟位正确', () => {
@@ -576,7 +582,7 @@ describe('S6.1：PdkBoard', () => {
     expect(flat(nullSeat.find('.pdk__four-side--right .seat__count-tile').text())).toBe('12');
   });
 
-  it('源码级：4 人 play4 牌叠放/行列预算与关键布局规则', () => {
+  it('源码级：4 人三列单行 mid 布局/预算与关键规则', () => {
     const files = collectSourceFiles();
     const uni = files.find((f) => f.path === 'src/uni.scss');
     const board = files.find((f) => f.path === 'src/components/table/pdk/PdkBoard.vue');
@@ -586,6 +592,7 @@ describe('S6.1：PdkBoard', () => {
     const boardCode = stripComments(board!.content);
     const rawBoard = board!.content;
     const seatCode = stripComments(seat!.content);
+    const norm = (v: string): string => v.replace(/\s+/g, ' ');
     const token = (name: string): number => {
       const m = new RegExp(`\\$${name}:\\s*(\\d+)px`, 'm').exec(uniCode);
       expect(m, `uni.scss 缺少 $${name}`).not.toBeNull();
@@ -610,56 +617,74 @@ describe('S6.1：PdkBoard', () => {
     expect(cssBlock('.b { width: calc(100% - #{x}); }', '.b')).toContain('#{x}');
     expect(cssBlock('.missing { width: 1; }', '.nope')).toBe('');
 
-    const play4W = token('ftl-card-play4-w');
-    const play4H = token('ftl-card-play4-h');
-    const overlapPlay4 = token('ftl-card-overlap-play4');
-    const actionFour = token('ftl-size-action-bar-h-four');
+    const midW = token('ftl-card-mid-w');
+    const midH = token('ftl-card-mid-h');
+    const overlapFour = token('ftl-card-overlap-four');
+    const actionH = token('ftl-size-action-bar-h');
     const barH = token('ftl-bar-h');
     const topH = token('ftl-size-clock-h');
-    const cols = 2;
-    const sideCol = 292;
-    const columnGap = 8;
+    expect(actionH).toBe(140);
     const innerW = 1334 - 2 * 8 - 2 * 12;
-    const stageW = innerW - 2 * sideCol - 2 * columnGap;
-    const slotW = (stageW - columnGap) / cols;
-    const twelveCards = play4W + 11 * (play4W - overlapPlay4);
-    expect(twelveCards, '4 人 12 张 play4 牌必须 ≤ 单列宽').toBeLessThanOrEqual(slotW);
-    expect(twelveCards).toBe(341);
+    const slotW = (innerW - 2 * 8) / 3;
+    expect(slotW).toBe(426);
+    const twelveCards = midW + 11 * (midW - overlapFour);
+    expect(twelveCards, '4 人 12 张 mid 牌必须 ≤ 单列宽').toBeLessThanOrEqual(slotW);
+    expect(twelveCards).toBe(420);
 
-    expect(actionFour).toBe(112);
     const pdkH = 750 - 2 * 8;
     const contentH = pdkH - 2 * 4;
-    const fourH = contentH - barH - actionFour - 256 - 3 * 4;
+    const fourH = contentH - barH - actionH - 256 - 3 * 4;
     const bodyH = fourH - topH - 4;
-    const stageH = 2 + play4H * 2 + 4;
-    expect(fourH).toBe(282);
-    expect(bodyH).toBe(186);
-    expect(stageH).toBe(178);
-    expect(stageH).toBeLessThanOrEqual(bodyH);
+    const stageNeed = topH + 4 + midH;
+    expect(fourH).toBe(254);
+    expect(bodyH).toBe(158);
+    expect(bodyH).toBeGreaterThanOrEqual(midH);
+    expect(stageNeed).toBe(213);
+    expect(stageNeed).toBeLessThanOrEqual(fourH);
 
-    expect(boardCode).toMatch(/grid-template-columns:\s*292px minmax\(0, 1fr\) 292px/);
-    expect(cssBlock(boardCode, '.pdk__four-stage')).toMatch(/grid-template-rows:\s*auto auto/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--top')).toMatch(/grid-row:\s*1/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-row:\s*2/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-row:\s*2/);
-    expect(boardCode).not.toMatch(/grid-row:\s*3/);
-    expect(boardCode).not.toContain('pdk__four-center');
-    expect(cssBlock(boardCode, '.pdk__four-stage')).toMatch(/align-content:\s*start/);
+    expect(norm(cssBlock(boardCode, '.pdk__four-body'))).toContain('display: flex');
+    expect(norm(cssBlock(boardCode, '.pdk__four-body'))).toContain('align-items: center');
+    expect(norm(cssBlock(boardCode, '.pdk__four-body'))).toContain('justify-content: center');
+    expect(cssBlock(boardCode, '.pdk__four-body')).not.toContain('grid-template-columns');
+    const stageBlock = norm(cssBlock(boardCode, '.pdk__four-stage'));
+    expect(stageBlock).toContain('grid-template-columns: 1fr 1fr 1fr');
+    expect(stageBlock).not.toContain('grid-template-rows');
+    expect(stageBlock).not.toContain('align-content: start');
+    expect(stageBlock).not.toContain('padding-top');
+    expect(boardCode).not.toMatch(/\bgrid-row\s*:/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-column:\s*1/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--top')).toMatch(/grid-column:\s*2/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-column:\s*3/);
+    expect(cssBlock(boardCode, '.pdk__four-slot')).toContain('min-height: $ftl-card-mid-h;');
     expect(cssBlock(boardCode, '.pdk__four .pdk__four-seat')).toMatch(/margin-bottom:\s*0/);
+    expect(boardCode).not.toContain('pdk__four-center');
 
-    expect(cssBlock(boardCode, '.pdk__four-slot')).toContain('min-height: $ftl-card-play4-h;');
+    const topBlock = norm(cssBlock(boardCode, '.pdk__four-top'));
+    expect(topBlock).toContain('position: relative');
+    expect(topBlock).toContain('justify-content: space-between');
+    expect(topBlock).toContain('height: $ftl-size-clock-h');
+    expect(norm(cssBlock(boardCode, '.pdk__four-side'))).toContain('align-items: center');
+    expect(norm(cssBlock(boardCode, '.pdk__four-side--right'))).toContain('justify-content: flex-end');
+    const wrapBlock = norm(cssBlock(boardCode, '.pdk__four-top .pdk__four-seat-wrap'));
+    expect(wrapBlock).toContain('position: absolute');
+    expect(wrapBlock).toContain('top: 50%');
+    expect(wrapBlock).toContain('translate(-50%, -50%)');
+
     expect(cssBlock(boardCode, '.pdk__four-slot .pdk__played-slot :deep(.hand)')).toContain(
-      'padding-left: $ftl-card-overlap-play4;',
+      'padding-left: $ftl-card-overlap-four;',
     );
     expect(cssBlock(boardCode, '.pdk__four-slot .pdk__played-slot :deep(.hand .card)')).toContain(
-      'margin-left: -$ftl-card-overlap-play4;',
+      'margin-left: -$ftl-card-overlap-four;',
     );
-    expect(cssBlock(boardCode, '.pdk--four .pdk__my-play :deep(.card + .card)')).toContain(
-      'margin-left: -$ftl-card-overlap-play4;',
-    );
-    expect(cssBlock(boardCode, '.pdk--four .pdk__action-bar')).toContain(
-      'height: $ftl-size-action-bar-h-four;',
-    );
+    expect(cssBlock(boardCode, '.pdk--four .pdk__my-play :deep(.card + .card)')).toBe('');
+    expect(cssBlock(boardCode, '.pdk--four .pdk__action-bar')).toBe('');
+    for (const f of files) {
+      const code = stripComments(f.content);
+      expect(
+        code,
+        `${f.path} 不得残留 play4 相关标识`,
+      ).not.toMatch(/play4|ftl-card-play4|ftl-card-overlap-play4|ftl-size-action-bar-h-four/);
+    }
     const levelBlock = cssBlock(boardCode, '.pdk__level');
     expect(levelBlock).toContain('max-width: 240px;');
     expect(levelBlock).toContain('overflow: hidden;');

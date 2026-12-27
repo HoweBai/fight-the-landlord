@@ -1183,10 +1183,10 @@ async function runPdkScenario(cdp, playerCount = 3) {
     await waitForSelector(cdp, '.pdk__me', 12000);
   }
   if (playerCount === 4) {
-    // 4 人：等紧凑环绕牌桌 DOM 挂载完整（座位 3 + stage + top slot + compact 3）再计数/量几何。
+    // 4 人：等牌桌 DOM 挂载完整（座位 3 + stage + 三槽 + compact 3）再计数/量几何。
     await waitForSelectorCount(cdp, '.pdk__four .pdk__seat', 3, 12000);
     await waitForSelector(cdp, '.pdk__four-stage', 12000);
-    await waitForSelector(cdp, '.pdk__four-slot--top', 12000);
+    await waitForSelectorCount(cdp, '.pdk__four-slot', 3, 12000);
     await waitForSelectorCount(cdp, '.pdk__four .seat--compact', 3, 12000);
   }
   const opponentSeats = await cdp.eval(`document.querySelectorAll('.pdk__seat').length`);
@@ -1233,19 +1233,21 @@ async function runPdkScenario(cdp, playerCount = 3) {
       const state = await cdp.eval(READ_STATE);
       const geometry = await cdp.eval(`(() => {
         const top = document.querySelector('.pdk__seat--top');
-        const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
+        const left = document.querySelector('.pdk__four-side--left .pdk__seat');
         const right = document.querySelector('.pdk__seat--right');
         const stage = document.querySelector('.pdk__four-stage');
         const canvas = document.querySelector('.stage .canvas');
         const bar = document.querySelector('.pdk__action-bar');
         const topSlot = document.querySelector('.pdk__four-slot--top');
-        const topTimer = document.querySelector('.pdk__four-timer--top .turn-timer');
+        const leftSlot = document.querySelector('.pdk__four-slot--left');
+        const rightSlot = document.querySelector('.pdk__four-slot--right');
         const board = document.querySelector('.pdk');
-        if (!top || !left || !right || !stage || !canvas || !bar || !topSlot || !board) return null;
+        if (!top || !left || !right || !stage || !canvas || !bar || !topSlot || !leftSlot || !rightSlot || !board) return null;
         const rect = (el) => {
           const b = el.getBoundingClientRect();
           return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
         };
+        const timers = [...document.querySelectorAll('.pdk__four-timer .turn-timer')].map(rect);
         return {
           top: rect(top),
           left: rect(left),
@@ -1255,31 +1257,47 @@ async function runPdkScenario(cdp, playerCount = 3) {
           board: rect(board),
           bar: rect(bar),
           topSlot: rect(topSlot),
-          topTimer: topTimer ? rect(topTimer) : null,
+          leftSlot: rect(leftSlot),
+          rightSlot: rect(rightSlot),
+          timers,
           compactCount: document.querySelectorAll('.pdk__four .seat--compact').length,
         };
       })()`);
-      check(
-        'S6.4(4p)：顶部对家在左右座上方',
-        geometry !== null &&
-          geometry.top.bottom <= Math.max(geometry.left.top, geometry.right.top) + 1,
-        JSON.stringify(geometry),
-      );
       const canvasCenter = geometry ? (geometry.canvas.left + geometry.canvas.right) / 2 : 0;
       const topCenter = geometry ? (geometry.top.left + geometry.top.right) / 2 : 0;
       const stageCenter = geometry ? (geometry.stage.left + geometry.stage.right) / 2 : 0;
+      const leftCenter = geometry ? (geometry.left.left + geometry.left.right) / 2 : 0;
+      const rightCenter = geometry ? (geometry.right.left + geometry.right.right) / 2 : 0;
+      const topCy = geometry ? (geometry.top.top + geometry.top.bottom) / 2 : 0;
+      const leftCy = geometry ? (geometry.left.top + geometry.left.bottom) / 2 : 0;
+      const rightCy = geometry ? (geometry.right.top + geometry.right.bottom) / 2 : 0;
       const centerTol = geometry ? geometry.canvas.width * 0.05 : 0;
       check(
-        'S6.4(4p)：紧凑环绕几何（三座 compact、中央舞台居中且不重叠）',
+        'S6.4(4p)：三座同一行（左/对/右）且对家居中',
         geometry !== null &&
           geometry.compactCount === 3 &&
-          Math.abs(topCenter - canvasCenter) <= centerTol &&
+          Math.abs(topCy - leftCy) <= 8 &&
+          Math.abs(topCy - rightCy) <= 8 &&
+          leftCenter < topCenter &&
+          topCenter < rightCenter &&
+          Math.abs(topCenter - canvasCenter) <= centerTol,
+        JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
+      );
+      const seatsBottom = geometry
+        ? Math.max(geometry.top.bottom, geometry.left.bottom, geometry.right.bottom)
+        : 0;
+      check(
+        'S6.4(4p)：三列出牌舞台在座位下方、槽横向有序且居中',
+        geometry !== null &&
           Math.abs(stageCenter - topCenter) <= centerTol &&
-          geometry.stage.left >= geometry.left.right - 1 &&
-          geometry.stage.right <= geometry.right.left + 1 &&
-          geometry.stage.top >= geometry.top.bottom - 1 &&
+          geometry.stage.top >= seatsBottom - 1 &&
+          geometry.stage.width >= geometry.canvas.width * 0.9 &&
+          geometry.leftSlot.right <= geometry.topSlot.left + 1 &&
+          geometry.topSlot.right <= geometry.rightSlot.left + 1 &&
           geometry.stage.bottom <= geometry.bar.top + 1 &&
-          (!geometry.topTimer || geometry.topTimer.bottom <= geometry.topSlot.top + 1),
+          geometry.timers.every((t) => t.bottom <= geometry.stage.top + 1) &&
+          geometry.timers.length <= 3 &&
+          (state.isMyTurn || state.viewState !== 'playing' || geometry.timers.length >= 1),
         JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
       );
       check(
