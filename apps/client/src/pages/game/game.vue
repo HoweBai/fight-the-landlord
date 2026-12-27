@@ -2333,7 +2333,7 @@ onUnmounted(() => stopBgm());
                         <option value="point">扣点</option>
                       </select>
                     </label>
-                    <label class="game__sx-field">
+                    <label class="game__sx-field game__sx-field--full">
                       <text>包牌</text>
                       <select :value="sxRules.baopaiMode" @change="sxRules.baopaiMode = selectValue($event)"
                         data-field="baopaiMode"
@@ -2407,33 +2407,42 @@ onUnmounted(() => stopBgm());
                     <text class="game__sx-title">{{ mode.name }}规则（仅本房生效）</text>
                     <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
                   </view>
-                  <view class="game__sx-checks">
-                    <RuleCheckbox v-model="ddzForm.bombMultiplierEnabled" field="bombMultiplierEnabled">炸弹翻倍</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.springMultiplierEnabled" field="springMultiplierEnabled">春天/反春翻倍</RuleCheckbox>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">倍数</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ddzForm.bombMultiplierEnabled" field="bombMultiplierEnabled">炸弹翻倍</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.springMultiplierEnabled" field="springMultiplierEnabled">春天/反春翻倍</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field game__sx-field--full">
+                        <text>封顶倍数（留空不限）</text>
+                        <input type="number" min="1" max="1024" v-model.number="ddzForm.multiplierCap" data-field="multiplierCap" placeholder="不限" />
+                      </label>
+                    </view>
                   </view>
-                  <view class="game__sx-grid">
-                    <label class="game__sx-field">
-                      <text>封顶倍数（留空不限）</text>
-                      <input type="number" min="1" max="1024" v-model.number="ddzForm.multiplierCap" data-field="multiplierCap" placeholder="不限" />
-                    </label>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">牌型</text>
+                    <view class="game__sx-checks game__sx-checks--three">
+                      <RuleCheckbox v-model="ddzForm.trioWithSingleEnabled" field="trioWithSingleEnabled">三带一</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.trioWithPairEnabled" field="trioWithPairEnabled">三带二</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.airplaneWithWingsEnabled" field="airplaneWithWingsEnabled">飞机带翅膀</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoEnabled" field="fourWithTwoEnabled">四带二</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoPairKickerAllowed" field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled">四带二带对</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoPairsEnabled" field="fourWithTwoPairsEnabled">四带两对</RuleCheckbox>
+                    </view>
                   </view>
-                  <view class="game__sx-checks">
-                    <RuleCheckbox v-model="ddzForm.trioWithSingleEnabled" field="trioWithSingleEnabled">三带一</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.trioWithPairEnabled" field="trioWithPairEnabled">三带二</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.airplaneWithWingsEnabled" field="airplaneWithWingsEnabled">飞机带翅膀</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.fourWithTwoEnabled" field="fourWithTwoEnabled">四带二</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.fourWithTwoPairKickerAllowed" field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled">四带二带对</RuleCheckbox>
-                    <RuleCheckbox v-model="ddzForm.fourWithTwoPairsEnabled" field="fourWithTwoPairsEnabled">四带两对</RuleCheckbox>
-                  </view>
-                  <view class="game__sx-grid">
-                    <label class="game__sx-field">
-                      <text>顺子最少张数</text>
-                      <input type="number" :min="DDZ_STRAIGHT_MIN_RANGE.min" :max="DDZ_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.straightMinLength" data-field="straightMinLength" />
-                    </label>
-                    <label class="game__sx-field">
-                      <text>连对最少对子数</text>
-                      <input type="number" :min="DDZ_PAIR_STRAIGHT_MIN_RANGE.min" :max="DDZ_PAIR_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.pairStraightMinLength" data-field="pairStraightMinLength" />
-                    </label>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">数量</text>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>顺子最少张数</text>
+                        <input type="number" :min="DDZ_STRAIGHT_MIN_RANGE.min" :max="DDZ_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.straightMinLength" data-field="straightMinLength" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>连对最少对子数</text>
+                        <input type="number" :min="DDZ_PAIR_STRAIGHT_MIN_RANGE.min" :max="DDZ_PAIR_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.pairStraightMinLength" data-field="pairStraightMinLength" />
+                      </label>
+                    </view>
                   </view>
                 </view>
                 <view v-else-if="isPdkActive" class="game__rule-form game__pdk-rules">
@@ -2542,7 +2551,7 @@ onUnmounted(() => stopBgm());
                           <option value="opposite">对家</option>
                         </select>
                       </label>
-                      <label class="game__sx-field">
+                      <label class="game__sx-field game__sx-field--full">
                         <text>过水规则</text>
                         <select :value="chengduForm.passHuMode" @change="chengduForm.passHuMode = selectValue($event)" data-field="passHuMode">
                           <option value="off">不限制</option>
@@ -2612,7 +2621,7 @@ onUnmounted(() => stopBgm());
                         <RuleCheckbox v-model="hzForm.other.tingIncludesRedDragon" field="other.tingIncludesRedDragon">听牌包含红中</RuleCheckbox>
                       </view>
                       <view class="game__sx-grid">
-                        <label class="game__sx-field">
+                        <label class="game__sx-field game__sx-field--full">
                           <text>金钩钓模式</text>
                           <select :value="hzForm.fan.goldenWaitMode" @change="hzForm.fan.goldenWaitMode = selectValue($event)" data-field="fan.goldenWaitMode">
                             <option value="off">关闭</option>
@@ -3198,8 +3207,8 @@ onUnmounted(() => stopBgm());
   display: flex;
   flex-direction: column;
   gap: $ftl-space-4;
-  /* Task 6 双栏：1120 宽在最小设计画布 1334 下左右各余 ~95；面板内双栏见 .game__friends-body。 */
-  width: 1120px;
+  /* Task 6 双栏：1264 宽在最小设计画布 1334 下左右各余 35；面板内双栏见 .game__friends-body。 */
+  width: 1264px;
   max-width: 100%;
   max-height: 100%;
   padding: $ftl-space-6;
@@ -3211,7 +3220,7 @@ onUnmounted(() => stopBgm());
 /** 双栏主体（Task 6）：左创建房间 / 右加入房间 + 房间列表。 */
 .game__friends-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: $ftl-space-6;
   align-items: start;
   min-height: 0;
@@ -3292,7 +3301,7 @@ onUnmounted(() => stopBgm());
   border-radius: $ftl-radius-md;
   background: rgba($ftl-color-night-deep, 0.5);
   color: $ftl-color-on-primary;
-  font-size: $ftl-font-xs;
+  font-size: $ftl-font-md;
 }
 .game__sx-title-row {
   display: flex;
@@ -3304,10 +3313,31 @@ onUnmounted(() => stopBgm());
 .game__sx-title {
   display: block;
   margin-bottom: $ftl-space-3;
+  font-size: $ftl-font-lg;
   font-weight: 700;
+  line-height: 1.2;
 }
 .game__sx-title-row .game__sx-title {
   margin-bottom: 0;
+}
+.game__rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: $ftl-space-3;
+  margin-top: $ftl-space-4;
+}
+.game__sx-title-row + .game__rule-group {
+  margin-top: 0;
+}
+.game__rule-group .game__sx-checks,
+.game__rule-group .game__sx-grid {
+  margin-top: 0;
+}
+.game__rule-group-title {
+  color: rgba($ftl-color-on-primary, 0.75);
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  line-height: 1.2;
 }
 .game__sx-grid {
   display: grid;
@@ -3338,29 +3368,51 @@ onUnmounted(() => stopBgm());
   min-width: 0;
   white-space: normal;
 }
-.game__sx-field select,
+.game__sx-field--full {
+  grid-column: 1 / -1;
+}
 .game__sx-field input {
-  width: 84px;
-  height: 30px;
+  flex: 0 0 auto;
+  width: 120px;
+  height: 44px;
   box-sizing: border-box;
+  padding: 0 $ftl-space-3;
   border: $ftl-hairline solid $ftl-color-border-control;
   border-radius: $ftl-radius-sm;
   background: $ftl-color-surface;
   color: $ftl-color-text;
-  font-size: $ftl-font-xs;
+  font-size: $ftl-font-sm;
+}
+.game__sx-field select {
+  flex: 0 0 auto;
+  width: 160px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 $ftl-space-3;
+  border: $ftl-hairline solid $ftl-color-border-control;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-color-surface;
+  color: $ftl-color-text;
+  font-size: $ftl-font-sm;
+}
+.game__sx-field--full select {
+  width: 360px;
 }
 .game__sx-inline {
   display: flex;
-  gap: $ftl-space-2;
+  gap: $ftl-space-3;
 }
 .game__sx-inline input {
-  width: 42px;
+  width: 56px;
 }
 .game__sx-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $ftl-space-3;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $ftl-space-3 $ftl-space-5;
   margin-top: $ftl-space-3;
+}
+.game__sx-checks--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .game__sx-room-summary {
   color: $ftl-color-gold-light;

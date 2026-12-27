@@ -121,6 +121,26 @@ interface FetchCall {
   init?: RequestInit;
 }
 
+function ddzConfig(): ClientConfigState {
+  const cfg = sxConfig();
+  return {
+    ...cfg,
+    games: {
+      ...cfg.games!,
+      doudizhu: {
+        enabled: true,
+        supportedPlayerCounts: [3],
+        defaultPlayerCount: 3,
+        baseScoreLevels: [{ name: '场', baseScore: 15 }],
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+        entryMultiplier: 10,
+      },
+    },
+  } as ClientConfigState;
+}
+
 function stubFetch(): FetchCall[] {
   const calls: FetchCall[] = [];
   vi.stubGlobal(
@@ -169,16 +189,20 @@ function inputValue(wrapper: VueWrapper, field: string): string {
   return el.value;
 }
 
-/** 源码布局检查器（正/负对照共用）。剥注释后的 <style> 里取精确选择器规则块。 */
+/** 源码布局检查器（正/负对照共用）。剥注释后的 <style> 里按选择器列表精确取规则块（空白归一）。 */
 function ruleBlock(style: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(style)?.[1] ?? '';
+  const flatStyle = style.replace(/\s+/g, ' ');
+  for (const m of flatStyle.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sels = m[1]!.split(',').map((x) => x.trim());
+    if (sels.includes(selector)) return m[2]!;
+  }
+  return '';
 }
 
 function layoutProblems(style: string): string[] {
   const problems: string[] = [];
   const body = ruleBlock(style, '.game__friends-body');
-  if (!/grid-template-columns:\s*minmax\(\s*0\s*,\s*1\.2fr\s*\)\s*minmax\(\s*0\s*,\s*1fr\s*\)/.test(body)) {
+  if (!/grid-template-columns:\s*minmax\(\s*0\s*,\s*1\.45fr\s*\)\s*minmax\(\s*0\s*,\s*1fr\s*\)/.test(body)) {
     problems.push('friends-body grid columns');
   }
   if (!/flex-wrap:\s*wrap/.test(ruleBlock(style, '.game__meta'))) {
@@ -195,12 +219,67 @@ function layoutProblems(style: string): string[] {
     problems.push('create-actions full width');
   }
   const panel = ruleBlock(style, '.game__friends-panel');
-  if (!/width:\s*1120px/.test(panel) || !/max-width:\s*100%/.test(panel)) {
+  if (!/width:\s*1264px/.test(panel) || !/max-width:\s*100%/.test(panel)) {
     problems.push('friends-panel width');
   }
   const matching = ruleBlock(style, '.game__friends-open--matching');
   if (!/visibility:\s*hidden/.test(matching) || /display:\s*none/.test(matching)) {
     problems.push('friends-open matching visibility anchor');
+  }
+  return problems;
+}
+
+function readabilityProblems(style: string, templateCode: string): string[] {
+  const problems: string[] = [];
+  const body = (sel: string) => ruleBlock(style, sel);
+  if (!/font-size:\s*\$ftl-font-md/.test(body('.game__sx-rules'))) problems.push('rule form font-size');
+  if (!/font-size:\s*\$ftl-font-lg/.test(body('.game__sx-title'))) problems.push('rule title font-size');
+  const checks = body('.game__sx-checks');
+  if (!/display:\s*grid/.test(checks)) problems.push('checks grid');
+  if (!/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(checks)) problems.push('checks columns 2');
+  if (/flex-wrap/.test(checks)) problems.push('checks still flex-wrap');
+  if (/input\[type=|appearance/.test(checks)) problems.push('checks input styling');
+  if (!/repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(body('.game__sx-checks--three'))) problems.push('checks three columns');
+  const fieldInput = body('.game__sx-field input');
+  if (!/width:\s*120px/.test(fieldInput) || !/height:\s*44px/.test(fieldInput) || !/font-size:\s*\$ftl-font-sm/.test(fieldInput)) problems.push('field input size');
+  const fieldSelect = body('.game__sx-field select');
+  if (!/width:\s*160px/.test(fieldSelect) || !/height:\s*44px/.test(fieldSelect) || !/font-size:\s*\$ftl-font-sm/.test(fieldSelect)) problems.push('field select size');
+  if (!/width:\s*56px/.test(body('.game__sx-inline input'))) problems.push('inline input width');
+  const flatStyle = style.replace(/\s+/g, ' ');
+  if (!(flatStyle.indexOf('.game__sx-inline input') > flatStyle.indexOf('.game__sx-field input'))) problems.push('inline input order');
+  if (!/grid-column:\s*1 \/ -1/.test(body('.game__sx-field--full'))) problems.push('field full span');
+  if (!/width:\s*360px/.test(body('.game__sx-field--full select'))) problems.push('field full select width');
+  if (!body('.game__rule-group')) problems.push('rule group');
+  const groupTitle = body('.game__rule-group-title');
+  if (!/font-size:\s*\$ftl-font-sm/.test(groupTitle) || !/rgba\(\$ftl-color-on-primary,\s*0\.75\)/.test(groupTitle)) problems.push('group title');
+  if (!(flatStyle.indexOf('.game__sx-checks {') < flatStyle.indexOf('.game__sx-checks--three'))) problems.push('checks three order');
+  if (!(flatStyle.indexOf('.game__sx-field select {') < flatStyle.indexOf('.game__sx-field--full select'))) problems.push('field full select order');
+  if (/type="checkbox"/.test(templateCode)) problems.push('template checkbox input');
+  if (!templateCode.includes('<RuleCheckbox')) problems.push('template RuleCheckbox');
+  if ((templateCode.match(/<RuleCheckbox\b/g) ?? []).length < 31) problems.push('RuleCheckbox count');
+  if (/appearance\s*:/.test(templateCode)) problems.push('template appearance');
+  for (const f of [
+    'allowDiscardWin', 'allowMultiWin', 'allowRobKong', 'refundGangOnDraw',
+    'bombMultiplierEnabled', 'springMultiplierEnabled', 'trioWithSingleEnabled', 'trioWithPairEnabled',
+    'airplaneWithWingsEnabled', 'fourWithTwoEnabled', 'fourWithTwoPairKickerAllowed',
+    'fourWithTwoPairsEnabled', 'allowChi',
+    'exchangeThreeEnabled', 'lastFourForcedHu', 'chajiaoEnabled',
+    'hongzhong.discardable', 'hongzhong.meldable', 'hongzhong.exchangeable',
+    'hongzhong.discardMeldable', 'hongzhong.discardHuable',
+    'wildcard.substituteLackSuit', 'wildcard.asWinningTile', 'wildcard.useInClaims',
+    'fan.sevenPairsWithWildcard', 'other.tingIncludesRedDragon',
+  ]) {
+    if (!templateCode.includes(`field="${f}"`)) problems.push(`RuleCheckbox field ${f}`);
+  }
+  if (!templateCode.includes(':field="f.key"')) problems.push('pdk RuleCheckbox field');
+  for (const label of ['倍数', '牌型', '数量']) {
+    if (!new RegExp(`game__rule-group-title">${label}</text>`).test(templateCode)) problems.push(`group title ${label}`);
+  }
+  for (const field of ['multiplierCap', 'baopaiMode', 'passHuMode', 'fan.goldenWaitMode']) {
+    const esc = field.replace('.', '\\.');
+    if (!new RegExp(`<label class="game__sx-field game__sx-field--full">[\\s\\S]*?data-field="${esc}"`).test(templateCode)) {
+      problems.push(`field full label ${field}`);
+    }
   }
   return problems;
 }
@@ -364,7 +443,82 @@ describe('Task 6：好友房弹层结构整理', () => {
 
     const broken = style.replace(/(\.game__meta\s*\{[^}]*?)flex-wrap:\s*wrap;/, '$1');
     expect(layoutProblems(broken)).toContain('rooms meta wrap');
-    const noWidth = style.replace(/width:\s*1120px;/, 'width: 640px;');
+    const noWidth = style.replace(/width:\s*1264px;/, 'width: 640px;');
     expect(layoutProblems(noWidth)).toContain('friends-panel width');
+  });
+});
+
+describe('好友房规则表单可读性（字号/控件/分组）', () => {
+  it('规则表单可读性：字号/控件/勾选 grid/分组/--full 源码闸 + 负对照', () => {
+    const game = collectSourceFiles().find((f) => f.path === 'src/pages/game/game.vue')!;
+    const code = stripComments(game.content);
+    const style = [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
+      .map((m) => m[1]!)
+      .join('\n');
+    expect(readabilityProblems(style, code)).toEqual([]);
+    const weakFont = style.replace(/(\.game__sx-rules,[^}]*?font-size:\s*)\$ftl-font-md/, '$1$ftl-font-xs');
+    expect(weakFont).not.toBe(style);
+    expect(weakFont).toMatch(/\.game__sx-rules,[^}]*font-size:\s*\$ftl-font-xs/);
+    expect(readabilityProblems(weakFont, code)).toContain('rule form font-size');
+    const smallInput = style.replace(/(\.game__sx-field input\s*\{[^}]*?)height:\s*44px;/, '$1height: 30px;');
+    expect(smallInput).not.toBe(style);
+    expect(readabilityProblems(smallInput, code)).toContain('field input size');
+    const threeFirst = '.game__sx-checks--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }\n' + style;
+    expect(readabilityProblems(threeFirst, code)).toContain('checks three order');
+    const fullFirst = '.game__sx-field--full select { width: 360px; }\n' + style;
+    expect(readabilityProblems(fullFirst, code)).toContain('field full select order');
+    const at = code.lastIndexOf('</template>');
+    expect(
+      readabilityProblems(style, code.slice(0, at) + '<input type="checkbox" />' + code.slice(at)),
+    ).toContain('template checkbox input');
+  });
+
+  it('斗地主规则分组：倍数/牌型/数量 + 牌型 3 列 + 11 个 data-field 仍为 RuleCheckbox/input', async () => {
+    const store = useGameStore();
+    store.setClientConfig(ddzConfig());
+    store.setActiveMode('doudizhu');
+    store.setSelectedBaseScore(15);
+    stubFetch();
+    const wrapper = mountGame();
+    await flushPromises();
+    await openFriends(wrapper);
+    expect(wrapper.find('.game__ddz-rules').exists()).toBe(true);
+    expect(wrapper.find('.game__ddz-rules input[type="checkbox"]').exists()).toBe(false);
+    expect(wrapper.findAll('.game__ddz-rules .game__rule-group')).toHaveLength(3);
+    expect(
+      wrapper.findAll('.game__ddz-rules .game__rule-group-title').map((t) => flat(t.text())),
+    ).toEqual(['倍数', '牌型', '数量']);
+    expect(
+      wrapper
+        .findAll('.game__ddz-rules .game__sx-checks--three [data-field]')
+        .map((el) => el.attributes('data-field')),
+    ).toEqual([
+      'trioWithSingleEnabled',
+      'trioWithPairEnabled',
+      'airplaneWithWingsEnabled',
+      'fourWithTwoEnabled',
+      'fourWithTwoPairKickerAllowed',
+      'fourWithTwoPairsEnabled',
+    ]);
+    for (const f of [
+      'bombMultiplierEnabled', 'springMultiplierEnabled', 'trioWithSingleEnabled', 'trioWithPairEnabled',
+      'airplaneWithWingsEnabled', 'fourWithTwoEnabled', 'fourWithTwoPairKickerAllowed',
+      'fourWithTwoPairsEnabled',
+    ]) {
+      const el = wrapper.find(`.game__ddz-rules [data-field="${f}"]`);
+      expect(el.exists(), f).toBe(true);
+      expect(el.attributes('role'), f).toBe('checkbox');
+      expect(['true', 'false'], f).toContain(el.attributes('aria-checked'));
+    }
+    for (const f of ['multiplierCap', 'straightMinLength', 'pairStraightMinLength']) {
+      expect(wrapper.find(`.game__ddz-rules [data-field="${f}"]`).element.tagName, f).toBe('INPUT');
+    }
+    const cap = wrapper.find('.game__ddz-rules [data-field="multiplierCap"]');
+    expect(cap.element.closest('label')?.classList.contains('game__sx-field')).toBe(true);
+    expect(cap.element.closest('label')?.classList.contains('game__sx-field--full')).toBe(true);
+    const bomb = wrapper.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
+    const before = bomb.attributes('aria-checked');
+    await bomb.trigger('click');
+    expect(bomb.attributes('aria-checked')).not.toBe(before);
   });
 });
