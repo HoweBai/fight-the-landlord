@@ -25,7 +25,7 @@ function ruleBody(css: string, selector: string): string {
   return m![1]!;
 }
 
-describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
+describe('MahjongSeatChip（v21：统一 116×48 胶囊）', () => {
   it('只渲染头像 + 昵称 + 分数（无角标节点 / 无 delta / 无张数）', () => {
     const w = mountChip({ isDealer: true, lackSuit: 0, pendingDelta: 12, huCount: 2 });
     expect(w.find('.mj-chip').exists()).toBe(true);
@@ -80,9 +80,9 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(score).toContain('font-variant-numeric: tabular-nums');
   });
 
-  it('设计尺寸走 --mj-u：头像 38 / 昵称 15 600 / 分数 12', () => {
+  it('设计尺寸走 --mj-u：头像 30 / 昵称 15 600 / 分数 12', () => {
     const box = ruleBody(style, '.mj-chip__avatar-box');
-    expect(box).toContain('38px * var(--mj-u, 1)');
+    expect(box).toContain('30px * var(--mj-u, 1)');
     const name = ruleBody(style, '.mj-chip__name');
     expect(name).toContain('15px * var(--mj-u, 1)');
     expect(name).toMatch(/font-weight:\s*600/);
@@ -137,7 +137,7 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(winner.classes()).not.toContain('mj-chip--active-strong');
     // 尺寸走 --mj-u * --mj-hs
     for (const [sel, value] of [
-      ['.mj-chip__avatar-box', '38px'],
+      ['.mj-chip__avatar-box', '30px'],
       ['.mj-chip__name', '15px'],
       ['.mj-chip__score', '12px'],
     ] as Array<[string, string]>) {
@@ -145,7 +145,8 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
       expect(body, sel).toMatch(new RegExp(`${value.replace('.', '\\.')}\\s*\\*\\s*var\\(--mj-u,\\s*1\\)\\s*\\*\\s*var\\(--mj-hs,\\s*1\\)`));
     }
     const chip = ruleBody(style, '.mj-chip');
-    expect(chip).toMatch(/padding:[\s\S]*38px/);
+    expect(chip).toMatch(/padding:[\s\S]*6px/);
+    expect(chip).not.toContain('38px');
   });
 
   it('UI 修复：active-strong vs winner 样式分离 + 主题/me/active/winner CSS 顺序', () => {

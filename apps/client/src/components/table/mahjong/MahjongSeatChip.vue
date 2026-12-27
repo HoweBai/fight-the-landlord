@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 麻将座位牌（哑组件，UI 修复片：四色主题（无方位文字）+ 无余额隐藏分数行）。
- * 外框尺寸/位置由布局 rect + --mj-hs 决定；右侧 38h padding 为角标安全区（信息区仍 66h 宽）。
+ * 外框尺寸/位置由布局 rect + --mj-hs 决定；无右侧角标留白（角标已改为骑牌面上下沿）；信息区 70h−4px。
  */
 import { computed } from 'vue';
 import { avatarCharOf, avatarToneOf } from '../../../game/avatar';
@@ -79,7 +79,7 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
   min-width: 0;
   padding:
     calc(4px * var(--mj-u, 1) * var(--mj-hs, 1))
-    calc(38px * var(--mj-u, 1) * var(--mj-hs, 1))
+    calc(6px * var(--mj-u, 1) * var(--mj-hs, 1))
     calc(4px * var(--mj-u, 1) * var(--mj-hs, 1))
     calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
   overflow: hidden;
@@ -91,8 +91,8 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
 .mj-chip__avatar-box {
   position: relative;
   flex: 0 0 auto;
-  width: calc(38px * var(--mj-u, 1) * var(--mj-hs, 1));
-  height: calc(38px * var(--mj-u, 1) * var(--mj-hs, 1));
+  width: calc(30px * var(--mj-u, 1) * var(--mj-hs, 1));
+  height: calc(30px * var(--mj-u, 1) * var(--mj-hs, 1));
   overflow: hidden;
   border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-hub-core, 0.6);
