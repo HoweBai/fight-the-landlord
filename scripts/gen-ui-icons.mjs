@@ -464,7 +464,7 @@ LEVEL_TONES.forEach((color, i) => {
   );
 });
 
-/** 货币图标（2026-12-24 替换旧金豆 dou.png）：圆金币 + 内圈 + 星纹 + 高光，2× 设计尺寸 64×64（显示 32px）。 */
+/** 货币图标（2026-12-24 替换旧金豆 dou.png；2026-12-27 圆心改为美元符号 $）：圆金币 + 内圈 + 美元符号 + 高光，2× 设计尺寸 64×64（显示 32px）。 */
 const COIN_DEFS = `
 <radialGradient id="coinGold" cx="0.34" cy="0.28" r="0.85">
   <stop offset="0" stop-color="#fff8d0"/><stop offset="0.42" stop-color="#ffd766"/>
@@ -480,8 +480,16 @@ const COIN_ICONS = {
      <circle cx="32" cy="31" r="27" fill="url(#coinGold)"/>
      <circle cx="32" cy="31" r="24.2" fill="none" stroke="#a86a12" stroke-width="2.2" stroke-opacity="0.85"/>
      <circle cx="32" cy="31" r="21.6" fill="url(#coinInner)" stroke="#fff3b0" stroke-opacity="0.75" stroke-width="1.6"/>
-     <path d="M32 20 L35.6 27.4 L43 31 L35.6 34.6 L32 42 L28.4 34.6 L21 31 L28.4 27.4 Z" fill="#fff4bc" stroke="#b87814" stroke-width="1.2" stroke-linejoin="round"/>
-     <path d="M32 24 L33.8 29.2 L39 31 L33.8 32.8 L32 38 L30.2 32.8 L25 31 L30.2 29.2 Z" fill="#ffd766" fill-opacity="0.9"/>
+     <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+       <g stroke="#9a5f10" stroke-width="7.6">
+         <path d="M38.5 23.2 C36.4 20.4 33.4 19.2 30.4 19.2 C25.8 19.2 23 21.8 23 25 C23 28.6 26.2 29.8 31.4 30.9 C36.6 32 39.8 33.4 39.8 37 C39.8 40.8 36.3 43.4 31.2 43.4 C26.8 43.4 23.4 41.8 21.4 39.2"/>
+         <path d="M32 15.6 V46.8"/>
+       </g>
+       <g stroke="#fff4bc" stroke-width="4.4">
+         <path d="M38.5 23.2 C36.4 20.4 33.4 19.2 30.4 19.2 C25.8 19.2 23 21.8 23 25 C23 28.6 26.2 29.8 31.4 30.9 C36.6 32 39.8 33.4 39.8 37 C39.8 40.8 36.3 43.4 31.2 43.4 C26.8 43.4 23.4 41.8 21.4 39.2"/>
+         <path d="M32 15.6 V46.8"/>
+       </g>
+     </g>
      <path d="M12.5 22.5 A 22 22 0 0 1 33 9.8" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="3.2" stroke-linecap="round"/>
      <path d="${star4(51.5, 12.5, 4.2)}" fill="#fffbe8" fill-opacity="0.9"/>`,
     COIN_DEFS,

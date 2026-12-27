@@ -125,7 +125,7 @@
 |---|---|---|---|---|---|
 | P0 玩法徽章 | `static/ui/` | `mode-{ddz,xzdd,xlch,xzdd-hz,xlch-hz,tdh,sx,pdk}.png`（8） | 80×80 / 40px | 大厅玩法卡图标（`GAME_MODES[].icon`） | 26.2 KiB |
 | P1 分类页签 | `static/ui/` | `family-{poker,mahjong}.png`（2） | 64×64 / 32px | 大厅分类页签图标（`GAME_FAMILIES[].icon`） | 2.6 KiB |
-| 货币图标 | `static/ui/` | `coin.png`（1；2026-12-24 替换旧 `dou.png` 金豆） | 64×64 / 32px（牌桌 28px） | 大厅/开始游戏页余额 chip + 牌桌座位金币位（`$ftl-art-coin`） | 2.7 KiB |
+| 货币图标 | `static/ui/` | `coin.png`（1；2026-12-24 替换旧 `dou.png` 金豆；2026-12-27 圆心改为美元符号 `$`） | 64×64 / 32px（牌桌 28px） | 大厅/开始游戏页余额 chip + 牌桌座位金币位（`$ftl-art-coin`） | 2.7 KiB |
 | P2 档位徽标 | `static/ui/` | `level-emblem-{1..5}.png`（5） | 80×80 / 40px 水印 | 大厅底分档位卡右下装饰水印 | 5.7 KiB |
 | P1 更多菜单 | `pages/table/static/ui/icons/` | `more-{rules,settings}.png`（2；背包占位 2026-12-26 移除） | 56×56 / 28px | 牌桌「更多」弹层入口图标 | 2.5 KiB |
 | P2 麻将结算 | `pages/table/static/ui/icons/` | `settle-{qingyise,qidui,gen,gangshangkaihua,haidilaoyue,shisanyao,duiduihu,pinghu,qiangganghu,zimo,dianpao}.png`（11） | 56×56 / 番型 28px、胡型 14px | 麻将结算番型 / 自摸·点炮·抢杠胡 小标 | 23.6 KiB |
