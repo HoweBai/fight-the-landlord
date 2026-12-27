@@ -105,7 +105,7 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     expect(mine.classes()).toContain('mj-chip--me');
   });
 
-  it('UI 修复：无余额隐藏分数、nameline/rel 结构、side 主题类与 me/active/winner 分离', () => {
+  it('UI 修复：无余额隐藏分数、nameline 结构（无方位字）、side 主题类与 me/active/winner 分离', () => {
     const noScore = mountChip({ balance: null });
     expect(noScore.find('.mj-chip__score').exists()).toBe(false);
     expect(noScore.find('.mj-chip__nameline').exists()).toBe(true);

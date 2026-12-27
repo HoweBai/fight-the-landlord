@@ -562,8 +562,9 @@ describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）',
 
 describe('mahjongTableLayoutV21：自家浮条只豁免听牌带', () => {
   it('只豁免 calloutSelf×ting 一对，仍避开河/手牌/按钮/副露/座位牌', () => {
-    const l = mahjongTableLayoutV21(1334, 750, STATES.top29!);
+    const l = mahjongTableLayoutV21(1334, 750, STATES.mid!);
     expect(l.ting.rect.width).toBeGreaterThan(0);
+    expect(l.melds.self.rect.width).toBeGreaterThan(0);
     expect(hit(l.callouts.self, l.ting.rect)).toBe(true);
     expect(l.checks).toEqual([]);
     expect(hit(l.callouts.self, l.rivers.own.rect)).toBe(false);

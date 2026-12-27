@@ -719,7 +719,7 @@ function layoutFrame(
   const playSlot1 = rect(discard.left, discard.top - actionStep, actionW, actionH);
   const playSlot2 = rect(discard.left, playSlot1.top - actionStep, actionW, actionH);
 
-  // —— 四家事件/胡提示槽（152×96；左槽给左上角标留 4 间隙）——
+  // —— 事件/胡提示槽：对手三家 152×96（左槽给左上角标留 4 间隙）+ 自家浮条 480×44 ——
   const calloutW = T.calloutW;
   const calloutH = T.calloutH;
   const callouts = {

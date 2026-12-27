@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
  * 座位事件/胡牌提示（哑组件，v21）：合并原 HuBanner 与事件大字为单一 callout。
+ * - variant='stack'（默认，对手三家）竖排；variant='row'（自家浮条）事件与 chips 单行居中；
  * - active 事件词（碰/杠/胡/自摸/刮风/下雨）+ 番/来源；
  * - 常驻胡牌张 chip（血流逐张；最多 3 张 + `+N`）；
  * - 动画结束 emit done（reduced-motion 由 Board 下一版 view 出队）；不造计时器。

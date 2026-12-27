@@ -1623,6 +1623,7 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
           variant: 'xzdd',
           huInfos: [hu(0, 1), hu(1, 4), hu(1, 6)],
           declaredTing: [true, false, false, false],
+          tingSeats: [0],
         }),
       }),
     });
@@ -1636,6 +1637,11 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
       }),
     });
     expect(declared.find('[data-badge="self-status"]').text()).toBe('已报听');
+
+    const tingOnly = mount(MahjongBoard, {
+      props: props({ view: view({ tingSeats: [0] }) }),
+    });
+    expect(tingOnly.find('[data-badge="self-status"]').text()).toBe('听');
   });
 
   it('自家胡信息存在即隐藏听牌带（非 xlch、isOut=false 兜底）；他家胡/无胡时听牌带保留', () => {
