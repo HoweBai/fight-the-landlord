@@ -686,13 +686,6 @@ describe('S6.1：PdkBoard', () => {
     );
     expect(cssBlock(boardCode, '.pdk--four .pdk__my-play :deep(.card + .card)')).toBe('');
     expect(cssBlock(boardCode, '.pdk--four .pdk__action-bar')).toBe('');
-    for (const f of files) {
-      const code = stripComments(f.content);
-      expect(
-        code,
-        `${f.path} 不得残留 play4 相关标识`,
-      ).not.toMatch(/play4|ftl-card-play4|ftl-card-overlap-play4|ftl-size-action-bar-h-four/);
-    }
     const levelBlock = cssBlock(boardCode, '.pdk__level');
     expect(levelBlock).toContain('max-width: 240px;');
     expect(levelBlock).toContain('overflow: hidden;');

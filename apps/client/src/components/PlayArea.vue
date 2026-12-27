@@ -37,9 +37,10 @@ const props = withDefaults(
      */
     mirror?: boolean;
     /**
-     * 牌面尺寸档（2026-12-14）：默认 `mid`（90×117，2/3 人与 4 人三列槽统一使用）；`small` 保留给历史调用。
+     * 牌面尺寸档（2026-12-14；2026-12-27 恢复 play4）：默认 `mid`（90×117，2/3 人使用）；
+     * 跑得快 4 人局四家出牌统一使用 `play4`（74×96，12 张 338 ≤ 343 列宽）；`small` 保留给历史调用。
      */
-    size?: "mid" | "small";
+    size?: "mid" | "small" | "play4";
   }>(),
   {
     mirror: false,
