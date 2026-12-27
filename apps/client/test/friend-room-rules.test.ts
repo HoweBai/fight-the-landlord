@@ -23,6 +23,19 @@ import { FakeSocket } from './helpers/fake-socket';
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+function fieldChecked(w: VueWrapper, selector: string): boolean {
+  const el = w.find(selector);
+  expect(el.exists(), selector).toBe(true);
+  expect(el.attributes('role'), selector).toBe('checkbox');
+  return el.attributes('aria-checked') === 'true';
+}
+async function toggleField(w: VueWrapper, selector: string): Promise<void> {
+  const el = w.find(selector);
+  expect(el.exists(), selector).toBe(true);
+  expect(el.attributes('role'), selector).toBe('checkbox');
+  await el.trigger('click');
+}
+
 function ok(body: unknown) {
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 }
@@ -210,8 +223,9 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     await flushPromises();
     await openFriends();
     expect(wrapper!.find('.game__ddz-rules').exists()).toBe(true);
-    const bomb = wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
-    expect((bomb.element as HTMLInputElement).checked).toBe(false);
+    expect(
+      fieldChecked(wrapper!, '.game__ddz-rules [data-field="bombMultiplierEnabled"]'),
+    ).toBe(false);
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect('ddzRules' in body).toBe(false);
@@ -223,8 +237,7 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     const { calls } = mountDdzWithNonDefaultBaseline();
     await flushPromises();
     await openFriends();
-    const bomb = wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
-    await bomb.setValue(true);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="bombMultiplierEnabled"]');
     await wrapper!.find('.game__ddz-rules [data-field="multiplierCap"]').setValue('32');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
@@ -274,8 +287,9 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     expect(wrapper!.find('.game__ddz-rules').exists()).toBe(true);
     const straight = wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]');
     expect((straight.element as HTMLInputElement).value).toBe('4');
-    const trio = wrapper!.find('.game__ddz-rules [data-field="trioWithSingleEnabled"]');
-    expect((trio.element as HTMLInputElement).checked).toBe(false);
+    expect(
+      fieldChecked(wrapper!, '.game__ddz-rules [data-field="trioWithSingleEnabled"]'),
+    ).toBe(false);
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body).not.toHaveProperty('ddzHandRules');
@@ -294,8 +308,11 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     const pairKicker = wrapper!.find(
       '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
     );
-    expect((pairKicker.element as HTMLInputElement).checked).toBe(false);
-    expect((pairKicker.element as HTMLInputElement).disabled).toBe(true);
+    expect(
+      fieldChecked(wrapper!, '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]'),
+    ).toBe(false);
+    expect(pairKicker.attributes('aria-disabled')).toBe('true');
+    expect(pairKicker.attributes('tabindex')).toBe('-1');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body).not.toHaveProperty('ddzHandRules');
@@ -311,7 +328,7 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     await flushPromises();
     await openFriends();
     await wrapper!.find('.game__ddz-rules [data-field="straightMinLength"]').setValue('6');
-    await wrapper!.find('.game__ddz-rules [data-field="trioWithSingleEnabled"]').setValue(true);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="trioWithSingleEnabled"]');
     await flushPromises();
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
@@ -327,7 +344,7 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     const next = mountDdzWithHandBaseline(base);
     await flushPromises();
     await openFriends();
-    await wrapper!.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]').setValue(false);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="bombMultiplierEnabled"]');
     await wrapper!.find('.game__ddz-rules [data-field="pairStraightMinLength"]').setValue('2');
     await flushPromises();
     await clickCreate();
@@ -374,14 +391,15 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     const { calls } = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
     await flushPromises();
     await openFriends();
-    const master = wrapper!.find('.game__ddz-rules [data-field="fourWithTwoEnabled"]');
     const pairKicker = wrapper!.find(
       '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
     );
-    await master.setValue(false);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="fourWithTwoEnabled"]');
     await flushPromises();
-    expect((pairKicker.element as HTMLInputElement).checked).toBe(false);
-    expect((pairKicker.element as HTMLInputElement).disabled).toBe(true);
+    expect(
+      fieldChecked(wrapper!, '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]'),
+    ).toBe(false);
+    expect(pairKicker.attributes('aria-disabled')).toBe('true');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body.ddzHandRules).toEqual({
@@ -395,16 +413,17 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     const second = mountDdzWithHandBaseline(DEFAULT_DDZ_HAND_RULES);
     await flushPromises();
     await openFriends();
-    const master2 = wrapper!.find('.game__ddz-rules [data-field="fourWithTwoEnabled"]');
-    await master2.setValue(false);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="fourWithTwoEnabled"]');
     await flushPromises();
-    await master2.setValue(true);
+    await toggleField(wrapper!, '.game__ddz-rules [data-field="fourWithTwoEnabled"]');
     await flushPromises();
     const pair2 = wrapper!.find(
       '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]',
     );
-    expect((pair2.element as HTMLInputElement).checked).toBe(false);
-    expect((pair2.element as HTMLInputElement).disabled).toBe(false);
+    expect(
+      fieldChecked(wrapper!, '.game__ddz-rules [data-field="fourWithTwoPairKickerAllowed"]'),
+    ).toBe(false);
+    expect(pair2.attributes('aria-disabled')).toBe('false');
     await clickCreate();
     const body2 = JSON.parse(String(posts(second.calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body2.ddzHandRules).toEqual({ fourWithTwoPairKickerAllowed: false });
@@ -463,9 +482,10 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
       (wrapper!.find('.game__pdk-rules [data-field="multiplierCap"]').element as HTMLInputElement)
         .value,
     ).toBe('32');
-    const bareTrio = wrapper!.find('.game__pdk-rules [data-field="bareTrioEnabled"]');
-    expect((bareTrio.element as HTMLInputElement).checked).toBe(true);
-    await bareTrio.setValue(false);
+    expect(
+      fieldChecked(wrapper!, '.game__pdk-rules [data-field="bareTrioEnabled"]'),
+    ).toBe(true);
+    await toggleField(wrapper!, '.game__pdk-rules [data-field="bareTrioEnabled"]');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body.pdkRules).toEqual({ bareTrioEnabled: false });
@@ -490,11 +510,9 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     await flushPromises();
     await openFriends();
     expect(wrapper!.find('.game__mahjong-rules').exists()).toBe(true);
-    expect(
-      (wrapper!.find('[data-field="allowChi"]').element as HTMLInputElement).checked,
-    ).toBe(true);
+    expect(fieldChecked(wrapper!, '[data-field="allowChi"]')).toBe(true);
     expect(wrapper!.find('[data-field="fanTable"]').exists()).toBe(false);
-    await wrapper!.find('[data-field="allowDiscardWin"]').setValue(true);
+    await toggleField(wrapper!, '[data-field="allowDiscardWin"]');
     await wrapper!.find('[data-field="gangScores.melded"]').setValue('8');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
@@ -531,7 +549,7 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     await flushPromises();
     await openFriends();
     expect(wrapper!.find('.game__mahjong-rules').exists()).toBe(true);
-    await wrapper!.find('[data-field="exchangeThreeEnabled"]').setValue(false);
+    await toggleField(wrapper!, '[data-field="exchangeThreeEnabled"]');
     await wrapper!.find('[data-field="fanCap"]').setValue('4');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
@@ -596,14 +614,14 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     );
     await flushPromises();
     await openFriends();
-    const meldable = wrapper!.find('[data-field="hongzhong.meldable"]');
     const discardMeldable = wrapper!.find('[data-field="hongzhong.discardMeldable"]');
-    expect((meldable.element as HTMLInputElement).checked).toBe(true);
-    expect((discardMeldable.element as HTMLInputElement).checked).toBe(true);
-    await meldable.setValue(false);
+    expect(fieldChecked(wrapper!, '[data-field="hongzhong.meldable"]')).toBe(true);
+    expect(fieldChecked(wrapper!, '[data-field="hongzhong.discardMeldable"]')).toBe(true);
+    await toggleField(wrapper!, '[data-field="hongzhong.meldable"]');
     await flushPromises();
-    expect((discardMeldable.element as HTMLInputElement).checked).toBe(false);
-    expect((discardMeldable.element as HTMLInputElement).disabled).toBe(true);
+    expect(fieldChecked(wrapper!, '[data-field="hongzhong.discardMeldable"]')).toBe(false);
+    expect(discardMeldable.attributes('aria-disabled')).toBe('true');
+    expect(discardMeldable.attributes('tabindex')).toBe('-1');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body.mahjongRules).toEqual({

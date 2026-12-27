@@ -151,7 +151,11 @@ describe('客户端山西麻将：建房规则表单与载荷', () => {
     await wrapper.find('[data-field="lackMode"]').setValue('requireOne');
     await wrapper.find('[data-field="scoringMode"]').setValue('point');
     await wrapper.find('[data-field="drawWallStacks"]').setValue('5');
-    await wrapper.find('[data-field="allowDiscardWin"]').setValue(false);
+    const allowCard = wrapper.find('[data-field="allowDiscardWin"]');
+    expect(allowCard.attributes('role')).toBe('checkbox');
+    expect(allowCard.attributes('aria-checked')).toBe('true');
+    await allowCard.trigger('click');
+    expect(allowCard.attributes('aria-checked')).toBe('false');
 
     const create = wrapper.findAll('button').find((b) => flat(b.text()) === '创建房间');
     await create!.trigger('click');

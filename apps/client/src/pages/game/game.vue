@@ -89,6 +89,7 @@ import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameM
 import { modeIconSrc } from "../../game/ui-icons";
 import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
 import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
+import RuleCheckbox from "../../components/RuleCheckbox.vue";
 import SettingsDialog from "../../components/SettingsDialog.vue";
 import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
@@ -2356,10 +2357,10 @@ onUnmounted(() => stopBgm());
                     </label>
                   </view>
                   <view class="game__sx-checks">
-                    <label><input type="checkbox" v-model="sxRules.allowDiscardWin" data-field="allowDiscardWin" />点炮胡</label>
-                    <label><input type="checkbox" v-model="sxRules.allowMultiWin" data-field="allowMultiWin" />一炮多响</label>
-                    <label><input type="checkbox" v-model="sxRules.allowRobKong" data-field="allowRobKong" />抢杠胡</label>
-                    <label><input type="checkbox" v-model="sxRules.refundGangOnDraw" data-field="refundGangOnDraw" />流局退杠</label>
+                    <RuleCheckbox v-model="sxRules.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.allowMultiWin" field="allowMultiWin">一炮多响</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.allowRobKong" field="allowRobKong">抢杠胡</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.refundGangOnDraw" field="refundGangOnDraw">流局退杠</RuleCheckbox>
                   </view>
                   <!-- 高级数值分组（Task 6）：默认折叠，避免 10+ 字段一次摊满；值始终保留在 reactive sxRules。 -->
                   <button
@@ -2407,8 +2408,8 @@ onUnmounted(() => stopBgm());
                     <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
                   </view>
                   <view class="game__sx-checks">
-                    <label><input type="checkbox" v-model="ddzForm.bombMultiplierEnabled" data-field="bombMultiplierEnabled" />炸弹翻倍</label>
-                    <label><input type="checkbox" v-model="ddzForm.springMultiplierEnabled" data-field="springMultiplierEnabled" />春天/反春翻倍</label>
+                    <RuleCheckbox v-model="ddzForm.bombMultiplierEnabled" field="bombMultiplierEnabled">炸弹翻倍</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.springMultiplierEnabled" field="springMultiplierEnabled">春天/反春翻倍</RuleCheckbox>
                   </view>
                   <view class="game__sx-grid">
                     <label class="game__sx-field">
@@ -2417,12 +2418,12 @@ onUnmounted(() => stopBgm());
                     </label>
                   </view>
                   <view class="game__sx-checks">
-                    <label><input type="checkbox" v-model="ddzForm.trioWithSingleEnabled" data-field="trioWithSingleEnabled" />三带一</label>
-                    <label><input type="checkbox" v-model="ddzForm.trioWithPairEnabled" data-field="trioWithPairEnabled" />三带二</label>
-                    <label><input type="checkbox" v-model="ddzForm.airplaneWithWingsEnabled" data-field="airplaneWithWingsEnabled" />飞机带翅膀</label>
-                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoEnabled" data-field="fourWithTwoEnabled" />四带二</label>
-                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoPairKickerAllowed" data-field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled" />四带二带对</label>
-                    <label><input type="checkbox" v-model="ddzForm.fourWithTwoPairsEnabled" data-field="fourWithTwoPairsEnabled" />四带两对</label>
+                    <RuleCheckbox v-model="ddzForm.trioWithSingleEnabled" field="trioWithSingleEnabled">三带一</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.trioWithPairEnabled" field="trioWithPairEnabled">三带二</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.airplaneWithWingsEnabled" field="airplaneWithWingsEnabled">飞机带翅膀</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.fourWithTwoEnabled" field="fourWithTwoEnabled">四带二</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.fourWithTwoPairKickerAllowed" field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled">四带二带对</RuleCheckbox>
+                    <RuleCheckbox v-model="ddzForm.fourWithTwoPairsEnabled" field="fourWithTwoPairsEnabled">四带两对</RuleCheckbox>
                   </view>
                   <view class="game__sx-grid">
                     <label class="game__sx-field">
@@ -2441,9 +2442,12 @@ onUnmounted(() => stopBgm());
                     <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
                   </view>
                   <view class="game__sx-checks">
-                    <label v-for="f in pdkBoolFields" :key="f.key">
-                      <input type="checkbox" v-model="pdkForm[f.key]" :data-field="f.key" />{{ f.label }}
-                    </label>
+                    <RuleCheckbox
+                      v-for="f in pdkBoolFields"
+                      :key="f.key"
+                      v-model="pdkForm[f.key]"
+                      :field="f.key"
+                    >{{ f.label }}</RuleCheckbox>
                   </view>
                   <view class="game__sx-grid">
                     <label class="game__sx-field">
@@ -2467,11 +2471,11 @@ onUnmounted(() => stopBgm());
                   </view>
                   <template v-if="isTdhActive">
                     <view class="game__sx-checks">
-                      <label><input type="checkbox" v-model="tdhForm.allowChi" data-field="allowChi" />可吃</label>
-                      <label><input type="checkbox" v-model="tdhForm.allowDiscardWin" data-field="allowDiscardWin" />点炮胡</label>
-                      <label><input type="checkbox" v-model="tdhForm.allowMultiWin" data-field="allowMultiWin" />一炮多响</label>
-                      <label><input type="checkbox" v-model="tdhForm.allowRobKong" data-field="allowRobKong" />抢杠胡</label>
-                      <label><input type="checkbox" v-model="tdhForm.refundGangOnDraw" data-field="refundGangOnDraw" />流局退杠</label>
+                      <RuleCheckbox v-model="tdhForm.allowChi" field="allowChi">可吃</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowMultiWin" field="allowMultiWin">一炮多响</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowRobKong" field="allowRobKong">抢杠胡</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.refundGangOnDraw" field="refundGangOnDraw">流局退杠</RuleCheckbox>
                     </view>
                     <view class="game__sx-grid">
                       <label class="game__sx-field">
@@ -2524,9 +2528,9 @@ onUnmounted(() => stopBgm());
                   </template>
                   <template v-else>
                     <view class="game__sx-checks">
-                      <label><input type="checkbox" v-model="chengduForm.exchangeThreeEnabled" data-field="exchangeThreeEnabled" />换三张</label>
-                      <label><input type="checkbox" v-model="chengduForm.lastFourForcedHu" data-field="lastFourForcedHu" />最后四张必胡</label>
-                      <label><input type="checkbox" v-model="chengduForm.chajiaoEnabled" data-field="chajiaoEnabled" />查叫</label>
+                      <RuleCheckbox v-model="chengduForm.exchangeThreeEnabled" field="exchangeThreeEnabled">换三张</RuleCheckbox>
+                      <RuleCheckbox v-model="chengduForm.lastFourForcedHu" field="lastFourForcedHu">最后四张必胡</RuleCheckbox>
+                      <RuleCheckbox v-model="chengduForm.chajiaoEnabled" field="chajiaoEnabled">查叫</RuleCheckbox>
                     </view>
                     <view class="game__sx-grid">
                       <label class="game__sx-field">
@@ -2594,18 +2598,18 @@ onUnmounted(() => stopBgm());
                     </view>
                     <template v-if="isHzActive">
                       <view class="game__sx-checks">
-                        <label><input type="checkbox" v-model="hzForm.hongzhong.discardable" data-field="hongzhong.discardable" />红中可打出</label>
-                        <label><input type="checkbox" v-model="hzForm.hongzhong.meldable" data-field="hongzhong.meldable" />红中可碰/杠</label>
-                        <label><input type="checkbox" v-model="hzForm.hongzhong.exchangeable" data-field="hongzhong.exchangeable" />红中可参与换三张</label>
-                        <label><input type="checkbox" v-model="hzForm.hongzhong.discardMeldable" :disabled="!hzForm.hongzhong.meldable || !hzForm.hongzhong.discardable" data-field="hongzhong.discardMeldable" />弃牌可被碰杠</label>
-                        <label><input type="checkbox" v-model="hzForm.hongzhong.discardHuable" :disabled="!hzForm.hongzhong.discardable || !hzForm.wildcard.asWinningTile" data-field="hongzhong.discardHuable" />红中可被点炮胡</label>
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardable" field="hongzhong.discardable">红中可打出</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.meldable" field="hongzhong.meldable">红中可碰/杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.exchangeable" field="hongzhong.exchangeable">红中可参与换三张</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardMeldable" field="hongzhong.discardMeldable" :disabled="!hzForm.hongzhong.meldable || !hzForm.hongzhong.discardable">弃牌可被碰杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardHuable" field="hongzhong.discardHuable" :disabled="!hzForm.hongzhong.discardable || !hzForm.wildcard.asWinningTile">红中可被点炮胡</RuleCheckbox>
                       </view>
                       <view class="game__sx-checks">
-                        <label><input type="checkbox" v-model="hzForm.wildcard.substituteLackSuit" data-field="wildcard.substituteLackSuit" />癞子可代缺门</label>
-                        <label><input type="checkbox" v-model="hzForm.wildcard.asWinningTile" data-field="wildcard.asWinningTile" />红中可作胡牌张</label>
-                        <label><input type="checkbox" v-model="hzForm.wildcard.useInClaims" data-field="wildcard.useInClaims" />癞子可替牌碰杠</label>
-                        <label><input type="checkbox" v-model="hzForm.fan.sevenPairsWithWildcard" data-field="fan.sevenPairsWithWildcard" />七对可红中补对</label>
-                        <label><input type="checkbox" v-model="hzForm.other.tingIncludesRedDragon" data-field="other.tingIncludesRedDragon" />听牌包含红中</label>
+                        <RuleCheckbox v-model="hzForm.wildcard.substituteLackSuit" field="wildcard.substituteLackSuit">癞子可代缺门</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.wildcard.asWinningTile" field="wildcard.asWinningTile">红中可作胡牌张</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.wildcard.useInClaims" field="wildcard.useInClaims">癞子可替牌碰杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.fan.sevenPairsWithWildcard" field="fan.sevenPairsWithWildcard">七对可红中补对</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.other.tingIncludesRedDragon" field="other.tingIncludesRedDragon">听牌包含红中</RuleCheckbox>
                       </view>
                       <view class="game__sx-grid">
                         <label class="game__sx-field">
