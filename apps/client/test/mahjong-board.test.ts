@@ -1600,6 +1600,119 @@ describe('MahjongBoard v21：SeatCallout 事件 / 胡牌张 chip（Task 5）', (
     }
   });
 
+  it('自家浮条：row 变体、位于 layout.callouts.self（手牌上方），对手仍 stack', () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ huInfos: [hu(0, 1)] }) }),
+    });
+    const self = callout(w, 'self');
+    expect(self.classes()).toContain('mj-callout--row');
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
+    expect(self.attributes('style')).toContain(`left: ${layout.callouts.self.left}px`);
+    expect(self.attributes('style')).toContain(`top: ${layout.callouts.self.top}px`);
+    expect(self.attributes('style')).toContain(`width: ${layout.callouts.self.width}px`);
+    expect(self.attributes('style')).toContain(`height: ${layout.callouts.self.height}px`);
+    const right = callout(w, 'right');
+    expect(right.classes()).not.toContain('mj-callout--row');
+    expect(right.attributes('style')).toContain(`left: ${layout.callouts.right.left}px`);
+  });
+
+  it('自家胡：隐藏自家 status 角标（不回落已报听）；他家胡保留；自家未胡报听仍显示', () => {
+    const both = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd',
+          huInfos: [hu(0, 1), hu(1, 4), hu(1, 6)],
+          declaredTing: [true, false, false, false],
+        }),
+      }),
+    });
+    expect(both.find('[data-badge="self-status"]').exists()).toBe(false);
+    expect(both.find('[data-badge="right-status"]').text()).toBe('胡×2');
+    expect(callout(both, 'self').findAll('.mj-callout__chip')).toHaveLength(1);
+
+    const declared = mount(MahjongBoard, {
+      props: props({
+        view: view({ declaredTing: [true, false, false, false] }),
+      }),
+    });
+    expect(declared.find('[data-badge="self-status"]').text()).toBe('已报听');
+  });
+
+  it('自家胡信息存在即隐藏听牌带（非 xlch、isOut=false 兜底）；他家胡/无胡时听牌带保留', () => {
+    const baseView = {
+      variant: 'xzdd' as const,
+      state: 'play' as const,
+      isOut: [false, false, false, false] as boolean[],
+      tingTiles: [tile(0, 2), tile(0, 5)],
+    };
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ ...baseView, huInfos: [hu(0, 1)] }) }),
+    });
+    expect(w.find('.mj__ting').exists()).toBe(false);
+    expect(w.find('.mj__ting-label').exists()).toBe(false);
+    expect(callout(w, 'self').findAll('.mj-callout__chip')).toHaveLength(1);
+
+    const plain = mount(MahjongBoard, {
+      props: props({ view: view({ ...baseView }) }),
+    });
+    expect(plain.find('.mj__ting').exists()).toBe(true);
+
+    const otherHu = mount(MahjongBoard, {
+      props: props({ view: view({ ...baseView, huInfos: [hu(1, 4)] }) }),
+    });
+    expect(otherHu.find('.mj__ting').exists()).toBe(true);
+    expect(otherHu.find('[data-badge="right-status"]').text()).toBe('胡');
+
+    const rotHu = mount(MahjongBoard, {
+      props: props({
+        mySeat: 1,
+        view: view({ seat: 1, ...baseView, huInfos: [hu(1, 1)] }),
+      }),
+    });
+    expect(rotHu.find('.mj__ting').exists()).toBe(false);
+    expect(rotHu.find('[data-badge="self-status"]').exists()).toBe(false);
+    const rotOther = mount(MahjongBoard, {
+      props: props({
+        mySeat: 1,
+        view: view({ seat: 1, ...baseView, huInfos: [hu(0, 4)] }),
+      }),
+    });
+    expect(rotOther.find('.mj__ting').exists()).toBe(true);
+    expect(rotOther.find('[data-badge="left-status"]').text()).toBe('胡');
+    expect(rotOther.find('[data-badge="self-status"]').exists()).toBe(false);
+  });
+
+  it('自家 5 次胡：Board 层 callout 最多 3 张 chip + +N', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xlch',
+          huInfos: [hu(0, 1), hu(0, 2), hu(0, 3), hu(0, 4), hu(0, 5)],
+        }),
+      }),
+    });
+    const self = callout(w, 'self');
+    expect(self.findAll('.mj-callout__chip')).toHaveLength(3);
+    expect(self.find('.mj-callout__more').text()).toBe('+2');
+  });
+
+  it('托管 + 自家胡：遮罩仍在，自家浮条 row 与胡牌张仍渲染；Board 遮罩保持 z 6', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'xzdd',
+          trustees: [true, false, false, false],
+          huInfos: [hu(0, 1)],
+        }),
+      }),
+    });
+    expect(w.find('.mj__trustee-mask').exists()).toBe(true);
+    const self = callout(w, 'self');
+    expect(self.classes()).toContain('mj-callout--row');
+    expect(self.findAll('.mj-callout__chip')).toHaveLength(1);
+    expect(boardStyle).toMatch(/\.mj__trustee-mask\s*\{[^}]*z-index:\s*6/);
+  });
+
   it('不再渲染 HuBanner：Board 源码/模板无 MahjongHuBanner；单事件单播', () => {
     expect(boardCode).not.toContain('MahjongHuBanner');
     expect(boardCode).not.toContain('HuBanner');

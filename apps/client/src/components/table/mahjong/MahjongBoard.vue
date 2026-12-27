@@ -171,8 +171,11 @@ const tingVisible = computed(
   () => phase.value === 'play' || phase.value === 'claim' || phase.value === 'rob',
 );
 const myIsOut = computed(() => props.view?.isOut?.[me.value] ?? false);
+const myHuShown = computed(() =>
+  (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
+);
 const myTingVisible = computed(
-  () => tingVisible.value && !myIsOut.value && !huedXlch.value,
+  () => tingVisible.value && !myIsOut.value && !huedXlch.value && !myHuShown.value,
 );
 const shownTingTiles = computed<readonly Tile[]>(() =>
   myTingVisible.value ? tingTiles.value : [],
@@ -960,8 +963,10 @@ const badgesBySeat = computed<Record<number, BadgeState>>(() => {
     let statusText: string | null = null;
     let statusKind: BadgeState['statusKind'] = null;
     if (v.hu) {
-      statusText = v.huCount > 1 ? `胡×${v.huCount}` : '胡';
-      statusKind = 'hu';
+      if (seat !== me.value) {
+        statusText = v.huCount > 1 ? `胡×${v.huCount}` : '胡';
+        statusKind = 'hu';
+      }
     } else if (v.declaredTing) {
       statusText = '已报听';
       statusKind = 'ting';
@@ -1586,6 +1591,7 @@ function onMeldPopDone(key: string) {
       <template v-for="p in seatEntries" :key="`callout-${p.side}`">
         <MahjongSeatCallout
           :slot="p.side"
+          :variant="p.side === 'self' ? 'row' : 'stack'"
           :style="rectStyle(layout.callouts[p.side])"
           :active="calloutActiveFor(p.seat)"
           :seq="currentCallout && currentCallout.seat === p.seat ? currentCallout.seq : 0"
