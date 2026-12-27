@@ -277,9 +277,10 @@ function readabilityProblems(style: string, templateCode: string): string[] {
   }
   for (const field of ['multiplierCap', 'baopaiMode', 'passHuMode', 'fan.goldenWaitMode']) {
     const esc = field.replace('.', '\\.');
-    if (!new RegExp(`<label class="game__sx-field game__sx-field--full">[\\s\\S]*?data-field="${esc}"`).test(templateCode)) {
-      problems.push(`field full label ${field}`);
-    }
+    const sameLabel = new RegExp(
+      `<label class="game__sx-field game__sx-field--full">(?:(?!</label>)[\\s\\S])*?data-field="${esc}"`,
+    );
+    if (!sameLabel.test(templateCode)) problems.push(`field full label ${field}`);
   }
   return problems;
 }
@@ -471,6 +472,18 @@ describe('好友房规则表单可读性（字号/控件/分组）', () => {
     expect(
       readabilityProblems(style, code.slice(0, at) + '<input type="checkbox" />' + code.slice(at)),
     ).toContain('template checkbox input');
+    const noPassFull = code.replace(
+      /<label class="game__sx-field game__sx-field--full">(?:(?!<\/label>)[\s\S])*?data-field="passHuMode"/,
+      (m) => m.replace('game__sx-field game__sx-field--full', 'game__sx-field'),
+    );
+    expect(noPassFull).not.toBe(code);
+    expect(readabilityProblems(style, noPassFull)).toContain('field full label passHuMode');
+    const onlyFull = code.replace(
+      /<label class="game__sx-field game__sx-field--full">(?:(?!<\/label>)[\s\S])*?data-field="fan\.goldenWaitMode"/,
+      (m) => m.replace('game__sx-field game__sx-field--full', 'game__sx-field--full'),
+    );
+    expect(onlyFull).not.toBe(code);
+    expect(readabilityProblems(style, onlyFull)).toContain('field full label fan.goldenWaitMode');
   });
 
   it('斗地主规则分组：倍数/牌型/数量 + 牌型 3 列 + 11 个 data-field 仍为 RuleCheckbox/input', async () => {
@@ -484,15 +497,19 @@ describe('好友房规则表单可读性（字号/控件/分组）', () => {
     await openFriends(wrapper);
     expect(wrapper.find('.game__ddz-rules').exists()).toBe(true);
     expect(wrapper.find('.game__ddz-rules input[type="checkbox"]').exists()).toBe(false);
-    expect(wrapper.findAll('.game__ddz-rules .game__rule-group')).toHaveLength(3);
+    const groups = wrapper.findAll('.game__ddz-rules .game__rule-group');
+    expect(groups).toHaveLength(3);
     expect(
       wrapper.findAll('.game__ddz-rules .game__rule-group-title').map((t) => flat(t.text())),
     ).toEqual(['倍数', '牌型', '数量']);
-    expect(
-      wrapper
-        .findAll('.game__ddz-rules .game__sx-checks--three [data-field]')
-        .map((el) => el.attributes('data-field')),
-    ).toEqual([
+    const fieldsOf = (i: number) =>
+      groups[i]!.findAll('[data-field]').map((el) => el.attributes('data-field'));
+    expect(fieldsOf(0)).toEqual([
+      'bombMultiplierEnabled',
+      'springMultiplierEnabled',
+      'multiplierCap',
+    ]);
+    expect(fieldsOf(1)).toEqual([
       'trioWithSingleEnabled',
       'trioWithPairEnabled',
       'airplaneWithWingsEnabled',
@@ -500,6 +517,8 @@ describe('好友房规则表单可读性（字号/控件/分组）', () => {
       'fourWithTwoPairKickerAllowed',
       'fourWithTwoPairsEnabled',
     ]);
+    expect(groups[1]!.find('.game__sx-checks--three').exists()).toBe(true);
+    expect(fieldsOf(2)).toEqual(['straightMinLength', 'pairStraightMinLength']);
     for (const f of [
       'bombMultiplierEnabled', 'springMultiplierEnabled', 'trioWithSingleEnabled', 'trioWithPairEnabled',
       'airplaneWithWingsEnabled', 'fourWithTwoEnabled', 'fourWithTwoPairKickerAllowed',
@@ -518,7 +537,8 @@ describe('好友房规则表单可读性（字号/控件/分组）', () => {
     expect(cap.element.closest('label')?.classList.contains('game__sx-field--full')).toBe(true);
     const bomb = wrapper.find('.game__ddz-rules [data-field="bombMultiplierEnabled"]');
     const before = bomb.attributes('aria-checked');
+    expect(['true', 'false']).toContain(before);
     await bomb.trigger('click');
-    expect(bomb.attributes('aria-checked')).not.toBe(before);
+    expect(bomb.attributes('aria-checked')).toBe(before === 'true' ? 'false' : 'true');
   });
 });

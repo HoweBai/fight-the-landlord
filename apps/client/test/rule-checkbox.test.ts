@@ -69,12 +69,14 @@ describe('RuleCheckbox（好友房规则勾选项）', () => {
     expect(style).toContain('min-height: 44px');
     expect(style).toContain('width: 24px');
     expect(style).toContain('height: 24px');
-    expect(style).toContain('$ftl-color-gold');
+    expect(style).toMatch(/\$ftl-color-gold(?![-\w])/);
+    expect(style).toMatch(/border:\s*\$ftl-hairline solid \$ftl-color-gold;/);
     for (const line of style.split('\n')) {
       expect(/(?:^|[^\d])1px\b/.test(line), line).toBe(false);
       expect(/#[0-9a-fA-F]{3,8}\b/.test(line), line).toBe(false);
     }
-    const lh = /line-height:\s*([^;]+);/.exec(style);
-    if (lh) expect(lh[1]!.trim()).toMatch(/^-?[\d.]+$/);
+    const lhAll = [...style.matchAll(/line-height:\s*([^;]+);/g)];
+    expect(lhAll.length).toBeGreaterThan(0);
+    for (const m of lhAll) expect(m[1]!.trim()).toMatch(/^-?[\d.]+$/);
   });
 });
