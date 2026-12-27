@@ -1,6 +1,6 @@
 # 川麻牌桌：座位牌瘦身 + 居中操作条（方案 B · 72% 半透明面板）设计 spec
 
-> 日期：2026-12-27。分支：`dev`。状态：设计定稿（已过独立设计对抗审查并修订，见 §10）。
+> 日期：2026-12-27。分支：`dev`。状态：已实现并通过独立代码审查（设计对抗审查见 §10；代码审查见 §11）。
 > 依据：用户 2026-12-27 截图反馈与逐轮确认：
 > · 座位牌头像/名称占宽大、牌内右侧留白浪费 → 选 **方案 A：去右侧 38h 留白 + 角标改骑上下沿 + 头像 38→30（156→116）**；
 > · 出牌/胡/杠等操作按钮移到**手牌正上方居中**；
@@ -356,3 +356,27 @@
 审查自检确认成立项：新几何 + 修复后 400 矩阵/各 HUD 视口无碰撞；按钮 fit（3×88×1.4+2×8=385.6 ≤ 532、56×1.4=78.4 ≤ 114）；
 方案 B 主体逻辑（取消选中、双击、busy、drawOnly、各相位/托管/结算门控）；z-index/pointer-events；源码闸 token 合法；
 仓库仅 Board + 3 个测试消费 v21 布局。
+
+
+## 11. 代码审查记录（独立代码审查 · 2026-12-27）
+
+审查范围：`7d3a7ee..HEAD`（`c4d9d14` 座位牌瘦身 + `f200a71` 布局/操作条/Board 原子提交），对照本 spec 与实现计划。
+
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| Important 1 | 「座位牌信息区安全边」测试用硬编码常量自证（含 `9*scale - 6*scale ≥ 3*scale` 恒真断言），且 SeatChip 测试的 padding 正则会被 `gap: 6px` 误满足，无法守住角标不压文本 | 已修（`9da5918`）：测试改为解析 `MahjongSeatChip.vue` 真实 CSS（padding/gap/头像/字号/行高）+ 布局实际 `cornerBadges` rect 核算文本顶/底、头像顶与角标内沿余量、信息区宽 `70h−4px`；SeatChip 测试改为精确四值 padding 断言 |
+| Minor 2 | padding 断言弱 | 同上修复（精确 `4h 6h 4h 4h`） |
+| Minor 3 | Board `决策带 / 出牌侧栏槽` 注释残留 | 已改为「决策带 / 居中操作条」（`9da5918`） |
+| Minor 4 | 源码 needle 缺 `playBar 未水平居中` / `playBar 尺寸异常` | 已补（`9da5918`） |
+| Minor 5 | `playBar = prompt` 别名使三条 playBar checks 恒真 | 接受为防未来重构的回归护栏（当前无害；保持 spec D5 要求） |
+| Minor 6 | hud1.4 角标只覆盖 left 公式 | 已补 top/right/self 精确字面断言（`9da5918`） |
+| Minor 7 | picker 模型按 2 行（≤4 选项） | 保持（杠选项最多 4 项，2 行即最坏态；已在注释说明） |
+| Minor 8 | 文档未回填状态/审查记录 | 本节回填；计划审查记录同步 |
+
+审查自检通过项：D1-D11 几何精确值、选项 B 门控（含报听/托管/busy/取消选中）、PlayActions 样式与源码闸、SeatChip 尺寸与安全区、z-index/层叠、源闸（无裸 hex/1px/动画/计时器）、无旧字段消费方。
+
+验证证据（实现提交后）：
+- 定向：`mahjong-layout-v21`、`mahjong-play-actions`、`mahjong-board`、`mahjong-seat-chip`、`mahjong-skin` 共 160 例通过；
+- 源码闸：`mahjong-skin` / `animations` / `source-boundary` 73 例通过；
+- 类型检查：`vue-tsc --noEmit` 通过；
+- 全量 client：`vitest run --exclude test/app-endpoint.test.ts` → 181 files / 2516 tests passed（2 skipped）；`test/app-endpoint.test.ts` 单跑失败为既有环境问题（导入 `scripts/build-app.mjs` SyntaxError，与本切片无引用关系）。

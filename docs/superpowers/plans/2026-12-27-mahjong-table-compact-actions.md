@@ -117,6 +117,24 @@
 - 布局 400 例 + 256 例 HUD 矩阵 + 新增 1334×750 hud1.4 16 例矩阵 checks 全空。
 - 无协议/服务端改动；仅 spec/plan/mockup + 4 个客户端源文件 + 对应测试变更。
 
+## 状态
+
+- Task 1（SeatChip）：完成，提交 `c4d9d14`。
+- Task 2（布局 + PlayActions + Board 原子提交）：完成，提交 `f200a71`；代码审查修复提交 `9da5918`。
+- Task 3（全量验证/收尾）：见下方「代码审查记录」与「验证记录」。
+
+## 代码审查记录（独立代码审查 · 2026-12-27）
+
+- Important 1 / Minor 2/3/4/6 已修（`9da5918`）：安全边测试改由真实布局 rect + SeatChip CSS 解析核算；SeatChip padding 精确四值断言；Board 注释同步；补 playBar needle；补 hud1.4 角标精确值。
+- Minor 5（playBar=prompt 恒真 checks）接受为防重构护栏；Minor 7（picker 2 行）保持并在注释说明；Minor 8 文档回填完成。
+
+## 验证记录
+
+- 定向 5 文件 160 例通过（layout-v21 / play-actions / board / seat-chip / skin）。
+- `vue-tsc --noEmit` 通过。
+- 布局矩阵：400 例（25 画布 × 16 态）+ 256 例 HUD 矩阵 + 新增 16 例 `1334×750 hud1.4` 矩阵 checks 全空。
+- 全量 client：`vitest run --exclude test/app-endpoint.test.ts` → 181 test files passed / 2 skipped，2516 tests passed / 2 skipped；`test/app-endpoint.test.ts` 单跑失败（SyntaxError: Invalid or unexpected token，导入 `scripts/build-app.mjs`；本切片未改该文件/脚本，与本改动无引用关系，记录为既有环境问题）。
+
 ## 计划审查记录（独立计划对抗审查 · 2026-12-27）
 
 | 级别 | 发现 | 处置 |
