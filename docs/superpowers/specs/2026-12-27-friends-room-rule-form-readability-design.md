@@ -430,3 +430,9 @@ function toggle(): void {
 `friend-room-rules` 的 `fieldChecked/toggleField` helper 必须实际调用并校验 `role="checkbox"`；
 `mahjong-sx-client` 补 `role/aria-checked` 前后断言；`ruleBlock` 注明不得把被检查选择器
 写进嵌套 SCSS。
+
+**代码审查（2026-12-27，子代理，`db728cb`/`2bc6470`/`d0a1cfa`）**：结论「需修改」，无 Critical；
+1 Important（`--full` 模板闸可跨 label 桥接，已改同 label 匹配 + 负对照）、2 Minor（gold token 子串断言、
+分组字段归属/点击确定性断言）已修（`bad7d52`）。最终验证：定向 5 文件 57 passed、全量 2509 passed |
+2 skipped（仅既有无关 `app-endpoint.test.ts` 失败）、lint 通过、build:h5 通过且产物核对
+（`type:"checkbox"` 0 处、`role:"checkbox"` 1 处、`.rule-check` CSS 存在）；真浏览器未执行。

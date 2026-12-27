@@ -1,6 +1,6 @@
 # 好友房规则表单可读性优化 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 好友房「创建房间」规则表单在 844×390 手机横屏可读：字号 22→28、输入/下拉 30→44、修掉 H5 上 `<input type="checkbox">` 被编译成 `true` 文本的坏控件（换自绘 `RuleCheckbox`）、面板 1120→1264、左栏加宽、斗地主规则按倍数/牌型/数量分组且牌型 3 列。
 
@@ -45,7 +45,7 @@
 - Create: `apps/client/src/components/RuleCheckbox.vue`
 - Create: `apps/client/test/rule-checkbox.test.ts`
 
-- [ ] **Step 1: 写失败测试 `rule-checkbox.test.ts`**
+- [x] **Step 1: 写失败测试 `rule-checkbox.test.ts`**
 
 ```ts
 import { readFileSync } from 'node:fs';
@@ -130,12 +130,12 @@ describe('RuleCheckbox（好友房规则勾选项）', () => {
 });
 ```
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/rule-checkbox.test.ts`
 预期：模块不存在（无法解析 `../src/components/RuleCheckbox.vue`）。
 
-- [ ] **Step 3: 实现 `RuleCheckbox.vue`**
+- [x] **Step 3: 实现 `RuleCheckbox.vue`**
 
 按 spec §5.1 全文落盘（script setup ts、模板 class/aria/tabindex/data-field/事件、scoped scss）。注意：
 - 根 view 用 `role="checkbox"`、`:aria-checked`、`:aria-disabled`、`:tabindex="disabled ? -1 : 0"`、`:data-field="field || undefined"`；
@@ -145,11 +145,11 @@ describe('RuleCheckbox（好友房规则勾选项）', () => {
 - 对勾 transform 必须写 `rotate(42deg) translate(-2px, -2px)`（**不得**写 `-1px`：会触 ui-tokens 发丝线闸与组件源码闸）；
 - 样式按 spec §5.1（`$ftl-hairline`、`$ftl-color-gold/gold-light/night-deep/on-primary`、`$ftl-font-md`、`$ftl-space-3`、`$ftl-radius-sm`）。
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 `corepack pnpm -C apps/client test -- --run test/rule-checkbox.test.ts` → 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/RuleCheckbox.vue apps/client/test/rule-checkbox.test.ts
@@ -167,7 +167,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Modify: `apps/client/test/friend-room-rules.test.ts`
 - Modify: `apps/client/test/mahjong-sx-client.test.ts`
 
-- [ ] **Step 1: 写失败测试（改既有断言）**
+- [x] **Step 1: 写失败测试（改既有断言）**
 
 `friend-room-rules.test.ts`：顶部/helper 区加
 ```ts
@@ -212,12 +212,12 @@ expect(allowCard.attributes('aria-checked')).toBe('false');
 ```
 （payload 断言 `allowDiscardWin: false` 保持不变。）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/friend-room-rules.test.ts test/mahjong-sx-client.test.ts`
 预期：断言 `role="checkbox"`/`aria-checked`/`aria-disabled`/`tabindex="-1"` 的站点失败（原生 input 上不存在）；仅把 `.setValue(bool)` 换成 `trigger('click')` 且未读 role/aria 的站点在原生 checkbox 上可能先通过（因此 helper 必须带 role 断言，`mahjong-sx-client` 必须带 role/aria 前后断言）。
 
-- [ ] **Step 3: 实现 `game.vue` 替换**
+- [x] **Step 3: 实现 `game.vue` 替换**
 
 1) import 区（`SettingsDialog` 等组件 import 附近）加：
 ```ts
@@ -241,11 +241,11 @@ import RuleCheckbox from "../../components/RuleCheckbox.vue";
 - **成都（3）**：`chengduForm.exchangeThreeEnabled`(换三张)、`chengduForm.lastFourForcedHu`(最后四张必胡)、`chengduForm.chajiaoEnabled`(查叫)。
 - **红中（10）**：`hzForm.hongzhong.discardable`(红中可打出)、`hzForm.hongzhong.meldable`(红中可碰/杠)、`hzForm.hongzhong.exchangeable`(红中可参与换三张)、`hzForm.hongzhong.discardMeldable`(弃牌可被碰杠，`:disabled="!hzForm.hongzhong.meldable || !hzForm.hongzhong.discardable"`)、`hzForm.hongzhong.discardHuable`(红中可被点炮胡，`:disabled="!hzForm.hongzhong.discardable || !hzForm.wildcard.asWinningTile"`)、`hzForm.wildcard.substituteLackSuit`(癞子可代缺门)、`hzForm.wildcard.asWinningTile`(红中可作胡牌张)、`hzForm.wildcard.useInClaims`(癞子可替牌碰杠)、`hzForm.fan.sevenPairsWithWildcard`(七对可红中补对)、`hzForm.other.tingIncludesRedDragon`(听牌包含红中)。
 
-- [ ] **Step 4: 跑绿（定向）**
+- [x] **Step 4: 跑绿（定向）**
 
 `corepack pnpm -C apps/client test -- --run test/rule-checkbox.test.ts test/friend-room-rules.test.ts test/mahjong-sx-client.test.ts test/game-friends-layout.test.ts` → 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/pages/game/game.vue apps/client/test/friend-room-rules.test.ts apps/client/test/mahjong-sx-client.test.ts
@@ -262,7 +262,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Modify: `apps/client/src/pages/game/game.vue`
 - Modify: `apps/client/test/game-friends-layout.test.ts`
 
-- [ ] **Step 1: 改写/新增测试（红）**
+- [x] **Step 1: 改写/新增测试（红）**
 
 `game-friends-layout.test.ts`：
 
@@ -434,12 +434,12 @@ function ddzConfig(): ClientConfigState {
 ```
 （字段以 `ClientConfigState` 类型为准；如需 `setActiveMode('doudizhu')` 签名不同，参考 `friend-room-rules.test.ts:194-202`。）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/game-friends-layout.test.ts`
 预期：layoutProblems 列比/宽失败；readabilityProblems 多项失败；分组用例找不到 `.game__rule-group-title`。
 
-- [ ] **Step 3: 实现 `game.vue` 样式与模板**
+- [x] **Step 3: 实现 `game.vue` 样式与模板**
 
 按 spec §5.2 / §5.3：
 1) 样式：
@@ -455,11 +455,11 @@ function ddzConfig(): ClientConfigState {
 - 给以下 field label **在保留 `game__sx-field` 的基础上追加** `game__sx-field--full`（写作 `class="game__sx-field game__sx-field--full"`；只写 `--full` 会让 `.game__sx-field input/select` 与 `> text` 规则失配）：sx `baopaiMode`、chengdu `passHuMode`、hz `fan.goldenWaitMode`（ddz `multiplierCap` 同上，源码闸按 `class="game__sx-field game__sx-field--full"` 精确匹配这 4 处）。
 3) 不改右栏任何规则/模板。
 
-- [ ] **Step 4: 跑绿（定向）**
+- [x] **Step 4: 跑绿（定向）**
 
 `corepack pnpm -C apps/client test -- --run test/rule-checkbox.test.ts test/game-friends-layout.test.ts test/friend-room-rules.test.ts test/mahjong-sx-client.test.ts test/ui-tokens.test.ts` → 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/pages/game/game.vue apps/client/test/game-friends-layout.test.ts
@@ -472,13 +472,13 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ### Task 4: 全量验证、构建产物核对、代码审查与收尾
 
-- [ ] **Step 1: 定向回归**
+- [x] **Step 1: 定向回归**
 
 ```bash
 corepack pnpm -C apps/client test -- --run test/rule-checkbox.test.ts test/game-friends-layout.test.ts test/friend-room-rules.test.ts test/mahjong-sx-client.test.ts test/ui-tokens.test.ts test/animations.test.ts
 ```
 
-- [ ] **Step 2: 客户端全量 + lint + build:h5**
+- [x] **Step 2: 客户端全量 + lint + build:h5**
 
 ```bash
 corepack pnpm -C apps/client test       # 如实记录既有无关 app-endpoint.test.ts
@@ -490,11 +490,11 @@ corepack pnpm -C apps/client run build:h5
 - `grep -R "type:\"checkbox\"\|type: \"checkbox\"" apps/client/dist/build/h5/assets/pages-game-game*.js` 不应命中规则表单（既有其它页面不受影响）；
 - 若环境具备可起本地 H5 打开好友房 844×390 截图核对；否则如实记录未执行。
 
-- [ ] **Step 3: 代码审查（独立子代理，BASE..HEAD）**
+- [x] **Step 3: 代码审查（独立子代理，BASE..HEAD）**
 
 派发独立 reviewer 审 diff 对照 spec/plan；Critical/Important 必须修并补测试；结论写进本计划与 spec 审查记录。
 
-- [ ] **Step 4: 计划勾选 + 工作区干净**
+- [x] **Step 4: 计划勾选 + 工作区干净**
 
 更新本计划全部 `- [x]`、追加代码审查记录与验证结果，提交；`git status --short` 为空。
 
@@ -514,3 +514,27 @@ corepack pnpm -C apps/client run build:h5
 | 低 L2 | 模板闸只数数量，未钉字段映射；红中 field 点前缀未列全 | 模板闸校验 26 个唯一 `field` 值 + `:field="f.key"`；计划列全红中 field 字面量 |
 | 低 L3 | 分组 DOM 未校验 3 个 `.game__rule-group` 包裹与标题文案源闸 | DOM 用例加 `.game__rule-group` 长度 3；模板闸加 3 个标题文案检查 |
 | 低 L4/L5 | `ruleBlock` 对嵌套 SCSS 产生垃圾匹配；`templateCode` 语义说明；负对照用 `lastIndexOf('</template>')` | 计划注明被检查选择器保持顶层平铺；参数命名 `templateCode`；负对照改 `lastIndexOf` |
+
+
+## 代码审查记录
+
+**独立代码审查（2026-12-27，子代理，范围 `9d49664..HEAD` 的 3 个代码 commit `db728cb`/`2bc6470`/`d0a1cfa`）**：结论「需修改」，无 Critical；1 Important、2 Minor 已全部修复（提交 `bad7d52`）：
+
+| 级别 | 问题 | 处置 |
+|---|---|---|
+| Important I1 | `readabilityProblems` 的 4 处 `--full` 模板闸用 `[\s\S]*?` 可跨 `<label>` 桥接，删掉 `passHuMode`/`fan.goldenWaitMode` 的 `--full` 仍绿 | 正则改为同 label 内匹配 `(?:(?!</label>)[\s\S])*?`；新增 `noPassFull` 与 `onlyFull`（只留 `--full` 丢 `game__sx-field`）两条负对照 |
+| Minor M1 | `toContain('$ftl-color-gold')` 会被 `$ftl-color-gold-light` 满足 | 改 `/\$ftl-color-gold(?![-\w])/` + 精确断言 `border: $ftl-hairline solid $ftl-color-gold;`；所有 `line-height` 声明循环校验无单位 |
+| Minor M2 | 斗地主分组 DOM 未钉字段归属；点击断言 `not.toBe(before)` 遇 undefined 也过 | 按 3 个 `.game__rule-group` 断言各自 `[data-field]` 列表与 `--three` 归属；点击断言变为确定的 `'true'`/`'false'` 翻转 |
+
+**审查备注**：审查期间仓库出现其它会话的无关 docs 提交（`508e426`/`36f6595`），不在本次范围内，未改动。
+
+## 验证结果（2026-12-27）
+
+- 定向 5 文件（`rule-checkbox` / `game-friends-layout` / `friend-room-rules` / `mahjong-sx-client` / `ui-tokens`）：修复后重跑 **57 passed**；另 `animations.test.ts` 37 passed。
+- 客户端全量：**2509 passed | 2 skipped**；唯一失败 `test/app-endpoint.test.ts`（既有无关 SyntaxError，0 test，与改动前一致）。
+- `corepack pnpm -C apps/client run lint`（vue-tsc）：通过（修复后重跑）。
+- `corepack pnpm -C apps/client run build:h5`：`DONE Build complete.`；产物核对：
+  - `apps/client/dist/build/h5/assets/game-*.css` 含 `.rule-check` / `.rule-check__box` 等规则；
+  - `apps/client/dist/build/h5/assets/pages-game-game*.js`：`type:"checkbox"` 0 处、`role:"checkbox"` 1 处（RuleCheckbox 组件定义），含 4 处 `game__sx-field--full`、3 处 `game__rule-group-title`、`game__sx-checks--three`、30 个静态 `field` 字面量 + pdk 动态；
+  - `dist/` 为 gitignored，构建产物未入库。
+- 真浏览器：未执行（需起真栈/截图；本轮无 e2e 选择器变更，以 jsdom + 构建产物核对补足），如实记录。
