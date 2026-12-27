@@ -2541,7 +2541,8 @@ onUnmounted(() => stopBgm());
   overflow-y: auto;
 }
 .lobby__level { min-width: 0; min-height: 152px; padding: 14px 16px; gap: 6px; flex: initial; }
-.lobby__level-emblem { width: 96px; height: 96px; opacity: 0.22; }
+/* 水印尺寸沿用基础规则 40px（与主页一致）；此处只保持弱化透明度，不再放大到 96px。 */
+.lobby__level-emblem { opacity: 0.22; }
 .lobby__level-name { margin: 0; }
 /* 选中玩法：金框 + 金晕 + 抬升 + 已选徽标（与未选卡明显区分） */
 .lobby__mode { position: relative; }

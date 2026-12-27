@@ -251,6 +251,21 @@ describe('Task 7：大厅档位卡色调与层级', () => {
     expect(emblem).toContain('z-index: -1');
   });
 
+  it('档位徽标水印尺寸保持 40px（与主页一致），无 96px 覆盖', () => {
+    const { style } = styleOfGame();
+    const rules = topRules(style).filter((r) => r.selector === '.lobby__level-emblem');
+    expect(rules.length).toBeGreaterThan(0);
+    for (const r of rules) {
+      if (/width:|height:/.test(r.body)) {
+        expect(r.body, r.body).toContain('width: 40px');
+        expect(r.body, r.body).toContain('height: 40px');
+      }
+    }
+    expect(style).not.toMatch(/\.lobby__level-emblem\s*\{[^}]*width:\s*96px/);
+    const last = rules[rules.length - 1]!;
+    expect(last.body).toContain('opacity: 0.22');
+  });
+
   it('正/负对照：把 min-height 改回旧字号、删掉 tone 规则必须被检查器报出', () => {
     const { scss, style } = styleOfGame();
     const oldMin = style.replace(/\$ftl-font-xl\s*\*\s*1\.2/, '$ftl-font-lg * 1.2');
