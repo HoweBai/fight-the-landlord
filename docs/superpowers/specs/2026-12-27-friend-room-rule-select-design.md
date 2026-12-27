@@ -1,6 +1,6 @@
 # 好友房规则表单自定义下拉（RuleSelect）设计 spec
 
-> 日期：2026-12-27。分支：`dev`。状态：设计定稿（已过独立设计对抗审查并修订，见 §8）。
+> 日期：2026-12-27。分支：`dev`。状态：已实现并通过独立代码审查（设计/计划审查见 §8/§9，代码审查见 §10）。
 > 依据：用户 2026-12-27 截图（图3）：好友房「麻将规则（仅本房生效）」表单中，原生 `<select>` 展开后为
 > 系统白底大字列表、溢出面板盖住「创建房间」，且多个下拉选项/标签互相压叠。用户确认按推荐方案做：
 > 自定义 `RuleSelect` 组件 + 配套排版修复（方案 A）。
@@ -103,3 +103,18 @@
 | 高 6 | VTU detached DOM 外部点击/Escape/disabled 异步/监听成对测试假设 | 计划 Task1 测试用 document.dispatchEvent/attachTo、open 后 unmount、`await nextTick` |
 | 低 7 | 源码闸负对照需可注入、option 也要 `::after` 去边、aria-selected 字符串 | 已纳入 D11/D12 与计划 |
 | 低 8/9 | 精确测试行号清单；mp scoping 结论 | 已列计划 Task2；wrapper 方案保持 |
+
+
+## 10. 代码审查记录（独立代码审查 · 2026-12-27）
+
+审查范围：`087d5b4..HEAD`（`67163e3` 确认弹层按钮、`8f5b4f8` RuleSelect、`7444c16` game.vue 接入；另含文档提交）。
+结论：**无 Critical / 无 Important**。Minor 处置：
+- `rule-select.test.ts` 的 `style.replace('position: relative;'...)` 无操作假断言 → 已改为真实正对照（`position: relative` 放行）+ 负对照。
+- game.vue 成都/红中 8 处缩进不一致（标签平衡、编译通过）→ 记为样式 Minor 不阻塞（不影响行为；后续格式化可顺手处理）。
+- 成都/红中 DOM 级选项选择未单独覆盖（共享 `setRuleField` 与 SX/PDK 路径已测，选项数组与更换前逐字一致、14 字段 gate 已测）→ 接受为低风险。
+- a11y（aria-controls/方向键）与鼠标打开多下拉/ keydown 监听移除断言 → 记为可选增强；现有单开、capture 外部点击、Escape、click 监听成对已测。
+
+验证记录：
+- 定向：`rule-select` 7 + `game-friends-layout` + `mahjong-sx-client` + `friend-room-rules` + `ui-tokens` 共 59 例通过；`dialog-components`/`ui-tokens` 18 例通过。
+- `vue-tsc --noEmit` 通过；源码闸（ui-tokens/skin/animations/source-boundary）通过。
+- 全量 client：`vitest run` 182 files passed / 2 skipped，2534 tests passed / 2 skipped；另 1 例 `mahjong-board.test.ts` 在并行负载下 5s 超时（单跑 99/99 通过，属既有超时抖动）。

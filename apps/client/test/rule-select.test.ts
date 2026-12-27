@@ -165,7 +165,7 @@ describe('RuleSelect（好友房规则下拉）', () => {
     expect(ruleSelectProblems(style.replace('height: 44px;', 'height: 30px;'), code)).toContain(
       'trigger height',
     );
-    expect(ruleSelectProblems(style.replace('position: relative;', ''), code + '')).toEqual([]);
+    expect(ruleSelectProblems(style + '\n.x { position: relative; }', code)).toEqual([]);
     expect(
       ruleSelectProblems(style + '\n.rule-select__menu { position: absolute; }', code),
     ).toContain('absolute/fixed positioning');

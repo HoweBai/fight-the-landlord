@@ -94,5 +94,5 @@
 - 高 3-6：spec 旧口径残留、`setRuleField` 签名、RuleSelect 实现纲要（imports/close 早退/监听 capture 参数/enter handler/document 守卫）、VTU attached DOM 测试假设 → 已写入 spec §9 与 Task1/Task2。
 - 低 7-9：源码闸纯函数负对照、option `::after`、精确测试行号、mp wrapper 结论 → 已纳入。
 
-**状态**：Task 1/2/3 待实现。
+**状态**：Task 1（`8f5b4f8`）、Task 2（`7444c16`）完成；Task 3 全量验证与代码审查完成（见 spec §10 与 §10 验证记录）；代码审查 Minor 修复另提交。
 
