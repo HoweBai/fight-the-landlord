@@ -1,12 +1,13 @@
 /**
  * 方案 A「墨玉鎏金」既有素材重绘（2026-12-26）：
- * 仅保留经审查判定为"合理"的 7 张主题化素材：
- * session-free、close_btn、btn1/btn2、panel-blue/panel-orange、avatar-ring。
+ * 仅保留经审查判定为"合理"的 6 张主题化素材：
+ * close_btn、btn1/btn2、panel-blue/panel-orange、avatar-ring。
  *
  * 2026-12-26 复核：其余 b3335eb 批量重绘的 51 张素材（coin / countdown / jujsidai /
  * mode×8 / family×2 / wallet×2 / icon-* / more-* / settle×21 / count-tile×2 /
- * bid-badge / landlord-badge / icon-check / icon-warn）已全部回滚为 b3335eb 之前的版本，
- * 本脚本**不再生成**它们，避免重跑时把回滚结果再次覆盖。
+ * bid-badge / landlord-badge / icon-check / icon-warn）已全部回滚为 b3335eb 之前的版本；
+ * 2026-12-27 二次复核又把 session-free 回滚为 `scripts/gen-ui-icons.mjs` 生成的礼券插图。
+ * 本脚本**不再生成**上述 52 张素材，避免重跑时把回滚结果再次覆盖。
  *
  * 原创 SVG → canvas → 通道量化 → 自写 PNG（同 gen-ui-emblem.mjs）。
  */
@@ -79,24 +80,6 @@ async function render(dir, name, svg, rgb = 12, a = 16) {
   writeFileSync(join(dir, name), encodePng(w, h, px));
 }
 
-const COLORS = {
-  jade: ['#2a8a70', '#0f5f49'],
-};
-
-function seal(size, ch, color = 'jade', glyphColor) {
-  const [c1, c2] = COLORS[color];
-  const fg = glyphColor ?? '#f0e6cf';
-  const r = Math.round(size * 0.22);
-  const font = Math.round(size * (ch.length > 1 ? 0.42 : 0.58));
-  const sw = Math.max(2, Math.round(size / 28));
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
-  <rect x="${sw}" y="${sw}" width="${size - sw * 2}" height="${size - sw * 2}" rx="${r}" fill="url(#b)" stroke="#c9a96a" stroke-width="${sw}"/>
-  <rect x="${sw * 2.2}" y="${sw * 2.2}" width="${size - sw * 4.4}" height="${size - sw * 4.4}" rx="${Math.max(2, r - sw * 1.5)}" fill="none" stroke="#e7c98a" stroke-opacity="0.4" stroke-width="${Math.max(1, sw / 2)}"/>
-  <text x="${size / 2}" y="${size * 0.66}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="${font}" fill="${fg}">${ch}</text>
-  </svg>`;
-}
-
 function circleBadge(size, fill1, fill2, stroke, inner) {
   const c = size / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
@@ -106,9 +89,6 @@ function circleBadge(size, fill1, fill2, stroke, inner) {
   ${inner}
   </svg>`;
 }
-
-// 场次入口
-await render(MAIN, 'session-free.png', seal(56, '免', 'jade'));
 
 // 按钮底图（尺寸必须与 uni.scss 注释一致：245×82 / 241×79，不烘焙文字）
 const buttonSvg = (w, h, label) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8a70"/><stop offset="1" stop-color="#0f5f49"/></linearGradient></defs><rect x="3" y="3" width="${w - 6}" height="${h - 6}" rx="${Math.round(h * 0.22)}" fill="url(#b)" stroke="#c9a96a" stroke-width="3"/>${label ? `<text x="${w / 2}" y="${h * 0.65}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="34" fill="#f0e6cf">${label}</text>` : ''}</svg>`;

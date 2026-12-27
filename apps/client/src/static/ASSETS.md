@@ -314,7 +314,7 @@ spec §6.2.4 设的「转 mp3 后 ≤ 800KB」在保留全部 5 条 BGM 时**做
 | 文件 | 规格 | 上限 | 用途 |
 |---|---|---|---|
 | `static/ui/emblem-jade.png` | 360×420 8-bit RGBA，四角透明，`scripts/gen-ui-emblem.mjs` 生成 | 30 KiB（实测 19.2） | 玉牌印徽（登录/大厅/玩法/结算） |
-| `static/ui/emblem-win.png` | 360×420 8-bit RGBA，四角透明，字节互异 | 30 KiB（实测 19.8） | 胜利版印徽（后续结算用） |
+| `static/ui/emblem-win.png` | 360×420 8-bit RGBA，四角透明，字节互异 | 30 KiB（实测 19.8） | 胜利版印徽（2026-12-27 起结算组件引用已撤销，素材暂未接入） |
 | `static/ui/texture-paper.png` | 128×128 8-bit RGBA，整幅不透明（`ALPHA_OVERLAY_EXEMPT`） | 16 KiB（实测 0.8） | 新纸纹 `$ftl-art-paper-texture` |
 | `static/ui/icon-{rules,history,counter,gift,settings}.png` | 56×56 8-bit RGBA，四角透明，字节互异 | 各 4 KiB（实测 1.3–1.6） | 大厅/玩法页顶栏入口图标（进 `ui-icons.json`，`manifest.main` 33 / 总 59） |
 
