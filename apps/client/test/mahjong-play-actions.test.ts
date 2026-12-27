@@ -14,22 +14,18 @@ import { stripComments } from './helpers/source-scan';
 
 const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
 
-const style = {
+const barStyle = {
   position: 'absolute' as const,
-  left: '1226px',
-  top: '658px',
-  width: '96px',
-  height: '64px',
+  left: '387px',
+  top: '454px',
+  width: '560px',
+  height: '122px',
 };
-const slot1 = { ...style, top: '586px' };
-const slot2 = { ...style, top: '514px' };
 
 const base = {
   u: 1,
   hud: 1,
-  discardStyle: style,
-  slot1Style: slot1,
-  slot2Style: slot2,
+  barStyle,
   busy: false,
   selectedCount: 0,
   huOption: null as MahjongClaimOption | null,
@@ -47,14 +43,19 @@ const src = readFileSync('src/components/table/mahjong/MahjongPlayActions.vue', 
 const code = stripComments(src);
 const css = [...code.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!).join('\n');
 
-describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', () => {
+describe('MahjongPlayActions（v21：居中半透明操作条）', () => {
   it('出牌按钮始终渲染（无需胡杠选项）；未选/多选 disabled；选中 1 张可点 emit discard', async () => {
     const w = mountPlay({ selectedCount: 0 });
+    const root = w.find('.mj-play');
+    expect(root.exists()).toBe(true);
+    expect(root.attributes('style')).toContain('left: 387px');
+    expect(root.attributes('style')).toContain('top: 454px');
+    expect(root.attributes('style')).toContain('width: 560px');
+    expect(root.attributes('style')).toContain('height: 122px');
     const discard = w.find('.mj-play__discard');
     expect(discard.exists()).toBe(true);
     expect(discard.text()).toBe('出牌');
-    expect(discard.attributes('style')).toContain('left: 1226px');
-    expect(discard.attributes('style')).toContain('top: 658px');
+    expect(discard.attributes('style')).toBeUndefined();
     expect(discard.attributes('disabled')).toBeDefined();
     await discard.trigger('click');
     expect(w.emitted('discard')).toBeUndefined();
@@ -89,7 +90,7 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     const w = mountPlay({ huOption: hu, selectedCount: 1 });
     const slot = w.find('[data-slot="hu"]');
     expect(slot.exists()).toBe(true);
-    expect(slot.attributes('style')).toContain('top: 586px');
+    expect(slot.attributes('style')).toBeUndefined();
     const btn = slot.find('.mj-play__slot-action--hu');
     expect(btn.text()).toBe('胡');
     expect(btn.classes()).toContain('mj-play__slot-action--primary');
@@ -102,7 +103,7 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     const w = mountPlay({ gangOptions: [gang], selectedCount: 1 });
     const slot = w.find('[data-slot="gang"]');
     expect(slot.exists()).toBe(true);
-    expect(slot.attributes('style')).toContain('top: 514px');
+    expect(slot.attributes('style')).toBeUndefined();
     expect(w.find('.mj-play__gang-picker').exists()).toBe(false);
     const btn = slot.find('.mj-play__slot-action--gang');
     expect(btn.text()).toBe('杠');
@@ -134,6 +135,26 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     expect(w.find('.mj-play__gang-picker').exists()).toBe(true);
     await w.setProps({ gangOptions: [{ claim: 'gang', tile: t(0, 3) }] });
     expect(w.find('.mj-play__gang-picker').exists()).toBe(false);
+  });
+
+  it('DOM 顺序：胡/报听 → 杠 → 出牌（出牌固定最右）', () => {
+    const withHu = mountPlay({
+      huOption: { claim: 'hu', tile: t(0, 5) },
+      gangOptions: [{ claim: 'gang', tile: t(0, 1) }],
+      selectedCount: 1,
+    });
+    expect(withHu.findAll('.mj-play__btn').map((b) => b.text())).toEqual(['胡', '杠', '出牌']);
+
+    const withTing = mountPlay({
+      tingOptions: [t(0, 3)],
+      gangOptions: [{ claim: 'gang', tile: t(0, 1) }],
+      tingTile: t(0, 3),
+      selectedCount: 1,
+    });
+    expect(withTing.findAll('.mj-play__btn').map((b) => b.text())).toEqual(['报听', '杠', '出牌']);
+
+    const plain = mountPlay({ selectedCount: 1 });
+    expect(plain.findAll('.mj-play__btn').map((b) => b.text())).toEqual(['出牌']);
   });
 
   it('无 pass 按钮（拒绝自摸/杠 = 直接出牌）', () => {
@@ -191,7 +212,7 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
     }
   });
 
-  it('picker 几何模型：4 项 2 行高度落在 gang 槽左侧，底部不超过 hand.top - lift；不撞 calloutRight', () => {
+  it('picker 几何模型：向上弹出，顶不越画布、水平不越界；bar 与听牌带/自家浮条留 ≥4', () => {
     const seat = (): SeatLoadV21 => ({
       discards: 0,
       meldSizes: [],
@@ -220,25 +241,40 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
       });
       const h = layout.hud;
       const u = layout.u;
-      // item 2×40 + 行 gap6 + 上下 padding 2×6 + 上下 border $ftl-hairline 2×2（均 ×u×h，border 为 2px 固定）
-      const pickerH = 80 * u * h + 6 * u * h + 12 * u * h + 4;
-      const slot2 = layout.playSlots.second;
+      const bar = layout.playBar;
       const hand = layout.hand.rect;
-      expect(slot2.top + pickerH, `${vw}x${vh} 不压手牌/抬升摸牌`).toBeLessThanOrEqual(
-        hand.top - layout.hand.lift + 0.01,
-      );
+      // item 2×40 + 行 gap6 + 上下 padding 2×6 + 上下 border hairline 2×2（border 为 4px 固定）
+      const pickerH = 80 * u * h + 6 * u * h + 12 * u * h + 4;
       const pickerW = 190 * u * h + 12 * u * h + 4;
-      const pickerRight = slot2.left - 8 * u;
-      expect(pickerRight - pickerW, `${vw}x${vh} 左界`).toBeGreaterThanOrEqual(0);
-      expect(pickerRight, `${vw}x${vh} 右界`).toBeLessThanOrEqual(layout.designW);
-      expect(
-        slot2.top,
-        `${vw}x${vh} 不撞 calloutRight 槽`,
-      ).toBeGreaterThanOrEqual(layout.callouts.right.top + layout.callouts.right.height - 0.01);
+      // 真实按钮槽顶：面板垂直居中，按钮高 56uh
+      const slotTop = bar.top + (bar.height - 56 * u * h) / 2;
+      expect(slotTop - 8 * u - pickerH, `${vw}x${vh} 浮层顶不越画布`).toBeGreaterThanOrEqual(0);
+      // 2 按钮行（杠+出牌）
+      const row2 = 2 * 88 * u * h + 8 * u;
+      const gangCx2 = bar.left + (bar.width - row2) / 2 + 44 * u * h;
+      expect(gangCx2 - pickerW / 2, `${vw}x${vh} 2 键左界`).toBeGreaterThanOrEqual(0);
+      expect(gangCx2 + pickerW / 2, `${vw}x${vh} 2 键右界`).toBeLessThanOrEqual(layout.designW);
+      // 3 按钮行（胡+杠+出牌）
+      const row3 = 3 * 88 * u * h + 16 * u;
+      const gangCx3 = bar.left + (bar.width - row3) / 2 + (88 + 8 + 44) * u * h;
+      expect(gangCx3 - pickerW / 2, `${vw}x${vh} 3 键左界`).toBeGreaterThanOrEqual(0);
+      expect(gangCx3 + pickerW / 2, `${vw}x${vh} 3 键右界`).toBeLessThanOrEqual(layout.designW);
+      // 与自家河/听牌带/自家浮条关系：bar 底距听牌带/浮条 ≥4
+      expect(bar.top + bar.height, `${vw}x${vh} bar 底贴自家河底`).toBeCloseTo(
+        layout.rivers.own.rect.top + layout.rivers.own.rect.height,
+        2,
+      );
+      expect(bar.top + bar.height, `${vw}x${vh} 距听牌带 ≥4`).toBeLessThanOrEqual(
+        layout.ting.bandTop - 4 + 0.01,
+      );
+      expect(bar.top + bar.height, `${vw}x${vh} 距自家浮条 ≥4`).toBeLessThanOrEqual(
+        layout.callouts.self.top - 4 + 0.01,
+      );
+      expect(bar.top, `${vw}x${vh} 面板不压手牌`).toBeLessThan(hand.top);
     }
   });
 
-  it('源码闸：无计时器/裸 hex/裸 1px；z-index 4；尺寸走 --mj-u；无 infinite；HUD/picker CSS 新表达式', () => {
+  it('源码闸：面板 72% hub-core / 金边 .55 / radius 16u；按钮 88×56/21h；浮层向上居中且无 top/right；无裸 hex/1px/计时器', () => {
     expect(code).not.toMatch(/setTimeout|setInterval/);
     expect(code).not.toContain('infinite');
     for (const line of css.split('\n')) {
@@ -246,10 +282,6 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
       expect(/#[0-9a-fA-F]{3,8}\b/.test(line), line).toBe(false);
     }
     expect(css).toContain('var(--mj-u');
-    expect(css).toMatch(/\.mj-play\s*\{[^}]*z-index:\s*4/);
-    expect(css).toMatch(/\.mj-play\s*\{[^}]*pointer-events:\s*none/);
-    expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*pointer-events:\s*auto/);
-    expect(css).toMatch(/\.mj-play__btn\s*\{[^}]*min-height:\s*0/);
     const flat = (selector: string): string => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const m = new RegExp(`(?:^|[\\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css);
@@ -257,14 +289,35 @@ describe('MahjongPlayActions（v21：出牌常驻右下 + 胡/杠侧栏槽）', 
       return m![1]!.replace(/\s+/g, ' ');
     };
     const hs = 'var(--mj-hs, 1)';
+    const root = flat('.mj-play');
+    expect(root).toMatch(/background: rgba\(\$ftl-color-mj-hub-core, \.?0?\.72\)/);
+    expect(root).toMatch(/border: \$ftl-hairline solid rgba\(\$ftl-color-mj-gold, \.?0?\.55\)/);
+    expect(root).toContain('border-radius: calc(16px * var(--mj-u, 1))');
+    expect(root).toContain('pointer-events: none');
+    expect(root).toContain('overflow: visible');
+    expect(root).toMatch(/z-index:\s*4/);
+    const row = flat('.mj-play__row');
+    expect(row).toContain('gap: calc(8px * var(--mj-u, 1))');
+    expect(row).not.toContain('--mj-hs');
     const btn = flat('.mj-play__btn');
-    expect(btn).toContain(`font-size: calc(22px * var(--mj-u, 1) * ${hs})`);
+    expect(btn).toContain(`width: calc(88px * var(--mj-u, 1) * ${hs})`);
+    expect(btn).toContain(`height: calc(56px * var(--mj-u, 1) * ${hs})`);
+    expect(btn).toContain(`font-size: calc(21px * var(--mj-u, 1) * ${hs})`);
+    expect(btn).toContain(`gap: calc(4px * var(--mj-u, 1) * ${hs})`);
+    expect(btn).toContain('pointer-events: auto');
+    expect(btn).toContain('min-height: 0');
+    const slot = flat('.mj-play__slot');
+    expect(slot).toContain(`width: calc(88px * var(--mj-u, 1) * ${hs})`);
+    expect(slot).toContain(`height: calc(56px * var(--mj-u, 1) * ${hs})`);
     const sub = flat('.mj-play__sub');
     expect(sub).toContain(`font-size: calc(12px * var(--mj-u, 1) * ${hs})`);
     const picker = flat('.mj-play__gang-picker');
-    expect(picker).toContain('right: calc(100% + 8px * var(--mj-u, 1))');
-    expect(picker).toContain('top: 0');
-    expect(picker).not.toContain('bottom:');
+    expect(picker).toContain('bottom: calc(100% + 8px * var(--mj-u, 1))');
+    expect(picker).toContain('left: 50%');
+    expect(picker).toContain('transform: translateX(-50%)');
+    expect(picker).toContain('pointer-events: auto');
+    expect(picker).not.toMatch(/(?:^|;)\s*top:/);
+    expect(picker).not.toMatch(/(?:^|;)\s*right:/);
     expect(picker).toContain(`width: calc(190px * var(--mj-u, 1) * ${hs})`);
     expect(picker).toContain(`padding: calc(6px * var(--mj-u, 1) * ${hs})`);
     expect(picker).toContain(`gap: calc(6px * var(--mj-u, 1) * ${hs})`);

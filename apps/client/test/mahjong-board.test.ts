@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { computed, nextTick } from 'vue';
 import {
@@ -1020,19 +1020,24 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
     return w.findAll('.mj-tray__btn').map((b) => b.text());
   }
 
-  it('play 我回合：出牌常驻右下 + 无决策带；选一张后可出牌 emit discard；busy 禁用', async () => {
+  it('play 我回合：未选且无胡/杠/报听不显示操作条；选一张后出现可出牌 emit discard；取消选中隐藏；busy 禁用', async () => {
     const w = mount(MahjongBoard, { props: props() });
     const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
     expect(w.find('.mj-tray').exists()).toBe(false);
-    const discard = w.find('.mj-play__discard');
-    expect(discard.exists()).toBe(true);
-    expect(discard.attributes('style')).toContain(`left: ${layout.discard.left}px`);
-    expect(discard.attributes('style')).toContain(`top: ${layout.discard.top}px`);
-    expect(discard.attributes('disabled')).toBeDefined();
+    expect(w.find('.mj-play').exists()).toBe(false);
 
     const wan1 = handAll(w).find((t) => t.attributes('aria-label') === '万1')!;
     await wan1.trigger('click');
     expect(w.findAll('.mj-tile--selected')).toHaveLength(1);
+    const play = w.find('.mj-play');
+    expect(play.exists()).toBe(true);
+    const playStyle = play.attributes('style') ?? '';
+    expect(playStyle).toContain(`left: ${layout.playBar.left}px`);
+    expect(playStyle).toContain(`top: ${layout.playBar.top}px`);
+    expect(playStyle).toContain(`width: ${layout.playBar.width}px`);
+    expect(playStyle).toContain(`height: ${layout.playBar.height}px`);
+    const discard = w.find('.mj-play__discard');
+    expect(discard.exists()).toBe(true);
     expect(discard.attributes('disabled')).toBeUndefined();
     await discard.trigger('click');
     expect(w.emitted('mahjong')?.[0]).toEqual([
@@ -1040,46 +1045,50 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
       'turn:1',
     ]);
 
+    // 取消选中（>400ms 后再点同牌）→ 操作条隐藏
+    const w2 = mount(MahjongBoard, { props: props() });
+    await handAll(w2).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
+    expect(w2.find('.mj-play').exists()).toBe(true);
+    const nowSpy = vi.spyOn(Date, 'now');
+    try {
+      nowSpy.mockReturnValue(Date.now() + 1000);
+      await handAll(w2).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
+      expect(w2.findAll('.mj-tile--selected')).toHaveLength(0);
+      expect(w2.find('.mj-play').exists()).toBe(false);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
     const busy = mount(MahjongBoard, { props: props({ busy: true }) });
     const busyWan = handAll(busy).find((t) => t.attributes('aria-label') === '万1')!;
     await busyWan.trigger('click');
+    expect(busy.find('.mj-play').exists()).toBe(true);
     expect(busy.find('.mj-play__discard').attributes('disabled')).toBeDefined();
     await busy.find('.mj-play__discard').trigger('click');
     expect(busy.emitted('mahjong')).toBeUndefined();
   });
 
-  it('play 胡/杠侧栏槽：胡 emit selfDrawHu；单杠 emit concealedGang/addedGang；多杠展开牌面列表', async () => {
-    const hu = mount(MahjongBoard, {
-      props: props({
-        view: view({
-          claimsForMe: [
-            { claim: 'hu', tile: tile(0, 5), fan: 2 },
-            { claim: 'gang', tile: tile(0, 1) },
-          ],
-          currentPlayer: 0,
-          activeSeats: [0],
-        }),
-      }),
+  it('play 胡/杠：未选牌即显示操作条（出牌禁用占位，顺序 胡/杠/出牌）；胡 emit selfDrawHu；单杠 emit concealedGang/addedGang；多杠展开牌面列表；选中后出牌启用', async () => {
+    const huView = view({
+      claimsForMe: [
+        { claim: 'hu', tile: tile(0, 5), fan: 2 },
+        { claim: 'gang', tile: tile(0, 1) },
+      ],
+      currentPlayer: 0,
+      activeSeats: [0],
     });
-    const layout = mahjongTableLayoutV21(
-      1334,
-      750,
-      loadsFor(
-        view({
-          claimsForMe: [
-            { claim: 'hu', tile: tile(0, 5), fan: 2 },
-            { claim: 'gang', tile: tile(0, 1) },
-          ],
-        }),
-        0,
-      ),
-    );
-    expect(hu.find('[data-slot="hu"]').attributes('style')).toContain(
-      `top: ${layout.playSlots.first.top}px`,
-    );
-    expect(hu.find('[data-slot="gang"]').attributes('style')).toContain(
-      `top: ${layout.playSlots.second.top}px`,
-    );
+    const hu = mount(MahjongBoard, { props: props({ view: huView }) });
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(huView, 0));
+    const bar = hu.find('.mj-play');
+    expect(bar.exists()).toBe(true);
+    expect(bar.attributes('style')).toContain(`left: ${layout.playBar.left}px`);
+    expect(bar.attributes('style')).toContain(`top: ${layout.playBar.top}px`);
+    expect(hu.find('[data-slot="hu"]').exists()).toBe(true);
+    expect(hu.find('[data-slot="gang"]').exists()).toBe(true);
+    expect(hu.find('[data-slot="hu"]').attributes('style')).toBeUndefined();
+    expect(hu.find('[data-slot="gang"]').attributes('style')).toBeUndefined();
+    expect(hu.findAll('.mj-play__btn').map((b) => b.text())).toEqual(['胡', '杠', '出牌']);
+    expect(hu.find('.mj-play__discard').attributes('disabled')).toBeDefined();
     await hu.find('.mj-play__slot-action--hu').trigger('click');
     expect(hu.emitted('mahjong')?.[0]).toEqual([{ type: 'selfDrawHu' }, 'turn:1']);
     await hu.find('.mj-play__slot-action--gang').trigger('click');
@@ -1087,6 +1096,9 @@ describe('MahjongBoard v21：DecisionTray / PlayActions 操作区（Task 4）', 
       { type: 'concealedGang', tile: tile(0, 1) },
       'turn:1',
     ]);
+    // 选中 1 张后出牌启用
+    await handAll(hu).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
+    expect(hu.find('.mj-play__discard').attributes('disabled')).toBeUndefined();
 
     const multi = mount(MahjongBoard, {
       props: props({
@@ -1779,7 +1791,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     expect(w.find('.mj').attributes('style') ?? '').toMatch(/--mj-u:\s*1(?:;|$)/);
   });
 
-  it('宽设计画布（layoutMetrics(844,390)）：左右贴边独立锚点 + 居中 + 与 layout 一致', () => {
+  it('宽设计画布（layoutMetrics(844,390)）：左右贴边独立锚点 + 居中 + 与 layout 一致', async () => {
     const m = layoutMetrics(844, 390);
     const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
     const v = view();
@@ -1787,12 +1799,13 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
+    await handAll(w).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
     const hud = mahjongHudScale(m.scale);
     expect(hud).toBeCloseTo(1.4, 6);
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.hud).toBeCloseTo(1.4, 6);
-    const seatW = 156 * hud;
+    const seatW = 116 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
@@ -1811,17 +1824,22 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '.mj__hand', 'top'), 630);
     near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
     near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - (36 * hud - 8)));
-    near(styleNum(w, '[data-badge="right-lack"]', 'top'), 254);
-    near(styleNum(w, '.mj-play__discard', 'left'), r2(m.width - 12 - 96 * hud));
+    near(styleNum(w, '[data-badge="right-lack"]', 'top'), r2(290 - 12 * hud));
+    near(styleNum(w, '.mj-play', 'left'), r2(m.width / 2 - 280));
+    near(styleNum(w, '.mj-play', 'top'), 454);
+    near(styleNum(w, '.mj-play', 'width'), 560);
+    near(styleNum(w, '.mj-play', 'height'), 122);
     // 与 layout 返回值一致
     near(styleNum(w, '[data-plate="right"]', 'left'), layout.seatPlates.right.left);
     near(styleNum(w, '.mj__hand', 'left'), layout.hand.rect.left);
     near(styleNum(w, '.mj__hand', 'width'), layout.hand.rect.width);
     near(styleNum(w, '[data-badge="right-lack"]', 'left'), layout.cornerBadges.right.lack.left);
-    near(styleNum(w, '.mj-play__discard', 'left'), layout.discard.left);
+    near(styleNum(w, '[data-badge="right-lack"]', 'top'), layout.cornerBadges.right.lack.top);
+    near(styleNum(w, '.mj-play', 'left'), layout.playBar.left);
+    near(styleNum(w, '.mj-play', 'top'), layout.playBar.top);
   });
 
-  it('高设计画布（layoutMetrics(1024,768)）：顶部/底部独立锚点 + 与 layout 一致', () => {
+  it('高设计画布（layoutMetrics(1024,768)）：顶部/底部独立锚点 + 与 layout 一致', async () => {
     const m = layoutMetrics(1024, 768);
     const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
     const v = view();
@@ -1829,15 +1847,16 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
       props: props({ view: v }),
       global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
     });
+    await handAll(w).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
     const hud = mahjongHudScale(m.scale);
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     const seatH = 48 * hud;
     near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 120));
-    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 134 - seatH));
+    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH));
     near(styleNum(w, '[data-plate="self"]', 'left'), 12);
-    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 134 - seatH - 6));
-    near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 28 - 64 * hud));
+    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH - 12 * hud));
+    near(styleNum(w, '.mj-play', 'top'), r2((m.height - 44) / 2 + 101));
     near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
     near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 170));
     near(styleNum(w, '.mj-callout--self', 'left'), r2(m.width / 2 - 240));
@@ -1848,11 +1867,12 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     // 与 layout 返回值一致
     near(styleNum(w, '.mj__hand', 'top'), layout.hand.rect.top);
     near(styleNum(w, '[data-plate="self"]', 'top'), layout.seatPlates.self.top);
-    near(styleNum(w, '.mj-play__discard', 'top'), layout.discard.top);
+    near(styleNum(w, '.mj-play', 'top'), layout.playBar.top);
+    near(styleNum(w, '.mj-play', 'left'), layout.playBar.left);
     near(styleNum(w, '.mj-callout--self', 'top'), layout.callouts.self.top);
   });
 
-  it('高设计画布 playSlots：胡/杠侧栏槽随 discard 贴底（独立锚点）', () => {
+  it('高设计画布居中操作条：胡/杠可用即显示（行内 DOM 顺序），根 style 匹配 layout.playBar', async () => {
     const m = layoutMetrics(1024, 768);
     const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
     const v = view({
@@ -1867,15 +1887,19 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     });
     const hud = mahjongHudScale(m.scale);
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
+    expect(w.find('.mj-play').exists()).toBe(true);
     const hu = w.find('[data-slot="hu"]');
     const gang = w.find('[data-slot="gang"]');
     expect(hu.exists()).toBe(true);
     expect(gang.exists()).toBe(true);
-    near(styleNum(w, '[data-slot="hu"]', 'top'), r2(m.height - 36 - 128 * hud));
-    near(styleNum(w, '[data-slot="gang"]', 'top'), r2(m.height - 44 - 192 * hud));
-    near(styleNum(w, '[data-slot="hu"]', 'left'), r2(m.width - 12 - 96 * hud));
-    near(styleNum(w, '[data-slot="hu"]', 'top'), layout.playSlots.first.top);
-    near(styleNum(w, '[data-slot="gang"]', 'top'), layout.playSlots.second.top);
+    expect(hu.attributes('style')).toBeUndefined();
+    expect(gang.attributes('style')).toBeUndefined();
+    expect(w.findAll('.mj-play__btn').map((b) => b.text())).toEqual(['胡', '杠', '出牌']);
+    near(styleNum(w, '.mj-play', 'left'), layout.playBar.left);
+    near(styleNum(w, '.mj-play', 'top'), layout.playBar.top);
+    near(styleNum(w, '.mj-play', 'width'), layout.playBar.width);
+    near(styleNum(w, '.mj-play', 'height'), layout.playBar.height);
+    near(styleNum(w, '.mj-play', 'left') + styleNum(w, '.mj-play', 'width') / 2, m.width / 2);
   });
 
   it('宽设计画布决策带（claim）：.mj-tray 居中并匹配 layout.prompt', () => {
@@ -1950,7 +1974,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.designW).toBeCloseTo(m.width, 4);
-    const seatW = 156 * hud;
+    const seatW = 116 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
@@ -2042,7 +2066,7 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     expect(w.find('.mj__rules').exists()).toBe(true);
   });
 
-  it('HUD CSS 变量：844×390 → 1.4/1.15/1.2/1.3；800×450 用 layout.hud≈1.32531；1334×750 全1', () => {
+  it('HUD CSS 变量：844×390/800×450 → 1.4；1334×750 全1（删 widthCap 后窄帧不再钳 1.32531）', () => {
     const styleVar = (style: string, name: string): number => {
       const m = style.match(new RegExp(`${name}\\s*:\\s*([-\\d.]+)`));
       expect(m, `${name} in ${style}`).not.toBeNull();
@@ -2072,9 +2096,8 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
       expect(styleVar(style, '--mj-hs-soft')).toBeCloseTo(Math.min(expected.hud, 1.15), 5);
       expect(styleVar(style, '--mj-hs-bar')).toBeCloseTo(Math.min(expected.hud, 1.3), 5);
       if (vw === 800) {
-        expect(expected.hud).toBeCloseTo(1.32531, 4);
-        // 根变量必须是 layout.hud 的有效值而非 raw 1.4
-        expect(styleVar(style, '--mj-hs')).toBeLessThan(1.33);
+        expect(expected.hud).toBeCloseTo(1.4, 4);
+        expect(styleVar(style, '--mj-hs')).toBeCloseTo(1.4, 4);
       }
       if (vw === 1334) expect(expected.hud).toBe(1);
     }
@@ -2134,7 +2157,7 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     expect(w.find('.mj__bar-rules').exists()).toBe(false);
   });
 
-  it('Board 向 DecisionTray / PlayActions 传 layout.hud（窄帧 1.32531 非 raw 1.4）；Callout 不传 hud', () => {
+  it('Board 向 DecisionTray / PlayActions 传 layout.hud（800×450 现为 1.4）与 barStyle；Callout 不传 hud', () => {
     const claimClaims: MahjongClaimOption[] = [
       { claim: 'hu', tile: tile(0, 5), fan: 1 },
       { claim: 'pass' },
@@ -2147,7 +2170,7 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     ] as Array<[number, number]>) {
       const m = layoutMetrics(vw, vh);
       const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
-      const playView = view();
+      const playView = view({ claimsForMe: [{ claim: 'hu', tile: tile(0, 5), fan: 1 }] });
       const playLayout = mahjongTableLayoutV21(
         m.width,
         m.height,
@@ -2158,10 +2181,15 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
         props: props({ view: playView }),
         global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
       });
-      expect(
-        play.findComponent(MahjongPlayActions).props('hud'),
-        `${vw}x${vh} play hud`,
-      ).toBeCloseTo(playLayout.hud, 6);
+      const playComp = play.findComponent(MahjongPlayActions);
+      expect(playComp.exists(), `${vw}x${vh} play bar exists`).toBe(true);
+      expect(playComp.props('hud'), `${vw}x${vh} play hud`).toBeCloseTo(playLayout.hud, 6);
+      expect(playComp.props('u'), `${vw}x${vh} play u`).toBeCloseTo(playLayout.u, 6);
+      const barStyle = playComp.props('barStyle') as Record<string, string>;
+      expect(barStyle.left, `${vw}x${vh} bar left`).toBe(`${playLayout.playBar.left}px`);
+      expect(barStyle.top, `${vw}x${vh} bar top`).toBe(`${playLayout.playBar.top}px`);
+      expect(barStyle.width, `${vw}x${vh} bar width`).toBe(`${playLayout.playBar.width}px`);
+      expect(barStyle.height, `${vw}x${vh} bar height`).toBe(`${playLayout.playBar.height}px`);
       expect('hud' in play.findComponent(MahjongSeatCallout).vm.$props).toBe(false);
 
       const claimView = view({
@@ -2186,8 +2214,8 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
         `${vw}x${vh} tray hud`,
       ).toBeCloseTo(claimLayout.hud, 6);
       if (vw === 800) {
-        expect(claimLayout.hud).toBeCloseTo(1.32531, 4);
-        expect(claim.findComponent(MahjongDecisionTray).props('hud')).toBeLessThan(1.33);
+        expect(claimLayout.hud).toBeCloseTo(1.4, 4);
+        expect(claim.findComponent(MahjongDecisionTray).props('hud')).toBeCloseTo(1.4, 4);
       }
     }
   });
@@ -2271,7 +2299,34 @@ describe('MahjongBoard：山西麻将报听展示（sx）', () => {
         }),
       }),
     });
+    expect(w2.find('.mj-play').exists()).toBe(true);
     expect(w2.find('[data-slot="ting"]').exists()).toBe(true);
+    expect(w2.find('.mj-play__slot-action--ting').attributes('disabled')).toBeDefined();
+    expect(w2.find('.mj-play__discard').attributes('disabled')).toBeDefined();
+  });
+
+  it('托管时即使有胡/杠选项或已选牌也不渲染操作条（方案 B 防空断言）', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          trustees: [true, false, false, false],
+          claimsForMe: [{ claim: 'hu', tile: tile(0, 5), fan: 1 }],
+        }),
+      }),
+    });
+    expect(w.find('.mj-play').exists()).toBe(false);
+    const w2 = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          state: 'play',
+          currentPlayer: 0,
+          activeSeats: [0],
+          trustees: [true, false, false, false],
+        }),
+      }),
+    });
+    await handAll(w2).find((t) => t.attributes('aria-label') === '万1')!.trigger('click');
+    expect(w2.find('.mj-play').exists()).toBe(false);
   });
 });
 

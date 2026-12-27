@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * 麻将自家出牌回合操作（哑组件，v21）：右下「出牌」常驻 + 侧栏 胡/杠竖排槽。
- * 多杠点开牌面选择列表；拒绝自摸/杠 = 直接出牌（无「过」）。只渲染 props / emit。
+ * 麻将自家出牌回合操作（哑组件，v21 居中操作条）：560×122 半透明面板内单行按钮。
+ * 顺序：胡/报听 → 杠 → 出牌（出牌固定最右，始终渲染；未选 1 张时禁用）。
+ * 多杠点开牌面选择列表（向上弹出）；拒绝自摸/杠 = 直接出牌（无「过」）。只渲染 props / emit。
  */
 import { computed, ref, watch, type CSSProperties } from 'vue';
 import {
@@ -15,9 +16,7 @@ const props = withDefaults(
   defineProps<{
     u?: number;
     hud?: number;
-    discardStyle: CSSProperties;
-    slot1Style: CSSProperties;
-    slot2Style: CSSProperties;
+    barStyle: CSSProperties;
     busy?: boolean;
     selectedCount?: number;
     huOption?: MahjongClaimOption | null;
@@ -90,78 +89,97 @@ function scaled(n: number): number {
 </script>
 
 <template>
-  <view class="mj-play">
-    <button
-      type="button"
-      class="mj-play__btn mj-play__discard"
-      :style="discardStyle"
-      :disabled="busy || selectedCount !== 1"
-      @click="onDiscard"
-    >出牌</button>
-
-    <view v-if="huOption" class="mj-play__slot" data-slot="hu" :style="slot1Style">
-      <button
-        type="button"
-        class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--hu"
-        :disabled="busy"
-        @click="onHu"
-      >胡</button>
-    </view>
-    <view
-      v-else-if="tingOptions.length > 0"
-      class="mj-play__slot"
-      data-slot="ting"
-      :style="slot1Style"
-    >
-      <button
-        type="button"
-        class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--ting"
-        :disabled="busy || !tingTile"
-        @click="onTing"
-      >报听</button>
-    </view>
-
-    <view v-if="gangOptions.length > 0" class="mj-play__slot" data-slot="gang" :style="slot2Style">
-      <button
-        type="button"
-        class="mj-play__btn mj-play__slot-action mj-play__slot-action--gang"
-        :disabled="busy"
-        @click="onGangClick"
-      >
-        <text>杠</text>
-        <text v-if="gangOptions.length > 1" class="mj-play__sub">{{ gangOptions.length }}</text>
-      </button>
-      <view v-if="gangOpen && gangOptions.length > 1" class="mj-play__gang-picker">
+  <view class="mj-play" :style="barStyle">
+    <view class="mj-play__row">
+      <view v-if="huOption" class="mj-play__slot" data-slot="hu">
         <button
-          v-for="(opt, i) in gangOptions"
-          :key="`${opt.claim}-${i}`"
           type="button"
-          class="mj-play__gang-item"
+          class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--hu"
           :disabled="busy"
-          @click="pickGang(opt)"
-        >
-          <MahjongTile
-            v-if="opt.tile"
-            :tile="opt.tile"
-            direction="my"
-            :w="scaled(20)"
-            :h="scaled(30)"
-          />
-          <text>{{ gangLabel(opt) }}</text>
-        </button>
+          @click="onHu"
+        >胡</button>
       </view>
+      <view
+        v-else-if="tingOptions.length > 0"
+        class="mj-play__slot"
+        data-slot="ting"
+      >
+        <button
+          type="button"
+          class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--ting"
+          :disabled="busy || !tingTile"
+          @click="onTing"
+        >报听</button>
+      </view>
+
+      <view v-if="gangOptions.length > 0" class="mj-play__slot" data-slot="gang">
+        <button
+          type="button"
+          class="mj-play__btn mj-play__slot-action mj-play__slot-action--gang"
+          :disabled="busy"
+          @click="onGangClick"
+        >
+          <text>杠</text>
+          <text v-if="gangOptions.length > 1" class="mj-play__sub">{{ gangOptions.length }}</text>
+        </button>
+        <view v-if="gangOpen && gangOptions.length > 1" class="mj-play__gang-picker">
+          <button
+            v-for="(opt, i) in gangOptions"
+            :key="`${opt.claim}-${i}`"
+            type="button"
+            class="mj-play__gang-item"
+            :disabled="busy"
+            @click="pickGang(opt)"
+          >
+            <MahjongTile
+              v-if="opt.tile"
+              :tile="opt.tile"
+              direction="my"
+              :w="scaled(20)"
+              :h="scaled(30)"
+            />
+            <text>{{ gangLabel(opt) }}</text>
+          </button>
+        </view>
+      </view>
+
+      <button
+        type="button"
+        class="mj-play__btn mj-play__discard"
+        :disabled="busy || selectedCount !== 1"
+        @click="onDiscard"
+      >出牌</button>
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
 .mj-play {
-  position: absolute;
-  inset: 0;
+  box-sizing: border-box;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .55);
+  border-radius: calc(16px * var(--mj-u, 1));
+  background: rgba($ftl-color-mj-hub-core, .72);
+  box-shadow: 0 calc(8px * var(--mj-u, 1)) calc(24px * var(--mj-u, 1)) rgba(0, 0, 0, .45);
   pointer-events: none;
 }
+.mj-play__row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--mj-u, 1));
+  width: 100%;
+  height: 100%;
+}
 .mj-play__slot {
+  position: relative;
+  flex: 0 0 auto;
+  width: calc(88px * var(--mj-u, 1) * var(--mj-hs, 1));
+  height: calc(56px * var(--mj-u, 1) * var(--mj-hs, 1));
   pointer-events: none;
 }
 .mj-play__btn {
@@ -172,13 +190,15 @@ function scaled(n: number): number {
   align-items: center;
   justify-content: center;
   gap: calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
+  width: calc(88px * var(--mj-u, 1) * var(--mj-hs, 1));
+  height: calc(56px * var(--mj-u, 1) * var(--mj-hs, 1));
   min-height: 0;
   padding: 0;
   border: $ftl-hairline solid $ftl-color-mj-border;
   border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-lacquer, .92);
   color: $ftl-color-mj-cream;
-  font-size: calc(22px * var(--mj-u, 1) * var(--mj-hs, 1));
+  font-size: calc(21px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 800;
   line-height: 1;
   box-shadow: 0 calc(4px * var(--mj-u, 1) * var(--mj-hs, 1)) 0 $ftl-color-mj-border;
@@ -212,13 +232,14 @@ function scaled(n: number): number {
 }
 .mj-play__gang-picker {
   position: absolute;
-  right: calc(100% + 8px * var(--mj-u, 1));
-  top: 0;
+  bottom: calc(100% + 8px * var(--mj-u, 1));
+  left: 50%;
   display: flex;
   flex-wrap: wrap;
   gap: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1));
   width: calc(190px * var(--mj-u, 1) * var(--mj-hs, 1));
   padding: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1));
+  transform: translateX(-50%);
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, .65);
   border-radius: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: rgba($ftl-color-mj-lacquer, .96);

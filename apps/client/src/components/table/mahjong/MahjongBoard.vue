@@ -7,8 +7,8 @@
  * `tingTiles` 等），客户端只做**展示性**选择与按钮禁用。
  *
  * v21 装配契约：
- *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 156×48 座位牌 + 四槽贴角浮标 / 牌河固定环 19+N /
- *    听牌固定带 / 决策带只盖自家河 / 出牌常驻右下 + 胡杠侧栏槽）；
+ *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 116×48 座位牌 + 四槽骑边角标 / 牌河固定环 19+N /
+ *    听牌固定带 / 决策带只盖自家河 / 居中操作条复用决策带槽位）；
  *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；副露在 Board 兄弟层；
  *  - 手牌张数 = 实际渲染张数（`displayTiles` / `revealedHands`），`drawnSlot` 独立布尔；
  *  - 听牌只在 `play/claim/rob` 相位展示（exchange/lack 门控）；
@@ -1166,6 +1166,15 @@ const playActionsVisible = computed(
     !props.settlementRevealed &&
     !myTrustee.value,
 );
+/** 方案 B：选中 1 张或有胡/杠/报听可选时才显示居中操作条。 */
+const playBarVisible = computed(
+  () =>
+    playActionsVisible.value &&
+    (selected.value.length === 1 ||
+      playHuOption.value !== null ||
+      playGangOptions.value.length > 0 ||
+      playTingTiles.value.length > 0),
+);
 
 const lackRecommendation = computed<MahjongSuit | null>(() => {
   if (phase.value !== 'lack' || !amActive.value) return null;
@@ -1601,14 +1610,12 @@ function onMeldPopDone(key: string) {
         />
       </template>
 
-      <!-- 自家出牌回合：出牌常驻右下 + 胡/杠侧栏槽 -->
+      <!-- 自家出牌回合：居中操作条（方案 B：选中 1 张或有胡/杠/报听可选时显示；与决策带同槽位） -->
       <MahjongPlayActions
-        v-if="playActionsVisible"
+        v-if="playBarVisible"
         :u="layout.u"
         :hud="layout.hud"
-        :discard-style="rectStyle(layout.discard)"
-        :slot1-style="rectStyle(layout.playSlots.first)"
-        :slot2-style="rectStyle(layout.playSlots.second)"
+        :bar-style="rectStyle(layout.playBar)"
         :busy="busy"
         :selected-count="selected.length"
         :hu-option="playHuOption"
@@ -1858,7 +1865,7 @@ function onMeldPopDone(key: string) {
   white-space: nowrap;
 }
 
-/* —— 分层：河/副露 1、座位牌/听牌带 2、角标 3、操作区 4、托管 6、弹层 10 —— */
+/* —— 分层：河/副露 1、座位牌/听牌带 2、角标 3、操作条/决策带 4、托管 6、弹层 10 —— */
 .mj-river-slot {
   z-index: 1;
 }
