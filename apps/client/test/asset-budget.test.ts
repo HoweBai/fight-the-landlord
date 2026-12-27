@@ -35,7 +35,7 @@ const TABLE_STATIC = join(SRC_ROOT, 'pages', 'table', 'static');
  */
 const BUDGET_KIB = {
   // —— 牌桌分包 ——
-  'table/cards': 500, // 实测 437
+  'table/cards': 500, // 实测 410（2026-12-27 升 2x 后，逻辑字节含 manifest）
   'table/av': 160, // 实测 136（2026-10-12 第二批头像素材）
   'table/audio': 2048, // 实测 ~1868（斗地主/跑得快 63 条 + 麻将 11 条；2026-10-28 麻将 T11，48kbps 单声道）
   'table/ui': 400, // 实测 202.3（bg_table.jpg + mahjong-table + icons ×25；2026-12-26 移除 more-bag 后）
@@ -141,6 +141,40 @@ describe('③ 没有孤儿文件', () => {
       (f) => f.endsWith('.png') && !referenced.has(f),
     );
     expect(orphans, `未被引用的牌面文件：${orphans.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('⑤ 2x 牌面素材尺寸与格式', () => {
+  function pngIhdr(path: string): { w: number; h: number; depth: number; colorType: number } {
+    const b = readFileSync(path);
+    expect(b.subarray(0, 8), 'PNG magic').toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+    return {
+      w: b.readUInt32BE(16),
+      h: b.readUInt32BE(20),
+      depth: b[24]!,
+      colorType: b[25]!,
+    };
+  }
+
+  it('manifest 全部 55 项为 ≥2x 同比例 RGBA8，且目录恰 55 张 PNG', () => {
+    const cardsDir = join(TABLE_STATIC, 'cards');
+    const files = Object.values(manifest);
+    expect(files).toHaveLength(55);
+    for (const [key, file] of Object.entries(manifest)) {
+      const ihdr = pngIhdr(join(cardsDir, file));
+      const expected = key === 'back' ? { w: 132, h: 176 } : { w: 160, h: 208 };
+      expect(ihdr.w, `${file} 宽度`).toBeGreaterThanOrEqual(expected.w);
+      expect(ihdr.h, `${file} 高度`).toBeGreaterThanOrEqual(expected.h);
+      const ratioDelta =
+        Math.abs(ihdr.w / ihdr.h - expected.w / expected.h) / (expected.w / expected.h);
+      expect(ratioDelta, `${file} 比例`).toBeLessThanOrEqual(0.01);
+      expect(ihdr, `${file} 格式`).toMatchObject({ depth: 8, colorType: 6 });
+    }
+    expect(readdirSync(cardsDir).filter((f) => f.endsWith('.png')).sort()).toEqual(
+      [...files].sort(),
+    );
   });
 });
 
