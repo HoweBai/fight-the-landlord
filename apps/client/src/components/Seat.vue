@@ -32,8 +32,8 @@
  *  - 「谁是地主」：`PlayerView.landlordSeat`（§6.4 的唯一来源），本组件只做「是/不是」的展示；
  *  - 「轮到谁」：`PlayerView.currentPlayer`（出牌期）或 `bidPhase.currentBidder`（叫抢期）——
  *    由 `table.vue` 归一化后以 `isActive` 传入，本组件**不做任何推断**（§12 哑终端）；
- *  - ② 金币场：余额（`balance`）——**有值 ⇒ 渲染金币位；无值 ⇒ 渲染免费场底分占位或不渲染**
- *    （2026-10 C 方案：免费场不再空着 —— 显示底分占位让用户知道不是 bug）。
+ *  - ② 金币场：余额（`balance`）——**有值 ⇒ 渲染金币位；无值 ⇒ 可选底分占位（通用兜底）**
+ *    （2026-10 C 方案；2026-12-27 起牌桌免费场不再传入 `baseScore`：房间底分只在顶栏/中央显示一次，避免每个座位重复）。
  *  - 挂机治理（C28）：「托管中」徽标（`trustee`）——**唯一来源** `PlayerView.trustees[seat]`
  *    （由页面防御读 `trustees?.[i] ?? false` 后传入；缺字段 ⇒ `false`，探针注入的残缺视图
  *    照常渲染）。文案是常量字面量「托管中」（规格 §0 钉子）。
@@ -65,7 +65,7 @@ const props = withDefaults(
      */
     balance?: number | null;
     /**
-     * 免费场底分（2026-10 C 方案）：当 balance 为 null 时，若 baseScore > 0 则渲染
+     * 免费场底分占位（通用兜底；2026-12-27 起牌桌不再传入，避免与房间级底分重复）：当 balance 为 null 且 baseScore > 0 时渲染
      * 「分 X」占位，让用户知道这是免费场、不是 bug。缺省 0 ⇒ 不渲染。
      */
     baseScore?: number;

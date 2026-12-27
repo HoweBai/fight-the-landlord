@@ -285,7 +285,8 @@ function seatProps(seat: number) {
     isLandlord: landlordSeat.value === seat,
     isActive: actorSeat.value === seat,
     balance: props.balances[seat] ?? null,
-    baseScore: isTwoPlayer.value ? 0 : (props.view?.baseScore ?? 0),
+    // 免费场房间底分只在中央展示，座位不再重复显示（2026-12-27）。
+    baseScore: 0,
     trustee: trustees.value[seat] ?? false,
     showBacks: true,
     size: "opponent" as const,
@@ -1025,7 +1026,6 @@ function onTrustee(on: boolean): void {
               :is-landlord="landlordSeat === mySeat"
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
-              :base-score="isTwoPlayer ? 0 : (sceneBase ?? 0)"
               :trustee="myTrustee"
               :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
               size="me"
@@ -1039,7 +1039,6 @@ function onTrustee(on: boolean): void {
                 :is-landlord="landlordSeat === mySeat"
                 :is-active="actorSeat === mySeat"
                 :balance="seatBalance(mySeat ?? 0)"
-                :base-score="isTwoPlayer ? 0 : (sceneBase ?? 0)"
                 :trustee="myTrustee"
                 :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
                 size="me"
@@ -1922,7 +1921,7 @@ function onTrustee(on: boolean): void {
  *   13 张 = 155 + 12 × 59 = 863；17 张 = 1099
  *   20 张 = 155 + 19 × 59 = **1276** ≤ 1278 ✅ 最密极端也单行，余量 2
  * 牌行短时 `justify-content: center` 居中留白 —— **不拉伸**（牌本身 flex: 0 0 固定宽）。
- * 牌高 `$ftl-card-h`(202)，比例 0.767，贴住源图 80×104 的 0.769（差 0.3%）。
+ * 牌高 `$ftl-card-h`(202)，比例 0.767，贴住源图 160×208（2x，原 80×104）的 0.769（差 0.3%）。
  *
  * ⚠️ **`flex-wrap: nowrap`**：恒单行，张数多少都不换行（换行会让整行高度翻倍）。
  *

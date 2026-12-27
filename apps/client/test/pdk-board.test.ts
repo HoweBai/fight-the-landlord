@@ -85,7 +85,10 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.findAll('.seat__badge'), '跑得快不画地主徽标').toHaveLength(0);
     expect(wrapper.find('.counter').exists(), '跑得快没有记牌器').toBe(false);
     expect(wrapper.text()).toContain('炸弹 0');
-    expect(wrapper.text()).toContain('底分 15');
+    expect(wrapper.find('.pdk__bar-center').text()).toContain('底分 15');
+    expect(wrapper.findAll('.seat__score'), '免费场座位不显示底分占位').toHaveLength(0);
+    expect(wrapper.find('.pdk__scene-base').exists(), '3 人中央不再重复底分').toBe(false);
+    expect(flat(wrapper.text()).match(/底分/g), '全页底分仅顶栏一处').toHaveLength(1);
     expect(wrapper.find('.pdk__level').exists(), '2/3 人顶栏不渲染场次名').toBe(false);
 
     const myPlayed = mount(PdkBoard, {
@@ -153,7 +156,10 @@ describe('S6.1：PdkBoard', () => {
     expect(wrapper.find('.pdk > .pdk__two-center').exists()).toBe(true);
     expect(wrapper.find('.pdk__mid .pdk__two-center').exists()).toBe(false);
     expect(flat(wrapper.find('.pdk__two-center').text())).toContain('休闲场');
-    expect(flat(wrapper.find('.pdk__two-center').text())).toContain('底分 15');
+    expect(flat(wrapper.find('.pdk__two-center').text()), '2 人中央不重复底分').not.toContain('底分');
+    expect(flat(wrapper.find('.pdk__bar-center').text())).toContain('底分 15');
+    expect(wrapper.findAll('.seat__score')).toHaveLength(0);
+    expect(flat(wrapper.text()).match(/底分/g)).toHaveLength(1);
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(1);
     expect(wrapper.find('.pdk__two-opp .seat--horizontal').exists()).toBe(true);
     expect(wrapper.find('.pdk__two-opp .seat--hero').exists()).toBe(true);
@@ -358,6 +364,8 @@ describe('S6.1：PdkBoard', () => {
     expect(barText).toContain('休闲场');
     expect(barText).toContain('底分 15');
     expect(barText).toContain('炸弹 0');
+    expect(wrapper.findAll('.seat__score'), '4 人免费场座位不显示底分占位').toHaveLength(0);
+    expect(flat(wrapper.text()).match(/底分/g), '4 人全页底分仅顶栏一处').toHaveLength(1);
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(3);
     expect(wrapper.findAll('.pdk__four .pdk__four-seat')).toHaveLength(3);
     expect(wrapper.findAll('.pdk__four .seat--compact')).toHaveLength(3);
@@ -952,6 +960,34 @@ describe('S6.1：壳对 2/4/5 人的处置', () => {
     expect(wrapper.findAll('.pdk__seat')).toHaveLength(3);
     expect(wrapper.find('.pdk__seat--top').exists()).toBe(true);
     expect(socket.emittedOf('room.leave')).toHaveLength(0);
+  });
+
+  it('金币场：各座仍显示互异余额，不显示底分占位', () => {
+    const cases = [
+      { playerCount: 2 as const, balances: [1001, 2002], counts: [3, 16], trustees: [false, false], names: { 1: '甲' } },
+      { playerCount: 3 as const, balances: [1001, 2002, 3003], counts: [3, 16, 16], trustees: [false, false, false], names: { 1: '甲', 2: '乙' } },
+      { playerCount: 4 as const, balances: [1001, 2002, 3003, 4004], counts: [3, 12, 12, 12], trustees: [false, false, false, false], names: { 1: '甲', 2: '乙', 3: '丁' } },
+    ];
+    for (const c of cases) {
+      const w = mount(PdkBoard, {
+        props: boardProps({
+          balances: c.balances,
+          seatNames: c.names,
+          view: pdkView({
+            playerCount: c.playerCount,
+            cardCounts: c.counts,
+            trustees: c.trustees,
+          }),
+        }),
+      });
+      const coins = w.findAll('.seat__coin-value').map((x) => flat(x.text()));
+      expect(coins, `${c.playerCount} 人金币余额数量`).toHaveLength(c.playerCount);
+      expect([...coins].sort(), `${c.playerCount} 人金币余额值`).toEqual(
+        c.balances.map(String).sort(),
+      );
+      expect(w.findAll('.seat__score')).toHaveLength(0);
+      expect(flat(w.find('.pdk__bar-center').text())).toContain('底分 15');
+    }
   });
 
   it('4 人视图：seat 3 的余额按人数投影显示（不再写死 3 座）', async () => {

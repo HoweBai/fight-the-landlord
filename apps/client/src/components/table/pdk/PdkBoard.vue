@@ -145,7 +145,8 @@ function seatProps(seat: number) {
     isLandlord: false,
     isActive: actorSeat.value === seat,
     balance: seatBalance(seat),
-    baseScore: props.view?.baseScore ?? 0,
+    // 免费场房间底分只在顶栏展示，座位不再重复显示（2026-12-27）。
+    baseScore: 0,
     trustee: trustees.value[seat] ?? false,
     showBacks: true,
     size: "opponent" as const,
@@ -326,7 +327,6 @@ function onTrustee(on: boolean): void {
       <!-- 2 人局桌面弱提示：.pdk 的直接子节点（top: 44% 以 .pdk 为基准，落在出牌行与动作栏之间） -->
       <view v-if="!settlementRevealed && playerCount === 2" class="pdk__two-center">
         <text v-if="levelName" class="pdk__two-center-name">{{ levelName }}</text>
-        <text v-if="sceneBase !== null" class="pdk__two-center-base">底分 {{ sceneBase }}</text>
       </view>
 
       <!-- 4 人局：顶部一行三座 + 下方三列单行出牌（2026-12-27） -->
@@ -436,7 +436,6 @@ function onTrustee(on: boolean): void {
           </template>
           <view class="pdk__center">
             <text v-if="levelName && !isPlaying" class="pdk__scene-name">{{ levelName }}</text>
-            <text v-if="sceneBase !== null" class="pdk__scene-base">底分 {{ sceneBase }}</text>
           </view>
           <view v-if="seats.length > 1" class="pdk__play-col pdk__play-col--right">
             <TurnTimer v-bind="timerProps(seats[1]!)" />
@@ -578,7 +577,6 @@ function onTrustee(on: boolean): void {
             :is-landlord="false"
             :is-active="actorSeat === mySeat"
             :balance="seatBalance(mySeat ?? 0)"
-            :base-score="view?.baseScore ?? 0"
             :trustee="myTrustee"
             size="me"
             part="avatar"
@@ -591,7 +589,6 @@ function onTrustee(on: boolean): void {
               :is-landlord="false"
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
-              :base-score="view?.baseScore ?? 0"
               :trustee="myTrustee"
               size="me"
               part="meta"
@@ -918,11 +915,6 @@ function onTrustee(on: boolean): void {
   line-height: 1.2;
   text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
 }
-.pdk__two-center-base {
-  color: rgba($ftl-color-on-primary, 0.4);
-  font-size: $ftl-font-xs;
-  line-height: 1.2;
-}
 /** 对手座位：无白底板浮动组，沉到中段带底。 */
 .pdk__seat {
   flex: 0 1 auto;
@@ -1009,11 +1001,6 @@ function onTrustee(on: boolean): void {
     2px 0 0 $ftl-color-night-deep,
     -2px 0 0 $ftl-color-night-deep,
     0 -2px 0 $ftl-color-night-deep;
-}
-.pdk__scene-base {
-  color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-md;
-  line-height: 1.2;
 }
 
 /* —— 我的出牌（在动作行里）—— */
