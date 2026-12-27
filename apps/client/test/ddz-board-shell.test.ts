@@ -141,7 +141,15 @@ describe('底分去重：斗地主 3 人', () => {
     });
     const coins = wrapper.findAll('.seat__coin-value').map((x) => x.text().trim());
     expect(coins).toHaveLength(3);
-    expect([...coins].sort()).toEqual(['1001', '2002', '3003']);
+    expect(wrapper.find('.table__me-info .seat__coin-value').text().trim(), '我 seat0').toBe('1001');
+    expect(
+      wrapper.find('.table__seat:not(.table__seat--right) .seat__coin-value').text().trim(),
+      '左座 seat2',
+    ).toBe('3003');
+    expect(
+      wrapper.find('.table__seat--right .seat__coin-value').text().trim(),
+      '右座 seat1',
+    ).toBe('2002');
     expect(wrapper.findAll('.seat__score')).toHaveLength(0);
     expect(wrapper.find('.table__scene-base').text()).toBe('底分 15');
   });

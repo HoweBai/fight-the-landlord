@@ -982,9 +982,31 @@ describe('S6.1：壳对 2/4/5 人的处置', () => {
       });
       const coins = w.findAll('.seat__coin-value').map((x) => flat(x.text()));
       expect(coins, `${c.playerCount} 人金币余额数量`).toHaveLength(c.playerCount);
-      expect([...coins].sort(), `${c.playerCount} 人金币余额值`).toEqual(
-        c.balances.map(String).sort(),
-      );
+      expect(flat(w.find('.pdk__me-info .seat__coin-value').text()), '我（seat0）').toBe('1001');
+      if (c.playerCount === 2) {
+        expect(flat(w.find('.pdk__two-opp .seat__coin-value').text()), '2 人对手 seat1').toBe('2002');
+      } else if (c.playerCount === 3) {
+        expect(
+          flat(w.find('.pdk__seat:not(.pdk__seat--right) .seat__coin-value').text()),
+          '3 人左座 seat2',
+        ).toBe('3003');
+        expect(flat(w.find('.pdk__seat--right .seat__coin-value').text()), '3 人右座 seat1').toBe(
+          '2002',
+        );
+      } else {
+        expect(
+          flat(w.find('.pdk__four-side--left .seat__coin-value').text()),
+          '4 人左座 seat3',
+        ).toBe('4004');
+        expect(
+          flat(w.find('.pdk__seat--top .seat__coin-value').text()),
+          '4 人对家 seat2',
+        ).toBe('3003');
+        expect(
+          flat(w.find('.pdk__four-side--right .seat__coin-value').text()),
+          '4 人右座 seat1',
+        ).toBe('2002');
+      }
       expect(w.findAll('.seat__score')).toHaveLength(0);
       expect(flat(w.find('.pdk__bar-center').text())).toContain('底分 15');
     }
