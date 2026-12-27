@@ -45,7 +45,7 @@
 - Consumes: `manifest.json`（55 个值）、现有 80×104/66×88 PNG。
 - Produces: 54 张 160×208 + `CardBack.png` 132×176 RGBA PNG，文件名不变。
 
-- [ ] **Step 1: 写失败测试（asset-budget）**
+- [x] **Step 1: 写失败测试（asset-budget）**
 
 在 `asset-budget.test.ts` 增加：
 
@@ -76,12 +76,12 @@ it('2x 牌面：manifest 全部 55 项尺寸/格式正确且目录恰 55 张 PNG
 
 （需确认 `readdirSync` 已导入；没有则补 `import { readdirSync } from 'node:fs'`。）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 Run: `corepack pnpm -C apps/client test -- --run test/asset-budget.test.ts`
 Expected: FAIL（当前尺寸 80×104/66×88）。
 
-- [ ] **Step 3: 实现脚本并生成**
+- [x] **Step 3: 实现脚本并生成**
 
 新建 `scripts/gen-card-assets-2x.mjs`：
 - 头部注释：用法 `node scripts/gen-card-assets-2x.mjs`；来源 80×104/66×88；2x 目标；算法；幂等 skip 规则；逻辑字节预算口径；非真重绘、≥160×208 同比例高清原图可同名替换。
@@ -99,18 +99,18 @@ Expected: FAIL（当前尺寸 80×104/66×88）。
 - **不使用 `du`** 作为验收口径（NTFS 块占用 ≠ 逻辑字节）。
 - 支持 `--check` 模式：不写文件，只校验 55 项是否全部满足 skip 条件（≥目标尺寸同比例 RGBA）+ 逻辑字节在预算内，不满足非 0 退出。运行 `node scripts/gen-card-assets-2x.mjs`：确认 written=55、totalKiB ≈ 410.97（逻辑字节）；**再次运行**：skipped=55、`sha256sum` 两次一致。若失败需恢复 1x：`git restore -- apps/client/src/pages/table/static/cards`（1x 已在 git 历史；不在工作区留副本），重跑脚本即可（已满足 ≥2x 同比例时跳过，天然幂等）。
 
-- [ ] **Step 4: 更新文档/注释**
+- [x] **Step 4: 更新文档/注释**
 
 - `apps/client/src/static/ASSETS.md`：牌面尺寸段改 54 面 160×208、CardBack 132×176，注明基于原 80×104/66×88 的 2x 重采样。
 - `apps/client/src/uni.scss` 牌面出血注释：源图 2x 下 1px 灰线→2px，3% 出血 ≈2.4 源像素仍覆盖。
 - `asset-budget.test.ts` 的预算表注释实测值（table/cards ~411）。
 
-- [ ] **Step 5: 跑绿**
+- [x] **Step 5: 跑绿**
 
 Run: `corepack pnpm -C apps/client test -- --run test/asset-budget.test.ts test/card-hand-interaction.test.ts test/ui-tokens.test.ts`
 Expected: PASS；脚本打印逻辑总字节满足 `400*1024 < total <= 500*1024`；`git diff --stat` 仅 55 张 PNG 变化。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add scripts/gen-card-assets-2x.mjs apps/client/src/pages/table/static/cards apps/client/src/static/ASSETS.md apps/client/src/uni.scss apps/client/test/asset-budget.test.ts
@@ -136,7 +136,7 @@ git commit -m "feat(assets): 牌面素材升级到 2x（160×208）" -m "Co-Auth
 - Consumes: `mid` 档（90×117）、`$ftl-card-mid-*`、`$ftl-card-overlap-mid`。
 - Produces: 4 人三槽默认 mid、`$ftl-card-overlap-four`；无 play4 档。
 
-- [ ] **Step 1: 写失败测试（pdk-board + 回退测试）**
+- [x] **Step 1: 写失败测试（pdk-board + 回退测试）**
 
 - `play-area-size.test.ts`：删除 play4 用例（`size="play4"：card--play4…`）与 `mountArea` 类型里的 `'play4'`；恢复 header 注释（不再写 play4）。
 - `card-hand-interaction.test.ts`：删除 play4 tier（恢复三档标题）、删除 Card play4 源码用例；注释源图改 160×208（比例不变）。
@@ -159,12 +159,12 @@ git commit -m "feat(assets): 牌面素材升级到 2x（160×208）" -m "Co-Auth
     - `boardCode` 不含 `.pdk--four .pdk__action-bar` 与 `.pdk--four .pdk__my-play` 覆盖（`.pdk--four` 保留为测试钩子注释）。
   - 移除过时的 `.pdk__four-center` 恒真断言/旧 grid 断言。
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 Run: `corepack pnpm -C apps/client test -- --run test/pdk-board.test.ts test/play-area-size.test.ts test/card-hand-interaction.test.ts`
 Expected: FAIL（仍是 play4/两排布局/112/缺新令牌）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 - `uni.scss`：删除 4 个 play4/action-four 令牌；新增 `$ftl-card-overlap-four: 60px`（注释 426 列宽、420≤426、净露 33.3%）；牌面尺寸注释恢复三档。
 - `Card.vue` / `Hand.vue` / `PlayArea.vue`：删除 `play4` 联合/`.card--play4`/`.card__center` play4 选择器/相关注释；PlayArea 注释写 4 人槽使用默认 mid。
@@ -174,12 +174,12 @@ Expected: FAIL（仍是 play4/两排布局/112/缺新令牌）。
   - 更新 4 人预算注释（426/420/254/213/余41）。
 - `browser-e2e.mjs`：整块替换 4 人 geometry eval 与断言（见 spec §4.5）：等三槽（`.pdk__four-slot` 3）、查询 leftSlot/rightSlot、删除两条旧断言、新增三座同行/横向序/stage 在座位下方/三槽有序/stage 宽度≥90% 画布/任一时钟不压 stage/保留 centerTol、stage.bottom≤bar.top+1、铺满断言。
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 Run: `corepack pnpm -C apps/client test -- --run test/pdk-board.test.ts test/play-area-size.test.ts test/card-hand-interaction.test.ts test/board-full-bleed.test.ts test/ui-tokens.test.ts test/table-center.test.ts`
 Expected: PASS；`node --check scripts/browser-e2e.mjs` 通过；`corepack pnpm -C apps/client run lint` 通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/table/pdk/PdkBoard.vue apps/client/src/uni.scss apps/client/src/components/Card.vue apps/client/src/components/Hand.vue apps/client/src/components/PlayArea.vue apps/client/test/pdk-board.test.ts apps/client/test/play-area-size.test.ts apps/client/test/card-hand-interaction.test.ts scripts/browser-e2e.mjs
@@ -201,7 +201,7 @@ git commit -m "feat(client): 跑得快 4 人改三列单行出牌并统一 mid" 
 - Consumes: `Seat` 的 `baseScore` 缺省 0；`balance` 透传。
 - Produces: 牌桌免费场不传 baseScore；PDK 2/3 人删除中央底分节点。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `pdk-board.test.ts`：
 - 3 人免费场：`.seat__score` 数量 0；`.pdk__bar-center` 含 `底分 15`；全页 `flat(wrapper.text()).match(/底分/g)` 恰 1 次；`.pdk__scene-base` 不存在。
@@ -212,14 +212,14 @@ git commit -m "feat(client): 跑得快 4 人改三列单行出牌并统一 mid" 
 
 `ddz-board-shell.test.ts`（直挂 DdzBoard，用 `boardProps({ balances: [...] })`，不依赖 store）：
 - 3 人免费场（balances 全 null）：`.seat__score` 数量 0；`.table__scene-base` 文本 `底分 15`；全页「底分」恰 1 次。
-- 3 人金币场（balances `[1001, 2002, 3003]`）：3 个 `.seat__coin-value`（+ 自己 meta 件共 4 处，按实际 Seat 分件断言精确选择器，不用排序数组模糊比较）分别显示对应余额；`.seat__score` 为 0。
+- 3 人金币场（balances `[1001, 2002, 3003]`）：共 3 处 `.seat__coin-value`（2 对手 + 自己 meta），按 `.table__seat:not(.table__seat--right)` / `.table__seat--right` / `.table__me-info` 精确断言各自余额；`.seat__score` 为 0。
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 Run: `corepack pnpm -C apps/client test -- --run test/pdk-board.test.ts test/ddz-board-shell.test.ts`
 Expected: FAIL（座位有 `.seat__score`；PDK 2/3 人「底分」出现 2 次）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 - `PdkBoard.vue`：
   - `seatProps` `baseScore: 0`；自己 `part="avatar"/"meta"` 两处删除 `:base-score`。
@@ -228,12 +228,12 @@ Expected: FAIL（座位有 `.seat__score`；PDK 2/3 人「底分」出现 2 次�
 - `Seat.vue` 注释：说明 baseScore 占位仅通用兜底，牌桌免费场自 2026-12-27 起不再传入。
 - 同步 2/3 人旧测试断言（2 人 `.pdk__two-center` 只含场次名/顶栏底分；3 人检查 `.pdk__scene-base` 删除）。
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 Run: `corepack pnpm -C apps/client test -- --run test/pdk-board.test.ts test/ddz-board-shell.test.ts test/ddz2-board.test.ts test/seat-layout.test.ts test/table-bid-ui.test.ts test/table-hud.test.ts`
 Expected: PASS；`corepack pnpm -C apps/client run lint` 通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/table/pdk/PdkBoard.vue apps/client/src/components/table/ddz/DdzBoard.vue apps/client/src/components/Seat.vue apps/client/test/pdk-board.test.ts apps/client/test/ddz-board-shell.test.ts
@@ -246,11 +246,11 @@ git commit -m "fix(client): 牌桌免费场去掉重复座位底分与跑得快�
 
 **Files:** 按审查结果修补对应文件。
 
-- [ ] **Step 1: 独立代码审查**
+- [x] **Step 1: 独立代码审查**
 
 派独立 reviewer 审 `BASE..HEAD`（起点为本次 spec 前提交），对照 spec/plan 与 Review Focus；Critical/Important 必须修并补测试。
 
-- [ ] **Step 2: 定向 + 全量验证**
+- [x] **Step 2: 定向 + 全量验证**
 
 ```bash
 corepack pnpm -C apps/client test -- --run test/pdk-board.test.ts test/play-area-size.test.ts test/card-hand-interaction.test.ts test/asset-budget.test.ts test/board-full-bleed.test.ts test/ui-tokens.test.ts test/ddz-board-shell.test.ts test/ddz2-board.test.ts test/seat-layout.test.ts test/table-bid-ui.test.ts test/table-hud.test.ts
@@ -262,12 +262,12 @@ corepack pnpm -C apps/client test
 ```
 Expected: 定向全绿、vue-tsc/build/verify-asset-paths 通过；`gen-card-assets-2x.mjs --check` 输出 skipped=55/逻辑字节合格；全量除既有无关 `test/app-endpoint.test.ts` 外全绿（如实记录）。
 
-- [ ] **Step 3: 真浏览器 pdk4（环境允许时）**
+- [ ] **Step 3: 真浏览器 pdk4（环境允许时）**（未执行：本机无 9 容器真栈）
 
 Run: `node scripts/browser-e2e.mjs --scenario pdk4`
 Expected: 有真栈时通过；否则如实记录未执行（本机无 9 容器真栈）。
 
-- [ ] **Step 4: 更新计划/审查记录并提交文档**
+- [x] **Step 4: 更新计划/审查记录并提交文档**
 
 勾选本计划步骤；把独立代码审查结论与 Minor 登记写入本计划；执行：
 ```bash
@@ -276,7 +276,7 @@ git commit -m "docs: 更新 4 人三列出牌/2x 素材/底分去重计划与审
 ```
 确认 `git status --short` 干净。
 
-- [ ] **Step 5: 交付报告**
+- [x] **Step 5: 交付报告**
 
 报告变更行为、验证证据、提交 SHA、未推送/未部署、已知边界（2x 为重采样非真重绘、e2e 是否执行、座位去底分后的视觉位移）。
 
@@ -294,3 +294,16 @@ git commit -m "docs: 更新 4 人三列出牌/2x 素材/底分去重计划与审
 | 高 | e2e 只查 topTimer，非对家回合恒真 | 查询全部 `.pdk__four-timer .turn-timer`，断言每个存在时钟 bottom ≤ stage.top+1 且存在时钟时数量≥1 |
 | 高 | 结构断言措辞（body 直接子节点/左座 class）与模板不符 | 明确 body 直接子节点仅 `.pdk__four-stage`、stage 下 3 槽；左座用 `.pdk__four-side--left .pdk__seat` |
 | 低 | 备份流程含糊、ROOT/校验细节、幂等自动化、注释清单、夹具、verify-asset-paths、下界余量 | 恢复用 `git restore`；`import.meta.url` 定位 ROOT + `--check` 模式；补齐注释/文档清单、金币场互异余额具体断言、verify-asset-paths 与文档提交命令；逻辑字节口径与禁止降级量化写入约束 |
+
+
+## 代码审查记录（2026-12-27）
+
+- 独立代码审查范围：`ce4f93e..HEAD`（实现提交 `807a487`、`de436f9`、`5c28b34`，修复 `825ac41`）。
+- **Critical / Important**：无 Critical；**1 条 Important 已修复**：金币场余额断言原来用「排序后的集合比较」，不验证座位归属；已改为按座位锚点精确断言（PDK 2/3/4 人 `.pdk__two-opp` / `.pdk__seat:not(--right)` / `.seat--right` / `.pdk__four-side--left` / `.pdk__seat--top` / `.pdk__four-side--right` / `.pdk__me-info`；DDZ 3 人 `.table__seat` / `.table__seat--right` / `.table__me-info`），`pdk-board`/`ddz-board-shell` 37 passed。
+- **Minor（登记，未在本片处理）**：
+  1. 部分注释/文档同步不完整：`uni.scss:278-280` 同段仍有 1x/2x 灰线矛盾、`Card.vue:194,281` 仍写 1px 灰线、`PdkBoard.vue:8,982` 与测试名仍写「紧凑环绕/中央底分」、`scoring-traces.ts:12` / `table-bid-ui.test.ts:368` / `Seat.vue:63-69` 仍写旧免费场底分占位措辞；
+  2. 测试中保留 `play4` 字面量仅用于负向断言/源码闸正则（`src/**` 剥注释后零命中）；
+  3. `gen-card-assets-2x.mjs` 恢复指引在本提交后 `git restore` 会回到 2x（应为 1x 历史提交）；`readIhdr` 未校验 offset 12..15 为 `IHDR`；
+  4. `asset-budget.test.ts` 新增 `⑤` 插在 `④` 前且与既有 `⑤ 音效资产` 重号，文件头仍写「四条」；
+  5. 计划勾选与措辞已在本记录一起修正（3 人金币场 `.seat__coin-value` 共 3 处）。
+- **验证**：定向 12 文件 **167 passed**；修复后 `pdk-board`/`ddz-board-shell` 37 passed；全量客户端 **179 files / 2494 tests passed + 2 skipped**，唯一失败套件 `test/app-endpoint.test.ts` 为既有 `SyntaxError`；`vue-tsc`、`build:h5`、`verify-asset-paths`、`gen-card-assets-2x.mjs --check`（skipped=55 / 410.25KiB）全部通过；2x 生成两次 sha256 一致；真浏览器 pdk4 未执行（本机无真栈）。
