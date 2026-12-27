@@ -241,6 +241,9 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   playSlotGap: 8,
   calloutW: 152,
   calloutH: 96,
+  /// 自家胡牌浮条（2026-12-27）：自家底组正上方居中单行带，事件 + 最多 3 张胡牌张 + +N。
+  selfCalloutW: 480,
+  selfCalloutH: 44,
   badgeW: 36,
   badgeH: 18,
   sideBadgeW: 20,
@@ -728,25 +731,22 @@ function layoutFrame(
       calloutW,
       calloutH,
     ),
-    self: rect(outer + 4, selfPlateTop - 12 - calloutH, calloutW, calloutH),
+    self: rect(
+      hubCx - T.selfCalloutW / 2,
+      handTop - 6 - T.selfCalloutH,
+      T.selfCalloutW,
+      T.selfCalloutH,
+    ),
   };
+  const center = (r: Rect): Point => ({
+    x: r.left + r.width / 2,
+    y: r.top + r.height / 2,
+  });
   const bannerAnchors = {
-    top: {
-      x: callouts.top.left + calloutW / 2,
-      y: callouts.top.top + calloutH / 2,
-    },
-    left: {
-      x: callouts.left.left + calloutW / 2,
-      y: callouts.left.top + calloutH / 2,
-    },
-    right: {
-      x: callouts.right.left + calloutW / 2,
-      y: callouts.right.top + calloutH / 2,
-    },
-    self: {
-      x: callouts.self.left + calloutW / 2,
-      y: callouts.self.top + calloutH / 2,
-    },
+    top: center(callouts.top),
+    left: center(callouts.left),
+    right: center(callouts.right),
+    self: center(callouts.self),
   };
 
   const rects: Record<string, Rect> = {
@@ -790,6 +790,12 @@ function layoutFrame(
     for (let j = i + 1; j < solidNames.length; j += 1) {
       const a = solidNames[i]!;
       const b = solidNames[j]!;
+      if (
+        (a === 'calloutSelf' && b === 'ting') ||
+        (a === 'ting' && b === 'calloutSelf')
+      ) {
+        continue;
+      }
       if (hit(rects[a]!, rects[b]!)) {
         const x = Math.min(right(rects[a]!), right(rects[b]!)) - Math.max(rects[a]!.left, rects[b]!.left);
         const y = Math.min(bottom(rects[a]!), bottom(rects[b]!)) - Math.max(rects[a]!.top, rects[b]!.top);
@@ -828,6 +834,15 @@ function layoutFrame(
   if (prompt.top < bottom(hubRect) + 4 - 0.01) checks.push('prompt 距中心盘不足 4');
   if (bottom(prompt) > bandTop - 4 + 0.01) checks.push('prompt 距听牌带不足 4');
   if (bottom(prompt) > handTop - T.handLift + 0.01) checks.push('prompt 距选中上浮牌不足');
+  if (hit(callouts.self, ownRiver.rect)) checks.push('calloutSelf×ownRiver 相交');
+  if (hit(callouts.self, hand)) checks.push('calloutSelf×hand 相交');
+  if (hit(callouts.self, hubRect)) checks.push('calloutSelf×hub 相交');
+  if (callouts.self.top < bottom(ownRiver.rect) + 4 - 0.01) {
+    checks.push('calloutSelf 距自家河不足 4');
+  }
+  if (bottom(callouts.self) > handTop - 4 + 0.01) {
+    checks.push('calloutSelf 距手牌不足 4');
+  }
 
   const rivers: BaseLayout['rivers'] = {
     top: topRiver,
@@ -877,7 +892,6 @@ function layoutFrame(
   if (!near(right(callouts.top), FW - outer - 8)) checks.push('calloutTop 未贴右');
   if (!near(callouts.left.left, outer + 4)) checks.push('calloutLeft 未贴左');
   if (!near(right(callouts.right), FW - outer - 8)) checks.push('calloutRight 未贴右');
-  if (!near(callouts.self.left, outer + 4)) checks.push('calloutSelf 未贴左');
   if (leftMelds.width > 0 && !near(leftMelds.left, leftMeldX)) checks.push('leftMelds 未贴左列');
   if (rightMelds.width > 0 && !near(right(rightMelds), FW - leftMeldX)) {
     checks.push('rightMelds 未贴右列');
@@ -893,7 +907,18 @@ function layoutFrame(
   if (!near(callouts.top.top, T.topPlateTop + seatH + 8)) checks.push('calloutTop 未贴顶');
   if (!near(bottom(hand), FH - outer)) checks.push('hand 未贴底');
   if (!near(bottom(selfPlate), handTop - 14)) checks.push('selfPlate 未贴底组');
-  if (!near(bottom(callouts.self), selfPlateTop - 12)) checks.push('calloutSelf 未贴底组');
+  if (!near(callouts.self.left + callouts.self.width / 2, FW / 2)) {
+    checks.push('calloutSelf 未水平居中');
+  }
+  if (!near(callouts.self.top, handTop - 6 - T.selfCalloutH)) {
+    checks.push('calloutSelf 未贴手牌上');
+  }
+  if (
+    !near(callouts.self.width, T.selfCalloutW) ||
+    !near(callouts.self.height, T.selfCalloutH)
+  ) {
+    checks.push('calloutSelf 尺寸异常');
+  }
   if (!near(bottom(discard), handBottom - 16)) checks.push('discard 未贴底组');
   if (!near(ting.bandTop, handTop - T.tingPadBelow - T.tingH)) checks.push('听牌带未贴手牌上');
   if (selfMeld.width > 0 && !near(bottom(selfMeld), bottom(hand))) checks.push('selfMeld 未与手牌同底');

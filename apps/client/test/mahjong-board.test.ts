@@ -1720,7 +1720,10 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 134 - seatH - 6));
     near(styleNum(w, '.mj-play__discard', 'top'), r2(m.height - 28 - 64 * hud));
     near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
-    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 242 - seatH));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 170));
+    near(styleNum(w, '.mj-callout--self', 'left'), r2(m.width / 2 - 240));
+    near(styleNum(w, '.mj-callout--self', 'width'), 480);
+    near(styleNum(w, '.mj-callout--self', 'height'), 44);
     const hub = hubOf(w);
     expect(hub.attributes('style')).toContain(`top: ${layout.hub.cy - 80}px`);
     // 与 layout 返回值一致

@@ -235,11 +235,11 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     closeRect(l.callouts.top, { left: 1162, top: 132, width: 152, height: 96 });
     closeRect(l.callouts.left, { left: 16, top: 154, width: 152, height: 96 });
     closeRect(l.callouts.right, { left: 1162, top: 316, width: 152, height: 96 });
-    closeRect(l.callouts.self, { left: 16, top: 460, width: 152, height: 96 });
+    closeRect(l.callouts.self, { left: 427, top: 580, width: 480, height: 44 });
     expect(l.bannerAnchors.top).toEqual({ x: 1238, y: 180 });
     expect(l.bannerAnchors.left).toEqual({ x: 92, y: 202 });
     expect(l.bannerAnchors.right).toEqual({ x: 1238, y: 364 });
-    expect(l.bannerAnchors.self).toEqual({ x: 92, y: 508 });
+    expect(l.bannerAnchors.self).toEqual({ x: 667, y: 602 });
     // 角标：缺/状态 36×18；庄/托 20×18；缺右上、状态右下、庄左上、托左下
     expect(l.cornerBadges.top.lack).toEqual({ left: 1294, top: 70, width: 36, height: 18 });
     expect(l.cornerBadges.top.status).toEqual({ left: 1294, top: 110, width: 36, height: 18 });
@@ -560,6 +560,21 @@ describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）',
   });
 });
 
+describe('mahjongTableLayoutV21：自家浮条只豁免听牌带', () => {
+  it('只豁免 calloutSelf×ting 一对，仍避开河/手牌/按钮/副露/座位牌', () => {
+    const l = mahjongTableLayoutV21(1334, 750, STATES.top29!);
+    expect(l.ting.rect.width).toBeGreaterThan(0);
+    expect(hit(l.callouts.self, l.ting.rect)).toBe(true);
+    expect(l.checks).toEqual([]);
+    expect(hit(l.callouts.self, l.rivers.own.rect)).toBe(false);
+    expect(hit(l.callouts.self, l.hand.rect)).toBe(false);
+    expect(hit(l.callouts.self, l.playSlots.first)).toBe(false);
+    expect(hit(l.callouts.self, l.playSlots.second)).toBe(false);
+    expect(hit(l.callouts.self, l.melds.self.rect)).toBe(false);
+    expect(hit(l.callouts.self, l.seatPlates.self)).toBe(false);
+  });
+});
+
 describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:9 / cap / 安全区）', () => {
   it('宽屏：左右扇区贴安全边、居中组居中、尺寸 token 不变', () => {
     const m = layoutMetrics(844, 390);
@@ -593,7 +608,9 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(l.seatPlates.left.left, 12, tol);
       close(l.seatPlates.self.left, 12, tol);
       close(l.callouts.left.left, 16, tol);
-      close(l.callouts.self.left, 16, tol);
+      close(l.callouts.self.left + l.callouts.self.width / 2, W / 2, tol);
+      close(l.callouts.self.width, 480, tol);
+      close(l.callouts.self.height, 44, tol);
       close(l.backs.left.rect.left, 212, tol);
       close(l.melds.left.rect.left, 246.34, tol);
       // 右贴边
@@ -669,10 +686,11 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(l.ting.band.width, 320, tol);
       close(l.ting.band.height, 45, tol);
       close(l.seatPlates.self.top, H - 182, tol);
-      close(l.callouts.self.top, H - 290, tol);
+      close(l.callouts.self.top, H - 170, tol);
       close(l.callouts.left.top, 154 + dy, tol);
       close(l.callouts.right.top, 316 + dy, tol);
-      close(l.callouts.self.height, 96, tol);
+      close(l.callouts.self.left + l.callouts.self.width / 2, W / 2, tol);
+      close(l.callouts.self.height, 44, tol);
       close(l.discard.top, H - 92, tol);
       close(l.playSlots.first.top, H - 164, tol);
       close(l.playSlots.second.top, H - 236, tol);
@@ -982,7 +1000,10 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     close(l.callouts.top.top, 76 + seatH + 8, 0.05);
     close(l.callouts.left.top, 260 - 10 - 96, 0.05);
     close(l.callouts.right.top, 260 + seatH + 8, 0.05);
-    close(l.callouts.self.top, 630 - 14 - seatH - 12 - 96, 0.05);
+    close(l.callouts.self.top, 630 - 6 - 44, 0.01);
+    close(l.callouts.self.left, W / 2 - 240, 0.05);
+    close(l.callouts.self.width, 480, 0.01);
+    close(l.callouts.self.height, 44, 0.01);
     close(l.callouts.top.height, 96, 0.01);
     // 不变部分
     close(l.prompt.left, W / 2 - 280, 0.01);
@@ -1167,14 +1188,31 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       'bannerAnchors.${side} 非 callout 中心',
       'ting.band 位置/尺寸异常',
       'bar 输出非全宽/64u',
+      'calloutSelf 未水平居中',
+      'calloutSelf 未贴手牌上',
+      'calloutSelf 尺寸异常',
+      'calloutSelf 距自家河不足 4',
+      'calloutSelf 距手牌不足 4',
+      'calloutSelf×ownRiver 相交',
+      'calloutSelf×hand 相交',
+      'calloutSelf×hub 相交',
     ]) {
       expect(code, needle).toContain(needle);
     }
+    expect(code).not.toContain('calloutSelf 未贴左');
+    expect(code).not.toContain('calloutSelf 未贴底组');
+    expect(code).toContain("filter((k) => k !== 'prompt')");
+    expect(code).not.toMatch(/filter\([^)]*calloutSelf/);
+    expect(code).toMatch(/a === 'calloutSelf' && b === 'ting'/);
+    expect(code).toMatch(/a === 'ting' && b === 'calloutSelf'/);
+    expect(code).not.toMatch(/a === 'calloutSelf' \|\| b === 'calloutSelf'/);
   });
 
   it('主 token 表与原型一致（关键值 + 响应式上限）', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateW).toBe(156);
     expect(MAHJONG_TABLE_TOKENS_V21.calloutH).toBe(96);
+    expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutW).toBe(480);
+    expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutH).toBe(44);
     expect(MAHJONG_TABLE_TOKENS_V21.sideBadgeW).toBe(20);
     expect(MAHJONG_TABLE_TOKENS_V21.hudMax).toBe(1.4);
     expect(MAHJONG_TABLE_TOKENS_V21.seatPlateH).toBe(48);
