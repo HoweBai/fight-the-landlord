@@ -310,7 +310,7 @@ function onClick() {
   line-height: 1;
   white-space: nowrap;
 }
-/** 中央点数：尺寸随 `size` 两档（`.card--normal` / `.card--small`）。 */
+/** 中央点数：基础档同牌面字号；`small` / `play4` 两档降一档（见下）。 */
 .card__center {
   font-size: $ftl-font-card;
   line-height: 1;

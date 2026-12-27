@@ -1,6 +1,6 @@
 # 跑得快 4 人恢复旧环绕布局 + play4 出牌适度放大设计 spec
 
-> 日期：2026-12-27。分支：`dev`。状态：已通过设计对抗审查（见 §10），待实现。
+> 日期：2026-12-27。分支：`dev`。状态：已实现并通过代码审查（无 Critical/Important；见 §10）。
 > 依据：用户 2026-12-27 裁决：`de436f9` 把左右座头像从侧列挪到顶行是**误操作**；
 > 要求「整体恢复旧 4 人布局，出牌大小适当调整大一点」；用户选定方案 **B（74×96，动作栏 100）**。
 
@@ -129,7 +129,7 @@
 
 - 纵向零余量（stage 198 = body 198）：全部整数设计像素，无四舍五入；若后续再改动作栏/顶行高度需同步重算。
   ⚠️ `.pdk__bar` 是 `min-height`、`.pdk__me` 为内容自动高度：二者不得增高（字体放大/内容新增会直接挤掉 body 高度并溢入动作栏）。
-  动作栏与舞台间距：舞台底 = 动作栏顶（0px），动作栏内时钟距舞台 4px、自家出牌距舞台 2px（旧为 18/21px）。
+  动作栏与舞台间距：`.pdk` 子项间有 4px gap ⇒ 舞台底到动作栏顶净距 4px，动作栏内时钟距舞台 8px、自家出牌距舞台 6px。
 - 12 张 338 ≤ 343 余 5px；重叠常量不随张数变化（与手牌重叠恒等纪律一致）。
 - 2/3 人无任何变化：`myPlaySize` 返回 `mid`，动作栏仍 140，槽仍 `mid`/overlap-mid 56。
 - 免费场座位不显示底分（`baseScore: 0`）；金币场余额照常显示。
@@ -166,4 +166,12 @@
 - **L4**：负向清理改扫 raw 文本并精确词匹配；增加新 token 正向落盘断言。
 - **L5**：补 2 人自家出牌 `mid` 回归；4 人 body 子节点顺序断言。
 - **L6**：§6 定向测试补 `test/table-bid-ui.test.ts`。
+
+**独立代码审查（2026-12-27，子代理）**：审查范围 `03c0bc5` / `51ab1cf` / `158da10` / `d39fa51` / `8977005`。结论 **通过**（Critical 0 / Important 0 / Minor 5）；已处置：
+- Minor 1：回填 spec/plan 状态与审查记录；真栈 `browser-e2e.mjs --scenario pdk4` 本环境未执行（仅 `node --check` 语法校验），如实记录。
+- Minor 2：修正 §7 间距表述为 4px gap 下的实际净距（时钟 8px / 自家出牌 6px）。
+- Minor 3：修正 `Card.vue` `.card__center` 与 `Hand.vue` 注释档位表述。
+- Minor 4：`pdk-board.test.ts` 逐槽 `grid-row/grid-column` 正则锚定分号；补三槽为 `.pdk__four-stage` 直接子节点断言。
+- Minor 5：`play-area-size.test.ts` 默认档补 `card--play4` 不存在断言。
+- 全量验证：`corepack pnpm -C apps/client test` 2518 passed / 2 skipped / 1 failed（既有无关 `app-endpoint.test.ts` 语法错误）；`lint`（vue-tsc）通过；`build:h5` 通过。
 

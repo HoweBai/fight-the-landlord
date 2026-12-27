@@ -36,8 +36,8 @@ const props = withDefaults(
     /**
      * 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（50×65）· `play4` = 跑得快 4 人出牌（74×96）。
      *
-     * ⚠️ **默认是 `mid`**（片② / R731 起）：出牌区（`PlayArea`）**不传** `size`，走的就是这个默认值，
-     * 而它的档位正是 `mid`。消费方：手牌 = `normal`（显式传）· 出牌区 = `mid`（走默认）·
+     * ⚠️ **默认是 `mid`**（片② / R731 起）：2/3 人出牌区（`PlayArea`）**不传** `size`，走的就是这个默认值，
+     * 而它的档位正是 `mid`。消费方：手牌 = `normal`（显式传）· 2/3 人出牌区 = `mid`（走默认）·
      * 底牌 = `small`（`BottomCards` 显式传）· 跑得快 4 人出牌 = `play4`。**不要把默认值改回 `small`。**
      */
     size?: 'normal' | 'mid' | 'small' | 'play4';

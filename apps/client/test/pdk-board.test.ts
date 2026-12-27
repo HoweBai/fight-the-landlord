@@ -397,6 +397,9 @@ describe('S6.1：PdkBoard', () => {
     ]);
     expect(wrapper.find('.pdk__four-body > .pdk__four-stage').exists()).toBe(true);
     expect(wrapper.findAll('.pdk__four-stage > .pdk__four-slot')).toHaveLength(3);
+    expect(wrapper.find('.pdk__four-stage > .pdk__four-slot--top').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-stage > .pdk__four-slot--left').exists()).toBe(true);
+    expect(wrapper.find('.pdk__four-stage > .pdk__four-slot--right').exists()).toBe(true);
     expect(wrapper.find('.pdk__top').exists()).toBe(false);
     expect(wrapper.find('.pdk__mid').exists()).toBe(false);
     expect(wrapper.find('.pdk__mid--four').exists()).toBe(false);
@@ -714,11 +717,11 @@ describe('S6.1：PdkBoard', () => {
     expect(stageBlock).toContain('column-gap: $ftl-space-4');
     expect(stageBlock).not.toContain('1fr 1fr 1fr');
     expect(norm(cssBlock(boardCode, '.pdk__four-slot--top'))).toContain('grid-column: 1 / 3');
-    expect(cssBlock(boardCode, '.pdk__four-slot--top')).toMatch(/grid-row:\s*1/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-column:\s*1/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-row:\s*2/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-column:\s*2/);
-    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-row:\s*2/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--top')).toMatch(/grid-row:\s*1;/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-column:\s*1;/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--left')).toMatch(/grid-row:\s*2;/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-column:\s*2;/);
+    expect(cssBlock(boardCode, '.pdk__four-slot--right')).toMatch(/grid-row:\s*2;/);
     expect(boardCode).not.toMatch(/grid-row:\s*3/);
     expect(boardCode).not.toMatch(/grid-column:\s*3/);
     expect(cssBlock(boardCode, '.pdk__four-slot')).toContain('min-height: $ftl-card-play4-h;');

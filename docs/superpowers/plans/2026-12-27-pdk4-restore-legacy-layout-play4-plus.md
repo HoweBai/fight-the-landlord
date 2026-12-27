@@ -3,6 +3,7 @@
 > 对应 spec：`docs/superpowers/specs/2026-12-27-pdk4-restore-legacy-layout-play4-plus-design.md`
 > 日期：2026-12-27。分支：`dev`。
 > 基线：`03c0bc5`（spec 提交）。参考旧实现：`807a487`；保留：`5c28b34` 底分去重、`807a487` 2x 素材。
+> 状态：已实现并完成代码审查（Critical/Important 0；Minor 已处置）。代码提交：`158da10`（play4 档）、`d39fa51`（旧环绕布局）、`8977005`（e2e）。真浏览器 `browser-e2e.mjs --scenario pdk4` 未执行（仅语法校验）。
 
 ## Global Constraints
 

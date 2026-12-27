@@ -35,6 +35,7 @@ describe('PlayArea size 档', () => {
     expect(wrapper.findAll('.card')).toHaveLength(3);
     expect(wrapper.find('.card--mid').exists()).toBe(true);
     expect(wrapper.find('.card--small').exists()).toBe(false);
+    expect(wrapper.find('.card--play4').exists()).toBe(false);
   });
 
   it('显式 size="mid" 与默认一致', () => {
