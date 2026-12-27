@@ -1144,6 +1144,7 @@ const CONFIG_NOTES = {
  * 绑定的归通用设置。2026-10-24 配置平行化后，场次/好友房/补位/金币经济/风控胜率
  * 均已按玩法分域（斗地主、跑得快各读各的键）；旧平台键只读、不出现在本表。
  * 2026-10-26：跑得快按人数/自动限流 7 键进入 pdk 域「风控检测」页签（共 9 键；旧两键为回退）。
+ * 2026-12-28：玩法顶层页签统一命名/顺序（pdk 开关并入场次开关）；通用设置整理（运行与清理/邀请码左树叶）。
  * 2026-12-05：四川麻将独立成组（组头总闸 game.mahjong.enabled + 血战/血流两变体域，各 3 页签）。
  * `record.retentionDays` / `cleanupIntervalMs` 同时作用于两玩法记录表，保留在通用设置。
  * 快照中存在但本表未收录的键 ⇒ 自动落入「未分组」桶（见 ungroupedKeys）。
@@ -3769,7 +3770,7 @@ function domainById(id) {
   return IA_DOMAINS.find((d) => d.id === id) ?? null;
 }
 
-/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 10 叶由 applyRoleNav 按 VIEW_ORDER 处理）。
+/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 12 叶由 applyRoleNav 按 VIEW_ORDER 处理）。
  *  2026-12-05：组标题行显示组头总闸状态（组头键不占叶）。 */
 function updateCfgNav() {
   const canCfg = canView('config');
@@ -5659,6 +5660,7 @@ function buildSxRulesEditor(body, ctx, key) {
     } catch {
       /* 输入未填完时不实时重算 */
     }
+    if (subtabsView) subtabsView.syncErrors();
   }
 
   function paint() {

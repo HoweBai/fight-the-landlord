@@ -19,6 +19,7 @@
     "clean": "turbo run clean",
     "verify:admin-agents": "node scripts/admin-agents-probe.mjs",
     "verify:admin-config-tabs": "node scripts/admin-config-tabs-probe.mjs",
+    "verify:admin-mahjong-subtabs": "node scripts/admin-mahjong-subtabs-probe.mjs",
     "verify:admin-mahjong-rules": "node scripts/admin-mahjong-rules-form-probe.mjs",
     "verify:admin-tdh-rules": "npm -C packages/protocol run build && node scripts/admin-tdh-rules-form-probe.mjs",
     "verify:admin-hz-rules": "npm -C packages/protocol run build && node scripts/admin-hz-rules-form-probe.mjs",

@@ -577,7 +577,7 @@ ok(
 );
 ok($(window, 'nav-state-mahjong-group')?.textContent === '总闸开', '重新开启总闸后组标题总闸开');
 
-// 紧急止血（2026-12-26）：risk 域末尾页签；两键渲染 bool 复选框而非 JSON/文本输入；可保存。
+// 紧急止血（2026-12-28 起为 risk 域第一页签）：两键渲染 bool 复选框而非 JSON/文本输入；可保存。
 ok(clickIf(window, 'nav-cfg-riskcfg-btn'), '点击风控安全域叶');
 await sleep(60);
 ok(tabs().some((b) => b.textContent === '紧急止血'), '风控安全域含紧急止血页签');
@@ -626,6 +626,31 @@ ok(
   ),
   'PUT 保存 site.maintenanceEnabled=true',
 );
+
+// 通用设置 IA（2026-12-28）：风控安全页签顺序、货币经济单页签、支付两页签、运行与清理、邀请码。
+ok(clickIf(window, 'nav-cfg-riskcfg-btn'), '点击风控安全域叶（通用设置场景）');
+await sleep(40);
+ok(
+  tabs().map((b) => b.textContent.trim()).join('/') === '紧急止血/设备与匹配风控/客户端接入',
+  `风控安全 3 页签顺序（实测 ${tabs().map((b) => b.textContent.trim()).join('/')}）`,
+);
+ok(activeTabText() === '紧急止血', `风控安全默认页签=紧急止血（实测 ${activeTabText()}）`);
+ok(keyCard('risk.deviceBindingEnabled') === null && panel('deviceMatch')?.querySelector('[data-key="risk.deviceLimit"]') !== null, '设备限制键位于 deviceMatch 面板（非当前页签仍渲染）');
+ok(clickIf(window, 'nav-cfg-economy-btn'), '点击货币经济叶');
+await sleep(40);
+ok(tabs().length === 0 && q(window, '#settings-rows h3.settings-section')?.textContent === '经济与救助', '货币经济单页签标题=经济与救助');
+ok(keyCard('currency.signupGrant') !== null, '货币经济键渲染');
+ok(clickIf(window, 'nav-cfg-paycfg-btn'), '点击支付与提现叶');
+await sleep(40);
+ok(tabs().map((b) => b.textContent.trim()).join('/') === '充值/提现', '支付与提现 2 页签 充值/提现');
+ok(clickIf(window, 'nav-cfg-runtime-btn'), '点击运行与清理叶');
+await sleep(40);
+ok(tabs().map((b) => b.textContent.trim()).join('/') === '运行节奏/保留与清理', '运行与清理 2 页签');
+ok(keyCard('room.matchScanIntervalMs') !== null && panel('retention')?.querySelector('[data-key="record.retentionDays"]') !== null, '运行与清理键归属正确');
+ok(clickIf(window, 'nav-cfg-invite-btn'), '点击邀请码叶');
+await sleep(40);
+ok(tabs().length === 0 && q(window, '#settings-rows h3.settings-section')?.textContent === '注册邀请码', '邀请码单页签标题=注册邀请码');
+ok(keyCard('agent.inviteEnabled') !== null, '邀请码键渲染');
 
 // 单页签域：无页签条
 clickIf(window, 'nav-cfg-dataad-btn');
