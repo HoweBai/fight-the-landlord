@@ -997,6 +997,19 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     const bw = 36 * h;
     const bh = 18 * h;
     const outY = 12 * h;
+    // hud1.4 精确字面值（顶/右/自家）
+    close(l.cornerBadges.top.lack.left, 1568.676923, 0.05);
+    close(l.cornerBadges.top.lack.top, 67.2, 0.05);
+    close(l.cornerBadges.top.status.left, 1568.676923, 0.05);
+    close(l.cornerBadges.top.status.top, 142.8, 0.05);
+    close(l.cornerBadges.top.dealer.left, 1444.676923, 0.05);
+    close(l.cornerBadges.top.dealer.top, 67.2, 0.05);
+    close(l.cornerBadges.right.lack.left, 1568.676923, 0.05);
+    close(l.cornerBadges.right.lack.top, 273.2, 0.05);
+    close(l.cornerBadges.right.status.top, 348.8, 0.05);
+    close(l.cornerBadges.self.lack.left, 132, 0.05);
+    close(l.cornerBadges.self.lack.top, 515.2, 0.05);
+    close(l.cornerBadges.self.status.top, 590.8, 0.05);
     close(l.cornerBadges.left.lack.width, bw, 0.05);
     close(l.cornerBadges.left.lack.height, bh, 0.05);
     close(l.cornerBadges.left.lack.left, 12 + seatW - bw + 8, 0.05);
@@ -1210,6 +1223,8 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       '左河未随中线垂直居中',
       'leftBacks 未随中线弹性',
       'playBar 未对齐 prompt',
+      'playBar 未水平居中',
+      'playBar 尺寸异常',
       '操作条按钮行超出面板',
       '操作条按钮高度超出面板',
       'rightBacks 距 calloutRight 不足 4',
@@ -1278,40 +1293,65 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
 });
 
 describe('座位牌信息区安全边 vs 四槽角标几何（长名/7位分/四槽同显）', () => {
-  it('角标骑上下沿（牌内 6h）：文本顶 ≈8.475h / 头像顶 9h，余量 ≥2.4h；信息区 70h−4px', () => {
+  const chipSrc = readFileSync('src/components/table/mahjong/MahjongSeatChip.vue', 'utf8');
+  const chipCss = chipSrc.match(/<style\b[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
+  const chipRule = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp(`(?:^|[\\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(chipCss);
+    expect(m, `${selector} 规则必须存在`).not.toBeNull();
+    return m![1]!;
+  };
+  const pxVal = (body: string, prop: string): number => {
+    const m = new RegExp(`${prop}:\\s*calc\\(([\\d.]+)px \\* var\\(--mj-u, 1\\) \\* var\\(--mj-hs, 1\\)\\)`).exec(body);
+    expect(m, `${prop} 必须为设计 px × --mj-u × --mj-hs`).not.toBeNull();
+    return Number(m![1]);
+  };
+  const borderPx = 2 * 2; // $ftl-hairline = 2px，border 上下/左右各 2px ⇒ 单边合计 4px
+
+  it('信息区/文本/头像与角标骑边由真实布局 rect + SeatChip CSS 核算（非硬编码常量）', () => {
+    const chip = chipRule('.mj-chip');
+    const pad = /padding:\s*(calc[^;]+);/.exec(chip)?.[1] ?? '';
+    const padNums = [...pad.matchAll(/calc\(([\d.]+)px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\)/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(padNums).toEqual([4, 6, 4, 4]); // top right bottom left
+    const gap = pxVal(chip, 'gap');
+    const avatar = pxVal(chipRule('.mj-chip__avatar-box'), 'width');
+    const nameSize = pxVal(chipRule('.mj-chip__name'), 'font-size');
+    const scoreSize = pxVal(chipRule('.mj-chip__score'), 'font-size');
+    const nameLh = Number(/line-height:\s*([\d.]+)/.exec(chipRule('.mj-chip__name'))?.[1] ?? '0');
+    const scoreLh = Number(/line-height:\s*([\d.]+)/.exec(chipRule('.mj-chip__score'))?.[1] ?? '0');
+    expect([gap, avatar, nameSize, scoreSize]).toEqual([6, 30, 15, 12]);
+    expect(nameLh).toBeCloseTo(1.15, 4);
+    expect(scoreLh).toBeCloseTo(1.15, 4);
+
     for (const h of [1, 1.15, 1.4]) {
+      const l = mahjongTableLayoutV21(1334, 750, STATES.normal!, { hudScale: h });
+      const scale = l.hud;
       for (const side of ['top', 'left', 'right', 'self'] as const) {
-        const l = mahjongTableLayoutV21(1334, 750, STATES.normal!, { hudScale: h });
-        const scale = l.hud;
         const plate = l.seatPlates[side];
         const badges = l.cornerBadges[side];
-        const outY = 12 * scale;
-        const badgeH = 18 * scale;
-        // 顶部角标内沿 = plate.top + 6h；底部角标内沿 = plate.bottom - 6h
-        const topInner = plate.top - outY + badgeH;
-        const bottomInner = plate.top + plate.height - (badgeH - outY);
-        // 文本区：两行 15h*1.15 + 12h*1.15 = 31.05h，居中于 40h − 2px（border-box + hairline 2px）
-        const textTop = plate.top + 8.475 * scale;
-        const textBottom = plate.top + 39.525 * scale;
-        expect(topInner, `${side} 顶部角标内沿`).toBeCloseTo(plate.top + 6 * scale, 2);
-        expect(bottomInner, `${side} 底部角标内沿`).toBeCloseTo(
-          plate.top + plate.height - 6 * scale,
-          2,
-        );
-        expect(textTop - topInner, `${side} 文本顶余量`).toBeGreaterThanOrEqual(2.4 * scale);
-        expect(bottomInner - textBottom, `${side} 文本底余量`).toBeGreaterThanOrEqual(2.4 * scale);
-        // 头像盒 30h 居中于 40h − 2px：顶 = 9h；与顶部角标内沿 6h 余量 3h
-        expect(9 * scale - 6 * scale, `${side} 头像顶余量`).toBeGreaterThanOrEqual(3 * scale - 0.01);
-        // 横向：角标不再要求留白（信息区宽 70h − 4px = 面宽 116h − 4h左右padding − 30h头像 − 6h gap − 4px border）
-        expect(plate.width - 116 * scale).toBeCloseTo(0, 2);
-        const infoW = 70 * scale - 4;
+        const innerH = plate.height - borderPx - (padNums[0]! + padNums[2]!) * scale;
+        const textH = (nameSize * nameLh + scoreSize * scoreLh) * scale;
+        const textTop = plate.top + 2 + padNums[0]! * scale + (innerH - textH) / 2;
+        const textBottom = textTop + textH;
+        const avatarTop = plate.top + 2 + padNums[0]! * scale + (innerH - avatar * scale) / 2;
+        const infoW = plate.width - borderPx - (padNums[1]! + padNums[3]! + avatar + gap) * scale;
+        // 实际角标 rect 的内沿
+        const topInner = badges.lack.top + badges.lack.height; // 牌内 6h
+        const topInnerDealer = badges.dealer.top + badges.dealer.height;
+        const bottomInner = badges.status.top; // 牌内 6h
+        const bottomInnerTrustee = badges.trustee.top;
+        expect(topInner, `${side} lack 内沿`).toBeCloseTo(plate.top + 6 * scale, 2);
+        expect(topInnerDealer, `${side} dealer 内沿`).toBeCloseTo(plate.top + 6 * scale, 2);
+        expect(bottomInner, `${side} status 内沿`).toBeCloseTo(plate.top + plate.height - 6 * scale, 2);
+        expect(bottomInnerTrustee, `${side} trustee 内沿`).toBeCloseTo(plate.top + plate.height - 6 * scale, 2);
+        expect(textTop - topInner, `${side} 文本顶余量`).toBeGreaterThanOrEqual(2 * scale);
+        expect(bottomInner - textBottom, `${side} 文本底余量`).toBeGreaterThanOrEqual(2 * scale);
+        expect(avatarTop - topInner, `${side} 头像顶余量`).toBeGreaterThanOrEqual(2 * scale);
+        // 信息区由 CSS 宽度核算：116h 牌宽 − 4px 边框 − 4h/6h padding − 30h 头像 − 6h gap = 70h − 4px
+        expect(infoW, `${side} 信息区宽`).toBeCloseTo(70 * scale - 4, 2);
         expect(infoW).toBeGreaterThan(60 * scale);
-        // 顶部/底部角标未侵入文本行（横向可重叠）
-        expect(badges.lack.top, `${side} lack`).toBeCloseTo(plate.top - outY, 2);
-        expect(badges.trustee.top, `${side} trustee`).toBeCloseTo(
-          plate.top + plate.height - (badgeH - outY),
-          2,
-        );
       }
     }
   });

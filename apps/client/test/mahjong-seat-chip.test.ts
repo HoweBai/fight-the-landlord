@@ -145,8 +145,9 @@ describe('MahjongSeatChip（v21：统一 116×48 胶囊）', () => {
       expect(body, sel).toMatch(new RegExp(`${value.replace('.', '\\.')}\\s*\\*\\s*var\\(--mj-u,\\s*1\\)\\s*\\*\\s*var\\(--mj-hs,\\s*1\\)`));
     }
     const chip = ruleBody(style, '.mj-chip');
-    expect(chip).toMatch(/padding:[\s\S]*6px/);
     expect(chip).not.toContain('38px');
+    const pad = /padding:\s*calc\(4px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\)\s*calc\(6px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\)\s*calc\(4px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\)\s*calc\(4px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\);/.exec(chip);
+    expect(pad, `padding shorthand 必须为 4h 6h 4h 4h：${chip.trim()}`).not.toBeNull();
   });
 
   it('UI 修复：active-strong vs winner 样式分离 + 主题/me/active/winner CSS 顺序', () => {

@@ -1092,7 +1092,7 @@ const hubPointerDir = computed<Side | null>(() =>
   phase.value === 'play' && props.view ? slotOf(props.view.currentPlayer) : null,
 );
 
-// —— 决策带 / 出牌侧栏槽（v21 D10/D12/D13）——
+// —— 决策带 / 居中操作条（v21 D10/D12/D13）——
 /** 抢杠窗口生产形态 = state='claim' + windowId='rob:N'；兼容 state='rob'。 */
 const isRob = computed(
   () => phase.value === 'rob' || props.view?.windowId?.startsWith('rob:') === true,
