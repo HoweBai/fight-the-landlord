@@ -288,16 +288,29 @@ await sleep(10);
 // ── 4. 还原 / 保存重绘保持子页签 ──
 clickEl(window, subBtn(XZ, '计分'));
 await sleep(10);
+setInput(fieldOf(XZ, 'fanCap')?.querySelector('input'), '5');
+const beforeRevertNode = fieldOf(XZ, 'fanCap')?.querySelector('input');
 clickEl(window, revertBtnOf(XZ));
 await sleep(30);
-ok(activeSub(XZ) === 'scoring', '还原重绘后保持「计分」子页签');
-const fc2 = fieldOf(XZ, 'fanCap')?.querySelector('input');
-setInput(fc2, '3');
+const afterRevertNode = fieldOf(XZ, 'fanCap')?.querySelector('input');
+ok(
+  activeSub(XZ) === 'scoring' && afterRevertNode !== beforeRevertNode && !cardOf(XZ)?.classList.contains('dirty'),
+  '还原重绘后保持「计分」子页签且确实重绘/清 dirty',
+);
+ok(
+  qa(window, `[data-key="${XZ}"] .mj-field-err`).every((p) => p.textContent === ''),
+  '还原后无残留错误',
+);
+setInput(afterRevertNode, '3');
 state.lastPut = null;
 clickEl(window, saveBtnOf(XZ));
 ok(await waitFor(() => state.lastPut?.key === XZ), '保存 PUT 规则键');
 await sleep(80);
-ok(activeSub(XZ) === 'scoring', '保存重绘后保持「计分」子页签');
+const afterSaveNode = fieldOf(XZ, 'fanCap')?.querySelector('input');
+ok(
+  activeSub(XZ) === 'scoring' && afterSaveNode !== afterRevertNode && afterSaveNode != null,
+  '保存重绘后保持「计分」子页签且确实重绘',
+);
 
 // ── 5. 顶层页签切换保持子页签与 DOM ──
 const fc3 = fieldOf(XZ, 'fanCap')?.querySelector('input');
@@ -364,6 +377,18 @@ await sleep(40);
 ok(activeSub(TDH) === 'pacing', `推倒胡错误自动跳「流局与时长」（实测 ${activeSub(TDH)}）`);
 ok(dotOf(TDH, '流局与时长')?.hidden === false, '推倒胡出错页签红点');
 ok(state.lastPut === null, '推倒胡本地校验拦截');
+setInput(tdhClaim, '5000');
+clickEl(window, subBtn(TDH, '牌型倍数表'));
+await sleep(10);
+const tdhFanInput = cardOf(TDH)?.querySelector('.mj-fan-row[data-field="tdh.fanTable.jiHu"] input');
+setInput(tdhFanInput, '');
+state.lastPut = null;
+clickEl(window, saveBtnOf(TDH));
+await sleep(40);
+ok(activeSub(TDH) === 'fanTables', `推倒胡番表错误跳「牌型倍数表」（实测 ${activeSub(TDH)}）`);
+ok(cardOf(TDH)?.querySelector('.mj-fan-group[data-group="fanTable"]')?.open === true, '推倒胡降级番表 details 自动展开');
+ok((tdhFanInput?.closest('.mj-fan-row')?.querySelector('.mj-field-err')?.textContent ?? '').includes('不能为空'), '推倒胡番表行内红字');
+ok(state.lastPut === null, '推倒胡番表校验拦截不发 PUT');
 
 // ── 9. 山西：4 子页签 / 计分字段归属 / 互斥错误实时清除 ──
 ok(clickIf(window, 'nav-cfg-mahjong-sx-btn'), '打开山西麻将');

@@ -1466,8 +1466,9 @@ ok(/\.agents-secret\s*\{/.test(css), 'style.css 含 .agents-secret 规则');
 ok(/\.agents-actions\s*\{/.test(css), 'style.css 含 .agents-actions 规则');
 
 /* ── 13. 2026-10-26 代理工作台：单入口 + 页内页签 ───────────────────
- * 「通用设置 → 代理」叶并入「运营 → 代理」；CONFIG_IA 的 agent 域保留（85 键锚点），
- * 只删左树叶。防回潮：旧叶/计数三件套零引用 + CFG_NAV↔HTML 双向一致。 */
+ * 「通用设置 → 代理」叶并入「运营 → 代理」；CONFIG_IA 的 agent 域保留（键锚点）。
+ * 2026-12-28：agent 域改名「邀请码」并新增可见叶 nav-cfg-invite-btn（旧 nav-cfg-agent-btn 仍不存在）。
+ * 防回潮：旧叶/计数三件套零引用 + CFG_NAV↔HTML 双向一致。 */
 for (const gone of ['nav-cfg-agent-btn', 'nav-count-agent']) {
   ok(!html.includes(gone), `index.html 已移除 ${gone}`);
   ok(!app.includes(gone), `app.js 已无 ${gone} 引用`);
@@ -2003,7 +2004,10 @@ ok(
     app.includes('setAttribute(\'role\', \'tablist\')') &&
     app.includes('setAttribute(\'role\', \'tab\')') &&
     app.includes('buildKeyCard(key, { flat: true })') &&
-    app.includes('buildStructCard(key, { flat });'),
+    app.includes('buildStructCard(key, { flat });') &&
+    app.includes('flat: ctx.flat') &&
+    app.includes('function revealError()') &&
+    app.includes('dot.hidden = !('),
   '麻将子页签机制与搜索 flat 针脚齐全',
 );
 const showLoginBlock2 = functionBody(app, 'function showLoginView');
