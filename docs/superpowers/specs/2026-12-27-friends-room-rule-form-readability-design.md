@@ -166,7 +166,7 @@ function toggle(): void {
   height: 13px;
   border: solid $ftl-color-night-deep;
   border-width: 0 4px 4px 0;
-  transform: rotate(42deg) translate(-1px, -1px);
+  transform: rotate(42deg) translate(-2px, -2px);
 }
 .rule-check__label { min-width: 0; }
 .rule-check:focus-visible {
@@ -348,9 +348,10 @@ function toggle(): void {
   - `.game__sx-field input` 含 `width: 120px`、`height: 44px`、`font-size: $ftl-font-sm`；`.game__sx-field select` 含 `width: 160px`、`height: 44px`、`font-size: $ftl-font-sm`；`.game__sx-inline input` 含 `width: 56px` 且其在 `style` 中的位置晚于 `.game__sx-field input`；
   - `.game__sx-field--full` 含 `grid-column: 1 / -1`；`.game__sx-field--full select` 含 `width: 360px`；
   - `.game__rule-group` 存在；`.game__rule-group-title` 含 `font-size: $ftl-font-sm` 与 `rgba($ftl-color-on-primary, 0.75)`；
-  - 模板源码（`code`）：不含 `type="checkbox"`；不含 `appearance`；含 `<RuleCheckbox` 且至少 30 处（实际 31 处：sx4 + ddz8 + pdk v-for1 + tdh5 + chengdu3 + hz10 = 31）；含 3 个 `game__rule-group-title` 文案 `倍数`/`牌型`/`数量`。
+  - 顺序：`flatStyle.indexOf('.game__sx-inline input') > flatStyle.indexOf('.game__sx-field input')`；`.game__sx-checks {` 在 `.game__sx-checks--three` 之前；`.game__sx-field select {` 在 `.game__sx-field--full select` 之前；
+  - 模板源码（`templateCode`，即剥注释后的整份 SFC，只对 `<template>` 语义断言）：不含 `type="checkbox"`；不含 `appearance`；含 `<RuleCheckbox` 且 ≥31 处；`field="…"` 覆盖 26 个唯一静态值（sx4/tdh 共享 4 + ddz8 + tdh allowChi + chengdu3 + hz10：`allowDiscardWin, allowMultiWin, allowRobKong, refundGangOnDraw, bombMultiplierEnabled, springMultiplierEnabled, trioWithSingleEnabled, trioWithPairEnabled, airplaneWithWingsEnabled, fourWithTwoEnabled, fourWithTwoPairKickerAllowed, fourWithTwoPairsEnabled, allowChi, exchangeThreeEnabled, lastFourForcedHu, chajiaoEnabled, hongzhong.discardable, hongzhong.meldable, hongzhong.exchangeable, hongzhong.discardMeldable, hongzhong.discardHuable, wildcard.substituteLackSuit, wildcard.asWinningTile, wildcard.useInClaims, fan.sevenPairsWithWildcard, other.tingIncludesRedDragon`）且含 `:field="f.key"`；含 3 个 `game__rule-group-title` 文案 `倍数`/`牌型`/`数量`；4 个长字段 label 写作 `class="game__sx-field game__sx-field--full"` 且包含 `data-field` 为 `multiplierCap`、`baopaiMode`、`passHuMode`、`fan.goldenWaitMode`（完整类名，缺 `game__sx-field` 即报错）。
   - 测试：`expect(readabilityProblems(style, code)).toEqual([])`；负对照：
-    - 把 `.game__sx-rules` 规则块内 `$ftl-font-md` 改 `$ftl-font-xs`（用 `style.replace(/(\.game__sx-rules,[\s\S]*?\{\s*font-size:\s*)\$ftl-font-md/, '$1$ftl-font-xs')`）→ 命中 `rule form font-size`；
+    - 把 `.game__sx-rules` 规则块内 `$ftl-font-md` 改 `$ftl-font-xs`（用 `style.replace(/(\.game__sx-rules,[^}]*?font-size:\s*)\$ftl-font-md/, '$1$ftl-font-xs')`，并断言 `weakFont` 中 `.game__sx-rules,[^}]*font-size:\s*\$ftl-font-xs` 命中）→ 命中 `rule form font-size`；
     - 去掉 `.game__sx-field input` 的 `height: 44px`（定向 replace）→ 命中 `field input`；
     - 把模板 `type="checkbox"` 注入回 `code` → 命中 template checkbox。
 - 新增斗地主分组 DOM 用例（需最小 doudizhu 配置，参考 `friend-room-rules.test.ts` `makeConfig` 的 `games.doudizhu`；复用本文件 `stubFetch`/`openFriends`/`mountGame`；`store.setActiveMode('doudizhu')`、`store.setSelectedBaseScore(15)`）：
@@ -421,3 +422,11 @@ function toggle(): void {
 | 低 L5 | 红中表单放大后超首屏需滚动，按钮在首屏外 | §7 登记高度估算（ddz 638 / sx 652 / pdk 569 / tdh 681 / chengdu 690 / sx 展开 802 / hz 936），明确面板滚动兜底与后续方案 C |
 | 低 L6 | 勾选行 35 设计高热区偏小；未选中框 `gold-deep` 对比度 ~2.1:1 偏弱 | 组件 `min-height: 44px`（整行可点）；未选中边框改 `$ftl-color-gold` |
 | 低 L7 | 范围声明「不改 input 元素」与 B1 冲突；mockup 文字与实机不符 | 已删冲突声明；mockup 对比/标注文字同步改为真实 H5 现状与 RuleCheckbox 方案 |
+
+**计划对抗审查连带修订（2026-12-27）**：勾选对勾 `translate(-1px, -1px)` 改为
+`translate(-2px, -2px)`（`-1px` 触 `ui-tokens` 发丝线闸）；`readabilityProblems` 负对照
+`weakFont` 正则改为 `/(\.game__sx-rules,[^}]*?font-size:\s*)\$ftl-font-md/`；模板闸补齐
+26 个唯一 `field` 值、3 个分组标题、4 个 `--full` 字段完整类名、2 条等特指度顺序断言；
+`friend-room-rules` 的 `fieldChecked/toggleField` helper 必须实际调用并校验 `role="checkbox"`；
+`mahjong-sx-client` 补 `role/aria-checked` 前后断言；`ruleBlock` 注明不得把被检查选择器
+写进嵌套 SCSS。
