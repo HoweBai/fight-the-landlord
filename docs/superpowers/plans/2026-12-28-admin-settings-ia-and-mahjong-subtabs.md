@@ -80,3 +80,10 @@ Files：`docs/ops/emergency-playbook.md`（每日救助→经济与救助；谓�
 - 低 9：SX modes.note 文案同步去掉计分方式。
 - 低 10：revealError 只取 pane 内错误并判空；clearErrors 清卡内全部错误。
 - 低 11：SX 互斥用例先停「计分」再保存。
+
+## 代码审查记录
+
+独立 reviewer 审 `de64101..HEAD`：0 Critical / 0 Important / 3 Minor，均已修（提交 `b4e74c6`）：
+- 探针补强：还原/保存重绘断言节点换新 + dirty/错误清除；推倒胡番表越界展开 details 断言。
+- 静态闸补 `flat: ctx.flat` / `revealError` / `dot.hidden` 针脚。
+- 更新静态闸 §13 注释（邀请码叶 2026-12-28 重新加入，旧 nav-cfg-agent-btn 仍不存在）。
