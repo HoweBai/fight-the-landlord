@@ -1,6 +1,6 @@
 # 麻将自家胡牌浮动手牌上方 + 去除方位字 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 自家胡牌/自摸事件 + 常驻胡牌张从左侧贴边槽改为浮动在自家底组（副露+手牌）正上方居中单行带；左列只归上家；自家胡状态角标取消并与听牌带互斥；座位牌去掉上/对/下可视文字（读屏用 role=group+aria-label 保留）。
 
@@ -39,7 +39,7 @@
 
 **Files:** `docs/superpowers/plans/2026-12-27-mahjong-self-hu-float.md`（及同步后的 spec）
 
-- [ ] 确认计划与 spec 的修订已落盘并提交，保证工作区干净后开工：
+- [x] 确认计划与 spec 的修订已落盘并提交，保证工作区干净后开工：
 ```bash
 git add docs/superpowers/specs/2026-12-27-mahjong-self-hu-float-design.md docs/superpowers/plans/2026-12-27-mahjong-self-hu-float.md
 git commit -m "docs: 麻将自家胡牌浮动手牌上方+去方位字实现计划及计划对抗审查
@@ -62,7 +62,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
   checks 新文案；`layout.checks` 对 `calloutSelf×ting` 豁免。
 - Consumes：既有 `hubCx`、`handTop`、`ownRiver`、`hubRect`、`rects`、`solidNames`。
 
-- [ ] **Step 1: 写失败测试（改期望 + 新增用例）**
+- [x] **Step 1: 写失败测试（改期望 + 新增用例）**
 
 在 `apps/client/test/mahjong-layout-v21.test.ts`：
 
@@ -164,12 +164,12 @@ expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutH).toBe(44);
 ```
 （替换原 `near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 242 - seatH));`）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-layout-v21.test.ts test/mahjong-board.test.ts`
 预期失败：normal rect 仍为 `{16,460,152,96}`、bannerAnchors.self `{92,508}`、源码闸缺新 check 文案、token 未定义、board 的 callout--self 位置仍为旧公式等。
 
-- [ ] **Step 3: 最小实现 `mahjong-layout-v21.ts`**
+- [x] **Step 3: 最小实现 `mahjong-layout-v21.ts`**
 
 1) token（`calloutW: 152, calloutH: 96,` 附近）：
 ```ts
@@ -246,11 +246,11 @@ expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutH).toBe(44);
   }
 ```
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-layout-v21.test.ts test/mahjong-board.test.ts` → 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/game/mahjong-layout-v21.ts apps/client/test/mahjong-layout-v21.test.ts apps/client/test/mahjong-board.test.ts
@@ -271,7 +271,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Produces：`variant?: 'stack' | 'row'`（默认 `'stack'`）；row 根类 `mj-callout--row`。
 - Consumes：既有 slot/active/huInfos/u/done 逻辑不变。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `mahjong-seat-callout.test.ts`：
 1) `base` 夹具加字段：
@@ -327,12 +327,12 @@ it('variant=row：根挂 mj-callout--row；默认/stack 不挂；row 单行 + ch
 ```
 （原 HUD 用例里的局部 `rule()` 可保留或改用顶部 helper，二选一，避免重复声明冲突。）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-seat-callout.test.ts`
 预期：row 根无 `mj-callout--row`，`.mj-callout--row` 规则不存在。
 
-- [ ] **Step 3: 实现 `MahjongSeatCallout.vue`**
+- [x] **Step 3: 实现 `MahjongSeatCallout.vue`**
 
 1) props `withDefaults` 增：
 ```ts
@@ -361,11 +361,11 @@ it('variant=row：根挂 mj-callout--row；默认/stack 不挂；row 单行 + ch
 ```
 不要改动 `.mj-callout` 基础 `z-index: 5` 与既有 `__event/__main/__sub/__chip/__more` 规则。
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-seat-callout.test.ts` → 全绿（既有源闸无裸 1px/hex/line-height 违例）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/table/mahjong/MahjongSeatCallout.vue apps/client/test/mahjong-seat-callout.test.ts
@@ -386,7 +386,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - 删除：`relation?: '上' | '对' | '下' | null` prop 与 `.mj-chip__rel` 节点/样式。
 - 保留：`relationLabel?: string`（默认 `''`），输出到 `.mj-chip__nameline` 的 `role="group"` + `:aria-label="relationLabel || undefined"`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `mahjong-seat-chip.test.ts`：
 1) `UI 修复…` 用例里 `themed` 删除 `relation: '上',`，改为：
@@ -430,12 +430,12 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
   expect(boardCode).not.toContain('relationOf(');
   ```
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-seat-chip.test.ts test/mahjong-board.test.ts`
 预期：`.mj-chip__rel` 仍存在；nameline 无条件 role/aria-label；源码仍含 `mj-chip__rel`/`relationOf(`。
 
-- [ ] **Step 3: 实现（Chip + Board 方位/关系一次改完）**
+- [x] **Step 3: 实现（Chip + Board 方位/关系一次改完）**
 
 **`MahjongSeatChip.vue`**
 1) 文件头注释：「四色主题 + 方位 + 无余额隐藏分数行」→「四色主题（无方位文字）+ 无余额隐藏分数行」。
@@ -464,11 +464,11 @@ function relationLabelOf(side: Side): string {
 2) 模板座位牌 props：删除 `:relation="relationOf(p.side).text"`，改
 `:relation-label="relationLabelOf(p.side)"`。
 
-- [ ] **Step 4: 跑绿**
+- [x] **Step 4: 跑绿**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-seat-chip.test.ts test/mahjong-board.test.ts` → 全绿。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/table/mahjong/MahjongSeatChip.vue apps/client/src/components/table/mahjong/MahjongBoard.vue apps/client/test/mahjong-seat-chip.test.ts apps/client/test/mahjong-board.test.ts
@@ -494,7 +494,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
   - `badgesBySeat` 自家 `v.hu` 不产生 status；
   - 自家 callout `:variant="p.side === 'self' ? 'row' : 'stack'"`。
 
-- [ ] **Step 1: 写失败测试（新增用例；relation 断言已在 Task 3 改完）**
+- [x] **Step 1: 写失败测试（新增用例；relation 断言已在 Task 3 改完）**
 
 `mahjong-board.test.ts` 在 `SeatCallout 事件 / 胡牌张 chip（Task 5）` describe 内新增用例（含 Task 3 已合入的旋转/默认夹具断言）：
 ```ts
@@ -615,12 +615,12 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 ```
 （`boardCode` 已在该测试文件定义；如格式/变量名不同以文件为准。）
 
-- [ ] **Step 2: 跑红**
+- [x] **Step 2: 跑红**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-board.test.ts`
 预期失败：callout self 无 row 类；新增角标/互斥/托管/5 胡用例失败（relation 断言已在 Task 3 随实现变绿）。
 
-- [ ] **Step 3: 实现 `MahjongBoard.vue`**
+- [x] **Step 3: 实现 `MahjongBoard.vue`**
 
 1) `myHuShown` + `myTingVisible`（约 `:141-179`）：
 ```ts
@@ -647,12 +647,12 @@ const myTingVisible = computed(
           :variant="p.side === 'self' ? 'row' : 'stack'"
 ```
 
-- [ ] **Step 4: 跑绿（定向 4 文件）**
+- [x] **Step 4: 跑绿（定向 4 文件）**
 
 `corepack pnpm -C apps/client test -- --run test/mahjong-layout-v21.test.ts test/mahjong-board.test.ts test/mahjong-seat-callout.test.ts test/mahjong-seat-chip.test.ts`
 预期全绿（每任务提交前都跑这 4 文件）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add apps/client/src/components/table/mahjong/MahjongBoard.vue apps/client/test/mahjong-board.test.ts
@@ -669,13 +669,13 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 - Modify: `docs/superpowers/plans/2026-12-27-mahjong-self-hu-float.md`（勾选 + 审查记录）
 - 必要时：`docs/superpowers/specs/2026-12-27-mahjong-self-hu-float-design.md`（偏差台账）
 
-- [ ] **Step 1: 定向回归**
+- [x] **Step 1: 定向回归**
 
 ```bash
 corepack pnpm -C apps/client test -- --run test/mahjong-layout-v21.test.ts test/mahjong-board.test.ts test/mahjong-seat-callout.test.ts test/mahjong-seat-chip.test.ts
 ```
 
-- [ ] **Step 2: 客户端全量测试 + 类型检查 + H5 构建**
+- [x] **Step 2: 客户端全量测试 + 类型检查 + H5 构建**
 
 ```bash
 corepack pnpm -C apps/client test
@@ -684,15 +684,15 @@ corepack pnpm -C apps/client run build:h5
 ```
 如实记录既有无关失败（如 `app-endpoint.test.ts`）；任何本轮引入失败必须修。
 
-- [ ] **Step 3: 真浏览器（如环境具备）**
+- [x] **Step 3: 真浏览器（如环境具备）**
 
 `node scripts/browser-e2e.mjs`（本轮无 e2e 选择器变更）；若缺真栈/依赖则如实记录未执行。可选：本地 H5 起服后截图确认浮条与方位字视觉。
 
-- [ ] **Step 4: 代码审查（独立子代理，BASE..HEAD）**
+- [x] **Step 4: 代码审查（独立子代理，BASE..HEAD）**
 
 派发独立 reviewer 审 diff，对照 spec/plan 检查：Critical/Important 必须修并补测试；审查结论写进本计划与 spec 审查记录。
 
-- [ ] **Step 5: 计划状态提交 + 工作区干净**
+- [x] **Step 5: 计划状态提交 + 工作区干净**
 
 ```bash
 git add docs/superpowers/specs/2026-12-27-mahjong-self-hu-float-design.md docs/superpowers/plans/2026-12-27-mahjong-self-hu-float.md
@@ -715,3 +715,22 @@ git status --short   # 必须为空（计划已在 Task 0 入库，本步提交�
 | 低 L1 | row `z-index: 7` 与基础 `z-index: 5` 的顺序未钉 | callout 测试增加 `style.search(row) > style.search(base)` 顺序断言 |
 | 低 L2 | 计划文件未入库时 `git status` 不可能为空；Task 4 跑红描述残留 relation 断言 | 新增 Task 0 提交计划；Task 5 Step 5 先提交计划再校验干净；修正 Task 4 跑红预期 |
 | 低 L3 | Board 无 `:relation=` 残留源闸；spec §5 的 Board 5 胡断言未落地 | Task 3 增加 `boardCode` 不含 `:relation=`/`relationOf(`；Task 4 新增 Board 层 5 胡 → 3 chip + `+2` 用例 |
+
+
+## 代码审查记录
+
+**独立代码审查（2026-12-27，子代理，范围 `666823f..b5561aa`）**：结论「可交付」，无 Critical / Important，3 条 Minor 已全部处理（提交 `f2c0223`）：
+
+| 级别 | 问题 | 处置 |
+|---|---|---|
+| Minor 1 | 布局测试用 `STATES.top29` 无自家副露，`melds.self.rect` 为零矩形，`hit(calloutSelf, melds.self.rect)` 恒真 | 改用 `STATES.mid` 并断言 `melds.self.rect.width > 0` |
+| Minor 2 | 缺「自家未胡仅『听』仍渲染 self-status」断言；自家胡 + tingSeats 未同测 | 新增 `tingSeats:[0]` → `self-status` 为 `听`；`both` 用例补 `tingSeats:[0]` 断言仍无 self-status |
+| Minor 3 | 布局注释仍写「四家 152×96」；callout 头注释未提 variant；chip 用例标题陈旧 | 三处注释/标题更新 |
+
+## 验证结果（2026-12-27）
+
+- 定向 4 文件：`144 passed`（修复后重跑）。
+- 客户端全量：`2502 passed | 2 skipped`；唯一失败 `test/app-endpoint.test.ts`（既有无关 SyntaxError，0 test；与改动前一致）。
+- `corepack pnpm -C apps/client run lint`：通过（vue-tsc 无输出）。
+- `corepack pnpm -C apps/client run build:h5`：`DONE Build complete.`（修复后重跑）。
+- 真浏览器 e2e：未执行（本轮无 e2e 选择器变更，环境未起真栈）。

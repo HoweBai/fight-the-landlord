@@ -286,3 +286,8 @@
 **计划对抗审查连带修订（2026-12-27）**：`role="group"` 改为条件绑定
 `:role="relationLabel ? 'group' : undefined"`（仅在传入 `relationLabel` 时输出），
 避免与「无 `relationLabel` 时无 `role`」判据冲突；其余实施顺序/断言补强见计划审查记录。
+
+**代码审查（2026-12-27，子代理，`666823f..b5561aa`）**：结论「可交付」，无 Critical/Important；
+3 条 Minor（selfMeld 恒真断言、缺自家「听」角标断言、陈旧注释）已修（`f2c0223`）。
+最终验证：定向 4 文件 144 passed；客户端全量 2502 passed | 2 skipped（仅既有无关
+`test/app-endpoint.test.ts` 失败）；lint 通过；build:h5 通过；真浏览器 e2e 未执行。
