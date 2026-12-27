@@ -1,8 +1,8 @@
 # 川麻牌桌座位牌瘦身 + 居中操作条（方案 B · 72% 半透明面板）实现计划
 
 > 对应 spec：`docs/superpowers/specs/2026-12-27-mahjong-table-compact-actions-design.md`
-> 分支：`dev`。纯客户端展示层切片。
-> 验证命令（每任务后跑定向 + 最终全量）：
+> 分支：`dev`。纯客户端展示层切片。已过独立计划对抗审查并修订（见文末「计划审查记录」）。
+> 验证命令：
 > - 定向：`pnpm -C apps/client exec vitest run test/<file>.test.ts`
 > - 全量：`pnpm -C apps/client test`、`pnpm -C apps/client run lint`
 
@@ -11,134 +11,120 @@
 - 不改协议/服务端/规则/结算/音效/大厅/历史/admin/其它玩法牌桌/历史布局文件 `mahjong-layout(-v2/-v3).ts`。
 - 不改决策带、听牌带、自家胡牌浮条、座位 callout 组件、手牌/牌河/中央盘几何。
 - 不新增 JS 计时器、不新增动画类；所有新样式走 `--mj-u`/`--mj-hs` 与 SCSS token，无裸 hex / 裸 `1px`。
-- 每个任务：先写/改失败测试 → 跑红 → 最小实现 → 跑绿 → 提交（commit 尾行 attribution）。
-- 不夹带无关重构；每任务只碰需要的文件。
+- **每个提交都保持全量 client 测试与 `pnpm -C apps/client run lint` 绿**（因此布局/PlayActions/Board 必须同一原子提交，见计划审查 高 1）。
+- TDD：先改/写失败测试 → 跑红 → 最小实现 → 跑绿 → 提交（commit 尾行 attribution）。
+- 不夹带无关重构。
 
-## Task 1：布局 v21 几何 + checks（`mahjong-layout-v21.ts`）
-
-**Files**：`apps/client/src/game/mahjong-layout-v21.ts`、`apps/client/test/mahjong-layout-v21.test.ts`
-
-**Interfaces**：
-- `MAHJONG_TABLE_TOKENS_V21`：`seatPlateW: 116`、`topPlateTop: 84`、`sidePlateTop: 290`；新增
-  `badgeOutY: 12`、`sideBackGap: 48`、`playBtnW: 88`、`playBtnH: 56`、`playBtnGap: 8`；删除 `discardW`、
-  `discardH`、`discardTop`、`playSlotGap`、`badgeOverhangTop`、`badgeOverhangBottom`、`selfPlateTop`。
-- `TableLayoutV21`：删除 `discard`、`playSlots`；新增 `playBar: Rect`（恒等于 `prompt`，不在 `rects`）。
-  `BaseLayout` 同步删除 discard/playSlots 字段。
-- `hud = clamp(rawHud, 1, 1.4)`（删除 `maxHandHalf`/`hudByWidth`）。
-
-**步骤（TDD）**：
-1. 改 `mahjong-layout-v21.test.ts`：
-   - 删除/替换 `discard`/`playSlots`（约 228-230、508-510、535、558、572-573、626-629、695-698、748、762、928-929、933-959、995-999 等）、widthCap 用例、`156` 相关断言、旧 callout/badge/selfPlate/backs 冻结值；
-   - 源码 needle 删除 `'playSlots 未随 discard 上移'`（约 1188），新增 playBar/按钮 fit 等 check 文案断言；
-   - 「座位牌信息区安全边」用例（约 1233-1261）按新口径重写：头像 30h、右 padding 6h、信息区 70h（40h 文字区+gap/留白），上下角标侵入 6h 与文本顶 ≥8.5h 留 ≥2.4h，不再断言 38h/48h；
-   - 新增/更新精确锚点（base 1334×750 hud1）：
-     `seatPlates.top {1206,84,116,48}`、`left {12,290,116,48}`、`right {1206,290,116,48}`、
-     `self {12,556,116,48}`；`playBar = prompt {387,454,560,122}`；
-     badges：top `lack {1294,72}` / `status {1294,126}` / `dealer {1202,72}` / `trustee {1202,126}`；
-     left `lack {100,278}` / `status {100,332}` / `dealer {8,278}` / `trustee {8,332}`；
-     right `lack {1294,278}` / `status {1294,332}` / `dealer {1202,278}` / `trustee {1202,332}`；
-     self `lack {100,544}` / `status {100,598}` / `dealer {8,544}` / `trustee {8,598}`；
-     callouts：top `{1162,148,152,96}`、left `{16,178,152,96}`、right `{1162,354,152,96}`、
-     self `{427,580,480,44}`；bannerAnchors：top `{1238,196}`、left `{92,226}`、right `{1238,402}`、self `{667,602}`；
-     backs.left `left=176`、right 右缘 `1158`、melds.left `left=210.34`；
-   - hud1.4（1623.076923×750）：`seatW=162.4`、`seatH=67.2`、`topPlate.left=1448.676923`、`top=84`、
-     `left/right plate.top=290`、`selfPlate.top=532`、`outY=16.8`、`badgeW=50.4`、
-     `top.lack {1568.676923,67.2}`、`top.status top=142.8`、`top.dealer {1444.676923,67.2}`、
-     `left.lack {132,273.2}`、`left.status top=348.8`、`left.dealer {8,273.2}`、
-     `self.lack top=515.2`、`self.status top=590.8`、callouts top 172 / left 173.2 / right 378 / self 580、
-     backs.left `left=222.4`、`leftMeldX=256.74`；
-   - `1334×750 {hudScale:1.4}` → `l.hud=1.4` 且 checks 空（替换旧 widthCap 断言）；新增
-     `1334×750 {hudScale:1.4}` × 16 态矩阵 checks 全空（约 16 例，总例数另注）；
-   - `playBar` 与 prompt 矩等；`expect('discard' in l).toBe(false)`、`expect('playSlots' in l).toBe(false)`、
-     `expect('playBar' in l.rects).toBe(false)`；
-   - 400 例主矩阵与 256 例 HUD 矩阵维持 checks 空；角标仅覆盖自己座位牌且不撞上浮手牌/callout；
-     侧牌列距侧 callout ≥4；token 表断言更新（`seatPlateW=116`、`badgeOutY=12`、`sideBackGap=48`、`playBtnW/H/Gap`）。
-2. 运行 `pnpm -C apps/client exec vitest run test/mahjong-layout-v21.test.ts` → 红。
-3. 实现 token/几何/checks（按 spec §5.1 代码片段）。要点：
-   - `badgeOverhangRight: 8`、`dealer/trustee` 左溢 −4 不乘 hud；`badgeOutY` 乘 hud；
-   - `sideBackLeft = outer + seatW + T.sideBackGap`（48）；checks 同步；
-   - `playBar = prompt` 且不加入 `rects`；rects 去掉 `discard/playSlot1/playSlot2`；
-   - prompt 碰撞名单去掉 `discard/playSlot1/playSlot2`；删除废弃 checks；新增 playBar/fit/liftedHand/badge/backs-gap checks。
-4. 跑绿；如矩阵报碰撞，按报错微调锚点并记录（提交信息 / spec §8）。
-5. 提交 `feat(client): 麻将布局 v21 座位牌 116 瘦身 + 角标骑边 + 居中操作条几何`。
-
-## Task 2：座位牌组件瘦身（`MahjongSeatChip.vue`）
+## Task 1：座位牌组件瘦身（`MahjongSeatChip.vue`，独立可提交）
 
 **Files**：`apps/client/src/components/table/mahjong/MahjongSeatChip.vue`、`apps/client/test/mahjong-seat-chip.test.ts`
 
 **步骤（TDD）**：
-1. 更新 `mahjong-seat-chip.test.ts`：头像盒断言 `30px * var(--mj-u, 1)`；`.mj-chip` padding 右距 `6px`
-   （断言不含 `38px`）；昵称 15px / 分数 12px / 省略规则断言保持。
-2. 跑红。3. 改 `MahjongSeatChip.vue`：`.mj-chip` padding `4h 6h 4h 4h`；`.mj-chip__avatar-box`
-   宽高 30px；文件头注释同步（去「右侧 38h padding 为角标安全区」）。4. 跑绿；提交
-   `feat(client): 麻将座位牌瘦身（头像 30h、去右侧 38h 留白）`。
+1. 更新 `mahjong-seat-chip.test.ts`：
+   - 头像盒断言保留 `30px * var(--mj-u, 1) * var(--mj-hs, 1)`（写进 `--mj-u * --mj-hs` 表）；
+   - `.mj-chip` padding 断言右距 `6px`，且规则中不含 `38px`；
+   - 头注释断言不需要；其余昵称 15 / 分数 12 / 省略规则保持。
+2. 跑红 → 改 `MahjongSeatChip.vue`：`.mj-chip` padding `4h 6h 4h 4h`；`.mj-chip__avatar-box` 宽高 `30px * u * hs`；文件头注释改为「无右侧角标留白；文本区 70h−4px」。
+3. 跑绿 → 提交 `feat(client): 麻将座位牌瘦身（头像 30h、去右侧 38h 留白）`。
 
-## Task 3：居中操作条组件（`MahjongPlayActions.vue`）
+## Task 2：布局 v21 + 居中操作条组件 + Board 接线（同一原子提交）
 
-**Files**：`apps/client/src/components/table/mahjong/MahjongPlayActions.vue`、`apps/client/test/mahjong-play-actions.test.ts`
+> 原因：布局删除 `discard/playSlots`、PlayActions 改必填 `barStyle`、Board 改接线与显示门控三者互为编译/运行依赖，拆开提交会让中间提交全量测试/vue-tsc 红。
 
-**Interfaces**：props `barStyle: CSSProperties`（替代 `discardStyle/slot1Style/slot2Style`）；其余 props/emit 不变。
+**Files**：
+- `apps/client/src/game/mahjong-layout-v21.ts`
+- `apps/client/src/components/table/mahjong/MahjongPlayActions.vue`
+- `apps/client/src/components/table/mahjong/MahjongBoard.vue`
+- `apps/client/test/mahjong-layout-v21.test.ts`
+- `apps/client/test/mahjong-play-actions.test.ts`
+- `apps/client/test/mahjong-board.test.ts`
 
-**步骤（TDD）**：
-1. 重写 `mahjong-play-actions.test.ts`：
-   - base props 改 `barStyle`（示例 `{position:'absolute', left:'531.54px', top:'454px', width:'560px', height:'122px'}`）；
-   - 根 `.mj-play` style 含四值；DOM 按钮顺序（胡+杠+选中时）为 `胡`、`杠`、`出牌`；无胡/杠时仅 `出牌`；
-   - 「出牌始终渲染；selectedCount 0/2 disabled，1 可点 emit discard」；busy 全禁；胡/报听/杠/多杠/浮层行为断言沿用（data-slot 选择器保留）；
-   - 源码闸：`.mj-play` 含 `rgba($ftl-color-mj-hub-core, .72)`（或等价 `.72` 写法）、
-     `rgba($ftl-color-mj-gold, .55)`、`calc(16px * var(--mj-u, 1))`、`pointer-events: none`、`overflow: visible`；
-     `.mj-play__btn` 含 `88px`、`56px`、`21px`、`gap: calc(4px * var(--mj-u, 1) * var(--mj-hs, 1))`、`pointer-events: auto`；
-     `.mj-play__row` gap `calc(8px * var(--mj-u, 1))`（不乘 hs）；
-     `.mj-play__gang-picker` 含 `bottom: calc(100% + 8px * var(--mj-u, 1))`、`left: 50%`、`translateX(-50%)`、`pointer-events: auto`；
-     仍无裸 hex / 裸 1px / animation；
-   - 浮层几何模型测试重写（替换旧 playSlots 左弹模型，约 194-239）：对多视口，
-     `pickerH = 80*u*h + 6*u*h + 12*u*h + 4`，断言 `bar.top − 8u − pickerH ≥ 0`（向上不越画布顶）；
-     宽度 `pickerW = 190*u*h + 12*u*h + 4` 以 3 按钮居中行与 2 按钮居中行为例，断言 picker 左/右界在 `[0, designW]`；
-     `bar` 底 576 与 ting/calloutSelf 不交。
-2. 跑红。3. 重写组件模板/样式（按 spec §5.3）：根 `.mj-play` = 面板；`.mj-play__row` flex 居中；
-   `.mj-play__slot` 为 flex item（relative 以锚定浮层）；`出牌` 放 DOM 最后；按钮 88×56h/字号 21h；
-   浮层向上居中弹出；`u`/`hud` props 保留（供 `scaled()` 用）；`overflow: visible`。
-4. 跑绿；提交 `feat(client): 麻将自身回合操作条改居中 88×56 半透明面板`。
+### 2.1 布局接口
 
-## Task 4：Board 接线与方案 B 显示门控（`MahjongBoard.vue`）
+- Tokens：`seatPlateW 116`、`topPlateTop 84`、`sidePlateTop 290`；新增 `badgeOutY 12`、`sideBackGap 48`、`playBtnW 88`、`playBtnH 56`、`playBtnGap 8`；删除 `discardW/H/discardTop/playSlotGap`、`badgeOverhangTop/Bottom`、死 token `selfPlateTop`。
+- `hud = clamp(rawHud, 1, 1.4)`（删除 `maxHandHalf`/`hudByWidth`）。
+- 几何：见 spec §5.1；`sideBackLeft = outer + seatW + T.sideBackGap`（左右两侧含右列 `sideBackRight` 都必须用 `T.sideBackGap` 取代字面量 44）；`selfPlateTop = handTop - T.handLift - 4 - badgeOutY*hud - seatH`。
+- `playBar`：帧内 `const playBar = prompt`（供 checks），`BaseLayout` 增 `playBar: Rect`（帧返回 `playBar: prompt`），输出层 `playBar: tr(base.playBar)`（与已 `tr` 的 `prompt` 同值）；`TableLayoutV21` 删除 `discard/playSlots`、新增 `playBar`；`rects` 不加入 `playBar`，删 `discard/playSlot1/playSlot2`。
+- checks：按 spec §5.1 新增/删除/替换；**新文案逐字**：`playBar 未对齐 prompt`、`playBar 未水平居中`、`playBar 尺寸异常`、`操作条按钮行超出面板`、`操作条按钮高度超出面板`、`cornerBadge ${side}.${slot}×上浮手牌 相交`、`rightBacks 距 calloutRight 不足 4`、`leftBacks 距 calloutLeft 不足 4`。
 
-**Files**：`apps/client/src/components/table/mahjong/MahjongBoard.vue`、`apps/client/test/mahjong-board.test.ts`
+### 2.2 PlayActions
 
-**步骤（TDD）**：
-1. 改 `mahjong-board.test.ts`：
-   - Task 4 第一用例（约 1023）：play 我回合未选牌且无胡/杠/报听 → `.mj-play` 不存在；点 wan1 → `.mj-play`
-     存在且根 style 含 `layout.playBar` 四值、`.mj-play__discard` 启用；点出牌 emit；再次点选取消 → `.mj-play` 消失；
-     busy 时选中后按钮禁用；
-   - 胡/杠用例：`.mj-play` 立即显示（未选牌），`.mj-play__discard` disabled；胡/杠点击 emit 不变；
-     多杠浮层列表不变；选中 1 张后出牌启用；
-   - SX 报听用例（约 2249-2275）：未选牌时 `.mj-play` 存在且 `[data-slot="ting"]` 仍存在、报听 disabled；
-     选中合法报听牌后启用并 emit（补断言）；
-   - claim/rob/exchange/lack/等待/托管用例：保持 `.mj-play` 不存在；
-   - 响应式 DOM 断言（约 1782-1879）：`.mj-play` 的 style 对照 `layout.playBar`；
-     座位牌 `116*hud`；badge 位置按新 layout 值（去硬编码 254/6）；selfPlate top = `r2(m.height - 124 - 10 - 12h - seatH)`；
-     旧 `playSlots` 用例重写为操作条居中/浮层；
-   - `findComponent(MahjongPlayActions)` 用例（约 2137-2165）：未选牌时组件不存在，选牌后存在且 props 含 barStyle；
-   - xlch_hz 已胡用例（约 2301+）：选中后再找 `.mj-play__discard`（现有流程已是先选牌，确认仍绿）；
-   - 双击仍直接 discard（现有用例保留）；如可构造，血流自家胡牌浮条与操作条同时存在且均渲染。
-2. 跑红。3. 实现 Board：新增 `playBarVisible = playActionsVisible && (selected.length===1 || playHuOption ||
-   playGangOptions.length>0 || playTingTiles.length>0)`；模板 `v-if="playBarVisible"`、
-   `:bar-style="rectStyle(layout.playBar)"`；删除旧 discard/playSlots 接线；注释同步。
-4. 跑绿；提交 `feat(client): 麻将操作条方案 B 显示门控与居中槽位接线`。
+- props 改 `barStyle: CSSProperties`（删 discardStyle/slot1Style/slot2Style）；模板/样式按 spec §5.3：根面板 72% hub-core + 金边 .55 + radius 16u + 阴影 + `overflow: visible` + `pointer-events:none`；`.mj-play__row` flex 居中 gap `8px * u`（不乘 hs）；按钮 88×56h、字号 21h、保留 `gap: 4px * u * hs`、`pointer-events:auto`；DOM 顺序 胡/报听 → 杠 → 出牌；浮层 `bottom: calc(100% + 8px * u); left:50%; transform:translateX(-50%); z-index:1; pointer-events:auto`，**删除旧 `right:` 与 `top: 0`**；保留 root `z-index:4`、按钮 `min-height:0`、`[disabled] opacity:.5`。
 
-## Task 5：全量验证与收尾
+### 2.3 Board
 
-1. `pnpm -C apps/client test`（全部 client 测试）。
-2. `pnpm -C apps/client run lint`（vue-tsc）。
-3. 如 `mahjong-skin.test.ts` / `animations.test.ts` / 其它源码闸因新样式报错，只按规则修（不豁免闸）。
-4. 核对 mockup 最终几何（已按 290/84/532/48 重绘）与实现一致；如实现微调则重绘并提交。
+- 新增 `playBarVisible = playActionsVisible && (selected.length===1 || playHuOption !== null || playGangOptions.length>0 || playTingTiles.length>0)`；模板 `v-if="playBarVisible"`、`:bar-style="rectStyle(layout.playBar)"`；删除 discard/playSlots 接线与旧注释。
+
+### 2.4 测试（先写红）
+
+**`mahjong-layout-v21.test.ts`**（逐项替换为新精确值，不删除断言）：
+- base 1334×750：spec §6 列出的 seatPlates/badges/callouts/bannerAnchors/backs/melds/playBar 精确值；`'discard' in l === false`、`'playSlots' in l === false`、`'playBar' in l.rects === false`；token 表断言 `seatPlateW=116`、`topPlateTop=84`、`sidePlateTop=290`、`badgeOutY=12`、`sideBackGap=48`、`playBtnW/H/Gap`，并断言死 token 缺席（`discardW/discardH/discardTop/playSlotGap/badgeOverhangTop/badgeOverhangBottom/selfPlateTop`）。
+- hud1.4 1623.076923×750：spec §6 精确值。
+- `1334×750 {hudScale:1.4}` → `hud=1.4` 且 checks 空；新增 `1334×750 {hudScale:1.4}` × 16 态矩阵 checks 全空（16 例）。
+- 400 例主矩阵 + 256 例 HUD 矩阵 checks 空；缩放循环加 `rectEq(l.playBar, base.playBar, 'playBar')`；cap 用例（`3000×750`、`1334×1334`、`4000×1500`）加 `expect(l.playBar).toEqual(l.prompt)`。
+- 源码 needle 删除 `playSlots 未随 discard 上移`，新增上面 8 条新 check 文案。
+- 「座位牌信息区安全边」用例重写：
+  - `infoLeft = plate.left + (1px? 不参与) + 4h + 30h + 6h = 40h`（文本区起点；相对 plate 左缘）；`infoRight = plate.left + plate.width - 6h - 2px (border) = 110h - 2px`；宽 `70h − 4px`（左右 border）；
+  - 两行文本高 `15h*1.15 + 12h*1.15 = 31.05h`，居中于 `40h − 2px` 可用高 → 文本顶 `≈ 8.475h`、底 `≈ 39.525h`；lack/dealer 内沿 = `plate.top + 6h` → 与文本顶余量 `≈2.475h ≥ 2.4h`；status/trustee 内沿 = `plate.bottom − 6h` → 与文本底余量 `≈2.475h`；
+  - 头像盒顶 = `plate.top + 9h`，与顶部角标内沿 `6h` 余量 `3h`；
+  - 横向不再要求留白（角标允许压在牌面上下 6h 条带内）。
+- 其余旧锚点（约 532-541、600-624、657、677、689-692、712-713、747、861-862、914、957、969/979、991-993、1001-1004、1213 等）逐项改为新值/公式（`seatW=116h`、`backsX=12+seatW+48`、`topPlateTop=84`、`sidePlateTop=290`、callout 公式、`selfPlateTop=handTop−10−4−12h−seatH`）。
+
+**`mahjong-play-actions.test.ts`**：
+- 删 `slot1/slot2`（`noUnusedLocals`）；base props 改 `barStyle`（示例 `{position:'absolute', left:'387px', top:'454px', width:'560px', height:'122px'}`，u=1 设计坐标）。
+- 根 `.mj-play` style 含四值；DOM 按钮顺序（胡+杠+选中）`['胡','杠','出牌']`；无胡/杠仅 `出牌`；出牌始终渲染/disabled 规则；busy 全禁；胡/报听/杠/多杠/浮层行为沿用（删除旧 `slot.attributes('style')` 含 `top: 586/514` 断言 L92/L105）。
+- 源码闸（用已有规则提取 helper 取单条规则体，容忍 `.72`/`0.72`）：
+  - `.mj-play`：`rgba($ftl-color-mj-hub-core, .72)`、`rgba($ftl-color-mj-gold, .55)`、`calc(16px * var(--mj-u, 1))`、`pointer-events: none`、`overflow: visible`、`z-index: 4`；
+  - `.mj-play__row`：`gap: calc(8px * var(--mj-u, 1))` 且不含 `--mj-hs`；
+  - `.mj-play__btn`：`88px`、`56px`、`21px`、`gap: calc(4px * var(--mj-u, 1) * var(--mj-hs, 1))`、`pointer-events: auto`、`min-height: 0`；
+  - `.mj-play__gang-picker`：`bottom: calc(100% + 8px * var(--mj-u, 1))`、`left: 50%`、`translateX(-50%)`、`pointer-events: auto`，**且不含 `top:` 与 `right:`**；
+  - 仍无裸 hex / 裸 1px / animation。
+- 浮层几何模型（替换旧 playSlots 左弹模型）：
+  - 对多视口（1334×750、1280×720、1280×590、844×390、800×450、1024×768、2400×1080）取 `m = layoutMetrics(vw,vh)`、`layout`；
+  - `u = layout.u`（设计画布口径 u≈1）、`h = layout.hud`；真实按钮槽顶 `slotTop = bar.top + (bar.height − 56*u*h)/2`（`bar=layout.playBar`）；
+  - `pickerH = 80*u*h + 6*u*h + 12*u*h + 4`；断言 `slotTop − 8*u − pickerH ≥ 0`；
+  - 2 按钮行（杠+出牌）：`rowW = 2*88*u*h + 8*u`；杠按钮中心 `cx = bar.left + (bar.width − rowW)/2 + 44*u*h`；
+    3 按钮行（胡+杠+出牌）：`rowW = 3*88*u*h + 16*u`；`cx = bar.left + (bar.width − rowW)/2 + (88+8+44)*u*h`；
+    `pickerW = 190*u*h + 12*u*h + 4`；断言 `cx − pickerW/2 ≥ 0` 且 `cx + pickerW/2 ≤ layout.designW`；
+  - `bottom(layout.playBar) ≤ layout.ting.bandTop − 4 + 0.01` 且 `≤ layout.callouts.self.top − 4 + 0.01`（≥4 gap）。
+
+**`mahjong-board.test.ts`**：
+- `:1023` 用例：未选牌且无胡/杠/报听 → `.mj-play` 不存在；点 wan1 → `.mj-play` 存在且根 style 含 `layout.playBar` 四值、`.mj-play__discard` 启用、点击 emit；取消选中（`vi.spyOn(Date, 'now')` 推进 > 400ms 后再次点击同牌）→ `.mj-play` 消失（`mockRestore`）；busy 选中后禁用。
+- `:1077-1082` 胡/杠用例：删旧 playSlot style 断言；改断言 `.mj-play` 根 style = layout.playBar、DOM 顺序「胡、杠、出牌」、未选牌时出牌 disabled、选 1 张后启用；emit 断言不变。
+- `:1782-1822` / `:1824-1853` 响应式用例：先点选一张手牌（或挂 hu 夹具）让 `.mj-play` 出现；`.mj-play` style `left/top/width/height` 对照 `layout.playBar`；`seatW = 116*hud`；`right-lack top` 对照 `layout.cornerBadges.right.lack.top`（去硬编码 254）；selfPlate top / self-lack top 用新公式（`m.height−124−10−12h−seatH` 等）；删旧 discard 公式断言。
+- `:1855-1879` 旧 playSlots 用例重写为操作条居中（`.mj-play` style 与 `layout.playBar` 一致，hu/gang data-slot 不再带内联 top）。
+- `:1940-1963` 座位区安全用例：`seatW = 116*hud`，其余按新公式。
+- `:2045-2081` 与 `:2137-2193` widthCap 断言：`layout.hud` 改为 `1.4`（800×450 等）或断言与 `mahjongHudScale(m.scale)` 一致；标题去掉「窄帧 1.32531」；`:2137-2193` 重写为先选牌使 PlayActions 出现，保留 `hud`、`u`、`barStyle` 四值断言。
+- `:2249-2275` SX 报听：未选牌 `.mj-play` 存在且 `data-slot="ting"` 存在、`disabled`；选中合法牌后启用并 emit `declareTing`（若夹具需要 `tingTile`，补选中 `declareTingTiles` 对应牌）。
+- 等待/claim/rob/exchange/lack/托管隐藏用例保留；补一个「已选牌/有胡 claims + trustee=true」→ `.mj-play` 不存在（防空断言）。
+- xlch_hz 已胡用例（约 2301+）：已是先选牌再点出牌，确认绿。
+
+**步骤**：写测试 → 跑红 → 实现 layout → PlayActions → Board → 跑定向三文件绿 → 跑 `pnpm -C apps/client run lint` → 提交
+`feat(client): 麻将座位牌瘦身几何 + 居中操作条（方案 B · 72% 半透明面板）`。
+
+## Task 3：全量验证与收尾
+
+1. `pnpm -C apps/client test`。
+2. `pnpm -C apps/client run lint`。
+3. 源码闸/动画测试若有报错，只按规则修（不豁免闸）。
+4. 核对 mockup 最终几何与实现一致；如实现微调则重绘并提交。
 5. 独立 code review（子代理）→ 修复 Critical/Important → 重跑验证。
 6. 更新 spec/plan 状态与审查记录；确认工作区干净。
 
 ## 回归预期
 
 - client 全量测试通过数不低于当前基线；`vue-tsc` 无错误。
-- 布局 400 例 + 256 例 HUD 矩阵 + 新增 1334×750 hud1.4 矩阵 checks 全空。
-- 无协议/服务端改动；`git diff --stat` 仅含 spec/plan/mockup 与上述 4 个客户端源文件 + 对应测试。
+- 布局 400 例 + 256 例 HUD 矩阵 + 新增 1334×750 hud1.4 16 例矩阵 checks 全空。
+- 无协议/服务端改动；仅 spec/plan/mockup + 4 个客户端源文件 + 对应测试变更。
 
-## 计划审查记录
+## 计划审查记录（独立计划对抗审查 · 2026-12-27）
 
-（待计划对抗审查后回填）
+| 级别 | 发现 | 处置 |
+|---|---|---|
+| 阻断 1 | Board 测试遗漏 widthCap 断言（`:2045-2081`、`:2137-2193`，800×450 删 cap 后 hud=1.4） | 已写入 Task 2 Board 测试清单；改断言为 1.4/与 `mahjongHudScale` 一致 |
+| 阻断 2 | Board 响应式用例默认未选牌却查 `.mj-play`（`:1782-1822`、`:1824-1853`），另漏 `:1953`、`:1077-1082` | 已改：用例先选牌/挂 hu 夹具；补 `:1940-1963`、`:1077-1082` 重写说明 |
+| 高 1 | Task 1/2/3 分开提交会使中间提交全量红/vue-tsc 红 | 已合并布局+PlayActions+Board 为同一原子提交 Task 2；SeatChip 独立 |
+| 高 2 | `playBar` 输出未走 `tr()` 可假绿 | 已定：帧内 `playBar=prompt`、`BaseLayout` 返回 `playBar: prompt`、输出 `tr(base.playBar)`；缩放循环/cap 用例断言 `playBar` |
+| 高 3 | Picker 源码闸缺负断言（残留 `top:0`/`right:` 假绿） | 已加：picker 不含 `top:`/`right:`；保留 root `z-index:4`、按钮 `min-height:0`；规则体提取容忍 `.72/.72` |
+| 高 4 | 安全边数值按字面会误红（8.485 vs 8.475、70h−4px） | 已改为文本顶 ≈8.475h、信息区 70h−4px、余量 ≥2.4h，并补头像顶 9h vs 6h 余量 3h |
+| 低 | 行号清单/死 token 断言/BaseLayout 归属/右列 44/取消选中时序/hud 断言保留/浮层模型真实 slotTop/needle 文案/noUnusedLocals/旧 slot style 断言 | 已全部纳入 Task 2 清单 |
