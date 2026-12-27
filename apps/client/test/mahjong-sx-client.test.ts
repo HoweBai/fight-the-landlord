@@ -12,6 +12,21 @@ import {
 } from '@fight-the-landlord/protocol';
 import GamePage from '../src/pages/game/game.vue';
 import MahjongSettlement from '../src/components/MahjongSettlement.vue';
+
+async function chooseOption(
+  wrapper: { find: (sel: string) => any },
+  field: string,
+  value: string,
+): Promise<void> {
+  const root = wrapper.find(`[data-field="${field}"]`);
+  expect(root.exists(), `field ${field}`).toBe(true);
+  expect(root.find('[data-option]').exists(), `${field} 闭合态不得渲染选项`).toBe(false);
+  await root.find('.rule-select__trigger').trigger('click');
+  const option = root.find(`[data-option="${value}"]`);
+  expect(option.exists(), `${field} 选项 ${value}`).toBe(true);
+  await option.trigger('click');
+  await flushPromises();
+}
 import { useGameStore, type ClientConfigState } from '../src/stores/game';
 import { clientConfig } from '../src/config';
 import { clearSession } from '../src/net/storage';
@@ -147,9 +162,9 @@ describe('客户端山西麻将：建房规则表单与载荷', () => {
 
     expect(wrapper.find('.game__sx-rules').exists()).toBe(true);
     const tingSelect = wrapper.find('[data-field="tingMode"]');
-    expect((tingSelect.element as HTMLSelectElement).value).toBe('required');
-    await wrapper.find('[data-field="lackMode"]').setValue('requireOne');
-    await wrapper.find('[data-field="scoringMode"]').setValue('point');
+    expect(tingSelect.attributes('data-value')).toBe('required');
+    await chooseOption(wrapper, 'lackMode', 'requireOne');
+    await chooseOption(wrapper, 'scoringMode', 'point');
     await wrapper.find('[data-field="drawWallStacks"]').setValue('5');
     const allowCard = wrapper.find('[data-field="allowDiscardWin"]');
     expect(allowCard.attributes('role')).toBe('checkbox');
@@ -211,13 +226,14 @@ describe('客户端山西麻将：建房规则表单与载荷', () => {
     await flushPromises();
     await sx.findAll('button').find((b) => flat(b.text()) === '好友房')!.trigger('click');
     await flushPromises();
-    await sx.find('[data-field="tingMode"]').setValue('required');
-    await sx.find('[data-field="baopaiMode"]').setValue('notReadyPaysAll');
-    await sx.find('[data-field="tingMode"]').setValue('none');
+    await chooseOption(sx, 'tingMode', 'required');
+    await chooseOption(sx, 'baopaiMode', 'notReadyPaysAll');
+    await chooseOption(sx, 'tingMode', 'none');
     await flushPromises();
     const baopai = sx.find('[data-field="baopaiMode"]');
-    expect((baopai.element as HTMLSelectElement).value).toBe('none');
-    expect(baopai.attributes('disabled')).toBeDefined();
+    expect(baopai.attributes('data-value')).toBe('none');
+    expect(baopai.attributes('aria-disabled')).toBe('true');
+    expect(baopai.find('.rule-select__trigger').attributes('disabled')).toBeDefined();
     sx.unmount();
 
     store.setActiveVariant('xzdd');

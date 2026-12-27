@@ -90,6 +90,7 @@ import { modeIconSrc } from "../../game/ui-icons";
 import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
 import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
 import RuleCheckbox from "../../components/RuleCheckbox.vue";
+import RuleSelect from "../../components/RuleSelect.vue";
 import SettingsDialog from "../../components/SettingsDialog.vue";
 import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
@@ -280,6 +281,31 @@ const isSxActive = computed(
 );
 
 /** 山西麻将建房规则表单（初值来自全局规则视图，缺省用 protocol 静态默认，不另抄常量）。 */
+const SX_TING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不强制' }, { value: 'required', label: '必须报听' }];
+const SX_LACK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不要求' }, { value: 'requireOne', label: '必须缺一门' }];
+const SX_JIANG_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'any', label: '乱将' }, { value: 'twoFiveEight', label: '2/5/8' }];
+const SX_SCORING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'fan', label: '番数倍数' }, { value: 'point', label: '扣点' }];
+const SX_BAOPAI_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不包牌' }, { value: 'notReadyPaysAll', label: '未报听点炮包三家' }];
+const PDK_AIRPLANE_WINGS_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'pairs', label: '仅对子' }, { value: 'singles', label: '仅单张' }, { value: 'both', label: '对子或单张' }];
+const CD_EXCHANGE_DIRECTION_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'random', label: '随机' }, { value: 'clockwise', label: '顺时针' }, { value: 'counterclockwise', label: '逆时针' }, { value: 'opposite', label: '对家' }];
+const CD_PASS_HU_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'off', label: '不限制' }, { value: 'sameTile', label: '自己摸牌前不可再胡同一张' }, { value: 'sameTileOrHigherFan', label: '自己摸牌前需番更高' }];
+const CD_DIRECT_GANG_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'contract', label: '仅点杠者付' }, { value: 'everyone', label: '三家付' }];
+const CD_GANG_TRANSFER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不转移' }, { value: 'toEachWinner', label: '给每个赢家' }, { value: 'split', label: '平分' }];
+const CD_REFUND_DRAW_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'nonReadyAll', label: '未听牌全退' }, { value: 'kongDeclarerOnly', label: '仅退杠者' }];
+const CD_HUAZHU_MODE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'payEach', label: '三家付' }, { value: 'burn48', label: '48倍封顶' }, { value: 'off', label: '不罚' }];
+const CD_HUAZHU_PAYEES_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'active', label: '未退场者付' }, { value: 'nonFlowerPig', label: '非花猪者付' }];
+const HZ_GOLDEN_WAIT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'off', label: '关闭' }, { value: 'natural', label: '仅天然胡牌张在将' }, { value: 'effective', label: '含红中作将' }];
+
+/** RuleSelect 统一写入：支持顶层字段与点路径（如 hzForm.fan.goldenWaitMode）。 */
+function setRuleField(form: object, path: string, v: string): void {
+  const keys = path.split(".");
+  let target = form as Record<string, unknown>;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    target = target[keys[i]!] as Record<string, unknown>;
+  }
+  target[keys[keys.length - 1]!] = v;
+}
+
 const sxRules = reactive<SxRulesConfig>(JSON.parse(JSON.stringify(DEFAULT_SX_RULES)));
 /** 山西规则「高级数值」分组默认折叠（Task 6）；每次打开好友房/切到 sx 时复位为折叠。 */
 const sxAdvancedOpen = ref(false);
@@ -1146,12 +1172,6 @@ function createCardCounterRequestId(kind: "game" | "hour"): string {
 
 const ccConfirmMessage = ref('');
 let ccConfirmResolve: ((ok: boolean) => void) | null = null;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function selectValue(e: Event): any {
-  const t = e?.target as { value?: string } | null;
-  return t?.value ?? "";
-}
-
 function confirmCardCounterPurchase(label: string): Promise<boolean> {
   ccConfirmMessage.value = `确认购买${label}？`;
   return new Promise((resolve) => {
@@ -2305,44 +2325,61 @@ onUnmounted(() => stopBgm());
                     </button>
                   </view>
                   <view class="game__sx-grid">
-                    <label class="game__sx-field">
+                    <view class="game__sx-field game__sx-field--select">
                       <text>报听</text>
-                      <select :value="sxRules.tingMode" @change="sxRules.tingMode = selectValue($event)" data-field="tingMode">
-                        <option value="none">不强制</option>
-                        <option value="required">必须报听</option>
-                      </select>
-                    </label>
-                    <label class="game__sx-field">
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.tingMode"
+                          :options="SX_TING_OPTIONS"
+                          field="tingMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'tingMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
                       <text>缺门</text>
-                      <select :value="sxRules.lackMode" @change="sxRules.lackMode = selectValue($event)" data-field="lackMode">
-                        <option value="none">不要求</option>
-                        <option value="requireOne">必须缺一门</option>
-                      </select>
-                    </label>
-                    <label class="game__sx-field">
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.lackMode"
+                          :options="SX_LACK_OPTIONS"
+                          field="lackMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'lackMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
                       <text>将牌</text>
-                      <select :value="sxRules.jiangMode" @change="sxRules.jiangMode = selectValue($event)" data-field="jiangMode">
-                        <option value="any">乱将</option>
-                        <option value="twoFiveEight">2/5/8</option>
-                      </select>
-                    </label>
-                    <label class="game__sx-field">
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.jiangMode"
+                          :options="SX_JIANG_OPTIONS"
+                          field="jiangMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'jiangMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
                       <text>计分</text>
-                      <select :value="sxRules.scoringMode" @change="sxRules.scoringMode = selectValue($event)" data-field="scoringMode">
-                        <option value="fan">番数倍数</option>
-                        <option value="point">扣点</option>
-                      </select>
-                    </label>
-                    <label class="game__sx-field game__sx-field--full">
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.scoringMode"
+                          :options="SX_SCORING_OPTIONS"
+                          field="scoringMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'scoringMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--full game__sx-field--select">
                       <text>包牌</text>
-                      <select :value="sxRules.baopaiMode" @change="sxRules.baopaiMode = selectValue($event)"
-                        data-field="baopaiMode"
-                        :disabled="sxRules.tingMode !== 'required'"
-                      >
-                        <option value="none">不包牌</option>
-                        <option value="notReadyPaysAll">未报听点炮包三家</option>
-                      </select>
-                    </label>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.baopaiMode"
+                          :options="SX_BAOPAI_OPTIONS"
+                          field="baopaiMode" :disabled="sxRules.tingMode !== 'required'"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'baopaiMode', v)"
+                        />
+                      </view>
+                    </view>
                     <label class="game__sx-field">
                       <text>留墩</text>
                       <input type="number" min="1" max="13" v-model.number="sxRules.drawWallStacks" data-field="drawWallStacks" />
@@ -2459,14 +2496,17 @@ onUnmounted(() => stopBgm());
                     >{{ f.label }}</RuleCheckbox>
                   </view>
                   <view class="game__sx-grid">
-                    <label class="game__sx-field">
+                    <view class="game__sx-field game__sx-field--select">
                       <text>飞机翅膀</text>
-                      <select :value="pdkForm.airplaneWings" @change="pdkForm.airplaneWings = selectValue($event)" data-field="airplaneWings">
-                        <option value="pairs">仅对子</option>
-                        <option value="singles">仅单张</option>
-                        <option value="both">对子或单张</option>
-                      </select>
-                    </label>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="pdkForm.airplaneWings"
+                          :options="PDK_AIRPLANE_WINGS_OPTIONS"
+                          field="airplaneWings"
+                          @update:model-value="(v: string) => setRuleField(pdkForm, 'airplaneWings', v)"
+                        />
+                      </view>
+                    </view>
                     <label class="game__sx-field">
                       <text>封顶倍数</text>
                       <input type="number" min="1" max="1024" v-model.number="pdkForm.multiplierCap" data-field="multiplierCap" />
@@ -2542,60 +2582,83 @@ onUnmounted(() => stopBgm());
                       <RuleCheckbox v-model="chengduForm.chajiaoEnabled" field="chajiaoEnabled">查叫</RuleCheckbox>
                     </view>
                     <view class="game__sx-grid">
-                      <label class="game__sx-field">
-                        <text>换三张方向</text>
-                        <select :value="chengduForm.exchangeDirection" @change="chengduForm.exchangeDirection = selectValue($event)" data-field="exchangeDirection">
-                          <option value="random">随机</option>
-                          <option value="clockwise">顺时针</option>
-                          <option value="counterclockwise">逆时针</option>
-                          <option value="opposite">对家</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field game__sx-field--full">
-                        <text>过水规则</text>
-                        <select :value="chengduForm.passHuMode" @change="chengduForm.passHuMode = selectValue($event)" data-field="passHuMode">
-                          <option value="off">不限制</option>
-                          <option value="sameTile">自己摸牌前不可再胡同一张</option>
-                          <option value="sameTileOrHigherFan">自己摸牌前需番更高</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>直杠付分</text>
-                        <select :value="chengduForm.directGangMode" @change="chengduForm.directGangMode = selectValue($event)" data-field="directGangMode">
-                          <option value="contract">仅点杠者付</option>
-                          <option value="everyone">三家付</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>杠分转移</text>
-                        <select :value="chengduForm.gangTransfer" @change="chengduForm.gangTransfer = selectValue($event)" data-field="gangTransfer">
-                          <option value="none">不转移</option>
-                          <option value="toEachWinner">给每个赢家</option>
-                          <option value="split">平分</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>流局退税</text>
-                        <select :value="chengduForm.refundOnDraw" @change="chengduForm.refundOnDraw = selectValue($event)" data-field="refundOnDraw">
-                          <option value="nonReadyAll">未听牌全退</option>
-                          <option value="kongDeclarerOnly">仅退杠者</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>花猪</text>
-                        <select :value="chengduForm.huazhuMode" @change="chengduForm.huazhuMode = selectValue($event)" data-field="huazhuMode">
-                          <option value="payEach">三家付</option>
-                          <option value="burn48">48倍封顶</option>
-                          <option value="off">不罚</option>
-                        </select>
-                      </label>
-                      <label class="game__sx-field">
-                        <text>花猪赔付对象</text>
-                        <select :value="chengduForm.huazhuPayees" @change="chengduForm.huazhuPayees = selectValue($event)" data-field="huazhuPayees">
-                          <option value="active">未退场者付</option>
-                          <option value="nonFlowerPig">非花猪者付</option>
-                        </select>
-                      </label>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>换三张方向</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.exchangeDirection"
+                          :options="CD_EXCHANGE_DIRECTION_OPTIONS"
+                          field="exchangeDirection"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'exchangeDirection', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--full game__sx-field--select">
+                      <text>过水规则</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.passHuMode"
+                          :options="CD_PASS_HU_OPTIONS"
+                          field="passHuMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'passHuMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>直杠付分</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.directGangMode"
+                          :options="CD_DIRECT_GANG_OPTIONS"
+                          field="directGangMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'directGangMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>杠分转移</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.gangTransfer"
+                          :options="CD_GANG_TRANSFER_OPTIONS"
+                          field="gangTransfer"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'gangTransfer', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>流局退税</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.refundOnDraw"
+                          :options="CD_REFUND_DRAW_OPTIONS"
+                          field="refundOnDraw"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'refundOnDraw', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>花猪</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.huazhuMode"
+                          :options="CD_HUAZHU_MODE_OPTIONS"
+                          field="huazhuMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'huazhuMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>花猪赔付对象</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.huazhuPayees"
+                          :options="CD_HUAZHU_PAYEES_OPTIONS"
+                          field="huazhuPayees"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'huazhuPayees', v)"
+                        />
+                      </view>
+                    </view>
                       <label class="game__sx-field">
                         <text>起胡番数</text>
                         <input type="number" min="0" max="6" v-model.number="chengduForm.minFanToHu" data-field="minFanToHu" />
@@ -2621,14 +2684,17 @@ onUnmounted(() => stopBgm());
                         <RuleCheckbox v-model="hzForm.other.tingIncludesRedDragon" field="other.tingIncludesRedDragon">听牌包含红中</RuleCheckbox>
                       </view>
                       <view class="game__sx-grid">
-                        <label class="game__sx-field game__sx-field--full">
-                          <text>金钩钓模式</text>
-                          <select :value="hzForm.fan.goldenWaitMode" @change="hzForm.fan.goldenWaitMode = selectValue($event)" data-field="fan.goldenWaitMode">
-                            <option value="off">关闭</option>
-                            <option value="natural">仅天然胡牌张在将</option>
-                            <option value="effective">含红中作将</option>
-                          </select>
-                        </label>
+                        <view class="game__sx-field game__sx-field--full game__sx-field--select">
+                      <text>金钩钓模式</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="hzForm.fan.goldenWaitMode"
+                          :options="HZ_GOLDEN_WAIT_OPTIONS"
+                          field="fan.goldenWaitMode"
+                          @update:model-value="(v: string) => setRuleField(hzForm, 'fan.goldenWaitMode', v)"
+                        />
+                      </view>
+                    </view>
                       </view>
                     </template>
                   </template>
@@ -3342,6 +3408,7 @@ onUnmounted(() => stopBgm());
 .game__sx-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: $ftl-space-3;
 }
 /** 高级数值分组（Task 6）：放在 `.game__sx-grid` 之后并以复合选择器覆盖为单列，长标签不溢出。 */
@@ -3383,19 +3450,22 @@ onUnmounted(() => stopBgm());
   color: $ftl-color-text;
   font-size: $ftl-font-sm;
 }
-.game__sx-field select {
-  flex: 0 0 auto;
-  width: 160px;
-  height: 44px;
-  box-sizing: border-box;
-  padding: 0 $ftl-space-3;
-  border: $ftl-hairline solid $ftl-color-border-control;
-  border-radius: $ftl-radius-sm;
-  background: $ftl-color-surface;
-  color: $ftl-color-text;
-  font-size: $ftl-font-sm;
+.game__sx-field--select {
+  align-items: flex-start;
 }
-.game__sx-field--full select {
+.game__sx-field--select > text {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: $ftl-space-3 0;
+  line-height: 1.25;
+}
+.game__sx-select {
+  flex: 0 0 168px;
+  width: 168px;
+  min-width: 0;
+}
+.game__sx-field--full .game__sx-select {
+  flex-basis: 360px;
   width: 360px;
 }
 .game__sx-inline {

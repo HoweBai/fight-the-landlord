@@ -185,8 +185,20 @@ async function openFriends(wrapper: VueWrapper): Promise<void> {
 }
 
 function inputValue(wrapper: VueWrapper, field: string): string {
-  const el = wrapper.find(`[data-field="${field}"]`).element as HTMLInputElement | HTMLSelectElement;
-  return el.value;
+  const el = wrapper.find(`[data-field="${field}"]`);
+  if (el.element.tagName === 'INPUT') return (el.element as HTMLInputElement).value;
+  return el.attributes('data-value') ?? '';
+}
+
+async function chooseOption(wrapper: VueWrapper, field: string, value: string): Promise<void> {
+  const root = wrapper.find(`[data-field="${field}"]`);
+  expect(root.exists(), `field ${field}`).toBe(true);
+  expect(root.find('[data-option]').exists(), `${field} 闭合态不得渲染选项`).toBe(false);
+  await root.find('.rule-select__trigger').trigger('click');
+  const option = root.find(`[data-option="${value}"]`);
+  expect(option.exists(), `${field} 选项 ${value}`).toBe(true);
+  await option.trigger('click');
+  await flushPromises();
 }
 
 /** 源码布局检查器（正/负对照共用）。剥注释后的 <style> 里按选择器列表精确取规则块（空白归一）。 */
@@ -242,18 +254,24 @@ function readabilityProblems(style: string, templateCode: string): string[] {
   if (!/repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(body('.game__sx-checks--three'))) problems.push('checks three columns');
   const fieldInput = body('.game__sx-field input');
   if (!/width:\s*120px/.test(fieldInput) || !/height:\s*44px/.test(fieldInput) || !/font-size:\s*\$ftl-font-sm/.test(fieldInput)) problems.push('field input size');
-  const fieldSelect = body('.game__sx-field select');
-  if (!/width:\s*160px/.test(fieldSelect) || !/height:\s*44px/.test(fieldSelect) || !/font-size:\s*\$ftl-font-sm/.test(fieldSelect)) problems.push('field select size');
+  const fieldSelect = body('.game__sx-select');
+  if (
+    !/width:\s*168px/.test(fieldSelect) ||
+    !/flex:\s*0 0 168px/.test(fieldSelect) ||
+    !/min-width:\s*0/.test(fieldSelect)
+  ) {
+    problems.push('field select size');
+  }
   if (!/width:\s*56px/.test(body('.game__sx-inline input'))) problems.push('inline input width');
   const flatStyle = style.replace(/\s+/g, ' ');
   if (!(flatStyle.indexOf('.game__sx-inline input') > flatStyle.indexOf('.game__sx-field input'))) problems.push('inline input order');
   if (!/grid-column:\s*1 \/ -1/.test(body('.game__sx-field--full'))) problems.push('field full span');
-  if (!/width:\s*360px/.test(body('.game__sx-field--full select'))) problems.push('field full select width');
+  if (!/width:\s*360px/.test(body('.game__sx-field--full .game__sx-select'))) problems.push('field full select width');
   if (!body('.game__rule-group')) problems.push('rule group');
   const groupTitle = body('.game__rule-group-title');
   if (!/font-size:\s*\$ftl-font-sm/.test(groupTitle) || !/rgba\(\$ftl-color-on-primary,\s*0\.75\)/.test(groupTitle)) problems.push('group title');
   if (!(flatStyle.indexOf('.game__sx-checks {') < flatStyle.indexOf('.game__sx-checks--three'))) problems.push('checks three order');
-  if (!(flatStyle.indexOf('.game__sx-field select {') < flatStyle.indexOf('.game__sx-field--full select'))) problems.push('field full select order');
+  if (!(flatStyle.indexOf('.game__sx-select {') < flatStyle.indexOf('.game__sx-field--full .game__sx-select'))) problems.push('field full select order');
   if (/type="checkbox"/.test(templateCode)) problems.push('template checkbox input');
   if (!templateCode.includes('<RuleCheckbox')) problems.push('template RuleCheckbox');
   if ((templateCode.match(/<RuleCheckbox\b/g) ?? []).length < 31) problems.push('RuleCheckbox count');
@@ -275,13 +293,29 @@ function readabilityProblems(style: string, templateCode: string): string[] {
   for (const label of ['倍数', '牌型', '数量']) {
     if (!new RegExp(`game__rule-group-title">${label}</text>`).test(templateCode)) problems.push(`group title ${label}`);
   }
-  for (const field of ['multiplierCap', 'baopaiMode', 'passHuMode', 'fan.goldenWaitMode']) {
-    const esc = field.replace('.', '\\.');
+  {
     const sameLabel = new RegExp(
-      `<label class="game__sx-field game__sx-field--full">(?:(?!</label>)[\\s\\S])*?data-field="${esc}"`,
+      `<label class="game__sx-field game__sx-field--full">(?:(?!</label>)[\\s\\S])*?data-field="multiplierCap"`,
     );
-    if (!sameLabel.test(templateCode)) problems.push(`field full label ${field}`);
+    if (!sameLabel.test(templateCode)) problems.push('field full label multiplierCap');
   }
+  for (const field of ['baopaiMode', 'passHuMode', 'fan.goldenWaitMode']) {
+    const esc = field.replace('.', '\\.');
+    const sameView = new RegExp(
+      `<view class="game__sx-field game__sx-field--full[^"]*">(?:(?!</view>)[\\s\\S])*?field="${esc}"`,
+    );
+    if (!sameView.test(templateCode)) problems.push(`field full label ${field}`);
+  }
+  if (/<select\b/.test(templateCode)) problems.push('template native select');
+  if ((templateCode.match(/<RuleSelect\b/g) ?? []).length !== 14) problems.push('RuleSelect count 14');
+  for (const field of [
+    'tingMode', 'lackMode', 'jiangMode', 'scoringMode', 'baopaiMode', 'airplaneWings',
+    'exchangeDirection', 'passHuMode', 'directGangMode', 'gangTransfer', 'refundOnDraw',
+    'huazhuMode', 'huazhuPayees', 'fan.goldenWaitMode',
+  ]) {
+    if (!templateCode.includes(`field="${field}"`)) problems.push(`RuleSelect field ${field}`);
+  }
+  if (/selectValue\s*\(/.test(templateCode)) problems.push('selectValue leftover');
   return problems;
 }
 
@@ -359,7 +393,7 @@ describe('Task 6：好友房弹层结构整理', () => {
     await openFriends(wrapper);
 
     await wrapper.find('.game__sx-advanced-toggle').trigger('click');
-    await wrapper.find('[data-field="lackMode"]').setValue('none');
+    await chooseOption(wrapper, 'lackMode', 'none');
     await wrapper.find('[data-field="gangScores.melded"]').setValue('4');
     await wrapper.find('[data-field="multipliers.selfDraw"]').setValue('3');
 
@@ -394,11 +428,14 @@ describe('Task 6：好友房弹层结构整理', () => {
     expect(inputValue(wrapper, 'drawWallStacks')).toBe('5');
 
     // 编辑：包牌 → 关报听（清包牌）→ 改缺门/留墩/高级
-    await wrapper.find('[data-field="baopaiMode"]').setValue('notReadyPaysAll');
-    await wrapper.find('[data-field="tingMode"]').setValue('none');
+    await chooseOption(wrapper, 'baopaiMode', 'notReadyPaysAll');
+    await chooseOption(wrapper, 'tingMode', 'none');
     await nextTick();
     expect(inputValue(wrapper, 'baopaiMode'), '关报听 ⇒ 包牌清空').toBe('none');
-    await wrapper.find('[data-field="lackMode"]').setValue('none');
+    expect(
+      wrapper.find('[data-field="baopaiMode"] .rule-select__trigger').attributes('disabled'),
+    ).toBeDefined();
+    await chooseOption(wrapper, 'lackMode', 'none');
     await wrapper.find('[data-field="drawWallStacks"]').setValue('9');
     await wrapper.find('.game__sx-advanced-toggle').trigger('click');
     await wrapper.find('[data-field="gangScores.melded"]').setValue('5');
@@ -466,24 +503,33 @@ describe('好友房规则表单可读性（字号/控件/分组）', () => {
     expect(readabilityProblems(smallInput, code)).toContain('field input size');
     const threeFirst = '.game__sx-checks--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }\n' + style;
     expect(readabilityProblems(threeFirst, code)).toContain('checks three order');
-    const fullFirst = '.game__sx-field--full select { width: 360px; }\n' + style;
+    const fullFirst = '.game__sx-field--full .game__sx-select { width: 360px; }\n' + style;
     expect(readabilityProblems(fullFirst, code)).toContain('field full select order');
+    const narrowSel = style.replace(/(\.game__sx-select\s*\{[^}]*?)width:\s*168px;/, '$1width: 140px;');
+    expect(narrowSel).not.toBe(style);
+    expect(readabilityProblems(narrowSel, code)).toContain('field select size');
     const at = code.lastIndexOf('</template>');
     expect(
       readabilityProblems(style, code.slice(0, at) + '<input type="checkbox" />' + code.slice(at)),
     ).toContain('template checkbox input');
     const noPassFull = code.replace(
-      /<label class="game__sx-field game__sx-field--full">(?:(?!<\/label>)[\s\S])*?data-field="passHuMode"/,
-      (m) => m.replace('game__sx-field game__sx-field--full', 'game__sx-field'),
+      /<view class="game__sx-field game__sx-field--full game__sx-field--select">(?:(?!<\/view>)[\s\S])*?field="passHuMode"/,
+      (m) => m.replace('game__sx-field game__sx-field--full game__sx-field--select', 'game__sx-field game__sx-field--select'),
     );
     expect(noPassFull).not.toBe(code);
     expect(readabilityProblems(style, noPassFull)).toContain('field full label passHuMode');
     const onlyFull = code.replace(
-      /<label class="game__sx-field game__sx-field--full">(?:(?!<\/label>)[\s\S])*?data-field="fan\.goldenWaitMode"/,
-      (m) => m.replace('game__sx-field game__sx-field--full', 'game__sx-field--full'),
+      /<view class="game__sx-field game__sx-field--full game__sx-field--select">(?:(?!<\/view>)[\s\S])*?field="fan\.goldenWaitMode"/,
+      (m) => m.replace('game__sx-field game__sx-field--full game__sx-field--select', 'game__sx-field--full game__sx-field--select'),
     );
     expect(onlyFull).not.toBe(code);
     expect(readabilityProblems(style, onlyFull)).toContain('field full label fan.goldenWaitMode');
+    const noField = code.replace('field="exchangeDirection"', '');
+    expect(noField).not.toBe(code);
+    expect(readabilityProblems(style, noField)).toContain('RuleSelect field exchangeDirection');
+    const nativeSel = code.replace('</template>', '<select></select></template>');
+    expect(nativeSel).not.toBe(code);
+    expect(readabilityProblems(style, nativeSel)).toContain('template native select');
   });
 
   it('斗地主规则分组：倍数/牌型/数量 + 牌型 3 列 + 11 个 data-field 仍为 RuleCheckbox/input', async () => {
