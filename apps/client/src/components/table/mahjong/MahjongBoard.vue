@@ -789,11 +789,11 @@ function nameOf(seat: number): string {
   if (seat === me.value) return '我';
   return props.seatNames[seat] || `玩家${seat}`;
 }
-function relationOf(side: Side): { text: '上' | '对' | '下' | null; label: string } {
-  if (side === 'right') return { text: '下', label: '下家' };
-  if (side === 'top') return { text: '对', label: '对家' };
-  if (side === 'left') return { text: '上', label: '上家' };
-  return { text: null, label: '' };
+function relationLabelOf(side: Side): string {
+  if (side === 'right') return '下家';
+  if (side === 'top') return '对家';
+  if (side === 'left') return '上家';
+  return '';
 }
 function seatBalance(seat: number): number | null {
   return props.balances[seat] ?? null;
@@ -1467,8 +1467,7 @@ function onMeldPopDone(key: string) {
           class="mj__plate"
           :data-plate="p.side"
           :side="p.side"
-          :relation="relationOf(p.side).text"
-          :relation-label="relationOf(p.side).label"
+          :relation-label="relationLabelOf(p.side)"
           :style="rectStyle(layout.seatPlates[p.side])"
         />
         <text

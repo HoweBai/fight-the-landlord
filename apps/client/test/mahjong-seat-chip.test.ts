@@ -115,15 +115,18 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
 
     const themed = mountChip({
       side: 'left',
-      relation: '上',
       relationLabel: '上家',
     });
     expect(themed.classes()).toContain('mj-chip--side-left');
     const line = themed.find('.mj-chip__nameline');
     expect(line.exists()).toBe(true);
-    expect(line.find('.mj-chip__rel').text()).toBe('上');
-    expect(line.find('.mj-chip__rel').attributes('aria-label')).toBe('上家');
+    expect(line.find('.mj-chip__rel').exists()).toBe(false);
+    expect(line.attributes('role')).toBe('group');
+    expect(line.attributes('aria-label')).toBe('上家');
     expect(themed.find('.mj-chip__name').text()).toBe('枫叶');
+    const plainLine = mountChip({}).find('.mj-chip__nameline');
+    expect(plainLine.attributes('role')).toBeUndefined();
+    expect(plainLine.attributes('aria-label')).toBeUndefined();
     expect(mountChip({}).classes().some((c) => c.startsWith('mj-chip--side-'))).toBe(false);
 
     const active = mountChip({ activeLevel: 'strong' });
@@ -163,6 +166,14 @@ describe('MahjongSeatChip（v21：统一 124×48 胶囊）', () => {
     }
     expect(idx('.mj-chip--me')).toBeLessThan(idx('.mj-chip--active-strong'));
     expect(idx('.mj-chip--active-strong')).toBeLessThan(idx('.mj-chip--winner'));
+  });
+
+  it('去方位字：无 mj-chip__rel 节点/规则；源码无 relation prop（不误伤 relationLabel）', () => {
+    expect(code).not.toContain('mj-chip__rel');
+    expect(code).not.toMatch(/:relation=/);
+    expect(code).not.toMatch(/\brelation\s*\??:/);
+    expect(code).toContain('relationLabel');
+    expect(code).toMatch(/:role="relationLabel \? 'group' : undefined"/);
   });
 
   it('源码闸：无 animation/infinite；无裸 1px / 裸 hex / 旧色；头像无 JS 内联 px', () => {

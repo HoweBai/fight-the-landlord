@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 麻将座位牌（哑组件，UI 修复片：四色主题 + 方位 + 无余额隐藏分数行）。
+ * 麻将座位牌（哑组件，UI 修复片：四色主题（无方位文字）+ 无余额隐藏分数行）。
  * 外框尺寸/位置由布局 rect + --mj-hs 决定；右侧 38h padding 为角标安全区（信息区仍 66h 宽）。
  */
 import { computed } from 'vue';
@@ -16,7 +16,6 @@ const props = withDefaults(defineProps<{
   activeLevel?: 'strong' | 'line' | 'weak' | null;
   winner?: boolean;
   side?: SeatSide | null;
-  relation?: '上' | '对' | '下' | null;
   relationLabel?: string;
 }>(), {
   isMe: false,
@@ -24,7 +23,6 @@ const props = withDefaults(defineProps<{
   activeLevel: null,
   winner: false,
   side: null,
-  relation: null,
   relationLabel: '',
 });
 
@@ -57,12 +55,11 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
       </view>
     </view>
     <view class="mj-chip__info">
-      <view class="mj-chip__nameline">
-        <text
-          v-if="relation"
-          class="mj-chip__rel"
-          :aria-label="relationLabel || undefined"
-        >{{ relation }}</text>
+      <view
+        class="mj-chip__nameline"
+        :role="relationLabel ? 'group' : undefined"
+        :aria-label="relationLabel || undefined"
+      >
         <text class="mj-chip__name">{{ name }}</text>
       </view>
       <text v-if="balance !== null" class="mj-chip__score">{{ scoreLabel }}</text>
@@ -141,16 +138,6 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
   min-width: 0;
   max-width: 100%;
 }
-.mj-chip__rel {
-  flex: 0 0 auto;
-  max-width: calc(16px * var(--mj-u, 1) * var(--mj-hs, 1));
-  overflow: hidden;
-  color: $ftl-color-mj-muted;
-  font-size: calc(14px * var(--mj-u, 1) * var(--mj-hs, 1));
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: nowrap;
-}
 .mj-chip__name {
   flex: 1 1 auto;
   min-width: 0;
@@ -177,28 +164,24 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
   .mj-chip__avatar-box::after {
     box-shadow: inset 0 0 0 $ftl-hairline rgba($ftl-color-mj-seat-self, 0.85);
   }
-  .mj-chip__rel { color: $ftl-color-mj-seat-self; }
 }
 .mj-chip--side-right {
   border-color: rgba($ftl-color-mj-seat-right, 0.55);
   .mj-chip__avatar-box::after {
     box-shadow: inset 0 0 0 $ftl-hairline rgba($ftl-color-mj-seat-right, 0.85);
   }
-  .mj-chip__rel { color: $ftl-color-mj-seat-right; }
 }
 .mj-chip--side-top {
   border-color: rgba($ftl-color-mj-seat-top, 0.55);
   .mj-chip__avatar-box::after {
     box-shadow: inset 0 0 0 $ftl-hairline rgba($ftl-color-mj-seat-top, 0.85);
   }
-  .mj-chip__rel { color: $ftl-color-mj-seat-top; }
 }
 .mj-chip--side-left {
   border-color: rgba($ftl-color-mj-seat-left, 0.55);
   .mj-chip__avatar-box::after {
     box-shadow: inset 0 0 0 $ftl-hairline rgba($ftl-color-mj-seat-left, 0.85);
   }
-  .mj-chip__rel { color: $ftl-color-mj-seat-left; }
 }
 .mj-chip--me {
   background: rgba($ftl-color-mj-seat-self, 0.14);

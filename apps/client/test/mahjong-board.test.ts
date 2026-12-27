@@ -1909,10 +1909,12 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     expect(w.findAll('.mj-chip__score')).toHaveLength(0);
     const selfChip = w.findAllComponents(MahjongSeatChip).find((c) => c.props('name') === '我')!;
     expect(selfChip.props('side')).toBe('self');
-    expect(selfChip.props('relation')).toBeNull();
+    expect(selfChip.props('relationLabel')).toBe('');
     const rightChip = w.findAllComponents(MahjongSeatChip).find((c) => c.props('name') === '甲')!;
     expect(rightChip.props('side')).toBe('right');
-    expect(rightChip.props('relation')).toBe('下');
+    expect(rightChip.props('relationLabel')).toBe('下家');
+    expect(boardCode).not.toMatch(/:relation=/);
+    expect(boardCode).not.toContain('relationOf(');
     const rules = w.find('.mj__bar-rules');
     expect(rules.element.tagName).toBe('BUTTON');
     expect(rules.text()).toBe('规则');
@@ -2080,21 +2082,22 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
       }),
     });
     const plate = (side: string) => w.find(`[data-plate="${side}"]`);
+    expect(w.find('.mj-chip__rel').exists()).toBe(false);
     expect(plate('self').find('.mj-chip__name').text()).toBe('我');
-    expect(plate('self').find('.mj-chip__rel').exists()).toBe(false);
+    expect(plate('self').find('.mj-chip__nameline').attributes('aria-label')).toBeUndefined();
     expect(plate('self').classes()).toContain('mj-chip--side-self');
     // me=1：上家=(1+3)%4=0 甲；下家=(1+1)%4=2 乙；对家=(1+2)%4=3 丙
     expect(plate('left').find('.mj-chip__name').text()).toBe('甲');
-    expect(plate('left').find('.mj-chip__rel').text()).toBe('上');
-    expect(plate('left').find('.mj-chip__rel').attributes('aria-label')).toBe('上家');
+    expect(plate('left').find('.mj-chip__nameline').attributes('role')).toBe('group');
+    expect(plate('left').find('.mj-chip__nameline').attributes('aria-label')).toBe('上家');
     expect(plate('left').classes()).toContain('mj-chip--side-left');
     expect(plate('right').find('.mj-chip__name').text()).toBe('乙');
-    expect(plate('right').find('.mj-chip__rel').text()).toBe('下');
-    expect(plate('right').find('.mj-chip__rel').attributes('aria-label')).toBe('下家');
+    expect(plate('right').find('.mj-chip__nameline').attributes('role')).toBe('group');
+    expect(plate('right').find('.mj-chip__nameline').attributes('aria-label')).toBe('下家');
     expect(plate('right').classes()).toContain('mj-chip--side-right');
     expect(plate('top').find('.mj-chip__name').text()).toBe('丙');
-    expect(plate('top').find('.mj-chip__rel').text()).toBe('对');
-    expect(plate('top').find('.mj-chip__rel').attributes('aria-label')).toBe('对家');
+    expect(plate('top').find('.mj-chip__nameline').attributes('role')).toBe('group');
+    expect(plate('top').find('.mj-chip__nameline').attributes('aria-label')).toBe('对家');
     expect(plate('top').classes()).toContain('mj-chip--side-top');
   });
 });
