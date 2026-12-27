@@ -138,7 +138,9 @@ for (const id of [
   'nav-cfg-economy-btn',
   'nav-cfg-paycfg-btn',
   'nav-cfg-riskcfg-btn',
+  'nav-cfg-runtime-btn',
   'nav-cfg-dataad-btn',
+  'nav-cfg-invite-btn',
   'nav-cfg-ungrouped-btn',
 ]) {
   ok(html.includes(`id="${id}"`), `index.html 含 v2.1 新 id #${id}`);
@@ -246,7 +248,7 @@ ok(!iaBlock.includes("id: 'mahjong',"), 'CONFIG_IA 无旧 mahjong 域');
 /* 2026-10-21 IA 合并：客户端接入两键归入 risk 域末尾页签（不新增独立域）。 */
 ok(!/id:\s*'client'/.test(iaBlock), 'CONFIG_IA 无独立 client 域');
 const riskDomainBlock =
-  /id: 'risk',\s*\n\s*name: '风控安全',\s*\n\s*tabs: \[([\s\S]*?)\n\s*\],\s*\n\s*\},/.exec(iaBlock)?.[1] ?? '';
+  /id: 'risk',\s*\r?\n\s*name: '风控安全',\s*\r?\n\s*tabs: \[([\s\S]*?)\r?\n {8}\],\r?\n {6}\},/.exec(iaBlock)?.[1] ?? '';
 ok(riskDomainBlock !== '', '找到 risk 域块');
 ok(riskDomainBlock.includes("id: 'clientGate'"), 'risk 域含 clientGate 页签');
 ok(
@@ -261,15 +263,16 @@ ok(
   '紧急止血页签与两键位于 risk 域内',
 );
 const pdkStart = iaBlock.indexOf("id: 'pdk'");
-const pdkEnd = pdkStart >= 0 ? iaBlock.indexOf("group: '通用设置'", pdkStart) : -1;
+const pdkEnd = pdkStart >= 0 ? iaBlock.indexOf("group: '麻将'", pdkStart) : -1;
 const pdkDomainBlock =
   pdkStart >= 0 ? iaBlock.slice(pdkStart, pdkEnd >= 0 ? pdkEnd : undefined) : '';
 ok(pdkDomainBlock !== '', '找到 pdk 域块');
+const pdkTabsBlock =
+  /id: 'pdk',\s*name: '跑得快',\s*headerKeys: \[[^\]]*\],\s*tabs: \[([\s\S]*?)\r?\n {8}\],/.exec(pdkDomainBlock)?.[1] ?? '';
 ok(
-  ['rules', 'scoring', 'switches', 'rooms', 'goldEconomy', 'risk'].every((id) =>
-    pdkDomainBlock.includes(`id: '${id}'`),
-  ),
-  'pdk 域含 规则/计分/开关/场次开关/金币场经济/风控检测 六页签',
+  [...pdkTabsBlock.matchAll(/id: '([^']+)'/g)].map((m) => m[1]).join(',') ===
+    'rules,scoring,rooms,goldEconomy,risk',
+  'pdk 域恰 5 页签且顺序 rules/scoring/rooms/goldEconomy/risk',
 );
 ok(
   pdkDomainBlock.includes("'game.paodekuai.risk.winRateThreshold'") &&
@@ -289,13 +292,14 @@ ok(
     pdkDomainBlock.includes("'game.paodekuai.nonThreePlayerEnabled'"),
   'pdk 2/4 人两闸位于 pdk 域内',
 );
-const pdkSwitchesBlock =
-  /id: 'switches',\s*\n\s*name: '开关',\s*\n\s*keys: \[([\s\S]*?)\]/.exec(pdkDomainBlock)?.[1] ?? '';
+const pdkRoomsBlock =
+  /id: 'rooms',\s*\r?\n\s*name: '场次开关',\s*\r?\n\s*keys: \[([\s\S]*?)\]/.exec(pdkDomainBlock)?.[1] ?? '';
 ok(
-  pdkSwitchesBlock.includes("'game.paodekuai.twoPlayerEnabled'") &&
-    pdkSwitchesBlock.includes("'game.paodekuai.nonThreePlayerEnabled'"),
-  'pdk 2/4 人两闸位于「开关」页签',
+  pdkRoomsBlock.includes("'game.paodekuai.twoPlayerEnabled'") &&
+    pdkRoomsBlock.includes("'game.paodekuai.nonThreePlayerEnabled'"),
+  'pdk 2/4 人两闸并入「场次开关」页签',
 );
+ok(!/id: 'switches'/.test(pdkDomainBlock), 'pdk 域无 switches 页签');
 ok(iaBlock.includes("'game.levels.doudizhu'"), 'ddz 档位表用新键 game.levels.doudizhu');
 
 /* 玩法顶部开关（2026-10-24）：headerKeys 运行时键集/无重复/备注/默认值/渲染接线/纯函数行为。 */

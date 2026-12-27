@@ -1188,6 +1188,15 @@ const CONFIG_IA = [
             ],
           },
           {
+            id: 'robots',
+            name: 'AI 机器人',
+            keys: [
+              'game.doudizhu.robot.skillDistribution',
+              'game.doudizhu.robot.ruleFallback',
+              'game.doudizhu.robot.modelBySkill',
+            ],
+          },
+          {
             id: 'rooms',
             name: '场次开关',
             keys: [
@@ -1200,21 +1209,12 @@ const CONFIG_IA = [
             ],
           },
           {
-            id: 'robots',
-            name: 'AI 机器人',
-            keys: [
-              'game.doudizhu.robot.skillDistribution',
-              'game.doudizhu.robot.ruleFallback',
-              'game.doudizhu.robot.modelBySkill',
-            ],
-          },
-          {
             id: 'goldEconomy',
             name: '金币场经济',
             keys: ['game.doudizhu.entryMultiplier', 'game.doudizhu.rakePercent'],
           },
           {
-            id: 'ddzRisk',
+            id: 'risk',
             name: '风控检测',
             keys: ['game.doudizhu.risk.winRateThreshold', 'game.doudizhu.risk.minGames'],
           },
@@ -1250,14 +1250,6 @@ const CONFIG_IA = [
             ],
           },
           {
-            id: 'switches',
-            name: '开关',
-            keys: [
-              'game.paodekuai.twoPlayerEnabled',
-              'game.paodekuai.nonThreePlayerEnabled',
-            ],
-          },
-          {
             id: 'rooms',
             name: '场次开关',
             keys: [
@@ -1266,6 +1258,8 @@ const CONFIG_IA = [
               'game.paodekuai.friendRoomEnabled',
               'game.paodekuai.freeBotFillEnabled',
               'game.paodekuai.goldBotFillEnabled',
+              'game.paodekuai.twoPlayerEnabled',
+              'game.paodekuai.nonThreePlayerEnabled',
             ],
           },
           {
@@ -1504,13 +1498,9 @@ const CONFIG_IA = [
         tabs: [
           {
             id: 'economy',
-            name: '经济参数',
-            keys: ['currency.signupGrant', 'currency.reconcileIntervalMs'],
-          },
-          {
-            id: 'relief',
-            name: '每日救助',
+            name: '经济与救助',
             keys: [
+              'currency.signupGrant',
               'currency.reliefEnabled',
               'currency.reliefAmount',
               'currency.reliefThresholdCoins',
@@ -1525,7 +1515,12 @@ const CONFIG_IA = [
           {
             id: 'recharge',
             name: '充值',
-            keys: ['pay.rechargeEnabled', 'pay.coinPerYuan', 'pay.rechargePackages'],
+            keys: [
+              'pay.rechargeEnabled',
+              'pay.coinPerYuan',
+              'pay.rechargePackages',
+              'pay.orderExpireMinutes',
+            ],
           },
           {
             id: 'withdraw',
@@ -1539,11 +1534,6 @@ const CONFIG_IA = [
               'pay.withdrawTimeoutMinutes',
             ],
           },
-          {
-            id: 'orders',
-            name: '订单与节奏',
-            keys: ['pay.orderExpireMinutes', 'pay.scanIntervalMs', 'pay.reconcileIntervalMs'],
-          },
         ],
       },
       {
@@ -1551,45 +1541,57 @@ const CONFIG_IA = [
         name: '风控安全',
         tabs: [
           {
-            id: 'detect',
-            name: '检测规则',
-            keys: ['risk.deviceLimit', 'risk.deviceWindowDays'],
+            id: 'emergency',
+            name: '紧急止血',
+            keys: ['site.maintenanceEnabled', 'auth.registerEnabled'],
           },
           {
-            id: 'predicate',
-            name: '谓词与处置',
-            keys: ['risk.predicate.sameDevice', 'risk.predicate.sameIp', 'risk.autoThrottle'],
-          },
-          {
-            id: 'binding',
-            name: '设备绑定',
-            keys: ['risk.deviceBindingEnabled'],
-          },
-          {
-            id: 'data',
-            name: '数据与扫描',
-            keys: ['risk.deviceRetentionDays', 'risk.scanIntervalMs', 'risk.devicesCleanupIntervalMs'],
+            id: 'deviceMatch',
+            name: '设备与匹配风控',
+            keys: [
+              'risk.deviceLimit',
+              'risk.deviceWindowDays',
+              'risk.predicate.sameDevice',
+              'risk.predicate.sameIp',
+              'risk.autoThrottle',
+              'risk.deviceBindingEnabled',
+            ],
           },
           {
             id: 'clientGate',
             name: '客户端接入',
             keys: ['client.appEnabled', 'client.h5Enabled'],
           },
-          {
-            id: 'emergency',
-            name: '紧急止血',
-            keys: ['site.maintenanceEnabled', 'auth.registerEnabled'],
-          },
         ],
       },
       {
-        id: 'agent',
-        name: '代理',
+        id: 'runtimeOps',
+        name: '运行与清理',
         tabs: [
           {
-            id: 'switches',
-            name: '开关',
-            keys: ['agent.inviteEnabled', 'agent.inviteRequired'],
+            id: 'rhythm',
+            name: '运行节奏',
+            keys: [
+              'room.matchNoBotMaxWaitMs',
+              'room.matchScanIntervalMs',
+              'room.autostartIntervalMs',
+              'room.reapIntervalMs',
+              'robot.reclaimIntervalMs',
+              'currency.reconcileIntervalMs',
+              'pay.scanIntervalMs',
+              'pay.reconcileIntervalMs',
+              'risk.scanIntervalMs',
+            ],
+          },
+          {
+            id: 'retention',
+            name: '保留与清理',
+            keys: [
+              'record.retentionDays',
+              'record.cleanupIntervalMs',
+              'risk.deviceRetentionDays',
+              'risk.devicesCleanupIntervalMs',
+            ],
           },
         ],
       },
@@ -1605,34 +1607,13 @@ const CONFIG_IA = [
         ],
       },
       {
-        id: 'roomOps',
-        name: '房间与机器人',
+        id: 'agent',
+        name: '邀请码',
         tabs: [
           {
-            id: 'pace',
-            name: '房间节奏',
-            keys: [
-              'room.matchScanIntervalMs',
-              'room.autostartIntervalMs',
-              'room.reapIntervalMs',
-              'room.matchNoBotMaxWaitMs',
-            ],
-          },
-          {
-            id: 'reclaim',
-            name: '机器人回收',
-            keys: ['robot.reclaimIntervalMs'],
-          },
-        ],
-      },
-      {
-        id: 'records',
-        name: '对局记录',
-        tabs: [
-          {
-            id: 'all',
-            name: '保留与清理',
-            keys: ['record.retentionDays', 'record.cleanupIntervalMs'],
+            id: 'switches',
+            name: '注册邀请码',
+            keys: ['agent.inviteEnabled', 'agent.inviteRequired'],
           },
         ],
       },
@@ -1810,7 +1791,9 @@ const CFG_NAV = [
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
+  { leaf: 'nav-cfg-runtime-btn', count: 'nav-count-runtime', domain: 'runtimeOps' },
   { leaf: 'nav-cfg-dataad-btn', count: 'nav-count-dataad', domain: 'dataAds' },
+  { leaf: 'nav-cfg-invite-btn', count: 'nav-count-invite', domain: 'agent' },
   { leaf: 'nav-cfg-ungrouped-btn', count: 'nav-count-ungrouped', domain: UNGROUPED_DOMAIN_ID },
 ];
 

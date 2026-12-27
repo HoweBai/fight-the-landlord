@@ -53,7 +53,9 @@ const SNAPSHOT = {
   'game.doudizhu.freeRoomEnabled': true,
   'game.paodekuai.enabled': false,
   'game.paodekuai.twoPlayerEnabled': false,
+  'game.paodekuai.nonThreePlayerEnabled': false,
   'game.paodekuai.freeRoomEnabled': true,
+  'game.paodekuai.risk.autoThrottleScore': 0.8,
   'game.mahjong.enabled': true,
   'game.mahjong.xzdd.enabled': true,
   'game.mahjong.xzdd.freeRoomEnabled': true,
@@ -80,6 +82,19 @@ const SNAPSHOT = {
   'ad.reliefAdpid': 'adunit-1',
   'site.maintenanceEnabled': false,
   'auth.registerEnabled': true,
+  'risk.deviceLimit': 3,
+  'risk.scanIntervalMs': 60000,
+  'risk.deviceRetentionDays': 30,
+  'client.appEnabled': true,
+  'currency.signupGrant': 100,
+  'currency.reliefEnabled': true,
+  'currency.reconcileIntervalMs': 60000,
+  'pay.rechargeEnabled': true,
+  'pay.withdrawEnabled': true,
+  'pay.scanIntervalMs': 30000,
+  'room.matchScanIntervalMs': 1000,
+  'record.retentionDays': 30,
+  'agent.inviteEnabled': false,
 };
 
 function makeDom(initial = SNAPSHOT) {
@@ -227,26 +242,34 @@ await sleep(40);
 ok(tabs().length === 6, '清空搜索恢复页签条');
 ok(activeTabText() === '场次开关', '清空搜索回到原域+原页签');
 
-// 跨域同名页签：ddz 的 rooms 不得串到 pdk 的 rooms
+// 跨域页签配对：ddz 选中 risk 后切 pdk，pdk 必须落回自己的第一个有键页签（rooms），不得串选 pdk risk
+ok(clickEl(window, tabByText('风控检测')), '点击斗地主风控检测页签');
+await sleep(20);
+ok(activeTabText() === '风控检测', '斗地主 active=风控检测');
 clickIf(window, 'nav-cfg-pdk-btn');
 await sleep(40);
-ok(tabs().length === 6, '跑得快 6 个页签');
-ok(activeTabText() === '开关', `跑得快默认=开关（实测 ${activeTabText()}）`);
-ok(panel('switches')?.hidden === false, 'switches 面板可见');
-ok(onlyVisible('switches'), '同一时刻仅 switches 面板可见');
-ok(panel('rooms')?.hidden === true, 'pdk rooms 面板 hidden（未被 ddz 的 rooms 串选）');
+ok(tabs().length === 5, '跑得快 5 个页签');
+ok(activeTabText() === '场次开关', `跑得快默认=场次开关（实测 ${activeTabText()}）`);
+ok(panel('rooms')?.hidden === false, 'pdk rooms 面板可见');
+ok(onlyVisible('rooms'), '同一时刻仅 rooms 面板可见');
+ok(panel('risk')?.hidden === true, 'pdk risk 面板 hidden（未被 ddz 的 risk 串选）');
+ok(
+  panel('rooms')?.querySelector('[data-key="game.paodekuai.twoPlayerEnabled"]') !== null &&
+    panel('rooms')?.querySelector('[data-key="game.paodekuai.nonThreePlayerEnabled"]') !== null,
+  'pdk rooms 面板含 2/4 人两闸',
+);
 ok(keyCard('game.paodekuai.enabled') !== null, '跑得快开关键卡存在');
 ok(activeBtn()?.getAttribute('aria-selected') === 'true', '跑得快 active 页签 aria-selected=true');
 
 // 重复点 active 页签：不重建 DOM（面板/条带/按钮节点均不变）
-const activePanelBefore = panel('switches');
+const activePanelBefore = panel('rooms');
 const stripBefore = q(window, '#settings-rows .cfg-tabs');
 const btnBefore = activeBtn();
-clickEl(window, tabByText('开关'));
+clickEl(window, tabByText('场次开关'));
 await sleep(20);
 ok(
   activePanelBefore != null &&
-    panel('switches') === activePanelBefore &&
+    panel('rooms') === activePanelBefore &&
     q(window, '#settings-rows .cfg-tabs') === stripBefore &&
     activeBtn() === btnBefore,
   '重复点 active 页签不重建 DOM',
