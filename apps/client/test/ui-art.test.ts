@@ -219,3 +219,38 @@ describe('项6 新底图与 logo', () => {
     expect(pngProblems(opaqueCorner, 768, 384, 240).join()).toContain('四角必须透明');
   });
 });
+
+describe('入口图标：透明底金色线稿（2026-12-27）', () => {
+  // 领取救助按钮是金色底（.lobby__relief），礼盒用深墨线稿；其余 4 个在墨玉按钮上用鎏金线稿。
+  const ENTRY_ICONS: ReadonlyArray<readonly [string, 'gold' | 'ink']> = [
+    ['icon-history.png', 'gold'],
+    ['icon-settings.png', 'gold'],
+    ['icon-rules.png', 'gold'],
+    ['icon-counter.png', 'gold'],
+    ['icon-gift.png', 'ink'],
+  ];
+
+  it.each(ENTRY_ICONS)('%s 为 56×56 透明底线稿（非实心方章）', (name, tone) => {
+    const buf = readFileSync(join(SRC_ROOT, 'static', 'ui', name));
+    expect(pngProblems(buf, 56, 56, 4)).toEqual([]);
+    const decoded = decodeRgba(buf)!;
+    let transparent = 0;
+    let visible = 0;
+    let toneOk = 0;
+    for (let i = 0; i < decoded.data.length; i += 4) {
+      const r = decoded.data[i]!;
+      const g = decoded.data[i + 1]!;
+      const b = decoded.data[i + 2]!;
+      const a = decoded.data[i + 3]!;
+      if (a === 0) transparent += 1;
+      if (a > 128) {
+        visible += 1;
+        if (tone === 'gold' ? r > g && g > b : g > r && g > b) toneOk += 1;
+      }
+    }
+    const total = decoded.data.length / 4;
+    expect(transparent / total, '透明底（线稿，非实心方章）').toBeGreaterThanOrEqual(0.55);
+    expect(visible, '可见像素不能为空').toBeGreaterThan(0);
+    expect(toneOk / visible, tone === 'gold' ? '可见像素应为金色系 R>G>B' : '可见像素应为深墨色系 G>R,B').toBeGreaterThanOrEqual(0.95);
+  });
+});

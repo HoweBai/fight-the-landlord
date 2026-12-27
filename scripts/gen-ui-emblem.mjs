@@ -3,6 +3,8 @@
  *  - apps/client/src/static/ui/emblem-jade.png / emblem-win.png  360×420 RGBA
  *  - apps/client/src/static/ui/texture-paper.png                 128×128 RGBA（整幅不透明）
  *  - apps/client/src/static/ui/icon-{rules,history,counter,gift,settings}.png 56×56 RGBA
+ *    （2026-12-27 起为透明底金色线稿图形：奖杯/齿轮/书卷/双牌/礼盒，不烘焙汉字；
+ *     其中 `icon-gift` 用于金色底的「领取救助」按钮，改用深墨线稿）
  * 2026-12-27：档位水印（level-emblem-1..5）已回滚为 `scripts/gen-ui-icons.mjs` 生成的
  * 无字彩色宝石，本脚本**不再生成**它们，避免重跑时把回滚结果再次覆盖成单字印章。
  * 原创 SVG → @napi-rs/canvas 栅格化 → 通道量化 → 自写 PNG 编码；同输入两次字节一致。
@@ -108,16 +110,68 @@ function textureSvg() {
   </svg>`;
 }
 
-function sealIconSvg(ch, gold) {
-  const bg = gold
-    ? '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7c98a"/><stop offset="1" stop-color="#b88f46"/></linearGradient>'
-    : '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a7f69"/><stop offset="1" stop-color="#14523f"/></linearGradient>';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
-    <defs>${bg}</defs>
-    <rect x="4" y="4" width="48" height="48" rx="13" fill="url(#b)" stroke="#c9a96a" stroke-width="2.5"/>
-    <rect x="8.5" y="8.5" width="39" height="39" rx="9" fill="none" stroke="#e7c98a" stroke-opacity="0.45" stroke-width="1.5"/>
-    <text x="28" y="38" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="27" fill="${gold ? '#2b2620' : '#f0dca8'}">${ch}</text>
-  </svg>`;
+// gradientUnits=userSpaceOnUse：直线路径（竖线）bbox 宽/高为 0，objectBoundingBox 渐变会渲染成黑色。
+const ENTRY_GOLD_DEFS =
+  '<defs><linearGradient id="entryGold" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="48"><stop offset="0" stop-color="#f7e3a8"/><stop offset="0.55" stop-color="#e7c98a"/><stop offset="1" stop-color="#b88f46"/></linearGradient></defs>';
+const ENTRY_INK_DEFS =
+  '<defs><linearGradient id="entryInk" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="48"><stop offset="0" stop-color="#1f6b58"/><stop offset="1" stop-color="#113d33"/></linearGradient></defs>';
+const entryStroke = (width = 4, paint = 'url(#entryGold)') =>
+  `fill="none" stroke="${paint}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"`;
+
+function entryIconSvg(kind) {
+  const gearTeeth = Array.from(
+    { length: 8 },
+    (_, i) => `<path d="M28 8.5 V15.5" transform="rotate(${i * 45} 28 28)"/>`,
+  ).join('');
+  const shapes = {
+    // 战绩：奖杯
+    history: `<g ${entryStroke()}>
+      <path d="M17 10 H39 V20 C39 28.5 33 33 28 33 C23 33 17 28.5 17 20 Z"/>
+      <path d="M17 13 H11.5 V18 C11.5 23 14.8 26 19 26"/>
+      <path d="M39 13 H44.5 V18 C44.5 23 41.2 26 37 26"/>
+      <path d="M28 33 V41"/>
+      <path d="M23 41 H33"/>
+      <path d="M20 46 H36"/>
+    </g>`,
+    // 设置：齿轮
+    settings: `<g ${entryStroke()}>
+      <circle cx="28" cy="28" r="12.5"/>
+      <circle cx="28" cy="28" r="4.5"/>
+      ${gearTeeth}
+    </g>`,
+    // 规则：摊开的书卷
+    rules: `<g ${entryStroke()}>
+      <path d="M28 14 C23.5 10.5 17 10 11 12 V41 C17 39 23.5 39.5 28 43"/>
+      <path d="M28 14 C32.5 10.5 39 10 45 12 V41 C39 39 32.5 39.5 28 43"/>
+      <path d="M28 14 V43"/>
+      <g stroke-width="3">
+        <path d="M15.5 19.5 C18.5 18.8 21.5 19.1 24 20.5"/>
+        <path d="M15.5 26.5 C18.5 25.8 21.5 26.1 24 27.5"/>
+        <path d="M32 20.5 C34.5 19.1 37.5 18.8 40.5 19.5"/>
+        <path d="M32 27.5 C34.5 26.1 37.5 25.8 40.5 26.5"/>
+      </g>
+    </g>`,
+    // 记牌器：扇形双牌 + 牌面菱形
+    counter: `<g ${entryStroke()}>
+      <g transform="rotate(-9 18 28)">
+        <rect x="8" y="14" width="20" height="28" rx="3.5"/>
+      </g>
+      <g transform="rotate(9 38 28)">
+        <rect x="28" y="14" width="20" height="28" rx="3.5"/>
+        <path d="M38 23.5 L42 28 L38 32.5 L34 28 Z" stroke-width="3"/>
+      </g>
+    </g>`,
+    // 领取救助：礼盒（大厅 .lobby__relief 是金色底 ⇒ 深墨线稿，与按钮文字同色）
+    gift: `<g ${entryStroke(4, 'url(#entryInk)')}>
+      <rect x="9.5" y="17" width="37" height="7.5" rx="2.5"/>
+      <path d="M12.5 24.5 V42.5 C12.5 44.5 14 46 16 46 H40 C42 46 43.5 44.5 43.5 42.5 V24.5"/>
+      <path d="M28 17 V46"/>
+      <path d="M28 17 C24 9.5 14 9.5 15.5 14.5 C16.5 18 22.5 18.5 28 17 Z"/>
+      <path d="M28 17 C32 9.5 42 9.5 40.5 14.5 C39.5 18 33.5 18.5 28 17 Z"/>
+    </g>`,
+  };
+  const defs = kind === 'gift' ? ENTRY_INK_DEFS : ENTRY_GOLD_DEFS;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">${defs}${shapes[kind]}</svg>`;
 }
 
 async function render(name, svgStr, rgbStep, aStep) {
@@ -147,10 +201,10 @@ const ASSETS = [
   ['emblem-jade.png', emblemSvg(false), 20, 16],
   ['emblem-win.png', emblemSvg(true), 20, 16],
   ['texture-paper.png', textureSvg(), 16, 16],
-  ['icon-rules.png', sealIconSvg('规', false), 8, 16],
-  ['icon-history.png', sealIconSvg('绩', false), 8, 16],
-  ['icon-counter.png', sealIconSvg('记', false), 8, 16],
-  ['icon-gift.png', sealIconSvg('助', true), 8, 16],
-  ['icon-settings.png', sealIconSvg('设', false), 8, 16],
+  ['icon-rules.png', entryIconSvg('rules'), 8, 16],
+  ['icon-history.png', entryIconSvg('history'), 8, 16],
+  ['icon-counter.png', entryIconSvg('counter'), 8, 16],
+  ['icon-gift.png', entryIconSvg('gift'), 8, 16],
+  ['icon-settings.png', entryIconSvg('settings'), 8, 16],
 ];
 for (const [name, svgStr, rgb, a] of ASSETS) await render(name, svgStr, rgb, a);
