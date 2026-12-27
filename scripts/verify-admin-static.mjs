@@ -1804,6 +1804,212 @@ ok(!app.includes('S6–S7'), 'admin 文案不再残留 S6–S7 未完成表述')
 ok(!app.includes('S5–S7'), 'admin 文案不再残留 S5–S7 未完成表述');
 ok(!app.includes('S3–S7'), 'admin 文案不再残留 S3–S7 未完成表述');
 
+
+/* ── 14. 2026-12-28 设置页 IA 重组 + 麻将子页签 ───────────────────── */
+const iaDomainsFlat = iaDomainsForTabs.flatMap((g) => g.domains ?? []);
+const iaDom = (id) => iaDomainsFlat.find((d) => d.id === id);
+const sameSet = (arr, exp) => JSON.stringify([...(arr ?? [])].sort()) === JSON.stringify([...exp].sort());
+const GAME_TAB_NAMES = {
+  rules: '玩法规则',
+  scoring: '计分',
+  assist: '对局辅助',
+  robots: 'AI 机器人',
+  rooms: '场次开关',
+  goldEconomy: '金币场经济',
+  risk: '风控检测',
+};
+const GAME_DOMAINS = ['ddz', 'pdk'];
+for (const id of GAME_DOMAINS) {
+  const d = iaDom(id);
+  ok(
+    d !== undefined && (d.tabs ?? []).every((t) => GAME_TAB_NAMES[t.id] === t.name),
+    `${id} 顶层页签名统一`,
+  );
+}
+ok(
+  iaDom('ddz')?.tabs.map((t) => t.id).join(',') === 'rules,assist,robots,rooms,goldEconomy,risk',
+  'ddz 6 页签顺序 rules/assist/robots/rooms/goldEconomy/risk',
+);
+ok(iaDom('pdk')?.tabs.map((t) => t.id).join(',') === 'rules,scoring,rooms,goldEconomy,risk', 'pdk 5 页签顺序');
+ok(!iaBlock.includes('ddzRisk'), 'CONFIG_IA 无 ddzRisk 旧 id');
+ok(!iaDom('roomOps') && !iaDom('records'), '旧 roomOps / records 域已删除');
+const mjDomains = iaDomainsFlat.filter((d) => d.id.startsWith('mahjong-') && d.id !== 'mahjong-overview');
+ok(mjDomains.length === 6, '麻将 6 变体域');
+for (const d of mjDomains) {
+  ok(d.tabs.map((t) => t.id).join(',') === 'rules,rooms,goldEconomy', `${d.id} 3 页签 id 不变`);
+}
+// 通用设置
+ok(
+  iaDom('currency')?.tabs.length === 1 &&
+    iaDom('currency').tabs[0].name === '经济与救助' &&
+    sameSet(iaDom('currency').tabs[0].keys, [
+      'currency.signupGrant',
+      'currency.reliefEnabled',
+      'currency.reliefAmount',
+      'currency.reliefThresholdCoins',
+    ]),
+  'currency 单页签「经济与救助」四键',
+);
+ok(
+  iaDom('pay')?.tabs.map((t) => t.id).join(',') === 'recharge,withdraw' &&
+    sameSet(iaDom('pay').tabs[0].keys, [
+      'pay.rechargeEnabled',
+      'pay.coinPerYuan',
+      'pay.rechargePackages',
+      'pay.orderExpireMinutes',
+    ]) &&
+    sameSet(iaDom('pay').tabs[1].keys, [
+      'risk.withdrawReAuthEnabled',
+      'pay.withdrawEnabled',
+      'pay.withdrawMinCoins',
+      'pay.withdrawMaxCoinsPerOrder',
+      'pay.withdrawDailyMaxCoins',
+      'pay.withdrawTimeoutMinutes',
+    ]),
+  'pay 两页签「充值/提现」键集合',
+);
+ok(
+  iaDom('risk')?.tabs.map((t) => t.id).join(',') === 'emergency,deviceMatch,clientGate' &&
+    iaDom('risk').tabs[0].name === '紧急止血' &&
+    iaDom('risk').tabs[1].name === '设备与匹配风控' &&
+    iaDom('risk').tabs[2].name === '客户端接入' &&
+    sameSet(iaDom('risk').tabs[0].keys, ['site.maintenanceEnabled', 'auth.registerEnabled']) &&
+    sameSet(iaDom('risk').tabs[1].keys, [
+      'risk.deviceLimit',
+      'risk.deviceWindowDays',
+      'risk.predicate.sameDevice',
+      'risk.predicate.sameIp',
+      'risk.autoThrottle',
+      'risk.deviceBindingEnabled',
+    ]) &&
+    sameSet(iaDom('risk').tabs[2].keys, ['client.appEnabled', 'client.h5Enabled']),
+  'risk 三页签 紧急止血(首)/设备与匹配风控/客户端接入 键集合',
+);
+ok(
+  iaDom('runtimeOps')?.name === '运行与清理' &&
+    iaDom('runtimeOps')?.tabs.map((t) => t.id).join(',') === 'rhythm,retention' &&
+    sameSet(iaDom('runtimeOps').tabs[0].keys, [
+      'room.matchNoBotMaxWaitMs',
+      'room.matchScanIntervalMs',
+      'room.autostartIntervalMs',
+      'room.reapIntervalMs',
+      'robot.reclaimIntervalMs',
+      'currency.reconcileIntervalMs',
+      'pay.scanIntervalMs',
+      'pay.reconcileIntervalMs',
+      'risk.scanIntervalMs',
+    ]) &&
+    sameSet(iaDom('runtimeOps').tabs[1].keys, [
+      'record.retentionDays',
+      'record.cleanupIntervalMs',
+      'risk.deviceRetentionDays',
+      'risk.devicesCleanupIntervalMs',
+    ]),
+  'runtimeOps 运行与清理 两页签 13 键',
+);
+ok(
+  iaDom('agent')?.name === '邀请码' &&
+    iaDom('agent')?.tabs.map((t) => t.id).join(',') === 'switches' &&
+    iaDom('agent')?.tabs[0].name === '注册邀请码' &&
+    sameSet(iaDom('agent').tabs[0].keys, ['agent.inviteEnabled', 'agent.inviteRequired']),
+  'agent 域改名邀请码 + 注册邀请码页签',
+);
+ok(iaDom('dataAds')?.name === '广告' && sameSet(iaDom('dataAds').tabs[0].keys, ['ad.reliefAdpid']), 'dataAds 不变');
+// 左树
+ok(
+  cfgNavDomainIds.includes('runtimeOps') && cfgNavDomainIds.includes('agent'),
+  'CFG_NAV 含 runtimeOps 与 agent 域',
+);
+ok(
+  cfgNavLeaves.includes('nav-cfg-runtime-btn') &&
+    cfgNavCounts.includes('nav-count-runtime') &&
+    cfgNavLeaves.includes('nav-cfg-invite-btn') &&
+    cfgNavCounts.includes('nav-count-invite'),
+  'CFG_NAV 含运行与清理/邀请码叶与计数',
+);
+ok(
+  iaDomainsFlat.filter((d) => !d.overview).every((d) => cfgNavDomainIds.includes(d.id)),
+  '全部非 overview 域都有 CFG_NAV 叶',
+);
+// 子页签映射表（vm 解析，分表单交叉校验）
+const parseLit = (name, openCh = '[', closeCh = ']') => {
+  const block = balancedBlock(app, `const ${name}`, openCh, closeCh);
+  ok(block !== '', `找到 ${name} 字面量`);
+  try {
+    return vm.runInNewContext(`(${block})`);
+  } catch {
+    return null;
+  }
+};
+const MAHJONG_FORM_OBJ = parseLit('MAHJONG_RULES_FORM', '{', '}');
+const HZ_FORM_OBJ = parseLit('HZ_RULES_FORM', '{', '}');
+const TDH_FORM_OBJ = parseLit('TDH_RULES_FORM', '{', '}');
+const SX_FORM_OBJ = parseLit('SX_RULES_FORM', '{', '}');
+const MAHJONG_SUBTABS_OBJ = parseLit('MAHJONG_RULE_SUBTABS');
+const HZ_SUBTABS_OBJ = parseLit('HZ_RULE_SUBTABS');
+const TDH_SUBTABS_OBJ = parseLit('TDH_RULE_SUBTABS');
+const SX_SUBTABS_OBJ = parseLit('SX_RULE_SUBTABS');
+const subtabCheck = (label, formGroups, subtabs) => {
+  const formIds = (formGroups ?? []).map((g) => g.id);
+  const mapped = (subtabs ?? []).flatMap((t) => t.groups ?? []);
+  const uniq = new Set(mapped);
+  ok(
+    mapped.length === uniq.size && sameSet(mapped, formIds) && !mapped.includes(undefined),
+    `${label} 子页签映射恰覆盖全部分组（无重复/遗漏）`,
+  );
+  ok(
+    (subtabs ?? []).every((t) => typeof t.id === 'string' && (t.name ?? '').length > 0 && (t.groups ?? []).length > 0),
+    `${label} 子页签均有 id/name/非空 groups`,
+  );
+};
+subtabCheck('MAHJONG', MAHJONG_FORM_OBJ?.groups, MAHJONG_SUBTABS_OBJ);
+subtabCheck('HZ', [...(HZ_FORM_OBJ?.groups ?? []), ...(MAHJONG_FORM_OBJ?.groups ?? [])], HZ_SUBTABS_OBJ);
+subtabCheck('TDH', TDH_FORM_OBJ?.groups, TDH_SUBTABS_OBJ);
+subtabCheck('SX', SX_FORM_OBJ?.groups, SX_SUBTABS_OBJ);
+ok(MAHJONG_FORM_OBJ?.groups?.length === 8 && HZ_FORM_OBJ?.groups?.length === 4, '四川 8 组 / 红中 4 组');
+ok(TDH_FORM_OBJ?.groups?.length === 5 && SX_FORM_OBJ?.groups?.length === 6, '推倒胡 5 组 / 山西 6 组');
+const sxScoringGroup = (SX_FORM_OBJ?.groups ?? []).find((g) => g.id === 'scoring');
+const sxScoringPaths = (sxScoringGroup?.fields ?? []).map((f) => f.path);
+ok(
+  sxScoringPaths.includes('sx.scoringMode') && sxScoringPaths.includes('sx.dealerMultiplier'),
+  '山西 scoringMode/dealerMultiplier 位于 scoring 组（计分子页签）',
+);
+ok(
+  (MAHJONG_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '规则与流程,计分,番表,结算,时长',
+  '四川子页签名称顺序 规则与流程/计分/番表/结算/时长',
+);
+ok(
+  (HZ_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') ===
+    '红中与癞子,规则与流程,计分,番型与番表,结算,时长',
+  '红中子页签名称顺序',
+);
+ok(
+  (TDH_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '动作与胡牌,流局与时长,计分,牌型倍数表' &&
+    (SX_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '玩法模式与开关,流局与时长,计分,牌型倍数表',
+  '推倒胡/山西子页签名称顺序',
+);
+ok(
+  /\.mj-subtab-nav\s*\{/.test(css) &&
+    /\.mj-subtab-btn\s*\{/.test(css) &&
+    /\.mj-subtab-btn\.active\s*\{/.test(css) &&
+    /\.mj-subtab-err-dot\s*\{/.test(css) &&
+    /\.mj-subtab-pane\s*\{/.test(css),
+  'style.css 含 .mj-subtab-* 规则',
+);
+ok(
+  app.includes('const mjSubtabUI = new Map();') &&
+    app.includes('function withSubtabErrorReveal(') &&
+    app.includes('function buildMjSubtabView(') &&
+    app.includes('setAttribute(\'role\', \'tablist\')') &&
+    app.includes('setAttribute(\'role\', \'tab\')') &&
+    app.includes('buildKeyCard(key, { flat: true })') &&
+    app.includes('buildStructCard(key, { flat });'),
+  '麻将子页签机制与搜索 flat 针脚齐全',
+);
+const showLoginBlock2 = functionBody(app, 'function showLoginView');
+ok(showLoginBlock2.includes('mjSubtabUI.clear()'), 'showLoginView 清空 mjSubtabUI');
+ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
+
 /* ── 汇总 ────────────────────────────────────────────────────── */
 if (failures.length) {
   console.error(`admin static verify: ${failures.length} FAILED / ${checks} checks`);
