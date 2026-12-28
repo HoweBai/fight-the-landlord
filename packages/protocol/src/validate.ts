@@ -501,16 +501,18 @@ function assertPdkPlayerView(v: unknown, path: string): asserts v is PdkPlayerVi
   }
 }
 
-type TileMode = 'sichuan' | 'sichuan+redDragon' | 'all';
+type TileMode = 'sichuan' | 'sichuan+redDragon' | 'all' | 'tdh38';
 
-function tileModeOfVariant(variant: unknown): TileMode {
-  if (variant === 'tdh' || variant === 'sx') return 'all';
+function tileModeOfVariant(variant: unknown, allowFlowers = false): TileMode {
+  if (variant === 'tdh') return allowFlowers ? 'tdh38' : 'all';
+  if (variant === 'sx') return 'all';
   if (variant === 'xzdd_hz' || variant === 'xlch_hz') return 'sichuan+redDragon';
   return 'sichuan';
 }
 
 function tileMatchesMode(v: unknown, mode: TileMode): v is Tile {
-  if (mode === 'all') return isTile(v);
+  if (mode === 'tdh38') return isTile(v);
+  if (mode === 'all') return isTile(v) && (v as Tile).s <= 4;
   if (mode === 'sichuan+redDragon') return isSichuanOrRedDragonTile(v);
   return isSichuanTile(v);
 }
@@ -520,11 +522,13 @@ function assertTile(v: unknown, path: string, mode: TileMode | boolean = 'sichua
   if (!tileMatchesMode(v, resolved)) {
     throw new ProtocolError(
       `${path} must be a mahjong tile ${
-        resolved === 'all'
-          ? '{s:0..4,r:1..9|4|3}'
-          : resolved === 'sichuan+redDragon'
-            ? '{s:0|1|2,r:1..9} or {s:4,r:1}'
-            : '{s:0|1|2,r:1..9}'
+        resolved === 'tdh38'
+          ? '{s:0..5,r:1..9|4|3|4}'
+          : resolved === 'all'
+            ? '{s:0..4,r:1..9|4|3}'
+            : resolved === 'sichuan+redDragon'
+              ? '{s:0|1|2,r:1..9} or {s:4,r:1}'
+              : '{s:0|1|2,r:1..9}'
       }`,
     );
   }
@@ -691,7 +695,13 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (playerCount === 2 && viewVariant !== 'tdh') {
     throw new ProtocolError(`${path}: playerCount 2 is only supported for tdh`);
   }
-  const tileMode = tileModeOfVariant(v.variant);
+  const viewRules = isObj(v.mahjongRules) ? v.mahjongRules : null;
+  const tdhGhost = viewRules && isObj(viewRules.tdh) ? viewRules.tdh.ghost : undefined;
+  const allowFlowers =
+    viewVariant === 'tdh' &&
+    (isObj(tdhGhost) && tdhGhost.mode === 'flowers' ||
+      (Array.isArray(v.ghostTypes) && v.ghostTypes.some((x) => typeof x === 'number' && x >= 34)));
+  const tileMode = tileModeOfVariant(v.variant, allowFlowers);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   assertInt(v.seat, `${path}.seat`, 0, playerCount - 1);
@@ -838,6 +848,33 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (v.declareTingTiles !== undefined) {
     assertTileArray(v.declareTingTiles, `${path}.declareTingTiles`, tileMode);
   }
+  if (v.ghostTypes !== undefined) {
+    if (!Array.isArray(v.ghostTypes)) throw new ProtocolError(`${path}.ghostTypes must be an array`);
+    v.ghostTypes.forEach((t, i) => assertInt(t, `${path}.ghostTypes[${i}]`, 0, 37));
+  }
+  if (v.ghostIndicator !== undefined) {
+    assertTile(v.ghostIndicator, `${path}.ghostIndicator`, 'all');
+  }
+  if (v.maResult !== undefined) {
+    if (v.state !== 'ended') throw new ProtocolError(`${path}.maResult is only allowed in ended state`);
+    assertMahjongMaResult(v.maResult, `${path}.maResult`, playerCount, tileMode);
+  }
+}
+
+function assertMahjongMaResult(
+  v: unknown,
+  path: string,
+  playerCount: number,
+  tileMode: TileMode,
+): void {
+  if (!isObj(v)) throw new ProtocolError(`${path} must be an object`);
+  assertTileArray(v.tiles, `${path}.tiles`, tileMode);
+  if (!Array.isArray(v.hitsBySeat)) throw new ProtocolError(`${path}.hitsBySeat must be an array`);
+  for (const [i, h] of v.hitsBySeat.entries()) {
+    if (!isObj(h)) throw new ProtocolError(`${path}.hitsBySeat[${i}] must be an object`);
+    assertInt(h.seat, `${path}.hitsBySeat[${i}].seat`, 0, playerCount - 1);
+    assertInt(h.hitCount, `${path}.hitsBySeat[${i}].hitCount`, 0, 16);
+  }
 }
 
 function assertMahjongSettlement(v: unknown, path: string): asserts v is MahjongSettlementResult {
@@ -852,7 +889,11 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   if (playerCount === 2 && settlementVariant !== 'tdh') {
     throw new ProtocolError(`${path}: playerCount 2 is only supported for tdh`);
   }
-  const tileMode = tileModeOfVariant(v.variant);
+  const allowSettlementFlowers =
+    settlementVariant === 'tdh' &&
+    (Array.isArray(v.ghostTypes) && v.ghostTypes.some((x) => typeof x === 'number' && x >= 34)) ||
+    (Array.isArray(v.revealedHands) && v.revealedHands.some((h) => isObj(h) && Array.isArray(h.tiles) && h.tiles.some((t) => isTile(t) && t.s === 5)));
+  const tileMode = tileModeOfVariant(v.variant, allowSettlementFlowers);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);
@@ -914,6 +955,26 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     }
   }
   if (v.rulesPreset !== undefined) assertStr(v.rulesPreset, `${path}.rulesPreset`);
+  if (v.ghostTypes !== undefined) {
+    if (!Array.isArray(v.ghostTypes)) throw new ProtocolError(`${path}.ghostTypes must be an array`);
+    v.ghostTypes.forEach((t, i) => assertInt(t, `${path}.ghostTypes[${i}]`, 0, 37));
+  }
+  if (v.ghostIndicator !== undefined) assertTile(v.ghostIndicator, `${path}.ghostIndicator`, 'all');
+  if (v.maResult !== undefined) assertMahjongMaResult(v.maResult, `${path}.maResult`, playerCount, tileMode);
+  for (const [i, e] of (v.events as unknown[]).entries()) {
+    if (!isObj(e)) throw new ProtocolError(`${path}.events[${i}] must be an object`);
+    if (e.kind === 'ma') {
+      assertInt(e.seat, `${path}.events[${i}].seat`, 0, playerCount - 1);
+      assertInt(e.hitCount, `${path}.events[${i}].hitCount`, 0, 16);
+      assertTileArray(e.tiles, `${path}.events[${i}].tiles`, tileMode);
+      if (!Array.isArray(e.payers)) throw new ProtocolError(`${path}.events[${i}].payers must be an array`);
+      e.payers.forEach((p, j) => {
+        if (!isObj(p)) throw new ProtocolError(`${path}.events[${i}].payers[${j}] must be an object`);
+        assertInt(p.seat, `${path}.events[${i}].payers[${j}].seat`, 0, playerCount - 1);
+        assertNum(p.amount, `${path}.events[${i}].payers[${j}].amount`);
+      });
+    }
+  }
 }
 
 function assertGameView(v: unknown, path: string): asserts v is GameView {

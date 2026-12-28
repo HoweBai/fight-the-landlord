@@ -138,13 +138,13 @@ export const DEFAULT_TDH_TWO_PLAYER_RULES: Readonly<TdhTwoPlayerRules> = Object.
   drawWallLeft: 4,
   refundGangOnDraw: true,
   ghost: Object.freeze({
-    mode: 'none',
+    mode: 'flowers',
     discardable: false,
     fullGhostsHu: true,
     noGhostMultiplier: 2,
     manGuiFan: 6,
   }) as TdhGhostRules,
-  maCount: 0,
+  maCount: 4,
 });
 
 export const DEFAULT_TDH_RULES: Readonly<TdhRulesConfig> = Object.freeze({

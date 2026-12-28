@@ -105,6 +105,12 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   /** 荒庄标记 / 结束原因（2026-10-30 起三值：墙空但已有人胡 ⇒ `wallEmptyWithHu`，不算荒庄）。 */
   liuju?: boolean;
   endReason?: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
+  /** 推倒胡鬼牌类型（排序去重牌型 id；无鬼可省略）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌。 */
+  ghostIndicator?: Tile;
+  /** 推倒胡买马结果（终局生成）。 */
+  maResult?: import('@fight-the-landlord/protocol').MahjongMaResult;
 }
 
 /** T2 用：动作日志的基础形状（不含旧 ddz 的 play/pass 语义）。 */
@@ -117,6 +123,8 @@ export interface CreateMahjongSessionInput {
   rules: MahjongRulesConfig;
   /** 玩法变体（缺省 xzdd；血流成河 S1）。 */
   variant?: MahjongVariant;
+  /** 人数（缺省 4；2 仅 tdh 支持）。 */
+  playerCount?: 2 | 4;
   random: () => number;
   testWall?: readonly Tile[];
   rngSeed?: string;
@@ -127,6 +135,9 @@ export interface CreateMahjongSessionInput {
 export function createMahjongSession(input: CreateMahjongSessionInput): MahjongSession {
   const variant = input.variant ?? 'xzdd';
   assertMahjongRulesVariant(variant, input.rules);
+  if (input.playerCount === 2 && variant !== 'tdh') {
+    throw new Error(`playerCount 2 is only supported for tdh, got variant ${variant}`);
+  }
   if (variant === 'sx') return createSxSession(input);
   if (variant === 'tdh') return createTdhSession(input);
   const deal = dealMahjong(input.random, input.testWall, input.rules);

@@ -16,6 +16,7 @@ import {
   makePeng,
 } from '../meld';
 import { tdhChiResponseValid, tdhClaimCandidatesFor, tdhCheckHu, tdhRobKongCandidates, tdhSortByDistance } from './claims';
+import { resolveTdhMa } from './ma';
 import type { TdhScoreResult } from './score';
 
 function cloneSession(s: MahjongSession): MahjongSession {
@@ -57,6 +58,10 @@ function nextSeq(s: MahjongSession): number {
   return s.scoreEvents.reduce((max, e) => Math.max(max, e.seq), 0) + 1;
 }
 
+function seatCountOf(s: MahjongSession): number {
+  return s.playerCount ?? 4;
+}
+
 function hasHued(p: MahjongPlayer): boolean {
   return (p.huHistory?.length ?? 0) > 0 || p.hu !== null;
 }
@@ -69,6 +74,29 @@ function finishTdh(s: MahjongSession, reason: 'win' | 'wallEmpty'): void {
   s.windowSeq += 1;
   s.windowId = 'ended';
   s.pendingClaims = null;
+  if (reason === 'win' && s.maResult === undefined) {
+    const ma = resolveTdhMa(s);
+    if (ma !== undefined) {
+      s.maResult = ma;
+      for (const hit of ma.hitsBySeat) {
+        if (hit.hitCount <= 0) continue;
+        const huEvent = [...s.scoreEvents]
+          .reverse()
+          .find((e) => e.kind === 'hu' && e.seat === hit.seat);
+        if (!huEvent || huEvent.kind !== 'hu') continue;
+        const payerSeats = [...new Set(huEvent.payers.map((p) => p.seat))];
+        const amount = s.baseScore * hit.hitCount;
+        s.scoreEvents.push({
+          kind: 'ma',
+          seq: nextSeq(s),
+          seat: hit.seat,
+          tiles: ma.tiles.map((t) => ({ ...t })),
+          hitCount: hit.hitCount,
+          payers: payerSeats.map((seat) => ({ seat, amount })),
+        });
+      }
+    }
+  }
 }
 
 function addGangEvent(
@@ -118,8 +146,8 @@ function addHuEvent(
       .filter((p) => p.seat !== seat)
       .map((p) => ({ seat: p.seat, amount: per }));
   } else if (rob) {
-    // 抢杠包三家：被抢者一人付三家份额。
-    payers = [{ seat: fromSeat, amount: per * 3 }];
+    // 抢杠包其余所有玩家：被抢者付 (N-1) 份（4 人=3 份，2 人=1 份）。
+    payers = [{ seat: fromSeat, amount: per * (seatCountOf(s) - 1) }];
   } else {
     payers = [{ seat: fromSeat, amount: per }];
   }
@@ -198,7 +226,7 @@ function drawTdhTile(s: MahjongSession, seat: number, fromKong: boolean): void {
 
 function advanceAfterDiscard(s: MahjongSession, fromSeat: number): void {
   if (s.state === 'ended') return;
-  drawTdhTile(s, (fromSeat + 1) % 4, false);
+  drawTdhTile(s, (fromSeat + 1) % seatCountOf(s), false);
 }
 
 function openClaimWindow(
@@ -252,7 +280,7 @@ function resolveTdhClaims(s: MahjongSession): void {
     }
   }
   if (huSeats.length > 0) {
-    let winners = tdhSortByDistance(pc.fromSeat, huSeats);
+    let winners = tdhSortByDistance(pc.fromSeat, huSeats, seatCountOf(s));
     if (!rules.allowMultiWin) winners = winners.slice(0, 1);
     for (let i = 0; i < winners.length; i += 1) {
       const seat = winners[i]!;
@@ -274,6 +302,7 @@ function resolveTdhClaims(s: MahjongSession): void {
   const sorted = tdhSortByDistance(
     pc.fromSeat,
     pc.responses.map((r) => r.seat),
+    seatCountOf(s),
   );
   const respOf = (seat: number) => pc.responses.find((r) => r.seat === seat);
 
@@ -284,7 +313,10 @@ function resolveTdhClaims(s: MahjongSession): void {
     const player = s.players[seat]!;
     if (!player || player.isOut) continue;
     if (s.wall.length <= rules.drawWallLeft) continue;
-    const have = player.hand.filter((t) => t.s === pc.discard.s && t.r === pc.discard.r).length;
+    const ghostsNow = s.ghostTypes ?? [];
+    const have = player.hand.filter(
+      (t) => t.s === pc.discard.s && t.r === pc.discard.r && !ghostsNow.includes(tileType(t)),
+    ).length;
     if (have < 3) continue;
     const made = makeMeldedGang(player.hand, pc.discard, pc.fromSeat);
     player.hand = made.hand;
@@ -299,7 +331,10 @@ function resolveTdhClaims(s: MahjongSession): void {
     if (!resp || resp.claim !== 'peng') continue;
     const player = s.players[seat]!;
     if (!player || player.isOut) continue;
-    const have = player.hand.filter((t) => t.s === pc.discard.s && t.r === pc.discard.r).length;
+    const ghostsNow = s.ghostTypes ?? [];
+    const have = player.hand.filter(
+      (t) => t.s === pc.discard.s && t.r === pc.discard.r && !ghostsNow.includes(tileType(t)),
+    ).length;
     if (have < 2) continue;
     const made = makePeng(player.hand, pc.discard, pc.fromSeat);
     player.hand = made.hand;
@@ -316,10 +351,10 @@ function resolveTdhClaims(s: MahjongSession): void {
   for (const seat of sorted) {
     const resp = respOf(seat);
     if (!resp || resp.claim !== 'chi' || !resp.tiles) continue;
-    if (!rules.allowChi || seat !== (pc.fromSeat + 1) % 4) continue;
+    if (!rules.allowChi || seat !== (pc.fromSeat + 1) % seatCountOf(s)) continue;
     const player = s.players[seat]!;
     if (!player || player.isOut) continue;
-    if (!tdhChiResponseValid(player.hand, pc.discard, resp.tiles)) continue;
+    if (!tdhChiResponseValid(player.hand, pc.discard, resp.tiles, s.ghostTypes ?? [])) continue;
     const made = makeChi(player.hand, pc.discard, pc.fromSeat, resp.tiles);
     player.hand = made.hand;
     player.melds.push(made.meld);
@@ -356,6 +391,16 @@ export function applyTdhAction(
       if (s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       const idx = player.hand.findIndex((t) => t.s === action.tile.s && t.r === action.tile.r);
       if (idx < 0) throw new ProtocolError('牌不在手牌中');
+      const ghosts = s.ghostTypes ?? [];
+      const isGhost = ghosts.includes(tileType(action.tile));
+      if (isGhost) {
+        const hasNonGhost = player.hand.some(
+          (t) => !(t.s === action.tile.s && t.r === action.tile.r) && !ghosts.includes(tileType(t)),
+        );
+        if (!rules.ghost.discardable && hasNonGhost) {
+          throw new ProtocolError('鬼牌不可打出');
+        }
+      }
       const fromKong = s.lastDraw?.seat === seat && s.lastDraw.fromKong === true;
       const shootSeq = fromKong
         ? [...s.scoreEvents].reverse().find((e) => e.kind === 'gang' && e.seat === seat)?.seq
@@ -376,6 +421,9 @@ export function applyTdhAction(
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       if (!s.lastDraw || s.lastDraw.seat !== seat) throw new ProtocolError('吃/碰后需先出牌，未摸牌不能杠');
       if (s.wall.length <= rules.drawWallLeft) throw new ProtocolError('牌墙不足，不能杠');
+      if ((s.ghostTypes ?? []).includes(tileType(action.tile))) {
+        throw new ProtocolError('鬼牌不能杠');
+      }
       if (player.hand.filter((t) => t.s === action.tile.s && t.r === action.tile.r).length < 4) {
         throw new ProtocolError('手牌不足四张，不能暗杠');
       }
@@ -390,6 +438,9 @@ export function applyTdhAction(
       if (s.state !== 'play' || s.currentPlayer !== seat) throw new ProtocolError('不是你的回合');
       if (!s.lastDraw || s.lastDraw.seat !== seat) throw new ProtocolError('吃/碰后需先出牌，未摸牌不能杠');
       if (s.wall.length <= rules.drawWallLeft) throw new ProtocolError('牌墙不足，不能杠');
+      if ((s.ghostTypes ?? []).includes(tileType(action.tile))) {
+        throw new ProtocolError('鬼牌不能杠');
+      }
       const meldIndex = player.melds.findIndex(
         (m) =>
           m.kind === 'peng' &&
@@ -442,16 +493,22 @@ export function applyTdhAction(
         // no-op
       } else if (action.claim === 'gang') {
         if (pc.kind !== 'claim' || s.wall.length <= rules.drawWallLeft) throw new ProtocolError('不能杠这张牌');
-        const have = player.hand.filter((t) => t.s === pc.discard.s && t.r === pc.discard.r).length;
+        const ghostsNow = s.ghostTypes ?? [];
+        const have = player.hand.filter(
+          (t) => t.s === pc.discard.s && t.r === pc.discard.r && !ghostsNow.includes(tileType(t)),
+        ).length;
         if (have < 3) throw new ProtocolError('不能杠这张牌');
       } else if (action.claim === 'peng') {
         if (pc.kind !== 'claim') throw new ProtocolError('不能碰这张牌');
-        const have = player.hand.filter((t) => t.s === pc.discard.s && t.r === pc.discard.r).length;
+        const ghostsNow = s.ghostTypes ?? [];
+        const have = player.hand.filter(
+          (t) => t.s === pc.discard.s && t.r === pc.discard.r && !ghostsNow.includes(tileType(t)),
+        ).length;
         if (have < 2) throw new ProtocolError('不能碰这张牌');
       } else if (action.claim === 'chi') {
         if (pc.kind !== 'claim' || !rules.allowChi) throw new ProtocolError('未开启吃牌');
-        if (seat !== (pc.fromSeat + 1) % 4) throw new ProtocolError('只能吃上家打出的牌');
-        if (!action.tiles || !tdhChiResponseValid(player.hand, pc.discard, action.tiles)) {
+        if (seat !== (pc.fromSeat + 1) % seatCountOf(s)) throw new ProtocolError('只能吃上家打出的牌');
+        if (!action.tiles || !tdhChiResponseValid(player.hand, pc.discard, action.tiles, s.ghostTypes ?? [])) {
           throw new ProtocolError('吃牌组合不合法');
         }
       } else {
@@ -494,7 +551,10 @@ export function autoTdhAction(session: MahjongSession, seat: number): MahjongAct
     const player = session.players[seat]!;
     const tile = session.lastDraw?.tile;
     if (tile && tdhCheckHu(session, seat, tile, true).ok) return { type: 'selfDrawHu' };
-    const sorted = [...player.hand].sort((a, b) => tileType(a) - tileType(b));
+    const ghosts = session.ghostTypes ?? [];
+    const nonGhost = player.hand.filter((t) => !ghosts.includes(tileType(t)));
+    const pool = nonGhost.length > 0 ? nonGhost : player.hand;
+    const sorted = [...pool].sort((a, b) => tileType(a) - tileType(b));
     const pick = sorted[0];
     if (!pick) throw new ProtocolError('手牌为空，无法自动出牌');
     return { type: 'discard', tile: pick };

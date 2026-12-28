@@ -13,7 +13,7 @@
  */
 
 export type MahjongSuit = 0 | 1 | 2;
-export type TileSuit = MahjongSuit | 3 | 4;
+export type TileSuit = MahjongSuit | 3 | 4 | 5;
 
 export const MAHJONG_SUITS: readonly MahjongSuit[] = [0, 1, 2] as const;
 
@@ -34,6 +34,10 @@ export interface Tile {
 export const MAHJONG_TILE_TYPES = 27;
 /** 推倒胡 34 种牌（含风/箭）。 */
 export const MAHJONG_TILE_TYPES_ALL = 34;
+/** 推倒胡四花牌（梅/兰/竹/菊）追加后的 38 种牌（仅 tdh flowers 模式）。 */
+export const MAHJONG_TILE_TYPES_WITH_FLOWERS = 38;
+/** 花牌牌面名（s=5, r=1..4）。 */
+export const MAHJONG_FLOWER_NAMES: readonly string[] = ['梅', '兰', '竹', '菊'] as const;
 export const MAHJONG_SICHUAN_TILE_TYPES = MAHJONG_TILE_TYPES;
 export const MAHJONG_HAND_SIZE = 14;
 export const MAHJONG_WALL_SIZE = 108;
@@ -52,6 +56,7 @@ export function isTile(value: unknown): value is Tile {
   if (s === 0 || s === 1 || s === 2) return r >= 1 && r <= 9;
   if (s === 3) return r >= 1 && r <= 4;
   if (s === 4) return r >= 1 && r <= 3;
+  if (s === 5) return r >= 1 && r <= 4;
   return false;
 }
 
@@ -74,24 +79,27 @@ export function isSichuanOrRedDragonTile(value: unknown): value is Tile {
 export function tileType(t: Tile): number {
   if (t.s <= 2) return t.s * 9 + (t.r - 1);
   if (t.s === 3) return 27 + (t.r - 1);
+  if (t.s === 5) return 34 + (t.r - 1);
   return 31 + (t.r - 1);
 }
 
 export function tileFromType(type: number): Tile {
-  if (!Number.isInteger(type) || type < 0 || type >= MAHJONG_TILE_TYPES_ALL) {
+  if (!Number.isInteger(type) || type < 0 || type >= MAHJONG_TILE_TYPES_WITH_FLOWERS) {
     throw new Error(`tile type out of range: ${type}`);
   }
   if (type < 27) {
     return { s: Math.floor(type / 9) as MahjongSuit, r: (type % 9) + 1 };
   }
   if (type < 31) return { s: 3, r: type - 26 };
-  return { s: 4, r: type - 30 };
+  if (type < 34) return { s: 4, r: type - 30 };
+  return { s: 5, r: type - 33 };
 }
 
 /** 牌面文字（兼容 27/34 两种牌）。 */
 export function tileLabel(t: Tile): string {
   if (t.s <= 2) return `${t.r}${MAHJONG_SUIT_NAMES[t.s]}`;
   if (t.s === 3) return HONOR_WIND_NAMES[t.r - 1] ?? `风${t.r}`;
+  if (t.s === 5) return MAHJONG_FLOWER_NAMES[t.r - 1] ?? `花${t.r}`;
   return HONOR_DRAGON_NAMES[t.r - 1] ?? `箭${t.r}`;
 }
 
@@ -100,7 +108,7 @@ export function sortTiles(tiles: readonly Tile[]): Tile[] {
   return [...tiles].sort((a, b) => tileType(a) - tileType(b));
 }
 
-export function countTiles(tiles: readonly Tile[], types: 27 | 34 = MAHJONG_TILE_TYPES): number[] {
+export function countTiles(tiles: readonly Tile[], types: 27 | 34 | 38 = MAHJONG_TILE_TYPES): number[] {
   const counts = new Array<number>(types).fill(0);
   for (const tile of tiles) {
     if (!isTile(tile)) throw new Error(`invalid tile: ${JSON.stringify(tile)}`);
@@ -113,7 +121,7 @@ export function countTiles(tiles: readonly Tile[], types: 27 | 34 = MAHJONG_TILE
   return counts;
 }
 
-export function tilesFromCounts(counts: readonly number[], types: 27 | 34 = MAHJONG_TILE_TYPES): Tile[] {
+export function tilesFromCounts(counts: readonly number[], types: 27 | 34 | 38 = MAHJONG_TILE_TYPES): Tile[] {
   if (!Array.isArray(counts) || counts.length !== types) {
     throw new Error(`mahjong counts must have ${types} entries`);
   }
@@ -122,13 +130,16 @@ export function tilesFromCounts(counts: readonly number[], types: 27 | 34 = MAHJ
     if (!Number.isInteger(n) || n < 0 || n > 4) {
       throw new Error(`mahjong count at ${type} must be 0..4, got ${String(n)}`);
     }
+    if (types === 38 && type >= 34 && n > 1) {
+      throw new Error(`mahjong flower count at ${type} must be 0..1, got ${String(n)}`);
+    }
     for (let i = 0; i < n; i += 1) out.push(tileFromType(type));
   });
   return out;
 }
 
 /** 27 位或 34 位计数串；不校验总和（13/14/张数由调用方按场景校验）。 */
-export function encodeMahjongHand(tiles: readonly Tile[], types: 27 | 34 = MAHJONG_TILE_TYPES): string {
+export function encodeMahjongHand(tiles: readonly Tile[], types: 27 | 34 | 38 = MAHJONG_TILE_TYPES): string {
   return countTiles(tiles, types).join('');
 }
 
@@ -140,7 +151,7 @@ export function encodeMahjongHand(tiles: readonly Tile[], types: 27 | 34 = MAHJO
 export function decodeMahjongHand(
   s: string,
   expectedCards?: number,
-  types: 27 | 34 = MAHJONG_TILE_TYPES,
+  types: 27 | 34 | 38 = MAHJONG_TILE_TYPES,
 ): Tile[] {
   if (typeof s !== 'string' || s.length !== types) {
     throw new Error(`mahjong hand must be ${types} chars, got ${typeof s === 'string' ? s.length : typeof s}`);

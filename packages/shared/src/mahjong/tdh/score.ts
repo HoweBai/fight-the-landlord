@@ -95,6 +95,9 @@ export interface TdhHandFeatures {
   menQing: boolean;
   duanYaoJiu: boolean;
   allYaoJiu: boolean;
+  /** 手牌/副露是否含鬼牌（无鬼加倍判定）。 */
+  hasGhost: boolean;
+  ghostCount: number;
 }
 
 export interface TdhScoreResult {
@@ -135,25 +138,47 @@ export function deriveTdhFeatures(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
   decomp: TdhDecomposition,
+  ghostTypes: readonly number[] = [],
 ): TdhHandFeatures {
-  const tiles = allTilesOf(hand, melds);
-  const counts = countTiles(tiles, 34);
+  const ghostSet = new Set(ghostTypes);
+  const handGhostCount = ghostTypes.length === 0 ? 0 : hand.filter((t) => ghostSet.has(tileType(t))).length;
+  let counts: number[];
+  if (decomp.effectiveCounts) {
+    counts = [...decomp.effectiveCounts];
+    for (const m of melds) for (const t of m.tiles) counts[tileType(t)]! += 1;
+  } else {
+    const tiles = allTilesOf(hand, melds);
+    counts = countTiles(tiles, 34) as number[];
+  }
   const suitedSuits = new Set<number>();
   let hasHonors = false;
-  for (const t of tiles) {
-    if (t.s <= 2) suitedSuits.add(t.s);
-    else hasHonors = true;
+  let allTilesYao = true;
+  let duanYaoJiu = true;
+  let total = 0;
+  for (let type = 0; type < 34; type += 1) {
+    const n = counts[type]!;
+    if (n <= 0) continue;
+    total += n;
+    if (type < 27) {
+      const suit = Math.floor(type / 9);
+      const rank = (type % 9) + 1;
+      suitedSuits.add(suit);
+      if (rank === 1 || rank === 9) duanYaoJiu = false;
+      else allTilesYao = false;
+    } else {
+      hasHonors = true;
+      duanYaoJiu = false;
+    }
   }
   const fullFlush = suitedSuits.size === 1 && !hasHonors;
   const halfFlush = suitedSuits.size === 1 && hasHonors;
-  const allHonors = tiles.every((t) => t.s >= 3);
-  const allTilesYao = tiles.every((t) => isTerminalOrHonorType(tileType(t)));
+  const allHonors = total > 0 && suitedSuits.size === 0 && hasHonors;
   const sevenPairs = decomp.sevenPairs;
   const thirteenOrphans = decomp.thirteenOrphans;
   const standard = !sevenPairs && !thirteenOrphans;
   const meldsAllTriplets = melds.every((m) => m.kind !== 'chi');
   const allPungs = standard && meldsAllTriplets && decomp.sets.every((s) => s.kind === 'triplet');
-  const haoHuaQiDui = sevenPairs && counts.some((n) => n === 4);
+  const haoHuaQiDui = sevenPairs && counts.some((n) => n >= 4);
   const qingQiDui = sevenPairs && fullFlush;
 
   const dragons = [31, 32, 33];
@@ -178,9 +203,6 @@ export function deriveTdhFeatures(
   const qingPeng = fullFlush && allPungs;
 
   const menQing = melds.length === 0;
-  const duanYaoJiu = tiles.every(
-    (t) => t.s <= 2 && isTerminalOrHonorType(tileType(t)) === false,
-  );
   const allYaoJiu =
     standard &&
     decomp.sets.every(setHasYao) &&
@@ -207,6 +229,8 @@ export function deriveTdhFeatures(
     menQing,
     duanYaoJiu,
     allYaoJiu,
+    hasGhost: handGhostCount > 0,
+    ghostCount: handGhostCount,
   };
 }
 
@@ -287,6 +311,13 @@ export function scoreTdhFeatures(
   if (features.duanYaoJiu) addMul('duanYaoJiu', '断幺九');
   if (features.allYaoJiu) addMul('allYaoJiu', '全带幺');
   if (context.haiDi) addMul('haiDi', '海底');
+  if (rules.ghost.mode !== 'none' && features.ghostCount === 0) {
+    const m = rules.ghost.noGhostMultiplier;
+    if (m > 1) {
+      multiplier *= m;
+      items.push(`无鬼×${m}`);
+    }
+  }
   return {
     fan: base.value,
     multiplier,
@@ -297,17 +328,84 @@ export function scoreTdhFeatures(
   };
 }
 
+function emptyFeatures(ghostCount: number): TdhHandFeatures {
+  return {
+    sevenPairs: false,
+    thirteenOrphans: false,
+    allPungs: false,
+    haoHuaQiDui: false,
+    qingQiDui: false,
+    fullFlush: false,
+    halfFlush: false,
+    allHonors: false,
+    hunPeng: false,
+    qingPeng: false,
+    hunYaoJiu: false,
+    qingYaoJiu: false,
+    xiaoSanYuan: false,
+    daSanYuan: false,
+    xiaoSiXi: false,
+    daSiXi: false,
+    menQing: false,
+    duanYaoJiu: false,
+    allYaoJiu: false,
+    hasGhost: ghostCount > 0,
+    ghostCount,
+  };
+}
+
+function scoreTdhManGui(
+  ghostCount: number,
+  context: TdhHuContext,
+  rules: TdhRulesConfig,
+): TdhScoreResult {
+  const base = rules.ghost.manGuiFan;
+  const items: string[] = [`满鬼×${base}`];
+  let multiplier = base;
+  const addMul = (key: keyof TdhRulesConfig['multipliers'], label: string): void => {
+    const m = rules.multipliers[key];
+    if (m > 1) {
+      multiplier *= m;
+      items.push(`${label}×${m}`);
+    }
+  };
+  if (context.selfDraw) addMul('selfDraw', '自摸');
+  if (context.winAfterKong) addMul('winAfterKong', '杠上开花');
+  if (context.haiDi) addMul('haiDi', '海底');
+  return {
+    fan: base,
+    multiplier,
+    items,
+    baseKey: 'jiHu',
+    baseMultiplier: base,
+    features: emptyFeatures(ghostCount),
+  };
+}
+
 export function scoreTdhBestHand(input: {
   hand: readonly Tile[];
   melds: readonly MahjongMeldView[];
   context: TdhHuContext;
   rules: TdhRulesConfig;
+  ghostTypes?: readonly number[];
 }): TdhScoreResult {
-  const decomps = tdhHuDecompositions(input.hand, input.melds);
-  if (decomps.length === 0) throw new Error('手牌不是合法推倒胡牌型');
-  let best: TdhScoreResult | null = null;
+  const ghostTypes = input.ghostTypes ?? [];
+  const ghostSet = new Set(ghostTypes);
+  const ghostCount =
+    ghostTypes.length === 0 ? 0 : input.hand.filter((t) => ghostSet.has(tileType(t))).length;
+  const decomps = tdhHuDecompositions(
+    input.hand,
+    input.melds,
+    ghostTypes.length > 0 ? { ghostTypes } : null,
+  );
+  const manGuiEligible =
+    input.rules.ghost.mode !== 'none' && input.rules.ghost.fullGhostsHu && ghostCount >= 4;
+  if (decomps.length === 0 && !manGuiEligible) throw new Error('手牌不是合法推倒胡牌型');
+  let best: TdhScoreResult | null = manGuiEligible
+    ? scoreTdhManGui(ghostCount, input.context, input.rules)
+    : null;
   for (const d of decomps) {
-    const features = deriveTdhFeatures(input.hand, input.melds, d);
+    const features = deriveTdhFeatures(input.hand, input.melds, d, ghostTypes);
     const score = scoreTdhFeatures(features, input.context, input.rules);
     if (
       best === null ||
@@ -333,15 +431,27 @@ export function tdhTingTiles(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
   rules: TdhRulesConfig,
+  ghostTypes: readonly number[] = [],
 ): Tile[] {
   void rules;
-  const counts = countTiles(hand, 34);
+  const countsRaw = countTiles(hand, 38);
+  const counts = countsRaw.slice(0, 34);
+  const ghostSet = new Set(ghostTypes);
   const out: Tile[] = [];
+  const ghostOpts = ghostTypes.length > 0 ? { ghostTypes } : null;
   for (let type = 0; type < 34; type += 1) {
-    if (counts[type]! >= 4) continue;
+    if (counts[type]! >= 4 && !ghostSet.has(type)) continue;
+    // 鬼牌张数校验：手牌已持有的鬼牌数不能达到总数（常规牌型 4 张）
     const tile = tileFromType(type);
     const candidate = [...hand, tile];
-    if (tdhHuDecompositions(candidate, melds).length === 0) continue;
+    if (tdhHuDecompositions(candidate, melds, ghostOpts).length === 0) continue;
+    out.push(tile);
+  }
+  for (const g of ghostTypes) {
+    if (g < 34) continue; // 花牌鬼：仅未持有该花且牌堆可能有
+    if (hand.some((t) => tileType(t) === g)) continue;
+    const tile = tileFromType(g);
+    if (tdhHuDecompositions([...hand, tile], melds, ghostOpts).length === 0) continue;
     out.push(tile);
   }
   return out;
@@ -351,8 +461,9 @@ export function tdhTingResult(
   hand: readonly Tile[],
   melds: readonly MahjongMeldView[],
   rules: TdhRulesConfig,
+  ghostTypes: readonly number[] = [],
 ): TdhTingResult {
-  const tiles = tdhTingTiles(hand, melds, rules);
+  const tiles = tdhTingTiles(hand, melds, rules, ghostTypes);
   let maxFan = 0;
   for (const tile of tiles) {
     const score = scoreTdhBestHand({
@@ -360,6 +471,7 @@ export function tdhTingResult(
       melds,
       context: EMPTY_TDH_CONTEXT,
       rules,
+      ghostTypes,
     });
     if (score.multiplier > maxFan) maxFan = score.multiplier;
   }

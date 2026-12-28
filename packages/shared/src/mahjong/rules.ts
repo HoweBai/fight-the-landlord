@@ -17,6 +17,7 @@ export {
   DEFAULT_SX_RULES,
   parseMahjongRulesSnapshot,
   parseTdhRules,
+  resolveTdhRulesForPlayerCount,
   tdhRulesOf,
   parseSxRules,
   parseSxRoomOverrides,

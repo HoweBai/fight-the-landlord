@@ -34,6 +34,7 @@ function applyEvent(
       }
       break;
     case 'hu':
+    case 'ma':
       for (const p of event.payers) {
         deltas[p.seat] = (deltas[p.seat] ?? 0) - p.amount;
         deltas[event.seat] = (deltas[event.seat] ?? 0) + p.amount;
