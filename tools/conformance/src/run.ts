@@ -52,6 +52,12 @@ import { runSlice34 } from './slices/slice-34-record-outbox';
 import { runSlice35 } from './slices/slice-35-records-reconcile';
 import { runSlice36 } from './slices/slice-36-mahjong';
 import { runSlice37 } from './slices/slice-37-fund-anomaly';
+import { runSlice38 } from './slices/slice-38-mahjong-xlch';
+import { runSlice39 } from './slices/slice-39-mahjong-parallel-config';
+import { runSlice40 } from './slices/slice-40-mahjong-tdh';
+import { runSlice41 } from './slices/slice-41-mahjong-sx';
+import { runSlice42 } from './slices/slice-42-mahjong-hz';
+import { runSlice43 } from './slices/slice-43-mahjong-ermj';
 
 interface Case {
   title: string;
@@ -148,6 +154,25 @@ const CASES: Record<string, Case> = {
   // C3：资金异常四信号（真用户 + 直插记录/设备/ops + 重启触发；正负例 + 9001 gauge + 零写）。
   // ⚠️ 2026-10-29 并入 dev 时与麻将片撞号（dev 已占 slice-36）⇒ 本片顺延为 slice-37。
   'slice-37-fund-anomaly': { title: '资金异常（真栈：同设备/对子胜率/对子频次/高抽水）', run: runSlice37 },
+  // T35：血流成河真栈（好友房/免费匹配/金币场/门槛与机器人水位/截断明细/记录/真库风控行/回滚清池）。
+  // ⚠️ 本片改 13 个麻将键 + 2 个风控谓词键（整份快照/还原）并临时把 xlchEntryMultiplier 置 20；
+  //    收尾 finally 兜底还原 + GET 逐键自证。⚠️ 首次全序跑前需在 baselines.full 回填条目
+  //    （否则 `check-baselines.mjs full` 会报「基线未回填」—— 读数由权威轮回填，不在本任务改）。
+  'slice-38-mahjong-xlch': { title: '血流成河（真栈：好友房/免费匹配/金币场/门槛水位/截断/记录/风控/回滚）', run: runSlice38 },
+  // 麻将两变体完整平行配置（2026-12-05，spec §9.1）：23+2 键快照/独立开关/档位门槛/场次补位/
+  // 规则番表/抽水 SBR/队列隔离/旧客户端镜像/admin 148 键/半成品 variants/**真栈迁移升级夹具**
+  //（seed 旧 12 键非默认值 → 删新键与迁移行 → 重启 config-service → up/down → 整表恢复+再重启）。
+  // ⚠️ 本片含 2 次 `docker restart ftl-config-service` 与两局金币对局 ⇒ 定向轮 ~10 分钟；收尾
+  // finally 兜底还原 23+2 键。⚠️ 首次全序跑前需在 baselines.full 回填条目（定向轮回填）。
+  'slice-39-mahjong-parallel-config': { title: '麻将两变体完整平行配置（真栈：11 场景 + 迁移升级夹具）', run: runSlice39 },
+  // 广东推倒胡（2026-12-17，spec §4.6）：真栈最小链路（匹配/开局/整局/结算/配置还原）。
+  'slice-40-mahjong-tdh': { title: '广东推倒胡（真栈：匹配/开局/整局/结算/配置还原）', run: runSlice40 },
+  // 山西麻将（2026-12-18，spec §4.8）：真栈最小链路（匹配/开局/整局/结算/配置还原）。
+  'slice-41-mahjong-sx': { title: '山西麻将（真栈：匹配/开局/整局/结算/配置还原）', run: runSlice41 },
+  // 红中麻将（2026-12-19…S7 收口）：两变体（xzdd_hz/xlch_hz）免费匹配/换三张/整局结算/34 位记录/配置还原。
+  'slice-42-mahjong-hz': { title: '红中麻将两变体（真栈：匹配/换三张/整局/结算/记录/配置还原）', run: runSlice42 },
+  // 二人麻将（2026-12-28，spec §5.5）：配置闸/2 人匹配开局形状/终局 win&wallEmpty/记录/好友房覆盖快照/流局退杠分支。
+  'slice-43-mahjong-ermj': { title: '二人麻将（真栈：2 人匹配/整局/结算/记录/好友房覆盖/配置还原）', run: runSlice43 },
 };
 
 function printUsage(): void {

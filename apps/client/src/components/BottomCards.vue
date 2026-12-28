@@ -18,8 +18,10 @@ withDefaults(
   defineProps<{
     /** `PlayerView.bottomCards`（原样传入）；`null` = 还未翻开（叫抢期）。 */
     cards: readonly ProtocolCard[] | null;
+    /** 隐藏自带「底牌」标签（2 人左侧底牌面板自绘标题时用）。 */
+    hideLabel?: boolean;
   }>(),
-  { cards: null },
+  { cards: null, hideLabel: false },
 );
 
 /** 叫抢期固定 3 张牌背：底牌张数是**服务端契约**（三家 17/17/17 + 底牌 3），不是规则推导。 */
@@ -46,7 +48,7 @@ const hiddenBacks = Array.from(
         face-down
         size="small"
       />
-      <text class="table__muted">底牌</text>
+      <text v-if="!hideLabel" class="table__muted">底牌</text>
     </view>
     <!--
       已翻开：渲染服务端下发的牌面（`.card[data-value]` 即契约测试/探针的观测点）。

@@ -13,6 +13,13 @@
  *    （地主徽挂头像**左上角**），`part="meta"` 昵称 / 金币紧贴头像**右侧**、与头像下缘
  *    对齐（像坐在头像左下角）；HUD 无底色浮在右下角；无钟、无剩牌数字牌。
  *    两个实例由 `table.vue` 摆放（CSS 在 `.table__me-foot/info`），默认 `part="all"` 仍是整组横排。
+ *  - **2026-12-14 水平档（`layout="horizontal"`，仅对手档）**：跑得快 2 人局顶座专用 ——
+ *    头像在左、昵称胶囊/资产/托管在右、剩余牌数徽章在右（`.seat__hero`）；
+ *    默认档（`layout="default"`）的模板与样式零变化。头像/徽标/资产等内容与默认档共享真源，
+ *    改动共用元素时两处模板需同步。
+ *  - **2026-12-14 紧凑档（`layout="compact"`，仅对手档）**：跑得快 4 人局三个对手座专用 ——
+ *    同 `.seat__hero` 结构，头像 80×80、信息列 120–160px、字号 xs；`mirror` 在 hero 档
+ *    通过 `.seat--hero.seat--right` 镜像。
  *
  * 倒计时钟、「不出」与叫抢回显**均不在本组件**（2026-10-11 用户裁决）：
  *  - 对手迷你钟抽成 `TurnTimer.vue`，挂在 `table.vue` 的对手出牌/状态列；
@@ -25,8 +32,8 @@
  *  - 「谁是地主」：`PlayerView.landlordSeat`（§6.4 的唯一来源），本组件只做「是/不是」的展示；
  *  - 「轮到谁」：`PlayerView.currentPlayer`（出牌期）或 `bidPhase.currentBidder`（叫抢期）——
  *    由 `table.vue` 归一化后以 `isActive` 传入，本组件**不做任何推断**（§12 哑终端）；
- *  - ② 金币场：余额（`balance`）——**有值 ⇒ 渲染金币位；无值 ⇒ 渲染免费场底分占位或不渲染**
- *    （2026-10 C 方案：免费场不再空着 —— 显示底分占位让用户知道不是 bug）。
+ *  - ② 金币场：余额（`balance`）——**有值 ⇒ 渲染金币位；无值 ⇒ 可选底分占位（通用兜底）**
+ *    （2026-10 C 方案；2026-12-27 起牌桌免费场不再传入 `baseScore`：房间底分只在顶栏/中央显示一次，避免每个座位重复）。
  *  - 挂机治理（C28）：「托管中」徽标（`trustee`）——**唯一来源** `PlayerView.trustees[seat]`
  *    （由页面防御读 `trustees?.[i] ?? false` 后传入；缺字段 ⇒ `false`，探针注入的残缺视图
  *    照常渲染）。文案是常量字面量「托管中」（规格 §0 钉子）。
@@ -36,6 +43,7 @@
  * 牌背（`Card.faceDown`）只由底牌位使用。
  */
 import { computed } from "vue";
+import { avatarCharOf, avatarToneOf } from "../game/avatar";
 import { tableAsset } from "../asset";
 
 const props = withDefaults(
@@ -57,7 +65,7 @@ const props = withDefaults(
      */
     balance?: number | null;
     /**
-     * 免费场底分（2026-10 C 方案）：当 balance 为 null 时，若 baseScore > 0 则渲染
+     * 免费场底分占位（通用兜底；2026-12-27 起牌桌不再传入，避免与房间级底分重复）：当 balance 为 null 且 baseScore > 0 时渲染
      * 「分 X」占位，让用户知道这是免费场、不是 bug。缺省 0 ⇒ 不渲染。
      */
     baseScore?: number;
@@ -83,6 +91,17 @@ const props = withDefaults(
      * 约定与 `PlayerChip.vue` 的 `part` 同款；同一座位允许挂两个实例各取一件。
      */
     part?: "all" | "avatar" | "meta";
+    /**
+     * 对手档布局（2026-12-14）：`default` = 既有竖列浮动组；`horizontal` = 跑得快 2 人局
+     * 顶座专用（头像 110）；`compact` = 跑得快 4 人局三座专用（头像 80、信息列更窄）。
+     * 两者共用 `.seat__hero` 结构；仅对手档生效。
+     */
+    layout?: "default" | "horizontal" | "compact";
+    /**
+     * 头像来源（2026-12-17 二人斗地主）：`role`（默认，三人版）= 地主/农民角色图；
+     * `identity` = 玩家身份头像（对手显示昵称首字蓝底，我显示默认头像），不随地主身份换脸。
+     */
+    avatarMode?: "role" | "identity";
   }>(),
   {
     balance: null,
@@ -91,6 +110,8 @@ const props = withDefaults(
     size: "opponent",
     mirror: false,
     part: "all",
+    layout: "default",
+    avatarMode: "role",
   },
 );
 
@@ -100,7 +121,7 @@ const props = withDefaults(
  * §6.4 起头像走素材图（牌桌分包 `pages/table/static/av/`）—— 这个字块降为**兜底**：图片没加载出来时
  * 头像位仍然有东西可看（R693 同精神：不白屏）。它**不是**第二套头像设计。
  */
-const initial = computed(() => props.name.slice(-1) || "?");
+const initial = computed(() => avatarCharOf(props.name));
 
 /**
  * 地主 / 农民两张头像（牌桌分包 `pages/table/static/av/`，项 6）。
@@ -111,10 +132,16 @@ const initial = computed(() => props.name.slice(-1) || "?");
  * 版本 query 统一走 `tableAsset()`（dev no-cache / 生产 ?v=版本，见 src/asset.ts），
  * 不再手工 bump `?v=`。
  */
-const avatarSrc = computed(() =>
-  props.isLandlord
+const avatarSrc = computed(() => {
+  if (props.avatarMode === "identity") return "";
+  return props.isLandlord
     ? tableAsset("av/Landlord.png")
-    : tableAsset("av/Farmer.png"),
+    : tableAsset("av/Farmer.png");
+});
+
+/** identity 模式下的确定性头像 tone 类（挂在根上，变量被子树继承）。 */
+const avatarToneClass = computed(() =>
+  props.avatarMode === "identity" ? `ftl-avatar-tone-${avatarToneOf(props.name)}` : "",
 );
 
 /**
@@ -152,19 +179,59 @@ const balanceText = computed(() => compactBalance(props.balance));
     class="seat"
     :class="[
       `seat--${size}`,
-      { 'seat--active': isActive, 'seat--right': mirror },
+      avatarToneClass,
+      {
+        'seat--active': isActive,
+        'seat--right': mirror,
+        'seat--identity': avatarMode === 'identity',
+        'seat--horizontal': size === 'opponent' && layout === 'horizontal',
+        'seat--compact': size === 'opponent' && layout === 'compact',
+        'seat--hero': size === 'opponent' && layout !== 'default',
+      },
     ]"
   >
     <!--
       ============ 对手：zt5 浮动组（zt4 等宽纵列 + 底部数字牌，无底板，照欢乐斗地主） ============
     -->
     <template v-if="size === 'opponent'">
+      <!-- 2026-12-14：hero 共享档（2 人 horizontal / 4 人 compact：头像左 + 信息列 + 剩牌徽章右）。
+           ⚠️ 头像槽/昵称/资产/徽标与下方默认档共用同一套展示内容，改动时两处同步。 -->
+      <view v-if="layout !== 'default'" class="seat__hero">
+        <view class="seat__avatar-slot">
+          <view class="seat__avatar">
+            <text class="seat__avatar-initial">{{ initial }}</text>
+            <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+          </view>
+          <view class="seat__avatar-ring" />
+          <view v-if="isLandlord" class="seat__badge" />
+        </view>
+        <view class="seat__hero-meta">
+          <view class="seat__name">
+            <text>{{ name }}</text>
+          </view>
+          <text v-if="trustee" class="seat__trustee">托管中</text>
+          <view v-if="balance !== null" class="seat__coin">
+            <view class="seat__coin-icon" />
+            <text class="seat__coin-value">{{ balanceText }}</text>
+          </view>
+          <view v-else-if="baseScore > 0" class="seat__score">
+            <view class="seat__score-icon">分</view>
+            <text class="seat__score-value">底分 {{ baseScore }}</text>
+          </view>
+        </view>
+        <view
+          class="seat__count-tile"
+          :class="{ 'seat__count-tile--warn': tileWarn }"
+        >
+          <text class="seat__count-tile-num">{{ cardCount }}</text>
+        </view>
+      </view>
       <!--
         ============ zt5：zt4 纵列 + 剩余牌数字牌左右布局，数字牌**贴底** ============
         左对手：纵列在左、数字牌在头像组**右下**角；
         右对手（`.seat--right`）经 `row-reverse`：数字牌在头像组**左下**角。
       -->
-      <view class="seat__stack">
+      <view v-else class="seat__stack">
         <!--
           ============ zt4：头像(zt1)/昵称/货币三层纵列，宽度统一锁成头像宽 ============
         -->
@@ -180,6 +247,7 @@ const balanceText = computed(() => compactBalance(props.balance));
                 <text class="seat__avatar-initial">{{ initial }}</text>
                 <!-- aspectFill：人物图铺满圆框，超出圆框的部分被 `.seat__avatar` 裁掉。 -->
                 <image
+                  v-if="avatarSrc"
                   class="seat__avatar-img"
                   :src="avatarSrc"
                   mode="aspectFill"
@@ -243,7 +311,7 @@ const balanceText = computed(() => compactBalance(props.balance));
       <view v-if="part !== 'meta'" class="seat__avatar-slot">
         <view class="seat__avatar">
           <text class="seat__avatar-initial">{{ initial }}</text>
-          <image class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+          <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
         </view>
         <!-- 头像环压框边（必须在裁切容器外，否则探出圆边的外环被裁）。 -->
         <view class="seat__avatar-ring" />
@@ -304,6 +372,18 @@ const balanceText = computed(() => compactBalance(props.balance));
  */
 .seat--active .seat__avatar {
   box-shadow: $ftl-shadow-primary-ring;
+}
+/** 身份头像（2 人斗地主 + 2026-12-24 项9）：确定性 tone 渐变底 + 首字，不随地主身份换脸。 */
+.seat--identity.seat--opponent .seat__avatar,
+.seat--identity .seat__avatar {
+  background: var(
+    --ftl-avatar-bg,
+    linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep)
+  );
+  color: $ftl-color-on-primary;
+}
+.seat--identity .seat__avatar-initial {
+  font-size: $ftl-font-xl;
 }
 /**
  * 头像槽：圆框头像、头像环、挂角地主徽/数字角标的共同定位基准。槽本身**不裁切**
@@ -670,5 +750,97 @@ const balanceText = computed(() => compactBalance(props.balance));
 .seat__count-tile--warn {
   background-image: $ftl-art-count-tile-warn;
   filter: drop-shadow(0 0 4px $ftl-color-danger-on-dark);
+}
+/**
+ * hero 共享档（2026-12-14）：2 人 `horizontal` / 4 人 `compact` 共用。
+ * 后代规则用 `.seat--opponent.seat--hero .seat__*`（(0,3,0)）高于旧 `.seat--opponent .seat__*`（(0,2,0)）；
+ * 根规则 `.seat--opponent.seat--hero`（(0,2,0)）与 `.seat--opponent.seat--right` 同权，
+ * 4 人右座会同时带 `seat--hero` 与 `seat--right` ⇒ 后面显式加 `.seat--hero.seat--right` 贴右。
+ */
+.seat--opponent.seat--hero {
+  align-items: center;
+}
+.seat--opponent.seat--hero.seat--right {
+  align-items: flex-end;
+}
+.seat--opponent.seat--hero .seat__hero {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-5;
+}
+.seat--opponent.seat--hero .seat__hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-2;
+  min-width: 150px;
+  max-width: 240px;
+}
+.seat--opponent.seat--hero .seat__name {
+  display: block;
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  padding: 2px $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  color: $ftl-color-on-primary;
+  line-height: 1.1;
+}
+.seat--opponent.seat--hero .seat__trustee {
+  align-self: flex-start;
+  line-height: 1.2;
+}
+.seat--opponent.seat--hero .seat__coin,
+.seat--opponent.seat--hero .seat__score {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  justify-content: flex-start;
+  line-height: 1.1;
+}
+.seat--opponent.seat--hero .seat__count-tile {
+  margin-top: 0;
+  align-self: center;
+}
+.seat--opponent.seat--hero.seat--active .seat__avatar {
+  box-shadow: 0 0 0 $ftl-space-2 rgba($ftl-color-gold-light, 0.45);
+}
+/* 紧凑档（2026-12-14）：跑得快 4 人局三座（头像 80、信息列 120–160、字号 xs）。 */
+.seat--opponent.seat--compact .seat__hero {
+  gap: $ftl-space-4;
+}
+.seat--opponent.seat--compact .seat__hero-meta {
+  min-width: 120px;
+  max-width: 160px;
+}
+.seat--opponent.seat--compact .seat__avatar-slot,
+.seat--opponent.seat--compact .seat__avatar {
+  width: 80px;
+  height: 80px;
+}
+.seat--opponent.seat--compact .seat__name,
+.seat--opponent.seat--compact .seat__coin-value {
+  font-size: $ftl-font-xs;
+}
+.seat--opponent.seat--compact .seat__name {
+  padding: 2px $ftl-space-4;
+}
+/* hero 镜像（4 人右座）：整体反序，信息列/托管右对齐；昵称保持左对齐避免 ellipsis 裁头。 */
+.seat--opponent.seat--hero.seat--right .seat__hero {
+  flex-direction: row-reverse;
+}
+.seat--opponent.seat--hero.seat--right .seat__hero-meta {
+  align-items: flex-end;
+}
+.seat--opponent.seat--hero.seat--right .seat__name {
+  text-align: left;
+}
+.seat--opponent.seat--hero.seat--right .seat__trustee {
+  align-self: flex-end;
 }
 </style>

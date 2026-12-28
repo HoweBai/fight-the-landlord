@@ -44,7 +44,13 @@
  * （挂在 `LandscapeStage` 的 `overlay` 槽）——两页都要显示的东西**不写两遍**。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { entryFeeOfLevel as feeOfLevel, type BaseScoreLevel } from "@fight-the-landlord/protocol";
+import {
+  entryFeeOfLevel as feeOfLevel,
+  DEFAULT_MAHJONG_VARIANT,
+  GAME_META,
+  type BaseScoreLevel,
+  type MahjongVariant,
+} from "@fight-the-landlord/protocol";
 import { useAuthStore } from "../../stores/auth";
 import {
   useGameStore,
@@ -53,7 +59,9 @@ import {
 import {
   FAILSAFE_CLIENT_CONFIG,
   normalizeClientConfig,
+  refreshMahjongRules,
   repairActiveMode,
+  repairActiveVariant,
   repairRoomMode,
 } from "../../composables/useClientConfig";
 import { usePageAlignment } from "../../composables/usePageAlignment";
@@ -72,7 +80,25 @@ import { dispatchRestFailure } from "../../net/errors";
 import { playerMessage } from "../../net/copy";
 /** 传输拒绝的原始异常只进上报链（排查靠上报，不靠把 e.message 拼进玩家文案）。 */
 import { reportError } from "../../observability/reporter";
-import { loadAudioPrefs, playBgm, stopBgm } from "../../audio";
+import {
+  loadAudioPrefs,
+  playBgm,
+  stopBgm,
+  isMusicOn,
+  isSfxOn,
+  setMusicOn,
+  setSfxOn,
+  getVolume,
+  setVolume,
+} from "../../audio";
+import {
+  loadHapticsPrefs,
+  isHapticsEnabled,
+  setHapticsEnabled,
+} from "../../feedback/haptics";
+import SettingsDialog from "../../components/SettingsDialog.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
+import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
 /** 片①：横屏画布（R710）。 */
 import LandscapeStage from "../../components/LandscapeStage.vue";
@@ -84,13 +110,68 @@ import NoticeStack from "../../components/NoticeStack.vue";
 import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：大厅顶栏与开始游戏页左下是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
+/** 玩法规则介绍弹层共用件（Task 4）：与开始游戏页同一份实现与样式。 */
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
-import { GAME_MODES } from "../../gameModes";
+import { GAME_FAMILIES, GAME_MODES, findModeByKey, modeKeyOf, type GameMode, type GameModeFamily } from "../../gameModes";
+/** 大厅玩法偏好（Task 3）：按账号隔离的本地「上次选择 + 最近玩过」。 */
+import { loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from "../../net/storage";
+import { coinIconSrc, familyIconSrc, levelEmblemSrc, modeIconSrc, sessionIconSrc } from "../../game/ui-icons";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
 usePageAlignment('lobby');
 const store = useGameStore();
+
+/* ------------------------------------------------------------------ *
+ * 大厅玩法偏好（Task 3）
+ *
+ * 恢复状态机（spec D2）：
+ *  - `prefsPending`：本挂载是否还没消费偏好（成功且有效配置到达后才消费一次）；
+ *  - `selectionTouched`：用户在本挂载内已主动选择（点玩法卡 / 场次 / 底分卡）——
+ *    配置在途或失败重试期间用户点过卡，之后成功响应不得把选择覆盖回旧偏好。
+ *  只有 `res.code === 0 && res.data != null` 的成功分支调用 `applySavedSelectionOnce`；
+ *  失败 / `data:null` / 传输拒绝不改 `prefsPending`（未交互时重试成功仍可恢复）。
+ * ------------------------------------------------------------------ */
+const savedPrefs = loadLobbyPrefs(auth.userId);
+const recentModeKeys = ref<string[]>([...savedPrefs.recentModeKeys]);
+let prefsPending = true;
+let selectionTouched = false;
+
+function markSelectionTouched(): void {
+  selectionTouched = true;
+  prefsPending = false;
+}
+
+function isRecent(key: string): boolean {
+  return recentModeKeys.value.includes(key);
+}
+
+function applySavedSelectionOnce(): void {
+  if (!prefsPending) return;
+  prefsPending = false;
+  if (selectionTouched) return;
+  if (savedPrefs.lastModeKey === '') return;
+  const mode = findModeByKey(savedPrefs.lastModeKey);
+  if (!mode) return;
+  const playable =
+    mode.variant === undefined
+      ? store.gamePlayable(mode.id)
+      : store.variantPlayable(mode.variant);
+  if (!playable) return;
+  store.setActiveMode(mode.id, mode.variant);
+  if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
+  // 底分与模式一起对齐：有效则沿用；缺失/失效**显式回当前玩法第一档**（空表不动）——
+  // 不调用 repairSelectedBaseScore（它只在旧值不在表内/为 null 时才改，旧会话残留的
+  // selectedBaseScore 若恰好也存在于恢复后玩法的档位表里（非第一档）会被原样留下）。
+  const savedBase = savedPrefs.lastBaseScore;
+  const levels = store.activeLevels;
+  if (savedBase !== null && levels.some((l) => l.baseScore === savedBase)) {
+    store.setSelectedBaseScore(savedBase);
+  } else if (levels.length > 0) {
+    store.setSelectedBaseScore(levels[0]!.baseScore);
+  }
+}
 
 /**
  * 提示收敛（Task 8）：本页提示不再占文档流，统一走 `NoticeStack` 浮层
@@ -103,6 +184,43 @@ const store = useGameStore();
  */
 const notices = usePageNotices();
 const { items: noticeItems } = notices;
+
+/** D25 入口级设置 / D20 退出确认 / D24 协议阅读。 */
+const settingsOpen = ref(false);
+const legalDoc = ref<'terms' | 'privacy' | null>(null);
+const signOutConfirm = ref(false);
+const musicOn = ref(isMusicOn());
+const sfxOn = ref(isSfxOn());
+const hapticsOn = ref(isHapticsEnabled());
+const audioVolume = ref(getVolume());
+function onMusic(on: boolean): void {
+  setMusicOn(on);
+  musicOn.value = on;
+  if (on) playBgm(CUES.BgmLobby);
+  else stopBgm();
+}
+function onSfx(on: boolean): void {
+  setSfxOn(on);
+  sfxOn.value = on;
+}
+function onHaptics(on: boolean): void {
+  setHapticsEnabled(on);
+  hapticsOn.value = on;
+}
+function onVolume(value: number): void {
+  setVolume(value);
+  audioVolume.value = value;
+}
+function openHistoryPage(): void {
+  uni.navigateTo({ url: '/pages/history/history' });
+}
+function confirmSignOut(): void {
+  signOutConfirm.value = false;
+  void onSignOut();
+}
+function openLegal(doc: 'terms' | 'privacy'): void {
+  legalDoc.value = doc;
+}
 
 /** 项 9：H5 发版更新提示（模块单例；非 H5 恒 false）。 */
 const { updateAvailable } = useVersionCheck();
@@ -159,7 +277,7 @@ const levelsEmpty = ref(false);
 function setLevelsFailure(): void {
   levelsFailed.value = true;
   levelsEmpty.value = false;
-  notices.setNotice("levels", "档位表加载失败，请稍后重试", {
+  notices.setNotice("levels", "场次信息加载失败，请稍后重试", {
     level: "error",
     durationMs: 0,
     priority: "critical",
@@ -172,7 +290,7 @@ function setLevelsFailure(): void {
  * 门槛提示（② §14）：点**已判明余额不足**的档位卡时走浮层 `entry` 项（warn，6s 自消）。
  *
  * ⚠️ 文案与服务端 14003 的 `message` 逐字同形（`room-service` 的
- * `金币不足：该场次需要 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
+ * `金币不足：该场次需要金币 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
  * 都在手上），**不替代**服务端的 14003 —— 真正发匹配时若仍不足，服务端那条 TOAST
  * （直接展示服务端 message，§10）才是权威。
  */
@@ -197,6 +315,7 @@ const sessionOptions = computed<{ mode: RoomMode; label: string }[]>(() => {
 
 /** 点场次 = **只切换选中**（写 store，开始游戏页的 `room.match` 读它）。**不跳页**。 */
 function selectSession(mode: RoomMode) {
+  markSelectionTouched();
   store.setRoomMode(mode);
   // 换场次 ⇒ 上一次的门槛提示作废（它说的是另一场的门槛）
   notices.dismiss('entry');
@@ -207,16 +326,111 @@ function selectSession(mode: RoomMode) {
  * 共用同一份实现 —— 两处各写一份就迟早漂移）。
  */
 
-/** S5.4：只展示服务端开启的玩法（旧服务端无 `games` ⇒ 只有斗地主）。 */
-const visibleModes = computed(() => GAME_MODES.filter((m) => store.gamePlayable(m.id)));
+/**
+ * S5.4 / 血流成河 T27 / 2026-12-05 两变体：只展示服务端**可玩**的玩法。
+ *
+ * 卡片身份 = `(id, variant)` 复合键（麻将拆「血战到底」「血流成河」两条）。可见性 =
+ * **`variantPlayable(variant)`**（非麻将条目 = `gamePlayable(id)`）：
+ *  - `variantPlayable` = 变体 enabled ∧ 至少一个场次入口（免费/金币/好友房）—— 半成品
+ *    variants（如旧服务端只有 `{enabled, entryMultiplier}` 的 xlch）**不得**渲染空卡；
+ *  - 麻将整体可玩性（`gamePlayable('mahjong')` = 任一变体可玩）已由 store 负责；
+ *    逐卡的门控只回答「这张卡的变体可不可玩」。
+ * ⚠️ **不得单独用 `variantEnabled`** —— 它只回答开关、不回答「有场次可进」，
+ * 半成品/三入口全关的变体会以空档位死卡渲染。
+ * 非麻将条目没有 `variant` ⇒ 走 `gamePlayable(id)`（旧语义逐字不变）。
+ */
+const visibleModes = computed(() =>
+  GAME_MODES.filter((m) => {
+    // `as const` 条目的类型只含实际写出的键 ⇒ 非麻将条目可能**没有** `variant` 属性；
+    // 也允许未来条目显式写 `variant: undefined` —— 两种形态都必须按「无变体」放行
+    // （只看 `'variant' in m` 会让显式 undefined 的条目被 `variantPlayable(undefined)` 藏掉）。
+    const variant = 'variant' in m ? m.variant : undefined;
+    return variant === undefined
+      ? store.gamePlayable(m.id)
+      : store.variantPlayable(variant);
+  }),
+);
+
+/** 展示短名：网格卡片可见文本（name 保持全名用于规则弹层/兼容锚点）。 */
+function displayNameOf(mode: Pick<GameMode, "name" | "shortName">): string {
+  return mode.shortName || mode.name;
+}
+/** 视觉隐藏的全名前缀（如「四川麻将·」），与短名拼回完整 name 文本节点。 */
+function namePrefixOf(mode: Pick<GameMode, "name" | "shortName">): string {
+  return mode.shortName !== "" &&
+    mode.name !== mode.shortName &&
+    mode.name.endsWith(mode.shortName)
+    ? mode.name.slice(0, mode.name.length - mode.shortName.length)
+    : "";
+}
+/** 卡片可访问名称：完整玩法名 + 最近玩过 + 一句话说明（不改可见短名）。 */
+function modeAriaLabel(mode: GameMode): string {
+  const parts = [mode.name];
+  if (isRecent(modeKeyOf(mode))) parts.push("最近玩过");
+  if (mode.tagline !== "") parts.push(mode.tagline);
+  return parts.join("，");
+}
+
+const visibleFamilies = computed(() =>
+  GAME_FAMILIES.map((f) => ({
+    id: f.id,
+    name: f.name,
+    icon: f.icon,
+    count: visibleModes.value.filter((m) => m.family === f.id).length,
+  })).filter((f) => f.count > 0),
+);
+/** 用户通过页签浏览的分类（本地 UI 状态；切页签会在当前选中不属于该分类时自动选中该分类首个玩法）。 */
+const viewFamily = ref<GameModeFamily | null>(null);
+const selectedVisibleMode = computed(
+  () => visibleModes.value.find((m) => modeKeyOf(m) === store.activeModeKey) ?? null,
+);
+const activeFamily = computed<GameModeFamily | null>(() => {
+  if (
+    viewFamily.value !== null &&
+    visibleFamilies.value.some((f) => f.id === viewFamily.value)
+  ) {
+    return viewFamily.value;
+  }
+  const selectedFamily = selectedVisibleMode.value?.family;
+  if (
+    selectedFamily !== undefined &&
+    visibleFamilies.value.some((f) => f.id === selectedFamily)
+  ) {
+    return selectedFamily;
+  }
+  return visibleFamilies.value[0]?.id ?? null;
+});
+const activeFamilyCount = computed(
+  () => visibleFamilies.value.find((f) => f.id === activeFamily.value)?.count ?? 0,
+);
+const selectedModeLabel = computed(() => {
+  const m = selectedVisibleMode.value;
+  return m ? displayNameOf(m) : "";
+});
+/** 最近玩过快捷：按偏好顺序映射为当前可玩玩法（未知/不可玩键忽略）。 */
+const recentModes = computed(() =>
+  recentModeKeys.value
+    .map((key) => findModeByKey(key))
+    .filter((m): m is GameMode => m !== undefined)
+    .filter((m) => visibleModes.value.some((v) => modeKeyOf(v) === modeKeyOf(m))),
+);
 
 /**
  * 点玩法卡 = **只切换选中**（片规格 §3 裁决一）。**不跳页**。
  *
+ * 血流成河 T27：入参是卡片**复合键**（`modeKeyOf` 的输出）—— 用 `findModeByKey`
+ * 解析成 `(id, variant)`，写 `setActiveMode(id, variant)`（这一 action 同时落
+ * `activeVariant`，麻将两变体各写各的）。非麻将条目没有变体语义 ⇒ 显式归一 xzdd，
+ * 不把上一个麻将变体带到下个玩法。
+ *
  * S5.4：切换后若当前底分不在新玩法档位表里 ⇒ 回落到第一档（不猜、不沿用别的玩法的档位）。
  */
-function selectMode(id: string) {
-  store.setActiveMode(id);
+function selectMode(key: string) {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  markSelectionTouched();
+  store.setActiveMode(mode.id, mode.variant);
+  if (mode.variant === undefined) store.setActiveVariant(DEFAULT_MAHJONG_VARIANT);
   const levels = store.activeLevels;
   if (
     store.selectedBaseScore === null ||
@@ -227,6 +441,30 @@ function selectMode(id: string) {
   levelsEmpty.value = levels.length === 0;
   // 切玩法后场次可能不再可用（如金币场只在斗地主开）⇒ 回落到该玩法可用场次。
   repairRoomMode();
+  // 只记「上次选择」；「最近玩过」由真正进牌桌/开局时记录（recordRecentPlay）。
+  recordLobbyMode(auth.userId, key);
+}
+
+/**
+ * 点分类页签：切浏览视图，并保证选中玩法落在当前分类（2026-12-26）。
+ *  - 点页签即用户交互（配置在途/重试时不被旧偏好覆盖，含点当前已选分类页签）；
+ *  - 当前选中已属于目标分类 ⇒ 保持不变；
+ *  - 否则自动选中该分类第一个可见/可玩玩法（走 `selectMode`：底分/场次回落 + 记上次选择）。
+ */
+function selectFamily(familyId: GameModeFamily): void {
+  markSelectionTouched();
+  viewFamily.value = familyId;
+  if (selectedVisibleMode.value?.family === familyId) return;
+  const first = visibleModes.value.find((m) => m.family === familyId);
+  if (first) selectMode(modeKeyOf(first));
+}
+
+/** 点最近玩过 chip：先切到该玩法所属分类展示目标卡，再走点卡同款选中。 */
+function selectRecent(key: string): void {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  viewFamily.value = mode.family;
+  selectMode(key);
 }
 
 /**
@@ -283,17 +521,26 @@ function isLocked(baseScore: number): boolean {
  * ⚠️ **顺序不可反**：`navigate` 会同步 `uni.reLaunch`，开始游戏页挂载时就要能读到
  * 选中值（与 `requestRematch()` / `setActiveMode` 同一纪律）。
  *
+ * 2026-12-05 两变体：档位卡属于**当前卡片的变体** —— 进页前把变体一并写回跨页载体
+ * （`selectMode` 已写过；这里在同一次用户动作里再落一次，保证「底分」与「变体」同源
+ * 落定，玩法页的标题/场次/门槛不会读到另一个变体的档位表）。
+ *
  * ② 金币场：**已判明余额不足的档位**不发跳页，就地给出门槛消息（浮层 `entry` 项）——
  * 与「置灰」是同一判定的两个面。未判明 ⇒ 照常进页，由服务端在 `room.match` 时用
  * 14003 兜底（TOAST 直接展示服务端 message）。
  */
-function enterLevel(baseScore: number) {
+function enterLevel(baseScore: number, variant: MahjongVariant) {
+  markSelectionTouched();
   const need = lockedNeed(baseScore);
   if (need !== null) {
-    notices.setNotice('entry', `金币不足：该场次需要 ≥ ${need}`, { level: 'warn' });
+    notices.setNotice('entry', `金币不足：该场次需要金币 ≥ ${need}`, { level: 'warn' });
     return;
   }
   store.setSelectedBaseScore(baseScore);
+  if (store.activeMode === GAME_META.mahjong.id) {
+    store.setActiveMode(store.activeMode, variant);
+  }
+  recordLobbyEnter(auth.userId, store.activeModeKey, baseScore);
   auth.navigate("game");
 }
 
@@ -325,15 +572,21 @@ async function loadClientConfig(replayed = false) {
        * ⚠️ **成功** = 服务端说什么写什么（哑终端，含空表响应 —— 如实照收），
        * **缺键**才补缺省（§2.4 的归一化；`data` 整个缺失 = 违约响应 ⇒ 与失败同一处置）。
        */
-      const cfg =
-        res.data == null
-          ? FAILSAFE_CLIENT_CONFIG
-          : normalizeClientConfig(res.data);
+      const valid = res.data != null;
+      const cfg = valid
+        ? normalizeClientConfig(res.data)
+        : FAILSAFE_CLIENT_CONFIG;
       store.setClientConfig(cfg);
       // P1-10：`data === null` 是违约响应 —— 与失败同一处置（配置未知，不是「服务端说关」）。
-      if (res.data == null) store.markClientConfigFailsafe();
+      if (!valid) store.markClientConfigFailsafe();
+      // 偏好恢复只在「成功且有效配置」时发生（spec D2 状态机）：`data:null` 与失败同一处置。
+      if (valid) applySavedSelectionOnce();
+      // 修复顺序（2026-12-05）：玩法 → 变体 → 场次/底分。
+      // `repairRoomMode` 的场次开关与档位表从当前变体派生 ⇒ 必须在变体落定后跑。
       // S5.4：当前玩法若被服务端关闭 ⇒ 切到第一个可见玩法（并修复底分选中）
       repairActiveMode();
+      // 血流成河 T27：变体修复与玩法同一时机 —— 管理端关闸后不得继续带 xlch 发匹配（12012）。
+      repairActiveVariant();
       repairRoomMode();
       levelsEmpty.value = store.activeLevels.length === 0;
       levelsFailed.value = false;
@@ -344,6 +597,7 @@ async function loadClientConfig(replayed = false) {
     // P1-10：失败路径的 `cardCounterEnabled=false` 是「未知」不是「关」——打标记供牌桌区分。
     store.markClientConfigFailsafe();
     repairActiveMode();
+    repairActiveVariant();
     repairRoomMode();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
@@ -369,6 +623,7 @@ async function loadClientConfig(replayed = false) {
     store.setClientConfig(FAILSAFE_CLIENT_CONFIG);
     store.markClientConfigFailsafe();
     repairActiveMode();
+    repairActiveVariant();
     repairRoomMode();
     levelsEmpty.value = store.activeLevels.length === 0;
     setLevelsFailure();
@@ -731,85 +986,34 @@ function openMenuItem(item: (typeof PLAYER_MENU)[number]) {
  * ------------------------------------------------------------------ */
 
 const ruleOpen = ref(false);
-const ruleModeId = ref<string | null>(null);
-
-/** 当前弹层要展示的玩法 —— 从 GAME_MODES 查，找不到 ⇒ null（防边界）。 */
-const currentRuleMode = computed(() =>
-  ruleModeId.value !== null
-    ? GAME_MODES.find((m) => m.id === ruleModeId.value)
-    : undefined,
-);
-
 /**
- * 把 description 纯字符串解析成结构化段数组（方案 A：运行时解析、不改数据模型）。
- *
- * 输入格式（gameModes.ts 的字符串约定）：
- *   【段标题】\n
- *   正文行…\n
- *   · 列表项…\n
- *   \n
- *   【下一段标题】\n
- *   …
- *
- * 输出：Section[] —— 每段有 title（去括号后）和 lines 数组。
- * lines 的 type:
- *   'bullet' — 以 `· ` 开头的行（去掉前缀）
- *   'text'   — 普通正文行
- *
- * ⚠️ 不改 GameMode 接口 —— 两个玩法的 description 字符串保持原样。
+ * 当前弹层对应的**卡片复合键**（血流成河 T27）：麻将两条卡同 `id`、只差变体
+ * ⇒ 不能只存 `id`，规则正文按 `(id, variant)` 查（`findModeByKey`）。
  */
-interface RuleLine {
-  readonly type: 'text' | 'bullet';
-  readonly content: string;
-}
-interface RuleSection {
-  readonly title: string;
-  readonly lines: RuleLine[];
-}
-const ruleSections = computed<readonly RuleSection[]>(() => {
-  const desc = currentRuleMode.value?.description;
-  if (!desc) return [];
+const ruleModeKey = ref<string | null>(null);
 
-  const sections: RuleSection[] = [];
-  // 按 \n\n 分段 —— gameModes.ts 里段之间都用双换行隔开
-  const rawSections = desc.split(/\n\n+/);
+/** 当前弹层要展示的卡片 —— 从 GAME_MODES 按复合键查，找不到 ⇒ undefined（防边界）。 */
+const currentRuleMode = computed(() =>
+  ruleModeKey.value !== null ? findModeByKey(ruleModeKey.value) : undefined,
+);
+/** 传给共享弹层组件的精确键（v-if 保证 `currentRuleMode` 存在时 key 非空）。 */
+const currentRuleKey = computed(() => ruleModeKey.value ?? "");
 
-  for (const raw of rawSections) {
-    const lines = raw.split('\n').map((l) => l.trimEnd());
-    if (lines.length === 0) continue;
-
-    // 首行是【xxx】段标题，正则去括号
-    const titleMatch = lines[0]?.match(/^【(.+?)】$/);
-    if (!titleMatch) continue;
-
-    const title = titleMatch[1]!;
-    const bodyLines: RuleLine[] = [];
-    for (const l of lines.slice(1)) {
-      const trimmed = l.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith('·')) {
-        bodyLines.push({
-          type: 'bullet',
-          content: trimmed.replace(/^·\s*/, ''),
-        });
-      } else {
-        bodyLines.push({ type: 'text', content: trimmed });
-      }
-    }
-    sections.push({ title, lines: bodyLines });
-  }
-  return sections;
-});
-
-function openRule(modeId: string) {
-  ruleModeId.value = modeId;
+function openRule(key: string) {
+  const mode = findModeByKey(key);
+  if (!mode) return;
+  ruleModeKey.value = key;
   ruleOpen.value = true;
+  // 麻将规则介绍：轻量刷新一次配置（只更新**该卡片变体**的规则视图，不改玩法/场次/底分）。
+  if (mode.id === GAME_META.mahjong.id) {
+    void refreshMahjongRules(mode.variant ?? DEFAULT_MAHJONG_VARIANT);
+  }
 }
 
 function closeRule() {
   ruleOpen.value = false;
-  // 关闭后清空 id —— 再打开别的玩法时确保重新渲染（单 Modal + key 切换）。
-  ruleModeId.value = null;
+  // 关闭后清空键 —— 再打开别的卡片时确保重新渲染（单 Modal + key 切换）。
+  ruleModeKey.value = null;
 }
 
 /**
@@ -870,13 +1074,18 @@ onMounted(() => {
  * `playBgm` 自身会先停掉当前曲 ⇒ 大厅 → 牌桌的切换不会叠放两首。
  */
 loadAudioPrefs();
+loadHapticsPrefs();
+musicOn.value = isMusicOn();
+sfxOn.value = isSfxOn();
+hapticsOn.value = isHapticsEnabled();
+audioVolume.value = getVolume();
 playBgm(CUES.BgmLobby);
 onUnmounted(() => stopBgm());
 </script>
 
 <template>
-  <LandscapeStage>
-    <view class="lobby">
+  <LandscapeStage tone="day">
+    <view class="lobby ftl-page-in">
       <!--
         标签映射（派工单 A）：`section/header/div/ul/li → view`、`span/p/h1/h2 → text`；
         `button`/`input` 保持 uni-app core 组件。class 名一个不改（探针与测试的锚点）。
@@ -919,6 +1128,12 @@ onUnmounted(() => stopBgm());
             />
           </button>
         </view>
+        <button type="button" class="btn btn--small lobby__history" @click="openHistoryPage">
+          <image class="lobby__entry-icon" src="/static/ui/icon-history.png" mode="aspectFit" aria-hidden="true" />战绩
+        </button>
+        <button type="button" class="btn btn--small lobby__settings" @click="settingsOpen = true">
+          <image class="lobby__entry-icon" src="/static/ui/icon-settings.png" mode="aspectFit" aria-hidden="true" />设置
+        </button>
         <button
           v-if="
             store.reliefAvailable &&
@@ -929,12 +1144,12 @@ onUnmounted(() => stopBgm());
           class="btn btn--small lobby__relief"
           @click="openRelief"
         >
-          领取救助
+          <image class="lobby__entry-icon" src="/static/ui/icon-gift.png" mode="aspectFit" aria-hidden="true" />领取救助
         </button>
         <button
           type="button"
           class="btn btn--small lobby__exit"
-          @click="onSignOut"
+          @click="signOutConfirm = true"
         >
           退出
         </button>
@@ -947,14 +1162,65 @@ onUnmounted(() => stopBgm());
 
       <view class="lobby__body">
         <!--
-          左：玩法列表（规格 §3）。现在只有斗地主一个条目，但结构上是**列表容器**（`v-for`）
-          —— 加第二个玩法时只加数据、不改结构。
+          左：玩法选择（2026-12-21 方案 2）：一级分类页签（扑克/麻将）+ 两列变体网格 +
+          最近玩过快捷。卡片仍按 `GAME_MODES` 渲染（`v-for`），非当前分类用 v-show 隐藏 wrap；
+          点分类页签切浏览视图，并在当前选中不属于该分类时自动选中该分类首个玩法；
+          点玩法卡切换选中（2026-12-26）。
           🔴 **点卡 = 只切换选中**（不再跳页）：进开始游戏页靠右栏的底分卡。
           ⚠️ 玩法卡只显示名称与一句话说明：后端 `RoomInfo` 里**没有**的字段一律不造（不新增数据源）——
           例如「在线人数」后端根本没给这个字段，造它等于凭空新增一个数据源。
         -->
         <view class="lobby__modes">
-          <text class="lobby__modes-title">选择玩法</text>
+          <view class="lobby__modes-head">
+            <text class="lobby__modes-title">选择玩法</text>
+            <text v-if="activeFamilyCount > 0" class="lobby__modes-sub"
+              >当前分类 {{ activeFamilyCount }} 个玩法</text
+            >
+          </view>
+          <view v-if="recentModes.length > 0" class="lobby__recent">
+            <text class="lobby__recent-label">最近玩过</text>
+            <button
+              v-for="recent in recentModes"
+              :key="modeKeyOf(recent)"
+              type="button"
+              class="lobby__recent-chip"
+              tabindex="0"
+              @click="selectRecent(modeKeyOf(recent))"
+              @keydown.enter.prevent="selectRecent(modeKeyOf(recent))"
+              @keydown.space.prevent="selectRecent(modeKeyOf(recent))"
+            >
+              {{ displayNameOf(recent) }}
+            </button>
+          </view>
+          <view
+            v-if="visibleFamilies.length > 1"
+            class="lobby__family-tabs"
+            role="tablist"
+            aria-label="玩法分类"
+          >
+            <button
+              v-for="family in visibleFamilies"
+              :key="family.id"
+              type="button"
+              class="lobby__family-tab"
+              role="tab"
+              tabindex="0"
+              :class="{ 'lobby__family-tab--active': family.id === activeFamily }"
+              :aria-selected="family.id === activeFamily ? 'true' : 'false'"
+              @click="selectFamily(family.id)"
+              @keydown.enter.prevent="selectFamily(family.id)"
+              @keydown.space.prevent="selectFamily(family.id)"
+            >
+              <image
+                v-if="familyIconSrc(family)"
+                class="lobby__family-icon"
+                :src="familyIconSrc(family)"
+                mode="aspectFit"
+              />
+              <text class="lobby__family-name">{{ family.name }}</text>
+              <text class="lobby__family-count">{{ family.count }}</text>
+            </button>
+          </view>
           <view class="lobby__mode-list">
             <!--
               外层 `.lobby__mode-wrap` 是**纯定位容器**（position: relative）—— 不接收 click，
@@ -963,30 +1229,49 @@ onUnmounted(() => stopBgm());
             -->
             <view
               v-for="m in visibleModes"
-              :key="m.id"
+              :key="modeKeyOf(m)"
+              v-show="m.family === activeFamily"
               class="lobby__mode-wrap"
             >
               <button
                 type="button"
                 class="lobby__mode"
-                :class="{ 'lobby__mode--active': m.id === store.activeMode }"
-                @click="selectMode(m.id)"
+                role="button"
+                tabindex="0"
+                :aria-label="modeAriaLabel(m)"
+                :class="[
+                  `lobby__mode--${m.theme}`,
+                  { 'lobby__mode--active': modeKeyOf(m) === store.activeModeKey },
+                ]"
+                @click="selectMode(modeKeyOf(m))"
+                @keydown.enter.prevent="selectMode(modeKeyOf(m))"
+                @keydown.space.prevent="selectMode(modeKeyOf(m))"
               >
-                <!-- 图标位（R747）：给了文件名就渲染图，没给就走下面的 CSS 兜底 -->
+                <!-- 图标位（R747）：有素材渲染图（modeIconSrc 守卫避免 as const 真值收窄）；缺图走下面的 CSS 兜底 -->
                 <image
-                  v-if="m.icon"
+                  v-if="modeIconSrc(m)"
                   class="lobby__mode-icon"
-                  :src="`/static/ui/${m.icon}`"
+                  :class="`lobby__mode-icon--${m.theme}`"
+                  :src="modeIconSrc(m)"
                   mode="aspectFit"
                 />
-                <view v-else class="lobby__mode-icon lobby__mode-icon--fallback">
-                  <text class="lobby__mode-icon-char">{{
-                    m.name.slice(0, 1)
-                  }}</text>
+                <view
+                  v-else
+                  class="lobby__mode-icon lobby__mode-icon--fallback"
+                  :class="`lobby__mode-icon--${m.theme}`"
+                >
+                  <text class="lobby__mode-icon-char">{{ m.iconChar }}</text>
                 </view>
                 <view class="lobby__mode-text">
-                  <text class="lobby__mode-name">{{ m.name }}</text>
+                  <text
+                    v-if="isRecent(modeKeyOf(m))"
+                    class="lobby__mode-recent"
+                  >最近玩过</text>
+                  <text class="lobby__mode-name"><text v-if="namePrefixOf(m)" class="lobby__mode-name-prefix">{{ namePrefixOf(m) }}</text>{{ displayNameOf(m) }}</text>
                   <text class="lobby__mode-tagline">{{ m.tagline }}</text>
+                </view>
+                <view v-if="modeKeyOf(m) === store.activeModeKey" class="lobby__mode-check" aria-hidden="true">
+                  <text class="lobby__mode-check-text">已选</text>
                 </view>
               </button>
               <!--
@@ -997,15 +1282,31 @@ onUnmounted(() => stopBgm());
               <view
                 v-if="m.description"
                 class="lobby__mode-info"
-                @click="openRule(m.id)"
+                role="button"
+                tabindex="0"
+                :aria-label="`${m.name} 规则介绍`"
+                @click="openRule(modeKeyOf(m))"
+                @keydown.enter.prevent="openRule(modeKeyOf(m))"
+                @keydown.space.prevent="openRule(modeKeyOf(m))"
               >
-                <text class="lobby__mode-info-char">i</text>
+                <image
+                  class="lobby__mode-info-icon"
+                  src="/static/ui/icon-info.png"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
               </view>
             </view>
           </view>
-          <text v-if="visibleModes.length === 0" class="lobby__modes-empty"
-            >暂无开放的玩法，请稍后再试</text
-          >
+          <view v-if="visibleModes.length === 0" class="lobby__modes-empty">
+            <image
+              class="lobby__modes-empty-art"
+              src="/static/ui/empty-state.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>暂无开放的玩法，请稍后再试</text>
+          </view>
         </view>
 
         <!--
@@ -1013,7 +1314,12 @@ onUnmounted(() => stopBgm());
           🔴 点卡 = **进开始游戏页**（裁决一）。拿不到档位表 ⇒ 一张卡都不渲染（不猜底分）。
         -->
         <view v-if="visibleModes.length > 0" class="lobby__levels">
-          <text class="lobby__levels-title">选择底分</text>
+          <view class="lobby__levels-head">
+            <text class="lobby__levels-title">选择底分</text>
+            <text v-if="selectedModeLabel !== ''" class="lobby__levels-current"
+              >当前玩法：{{ selectedModeLabel }}</text
+            >
+          </view>
           <!--
             ⚠️ **三段互斥**（`v-if` / `v-else-if` / `v-else`），不是「把加载中文案塞进 error 行」：
             一个叫 `error` 的元素装非错误内容，下一个人读代码时无从判断它到底是不是错误。
@@ -1035,29 +1341,53 @@ onUnmounted(() => stopBgm());
                 :class="{ 'lobby__session--active': s.mode === store.roomMode }"
                 @click="selectSession(s.mode)"
               >
+                <image
+                  v-if="sessionIconSrc(s.mode)"
+                  class="lobby__session-icon"
+                  :src="sessionIconSrc(s.mode)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
                 {{ s.label }}
               </button>
             </view>
             <view v-else-if="sessionOptions.length === 1" class="lobby__sessions">
-              <text
-                class="lobby__session lobby__session--active lobby__session--static"
-              >{{ sessionOptions[0]!.label }}</text>
+              <view class="lobby__session lobby__session--active lobby__session--static">
+                <image
+                  v-if="sessionIconSrc(sessionOptions[0]!.mode)"
+                  class="lobby__session-icon"
+                  :src="sessionIconSrc(sessionOptions[0]!.mode)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
+                <text>{{ sessionOptions[0]!.label }}</text>
+              </view>
             </view>
             <text v-else class="lobby__sessions-empty">当前没有开放的场次</text>
 
             <view v-if="sessionOptions.length > 0" class="lobby__level-list">
               <button
-                v-for="lv in store.activeLevels"
+                v-for="(lv, index) in store.activeLevels"
                 :key="lv.baseScore"
                 type="button"
                 class="lobby__level"
-                :class="{
-                  'lobby__level--active':
-                    lv.baseScore === store.selectedBaseScore,
-                  'lobby__level--locked': isLocked(lv.baseScore),
-                }"
-                @click="enterLevel(lv.baseScore)"
+                :class="[
+                  `lobby__level--tone-${(index % 5) + 1}`,
+                  {
+                    'lobby__level--active':
+                      lv.baseScore === store.selectedBaseScore,
+                    'lobby__level--locked': isLocked(lv.baseScore),
+                  },
+                ]"
+                @click="enterLevel(lv.baseScore, store.activeVariant)"
               >
+                <view class="lobby__level-tone" aria-hidden="true" />
+                <image
+                  class="lobby__level-emblem"
+                  :src="store.roomMode === 'gold' ? coinIconSrc() : levelEmblemSrc(index)"
+                  mode="aspectFit"
+                  aria-hidden="true"
+                />
                 <text class="lobby__level-name">{{ lv.name }}</text>
                 <text class="lobby__level-base">底分 {{ lv.baseScore }}</text>
                 <!-- ② 金币门槛提示：`baseScore × entryMultiplier`（两个乘数都来自服务端——
@@ -1082,9 +1412,9 @@ onUnmounted(() => stopBgm());
             三态互斥（Task 8）：失败 / 空表 / 加载中 —— 都是**静态状态位**，
             具体原因与「重试」出口在浮层 `levels` 项（关掉浮层后仍能区分三种状态）。
           -->
-          <text v-else-if="levelsFailed" class="lobby__levels-empty">档位表加载失败，请稍后重试</text>
-          <text v-else-if="levelsEmpty" class="lobby__levels-empty">档位表为空，暂无可用档位</text>
-          <text v-else class="lobby__levels-empty">底分档位表加载中…</text>
+          <text v-else-if="levelsFailed" class="lobby__levels-empty">场次信息加载失败，请稍后重试</text>
+          <text v-else-if="levelsEmpty" class="lobby__levels-empty">暂无可选场次</text>
+          <text v-else class="lobby__levels-empty">场次加载中…</text>
         </view>
       </view>
 
@@ -1107,6 +1437,12 @@ onUnmounted(() => stopBgm());
               class="btn btn--small lobby__menu-close"
               @click="playerMenuOpen = false"
             >
+              <image
+                class="lobby__menu-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -1146,6 +1482,12 @@ onUnmounted(() => stopBgm());
               class="btn btn--small lobby__relief-close"
               @click="closeRelief"
             >
+              <image
+                class="lobby__relief-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
@@ -1175,54 +1517,39 @@ onUnmounted(() => stopBgm());
       </view>
 
       <!--
-        玩法规则介绍弹层（信息入口）：与玩家菜单 / 救助弹层**同一条**遮罩+面板语言。
-        面板内正文区 `overflow-y: auto` —— 斗地主规则 ≈ 300–500 字，超出面板高时自然滚动。
-        ⚠️ 遮罩关闭 = 裸 click + 面板 `@click.stop`，**不得**用 `.self`（MoreMenu.vue 记过根因）。
+        玩法规则介绍弹层（信息入口，Task 4 抽为共享组件）：
+        锚点类仍带 `lobby__rule-*`（组件按 prefix 动态拼），既有测试/探针不变。
       -->
-      <view
+      <GameRuleDialog
         v-if="ruleOpen && currentRuleMode"
-        class="lobby__rule-dialog"
-        @click="closeRule"
-      >
-        <view class="lobby__rule-panel" @click.stop>
-          <view class="lobby__rule-head">
-            <text class="lobby__rule-title">{{ currentRuleMode.name }} 玩法介绍</text>
-            <button
-              type="button"
-              class="btn btn--small lobby__rule-close"
-              @click="closeRule"
-            >
-              关闭
-            </button>
-          </view>
-          <!--
-            正文区：结构化渲染（运行时解析 description → section 列表）。
-            保留 .lobby__rule-body class（测试断言依赖 text() 包含「王炸」）。
-            overflow-y: auto 让长内容可滚；max-height 限死面板高度不溢出屏幕。
-          -->
-          <view class="lobby__rule-body">
-            <view
-              v-for="(section, si) in ruleSections"
-              :key="si"
-              class="lobby__rule-section"
-            >
-              <view class="lobby__rule-section-title">
-                {{ section.title }}
-              </view>
-              <template v-for="(line, li) in section.lines" :key="li">
-                <text
-                  v-if="line.type === 'text'"
-                  class="lobby__rule-line"
-                >{{ line.content }}</text>
-                <view v-else class="lobby__rule-bullet">
-                  <text class="lobby__rule-bullet-dot">·</text>
-                  <text class="lobby__rule-bullet-text">{{ line.content }}</text>
-                </view>
-              </template>
-            </view>
-          </view>
-        </view>
-      </view>
+        :mode-key="currentRuleKey"
+        prefix="lobby"
+        @close="closeRule"
+      />
+      <GameConfirmDialog
+        v-if="signOutConfirm"
+        title="退出登录"
+        message="确定退出当前账号？"
+        confirm-text="退出"
+        cancel-text="取消"
+        danger
+        @confirm="confirmSignOut"
+        @cancel="signOutConfirm = false"
+      />
+      <SettingsDialog
+        v-if="settingsOpen"
+        :music-on="musicOn"
+        :sfx-on="sfxOn"
+        :haptics-on="hapticsOn"
+        :volume="audioVolume"
+        @close="settingsOpen = false"
+        @music="onMusic"
+        @sfx="onSfx"
+        @haptics="onHaptics"
+        @volume="onVolume"
+        @open-legal="openLegal"
+      />
+      <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
     </view>
 
     <!-- 提示浮层（Task 8）：本地项 + 会话提示 + 连接死态都在这里，不占大厅文档流。 -->
@@ -1233,6 +1560,7 @@ onUnmounted(() => stopBgm());
 </template>
 
 <style scoped lang="scss">
+@import "../../styles/animations.scss";
 /**
  * 片② 客户端：**顶栏 + 左右两栏**（规格 §3 的形态）。
  *
@@ -1414,6 +1742,12 @@ onUnmounted(() => stopBgm());
 }
 .lobby__menu .lobby__menu-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
+}
+.lobby__menu-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 /** 菜单项：整行可点、左对齐（列表项语言，不是居中按钮）。 */
 .lobby__menu .lobby__menu-item {
@@ -1486,126 +1820,18 @@ onUnmounted(() => stopBgm());
 }
 .lobby__relief-dialog .lobby__relief-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
+}
+.lobby__relief-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 /** 确认按钮：主按钮语言（金色，§5.2.1）——与菜单块的自持写法一致。 */
 .lobby__relief-dialog .lobby__relief-confirm {
   margin: 0;
   border-color: $ftl-color-gold-deep;
   background: $ftl-color-gold;
-  color: $ftl-color-on-primary;
-}
-/**
- * 玩法规则介绍弹层：与玩家菜单 / 救助弹层**同一条**遮罩+面板语言（遮罩
- * `rgba(night-deep,.62)` / 面板 `rgba(night,.62)` + 发丝描边 + radius-lg —— §5.2.1）。
- * 面板正文区可滚（规则 ≈ 300–500 字，max-height 限死不溢出屏幕）。
- */
-.lobby__rule-dialog {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba($ftl-color-night-deep, 0.62);
-}
-.lobby__rule-panel {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-5;
-  width: 640px;
-  max-width: 90%;
-  max-height: 80%;
-  padding: $ftl-space-6;
-  border: $ftl-hairline solid $ftl-color-night-deep;
-  border-radius: $ftl-radius-lg;
-  background: rgba($ftl-color-night, 0.85);
-}
-.lobby__rule-head {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: $ftl-space-5;
-}
-.lobby__rule-title {
-  color: $ftl-color-on-primary;
-  font-size: $ftl-font-lg;
-  font-weight: 700;
-  line-height: 1.2;
-}
-/**
- * 规则正文区（结构化渲染，2026-10-27 UI 层次优化）。
- * 不再是一段 white-space: pre-wrap 的纯文本 —— 而是多个 section（段）
- * 组成的 flex 列，每段有标题 + 正文/列表。
- */
-.lobby__rule-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-6;
-  overflow-y: auto;
-  padding-right: $ftl-space-2;
-}
-/**
- * 单个段（section）：段之间有 gap（由 body 提供），段内有自己的间距。
- */
-.lobby__rule-section {
-  display: flex;
-  flex-direction: column;
-  gap: $ftl-space-3;
-}
-/**
- * 段标题：左色条（gold 4px 宽）+ 字重 700 + 稍大字号 + 金色。
- * 用 border-left 做色条，padding-left 出间距 —— 比 ::before 伪元素简单。
- */
-.lobby__rule-section-title {
-  padding-left: $ftl-space-3;
-  border-left: 4px solid $ftl-color-gold;
-  color: $ftl-color-gold-light;
-  font-size: $ftl-font-md;
-  font-weight: 700;
-  line-height: 1.3;
-}
-/** 普通正文行：基础字号 + 0.9 透明度 + 1.7 行距（比原来 1.6 松一点）。 */
-.lobby__rule-line {
-  color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
-}
-/** 列表行：flex 让圆点和文字对齐；圆点 0.7 透明度 + 缩进 8px。 */
-.lobby__rule-bullet {
-  display: flex;
-  gap: $ftl-space-2;
-  align-items: flex-start;
-}
-.lobby__rule-bullet-dot {
-  flex: 0 0 auto;
-  margin-top: 2px; /* 微调让圆点和文字基线对齐 */
-  color: rgba($ftl-color-gold, 0.8);
-  font-size: $ftl-font-md;
-  line-height: 1.7;
-}
-.lobby__rule-bullet-text {
-  color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
-  line-height: 1.7;
-}
-/**
- * 规则弹层里的按钮：次按钮语言（§5.2.1）——和菜单/救助弹层同款
- * （透明底 + night-soft 描边 + 白字）。选择器带 `.lobby__rule-dialog` 前缀
- * 的理由与菜单块/救助块逐字相同（`.btn` mixin 在文件末尾，同特指度后者胜）。
- */
-.lobby__rule-dialog .lobby__rule-close {
-  flex: 0 0 auto;
-  margin: 0;
-  border-color: $ftl-color-night-soft;
-  background: transparent;
-  background-image: none;
   color: $ftl-color-on-primary;
 }
 /**
@@ -1637,6 +1863,7 @@ onUnmounted(() => stopBgm());
   align-items: center;
   justify-content: center;
   margin: 0;
+  gap: $ftl-space-3;
   padding: 0 $ftl-space-6;
   min-height: $ftl-control-h-action;
   border: $ftl-hairline solid $ftl-color-night-soft;
@@ -1654,6 +1881,11 @@ onUnmounted(() => stopBgm());
   color: $ftl-color-gold-light;
   font-weight: 700;
 }
+.lobby__session-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
 /** 单场次：静态标识 —— 没有第二个选项，不做成按钮（死按钮），也不给手型光标。 */
 .lobby__session--static {
   cursor: default;
@@ -1669,7 +1901,7 @@ onUnmounted(() => stopBgm());
 .lobby__body {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 420px 1fr;
+  grid-template-columns: 520px 1fr;
   gap: $ftl-space-6;
   min-height: 0;
 }
@@ -1688,6 +1920,9 @@ onUnmounted(() => stopBgm());
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+  background-image: $ftl-art-paper-texture;
+  background-repeat: repeat;
+  background-size: 128px 128px;
 }
 .lobby__modes-title,
 .lobby__levels-title {
@@ -1697,10 +1932,104 @@ onUnmounted(() => stopBgm());
   font-weight: 700;
   line-height: 1.2;
 }
-/** 玩法列表：**竖滚**（规格 §3）。 */
-.lobby__mode-list {
+.lobby__modes-head,
+.lobby__levels-head {
   display: flex;
-  flex-direction: column;
+  flex: 0 0 auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $ftl-space-5;
+}
+.lobby__modes-sub,
+.lobby__levels-current {
+  color: rgba($ftl-color-on-primary, 0.68);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/** 最近玩过快捷行（方案 2）：无最近记录时整行不渲染。 */
+.lobby__recent {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.lobby__recent-label {
+  color: rgba($ftl-color-on-primary, 0.68);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.lobby__recent-chip {
+  margin: 0;
+  padding: $ftl-space-3 $ftl-space-5;
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.6);
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-gold, 0.16);
+  color: $ftl-color-gold-light;
+  font: inherit;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  cursor: pointer;
+}
+/** 一级分类页签（方案 2）：仅 >1 个可见分类时渲染。 */
+.lobby__family-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: $ftl-space-4;
+}
+.lobby__family-tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: $ftl-space-4;
+  min-width: 0;
+  min-height: $ftl-control-h-action;
+  margin: 0;
+  padding: 0 $ftl-space-5;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.36);
+  color: rgba($ftl-color-on-primary, 0.86);
+  font: inherit;
+  font-size: $ftl-font-md;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.lobby__family-tab--active {
+  border-color: $ftl-color-gold;
+  background: rgba($ftl-color-gold, 0.2);
+  color: $ftl-color-gold-light;
+  font-weight: 700;
+}
+.lobby__family-icon {
+  flex: 0 0 auto;
+  width: $ftl-space-9;
+  height: $ftl-space-9;
+}
+.lobby__family-name {
+  white-space: nowrap;
+}
+.lobby__family-count {
+  padding: $ftl-space-2 $ftl-space-4;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-on-primary, 0.12);
+  color: rgba($ftl-color-on-primary, 0.78);
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.lobby__family-tab--active .lobby__family-count {
+  background: rgba($ftl-color-gold, 0.24);
+  color: $ftl-color-gold-light;
+}
+/** 玩法网格（方案 2）：两列自适应；非当前分类用 v-show 隐藏 wrap。 */
+.lobby__mode-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-content: start;
   gap: $ftl-space-4;
   min-height: 0;
   overflow-y: auto;
@@ -1708,14 +2037,24 @@ onUnmounted(() => stopBgm());
 /**
  * 玩法卡外层包装：**纯定位容器**（position: relative）。
  * 作用 = 给 sibling 的 info 图标提供绝对定位基准；它自己不接收任何事件。
- * ⚠️ gap 已经在 `.lobby__mode-list` 上，这里只负责 relative + 子元素高度跟随。
+ * 方案 2：作为 grid 项拉伸到同行等高，内部 button 撑满；v-show 隐藏整棵子树（含 info）。
  */
 .lobby__mode-wrap {
   position: relative;
+  display: flex;
+  min-width: 0;
 }
 .lobby__modes-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-4;
   color: $ftl-color-text-secondary;
   font-size: $ftl-font-sm;
+}
+.lobby__modes-empty-art {
+  width: 96px;
+  height: 96px;
 }
 /** 底分档位：**横滚**（规格 §3）。 */
 .lobby__level-list {
@@ -1745,10 +2084,42 @@ onUnmounted(() => stopBgm());
  * 卡片所需：默认的 `margin-left/right: auto` 会把 flex 子项从拉伸变成内容宽居中，
  * `text-align: center` / `color: #000` / 不继承字体则会改掉卡内文字的排版。
  */
-.lobby__mode,
+.lobby__mode {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: $ftl-space-5 $ftl-space-5 $ftl-space-5 $ftl-space-6;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.38);
+  color: rgba($ftl-color-on-primary, 0.9);
+  font: inherit;
+  cursor: pointer;
+}
+/**
+ * 底分卡（Task 7：拆为独立规则块，便于档位卡专属的定位/裁切/字号层级）：
+ * 竖排（场次名在上、底分在下）；`position: relative; overflow: hidden;` 供顶部色条
+ * 子元素定位并按圆角裁切。
+ *
+ * 走查修复（等高）：第三行「需 ≥ N 金币」只在金币场有门槛时才渲染、第四行「入场费 N 金币」还要
+ * 该档费率 > 0（免费场没有这些元素），于是各类卡天然差行高 —— 描边框一长一短。
+ * `align-items: stretch` 之外再给一张卡的**四行满配高度**兜底（上下 padding + 场次名行 +
+ * 三个 gap + 底分行 + 门槛槽行 + 入场费槽行），取值全部由令牌算（无字面量、不数像素）：
+ * 缺行的卡用底部留白补齐，两行文案仍是 v-if。字号用 Task 7 的新层级（名称 xl / 底分 sm）。
+ */
 .lobby__level {
   box-sizing: border-box;
   display: flex;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-3;
   margin: 0;
   padding: $ftl-space-5 $ftl-space-6;
   border: $ftl-hairline solid $ftl-color-night-soft;
@@ -1757,6 +2128,44 @@ onUnmounted(() => stopBgm());
   color: rgba($ftl-color-on-primary, 0.9);
   font: inherit;
   cursor: pointer;
+  min-width: 240px;
+  min-height: $ftl-space-5 * 2 + $ftl-font-xl * 1.2 + $ftl-space-3 * 3 +
+    $ftl-font-sm * 1.2 + $ftl-font-xs * 1.2 * 2;
+}
+/** 档位色条（Task 7）：真实子元素（uni-button 宿主上伪元素渲染位置有前车之鉴）。 */
+.lobby__level-tone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 6px;
+  pointer-events: none;
+}
+/** 档位徽标水印（P2）：isolation + 负 z-index ⇒ 画在卡片背景之上、文字之下，不盖文案。 */
+.lobby__level-emblem {
+  position: absolute;
+  right: $ftl-space-5;
+  bottom: $ftl-space-4;
+  width: 40px;
+  height: 40px;
+  opacity: 0.22;
+  pointer-events: none;
+  z-index: -1;
+}
+.lobby__level--tone-1 .lobby__level-tone {
+  background: $ftl-color-level-tone-1;
+}
+.lobby__level--tone-2 .lobby__level-tone {
+  background: $ftl-color-level-tone-2;
+}
+.lobby__level--tone-3 .lobby__level-tone {
+  background: $ftl-color-level-tone-3;
+}
+.lobby__level--tone-4 .lobby__level-tone {
+  background: $ftl-color-level-tone-4;
+}
+.lobby__level--tone-5 .lobby__level-tone {
+  background: $ftl-color-level-tone-5;
 }
 /**
  * 玩法卡：等高兜底（与 `.lobby__level` 同款纪律）。
@@ -1767,28 +2176,10 @@ onUnmounted(() => stopBgm());
 .lobby__mode {
   align-items: center;
   justify-content: flex-start;
-  gap: $ftl-space-5;
+  gap: $ftl-space-4;
   text-align: left;
-  min-height: $ftl-space-5 * 2 + $ftl-font-lg * 1.2 + $ftl-space-2 +
-    $ftl-font-sm * 1.4 * 2;
-}
-/**
- * 底分卡：竖排（场次名在上、底分在下），与参考图 1 的卡片同形。
- *
- * 走查修复（等高）：第三行「需 ≥ N 金币」只在金币场有门槛时才渲染、第四行「入场费 N 金币」还要
- * 该档费率 > 0（免费场没有这些元素），于是各类卡天然差行高 —— 描边框一长一短。
- * `align-items: stretch` 之外再给一张卡的**四行满配高度**兜底（上下 padding + 场次名行 +
- * 三个 gap + 底分行 + 门槛槽行 + 入场费槽行），取值全部由令牌算（无字面量、不数像素）：
- * 缺行的卡用底部留白补齐，两行文案仍是 v-if。
- */
-.lobby__level {
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: $ftl-space-3;
-  min-width: 240px;
-  min-height: $ftl-space-5 * 2 + $ftl-font-lg * 1.2 + $ftl-space-3 * 3 +
-    $ftl-font-md * 1.2 + $ftl-font-xs * 1.2 * 2;
+  min-height: $ftl-space-5 * 2 + $ftl-font-sm * 1.2 + $ftl-space-2 +
+    $ftl-font-xs * 1.4 * 2;
 }
 /** **选中**语言（§5.2.1）：描边金 + 底 `rgba(gold,.25)` + 字 `$ftl-color-gold-light` + 700。 */
 .lobby__mode--active,
@@ -1798,11 +2189,11 @@ onUnmounted(() => stopBgm());
   color: $ftl-color-gold-light;
   font-weight: 700;
 }
-/** 图标位（R747）：有素材时是 `<image>`，缺素材时走 CSS 兜底（令牌底 + 玩法名首字，不白屏）。 */
+/** 图标位（R747）：有素材时是 `<image>`，缺素材时走 CSS 兜底（令牌底 + `iconChar` 徽章字，不白屏）。 */
 .lobby__mode-icon {
   flex: 0 0 auto;
-  width: $ftl-control-h-sm;
-  height: $ftl-control-h-sm;
+  width: $ftl-space-10;
+  height: $ftl-space-10;
 }
 .lobby__mode-icon--fallback {
   display: flex;
@@ -1811,21 +2202,105 @@ onUnmounted(() => stopBgm());
   border-radius: $ftl-radius-md;
   background: $ftl-color-primary;
 }
+/**
+ * 玩法主题徽章（Task 1）：复合选择器写在 fallback 之后，确保主题渐变覆盖兜底蓝底
+ * （单类同特更度会被上面的 `background: $ftl-color-primary` 反盖）。
+ */
+.lobby__mode--ddz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-ddz;
+}
+.lobby__mode--xzdd {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xzdd;
+}
+.lobby__mode--xlch {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xlch;
+}
+.lobby__mode--xzdd_hz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xzdd_hz;
+}
+.lobby__mode--xlch_hz {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-xlch_hz;
+}
+.lobby__mode--tdh {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-tdh;
+}
+.lobby__mode--sx {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-sx;
+}
+.lobby__mode--ermj {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-ermj;
+}
+.lobby__mode--pdk {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-pdk;
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--ddz {
+  background: linear-gradient(160deg, $ftl-color-mode-ddz, rgba($ftl-color-mode-ddz, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xzdd {
+  background: linear-gradient(160deg, $ftl-color-mode-xzdd, rgba($ftl-color-mode-xzdd, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xlch {
+  background: linear-gradient(160deg, $ftl-color-mode-xlch, rgba($ftl-color-mode-xlch, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xzdd_hz {
+  background: linear-gradient(160deg, $ftl-color-mode-xzdd_hz, rgba($ftl-color-mode-xzdd_hz, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--xlch_hz {
+  background: linear-gradient(160deg, $ftl-color-mode-xlch_hz, rgba($ftl-color-mode-xlch_hz, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--tdh {
+  background: linear-gradient(160deg, $ftl-color-mode-tdh, rgba($ftl-color-mode-tdh, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--sx {
+  background: linear-gradient(160deg, $ftl-color-mode-sx, rgba($ftl-color-mode-sx, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--ermj {
+  background: linear-gradient(160deg, $ftl-color-mode-ermj, rgba($ftl-color-mode-ermj, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--pdk {
+  background: linear-gradient(160deg, $ftl-color-mode-pdk, rgba($ftl-color-mode-pdk, 0.55));
+}
 .lobby__mode-icon-char {
   color: $ftl-color-on-primary;
-  font-size: $ftl-font-lg;
+  font-size: $ftl-font-sm;
   font-weight: 600;
 }
 .lobby__mode-text {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: $ftl-space-2;
+  min-width: 0;
 }
-.lobby__mode-name,
-.lobby__level-name {
+/** 「最近玩过」标记（Task 3）：小型金边胶囊，置于玩法名上方（不与名称同行抢宽）。 */
+.lobby__mode-recent {
+  align-self: flex-start;
+  padding: $ftl-space-2 $ftl-space-4;
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.6);
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-gold, 0.2);
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.lobby__mode-name {
   color: inherit;
-  font-size: $ftl-font-lg;
+  font-size: $ftl-font-sm;
   font-weight: inherit;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/** 方案 2：短名视觉显示；全名前缀仅保留在 DOM 文本中（可访问性/兼容锚点），不占宽。 */
+.lobby__mode-name-prefix {
+  display: none;
+}
+/** 档位名（Task 7 第一层级）：比玩法名更大更粗，默认白字（选中态见金色覆盖）。 */
+.lobby__level-name {
+  color: $ftl-color-on-primary;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -1835,7 +2310,7 @@ onUnmounted(() => stopBgm());
     将来加更长 tagline 时也不会撑破等高布局。 */
 .lobby__mode-tagline {
   color: rgba($ftl-color-on-primary, 0.9);
-  font-size: $ftl-font-sm;
+  font-size: $ftl-font-xs;
   line-height: 1.4;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1849,13 +2324,13 @@ onUnmounted(() => stopBgm());
  */
 .lobby__mode-info {
   position: absolute;
-  top: $ftl-space-3;
-  right: $ftl-space-3;
+  top: $ftl-space-2;
+  right: $ftl-space-2;
   z-index: 1;
   box-sizing: border-box;
   display: flex;
-  width: 36px;
-  height: 36px;
+  width: $ftl-space-9;
+  height: $ftl-space-9;
   align-items: center;
   justify-content: center;
   border: $ftl-hairline solid rgba($ftl-color-on-primary, 0.5);
@@ -1863,33 +2338,41 @@ onUnmounted(() => stopBgm());
   background: rgba($ftl-color-night-deep, 0.4);
   cursor: pointer;
 }
-.lobby__mode-info-char {
-  color: rgba($ftl-color-on-primary, 0.85);
-  font-size: $ftl-font-sm;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1;
+.lobby__mode-info-icon {
+  width: 20px;
+  height: 20px;
 }
-/** 「底分 N」：与场次名同一族，弱一档（面板内标签字）。 */
+/** 「底分 N」（Task 7 第二层级）：弱于档位名、强于门槛/入场费。 */
 .lobby__level-base {
-  color: inherit;
-  font-size: $ftl-font-md;
+  color: $ftl-gf-ink;
+  font-size: $ftl-font-sm;
   line-height: 1.2;
   white-space: nowrap;
 }
 /** ② 金币门槛（`baseScore × entryMultiplier`）：卡内最弱一档的标签字。 */
 .lobby__level-need {
-  color: rgba($ftl-color-on-primary, 0.9);
+  color: rgba($ftl-color-on-primary, 0.75);
   font-size: $ftl-font-xs;
   line-height: 1.2;
   white-space: nowrap;
 }
 /* 台费「入场费」行：与门槛行同观感（同色同字号）——不引新令牌。 */
 .lobby__level-fee {
-  color: rgba($ftl-color-on-primary, 0.9);
+  color: rgba($ftl-color-on-primary, 0.75);
   font-size: $ftl-font-xs;
   line-height: 1.2;
   white-space: nowrap;
+}
+/** 选中态文字颜色优先级（Task 7）：档位名/底分保持金字（门槛/入场费略淡金）。 */
+.lobby__level--active .lobby__level-name {
+  color: $ftl-color-gold-light;
+}
+.lobby__level--active .lobby__level-base {
+  color: $ftl-color-gold-light;
+}
+.lobby__level--active .lobby__level-need,
+.lobby__level--active .lobby__level-fee {
+  color: rgba($ftl-color-gold-light, 0.85);
 }
 /**
  * ② 已判明余额不足的档位：**置灰**（降透明度）。
@@ -1915,8 +2398,8 @@ onUnmounted(() => stopBgm());
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);
@@ -1939,4 +2422,156 @@ onUnmounted(() => stopBgm());
   transform: none !important;
   filter: grayscale(0.4);
 }
+
+/* —— 2026-12-25 T4 雅致新中式皮肤（后置覆盖，保留既有结构属性与测试锚点）—— */
+.lobby__bar {
+  padding: $ftl-space-3 $ftl-space-5;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-gf-paper, 0.9);
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.lobby__history, .lobby__settings, .lobby__relief, .lobby__exit {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+  border-color: $ftl-gf-outline;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-ink;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+  box-shadow: none;
+}
+.lobby__relief { background: $ftl-gf-gold-light; border-color: $ftl-gf-gold-deep; color: $ftl-gf-ink-on-gold; }
+.lobby__entry-icon { width: 32px; height: 32px; flex: 0 0 auto; }
+.lobby__modes, .lobby__levels {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.lobby__modes-title, .lobby__levels-title { color: $ftl-gf-ink; letter-spacing: 2px; }
+.lobby__modes-sub, .lobby__levels-current, .lobby__recent { color: $ftl-gf-ink-soft; }
+.lobby__recent-chip {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink;
+}
+.lobby__family-tab {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.55);
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink-soft;
+}
+.lobby__family-tab--active { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
+.lobby__family-count { background: rgba($ftl-gf-ink, 0.08); color: $ftl-gf-ink-soft; }
+.lobby__family-tab--active .lobby__family-count { background: rgba($ftl-gf-ivory, 0.2); color: $ftl-gf-ivory; }
+.lobby__modes-empty { color: $ftl-gf-ink-soft; }
+.lobby__mode {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.6);
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: 0 3px 10px rgba($ftl-gf-ink, 0.08);
+}
+.lobby__mode--active { border-color: $ftl-gf-gold; box-shadow: $ftl-gf-focus-ring, 0 4px 14px rgba($ftl-gf-ink, 0.14); }
+.lobby__mode-name { color: $ftl-gf-ink; }
+.lobby__mode-tagline { color: $ftl-gf-ink-soft; }
+.lobby__mode-info { background: $ftl-gf-paper-deep; border-color: $ftl-gf-outline; }
+.lobby__mode-recent { background: $ftl-gf-vermilion-deep; color: $ftl-gf-ivory; }
+.lobby__sessions { background: $ftl-gf-paper-deep; border: $ftl-hairline solid $ftl-gf-outline; }
+.lobby__session { color: $ftl-gf-ink-soft; }
+.lobby__session--active { background: $ftl-gf-jade; color: $ftl-gf-ivory; }
+.lobby__level {
+  border: $ftl-hairline solid $ftl-gf-gold;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ivory;
+  box-shadow: 0 5px 14px rgba($ftl-gf-ink, 0.2);
+}
+.lobby__level--tone-1 { background: linear-gradient(155deg, $ftl-gf-jade, $ftl-gf-felt-1 55%, $ftl-gf-jade-deep); }
+.lobby__level--tone-2 { background: linear-gradient(155deg, $ftl-gf-azure, $ftl-gf-azure-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-3 { background: linear-gradient(155deg, $ftl-gf-azure-deep, $ftl-gf-jade-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-4 { background: linear-gradient(155deg, $ftl-gf-gold, $ftl-gf-gold-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--tone-5 { background: linear-gradient(155deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep 55%, $ftl-gf-wood-deep); }
+.lobby__level--active { border-color: $ftl-gf-gold-light; box-shadow: 0 0 0 2px $ftl-gf-gold-light, 0 8px 18px rgba($ftl-gf-ink, 0.28); }
+.lobby__level-emblem { opacity: 0.85; }
+.lobby__level-need, .lobby__level-fee { color: $ftl-gf-ivory; }
+.lobby__level-list { overflow-y: auto; align-content: flex-start; flex: 1; }
+.lobby__levels-empty { color: $ftl-gf-ink-soft; }
+.lobby__mode-list { overflow-y: auto; }
+.lobby__menu-panel, .lobby__relief-panel {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.lobby__menu-title, .lobby__relief-title { color: $ftl-gf-ink; }
+.lobby__relief-copy, .lobby__relief-note { color: $ftl-gf-ink-soft; }
+
+/* —— 2026-12-26 对齐方案 A mockup 的布局（比例 / 顶栏 / 卡片 / 档位网格）—— */
+.lobby__body { grid-template-columns: 1.42fr 1fr; gap: 20px; }
+.lobby__bar { justify-content: flex-start; gap: 14px; padding: 10px 18px; }
+.lobby__history { margin-left: auto; }
+.lobby__modes, .lobby__levels { padding: 22px 24px; gap: 12px; }
+.lobby__modes-head, .lobby__levels-head { display: flex; align-items: baseline; justify-content: space-between; }
+.lobby__modes-title, .lobby__levels-title { font-size: $ftl-font-lg; }
+.lobby__family-tabs { justify-content: flex-start; width: auto; }
+.lobby__family-tab { flex: 0 0 auto; min-height: 60px; padding: 0 20px; border-radius: $ftl-radius-md; }
+.lobby__family-icon { width: 30px; height: 30px; }
+.lobby__mode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.lobby__mode-wrap { min-height: 112px; }
+.lobby__mode { padding: 14px 16px; gap: 14px; align-items: center; }
+.lobby__mode-icon { width: 62px; height: 62px; border-radius: $ftl-radius-md; }
+.lobby__mode-text { display: flex; flex-direction: column; gap: 4px; }
+.lobby__mode-name { font-size: $ftl-font-md; }
+.lobby__mode-tagline { font-size: $ftl-font-xs; line-height: 1.25; }
+.lobby__recent-chip { padding: 6px 16px; border-radius: $ftl-radius-pill; }
+.lobby__level-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1;
+  align-content: start;
+  overflow-y: auto;
+}
+.lobby__level { min-width: 0; min-height: 152px; padding: 14px 16px; gap: 6px; flex: initial; }
+/* 水印尺寸沿用基础规则 40px（与主页一致）；此处只保持弱化透明度，不再放大到 96px。 */
+.lobby__level-emblem { opacity: 0.22; }
+.lobby__level-name { margin: 0; }
+/* 选中玩法：金框 + 金晕 + 抬升 + 已选徽标（与未选卡明显区分） */
+.lobby__mode { position: relative; }
+.lobby__mode--active {
+  border-color: $ftl-gf-gold-light;
+  background: linear-gradient(135deg, rgba($ftl-gf-gold, 0.28), $ftl-gf-paper 72%);
+  box-shadow:
+    0 0 0 2px $ftl-gf-gold-light,
+    0 0 22px rgba($ftl-gf-gold, 0.45),
+    0 8px 18px rgba(0, 0, 0, 0.35);
+  transform: translateY(-2px);
+}
+.lobby__mode--active .lobby__mode-name { color: $ftl-gf-gold-light; }
+.lobby__mode--active .lobby__mode-icon {
+  box-shadow: 0 0 0 2px $ftl-gf-gold-light, 0 0 14px rgba($ftl-gf-gold, 0.55);
+}
+.lobby__mode-check {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 12px;
+  border: $ftl-hairline solid $ftl-gf-gold-deep;
+  border-radius: $ftl-radius-pill;
+  background: linear-gradient(180deg, $ftl-gf-gold-light, $ftl-gf-gold);
+  pointer-events: none;
+  z-index: 1;
+}
+.lobby__mode-check-text { color: $ftl-gf-ink-on-gold; font-size: $ftl-font-xs; font-weight: 700; line-height: 1.2; }
 </style>

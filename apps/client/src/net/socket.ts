@@ -20,7 +20,7 @@ import {
   SNAPSHOT_MESSAGES,
   validateInbound,
   type ClientMessageType,
-  type PlayerView,
+  type GameView,
   type ServerMessage,
   type ServerMessageType,
 } from '@fight-the-landlord/protocol';
@@ -365,7 +365,7 @@ export class GameClient {
   private readonly actionHandlers: ClientActionExecutor[] = [];
   private readonly reconnectHandlers: ((reason: ReconnectReason) => void)[] = [];
   private readonly errorHandlers: ((msg: ServerMessage & { type: 'system.error' }) => void)[] = [];
-  private readonly snapshotHandlers: ((view: PlayerView, source: SnapshotSource) => void)[] = [];
+  private readonly snapshotHandlers: ((view: GameView, source: SnapshotSource) => void)[] = [];
   private readonly snapshotOutcomeHandlers: ((
     result: SnapshotAckResult,
     source: SnapshotSource,
@@ -598,7 +598,7 @@ export class GameClient {
    * 因此不能混进按 type 分发的订阅表；但仍然必须走 §6.2 的快照丢弃规则。
    * 注意：version 判定在 `applySnapshotAck` 里已经做过，订阅者拿到的必然是「更新」的快照。
    */
-  onSnapshot(handler: (view: PlayerView, source: SnapshotSource) => void): () => void {
+  onSnapshot(handler: (view: GameView, source: SnapshotSource) => void): () => void {
     this.snapshotHandlers.push(handler);
     return () => {
       const i = this.snapshotHandlers.indexOf(handler);
@@ -1182,7 +1182,7 @@ export class GameClient {
      * 处置刚写好的 notice（处置在 ack 回调里同步写入，`unavailable` 落在更晚的续体里）。
      */
     if (outcome.code !== 0) return { status: 'answered_with_error', version: this.currentVersion };
-    const view = outcome.data as PlayerView | undefined;
+    const view = outcome.data as GameView | undefined;
     if (!view || typeof view.version !== 'number') {
       return { status: 'unavailable', version: this.currentVersion };
     }
@@ -1198,7 +1198,7 @@ export class GameClient {
    * 三种结果都会通过 `onSnapshotOutcome` 播报——「丢弃」也是契约规定的一种处置，
    * 静默吞掉会让 UI 无法区分「已是最新」与「什么都没发生」。
    */
-  private applySnapshotAck(view: PlayerView, source: SnapshotSource): SnapshotAckResult {
+  private applySnapshotAck(view: GameView, source: SnapshotSource): SnapshotAckResult {
     const current = this.currentVersion;
     if (view.version === current) {
       const discarded: SnapshotAckResult = { status: 'discarded', version: view.version };
@@ -1432,7 +1432,7 @@ export class GameClient {
   }
 
   /** 快照 ack 的应用钩子：交给订阅者，由 store 按 §6.2 的 version 规则应用。 */
-  private applyAckSnapshot(view: PlayerView, source: SnapshotSource): void {
+  private applyAckSnapshot(view: GameView, source: SnapshotSource): void {
     for (const handler of this.snapshotHandlers) handler(view, source);
   }
 

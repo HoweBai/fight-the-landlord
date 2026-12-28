@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLIENT_ACTION, ClientAction, ErrCode, RESERVED_CODES } from '@fight-the-landlord/protocol';
-import { COPY_SETS } from '../src/net/copy';
+import { COPY_SETS, playerMessage } from '../src/net/copy';
 
 const ALL = Object.values(ErrCode).filter((v): v is ErrCode => typeof v === 'number');
 
@@ -37,10 +37,32 @@ describe('G1 文案分区', () => {
   });
 
   it('关键码归属硬编码（防实现表与测试互为镜像）', () => {
-    for (const code of [ErrCode.ROOM_ALREADY_STARTED, ErrCode.VERSION_CONFLICT, ErrCode.RATE_LIMITED, ErrCode.UPSTREAM_UNAVAILABLE]) {
+    for (const code of [
+      ErrCode.ROOM_ALREADY_STARTED,
+      ErrCode.VERSION_CONFLICT,
+      ErrCode.RATE_LIMITED,
+      ErrCode.UPSTREAM_UNAVAILABLE,
+      ErrCode.SERVICE_MAINTENANCE,
+      ErrCode.REGISTER_DISABLED,
+    ]) {
       expect(COPY_SETS.FIXED.has(code), `${code} 必须在 FIXED`).toBe(true);
       expect(COPY_SETS.MESSAGE_FIRST.has(code), `${code} 不得在 MESSAGE_FIRST`).toBe(false);
     }
+  });
+
+  it('紧急止血两码固定文案不受服务端 message 影响（WS 只发 disconnect 或英文调试串也安全）', () => {
+    expect(
+      playerMessage(ErrCode.SERVICE_MAINTENANCE, {
+        context: 'action',
+        serverMessage: 'site maintenance',
+      }),
+    ).toBe('系统维护中，请稍后再试');
+    expect(
+      playerMessage(ErrCode.REGISTER_DISABLED, {
+        context: 'auth',
+        serverMessage: 'register disabled',
+      }),
+    ).toBe('当前暂停注册，请稍后再试');
   });
 
   it('判别力：漏 12008 / 13004 / 两表重叠必须红', () => {

@@ -1,5 +1,19 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
-import { DEFAULT_CHENGDU_RULES } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, type BaseScoreLevel } from '@fight-the-landlord/protocol';
+
+/**
+ * 四川麻将默认档位（与其它玩法同四档，台费 0）。
+ *
+ * 单一真源：本迁移的 `game.levels.mahjong` 种子与
+ * `1799000000000-MahjongVariantConfigSplit` 的缺省档位回填共用这份常量，
+ * 不另写第二份字面量。
+ */
+export const MAHJONG_DEFAULT_LEVELS: readonly BaseScoreLevel[] = [
+  { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+  { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+  { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+  { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+];
 
 /**
  * 四川麻将（2026-10-28）：11 键种子。
@@ -14,7 +28,7 @@ export class MahjongConfigSeed1798100000000 implements MigrationInterface {
     const rules = JSON.stringify(DEFAULT_CHENGDU_RULES);
     await queryRunner.query(
       'INSERT IGNORE INTO `platform_config` (`key`, `value`, `version`, `updated_at`, `updated_by`) VALUES ' +
-        `('game.levels.mahjong', '[{"name":"休闲场","baseScore":15,"entryFeePercent":0},{"name":"标准场","baseScore":80,"entryFeePercent":0},{"name":"竞技场","baseScore":480,"entryFeePercent":0},{"name":"豪侠场","baseScore":1200,"entryFeePercent":0}]', 1, NOW(3), 'seed'),` +
+        `('game.levels.mahjong', '${JSON.stringify(MAHJONG_DEFAULT_LEVELS)}', 1, NOW(3), 'seed'),` +
         "('game.mahjong.enabled', 'false', 1, NOW(3), 'seed')," +
         "('game.mahjong.freeRoomEnabled', 'false', 1, NOW(3), 'seed')," +
         "('game.mahjong.goldRoomEnabled', 'false', 1, NOW(3), 'seed')," +

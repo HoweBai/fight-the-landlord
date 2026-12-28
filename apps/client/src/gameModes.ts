@@ -12,11 +12,43 @@
  * 装不下第二个玩法。`icon` 给了文件名就渲染 `<image>`、没给就走 CSS 兜底
  * —— 与 `Card.vue` 的 `manifest.json` 同一形态（查得到用图，查不到不白屏）。
  */
+/**
+ * 玩法主题标识（大厅玩法卡主题色 / 图标徽章）。纯视觉标识，不承载规则语义；
+ * 必填：新增玩法漏配 theme 会在 vue-tsc 阶段即报错。
+ */
+export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx' | 'ermj' | 'pdk';
+
+/** 玩法大类（大厅一级分类页签；顺序由 `GAME_FAMILIES` 固定）。 */
+export type GameModeFamily = 'poker' | 'mahjong';
+
+/** 大厅分类页签（固定顺序：扑克 → 麻将）。 */
+export const GAME_FAMILIES = [
+  { id: 'poker', name: '扑克', icon: 'family-poker.png' },
+  { id: 'mahjong', name: '麻将', icon: 'family-mahjong.png' },
+] as const satisfies readonly {
+  readonly id: GameModeFamily;
+  readonly name: string;
+  readonly icon: string;
+}[];
+
 export interface GameMode {
   readonly id: string;
+  /**
+   * 变体（血流成河 T25）：**只有麻将条目**有；卡片身份 = `(id, variant)` 复合键
+   * （见 `modeKeyOf` / `GameModeKey`）。非麻将缺省 ⇒ 键 = `id`。
+   */
+  readonly variant?: MahjongVariant;
   readonly name: string;
+  /** 展示用短名（大厅网格卡片）；`name` 仍是完整名称（规则弹层/测试锚点）。 */
+  readonly shortName: string;
+  /** 大厅一级分类。 */
+  readonly family: GameModeFamily;
+  /** 图标兜底徽章字（显式定义，避免同类变体首字重复）。 */
+  readonly iconChar: string;
   readonly tagline: string;
-  /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（片③ 没有图标素材）。 */
+  /** 主题标识（Task 1）：决定玩法卡主题色与图标徽章渐变（令牌见 uni.scss 的 `$ftl-color-mode-*`）。 */
+  readonly theme: GameModeTheme;
+  /** `static/ui/` 下的文件名；缺省 ⇒ 走 CSS 兜底（图标素材 2026-12-23 起已接入）。 */
   readonly icon?: string;
   /** 玩法规则介绍：info 图标点击后弹出的弹层正文；缺省 ⇒ 不渲染 info 图标。 */
   readonly description?: string;
@@ -39,17 +71,43 @@ export interface GameMode {
  * **救不了** —— `satisfies` 不会把目标类型的可选键加进条目类型。
  * 显式写 `undefined` 正是「这一条没有图标素材」的如实声明。
  */
-import { GAME_META, MAHJONG_RULE_SUMMARY, type GameType } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  GAME_META,
+  MAHJONG_VARIANTS,
+  MAHJONG_RULE_SUMMARY,
+  MAHJONG_XLCH_RULE_SUMMARY,
+  MAHJONG_XZDD_HZ_RULE_SUMMARY,
+  MAHJONG_XLCH_HZ_RULE_SUMMARY,
+  MAHJONG_TDH_RULE_SUMMARY,
+  MAHJONG_SX_RULE_SUMMARY,
+  MAHJONG_ERMJ_RULE_SUMMARY,
+  isGameType,
+  resolveGameType,
+  type GameType,
+  type GameView,
+  type MahjongVariant,
+} from '@fight-the-landlord/protocol';
 
 export const GAME_MODES = [
   {
     id: GAME_META.doudizhu.id,
     name: GAME_META.doudizhu.name,
-    tagline: '三人一局，比谁先出完手牌',
-    icon: undefined,
+    shortName: GAME_META.doudizhu.name,
+    family: 'poker',
+    iconChar: '斗',
+    tagline: '三人经典 / 二人竞技，比谁先出完手牌',
+    theme: 'ddz',
+    icon: 'mode-ddz.png',
     description:
       '【基本规则】\n' +
       '三人一局，一人当地主（20 张），两人为农民（各 17 张）。地主先出牌，按逆时针依次轮流出牌，先出完牌的一方获胜。\n\n' +
+      '【二人斗地主 · 竞技版】\n' +
+      '· 54 张牌：每人 21 张 + 3 张暗置地主牌 + 9 张废牌（全程不可见，对局结束后公开）\n' +
+      '· 双方轮流抢地主，最多 5 次；每抢 1 次让牌数 +1（抢 4 次让牌 4 张、抢 5 次让牌 5 张）\n' +
+      '· 地主并入 3 张地主牌共 24 张，先出完即胜；农民剩余手牌 ≤ 让牌数（即出牌数 ≥ 21 - 让牌数）即胜\n' +
+      '· 牌型与三人斗地主一致；倍数 = 抢地主倍数（1+抢次数）× 2^炸弹数 × 春天/反春天（×2）\n' +
+      '· 二人场为专属双人对局，不开记牌器\n\n' +
       '【叫抢地主】\n' +
       '每局发 54 张牌：每人 17 张，剩余 3 张为底牌。\n' +
       '叫抢流程（一轮制）：\n' +
@@ -81,16 +139,97 @@ export const GAME_MODES = [
   },
   {
     id: GAME_META.mahjong.id,
-    name: GAME_META.mahjong.name,
+    variant: 'xzdd',
+    name: '四川麻将·血战到底',
+    shortName: '血战到底',
+    family: 'mahjong',
+    iconChar: '血',
     tagline: '血战到底，四家继续打',
-    icon: undefined,
+    theme: 'xzdd',
+    icon: 'mode-xzdd.png',
     description: MAHJONG_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xlch',
+    name: '四川麻将·血流成河',
+    shortName: '血流成河',
+    family: 'mahjong',
+    iconChar: '流',
+    tagline: '胡后不退场，可多次胡',
+    theme: 'xlch',
+    icon: 'mode-xlch.png',
+    description: MAHJONG_XLCH_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xzdd_hz',
+    name: '四川麻将·红中血战',
+    shortName: '红中血战',
+    family: 'mahjong',
+    iconChar: '中',
+    tagline: '红中万能癞子，血战到底',
+    theme: 'xzdd_hz',
+    icon: 'mode-xzdd-hz.png',
+    description: MAHJONG_XZDD_HZ_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'xlch_hz',
+    name: '四川麻将·红中血流',
+    shortName: '红中血流',
+    family: 'mahjong',
+    iconChar: '红',
+    tagline: '红中万能癞子，胡后不退场',
+    theme: 'xlch_hz',
+    icon: 'mode-xlch-hz.png',
+    description: MAHJONG_XLCH_HZ_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'tdh',
+    name: '广东推倒胡',
+    shortName: '广东推倒胡',
+    family: 'mahjong',
+    iconChar: '推',
+    tagline: '碰杠自摸，倍数封顶清晰',
+    theme: 'tdh',
+    icon: 'mode-tdh.png',
+    description: MAHJONG_TDH_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'sx',
+    name: '山西麻将',
+    shortName: '山西麻将',
+    family: 'mahjong',
+    iconChar: '晋',
+    tagline: '全省统一，规则可配置',
+    theme: 'sx',
+    icon: 'mode-sx.png',
+    description: MAHJONG_SX_RULE_SUMMARY,
+  },
+  {
+    id: GAME_META.mahjong.id,
+    variant: 'ermj',
+    name: '二人麻将',
+    shortName: '二人麻将',
+    family: 'mahjong',
+    iconChar: '双',
+    tagline: '两人对战，番种定胜负',
+    theme: 'ermj',
+    icon: 'mode-ermj.png',
+    description: MAHJONG_ERMJ_RULE_SUMMARY,
   },
   {
     id: GAME_META.paodekuai.id,
     name: GAME_META.paodekuai.name,
+    shortName: GAME_META.paodekuai.name,
+    family: 'poker',
+    iconChar: '跑',
     tagline: '剩牌越少越赢',
-    icon: undefined,
+    theme: 'pdk',
+    icon: 'mode-pdk.png',
     description:
       '【基本规则】\n' +
       '· 2 人 / 3 人各 16 张，4 人 12 张；使用 48 张牌（去掉大小王、黑桃/梅花/方块 2 和黑桃 A，保留红桃 2）\n' +
@@ -116,7 +255,7 @@ export const GAME_MODES = [
       '【超时与托管】\n' +
       '· 首出：打出最小的单张\n' +
       '· 跟牌：打出能压过当前牌型的最小组合；压不过则过牌\n' +
-      '· 超时与托管使用同一套自动出牌逻辑；机器人只能看到自己的手牌和公开信息',
+      '· 超时与托管使用同一套自动出牌逻辑',
   },
 ] as const;
 
@@ -126,17 +265,112 @@ export type GameModeId = (typeof GAME_MODES)[number]['id'];
 export const DEFAULT_MODE_ID: GameModeId = GAME_MODES[0]!.id;
 
 /**
+ * 卡片复合键的**类型级**推导：条目带 `variant` ⇒ `id:variant`，否则 = `id`。
+ *
+ * 直接从 `GAME_MODES` 字面量元组派生（**单一真源**）：加/删卡片时这个联合自动跟随，
+ * 不会出现「手写了 'mahjong:xlch' 但数据里没有」的第二真源。
+ */
+type ModeKeyOfEntry<T extends { readonly id: string }> = T extends {
+  readonly variant: MahjongVariant;
+}
+  ? `${T['id']}:${T['variant']}`
+  : T['id'];
+
+/** 卡片键：非麻将 = GameType（`doudizhu`/`paodekuai`）；麻将 = `mahjong:xzdd` / `mahjong:xlch`。 */
+export type GameModeKey = ModeKeyOfEntry<(typeof GAME_MODES)[number]>;
+
+/**
+ * 一条卡片（或 `{ id, variant? }` 形状 —— store 的 `activeMode`+`activeVariant`）的复合键。
+ *
+ * - 非麻将 ⇒ `id`；
+ * - 麻将 ⇒ `${id}:${variant}`（`GAME_MODES` 保证麻将条目必写 `variant`）。
+ *
+ * ⚠️ 这个函数是 lobby `:key`/选中态、store `activeModeKey`、`findModeByKey` 的
+ * **唯一**键构造点 —— 不要再手拼 `mahjong:` 前缀。
+ */
+export function modeKeyOf(mode: Pick<GameMode, 'id' | 'variant'>): GameModeKey {
+  if (mode.id === GAME_META.mahjong.id) {
+    // 麻将条目必写 variant；缺省（旧调用/防御）按全局约定回落 xzdd —— 永远给复合键。
+    return `${mode.id}:${mode.variant ?? DEFAULT_MAHJONG_VARIANT}` as GameModeKey;
+  }
+  return mode.id as GameModeKey;
+}
+
+function normalizeMahjongVariant(value: unknown): MahjongVariant | null {
+  return typeof value === 'string' && (MAHJONG_VARIANTS as readonly string[]).includes(value)
+    ? (value as MahjongVariant)
+    : null;
+}
+
+/**
+ * 从**服务端权威视图**（牌桌 view）取玩法卡片键；无 view / 坏形状（缺 roomCode/state）/
+ * 玩法解析失败 / 麻将 variant 非法 ⇒ null（调用方不得回落 `activeModeKey` 猜测——
+ * 那是上次大厅选择，不等于当前对局）。
+ */
+export function modeKeyFromView(view: unknown): GameModeKey | null {
+  if (typeof view !== 'object' || view === null) return null;
+  const rec = view as Record<string, unknown>;
+  if (typeof rec.roomCode !== 'string' || typeof rec.state !== 'string') return null;
+  try {
+    const gameType: GameType = resolveGameType(view as GameView);
+    if (gameType === GAME_META.mahjong.id) {
+      const rawVariant = rec.variant;
+      if (rawVariant !== undefined) {
+        const variant = normalizeMahjongVariant(rawVariant);
+        if (variant === null) return null;
+        return modeKeyOf({ id: gameType, variant });
+      }
+      return modeKeyOf({ id: gameType, variant: DEFAULT_MAHJONG_VARIANT });
+    }
+    return modeKeyOf({ id: gameType });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 从手动/建房 join 的 REST 回包（RoomInfo）取玩法卡片键：优先回包里的权威 `gameType`/`variant`，
+ * 缺失/坏值回落本次 join 解析出的 fallback（服务端已接受的请求参数）。
+ */
+export function modeKeyFromRoomInfo(
+  room: unknown,
+  fallbackGameType: GameType,
+  fallbackVariant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+): GameModeKey {
+  const rec =
+    typeof room === 'object' && room !== null ? (room as Record<string, unknown>) : {};
+  const gameType: GameType = isGameType(rec.gameType) ? rec.gameType : fallbackGameType;
+  if (gameType === GAME_META.mahjong.id) {
+    const variant =
+      normalizeMahjongVariant(rec.variant) ?? fallbackVariant;
+    return modeKeyOf({ id: gameType, variant });
+  }
+  return modeKeyOf({ id: gameType });
+}
+
+/**
+ * **按 GameType 查**玩法（历史页/旧调用保留）。麻将返回首条 = 血战到底（xzdd）。
+ * 卡片身份现在有变体（复合键）⇒ 需要精确选中某张卡时用 `findModeByKey`。
+ */
+export function findMode(id: string): GameMode | undefined {
+  return GAME_MODES.find((m) => m.id === id);
+}
+
+/**
+ * 按**复合键**查卡片；查不到返回 `undefined`（**不**编默认）。
+ * 裸 `'mahjong'` 不是合法卡片键 ⇒ `undefined`（身份 = `(id, variant)`）。
+ */
+export function findModeByKey(key: string): GameMode | undefined {
+  return GAME_MODES.find((m) => modeKeyOf(m) === key);
+}
+
+/**
  * **客户端 UI 已实现的牌桌人数**（不是规则能力 —— 规则能力在 protocol `GAME_META`）。
  * 与服务端 `games[id].supportedPlayerCounts` 取交集后才展示：服务端未开的 2/4 人
  * 不会出现在人数切换里。
  */
 export const CLIENT_TABLE_PLAYER_COUNTS: Readonly<Record<GameType, readonly number[]>> = {
-  doudizhu: [3],
+  doudizhu: [2, 3],
   paodekuai: [2, 3, 4],
-  mahjong: [4],
+  mahjong: [2, 4],
 };
-
-/** 按 id 查玩法；查不到返回 `undefined`（**不**编一个默认对象）。 */
-export function findMode(id: string): GameMode | undefined {
-  return GAME_MODES.find((m) => m.id === id);
-}

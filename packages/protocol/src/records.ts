@@ -165,3 +165,44 @@ export interface PdkRecord {
   /** 按座位升序。 */
   players: PdkRecordPlayer[];
 }
+
+
+/* ------------------------------------------------------------------ *
+ * 二人斗地主（竞技版）战绩（独立表 `game_records_ddz2p*`）
+ * ------------------------------------------------------------------ */
+
+/** 二人斗地主一局记录里的一名玩家（2 名，按座位升序）。 */
+export interface Ddz2RecordPlayer {
+  seat: number;
+  nickname: string | null;
+  role: 'landlord' | 'farmer';
+  scoreChange: number;
+  won: boolean;
+  /** 初始手牌（21 张）。 */
+  hand: Card[];
+}
+
+/** 一局二人斗地主战绩（`GET /api/records/mine?gameType=doudizhu&playerCount=2` 列表项）。 */
+export interface Ddz2Record {
+  gameType: 'doudizhu';
+  playerCount: 2;
+  roomCode: string;
+  mode: 'random' | 'practice' | 'gold';
+  endedAt: number;
+  baseScore: number;
+  winner: 'landlord' | 'farmer';
+  landlordSeat: number;
+  letCount: number;
+  grabCount: number;
+  multiplier: number;
+  spring: 'none' | 'spring' | 'anti-spring';
+  landlordScoreChange: number;
+  farmerScoreChange: number;
+  mySeat: number;
+  moneyDelta: number | null;
+  /** 3 张地主牌（结束后公开）。 */
+  bottomCards: Card[];
+  /** 9 张废牌（结束后公开）。 */
+  deadCards: Card[];
+  players: Ddz2RecordPlayer[];
+}

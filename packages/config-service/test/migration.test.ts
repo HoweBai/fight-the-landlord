@@ -66,8 +66,16 @@ import { computeReliefThreshold } from '../src/migration-support/relief-threshol
 import { DdzEnabledSeed1796500000000 } from '../src/migrations/1796500000000-DdzEnabledSeed';
 import { PdkRiskConfigSeed1796700000000 } from '../src/migrations/1796700000000-PdkRiskConfigSeed';
 import { PdkTwoPlayerSeed1796800000000 } from '../src/migrations/1796800000000-PdkTwoPlayerSeed';
+import { DdzTwoPlayerSeed1799100000000 } from '../src/migrations/1799100000000-DdzTwoPlayerSeed';
+import { MahjongTdhConfig1799200000000, TDH_CONFIG_KEYS } from '../src/migrations/1799200000000-MahjongTdhConfig';
+import { MahjongSxConfig1799400000000, SX_CONFIG_KEYS } from '../src/migrations/1799400000000-MahjongSxConfig';
+import { MahjongHzConfig1799500000000, HZ_CONFIG_KEYS } from '../src/migrations/1799500000000-MahjongHzConfig';
+import { MahjongExchangeOption1799600000000, MAHJONG_EXCHANGE_OPTION_KEYS } from '../src/migrations/1799600000000-MahjongExchangeOption';
+import { EmergencyKillSwitchSeed1799700000000 } from '../src/migrations/1799700000000-EmergencyKillSwitchSeed';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
+import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
+import { MahjongVariantConfigSplit1799000000000 } from '../src/migrations/1799000000000-MahjongVariantConfigSplit';
 import { RemoveEntryFeePercents1796000000000 } from '../src/migrations/1796000000000-RemoveEntryFeePercents';
 import { CONFIG_CHANGES_INSERT_SQL } from '../src/admin/admin-changes.service';
 import {
@@ -2017,6 +2025,79 @@ describe('PdkTwoPlayerSeed1796800000000：跑得快 2 人闸种子', () => {
   });
 });
 
+describe('DdzTwoPlayerSeed1799100000000：斗地主 2 人竞技版开关种子', () => {
+  class DdzTwoSeedRunner {
+    readonly rows = new Map<string, { value: unknown; version: number }>();
+    readonly statements: string[] = [];
+    readonly params: unknown[][] = [];
+
+    async query(sql: string, params: unknown[] = []): Promise<unknown> {
+      this.statements.push(sql);
+      this.params.push(params);
+      if (sql.startsWith('SELECT MAX')) {
+        const max = Math.max(0, ...[...this.rows.values()].map((r) => r.version));
+        return [{ maxVersion: max === 0 ? null : max }];
+      }
+      if (sql.startsWith('INSERT IGNORE')) {
+        const [key, valueJson, version] = params as [string, string, number];
+        if (!this.rows.has(key)) this.rows.set(key, { value: JSON.parse(valueJson), version });
+        return undefined;
+      }
+      if (sql.startsWith('DELETE')) {
+        for (const key of params as string[]) this.rows.delete(key);
+        return undefined;
+      }
+      throw new Error(`unexpected SQL: ${sql}`);
+    }
+  }
+  const asRunner = (db: DdzTwoSeedRunner): QueryRunner => db as unknown as QueryRunner;
+  const KEY = 'game.doudizhu.twoPlayerEnabled';
+
+  it('up()：单键 false、version=全表 MAX、INSERT IGNORE；down 只删本键', async () => {
+    const db = new DdzTwoSeedRunner();
+    db.rows.set('some.other.key', { value: true, version: 7 });
+    const migration = new DdzTwoPlayerSeed1799100000000();
+    await migration.up(asRunner(db));
+    expect(db.rows.get(KEY)).toEqual({ value: false, version: 7 });
+    const insertAt = db.statements.findIndex((s) => s.startsWith('INSERT IGNORE'));
+    expect(insertAt).toBeGreaterThanOrEqual(0);
+    expect(db.statements[insertAt]).toContain('VALUES (?, ?, ?, NOW(3), ?)');
+    expect(db.params[insertAt]).toEqual([KEY, JSON.stringify(false), 7, 'seed']);
+    await migration.up(asRunner(db));
+    expect(db.rows.get(KEY)).toEqual({ value: false, version: 7 });
+    await migration.down(asRunner(db));
+    expect(db.rows.has(KEY)).toBe(false);
+    expect(db.rows.get('some.other.key')).toEqual({ value: true, version: 7 });
+  });
+
+  it('空表 ⇒ version 1', async () => {
+    const db = new DdzTwoSeedRunner();
+    await new DdzTwoPlayerSeed1799100000000().up(asRunner(db));
+    expect(db.rows.get(KEY)).toEqual({ value: false, version: 1 });
+  });
+
+  it('形状（name/up/down）；迁移号晚于 1799000000000 且全仓唯一', () => {
+    const migration = new DdzTwoPlayerSeed1799100000000();
+    expect(migration.name).toBe('DdzTwoPlayerSeed1799100000000');
+    expect(typeof migration.up).toBe('function');
+    expect(typeof migration.down).toBe('function');
+    const ts = (m: { name: string }) => Number(m.name.match(/\d+$/)?.[0]);
+    expect(ts(migration)).toBeGreaterThan(ts(new MahjongVariantConfigSplit1799000000000()));
+    const hits: string[] = [];
+    const packagesDir = join(REPO_ROOT, 'packages');
+    for (const pkg of readdirSync(packagesDir)) {
+      const dir = join(packagesDir, pkg, 'src', 'migrations');
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        for (const m of readFileSync(join(dir, file), 'utf-8').matchAll(/export class (\w+)/g)) {
+          if (m[1]!.includes('1799100000000')) hits.push(`${pkg}/${m[1]}`);
+        }
+      }
+    }
+    expect(hits).toEqual(['config-service/DdzTwoPlayerSeed1799100000000']);
+  });
+});
+
 /**
  * 跑得快按人数风控 + 自动限流种子（2026-10-26 / spec D1/D4）：
  * 7 键、version = 全表 MAX、INSERT IGNORE 幂等、down 只删 7 键。
@@ -2194,5 +2275,468 @@ describe('代理邀请码必填种子迁移（2026-11-03）', () => {
       }
     }
     expect(hits).toEqual(['config-service/AgentInviteRequired1798700000000']);
+  });
+});
+
+describe('血流成河两键种子迁移（2026-12-01，spec §4.6：`false`/`10` —— 暗上线、门槛与血战一致）', () => {
+  it('up：version=全表 MAX、一条多值 INSERT IGNORE（两键）；空表 ⇒ version 1', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        return [{ maxVersion: 7 }];
+      },
+    } as unknown as QueryRunner;
+    const migration = new MahjongXlchConfig1798800000000();
+    await migration.up(runner);
+
+    expect(statements).toHaveLength(2);
+    expect(statements[0]!.sql).toContain('SELECT MAX(`version`)');
+    expect(statements[1]!.sql).toContain('INSERT IGNORE INTO `platform_config`');
+    expect(statements[1]!.sql).toContain(
+      'VALUES (?, ?, ?, NOW(3), ?), (?, ?, ?, NOW(3), ?)',
+    );
+    expect(statements[1]!.params).toEqual([
+      'game.mahjong.xlchEnabled',
+      JSON.stringify(false),
+      7,
+      'seed',
+      'game.mahjong.xlchEntryMultiplier',
+      JSON.stringify(10),
+      7,
+      'seed',
+    ]);
+
+    // 空表形态：MAX 为 null ⇒ version 1（不写 0）
+    const emptyStatements: Array<{ sql: string; params?: unknown[] }> = [];
+    await migration.up({
+      query: async (sql: string, params?: unknown[]) => {
+        emptyStatements.push({ sql, params });
+        return [{ maxVersion: null }];
+      },
+    } as unknown as QueryRunner);
+    expect(emptyStatements[1]!.params).toEqual([
+      'game.mahjong.xlchEnabled',
+      JSON.stringify(false),
+      1,
+      'seed',
+      'game.mahjong.xlchEntryMultiplier',
+      JSON.stringify(10),
+      1,
+      'seed',
+    ]);
+  });
+
+  it('down：一次 DELETE 精确清掉两键（IN 名单恰两键）', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    await new MahjongXlchConfig1798800000000().down({
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner);
+
+    expect(statements).toEqual([
+      {
+        sql: 'DELETE FROM `platform_config` WHERE `key` IN (?, ?)',
+        params: ['game.mahjong.xlchEnabled', 'game.mahjong.xlchEntryMultiplier'],
+      },
+    ]);
+  });
+
+  it('形状（name/up/down）；迁移号 1798800000000 全仓唯一且晚于 config 既有最大', () => {
+    const migration = new MahjongXlchConfig1798800000000();
+    expect(migration.name).toBe('MahjongXlchConfig1798800000000');
+    expect(typeof migration.up).toBe('function');
+    expect(typeof migration.down).toBe('function');
+
+    const ts = (m: { name: string }) => Number(m.name.match(/\d+$/)?.[0]);
+    expect(ts(migration)).toBeGreaterThan(ts(new AgentInviteRequired1798700000000()));
+
+    const hits: string[] = [];
+    const packagesDir = join(REPO_ROOT, 'packages');
+    for (const pkg of readdirSync(packagesDir)) {
+      const dir = join(packagesDir, pkg, 'src', 'migrations');
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        for (const m of readFileSync(join(dir, file), 'utf-8').matchAll(/export class (\w+)/g)) {
+          if (m[1]!.includes('1798800000000')) hits.push(`${pkg}/${m[1]}`);
+        }
+      }
+    }
+    expect(hits).toEqual(['config-service/MahjongXlchConfig1798800000000']);
+  });
+});
+
+describe('麻将两变体配置拆分迁移（2026-12-05，spec §5：`1799000000000`）', () => {
+  const OLD_KEYS = [
+    'game.mahjong.freeRoomEnabled',
+    'game.mahjong.goldRoomEnabled',
+    'game.mahjong.friendRoomEnabled',
+    'game.mahjong.freeBotFillEnabled',
+    'game.mahjong.goldBotFillEnabled',
+    'game.mahjong.entryMultiplier',
+    'game.mahjong.rakePercent',
+    'game.mahjong.sbrGoldEnabled',
+    'game.mahjong.rules',
+    'game.mahjong.xlchEnabled',
+    'game.mahjong.xlchEntryMultiplier',
+    'game.levels.mahjong',
+  ] as const;
+  const NEW_KEYS = [
+    'game.mahjong.xzdd.enabled',
+    'game.mahjong.xzdd.freeRoomEnabled',
+    'game.mahjong.xzdd.goldRoomEnabled',
+    'game.mahjong.xzdd.friendRoomEnabled',
+    'game.mahjong.xzdd.freeBotFillEnabled',
+    'game.mahjong.xzdd.goldBotFillEnabled',
+    'game.mahjong.xzdd.entryMultiplier',
+    'game.mahjong.xzdd.rakePercent',
+    'game.mahjong.xzdd.sbrGoldEnabled',
+    'game.mahjong.xzdd.rules',
+    'game.levels.mahjong.xzdd',
+    'game.mahjong.xlch.enabled',
+    'game.mahjong.xlch.freeRoomEnabled',
+    'game.mahjong.xlch.goldRoomEnabled',
+    'game.mahjong.xlch.friendRoomEnabled',
+    'game.mahjong.xlch.freeBotFillEnabled',
+    'game.mahjong.xlch.goldBotFillEnabled',
+    'game.mahjong.xlch.entryMultiplier',
+    'game.mahjong.xlch.rakePercent',
+    'game.mahjong.xlch.sbrGoldEnabled',
+    'game.mahjong.xlch.rules',
+    'game.levels.mahjong.xlch',
+  ] as const;
+
+  it('MahjongVariantConfigSplit up：旧值复制两套、xlch 强制 false、删旧键、version=globalMax', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const oldRows = [
+      { key: 'game.mahjong.freeRoomEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.entryMultiplier', value: 25, version: 7 },
+      { key: 'game.mahjong.rakePercent', value: 5, version: 7 },
+      { key: 'game.mahjong.sbrGoldEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.xlchEnabled', value: true, version: 7 },
+      { key: 'game.mahjong.xlchEntryMultiplier', value: 40, version: 7 },
+      { key: 'game.mahjong.rules', value: JSON.stringify({ preset: 'chengdu' }), version: 7 },
+      {
+        key: 'game.levels.mahjong',
+        value: JSON.stringify([{ name: 'A', baseScore: 9, entryFeePercent: 0 }]),
+        version: 7,
+      },
+    ];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes('SELECT MAX(`version`)')) return [{ maxVersion: 7 }];
+        if (sql.includes('SELECT `key`')) return oldRows;
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantConfigSplit1799000000000().up(runner);
+
+    const insert = statements.find((s) => s.sql.includes('INSERT IGNORE'))!;
+    const values = new Map<string, unknown>();
+    for (let i = 0; i < insert.params!.length; i += 4) {
+      values.set(String(insert.params![i]), insert.params![i + 1]);
+    }
+    expect(values.get('game.mahjong.xzdd.enabled')).toBe(JSON.stringify(true));
+    expect(values.get('game.mahjong.xlch.enabled')).toBe(JSON.stringify(false)); // 强制暗上线
+    expect(values.get('game.mahjong.xzdd.entryMultiplier')).toBe(JSON.stringify(25));
+    expect(values.get('game.mahjong.xlch.entryMultiplier')).toBe(JSON.stringify(40));
+    expect(values.get('game.mahjong.xzdd.rakePercent')).toBe(JSON.stringify(5));
+    expect(values.get('game.mahjong.xlch.rakePercent')).toBe(JSON.stringify(5));
+    expect(String(values.get('game.levels.mahjong.xlch'))).toContain('baseScore');
+    expect(values.size).toBe(22);
+    expect([...values.keys()].sort()).toEqual([...NEW_KEYS].sort());
+    expect(JSON.parse(String(values.get('game.mahjong.xzdd.rules')))).toEqual({ preset: 'chengdu' });
+    expect(JSON.parse(String(values.get('game.levels.mahjong.xlch')))).toEqual([
+      { name: 'A', baseScore: 9, entryFeePercent: 0 },
+    ]);
+    expect(insert.sql).toContain('INSERT IGNORE'); // 幂等
+    expect(Number(insert.params![2])).toBe(7); // version = 迁移前 globalMax
+
+    const del = statements.find((s) => s.sql.includes('DELETE FROM `platform_config`'))!;
+    expect(new Set(del.params)).toEqual(new Set(OLD_KEYS));
+    // 形状：恰 4 条 up 查询（SELECT 旧键 → SELECT MAX → 一条多值 INSERT → DELETE）
+    expect(statements).toHaveLength(4);
+  });
+
+  it('MahjongVariantConfigSplit down：从两变体回填旧键并删 22 新键', async () => {
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    const newRows = [
+      { key: 'game.mahjong.xzdd.freeRoomEnabled', value: false, version: 8 },
+      { key: 'game.mahjong.xzdd.entryMultiplier', value: 30, version: 8 },
+      { key: 'game.mahjong.xzdd.rakePercent', value: 5, version: 8 },
+      { key: 'game.mahjong.xzdd.sbrGoldEnabled', value: true, version: 8 },
+      { key: 'game.mahjong.xzdd.rules', value: JSON.stringify({ preset: 'chengdu' }), version: 8 },
+      { key: 'game.mahjong.xlch.enabled', value: false, version: 8 },
+      { key: 'game.mahjong.xlch.entryMultiplier', value: 10, version: 8 },
+    ];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        statements.push({ sql, params });
+        if (sql.includes('SELECT MAX(`version`)')) return [{ maxVersion: 8 }];
+        if (sql.includes('SELECT `key`')) return newRows;
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantConfigSplit1799000000000().down(runner);
+
+    const upsert = statements.find((s) => s.sql.includes('ON DUPLICATE KEY UPDATE'))!;
+    expect(upsert).toBeDefined();
+    expect(Number(upsert.params![2])).toBe(9); // down version = globalMax+1
+
+    const values = new Map<string, unknown>();
+    for (let i = 0; i < upsert.params!.length; i += 4) {
+      values.set(String(upsert.params![i]), upsert.params![i + 1]);
+    }
+    expect(values.get('game.mahjong.entryMultiplier')).toBe(JSON.stringify(30));
+    expect(values.get('game.mahjong.xlchEnabled')).toBe(JSON.stringify(false));
+    expect(values.get('game.mahjong.xlchEntryMultiplier')).toBe(JSON.stringify(10));
+    expect(values.size).toBe(12);
+    expect([...values.keys()].sort()).toEqual([...OLD_KEYS].sort());
+
+    const del = statements.find((s) => s.sql.includes('DELETE FROM `platform_config`'))!;
+    expect(del.params).toHaveLength(22);
+    expect(new Set(del.params)).toEqual(new Set(NEW_KEYS));
+    // 形状：恰 4 条 down 查询（SELECT 新键 → SELECT MAX → 一条 ODKU → DELETE）
+    expect(statements).toHaveLength(4);
+  });
+
+  it('形状/时间戳唯一：1799000000000 全仓恰一条且晚于 1798800000000', () => {
+    const migration = new MahjongVariantConfigSplit1799000000000();
+    expect(migration.name).toBe('MahjongVariantConfigSplit1799000000000');
+    expect(typeof migration.up).toBe('function');
+    expect(typeof migration.down).toBe('function');
+
+    const ts = (m: { name: string }) => Number(m.name.match(/\d+$/)?.[0]);
+    expect(ts(migration)).toBeGreaterThan(ts(new MahjongXlchConfig1798800000000()));
+
+    const hits: string[] = [];
+    const packagesDir = join(REPO_ROOT, 'packages');
+    for (const pkg of readdirSync(packagesDir)) {
+      const dir = join(packagesDir, pkg, 'src', 'migrations');
+      if (!existsSync(dir)) continue;
+      for (const file of readdirSync(dir)) {
+        for (const m of readFileSync(join(dir, file), 'utf-8').matchAll(/export class (\w+)/g)) {
+          if (m[1]!.includes('1799000000000')) hits.push(`${pkg}/${m[1]}`);
+        }
+      }
+    }
+    expect(hits).toEqual(['config-service/MahjongVariantConfigSplit1799000000000']);
+  });
+});
+
+
+describe('广东推倒胡配置种子迁移（1799200000000）', () => {
+  it('up：INSERT IGNORE 11 键（全暗上线/默认 10/规则 DEFAULT_TUIDAOHU_RULES）；down 删除 11 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799100000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongTdhConfig1799200000000();
+    expect(m.name).toBe('MahjongTdhConfig1799200000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(TDH_CONFIG_KEYS.length * 4);
+    const byKey = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) byKey.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    expect([...byKey.keys()].sort()).toEqual([...TDH_CONFIG_KEYS].sort());
+    expect(byKey.get('game.mahjong.tdh.enabled')).toBe(false);
+    expect(byKey.get('game.mahjong.tdh.entryMultiplier')).toBe(10);
+    expect(byKey.get('game.mahjong.tdh.rakePercent')).toBe(0);
+    expect((byKey.get('game.mahjong.tdh.rules') as { preset: string }).preset).toBe('tuidaohu');
+    expect((byKey.get('game.levels.mahjong.tdh') as unknown[]).length).toBe(4);
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual([...TDH_CONFIG_KEYS]);
+  });
+});
+
+describe('山西麻将配置种子迁移（1799400000000）', () => {
+  it('up：INSERT IGNORE 11 键（全暗上线/默认 10/规则 DEFAULT_SHANXI_RULES_INPUT）；down 删除 11 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799200000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongSxConfig1799400000000();
+    expect(m.name).toBe('MahjongSxConfig1799400000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(SX_CONFIG_KEYS.length * 4);
+    const byKey = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) byKey.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    expect([...byKey.keys()].sort()).toEqual([...SX_CONFIG_KEYS].sort());
+    expect(byKey.get('game.mahjong.sx.enabled')).toBe(false);
+    expect(byKey.get('game.mahjong.sx.entryMultiplier')).toBe(10);
+    expect(byKey.get('game.mahjong.sx.rakePercent')).toBe(0);
+    expect((byKey.get('game.mahjong.sx.rules') as { preset: string }).preset).toBe('shanxi');
+    expect((byKey.get('game.levels.mahjong.sx') as unknown[]).length).toBe(4);
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual([...SX_CONFIG_KEYS]);
+  });
+});
+
+
+describe('红中麻将配置种子迁移（1799500000000）', () => {
+  it('up：INSERT IGNORE 22 键（全暗上线/默认 10/规则 DEFAULT_CHENGDU_HZ_RULES_INPUT）；down 删除 22 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799400000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongHzConfig1799500000000();
+    expect(m.name).toBe('MahjongHzConfig1799500000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(HZ_CONFIG_KEYS.length * 4);
+    expect(HZ_CONFIG_KEYS).toHaveLength(22);
+    const byKey = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) byKey.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    expect([...byKey.keys()].sort()).toEqual([...HZ_CONFIG_KEYS].sort());
+    for (const v of ['xzdd_hz', 'xlch_hz']) {
+      expect(byKey.get(`game.mahjong.${v}.enabled`)).toBe(false);
+      expect(byKey.get(`game.mahjong.${v}.entryMultiplier`)).toBe(10);
+      expect(byKey.get(`game.mahjong.${v}.rakePercent`)).toBe(0);
+      expect((byKey.get(`game.mahjong.${v}.rules`) as { preset: string }).preset).toBe('chengdu_hz');
+      expect(byKey.get(`game.levels.mahjong.${v}`) as unknown[]).toHaveLength(4);
+    }
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual([...HZ_CONFIG_KEYS]);
+  });
+});
+
+describe('换三张大厅选项种子迁移（1799600000000）', () => {
+  it('up：INSERT IGNORE 4 键默认 false；down 删除 4 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799500000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongExchangeOption1799600000000();
+    expect(m.name).toBe('MahjongExchangeOption1799600000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(MAHJONG_EXCHANGE_OPTION_KEYS.length * 4);
+    expect(MAHJONG_EXCHANGE_OPTION_KEYS).toHaveLength(4);
+    const byKey = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) byKey.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    expect([...byKey.keys()].sort()).toEqual([...MAHJONG_EXCHANGE_OPTION_KEYS].sort());
+    expect([...byKey.values()].every((v) => v === false)).toBe(true);
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual([...MAHJONG_EXCHANGE_OPTION_KEYS]);
+  });
+});
+
+describe('紧急止血种子迁移（1799700000000）', () => {
+  it('up：INSERT IGNORE 两键默认 false/true（幂等）；down 删除两键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799600000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new EmergencyKillSwitchSeed1799700000000();
+    expect(m.name).toBe('EmergencyKillSwitchSeed1799700000000');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    expect(insert).toBeTruthy();
+    expect(insert!.sql).toContain('INSERT IGNORE');
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(8);
+    const byKey = new Map<string, { value: unknown; version: unknown; updatedBy: unknown }>();
+    for (let i = 0; i < params.length; i += 4) {
+      byKey.set(String(params[i]), {
+        value: JSON.parse(String(params[i + 1])),
+        version: params[i + 2],
+        updatedBy: params[i + 3],
+      });
+    }
+    expect([...byKey.keys()].sort()).toEqual(['auth.registerEnabled', 'site.maintenanceEnabled']);
+    expect(byKey.get('site.maintenanceEnabled')).toEqual({
+      value: false,
+      version: 1799600000000,
+      updatedBy: 'seed',
+    });
+    expect(byKey.get('auth.registerEnabled')).toEqual({
+      value: true,
+      version: 1799600000000,
+      updatedBy: 'seed',
+    });
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    const downRunner = {
+      query: async (sql: string, params?: unknown[]) => {
+        downCalls.push({ sql, params });
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await m.down(downRunner);
+    expect(downCalls).toHaveLength(1);
+    expect(downCalls[0]!.sql).toContain('DELETE FROM');
+    expect(downCalls[0]!.params).toEqual(['site.maintenanceEnabled', 'auth.registerEnabled']);
   });
 });

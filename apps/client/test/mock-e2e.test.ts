@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { io } from 'socket.io-client';
 import { GameClient } from '../src/net/socket';
 import { createSocketIoFactory } from '../src/net/transport';
-import type { GameView, PlayerView, ServerMessage } from '@fight-the-landlord/protocol';
+import type { DdzPlayerView, GameView, ServerMessage } from '@fight-the-landlord/protocol';
 
 const ENABLED = process.env.CLIENT_E2E === '1';
 const ENDPOINT = process.env.CLIENT_E2E_ENDPOINT ?? 'http://localhost:3400';
@@ -36,7 +36,7 @@ function waitFor(
 }
 
 /** 本 e2e 只驱动斗地主；pdk/麻将视图出现即说明服务端/房间串了玩法。 */
-function asDdzView(view: GameView): PlayerView {
+function asDdzView(view: GameView): DdzPlayerView {
   if (view.gameType === 'paodekuai' || view.gameType === 'mahjong') {
     throw new Error('expected doudizhu view');
   }
@@ -45,9 +45,9 @@ function asDdzView(view: GameView): PlayerView {
 
 function waitForSnapshot(
   client: GameClient,
-  predicate: (view: PlayerView) => boolean,
+  predicate: (view: DdzPlayerView) => boolean,
   timeoutMs = 8000,
-): Promise<PlayerView> {
+): Promise<DdzPlayerView> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`等待快照超时（${timeoutMs}ms）`)), timeoutMs);
     const off = client.on('game.state_update', (msg) => {
@@ -68,7 +68,7 @@ describe.skipIf(!ENABLED)('端到端骨架（对 mock / 真实后端）', () => 
     '匹配 → room.matched → game.deal → 叫抢 → game.state_update',
     async () => {
       let version = -1;
-      const snapshots: PlayerView[] = [];
+      const snapshots: DdzPlayerView[] = [];
       const client = new GameClient({
         endpoint: ENDPOINT,
         namespace: '/ws/ddz',

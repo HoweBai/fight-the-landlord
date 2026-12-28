@@ -1,17 +1,33 @@
 // packages/room-service/src/rooms/rooms.start.ts
 import { Injectable, Logger } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import type { BotInstance, Seat } from '@fight-the-landlord/protocol';
+import {
+  assertMahjongRulesVariant,
+  mahjongPresetMatchesVariant,
+  parseMahjongRoomRulesSnapshot,
+  type BotInstance,
+  type DdzHandRulesConfig,
+  type DdzRulesConfig,
+  type Seat,
+} from '@fight-the-landlord/protocol';
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   entryFeeOf,
   ErrCode,
-  GAME_META,
+  capabilitiesFor,
+  mahjongVariantOffReason,
+  mahjongProfileById,
+  resolveMahjongProfileRules,
+  parseMahjongRulesSnapshot,
+  toErmjRulesInput,
+  toSxRulesInput,
   type Card,
   type CurrencyApplyData,
   type EntryFeeSkipReason,
   type GameType,
   type MahjongRulesConfig,
+  type MahjongVariant,
   type PdkRulesConfig,
   type Tile,
 } from '@fight-the-landlord/protocol';
@@ -43,8 +59,22 @@ import { ConfigCacheService } from '../config/config-cache.service';
 import { gameStartFailuresTotal, gamesStartedTotal } from '../metrics/room.metrics';
 import { incGame } from '@fight-the-landlord/shared';
 
-/** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。 */
-type PdkStartFailureReason = 'bot_fill' | 'pending_write' | 'rules' | 'sbr_gold_off' | null;
+/** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。
+ *  血流 T17：新增 `xlch_off`（xlch 关闸的 fatal —— 一次性取消，不进重试预算）。
+ *  B4（2026-12-05 两变体平行）：变体闸对 xzdd 同样生效，故再增 `xzdd_off`（按关闭的变体取名）。 */
+type PdkStartFailureReason =
+  | 'bot_fill'
+  | 'pending_write'
+  | 'rules'
+  | 'sbr_gold_off'
+  | 'xlch_off'
+  | 'xzdd_off'
+  | 'xzdd_hz_off'
+  | 'xlch_hz_off'
+  | 'tdh_off'
+  | 'sx_off'
+  | 'ermj_off'
+  | null;
 import { entryFeeConflictTotal, entryFeeSkippedTotal } from '../metrics/room.metrics';
 import { cardCounterConsumedTotal, cardCounterConsumeErrorTotal } from '../metrics/room.metrics';
 
@@ -224,12 +254,65 @@ export class RoomStartService {
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     const isPdk = gameType === 'paodekuai';
     const isMahjong = gameType === 'mahjong';
+    const isDdz2 = gameType === 'doudizhu' && room.maxPlayers === 2;
+    /**
+     * 血流 T16（spec §4.5.4 / D18）：`room.matched` 的**第一个生产者**（`announce`）要从
+     * 房间 meta 取变体 —— 麻将房旧 Hash 缺 variant 归一 `xzdd`（与 `RoomInfo` 同规则）；
+     * 非麻将恒 `undefined`（公告载荷不出现该键）。
+     * T17 的开局闸与 `game.start({ variant })` **复用同一个值**。
+     */
+    const variant = isMahjong ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // pdk/麻将全程 strict：失败**不得**写 playing / 调 onSeats / 取消票。
-    const strict = isPdk || isMahjong ? true : options.strict;
+    const strict = isPdk || isMahjong || isDdz2 ? true : options.strict;
 
-    const filled = await this.fillBots(code, room);
+    /**
+     * 血流 T17（spec §4.5.3 / D6）：xlch 关闸 ⇒ **fatal** —— 立即取消房 +
+     * `system_warning(10007)` + 归池本房机器人；**不进入 5 次重试**（关闸期间重试
+     * 不可能成功，攒满预算只会让玩家多等几轮）。
+     *
+     * B4（2026-12-05 两变体完整平行配置 · design §6.2 第 6 点）：变体闸对**两个变体**
+     * 同一套 —— 房间变体关（`game.mahjong.<v>.enabled=false`）⇒ 同样 fatal；域总闸
+     * `game.mahjong.enabled` **不参与**（总闸关不新增 fatal，存量房照旧走 autostart）。
+     * 指标 reason 按关闭的变体取名（xlch_off / xzdd_off）。
+     *
+     * ⚠️ 位置：`fillBots` **之前** —— 关闸房不白补机器人（fatal 分支仍归池上一轮
+     * 已绑定的机器人）。`room.players` 即本房人类座位（warning / 清票对象）。
+     */
+    if (variant !== undefined && !this.configCache.mahjongVariantEnabled(variant)) {
+      return this.failPdkStart(
+        code,
+        room,
+        room.players,
+        mahjongVariantOffReason(variant),
+        `${variant} disabled by config`,
+        options.onSeats,
+        true,
+      );
+    }
+    if (isMahjong && room.profileId !== undefined) {
+      const def = mahjongProfileById(room.profileId);
+      if (
+        !def ||
+        !def.option ||
+        variant === undefined ||
+        def.baseVariant !== variant ||
+        !this.configCache.mahjongExchangeThreeSelectable(variant)
+      ) {
+        return this.failPdkStart(
+          code,
+          room,
+          room.players,
+          'rules',
+          'mahjong profile unavailable',
+          options.onSeats,
+          true,
+        );
+      }
+    }
+
+    const filled = await this.fillBots(code, room, variant);
     if (!filled) {
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         return this.failPdkStart(code, room, room.players, 'bot_fill', 'bot fill failed', options.onSeats);
       }
       incGame(gameStartFailuresTotal, gameType, 1, { reason: 'bot_fill' });
@@ -281,7 +364,7 @@ export class RoomStartService {
       }
     } catch (err) {
       this.logger.error(`Failed to store match:pending / reconnect record for ${code}: ${String(err)}`);
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         return this.failPdkStart(
           code, room, filled.seats, 'pending_write', 'match:pending write failed', options.onSeats,
         );
@@ -308,10 +391,10 @@ export class RoomStartService {
      * ③ pdk 规则快照（spec §4.6.3 / RH3-e）：**必须在 announce / onSeats / game.start 之前**读。
      * 失败 ⇒ 不 announce、不 start、不调 onSeats；房间留 `waiting`，重试预算 +1。
      */
-    let rules: PdkRulesConfig | MahjongRulesConfig | undefined;
+    let rules: PdkRulesConfig | MahjongRulesConfig | DdzRulesConfig | undefined;
     if (isPdk) {
       try {
-        rules = this.configCache.pdkRules();
+        rules = room.pdkRules ?? this.configCache.pdkRules();
       } catch (err) {
         return this.failPdkStart(
           code,
@@ -324,7 +407,54 @@ export class RoomStartService {
       }
     } else if (isMahjong) {
       try {
-        rules = this.configCache.mahjongRules();
+        if (variant === 'ermj') {
+          if (room.ermjRules !== undefined) {
+            rules = parseMahjongRulesSnapshot(room.ermjRules);
+          } else {
+            rules = this.configCache.mahjongRules('ermj');
+            if (rules.preset === 'ermj' && rules.ermj) {
+              await this.rooms.setErmjRulesSnapshot(code, toErmjRulesInput(rules));
+            }
+          }
+          if (rules.preset !== 'ermj' || !rules.ermj) {
+            throw new Error('ermj rules must use preset=ermj');
+          }
+        } else if (variant === 'sx') {
+          if (room.sxRules !== undefined) {
+            rules = parseMahjongRulesSnapshot(room.sxRules);
+          } else {
+            rules = this.configCache.mahjongRules('sx');
+            if (rules.preset === 'shanxi' && rules.sx) {
+              await this.rooms.setSxRulesSnapshot(code, toSxRulesInput(rules));
+            }
+          }
+          if (rules.preset !== 'shanxi' || !rules.sx) {
+            throw new Error('sx rules must use preset=shanxi');
+          }
+        } else {
+          const baseVariant = variant ?? DEFAULT_MAHJONG_VARIANT;
+          if (room.mahjongRules !== undefined) {
+            // 好友房自定义规则快照优先（不读实时全局配置、不套 profile）。
+            rules = parseMahjongRoomRulesSnapshot(baseVariant, room.mahjongRules);
+          } else {
+            let loaded = this.configCache.mahjongRules(baseVariant);
+            assertMahjongRulesVariant(baseVariant, loaded);
+            if (!mahjongPresetMatchesVariant(baseVariant, loaded)) {
+              throw new Error(
+                `mahjong rules preset mismatch: variant=${baseVariant} preset=${JSON.stringify(loaded.preset)}`,
+              );
+            }
+            if (room.profileId !== undefined) {
+              const def = mahjongProfileById(room.profileId);
+              if (!def || !def.option || def.baseVariant !== baseVariant) {
+                throw new Error(`mahjong profile invalid: ${room.profileId}`);
+              }
+              loaded = resolveMahjongProfileRules(loaded, def);
+              assertMahjongRulesVariant(baseVariant, loaded);
+            }
+            rules = loaded;
+          }
+        }
       } catch (err) {
         return this.failPdkStart(
           code,
@@ -337,9 +467,11 @@ export class RoomStartService {
       }
       /**
        * 资损闸（spec §3.2）：`sbr` 的 48×底花猪 burn 在金币场默认**不开** ——
-       * 只有显式打开 `game.mahjong.sbrGoldEnabled` 才放行；否则本房按规则不可开。
+       * 只有显式打开该变体的 `game.mahjong.<v>.sbrGoldEnabled` 才放行；否则本房按规则不可开。
+       * `fatal: true`（2026-12-06 裁决 A）：配置长期不可开局 ⇒ **一次终局**取消 + 10007
+       * 「已取消」+ 清票 + 归池；retryable 会被匹配扫描器每轮重新成组 ⇒ 无限 10007 + 孤儿房。
        */
-      if (room.mode === 'gold' && rules.huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled()) {
+      if (room.mode === 'gold' && variant !== 'tdh' && variant !== 'sx' && variant !== 'ermj' && (rules as MahjongRulesConfig).huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
           code,
           room,
@@ -347,12 +479,15 @@ export class RoomStartService {
           'sbr_gold_off',
           'mahjong sbr burn48 disabled in gold rooms',
           options.onSeats,
+          true,
         );
       }
+    } else if (room.ddzRules !== undefined) {
+      rules = room.ddzRules;
     }
 
     // 斗地主：`onSeats` 仍在开局**之前**（旧顺序逐字保留）；pdk 后置到 game.start 成功之后。
-    if (!isPdk && !isMahjong && options.onSeats) {
+    if (!isPdk && !isMahjong && !isDdz2 && options.onSeats) {
       try {
         await options.onSeats(filled.seats);
       } catch (err) {
@@ -369,15 +504,20 @@ export class RoomStartService {
       filled.bindings,
       strict,
       // pdk：读规则成功 → announce → game.start（顺序固定；好友房发布路径也如此）。
-      isPdk || isMahjong ? true : options.announceFirst === true,
+      isPdk || isMahjong || isDdz2 ? true : options.announceFirst === true,
       gameType,
       room.maxPlayers,
+      // 血流 T16（§4.5.4）：`room.matched` 公告的变体维度（仅麻将；旧房归一 xzdd）。
+      variant,
+      // 2026-12-21：option profile 随公告下发（仅 option profile 房间有值）。
+      room.profileId,
       rules,
+      room.ddzHandRules,
       { seed: options.seed, testDeck: options.testDeck, testTiles: options.testTiles },
     );
 
     if (!ok) {
-      if (isPdk || isMahjong) {
+      if (isPdk || isMahjong || isDdz2) {
         // start_rpc 已在 startAndAnnounce 的 catch 计过；这里只做重试/取消
         return this.failPdkStart(code, room, filled.seats, null, 'game.start failed', options.onSeats);
       }
@@ -390,7 +530,7 @@ export class RoomStartService {
      * ④ pdk：`onSeats` **后置**到 `game.start` 成功之后（spec RH3-a/§4.6.3）。
      * 失败只 WARN —— 房已开成功；未删的票由下一轮扫描凭 claim（= roomCode）幂等清理。
      */
-    if ((isPdk || isMahjong) && options.onSeats) {
+    if ((isPdk || isMahjong || isDdz2) && options.onSeats) {
       try {
         await options.onSeats(filled.seats);
       } catch (err) {
@@ -402,13 +542,14 @@ export class RoomStartService {
 
     /**
      * 本片 D1（方案 C）：**收费位 = `game.start` 成功之后**、且 `room.mode === 'gold'`。
-     * 台费按**玩法**档位取表（D8）；记牌器按能力位（D17：跑得快不扣费/不下发）。
+     * 台费按**玩法**档位取表（D8）；B4 起麻将按**变体**档位取表（xlch 房收 xlch 的费率）。
+     * 记牌器按能力位（D17：跑得快不扣费/不下发）。
      */
     await Promise.all([
       room.mode === 'gold'
-        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType)
+        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType, variant)
         : Promise.resolve(),
-      GAME_META[gameType].capabilities.cardCounter
+      capabilitiesFor(gameType, room.maxPlayers).cardCounter
         ? this.updateCardCounterStatuses(code, room.mode, filled.seats)
         : Promise.resolve(),
     ]);
@@ -422,6 +563,11 @@ export class RoomStartService {
    * - `>= 5` 或 waiting timeout ⇒ `cancelIfStillWaiting` + `system_warning(10007, 已取消)` +
    *   `robot.release`（带绑定表里的内部 botId）；
    * - 未到预算 ⇒ `system_warning(10007, 正在重试)`，返回 `retryable`（**不取消票/房**）。
+   *
+   * 血流 T17（spec §4.5.3 / D6）：
+   *  - 指标标签取**真实** `gameType`（修复此前恒 `'paodekuai'` 的低-7）；麻将失败不再串到 pdk；
+   *  - `fatal: true` ⇒ **一次失败即终局**（xlch 关闸：重试不可能成功），走与预算耗尽相同的
+   *    取消/清票/归池路径，不返回 `retryable`。
    */
   private async failPdkStart(
     code: string,
@@ -430,22 +576,26 @@ export class RoomStartService {
     metricReason: PdkStartFailureReason,
     detail: string,
     onSeats?: (seats: Seat[]) => Promise<void>,
+    /** 血流 T17：`true` ⇒ 立即终局取消（不消耗「等下一轮」语义）。 */
+    fatal = false,
   ): Promise<StartRoomOutcome> {
     const key = startAttemptsKey(code);
     const attempts = await this.redis.incr(key);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
+    // 血流 T17（低-7 修复）：指标标签必须是**真实玩法**（麻将失败曾全被记成 paodekuai）。
+    const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     if (metricReason !== null) {
-      incGame(gameStartFailuresTotal, 'paodekuai', 1, { reason: metricReason });
+      incGame(gameStartFailuresTotal, gameType, 1, { reason: metricReason });
     }
     const expired = isWaitingExpired(room, this.rooms.now());
     this.logger.warn(
-      `pdk start failed for ${code} (attempt ${attempts}/${START_ATTEMPTS_MAX}${expired ? ', waiting expired' : ''}): ${detail}`,
+      `pdk start failed for ${code} (gameType=${gameType}, attempt ${attempts}/${START_ATTEMPTS_MAX}${expired ? ', waiting expired' : ''}): ${detail}`,
     );
 
-    if (attempts >= START_ATTEMPTS_MAX || expired) {
+    if (fatal || attempts >= START_ATTEMPTS_MAX || expired) {
       const cancelled = await this.rooms.cancelIfStillWaiting(code);
       if (cancelled) {
-        incGame(gameStartFailuresTotal, 'paodekuai', 1, { reason: 'cancelled' });
+        incGame(gameStartFailuresTotal, gameType, 1, { reason: 'cancelled' });
         // spec §4.6.3：终局取消**要清票**（按 queueKeyOfTicket —— 由匹配侧的 onSeats 回调完成）。
         // 与 retryable 的「不取消票」相对：重试期间票必须留着，否则人票两空。
         if (onSeats) {
@@ -504,11 +654,21 @@ export class RoomStartService {
   private async fillBots(
     code: string,
     room: Room,
+    /**
+     * 血流 T19（spec §4.6 / D12）：房间变体（`startRoomOutcome` 已归一 —— 麻将恒有值，
+     * 非麻将 undefined）—— 机器人水位（ensure）按变体倍率。
+     */
+    variant: MahjongVariant | undefined,
   ): Promise<{ seats: Seat[]; bindings: BotBinding[] } | null> {
     let current = room;
     const botBindings: BotBinding[] = [];
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
     try {
+      // 2 人斗地主竞技版：不补机器人、不恢复机器人（缺人返回 null，由 autostart 满座守卫兜底）。
+      if (gameType === 'doudizhu' && room.maxPlayers === 2) {
+        if (room.players.length >= room.maxPlayers) return { seats: room.players, bindings: [] };
+        return null;
+      }
       const empty = room.maxPlayers - room.players.length;
       for (let i = 0; i < empty; i += 1) {
         // 真正落到哪个座位由 `addBot` 内部的 **HSETNX** 决定（原子）—— 这里给的只是下界，
@@ -561,7 +721,13 @@ export class RoomStartService {
        *   （上面的早返）连这一行都不会走到。
        */
       if (room.mode === 'gold' && botBindings.length > 0) {
-        await this.robotFunding.ensureBots(botBindings.map((b) => b.botId), gameType);
+        // 血流 T19（spec §4.6 / D12 / H-4）：第三参 = 房间变体 —— ensure 的 top 与
+        // 结算后 afterSettle 同一套（xlch 读血流倍率；xzdd/无变体/其它玩法逐字不变）。
+        await this.robotFunding.ensureBots(
+          botBindings.map((b) => b.botId),
+          gameType,
+          variant,
+        );
       }
       return { seats: current.players, bindings: botBindings };
     } catch (err) {
@@ -682,15 +848,20 @@ export class RoomStartService {
     baseScore: number,
     seats: Seat[],
     gameType: GameType,
+    /** B4（2026-12-05 两变体平行）：麻将按房间变体取费率表；非麻将恒 undefined（旧键）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     try {
       // 多玩法（D8/Task 2.4）：台费费率按**玩法**档位表取（斗地主旧键 / 跑得快新键）。
-      const fee = entryFeeOf(baseScore, this.configCache.entryFeePercents(gameType));
+      // B4：麻将再按变体（`game.levels.mahjong.<v>`）—— xlch 房不读 xzdd 的费率。
+      const fee = entryFeeOf(baseScore, this.configCache.entryFeePercents(gameType, variant));
       if (fee === 0) return; // D5：该房 fee==0 ⇒ 整块跳过（不读不写不计）
 
       const humans = humanSeats(seats);
       await Promise.all(
-        humans.map(({ userId, seat }) => this.chargeOne(code, baseScore, seat, userId, fee, gameType)),
+        humans.map(({ userId, seat }) =>
+          this.chargeOne(code, baseScore, seat, userId, fee, gameType, variant),
+        ),
       );
     } catch (err) {
       // 「整块不阻断」的兜底外壳（单人函数已各自全捕获；这里防御配置读等意外）。
@@ -817,6 +988,8 @@ export class RoomStartService {
     ownerId: string,
     fee: number,
     gameType: GameType,
+    /** B4：免单记账的档位名反查按同一变体（与费率表同源）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
     const actionId = `entryfee:${code}:${ownerId}`;
     const entries = [{ ownerId, delta: -fee }];
@@ -833,7 +1006,7 @@ export class RoomStartService {
       } catch (err) {
         if (err instanceof CurrencyServiceError) {
           if (err.code === ErrCode.E_INSUFFICIENT_FUNDS) {
-            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType);
+            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType, variant);
             return;
           }
           if (err.code === ErrCode.E_ACTION_CONFLICT) {
@@ -851,13 +1024,13 @@ export class RoomStartService {
           }
         }
         // 其它业务码（如 10001）与其它异常：确定性的失败 ⇒ 免单 internal_error（不重试）。
-        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType);
+        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType, variant);
         return;
       }
     }
     // 首发 + ≤2 重试耗尽仍无结局 ⇒ 免单 unknown_outcome。
     this.logger.warn(`entry fee unresolved after retries room=${code} owner=${ownerId}: ${String(lastError)}`);
-    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType);
+    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType, variant);
   }
 
   /**
@@ -906,8 +1079,10 @@ export class RoomStartService {
     reason: EntryFeeSkipReason,
     opActionId: string,
     gameType: GameType,
+    /** B4：档位名反查按房间变体（xlch 房查 xlch 档位表的 name）。 */
+    variant?: MahjongVariant,
   ): Promise<void> {
-    const levelName = await this.levelNameFor(gameType, baseScore);
+    const levelName = await this.levelNameFor(gameType, baseScore, variant);
     const fields =
       `roomCode=${code} ownerId=${ownerId} seat=${seat} baseScore=${baseScore}` +
       `${levelName === null ? '' : ` levelName=${levelName}`} feeAmount=${fee} reason=${reason} opActionId=${opActionId}`;
@@ -934,10 +1109,16 @@ export class RoomStartService {
   }
 
   /** 日志面用：`(gameType, baseScore)` → 档位名（反查失败/表不可用 ⇒ null ⇒ 字段省略——绝不为日志阻断收费链）。 */
-  private async levelNameFor(gameType: GameType, baseScore: number): Promise<string | null> {
+  private async levelNameFor(
+    gameType: GameType,
+    baseScore: number,
+    /** B4：麻将按房间变体取档位表；非麻将 undefined（旧键，行为零变化）。 */
+    variant?: MahjongVariant,
+  ): Promise<string | null> {
     try {
       // 多玩法（D8）：按玩法取档位表 —— 斗地主旧键 / 跑得快 `game.levels.paodekuai`。
-      const levels = await this.configCache.baseScoreLevels(gameType);
+      // B4：麻将按变体（`game.levels.mahjong.<v>`）。
+      const levels = await this.configCache.baseScoreLevels(gameType, variant);
       return levels.find((l) => l.baseScore === baseScore)?.name ?? null;
     } catch {
       return null;
@@ -953,15 +1134,21 @@ export class RoomStartService {
     announceFirst: boolean,
     gameType: GameType,
     playerCount: number,
-    /** pdk 的规则快照（D19：局中改配置不影响进行中的牌局）；斗地主为 undefined。 */
-    rules: PdkRulesConfig | MahjongRulesConfig | undefined,
+    /** 血流 T16（spec §4.5.4 / D18）：麻将变体（仅麻将房有值；旧房归一 `xzdd`）。 */
+    variant: MahjongVariant | undefined,
+    /** option profile（仅 option profile 房间有值）。 */
+    profileId: string | undefined,
+    /** 本局规则快照（跑得快 / 麻将 / 斗地主；局中改配置不影响进行中的牌局）。 */
+    rules: PdkRulesConfig | MahjongRulesConfig | DdzRulesConfig | undefined,
+    /** 斗地主牌型规则快照（独立于计分 `rules`；无快照/非斗地主时 undefined）。 */
+    ddzHandRules: DdzHandRulesConfig | undefined,
     /** 内部测试钩子（Task 4.4）：仅 conformance 传入；生产 undefined。 */
     testHooks: { seed?: number; testDeck?: Card[]; testTiles?: Tile[] },
   ): Promise<boolean> {
     const players = this.buildStartPlayers(seats, bindings);
     // 🔴 匹配路径：**先公告、再开局**（见 `startRoom` 的 `announceFirst` 说明 ——
     //    否则 `game.deal` 会在玩家登记座位之前发出去，三家都收不到）
-    if (announceFirst) await this.announce(code, seats, gameType, playerCount);
+    if (announceFirst) await this.announce(code, seats, gameType, playerCount, variant, profileId);
     let ok = true;
     try {
       /**
@@ -976,7 +1163,10 @@ export class RoomStartService {
         playerCount,
         baseScore,
         players,
+        // 血流 T17（spec §4.5.3）：变体是**独立参数**（不进 rules 快照）；非麻将恒 undefined。
+        ...(variant === undefined ? {} : { variant }),
         ...(rules === undefined ? {} : { rules }),
+        ...(ddzHandRules === undefined ? {} : { ddzHandRules }),
         ...(testHooks.seed === undefined ? {} : { seed: testHooks.seed }),
         ...(testHooks.testDeck === undefined ? {} : { testDeck: testHooks.testDeck }),
         ...(testHooks.testTiles === undefined ? {} : { testTiles: testHooks.testTiles }),
@@ -1004,7 +1194,7 @@ export class RoomStartService {
      *     之后，这条重试会把同一局计两次。
      */
     if (ok) incGame(gamesStartedTotal, gameType);
-    if (!announceFirst) await this.announce(code, seats, gameType, playerCount);
+    if (!announceFirst) await this.announce(code, seats, gameType, playerCount, variant, profileId);
     return ok;
   }
 
@@ -1046,6 +1236,10 @@ export class RoomStartService {
     seats: Seat[],
     gameType: GameType,
     playerCount: number,
+    /** 血流 T16（spec §4.5.4 / D18）：麻将房恒有值（旧房归一 `xzdd`）；非麻将 `undefined`。 */
+    variant?: MahjongVariant,
+    /** 2026-12-21：option profileId（仅 option profile 房）。 */
+    profileId?: string,
   ): Promise<void> {
     const humans = humanSeats(seats);
     if (humans.length === 0) return;
@@ -1059,6 +1253,9 @@ export class RoomStartService {
           // 多玩法（Task 2.2 / spec §4.6.2）：客户端据此选 board / 自动 join 回传玩法。
           gameType,
           playerCount,
+          // 血流 T16（spec §4.5.4 / D18）：变体随公告下发（协议：仅麻将载荷合法）。
+          ...(variant === undefined ? {} : { variant }),
+          ...(profileId === undefined ? {} : { profileId }),
         }),
       );
     } catch (err) {

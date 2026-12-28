@@ -4,11 +4,17 @@ import { Redis } from 'ioredis';
 import { LeaderLease } from '../coordination/leader-lease.service';
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
   isGameType,
+  isMahjongProfileId,
+  mahjongVariantPlayerCount,
+  mahjongProfileById,
+  isMahjongVariant,
   supportsPlayerCount,
   type GameType,
+  type MahjongVariant,
 } from '@fight-the-landlord/protocol';
 import { incGame, runWithTrace } from '@fight-the-landlord/shared';
 import { CHANNELS } from '../channels';
@@ -135,15 +141,20 @@ export const ROBOT_ACQUIRE_TIMEOUT_MS = 3000;
 export const RPC_MAX_ATTEMPTS = 2;
 
 /**
- * 匹配队列键（§8.1 + 片规格 §2.4 + 多玩法 D5）。
+ * 匹配队列键（§8.1 + 片规格 §2.4 + 多玩法 D5 + 血流 T14 / spec §4.5.2）。
  *
- * **形状按玩法二选一**（D5 —— 斗地主零迁移、零回滚风险）：
+ * **形状按玩法/变体三选一**（D5 —— 斗地主零迁移、零回滚风险；D4 —— xlch 独立队列）：
  *  - 斗地主恒**旧 3 段键** `match:queue:{mode}:{baseScore}:{region}`；
- *  - 跑得快恒**新 5 段键** `match:queue:{mode}:paodekuai:{playerCount}:{baseScore}:{region}`。
+ *  - 跑得快恒**新 5 段键** `match:queue:{mode}:paodekuai:{playerCount}:{baseScore}:{region}`；
+ *  - 麻将恒 5 段键（xzdd / 缺省）；**仅 `mahjong + variant='xlch'` 独享 6 段键**
+ *    `match:queue:{mode}:mahjong:xlch:{playerCount}:{baseScore}:{region}`。
  *
  * ⚠️ `playerCount` 对斗地主不参与组键（它必须为 3；调用方在 Task 2.2 起用
  * `supportsPlayerCount` 拒非法人数）——这里**不得**给斗地主多写一段，否则部署窗口里的
  * 旧服务/旧票会立刻错键（D5 的红线）。
+ *
+ * ⚠️ **xzdd 必须保持 5 段**（D4）：部署窗口里的存量 xzdd 队列/票靠这一形状继续
+ * 撮合/清理；6 段键只由 `variant='xlch'` 判定，不能被「麻将一律加段」误伤。
  */
 export function matchQueueKey(
   mode: MatchMode,
@@ -151,16 +162,36 @@ export function matchQueueKey(
   playerCount: number,
   baseScore: number,
   region = DEFAULT_REGION,
+  variant?: MahjongVariant,
+  /** 麻将 option profile（非 base；base 省略保持既有键形状）。 */
+  profileId?: string,
 ): string {
-  return gameType === 'doudizhu'
-    ? `match:queue:${mode}:${baseScore}:${region}`
-    : `match:queue:${mode}:${gameType}:${playerCount}:${baseScore}:${region}`;
+  if (gameType === 'mahjong' && profileId !== undefined) {
+    return `match:queue:${mode}:mahjong:p:${profileId}:${playerCount}:${baseScore}:${region}`;
+  }
+  if (gameType === 'doudizhu') {
+    // 3 人保持旧 3 段键（旧票零迁移）；2 人竞技版走新 5 段键与 3 人隔离。
+    if (playerCount === 2) return `match:queue:${mode}:doudizhu:2:${baseScore}:${region}`;
+    return `match:queue:${mode}:${baseScore}:${region}`;
+  }
+  if (gameType === 'mahjong' && variant && variant !== 'xzdd') {
+    return `match:queue:${mode}:mahjong:${variant}:${playerCount}:${baseScore}:${region}`;
+  }
+  return `match:queue:${mode}:${gameType}:${playerCount}:${baseScore}:${region}`;
 }
 
 /** 扫描队列键的模式（`cancelQueue` 的兜底与每轮匹配扫描共用同一个形状）。 */
 const MATCH_QUEUE_SCAN_PATTERN = 'match:queue:*';
 
-/** 新 5 段键（跑得快）；先于旧 3 段解析。 */
+/** 麻将 option profile 队列键（2026-12-21）：`match:queue:<mode>:mahjong:p:<profileId>:<pc>:<score>:<region>`，优先解析。 */
+const PROFILE_QUEUE_KEY_PATTERN = new RegExp(
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:p:([a-z][a-z0-9_]{1,48}):(\\d+):(\\d+):(.+)$`,
+);
+/** 血流 T14（D4）：6 段键 —— **仅 mahjong + xlch**；必须先于 5 段解析。 */
+const VARIANT_QUEUE_KEY_PATTERN = new RegExp(
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|xzdd_hz|xlch_hz|tdh|sx|ermj):(\\d+):(\\d+):(.+)$`,
+);
+/** 新 5 段键（跑得快 / 麻将 xzdd）；先于旧 3 段解析。 */
 const NEW_QUEUE_KEY_PATTERN = new RegExp(
   `^match:queue:(${MATCH_MODES.join('|')}):([a-z]+):(\\d+):(\\d+):(.+)$`,
 );
@@ -181,13 +212,23 @@ export interface ParsedQueueKey {
   playerCount: number;
   baseScore: number;
   region: string;
-  /** 旧 3 段键（部署窗口里的存量队列/旧票）；新 5 段键为 false。 */
+  /** 旧 3 段键（部署窗口里的存量队列/旧票）；新 5/6 段键为 false。 */
   legacy: boolean;
+  /** 麻将 option profile（仅 p 段键）。 */
+  profileId?: string;
+  /**
+   * 血流 T14（D4/§4.5.2）：麻将变体 —— 6 段键 ⇒ `'xlch'`；5 段麻将键 ⇒ `'xzdd'`；
+   * 非麻将键该字段**缺省**（ddz/pdk 的既有精确夹具不动）。
+   */
+  variant?: MahjongVariant;
 }
 
 /**
- * `matchQueueKey` 的**逆函数**（片规格 §2.4 的底分维度 + 多玩法 D5）：**先按新 5 段解析，
- * 再按旧 3 段解析**。
+ * `matchQueueKey` 的**逆函数**（片规格 §2.4 的底分维度 + 多玩法 D5 + 血流 T14）：
+ * **先按 6 段（仅 mahjong+xlch）解析，再按新 5 段，最后按旧 3 段解析**。
+ *
+ * ⚠️ 6 段先于 5 段是**兼容契约**（D4）：部署窗口里旧服务写下的 5 段麻将键必须继续
+ * 被扫到（⇒ xzdd），而新的 xlch 队列只能由 6 段识别 —— 两种形状共存时不得互相误判。
  *
  * ⚠️ 为什么匹配扫描器要「扫键」而不是「按档位枚举」：room-service **不查档位表**
  * （那是 RPC，且档位表可变 —— 枚举法对「已下架档位」的残留队列是**永久漏扫**，
@@ -199,11 +240,53 @@ export interface ParsedQueueKey {
  * （调用方跳过），坏键不得把整轮扫描带崩。
  */
 export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
+  const prof = PROFILE_QUEUE_KEY_PATTERN.exec(key);
+  if (prof) {
+    const playerCount = Number(prof[3]);
+    if (playerCount === 2) return null;
+    if (!supportsPlayerCount('mahjong', playerCount)) return null;
+    const def = mahjongProfileById(prof[2]!);
+    if (!def || !def.option) return null;
+    if (playerCount !== mahjongVariantPlayerCount(def.baseVariant)) return null;
+    return {
+      key,
+      mode: prof[1] as MatchMode,
+      gameType: 'mahjong',
+      playerCount,
+      baseScore: Number(prof[4]),
+      region: prof[5]!,
+      legacy: false,
+      variant: def.baseVariant,
+      profileId: def.id,
+    };
+  }
+  const six = VARIANT_QUEUE_KEY_PATTERN.exec(key);
+  if (six) {
+    const playerCount = Number(six[3]);
+    if (!supportsPlayerCount('mahjong', playerCount)) return null;
+    const variant = six[2] as MahjongVariant;
+    if (playerCount !== mahjongVariantPlayerCount(variant, playerCount as 2 | 4)) return null;
+    return {
+      key,
+      mode: six[1] as MatchMode,
+      gameType: 'mahjong',
+      playerCount,
+      baseScore: Number(six[4]),
+      region: six[5]!,
+      legacy: false,
+      variant,
+    };
+  }
   const five = NEW_QUEUE_KEY_PATTERN.exec(key);
   if (five) {
     const gameType = five[2]!;
     const playerCount = Number(five[3]);
     if (!isGameType(gameType) || !supportsPlayerCount(gameType, playerCount)) return null;
+    if (gameType === 'mahjong' && playerCount === 2) return null;
+    // 斗地主仅 2 人竞技版使用 5 段键；3 人走旧 3 段键。
+    if (gameType === 'doudizhu' && playerCount !== 2) return null;
+    // 5 段麻将 = xzdd（旧键兼容）：只允许 4 座，2 座（ermj）必须走 6 段键。
+    if (gameType === 'mahjong' && playerCount !== mahjongVariantPlayerCount('xzdd')) return null;
     return {
       key,
       mode: five[1] as MatchMode,
@@ -212,6 +295,8 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
       baseScore: Number(five[4]),
       region: five[5]!,
       legacy: false,
+      // 5 段麻将 = xzdd（旧键兼容；pdk 不带 variant 字段）。
+      ...(gameType === 'mahjong' ? { variant: DEFAULT_MAHJONG_VARIANT } : {}),
     };
   }
   const three = LEGACY_QUEUE_KEY_PATTERN.exec(key);
@@ -254,6 +339,13 @@ export interface MatchTicket {
   /** 多玩法（Task 2.1）：人数维度。旧票缺省 ⇒ `GameMeta[gameType].defaultPlayerCount`。 */
   playerCount?: number;
   /**
+   * 血流 T14（spec §4.5.2 / D4）：麻将变体。**仅 `xlch` 写入**（缺失 = xzdd）——
+   * ddz/pdk 票与旧 xzdd 票都不带此字段，既有精确 `toEqual` 夹具不变。
+   */
+  variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 票）。 */
+  profileId?: string;
+  /**
    * 风控 §2.3/§2.4-2（T2）：`match:meta` 的 `ip` —— 谓词 `sameIp` 的判定输入。
    * 缺 = 字段不存在（fail-open：谓词视为允许；写入点是 T3 的 `addToQueue` 扩展）。
    */
@@ -278,8 +370,20 @@ export interface MatchTicket {
 export function queueKeyOfTicket(ticket: MatchTicket): string {
   if (ticket.queueKey !== undefined) return ticket.queueKey;
   const gameType = ticket.gameType ?? DEFAULT_GAME_TYPE;
-  const playerCount = ticket.playerCount ?? GAME_META[gameType].defaultPlayerCount;
-  return matchQueueKey(ticket.mode, gameType, playerCount, ticket.baseScore, ticket.region);
+  const playerCount =
+    ticket.playerCount ??
+    (gameType === 'mahjong'
+      ? mahjongVariantPlayerCount(ticket.variant ?? 'xzdd')
+      : GAME_META[gameType].defaultPlayerCount);
+  return matchQueueKey(
+    ticket.mode,
+    gameType,
+    playerCount,
+    ticket.baseScore,
+    ticket.region,
+    ticket.variant,
+    ticket.profileId,
+  );
 }
 
 /** 队列快照条目（`ZRANGE … WITHSCORES` 的原文：member + `score` = enteredAt）。 */
@@ -289,15 +393,20 @@ interface QueueEntry {
 }
 
 /**
- * `match_queue_length` 的聚合桶（Task 2.3）：同一 `(mode, gameType, playerCount, baseScore)`
+ * `match_queue_length` 的聚合桶（Task 2.3）：同一 `(mode, gameType, playerCount, baseScore, variant)`
  * 的多条 region 键**求和**。旧实现的键只有 `(mode, baseScore)` —— 会把「跑得快 3 人」和
  * 「斗地主」同底分的队列**加在一起**（spec §4.6.1：至少不能这样聚合）。
+ *
+ * 血流 T14（§4.5.2）：`variant` 进标签 —— `'xlch'` 单列，**其余（含 xzdd/xzdd 旧 5 段键）
+ * 一律写空串**（有界标签域；xzdd 不进 label 值，保持既有面板序列的稳定性）。
  */
 interface QueueDepthBucket {
   mode: MatchMode;
   gameType: GameType;
   playerCount: number;
   baseScore: number;
+  /** `'xlch'` 或空串（非 xlch 写空串）。 */
+  variant: string;
   depth: number;
 }
 type QueueDepthLabels = Omit<QueueDepthBucket, 'depth'>;
@@ -446,6 +555,11 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.queueKey !== undefined && raw.queueKey !== 'undefined' && raw.queueKey !== '') {
       ticket.queueKey = raw.queueKey;
     }
+    if (raw.profileId !== undefined && raw.profileId !== '') {
+      const def = isMahjongProfileId(raw.profileId) ? mahjongProfileById(raw.profileId) : null;
+      if (def && def.option) ticket.profileId = def.id;
+      else this.logger.warn(`match:meta:${playerId} has invalid profileId ${JSON.stringify(raw.profileId)} — ignoring`);
+    }
     if (raw.gameType !== undefined) {
       if (isGameType(raw.gameType)) {
         ticket.gameType = raw.gameType;
@@ -456,10 +570,30 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.playerCount !== undefined) {
       const count = Number(raw.playerCount);
       const gameType = ticket.gameType ?? DEFAULT_GAME_TYPE;
-      if (Number.isInteger(count) && count > 0 && supportsPlayerCount(gameType, count)) {
+      const rawVariant = isMahjongVariant(raw.variant) ? raw.variant : 'xzdd';
+      const pairOk =
+        gameType !== 'mahjong' ||
+        count === mahjongVariantPlayerCount(rawVariant, count as 2 | 4);
+      if (Number.isInteger(count) && count > 0 && supportsPlayerCount(gameType, count) && pairOk) {
         ticket.playerCount = count;
       } else {
         this.logger.warn(`match:meta:${playerId} has invalid playerCount ${JSON.stringify(raw.playerCount)} — treating as absent`);
+      }
+    }
+    /**
+     * 血流 T14（spec §4.5.2）：`variant` 同 gameType 的纪律 —— **坏值归一 xzdd + WARN**
+     *（一行坏 meta 不得把整轮扫描带崩）。读侧只认 `xlch`：`xzdd`/缺失都表示为
+     * **字段缺省**（= xzdd），保持 ddz/pdk 票的精确形状不变。
+     */
+    if (raw.variant !== undefined && raw.variant !== '') {
+      if (!isMahjongVariant(raw.variant)) {
+        this.logger.warn(`match:meta:${playerId} has invalid variant ${JSON.stringify(raw.variant)} — treating as xzdd`);
+      } else if (
+        raw.variant !== DEFAULT_MAHJONG_VARIANT &&
+        (ticket.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong'
+      ) {
+        // 票面变体**仅麻将** —— 非麻将票上的脏字段丢弃（读侧不猜）。
+        ticket.variant = raw.variant;
       }
     }
     // 机器人补位开关片：提示窗口锚点（缺字段 = 以 enteredAt 为锚；NaN 也按缺省处理）。
@@ -502,13 +636,35 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     /**
      * 多玩法（Task 2.1）：`gameType` / `playerCount` 维度。缺省 = 斗地主/3（旧调用面零改动）。
      * 写入 `match:meta` 的 `gameType`/`playerCount`/`queueKey`（后者是取消/探测的真实键）。
+     *
+     * 血流 T14（§4.5.2）：`variant` 只对麻将生效（非麻将传了也按缺省，不自造 12012 ——
+     * 协议/入口已先拒）；**仅 `xlch` 写 meta 字段**（缺失 = xzdd），xzdd 仍走 5 段键。
      */
-    dimensions?: { gameType?: GameType; playerCount?: number },
+    dimensions?: { gameType?: GameType; playerCount?: number; variant?: MahjongVariant; profileId?: string },
   ): Promise<void> {
     const gameType = dimensions?.gameType ?? DEFAULT_GAME_TYPE;
     const playerCount = dimensions?.playerCount ?? GAME_META[gameType].defaultPlayerCount;
-    await this.assertKnownBaseScore(gameType, baseScore);
-    const queueKey = matchQueueKey(mode, gameType, playerCount, baseScore, region);
+    /**
+     * 麻将两变体（2026-12-05，spec §6.3）：variant **归一到显式值**（缺省 = xzdd）——
+     * 档位表/建房都按变体走；非麻将恒 `undefined`（忽略调用方传入的 variant，旧行为零变化）。
+     * 键形状不变：只有 `xlch` 才落 6 段键 / 写 meta 字段（xzdd 仍是 5 段 + 字段缺省）。
+     */
+    const variant =
+      gameType === 'mahjong' ? (dimensions?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+    const profileId =
+      gameType === 'mahjong' && dimensions?.profileId !== undefined
+        ? dimensions.profileId
+        : undefined;
+    await this.assertKnownBaseScore(gameType, baseScore, variant);
+    const queueKey = matchQueueKey(
+      mode,
+      gameType,
+      playerCount,
+      baseScore,
+      region,
+      variant,
+      profileId,
+    );
     const now = this.clock();
     const meta: Record<string, string> = {
       playerId,
@@ -522,6 +678,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       playerCount: String(playerCount),
       queueKey,
     };
+    if (variant && variant !== DEFAULT_MAHJONG_VARIANT) meta.variant = variant;
+    if (profileId !== undefined) meta.profileId = profileId;
     if (extras?.ip !== undefined) meta.ip = extras.ip;
     if (extras?.deviceId !== undefined) meta.deviceId = extras.deviceId;
     await this.redis.hset(matchMetaKey(playerId), meta);
@@ -547,14 +705,26 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
    * ⇒ 修前那串**内部详情**会经 WS 边界的通用 catch 一路冒到 ack，**被当 toast 弹给玩家**。
    * 翻成领域错误后：码是 10007（WS 面与 HTTP 面同码），消息只有一句面向玩家的话；
    * **详情只进日志**（下面这行 warn —— 不透传 ≠ 不留痕）。
+   *
+   * 麻将两变体（2026-12-05，spec §6.3）：`variant` 透传给 `baseScoreLevels` ——
+   * xzdd/xlch **各认各的档位表**；非麻将 `undefined` 走旧键（行为逐字不变）。
    */
-  private async assertKnownBaseScore(gameType: GameType, baseScore: number): Promise<void> {
+  private async assertKnownBaseScore(
+    gameType: GameType,
+    baseScore: number,
+    variant?: MahjongVariant,
+  ): Promise<void> {
     let levels: { name: string; baseScore: number }[];
     try {
       // 片⑦ T7：来源换成配置快照缓存（与 `RoomsService.create()` 是**同一个**单例、
       // 同一张表 —— 两条路的拒绝形状必须一致）。**catch 与 10007 翻译逐字不动**。
       // 多玩法（Task 2.2 / D8）：按玩法取表 —— 斗地主读旧键、跑得快读 `game.levels.paodekuai`。
-      levels = await this.configCache.baseScoreLevels(gameType);
+      // 麻将两变体：按 `game.levels.mahjong.<v>` 取表（缺变体归一 xzdd）。
+      // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致 —— 既有精确夹具不动）。
+      levels = await this.configCache.baseScoreLevels(
+        gameType,
+        ...(variant === undefined ? [] : ([variant] as const)),
+      );
     } catch (err) {
       this.logger.warn(
         `Base score levels unavailable: ${err instanceof Error ? err.message : String(err)}`,
@@ -729,12 +899,15 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     unresolved: Set<string>,
   ): Promise<void> {
     const { mode, gameType, playerCount, baseScore } = queue;
-    const aggKey = `${mode}|${gameType}|${playerCount}|${baseScore}`;
+    // 血流 T14：标签域有界 —— 只有 xlch 写自身，其余（xzdd/pdk/ddz）写空串。
+    const variant =
+      queue.variant && queue.variant !== DEFAULT_MAHJONG_VARIANT ? queue.variant : '';
+    const aggKey = `${mode}|${gameType}|${playerCount}|${baseScore}|${variant}`;
     try {
       const depth = await this.redis.zcard(key);
       const current = depths.get(aggKey);
       if (current) current.depth += depth;
-      else depths.set(aggKey, { mode, gameType, playerCount, baseScore, depth });
+      else depths.set(aggKey, { mode, gameType, playerCount, baseScore, variant, depth });
     } catch (err) {
       unresolved.add(aggKey);
       this.logger.error(`Match queue depth for ${key} failed: ${String(err)}`);
@@ -756,6 +929,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       game_type: bucket.gameType,
       player_count: String(bucket.playerCount),
       base_score: String(bucket.baseScore),
+      variant: bucket.variant,
     });
     for (const [aggKey, bucket] of this.publishedQueueDepths) {
       const stillTracked = depths.has(aggKey) || unresolved.has(aggKey);
@@ -769,6 +943,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
         gameType: bucket.gameType,
         playerCount: bucket.playerCount,
         baseScore: bucket.baseScore,
+        variant: bucket.variant,
       });
     }
     for (const [aggKey, labels] of this.publishedQueueDepths) {
@@ -952,12 +1127,41 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (alive.length === 0) return;
 
     /**
+     * 麻将两变体（2026-12-05，spec §6.2 / D5）：变体关闸（`game.mahjong.<v>.enabled=false`）
+     * ⇒ 本桶**跳过撮合/建房**。xzdd 与 xlch **同一套**（5 段 xzdd 键归一 `variant ?? 'xzdd'`）。
+     *
+     * 🔴 skip **不得**放进扫描入口（像上面的 `gameEnabled` 早退那样）：那样存量票永远
+     * 走不到任何超时路径、只能等 meta TTL 被静默孤儿化（永远收不到 12007）。位置契约：
+     *  - **总闸**（`gameEnabled`）仍是**入口早退**（票保留、暂停、不逐 tick 12012；不新增 fatal）；
+     *  - 变体闸在总闸早退**之后**：前置筛选（孤儿清出 / 封禁撤出 / claim 跳过）**已跑完**
+     *    （上面），这里先经 **`failExpired`（既有 30s 补位窗口语义）** 让存量票收到 12007
+     *    （关闸 = 该桶不再有出口），窗口内的新票留队、越窗后的下一轮再判
+     *    （与 J6「不连坐刚入队者」同纪律）；
+     *  - 只跳过**关着的那个变体**的桶；另一变体 / ddz / pdk 桶同轮照常撮合。
+     */
+    const variant = this.variantOf(queue);
+    if (variant !== undefined && !this.configCache.mahjongVariantEnabled(variant)) {
+      await this.failExpired(alive, now, queue);
+      return;
+    }
+    if (
+      queue.profileId !== undefined &&
+      variant !== undefined &&
+      !this.configCache.mahjongExchangeThreeSelectable(variant)
+    ) {
+      await this.failExpired(alive, now, queue);
+      return;
+    }
+
+    /**
      * 人数闸在扫描轮关闭（2026-10-25）：**本桶全部失败**（12007），不留到 meta TTL 后被
      * 静默孤儿化。为什么不走「暂停票保留」：人数闸是运营开关，关掉后该队列不再有出口；
      * 而 `rooms.create` 的 12012 会穿透扫描轮（只有 `gameEnabled` 有早退），票会一直挂着。
      * 玩法级 `gameEnabled=false` 的「暂停、票保留」语义**不动**（上面已早退）。
      */
-    if (!this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount)) {
+    if (
+      !this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount, queue.variant)
+    ) {
       await this.failMatch(alive.map((q) => q.playerId), queue.key, '该玩法暂不支持该人数');
       return;
     }
@@ -979,7 +1183,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 关闭 ⇒ 走独立的 `processQueueNoBots`：只接受 **playerCount 名真人**满座、缺人发等待提示、
      * 总等待上限到点发 12007 —— **绝不**问门禁、**绝不**用机器人给缺人子集开局。
      */
-    if (!this.botFillEnabled(mode, queue.gameType)) {
+    const ddzTwo = queue.gameType === 'doudizhu' && queue.playerCount === 2;
+    if (ddzTwo || !this.botFillEnabled(mode, queue.gameType, variant)) {
       await this.processQueueNoBots(alive, tickets, queue, predicates, now, bumped);
       return;
     }
@@ -1059,12 +1264,29 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 机器人补位开关片 + 平行化：该模式的匹配队列缺人时**是否允许补机器人**。
-   * `practice` 不受开关管控（好友房路径保持现状）；`random`/`gold` 按**玩法**读开关。
+   * 麻将队列的**归一化变体**（麻将两变体 2026-12-05，spec §6.2 / D5）：5 段键
+   * （`ParsedQueueKey.variant` 缺省 / 解析为 xzdd）归一 `xzdd`；非麻将恒 `undefined`。
+   * 变体闸 / 补位开关 / 建房透传都经这里 —— 单一归一实现，不散落 `??`。
    */
-  private botFillEnabled(mode: MatchMode, gameType: GameType = DEFAULT_GAME_TYPE): boolean {
-    if (mode === 'random') return this.configCache.freeBotFillEnabled(gameType);
-    if (mode === 'gold') return this.configCache.goldBotFillEnabled(gameType);
+  private variantOf(queue: ParsedQueueKey): MahjongVariant | undefined {
+    if (queue.gameType !== 'mahjong') return undefined;
+    return queue.variant ?? DEFAULT_MAHJONG_VARIANT;
+  }
+
+  /**
+   * 机器人补位开关片 + 平行化：该模式的匹配队列缺人时**是否允许补机器人**。
+   * `practice` 不受开关管控（好友房路径保持现状）；`random`/`gold` 按**玩法 + 麻将变体**
+   * 读开关（麻将两变体：`game.mahjong.<v>.free/goldBotFillEnabled`；非麻将忽略 variant）。
+   */
+  private botFillEnabled(
+    mode: MatchMode,
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    variant?: MahjongVariant,
+  ): boolean {
+    // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致）。
+    const withVariant = variant === undefined ? [] : ([variant] as const);
+    if (mode === 'random') return this.configCache.freeBotFillEnabled(gameType, ...withVariant);
+    if (mode === 'gold') return this.configCache.goldBotFillEnabled(gameType, ...withVariant);
     return true;
   }
 
@@ -1544,12 +1766,18 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     queue: ParsedQueueKey,
     bumped: Set<string>,
   ): Promise<boolean> {
+    const variant = this.variantOf(queue);
     const room = await this.roomsService.createGameRoom(
       humans,
       queue.mode,
       queue.baseScore,
       queue.gameType,
       queue.playerCount,
+      // 麻将两变体（2026-12-05，spec §6.3）：**归一后的 variant 一律透传**（xzdd 也显式落
+      // 房间 meta）—— B3/B4 的开局/结算/好友房列表按 `room.variant ?? 'xzdd'` 读取，
+      // 建房起就写入保证全链一致。非麻将不带第 6 参（ddz/pdk 旧调用面零变化）。
+      ...(variant === undefined ? [] : ([variant] as const)),
+      ...(queue.profileId === undefined ? [] : ([queue.profileId] as const)),
     );
     // 多玩法 Task 2.4（spec §4.6.1）：claim 的值 = **roomCode**（不是 '1'）——
     // 下一轮扫描据此识别「已开局但票未删」（onSeats 延迟/失败），幂等 cancelQueue 清理。

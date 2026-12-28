@@ -28,7 +28,8 @@
  * **行为与「onReachBottom 翻页」一致**，且三端可用。
  */
 import { computed, onMounted, ref } from 'vue';
-import type { MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
+import { tileFromType, tileLabel, DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from '@fight-the-landlord/protocol';
+import type { Ddz2Record, MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
 import * as rest from '../../net/rest';
 import { dispatchRestFailure } from '../../net/errors';
 import { playerMessage } from '../../net/copy';
@@ -70,11 +71,17 @@ const records = ref<MyRecord[]>([]);
 const pdkRecords = ref<PdkRecord[]>([]);
 /** 四川麻将战绩（T12；与 ddz/pdk 分开存）。 */
 const mahjongRecords = ref<MahjongRecordView[]>([]);
+/** 二人斗地主战绩（独立表，与 3 人斗地主分开存）。 */
+const ddz2Records = ref<Ddz2Record[]>([]);
 /**
  * 玩法筛选（S6.3）：历史页按玩法分表（pdk 单独建表）。
  * 缺省斗地主 —— 旧行为/旧客户端零破坏；切玩法 = 重置列表 + cursor 重新拉第一页。
  */
 const filterGame = ref<HistoryGame>('doudizhu');
+/** 麻将二级变体筛选：`undefined` = 全部麻将；仅 `filterGame === 'mahjong'` 时有意义。 */
+const filterMahjongVariant = ref<MahjongVariant | undefined>(undefined);
+/** 麻将二级子菜单展开态（与 activeFilter 互斥复位）。 */
+const mahjongSubmenuOpen = ref(false);
 /** 不透明游标：`null` = 没有下一页。 */
 const nextCursor = ref<string | null>(null);
 /** 首次请求在挂载时发出 ⇒ 初值 `true`，防「加载中 → 空态」闪跳。 */
@@ -112,22 +119,53 @@ const activeFilter = ref<FilterKey | null>(null);
  * 点另一个 trigger 切换打开项。
  */
 function toggleFilter(key: FilterKey) {
-  activeFilter.value = activeFilter.value === key ? null : key;
+  if (activeFilter.value === key) {
+    activeFilter.value = null;
+    mahjongSubmenuOpen.value = false;
+    return;
+  }
+  activeFilter.value = key;
+  mahjongSubmenuOpen.value = false;
 }
 
 /** 标签 → 显示值（下拉触发按钮用）。 */
-const GAME_LABEL: Readonly<Record<typeof GAME_MODES[number]['id'], string>> = {
+const GAME_LABEL: Readonly<Record<HistoryGame, string>> = {
   doudizhu: '斗地主',
+  doudizhu2p: '二人斗地主',
   paodekuai: '跑得快',
   mahjong: '麻将',
 };
 /**
- * 历史页可筛的玩法：麻将战绩接口（`/records/mine?gameType=mahjong`）尚未接入
- * ⇒ **暂不出现在筛选下拉**（麻将记录已落库，接口补齐后在这里放开即可）。
+ * 历史页一级玩法（三种记录表都已接入）：**按 GameType 去重**（T32）。
+ * 麻将的具体变体（血战/血流/红中/推倒胡/山西）走二级子菜单（2026-12-26），
+ * 一级仍只有一条「麻将」；子项数据与大厅 `GAME_MODES.shortName` 同源。
  */
-type HistoryGame = 'doudizhu' | 'paodekuai' | 'mahjong';
-/** 历史页可筛的玩法（三种记录表都已接入）。 */
-const HISTORY_GAME_MODES = GAME_MODES;
+type HistoryGame = 'doudizhu' | 'doudizhu2p' | 'paodekuai' | 'mahjong';
+const HISTORY_GAME_MODES: ReadonlyArray<{ id: HistoryGame; name: string }> = (() => {
+  const base = GAME_MODES.filter(
+    (mode, index, all) => all.findIndex((m) => m.id === mode.id) === index,
+  ).map((mode) => ({ id: mode.id as HistoryGame, name: GAME_LABEL[mode.id] }));
+  const out = [...base];
+  const at = out.findIndex((m) => m.id === 'doudizhu');
+  out.splice(at + 1, 0, { id: 'doudizhu2p', name: '二人斗地主' });
+  return out;
+})();
+/** 麻将二级子项：从 `GAME_MODES` 的麻将条目生成（显式收窄 `variant`，`as const` 联合无此键）。 */
+const HISTORY_MAHJONG_VARIANTS: ReadonlyArray<{ variant: MahjongVariant; name: string }> =
+  GAME_MODES.reduce<Array<{ variant: MahjongVariant; name: string }>>((acc, m) => {
+    const mode = m as { variant?: MahjongVariant; name: string; shortName: string };
+    if (mode.variant !== undefined) {
+      acc.push({ variant: mode.variant, name: mode.shortName || mode.name });
+    }
+    return acc;
+  }, []);
+/** 触发按钮文案：非麻将用一级标签；麻将选了具体变体显示「麻将·短名」。 */
+const historyGameLabel = computed(() => {
+  if (filterGame.value !== 'mahjong') return GAME_LABEL[filterGame.value];
+  if (filterMahjongVariant.value === undefined) return GAME_LABEL.mahjong;
+  const found = HISTORY_MAHJONG_VARIANTS.find((v) => v.variant === filterMahjongVariant.value);
+  return found ? `${GAME_LABEL.mahjong}·${found.name}` : GAME_LABEL.mahjong;
+});
 const MODE_LABEL_SHORT: Readonly<Record<string, string>> = {
   all: '全部',
   random: '匹配',
@@ -144,6 +182,12 @@ const DATE_LABEL: Readonly<Record<DatePreset, string>> = {
 /** 关闭下拉（遮罩或 ESC 用）。 */
 function closeFilterMenu() {
   activeFilter.value = null;
+  mahjongSubmenuOpen.value = false;
+}
+
+/** 展开/收起麻将二级子菜单（不触发查询）。 */
+function toggleMahjongSubmenu() {
+  mahjongSubmenuOpen.value = !mahjongSubmenuOpen.value;
 }
 
 /** 日期预设 → `[from, to)` epoch ms 区间；`null` = 不筛。 */
@@ -184,14 +228,18 @@ function selectMode(mode?: MyRecord['mode']) {
   onFilterChange();
 }
 
-/** 选玩法（S6.3）：切表 + 重置列表。 */
-function selectGame(game: HistoryGame) {
-  if (filterGame.value === game) {
+/** 选玩法（S6.3 + 2026-12-26 麻将二级变体）：切表/切变体 + 重置列表；同项仅收起。 */
+function selectGame(game: HistoryGame, variant?: MahjongVariant) {
+  const nextVariant = game === 'mahjong' ? variant : undefined;
+  if (filterGame.value === game && filterMahjongVariant.value === nextVariant) {
     activeFilter.value = null;
+    mahjongSubmenuOpen.value = false;
     return;
   }
   filterGame.value = game;
+  filterMahjongVariant.value = nextVariant;
   activeFilter.value = null;
+  mahjongSubmenuOpen.value = false;
   onFilterChange();
 }
 
@@ -272,8 +320,67 @@ const pdkCards = computed(() =>
     open: expandedKeys.value.has(pdkKey(record)),
   })),
 );
+function ddz2Key(record: Ddz2Record): string {
+  return `ddz2:${record.roomCode}:${record.endedAt}`;
+}
+function ddz2MineOf(record: Ddz2Record): Ddz2Record['players'][number] | undefined {
+  return record.players.find((p) => p.seat === record.mySeat);
+}
+function ddz2Name(record: Ddz2Record, p: Ddz2Record['players'][number]): string {
+  return p.nickname ?? (p.seat === record.mySeat ? '我' : `玩家${p.seat}`);
+}
+const ddz2Cards = computed(() =>
+  ddz2Records.value.map((record) => {
+    const key = ddz2Key(record);
+    const mine = ddz2MineOf(record) ?? null;
+    return {
+      key,
+      record,
+      mine,
+      won: mine?.won === true,
+      open: expandedKeys.value.has(key),
+    };
+  }),
+);
 
-/** 麻将卡片视图模型（只做展示映射；胜负 = 服务端 isOut 字段）。 */
+/** 变体标签（T32）：卡片玩法标签 —— 血战到底 / 血流成河。 */
+const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
+  xzdd: '血战到底',
+  xlch: '血流成河',
+  xzdd_hz: '红中血战到底',
+  xlch_hz: '红中血流成河',
+  tdh: '广东推倒胡',
+  sx: '山西麻将',
+  ermj: '二人麻将',
+};
+
+/** 旧记录缺 `variant` ⇒ 按 xzdd 解读（全局缺省口径；T22 起读取面恒出）。 */
+function mahjongVariantOf(record: MahjongRecordView): MahjongVariant {
+  return record.variant ?? DEFAULT_MAHJONG_VARIANT;
+}
+
+type MahjongSeatView = MahjongRecordView['seats'][number];
+
+/**
+ * 胡次数 N（T32 / spec §4.7）：`huHistory` 非空 ⇒ 其长度；旧记录缺失/空 ⇒
+ * `won ? 1 : 0`（`hu` 只是最后一条镜像，不能拿它数次数）。
+ */
+function mahjongHuCount(seat: MahjongSeatView): number {
+  const history = seat.huHistory?.length ?? 0;
+  return history > 0 ? history : seat.won === true ? 1 : 0;
+}
+
+/**
+ * 结果标签：`胡` / `胡×N` / `未胡`。胜口径读 **`won`**（T32）—— 血流 `isOut` 恒 0，
+ * 读 `isOut` 会把所有 xlch 赢家显示成「未胡」；N>1 才带次数（单胡文案不变）。
+ */
+function mahjongResultLabel(seat: MahjongSeatView): string {
+  if (seat.won !== true) return '未胡';
+  const count = mahjongHuCount(seat);
+  return count > 1 ? `胡×${count}` : '胡';
+}
+
+/** 麻将卡片视图模型（只做展示映射；变体标签 + 胜口径读服务端 `won`/`huHistory`）。 */
 const mahjongCards = computed(() =>
   mahjongRecords.value.map((record) => {
     const key = `mahjong:${record.roomCode}:${record.endedAt}`;
@@ -281,6 +388,7 @@ const mahjongCards = computed(() =>
       key,
       record,
       mine: record.seats.find((p) => p.seat === record.ownSeat) ?? null,
+      variant: mahjongVariantOf(record),
       open: expandedKeys.value.has(key),
     };
   }),
@@ -316,6 +424,9 @@ function buildFetchOptions(cursor: string | undefined) {
   const opts: rest.FetchRecordsOptions = {};
   if (cursor !== undefined) opts.cursor = cursor;
   if (filterMode.value !== undefined) opts.mode = filterMode.value;
+  if (filterGame.value === 'mahjong' && filterMahjongVariant.value !== undefined) {
+    opts.variant = filterMahjongVariant.value;
+  }
   const dr = dateRangeOf(filterDate.value);
   if (dr) {
     if (dr.from !== undefined) opts.from = dr.from;
@@ -356,8 +467,44 @@ async function load(cursor: string | undefined, replayed = false) {
       });
       return;
     }
+    if (filterGame.value === 'doudizhu2p') {
+      const res = await rest.fetchDdz2Records(buildFetchOptions(cursor));
+      if (generation !== loadGeneration) return;
+      if (res.code === 0) {
+        const page = res.data ?? { items: [], nextCursor: null };
+        // 防御旧服务端忽略 playerCount 返回 3 人记录：只接受 2 人形状的行。
+        const safeItems = (page.items ?? []).filter(
+          (r) =>
+            r &&
+            r.playerCount === 2 &&
+            typeof (r as unknown as { letCount?: unknown }).letCount === 'number' &&
+            Array.isArray((r as unknown as { deadCards?: unknown }).deadCards),
+        );
+        ddz2Records.value =
+          cursor === undefined ? safeItems : [...ddz2Records.value, ...safeItems];
+        nextCursor.value = page.nextCursor;
+        notices.dismiss('history');
+        return;
+      }
+      await dispatchRestFailure(res, {
+        toast: (report) => {
+          error.value = `历史战绩加载失败：${playerMessage(report.code, {
+            context: 'rest',
+            serverMessage: report.message,
+          })}`;
+          showHistoryError(error.value);
+        },
+        signOutLocally: (report) => {
+          stopGameSession();
+          auth.sessionEnded(playerMessage(report.code, { context: 'auth' }));
+        },
+        replay: () => (replayed ? Promise.resolve() : load(cursor, true)),
+      });
+      return;
+    }
     if (filterGame.value === 'paodekuai') {
       const res = await rest.fetchPdkRecords(buildFetchOptions(cursor));
+      if (generation !== loadGeneration) return;
       if (res.code === 0) {
         const page = res.data ?? { items: [], nextCursor: null };
         pdkRecords.value = cursor === undefined ? page.items : [...pdkRecords.value, ...page.items];
@@ -434,6 +581,7 @@ async function load(cursor: string | undefined, replayed = false) {
 /** 第一页 = 重置列表 + cursor 后 load(undefined)。筛选改变时调这个。 */
 async function loadFirst() {
   records.value = [];
+  ddz2Records.value = [];
   pdkRecords.value = [];
   mahjongRecords.value = [];
   nextCursor.value = null;
@@ -453,7 +601,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <LandscapeStage>
+  <LandscapeStage tone="day">
     <!--
       ⚠️ 本注释**必须**在根元素**内部**（R685）：写在根元素之前会让页面变成 fragment root，
       `classes()` 静默返回 `[]`（单根闸 `table-hud.test.ts` 盯着六页）。
@@ -462,7 +610,15 @@ onMounted(() => {
     <view class="history">
       <view class="history__bar">
         <!-- 返回：次按钮语言（§5.2.1）。全局 navigationStyle: custom ⇒ 没有原生返回键。 -->
-        <button type="button" class="btn btn--small history__back" @click="onBack">返回</button>
+        <button type="button" class="btn btn--small history__back" @click="onBack">
+          <image
+            class="history__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          返回
+        </button>
         <text class="history__title">历史战绩</text>
       </view>
 
@@ -487,18 +643,59 @@ onMounted(() => {
               :class="{ 'history__select--open': activeFilter === 'game' }"
               @click="toggleFilter('game')"
             >
-              <text class="history__select-value">{{ GAME_LABEL[filterGame] }}</text>
+              <text class="history__select-value">{{ historyGameLabel }}</text>
               <text class="history__select-arrow">▾</text>
             </button>
             <view v-if="activeFilter === 'game'" class="history__dropdown">
-              <button
-                v-for="m in HISTORY_GAME_MODES"
-                :key="m.id"
-                type="button"
-                class="history__dropdown-item"
-                :class="{ 'history__dropdown-item--active': filterGame === m.id }"
-                @click="selectGame(m.id)"
-              >{{ m.name }}</button>
+              <template v-for="m in HISTORY_GAME_MODES" :key="m.id">
+                <button
+                  v-if="m.id === 'mahjong'"
+                  type="button"
+                  class="history__dropdown-item history__dropdown-item--has-sub"
+                  aria-haspopup="menu"
+                  :aria-expanded="mahjongSubmenuOpen ? 'true' : 'false'"
+                  @click="toggleMahjongSubmenu"
+                >
+                  <text class="history__dropdown-label">{{ m.name }}</text>
+                  <text class="history__dropdown-arrow" aria-hidden="true">▸</text>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{ 'history__dropdown-item--active': filterGame === m.id }"
+                  @click="selectGame(m.id)"
+                >
+                  <text class="history__dropdown-label">{{ m.name }}</text>
+                </button>
+              </template>
+              <!-- 二级子菜单：与一级按钮同级（定位父级 = .history__dropdown），不嵌在 button 内。 -->
+              <view v-if="mahjongSubmenuOpen" class="history__dropdown-sub" role="menu">
+                <button
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{
+                    'history__dropdown-item--active':
+                      filterGame === 'mahjong' && filterMahjongVariant === undefined,
+                  }"
+                  @click="selectGame('mahjong', undefined)"
+                >
+                  <text class="history__dropdown-label">全部麻将</text>
+                </button>
+                <button
+                  v-for="v in HISTORY_MAHJONG_VARIANTS"
+                  :key="v.variant"
+                  type="button"
+                  class="history__dropdown-item"
+                  :class="{
+                    'history__dropdown-item--active':
+                      filterGame === 'mahjong' && filterMahjongVariant === v.variant,
+                  }"
+                  @click="selectGame('mahjong', v.variant)"
+                >
+                  <text class="history__dropdown-label">{{ v.name }}</text>
+                </button>
+              </view>
             </view>
           </view>
         </view>
@@ -574,7 +771,7 @@ onMounted(() => {
 
       <view class="history__body">
         <scroll-view
-          v-if="records.length > 0 || pdkRecords.length > 0 || mahjongRecords.length > 0"
+          v-if="records.length > 0 || ddz2Records.length > 0 || pdkRecords.length > 0 || mahjongRecords.length > 0"
           class="history__list"
           scroll-y
           @scrolltolower="loadMore"
@@ -631,6 +828,62 @@ onMounted(() => {
           </view>
           </template>
 
+          <!-- 二人斗地主战绩（独立表；让牌数/21 张手牌/地主牌 3 张/废牌 9 张）。 -->
+          <template v-else-if="filterGame === 'doudizhu2p'">
+            <view v-for="card in ddz2Cards" :key="card.key" class="history__card history__card--pdk">
+              <button type="button" class="history__summary" @click="toggle(card.key)">
+                <view class="history__row">
+                  <text class="history__time">{{ formatTime(card.record.endedAt) }}</text>
+                  <text class="history__mode">{{ MODE_LABEL[card.record.mode] }}</text>
+                  <text class="history__mode">二人斗地主</text>
+                  <text class="history__mode">2 人局</text>
+                </view>
+                <view class="history__row">
+                  <text class="history__role">{{ card.mine ? ROLE_LABEL[card.mine.role] : '—' }}</text>
+                  <text
+                    class="history__result"
+                    :class="{
+                      'history__result--win': card.mine?.won === true,
+                      'history__result--lose': card.mine !== null && !card.mine.won,
+                    }"
+                  >{{ card.mine ? (card.mine.won ? '胜' : '负') : '—' }}</text>
+                  <text class="history__score">{{ card.mine ? formatDelta(card.mine.scoreChange) : '—' }}</text>
+                  <text class="history__mode">让牌 {{ card.record.letCount }} 张</text>
+                  <text class="history__mode">倍数 {{ card.record.multiplier }}</text>
+                  <text v-if="card.record.mode === 'gold'" class="history__money">
+                    {{ card.record.moneyDelta === null ? '—' : formatDelta(card.record.moneyDelta) }}
+                  </text>
+                  <text class="history__expand">{{ card.open ? '收起' : '展开' }}</text>
+                </view>
+              </button>
+
+              <view v-if="card.open" class="history__detail">
+                <view class="history__row history__pdk-tags">
+                  <text class="history__mode">已抢 {{ card.record.grabCount }} 次</text>
+                  <text v-if="card.record.spring !== 'none'" class="history__mode">
+                    {{ card.record.spring === 'spring' ? '春天' : '反春天' }}
+                  </text>
+                </view>
+                <view v-for="p in card.record.players" :key="p.seat" class="history__player">
+                  <view class="history__player-head">
+                    <text class="history__player-name">{{ ddz2Name(card.record, p) }}</text>
+                    <text class="history__player-role">{{ ROLE_LABEL[p.role] }}</text>
+                    <text class="history__player-score">{{ formatDelta(p.scoreChange) }}</text>
+                  </view>
+                  <Hand :cards="p.hand" size="small" enter="none" />
+                </view>
+                <view class="history__bottom">
+                  <text class="history__bottom-title">地主牌</text>
+                  <BottomCards :cards="card.record.bottomCards" />
+                </view>
+                <view class="history__bottom">
+                  <text class="history__bottom-title">废牌</text>
+                  <Hand :cards="card.record.deadCards" size="small" enter="none" />
+                </view>
+              </view>
+            </view>
+          </template>
+
           <!-- S6.3：跑得快战绩（不同于斗地主：无地主/底牌；显示名次、剩余张数、倍数与标记）。 -->
           <template v-else-if="filterGame === 'paodekuai'">
             <view v-for="card in pdkCards" :key="card.key" class="history__card history__card--pdk">
@@ -679,31 +932,45 @@ onMounted(() => {
             </view>
           </template>
 
-          <!-- T12：四川麻将战绩（胡/未胡 + 缺门/番/分差；不展示他人未胡手牌）。 -->
+          <!-- T12/T32：四川麻将战绩（变体标签 + 胡/胡×N/未胡 + 缺门/番/分差；不展示他人未胡手牌）。 -->
           <template v-else>
             <view v-for="card in mahjongCards" :key="card.key" class="history__card history__card--pdk">
               <button type="button" class="history__summary" @click="toggle(card.key)">
                 <view class="history__row">
                   <text class="history__time">{{ formatTime(card.record.endedAt) }}</text>
                   <text class="history__mode">{{ MODE_LABEL[card.record.mode] }}</text>
-                  <text class="history__mode">四川麻将</text>
+                  <text v-if="card.variant === 'xzdd'" class="history__mode">四川麻将</text>
+                  <!-- T32：变体标签来自 `record.variant`（旧记录缺失 ⇒ 血战到底）。 -->
+                  <text class="history__mode">{{ MAHJONG_VARIANT_LABEL[card.variant] }}</text>
                   <text class="history__mode">{{ card.record.playerCount }} 人局</text>
                 </view>
                 <view class="history__row">
                   <text
                     class="history__result"
                     :class="{
-                      'history__result--win': card.mine?.isOut === true,
-                      'history__result--lose': card.mine !== null && card.mine.isOut !== true,
+                      'history__result--win': card.mine?.won === true,
+                      'history__result--lose': card.mine !== null && card.mine.won !== true,
                     }"
-                  >{{ card.mine?.isOut ? '胡' : '未胡' }}</text>
+                  >{{ card.mine ? mahjongResultLabel(card.mine) : '未胡' }}</text>
                   <text class="history__score">{{ card.mine ? formatDelta(card.mine.delta) : '—' }}</text>
                   <text v-if="card.mine?.fan !== undefined" class="history__mode">
-                    {{ card.mine.fan }} 番
+                    {{ card.mine.fan }} {{ card.variant === 'sx' ? '分' : '番' }}
                   </text>
                   <text class="history__expand">{{ card.open ? '收起' : '展开' }}</text>
                 </view>
               </button>
+
+              <view v-if="card.record.maResult || card.record.ghostTypes?.length || card.record.ghostIndicator" class="history__row">
+                <text v-if="card.record.maResult" class="history__mode">
+                  买马：{{ card.record.maResult.tiles.map((t) => tileLabel(t)).join(' ') }}
+                </text>
+                <text v-if="card.record.ghostTypes?.length" class="history__mode">
+                  鬼牌：{{ card.record.ghostTypes.map((t) => tileLabel(tileFromType(t))).join(' ') }}
+                </text>
+                <text v-if="card.record.ghostIndicator" class="history__mode">
+                  指示牌：{{ tileLabel(card.record.ghostIndicator) }}
+                </text>
+              </view>
 
               <view v-if="card.open" class="history__detail">
                 <view v-for="p in card.record.seats" :key="p.seat" class="history__player">
@@ -712,10 +979,11 @@ onMounted(() => {
                       {{ p.seat === card.record.ownSeat ? '我' : (p.nickname ?? `玩家${p.seat}`) }}
                     </text>
                     <text class="history__player-role">
-                      {{ p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}` }}
+                      {{ card.variant === 'sx' || card.variant === 'ermj' ? '—' : (p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}`) }}
                     </text>
-                    <text class="history__player-role">{{ p.isOut ? '已胡' : '未胡' }}</text>
-                    <text v-if="p.fan !== undefined" class="history__player-role">{{ p.fan }} 番</text>
+                    <!-- T32：每座是否胡过读 `won`（血流 isOut 恒 0；旧记录 won 由 T22 读取面补出）。 -->
+                    <text class="history__player-role">{{ p.won ? '已胡' : '未胡' }}</text>
+                    <text v-if="p.fan !== undefined" class="history__player-role">{{ p.fan }} {{ card.variant === 'sx' ? '分' : '番' }}</text>
                     <text class="history__player-score">{{ formatDelta(p.delta) }}</text>
                   </view>
                 </view>
@@ -730,7 +998,15 @@ onMounted(() => {
           这里保证关掉浮层后仍能区分「失败了」与「还没有对局记录」（三段互斥不变）。
         -->
         <text v-else-if="error" class="history__muted">历史战绩加载失败</text>
-        <text v-else class="history__empty">还没有对局记录</text>
+        <view v-else class="history__empty">
+          <image
+            class="history__empty-art"
+            src="/static/ui/empty-state.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <text>还没有对局记录</text>
+        </view>
       </view>
     </view>
 
@@ -869,7 +1145,7 @@ onMounted(() => {
   position: absolute;
   top: calc(100% + $ftl-space-2);
   left: 0;
-  min-width: 120px;
+  min-width: 200px;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -877,6 +1153,22 @@ onMounted(() => {
   border: $ftl-hairline solid rgba($ftl-color-night-deep, 0.8);
   border-radius: $ftl-radius-md;
   background: rgba($ftl-color-night, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+/** 麻将二级子菜单：右侧弹出，定位父级是 `.history__dropdown`。 */
+.history__dropdown-sub {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  min-width: 200px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  margin-left: $ftl-space-2;
+  padding: $ftl-space-2;
+  border: $ftl-hairline solid rgba($ftl-color-night-deep, 0.8);
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night, 0.96);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 .history__dropdown-item {
@@ -895,8 +1187,19 @@ onMounted(() => {
   line-height: 1.4;
   background-image: none;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
+}
+.history__dropdown-label {
+  white-space: nowrap;
+}
+.history__dropdown-arrow {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: rgba($ftl-color-on-primary, 0.5);
+  font-size: $ftl-font-xs;
+  line-height: 1;
 }
 .history__dropdown-item:hover {
   background: rgba($ftl-color-night-deep, 0.5);
@@ -916,11 +1219,17 @@ onMounted(() => {
  */
 .history .history__back {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.history__back-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 .history__title {
   color: $ftl-color-on-primary;
@@ -940,6 +1249,9 @@ onMounted(() => {
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+  background-image: $ftl-art-paper-texture;
+  background-repeat: repeat;
+  background-size: 128px 128px;
 }
 /**
  * 面板内的中性标签字（「加载中…」/静态失败态/空态共用）。Task 6 起失败**原因**在
@@ -951,6 +1263,16 @@ onMounted(() => {
   color: rgba($ftl-color-on-primary, 0.9);
   font-size: $ftl-font-sm;
   line-height: 1.4;
+}
+.history__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.history__empty-art {
+  width: 96px;
+  height: 96px;
 }
 /** 列表：`scroll-view` 是**自己的**滚动容器（舞台整页不滚动，见文件头）。 */
 .history__list {
@@ -1091,8 +1413,8 @@ onMounted(() => {
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

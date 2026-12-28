@@ -24,6 +24,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import type { RoomInfo } from '@fight-the-landlord/protocol';
 import LobbyPage from '../src/pages/lobby/lobby.vue';
+import GamePage from '../src/pages/game/game.vue';
 import type { SocketFactory } from '../src/net/transport';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { clearSession } from '../src/net/storage';
@@ -157,6 +158,8 @@ afterEach(() => {
   stopGameSession();
   clearSession();
   vi.restoreAllMocks();
+  // 传输拒绝用例会 stub 掉整个 `fetch` —— 一律在本文件收口（与 mahjong-rules-intro 同款）。
+  vi.unstubAllGlobals();
 });
 
 describe('➋ 大厅的玩法入口区（玩法卡）', () => {
@@ -198,11 +201,14 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
 
     expect(wrapper.findAll('.lobby__mode')).toHaveLength(1);
     expect(flat(wrapper.find('.lobby__mode-name').text())).toBe('斗地主');
-    expect(flat(wrapper.find('.lobby__mode-tagline').text())).toBe('三人一局，比谁先出完手牌');
+    expect(flat(wrapper.find('.lobby__mode-tagline').text())).toBe('三人经典 / 二人竞技，比谁先出完手牌');
     // R762：卡是 `<button>`（整卡可点），不是 `view` + `@click`。
     expect(wrapper.find('.lobby__mode').element.tagName, '玩法卡用 <button>（R762）').toBe('BUTTON');
-    // R747：斗地主没有图标素材 ⇒ 走**CSS 兜底**（玩法名首字），不白屏。
-    expect(flat(wrapper.find('.lobby__mode-icon-char').text()), '缺素材时图标位走 CSS 兜底').toBe('斗');
+    // R747 图标位：斗地主素材已接入（mode-ddz.png）；CSS 兜底保留但不渲染。
+    const icon = wrapper.find('.lobby__mode-icon');
+    expect(icon.exists(), '图标位渲染为图片').toBe(true);
+    expect(icon.attributes('src'), '斗地主图标素材').toBe('/static/ui/mode-ddz.png');
+    expect(wrapper.find('.lobby__mode-icon-char').exists(), '有素材时不渲染兜底字').toBe(false);
   });
 
   it('info 图标打开玩法规则弹层：内容/关闭/遮罩关闭，且不改变选中玩法', async () => {
@@ -211,6 +217,10 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
 
     const info = wrapper.find('.lobby__mode-info');
     expect(info.exists(), '有 description 时渲染 info 图标').toBe(true);
+    expect(info.find('.lobby__mode-info-icon').attributes('src'), 'info 入口用图标素材').toBe(
+      '/static/ui/icon-info.png',
+    );
+    expect(info.find('.lobby__mode-info-char').exists(), '不再渲染字符 i').toBe(false);
     const before = store.activeMode;
 
     await info.trigger('click');
@@ -225,6 +235,54 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
     await wrapper.find('.lobby__mode-info').trigger('click');
     await wrapper.find('.lobby__rule-dialog').trigger('click');
     expect(wrapper.find('.lobby__rule-dialog').exists(), '点遮罩关闭弹层').toBe(false);
+  });
+
+  it('成都麻将卡不渲染换三张选项（已迁移到玩法页开始游戏前）', async () => {
+    const base = gamesConfig(false) as {
+      code: number;
+      data: { games: Record<string, unknown> } & Record<string, unknown>;
+    };
+    base.data.games.mahjong = {
+      enabled: true,
+      supportedPlayerCounts: [4],
+      defaultPlayerCount: 4,
+      baseScoreLevels: [{ name: '血战档', baseScore: 15 }],
+      freeRoomEnabled: true,
+      goldRoomEnabled: false,
+      friendRoomEnabled: false,
+      entryMultiplier: 10,
+      variants: {
+        xzdd: {
+          enabled: true,
+          entryMultiplier: 10,
+          baseScoreLevels: [{ name: '血战档', baseScore: 15 }],
+          freeRoomEnabled: true,
+          goldRoomEnabled: false,
+          friendRoomEnabled: false,
+          exchangeThreeSelectable: true,
+        },
+      },
+    };
+    const { wrapper } = mountLobby([], base);
+    await flushPromises();
+    expect(wrapper.find('.lobby__exchange').exists(), '大厅玩法列表不再渲染换三张控件').toBe(false);
+    expect(wrapper.findAll('.lobby__mode').length, '正对照：麻将玩法卡正常渲染').toBeGreaterThan(0);
+    expect(flat(wrapper.find('.lobby__modes').text())).toContain('血战到底');
+  });
+
+  it('源码级：lobby.vue 不再残留换三张选择 UI/helper', () => {
+    const lobby = collectSourceFiles().find((f) => f.path === 'src/pages/lobby/lobby.vue')!;
+    expect(lobby, 'lobby.vue 必须在源码扫描集合里').toBeDefined();
+    const code = stripComments(lobby.content);
+    for (const gone of [
+      'lobby__exchange',
+      'selectExchange',
+      'exchangeSelectableOf',
+      'exchangeSelectedOf',
+      'setMahjongExchangeThree',
+    ]) {
+      expect(code, `lobby.vue 不得残留 ${gone}`).not.toContain(gone);
+    }
   });
 
   it('点玩法卡 ⇒ 只写 store 的 activeMode、**不跳页**（片规格 §3 裁决一 · 行为变更）', async () => {
@@ -242,7 +300,11 @@ describe('➋ 大厅的玩法入口区（玩法卡）', () => {
     const setActiveMode = vi.spyOn(store, 'setActiveMode');
     await wrapper.find('.lobby__mode').trigger('click');
 
-    expect(setActiveMode, '点了哪张卡就写哪个玩法 id').toHaveBeenCalledWith('doudizhu');
+    // T27：卡片身份 = 复合键 ⇒ 选中写 `setActiveMode(id, variant)`；斗地主无变体 ⇒ 第二参 undefined。
+    expect(setActiveMode, '点了哪张卡就写哪个玩法 id（+变体）').toHaveBeenCalledWith(
+      'doudizhu',
+      undefined,
+    );
     expect(store.activeMode, '写入落到 store 上').toBe('doudizhu');
     /**
      * 🔴 **本片的行为变更**：片③ 起这里是「一步进入」（`enterMode` → 直接 `navigate('game')`）。
@@ -461,12 +523,25 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
     return { wrapper, store: useGameStore() };
   }
 
+  it('场次图标源码级：.lobby__session-icon 显式 28×28（防 uni-app image 默认盒撑爆）', () => {
+    const src = collectSourceFiles().find((f) => f.path === 'src/pages/lobby/lobby.vue')!.content;
+    const code = stripComments(src);
+    const m = /\.lobby__session-icon\s*\{([^}]*)\}/.exec(code);
+    expect(m, '.lobby__session-icon 规则块必须存在').not.toBeNull();
+    expect(m![1]).toMatch(/width:\s*28px;/);
+    expect(m![1]).toMatch(/height:\s*28px;/);
+  });
+
   it('双开 ⇒ 两个选项（免费场默认选中）；点「金币场」只写 store.roomMode、不跳页', async () => {
     const { wrapper, store } = mountWithConfig(GOLD_CONFIG);
     await flushPromises();
 
     const sessions = wrapper.findAll('.lobby__session');
     expect(sessions.map((s) => flat(s.text()))).toEqual(['免费场', '金币场']);
+    expect(
+      sessions.map((s) => s.find('.lobby__session-icon').attributes('src')),
+      '场次图标：免费场礼券 / 金币场圆金币',
+    ).toEqual(['/static/ui/session-free.png', '/static/ui/coin.png']);
     expect(wrapper.findAll('button.lobby__session'), '双开：两段都是可点按钮').toHaveLength(2);
     expect(flat(wrapper.find('.lobby__session--active').text()), '缺省选中免费场').toBe('免费场');
     expect(useAuthStore().page, '前置：仍在大厅').toBe('lobby');
@@ -494,6 +569,10 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
       freeOnly.wrapper.find('.lobby__session--static').exists(),
       '单开：静态标识仍要显示当前场次',
     ).toBe(true);
+    expect(
+      freeOnly.wrapper.find('.lobby__session--static .lobby__session-icon').attributes('src'),
+      '单开免费：静态标识带礼券图标',
+    ).toBe('/static/ui/session-free.png');
     expect(freeOnly.store.roomMode, '免费场可用 ⇒ 保持缺省').toBe('random');
     freeOnly.wrapper.unmount();
 
@@ -505,6 +584,10 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
     expect(goldOnly.wrapper.findAll('.lobby__session').map((s) => flat(s.text()))).toEqual(['金币场']);
     expect(goldOnly.wrapper.findAll('button.lobby__session'), '单开金币：同样不得渲染按钮').toHaveLength(0);
     expect(goldOnly.wrapper.find('.lobby__session--static').exists()).toBe(true);
+    expect(
+      goldOnly.wrapper.find('.lobby__session--static .lobby__session-icon').attributes('src'),
+      '单开金币：静态标识带圆金币图标',
+    ).toBe('/static/ui/coin.png');
     expect(
       goldOnly.store.roomMode,
       '「免费场」被服务端关掉、金币场开着 ⇒ 选中修复为金币场（否则开始游戏必撞 12010）',
@@ -598,5 +681,430 @@ describe('② 场次切换（免费/金币，按开关渲染；双关空态）',
     expect(wrapper.findAll('.lobby__level'), '卡照常渲染').toHaveLength(2);
     expect(wrapper.find('.lobby__level-need').exists(), '倍率未知 ⇒ 不提示门槛（§2.4）').toBe(false);
     expect(wrapper.find('.lobby__level--locked').exists(), '倍率未知 ⇒ 不置灰（服务端仍是权威）').toBe(false);
+  });
+});
+
+/**
+ * 两变体的后台规则视图（2026-12-05 两变体完整平行）：两套值刻意不同
+ * （封顶 6/5、清七对 5/4）—— 规则弹层若**按卡片变体**取值，两个弹层必须各显示各的；
+ * 任何「都读顶层单值」的旧实现都会在血流弹层里露出血战的 6 番表。
+ */
+const XZDD_CLIENT_VIEW = {
+  scoringPolicy: 'named',
+  fanBase: 1,
+  fanCap: 6,
+  fanTable: { pingHu: 1, qingQiDui: 5 },
+  additiveFanTable: {},
+  optionalFans: {},
+};
+const XLCH_CLIENT_VIEW = {
+  scoringPolicy: 'named',
+  fanBase: 1,
+  fanCap: 5,
+  fanTable: { pingHu: 1, qingQiDui: 4 },
+  additiveFanTable: {},
+  optionalFans: {},
+};
+
+/**
+ * 麻将配置夹具（T27 双卡组 + C2 两变体接线组共用）：
+ *  - 顶层三入口全关 ⇒ 没有 `games` 条目的玩法（斗地主/跑得快）不可见；
+ *  - 麻将 `freeRoomEnabled: true` ⇒ 可玩（`gamePlayable('mahjong')` 为真）；
+ *  - `variants` 缺省 = 旧服务端形态（`variantEnabled('xlch')` fail-safe 为 false）。
+ */
+function mahjongConfig(over: {
+  mahjongEnabled?: boolean;
+  xlchEnabled?: boolean;
+  withVariants?: boolean;
+  withRules?: boolean;
+  xlchLevels?: { name: string; baseScore: number }[];
+} = {}) {
+  return {
+    code: 0,
+    data: {
+      baseScoreLevels: [],
+      friendRoomEnabled: false,
+      freeRoomEnabled: false,
+      goldRoomEnabled: false,
+      reliefEnabled: false,
+      entryMultiplier: 10,
+      version: 3,
+      games: {
+        mahjong: {
+          enabled: over.mahjongEnabled !== false,
+          supportedPlayerCounts: [4],
+          defaultPlayerCount: 4,
+          baseScoreLevels: [
+            { name: '休闲场', baseScore: 15 },
+            { name: '标准场', baseScore: 80 },
+          ],
+          freeRoomEnabled: true,
+          goldRoomEnabled: false,
+          friendRoomEnabled: false,
+          entryMultiplier: 10,
+          ...(over.withVariants === false
+            ? {}
+            : {
+                variants: {
+                  // 2026-12-05 两变体：完整变体配置（新服务端对称交付）。
+                  // `enabled` 是服务端**与总闸合成后**的值（spec D3）—— 夹具按合成后给。
+                  xlch: {
+                    enabled: over.mahjongEnabled !== false && over.xlchEnabled === true,
+                    entryMultiplier: 20,
+                    baseScoreLevels: over.xlchLevels ?? [
+                      { name: '血流场', baseScore: 10 },
+                    ],
+                    freeRoomEnabled: true,
+                    goldRoomEnabled: false,
+                    friendRoomEnabled: false,
+                    // 血流自己的规则视图：与顶层血战视图的番值刻意不同（见上方常量注释）。
+                    ...(over.withRules === false
+                      ? {}
+                      : { mahjongRules: XLCH_CLIENT_VIEW }),
+                  },
+                },
+              }),
+          ...(over.withRules === false
+            ? {}
+            : { mahjongRules: XZDD_CLIENT_VIEW }),
+        },
+      },
+    },
+  };
+}
+
+/**
+ * 血流成河 T27：大厅麻将**双卡**（卡片身份 = `(id, variant)` 复合键）。
+ *
+ * 判据六条：
+ *  ① 两条麻将卡（血战到底 / 血流成河）的 `:key`/选中态/选卡都走 `modeKeyOf`；
+ *  ② **选中态唯一**（两条卡同 `id`，只按 id 判选中会让两卡同时高亮）；
+ *  ③ 可见性 = `variantPlayable(variant)`（enabled ∧ 至少一个场次入口；2026-12-05 两变体起
+ *     不再用 variantEnabled）—— xlch 关闸/旧服务端无 `variants`/半成品 ⇒ 只剩血战卡；
+ *     麻将整体关闸 ⇒ 两张卡都不渲染；
+ *  ④ 管理端关闸后，**已选 xlch** 的大厅重载回落 xzdd（否则下一次匹配必撞 12012）；
+ *  ⑤ 规则弹层按**复合键**查卡：xlch 显示血流流程段 + **后台动态番表段**（不是静态 xzdd 文案）；
+ *  ⑥ 既有 `setActiveMode` 断言同步（复合键解析后写 `(id, variant)`）。
+ *
+ * 夹具把顶层三入口全关 —— 没有 `games` 条目的斗地主/跑得快不渲染，本组只看麻将双卡。
+ */
+describe('血流成河 T27：大厅麻将双卡（复合键）/ xlch 门控 / 规则弹层', () => {
+  function mountMahjong(config: unknown = mahjongConfig({ xlchEnabled: true })) {
+    const { factory } = capturingFactory();
+    startGameSession(factory);
+    stubFetch((call) =>
+      call.url.includes('/config')
+        ? config
+        : call.url.includes('/wallet/balance')
+          ? { code: 0, data: { balance: 100000 } }
+          : { code: 0, data: [] },
+    );
+    useAuthStore().navigate('lobby');
+    const wrapper = mount(LobbyPage, { global: { plugins: [pinia] } });
+    return { wrapper, store: useGameStore() };
+  }
+
+  it('xlch 开闸 ⇒ 两张麻将卡（复合键）；点血流卡写 activeVariant=xlch 且选中态唯一', async () => {
+    const { wrapper, store } = mountMahjong();
+    await flushPromises();
+
+    expect(wrapper.findAll('.lobby__mode-name').map((n) => flat(n.text()))).toEqual([
+      '四川麻将·血战到底',
+      '四川麻将·血流成河',
+    ]);
+    // 缺省选中：血战（xzdd 全局缺省）。
+    expect(store.activeMode).toBe('mahjong');
+    expect(store.activeModeKey).toBe('mahjong:xzdd');
+    let active = wrapper.findAll('.lobby__mode--active');
+    expect(active, '两条卡同 id ⇒ 选中态必须唯一（按复合键判）').toHaveLength(1);
+    expect(flat(active[0]!.text())).toContain('血战到底');
+
+    const setActiveMode = vi.spyOn(store, 'setActiveMode');
+    await wrapper.findAll('.lobby__mode')[1]!.trigger('click');
+
+    expect(setActiveMode, '复合键解析成 (id, variant) 写 store').toHaveBeenCalledWith(
+      'mahjong',
+      'xlch',
+    );
+    expect(store.activeMode).toBe('mahjong');
+    expect(store.activeVariant).toBe('xlch');
+    expect(store.activeModeKey).toBe('mahjong:xlch');
+    active = wrapper.findAll('.lobby__mode--active');
+    expect(active, '点血流卡后仍只有一条选中').toHaveLength(1);
+    expect(flat(active[0]!.text())).toContain('血流成河');
+
+    // 正对照另一半：点回血战 ⇒ 写回 xzdd（不是单向写死）。
+    await wrapper.findAll('.lobby__mode')[0]!.trigger('click');
+    expect(store.activeVariant).toBe('xzdd');
+    expect(wrapper.findAll('.lobby__mode--active')).toHaveLength(1);
+  });
+
+  it('🔴 可见性 = variantPlayable：xlch 关闸/旧服务端无 variants ⇒ 只剩血战卡', async () => {
+    const off = mountMahjong(mahjongConfig({ xlchEnabled: false }));
+    await flushPromises();
+    expect(
+      off.wrapper.findAll('.lobby__mode-name').map((n) => flat(n.text())),
+      'xlch 关闸 ⇒ 血流卡隐藏，血战卡照常',
+    ).toEqual(['四川麻将·血战到底']);
+
+    const legacy = mountMahjong(mahjongConfig({ withVariants: false }));
+    await flushPromises();
+    expect(
+      legacy.wrapper.findAll('.lobby__mode-name').map((n) => flat(n.text())),
+      '旧服务端无 variants ⇒ fail-safe：xlch 卡不渲染',
+    ).toEqual(['四川麻将·血战到底']);
+  });
+
+  it('🔴 总闸关 ⇒ 服务端合成后两变体 enabled 都为 false ⇒ 两张卡都不渲染', async () => {
+    // spec D3：`variants.<v>.enabled` 是服务端**与域总闸合成后**的值 —— 总闸关时两变体
+    // 都是 false，因此 gamePlayable('mahjong')（= 任一 variantPlayable）为假。
+    const { wrapper } = mountMahjong(
+      mahjongConfig({ mahjongEnabled: false, xlchEnabled: true }),
+    );
+    await flushPromises();
+    expect(
+      wrapper.findAll('.lobby__mode'),
+      '没有可玩变体 ⇒ 两张麻将卡都不渲染',
+    ).toHaveLength(0);
+  });
+
+  it('🔴 xlch 被管理端关闭后，已选 xlch 的大厅重载应回落 xzdd', async () => {
+    const store = useGameStore();
+    store.setActiveMode('mahjong', 'xlch');
+    expect(store.activeVariant).toBe('xlch');
+
+    const mounted = mountMahjong(mahjongConfig({ xlchEnabled: false }));
+    await flushPromises();
+
+    expect(mounted.store.activeMode, '玩法仍是麻将（关的是变体，不是玩法）').toBe('mahjong');
+    expect(
+      mounted.store.activeVariant,
+      '客户端已知关闸 ⇒ 必须回落 xzdd（否则下一次匹配必撞服务端 12012）',
+    ).toBe('xzdd');
+    expect(mounted.store.activeModeKey).toBe('mahjong:xzdd');
+    const active = mounted.wrapper.findAll('.lobby__mode--active');
+    expect(active, '选中态落在血战卡上').toHaveLength(1);
+    expect(flat(active[0]!.text())).toContain('血战到底');
+  });
+
+  it('配置拉取失败/传输拒绝（fail-safe）同样回落 xzdd —— 三处 repair 调用点同一处置', async () => {
+    const store = useGameStore();
+    store.setActiveMode('mahjong', 'xlch');
+
+    // ① 信封失败：fail-safe 配置没有 variants ⇒ variantEnabled('xlch') 为 false。
+    const { factory } = capturingFactory();
+    startGameSession(factory);
+    stubFetch(() => ({ code: 10007, message: '下游不可用', data: null }));
+    useAuthStore().navigate('lobby');
+    mount(LobbyPage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(store.activeVariant, '信封失败 ⇒ fail-safe 回落 xzdd').toBe('xzdd');
+
+    // ② 传输拒绝（H5 上 fetch 会抛出）⇒ catch 分支同一处置。
+    store.setActiveMode('mahjong', 'xlch');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    mount(LobbyPage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(store.activeVariant, '传输拒绝（catch 分支）同样回落 xzdd').toBe('xzdd');
+  });
+
+  it('规则弹层按**卡片变体**取规则：xlch 显示血流流程 + 血流番表；xzdd 显示血战流程 + 血战番表', async () => {
+    const { wrapper } = mountMahjong();
+    await flushPromises();
+
+    const wraps = wrapper.findAll('.lobby__mode-wrap');
+    expect(wraps).toHaveLength(2);
+    // 打开血流卡时**选中变体仍是血战**（缺省）⇒ 若弹层读顶层单值/当前变体，下面两条番表断言会红。
+    await wraps[1]!.find('.lobby__mode-info').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.lobby__rule-dialog').exists()).toBe(true);
+    expect(flat(wrapper.find('.lobby__rule-title').text())).toContain(
+      '四川麻将·血流成河 玩法介绍',
+    );
+    const body = flat(wrapper.find('.lobby__rule-body').text());
+    expect(body, 'xlch 流程叙述段').toContain('胡牌后不离场');
+    expect(body, 'xlch 摸打限制文案').toContain('只能打出刚摸的这张');
+    // 动态番表段必须保留，且取**血流变体自己的**规则视图（variants.xlch.mahjongRules）。
+    expect(body).toContain('番型与倍率');
+    expect(body).toContain('封顶 5 番（×16）');
+    expect(body).toContain('清七对 4 番（×8）');
+    expect(body).toContain('流程设置');
+    // 判别力：不得露出血战变体的规则视图（顶层镜像 / 旧单值）。
+    expect(body).not.toContain('封顶 6 番（×32）');
+    expect(body).not.toContain('清七对 5 番（×16）');
+    // 两变体的流程叙述段互斥：血流弹层不得混入血战段。
+    expect(body).not.toContain('一家胡牌后退场');
+
+    // 正对照：血战卡打开的是血战流程段 + 血战变体的动态番表（xzdd 缺省回落顶层单值）。
+    await wrapper.find('.lobby__rule-close').trigger('click');
+    await wraps[0]!.find('.lobby__mode-info').trigger('click');
+    await flushPromises();
+    expect(flat(wrapper.find('.lobby__rule-title').text())).toContain(
+      '四川麻将·血战到底 玩法介绍',
+    );
+    const xzddBody = flat(wrapper.find('.lobby__rule-body').text());
+    expect(xzddBody).toContain('一家胡牌后退场');
+    expect(xzddBody).not.toContain('胡牌后不离场');
+    expect(xzddBody).toContain('封顶 6 番（×32）');
+    expect(xzddBody).toContain('清七对 5 番（×16）');
+    expect(xzddBody).not.toContain('封顶 5 番（×16）');
+  });
+});
+
+/**
+ * C2（2026-12-05 两变体完整平行）：大厅按 `variantPlayable` 渲染卡片、档位/场次/门槛
+ * 按 active variant、规则弹层按卡片变体、`enterLevel` 把变体带进玩法页。
+ *
+ * 夹具沿用本文件的 `mahjongConfig`（config 形状 = `{ code, data: { games: { mahjong } } }`，
+ * 不是顶层 `variants`）；顶层三入口全关 ⇒ 大厅里只可能出现麻将卡。
+ */
+describe('C2：两变体完整平行配置的大厅接线', () => {
+  function mountVariant(config: unknown) {
+    const { factory } = capturingFactory();
+    startGameSession(factory);
+    stubFetch((call) =>
+      call.url.includes('/config')
+        ? config
+        : call.url.includes('/wallet/balance')
+          ? { code: 0, data: { balance: 100000 } }
+          : { code: 0, data: [] },
+    );
+    useAuthStore().navigate('lobby');
+    const wrapper = mount(LobbyPage, { global: { plugins: [pinia] } });
+    return { wrapper, store: useGameStore() };
+  }
+
+  it('🔴 顶层 enabled=false（血战镜像关）+ xlch 完整开 ⇒ 只渲染血流卡，档位用 xlch 自己的表', async () => {
+    // 顶层字段是**血战镜像**（spec §7.1）：客户端不得拿它当两变体的总开关。
+    const config = {
+      code: 0,
+      data: {
+        baseScoreLevels: [],
+        friendRoomEnabled: false,
+        freeRoomEnabled: false,
+        goldRoomEnabled: false,
+        reliefEnabled: false,
+        entryMultiplier: 10,
+        version: 3,
+        games: {
+          mahjong: {
+            enabled: false,
+            baseScoreLevels: [],
+            variants: {
+              xzdd: { enabled: false },
+              xlch: {
+                enabled: true,
+                freeRoomEnabled: true,
+                baseScoreLevels: [{ name: 'B', baseScore: 15 }],
+              },
+            },
+          },
+        },
+      },
+    };
+    const { wrapper, store } = mountVariant(config);
+    await flushPromises();
+
+    expect(wrapper.findAll('.lobby__mode')).toHaveLength(1);
+    expect(wrapper.text()).toContain('血流成河');
+    expect(wrapper.text()).toContain('底分 15');
+    expect(store.activeVariant, '血战不可玩 ⇒ 配置到达后自动落血流').toBe('xlch');
+  });
+
+  it('🔴 半成品 variants.xlch（只有 enabled+倍率，无档位/场次）⇒ 血流卡不渲染、不出现空档位；血战旧回落照常', async () => {
+    const config = mahjongConfig({ xlchEnabled: true });
+    // 旧服务端形态：变体 wire 只有两键（spec §7.1「半成品 variants 兼容」）。
+    config.data.games.mahjong.variants!.xlch = {
+      enabled: true,
+      entryMultiplier: 20,
+    } as never;
+    const { wrapper, store } = mountVariant(config);
+    await flushPromises();
+
+    // variantEnabled('xlch') 为 true 但 variantPlayable 为 false ⇒ 卡不得渲染
+    // （旧实现用 variantEnabled 门控 ⇒ 这格会多出一张空卡）。
+    expect(wrapper.findAll('.lobby__mode-name').map((n) => flat(n.text()))).toEqual([
+      '四川麻将·血战到底',
+    ]);
+    expect(store.activeVariant, '半成品不得被选中').toBe('xzdd');
+    // 血战沿用旧回落（xzdd 缺 variants.xzdd ⇒ 回落 games.mahjong 镜像）⇒ 两张档位卡。
+    expect(wrapper.findAll('.lobby__level-base').map((n) => flat(n.text()))).toEqual([
+      '底分 15',
+      '底分 80',
+    ]);
+    expect(wrapper.find('.lobby__levels-empty').exists(), '不是空表状态').toBe(false);
+  });
+
+  it('场次/档位/门槛提示按 active variant：血战免费场 ×10；血流金币场 ×20', async () => {
+    const config = mahjongConfig({
+      xlchEnabled: true,
+      xlchLevels: [{ name: '血流场', baseScore: 15 }],
+    });
+    const mahjong = config.data.games.mahjong;
+    // 两变体刻意给不同场次与倍率：血战=免费场×10，血流=金币场×20。
+    mahjong.variants!.xlch.freeRoomEnabled = false;
+    mahjong.variants!.xlch.goldRoomEnabled = true;
+    const { wrapper, store } = mountVariant(config);
+    await flushPromises();
+
+    expect(store.activeVariant).toBe('xzdd');
+    expect(wrapper.findAll('.lobby__session').map((n) => flat(n.text()))).toEqual(['免费场']);
+    expect(wrapper.find('.lobby__level-need').exists(), '免费场无门槛').toBe(false);
+
+    await wrapper.findAll('.lobby__mode')[1]!.trigger('click');
+    await flushPromises();
+
+    expect(store.activeVariant).toBe('xlch');
+    expect(store.roomMode, '血流只开金币场 ⇒ 场次修复为金币场').toBe('gold');
+    expect(wrapper.findAll('.lobby__session').map((n) => flat(n.text()))).toEqual(['金币场']);
+    expect(wrapper.findAll('.lobby__level-need').map((n) => flat(n.text()))).toEqual([
+      '需 ≥ 300 金币',
+    ]);
+
+    // 正对照：切回血战 ⇒ 场次回免费场、门槛行消失（不是单向写死）。
+    await wrapper.findAll('.lobby__mode')[0]!.trigger('click');
+    await flushPromises();
+    expect(store.roomMode).toBe('random');
+    expect(wrapper.find('.lobby__level-need').exists()).toBe(false);
+  });
+
+  it('enterLevel 带变体：点血流的底分卡 ⇒ 变体+底分跨页，玩法页标题/场次按血流', async () => {
+    const config = mahjongConfig({
+      xlchEnabled: true,
+      xlchLevels: [
+        { name: '血流场', baseScore: 10 },
+        { name: '血流高倍场', baseScore: 20 },
+      ],
+    });
+    const { wrapper, store } = mountVariant(config);
+    await flushPromises();
+
+    await wrapper.findAll('.lobby__mode')[1]!.trigger('click');
+    await flushPromises();
+    expect(store.activeVariant).toBe('xlch');
+
+    const setSelected = vi.spyOn(store, 'setSelectedBaseScore');
+    const levels = wrapper.findAll('.lobby__level');
+    expect(levels).toHaveLength(2);
+    await levels[1]!.trigger('click');
+
+    expect(setSelected, '点底分卡必须真的写选中值').toHaveBeenCalledWith(20);
+    expect(store.activeVariant, '进页前变体仍在跨页载体上').toBe('xlch');
+    expect(useAuthStore().page, '点底分卡 ⇒ 进开始游戏页').toBe('game');
+
+    // 玩法页真的读到血流变体的标题与场次（同一条 store 跨页载体）。
+    wrapper.unmount();
+    const game = mount(GamePage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(flat(game.find('.game__title').text())).toBe('四川麻将·血流成河');
+    expect(flat(game.find('.game__scene-name').text())).toBe('血流高倍场');
+    expect(flat(game.find('.game__scene-base').text())).toBe('底分 20');
+    game.unmount();
   });
 });

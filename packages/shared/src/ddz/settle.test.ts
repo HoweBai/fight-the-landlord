@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateOutbound } from '@fight-the-landlord/protocol';
-import type { Card } from '@fight-the-landlord/protocol';
+import type { Card, DdzRulesConfig } from '@fight-the-landlord/protocol';
 import { settleGame } from './settle';
 import { GameState, type GameSession } from './types';
 import { createSession, dealCards } from './game';
@@ -23,6 +23,7 @@ function finishedSession(
     baseScore?: number;
     /** 打乱 players 顺序，用来暴露「下标 ≠ 座位」的 C2 缺陷。 */
     playerOrder?: number[];
+    rules?: DdzRulesConfig;
   },
 ): GameSession {
   const landlordSeat = over.landlordSeat ?? 0;
@@ -51,6 +52,7 @@ function finishedSession(
       consecutivePasses: 0,
     },
     bidPhase: { ...base.bidPhase, bidMultiplier: over.bidMultiplier ?? 1 },
+    ...(over.rules === undefined ? {} : { rules: over.rules }),
   };
 }
 
@@ -139,5 +141,41 @@ describe('settleGame', () => {
     const r = settleGame(finishedSession({ winner: 'farmer', landlordPlays: 3 }));
     expect(r.winner).toBe('farmer');
     expect(r.farmerSeats).toHaveLength(2);
+  });
+
+  it('好友房计分规则：炸弹/春天关闭与封顶倍数', () => {
+    const offBomb = settleGame(
+      finishedSession({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 2,
+        farmerPlays: 2,
+        rules: { bombMultiplierEnabled: false, springMultiplierEnabled: true, multiplierCap: null },
+      }),
+    );
+    expect(offBomb.multiplier).toBe(2);
+
+    const offSpring = settleGame(
+      finishedSession({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 0,
+        farmerPlays: 0,
+        rules: { bombMultiplierEnabled: true, springMultiplierEnabled: false, multiplierCap: null },
+      }),
+    );
+    expect(offSpring.spring).toBe('spring');
+    expect(offSpring.multiplier).toBe(2);
+
+    const capped = settleGame(
+      finishedSession({
+        winner: 'landlord',
+        bidMultiplier: 2,
+        bombCount: 2,
+        farmerPlays: 0,
+        rules: { bombMultiplierEnabled: true, springMultiplierEnabled: true, multiplierCap: 4 },
+      }),
+    );
+    expect(capped.multiplier).toBe(4);
   });
 });

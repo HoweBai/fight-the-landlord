@@ -1,35 +1,70 @@
 <script setup lang="ts">
 /**
- * 四川麻将·血战到底牌桌（T11）。
+ * 四川麻将·血战到底牌桌（川麻红金牌桌 v21 装配）。
  *
  * 与 DdzBoard/PdkBoard 同一套边界：只收 props、只 emit（不读 store）；
  * 所有合法性/番数/可响应动作都来自 `MahjongPlayerView`（`claimsForMe`/`activeSeats`/
  * `tingTiles` 等），客户端只做**展示性**选择与按钮禁用。
  *
- * 多行动者窗口：`activeSeats` 含我 ⇒ 本窗口轮到我；动作原样回传 `view.windowId`
- *（服务端用它接受窗口内的过期 baseVersion）。
+ * v21 装配契约：
+ *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 116×48 座位牌 + 四槽骑边角标 / 牌河固定环 19+N /
+ *    听牌固定带 / 决策带只盖自家河 / 居中操作条复用决策带槽位）；
+ *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；副露在 Board 兄弟层；
+ *  - 手牌张数 = 实际渲染张数（`displayTiles` / `revealedHands`），`drawnSlot` 独立布尔；
+ *  - 听牌只在 `play/claim/rob` 相位展示（exchange/lack 门控）；
+ *  - 座位牌内只有头像/昵称/分数；缺/状态/庄/托四槽浮标按 `layout.cornerBadges` 贴角独立渲染；
+ *  - 提示（再点一次出牌 / 先打完X）移入 Hub 状态行，无 `.mj__hand-hint` 浮条；
+ *  - 无新 JS 计时器。
  */
-import { computed, inject, ref, watch, onMounted } from 'vue';
+import { computed, inject, onMounted, onUnmounted, ref, watch, type CSSProperties } from 'vue';
+import { hintIconSrc } from '../../../game/ui-icons';
 import {
   MAHJONG_SUIT_NAMES,
+  buildMahjongRuleSummary,
+  buildMahjongRuleSummaryCompact,
   sortTiles,
+  tileLabel,
+  isHongzhongVariant,
+  isXlchFlow,
+  isValidMahjongExchangePick,
   tileType,
   type MahjongAction,
   type MahjongClaimOption,
+  type MahjongHuInfo,
   type MahjongMeldView,
+  type MahjongPhase,
   type MahjongPlayerView,
   type MahjongSuit,
   type Tile,
 } from '@fight-the-landlord/protocol';
 import { CANVAS_METRICS_KEY } from '../../../composables/useLandscapeCanvas';
-import { mahjongTableLayout, type Rect } from '../../../game/mahjong-layout';
+import {
+  mahjongHudScale,
+  mahjongTableLayoutV21,
+  type MeldLayoutV21,
+  type Rect,
+  type RiverLayoutV21,
+  type SeatLoadV21,
+  type TableInputV21,
+} from '../../../game/mahjong-layout-v21';
+import {
+  claimSource,
+  visibleDiscards,
+  visibleIndexMap,
+  type ClaimSourceInfo,
+  type VisibleDiscardsOpts,
+} from '../../../game/mahjong-claims';
+import { meldKey, parseMeldKey } from '../../../game/mahjong-keys';
+import { lackRecommendationOf } from '../../../game/mahjong-lack-recommend';
 import MahjongSeatChip from './MahjongSeatChip.vue';
 import MahjongHandBacks from './MahjongHandBacks.vue';
 import MahjongRiver from './MahjongRiver.vue';
-import MahjongCenter from './MahjongCenter.vue';
+import MahjongHub from './MahjongHub.vue';
 import MahjongTile from './MahjongTile.vue';
-import MahjongHuBanner from './MahjongHuBanner.vue';
-import ClaimTile from './ClaimTile.vue';
+import MahjongMeld from './MahjongMeld.vue';
+import MahjongSeatCallout from './MahjongSeatCallout.vue';
+import MahjongDecisionTray from './MahjongDecisionTray.vue';
+import MahjongPlayActions from './MahjongPlayActions.vue';
 import { haptic } from '../../../feedback/haptics';
 
 const props = defineProps<{
@@ -49,43 +84,336 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'mahjong', action: MahjongAction, windowId?: string): void;
+  /** 手牌被点选（换三张多选 / 出牌选中；选牌音效由页面接线，Board 不碰音频）。 */
+  (e: 'select'): void;
   (e: 'trustee', on: boolean): void;
   (e: 'more'): void;
   (e: 'leave'): void;
 }>();
 
+type Side = 'top' | 'left' | 'right' | 'self';
+
 const me = computed(() => props.mySeat ?? 0);
-const leftSeat = computed(() => (me.value + 3) % 4);
-const rightSeat = computed(() => (me.value + 1) % 4);
-const topSeat = computed(() => (me.value + 2) % 4);
+const ghostTypeSet = computed(() => new Set(props.view?.ghostTypes ?? []));
+function isGhostTile(tile: Tile): boolean {
+  return ghostTypeSet.value.has(tileType(tile));
+}
+/** 鬼牌默认不可出；只有手牌全为鬼牌时允许打出（无牌可打例外）。 */
+function isGhostBlocked(tile: Tile): boolean {
+  if (!isGhostTile(tile)) return false;
+  return (props.view?.hand ?? []).some((t) => !isGhostTile(t));
+}
+const seatCount = computed(() => (props.view?.playerCount === 2 ? 2 : 4));
+const isTwoPlayer = computed(() => seatCount.value === 2);
+const leftSeat = computed(() => (isTwoPlayer.value ? -1 : (me.value + 3) % 4));
+const rightSeat = computed(() => (isTwoPlayer.value ? -1 : (me.value + 1) % 4));
+const topSeat = computed(() => (me.value + (isTwoPlayer.value ? 1 : 2)) % seatCount.value);
 
 /** revealedHands 防御性排序：服务端返回可能是原始未排序的手牌顺序。 */
 const sortedRevealedHands = computed(() =>
   props.view?.revealedHands.map((r) => ({ ...r, tiles: sortTiles(r.tiles) })) ?? [],
 );
 
-// —— 比例布局（Task 8）：画布尺寸由 LandscapeStage provide；独立挂载回退 1334×750 ——
 const stageMetrics = inject(CANVAS_METRICS_KEY, null);
 const canvas = computed(() => stageMetrics?.value ?? { width: 1334, height: 750, scale: 1 });
+const hudScale = computed(() => mahjongHudScale(canvas.value.scale));
 const canvasH = computed(() =>
   Number.isFinite(canvas.value.height) && canvas.value.height > 0 ? canvas.value.height : 750,
 );
 
-function seatLoad(seat: number) {
+const view = computed(() => props.view);
+const phase = computed(() => props.view?.state ?? null);
+const hubPhase = computed<MahjongPhase>(() => phase.value ?? 'draw');
+const hand = computed<readonly Tile[]>(() => sortTiles(props.view?.hand ?? []));
+const myRevealed = computed(
+  () => sortedRevealedHands.value.find((r) => r.seat === me.value) ?? null,
+);
+const wallCount = computed(() => props.view?.wallCount ?? 0);
+const dealerSeat = computed(() => props.view?.dealerSeat ?? 0);
+const activeSeats = computed<number[]>(() => [...(props.view?.activeSeats ?? [])]);
+const amActive = computed(() => activeSeats.value.includes(me.value));
+/** v18 缺门出牌引导：只在「我的出牌回合」暴露必打缺门。 */
+const mustDiscardSuit = computed(() =>
+  phase.value === 'play' && amActive.value ? (props.view?.mustDiscardSuit ?? null) : null,
+);
+const mustDiscardName = computed(() =>
+  mustDiscardSuit.value === null ? '' : MAHJONG_SUIT_NAMES[mustDiscardSuit.value],
+);
+const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsForMe ?? [])]);
+/** 血流成河：所有 xlch 差异化行为一律以此为门控（xzdd/缺省 = 血战零变化）。 */
+const isXlch = computed(() => isXlchFlow(props.view?.variant));
+const isTdh = computed(() => props.view?.variant === 'tdh');
+const isSx = computed(() => props.view?.variant === 'sx');
+const declaredTingSeats = computed<boolean[]>(() => props.view?.declaredTing ?? []);
+const isSxMyDeclared = computed(
+  () => isSx.value && declaredTingSeats.value[me.value] === true,
+);
+/** 我是否已胡（血流已胡不退场，`isOut` 仍专用于血战退场态）。 */
+const huedXlch = computed(
+  () => isXlch.value && (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
+);
+/** S3：红中玩法规则读取（镜像 hzRulesOf：hz 变体 + preset='chengdu_hz' + hz；旧视图缺字段按 null）。 */
+const hzHongzhong = computed(() => {
+  const v = props.view;
+  if (!v || !isHongzhongVariant(v.variant ?? 'xzdd')) return null;
+  if (v.mahjongRules?.preset !== 'chengdu_hz' || !v.mahjongRules.hz) return null;
+  return v.mahjongRules.hz.hongzhong;
+});
+/** S6：exchangeable=true 时换三张允许红中补任意花色（旧视图/缺字段按 false 不抛）。 */
+const exchangeAllowRedDragon = computed(() => hzHongzhong.value?.exchangeable === true);
+function isRedDragonTile(t: Tile): boolean {
+  return t.s === 4 && t.r === 1;
+}
+/** 血流已胡摸到红中且 discardable=false：放宽摸一打一（任意非红中 / 仅红中兜底）。 */
+const hzRedFallbackRelax = computed(() => {
+  const hz = hzHongzhong.value;
+  if (!hz || hz.discardable !== false || !huedXlch.value) return false;
+  const draw = props.view?.lastDrawTile;
+  return !!draw && isRedDragonTile(draw);
+});
+/** 手牌区唯一渲染源：血战已胡 ⇒ 亮牌快照；血流已胡者继续渲染本人手牌。 */
+const shownRevealedHand = computed(() => (huedXlch.value ? null : myRevealed.value));
+
+const myTrustee = computed(() => props.view?.trustees[me.value] ?? false);
+const sceneBase = computed<number | null>(() => props.view?.baseScore ?? null);
+const tingTiles = computed<readonly Tile[]>(() => props.view?.tingTiles ?? []);
+/** v21 D8：听牌只在 play/claim/rob 展示（服务端 lack 阶段也可能下发）。 */
+const tingVisible = computed(
+  () => phase.value === 'play' || phase.value === 'claim' || phase.value === 'rob',
+);
+const myIsOut = computed(() => props.view?.isOut?.[me.value] ?? false);
+const myHuShown = computed(() =>
+  (props.view?.huInfos ?? []).some((h) => h.seat === me.value),
+);
+const myTingVisible = computed(
+  () => tingVisible.value && !myIsOut.value && !huedXlch.value && !myHuShown.value,
+);
+const shownTingTiles = computed<readonly Tile[]>(() =>
+  myTingVisible.value ? tingTiles.value : [],
+);
+
+const claimSrc = computed<ClaimSourceInfo>(() =>
+  props.view
+    ? claimSource(props.view, me.value)
+    : { tile: null, sourceSeat: null, canClick: false, claimSourceMeldKey: null },
+);
+
+const discardClickTarget = ref<Tile | null>(null);
+
+const visibleClaims = computed<MahjongClaimOption[]>(() => {
+  if (!huedXlch.value) return myClaims.value;
+  if (phase.value === 'claim' || phase.value === 'rob') {
+    return myClaims.value.filter((o) => o.claim === 'hu' || o.claim === 'pass');
+  }
+  if (phase.value === 'play') {
+    return myClaims.value.filter((o) => {
+      if (o.claim !== 'gang' || !o.tile) return true;
+      const t = o.tile;
+      return hand.value.filter((x) => x.s === t.s && x.r === t.r).length < 4;
+    });
+  }
+  return myClaims.value;
+});
+const filteredClaims = computed<MahjongClaimOption[]>(() => {
+  const target = discardClickTarget.value;
+  if (!target) return visibleClaims.value;
+  const type = tileType(target);
+  // 「过」不属于某个牌型过滤，始终保留（D10：只在服务端未给 pass 时省略）。
+  return visibleClaims.value.filter(
+    (o) => o.claim === 'pass' || (o.tile != null && tileType(o.tile) === type),
+  );
+});
+
+function riverOf(seat: number): RiverLayoutV21 {
+  if (seat === topSeat.value) return layout.value.rivers.top;
+  if (seat === leftSeat.value) return layout.value.rivers.left;
+  if (seat === rightSeat.value) return layout.value.rivers.right;
+  return layout.value.rivers.own;
+}
+function claimSourceIndexFor(seat: number): number | null {
+  if (!claimSrc.value.canClick || claimSrc.value.sourceSeat !== seat) return null;
+  const latest = riverOf(seat).latestIndex;
+  return latest !== null && latest >= 0 ? latest : null;
+}
+function onDiscardClick(seat: number, payload: { tile: Tile; index: number }): void {
+  if (!claimSrc.value.canClick || claimSrc.value.sourceSeat !== seat) return;
+  const sourceIndex = claimSourceIndexFor(seat);
+  if (sourceIndex === null || payload.index !== sourceIndex) return;
+  discardClickTarget.value =
+    discardClickTarget.value && tileType(discardClickTarget.value) === tileType(payload.tile)
+      ? null
+      : payload.tile;
+}
+const claimsSignature = computed(() =>
+  myClaims.value
+    .map(
+      (o) =>
+        `${o.claim}:${o.tile ? tileType(o.tile) : '-'}:${(o.tiles ?? []).map(tileType).sort().join('.')}`,
+    )
+    .join(','),
+);
+const claimSourceSignature = computed(() => {
+  const src = claimSrc.value;
+  return `${src.canClick}:${src.sourceSeat ?? '-'}:${src.tile ? tileType(src.tile) : '-'}`;
+});
+watch(phase, (to) => {
+  if (to !== 'claim') discardClickTarget.value = null;
+});
+watch(claimsSignature, () => {
+  discardClickTarget.value = null;
+});
+watch(claimSourceSignature, () => {
+  discardClickTarget.value = null;
+});
+
+const meldsBySeat = computed<MahjongMeldView[][]>(() =>
+  props.view?.melds ?? Array.from({ length: seatCount.value }, () => []),
+);
+const serverDiscards = computed<Tile[][]>(() =>
+  props.view?.discards ?? Array.from({ length: seatCount.value }, () => []),
+);
+function visibleOptsFor(seat: number): VisibleDiscardsOpts {
   return {
-    discards: (props.view?.discards[seat] ?? []).length,
-    melds: (props.view?.melds[seat] ?? []).length,
+    phase: phase.value ?? 'play',
+    windowId: props.view?.windowId ?? null,
+    seat,
+    sourceSeat: claimSrc.value.sourceSeat === seat ? seat : null,
   };
 }
-const loads = computed(() => ({
-  top: seatLoad(topSeat.value),
-  left: seatLoad(leftSeat.value),
-  right: seatLoad(rightSeat.value),
-  self: seatLoad(me.value),
-}));
-const layout = computed(() =>
-  mahjongTableLayout(canvas.value.width, canvas.value.height, loads.value),
+const visibleBySeat = computed<Tile[][]>(() => {
+  if (!props.view) return Array.from({ length: seatCount.value }, () => []);
+  return Array.from({ length: seatCount.value }, (_, seat) => seat).map((seat) =>
+    visibleDiscards(serverDiscards.value[seat] ?? [], meldsBySeat.value, visibleOptsFor(seat)),
+  );
+});
+
+// —— 摸牌分离 / display 顺序（保留 T9 行为） ——
+const drawnType = ref<number | null>(null);
+const prevHandTypes = ref<number[]>([]);
+let handBootstrapped = false;
+function findAdded(prev: number[], next: number[]): number | null {
+  const counts = new Map<number, number>();
+  for (const t of prev) counts.set(t, (counts.get(t) ?? 0) + 1);
+  for (const t of next) {
+    const c = counts.get(t) ?? 0;
+    if (c > 0) counts.set(t, c - 1);
+    else return t;
+  }
+  return null;
+}
+function sameTypes(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  const counts = new Map<number, number>();
+  for (const t of a) counts.set(t, (counts.get(t) ?? 0) + 1);
+  for (const t of b) {
+    const c = counts.get(t) ?? 0;
+    if (c <= 0) return false;
+    counts.set(t, c - 1);
+  }
+  return true;
+}
+watch(
+  () => (props.view?.hand ?? []).map((t) => tileType(t)),
+  (next) => {
+    if (!handBootstrapped) {
+      handBootstrapped = true;
+      prevHandTypes.value = next;
+      return;
+    }
+    const prev = prevHandTypes.value;
+    if (sameTypes(prev, next)) return;
+    drawnType.value = next.length === prev.length + 1 ? findAdded(prev, next) : null;
+    prevHandTypes.value = next;
+  },
+  { immediate: true },
 );
+watch(
+  () => props.view?.state,
+  (to) => {
+    if (to === 'exchange' || to === 'ended' || to === undefined) drawnType.value = null;
+  },
+);
+interface HandEntry {
+  tile: Tile;
+  drawn: boolean;
+  dealNonce: number | null;
+}
+/**
+ * 当前行动者视图的 lastDrawTile（含杠后补牌）：即使手牌数减少（杠换牌）也能定位摸牌位。
+ * 仅在 play 且我是 currentPlayer 时服务端才下发；非本人/非 play 恒 null。
+ */
+const serverDrawnType = computed<number | null>(() => {
+  if (phase.value !== 'play') return null;
+  if ((props.view?.currentPlayer ?? -1) !== me.value) return null;
+  const last = props.view?.lastDrawTile;
+  return last ? tileType(last) : null;
+});
+const effectiveDrawnType = computed<number | null>(() =>
+  serverDrawnType.value !== null ? serverDrawnType.value : drawnType.value,
+);
+const displayTiles = computed<HandEntry[]>(() => {
+  const entries = hand.value.map((t) => ({ tile: t, drawn: false, dealNonce: dealEpoch.value }));
+  const drawnTarget = effectiveDrawnType.value;
+  if (drawnTarget === null) return entries;
+  const idx = entries.findIndex((e) => tileType(e.tile) === drawnTarget);
+  if (idx < 0) return entries;
+  const [entry] = entries.splice(idx, 1);
+  return [...entries, { tile: entry!.tile, drawn: true, dealNonce: null }];
+});
+
+// —— v21 布局输入：实际渲染张数 + 独立 drawnSlot ——
+function revealedFor(seat: number) {
+  return sortedRevealedHands.value.find((r) => r.seat === seat) ?? null;
+}
+const loads = computed<TableInputV21>(() => {
+  const seatLoad = (seat: number): SeatLoadV21 => {
+    const rev = revealedFor(seat);
+    let handCount: number;
+    if (seat === me.value) {
+      handCount = shownRevealedHand.value
+        ? shownRevealedHand.value.tiles.length
+        : displayTiles.value.length;
+    } else {
+      handCount = rev ? rev.tiles.length : (props.view?.cardCounts[seat] ?? 0);
+    }
+    const drawnSlot =
+      seat === me.value &&
+      !shownRevealedHand.value &&
+      displayTiles.value.some((e) => e.drawn);
+    return {
+      discards: visibleBySeat.value[seat]?.length ?? 0,
+      meldSizes: (props.view?.melds[seat] ?? []).map((m) => m.tiles.length),
+      handCount: Math.max(1, handCount),
+      drawnSlot,
+      revealed: rev !== null,
+    };
+  };
+  return {
+    self: seatLoad(me.value),
+    top: seatLoad(topSeat.value),
+    left: seatLoad(leftSeat.value),
+    right: seatLoad(rightSeat.value),
+    tingCount: shownTingTiles.value.length,
+  };
+});
+const layout = computed(() =>
+  mahjongTableLayoutV21(canvas.value.width, canvas.value.height, loads.value, {
+    hudScale: hudScale.value,
+  }),
+);
+const rootVars = computed<Record<string, string>>(() => {
+  const h = layout.value.hud;
+  return {
+    '--mj-u': `${layout.value.u}`,
+    '--mj-hs': `${h}`,
+    '--mj-hs-hub': `${Math.min(h, 1.15)}`,
+    '--mj-hs-tray': `${h}`,
+    '--mj-hs-lack': `${Math.min(h, 1.2)}`,
+    '--mj-hs-soft': `${Math.min(h, 1.15)}`,
+    '--mj-hs-bar': `${Math.min(h, 1.3)}`,
+  };
+});
+
 function rectStyle(r: Rect) {
   return {
     position: 'absolute' as const,
@@ -98,38 +426,158 @@ function rectStyle(r: Rect) {
 const handStyle = computed(() => ({
   ...rectStyle(layout.value.hand.rect),
   gap: `${layout.value.hand.gap}px`,
-  '--mj-tile-lift': `${10 * layout.value.s}px`,
+  '--mj-tile-lift': `${layout.value.hand.lift}px`,
 }));
-const actionsStyle = computed(() => ({
+const tingStyle = computed(() => ({
+  ...rectStyle(layout.value.ting.rect),
+  display: 'grid',
+  gridTemplateColumns: `repeat(${Math.max(1, layout.value.ting.cols)}, ${layout.value.ting.tileW}px)`,
+  gridAutoRows: `${layout.value.ting.tileH}px`,
+  gap: `${layout.value.ting.gap}px`,
+}));
+const tingLabelStyle = computed(() => ({
   position: 'absolute' as const,
-  right: `${layout.value.actions.rightOffset}px`,
-  bottom: `${layout.value.actions.bottomOffset}px`,
-  maxWidth: `${layout.value.actions.maxWidth}px`,
-  minHeight: `${layout.value.actions.minHeight}px`,
-  zIndex: 3,
+  left: `${layout.value.ting.rect.left - 8 * layout.value.u}px`,
+  top: `${layout.value.ting.rect.top + layout.value.ting.rect.height / 2}px`,
+  transform: 'translate(-100%, -50%)',
+}));
+const hubStyle = computed(() => ({
+  position: 'absolute' as const,
+  left: `${layout.value.hub.cx - 80}px`,
+  top: `${layout.value.hub.cy - 80}px`,
+  width: '160px',
+  height: '160px',
+  transform: `scale(${layout.value.u})`,
+  transformOrigin: 'center',
 }));
 const trusteeMaskStyle = computed(() => ({
-  bottom: `${canvasH.value - (layout.value.hand.rect.top - 8 * layout.value.s)}px`,
+  bottom: `${canvasH.value - (layout.value.hand.rect.top - 8 * layout.value.u)}px`,
 }));
 
-const view = computed(() => props.view);
-const phase = computed(() => props.view?.state ?? null);
-const hand = computed<readonly Tile[]>(() => sortTiles(props.view?.hand ?? []));
-const myRevealed = computed(
-  () => sortedRevealedHands.value.find((r) => r.seat === me.value) ?? null,
+// —— 顶栏规则摘要 / 弹层 ——
+const compactRules = computed(() =>
+  props.view
+    ? buildMahjongRuleSummaryCompact(props.view.mahjongRules, props.view.variant ?? 'xzdd')
+    : '',
 );
-const wallCount = computed(() => props.view?.wallCount ?? 0);
-const dealerSeat = computed(() => props.view?.dealerSeat ?? 0);
-const activeSeats = computed<readonly number[]>(() => props.view?.activeSeats ?? []);
-const amActive = computed(() => activeSeats.value.includes(me.value));
-const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsForMe ?? [])]);
-const myTrustee = computed(() => props.view?.trustees[me.value] ?? false);
-const sceneBase = computed<number | null>(() => props.view?.baseScore ?? null);
-const tingTiles = computed<readonly Tile[]>(() => props.view?.tingTiles ?? []);
+const rulesAria = computed(() =>
+  compactRules.value ? `规则：${compactRules.value}` : '',
+);
+const fullRules = computed(() =>
+  props.view
+    ? buildMahjongRuleSummary(props.view.mahjongRules, props.view.variant ?? 'xzdd')
+    : '',
+);
+const rulesOpen = ref(false);
+watch(
+  () => props.settlementRevealed,
+  (on) => {
+    if (on) rulesOpen.value = false;
+  },
+);
+watch(
+  () => props.view?.roomCode,
+  () => {
+    rulesOpen.value = false;
+  },
+);
 
-/** 手牌可选的条件：交互开启 + 未结算 + （换三张窗口 | 出牌窗口）。 */
+/** 顶栏标题：场次 + 底分合成一行。 */
+const barTitle = computed(() => {
+  const parts: string[] = [];
+  if (props.levelName) parts.push(props.levelName);
+  if (sceneBase.value !== null) parts.push(`底分 ${sceneBase.value}`);
+  return parts.join(' · ');
+});
+
+// —— last-discard：serverDiscards 绝对下标 → 可见窗口 latest ——
+const initialDiscards = props.view?.discards ?? [];
+function seededLastAbs(seat: number): number | null {
+  const len = initialDiscards[seat]?.length ?? 0;
+  return len > 0 ? len - 1 : null;
+}
+const lastDiscardAbs = ref<Array<number | null>>(
+  Array.from({ length: seatCount.value }, (_, seat) => seededLastAbs(seat)),
+);
+const prevDiscardLens = ref<number[]>(
+  Array.from({ length: seatCount.value }, (_, seat) => initialDiscards[seat]?.length ?? 0),
+);
+watch(
+  () => (props.view?.discards ?? []).map((d) => d.length),
+  (lens) => {
+    for (let seat = 0; seat < seatCount.value; seat += 1) {
+      const len = lens[seat] ?? 0;
+      const prev = prevDiscardLens.value[seat] ?? 0;
+      if (len > prev) lastDiscardAbs.value[seat] = len - 1;
+      else if (len < prev) lastDiscardAbs.value[seat] = null;
+      prevDiscardLens.value[seat] = len;
+    }
+  },
+);
+function latestIndexFor(seat: number, river: RiverLayoutV21): number | null {
+  const abs = lastDiscardAbs.value[seat];
+  if (abs == null) return null;
+  const map = visibleIndexMap(
+    serverDiscards.value[seat] ?? [],
+    meldsBySeat.value,
+    visibleOptsFor(seat),
+  );
+  const vis = map[abs];
+  if (vis == null || vis < 0) return null;
+  if (vis < river.windowStart || vis >= river.windowStart + river.windowCount) return null;
+  return vis - river.windowStart;
+}
+
+// —— 发牌：dealEpoch / dealNonce ——
+const dealEpoch = ref<number | null>(
+  props.view &&
+    props.view.version === 1 &&
+    (props.view.state === 'exchange' || props.view.state === 'lack')
+    ? 1
+    : null,
+);
+const seenRevealedSeats = new Set<number>((props.view?.revealedHands ?? []).map((r) => r.seat));
+const revealNonce = ref(0);
+const seenHuCounts = new Map<number, number>();
+const initialBootDone = ref(false);
+const seenMeldKeys = new Set<string>();
+const newMeldKeySet = ref<Set<string>>(new Set());
+const maxHuSeen = ref(props.view?.huInfos.length ?? 0);
+const huFlashKey = ref(0);
+
+watch(
+  () => props.view?.state,
+  (to, from) => {
+    if (to === 'exchange' && from !== 'exchange' && props.view?.version === 1) {
+      dealEpoch.value = props.view?.version ?? null;
+      seenRevealedSeats.clear();
+      revealNonce.value = 0;
+      seenHuCounts.clear();
+      maxHuSeen.value = props.view?.huInfos.length ?? 0;
+    }
+  },
+);
+watch(
+  () => props.view?.revealedHands.map((r) => r.seat),
+  (seats, prev) => {
+    if (!seats) return;
+    if (prev === undefined) {
+      for (const seat of seats) seenRevealedSeats.add(seat);
+      return;
+    }
+    let added = false;
+    for (const seat of seats) {
+      if (!seenRevealedSeats.has(seat)) {
+        seenRevealedSeats.add(seat);
+        added = true;
+      }
+    }
+    if (added) revealNonce.value += 1;
+  },
+);
+
 const handSelectable = computed(() => {
-  if (myRevealed.value) return false;
+  if (shownRevealedHand.value) return false;
   if (!props.interactive || props.settlementArrived) return false;
   if (phase.value === 'exchange') return amActive.value;
   if (phase.value === 'play') return amActive.value;
@@ -137,122 +585,158 @@ const handSelectable = computed(() => {
 });
 
 const selected = ref<number[]>([]);
-// 双击出牌需要的追踪状态（T4 Batch 1）
 const lastClickIndex = ref<number>(-1);
 const lastClickTime = ref<number>(0);
-// T6 Batch 2：出牌 fly-out 追踪（B2 阻断修法：watch hand 变化时 reset）
-const flyingOutIndex = ref(-1);
-// T4 Batch 2：胡牌 banner 增量判定 + FIFO queue（H3 修法 + B2 跨局 reset）
-const seenHuSeats = new Set<number>();
-const bannerQueue = ref<Array<{ seat: number; fan: number; selfDraw: boolean }>>([]);
-const currentBanner = ref<typeof bannerQueue.value[0] | null>(null);
-// T7 Batch 2：副露 pop 增量判定防中途进入爆炸（B3 阻断修法）
-const initialBootDone = ref(false);
-const seenMeldKeys = new Set<string>();
-const newMeldKeySet = ref<Set<string>>(new Set());
-
-function meldKey(seat: number, m: MahjongMeldView): string {
-  return `${seat}:${m.kind}:${m.tiles.map(tileType).join('_')}`;
-}
-// 只在**手牌内容**变化时清空选择：换三张阶段别人提交也会 bump version，
-// 若把 version 纳入 watch 源，我正在选的第 2/3 张会被别人的动作清掉。
+const lackBlockedHint = ref(false);
+watch(handSelectable, () => {
+  lackBlockedHint.value = false;
+});
 watch(
   () => hand.value.map(tileType).join(','),
   () => {
     selected.value = [];
     lastClickIndex.value = -1;
-    // T6 Batch 2：fly-out 追踪在手牌变化时 reset（B2 阻断修法）
-    flyingOutIndex.value = -1;
+    lackBlockedHint.value = false;
   },
 );
 
-// —— Task 9：摸牌分离（immediate 先记录初始手牌，避免首手丢 prev） ——
-const drawnType = ref<number | null>(null);
-const prevHandTypes = ref<number[]>([]);
-
-function findAdded(prev: number[], next: number[]): number | null {
-  const counts = new Map<number, number>();
-  for (const t of prev) counts.set(t, (counts.get(t) ?? 0) + 1);
-  for (const t of next) {
-    const c = counts.get(t) ?? 0;
-    if (c > 0) counts.set(t, c - 1);
-    else return t;
-  }
-  return null;
-}
-
-/** 同一手牌（multiset 相同）的新 version 包（别人托管/resync）不清摸牌标记。 */
-function sameTypes(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  const counts = new Map<number, number>();
-  for (const t of a) counts.set(t, (counts.get(t) ?? 0) + 1);
-  for (const t of b) {
-    const c = counts.get(t) ?? 0;
-    if (c <= 0) return false;
-    counts.set(t, c - 1);
-  }
-  return true;
-}
-
-watch(
-  () => (props.view?.hand ?? []).map((t) => tileType(t)),
-  (next) => {
-    const prev = prevHandTypes.value;
-    if (sameTypes(prev, next)) return;
-    drawnType.value = next.length === prev.length + 1 ? findAdded(prev, next) : null;
-    prevHandTypes.value = next;
-  },
-  { immediate: true },
+// —— T30 血流摸一打一 / 山西报听摸一打一 ——
+const lastDrawTile = computed<Tile | null>(() =>
+  (huedXlch.value || isSxMyDeclared.value) && phase.value === 'play'
+    ? (props.view?.lastDrawTile ?? null)
+    : null,
 );
-
-watch(
-  () => props.view?.state,
-  (to) => {
-    if (to === 'exchange' || to === 'ended' || to === undefined) drawnType.value = null;
-  },
-);
-
-/** display 顺序：sorted 13 + 摸牌单独移到行尾；找不到幽灵牌就退回原文。 */
-const displayTiles = computed<Array<{ tile: Tile; drawn: boolean }>>(() => {
-  const entries = hand.value.map((tile) => ({ tile, drawn: false }));
-  if (drawnType.value === null) return entries;
-  const idx = entries.findIndex((e) => tileType(e.tile) === drawnType.value);
-  if (idx < 0) return entries;
-  const [entry] = entries.splice(idx, 1);
-  return [...entries, { tile: entry!.tile, drawn: true }];
+const lastDrawIndex = computed<number | null>(() => {
+  const draw = lastDrawTile.value;
+  if (!draw) return null;
+  const entries = displayTiles.value;
+  const drawnIdx = entries.findIndex(
+    (e) => e.drawn && e.tile.s === draw.s && e.tile.r === draw.r,
+  );
+  if (drawnIdx >= 0) return drawnIdx;
+  const anyIdx = entries.findIndex((e) => e.tile.s === draw.s && e.tile.r === draw.r);
+  return anyIdx >= 0 ? anyIdx : null;
 });
+const drawOnly = computed(() => lastDrawIndex.value !== null && !hzRedFallbackRelax.value);
+watch([drawOnly, lastDrawIndex], () => {
+  if (!drawOnly.value) return;
+  if (selected.value.length !== 1 || selected.value[0] !== lastDrawIndex.value) {
+    selected.value = [];
+  }
+  lastClickIndex.value = -1;
+});
+watch(mustDiscardSuit, (suit) => {
+  if (suit !== null && selected.value.some((i) => displayTiles.value[i]?.tile.s !== suit)) {
+    selected.value = [];
+    lastClickIndex.value = -1;
+  }
+  lackBlockedHint.value = false;
+});
+function isLackFirst(entry: HandEntry): boolean {
+  return mustDiscardSuit.value !== null && entry.tile.s === mustDiscardSuit.value;
+}
+function isLackBlocked(entry: HandEntry): boolean {
+  return mustDiscardSuit.value !== null && entry.tile.s !== mustDiscardSuit.value;
+}
+/** S3：discardable=false 时，手中仍有非红中牌则红中不可打（服务端权威，这里只做展示拦截）。 */
+function isHzRedBlocked(tile: Tile): boolean {
+  const hz = hzHongzhong.value;
+  if (!hz || hz.discardable !== false) return false;
+  if (!isRedDragonTile(tile)) return false;
+  return hand.value.some((t) => !isRedDragonTile(t));
+}
+function dealOffsetX(index: number): string {
+  const count = displayTiles.value.filter((e) => !e.drawn).length;
+  const center = (count - 1) / 2;
+  const pitch = layout.value.hand.tileW + layout.value.hand.gap;
+  return `${Math.round((center - index) * pitch)}px`;
+}
+function handTileBind(entry: HandEntry, i: number) {
+  const lockedByDraw = drawOnly.value && i !== lastDrawIndex.value;
+  return {
+    tile: entry.tile,
+    direction: 'my' as const,
+    w: layout.value.hand.tileW,
+    h: layout.value.hand.tileH,
+    ghost: isGhostTile(entry.tile),
+    selected: selected.value.includes(i),
+    class: {
+      'anim-deal-in-radial':
+        entry.dealNonce != null && entry.dealNonce === dealEpoch.value && !entry.drawn,
+      'mj__hand-tile--drawn': entry.drawn,
+      'mj__hand-tile--last-draw': lastDrawIndex.value !== null && i === lastDrawIndex.value,
+      'mj__hand-tile--lack-first': isLackFirst(entry),
+      'mj__hand-tile--lack-blocked': isLackBlocked(entry),
+      'mj__hand-tile--draw-muted': lockedByDraw,
+    },
+    style: {
+      '--ftl-delay': `${i * 30}ms`,
+      '--mj-deal-x': dealOffsetX(i),
+    },
+  };
+}
+const drawnWrapStyle = computed(() => ({
+  width: `${layout.value.hand.tileW}px`,
+  height: `${layout.value.hand.tileH}px`,
+  marginLeft: `${layout.value.hand.drawnGap - layout.value.hand.gap}px`,
+}));
 
 function onTileClick(index: number): void {
   if (!handSelectable.value) return;
+  if (drawOnly.value && index !== lastDrawIndex.value) {
+    lastClickIndex.value = -1;
+    return;
+  }
+  const guard = mustDiscardSuit.value;
+  const entry = displayTiles.value[index];
+  if (guard !== null && entry && entry.tile.s !== guard) {
+    lackBlockedHint.value = true;
+    lastClickIndex.value = -1;
+    return;
+  }
+  if (phase.value === 'play' && entry && isHzRedBlocked(entry.tile)) {
+    lackBlockedHint.value = false;
+    lastClickIndex.value = -1;
+    return;
+  }
+  if (phase.value === 'play' && entry && isGhostBlocked(entry.tile)) {
+    lackBlockedHint.value = false;
+    lastClickIndex.value = -1;
+    return;
+  }
+  if (
+    phase.value === 'exchange' &&
+    entry &&
+    !exchangeAllowRedDragon.value &&
+    !selected.value.includes(index) &&
+    isRedDragonTile(entry.tile)
+  ) {
+    lackBlockedHint.value = false;
+    lastClickIndex.value = -1;
+    return;
+  }
+  lackBlockedHint.value = false;
+  emit('select');
   haptic('light');
-
   if (phase.value === 'exchange') {
-    // 换三张：保持原多选逻辑，不触发双击出牌
     const at = selected.value.indexOf(index);
     if (at >= 0) selected.value.splice(at, 1);
     else if (selected.value.length < 3) selected.value.push(index);
     lastClickIndex.value = -1;
     return;
   }
-
-  // 出牌窗口内：单击 = 选中高亮；双击（400ms 内同一张）= 直接出牌
   const now = Date.now();
   const isDoubleClick =
     lastClickIndex.value === index && now - lastClickTime.value < 400;
-
   if (isDoubleClick) {
-    const entry = displayTiles.value[index];
-    if (entry && !props.busy) {
-      // T6 Batch 2：fly-out 追踪在 submit 前赋值（B2+H4 修法）
-      flyingOutIndex.value = index;
-      submit({ type: 'discard', tile: entry.tile });
+    const target = displayTiles.value[index];
+    if (target && !props.busy) {
+      submit({ type: 'discard', tile: target.tile });
       selected.value = [];
       lastClickIndex.value = -1;
     }
     return;
   }
-
-  // 单击：切换选中
   selected.value =
     selected.value.length === 1 && selected.value[0] === index ? [] : [index];
   lastClickIndex.value = index;
@@ -267,8 +751,7 @@ const selectedTiles = computed<Tile[]>(() =>
 const exchangeReady = computed(
   () =>
     phase.value === 'exchange' &&
-    selectedTiles.value.length === 3 &&
-    selectedTiles.value.every((t) => t.s === selectedTiles.value[0]!.s),
+    isValidMahjongExchangePick(selectedTiles.value, exchangeAllowRedDragon.value),
 );
 
 function submit(action: MahjongAction): void {
@@ -285,71 +768,66 @@ function onLack(suit: MahjongSuit): void {
 function onDiscard(): void {
   const tile = selectedTiles.value[0];
   if (!tile || props.busy) return;
+  if (drawOnly.value) {
+    const draw = lastDrawTile.value;
+    if (!draw || tile.s !== draw.s || tile.r !== draw.r) return;
+  }
+  if (phase.value === 'play' && isHzRedBlocked(tile)) return;
+  if (phase.value === 'play' && isGhostBlocked(tile)) return;
   submit({ type: 'discard', tile });
 }
 function onTrustee(on: boolean): void {
   emit('trustee', on);
 }
-
-/** 自摸窗口里的杠：手上 4 张 = 暗杠，否则是对已碰牌的补杠。 */
 function selfGangAction(tile: Tile): MahjongAction {
   const count = hand.value.filter((t) => t.s === tile.s && t.r === tile.r).length;
   return count >= 4
     ? { type: 'concealedGang', tile }
     : { type: 'addedGang', tile };
 }
-function claimLabel(opt: MahjongClaimOption): string {
-  if (opt.claim === 'hu') {
-    const fanPart = opt.fan ? `${opt.fan} 番` : '';
-    return `${fanPart}${phase.value === 'play' ? '自摸胡' : '胡'}`;
-  }
-  if (opt.claim === 'gang') {
-    if (phase.value === 'play' && opt.tile) {
-      return selfGangAction(opt.tile).type === 'concealedGang' ? '暗杠' : '补杠';
-    }
-    return '杠';
-  }
-  if (opt.claim === 'peng') return '碰';
-  return '过';
+function onTrayClaim(opt: MahjongClaimOption): void {
+  if (props.busy) return;
+  submit({
+    type: 'claim',
+    claim: opt.claim,
+    ...(opt.claim === 'chi' && opt.tiles ? { tiles: opt.tiles } : {}),
+  });
 }
-
-// —— Batch 3 新增：ClaimTile 组件用的 submit 函数（阻断 B1 修法）——
-function submitClaim(opt: MahjongClaimOption) {
-  submit({ type: 'claim', claim: opt.claim });
-}
-function submitPass() {
-  // pass 是 MahjongClaim 四值之一（不是 MahjongAction type）
+function onTrayPass(): void {
+  if (props.busy) return;
   submit({ type: 'claim', claim: 'pass' });
 }
-const canPass = computed(() =>
-  (phase.value === 'claim' || phase.value === 'play') && myClaims.value.length > 0,
-);
-function onClaimOption(opt: MahjongClaimOption): void {
-  if (props.busy) return;
-  if (phase.value === 'play') {
-    if (opt.claim === 'hu') submit({ type: 'selfDrawHu' });
-    else if (opt.claim === 'gang' && opt.tile) submit(selfGangAction(opt.tile));
-    return;
-  }
-  submit({ type: 'claim', claim: opt.claim });
+function onPlayDiscard(): void {
+  onDiscard();
 }
-function claimKey(opt: MahjongClaimOption, index: number): string {
-  return `${opt.claim}:${opt.tile ? tileType(opt.tile) : 'x'}:${index}`;
+function onPlayHu(opt: MahjongClaimOption): void {
+  if (props.busy) return;
+  void opt;
+  submit({ type: 'selfDrawHu' });
+}
+function onPlayGang(opt: MahjongClaimOption): void {
+  if (props.busy || !opt.tile) return;
+  submit(selfGangAction(opt.tile));
+}
+function onPlayTing(tile: Tile): void {
+  if (props.busy) return;
+  submit({ type: 'declareTing', tile });
 }
 
 function nameOf(seat: number): string {
   if (seat === me.value) return '我';
   return props.seatNames[seat] || `玩家${seat}`;
 }
+function relationLabelOf(side: Side): string {
+  if (side === 'right') return '下家';
+  if (side === 'top') return '对家';
+  if (side === 'left') return '上家';
+  return '';
+}
 function seatBalance(seat: number): number | null {
   return props.balances[seat] ?? null;
 }
-function pendingDelta(seat: number): number {
-  return props.view?.pendingScoreChanges?.find((p) => p.seat === seat)?.delta ?? 0;
-}
 
-/** 座位 → MahjongTile.direction 映射（T5 Batch 1）。
- *  Atlas 4 方向牌面已预旋转，直接按视觉方位选对应目录。 */
 const SEAT_DIRECTIONS = ['my', 'top', 'left', 'right'] as const;
 type Direction = (typeof SEAT_DIRECTIONS)[number];
 function directionOf(seat: number): Direction {
@@ -357,67 +835,49 @@ function directionOf(seat: number): Direction {
   if (seat === topSeat.value) return 'top';
   if (seat === leftSeat.value) return 'left';
   if (seat === rightSeat.value) return 'right';
-  return 'my'; // 兜底
+  return 'my';
+}
+function slotOf(seat: number): Side {
+  if (seat === me.value) return 'self';
+  if (seat === topSeat.value) return 'top';
+  if (seat === leftSeat.value) return 'left';
+  return 'right';
 }
 
-// —— Batch 4 D 组：claim 窗口多家 active 差异化发光 ——
-/** claim 窗口最早 active = strong，其余 weak；其他窗口统一 strong。 */
-function seatActiveLevel(seat: number): 'strong' | 'weak' | null {
-  const idx = activeSeats.value.indexOf(seat);
-  if (idx === -1) return null;
-  if (phase.value === 'claim') {
-    return idx === 0 ? 'strong' : 'weak';
+function seatActiveLevel(seat: number): 'strong' | 'line' | null {
+  switch (phase.value) {
+    case 'claim':
+    case 'rob':
+      if (seat === me.value && amActive.value) return 'strong';
+      if (seat === props.view?.currentPlayer) return 'line';
+      return null;
+    case 'play':
+      return seat === props.view?.currentPlayer ? 'strong' : null;
+    case 'exchange':
+    case 'lack':
+      return seat === me.value && amActive.value ? 'strong' : null;
+    default:
+      return null;
   }
-  return 'strong';
 }
 
-// —— Batch 4 A 组：弃牌点击过滤 ——
-const discardClickTarget = ref<Tile | null>(null);
-
-/** 弃牌点击 handler：只在 claim 窗口 + 我 active + 该座是本次 claim 来源座时响应。 */
-function onSeatDiscardClick(seat: number, tile: Tile) {
-  if (phase.value !== 'claim' || !amActive.value) return;
-  if (props.settlementArrived) return;
-  // claim 窗口的 currentPlayer 就是弃牌/杠牌者（本次待响应来源）
-  if (seat !== (props.view?.currentPlayer ?? -1)) return;
-  // 再次点击同一张 → 取消过滤
-  if (discardClickTarget.value && tileType(discardClickTarget.value) === tileType(tile)) {
-    discardClickTarget.value = null;
-    return;
-  }
-  discardClickTarget.value = tile;
-}
-
-/** 过滤 claimsForMe：只保留 tileType 匹配的选项。
- *  阻断 B2 修法：game-service 任何 hu 都填 tile（自摸胡=lastDraw，点炮胡=弃牌），
- *  所以不写 opt.tile === undefined —— claim 窗口的 hu 就是点炮胡（tile=弃牌）。 */
-const filteredClaimsForDiscard = computed<MahjongClaimOption[]>(() => {
-  if (!discardClickTarget.value) return myClaims.value; // 未选中 → 全量
-  const tt = tileType(discardClickTarget.value);
-  return myClaims.value.filter(opt => !!opt.tile && tileType(opt.tile) === tt);
-});
-
-// 高项 H1：discardClickTarget reset 时机
-watch(phase, (to) => { if (to !== 'claim') discardClickTarget.value = null; });
-watch(myClaims, () => { discardClickTarget.value = null; }, { deep: true });
-
-// —— Batch 4 B 组：长按手牌看牌型 ——
+// —— 长按手牌看牌型 ——
 const handHintIndex = ref<number | null>(null);
-
 function onTileLongPress(index: number) {
   if (!handSelectable.value || phase.value !== 'play') return;
   if (props.settlementArrived) return;
   handHintIndex.value = index;
 }
-function closeHandHint() { handHintIndex.value = null; }
-
-// handHintIndex reset
-watch(phase, () => { handHintIndex.value = null; });
-watch(() => hand.value.length, () => { handHintIndex.value = null; });
-
-/** 高项 H4：纯布尔判断（不做牌库搜索）。
- *  手牌打完这张就没了 → ting 不变 → stillSafe=true
- *  手牌还有同款 → ting 可能变 → stillSafe=false */
+function closeHandHint() {
+  handHintIndex.value = null;
+}
+watch(phase, () => {
+  handHintIndex.value = null;
+  lackBlockedHint.value = false;
+});
+watch(() => hand.value.length, () => {
+  handHintIndex.value = null;
+});
 const handHintAffected = computed(() => {
   if (handHintIndex.value === null) return null;
   const hintEntry = displayTiles.value[handHintIndex.value];
@@ -427,496 +887,788 @@ const handHintAffected = computed(() => {
   return { tile: hintEntry.tile, stillSafe: !stillHas };
 });
 
-/** 中央提示文案（纯展示映射，不判规则）。 */
-const phaseText = computed(() => {
+// —— 状态文案（提示移入 Hub，D15）——
+const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
+const statusText = computed(() => {
+  if (phase.value === 'ended') {
+    if (isTdh.value || isSx.value) {
+      return (props.view?.huInfos.length ?? 0) > 0 ? '胡牌' : '流局';
+    }
+    if (isXlch.value) {
+      return (props.view?.huInfos.length ?? 0) > 0 ? '牌墙摸完' : '荒庄';
+    }
+    return endReason.value > 0 ? `已胡${endReason.value}家` : '本局结束';
+  }
   switch (phase.value) {
     case 'exchange':
-      return amActive.value ? '换三张：选 3 张同花色' : '等待其他玩家换三张…';
+      return amActive.value
+        ? exchangeAllowRedDragon.value
+          ? '选3张（红中可补花）'
+          : '选同花3张'
+        : '等待换三张';
     case 'lack':
-      return amActive.value ? '定缺：选择要打空的花色' : '等待其他玩家定缺…';
-    case 'claim':
-      return amActive.value ? '请响应' : '等待其他玩家响应…';
+      return amActive.value ? '请定缺' : '等待定缺';
     case 'play':
-      return amActive.value ? '请出牌' : `等待 ${nameOf(activeSeats.value[0] ?? 0)} 出牌…`;
-    case 'ended':
-      return '本局结束';
+      if (!amActive.value) return '等待出牌';
+      if (lackBlockedHint.value && mustDiscardSuit.value !== null) {
+        return `先打完${mustDiscardName.value}`;
+      }
+      if (selected.value.length === 1) return '再点一次出牌';
+      if (mustDiscardSuit.value !== null) return `先打完${mustDiscardName.value}`;
+      return '请出牌';
+    case 'claim':
+    case 'rob':
+      return amActive.value ? '请响应' : '等待响应';
     default:
-      return '等待发牌…';
+      return '';
   }
 });
-const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
 
-// —— Task 8：四家分区的组件 props 组装 ——
+// —— 胡牌信息按座汇总 ——
+const huBySeat = computed(() => {
+  const last = new Map<number, MahjongHuInfo>();
+  const count = new Map<number, number>();
+  for (const info of props.view?.huInfos ?? []) {
+    last.set(info.seat, info);
+    count.set(info.seat, (count.get(info.seat) ?? 0) + 1);
+  }
+  return { last, count };
+});
+function lastHuFor(seat: number): MahjongHuInfo | null {
+  return huBySeat.value.last.get(seat) ?? null;
+}
+function huCountFor(seat: number): number {
+  return huBySeat.value.count.get(seat) ?? 0;
+}
+
+// —— 座位牌 / 角标 / 牌背 / 河 / 副露层 props ——
+const seatEntries = computed<Array<{ side: Side; seat: number }>>(() => {
+  const entries: Array<{ side: Side; seat: number }> = [
+    { side: 'top', seat: topSeat.value },
+    { side: 'left', seat: leftSeat.value },
+    { side: 'right', seat: rightSeat.value },
+    { side: 'self', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
+function seatTingVisible(seat: number): boolean {
+  if (!tingVisible.value) return false;
+  if (props.view?.isOut?.[seat]) return false;
+  if (
+    isXlch.value &&
+    (props.view?.huInfos ?? []).some((h) => h.seat === seat)
+  ) {
+    return false;
+  }
+  return (props.view?.tingSeats ?? []).includes(seat);
+}
 function seatView(seat: number) {
   return {
     cardCount: props.view?.cardCounts[seat] ?? 0,
     lackSuit: props.view?.lackSuits[seat] ?? null,
-    hu: props.view?.huInfos.find((h) => h.seat === seat) ?? null,
+    hu: lastHuFor(seat),
+    huCount: huCountFor(seat),
     isOut: props.view?.isOut[seat] ?? false,
     trustee: props.view?.trustees[seat] ?? false,
-    ting: (props.view?.tingSeats ?? []).includes(seat),
-    revealed: sortedRevealedHands.value.find((r) => r.seat === seat) ?? null,
+    ting: seatTingVisible(seat),
+    declaredTing: declaredTingSeats.value[seat] === true,
+    revealed: revealedFor(seat),
   };
 }
-function chipProps(seat: number, variant: 'self' | 'side' | 'bar') {
+interface BadgeState {
+  lackText: string | null;
+  lackKind: 'wan' | 'tong' | 'tiao' | null;
+  statusText: string | null;
+  statusKind: 'hu' | 'ting' | null;
+  dealer: boolean;
+  trustee: boolean;
+}
+const SUIT_KINDS = ['wan', 'tong', 'tiao'] as const;
+const badgesBySeat = computed<Record<number, BadgeState>>(() => {
+  const out: Record<number, BadgeState> = {};
+  for (let seat = 0; seat < seatCount.value; seat += 1) {
+    const v = seatView(seat);
+    const lackSuit = v.lackSuit;
+    let statusText: string | null = null;
+    let statusKind: BadgeState['statusKind'] = null;
+    if (v.hu) {
+      if (seat !== me.value) {
+        statusText = v.huCount > 1 ? `胡×${v.huCount}` : '胡';
+        statusKind = 'hu';
+      }
+    } else if (v.declaredTing) {
+      statusText = '已报听';
+      statusKind = 'ting';
+    } else if (v.ting) {
+      statusText = '听';
+      statusKind = 'ting';
+    }
+    out[seat] = {
+      lackText: lackSuit === null ? null : `缺${MAHJONG_SUIT_NAMES[lackSuit]}`,
+      lackKind: lackSuit === null ? null : SUIT_KINDS[lackSuit]!,
+      statusText,
+      statusKind,
+      dealer: seat === dealerSeat.value,
+      trustee: v.trustee,
+    };
+  }
+  return out;
+});
+function chipProps(seat: number) {
   const v = seatView(seat);
   return {
     name: nameOf(seat),
-    isMe: seat === me.value,
-    isDealer: seat === dealerSeat.value,
-    cardCount: v.cardCount,
-    lackSuit: v.lackSuit,
-    hu: v.hu,
-    isOut: v.isOut,
-    trustee: v.trustee,
-    ting: v.ting,
-    activeLevel: seatActiveLevel(seat),
     balance: seatBalance(seat),
-    pendingDelta: pendingDelta(seat),
-    avatar: variant === 'bar' ? layout.value.barChip.w : layout.value.selfChip.width,
-    variant,
+    isMe: seat === me.value,
+    isOut: v.isOut,
+    activeLevel: seatActiveLevel(seat),
+    winner:
+      phase.value === 'ended' && (v.isOut || (isXlch.value && lastHuFor(seat) !== null)),
   };
 }
 function backsProps(seat: number) {
   const v = seatView(seat);
   const isTop = seat === topSeat.value;
-  const backs = isTop
-    ? layout.value.topBacks
-    : seat === leftSeat.value
-      ? layout.value.leftBacks
-      : layout.value.rightBacks;
-  const revealed = isTop ? v.revealed : null;
-  const sideRevealed = !isTop && v.revealed !== null;
+  const isLeft = seat === leftSeat.value;
+  if (isTop) {
+    const backs = layout.value.backs.top;
+    return {
+      count: v.revealed ? 0 : v.cardCount,
+      direction: 'top' as const,
+      tileW: backs.tileW,
+      tileH: backs.tileH,
+      gap: backs.gap,
+      pitch: 0,
+      revealed: v.revealed,
+      dealNonce: dealEpoch.value,
+      tail: v.cardCount >= 14,
+      revealNonce: revealNonce.value,
+    };
+  }
+  const backs = isLeft ? layout.value.backs.left : layout.value.backs.right;
   return {
-    count: revealed || sideRevealed ? 0 : v.cardCount,
-    direction: (isTop ? 'top' : seat === leftSeat.value ? 'left' : 'right') as
-      | 'top'
-      | 'left'
-      | 'right',
-    tileW: backs.tile.w,
-    tileH: backs.tile.h,
-    gap: isTop ? layout.value.topBacks.gap : 0,
-    pitch: isTop ? 0 : layout.value.leftBacks.pitch,
-    revealed,
+    count: v.revealed ? 0 : v.cardCount,
+    direction: (isLeft ? 'left' : 'right') as 'left' | 'right',
+    tileW: backs.tileW,
+    tileH: backs.tileH,
+    gap: backs.gap,
+    pitch: backs.pitch,
+    revealed: v.revealed,
+    revealedCols: backs.cols,
+    dealNonce: dealEpoch.value,
+    tail: v.cardCount >= 14,
+    revealNonce: revealNonce.value,
   };
 }
 function riverMelds(seat: number) {
-  return (props.view?.melds[seat] ?? []).map((m) => {
-    const key = meldKey(seat, m);
+  return (props.view?.melds[seat] ?? []).map((m, i) => {
+    const key = meldKey(seat, m, i);
     return { key, meld: m, pop: newMeldKeySet.value.has(key) };
   });
 }
-function riverProps(seat: number) {
-  const l = layout.value;
-  const isTop = seat === topSeat.value;
-  const isLeft = seat === leftSeat.value;
-  const river = isTop
-    ? l.topRiver
-    : isLeft
-      ? l.leftRiver
-      : seat === rightSeat.value
-        ? l.rightRiver
-        : l.ownRiver;
-  const v = seatView(seat);
+function meldLayoutOf(side: Side): MeldLayoutV21 {
+  return layout.value.melds[side];
+}
+function meldLayerStyle(side: Side): CSSProperties {
+  const ml = meldLayoutOf(side);
   return {
-    discards: props.view?.discards[seat] ?? [],
-    melds: riverMelds(seat),
+    ...rectStyle(ml.rect),
+    display: 'flex',
+    flexDirection: ml.axis === 'column' ? 'column' : 'row',
+    alignItems: ml.axis === 'column' ? 'flex-start' : 'center',
+    justifyContent: 'center',
+    gap: `${ml.groupGap}px`,
+    overflow: 'visible',
+  };
+}
+const meldLayerEntries = computed<Array<{ side: Side; seat: number }>>(() => {
+  const entries: Array<{ side: Side; seat: number }> = [
+    { side: 'top', seat: topSeat.value },
+    { side: 'left', seat: leftSeat.value },
+    { side: 'right', seat: rightSeat.value },
+    { side: 'self', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
+const riverEntries = computed<Array<{ dir: Direction; seat: number }>>(() => {
+  const entries: Array<{ dir: Direction; seat: number }> = [
+    { dir: 'top', seat: topSeat.value },
+    { dir: 'left', seat: leftSeat.value },
+    { dir: 'right', seat: rightSeat.value },
+    { dir: 'my', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
+function localRect(r: Rect | null, origin: Rect): Rect | null {
+  return r
+    ? { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height }
+    : null;
+}
+function riverProps(seat: number) {
+  const river = riverOf(seat);
+  const isSource = claimSrc.value.canClick && claimSrc.value.sourceSeat === seat;
+  return {
+    discards: visibleBySeat.value[seat] ?? [],
     direction: directionOf(seat),
-    tileW: river.tile.w,
-    tileH: river.tile.h,
+    tileW: river.tileW,
+    tileH: river.tileH,
     gap: river.gap,
     cols: river.cols,
     rows: river.rows,
-    meldTileW: river.meld.tile.w,
-    meldTileH: river.meld.tile.h,
-    meldOverlap: river.meld.overlap,
-    meldPlacement: river.meld.placement,
-    meldGap: river.meld.gap,
-    meldGroupGap: river.meld.groupGap,
-    meldHeight: river.meld.height,
-    filterTileType: discardClickTarget.value ? tileType(discardClickTarget.value) : null,
-    interactive:
-      phase.value === 'claim' &&
-      amActive.value &&
-      seat === (props.view?.currentPlayer ?? -1),
-    revealed: isLeft || seat === rightSeat.value ? v.revealed : null,
+    interactive: isSource,
+    claimSourceIndex: claimSourceIndexFor(seat),
+    windowStart: river.windowStart,
+    windowCount: river.windowCount,
+    latestIndex: latestIndexFor(seat, river),
+    badgeCount: river.badgeCount,
+    badgeRect: localRect(river.badgeRect, river.rect),
   };
 }
-const hasActions = computed(() => {
-  if (props.settlementArrived || props.settlementRevealed) return false;
-  if (!props.interactive || !amActive.value) return false;
-  return (
-    phase.value === 'exchange' ||
-    phase.value === 'lack' ||
-    phase.value === 'play' ||
-    phase.value === 'claim'
-  );
-});
-/** 中央四家：杠分/临时分投影 + 庄/缺/听/胡/出局。 */
-const centerSeats = computed(() => {
-  const v = props.view;
-  const pending = new Map<number, number>();
-  for (const c of v?.pendingScoreChanges ?? []) {
-    pending.set(c.seat, (pending.get(c.seat) ?? 0) + c.delta);
-  }
-  const score = (seat: number) => pending.get(seat) ?? 0;
-  const badgeFor = (seat: number): string => {
-    const hu = v?.huInfos?.some((h) => h.seat === seat) ?? false;
-    const out = v?.isOut?.[seat] ?? false;
-    const ting = v?.tingSeats?.includes(seat) ?? false;
-    const lack = v?.lackSuits?.[seat] ?? null;
-    return hu ? '胡' : out ? '出局' : ting ? '听' : lack !== null ? `缺${MAHJONG_SUIT_NAMES[lack]}` : '';
-  };
-  return [
-    { label: '对', score: score(topSeat.value), dealer: v?.dealerSeat === topSeat.value, badge: badgeFor(topSeat.value) },
-    { label: '左', score: score(leftSeat.value), dealer: v?.dealerSeat === leftSeat.value, badge: badgeFor(leftSeat.value) },
-    { label: '右', score: score(rightSeat.value), dealer: v?.dealerSeat === rightSeat.value, badge: badgeFor(rightSeat.value) },
-    { label: '我', score: score(me.value), dealer: v?.dealerSeat === me.value, badge: badgeFor(me.value) },
-  ];
-});
-
-/** 终局摘要：已胡 N 家 / 牌墙摸空。 */
-const endedSummary = computed(() =>
-  endReason.value > 0 ? `已胡 ${endReason.value} 家` : '牌墙摸空',
+const hubPointerDir = computed<Side | null>(() =>
+  phase.value === 'play' && props.view ? slotOf(props.view.currentPlayer) : null,
 );
 
-const centerProps = computed(() => ({
-  wallCount: wallCount.value,
-  phaseText: phaseText.value,
-  seats: centerSeats.value,
-  tingTiles: tingTiles.value,
-  tingW: layout.value.centerTiles.ting.w,
-  tingH: layout.value.centerTiles.ting.h,
-  maxFan: props.view?.maxFanForMe ?? null,
-  seconds: props.seconds,
-  active: amActive.value && !props.settlementRevealed,
-  compact: layout.value.centerCompact,
-  ended: phase.value === 'ended',
-  endedText: phase.value === 'ended' ? endedSummary.value : '',
-}));
+// —— 决策带 / 居中操作条（v21 D10/D12/D13）——
+/** 抢杠窗口生产形态 = state='claim' + windowId='rob:N'；兼容 state='rob'。 */
+const isRob = computed(
+  () => phase.value === 'rob' || props.view?.windowId?.startsWith('rob:') === true,
+);
+const isClaimWindow = computed(() => phase.value === 'claim' || isRob.value);
+type TrayMode = 'claim' | 'rob' | 'exchange' | 'exchangeWait' | 'lack' | 'lackWait';
+const decisionMode = computed<TrayMode | null>(() => {
+  if (
+    !props.view ||
+    !props.interactive ||
+    props.settlementArrived ||
+    props.settlementRevealed ||
+    myTrustee.value
+  ) {
+    return null;
+  }
+  if (isClaimWindow.value) {
+    if (!amActive.value || visibleClaims.value.length === 0) return null;
+    return isRob.value ? 'rob' : 'claim';
+  }
+  if (phase.value === 'exchange') return amActive.value ? 'exchange' : 'exchangeWait';
+  if (phase.value === 'lack') return amActive.value ? 'lack' : 'lackWait';
+  return null;
+});
+const showDecisionTray = computed(() => decisionMode.value !== null);
+function tileLabelOf(t: Tile): string {
+  if (t.s <= 2) return `${MAHJONG_SUIT_NAMES[t.s]}${t.r}`;
+  return tileLabel(t);
+}
+const trayCaption = computed(() => {
+  if (decisionMode.value === 'rob') {
+    return `抢杠胡 · 来自 ${nameOf(props.view?.currentPlayer ?? 0)} 的杠牌`;
+  }
+  if (decisionMode.value === 'claim') {
+    const sourceSeat = claimSrc.value.sourceSeat ?? props.view?.currentPlayer ?? 0;
+    const srcTile =
+      claimSrc.value.tile ?? visibleBySeat.value[sourceSeat]?.slice(-1)[0] ?? null;
+    const label = srcTile ? tileLabelOf(srcTile) : '';
+    return `${nameOf(sourceSeat)} 打出 ${label} · 请响应`;
+  }
+  return '';
+});
+const exchangeResultForTray = computed(() =>
+  phase.value === 'lack' ? (props.view?.exchangeResult ?? null) : null,
+);
+const exchangeSubmittedCount = computed(() => Math.max(0, 4 - activeSeats.value.length));
+const lackWaitingCount = computed(() => activeSeats.value.length);
+const playHuOption = computed(
+  () => visibleClaims.value.find((o) => o.claim === 'hu') ?? null,
+);
+const playGangOptions = computed(() =>
+  visibleClaims.value.filter((o) => o.claim === 'gang'),
+);
+/** 山西麻将报听候选（仅当前行动者 play 阶段有值；未选中合法报听牌时 null）。 */
+const playTingTiles = computed<readonly Tile[]>(() =>
+  isSx.value && phase.value === 'play' ? (props.view?.declareTingTiles ?? []) : [],
+);
+const selectedTingTile = computed<Tile | null>(() => {
+  if (playTingTiles.value.length === 0) return null;
+  const picked = selectedTiles.value[0];
+  if (!picked || selectedTiles.value.length !== 1) return null;
+  return playTingTiles.value.find((t) => t.s === picked.s && t.r === picked.r) ?? null;
+});
+const playActionsVisible = computed(
+  () =>
+    !!props.view &&
+    phase.value === 'play' &&
+    (props.view.currentPlayer ?? -1) === me.value &&
+    props.interactive &&
+    !props.settlementArrived &&
+    !props.settlementRevealed &&
+    !myTrustee.value,
+);
+/** 方案 B：选中 1 张或有胡/杠/报听可选时才显示居中操作条。 */
+const playBarVisible = computed(
+  () =>
+    playActionsVisible.value &&
+    (selected.value.length === 1 ||
+      playHuOption.value !== null ||
+      playGangOptions.value.length > 0 ||
+      playTingTiles.value.length > 0),
+);
 
-// —— Batch 2 新增逻辑 ——
-
-/**
- * T5 Batch 2：定缺推荐。
- * 找出手牌里唯一最少花色，给对应按钮加呼吸高亮。
- * hand.length < 10（加载中）、counts 全相等（没有最少）、某花色=0（绝张）都不推荐。
- */
 const lackRecommendation = computed<MahjongSuit | null>(() => {
   if (phase.value !== 'lack' || !amActive.value) return null;
-  if (hand.value.length < 10) return null;
-  const counts = [0, 0, 0];
-  for (const t of hand.value) counts[t.s]++;
-  let minIdx = 0, minCount = counts[0];
-  let hasUniqueMin = true;
-  for (let i = 1; i < 3; i++) {
-    if (counts[i] < minCount) { minCount = counts[i]; minIdx = i; hasUniqueMin = true; }
-    else if (counts[i] === minCount) { hasUniqueMin = false; }
-  }
-  if (!hasUniqueMin) return null;
-  if (minCount === 0) return null;
-  return minIdx as MahjongSuit;
+  return lackRecommendationOf(hand.value);
 });
 
-/** T4 Batch 2：座位位置百分比（Hu banner 定位用）。 */
-function bannerPosition(seat: number): { leftPct: number; topPct: number } {
-  if (seat === me.value) return { leftPct: 50, topPct: 82 };
-  if (seat === topSeat.value) return { leftPct: 50, topPct: 20 };
-  if (seat === leftSeat.value) return { leftPct: 14, topPct: 48 };
-  return { leftPct: 86, topPct: 48 };
+// —— SeatCallout 统一事件队列（合并原 HuBanner 与座位事件大字；不双播）——
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
-
-/** T4 Batch 2 + T7 Batch 2：新局开始时 reset 所有跨局 Set（B2 阻断修法）。 */
+interface CalloutInputEvent {
+  seat: number;
+  main: string;
+  sub?: string;
+}
+interface CalloutEvent extends CalloutInputEvent {
+  seq: number;
+}
+const calloutQueue = ref<CalloutInputEvent[]>([]);
+const currentCallout = ref<CalloutEvent | null>(null);
+const calloutAtVersion = ref<number | null>(null);
+let calloutSeqCounter = 0;
+function showNextCallout(): void {
+  calloutSeqCounter += 1;
+  const next = calloutQueue.value.shift() ?? null;
+  currentCallout.value = next ? { ...next, seq: calloutSeqCounter } : null;
+  calloutAtVersion.value = props.view?.version ?? null;
+}
+function enqueueCallout(ev: CalloutInputEvent): void {
+  calloutQueue.value.push(ev);
+  if (!currentCallout.value) showNextCallout();
+}
+function onCalloutDone(): void {
+  showNextCallout();
+}
+function calloutActiveFor(seat: number): { main: string; sub?: string } | null {
+  const cur = currentCallout.value;
+  if (!cur || cur.seat !== seat) return null;
+  return cur.sub === undefined ? { main: cur.main } : { main: cur.main, sub: cur.sub };
+}
+const huInfosBySeat = computed<Record<number, MahjongHuInfo[]>>(() => {
+  const out: Record<number, MahjongHuInfo[]> = { 0: [], 1: [], 2: [], 3: [] };
+  for (const info of props.view?.huInfos ?? []) {
+    if (out[info.seat]) out[info.seat]!.push(info);
+  }
+  return out;
+});
+function countHuBySeat(infos: readonly MahjongHuInfo[]): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const info of infos) counts.set(info.seat, (counts.get(info.seat) ?? 0) + 1);
+  return counts;
+}
 watch(
-  () => props.view?.state,
-  (to, from) => {
-    const newRound =
-      (from === 'ended' && to === 'exchange') ||
-      (from === null && to === 'exchange') ||
-      (!!from && from !== 'exchange' && to === 'exchange');
-    if (newRound) {
-      seenHuSeats.clear();
-      bannerQueue.value = [];
-      currentBanner.value = null;
-      seenMeldKeys.clear();
-      newMeldKeySet.value.clear();
-      initialBootDone.value = false;
-      // onMounted 已跑过，手动标记初始为 true（已由上面 clear 重置）
-      // 新局第一次服务端推 melds 时会触发 watch，从空数组开始算增量
-      initialBootDone.value = true;
+  () => props.view?.huInfos.length,
+  (next, prev) => {
+    if (next === undefined) return;
+    if (prev === undefined) {
+      maxHuSeen.value = Math.max(maxHuSeen.value, next);
+      return;
     }
+    if (next <= maxHuSeen.value) return;
+    maxHuSeen.value = next;
+    if (!prefersReducedMotion()) huFlashKey.value += 1;
   },
 );
-
-/** T4 Batch 2：胡牌 banner FIFO —— diff Set 找新增 seat（H3 修法）。 */
+let motionQuery: MediaQueryList | null = null;
+let motionLegacy = false;
+function onReducedMotionChange(e: MediaQueryListEvent): void {
+  if (e.matches) huFlashKey.value = 0;
+}
+onMounted(() => {
+  const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if (!mq) return;
+  motionQuery = mq;
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onReducedMotionChange);
+  } else if (typeof mq.addListener === 'function') {
+    motionLegacy = true;
+    mq.addListener(onReducedMotionChange);
+  }
+});
+onUnmounted(() => {
+  if (motionQuery) {
+    if (motionLegacy && typeof motionQuery.removeListener === 'function') {
+      motionQuery.removeListener(onReducedMotionChange);
+    } else if (typeof motionQuery.removeEventListener === 'function') {
+      motionQuery.removeEventListener('change', onReducedMotionChange);
+    }
+  }
+  motionLegacy = false;
+  motionQuery = null;
+});
 watch(
-  () => props.view?.huInfos ?? [],
-  (infos) => {
-    const newlyAdded: typeof bannerQueue.value = [];
+  () => props.view?.huInfos,
+  (infos, prev) => {
+    if (!infos) return;
+    if (prev === undefined) {
+      for (const [seat, n] of countHuBySeat(infos)) seenHuCounts.set(seat, n);
+      return;
+    }
+    const newlyAdded: Array<{ seat: number; fan: number; selfDraw: boolean }> = [];
+    const nthBySeat = new Map<number, number>();
     for (const info of infos) {
-      if (!seenHuSeats.has(info.seat)) {
-        seenHuSeats.add(info.seat);
+      const nth = (nthBySeat.get(info.seat) ?? 0) + 1;
+      nthBySeat.set(info.seat, nth);
+      if (nth > (seenHuCounts.get(info.seat) ?? 0)) {
         newlyAdded.push({ seat: info.seat, fan: info.fan, selfDraw: info.selfDraw });
       }
     }
-    if (newlyAdded.length > 0) {
-      bannerQueue.value.push(...newlyAdded);
-      if (!currentBanner.value) showNextBanner();
+    for (const [seat, nth] of nthBySeat) {
+      seenHuCounts.set(seat, Math.max(seenHuCounts.get(seat) ?? 0, nth));
+    }
+    for (const ev of newlyAdded) {
+      enqueueCallout({
+        seat: ev.seat,
+        main: ev.selfDraw ? '自摸' : '胡',
+        ...(ev.fan > 0 ? { sub: isSx.value ? `得分 ${ev.fan}` : `${ev.fan} 番` } : {}),
+      });
     }
   },
   { deep: true },
 );
-
-function showNextBanner() {
-  currentBanner.value = bannerQueue.value.shift() ?? null;
-}
-
-/** T7 Batch 2：防中途进入 mount 爆炸（B3 阻断修法）。 */
-onMounted(() => {
-  // 记录所有玩家的所有已有副露 key —— 中途进入房/重连时已有副露不播 pop
+watch(
+  () => props.view?.version,
+  (v) => {
+    if (!currentCallout.value) return;
+    if (!prefersReducedMotion()) return;
+    if (calloutAtVersion.value === (v ?? null)) return;
+    showNextCallout();
+  },
+);
+watch(
+  () => props.settlementRevealed,
+  (on) => {
+    if (on) {
+      calloutQueue.value = [];
+      currentCallout.value = null;
+    }
+  },
+);
+function bootstrapSeen(): void {
+  for (const [seat, n] of countHuBySeat(props.view?.huInfos ?? [])) seenHuCounts.set(seat, n);
   (props.view?.melds ?? []).forEach((seatMelds, seat) => {
-    for (const m of seatMelds) seenMeldKeys.add(meldKey(seat, m));
+    seatMelds.forEach((m, i) => seenMeldKeys.add(meldKey(seat, m, i)));
   });
   initialBootDone.value = true;
-});
-
-/** T7 Batch 2：watch melds 变化，标记增量（新局 started 时已由 cross-round reset 清空）。 */
+}
+bootstrapSeen();
 watch(
-  () => props.view?.melds ?? [],
-  (allMelds) => {
+  () => props.view?.melds,
+  (allMelds, prev) => {
+    if (!allMelds) return;
+    // 首个非空 view（重连/中途进房/挂载时 view 为 null）只 seed，不补播事件/动画。
+    if (prev === undefined) {
+      allMelds.forEach((seatMelds, seat) => {
+        seatMelds.forEach((m, i) => seenMeldKeys.add(meldKey(seat, m, i)));
+      });
+      initialBootDone.value = true;
+      return;
+    }
     if (!initialBootDone.value) return;
+    const prevPongs = new Set(
+      [...seenMeldKeys]
+        .map((key) => parseMeldKey(key))
+        .filter((k): k is NonNullable<typeof k> => k?.kind === 'peng')
+        .map((k) => `${k.seat}:${k.tileType}`),
+    );
+    const added: Array<{
+      seat: number;
+      kind: 'peng' | 'gang' | 'angang' | 'chi';
+      tileType: number;
+    }> = [];
     allMelds.forEach((seatMelds, seat) => {
-      for (const m of seatMelds) {
-        const k = meldKey(seat, m);
+      seatMelds.forEach((m, i) => {
+        const k = meldKey(seat, m, i);
         if (!seenMeldKeys.has(k)) {
           seenMeldKeys.add(k);
           newMeldKeySet.value.add(k);
+          const parsed = parseMeldKey(k);
+          if (parsed) added.push(parsed);
         }
-      }
+      });
     });
+    for (const ev of added) {
+      // 自家副露由副露牌弹出 + 音效反馈；座位 callout 只给其他三家（2026-12-26）。
+      if (props.mySeat !== null && ev.seat === props.mySeat) continue;
+      let main: string;
+      if (ev.kind === 'peng') main = '碰';
+      else if (ev.kind === 'chi') main = '吃';
+      else if (ev.kind === 'angang') main = '下雨';
+      else main = prevPongs.has(`${ev.seat}:${ev.tileType}`) ? '杠' : '刮风';
+      enqueueCallout({ seat: ev.seat, main });
+    }
   },
   { deep: true },
 );
-
-/** T7 Batch 2：MahjongMeld animationend 清理临时标记。 */
 function onMeldPopDone(key: string) {
   newMeldKeySet.value.delete(key);
 }
 </script>
 
 <template>
-  <view class="mj" :style="{ '--mj-s': `${layout.s}` }">
-    <view class="mj__bar" :style="rectStyle(layout.bar)">
+  <view class="mj" :style="rootVars">
+    <view class="mj__felt">
+      <view class="mj__felt-line" />
+    </view>
+
+    <view class="mj__bar">
       <view class="mj__bar-left">
-        <button
-          type="button"
-          class="btn btn--small mj__back"
-          aria-label="返回大厅"
-          @click="emit('leave')"
-        >
-          <image class="mj__back-icon" src="/static/ui/back_arrow.png" mode="aspectFit" />
+        <button type="button" class="mj__back" aria-label="返回大厅" @click="emit('leave')">
+          <image
+            class="mj__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
         </button>
+        <text v-if="barTitle" class="mj__bar-title">{{ barTitle }}</text>
+        <text v-if="roomCode" class="mj__bar-sub">房间 {{ roomCode }}</text>
       </view>
-      <view class="mj__bar-center">
-        <text v-if="levelName" class="mj__bar-text">{{ levelName }}</text>
-        <text v-if="sceneBase !== null" class="mj__bar-text">底分 {{ sceneBase }}</text>
-      </view>
+      <button
+        v-if="compactRules"
+        type="button"
+        class="mj__bar-rules"
+        :aria-label="rulesAria"
+        @click="rulesOpen = true"
+      >规则</button>
       <view class="mj__bar-right">
-        <MahjongSeatChip
-          v-if="view"
-          v-bind="chipProps(topSeat, 'bar')"
-          :style="{ height: `${layout.barChip.h}px` }"
-        />
         <button
           v-if="!settlementRevealed && phase !== 'ended'"
           type="button"
-          class="btn btn--small mj__trustee"
-          :class="{ 'mj__trustee--on': myTrustee }"
+          class="mj__bar-action mj__trustee"
+          :class="{ 'mj__bar-action--on': myTrustee }"
           :aria-pressed="myTrustee"
           @click="onTrustee(!myTrustee)"
-        >
-          托管
-        </button>
+        >托管</button>
         <button
           v-if="!settlementRevealed"
           type="button"
-          class="btn btn--small mj__more"
+          class="mj__bar-action mj__more"
           @click="emit('more')"
-        >
-          更多
-        </button>
+        >更多</button>
       </view>
     </view>
 
-    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待服务端发牌…</view>
+    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待发牌…</view>
     <template v-else>
+      <view v-if="view?.ghostIndicator" class="mj__ghost-indicator">
+        <text>翻鬼：{{ tileLabel(view.ghostIndicator) }}</text>
+      </view>
+      <!-- 四家牌河（固定环，只画弃牌） -->
+      <MahjongRiver
+        v-for="r in riverEntries"
+        :key="`river-${r.dir}`"
+        class="mj-river-slot"
+        :class="`mj-river-slot--${r.dir}`"
+        v-bind="riverProps(r.seat)"
+        :style="rectStyle(riverOf(r.seat).rect)"
+        @discard-click="onDiscardClick(r.seat, $event)"
+      />
+
+      <!-- 四家副露兄弟层 -->
+      <template v-for="layer in meldLayerEntries" :key="`meld-${layer.side}`">
+        <view
+          v-if="riverMelds(layer.seat).length > 0"
+          class="mj__meld-layer"
+          :data-meld-layer="layer.side"
+          :style="meldLayerStyle(layer.side)"
+        >
+          <view v-for="m in riverMelds(layer.seat)" :key="`${layer.side}-${m.key}`" class="mj__meld-group">
+            <MahjongMeld
+              :meld="m.meld"
+              :direction="directionOf(layer.seat)"
+              :tile-w="meldLayoutOf(layer.side).tileW"
+              :tile-h="meldLayoutOf(layer.side).tileH"
+              :overlap="meldLayoutOf(layer.side).overlap"
+              :vertical="meldLayoutOf(layer.side).axis === 'column'"
+              :pop="m.pop"
+              :highlight="claimSrc.claimSourceMeldKey != null && m.key === claimSrc.claimSourceMeldKey"
+              @pop-done="onMeldPopDone(m.key)"
+            />
+          </view>
+        </view>
+      </template>
+
+      <!-- 对手牌背/亮牌 -->
       <MahjongHandBacks
         class="mj-backs-slot mj-backs-slot--top"
         v-bind="backsProps(topSeat)"
-        :style="rectStyle(layout.topBacks.rect)"
+        :style="rectStyle(layout.backs.top.rect)"
       />
       <MahjongHandBacks
+        v-if="!isTwoPlayer"
         class="mj-backs-slot mj-backs-slot--left"
         v-bind="backsProps(leftSeat)"
-        :style="rectStyle(layout.leftBacks.rect)"
+        :style="rectStyle(layout.backs.left.rect)"
       />
       <MahjongHandBacks
+        v-if="!isTwoPlayer"
         class="mj-backs-slot mj-backs-slot--right"
         v-bind="backsProps(rightSeat)"
-        :style="rectStyle(layout.rightBacks.rect)"
+        :style="rectStyle(layout.backs.right.rect)"
       />
 
-      <MahjongSeatChip v-bind="chipProps(leftSeat, 'side')" :style="rectStyle(layout.leftChip)" />
-      <MahjongSeatChip v-bind="chipProps(rightSeat, 'side')" :style="rectStyle(layout.rightChip)" />
-      <MahjongSeatChip v-bind="chipProps(me, 'self')" :style="rectStyle(layout.selfChip)" />
+      <!-- 四家座位牌 + 贴角浮标 -->
+      <template v-for="p in seatEntries" :key="`plate-${p.side}`">
+        <MahjongSeatChip
+          v-bind="chipProps(p.seat)"
+          class="mj__plate"
+          :data-plate="p.side"
+          :side="p.side"
+          :relation-label="relationLabelOf(p.side)"
+          :style="rectStyle(layout.seatPlates[p.side])"
+        />
+        <text
+          v-if="badgesBySeat[p.seat].lackText"
+          :data-badge="`${p.side}-lack`"
+          class="mj__badge mj__badge--lack"
+          :class="`mj__badge--${badgesBySeat[p.seat].lackKind}`"
+          :style="rectStyle(layout.cornerBadges[p.side].lack)"
+        >{{ badgesBySeat[p.seat].lackText }}</text>
+        <text
+          v-if="badgesBySeat[p.seat].statusText"
+          :data-badge="`${p.side}-status`"
+          class="mj__badge mj__badge--status"
+          :class="`mj__badge--${badgesBySeat[p.seat].statusKind}`"
+          :style="rectStyle(layout.cornerBadges[p.side].status)"
+        >{{ badgesBySeat[p.seat].statusText }}</text>
+        <text
+          v-if="badgesBySeat[p.seat].dealer"
+          :data-badge="`${p.side}-dealer`"
+          class="mj__badge mj__badge--dealer"
+          :style="rectStyle(layout.cornerBadges[p.side].dealer)"
+        >庄</text>
+        <text
+          v-if="badgesBySeat[p.seat].trustee"
+          :data-badge="`${p.side}-trustee`"
+          class="mj__badge mj__badge--trustee"
+          :style="rectStyle(layout.cornerBadges[p.side].trustee)"
+        >托</text>
+      </template>
 
-      <MahjongRiver
-        class="mj-river-slot mj-river-slot--top"
-        v-bind="riverProps(topSeat)"
-        :style="rectStyle(layout.topRiver.rect)"
-        @discard-click="onSeatDiscardClick(topSeat, $event)"
-        @meld-pop-done="onMeldPopDone"
+      <MahjongHub
+        v-if="view"
+        :wall-count="wallCount"
+        :seconds="seconds"
+        :phase="hubPhase"
+        :status-text="statusText"
+        ended-text=""
+        :flash-key="huFlashKey"
+        :pointer-dir="hubPointerDir"
+        :style="hubStyle"
+        @flash-done="huFlashKey = 0"
       />
-      <MahjongRiver
-        class="mj-river-slot mj-river-slot--left"
-        v-bind="riverProps(leftSeat)"
-        :style="rectStyle(layout.leftRiver.rect)"
-        @discard-click="onSeatDiscardClick(leftSeat, $event)"
-        @meld-pop-done="onMeldPopDone"
-      />
-      <MahjongRiver
-        class="mj-river-slot mj-river-slot--right"
-        v-bind="riverProps(rightSeat)"
-        :style="rectStyle(layout.rightRiver.rect)"
-        @discard-click="onSeatDiscardClick(rightSeat, $event)"
-        @meld-pop-done="onMeldPopDone"
-      />
-      <MahjongRiver
-        class="mj-river-slot mj-river-slot--self"
-        v-bind="riverProps(me)"
-        :style="rectStyle(layout.ownRiver.rect)"
-        @discard-click="onSeatDiscardClick(me, $event)"
-        @meld-pop-done="onMeldPopDone"
-      />
 
-      <MahjongCenter v-bind="centerProps" :style="rectStyle(layout.centerCard)" />
-
-      <view class="mj__hand" :class="{ 'mj__hand--selectable': handSelectable }" :style="handStyle">
-        <template v-if="myRevealed">
-          <MahjongTile
-            v-for="(t, i) in myRevealed.tiles"
-            :key="`my-revealed-${i}`"
-            :tile="t"
-            direction="my"
-            :w="layout.hand.tile.w"
-            :h="layout.hand.tile.h"
-            dim
-          />
-        </template>
-        <template v-else>
-          <MahjongTile
-            v-for="(entry, i) in displayTiles"
-            :key="`hand-${phase}-${i}`"
-            :tile="entry.tile"
-            direction="my"
-            :w="layout.hand.tile.w"
-            :h="layout.hand.tile.h"
-            :selected="selected.includes(i)"
-            :disabled="!handSelectable"
-            :class="{
-              'anim-fly-out': flyingOutIndex === i,
-              'anim-deal-in': phase === 'play',
-              'mj__hand-tile--drawn': entry.drawn,
-            }"
-            :style="{
-              '--ftl-delay': `${i * 30}ms`,
-              marginLeft: entry.drawn
-                ? `${layout.hand.drawnGap - layout.hand.gap}px`
-                : undefined,
-            }"
-            @click="onTileClick(i)"
-            @longpress="onTileLongPress(i)"
-          />
-        </template>
-        <view
-          v-if="phase === 'play' && handSelectable && selected.length === 1"
-          class="mj__hand-hint"
-        >
-          <text>再点一次出牌（或点"出牌"按钮）</text>
-        </view>
-      </view>
-
-      <view v-if="hasActions" class="mj__actions" :style="actionsStyle">
-        <template v-if="phase === 'exchange'">
-          <text class="mj__hint">已选 {{ selected.length }}/3</text>
-          <button
-            type="button"
-            class="btn btn--primary mj__confirm"
-            :disabled="busy || !exchangeReady"
-            @click="onExchange"
-          >
-            换三张
-          </button>
-          <text v-if="selected.length === 3 && !exchangeReady" class="mj__warn">
-            必须同花色
-          </text>
-        </template>
-
-        <template v-else-if="phase === 'lack'">
-          <button
-            v-for="suit in ([0, 1, 2] as const)"
-            :key="`lack-${suit}`"
-            type="button"
-            class="btn mj__lack"
-            :class="{
-              'anim-lack-pulse': lackRecommendation === suit,
-              'mj__lack--recommend': lackRecommendation === suit,
-            }"
-            :disabled="busy"
-            @click="onLack(suit)"
-          >
-            缺{{ MAHJONG_SUIT_NAMES[suit] }}
-            <text v-if="lackRecommendation === suit" class="mj__lack--hint">推荐</text>
-          </button>
-        </template>
-
-        <template v-else-if="phase === 'play'">
-          <button
-            v-for="(opt, i) in myClaims"
-            :key="claimKey(opt, i)"
-            type="button"
-            class="btn mj__claim"
-            :class="{ 'btn--primary': opt.claim === 'hu' }"
-            :disabled="busy"
-            @click="onClaimOption(opt)"
-          >
-            {{ claimLabel(opt) }}
-          </button>
-          <button
-            type="button"
-            class="btn btn--primary mj__discard"
-            :disabled="busy || selectedTiles.length !== 1"
-            @click="onDiscard"
-          >
-            出牌
-          </button>
-        </template>
-
-        <ClaimTile
-          v-else-if="phase === 'claim'"
-          :options="myClaims"
-          :filtered-options="discardClickTarget ? filteredClaimsForDiscard : undefined"
-          :busy="busy"
-          :show-pass="canPass"
-          :preview-w="layout.centerTiles.claim.w"
-          :preview-h="layout.centerTiles.claim.h"
-          @claim="submitClaim"
-          @pass="submitPass"
+      <text v-if="shownTingTiles.length > 0" class="mj__ting-label" :style="tingLabelStyle">听 {{ shownTingTiles.length }} 张</text>
+      <view v-if="shownTingTiles.length > 0" class="mj__ting" :style="tingStyle">
+        <MahjongTile
+          v-for="(t, i) in shownTingTiles.slice(0, 9)"
+          :key="`ting-${i}`"
+          :tile="t"
+          direction="my"
+          :w="layout.ting.tileW"
+          :h="layout.ting.tileH"
         />
       </view>
 
-      <!-- 自己胡了（myRevealed 不为空）时，revealed 牌直接在本 .mj__hand 槽内渲染，
-           不再额外渲染普通手牌；settlementRevealed 同理。 -->
+      <view class="mj__hand" :class="{ 'mj__hand--selectable': handSelectable }" :style="handStyle">
+        <template v-if="shownRevealedHand">
+          <MahjongTile
+            v-for="(t, i) in shownRevealedHand.tiles"
+            :key="`my-revealed-${i}`"
+            :tile="t"
+            direction="my"
+            :w="layout.hand.tileW"
+            :h="layout.hand.tileH"
+          />
+        </template>
+        <template v-else>
+          <template v-for="(entry, i) in displayTiles" :key="`hand-${entry.dealNonce ?? 'seed'}-${i}`">
+            <view
+              v-if="entry.drawn"
+              class="mj__hand-drawn"
+              :class="{
+                'mj__hand-drawn--selected': selected.includes(i),
+                'mj__hand-drawn--blocked': isLackBlocked(entry),
+              }"
+              :style="drawnWrapStyle"
+            >
+              <MahjongTile v-bind="handTileBind(entry, i)" @click="onTileClick(i)" @longpress="onTileLongPress(i)" />
+              <view class="mj__hand-drawn-dot" />
+            </view>
+            <MahjongTile
+              v-else
+              v-bind="handTileBind(entry, i)"
+              @click="onTileClick(i)"
+              @longpress="onTileLongPress(i)"
+            />
+          </template>
+        </template>
+      </view>
+
+      <!-- 决策带（claim/rob、exchange 选择/等待、lack 选择/等待；只盖自家河） -->
+      <MahjongDecisionTray
+        v-if="showDecisionTray"
+        :mode="decisionMode ?? 'claim'"
+        :options="filteredClaims"
+        :busy="busy"
+        :caption="trayCaption"
+        :selected-tiles="selectedTiles"
+        :selected-count="selected.length"
+        :exchange-ready="exchangeReady"
+        :exchange-allow-red-dragon="exchangeAllowRedDragon"
+        :recommended-suit="lackRecommendation"
+        :exchange-result="exchangeResultForTray"
+        :submitted-count="exchangeSubmittedCount"
+        :waiting-count="lackWaitingCount"
+        :u="layout.u"
+        :hud="layout.hud"
+        :style="rectStyle(layout.prompt)"
+        @claim="onTrayClaim"
+        @pass="onTrayPass"
+        @exchange="onExchange"
+        @lack="onLack"
+      />
+
+      <!-- 四家座位 callout（事件大字 + 常驻胡牌张 chip） -->
+      <template v-for="p in seatEntries" :key="`callout-${p.side}`">
+        <MahjongSeatCallout
+          :slot="p.side"
+          :variant="p.side === 'self' ? 'row' : 'stack'"
+          :style="rectStyle(layout.callouts[p.side])"
+          :active="calloutActiveFor(p.seat)"
+          :seq="currentCallout && currentCallout.seat === p.seat ? currentCallout.seq : 0"
+          :hu-infos="huInfosBySeat[p.seat] ?? []"
+          :u="layout.u"
+          @done="onCalloutDone"
+        />
+      </template>
+
+      <!-- 自家出牌回合：居中操作条（方案 B：选中 1 张或有胡/杠/报听可选时显示；与决策带同槽位） -->
+      <MahjongPlayActions
+        v-if="playBarVisible"
+        :u="layout.u"
+        :hud="layout.hud"
+        :bar-style="rectStyle(layout.playBar)"
+        :busy="busy"
+        :selected-count="selected.length"
+        :hu-option="playHuOption"
+        :gang-options="playGangOptions"
+        :ting-options="playTingTiles"
+        :ting-tile="selectedTingTile"
+        @discard="onPlayDiscard"
+        @hu="onPlayHu"
+        @gang="onPlayGang"
+        @ting="onPlayTing"
+      />
+
       <view
         v-if="myTrustee && !settlementRevealed && phase !== 'ended'"
         class="mj__trustee-mask"
@@ -930,24 +1682,27 @@ function onMeldPopDone(key: string) {
           class="btn btn--primary mj__trustee-cancel"
           :disabled="busy"
           @click="onTrustee(false)"
-        >
-          取消托管
-        </button>
+        >取消托管</button>
       </view>
     </template>
 
-    <!-- T4 Batch 2：胡牌 banner 浮动 view（position: absolute 相对于 .mj 根元素） -->
-    <MahjongHuBanner
-      v-if="currentBanner"
-      :seat="currentBanner.seat"
-      :fan="currentBanner.fan"
-      :self-draw="currentBanner.selfDraw"
-      :left-pct="bannerPosition(currentBanner.seat).leftPct"
-      :top-pct="bannerPosition(currentBanner.seat).topPct"
-      @done="showNextBanner"
-    />
+    <view v-if="rulesOpen" class="mj__rules-mask" @click="rulesOpen = false">
+      <view class="mj__rules" @click.stop>
+        <view class="mj__rules-head">
+          <text class="mj__rules-title">规则介绍</text>
+          <button type="button" class="mj__rules-close" aria-label="关闭" @click="rulesOpen = false">
+            <image
+              class="mj__rules-close-icon"
+              src="/static/ui/icon-close.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+          </button>
+        </view>
+        <text class="mj__rules-body">{{ fullRules }}</text>
+      </view>
+    </view>
 
-    <!-- Batch 4 B 组：长按手牌弹层 -->
     <view
       v-if="handHintIndex !== null && handHintAffected"
       class="mj__hand-hint-popup"
@@ -955,16 +1710,25 @@ function onMeldPopDone(key: string) {
     >
       <view class="mj__hand-hint-popup__card" @click.stop>
         <text class="mj__hand-hint-popup__title">
-          打出 {{ MAHJONG_SUIT_NAMES[handHintAffected.tile.s] }}{{ handHintAffected.tile.r }}
+          打出 {{ tileLabelOf(handHintAffected.tile) }}
         </text>
-        <text class="mj__hand-hint-popup__result" :class="{
-          'mj__hand-hint-popup__result--safe': handHintAffected.stillSafe,
-          'mj__hand-hint-popup__result--warn': !handHintAffected.stillSafe,
-        }">
-          {{ handHintAffected.stillSafe ? '✓ 仍能听牌' : '⚠ 可能影响听牌' }}
-        </text>
-        <text v-if="tingTiles.length > 0" class="mj__hand-hint-popup__ting">
-          听 {{ tingTiles.length }} 张
+        <view
+          class="mj__hand-hint-popup__result"
+          :class="{
+            'mj__hand-hint-popup__result--safe': handHintAffected.stillSafe,
+            'mj__hand-hint-popup__result--warn': !handHintAffected.stillSafe,
+          }"
+        >
+          <image
+            class="mj__hand-hint-popup__result-icon"
+            :src="hintIconSrc(handHintAffected.stillSafe ? 'check' : 'warn')"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <text>{{ handHintAffected.stillSafe ? '仍能听牌' : '可能影响听牌' }}</text>
+        </view>
+        <text v-if="shownTingTiles.length > 0" class="mj__hand-hint-popup__ting">
+          听 {{ shownTingTiles.length }} 张
         </text>
       </view>
     </view>
@@ -974,6 +1738,18 @@ function onMeldPopDone(key: string) {
 </template>
 
 <style scoped lang="scss">
+.mj__ghost-indicator {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: $ftl-color-mj-frame;
+  color: $ftl-color-mj-cream;
+  font-size: 12px;
+}
 @import "../../../styles/animations.scss";
 
 .mj {
@@ -984,200 +1760,324 @@ function onMeldPopDone(key: string) {
   padding: 0;
   position: relative;
   color: $ftl-color-text;
-  // 天月风：亮青桌面 + 中心柔光 + 同心圆压纹（CSS background 第一层在最上面）
-  background:
-    repeating-radial-gradient(
-      circle at 50% 45%,
-      transparent 0 58px,
-      $ftl-color-mj-highlight 58px 59px
-    ),
-    radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, 0.18), transparent 62%),
-    linear-gradient(
-      180deg,
-      $ftl-color-mj-table-light 0%,
-      $ftl-color-mj-table-mid 45%,
-      $ftl-color-mj-table-deep 100%
-    );
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: $ftl-color-mj-stage;
   overflow: hidden;
 }
 
-// 木色外框：伪元素绘制，不参与布局（避免给 .mj 加 border 导致全桌偏移）
-.mj::before {
-  content: '';
+/* —— 全屏绒面 + 全宽金线内框（v21 D1） —— */
+.mj__felt {
   position: absolute;
   inset: 0;
-  border: 10px solid transparent;
-  border-image: linear-gradient(
-      135deg,
-      $ftl-color-mj-wood-mid,
-      $ftl-color-mj-wood-light,
-      $ftl-color-mj-wood-deep
-    )
-    1;
-  pointer-events: none;
   z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 46%, $ftl-color-mj-felt-1 0%, $ftl-color-mj-felt-2 46%, $ftl-color-mj-felt-3 100%);
+}
+.mj__felt-line {
+  position: absolute;
+  inset: calc(12px * var(--mj-u, 1));
+  box-sizing: border-box;
+  border: $ftl-hairline solid $ftl-color-mj-gold-line;
+  pointer-events: none;
 }
 
-/* —— 顶栏 —— */
+/* —— 顶栏（页面层全宽 100vw；内容贴屏幕安全边） —— */
 .mj__bar {
   position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  z-index: 5;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: $ftl-space-5;
-  padding: 0 20px;
-  border-bottom: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.35);
-  border-radius: 0 0 $ftl-radius-md $ftl-radius-md;
-  background: linear-gradient(
-    180deg,
-    rgba($ftl-color-mj-navy-light, 0.92),
-    rgba($ftl-color-mj-navy, 0.86)
-  );
+  gap: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  height: calc(64px * var(--mj-u, 1));
+  padding: 0 calc(14px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: linear-gradient($ftl-color-mj-bar-top, $ftl-color-mj-lacquer);
+  border-bottom: $ftl-hairline solid $ftl-color-mj-gold;
 }
 .mj__bar-left,
 .mj__bar-right {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-items: center;
-  gap: $ftl-space-3;
+  gap: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  min-width: 0;
 }
-.mj__bar-center {
+.mj__bar-left {
+  max-width: calc(50% - 34px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+}
+.mj__bar-right {
+  flex: 0 0 auto;
+}
+.mj__bar-title {
+  overflow: hidden;
+  max-width: 100%;
+  color: $ftl-color-mj-cream;
+  font-size: calc(22px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mj__bar-sub {
+  overflow: hidden;
+  max-width: 100%;
+  color: $ftl-color-mj-muted;
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mj__bar-rules {
   position: absolute;
-  top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  top: 50%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: $ftl-space-4;
-  z-index: 1;
-}
-.mj__bar-text {
-  font-size: $ftl-font-sm;
-  color: rgba($ftl-color-on-primary, 0.9);
+  justify-content: center;
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  margin: 0;
+  padding: 0 calc(12px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  transform: translate(-50%, -50%);
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .6);
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: rgba($ftl-color-mj-lacquer, .6);
+  color: rgba($ftl-color-mj-cream, .92);
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
+  cursor: pointer;
+  &::after {
+    border: none;
+  }
 }
-.mj__trustee--on {
-  border-color: $ftl-color-gold-deep;
-  color: $ftl-color-gold-light;
+.mj__bar-action {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  margin: 0;
+  padding: 0 calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-border, .85);
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: rgba($ftl-color-mj-lacquer, .55);
+  color: $ftl-color-mj-cream;
+  font-size: calc(16px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  line-height: 1.2;
+  &::after {
+    border: none;
+  }
+}
+.mj__bar-action--on {
+  color: $ftl-color-mj-status;
+}
+.mj__back {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  min-width: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  min-height: calc(40px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  padding: 0;
+  border: $ftl-hairline solid $ftl-color-mj-gold;
+  border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  background: transparent;
+  color: $ftl-color-mj-gold;
+  font-size: calc(28px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  line-height: 1;
+  &::after {
+    border: none;
+  }
 }
 .mj__back-icon {
-  width: 22px;
-  height: 22px;
+  width: calc(26px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
+  height: calc(26px * var(--mj-u, 1) * var(--mj-hs-bar, 1));
 }
 
-/* —— 等待 / 静音 —— */
 .mj__waiting {
-  width: fit-content;
-  margin: $ftl-space-6 auto;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  max-width: 80%;
   padding: $ftl-space-4 $ftl-space-7;
-  border: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.3);
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.4);
   border-radius: $ftl-radius-md;
-  background: $ftl-color-mj-glass;
-  text-align: center;
-  color: $ftl-color-mj-muted;
+  background: rgba($ftl-color-mj-lacquer, 0.85);
+  color: $ftl-color-mj-cream;
   font-size: $ftl-font-md;
+  text-align: center;
+  white-space: nowrap;
 }
 
-/* —— 动作栏 —— */
-.mj__hint,
-.mj__warn {
-  padding: 2px 6px;
-  border-radius: $ftl-radius-sm;
-  background: $ftl-color-mj-glass;
-  font-size: $ftl-font-sm;
-  color: $ftl-color-mj-muted;
+/* —— 分层：河/副露 1、座位牌/听牌带 2、角标 3、操作条/决策带 4、托管 6、弹层 10 —— */
+.mj-river-slot {
+  z-index: 1;
 }
-.mj__warn {
-  color: $ftl-color-mj-urgent;
+.mj__meld-layer {
+  z-index: 1;
+  pointer-events: none;
 }
-.mj__lack,
-.mj__claim,
-.mj__confirm,
-.mj__discard {
-  min-width: 72px;
+.mj__meld-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mj__plate {
+  z-index: 2;
+}
+.mj__badge {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: $ftl-hairline solid $ftl-color-mj-border;
+  border-radius: calc(9px * var(--mj-u, 1) * var(--mj-hs, 1));
+  font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1));
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .5px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .55);
+  pointer-events: none;
+}
+.mj__badge--wan {
+  background: $ftl-color-mj-suit-wan;
+  border-color: $ftl-color-mj-badge-wan-border;
+  color: $ftl-color-mj-cream;
+}
+.mj__badge--tong {
+  background: $ftl-color-mj-suit-tong;
+  border-color: $ftl-color-mj-badge-tong-border;
+  color: $ftl-color-mj-cream;
+}
+.mj__badge--tiao {
+  background: $ftl-color-mj-suit-tiao;
+  border-color: $ftl-color-mj-badge-tiao-border;
+  color: $ftl-color-mj-cream;
+}
+.mj__badge--hu,
+.mj__badge--dealer {
+  background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
+  border-color: $ftl-color-mj-edge;
+  color: $ftl-color-mj-ink;
+}
+.mj__badge--ting {
+  background: $ftl-color-mj-ting;
+  border-color: $ftl-color-mj-ting-border;
+  color: $ftl-color-mj-cream;
+}
+.mj__badge--trustee {
+  background: $ftl-color-mj-badge-muted;
+  border-color: $ftl-color-mj-border;
+  color: $ftl-color-mj-badge-muted-text;
+}
+
+.mj__ting {
+  position: absolute;
+  z-index: 2;
+}
+.mj__ting-label {
+  position: absolute;
+  z-index: 2;
+  padding: 2px 4px;
+  border: $ftl-hairline solid $ftl-color-mj-gold;
+  border-radius: 6px;
+  background: rgba($ftl-color-mj-lacquer, .9);
+  color: $ftl-color-mj-sheen;
+  font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs-soft, 1));
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 /* —— 手牌 —— */
 .mj__hand {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: flex-end;
-  justify-content: center;
+  justify-content: flex-start;
   overflow: visible;
 }
 .mj__hand :deep(.mj-tile--selected) {
-  z-index: 10; // P1d 选中时浮到最上层，不被后面的牌盖住
+  z-index: 10;
 }
 .mj__hand--selectable :deep(.mj-tile) {
   cursor: pointer;
 }
-
-.mj__hand-hint {
-  position: absolute;
-  top: -20px;
-  bottom: auto;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 0 6px;
-  border-radius: 4px;
-  background: rgba($ftl-color-mj-navy, 0.7);
-  font-size: 11px;
-  color: $ftl-color-mj-gold;
-  opacity: 0.95;
-  pointer-events: none;
-  white-space: nowrap;
+.mj__hand :deep(.mj__hand-tile--lack-first) {
+  outline: $ftl-hairline solid $ftl-color-mj-gold;
+  outline-offset: 0;
 }
-
-/* —— 动作浮层 —— */
-.mj__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: $ftl-space-3;
+.mj__hand :deep(.mj__hand-tile--lack-blocked) {
+  opacity: .45;
 }
-
-// Batch 4 B 组：长按手牌弹层
-.mj__hand-hint-popup {
-  position: fixed;
-  inset: 0;
+.mj__hand :deep(.mj__hand-tile--draw-muted) {
+  opacity: .6;
+}
+.mj__hand :deep(.mj__hand-tile--last-draw) {
+  outline: $ftl-hairline solid $ftl-color-mj-gold;
+  outline-offset: calc(2px * var(--mj-u, 1));
+  border-radius: 3px;
+}
+.mj__hand :deep(.mj__hand-tile--drawn) {
+  outline: $ftl-hairline solid $ftl-color-mj-highlight;
+  outline-offset: calc(2px * var(--mj-u, 1));
+  border-radius: 3px;
+}
+.mj__hand-drawn {
+  position: relative;
+  flex: 0 0 auto;
+}
+.mj__hand-drawn--selected {
   z-index: 10;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
-.mj__hand-hint-popup__card {
-  padding: 16px 24px;
-  border-radius: 12px;
-  background: $ftl-color-mj-glass;
-  border: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.6);
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.mj__hand-drawn-dot {
+  position: absolute;
+  top: calc(-2px * var(--mj-u, 1));
+  right: calc(-2px * var(--mj-u, 1));
+  width: calc(8px * var(--mj-u, 1));
+  height: calc(8px * var(--mj-u, 1));
+  border-radius: 50%;
+  background: $ftl-color-mj-gold;
+  box-shadow: 0 0 calc(6px * var(--mj-u, 1)) $ftl-color-mj-gold;
+  transition: transform .08s;
+  pointer-events: none;
 }
-.mj__hand-hint-popup__title { color: rgba(255,255,255,0.9); font-size: 16px; }
-.mj__hand-hint-popup__result--safe { color: $ftl-color-hint-safe; font-size: 18px; font-weight: 700; }
-.mj__hand-hint-popup__result--warn { color: $ftl-color-mj-urgent; font-size: 18px; font-weight: 700; }
-.mj__hand-hint-popup__ting { color: $ftl-color-mj-muted; font-size: 12px; }
+.mj__hand :deep(.mj-tile--selected) + .mj__hand-drawn-dot {
+  transform: translateY(calc(-1 * var(--mj-tile-lift, 10px)));
+}
+.mj__hand-drawn--blocked .mj__hand-drawn-dot {
+  opacity: .45;
+}
 
-/* —— 托管遮罩 —— */
+/* —— 托管遮罩（z 6） —— */
 .mj__trustee-mask {
   position: absolute;
   right: 50%;
   bottom: 96px;
   transform: translateX(50%);
-  z-index: 4;
+  z-index: 6;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: $ftl-space-2;
   padding: $ftl-space-4 $ftl-space-7;
   border-radius: $ftl-radius-md;
-  background: rgba($ftl-color-mj-navy, 0.82);
+  background: rgba($ftl-color-mj-lacquer, 0.85);
   border: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.4);
 }
 .mj__trustee-title {
@@ -1193,97 +2093,120 @@ function onMeldPopDone(key: string) {
   margin-top: $ftl-space-2;
 }
 
-/* —— 按钮（自持样式：父组件 scoped 规则进不来）—— */
+/* —— 规则弹层（z 10） —— */
+.mj__rules-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, .55);
+}
+.mj__rules {
+  box-sizing: border-box;
+  width: 78%;
+  max-height: 82%;
+  overflow: auto;
+  padding: calc(16px * var(--mj-u, 1));
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, .6);
+  border-radius: 12px;
+  background: rgba($ftl-color-mj-lacquer, .96);
+  color: $ftl-color-mj-cream;
+}
+.mj__rules-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: calc(8px * var(--mj-u, 1));
+}
+.mj__rules-title {
+  color: $ftl-color-mj-gold;
+  font-size: calc(18px * var(--mj-u, 1));
+  font-weight: 700;
+}
+.mj__rules-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(32px * var(--mj-u, 1));
+  height: calc(32px * var(--mj-u, 1));
+  padding: 0;
+  border: $ftl-hairline solid $ftl-color-mj-border;
+  border-radius: 8px;
+  background: transparent;
+  color: $ftl-color-mj-cream;
+  font-size: calc(18px * var(--mj-u, 1));
+  line-height: 1;
+  &::after {
+    border: none;
+  }
+}
+.mj__rules-close-icon {
+  width: calc(24px * var(--mj-u, 1));
+  height: calc(24px * var(--mj-u, 1));
+}
+.mj__rules-body {
+  display: block;
+  color: $ftl-color-mj-cream;
+  font-size: calc(12px * var(--mj-u, 1));
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+/* —— 长按手牌弹层 —— */
+.mj__hand-hint-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mj__hand-hint-popup__card {
+  padding: 16px 24px;
+  border-radius: 12px;
+  background: rgba($ftl-color-mj-lacquer, 0.92);
+  border: 2px solid rgba($ftl-color-mj-gold, 0.6);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mj__hand-hint-popup__title { color: rgba(255,255,255,0.9); font-size: 16px; }
+.mj__hand-hint-popup__result {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.mj__hand-hint-popup__result-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
+.mj__hand-hint-popup__result--safe { color: $ftl-color-hint-safe; font-size: 18px; font-weight: 700; }
+.mj__hand-hint-popup__result--warn { color: $ftl-color-hint-warn; font-size: 18px; font-weight: 700; }
+.mj__hand-hint-popup__ting { color: $ftl-color-text-muted; font-size: 12px; }
+
+/* —— 托管取消按钮 —— */
 .btn {
   @include ftl-btn;
-  border-color: rgba($ftl-color-mj-gold, 0.45);
+  border-color: $ftl-color-mj-border;
   border-radius: $ftl-radius-md;
-  background: linear-gradient(
-    180deg,
-    rgba($ftl-color-mj-navy-light, 0.9),
-    rgba($ftl-color-mj-navy, 0.95)
-  );
-  color: rgba($ftl-color-on-primary, 0.85);
-  box-shadow:
-    0 4px 10px rgba($ftl-color-mj-navy, 0.35),
-    inset 0 $ftl-hairline 0 rgba($ftl-color-mj-gold, 0.18);
-  backdrop-filter: blur(10px);
-  transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
+  background: rgba($ftl-color-mj-lacquer, 0.92);
+  color: $ftl-color-mj-cream;
   background-image: none;
-  &:hover {
-    border-color: $ftl-color-mj-gold;
-    color: $ftl-color-on-primary;
-  }
-  &:active {
-    transform: translateY(2px);
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
-  }
-}
-.btn--small {
-  min-height: $ftl-control-h-sm;
-  padding: 0 $ftl-space-6;
-  font-size: $ftl-font-sm;
-  box-shadow:
-    0 2px 6px rgba($ftl-color-mj-navy, 0.25),
-    inset 0 $ftl-hairline 0 rgba($ftl-color-mj-gold, 0.15);
 }
 .btn--primary {
-  border-color: $ftl-color-mj-gold-deep;
-  background: $ftl-color-mj-gold;
-  color: $ftl-color-mj-on-gold;
-  border-radius: $ftl-radius-md;
-  box-shadow:
-    0 6px 0 $ftl-color-mj-gold-deep,
-    0 8px 20px rgba($ftl-color-mj-gold, 0.45),
-    inset 0 $ftl-hairline 0 rgba(255, 255, 255, 0.6),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.1);
-  transition: transform 0.1s, box-shadow 0.1s;
-  background-image: none;
-  &:hover {
-    transform: translateY(-2px);
-    color: $ftl-color-mj-on-gold;
-    box-shadow:
-      0 8px 0 $ftl-color-mj-gold-deep,
-      0 12px 28px rgba($ftl-color-mj-gold, 0.55),
-      inset 0 $ftl-hairline 0 rgba(255, 255, 255, 0.6);
-  }
-  &:active {
-    transform: translateY(4px);
-    color: $ftl-color-mj-on-gold;
-    box-shadow:
-      0 2px 0 $ftl-color-mj-gold-deep,
-      0 4px 10px rgba($ftl-color-mj-gold-deep, 0.3),
-      inset 0 3px 8px rgba(0, 0, 0, 0.2);
-  }
+  border-color: $ftl-color-mj-edge;
+  background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
+  color: $ftl-color-mj-ink;
 }
 .btn[disabled] {
   opacity: 0.55;
   cursor: not-allowed;
-  transform: none !important;
-  filter: grayscale(0.4);
-}
-
-/* —— 返回大厅按钮：PNG 图标 —— */
-.mj__back {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 40px;
-  width: 40px;
-  padding: 0;
-}
-
-/* —— Batch 2：定缺推荐高亮 —— */
-.mj__lack--recommend {
-  border-color: $ftl-color-mj-gold-deep !important;
-  background: $ftl-color-mj-gold !important;
-  color: $ftl-color-mj-on-gold !important;
-  box-shadow: 0 4px 12px rgba($ftl-color-mj-gold, 0.5) !important;
-}
-.mj__lack--hint {
-  margin-left: 4px;
-  font-size: 10px;
-  color: $ftl-color-mj-on-gold;
-  font-weight: 700;
 }
 </style>

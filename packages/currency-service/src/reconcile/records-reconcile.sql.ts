@@ -29,6 +29,13 @@ export const RECORDS_RECONCILE_DDZ_SQL =
   'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
   'ORDER BY p.id ASC LIMIT ?';
 
+export const RECORDS_RECONCILE_DDZ2_SQL =
+  "SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, 'doudizhu' AS game_type, r.mode, r.base_score, r.ended_at, " +
+  'p.user_id, p.is_robot, p.robot_id, p.money_delta, p.score_change ' +
+  'FROM game_records_ddz2p r JOIN game_record_players_ddz2p p ON p.record_id = r.id ' +
+  'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
+  'ORDER BY p.id ASC LIMIT ?';
+
 export const RECORDS_RECONCILE_PDK_SQL =
   'SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, r.game_type, r.mode, r.base_score, r.ended_at, ' +
   'p.user_id, p.is_robot, p.robot_id, p.money_delta, p.score_change ' +

@@ -118,11 +118,23 @@ describe('MatchService：match_queue_length 挂既有扫描环（ZCARD 聚合）
     await service.scanOnce();
 
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
       'random/15：两条 region 键求和 = 2+3',
     ).resolves.toBe(5);
     await expect(
-      labeledValue(matchQueueLength, { mode: 'practice', game_type: 'doudizhu', player_count: '3', base_score: '80' }),
+      labeledValue(matchQueueLength, {
+        mode: 'practice',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '80',
+        variant: '',
+      }),
       '不同档位各占一条序列（不是互相覆盖）',
     ).resolves.toBe(1);
   });
@@ -140,14 +152,65 @@ describe('MatchService：match_queue_length 挂既有扫描环（ZCARD 聚合）
     await service.scanOnce();
 
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
     ).resolves.toBe(2);
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'paodekuai', player_count: '3', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'paodekuai',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
     ).resolves.toBe(4);
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'paodekuai', player_count: '2', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'paodekuai',
+        player_count: '2',
+        base_score: '15',
+        variant: '',
+      }),
     ).resolves.toBe(1);
+  });
+
+  it('血流 T14：variant 标签 —— xlch 6 段键单列（variant=xlch），xzdd 5 段键落空串，不互相聚合', async () => {
+    const depths: Record<string, number> = {
+      'match:queue:random:mahjong:4:15:global': 2,
+      'match:queue:random:mahjong:xlch:4:15:global': 3,
+    };
+    const keys = Object.keys(depths);
+    const { service } = makeService(() => keys, (key) => depths[key] ?? 0);
+    made.push(service);
+
+    await service.scanOnce();
+
+    await expect(
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'mahjong',
+        player_count: '4',
+        base_score: '15',
+        variant: '',
+      }),
+      'xzdd（5 段）聚合在 variant=空串 的序列上',
+    ).resolves.toBe(2);
+    await expect(
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'mahjong',
+        player_count: '4',
+        base_score: '15',
+        variant: 'xlch',
+      }),
+      'xlch（6 段）单列，不得与 xzdd 相加',
+    ).resolves.toBe(3);
   });
 
   it('队列消失（键被删、SCAN 扫不到）⇒ 下一轮归零，不留陈旧读数', async () => {
@@ -157,13 +220,25 @@ describe('MatchService：match_queue_length 挂既有扫描环（ZCARD 聚合）
 
     await service.scanOnce();
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
     ).resolves.toBe(4);
 
     keys = []; // 队列清空 ⇒ Redis 自动删键 ⇒ 不再被扫到
     await service.scanOnce();
     await expect(
-      labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' }),
+      labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
     ).resolves.toBe(0);
   });
 
@@ -187,12 +262,26 @@ describe('MatchService：match_queue_length 挂既有扫描环（ZCARD 聚合）
     made.push(service);
 
     await service.scanOnce();
-    expect(await labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' })).toBe(4);
+    expect(
+      await labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
+    ).toBe(4);
 
     failing = true;
     await expect(service.scanOnce(), '读深失败不得让整轮扫描 reject').resolves.toBeUndefined();
     expect(
-      await labeledValue(matchQueueLength, { mode: 'random', game_type: 'doudizhu', player_count: '3', base_score: '15' }),
+      await labeledValue(matchQueueLength, {
+        mode: 'random',
+        game_type: 'doudizhu',
+        player_count: '3',
+        base_score: '15',
+        variant: '',
+      }),
       '读不到 ≠ 队列为空（不得写成假 0）',
     ).toBe(4);
   });

@@ -22,6 +22,7 @@ import {
   createRedactingLogger,
 } from '@fight-the-landlord/shared';
 import type { Card, RobotDecideRequest, RobotDecideResponse } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES, HandType } from '@fight-the-landlord/protocol';
 import { GameService } from '../src/game/game.service';
 import type { Redis } from 'ioredis';
 import { redisDouble, resetRedisDouble } from './helpers-ioredis';
@@ -167,6 +168,70 @@ describe('§9.4 机器人回合驱动（R208）', () => {
     // 9 是 DouZero 的选择；规则引擎在同一局面会给 6 ⇒ 打出 9 证明走的是决策结果
     expect(after.lastPlayedHand!.cards).toEqual(h(9));
     expect(after.players[0]!.hand).toEqual(h(5, 6));
+  });
+
+  it('② 自定义牌型规则：DouZero 非法动作回退到规则感知的 autoAction（跟 4 张顺子）', async () => {
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    await playingFixture('ROOM-R7X', h(4, 5, 6, 7, 9));
+    const base = (await service.getSession('ROOM-R7X'))!;
+    const custom = {
+      ...base,
+      ddzHandRules: rules,
+      lastPlayedHand: {
+        cards: h(3, 4, 5, 6),
+        type: HandType.Straight,
+        keyRank: 3,
+        length: 4,
+      },
+      players: base.players.map((p) => (p.seat === 0 ? { ...p, hand: h(4, 5, 6, 7, 9) } : p)),
+    };
+    service['cache'].set('ROOM-R7X', custom);
+    decideCalls = [];
+    service.robotClient = {
+      decide: async (req: RobotDecideRequest) => {
+        decideCalls.push(req);
+        return { kind: 'play', cards: [17], source: 'douzero' } as RobotDecideResponse;
+      },
+    } as never;
+
+    await service['driveRobotTurn']('ROOM-R7X');
+    const after = (await service.getSession('ROOM-R7X'))!;
+    expect(after.lastPlayedHand!.cards).toEqual(h(4, 5, 6, 7));
+    expect(after.playPhase.consecutivePasses).toBe(0);
+    expect(decideCalls[0]!.features).toHaveProperty('ddzHandRules');
+    expect(
+      (decideCalls[0]!.features as unknown as { ddzHandRules?: unknown }).ddzHandRules,
+    ).toEqual(rules);
+    expect(decideCalls[0]!.view).toMatchObject({ ddzHandRules: rules });
+  });
+
+  it('②‴ 自定义牌型规则正对照：DouZero 返回合法高阶顺子 ⇒ 采用它', async () => {
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    await playingFixture('ROOM-R7Y', h(4, 5, 6, 7, 8));
+    const base = (await service.getSession('ROOM-R7Y'))!;
+    service['cache'].set('ROOM-R7Y', {
+      ...base,
+      ddzHandRules: rules,
+      lastPlayedHand: {
+        cards: h(3, 4, 5, 6),
+        type: HandType.Straight,
+        keyRank: 3,
+        length: 4,
+      },
+      players: base.players.map((p) => (p.seat === 0 ? { ...p, hand: h(4, 5, 6, 7, 8) } : p)),
+    });
+    decideCalls = [];
+    service.robotClient = {
+      decide: async (req: RobotDecideRequest) => {
+        decideCalls.push(req);
+        return { kind: 'play', cards: [5, 6, 7, 8], source: 'douzero' } as RobotDecideResponse;
+      },
+    } as never;
+
+    await service['driveRobotTurn']('ROOM-R7Y');
+    const after = (await service.getSession('ROOM-R7Y'))!;
+    expect(after.lastPlayedHand!.cards).toEqual(h(5, 6, 7, 8));
+    expect(after.playPhase.consecutivePasses).toBe(0);
   });
 
   it('②″ robot.decide 失败（超时/HTTP 错 ⇒ null）⇒ 规则引擎结果，不是 pass', async () => {

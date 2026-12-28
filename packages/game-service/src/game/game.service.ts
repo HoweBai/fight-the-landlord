@@ -7,12 +7,18 @@ import {
   GAME_META,
   ProtocolError,
   parseGameType,
+  parseDdzRules,
+  parseDdzHandRules,
+  parseMahjongVariant,
+  mahjongVariantPlayerCount,
   supportsPlayerCount,
   type GameType,
+  type MahjongVariant,
   type SettlementResult,
 } from '@fight-the-landlord/protocol';
 import {
   GameState,
+  huHistoryOf,
   incGame,
   isLegalTrusteeCombo,
   normalizeGameType,
@@ -20,6 +26,8 @@ import {
   onTimeoutOccurred,
   onTrusteeOff,
   onTurnConsumed,
+  parseMahjongRulesSnapshot,
+  variantOf,
   type GameAction,
 } from '@fight-the-landlord/shared';
 import {
@@ -44,6 +52,7 @@ import {
   findSeatByUserId,
 } from './view.builder';
 import { DdzRuntime } from '../games/ddz/runtime';
+import { Ddz2Runtime } from '../games/ddz2/runtime';
 import { GameRegistry } from '../games/registry';
 import type { AnyGameRuntime, GameRuntime, RuntimeCtx } from '../games/runtime';
 import type { GameStartedResponse, StartGameRequest } from './dto';
@@ -51,6 +60,7 @@ import type { GameStartedResponse, StartGameRequest } from './dto';
 // `PlayerView` 归契约包（与 §3.2「内部类型形状必须与规格一致」同源）。
 import type {
   GamePlayerBase,
+  Ddz2Session,
   GameSession,
   GameSessionBase,
   GovernanceDurations,
@@ -66,7 +76,7 @@ import type {
  * 玩法专有字段（ddz 的 bidPhase、pdk 的 lastPlayedHand）**只**经 runtime 访问 ——
  * 本文件不得按 `gameType` 写规则分支（S1 替换清单）。
  */
-export type AnyGameSession = GameSession | PdkSession | MahjongSession;
+export type AnyGameSession = GameSession | Ddz2Session | PdkSession | MahjongSession;
 
 /**
  * 反序列化边界：部署窗口内的旧会话**可能没有** `gameType`/`playerCount`
@@ -75,7 +85,7 @@ export type AnyGameSession = GameSession | PdkSession | MahjongSession;
 type StoredSession = Omit<GameSessionBase, 'gameType' | 'playerCount'> & {
   gameType?: GameType;
   playerCount?: number;
-  bidPhase?: GameSession['bidPhase'];
+  bidPhase?: GameSession['bidPhase'] | Ddz2Session['bidPhase'];
 };
 
 /** Redis pub/sub 频道：对局 S→C 推送的**唯一**通路（§4.4）。 */
@@ -184,14 +194,16 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
   @Inject(GameRegistry)
   registry: GameRegistry | null = null;
   private readonly fallbackRuntime = new DdzRuntime();
+  private readonly fallbackDdz2Runtime = new Ddz2Runtime();
 
-  /** 按会话/请求的玩法取 runtime；未知/未装配的 pdk ⇒ 响亮失败。 */
-  private runtime(gameType: GameType = 'doudizhu'): AnyGameRuntime {
-    if (this.registry) return this.registry.get(gameType);
-    if (gameType !== 'doudizhu') {
-      throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法未开放：${gameType}`);
+  /** 按会话/请求的玩法与人数取 runtime；未知/未装配的玩法或人数 ⇒ 响亮失败。 */
+  private runtime(gameType: GameType = 'doudizhu', playerCount?: number): AnyGameRuntime {
+    if (this.registry) return this.registry.get(gameType, playerCount);
+    if (gameType === 'doudizhu') {
+      if (playerCount === 2) return this.fallbackDdz2Runtime;
+      if (playerCount === undefined || playerCount === 3) return this.fallbackRuntime;
     }
-    return this.fallbackRuntime;
+    throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法未开放：${gameType}`);
   }
 
   /**
@@ -199,7 +211,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
    * 但**分派仍是按 `gameType`** —— 不得回落到斗地主。
    */
   private runtimeFor(session: AnyGameSession): GameRuntime<AnyGameSession> {
-    return this.runtime(session.gameType) as unknown as GameRuntime<AnyGameSession>;
+    return this.runtime(session.gameType, session.playerCount) as unknown as GameRuntime<AnyGameSession>;
   }
 
   private runtimeCtx(actorSeat: number): RuntimeCtx {
@@ -267,7 +279,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('session without gameType and without ddz fields');
         }
       }
-      if (parsed.playerCount === undefined) parsed.playerCount = 3;
+      if (parsed.playerCount === undefined) {
+        parsed.playerCount = parsed.gameType === 'mahjong' ? 4 : 3;
+      }
 
       /**
        * P0-1 / 审查 P0-2：`botIds` 是**按座位的稀疏数组**（人类座位是空洞）。
@@ -283,6 +297,50 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         typeof id === 'string' && id.length > 0 ? id : undefined,
       );
 
+      // ── 二人斗地主会话（2026-12-16）：早退，绝不进入 3 人 firstCaller 迁移 ──
+      if (parsed.gameType === 'doudizhu' && parsed.playerCount === 2) {
+        const ddz2 = parsed as unknown as Ddz2Session;
+        const bp = ddz2.bidPhase as unknown as Record<string, unknown> | undefined;
+        const pp = ddz2.playPhase as unknown as Record<string, unknown> | undefined;
+        if (
+          !Array.isArray(ddz2.players) ||
+          ddz2.players.length !== 2 ||
+          ddz2.players.some((p) => !Array.isArray(p.hand)) ||
+          !Array.isArray(ddz2.actionLog) ||
+          !Array.isArray(ddz2.landlordCards) ||
+          ddz2.landlordCards.length !== 3 ||
+          !Array.isArray(ddz2.deadCards) ||
+          ddz2.deadCards.length !== 9 ||
+          !bp ||
+          typeof bp.currentBidder !== 'number' ||
+          typeof bp.grabCount !== 'number' ||
+          typeof bp.letCount !== 'number' ||
+          typeof bp.bidMultiplier !== 'number' ||
+          !Array.isArray(bp.decisions) ||
+          !pp ||
+          typeof pp.bombCount !== 'number' ||
+          typeof ddz2.currentPlayer !== 'number' ||
+          ddz2.currentPlayer < 0 ||
+          ddz2.currentPlayer > 1
+        ) {
+          throw new Error('corrupt ddz2 session');
+        }
+        ddz2.players = ddz2.players.map((p) => ({
+          ...p,
+          timeoutCount: p.timeoutCount ?? 0,
+          trustee: p.trustee ?? false,
+        }));
+        if ((ddz2 as { rules?: unknown }).rules !== undefined) {
+          (ddz2 as { rules?: unknown }).rules = parseDdzRules((ddz2 as { rules?: unknown }).rules);
+        }
+        if ((ddz2 as { ddzHandRules?: unknown }).ddzHandRules !== undefined) {
+          (ddz2 as { ddzHandRules?: unknown }).ddzHandRules = parseDdzHandRules(
+            (ddz2 as { ddzHandRules?: unknown }).ddzHandRules,
+          );
+        }
+        return ddz2 as unknown as S;
+      }
+
       // ── 跑得快会话：只做形状守卫；玩法字段交给 PdkRuntime（S4）──────────
       if (parsed.gameType === 'paodekuai') {
         const pdk = parsed as unknown as PdkSession;
@@ -296,6 +354,45 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('corrupt pdk session');
         }
         return pdk as unknown as S;
+      }
+
+      /**
+       * ── 麻将会话（血流成河 S1 / D7 / B-1）：旧会话归一 ──────────────────
+       *
+       * 部署窗口（SESSION_TTL 1h）内的在途 xzdd 会话由**旧代码**写出：没有
+       * `variant`、每座没有 `huHistory`。类型层 `huHistory` 是必填、`variant`
+       * 读点统一 `variantOf` ⇒ 不归一会让新代码视图/结算拿到 `undefined`
+       * （在途旧会话冻结，B-1）。
+       *
+       * 与上面 ddz/pdk 迁移同款：改的是 `JSON.parse` 出来的新对象（无别名问题）、
+       * **不改 `version`**（改了会破坏在途客户端的 CAS）、**不落盘** —— 下一次
+       * 状态转移经 `finishTransition` 自然写回。坏形状（`players` 缺失/非数组）
+       * 仍由外层 catch 降级成「不存在」（fail-closed）。
+       *
+       * ⚠️ **不早退**：继续走下面的治理态归一（`timeoutCount`/`trustee`）与
+       * ddz 迁移（`bp &&` 守卫对麻将会话恒跳过）—— 这些是两玩法公共的既有保证。
+       */
+      if (parsed.gameType === 'mahjong') {
+        const mahjong = parsed as unknown as MahjongSession;
+        if (!Array.isArray(mahjong.players)) {
+          throw new Error('corrupt mahjong session');
+        }
+        if (typeof mahjong.playerCount === 'number' && mahjong.players.length !== mahjong.playerCount) {
+          throw new Error('corrupt mahjong session: player count mismatch');
+        }
+        mahjong.variant = variantOf(mahjong);
+        if (mahjong.variant === 'tdh' && mahjong.rules && typeof mahjong.rules === 'object') {
+          try {
+            mahjong.rules = parseMahjongRulesSnapshot(mahjong.rules);
+          } catch {
+            // 旧/损坏规则快照交由既有读取路径 fail-closed；此处不额外抛错。
+          }
+        }
+        mahjong.players = mahjong.players.map((p) => ({
+          ...p,
+          // 旧形状只有 `hu` 兼容镜像 ⇒ 归一成单条历史（helper 是唯一读点）。
+          huHistory: huHistoryOf(p),
+        }));
       }
 
       const session = parsed as unknown as GameSession;
@@ -340,6 +437,20 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         timeoutCount: p.timeoutCount ?? 0,
         trustee: p.trustee ?? false,
       }));
+      if (
+        (session as { gameType?: string; rules?: unknown }).gameType === 'doudizhu' &&
+        (session as { rules?: unknown }).rules !== undefined
+      ) {
+        (session as { rules?: unknown }).rules = parseDdzRules((session as { rules?: unknown }).rules);
+      }
+      if (
+        (session as { gameType?: string; ddzHandRules?: unknown }).gameType === 'doudizhu' &&
+        (session as { ddzHandRules?: unknown }).ddzHandRules !== undefined
+      ) {
+        (session as { ddzHandRules?: unknown }).ddzHandRules = parseDdzHandRules(
+          (session as { ddzHandRules?: unknown }).ddzHandRules,
+        );
+      }
       return session as unknown as S;
     } catch {
       this.logger.error(`Corrupt session in Redis for room ${roomCode}`);
@@ -392,7 +503,43 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法 ${gameType} 不支持 ${playerCount} 人`);
     }
 
-    const existing = await this.getSession(dto.roomCode);
+    /**
+     * 血流成河 S1（§4.4）：`variant` 只属于麻将。
+     * - 非麻将载荷带 variant ⇒ 契约违规（内部 RPC 类型逃逸）⇒ 10001；
+     * - 非法取值（拼错/大写/空串）经 `parseMahjongVariant` ⇒ 10001（§4.2）；
+     * - `undefined`/`null`（旧载荷）⇒ 不解析，缺省即 xzdd（归一比较见下）。
+     */
+    let variant: MahjongVariant | undefined;
+    if (dto.variant !== undefined && dto.variant !== null) {
+      if (gameType !== 'mahjong') {
+        throw new GameError(ErrCode.BAD_PARAM, `variant 仅适用于麻将（gameType=${gameType}）`);
+      }
+      try {
+        variant = parseMahjongVariant(dto.variant, 'variant');
+      } catch (err) {
+        if (err instanceof ProtocolError) {
+          throw new GameError(ErrCode.BAD_PARAM, err.message);
+        }
+        throw err;
+      }
+    }
+
+    if (gameType === 'mahjong') {
+      const expected = mahjongVariantPlayerCount(variant ?? 'xzdd', playerCount as 2 | 4);
+      if (playerCount !== expected) {
+        throw new GameError(
+          ErrCode.GAME_UNAVAILABLE,
+          `麻将变体 ${variant ?? 'xzdd'} 不支持 ${playerCount} 人（应为 ${expected}）`,
+        );
+      }
+    }
+
+    // 泛型取宽（联合会话）：下面的变体比较需要 `variant`/`MahjongSession` 分支，
+    // 而默认泛型 `GameSession` 会把 `gameType` 收窄成 `'doudizhu'` ⇒ TS2367。
+    if (dto.ddzHandRules !== undefined && gameType !== 'doudizhu') {
+      throw new GameError(ErrCode.BAD_PARAM, 'ddzHandRules 仅适用于斗地主');
+    }
+    const existing = await this.getSession<AnyGameSession>(dto.roomCode);
     if (existing) {
       /**
        * 幂等只对**同玩法/同人数**成立；不同玩法不得静默复用旧会话。
@@ -406,9 +553,30 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
       if (existing.gameType !== gameType || existing.playerCount !== playerCount) {
         throw new GameError(ErrCode.GAME_UNAVAILABLE, '同一房间的玩法/人数不一致');
       }
+      /**
+       * 血流成河 S1（D22 / L-9）：variant 用**归一后**比较（`undefined ≡ 'xzdd'`）。
+       * 严格比较会在部署窗口把「旧会话（无 variant）+ 不带 variant 的重试」误报
+       * 12012 ⇒ room-service 耗尽重试预算后取消房，而 game-service 已有活会话（分叉）。
+       * 归一化本身由 `loadSession` 完成（旧字段缺省即 xzdd），这里再兜一次。
+       */
+      if (
+        gameType === 'mahjong' &&
+        variantOf(existing as MahjongSession) !== (variant ?? 'xzdd')
+      ) {
+        throw new GameError(ErrCode.GAME_UNAVAILABLE, '同一房间的麻将变体不一致');
+      }
       if (JSON.stringify(existing.rules ?? null) !== JSON.stringify(dto.rules ?? null)) {
         this.logger.warn(
           `Rules snapshot drift for room ${dto.roomCode}: keeping the first snapshot (config changed during start retry)`,
+        );
+      }
+      if (
+        JSON.stringify(
+          (existing as { ddzHandRules?: unknown }).ddzHandRules ?? null,
+        ) !== JSON.stringify(dto.ddzHandRules ?? null)
+      ) {
+        this.logger.warn(
+          `Hand rules snapshot drift for room ${dto.roomCode}: keeping the first snapshot (config changed during start retry)`,
         );
       }
       this.logger.log(`Reusing existing session for room ${dto.roomCode}`);
@@ -442,13 +610,16 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
     }
     let created: AnyGameSession;
     try {
-      created = this.runtime(gameType).create({
+      created = this.runtime(gameType, playerCount).create({
         roomCode: dto.roomCode,
         gameType,
         playerCount,
         baseScore: dto.baseScore,
         players,
         rules: dto.rules,
+        ddzHandRules: dto.ddzHandRules,
+        // 血流成河 S1（§4.4）：麻将变体透传；非麻将恒 undefined（上面已拒绝）。
+        variant,
         random: this.random,
         seed: hooksEnabled ? dto.seed : undefined,
         testDeck: hooksEnabled ? dto.testDeck : undefined,

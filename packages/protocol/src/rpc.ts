@@ -25,7 +25,8 @@ import type { Card, GameView } from './views';
 import type { SettlementResult } from './settlement';
 import type { MahjongAction } from './mahjong/actions';
 import type { Tile } from './mahjong/tile';
-import type { MahjongMeldView } from './mahjong/types';
+import type { MahjongHuInfo, MahjongMeldView } from './mahjong/types';
+import { isMahjongVariant, mahjongVariantPlayerCount, type MahjongVariant } from './mahjong/variant';
 // 多玩法（Task 2.5）：`record.moneyDelta` 的玩法/人数校验要用运行期目录。
 import { isGameType, supportsPlayerCount, type GameType } from './game';
 import type { ConfigSnapshot } from './config';
@@ -238,8 +239,12 @@ export interface StartGameRequest {
   gameType?: GameType;
   /** 过渡期可选；缺失 = GameMeta.defaultPlayerCount。 */
   playerCount?: number;
-  /** 跑得快规则快照；斗地主不用。 */
+  /** 本局规则快照（跑得快 / 麻将 / 斗地主好友房）；无规则快照时省略。 */
   rules?: unknown;
+  /** 斗地主好友房牌型规则快照（独立于计分 `rules`）；无快照/非斗地主时省略。 */
+  ddzHandRules?: unknown;
+  /** 麻将变体（内部 RPC；仅麻将；缺失 = xzdd）。 */
+  variant?: MahjongVariant;
   /** 内部测试专用：固定随机种子/牌堆（仅 INTERNAL_TEST_HOOKS=1，生产默认关闭）。 */
   seed?: number;
   testDeck?: Card[];
@@ -270,6 +275,8 @@ export interface GameStartedResponse {
   /** 多玩法：过渡期可选；缺失 = doudizhu/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /** 麻将变体（可选）：ermj 2 座必带；旧 4 座/非麻将可缺省。 */
+  variant?: MahjongVariant;
 }
 
 /** §4.2 的 `game.snapshot` 入参。 */
@@ -368,8 +375,16 @@ export interface RecordWriteRequest {
   /** 多玩法：过渡期可选；缺失 = doudizhu/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /** 麻将变体（信封冗余；**真源 = `result.variant`**）；旧请求省略 ⇒ xzdd。 */
+  variant?: MahjongVariant;
   /** 麻将：庄家座位（来自记录信封；旧请求/其他玩法省略 ⇒ 记录侧回落 seats[0]）。 */
   dealerSeat?: number;
+  /** 推倒胡鬼牌类型（可选出站/落库审计）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌。 */
+  ghostIndicator?: Tile;
+  /** 推倒胡买马结果。 */
+  maResult?: import('./mahjong/types').MahjongMaResult;
   result: SettlementResult;
   seats: Array<{
     seat: number;
@@ -385,6 +400,8 @@ export interface RecordWriteRequest {
     discards?: Tile[];
     lackSuit?: number | null;
     isOut?: boolean;
+    /** 麻将：全部胡牌记录（血流可多次胡）；旧请求省略。 */
+    huHistory?: MahjongHuInfo[];
     fan?: number;
     multiplier?: number;
     delta?: number;
@@ -397,6 +414,12 @@ export interface RecordWriteRequest {
   }>;
   /** 斗地主底牌编码（3 张 = 6 hex）；跑得快必须省略。 */
   bottomCards?: string;
+  /** 二人斗地主：9 张废牌编码（18 hex）；其他玩法/3 人斗地主省略。 */
+  deadCards?: string;
+  /** 二人斗地主：让牌数（= grabCount，0..5）；其他玩法省略。 */
+  letCount?: number;
+  /** 二人斗地主：抢地主次数（0..5）；其他玩法省略。 */
+  grabCount?: number;
   /** 跑得快 2 人局扣下的 16 张（32 hex，仅审计）；其他玩法省略。 */
   unusedCards?: string;
   startedAt: number;
@@ -498,7 +521,7 @@ export function validateRecordMoneyDelta(req: unknown): void {
   if (typeof req !== 'object' || req === null || Array.isArray(req)) {
     throw new ProtocolError('record.moneyDelta 请求必须是对象');
   }
-  const { roomCode, gameVersion, gameType, playerCount, deltas } = req as Record<string, unknown>;
+  const { roomCode, gameVersion, gameType, playerCount, variant, deltas } = req as Record<string, unknown>;
 
   if (typeof roomCode !== 'string' || roomCode.length === 0 || roomCode.length > 16) {
     throw new ProtocolError(`roomCode 必须是 1..16 字符的非空字符串（收到 ${JSON.stringify(roomCode)}）`);
@@ -516,10 +539,27 @@ export function validateRecordMoneyDelta(req: unknown): void {
     throw new ProtocolError(`playerCount 必须是整数（收到 ${JSON.stringify(playerCount)}）`);
   }
   const expected = playerCount === undefined ? 3 : (playerCount as number);
+  if (variant !== undefined && !isMahjongVariant(variant)) {
+    throw new ProtocolError(`variant 必须是合法麻将变体（收到 ${JSON.stringify(variant)}）`);
+  }
+  if (variant !== undefined && resolvedGameType !== 'mahjong') {
+    throw new ProtocolError(`仅麻将可携带 variant（gameType=${resolvedGameType}）`);
+  }
   if (!supportsPlayerCount(resolvedGameType, expected)) {
     throw new ProtocolError(
       `playerCount ${expected} 不在玩法 ${resolvedGameType} 的 supportedPlayerCounts 内`,
     );
+  }
+  if (resolvedGameType === 'mahjong') {
+    if (variant === undefined) {
+      if (expected !== 4) {
+        throw new ProtocolError(`麻将 ${expected} 座请求必须携带匹配的 variant`);
+      }
+    } else if (expected !== mahjongVariantPlayerCount(variant, expected as 2 | 4)) {
+      throw new ProtocolError(
+        `playerCount ${expected} 与 variant ${variant} 不匹配（应为 ${mahjongVariantPlayerCount(variant, expected as 2 | 4)}）`,
+      );
+    }
   }
   if (!Array.isArray(deltas) || deltas.length !== expected) {
     throw new ProtocolError(

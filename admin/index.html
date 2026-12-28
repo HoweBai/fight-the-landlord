@@ -42,7 +42,7 @@
       「台费漏收」行（entryFeeSkips：笔数/人数/金额；配置面新增第 42 键的台费费率表编辑器，
       键集 42 = 37 简单 + 5 结构化）。阶段 2（2026-10-21）删除第 42 键与其编辑器；台费并入
       档位表第三列（entryFeePercent），键集 51 = 47 简单 + 4 结构化。
-      设备绑定片：配置「风控安全 → 设备绑定」页签新增第 43 键（risk.deviceBindingEnabled，
+      设备绑定片：配置「风控安全 → 设备与匹配风控」页签新增第 43 键（risk.deviceBindingEnabled，
       布尔开关；键集 43 = 38 简单 + 5 结构化）；风控用户详情新增设备绑定卡片与「解绑设备」
       （DELETE /api/admin/risk/users/:userId/device-binding）。
     -->
@@ -96,13 +96,23 @@
         <p class="nav-group-title">玩法</p>
         <button id="nav-cfg-ddz-btn" type="button" class="nav-leaf">斗地主<span class="nav-count" id="nav-count-ddz"></span></button>
         <button id="nav-cfg-pdk-btn" type="button" class="nav-leaf">跑得快<span class="nav-count" id="nav-count-pdk"></span></button>
-        <button id="nav-cfg-mahjong-btn" type="button" class="nav-leaf">四川麻将<span class="nav-count" id="nav-count-mahjong"></span></button>
+        <p class="nav-group-title" id="nav-group-mahjong" hidden>麻将<span class="nav-count" id="nav-state-mahjong-group"></span></p>
+        <button id="nav-cfg-mahjong-overview-btn" type="button" class="nav-leaf">麻将总览<span class="nav-count" id="nav-count-mahjong-overview"></span></button>
+        <button id="nav-cfg-mahjong-xzdd-btn" type="button" class="nav-leaf">血战到底<span class="nav-count" id="nav-count-mahjong-xzdd"></span></button>
+        <button id="nav-cfg-mahjong-xlch-btn" type="button" class="nav-leaf">血流成河<span class="nav-count" id="nav-count-mahjong-xlch"></span></button>
+        <button id="nav-cfg-mahjong-xzdd_hz-btn" type="button" class="nav-leaf">红中血战到底<span class="nav-count" id="nav-count-mahjong-xzdd_hz"></span></button>
+        <button id="nav-cfg-mahjong-xlch_hz-btn" type="button" class="nav-leaf">红中血流成河<span class="nav-count" id="nav-count-mahjong-xlch_hz"></span></button>
+        <button id="nav-cfg-mahjong-tdh-btn" type="button" class="nav-leaf">广东推倒胡<span class="nav-count" id="nav-count-mahjong-tdh"></span></button>
+        <button id="nav-cfg-mahjong-sx-btn" type="button" class="nav-leaf">山西麻将<span class="nav-count" id="nav-count-mahjong-sx"></span></button>
+        <button id="nav-cfg-mahjong-ermj-btn" type="button" class="nav-leaf">二人麻将<span class="nav-count" id="nav-count-mahjong-ermj"></span></button>
 
         <p class="nav-group-title">通用设置</p>
         <button id="nav-cfg-economy-btn" type="button" class="nav-leaf">货币经济<span class="nav-count" id="nav-count-economy"></span></button>
         <button id="nav-cfg-paycfg-btn" type="button" class="nav-leaf">支付与提现<span class="nav-count" id="nav-count-paycfg"></span></button>
         <button id="nav-cfg-riskcfg-btn" type="button" class="nav-leaf">风控安全<span class="nav-count" id="nav-count-riskcfg"></span></button>
+        <button id="nav-cfg-runtime-btn" type="button" class="nav-leaf">运行与清理<span class="nav-count" id="nav-count-runtime"></span></button>
         <button id="nav-cfg-dataad-btn" type="button" class="nav-leaf">广告<span class="nav-count" id="nav-count-dataad"></span></button>
+        <button id="nav-cfg-invite-btn" type="button" class="nav-leaf">邀请码<span class="nav-count" id="nav-count-invite"></span></button>
         <button id="nav-cfg-ungrouped-btn" type="button" class="nav-leaf" hidden>未分组<span class="nav-count" id="nav-count-ungrouped"></span></button>
 
         <p class="nav-group-title">渠道与凭据</p>
@@ -369,7 +379,7 @@
               <option value="">全部</option>
               <option value="doudizhu">斗地主</option>
               <option value="paodekuai">跑得快</option>
-              <option value="mahjong">四川麻将</option>
+              <option value="mahjong">麻将</option>
             </select>
           </label>
           <label class="field" for="fin-actor">
@@ -698,7 +708,7 @@
                 <option value="">全部</option>
                 <option value="doudizhu">斗地主</option>
                 <option value="paodekuai">跑得快</option>
-                <option value="mahjong">四川麻将</option>
+                <option value="mahjong">麻将</option>
                 <option value="mixed">混合</option>
                 <option value="platform">平台</option>
               </select>

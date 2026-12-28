@@ -394,7 +394,7 @@ describe('② 金币场：门槛/救助阈值的算式不得含字面量（两�
     const lobby = codeSources.find((f) => f.path === 'src/pages/lobby/lobby.vue');
     expect(lobby, 'lobby.vue 必须在扫描集合里').toBeDefined();
     expect(lobby!.content, '门槛消息必须以插值取服务端算式的结果').toMatch(
-      /金币不足：该场次需要 ≥ \$\{/,
+      /金币不足：该场次需要金币 ≥ \$\{/,
     );
   });
 });

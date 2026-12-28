@@ -50,6 +50,7 @@ import {
   RISK_DEVICES_SELECT_SQL,
   RISK_ENTRIES_SQL,
   RISK_STATS_SQL,
+  RISK_STATS_DDZ2_SQL,
   RISK_STATS_PDK_SQL,
   RISK_STATS_MAHJONG_SQL,
 } from '../src/risk/admin-risk.service';
@@ -83,11 +84,17 @@ const CONFLICT_PREFIX = '当前状态不允许该动作';
 const CONCURRENCY_MESSAGE = '并发冲突，请重试';
 
 /** 2026-10-26 跑得快详情 stats SQL 逐字（spec §5.6；测试侧独立誊写）。 */
+const SPEC_RISK_STATS_DDZ2_SQL =
+  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+
 const SPEC_RISK_STATS_PDK_SQL =
   "SELECT r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY r.player_count";
-/** T12 麻将详情 stats SQL 逐字（同上口径，4 人一局）。 */
+/**
+ * T12 麻将详情 stats SQL 逐字（同上口径，4 人一局）；2026-11-25 T23（spec §4.7 / D17）
+ * 改**净胜**：与扫描 SQL-mahjong 同口径（`score_change > 0` 且排除 `burn` 花猪座）。
+ */
 const SPEC_RISK_STATS_MAHJONG_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
 
 const AUTH_READ = { [ADMIN_HEADER]: '1' };
 const AUTH_WRITE = { [ADMIN_HEADER]: '1', [ADMIN_ACTOR_HEADER]: 'tester' };
@@ -197,6 +204,7 @@ class FakeRiskAdminDb {
   users = new Map<string, string>();
   /** 胜率统计的定值回执（SQL 真形态的 JOIN 不在假库重演；缺省 {0,0}）。 */
   winStats = new Map<string, { games: number; wins: number }>();
+  ddz2WinStats = new Map<string, { games: number; wins: number }>();
   /** 跑得快详情统计的定值回执（2026-10-25；缺省 {0,0}）。 */
   pdkWinStats = new Map<string, Array<{ player_count: number; games: number; wins: number }>>();
   mahjongWinStats = new Map<string, { games: number; wins: number }>();
@@ -299,6 +307,7 @@ class FakeRiskAdminDb {
     this.bindings = new Map();
     this.users = new Map();
     this.winStats = new Map();
+    this.ddz2WinStats = new Map();
     this.pdkWinStats = new Map();
     this.mahjongWinStats = new Map();
     this.queries = [];
@@ -433,6 +442,11 @@ class FakeRiskAdminDb {
     if (sql === RISK_STATS_SQL) {
       const [userId] = params as [string];
       const s = this.winStats.get(userId) ?? { games: 0, wins: 0 };
+      return [{ games: s.games, wins: s.wins }];
+    }
+    if (sql === RISK_STATS_DDZ2_SQL) {
+      const [userId] = params as [string];
+      const s = this.ddz2WinStats.get(userId) ?? { games: 0, wins: 0 };
       return [{ games: s.games, wins: s.wins }];
     }
     if (sql === SPEC_RISK_STATS_PDK_SQL) {
@@ -655,9 +669,23 @@ describe('风控片 T6：管理端点（C19）', () => {
 
     it('SQL 常量全文 == 规格逐字：跑得快详情 stats（mode/is_robot/整局剔除；刻意不含 users.status）', () => {
       expect(RISK_STATS_PDK_SQL).toBe(SPEC_RISK_STATS_PDK_SQL);
-    expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
+      expect(RISK_STATS_DDZ2_SQL).toBe(SPEC_RISK_STATS_DDZ2_SQL);
+      expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
       expect(RISK_STATS_PDK_SQL).not.toContain('users.status');
       expect(RISK_STATS_SQL).not.toContain('users.status');
+    });
+
+    it('麻将详情 stats = 净胜口径（D17，与扫描同口径）：score_change > 0 且排除 burn 花猪座；ddz/pdk 不变', () => {
+      // 管理面与扫描同一口径：净胜 = 规则事件账净额为正（不含 rake/截断）；burn48 花猪不计胜。
+      expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
+      expect(RISK_STATS_MAHJONG_SQL).toContain(
+        "COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins",
+      );
+      expect(RISK_STATS_MAHJONG_SQL).not.toContain('SUM(p.won)');
+      // 斗地主/跑得快详情 SQL 保持原样（xzdd 判定不动；`won` 列继续服务旧口径玩法）。
+      expect(RISK_STATS_SQL).not.toContain('JSON_CONTAINS');
+      expect(RISK_STATS_PDK_SQL).toBe(SPEC_RISK_STATS_PDK_SQL);
+      expect(RISK_STATS_PDK_SQL).not.toContain('JSON_CONTAINS');
     });
 
     // ── dismiss ────────────────────────────────────────────────────────
@@ -1623,6 +1651,22 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(iDdz).toBeGreaterThanOrEqual(0);
     expect(iPdk).toBeGreaterThan(iDdz);
     expect(iDev).toBeGreaterThan(iPdk);
+  });
+
+  it('GET users/:userId：二人斗地主 stats 并入 doudizhu 桶', async () => {
+    db.users.set('u-A', 'active');
+    db.winStats.set('u-A', { games: 12, wins: 9 });
+    db.ddz2WinStats.set('u-A', { games: 3, wins: 2 });
+
+    const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+
+    expect(res.status).toBe(200);
+    const stats = res.json.data.stats;
+    expect(stats.byGame.doudizhu).toEqual({ games: 15, wins: 11, winRate: 11 / 15 });
+    expect(stats.games).toBe(15);
+    expect(stats.wins).toBe(11);
+    const sqls = db.queries.map((q) => q.sql);
+    expect(sqls.indexOf(RISK_STATS_DDZ2_SQL)).toBe(sqls.indexOf(RISK_STATS_SQL) + 1);
   });
 
   it('GET users/:userId：PDK byPlayerCount 三桶恒在，byGame/顶层为三桶合计', async () => {

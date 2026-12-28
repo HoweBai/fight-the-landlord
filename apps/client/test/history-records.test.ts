@@ -191,6 +191,11 @@ describe('① 入口：头像可点 → 弹层（列表结构）→ navigateTo�
 
     expect(wrapper.find('.lobby__menu').exists(), '点头像 ⇒ 页内弹层打开（**不是**跳页）').toBe(true);
     expect(
+      wrapper.find('.lobby__menu-close .lobby__menu-close-icon').attributes('src'),
+      '玩家菜单关闭按钮带 icon-close 图标',
+    ).toBe('/static/ui/icon-close.png');
+    expect(wrapper.find('.lobby__menu-close').text().trim()).toBe('关闭');
+    expect(
       wrapper.find('.lobby__menu-list').exists(),
       '1 项也做列表结构（将来加「设置」只加数据、不改结构）',
     ).toBe(true);
@@ -300,6 +305,19 @@ describe('② rest.fetchMyRecords：GET /api/records/mine（信封 + 游标透�
     expect(res.code).toBe(10007);
     expect(res.data).toBeNull();
   });
+
+  it('fetchMahjongRecords({ variant }) ⇒ gameType=mahjong&variant=xlch；不传 variant URL 不变', async () => {
+    clientConfig.token = 'a1';
+    saveSession({ accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '', nickname: '' });
+    const { calls } = stubFetch(() => ({ code: 0, data: page([], null) }));
+
+    await rest.fetchMahjongRecords({ variant: 'xlch' });
+    expect(calls[0]!.url).toContain('/records/mine?gameType=mahjong&variant=xlch');
+
+    await rest.fetchMahjongRecords();
+    expect(calls[1]!.url).toContain('/records/mine?gameType=mahjong');
+    expect(calls[1]!.url).not.toContain('variant=');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -389,6 +407,9 @@ describe('③ 历史页：列表与摘要（F2 · 规格 §2.3 的展示面）',
     await flushPromises();
 
     expect(flat(wrapper.find('.history__empty').text())).toBe('还没有对局记录');
+    expect(wrapper.find('.history__empty .history__empty-art').attributes('src')).toBe(
+      '/static/ui/empty-state.png',
+    );
     expect(wrapper.findAll('.history__card')).toHaveLength(0);
     expect(wrapper.find('[data-notice-id="history"]').exists(), '空页不是失败：不得有错误提示项').toBe(
       false,
@@ -620,6 +641,8 @@ describe('⑤ 返回按钮', () => {
     expect(back.exists(), '历史页必须有返回入口（全局 navigationStyle: custom ⇒ 没有原生返回键）').toBe(
       true,
     );
+    expect(back.text().trim()).toBe('返回');
+    expect(back.find('.history__back-icon').attributes('src')).toBe('/static/ui/back_arrow.png');
     await back.trigger('click');
 
     expect(uni.calls.navigateBack).toEqual([1]);
@@ -715,6 +738,14 @@ describe('⑦ 下拉选择器：flex 居中骨架（uni-button 基样式 display
     expect(itemStart, '`.history__dropdown-item` 基础块必须存在').toBeGreaterThanOrEqual(0);
     const itemBlock = historySrc.slice(itemStart, itemStart + 1200);
     expect(itemBlock, '下拉选项必须是 flex 居中').toMatch(/display\s*:\s*flex\s*;/);
+  });
+
+  it('下拉与子菜单样式：min-width 200px，选项不换行', () => {
+    const historySrc = stripComments(readFileSync(join(SRC_ROOT, 'pages/history/history.vue'), 'utf8'));
+    expect(historySrc).toMatch(/\.history__dropdown\s*\{[^}]*min-width:\s*200px/);
+    expect(historySrc).toMatch(/\.history__dropdown-sub\s*\{[^}]*min-width:\s*200px/);
+    const itemBlock = /\.history__dropdown-item\s*\{([^}]*)\}/.exec(historySrc)?.[1] ?? '';
+    expect(itemBlock).toContain('white-space: nowrap');
   });
 });
 

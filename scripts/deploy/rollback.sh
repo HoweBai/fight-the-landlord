@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 回滚到**一个已存在的旧 tag**（R1308）。走的是与 deploy **完全同一条路径**（代码不动），
-# 只换 tag —— 因为镜像已经在 GHCR 上（`docker image prune -f` 保住了它）⇒ **秒级**。
+# 只换 tag —— 生产侧 `docker image prune -f` 保留带 tag 镜像；测试服 `deploy-dev.sh` 自动保留
+# 当前 tag + 上一个运行 tag（更早 tag 仍可从 GHCR 拉取）⇒ 保留 tag 秒级，更早 tag 需拉取。
 #
 # 用法：rollback.sh <旧 tag>
 set -euo pipefail

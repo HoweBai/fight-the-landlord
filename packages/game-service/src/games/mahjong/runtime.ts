@@ -1,6 +1,8 @@
 /** 四川麻将 runtime（game-service 适配层；规则全在 shared/mahjong）。 */
 import {
+  assertMahjongRulesVariant,
   GAME_META,
+  mahjongVariantPlayerCount,
   type GameType,
   type GameView,
   type MahjongPlayerView,
@@ -15,10 +17,12 @@ import {
   createMahjongSession,
   finishMahjong,
   isMahjongFinished,
-  parseMahjongRules,
+  parseMahjongRulesSnapshot,
+  resolveTdhRulesForPlayerCount,
   settleMahjong,
   timeoutMahjong,
   turnDurationFor,
+  variantOf,
   type GameAction,
   type GovernanceDurations,
   type MahjongSession,
@@ -53,15 +57,32 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
     if (input.gameType !== 'mahjong') {
       throw new Error(`MahjongRuntime.create requires gameType=mahjong, got ${input.gameType}`);
     }
-    if (input.playerCount !== 4) {
-      throw new Error(`mahjong requires playerCount 4, got ${String(input.playerCount)}`);
+    const variant = input.variant ?? 'xzdd';
+    if (input.playerCount !== 2 && input.playerCount !== 4) {
+      throw new Error(`mahjong requires playerCount 2 or 4, got ${String(input.playerCount)}`);
     }
-    const rules = parseMahjongRules(input.rules);
+    if (input.playerCount !== mahjongVariantPlayerCount(variant, input.playerCount)) {
+      throw new Error(
+        `mahjong variant ${variant} does not support playerCount ${String(input.playerCount)}`,
+      );
+    }
+    const parsedRules = parseMahjongRulesSnapshot(input.rules);
+    assertMahjongRulesVariant(variant, parsedRules);
+    const rules =
+      variant === 'tdh' && parsedRules.tdh
+        ? {
+            ...parsedRules,
+            tdh: resolveTdhRulesForPlayerCount(parsedRules.tdh, input.playerCount as 2 | 4),
+          }
+        : parsedRules;
     const ordered = [...input.players].sort((a, b) => a.seat - b.seat);
     const session = createMahjongSession({
       roomCode: input.roomCode,
       baseScore: input.baseScore,
       rules,
+      // 缺省 xzdd（滚动部署窗口内的旧调用点不带 variant）。
+      variant,
+      playerCount: input.playerCount as 2 | 4,
       players: ordered.map((p) => ({ id: p.id, seat: p.seat, isBot: p.isRobot })),
       random: input.seed === undefined ? input.random : seededRandom(input.seed),
       testWall: input.testTiles,
@@ -116,9 +137,13 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
   }
 
   buildRobotInput(session: MahjongSession, seat: number): GameRobotInput {
-    const view = buildMahjongView(session, seat) as MahjongPlayerView;
+    const rawView = buildMahjongView(session, seat) as MahjongPlayerView;
+    // v21：机器人视图不得携带 exchangeResult（spec §3.2）；features 白名单本就不含。
+    const view = { ...rawView };
+    delete view.exchangeResult;
     const features: MahjongRobotFeatures = {
       gameType: 'mahjong',
+      variant: variantOf(session),
       seat,
       phase: session.state,
       wallCount: session.wall.length,

@@ -1,6 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { ErrCode, decodeCards, decodeHand, type Card, type MahjongRecordView, type PdkRecord } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  MAHJONG_VARIANTS,
+  decodeCards,
+  decodeHand,
+  isMahjongVariant,
+  mahjongVariantPlayerCount,
+  type Card,
+  type Ddz2Record,
+  type MahjongHuInfo,
+  type MahjongRecordView,
+  type MahjongVariant,
+  type PdkRecord,
+} from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 
 /**
@@ -92,6 +106,44 @@ export interface MahjongRecordsPage {
   nextCursor: string | null;
 }
 
+/** 二人斗地主一页（`Ddz2Record` 由 protocol 定义）。 */
+export interface Ddz2RecordsPage {
+  items: Ddz2Record[];
+  nextCursor: string | null;
+}
+
+interface Ddz2PageRow {
+  mine_id: number | string;
+  my_seat: number | string;
+  money_delta: number | string | null;
+  ended_at: number | string;
+  record_id: number | string;
+  room_code: string;
+  mode: string;
+  player_count: number | string;
+  base_score: number | string;
+  winner: string;
+  landlord_seat: number | string;
+  let_count: number | string;
+  grab_count: number | string;
+  multiplier: number | string;
+  spring: string;
+  landlord_score_change: number | string;
+  farmer_score_change: number | string;
+  bottom_cards: string;
+  dead_cards: string;
+}
+
+interface Ddz2PlayerRow {
+  record_id: number | string;
+  seat: number | string;
+  nickname: string | null;
+  role: string;
+  score_change: number | string;
+  won: number | string;
+  hand: string;
+}
+
 /** 麻将页面查询行形态。 */
 interface MahjongPageRow {
   mine_id: number | string;
@@ -101,8 +153,13 @@ interface MahjongPageRow {
   room_code: string;
   mode: string;
   player_count: number | string;
+  /** 变体列（T21 起写入）；旧行为 NULL ⇒ 读取侧按 xzdd。 */
+  variant: string | null;
   base_score: number | string;
   dealer_seat: number | string;
+  ghost_types: unknown;
+  ghost_indicator: unknown;
+  ma_result: unknown;
 }
 
 /** 麻将玩家行（父表字段不重复进 DTO）。 */
@@ -117,6 +174,10 @@ interface MahjongPlayerRow {
   discards: unknown;
   lack_suit: number | string | null;
   is_out: number | string;
+  /** 「本局胡过」（T21 起由 winnerSeats 推导；旧行是 isOut 镜像）。 */
+  won: number | string;
+  /** 全部胡牌记录 JSON（血流多胡）；旧行 NULL。 */
+  hu_history: unknown;
   fan: number | string | null;
   multiplier: number | string | null;
   score_change: number | string;
@@ -183,8 +244,11 @@ export function clampRecordsLimit(raw: unknown): number {
 /** 不透明游标的明文形态：`epochMs:playerRowId`（收在服务端内部）。 */
 const CURSOR_RE = /^(\d{1,15}):(\d{1,15})$/;
 
-function throwInvalidParam(field: string): never {
-  throw new DomainError(ErrCode.BAD_PARAM, `records 筛选参数不合法：${field} 须为 ${RECORDS_MODE_VALUES.join('/')}`);
+function throwInvalidParam(
+  field: string,
+  allowed: readonly string[] = RECORDS_MODE_VALUES,
+): never {
+  throw new DomainError(ErrCode.BAD_PARAM, `records 筛选参数不合法：${field} 须为 ${allowed.join('/')}`);
 }
 
 /**
@@ -360,14 +424,24 @@ export class RecordsService {
   }
 
   /**
-   * 麻将「我的历史战绩」一页（T12）。
+   * 麻将「我的历史战绩」一页（T12；T22 补变体/胜负/多胡读取面）。
    *
    * 与 ddz/pdk 同一条 keyset/游标/分页规则，换两张 mahjong 表；只给自己的**初始手牌**
    * （`ownHand`），他人手牌永不出站（DTO 里只有昵称/副露/弃牌/缺门/番/分差）。
+   * T22（spec §4.7 / D16）：页面读 `r.variant`、座位读 `won`/`hu_history`；
+   * 旧行 `variant NULL ⇒ xzdd`、`hu_history NULL ⇒ []`。
    */
   async getMyMahjongRecords(
     userId: string,
-    query: { cursor?: unknown; limit?: unknown; mode?: unknown; from?: unknown; to?: unknown } = {},
+    query: {
+      cursor?: unknown;
+      limit?: unknown;
+      mode?: unknown;
+      from?: unknown;
+      to?: unknown;
+      variant?: unknown;
+      playerCount?: unknown;
+    } = {},
   ): Promise<MahjongRecordsPage> {
     const limit = clampRecordsLimit(query.limit);
     const cursor = query.cursor === undefined ? null : decodeRecordsCursor(query.cursor as string);
@@ -377,9 +451,31 @@ export class RecordsService {
         : query.mode === undefined
           ? null
           : throwInvalidParam('mode');
+    const variant: MahjongVariant | null =
+      typeof query.variant === 'string' && isMahjongVariant(query.variant)
+        ? query.variant
+        : query.variant === undefined
+          ? null
+          : throwInvalidParam('variant', MAHJONG_VARIANTS);
+    const playerCount: 2 | 4 | null =
+      query.playerCount === undefined
+        ? null
+        : query.playerCount === 2 || query.playerCount === '2'
+          ? 2
+          : query.playerCount === 4 || query.playerCount === '4'
+            ? 4
+            : throwInvalidParam('playerCount', ['2', '4']);
     const dateRange = parseDateRange(query.from, query.to);
 
-    const pageRows = await this.queryMahjongPage(userId, cursor, limit, mode, dateRange);
+    const pageRows = await this.queryMahjongPage(
+      userId,
+      cursor,
+      limit,
+      mode,
+      variant,
+      dateRange,
+      playerCount,
+    );
     const hasMore = pageRows.length > limit;
     const rows = hasMore ? pageRows.slice(0, limit) : pageRows;
     if (rows.length === 0) return { items: [], nextCursor: null };
@@ -398,19 +494,65 @@ export class RecordsService {
     return { items, nextCursor };
   }
 
+  /** 二人斗地主「我的历史战绩」一页（独立表；keyset/BIGINT 同 pdk 口径）。 */
+  async getMyDdz2Records(
+    userId: string,
+    query: { cursor?: unknown; limit?: unknown; mode?: unknown; from?: unknown; to?: unknown } = {},
+  ): Promise<Ddz2RecordsPage> {
+    const limit = clampRecordsLimit(query.limit);
+    const cursor = query.cursor === undefined ? null : decodeRecordsCursor(query.cursor as string);
+    const mode =
+      typeof query.mode === 'string' && RECORDS_MODE_VALUES.includes(query.mode as RecordsMode)
+        ? (query.mode as RecordsMode)
+        : query.mode === undefined
+          ? null
+          : throwInvalidParam('mode');
+    const dateRange = parseDateRange(query.from, query.to);
+
+    const pageRows = await this.queryDdz2Page(userId, cursor, limit, mode, dateRange);
+    const hasMore = pageRows.length > limit;
+    const rows = hasMore ? pageRows.slice(0, limit) : pageRows;
+    if (rows.length === 0) return { items: [], nextCursor: null };
+
+    const playersByRecord = await this.queryDdz2Players(rows.map((row) => Number(row.record_id)));
+    const items = rows.map((row) =>
+      this.toDdz2Dto(row, playersByRecord.get(String(row.record_id)) ?? []),
+    );
+    const last = rows[rows.length - 1]!;
+    const nextCursor = hasMore
+      ? encodeRecordsCursor(bigintMs(last.ended_at), Number(last.mine_id))
+      : null;
+    return { items, nextCursor };
+  }
+
   /** 麻将 keyset 页面（`ended_at DESC, mine.id DESC`；`ended_at` 是 BIGINT 毫秒）。 */
   private async queryMahjongPage(
     userId: string,
     cursor: { endedAtMs: number; playerRowId: number } | null,
     limit: number,
     mode: RecordsMode | null,
+    variant: MahjongVariant | null,
     dateRange: { fromMs: number; toMs: number } | null,
+    playerCount: 2 | 4 | null = null,
   ): Promise<MahjongPageRow[]> {
     const whereClauses: string[] = ['mine.`user_id` = ?'];
     const params: unknown[] = [userId];
     if (mode !== null) {
       whereClauses.push('r.`mode` = ?');
       params.push(mode);
+    }
+    if (variant !== null) {
+      if (variant === DEFAULT_MAHJONG_VARIANT) {
+        whereClauses.push('(r.`variant` = ? OR r.`variant` IS NULL)');
+        params.push(variant);
+      } else {
+        whereClauses.push('r.`variant` = ?');
+        params.push(variant);
+      }
+    }
+    if (playerCount !== null) {
+      whereClauses.push('r.`player_count` = ?');
+      params.push(playerCount);
     }
     if (dateRange !== null) {
       whereClauses.push('mine.`ended_at` >= ?');
@@ -425,7 +567,8 @@ export class RecordsService {
 
     const sql =
       'SELECT mine.`id` AS `mine_id`, mine.`seat` AS `my_seat`, mine.`ended_at` AS `ended_at`, ' +
-      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`player_count`, r.`base_score`, r.`dealer_seat` ' +
+      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`variant`, r.`player_count`, r.`base_score`, r.`dealer_seat`, ' +
+      'r.`ghost_types`, r.`ghost_indicator`, r.`ma_result` ' +
       'FROM `game_record_players_mahjong` mine ' +
       'JOIN `game_records_mahjong` r ON r.`id` = mine.`record_id` ' +
       `WHERE ${whereClauses.join(' AND ')} ` +
@@ -441,7 +584,7 @@ export class RecordsService {
     const placeholders = recordIds.map(() => '?').join(', ');
     const rows = (await this.dataSource.query(
       'SELECT `record_id`, `seat`, `nickname`, `is_robot`, `hand`, `final_hand`, `melds`, `discards`, ' +
-        '`lack_suit`, `is_out`, `fan`, `multiplier`, `score_change` ' +
+        '`lack_suit`, `is_out`, `won`, `hu_history`, `fan`, `multiplier`, `score_change` ' +
         `FROM \`game_record_players_mahjong\` WHERE \`record_id\` IN (${placeholders}) ` +
         'ORDER BY `record_id` ASC, `seat` ASC',
       recordIds,
@@ -462,15 +605,36 @@ export class RecordsService {
   ): MahjongRecordView {
     const ownSeat = Number(row.my_seat);
     const mine = players.find((p) => Number(p.seat) === ownSeat);
+    const variant = isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT;
+    // 读 `r.player_count` 并与变体配对校验（tdh 允许 2/4，ermj 仅 2，其余 4）；旧行/坏值按变体推导。
+    const rowPlayerCount = Number(row.player_count);
+    const validRowCount =
+      (rowPlayerCount === 2 || rowPlayerCount === 4) &&
+      rowPlayerCount === mahjongVariantPlayerCount(variant, rowPlayerCount);
+    const playerCount = (validRowCount
+      ? rowPlayerCount
+      : mahjongVariantPlayerCount(variant)) as 2 | 4;
     return {
       roomCode: String(row.room_code),
       endedAt: bigintMs(row.ended_at),
       gameType: 'mahjong',
       mode: row.mode as MahjongRecordView['mode'],
-      playerCount: 4,
+      playerCount,
+      // 血流 T22（spec §4.7 / D16）：旧行 variant NULL ⇒ xzdd（与 parseMahjongVariant
+      // 同一缺省口径；非法值也回落，不把库里的坏值透出站）。
+      variant,
       dealerSeat: Number(row.dealer_seat),
       ownSeat,
       ...(mine === undefined ? {} : { ownHand: mine.hand }),
+      ...(row.ghost_types === null || row.ghost_types === undefined
+        ? {}
+        : { ghostTypes: jsonOf<number[]>(row.ghost_types, []) }),
+      ...(row.ghost_indicator === null || row.ghost_indicator === undefined
+        ? {}
+        : { ghostIndicator: jsonOf<NonNullable<MahjongRecordView['ghostIndicator']>>(row.ghost_indicator, undefined as never) }),
+      ...(row.ma_result === null || row.ma_result === undefined
+        ? {}
+        : { maResult: jsonOf<NonNullable<MahjongRecordView['maResult']>>(row.ma_result, undefined as never) }),
       seats: players.map((p) => ({
         seat: Number(p.seat),
         ...(p.nickname === null ? {} : { nickname: p.nickname }),
@@ -478,6 +642,10 @@ export class RecordsService {
         discards: jsonOf(p.discards, []),
         lackSuit: p.lack_suit === null ? null : (Number(p.lack_suit) as 0 | 1 | 2),
         isOut: Number(p.is_out) === 1,
+        // D16：`won` = 「本局胡过」，读投影列（T1 的可选字段在读取面必出）。
+        won: Number(p.won) === 1,
+        // 全部胡牌记录；旧行 hu_history NULL ⇒ []（客户端胡次数回落 `won ? 1 : 0`）。
+        huHistory: jsonOf<MahjongHuInfo[]>(p.hu_history, []),
         ...(p.fan === null ? {} : { fan: Number(p.fan) }),
         delta: Number(p.score_change),
       })),
@@ -577,6 +745,95 @@ export class RecordsService {
           won: Number(p.won ?? 0) === 1,
           playedCount: Number(p.played_count),
           hand: decodeHand(String(p.hand), handSize),
+        })),
+    };
+  }
+
+  private async queryDdz2Page(
+    userId: string,
+    cursor: { endedAtMs: number; playerRowId: number } | null,
+    limit: number,
+    mode: RecordsMode | null,
+    dateRange: { fromMs: number; toMs: number } | null,
+  ): Promise<Ddz2PageRow[]> {
+    const whereClauses: string[] = ['mine.`user_id` = ?'];
+    const params: unknown[] = [userId];
+    if (mode !== null) {
+      whereClauses.push('r.`mode` = ?');
+      params.push(mode);
+    }
+    if (dateRange !== null) {
+      whereClauses.push('mine.`ended_at` >= ?');
+      params.push(dateRange.fromMs);
+      whereClauses.push('mine.`ended_at` < ?');
+      params.push(dateRange.toMs);
+    }
+    if (cursor) {
+      whereClauses.push('(mine.`ended_at` < ? OR (mine.`ended_at` = ? AND mine.`id` < ?))');
+      params.push(cursor.endedAtMs, cursor.endedAtMs, cursor.playerRowId);
+    }
+    const sql =
+      'SELECT mine.`id` AS `mine_id`, mine.`seat` AS `my_seat`, mine.`money_delta`, mine.`ended_at` AS `ended_at`, ' +
+      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`player_count`, r.`base_score`, r.`winner`, ' +
+      'r.`landlord_seat`, r.`let_count`, r.`grab_count`, r.`multiplier`, r.`spring`, ' +
+      'r.`landlord_score_change`, r.`farmer_score_change`, r.`bottom_cards`, r.`dead_cards` ' +
+      'FROM `game_record_players_ddz2p` mine ' +
+      'JOIN `game_records_ddz2p` r ON r.`id` = mine.`record_id` ' +
+      `WHERE ${whereClauses.join(' AND ')} ` +
+      'ORDER BY mine.`ended_at` DESC, mine.`id` DESC LIMIT ?';
+    params.push(limit + 1);
+    return (await this.dataSource.query(sql, params)) as Ddz2PageRow[];
+  }
+
+  private async queryDdz2Players(recordIds: number[]): Promise<Map<string, Ddz2PlayerRow[]>> {
+    const byRecord = new Map<string, Ddz2PlayerRow[]>();
+    if (recordIds.length === 0) return byRecord;
+    const placeholders = recordIds.map(() => '?').join(', ');
+    const rows = (await this.dataSource.query(
+      'SELECT `record_id`, `seat`, `nickname`, `role`, `score_change`, `won`, `hand` ' +
+        `FROM \`game_record_players_ddz2p\` WHERE \`record_id\` IN (${placeholders}) ` +
+        'ORDER BY `record_id` ASC, `seat` ASC',
+      recordIds,
+    )) as Ddz2PlayerRow[];
+    for (const row of rows) {
+      const key = String(row.record_id);
+      const list = byRecord.get(key) ?? [];
+      list.push(row);
+      byRecord.set(key, list);
+    }
+    return byRecord;
+  }
+
+  private toDdz2Dto(row: Ddz2PageRow, players: Ddz2PlayerRow[]): Ddz2Record {
+    return {
+      gameType: 'doudizhu',
+      playerCount: 2,
+      roomCode: String(row.room_code),
+      mode: row.mode as Ddz2Record['mode'],
+      endedAt: bigintMs(row.ended_at),
+      baseScore: Number(row.base_score),
+      winner: row.winner as Ddz2Record['winner'],
+      landlordSeat: Number(row.landlord_seat),
+      letCount: Number(row.let_count),
+      grabCount: Number(row.grab_count),
+      multiplier: Number(row.multiplier),
+      spring: row.spring as Ddz2Record['spring'],
+      landlordScoreChange: Number(row.landlord_score_change),
+      farmerScoreChange: Number(row.farmer_score_change),
+      mySeat: Number(row.my_seat),
+      moneyDelta:
+        row.money_delta === null || row.money_delta === undefined ? null : Number(row.money_delta),
+      bottomCards: decodeCards(String(row.bottom_cards), 3),
+      deadCards: decodeCards(String(row.dead_cards), 9),
+      players: [...players]
+        .sort((a, b) => Number(a.seat) - Number(b.seat))
+        .map((p) => ({
+          seat: Number(p.seat),
+          nickname: p.nickname === null || p.nickname === undefined ? null : String(p.nickname),
+          role: p.role as 'landlord' | 'farmer',
+          scoreChange: Number(p.score_change),
+          won: Number(p.won ?? 0) === 1,
+          hand: decodeHand(String(p.hand), 21),
         })),
     };
   }

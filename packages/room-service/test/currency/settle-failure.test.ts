@@ -12,8 +12,9 @@
  *    全零=get 值；零 delta 座无 balanceAfter ⇒ 机器人钩子跳过该座。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, type MahjongSettlementResult } from '@fight-the-landlord/protocol';
 import { CurrencyServiceError } from '../../src/currency/currency.client';
+import type { Room } from '../../src/rooms/rooms.service';
 import { metricValue } from '../helpers/metric-readout';
 import { currencySettleResidueTotal } from '../../src/metrics/room.metrics';
 import {
@@ -96,6 +97,7 @@ describe('10007（超时/传输）：同 id 同载荷重发 ≤2 次 ⇒ 仍失�
       gameType: 'doudizhu',
       playerCount: 3,
     });
+    expect('variant' in entry, '血流 T19：斗地主条目不得凭空补变体（重放指纹零变化）').toBe(false);
     // 收尾链**不得**在 outbox 路径发生（没有 effective 的 apply 结果）
     expect(h.broadcasts).toEqual([]);
     expect(h.record.moneyDelta).not.toHaveBeenCalled();
@@ -212,8 +214,14 @@ describe('成功（ok）：收尾三件事的完整契约', () => {
       { seat: 2, balance: 985 },
     ]);
     expect(h.record.moneyDelta).toHaveBeenCalledTimes(1);
-    expect(h.configCache.rakePercent).toHaveBeenCalledWith('doudizhu');
-    expect(h.robotHook.afterSettle).toHaveBeenCalledWith([{ botId: 'bot-int-1', balanceAfter: 985 }], 'doudizhu');
+    // B4：抽水按（玩法, 变体）读 —— 非麻将变体恒 undefined（调用形状只多一个显式 undefined）。
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('doudizhu', undefined);
+    // 血流 T19：第三参 = 变体（斗地主恒 undefined —— 调用形状零变化）。
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'doudizhu',
+      undefined,
+    );
     await expect(h.redis.hgetall('recordmoney:outbox')).resolves.toEqual({});
   });
 });
@@ -407,5 +415,363 @@ describe('全零局（三态之二）：不调 apply，仍走「广播(get 值) 
       { seat: 1, balance: 0 }, // 零 delta 座：结算前读数（= 结算时刻值）
       { seat: 2, balance: 985 },
     ]);
+  });
+});
+
+/* ─────────────────────── 血流 T19（spec §4.6 / D12 / H-4）───────────────────────
+ * 机器人水位的变体真源：麻将 = `result.variant ?? room.variant ?? 'xzdd'`（双源以
+ * 结算结果为准，与记录链 §4.7 同口径）；非麻将恒 undefined（ddz/pdk 形状零变化）。
+ * 变体随 outbox 条目走 —— sweeper 晚到重放没有房间可读。
+ */
+
+const MJ_OWNERS = ['alice', 'bot-int-1', 'carol', 'dave'] as const;
+
+const mjRoom = (over: Partial<Room> = {}): Room => ({
+  code: 'ROOM01',
+  mode: 'gold',
+  gameType: 'mahjong',
+  variant: 'xlch',
+  baseScore: 1,
+  maxPlayers: 4,
+  status: 'playing',
+  createdAt: 0,
+  timeoutAt: 0,
+  players: [
+    { seat: 0, userId: 'alice', isRobot: false },
+    { seat: 1, userId: 'p_bot0001', isRobot: true },
+    { seat: 2, userId: 'carol', isRobot: false },
+    { seat: 3, userId: 'dave', isRobot: false },
+  ],
+  ...over,
+});
+
+/** 最小合法麻将结算：座位 1（机器人）转 2 分给座位 0（零和，事件账与服务座位齐）。 */
+const mjResult = (over: Partial<MahjongSettlementResult> = {}): MahjongSettlementResult => ({
+  roomCode: 'ROOM01',
+  gameType: 'mahjong',
+  playerCount: 4,
+  baseScore: 1,
+  variant: 'xlch',
+  winnerSeats: [0],
+  scoreChanges: [
+    { seat: 0, delta: 2 },
+    { seat: 1, delta: -2 },
+    { seat: 2, delta: 0 },
+    { seat: 3, delta: 0 },
+  ],
+  fanDetails: [],
+  events: [
+    { kind: 'transfer', seq: 1, ref: 1, fromSeat: 1, toSeat: 0, amount: 2, reason: 'gangShoot' },
+  ],
+  burn: [],
+  rakeTotal: 0,
+  chajiao: [],
+  liuju: false,
+  huazhuSeats: [],
+  endReason: 'threeWinners',
+  writtenOff: [],
+  ...over,
+});
+
+const mjBalances = () => ({
+  balances: MJ_OWNERS.map((ownerId) => ({ ownerId, balance: 1000, exists: true })),
+});
+
+const mjInput = (result: MahjongSettlementResult = mjResult(), room = mjRoom()) => ({
+  roomCode: 'ROOM01',
+  version: 7,
+  result,
+  room,
+  botBySeat: new Map([[1, 'bot-int-1']]),
+});
+
+const applyMahjongOk =
+  () =>
+  async (req: { actionId: string; entries: Array<{ ownerId: string; delta: number }> }) =>
+    applyOk(req.actionId, req.entries, {
+      alice: 1002,
+      'bot-int-1': 998,
+      carol: 1000,
+      dave: 1000,
+    });
+
+describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍率）', () => {
+  it('xlch 麻将房：afterSettle 收到 (机器人座余额, "mahjong", "xlch")', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput());
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledTimes(1);
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result.variant 缺失 ⇒ 回落房间变体（旧结算 + xlch 房仍按 xlch）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('xzdd 麻将房（结算与房间都无变体）⇒ "xzdd"（xzdd 行为零变化）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined }), mjRoom({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xzdd',
+    );
+  });
+
+  it('结果有 variant、房间无 variant ⇒ **result 优先**（部署错位：旧房 meta + 新结算仍按 xlch）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: undefined })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result/room 不一致 ⇒ result 胜（result xlch + room xzdd）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 998 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('result 优先同样体现在入箱条目（result xlch + 房间无 variant ⇒ entry.variant="xlch"）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: undefined })));
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { variant?: string };
+    expect(entry.variant).toBe('xlch');
+  });
+
+  it('入箱条目携带 variant（sweeper 晚到重放没有房间可读 ⇒ 必须从条目取）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput());
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { gameType?: string; variant?: string };
+    expect(entry.gameType).toBe('mahjong');
+    expect(entry.variant).toBe('xlch');
+  });
+});
+
+/* ───────────── D12b：截断明细 writtenOff 随 game.balances 实时下发 ─────────────
+ * 截断只发生在 settle 的逐笔扣款里（规则分差是未截断的）；`game.balances` 是结算完成后
+ * 唯一玩家可见消息 ⇒ 明细挂在它的第 5 参上。不含明细的旧形状必须**不带键**（旧客户端兼容）。
+ */
+const mjBalancesOf = (over: Record<string, number> = {}) => ({
+  balances: MJ_OWNERS.map((ownerId) => ({
+    ownerId,
+    balance: over[ownerId] ?? 1000,
+    exists: true,
+  })),
+});
+
+describe('D12b：截断明细随 game.balances 实时下发', () => {
+  it('麻将金币局余额不足 ⇒ 广播带第 5 参（座位/金额/原因精确）', async () => {
+    const h = makeHarness();
+    // 机器人座仅 1 分，应付转移 2 ⇒ 少付 1（不欠账）。
+    h.currency.get.mockResolvedValue(mjBalancesOf({ 'bot-int-1': 1 }));
+    h.currency.apply.mockImplementation(
+      async (req: { actionId: string; entries: Array<{ ownerId: string; delta: number }> }) =>
+        applyOk(req.actionId, req.entries, { alice: 1001, 'bot-int-1': 0 }),
+    );
+
+    await h.svc.settle(mjInput());
+
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 1001 },
+          { seat: 1, balance: 0 },
+          { seat: 2, balance: 1000 },
+          { seat: 3, balance: 1000 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        writtenOff: [{ seat: 1, amount: 1, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
+  it('xzdd 正常局（余额足）⇒ 广播不带 writtenOff 键（旧形状零变化）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+
+    await h.svc.settle(mjInput(mjResult({ variant: undefined }), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.broadcasts).toHaveLength(1);
+    expect('writtenOff' in h.broadcasts[0]!, '余额足 ⇒ 无明细，不得发空键').toBe(false);
+  });
+
+  it('全员余额 0 且有事件 ⇒ apply 零调用，但明细仍随全零收尾的 game.balances 下发', async () => {
+    // 回归钉（审查 Minor）：entries 为空只是「不调 apply」，**不是**「无截断」——
+    // 未来若有人把「entries 空 ⇒ 跳过明细」当优化，截断明细会在全零局静默消失。
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalancesOf({ alice: 0, 'bot-int-1': 0, carol: 0, dave: 0 }));
+
+    await h.svc.settle(mjInput());
+
+    expect(h.currency.apply, '全零局不调 apply（既有三态契约）').not.toHaveBeenCalled();
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 0 },
+          { seat: 1, balance: 0 },
+          { seat: 2, balance: 0 },
+          { seat: 3, balance: 0 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        // 转移应付 2、实际 0 ⇒ 全额截断（seat 1 = 机器人座）。
+        writtenOff: [{ seat: 1, amount: 2, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
+  it('未收尾（入 outbox）⇒ 明细随条目落箱（重放时余额已不可复现）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalancesOf({ 'bot-int-1': 1 }));
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+
+    await settleWithTimers(h, mjInput());
+
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as {
+      writtenOff?: Array<{ seat: number; amount: number; reason: string }>;
+    };
+    expect(entry.writtenOff).toEqual([{ seat: 1, amount: 1, reason: 'insufficientBalance' }]);
+    expect(h.broadcasts).toEqual([]); // 入箱路径不收尾（无 apply 结果）
+  });
+});
+
+/* ───────────── B4（麻将两变体完整平行配置）：抽水按变体 ─────────────
+ * `rakePercent(gameType, variant)` —— 麻将变体经 `settleVariantOf` 归一 xzdd/xlch；
+ * 两套判别值（5 / 10）从 burn.rake（= computed.rakeTotal）与赢家净额上读。
+ */
+const rakeTransferResult = (variant: 'xzdd' | 'xlch'): MahjongSettlementResult =>
+  mjResult({
+    variant,
+    winnerSeats: [0],
+    scoreChanges: [
+      { seat: 0, delta: 100 },
+      { seat: 1, delta: -100 },
+      { seat: 2, delta: 0 },
+      { seat: 3, delta: 0 },
+    ],
+    events: [
+      { kind: 'transfer', seq: 1, ref: 1, fromSeat: 1, toSeat: 0, amount: 100, reason: 'gangShoot' },
+    ],
+  });
+
+describe('B4：抽水按变体（rakePercent(gameType, variant)）', () => {
+  const rakeByVariant = (h: SettleHarness) => {
+    h.configCache.rakePercent.mockImplementation((_g?: string, v?: string) =>
+      v === 'xlch' ? 10 : 5,
+    );
+  };
+
+  it('xzdd ⇒ rakePercent("mahjong","xzdd")=5：burn.rake=5、赢家净额 +95', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(mjInput(rakeTransferResult('xzdd'), mjRoom({ variant: 'xzdd' })));
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xzdd');
+    const req = h.currency.apply.mock.calls[0]![0] as {
+      burn: { residue: number; rake: number };
+      entries: Array<{ ownerId: string; delta: number }>;
+    };
+    expect(req.burn).toEqual({ residue: 0, rake: 5 });
+    expect(req.entries).toContainEqual({ ownerId: 'alice', ownerType: 'user', delta: 95 });
+    // 零和：Σdelta + rake = 0（既有结算语义逐字保留）。
+    expect(req.entries.reduce((a, e) => a + e.delta, 0) + req.burn.rake).toBe(0);
+  });
+
+  it('xlch ⇒ rakePercent("mahjong","xlch")=10：burn.rake=10、赢家净额 +90', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(mjInput(rakeTransferResult('xlch'), mjRoom({ variant: 'xlch' })));
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xlch');
+    const req = h.currency.apply.mock.calls[0]![0] as {
+      burn: { residue: number; rake: number };
+      entries: Array<{ ownerId: string; delta: number }>;
+    };
+    expect(req.burn).toEqual({ residue: 0, rake: 10 });
+    expect(req.entries).toContainEqual({ ownerId: 'alice', ownerType: 'user', delta: 90 });
+    expect(req.entries.reduce((a, e) => a + e.delta, 0) + req.burn.rake).toBe(0);
+  });
+
+  it('旧结算/旧房缺 variant ⇒ 归一 xzdd（读 xzdd 抽水，行为同 T19 的归一规则）', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue(mjBalances());
+    h.currency.apply.mockImplementation(applyMahjongOk());
+    rakeByVariant(h);
+
+    await h.svc.settle(
+      mjInput(
+        { ...rakeTransferResult('xzdd'), variant: undefined },
+        mjRoom({ variant: undefined }),
+      ),
+    );
+
+    expect(h.configCache.rakePercent).toHaveBeenCalledWith('mahjong', 'xzdd');
+    const req = h.currency.apply.mock.calls[0]![0] as { burn: { rake: number } };
+    expect(req.burn.rake).toBe(5);
   });
 });

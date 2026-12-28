@@ -16,7 +16,7 @@ import type { Socket } from 'socket.io';
 import type { Redis } from 'ioredis';
 import { RECONNECT_HASH_KEY } from '../../src/reconnect/reconnect.service';
 import type { RouterDeps } from '../../src/gateway/message.router';
-import { routeClientMessage } from '../../src/gateway/message.router';
+import { WS_RATE_LIMIT_LUA, routeClientMessage } from '../../src/gateway/message.router';
 import type { GameClient } from '../../src/gateway/game.client';
 import type { MatchService } from '../../src/match/match.service';
 import type { RoomsService } from '../../src/rooms/rooms.service';
@@ -33,7 +33,7 @@ export function makeRedis() {
   const zsets = new Map<string, Map<string, number>>();
   /** 限流用的滑动窗口：member 是请求标识，用递增序号保证不覆盖。 */
   let ticket = 0;
-  return {
+  const api = {
     zadd: vi.fn(async (key: string, score: number, member: string) => {
       const z = zsets.get(key) ?? new Map<string, number>();
       // 限流窗口的 member 必须唯一（否则同一毫秒内会被去重），其余调用按原 member 存
@@ -78,7 +78,7 @@ export function makeRedis() {
       }
       return removed;
     }),
-    expire: vi.fn(async () => 1),
+    expire: vi.fn(async (_key: string, _seconds: number) => 1),
     set: vi.fn(async (key: string, value: string) => {
       strings.set(key, value);
       return 'OK';
@@ -86,7 +86,32 @@ export function makeRedis() {
     exists: vi.fn(async (key: string) => (hashes.has(key) || strings.has(key) ? 1 : 0)),
     _hashes: hashes,
     _strings: strings,
-  } as unknown as Redis & {
+  };
+  /**
+   * 原子滑动窗口的替身（2026-12-03 与 api-gateway 同步修复）：只认
+   * `WS_RATE_LIMIT_LUA`，按语义真执行；**经由 `api.zadd` 记账**，让本片既有
+   * 「键形状」断言（`redis.zadd.mock.calls`）继续有效。
+   * ⚠️ 它证不了 Redis 原子性（JS 替身无交错面）；原子性落在真栈 conformance。
+   */
+  (api as unknown as { eval: ReturnType<typeof vi.fn> }).eval = vi.fn(
+    async (script: string, _numKeys: number, key: string, ...args: unknown[]) => {
+      if (script !== WS_RATE_LIMIT_LUA) {
+        throw new Error('makeRedis.eval 只实现了 WS_RATE_LIMIT_LUA（新增脚本请同步扩展本替身）');
+      }
+      const now = Number(args[0]);
+      const windowMs = Number(args[1]);
+      const max = Number(args[2]);
+      const zset = zsets.get(key);
+      if (zset) {
+        for (const [member, score] of [...zset]) if (score <= now - windowMs) zset.delete(member);
+      }
+      if ((zset?.size ?? 0) >= max) return 1;
+      await api.zadd(key, now, `${now}-${Math.random()}`);
+      await api.expire(key, Math.ceil(windowMs / 1000));
+      return 0;
+    },
+  );
+  return api as unknown as Redis & {
     _hashes: Map<string, Record<string, string>>;
     _strings: Map<string, string>;
   };
@@ -227,6 +252,10 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
     /** 多玩法（Task 2.2）：随回调带出的玩法/人数（WS 出站据此组装）。 */
     gameType?: string;
     playerCount?: number;
+    /** 血流 T16（spec §4.5.4）：麻将房变体（旧房归一 xzdd；非麻将不出现该键）。 */
+    variant?: string;
+    /** 2026-12-21：option profileId（仅 option profile 房）。 */
+    profileId?: string;
   }> = [];
   /** §6.6.1 的投递链路恢复：路由只回调，副作用由 gateway 完成。 */
   const reconnected: Array<{ socket: Socket; view: unknown }> = [];
@@ -253,7 +282,14 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
         roomCode,
         status,
         players: players as unknown as Array<Record<string, unknown>>,
-        ...(info === undefined ? {} : { gameType: info.gameType, playerCount: info.playerCount }),
+        ...(info === undefined
+          ? {}
+          : {
+              gameType: info.gameType,
+              playerCount: info.playerCount,
+              ...(info.variant === undefined ? {} : { variant: info.variant }),
+              ...(info.profileId === undefined ? {} : { profileId: info.profileId }),
+            }),
       }),
     onReconnected: (socket, view) => {
       reconnected.push({ socket, view });

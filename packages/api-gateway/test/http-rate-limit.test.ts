@@ -23,6 +23,7 @@ import {
   payRateLimitKey,
   recordAdminLoginFailure,
 } from '../src/http/rate-limit';
+import { makeFakeRateLimitEval } from './helpers/rate-limit-fake';
 
 /** 用例自己控制的「现在」：滑动窗口的判据必须能控制时刻，否则「窗口」这条语义测不出来。 */
 const NOW = 1_700_000_000_000;
@@ -41,6 +42,8 @@ const NOW = 1_700_000_000_000;
  */
 function makeZsetRedis() {
   const zsets = new Map<string, Map<string, number>>();
+  /** `EXPIRE` 的 TTL 状态（原子脚本内部记账；与 zsets 同源）。 */
+  const ttls = new Map<string, number>();
   /** `ratelimit:admin-login-fail:*` 的计数状态（真实 incr/get/del 语义，不共享 zsets）。 */
   const counters = new Map<string, number>();
   /**
@@ -50,8 +53,11 @@ function makeZsetRedis() {
   const flags = new Set<string>();
   return {
     zsets,
+    ttls,
     counters,
     flags,
+    // 2026-12-03 限流并发竞态修复：ZSET 桶改单次原子 EVAL（唯一假实现见 test/helpers）。
+    eval: makeFakeRateLimitEval({ zsets, ttls }),
     zremrangebyscore: vi.fn(async (key: string, min: number, max: number) => {
       const zset = zsets.get(key);
       if (!zset) return 0;
@@ -144,8 +150,8 @@ describe('HTTP 限流中间件（§5.4 / R141）', () => {
     expect(next).toHaveBeenCalled();
     // 桶**只有** IP 那一个：用户维度的键一次都没建/没查
     expect([...redis.zsets.keys()]).toEqual(['ratelimit:http-ip:203.0.113.7']);
-    expect(redis.zcard).toHaveBeenCalledTimes(1);
-    expect(redis.zcard).toHaveBeenCalledWith('ratelimit:http-ip:203.0.113.7');
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval.mock.calls[0]![2]).toBe('ratelimit:http-ip:203.0.113.7');
   });
 
   it('已认证用户超过 20/5s → 429 + 10006；前 20 次 next()', async () => {
@@ -173,7 +179,8 @@ describe('HTTP 限流中间件（§5.4 / R141）', () => {
   it('Redis 故障 → **fail closed**（503 + 10007），不得静默放行', async () => {
     const redis = {
       zremrangebyscore: vi.fn(async () => 0),
-      zcard: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
+      eval: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
+      zcard: vi.fn(async () => 0),
       zadd: vi.fn(),
       expire: vi.fn(),
     };
@@ -194,7 +201,8 @@ describe('HTTP 限流中间件（§5.4 / R141）', () => {
   it('未认证的 `auth/*` 在 Redis 故障时 fail-closed（503 + 10007），不得静默放行', async () => {
     const redis = {
       zremrangebyscore: vi.fn(async () => 0),
-      zcard: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
+      eval: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
+      zcard: vi.fn(async () => 0),
       zadd: vi.fn(),
       expire: vi.fn(),
     };
@@ -240,7 +248,7 @@ describe('HTTP 限流中间件（§5.4 / R141）', () => {
     await mw.use({ headers: { 'x-user-id': ['u1', 'u2'] }, ip: '203.0.113.7' } as never, res() as never, next);
 
     expect(next).toHaveBeenCalled();
-    expect(redis.zcard).toHaveBeenCalledWith('ratelimit:http:u1');
+    expect(redis.eval.mock.calls.map((c) => String(c[2]))).toContain('ratelimit:http:u1');
   });
 });
 
@@ -331,16 +339,9 @@ describe('单 IP HTTP 维度（§5.4 第五维 / N13 / R453）', () => {
       body: { code: 10006, message: expect.any(String), data: null },
     });
     // 用户维度的键必须**一次都没碰**（IP 键叫 `ratelimit:http-ip:`，不是 `ratelimit:http:`）
-    expect(redis.zadd).not.toHaveBeenCalledWith(
-      expect.stringMatching(/^ratelimit:http:/),
-      expect.any(Number),
-      expect.any(String),
-    );
-    expect(redis.zadd).toHaveBeenCalledWith(
-      'ratelimit:http-ip:203.0.113.7',
-      expect.any(Number),
-      expect.any(String),
-    );
+    const touchedKeys = redis.eval.mock.calls.map((c) => String(c[2]));
+    expect(touchedKeys.some((k) => k.startsWith('ratelimit:http:'))).toBe(false);
+    expect(touchedKeys).toContain('ratelimit:http-ip:203.0.113.7');
   });
 });
 
@@ -368,6 +369,7 @@ describe('R462：健康端点豁免（§2.4 存活面不查依赖）', () => {
   /** 任何一次访问都失败的 Redis 替身（模拟 deploy 切片的 `REDIS_URL` 无监听）。 */
   const brokenRedis = () => ({
     zremrangebyscore: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
+    eval: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
     zcard: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
     zadd: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
     expire: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
@@ -387,8 +389,7 @@ describe('R462：健康端点豁免（§2.4 存活面不查依赖）', () => {
     //    （那正是 R462 的回归证据），而不是只报一句「next 没被调用」。
     expect(calls).toEqual([]); // 没有 503（也没有 429）
     expect(next).toHaveBeenCalledTimes(1);
-    expect(redis.zcard).not.toHaveBeenCalled();
-    expect(redis.zadd).not.toHaveBeenCalled();
+    expect(redis.eval).not.toHaveBeenCalled();
   });
 
   it('R462①′：`/api/health`（就绪面）同样豁免 —— 它的响应体由 §2.4 规定为 {status,service,checks}', async () => {
@@ -405,7 +406,7 @@ describe('R462：健康端点豁免（§2.4 存活面不查依赖）', () => {
     // 写一个 `10007` 信封（那会破坏 §2.4 的响应体形状与 compose healthcheck 的判读）。
     expect(calls).toEqual([]);
     expect(next).toHaveBeenCalledTimes(1);
-    expect(redis.zcard).not.toHaveBeenCalled();
+    expect(redis.eval).not.toHaveBeenCalled();
   });
 
   it('R462② 正对照：同一个抛错替身下 `/api/auth/register` **必须** fail-closed（503 + 10007）', async () => {
@@ -655,7 +656,7 @@ describe('片⑦ T10：admin 两桶（登录失败桶 / 持令牌写桶）', () 
 
       expect(next, method).toHaveBeenCalledTimes(1);
       expect([...redis.zsets.keys()], method).toEqual([adminWriteKey('fp-m')]);
-      expect(redis.zadd, method).toHaveBeenCalledWith(adminWriteKey('fp-m'), expect.any(Number), expect.any(String));
+      expect(redis.eval.mock.calls.map((c) => String(c[2])), method).toEqual([adminWriteKey('fp-m')]);
     }
   });
 
@@ -716,6 +717,7 @@ describe('片⑦ T10：admin 两桶（登录失败桶 / 持令牌写桶）', () 
     }
 
     // 「不产生桶键」的最强形态：限流层根本没跑 ⇒ 一条 Redis 命令都没打、两个桶都是空的
+    expect(redis.eval).not.toHaveBeenCalled();
     expect(redis.zadd).not.toHaveBeenCalled();
     expect(redis.zcard).not.toHaveBeenCalled();
     expect(redis.zremrangebyscore).not.toHaveBeenCalled();
@@ -734,11 +736,8 @@ describe('片⑦ T10：admin 两桶（登录失败桶 / 持令牌写桶）', () 
     await mw.use(LOGIN() as never, res() as never, vi.fn());
     await mw.use(ADMIN_PUT() as never, res() as never, vi.fn());
 
-    expect(redis.zadd).not.toHaveBeenCalledWith(
-      expect.stringMatching(/^ratelimit:http-ip:/),
-      expect.any(Number),
-      expect.any(String),
-    );
+    const touchedKeys = redis.eval.mock.calls.map((c) => String(c[2]));
+    expect(touchedKeys.some((k) => k.startsWith('ratelimit:http-ip:'))).toBe(false);
     // 只该有**一个**键：写桶那一个（登录的失败计数由 finish 钩子驱动，此刻还没有响应）
     expect([...redis.zsets.keys()]).toEqual([adminWriteKey('fp-abc')]);
   });
@@ -841,6 +840,9 @@ describe('风控 T7：HTTP 限流档（§2.6-2：旗读 fail-open；正常链 fa
   it('🔴 正常链 fail-closed 不变量回归：旗读正常、**正常判定** Redis 错 ⇒ 503 + 10007（不得放行）', async () => {
     const redis = {
       zremrangebyscore: vi.fn(async () => 0),
+      eval: vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      }),
       zcard: vi.fn(async () => {
         throw new Error('ECONNREFUSED');
       }),
@@ -1084,6 +1086,10 @@ describe('支付片 T13：玩家面写端点三档桶（§2.4.1 脚注逐字；�
   it('🔴 专属桶的存储故障同样 fail closed（503 + 10007；与既有维度同一条——不因新桶开新口子）', async () => {
     const redis = {
       zremrangebyscore: vi.fn(async () => 0),
+      eval: vi.fn(async (_script: string, _numKeys: number, key: string) => {
+        if (String(key).startsWith('ratelimit:pay-')) throw new Error('ECONNREFUSED');
+        return 0;
+      }),
       zcard: vi.fn(async (key: string) => {
         if (String(key).startsWith('ratelimit:pay-')) throw new Error('ECONNREFUSED');
         return 0;

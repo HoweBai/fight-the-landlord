@@ -18,6 +18,9 @@ import { PdkRecordGameTypeDdl1797000000003 } from '../src/migrations/17970000000
 import { PdkRecordPlayerBackfill1797000000004 } from '../src/migrations/1797000000004-PdkRecordPlayerBackfill';
 import { RiskReviewGameType1797000000005 } from '../src/migrations/1797000000005-RiskReviewGameType';
 import { MahjongCollationFix1798500000000 } from '../src/migrations/1798500000000-MahjongCollationFix';
+import { MahjongVariantHuHistory1798900000000 } from '../src/migrations/1798900000000-MahjongVariantHuHistory';
+import { Ddz2pRecords1799200000000 } from '../src/migrations/1799200000000-Ddz2pRecords';
+import { MahjongTdhHandWidth1799300000000 } from '../src/migrations/1799300000000-MahjongTdhHandWidth';
 
 /**
  * E7（§10.3：「`synchronize: true` **仅限开发环境**；MVP 上线前须改为显式迁移脚本」）。
@@ -978,6 +981,96 @@ describe('麻将双表 collation 修复迁移（2026-10-28）', () => {
     expect(down).toEqual([
       'ALTER TABLE `game_records_mahjong` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
       'ALTER TABLE `game_record_players_mahjong` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+    ]);
+  });
+});
+
+describe('麻将记录 variant/hu_history 迁移（血流 T21，spec §4.7 / D16）', () => {
+  it('name/时间戳：晚于 MahjongCollationFix（17985）', () => {
+    expect(new MahjongVariantHuHistory1798900000000().name).toBe(
+      'MahjongVariantHuHistory1798900000000',
+    );
+    expect(1798900000000).toBeGreaterThan(1798500000000);
+  });
+
+  it('up：父表加 variant VARCHAR(8) NULL、座位表加 hu_history JSON NULL；down 删除', async () => {
+    const up: string[] = [];
+    const upRunner = {
+      query: async (sql: string) => {
+        up.push(sql);
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantHuHistory1798900000000().up(upRunner);
+    expect(up).toEqual([
+      'ALTER TABLE `game_records_mahjong` ADD COLUMN `variant` varchar(8) NULL',
+      'ALTER TABLE `game_record_players_mahjong` ADD COLUMN `hu_history` json NULL',
+    ]);
+
+    const down: string[] = [];
+    const downRunner = {
+      query: async (sql: string) => {
+        down.push(sql);
+      },
+    } as unknown as QueryRunner;
+    await new MahjongVariantHuHistory1798900000000().down(downRunner);
+    expect(down).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` DROP COLUMN `hu_history`',
+      'ALTER TABLE `game_records_mahjong` DROP COLUMN `variant`',
+    ]);
+  });
+});
+
+
+describe('二人斗地主战绩：Ddz2pRecords 迁移建出独立两表', () => {
+  function recordingRunner() {
+    const sqls: string[] = [];
+    const runner = {
+      query: async (sql: string) => {
+        sqls.push(sql);
+        return [];
+      },
+    };
+    return { runner: runner as unknown as QueryRunner, sqls };
+  }
+
+  it('up() 建 game_records_ddz2p / game_record_players_ddz2p（21 张 hand char(42)、dead_cards char(18)、唯一键）；down 先删子表', async () => {
+    const { runner, sqls } = recordingRunner();
+    const migration = new Ddz2pRecords1799200000000();
+    expect(migration.name).toBe('Ddz2pRecords1799200000000');
+    await migration.up(runner);
+    expect(sqls).toHaveLength(2);
+    expect(sqls[0]).toContain('CREATE TABLE IF NOT EXISTS `game_records_ddz2p`');
+    expect(sqls[0]).toContain('`player_count` tinyint NOT NULL DEFAULT 2');
+    expect(sqls[0]).toContain('`let_count` tinyint NOT NULL');
+    expect(sqls[0]).toContain('`grab_count` tinyint NOT NULL');
+    expect(sqls[0]).toContain('`dead_cards` char(18) NOT NULL');
+    expect(sqls[0]).toContain('UNIQUE KEY `uk_ddz2p_room_version` (`room_code`, `game_version`)');
+    expect(sqls[0]).toContain('`ended_at` bigint NOT NULL');
+    expect(sqls[1]).toContain('CREATE TABLE IF NOT EXISTS `game_record_players_ddz2p`');
+    expect(sqls[1]).toContain('`hand` char(42) NOT NULL');
+    expect(sqls[1]).toContain('UNIQUE KEY `uk_ddz2p_record_seat` (`record_id`, `seat`)');
+
+    const downSqls: string[] = [];
+    await migration.down({ query: async (sql: string) => { downSqls.push(sql); return []; } } as unknown as QueryRunner);
+    expect(downSqls).toEqual([
+      'DROP TABLE IF EXISTS `game_record_players_ddz2p`',
+      'DROP TABLE IF EXISTS `game_records_ddz2p`',
+    ]);
+  });
+});
+
+
+describe('推倒胡手牌列宽迁移（1799300000000）', () => {
+  it('up 扩到 varchar(34)；down 回退 27', async () => {
+    const up: string[] = [];
+    await new MahjongTdhHandWidth1799300000000().up({ query: async (sql: string) => { up.push(sql); } } as unknown as QueryRunner);
+    expect(up).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` MODIFY COLUMN `hand` varchar(34) NOT NULL, MODIFY COLUMN `final_hand` varchar(34) NULL',
+    ]);
+    const down: string[] = [];
+    await new MahjongTdhHandWidth1799300000000().down({ query: async (sql: string) => { down.push(sql); } } as unknown as QueryRunner);
+    expect(down).toEqual([
+      'ALTER TABLE `game_record_players_mahjong` MODIFY COLUMN `hand` varchar(27) NOT NULL, MODIFY COLUMN `final_hand` varchar(27) NULL',
     ]);
   });
 });

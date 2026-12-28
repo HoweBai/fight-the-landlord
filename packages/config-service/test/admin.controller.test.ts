@@ -17,7 +17,7 @@ import { FakeAdminDb, makeService, seedDb, startHttpProbe, type HttpProbe } from
  *    **碰不到 handler**（PUT 被拦时值必须原样））；
  *  - `PUT` 非法 ⇒ **400 + 原因**且**不落库**（C5：「400 了却先落库」是最像正确答案的错实现）；
  *  - `PUT` 成功 ⇒ `{saved:true, announced, version}`（announced 如实透传 C12）；
- *  - `GET /api/admin/config` ⇒ 全量113 键 + 每键 `{value, version}` + 全局 MAX；
+ *  - `GET /api/admin/config` ⇒ 全量 126 键 + 每键 `{value, version}` + 全局 MAX；
  *  - ③ T4：`PUT` 的 `X-Admin-Actor` 缺失/非法 ⇒ **401 fail-closed**（不回退）；成功写 ⇒
  *    `config_changes` 留痕行 `{key, oldValue, newValue, actor}` + `updated_by = actor`（§2.6）。
  *
@@ -166,7 +166,27 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(row(db, 'room.reapIntervalMs')).toMatchObject({ value: 61000, version: v0 + 1 });
   });
 
-  it('GET /api/admin/config：全量 CONFIG_KEYS（113 键）、每键 {value, version}、全局 version = MAX', async () => {
+  it('紧急止血两键可写：PUT site.maintenanceEnabled=true 落库、记审计、广播', async () => {
+    const v0 = row(db, 'site.maintenanceEnabled').version;
+    const res = await probe.putJson('/api/admin/config/site.maintenanceEnabled', { value: true }, AUTH);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      code: ErrCode.OK,
+      data: { saved: true, announced: true, version: v0 + 1 },
+    });
+    expect(row(db, 'site.maintenanceEnabled')).toMatchObject({ value: true, version: v0 + 1 });
+    expect(db.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'site.maintenanceEnabled', oldValue: false, newValue: true, actor: 'admin' }),
+      ]),
+    );
+    expect(publish).toHaveBeenCalledWith(
+      'config:changed',
+      JSON.stringify({ keys: ['site.maintenanceEnabled'] }),
+    );
+  });
+
+  it('GET /api/admin/config：全量 CONFIG_KEYS（187 键）、每键 {value, version}、全局 version = MAX', async () => {
     const res = await probe.get('/api/admin/config', AUTH);
 
     expect(res.status).toBe(200);
@@ -180,6 +200,12 @@ describe('PUT /api/admin/config/:key（C5 集成半边 / C12 面）', () => {
     expect(config['game.baseScoreLevels']!.value).toEqual(row(db, 'game.baseScoreLevels').value);
     // 金币场第 14 键：种子 10（本用例前面的 PUT 都未碰它）
     expect(config['currency.entryMultiplier']!.value).toBe(10);
+    // 麻将六变体（170 键；2026-12-19）：xzdd 默认开，xlch/tdh/sx 强制暗上线；xzdd_hz/xlch_hz 种子暗上线 false
+    expect(config['game.mahjong.xzdd.enabled']!.value).toBe(true);
+    expect(config['game.mahjong.xlch.enabled']!.value).toBe(false);
+    expect(config['game.mahjong.xlch.entryMultiplier']!.value).toBe(10);
+    expect(config['game.mahjong.sx.enabled']!.value).toBe(false);
+    expect(config['game.mahjong.sx.entryMultiplier']!.value).toBe(10);
     expect(res.body.data.version).toBe(Math.max(...Object.values(config).map((c) => c.version)));
   });
 });

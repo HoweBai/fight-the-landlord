@@ -13,6 +13,7 @@ import {
   validateExchangePick,
 } from './exchange';
 import { autoLackSuit, canDiscard, canPengOrGang, validateLackSuit } from './lack';
+import { DEFAULT_CHENGDU_RULES } from './rules';
 import { makeAddedGang, makeConcealedGang, makeMeldedGang, makePeng } from './meld';
 
 const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
@@ -43,9 +44,9 @@ describe('mahjong exchange', () => {
   const picks = [hand0.slice(0, 3), hand1.slice(0, 3), hand2.slice(0, 3), hand3.slice(0, 3)];
 
   it('同花色 3 张校验', () => {
-    expect(() => validateExchangePick(hand0, hand0.slice(0, 3))).not.toThrow();
-    expect(() => validateExchangePick(hand0, [t(0, 1), t(1, 1), t(0, 2)])).toThrow(/同花色/);
-    expect(() => validateExchangePick(hand0, [t(0, 9), t(0, 9), t(0, 9)])).toThrow(/不在手牌/);
+    expect(() => validateExchangePick(hand0, hand0.slice(0, 3), DEFAULT_CHENGDU_RULES)).not.toThrow();
+    expect(() => validateExchangePick(hand0, [t(0, 1), t(1, 1), t(0, 2)], DEFAULT_CHENGDU_RULES)).toThrow(/同花色/);
+    expect(() => validateExchangePick(hand0, [t(0, 9), t(0, 9), t(0, 9)], DEFAULT_CHENGDU_RULES)).toThrow(/不在手牌/);
   });
 
   it('方向映射与同时交换', () => {
@@ -55,7 +56,7 @@ describe('mahjong exchange', () => {
     expect(exchangeDirectionFor(() => 0, 'random')).toBe('clockwise');
     expect(exchangeDirectionFor(() => 0.99, 'opposite')).toBe('opposite');
 
-    const out = exchangeHands(hands, picks, 'clockwise');
+    const out = exchangeHands(hands, picks, 'clockwise', DEFAULT_CHENGDU_RULES);
     expect(out.map((h) => h.length)).toEqual([13, 13, 13, 13]);
     // seat 0 交出自己的 pick，收到 seat 3 的 pick
     expect(out[0]!.some((x) => x.s === 0 && x.r <= 3)).toBe(false);

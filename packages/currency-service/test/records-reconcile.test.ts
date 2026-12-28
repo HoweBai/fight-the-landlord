@@ -32,6 +32,7 @@ import { ReconcileInFlightError } from '../src/reconcile/reconcile.service';
 import type { ConfigCacheService } from '../src/config/config-cache.service';
 import {
   RECORDS_RECONCILE_DDZ_SQL,
+  RECORDS_RECONCILE_DDZ2_SQL,
   RECORDS_RECONCILE_FLOWS_SQL,
   RECORDS_RECONCILE_OPS_SQL,
   RECORDS_RECONCILE_PDK_SQL,
@@ -107,6 +108,16 @@ describe('C2 SQL 全文（独立誊写）', () => {
       'SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, r.mode, r.base_score, r.ended_at, ' +
         'p.user_id, p.is_robot, p.robot_id, p.money_delta, p.score_change ' +
         'FROM game_records r JOIN game_record_players p ON p.record_id = r.id ' +
+        'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
+        'ORDER BY p.id ASC LIMIT ?',
+    );
+  });
+
+  it('DDZ2：记录+玩家按 p.id，逻辑 game_type=doudizhu', () => {
+    expect(RECORDS_RECONCILE_DDZ2_SQL).toBe(
+      "SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, 'doudizhu' AS game_type, r.mode, r.base_score, r.ended_at, " +
+        'p.user_id, p.is_robot, p.robot_id, p.money_delta, p.score_change ' +
+        'FROM game_records_ddz2p r JOIN game_record_players_ddz2p p ON p.record_id = r.id ' +
         'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
         'ORDER BY p.id ASC LIMIT ?',
     );
@@ -450,6 +461,9 @@ describe('RecordsReconcileService（C2 Task 2）', () => {
     expect(typeof opsStmt.params[3]).toBe('number');
     const ddzStmt = stmts.find((s) => s.sql === RECORDS_RECONCILE_DDZ_SQL)!;
     expect(ddzStmt.params[0]).toBeInstanceOf(Date);
+    const ddz2Stmt = stmts.find((s) => s.sql === RECORDS_RECONCILE_DDZ2_SQL)!;
+    expect(typeof ddz2Stmt.params[0]).toBe('number');
+    expect(typeof ddz2Stmt.params[1]).toBe('number');
     const pdkStmt = stmts.find((s) => s.sql === RECORDS_RECONCILE_PDK_SQL)!;
     expect(typeof pdkStmt.params[0]).toBe('number');
     expect(typeof pdkStmt.params[1]).toBe('number');
@@ -493,6 +507,81 @@ describe('RecordsReconcileService（C2 Task 2）', () => {
     const svc = mkService(db);
     const result = await svc.runOnce();
     expect(result).toMatchObject({ orphanOps: 0, missingOps: 0, amountMismatch: 0, nullNoOp: 0 });
+  });
+
+  it('二人斗地主记录：gold 一致全 0；缺 op 记入 doudizhu 桶', async () => {
+    const seed2p = (db: FakeCurrencyDb, room: string, withOp: boolean, version = 1) => {
+      const endedAt = NOW - 3 * HOUR;
+      const players = [
+        { seat: 0, userId: 'u-2p-a', moneyDelta: 100, scoreChange: 120 },
+        { seat: 1, userId: 'u-2p-b', moneyDelta: -100, scoreChange: -120 },
+      ];
+      db.seedRecord({
+        gameType: 'doudizhu',
+        table: 'ddz2',
+        roomCode: room,
+        gameVersion: version,
+        mode: 'gold',
+        endedAt,
+        players,
+      });
+      for (const p of players) {
+        db.seedSkip({ roomCode: room, ownerId: p.userId, gameType: 'doudizhu', createdAt: endedAt - 30 * MINUTE });
+      }
+      if (withOp) {
+        db.seedCommittedOp(
+          {
+            actionId: `settle:${room}:${version}`,
+            requestHash: `hash-${room}-${version}`,
+            source: 'game_settle',
+            gameType: 'doudizhu',
+            refId: `${room}:${version}`,
+            burnedResidue: 0,
+            burnedRake: 0,
+            createdAt: endedAt + 5 * MINUTE,
+          },
+          players.map((p) => ({
+            ownerId: p.userId,
+            ownerType: 'user',
+            delta: p.moneyDelta,
+            balanceAfter: 1000 + p.moneyDelta,
+          })),
+        );
+      }
+    };
+
+    const okDb = new FakeCurrencyDb();
+    seed2p(okDb, 'ddz2-ok', true);
+    const ok = await mkService(okDb).runOnce();
+    expect(ok.byGame.doudizhu).toMatchObject({
+      orphanOps: 0, missingOps: 0, amountMismatch: 0, nullNoOp: 0, pending: 0,
+    });
+
+    const missDb = new FakeCurrencyDb();
+    seed2p(missDb, 'ddz2-miss', false);
+    const miss = await mkService(missDb).runOnce();
+    expect(miss.byGame.doudizhu.missingOps).toBe(1);
+    expect(miss.missingOps).toBe(1);
+  });
+
+  it('二人斗地主与 3 人同 room:version ⇒ ambiguous，不静默错配', async () => {
+    const db = new FakeCurrencyDb();
+    const endedAt = NOW - HOUR;
+    seedGoldGame(db, { gameType: 'doudizhu', room: 'dup-key', version: 3, endedAt, fee: 'skip' });
+    db.seedRecord({
+      gameType: 'doudizhu',
+      table: 'ddz2',
+      roomCode: 'dup-key',
+      gameVersion: 3,
+      mode: 'gold',
+      endedAt,
+      players: [
+        { seat: 0, userId: 'u-2p-a', moneyDelta: 100, scoreChange: 120 },
+        { seat: 1, userId: 'u-2p-b', moneyDelta: -100, scoreChange: -120 },
+      ],
+    });
+    const result = await mkService(db).runOnce();
+    expect(result.byGame.doudizhu.amountMismatch).toBeGreaterThanOrEqual(1);
   });
 
   it('旧 PDK settle op 标 ddz（room:version 唯一）⇒ 兼容配对到 pdk 记录，不报孤儿/缺失', async () => {

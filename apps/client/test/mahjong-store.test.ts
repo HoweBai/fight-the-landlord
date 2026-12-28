@@ -136,3 +136,67 @@ describe('T11：store 麻将视图', () => {
     expect(store.view).toBeNull();
   });
 });
+
+/**
+ * T31（血流成河 S3 / D12b）：`game.balances.writtenOff` ⇒ `settlementWrittenOff`。
+ *
+ * 判据：
+ *  - 同一载荷写入（与 `settlementBalances` 同源）；
+ *  - **旧服务端无字段** ⇒ `null`（不编造；面板回落规则级 `settlement.writtenOff`）；
+ *    新服务端显式空数组 ⇒ `[]`（服务端事实：没有截断）；
+ *  - `reset()` 同时机清空（换局/回厅不得把上一局的截断明细当本局事实）。
+ */
+describe('T31：结算截断明细 settlementWrittenOff', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  const balances = [
+    { seat: 0, balance: 5 },
+    { seat: 1, balance: 100 },
+    { seat: 2, balance: 50 },
+    { seat: 3, balance: 0 },
+  ];
+
+  it('applyBalances 写入明细（与结算余额同一载荷、同一时刻）', () => {
+    const store = useGameStore();
+    expect(store.settlementWrittenOff).toBeNull();
+
+    store.applyBalances({
+      balances,
+      writtenOff: [
+        { seat: 0, amount: 3, reason: 'insufficientBalance' },
+        { seat: 3, amount: 5, reason: 'flowerPigBurn' },
+      ],
+    });
+
+    expect(store.settlementWrittenOff).toEqual([
+      { seat: 0, amount: 3, reason: 'insufficientBalance' },
+      { seat: 3, amount: 5, reason: 'flowerPigBurn' },
+    ]);
+    expect(store.settlementBalances).toEqual({ 0: 5, 1: 100, 2: 50, 3: 0 });
+  });
+
+  it('旧服务端无 writtenOff 键 ⇒ null（不编造）；显式空数组 ⇒ []', () => {
+    const store = useGameStore();
+
+    store.applyBalances({ balances });
+    expect(store.settlementWrittenOff, '缺键 = 服务端没有这条事实').toBeNull();
+
+    store.applyBalances({ balances, writtenOff: [] });
+    expect(store.settlementWrittenOff, '显式空 = 服务端说「没有截断」').toEqual([]);
+  });
+
+  it('reset() 与 settlementBalances 同时机清空', () => {
+    const store = useGameStore();
+    store.applyBalances({
+      balances,
+      writtenOff: [{ seat: 0, amount: 1, reason: 'insufficientBalance' }],
+    });
+    expect(store.settlementWrittenOff).not.toBeNull();
+
+    store.reset();
+    expect(store.settlementWrittenOff).toBeNull();
+    expect(store.settlementBalances).toBeNull();
+  });
+});

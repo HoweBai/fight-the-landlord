@@ -54,8 +54,8 @@ const props = withDefaults(
     suit?: number;
     selected?: boolean;
     disabled?: boolean;
-    /** 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（40×52）。片② / R731。 */
-    size?: "normal" | "mid" | "small";
+    /** 牌面档位。`normal` = 手牌（155×202）· `mid` = 出牌区（90×117）· `small` = 底牌（50×65）· `play4` = 跑得快 4 人出牌（74×96）。片② / R731；2026-12-27 恢复 play4 并放大。 */
+    size?: "normal" | "mid" | "small" | "play4";
     /**
      * 牌背（➌「牌背扇」的依赖，➏ 的底牌位共用同一份实现）。
      *
@@ -168,7 +168,7 @@ function onClick() {
 
 <style scoped lang="scss">
 /**
- * 两档尺寸由 `size` prop 决定（`.card--normal` / `.card--small`）。
+ * 四档尺寸由 `size` prop 决定（`.card--normal` / `.card--mid` / `.card--small` / `.card--play4`）。
  * 牌桌需要更紧凑的牌宽时，由**容器**用自己的 `:deep(.card)` 覆盖 —— `Card` 自己不猜上下文。
  */
 .card {
@@ -238,6 +238,14 @@ function onClick() {
   /* 牌小阴影同步减半（底牌簇再由 BottomCards 放大尺寸，投影仍用本小档，观感一致）。 */
   box-shadow: $ftl-shadow-card-sm;
 }
+/** 跑得快 4 人共用出牌档（74×96；四家出牌统一使用，2026-12-27）。 */
+.card--play4 {
+  flex-basis: $ftl-card-play4-w;
+  width: $ftl-card-play4-w;
+  height: $ftl-card-play4-h;
+  font-size: $ftl-font-card-small;
+  box-shadow: $ftl-shadow-card-sm;
+}
 .card--red {
   color: $ftl-color-danger;
 }
@@ -274,7 +282,7 @@ function onClick() {
   cursor: default;
 }
 /**
- * 牌面图（R696）。铺满牌框 —— 牌框比例已按源图 80×104 定档（见 `$ftl-card-w/h`），
+ * 牌面图（R696）。铺满牌框 —— 牌框比例已按源图 160×208（2x，原 80×104）定档（见 `$ftl-card-w/h`），
  * 所以 `mode="scaleToFill"` 的拉伸量可忽略（0.4%）。
  *
  * 2026-10-11 第八轮去白边：图按 `$ftl-card-face-bleed`（1.03）放大出血，把素材最外圈那圈
@@ -302,12 +310,13 @@ function onClick() {
   line-height: 1;
   white-space: nowrap;
 }
-/** 中央点数：尺寸随 `size` 两档（`.card--normal` / `.card--small`）。 */
+/** 中央点数：基础档同牌面字号；`small` / `play4` 两档降一档（见下）。 */
 .card__center {
   font-size: $ftl-font-card;
   line-height: 1;
 }
-.card--small .card__center {
+.card--small .card__center,
+.card--play4 .card__center {
   font-size: $ftl-font-card-small;
 }
 /**

@@ -7,14 +7,14 @@
  *
  *   .stage   position:fixed; inset:0; padding:安全区; overflow:hidden
  *            background = 兜底色（CSS 纯色）+ **底纹层**（<image class="stage__backdrop"
- *            mode="aspectFill">，绝对定位垫底；页面声明的那张，默认 bg.png）
+ *            mode="aspectFill">，绝对定位垫底；页面声明的那张，默认 bg.jpg）
  *     ├─ 竖屏 ⇒ 旋转提示层
  *     └─ .canvas  设计尺寸 = 安全区 ÷ k（宽恒 ≥1334、高恒 ≥750），transform: scale(k)
  *                 ⇒ 缩放后**恰好铺满安全框**，任意宽高比零留边（见 useLandscapeCanvas）
  *
  * 🔴 **底纹为什么是 `<image>` 垫底层而不是内联 `background-image`**（2026-10-13 发布包
  * 素材修复，真机+模拟器截图实证）：
- *   · App **发布态**页面走 `file://`，元素**内联样式**里的绝对 `url('/static/ui/bg.png')`
+ *   · App **发布态**页面走 `file://`，元素**内联样式**里的绝对 `url('/static/ui/bg.jpg')`
  *     （以及 `/pages/table/static/…`）会解析到**文件系统根** ⇒ 底纹 404，页面只剩兜底色
  *     （登录页/玩法页/牌桌页整片近白）；基座 dev-run（http 本地服务）与 H5 因此**从未暴露**；
  *   · `<image>` 组件按绝对本地路径加载是**发布包实测可用**的形态（卡面 /pages/…、头像 /static/…
@@ -87,20 +87,21 @@ const portrait = computed(() => {
  * 牌桌分包图必须在 `src/pages/table/static/ui/` 里存在。
  */
 const BACKDROPS = {
-  default: assetUrl("/static/ui/bg.png"),
+  default: assetUrl("/static/ui/bg.jpg"),
   /**
-   * 牌桌专用底纹（2026-10-12 换图：旧 `Common_BG4_2x.png` 退役删除 ——
+   * 牌桌专用底纹（2026-12-24 换 2668×1500 JPEG：旧 `bg_table.png` 退役删除 ——
    * 不删旧图（236 KiB）`ui/` 目录会破 1536 KiB 预算闸）。
    * 项 6 分包：底纹只在牌桌用 ⇒ 随牌桌分包走（`tableAsset`），不占微信主包。
    * 版本 query 统一走 `tableAsset()`（dev no-cache / 生产 ?v=版本），不再手工 bump。
    */
-  table: tableAsset("ui/bg_table.png"),
+  table: tableAsset("ui/bg_table.jpg"),
 } as const;
 
 const props = withDefaults(
-  defineProps<{ backdrop?: keyof typeof BACKDROPS }>(),
+  defineProps<{ backdrop?: keyof typeof BACKDROPS; tone?: "night" | "day" }>(),
   {
     backdrop: "default",
+    tone: "day",
   },
 );
 
@@ -144,7 +145,7 @@ const canvasStyle = computed(() => ({
 </script>
 
 <template>
-  <view class="stage" :style="stageStyle">
+  <view class="stage" :class="{ 'stage--day': tone === 'day' }" :style="stageStyle">
     <!--
       底纹层（2026-10-13 起）：**`<image>` 垫底层**，替代原先的内联 `background-image`——
       发布包 file:// 下内联样式里的绝对 url() 解析到文件系统根 ⇒ 底纹 404（组件头注释有全文）。
@@ -305,5 +306,21 @@ const canvasStyle = computed(() => ({
 .stage__rotate-hint {
   color: $ftl-color-on-primary;
   font-size: $ftl-font-md;
+}
+/* 雅致新中式 day 模式（2026-12-25 T3）：淡青兜底 + 轻遮罩 + ink 旋转提示。 */
+.stage--day {
+  background-color: $ftl-gf-sky-2;
+}
+.stage--day .stage__scrim {
+  background:
+    radial-gradient(
+      ellipse 85% 70% at 50% 50%,
+      rgba($ftl-gf-ivory, 0.08) 0%,
+      rgba($ftl-gf-sky-1, 0.28) 100%
+    );
+}
+.stage--day .stage__rotate-title,
+.stage--day .stage__rotate-hint {
+  color: $ftl-gf-ink;
 }
 </style>

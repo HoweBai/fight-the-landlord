@@ -34,6 +34,21 @@ export function useSettlementReveal() {
     }
   };
 
+  const isTwoPlayerDdz = (settlement: object): boolean => {
+    const s = settlement as { playerCount?: number; gameType?: string };
+    return (
+      s.playerCount === 2 &&
+      s.gameType !== 'paodekuai' &&
+      s.gameType !== 'mahjong'
+    );
+  };
+
+  const revealNow = (): void => {
+    if (!store.settlement) return;
+    clear();
+    revealed.value = true;
+  };
+
   watch(
     () => store.settlement,
     (settlement) => {
@@ -50,7 +65,8 @@ export function useSettlementReveal() {
       }
       receivedAt.value = t0;
       if (revealed.value) return;
-      const remaining = Math.max(0, getSettlementRevealDelayMs() - (Date.now() - t0));
+      const delay = getSettlementRevealDelayMs(isTwoPlayerDdz(settlement));
+      const remaining = Math.max(0, delay - (Date.now() - t0));
       clear();
       if (remaining <= 0) {
         revealed.value = true;
@@ -65,5 +81,5 @@ export function useSettlementReveal() {
   );
 
   onScopeDispose(clear);
-  return { revealed, receivedAt };
+  return { revealed, receivedAt, revealNow };
 }

@@ -17,12 +17,18 @@
  */
 import { computed, nextTick, onMounted, ref, watch, watchEffect } from "vue";
 import {
+  DEFAULT_DDZ_HAND_RULES,
   HandType,
   canBeat,
+  isDdzHandRulesConfig,
+  isDdzRulesConfig,
   parseHand,
   type BeatTarget,
   type Card,
-  type PlayerView,
+  type Ddz2PlayerView,
+  type DdzHandRulesConfig,
+  type DdzPlayerView,
+  type DdzRulesConfig,
 } from "@fight-the-landlord/protocol";
 import BidPanel from "../../BidPanel.vue";
 import BottomCards from "../../BottomCards.vue";
@@ -35,6 +41,7 @@ import TurnTimer from "../../TurnTimer.vue";
 import TableHud from "../../TableHud.vue";
 import { REDEAL_BANNER_MS } from "../../../composables/useRedealNotice";
 import { buildBeatTarget, hasBeatablePlay, suggestPlays } from "../../../game/hint";
+import { ddzRuleNotes } from "../../../game/rule-display";
 import { haptic } from "../../../feedback/haptics";
 import { layoutMetrics } from "../../../composables/useLandscapeCanvas";
 import { useLandscapeViewport } from "../../../composables/useLandscapeViewport";
@@ -42,7 +49,7 @@ import { useLandscapeViewport } from "../../../composables/useLandscapeViewport"
 /** 壳传入的会话事实与门控件（board 不从 store 取任何东西）。 */
 const props = defineProps<{
   /** 裁剪视图；`null` = 等待发牌（顶栏仍渲染） */
-  view: PlayerView | null;
+  view: DdzPlayerView | null;
   mySeat: number | null;
   /** 页面唯一的倒计时读数（壳的 `useCountdown`） */
   seconds: number;
@@ -80,12 +87,23 @@ const emit = defineEmits<{
   (e: "more"): void;
   /** 顶栏「返回大厅」；等待房/结算/进行中的不同处置由壳判定 */
   (e: "leave"): void;
+  /** 2 人终局结算延迟期间点击「立即结算」 */
+  (e: "skip-reveal"): void;
 }>();
 
 const viewport = useLandscapeViewport();
 
 const view = computed(() => props.view);
 const mySeat = computed(() => props.mySeat);
+/** 本局人数（牌桌只信视图；旧服务端缺省 3）。 */
+const playerCount = computed(() => props.view?.playerCount ?? 3);
+const isTwoPlayer = computed(() => playerCount.value === 2);
+const ddz2View = computed<Ddz2PlayerView | null>(() =>
+  props.view && props.view.playerCount === 2 ? (props.view as Ddz2PlayerView) : null,
+);
+const letCount = computed<number | null>(() => ddz2View.value?.bidPhase.letCount ?? null);
+const grabCount = computed<number | null>(() => ddz2View.value?.bidPhase.grabCount ?? null);
+const deadCards = computed(() => ddz2View.value?.deadCards ?? null);
 const hand = computed<readonly Card[]>(() => props.view?.hand ?? []);
 const cardCounts = computed<readonly number[]>(() => props.view?.cardCounts ?? [0, 0, 0]);
 const bottomCards = computed(() => props.view?.bottomCards ?? null);
@@ -179,8 +197,19 @@ const myTrustee = computed<boolean>(() => {
  */
 const seats = computed<[number, number]>(() => {
   const me = props.mySeat;
+  if (isTwoPlayer.value) {
+    if (me === null) return [1, 0];
+    return [(me + 1) % 2, me];
+  }
   if (me === null) return [0, 1];
   return [(me + 2) % 3, (me + 1) % 3];
+});
+
+/** 2 人局唯一对手座位（顶部居中）。 */
+const twoSeat = computed<number | null>(() => {
+  if (!isTwoPlayer.value) return null;
+  const me = props.mySeat;
+  return me === null ? 1 : (me + 1) % 2;
 });
 
 /**
@@ -193,6 +222,9 @@ function actionOf(seat: number) {
 }
 const leftAction = computed(() => actionOf(seats.value[0]!));
 const rightAction = computed(() => actionOf(seats.value[1]!));
+const twoAction = computed(() =>
+  twoSeat.value === null ? null : actionOf(twoSeat.value),
+);
 const myAction = computed(() =>
   props.mySeat === null ? null : actionOf(props.mySeat),
 );
@@ -230,6 +262,9 @@ const leftBidEcho = computed(() =>
 const rightBidEcho = computed(() =>
   showBidEcho.value && seats.value[1] !== undefined ? bidEchoOf(seats.value[1]) : null,
 );
+const twoBidEcho = computed(() =>
+  showBidEcho.value && twoSeat.value !== null ? bidEchoOf(twoSeat.value) : null,
+);
 
 function nameOf(seat: number): string {
   if (seat === props.mySeat) return "我";
@@ -250,10 +285,12 @@ function seatProps(seat: number) {
     isLandlord: landlordSeat.value === seat,
     isActive: actorSeat.value === seat,
     balance: props.balances[seat] ?? null,
-    baseScore: props.view?.baseScore ?? 0,
+    // 免费场房间底分只在中央展示，座位不再重复显示（2026-12-27）。
+    baseScore: 0,
     trustee: trustees.value[seat] ?? false,
     showBacks: true,
     size: "opponent" as const,
+    avatarMode: isTwoPlayer.value ? ("identity" as const) : ("role" as const),
   };
 }
 
@@ -313,27 +350,43 @@ watchEffect(() => {
   void props.view?.version;
   hintIndex.value = 0;
 });
+const rawDdzRules = computed<DdzRulesConfig | null>(() => {
+  const raw = props.view?.ddzRules;
+  return isDdzRulesConfig(raw) ? raw : null;
+});
+const rawDdzHandRules = computed<DdzHandRulesConfig | null>(() => {
+  const raw = props.view?.ddzHandRules;
+  return isDdzHandRulesConfig(raw) ? raw : null;
+});
+const ddzHandRules = computed<DdzHandRulesConfig>(
+  () => rawDdzHandRules.value ?? DEFAULT_DDZ_HAND_RULES,
+);
+/** HUD 规则偏差说明（只读服务端快照字段→文案，无本地计算）。 */
+const ruleNotes = computed(() => ddzRuleNotes(rawDdzRules.value, rawDdzHandRules.value));
+const ruleNoteText = computed(() => ruleNotes.value.join(" · "));
 const beatTarget = computed(() => {
   const me = props.mySeat;
   if (me === null || me === undefined) return null;
-  return buildBeatTarget(recentActions.value, me);
+  return buildBeatTarget(recentActions.value, me, ddzHandRules.value);
 });
 const hintCandidates = computed(() => {
   if (!isMyTurn.value || !isPlaying.value) return [];
   const me = props.mySeat;
   if (me === null || me === undefined) return [];
   if (!hand.value || hand.value.length === 0) return [];
-  return suggestPlays(hand.value, beatTarget.value);
+  return suggestPlays(hand.value, beatTarget.value, ddzHandRules.value);
 });
 const cannotBeat = computed(
-  () => beatTarget.value !== null && !hasBeatablePlay(hand.value, beatTarget.value),
+  () =>
+    beatTarget.value !== null &&
+    !hasBeatablePlay(hand.value, beatTarget.value, ddzHandRules.value),
 );
 const isLegalLocal = computed<boolean>(() => {
   const cards = selected.value.map((i) => hand.value[i]!).filter(Boolean);
   if (cards.length === 0) return false;
   let parsed: BeatTarget;
   try {
-    parsed = parseHand(cards as Card[]);
+    parsed = parseHand(cards as Card[], ddzHandRules.value);
   } catch {
     return false;
   }
@@ -344,7 +397,9 @@ const isLegalLocal = computed<boolean>(() => {
 });
 const isLandlord = computed(() => landlordSeat.value === props.mySeat);
 const passOnly = computed(() => beatTarget.value !== null && cannotBeat.value);
-const canPass = computed(() => beatTarget.value !== null || !isLandlord.value);
+const canPass = computed(() =>
+  isTwoPlayer.value ? beatTarget.value !== null : beatTarget.value !== null || !isLandlord.value,
+);
 const firstPlayDual = computed(
   () => !canPass.value && !passOnly.value && !cannotBeat.value,
 );
@@ -376,6 +431,7 @@ function onTrustee(on: boolean): void {
 <template>
   <view
       class="table"
+      :class="{ 'table--two': isTwoPlayer }"
       :style="{
         '--ftl-counter-scale': counterScale,
         '--ftl-counter-compensate': counterCompensate,
@@ -395,12 +451,13 @@ function onTrustee(on: boolean): void {
           ③ `.table__me`       我的区域：**手牌在前** → 座位行 → HUD（R736）
           ④ `.table__actions`  **中央动作区**（片③ R735 退役：从「绝对定位浮层」**搬进** `.table__center`）
 
-        🔴 **D16（片③ spec §3.1 / 用户裁决）**：背包 / 设置两个入口从顶栏**收进二级弹层**
-        （`MoreMenu.vue`，由右段的「更多」打开）。记牌器入口（记牌器片）已移到本栏左侧的
+        🔴 **D16（片③ spec §3.1 / 用户裁决）**：原规则 / 设置入口从顶栏**收进二级弹层**
+        （`MoreMenu.vue`，由右段的「更多」打开；2026-12-23 起弹层内为规则 / 设置两项；背包占位 2026-12-26 移除）。
+        记牌器入口（记牌器片）已移到本栏左侧的
         `.table__counter`（服务端开关 `cardCounterEnabled` 门控）；**托管按钮（挂机治理 C27）
         2026-10-18 用户裁决移到本栏右侧的 `.table__trustee`（「更多」左边）**，都不属于弹层。
-        收进弹层时它们全是 `disabled` 占位（D16 只裁决「收进弹层」）；此后逐片翻活：设置（A 档第①片）
-        —— 弹层内现只剩**背包**是占位。
+        收进弹层时它们全是 `disabled` 占位（D16 只裁决「收进弹层」）；此后逐片翻活：设置（A 档第①片）、
+        规则（2026-12-23）—— 弹层内入口均已翻活（背包占位 2026-12-26 移除）。
 
         ⚠️ **锚点一个不改**：`.table__bar .btn`（逐字「返回大厅」，探针按**文本**匹配）· `.table__me .card`
         （只数得到手牌，R660）· `.table__me-foot`（底部信息条：头像件 + 昵称/金币/HUD 信息簇）·
@@ -410,7 +467,7 @@ function onTrustee(on: boolean): void {
         `.notice__text`（Task 10；`scripts/browser-e2e.mjs` 的同步在 Task 11）。
         ⚠️ `.table__bar` 必须仍含**阶段状态文字**（`table-ended-ui:103-105` 读的是它的文本）⇒ R730。
         ⚠️ `.table__more`（更多）是**活按钮** —— 它真的有反应（打开弹层），不是占位那一类。
-        ⚠️ 弹层内两个 `table__art-btn` 与它们的 `.table__art-btn` 样式都在 `MoreMenu.vue`
+        ⚠️ 弹层内 `table__art-btn`（规则/设置）与它们的样式都在 `MoreMenu.vue`
         （`scoped` 样式不跨组件）；顶栏的托管按钮样式在**本文件**（`.table__trustee--on`）。
       -->
       <view class="table__bar">
@@ -431,15 +488,23 @@ function onTrustee(on: boolean): void {
             记牌器横条：紧挨返回按钮。用户裁决：不挤底牌（底牌在 center 保持居中）。
           -->
           <CardCounter
-            v-if="cardCounterGate && !settlementRevealed"
+            v-if="cardCounterGate && !isTwoPlayer && !settlementRevealed"
             class="table__bar-counter"
           />
         </view>
 
         <!--
-          中：底牌居中 + 倍数徽章浮动在底牌右下角（不挤底牌）。
+          中：3 人 = 底牌居中 + 倍数徽章；2 人 = 场次/底分胶囊（全桌唯一底分展示处）。
         -->
-        <view class="table__bar-center">
+        <view v-if="isTwoPlayer" class="table__bar-center table__bar-center--two">
+          <view v-if="sceneBase !== null" class="table__scene table__scene--two">
+            <text v-if="sceneName !== null && !isPlaying" class="table__scene-name">{{
+              sceneName
+            }}</text>
+            <text class="table__scene-base">底分 {{ sceneBase }}</text>
+          </view>
+        </view>
+        <view v-else class="table__bar-center">
           <BottomCards :cards="bottomCards ?? null" />
           <view class="table__badge">
             <text class="table__badge-value">{{ hudMultiplier ?? "—" }}</text>
@@ -484,7 +549,7 @@ function onTrustee(on: boolean): void {
         那个断言需同步改为读 `.table__phase` 所在层的文本。
       -->
       <view
-        v-if="!settlementRevealed"
+        v-if="!settlementRevealed && !isTwoPlayer"
         class="table__phase-overlay"
       >
         <!--
@@ -506,6 +571,10 @@ function onTrustee(on: boolean): void {
         <text v-else class="table__phase">{{
           view?.state ?? "等待发牌"
         }}</text>
+        <text
+          v-if="isTwoPlayer && !redealVisible && letCount !== null"
+          class="table__let"
+        >让牌 {{ letCount }} 张{{ grabCount !== null ? ` · 已抢 ${grabCount} 次` : '' }}</text>
       </view>
 
       <!--
@@ -516,7 +585,7 @@ function onTrustee(on: boolean): void {
       -->
 
       <view v-if="waitingForDeal" class="table__waiting"
-        >已进房，等待服务端发牌…</view
+        >已进房，等待发牌…</view
       >
 
       <template v-else>
@@ -533,7 +602,89 @@ function onTrustee(on: boolean): void {
           ⚠️ 只有真有牌的一手才挂 PlayArea；空窗口下列里可能只有钟（轮到他）或什么都没有。
           ⚠️ `.table__center` 必须**常驻**，否则两侧座位会挤到中间去。
         -->
-        <view class="table__mid">
+        <view v-if="isTwoPlayer" class="table__mid table__mid--two">
+          <!-- 左侧居中：底牌面板（叫抢期牌背，定地主后翻开） -->
+          <view class="table__two-bottom">
+            <view class="table__two-bottom-head">
+              <text class="table__two-bottom-title">底牌</text>
+              <view class="table__badge table__badge--two">
+                <text class="table__badge-value">{{ hudMultiplier ?? "—" }}</text>
+                <text class="table__badge-unit">倍</text>
+              </view>
+            </view>
+            <BottomCards :cards="bottomCards ?? null" hide-label />
+            <text class="table__two-bottom-hint">{{
+              bottomCards ? "已并入地主手牌" : "定地主后翻开"
+            }}</text>
+          </view>
+
+          <!-- 对手座（顶部居中：三人版默认 Seat 结构 + 身份头像） -->
+          <view class="table__two-opp">
+            <Seat
+              v-bind="seatProps(twoSeat ?? 0)"
+              class="table__seat table__two-seat"
+            />
+            <view class="table__two-timer">
+              <TurnTimer v-bind="timerProps(twoSeat ?? 0)" />
+            </view>
+            <text v-if="twoBidEcho" class="table__play-bid-echo table__two-bid-echo anim-toast-in">{{
+              twoBidEcho
+            }}</text>
+          </view>
+
+          <!-- 阶段 / 让牌流内胶囊（与三人版文字同源，不绝对定位遮挡） -->
+          <view v-if="!settlementRevealed" class="table__two-status">
+            <template v-if="redealVisible">
+              <view
+                :key="redealEpoch"
+                class="table__redeal-banner anim-redeal-banner"
+                :style="{ '--ftl-redeal-ms': `${REDEAL_BANNER_MS}ms` }"
+              >
+                <text class="table__redeal-text">都不叫，重新发牌</text>
+              </view>
+            </template>
+            <view v-else class="table__two-status-pill">
+              <text v-if="isBidding" class="table__phase">叫抢中</text>
+              <text v-else-if="isPlaying" class="table__phase">出牌中</text>
+              <text v-else-if="isEnded" class="table__phase">已结束</text>
+              <text v-else class="table__phase">{{ view?.state ?? "等待发牌" }}</text>
+              <template v-if="letCount !== null">
+                <text class="table__phase-sep"></text>
+                <text class="table__let"
+                  >让牌 {{ letCount }} 张{{ grabCount !== null ? ` · 已抢 ${grabCount} 次` : '' }}</text
+                >
+                <view v-if="grabCount !== null" class="table__grab-dots" aria-hidden="true">
+                  <view
+                    v-for="n in 5"
+                    :key="n"
+                    class="table__grab-dot"
+                    :class="{ 'table__grab-dot--on': n <= grabCount }"
+                  />
+                </view>
+              </template>
+            </view>
+          </view>
+
+          <!-- 上方落位：对手出牌 / 不出 -->
+          <view class="table__two-play">
+            <PlayArea
+              v-if="twoAction && twoAction.cards"
+              class="table__played-slot"
+              :cards="twoAction.cards"
+            />
+            <text
+              v-else-if="twoAction && twoAction.cards === null"
+              class="table__play-pass anim-toast-in"
+              >不出</text
+            >
+          </view>
+
+          <view v-if="isEnded && deadCards && deadCards.length > 0" class="table__two-dead">
+            <text class="table__two-dead-title">废牌</text>
+            <Hand :cards="deadCards" size="small" enter="none" reflow />
+          </view>
+        </view>
+        <view v-else class="table__mid">
           <Seat v-bind="seatProps(seats[0]!)" class="table__seat" />
           <view class="table__play-col table__play-col--left">
             <TurnTimer v-bind="timerProps(seats[0]!)" />
@@ -673,15 +824,45 @@ function onTrustee(on: boolean): void {
                结算延迟片：ended 下若窗口里有我的最后一手，先渲染它（不读 winner）；
                没有时保持「本局结束」。 -->
           <template v-else-if="isEnded">
-            <PlayArea
-              v-if="myAction && myAction.cards"
-              class="table__my-play"
-              :cards="myAction.cards"
-            />
+            <view class="table__ended-row">
+              <PlayArea
+                v-if="myAction && myAction.cards"
+                class="table__my-play"
+                :cards="myAction.cards"
+              />
+              <text v-else class="table__ended">本局结束</text>
+              <view
+                v-if="isTwoPlayer && settlementArrived && !settlementRevealed"
+                class="table__reveal-bar"
+              >
+                <text class="table__reveal-text">即将结算</text>
+                <button
+                  type="button"
+                  class="btn btn--primary table__skip-reveal"
+                  @click="emit('skip-reveal')"
+                >
+                  立即结算
+                </button>
+              </view>
+            </view>
+          </template>
+          <!-- 结算已到但 ended 视图缺失/迟到（fail-safe）：不给任何动作入口；2 人仍给「立即结算」。 -->
+          <template v-else-if="settlementArrived">
+            <view
+              v-if="isTwoPlayer && !settlementRevealed"
+              class="table__reveal-bar"
+            >
+              <text class="table__reveal-text">即将结算</text>
+              <button
+                type="button"
+                class="btn btn--primary table__skip-reveal"
+                @click="emit('skip-reveal')"
+              >
+                立即结算
+              </button>
+            </view>
             <text v-else class="table__ended">本局结束</text>
           </template>
-          <!-- 结算已到但 ended 视图缺失/迟到（fail-safe）：不给任何动作入口。 -->
-          <text v-else-if="settlementArrived" class="table__ended">本局结束</text>
           <!--
             出牌期轮到我：按钮行（**过牌 / 提示 / 出牌** + 中央钟）。
             🔴 **按钮顺序（2026-10-18 用户裁决）**：左「过牌」→ 中央「倒计时」→ 右「提示」「出牌」；
@@ -845,8 +1026,8 @@ function onTrustee(on: boolean): void {
               :is-landlord="landlordSeat === mySeat"
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
-              :base-score="sceneBase ?? 0"
               :trustee="myTrustee"
+              :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
               size="me"
               part="avatar"
             />
@@ -858,8 +1039,8 @@ function onTrustee(on: boolean): void {
                 :is-landlord="landlordSeat === mySeat"
                 :is-active="actorSeat === mySeat"
                 :balance="seatBalance(mySeat ?? 0)"
-                :base-score="sceneBase ?? 0"
                 :trustee="myTrustee"
+                :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
                 size="me"
                 part="meta"
               />
@@ -868,11 +1049,15 @@ function onTrustee(on: boolean): void {
                 ⚠️ 模板在 `TableHud.vue` 里，**一个字都不改** —— `.hud__item--room` 的文本被
                 `table-hud.test.ts:211` 断言为 `房间 R1`，且标签与数值之间的**那个空格是判据的一部分**。
               -->
-              <TableHud
-                :multiplier="hudMultiplier"
-                :bomb-count="hudBombCount"
-                :room-code="roomCode"
-              />
+              <view class="table__hud-wrap">
+                <TableHud
+                  :multiplier="hudMultiplier"
+                  :bomb-count="hudBombCount"
+                  :room-code="roomCode"
+                  :hide-multiplier="isTwoPlayer"
+                />
+                <text v-if="ruleNoteText" class="table__rules-note">{{ ruleNoteText }}</text>
+              </view>
             </view>
           </view>
 
@@ -1101,7 +1286,7 @@ function onTrustee(on: boolean): void {
   font-size: $ftl-font-xs;
 }
 /**
- * ⚠️ `.table__art-btn` 的占位样式（`opacity: .5` + 恒 `disabled`）**已随四个按钮搬进
+ * ⚠️ `.table__art-btn` 的样式（图标 + 文案布局；旧占位态已随背包入口移除）**已随入口按钮搬进
  * `MoreMenu.vue`** —— `scoped` 样式只作用于本组件模板，把规则留在这里等于**没有样式**
  * （判据也搬走了：`test/more-menu.test.ts`）。
  */
@@ -1125,6 +1310,252 @@ function onTrustee(on: boolean): void {
  * ⇒ 退役它们是安全的；`.table__center` 保留（它现在是「场次名 + 占位」的居中容器）。
  * ⚠️ `.table__center` 必须**常驻**（`v-if` 只加在里面的 PlayArea 上），否则两侧座位会挤到中间去。
  */
+/* ── 2 人斗地主专用布局（2026-12-17）：竖向中轴，3 人规则零改动 ── */
+.table__mid.table__mid--two {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: $ftl-space-2;
+}
+.table__two-opp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.table__two-opp .table__two-seat {
+  align-self: center;
+  margin-bottom: 0;
+}
+/* 2 人纵向预算（750 高）：对手座 78px 头像 + 4px 间距 + 22px 昵称；数字牌按 78 重算对齐 */
+.table--two .table__two-opp :deep(.seat__column) {
+  width: 78px;
+}
+.table--two .table__two-opp :deep(.seat__avatar-slot),
+.table--two .table__two-opp :deep(.seat__avatar) {
+  width: 78px;
+  height: 78px;
+}
+.table--two .table__two-opp :deep(.seat__id) {
+  gap: $ftl-space-2;
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__name) {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat__count-tile) {
+  margin-top: calc(78px + #{$ftl-space-2} + (#{$ftl-font-xs} - #{$ftl-size-count-tile-h}) / 2);
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__coin) {
+  padding: 0 $ftl-space-3;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat--opponent .seat__coin-value) {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+}
+.table--two .table__two-opp :deep(.seat__badge) {
+  width: $ftl-size-landlord-badge-sm-w;
+  height: $ftl-size-landlord-badge-sm-h;
+}
+.table__two-timer {
+  position: absolute;
+  right: 100%;
+  top: $ftl-space-2;
+  margin-right: $ftl-space-4;
+}
+/* 2 人对手托管徽标：脱离文档流贴在头像左下，不撑高纵向预算 */
+.table--two .table__two-opp :deep(.seat__trustee) {
+  position: absolute;
+  right: 100%;
+  top: 78px;
+  margin-right: $ftl-space-3;
+  padding: 0 $ftl-space-3;
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  z-index: 0;
+}
+.table--two .table__two-opp .table__two-timer :deep(.turn-timer) {
+  width: 64px;
+  height: 68px;
+}
+.table--two .table__two-opp .table__two-timer :deep(.turn-timer__value) {
+  font-size: $ftl-font-md;
+}
+.table__two-bid-echo {
+  position: absolute;
+  left: 100%;
+  top: $ftl-space-4;
+  margin-left: $ftl-space-4;
+  z-index: 0;
+}
+.table__two-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  flex: 0 0 auto;
+}
+.table__two-status-pill {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-3;
+  height: 28px;
+  padding: 0 $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-on-primary, 0.16);
+  box-shadow: inset 0 2px 0 rgba($ftl-color-on-primary, 0.08);
+}
+.table__two-status .table__phase {
+  font-size: $ftl-font-xs;
+  line-height: 1;
+}
+.table__two-status .table__let {
+  font-size: $ftl-font-xs;
+  line-height: 1;
+  font-weight: 600;
+  text-shadow: none;
+}
+.table__phase-sep {
+  width: $ftl-hairline;
+  height: 14px;
+  background: rgba($ftl-color-on-primary, 0.2);
+}
+.table__grab-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+}
+.table__grab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-on-primary, 0.22);
+}
+.table__grab-dot--on {
+  background: $ftl-color-gold;
+  box-shadow: 0 0 6px rgba($ftl-color-gold, 0.7);
+}
+.table__two-status .table__redeal-banner {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 $ftl-space-5;
+  border-radius: $ftl-radius-pill;
+}
+.table__two-status .table__redeal-text {
+  font-size: $ftl-font-xs;
+  letter-spacing: 2px;
+}
+.table__two-play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: $ftl-card-mid-h;
+}
+.table__two-play .table__played-slot {
+  flex: 0 1 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+/* 左侧居中底牌面板（定位基准 = .table，750 高正中） */
+.table__two-bottom {
+  position: absolute;
+  left: $ftl-space-6;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 0;
+  width: 176px;
+  padding: $ftl-space-4 $ftl-space-5 $ftl-space-5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-3;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.35);
+  box-shadow:
+    inset 0 2px 0 rgba($ftl-color-on-primary, 0.08),
+    0 10px 26px rgba($ftl-color-night-deep, 0.5);
+}
+.table__two-bottom-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $ftl-space-3;
+}
+.table__two-bottom-title {
+  font-size: $ftl-font-xs;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: $ftl-color-gold-light;
+  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
+}
+.table__two-bottom .table__badge {
+  padding: $ftl-space-2 $ftl-space-3;
+}
+.table__badge--two .table__badge-value {
+  font-size: $ftl-font-xs;
+}
+.table__two-bottom-hint {
+  font-size: $ftl-font-xs;
+  line-height: 1.2;
+  color: rgba($ftl-color-on-primary, 0.62);
+  white-space: nowrap;
+}
+.table__two-dead {
+  position: absolute;
+  right: $ftl-space-6;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-2;
+  width: 320px;
+  overflow: hidden;
+}
+.table__two-dead-title {
+  color: rgba($ftl-color-on-primary, 0.5);
+  font-size: $ftl-font-xs;
+}
+.table__let {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba($ftl-color-night-deep, 0.6);
+  white-space: nowrap;
+}
+/* 顶栏中央：2 人场次+底分胶囊（横向） */
+.table__scene.table__scene--two {
+  flex-direction: row;
+  align-items: center;
+  gap: $ftl-space-4;
+  padding: $ftl-space-2 $ftl-space-6;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.55);
+  border: $ftl-hairline solid rgba($ftl-color-gold, 0.34);
+  box-shadow: inset 0 2px 0 rgba($ftl-color-on-primary, 0.08);
+  white-space: nowrap;
+}
+.table__scene--two .table__scene-name {
+  font-size: $ftl-font-sm;
+  line-height: 1;
+  color: $ftl-color-gold-light;
+  text-shadow: 0 2px 4px rgba($ftl-color-night-deep, 0.6);
+}
+.table__scene--two .table__scene-base {
+  font-size: $ftl-font-sm;
+  line-height: 1;
+  color: rgba($ftl-color-on-primary, 0.92);
+}
 .table__mid {
   display: flex;
   flex-direction: row;
@@ -1383,12 +1814,12 @@ function onTrustee(on: boolean): void {
  *
  * 2026-10-11 用户裁决：**白色底板整段删除**（旧 `$ftl-color-surface-muted` + 圆角）——
  * 欢乐斗地主的手牌与底栏直接浮在牌桌底纹上，没有横贯底部的白卡。内边距保留（它还是
- * U1「可用宽 1294」账目的一项，见 `card-hand-interaction` 的源码闸）。
+ * U1「可用宽 1278」账目的一项，见 `card-hand-interaction` 的源码闸）。
  *
  * ⚠️ 手牌与信息条都留在本块内：`.table__me .card` 必须只数得到手牌（探针数它 ≥17）。
- * ⚠️ **左右内边距必须是 `$ftl-space-4`(8)** —— 它是 U1 算账那个「16:9 最紧档可用宽 1294」
- * 的一项（最小设计宽 1334 − `.table` 两侧 12 − 本块两侧 8）。改它就必须**一起重算**
- * `card-hand-interaction` 的 U1 判据；非 16:9 设计宽更大，1294 是最坏值而非常态值。
+ * ⚠️ **左右内边距必须是 `$ftl-space-4`(8)** —— 它是 U1 算账那个「16:9 最紧档可用宽 1278」
+ * 的一项（最小设计宽 1334 − 牌桌根 2×8 margin − `.table` 两侧 12 − 本块两侧 8）。改它就必须**一起重算**
+ * `card-hand-interaction` 的 U1 判据；非 16:9 设计宽更大，1278 是最坏值而非常态值。
  * ⚠️ 竖向内边距给小：手牌已经 202 高，再多就把中段挤没了（纵向预算见 spec §2.2）。
  */
 .table__me {
@@ -1463,17 +1894,34 @@ function onTrustee(on: boolean): void {
 .table__me-info .table__hud {
   flex: 0 0 auto;
 }
+/** HUD + 本局规则偏差说明（2026-12-23）：竖向堆叠、右对齐、不挤压牌桌布局。 */
+.table__hud-wrap {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $ftl-space-2;
+  min-width: 0;
+}
+.table__rules-note {
+  max-width: 360px;
+  color: rgba($ftl-color-on-primary, 0.7);
+  font-size: $ftl-font-xs;
+  line-height: 1.35;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
 /**
  * 手牌区（片② R732 / 2026-10-10 用户裁决）：牌**互相压住**，**恒单行**，
  * 相邻牌重叠量是**恒等令牌**（不随张数变化，参考欢乐斗地主）。
  *
- * 算账（**16:9 最紧档**：最小设计宽 1334，可用宽 **1294** = 1334 − `.table` 两侧 12 −
- * `.table__me` 两侧 8；宽于 16:9 的视口设计宽更大，手牌两侧只多居中余量，账目更宽松）：
+ * 算账（**16:9 最紧档**：最小设计宽 1334，可用宽 **1278** = 1334 − 牌桌根 2×8 margin −
+ * `.table` 两侧 12 − `.table__me` 两侧 8；宽于 16:9 的视口设计宽更大，手牌两侧只多居中余量，账目更宽松）：
  *   pitch = 155 − 96 = 59
  *   13 张 = 155 + 12 × 59 = 863；17 张 = 1099
- *   20 张 = 155 + 19 × 59 = **1276** ≤ 1294 ✅ 最密极端也单行，余量 18
+ *   20 张 = 155 + 19 × 59 = **1276** ≤ 1278 ✅ 最密极端也单行，余量 2
  * 牌行短时 `justify-content: center` 居中留白 —— **不拉伸**（牌本身 flex: 0 0 固定宽）。
- * 牌高 `$ftl-card-h`(202)，比例 0.767，贴住源图 80×104 的 0.769（差 0.3%）。
+ * 牌高 `$ftl-card-h`(202)，比例 0.767，贴住源图 160×208（2x，原 80×104）的 0.769（差 0.3%）。
  *
  * ⚠️ **`flex-wrap: nowrap`**：恒单行，张数多少都不换行（换行会让整行高度翻倍）。
  *
@@ -1501,6 +1949,19 @@ function onTrustee(on: boolean): void {
 }
 .table__me :deep(.hand .card + .card) {
   margin-left: -$ftl-card-overlap;
+}
+/* 2 人地主最多 24 张：固定重叠令牌收紧一档（pitch 48 ⇒ 24 张 1259 ≤ 1278） */
+.table--two .table__me :deep(.hand .card + .card) {
+  margin-left: -$ftl-card-overlap-two;
+}
+/* 2 人底栏头像随预览缩到 84px（与 78px 对手座、阶段 28、出牌 117 合计把 mid 预算做到 296） */
+.table--two .table__me-foot :deep(.seat__avatar-slot) {
+  width: 84px;
+  height: 84px;
+}
+.table--two .table__me-foot :deep(.seat__badge) {
+  width: $ftl-size-landlord-badge-sm-w;
+  height: $ftl-size-landlord-badge-sm-h;
 }
 /**
  * 动作行宿主（2026-10-11 第三轮，仿欢乐斗地主）：`.table` 列里的**独立整行**，位于
@@ -1578,6 +2039,25 @@ function onTrustee(on: boolean): void {
   font-size: $ftl-font-md;
   padding: 0 $ftl-space-5;
 }
+.table__ended-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $ftl-space-5;
+  max-width: 100%;
+}
+.table__reveal-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: $ftl-space-5;
+}
+.table__reveal-text {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-md;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba($ftl-color-night-deep, 0.6);
+}
 .table__ended {
   font-size: $ftl-font-md;
   color: $ftl-color-text-secondary;
@@ -1598,8 +2078,8 @@ function onTrustee(on: boolean): void {
   /* 覆盖 ftl-btn 里的 btn2.png 贴图 —— 我们有自己的渐变兜底 */
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);
@@ -1665,5 +2145,17 @@ function onTrustee(on: boolean): void {
 .table__lobby-back-icon {
   width: 22px;
   height: 22px;
+}
+/* 2026-12-26 方案 A：深青玉绒面 + 木金感桌沿（不改变任何几何/锚点） */
+.table {
+  margin: $ftl-space-4;
+  width: calc(100% - #{$ftl-space-4 * 2});
+  height: calc(100% - #{$ftl-space-4 * 2});
+  border-radius: 28px;
+  background: radial-gradient(ellipse at 50% 42%, $ftl-gf-felt-1 0%, $ftl-gf-felt-2 48%, $ftl-gf-felt-3 100%);
+  box-shadow:
+    inset 0 0 80px rgba($ftl-gf-felt-3, 0.75),
+    0 0 0 $ftl-hairline $ftl-gf-gold,
+    0 0 0 7px $ftl-gf-wood;
 }
 </style>

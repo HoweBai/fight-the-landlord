@@ -1,12 +1,22 @@
 // packages/robot-service/src/robot/bot.player.ts
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  DEFAULT_DDZ_HAND_RULES,
+  isDdzHandRulesConfig,
+  type Card,
+  type DdzHandRulesConfig,
   type DdzRobotFeatures,
   type PlayerView,
   type RobotDecideRequest,
   type RobotDecideResponse,
 } from '@fight-the-landlord/protocol';
-import { HandType, findSmallestBeatingCards, incGame } from '@fight-the-landlord/shared';
+import {
+  HandType,
+  canBeat,
+  findSmallestBeatingCards,
+  incGame,
+  parseHand,
+} from '@fight-the-landlord/shared';
 import { DouZeroClient, type DouZeroContext } from './douzero.client';
 import { decidePdkBot, type PdkRobotDecideRequest } from './bots/pdk';
 // 监控片 T5：失败计数（**失败路径恰一次**；reason 的有界值域与分类依据见该文件注释）。
@@ -63,8 +73,9 @@ export class BotPlayer {
   /**
    * §4.2 / §9.4 的唯一入口。
    *
-   * ⚠️ **动作是否合法由 game-service 裁判**（R206 末段）：本服务只做「明显非法」的自检
-   * （空动作 / 牌不在自己的裁剪手牌里）；被 game-service 拒绝后由**它**回退规则引擎重决策。
+   * ⚠️ **动作是否合法由 game-service 裁判**（R206 末段）：本服务按当前规则做不在手 /
+   * 牌型非法 / 压不过 / 首出空数组的自检，失败回落规则引擎；被 game-service 拒绝后由**它**
+   * 再以规则引擎重决策（权威兜底）。
    */
   async decide(req: RobotDecideRequest): Promise<RobotDecideResponse> {
     const view = req.view;
@@ -89,13 +100,21 @@ export class BotPlayer {
     if (view.gameType === 'mahjong') {
       throw new Error(`mahjong decide must be handled by game-service (bot ${req.botId})`);
     }
+    // 二人斗地主（竞技版）不补机器人、不走 DouZero：显式拒绝，避免把 2 人视图套进 3 人决策器。
+    if (view.gameType === 'doudizhu' && view.playerCount === 2) {
+      throw new Error(`ddz2 decide is not supported (bot ${req.botId})`);
+    }
     // 片① R3：机器人在叫抢阶段**既不叫也不抢**（规格 §1-3）。
     // 叫抢没有 AI 模型可用（上游 kwai/DouZero 树里没有叫抢模型），
     // 而「按手牌强度抢」的策略已由用户裁决废除 ⇒ 恒 pass。
     if (view.state === 'bidding') return { kind: 'pass', source: 'rule' };
     // 多玩法（Task 2.6）：pdk 已在上面的分支拒绝；走到这里的一定是斗地主特征
     //（`RobotFeatures` 联合的判别位 = 玩法；旧服务缺 gameType 也按斗地主处理）。
-    return this.decidePlay({ ...req, view, features: req.features as DdzRobotFeatures });
+    return this.decidePlay({
+      ...req,
+      view: view as PlayerView,
+      features: req.features as DdzRobotFeatures,
+    });
   }
 
   /**
@@ -105,9 +124,10 @@ export class BotPlayer {
    * 难度差异只体现在 `model`（`skillLevel` → `MODEL_BY_SKILL` 随请求下发）。
    *
    * ```
-   * 三档一律先走 DouZero → douzero  ├─ 合法动作 ⇒ { kind:'play', source:'douzero' }
-   *                                ├─ 空数组 ⇒ { kind:'pass', source:'douzero' }（明确 pass，不降级）
-   *                                └─ 超时/HTTP 错/明显非法 ⇒ 落到规则引擎
+   * 三档一律先走 DouZero → douzero  ├─ 合法动作（在手 + 当前规则牌型合法 + 压得过目标）
+   *                                │   ⇒ { kind:'play', source:'douzero' }
+   *                                ├─ 跟牌空数组 ⇒ { kind:'pass', source:'douzero' }（明确 pass，不降级）
+   *                                └─ 超时/HTTP 错/不在手/牌型非法/压不过/首出空数组 ⇒ 落到规则引擎
    * 落到规则引擎 → rule            ├─ 有解 ⇒ { kind:'play', source:'rule' }
    *                                └─ 无解 ⇒ { kind:'pass', source:'rule' }
    * ```
@@ -115,21 +135,36 @@ export class BotPlayer {
    * ⚠️ 旧实现是「DouZero 失败 ⇒ 直接 pass」（白送回合）；本实现**必须**回退规则引擎（C9/R206）。
    */
   private async decidePlay(req: DdzRobotDecideRequest): Promise<RobotDecideResponse> {
+    const rules = this.resolveHandRules(req);
+    const meta = req.features.lastMoveMeta;
+    const hasTarget = meta !== null && meta !== undefined;
+    const rejectDouZero = (message: string): RobotDecideResponse => {
+      incGame(robotDecisionErrorsTotal, req.view.gameType, 1, { reason: 'douzero_invalid_cards' });
+      this.logger.warn(`${message} for bot ${req.botId}; falling back to rule engine`);
+      return this.ruleDecide(req);
+    };
     try {
       const cards = await this.douzeroClient.getMove(this.buildDouZeroContext(req));
       if (cards.length === 0) {
+        if (!hasTarget) {
+          // 首出（或缺失 meta 按首出处理）不能 pass：空数组不是合法动作，回落规则引擎。
+          return rejectDouZero('DouZero returned empty cards on the opening lead');
+        }
         // DouZero 的空数组 = 明确的 pass 意图（协议约定），**不是**失败 ⇒ 不降级。
-        // 顺序：空数组必须先判（`isPlausible` 对空数组恒假，混在一起会把 pass 误判成非法）。
         return { kind: 'pass', source: 'douzero' };
       }
-      if (this.isPlausible(cards, req.view)) {
-        return { kind: 'play', cards, source: 'douzero' };
+      const selected = this.pickCards(cards, req.view);
+      if (selected === null) {
+        return rejectDouZero('DouZero returned cards not in hand');
       }
-      // 监控片 T5：调用成功但返回不在手里的牌 = 一次失败的决策（回落规则引擎同已发生）。
-      incGame(robotDecisionErrorsTotal, req.view.gameType, 1, { reason: 'douzero_invalid_cards' });
-      this.logger.warn(
-        `DouZero returned cards not in hand for bot ${req.botId}; falling back to rule engine`,
-      );
+      const parsed = parseHand(selected, rules);
+      const illegal =
+        parsed.type === HandType.Invalid ||
+        (meta !== null && meta !== undefined && !canBeat(parsed, meta));
+      if (illegal) {
+        return rejectDouZero('DouZero returned illegal cards for current rules/target');
+      }
+      return { kind: 'play', cards, source: 'douzero' };
     } catch (error) {
       // 监控片 T5：失败路径**恰一次** inc（reason 分档 = classifyDouZeroFailure）。
       // 超时（`DouZeroClient` 的 5s AbortSignal）/ HTTP 错 / 解析错：**一律回退规则引擎**
@@ -139,6 +174,16 @@ export class BotPlayer {
       );
     }
     return this.ruleDecide(req);
+  }
+
+  /** 机器人规则输入：features.ddzHandRules 优先，兼容旧过渡回落 view，再回落默认标准规则。 */
+  private resolveHandRules(req: DdzRobotDecideRequest): DdzHandRulesConfig {
+    if (isDdzHandRulesConfig(req.features.ddzHandRules)) {
+      return req.features.ddzHandRules;
+    }
+    const viewRules = (req.view as { ddzHandRules?: unknown }).ddzHandRules;
+    if (isDdzHandRulesConfig(viewRules)) return viewRules;
+    return DEFAULT_DDZ_HAND_RULES;
   }
 
   /**
@@ -170,7 +215,7 @@ export class BotPlayer {
       );
     }
     const target = meta ?? { type: HandType.Invalid, keyRank: 0, length: 0 };
-    const beating = findSmallestBeatingCards(req.view.hand, target);
+    const beating = findSmallestBeatingCards(req.view.hand, target, this.resolveHandRules(req));
     if (beating && beating.length > 0) {
       // `RobotDecideResponse.cards` 是 rank-only（AI 契约，spec §4）⇒ 投影回点数。
       // 花色的补回由 **game-service** 的 `backfillSuits()` 统一做（单一落点）。
@@ -204,21 +249,23 @@ export class BotPlayer {
   }
 
   /**
-   * 「明显非法」的自检：非空，且每张牌都在自己的裁剪手牌里。
+   * DouZero 的 rank-only 点数 → 实际手牌 `Card[]`（按点数多重集匹配）。
    *
    * ⚠️ **按点数多重集比对**，不是按 `(r, s)`：DouZero 给的是 **rank-only** 点数，
    * 它没有花色可对。花色由 **game-service** 的 `backfillSuits()` 从真实手牌里确定性挑出
    * （spec §4）—— 那才是权威校验（`handlePlayCards` 的精确摘除）。
-   * 本函数只是**出站前的廉价自检**，不做也不该做权威判定。
+   * 这里选出的牌仅用于出站前的牌型/压牌自检，不做也不该做权威判定。
    */
-  private isPlausible(cards: number[], view: PlayerView): boolean {
-    if (cards.length === 0) return false;
-    const pool = view.hand.map((c) => c.r);
-    for (const card of cards) {
-      const idx = pool.indexOf(card);
-      if (idx === -1) return false;
+  private pickCards(cards: number[], view: PlayerView): Card[] | null {
+    if (cards.length === 0) return null;
+    const pool = [...view.hand];
+    const picked: Card[] = [];
+    for (const rank of cards) {
+      const idx = pool.findIndex((c) => c.r === rank);
+      if (idx === -1) return null;
+      picked.push(pool[idx]!);
       pool.splice(idx, 1);
     }
-    return true;
+    return picked;
   }
 }

@@ -12,11 +12,13 @@ export * from './pdk/types';
 export * from './pdk/window';
 // 跑得快 S3.2：牌型解析/比较（类型仍归属 pdk/types.ts，不在此重复导出）。
 export * from './pdk/rule';
+export * from './room-rules';
 export * from './mahjong';
 export * from './errors';
 export * from './views';
 export * from './settlement';
 export * from './rule';
+export * from './ddz-hand-rules';
 export * from './robot';
 export * from './rpc';
 export * from './messages';

@@ -13,7 +13,14 @@ import {
   type Card as ProtocolCard,
   type ClientConfig,
   type GameType,
+  type DdzRoomRulesOverrides,
+  type DdzHandRoomRulesOverrides,
   type MahjongRecordView,
+  type MahjongRoomRulesOverrides,
+  type MahjongVariant,
+  type ErmjRoomRulesOverrides,
+  type PdkRoomRulesOverrides,
+  type SxRoomRulesOverrides,
   type PdkRecord,
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
@@ -297,7 +304,7 @@ export function rooms(gameType?: GameType): Promise<RestResponse<RoomInfo[]>> {
  * `fetchClientConfig()` 与消费它的 store 都必须用**同一个**类型
  * （各写一份就是第二真源；`BaseScoreLevel` 的本仓定义已收敛进 protocol）。
  */
-export type { BaseScoreLevel, MahjongRecordView, PdkRecord, PdkRecordPlayer } from '@fight-the-landlord/protocol';
+export type { BaseScoreLevel, Ddz2Record, Ddz2RecordPlayer, MahjongRecordView, PdkRecord, PdkRecordPlayer } from '@fight-the-landlord/protocol';
 
 /**
  * 片⑦：**客户端配置** —— `GET /api/config` → `{ code, data: { baseScoreLevels, friendRoomEnabled, version } }`。
@@ -367,6 +374,26 @@ export function createRoom(payload: {
   /** 多玩法（S5.4）：缺省 = 斗地主/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /**
+   * 血流成河 T28（spec §4.8.1）：麻将变体。**只在血流时由调用方带上**
+   * （xzdd / 非麻将省略这个键 —— 缺键 = xzdd，旧服务端零变化；
+   * 非麻将带 variant 会被服务端按 10001 拒）。
+   */
+  variant?: MahjongVariant;
+  /** 麻将 option profile（仅开放换三张大厅选项时携带）。 */
+  profileId?: string;
+  /** 山西麻将好友房自定义规则覆盖（仅 variant='sx' + mode='practice' 时带上）。 */
+  sxRules?: SxRoomRulesOverrides;
+  /** 跑得快好友房规则覆盖（稀疏 diff；仅 paodekuai）。 */
+  pdkRules?: PdkRoomRulesOverrides;
+  /** 麻将（非 sx/ermj）好友房规则覆盖（稀疏 diff）。 */
+  mahjongRules?: MahjongRoomRulesOverrides;
+  /** 二人麻将好友房规则覆盖（12 字段白名单；仅 variant='ermj' + mode='practice'）。 */
+  ermjRules?: ErmjRoomRulesOverrides;
+  /** 斗地主（3/2 人）好友房计分规则覆盖（稀疏 diff）。 */
+  ddzRules?: DdzRoomRulesOverrides;
+  /** 斗地主（3/2 人）好友房牌型规则覆盖（稀疏 diff）。 */
+  ddzHandRules?: DdzHandRoomRulesOverrides;
 }): Promise<RestResponse<RoomInfo>> {
   return authedRequest<RoomInfo>('POST', '/rooms', payload);
 }
@@ -388,12 +415,27 @@ export function createRoom(payload: {
  * 请求从未转发给 room-service ⇒ 不存在「第一次其实已生效」。即便退一步重放，
  * `claimSeat` 对同一 `userId` 也是幂等的（返回原座位）。
  */
-export function joinRoom(code: string, gameType?: GameType): Promise<RestResponse<RoomInfo>> {
-  // S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
+export function joinRoom(
+  code: string,
+  gameType?: GameType,
+  variant?: MahjongVariant,
+  playerCount?: number,
+  profileId?: string,
+): Promise<RestResponse<RoomInfo>> {
+  /**
+   * S5.4：REST join 与 WS 一致，带上客户端玩法（缺省 ⇒ 服务端按斗地主）。
+   * 血流成河 T28（spec §4.8.1 / D18）：麻将变体**只在血流时**随行（缺键 = xzdd；
+   * 服务端对 xlch 房缺/错 variant 一律 12012）。非麻将调用方不传 ⇒ 旧载荷零变化。
+   */
   return authedRequest<RoomInfo>(
     'POST',
     `/rooms/${encodeURIComponent(code)}/join`,
-    gameType ? { gameType } : {},
+    {
+      ...(gameType ? { gameType } : {}),
+      ...(variant ? { variant } : {}),
+      ...(profileId ? { profileId } : {}),
+      ...(playerCount === 2 ? { playerCount } : {}),
+    },
   );
 }
 
@@ -521,6 +563,12 @@ export interface MahjongRecordsPage {
   nextCursor: string | null;
 }
 
+/** 二人斗地主战绩分页（同端点、`gameType=doudizhu&playerCount=2`）。 */
+export interface Ddz2RecordsPage {
+  items: import('@fight-the-landlord/protocol').Ddz2Record[];
+  nextCursor: string | null;
+}
+
 /** 战绩筛选选项（全部可选；缺省 = 不过滤任何维度）。 */
 export interface FetchRecordsOptions {
   /** keyset 游标：客户端原样回传服务端签发的值，不解析不构造。 */
@@ -529,6 +577,10 @@ export interface FetchRecordsOptions {
   mode?: 'random' | 'practice' | 'gold';
   /** 多玩法（S5.4/S6.3）：缺省 = doudizhu（旧客户端零破坏）。 */
   gameType?: GameType;
+  /** 麻将变体筛选：仅 `gameType=mahjong`；缺省 = 全部麻将（xzdd 可显式传）。 */
+  variant?: MahjongVariant;
+  /** 二人斗地主：仅 `gameType=doudizhu` 时传 2。 */
+  playerCount?: 2;
   /** 日期范围：epoch ms 整数，[from, to)；两者缺省则不过滤。 */
   from?: number;
   to?: number;
@@ -571,6 +623,14 @@ export function fetchMahjongRecords(
   >;
 }
 
+export function fetchDdz2Records(
+  options?: Omit<FetchRecordsOptions, 'gameType' | 'playerCount'>,
+): Promise<RestResponse<Ddz2RecordsPage>> {
+  return fetchMyRecords({ ...options, gameType: 'doudizhu', playerCount: 2 }) as unknown as Promise<
+    RestResponse<Ddz2RecordsPage>
+  >;
+}
+
 export function fetchMyRecords(options?: FetchRecordsOptions): Promise<RestResponse<MyRecordsPage>> {
   const params: string[] = [];
   if (options?.cursor !== undefined) params.push(`cursor=${encodeURIComponent(options.cursor)}`);
@@ -578,6 +638,8 @@ export function fetchMyRecords(options?: FetchRecordsOptions): Promise<RestRespo
   if (options?.from !== undefined) params.push(`from=${options.from}`);
   if (options?.to !== undefined) params.push(`to=${options.to}`);
   if (options?.gameType !== undefined) params.push(`gameType=${encodeURIComponent(options.gameType)}`);
+  if (options?.variant !== undefined) params.push(`variant=${encodeURIComponent(options.variant)}`);
+  if (options?.playerCount !== undefined) params.push(`playerCount=${options.playerCount}`);
   const path = params.length === 0 ? '/records/mine' : `/records/mine?${params.join('&')}`;
   return authedGet<MyRecordsPage>(path);
 }

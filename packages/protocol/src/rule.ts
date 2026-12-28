@@ -10,6 +10,10 @@
  * `Rank` 枚举已替换为 DouZero 数值常量（3..14 / 17=2 / 20=小王 / 30=大王），与 codec.ts 同源。
  */
 import type { Card } from "./views";
+import {
+  resolveDdzHandRules,
+  type DdzHandRulesConfig,
+} from "./ddz-hand-rules";
 
 /** DouZero 点数（与 codec.ts 同源，不重复定义语义）。 */
 const RANK_2 = 17;
@@ -95,9 +99,13 @@ export function analyzeCards(cards: Card[]): HandAnalysis {
   return { counts, fours, trios, pairs, ones };
 }
 
-export function parseHand(cards: Card[]): ParsedHand {
+export function parseHand(
+  cards: Card[],
+  rules?: Partial<DdzHandRulesConfig>,
+): ParsedHand {
   if (cards.length === 0) throw new Error("不能出空牌");
   const a = analyzeCards(cards);
+  const r = resolveDdzHandRules(rules);
 
   if (cards.length === 2 && a.counts.get(RANK_BLACK_JOKER) === 1 && a.counts.get(RANK_RED_JOKER) === 1) {
     return { type: HandType.Rocket, keyRank: RANK_RED_JOKER, length: 0, cards };
@@ -106,18 +114,22 @@ export function parseHand(cards: Card[]): ParsedHand {
     return { type: HandType.Bomb, keyRank: a.fours[0], length: 0, cards };
   }
   if (a.fours.length === 1) {
-    if (cards.length === 6 && (a.ones.length === 2 || a.pairs.length === 1)) {
+    const sixCardAllowed =
+      cards.length === 6 &&
+      (a.ones.length === 2 ||
+        (r.fourWithTwoPairKickerAllowed && a.pairs.length === 1));
+    if (r.fourWithTwoEnabled && sixCardAllowed) {
       return { type: HandType.FourWithTwo, keyRank: a.fours[0], length: 0, cards };
     }
-    if (cards.length === 8 && a.pairs.length === 2) {
+    if (r.fourWithTwoPairsEnabled && cards.length === 8 && a.pairs.length === 2) {
       return { type: HandType.FourWithTwoPairs, keyRank: a.fours[0], length: 0, cards };
     }
   }
   if (a.trios.length === 1) {
-    if (cards.length === 4 && a.ones.length === 1) {
+    if (r.trioWithSingleEnabled && cards.length === 4 && a.ones.length === 1) {
       return { type: HandType.TrioWithSingle, keyRank: a.trios[0], length: 0, cards };
     }
-    if (cards.length === 5 && a.pairs.length === 1) {
+    if (r.trioWithPairEnabled && cards.length === 5 && a.pairs.length === 1) {
       return { type: HandType.TrioWithPair, keyRank: a.trios[0], length: 0, cards };
     }
   }
@@ -131,13 +143,18 @@ export function parseHand(cards: Card[]): ParsedHand {
      * （对子可以当两张单牌用）；不得出现四张同点。
      */
     if (
+      r.airplaneWithWingsEnabled &&
       planeLen * 4 === cards.length &&
       a.fours.length === 0 &&
       a.ones.length + 2 * a.pairs.length === planeLen
     ) {
       return { type: HandType.PlaneWithSingles, keyRank: a.trios[0], length: planeLen, cards };
     }
-    if (planeLen * 5 === cards.length && a.pairs.length === planeLen) {
+    if (
+      r.airplaneWithWingsEnabled &&
+      planeLen * 5 === cards.length &&
+      a.pairs.length === planeLen
+    ) {
       return { type: HandType.PlaneWithPairs, keyRank: a.trios[0], length: planeLen, cards };
     }
   }
@@ -146,7 +163,7 @@ export function parseHand(cards: Card[]): ParsedHand {
    * 把连续 3 组当主体、剩下那组三张当 3 张单翼。比较点数 = **主体起点**。
    * 4 组全连续时上面的裸飞机分支已命中，不会到这里。
    */
-  if (a.trios.length === 4 && cards.length === 12) {
+  if (r.airplaneWithWingsEnabled && a.trios.length === 4 && cards.length === 12) {
     if (isContinuous(a.trios.slice(1))) {
       return { type: HandType.PlaneWithSingles, keyRank: a.trios[1], length: 3, cards };
     }
@@ -154,17 +171,25 @@ export function parseHand(cards: Card[]): ParsedHand {
       return { type: HandType.PlaneWithSingles, keyRank: a.trios[0], length: 3, cards };
     }
   }
-  if (isContinuous(a.ones) && a.ones.length === cards.length && cards.length >= 5) {
+  if (
+    isContinuous(a.ones) &&
+    a.ones.length === cards.length &&
+    cards.length >= r.straightMinLength
+  ) {
     return { type: HandType.Straight, keyRank: a.ones[0], length: cards.length, cards };
   }
-  if (isContinuous(a.pairs) && a.pairs.length * 2 === cards.length && a.pairs.length >= 3) {
+  if (
+    isContinuous(a.pairs) &&
+    a.pairs.length * 2 === cards.length &&
+    a.pairs.length >= r.pairStraightMinLength
+  ) {
     return { type: HandType.PairStraight, keyRank: a.pairs[0], length: a.pairs.length, cards };
   }
   if (a.counts.size === 1) {
-    const r = [...a.counts.keys()][0];
-    if (cards.length === 1) return { type: HandType.Single, keyRank: r, length: 0, cards };
-    if (cards.length === 2) return { type: HandType.Pair, keyRank: r, length: 0, cards };
-    if (cards.length === 3) return { type: HandType.Trio, keyRank: r, length: 0, cards };
+    const r2 = [...a.counts.keys()][0];
+    if (cards.length === 1) return { type: HandType.Single, keyRank: r2, length: 0, cards };
+    if (cards.length === 2) return { type: HandType.Pair, keyRank: r2, length: 0, cards };
+    if (cards.length === 3) return { type: HandType.Trio, keyRank: r2, length: 0, cards };
   }
   return { type: HandType.Invalid, keyRank: 0, length: 0, cards };
 }

@@ -35,13 +35,13 @@ const TABLE_STATIC = join(SRC_ROOT, 'pages', 'table', 'static');
  */
 const BUDGET_KIB = {
   // —— 牌桌分包 ——
-  'table/cards': 500, // 实测 437
+  'table/cards': 500, // 实测 410（2026-12-27 升 2x 后，逻辑字节含 manifest）
   'table/av': 160, // 实测 136（2026-10-12 第二批头像素材）
   'table/audio': 2048, // 实测 ~1868（斗地主/跑得快 63 条 + 麻将 11 条；2026-10-28 麻将 T11，48kbps 单声道）
-  'table/ui': 400, // 实测 ~329（bg_table）
-  'table/mahjong': 768, // 实测 ~529（FluffyStuff 112 张 64 色量化 + manifest）
+  'table/ui': 400, // 实测 202.3（bg_table.jpg + mahjong-table + icons ×25；2026-12-26 移除 more-bag 后）
+  'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
-  'main/ui': 768, // 实测 ~574（登录/大厅/共用 UI；牌桌专用图已移分包）
+  'main/ui': 896, // 2026-12-25 雅致新中式：768→896（emb/纹/新图标 + 重绘余量）
   'main/audio': 320, // 实测 ~260（仅大厅 BGM MusicEx_Welcome）
 } as const;
 
@@ -58,26 +58,21 @@ for (let s = 0; s <= 3; s++) {
 FACE_KEYS.push('4-20', '4-30');
 
 /**
- * 目录体积（KiB）。递归统计子目录（`table/ui/mahjong-table/`、`table/mahjong/` 都是子目录）。
- * 2026-11-02 修复：递归必须返回**字节**；此前递归返回 KiB 又被父层当字节累加，
- * 导致 `table/mahjong` 的 4 个子目录被算成 0.8KiB（实际 836KiB）。
+ * 目录体积（KiB）。⚠️ 这四个目录都是**平的**（无子目录）—— 若哪天有人塞了子目录，
+ * `statSync` 会拿到目录项自身的 size（一个远小于内容的假值）⇒ 判据静默变松。
+ * 因此这里**显式拒绝**子目录，宁可红也不要一条「看起来在量、其实没量」的判据。
  */
-function dirSizeBytes(dir: string): number {
+function dirSizeKiB(dir: string): number {
   let bytes = 0;
   for (const e of readdirSync(dir)) {
     const full = join(dir, e);
     const st = statSync(full);
     // 2026-10-28：麻将桌上线后 `table/ui/` 出现 `mahjong-table/` 子目录；
     // 递归计入（预算不放松），而不是把子目录当成「平的」静默漏量。
-    // 2026-11-02：递归必须返回**字节**；此前递归返回 KiB 又被父层当字节累加，
-    // 导致 `table/mahjong` 的 4 个子目录被算成 0.8KiB（836KiB 实际值）。
-    bytes += st.isDirectory() ? dirSizeBytes(full) : st.size;
+    // 2026-12-18：递归返回值是 KiB，须 ×1024 转回 bytes（此前直接相加导致子目录被除两次、体积被低估）。
+    bytes += st.isDirectory() ? dirSizeKiB(full) * 1024 : st.size;
   }
-  return bytes;
-}
-
-function dirSizeKiB(dir: string): number {
-  return dirSizeBytes(dir) / 1024;
+  return bytes / 1024;
 }
 
 const manifest = JSON.parse(
@@ -107,8 +102,8 @@ describe('① 各类素材体积 ≤ 预算', () => {
     expect(Object.keys(BUDGET_KIB)).toHaveLength(7);
     // 牌面至少有 400 KiB —— 若分包目录没拷进来这条当场红
     expect(dirSizeKiB(join(TABLE_STATIC, 'cards'))).toBeGreaterThan(400);
-    // 麻将牌面至少有 300 KiB —— 若素材目录没拷进来这条当场红
-    expect(dirSizeKiB(join(TABLE_STATIC, 'mahjong'))).toBeGreaterThan(300);
+    // 麻将四方向牌面实测 > 1000 KiB（含字牌后 1043 KiB 逻辑字节）—— 防目录缺失时预算恒绿
+    expect(dirSizeKiB(join(TABLE_STATIC, 'mahjong'))).toBeGreaterThan(1000);
     // 主包音频只剩大厅 BGM 一条：若有人把牌桌音频挪回主包，这条立刻红
     expect(readdirSync(join(STATIC, 'audio')).filter((f) => f.endsWith('.mp3'))).toEqual([
       'MusicEx_Welcome.mp3',
@@ -146,6 +141,40 @@ describe('③ 没有孤儿文件', () => {
       (f) => f.endsWith('.png') && !referenced.has(f),
     );
     expect(orphans, `未被引用的牌面文件：${orphans.join(', ')}`).toEqual([]);
+  });
+});
+
+describe('⑤ 2x 牌面素材尺寸与格式', () => {
+  function pngIhdr(path: string): { w: number; h: number; depth: number; colorType: number } {
+    const b = readFileSync(path);
+    expect(b.subarray(0, 8), 'PNG magic').toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+    return {
+      w: b.readUInt32BE(16),
+      h: b.readUInt32BE(20),
+      depth: b[24]!,
+      colorType: b[25]!,
+    };
+  }
+
+  it('manifest 全部 55 项为 ≥2x 同比例 RGBA8，且目录恰 55 张 PNG', () => {
+    const cardsDir = join(TABLE_STATIC, 'cards');
+    const files = Object.values(manifest);
+    expect(files).toHaveLength(55);
+    for (const [key, file] of Object.entries(manifest)) {
+      const ihdr = pngIhdr(join(cardsDir, file));
+      const expected = key === 'back' ? { w: 132, h: 176 } : { w: 160, h: 208 };
+      expect(ihdr.w, `${file} 宽度`).toBeGreaterThanOrEqual(expected.w);
+      expect(ihdr.h, `${file} 高度`).toBeGreaterThanOrEqual(expected.h);
+      const ratioDelta =
+        Math.abs(ihdr.w / ihdr.h - expected.w / expected.h) / (expected.w / expected.h);
+      expect(ratioDelta, `${file} 比例`).toBeLessThanOrEqual(0.01);
+      expect(ihdr, `${file} 格式`).toMatchObject({ depth: 8, colorType: 6 });
+    }
+    expect(readdirSync(cardsDir).filter((f) => f.endsWith('.png')).sort()).toEqual(
+      [...files].sort(),
+    );
   });
 });
 

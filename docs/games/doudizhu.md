@@ -1,6 +1,6 @@
 # 斗地主玩法规则规格
 
-> 版本: v1.3
+> 版本: v1.4
 > 状态: 待实现
 > 权威性: **本文是斗地主玩法的唯一规则来源。** `docs/design.md`（v4 主规格）只引用本文，不重复规则细节。任何规则争议以本文为准。
 > 实现归属: `packages/shared/src/ddz/`（状态机）、`packages/shared/src/rule/`（牌型与比较）
@@ -9,7 +9,8 @@
 > - v1.0（初版）：随 v4 主规格发布
 > - v1.1：修正 5 处规则错误（§7 农民胜条件、§6.2 过牌前置、§1.4 编码边界、底牌并入、`ended` 状态），澄清 11 处缺口，§4.1 规则集由严格派改为**宽松派**
 > - v1.2：修正 §6.3 不变式方向（与 §6.2 第 5 步互斥）、定义 `grabActions`（§3.1）、§3.2 终止条件改为按决策次数、补顺子类 `length` 单位、补各步 `version + 1`、§9 明确叫抢超时替谁决策、§9.1 补带牌选择与王炸分支、§3.4 随机地主须写 `landlordCandidate`、补 §11 三条新偏差
-> - v1.3（2026-09-30 · 片① 叫抢规则）：**起始座位改为随机**（新局 `createSession` 与每次流局重发 `resetBidding` 各摇一次）· 走满 3 次决策后若本轮 **≥2 人声称**，**首次声称者**获得一次**反抢**（决策数上界 4；反抢那一抢**同样 ×2**、任何路径都不越过 `BID_MULTIPLIER_CAP = 8` ⇒ 倍数上限仍 **8**。⚠️ 修复轮订正（2026-09-30）：此处原写「第 4 次因 cap 不再加分」—— 机制表述有误、结论不变）· §3.1 新增 `firstCaller` / `antiRobGranted` 两个计数器 · §3.2 伪码补反抢分支、判据改为 `grabActions >= (antiRobGranted ? 4 : 3)`。⚠️ **本条作废旧裁决 R104**（「流局后一律回到座位 0」）—— **随机座位是规格要求，不是 bug，不要「修」回去**。
+> - v1.4（2026-12-16 · 二人斗地主竞技版）：新增 §12 二人斗地主（竞技版 · 21 张让牌）独立规则；3 人规则不变
+- v1.3（2026-09-30 · 片① 叫抢规则）：**起始座位改为随机**（新局 `createSession` 与每次流局重发 `resetBidding` 各摇一次）· 走满 3 次决策后若本轮 **≥2 人声称**，**首次声称者**获得一次**反抢**（决策数上界 4；反抢那一抢**同样 ×2**、任何路径都不越过 `BID_MULTIPLIER_CAP = 8` ⇒ 倍数上限仍 **8**。⚠️ 修复轮订正（2026-09-30）：此处原写「第 4 次因 cap 不再加分」—— 机制表述有误、结论不变）· §3.1 新增 `firstCaller` / `antiRobGranted` 两个计数器 · §3.2 伪码补反抢分支、判据改为 `grabActions >= (antiRobGranted ? 4 : 3)`。⚠️ **本条作废旧裁决 R104**（「流局后一律回到座位 0」）—— **随机座位是规格要求，不是 bug，不要「修」回去**。
 
 ---
 
@@ -229,6 +230,32 @@ if (grabActions >= (antiRobGranted ? 4 : 3)):   // ② 收口（对决策计数�
 ### 4.3 非法牌型
 
 不满足上表任一组合的牌组为**非法**，服务端必须拒绝该次出牌，返回错误码 `13006`。
+
+### 4.4 好友房牌型规则（`ddzHandRules`，2026-12-22）
+
+好友房创建时（仅 `mode='practice'` + `gameType='doudizhu'`，3 人/2 人共用）可提交稀疏覆盖
+`ddzHandRules`（独立于计分规则 `ddzRules`；字段名不得叫 `rules`）。服务端合并默认并冻结
+房间快照，默认值恒等于本节 §4 标准规则，旧房/无快照路径逐字不变：
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `trioWithSingleEnabled` | `true` | 三带一 |
+| `trioWithPairEnabled` | `true` | 三带二 |
+| `airplaneWithWingsEnabled` | `true` | 飞机带单/带对（含 4 三张特判）；裸飞机不受影响 |
+| `fourWithTwoEnabled` | `true` | 6 张四带二总开关 |
+| `fourWithTwoPairKickerAllowed` | `true` | 四带二的两张带牌可同点成对（仅 `fourWithTwoEnabled=true` 时生效） |
+| `fourWithTwoPairsEnabled` | `true` | 8 张四带两对 |
+| `straightMinLength` | `5` | 顺子最少张数（整数 3..12） |
+| `pairStraightMinLength` | `3` | 连对最少对子组数（整数 2..12） |
+
+- 被关闭的牌型解析为非法（`13006`）；牌型比较仍按 §5 不变（同牌型、同 `length` 才能互压）。
+- 炸弹/王炸/单张/对子/三张/裸飞机始终合法；顺子/连对主体仍不含 2 与王；带牌宽松约束不变。
+- 客户端提示/本地合法性/牌型播报读取对局视图 `ddzHandRules` 快照并调用 protocol 规则函数，
+  不写死规则常量；旧视图缺字段回落标准规则。
+- 展示层（2026-12-23）：规则介绍弹层、牌桌 HUD 与结算面板读取房间/对局 `ddzRules`/`ddzHandRules`
+  快照展示非默认偏差（炸弹/春天关闭、封顶 N 倍、牌型开关/最短长度）；`view` 存在时只读 `view`，
+  旧房/旧视图/坏形状回落全局配置或标准文案；HUD 提示位于 `.table__hud` 之外，结算只追加说明文本，
+  不参与任何分数/倍数计算；三人与二人斗地主共用同一套快照与展示口径。
 
 ---
 
@@ -504,6 +531,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 | 54 张牌堆、17×3 + 3 底牌 | `[已实现]` |
 | 点数大小（DouZero 编码，§1.3 唯一） | `[已实现]` |
 | 14 种牌型识别 | `[已实现]`（判定优先级正确：`3333` 判为炸弹而非三带一） |
+| **好友房牌型规则（`ddzHandRules`）** | `[已实现]`（§4.4；protocol 规则感知 `parseHand`/autoplay、room/game 快照、robot 自检、客户端提示/表单统一走快照；默认等于标准规则） |
 | 顺子/连对/飞机主体不含 2 与王 | `[已实现]`（`isContinuous` 已拦截主体） |
 | **带牌/翅膀允许 2 与王，且翅膀结构已校验** | `[已实现]`（宽松派；`a.ones.length` / `a.pairs.length` 已校验翅膀结构） |
 | 牌型比较 | `[已实现]`（决策顺序**等价**；唯一分歧输入 `(王炸, 王炸)` 在一副牌下不可达） |
@@ -514,7 +542,7 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 | **春天 / 反春天** | `[已实现]`（`shared/src/ddz/settle.ts:27-28,63-64` 的 `resolveSpring()`；`settle.test.ts:72,78`） |
 | **`turnDeadlineAt` 字段** | `[已实现]`（`shared/src/ddz/types.ts:67` **必填** + `protocol/src/views.ts:66` ⇒ 客户端可显示倒计时） |
 | **牌值映射单一真源** | `[已实现]`（映射唯一实现在 `protocol/src/codec.ts`；`ddz/game.ts`/`ddz/play.ts` 均引用它；旧 `robot-service` 的 `getAllCards()` **已删除** —— C7/`a0ebda6`，全仓生产代码 0 命中） |
-| **机器人服务产出的动作合法性** | `[已实现]`（DouZero 侧**仍可**产出玩法判非法的动作：`douzero/src/move_generator.py` 的同点数两张充当飞机带单翅膀、`move_detector.py` 认 `3333+4444` 为四带两对；但 `game-service/src/game/game.service.ts:546-556` 在**同一次转移内**回退规则引擎重决策 —— §9.4 逐字「动作被规则拒绝 ⇒ 必须回退规则引擎重决策，不得直接 pass」⇒ **不再「白送回合」**。⚠️ 残留观察：机器人侧 `bot.player.ts:137-146` 的 `isPlausible()` 只查「牌在不在手」、不查牌型 —— 属内部质量，不是规格缺口） |
+| **机器人服务产出的动作合法性** | `[已实现]`（DouZero 侧仍可能产出玩法/当前规则判非法的动作；`robot-service/src/robot/bot.player.ts` 已增加牌型/压牌自检：不在手 / 牌型非法 / 压不过 / 首出空 pass 均按 `douzero_invalid_cards` 回落规则引擎；`game-service/src/game/game.service.ts` 仍在**同一次转移内**权威校验并回退规则引擎重决策 —— §9.4 逐字「动作被规则拒绝 ⇒ 必须回退规则引擎重决策，不得直接 pass」⇒ **不再「白送回合」**） |
 
 ### 11.1 错误码映射
 
@@ -528,3 +556,47 @@ normal(30s) ──超时──▶ accelerated(10s)〔timeoutCount=1〕──超�
 | 对局已结束（`ended`）后操作 | `13005` |
 
 错误码定义见主规格 §11.2。
+
+
+---
+
+## 12. 二人斗地主（竞技版 · 21 张让牌）
+
+> 实现：`packages/shared/src/ddz2/`（纯规则）、`game-service/src/games/ddz2/`（runtime/视图）。
+> 配置键：`game.doudizhu.twoPlayerEnabled`（严格 boolean，默认 false）。
+> 对局视图：`Ddz2PlayerView`（`gameType:'doudizhu'`, `playerCount:2`）；对局记录独立两表 `game_records_ddz2p*`。
+
+### 12.1 牌与发牌
+
+- 54 张标准牌（不分花色）；每人 **21 张** + **3 张暗置地主牌** + **9 张废牌**（42+3+9=54）。
+- 3 张地主牌在 init/叫抢阶段对双方不可见；地主确定后（`state === 'playing'` / `ended`）视图公开为 `bottomCards` 3 张（与三人版一致，2026-12-17 用户裁决）；9 张废牌全程不可见，`state === 'ended'` 后公开为 `deadCards` 9 张。
+- 发牌手牌按 `compareCards` 排序；`initialHands` 保存 21×2 冻结快照，流局重发覆盖。
+
+### 12.2 抢地主
+
+- 随机起始座位；双方轮流选择「抢」或「不抢」（`bidPhase.kind = 'rob'`）。
+- 「抢」：自己成为地主候选，`grabCount += 1`，`letCount = grabCount`，`bidMultiplier = 1 + grabCount`；`grabCount = 5` 立即结束，否则轮到对手。
+- 「不抢」：若已有候选 ⇒ 候选人为地主并结束；若尚无候选且双方都已不抢 ⇒ 流局重发（重新洗牌、重摇起始座位，`landlordCandidate=-1, grabCount=0, letCount=0, bidMultiplier=1, decisions=[]`，`redealCount` 累计）；第 3 次流局随机指定地主（`letCount=0, bidMultiplier=1, decisions=[]`）。
+- 超时/托管视为「不抢」。
+- 确定地主时：3 张地主牌并入地主手牌排序为 **24 张**；进入 `playing`，地主先出，`lastPlayedHand=null`。
+
+### 12.3 出牌与胜负
+
+- 牌型与比较完全同 §4/§5（14 种牌型、炸弹、王炸、顺子类限制等），复用 `rule.ts`；好友房 `ddzHandRules` 牌型规则快照与 3 人共用同一份（默认标准规则）。
+- 地主先出；轮流出牌；领出不能过牌；对手过牌即结束一墩（`lastPlayedHand=null`、`currentPlayer=lastPlayerIdx`），最后出牌者重新领出。
+- **地主胜**：地主出完 24 张（手牌为空）。
+- **农民胜**：农民剩余手牌数 ≤ `letCount`（即已出牌数 ≥ 21 − 让牌数）时立即获胜。
+- 每次成功出牌后立即判定胜负；终局停止计时器。
+
+### 12.4 结算
+
+- `multiplier = bidMultiplier × 2^bombCount × springMultiplier`。
+- `unitScore = baseScore × multiplier`；1v1 零和：地主胜 `landlord=+unitScore, farmer=-unitScore`；农民胜相反。
+- 春天：地主胜且 `farmerPlays === 0`（×2）；反春：农民胜且 `landlordPlays === 1`（×2）。
+- 结算复用九键 `DdzSettlementResult`（`farmerSeats` 长度 1，恰为非地主座）。
+
+### 12.5 超时 / 托管 / 机器人 / 记牌器
+
+- 叫抢超时 = 不抢；出牌超时 = 与 §9.1 相同四步（最小同型可压 → 最小炸弹 → 王炸 → 过牌；首出最小单张）；托管共用 `decideDdz2AutoAction`；超时/托管自动动作读取会话 `ddzHandRules` 快照，不产出被禁牌型。
+- 2 人场**不补机器人**、**不开记牌器**（`capabilitiesFor('doudizhu', 2)`：`bots=false, cardCounter=false`）。
+- 旧客户端入 2 人房：REST/WS `room.join` 须带 `playerCount:2`，否则 `12012` 不占座。

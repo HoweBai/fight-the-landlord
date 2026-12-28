@@ -12,6 +12,7 @@ import type {
   GameView,
   MahjongRecordEnvelope,
   MahjongRobotFeatures,
+  MahjongVariant,
   PdkRobotFeatures,
   RobotFeatures,
   SettlementResult,
@@ -34,8 +35,12 @@ export interface CreateGameInput {
   baseScore: number;
   /** 已按 seat 升序。 */
   players: StartGamePlayer[];
-  /** 玩法规则快照；斗地主不用。 */
+  /** 玩法规则快照；斗地主计分规则用。 */
   rules?: unknown;
+  /** 斗地主好友房牌型规则快照（独立于 `rules`）；无快照省略。 */
+  ddzHandRules?: unknown;
+  /** 麻将玩法变体（缺省 `xzdd`）；其他玩法忽略。 */
+  variant?: MahjongVariant;
   random: () => number;
   /** 内部测试钩子（仅 INTERNAL_TEST_HOOKS=1）。 */
   seed?: number;
@@ -63,7 +68,11 @@ export interface DdzRecordEnvelope {
   seats: Array<{ seat: number; playerId: string; hand: string }>;
   bottomCards: string;
   gameType?: 'doudizhu';
-  playerCount?: 3;
+  playerCount?: 2 | 3;
+  /** 二人斗地主：9 张废牌（18 hex）与让牌/抢地主次数。 */
+  deadCards?: string;
+  letCount?: number;
+  grabCount?: number;
 }
 export interface PdkRecordEnvelope {
   startedAt: number;

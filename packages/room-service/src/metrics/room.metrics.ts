@@ -72,11 +72,13 @@ export const roomsActive: GaugeOf = createGauge(
  * 种子 5s；ZCARD 为本片新增读命令）——**没有**新计时器。
  * 🔴 **region 维求和**：同一 `(mode, baseScore)` 在多个 region 上的队列长度在本指标上
  * **相加**（现部署只有 `global` 一个 region，求和是给地理扩展留的口径）。
+ * 血流 T14（spec §4.5.2）：`variant` 标签域有界 —— `'xlch'` 单列，**其余一律空串**
+ *（xzdd/xzdd 旧 5 段键/ddz/pdk 都落空串；xzdd 不进 label 值，既有面板序列保持稳定）。
  */
 export const matchQueueLength: GaugeOf = createGauge(
   'match_queue_length',
-  '匹配队列长度（按 mode/game_type/player_count/base_score；同一档位在多个 region 上的队列长度求和——现部署只有 global 一个 region）。',
-  ['mode', 'game_type', 'player_count', 'base_score'],
+  '匹配队列长度（按 mode/game_type/player_count/base_score/variant；同一档位在多个 region 上的队列长度求和——现部署只有 global 一个 region；variant 仅 xlch 具名，其余为空串）。',
+  ['mode', 'game_type', 'player_count', 'base_score', 'variant'],
 );
 
 // ─── 风控片 T2（规格 §2.12 room 行；写点全在 match.service.ts 的选择链内）────────

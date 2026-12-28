@@ -158,10 +158,12 @@ export class SettleSweeper implements OnModuleInit, OnApplicationShutdown {
     const sizes = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     const oldest = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     let badEntries = 0;
 
@@ -194,7 +196,7 @@ export class SettleSweeper implements OnModuleInit, OnApplicationShutdown {
     if (badEntries > 0) {
       this.logger.warn(`Settle outbox gauge: ${badEntries} unparseable/invalid entr(ies) counted as doudizhu`);
     }
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       setGame(currencySettleOutboxSize, gameType, sizes.get(gameType) ?? 0);
       setGame(currencySettleOutboxOldestSeconds, gameType, oldest.get(gameType) ?? 0);
     }

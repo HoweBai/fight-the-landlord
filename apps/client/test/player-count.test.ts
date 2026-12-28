@@ -48,8 +48,8 @@ describe('跑得快 2/3/4 人场：客户端人数能力', () => {
     setActivePinia(createPinia());
   });
 
-  it('能力表：斗地主恒 3；跑得快实现 2/3/4', () => {
-    expect(CLIENT_TABLE_PLAYER_COUNTS.doudizhu).toEqual([3]);
+  it('能力表：斗地主 2/3；跑得快实现 2/3/4', () => {
+    expect(CLIENT_TABLE_PLAYER_COUNTS.doudizhu).toEqual([2, 3]);
     expect(CLIENT_TABLE_PLAYER_COUNTS.paodekuai).toEqual([2, 3, 4]);
   });
 
@@ -95,7 +95,7 @@ describe('跑得快 2/3/4 人场：客户端人数能力', () => {
     expect(store.selectedPlayerCount, '4 不在交集内 ⇒ 拒绝写入').toBe(2);
   });
 
-  it('斗地主恒 3：切回斗地主后选择值不生效', () => {
+  it('斗地主按服务端配置收窄：服务端只给 [3] 时选择 4 不生效；给 [2,3] 时可选 2', () => {
     const store = useGameStore();
     store.setActiveMode('paodekuai');
     store.setClientConfig(baseConfig({ paodekuai: pdkConfig([2, 3, 4]) }));
@@ -105,5 +105,16 @@ describe('跑得快 2/3/4 人场：客户端人数能力', () => {
     store.setActiveMode('doudizhu');
     expect(store.activePlayerCounts).toEqual([3]);
     expect(store.effectivePlayerCount).toBe(3);
+
+    // 服务端开放 2 人且客户端能力表含 2 ⇒ 可选 2
+    store.setClientConfig(
+      baseConfig({
+        paodekuai: pdkConfig([2, 3, 4]),
+        doudizhu: { ...pdkConfig([3]), supportedPlayerCounts: [2, 3] },
+      }),
+    );
+    expect(store.activePlayerCounts).toEqual([2, 3]);
+    store.setSelectedPlayerCount(2);
+    expect(store.effectivePlayerCount).toBe(2);
   });
 });

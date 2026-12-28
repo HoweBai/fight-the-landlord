@@ -1,5 +1,10 @@
-import { IsInt, IsOptional, IsEnum, IsIn } from 'class-validator';
-import { GAME_TYPES, type GameType } from '@fight-the-landlord/protocol';
+import { IsInt, IsOptional, IsEnum, IsIn, IsObject, IsString, Allow } from 'class-validator';
+import {
+  GAME_TYPES,
+  MAHJONG_VARIANTS,
+  type GameType,
+  type MahjongVariant,
+} from '@fight-the-landlord/protocol';
 
 /**
  * §3.1：模式**只有**两种。旧枚举里的 `friend` / `score` 不在 MVP 契约内。
@@ -50,6 +55,56 @@ export class CreateRoomDto {
   @IsOptional()
   @IsInt()
   playerCount?: number;
+
+  /**
+   * 血流成河 T18（spec §4.5.4 / D6）：麻将变体。缺省 = xzdd（旧客户端）；xlch 另受
+   * `game.mahjong.xlch.enabled` 总闸门控（关闸 ⇒ controller 12012）。
+   *
+   * 🔴 **必须在这里声明**：`ValidationPipe({whitelist:true})` 会把未声明属性**静默剥掉**
+   * —— 与 `gameType` 同一扇门。非麻将带 variant 由 service 拒 `12012`（本 DTO 只管取值域）。
+   */
+  @IsOptional()
+  @IsIn([...MAHJONG_VARIANTS])
+  variant?: MahjongVariant;
+
+  /** 麻将 option profile（仅麻将合法；option profile 须大厅换三张选项开启）。 */
+  @IsOptional()
+  @IsString()
+  profileId?: string;
+
+  /**
+   * 山西麻将好友房自定义规则覆盖（仅 mode='practice' 且 variant='sx' 合法）。
+   * 必须显式声明：ValidationPipe({whitelist:true}) 会静默剥掉未声明字段。
+   */
+  @IsOptional()
+  @IsObject()
+  sxRules?: Record<string, unknown>;
+
+  /**
+   * 跑得快 / 麻将（非 sx） / 斗地主 好友房规则覆盖（2026-12-22）。
+   * ⚠️ 用 `@Allow()` 而不是 `@IsObject()`：`@IsObject` 会让 Nest ValidationPipe 在
+   * 进入服务层前直接抛非信封 400，客户端会误映射成 10007；`@Allow` 只保留白名单字段，
+   * 形状校验统一由 `RoomsService.create` 返回 `10001` 信封。
+   */
+  @IsOptional()
+  @Allow()
+  pdkRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  mahjongRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  ddzRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  ddzHandRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  ermjRules?: unknown;
 }
 
 /**
@@ -62,4 +117,22 @@ export class JoinRoomDto {
   @IsOptional()
   @IsIn([...GAME_TYPES])
   gameType?: GameType;
+
+  /**
+   * 血流成河 T18（spec §4.5.4 / D18）：麻将变体；缺省 = xzdd（旧客户端）。
+   * 相等校验在 `RoomsService.join`（占座之前，xlch 房缺/错变体 ⇒ 12012）。
+   */
+  @IsOptional()
+  @IsIn([...MAHJONG_VARIANTS])
+  variant?: MahjongVariant;
+
+  /** 麻将 option profile（仅麻将合法；应与房间一致）。 */
+  @IsOptional()
+  @IsString()
+  profileId?: string;
+
+  /** 房间容量人数（仅 2 人斗地主需要客户端显式携带；旧客户端省略）。 */
+  @IsOptional()
+  @IsInt()
+  playerCount?: number;
 }

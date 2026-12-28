@@ -363,3 +363,110 @@ describe('findSmallestBeatingCards：三条边界（E4/R202）', () => {
     );
   });
 });
+
+describe('findSmallestBeatingCards：自定义牌型规则（ddzHandRules）', () => {
+  it('顺子/连对最短长度按规则生效', () => {
+    const straight4 = { type: HandType.Straight, keyRank: Rank.Rank3, length: 4 };
+    const sHand = hand(Rank.Rank4, Rank.Rank5, Rank.Rank6, Rank.Rank7);
+    expect(findSmallestBeatingCards(sHand, straight4)).toBeNull();
+    expect(ranksOf(findSmallestBeatingCards(sHand, straight4, { straightMinLength: 4 }))).toEqual(
+      expectedRanks([Rank.Rank4, Rank.Rank5, Rank.Rank6, Rank.Rank7]),
+    );
+
+    const pair2 = { type: HandType.PairStraight, keyRank: Rank.Rank3, length: 2 };
+    const pHand = hand(Rank.Rank4, Rank.Rank4, Rank.Rank5, Rank.Rank5);
+    expect(findSmallestBeatingCards(pHand, pair2)).toBeNull();
+    expect(
+      ranksOf(findSmallestBeatingCards(pHand, pair2, { pairStraightMinLength: 2 })),
+    ).toEqual(expectedRanks([Rank.Rank4, Rank.Rank4, Rank.Rank5, Rank.Rank5]));
+  });
+
+  it('禁用三带一/三带二时不产出该牌型', () => {
+    const target1 = { type: HandType.TrioWithSingle, keyRank: 5, length: 0 };
+    const hand1 = hand(Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank3);
+    expect(findSmallestBeatingCards(hand1, target1, { trioWithSingleEnabled: false })).toBeNull();
+    expect(ranksOf(findSmallestBeatingCards(hand1, target1))).toEqual(
+      expectedRanks([Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank3]),
+    );
+
+    const target2 = { type: HandType.TrioWithPair, keyRank: 5, length: 0 };
+    const hand2 = hand(Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank4, Rank.Rank4);
+    expect(findSmallestBeatingCards(hand2, target2, { trioWithPairEnabled: false })).toBeNull();
+    expect(ranksOf(findSmallestBeatingCards(hand2, target2))).toEqual(
+      expectedRanks([Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank4, Rank.Rank4]),
+    );
+  });
+
+  it('禁用飞机带翅膀时不产出带单/带对候选', () => {
+    const targetSingles = { type: HandType.PlaneWithSingles, keyRank: 3, length: 2 };
+    const handSingles = hand(
+      Rank.Rank4, Rank.Rank4, Rank.Rank4,
+      Rank.Rank5, Rank.Rank5, Rank.Rank5,
+      Rank.Rank7, Rank.Rank8,
+    );
+    expect(
+      findSmallestBeatingCards(handSingles, targetSingles, { airplaneWithWingsEnabled: false }),
+    ).toBeNull();
+    expect(ranksOf(findSmallestBeatingCards(handSingles, targetSingles))).toEqual(
+      expectedRanks(handSingles.map((x) => x.r as Rank)),
+    );
+
+    const targetPairs = { type: HandType.PlaneWithPairs, keyRank: 3, length: 2 };
+    const handPairs = hand(
+      Rank.Rank4, Rank.Rank4, Rank.Rank4,
+      Rank.Rank5, Rank.Rank5, Rank.Rank5,
+      Rank.Rank7, Rank.Rank7, Rank.Rank8, Rank.Rank8,
+    );
+    expect(
+      findSmallestBeatingCards(handPairs, targetPairs, { airplaneWithWingsEnabled: false }),
+    ).toBeNull();
+    expect(ranksOf(findSmallestBeatingCards(handPairs, targetPairs))).toEqual(
+      expectedRanks(handPairs.map((x) => x.r as Rank)),
+    );
+  });
+
+  it('四带二三开关：带对关闭/总开关关闭/四带两对关闭只回退炸弹', () => {
+    const target6 = { type: HandType.FourWithTwo, keyRank: 5, length: 0 };
+    const sixSingles = hand(
+      Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6,
+      Rank.Rank7, Rank.Rank8,
+    );
+    expect(
+      ranksOf(findSmallestBeatingCards(sixSingles, target6)),
+    ).toEqual(expectedRanks(sixSingles.map((x) => x.r as Rank)));
+    expect(
+      ranksOf(findSmallestBeatingCards(sixSingles, target6, { fourWithTwoEnabled: false })),
+    ).toEqual(expectedRanks([Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6]));
+
+    const sixPair = hand(
+      Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6,
+      Rank.Rank7, Rank.Rank7,
+    );
+    expect(
+      ranksOf(findSmallestBeatingCards(sixPair, target6, { fourWithTwoPairKickerAllowed: false })),
+    ).toEqual(expectedRanks([Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6]));
+    expect(ranksOf(findSmallestBeatingCards(sixPair, target6))).toEqual(
+      expectedRanks(sixPair.map((x) => x.r as Rank)),
+    );
+
+    const target8 = { type: HandType.FourWithTwoPairs, keyRank: 5, length: 0 };
+    const eight = hand(
+      Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6,
+      Rank.Rank7, Rank.Rank7, Rank.Rank8, Rank.Rank8,
+    );
+    expect(ranksOf(findSmallestBeatingCards(eight, target8))).toEqual(
+      expectedRanks(eight.map((x) => x.r as Rank)),
+    );
+    expect(
+      ranksOf(findSmallestBeatingCards(eight, target8, { fourWithTwoPairsEnabled: false })),
+    ).toEqual(expectedRanks([Rank.Rank6, Rank.Rank6, Rank.Rank6, Rank.Rank6]));
+  });
+
+  it('部分规则对象经入口归一：未给的开关按默认 true，而不是 falsy 关闭', () => {
+    const target = { type: HandType.TrioWithSingle, keyRank: 5, length: 0 };
+    const h1 = hand(Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank3);
+    expect(ranksOf(findSmallestBeatingCards(h1, target, { straightMinLength: 4 }))).toEqual(
+      expectedRanks([Rank.Rank7, Rank.Rank7, Rank.Rank7, Rank.Rank3]),
+    );
+  });
+});

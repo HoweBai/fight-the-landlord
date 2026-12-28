@@ -12,16 +12,29 @@
  */
 import { defineStore } from 'pinia';
 import {
+  DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
+  isDdzHandRulesConfig,
   isGameType,
+  MAHJONG_VARIANTS,
+  optionMahjongProfile,
   resolveGameType,
   type ClientConfig,
   type ClientGameConfig,
+  mahjongVariantPlayerCount,
+  type ClientGameVariantConfig,
+  type DdzHandRulesConfig,
   type GameType,
   type GameView,
   type MahjongPlayerView,
+  type MahjongRulesClientView,
+  type MahjongVariant,
   type PlayerView,
+  type Ddz2PlayerView,
+  type DdzPlayerView,
   type RoomPlayer,
+  type RoomInfo,
   type ServerMessage,
   type SettlementResult,
   type Card,
@@ -29,10 +42,20 @@ import {
 } from '@fight-the-landlord/protocol';
 import type { ReconnectReason } from '../net/socket';
 import type { BaseScoreLevel } from '../net/rest';
-import { CLIENT_TABLE_PLAYER_COUNTS, DEFAULT_MODE_ID } from '../gameModes';
+import {
+  CLIENT_TABLE_PLAYER_COUNTS,
+  DEFAULT_MODE_ID,
+  modeKeyOf,
+  type GameModeKey,
+} from '../gameModes';
 
 /** 快照类消息的处置结果。 */
 export type SnapshotOutcome = 'applied' | 'discarded' | 'rollback';
+
+/** 斗地主叫抢段（兼容 3 人 grabActions 读取；2 人视图无该字段）。 */
+export type DdzBidPhaseView =
+  | PlayerView['bidPhase']
+  | (Ddz2PlayerView['bidPhase'] & { grabActions?: number });
 
 /**
  * 当前玩法可显示的人数 = 客户端 UI 能力 ∩ 服务端开放。旧服务端无 `games` ⇒ 只有 3。
@@ -41,11 +64,105 @@ export type SnapshotOutcome = 'applied' | 'discarded' | 'rollback';
 function resolveActivePlayerCounts(
   activeMode: string,
   games: Partial<Record<GameType, ClientGameConfig>>,
+  activeVariant?: MahjongVariant,
 ): number[] {
   const id = isGameType(activeMode) ? activeMode : 'doudizhu';
+  if (id === 'mahjong') {
+    const v = activeVariant ?? DEFAULT_MAHJONG_VARIANT;
+    if (v === 'tdh') {
+      const server =
+        games.mahjong?.variants?.tdh?.supportedPlayerCounts ??
+        games.mahjong?.supportedPlayerCounts ??
+        [];
+      return CLIENT_TABLE_PLAYER_COUNTS.mahjong.filter((n) => server.includes(n)).sort((a, b) => a - b);
+    }
+    const server = games.mahjong?.supportedPlayerCounts ?? [];
+    const n = mahjongVariantPlayerCount(v);
+    return CLIENT_TABLE_PLAYER_COUNTS.mahjong.includes(n) && server.includes(n) ? [n] : [];
+  }
   const server = games[id]?.supportedPlayerCounts ?? [3];
   const counts = CLIENT_TABLE_PLAYER_COUNTS[id].filter((n) => server.includes(n));
   return counts.length > 0 ? [...counts].sort((a, b) => a - b) : [3];
+}
+
+/**
+ * 麻将变体配置的**唯一解析点**（2026-12-05 两变体完整平行配置 spec §7.2）。
+ *
+ * - `xzdd`（基线变体）：`variants.xzdd` 的缺字段**逐项回落顶层 `games.mahjong`**
+ *   （旧服务端只有镜像字段），再回落 store 顶层旧回退（10-23 服务端连玩法级字段都缺）。
+ *   这样 xzdd 在旧服务端上的行为与拆变体前逐字一致。
+ * - `xlch`：**不做任何回落** —— 半成品 wire（旧服务端只给 `{enabled, entryMultiplier}`）
+ *   不得以空档位/顶层档位渲染。必需字段（`enabled === true` + 自带非空档位表）缺失
+ *   ⇒ `null`（不可玩；所有 active getter 随之 fail-safe）。
+ * - 非麻将不经过本函数（调用方直接读 `games[activeMode]`）。
+ */
+interface MahjongLegacyFallback {
+  freeRoomEnabled: boolean;
+  goldRoomEnabled: boolean;
+  friendRoomEnabled: boolean;
+  entryMultiplier: number | null;
+  mahjongRules: MahjongRulesClientView | null;
+}
+
+function resolveMahjongVariantConfig(
+  games: Partial<Record<GameType, ClientGameConfig>>,
+  variant: MahjongVariant,
+  legacy: MahjongLegacyFallback,
+): ClientGameVariantConfig | null {
+  const cfg = games.mahjong;
+  if (!cfg) return null;
+  const v = cfg.variants?.[variant];
+  if (variant === DEFAULT_MAHJONG_VARIANT) {
+    return {
+      // `??` 区分「缺键」（回落）与显式 `false`（服务端明确关闸）。
+      enabled: v?.enabled ?? (cfg.enabled === true),
+      entryMultiplier:
+        v?.entryMultiplier ?? cfg.entryMultiplier ?? legacy.entryMultiplier ?? undefined,
+      baseScoreLevels: v?.baseScoreLevels ?? cfg.baseScoreLevels,
+      freeRoomEnabled: v?.freeRoomEnabled ?? cfg.freeRoomEnabled ?? legacy.freeRoomEnabled,
+      goldRoomEnabled: v?.goldRoomEnabled ?? cfg.goldRoomEnabled ?? legacy.goldRoomEnabled,
+      friendRoomEnabled: v?.friendRoomEnabled ?? cfg.friendRoomEnabled ?? legacy.friendRoomEnabled,
+      mahjongRules: v?.mahjongRules ?? cfg.mahjongRules ?? legacy.mahjongRules ?? undefined,
+      supportedPlayerCounts: v?.supportedPlayerCounts ?? cfg.supportedPlayerCounts,
+    };
+  }
+  // xlch：必需字段 = 明确 enabled + 自带非空档位表（半成品不得当完整配置渲染）。
+  if (!v || v.enabled !== true) return null;
+  if (!Array.isArray(v.baseScoreLevels) || v.baseScoreLevels.length === 0) return null;
+  return v;
+}
+
+/** store 状态里参与麻将回落链的顶层旧字段（10-23 服务端形态）。 */
+function legacyOf(s: {
+  freeRoomEnabled: boolean;
+  goldRoomEnabled: boolean;
+  friendRoomEnabled: boolean;
+  entryMultiplier: number | null;
+  mahjongRules: MahjongRulesClientView | null;
+}): MahjongLegacyFallback {
+  return {
+    freeRoomEnabled: s.freeRoomEnabled,
+    goldRoomEnabled: s.goldRoomEnabled,
+    friendRoomEnabled: s.friendRoomEnabled,
+    entryMultiplier: s.entryMultiplier,
+    mahjongRules: s.mahjongRules,
+  };
+}
+
+/** 变体可玩性谓词（`variantPlayable` 与 `gamePlayable` 共用；单一实现）。 */
+function isMahjongVariantPlayable(
+  games: Partial<Record<GameType, ClientGameConfig>>,
+  variant: MahjongVariant,
+  legacy: MahjongLegacyFallback,
+): boolean {
+  const cfg = resolveMahjongVariantConfig(games, variant, legacy);
+  return (
+    cfg !== null &&
+    cfg.enabled === true &&
+    (cfg.freeRoomEnabled === true ||
+      cfg.goldRoomEnabled === true ||
+      cfg.friendRoomEnabled === true)
+  );
 }
 
 /** 事件类消息（不按 version 丢弃）。 */
@@ -58,6 +175,25 @@ export type PlayerEvent = Extract<
   | { type: 'system.error' }
   | { type: 'system.warning' }
 >;
+
+/**
+ * `game.balances` 的载荷类型（`applyBalances` 的唯一入参形状）。
+ *
+ * 从协议消息推导（不本地另起同形接口）——字段增删/改名会编译即红。
+ */
+export type GameBalancesPayload = Extract<
+  ServerMessage,
+  { type: 'game.balances' }
+>['payload'];
+
+/**
+ * `game.balances.writtenOff` 的单条截断明细（D12b）。
+ *
+ * 从协议载荷推导（与 `GameBalancesPayload` 同源）——`reason` 枚举/字段改名会编译即红。
+ */
+export type SettlementWrittenOffEntry = NonNullable<
+  GameBalancesPayload['writtenOff']
+>[number];
 
 /**
  * 场次（② 金币场）：`room.match` 的 mode **只能**是这两个 —— `practice` 是 REST 建房
@@ -113,6 +249,13 @@ export interface ClientConfigState
   agentInviteEnabled?: boolean;
   /** 代理分润：邀请码必填（缺省/旧服务端 ⇒ false）。 */
   agentInviteRequired?: boolean;
+  /** 麻将规则客户端视图；null/缺省 = 未取到/旧服务端 ⇒ 静态介绍。 */
+  mahjongRules?: MahjongRulesClientView | null;
+  /**
+   * 两变体规则视图（2026-12-05）：`games.mahjong.variants.<v>.mahjongRules` 归一化后的
+   * 按变体副本（坏形状剔除）；缺省 = 旧服务端/未取到 ⇒ 各变体回落旧单值/静态介绍。
+   */
+  mahjongRulesByVariant?: Partial<Record<MahjongVariant, MahjongRulesClientView>> | null;
 }
 
 /** 记牌器收费片：本局开通状态（`game.card_counter` 载荷；按 roomCode 存）。 */
@@ -159,6 +302,11 @@ export const useGameStore = defineStore('game', {
     /** 本局人数（`view.playerCount` / `room.matched.playerCount`；旧服务端缺省 3）。 */
     playerCount: 3 as number,
     roomCode: null as string | null,
+    /**
+     * REST 占座/建房回包中的 RoomInfo 快照（2026-12-23 规则展示对齐）：
+     * 等待发牌期间（`view === null`）规则弹层用；view 到达后以 view 为准；`reset()` 清空。
+     */
+    roomSnapshot: null as RoomInfo | null,
     roomStatus: null as string | null,
     /** R49：是否正在匹配中。页面不持有它 —— 否则 12007 到达时页面无法感知。 */
     matching: false,
@@ -192,6 +340,15 @@ export const useGameStore = defineStore('game', {
      * ⚠️ 顺序是**先写它、再 `navigate('game')`**（与 `requestRematch()` 同一纪律）。
      */
     activeMode: DEFAULT_MODE_ID as string,
+    /**
+     * 麻将变体（血流成河 T26，spec D2/§4.8.1）：**跨页载体**，与 `activeMode` 同族 ——
+     * 大厅选卡写它（T27）、牌桌/玩法页读它；`reset()` **不清**（不是对局状态）。
+     *
+     * 初值 xzdd（全局缺省约定）；只在 `activeMode === 'mahjong'` 时有意义。
+     * 卡片身份 = `(activeMode, activeVariant)` 复合键，唯一构造点见 `activeModeKey`
+     * （`gameModes.ts#modeKeyOf`）。写入点还有 `applySnapshot`（从视图回写）。
+     */
+    activeVariant: DEFAULT_MAHJONG_VARIANT as MahjongVariant,
     /**
      * 多玩法（S5.4）：按玩法的客户端配置（`GET /api/config` 的 `games`）。
      * 缺省 `{}` = 旧服务端/未取到 ⇒ 只有斗地主可见（旧行为）。
@@ -285,6 +442,22 @@ export const useGameStore = defineStore('game', {
      */
     agentInviteEnabled: false,
     agentInviteRequired: false,
+    /**
+     * 麻将规则客户端视图（`games.mahjong.mahjongRules` 归一化后提升到顶层）。
+     * `null` = 未取到/旧服务端 ⇒ 麻将玩法介绍走静态 fallback。
+     *
+     * 2026-12-05 两变体：它仍是 **xzdd/旧服务端回退**（旧读点不变）；xlch 的规则视图
+     * 住在 `mahjongVariantRules.xlch`，对外读 `mahjongRulesByVariant`（xzdd 缺省回落本值）。
+     */
+    mahjongRules: null as MahjongRulesClientView | null,
+    /**
+     * 按变体的规则视图副本（2026-12-05）：写入点 = `setMahjongRules(variant, view)`
+     * （`refreshMahjongRules(variant)` 与 `setClientConfig` 的变体规则归一化）。
+     * getter `mahjongRulesByVariant` 合并本表与顶层单值（xzdd 缺省回落顶层）。
+     */
+    mahjongVariantRules: {} as Partial<Record<MahjongVariant, MahjongRulesClientView>>,
+    /** 换三张大厅选项选择（按变体记忆；未选时取规则视图默认值）。 */
+    mahjongExchangeThree: {} as Partial<Record<MahjongVariant, boolean>>,
     /**
      * 入场门槛倍率（`currency.entryMultiplier`，客户端可见的唯一货币键）。
      *
@@ -400,6 +573,17 @@ export const useGameStore = defineStore('game', {
      * 在结算消息到达前就已经存在 —— 合成一个 map 会让「未到」不可判。
      */
     settlementBalances: null as Record<number, number> | null,
+    /**
+     * 结算截断明细（血流成河 T31 / D12b）：`game.balances.writtenOff` 的**同源副本**。
+     *
+     * - `null` = 这条消息还没到，**或**旧服务端/旧 outbox 条目不带该键 ⇒ 面板回落规则级
+     *   `MahjongSettlementResult.writtenOff`（协议现值恒空，不编造）；
+     * - `[]` = 服务端明确说「本局无截断」；
+     * - 非空 = 逐条展示「座位 N 因余额不足少付 X」/「花猪余额不足少扣 X」。
+     *
+     * 清空时机与 `settlementBalances` 相同（`reset()`：换局/回厅即作废）。
+     */
+    settlementWrittenOff: null as SettlementWrittenOffEntry[] | null,
     /** 最近一次 game.current_turn（回合开始）。 */
     activeTurn: null as ActiveTurn | null,
     finished: null as
@@ -408,7 +592,7 @@ export const useGameStore = defineStore('game', {
       | {
           gameType: 'mahjong';
           winnerSeats: number[];
-          endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu';
+          endReason: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
           huazhuSeats: number[];
         }
       | null,
@@ -438,18 +622,82 @@ export const useGameStore = defineStore('game', {
     /** 当前选中的玩法（`activeMode` 的合法化；未知 ⇒ 斗地主）。 */
     activeGameType: (s): GameType =>
       isGameType(s.activeMode) ? s.activeMode : 'doudizhu',
+    /**
+     * 当前选中卡片的**复合键**（血流成河 T26）：非麻将 = GameType；麻将 = `mahjong:xzdd|xlch`。
+     * 大厅 `:key`/选中态、玩法页标题查 `findModeByKey` 都读它 —— 键构造只有 `modeKeyOf` 一处。
+     */
+    activeModeKey: (s): GameModeKey =>
+      modeKeyOf({ id: s.activeMode, variant: s.activeVariant }),
     /** 玩法是否可见（旧服务端没有 `games` ⇒ 只有斗地主；新服务端读 `enabled`）。 */
     modeEnabled: (s) => (id: string): boolean => {
       const cfg = isGameType(id) ? s.games[id] : undefined;
       if (cfg) return cfg.enabled === true;
       return id === 'doudizhu';
     },
+    /**
+     * 变体开关（2026-12-05 两变体；spec §7.2）。
+     *
+     * 读 `games.mahjong.variants.<variant>.enabled` —— 该值已由服务端**与域总闸合成**
+     * （`master && 变体开关`，spec D3），客户端不再自己组合总闸。
+     *  - `variants.xzdd` 缺键（旧服务端）⇒ 回落顶层 `games.mahjong.enabled`；
+     *    连 `games.mahjong` 都没有（更旧的假想形态）⇒ 保持旧基线 `true`（不闪隐藏血战卡）；
+     *  - `variants.xlch` 缺键/缺省 ⇒ `false`（fail-safe：血流卡不渲染）。
+     *
+     * ⚠️ 它**只**回答「变体开关」，**不**回答「有至少一个场次入口」—— 卡片可见性用
+     * `variantPlayable(variant)`（enabled ∧ 场次），玩法整体可玩性用
+     * `gamePlayable('mahjong')`（任一变体可玩）。
+     */
+    variantEnabled: (s) => (variant: MahjongVariant): boolean => {
+      const cfg = s.games.mahjong;
+      const v = cfg?.variants?.[variant];
+      if (variant === DEFAULT_MAHJONG_VARIANT) {
+        // `??` 区分「缺键（回落顶层）」与显式 `false`（服务端明确关闸）。
+        return v?.enabled ?? (cfg ? cfg.enabled === true : true);
+      }
+      return v?.enabled === true;
+    },
+
+    /**
+     * 变体是否**可玩** = `enabled ∧（免费场 ∨ 金币场 ∨ 好友房）`（spec §7.2）。
+     * 卡片可见性用它 —— 避免「enabled 真但全无场次」的空卡。
+     *
+     * xzdd 的缺字段逐项回落顶层（旧服务端）；xlch 必须自带完整字段
+     * （enabled + 非空档位表），半成品 ⇒ `false`（不得以空档位渲染）。
+     */
+    variantPlayable: (s) => (variant: MahjongVariant): boolean =>
+      isMahjongVariantPlayable(s.games, variant, legacyOf(s)),
+
+    /**
+     * **当前选中卡片**的配置（2026-12-05；spec §7.2 的唯一分派点）。
+     *
+     * - 麻将 → `variants[activeVariant]`：xzdd 缺字段逐项回落顶层 `games.mahjong`
+     *   （再回落 store 顶层旧回退）；xlch 无回落，缺必需字段 ⇒ `null`；
+     * - 非麻将 → `games[activeMode]`（**不**走 variants，否则档位/场次会变空）；
+     *   缺 `games` 条目 ⇒ `null`（activeLevels 等 getter 保留各自旧回退）。
+     *
+     * 所有 `active*` 读点都从它派生 —— 页面不得直接读 `games.mahjong.*`。
+     */
+    activeVariantConfig: (s): ClientGameVariantConfig | null => {
+      if (s.activeMode === 'mahjong') {
+        return resolveMahjongVariantConfig(s.games, s.activeVariant, legacyOf(s));
+      }
+      const id = isGameType(s.activeMode) ? s.activeMode : 'doudizhu';
+      return s.games[id] ?? null;
+    },
 
     /**
      * 平行化（2026-10-24）：玩法是否“可玩” = enabled ∧（免费场 ∨ 金币场 ∨ 好友房）。
-     * `games[id]` 缺字段 ⇒ 回退顶层值（旧服务端/10-23 服务端的形态）。
+     * 2026-12-05：麻将 = **任一 `variantPlayable`**（顶层 `enabled` 只是 xzdd 镜像，
+     * 不能用来判 xlch）；其余玩法保持既有语义（`games[id]` 缺字段 ⇒ 回退顶层值）。
+     * ⚠️ `modeEnabled` **不**参与本函数，也**不得**被改造成新的卡片门控（spec §7.2）。
      */
     gamePlayable: (s) => (id: string): boolean => {
+      if (id === 'mahjong') {
+        const legacy = legacyOf(s);
+        return MAHJONG_VARIANTS.some((variant) =>
+          isMahjongVariantPlayable(s.games, variant, legacy),
+        );
+      }
       const cfg = isGameType(id) ? s.games[id] : undefined;
       if (!cfg) {
         if (id !== 'doudizhu') return false;
@@ -461,47 +709,64 @@ export const useGameStore = defineStore('game', {
       const friend = cfg.friendRoomEnabled ?? s.friendRoomEnabled;
       return cfg.enabled === true && (free || gold || friend);
     },
-    /** 当前玩法的场次/好友房/门槛（per-game 缺失 ⇒ 顶层回退）。 */
-    activeFreeRoomEnabled: (s): boolean => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return cfg?.freeRoomEnabled ?? s.freeRoomEnabled;
+    /**
+     * 当前玩法/变体的场次/好友房开关（spec §7.2：全部从 activeVariantConfig 派生）。
+     * 非麻将保留既有「玩法级 ⇒ 顶层」回退（逐字不变）；麻将不回落 store 顶层
+     * （xzdd 的回落已在解析里完成，xlch 不得借用 xzdd/顶层的场次渲染）。
+     */
+    activeFreeRoomEnabled(): boolean {
+      const cfg = this.activeVariantConfig;
+      if (this.activeMode === 'mahjong') return cfg?.freeRoomEnabled === true;
+      return cfg?.freeRoomEnabled ?? this.freeRoomEnabled;
     },
-    activeGoldRoomEnabled: (s): boolean => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return cfg?.goldRoomEnabled ?? s.goldRoomEnabled;
+    activeGoldRoomEnabled(): boolean {
+      const cfg = this.activeVariantConfig;
+      if (this.activeMode === 'mahjong') return cfg?.goldRoomEnabled === true;
+      return cfg?.goldRoomEnabled ?? this.goldRoomEnabled;
     },
-    activeFriendRoomEnabled: (s): boolean => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return cfg?.friendRoomEnabled ?? s.friendRoomEnabled;
-    },
-    activeEntryMultiplier: (s): number | null => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return cfg?.entryMultiplier ?? s.entryMultiplier;
-    },
-    /** 当前玩法是否有可匹配场次（免费/金币）。 */
-    activeHasSessions: (s): boolean => {
-      const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-      return (
-        (cfg?.freeRoomEnabled ?? s.freeRoomEnabled) ||
-        (cfg?.goldRoomEnabled ?? s.goldRoomEnabled)
-      );
+    activeFriendRoomEnabled(): boolean {
+      const cfg = this.activeVariantConfig;
+      if (this.activeMode === 'mahjong') return cfg?.friendRoomEnabled === true;
+      return cfg?.friendRoomEnabled ?? this.friendRoomEnabled;
     },
     /**
-     * 当前玩法的底分档位表：新服务端读 `games[activeMode].baseScoreLevels`；
-     * 旧服务端（无 `games`）斗地主回落顶层 `baseScoreLevels`（**不迁移**）。
+     * 当前玩法/变体的入场门槛倍率（2026-12-05 起从 activeVariantConfig 派生）。
+     * 麻将：xzdd 的回落链已在解析里完成；xlch 缺倍率 ⇒ `null`（不借用别的变体/顶层的数）。
+     * 非麻将：既有「玩法级 ⇒ 顶层」回退（逐字不变）。`null` = 未知 ⇒ 不做门槛提示。
      */
-    activeLevels: (s): BaseScoreLevel[] => {
-      const id = isGameType(s.activeMode) ? s.activeMode : 'doudizhu';
-      const cfg = s.games[id];
-      if (cfg) return cfg.baseScoreLevels;
-      return id === 'doudizhu' ? s.baseScoreLevels : [];
+    activeEntryMultiplier(): number | null {
+      const cfg = this.activeVariantConfig;
+      if (this.activeMode === 'mahjong') return cfg?.entryMultiplier ?? null;
+      return cfg?.entryMultiplier ?? this.entryMultiplier;
+    },
+    /** 当前玩法是否有可匹配场次（免费/金币；玩法页「开始游戏」的唯一门控）。 */
+    activeHasSessions(): boolean {
+      return this.activeFreeRoomEnabled || this.activeGoldRoomEnabled;
+    },
+    /**
+     * 当前玩法/变体的底分档位表（spec §7.2：从 activeVariantConfig 派生）。
+     *  - 麻将：只读当前变体的档位表（xzdd 回落顶层镜像；xlch 半成品 ⇒ 空表）；
+     *  - 非麻将：新服务端读 `games[activeMode].baseScoreLevels`；旧服务端（无 `games`）
+     *    斗地主回落顶层 `baseScoreLevels`（**不迁移**）—— 与改前逐字一致。
+     */
+    activeLevels(): BaseScoreLevel[] {
+      const cfg = this.activeVariantConfig;
+      if (this.activeMode === 'mahjong') return cfg?.baseScoreLevels ?? [];
+      if (cfg) return cfg.baseScoreLevels ?? [];
+      const id = isGameType(this.activeMode) ? this.activeMode : 'doudizhu';
+      return id === 'doudizhu' ? this.baseScoreLevels : [];
     },
     /** 客户端实际展示的人数 = UI 能力 ∩ 服务端开放（4 人片落地前恒不含 4）。 */
-    activePlayerCounts: (s): number[] => resolveActivePlayerCounts(s.activeMode, s.games),
-    /** 上行实际使用的人数：选中值合法则用之，否则回落 3（再否则交集首项）。 */
+    activePlayerCounts: (s): number[] =>
+      resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant),
+    /** 上行实际使用的人数：选中值合法则用之，否则回落该玩法默认人数（麻将 4 / 其余 3 / 交集首项）。 */
     effectivePlayerCount: (s): number => {
-      const counts = resolveActivePlayerCounts(s.activeMode, s.games);
+      const counts = resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant);
+      if (counts.length === 0) return s.activeMode === 'mahjong' ? 0 : 3;
       if (counts.includes(s.selectedPlayerCount)) return s.selectedPlayerCount;
+      if (s.activeMode === 'mahjong') {
+        return counts.includes(4) ? 4 : counts[0]!;
+      }
       return counts.includes(3) ? 3 : counts[0]!;
     },
     /** 跑得快视图（窄化；非 pdk ⇒ null）。 */
@@ -510,10 +775,10 @@ export const useGameStore = defineStore('game', {
     /** 麻将视图（窄化；非麻将 ⇒ null）。 */
     mahjongView: (s): MahjongPlayerView | null =>
       s.view && s.view.gameType === 'mahjong' ? s.view : null,
-    /** 斗地主视图（窄化；pdk/麻将 ⇒ null）。旧服务端视图没有 gameType ⇒ 视为 ddz。 */
-    ddzView: (s): PlayerView | null =>
+    /** 斗地主视图（3 人旧形状或 2 人竞技版；pdk/麻将 ⇒ null）。旧服务端视图没有 gameType ⇒ 视为 3 人 ddz。 */
+    ddzView: (s): DdzPlayerView | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView)
+        ? (s.view as DdzPlayerView)
         : null,
     /** 跑得快：服务端算好的过牌许可（非 pdk ⇒ false）。 */
     canPass: (s): boolean => (s.view?.gameType === 'paodekuai' ? s.view.canPass : false),
@@ -522,28 +787,36 @@ export const useGameStore = defineStore('game', {
       s.view?.gameType === 'paodekuai' ? s.view.bombCount : 0,
     /** 跑得快：本局规则快照（hint/bot 共用；非 pdk ⇒ null）。 */
     pdkRules: (s) => (s.view?.gameType === 'paodekuai' ? s.view.pdkRules : null),
+    /** 斗地主：本局牌型规则快照（旧视图缺字段/坏形状回落标准规则）。 */
+    ddzHandRules: (s): DdzHandRulesConfig => {
+      const raw =
+        s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
+          ? (s.view as DdzPlayerView).ddzHandRules
+          : undefined;
+      return isDdzHandRulesConfig(raw) ? raw : DEFAULT_DDZ_HAND_RULES;
+    },
     /** 跑得快：结束时的获胜座位。 */
     pdkWinnerSeats: (s): number[] | null =>
       s.view?.gameType === 'paodekuai' ? (s.view.winnerSeats ?? null) : null,
-    /** 斗地主叫抢段（非 ddz ⇒ null；页面/音效读它做窄化）。 */
-    ddzBidPhase: (s): PlayerView['bidPhase'] | null =>
+    /** 斗地主叫抢段（3 人/2 人共同字段；非 ddz ⇒ null）。 */
+    ddzBidPhase: (s): DdzBidPhaseView | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).bidPhase
+        ? ((s.view as DdzPlayerView).bidPhase as DdzBidPhaseView)
         : null,
     /** 斗地主出牌段（非 ddz ⇒ null）。 */
-    ddzPlayPhase: (s): PlayerView['playPhase'] | null =>
+    ddzPlayPhase: (s): DdzPlayerView['playPhase'] | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).playPhase
+        ? (s.view as DdzPlayerView).playPhase
         : null,
     /** 「谁是地主」的唯一来源（§6.4；非 ddz ⇒ null）。 */
     landlordSeat: (s): number | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).landlordSeat
+        ? (s.view as DdzPlayerView).landlordSeat
         : null,
-    /** 底牌：叫抢阶段恒为 null，state === 'playing' 后才可见（§6.4；非 ddz ⇒ null）。 */
+    /** 底牌：3 人叫抢阶段恒 null、playing 可见；2 人 ended 后可见（§6.4）。 */
     bottomCards: (s): Card[] | null =>
       s.view && s.view.gameType !== 'paodekuai' && s.view.gameType !== 'mahjong'
-        ? (s.view as PlayerView).bottomCards
+        ? (s.view as DdzPlayerView).bottomCards
         : null,
     /**
      * 桌面历史牌（协议 ④）：斗地主窗口 2；跑得快按人数（2/3→2、4→3）；旧 → 新、「不出」是显式的 `cards: null`。
@@ -564,7 +837,7 @@ export const useGameStore = defineStore('game', {
       if (!v) return null;
       if (v.gameType === 'mahjong') return v.activeSeats[0] ?? null;
       if (v.state === 'bidding') {
-        return (v as PlayerView).bidPhase.currentBidder;
+        return (v as DdzPlayerView).bidPhase.currentBidder;
       }
       if (v.state === 'playing') return v.currentPlayer;
       return null;
@@ -585,11 +858,12 @@ export const useGameStore = defineStore('game', {
     isEnded: (s): boolean => s.view?.state === 'ended',
     /** 已进房但还没收到 game.deal（等待发牌）。 */
     waitingForDeal: (s): boolean => s.view === null,
-    /** 选中底分对应的**场次名**；查不到返回 `null` —— **不编名字**（片规格 §4）。 */
-    selectedLevelName: (s): string | null => {
-      const levels = s.games[isGameType(s.activeMode) ? s.activeMode : 'doudizhu']?.baseScoreLevels
-        ?? (s.activeMode === 'doudizhu' || !isGameType(s.activeMode) ? s.baseScoreLevels : []);
-      return levels.find((l) => l.baseScore === s.selectedBaseScore)?.name ?? null;
+    /**
+     * 选中底分对应的**场次名**；查不到返回 `null` —— **不编名字**（片规格 §4）。
+     * 2026-12-05：档位表来自 `activeLevels`（按当前变体解析，单一查询实现）。
+     */
+    selectedLevelName(): string | null {
+      return this.activeLevels.find((l) => l.baseScore === this.selectedBaseScore)?.name ?? null;
     },
     /**
      * **本局**的场次名：拿服务端的 `view.baseScore` 去档位表查（协议⑥）。
@@ -601,12 +875,71 @@ export const useGameStore = defineStore('game', {
      * ⚠️ **查询入口必须在这里**（片规格 §3.2 逐字）：页面就地 `find()` 会变成第二个查询实现。
      * ⚠️ 查不到 ⇒ `null`，**不编名字**（既有纪律）；缺字段（探针注入的残缺视图）⇒ 同样 `null`（R661）。
      */
-    viewLevelName: (s): string | null => {
-      const bs = s.view?.baseScore;
+    viewLevelName(): string | null {
+      const bs = this.view?.baseScore;
       if (typeof bs !== 'number') return null;
-      const levels = s.games[isGameType(s.activeMode) ? s.activeMode : 'doudizhu']?.baseScoreLevels
-        ?? (s.activeMode === 'doudizhu' || !isGameType(s.activeMode) ? s.baseScoreLevels : []);
-      return levels.find((l) => l.baseScore === bs)?.name ?? null;
+      return this.activeLevels.find((l) => l.baseScore === bs)?.name ?? null;
+    },
+    /**
+     * 按变体读规则视图（2026-12-05 spec §7.2）：规则弹层按卡片的 variant 取。
+     * xzdd 缺省回落顶层单值 `mahjongRules`（旧服务端/旧调用）；未取到的变体**不出现键**
+     * （调用方按 `?? undefined` 回落静态介绍）。
+     */
+    mahjongRulesByVariant(): Partial<Record<MahjongVariant, MahjongRulesClientView>> {
+      const out: Partial<Record<MahjongVariant, MahjongRulesClientView>> = {};
+      for (const variant of MAHJONG_VARIANTS) {
+        const rules =
+          variant === 'xzdd'
+            ? this.mahjongVariantRules.xzdd ?? this.mahjongRules
+            : this.mahjongVariantRules[variant];
+        if (rules) out[variant] = rules;
+      }
+      return out;
+    },
+    /** 换三张大厅选项是否对该变体开放（读变体配置 `exchangeThreeSelectable`，缺省/坏值 false）。 */
+    mahjongExchangeThreeSelectable: (s) => (variant: MahjongVariant): boolean => {
+      const raw = s.games.mahjong?.variants?.[variant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      return raw?.exchangeThreeSelectable === true;
+    },
+    /** 换三张选项默认值：取该变体规则视图的 `exchangeThreeEnabled`（缺省 false）。 */
+    mahjongExchangeThreeDefault: (s) => (variant: MahjongVariant): boolean => {
+      const rules =
+        variant === 'xzdd'
+          ? s.mahjongVariantRules.xzdd ?? s.mahjongRules
+          : s.mahjongVariantRules[variant];
+      return rules?.exchangeThreeEnabled === true;
+    },
+    /** 当前生效的换三张选择（未开放选项时恒为默认值）。 */
+    mahjongExchangeThreeSelected: (s) => (variant: MahjongVariant): boolean => {
+      const raw = s.games.mahjong?.variants?.[variant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      const rules =
+        variant === 'xzdd'
+          ? s.mahjongVariantRules.xzdd ?? s.mahjongRules
+          : s.mahjongVariantRules[variant];
+      const fallback = rules?.exchangeThreeEnabled === true;
+      if (raw?.exchangeThreeSelectable !== true) return fallback;
+      const choice = s.mahjongExchangeThree[variant];
+      return typeof choice === 'boolean' ? choice : fallback;
+    },
+    /** 当前麻将卡片对应的 profileId（仅开放换三张选项的成都变体返回 option profile）。 */
+    activeMahjongProfileId(): string | undefined {
+      if (this.activeMode !== 'mahjong') return undefined;
+      const raw = this.games.mahjong?.variants?.[this.activeVariant] as
+        | { exchangeThreeSelectable?: unknown }
+        | undefined;
+      if (raw?.exchangeThreeSelectable !== true) return undefined;
+      const rules =
+        this.activeVariant === 'xzdd'
+          ? this.mahjongVariantRules.xzdd ?? this.mahjongRules
+          : this.mahjongVariantRules[this.activeVariant];
+      const fallback = rules?.exchangeThreeEnabled === true;
+      const choice = this.mahjongExchangeThree[this.activeVariant];
+      const on = typeof choice === 'boolean' ? choice : fallback;
+      return optionMahjongProfile(this.activeVariant, on)?.id;
     },
     /** 倒计时基准：来自服务端的 `turnDeadlineAt`（F06：不用本地时间判断规则）。 */
     deadlineAt: (s): number | null => s.view?.turnDeadlineAt ?? null,
@@ -623,16 +956,19 @@ export const useGameStore = defineStore('game', {
      * 某档底分的**金币门槛** = `baseScore × entryMultiplier`（服务端 14003 的同一算式：
      * `message.router.ts` 的 `needed = baseScore * configCache.entryMultiplier()`）。
      *
-     * `entryMultiplier` 未知（缺键/没取到）⇒ `null` ⇒ **不做门槛提示、不置灰**（§2.4）。
+     * 倍率**必须**走 `activeEntryMultiplier`（血流成河 T26）：它是本 getter 与大厅/玩法页
+     * 门槛提示的**唯一**倍率出口 —— 麻将血流变体用 `variants.xlch.entryMultiplier`，
+     * 其余玩法/变体逐字沿用既有回退链（xzdd 行为零变化）。
+     * 倍率未知（缺键/没取到）⇒ `null` ⇒ **不做门槛提示、不置灰**（§2.4）。
      * 🔴 两个乘数**都来自服务端**（底分来自档位表、倍率来自配置）—— 本仓不得出现任何
      * 门槛字面量（`source-boundary` 的机械扫描盯着）。
      */
-    goldThreshold: (s) => (baseScore: number): number | null =>
-      (() => {
-        const cfg = isGameType(s.activeMode) ? s.games[s.activeMode] : undefined;
-        const multiplier = cfg?.entryMultiplier ?? s.entryMultiplier;
+    goldThreshold(): (baseScore: number) => number | null {
+      return (baseScore: number): number | null => {
+        const multiplier = this.activeEntryMultiplier;
         return multiplier === null ? null : baseScore * multiplier;
-      })(),
+      };
+    },
     /**
      * 「领取救助」入口的点亮条件（§14）：`reliefEnabled` ∧ 余额 **<**
      * `档位表最低档 × entryMultiplier`。
@@ -690,6 +1026,17 @@ export const useGameStore = defineStore('game', {
       this.mySeat = seat;
     },
 
+    /** 写/清房间快照（仅接受普通对象且 code 为字符串；数组/缺字段/空值 → null）。 */
+    setRoomSnapshot(room: RoomInfo | null) {
+      this.roomSnapshot =
+        room !== null &&
+        typeof room === 'object' &&
+        !Array.isArray(room) &&
+        typeof (room as { code?: unknown }).code === 'string'
+          ? room
+          : null;
+    },
+
     setMatching(matching: boolean) {
       if (matching) {
         // 已在匹配中再次置 true（页面重挂载 / 匹配中换底分再匹配）⇒ **不重置**起点：
@@ -740,9 +1087,21 @@ export const useGameStore = defineStore('game', {
       return pending;
     },
 
-    /** R752：写当前玩法（大厅点卡时写、玩法页读；**不是**对局状态，`reset()` 不动它）。 */
-    setActiveMode(id: string) {
+    /**
+     * R752：写当前玩法（大厅点卡时写、玩法页读；**不是**对局状态，`reset()` 不动它）。
+     *
+     * 血流成河 T26：可选第二参 `variant` —— 大厅按复合键选卡时一并写变体
+     * （`setActiveMode('mahjong', 'xlch')`）。**旧调用兼容**：不带 `variant` 时
+     * 保持既有 `activeVariant` 不变（非麻将玩法不关心它；麻将缺省仍是 xzdd）。
+     */
+    setActiveMode(id: string, variant?: MahjongVariant) {
       this.activeMode = id;
+      if (variant !== undefined) this.activeVariant = variant;
+    },
+
+    /** 血流成河 T26：写当前麻将变体（与 `setActiveMode` 同族：跨页载体，`reset()` 不清）。 */
+    setActiveVariant(variant: MahjongVariant) {
+      this.activeVariant = variant;
     },
 
     /** S5.3：写本局人数（`room.matched`/`room.state_update`；缺省 3）。 */
@@ -773,11 +1132,33 @@ export const useGameStore = defineStore('game', {
       this.agentInviteRequired = value === true;
     },
 
+    /**
+     * 麻将规则视图（2026-12-05 两变体）：写**指定变体**的规则槽。
+     * xzdd 同时同步顶层单值 `mahjongRules`（旧读点/旧服务端回退继续可用）；
+     * `null` = 清空该变体槽（xzdd 时顶层单值一并清空）。
+     */
+    setMahjongRules(variant: MahjongVariant, rules: MahjongRulesClientView | null) {
+      if (rules === null) delete this.mahjongVariantRules[variant];
+      else this.mahjongVariantRules[variant] = rules;
+      if (variant === DEFAULT_MAHJONG_VARIANT) this.mahjongRules = rules;
+    },
+
+    /** 设置某变体的换三张大厅选项选择（仅当该变体开放选项时页面会调用）。 */
+    setMahjongExchangeThree(variant: MahjongVariant, on: boolean) {
+      this.mahjongExchangeThree[variant] = on === true;
+    },
+
     setClientConfig(cfg: ClientConfigState) {      // P1-10：服务端配置到达 ⇒ 上一轮的「失败标记」退场（false 现在是权威的「关」）。
       this.clientConfigFailsafe = false;
       this.baseScoreLevels = cfg.baseScoreLevels;
       // 多玩法（S5.4）：`games` 缺省 = 旧服务端（只有斗地主可见）。
       this.games = cfg.games ?? {};
+      for (const variant of MAHJONG_VARIANTS) {
+        const raw = this.games.mahjong?.variants?.[variant] as
+          | { exchangeThreeSelectable?: unknown }
+          | undefined;
+        if (raw?.exchangeThreeSelectable !== true) delete this.mahjongExchangeThree[variant];
+      }
       this.friendRoomEnabled = cfg.friendRoomEnabled;
       this.freeRoomEnabled = cfg.freeRoomEnabled;
       this.goldRoomEnabled = cfg.goldRoomEnabled;
@@ -790,6 +1171,16 @@ export const useGameStore = defineStore('game', {
       this.reliefAdpid = cfg.reliefAdpid;
       this.agentInviteEnabled = cfg.agentInviteEnabled === true;
       this.agentInviteRequired = cfg.agentInviteRequired === true;
+      // 麻将规则视图：null/缺省**不清空**已有值（Task 8；与「失败路径写 fail-safe」同族 ——
+      // 一次网络抖动/旧服务端不得把已取到的规则视图擦掉 ⇒ 比赛介绍退回静态）。
+      if (cfg.mahjongRules) this.mahjongRules = cfg.mahjongRules;
+      // 2026-12-05 两变体：按变体规则视图同口径（缺省不清空；坏形状已在归一化剔除）。
+      if (cfg.mahjongRulesByVariant) {
+        for (const variant of MAHJONG_VARIANTS) {
+          const rules = cfg.mahjongRulesByVariant[variant];
+          if (rules) this.mahjongVariantRules[variant] = rules;
+        }
+      }
       this.entryMultiplier = cfg.entryMultiplier;
       this.rechargeEnabled = cfg.rechargeEnabled;
       this.withdrawEnabled = cfg.withdrawEnabled;
@@ -909,19 +1300,26 @@ export const useGameStore = defineStore('game', {
     },
 
     /**
-     * ② 金币场（§2.2）：应用 `game.balances` —— 结算时刻的三座余额。
+     * ② 金币场（§2.2）：应用 `game.balances` —— 结算时刻的三座余额 + 截断明细。
      *
-     * 三个落点（同一个载荷，三处消费）：
+     * 四个状态效果（同一个载荷）：
      *  ① `settlementBalances`：结算页金币列的**唯一**到达信号（三态判据，见 state 注释）；
      *  ② `seatBalances`：牌桌座位余额跟着刷成结算时刻值（同一份事实的更新，不造第二份）；
-     *  ③ `walletBalance`：我那一座的值**本地更新余额 chip**（§14 逐字；后续拉取仍是权威）。
+     *  ③ `walletBalance`：我那一座的值**本地更新余额 chip**（§14 逐字；后续拉取仍是权威）；
+     *  ④ `settlementWrittenOff`（T31/D12b）：截断明细 —— `writtenOff` 缺键
+     *     （旧服务端/旧 outbox 条目）⇒ `null`（面板回落规则值），**不编造空数组**；
+     *     显式 `[]` 是服务端事实「无截断」。
      *
      * ⚠️ 载荷形状由协议校验器钉死（长度 = playerCount、座位升序），这里不再复核 —— 哑终端。
      */
-    applyBalances(payload: { balances: { seat: number; balance: number }[] }) {
+    applyBalances(payload: GameBalancesPayload) {
       const map: Record<number, number> = {};
       for (const b of payload.balances) map[b.seat] = b.balance;
       this.settlementBalances = map;
+      this.settlementWrittenOff =
+        payload.writtenOff === undefined
+          ? null
+          : payload.writtenOff.map((entry) => ({ ...entry }));
       Object.assign(this.seatBalances, map);
       const mine = this.mySeat === null ? undefined : map[this.mySeat];
       if (typeof mine === 'number') this.walletBalance = mine;
@@ -964,6 +1362,15 @@ export const useGameStore = defineStore('game', {
       }
       this.view = view;
       this.activeMode = gameType;
+      /**
+       * 血流成河 T26：视图是变体的**权威事实** —— 牌桌/重连恢复后「当前变体」
+       * 必须跟服务端实际开的局走（`view.variant ?? 'xzdd'`；旧服务端/旧会话缺字段 ⇒ xzdd，
+       * 与协议 `parseMahjongVariant` 的缺省一致）。非麻将视图 ⇒ 回到基线 xzdd。
+       */
+      this.activeVariant =
+        view.gameType === 'mahjong'
+          ? view.variant ?? DEFAULT_MAHJONG_VARIANT
+          : DEFAULT_MAHJONG_VARIANT;
       this.playerCount = view.playerCount ?? 3;
       this.currentVersion = view.version;
       this.mySeat = view.seat;
@@ -1078,6 +1485,8 @@ export const useGameStore = defineStore('game', {
       this.view = null;
       this.mySeat = null;
       this.roomCode = null;
+      // 规则展示快照随房间生命周期清空（换房/退出/销毁会话不残留上一房规则）。
+      this.roomSnapshot = null;
       this.roomStatus = null;
       // 记牌器收费片：本房状态随房间清空（跨房不复用）。
       this.cardCounterStatus = null;
@@ -1114,7 +1523,10 @@ export const useGameStore = defineStore('game', {
       // 昵称片：换房/回大厅不残留上一局的名字。
       this.seatNicknames = {};
       this.settlementBalances = null;
-      // ⚠️ 刻意**不**清 `activeMode` / `selectedBaseScore` / `roomMode` / `baseScoreLevels` /
+      // 血流成河 T31（D12b）：截断明细是**这一局**的事实，与结算余额同时机作废。
+      this.settlementWrittenOff = null;
+      // ⚠️ 刻意**不**清 `activeMode` / `activeVariant`（血流成河 T26，与 activeMode 同族）/
+      //    `selectedBaseScore` / `roomMode` / `baseScoreLevels` /
       //    `friendRoomEnabled` / `freeRoomEnabled` / `goldRoomEnabled` / `reliefEnabled` /
       //    `reliefAdpid` / `entryMultiplier` / 支付七键（`rechargeEnabled`…`withdrawDailyMaxCoins`）：
       //    它们是**页面的选择 / 服务端下发的配置**，不是对局状态（spec §3「跨页状态归 store」）。

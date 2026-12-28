@@ -47,7 +47,7 @@ export function handlePlayCards(session: GameSession, playerId: string, cards: C
 
   // 判定（R158 的「进入判定前一律还原为内部 Rank」在 R695 之后**不再需要**：
   // 全系统只有 DouZero 一套编码，`cards` 拿来即可判定）
-  const playedHand = parseHand(cards);
+  const playedHand = parseHand(cards, session.ddzHandRules);
 
   /**
    * R203/C6：**非法牌型的拒绝责任在调用方**（玩法 §4.3 ⇒ `13006`）。
@@ -251,7 +251,7 @@ export function handlePlayTimeout(session: GameSession, playerId: string): GameS
   // 跟牌（§9.1 ①②③④）：目标就是持久化的上一手牌（只有 `type`/`keyRank`/`length`，
   // 因此引擎的入参类型放宽为 `ParsedHand | BeatTarget` —— 超时路径拿不到别人的 `cards`）。
   if (session.lastPlayedHand !== null) {
-    const beating = findSmallestBeatingCards(engineHand, session.lastPlayedHand);
+    const beating = findSmallestBeatingCards(engineHand, session.lastPlayedHand, session.ddzHandRules);
     // 有解（同型最小可压 / 最小炸弹 / 王炸）⇒ 采用；④ 均无 ⇒ 过牌
     if (beating && beating.length > 0) {
       return handlePlayCards(session, playerId, beating);
@@ -261,11 +261,15 @@ export function handlePlayTimeout(session: GameSession, playerId: string): GameS
 
   // 首出（`lastPlayedHand === null`）：`HandType.Invalid` 目标 ⇒ 手牌中**点数最小**的单张
   // （引擎 Invalid 分支的语义正是「首出 / 一墩回到自己」，E4/R202-3）。
-  const smallest = findSmallestBeatingCards(engineHand, {
-    type: HandType.Invalid,
-    keyRank: 0 as Rank,
-    length: 0,
-  });
+  const smallest = findSmallestBeatingCards(
+    engineHand,
+    {
+      type: HandType.Invalid,
+      keyRank: 0 as Rank,
+      length: 0,
+    },
+    session.ddzHandRules,
+  );
   if (!smallest || smallest.length === 0) {
     // 手牌非空 ⇒ 引擎必然有解（最小单张）。走到这里说明引擎与「手牌非空」不一致，
     // 属于内部前置被打破：抛错让 game.service 走 R106 的 catch（记 error + 重挂）。

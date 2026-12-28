@@ -844,6 +844,28 @@ input[type="datetime-local"]:focus {
 /* 玩法域顶部开关卡（2026-10-24）：复用行卡片布局，仅强调边界与说明文字。 */
 .game-switch-card { border-color: var(--accent); margin-bottom: 14px; }
 .game-switch-card .row-state { color: var(--dim); }
+/* 麻将总览（2026-12-20）：条件说明、只读状态表与搜索态只读总闸卡。 */
+.mj-overview-rule { margin: 0 0 6px; }
+.mj-overview-table { margin-bottom: 14px; }
+.mj-readonly-state { font-size: 12px; color: var(--dim); }
+/* 麻将变体页只读大厅可见性状态/引导（2026-12-20）。 */
+.mj-variant-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.mj-variant-status[data-status="visible"] { border-color: var(--ok); color: var(--ok); }
+.mj-variant-status[data-status="variant-off"],
+.mj-variant-status[data-status="rooms-off"],
+.mj-variant-status[data-status="levels-empty"],
+.mj-variant-status[data-status="master-off"] { color: var(--warn); }
 
 .row-main { min-width: 0; }
 .row-title { font-size: 14px; font-weight: 600; }
@@ -1141,7 +1163,76 @@ input[type="datetime-local"]:focus {
 .mj-note { color: var(--dim); }
 .mj-field-err { color: var(--err); }
 .mj-field-err:empty { display: none; }
+.mj-dep-hint { grid-column: 2; margin: 0; font-size: 11px; color: var(--warn); }
+.mj-dep-hint:empty { display: none; }
+.mj-field.mj-dep-blocked .switch { opacity: 0.5; }
+.mj-field.mj-dep-invalid .mj-dep-hint { color: var(--err); }
+.mj-field.mj-dep-invalid .switch-track { border-color: var(--err); }
 .mj-fan-group summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .mj-fan-row { display: flex; align-items: center; gap: 10px; padding: 3px 0 3px 12px; flex-wrap: wrap; }
 .mj-fan-name { width: 120px; font-size: 13px; }
 .mj-fan-row .mj-field-err { flex-basis: 100%; padding-left: 130px; }
+.mj-fan-note {
+  flex-basis: 100%;
+  margin: 2px 0 4px 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mj-fan-note p { margin: 0; }
+.mj-fan-desc { color: var(--dim); }
+.mj-fan-example { color: var(--dim); opacity: 0.85; }
+.mj-fan-caveat { color: #b8860b; }
+.mj-fan-admin { color: var(--dim); font-style: italic; }
+.mj-fan-wired {
+  align-self: flex-start;
+  color: #b8860b;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+/* ── 麻将规则卡内子页签（2026-12-28）────────────────────────── */
+.mj-subtab-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.mj-subtab-label { font-size: 11px; letter-spacing: 0.06em; color: var(--dim); white-space: nowrap; }
+.mj-subtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.mj-subtab-btn {
+  font-family: inherit;
+  font-size: 13px;
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--dim);
+  cursor: pointer;
+}
+.mj-subtab-btn:hover { color: var(--text); border-color: var(--dim); }
+.mj-subtab-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(77, 163, 255, 0.16);
+  font-weight: 600;
+}
+.mj-subtab-err-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--err);
+  vertical-align: 1px;
+}
+.mj-subtab-pane { display: flex; flex-direction: column; }
+.mj-subtab-pane > .mj-group:first-child { border-top: none; margin-top: 8px; padding-top: 0; }

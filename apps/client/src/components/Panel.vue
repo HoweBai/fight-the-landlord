@@ -44,7 +44,7 @@ withDefaults(defineProps<{ variant?: 'blue' | 'orange' }>(), { variant: 'blue' }
      background-image 渐变叠加实现玻璃质感。 */
   background: $ftl-color-night-deep;
   background-image:
-    linear-gradient(145deg, rgba(25, 55, 109, 0.92), rgba(13, 35, 69, 0.96)),
+    linear-gradient(145deg, rgba($ftl-gf-felt-1, 0.92), rgba($ftl-gf-felt-3, 0.96)),
     ftl-theme-url($ftl-btn-theme-panel);
   background-size: 100% 100%, 100% 100%;
   background-repeat: no-repeat, no-repeat;

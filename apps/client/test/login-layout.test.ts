@@ -97,4 +97,26 @@ describe('登录页样板 · 结构要求', () => {
       /margin-top:\s*\$ftl-space-(?:[5-9]|\d{2});/,
     );
   });
+
+  it('⑦ 注册态滚动只发生在右侧面板：.login 不滚动，左侧品牌/主视觉固定', () => {
+    const file = collectSourceFiles().find((f) => f.path === 'src/pages/login/login.vue');
+    expect(file, '源码扫描器必须读得到 login.vue').toBeDefined();
+    const content = file!.content;
+    const loginRule = /\.login\s*\{([^}]*)\}/.exec(content);
+    expect(loginRule, '.login 规则必须存在').not.toBeNull();
+    expect(loginRule![1], '.login 不得整体滚动').toMatch(/overflow:\s*hidden;/);
+    expect(loginRule![1], '.login 不得保留 overflow-y: auto').not.toMatch(/overflow-y:\s*auto/);
+
+    const panelRule = /\.login__panel\s*\{([^}]*)\}/.exec(content);
+    expect(panelRule, '.login__panel 规则必须存在').not.toBeNull();
+    expect(panelRule![1], '右侧面板自身滚动').toMatch(/overflow-y:\s*auto;/);
+    expect(panelRule![1], '右侧面板限制最大高度避免溢出画布').toMatch(/max-height:\s*calc\(/);
+
+    // top 与 max-height 共用同一个常量，避免 76px 双写漂移。
+    expect(content, '定义面板顶部常量').toMatch(/\$login-panel-top:\s*76px;/);
+    expect(panelRule![1], 'top 引用常量').toMatch(/top:\s*\$login-panel-top;/);
+    expect(panelRule![1], 'max-height 引用同一常量').toMatch(
+      /max-height:\s*calc\([^;]*\$login-panel-top/,
+    );
+  });
 });

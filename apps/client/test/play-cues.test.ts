@@ -138,3 +138,20 @@ describe('cueForPlay：50 条出牌播报', () => {
     expect(() => cueForPlay([c(3), c(4)])).not.toThrow();
   });
 });
+
+describe('cueForPlay 自定义牌型规则', () => {
+  it('straightMinLength=3 时 3 张顺子可播报，默认规则仍 null', () => {
+    const base = {
+      trioWithSingleEnabled: true,
+      trioWithPairEnabled: true,
+      airplaneWithWingsEnabled: true,
+      fourWithTwoEnabled: true,
+      fourWithTwoPairKickerAllowed: true,
+      fourWithTwoPairsEnabled: true,
+      straightMinLength: 3,
+      pairStraightMinLength: 3,
+    };
+    expect(cueForPlay([c(3), c(4), c(5)], base)).toBe('Straight');
+    expect(cueForPlay([c(3), c(4), c(5)])).toBeNull();
+  });
+});

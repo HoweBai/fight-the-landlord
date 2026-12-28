@@ -27,6 +27,11 @@
   - 暂停匹配 / 暂停自动开局：消费方 room-service（已有配置缓存）⇒ **真·加键即可**；
   - 暂停注册 / 暂停登录：消费方 user-service **无配置客户端（连 RPC 都没有）** ⇒ **新消费方接线**（或改网关拦截）；
   - WS 连接数 >8000 暂停登录：**需全局连接计数** ⇒ 依赖**监控片**的采集面（2026-10-03 裁决：M0.2 不做、并入监控片 ⇒ 该条顺延至监控片落地后）。
+  - ✅ **2026-12-26 收口（`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`）**：
+    暂停匹配/自动开局已有 `game.*.enabled`；暂停注册新增 `auth.registerEnabled`；
+    「暂停登录」不设独立键，统一用全站维护闸 `site.maintenanceEnabled`（影响面为全站，原「user-service 无配置客户端」判断已过时——现已有 `ConfigCacheService`）；
+    WS>8000 **明确不做自动暂停登录**（保留 4000/8000 告警 + K8s HPA + 人工按 `docs/ops/emergency-playbook.md` 处置）；
+    全站维护只拦新/入局动作、不踢在途；边缘 Caddy 直连面不在覆盖范围（见 playbook）。
 - **M0.4 管理面变更历史** —— ✅ **已完成（2026-10-05，并入第 ③ 步「财务后台 + RBAC + 审计」；本机 master 已落地、待打 tag 上线）**。开工前口径（原文）：修订：缩为「配置变更历史表（时刻 + 旧值→新值）」；actor（谁）等 P2 多管理员 RBAC；或整体并入 P2 与 RBAC 同片，避免做两遍 —— **按后者执行**。
   - **落地形态**：`config_changes` 表（`key` / `old_value` / `new_value` / `actor` / `created_at`）——配置 `PUT` 同事务写、旧值经 `FOR UPDATE` 锁定读（防并发错位行）；管理页新增「审计 → 配置变更」页签（过滤 + CSV 导出）。「时刻 + 旧值→新值」两半齐；actor（谁）**随 RBAC 一并落地** = 网关注入的登录管理员**用户名**（多账号 + 四角色同片交付，见 P2′ 行）。
 

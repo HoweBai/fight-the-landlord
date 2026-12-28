@@ -20,12 +20,18 @@
  * ⚠️ 该顺序只在**同一 setup、默认 pre flush** 下成立，不得跨消息依赖。
  */
 import { watch } from 'vue';
-import { isMahjongSettlementResult, isPdkSettlementResult, tileType } from '@fight-the-landlord/protocol';
+import {
+  isMahjongSettlementResult,
+  isPdkSettlementResult,
+  type MahjongPlayerView,
+} from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { playCue, cueForBid, cueForPass } from '../audio';
 import { cueForPlay } from '../audio/play-cues';
 import { cueForPdkPlay } from '../audio/pdk-play-cues';
+import { mahjongMeldVoiceCue, mahjongTileVoiceCue } from '../audio/mahjong-voice';
 import { haptic } from '../feedback/haptics';
+import { meldKey, parseMeldKey, type ParsedMeldKey } from '../game/mahjong-keys';
 
 export function useTableSound(): void {
   const store = useGameStore();
@@ -82,7 +88,7 @@ export function useTableSound(): void {
       if (cue) playCue(cue);
       return;
     }
-    const cue = cueForPlay(newest.cards);
+    const cue = cueForPlay(newest.cards, store.ddzHandRules);
     if (cue) playCue(cue);
   });
 
@@ -120,53 +126,157 @@ export function useTableSound(): void {
     { immediate: true },
   );
 
-  // ── 麻将（T11）：副露 / 已胡人数 / 阶段切换 ────────────────────────────
+  // ── 麻将（T9）：局首洗牌 / 首次发牌 / 副露 / 胡 / 回合 / 出牌 ──────────────
   /**
-   * 只比较服务端视图的**增量事实**：新增的碰/明杠/暗杠、已胡人数上涨、阶段推进。
+   * 只比较服务端视图的**增量事实**：新增的碰/明杠/暗杠、已胡人数上涨、手牌/弃牌增长。
    * 挂载后第一版只登记、不补播（与 bootstrap 同一条纪律）。
+   *
+   * 副露 key 带**座位**（`meldKey` = `${seat}:${kind}:${有效牌型 type}:${副露下标}`）：同一座位、同一牌型
+   * 才算同一条副露 ⇒ 「碰→杠」可判为补杠（MjGang），跨座的同牌直杠仍是刮风（MjGuafeng）。
    */
-  /** 副露的稳定键集合（kind + 牌型）：用于区分「直杠」与「碰→补杠」。 */
-  const mahjongMeldKeys = (): string[] =>
-    (store.mahjongView?.melds.flat() ?? []).map(
-      (m) => `${m.kind}:${m.tiles[0] === undefined ? 'x' : tileType(m.tiles[0])}`,
-    );
-  let lastMjMelds = mahjongMeldKeys();
-  let lastMjHu = store.mahjongView?.huInfos.length ?? 0;
+  const mahjongMeldKeys = (v: MahjongPlayerView | null): string[] =>
+    (v?.melds ?? []).flatMap((melds, seat) => melds.map((m, i) => meldKey(seat, m, i)));
+
+  /** 每座弃牌序列指纹（牌面 s:r 逗号串）：不依赖长度，覆盖 markHu 删除弃牌。 */
+  const mahjongDiscardSigs = (v: MahjongPlayerView | null): string[] =>
+    (v?.discards ?? []).map((d) => d.map((t) => `${t.s}:${t.r}`).join(','));
+
+  /**
+   * 局首谓词（与 Board 的 `dealEpoch` 同一口径）：本局第一版（version === 1）
+   * 且仍处于换三张 / 定缺。v>1 只可能是中途挂载 / 重连 ⇒ 不补洗牌。
+   */
+  const isMahjongGameStart = (v: MahjongPlayerView): boolean =>
+    v.version === 1 && (v.state === 'exchange' || v.state === 'lack');
+
+  let lastMjMelds = new Set(mahjongMeldKeys(store.mahjongView));
+  let lastMjHu = (store.mahjongView?.huInfos ?? []).length;
+  let lastMjHandLen = (store.mahjongView?.hand ?? []).length;
+  let lastMjDiscards = mahjongDiscardSigs(store.mahjongView);
+  let lastMjClaims = (store.mahjongView?.claimsForMe ?? []).length;
+  let lastMjCurrent = store.mahjongView?.currentPlayer ?? null;
   let lastMjPhase = store.mahjongView?.state ?? null;
+  /**
+   * 「首次 play ⇒ MjDeal」的每局 latch：同一局只响一次；中途挂载（v>1）直接置位
+   * （重连不补发牌声），新局（v1 exchange/lack）或 null→view 时重置。
+   */
+  let mjDealPlayed = false;
+
+  /** 首版 / null→view：只登记游标；局首（v1 exchange|lack）补一声洗牌。 */
+  function seedMahjong(v: MahjongPlayerView): void {
+    lastMjMelds = new Set(mahjongMeldKeys(v));
+    lastMjHu = (v.huInfos ?? []).length;
+    lastMjHandLen = (v.hand ?? []).length;
+    lastMjDiscards = mahjongDiscardSigs(v);
+    lastMjClaims = (v.claimsForMe ?? []).length;
+    lastMjCurrent = v.currentPlayer;
+    lastMjPhase = v.state;
+    mjDealPlayed = !isMahjongGameStart(v);
+    // 局首（v1 exchange/lack）补一声洗牌；v>1 的中途挂载/重连不补。
+    // 红金皮肤 Task 4：洗牌同时轻震一次（与副露/出牌同一「触碰牌桌」语义）。
+    if (isMahjongGameStart(v)) {
+      playCue('MjShuffle');
+      haptic('light');
+    }
+  }
+
   let mjBootstrapped = store.mahjongView !== null;
+  // setup 时已有局首视图（页面重挂载）⇒ 立刻洗牌；已有 v>1 视图 ⇒ seed（不补播）。
+  if (store.mahjongView) seedMahjong(store.mahjongView);
+
   watch(
     () => store.mahjongView,
     (v) => {
-      if (!v) return;
-      if (!mjBootstrapped) {
-        mjBootstrapped = true;
-        lastMjMelds = mahjongMeldKeys();
-        lastMjHu = v.huInfos.length;
-        lastMjPhase = v.state;
-        // 新开局（换三张第一版）补一条洗牌声；重连/中途挂载不补。
-        if (v.state === 'exchange' && v.version === 1) playCue('MjShuffle');
+      if (!v) {
+        // 视图清空（换局 / 离桌）⇒ 下一版按首次挂载处理（null→view 的局首照常播）。
+        mjBootstrapped = false;
         return;
       }
-      if (store.settlement) return;
-      const prev = new Set(lastMjMelds);
-      const melds = mahjongMeldKeys();
+      if (!mjBootstrapped) {
+        mjBootstrapped = true;
+        seedMahjong(v);
+        return;
+      }
+      if (store.settlement) return; // 结算锁：终局后不再播副露 / 胡 / 出牌
+      const prev = lastMjMelds;
+      const melds = mahjongMeldKeys(v);
+      /**
+       * 上一版的「碰」集合：从**解析后**的 key 构造（`seat:tileType`），
+       * 不按 `${seat}:peng:${type}` 的字符串格式反拼 —— 格式只由 `meldKey` 决定。
+       */
+      const prevPongs = new Set(
+        [...prev]
+          .map((key) => parseMeldKey(key))
+          .filter((k): k is ParsedMeldKey => k?.kind === 'peng')
+          .map((k) => `${k.seat}:${k.tileType}`),
+      );
       for (const key of melds) {
         if (prev.has(key)) continue;
-        const kind = key.split(':')[0];
-        const tile = key.slice(key.indexOf(':') + 1);
-        if (kind === 'peng') playCue('MjPeng');
-        else if (kind === 'angang') playCue('MjRain');
-        else if (kind === 'gang') {
-          // 碰升级为补杠 ⇒ 通用杠声；新形成的直杠 ⇒ 刮风。
-          playCue(prev.has(`peng:${tile}`) ? 'MjGang' : 'MjGuafeng');
+        const parsed = parseMeldKey(key);
+        if (!parsed) continue;
+        if (parsed.kind === 'peng') playCue('MjPeng');
+        else if (parsed.kind === 'angang') playCue('MjRain');
+        else if (parsed.kind === 'chi') playCue(mahjongMeldVoiceCue('chi') ?? 'MjPeng');
+        else {
+          // 同座同牌的碰升级为补杠 ⇒ 通用杠声；其余新杠 ⇒ 刮风。
+          playCue(
+            prevPongs.has(`${parsed.seat}:${parsed.tileType}`) ? 'MjGang' : 'MjGuafeng',
+          );
         }
+        haptic('light');
       }
-      if (v.huInfos.length > lastMjHu) playCue('MjHu');
-      // 换三张完成 → 理牌；定缺完成/庄家摸牌 → 发牌。
-      if (lastMjPhase === 'exchange' && v.state === 'lack') playCue('MjSort');
-      else if (lastMjPhase === 'lack' && v.state === 'play') playCue('MjDeal');
-      lastMjMelds = melds;
-      lastMjHu = v.huInfos.length;
+      if ((v.huInfos ?? []).length > lastMjHu) {
+        playCue('MjHu');
+        haptic('heavy');
+      }
+      // 新局（v1 换三张/定缺）⇒ 重置本局的首次 play 发牌 latch。
+      if (isMahjongGameStart(v)) mjDealPlayed = false;
+      const firstPlay = v.state === 'play' && !mjDealPlayed;
+      if (firstPlay) {
+        mjDealPlayed = true;
+        playCue('MjDeal');
+      }
+      // 摸牌：手牌增长且**不是**首次 play 的发牌视野 ⇒ 理牌声。
+      if ((v.hand ?? []).length > lastMjHandLen && !firstPlay) playCue('MjSort');
+      // 碰/杠/胡提示：claimsForMe 从无到有（服务端算好的候选）⇒ 理牌声。
+      if (lastMjClaims === 0 && (v.claimsForMe ?? []).length > 0) playCue('MjSort');
+      const mySeat = store.mySeat ?? v.seat;
+      const discSigs = mahjongDiscardSigs(v);
+      // 出牌：按座位弃牌序列差分（不依赖长度——点炮胡时 markHu 会删除来源弃牌）。
+      // 有数牌语音则播报；无语音（字牌/红中）仅本人出牌回落 MjSort；本人出牌恒轻震。
+      // 不按相位过滤：出牌后若有人可碰/杠/胡，同一版视图的 state 已是 `claim`，弃牌仍是我出的。
+      for (let seat = 0; seat < discSigs.length; seat += 1) {
+        const prevSig = lastMjDiscards[seat] ?? '';
+        const nextSig = discSigs[seat] ?? '';
+        if (prevSig === nextSig) continue;
+        const oldLen = prevSig === '' ? 0 : prevSig.split(',').length;
+        const newLen = nextSig === '' ? 0 : nextSig.split(',').length;
+        const oldLast = prevSig === '' ? '' : prevSig.slice(prevSig.lastIndexOf(',') + 1);
+        const nextArr = (v.discards ?? [])[seat] ?? [];
+        const newLastTile = nextArr[nextArr.length - 1];
+        if (!newLastTile) continue;
+        const newLast = `${newLastTile.s}:${newLastTile.r}`;
+        const appended =
+          newLen > oldLen || (newLen === oldLen && newLen > 0 && newLast !== oldLast);
+        if (!appended) continue;
+        const cue = mahjongTileVoiceCue(newLastTile);
+        if (cue) playCue(cue);
+        else if (seat === mySeat) playCue('MjSort');
+        if (seat === mySeat) haptic('light');
+      }
+      // 回合切换：轮到我（play）⇒ 轻震一次（进入 play 那一版也算）。
+      if (
+        v.state === 'play' &&
+        v.currentPlayer === mySeat &&
+        (lastMjPhase !== 'play' || lastMjCurrent !== mySeat)
+      ) {
+        haptic('light');
+      }
+      lastMjMelds = new Set(melds);
+      lastMjHu = (v.huInfos ?? []).length;
+      lastMjHandLen = (v.hand ?? []).length;
+      lastMjDiscards = discSigs;
+      lastMjClaims = (v.claimsForMe ?? []).length;
+      lastMjCurrent = v.currentPlayer;
       lastMjPhase = v.state;
     },
   );
@@ -183,12 +293,15 @@ export function useTableSound(): void {
         }
         return;
       }
-      // 麻将：赢家座位 + 花猪集合都是服务端字段；花猪按输处理。
+      /**
+       * 麻将：输赢音效按**净分**（D15/§4.8.2）——不是 `winnerSeats`。
+       * 血流「胡过但净负」仍算输；杠分等「未胡但净胜」算赢。净分 0（荒庄）
+       * 与旧实现（不在 winnerSeats）同判为 Lose。
+       */
       if (isMahjongSettlementResult(s)) {
         if (store.mySeat !== null) {
-          const won =
-            s.winnerSeats.includes(store.mySeat) && !s.huazhuSeats.includes(store.mySeat);
-          playCue(won ? 'Win' : 'Lose');
+          const mine = s.scoreChanges.find((row) => row.seat === store.mySeat);
+          playCue((mine?.delta ?? 0) > 0 ? 'Win' : 'Lose');
         }
         return;
       }

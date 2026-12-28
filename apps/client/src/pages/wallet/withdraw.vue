@@ -256,7 +256,7 @@ function onBack() {
 </script>
 
 <template>
-  <LandscapeStage>
+  <LandscapeStage tone="day">
     <!--
       ⚠️ 本注释**必须**在根元素**内部**（R685）：写在根元素之前会让页面变成 fragment root，
       `classes()` 静默返回 `[]`（单根闸盯着全部页面）。
@@ -264,6 +264,12 @@ function onBack() {
     <view class="wallet-withdraw">
       <view class="wallet-withdraw__bar">
         <button type="button" class="btn btn--small wallet-withdraw__back" @click="onBack">
+          <image
+            class="wallet-withdraw__back-icon"
+            src="/static/ui/back_arrow.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
           返回
         </button>
         <text class="wallet-withdraw__title">提现</text>
@@ -371,11 +377,17 @@ function onBack() {
  */
 .wallet-withdraw .wallet-withdraw__back {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.wallet-withdraw__back-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 .wallet-withdraw__title {
   color: $ftl-color-on-primary;

@@ -54,7 +54,7 @@ interface CleanupRow {
 }
 
 /** 本实现的删除语句形状（批大小 `LIMIT` 在末尾；表名二选一）。 */
-const DELETE_RE = /^DELETE FROM `(game_record_players|game_records|game_record_players_pdk|game_records_pdk)` WHERE `ended_at` < \? LIMIT (\d+)$/;
+const DELETE_RE = /^DELETE FROM `(game_record_players|game_records|game_record_players_pdk|game_records_pdk|game_record_players_ddz2p|game_records_ddz2p)` WHERE `ended_at` < \? LIMIT (\d+)$/;
 
 /**
  * 两表的**最小仿真**：`DELETE … WHERE ended_at < ? LIMIT n` ⇒ 删前 n 个命中行、回
@@ -67,6 +67,8 @@ class FakeCleanupDb {
   /** S7.2：pdk 两表（`ended_at` 是 BIGINT 毫秒；仿真里同样用 Date 存毫秒值便于复用断言）。 */
   pdkRecords: CleanupRow[] = [];
   pdkPlayers: CleanupRow[] = [];
+  ddz2Records: CleanupRow[] = [];
+  ddz2Players: CleanupRow[] = [];
   /** **全部**语句的观测面（cutoff 参数 / 批大小 / 批数全靠它）。 */
   statements: Statement[] = [];
   /** > 0 ⇒ 该次 query 直接 reject（每次消一个）。 */
@@ -110,7 +112,11 @@ class FakeCleanupDb {
             ? 'players'
             : m[1] === 'game_records_pdk'
               ? 'pdkRecords'
-              : 'pdkPlayers';
+              : m[1] === 'game_record_players_pdk'
+                ? 'pdkPlayers'
+                : m[1] === 'game_records_ddz2p'
+                  ? 'ddz2Records'
+                  : 'ddz2Players';
       const cutoffMs =
         params[0] instanceof Date ? params[0].getTime() : Number(params[0]);
       const affected = this.deleteOld(which, cutoffMs, Number(m[2]));
@@ -120,7 +126,7 @@ class FakeCleanupDb {
 
   /** `DELETE … WHERE ended_at < cutoff LIMIT n`：删**前 n 个**命中行。 */
   private deleteOld(
-    which: 'records' | 'players' | 'pdkRecords' | 'pdkPlayers',
+    which: 'records' | 'players' | 'pdkRecords' | 'pdkPlayers' | 'ddz2Records' | 'ddz2Players',
     cutoffMs: number,
     limit: number,
   ): number {
@@ -652,11 +658,13 @@ describe('RecordsCleanupService（记录片 T7：保留期清理）', () => {
       const sample = db.statements.find((s) => s.sql.includes('information_schema'));
       expect(sample?.sql, '两列都要进求和（只查 DATA_LENGTH = 漏索引体积）').toContain('DATA_LENGTH');
       expect(sample?.sql).toContain('INDEX_LENGTH');
-      expect(sample?.params, '四张表（ddz + pdk 各两表，RH1-a）').toEqual([
+      expect(sample?.params, '六张表（ddz + pdk + ddz2p 各两表）').toEqual([
         'game_records',
         'game_record_players',
         'game_records_pdk',
         'game_record_players_pdk',
+        'game_records_ddz2p',
+        'game_record_players_ddz2p',
       ]);
     });
   });

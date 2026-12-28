@@ -5,6 +5,7 @@
  * ⚠️ 本组件**一个数都不算**（§12.1 F01/F02/F10、M09）：
  *  - 倍数、底分、分差全部**原样**渲染服务端下发的字段；
  *  - 唯一的本地映射是 `spring` / `winner` 的**展示文案**（枚举 → 中文），
+ *    以及 `ddzRules`/`ddzHandRules` 快照字段→规则偏差说明（`ruleNotes`，不参与任何算术）；
  *    这是枚举到文案的翻译，**不是**规则判断（谁赢、赢了怎么算都在服务端）；
  *  - 不得出现任何牌型/倍数/胜负推导，也不得出现底分字面量
  *    （`test/source-boundary.test.ts` 会机械扫描 `src/**`）。
@@ -34,20 +35,41 @@
  * **免费场整列不存在**，§14）。
  */
 import { computed } from 'vue';
-import type { DdzSettlementResult } from '@fight-the-landlord/protocol';
+import type {
+  DdzHandRulesConfig,
+  DdzRulesConfig,
+  DdzSettlementResult,
+} from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
+import { ddzRuleNotes } from '../game/rule-display';
 
-const props = defineProps<{
-  settlement: DdzSettlementResult;
-  /** settlement 到达时刻（毫秒时间戳）；缺省 ⇒ 从本组件挂载起算满 5s。 */
-  settlementReceivedAt?: number;
+const props = withDefaults(
+  defineProps<{
+    settlement: DdzSettlementResult;
+    /** settlement 到达时刻（毫秒时间戳）；缺省 ⇒ 从本组件挂载起算满 5s。 */
+    settlementReceivedAt?: number;
+    /** 2 人斗地主：显示「查看牌桌」按钮（临时收起结算面板）。 */
+    showInspect?: boolean;
+    /** 本局斗地主计分规则快照（仅展示偏差说明，不参与任何数字计算）。 */
+    ddzRules?: DdzRulesConfig;
+    /** 本局斗地主牌型规则快照（仅展示偏差说明）。 */
+    ddzHandRules?: DdzHandRulesConfig;
+  }>(),
+  { showInspect: false },
+);
+
+const emit = defineEmits<{
+  (e: 'again'): void;
+  (e: 'back'): void;
+  (e: 'inspect'): void;
 }>();
 
-const emit = defineEmits<{ (e: 'again'): void; (e: 'back'): void }>();
-
 const store = useGameStore();
+
+/** 规则偏差说明（只读服务端快照字段→文案；缺省/坏形状为空，不影响载荷数字渲染）。 */
+const ruleNotes = computed(() => ddzRuleNotes(props.ddzRules, props.ddzHandRules));
 
 /** 春天三态的展示文案。键集**必须**与契约的联合类型逐字对齐（少一个键就渲染出 undefined）。 */
 const SPRING_LABEL: Record<DdzSettlementResult['spring'], string> = {
@@ -282,6 +304,9 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
         v-if="settlement.spring !== 'none'"
       > · 春天 {{ SPRING_LABEL[settlement.spring] }}</template>
     </text>
+    <text v-if="ruleNotes.length > 0" class="settlement__rules">
+      本局规则：{{ ruleNotes.join(' · ') }}
+    </text>
 
     <view class="settlement__actions">
       <button
@@ -292,6 +317,9 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
         再来一局
       </button>
       <button type="button" class="btn settlement__lobby" @click="emit('back')">返回大厅</button>
+    </view>
+    <view v-if="showInspect" class="settlement__inspect-row">
+      <button type="button" class="settlement__inspect" @click="emit('inspect')">查看牌桌</button>
     </view>
   </Panel>
 </template>
@@ -448,7 +476,7 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
 /** 表头：**标签住在这里**（参考图二的形态 —— 格子里只写裸值）。 */
 .settlement__th {
   flex: 1 1 0;
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-sm;
   font-weight: 600;
 }
@@ -562,6 +590,17 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
   font-size: $ftl-font-sm;
   line-height: 1.4;
 }
+.settlement__rules {
+  display: block;
+  box-sizing: border-box;
+  margin-top: $ftl-space-3;
+  padding: $ftl-space-3 $ftl-space-5;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-color-info-bg;
+  color: $ftl-color-text-secondary;
+  font-size: $ftl-font-sm;
+  line-height: 1.4;
+}
 .settlement__actions {
   display: flex;
   gap: $ftl-space-4;
@@ -569,6 +608,24 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
 }
 .settlement__actions .btn {
   flex: 1 1 0;
+}
+.settlement__inspect-row {
+  display: flex;
+  justify-content: center;
+  margin-top: $ftl-space-4;
+}
+.settlement__inspect {
+  padding: $ftl-space-2 $ftl-space-6;
+  border: none;
+  border-radius: $ftl-radius-pill;
+  background: transparent;
+  color: $ftl-gf-ink;
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.settlement__inspect:active {
+  color: $ftl-color-gold-light;
 }
 /**
  * 两个动作按钮是本组件模板里的**原生** `<button class="btn …">` ⇒ 它们必须在这里自持
@@ -587,8 +644,8 @@ const mySeatResult = computed<{ won: boolean; delta: number } | null>(() => {
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { Seat } from '@fight-the-landlord/protocol';
+import { ErrCode, type Seat } from '@fight-the-landlord/protocol';
 import { RoomsService, toRoomInfo, type Room } from '../src/rooms/rooms.service';
 import { fillAtKey, roomBalancesKey, seatsKey, ROOM_TTL_SECONDS } from '../src/rooms/rooms.seats';
 import { MANUAL_FILL_MIN_WAIT_MS, MANUAL_ROOM_TIMEOUT_MS } from '../src/rooms/rooms.timeout';
@@ -44,19 +44,35 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
     expect(await redis.ttl('room:NEW001')).toBe(ROOM_TTL_SECONDS);
   });
 
-  it('N9：room:{code} 的字段**恰好** 8 个（§10.1 + 多玩法 gameType），且每个值都是字符串', async () => {
+  it('N9：room:{code} 的字段**恰好** 15 个（§10.1 + 多玩法 gameType + 血流 variant + 山西 sxRules + 四规则快照），且每个值都是字符串', async () => {
     const created = await service.create({ mode: 'random' });
     const key = `room:${created.code}`;
     const hash = redis.hashes.get(key)!;
     expect(hash, 'room:{code} 不是 Hash').toBeDefined();
     expect(Object.keys(hash).sort()).toEqual(
-      ['baseScore', 'code', 'createdAt', 'gameType', 'maxPlayers', 'mode', 'status', 'timeoutAt'].sort(),
+      [
+        'baseScore',
+        'code',
+        'createdAt',
+        'gameType',
+        'maxPlayers',
+        'mode',
+        'status',
+        'timeoutAt',
+        'variant',
+        'sxRules',
+        'ermjRules',
+        'pdkRules',
+        'mahjongRules',
+        'ddzRules',
+        'ddzHandRules',
+      ].sort(),
     );
     for (const [field, value] of Object.entries(hash)) {
       expect(typeof value, `${field} 必须是字符串`).toBe('string');
     }
     // 判别力：多一个字段（例如把 players 塞回来）必须让上面那条红
-    expect(Object.keys({ ...hash, players: '[]' }).length).toBe(9);
+    expect(Object.keys({ ...hash, players: '[]' }).length).toBe(16);
   });
 
   it('N9/E6：读回时类型必须还原（Number 字段不得变字符串）', async () => {
@@ -140,6 +156,42 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
     await service.create({ mode: 'random', roomCode: 'PLAY01' });
     await service.updateStatus('PLAY01', 'playing');
     await expect(service.join('PLAY01', 'user-1')).rejects.toThrow('游戏已开始');
+  });
+
+  it('join：斗地主总闸关 + waiting ⇒ 12012；playing 在途局不拦', async () => {
+    await service.create({ mode: 'random', roomCode: 'DDZOFF' });
+    await service.create({ mode: 'random', roomCode: 'DDZPLY' });
+    cache.doudizhuEnabled.mockReturnValue(false);
+    const err = await service.join('DDZOFF', 'u1').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+    expect(await redis.hgetall('room:DDZOFF:seats')).toEqual({});
+
+    await service.updateStatus('DDZPLY', 'playing');
+    await expect(service.join('DDZPLY', 'u1')).rejects.toThrow('游戏已开始');
+  });
+
+  it('join：跑得快 2/4 人人数闸关 + waiting ⇒ 12012，零占座', async () => {
+    cache.paodekuaiEnabled.mockReturnValue(true);
+    cache.paodekuaiTwoPlayerEnabled.mockReturnValue(true);
+    cache.paodekuaiNonThreePlayerEnabled.mockReturnValue(true);
+    await service.create({ mode: 'random', roomCode: 'PDK2OFF', gameType: 'paodekuai', playerCount: 2 });
+    await service.create({ mode: 'random', roomCode: 'PDK4OFF', gameType: 'paodekuai', playerCount: 4 });
+    cache.paodekuaiTwoPlayerEnabled.mockReturnValue(false);
+    cache.paodekuaiNonThreePlayerEnabled.mockReturnValue(false);
+
+    for (const [code, count] of [['PDK2OFF', 2], ['PDK4OFF', 4]] as const) {
+      const err = await service.join(code, 'u1', 'paodekuai', undefined, count).catch((e: unknown) => e);
+      expect(err, `${count}p`).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂不支持该人数' });
+      expect(await redis.hgetall(`room:${code}:seats`)).toEqual({});
+    }
+  });
+
+  it('join：practice 房总闸关 ⇒ 12012 优先于好友房 12006', async () => {
+    await service.create({ mode: 'practice', roomCode: 'PRTOFF' });
+    cache.doudizhuEnabled.mockReturnValue(false);
+    cache.friendRoomEnabled.mockReturnValue(false);
+    const err = await service.join('PRTOFF', 'u1').catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
   });
 
   it('addBot 用 isRobot: true 占**下一个**空位', async () => {
@@ -283,13 +335,29 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
       await expect(service.cancelIfStillWaiting('NOPE01')).resolves.toBe(false);
     });
 
-    it('不变量：CAS 之后 `room:{code}` 仍是**恰好八个**字段（不得引入新字段）', async () => {
+    it('不变量：CAS 之后 `room:{code}` 仍是**恰好十四个**字段（不得引入新字段）', async () => {
       await service.create({ mode: 'practice', roomCode: 'CAS005' });
 
       await service.cancelIfStillWaiting('CAS005');
 
       expect(Object.keys(redis.hashes.get('room:CAS005')!).sort()).toEqual(
-        ['baseScore', 'code', 'createdAt', 'gameType', 'maxPlayers', 'mode', 'status', 'timeoutAt'].sort(),
+        [
+          'baseScore',
+          'code',
+          'createdAt',
+          'gameType',
+          'maxPlayers',
+          'mode',
+          'status',
+          'timeoutAt',
+          'variant',
+          'sxRules',
+          'ermjRules',
+          'pdkRules',
+          'mahjongRules',
+          'ddzRules',
+          'ddzHandRules',
+        ].sort(),
       );
     });
   });
@@ -523,6 +591,125 @@ describe('RoomsService（§3.1 / §10.1 / §10.2 / R124–R128）', () => {
 
   it('updateStatus 到不存在的房间 → 12001', async () => {
     await expect(service.updateStatus('NOPE02', 'playing')).rejects.toThrow('房间不存在');
+  });
+});
+
+/**
+ * 麻将两变体（2026-12-05，Task B3 / spec §6.3）：建房的档位读取与入座闸按
+ * `variant ?? 'xzdd'` 取 —— xlch 专属底分不得被 xzdd 表拒，反之亦然；
+ * join 补齐总闸（`gameEnabled('mahjong')`）与两变体同一套的变体闸；
+ * 好友房开关按**房间变体**读。
+ */
+describe('RoomsService：麻将两变体的建房档位与入座闸（B3）', () => {
+  let service: RoomsService;
+  let redis: FakeRedis;
+  let cache: ReturnType<typeof makeConfigCache>;
+
+  beforeEach(() => {
+    redis = createFakeRedis();
+    cache = makeConfigCache();
+    service = new RoomsService(asRedis(redis), asConfigCache(cache));
+  });
+
+  /** 两变体档位判别值：xzdd 表 5 / xlch 表 15（互不认对方的底分）。 */
+  const levelsByVariant = () =>
+    cache.baseScoreLevels.mockImplementation(async (gameType: string, variant?: string) =>
+      gameType === 'mahjong'
+        ? variant === 'xlch'
+          ? [{ name: 'XLCH', baseScore: 15 }]
+          : [{ name: 'XZDD', baseScore: 5 }]
+        : [{ name: 'DDZ', baseScore: 15 }],
+    );
+
+  it('create：麻将按变体取档位表 —— xlch 底分 15 通过、xzdd 表里的 5 被拒 10001', async () => {
+    levelsByVariant();
+
+    await expect(
+      service.create({ mode: 'random', gameType: 'mahjong', variant: 'xlch', baseScore: 15 }),
+    ).resolves.toMatchObject({ variant: 'xlch', baseScore: 15 });
+    await expect(
+      service.create({ mode: 'random', gameType: 'mahjong', variant: 'xlch', baseScore: 5 }),
+    ).rejects.toMatchObject({ code: ErrCode.BAD_PARAM });
+    expect(cache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
+  });
+
+  it('create：省略底分 ⇒ 取该变体表的最小档（xlch 15，而不是 xzdd 的 5）', async () => {
+    cache.baseScoreLevels.mockImplementation(async (gameType: string, variant?: string) =>
+      gameType === 'mahjong' && variant === 'xlch'
+        ? [
+            { name: 'A', baseScore: 15 },
+            { name: 'B', baseScore: 80 },
+          ]
+        : [{ name: 'C', baseScore: 5 }],
+    );
+
+    const room = await service.create({ mode: 'random', gameType: 'mahjong', variant: 'xlch' });
+
+    expect(room.baseScore).toBe(15);
+  });
+
+  it('create：xlch 表坏 ⇒ 10007，且不落库（坏表判定用的是该变体表）', async () => {
+    cache.baseScoreLevels.mockImplementation(async (gameType: string, variant?: string) =>
+      gameType === 'mahjong' && variant === 'xlch'
+        ? ([null] as unknown as { name: string; baseScore: number }[])
+        : [{ name: 'C', baseScore: 5 }],
+    );
+
+    await expect(
+      service.create({ mode: 'random', roomCode: 'MJXL09', gameType: 'mahjong', variant: 'xlch' }),
+    ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
+    expect(redis.hashes.has('room:MJXL09')).toBe(false);
+  });
+
+  it('create：非麻将不带变体参数（调用形状零变化）', async () => {
+    await service.create({ mode: 'random' });
+    expect(cache.baseScoreLevels).toHaveBeenCalledWith('doudizhu');
+  });
+
+  it('join：麻将总闸关 + 已有 waiting 房 ⇒ 12012，且零占座（补齐 join 缺失的总闸检查）', async () => {
+    await service.create({ mode: 'random', roomCode: 'MJOFF1', gameType: 'mahjong' });
+    cache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+
+    const err = await service.join('MJOFF1', 'u1', 'mahjong').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '该玩法暂未开放' });
+    expect(await redis.hgetall('room:MJOFF1:seats')).toEqual({});
+  });
+
+  it('join：麻将总闸关不影响非麻将房入座（非麻将零变化）', async () => {
+    await service.create({ mode: 'random', roomCode: 'DDZOK1' });
+    cache.gameEnabled.mockImplementation((gameType: string) => gameType !== 'mahjong');
+
+    await expect(service.join('DDZOK1', 'u1')).resolves.toMatchObject({ code: 'DDZOK1' });
+  });
+
+  it('join：xzdd 变体关 + waiting 房 ⇒ 12012（血战到底暂未开放），零占座', async () => {
+    await service.create({ mode: 'random', roomCode: 'MJXZ09', gameType: 'mahjong' });
+    cache.mahjongVariantEnabled.mockReturnValue(false);
+
+    const err = await service.join('MJXZ09', 'u1', 'mahjong', 'xzdd').catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ code: ErrCode.GAME_UNAVAILABLE, message: '血战到底暂未开放' });
+    expect(await redis.hgetall('room:MJXZ09:seats')).toEqual({});
+  });
+
+  it('join：practice 好友房按房间变体读开关（xzdd 关 / xlch 开）', async () => {
+    cache.mahjongVariantEnabled.mockReturnValue(true); // 隔离变体闸，只测好友房开关
+    await service.create({ mode: 'practice', roomCode: 'MJPR01', gameType: 'mahjong', variant: 'xzdd' });
+    await service.create({ mode: 'practice', roomCode: 'MJPR02', gameType: 'mahjong', variant: 'xlch' });
+    cache.friendRoomEnabled.mockImplementation(
+      (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xlch',
+    );
+
+    const off = await service.join('MJPR01', 'u1', 'mahjong', 'xzdd').catch((e: unknown) => e);
+    expect(off).toMatchObject({ code: ErrCode.FRIEND_ROOM_FAILED, message: '好友房暂未开放' });
+    expect(await redis.hgetall('room:MJPR01:seats')).toEqual({});
+
+    await expect(service.join('MJPR02', 'u1', 'mahjong', 'xlch')).resolves.toMatchObject({
+      code: 'MJPR02',
+    });
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+    expect(cache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xlch');
   });
 });
 

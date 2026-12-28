@@ -15,6 +15,8 @@ export * from './ddz/play';
 // 协议 ④：`recentActions` 的**唯一**投影实现（默认窗口 2；跑得快按人数传 3、旧 → 新、「不出」是 `cards: null`）。
 export * from './ddz/recent';
 export * from './ddz/settle';
+// 二人斗地主（竞技版 · 21 张让牌）：独立规则模块，导出名全部带 Ddz2 前缀/唯一名。
+export * from './ddz2';
 export * from './core/timer';
 // S7（R142）：§5.5 的脱敏规则**唯一实现** + Nest 落地形态（各服务 `main.ts` 消费）。
 export * from './logging/redact';
@@ -59,6 +61,7 @@ export * from './mahjong/exchange';
 export * from './mahjong/lack';
 export * from './mahjong/meld';
 export * from './mahjong/rules';
+export * from './mahjong/wildcard';
 export * from './mahjong/hu';
 export * from './mahjong/features';
 export * from './mahjong/scoring';
@@ -66,3 +69,7 @@ export * from './mahjong/ting';
 export * from './mahjong/claims';
 export * from './mahjong/actions';
 export * from './mahjong/settle';
+
+export * from './mahjong/tdh';
+export * from './mahjong/sx';
+export * from './mahjong/ermj';

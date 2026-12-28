@@ -5,8 +5,24 @@
  * shared 只 re-export 这里的 parser/defaults。
  */
 import { ProtocolError } from '../validate';
+import {
+  DEFAULT_ERMJ_RULES_CONFIG,
+  parseErmjRules,
+  ermjRulesOf,
+  type ErmjRulesConfig,
+  type ErmjRoomRulesOverrides,
+} from './ermj-rules';
+import { DEFAULT_TDH_RULES, parseTdhRules, type TdhRulesConfig } from './tdh-rules';
+import { DEFAULT_HZ_RULES, parseHzRules, type HzRulesConfig } from './hz-rules';
+import {
+  DEFAULT_SX_RULES,
+  parseSxRules,
+  sxRulesOf,
+  type SxRoomRulesOverrides,
+  type SxRulesConfig,
+} from './sx-rules';
 
-export type MahjongPreset = 'chengdu' | 'sbr';
+export type MahjongPreset = 'chengdu' | 'sbr' | 'tuidaohu' | 'shanxi' | 'chengdu_hz' | 'ermj';
 export type MahjongScoringPolicy = 'named' | 'additive';
 export type MahjongSelfDrawMode = 'addBase' | 'addFan' | 'addPoint' | 'none';
 export type MahjongExchangeDirection = 'random' | 'clockwise' | 'counterclockwise' | 'opposite';
@@ -60,6 +76,14 @@ export interface MahjongRulesConfig {
   claimWindowMs: number;
   exchangeWindowMs: number;
   lackWindowMs: number;
+  /** 广东推倒胡轻开关（仅 `preset='tuidaohu'` 出现；其它预设拒绝该键）。 */
+  tdh?: TdhRulesConfig;
+  /** 山西麻将统一配置（仅 `preset='shanxi'` 出现；其它预设拒绝该键）。 */
+  sx?: SxRulesConfig;
+  /** 红中麻将统一配置（仅 `preset='chengdu_hz'` 出现；其它预设拒绝该键）。 */
+  hz?: HzRulesConfig;
+  /** 二人麻将规则配置（仅 `preset='ermj'` 出现；其它预设拒绝该键）。 */
+  ermj?: ErmjRulesConfig;
 }
 
 export type MahjongRulesPublic = MahjongRulesConfig;
@@ -206,6 +230,100 @@ export const DEFAULT_SBR_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
   lackWindowMs: 15000,
 });
 
+/**
+ * 广东推倒胡完整预设对象（填满旧字段默认，保证客户端守卫/类型形状一致）。
+ * 真正判分只用 `tdh`；任何四川字段对 `tuidaohu` 无意义。
+ */
+export const DEFAULT_TUIDAOHU_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'tuidaohu',
+  rulesVersion: 1,
+  fanTable: Object.freeze({}) as Record<string, number>,
+  additiveFanTable: Object.freeze({}) as Record<string, number>,
+  optionalFans: Object.freeze({ ...zeroOptionalFans }) as MahjongOptionalFans,
+  exchangeThreeEnabled: false,
+  claimWindowMs: 5000,
+  tdh: DEFAULT_TDH_RULES,
+});
+
+/** 广东推倒胡配置输入形态（4 键；DB 种子与后台编辑的规范 JSON）。 */
+export const DEFAULT_TUIDAOHU_RULES_INPUT = Object.freeze({
+  preset: 'tuidaohu' as const,
+  rulesVersion: 1,
+  claimWindowMs: 5000,
+  tdh: DEFAULT_TDH_RULES,
+});
+
+/**
+ * 山西麻将完整预设对象（中性旧字段底；真正规则只看 `sx`）。
+ * 旧字段显式关掉换三张/最后四张强胡/花猪/查叫，避免通用代码误触发旧流程。
+ */
+export const DEFAULT_SHANXI_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'shanxi',
+  rulesVersion: 1,
+  fanTable: Object.freeze({}) as Record<string, number>,
+  additiveFanTable: Object.freeze({}) as Record<string, number>,
+  optionalFans: Object.freeze({ ...zeroOptionalFans }) as MahjongOptionalFans,
+  exchangeThreeEnabled: false,
+  lastFourForcedHu: false,
+  passHuMode: 'off',
+  gangTransfer: 'none',
+  huazhuMode: 'off',
+  chajiaoEnabled: false,
+  chajiaoAllSameState: 'none',
+  claimWindowMs: 5000,
+  sx: DEFAULT_SX_RULES,
+});
+
+/**
+ * 二人麻将完整预设对象（中性旧字段底；真正规则只看 `ermj`）。
+ * 显式中性旧值，不残留成都默认（fanCap/exchange/step 等），避免通用代码误触发旧流程。
+ */
+export const DEFAULT_ERMJ_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  preset: 'ermj',
+  rulesVersion: 1,
+  scoringPolicy: 'named',
+  fanBase: 1,
+  fanCap: 1,
+  fanTable: Object.freeze({}) as Record<string, number>,
+  additiveFanTable: Object.freeze({}) as Record<string, number>,
+  rootIncludesKong: false,
+  selfDrawMode: 'addBase',
+  minFanToHu: 0,
+  exchangeThreeEnabled: false,
+  exchangeDirection: 'random',
+  lastFourForcedHu: false,
+  passHuMode: 'off',
+  directGangMode: 'contract',
+  gangTransfer: 'none',
+  refundOnDraw: 'kongDeclarerOnly',
+  huazhuMode: 'off',
+  huazhuPayees: 'active',
+  chajiaoEnabled: false,
+  chajiaoAllSameState: 'none',
+  optionalFans: Object.freeze({ ...zeroOptionalFans }) as MahjongOptionalFans,
+  claimWindowMs: 5000,
+  exchangeWindowMs: 15000,
+  lackWindowMs: 15000,
+  ermj: DEFAULT_ERMJ_RULES_CONFIG,
+});
+
+/**
+ * 红中麻将完整预设对象：顶层复用成都默认字段，`hz` 承载红中/癞子/番型/其余配置。
+ */
+export const DEFAULT_CHENGDU_HZ_RULES: Readonly<MahjongRulesConfig> = Object.freeze({
+  ...DEFAULT_CHENGDU_RULES,
+  preset: 'chengdu_hz',
+  rulesVersion: 1,
+  hz: DEFAULT_HZ_RULES,
+});
+
+/** 红中麻将配置输入形态（DB 种子与后台编辑的规范 JSON）。 */
+export const DEFAULT_CHENGDU_HZ_RULES_INPUT: Readonly<MahjongRulesConfig> = Object.freeze(
+  JSON.parse(JSON.stringify(DEFAULT_CHENGDU_HZ_RULES)) as MahjongRulesConfig,
+);
+
 const TOP_KEYS = new Set<string>([
   'preset',
   'rulesVersion',
@@ -280,14 +398,68 @@ function fanTableOf(key: string, v: unknown, allowed: readonly string[]): Record
 export function parseMahjongRules(input: unknown): MahjongRulesConfig {
   if (input === undefined || input === null) return clone(DEFAULT_CHENGDU_RULES);
   if (!isObj(input)) throw new ProtocolError('mahjongRules must be an object');
-  const preset = input.preset === undefined ? 'chengdu' : oneOf('preset', input.preset, ['chengdu', 'sbr'] as const);
+  const preset =
+    input.preset === undefined
+      ? 'chengdu'
+      : oneOf('preset', input.preset, ['chengdu', 'sbr', 'tuidaohu', 'shanxi', 'chengdu_hz', 'ermj'] as const);
+  if (preset === 'shanxi') {
+    for (const key of Object.keys(input)) {
+      if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'sx') {
+        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset shanxi`);
+      }
+    }
+    const out = clone(DEFAULT_SHANXI_RULES) as MahjongRulesConfig;
+    if (input.rulesVersion !== undefined) {
+      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
+    }
+    if (input.claimWindowMs !== undefined) {
+      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
+    }
+    if (input.sx !== undefined) out.sx = parseSxRules(input.sx);
+    else out.sx = parseSxRules(undefined);
+    return out;
+  }
+  if (preset === 'tuidaohu') {
+    for (const key of Object.keys(input)) {
+      if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'tdh') {
+        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset tuidaohu`);
+      }
+    }
+    const out = clone(DEFAULT_TUIDAOHU_RULES) as MahjongRulesConfig;
+    if (input.rulesVersion !== undefined) {
+      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
+    }
+    if (input.claimWindowMs !== undefined) {
+      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
+    }
+    if (input.tdh !== undefined) out.tdh = parseTdhRules(input.tdh);
+    return out;
+  }
+  if (preset === 'ermj') {
+    for (const key of Object.keys(input)) {
+      if (key !== 'preset' && key !== 'rulesVersion' && key !== 'claimWindowMs' && key !== 'ermj') {
+        throw new ProtocolError(`mahjongRules contains unknown key "${key}" for preset ermj`);
+      }
+    }
+    const out = clone(DEFAULT_ERMJ_RULES) as MahjongRulesConfig;
+    if (input.rulesVersion !== undefined) {
+      out.rulesVersion = intIn('mahjongRules.rulesVersion', input.rulesVersion, 1, 1_000_000_000);
+    }
+    if (input.claimWindowMs !== undefined) {
+      out.claimWindowMs = intIn('mahjongRules.claimWindowMs', input.claimWindowMs, 1000, 60_000);
+    }
+    out.ermj = parseErmjRules(input.ermj);
+    return out;
+  }
+  const hzPreset = preset === 'chengdu_hz';
   const out = clone(
-    preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES,
+    hzPreset ? DEFAULT_CHENGDU_HZ_RULES : preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES,
   ) as MahjongRulesConfig;
   out.preset = preset;
 
   for (const key of Object.keys(input)) {
     if (key === 'preset') continue;
+    if (hzPreset && key === 'hz') continue;
     if (!TOP_KEYS.has(key)) throw new ProtocolError(`mahjongRules contains unknown key "${key}"`);
   }
   for (const key of BOOLEAN_KEYS) {
@@ -365,9 +537,93 @@ export function parseMahjongRules(input: unknown): MahjongRulesConfig {
     const v = input[key];
     if (v !== undefined) out[key] = intIn(`mahjongRules.${key}`, v, 1000, 60_000);
   }
+  if (hzPreset) {
+    if (input.hz !== undefined) out.hz = parseHzRules(input.hz);
+    else out.hz = parseHzRules(undefined);
+  }
   return out;
 }
 
+export function parseMahjongRulesSnapshot(input: unknown): MahjongRulesConfig {
+  if (isObj(input) && input.preset === 'tuidaohu') {
+    return parseMahjongRules({
+      preset: 'tuidaohu',
+      ...(input.rulesVersion === undefined ? {} : { rulesVersion: input.rulesVersion }),
+      ...(input.claimWindowMs === undefined ? {} : { claimWindowMs: input.claimWindowMs }),
+      ...(input.tdh === undefined ? {} : { tdh: input.tdh }),
+    });
+  }
+  if (isObj(input) && input.preset === 'shanxi') {
+    return parseMahjongRules({
+      preset: 'shanxi',
+      ...(input.rulesVersion === undefined ? {} : { rulesVersion: input.rulesVersion }),
+      ...(input.claimWindowMs === undefined ? {} : { claimWindowMs: input.claimWindowMs }),
+      ...(input.sx === undefined ? {} : { sx: input.sx }),
+    });
+  }
+  if (isObj(input) && input.preset === 'ermj') {
+    return parseMahjongRules({
+      preset: 'ermj',
+      ...(input.rulesVersion === undefined ? {} : { rulesVersion: input.rulesVersion }),
+      ...(input.claimWindowMs === undefined ? {} : { claimWindowMs: input.claimWindowMs }),
+      ...(input.ermj === undefined ? {} : { ermj: input.ermj }),
+    });
+  }
+  return parseMahjongRules(input);
+}
+
 export function mahjongRulesPreset(preset: MahjongPreset): MahjongRulesConfig {
-  return clone(preset === 'sbr' ? DEFAULT_SBR_RULES : DEFAULT_CHENGDU_RULES) as MahjongRulesConfig;
+  return clone(
+    preset === 'sbr'
+      ? DEFAULT_SBR_RULES
+      : preset === 'tuidaohu'
+        ? DEFAULT_TUIDAOHU_RULES
+        : preset === 'shanxi'
+          ? DEFAULT_SHANXI_RULES
+          : preset === 'ermj'
+            ? DEFAULT_ERMJ_RULES
+            : preset === 'chengdu_hz'
+              ? DEFAULT_CHENGDU_HZ_RULES
+              : DEFAULT_CHENGDU_RULES,
+  ) as MahjongRulesConfig;
+}
+
+/** 建房覆盖合并：全局 ermj 规则 + 白名单覆盖 → 完整解析（gangScores 逐键合并）。 */
+export function mergeErmjRules(
+  base: MahjongRulesConfig,
+  overrides: ErmjRoomRulesOverrides,
+): MahjongRulesConfig {
+  const baseErmj = ermjRulesOf(base);
+  const mergedErmj: Record<string, unknown> = {
+    ...baseErmj,
+    ...overrides,
+    gangScores: { ...baseErmj.gangScores, ...(overrides.gangScores ?? {}) },
+  };
+  return parseMahjongRules({
+    preset: 'ermj',
+    rulesVersion: base.rulesVersion,
+    claimWindowMs: base.claimWindowMs,
+    ermj: mergedErmj,
+  });
+}
+
+/** 建房覆盖合并：全局 sx 规则 + 白名单覆盖 → 完整解析（嵌套逐键合并；互斥在此校验）。 */
+export function mergeSxRules(
+  base: MahjongRulesConfig,
+  overrides: SxRoomRulesOverrides,
+): MahjongRulesConfig {
+  const baseSx = sxRulesOf(base);
+  const mergedSx: Record<string, unknown> = {
+    ...baseSx,
+    ...overrides,
+    gangScores: { ...baseSx.gangScores, ...(overrides.gangScores ?? {}) },
+    multipliers: { ...baseSx.multipliers, ...(overrides.multipliers ?? {}) },
+    fanTable: baseSx.fanTable,
+  };
+  return parseMahjongRules({
+    preset: 'shanxi',
+    rulesVersion: base.rulesVersion,
+    claimWindowMs: base.claimWindowMs,
+    sx: mergedSx,
+  });
 }

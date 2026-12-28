@@ -319,15 +319,65 @@ describe('S7.2：控制器 gameType 分支', () => {
     expect(calls).toEqual(['ddz', 'ddz', 'pdk']);
   });
 
-  it('非法 gameType ⇒ 10001（BAD_PARAM）', async () => {
+  it('非法 gameType ⇒ 10001（BAD_PARAM，消息含 gameType，避免 TypeError 假绿）', async () => {
     const controller = controllerWith({} as never);
-    let error: unknown;
-    try {
-      await controller.mine('u1', undefined, undefined, undefined, undefined, undefined, 'mahjong');
-    } catch (err) {
-      error = err;
-    }
-    expect(error).toBeInstanceOf(HttpException);
-    expect((error as HttpException).getResponse()).toMatchObject({ code: ErrCode.BAD_PARAM });
+    const err = await controller
+      .mine('u1', undefined, undefined, undefined, undefined, undefined, 'bogus')
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect((err as HttpException).getResponse()).toMatchObject({ code: ErrCode.BAD_PARAM });
+    expect((err as HttpException).getResponse()).toMatchObject({
+      message: expect.stringContaining('gameType'),
+    });
+  });
+
+  it('gameType=mahjong 且 variant 合法 ⇒ 调用 getMyMahjongRecords 并透传 variant', async () => {
+    const calls: Array<{ query: Record<string, unknown> }> = [];
+    const svc = {
+      getMyMahjongRecords: async (_uid: string, query: Record<string, unknown>) => {
+        calls.push({ query });
+        return { items: [], nextCursor: null };
+      },
+    };
+    const controller = controllerWith(svc as never);
+    await controller.mine(
+      'u1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'mahjong',
+      undefined,
+      'xlch',
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.query.variant).toBe('xlch');
+  });
+
+  it('variant 仅支持麻将 / 非法 variant ⇒ 10001（文案可区分）', async () => {
+    const calls: string[] = [];
+    const controller = controllerWith({
+      getMyRecords: async () => {
+        calls.push('ddz');
+        return { items: [], nextCursor: null };
+      },
+    } as never);
+    const nonMj = await controller
+      .mine('u1', undefined, undefined, undefined, undefined, undefined, 'doudizhu', undefined, 'xlch')
+      .catch((e: unknown) => e);
+    expect((nonMj as HttpException).getResponse()).toMatchObject({
+      code: ErrCode.BAD_PARAM,
+      message: expect.stringContaining('仅支持 gameType=mahjong'),
+    });
+    expect(calls).toHaveLength(0);
+
+    const bad = await controller
+      .mine('u1', undefined, undefined, undefined, undefined, undefined, 'mahjong', undefined, 'bogus')
+      .catch((e: unknown) => e);
+    expect((bad as HttpException).getResponse()).toMatchObject({
+      code: ErrCode.BAD_PARAM,
+      message: expect.stringContaining('xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx'),
+    });
   });
 });

@@ -42,6 +42,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = process.cwd();
 const dirFlag = process.argv.indexOf('--dir');
@@ -132,6 +133,76 @@ if (missingFaces.length > 0) {
   console.log(`  ✅ 清单腿：manifest 的 ${manifestEntries.length} 个值在产物里都存在`);
 }
 
+// ─── 判据 2b（图标清单腿，2026-12-23 P0–P2）：ui-icons.json 里的图标都真的被拷进产物 ──
+// 图标 URL 与牌面一样是运行期拼出来的（assetUrl('/static/ui/' + icon) / tableAsset('ui/icons/...')），
+// 字面量腿抓不到 ⇒ 用显式清单逐张绑回产物文件。清单路径相对本脚本定位（不依赖 cwd）。
+const ICON_MANIFEST_PATH = fileURLToPath(
+  new URL('../apps/client/src/game/ui-icons.json', import.meta.url),
+);
+if (!existsSync(ICON_MANIFEST_PATH)) {
+  failed += 1;
+  console.error(`  ❌ 图标清单不存在：${ICON_MANIFEST_PATH}`);
+} else {
+  const iconManifest = JSON.parse(readFileSync(ICON_MANIFEST_PATH, 'utf8'));
+  const shapeProblems = [];
+  for (const key of ['main', 'tableIcons']) {
+    const list = iconManifest[key];
+    if (!Array.isArray(list) || list.length === 0) {
+      shapeProblems.push(`${key} 必须是非空数组`);
+      continue;
+    }
+    if (new Set(list).size !== list.length) shapeProblems.push(`${key} 含重复项`);
+    for (const f of list) {
+      if (typeof f !== 'string' || !/^[a-z0-9-]+\.png$/.test(f)) {
+        shapeProblems.push(`${key} 含非法文件名：${String(f)}`);
+      }
+    }
+  }
+  if (shapeProblems.length > 0) {
+    failed += 1;
+    console.error(`  ❌ 图标清单形状非法：${shapeProblems.join('；')}`);
+  } else {
+    const iconTargets = [
+      ...iconManifest.main.map((f) => ['static/ui', f]),
+      ...iconManifest.tableIcons.map((f) => ['pages/table/static/ui/icons', f]),
+    ];
+    const missingIcons = iconTargets.filter(
+      ([dir, f]) => !existsSync(join(DIST, dir, f)),
+    );
+    if (missingIcons.length > 0) {
+      failed += 1;
+      console.error(
+        `  ❌ 图标清单腿：${missingIcons.length} 个图标在产物里找不到：${missingIcons
+          .slice(0, 5)
+          .map(([dir, f]) => `${dir}/${f}`)
+          .join(', ')}`,
+      );
+    } else {
+      console.log(
+        `  ✅ 图标清单腿：${iconTargets.length} 个图标（主包 ${iconManifest.main.length} + 牌桌 ${iconManifest.tableIcons.length}）在产物里都存在`,
+      );
+    }
+  }
+}
+
+// ─── 判据 2c（核心 UI 素材，2026-12-24）：底图与 logo 必须在产物里 ──────────
+// 底图在 LandscapeStage 以 assetUrl/tableAsset 运行期拼接；logo 走 <image src> 字面量。
+const CORE_UI_ASSETS = [
+  'static/ui/bg.jpg',
+  'static/ui/logo.png',
+  'static/ui/emblem-jade.png',
+  'static/ui/emblem-win.png',
+  'static/ui/texture-paper.png',
+  'pages/table/static/ui/bg_table.jpg',
+];
+const missingCore = CORE_UI_ASSETS.filter((rel) => !existsSync(join(DIST, rel)));
+if (missingCore.length > 0) {
+  failed += 1;
+  console.error(`  ❌ 核心 UI 素材在产物里找不到：${missingCore.join(', ')}`);
+} else {
+  console.log(`  ✅ 核心 UI 素材：${CORE_UI_ASSETS.length} 项在产物里都存在`);
+}
+
 // ─── 判据 3：牌桌素材的运行期基址必须真的在包里（运行期拼装） ─────────────
 // ⚠️ 这条防的是「基址被改坏」而清单腿发现不了的情形：清单腿只证明**文件在**，
 //    不证明**代码找得到它们**。两条合起来才是「URL ⇔ 文件」。
@@ -174,7 +245,13 @@ if (bareOldPrefix > 0) {
 }
 
 // ─── 判据 4：static 素材不许被哈希（不走 Vite asset 管线） ────────────────
-const hashed = [...referenced.keys()].filter((u) => /-[A-Za-z0-9_]{8}\./.test(u));
+// ⚠️ 2026-12-24：`wallet-recharge.png` / `wallet-withdraw.png` 这类「连字符 + 8 位英文单词」
+// 会被哈希启发式误报 —— 源盘存在同名文件即可证明它是原样静态路径、不是 Vite 哈希产物。
+const isSourceStatic = (u) =>
+  existsSync(join(ROOT, 'apps', 'client', 'src', u.split('?')[0].slice(1)));
+const hashed = [...referenced.keys()].filter(
+  (u) => /-[A-Za-z0-9_]{8}\./.test(u) && !isSourceStatic(u),
+);
 if (hashed.length > 0) {
   failed += 1;
   console.error(`  ❌ 这些 URL 看起来被哈希了（static/ 应当原样复制）：${hashed.slice(0, 3).join(', ')}`);

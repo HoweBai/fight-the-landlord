@@ -6,8 +6,15 @@
  */
 
 import type { GameType } from './game';
+import type { PdkRulesConfig } from './pdk/rules';
 import type { PdkPlayerView } from './pdk/types';
 import type { MahjongPlayerView } from './mahjong/types';
+import type { MahjongRulesConfig } from './mahjong/rules';
+import type { MahjongVariant } from './mahjong/variant';
+import type { SxRulesInput } from './mahjong/sx-rules';
+import type { ErmjRulesInput } from './mahjong/ermj-rules';
+import type { DdzRulesConfig } from './room-rules';
+import type { DdzHandRulesConfig } from './ddz-hand-rules';
 import { ProtocolError } from './validate';
 
 /**
@@ -42,6 +49,26 @@ export interface RoomInfo {
   baseScore: number;
   /** 多玩法：过渡期可选；缺失 = doudizhu。 */
   gameType?: GameType;
+  /**
+   * 麻将变体（血战/血流）。**仅麻将房条件出**；缺失 = xzdd/非麻将。
+   * 「非麻将带 variant ⇒ 10001」的校验在 `validate.ts` 的 `room.match`/`room.join`/
+   * `room.matched`/`room.state_update` 四处内联完成。
+   */
+  variant?: MahjongVariant;
+  /** 麻将规则 profile（仅 option profile 条件输出；缺省 = base profile = variant）。 */
+  profileId?: string;
+  /** 山西麻将房间规则快照（仅 sx 房条件输出；含 claimWindowMs 4 键）。 */
+  sxRules?: SxRulesInput;
+  /** 二人麻将房间规则快照（仅 ermj 房条件输出；4 键含 claimWindowMs）。 */
+  ermjRules?: ErmjRulesInput;
+  /** 跑得快房间规则快照（仅 pdk 房带自定义规则快照时输出）。 */
+  pdkRules?: PdkRulesConfig;
+  /** 麻将房间规则快照（非 sx；房间带自定义规则快照时输出）。 */
+  mahjongRules?: MahjongRulesConfig;
+  /** 斗地主/二人斗地主房间规则快照（房间带计分规则快照时输出）。 */
+  ddzRules?: DdzRulesConfig;
+  /** 斗地主/二人斗地主房间牌型规则快照（房间带牌型规则快照时输出）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /** 下发给客户端的房间成员（已裁剪，**绝不含 `isRobot`**） */
@@ -170,10 +197,56 @@ export interface PlayerView extends GameViewBase<Card> {
   };
   playPhase: { bombCount: number };
   winner?: 'landlord' | 'farmer';
+  /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
+  ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（仅好友房带牌型规则快照时出现）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
+/**
+ * 二人斗地主（竞技版 · 21 张让牌）出站视图。
+ * `gameType:'doudizhu'` 与 `playerCount:2` **必填**（缺 gameType 的旧服务端视图只走 3 人 PlayerView）。
+ * 永不出站：`landlordCards`（内部字段，出站只给公开后的 `bottomCards`）/`deadCards`（ended 前由校验器强制 null）、`initialHands`/`actionLog`/机器人内部字段。
+ */
+export interface Ddz2PlayerView extends GameViewBase<Card> {
+  gameType: 'doudizhu';
+  playerCount: 2;
+  state: 'init' | 'bidding' | 'playing' | 'ended';
+  cardCounts: number[];
+  trustees: boolean[];
+  /** init/叫抢阶段为 null；地主确定后（playing/ended）为 3 张地主牌 */
+  bottomCards: Card[] | null;
+  /** 叫抢/出牌阶段恒为 null；ended 后为 9 张废牌 */
+  deadCards: Card[] | null;
+  /** 地主座位；未确定时为 `null` */
+  landlordSeat: number | null;
+  bidPhase: {
+    currentBidder: number;
+    bidMultiplier: number;
+    /** -1 表示本轮尚无 */
+    landlordCandidate: number;
+    /** 已抢地主次数（0..5） */
+    grabCount: number;
+    /** 让牌数（= grabCount；农民剩余 ≤ 该值即胜） */
+    letCount: number;
+    redealCount: number;
+    kind: 'rob';
+    /** 本轮已发生的叫抢决策（最多 6 条） */
+    decisions: BidDecision[];
+  };
+  playPhase: { bombCount: number };
+  winner?: 'landlord' | 'farmer';
+  /** 斗地主房间计分规则快照（仅好友房带规则快照时出现）。 */
+  ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（仅好友房带牌型规则快照时出现）。 */
+  ddzHandRules?: DdzHandRulesConfig;
+}
+
+/** 斗地主视图（3 人旧形状或 2 人竞技版）——客户端消费方联合类型。 */
+export type DdzPlayerView = PlayerView | Ddz2PlayerView;
+
 /** 出站对局视图联合（按 `gameType` 判别；缺失 ⇒ 斗地主）。 */
-export type GameView = PlayerView | PdkPlayerView | MahjongPlayerView;
+export type GameView = PlayerView | Ddz2PlayerView | PdkPlayerView | MahjongPlayerView;
 
 /**
  * 视图玩法解析的**唯一入口**（spec §4.5.1 / S5.3）。
@@ -216,6 +289,8 @@ export interface DdzSettlementResult {
   spring: 'none' | 'spring' | 'anti-spring';
   landlordScoreChange: number;
   farmerScoreChange: number;
+  /** 仅二人斗地主显式带 2；3 人旧形状省略（缺省 = 3）。 */
+  playerCount?: 2;
 }
 
 /** ack 响应（§6.2）。响应通过 socket.io 的 ack 回调返回，不是独立事件。 */

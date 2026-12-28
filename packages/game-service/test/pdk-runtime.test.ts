@@ -475,7 +475,7 @@ describe('Task 4.1：终局与记录', () => {
 });
 
 describe('Task 4.1：GameModule 注册 PdkRuntime', () => {
-  it('registry 同时注册 doudizhu 与 paodekuai（找不到不回落）', () => {
+  it('registry 同时注册 doudizhu 与 paodekuai（找不到不回落）', async () => {
     const providers = (Reflect.getMetadata('providers', GameModule) ?? []) as Array<
       Record<string, unknown>
     >;
@@ -485,10 +485,17 @@ describe('Task 4.1：GameModule 注册 PdkRuntime', () => {
     expect(registryProvider).toBeDefined();
     const factory = registryProvider!['useFactory'] as (
       ddz: DdzRuntime,
+      ddz2: import('../src/games/ddz2/runtime').Ddz2Runtime,
       pdk: PdkRuntime,
       mahjong: MahjongRuntime,
     ) => GameRegistry;
-    const registry = factory(new DdzRuntime(), new PdkRuntime(), new MahjongRuntime());
+    const { Ddz2Runtime } = await import('../src/games/ddz2/runtime');
+    const registry = factory(
+      new DdzRuntime(),
+      new Ddz2Runtime(),
+      new PdkRuntime(),
+      new MahjongRuntime(),
+    );
     expect(registry.list().sort()).toEqual(['doudizhu', 'mahjong', 'paodekuai']);
   });
 });

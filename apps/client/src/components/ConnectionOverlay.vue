@@ -80,6 +80,12 @@ const message = computed(() => copy.value?.message ?? "");
     <!-- 终态：遮罩 + 卡片，阻断牌桌，等用户做决定。 -->
     <view v-else class="connection-overlay__scrim">
       <view class="connection-overlay__panel">
+        <image
+          class="connection-overlay__icon"
+          src="/static/ui/icon-offline.png"
+          mode="aspectFit"
+          aria-hidden="true"
+        />
         <text class="connection-overlay__title">{{ title }}</text>
         <text class="connection-overlay__message">{{ message }}</text>
         <view class="connection-overlay__actions">
@@ -168,6 +174,10 @@ const message = computed(() => copy.value?.message ?? "");
   background: rgb(0 0 0 / 55%);
   pointer-events: auto;
 }
+.connection-overlay__icon {
+  width: 48px;
+  height: 48px;
+}
 .connection-overlay__panel {
   box-sizing: border-box;
   display: flex;
@@ -211,13 +221,13 @@ const message = computed(() => copy.value?.message ?? "");
   border-color: rgba(160, 170, 190, 0.5);
   border-radius: $ftl-radius-md;
   background: linear-gradient(180deg, rgba(120, 130, 150, 0.35), rgba(80, 90, 110, 0.5));
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25), inset 0 2px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(10px);
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
+    border-color: $ftl-gf-gold-light;
     color: rgba($ftl-color-on-primary, 0.95);
   }
   &:active {
@@ -252,4 +262,10 @@ const message = computed(() => copy.value?.message ?? "");
       inset 0 3px 8px rgb(0 0 0 / 0.2);
   }
 }
+/* 2026-12-26 方案 A：断线/死态浮层 */
+.connection-overlay__toast { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-md; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.connection-overlay__toast-text { color: $ftl-gf-ink; }
+.connection-overlay__panel { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-lg; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.connection-overlay__title { color: $ftl-gf-ink; }
+.connection-overlay__message { color: $ftl-gf-ink-soft; }
 </style>

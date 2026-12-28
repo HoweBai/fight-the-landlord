@@ -50,12 +50,16 @@ import {
 } from '../src/risk/risk.metrics';
 import {
   FUND_OPS_SQL,
+  FUND_PAIR_DDZ2_SQL,
   FUND_PAIR_PDK_SQL,
   FUND_RAKE_COUNTS_DDZ_SQL,
+  FUND_RAKE_COUNTS_DDZ2_SQL,
   FUND_RAKE_COUNTS_PDK_SQL,
   FUND_SAME_DEVICE_DDZ_SQL,
+  FUND_SAME_DEVICE_DDZ2_SQL,
   FUND_SAME_DEVICE_PDK_SQL,
   FUND_WIN_REFS_DDZ_SQL,
+  FUND_WIN_REFS_DDZ2_SQL,
   FUND_WIN_REFS_PDK_SQL,
 } from '../src/risk/fund-scan';
 
@@ -70,13 +74,19 @@ const SPEC_RISK_UPSERT_LOCK_SQL =
   'SELECT id,status,score,handled_by,handled_at,game_type,reasons FROM risk_reviews WHERE user_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE';
 /** 规格 §2.5-2 SQL1（胜率）逐字。 */
 const SPEC_RISK_WIN_RATE_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
+  " UNION ALL " +
+  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 /** 2026-10-25 跑得快胜率 SQL 逐字（spec §5.4）；2026-10-26 加 player_count + 机器人整局剔除。 */
 const SPEC_RISK_WIN_RATE_PDK_SQL =
   "SELECT p.user_id, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, r.player_count";
-/** T12 四川麻将胜率 SQL 逐字（同一口径：随机/金币场、排除机器人整局、只活跃账号）。 */
+/**
+ * T12 四川麻将胜率 SQL 逐字（同一口径：随机/金币场、排除机器人整局、只活跃账号）；
+ * 2026-11-25 T23（spec §4.7 / D17）改**净胜**：`score_change > 0` 且排除 `burn` 花猪座
+ * （`won` 自 T21 起语义为「胡过」，不再作胜率分子）。
+ */
 const SPEC_RISK_WIN_RATE_MAHJONG_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 /** 规格 §2.5-2 SQL2（设备数）逐字。 */
 const SPEC_RISK_DEVICE_COUNT_SQL =
   "SELECT d.user_id, COUNT(DISTINCT d.device_id) AS devices FROM user_devices d JOIN users u ON u.id = d.user_id AND u.status='active' WHERE d.last_seen_at >= ? GROUP BY d.user_id";
@@ -275,10 +285,14 @@ class FakeScanDb {
   failDevice = false;
   /** C3（2026-10-28）：8 条只读查询的回执 + 逐 SQL 故障注入。 */
   fundSameDeviceDdz: Array<Record<string, unknown>> = [];
+  fundSameDeviceDdz2: Array<Record<string, unknown>> = [];
   fundSameDevicePdk: Array<Record<string, unknown>> = [];
   fundPair: Array<Record<string, unknown>> = [];
+  fundPairDdz2: Array<Record<string, unknown>> = [];
   fundCountsDdz: Array<Record<string, unknown>> = [];
   fundRefsDdz: Array<Record<string, unknown>> = [];
+  fundCountsDdz2: Array<Record<string, unknown>> = [];
+  fundRefsDdz2: Array<Record<string, unknown>> = [];
   fundCountsPdk: Array<Record<string, unknown>> = [];
   fundRefsPdk: Array<Record<string, unknown>> = [];
   fundOps: Array<Record<string, unknown>> = [];
@@ -319,14 +333,22 @@ class FakeScanDb {
       switch (sql) {
         case FUND_SAME_DEVICE_DDZ_SQL:
           return Promise.resolve(this.fundSameDeviceDdz);
+        case FUND_SAME_DEVICE_DDZ2_SQL:
+          return Promise.resolve(this.fundSameDeviceDdz2);
         case FUND_SAME_DEVICE_PDK_SQL:
           return Promise.resolve(this.fundSameDevicePdk);
         case FUND_PAIR_PDK_SQL:
           return Promise.resolve(this.fundPair);
+        case FUND_PAIR_DDZ2_SQL:
+          return Promise.resolve(this.fundPairDdz2);
         case FUND_RAKE_COUNTS_DDZ_SQL:
           return Promise.resolve(this.fundCountsDdz);
         case FUND_WIN_REFS_DDZ_SQL:
           return Promise.resolve(this.fundRefsDdz);
+        case FUND_RAKE_COUNTS_DDZ2_SQL:
+          return Promise.resolve(this.fundCountsDdz2);
+        case FUND_WIN_REFS_DDZ2_SQL:
+          return Promise.resolve(this.fundRefsDdz2);
         case FUND_RAKE_COUNTS_PDK_SQL:
           return Promise.resolve(this.fundCountsPdk);
         case FUND_WIN_REFS_PDK_SQL:
@@ -515,6 +537,21 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     expect(RISK_DEVICE_COUNT_SQL).toBe(SPEC_RISK_DEVICE_COUNT_SQL);
     expect(RISK_BANNED_USERS_SQL).toBe(SPEC_RISK_BANNED_USERS_SQL);
     expect(RISK_USER_STATUS_SQL).toBe(SPEC_RISK_USER_STATUS_SQL);
+  });
+
+  it('麻将胜率 = 净胜口径（D17）：score_change > 0 且排除 burn 花猪座；ddz 合并二人场 / pdk 不变', () => {
+    // 净胜分子：规则事件账净额为正（不含 rake/截断），且 burn48 花猪不计胜；
+    // xlch 多胡但净负者（won=1、score_change<=0）不再计胜。
+    expect(RISK_WIN_RATE_MAHJONG_SQL).toContain(
+      "SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins",
+    );
+    expect(RISK_WIN_RATE_MAHJONG_SQL).not.toContain('SUM(p.won)');
+    // xzdd 判定不动：斗地主（3 人 + 2 人）与跑得快 SQL 文本按规格钉住（判胜列不含净胜/花猪语义）。
+    expect(RISK_WIN_RATE_SQL).toBe(SPEC_RISK_WIN_RATE_SQL);
+    expect(RISK_WIN_RATE_SQL).toContain('game_record_players_ddz2p');
+    expect(RISK_WIN_RATE_PDK_SQL).toBe(SPEC_RISK_WIN_RATE_PDK_SQL);
+    expect(RISK_WIN_RATE_SQL).not.toContain('JSON_CONTAINS');
+    expect(RISK_WIN_RATE_PDK_SQL).not.toContain('JSON_CONTAINS');
   });
 
   // ── ReviewsService：状态机（§2.5-3 全行 · ⚙️10 · ⚙️19 自动侧 · ⚙️20）─────
@@ -1589,6 +1626,25 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       });
     });
 
+    it('二人斗地主并入 doudizhu 桶：3 人+2 人行累加而非覆盖', async () => {
+      db.winRows = [
+        { user_id: 'u-ddz2', games: 60, wins: 50 },
+        { user_id: 'u-ddz2', games: 50, wins: 42 },
+      ];
+
+      await mkSvc(makeScanConfig({ minGames: 100, winRateThreshold: 0.8 })).runScanOnce(T0);
+
+      expect(callsByUser()['u-ddz2']).toEqual({
+        score: 25,
+        reasons: [
+          {
+            check: 'winRate',
+            detail: { gameType: 'doudizhu', games: 110, wins: 92, winRate: 92 / 110 },
+          },
+        ],
+      });
+    });
+
     it('跨玩法不聚合：两玩法各自未过 minGames ⇒ 不命中（合并会命中）', async () => {
       db.winRows = [{ user_id: 'u-mix', games: 60, wins: 55 }];
       db.pdkWinRows = [{ user_id: 'u-mix', player_count: 3, games: 60, wins: 55 }];
@@ -1647,7 +1703,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       });
     });
 
-    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 八条 → 自愈名单 → open 计数', async () => {
+    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 十二条 → 自愈名单 → open 计数', async () => {
       await mkSvc().runScanOnce(T0);
 
       expect(db.queries.map((q) => q.sql)).toEqual([
@@ -1657,9 +1713,13 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         SPEC_RISK_DEVICE_COUNT_SQL,
         FUND_SAME_DEVICE_DDZ_SQL,
         FUND_SAME_DEVICE_PDK_SQL,
+        FUND_SAME_DEVICE_DDZ2_SQL,
         FUND_PAIR_PDK_SQL,
+        FUND_PAIR_DDZ2_SQL,
         FUND_RAKE_COUNTS_DDZ_SQL,
         FUND_WIN_REFS_DDZ_SQL,
+        FUND_RAKE_COUNTS_DDZ2_SQL,
+        FUND_WIN_REFS_DDZ2_SQL,
         FUND_RAKE_COUNTS_PDK_SQL,
         FUND_WIN_REFS_PDK_SQL,
         FUND_OPS_SQL,

@@ -18,6 +18,7 @@
 import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import type { Card, PlayerView, RobotDecideRequest, DdzRobotFeatures } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_HAND_RULES, HandType } from '@fight-the-landlord/protocol';
 import { BotPlayer } from '../src/robot/bot.player';
 import { RobotService } from '../src/robot/robot.service';
 import type { RobotPool } from '../src/robot/robot.pool';
@@ -160,19 +161,19 @@ describe('robot.decide —— §9.3 双轨 + C9 降级链（R206）', () => {
   });
 
   it('片② D1/J1：beginner 也走 DouZero，且带 model=sl', async () => {
-    const client = { getMove: vi.fn(async (_ctx: unknown) => [5]) }; // ⚠️ 形参不能省：`mock.calls[0][0]` 才不报 TS2493
+    const client = { getMove: vi.fn(async (_ctx: unknown) => [9]) }; // ⚠️ 形参不能省：`mock.calls[0][0]` 才不报 TS2493
     const player = new BotPlayer(client as unknown as DouZeroClient, asConfigCache(makeConfigCache()));
 
     const res = await player.decide(request({ skillLevel: 'beginner' }));
 
     expect(client.getMove).toHaveBeenCalledTimes(1);
     expect((client.getMove.mock.calls[0][0] as { model: string }).model).toBe('sl');
-    expect(res).toEqual({ kind: 'play', cards: [5], source: 'douzero' });
+    expect(res).toEqual({ kind: 'play', cards: [9], source: 'douzero' });
   });
 
   it('片② D1/J1：advanced 带 model=douzero_ADP；intermediate 带 douzero_WP', async () => {
     for (const [level, model] of [['intermediate', 'douzero_WP'], ['advanced', 'douzero_ADP']] as const) {
-      const client = { getMove: vi.fn(async (_ctx: unknown) => [5]) };
+      const client = { getMove: vi.fn(async (_ctx: unknown) => [9]) };
       const player = new BotPlayer(client as unknown as DouZeroClient, asConfigCache(makeConfigCache()));
       await player.decide(request({ skillLevel: level }));
       expect((client.getMove.mock.calls[0][0] as { model: string }).model).toBe(model);
@@ -192,7 +193,7 @@ describe('robot.decide —— §9.3 双轨 + C9 降级链（R206）', () => {
     cache.modelBySkill.mockReturnValue({
       beginner: 'douzero_ADP', intermediate: 'douzero_ADP', advanced: 'douzero_ADP',
     });
-    const client = { getMove: vi.fn(async (_ctx: unknown) => [5]) };
+    const client = { getMove: vi.fn(async (_ctx: unknown) => [9]) };
     const player = new BotPlayer(client as unknown as DouZeroClient, asConfigCache(cache));
 
     await player.decide(request({ skillLevel: 'beginner' })); // 种子下 = sl；改键后必须随动
@@ -274,3 +275,156 @@ describe('robot.decide —— §9.3 双轨 + C9 降级链（R206）', () => {
  *   ② 「三条语义仍由 `@MessagePattern` 承载」（证明不是连 RPC 一起删了）。
  *   决策链本身的判据（①②③④）保持不变，见本文件上半部分。
  */
+
+describe('robot.decide —— 斗地主牌型规则快照与合法性自检', () => {
+  function leadRequest(over: {
+    hand: number[];
+    rules?: Partial<typeof DEFAULT_DDZ_HAND_RULES>;
+    meta?: DdzRobotFeatures['lastMoveMeta'];
+  }): RobotDecideRequest {
+    const rules = over.rules
+      ? { ...DEFAULT_DDZ_HAND_RULES, ...over.rules }
+      : undefined;
+    const baseFeatures = features({
+      lastMove: [],
+      lastMovePosition: '',
+      lastMoveMeta: over.meta === undefined ? null : over.meta,
+      playedCards: { landlord: [], landlord_down: [], landlord_up: [] },
+      actionSeq: [],
+      ...(rules ? { ddzHandRules: rules } : {}),
+    });
+    return request({
+      view: view({
+        hand: asCards(over.hand),
+        recentActions: [],
+        ...(rules ? { ddzHandRules: rules } : {}),
+      }),
+      features: baseFeatures,
+    });
+  }
+
+  it('自检对默认规则也生效：DouZero 给压不过的单张 5 ⇒ 回落规则引擎 9', async () => {
+    const { bot } = makePlayer(async () => [5]);
+    const result = await bot.decide(request());
+    expect(result).toEqual({ kind: 'play', cards: [9], source: 'rule' });
+  });
+
+  it('规则决策读取 features.ddzHandRules：4 张顺子目标按自定义规则可跟', async () => {
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    const { bot } = makePlayer(async () => {
+      throw new Error('douzero down');
+    });
+    const result = await bot.decide(
+      request({
+        view: view({
+          hand: asCards([4, 5, 6, 7]),
+          recentActions: [{ seat: 2, cards: asCards([3, 4, 5, 6]) }],
+          ddzHandRules: rules,
+        }),
+        features: features({
+          lastMove: [3, 4, 5, 6],
+          lastMoveMeta: { type: HandType.Straight, keyRank: 3, length: 4 },
+          ddzHandRules: rules,
+        }),
+      }),
+    );
+    expect(result).toEqual({ kind: 'play', cards: [4, 5, 6, 7], source: 'rule' });
+  });
+
+  it('DouZero 返回被自定义规则禁用的三带一 ⇒ 自检拒绝并回落规则引擎最小单张', async () => {
+    const { bot } = makePlayer(async () => [3, 3, 3, 4]);
+    const req = leadRequest({
+      hand: [3, 3, 3, 4, 9],
+      rules: { trioWithSingleEnabled: false },
+    });
+    const result = await bot.decide(req);
+    expect(result).toEqual({ kind: 'play', cards: [3], source: 'rule' });
+  });
+
+  it('首出时 DouZero 返回空数组 ⇒ 不是合法 pass，回落规则引擎最小单张', async () => {
+    const { bot } = makePlayer(async () => []);
+    const result = await bot.decide(leadRequest({ hand: [3, 3, 3, 4, 9] }));
+    expect(result).toEqual({ kind: 'play', cards: [3], source: 'rule' });
+  });
+
+  it('lastMoveMeta 缺失：不抛错，空数组按首出回落规则引擎；合法非空按首出处理', async () => {
+    const { bot } = makePlayer(async () => []);
+    const broken = leadRequest({ hand: [3, 3, 3, 4, 9] });
+    delete (broken.features as { lastMoveMeta?: unknown }).lastMoveMeta;
+    expect(await bot.decide(broken)).toEqual({ kind: 'play', cards: [3], source: 'rule' });
+
+    const { bot: bot2 } = makePlayer(async () => [9]);
+    const broken2 = leadRequest({ hand: [3, 3, 3, 4, 9] });
+    delete (broken2.features as { lastMoveMeta?: unknown }).lastMoveMeta;
+    expect(await bot2.decide(broken2)).toEqual({
+      kind: 'play',
+      cards: [9],
+      source: 'douzero',
+    });
+  });
+
+  it('规则来源优先级：features.ddzHandRules 覆盖 view，features 缺省回落 view，两者缺失用默认', async () => {
+    const targetMeta = { type: HandType.Straight, keyRank: 3, length: 4 };
+    const makeReq = (featuresRules: unknown, viewRules: unknown): RobotDecideRequest => {
+      const base = view({
+        hand: asCards([4, 5, 6, 7]),
+        recentActions: [{ seat: 2, cards: asCards([3, 4, 5, 6]) }],
+      });
+      if (viewRules !== undefined) {
+        (base as unknown as { ddzHandRules?: unknown }).ddzHandRules = viewRules;
+      }
+      const f = features({
+        lastMove: [3, 4, 5, 6],
+        lastMoveMeta: targetMeta,
+      });
+      if (featuresRules !== undefined) {
+        (f as unknown as { ddzHandRules?: unknown }).ddzHandRules = featuresRules;
+      }
+      return request({ view: base, features: f });
+    };
+
+    const { bot } = makePlayer(async () => {
+      throw new Error('down');
+    });
+    // features 允许 4 张顺子、view 要求 5 张 ⇒ features 获胜（若 view 获胜会 pass）
+    expect(
+      await bot.decide(
+        makeReq(
+          { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 },
+          { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 5 },
+        ),
+      ),
+    ).toEqual({ kind: 'play', cards: [4, 5, 6, 7], source: 'rule' });
+
+    // features 缺失 ⇒ 回落 view
+    expect(
+      await bot.decide(makeReq(undefined, { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 })),
+    ).toEqual({ kind: 'play', cards: [4, 5, 6, 7], source: 'rule' });
+
+    // 两者缺失 ⇒ 标准规则下 4 张顺子目标无解 ⇒ pass
+    expect(await bot.decide(makeReq(undefined, undefined))).toEqual({
+      kind: 'pass',
+      source: 'rule',
+    });
+  });
+
+  it('自定义规则下合法 DouZero 动作仍来源 douzero', async () => {
+    const rules = { ...DEFAULT_DDZ_HAND_RULES, straightMinLength: 4 };
+    const { bot } = makePlayer(async () => [4, 5, 6, 7]);
+    const result = await bot.decide(
+      request({
+        view: view({
+          hand: asCards([4, 5, 6, 7, 9]),
+          recentActions: [{ seat: 2, cards: asCards([3, 4, 5, 6]) }],
+          ddzHandRules: rules,
+        }),
+        features: features({
+          lastMove: [3, 4, 5, 6],
+          lastMoveMeta: { type: HandType.Straight, keyRank: 3, length: 4 },
+          ddzHandRules: rules,
+        }),
+      }),
+    );
+    expect(result).toEqual({ kind: 'play', cards: [4, 5, 6, 7], source: 'douzero' });
+  });
+});

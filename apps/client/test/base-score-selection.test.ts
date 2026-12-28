@@ -190,7 +190,7 @@ describe('④ 大厅取客户端配置：成功渲染卡，失败**一张卡都�
     await flushPromises();
 
     expect(wrapper.findAll('.lobby__level'), '拿不到档位表就不得渲染任何一档').toHaveLength(0);
-    expect(wrapper.find('.lobby__levels-empty').text()).toContain('档位表加载失败');
+    expect(wrapper.find('.lobby__levels-empty').text()).toContain('场次信息加载失败');
   });
 
   it('code 0 但空表 ⇒ 同样零张卡 + 如实报错', async () => {
@@ -212,7 +212,7 @@ describe('④ 大厅取客户端配置：成功渲染卡，失败**一张卡都�
     await flushPromises();
 
     expect(wrapper.findAll('.lobby__level')).toHaveLength(0);
-    expect(wrapper.find('.lobby__levels-empty').text()).toContain('档位表为空');
+    expect(wrapper.find('.lobby__levels-empty').text()).toContain('暂无可选场次');
   });
 
   it('🔴 fetch 被拒（H5 上会抛出）⇒ 如实报错、零张卡、不炸出 unhandled rejection', async () => {
@@ -226,7 +226,7 @@ describe('④ 大厅取客户端配置：成功渲染卡，失败**一张卡都�
     await flushPromises();
 
     expect(wrapper.findAll('.lobby__level')).toHaveLength(0);
-    expect(wrapper.find('.lobby__levels-empty').text()).toContain('档位表加载失败');
+    expect(wrapper.find('.lobby__levels-empty').text()).toContain('场次信息加载失败');
   });
 
   it('🔴 10004（BACK_TO_LOBBY）⇒ 走 dispatchRestFailure：清本地会话回登录页（R34/R36）', async () => {
@@ -396,7 +396,7 @@ describe('⑧ 档位表失败 ⇒ sticky `levels` 浮层项 +「重试」收口�
 
       const item = () => wrapper.find('[data-notice-id="levels"]');
       expect(item().exists(), '10007 ⇒ 必须出现 levels 浮层项').toBe(true);
-      expect(item().find('.notice__text').text()).toContain('档位表加载失败，请稍后重试');
+      expect(item().find('.notice__text').text()).toContain('场次信息加载失败，请稍后重试');
       const actionLabels = item()
         .findAll('.notice__action')
         .map((a) => a.text().replace(/\s+/g, ' ').trim());

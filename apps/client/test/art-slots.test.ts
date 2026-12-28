@@ -35,6 +35,10 @@ const SLOTS = [
   'ftl-art-countdown',
   'ftl-art-bottom-bar',
   'ftl-art-settlement-ribbon',
+  'ftl-art-panel-texture',
+  'ftl-art-paper-texture',
+  'ftl-art-emblem-jade',
+  'ftl-art-hero-login',
 ] as const;
 
 /** 取一个令牌的真值（未找到返回 null）。 */
@@ -54,7 +58,7 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
    * 都会当场红。这比原形态**更强**：原形态只要求「全是 none」，新形态要求
    * 「每一个都等于**我们说好的那个值**」。
    *
-   * ⚠️ `coin` 的**终态是 `url(...)`**（`dou.png` 早已入库）—— B5 先登记为 `none`（一次只改一处），
+   * ⚠️ `coin` 的**终态是 `url(...)`**（2026-12-24 起为圆金币 `coin.png`，替换旧 `dou.png`）—— B5 先登记为 `none`（一次只改一处），
    * **Task B6 已接通**：值与 `uni.scss` 同步翻成 `url(...)`；把它**改回 `none`** 是「最像正确答案的
    * 那个错」（“还没轮到我接图”）⇒ 本表当场红（B6 变异 M1 自证）。
    *
@@ -71,15 +75,20 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     // 2026-10-12：常态换冷蓝（融入冷蓝牌桌），暖橙旧图下移到 warn 槽只在报单/报双出现
     'ftl-art-count-tile': "url(ftl-asset-url('/static/ui/count-tile.png'))", // 冷蓝牌（2026-10-12 第三次重换）⇒ 容器 36×49
     'ftl-art-count-tile-warn': "url(ftl-asset-url('/static/ui/count-tile-warn.png'))", // 96×132 @2x 预警牌（2026-10-12 重换），仅 --warn
-    'ftl-art-coin': "url('/static/ui/dou.png')", // Task B6 接通（51×51，正方形 ⇒ 容器 28×28 无变形）
+    'ftl-art-coin': "url('/static/ui/coin.png')", // 2026-12-24 换真金币图标（64×64，正方形 ⇒ 容器 28×28 无变形；dou.png 退役）
     'ftl-art-avatar-ring': "url('/static/ui/avatar-ring.png')", // 256×256 正方形圆环
     'ftl-art-bid-badge': "url('/static/ui/bid-badge.png')", // 200×110 白瓷横牌 + 橙金内框
     'ftl-art-countdown': "url('/static/ui/countdown.png')", // 200×200 闹钟（旧 jishianniudi 不接裁决已被新素材满足）
     'ftl-art-bottom-bar': 'none', // 619×122 胶囊；2026-10-11 第七轮起无消费点（HUD 去底）；2026-10-12 素材删除，槽置 none
     'ftl-art-settlement-ribbon': "url('/static/ui/jujsidai.png')", // 片③ 新增（B5 接通）
+    // 2026-12-24 项7：面板轻量暗纹 tile（128×128 无缝，面板 background-image 叠底）
+    'ftl-art-panel-texture': "url(ftl-asset-url('/static/ui/texture-panel.png'))",
+    'ftl-art-paper-texture': "url(ftl-asset-url('/static/ui/texture-paper.png'))",
+    'ftl-art-emblem-jade': "url('/static/ui/emblem-jade.png')",
+    'ftl-art-hero-login': 'none',
   };
 
-  it('九个槽都被**显式登记**，且值逐槽等于约定值（`none` 或 `url(...)`）', () => {
+  it('十个槽都被**显式登记**，且值逐槽等于约定值（`none` 或 `url(...)`）', () => {
     for (const slot of SLOTS) {
       const v = tokenValue(slot);
       expect(v, `未找到素材槽令牌 $${slot}`).not.toBeNull();
@@ -162,14 +171,14 @@ describe('§3.5 素材槽（R733：CSS 兜底 + 可选贴图）', () => {
     ).toBe(true);
   });
 
-  it('正对照：九个槽**都真的被模板/样式引用**（防止「加了令牌却没人用」）', () => {
+  it('正对照：十个槽**都真的被模板/样式引用**（防止「加了令牌却没人用」）', () => {
     /**
      * 已退役槽（2026-10-11 第七轮用户裁决）：HUD 去掉整条胶囊底板 ⇒
      * `ftl-art-bottom-bar` 的消费点（TableHud 的 border-image）被删，但**槽位保留登记**
      * （素材仍在 static/ui/，EXPECTED_SLOT_VALUES 仍钉其值；将来胶囊底栏复活时重新接通即可）。
      * 新增退役槽必须在 uni.scss 该槽注释里写明裁决原因，否则不许进这个表。
      */
-    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar'];
+    const RETIRED: ReadonlyArray<(typeof SLOTS)[number]> = ['ftl-art-bottom-bar', 'ftl-art-hero-login', 'ftl-art-panel-texture'];
     const active = SLOTS.filter((s) => !RETIRED.includes(s));
     const all = sources.map((f) => stripComments(f.content)).join('\n');
     const unused = active.filter((s) => !all.includes(`$${s}`) || all.indexOf(`$${s}`) === all.lastIndexOf(`$${s}`));

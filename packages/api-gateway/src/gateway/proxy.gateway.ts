@@ -19,6 +19,9 @@ import { REDIS, SessionGuard } from '../auth/session.guard';
 // ⚠️ **值导入**（DI 陷阱纪律）：`ClientGateService` 是构造注入的类型，`import type` 会被
 // 擦除 ⇒ 容器解析时是 undefined、启动即崩（只有真容器会报，单测与 tsc 都看不见）。
 import { ClientGateService, classifyClientPlatform } from '../auth/client-gate.service';
+import { MAINTENANCE_WARN_INTERVAL_MS, SiteGateService } from '../auth/site-gate.service';
+import { MAINTENANCE_MESSAGE } from '../auth/maintenance.middleware';
+import { maintenanceBlockedTotal } from '../metrics/maintenance.metrics';
 import {
   acquireWsConnSlot,
   attachWsConnSlot,
@@ -147,6 +150,24 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    * 单位 ms。
    */
   private static readonly IDLE_KICK_MS = 30 * 60 * 1000;
+  /** 维护拒绝 warn 限频（同 transport 5s 一条；计数不限频）。 */
+  private lastMaintenanceWarnAt = 0;
+
+  private warnMaintenanceBlocked(detail: string): void {
+    const now = Date.now();
+    if (now - this.lastMaintenanceWarnAt >= MAINTENANCE_WARN_INTERVAL_MS) {
+      this.lastMaintenanceWarnAt = now;
+      this.logger.warn(`site maintenance blocked transport=ws detail=${detail}`);
+    }
+  }
+
+  /** 维护开启时既有连接上被拦截的入局类 C→S 消息（在途对局动作与离房放行）。 */
+  private static readonly MAINTENANCE_BLOCKED_MESSAGES = new Set<string>([
+    'room.match',
+    'room.match.extend',
+    'room.unmatch',
+    'room.join',
+  ]);
 
   constructor(
     private readonly jwtService: JwtService,
@@ -156,6 +177,8 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     @Inject(REDIS) private readonly redis: Redis,
     /** 客户端接入片 T6：端闸（与 HTTP 第 0 步**共用同一服务与同一分类器** —— T5）。 */
     private readonly clientGate: ClientGateService,
+    /** 紧急止血（2026-12-26）：全站维护闸。 */
+    private readonly siteGate: SiteGateService,
   ) {
     // 装饰器里的 `allowRequest` 是模块级闭包（见 `delegateAllowRequest` 的注释），
     // 这里把自己登记进去 —— 逻辑体只有 `checkAllowRequest` 一处。
@@ -298,6 +321,31 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     // ① 客户端 → 下游（只允许契约内的 C→S 消息名）。必须在任何 await 之前注册。
     for (const type of CLIENT_MESSAGE_TYPES) {
       client.on(type, (data: unknown, ack?: (response: unknown) => void) => {
+        // 紧急止血：维护开启时既有连接上的入局类消息在入队/转发**之前**拦截。
+        if (
+          ProxyGateway.MAINTENANCE_BLOCKED_MESSAGES.has(type) &&
+          this.siteGate.maintenanceEnabled()
+        ) {
+          maintenanceBlockedTotal.inc({ transport: 'ws' });
+          this.warnMaintenanceBlocked(type);
+          if (typeof ack === 'function') {
+            ack({
+              code: ErrCode.SERVICE_MAINTENANCE,
+              message: MAINTENANCE_MESSAGE,
+              data: null,
+            });
+          } else {
+            try {
+              client.emit('system.error', {
+                version: 0,
+                payload: { code: ErrCode.SERVICE_MAINTENANCE, message: MAINTENANCE_MESSAGE },
+              });
+            } catch {
+              // 尽力而为；消息不转发即已拦截。
+            }
+          }
+          return;
+        }
         // C→S 应用帧：更新时间戳（会话刚创建的 0 值也在第一次业务帧时覆盖）
         this.lastAppFrameAt.set(client.id, Date.now());
         if (!roomSock || !roomSock.connected) {
@@ -338,6 +386,14 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
         );
       });
     });
+
+    // 紧急止血：全站维护闸（先于端闸与验签；位次在 disconnect 注册之后——保住名额释放）。
+    if (this.siteGate.maintenanceEnabled()) {
+      maintenanceBlockedTotal.inc({ transport: 'ws' });
+      this.warnMaintenanceBlocked('handshake');
+      this.rejectHandshake(client, ErrCode.SERVICE_MAINTENANCE, MAINTENANCE_MESSAGE);
+      return;
+    }
 
     // 客户端接入闸（先于验签：端关了不必验签；位次在 disconnect 注册之后——保住名额释放）。
     const platform = classifyClientPlatform(auth.clientPlatform);

@@ -187,6 +187,18 @@ describe('routeClientMessage', () => {
       expect(redis.zadd).toHaveBeenCalledWith('ratelimit:ws-risk:alice', expect.any(Number), expect.any(String));
     });
 
+    it('旗在 ⇒ 3/1s 档**并发**也只放行 3 条（判定与记账必须原子）', async () => {
+      const { deps, redis } = makeDeps();
+      await redis.set('risk:limit:alice', JSON.stringify({ source: 'manual', at: Date.now() }));
+      const sock = makeSocket('alice');
+
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () => route(deps, sock, C('room.unmatch'))),
+      );
+      expect(results.filter((r) => r.code === 0)).toHaveLength(3);
+      expect(results.filter((r) => r.code === 10006)).toHaveLength(3);
+    });
+
     it('旗无 ⇒ **20/5s 原样**（负对照）：第 4 条不禁，且键仍是 ratelimit:ws:{socketId}', async () => {
       const { deps, redis } = makeDeps();
       const sock = makeSocket('alice');
@@ -659,6 +671,38 @@ describe('routeClientMessage', () => {
       expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('doudizhu');
     });
 
+    /**
+     * 麻将两变体（2026-12-05，B3 / spec §6.3）：practice 好友房闸按 `matchVariant` 读 ——
+     * 麻将两变体各自一份 `friendRoomEnabled`，缺省（旧客户端）归一 xzdd。
+     */
+    it('C1 边界 + B3：麻将 practice 好友房闸按变体读取（matchVariant 透传）', async () => {
+      const { deps, match, configCache } = makeDeps();
+      configCache.friendRoomEnabled.mockImplementation(
+        (gameType: string, variant?: string) => gameType !== 'mahjong' || variant === 'xlch',
+      );
+
+      // xzdd 关 ⇒ 12006（缺省变体 = xzdd，不读 xlch 的开关）
+      const offXzdd = await route(
+        deps,
+        makeSocket('alice'),
+        C('room.match', { mode: 'practice', baseScore: 15, gameType: 'mahjong', variant: 'xzdd' }),
+      );
+      expect(offXzdd.code).toBe(ErrCode.FRIEND_ROOM_FAILED);
+      expect(offXzdd.code).toBe(12006);
+      expect(match.addToQueue).not.toHaveBeenCalled();
+
+      // xlch 开（先把变体闸打开）⇒ 入队
+      configCache.mahjongVariantEnabled.mockReturnValue(true);
+      const onXlch = await route(
+        deps,
+        makeSocket('alice'),
+        C('room.match', { mode: 'practice', baseScore: 15, gameType: 'mahjong', variant: 'xlch' }),
+      );
+      expect(onXlch.code).toBe(0);
+      expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xzdd');
+      expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('mahjong', 'xlch');
+    });
+
     it('C4：余额 < baseScore × entryMultiplier ⇒ 14003（消息含所需金额）、不入队', async () => {
       const { deps, match, configCache, currency } = makeDeps();
       configCache.goldRoomEnabled.mockReturnValue(true);
@@ -669,7 +713,7 @@ describe('routeClientMessage', () => {
 
       expect(ack.code).toBe(ErrCode.E_ENTRY_THRESHOLD); // 14003
       expect(ack.code).toBe(14003);
-      expect(ack.message).toBe('金币不足：该场次需要 ≥ 150'); // needed = 15 × 10（须含具体金额）
+      expect(ack.message).toBe('金币不足：该场次需要金币 ≥ 150'); // needed = 15 × 10（须含具体金额）
       expect(match.addToQueue).not.toHaveBeenCalled();
     });
 
@@ -718,7 +762,7 @@ describe('routeClientMessage', () => {
         );
 
         expect(ack.code, `pdk ${playerCount}p 149`).toBe(14003);
-        expect(ack.message).toBe('金币不足：该场次需要 ≥ 150');
+        expect(ack.message).toBe('金币不足：该场次需要金币 ≥ 150');
         expect(match.addToQueue).not.toHaveBeenCalled();
 
         currency.get.mockResolvedValue({
@@ -986,6 +1030,45 @@ describe('routeClientMessage', () => {
     expect((ack.data as { seat: number }).seat).toBe(0); // 下标会给出 1
     const data = ack.data as { players: Array<{ id: string; seat: number }> };
     expect(data.players.map((p) => p.seat)).toEqual([2, 0, 1]); // 顺序 = room.players 的顺序
+  });
+
+  it('room.join：waiting 房总闸关/人数闸关 ⇒ 12012；playing 不拦', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    rooms.findOne.mockResolvedValue({ ...roomInfo('ROOM1'), gameType: 'doudizhu' });
+    configCache.doudizhuEnabled.mockReturnValue(false);
+    const closed = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM1' }));
+    expect(closed.code).toBe(ErrCode.GAME_UNAVAILABLE);
+
+    rooms.findOne.mockResolvedValue({
+      ...roomInfo('ROOM2'),
+      gameType: 'doudizhu',
+      status: 'playing',
+    });
+    const playing = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM2' }));
+    expect(playing.code).not.toBe(ErrCode.GAME_UNAVAILABLE);
+
+    configCache.doudizhuEnabled.mockReturnValue(true);
+    configCache.paodekuaiEnabled.mockReturnValue(true);
+    rooms.findOne.mockResolvedValue({
+      ...roomInfo('ROOM3'),
+      gameType: 'paodekuai',
+      maxPlayers: 4,
+    });
+    const pdkOff = await route(
+      deps,
+      makeSocket('alice'),
+      C('room.join', { roomCode: 'ROOM3', gameType: 'paodekuai' }),
+    );
+    expect(pdkOff.code).toBe(ErrCode.GAME_UNAVAILABLE);
+  });
+
+  it('room.join：practice waiting 房好友房关 ⇒ 12006（REST/WS 同矩阵）', async () => {
+    const { deps, rooms, configCache } = makeDeps();
+    rooms.findOne.mockResolvedValue({ ...roomInfo('ROOM4'), mode: 'practice' });
+    configCache.friendRoomEnabled.mockReturnValue(false);
+    const ack = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM4' }));
+    expect(ack.code).toBe(ErrCode.FRIEND_ROOM_FAILED);
+    expect(configCache.friendRoomEnabled).toHaveBeenCalledWith('doudizhu');
   });
 
   it('room.join returns the trimmed RoomPlayer list and records seat owners', async () => {

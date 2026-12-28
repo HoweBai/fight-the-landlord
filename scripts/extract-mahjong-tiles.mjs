@@ -1,15 +1,4 @@
 /**
- * @deprecated 2026-11-02 起由 `scripts/build-mahjong-tile-set.py` 取代。
- *
- * 旧素材（幼麟棋牌 babykylin_scmj）已整批替换为 FluffyStuff CC0 牌面；
- * 本脚本保留仅作历史追溯，**拒绝运行**以免把新素材覆盖回旧图。
- */
-console.error(
-  '已退役：2026-11-02 起由 scripts/build-mahjong-tile-set.py 取代；拒绝运行以免覆盖新素材。',
-);
-process.exit(1);
-
-/**
  * 从 babykylin_scmj 的 Cocos Creator Atlas (plist + PNG) 切出独立麻将牌面 PNG。
  *
  * 用法：
@@ -67,8 +56,20 @@ const MJROOM_FILES = [
 /** babykylin → ftl 文件名映射 */
 const SUIT_MAP = { character: 'wan', dot: 'tong', bamboo: 'tiao' };
 
-/** 需要切的正脸 regex（跳过字牌花牌） */
+/** 需要切的正脸 regex（数牌 1..9） */
 const KEEP_RE = /^[MBLR]_(character|dot|bamboo)_([1-9])\.png$/;
+
+/** 字牌映射：风（s=3 r=1..4 东南西北）、箭（s=4 r=1..3 中发白）。 */
+const HONOR_MAP = {
+  wind_east: ['feng', 1],
+  wind_south: ['feng', 2],
+  wind_west: ['feng', 3],
+  wind_north: ['feng', 4],
+  red: ['jian', 1],
+  green: ['jian', 2],
+  white: ['jian', 3],
+};
+const HONOR_RE = /^[MBLR]_(wind_east|wind_south|wind_west|wind_north|red|green|white)\.png$/;
 
 /* ===================================================================== *
  * Plist 解析（regex 提取，无需 XML 库）
@@ -194,14 +195,19 @@ async function main() {
     console.log('  Plist frame 数:', Object.keys(frames).length);
 
     for (const [key, info] of Object.entries(frames)) {
+      let outName;
       const m = KEEP_RE.exec(key);
-      if (!m) {
-        skipped.push(key);
-        continue;
+      if (m) {
+        outName = `${SUIT_MAP[m[1]]}-${m[2]}.png`;
+      } else {
+        const h = HONOR_RE.exec(key);
+        if (!h) {
+          skipped.push(key);
+          continue;
+        }
+        const [suit, rank] = HONOR_MAP[h[1]];
+        outName = `${suit}-${rank}.png`;
       }
-      const suit = SUIT_MAP[m[1]];
-      const rank = m[2];
-      const outName = `${suit}-${rank}.png`;
       const outPath = join(outDir, outName);
       cutFrame(atlasImg, info, outPath);
       total++;
@@ -265,7 +271,7 @@ async function main() {
   console.log(`\n=== 切图完成：${total} 张牌面 ===`);
   console.log('每方向文件数:', perDir);
   if (skipped.length > 0) {
-    console.log(`跳过 ${skipped.length} 个 frame（字牌花牌等），前 10 个:`, skipped.slice(0, 10));
+    console.log(`跳过 ${skipped.length} 个 frame（花牌等），前 10 个:`, skipped.slice(0, 10));
   }
 }
 

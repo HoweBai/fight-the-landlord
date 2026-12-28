@@ -9,6 +9,7 @@ import { RedisProviderModule } from '../redis.provider.module';
 import { ROBOT_RPC_PROXY, robotClientOptions } from '../rpc/rpc.options';
 import { GameRegistry } from '../games/registry';
 import { DdzRuntime } from '../games/ddz/runtime';
+import { Ddz2Runtime } from '../games/ddz2/runtime';
 import { PdkRuntime } from '../games/pdk/runtime';
 import { MahjongRuntime } from '../games/mahjong/runtime';
 
@@ -52,18 +53,25 @@ import { MahjongRuntime } from '../games/mahjong/runtime';
     },
     // 多玩法片 S1/S4：runtime 注册表（斗地主 + 跑得快；未知玩法 `get` 响亮失败）。
     { provide: DdzRuntime, useValue: new DdzRuntime() },
+    { provide: Ddz2Runtime, useValue: new Ddz2Runtime() },
     { provide: PdkRuntime, useValue: new PdkRuntime() },
     { provide: MahjongRuntime, useValue: new MahjongRuntime() },
     {
       provide: GameRegistry,
-      useFactory: (ddz: DdzRuntime, pdk: PdkRuntime, mahjong: MahjongRuntime) => {
+      useFactory: (
+        ddz: DdzRuntime,
+        ddz2: Ddz2Runtime,
+        pdk: PdkRuntime,
+        mahjong: MahjongRuntime,
+      ) => {
         const registry = new GameRegistry();
-        registry.register(ddz);
+        registry.register(ddz, { playerCounts: [3] });
+        registry.register(ddz2, { playerCounts: [2] });
         registry.register(pdk);
         registry.register(mahjong);
         return registry;
       },
-      inject: [DdzRuntime, PdkRuntime, MahjongRuntime],
+      inject: [DdzRuntime, Ddz2Runtime, PdkRuntime, MahjongRuntime],
     },
   ],
   exports: [GameService],

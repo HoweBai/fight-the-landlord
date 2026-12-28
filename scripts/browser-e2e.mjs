@@ -320,6 +320,7 @@ const READ_STATE = `(() => {
     isMyTurn: store.isMyTurn,
     gameType: store.view?.gameType ?? 'doudizhu',
     pdkPlayerCount: store.view?.playerCount ?? null,
+    pdkCurrentPlayer: store.view?.currentPlayer ?? null,
     pdkCanPass: store.view?.canPass ?? null,
     // 跑得快用服务端 canPass（pdkCanPass）；这里的窗口推断只服务斗地主（窗口 2）。
     // 等价性（「窗口里有非 null」⟺「lastPlayedHand !== null」）由 shared/ddz/recent.test.ts 的
@@ -418,6 +419,23 @@ async function waitForSelectorCount(cdp, selector, min, timeoutMs = 12000) {
   return n;
 }
 
+/**
+ * 等「**可见**元素」达到 N 个（方案 2 大厅：非当前分类的卡片仍在 DOM，但 v-show display:none）。
+ * `offsetParent === null` 对自身或祖先 display:none 的元素成立 ⇒ 只数当前分类可见卡。
+ */
+async function waitForVisibleSelectorCount(cdp, selector, min, timeoutMs = 12000) {
+  const deadline = Date.now() + timeoutMs;
+  let n = 0;
+  while (Date.now() < deadline) {
+    n = await cdp.eval(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.offsetParent !== null).length`,
+    );
+    if (n >= min) return n;
+    await sleep(150);
+  }
+  return n;
+}
+
 async function registerFresh(cdp) {
   const phone = `1${String(Date.now()).slice(-9)}${Math.floor(Math.random() * 10)}`;
   /**
@@ -496,11 +514,14 @@ async function matchAndWaitDeal(cdp, label) {
    * 现在按**两步**走，并各留一条判据：这正是本片要守的那条行为变更。
    */
   await waitForSelector(cdp, '.lobby__mode, .game__match .btn', 20000);
-  const onLobby = await cdp.eval(`document.querySelectorAll('.lobby__mode').length`);
+  const onLobby = await cdp.eval(
+    `[...document.querySelectorAll('.lobby__mode')].filter((el) => el.offsetParent !== null).length`,
+  );
   if (onLobby > 0) {
-    // ① 点玩法卡：**只切换选中、不得跳页**
+    // ① 点可见玩法卡：**只切换选中、不得跳页**（方案 2：隐藏分类的卡仍在 DOM）
     const clickedMode = await cdp.eval(`(() => {
-      const el = document.querySelector('.lobby__mode');
+      const el = [...document.querySelectorAll('.lobby__mode')].find((x) => x.offsetParent !== null)
+        || document.querySelector('.lobby__mode');
       if (!el) return 'not-found';
       el.click();
       return 'clicked';
@@ -751,7 +772,7 @@ async function ensureGamePage(cdp, label) {
   if (st.page === 'lobby') {
     // ⚠️ 片② 客户端：点玩法卡**只切换选中**，进页要点**底分卡**（片规格 §3 裁决一）。
     await waitForSelector(cdp, '.lobby__mode', 20000);
-    await cdp.eval(`(() => { const el = document.querySelector('.lobby__mode'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
+    await cdp.eval(`(() => { const el = [...document.querySelectorAll('.lobby__mode')].find((x) => x.offsetParent !== null) || document.querySelector('.lobby__mode'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
     await waitForSelector(cdp, '.lobby__level', 20000);
     await cdp.eval(`(() => { const el = document.querySelector('.lobby__level'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
     st = await waitFor(cdp, `${label}：进入开始游戏页`, (s) => s.page === 'game', 15000);
@@ -1094,17 +1115,24 @@ async function runPdkScenario(cdp, playerCount = 3) {
   await newPageSession(cdp, 'S6.4（跑得快）');
   await registerFresh(cdp);
 
-  // ① 大厅：跑得快卡片可见（enabled=true 生效）并点选
-  const modeReady = await waitForSelectorCount(cdp, '.lobby__mode', 2, 20000);
-  // 卡片文本 = 图标兜底首字 + 名称 + tagline ⇒ 不能按整卡 textContent 精确匹配，按 `.lobby__mode-name` 找。
+  // ① 大厅：先确保扑克分类页签选中（若存在），再找**可见**的跑得快卡并点选
+  await waitForSelector(cdp, '.lobby__mode', 20000);
+  await cdp.eval(`(() => {
+    const tabs = [...document.querySelectorAll('.lobby__family-tab')];
+    const poker = tabs.find((t) => t.querySelector('.lobby__family-name')?.textContent.trim() === '扑克');
+    if (poker && poker.getAttribute('aria-selected') !== 'true') poker.click();
+    return poker ? 'ok' : 'no-tabs';
+  })()`);
+  const modeReady = await waitForVisibleSelectorCount(cdp, '.lobby__mode', 1, 20000);
+  // 卡片内含图标（image）+ 名称 + tagline ⇒ 不能按整卡 textContent 精确匹配，按 `.lobby__mode-name` 找。
   const clickedMode = await cdp.eval(`(() => {
-    const cards = [...document.querySelectorAll('.lobby__mode')];
+    const cards = [...document.querySelectorAll('.lobby__mode')].filter((c) => c.offsetParent !== null);
     const el = cards.find((c) => c.querySelector('.lobby__mode-name')?.textContent.trim() === '跑得快');
     if (!el) return 'not-found';
     el.click();
     return 'clicked';
   })()`);
-  check('S6.4：大厅渲染出「跑得快」玩法卡（配置开关已生效）', modeReady >= 2 && clickedMode === 'clicked', `mode=${clickedMode} cards=${modeReady}`);
+  check('S6.4：大厅渲染出「跑得快」玩法卡（配置开关已生效）', modeReady >= 1 && clickedMode === 'clicked', `mode=${clickedMode} cards=${modeReady}`);
   await waitForSelector(cdp, '.lobby__level', 20000);
   await cdp.eval(`(() => { const el = document.querySelector('.lobby__level'); if (!el) return 'not-found'; el.click(); return 'clicked'; })()`);
   const gamePage = await waitFor(cdp, 'S6.4：进入玩法页', (s) => s.page === 'game', 15000);
@@ -1147,6 +1175,20 @@ async function runPdkScenario(cdp, playerCount = 3) {
     !dealt.__timeout,
     `gameType=${dealt.gameType} playerCount=${dealt.pdkPlayerCount} state=${dealt.viewState} hand=${dealt.hand} room=${dealt.roomCode ?? '(无)'} matching=${dealt.matching} notice=${dealt.notice ?? '(无)'}`,
   );
+  if (playerCount === 2) {
+    // store 的 page=table/playerCount 早于牌桌 DOM 挂载 ⇒ 计数/量几何前先有界等 DOM。
+    await waitForSelector(cdp, '.pdk__two-opp', 12000);
+    await waitForSelector(cdp, '.pdk__two-play', 12000);
+    await waitForSelector(cdp, '.pdk__two-center', 12000);
+    await waitForSelector(cdp, '.pdk__me', 12000);
+  }
+  if (playerCount === 4) {
+    // 4 人：等紧凑环绕牌桌 DOM 挂载完整（座位 3 + stage + top slot + compact 3）再计数/量几何。
+    await waitForSelectorCount(cdp, '.pdk__four .pdk__seat', 3, 12000);
+    await waitForSelector(cdp, '.pdk__four-stage', 12000);
+    await waitForSelector(cdp, '.pdk__four-slot--top', 12000);
+    await waitForSelectorCount(cdp, '.pdk__four .seat--compact', 3, 12000);
+  }
   const opponentSeats = await cdp.eval(`document.querySelectorAll('.pdk__seat').length`);
   check(
     `S6.4(${playerCount}p)：对手座位数 = playerCount - 1`,
@@ -1154,19 +1196,158 @@ async function runPdkScenario(cdp, playerCount = 3) {
     `.pdk__seat = ${opponentSeats}`,
   );
   if (playerCount === 4) {
+    try {
+      // 750 是最紧档；headless 默认 4:3 会漏测纵向预算，量几何前强制切 16:9。
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 720,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      let vp = null;
+      const vpDeadline = Date.now() + 3000;
+      while (Date.now() < vpDeadline) {
+        vp = await cdp.eval(`(() => {
+          const c = document.querySelector('.stage .canvas');
+          const r = c ? c.getBoundingClientRect() : null;
+          return { w: window.innerWidth, h: window.innerHeight, cw: r ? r.width : 0, ch: r ? r.height : 0 };
+        })()`);
+        if (
+          vp &&
+          vp.w === 1280 &&
+          vp.h === 720 &&
+          Math.abs(vp.cw - 1280) <= 2 &&
+          Math.abs(vp.ch - 720) <= 2
+        ) {
+          break;
+        }
+        await sleep(100);
+      }
+      const viewportOk =
+        vp !== null &&
+        vp.w === 1280 &&
+        vp.h === 720 &&
+        Math.abs(vp.cw - 1280) <= 2 &&
+        Math.abs(vp.ch - 720) <= 2;
+      check('S6.4(4p)：16:9 视口（1280×720）已生效', viewportOk, JSON.stringify(vp));
+      const state = await cdp.eval(READ_STATE);
+      const geometry = await cdp.eval(`(() => {
+        const top = document.querySelector('.pdk__seat--top');
+        const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
+        const right = document.querySelector('.pdk__seat--right');
+        const stage = document.querySelector('.pdk__four-stage');
+        const canvas = document.querySelector('.stage .canvas');
+        const bar = document.querySelector('.pdk__action-bar');
+        const topSlot = document.querySelector('.pdk__four-slot--top');
+        const topTimer = document.querySelector('.pdk__four-timer--top .turn-timer');
+        const board = document.querySelector('.pdk');
+        if (!top || !left || !right || !stage || !canvas || !bar || !topSlot || !board) return null;
+        const rect = (el) => {
+          const b = el.getBoundingClientRect();
+          return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+        };
+        return {
+          top: rect(top),
+          left: rect(left),
+          right: rect(right),
+          stage: rect(stage),
+          canvas: rect(canvas),
+          board: rect(board),
+          bar: rect(bar),
+          topSlot: rect(topSlot),
+          topTimer: topTimer ? rect(topTimer) : null,
+          compactCount: document.querySelectorAll('.pdk__four .seat--compact').length,
+        };
+      })()`);
+      check(
+        'S6.4(4p)：顶部对家在左右座上方',
+        geometry !== null &&
+          geometry.top.bottom <= Math.max(geometry.left.top, geometry.right.top) + 1,
+        JSON.stringify(geometry),
+      );
+      const canvasCenter = geometry ? (geometry.canvas.left + geometry.canvas.right) / 2 : 0;
+      const topCenter = geometry ? (geometry.top.left + geometry.top.right) / 2 : 0;
+      const stageCenter = geometry ? (geometry.stage.left + geometry.stage.right) / 2 : 0;
+      const centerTol = geometry ? geometry.canvas.width * 0.05 : 0;
+      check(
+        'S6.4(4p)：紧凑环绕几何（三座 compact、中央舞台居中且不重叠）',
+        geometry !== null &&
+          geometry.compactCount === 3 &&
+          Math.abs(topCenter - canvasCenter) <= centerTol &&
+          Math.abs(stageCenter - topCenter) <= centerTol &&
+          geometry.stage.left >= geometry.left.right - 1 &&
+          geometry.stage.right <= geometry.right.left + 1 &&
+          geometry.stage.top >= geometry.top.bottom - 1 &&
+          geometry.stage.bottom <= geometry.bar.top + 1 &&
+          (!geometry.topTimer || geometry.topTimer.bottom <= geometry.topSlot.top + 1),
+        JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
+      );
+      check(
+        'S6.4(4p)：对家出牌槽跨两列并居中',
+        geometry !== null &&
+          Math.abs((geometry.topSlot.left + geometry.topSlot.right) / 2 - stageCenter) <= 1 &&
+          geometry.topSlot.width >= geometry.stage.width - 1,
+        JSON.stringify({ ...geometry, currentPlayer: state.pdkCurrentPlayer }),
+      );
+      check(
+        'S6.4(4p)：牌桌铺满画布（.pdk 宽高 ≥ 96% 画布）',
+        geometry !== null &&
+          geometry.board.width >= geometry.canvas.width * 0.96 &&
+          geometry.board.height >= geometry.canvas.height * 0.96,
+        JSON.stringify({
+          board: geometry?.board,
+          canvas: geometry?.canvas,
+          currentPlayer: state.pdkCurrentPlayer,
+        }),
+      );
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+    }
+  }
+  if (playerCount === 2) {
     const geometry = await cdp.eval(`(() => {
-      const top = document.querySelector('.pdk__seat--top');
-      const left = document.querySelector('.pdk__seat:not(.pdk__seat--top):not(.pdk__seat--right)');
-      const right = document.querySelector('.pdk__seat--right');
-      if (!top || !left || !right) return null;
-      const t = top.getBoundingClientRect();
-      const l = left.getBoundingClientRect();
-      const r = right.getBoundingClientRect();
-      return { topBottom: t.bottom, leftTop: l.top, rightTop: r.top };
+      const opp = document.querySelector('.pdk__two-opp');
+      const play = document.querySelector('.pdk__two-play');
+      const center = document.querySelector('.pdk__two-center');
+      const me = document.querySelector('.pdk__me');
+      const bar = document.querySelector('.pdk__action-bar');
+      const canvas = document.querySelector('.stage .canvas');
+      if (!opp || !play || !center || !me || !bar) return null;
+      const o = opp.getBoundingClientRect();
+      const p = play.getBoundingClientRect();
+      const c = center.getBoundingClientRect();
+      const m = me.getBoundingClientRect();
+      const cv = canvas ? canvas.getBoundingClientRect() : null;
+      let actionContentTop = Infinity;
+      if (bar) {
+        for (const el of bar.querySelectorAll('*')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) actionContentTop = Math.min(actionContentTop, r.top);
+        }
+      }
+      const centerX = cv ? (cv.left + cv.right) / 2 : window.innerWidth / 2;
+      const width = cv ? cv.width : window.innerWidth;
+      return {
+        centerOffset: Math.abs((o.left + o.right) / 2 - centerX),
+        canvasWidth: width,
+        oppBottom: o.bottom,
+        playTop: p.top,
+        playBottom: p.bottom,
+        centerTop: c.top,
+        centerBottom: c.bottom,
+        actionContentTop,
+        meTop: m.top,
+      };
     })()`);
     check(
-      'S6.4(4p)：顶部对家在左右座上方',
-      geometry !== null && geometry.topBottom <= Math.max(geometry.leftTop, geometry.rightTop),
+      'S6.4(2p)：对手组水平居中、出牌区在其下方且不越手牌区/动作栏、中央提示不压牌',
+      geometry !== null &&
+        geometry.centerOffset <= geometry.canvasWidth * 0.05 &&
+        geometry.playTop >= geometry.oppBottom - 1 &&
+        geometry.playBottom <= geometry.meTop &&
+        geometry.playBottom <= geometry.actionContentTop + 1 &&
+        geometry.centerTop >= geometry.playBottom - 1 &&
+        geometry.centerBottom <= geometry.actionContentTop + 1,
       JSON.stringify(geometry),
     );
   }

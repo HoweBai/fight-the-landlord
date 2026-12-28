@@ -66,7 +66,8 @@ describe('WS room.join 的 gameType 守卫（Task 2.2）', () => {
   }
 
   it('旧客户端（无 gameType）进跑得快房 ⇒ ack 12012；不 join socket、不 touch、不清票', async () => {
-    const { deps, rooms, reconnect, match } = makeDeps();
+    const { deps, rooms, reconnect, match, configCache } = makeDeps();
+    configCache.paodekuaiEnabled.mockReturnValue(true);
     rooms.findOne.mockResolvedValue(roomOf('paodekuai'));
 
     const socket = sock();
@@ -79,7 +80,8 @@ describe('WS room.join 的 gameType 守卫（Task 2.2）', () => {
   });
 
   it('带正确 gameType ⇒ 正常入座（旧客户端进斗地主房同样放行）', async () => {
-    const { deps, rooms } = makeDeps();
+    const { deps, rooms, configCache } = makeDeps();
+    configCache.paodekuaiEnabled.mockReturnValue(true);
     rooms.findOne.mockResolvedValue(roomOf('paodekuai'));
 
     const pdkAck = await route(
@@ -96,7 +98,8 @@ describe('WS room.join 的 gameType 守卫（Task 2.2）', () => {
   });
 
   it('入座后的 room.state_update 回调带 gameType/playerCount（WS 出站由 gateway 组装）', async () => {
-    const { deps, rooms, roomStateEvents } = makeDeps();
+    const { deps, rooms, roomStateEvents, configCache } = makeDeps();
+    configCache.paodekuaiEnabled.mockReturnValue(true);
     rooms.findOne.mockResolvedValue(roomOf('paodekuai'));
 
     await route(deps, sock(), C('room.join', { roomCode: 'ROOM1', gameType: 'paodekuai' }));

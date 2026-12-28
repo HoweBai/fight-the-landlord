@@ -107,7 +107,22 @@ export function recordOutboxField(
 export function isValidRecordRequest(value: unknown): value is RecordWriteRequest {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Partial<RecordWriteRequest>;
+  const isDdz2Request =
+    r.playerCount === 2 && (r.gameType === undefined || r.gameType === 'doudizhu');
+  const ddz2ShapeOk =
+    !isDdz2Request ||
+    (typeof r.bottomCards === 'string' &&
+      /^[0-9a-f]{6}$/.test(r.bottomCards) &&
+      typeof r.deadCards === 'string' &&
+      /^[0-9a-f]{18}$/.test(r.deadCards) &&
+      Array.isArray(r.seats) &&
+      r.seats.every((s) => typeof s.hand === 'string' && /^[0-9a-f]{42}$/.test(s.hand)) &&
+      Number.isInteger(r.letCount) &&
+      r.letCount! >= 0 &&
+      r.letCount! <= 5 &&
+      r.grabCount === r.letCount);
   return (
+    ddz2ShapeOk &&
     typeof r.roomCode === 'string' &&
     r.roomCode.length > 0 &&
     Number.isInteger(r.gameVersion) &&
@@ -383,10 +398,12 @@ export class RecordOutboxService {
     const sizes = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     const oldest = new Map<GameType, number>([
       ['doudizhu', 0],
       ['paodekuai', 0],
+      ['mahjong', 0],
     ]);
     let bad = 0;
     for (const [field, raw] of snapshot) {
@@ -412,7 +429,7 @@ export class RecordOutboxService {
     if (bad > 0) {
       this.logger.warn(`record outbox gauge: ${bad} unparseable/invalid entr(ies) counted as doudizhu`);
     }
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       setGame(recordOutboxSize, gameType, sizes.get(gameType) ?? 0);
       setGame(recordOutboxOldestSeconds, gameType, oldest.get(gameType) ?? 0);
     }

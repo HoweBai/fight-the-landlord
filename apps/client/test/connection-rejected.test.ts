@@ -100,16 +100,44 @@ describe('N15：服务端踢线后的重连处置（R166）', () => {
     socket.emitDisconnect('io server disconnect');
 
     expect(reasons.map((r) => r.kind)).toEqual(['server_rejected']);
-    expect(reasons[0]!.message).toBe('当前客户端已暂停服务，请稍后再试或更换客户端');
+    expect(reasons[0]!.message).toBe('当前版本已暂停服务，请稍后再试或升级版本');
     expect(reasons[0]!.message, '不得再呈诊断串').not.toContain('服务端拒绝该连接');
     expect(reasons[0]!.message).not.toContain('10008');
-    expect(notices.some((n) => n.level === 'error' && n.text.includes('当前客户端已暂停服务'))).toBe(true);
+    expect(notices.some((n) => n.level === 'error' && n.text.includes('当前版本已暂停服务'))).toBe(true);
     // 终态桥：components 的 canRetry / message 都读这里的 deadCode
     expect(session.client.connectionState).toMatchObject({
       phase: 'dead',
       deadReason: 'server_rejected',
       deadCode: 10008,
     });
+  });
+
+  it('紧急止血：10009 维护踢线 ⇒ 文案为固定中文（服务端英文 message 不穿透），终态 deadCode=10009', async () => {
+    socket.push(serverMessage('system.error', { code: 10009, message: 'site maintenance' }, 0));
+    socket.emitDisconnect('io server disconnect');
+
+    expect(reasons.map((r) => r.kind)).toEqual(['server_rejected']);
+    expect(reasons[0]!.message).toBe('系统维护中，请稍后再试');
+    expect(reasons[0]!.message).not.toContain('site maintenance');
+    expect(session.client.connectionState).toMatchObject({
+      phase: 'dead',
+      deadReason: 'server_rejected',
+      deadCode: 10009,
+    });
+    // 不自动重连
+    socket.emitConnect();
+    await Promise.resolve();
+    expect(socket.emittedOf('game.reconnect')).toHaveLength(0);
+  });
+
+  it('紧急止血负对照：维护握手只发 disconnect、未送达 system.error ⇒ 仍进 dead 且不自动重连', async () => {
+    socket.emitDisconnect('io server disconnect');
+
+    expect(reasons.map((r) => r.kind)).toEqual(['server_rejected']);
+    expect(reasons[0]!.message).toBe('连接已断开，请重新连接');
+    socket.emitConnect();
+    await Promise.resolve();
+    expect(socket.emittedOf('game.reconnect')).toHaveLength(0);
   });
 
   /** 负对照（终审 F3 → Task 2 文案中性化）：10006 的踢线文案 = 完整玩家话术，不带裸码/内部术语。 */

@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { ProtocolError } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES_INPUT, DEFAULT_ERMJ_RULES_INPUT, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT, ProtocolError } from '@fight-the-landlord/protocol';
 import {
   CONFIG_CHANGED_CHANNEL,
   PlatformConfigService,
@@ -197,7 +197,7 @@ function duplicateKeyError(key: string): Error {
  * 夹具与种子
  * ------------------------------------------------------------------ */
 
-/** §2.2 + 记录片 + 货币核心 + ② 金币场 + 风控片 + 支付片 + 节奏/清理片 + 广告片 + 客户端接入片 + 机器人补位开关片 + 设备绑定片 + 记牌器片 + 多玩法/平行化 + 跑得快风控一百键种子（值逐字 = 迁移种子；第 10 键 `record.retentionDays`
+/** §2.2 + 记录片 + 货币核心 + ② 金币场 + 风控片 + 支付片 + 节奏/清理片 + 广告片 + 客户端接入片 + 机器人补位开关片 + 设备绑定片 + 记牌器片 + 多玩法/平行化 + 跑得快风控 + 麻将两变体 22 键种子（值逐字 = 迁移种子；第 10 键 `record.retentionDays`
  *  来自记录片种子迁移、第 11 键 `currency.signupGrant` 来自货币核心种子迁移、第 12–17 键来自
  *  `1789800000000-GoldRoom.ts`、风控第 18–25 键来自 `1790000001000-RiskConfigSeed.ts`、
  *  支付第 26–34 键来自 `1791000001000-PayConfigSeed.ts`、节奏/清理第 35–40 键来自 `1794000000000-IntervalConfigSeed.ts`、
@@ -300,6 +300,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.paodekuai.multiplierCap', 64],
   ['game.paodekuai.baobenEnabled', true],
   ['game.doudizhu.enabled', true],
+  ['game.doudizhu.twoPlayerEnabled', false],
   // 配置平行化（2026-10-24；来自 `SplitGameConfig1796600000000`）
   ['game.doudizhu.freeRoomEnabled', true],
   ['game.doudizhu.goldRoomEnabled', true],
@@ -341,9 +342,137 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.paodekuai.risk.player4.minGames', 100],
   ['game.paodekuai.risk.autoThrottleScore', 50],
   ['currency.reliefThresholdCoins', 150],
+  // 麻将两变体（2026-12-05；`1799000000000-MahjongVariantConfigSplit` 后的形态：
+  // 旧 12 键已删除，两变体各 11 键；xlch.enabled 强制 false = 暗上线）
+  ['game.mahjong.enabled', false],
+  ['game.mahjong.xzdd.enabled', true],
+  ['game.mahjong.xzdd.freeRoomEnabled', false],
+  ['game.mahjong.xzdd.goldRoomEnabled', false],
+  ['game.mahjong.xzdd.friendRoomEnabled', false],
+  ['game.mahjong.xzdd.freeBotFillEnabled', false],
+  ['game.mahjong.xzdd.goldBotFillEnabled', false],
+  ['game.mahjong.xzdd.entryMultiplier', 10],
+  ['game.mahjong.xzdd.rakePercent', 0],
+  ['game.mahjong.xzdd.sbrGoldEnabled', false],
+  ['game.mahjong.xzdd.rules', DEFAULT_CHENGDU_RULES],
+  ['game.levels.mahjong.xzdd', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  ['game.mahjong.xlch.enabled', false],
+  ['game.mahjong.xlch.freeRoomEnabled', false],
+  ['game.mahjong.xlch.goldRoomEnabled', false],
+  ['game.mahjong.xlch.friendRoomEnabled', false],
+  ['game.mahjong.xlch.freeBotFillEnabled', false],
+  ['game.mahjong.xlch.goldBotFillEnabled', false],
+  ['game.mahjong.xlch.entryMultiplier', 10],
+  ['game.mahjong.xlch.rakePercent', 0],
+  ['game.mahjong.xlch.sbrGoldEnabled', false],
+  ['game.mahjong.xlch.rules', DEFAULT_CHENGDU_RULES],
+  ['game.levels.mahjong.xlch', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 广东推倒胡（1799200000000-MahjongTdhConfig；2026-12-17 暗上线）
+  ['game.mahjong.tdh.enabled', false],
+  ['game.mahjong.tdh.freeRoomEnabled', false],
+  ['game.mahjong.tdh.goldRoomEnabled', false],
+  ['game.mahjong.tdh.friendRoomEnabled', false],
+  ['game.mahjong.tdh.freeBotFillEnabled', false],
+  ['game.mahjong.tdh.goldBotFillEnabled', false],
+  ['game.mahjong.tdh.entryMultiplier', 10],
+  ['game.mahjong.tdh.rakePercent', 0],
+  ['game.mahjong.tdh.sbrGoldEnabled', false],
+  ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
+  ['game.mahjong.tdh.twoPlayerEnabled', false],
+  ['game.levels.mahjong.tdh', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 山西麻将（1799400000000-MahjongSxConfig；2026-12-18 暗上线）
+  ['game.mahjong.sx.enabled', false],
+  ['game.mahjong.sx.freeRoomEnabled', false],
+  ['game.mahjong.sx.goldRoomEnabled', false],
+  ['game.mahjong.sx.friendRoomEnabled', false],
+  ['game.mahjong.sx.freeBotFillEnabled', false],
+  ['game.mahjong.sx.goldBotFillEnabled', false],
+  ['game.mahjong.sx.entryMultiplier', 10],
+  ['game.mahjong.sx.rakePercent', 0],
+  ['game.mahjong.sx.sbrGoldEnabled', false],
+  ['game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT],
+  ['game.levels.mahjong.sx', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 二人麻将（1799800000000-MahjongErmjConfig；2026-12-28 暗上线）
+  ['game.mahjong.ermj.enabled', false],
+  ['game.mahjong.ermj.freeRoomEnabled', false],
+  ['game.mahjong.ermj.goldRoomEnabled', false],
+  ['game.mahjong.ermj.friendRoomEnabled', false],
+  ['game.mahjong.ermj.freeBotFillEnabled', false],
+  ['game.mahjong.ermj.goldBotFillEnabled', false],
+  ['game.mahjong.ermj.entryMultiplier', 10],
+  ['game.mahjong.ermj.rakePercent', 0],
+  ['game.mahjong.ermj.sbrGoldEnabled', false],
+  ['game.mahjong.ermj.rules', DEFAULT_ERMJ_RULES_INPUT],
+  ['game.levels.mahjong.ermj', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 红中血战到底 / 红中血流成河（1799500000000-MahjongHzConfig；2026-12-19 S1 暗上线）
+  ['game.mahjong.xzdd_hz.enabled', false],
+  ['game.mahjong.xzdd_hz.freeRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.goldRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.friendRoomEnabled', false],
+  ['game.mahjong.xzdd_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xzdd_hz.entryMultiplier', 10],
+  ['game.mahjong.xzdd_hz.rakePercent', 0],
+  ['game.mahjong.xzdd_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xzdd_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xzdd_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  ['game.mahjong.xlch_hz.enabled', false],
+  ['game.mahjong.xlch_hz.freeRoomEnabled', false],
+  ['game.mahjong.xlch_hz.goldRoomEnabled', false],
+  ['game.mahjong.xlch_hz.friendRoomEnabled', false],
+  ['game.mahjong.xlch_hz.freeBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.goldBotFillEnabled', false],
+  ['game.mahjong.xlch_hz.entryMultiplier', 10],
+  ['game.mahjong.xlch_hz.rakePercent', 0],
+  ['game.mahjong.xlch_hz.sbrGoldEnabled', false],
+  ['game.mahjong.xlch_hz.rules', DEFAULT_CHENGDU_HZ_RULES_INPUT],
+  ['game.levels.mahjong.xlch_hz', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 换三张大厅选项（1799600000000-MahjongExchangeOption；2026-12-21 暗上线默认关）
+  ['game.mahjong.xzdd.exchangeThreeSelectable', false],
+  ['game.mahjong.xlch.exchangeThreeSelectable', false],
+  ['game.mahjong.xzdd_hz.exchangeThreeSelectable', false],
+  ['game.mahjong.xlch_hz.exchangeThreeSelectable', false],
   // 代理分润（2026-10-26；来自 `AgentInviteKey1796900000000`）
   ['agent.inviteEnabled', false],
   ['agent.inviteRequired', false],
+  // 紧急止血（1799700000000-EmergencyKillSwitchSeed；2026-12-26）
+  ['site.maintenanceEnabled', false],
+  ['auth.registerEnabled', true],
 ];
 
 const FRIEND_KEY = 'game.doudizhu.friendRoomEnabled';
@@ -385,14 +514,15 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 113 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 188 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(102);
-    // SEED 与 CONFIG_KEYS 同步为 102 键（含跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填）。
+    expect(rows).toHaveLength(188);
+    // SEED 188 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    // 麻将六变体 66 键 + 换三张大厅选项 4 键 + 紧急止血两键）；完整 176 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
       expect(r.version).toBe(1);
@@ -443,6 +573,10 @@ describe('PlatformConfigService（规格 §2.1 / A6）', () => {
     expect(byKey.get('record.cleanupIntervalMs')).toBe(3600000); // 对局记录保留期清理周期 1h
     // 广告片第 41 键：种子值逐字（空串 = 未配置；string 种子首例）
     expect(byKey.get('ad.reliefAdpid')).toBe('');
+    // 麻将两变体：种子值逐字（xzdd 默认开 / xlch 暗上线 false；倍率 10 = 与血战一致）
+    expect(byKey.get('game.mahjong.xzdd.enabled')).toBe(true);
+    expect(byKey.get('game.mahjong.xlch.enabled')).toBe(false);
+    expect(byKey.get('game.mahjong.xlch.entryMultiplier')).toBe(10);
 
     // 不缓存：两次调用 ⇒ 两次查库（否则「后台改了要生效」会变成「改了要重启」）
     await svc.list();

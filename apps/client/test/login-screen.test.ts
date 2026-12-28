@@ -21,9 +21,14 @@ import { FakeSocket } from './helpers/fake-socket';
 let pinia: ReturnType<typeof createPinia>;
 const mounted: VueWrapper[] = [];
 
-function mountLogin() {
+function mountLogin(opts: { agree?: boolean } = {}) {
   const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
   mounted.push(wrapper);
+  // D24：默认先勾选协议（各既有提交用例）；未勾选拦截用例传 agree:false。
+  if (opts.agree !== false) {
+    const agree = wrapper.find('.login__agree');
+    if (agree.exists()) void agree.trigger('click');
+  }
   return { wrapper, auth: useAuthStore() };
 }
 
@@ -408,6 +413,7 @@ describe('➊ 登录/注册屏', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     expect(useAuthStore().error).toBe('');

@@ -1,11 +1,27 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Logger } from '@nestjs/common';
 import {
   ErrCode,
   GAME_META,
+  DEFAULT_CHENGDU_HZ_RULES_INPUT,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
+  PDK_RULES_KEYS,
+  assertMahjongRulesVariant,
+  isSichuanVariant,
+  isHongzhongVariant,
+  mahjongPresetMatchesVariant,
+  mahjongRulesClientView,
   parseConfigValue,
+  parseMahjongRules,
+  parseMahjongRulesSnapshot,
+  parsePdkRules,
   type BaseScoreLevel,
   type ClientConfig,
   type ClientGameConfig,
+  type ClientGameVariantConfig,
+  type MahjongRulesClientView,
+  type MahjongVariant,
+  type PdkRulesConfig,
 } from '@fight-the-landlord/protocol';
 import { maxVersion, PlatformConfigService } from './platform-config.service';
 
@@ -86,7 +102,7 @@ function readReliefThreshold(byKey: ConfigByKey): number | null {
  *  - 每次请求都查库（`list()` 不缓存）—— 缓存会把「后台改了要生效」变成「改了要重启」。
  *
  * ⚠️ 缺行的兜底（**只在这里**，RPC 快照不兜）：子集形状恒二十三键、缺行取**与种子一致的默认**
- * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；113 键齐全由迁移
+ * （空表 / 逐键见下）。子集是玩家面，形状变化会打到全部客户端；126 键齐全由迁移
  * 种子保证，缺行只可能是建库事故 —— 此时「空档位 + 入口按种子」的既有客户端 fail-safe
  * 语义（§2.8）比 500 更稳。值的**合法性**由写入口的 `parseConfigValue` 保证；档位表在读取时
  * 复用同一个 parser 复核（坏值 ⇒ 空表，不 500）。
@@ -106,7 +122,73 @@ function readReliefThreshold(byKey: ConfigByKey): number | null {
  */
 @Controller('config')
 export class ClientConfigController {
+  private readonly logger = new Logger(ClientConfigController.name);
+
   constructor(private readonly config: PlatformConfigService) {}
+
+  /**
+   * 麻将规则客户端视图（Task 6；2026-12-05 两变体）：`game.mahjong.<variant>.rules`
+   * 合法 ⇒ 下发白名单视图；行缺失/null/{}/坏值 ⇒ 不下发（客户端回退静态介绍）。
+   * 缺行是旧服务端的正常形态（不告警）；null/空对象/坏值属异常配置（WARN）。
+   */
+  private readMahjongRules(
+    byKey: ConfigByKey,
+    variant: MahjongVariant,
+  ): MahjongRulesClientView | undefined {
+    const key = `game.mahjong.${variant}.rules`;
+    const raw = byKey.get(key);
+    if (raw === undefined) {
+      // 红中变体缺键 ⇒ 使用 hz 默认规则（112 张），不得回落 chengdu（108 张）。
+      if (isHongzhongVariant(variant)) {
+        return mahjongRulesClientView(parseMahjongRules(DEFAULT_CHENGDU_HZ_RULES_INPUT));
+      }
+      return undefined; // 旧服务端/缺行：正常，不告警
+    }
+    if (
+      raw === null ||
+      (typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length === 0)
+    ) {
+      this.logger.warn(`${key} missing/empty; client intro falls back to static`);
+      return undefined;
+    }
+    try {
+      const parsed =
+        variant === 'ermj' ? parseMahjongRulesSnapshot(raw) : parseMahjongRules(raw);
+      if (variant === 'ermj' && (parsed.preset !== 'ermj' || !parsed.ermj)) {
+        throw new Error('ermj rules require preset=ermj');
+      }
+      if (variant === 'sx' && (parsed.preset !== 'shanxi' || !parsed.sx)) {
+        throw new Error('sx rules require preset=shanxi');
+      }
+      assertMahjongRulesVariant(variant, parsed);
+      if (variant === 'tdh' && !mahjongPresetMatchesVariant('tdh', parsed)) {
+        throw new Error('tdh rules require preset=tuidaohu');
+      }
+      return mahjongRulesClientView(parsed);
+    } catch {
+      this.logger.warn(`${key} invalid; client intro falls back to static`);
+      return undefined;
+    }
+  }
+
+  /**
+   * 跑得快规则默认值（好友房规则表单基线）：复用现有 11 个配置键组装后走
+   * `parsePdkRules` 严格校验；缺键用代码默认；存在非法值 ⇒ WARN + 不下发
+   * （客户端回落 protocol 默认基线）。
+   */
+  private readPdkRules(byKey: ConfigByKey): PdkRulesConfig | undefined {
+    const input: Record<string, unknown> = {};
+    for (const key of PDK_RULES_KEYS) {
+      const raw = byKey.get(`game.paodekuai.${key}`);
+      if (raw !== undefined) input[key] = raw;
+    }
+    try {
+      return parsePdkRules(input);
+    } catch {
+      this.logger.warn('game.paodekuai.* rules invalid; client pdkRules omitted');
+      return undefined;
+    }
+  }
 
   /**
    * 代理分润（2026-10-26，r3 Critical #1）：**登录前**公开启动配置。
@@ -142,11 +224,13 @@ export class ClientConfigController {
 
     /**
      * 多玩法（Task 5.1 / spec §4.7.2）：`games` 是**新客户端**的玩法卡与档位来源。
-     * - 斗地主：恒开、恰 3 人、档位 = `game.levels.doudizhu`（旧键回退）；
+     * - 斗地主：总闸 `game.doudizhu.enabled`（缺键 true）；默认 3 人，`game.doudizhu.twoPlayerEnabled` 开启时放行 2 人；
+     *   档位 = `game.levels.doudizhu`（旧键回退）；
      * - 跑得快：开关/2-4 人闸读配置；档位读 `game.levels.paodekuai`（坏值 ⇒ 空表，不 500）。
      * 旧客户端只读顶层 `baseScoreLevels`，行为不变。
      */
     const pdkLevels = readLevels(byKey, 'game.levels.paodekuai');
+    const pdkRules = this.readPdkRules(byKey);
     const pdkEnabled = readBoolean(byKey, 'game.paodekuai.enabled', undefined, false);
     const pdkTwo = readBoolean(byKey, 'game.paodekuai.twoPlayerEnabled', undefined, false);
     const pdkFour = readBoolean(
@@ -157,6 +241,7 @@ export class ClientConfigController {
     );
     // 玩法开放开关（2026-10-24）：斗地主总开关；缺键 ⇒ true（旧库/旧快照保持现状）。
     const ddzEnabled = readBoolean(byKey, 'game.doudizhu.enabled', undefined, true);
+    const ddzTwo = readBoolean(byKey, 'game.doudizhu.twoPlayerEnabled', undefined, false);
 
     // 斗地主（旧键回退）与跑得快（代码默认）的场次/好友房/门槛。
     const ddzFree = readBoolean(
@@ -187,32 +272,153 @@ export class ClientConfigController {
     const pdkGold = readBoolean(byKey, 'game.paodekuai.goldRoomEnabled', undefined, false);
     const pdkFriend = readBoolean(byKey, 'game.paodekuai.friendRoomEnabled', undefined, false);
     const pdkEntryMultiplier = readInt(byKey, 'game.paodekuai.entryMultiplier', undefined, 10);
-    const mahjongLevels = readLevels(byKey, 'game.levels.mahjong');
-    const mahjongEnabled = readBoolean(byKey, 'game.mahjong.enabled', undefined, false);
-    const mahjongFree = readBoolean(byKey, 'game.mahjong.freeRoomEnabled', undefined, false);
-    const mahjongGold = readBoolean(byKey, 'game.mahjong.goldRoomEnabled', undefined, false);
-    const mahjongFriend = readBoolean(byKey, 'game.mahjong.friendRoomEnabled', undefined, false);
-    const mahjongEntryMultiplier = readInt(byKey, 'game.mahjong.entryMultiplier', undefined, 10);
+    /**
+     * 麻将两变体（2026-12-05，spec §7.1 / D3 / D7）：旧共用 12 键已由迁移
+     * `1799000000000` 拆成 `game.mahjong.<v>.*` 两套 22 键（域总闸
+     * `game.mahjong.enabled` 保留）。
+     * - 顶层旧字段镜像 xzdd（旧客户端继续按血战工作，不会误入血流）；
+     * - `variants` 对称交付 xzdd/xlch，`enabled` 已与总闸合成
+     *   （`master && 变体开关`）；
+     * - 缺键口径（spec §6.1）：xzdd enabled 缺 ⇒ true、其余变体缺 ⇒ false；
+     *   存在但非法 ⇒ false（kill-switch）；xlch 倍率缺键回落 xzdd → 10。
+     */
+    const mahjongMaster = readBoolean(byKey, 'game.mahjong.enabled', undefined, false);
+    const xzddEntryMultiplier = readInt(
+      byKey,
+      'game.mahjong.xzdd.entryMultiplier',
+      undefined,
+      10,
+    );
+    const readMahjongVariantEnabled = (variant: MahjongVariant): boolean => {
+      const raw = byKey.get(`game.mahjong.${variant}.enabled`);
+      if (raw === undefined) return variant === 'xzdd'; // 缺键：xzdd 默认开 / xlch 暗上线
+      return typeof raw === 'boolean' ? raw : false; // 存在非法 ⇒ false（kill-switch）
+    };
+    const readMahjongVariant = (variant: MahjongVariant): ClientGameVariantConfig => {
+      let entryMultiplier = xzddEntryMultiplier;
+      if (variant === 'xlch') {
+        // 半成品 wire（旧服务端只给 xlch 两字段）同口径：缺 ⇒ xzdd 倍率；坏 ⇒ 代码默认 10。
+        const raw = byKey.get('game.mahjong.xlch.entryMultiplier');
+        if (raw !== undefined) {
+          try {
+            entryMultiplier = parseConfigValue(
+              'game.mahjong.xlch.entryMultiplier',
+              raw,
+            ) as number;
+          } catch {
+            entryMultiplier = 10;
+          }
+        }
+      } else if (variant === 'tdh' || variant === 'sx' || variant === 'xzdd_hz' || variant === 'xlch_hz' || variant === 'ermj') {
+        // tdh/sx：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
+        entryMultiplier = 10;
+        const raw = byKey.get(`game.mahjong.${variant}.entryMultiplier`);
+        if (raw !== undefined) {
+          try {
+            entryMultiplier = parseConfigValue(
+              `game.mahjong.${variant}.entryMultiplier` as never,
+              raw,
+            ) as number;
+          } catch {
+            entryMultiplier = 10;
+          }
+        }
+      }
+      const rules = this.readMahjongRules(byKey, variant);
+      const supportedPlayerCounts =
+        variant === 'tdh'
+          ? readBoolean(byKey, 'game.mahjong.tdh.twoPlayerEnabled', undefined, false)
+            ? [2, 4]
+            : [4]
+          : variant === 'ermj'
+            ? undefined
+            : [4];
+      return {
+        enabled: mahjongMaster && readMahjongVariantEnabled(variant),
+        ...(supportedPlayerCounts === undefined ? {} : { supportedPlayerCounts }),
+        entryMultiplier,
+        baseScoreLevels: readLevels(byKey, `game.levels.mahjong.${variant}`),
+        freeRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.freeRoomEnabled`,
+          undefined,
+          false,
+        ),
+        goldRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.goldRoomEnabled`,
+          undefined,
+          false,
+        ),
+        friendRoomEnabled: readBoolean(
+          byKey,
+          `game.mahjong.${variant}.friendRoomEnabled`,
+          undefined,
+          false,
+        ),
+        ...(isSichuanVariant(variant)
+          ? {
+              exchangeThreeSelectable: readBoolean(
+                byKey,
+                `game.mahjong.${variant}.exchangeThreeSelectable`,
+                undefined,
+                false,
+              ),
+            }
+          : {}),
+        ...(rules ? { mahjongRules: rules } : {}),
+      };
+    };
+    const xzddVariant = readMahjongVariant('xzdd');
+    const xlchVariant = readMahjongVariant('xlch');
+    const xzddHzVariant = readMahjongVariant('xzdd_hz');
+    const xlchHzVariant = readMahjongVariant('xlch_hz');
+    const tdhVariant = readMahjongVariant('tdh');
+    const sxVariant = readMahjongVariant('sx');
+    const ermjVariant = readMahjongVariant('ermj');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
-        supportedPlayerCounts: [...GAME_META.doudizhu.supportedPlayerCounts],
+        // 2 人竞技版由 `game.doudizhu.twoPlayerEnabled` 收窄（引擎/协议支持 2/3）。
+        supportedPlayerCounts: [...(ddzTwo ? [2] : []), 3],
         defaultPlayerCount: GAME_META.doudizhu.defaultPlayerCount,
         baseScoreLevels: levels,
         freeRoomEnabled: ddzFree,
         goldRoomEnabled: ddzGold,
         friendRoomEnabled: ddzFriend,
         entryMultiplier: ddzEntryMultiplier,
+        ddzRules: { ...DEFAULT_DDZ_RULES },
+        ddzHandRules: { ...DEFAULT_DDZ_HAND_RULES },
       },
       mahjong: {
-        enabled: mahjongEnabled,
-        supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts],
+        // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
+        enabled: xzddVariant.enabled ?? false,
+        // 2 人能力随 ermj/tdh 变体开关收窄（暗上线期不下发 2 人给旧路径）；
+        // 各变体自己的集合在 variants.<v>.supportedPlayerCounts 下发。
+        supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts].filter(
+          (c) =>
+            c !== 2 ||
+            ermjVariant.enabled === true ||
+            (tdhVariant.enabled === true &&
+              byKey.get('game.mahjong.tdh.twoPlayerEnabled') === true),
+        ),
         defaultPlayerCount: GAME_META.mahjong.defaultPlayerCount,
-        baseScoreLevels: mahjongLevels,
-        freeRoomEnabled: mahjongFree,
-        goldRoomEnabled: mahjongGold,
-        friendRoomEnabled: mahjongFriend,
-        entryMultiplier: mahjongEntryMultiplier,
+        baseScoreLevels: xzddVariant.baseScoreLevels ?? [],
+        freeRoomEnabled: xzddVariant.freeRoomEnabled,
+        goldRoomEnabled: xzddVariant.goldRoomEnabled,
+        friendRoomEnabled: xzddVariant.friendRoomEnabled,
+        entryMultiplier: xzddVariant.entryMultiplier,
+        ...(xzddVariant.mahjongRules ? { mahjongRules: xzddVariant.mahjongRules } : {}),
+        // 对称两变体（D3：enabled = 总闸 && 变体开关；缺字段客户端按 spec §7.1 回落）
+        variants: {
+          xzdd: xzddVariant,
+          xlch: xlchVariant,
+          xzdd_hz: xzddHzVariant,
+          xlch_hz: xlchHzVariant,
+          tdh: tdhVariant,
+          sx: sxVariant,
+          ermj: ermjVariant,
+        },
       },
       paodekuai: {
         enabled: pdkEnabled,
@@ -229,6 +435,7 @@ export class ClientConfigController {
         goldRoomEnabled: pdkGold,
         friendRoomEnabled: pdkFriend,
         entryMultiplier: pdkEntryMultiplier,
+        ...(pdkRules ? { pdkRules } : {}),
       },
     };
 

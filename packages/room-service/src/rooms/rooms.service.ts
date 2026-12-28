@@ -1,11 +1,61 @@
 // packages/room-service/src/rooms/rooms.service.ts
 import { Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
-import { DEFAULT_GAME_TYPE, ErrCode, GAME_META, isGameType, type GameType, type Seat } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  GAME_META,
+  isGameType,
+  isMahjongVariant,
+  isMahjongProfileId,
+  isHongzhongVariant,
+  isSichuanVariant,
+  mahjongProfileById,
+  mahjongPresetMatchesVariant,
+  mahjongVariantPlayerCount,
+  mahjongVariantUnavailableMessage,
+  parseErmjRoomOverrides,
+  toErmjRulesInput,
+  mergeDdzRoomRules,
+  mergeDdzHandRoomRules,
+  mergeErmjRules,
+  mergeMahjongRoomRules,
+  mergePdkRoomRules,
+  optionMahjongProfile,
+  parseDdzRoomOverrides,
+  parseDdzRules,
+  parseDdzHandRoomOverrides,
+  parseDdzHandRules,
+  parseMahjongRoomOverrides,
+  parseMahjongRoomRulesSnapshot,
+  parseMahjongRulesSnapshot,
+  parsePdkRoomOverrides,
+  parsePdkRules,
+  parseSxRoomOverrides,
+  mergeSxRules,
+  toSxRulesInput,
+  type DdzRulesConfig,
+  type DdzHandRulesConfig,
+  type DdzHandRoomRulesOverrides,
+  type GameType,
+  type MahjongRulesConfig,
+  type MahjongRoomRulesOverrides,
+  type MahjongVariant,
+  type PdkRulesConfig,
+  type PdkRoomRulesOverrides,
+  type DdzRoomRulesOverrides,
+  type Seat,
+  type SxRulesInput,
+  type ErmjRulesInput,
+} from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { claimSeat, readSeats, releaseSeat, cardCountKey, fillAtKey, nicknamesKey, roomBalancesKey, ccstateKey, seatsKey, startAttemptsKey, ROOM_TTL_SECONDS } from './rooms.seats';
 import { MANUAL_ROOM_TIMEOUT_MS, WAITING_TIMEOUT_MS, manualFillDeadlineAt } from './rooms.timeout';
+import { resolveMahjongProfileRequest } from './mahjong-profile';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished' | 'cancelled';
 /**
@@ -24,6 +74,25 @@ export interface RoomMeta {
    *（不视为坏房）；新写入一律 `gameType ?? 'doudizhu'`。
    */
   gameType?: GameType;
+  /**
+   * 麻将变体（血流成河 S1 / spec D5）：**仅麻将房**携带；非麻将/未指定时落盘空串。
+   * 读侧归一：空串/缺失 ⇒ `undefined`（使用方按 `xzdd` 处理）；非空非法 ⇒ 坏房。
+   */
+  variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 房；缺省 = base profile = variant）。 */
+  profileId?: string;
+  /** 山西麻将规则快照（仅 sx 房；4 键含 claimWindowMs）。 */
+  sxRules?: SxRulesInput;
+  /** 二人麻将规则快照（仅 ermj 房；4 键含 claimWindowMs）。 */
+  ermjRules?: ErmjRulesInput;
+  /** 跑得快规则快照（仅 pdk 好友房带覆盖时）。 */
+  pdkRules?: PdkRulesConfig;
+  /** 麻将规则快照（非 sx 好友房带覆盖时）。 */
+  mahjongRules?: MahjongRulesConfig;
+  /** 斗地主/二人斗地主规则快照（好友房带覆盖时）。 */
+  ddzRules?: DdzRulesConfig;
+  /** 斗地主/二人斗地主牌型规则快照（好友房带覆盖时）。 */
+  ddzHandRules?: DdzHandRulesConfig;
   baseScore: number;
   /** 容量 = 该玩法/人数的座位数（旧房间 3；跑得快 2/3/4 —— spec D6）。 */
   maxPlayers: number;
@@ -49,6 +118,25 @@ export interface RoomInfo {
   baseScore: number;
   /** 多玩法（Task 2.2）：缺省语义 = doudizhu（旧客户端忽略新增字段）。 */
   gameType?: GameType;
+  /**
+   * 麻将变体（血流成河 S1 / spec D5/L-5）：**仅麻将房条件输出**；ddz/pdk 保持旧键集。
+   * 旧麻将房（Hash 缺 variant）出站归一为 `xzdd`。
+   */
+  variant?: MahjongVariant;
+  /** 麻将 option profile（仅 option profile 房条件输出；缺省 = base profile）。 */
+  profileId?: string;
+  /** 山西麻将房间规则快照（仅 sx 房条件输出）。 */
+  sxRules?: SxRulesInput;
+  /** 二人麻将房间规则快照（仅 ermj 房条件输出）。 */
+  ermjRules?: ErmjRulesInput;
+  /** 跑得快房间规则快照（仅 pdk 房带自定义规则时输出）。 */
+  pdkRules?: PdkRulesConfig;
+  /** 麻将房间规则快照（非 sx 房带自定义规则时输出）。 */
+  mahjongRules?: MahjongRulesConfig;
+  /** 斗地主房间规则快照（好友房带计分规则时输出）。 */
+  ddzRules?: DdzRulesConfig;
+  /** 斗地主房间牌型规则快照（好友房带牌型规则时输出）。 */
+  ddzHandRules?: DdzHandRulesConfig;
 }
 
 /**
@@ -63,7 +151,7 @@ export interface RoomInfo {
  *
  * ⚠️ 只改 `status` 与 `timeoutAt` 两格 —— 与 `updateStatus()` 离开 `waiting` 时改的**是同一对**
  *（`{...room, status, timeoutAt}` 在 `status !== 'waiting'` 时只有这两格变化）
- * ⇒ §10.1 的 `META_FIELDS` **恰好八个**不受影响（不是重写整张 Hash）。
+ * ⇒ §10.1 的 `META_FIELDS` 字段集不受影响（不是重写整张 Hash）。
  */
 export const CANCEL_IF_WAITING_LUA = `
 if redis.call('HGET', KEYS[1], 'status') == 'waiting' then
@@ -76,7 +164,8 @@ return 0
 
 /** 内部 Room → 对外 RoomInfo（§6.4 的同类裁剪思路：只出该出的字段）。 */
 export function toRoomInfo(room: Room): RoomInfo {
-  return {
+  const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
+  const info: RoomInfo = {
     code: room.code,
     mode: room.mode,
     status: room.status,
@@ -85,8 +174,47 @@ export function toRoomInfo(room: Room): RoomInfo {
     baseScore: room.baseScore,
     // 旧房间（读作 doudizhu）也显式出站：新客户端据此选 board；
     // 旧客户端忽略新增字段（D16）。
-    gameType: room.gameType ?? DEFAULT_GAME_TYPE,
+    gameType,
   };
+  /**
+   * 血流成河 S1（spec D5/L-5）：**仅麻将房**输出 variant —— ddz/pdk 保持旧键集
+   *（恒出会让 `RoomInfo` 的精确键集机械闸对非麻将房失真）。
+   * 旧麻将房（Hash 缺 variant）归一 `xzdd`：列表标注/过滤需要确定值。
+   */
+  if (gameType === 'mahjong') {
+    info.variant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+    if (room.profileId !== undefined) info.profileId = room.profileId;
+    else if (room.mahjongRules !== undefined && isSichuanVariant(info.variant)) {
+      // 旧客户端兼容：按快照的换三张开/关派生 RoomInfo.profileId（不落盘；join 判据是
+      // `room.mahjongRules !== undefined` 而非本字段）。
+      const derived = optionMahjongProfile(info.variant, room.mahjongRules.exchangeThreeEnabled);
+      if (derived) info.profileId = derived.id;
+    }
+  }
+  if (gameType === 'mahjong' && info.variant === 'sx' && room.sxRules !== undefined) {
+    info.sxRules = room.sxRules;
+  }
+  if (gameType === 'mahjong' && info.variant === 'ermj' && room.ermjRules !== undefined) {
+    info.ermjRules = room.ermjRules;
+  }
+  if (
+    gameType === 'mahjong' &&
+    info.variant !== 'sx' &&
+    info.variant !== 'ermj' &&
+    room.mahjongRules !== undefined
+  ) {
+    info.mahjongRules = room.mahjongRules;
+  }
+  if (gameType === 'paodekuai' && room.pdkRules !== undefined) {
+    info.pdkRules = room.pdkRules;
+  }
+  if (gameType === 'doudizhu' && room.ddzRules !== undefined) {
+    info.ddzRules = room.ddzRules;
+  }
+  if (gameType === 'doudizhu' && room.ddzHandRules !== undefined) {
+    info.ddzHandRules = room.ddzHandRules;
+  }
+  return info;
 }
 
 @Injectable()
@@ -194,13 +322,113 @@ export class RoomsService {
       baseScore?: number;
       /** 多玩法（Task 2.2）：缺省 = doudizhu。 */
       gameType?: GameType;
+      /**
+       * 血流成河 S1（spec D5）：麻将变体；**仅 `gameType==='mahjong'` 合法**
+       *（非麻将携带 ⇒ `12012`，见下方校验）。缺省由使用方按 `xzdd` 归一（落盘空串）。
+       */
+      variant?: MahjongVariant;
+      /** 麻将 option profile（仅麻将合法；option profile 须大厅选项开启）。 */
+      profileId?: string;
+      /** 山西麻将建房自定义规则覆盖（仅 practice + sx 合法）。 */
+      sxRules?: unknown;
+      /** 跑得快建房自定义规则覆盖（仅 practice + paodekuai 合法）。 */
+      pdkRules?: unknown;
+      /** 麻将建房自定义规则覆盖（仅 practice + 非 sx/ermj 麻将合法）。 */
+      mahjongRules?: unknown;
+      /** 二人麻将建房规则覆盖（仅 practice + ermj 合法）。 */
+      ermjRules?: unknown;
+      /** 斗地主建房自定义规则覆盖（仅 practice + doudizhu 合法）。 */
+      ddzRules?: unknown;
+      /** 斗地主建房牌型规则覆盖（仅 practice + doudizhu 合法）。 */
+      ddzHandRules?: unknown;
       /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（ddz 3 / pdk 3）。 */
       playerCount?: number;
     },
     options: { timeoutMs?: number } = {},
   ): Promise<Room> {
     const gameType = dto.gameType ?? DEFAULT_GAME_TYPE;
-    const playerCount = dto.playerCount ?? GAME_META[gameType].defaultPlayerCount;
+    /**
+     * 血流成河 S1（spec D5 / §6）：变体只属于麻将 —— 非麻将带 variant 是客户端编排错误，
+     * `12012 GAME_UNAVAILABLE`，且**一个键都不写**（与 D16 的玩法/人数闸同一纪律）。
+     */
+    if (gameType !== 'mahjong' && dto.variant !== undefined) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '非麻将玩法不支持变体');
+    }
+    if (gameType !== 'mahjong' && dto.profileId !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+    }
+    const resolvedProfile =
+      gameType === 'mahjong' ? resolveMahjongProfileRequest(dto.variant, dto.profileId) : null;
+    if (gameType === 'mahjong' && (resolvedProfile === null || !resolvedProfile.ok)) {
+      throw new DomainError(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    }
+    const effectiveVariant = resolvedProfile && resolvedProfile.ok ? resolvedProfile.baseVariant : dto.variant;
+    const optionProfileId =
+      resolvedProfile && resolvedProfile.ok ? resolvedProfile.profileId : undefined;
+    const rulesVariant =
+      gameType === 'mahjong'
+        ? (effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT)
+        : undefined;
+    // 规则覆盖与 profileId 互斥：先于 option/selectable 12012 闸（D2 错误优先级）。
+    if (dto.profileId !== undefined && dto.mahjongRules !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, 'mahjongRules 与 profileId 不能同时指定');
+    }
+    if (
+      optionProfileId !== undefined &&
+      effectiveVariant !== undefined &&
+      !this.configCache.mahjongExchangeThreeSelectable(effectiveVariant)
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+    }
+    // 服务层变体开关防御：红中变体开关关闭时直接造房也拒绝（生产外部入口已由 controller 拦截）。
+    if (
+      gameType === 'mahjong' &&
+      effectiveVariant !== undefined &&
+      isHongzhongVariant(effectiveVariant) &&
+      !this.configCache.mahjongVariantEnabled(effectiveVariant)
+    ) {
+      throw new DomainError(
+        ErrCode.GAME_UNAVAILABLE,
+        mahjongVariantUnavailableMessage(effectiveVariant),
+      );
+    }
+    if (dto.sxRules !== undefined) {
+      if (
+        gameType !== 'mahjong' ||
+        dto.variant !== 'sx' ||
+        dto.mode !== 'practice'
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅山西麻将好友房支持自定义规则');
+      }
+      if (
+        dto.sxRules === null ||
+        typeof dto.sxRules !== 'object' ||
+        Array.isArray(dto.sxRules)
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '建房 sxRules 覆盖必须是对象');
+      }
+    }
+    if (dto.ermjRules !== undefined) {
+      if (
+        gameType !== 'mahjong' ||
+        (effectiveVariant ?? dto.variant) !== 'ermj' ||
+        dto.mode !== 'practice'
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅二人麻将好友房支持自定义规则');
+      }
+      if (
+        dto.ermjRules === null ||
+        typeof dto.ermjRules !== 'object' ||
+        Array.isArray(dto.ermjRules)
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '建房 ermjRules 覆盖必须是对象');
+      }
+    }
+    const playerCount =
+      dto.playerCount ??
+      (gameType === 'mahjong'
+        ? mahjongVariantPlayerCount(rulesVariant ?? DEFAULT_MAHJONG_VARIANT)
+        : GAME_META[gameType].defaultPlayerCount);
     /**
      * 审查 P0-1（纵深防御）：HTTP 入口已剥离 `roomCode`；此处的显式房号只允许
      * 内部/测试调用。仍校验形状与占用，避免内部误用再次覆盖存活房。
@@ -218,17 +446,25 @@ export class RoomsService {
     if (!this.configCache.gameEnabled(gameType)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
     }
-    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount)) {
+    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount, gameType === 'mahjong' ? rulesVariant : undefined)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
     // 片规格 §2.4 协议⑤：底分**必须属于档位表**（多玩法 D8：按玩法取表）。
+    // 麻将两变体（2026-12-05，B3 / spec §6.3）：档位表按 `dto.variant ?? 'xzdd'` 取 ——
+    // 这里 REST 建房与匹配 `createGameRoom` 的**共同校验点**；否则 xlch 专属底分会被
+    // xzdd 表拒成 10001。非麻将**不带第 2 实参**（调用形状与旧代码逐字一致）。
+    const levelsVariant =
+      gameType === 'mahjong' ? (effectiveVariant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     // 🔴 **拿不到档位表就失败，绝不静默放行** —— 否则非法值直接绕过校验。
     // 2026-10-21：省略 baseScore 也读表 —— 缺省 = 表内**数值最小档**（不再有代码常量）。
     let levels: { name: string; baseScore: number }[];
     try {
       // 片⑦ T7：来源从 `ConfigClient.levels()`（每次 RPC）换成配置缓存
       //（`baseScoreLevels()`）—— **catch 块与 10007 翻译逐字不动**（T6 结转的硬义务③）。
-      levels = await this.configCache.baseScoreLevels(gameType);
+      levels = await this.configCache.baseScoreLevels(
+        gameType,
+        ...(levelsVariant === undefined ? [] : [levelsVariant]),
+      );
     } catch (err) {
       // 🔴 **读不到 ≠ 没有档位**：原样抛 `ConfigServiceError` 会让 HTTP 面经
       // `toHttpException()` 的「未知错误 ⇒ `10001`」分支变成 400/10001，而片规格 §2.4
@@ -262,8 +498,171 @@ export class RoomsService {
     if (dto.baseScore !== undefined && !levels.some((l) => l.baseScore === dto.baseScore)) {
       throw new DomainError(ErrCode.BAD_PARAM, '底分不属于档位表');
     }
+    // 其他玩法规则覆盖（2026-12-22）：在既有玩法/人数/底分闸之后校验与预解析
+    // （既有 12012/10007 优先级不变；坏请求形状仍在读规则配置之前返回 10001）。
+    if (dto.pdkRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'paodekuai') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅跑得快好友房支持自定义规则');
+      }
+    }
+    if (dto.ddzRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'doudizhu') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
+      }
+    }
+    if (dto.ddzHandRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'doudizhu') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅斗地主好友房支持自定义规则');
+      }
+    }
+    if (dto.mahjongRules !== undefined) {
+      if (dto.mode !== 'practice' || gameType !== 'mahjong') {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅麻将好友房支持自定义规则');
+      }
+      if (rulesVariant === 'sx') {
+        throw new DomainError(ErrCode.BAD_PARAM, '山西麻将规则请使用 sxRules');
+      }
+    }
+    let pdkOverrides: PdkRoomRulesOverrides | undefined;
+    let ddzOverrides: DdzRoomRulesOverrides | undefined;
+    let ddzHandOverrides: DdzHandRoomRulesOverrides | undefined;
+    let mahjongOverrides: MahjongRoomRulesOverrides | undefined;
+    try {
+      if (dto.pdkRules !== undefined) pdkOverrides = parsePdkRoomOverrides(dto.pdkRules);
+      if (dto.ddzRules !== undefined) ddzOverrides = parseDdzRoomOverrides(dto.ddzRules);
+      if (dto.ddzHandRules !== undefined) ddzHandOverrides = parseDdzHandRoomOverrides(dto.ddzHandRules);
+      if (dto.mahjongRules !== undefined && rulesVariant !== undefined) {
+        mahjongOverrides = parseMahjongRoomOverrides(rulesVariant, dto.mahjongRules);
+      }
+    } catch (err) {
+      throw new DomainError(
+        ErrCode.BAD_PARAM,
+        err instanceof Error ? err.message : '建房规则覆盖非法',
+      );
+    }
 
     const code = dto.roomCode ?? this.generateCode();
+    // 山西麻将：建房/匹配建房时把全局默认 + 覆盖合并后冻结为 4 键快照（含 claimWindowMs）。
+    let sxRules: SxRulesInput | undefined;
+    let ermjRules: ErmjRulesInput | undefined;
+    if (gameType === 'mahjong' && (dto.variant ?? DEFAULT_MAHJONG_VARIANT) === 'sx') {
+      let base;
+      try {
+        base = this.configCache.mahjongRules('sx');
+      } catch (err) {
+        this.logger.warn(
+          `Mahjong sx rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      if (base.preset !== 'shanxi' || !base.sx) {
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      try {
+        const overrides = dto.sxRules === undefined ? {} : parseSxRoomOverrides(dto.sxRules);
+        const merged = mergeSxRules(base, overrides);
+        sxRules = toSxRulesInput(merged);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '山西麻将规则非法',
+        );
+      }
+    }
+    // 二人麻将：所有 ermj 房建房时都冻结 4 键快照（practice 可带覆盖；其余用当时全局默认）。
+    if (gameType === 'mahjong' && rulesVariant === 'ermj') {
+      let base: MahjongRulesConfig;
+      try {
+        base = this.configCache.mahjongRules('ermj');
+      } catch (err) {
+        this.logger.warn(
+          `Mahjong ermj rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      if (base.preset !== 'ermj' || !base.ermj) {
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      try {
+        const overrides = dto.ermjRules === undefined ? {} : parseErmjRoomOverrides(dto.ermjRules);
+        const merged = mergeErmjRules(base, overrides);
+        ermjRules = toErmjRulesInput(merged);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '二人麻将规则非法',
+        );
+      }
+    }
+    // 跑得快 / 斗地主 / 非 sx 麻将：全局默认 + 稀疏覆盖 → 冻结完整快照。
+    let pdkRules: PdkRulesConfig | undefined;
+    if (pdkOverrides !== undefined) {
+      let base: PdkRulesConfig;
+      try {
+        base = this.configCache.pdkRules();
+      } catch (err) {
+        this.logger.warn(
+          `Pdk rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '跑得快规则不可用');
+      }
+      try {
+        pdkRules = mergePdkRoomRules(base, pdkOverrides);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '跑得快规则非法',
+        );
+      }
+    }
+    let ddzRules: DdzRulesConfig | undefined;
+    if (ddzOverrides !== undefined) {
+      try {
+        ddzRules = mergeDdzRoomRules({ ...DEFAULT_DDZ_RULES }, ddzOverrides);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '斗地主规则非法',
+        );
+      }
+    }
+    let ddzHandRules: DdzHandRulesConfig | undefined;
+    if (ddzHandOverrides !== undefined) {
+      try {
+        ddzHandRules = mergeDdzHandRoomRules({ ...DEFAULT_DDZ_HAND_RULES }, ddzHandOverrides);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '斗地主牌型规则非法',
+        );
+      }
+    }
+    let mahjongRules: MahjongRulesConfig | undefined;
+    if (mahjongOverrides !== undefined && rulesVariant !== undefined) {
+      let base: MahjongRulesConfig;
+      try {
+        base = this.configCache.mahjongRules(rulesVariant);
+      } catch (err) {
+        this.logger.warn(
+          `Mahjong ${rulesVariant} rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      if (!mahjongPresetMatchesVariant(rulesVariant, base)) {
+        this.logger.warn(
+          `Mahjong ${rulesVariant} rules preset mismatch: ${JSON.stringify(base.preset)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      try {
+        mahjongRules = mergeMahjongRoomRules(rulesVariant, base, mahjongOverrides);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '麻将规则非法',
+        );
+      }
+    }
     // `createdAt` 与 `timeoutAt` **必须**来自同一个 `now`（同一个 `this.clock()`）：
     // 两次取时刻会让 `timeoutAt - createdAt` 抖动，判据就不可判了。
     const now = this.clock();
@@ -271,6 +670,22 @@ export class RoomsService {
       code,
       mode: dto.mode,
       gameType,
+      // 血流成河 S1（D5）：麻将房按入参携带（未指定 ⇒ 键缺省 ⇒ writeMeta 写空串）；
+      // 非麻将由上方闸拒绝，这里防御性不落变体。
+      // ⚠️ 麻将两变体 B3（2026-12-05）：上面的 `levelsVariant` 归一**只用于配置读取**；
+      // 落盘形态保持 T13 契约（未指定 ⇒ 空串，读侧一律归一 xzdd）—— 旧客户端行为零变化。
+      // 2026-12-22：带 mahjongRules 快照时必须显式落 variant（缺省 xzdd），读侧据此校验快照。
+      ...(gameType === 'mahjong' &&
+      (dto.variant !== undefined || optionProfileId !== undefined || dto.mahjongRules !== undefined || dto.ermjRules !== undefined)
+        ? { variant: effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT }
+        : {}),
+      ...(optionProfileId !== undefined ? { profileId: optionProfileId } : {}),
+      ...(sxRules === undefined ? {} : { sxRules }),
+      ...(ermjRules === undefined ? {} : { ermjRules }),
+      ...(pdkRules === undefined ? {} : { pdkRules }),
+      ...(mahjongRules === undefined ? {} : { mahjongRules }),
+      ...(ddzRules === undefined ? {} : { ddzRules }),
+      ...(ddzHandRules === undefined ? {} : { ddzHandRules }),
       baseScore: dto.baseScore ?? Math.min(...levels.map((l) => l.baseScore)),
       maxPlayers: playerCount,
       status: 'waiting',
@@ -285,16 +700,58 @@ export class RoomsService {
   /**
    * §10.2 / C11：入座**必须原子**（`HSETNX`），**禁止 `GET` → 改 → `SET`**。
    *
-   * 检查顺序固定（R127）：房间存在（`12001`）→ 未开局（`12008`）→ 占座（满 ⇒ `12002`）。
+   * 检查顺序固定（R127 + 麻将两变体 B3）：房间存在（`12001`）→ 麻将**总闸**（仅 `waiting`
+   * 房 ⇒ `12012`；join 此前缺这一道，B3 补齐）→ 好友房（practice 且该玩法/**变体**的开关关
+   * ⇒ `12006`）→ 未开局（`12008`）→ 玩法（`12012`）→ 变体相等（`12012`）→ **变体开关**
+   * （xzdd/xlch 同一套 ⇒ `12012`；非 `waiting` 已先 `12008`，关闸不打断在途局）→ 占座
+   * （满 ⇒ `12002`）。
    * 同一 `userId` 重复入座是幂等的（R126，`claimSeat` 内部处理），返回原座位。
    */
-  async join(code: string, userId: string, gameType: GameType = DEFAULT_GAME_TYPE): Promise<Room> {
+  async join(
+    code: string,
+    userId: string,
+    gameType: GameType = DEFAULT_GAME_TYPE,
+    /** 血流成河 S1（D5/D18）：客户端变体；缺省归一 `xzdd`（旧客户端）。 */
+    variant?: MahjongVariant,
+    /** 2 人斗地主：客户端声明的房间容量人数（旧客户端缺省 ⇒ 被拒 12012）。 */
+    playerCount?: number,
+    /** 麻将 option profile（仅麻将；缺省 = base profile）。 */
+    profileId?: string,
+  ): Promise<Room> {
     const room = await this.findOne(code);
     if (!room) throw new DomainError(ErrCode.ROOM_NOT_FOUND, '房间不存在');
     const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
+    const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+    /**
+     * 玩法总闸 / 人数闸（2026-12-24）：`waiting` 房入座前统一复检，与 `create()`/匹配同口径
+     * `12012`；`playing` 在途局不拦（关闸不打断）。旧房 `maxPlayers` 非法时跳过人数闸。
+     */
+    if (room.status === 'waiting' && !this.configCache.gameEnabled(roomGameType)) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+    }
+    if (
+      room.status === 'waiting' &&
+      Number.isInteger(room.maxPlayers) &&
+      room.maxPlayers > 0 &&
+      !this.configCache.supportsRoomPlayerCount(
+        roomGameType,
+        room.maxPlayers,
+        roomGameType === 'mahjong' ? roomVariant : undefined,
+      )
+    ) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
+    }
     // 平行化（2026-10-24）：好友房（practice）按**房间所属玩法**的开关执法；匹配房不经过
     // 好友房闸（它由 createGameRoom 直接占座，永远不会走本方法）。
-    if (room.mode === 'practice' && !this.configCache.friendRoomEnabled(roomGameType)) {
+    // 麻将两变体（B3 / spec §6.3）：按**房间变体**读开关（旧房缺 variant 归一 xzdd）；
+    // 非麻将不带第 2 实参（调用形状与旧代码逐字一致）。
+    if (
+      room.mode === 'practice' &&
+      !this.configCache.friendRoomEnabled(
+        roomGameType,
+        ...(roomGameType === 'mahjong' ? [roomVariant] : []),
+      )
+    ) {
       throw new DomainError(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
     }
     if (room.status !== 'waiting') throw new DomainError(ErrCode.ROOM_ALREADY_STARTED, '游戏已开始');
@@ -303,7 +760,68 @@ export class RoomsService {
      * 进跑得快房 ⇒ `12012`，且**一个座位都不占**（否则旧客户端会占着 pdk 的座却渲染不了）。
      */
     if (roomGameType !== gameType) {
-      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+    }
+    /**
+     * 血流成河 S1（spec D5/D18）：变体相等校验，**同样在占座之前**。
+     * 双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；客户端旧载荷缺 variant = xzdd）——
+     * xzdd 房/旧客户端行为零变化；xlch 房缺/错 variant 的旧客户端因此进不来。
+     */
+    if (roomGameType !== 'mahjong' && profileId !== undefined) {
+      throw new DomainError(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+    }
+    if (roomGameType === 'mahjong') {
+      const resolved = resolveMahjongProfileRequest(variant, profileId);
+      if (!resolved.ok) {
+        throw new DomainError(ErrCode.BAD_PARAM, '麻将规则配置无效');
+      }
+      if (room.mahjongRules !== undefined) {
+        // 带房间规则快照的麻将房（2026-12-22）：规则由快照决定（含换三张），
+        // 忽略客户端大厅 profileId 规范值相等与 selectable 门控；只校验变体一致。
+        if (resolved.baseVariant !== roomVariant) {
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+        }
+      } else {
+        const roomCanonical = room.profileId ?? roomVariant;
+        const reqCanonical = resolved.profileId ?? resolved.baseVariant;
+        if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+        }
+        if (
+          resolved.option &&
+          !this.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
+        ) {
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+        }
+        if (room.profileId !== undefined && !this.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+        }
+      }
+    } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+    }
+    /**
+     * 血流成河 T18 复审（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：
+     * **REST 入座的变体闸** —— xzdd 与 xlch **同一套**（关哪个变体就拦哪个变体的房）。
+     * 与 WS `handleJoin` 同款口径：只拦 `waiting` 房（`playing` 房在上一道 status 校验已先
+     * `12008` —— 关闸不打断在途局）；好友房 `12006` 仍先于本闸；非麻将不查。
+     * 放在变体相等校验之后：错变体的拒绝文案/优先级保持 T13 契约。
+     */
+    if (roomGameType === 'mahjong' && !this.configCache.mahjongVariantEnabled(roomVariant)) {
+      throw new DomainError(
+        ErrCode.GAME_UNAVAILABLE,
+        mahjongVariantUnavailableMessage(roomVariant),
+      );
+    }
+    // 斗地主 2 人竞技版 / 麻将 tdh 2 人：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座）。
+    if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人斗地主，请更新版本后再试');
+    }
+    if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人麻将，请更新版本后再试');
+    }
+    if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
@@ -317,6 +835,23 @@ export class RoomsService {
     const meta = await this.readMeta(code);
     if (!meta) return null;
     return { ...meta, players: await readSeats(this.redis, code) };
+  }
+
+  /**
+   * 山西麻将缺省快照回填（旧/异常房无 sxRules 时，开局把本次解析出的 4 键快照写回 meta，
+   * 避免重试窗口内后台改默认导致同一房间下次重试拿到不同规则）。
+   */
+  async setSxRulesSnapshot(code: string, sxRules: SxRulesInput): Promise<void> {
+    const meta = await this.readMeta(code);
+    if (!meta || meta.variant !== 'sx') return;
+    await this.writeMeta({ ...meta, sxRules });
+  }
+
+  /** 二人麻将缺省快照回填（旧房无 ermjRules 时）。 */
+  async setErmjRulesSnapshot(code: string, ermjRules: ErmjRulesInput): Promise<void> {
+    const meta = await this.readMeta(code);
+    if (!meta || meta.variant !== 'ermj') return;
+    await this.writeMeta({ ...meta, ermjRules });
   }
 
   /**
@@ -349,7 +884,7 @@ export class RoomsService {
   /**
    * 读 / 写**补位死线**（本片 · spec §3.1 / R904b）。
    *
-   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 恰好八个，加字段会让 `readMeta`
+   * ⚠️ 落派生键而非元数据字段：§10.1 的 `META_FIELDS` 由机械枚举维护，加字段会让 `readMeta`
    * 把它当坏数据。⚠️ TTL 与房间一致（3600s）—— 它与 `seats` / `cardcount` 同为派生物。
    */
   async setFillDeadline(code: string, at: number): Promise<void> {
@@ -445,7 +980,8 @@ export class RoomsService {
   }
 
   /**
-   * §10.1：`room:{code}` 是 **Hash**（N9），字段**恰好**这八个（Task 2.2 起含 `gameType`）。
+   * §10.1：`room:{code}` 是 **Hash**（N9），字段集**恰好**是下面 `META_FIELDS`（Task 2.2 起含 `gameType`，
+   * 血流成河 S1 起含 `variant`；2026-12-22 起含规则快照字段）。
    *
    * 这张表同时驱动 `writeMeta`（落盘哪些字段）与 `readMeta`（字段集校验），
    * 因此**不存在**「写多了一个字段」或「读少了一个字段」的漂移面。
@@ -454,6 +990,13 @@ export class RoomsService {
     'code',
     'mode',
     'gameType',
+    'variant',
+    'sxRules',
+    'ermjRules',
+    'pdkRules',
+    'mahjongRules',
+    'ddzRules',
+    'ddzHandRules',
     'baseScore',
     'maxPlayers',
     'status',
@@ -462,11 +1005,26 @@ export class RoomsService {
   ] as const satisfies ReadonlyArray<keyof RoomMeta>;
 
   /**
-   * **旧房间兼容**（spec §4.6.2 / N3-a）：`gameType` 是部署窗口里唯一允许缺失的字段 ——
+   * **旧房间兼容**（spec §4.6.2 / N3-a）：`gameType` 是部署窗口里允许缺失的字段 ——
    * 缺/非法（含历史写回的字符串 `"undefined"`）一律读作 `doudizhu` + WARN，
    * **不得**让等待中的旧房间变成 `null`（列表消失、join 12001）。
+   *
+   * 血流成河 S1（D5）：`variant` 同属过渡期可选 —— 旧 Hash 缺它读作 `undefined`
+   * （使用方归一 `xzdd`）；但**非空非法**不宽容（坏房 `null` + error，见 `readMeta`）。
+   * 山西麻将：`sxRules` 同属可选（旧房缺省 / 非 sx 写空串）。
+   * 2026-12-21：`profileId` 为 option profile 房间可选字段（base 房不写该键，保持既有字段集）。
    */
-  private static readonly OPTIONAL_META_FIELDS = ['gameType'] as const;
+  private static readonly OPTIONAL_META_FIELDS = [
+    'gameType',
+    'variant',
+    'profileId',
+    'sxRules',
+    'ermjRules',
+    'pdkRules',
+    'mahjongRules',
+    'ddzRules',
+    'ddzHandRules',
+  ] as const;
 
   /**
    * 元数据写回（**一次 `HSET` 全字段**，不做逐字段读-改-写 —— C11 的教训）。
@@ -486,7 +1044,54 @@ export class RoomsService {
     for (const field of RoomsService.META_FIELDS) {
       // 过渡期可选字段：**不得**把 `undefined` 写成字符串 `"undefined"`（N3-a）——
       // 缺失语义 = doudizhu，落盘也一样。
-      flat[field] = field === 'gameType' ? (source.gameType ?? DEFAULT_GAME_TYPE) : String(source[field]);
+      // 血流成河 S1（D5）：`variant` 非麻将/未指定同样落**空串**（读侧归一 undefined）。
+      let value: string;
+      if (field === 'gameType') {
+        value = source.gameType ?? DEFAULT_GAME_TYPE;
+      } else if (field === 'variant') {
+        value = source.gameType === 'mahjong' ? (source.variant ?? '') : '';
+      } else if (field === 'sxRules') {
+        value =
+          source.gameType === 'mahjong' && source.variant === 'sx' && source.sxRules !== undefined
+            ? JSON.stringify(source.sxRules)
+            : '';
+      } else if (field === 'ermjRules') {
+        value =
+          source.gameType === 'mahjong' && source.variant === 'ermj' && source.ermjRules !== undefined
+            ? JSON.stringify(source.ermjRules)
+            : '';
+      } else if (field === 'pdkRules') {
+        value =
+          (source.gameType ?? DEFAULT_GAME_TYPE) === 'paodekuai' && source.pdkRules !== undefined
+            ? JSON.stringify(source.pdkRules)
+            : '';
+      } else if (field === 'mahjongRules') {
+        value =
+          source.gameType === 'mahjong' &&
+          source.variant !== undefined &&
+          source.variant !== 'sx' &&
+          source.variant !== 'ermj' &&
+          source.mahjongRules !== undefined
+            ? JSON.stringify(source.mahjongRules)
+            : '';
+      } else if (field === 'ddzRules') {
+        value =
+          (source.gameType ?? DEFAULT_GAME_TYPE) === 'doudizhu' && source.ddzRules !== undefined
+            ? JSON.stringify(source.ddzRules)
+            : '';
+      } else if (field === 'ddzHandRules') {
+        value =
+          (source.gameType ?? DEFAULT_GAME_TYPE) === 'doudizhu' &&
+          source.ddzHandRules !== undefined
+            ? JSON.stringify(source.ddzHandRules)
+            : '';
+      } else {
+        value = String(source[field]);
+      }
+      flat[field] = value;
+    }
+    if (source.gameType === 'mahjong' && source.profileId !== undefined) {
+      flat.profileId = source.profileId;
     }
     await this.redis.hset(key, flat);
     await this.redis.expire(key, ROOM_TTL_SECONDS);
@@ -519,10 +1124,171 @@ export class RoomsService {
         );
       }
     }
+    /**
+     * 血流成河 S1（D5）：`variant` 空串/缺失（旧 Hash）⇒ `undefined`（使用方归一 `xzdd`）；
+     * **非空非法 ⇒ 坏房**（`error` + `null`）—— 变体决定血流/血战的裁决口径，
+     * 猜错比不可用更坏（与 `gameType` 的历史宽容语义刻意不同）。
+     */
+    let variant: MahjongVariant | undefined;
+    if (flat.variant !== undefined && flat.variant !== '') {
+      if (isMahjongVariant(flat.variant)) {
+        variant = flat.variant;
+      } else {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid variant ${JSON.stringify(flat.variant)}`,
+        );
+        return null;
+      }
+    }
+    let profileId: string | undefined;
+    if (flat.profileId !== undefined && flat.profileId !== '') {
+      if (!isMahjongProfileId(flat.profileId)) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid profileId ${JSON.stringify(flat.profileId)}`,
+        );
+        return null;
+      }
+      const def = mahjongProfileById(flat.profileId);
+      if (!def || !def.option) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: unknown/invalid profileId ${JSON.stringify(flat.profileId)}`,
+        );
+        return null;
+      }
+      if (variant !== undefined && def.baseVariant !== variant) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: profileId ${JSON.stringify(flat.profileId)} mismatches variant ${JSON.stringify(variant)}`,
+        );
+        return null;
+      }
+      profileId = flat.profileId;
+      if (variant === undefined) variant = def.baseVariant;
+    }
+    let sxRules: SxRulesInput | undefined;
+    if (flat.sxRules !== undefined && flat.sxRules !== '') {
+      if (variant !== 'sx') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: sxRules present for non-sx room (variant=${JSON.stringify(flat.variant)})`,
+        );
+        return null;
+      }
+      try {
+        const parsed = parseMahjongRulesSnapshot(JSON.parse(flat.sxRules));
+        if (parsed.preset !== 'shanxi' || !parsed.sx) throw new Error('preset must be shanxi');
+        sxRules = toSxRulesInput(parsed);
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid sxRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
+    let ermjRules: ErmjRulesInput | undefined;
+    if (flat.ermjRules !== undefined && flat.ermjRules !== '') {
+      if (variant !== 'ermj') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: ermjRules present for non-ermj room (variant=${JSON.stringify(flat.variant)})`,
+        );
+        return null;
+      }
+      try {
+        const parsed = parseMahjongRulesSnapshot(JSON.parse(flat.ermjRules));
+        if (parsed.preset !== 'ermj' || !parsed.ermj) throw new Error('preset must be ermj');
+        ermjRules = toErmjRulesInput(parsed);
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid ermjRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
+    let pdkRules: PdkRulesConfig | undefined;
+    if (flat.pdkRules !== undefined && flat.pdkRules !== '') {
+      if (gameType !== 'paodekuai') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: pdkRules present for non-pdk room (gameType=${JSON.stringify(flat.gameType)})`,
+        );
+        return null;
+      }
+      try {
+        pdkRules = parsePdkRules(JSON.parse(flat.pdkRules));
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid pdkRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
+    let ddzRules: DdzRulesConfig | undefined;
+    if (flat.ddzRules !== undefined && flat.ddzRules !== '') {
+      if (gameType !== 'doudizhu') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: ddzRules present for non-ddz room (gameType=${JSON.stringify(flat.gameType)})`,
+        );
+        return null;
+      }
+      try {
+        ddzRules = parseDdzRules(JSON.parse(flat.ddzRules));
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid ddzRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
+    let ddzHandRules: DdzHandRulesConfig | undefined;
+    if (flat.ddzHandRules !== undefined && flat.ddzHandRules !== '') {
+      if (gameType !== 'doudizhu') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: ddzHandRules present for non-ddz room (gameType=${JSON.stringify(flat.gameType)})`,
+        );
+        return null;
+      }
+      try {
+        ddzHandRules = parseDdzHandRules(JSON.parse(flat.ddzHandRules));
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid ddzHandRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
+    let mahjongRules: MahjongRulesConfig | undefined;
+    if (flat.mahjongRules !== undefined && flat.mahjongRules !== '') {
+      if (
+        gameType !== 'mahjong' ||
+        variant === undefined ||
+        variant === 'sx' ||
+        variant === 'ermj' ||
+        profileId !== undefined
+      ) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: mahjongRules incompatible with room (gameType=${JSON.stringify(flat.gameType)}, variant=${JSON.stringify(flat.variant)}, profileId=${JSON.stringify(flat.profileId)})`,
+        );
+        return null;
+      }
+      try {
+        mahjongRules = parseMahjongRoomRulesSnapshot(variant, JSON.parse(flat.mahjongRules));
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid mahjongRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
     return {
       code: flat.code,
       mode: flat.mode as RoomMode,
       gameType,
+      // 键缺省（而不是 `variant: undefined`）与旧时代 `Room` 形状一致，避免键集断言漂移。
+      ...(variant !== undefined ? { variant } : {}),
+      ...(profileId !== undefined ? { profileId } : {}),
+      ...(sxRules !== undefined ? { sxRules } : {}),
+      ...(ermjRules !== undefined ? { ermjRules } : {}),
+      ...(pdkRules !== undefined ? { pdkRules } : {}),
+      ...(mahjongRules !== undefined ? { mahjongRules } : {}),
+      ...(ddzRules !== undefined ? { ddzRules } : {}),
+      ...(ddzHandRules !== undefined ? { ddzHandRules } : {}),
       baseScore: Number(flat.baseScore),
       maxPlayers: Number(flat.maxPlayers),
       status: flat.status as RoomStatus,
@@ -573,8 +1339,15 @@ export class RoomsService {
     /** 多玩法（Task 2.2）：缺省 ddz/3（既有调用零改动；Task 2.3/2.4 起由匹配维度传入）。 */
     gameType: GameType = DEFAULT_GAME_TYPE,
     playerCount?: number,
+    /**
+     * 血流 T14（spec §4.5.2）+ 麻将两变体（2026-12-05，B2）：匹配队列的变体维度透传进房间 meta。
+     * **麻将两变体都显式传入**（`MatchService.startGroup` 归一后 xzdd 也显式传 ⇒ 房间 Hash
+     * variant 写 `xzdd`，不再依赖空串缺省）；非麻将省略（防御性带值由 `create()` 的既有闸拒绝）。
+     */
+    variant?: MahjongVariant,
+    profileId?: string,
   ): Promise<Room> {
-    const room = await this.create({ mode, baseScore, gameType, playerCount });
+    const room = await this.create({ mode, baseScore, gameType, playerCount, variant, profileId });
     for (const playerId of playerIds) {
       const claimed = await claimSeat(this.redis, room.code, playerId, false, room.maxPlayers);
       if (!claimed) throw new DomainError(ErrCode.ROOM_FULL, '房间已满');

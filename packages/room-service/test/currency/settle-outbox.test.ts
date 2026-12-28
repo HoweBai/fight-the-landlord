@@ -125,7 +125,12 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       },
     ]);
     expect(h.record.moneyDelta).toHaveBeenCalledTimes(1);
-    expect(h.robotHook.afterSettle).toHaveBeenCalledWith([{ botId: 'bot-int-1', balanceAfter: 985 }], 'doudizhu');
+    // 血流 T19：第三参 = 变体（旧条目缺变体 + 斗地主 ⇒ undefined —— 调用形状零变化）。
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'doudizhu',
+      undefined,
+    );
   });
 
   it('A2：新条目带 gameType=paodekuai ⇒ 重发请求带同值；旧条目无该键 ⇒ 请求无该键', async () => {
@@ -144,6 +149,131 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
     );
     await makeSweeper(legacy).sweepOnce(NOW);
     expect('gameType' in (legacy.currency.apply.mock.calls[0]![0] as Record<string, unknown>)).toBe(false);
+  });
+
+  /* ─────────── 血流 T19（spec §4.6 / D12 / H-4）：变体随条目走 ───────────
+   * sweeper 晚到重放没有房间可读 ⇒ variant 必须从条目取；旧条目缺失 = xzdd
+   * （entryMultiplier 只对 `xlch` 分流 ⇒ undefined 与 xzdd 同值）。
+   */
+  const MJ_ENTRY = [
+    { ownerId: 'alice', ownerType: 'user', delta: 30 },
+    { ownerId: 'bot-int-1', ownerType: 'robot', delta: -15 },
+    { ownerId: 'carol', ownerType: 'user', delta: -9 },
+    { ownerId: 'dave', ownerType: 'user', delta: -6 },
+  ];
+  const MJ_SEATS = [
+    { seat: 0, ownerId: 'alice', ownerType: 'user' },
+    { seat: 1, ownerId: 'bot-int-1', ownerType: 'robot' },
+    { seat: 2, ownerId: 'carol', ownerType: 'user' },
+    { seat: 3, ownerId: 'dave', ownerType: 'user' },
+  ];
+  const applyMahjongOk = (req: { actionId: string; entries: typeof MJ_ENTRY }) =>
+    applyOk(req.actionId, req.entries, {
+      alice: 1030,
+      'bot-int-1': 985,
+      carol: 1009,
+      dave: 1006,
+    });
+
+  it('血流 T19：新条目带 variant=xlch ⇒ 重放 afterSettle 收到 ("mahjong", "xlch")', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'mahjong',
+      'xlch',
+    );
+  });
+
+  it('血流 T19：旧条目缺 variant ⇒ 按 xzdd 重放（无房间可读；与现状同值）', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        // variant 缺省（T19 之前的条目）
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'mahjong',
+      'xzdd',
+    );
+  });
+
+  /* ───────────── D12b：截断明细随 outbox 条目重放（旧条目空）───────────── */
+  it('D12b：条目带 writtenOff ⇒ 重放广播原样带上（明细不可重算，只能随条目走）', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        variant: 'xlch',
+        writtenOff: [{ seat: 2, amount: 2, reason: 'insufficientBalance' }],
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.broadcasts).toEqual([
+      {
+        roomCode: 'ROOM01',
+        version: 7,
+        balances: [
+          { seat: 0, balance: 1030 },
+          { seat: 1, balance: 985 },
+          { seat: 2, balance: 1009 },
+          { seat: 3, balance: 1006 },
+        ],
+        gameType: 'mahjong',
+        playerCount: 4,
+        writtenOff: [{ seat: 2, amount: 2, reason: 'insufficientBalance' }],
+      },
+    ]);
+  });
+
+  it('D12b：旧条目（缺 writtenOff）⇒ 重放广播不带该键（旧服务端形状）', async () => {
+    const h = makeHarness();
+    await seedSettle(
+      h,
+      settleEntry({
+        entries: MJ_ENTRY,
+        seats: MJ_SEATS,
+        gameType: 'mahjong',
+        playerCount: 4,
+        // writtenOff 缺省（D12b 之前的条目）
+      }),
+    );
+    h.currency.apply.mockImplementation(applyMahjongOk);
+
+    await makeSweeper(h).sweepOnce(NOW);
+
+    expect(h.broadcasts).toHaveLength(1);
+    expect('writtenOff' in h.broadcasts[0]!).toBe(false);
   });
 
   it('replayed 重发同样算送达（replayed 指标；条目清除）', async () => {
@@ -431,6 +561,16 @@ describe('自重排链：10s 常量周期 + 关停闸（照 rooms.reaper 成例�
 
     expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'paodekuai' })).toBe(pdk);
     expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'doudizhu' })).toBe(ddz);
+  });
+
+  it('A1：麻将 outbox 条目单独计入 game_type=mahjong gauge', async () => {
+    const h = makeHarness();
+    const sweeper = makeSweeper(h);
+    await seedMoney(h, moneyEntry({ gameType: 'mahjong', createdAt: Date.now() }));
+    h.record.moneyDelta.mockResolvedValueOnce({ matched: [0] }); // 部分匹配 ⇒ 留箱
+    await sweeper.sweepOnce(Date.now());
+    expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'mahjong' })).toBe(1);
+    expect(await exactSeriesValue(currencySettleOutboxSize, { game_type: 'doudizhu' })).toBe(0);
   });
 
   it('A1：未知 gameType 的 outbox 条目归 ddz 并汇总 WARN', async () => {

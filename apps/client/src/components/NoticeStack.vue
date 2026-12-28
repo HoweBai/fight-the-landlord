@@ -342,4 +342,12 @@ function dismissible(item: NoticeItem): boolean {
 }
 .notice__close-line--a { transform: translate(-50%, -50%) rotate(45deg); }
 .notice__close-line--b { transform: translate(-50%, -50%) rotate(-45deg); }
+/* 2026-12-26 方案 A：通知浮层 */
+.notice { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-md; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.notice--info, .notice--success, .notice--warn, .notice--error { border-color: $ftl-gf-outline; color: $ftl-gf-ink; background: $ftl-gf-paper; }
+.notice--error { border-color: $ftl-gf-vermilion; }
+.notice--warn { border-color: $ftl-gf-gold; }
+.notice__text { color: $ftl-gf-ink; }
+.notice__action { border-color: $ftl-gf-outline; color: $ftl-gf-ink; }
+.notice__action--primary { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
 </style>

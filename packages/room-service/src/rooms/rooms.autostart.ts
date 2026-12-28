@@ -143,6 +143,8 @@ export class RoomsAutostartTask implements OnModuleInit, OnApplicationShutdown {
 
     // 满座 ⇒ 立刻开（用户裁决：房间满即开局，**不再**等死线）
     if (room.players.length >= room.maxPlayers) return true;
+    // 斗地主 2 人竞技版不补机器人：缺人即使过死线也不开（等 reaper 超时）。
+    if ((room.gameType ?? 'doudizhu') === 'doudizhu' && room.maxPlayers === 2) return false;
     // 缺人 ⇒ 等死线（时钟由 `RoomsService` 注入，判据才可判）
     return this.rooms.now() >= fillAt;
   }

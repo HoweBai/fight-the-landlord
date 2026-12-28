@@ -1,13 +1,16 @@
 /**
- * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1：平台配置的**契约面**
- * （113 键清单、校验函数、客户端子集）。
+ * 片⑦ + 记录片 T1 + 货币核心 + ② 金币场 + 风控片 T1 + 支付片 T5 + 节奏/清理片 T1 + 血流成河 T2 +
+ * 麻将两变体完整平行配置（2026-12-05）：
+ * 平台配置的**契约面**（126 键清单、校验函数、客户端子集）。
  *
  * ⚠️ 2026-10-21：写入口不再要求「缺省档 ∈ 档位表」——缺省改由档位表最低档推导，
  * 本包不再提供任何底分缺省常量。
  */
 import { ProtocolError } from './validate'; // 真实位置 `validate.ts:24-29`（errors.ts 无此导出——r1 计划审查订正）
 import type { GameType } from './game';
-import { parseMahjongRules } from './mahjong/rules';
+import { parseMahjongRules, parseMahjongRulesSnapshot } from './mahjong/rules';
+import { assertMahjongRulesVariant } from './mahjong/sx-rules';
+import type { MahjongRulesClientView } from './mahjong/client-view';
 
 export const CONFIG_KEYS = [
   'robot.skillDistribution',
@@ -135,6 +138,8 @@ export const CONFIG_KEYS = [
   /** 玩法开放开关（第 66 键）：斗地主总开关（严格 boolean、种子 true——保持现状；
    *  客户端不可见——折叠进 `games.doudizhu.enabled`）。关 ⇒ 新匹配/新建房 12012。 */
   'game.doudizhu.enabled',
+  /** 斗地主 2 人竞技版开关（种子 false；客户端由 games.doudizhu.supportedPlayerCounts 派生）。 */
+  'game.doudizhu.twoPlayerEnabled',
   /**
    * 多玩法配置平行化（2026-10-24）：以下 24 键把原平台级/斗地主专属键迁到
    * `game.<玩法>.*`，并新增平台救助门槛。旧键保留在清单尾部（只读回退）。
@@ -180,18 +185,104 @@ export const CONFIG_KEYS = [
   'agent.inviteEnabled',
   /** 代理分润（2026-11-03）：注册邀请码必填开关（严格 boolean、种子 false；客户端可见——裸名 `agentInviteRequired`）。 */
   'agent.inviteRequired',
-  // ── 四川麻将（2026-10-28）────────────────────────────────────────────
-  'game.levels.mahjong',
+  // ── 四川麻将：两变体完整平行配置（2026-12-05）────────────────────────
+  // 保留域总闸 `game.mahjong.enabled`；每变体 11 键 ×2；旧 12 共用键已删除（§4.2）。
+  /** 域总闸：关 ⇒ 两变体一起关（保留键，不进变体前缀）。 */
   'game.mahjong.enabled',
-  'game.mahjong.freeRoomEnabled',
-  'game.mahjong.goldRoomEnabled',
-  'game.mahjong.friendRoomEnabled',
-  'game.mahjong.freeBotFillEnabled',
-  'game.mahjong.goldBotFillEnabled',
-  'game.mahjong.entryMultiplier',
-  'game.mahjong.rakePercent',
-  'game.mahjong.sbrGoldEnabled',
-  'game.mahjong.rules',
+  /** 血战到底（xzdd，默认变体）：变体开关（布尔；种子 true）。 */
+  'game.mahjong.xzdd.enabled',
+  'game.mahjong.xzdd.freeRoomEnabled',
+  'game.mahjong.xzdd.goldRoomEnabled',
+  'game.mahjong.xzdd.friendRoomEnabled',
+  'game.mahjong.xzdd.freeBotFillEnabled',
+  'game.mahjong.xzdd.goldBotFillEnabled',
+  'game.mahjong.xzdd.entryMultiplier',
+  'game.mahjong.xzdd.rakePercent',
+  'game.mahjong.xzdd.sbrGoldEnabled',
+  'game.mahjong.xzdd.rules',
+  'game.levels.mahjong.xzdd',
+  /** 血流成河（xlch，暗上线默认关）：变体开关（布尔；种子 false）。 */
+  'game.mahjong.xlch.enabled',
+  'game.mahjong.xlch.freeRoomEnabled',
+  'game.mahjong.xlch.goldRoomEnabled',
+  'game.mahjong.xlch.friendRoomEnabled',
+  'game.mahjong.xlch.freeBotFillEnabled',
+  'game.mahjong.xlch.goldBotFillEnabled',
+  'game.mahjong.xlch.entryMultiplier',
+  'game.mahjong.xlch.rakePercent',
+  'game.mahjong.xlch.sbrGoldEnabled',
+  'game.mahjong.xlch.rules',
+  'game.levels.mahjong.xlch',
+  /** 广东推倒胡（tdh，第三变体，暗上线默认关）：11 键（2026-12-17）。 */
+  'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.freeRoomEnabled',
+  'game.mahjong.tdh.goldRoomEnabled',
+  'game.mahjong.tdh.friendRoomEnabled',
+  'game.mahjong.tdh.freeBotFillEnabled',
+  'game.mahjong.tdh.goldBotFillEnabled',
+  'game.mahjong.tdh.entryMultiplier',
+  'game.mahjong.tdh.rakePercent',
+  'game.mahjong.tdh.sbrGoldEnabled',
+  'game.mahjong.tdh.rules',
+  'game.mahjong.tdh.twoPlayerEnabled',
+  'game.levels.mahjong.tdh',
+  /** 山西麻将（sx，第四变体，暗上线默认关）：11 键（2026-12-18）。 */
+  'game.mahjong.sx.enabled',
+  'game.mahjong.sx.freeRoomEnabled',
+  'game.mahjong.sx.goldRoomEnabled',
+  'game.mahjong.sx.friendRoomEnabled',
+  'game.mahjong.sx.freeBotFillEnabled',
+  'game.mahjong.sx.goldBotFillEnabled',
+  'game.mahjong.sx.entryMultiplier',
+  'game.mahjong.sx.rakePercent',
+  'game.mahjong.sx.sbrGoldEnabled',
+  'game.mahjong.sx.rules',
+  'game.levels.mahjong.sx',
+  /** 红中血战到底（xzdd_hz，第五变体，S1 暗上线默认关）：11 键。 */
+  'game.mahjong.xzdd_hz.enabled',
+  'game.mahjong.xzdd_hz.freeRoomEnabled',
+  'game.mahjong.xzdd_hz.goldRoomEnabled',
+  'game.mahjong.xzdd_hz.friendRoomEnabled',
+  'game.mahjong.xzdd_hz.freeBotFillEnabled',
+  'game.mahjong.xzdd_hz.goldBotFillEnabled',
+  'game.mahjong.xzdd_hz.entryMultiplier',
+  'game.mahjong.xzdd_hz.rakePercent',
+  'game.mahjong.xzdd_hz.sbrGoldEnabled',
+  'game.mahjong.xzdd_hz.rules',
+  'game.levels.mahjong.xzdd_hz',
+  /** 红中血流成河（xlch_hz，第六变体，S1 暗上线默认关）：11 键。 */
+  'game.mahjong.xlch_hz.enabled',
+  'game.mahjong.xlch_hz.freeRoomEnabled',
+  'game.mahjong.xlch_hz.goldRoomEnabled',
+  'game.mahjong.xlch_hz.friendRoomEnabled',
+  'game.mahjong.xlch_hz.freeBotFillEnabled',
+  'game.mahjong.xlch_hz.goldBotFillEnabled',
+  'game.mahjong.xlch_hz.entryMultiplier',
+  'game.mahjong.xlch_hz.rakePercent',
+  'game.mahjong.xlch_hz.sbrGoldEnabled',
+  'game.mahjong.xlch_hz.rules',
+  'game.levels.mahjong.xlch_hz',
+  /** 二人麻将（ermj，第七变体，暗上线默认关）：11 键（2026-12-28）。 */
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.entryMultiplier',
+  'game.mahjong.ermj.rakePercent',
+  'game.mahjong.ermj.sbrGoldEnabled',
+  'game.mahjong.ermj.rules',
+  'game.levels.mahjong.ermj',
+  /** 换三张大厅选项（2026-12-21 · 成都四变体，严格 boolean，默认 false）。 */
+  'game.mahjong.xzdd.exchangeThreeSelectable',
+  'game.mahjong.xlch.exchangeThreeSelectable',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable',
+  /** 紧急止血（2026-12-26，第 175 键）：全站维护闸（严格 boolean、种子 false、服务端私有——不进 CLIENT_CONFIG_KEYS）。 */
+  'site.maintenanceEnabled',
+  /** 紧急止血（2026-12-26，第 176 键）：注册闸（严格 boolean、种子 true、服务端私有——不进 CLIENT_CONFIG_KEYS）。 */
+  'auth.registerEnabled',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -288,6 +379,28 @@ export function entryFeePercentsFromLevels(
 export function entryFeeOfLevel(level: BaseScoreLevel): number {
   return entryFeeOf(level.baseScore, entryFeePercentsFromLevels([level]));
 }
+/**
+ * 单玩法内的变体配置（血流成河 T2；2026-12-05 两变体完整平行配置）。
+ *
+ * wire 字段**全部可选**（spec §7.1）：现网旧服务端只交付半成品
+ * `variants.xlch = { enabled, entryMultiplier }`；新客户端对 xlch 缺任一必需字段
+ * ⇒ 卡不渲染，对 xzdd 缺字段 ⇒ 逐字段回落顶层 `games.mahjong`。
+ * 新服务端（config-service `1799000000000` 起）对称交付两变体的完整字段。
+ * `enabled` 已由服务端与域总闸合成（`master && 变体开关`）。
+ */
+export interface ClientGameVariantConfig {
+  enabled?: boolean;
+  /** 该变体支持的人数（缺省/旧服务端 ⇒ 客户端回退 game.supportedPlayerCounts）。 */
+  supportedPlayerCounts?: number[];
+  entryMultiplier?: number;
+  baseScoreLevels?: BaseScoreLevel[];
+  freeRoomEnabled?: boolean;
+  goldRoomEnabled?: boolean;
+  friendRoomEnabled?: boolean;
+  /** 换三张大厅可选开关（成都四变体；缺省/旧服务端 ⇒ false fail-safe）。 */
+  exchangeThreeSelectable?: boolean;
+  mahjongRules?: MahjongRulesClientView;
+}
 /** 新客户端按玩法读取的配置（旧客户端只读 `baseScoreLevels`，零变化）。 */
 export interface ClientGameConfig {
   enabled: boolean;
@@ -299,6 +412,25 @@ export interface ClientGameConfig {
   goldRoomEnabled?: boolean;
   friendRoomEnabled?: boolean;
   entryMultiplier?: number;
+  /** 麻将规则客户端视图；旧服务端/坏值 ⇒ 缺省，客户端回退静态介绍。 */
+  mahjongRules?: MahjongRulesClientView;
+  /** 跑得快规则默认值（好友房规则表单基线；旧服务端缺省 ⇒ 客户端回落 protocol 默认）。 */
+  pdkRules?: import('./pdk/rules').PdkRulesConfig;
+  /** 斗地主规则默认值（好友房规则表单基线；旧服务端缺省 ⇒ 客户端回落 protocol 默认）。 */
+  ddzRules?: import('./room-rules').DdzRulesConfig;
+  /** 斗地主牌型规则默认值（好友房规则表单基线；旧服务端缺省 ⇒ 客户端回落 protocol 默认）。 */
+  ddzHandRules?: import('./ddz-hand-rules').DdzHandRulesConfig;
+  /** 变体视图（2026-12-05 两变体对称）：`{ xzdd?: {...}, xlch?: {...} }`；
+   *  缺键/旧服务端 ⇒ 客户端 fail-safe（xlch 卡不渲染）。不进 `/api/config` 顶层键集。 */
+  variants?: {
+    xzdd?: ClientGameVariantConfig;
+    xlch?: ClientGameVariantConfig;
+    xzdd_hz?: ClientGameVariantConfig;
+    xlch_hz?: ClientGameVariantConfig;
+    tdh?: ClientGameVariantConfig;
+    sx?: ClientGameVariantConfig;
+    ermj?: ClientGameVariantConfig;
+  };
 }
 export interface ClientConfig {
   baseScoreLevels: BaseScoreLevel[];
@@ -399,6 +531,7 @@ const PDK_BOOLEAN_KEYS: readonly ConfigKey[] = [
 
 /** 平行化（2026-10-24）：玩法级场次/好友房/补位/记牌器开关（严格 boolean）。 */
 const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
+  'game.doudizhu.twoPlayerEnabled',
   'game.doudizhu.freeRoomEnabled',
   'game.doudizhu.goldRoomEnabled',
   'game.doudizhu.friendRoomEnabled',
@@ -412,23 +545,84 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.paodekuai.freeBotFillEnabled',
   'game.paodekuai.goldBotFillEnabled',
   'game.mahjong.enabled',
-  'game.mahjong.freeRoomEnabled',
-  'game.mahjong.goldRoomEnabled',
-  'game.mahjong.friendRoomEnabled',
-  'game.mahjong.freeBotFillEnabled',
-  'game.mahjong.goldBotFillEnabled',
-  'game.mahjong.sbrGoldEnabled',
+  // 麻将两变体完整平行（2026-12-05）：每变体 7 个布尔键（enabled/free/gold/friend/freeBot/goldBot/sbr）
+  'game.mahjong.xzdd.enabled',
+  'game.mahjong.xzdd.freeRoomEnabled',
+  'game.mahjong.xzdd.goldRoomEnabled',
+  'game.mahjong.xzdd.friendRoomEnabled',
+  'game.mahjong.xzdd.freeBotFillEnabled',
+  'game.mahjong.xzdd.goldBotFillEnabled',
+  'game.mahjong.xzdd.sbrGoldEnabled',
+  'game.mahjong.xlch.enabled',
+  'game.mahjong.xlch.freeRoomEnabled',
+  'game.mahjong.xlch.goldRoomEnabled',
+  'game.mahjong.xlch.friendRoomEnabled',
+  'game.mahjong.xlch.freeBotFillEnabled',
+  'game.mahjong.xlch.goldBotFillEnabled',
+  'game.mahjong.xlch.sbrGoldEnabled',
+  'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.freeRoomEnabled',
+  'game.mahjong.tdh.goldRoomEnabled',
+  'game.mahjong.tdh.friendRoomEnabled',
+  'game.mahjong.tdh.freeBotFillEnabled',
+  'game.mahjong.tdh.goldBotFillEnabled',
+  'game.mahjong.tdh.sbrGoldEnabled',
+  'game.mahjong.tdh.twoPlayerEnabled',
+  'game.mahjong.sx.enabled',
+  'game.mahjong.sx.freeRoomEnabled',
+  'game.mahjong.sx.goldRoomEnabled',
+  'game.mahjong.sx.friendRoomEnabled',
+  'game.mahjong.sx.freeBotFillEnabled',
+  'game.mahjong.sx.goldBotFillEnabled',
+  'game.mahjong.sx.sbrGoldEnabled',
+  'game.mahjong.xzdd_hz.enabled',
+  'game.mahjong.xzdd_hz.freeRoomEnabled',
+  'game.mahjong.xzdd_hz.goldRoomEnabled',
+  'game.mahjong.xzdd_hz.friendRoomEnabled',
+  'game.mahjong.xzdd_hz.freeBotFillEnabled',
+  'game.mahjong.xzdd_hz.goldBotFillEnabled',
+  'game.mahjong.xzdd_hz.sbrGoldEnabled',
+  'game.mahjong.xlch_hz.enabled',
+  'game.mahjong.xlch_hz.freeRoomEnabled',
+  'game.mahjong.xlch_hz.goldRoomEnabled',
+  'game.mahjong.xlch_hz.friendRoomEnabled',
+  'game.mahjong.xlch_hz.freeBotFillEnabled',
+  'game.mahjong.xlch_hz.goldBotFillEnabled',
+  'game.mahjong.xlch_hz.sbrGoldEnabled',
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.sbrGoldEnabled',
+  'game.mahjong.xzdd.exchangeThreeSelectable',
+  'game.mahjong.xlch.exchangeThreeSelectable',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable',
 ];
 
 const GAME_RAKE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.rakePercent',
   'game.paodekuai.rakePercent',
-  'game.mahjong.rakePercent',
+  'game.mahjong.xzdd.rakePercent',
+  'game.mahjong.xlch.rakePercent',
+  'game.mahjong.tdh.rakePercent',
+  'game.mahjong.sx.rakePercent',
+  'game.mahjong.xzdd_hz.rakePercent',
+  'game.mahjong.xlch_hz.rakePercent',
+  'game.mahjong.ermj.rakePercent',
 ];
 const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
   'game.paodekuai.entryMultiplier',
-  'game.mahjong.entryMultiplier',
+  'game.mahjong.xzdd.entryMultiplier',
+  'game.mahjong.xlch.entryMultiplier',
+  'game.mahjong.tdh.entryMultiplier',
+  'game.mahjong.sx.entryMultiplier',
+  'game.mahjong.xzdd_hz.entryMultiplier',
+  'game.mahjong.xlch_hz.entryMultiplier',
+  'game.mahjong.ermj.entryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
@@ -492,6 +686,8 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (key === 'ad.reliefAdpid') return parseReliefAdpid(value);
   if (key === 'client.appEnabled') return parseStrictBoolean(key, value);
   if (key === 'client.h5Enabled') return parseStrictBoolean(key, value);
+  if (key === 'site.maintenanceEnabled') return parseStrictBoolean(key, value);
+  if (key === 'auth.registerEnabled') return parseStrictBoolean(key, value);
   if (key === 'agent.inviteEnabled') return parseStrictBoolean(key, value);
   if (key === 'agent.inviteRequired') return parseStrictBoolean(key, value);
   if (key === 'room.freeBotFillEnabled') return parseStrictBoolean(key, value);
@@ -508,8 +704,49 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (key === 'game.paodekuai.multiplierCap') return parseMultiplierCap(value);
   // ── 平行化（2026-10-24）────────────────────────────────────────────────
   if (key === 'game.levels.doudizhu') return parseBaseScoreLevels(value);
-  if (key === 'game.levels.mahjong') return parseBaseScoreLevels(value);
-  if (key === 'game.mahjong.rules') return parseMahjongRules(value);
+  if (
+    key === 'game.levels.mahjong.xzdd' ||
+    key === 'game.levels.mahjong.xlch' ||
+    key === 'game.levels.mahjong.xzdd_hz' ||
+    key === 'game.levels.mahjong.xlch_hz' ||
+    key === 'game.levels.mahjong.tdh' ||
+    key === 'game.levels.mahjong.sx' ||
+    key === 'game.levels.mahjong.ermj'
+  ) {
+    return parseBaseScoreLevels(value);
+  }
+  if (key === 'game.mahjong.ermj.rules') {
+    const parsed = parseMahjongRulesSnapshot(value);
+    if (parsed.preset !== 'ermj' || !parsed.ermj) {
+      throw new ProtocolError('game.mahjong.ermj.rules 必须使用 preset=ermj 且包含 ermj 规则');
+    }
+    assertMahjongRulesVariant('ermj', parsed);
+    return parsed;
+  }
+  if (key === 'game.mahjong.sx.rules') {
+    const parsed = parseMahjongRules(value);
+    if (parsed.preset !== 'shanxi' || !parsed.sx) {
+      throw new ProtocolError('game.mahjong.sx.rules 必须使用 preset=shanxi 且包含 sx 规则');
+    }
+    assertMahjongRulesVariant('sx', parsed);
+    return parsed;
+  }
+  if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
+    const variant = key === 'game.mahjong.xzdd_hz.rules' ? 'xzdd_hz' : 'xlch_hz';
+    const parsed = parseMahjongRules(value);
+    assertMahjongRulesVariant(variant, parsed);
+    return parsed;
+  }
+  if (
+    key === 'game.mahjong.xzdd.rules' ||
+    key === 'game.mahjong.xlch.rules' ||
+    key === 'game.mahjong.tdh.rules'
+  ) {
+    const variant = key === 'game.mahjong.xzdd.rules' ? 'xzdd' : key === 'game.mahjong.xlch.rules' ? 'xlch' : 'tdh';
+    const parsed = parseMahjongRules(value);
+    assertMahjongRulesVariant(variant, parsed);
+    return parsed;
+  }
   if (GAME_BOOLEAN_KEYS.includes(key)) return parseStrictBoolean(key, value);
   if (GAME_RAKE_KEYS.includes(key)) return parseRakePercent(value, key);
   if (GAME_ENTRY_MULTIPLIER_KEYS.includes(key)) return parseEntryMultiplier(value, key);

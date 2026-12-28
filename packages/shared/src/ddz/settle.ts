@@ -1,8 +1,25 @@
-import type { DdzSettlementResult } from '@fight-the-landlord/protocol';
+import type { DdzRulesConfig, DdzSettlementResult } from '@fight-the-landlord/protocol';
+import { DEFAULT_DDZ_RULES } from '@fight-the-landlord/protocol';
 import { GameSession } from './types';
 // R161：胜负判定只有一份实现（`play.ts`）。此前本文件有一份**重复**的
 // `checkWinCondition`（同样是 `farmers.every(...)`），所以 C16 必须被修两次。
 import { checkWinCondition } from './play';
+
+/**
+ * 斗地主倍率合成（3 人 / 2 人共用；唯一实现）。
+ * 规则开关关闭时对应因子恒为 1；`multiplierCap` 非 null 时封顶总倍率。
+ */
+export function computeDdzMultiplier(
+  bidMultiplier: number,
+  bombCount: number,
+  springMultiplier: number,
+  rules: DdzRulesConfig,
+): number {
+  const bombFactor = rules.bombMultiplierEnabled ? 2 ** bombCount : 1;
+  const springFactor = rules.springMultiplierEnabled ? springMultiplier : 1;
+  const multiplier = bidMultiplier * bombFactor * springFactor;
+  return rules.multiplierCap === null ? multiplier : Math.min(multiplier, rules.multiplierCap);
+}
 
 /**
  * 结算（玩法 §8.1–§8.5）。
@@ -35,7 +52,14 @@ export function settleGame(session: GameSession): DdzSettlementResult {
   const springMultiplier = spring === 'none' ? 1 : 2;
 
   // §8.2：**乘法**合成（C1）。旧实现是 `bombCount + bidMultiplier`。
-  const multiplier = session.bidPhase.bidMultiplier * 2 ** session.playPhase.bombCount * springMultiplier;
+  // 好友房规则快照（缺省 = 默认全开不封顶）。
+  const rules = session.rules ?? DEFAULT_DDZ_RULES;
+  const multiplier = computeDdzMultiplier(
+    session.bidPhase.bidMultiplier,
+    session.playPhase.bombCount,
+    springMultiplier,
+    rules,
+  );
 
   // §8.4：区分「底分」（baseScore）与「单家得失」（unitScore）—— 旧实现的局部变量名
   // `baseScore = 100 * multiplier` 与「底分」冲突，是本条偏差的语言层根源。

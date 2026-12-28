@@ -1,12 +1,15 @@
 // packages/room-service/src/gateway/message.router.ts
 import {
   DEFAULT_GAME_TYPE,
+  DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
+  mahjongVariantUnavailableMessage,
   validateClientMessage,
   type Ack,
   type ClientMessage,
   type GameType,
+  type MahjongVariant,
   type PlayerView,
   type RoomPlayer,
 } from '@fight-the-landlord/protocol';
@@ -29,6 +32,7 @@ import { CurrencyServiceError, type CurrencyClient } from '../currency/currency.
 import type { ConfigCacheService } from '../config/config-cache.service';
 import type { ReconnectService } from '../reconnect/reconnect.service';
 import type { RoomsService, Room } from '../rooms/rooms.service';
+import { resolveMahjongProfileRequest } from '../rooms/mahjong-profile';
 import { RoomStartService } from '../rooms/rooms.start';
 import { cardCountKey, roomBalancesKey } from '../rooms/rooms.seats';
 // 记牌器收费片：重连/resync 的状态补发（房间状态读/发共用件）。
@@ -125,13 +129,15 @@ export interface RouterDeps {
   /**
    * 昵称片 · 设计 D6：入座/离座成功后向房间广播 `room.state_update`。
    * 多玩法（Task 2.2）：随带 `gameType`/`playerCount`（spec §4.6.2）—— 新客户端据此渲染
-   * 对应 board；旧客户端忽略新增字段。路由只回调，Socket.IO 副作用由 `WsGateway` 完成。
+   * 对应 board；旧客户端忽略新增字段。
+   * 血流 T16（spec §4.5.4 / D18）：麻将房随带 `variant`（旧房归一 `xzdd`；非麻将不出现该键）。
+   * 路由只回调，Socket.IO 副作用由 `WsGateway` 完成。
    */
   onRoomStateChanged?: (
     roomCode: string,
     status: string,
     players: RoomPlayer[],
-    info: { gameType: GameType; playerCount: number },
+    info: { gameType: GameType; playerCount: number; variant?: MahjongVariant; profileId?: string },
   ) => void;
   /**
    * 重连成功后的**投递链路恢复**（§6.6.1）：
@@ -382,6 +388,9 @@ async function dispatch(
         message.payload.deviceId,
         message.payload.gameType,
         message.payload.playerCount,
+        // 血流 T14（§4.5.2 / D4）：变体维度进匹配（协议已校验「仅麻将载荷合法」）。
+        message.payload.variant,
+        message.payload.profileId,
       );
 
     case 'room.unmatch':
@@ -394,7 +403,17 @@ async function dispatch(
       return ok();
 
     case 'room.join':
-      return handleJoin(socket, deps, message.payload.roomCode, userId, message.payload.gameType);
+      return handleJoin(
+        socket,
+        deps,
+        message.payload.roomCode,
+        userId,
+        message.payload.gameType,
+        // 血流 T16（spec §4.5.4 / D18）：WS 入座的变体载荷（协议已校验「仅麻将合法」）。
+        message.payload.variant,
+        message.payload.playerCount,
+        message.payload.profileId,
+      );
 
     case 'room.leave':
       return handleLeave(socket, deps, message.payload.roomCode, userId);
@@ -448,6 +467,13 @@ async function handleMatch(
   gameType?: GameType,
   /** 缺省 = `GameMeta[gameType].defaultPlayerCount`（斗地主/跑得快首版都是 3）。 */
   playerCount?: number,
+  /**
+   * 血流 T14（spec §4.5.2 / D4）：麻将变体维度。**仅麻将载荷合法**（协议层已保证
+   * 「非麻将带 variant ⇒ 10001」）；关闸（12012）与门槛倍率在 T15 落地，见下方。
+   * 非麻将在这里防御性归一为 `undefined`。
+   */
+  variant?: MahjongVariant,
+  profileId?: string,
 ): Promise<Ack> {
   /**
    * 维度解析（Task 2.1）：只在这里做一次，后面所有键/比较/入队都读这两个值。
@@ -455,6 +481,24 @@ async function handleMatch(
    */
   const matchGameType = gameType ?? DEFAULT_GAME_TYPE;
   const matchPlayerCount = playerCount ?? GAME_META[matchGameType].defaultPlayerCount;
+  /**
+   * 血流 T14：变体维度的**归一值**（仅麻将；缺省/旧客户端 = xzdd）。
+   * 非麻将恒 `undefined` —— 这样 `sameDimensions` 对 ddz/pdk 的比较语义与旧代码等价。
+   */
+  let matchVariant: MahjongVariant | undefined;
+  let matchProfileId: string | undefined;
+  if (matchGameType === 'mahjong') {
+    const resolved = resolveMahjongProfileRequest(variant, profileId);
+    if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    matchVariant = resolved.baseVariant;
+    matchProfileId = resolved.profileId;
+    if (
+      matchProfileId !== undefined &&
+      !deps.configCache.mahjongExchangeThreeSelectable(matchVariant)
+    ) {
+      return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+    }
+  }
   /**
    * **风控 T3 · 封禁读点 ③**（规格 §2.7-2 ③ / C9）：**入队前**读 `risk:banned:{userId}`，
    * 命中 ⇒ ack `11003`（既有码；消息用既有登录面同款文案）。
@@ -519,22 +563,48 @@ async function handleMatch(
   const metaPlayerCount = meta?.playerCount ?? GAME_META[metaGameType].defaultPlayerCount;
   const probeGameType = meta === null ? matchGameType : metaGameType;
   const probePlayerCount = meta === null ? matchPlayerCount : metaPlayerCount;
+  /**
+   * 血流 T14（§4.5.2）：探测同样带变体维度。meta 在 ⇒ 票上的变体（缺失 = xzdd）；
+   * meta 不在 ⇒ 本次请求的变体。xzdd/ddz/pdk 落 `undefined`，既有 5/3 段键不动。
+   */
+  const metaVariant =
+    metaGameType === 'mahjong' ? (meta?.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
+  const metaProfileId = (meta as { profileId?: string } | null)?.profileId;
+  const probeVariant = meta === null ? matchVariant : metaVariant;
+  const probeProfileId = meta === null ? matchProfileId : metaProfileId;
   const probeKey =
     meta === null
-      ? matchQueueKey(probeMode, probeGameType, probePlayerCount, probeBaseScore, probeRegion)
+      ? matchQueueKey(
+          probeMode,
+          probeGameType,
+          probePlayerCount,
+          probeBaseScore,
+          probeRegion,
+          probeVariant,
+          probeProfileId,
+        )
       : queueKeyOfTicket(meta);
   /**
    * ② §2.1 三值化：探测**除 `probeMode` 之外的其余两种模式**（原实现只探「另一个」模式
    * —— 那是二值时代的形状，`gold` 队列会被它漏掉 ⇒ 换场请求探测不到旧票、同一人
    * 能同时躺在两条队列上）。集合取自 `MATCH_MODES` 单一真源，不再手写第三份字面量。
    * 多玩法：其余模式用**同一玩法/人数**探测（维度不同的请求走下面的换队分支）。
+   * 血流 T14：重建键**带变体段**（xlch 是独立 6 段队列 —— 不带则 6 段旧票探测不到）。
    */
   const otherModes = MATCH_MODES.filter((m) => m !== probeMode);
   const [existing, ...existingOthers] = await Promise.all([
     deps.redis.zscore(probeKey, userId),
     ...otherModes.map((m) =>
       deps.redis.zscore(
-        matchQueueKey(m, probeGameType, probePlayerCount, probeBaseScore, probeRegion),
+        matchQueueKey(
+          m,
+          probeGameType,
+          probePlayerCount,
+          probeBaseScore,
+          probeRegion,
+          probeVariant,
+          probeProfileId,
+        ),
         userId,
       ),
     ),
@@ -562,12 +632,16 @@ async function handleMatch(
       metaGameType === matchGameType &&
       metaPlayerCount === matchPlayerCount &&
       meta.baseScore === baseScore &&
-      meta.region === DEFAULT_REGION;
+      meta.region === DEFAULT_REGION &&
+      // 血流 T14（§4.5.2）：变体是维度的一部分（xzdd 缺失 = 显式 xzdd）；
+      // 非麻将双方都归一 undefined ⇒ 比较语义与旧代码等价。
+      metaVariant === matchVariant &&
+      (metaProfileId ?? undefined) === (matchProfileId ?? undefined);
     if (sameDimensions) {
       return fail(ErrCode.ALREADY_IN_QUEUE, 'Already in the match queue');
     }
     deps.logger.log(
-      `Player ${userId} switching match queue ${meta.mode}/${metaGameType}/${metaPlayerCount}/${meta.baseScore}/${meta.region} -> ${mode}/${matchGameType}/${matchPlayerCount}/${baseScore}/${DEFAULT_REGION}`,
+      `Player ${userId} switching match queue ${meta.mode}/${metaGameType}/${metaPlayerCount}/${meta.baseScore}/${meta.region}/${metaVariant ?? ''} -> ${mode}/${matchGameType}/${matchPlayerCount}/${baseScore}/${DEFAULT_REGION}/${matchVariant ?? ''}`,
     );
     // P1-9：撤旧票排到「开关 + 入场门槛」校验之后（见下方 pendingQueueSwitch 的落点）。
     pendingQueueSwitch = true;
@@ -581,8 +655,26 @@ async function handleMatch(
   if (!deps.configCache.gameEnabled(matchGameType)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
   }
-  if (!deps.configCache.supportsRoomPlayerCount(matchGameType, matchPlayerCount)) {
+  if (
+    !deps.configCache.supportsRoomPlayerCount(matchGameType, matchPlayerCount, matchVariant)
+  ) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
+  }
+  /**
+   * 麻将两变体（2026-12-05，spec §6.2 / D5）：变体开关 `game.mahjong.<v>.enabled`
+   * —— **xzdd 与 xlch 同一套**（xlch 种子 false = 暗上线；xzdd 缺键 true）。
+   * 关 ⇒ 新匹配/换队 `12012`，不建票（非麻将 `matchVariant === undefined`，零变化）。
+   *
+   * 🔴 位置是契约（H-6）：必须在**全部玩法/人数/场次/门槛校验之中、下面的
+   * `pendingQueueSwitch` 撤票之前** —— 换场请求被关闸拒时，玩家不得从旧队列消失（P1-9）。
+   * 同维度重复请求先 12009（D8 顺序契约，上面已处理），关闸只拦新入队/换队。
+   * 这里与 `gameEnabled`/人数闸同为 `12012 GAME_UNAVAILABLE`，只拦**新的**入队。
+   */
+  if (matchVariant !== undefined && !deps.configCache.mahjongVariantEnabled(matchVariant)) {
+    return fail(
+      ErrCode.GAME_UNAVAILABLE,
+      mahjongVariantUnavailableMessage(matchVariant),
+    );
   }
 
   /**
@@ -590,11 +682,21 @@ async function handleMatch(
    * **dup 探测 → 开关 → 门槛** —— 已在队列里的人先拿 12009（他的排队状态没变），
    * 开关只拦**新的**入队。换场（P1-9）的撤旧票排在开关+门槛**之后**：
    * 被拒的换场不得让玩家从旧队列消失。
+   *
+   * 麻将两变体（2026-12-05，B3 / spec §6.3）：practice 好友房闸按 `matchVariant` 读 ——
+   * 两变体各自一份 `friendRoomEnabled`；非麻将 `matchVariant === undefined` ⇒ 不带第 2 实参
+   *（调用形状与旧代码逐字一致）。
    */
-  if (mode === 'practice' && !deps.configCache.friendRoomEnabled(matchGameType)) {
+  if (
+    mode === 'practice' &&
+    !deps.configCache.friendRoomEnabled(
+      matchGameType,
+      ...(matchVariant === undefined ? [] : [matchVariant]),
+    )
+  ) {
     return fail(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
   }
-  if (!modeEnabled(deps, matchGameType, mode)) {
+  if (!modeEnabled(deps, matchGameType, mode, matchVariant)) {
     return fail(ErrCode.ROOM_MODE_DISABLED, '该场次暂未开放');
   }
 
@@ -612,9 +714,11 @@ async function handleMatch(
   if (mode === 'gold') {
     const { balances } = await deps.currency.get({ ownerIds: [userId] });
     const balance = balances.find((b) => b.ownerId === userId)?.balance ?? 0;
-    const needed = baseScore * deps.configCache.entryMultiplier(matchGameType);
+    // 血流 T15（spec §4.5.2 / D12）：变体倍率 —— mahjong 按 `game.mahjong.<v>.entryMultiplier`
+    // 读（2026-12-05 两变体完整平行；缺键回落 xzdd → 10）；xzdd/其它玩法逐字不变。
+    const needed = baseScore * deps.configCache.entryMultiplier(matchGameType, matchVariant);
     if (balance < needed) {
-      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要 ≥ ${needed}`);
+      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要金币 ≥ ${needed}`);
     }
   }
 
@@ -640,6 +744,9 @@ async function handleMatch(
   await deps.match.addToQueue(userId, mode, baseScore, undefined, extras, {
     gameType: matchGameType,
     playerCount: matchPlayerCount,
+    // 非默认变体写变体维度（xzdd 保持旧调用形状 ⇒ 5 段键与旧 meta 形状）。
+    ...(matchVariant !== undefined && matchVariant !== 'xzdd' ? { variant: matchVariant } : {}),
+    ...(matchProfileId !== undefined ? { profileId: matchProfileId } : {}),
   });
   /**
    * **风控 T3 · `risk.deviceReport`**（规格 §2.8 发送侧 / C8 / ⚙️21）：**恰在入队成功后**
@@ -654,14 +761,24 @@ async function handleMatch(
 }
 
 /**
- * ② D2 + 平行化：`room.match` 的**场次开关**。映射只住这里，不散落：
- *  - `gold` → `game.<玩法>.goldRoomEnabled`（旧键缺失回退）；
- *  - `random` → `game.<玩法>.freeRoomEnabled`（旧键缺失回退）；
- *  - `practice` 不在这里判 —— `handleMatch` 先按 `friendRoomEnabled(gameType)` 拒 12006。
+ * ② D2 + 平行化 + 麻将两变体：`room.match` 的**场次开关**。映射只住这里，不散落：
+ *  - `gold` → `game.<玩法>.goldRoomEnabled`（麻将 → `game.mahjong.<v>.goldRoomEnabled`）；
+ *  - `random` → `game.<玩法>.freeRoomEnabled`（麻将 → `game.mahjong.<v>.freeRoomEnabled`）；
+ *  - `practice` 不在这里判 —— `handleMatch` 先按 `friendRoomEnabled(gameType, variant)`
+ *    拒 12006（麻将两变体各自一份，B3）。
+ *
+ * `variant` = 归一后的麻将变体（2026-12-05，spec §6.3）；非麻将 `undefined`（旧键逐字不变）。
  */
-function modeEnabled(deps: RouterDeps, gameType: GameType, mode: MatchMode): boolean {
-  if (mode === 'gold') return deps.configCache.goldRoomEnabled(gameType);
-  if (mode === 'random') return deps.configCache.freeRoomEnabled(gameType);
+function modeEnabled(
+  deps: RouterDeps,
+  gameType: GameType,
+  mode: MatchMode,
+  variant?: MahjongVariant,
+): boolean {
+  // ⚠️ 非麻将**不带第 2 实参**（调用形状与旧代码逐字一致 —— 既有精确夹具不动）。
+  const withVariant = variant === undefined ? [] : ([variant] as const);
+  if (mode === 'gold') return deps.configCache.goldRoomEnabled(gameType, ...withVariant);
+  if (mode === 'random') return deps.configCache.freeRoomEnabled(gameType, ...withVariant);
   return true;
 }
 
@@ -672,6 +789,12 @@ async function handleJoin(
   userId: string,
   /** 多玩法（Task 2.2 / D16）：客户端能力声明；缺省 doudizhu（旧客户端）。 */
   gameType?: GameType,
+  /** 血流 T16（spec §4.5.4 / D18）：麻将变体；缺省归一 `xzdd`（旧客户端）。 */
+  variant?: MahjongVariant,
+  /** 2 人斗地主：客户端声明的房间容量人数；旧客户端缺省 ⇒ 12012。 */
+  playerCount?: number,
+  /** 麻将 option profile（仅麻将；缺省 = base profile）。 */
+  profileId?: string,
 ): Promise<Ack> {
   /**
    * **风控 T3 · 封禁读点 ④**（规格 §2.7-2 ④ / C9）：join 前读 `risk:banned:{userId}`，
@@ -684,14 +807,111 @@ async function handleJoin(
 
   const room = await deps.rooms.findOne(roomCode);
   if (!room) return fail(ErrCode.ROOM_NOT_FOUND, 'Room not found');
+  const roomGameType = room.gameType ?? DEFAULT_GAME_TYPE;
+
+  /**
+   * 玩法总闸 / 人数闸（2026-12-24）：WS `room.join` 与 REST join 同矩阵 —— 仅 `waiting` 房
+   * 复检，`playing` 在途局不拦；`maxPlayers` 非法（旧房）跳过人数闸。
+   */
+  if (room.status === 'waiting' && !deps.configCache.gameEnabled(roomGameType)) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
+  }
+  if (
+    room.status === 'waiting' &&
+    Number.isInteger(room.maxPlayers) &&
+    room.maxPlayers > 0 &&
+    !deps.configCache.supportsRoomPlayerCount(
+      roomGameType,
+      room.maxPlayers,
+      roomGameType === 'mahjong' ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined,
+    )
+  ) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
+  }
+  // 好友房（practice）与 REST join 同口径：waiting 房按房间所属玩法/变体复检好友房开关。
+  if (
+    room.status === 'waiting' &&
+    room.mode === 'practice' &&
+    !deps.configCache.friendRoomEnabled(
+      roomGameType,
+      ...(roomGameType === 'mahjong' ? [room.variant ?? DEFAULT_MAHJONG_VARIANT] : []),
+    )
+  ) {
+    return fail(ErrCode.FRIEND_ROOM_FAILED, '好友房暂未开放');
+  }
 
   /**
    * 多玩法（Task 2.2 / D16）：WS `room.join` 与 REST join 语义一致 —— 旧客户端
    *（缺省 doudizhu）进跑得快房 ⇒ `12012`，且在**登记投递/清票/入座**之前拒绝
    *（不返回 pdk 视图、不占座）。
    */
-  if ((room.gameType ?? DEFAULT_GAME_TYPE) !== (gameType ?? DEFAULT_GAME_TYPE)) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+  if (roomGameType !== (gameType ?? DEFAULT_GAME_TYPE)) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+  }
+
+  /**
+   * 血流成河 T16（spec §4.5.4 / D18 / H-1）：WS `room.join` 与 REST join 同款**变体相等校验**，
+   * 同样在**登记投递/清票/入座之前**。双方都归一 `xzdd`（房间旧 Hash 缺 variant = xzdd；
+   * 客户端旧载荷缺 variant = xzdd）—— xzdd 房/旧客户端零变化；xlch 房缺/错 variant ⇒ 12012。
+   */
+  const roomVariant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  if (roomGameType !== 'mahjong' && profileId !== undefined) {
+    return fail(ErrCode.BAD_PARAM, '非麻将玩法不支持规则 profile');
+  }
+  if (roomGameType === 'mahjong') {
+    const resolved = resolveMahjongProfileRequest(variant, profileId);
+    if (!resolved.ok) return fail(ErrCode.BAD_PARAM, '麻将规则配置无效');
+    if (room.mahjongRules !== undefined) {
+      // 与 REST `RoomsService.join` 同语义：带房间规则快照的麻将房只校验变体一致，
+      // 忽略客户端大厅 profileId / exchangeThreeSelectable 门控。
+      if (resolved.baseVariant !== roomVariant) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+      }
+    } else {
+      const roomCanonical = room.profileId ?? roomVariant;
+      const reqCanonical = resolved.profileId ?? resolved.baseVariant;
+      if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+      }
+      if (
+        resolved.option &&
+        !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
+      ) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+      }
+      if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
+      }
+    }
+  } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
+  }
+  /**
+   * 血流成河 T16（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：
+   * **变体闸的 WS 执法点** —— xzdd 与 xlch **同一套**（关哪个变体就拦哪个变体的房）。
+   * **只拦 `waiting` 房**：进行中的 `playing` 房不拦（关闸不打断在途局：断线回来的玩家
+   * 照常回桌）。非麻将不查。
+   */
+  if (
+    roomGameType === 'mahjong' &&
+    room.status === 'waiting' &&
+    !deps.configCache.mahjongVariantEnabled(roomVariant)
+  ) {
+    return fail(
+      ErrCode.GAME_UNAVAILABLE,
+      mahjongVariantUnavailableMessage(roomVariant),
+    );
+  }
+
+  // 斗地主 2 人竞技版 / 麻将 tdh 2 人：WS 入座客户端能力校验（人数闸已在上面统一检查）。
+  if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人斗地主，请更新版本后再试');
+  }
+  if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人麻将，请更新版本后再试');
+  }
+  if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：
@@ -755,9 +975,13 @@ async function handleJoin(
   const players = await buildRoomPlayers(deps, room, userId);
   // 昵称片 · 设计 D6：好友房逐人入座 ⇒ 先入房者也要拿到后入者的昵称。
   // 载荷复用同一份 `players`，保证 ack 与广播字段一致。
+  // 血流 T16（spec §4.5.4）：meta 的 variant 只属于麻将房（旧房归一 `xzdd`）。
+  const metaVariant = outboundVariantOf(room);
   deps.onRoomStateChanged?.(roomCode, room.status, players, {
     gameType: room.gameType ?? DEFAULT_GAME_TYPE,
     playerCount: room.maxPlayers,
+    ...(metaVariant === undefined ? {} : { variant: metaVariant }),
+    ...(room.profileId === undefined ? {} : { profileId: room.profileId }),
   });
   // ⚠️ **真实 id**（`room.players`），不是 `players`（出站已掩码）——见 R48。
   // 登记成 `seat-1` 会让 `game.deal` 投递到一个不存在的玩家：机器人座位永远收不到牌。
@@ -854,9 +1078,13 @@ async function handleLeave(socket: Socket, deps: RouterDeps, roomCode: string, u
     const updated = await deps.rooms.findOne(roomCode);
     if (updated) {
       const players = await buildRoomPlayers(deps, updated, userId);
+      // 血流 T16（spec §4.5.4）：离座广播与入座同款 —— 麻将房 meta 带 variant。
+      const metaVariant = outboundVariantOf(updated);
       deps.onRoomStateChanged?.(roomCode, updated.status, players, {
         gameType: updated.gameType ?? DEFAULT_GAME_TYPE,
         playerCount: updated.maxPlayers,
+        ...(metaVariant === undefined ? {} : { variant: metaVariant }),
+        ...(updated.profileId === undefined ? {} : { profileId: updated.profileId }),
       });
     }
   }
@@ -1093,6 +1321,18 @@ export function toOutboundPlayerId(userId: string, seat: number): string {
 }
 
 /**
+ * 血流 T16（spec §4.5.4 / D18）：麻将房 variant 的**出站值** —— 旧 Hash 缺 variant 归一
+ * `xzdd`（与 `RoomInfo` 同规则）；非麻将恒 `undefined`（协议：variant 仅麻将载荷合法
+ * ⇒ 字段省略）。单一真源：`room.state_update` 的两处回调组装（本文件）与 `room.matched`
+ * 的连接补推（`ws.gateway.ts` 的 `replayActiveGame`）共用。
+ */
+export function outboundVariantOf(room: Room): MahjongVariant | undefined {
+  return (room.gameType ?? DEFAULT_GAME_TYPE) === 'mahjong'
+    ? (room.variant ?? DEFAULT_MAHJONG_VARIANT)
+    : undefined;
+}
+
+/**
  * `room.state_update` / `room.join` 的载荷必须裁剪（§6.4 规则 3）：
  * 只允许 `{ id, seat, cardCount?, balance? }`，**绝不含 `isRobot`**，且 id 过一遍 §9.8 的掩码。
  */
@@ -1138,16 +1378,39 @@ export async function buildRoomPlayers(
  *  - 正常档：`ratelimit:ws:{socketId}` × `WS_RATE_LIMIT`（20/5s，按连接）；
  *  - 限流档：`ratelimit:ws-risk:{userId}` × `THROTTLED_RATE_LIMIT`（3/1s，按 userId 聚合）。
  */
+/**
+ * **原子滑动窗口**（§5.4 / §2.6-3）—— 清窗外 → 判定 → 记账 + TTL 在同一次 EVAL 内完成。
+ *
+ * 🔴 与 api-gateway 同一条修复（2026-12-03）：三步分开时，并发消息会同时读到
+ * `count < max` 而全部放行（3/1s 档可被并发绕过）。Redis 单线程执行脚本 ⇒ 判定与记账
+ * 不可分。ARGV：`now`、`windowMs`、`max`、`member`；返回 `1` = 超限。
+ */
+export const WS_RATE_LIMIT_LUA = `
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local max = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - window)
+local count = redis.call('ZCARD', KEYS[1])
+if count >= max then return 1 end
+redis.call('ZADD', KEYS[1], now, ARGV[4])
+redis.call('EXPIRE', KEYS[1], math.ceil(window / 1000))
+return 0
+`;
+
 async function isRateLimited(
   redis: Redis,
   key: string,
   now: number,
   limit: { readonly max: number; readonly windowMs: number } = WS_RATE_LIMIT,
 ): Promise<boolean> {
-  await redis.zremrangebyscore(key, 0, now - limit.windowMs);
-  const count = await redis.zcard(key);
-  if (count >= limit.max) return true;
-  await redis.zadd(key, now, `${now}-${Math.random()}`);
-  await redis.expire(key, Math.ceil(limit.windowMs / 1000));
-  return false;
+  const res = await redis.eval(
+    WS_RATE_LIMIT_LUA,
+    1,
+    key,
+    String(now),
+    String(limit.windowMs),
+    String(limit.max),
+    `${now}-${Math.random()}`,
+  );
+  return Number(res) === 1;
 }

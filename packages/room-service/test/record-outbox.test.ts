@@ -290,11 +290,14 @@ describe('C1 RecordOutboxService.sweep', () => {
     record.write.mockRejectedValue(new Error('down'));
     await redis.hset(RECORD_OUTBOX_KEY, 'G:1', entry({}, NOW - 5_000, 'doudizhu'));
     await redis.hset(RECORD_OUTBOX_KEY, 'G:2', entry({ gameVersion: 2 } as never, NOW - 10_000, 'paodekuai'));
+    await redis.hset(RECORD_OUTBOX_KEY, 'G:3', entry({ gameVersion: 3 } as never, NOW - 7_000, 'mahjong'));
     await svc.sweep(await redis.hgetall(RECORD_OUTBOX_KEY), NOW);
     expect(await exactSeriesValue(recordOutboxSize, { game_type: 'doudizhu' })).toBe(1);
     expect(await exactSeriesValue(recordOutboxSize, { game_type: 'paodekuai' })).toBe(1);
+    expect(await exactSeriesValue(recordOutboxSize, { game_type: 'mahjong' })).toBe(1);
     expect(await exactSeriesValue(recordOutboxOldestSeconds, { game_type: 'doudizhu' })).toBe(5);
     expect(await exactSeriesValue(recordOutboxOldestSeconds, { game_type: 'paodekuai' })).toBe(10);
+    expect(await exactSeriesValue(recordOutboxOldestSeconds, { game_type: 'mahjong' })).toBe(7);
   });
 
   it('10k 条分类/排序基准（记录耗时；不做硬时限断言）', async () => {

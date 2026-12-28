@@ -737,3 +737,332 @@
   PDK 单赢家）；BigInt 属硬化项（spec §1.3/§7）。
 - **监控告警未加**：残差非 0 目前是面板 + ERROR 日志哨兵，无 Prometheus 规则（spec D3 口径）；
   若要求可报警，另立片加规则并同步 slice-16/18 规则计数。
+
+## 血流成河平行玩法片（2026-12-01）
+
+- **xzdd 多响重复删来源弃牌**：现行为是点炮多响时**每个**赢家都会从来源弃牌堆删除一张同型牌
+  （可能删到更早的同型弃牌）。本片按 spec §4.3.2 **保留**该行为（血流 xlch 用显式
+  first-winner，仅第一个赢家移除），登记为已知偏差，不在本片修；T4 报告有全文与回归锁。
+- **截断明细不入历史**：实时 `game.balances.writtenOff` 是唯一权威展示；
+  `game_records_mahjong` 不持久化截断明细，历史页不显示；若需历史，另立片加列。
+- **`nonFlowerPig` 修正**：`huazhuPayees='nonFlowerPig'` 从 `[0..3]` 改为 eligible
+  （排除已退场/已胡），属有意修正；默认 `active` 路径不变。
+- **补位开关共用**：xlch 复用 `freeBotFillEnabled`/`goldBotFillEnabled`，两变体同时生效；
+  上线前置需打开（否则 xlch 匹配可能凑不齐）。
+- **荒庄退税收款侧 eligible 过滤（xzdd 合成边）**：spec §4.3.4 无条件用 eligible；
+  真实引擎可达的 xzdd `wallEmpty` 下所有付款人都在 eligible（`isOut=0`），过滤是行为空操作。
+  仅合成会话可构造「先付杠后胡」的 isOut 付款人（旧代码退款、新代码不退）；按 spec 保留
+  无条件过滤，不按变体加门。T7 审查裁定。
+- **xzdd 记录 `resultSummary.huazhuSeats` 口径变化（T8）**：改为取 `settleMahjong` 真值后，
+  xzdd `threeWinners`/`wallEmptyWithHu` 的记录信封不再用「手里有缺门牌」启发式列花猪。
+  可达变化仅限内部冗余字段：玩家侧 `game.finished.huazhuSeats` 与 DB `huazhu_seats`
+  一直取结算真值，无 UI/资金影响。按 spec §4.4 单一真源保留，不加 variant 门；
+  补 xzdd `threeWinners` 回归钉住新语义。
+- **xzdd 结算页输赢音效改按净分（T31）**：标题早已按净分，音效原按 winnerSeats；统一后
+  xzdd 窄边（非赢家净正，如杠分/查叫收入）从 Lose 音变 Win 音，属 D15「文案/音效按净分」
+  的一致性修复（不按变体加门）。花猪座的 `!huazhuSeats` 排除为附带的不可达边。
+- **截断明细展示对 xzdd 金币房同样生效**：`game.balances.writtenOff` 是服务端真实事实的
+  增量展示，不改变结算语义。
+
+## 麻将两变体完整平行配置片（2026-12-05）
+
+- **`sbr_gold_off` 已裁决并修复（2026-12-06，用户裁决 A）**：原缺陷 = `failPdkStart` 默认
+  **retryable**，而匹配扫描器在每个 claim TTL 后把票据重新成组 ⇒ 配置长期不可开局时玩家每
+  30s 收一条 10007「正在重试」提示，且不断产生孤儿 waiting 房（可无限循环）。修复 =
+  `rooms.start.ts` 对 `sbr_gold_off` 传 `fatal:true`（与变体关闸同形）：**一次终局**取消 +
+  10007「已取消」+ 清票 + 归池；`rooms-start-mahjong` 用新契约钉住，slice-39 ⑥ 改为断言
+  「文案已取消 / 金币队列与 `match:meta` 归零 / 无 `room.matched`」。
+- **旧客户端顶层 `games.mahjong` 是 xzdd 镜像**：`enabled = 总闸 && xzdd.enabled`，旧客户端只能
+  进血战；**xlch 必须保持暗（`game.mahjong.xlch.enabled=false`）直到新 H5/APK 全量**，否则旧 H5
+  会拿血战档位/场次误入血流。
+- **xlch 缺 `rakePercent` 默认 0**（`gameInt` 的固定 fallback，**不回退 xzdd**；与
+  `entryMultiplier` 的 xlch→xzdd 回退口径不同）。迁移 `1799000000000` 会把旧共用抽水复制到
+  两变体，开闸前 `game.mahjong.xzdd.rakePercent` / `game.mahjong.xlch.rakePercent` 两键都在位。
+- **`game_start_failures_total{reason="xzdd_off"}` 是新增有界标签**（B4：xzdd 变体关闸 fatal；
+  `xlch_off` 序列不变）。外部 Grafana/告警面板若按 reason 枚举展示，需要加一档。
+- **迁移升级夹具的 finally 兜底只恢复 `platform_config`**（整表 `mysqldump`），不恢复
+  `migrations_config`。当前安全：up 是 `INSERT IGNORE` 幂等，恢复后的键面就是新键面，
+  缺失的迁移行被重启重跑时是空操作；若未来 up 改为非幂等写，兜底需同时恢复迁移行。
+
+## 麻将 v20 碰杠左竖排 + 听牌居中片（2026-12-06）
+
+- **听牌由 v19「贴手牌左缘 2×5」改为「1 行×9 居中」**：v19 基线（128.76/10.76）被 v20
+  supersede；新基线 = 与自家河纵向 4.0px、与左家牌河块横向最紧 16.67px（8 列）/95.01（12 列）。
+- **自家碰杠不再居中**：全部贴手牌左缘竖排（column-reverse，底对齐 614），`contentW` 语义
+  变为纵向总高（与侧家 lane 同轴）；v2/v15 的「自己 contentW 为横向宽度」不再成立。
+- **自家河只随听牌带上移**（+45 带 ⇒ ownRiver.top 500→451）；碰杠不再推高牌河（与 v15/v19 不同）。
+- **已知边界登记**：u<≈0.377 极小画布「听 N 张」标签（固定 12px）可蹭自家河角 ≤2px；现实机型不触发。
+
+
+## 麻将牌桌 v21 布局重构片（2026-12-14）
+
+- **callout 槽 x 以原型代码为准 1162..1314**：spec §2 D11 / §3.1 原写 1166..1318 与原型代码
+  差 4px；已同步修正 spec 与原型注释（不改变布局 checks/截图）。
+- **D9 等待态决策带例外**：exchange/lack 已提交等待渲染只读等待带（D12/D13/§3.4/handoff 要求）；
+  play 等待他人 / claim 非我 active / 托管不渲染；spec §8 已加补充裁决。
+- **exchangeResult 防泄漏**：不加入 conformance 全局 `LEAK_KEYS`（本人 lack 视图合法携带），
+  改为 `exchangeResultIsolationViolations` 四座隔离纯函数 + driver 捕获 lack 视图/提交牌 +
+  slice-36 断言；robot view 由 `buildRobotInput` 剥离；record/settlement 断言无该字段。
+- **lack 决策带紧凑布局**：带 exchangeResult 时摘要缩略图 16×24 与定缺标题同处 28px header 行，
+  满足 560×122（真浏览器 trayOverflow=0）；SeatCallout 收紧 main 26px/chip 牌面 14×21 以容 88px 槽。
+- **drawnSlot 来源**：优先使用 play 当前行动者本人视图 `lastDrawTile`（覆盖杠后补牌手牌数减少），
+  回退到 13→14 长度+1 启发式；直接挂载 14 张快照无标记保持 drawnSlot=false。
+- **真栈 conformance 未跑**：本机无 `docker`（command not found），`slice-36-mahjong` 真栈未执行；
+  conformance 纯函数单测 58 与 lint 绿；已登记。
+
+## 麻将牌桌响应式布局片（2026-12-15）
+
+- **最大拉伸上限 1800×1100（设计画布 px）**：用户 2026-12-15 确认；公共入口设计画布
+  `Wd=W/u`、`Hd=H/u` 必有 `Wd=1334` 或 `Hd=750` 至少一边成立（frame 只落在
+  `{FW=1334,FH∈[750,1100]} ∪ {FW∈[1334,1800],FH=750}`）；超限后按上限居中，多出空间为对称绒面缓冲。
+- **16:9 物理口径偏差**：精确逐值冻结仅针对比例恰为 1334:750 的画布（1334×750、2668×1500）；
+  物理 16:9（如 1280×720、1920×1080）经 `layoutMetrics` 得设计画布 1334×750.375（基准比例
+  1334/750≠16/9），`dy=0.1875` 设计 px，顶/底锚点视觉偏差 ≤0.5 物理 px，自动化以 0.5px 容差
+  核验；环中心代数抵消不变。
+- **`rects.bar` 唯一特例**：不走 `(ox+x)*u`，输出恒 `(0,0,W,64u)` 贴顶全宽；其余全部嵌套输出按
+  offset+design 变换（含 `designW/designH/frameW/frameH` raw 必返字段）。
+- **数字容差**：frame checks 0.01/0.02；输出 inside 0.01；物理 vs 设计画布×u 等价 0.05
+  （u≥3 `0.005*(1+u)+0.01+eps`）；分数宽度 close(0.01)。
+- **输入归一**：`discards` 补 `Number.isFinite` 守卫（Infinity/NaN→0）；`handCount`/`tingCount`
+  沿用 v21 守卫；原型同步。
+- **已知边界**：conformance 真栈本机无 Docker 未跑（纯函数 58 + lint 绿）；真浏览器 9 张截图
+  覆盖 16:9/19.5:9/2.17:1/20:9/4:3/claim/lack，全部 broken=0、控制台 0 错误、无溢出、DOM rect
+  与 layout 对齐；截图拍摄于 `2429bf6b`，后续 `37c4f5ed` 仅注释/非有限 discards 守卫/额外 checks/
+  测试（不改变合法输入渲染），修复后已复跑全量验证与 H5 真构建。
+
+## 麻将牌桌 UI 修复片（2026-12-15）
+
+- **PlayActions 多杠 picker item min-height 48→40（u×hs）**：独立审查 + 真浏览器基座
+  1334×750 实测 4 项 2 行 picker 外高 118（2×48+gap6+padding12+$ftl-hairline border 4），
+  `slot2.top=514` ⇒ 底部 632，压手牌（top 630）2px、压抬升选中摸牌（top 620）12px；
+  改项高 40 ⇒ 外高 102、底部 616（距选中摸牌顶余 4），1280×720 hud1.042 底部 612.4
+  （余 8），窄帧/高屏不撞 calloutRight；真浏览器 44 景复验 picker 重叠 0。
+- **真浏览器子元素 rect 门禁用组件根元素作原子叶节点**：uni-app H5 的 `<image>`/`<text>`
+  渲染为 `uni-image`/`uni-text` 组件，内部 inline `<span>` 的字体度量盒（约 1.34×font-size）
+  不代表可见盒，逐内部节点会误报 callout 文本越界 0.5–0.95px；改用 `.mj-tile`/`UNI-TEXT`
+  为叶节点，其余文本/牌面/按钮/槽位仍逐叶查包含与两两不重叠。
+- **验收证据**：656 几何原型 ALL GREEN；client 2092 tests + lint；protocol 388 / shared 569 /
+  game-service 306 / conformance 58 + lint；build:h5 DONE；真浏览器 44/44（DOM 最大偏差
+  0.01 物理 px、tray/callout overrun/overlap 0、Hub 最小余量 5.05px、picker gap ≥14px）。
+- **部署**：2026-12-15 推 dev `96bb5860` → tag `dev-96bb586` 部署测试服成功；回滚点 `dev-024f566`。
+
+## 红中麻将后台规则分组表单片（2026-12-20）
+
+- **取代 S1 Task10 红中临时 JSON 原值编辑器**：S1 交付的 `buildHzRulesJsonEditor` 改为方案 A 纯分组结构化表单
+  `buildHzRulesEditor`（`HZ_RULES_FORM` 四组 + 复用 `MAHJONG_RULES_FORM` 顶层 8 组；固定 `preset='chengdu_hz'`，
+  保存保留 `rulesVersion`/`hz`/未知字段，依赖禁用/提示 + 前端预校验 + 服务端 `parseHzRules` 兜底）。
+  原 S1 计划 `docs/superpowers/plans/2026-12-19-mahjong-hz-variant-s1.md` Task10 的 JSON 编辑器表述以本片为准。
+- **协议导出 `HZ_RULE_DEPENDENCIES` 作为依赖真源**：`parseHzRules` 语义/错误文案不变，32 组合真值表 + 首错顺序测试锁定；
+  门禁 `admin-hz-rules-form.gate.test.ts` 锁定 `HZ_RULES_FORM` 字段/默认值/枚举/依赖与协议一致。
+- **范围**：不改协议引擎/后端/客户端；仅 admin 表单、静态闸、探针、文档与协议依赖导出。
+
+## 红中麻将 S2 引擎实现片（2026-12-20）
+
+- **交付**：癞子分解器（必填 options + null 快路径）、`wildcard.ts` 唯一 helpers、`features`/`scoring` 按 §4.2.3 特征化、
+  `ting` 统一计算与红中候选门控、`checkHu` 红中总闸、默认红中弃牌/暗杠门控、结算口径测试、视图听牌缓存、
+  独立暴力 oracle、固定夹具性能基准；S1 运行期与读侧硬闸在 V1 全量验证 + 主代码审查后移除（`10c49e1`）。
+- **偏差/裁决**：
+  - hz 性能路径使用内部紧凑结构 `collectHuCompact` + 等价快速 fan/最佳分解选择（`scoreCompactHuFan`/`scoreBestHandCompact`），
+    不改变公共 `huDecompositions` 完整契约与代表分解；等价性由 `hz-compact-equivalence.test.ts` 31 例锁定；
+    `scoreNamed`/`scoreAdditive` 统一复用 fast 评分公式，`namedBase` 选主番公式收敛到 `pickNamedBase`。
+  - 性能基准夹具：同用 hz 默认规则且无红中作基线；base13 为九莲（含红中候选 10 waits），base14 在 spike 后由单分解
+    `11112345678999m` 改为多分解代表 `11223344556677m`；hz13 ratio 实测 6.9–8.5×、单次远低于 50ms。
+  - 协议仅新增 `MahjongMeldView` 可选 `effectiveType/wildcardCount` 类型；值域校验/构造/客户端归 S4/S5。
+  - 视图缓存契约 = session 对象 + `version`（返回 tiles/seats 拷贝）；所有变更路径须 bump version（生产 actions 已 bump，
+    `loadSession` 新对象自然 miss）；`claimsForMe` 红中补杠在 `!meldable` 时过滤。
+  - 输出分解的 `sets`/`effectiveHandTiles` 在同结构将牌构成变体间共享（只读约定，共享 tile 对象冻结）；外部不得原地修改。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；S3–S7 完成前禁止开启（S3 已完成，后续门禁见下条 S3 记录：S4–S7 前禁止开启）；`rooms.service.create` 保留配置驱动 hz 开关检查。
+- **验证**：V2 全量 protocol 460 / shared 713 / game-service 330 / config 515 / room 1198 / conformance 62 /
+  admin 877 + 4 探针 / client 2216（app-endpoint 既有环境错误）/ user-service 459（2 auth suite 既有 bcrypt 环境错误）；
+  lint 通过；性能与 oracle 数值见 S2 plan 完成记录。
+- **已知边界**：S3（已完成，见下条 S3 记录）；S4 useInClaims；S5 meldable/discardMeldable 完整字牌副露；
+  S6 exchangeable；S7 客户端/后台完整规则章节/conformance 新 slice。
+
+## 红中麻将 S3 红中/癞子交互实现片（2026-12-20）
+
+- **交付**：`canDiscardWithRules` 弃牌合法性唯一真源（`discardable=false` 兜底/缺门优先/`xlch_hz` 已胡摸红中放宽）；`discard`/`autoAction` 共用谓词与错误、`selfDrawHu`/`autoAction`/`view.claimsForMe` 校验 `lastDraw.seat`；`discardHuable` 红中弃牌响应/过水 `tileType=31`/杠后补红中 `gangShootSeq` 转移与退回/抢红中杠 `asWinningTile` 真值表/`asWinningTile=false` 无死锁/`tingIncludesRedDragon` 四端口与结算组合零和锁定；客户端 `MahjongBoard` drawOnly/红中兜底最小同步；文档、doc-sync 锚点、admin 开闸提示与静态闸推进到 `S4–S7`。
+- **偏差/裁决**：
+  - 服务端弃牌规则集中在 shared `lack.ts` 的 `canDiscardWithRules`（hz 双门控由调用方 `sessionHzRules` 传入）；客户端仅做展示性镜像谓词（`isHongzhongVariant` + `preset==='chengdu_hz'` + `hz`），服务端权威。
+  - 既有行为缺口登记（不属 S3 修复）：`passedHu` 不在摸牌时清空；`addedGang` 开抢杠窗口前不校验手牌确有第 4 张；`ting` 红中候选只按手牌计数（S5 红中字牌副露后复核）；红中一炮多响物理弃牌 L-2。`lastDraw.seat` 校验为 S3 审计补强（与既有状态不变量一致，异常态不产出被拒动作）。
+  - 范围边界：未实现 S4 `useInClaims`/协议字段值域/记录 schema/客户端副露；未实现 S5 `meldable`/`discardMeldable` 完整字牌副露/暗杠/补杠/杠分/番型与按钮（仅沿用 S2 门控与 `meldable=true` 现有 `addedGang` 抢杠基本路径验证）；未实现 S6 `exchangeable`；未实现 S7 完整交互/后台/conformance 新 slice。
+  - 红中两变体种子/探针/默认配置仍 `enabled=false`；**S4–S7 完成前禁止开启**（S4 已完成，后续门禁见下条 S4 记录：S5–S7 前禁止开启）；`admin/app.js` 帮助文案与 `verify-admin-static.mjs` 仅同步开闸提示，不改后台表单结构/字段。
+- **验证**：protocol 460 / shared 767 / game-service 342 / client 2226（既有 app-endpoint `.mjs` 环境失败区分，2 skipped）/ admin static 878 + config-tabs/mahjong-rules/hz-rules 探针 / shared·game·client lint 通过；`hz-oracle`/`hz-compact-equivalence`/`hz-performance`（阈值未放宽，单独运行连续通过；全量并发下曾出现 base 中位数抖动导致 ratio 偶发超阈值的环境性波动，重跑全量通过）。
+- **代码审查**：独立 reviewer 无 Critical，3 Important（非放宽 `xlch_hz` 边界、`xlch_hz` 响应/结算覆盖、台账/完成记录）+ 5 Minor 已修复/补测（`4f8f536`）。
+- **已知边界/下一片**：S4 `useInClaims` 副露模型 `effectiveType/wildcardCount` 值域校验、天然优先消耗、补杠 effectiveType 匹配、记录 schema、客户端副露展示；随后 S5/S6/S7。
+
+## 红中麻将 S4 useInClaims 副露实现片（2026-12-20）
+
+- **交付**：协议 `assertMahjongMeldView`（hz `effectiveType 0..31`/`wildcardCount 0..3`/组合与癞子副露形状校验；普通变体禁止字段；view/settlement/user-service 复用）；shared `makePeng/makeMeldedGang` 天然优先+红中补足、`makeAddedGang` 按有效牌型保留字段/天然补杠、`canPeng/canGangFromDiscard` `useInClaims` 门控、`addedGang` 最新有效牌型匹配+手牌校验+抢杠联动、`allowOverFour` 边界锁定、`claimedTile` 深拷贝；game-service `claimsForMe` 补杠按有效牌型最新去重；user-service 记录副露 schema 校验；客户端 `meldKey`（effectiveType+可选 index）、`parseMeldKey` 3/4 段、`claimSource`/`hiddenIndices` 有效牌型与 claimedTile、Board/useTableSound 索引；文档/admin 开闸提示推进到 `S5–S7`。
+- **偏差/裁决**：
+  - `allowOverFour=false` 依总设计 §4.2.2 仅在分解器/ting/oracle 过滤，claims 阶段不预拒绝；补测试锁定超 4 有效同型的分解被过滤。
+  - 客户端副露展示继续渲染实际牌面（天然+红中+claimed），不新增视觉/计时器；`meldKey` 第 4 段 index 仅调用方传参时追加（3 段旧格式/parse 兼容）；`claimSource` 按有效牌型与最新碰匹配，`addedGang` 同步取最新。
+  - 协议校验新增癞子副露形状约束（wc>0：peng 3/gang 4、红中数=wc、至少 1 天然有效牌且牌型=effectiveType），拒绝畸形出站/记录数据；`claimedTile` 缺省时客户端按有效牌型隐藏。
+  - 未实现 S5（`meldable`/`discardMeldable` 完整红中字牌副露/暗杠/补杠/杠分/番型/按钮）、S6（`exchangeable`）、S7（完整交互/后台/conformance）；红中种子/默认配置保持 `enabled=false`。
+- **验证**：protocol 466 / shared 786（oracle+compact 34、performance 单独通过阈值未改）/ game-service 348 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2235（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；7 Minor（注释、协议癞子形状校验、claimedTile 回退、负例隔离、测试缺口、客户端展示断言、占位标题）已修复/补测（`1d7f631`）。
+- **已知边界/下一片**：S5 `meldable`/`discardMeldable` 红中字牌副露/暗杠/补杠/杠分/番型及 `claimsForMe` 按钮；随后 S6 `exchangeable`、S7 收口。
+
+## 红中麻将 S5 meldable/discardMeldable 红中字牌副露实现片（2026-12-20）
+
+- **交付**：`assertMahjongMeldView` 补 `et=31,wc=0` 形状（kind/全红/碰3杠4/禁 claimedTile）；shared `MeldWildcardOptions.useInClaims?/redDragonMeld?`、红中字牌碰/直杠 `et31,wc0`、`makeConcealedGang wordDragon`、`makeAddedGang` 红中碰补杠、`canPeng/canGangFromDiscard` 红中目标 `discardMeldable&&meldable` 双门控、`claimMeldOptions` 显式 `useInClaims/redDragonMeld`；view 4 天然红中暗杠候选；杠分/杠上炮三策略/结算零和/番型根/perGang 测试；客户端红中按钮/暗杠牌背/牌河隐藏测试；文档/admin 闸门推进 `S6–S7`。
+- **偏差/裁决**：
+  - 红中字牌副露统一 `effectiveType=31, wildcardCount=0`、无 `claimedTile`；暗杠客户端保留既有 4 张牌背约定（不破坏普通暗杠视觉）。
+  - 听牌红中候选按总设计 §4.2.4 维持仅数手牌红中<4（D10），己方红中碰/杠后仍列红中；关闭 S3 台账遗留复核项，S3/S4 测试未改；若改为全可见计数需另立片同步。
+  - 杠上炮测试拆分：红中字牌杠耗尽 4 红、补牌不可能红中，用「红中字牌暗杠 + 杠后补非红中被胡」验证 `ref` 指向红中字牌 gang 与 gangTransfer 三档；S3 数牌杠+红中弃牌组合仅作回归。
+  - 未实现 S6（`exchangeable`）、S7（客户端完整交互/后台/conformance）；红中种子/默认配置仍 `enabled=false`。
+- **验证**：protocol 466 / shared 800（oracle+compact 50、performance 单独通过阈值未改）/ game-service 357 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2240（app-endpoint 既有环境失败，2 skipped）/ admin static 879 + 3 探针 / 各包 lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；5 Minor（伪造 claim 精确错误、rob 无 transfer/refund、直杠/补杠视图记录出站、perGang 计分、JSDoc/占位标题）已修复/补测（`d150118`）。
+- **已知边界/下一片**：S6 `exchangeable=true` 协议形状放宽/引擎校验/出站/客户端选牌/自动选牌；随后 S7 完整客户端交互/后台/conformance 收口。
+
+## 红中麻将 S6 exchangeable 换三张红中实现片（2026-12-20）
+
+- **交付**：protocol 新增 `isValidMahjongExchangePick(tiles, allowRedDragon)`（长度 3 + 合法四川数牌/精确红中 + 非红中同花色，不校验手牌归属），动作 `game.play` `exchange` 仅形状校验不校验同花色（混合花色协议层通过、引擎权威拒绝），出站 `exchangeResult.myPick` 按 hz variant + `preset='chengdu_hz'` + `exchangeable===true` 允许红中（缺字段/坏规则/普通/tdh/sx/错配 preset 按 false）；shared `validateExchangePick(hand, tiles, rules)` 接管形状/手牌归属校验、`exchangeHands(..., rules)` 与 `actions.ts` 传 `s.rules`、`autoExchangePick` 仍只选数牌同花色；客户端 `MahjongBoard` 红中点击/`exchangeReady` 复用协议函数与 `exchangeable` 门控、`MahjongDecisionTray` 可选副标题；视图/34 位记录保留红中；文档 §8 补 S6 完成语义、doc-sync/admin/verify 开闸推进到 `S7 完成前禁止开启`。
+- **偏差/裁决**：
+  - 协议旧测试契约更新：`mahjong.test.ts` 混合花色 exchange 由协议拒绝改为协议通过（引擎测试断言 `ProtocolError`）；客户端 S3「换三张阶段不被红中兜底拦截」夹具改为 `discardable=false + exchangeable=true` 以匹配 S6 新契约（`exchangeable=false` 红中不可选）。
+  - 出站旧行为核对：旧 `validate.ts:690` `assertTile` 默认 `'sichuan'`，全变体均同花四川数牌限制；新 `allowRedDragon=false` 与旧一致，仅 hz `exchangeable=true` 放行红中；`hzExchangeableFlag` 同时要求 `preset='chengdu_hz'` 对齐引擎/客户端双门控。
+  - `autoExchangePick` 合法 13 张手牌至多 4 红中 ⇒ ≥9 张数牌必有 ≥3 同花，异常手牌维持抛错不回退红中（总设计 §4.2.1「理论上不会」）；`validateExchangePick` 只信任 rules，会话入口强制 `assertMahjongRulesVariant` 不变式并补错配负测。
+  - 未实现 S7（客户端完整交互/后台完整章节/conformance 新 slice）；红中种子/默认配置保持 `enabled=false`、`exchangeable=false`；未提交 `AGENTS.md`。
+- **验证**：protocol 476 / shared 813（oracle+compact；performance 单独 1 pass 且全量重跑通过，阈值未改；首次全量出现 base 中位数抖动 ratio 11.38x 环境性波动，同 S5 记录）/ game-service 362 / user-service record 18 / room-service record-mahjong 3 / api-gateway proxy 63 / client 2249 passed + 2 skipped（既有 app-endpoint `.mjs` SyntaxError 环境失败区分）/ admin static 881 + 3 探针 / 各包 lint 通过 / doc-sync 17。
+- **代码审查**：独立 reviewer 无 Critical/Important；4 Minor：M1 已修复（Board 已选红中可点击取消）、M2 已修复（shared hz 缺 hongzhong 容错）、M3 登记（shared 未单列 xlch/xlch_hz 动作流，路径无关且出站/客户端/全量回归覆盖）、M4 已同步文档；修复提交 `c79577b`。
+- **已知边界/下一片**：S7 客户端完整交互、后台表单/探针完整红中章节、conformance 新 slice、全量收口；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记。
+
+## 红中麻将 S7 客户端/后台/文档/conformance 收口片（2026-12-20）
+
+- **交付**：客户端 `lackRecommendationOf` 纯 helper（只统计万/筒/条，红中忽略）、Settlement hz 文案（红中血战到底/红中血流成河/成都红中预设）、GameRuleDialog/History/Board hz 测试；后台 `HZ_RULES_FORM` 分组 note 已完成口径、`admin/app.js`/`verify-admin-static`/protocol gate 发布顺序+暗上线文案（种子与默认 `enabled=false`/`exchangeable=false` 不变）；`docs/games/mahjong.md` 新增 §3B 红中变体完整章节、§8 门禁整句重写与 doc-sync 5 处旧断言更新+S7 锚点；conformance `slice-42-mahjong-hz`（两变体免费匹配/112 牌 60 墙/换三张/整局结算/34 位记录/显式 PUT 两变体 rules 与 finally 还原 GET 自证）+ `mahjong-driver` 可选 `stepTimeoutMs` 与 hz `discardable=false` 红中兜底 + run.ts/package.json 注册与单测。
+- **偏差/裁决**：
+  - 客户端视觉样式/动画/提示按总设计 §7/§11.3 未定义新规范，S7 不做重设计（仅展示性收口与测试）；红中种子保持暗上线。
+  - conformance 本机无 Docker CLI（`which docker` 不存在），slice-42 按 slice-40/41 先例仅做实现/注册/build/test/lint，真栈未跑；`baselines.json` 的 slice-40/41/42 条目待合 master 权威全序轮回填并校验 `check-baselines full`（不在本片伪造回填）。
+  - code review M5：定缺 helper 测试锁定推荐输出，`counts[t.s]++` 越界写法过滤作为实现/审查约定；不增加内部实现断言。
+- **验证**：protocol 476 / shared 814（含 doc-sync 18、oracle/compact/性能）/ game-service 362 / config-service 515 / room-service 1198 / user-service 463 passed（2 auth bcrypt 既有环境失败）/ api-gateway 511 / client 2255 passed + 2 skipped（既有 app-endpoint `.mjs` 环境失败）/ conformance build+70+lint / admin static 886 + 4 探针 / 各包 lint 通过。并发执行两包全量曾 1 项环境性失败，串行复跑全绿。
+- **代码审查**：独立 reviewer 无 Critical/Important；5 Minor：M1 driver 非已胡红中兜底推广+注释、M2 driver xzdd_hz/stepTimeoutMs 单测、M3 slice-42 终局视图断言、M4 plan/docs 同步与 baselines 待回填登记、M5 helper 单测约定；修复提交 `00cd669`。
+- **已知边界/后续**：S7 为最后一片；新视觉动画/提示或强制客户端版本机制如需另立项；既有缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用登记；红中两变体仍默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）并经确认。
+
+## 后台麻将总览页优化（方案 A，2026-12-20）
+
+- **交付**：麻将组新增「麻将总览」域/左树叶（`mahjong-overview` / `nav-cfg-mahjong-overview-btn`）；总览页顶部唯一可编辑「麻将总开关（影响全部 6 个变体）」卡 + 大厅可见条件说明 + 6 变体只读状态表（变体开关/三场次/档位表/规则/大厅可见性与缺失项/进入配置跳转）；搜索态总闸改只读卡片并引导回总览；变体页去组头总闸卡、保留本变体开关键卡与 5 状态只读引导；`mahjongVariantState` 纯函数；计数规则（总览计数=总闸键数，变体计数不含总闸）；探针/静态闸/文档/doc-sync/台账同步。提交 `a36c184`、`a129ca5`、`7707afc`、`4aaacc1`、`519a6ab`。
+- **偏差/裁决**：
+  - 按用户要求总览页是域视图唯一可修改 `game.mahjong.enabled` 的页面；搜索态命中总闸时改为只读卡（无 input，按钮跳总览），不再搜索态直接 PUT。
+  - 总闸键未下发时总览叶隐藏且变体页不出「去麻将总览」死按钮；rooms 页签无已下发键时不出「去『场次开关』」按钮。
+  - 可见条件严格按用户确认的四条件（含档位表非空）；客户端 `isMahjongVariantPlayable` 对 xzdd 旧回落较宽松的差异记录于 spec，不改客户端/后端；档位/规则列用 `未下发` 区分快照缺键与空/坏值。
+  - 变体页状态优先级 `master-off > variant-off > rooms-off > levels-empty > visible`，避免变体关闭时误报「变体已开」；档位表为空不误报「当前已开放到大厅」。
+  - 范围边界：仅改 admin 前端、探针/静态闸、文档/测试与流程产物；未改配置键/后端契约/默认值/玩法；红中两变体仍默认暗上线（`enabled=false`、`exchangeable=false`）；未提交既有 `AGENTS.md`。
+- **验证**：admin static 949 checks / config-tabs probe 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 / protocol 476（38 files）/ shared 815（70 files，doc-sync 19）/ shared lint 通过。
+- **代码审查**：独立 reviewer 无 Critical/Important；4 Minor（总览职责注释、静态闸关键文案以运行时探针兜底、探针补无场次键防死按钮且变体 confirm/tail 沿用既有纯函数测试、流程记录）已修复/登记（`519a6ab`）。
+- **已知边界/后续**：总览机制当前仅麻将组服务，其它组新增 `groupHeaderKeys` 须同步提供总览域；静态闸关键文案子串断言以运行时探针为准；既有红中/麻将缺口（`passedHu` 不清空、红中一炮多响物理弃牌 L-2）沿用既有登记。
+
+## 麻将通用 profile 选项层与换三张大厅选项（2026-12-21，已完成）
+
+- **交付（已提交）**：protocol 不可变 profile 注册表（base profile + 成都四变体换三张 on/off option profiles）、`room.match/join/matched/state_update/RoomInfo` 可选 `profileId` 与校验、4 个 `game.mahjong.<v>.exchangeThreeSelectable` 配置键（默认 false、严格 boolean）；config-service 迁移 `1799600000000` 与客户端变体下发、admin 配置行/备注/静态闸（174/158/141）；room-service option profile 队列键/解析/取消、房间入房 profile 相等校验、`rooms.start` 规则覆盖与 selectable 门禁、match/join router 校验、`room.matched/state_update` 透传 profileId；客户端 profile 选择 store、大厅成都四卡内换三张开关、规则弹层覆盖、match/create/join/rematch profileId 透传与房间过滤/标签；文档 §8 174 键与换三张大厅选项说明；doc-sync 20。
+- **实现偏差/裁决（相对 v3）**：
+  - 采用 4 个 per-variant 简单布尔配置键（而非单一结构化 `game.mahjong.profiles` 键），沿用现有 admin 简单行/严格解析；profile 注册表仍为通用底座。
+  - wire 保留 `variant` 作为 base profile 标识，option profile 显式携带 `profileId`（base 省略）；完整强制 profileId/删除 variant 与单入口聚合留后续切片 C。
+  - 房间冻结 `profileId`（option 不漂移）；其它规则仍按现有开局读取语义；未持久化完整 rules JSON。
+- **最终全量验证（2026-12-21，HEAD 基于 `72e193b`）**：protocol build + 39 files/481 passed + lint；shared build + 70 files/816 passed + lint（comment-stripping gate 本次未超时）；config-service 27 files/517 passed + lint；room-service 70 files/1206 passed + lint；game-service 47 files/362 passed + lint；client 162 passed + 2 skipped files（2261 passed / 2 skipped），仅既有环境失败 `test/app-endpoint.test.ts`（0 test，`.mjs` SyntaxError，基线既有）+ `vue-tsc --noEmit` 通过；admin static 953 checks；探针 config-tabs 192 / mahjong-rules 123 / tdh-rules 70 / hz-rules 416 全部通过。无回归，无需修复提交。
+- **代码审查**：独立 reviewer 无 Critical；2 Important（room.matched/state_update 透传 profileId + 补路由/组件测试；现已修复 `770588a`）、6 Minor（注释错挂/实现细节/matching 门禁/备注文案/台账/WS 非麻将 profileId 校验）已修复或登记。
+- **收尾状态**：工作区仅剩既有 `M AGENTS.md`（未提交/未覆盖）；spec §7 / plan 完成记录已更新并提交（`4257a77`）；`dev` 已推送 origin；测试服部署 `dev-4257a77` 成功（images 构建 run `50738074450`，冒烟三条第 2/60 次通过，钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200 与 `/admin/app.js` 逐字节一致 sha256 `26721eb1cb71…`）；部署后本台账收尾提交仅文档变更。
+
+## 后台「换三张模式」四态合并（方案 B，2026-12-21）
+
+- **交付**：成都四变体规则卡内把 `rules.exchangeThreeEnabled` 与 `game.mahjong.<v>.exchangeThreeSelectable` 合并为单个「换三张模式」四态控件（固定关/固定开/玩家可选默认关/玩家可选默认开）；隐藏 selectable 独立简单行（域渲染/页签/搜索过滤，搜索命中映射到规则卡并去重）；规则卡按需双键保存（仅 selectable 变只写 selectable，双键先 rules 后 selectable，失败静默回滚 rules/回滚失败提示，401 不回滚，saving 防重入，移除未知走共享保存并失败复位 removeUnknown）；`putConfigKey` 支持 quiet；更新 8 条 CONFIG_NOTES、`docs/games/mahjong.md` §8 与 doc-sync；探针/静态闸同步（静态闸 962 checks；探针 192/183/70/492）。不改配置键/默认值/迁移/协议/服务端/客户端/键数。
+- **审查**：设计对抗（阻断 1/高 6/低 5）、计划对抗（阻断 3/高 6/低 4）均已处置；代码审查无 Critical，Important 1（saving 早返回致 removeUnknown 残留）于 `a3cfdfa` 修复并补测；Minor 回滚 401 提示、探针等待/断言、文档静态闸计数（6 处）已处置。
+- **提交**：`190dc8b`（spec/plan）、`7b118fd`（实现+探针/静态闸/文档）、`a3cfdfa`（代码审查修复）、收尾文档提交。
+- **验证**：admin static 962；config-tabs 192；mahjong-rules 183；tdh-rules 70；hz-rules 492；protocol 481 + lint；shared 816 + lint（并行首次 1 项失败，单独复跑全绿；doc-sync 20）；工作区仅余既有 `M AGENTS.md`。
+- **已知边界**：双键保存非事务（回滚 best-effort）；模式控件在结构化卡内无旧简单行 drafts；左树叶计数仍按底层键数；xzdd/xlch 缺 exchangeThreeEnabled 不渲染不写入；hz 缺/坏回落 DEFAULTS（true）；坏 selectable 不自愈。单入口/强制 profileId 留切片 C。
+- **部署**：`dev-8ed9100` 部署测试服成功（GitHub images 构建 run `50804174470`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `c53942f21732…`）；部署后本记录提交仅文档变更。
+
+## 麻将「换三张」选择 UI 迁到玩法页（2026-12-21）
+
+- **交付**：`lobby.vue` 移除大厅玩法列表内的换三张选择 UI/helper/样式；`game.vue` 开始游戏前新增「换三张」分段控件（复用跑得快人数 `.game__players*` 样式与结构，`role=group aria-label=换三张`、开/关选项、aria-pressed、动态提示）；仅解析后的麻将 + 成都四变体（`optionMahjongProfile`）+ `exchangeThreeSelectable` 显示；`matching || busy`（含 match ack 在途）隐藏并守卫；切换后清空并重拉好友房列表（`loadRooms` 请求序号防乱序、自动重拉保留 `game-error`）；规则弹层同步；admin 可见 mode note/rules 备注/selectable 备注与 `docs/games/mahjong.md` §8 三处文案改为「玩法页开始游戏前」（保留 `换三张模式`/`换三张大厅选项`/`exchangeThreeSelectable`/`大厅可见条件` 锚点）。
+- **审查**：设计对抗（阻断 1/高 3/低 2）、计划对抗（阻断 0/高 2/低 6）已处置；代码审查无 Critical/Important，Minor 4 项于 `bbeffa7` 修复并补测。
+- **提交**：`50bd0dd`（spec/plan）、`955e761`（客户端迁移+测试）、`24cae5e`（admin/docs 文案）、`bbeffa7`（审查修复）、收尾文档提交。
+- **验证**：定向 client 6 文件/80 项；全量 client 163 passed + 2 skipped（2270 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test）环境失败；`vue-tsc --noEmit` 通过；admin static 962 + 4 探针通过；doc-sync 20 + shared lint 通过；工作区仅余既有 `M AGENTS.md`。
+- **已知边界/残留**：`CONFIG_CONTROLS` 隐藏键标签「大厅可选换三张」保留；room-service 玩家可见错误文案「该变体未开放大厅换三张选项」未改（后端范围）；store 注释/getter 仍称大厅选项（语义不变）。
+- **部署**：`dev-0700290` 部署测试服成功（GitHub images 构建 run `50810765999`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。
+
+## 大厅玩法选择方案 2（分类页签+变体网格+最近快捷，2026-12-21）
+
+- **交付**：`GAME_MODES` 增加展示元数据 `family`/`shortName`/`iconChar` 与 `GAME_FAMILIES`（扑克/麻将）；`lobby.vue` 左栏改为分类页签（`role=tab`/aria-selected，仅 >1 可见分类渲染）+ 最近玩过 chips（可玩过滤、无则不渲染）+ 两列自适应玩法网格（短名显示、全名隐藏前缀保留文本节点+aria-label、`iconChar` 徽章）；分类页签只切本地 `viewFamily` 不写 store/prefs/底分/场次；右栏顶部显示当前选中玩法；左列 420→520px；新交互控件补 `tabindex`+Enter/Space 与 info `role=button`/aria-label；`browser-e2e`/`perf-waterfall` 玩法卡选择按可见元素过滤并适配 S6.4 扑克页签。
+- **审查**：设计对抗（阻断 1/高 4/低 4）、计划对抗（阻断 0/高 4/低 3）已处置；代码审查无 Critical，Important 1（H5 uni-button 键盘可达）于 `5772c0a` 修复并补测，Minor 已处置。
+- **提交**：`8f99c2f`（spec/plan）、`de61032`（实现+测试+e2e）、`5772c0a`（审查修复）、收尾文档提交。
+- **验证**：定向 client 12 文件/203 passed + 1 skipped；全量 client 164 passed + 2 skipped（2281 passed / 2 skipped），仅既有 `test/app-endpoint.test.ts`（`.mjs` SyntaxError）环境失败；`vue-tsc --noEmit` 通过；`node --check` e2e/perf 通过；工作区仅余既有 `M AGENTS.md`。
+- **已知边界**：右栏底分卡 2 张/行；≥2 张麻将卡带最近徽章时模式网格可能列内滚动；全仓既有 button 的 H5 键盘限制未全量处理；未改协议/后端/store/偏好存储格式。
+- **部署**：`dev-0b6c990` 部署测试服成功（GitHub images 构建 run `50822766701`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。
+
+## 好友房自定义规则（除山西外全玩法，2026-12-22）
+
+- **交付**：除山西麻将外，跑得快 / 广东推倒胡 / 成都四变体（含红中）/ 斗地主（3、2 人）好友房创建时支持规则覆盖（`POST /api/rooms`：`pdkRules` / `mahjongRules` / `ddzRules`；`sxRules` 保持原样）；服务端合并全局默认并冻结房间快照（Room Redis Hash 增三字段，10→13）；开局优先用房间快照，无快照旧路径回落全局配置；`RoomInfo` 条件输出快照、成都四变体快照房派生 `profileId` 兼容旧客户端；REST/WS 入房对快照房只校验 `baseVariant`；斗地主一期只做计分倍率（炸弹/春天开关 + 封顶倍数），会话/视图/结算读取快照；`/api/config` 下发 `pdkRules`/`ddzRules` 默认值与麻将视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`；客户端按玩法渲染规则表单，仅提交与服务端基线不同的稀疏 diff（成都四变体空 diff 发 `{}` 以冻结快照），红中依赖联动本地校验，换三张进规则表单（建房不再带 `profileId`，创建后自进房 `knownProfileId=null`），列表过滤放行快照房、标签优先读快照；conformance `ROOM_META_FIELDS` 13；文档同步。
+- **发布顺序与滚动窗口（D16）**：本片新增线上字段/行为依赖后端先发：建议顺序 `protocol 构建` → `config-service` / `room-service` / `game-service` 全部升级 → 客户端发布。滚动窗口内已知静默降级：① 新客户端带 `pdkRules`/`mahjongRules`/`ddzRules` 打到旧 room-service ⇒ DTO whitelist 静默剥离，房间按全局默认规则创建（无报错）；② 新 room-service 写 `ddzRules` 快照的房落到旧 game-service ⇒ 旧 `DdzRuntime` 忽略 `input.rules`，按默认全开不封顶结算；③ 旧 room-service 读新房 Hash 会忽略新增字段（旧 readMeta 只查缺失）并在开局读全局配置；④ 新客户端对旧 config-service 缺 `pdkRules`/`ddzRules` 时以 protocol 默认作表单基线，仅用户改动字段会提交（仍会被旧 room-service 剥离）。回滚：先回滚客户端/后端，房间快照字段对旧版本为忽略字段（旧 readMeta 不判坏房）；新版本读旧房缺三字段按缺省省略。
+- **设计/计划审查**：设计对抗（阻断 2 / 高 7 / 低 3）、计划对抗（阻断 2 / 高 6 / 低 10）均已处置（spec/plan 审查记录）；关键修订：客户端视图 3 字段补齐、客户端稀疏 diff、快照房列表过滤与派生 profileId、`knownProfileId=null`、`@Allow` DTO、tdh 4 键合并/缺行默认、config-cache tdh 严格 preset、loadSession 按 gameType 守卫、发布顺序登记。
+- **代码审查（独立 reviewer，b7d72e4..c8fe7a6）**：Critical 1（成都四变体未改表单建房无快照→列表被过滤）已修（空 diff 发 `{}`）；Important 3（规则校验顺序/错误优先级、滚动部署台账、3 人 loadSession 坏 rules 回归测试）已修/已登记；Minor（protocol 守卫未知键、tdh 快照未知键、config-service tdh 严格 preset、tdh base 版本字段断言、客户端越界/空创建测试）已处置。
+- **已知边界**：`GameRuleDialog` 仍展示全局规则（房内自定义规则以牌桌视图快照为准）；斗地主 HUD/结算仍显示春天事实字段，倍率按规则计算；斗地主牌型规则另立片；成都四变体好友房统一冻结快照（旧客户端 `RoomInfo.profileId` 由快照派生）；旧房/匹配房无快照仍按全局配置。
+- **验证**：protocol 40 files/489 passed + build/lint；shared 70 files/818 passed + build/lint；room-service 72 files/1224 passed + lint；game-service 47 files/366 passed + lint；config-service 27 files/518 passed（admin-accounts 并行超时单独复跑 27 passed）+ lint；client 165 passed + 2 skipped files（2294 passed / 2 skipped，仅既有环境失败 `test/app-endpoint.test.ts`：`.mjs` SyntaxError，0 test）+ vue-tsc 通过；conformance lint + 6 files/70 passed；工作区仅余既有 `M AGENTS.md`。
+
+## 好友房斗地主牌型规则（2026-12-22，独立片）
+
+- **交付**：斗地主好友房（3 人 `ddz` / 2 人 `ddz2` 共用）创建时支持独立字段 `ddzHandRules`（8 字段：`trioWithSingleEnabled`/`trioWithPairEnabled`/`airplaneWithWingsEnabled`/`fourWithTwoEnabled`/`fourWithTwoPairKickerAllowed`/`fourWithTwoPairsEnabled`/`straightMinLength` 3..12 默认 5/`pairStraightMinLength` 2..12 默认 3）；`POST /api/rooms` 稀疏覆盖 → 服务端合并 `DEFAULT_DDZ_HAND_RULES` 冻结 Room Hash 快照（字段 13→14）；`rooms.start`/`game.start` 独立传递（不污染计分 `rules`/`ddzRules`）；会话/视图/`loadSession`（3 人 + 二人早退）/`game.start` 非斗地主字段校验（`getSession` 前 10001）；protocol `parseHand(cards, rules?)`/`resolveDdzHandRules` 规则感知；shared autoplay/超时/托管/ddz2 自动动作与 `buildPublicFeatures` 投影规则快照；robot-service 优先 `features.ddzHandRules`（回退 view/默认）、DouZero 动作做牌型/压牌/首出空 pass 合法性自检并回落规则引擎；config-service `/api/config` 下发 `games.doudizhu.ddzHandRules` 默认副本；客户端斗地主规则表单扩展 8 字段（稀疏 diff、四带二联动、本地范围校验、2 人共用），`DdzBoard`/`hint`/`useTableSound` 读取 `view.ddzHandRules` + protocol 规则函数（M09），conformance `ROOM_META_FIELDS` 14，文档同步。
+- **技术隔离与回滚**：不扩展既有 `ddzRules` 形状（旧严格 `parseDdzRules` 会把未知键判坏房/坏会话）；独立 `ddzHandRules` 对旧服务是未知字段——旧 room-service `readMeta` 忽略未知 Hash 字段、旧 `writeMeta`（HSET 自身字段集）不删除该字段，旧 game-service 忽略未知 RPC/会话/视图字段，旧客户端忽略未知视图字段。新服务读旧房/旧会话缺字段回落标准规则（fail-safe：`resolveDdzHandRules`/客户端形状守卫/默认常量）；旧服务读新房按标准规则运行（静默降级见下）。
+- **发布顺序与滚动窗口**：后端（protocol 构建产物 → room-service/game-service/robot-service/config-service）先于客户端。① 新客户端带 `ddzHandRules` 打到旧 room-service ⇒ DTO whitelist 剥离，按标准牌型规则建房（无报错）；② 新 room-service 写快照落到旧 game-service ⇒ 旧服务忽略 `ddzHandRules` 字段，按标准牌型规则开局（旧视图无字段，客户端按标准提示）；③ 旧客户端进自定义规则房 ⇒ 服务端按快照判合法性（非法返回 `13006`），旧客户端提示/本地校验仍按标准规则；④ 新 robot-service + 旧 game-service 或反向混合 ⇒ 快照缺失侧按标准规则，game-service 权威校验/回退兜底；⑤ 旧 game-service 创建的无快照会话被新 game-service 幂等复用仍按标准规则（差异 WARN，不拒绝）。回滚：旧 room-service 读新 Hash 忽略 `ddzHandRules` 不判坏房，旧 `writeMeta` 保留未知字段（回滚再升级快照仍在），旧 game-service 忽略新会话字段按标准规则跑。
+- **设计/计划审查**：设计对抗（阻断 0 / 高 2 / 低 8）处置：robot 自检对默认规则同样生效并更新旧夹具/指标注释、首出空数组非法 pass 与 missing meta、规则输入进 `DdzRobotFeatures`（RH5）、`game.start` 校验在 `getSession` 前、`toRoomInfo`/`writeMeta` 归一 gameType、3 人 `loadSession` 限定 gameType、shared 测试 spy 转发第三参数、`suggestPlays` 范围与 hint-crosscheck 参数化、文档/注释计数、`resolveDdzHandRules` 部分规则对象归一；计划对抗（阻断 1 / 高 3 / 低 9）处置：逐任务构建纪律、Board 测试改用合法目标测 pass-only、crosscheck 同规则真值/目标、基线有效值归一、键数探针 14→15/`rooms.seats.ts` 注释、feature 形状守卫、`resolve` 非法值回落、robot 跟牌判别用例、pdk 会话夹具、优先级冲突测试、ddz2 timeout/crosscheck 开关、计划文件提交与测试文件路径统一。
+- **已知边界**：`GameRuleDialog` 仍展示全局标准规则（自定义规则以牌桌视图 `ddzHandRules` 为准）；旧客户端无自定义牌型提示/本地校验；不开放最大长度/严格翅膀/4 三张特判单独开关等；不新增后台配置键/不改 admin；默认值恒等标准规则，旧房/无快照路径行为不变。
+- **代码审查（独立 reviewer，66d3086..bc29ea1）**：无 Critical / Important；7 项 Minor 已顺手修复并补测（`9565ebf`）：robot 决策/自检过期注释、`bot.player.test.ts` 过期注释、autoplay `MIN_RUN_LENGTH` 收窄为 `MIN_PLANE_LENGTH`、hint 入口 `resolveDdzHandRules` 归一 + 部分规则测试、Board 坏/部分视图回落测试、robot metrics 首出空数组 invalid_cards 指标断言、room-service 测试无效断言清理；无遗留 deferred minors。
+- **验证**：protocol build + 41 files/501 passed + lint；shared build + 70 files/828 passed + lint；room-service 73 files/1233 passed + lint；game-service 48 files/378 passed + lint；robot-service 19 files/155 passed + lint；config-service 27 files/518 passed + lint；client 166 passed + 2 skipped files（2311 passed / 2 skipped，仅既有环境失败 `test/app-endpoint.test.ts`：`.mjs` SyntaxError，0 test）+ vue-tsc 通过；conformance 6 files/70 passed + lint；工作区仅余既有 `M AGENTS.md`（未触碰）。
+- **部署**：`dev-1c8ae30` 部署测试服成功（GitHub images 构建 run `51109067304`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`）；部署后本记录提交仅文档变更。`dev` 已推送 origin（`b7d72e4..1c8ae30`）。
+
+## 测试服部署自动清理旧 dev 镜像（2026-12-23）
+
+- **背景/交付**：测试服保留 17 个 `dev-*` 版本（238 个镜像），`docker system df` 镜像 91.6GB（可回收 81.4GB），根分区可用 20G（84%）触发 `HostDiskSpaceLow`。新增 `scripts/deploy/cleanup-dev-images.sh`（仅测试服）：严格限制 14 个 compose build 服务仓库 + `^dev-[0-9a-f]{7,40}$` tag，保留当前部署 tag + 部署前运行 tag + 运行中容器 tag（有效保留 <2 个不同 tag 时额外保留最新旧 tag），逐个 `docker image rm --`（无 `-f`）删除旧引用后只 `docker image prune -f`，清理后回读校验并输出摘要；`ps`/`ls` 失败 fail-closed，rm/prune 失败继续计数并非零。`deploy-dev.sh` 部署前采集运行中本仓 tag（采集失败跳过清理，保留全部旧版本，退出码 2），部署成功并钉 IP 复核后以独立参数经 SSH stdin 调用清理脚本；清理失败/跳过不掩盖已上线版本但打印警告并以退出码 2 结束。生产 `deploy.sh`/`release.yml` 与 R1307/R1314 红线不变（仍只 `docker image prune -f`）。文档/规则/告警 runbook（`design.md` §15.4、`first-deploy.md` §7.3/§8、`dev-process.md` §9、`CLAUDE.md`、`ftl-alerts.yml`）、`rollback.sh` 注释、conformance `slice-07.4-pipeline` M9 扫描面同步。
+- **审查**：设计/计划对抗（阻断 2 / 高 7 / 低 6）处置：采集失败跳过清理、PREV 多 tag 独立参数、同 tag 重跑保留最新旧 tag、fail-closed/不丢计数、SSH 配置对齐、可执行 deploy-dev 测试、M9 基础前缀、§8/rollback/runbook 同步、盘满人工处置、服务清单精确匹配、严格 tag 正则、`IMAGE_PREFIX` 命名、保留校验/退出码 2/并发假设；独立代码审查无 Critical，Important 1（运维 runbook 人工命令需 SSH stdin 且补停止容器冲突处置）已修，Minor（deploy-dev 服务精确匹配、注释/可执行位、测试格式断言/夹具/回读失败、fake ssh argv+stdin、admin sha 不一致、pipefail here-string）已处置（`396bc84`）。
+- **测试/验证**：`cleanup-dev-images.test.sh` 54 passed；`deploy-dev-cleanup.test.sh` 27 passed；`bash -n` 全部改动脚本通过；`verify-monitoring.mjs` 303 checks passed；conformance `pnpm test` 6 files/70 passed、`slice-07.4-pipeline --render` 的 M9（扫到含新脚本 9 文件）与 deploy-dev 闸通过（整条 render 在本机 Windows 因既有 CRLF 负对照 C11 失败，与本次 diff 无关）。
+- **部署实测（`dev-8e9d15d`，2026-12-23）**：`dev` 推送 `914027d..8e9d15d`；images 构建 run `51126476199` 成功；冒烟第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致（sha256 `d3c411988f30…`）；自动清理保留 `dev-8e9d15d` + `dev-1c8ae30`，删除 224 个旧镜像引用（保留 28 个，失败 0）；`/` 从 Used 94G/Avail 20G(84%) → **Used 23G/Avail 91G(20%)**，`docker system df` 镜像 91.6GB → 14.74GB（32 images，18 active），volumes 8 个仍 active。生产部署路径未动。
+- **发布/回滚**：部署测试服本身触发新清理（`deploy-dev.sh` 成功并复核后）；不影响生产发布路径。若清理失败/跳过，退出码 2 且保留旧 tag；回滚到保留的当前+上一运行 tag 仍秒级，更早 tag 可从 GHCR 回拉。
+- **已知边界**：仅清理测试服旧 `dev-*` 镜像引用；不清理 volumes、备份、运行中容器、上游基础镜像、build cache/停止容器（停止容器冲突按 runbook `docker ps -a` 人工定位后处理）；测试服单操作者部署假设，脏工作树部署时清理脚本取自工作树（建议先提交再部署）。
+
+## 好友房规则展示对齐（仅展示层，2026-12-23）
+
+- **交付**：`GameRuleDialog` 新增可选 `room`/`view` 快照展示（来源严格 `view` > `room` > 全局配置 > 静态；`view` 存在绝不读 `room`；`modeKey` 改用 `modeKeyOf` 单源；范围标签区分本局规则/本房规则/全局配置/通用规则说明；麻将完整快照守卫 + `buildMahjongRuleSummary`，有快照不套大厅换三张选项，旧房按合法 `profileId` 覆盖；斗地主/跑得快经纯展示 helper 按非默认快照改写可配置段落，默认等值保持静态原文，锚点缺失 fail-closed 返回原文）；好友房列表每项新增「规则」按钮（`@click.stop`，不进房/不请求）；store 新增 `roomSnapshot`（REST 占座/建房回包 `RoomInfo`，WS `room.join` ack 后写入，`reset()` 清空，仅等待发牌 `view=null` 时供规则弹层）；牌桌「更多」新增「规则」入口（三列：背包/规则/设置，打开 `GameRuleDialog` `prefix="table"`，overlay 槽 `pointer-events:auto` + `.table__rule-dialog z-index:16`，换房/结算揭示关闭）；`DdzBoard` HUD 下新增 `.table__rules-note`（三人/二人共用），`Settlement` 新增可选 `ddzRules`/`ddzHandRules` props 并在公式行下显示 `.settlement__rules`（只展示非默认偏差，结算数字仍逐字来自 `settlement`，零本地计算）；文档/台账同步。本片关闭上一片 D18 的规则展示边界。
+- **提交**：`47e2814`（spec/plan）、`855b2ce`（rule-display helper）、`067555e`（GameRuleDialog）、`42bbe9c`（store + game.vue 列表/进房快照）、`79ed67c`（MoreMenu + table 规则入口）、`4567292`（Settlement + table 传参）、`49ea841`（DdzBoard HUD）、`24005d8`（代码审查修复）、收尾文档提交（本记录）。并行测试服清理片提交 `08ac95e` 非本片，未触碰未回滚。
+- **设计/计划审查**：设计对抗（阻断 1 / 高 7 / 低 8）、计划对抗（阻断 3 / 高 7 / 低 8）均已处置（spec/plan 审查记录）；关键修订：view 严格来源不读 room、麻将 parser 原始对象/完整键守卫、默认等值短路、非法 view 不套大厅换三张、`roomSnapshot` 形状守卫/WS ack 顺序、弹层/notes 文案分层、源码与 doc-sync 回归、独立代码审查任务与 spec/plan 先行提交。
+- **代码审查（独立 reviewer，8e9d15d..24005d8）**：无 Critical；Important 5 已修/已补：`modeKeyOf` 单源、非法 view 不套大厅换三张选择、DDZ 四带二关闭文案「两张带牌随四带二关闭」、Task 7 文档与验证、测试判别力补强（ack 前不写快照/`data` 缺失/createAndJoin/view 麻将与 sx/table view 覆盖 roomSnapshot/四带二关闭）；Minor：稀疏麻将快照（仅 preset）补完整键守卫与测试、陈旧注释同步、HUD 多偏差长文案未真浏览器走查登记边界、helper 静态子句锚点由测试锁定。
+- **验证**：client 全量 `167 passed + 2 skipped files`（`2371 passed / 2 skipped`），仅既有环境失败 `test/app-endpoint.test.ts`（`.mjs` SyntaxError，0 test，基线既有）；`vue-tsc --noEmit` 通过；shared `70 files / 828 passed`（含 `mahjong/doc-sync.test.ts`）；`git diff --check` 无输出；`node scripts/ledger-counts.mjs` 逐区一致；工作区仅余既有 `M AGENTS.md`（未触碰）。
+- **已知边界**：大厅/玩法页顶部规则无房间上下文，始终全局配置/静态；等待发牌期间刷新/重连且无 `roomSnapshot` 时回落全局/静态（view 到达后恢复本局快照）；旧 game-service 视图缺 ddz 快照时按视图展示标准文案、绝不回读 room；无快照旧房展示客户端最近一次全局配置（可能滞后于服务端后续配置变更，规则弹层不刷新 `/config`）；`PdkSettlement`/`MahjongSettlement` 数值展示未改；斗地主 HUD 长偏差提示行仅做组件/CSS 源码断言，未做真浏览器视觉走查（完整规则见规则弹层）；未推送、未合 `master`、未部署。
+- **部署**：`dev-6cd94f6` 部署测试服成功（GitHub images 构建 run `51278021993`；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`；自动清理保留 `dev-6cd94f6` + `dev-8e9d15d`，删除 14 个旧镜像引用，失败 0）；`dev` 已推送 origin（部署后本记录提交仅文档变更）。
+- **UI 图标补齐 P0–P2（2026-12-23）**：29 张原创矢量图标（主包 15 + 牌桌 14；资产实测 `static/ui` 757.0 KiB ≤ 768、`table/ui` 356.1 KiB ≤ 400）；设计对抗（阻断 2 / 高 5 / 低 3）、计划对抗（阻断 2 / 高 2 / 低 7）与独立代码审查（Critical 0 / Important 0 / Minor 5）均已处置；全量 `168 passed + 2 skipped files / 2391 passed`（仅既有环境失败 `app-endpoint.test.ts`）、`vue-tsc` 通过、H5 构建 + `verify-asset-paths` 含图标清单腿（29 张）通过；已知边界：图标为矢量脚本生成（环境无图像生成模型），真实页面截图走查未做（联系表 + 产物清单为准）。
+- **部署**：`dev-6a386b2` 部署测试服成功（GitHub images 构建 run `51361587533`；本机 `gh` 未登录，用公开 GitHub API 等价完成 `deploy-dev.sh` 流程；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致 sha256 `d3c411988f30…`；线上抽检图标 200（`/static/ui/mode-ddz.png`、`/pages/table/static/ui/icons/settle-pinghu.png` 等）；自动清理保留 `dev-6a386b2` + `dev-6cd94f6`，删除 14 个旧镜像引用，失败 0）；`dev` 已推送 origin（部署后本记录提交仅文档变更）。
+- **货币图标修正（2026-12-24）**：大厅/开始游戏页余额 chip 与牌桌座位金币位原用旧素材 `dou.png`（金色豆形，非圆币）→ 改为项目原创圆金币 `coin.png`（64×64，`scripts/gen-ui-icons.mjs` 生成；`$ftl-art-coin` 与 `PlayerChip` 同步；`dou.png` 退役删除）；`ui-icons.json` 主包清单 16 张（总 30 张）；`static/ui` 32 文件 754.5 KiB ≤ 768；定向 12 文件 193 用例 + 全量 `168 passed + 2 skipped / 2391 passed`（仅既有 `app-endpoint.test.ts` 环境失败）+ `vue-tsc` + H5 构建 + `verify-asset-paths`（图标清单腿 30 张）通过。
+- **UI 细节完善 P1–P10（2026-12-24）**：① 场次切换图标；② 剩余 emoji/字符图标替换（等待/免费/锁/听牌/信息）；③ 返回/关闭控件统一；④ 钱包入口图标 + 空态插画 + 断网图标；⑤ 麻将结算番型图标补 10 张（共 21 settle 图标）；⑥ 2668×1500 `bg.jpg`/`bg_table.jpg` 与 768×384 新 `logo.png`（项目原创，删旧 bg/bg_table/logo 源图）；⑦ 面板轻量纹理 `$ftl-art-panel-texture`（大厅/登录/钱包/历史）；⑧ 金币场档位卡改用圆金币水印；⑨ 客户端确定性首字头像（`src/game/avatar.ts`，删 `default.png`）；⑩ Chrome headless + CDP 真浏览器走查截图（登录/大厅免费金币/麻将分类/规则弹层/玩法页）。设计对抗（阻断 1 / 高 5 / 低 3）、计划对抗（阻断 1 / 高 5 / 低 3）、代码审查（Critical 0 / Important 3 / Minor 5）均处置；全量 `171 passed + 2 skipped files / 2416 passed`（仅既有 `app-endpoint.test.ts` 环境失败）、`vue-tsc`、`build:h5` + `verify-asset-paths`（图标清单 53 + 核心素材 3）通过；预算 `static/ui` 612.1 KiB ≤ 768、`table/ui` 202.7 KiB ≤ 400。边界：真浏览器测试服注册需邀请码 ⇒ API 用 CDP Fetch 打桩（静态资源来自真实测试服）；4 人麻将结算与牌桌对局未在浏览器到达（单测+联系表为准）；真实上传头像仍需服务端协议。
+- **部署**：`dev-cb096d8` 部署测试服成功（GitHub images run `51388646948`；首次 deploy GHCR 拉取超时失败，重跑成功；冒烟三条第 2/60 次通过；钉 IP `ssh.yobeeo.com → 119.28.232.11` 复核 `/api/health` 200、`/admin/app.js` 与 tag 逐字节一致；线上抽检 bg.jpg/logo/bg_table.jpg 与新图标/texture 均 200；清理保留 `dev-cb096d8` + `dev-6a386b2`，删除 14 个旧镜像引用，失败 0）；`dev` 已推送 origin（部署后本记录提交仅文档变更）。
+
+
+## 2026-12-25 雅致新中式全流程 UI 焕新（T1–T9）
+
+- 采用**令牌级全局换肤 + 页面样板重写**组合：新增 `$ftl-gf-*` 色板；旧语义令牌（primary/text/surface/gold/night/mode/level-tone/mj-*）值重映射到雅致新中式色板，使牌桌/麻将/历史/钱包等既有组件免逐组件改样式即获得统一深青玉+鎏金皮肤（对比度契约见 `gf-palette.test.ts` 与 `mahjong-skin.test.ts`）。
+- `$ftl-art-emblem-win` 槽暂未单独加槽消费（`emblem-win.png` 已生成入库，留待后续结算复用）；`$ftl-art-hero-login` 与 `ftl-art-panel-texture` 登记为 RETIRED。
+- 牌桌/麻将/历史/钱包采用 day 舞台 + 纸纹/深青玉令牌；未逐文件重绘旧 9-slice `panel-*.png` / `more-*` / `settle-*` 图标（函数与行为测试全绿；后续可继续替换为线描/印章风）。
+- `build:mp-weixin` 在 `game.vue` 报既有 `v-model can only be used on <input>` 编译错误（H5 构建通过），`verify-mp-main-size.mjs` 已提供但未取得 mp 产物；未做真浏览器截图走查（时间/token 限制）。
+- 全量客户端测试：177 文件通过 / 2454 用例通过，仅既有环境失败 `app-endpoint.test.ts`；`vue-tsc` 通过；`build:h5` + `verify-asset-paths` 通过。
+
+### 后续补完（2026-12-26）
+- **mp-weixin 构建修复**：`game.vue` 好友房规则表单的 `<select v-model>` 在 mp-weixin 编译时报 `v-model can only be used on <input>...`；改为 `:value` + `@change="字段 = selectValue($event)"`（`selectValue` 返回 any 以兼容各枚举字段）。`build:mp-weixin` 现已通过。
+- **mp 主包体积闸**：`node scripts/verify-mp-main-size.mjs` 实测 **2639.7 KiB > 2048 KiB（超 591.7 KiB）**。主要构成为既有共享牌桌组件 WXSS 内联 base64 图片重复（Settlement 187KB/Seat 174KB/MahjongSettlement 138KB/PdkSettlement 134KB 中约 577KB 为 data URI），非本次新增素材导致；修复需将共享组件下沉分包或去 base64，属独立架构任务，本次未做。
+- **真浏览器截图**：以本地静态服务 + Chrome headless 截取构建后 H5 登录页（`.superpowers/ui-polish/screens/weile-login.png`），确认新中式登录样板：双栏布局、玉牌印徽、协议勾选行、青玉主按钮显示正常（修复了主按钮 `background-image: none` 覆盖渐变的问题）。完整登录→大厅→牌桌全链路走查仍需后端/mock 栈与更多时间，未完成。
+
+- **主题切换（2026-12-26）**：用户选定方案 A「墨玉鎏金」；`$ftl-gf-*` 改为深青玉底 + 鎏金线 + 象牙白文字，新增 `ivory`/`ink-on-gold` 令牌，重生成深色 `bg.jpg`/`bg_table.jpg`/`texture-paper.png`，`gf-palette` 对比度配对同步；登录页真浏览器截图已验证（`theme-a-login.png`）。
+
+## 紧急止血开关片（2026-12-26）
+
+- 规格：`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`（v1.1，独立设计对抗审查 3 阻断/8 高已处置）；计划：`docs/superpowers/plans/2026-12-26-emergency-kill-switch.md`（v1.1，计划对抗审查已并入）；手册：`docs/ops/emergency-playbook.md`。
+- 落地：配置键 `site.maintenanceEnabled`（种子 false）/ `auth.registerEnabled`（种子 true），`CONFIG_KEYS` 174→176，种子迁移 `1799700000000-EmergencyKillSwitchSeed`；错误码 `SERVICE_MAINTENANCE=10009`（503）/ `REGISTER_DISABLED=11008`（403）；api-gateway 新增 `MaintenanceMiddleware`（链上最先，豁免 admin/health/config，复用 `public-paths.ts`）+ WS 握手拒绝 + 既有连接入局四类消息拦截（在 `pendingOutbound` 入队前进拦截，ack 回 10009 / 无 ack 尽力 `system.error`）+ `maintenance_blocked_total{transport}` 与 5s 限频 warn；user-service 注册入口（手机锁/查重/赠币/落库前）拒绝；网关与 user-service `ConfigCache` 版本单调守卫（`res.version < appliedVersion` 丢弃）；客户端 `FIXED_COPY` 两码固定中文、连接死态/踢线同源、登录/注册 toast 固定文案；代理门户 `ERROR_TEXT` 补 10009；admin 风控安全→紧急止血页签（两键 `CONFIG_CONTROLS` bool + `CONFIG_NOTES` 两条）；conformance slice-39 键数改 `CONFIG_KEYS.length`、slice-26 增 G 组（维护 503/10009 + 豁免 + 还原；注册 403/11008 + 还原）。
+- 已知边界/后续：
+  1. 其他服务（payment/room/robot/currency 等）同构 `ConfigCache` 仍存在旧版本响应覆盖竞态（本片只修网关与 user-service 两个新闸消费方），后续可同族修复；
+  2. 全站维护不覆盖 Caddy 直连/直出面（`/pay/notify/*`、`/pay/cashier/*`、`/ad/notify/*`、静态页、`/grafana/*`）；既有 WS 不踢，在途对局中掉线玩家维护期无法重连；配置中心不可达时冷启按默认 fail-open（维护开启期避免滚动发布/HPA，核对新 Pod 日志 `config snapshot applied (version=…)`）；
+  3. 旧版客户端未知 10009 显示中性兜底文案、WS 被拒走通用「连接被终止」文案（不自动重连），属预期；
+  4. conformance slice-26 G 组与 slice-39 修改已通过 `tsc` 静态检查，但本机无 Docker 真栈，**未在真栈运行**（上线/权威轮前需跑）；baselines 为下限未改。
+- 代码审查收口（2026-12-26）：ConfigCache 守卫改为**按 key 版本比较**（同全局 MAX 下两键交替写——如连点注册闸关闭再开维护——旧快照不再覆盖较新键）；slice-26 G 组补 WS 拒绝/注册闸关登录成功/指标检查并改用既有账号手机号轮询（零副作用）；WS 测试补 roomSock 未连接窗口与计数断言。
+
+## 二人麻将（variant='ermj'，2 人 · 64 张）实现收尾（2026-12-29）
+
+- **范围与交付**：在 T1–T8 已完成（`1523bea`…`3918d48`）基础上补齐 T9 conformance（`mahjong-driver` playerCount/variant 配对断言 + ermj oracle chi 显式 tiles/杠候选 + 重连 join 带 playerCount；新增 `slice-43-mahjong-ermj.ts` 与单测，注册 run.ts/package.json；docs/client-protocol.md 补 ermj/playerCount=2/game.finished.playerCount/ermjRules 口径）、客户端好友房「二人麻将规则」结构化表单（12 字段 + 只读顶层 claimWindowMs，分组与后台一致；`rest.createRoom` 加 `ermjRules`；`useClientConfig` 对 `variants.ermj.mahjongRules` 显式 12 字段校验/坏形状回落默认；补齐表单/按钮显隐/结算/历史/规则弹窗/人数空交集用例）、服务端测试（config-service `client-config.test` 补 ermj 变体期望与 `supportedPlayerCounts` 随 `ermj.enabled` 收窄断言；user-service 新增 ermj 记录校验/持久化/toMahjongDto 读列/查询用例）。提交：`5825629`、`c1f22dd`、`c71011c`。
+- **代码审查（独立 reviewer，d0a2004..审查前 HEAD）**：Critical 1 / Important 4 / Minor 3（其中 2 项 Minor 已修）。已修并补测：① 共享引擎明刻/暗刻口径（点炮/抢杠补成刻子不计暗刻）、连七对独立分解、九莲覆盖全部分解、不计关系不级联、听牌结构番剔除边张/坎张/单吊将（`2240a9b`）；② user-service `scoreChanges.seat` 去重（`0bdf7c7`）；③ 客户端人数空交集禁用开始游戏/创建房间按钮（`a574556`）；④ slice-43 流局分支理论胡牌显式跳过（`05be578`）。
+- **验证期回归修复（代码审查后自查/全量）**：`26f89d6`（rooms.start.ts 漏导入 `toErmjRulesInput` + ermj 开局快照/旧房回填/关闸 3 用例）；`c2485ab`（同番值不计关系与顺序无关）；`c7e1833`（table.vue 动态组件闭合标签误写导致 27 个客户端测试 SFC 编译失败；Board2P 改 mj/gf 令牌 + `$ftl-hairline`；独立生成 `mode-ermj.png`；ui-icons 计数 33/58/8→34/59/9 与 table-settlement 源码锚点同步）；`f8ef22d`（Board2P 渐变避开 `%4` 源码闸）；`docs/games/ermj.md` 同步暗刻口径/不计级联/独立连七对与九莲全分解/听牌结构番说明。
+- **已知偏差/边界**：① conformance 无 `testTiles`/`seed` 网络注入通道 ⇒ slice-43 随机整局 + 形状/分支不变量断言，确定性胡/番/杠分/退杠由 shared 单测覆盖；本机无 Docker 真栈未跑；② `baselines.json` slice-43 未回填（沿用 slice-40/41/42 先例）；③ 客户端 claimWindowMs 只读展示 5000（客户端规则视图不含计时窗口、好友房不可覆盖）；④ `mode-ermj.png` 已替换为独立生成图标。
+- **验证**：protocol 45/537、shared 73/870 + 21 doc-sync + tsc、game-service 49/382、room-service 74/1243（含新增 rooms-ermj-start 3 用例）、config-service 目标 168（全量 522 + 1 瞬态 bad port，单跑 32 复验）、user-service 记录 7/90 + tsc（全量 auth 两文件缺 bcrypt native 环境失败）、apps/client 全量 185 passed + 2 skipped files（2557 passed / 2 skipped）+ vue-tsc、`verify:admin`（1046 checks）/admin-config-tabs/admin-mahjong-subtabs/admin-ermj-rules 全绿、conformance 单测 7/82 + tsc；工作区干净（已提交）。

@@ -533,7 +533,7 @@ export async function runSlice14(): Promise<Checks> {
     // 多玩法（S5.1/S7.3）：`games` 两个玩法；ddz 恒开、pdk enabled 读配置（本切片不改开关）。
     const games = (c7.body?.data as any)?.games;
     checks.that(
-      games != null && games.doudizhu?.enabled === true && Array.isArray(games.doudizhu?.baseScoreLevels),
+      games != null && games.doudizhu?.enabled === true && Array.isArray(games.doudizhu?.baseScoreLevels) && Array.isArray(games.doudizhu?.supportedPlayerCounts) && games.doudizhu.supportedPlayerCounts.includes(3),
       'C7 games.doudizhu.enabled=true 且带档位表（旧顶层 baseScoreLevels 不迁移）',
     );
     checks.that(

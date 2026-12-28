@@ -46,6 +46,7 @@ import { useGameStore } from '../src/stores/game';
 import type { SocketAuth, SocketFactory } from '../src/net/transport';
 import { FakeSocket, resolveHandshakeAuth, flushHandshakes, serverMessage } from './helpers/fake-socket';
 import { SRC_ROOT } from './helpers/source-scan';
+import { loadLobbyPrefs } from '../src/net/storage';
 
 /** 断言模板文本时先折叠空白，避免被模板换行干扰。 */
 function flat(text: string): string {
@@ -302,6 +303,10 @@ describe('房间列表（§3.1 / R22）与大厅登出', () => {
     expect(signOut, '大厅必须有「退出」按钮').toBeDefined();
     await signOut!.trigger('click');
     await flushPromises();
+    // D20：大厅退出先弹确认，确认后才登出。
+    expect(wrapper.find('.confirm__panel').exists(), '退出前必须有二次确认').toBe(true);
+    await wrapper.find('.confirm__btn--primary').trigger('click');
+    await flushPromises();
 
     const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/logout'));
     expect(logoutCall, '登出必须调服务端（§5.1）').toBeDefined();
@@ -527,13 +532,13 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
     await flushPromises();
     socket.emittedOf('room.match')[0]!.ack(null, {
       code: 14003,
-      message: '金币不足：该场次需要 ≥ 800',
+      message: '金币不足：该场次需要金币 ≥ 800',
     });
     await flushPromises();
 
     expect(
       wrapper.find('[data-notice-id="session-notice"] .notice__text').text(),
-    ).toContain('金币不足：该场次需要 ≥ 800');
+    ).toContain('金币不足：该场次需要金币 ≥ 800');
     // Task 9 来源分流：WS ack 非 0 只由 session notice 呈现，页面不得再写本地文案。
     expect(wrapper.find('[data-notice-id="game-error"]').exists()).toBe(false);
   });
@@ -707,6 +712,11 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
       expect(wrapper.find('.game__waitprompt-layer').exists()).toBe(true);
       expect(wrapper.find('.game__waitprompt').exists()).toBe(true);
       expect(wrapper.find('.game__waitprompt-text').text()).toBe(PROMPT_TEXT);
+      expect(
+        wrapper.find('.game__waitprompt-icon').attributes('src'),
+        '等待提示图标改为 icon-hourglass.png（非 ⏳ emoji）',
+      ).toBe('/static/ui/icon-hourglass.png');
+      expect(wrapper.find('.game__waitprompt').text()).not.toContain('⏳');
       // 浮层必须在中央舞台之外，且是 .game 的直接子元素（不参与布局的结构证据）。
       expect(wrapper.find('.game__stage .game__waitprompt').exists()).toBe(false);
       expect(
@@ -910,6 +920,7 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
   it('手动「加入」也消费 ack 的 players 并校正座位，且不伪造 roomStatus（R61）', async () => {
     stubFetch({ code: 0, data: roomFixture('ROOM7') });
     const { wrapper, socket } = mountGameWithSocket();
+    useAuthStore().$patch({ userId: 'u1' });
     await flushPromises();
 
     /**
@@ -950,6 +961,9 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
     expect(store.mySeat).toBe(1);
     expect(store.roomStatus).toBeNull(); // ack 没给 status → 不得编一个
     expect(useAuthStore().page).toBe('table');
+    expect(loadLobbyPrefs('u1').recentModeKeys, '手动进房成功 ⇒ 记录最近玩过').toEqual([
+      'doudizhu',
+    ]);
   });
 
   it('🔴 没选底分（selectedBaseScore 为 null）⇒ 按钮**真的禁用** + 一行说明 + **不发** room.match', async () => {
@@ -1006,6 +1020,7 @@ describe('login.vue 登录成功后重建会话', () => {
      * 驱动登录的入口就是 `.login__actions` 里的主按钮。
      * **语义不变**：断言仍然是「用户在登录表单上提交 ⇒ 用新令牌重新握手」。
      */
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1038,6 +1053,7 @@ describe('login.vue 登录成功后重建会话', () => {
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('wrong');
     // Task 2（P10）：同上一处，`form` → `view`，锚点改为登录按钮（语义不变：提交登录表单）。
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1067,6 +1083,7 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();
@@ -1096,11 +1113,12 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
 
     expect(flat(wrapper.find('[data-notice-id="auth"] .notice__text').text())).toBe(
-      '当前客户端已暂停服务，请稍后再试或更换客户端',
+      '当前版本已暂停服务，请稍后再试或升级版本',
     );
     expect(flat(wrapper.text()), '以客户端文案为准：不得显示服务端 message').not.toContain(
       '服务端自己的短说明',
@@ -1122,6 +1140,7 @@ describe('login.vue 登录成功后重建会话', () => {
     const wrapper = mount(LoginPage, { global: { plugins: [pinia] } });
     await wrapper.find('.login__field--phone input').setValue('13800000000');
     await wrapper.find('input[type="password"]').setValue('secret');
+    await wrapper.find('.login__agree').trigger('click');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
     await flush();

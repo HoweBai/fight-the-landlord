@@ -324,7 +324,7 @@ describe('B1. 大厅页：dead ⇒ 出现死态项、按钮接通 retryConnect�
     const labels = deadActions(wrapper);
     expect(labels, '无码踢线给重试（空闲踢线可恢复）').toContain('重新连接');
     expect(labels, '再次被拒时可回登录页').toContain('重新登录');
-    expect(deadText(wrapper)).toContain('服务端主动断开了连接');
+    expect(deadText(wrapper)).toContain('连接已断开，请重新连接');
 
     const callsBefore = socket.connectCalls;
     const retryBtn = deadItem(wrapper).findAll('.notice__action')[labels.indexOf('重新连接')]!;

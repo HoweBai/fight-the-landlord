@@ -17,18 +17,32 @@
  * 「再来一局」：只写意向 + 回玩法页（`room.match` 的唯一实现仍在玩法页）。
  */
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
-import { ErrCode, isMahjongSettlementResult, isPdkSettlementResult, type Card, type MahjongAction } from "@fight-the-landlord/protocol";
+import {
+  ErrCode,
+  isDdzHandRulesConfig,
+  isDdzRulesConfig,
+  isMahjongSettlementResult,
+  isPdkSettlementResult,
+  type Card,
+  type DdzHandRulesConfig,
+  type DdzPlayerView,
+  type DdzRulesConfig,
+  type MahjongAction,
+} from "@fight-the-landlord/protocol";
 import ConnectionOverlay from "../../components/ConnectionOverlay.vue";
 import NoticeStack from "../../components/NoticeStack.vue";
 import MoreMenu from "../../components/MoreMenu.vue";
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 import Settlement from "../../components/Settlement.vue";
 import PdkSettlement from "../../components/PdkSettlement.vue";
 import MahjongSettlement from "../../components/MahjongSettlement.vue";
 import DdzBoard from "../../components/table/ddz/DdzBoard.vue";
 import PdkBoard from "../../components/table/pdk/PdkBoard.vue";
+import MahjongBoard2P from "../../components/table/mahjong/MahjongBoard2P.vue";
 import MahjongBoard from "../../components/table/mahjong/MahjongBoard.vue";
 import { useGameStore } from "../../stores/game";
-import { CLIENT_TABLE_PLAYER_COUNTS } from "../../gameModes";
+import { CLIENT_TABLE_PLAYER_COUNTS, modeKeyFromView } from "../../gameModes";
+import { recordRecentPlay } from "../../net/storage";
 import { useAuthStore } from "../../stores/auth";
 import { currentSession, getGameSession } from "../../composables/useGameSession";
 import { useCountdown } from "../../composables/useCountdown";
@@ -66,10 +80,28 @@ import {
   setHapticsEnabled,
 } from "../../feedback/haptics";
 import LandscapeStage from "../../components/LandscapeStage.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 
 const store = useGameStore();
 const auth = useAuthStore();
 usePageAlignment("table");
+
+/**
+ * 「最近玩过」= 真正进牌桌（2026-12-29）：只看服务端权威 `store.view` 的玩法，
+ * 不用 `activeModeKey` 猜测；`immediate` 覆盖挂载前 view 已存在（重连/冷启动恢复），
+ * 同玩法重复 state_update 不重复写存储。
+ */
+const playedModeKey = computed(() => modeKeyFromView(store.view));
+let recordedPlayedModeKey: string | null = null;
+watch(
+  playedModeKey,
+  (key) => {
+    if (key === null || key === recordedPlayedModeKey) return;
+    recordedPlayedModeKey = key;
+    recordRecentPlay(auth.userId, key);
+  },
+  { immediate: true },
+);
 
 /**
  * 提示单通道（提示收敛 Task 10）：`table-local`（忙锁/离开失败）与 `table-12003`
@@ -82,6 +114,12 @@ const { items: noticeItems } = notices;
 const busy = ref(false);
 /** 二级弹层（D16）开合；开在壳、由 board 的「更多」emit 触发。 */
 const moreOpen = ref(false);
+/** 牌桌规则弹层（2026-12-23）：由「更多 → 规则」打开，按 view（或等待期 roomSnapshot）展示。 */
+const ruleOpen = ref(false);
+function openRules(): void {
+  moreOpen.value = false;
+  ruleOpen.value = true;
+}
 
 /**
  * 记牌器权益门（统一判定表，spec §2.7）：壳计算，board 只消费结果。
@@ -127,11 +165,21 @@ const balances = computed<Array<number | null>>(() => {
  * S5.3：`store.view` 是 ddz/pdk/麻将联合；斗地主壳这一侧先窄化（S6/R T11 按 gameType 渲染 board）。
  * pdk/麻将视图不交给 DdzBoard（绝不把别的玩法当斗地主渲染）。
  */
-const ddzView = computed(() =>
+const ddzView = computed<DdzPlayerView | null>(() =>
   store.view && store.view.gameType !== 'paodekuai' && store.view.gameType !== 'mahjong'
-    ? store.view
+    ? (store.view as DdzPlayerView)
     : null,
 );
+
+/** 本局斗地主规则快照（形状守卫；只用于结算说明，缺失/坏形状为 undefined，不回退 roomSnapshot）。 */
+const ddzRules = computed<DdzRulesConfig | undefined>(() => {
+  const raw = ddzView.value?.ddzRules;
+  return isDdzRulesConfig(raw) ? raw : undefined;
+});
+const ddzHandRules = computed<DdzHandRulesConfig | undefined>(() => {
+  const raw = ddzView.value?.ddzHandRules;
+  return isDdzHandRulesConfig(raw) ? raw : undefined;
+});
 
 /** S5.3：结算联合；斗地主结算面板只接旧 9 键形状（pdk/麻将各自面板）。 */
 const ddzSettlement = computed(() =>
@@ -162,6 +210,31 @@ const mahjongSettlement = computed(() =>
  */
 const LEAVE_TIMEOUT_MS = 5000;
 
+/** 斗地主人数守卫：客户端能力表不支持的人数 ⇒ 退房回大厅（旧服务端缺 playerCount 视为 3）。 */
+watch(
+  ddzView,
+  (v) => {
+    if (!v) return;
+    const count = v.playerCount ?? 3;
+    if (CLIENT_TABLE_PLAYER_COUNTS.doudizhu.includes(count)) return;
+    const roomCode = store.roomCode;
+    if (roomCode) {
+      void raceTimeout(
+        getGameSession()
+          .client.sendQueued("room.leave", { roomCode }, 5)
+          .catch(() => null),
+        LEAVE_TIMEOUT_MS,
+      );
+    }
+    notices.setNotice("ddz-unsupported", "暂不支持该人数的斗地主，已返回大厅", {
+      level: "warn",
+    });
+    store.reset();
+    auth.navigate("lobby");
+  },
+  { immediate: true },
+);
+
 /**
  * S6.1：客户端已实现 2/3/4 人跑得快（2026-10-25）。
  * 收到客户端未实现的人数（4）⇒ 尽力退房（必须带 roomCode，且不阻塞导航）→ 提示 → 回大厅
@@ -181,7 +254,7 @@ watch(
         LEAVE_TIMEOUT_MS,
       );
     }
-    notices.setNotice("pdk-unsupported", "当前客户端暂不支持该人数的跑得快，已返回大厅", {
+    notices.setNotice("pdk-unsupported", "暂不支持该人数的跑得快，已返回大厅", {
       level: "warn",
     });
     store.reset();
@@ -259,13 +332,38 @@ watch(redealEpoch, (n, o) => {
 /** 项 3：进牌桌即启动记牌累积器（单例）。 */
 usePlayedCards();
 
-/** 终局结算延迟揭示（2s）。揭示瞬间复位「更多」开态。 */
-const { revealed: settlementRevealed, receivedAt: settlementReceivedAt } =
-  useSettlementReveal();
+/** 终局结算延迟揭示（默认 2s；2 人斗地主 3s，可「立即结算」跳过）。揭示瞬间复位「更多」开态。 */
+const {
+  revealed: settlementRevealed,
+  receivedAt: settlementReceivedAt,
+  revealNow: revealSettlementNow,
+} = useSettlementReveal();
+/** 2 人斗地主结算面板可临时收起「查看牌桌」。 */
+const settlementMinimized = ref(false);
 watch(settlementRevealed, (revealed) => {
-  if (!revealed) return;
+  if (!revealed) {
+    settlementMinimized.value = false;
+    return;
+  }
   moreOpen.value = false;
+  ruleOpen.value = false;
 });
+/** 换房（view.roomCode 变化）时关闭规则弹层，避免展示上一房内容。 */
+watch(
+  () => store.roomCode,
+  () => {
+    ruleOpen.value = false;
+  },
+);
+/** 2 人斗地主：结算面板「查看牌桌」按钮开关（按 settlement.playerCount 判定，3 人/跑得快/麻将不显示）。 */
+const isTwoPlayerDdz = computed(() => ddzSettlement.value?.playerCount === 2);
+/** settlement 变化（含直接替换）时复位查看牌桌状态。 */
+watch(
+  () => store.settlement,
+  () => {
+    settlementMinimized.value = false;
+  },
+);
 onUnmounted(() => {
   stopBgm();
   stopCues();
@@ -381,21 +479,18 @@ function onAgain() {
 /**
  * 顶栏「返回大厅」的唯一处理体（K1/K3）：等待房/结算只导航；进行中确认后 `room.leave`。
  */
+const leaveConfirm = ref(false);
 function onBackToLobby(): void {
   const v = store.view;
   if (v === null || v.state === "ended") {
     auth.navigate("lobby");
     return;
   }
-  uni.showModal({
-    title: "退出本局",
-    content: "本局将由系统自动打完（金币场按结果结算），期间无法回到本局。",
-    confirmText: "退出",
-    cancelText: "取消",
-    success: (res) => {
-      if (res.confirm) void doLeave();
-    },
-  });
+  leaveConfirm.value = true;
+}
+function confirmLeave(): void {
+  leaveConfirm.value = false;
+  void doLeave();
 }
 
 /**
@@ -464,7 +559,7 @@ onMounted(() => {
       :seat-names="seatNames"
       :balances="balances"
       :level-name="store.viewLevelName"
-      :card-counter-gate="cardCounterGate"
+      :card-counter-gate="cardCounterGate && ddzView?.playerCount !== 2"
       :redeal-visible="redealVisible"
       :redeal-epoch="redealEpoch"
       :deal-enter-mode="dealEnterMode"
@@ -474,19 +569,32 @@ onMounted(() => {
       @trustee="onTrustee"
       @more="moreOpen = true"
       @leave="onBackToLobby"
+      @skip-reveal="revealSettlementNow"
     >
       <template #overlays>
         <view
-          v-if="store.settlement && settlementRevealed"
+          v-if="store.settlement && settlementRevealed && !settlementMinimized"
           class="table__scrim"
         />
         <Settlement
-          v-if="ddzSettlement && settlementRevealed"
+          v-if="ddzSettlement && settlementRevealed && !settlementMinimized"
           :settlement="ddzSettlement"
           :settlement-received-at="settlementReceivedAt ?? undefined"
+          :show-inspect="isTwoPlayerDdz"
+          :ddz-rules="ddzRules"
+          :ddz-hand-rules="ddzHandRules"
+          @inspect="settlementMinimized = true"
           @again="onAgain"
           @back="auth.navigate('lobby')"
         />
+        <button
+          v-if="isTwoPlayerDdz && ddzSettlement && settlementRevealed && settlementMinimized"
+          type="button"
+          class="table__settlement-restore"
+          @click="settlementMinimized = false"
+        >
+          返回结算
+        </button>
         <MoreMenu
           v-if="moreOpen && !settlementRevealed"
           :music-on="musicOn"
@@ -494,6 +602,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -555,6 +664,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -570,7 +680,8 @@ onMounted(() => {
       </template>
     </PdkBoard>
 
-    <MahjongBoard
+    <component
+      :is="mahjongView?.playerCount === 2 ? MahjongBoard2P : MahjongBoard"
       v-else
       :view="mahjongView"
       :my-seat="store.mySeat"
@@ -585,6 +696,7 @@ onMounted(() => {
       :balances="balances"
       :level-name="store.viewLevelName"
       @mahjong="onMahjong"
+      @select="playCue('MjSort')"
       @trustee="onTrustee"
       @more="moreOpen = true"
       @leave="onBackToLobby"
@@ -608,6 +720,7 @@ onMounted(() => {
           :haptics-on="hapticsOn"
           :volume="audioVolume"
           @close="moreOpen = false"
+          @rules="openRules"
           @music="onMusic"
           @sfx="onSfx"
           @haptics="onHaptics"
@@ -621,9 +734,28 @@ onMounted(() => {
           @relogin="auth.clearLocalSession()"
         />
       </template>
-    </MahjongBoard>
+    </component>
+
+    <GameConfirmDialog
+      v-if="leaveConfirm"
+      title="退出本局"
+      message="本局将由系统自动打完（金币场按结果结算），期间无法回到本局。"
+      confirm-text="退出"
+      cancel-text="取消"
+      danger
+      @confirm="confirmLeave"
+      @cancel="leaveConfirm = false"
+    />
 
     <template #overlay>
+      <GameRuleDialog
+        v-if="ruleOpen"
+        :mode-key="store.activeModeKey"
+        prefix="table"
+        :view="store.view ?? undefined"
+        :room="store.view === null ? (store.roomSnapshot ?? undefined) : undefined"
+        @close="ruleOpen = false"
+      />
       <NoticeStack :items="noticeItems" surface="table" @dismiss="notices.dismiss" />
     </template>
   </LandscapeStage>
@@ -642,5 +774,22 @@ onMounted(() => {
   left: 0;
   z-index: 1;
   background: rgb(0 0 0 / 45%);
+}
+/** 2 人斗地主「查看牌桌」期间的返回结算浮动按钮（结算面板临时收起）。 */
+.table__settlement-restore {
+  position: absolute;
+  right: $ftl-space-6;
+  top: 76px;
+  z-index: 5;
+  min-width: 160px;
+  min-height: $ftl-control-h-sm;
+  padding: 0 $ftl-space-7;
+  border: $ftl-hairline solid $ftl-color-gold;
+  border-radius: $ftl-radius-pill;
+  background: rgba($ftl-color-night-deep, 0.85);
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba($ftl-color-night-deep, 0.45);
 }
 </style>

@@ -232,6 +232,10 @@ describe('B. ConnectionOverlay 组件', () => {
     });
     expect(wrapper.find('.connection-overlay__scrim').exists()).toBe(true);
     expect(wrapper.text()).toContain('连接已断开');
+    expect(wrapper.find('.connection-overlay__icon').attributes('src')).toBe(
+      '/static/ui/icon-offline.png',
+    );
+    expect(wrapper.find('.connection-overlay__icon').attributes('aria-hidden')).toBe('true');
     const retry = wrapper.find('.connection-overlay__retry');
     const back = wrapper.find('.connection-overlay__back');
     expect(retry.exists()).toBe(true);

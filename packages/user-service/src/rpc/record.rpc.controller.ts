@@ -4,8 +4,14 @@ import { DataSource, type EntityManager } from 'typeorm';
 import {
   ErrCode,
   RPC_PATTERNS,
+  decodeCards,
+  decodeHand,
+  assertMahjongMeldView,
   isPdkSettlementResult,
+  isHongzhongVariant,
   isMahjongSettlementResult,
+  isMahjongVariant,
+  mahjongVariantPlayerCount,
   validateRecordMoneyDelta,
   type DdzSettlementResult,
   type MahjongSettlementResult,
@@ -88,6 +94,10 @@ const MONEY_DELTA_SEATS_SQL_MAHJONG =
   'SELECT p.seat FROM game_record_players_mahjong p JOIN game_records_mahjong r ON p.record_id = r.id WHERE r.room_code = ? AND r.game_version = ?';
 const MONEY_DELTA_UPDATE_SQL_MAHJONG =
   'UPDATE game_record_players_mahjong p JOIN game_records_mahjong r ON p.record_id = r.id SET p.money_delta = ? WHERE r.room_code = ? AND r.game_version = ? AND p.seat = ?';
+const MONEY_DELTA_SEATS_SQL_DDZ2 =
+  'SELECT p.seat FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON p.record_id = r.id WHERE r.room_code = ? AND r.game_version = ?';
+const MONEY_DELTA_UPDATE_SQL_DDZ2 =
+  'UPDATE game_record_players_ddz2p p JOIN game_records_ddz2p r ON p.record_id = r.id SET p.money_delta = ? WHERE r.room_code = ? AND r.game_version = ? AND p.seat = ?';
 
 /** 校验失败的中文原因（`{ok:false}` 的 message；与 `parseConfigValue` 同口径）。 */
 
@@ -244,31 +254,240 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     return 'result 必须是麻将结算（gameType=mahjong 时）';
   }
   const result: MahjongSettlementResult = r.result;
-  if (result.playerCount !== 4) return 'result.playerCount 必须是 4';
-  if (r.playerCount !== undefined && r.playerCount !== 4) return 'playerCount 必须是 4';
-  if (!Array.isArray(r.seats) || r.seats.length !== 4) return 'seats 必须恰 4 条';
+  // 推倒胡 T6：variant 合法值来自协议单一真源；真源 = result.variant ?? req.variant。
+  if (r.variant !== undefined && !isMahjongVariant(r.variant)) {
+    return 'variant 必须是 xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx/ermj 之一';
+  }
+  if (result.variant !== undefined && !isMahjongVariant(result.variant)) {
+    return 'result.variant 必须是 xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx/ermj 之一';
+  }
+  if (
+    r.variant !== undefined &&
+    result.variant !== undefined &&
+    r.variant !== result.variant
+  ) {
+    return 'r.variant 与 result.variant 冲突';
+  }
+  const handVariant = result.variant ?? r.variant ?? 'xzdd';
+  let pc: 2 | 4;
+  if (handVariant === 'tdh') {
+    if (result.playerCount !== 2 && result.playerCount !== 4) {
+      return 'result.playerCount 必须是 2 或 4';
+    }
+    pc = result.playerCount;
+  } else {
+    pc = mahjongVariantPlayerCount(handVariant);
+    if (result.playerCount !== pc) return `result.playerCount 必须是 ${pc}`;
+  }
+  if (r.playerCount !== undefined && r.playerCount !== pc) return `playerCount 必须是 ${pc}`;
+  const handLength =
+    handVariant === 'tdh' ||
+    handVariant === 'sx' ||
+    handVariant === 'ermj' ||
+    isHongzhongVariant(handVariant)
+      ? 34
+      : 27;
+  const allowedHandLengths = handVariant === 'tdh' ? [34, 38] : [handLength];
+  const isErmjHand = (s: string): boolean => {
+    if (s.length !== 34) return false;
+    for (let idx = 0; idx < 34; idx += 1) {
+      const ch = s[idx]!;
+      if (ch < '0' || ch > '9') return false;
+      if (handVariant === 'ermj' && idx >= 9 && idx <= 26 && ch !== '0') return false;
+    }
+    return true;
+  };
+  const validHand = (hand: unknown): boolean => {
+    if (typeof hand !== 'string' || !allowedHandLengths.includes(hand.length)) return false;
+    if (!/^[0-4]+$/.test(hand)) return false;
+    if (hand.length === 38) {
+      for (let i = 34; i < 38; i += 1) {
+        if (hand[i] !== '0' && hand[i] !== '1') return false;
+      }
+    }
+    return true;
+  };
+  if (!Array.isArray(result.winnerSeats)) {
+    return 'result.winnerSeats 必须是数组';
+  }
+  const winnerSeen = new Set<number>();
+  for (const ws of result.winnerSeats) {
+    if (!Number.isInteger(ws) || ws < 0 || ws >= pc) return `winnerSeats 必须是 0..${pc - 1}`;
+    if (winnerSeen.has(ws)) return 'winnerSeats 不能重复';
+    winnerSeen.add(ws);
+  }
+  if (!Array.isArray(r.seats) || r.seats.length !== pc) return `seats 必须恰 ${pc} 条`;
+  const seatSeen = new Set<number>();
+  for (const seat of r.seats) {
+    if (!Number.isInteger(seat.seat) || seat.seat < 0 || seat.seat >= pc) {
+      return `seats[].seat 必须是 0..${pc - 1}`;
+    }
+    if (seatSeen.has(seat.seat)) return 'seats[].seat 不能重复';
+    seatSeen.add(seat.seat);
+  }
   if (
     r.dealerSeat !== undefined &&
-    (!Number.isInteger(r.dealerSeat) || r.dealerSeat < 0 || r.dealerSeat > 3)
+    (!Number.isInteger(r.dealerSeat) || r.dealerSeat < 0 || r.dealerSeat > pc - 1)
   ) {
-    return 'dealerSeat 必须是 0..3';
+    return `dealerSeat 必须是 0..${pc - 1}`;
   }
-  if (!Array.isArray(result.scoreChanges) || result.scoreChanges.length !== 4) {
-    return 'result.scoreChanges 必须恰 4 条';
+  if (!Array.isArray(result.scoreChanges) || result.scoreChanges.length !== pc) {
+    return `result.scoreChanges 必须恰 ${pc} 条`;
   }
   let sum = 0;
+  const scoreSeatSeen = new Set<number>();
   for (const c of result.scoreChanges) {
-    if (!Number.isInteger(c.seat) || c.seat < 0 || c.seat > 3) return 'scoreChanges.seat 必须是 0..3';
+    if (!Number.isInteger(c.seat) || c.seat < 0 || c.seat > pc - 1) {
+      return `scoreChanges.seat 必须是 0..${pc - 1}`;
+    }
+    if (scoreSeatSeen.has(c.seat)) return 'scoreChanges.seat 不能重复';
+    scoreSeatSeen.add(c.seat);
     if (!Number.isInteger(c.delta)) return 'scoreChanges.delta 必须是整数';
     sum += c.delta;
   }
   if (sum !== 0) return 'scoreChanges 必须零和';
   if (!Array.isArray(result.burn)) return 'result.burn 必须是数组';
-  for (const seat of r.seats) {
-    if (typeof seat.hand !== 'string' || seat.hand.length !== 27) return 'seats[].hand 必须是 27 位计数串';
-    if (seat.finalHand !== undefined && (typeof seat.finalHand !== 'string' || seat.finalHand.length !== 27)) {
-      return 'seats[].finalHand 必须是 27 位计数串';
+  for (const [i, seat] of r.seats.entries()) {
+    if (handVariant === 'ermj' && !isErmjHand(seat.hand)) {
+      return 'seats[].hand 必须是 34 位数字且筒/条位为 0';
     }
+    if (!validHand(seat.hand)) {
+      return `seats[].hand 必须是 ${allowedHandLengths.join(' 或 ')} 位计数串`;
+    }
+    if (seat.finalHand !== undefined && handVariant === 'ermj' && !isErmjHand(seat.finalHand)) {
+      return 'seats[].finalHand 必须是 34 位数字且筒/条位为 0';
+    }
+    if (seat.finalHand !== undefined && !validHand(seat.finalHand)) {
+      return `seats[].finalHand 必须是 ${allowedHandLengths.join(' 或 ')} 位计数串`;
+    }
+    if (seat.huHistory !== undefined) {
+      if (!Array.isArray(seat.huHistory)) return 'seats[].huHistory 必须是数组';
+      for (const [i, hu] of seat.huHistory.entries()) {
+        if (
+          typeof hu !== 'object' ||
+          hu === null ||
+          !Number.isInteger(hu.seat) ||
+          hu.seat < 0 ||
+          hu.seat >= pc ||
+          typeof hu.fan !== 'number' ||
+          typeof hu.multiplier !== 'number'
+        ) {
+          return `seats[].huHistory[${i}] 形状不合法（seat 0..${pc - 1}、fan/multiplier 数值）`;
+        }
+      }
+    }
+    if (seat.melds !== undefined) {
+      if (!Array.isArray(seat.melds)) return `seats[${i}].melds 必须是数组`;
+      for (const [j, meld] of seat.melds.entries()) {
+        try {
+          assertMahjongMeldView(meld, `seats[${i}].melds[${j}]`, handVariant);
+        } catch (err) {
+          return `seats[${i}].melds[${j}] 不合法：${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+    }
+  }
+  if (r.ghostTypes !== undefined) {
+    if (
+      !Array.isArray(r.ghostTypes) ||
+      r.ghostTypes.some((t) => !Number.isInteger(t) || t < 0 || t > 37)
+    ) {
+      return 'ghostTypes 必须是 0..37 整数数组';
+    }
+  }
+  if (r.ghostIndicator !== undefined) {
+    const g = r.ghostIndicator as { s?: unknown; r?: unknown } | null;
+    if (!g || typeof g !== 'object' || !Number.isInteger(g.s) || !Number.isInteger(g.r)) {
+      return 'ghostIndicator 必须是合法牌对象';
+    }
+    const suit = g.s as number;
+    const rank = g.r as number;
+    const maxR = suit <= 2 ? 9 : suit === 3 ? 4 : suit === 4 ? 3 : suit === 5 ? 4 : 0;
+    if (suit < 0 || suit > 5 || maxR === 0 || rank < 1 || rank > maxR) {
+      return 'ghostIndicator 必须是合法牌对象';
+    }
+  }
+  const maResult = result.maResult ?? r.maResult;
+  if (maResult !== undefined) {
+    if (
+      typeof maResult !== 'object' ||
+      maResult === null ||
+      !Array.isArray(maResult.tiles) ||
+      !Array.isArray(maResult.hitsBySeat)
+    ) {
+      return 'maResult 形状不合法';
+    }
+  }
+  return null;
+}
+
+function invalidDdz2Reason(r: Partial<RecordWriteRequest>): string | null {
+  if (r.playerCount !== 2) return '二人斗地主记录 playerCount 必须为 2';
+  const raw = r.result as unknown;
+  if (typeof raw !== 'object' || raw === null) return 'result 必须是对象';
+  if (isPdkSettlementResult(raw as never) || isMahjongSettlementResult(raw as never)) {
+    return 'result 必须是斗地主结算（gameType=doudizhu、playerCount=2）';
+  }
+  const ddz = raw as Partial<DdzSettlementResult>;
+  if (ddz.winner !== 'landlord' && ddz.winner !== 'farmer') return 'result.winner 必须是 landlord 或 farmer';
+  if (!Number.isInteger(ddz.landlordSeat) || (ddz.landlordSeat as number) < 0 || (ddz.landlordSeat as number) > 1) {
+    return 'result.landlordSeat 必须是 0..1 的整数';
+  }
+  if (!Array.isArray(ddz.farmerSeats) || ddz.farmerSeats.length !== 1) {
+    return 'result.farmerSeats 必须恰 1 条';
+  }
+  if (ddz.farmerSeats[0] !== 1 - (ddz.landlordSeat as number)) {
+    return 'result.farmerSeats[0] 必须是非地主座';
+  }
+  if (typeof ddz.multiplier !== 'number' || !Number.isFinite(ddz.multiplier)) return 'result.multiplier 必须是有限数';
+  if (ddz.spring !== 'none' && ddz.spring !== 'spring' && ddz.spring !== 'anti-spring') {
+    return 'result.spring 必须是 none/spring/anti-spring';
+  }
+  if ((ddz as { playerCount?: unknown }).playerCount !== 2) {
+    return 'result.playerCount 必须为 2（二人斗地主结算显式携带）';
+  }
+  if (
+    typeof ddz.landlordScoreChange !== 'number' ||
+    typeof ddz.farmerScoreChange !== 'number' ||
+    !Number.isSafeInteger(ddz.landlordScoreChange) ||
+    !Number.isSafeInteger(ddz.farmerScoreChange) ||
+    ddz.landlordScoreChange !== -ddz.farmerScoreChange
+  ) {
+    return 'result 的 landlord/farmer 分差必须是相反的整数值';
+  }
+  if (!Array.isArray(r.seats) || r.seats.length !== 2) return 'seats 必须恰 2 条';
+  const seen = new Set<number>();
+  for (const [i, seat] of r.seats.entries()) {
+    if (typeof seat !== 'object' || seat === null) return `seats[${i}] 必须是对象`;
+    if (!Number.isInteger(seat.seat) || seat.seat < 0 || seat.seat > 1) return `seats[${i}].seat 必须是 0..1 的整数`;
+    if (seen.has(seat.seat)) return '座位必须是 0/1 各一（不得重复）';
+    seen.add(seat.seat);
+    const identity = invalidSeatIdentityReason(seat, i);
+    if (identity !== null) return identity;
+    if (typeof seat.hand !== 'string' || seat.hand.length !== 42) return `seats[${i}].hand 必须是 42 位字符串`;
+  }
+  if (typeof r.bottomCards !== 'string' || r.bottomCards.length !== 6) return 'bottomCards 必须是 6 位字符串';
+  if (typeof r.deadCards !== 'string' || r.deadCards.length !== 18) return 'deadCards 必须是 18 位字符串';
+  if (!Number.isInteger(r.letCount) || (r.letCount as number) < 0 || (r.letCount as number) > 5) {
+    return 'letCount 必须是 0..5 的整数';
+  }
+  if (!Number.isInteger(r.grabCount) || r.grabCount !== r.letCount) {
+    return 'grabCount 必须等于 letCount（0..5）';
+  }
+  if (typeof r.startedAt !== 'number' || !Number.isFinite(r.startedAt)) return 'startedAt 必须是有限数（epoch ms）';
+  if (typeof r.endedAt !== 'number' || !Number.isFinite(r.endedAt)) return 'endedAt 必须是有限数（epoch ms）';
+  try {
+    const sorted = [...r.seats].sort((a, b) => a.seat - b.seat);
+    const h0 = decodeHand(sorted[0]!.hand, 21);
+    const h1 = decodeHand(sorted[1]!.hand, 21);
+    const bottom = decodeCards(r.bottomCards as string, 3);
+    const dead = decodeCards(r.deadCards as string, 9);
+    const all = [...h0, ...h1, ...bottom, ...dead];
+    if (new Set(all.map((c) => `${c.r}-${c.s}`)).size !== all.length) {
+      return '牌面编码非法：54 张牌中存在重复牌';
+    }
+  } catch {
+    return '手牌/地主牌/废牌编码非法（须为规范 hex 且牌值合法）';
   }
   return null;
 }
@@ -297,6 +516,9 @@ function invalidReason(req: unknown): string | null {
   // 多玩法（Task 4.0）：按 gameType 分支；**缺失 ⇒ 斗地主/3**（旧请求零破坏）。
   if (r.gameType === 'paodekuai') return invalidPdkReason(r);
   if (r.gameType === 'mahjong') return invalidMahjongReason(r);
+  if ((r.gameType ?? 'doudizhu') === 'doudizhu' && r.playerCount === 2) {
+    return invalidDdz2Reason(r);
+  }
 
   const ddz = result as Partial<DdzSettlementResult>;
   if ('gameType' in result && (result as { gameType?: unknown }).gameType === 'paodekuai') {
@@ -412,6 +634,9 @@ export class RecordRpcController {
     // 多玩法（Task 4.0）：pdk 战绩在**单独的表**里（D11）；旧请求缺 gameType ⇒ 斗地主。
     if (req.gameType === 'paodekuai') return this.applyMoneyDeltaPdk(req);
     if (req.gameType === 'mahjong') return this.applyMoneyDeltaMahjong(req);
+    if ((req.gameType ?? 'doudizhu') === 'doudizhu' && req.playerCount === 2) {
+      return this.applyMoneyDeltaDdz2(req);
+    }
 
     const rows = (await this.dataSource.query(MONEY_DELTA_SEATS_SQL, [
       req.roomCode,
@@ -457,6 +682,10 @@ export class RecordRpcController {
    * 自动提交逐条落库，「无孤儿」的保证当场失效。
    */
   private async persist(manager: EntityManager, req: RecordWriteRequest): Promise<boolean> {
+    // 二人斗地主（独立两表）：权威分流 = req.gameType + req.playerCount。
+    if ((req.gameType ?? 'doudizhu') === 'doudizhu' && req.playerCount === 2) {
+      return this.persistDdz2(manager, req, req.result as DdzSettlementResult);
+    }
     // 多玩法（Task 4.0）：pdk 写单独的 pdk 两表（D11）—— **幂等/昵称查询都不得碰旧表**，
     // 因此必须先于斗地主的幂等检查分支。
     if (isPdkSettlementResult(req.result)) {
@@ -577,17 +806,22 @@ export class RecordRpcController {
       return false;
     }
     const nicknameById = await this.loadNicknameSnapshots(manager, req.seats);
+    // 血流 T21（spec §4.7 / D16）：变体真源 = result.variant ?? req.variant ?? 'xzdd'
+    //（双源时以 result 为准；旧请求/旧结算缺省 ⇒ 写 xzdd —— 旧行为零变化）。
+    const variant = result.variant ?? req.variant ?? 'xzdd';
     const insertResult = (await manager.query(
       'INSERT INTO `game_records_mahjong` (' +
-        '`room_code`, `game_version`, `mode`, `game_type`, `player_count`, `base_score`, `dealer_seat`, ' +
-        '`end_reason`, `liuju`, `winner_seats`, `huazhu_seats`, `fan_details`, `events`, `burn`, `rake_total`, `started_at`, `ended_at`' +
-        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        '`room_code`, `game_version`, `mode`, `game_type`, `player_count`, `variant`, `base_score`, `dealer_seat`, ' +
+        '`end_reason`, `liuju`, `winner_seats`, `huazhu_seats`, `fan_details`, `events`, `burn`, `rake_total`, ' +
+        '`started_at`, `ended_at`, `ghost_types`, `ghost_indicator`, `ma_result`' +
+        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         req.roomCode,
         req.gameVersion,
         req.mode,
         'mahjong',
-        4,
+        result.playerCount,
+        variant,
         req.baseScore,
         req.dealerSeat ?? req.seats[0]?.seat ?? 0,
         result.endReason,
@@ -600,6 +834,11 @@ export class RecordRpcController {
         result.rakeTotal,
         req.startedAt,
         req.endedAt,
+        req.ghostTypes === undefined ? null : JSON.stringify(req.ghostTypes),
+        req.ghostIndicator === undefined ? null : JSON.stringify(req.ghostIndicator),
+        (result.maResult ?? req.maResult) === undefined
+          ? null
+          : JSON.stringify(result.maResult ?? req.maResult),
       ],
     )) as { insertId?: number };
     const recordId = insertResult?.insertId;
@@ -613,11 +852,21 @@ export class RecordRpcController {
           ? null
           : (nicknameById.get(seat.userId) ?? null);
       const scoreChange = result.scoreChanges.find((c) => c.seat === seat.seat)?.delta ?? 0;
+      // 血流 T21（D16）：全部胡牌记录落 JSON；旧请求缺省 ⇒ NULL（读取侧按空数组）。
+      const huHistory = seat.huHistory ?? null;
+      // `fan`/`multiplier` = 最后一条胡的兼容镜像（表里没有 `hu` 列）；旧请求没有
+      // huHistory 时回落座位自带值（xzdd 旧行为不弱化）。
+      const lastHu =
+        huHistory !== null && huHistory.length > 0 ? huHistory[huHistory.length - 1]! : null;
+      const fan = lastHu?.fan ?? seat.fan ?? null;
+      const multiplier = lastHu?.multiplier ?? seat.multiplier ?? null;
+      // D16：`won` 由 winnerSeats 推导（不再等于 isOut）；`is_out` 继续按座位语义写。
+      const won = result.winnerSeats.includes(seat.seat) ? 1 : 0;
       await manager.query(
         'INSERT INTO `game_record_players_mahjong` (' +
           '`record_id`, `seat`, `user_id`, `is_robot`, `robot_id`, `nickname`, `hand`, `final_hand`, `melds`, `discards`, ' +
-          '`lack_suit`, `is_out`, `fan`, `multiplier`, `score_change`, `won`, `ended_at`' +
-          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          '`lack_suit`, `is_out`, `fan`, `multiplier`, `hu_history`, `score_change`, `won`, `ended_at`' +
+          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           recordId,
           seat.seat,
@@ -631,15 +880,37 @@ export class RecordRpcController {
           JSON.stringify(seat.discards ?? []),
           seat.lackSuit ?? null,
           seat.isOut ? 1 : 0,
-          seat.fan ?? null,
-          seat.multiplier ?? null,
+          fan,
+          multiplier,
+          huHistory === null ? null : JSON.stringify(huHistory),
           scoreChange,
-          seat.isOut ? 1 : 0,
+          won,
           req.endedAt,
         ],
       );
     }
     return true;
+  }
+
+  /** 二人斗地主 money_delta 回写（独立表）。 */
+  private async applyMoneyDeltaDdz2(req: RecordMoneyDeltaRequest): Promise<number[]> {
+    const rows = (await this.dataSource.query(MONEY_DELTA_SEATS_SQL_DDZ2, [
+      req.roomCode,
+      req.gameVersion,
+    ])) as Array<{ seat: number | string }>;
+    const existing = new Set(rows.map((row) => Number(row.seat)));
+    const matched: number[] = [];
+    for (const { seat, delta } of req.deltas) {
+      if (!existing.has(seat)) continue;
+      await this.dataSource.query(MONEY_DELTA_UPDATE_SQL_DDZ2, [
+        delta,
+        req.roomCode,
+        req.gameVersion,
+        seat,
+      ]);
+      matched.push(seat);
+    }
+    return matched;
   }
 
   /** 麻将 money_delta 回写（只更新既有座位的 money_delta 列）。 */
@@ -661,6 +932,90 @@ export class RecordRpcController {
       matched.push(seat);
     }
     return matched;
+  }
+
+  /** 二人斗地主事务体：写独立两表（幂等/昵称/角色/分差推导；BIGINT ended_at）。 */
+  private async persistDdz2(
+    manager: EntityManager,
+    req: RecordWriteRequest,
+    result: DdzSettlementResult,
+  ): Promise<boolean> {
+    const existing = (await manager.query(
+      'SELECT `id`, `ended_at` FROM `game_records_ddz2p` WHERE `room_code` = ? AND `game_version` = ? FOR UPDATE',
+      [req.roomCode, req.gameVersion],
+    )) as Array<{ id: number | string; ended_at: number | string }>;
+
+    if (existing.length > 0) {
+      this.flagEndedAtMismatch(req, existing[0]!.ended_at);
+      return false;
+    }
+
+    const nicknameById = await this.loadNicknameSnapshots(manager, req.seats);
+
+    const insertResult = (await manager.query(
+      'INSERT INTO `game_records_ddz2p` (' +
+        '`room_code`, `game_version`, `mode`, `player_count`, `base_score`, `winner`, `landlord_seat`, ' +
+        '`let_count`, `grab_count`, `multiplier`, `spring`, `landlord_score_change`, `farmer_score_change`, ' +
+        '`bottom_cards`, `dead_cards`, `started_at`, `ended_at`, `created_at`' +
+        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))',
+      [
+        req.roomCode,
+        req.gameVersion,
+        req.mode,
+        req.playerCount,
+        req.baseScore,
+        result.winner,
+        result.landlordSeat,
+        req.letCount,
+        req.grabCount,
+        result.multiplier,
+        result.spring,
+        result.landlordScoreChange,
+        result.farmerScoreChange,
+        req.bottomCards,
+        req.deadCards,
+        req.startedAt,
+        req.endedAt,
+      ],
+    )) as { insertId?: number };
+
+    const recordId = insertResult?.insertId;
+    if (typeof recordId !== 'number' || !Number.isFinite(recordId)) {
+      throw new Error('game_records_ddz2p INSERT 未返回 insertId');
+    }
+
+    for (const seat of [...req.seats].sort((a, b) => a.seat - b.seat)) {
+      const isLandlord = seat.seat === result.landlordSeat;
+      const role = isLandlord ? 'landlord' : 'farmer';
+      const scoreChange = isLandlord
+        ? result.landlordScoreChange
+        : result.farmerScoreChange;
+      const won = role === result.winner;
+      const nicknameSnapshot = seat.isRobot
+        ? (seat.nickname?.trim() || null)
+        : seat.userId === null
+          ? null
+          : (nicknameById.get(seat.userId) ?? null);
+      await manager.query(
+        'INSERT INTO `game_record_players_ddz2p` (' +
+          '`record_id`, `seat`, `user_id`, `is_robot`, `robot_id`, `nickname`, `role`, `score_change`, `won`, `hand`, `ended_at`' +
+          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          recordId,
+          seat.seat,
+          seat.userId,
+          seat.isRobot ? 1 : 0,
+          seat.robotId,
+          nicknameSnapshot,
+          role,
+          scoreChange,
+          won ? 1 : 0,
+          seat.hand,
+          req.endedAt,
+        ],
+      );
+    }
+    return true;
   }
 
   private async persistPdk(

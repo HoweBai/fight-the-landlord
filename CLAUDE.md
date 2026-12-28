@@ -4,6 +4,7 @@
 
 - After every change, create a corresponding git commit to track changes for future rollback.
 - After every change, write or update relevant tests. Before delivering to the user, ensure all modified parts' tests and verification pass.
+- 测试服部署（`scripts/deploy/deploy-dev.sh`）成功后自动清理旧 `dev-*` 镜像（保留当前 tag + 上一个运行 tag；同 tag 重跑额外保留最新旧 tag）；生产部署仍只允许 `docker image prune -f`（禁止 `-af`）。细节见 `docs/dev-process.md` §9 与 `docs/ops/first-deploy.md` §7.3。
 
 ## Git Commit & PR Attribution
 

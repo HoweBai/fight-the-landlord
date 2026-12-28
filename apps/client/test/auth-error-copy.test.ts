@@ -22,7 +22,9 @@ describe('➊ 登录/注册错误码 → 人话文案', () => {
     [ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试'],
     // 客户端接入片（C34）：§0 全串（唯一真源）——登录 toast / socket 兜底 / 两死态组件
     // 四面全部复用它；表里这一条就是「怎么说给玩家听」的唯一出处。
-    [ErrCode.CLIENT_DISABLED, '当前客户端已暂停服务，请稍后再试或更换客户端'],
+    [ErrCode.CLIENT_DISABLED, '当前版本已暂停服务，请稍后再试或升级版本'],
+    [ErrCode.SERVICE_MAINTENANCE, '系统维护中，请稍后再试'],
+    [ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'],
     [ErrCode.UNAUTHENTICATED, '登录状态已失效，请重新登录'],
     [ErrCode.TOKEN_EXPIRED, '登录状态已失效，请重新登录'],
     [ErrCode.TOKEN_INVALID, '登录状态已失效，请重新登录'],
@@ -45,10 +47,10 @@ describe('➊ 登录/注册错误码 → 人话文案', () => {
    */
   it('客户端接入片 C34：10008 文案 = §0 全串（单一真源，label 不参与）', () => {
     expect(authErrorMessage(ErrCode.CLIENT_DISABLED, '登录')).toBe(
-      '当前客户端已暂停服务，请稍后再试或更换客户端',
+      '当前版本已暂停服务，请稍后再试或升级版本',
     );
     expect(authErrorMessage(ErrCode.CLIENT_DISABLED, '连接')).toBe(
-      '当前客户端已暂停服务，请稍后再试或更换客户端',
+      '当前版本已暂停服务，请稍后再试或升级版本',
     );
   });
 

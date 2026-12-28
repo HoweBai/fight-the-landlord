@@ -20,6 +20,8 @@ function makeService(over: { redisFail?: boolean } = {}) {
     if (sql.includes('game_record_players_pdk') && sql.includes('COUNT(*) AS games')) {
       return [{ user_id: 'u1', games: 4, wins: 3, last_game_ms: 1761100000000 }];
     }
+    if (sql.includes('game_record_players_ddz2p') && sql.includes('COUNT(*) AS games')) return [];
+    if (sql.includes('SELECT p.record_id') && sql.includes('game_record_players_ddz2p')) return [];
     if (sql.includes('COUNT(*) AS total')) return [{ total: 2 }];
     if (sql.includes('COUNT(DISTINCT device_id)')) return [{ user_id: 'u1', devices: 2 }];
     if (sql.includes('SUM(p.won)')) return [{ user_id: 'u1', games: 10, wins: 6, last_game: '2026-10-20T00:00:00.000Z' }];
@@ -102,6 +104,48 @@ describe('AdminPlayersService', () => {
     const out = await service.list({ page: 1, pageSize: 20, sort: 'lastActive', online: 'online' });
     expect(out.items[0]!.online).toBe(false);
     expect(out.summary.onlineNow).toBe(0);
+  });
+
+  it('二人斗地主：列表/汇总/最近对局并入且带 playerCount=2', async () => {
+    const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+      void params;
+      if (sql.includes('AS new_today')) {
+        return [{ total: 1, new_today: 0, new_7d: 0, active_1d: 1, active_7d: 1, active_30d: 1, inactive_14d: 0, inactive_30d: 0, never_active: 0 }];
+      }
+      if (sql.includes('SELECT u.id, u.phone')) {
+        expect(sql).toContain('game_record_players_ddz2p');
+        return [{ id: 'u1', phone: '13800000001', nickname: '阿明', status: 'active', createdAt: '2026-10-01T00:00:00.000Z', last_active_ms: 1761105000000 }];
+      }
+      if (sql.includes('COUNT(*) AS total')) return [{ total: 1 }];
+      if (sql.includes('COUNT(DISTINCT device_id)')) return [{ user_id: 'u1', devices: 1 }];
+      if (sql.includes('game_record_players_ddz2p') && sql.includes('COUNT(*) AS games')) {
+        return [{ user_id: 'u1', games: 2, wins: 1, last_game_ms: 1761105000000 }];
+      }
+      if (sql.includes('game_record_players_pdk') && sql.includes('COUNT(*) AS games')) return [];
+      if (sql.includes('SUM(p.won)')) return [{ user_id: 'u1', games: 3, wins: 2, last_game: '2026-10-20T00:00:00.000Z' }];
+      if (sql.includes('FROM risk_reviews r')) return [];
+      if (sql.includes('SELECT p.record_id') && sql.includes('game_record_players_ddz2p')) {
+        return [{ record_id: 9, mode: 'gold', base_score: 15, role: 'landlord', won: 1, score_change: 30, money_delta: 30, ended_at: 1761105000000 }];
+      }
+      if (sql.includes('game_record_players_pdk') && sql.includes('p.record_id')) return [];
+      if (sql.includes('SELECT p.record_id')) return [];
+      if (sql.includes('SELECT id FROM users WHERE id')) return [{ id: 'u1' }];
+      return [];
+    });
+    const service = new AdminPlayersService(
+      { query } as never,
+      { zrangebyscore: vi.fn().mockResolvedValue(['u1']) } as never,
+      { riskDeviceWindowDays: () => 30 } as never,
+    );
+    const out = await service.list({ page: 1, pageSize: 20, sort: 'lastActive' });
+    expect(out.items[0]).toMatchObject({ games: 5, wins: 3, lastActiveAt: 1761105000000 });
+    const rows = await service.recentGames('u1', 20);
+    expect(rows).toEqual([
+      {
+        recordId: 9, gameType: 'doudizhu', playerCount: 2, mode: 'gold', baseScore: 15,
+        role: 'landlord', won: true, scoreChange: 30, moneyDelta: 30, endedAt: 1761105000000,
+      },
+    ]);
   });
 
   it('最近对局：未知用户 404', async () => {

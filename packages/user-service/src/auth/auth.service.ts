@@ -68,6 +68,11 @@ export class AuthService {
    * 失败原因按「不透传 ≠ 不留痕」只进日志（warn 行），响应固定为 `10007` 信封。
    */
   async register(dto: RegisterDto): Promise<AuthResult> {
+    // 紧急止血（2026-12-26）：注册闸关 ⇒ 在手机号短锁与任何副作用之前拒绝（登录/refresh 不受影响）。
+    if (!this.configCache.registerEnabled()) {
+      userRegistrationFailuresTotal.inc({ reason: 'register_disabled' });
+      throw new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试');
+    }
     const release = await this.acquirePhoneLock(dto.phone);
     try {
       return await this.registerLocked(dto);

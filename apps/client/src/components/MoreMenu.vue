@@ -7,8 +7,7 @@
  *  - **记牌器**：记牌器片起入口已移到顶栏左侧（`.table__counter`），不再属于本弹层；
  *  - **托管**：挂机治理片起已翻活，**2026-10-18 用户裁决移到顶栏右侧**（`.table__trustee`，
  *    在「更多」左边）—— 不再属于本弹层（一键可达，不藏在二级弹层里）；
- *  - **背包**：仍是 `disabled` 占位（功能需要协议或另立片）。
- *    本仓明文忌讳「造一排点了没反应的活按钮」（`table.vue` 的既有注释逐字）；
+ *  - **规则**（2026-12-23）：已翻活 —— emit `rules`，由宿主打开 `GameRuleDialog`（按本局/等待快照展示）；
  *  - **设置**：已翻活 —— 点开本组件内部的设置区（音乐 / 音效 / 震动开关 + 音量）。
  *
  * ⚠️ **本组件是哑的**：不读 store、不发请求、不知道牌局状态 —— 开合由**宿主**控制，
@@ -34,6 +33,7 @@
  * 的「渲染 `class="btn"` 的组件必须自己 `@include ftl-btn`」）。
  */
 import { computed, ref } from "vue";
+import { moreMenuIconSrc } from "../game/ui-icons";
 
 /**
  * 设置区的当前值由宿主喂入（组件不直接读音频/触感模块 —— 保持「哑组件」，
@@ -55,6 +55,7 @@ const props = withDefaults(
  */
 const emit = defineEmits<{
   (e: "close"): void;
+  (e: "rules"): void;
   (e: "music", on: boolean): void;
   (e: "sfx", on: boolean): void;
   (e: "haptics", on: boolean): void;
@@ -113,17 +114,23 @@ function stepVolume(delta: number): void {
         />
       </view>
 
-      <!-- 入口：设置已翻活；只剩「背包」是 disabled 占位（功能另立片）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
+      <!-- 入口：规则 / 设置（均已翻活；背包占位已按 2026-12-26 用户裁决移除）。记牌器在顶栏左侧、托管在顶栏右侧（更多左边）。 -->
       <view class="table__more-grid">
-        <button type="button" class="btn btn--small table__art-btn" disabled>
-          背包
+        <button
+          type="button"
+          class="btn btn--small table__art-btn table__art-btn--rules"
+          @click="emit('rules')"
+        >
+          <image class="table__art-icon" :src="moreMenuIconSrc('rules')" mode="aspectFit" />
+          规则
         </button>
         <button
           type="button"
-          class="btn btn--small table__art-btn table__art-btn--live"
+          class="btn btn--small table__art-btn"
           :aria-expanded="settingsOpen"
           @click="settingsOpen = !settingsOpen"
         >
+          <image class="table__art-icon" :src="moreMenuIconSrc('settings')" mode="aspectFit" />
           设置
         </button>
       </view>
@@ -262,22 +269,23 @@ function stepVolume(delta: number): void {
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
 }
-/** 入口 2×2 网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
+/** 入口 2 列网格（等宽；grid 子项默认拉伸，不需要再写 width）。 */
 .table__more-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: $ftl-space-5;
 }
 /**
- * 占位按钮（R728）：弹层内仅剩「背包」是 `disabled`，用降透明度让它一眼可辨「还没接」。
+ * 入口按钮布局（图标 + 文案）。
  * ⚠️ 这一段随入口按钮**从 `table.vue` 搬来**（`scoped` 不跨组件：留在原处等于没有样式）。
  */
 .table__art-btn {
-  opacity: 0.5;
+  gap: $ftl-space-3;
 }
-/** 已翻活的入口（设置）：恢复不透明，与占位按钮形成可辨差异。 */
-.table__art-btn--live {
-  opacity: 1;
+.table__art-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
 }
 .btn {
   @include ftl-btn;
@@ -291,8 +299,8 @@ function stepVolume(delta: number): void {
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);
@@ -363,4 +371,13 @@ function stepVolume(delta: number): void {
   font-size: $ftl-font-sm;
   text-align: center;
 }
+/* 2026-12-26 方案 A：更多菜单 */
+.table__more-mask { background: rgba($ftl-gf-sky-3, 0.62); }
+.table__more-panel { border: $ftl-hairline solid $ftl-gf-outline; border-radius: $ftl-radius-lg; background: $ftl-gf-paper; color: $ftl-gf-ink; box-shadow: $ftl-gf-shadow-card; }
+.table__more-title { color: $ftl-gf-ink; }
+.table__art-btn { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; background-image: none; color: $ftl-gf-ink; }
+.table__set-label, .table__vol-value { color: $ftl-gf-ink-soft; }
+.table__switch { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; color: $ftl-gf-ink-soft; }
+.table__switch--on { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
+.table__vol-btn { border-color: $ftl-gf-outline; background: $ftl-gf-paper-deep; background-image: none; color: $ftl-gf-ink; }
 </style>

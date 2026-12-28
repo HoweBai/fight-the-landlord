@@ -12,6 +12,7 @@ import {
   touchWsConnSlot,
   wsConnRateLimitKey,
 } from '../src/http/rate-limit';
+import { makeFakeRateLimitEval } from './helpers/rate-limit-fake';
 
 /**
  * 只实现被测用到的四个命令，但**语义与真实 Redis 一致**（ZSET 成员真的进出、
@@ -55,6 +56,11 @@ function fakeRedis() {
       ttls.set(key, s);
       return 1;
     }),
+    /**
+     * 原子脚本的替身（2026-12-03 并发竞态修复）：唯一实现见
+     * `test/helpers/rate-limit-fake.ts`（只认两段脚本、按语义真执行）。
+     */
+    eval: makeFakeRateLimitEval({ zsets, ttls }),
     exists: vi.fn(async (key: string) => (flags.has(key) ? 1 : 0)),
   };
   return { redis: redis as never, zsets, ttls, flags, exists: redis.exists };
@@ -136,6 +142,16 @@ describe('风控 T7：HTTP 限流档（§2.6-1/2/4）', () => {
     expect(ttls.get(httpRateLimitKey('u1'))).toBe(1); // ceil(1000/1000)
     // 窗口滑过 ⇒ 恢复（与正常档同一条清理路径）
     expect(await hitHttpLimit(redis, 'u1', t0 + THROTTLED_RATE_LIMIT.windowMs + 1, THROTTLED_RATE_LIMIT)).toBe(false);
+  });
+
+  it('hitHttpLimit 并发竞态：3/1s 档 6 并发只放行 3 条（判定与记账必须原子）', async () => {
+    const { redis } = fakeRedis();
+    const t0 = 1_000_000;
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => hitHttpLimit(redis, 'u-race', t0 + i, THROTTLED_RATE_LIMIT)),
+    );
+    expect(results.filter((limited) => limited === false)).toHaveLength(3);
+    expect(results.filter((limited) => limited === true)).toHaveLength(3);
   });
 
   it('isThrottled：旗在 ⇒ true、旗无 ⇒ false；旗读故障 ⇒ **false（单独 catch，不抛）**（R11/F8）', async () => {

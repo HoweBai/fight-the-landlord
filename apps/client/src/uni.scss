@@ -42,78 +42,125 @@ $ftl-asset-version: '' !default;
 // 颜色
 // ---------------------------------------------------------------------------
 
-/// 主色（品牌蓝）
-$ftl-color-primary: #1565c0;
+/// 主色（雅致新中式 青玉，2026-12-25 全局换肤）
+$ftl-color-primary: #1c6e5a;
 /// 主色浅底（选中/悬停背景）
-$ftl-color-primary-soft: #f5f9ff;
+$ftl-color-primary-soft: #f3ecd9;
 /// 反色文字（主色底上）
-$ftl-color-on-primary: #ffffff;
+$ftl-color-on-primary: #fbf7ec;
 /// 页面底色 / 卡片底
-$ftl-color-surface: #ffffff;
+$ftl-color-surface: #fbf7ec;
 /// 弱化底（我方手牌区、底牌区）
-$ftl-color-surface-muted: #fafafa;
+$ftl-color-surface-muted: #f3ecd9;
 /// 常规文字
-$ftl-color-text: #212121;
+$ftl-color-text: #2b2620;
 /// 次级文字（说明、标签）
-$ftl-color-text-secondary: #616161;
+$ftl-color-text-secondary: #5f5748;
 /// 弱化文字（提示、占位）
-$ftl-color-text-muted: #757575;
+$ftl-color-text-muted: #6f6554;
 /// 最弱文字（空态）
-$ftl-color-text-disabled: #9e9e9e;
+$ftl-color-text-disabled: #8f8572;
 /// 常规边框 / 分割线
-$ftl-color-border: #e0e0e0;
+$ftl-color-border: #d8c8a6;
 /// 控件边框（按钮、输入框）
-$ftl-color-border-control: #cfcfcf;
+$ftl-color-border-control: #b89a68;
 // $ftl-color-border-card 已删除（2026-10-11 第八轮去牌白边：容器不再画牌框，零消费）。
 /// 危险 / 错误 / 红色牌面
-$ftl-color-danger: #c62828;
+$ftl-color-danger: #a84838;
 /// 强调 / 地主标记
-$ftl-color-accent: #ef6c00;
+$ftl-color-accent: #b8862e;
 
 /// 金色阶（片① 视觉基座 / 参考图的主按钮与徽章色）。
 ///
 /// ⚠️ **只加不改**：本片不动任何现有令牌的**值**。这些是给片②③ 重写页面时取的词汇表，
 /// 当前没有任何组件引用它们（`ui-tokens.test.ts` 只断言「阶 ≥3 档」这个结构性质）。
 /// ⚠️ **色号会在片① 验收（真浏览器截图并排）时迭代** —— 观感没有机械判据（规格 §7.3）。
-$ftl-color-gold-light: #ffd766;
-$ftl-color-gold: #ffb302;
-$ftl-color-gold-deep: #e07b00;
+$ftl-color-gold-light: #e7c98a;
+$ftl-color-gold: #c99a3e;
+$ftl-color-gold-deep: #8f6a26;
+
+/// 川麻红金牌桌（2026-11-07 重做，设计 v4 §8）。
+///
+/// 金 = 牌桌主描边/徽标；gold-soft = 徽标描边等半透明金；lacquer = 血战盘/徽标深漆底；
+/// cream = 盘面与徽标文字；urgent = 末 5 秒紧迫红。
+///
+/// ⚠️ `MahjongHub.vue` 的 6px 金环直接消费本令牌（SCSS 规则里的 `border`）；
+/// 组件样式同样读 `$ftl-color-mj-gold`，**没有**内联色值副本（旧 `ringStyle` 已删）。
+$ftl-color-mj-gold: #c99a3e;
+$ftl-color-mj-gold-light: #e7c98a;
+$ftl-color-mj-gold-soft: rgba(201, 154, 62, 0.55);
+$ftl-color-mj-lacquer: #14523f;
+$ftl-color-mj-cream: #f0e6cf;
+$ftl-color-mj-urgent: #e07a66;
+
+/// 红金牌桌皮肤 pass（2026-11-08 Task 1，mockup `.superpowers/mahjong-redgold/mockup/index.html`）：
+/// 边框阶（牌面/角标/血战盘共用金棕）、画布留边（stage 比 frame 更深）、
+/// 绒面三档径向渐变、内圈金线 / 顶栏 / 弱文字 / 状态 / 正 delta / 金底深字。
+/// ⚠️ `MahjongBoard.vue` 的 `.mj__felt` 背景与框线是**内联 JS 样式**（读不到 SCSS 变量），
+/// 其中的 rgb 字面量与 `-felt-1/2/3` / `-frame` / `-border` 同值；改本组令牌时**两处一起改**。
+$ftl-color-mj-border: #8f6a26;
+$ftl-color-mj-edge: #b88f46;
+$ftl-color-mj-frame: #113d33;
+$ftl-color-mj-stage: #0f3a30;
+$ftl-color-mj-highlight: #e7c98a;
+$ftl-color-mj-sheen: #f0dca8;
+$ftl-color-mj-muted: #c9c0aa;
+$ftl-color-mj-status: #e7c98a;
+$ftl-color-mj-positive: #7fb7a5;
+$ftl-color-mj-bar-top: #14523f;
+$ftl-color-mj-ink: #2b2620;
+$ftl-color-mj-dot: #8f6a26;
+$ftl-color-mj-hub-core: #0f3a30;
+$ftl-color-mj-felt-1: #1f6b58;
+$ftl-color-mj-felt-2: #185446;
+$ftl-color-mj-felt-3: #113d33;
+$ftl-color-mj-gold-line: rgba(201, 154, 62, 0.35);
+
+/// v21 花色/角标（设计 v21 D19）：仅新增，不改既有 mj-* 值。
+$ftl-color-mj-suit-wan: #e25b4a;
+$ftl-color-mj-suit-tong: #5a98d4;
+$ftl-color-mj-suit-tiao: #55ad68;
+$ftl-color-mj-badge-wan-border: #d2705f;
+$ftl-color-mj-badge-tong-border: #6ea6dc;
+$ftl-color-mj-badge-tiao-border: #64b877;
+$ftl-color-mj-ting: #347a80;
+$ftl-color-mj-ting-border: #4f9aa0;
+$ftl-color-mj-badge-muted: #464646;
+$ftl-color-mj-badge-muted-text: #dddddd;
+
+/// 座位主题色（UI 修复片；均已在 #1c0808 上校验对比度 ≥4.5:1）。
+$ftl-color-mj-seat-self: #8fe3d2;
+$ftl-color-mj-seat-right: #f2a07d;
+$ftl-color-mj-seat-top: #99c3ff;
+$ftl-color-mj-seat-left: #d8b4ff;
 
 /// 深蓝底阶（片① 视觉基座 / 参考图的背景与牌桌底色）。
-$ftl-color-night-deep: #0b2545;
-$ftl-color-night: #143a68;
-$ftl-color-night-soft: #1d4f8c;
+$ftl-color-night-deep: #113d33;
+$ftl-color-night: #185446;
+$ftl-color-night-soft: #2a7f69;
+
+/// 玩法主题色（大厅玩法徽章与卡片主题标识，8 个值互不相同；纯装饰，不承载规则语义）。
+/// 只加不改；后续玩法新增 theme 时在此补对应令牌（缺令牌会在玩法卡上渲染成灰底或被闸挡住）。
+$ftl-color-mode-ddz: #8f6a26;
+$ftl-color-mode-xzdd: #8a3427;
+$ftl-color-mode-xlch: #6b4a5e;
+$ftl-color-mode-xzdd_hz: #a84838;
+$ftl-color-mode-xlch_hz: #5e4b7a;
+$ftl-color-mode-tdh: #1c6e5a;
+$ftl-color-mode-sx: #9a7330;
+$ftl-color-mode-ermj: #7a4a8c;
+$ftl-color-mode-pdk: #2c5573;
+
+/// 档位色调（大厅档位卡顶部色条，按档位序号循环 5 档；纯装饰、与数值无语义绑定）。
+$ftl-color-level-tone-1: #1c6e5a;
+$ftl-color-level-tone-2: #2c5573;
+$ftl-color-level-tone-3: #5e4b7a;
+$ftl-color-level-tone-4: #8f6a26;
+$ftl-color-level-tone-5: #8a3427;
 
 /// 四川麻将桌底（深绿/亮绿渐变）
 $ftl-color-mahjong-table-deep: #0e4f28;
 $ftl-color-mahjong-table: #1a7a3a;
-
-/// 麻将牌桌「天月麻雀」风色板（2026-11-02）。
-/// 组件只用这组 token；旧 `$ftl-color-mahjong-table*` 保留但不再被牌桌引用。
-$ftl-color-mj-table-light: #7fa8c0;
-$ftl-color-mj-table-mid: #5c93ac;
-$ftl-color-mj-table-deep: #436c87;
-$ftl-color-mj-panel: #3a3d42;
-$ftl-color-mj-panel-light: #4a4d54;
-$ftl-color-mj-navy: #1e3352;
-$ftl-color-mj-navy-light: #2c4270;
-$ftl-color-mj-glass: rgba(27, 41, 80, 0.72);
-$ftl-color-mj-glass-soft: rgba(27, 41, 80, 0.35);
-$ftl-color-mj-gold: #e8c56a;
-$ftl-color-mj-gold-deep: #a8792e;
-$ftl-color-mj-cyan: #6fe3e8;
-$ftl-color-mj-urgent: #ff8a8a;
-$ftl-color-mj-muted: #b9c6e0;
-$ftl-color-mj-wood-light: #6b5a4a;
-$ftl-color-mj-wood-mid: #5a4d42;
-$ftl-color-mj-wood-deep: #4a3f36;
-$ftl-color-mj-on-gold: #1b2950;
-$ftl-color-mj-shadow: rgba(10, 25, 50, 0.35);
-$ftl-color-mj-highlight: rgba(255, 255, 255, 0.28);
-/// 麻将专用小字号（14/18 不在主字号阶；登记例外）
-$ftl-font-mj-badge: 18px;
-$ftl-font-mj-mini: 14px;
-
 /// 听牌提示（绿=保住全部听牌 / 黄=丢部分听牌）
 $ftl-color-hint-safe: #4ade80;
 $ftl-color-hint-warn: #fbbf24;
@@ -176,6 +223,8 @@ $ftl-space-10: 40px;
 $ftl-radius-sm: 8px;
 $ftl-radius-md: 12px;
 $ftl-radius-lg: 16px;
+/// 雅致新中式卡片圆角（2026-12-25）
+$ftl-radius-xl: 20px;
 /// 胶囊（地主标记）
 $ftl-radius-pill: 999px;
 
@@ -208,36 +257,39 @@ $ftl-control-h-sm: 56px;
 $ftl-control-h-action: 72px;
 /// 牌桌动作行按钮的最小宽度（2026-10-11 第三轮：220 太宽，缩到 176）。
 $ftl-size-action-btn-w: 176px;
-/// 牌面尺寸。**三档**（片② spec §3.2 / R731）。
+/// 牌面尺寸。**四档**（片② spec §3.2 / R731；2026-12-27 恢复 play4 四家共用出牌档）。
 ///
-/// ⚠️ **比例以我方画稿为准（80×104 = 0.769），不照抄参考图的 0.743**：
+/// ⚠️ **比例以我方画稿为准（源图 160×208 = 0.769，原 80×104），不照抄参考图的 0.743**：
 /// `card-hand-interaction` 的 U1 算账第 ① 条要求牌框**贴住源图**比例（容差 1.5%），
 /// 照抄参考图的 225/303 会差 3.6% ⇒ 该判据当场红。高度比参考图矮 3%，肉眼不可辨。
 ///
 /// 参考图实测（画布坐标）：手牌行 208.8 高 / pitch 65.8（净露 42.4%）；
-/// 出牌组 117 高；底牌簇 51.7 高。三档换算：
-///   normal（**手牌**）155×202 · mid（**出牌**）90×117 · small（**底牌**）40×52
+/// 出牌组 117 高；底牌簇 51.7 高。四档换算：
+///   normal（**手牌**）155×202 · mid（**出牌**）90×117 · small（**底牌**）50×65 · play4（**4 人出牌**）74×96
 ///
 /// ⚠️ **2026-10-11 第七轮复核（用户反馈手牌「只占一小块」+ 欢乐斗地主实机截图）**：
 /// 本档一度被改成 138×180（重叠量未同步，净露率掉到 30.4%、牌高只占屏高 24%、
 /// 17 张扇宽仅占屏宽 49%）⇒ **恢复 155×202**。恢复后与参考图（2.19:1）三项对齐：
 /// 牌高 26.9%（参考 27.5%）、17 张扇宽 67%（参考 70%）、净露率 38.1%（参考 ≈39%）；
-/// 20 张单行账 1276 ≤ 1294 仍成立（pitch 59 是 16:9 最紧档上限，不得再摊）。
+/// 20 张单行账 1276 ≤ 1278 仍成立（含牌桌根 2×8 margin；pitch 59 是 16:9 最紧档上限，不得再摊）。
 $ftl-card-h: 202px;
 $ftl-card-w: 155px;
 /// 牌面图**出血系数**（2026-10-11 第八轮用户裁决「手牌有白边，去除」）。
 ///
 /// 白边账目：素材（80×104 源图）**最外圈自带 1px 的 #d2d2d2 灰轮廓线**（往里一圈即纯白牌面），
 /// 容器又画了 2px #c8c8c8 border ⇒ 蓝底上双层灰圈。去 border 后图再 `scale(1.03)` 出血，
-/// 每边溢出 ≈1.5%：normal（放大 1.94×）每边 2.3 设计 px ≈ **1.2 源像素**，
-/// mid/small/底牌档换算后同样 ≈1.2 源像素 ⇒ 恰好把素材那圈 1px 灰线推过裁切线，
-/// 不损失花色（描边线内第一像素即纯白/图案安全区）。
+/// 每边溢出 ≈1.5%：normal（放大 1.94×）每边 2.3 设计 px；2x 源图（160×208）下 3% 出血 ≈2.4 源像素，
+/// 足以把素材那圈 2px 灰线推过裁切线，不损失花色（描边线内第一像素即纯白/图案安全区）。
 $ftl-card-face-bleed: 1.03;
 /// 牌面尺寸**中档**（出牌区专用；参考图出牌组 117 高）。牌背扇时代无此档，片② 新增。
 $ftl-card-mid-h: 117px;
 $ftl-card-mid-w: 90px;
 $ftl-card-h-small: 65px;
 $ftl-card-w-small: 50px;
+/// 跑得快 4 人共用出牌档（2026-12-27 恢复并放大）：四家统一 74×96，重叠 50。
+/// 12 张 = 74 + 11×(74−50) = 338 ≤ 旧布局单列 343；净露 24/74 ≈ 32.4%。
+$ftl-card-play4-w: 74px;
+$ftl-card-play4-h: 96px;
 /// 顶栏**底牌簇**专用牌面尺寸（2026-10-11 走查：用户裁决「抢地主后底牌重叠展示、适当大一点」；
 /// 同日用户再裁决「等比例扩大，宽 54」：48×62 → 54×70，0.771 与源图 0.769 同比例）。
 /// 由 `BottomCards.vue` 在 `small` 档上就地覆盖。
@@ -253,23 +305,32 @@ $ftl-card-bottom-overlap: 25px;
 /// 取 96（而非早期的 89）是为了**地主 20 张也单行放得下** —— 这是最密的极端，
 /// 其余张数天然更短：
 ///
-/// 账目（**16:9 最紧档**：最小设计宽 1334，可用宽 **1294** = 1334 − 2×`$ftl-space-5`(12)
-/// − 2×`$ftl-space-4`(8)；宽于 16:9 时舞台设计宽更大、1294 是最坏值，余量只增不减）：
+/// 账目（**16:9 最紧档**：最小设计宽 1334，可用宽 **1278** = 1334 − 牌桌根 2×`$ftl-space-4`(8)
+/// − 2×`$ftl-space-5`(12) − 2×`$ftl-space-4`(8)；宽于 16:9 时舞台设计宽更大、1278 是最坏值，余量只增不减）：
 ///   pitch = 155 − 96 = **59**
 ///   13 张 = 155 + 12 × 59 = **863**；17 张 = 155 + 16 × 59 = **1099**
-///   20 张 = 155 + 19 × 59 = **1276** ≤ 1294 ✅ 余量 18
+///   20 张 = 155 + 19 × 59 = **1276** ≤ 1278 ✅ 余量 2
 ///   净露率 59 / 155 = **38.1%**（角标在左侧 8px 起、24px 字号，双字符「10」约 35px 内可读）
 ///
 /// ⚠️ 改这个值或改 `$ftl-card-w` 都必须**一起重算** —— 判据在
 /// `test/card-hand-interaction.test.ts` 的「U1 算账」用例（只改一个会当场变红）。
 $ftl-card-overlap: 96px;
+/// 2 人斗地主**相邻两张**的重叠量（地主 24 张单行预算）。
+/// 账目（16:9 最紧可用宽 1278）：pitch = 155 − 107 = 48；24 张 = 155 + 23×48 = **1259** ≤ 1278。
+/// 仅 `.table--two` 覆盖，3 人字面令牌规则不变。
+$ftl-card-overlap-two: 107px;
 /// 出牌区（`mid` 档 90×117）**相邻两张**的重叠量（2026-10-10 牌桌仿欢乐斗地主布局）。
 ///
 /// 用户裁决：出牌区的牌也要**像手牌一样紧凑叠放、不要散开**。重叠率与手牌同口径
 ///（净露率 38.1%）：pitch = 90 × 0.381 ≈ 34 ⇒ overlap = 90 − 34 = **56**。
 /// 账目（侧槽对手出牌，最坏 12 张顺子）：90 + 11 × 34 = **464**；
-/// 我出的那一手走整宽（可用 1294）：20 张 = 90 + 19 × 34 = **736** ≤ 1294 ✅。
+/// 我出的那一手走整宽（可用 1278）：20 张 = 90 + 19 × 34 = **736** ≤ 1278 ✅。
 $ftl-card-overlap-mid: 56px;
+/// 跑得快 4 人共用出牌档（play4 74×96）的相邻重叠量（2026-12-27）：叠放 50 ⇒ pitch 24；
+/// 12 张 = 74 + 11×24 = 338 ≤ 单列 343；净露 24/74 ≈ 32.4%。
+$ftl-card-overlap-play4: 50px;
+/// 选中态的**抬升**距离（➍：抬升 + 描边，不是变色）
+$ftl-card-lift: 24px;
 /// 选中态的**抬升**距离（➍：抬升 + 描边，不是变色）
 $ftl-card-lift: 24px;
 /// 手牌扇整体**向下叠进底部信息条**的量（`.hand` 的负 `margin-bottom`，2026-10-11
@@ -314,6 +375,46 @@ $ftl-mid-center-bottom-pad: 24px;
 $ftl-hairline: 2px;
 
 // ---------------------------------------------------------------------------
+// 雅致新中式 · 青玉鎏金（2026-12-25 spec §4）—— `$ftl-gf-*` 令牌族
+// ---------------------------------------------------------------------------
+// 底色/纸面/墨色
+$ftl-gf-sky-1: #0b211c;
+$ftl-gf-sky-2: #143d32;
+$ftl-gf-sky-3: #0a1815;
+$ftl-gf-paper: #173f34;
+$ftl-gf-paper-deep: #0f2c25;
+/// 深色底上的浅色文字/图标（按钮字、徽章字）
+$ftl-gf-ivory: #f0e6cf;
+/// 金底上的深墨字
+$ftl-gf-ink-on-gold: #113d33;
+$ftl-gf-ink: #f0e6cf;
+$ftl-gf-ink-soft: #cdbfa3;
+$ftl-gf-ink-muted: #b3a68f;
+$ftl-gf-outline: #b88f46;
+// 主色/辅色
+$ftl-gf-jade: #17705a;
+$ftl-gf-jade-deep: #0f5f49;
+$ftl-gf-jade-light: #7fb7a5;
+$ftl-gf-azure: #3b6e93;
+$ftl-gf-azure-deep: #2c5573;
+$ftl-gf-vermilion: #a84838;
+$ftl-gf-vermilion-deep: #8a3427;
+$ftl-gf-gold: #c99a3e;
+$ftl-gf-gold-light: #e7c98a;
+$ftl-gf-gold-deep: #8f6a26;
+$ftl-gf-wood: #5a3d29;
+$ftl-gf-wood-deep: #3e2a1c;
+// 牌桌毡面
+$ftl-gf-felt-1: #1f6b58;
+$ftl-gf-felt-2: #185446;
+$ftl-gf-felt-3: #113d33;
+// 轻量立体/卡片阴影
+$ftl-gf-shadow-card: 0 10px 28px rgba(50, 42, 26, 0.16);
+$ftl-gf-shadow-btn: 0 3px 0 rgba(20, 45, 35, 0.35), 0 10px 20px rgba(20, 45, 35, 0.26);
+$ftl-gf-shadow-gold: 0 3px 0 rgba(122, 90, 31, 0.9), 0 10px 20px rgba(50, 42, 26, 0.24);
+$ftl-gf-focus-ring: 0 0 0 3px rgba(201, 154, 62, 0.35);
+
+// ---------------------------------------------------------------------------
 // 素材槽（片② spec §3.5 / R733）—— 每个装饰件 = 「CSS 兜底 + 可选贴图」
 // ---------------------------------------------------------------------------
 //
@@ -340,11 +441,12 @@ $ftl-hairline: 2px;
 // A′ 档到位的 `countdown.png`（200×200 闹钟）就是等来的那张（见本槽注释）。
 // 旧文件的孤儿状况在 `src/static/ASSETS.md` 登记。
 //
-// `src/static/ui/` 现有 **16 个文件**（2026-10-12 孤儿清理后）：`btn{1,2}.png` · `logo.png` ·
-// `panel-{blue,orange}.png` ＋ 片① 在库 5 张（**含底纹 `bg.png`**；旧底纹
-// `new_BJ.png` 已从本目录移出，源图仍在 `resources/`；`setting`/`jishianniudi`/`nongmin2` 已删，
-// `bg_table.png` 移入牌桌分包）＋ A′ 档 6 张（`landlord-badge` / `count-tile{,-warn}` /
-// `avatar-ring` / `bid-badge` / `countdown`；`bottom-bar` 已删）。
+// `src/static/ui/` 现有 **42 个文件**（2026-12-24 UI 细节片后）：`btn{1,2}.png` · `logo.png`（2026-12-24 重绘）·
+// `back_arrow.png` · `panel-{blue,orange}.png` · 底图 `bg.jpg`（2026-12-24 替换退役的 `bg.png`）＋
+// A′ 档 6 张（`landlord-badge` / `count-tile{,-warn}` / `avatar-ring` / `bid-badge` / `countdown`；
+// `bottom-bar` 已删）＋ 图标/纹理 27 张（`mode-*`×8 / `family-*`×2 / `level-emblem-*`×5 / `coin` /
+// `session-free` / `icon-*`×6 / `empty-state` / `wallet-*`×2 / `texture-panel`，见 ASSETS.md §3.1；
+// 旧 `dou.png` / `default.png` 已退役删除，`bg_table.jpg` 在牌桌分包）。
 //
 // 交付规格见 `docs/superpowers/specs/2026-09-21-ui-art-brief.md`（尺寸 / 格式 / 九宫格与否 / 命名）。
 
@@ -372,9 +474,9 @@ $ftl-art-count-tile: url(ftl-asset-url('/static/ui/count-tile.png'));
 /// 「警报」，常态冷蓝不抢戏。消费点另叠红色 drop-shadow 光晕，**不再**用 hue-rotate
 /// （预警有了自己的素材，滤镜时代结束）。
 $ftl-art-count-tile-warn: url(ftl-asset-url('/static/ui/count-tile-warn.png'));
-/// 货币图标（参考图：金色圆币）—— 片③ 阶段 B 接通（`dou.png` 早在库里，51×51 正方形 ⇒
-/// 容器 28×28 的 `100% 100%` 不会变形）。
-$ftl-art-coin: url('/static/ui/dou.png');
+/// 货币图标（参考图：金色圆币）—— 2026-12-24 换成真正的圆金币 `coin.png`（64×64 正方形 ⇒
+/// 容器 28×28 的 `100% 100%` 不会变形；旧金色豆形 `dou.png` 退役删除）。
+$ftl-art-coin: url('/static/ui/coin.png');
 /// 头像环（参考图：头像外的白色圆环）—— A′ 档接通：
 /// `avatar-ring.png` **256×256**（珍珠白圆环 + 左上金色高光，中心透明）。
 ///
@@ -435,6 +537,18 @@ $ftl-art-bottom-bar: none;
 ///
 /// ⚠️ 槽名的**用词避开 M09 保留词**（`baseScore` / `multiplier` / `底分` / `倍数`）。
 $ftl-art-settlement-ribbon: url('/static/ui/jujsidai.png');
+/// 面板轻量暗纹 tile（2026-12-24 项7，`texture-panel.png` 128×128 无缝透明叠加）。
+/// 消费点：大厅两栏 / 登录 / 钱包 / 历史主面板（`background-image` 叠在 `background` 简写之后，
+/// `background-repeat: repeat; background-size: 128px 128px;`）。
+/// RETIRED：2026-12-25 全站切到 `ftl-art-paper-texture`；旧暗纹槽保留登记、无消费者。
+$ftl-art-panel-texture: url(ftl-asset-url('/static/ui/texture-panel.png'));
+/// 新纸纹（2026-12-25 雅致新中式）：128×128 可平铺米白纸面；S2 起 login 消费，后续页逐步迁移。
+$ftl-art-paper-texture: url(ftl-asset-url('/static/ui/texture-paper.png'));
+/// 玉牌印徽（常规）：360×420 透明底；T3 登录圆环消费，后续空态/结算复用。
+$ftl-art-emblem-jade: url('/static/ui/emblem-jade.png');
+/// 高保真登录主视觉槽：本片无图保持 none（CSS 圆环 + `$ftl-art-emblem-jade` 兜底）；
+/// RETIRED（art-slots.test.ts 登记）：待后续 S2 素材到位后再接通。
+$ftl-art-hero-login: none;
 
 // ---------------------------------------------------------------------------
 // 横屏分区尺寸（片② spec §2.2 / §2.3）—— 参考图实测值换算到画布（系数 0.689049）
@@ -556,6 +670,9 @@ $ftl-size-landlord-badge-sm-h: 56px;
 /// 「我出牌的位置就是按钮的位置」—— 行恒渲染、高度锁死，叫分/出牌/我出的牌/不出
 /// 各态切换时手牌不上下跳。容得下我出的 mid 牌（$ftl-card-mid-h 117 + 归属一行 ~20）。
 $ftl-size-action-bar-h: 140px;
+/// 跑得快 4 人动作栏专用高度（2026-12-27）：容纳时钟 92 / play4 96 / 按钮 60，
+/// 比旧 112 少 12px；配合旧布局 body 原有 8px 底部余量，支撑牌高 86 → 96（两排共 +20px）。
+$ftl-size-action-bar-h-four: 100px;
 /// 牌背底色（深品牌蓝）
 $ftl-color-card-back: #1e4e8c;
 /// 牌背纹样色

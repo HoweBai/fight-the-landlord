@@ -190,6 +190,11 @@ describe('① 点击 ⇒ 预检签发 → 可领 ⇒ 弹层', () => {
     expect(flat(panel.text()), '「占位」字样不得残留（正片已上线）').not.toContain('占位');
     expect(wrapper.find('.lobby__relief-confirm').exists(), '确认按钮在场').toBe(true);
     expect(wrapper.find('.lobby__relief-cancel').exists(), '取消按钮在场').toBe(true);
+    expect(
+      wrapper.find('.lobby__relief-close .lobby__relief-close-icon').attributes('src'),
+      '救助弹层关闭按钮带 icon-close 图标',
+    ).toBe('/static/ui/icon-close.png');
+    expect(wrapper.find('.lobby__relief-close').text().trim()).toBe('关闭');
 
     expect(reliefCalls(calls), '弹层打开本身不发第二个请求').toHaveLength(1);
   });

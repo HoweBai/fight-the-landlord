@@ -15,9 +15,12 @@ import {
   isPdkSettlementResult,
   isMahjongSettlementResult,
   type Ack,
+  type DdzSettlementResult,
   type GameType,
   type GameView,
+  type MahjongHuInfo,
   type MahjongMeldView,
+  type MahjongVariant,
   type RecordWriteRequest,
   type SettlementResult,
   type Tile,
@@ -40,7 +43,7 @@ import { RiskClient } from './risk.client';
 import { ReconnectService } from '../reconnect/reconnect.service';
 import { RoomsService, type Room } from '../rooms/rooms.service';
 import { GameClient } from './game.client';
-import { routeClientMessage, type RouterDeps } from './message.router';
+import { routeClientMessage, outboundVariantOf, type RouterDeps } from './message.router';
 import { RoomStartService } from '../rooms/rooms.start';
 // 昵称片：第 13 个构造依赖（值导入 —— DI 元数据要用运行期类引用）。
 import { RoomNicknamesService } from '../rooms/room-nicknames.service';
@@ -126,7 +129,11 @@ export interface DdzRecordEnvelope {
   bottomCards: string;
   /** 多玩法（S4）：缺失 = doudizhu（旧生产者）。 */
   gameType?: 'doudizhu';
-  playerCount?: 3;
+  playerCount?: 2 | 3;
+  /** 二人斗地主：9 张废牌（18 hex）与让牌/抢地主次数。 */
+  deadCards?: string;
+  letCount?: number;
+  grabCount?: number;
 }
 
 /** 跑得快记录信封（Task 4.3 / spec §4.3）：无底牌；`playedCount` 用于关牌；2 人局带扣牌。 */
@@ -150,13 +157,23 @@ export interface MahjongRecordEnvelope {
     discards: Tile[];
     lackSuit: number | null;
     isOut: boolean;
+    /**
+     * 血流 T21（spec §4.5.6 / D16）：全部胡牌记录（纯新增；旧信封缺省 ⇒ 请求也不带该键）。
+     * `fan`/`multiplier` 仍是最后一条的兼容镜像（game-service 已按此生产）。
+     */
+    huHistory?: MahjongHuInfo[];
     fan?: number;
     multiplier?: number;
     delta: number;
   }>;
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
+  /** 血流 T21（D16）：变体；旧信封缺省 ⇒ 不凭空补（真源在 user-service 侧归一）。 */
+  variant?: MahjongVariant;
   dealerSeat: number;
+  ghostTypes?: number[];
+  ghostIndicator?: Tile;
+  maResult?: import('@fight-the-landlord/protocol').MahjongMaResult;
 }
 
 export type RecordEnvelope = DdzRecordEnvelope | PdkRecordEnvelope | MahjongRecordEnvelope;
@@ -188,9 +205,14 @@ export type MatchEvent =
       /**
        * 多玩法（Task 2.2 / spec §4.6.2）：新生产者一律写；部署窗口里旧 producer
        * 发的事件缺这两个字段（客户端按缺省 doudizhu/3 处理）。
+       * 血流 T16（spec §4.5.4 / D18）：麻将变体 —— 旧 producer 缺省 ⇒ 不凭空补
+       *（新生产者 `rooms.start.announce` 对麻将房恒写，旧房归一 xzdd）。
        */
       gameType?: GameType;
       playerCount?: number;
+      variant?: MahjongVariant;
+      /** 2026-12-21：option profileId（仅 option profile 房间）。 */
+      profileId?: string;
     }
   | {
       event: 'match.timeout';
@@ -379,10 +401,12 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
     // ② T5：`game.balances` 的广播实现挂点在 ws 层（结算例程与 sweeper 共用同一条回调）。
     // 闭包在**调用时**解析 `this.server`（Nest 装配后才赋值）—— 构造期绑定是安全的。
     // 多玩法（Task 2.5）：pdk 条目带 `meta={gameType,playerCount}`（N 座广播）；ddz 旧形状不变。
-    this.settleService.bindBroadcast((roomCode, version, balances, meta) =>
+    // 血流 T20（D12b）：第 5 参 = 截断明细；缺省 ⇒ 载荷不带键（旧客户端/其它玩法形状零变化）。
+    this.settleService.bindBroadcast((roomCode, version, balances, meta, writtenOff) =>
       this.broadcast(roomCode, 'game.balances', version, {
         balances,
         ...(meta === undefined ? {} : { gameType: meta.gameType, playerCount: meta.playerCount }),
+        ...(writtenOff === undefined ? {} : { writtenOff }),
       }),
     );
     this.gameEventsRedis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
@@ -584,6 +608,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       this.seatOwners.set(`${roomCode}:${pushSeat}`, userId);
       // 多玩法（Task 2.2 / spec §4.6.2）：连接补推同样带玩法/人数（新客户端据此恢复 board）；
       // 旧房间形状（fixture/部署窗口缺 gameType）不凭空补 —— 客户端按 doudizhu/3 缺省。
+      // 血流 T16（spec §4.5.4 / D18）：第三个 `room.matched` 生产者 —— 直接读 room meta 的
+      // variant（麻将房旧 Hash 缺 variant 归一 `xzdd`；非麻将不出现该键）。
+      const variant = outboundVariantOf(room);
       socket.emit(
         'room.matched',
         envelope(0, {
@@ -592,6 +619,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           ...(room.gameType === undefined
             ? {}
             : { gameType: room.gameType, playerCount: room.maxPlayers }),
+          ...(variant === undefined ? {} : { variant }),
+          ...(room.profileId === undefined ? {} : { profileId: room.profileId }),
         }),
       );
       // 记牌器收费片：连接补推也要带本局开通状态（fail-open：读失败只 warn）。
@@ -857,12 +886,20 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
         // 昵称片 · 设计 D6：房间消息不参与对局 version 判定 ⇒ version 沿用
         // `room.matched` 的 0。
         // 多玩法（Task 2.2 / spec §4.6.2）：随带 gameType/playerCount，新客户端据此选 board。
+        // 血流 T16（spec §4.5.4）：麻将房随带 variant（旧房归一 xzdd；非麻将不出现该键）。
         this.server?.to(roomCode).emit(
           'room.state_update',
           envelope(0, {
             status,
             players,
-            ...(info === undefined ? {} : { gameType: info.gameType, playerCount: info.playerCount }),
+            ...(info === undefined
+              ? {}
+              : {
+                  gameType: info.gameType,
+                  playerCount: info.playerCount,
+                  ...(info.variant === undefined ? {} : { variant: info.variant }),
+                  ...(info.profileId === undefined ? {} : { profileId: info.profileId }),
+                }),
           }),
         );
       },
@@ -1027,6 +1064,10 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           // 多玩法（Task 2.2）：旧 producer 的事件缺字段 ⇒ 不凭空补（客户端有缺省）。
           ...(event.gameType === undefined ? {} : { gameType: event.gameType }),
           ...(event.playerCount === undefined ? {} : { playerCount: event.playerCount }),
+          // 血流 T16（spec §4.5.4 / D18）：新生产者（announce）对麻将房恒写 variant；
+          // 部署窗口里旧 producer 缺省 ⇒ 同样不凭空补。
+          ...(event.variant === undefined ? {} : { variant: event.variant }),
+          ...(event.profileId === undefined ? {} : { profileId: event.profileId }),
         }),
       );
     }
@@ -1074,6 +1115,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
                 winnerSeats: result.winnerSeats,
                 endReason: result.endReason,
                 huazhuSeats: result.huazhuSeats,
+                playerCount: result.playerCount,
+                // 血流 T16（spec §4.5.4 步骤 4）：变体从结算取；旧结算缺省 ⇒ 不凭空补。
+                ...(result.variant === undefined ? {} : { variant: result.variant }),
               }
             : { winner: result?.winner ?? ('landlord' as const) };
       this.broadcastLocal(event.roomCode, 'game.finished', event.version, finishedPayload);
@@ -1369,6 +1413,36 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
     const playerCount = record.playerCount ?? 3;
     const isPdk = record.gameType === 'paodekuai';
     const isMahjong = record.gameType === 'mahjong';
+    const isDdz2 = gameType === 'doudizhu' && playerCount === 2;
+    const ddz2Envelope = isDdz2 ? (record as DdzRecordEnvelope) : null;
+    const isDdz2ShapeOk =
+      !isDdz2 ||
+      (ddz2Envelope !== null &&
+        typeof ddz2Envelope.bottomCards === 'string' &&
+        /^[0-9a-f]{6}$/.test(ddz2Envelope.bottomCards) &&
+        typeof ddz2Envelope.deadCards === 'string' &&
+        /^[0-9a-f]{18}$/.test(ddz2Envelope.deadCards) &&
+        typeof ddz2Envelope.letCount === 'number' &&
+        Number.isInteger(ddz2Envelope.letCount) &&
+        ddz2Envelope.letCount >= 0 &&
+        ddz2Envelope.letCount <= 5 &&
+        ddz2Envelope.grabCount === ddz2Envelope.letCount &&
+        result !== undefined &&
+        result !== null &&
+        !isPdkSettlementResult(result) &&
+        !isMahjongSettlementResult(result) &&
+        (result as DdzSettlementResult).playerCount === 2 &&
+        Number.isInteger((result as DdzSettlementResult).landlordSeat) &&
+        ((result as DdzSettlementResult).landlordSeat === 0 ||
+          (result as DdzSettlementResult).landlordSeat === 1) &&
+        Array.isArray((result as DdzSettlementResult).farmerSeats) &&
+        (result as DdzSettlementResult).farmerSeats.length === 1 &&
+        (result as DdzSettlementResult).farmerSeats[0] ===
+          1 - (result as DdzSettlementResult).landlordSeat &&
+        (result as DdzSettlementResult).landlordScoreChange ===
+          -(result as DdzSettlementResult).farmerScoreChange);
+    // 血流 T21（spec §4.5.6）：麻将信封的 variant/huHistory 是纯新增的可选字段。
+    const mahjongEnvelope = isMahjong ? (record as MahjongRecordEnvelope) : null;
     const envelopeSeats = record.seats;
     const roomSeats = room.players;
     const exactlySeats = (seats: readonly number[]): boolean =>
@@ -1385,7 +1459,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       // 结算形状必须与信封玩法一致（pdk 向量 / 麻将向量 / 旧 9 键地主结算）
       (isPdk && !isPdkSettlementResult(result)) ||
       (isMahjong && !isMahjongSettlementResult(result)) ||
-      (!isPdk && !isMahjong && (isPdkSettlementResult(result) || isMahjongSettlementResult(result)))
+      (!isPdk && !isMahjong && (isPdkSettlementResult(result) || isMahjongSettlementResult(result))) ||
+      !isDdz2ShapeOk
     ) {
       incGame(recordWriteFailuresTotal, record.gameType, 1, { kind: 'record_lost' });
       this.logger.warn(
@@ -1401,8 +1476,20 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       mode: room.mode,
       baseScore: room.baseScore,
       // 多玩法：pdk/麻将显式带 gameType/playerCount；斗地主**省略**以保持旧请求形状（缺省 = ddz/3）。
-      ...(isPdk || isMahjong ? { gameType, playerCount } : {}),
+      ...(isPdk || isMahjong || isDdz2 ? { gameType, playerCount } : {}),
+      // 血流 T21（spec §4.5.6 / D16）：信封 variant 原样透传请求顶层；旧信封缺省 ⇒ 不带该键
+      //（真源在 user-service：result.variant ?? req.variant ?? 'xzdd'）。
+      ...(mahjongEnvelope?.variant === undefined ? {} : { variant: mahjongEnvelope.variant }),
       ...(isMahjong ? { dealerSeat: (record as MahjongRecordEnvelope).dealerSeat } : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).ghostTypes !== undefined
+        ? { ghostTypes: (record as MahjongRecordEnvelope).ghostTypes }
+        : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).ghostIndicator !== undefined
+        ? { ghostIndicator: (record as MahjongRecordEnvelope).ghostIndicator }
+        : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).maResult !== undefined
+        ? { maResult: (record as MahjongRecordEnvelope).maResult }
+        : {}),
       result,
       seats: [...envelopeSeats]
         .sort((a, b) => a.seat - b.seat)
@@ -1436,6 +1523,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
               discards: mj.discards,
               lackSuit: mj.lackSuit,
               isOut: mj.isOut,
+              // 血流 T21（D16）：纯新增；旧信封缺省 ⇒ 座位不带该键（旧请求形状不变）。
+              ...(mj.huHistory === undefined ? {} : { huHistory: mj.huHistory }),
               fan: mj.fan,
               multiplier: mj.multiplier,
               delta: mj.delta,
@@ -1450,7 +1539,14 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
           : { unusedCards: (record as PdkRecordEnvelope).unusedCards }
         : isMahjong
           ? {}
-          : { bottomCards: (record as DdzRecordEnvelope).bottomCards }),
+          : isDdz2
+            ? {
+                bottomCards: (record as DdzRecordEnvelope).bottomCards,
+                deadCards: (record as DdzRecordEnvelope).deadCards,
+                letCount: (record as DdzRecordEnvelope).letCount,
+                grabCount: (record as DdzRecordEnvelope).grabCount,
+              }
+            : { bottomCards: (record as DdzRecordEnvelope).bottomCards }),
       startedAt: record.startedAt,
       endedAt,
     };

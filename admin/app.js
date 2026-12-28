@@ -499,6 +499,12 @@ const CONFIG_NOTES = {
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。'],
     ['注意', '两个玩法都关闭时大厅没有可选玩法；关闭期间已入队的票保留，重新开放后继续匹配。'],
   ],
+  'game.doudizhu.twoPlayerEnabled': [
+    ['作用', '斗地主 2 人竞技版开放开关 —— 开 ⇒ 客户端人数选择出现「2 人」、可匹配/建 2 人房；关 ⇒ 新匹配/建房/新入 wait 房 12012（在队票 12007）。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
+    ['生效', '保存后 config-service 派生 games.doudizhu.supportedPlayerCounts（[3] 或 [2,3]）、room-service 人数闸秒级生效（推送正常时）；最晚 ≤60s。'],
+    ['注意', '2 人竞技版（21 张让牌）不补机器人、不开记牌器；旧客户端会被服务端拒绝进入 2 人房；已在途 2 人局不受关闸影响。'],
+  ],
   'game.paodekuai.enabled': [
     ['作用', '跑得快总开关 —— 关 ⇒ 新的匹配入队 / 新建房被拒（12012）；进行中的对局与已有房间不受影响。'],
     ['取值', '严格 true / false。默认 false（暗上线）。'],
@@ -685,71 +691,522 @@ const CONFIG_NOTES = {
     ['生效', '保存后 currency-service 秒级生效；最晚 ≤60s。'],
     ['注意', '不随任何玩法档位/倍率变化；缺失/坏值 ⇒ 救助端点 fail-closed（503），客户端回退旧算法。'],
   ],
-  'game.levels.mahjong': [
-    ['作用', '四川麻将四档底分表（休闲/标准/竞技/豪侠）与台费比例。'],
-    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认与其它玩法同四档、台费 0。'],
-    ['生效', '保存后新开的房间/匹配按新档位；已在局中的不受影响。'],
-    ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
-  ],
-  'game.mahjong.rules': [
-    ['作用', '四川麻将规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
-    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
-    ['生效', '保存后新开的房间使用新规则；已在局中的沿用开局快照。'],
-    ['注意', '保存不会改变预设；要整口径切换用「按预设重置全部规则」。番表项清空 = 关闭该番（写 0）。'],
-  ],
+  // ── 四川麻将两变体（2026-12-05）：域总闸 + 每变体 11 键 ×2 ──────────
   'game.mahjong.enabled': [
-    ['作用', '四川麻将总开关：关 ⇒ 大厅不显示、匹配/建房被拒绝（12012）。'],
+    ['作用', '麻将域总闸（七变体共用）：关 ⇒ 血战到底/血流成河/红中血战到底/红中血流成河/广东推倒胡/山西麻将/二人麻将一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
-    ['注意', '这是最后一个开放玩法时关闭会二次确认；场次开关还需各自的 free/gold/friend 键同时打开。'],
+    ['注意', '总闸仅在「麻将总览」页修改；总闸关闭时各变体开关都不生效。大厅显示某变体还需：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。'],
   ],
-  'game.mahjong.freeRoomEnabled': [
-    ['作用', '麻将免费场（随机匹配）开关。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.enabled': [
+    ['作用', '血战到底变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示血战卡。'],
+    ['取值', '严格 true / false。默认 true。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束（总闸关闭时本键不生效）；与血流成河变体各自独立。'],
+  ],
+  'game.mahjong.xzdd.freeRoomEnabled': [
+    ['作用', '血战到底免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
-    ['注意', '与金币场/好友房各自独立；总开关关闭时本键不生效。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
   ],
-  'game.mahjong.goldRoomEnabled': [
-    ['作用', '麻将金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.goldRoomEnabled': [
+    ['作用', '血战到底金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
-    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.sbrGoldEnabled 显式打开。'],
+    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.xzdd.sbrGoldEnabled 显式打开。'],
   ],
-  'game.mahjong.friendRoomEnabled': [
-    ['作用', '麻将好友房（房号加入）开关。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.friendRoomEnabled': [
+    ['作用', '血战到底好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后建房/加入立即按新值。'],
-    ['注意', '好友房不参与匹配；总开关关闭时本键不生效。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
   ],
-  'game.mahjong.freeBotFillEnabled': [
-    ['作用', '麻将免费场缺人时是否补机器人。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.freeBotFillEnabled': [
+    ['作用', '血战到底免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后下一轮补位按新值。'],
     ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
   ],
-  'game.mahjong.goldBotFillEnabled': [
-    ['作用', '麻将金币场缺人时是否补机器人。'],
-    ['取值', '严格 true / false。默认 false（暗上线）。'],
+  'game.mahjong.xzdd.goldBotFillEnabled': [
+    ['作用', '血战到底金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后下一轮补位按新值。'],
     ['注意', '机器人同样按麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
   ],
-  'game.mahjong.entryMultiplier': [
-    ['作用', '麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
-    ['取值', '整数，≥0。默认 10（与其它玩法一致）。'],
+  'game.mahjong.xzdd.entryMultiplier': [
+    ['作用', '血战到底金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认继承旧共用值；旧键缺失时 10。'],
     ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
-    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准。'],
+    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准；机器人水位按本倍率浮动。'],
   ],
-  'game.mahjong.rakePercent': [
-    ['作用', '麻将金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
-    ['取值', '整数百分比，0 ≤ n ≤ 100。默认 0（零和起点）。'],
+  'game.mahjong.xzdd.rakePercent': [
+    ['作用', '血战到底金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认继承旧共用值；旧键缺失时 0。'],
     ['生效', '保存后下一局结算按新值。'],
     ['注意', '抽水从赢家所得中扣除销毁，不重新分配；花猪 burn 另计。'],
   ],
-  'game.mahjong.sbrGoldEnabled': [
-    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在金币场开局。'],
-    ['取值', '严格 true / false。默认 false。'],
+  'game.mahjong.xzdd.sbrGoldEnabled': [
+    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在血战到底金币场开局。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
     ['生效', '保存后新开的金币房按新值；已在局中的不受影响。'],
     ['注意', '关闭时金币场 + sbr 规则会被开局链拒绝（房间保持 waiting）；免费场/好友房不受此闸限制。'],
+  ],
+  'game.mahjong.xzdd.rules': [
+    ['作用', '血战到底规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
+    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
+    ['生效', '保存后新开的血战房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '与血流成河的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在玩法页开始游戏前可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xzdd.exchangeThreeSelectable 合并为「换三张模式」四态。'],
+  ],
+  'game.levels.mahjong.xzdd': [
+    ['作用', '血战到底底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认继承旧共用档位表。'],
+    ['生效', '保存后新开的血战房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染血战场次卡；空表 ⇒ 不显示任何场次；与血流成河档位表各自独立。'],
+  ],
+  'game.mahjong.xlch.enabled': [
+    ['作用', '血流成河变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示血流卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线：新 H5/APK 全量前置为开）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束（总闸关闭时本键不生效）；与血战到底变体各自独立。'],
+  ],
+  'game.mahjong.xlch.freeRoomEnabled': [
+    ['作用', '血流成河免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xlch.goldRoomEnabled': [
+    ['作用', '血流成河金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', 'sbr 预设的 48×底花猪 burn 在金币场还需 game.mahjong.xlch.sbrGoldEnabled 显式打开。'],
+  ],
+  'game.mahjong.xlch.friendRoomEnabled': [
+    ['作用', '血流成河好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xlch.freeBotFillEnabled': [
+    ['作用', '血流成河免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
+  ],
+  'game.mahjong.xlch.goldBotFillEnabled': [
+    ['作用', '血流成河金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.xlch.entryMultiplier': [
+    ['作用', '血流成河金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认继承旧共用值；旧键缺失时 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', '客户端只做提示/置灰，真正门槛以服务端校验为准；机器人水位按本倍率浮动。'],
+  ],
+  'game.mahjong.xlch.rakePercent': [
+    ['作用', '血流成河金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认继承旧共用值；旧键缺失时 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配；花猪 burn 另计。'],
+  ],
+  'game.mahjong.xlch.sbrGoldEnabled': [
+    ['作用', '是否允许 sbr 预设（花猪 48×底 burn）在血流成河金币场开局。'],
+    ['取值', '严格 true / false。默认继承旧共用值；旧键缺失时 false。'],
+    ['生效', '保存后新开的金币房按新值；已在局中的不受影响。'],
+    ['注意', '关闭时金币场 + sbr 规则会被开局链拒绝（房间保持 waiting）；免费场/好友房不受此闸限制。'],
+  ],
+  'game.mahjong.xlch.rules': [
+    ['作用', '血流成河规则快照（番表/封顶/换三张/呼叫转移/退税/花猪/查叫/时长等全部开关）。'],
+    ['取值', '后台以分组表单编辑（计分/番表/换牌与流程/杠与转账/花猪与查叫/决策时长）；保存由服务端按严格 schema 校验。'],
+    ['生效', '保存后新开的血流房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '与血战到底的规则各自独立；保存不会改变预设；番表项清空 = 关闭该番（写 0）；换三张在玩法页开始游戏前可选时由玩家选择覆盖 exchangeThreeEnabled（默认取本值），未开启时按本值固定生效；该控件与 game.mahjong.xlch.exchangeThreeSelectable 合并为「换三张模式」四态。'],
+  ],
+  'game.levels.mahjong.xlch': [
+    ['作用', '血流成河底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认继承旧共用档位表。'],
+    ['生效', '保存后新开的血流房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染血流场次卡；空表 ⇒ 不显示任何场次；与血战到底档位表各自独立。'],
+  ],
+  // ── 广东推倒胡（2026-12-17，麻将第三变体 tdh，暗上线）──────────
+  'game.mahjong.tdh.enabled': [
+    ['作用', '广东推倒胡变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示推倒胡卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与血战到底/血流成河各自独立。'],
+  ],
+  'game.mahjong.tdh.freeRoomEnabled': [
+    ['作用', '广东推倒胡免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.tdh.goldRoomEnabled': [
+    ['作用', '广东推倒胡金币场开关（结算走金币账本、台费/抽水按档位与 rakePercent）。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '推倒胡无 SBR 预设，sbrGoldEnabled 对 tdh 不生效。'],
+  ],
+  'game.mahjong.tdh.friendRoomEnabled': [
+    ['作用', '广东推倒胡好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房不参与匹配；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.tdh.freeBotFillEnabled': [
+    ['作用', '广东推倒胡免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人决策由 game-service 的自动决策承担，不经 DouZero。'],
+  ],
+  'game.mahjong.tdh.goldBotFillEnabled': [
+    ['作用', '广东推倒胡金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按推倒胡自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.tdh.entryMultiplier': [
+    ['作用', '广东推倒胡金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'tdh 缺键/坏值回落 10（不回退 xzdd 倍率）；机器人水位按本倍率浮动。'],
+  ],
+  'game.mahjong.tdh.rakePercent': [
+    ['作用', '广东推倒胡金币场结算抽水比例（对事件后正收益计，进 burn.rake）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.tdh.sbrGoldEnabled': [
+    ['作用', '保留按键（与两四川变体键形一致）；广东推倒胡无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 tdh 不生效（开局链不对 tdh 执行 sbr 资损闸）。'],
+    ['注意', '仅用于配置面形状一致，不要指望它放行/拦截任何 tdh 规则。'],
+  ],
+  'game.mahjong.tdh.rules': [
+    ['作用', '广东推倒胡规则快照（preset=tuidaohu，tdh 轻开关：吃牌/点炮/一炮多响/抢杠/流局阈值/退杠/杠分/附加倍率/牌型倍数）。'],
+    ['取值', '分组表单编辑；服务端由 parseMahjongRules 按严格 schema 校验。'],
+    ['生效', '保存后新开的推倒胡房间使用新规则；已在局中的沿用开局快照。'],
+    ['注意', '默认即广东口径；与四川两变体规则互不影响。'],
+  ],
+  'game.mahjong.tdh.twoPlayerEnabled': [
+    ['作用', '广东推倒胡二人场（微乐口径：买马 + 鬼牌）开关：关 ⇒ 大厅不显示 2 人选项，房间/匹配拒绝 2 人 tdh。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新开的 2 人推倒胡房间/匹配按新值；已在局中的不受影响。'],
+    ['注意', '仅控制 tdh 变体 2 人入口；4 人场行为不变。'],
+  ],
+  'game.levels.mahjong.tdh': [
+    ['作用', '广东推倒胡底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的推倒胡房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染推倒胡场次卡；空表 ⇒ 不显示任何场次；与四川两变体档位表各自独立。'],
+  ],
+  // ── 山西麻将（2026-12-18，麻将第四变体 sx，暗上线）──────────
+  'game.mahjong.sx.enabled': [
+    ['作用', '山西麻将变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示山西麻将卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与其它麻将变体各自独立。'],
+  ],
+  'game.mahjong.sx.freeRoomEnabled': [
+    ['作用', '山西麻将免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.sx.goldRoomEnabled': [
+    ['作用', '山西麻将金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '山西麻将无 SBR 预设，sbrGoldEnabled 对 sx 不生效。'],
+  ],
+  'game.mahjong.sx.friendRoomEnabled': [
+    ['作用', '山西麻将好友房（房号加入）开关；同时也是建房自定义规则 sxRules 的入口开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房建房可提交 sxRules 覆盖（开关+核心数值，不含 fanTable）；服务端合并校验后冻结进房间快照。'],
+  ],
+  'game.mahjong.sx.freeBotFillEnabled': [
+    ['作用', '山西麻将免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '报听 required 模式下机器人自动决策会自动报听。'],
+  ],
+  'game.mahjong.sx.goldBotFillEnabled': [
+    ['作用', '山西麻将金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人同样按山西麻将自动决策出牌；金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.sx.entryMultiplier': [
+    ['作用', '山西麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'sx 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.sx.rakePercent': [
+    ['作用', '山西麻将金币场结算抽水比例（对事件后正收益计）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.sx.sbrGoldEnabled': [
+    ['作用', '保留按键（与其它变体键形一致）；山西麻将无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 sx 不生效。'],
+    ['注意', '仅用于配置面形状一致。'],
+  ],
+  'game.mahjong.sx.rules': [
+    ['作用', '山西麻将规则快照（preset=shanxi，含报听/缺门/将牌/点炮/多响/抢杠/扣点/包牌/杠分/留墩/庄闲倍率/牌型表）。'],
+    ['取值', '分组表单编辑（报听/缺门/将牌/计分/包牌、胡牌与流局开关、节奏与流局、杠分、倍率与点数、牌型表）；服务端 parseMahjongRules 严格校验，错 preset/未知键/越界/互斥冲突拒绝。'],
+    ['生效', '保存后新开的山西麻将房间/匹配使用新默认；已在局的沿用开局快照。'],
+    ['注意', '建房自定义白名单不含 fanTable/claimWindowMs/preset；全局牌型表可在本页编辑，建房不能覆盖。'],
+  ],
+  'game.levels.mahjong.sx': [
+    ['作用', '山西麻将底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的山西麻将房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染山西麻将场次卡；空表 ⇒ 不显示任何场次。'],
+  ],
+  // ── 二人麻将（2026-12-28，麻将第七变体 ermj，暗上线）──────────
+  'game.mahjong.ermj.enabled': [
+    ['作用', '二人麻将变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示二人麻将卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与其它麻将变体各自独立。'],
+  ],
+  'game.mahjong.ermj.freeRoomEnabled': [
+    ['作用', '二人麻将免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.ermj.goldRoomEnabled': [
+    ['作用', '二人麻将金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '二人麻将无 SBR 预设，sbrGoldEnabled 对 ermj 不生效。'],
+  ],
+  'game.mahjong.ermj.friendRoomEnabled': [
+    ['作用', '二人麻将好友房（房号加入）开关；同时也是建房自定义规则 ermjRules 的入口开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房建房可提交 ermjRules 覆盖（12 字段白名单）；服务端合并校验后冻结进房间快照。'],
+  ],
+  'game.mahjong.ermj.freeBotFillEnabled': [
+    ['作用', '二人麻将免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人按二人麻将既定优先级自动决策。'],
+  ],
+  'game.mahjong.ermj.goldBotFillEnabled': [
+    ['作用', '二人麻将金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.ermj.entryMultiplier': [
+    ['作用', '二人麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'ermj 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.ermj.rakePercent': [
+    ['作用', '二人麻将金币场结算抽水比例（对事件后正收益计）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.ermj.sbrGoldEnabled': [
+    ['作用', '保留按键（与其它变体键形一致）；二人麻将无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 ermj 不生效。'],
+    ['注意', '仅用于配置面形状一致。'],
+  ],
+  'game.mahjong.ermj.rules': [
+    ['作用', '二人麻将规则快照（preset=ermj，12 字段 + claimWindowMs）。'],
+    ['取值', '结构化分组表单编辑（胡牌/行牌/杠与流局 3 子页签 13 控件）；服务端 parseErmjRules 严格校验，错 preset/未知键/越界拒绝。'],
+    ['生效', '保存后新开的二人麻将房间/匹配使用新默认；已在局的沿用开局快照。'],
+    ['注意', '好友房 ermjRules 覆盖白名单为 12 字段（不含 claimWindowMs/preset）；番种表固定内置不可编辑。'],
+  ],
+  'game.levels.mahjong.ermj': [
+    ['作用', '二人麻将被底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的二人麻将房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染二人麻将场次卡；空表 ⇒ 不显示任何场次。'],
+  ],
+  // ── 红中血战到底 / 红中血流成河（2026-12-19，第五/第六变体，默认暗上线；S2 引擎、S3 交互、S4 useInClaims 副露、S5 红中字牌副露、S6 红中换三张与 S7 收口已就绪；开启须按发布顺序：先升级全部服务/网关/后台）──────────
+  'game.mahjong.xzdd_hz.enabled': [
+    ['作用', '红中血战到底变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示该玩法卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线；开启须按发布顺序：先升级全部服务/网关/后台）。'],
+    ['生效', '保存后各服务秒级生效；进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；S2 引擎已实现分解/番型/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.freeRoomEnabled': [
+    ['作用', '红中血战到底免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xzdd_hz.goldRoomEnabled': [
+    ['作用', '红中血战到底金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.friendRoomEnabled': [
+    ['作用', '红中血战到底好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.freeBotFillEnabled': [
+    ['作用', '红中血战到底免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.goldBotFillEnabled': [
+    ['作用', '红中血战到底金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.entryMultiplier': [
+    ['作用', '红中血战到底金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'xzdd_hz 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.xzdd_hz.rakePercent': [
+    ['作用', '红中血战到底金币场结算抽水比例。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.xzdd_hz.sbrGoldEnabled': [
+    ['作用', '金币场是否允许 sbr 花猪 burn48（与其它四川系变体键形一致）。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后金币场开局资损闸按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xzdd_hz.rules': [
+    ['作用', '红中血战到底规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xzdd_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：玩法页开始游戏前开放可选后玩家选择覆盖默认值，未开启时按固定值生效。'],
+    ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
+    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
+    ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
+  ],
+  'game.levels.mahjong.xzdd_hz': [
+    ['作用', '红中血战到底底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的红中房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
+  ],
+  'game.mahjong.xlch_hz.enabled': [
+    ['作用', '红中血流成河变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示该玩法卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线；开启须按发布顺序：先升级全部服务/网关/后台）。'],
+    ['生效', '保存后各服务秒级生效；进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；S2 引擎已实现分解/番型/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.freeRoomEnabled': [
+    ['作用', '红中血流成河免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.xlch_hz.goldRoomEnabled': [
+    ['作用', '红中血流成河金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.friendRoomEnabled': [
+    ['作用', '红中血流成河好友房（房号加入）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.freeBotFillEnabled': [
+    ['作用', '红中血流成河免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.goldBotFillEnabled': [
+    ['作用', '红中血流成河金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.entryMultiplier': [
+    ['作用', '红中血流成河金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'xlch_hz 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.xlch_hz.rakePercent': [
+    ['作用', '红中血流成河金币场结算抽水比例。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.xlch_hz.sbrGoldEnabled': [
+    ['作用', '金币场是否允许 sbr 花猪 burn48（与其它四川系变体键形一致）。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后金币场开局资损闸按新值。'],
+    ['注意', '默认暗上线；开启须按发布顺序（先升级全部服务/网关/后台）。'],
+  ],
+  'game.mahjong.xlch_hz.rules': [
+    ['作用', '红中血流成河规则快照（preset=chengdu_hz，含红中/癞子/番型/其余四组规则与四川顶层设置）。'],
+    ['换三张', '规则内 exchangeThreeEnabled 与 game.mahjong.xlch_hz.exchangeThreeSelectable 已合并为「换三张模式」四态控件：玩法页开始游戏前开放可选后玩家选择覆盖默认值，未开启时按固定值生效。'],
+    ['取值', '分组表单编辑（红中相关/癞子相关/番型相关/其余规则 + 四川顶层字段与番表）；字段带中文说明与默认值，依赖关系前端禁用/预校验；服务端 parseMahjongRules 严格校验兜底。'],
+    ['生效', '保存后新开的红中房间/匹配使用新规则；已在局的沿用开局快照。S2 已实现癞子分解/番型/计分/听牌/结算、S3 已实现红中弃牌与响应交互、S4 已实现 useInClaims 副露、S5 已实现红中字牌副露、S6 已实现红中换三张（exchangeable）、S7 已实现客户端完整交互/后台章节/文档与 conformance 收口；默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。'],
+    ['注意', '保存固定 preset=chengdu_hz 并保留 hz 对象、rulesVersion 与未知字段；重置按钮按 chengdu_hz 预设重置。'],
+  ],
+  'game.levels.mahjong.xlch_hz': [
+    ['作用', '红中血流成河底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的红中房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染场次卡；空表 ⇒ 不显示任何场次。'],
+  ],
+  'game.mahjong.xzdd.exchangeThreeSelectable': [
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
+  ],
+  'game.mahjong.xlch.exchangeThreeSelectable': [
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；选择会生成对应 profile 规则快照。'],
+  ],
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': [
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xzdd_hz.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': [
+    ['作用', '玩法页开始游戏前是否展示「换三张 开/关」分段选项（仅成都四变体）；后台已并入规则卡「换三张模式」四态控件（隐藏键名 game.mahjong.xlch_hz.exchangeThreeSelectable）。'],
+    ['取值', '严格 true / false。默认 false（暗上线）；等价于模式选「玩家可选（默认关/开）」。'],
+    ['生效', '保存后新入队/建房/入房按新开关；已在局中的不受影响。'],
+    ['注意', '四态：固定关=不换三张且玩法页无选项；固定开=始终换三张且玩法页无选项；玩家可选=玩法页开始游戏前展示开/关，默认值取 rules.exchangeThreeEnabled；红中变体仍受变体开关/发布顺序门禁约束。'],
+  ],
+  'site.maintenanceEnabled': [
+    ['作用', '全站维护闸（紧急止血）：开 ⇒ 阻止新的玩家 HTTP 请求、新 WS 握手，以及既有 WS 连接上的入局动作（匹配/加入/离开匹配）；在途对局与离房照常；管理面、健康检查、客户端配置拉取不受影响；不主动断开已在线连接（断线玩家维护期无法重连）。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（维护关）。'],
+    ['生效', '保存后 api-gateway 秒级生效（推送正常时）；最晚 ≤60s（安全网兜底）。'],
+    ['注意', '只拦新/入局动作、不踢在途；不覆盖 Caddy 直连面（支付/广告回调、收银台、静态页、Grafana）；配置中心不可达冷启按 false；操作前核对影响面（无二次确认）。'],
+  ],
+  'auth.registerEnabled': [
+    ['作用', '注册闸（紧急止血）：关 ⇒ 新用户注册被拒（11008「当前暂停注册，请稍后再试」）；登录、刷新令牌、重新认证、登出与已在线会话不受影响。'],
+    ['取值', '严格 true / false（字符串 "true" 不算）。默认 true（允许注册）。'],
+    ['生效', '保存后 user-service 秒级生效（推送正常时）；最晚 ≤60s。'],
+    ['注意', '只挡新注册（在手机号短锁/查重/邀请码绑定/赠币/落库之前拒绝）；存量玩家登录照常；配置中心不可达冷启按 true。'],
   ],
 };
 
@@ -761,6 +1218,8 @@ const CONFIG_NOTES = {
  * 绑定的归通用设置。2026-10-24 配置平行化后，场次/好友房/补位/金币经济/风控胜率
  * 均已按玩法分域（斗地主、跑得快各读各的键）；旧平台键只读、不出现在本表。
  * 2026-10-26：跑得快按人数/自动限流 7 键进入 pdk 域「风控检测」页签（共 9 键；旧两键为回退）。
+ * 2026-12-28：玩法顶层页签统一命名/顺序（pdk 开关并入场次开关）；通用设置整理（运行与清理/邀请码左树叶）。
+ * 2026-12-05：四川麻将独立成组（组头总闸 game.mahjong.enabled + 血战/血流两变体域，各 3 页签）。
  * `record.retentionDays` / `cleanupIntervalMs` 同时作用于两玩法记录表，保留在通用设置。
  * 快照中存在但本表未收录的键 ⇒ 自动落入「未分组」桶（见 ungroupedKeys）。
  */
@@ -804,17 +1263,6 @@ const CONFIG_IA = [
             ],
           },
           {
-            id: 'rooms',
-            name: '场次开关',
-            keys: [
-              'game.doudizhu.freeRoomEnabled',
-              'game.doudizhu.goldRoomEnabled',
-              'game.doudizhu.friendRoomEnabled',
-              'game.doudizhu.freeBotFillEnabled',
-              'game.doudizhu.goldBotFillEnabled',
-            ],
-          },
-          {
             id: 'robots',
             name: 'AI 机器人',
             keys: [
@@ -824,12 +1272,24 @@ const CONFIG_IA = [
             ],
           },
           {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.doudizhu.freeRoomEnabled',
+              'game.doudizhu.goldRoomEnabled',
+              'game.doudizhu.friendRoomEnabled',
+              'game.doudizhu.freeBotFillEnabled',
+              'game.doudizhu.goldBotFillEnabled',
+              'game.doudizhu.twoPlayerEnabled',
+            ],
+          },
+          {
             id: 'goldEconomy',
             name: '金币场经济',
             keys: ['game.doudizhu.entryMultiplier', 'game.doudizhu.rakePercent'],
           },
           {
-            id: 'ddzRisk',
+            id: 'risk',
             name: '风控检测',
             keys: ['game.doudizhu.risk.winRateThreshold', 'game.doudizhu.risk.minGames'],
           },
@@ -865,14 +1325,6 @@ const CONFIG_IA = [
             ],
           },
           {
-            id: 'switches',
-            name: '开关',
-            keys: [
-              'game.paodekuai.twoPlayerEnabled',
-              'game.paodekuai.nonThreePlayerEnabled',
-            ],
-          },
-          {
             id: 'rooms',
             name: '场次开关',
             keys: [
@@ -881,6 +1333,8 @@ const CONFIG_IA = [
               'game.paodekuai.friendRoomEnabled',
               'game.paodekuai.freeBotFillEnabled',
               'game.paodekuai.goldBotFillEnabled',
+              'game.paodekuai.twoPlayerEnabled',
+              'game.paodekuai.nonThreePlayerEnabled',
             ],
           },
           {
@@ -905,34 +1359,238 @@ const CONFIG_IA = [
           },
         ],
       },
+    ],
+  },
+  {
+    group: '麻将',
+    groupHeaderKeys: ['game.mahjong.enabled'],
+    domains: [
       {
-        id: 'mahjong',
-        name: '四川麻将',
-        headerKeys: ['game.mahjong.enabled'],
+        id: 'mahjong-overview',
+        name: '麻将总览',
+        overview: true,
+      },
+      {
+        id: 'mahjong-xzdd',
+        name: '血战到底',
+        headerKeys: ['game.mahjong.xzdd.enabled'],
         tabs: [
           {
             id: 'rules',
             name: '玩法规则',
-            keys: ['game.levels.mahjong', 'game.mahjong.rules'],
+            keys: ['game.levels.mahjong.xzdd', 'game.mahjong.xzdd.rules', 'game.mahjong.xzdd.exchangeThreeSelectable'],
           },
           {
             id: 'rooms',
             name: '场次开关',
             keys: [
-              'game.mahjong.freeRoomEnabled',
-              'game.mahjong.goldRoomEnabled',
-              'game.mahjong.friendRoomEnabled',
-              'game.mahjong.freeBotFillEnabled',
-              'game.mahjong.goldBotFillEnabled',
+              'game.mahjong.xzdd.freeRoomEnabled',
+              'game.mahjong.xzdd.goldRoomEnabled',
+              'game.mahjong.xzdd.friendRoomEnabled',
+              'game.mahjong.xzdd.freeBotFillEnabled',
+              'game.mahjong.xzdd.goldBotFillEnabled',
             ],
           },
           {
             id: 'goldEconomy',
             name: '金币场经济',
             keys: [
-              'game.mahjong.entryMultiplier',
-              'game.mahjong.rakePercent',
-              'game.mahjong.sbrGoldEnabled',
+              'game.mahjong.xzdd.entryMultiplier',
+              'game.mahjong.xzdd.rakePercent',
+              'game.mahjong.xzdd.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-xlch',
+        name: '血流成河',
+        headerKeys: ['game.mahjong.xlch.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.xlch', 'game.mahjong.xlch.rules', 'game.mahjong.xlch.exchangeThreeSelectable'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.xlch.freeRoomEnabled',
+              'game.mahjong.xlch.goldRoomEnabled',
+              'game.mahjong.xlch.friendRoomEnabled',
+              'game.mahjong.xlch.freeBotFillEnabled',
+              'game.mahjong.xlch.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.xlch.entryMultiplier',
+              'game.mahjong.xlch.rakePercent',
+              'game.mahjong.xlch.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-xzdd_hz',
+        name: '红中血战到底',
+        headerKeys: ['game.mahjong.xzdd_hz.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.xzdd_hz', 'game.mahjong.xzdd_hz.rules', 'game.mahjong.xzdd_hz.exchangeThreeSelectable'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.xzdd_hz.freeRoomEnabled',
+              'game.mahjong.xzdd_hz.goldRoomEnabled',
+              'game.mahjong.xzdd_hz.friendRoomEnabled',
+              'game.mahjong.xzdd_hz.freeBotFillEnabled',
+              'game.mahjong.xzdd_hz.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.xzdd_hz.entryMultiplier',
+              'game.mahjong.xzdd_hz.rakePercent',
+              'game.mahjong.xzdd_hz.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-xlch_hz',
+        name: '红中血流成河',
+        headerKeys: ['game.mahjong.xlch_hz.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.xlch_hz', 'game.mahjong.xlch_hz.rules', 'game.mahjong.xlch_hz.exchangeThreeSelectable'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.xlch_hz.freeRoomEnabled',
+              'game.mahjong.xlch_hz.goldRoomEnabled',
+              'game.mahjong.xlch_hz.friendRoomEnabled',
+              'game.mahjong.xlch_hz.freeBotFillEnabled',
+              'game.mahjong.xlch_hz.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.xlch_hz.entryMultiplier',
+              'game.mahjong.xlch_hz.rakePercent',
+              'game.mahjong.xlch_hz.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-tdh',
+        name: '广东推倒胡',
+        headerKeys: ['game.mahjong.tdh.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.tdh', 'game.mahjong.tdh.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.tdh.freeRoomEnabled',
+              'game.mahjong.tdh.goldRoomEnabled',
+              'game.mahjong.tdh.friendRoomEnabled',
+              'game.mahjong.tdh.freeBotFillEnabled',
+              'game.mahjong.tdh.goldBotFillEnabled',
+              'game.mahjong.tdh.twoPlayerEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.tdh.entryMultiplier',
+              'game.mahjong.tdh.rakePercent',
+              'game.mahjong.tdh.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-sx',
+        name: '山西麻将',
+        headerKeys: ['game.mahjong.sx.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.sx', 'game.mahjong.sx.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.sx.freeRoomEnabled',
+              'game.mahjong.sx.goldRoomEnabled',
+              'game.mahjong.sx.friendRoomEnabled',
+              'game.mahjong.sx.freeBotFillEnabled',
+              'game.mahjong.sx.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.sx.entryMultiplier',
+              'game.mahjong.sx.rakePercent',
+              'game.mahjong.sx.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mahjong-ermj',
+        name: '二人麻将',
+        headerKeys: ['game.mahjong.ermj.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.ermj', 'game.mahjong.ermj.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.ermj.freeRoomEnabled',
+              'game.mahjong.ermj.goldRoomEnabled',
+              'game.mahjong.ermj.friendRoomEnabled',
+              'game.mahjong.ermj.freeBotFillEnabled',
+              'game.mahjong.ermj.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.ermj.entryMultiplier',
+              'game.mahjong.ermj.rakePercent',
+              'game.mahjong.ermj.sbrGoldEnabled',
             ],
           },
         ],
@@ -948,13 +1606,9 @@ const CONFIG_IA = [
         tabs: [
           {
             id: 'economy',
-            name: '经济参数',
-            keys: ['currency.signupGrant', 'currency.reconcileIntervalMs'],
-          },
-          {
-            id: 'relief',
-            name: '每日救助',
+            name: '经济与救助',
             keys: [
+              'currency.signupGrant',
               'currency.reliefEnabled',
               'currency.reliefAmount',
               'currency.reliefThresholdCoins',
@@ -969,7 +1623,12 @@ const CONFIG_IA = [
           {
             id: 'recharge',
             name: '充值',
-            keys: ['pay.rechargeEnabled', 'pay.coinPerYuan', 'pay.rechargePackages'],
+            keys: [
+              'pay.rechargeEnabled',
+              'pay.coinPerYuan',
+              'pay.rechargePackages',
+              'pay.orderExpireMinutes',
+            ],
           },
           {
             id: 'withdraw',
@@ -983,11 +1642,6 @@ const CONFIG_IA = [
               'pay.withdrawTimeoutMinutes',
             ],
           },
-          {
-            id: 'orders',
-            name: '订单与节奏',
-            keys: ['pay.orderExpireMinutes', 'pay.scanIntervalMs', 'pay.reconcileIntervalMs'],
-          },
         ],
       },
       {
@@ -995,24 +1649,21 @@ const CONFIG_IA = [
         name: '风控安全',
         tabs: [
           {
-            id: 'detect',
-            name: '检测规则',
-            keys: ['risk.deviceLimit', 'risk.deviceWindowDays'],
+            id: 'emergency',
+            name: '紧急止血',
+            keys: ['site.maintenanceEnabled', 'auth.registerEnabled'],
           },
           {
-            id: 'predicate',
-            name: '谓词与处置',
-            keys: ['risk.predicate.sameDevice', 'risk.predicate.sameIp', 'risk.autoThrottle'],
-          },
-          {
-            id: 'binding',
-            name: '设备绑定',
-            keys: ['risk.deviceBindingEnabled'],
-          },
-          {
-            id: 'data',
-            name: '数据与扫描',
-            keys: ['risk.deviceRetentionDays', 'risk.scanIntervalMs', 'risk.devicesCleanupIntervalMs'],
+            id: 'deviceMatch',
+            name: '设备与匹配风控',
+            keys: [
+              'risk.deviceLimit',
+              'risk.deviceWindowDays',
+              'risk.predicate.sameDevice',
+              'risk.predicate.sameIp',
+              'risk.autoThrottle',
+              'risk.deviceBindingEnabled',
+            ],
           },
           {
             id: 'clientGate',
@@ -1022,13 +1673,33 @@ const CONFIG_IA = [
         ],
       },
       {
-        id: 'agent',
-        name: '代理',
+        id: 'runtimeOps',
+        name: '运行与清理',
         tabs: [
           {
-            id: 'switches',
-            name: '开关',
-            keys: ['agent.inviteEnabled', 'agent.inviteRequired'],
+            id: 'rhythm',
+            name: '运行节奏',
+            keys: [
+              'room.matchNoBotMaxWaitMs',
+              'room.matchScanIntervalMs',
+              'room.autostartIntervalMs',
+              'room.reapIntervalMs',
+              'robot.reclaimIntervalMs',
+              'currency.reconcileIntervalMs',
+              'pay.scanIntervalMs',
+              'pay.reconcileIntervalMs',
+              'risk.scanIntervalMs',
+            ],
+          },
+          {
+            id: 'retention',
+            name: '保留与清理',
+            keys: [
+              'record.retentionDays',
+              'record.cleanupIntervalMs',
+              'risk.deviceRetentionDays',
+              'risk.devicesCleanupIntervalMs',
+            ],
           },
         ],
       },
@@ -1044,34 +1715,13 @@ const CONFIG_IA = [
         ],
       },
       {
-        id: 'roomOps',
-        name: '房间与机器人',
+        id: 'agent',
+        name: '邀请码',
         tabs: [
           {
-            id: 'pace',
-            name: '房间节奏',
-            keys: [
-              'room.matchScanIntervalMs',
-              'room.autostartIntervalMs',
-              'room.reapIntervalMs',
-              'room.matchNoBotMaxWaitMs',
-            ],
-          },
-          {
-            id: 'reclaim',
-            name: '机器人回收',
-            keys: ['robot.reclaimIntervalMs'],
-          },
-        ],
-      },
-      {
-        id: 'records',
-        name: '对局记录',
-        tabs: [
-          {
-            id: 'all',
-            name: '保留与清理',
-            keys: ['record.retentionDays', 'record.cleanupIntervalMs'],
+            id: 'switches',
+            name: '注册邀请码',
+            keys: ['agent.inviteEnabled', 'agent.inviteRequired'],
           },
         ],
       },
@@ -1079,35 +1729,153 @@ const CONFIG_IA = [
   },
 ];
 
-/** 展平后的域列表（带 group 名）。 */
-const IA_DOMAINS = CONFIG_IA.flatMap((g) => g.domains.map((d) => ({ ...d, group: g.group })));
+/**
+ * 展平后的域列表（带 group 名与组头总闸键）。
+ * 2026-12-05：组级 `groupHeaderKeys` 必须随展平保留（不能像旧版只 flatMap 丢掉组级字段）。
+ */
+const IA_DOMAINS = CONFIG_IA.flatMap((g) =>
+  g.domains.map((d) => ({ ...d, group: g.group, groupHeaderKeys: g.groupHeaderKeys ?? [] })),
+);
+
+/** 麻将组总览域（2026-12-20）：总闸唯一可修改入口与 6 变体只读状态页。 */
+const MAHJONG_OVERVIEW_DOMAIN_ID = 'mahjong-overview';
+const MAHJONG_GROUP_NAME = '麻将';
+const MAHJONG_VARIANT_DOMAINS = IA_DOMAINS.filter(
+  (d) => d.group === MAHJONG_GROUP_NAME && !d.overview && d.id.startsWith('mahjong-'),
+);
 
 /**
- * 玩法开关键的**默认值**（缺键/未加载时按它显示；键集合必须与 IA 的 headerKeys 一致）。
- * 只此一份 —— 不要在 buildGameHeader 里另写三元表达式。
+ * 玩法开关键的**默认值**（缺键/未加载时按它显示；键集合必须与 IA 的开关键一致）。
+ * 2026-12-05：组头总闸与两个麻将变体开关都显式登记；只此一份 ——
+ * 不要在 buildGameHeader 里另写三元表达式。
  */
 const GAME_SWITCH_DEFAULTS = {
   'game.doudizhu.enabled': true,
   'game.paodekuai.enabled': false,
   'game.mahjong.enabled': false,
+  'game.mahjong.xzdd.enabled': true,
+  'game.mahjong.xlch.enabled': false,
+  'game.mahjong.xzdd_hz.enabled': false,
+  'game.mahjong.xlch_hz.enabled': false,
+  'game.mahjong.tdh.enabled': false,
+  'game.mahjong.sx.enabled': false,
+  'game.mahjong.ermj.enabled': false,
 };
 
-/** IA 中所有玩法域的 headerKeys（顶部开关键的全局清单）。 */
-const GAME_SWITCH_KEYS = IA_DOMAINS.flatMap((d) => d.headerKeys ?? []);
+/**
+ * 顶层开关键（总闸）：组有 `groupHeaderKeys` 时用组头总闸（其下变体由总闸统管），
+ * 否则用域 headerKeys。`lastEnabledGameWarning` 的「可玩」口径按这套键 + 变体合成。
+ */
+const GAME_SWITCH_KEYS = CONFIG_IA.flatMap((g) => {
+  const masters = g.groupHeaderKeys ?? [];
+  return masters.length > 0 ? masters : g.domains.flatMap((d) => d.headerKeys ?? []);
+});
+
+/** 变体分组：组头总闸 ⇒ { name: 组名, keys: 子域变体开关键 }（关闭变体时的提示判据）。 */
+const GAME_SWITCH_VARIANTS = Object.fromEntries(
+  CONFIG_IA.filter((g) => (g.groupHeaderKeys ?? []).length > 0).map((g) => [
+    g.groupHeaderKeys[0],
+    { name: g.group, keys: g.domains.flatMap((d) => d.headerKeys ?? []) },
+  ]),
+);
 
 /**
- * 关闭一个玩法后，是否已经**没有任何**开放玩法（用于确认文案的加强提示）。
- * 纯函数（全部输入走参数）—— 静态闸用 vm 执行它做行为自证。
+ * 变体开关判据（纯函数）：关闭 target 变体后，同组是否已没有其它开启的变体。
+ * 仅变体键适用（非变体键返回 false）；与总闸判据分开 —— 关一个变体时只在另一变体也关才提示。
  */
-function lastEnabledGameWarning(currentConfig, targetKey, defaults, headerKeys) {
-  return headerKeys
-    .filter((k) => k !== targetKey)
-    .every((k) => (k in currentConfig ? currentConfig[k].value : defaults[k]) === false);
+function lastVariantWarning(currentConfig, targetKey, defaults, variantGroups) {
+  const group = Object.values(variantGroups).find((g) => g.keys.includes(targetKey));
+  if (!group) return false;
+  const enabled = (k) =>
+    (k !== targetKey ? (k in currentConfig ? currentConfig[k].value : defaults[k]) : false) === true;
+  return group.keys.filter((k) => k !== targetKey).every((k) => !enabled(k));
 }
 
-/** IA 表收录的全部键（用于求未分组差集；含玩法域的顶部开关键）。 */
+/**
+ * 总闸/玩法判据（纯函数）：关闭 target 后，是否已**没有任何**其它可玩玩法/变体
+ * （用于确认文案的加强提示）。组头总闸按「总闸开 && 任一变体开」才算可玩 ——
+ * 即“没有可玩变体”口径。
+ */
+function lastEnabledGameWarning(currentConfig, targetKey, defaults, switchKeys, variantGroups) {
+  const enabled = (k) =>
+    (k !== targetKey ? (k in currentConfig ? currentConfig[k].value : defaults[k]) : false) === true;
+  return switchKeys
+    .filter((k) => k !== targetKey)
+    .every((k) => {
+      const group = variantGroups[k];
+      if (!group) return !enabled(k);
+      return !(enabled(k) && group.keys.some(enabled));
+    });
+}
+
+/**
+ * 麻将变体大厅可见状态（纯函数；不依赖外部闭包，便于静态闸 new Function 提取）。
+ * 条件 = 总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空（2026-12-20 麻将总览片）。
+ * 开关缺键按 defaults 兜底、存在值严格 === true；场次缺键/坏值 false；
+ * 档位表仅非空数组算满足；规则仅非 null 非数组对象算「有」。
+ */
+function mahjongVariantState(currentConfig, variant, defaults) {
+  const readBool = (key, fallback) => {
+    if (!(key in currentConfig)) return fallback === true;
+    return currentConfig[key]?.value === true;
+  };
+  const masterKey = 'game.mahjong.enabled';
+  const masterLoaded = masterKey in currentConfig;
+  const masterOn = readBool(masterKey, defaults?.[masterKey]);
+  const variantKey = `game.mahjong.${variant}.enabled`;
+  const variantOn = readBool(variantKey, defaults?.[variantKey]);
+  const rooms = {
+    free: readBool(`game.mahjong.${variant}.freeRoomEnabled`, false),
+    gold: readBool(`game.mahjong.${variant}.goldRoomEnabled`, false),
+    friend: readBool(`game.mahjong.${variant}.friendRoomEnabled`, false),
+  };
+  const anyRoomOn = rooms.free || rooms.gold || rooms.friend;
+  const levelsKey = `game.levels.mahjong.${variant}`;
+  const levelsLoaded = levelsKey in currentConfig;
+  const levelsValue = currentConfig[levelsKey]?.value;
+  const levelsCount = Array.isArray(levelsValue) ? levelsValue.length : 0;
+  const levelsNonEmpty = levelsCount > 0;
+  const rulesKey = `game.mahjong.${variant}.rules`;
+  const rulesLoaded = rulesKey in currentConfig;
+  const rulesValue = currentConfig[rulesKey]?.value;
+  const rulesPresent =
+    rulesValue !== null && typeof rulesValue === 'object' && !Array.isArray(rulesValue);
+  const missing = [];
+  if (!masterOn) missing.push('总闸未开');
+  if (!variantOn) missing.push('变体开关未开');
+  if (!anyRoomOn) missing.push('场次全关');
+  if (!levelsNonEmpty) missing.push('档位表为空');
+  return {
+    variant,
+    masterLoaded,
+    masterOn,
+    variantOn,
+    rooms,
+    anyRoomOn,
+    levelsLoaded,
+    levelsCount,
+    levelsNonEmpty,
+    rulesLoaded,
+    rulesPresent,
+    missing,
+    visible: missing.length === 0,
+  };
+}
+
+/** 组头总闸键（组级 groupHeaderKeys 并集）：搜索/兜底按组头卡渲染，不落普通布尔行。 */
+const GROUP_HEADER_KEY_SET = new Set(CONFIG_IA.flatMap((g) => g.groupHeaderKeys ?? []));
+/** 组头键 ⇒ 组名（组头卡标题）。 */
+const GROUP_HEADER_LABELS = Object.fromEntries(
+  CONFIG_IA.flatMap((g) => (g.groupHeaderKeys ?? []).map((k) => [k, g.group])),
+);
+
+/** IA 表收录的全部键（用于求未分组差集；含组头总闸与玩法域开关键）。 */
 const IA_KEY_SET = new Set(
-  IA_DOMAINS.flatMap((d) => [...(d.headerKeys ?? []), ...d.tabs.flatMap((t) => t.keys)]),
+  IA_DOMAINS.flatMap((d) => [
+    ...d.groupHeaderKeys,
+    ...(d.headerKeys ?? []),
+    ...(d.tabs ?? []).flatMap((t) => t.keys),
+  ]),
 );
 /** 快照表外键的虚拟域（计数 0 时不渲染）。 */
 const UNGROUPED_DOMAIN_ID = '__ungrouped';
@@ -1117,27 +1885,50 @@ const DEFAULT_CFG_UI = () => ({ domainId: 'ddz', query: '', tabId: null, tabDoma
  * 左树配置叶 id ⇄ IA 域 id（HTML 静态树用固定叶 id；IA 表保留源生域 id）。
  * 顺序 = 左树渲染序；末项 = 动态「未分组」叶（计数 0 时隐藏）。
  * 2026-10-21：客户端接入已并入 risk 域页签，独立叶删除。
- * 2026-10-28：新增「四川麻将」域叶（玩法域 = 3：斗地主/跑得快/四川麻将；7+1 叶）。
+ * 2026-12-05：四川麻将拆成「血战到底 / 血流成河」两变体叶（组头总闸不占叶）。
  */
 const CFG_NAV = [
   { leaf: 'nav-cfg-ddz-btn', count: 'nav-count-ddz', domain: 'ddz' },
   { leaf: 'nav-cfg-pdk-btn', count: 'nav-count-pdk', domain: 'pdk' },
-  { leaf: 'nav-cfg-mahjong-btn', count: 'nav-count-mahjong', domain: 'mahjong' },
+  { leaf: 'nav-cfg-mahjong-overview-btn', count: 'nav-count-mahjong-overview', domain: 'mahjong-overview' },
+  { leaf: 'nav-cfg-mahjong-xzdd-btn', count: 'nav-count-mahjong-xzdd', domain: 'mahjong-xzdd' },
+  { leaf: 'nav-cfg-mahjong-xlch-btn', count: 'nav-count-mahjong-xlch', domain: 'mahjong-xlch' },
+  { leaf: 'nav-cfg-mahjong-xzdd_hz-btn', count: 'nav-count-mahjong-xzdd_hz', domain: 'mahjong-xzdd_hz' },
+  { leaf: 'nav-cfg-mahjong-xlch_hz-btn', count: 'nav-count-mahjong-xlch_hz', domain: 'mahjong-xlch_hz' },
+  { leaf: 'nav-cfg-mahjong-tdh-btn', count: 'nav-count-mahjong-tdh', domain: 'mahjong-tdh' },
+  { leaf: 'nav-cfg-mahjong-sx-btn', count: 'nav-count-mahjong-sx', domain: 'mahjong-sx' },
+  { leaf: 'nav-cfg-mahjong-ermj-btn', count: 'nav-count-mahjong-ermj', domain: 'mahjong-ermj' },
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
+  { leaf: 'nav-cfg-runtime-btn', count: 'nav-count-runtime', domain: 'runtimeOps' },
   { leaf: 'nav-cfg-dataad-btn', count: 'nav-count-dataad', domain: 'dataAds' },
+  { leaf: 'nav-cfg-invite-btn', count: 'nav-count-invite', domain: 'agent' },
   { leaf: 'nav-cfg-ungrouped-btn', count: 'nav-count-ungrouped', domain: UNGROUPED_DOMAIN_ID },
 ];
 
 /**
- * v2.1 简单键控件定稿表（72 键；其余 5 键由结构化编辑器承接，见 STRUCT_KEYS）。
+ * 左树组标题行（组头总闸状态；组头键不占叶，变体叶照旧点击切域）。
+ * updateCfgNav 先算叶显隐再算组标题 —— 子叶全隐藏时组标题一并隐藏。
+ */
+const CFG_GROUP_NAV = [
+  {
+    title: 'nav-group-mahjong',
+    state: 'nav-state-mahjong-group',
+    group: '麻将',
+    masterKey: 'game.mahjong.enabled',
+  },
+];
+
+/**
+ * v2.1 简单键控件定稿表（100 键；其余 9 键由结构化编辑器承接，见 STRUCT_KEYS）。
  * type：'bool' 开关 | 'number' 数字行 | 'text' 文本行；suffix 仅当 CONFIG_NOTES
  * 「取值」原文有量词时出现（无量词不给后缀，范围由详情行展示，勿臆造）。
  * label = 行卡片中文短名（效果图评审基线，改名须同步改方案与探针）。
  */
 const CONFIG_CONTROLS = {
-  // 斗地主（13 简单键；档位/机器人三键是结构化键）
+  // 斗地主（14 简单键；档位/机器人三键是结构化键）
+  'game.doudizhu.twoPlayerEnabled': { label: '开放 2 人场', type: 'bool' },
   'game.doudizhu.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.doudizhu.goldRoomEnabled': { label: '金币场', type: 'bool' },
   'game.doudizhu.friendRoomEnabled': { label: '好友房', type: 'bool' },
@@ -1221,24 +2012,99 @@ const CONFIG_CONTROLS = {
   'client.appEnabled': { label: 'App 端', type: 'bool' },
   'client.h5Enabled': { label: 'H5 端', type: 'bool' },
   'game.doudizhu.enabled': { label: '斗地主总开关', type: 'bool' },
-  // 四川麻将（9 简单键；档位表与规则 JSON 是结构化键）
+  // 四川麻将两变体（2026-12-05）：域总闸 + 每变体 9 简单键（档位表与规则是结构化键）
   'game.mahjong.enabled': { label: '麻将总开关', type: 'bool' },
-  'game.mahjong.freeRoomEnabled': { label: '免费场', type: 'bool' },
-  'game.mahjong.goldRoomEnabled': { label: '金币场', type: 'bool' },
-  'game.mahjong.friendRoomEnabled': { label: '好友房', type: 'bool' },
-  'game.mahjong.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
-  'game.mahjong.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
-  'game.mahjong.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
-  'game.mahjong.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
-  'game.mahjong.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xzdd.enabled': { label: '血战到底开关', type: 'bool' },
+  'game.mahjong.xzdd.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xzdd.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xzdd.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xzdd.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xzdd.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xzdd.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xlch.enabled': { label: '血流成河开关', type: 'bool' },
+  'game.mahjong.xlch.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xlch.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xlch.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xlch.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xlch.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xlch.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.tdh.enabled': { label: '广东推倒胡开关', type: 'bool' },
+  'game.mahjong.tdh.twoPlayerEnabled': { label: '广东推倒胡二人场开关', type: 'bool' },
+  'game.mahjong.tdh.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.tdh.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.tdh.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.tdh.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.tdh.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.tdh.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.tdh.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.tdh.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（tdh 不生效）', type: 'bool' },
+  'game.mahjong.sx.enabled': { label: '山西麻将开关', type: 'bool' },
+  'game.mahjong.sx.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.sx.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.sx.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.sx.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.sx.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.sx.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.sx.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.sx.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（sx 不生效）', type: 'bool' },
+  'game.mahjong.ermj.enabled': { label: '二人麻将开关', type: 'bool' },
+  'game.mahjong.ermj.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.ermj.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.ermj.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.ermj.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.ermj.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.ermj.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.ermj.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.ermj.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（ermj 不生效）', type: 'bool' },
+  'game.mahjong.xzdd_hz.enabled': { label: '红中血战到底开关', type: 'bool' },
+  'game.mahjong.xzdd_hz.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xzdd_hz.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xzdd_hz.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xzdd_hz.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd_hz.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xzdd_hz.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xzdd_hz.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xzdd_hz.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xlch_hz.enabled': { label: '红中血流成河开关', type: 'bool' },
+  'game.mahjong.xlch_hz.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.xlch_hz.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.xlch_hz.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.xlch_hz.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch_hz.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.xlch_hz.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.xlch_hz.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.xlch_hz.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
+  'game.mahjong.xzdd.exchangeThreeSelectable': { label: '大厅可选换三张（血战）', type: 'bool' },
+  'game.mahjong.xlch.exchangeThreeSelectable': { label: '大厅可选换三张（血流）', type: 'bool' },
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血战）', type: 'bool' },
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': { label: '大厅可选换三张（红中血流）', type: 'bool' },
+  // 紧急止血（2026-12-26，第 175/176 键）
+  'site.maintenanceEnabled': { label: '全站维护开关', type: 'bool' },
+  'auth.registerEnabled': { label: '暂停注册', type: 'bool' },
 };
 
-/** 7 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。 */
+/** 13 个结构化键（专属编辑器；不进 CONFIG_CONTROLS）。2026-12-18：新增山西麻将档位表与规则。 */
 const STRUCT_KEYS = new Set([
   'game.levels.doudizhu',
   'game.levels.paodekuai',
-  'game.levels.mahjong',
-  'game.mahjong.rules',
+  'game.levels.mahjong.xzdd',
+  'game.levels.mahjong.xlch',
+  'game.levels.mahjong.tdh',
+  'game.levels.mahjong.sx',
+  'game.levels.mahjong.ermj',
+  'game.levels.mahjong.xzdd_hz',
+  'game.levels.mahjong.xlch_hz',
+  'game.mahjong.xzdd.rules',
+  'game.mahjong.xlch.rules',
+  'game.mahjong.xzdd_hz.rules',
+  'game.mahjong.xlch_hz.rules',
+  'game.mahjong.tdh.rules',
+  'game.mahjong.sx.rules',
+  'game.mahjong.ermj.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -1247,12 +2113,170 @@ const STRUCT_KEYS = new Set([
 const STRUCT_META = {
   'game.levels.doudizhu': { label: '斗地主档位表' },
   'game.levels.paodekuai': { label: '跑得快档位表' },
-  'game.levels.mahjong': { label: '四川麻将档位表' },
-  'game.mahjong.rules': { label: '四川麻将规则' },
+  'game.levels.mahjong.xzdd': { label: '血战到底档位表' },
+  'game.levels.mahjong.xlch': { label: '血流成河档位表' },
+  'game.mahjong.xzdd.rules': { label: '血战到底规则' },
+  'game.mahjong.xlch.rules': { label: '血流成河规则' },
+  'game.levels.mahjong.tdh': { label: '广东推倒胡档位表' },
+  'game.mahjong.tdh.rules': { label: '广东推倒胡规则' },
+  'game.levels.mahjong.sx': { label: '山西麻将档位表' },
+  'game.mahjong.sx.rules': { label: '山西麻将规则' },
+  'game.levels.mahjong.ermj': { label: '二人麻将档位表' },
+  'game.mahjong.ermj.rules': { label: '二人麻将规则' },
+  'game.levels.mahjong.xzdd_hz': { label: '红中血战到底档位表' },
+  'game.mahjong.xzdd_hz.rules': { label: '红中血战到底规则' },
+  'game.levels.mahjong.xlch_hz': { label: '红中血流成河档位表' },
+  'game.mahjong.xlch_hz.rules': { label: '红中血流成河规则' },
   'pay.rechargePackages': { label: '充值档位表' },
   'game.doudizhu.robot.skillDistribution': { label: '机器人技能分布' },
   'game.doudizhu.robot.modelBySkill': { label: '各档模型' },
 };
+
+/* ── 后台「换三张模式」四态合并（2026-12-21 方案 B）────────────────────
+ * 成都四变体规则卡的 exchangeThreeEnabled 字段与独立简单行
+ * game.mahjong.<v>.exchangeThreeSelectable 合并为一个四态控件；底层仍写两个既有配置键。 */
+const EXCHANGE_THREE_MODES = [
+  { id: 'fixed_off', label: '固定关（不换三张）', enabled: false, selectable: false },
+  { id: 'fixed_on', label: '固定开（始终换三张）', enabled: true, selectable: false },
+  { id: 'selectable_off', label: '玩家可选（默认关）', enabled: false, selectable: true },
+  { id: 'selectable_on', label: '玩家可选（默认开）', enabled: true, selectable: true },
+];
+const MERGED_MODE_RULES_KEY = {
+  'game.mahjong.xzdd.exchangeThreeSelectable': 'game.mahjong.xzdd.rules',
+  'game.mahjong.xlch.exchangeThreeSelectable': 'game.mahjong.xlch.rules',
+  'game.mahjong.xzdd_hz.exchangeThreeSelectable': 'game.mahjong.xzdd_hz.rules',
+  'game.mahjong.xlch_hz.exchangeThreeSelectable': 'game.mahjong.xlch_hz.rules',
+};
+const MERGED_MODE_KEYS = new Set(Object.keys(MERGED_MODE_RULES_KEY));
+
+function exchangeModeId(enabled, selectable) {
+  const mode = EXCHANGE_THREE_MODES.find((m) => m.enabled === enabled && m.selectable === selectable);
+  return (mode ?? EXCHANGE_THREE_MODES[0]).id;
+}
+
+/** 递归深比较（键序无关；用于判断规则表单值相对快照是否变化）。 */
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    return a.every((v, i) => deepEqual(v, b[i]));
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
+}
+
+/** 规则卡内「换三张模式」行：div.mj-field 容器 + select.mj-select，返回 { row, read }。 */
+function buildExchangeThreeModeRow({ id, enabled, selectable, onChange }) {
+  const row = el('div', 'mj-field mj-exchange-mode');
+  row.dataset.field = 'exchangeThreeEnabled';
+  const label = el('label', 'mj-label', '换三张模式');
+  label.htmlFor = id;
+  row.append(label, el('code', 'mj-key', 'exchangeThreeEnabled + exchangeThreeSelectable'));
+  const select = document.createElement('select');
+  select.className = 'mj-select';
+  select.id = id;
+  for (const mode of EXCHANGE_THREE_MODES) {
+    const opt = document.createElement('option');
+    opt.value = mode.id;
+    opt.textContent = mode.label;
+    select.append(opt);
+  }
+  select.value = exchangeModeId(enabled, selectable);
+  select.addEventListener('change', onChange);
+  row.append(
+    select,
+    el(
+      'p',
+      'mj-note',
+      '固定开/关：玩法页开始游戏前不显示选项，按固定值执行（固定关时不进入换三张流程）。玩家可选：玩法页开始游戏前显示开/关，默认选中括号内选项，玩家可自行切换；保存同时写入规则 exchangeThreeEnabled 与可选开关。',
+    ),
+    el('p', 'mj-field-err'),
+  );
+  const read = () => {
+    const mode = EXCHANGE_THREE_MODES.find((m) => m.id === select.value) ?? EXCHANGE_THREE_MODES[0];
+    return { enabled: mode.enabled, selectable: mode.selectable };
+  };
+  return { row, read };
+}
+
+/**
+ * 规则卡共享保存（含换三张模式双键）：本地校验零请求 → 按值变化分派只写规则键/只写
+ * selectable 键/先规则后 selectable；第二次失败回滚规则原值（401 不回滚）。
+ */
+async function saveExchangeModeRules(
+  rulesKey,
+  selectableKey,
+  card,
+  readRules,
+  readMode,
+  { disableEl = null, onFailure = null } = {},
+) {
+  if (card.classList.contains('saving')) {
+    if (typeof onFailure === 'function') onFailure();
+    return false;
+  }
+  card.classList.add('saving');
+  if (disableEl) disableEl.disabled = true;
+  const fail = () => {
+    if (typeof onFailure === 'function') onFailure();
+    return false;
+  };
+  try {
+    let rulesValue;
+    try {
+      rulesValue = readRules();
+    } catch (err) {
+      setRowState(card, err.message, 'err');
+      return fail();
+    }
+    const prevRules = currentConfig[rulesKey]?.value;
+    const prevSelectable = currentConfig[selectableKey]?.value === true;
+    const mode = typeof readMode === 'function' ? readMode() : null;
+    const selectableChanged = mode !== null && mode.selectable !== prevSelectable;
+    const rulesChanged = !deepEqual(rulesValue, prevRules);
+    if (selectableChanged && !rulesChanged) {
+      const res = await putConfigKey(selectableKey, mode.selectable);
+      if (!res.ok) return fail();
+    } else if (rulesChanged && !selectableChanged) {
+      const res = await putConfigKey(rulesKey, rulesValue);
+      if (!res.ok) return fail();
+    } else if (rulesChanged && selectableChanged) {
+      const rulesRes = await putConfigKey(rulesKey, rulesValue);
+      if (!rulesRes.ok) return fail();
+      const selRes = await putConfigKey(selectableKey, mode.selectable);
+      if (!selRes.ok) {
+        const failed = fail();
+        if (selRes.status === 401) return failed;
+        card.classList.add('dirty');
+        if (prevRules !== undefined) {
+          const rb = await putConfigKey(rulesKey, prevRules, { quiet: true });
+          if (rb.ok) {
+            showMsg('换三张模式未生效，规则已恢复原值，请重试', 'err');
+          } else if (rb.status !== 401) {
+            showMsg('保存部分生效：请刷新后核对配置', 'err');
+          }
+        } else {
+          showMsg('保存部分生效：请刷新后核对配置', 'err');
+        }
+        return failed;
+      }
+    } else {
+      const res = await putConfigKey(rulesKey, rulesValue);
+      if (!res.ok) return fail();
+    }
+    drafts.delete(rulesKey);
+    drafts.delete(selectableKey);
+    await loadAll();
+    return true;
+  } finally {
+    card.classList.remove('saving');
+    if (disableEl) disableEl.disabled = false;
+  }
+}
 
 /* ── 四川麻将规则表单（2026-10-29）────────────────────────────────
  * 描述表是**纯字面量**（无外部标识符、无函数，可含注释）：protocol 门禁
@@ -1301,6 +2325,214 @@ const MAHJONG_RULES_FORM = {
     shiBaLuoHan: '十八罗汉',
     tianHu: '天胡',
     diHu: '地胡',
+  },
+  fanNotes: {
+    "pingHu": {
+      "desc": "任意合法胡牌型；不是其他主番时的兜底。",
+      "example": "1-2-3万 4-5-6万 7-8-9筒 3-4-5条 9-9条",
+      "playerCaveat": "即使番值配成 0，引擎仍按兜底 1 番处理。",
+      "wired": true
+    },
+    "duiDuiHu": {
+      "desc": "4 副刻子/杠 + 将，没有顺子。",
+      "example": "1-1-1万 5-5-5筒 8-8-8条 2-2-2-2万(杠) 9-9条",
+      "playerCaveat": "与七对互斥（七对不按对对胡算）。",
+      "wired": true
+    },
+    "qingYiSe": {
+      "desc": "全部牌为同一花色（万/筒/条），含副露。",
+      "example": "1-2-3万 4-5-6万 7-8-9万 2-3-4万 5-5万",
+      "playerCaveat": "与对对胡/七对等组合时，按更高的组合主番结算，不叠加。",
+      "wired": true
+    },
+    "daiYaoJiu": {
+      "desc": "每副面子都含 1 或 9，且将牌为 1/9；七对形态则每张都是 1/9。",
+      "example": "1-2-3万 7-8-9万 1-1-1筒 9-9-9筒 9-9万",
+      "playerCaveat": "七对形态按“全部牌为 1/9”判定。",
+      "wired": true
+    },
+    "qiDui": {
+      "desc": "14 张手牌组成 7 个对子，四张相同算两对。",
+      "example": "1-1万 2-2万 3-3万 5-5筒 7-7筒 9-9条 4-4条",
+      "playerCaveat": "七对要求无副露（不能有碰/杠）。",
+      "wired": true
+    },
+    "qingDui": {
+      "desc": "清一色 + 对对胡。",
+      "example": "1-1-1万 3-3-3万 5-5-5万 7-7-7万 9-9万",
+      "playerCaveat": "取代清一色/对对胡，不叠加。",
+      "wired": true
+    },
+    "jiangDui": {
+      "desc": "对对胡且全部牌点数为 2/5/8。",
+      "example": "2-2-2万 5-5-5筒 8-8-8条 2-2-2-2筒(杠) 5-5条",
+      "playerCaveat": "全部牌（含副露）都须是 2/5/8，将牌也是。",
+      "wired": true
+    },
+    "longQiDui": {
+      "desc": "七对中含至少 1 组未杠的四张（四张算两对）。",
+      "example": "1-1万 2-2万 3-3万 5-5-5-5筒 7-7条 9-9条",
+      "playerCaveat": "该定义四张不再计“根”。",
+      "wired": true
+    },
+    "qingQiDui": {
+      "desc": "清一色 + 七对。",
+      "example": "1-1万 2-2万 3-3万 5-5万 7-7万 8-8万 9-9万",
+      "playerCaveat": "取代清一色/七对，不叠加。",
+      "wired": true
+    },
+    "qingYaoJiu": {
+      "desc": "清一色 + 带幺九。",
+      "example": "1-2-3万 1-2-3万 7-8-9万 7-8-9万 1-1万",
+      "playerCaveat": "取代清一色/带幺九，不叠加。",
+      "wired": true
+    },
+    "qingLongQiDui": {
+      "desc": "清一色 + 龙七对（含至少 1 组未杠四张）。",
+      "example": "1-1万 2-2万 3-3万 5-5-5-5万 7-7万 9-9万",
+      "playerCaveat": "取代清一色/七对/龙七对；定义四张不计根。",
+      "wired": true
+    },
+    "gangShangHua": {
+      "desc": "杠后补牌自摸胡。",
+      "example": "任意杠 → 补牌成胡（如暗杠 5-5-5-5筒 后补到 9条 自摸）",
+      "playerCaveat": "按自摸收付；加番后仍受封顶限制。",
+      "wired": true
+    },
+    "gangShangPao": {
+      "desc": "杠后打出的牌被别人点炮胡。",
+      "example": "A 杠后打出 3万，B 用 3万 胡",
+      "playerCaveat": "胡家加番；杠分按“杠分转移”配置处理。",
+      "wired": true
+    },
+    "qiangGangHu": {
+      "desc": "抢别人补杠（弯杠）的牌胡。",
+      "example": "A 碰 5筒 后补杠第 4 张 5筒，B 用 5筒 胡",
+      "playerCaveat": "只能抢补杠，暗杠不可抢；被抢则杠无效、杠分退回。",
+      "wired": true
+    },
+    "jinGouDiao": {
+      "desc": "对对胡形态且单吊：胡牌张作将。",
+      "example": "1-1-1万 5-5-5筒 8-8-8条 9-9-9万 + 单吊 3条",
+      "playerCaveat": "加在已成立的主番上（通常为对对胡），不是独立主番。",
+      "wired": true
+    },
+    "gen": {
+      "desc": "四张相同且未杠，每组计一份。",
+      "example": "手里 5-5-5-5筒 未杠 ⇒ 计 1 组根",
+      "playerCaveat": "龙七对/清龙七对的定义四张不计根；“根包含杠”开启时副露杠也计根。",
+      "wired": true
+    },
+    "ziMo": {
+      "desc": "自摸时按本值加番。",
+      "example": "自摸胡牌 ⇒ 按本值加番",
+      "playerCaveat": "仅“自摸加成 = 番+1”时读取本值；每家多付 1×底/无加成两种模式不读。",
+      "wired": true
+    },
+    "root": {
+      "desc": "每组未杠四张加一份；“根包含杠”开启时副露杠也计。",
+      "example": "2 组未杠四张 ⇒ 计 2 份",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "allPungs": {
+      "desc": "碰碰胡（4 副刻子/杠 + 将）时加一份。",
+      "example": "1-1-1万 5-5-5筒 8-8-8条 2-2-2-2万(杠) 9-9条",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "goldenWait": {
+      "desc": "金钩钓（对对胡且单吊）时加一份。",
+      "example": "四副刻子/杠已成型，单吊将牌胡出",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "fullFlush": {
+      "desc": "清一色时加一份。",
+      "example": "1-2-3万 4-5-6万 7-8-9万 2-3-4万 5-5万",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "sevenPairs": {
+      "desc": "七对时加一份。",
+      "example": "1-1万 2-2万 3-3万 5-5筒 7-7筒 9-9条 4-4条",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "winAfterKong": {
+      "desc": "杠上花（杠后补牌自摸）时加一份。",
+      "example": "杠后补牌自摸",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "shootAfterKong": {
+      "desc": "杠上炮（杠后打出的牌被胡）时加一份。",
+      "example": "杠后打出的牌被点炮胡",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "robbingKong": {
+      "desc": "抢杠胡时加一份。",
+      "example": "抢补杠胡",
+      "playerCaveat": "仅加法番表口径生效。",
+      "wired": true
+    },
+    "underTheSea": {
+      "desc": "海底（牌墙摸空后的最后一张牌成胡）时加一份。",
+      "example": "牌墙余 0 时胡最后一张",
+      "playerCaveat": "仅加法番表口径生效；与可选番“海底”同一判定，按当前计分方式只读其中一张表。",
+      "wired": true
+    },
+    "duanYaoJiu": {
+      "desc": "胡牌时全部牌（含副露）没有 1/9，加一份。",
+      "example": "2-3-4万 5-6-7万 3-4-5筒 6-7-8筒 5-5筒",
+      "playerCaveat": "仅命名番表口径生效；含任意 1/9 即不成立。",
+      "wired": true
+    },
+    "haiDi": {
+      "desc": "海底：牌墙摸空后的最后一张牌成胡（自摸或点炮）时加一份。",
+      "example": "牌墙余 0 时胡最后一张",
+      "playerCaveat": "仅命名番表口径生效；与加法表 underTheSea 同一判定，按当前计分方式只读其中一张表。",
+      "wired": true
+    },
+    "perGang": {
+      "desc": "每个副露杠加一份（明杠/补杠/暗杠都算）。",
+      "example": "2 个杠 ⇒ 计 2 份",
+      "playerCaveat": "仅命名番表口径生效；杠分（刮风下雨）另算，与本番叠加。",
+      "wired": true
+    },
+    "shuangLong": {
+      "desc": "主番候选：七对且含至少 2 组未杠四张。",
+      "example": "1-1万 2-2万 3-3-3-3筒 5-5-5-5条 7-7万",
+      "playerCaveat": "与其他主番取最高，不是另加番；这些四张仍计入根。",
+      "wired": true
+    },
+    "sanLong": {
+      "desc": "主番候选：七对且含至少 3 组未杠四张。",
+      "example": "1-1万 2-2-2-2万 3-3-3-3筒 5-5-5-5条",
+      "playerCaveat": "与其他主番取最高，不是另加番；这些四张仍计入根。",
+      "wired": true
+    },
+    "shiBaLuoHan": {
+      "desc": "主番候选：对对胡且至少 4 个副露杠。",
+      "example": "4 个杠 + 将牌",
+      "playerCaveat": "按副露杠数判定；手牌未杠四张不算。",
+      "wired": true
+    },
+    "tianHu": {
+      "desc": "主番候选：天胡（庄家第一手自成胡）。",
+      "example": "庄家发牌/换三张定缺后未出牌，首摸即成胡",
+      "playerCaveat": "默认 0 关闭；后台配 >0 启用。成立时只算该主番，不再叠加其他主番/另加番。",
+      "adminOnly": "触发：庄家自摸，且全场弃牌数为 0、未发生杠/胡、非杠后补牌。",
+      "wired": true
+    },
+    "diHu": {
+      "desc": "主番候选：地胡（闲家胡庄家本局第一张弃牌）。",
+      "example": "庄家打出本局第一张牌，闲家用该牌点炮胡",
+      "playerCaveat": "默认 0 关闭；后台配 >0 启用。抢杠、庄家胡、已有杠/第二张弃牌不触发；成立时只算该主番。",
+      "adminOnly": "触发：非庄家点炮胡庄家本局第一张弃牌（全场弃牌数=1、无杠/无胡、非抢杠）。",
+      "wired": true
+    }
   },
   tables: {
     fanTable: {
@@ -1418,10 +2650,10 @@ const MAHJONG_RULES_FORM = {
           type: 'enum',
           options: [
             ['off', '不过水（可立即再胡）'],
-            ['sameTile', '同张不可再胡'],
-            ['sameTileOrHigherFan', '同张需番更高'],
+            ['sameTile', '自己摸牌前不可再胡同一张'],
+            ['sameTileOrHigherFan', '自己摸牌前同一张需番更高'],
           ],
-          note: '过水：off = 过胡后可立即再胡；sameTile = 同一张牌过胡后本局不能再胡同一张；sameTileOrHigherFan = 同上，但番更高可胡。（代码未实现「自己摸牌后解禁」，与文档 §3 有差异，另立片对账。）',
+          note: '过水：off = 过胡后可立即再胡；sameTile/sameTileOrHigherFan = 过胡后到自己的下一次摸牌前不能再胡同一张（自己摸牌/杠后补牌后解除）。',
         },
       ],
     },
@@ -1490,13 +2722,14 @@ const MAHJONG_RULES_FORM = {
         { path: 'chajiaoEnabled', label: '查大叫', type: 'bool', note: '查大叫：荒庄时未听牌者赔每个听牌者「该听牌者最大可胡番」；花猪不参与。' },
         {
           path: 'chajiaoAllSameState',
-          label: '全员同状态',
+          label: '全员同状态（已废弃）',
           type: 'enum',
+          deprecated: true,
           options: [
-            ['none', '不结算（当前实现与「照常赔付」同义）'],
-            ['pay', '照常赔付'],
+            ['none', '同义（已废弃）'],
+            ['pay', '同义（已废弃）'],
           ],
-          note: '当前代码两档无可观测差异（settle.ts 的守卫分支不产生查叫事件）；文档描述的差异尚未实现，另立片对账。',
+          note: '已废弃：两档无可观测差异，引擎不再读取；表单隐藏并保留原值兼容旧快照。',
         },
       ],
     },
@@ -1510,6 +2743,788 @@ const MAHJONG_RULES_FORM = {
       ],
     },
   ],
+};
+
+/* ── 红中麻将规则表单（2026-12-20，方案 A）──────────────────────────
+ * 纯字面量：protocol 门禁 admin-hz-rules-form.gate.test.ts 从本文件提取它，
+ * 用真 parseHzRules / parseMahjongRules 验证 hz 字段集合、默认值、枚举、依赖。
+ * 顶层四川字段与番表复用 MAHJONG_RULES_FORM 的 8 组（同一份描述表）。
+ * 字符串与注释内容不放花括号（静态闸 balancedBlock 不跳字符串/注释）。 */
+const HZ_PRESET_LABEL = '成都红中麻将';
+
+const HZ_RULES_FORM = {
+  defaults: {
+    preset: 'chengdu_hz',
+    rulesVersion: 1,
+    scoringPolicy: 'named',
+    fanBase: 1,
+    fanCap: 6,
+    fanTable: {
+      pingHu: 1,
+      duiDuiHu: 2,
+      qingYiSe: 3,
+      daiYaoJiu: 3,
+      qiDui: 3,
+      qingDui: 4,
+      jiangDui: 4,
+      longQiDui: 5,
+      qingQiDui: 5,
+      qingYaoJiu: 5,
+      qingLongQiDui: 6,
+      gangShangHua: 1,
+      gangShangPao: 1,
+      qiangGangHu: 1,
+      jinGouDiao: 1,
+      gen: 1,
+      ziMo: 1,
+    },
+    additiveFanTable: {},
+    rootIncludesKong: false,
+    selfDrawMode: 'addBase',
+    minFanToHu: 0,
+    exchangeThreeEnabled: true,
+    exchangeDirection: 'random',
+    lastFourForcedHu: true,
+    passHuMode: 'sameTileOrHigherFan',
+    directGangMode: 'contract',
+    gangTransfer: 'toEachWinner',
+    refundOnDraw: 'nonReadyAll',
+    huazhuMode: 'payEach',
+    huazhuPayees: 'active',
+    chajiaoEnabled: true,
+    chajiaoAllSameState: 'pay',
+    optionalFans: {
+      duanYaoJiu: 0,
+      haiDi: 0,
+      perGang: 0,
+      shuangLong: 0,
+      sanLong: 0,
+      shiBaLuoHan: 0,
+      tianHu: 0,
+      diHu: 0,
+    },
+    claimWindowMs: 5000,
+    exchangeWindowMs: 15000,
+    lackWindowMs: 15000,
+    hz: {
+      hongzhong: {
+        discardable: true,
+        discardHuable: false,
+        discardMeldable: false,
+        meldable: false,
+        exchangeable: false,
+      },
+      wildcard: {
+        substituteLackSuit: false,
+        allowOverFour: true,
+        asWinningTile: true,
+        useInClaims: false,
+      },
+      fan: {
+        effectivePatterns: true,
+        sevenPairsWithWildcard: true,
+        wildcardRoot: false,
+        wildcardLongQiDui: false,
+        goldenWaitMode: 'natural',
+      },
+      other: {
+        tingIncludesRedDragon: true,
+      },
+    },
+  },
+  topNotes: {
+    exchangeThreeEnabled: '是否启用换三张流程（开局按交换方向换牌后再定缺）。',
+    lastFourForcedHu: '牌墙最后四张时，听牌者摸到可胡之牌强制胡牌。',
+    claimWindowMs: '出牌响应窗口时长（毫秒）。',
+    exchangeWindowMs: '换三张选牌窗口时长（毫秒）。',
+    lackWindowMs: '定缺选门窗口时长（毫秒）。',
+    fanBase: '番数起算基准：1 表示番从 1 起算，0 表示 0 番按 1 倍底结算。',
+  },
+  groups: [
+    {
+      id: 'hzHongzhong',
+      title: '红中相关',
+      note: '红中/癞子/番型/副露/换三张等红中规则行为均已实现。以下开关控制红中作为万能癞子的基本行为与副露、换三张。',
+      fields: [
+        {
+          path: 'hz.hongzhong.discardable',
+          label: '红中可打出',
+          type: 'bool',
+          note: '默认开。红中可正常打出；关闭后红中不可主动打出，仅当手中没有任何可合法打出的非红中牌时作为兜底可打。',
+        },
+        {
+          path: 'hz.hongzhong.discardHuable',
+          label: '红中可点炮胡',
+          type: 'bool',
+          requires: ['hz.hongzhong.discardable', 'hz.wildcard.asWinningTile'],
+          note: '默认关。打出的红中可被点炮胡；需要同时开启「红中可打出」与「红中可作胡牌张」。',
+        },
+        {
+          path: 'hz.hongzhong.discardMeldable',
+          label: '红中可被碰/杠',
+          type: 'bool',
+          requires: ['hz.hongzhong.meldable', 'hz.hongzhong.discardable'],
+          note: '默认关。打出的红中可被碰/直杠（天然红中按字牌）；需要同时开启「天然红中可碰/杠」与「红中可打出」。',
+        },
+        {
+          path: 'hz.hongzhong.meldable',
+          label: '天然红中可碰/杠',
+          type: 'bool',
+          note: '默认关。天然红中可碰/杠/暗杠/补杠（字牌副露）；手牌内红中仍作癞子参与胡牌分解。',
+        },
+        {
+          path: 'hz.hongzhong.exchangeable',
+          label: '红中可参与换三张',
+          type: 'bool',
+          note: '默认关。换三张选牌可含红中补任意花色，三张全红中亦可。',
+        },
+      ],
+    },
+    {
+      id: 'hzWildcard',
+      title: '癞子相关',
+      fields: [
+        {
+          path: 'hz.wildcard.substituteLackSuit',
+          label: '癞子可代缺门牌',
+          type: 'bool',
+          note: '默认关。仅手牌分解可代缺门牌；碰/杠响应仍不能代缺门牌。',
+        },
+        {
+          path: 'hz.wildcard.allowOverFour',
+          label: '有效牌可超过四张',
+          type: 'bool',
+          note: '默认开。代位后手牌与副露的有效牌同型允许超过 4 张；关闭则任一同型不得超过 4 张。',
+        },
+        {
+          path: 'hz.wildcard.asWinningTile',
+          label: '红中可作胡牌张',
+          type: 'bool',
+          note: '默认开。红中可作自摸/点炮/抢杠的胡牌张总闸；关闭后红中不能作为任何胡牌张，且「红中可点炮胡」必须关闭。',
+        },
+        {
+          path: 'hz.wildcard.useInClaims',
+          label: '癞子可参与碰/杠副露',
+          type: 'bool',
+          note: '默认关。红中可替任意非缺门数牌参与碰/直杠响应；不能用于暗杠，被响应牌为红中时走字牌副露开关。',
+        },
+      ],
+    },
+    {
+      id: 'hzFan',
+      title: '番型相关',
+      fields: [
+        {
+          path: 'hz.fan.effectivePatterns',
+          label: '按有效牌判定番型',
+          type: 'bool',
+          note: '默认开。清一色/带幺九/将对/全 258/对对胡等按红中代位后的有效牌判定；关闭后含癞子代位的分解不成立这些番型。',
+        },
+        {
+          path: 'hz.fan.sevenPairsWithWildcard',
+          label: '七对允许红中补对',
+          type: 'bool',
+          note: '默认开。七对允许红中补单张或两红中成对；关闭后含红中的手牌不能走七对，天然七对不受影响。',
+        },
+        {
+          path: 'hz.fan.wildcardRoot',
+          label: '癞子代位计根',
+          type: 'bool',
+          note: '默认关。红中代位凑成的有效四张可计根；每型最多 1 根，天然四张与癞子合并不重复计根。',
+        },
+        {
+          path: 'hz.fan.wildcardLongQiDui',
+          label: '癞子可成龙七对',
+          type: 'bool',
+          note: '默认关。七对中红中代位凑成的四张可触发龙七对/清龙七对/双龙/三龙。',
+        },
+        {
+          path: 'hz.fan.goldenWaitMode',
+          label: '金钩钓判定模式',
+          type: 'enum',
+          options: [
+            ['off', '关闭（金钩钓恒不成立）'],
+            ['natural', '自然（仅天然胡牌张在将牌）'],
+            ['effective', '有效（红中作胡牌张且将牌含红中可成立）'],
+          ],
+          note: '默认 natural。按每个胡牌分解判定，与自摸/点炮无关，真实对局与听牌/查叫同口径。',
+        },
+      ],
+    },
+    {
+      id: 'hzOther',
+      title: '其余规则',
+      note: '听牌/查叫相关的红中行为。',
+      fields: [
+        {
+          path: 'hz.other.tingIncludesRedDragon',
+          label: '听牌/查叫包含红中',
+          type: 'bool',
+          note: '默认开。关闭后听牌提示、查叫、荒庄退税均不把红中列为胡张；实际对局自摸/点炮红中仍按「红中可作胡牌张」结算。',
+        },
+      ],
+    },
+  ],
+};
+
+/* ── 广东推倒胡规则表单（2026-12-17，方案 A）────────────────────────
+ * 与四川表单同款纪律：描述表是**纯字面量**（无外部标识符、无函数、无正则；字符串内不放花括号），
+ * protocol 门禁 packages/protocol/src/mahjong/admin-tdh-rules-form.gate.test.ts 会从本文件提取它，
+ * 用真 parseMahjongRules 验证键集/范围/默认值——改这里必须同步协议。 */
+const TDH_RULES_FORM = {
+  // 归一化快照里 `DEFAULT_TUIDAOHU_RULES` 携带的四川遗留字段：读取忽略、保存不写回。
+  legacyTop: [
+    'scoringPolicy',
+    'fanBase',
+    'fanCap',
+    'fanTable',
+    'additiveFanTable',
+    'rootIncludesKong',
+    'selfDrawMode',
+    'minFanToHu',
+    'exchangeThreeEnabled',
+    'exchangeDirection',
+    'lastFourForcedHu',
+    'passHuMode',
+    'directGangMode',
+    'gangTransfer',
+    'refundOnDraw',
+    'huazhuMode',
+    'huazhuPayees',
+    'chajiaoEnabled',
+    'chajiaoAllSameState',
+    'optionalFans',
+    'exchangeWindowMs',
+    'lackWindowMs',
+  ],
+  defaults: {
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    tdh: {
+      allowChi: false,
+      allowDiscardWin: false,
+      allowMultiWin: false,
+      allowRobKong: true,
+      refundGangOnDraw: false,
+      drawWallLeft: 10,
+      gangScores: { melded: 3, added: 1, concealed: 2 },
+      multipliers: {
+        selfDraw: 2,
+        winAfterKong: 2,
+        robbingKong: 2,
+        shootAfterKong: 2,
+        menQing: 2,
+        duanYaoJiu: 2,
+        allYaoJiu: 2,
+        haiDi: 2,
+      },
+      fanTable: {
+        jiHu: 1,
+        pengPengHu: 2,
+        qiDui: 2,
+        hunYiSe: 2,
+        qingYiSe: 4,
+        haoHuaQiDui: 4,
+        hunPeng: 4,
+        hunYaoJiu: 6,
+        xiaoSanYuan: 6,
+        xiaoSiXi: 6,
+        qingPeng: 6,
+        qingQiDui: 6,
+        ziYiSe: 8,
+        qingYaoJiu: 8,
+        daSanYuan: 8,
+        daSiXi: 10,
+        shiSanYao: 10,
+      },
+      ghost: {
+        mode: 'none',
+        discardable: false,
+        fullGhostsHu: true,
+        noGhostMultiplier: 2,
+        manGuiFan: 6,
+      },
+      maCount: 0,
+      twoPlayer: {
+        drawWallLeft: 4,
+        refundGangOnDraw: true,
+        ghost: {
+          mode: 'flowers',
+          discardable: false,
+          fullGhostsHu: true,
+          noGhostMultiplier: 2,
+          manGuiFan: 6,
+        },
+        maCount: 4,
+      },
+    },
+  },
+  groups: [
+    {
+      id: 'switches',
+      title: '动作与胡牌开关',
+      note: '一炮多响仅在点炮/抢杠时生效。',
+      fields: [
+        { path: 'tdh.allowChi', type: 'bool', label: '允许吃牌', note: '下家可吃上家弃牌' },
+        { path: 'tdh.allowDiscardWin', type: 'bool', label: '允许点炮胡', note: '放炮者付底分×总倍数' },
+        { path: 'tdh.allowMultiWin', type: 'bool', label: '一炮多响', note: '仅点炮/抢杠时生效' },
+        { path: 'tdh.allowRobKong', type: 'bool', label: '允许抢杠胡', note: '允许抢补杠胡；被抢者包三家' },
+        { path: 'tdh.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '流局时每条杠生成反向退回' },
+      ],
+    },
+    {
+      id: 'pacing',
+      title: '节奏与流局',
+      fields: [
+        {
+          path: 'claimWindowMs',
+          type: 'int',
+          min: 1000,
+          max: 60000,
+          unit: '毫秒',
+          label: '响应窗口',
+          note: '超时自动过（不自动胡/碰/杠/吃）',
+        },
+        {
+          path: 'tdh.drawWallLeft',
+          type: 'int',
+          min: 0,
+          max: 32,
+          unit: '张',
+          label: '流局阈值',
+          note: '牌墙剩余 ≤ 本值即流局；10=5 墩，0=摸空',
+        },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠分倍数',
+      note: '倍底分，0=不计分。',
+      fields: [
+        {
+          path: 'tdh.gangScores.melded',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '明杠（直杠）',
+          note: '点杠者付 倍数×底分',
+        },
+        {
+          path: 'tdh.gangScores.added',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '补杠（弯杠）',
+          note: '其余三家各付 倍数×底分',
+        },
+        {
+          path: 'tdh.gangScores.concealed',
+          type: 'int',
+          min: 0,
+          max: 10,
+          unit: '倍',
+          label: '暗杠（下雨）',
+          note: '其余三家各付 倍数×底分',
+        },
+      ],
+    },
+    {
+      id: 'multipliers',
+      title: '附加倍率',
+      note: '多项可同时成立并相乘；1=关闭该项。',
+      fields: [
+        { path: 'tdh.multipliers.selfDraw', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸', note: '自摸胡' },
+        {
+          path: 'tdh.multipliers.winAfterKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '杠上开花',
+          note: '杠后补牌自摸',
+        },
+        {
+          path: 'tdh.multipliers.robbingKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '抢杠胡',
+          note: '抢杠自动计入',
+        },
+        {
+          path: 'tdh.multipliers.shootAfterKong',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '杠上炮',
+          note: '杠后补牌弃牌被点炮（仅点炮胡）',
+        },
+        {
+          path: 'tdh.multipliers.menQing',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '门清',
+          note: '无任何副露（暗杠也算副露）',
+        },
+        {
+          path: 'tdh.multipliers.duanYaoJiu',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '断幺九',
+          note: '全牌无 1/9/字牌',
+        },
+        {
+          path: 'tdh.multipliers.allYaoJiu',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '全带幺',
+          note: '每副面子/将都含 1/9/字牌（七对/十三幺不触发）',
+        },
+        {
+          path: 'tdh.multipliers.haiDi',
+          type: 'int',
+          min: 1,
+          max: 10,
+          unit: '倍',
+          label: '海底',
+          note: '胡牌时牌墙剩余 ≤ 流局阈值',
+        },
+      ],
+    },
+    {
+      id: 'ghost',
+      title: '鬼牌（二人场）',
+      note: '鬼牌仅二人场生效；4 人场强制关闭。',
+      fields: [
+        {
+          path: 'tdh.twoPlayer.ghost.mode',
+          type: 'enum',
+          options: [
+            ['none', '无鬼'],
+            ['baiBan', '白板做鬼'],
+            ['hongZhong', '红中做鬼'],
+            ['flowers', '梅兰竹菊（140 张）'],
+            ['fan', '翻鬼'],
+            ['fanDouble', '翻双鬼'],
+          ],
+          label: '鬼牌模式',
+          note: '鬼牌可作万能牌参与胡牌；不可碰/杠/吃。',
+        },
+        { path: 'tdh.twoPlayer.ghost.discardable', type: 'bool', label: '鬼牌可打出', note: '打出的鬼牌无人可响应；手牌全鬼时例外允许打出' },
+        { path: 'tdh.twoPlayer.ghost.fullGhostsHu', type: 'bool', label: '满鬼直接胡', note: '手牌 4 张鬼牌可自摸直接胡' },
+        { path: 'tdh.twoPlayer.ghost.noGhostMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '无鬼加倍', note: '胡牌不含鬼牌时额外乘的倍率' },
+        { path: 'tdh.twoPlayer.ghost.manGuiFan', type: 'int', min: 1, max: 64, unit: '倍', label: '满鬼牌型倍数', note: '满鬼直接胡的基础倍数' },
+      ],
+    },
+    {
+      id: 'ma',
+      title: '买马（二人场）',
+      fields: [
+        { path: 'tdh.twoPlayer.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '胡牌后翻马张数；0=不买马' },
+      ],
+    },
+    {
+      id: 'twoPlayer',
+      title: '二人场覆盖',
+      note: '仅 2 人场生效；未列字段继承基础规则。',
+      fields: [
+        { path: 'tdh.twoPlayer.drawWallLeft', type: 'int', min: 0, max: 32, unit: '张', label: '流局阈值', note: '2 人场牌墙剩余 ≤ 本值流局' },
+        { path: 'tdh.twoPlayer.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '2 人场默认退杠' },
+      ],
+    },
+    {
+      id: 'fanTable',
+      title: '牌型倍数表',
+      table: 'tdh.fanTable',
+      note: '取满足条件的最大倍数（不叠加）；同值按固定优先级；0=0 倍（全部为 0 时回落 1）。',
+    },
+  ],
+  tables: {
+    'tdh.fanTable': {
+      min: 0,
+      max: 64,
+      keys: [
+        'jiHu',
+        'pengPengHu',
+        'qiDui',
+        'hunYiSe',
+        'qingYiSe',
+        'haoHuaQiDui',
+        'hunPeng',
+        'hunYaoJiu',
+        'xiaoSanYuan',
+        'xiaoSiXi',
+        'qingPeng',
+        'qingQiDui',
+        'ziYiSe',
+        'qingYaoJiu',
+        'daSanYuan',
+        'daSiXi',
+        'shiSanYao',
+      ],
+    },
+  },
+  fanLabels: {
+    jiHu: '鸡胡',
+    pengPengHu: '碰碰胡',
+    qiDui: '七对',
+    hunYiSe: '混一色',
+    qingYiSe: '清一色',
+    haoHuaQiDui: '豪华七对',
+    hunPeng: '混碰',
+    hunYaoJiu: '混幺九',
+    xiaoSanYuan: '小三元',
+    xiaoSiXi: '小四喜',
+    qingPeng: '清碰',
+    qingQiDui: '清七对',
+    ziYiSe: '字一色',
+    qingYaoJiu: '清幺九',
+    daSanYuan: '大三元',
+    daSiXi: '大四喜',
+    shiSanYao: '十三幺',
+  },
+  fanNotes: {
+    jiHu: { desc: '鸡胡：未命中其它牌型的基础型' },
+    pengPengHu: { desc: '碰碰胡：全刻子/杠，无顺子' },
+    qiDui: { desc: '七对：无副露、7 对；四张计两对' },
+    hunYiSe: { desc: '混一色：恰一门数牌 + 至少一张字牌' },
+    qingYiSe: { desc: '清一色：恰一门数牌、无字牌' },
+    haoHuaQiDui: { desc: '豪华七对：七对中至少一个四张同牌' },
+    hunPeng: { desc: '混碰：混一色 + 碰碰胡' },
+    hunYaoJiu: { desc: '混幺九：全为 1/9/字牌且数牌与字牌都有（标准型）' },
+    xiaoSanYuan: { desc: '小三元：两种箭牌刻子 + 第三种箭牌将' },
+    xiaoSiXi: { desc: '小四喜：三种风牌刻子 + 第四种风牌将' },
+    qingPeng: { desc: '清碰：清一色 + 碰碰胡' },
+    qingQiDui: { desc: '清七对：清一色 + 七对' },
+    ziYiSe: { desc: '字一色：全字牌' },
+    qingYaoJiu: { desc: '清幺九：全为同一门数牌 1/9' },
+    daSanYuan: { desc: '大三元：三种箭牌刻子' },
+    daSiXi: { desc: '大四喜：四种风牌刻子' },
+    shiSanYao: { desc: '十三幺：无副露；13 种幺九/字牌各至少 1 张且恰 1 种重复成对' },
+  },
+};
+
+/* ── 山西麻将规则表单（2026-12-24）──────────────────────────────────
+ * 纯字面量：protocol 门禁 admin-sx-rules-form.gate.test.ts 从本文件提取它，
+ * 用真 parseMahjongRules 验证字段/范围/默认值/互斥。 */
+const SX_RULES_FORM = {
+  legacyTop: [
+    'scoringPolicy',
+    'fanBase',
+    'fanCap',
+    'fanTable',
+    'additiveFanTable',
+    'rootIncludesKong',
+    'selfDrawMode',
+    'minFanToHu',
+    'exchangeThreeEnabled',
+    'exchangeDirection',
+    'lastFourForcedHu',
+    'passHuMode',
+    'directGangMode',
+    'gangTransfer',
+    'refundOnDraw',
+    'huazhuMode',
+    'huazhuPayees',
+    'chajiaoEnabled',
+    'chajiaoAllSameState',
+    'optionalFans',
+    'exchangeWindowMs',
+    'lackWindowMs',
+  ],
+  defaults: {
+    preset: 'shanxi',
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    sx: {
+      tingMode: 'none',
+      lackMode: 'none',
+      jiangMode: 'any',
+      allowDiscardWin: true,
+      allowMultiWin: false,
+      allowRobKong: true,
+      scoringMode: 'fan',
+      baopaiMode: 'none',
+      refundGangOnDraw: false,
+      drawWallStacks: 7,
+      drawWallStacksPerGang: 1,
+      dealerMultiplier: 1,
+      gangScores: { melded: 1, added: 1, concealed: 2 },
+      multipliers: { selfDraw: 2, winAfterKong: 2, robbingKong: 2, haiDi: 2 },
+      pointMinSelfDraw: 3,
+      pointMinDiscardWin: 6,
+      pointSelfDrawMultiplier: 2,
+      fanTable: {
+        pingHu: 1,
+        pengPengHu: 2,
+        qiDui: 2,
+        qingYiSe: 4,
+        haoHuaQiDui: 4,
+        yiTiaoLong: 4,
+        qingLong: 8,
+        ziYiSe: 8,
+        shiSanYao: 8,
+      },
+    },
+  },
+  groups: [
+    {
+      id: 'modes',
+      title: '玩法模式',
+      note: '报听、缺门、将牌与包牌模式。',
+      fields: [
+        {
+          path: 'sx.tingMode',
+          type: 'enum',
+          label: '报听模式',
+          options: [
+            ['none', '不强制报听'],
+            ['required', '必须报听才能胡'],
+          ],
+          note: 'required 时须先报听；报听后每回合只能打刚摸的牌，且不能再碰/杠。',
+        },
+        {
+          path: 'sx.lackMode',
+          type: 'enum',
+          label: '缺一门',
+          options: [
+            ['none', '不限制'],
+            ['requireOne', '胡牌须缺至少一门数牌'],
+          ],
+          note: 'requireOne 时胡牌（含抢杠）与听牌枚举都要求三门数牌至少缺一门；字牌不参与。',
+        },
+        {
+          path: 'sx.jiangMode',
+          type: 'enum',
+          label: '将牌规则',
+          options: [
+            ['any', '任意对子（乱将）'],
+            ['twoFiveEight', '数牌 2/5/8 作将'],
+          ],
+          note: 'twoFiveEight 时标准型将牌须为数牌 2/5/8 的对子，字牌不得作将；七对/十三幺不受限。',
+        },
+        {
+          path: 'sx.baopaiMode',
+          type: 'enum',
+          label: '包牌模式',
+          options: [
+            ['none', '不包牌'],
+            ['notReadyPaysAll', '点炮者未报听包三家；已报听三家互付'],
+          ],
+          note: 'notReadyPaysAll 仅点炮生效，且必须搭配「必须报听才能胡」。',
+        },
+      ],
+    },
+    {
+      id: 'switches',
+      title: '胡牌与流局开关',
+      fields: [
+        { path: 'sx.allowDiscardWin', type: 'bool', label: '允许点炮胡', note: '关闭后只能自摸/抢杠胡。' },
+        { path: 'sx.allowMultiWin', type: 'bool', label: '一炮多响', note: '关闭时只取点炮者之后最近座位的赢家（截胡）。' },
+        { path: 'sx.allowRobKong', type: 'bool', label: '允许抢杠胡', note: '仅抢补杠（弯杠）；暗杠/明杠不可抢。' },
+        { path: 'sx.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '流局时每条杠生成反向退回事件。' },
+      ],
+    },
+    {
+      id: 'pacing',
+      title: '节奏与流局',
+      fields: [
+        { path: 'claimWindowMs', type: 'int', min: 1000, max: 60000, unit: '毫秒', label: '响应窗口', note: '弃牌后的响应窗口时长。' },
+        { path: 'sx.drawWallStacks', type: 'int', min: 1, max: 13, unit: '墩', label: '基础留墩', note: '牌墙剩余墩数 ≤ 阈值时流局（每墩 2 张）。' },
+        { path: 'sx.drawWallStacksPerGang', type: 'int', min: 0, max: 4, unit: '墩', label: '每杠加留', note: '每发生 1 次杠，流局阈值额外增加本值墩。' },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠分倍数',
+      note: '倍底分，0=不计分但事件仍记录。',
+      fields: [
+        { path: 'sx.gangScores.melded', type: 'int', min: 0, max: 10, unit: '倍', label: '明杠（直杠）', note: '点杠者付 倍数×底分。' },
+        { path: 'sx.gangScores.added', type: 'int', min: 0, max: 10, unit: '倍', label: '补杠（弯杠）', note: '其余三家各付 倍数×底分。' },
+        { path: 'sx.gangScores.concealed', type: 'int', min: 0, max: 10, unit: '倍', label: '暗杠（下雨）', note: '其余三家各付 倍数×底分。' },
+      ],
+    },
+    {
+      id: 'scoring',
+      title: '点数与倍率',
+      note: 'fan 模式用附加倍率；point 模式用点位门槛与点数倍率（均按当前计分模式生效）。',
+      fields: [
+        {
+          path: 'sx.scoringMode',
+          type: 'enum',
+          label: '计分模式',
+          options: [
+            ['fan', '番型倍数制'],
+            ['point', '扣点制（按胡牌点数）'],
+          ],
+          note: 'fan 使用牌型倍数表与附加倍率；point 使用点数与点数倍率，不使用 fanTable/multipliers。',
+        },
+        { path: 'sx.dealerMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '庄闲倍率', note: '胡牌份额在赢家/付款人含庄家时乘此倍率；1=关闭；不作用于杠分。' },
+        { path: 'sx.multipliers.selfDraw', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸倍率', note: 'fan 模式自摸胡。' },
+        { path: 'sx.multipliers.winAfterKong', type: 'int', min: 1, max: 10, unit: '倍', label: '杠上开花倍率', note: 'fan 模式杠后补牌自摸。' },
+        { path: 'sx.multipliers.robbingKong', type: 'int', min: 1, max: 10, unit: '倍', label: '抢杠胡倍率', note: 'fan 模式抢杠自动计入。' },
+        { path: 'sx.multipliers.haiDi', type: 'int', min: 1, max: 10, unit: '倍', label: '海底倍率', note: 'fan 模式胡牌时牌墙剩余 ≤ 流局阈值。' },
+        { path: 'sx.pointMinSelfDraw', type: 'int', min: 1, max: 10, unit: '分', label: '自摸最低点数', note: 'point 模式自摸门槛；低于此点数不能胡。' },
+        { path: 'sx.pointMinDiscardWin', type: 'int', min: 1, max: 10, unit: '分', label: '点炮最低点数', note: 'point 模式点炮/抢杠门槛。' },
+        { path: 'sx.pointSelfDrawMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '自摸点数倍率', note: 'point 模式自摸总点数 = 点数 × 本值。' },
+      ],
+    },
+    {
+      id: 'fanTable',
+      title: '牌型倍数表',
+      table: 'sx.fanTable',
+      note: '取满足条件的最大倍数（不叠加）；同值按固定优先级；0=0 倍（全部为 0 时回落 1）。',
+    },
+  ],
+  tables: {
+    'sx.fanTable': {
+      min: 0,
+      max: 64,
+      keys: [
+        'pingHu',
+        'pengPengHu',
+        'qiDui',
+        'qingYiSe',
+        'haoHuaQiDui',
+        'yiTiaoLong',
+        'qingLong',
+        'ziYiSe',
+        'shiSanYao',
+      ],
+    },
+  },
+  fanLabels: {
+    pingHu: '平胡',
+    pengPengHu: '碰碰胡',
+    qiDui: '七对',
+    qingYiSe: '清一色',
+    haoHuaQiDui: '豪华七对',
+    yiTiaoLong: '一条龙',
+    qingLong: '龙套龙',
+    ziYiSe: '字一色',
+    shiSanYao: '十三幺',
+  },
+  fanNotes: {
+    pingHu: { desc: '平胡：基础型或未命中其他牌型' },
+    pengPengHu: { desc: '碰碰胡：全刻子/杠，无顺子' },
+    qiDui: { desc: '七对：无副露，7 个对子；四张计两对' },
+    qingYiSe: { desc: '清一色：恰一门数牌，无字牌' },
+    haoHuaQiDui: { desc: '豪华七对：七对中至少一组四张同牌' },
+    yiTiaoLong: { desc: '一条龙：同门 123、456、789 三顺子' },
+    qingLong: { desc: '龙套龙：清一色 + 一条龙' },
+    ziYiSe: { desc: '字一色：全部为字牌' },
+    shiSanYao: { desc: '十三幺：十三种幺九/字牌各至少一张且恰一种成对' },
+  },
 };
 
 /** 当前全量快照（登录后 loadAll 填充）：key -> {value, version}。 */
@@ -1708,7 +3723,7 @@ const riskState = {
 const RISK_GAME_TYPE_LABELS = {
   doudizhu: '斗地主',
   paodekuai: '跑得快',
-  mahjong: '四川麻将',
+  mahjong: '麻将',
   mixed: '混合',
   platform: '平台',
 };
@@ -1884,7 +3899,7 @@ async function login(username, password) {
   showMainView();
 }
 
-/** 拉全量 113 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
+/** 拉全量 126 键 ⇒ 更新左树计数并重渲染当前域设置行（401 ⇒ 回登录视图）。 */
 async function loadAll() {
   const epoch = agentsState.epoch;
   const { status, body } = await api('/api/admin/config');
@@ -1913,9 +3928,14 @@ function ungroupedKeys() {
   return snapshotKeys().filter((k) => !IA_KEY_SET.has(k) && !LEGACY_KEY_SET.has(k));
 }
 
-/** 某域在当前快照中的键数（= 其各页签已下发键的并集计数）。 */
+/**
+ * 某域在当前快照中的键数：组总览域只计组头总闸键（已下发数），普通域计域开关键 + 页签键。
+ * 2026-12-20：总闸归属「麻将总览」叶，变体叶不再把组头总闸重复计入。
+ */
 function domainSnapshotCount(domain) {
+  if (!domain) return 0;
   const keys = new Set([
+    ...(domain.overview ? domain.groupHeaderKeys ?? [] : []),
     ...(domain.headerKeys ?? []),
     ...(domain.tabs ?? []).flatMap((t) => t.keys),
   ]);
@@ -1935,7 +3955,8 @@ function domainById(id) {
   return IA_DOMAINS.find((d) => d.id === id) ?? null;
 }
 
-/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 10 叶由 applyRoleNav 按 VIEW_ORDER 处理）。 */
+/** 左树配置叶（含未分组虚拟叶）：计数徽标 + 角色/空数显隐（其余 12 叶由 applyRoleNav 按 VIEW_ORDER 处理）。
+ *  2026-12-05：组标题行显示组头总闸状态（组头键不占叶）。 */
 function updateCfgNav() {
   const canCfg = canView('config');
   const extra = ungroupedKeys();
@@ -1946,6 +3967,15 @@ function updateCfgNav() {
         : domainSnapshotCount(IA_DOMAINS.find((d) => d.id === m.domain));
     $(m.count).textContent = n > 0 ? String(n) : '';
     $(m.leaf).hidden = !canCfg || n === 0;
+  }
+  for (const g of CFG_GROUP_NAV) {
+    const members = CFG_NAV.filter(
+      (m) => IA_DOMAINS.find((d) => d.id === m.domain)?.group === g.group,
+    );
+    const visible = canCfg && members.some((m) => !$(m.leaf).hidden);
+    const master = currentConfig[g.masterKey];
+    $(g.title).hidden = !visible;
+    $(g.state).textContent = master ? (master.value === true ? '总闸开' : '总闸关') : '';
   }
 }
 
@@ -2020,18 +4050,25 @@ function renderConfigRows({ preserve = false } = {}) {
   let rendered = 0;
   let multiTab = false;
   if (q) {
-    const keys = snapshotKeys().filter(
+    const matched = snapshotKeys().filter(
       (k) =>
         !LEGACY_KEY_SET.has(k) &&
         (k.toLowerCase().includes(q) || notesHaystack(k).includes(q)),
     );
+    const keys = [
+      ...new Set(
+        matched
+          .map((k) => MERGED_MODE_RULES_KEY[k] ?? k)
+          .filter((k) => !MERGED_MODE_KEYS.has(k) && Object.hasOwn(currentConfig, k)),
+      ),
+    ];
     if (keys.length > 0) {
       const title = document.createElement('h3');
       title.className = 'settings-section';
       title.textContent = `搜索结果（${keys.length}）`;
       host.append(title);
       for (const key of keys) {
-        host.append(buildKeyCard(key));
+        host.append(buildKeyCard(key, { flat: true }));
         rendered += 1;
       }
     }
@@ -2059,20 +4096,28 @@ function renderConfigRows({ preserve = false } = {}) {
   }
 }
 
-/** 非搜索域渲染：header 开关键卡 →（多页签）页签条 + 全部面板 /（单页签）分区标题 + 键。 */
+/**
+ * 非搜索域渲染：总览域走总览页；普通域渲染域开关键卡 → 页签条 + 全部面板 / 分区标题 + 键。
+ * 组级总闸只在总览域渲染；若未来其它组新增组头键，须同步提供对应总览域。
+ */
 function renderCfgDomain(host, domain) {
+  if (domain.overview) return renderMahjongOverview(host, domain);
   let rendered = 0;
   // 玩法域顶部开关卡：域级开关，永远在页签条之前。
   for (const key of domain.headerKeys ?? []) {
     host.append(buildGameHeader(domain, key));
     rendered += 1;
   }
+  if (mahjongVariantOfDomain(domain)) {
+    const status = buildMahjongVariantStatus(domain);
+    if (status) host.append(status);
+  }
   const tabs = domain.tabs ?? [];
   if (tabs.length > 1) {
     const active = resolveCfgTab(domain, tabs);
     host.append(buildConfigTabStrip(tabs));
     for (const t of tabs) {
-      const keys = t.keys.filter((k) => k in currentConfig);
+      const keys = t.keys.filter((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
       const panel = el('div', 'cfg-tab-panel');
       panel.dataset.tab = t.id;
       panel.hidden = t.id !== active?.id;
@@ -2087,7 +4132,7 @@ function renderCfgDomain(host, domain) {
     return rendered;
   }
   for (const t of tabs) {
-    const keys = t.keys.filter((k) => k in currentConfig);
+    const keys = t.keys.filter((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
     if (keys.length === 0) continue;
     host.append(el('h3', 'settings-section', t.name));
     for (const key of keys) {
@@ -2098,15 +4143,167 @@ function renderCfgDomain(host, domain) {
   return rendered;
 }
 
+/**
+ * 麻将总览页（2026-12-20）：顶部唯一可编辑总闸卡 + 大厅可见条件 + 6 变体只读状态表。
+ * 表格内无任何可编辑开关；每行「进入配置」跳转对应变体域。
+ */
+function renderMahjongOverview(host, domain) {
+  let rendered = 0;
+  for (const key of domain.groupHeaderKeys ?? []) {
+    host.append(buildGameHeader({ name: domain.group }, key));
+    rendered += 1;
+  }
+  host.append(
+    el(
+      'p',
+      'hint mj-overview-rule',
+      '大厅可见条件：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。',
+    ),
+  );
+  host.append(el('h3', 'settings-section', '变体状态一览'));
+  const table = document.createElement('table');
+  table.className = 'data-table mj-overview-table';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const label of [
+    '变体',
+    '变体开关',
+    '免费场',
+    '金币场',
+    '好友房',
+    '档位表',
+    '规则',
+    '大厅可见性',
+    '操作',
+  ]) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = document.createElement('tbody');
+  for (const vd of MAHJONG_VARIANT_DOMAINS) {
+    const variant = vd.id.slice('mahjong-'.length);
+    const s = mahjongVariantState(currentConfig, variant, GAME_SWITCH_DEFAULTS);
+    const tr = document.createElement('tr');
+    tr.className = 'mj-overview-row';
+    tr.dataset.variant = variant;
+    tr.dataset.visible = s.visible ? 'true' : 'false';
+    const cell = (text) => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      return td;
+    };
+    const levelsText = !s.levelsLoaded
+      ? '未下发'
+      : s.levelsNonEmpty
+        ? `有（${s.levelsCount} 档）`
+        : '无（空表）';
+    const rulesText = !s.rulesLoaded ? '未下发' : s.rulesPresent ? '有' : '无';
+    const visTd = document.createElement('td');
+    visTd.append(
+      el(
+        'span',
+        `row-state ${s.visible ? 'ok' : 'warn'}`,
+        s.visible ? '已开放到大厅' : `未开放到大厅：${s.missing.join('、')}`,
+      ),
+    );
+    const opTd = document.createElement('td');
+    const openBtn = btn('进入配置', 'btn mini mj-overview-open');
+    openBtn.dataset.domain = `mahjong-${variant}`;
+    openBtn.addEventListener('click', () => openCfgDomain(`mahjong-${variant}`));
+    opTd.append(openBtn);
+    tr.append(
+      cell(vd.name),
+      cell(s.variantOn ? '开' : '关'),
+      cell(s.rooms.free ? '开' : '关'),
+      cell(s.rooms.gold ? '开' : '关'),
+      cell(s.rooms.friend ? '开' : '关'),
+      cell(levelsText),
+      cell(rulesText),
+      visTd,
+      opTd,
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  host.append(table);
+  return rendered;
+}
+
+/** 麻将变体域 → 变体短名（非麻将组/总览域返回 null）。 */
+function mahjongVariantOfDomain(domain) {
+  if (!domain || domain.group !== MAHJONG_GROUP_NAME || domain.overview) return null;
+  return domain.id.startsWith('mahjong-') ? domain.id.slice('mahjong-'.length) : null;
+}
+
+/**
+ * 麻将变体页只读状态/引导（2026-12-20）：不新增可编辑总闸开关。
+ * 优先级：master-off > variant-off > rooms-off > levels-empty > visible；
+ * 按钮按可达性门控（总闸键未下发不出总览按钮；rooms 页签无已下发键不出场次按钮）。
+ */
+function buildMahjongVariantStatus(domain) {
+  const variant = mahjongVariantOfDomain(domain);
+  if (!variant) return null;
+  const s = mahjongVariantState(currentConfig, variant, GAME_SWITCH_DEFAULTS);
+  let status;
+  let text;
+  let action = null;
+  if (!s.masterOn) {
+    status = 'master-off';
+    text = '麻将总闸已关闭，本变体当前不生效';
+    if (s.masterLoaded) {
+      action = {
+        label: '去麻将总览',
+        cls: 'btn mini mj-goto-overview',
+        run: () => openCfgDomain(MAHJONG_OVERVIEW_DOMAIN_ID),
+      };
+    }
+  } else if (!s.variantOn) {
+    status = 'variant-off';
+    text = '本变体开关已关闭，大厅不会显示';
+  } else if (!s.anyRoomOn) {
+    status = 'rooms-off';
+    text = '变体已开，但场次全关，大厅不会显示';
+    const roomsTab = (domain.tabs ?? []).find((t) => t.id === 'rooms');
+    if (roomsTab && roomsTab.keys.some((k) => k in currentConfig)) {
+      action = {
+        label: '去「场次开关」',
+        cls: 'btn mini mj-goto-rooms',
+        run: () => {
+          applyCfgTabUI('rooms');
+          $('settings-host').scrollTop = 0;
+        },
+      };
+    }
+  } else if (!s.levelsNonEmpty) {
+    status = 'levels-empty';
+    text = '档位表为空，大厅不会显示';
+  } else {
+    status = 'visible';
+    text = '当前已开放到大厅';
+  }
+  const box = el('div', 'mj-variant-status');
+  box.dataset.status = status;
+  box.dataset.variant = variant;
+  box.append(el('span', 'mj-variant-status-text', text));
+  if (action) {
+    const actionBtn = btn(action.label, action.cls);
+    actionBtn.addEventListener('click', action.run);
+    box.append(actionBtn);
+  }
+  return box;
+}
+
 /** 当前页签解析：tabId 必须与 tabDomainId 配对（ddz/pdk 有同名页签）。 */
 function resolveCfgTab(domain, tabs) {
+  const hasVisibleKey = (t) =>
+    t.keys.some((k) => k in currentConfig && !MERGED_MODE_KEYS.has(k));
   const stored =
-    cfgUI.tabDomainId === domain.id ? tabs.find((t) => t.id === cfgUI.tabId) : null;
-  const active =
-    stored ??
-    tabs.find((t) => t.keys.some((k) => k in currentConfig)) ??
-    tabs[0] ??
-    null;
+    cfgUI.tabDomainId === domain.id
+      ? tabs.find((t) => t.id === cfgUI.tabId && hasVisibleKey(t))
+      : null;
+  const active = stored ?? tabs.find(hasVisibleKey) ?? tabs[0] ?? null;
   cfgUI.tabId = active?.id ?? null;
   cfgUI.tabDomainId = active ? domain.id : null;
   return active;
@@ -2180,8 +4377,19 @@ function btn(text, className) {
   return b;
 }
 
-function buildKeyCard(key) {
-  if (STRUCT_KEYS.has(key)) return buildStructCard(key);
+function buildKeyCard(key, { flat = false } = {}) {
+  // 隐藏的换三张可选键：已并入对应规则卡「换三张模式」控件；理论不可达时给安全占位。
+  if (MERGED_MODE_KEYS.has(key)) {
+    const card = el('div', 'row-card');
+    card.dataset.key = key;
+    card.append(el('p', 'row-state', '已并入对应规则卡的「换三张模式」控件。'));
+    return card;
+  }
+  // 组头总闸（搜索/兜底态）：只读总闸卡，标题醒目并引导到麻将总览页修改。
+  if (GROUP_HEADER_KEY_SET.has(key)) {
+    return buildGameHeader({ name: GROUP_HEADER_LABELS[key] }, key, { readOnly: true });
+  }
+  if (STRUCT_KEYS.has(key)) return buildStructCard(key, { flat });
   if (Object.hasOwn(CONFIG_CONTROLS, key)) return buildSimpleRow(key);
   return buildJsonRow(key);
 }
@@ -2208,34 +4416,47 @@ function buildEffectAndDetail(card, key) {
 }
 
 /**
- * 玩法域顶部「开放该玩法」卡：立即 PUT（关闭前 confirm）；缺键/未加载按默认值显示并禁用。
- * 复用行卡片/开关样式；`data-key` 供渲染后的焦点恢复。
+ * 玩法域顶部「开放该玩法」卡 / 麻将总闸卡 / 搜索态只读总闸卡。
+ * 可编辑路径立即 PUT（关闭前 confirm）；缺键/未加载按默认值显示并禁用。
+ * 总闸键（GAME_SWITCH_VARIANTS[key]）使用醒目标题与全变体确认文案；readOnly 只读并引导到麻将总览。
  */
-function buildGameHeader(domain, key) {
+function buildGameHeader(domain, key, { readOnly = false } = {}) {
   const loaded = key in currentConfig;
   const enabled = loaded
     ? currentConfig[key].value === true
     : GAME_SWITCH_DEFAULTS[key] === true;
-  const card = el('div', 'row-card game-switch-card');
+  const master = GAME_SWITCH_VARIANTS[key];
+  const variantCount = master ? master.keys.length : 0;
+  const titleText = master
+    ? `${GROUP_HEADER_LABELS[key] ?? master.name}总开关（影响全部 ${variantCount} 个变体）`
+    : `开放「${domain.name}」`;
+  const effectText = master
+    ? `影响全部 ${variantCount} 个麻将变体：关闭后新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。${readOnly ? '请到「麻将总览」页修改。' : ''}`
+    : '关闭后：新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。';
+  const card = el('div', `row-card game-switch-card${readOnly ? ' mj-master-readonly' : ''}`);
   card.dataset.key = key;
 
   const main = el('div', 'row-main');
   const titleLine = el('div');
   titleLine.append(
-    el('span', 'row-title', `开放「${domain.name}」`),
+    el('span', 'row-title', titleText),
     el('span', 'row-key', key),
     el('span', 'row-ver', loaded ? `v${currentConfig[key]?.version ?? '?'}` : '未加载'),
   );
-  main.append(
-    titleLine,
-    el(
-      'div',
-      'row-effect',
-      '关闭后：新的匹配/建房会被拒绝（12012），进行中的对局与已有房间不受影响。配置通常秒级生效，最坏 ≤60s。',
-    ),
-  );
-
+  main.append(titleLine, el('div', 'row-effect', effectText));
   const ctl = el('div', 'row-ctl');
+  card.append(main, ctl);
+
+  if (readOnly) {
+    // 当前仅麻将组有组头键：只读总闸卡引导回麻将总览唯一编辑入口。
+    ctl.append(el('span', 'mj-readonly-state', enabled ? '已开启' : '已关闭'));
+    const go = btn('前往麻将总览', 'btn mini mj-goto-overview');
+    go.addEventListener('click', () => openCfgDomain(MAHJONG_OVERVIEW_DOMAIN_ID));
+    ctl.append(go);
+    if (!loaded) card.append(el('div', 'row-state', '配置未加载：按默认值显示。'));
+    return card;
+  }
+
   const label = el('label', 'switch');
   const input = document.createElement('input');
   input.type = 'checkbox';
@@ -2245,7 +4466,6 @@ function buildGameHeader(domain, key) {
   const val = el('span', 'switch-val', enabled ? '已开放' : '已关闭');
   label.append(input, track, val);
   ctl.append(label);
-  card.append(main, ctl);
   if (!loaded) {
     card.append(el('div', 'row-state', '配置未加载：按默认值显示，暂不可修改。'));
   }
@@ -2253,16 +4473,32 @@ function buildGameHeader(domain, key) {
   input.addEventListener('change', async () => {
     const next = input.checked;
     if (!next) {
-      const last = lastEnabledGameWarning(
-        currentConfig,
-        key,
-        GAME_SWITCH_DEFAULTS,
-        GAME_SWITCH_KEYS,
-      );
-      const tail = last ? '\n这是最后一个开放的玩法，关闭后大厅将没有可选玩法。' : '';
+      // 两个判据（2026-12-05）：变体开关只在同组另一变体也关时提示；总闸/普通玩法按「没有可玩变体」。
+      const variantGroup = Object.values(GAME_SWITCH_VARIANTS).find((g) => g.keys.includes(key));
+      const lastVariant =
+        variantGroup !== undefined &&
+        lastVariantWarning(currentConfig, key, GAME_SWITCH_DEFAULTS, GAME_SWITCH_VARIANTS);
+      const lastGame =
+        !lastVariant &&
+        lastEnabledGameWarning(
+          currentConfig,
+          key,
+          GAME_SWITCH_DEFAULTS,
+          GAME_SWITCH_KEYS,
+          GAME_SWITCH_VARIANTS,
+        );
+      const tail = lastVariant
+        ? `\n这是「${variantGroup.name}」最后一个开放的变体，关闭后大厅将没有可玩的${variantGroup.name}变体。`
+        : lastGame
+          ? '\n这是最后一个开放的玩法，关闭后大厅将没有可选玩法。'
+          : '';
+      const closeLabel = master ? titleText : domain.name;
+      const masterLine = master
+        ? `\n关闭后全部 ${variantCount} 个麻将变体都将关闭（各变体自身开关保持不变）。`
+        : '';
       if (
         !confirm(
-          `关闭「${domain.name}」？\n新的匹配/建房将被拒绝（12012），进行中的对局与已有房间不受影响。${tail}`,
+          `关闭「${closeLabel}」？\n新的匹配/建房将被拒绝（12012），进行中的对局与已有房间不受影响。${masterLine}${tail}`,
         )
       ) {
         input.checked = !next;
@@ -2282,7 +4518,7 @@ function buildGameHeader(domain, key) {
   return card;
 }
 
-/** 47 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
+/** 101 简单键行：标题/作用在左、控件在右、脏状态出保存/还原；草稿跨重渲染保留。 */
 function buildSimpleRow(key) {
   const ctrl = CONFIG_CONTROLS[key];
   const writable = canWriteConfigKey(key);
@@ -2392,17 +4628,192 @@ function buildSimpleRow(key) {
 }
 
 /**
- * 四川麻将规则表单（2026-10-29）：描述表驱动；整对象原子保存。
+ * 四川麻将规则表单（2026-10-29；2026-12-05 两变体平行化）：描述表驱动；整对象原子保存。
+ * rulesKey 是**显式**参数（game.mahjong.xzdd.rules / game.mahjong.xlch.rules）：
+ * 主保存走 buildStructCard 的 saveRow(key)，预设重置/默认补齐/移除未知字段三处
+ * PUT 必须写本变体键，不得硬编码任何共用键字面量。
  * 与其它结构化卡共用行内协议：ctx.bind(read, reset)；read 抛错 ⇒ saveRow 行内拦截。
  * 番表语义（D9）：快照中存在的番键清空 ⇒ 写 0；不存在的番键清空 ⇒ 省略。
  * 保存永不改写 preset（D3）：preset/rulesVersion 直接取快照值。
  */
-function buildMahjongRulesEditor(body, ctx) {
+
+/* ── 麻将规则卡内子页签（2026-12-28）────────────────────────────────
+ * 纯前端视图层分组：所有分组常驻 DOM、只切 hidden；整张规则卡一个保存/还原。
+ * 映射表为 admin 侧独立常量（不改 *_RULES_FORM 字面量），静态闸校验覆盖完整性。 */
+const MAHJONG_RULE_SUBTABS = [
+  { id: 'flow', name: '规则与流程', groups: ['flow'] },
+  { id: 'scoring', name: '计分', groups: ['scoring'] },
+  { id: 'fanTables', name: '番表', groups: ['namedFan', 'additiveFan', 'optionalFan'] },
+  { id: 'settle', name: '结算', groups: ['gang', 'settle'] },
+  { id: 'timing', name: '时长', groups: ['timing'] },
+];
+const HZ_RULE_SUBTABS = [
+  { id: 'hz', name: '红中与癞子', groups: ['hzHongzhong', 'hzWildcard'] },
+  { id: 'flow', name: '规则与流程', groups: ['flow'] },
+  { id: 'scoring', name: '计分', groups: ['scoring'] },
+  { id: 'fanTables', name: '番型与番表', groups: ['hzFan', 'namedFan', 'additiveFan', 'optionalFan'] },
+  { id: 'settle', name: '结算', groups: ['gang', 'settle', 'hzOther'] },
+  { id: 'timing', name: '时长', groups: ['timing'] },
+];
+const TDH_RULE_SUBTABS = [
+  { id: 'switches', name: '动作与胡牌', groups: ['switches'] },
+  { id: 'pacing', name: '流局与时长', groups: ['pacing'] },
+  { id: 'scoring', name: '计分', groups: ['gang', 'multipliers'] },
+  { id: 'ghost', name: '鬼牌与买马', groups: ['ghost', 'ma'] },
+  { id: 'twoPlayer', name: '二人场覆盖', groups: ['twoPlayer'] },
+  { id: 'fanTables', name: '牌型倍数表', groups: ['fanTable'] },
+];
+const SX_RULE_SUBTABS = [
+  { id: 'modes', name: '玩法模式与开关', groups: ['modes', 'switches'] },
+  { id: 'pacing', name: '流局与时长', groups: ['pacing'] },
+  { id: 'scoring', name: '计分', groups: ['gang', 'scoring'] },
+  { id: 'fanTables', name: '牌型倍数表', groups: ['fanTable'] },
+];
+const mjSubtabUI = new Map();
+
+/** 读取包装：读前清空卡内错误；抛错后定位出错页签（展开折叠 details）并标红点。 */
+function withSubtabErrorReveal(getView, readValue) {
+  return () => {
+    const view = typeof getView === 'function' ? getView() : null;
+    if (view) view.clearErrors();
+    try {
+      return readValue();
+    } catch (err) {
+      if (view) view.revealError();
+      throw err;
+    }
+  };
+}
+
+/** 构建麻将规则卡子页签（flat=true 为搜索态：无页签条、全组平铺）。 */
+function buildMjSubtabView(subtabs, groupNodes, stateKey, { flat = false } = {}) {
+  if (flat) {
+    const box = el('div', 'mj-groups');
+    for (const node of groupNodes.values()) box.append(node);
+    return {
+      root: box,
+      flat: true,
+      apply() {},
+      clearErrors() {
+        for (const errEl of box.querySelectorAll('.mj-field-err')) errEl.textContent = '';
+      },
+      revealError() {},
+      syncErrors() {},
+    };
+  }
+  const root = el('div', 'mj-subtab-view');
+  const nav = el('div', 'mj-subtab-nav');
+  nav.append(el('span', 'mj-subtab-label', '规则分区'));
+  const strip = el('div', 'mj-subtabs');
+  strip.setAttribute('role', 'tablist');
+  const panes = new Map();
+  const buttons = new Map();
+  const used = new Set();
+  let firstPane = null;
+  for (const st of subtabs) {
+    const pane = el('div', 'mj-subtab-pane');
+    pane.dataset.subtab = st.id;
+    pane.hidden = true;
+    for (const gid of st.groups ?? []) {
+      const node = groupNodes.get(gid);
+      if (node && !used.has(gid)) {
+        pane.append(node);
+        used.add(gid);
+      }
+    }
+    const btn = el('button', 'mj-subtab-btn');
+    btn.type = 'button';
+    btn.dataset.subtab = st.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', 'false');
+    btn.append(document.createTextNode(st.name));
+    const dot = el('span', 'mj-subtab-err-dot');
+    dot.hidden = true;
+    btn.append(dot);
+    btn.addEventListener('click', () => apply(st.id));
+    strip.append(btn);
+    root.append(pane);
+    panes.set(st.id, pane);
+    buttons.set(st.id, btn);
+    if (!firstPane) firstPane = pane;
+  }
+  for (const [gid, node] of groupNodes) {
+    if (!used.has(gid) && firstPane) {
+      firstPane.append(node);
+      used.add(gid);
+    }
+  }
+  nav.append(strip);
+  root.prepend(nav);
+
+  function apply(id) {
+    if (!panes.has(id)) return;
+    mjSubtabUI.set(stateKey, id);
+    for (const [sid, pane] of panes) pane.hidden = sid !== id;
+    for (const [sid, btn] of buttons) {
+      const on = sid === id;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+  function clearErrors() {
+    for (const errEl of root.querySelectorAll('.mj-field-err')) errEl.textContent = '';
+  }
+  function paneHasError(pane) {
+    for (const errEl of pane.querySelectorAll('.mj-field-err')) {
+      if (errEl.textContent.trim() !== '') return true;
+    }
+    return false;
+  }
+  function syncErrors() {
+    for (const [sid, btn] of buttons) {
+      const dot = btn.querySelector('.mj-subtab-err-dot');
+      if (dot) dot.hidden = !(panes.get(sid) && paneHasError(panes.get(sid)));
+    }
+  }
+  function revealError() {
+    let errEl = null;
+    for (const pane of panes.values()) {
+      for (const p of pane.querySelectorAll('.mj-field-err')) {
+        if (p.textContent.trim() !== '') {
+          errEl = p;
+          break;
+        }
+      }
+      if (errEl) break;
+    }
+    if (!errEl) return;
+    let details = errEl.closest('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement ? details.parentElement.closest('details') : null;
+    }
+    const pane = errEl.closest('.mj-subtab-pane');
+    if (pane && panes.has(pane.dataset.subtab)) apply(pane.dataset.subtab);
+    syncErrors();
+  }
+  root.addEventListener('input', () => syncErrors());
+  root.addEventListener('change', () => syncErrors());
+  const stored = mjSubtabUI.get(stateKey);
+  const initial = stored && panes.has(stored) ? stored : subtabs[0]?.id ?? null;
+  if (initial) apply(initial);
+  return { root, flat: false, apply, clearErrors, revealError, syncErrors };
+}
+
+function buildMahjongRulesEditor(body, ctx, rulesKey) {
   const snap = ctx.snap && typeof ctx.snap === 'object' ? ctx.snap : {};
+  /** 本变体金币场 SBR 开关键（仅提示文案）：…rules → …sbrGoldEnabled。 */
+  const sbrGoldKey = rulesKey.replace(/\.rules$/, '.sbrGoldEnabled');
+  const selectableKey = rulesKey.replace(/\.rules$/, '.exchangeThreeSelectable');
+  let modeRead = null;
   const tableNames = new Set(Object.keys(MAHJONG_RULES_FORM.tables));
   const knownPaths = new Set();
+  const deprecatedPaths = new Set();
   for (const g of MAHJONG_RULES_FORM.groups) {
-    for (const f of g.fields ?? []) knownPaths.add(f.path);
+    for (const f of g.fields ?? []) {
+      knownPaths.add(f.path);
+      if (f.deprecated === true) deprecatedPaths.add(f.path);
+    }
   }
   const unknownTop = Object.keys(snap).filter(
     (k) => k !== 'preset' && k !== 'rulesVersion' && !knownPaths.has(k) && !tableNames.has(k),
@@ -2419,7 +4830,7 @@ function buildMahjongRulesEditor(body, ctx) {
   const unknownFanNames = Object.entries(unknownFan).flatMap(([t, m]) =>
     Object.keys(m).map((k) => `${t}.${k}`),
   );
-  const missingTop = [...knownPaths].filter((p) => !Object.hasOwn(snap, p));
+  const missingTop = [...knownPaths].filter((p) => !deprecatedPaths.has(p) && !Object.hasOwn(snap, p));
   let removeUnknown = false;
   const fieldRefs = new Map();
   const tableRefs = new Map();
@@ -2515,7 +4926,19 @@ function buildMahjongRulesEditor(body, ctx) {
     sec.append(el('h4', 'mj-group-title', group.title));
     if (group.note) sec.append(el('p', 'mj-group-note', group.note));
     for (const field of group.fields ?? []) {
+      if (field.deprecated === true) continue;
       if (!Object.hasOwn(snap, field.path)) continue;
+      if (field.path === 'exchangeThreeEnabled') {
+        const built = buildExchangeThreeModeRow({
+          id: `mj-mode-${rulesKey.replace(/[^a-zA-Z0-9_]+/g, '-')}-exchangeThreeEnabled`,
+          enabled: snap.exchangeThreeEnabled === true,
+          selectable: currentConfig[selectableKey]?.value === true,
+          onChange,
+        });
+        modeRead = built.read;
+        sec.append(built.row);
+        continue;
+      }
       sec.append(buildFieldRow(field));
     }
     return sec;
@@ -2551,6 +4974,17 @@ function buildMahjongRulesEditor(body, ctx) {
         onChange();
       });
       row.append(input, errEl);
+      const note = MAHJONG_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.dataset.noteFor = `${group.table}.${fanKey}`;
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        if (note.example) noteEl.append(el('p', 'mj-fan-example', `例：${note.example}`));
+        if (note.playerCaveat) noteEl.append(el('p', 'mj-fan-caveat', `⚠ ${note.playerCaveat}`));
+        if (note.adminOnly) noteEl.append(el('p', 'mj-fan-admin', `内部：${note.adminOnly}`));
+        if (note.wired === false) noteEl.append(el('span', 'mj-fan-wired', '当前版本未接入'));
+        row.append(noteEl);
+      }
       rows.set(fanKey, { input, errEl });
       details.append(row);
     }
@@ -2558,12 +4992,12 @@ function buildMahjongRulesEditor(body, ctx) {
     return details;
   }
 
-  function buildGroups() {
-    const box = el('div', 'mj-groups');
+  function buildGroupNodes() {
+    const nodes = new Map();
     for (const group of MAHJONG_RULES_FORM.groups) {
-      box.append(group.table ? buildFanGroup(group) : buildFieldGroup(group));
+      nodes.set(group.id, group.table ? buildFanGroup(group) : buildFieldGroup(group));
     }
-    return box;
+    return nodes;
   }
 
   function buildPresetBar() {
@@ -2594,13 +5028,13 @@ function buildMahjongRulesEditor(body, ctx) {
       const targetLabel = MAHJONG_PRESET_LABELS[target] ?? target;
       if (
         !confirm(
-          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需 game.mahjong.sbrGoldEnabled=开）`,
+          `按「${targetLabel}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n（SBR 的花猪 48× 底在金币场还需 ${sbrGoldKey}=开）`,
         )
       ) {
         return;
       }
       resetBtn.disabled = true;
-      const res = await putConfigKey('game.mahjong.rules', {
+      const res = await putConfigKey(rulesKey, {
         preset: target,
         rulesVersion: snap.rulesVersion ?? 1,
       });
@@ -2625,7 +5059,7 @@ function buildMahjongRulesEditor(body, ctx) {
       const fill = btn('按服务端默认补齐', 'btn');
       fill.addEventListener('click', async () => {
         fill.disabled = true;
-        const res = await putConfigKey('game.mahjong.rules', snap);
+        const res = await putConfigKey(rulesKey, snap);
         fill.disabled = false;
         if (res.ok) await loadAll();
       });
@@ -2640,19 +5074,19 @@ function buildMahjongRulesEditor(body, ctx) {
       drop.addEventListener('click', async () => {
         if (!confirm(`移除以下字段并保存？\n${names.join('\n')}\n（移除后不可恢复）`)) return;
         removeUnknown = true;
-        let value;
-        try {
-          value = readValue();
-        } catch (err) {
-          removeUnknown = false;
-          ctx.state(err.message, 'err');
-          return;
-        }
-        drop.disabled = true;
-        const res = await putConfigKey('game.mahjong.rules', value);
-        drop.disabled = false;
-        if (res.ok) await loadAll();
-        else removeUnknown = false;
+        await saveExchangeModeRules(
+          rulesKey,
+          selectableKey,
+          ctx.card,
+          readWithReveal,
+          () => (modeRead ? modeRead() : null),
+          {
+            disableEl: drop,
+            onFailure: () => {
+              removeUnknown = false;
+            },
+          },
+        );
       });
       b.append(drop);
       box.append(b);
@@ -2704,6 +5138,10 @@ function buildMahjongRulesEditor(body, ctx) {
     for (const [path, read] of fieldRefs) {
       out[path] = read();
     }
+    for (const path of deprecatedPaths) {
+      if (Object.hasOwn(snap, path)) out[path] = snap[path];
+    }
+    if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
     out.preset = snap.preset ?? 'chengdu';
     out.rulesVersion = snap.rulesVersion ?? 1;
     for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
@@ -2731,15 +5169,1531 @@ function buildMahjongRulesEditor(body, ctx) {
     return out;
   }
 
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
   function paint() {
     body.textContent = '';
     fieldRefs.clear();
     tableRefs.clear();
-    body.append(buildPresetBar(), buildBanners(), buildGroups(), warnings);
+    subtabsView = buildMjSubtabView(
+      MAHJONG_RULE_SUBTABS,
+      buildGroupNodes(),
+      rulesKey,
+      { flat: ctx.flat },
+    );
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root, warnings);
     refreshWarnings();
   }
 
-  ctx.bind(readValue, paint);
+  ctx.bind(readWithReveal, paint);
+  ctx.setSave(({ card }) =>
+    saveExchangeModeRules(rulesKey, selectableKey, card, readWithReveal, () =>
+      modeRead ? modeRead() : null,
+    ),
+  );
+  paint();
+}
+
+/**
+ * 广东推倒胡规则表单编辑器（2026-12-17，方案 A）。
+ * 读取按 `TDH_RULES_FORM` 路径取快照值，缺字段/坏形状回落 defaults；输出严格 4 键
+ * `{preset:'tuidaohu', rulesVersion, claimWindowMs, tdh}`（四川遗留字段忽略不写回）；
+ * 未知字段默认透传（服务端严格解析拒绝）并提供「移除并保存」自救。
+ */
+function buildTdhRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = TDH_RULES_FORM.defaults;
+  const tdhSnap = isPlainObj(snap.tdh) ? snap.tdh : {};
+  const legacyTop = new Set(TDH_RULES_FORM.legacyTop);
+  const fanTableMeta = TDH_RULES_FORM.tables['tdh.fanTable'];
+  const knownTop = new Set(['preset', 'rulesVersion', 'claimWindowMs', 'tdh']);
+  const tdhTopKeys = new Set(['gangScores', 'multipliers', 'fanTable', 'ghost', 'maCount', 'twoPlayer']);
+  const nestedKnown = {
+    gangScores: new Set(),
+    multipliers: new Set(),
+    fanTable: new Set(fanTableMeta.keys),
+  };
+  for (const g of TDH_RULES_FORM.groups) {
+    for (const f of g.fields ?? []) {
+      if (!f.path.startsWith('tdh.')) continue;
+      const segs = f.path.slice(4).split('.');
+      if (segs.length === 1) tdhTopKeys.add(segs[0]);
+      else if (Object.hasOwn(nestedKnown, segs[0])) nestedKnown[segs[0]].add(segs.slice(1).join('.'));
+    }
+  }
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const unknownTopMap = {};
+  for (const [k, v] of Object.entries(snap)) {
+    if (!knownTop.has(k) && !legacyTop.has(k)) unknownTopMap[k] = v;
+  }
+  const unknownTdhMap = {};
+  for (const [k, v] of Object.entries(tdhSnap)) {
+    if (!tdhTopKeys.has(k)) unknownTdhMap[k] = v;
+  }
+  const unknownNested = { gangScores: {}, multipliers: {}, fanTable: {} };
+  for (const tableName of ['gangScores', 'multipliers', 'fanTable']) {
+    const src = isPlainObj(tdhSnap[tableName]) ? tdhSnap[tableName] : {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!nestedKnown[tableName].has(k)) unknownNested[tableName][k] = v;
+    }
+  }
+  const unknownNames = [
+    ...Object.keys(unknownTopMap),
+    ...Object.keys(unknownTdhMap).map((k) => `tdh.${k}`),
+    ...Object.entries(unknownNested).flatMap(([t, m]) =>
+      Object.keys(m).map((k) => `tdh.${t}.${k}`),
+    ),
+  ];
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fanRefs = new Map();
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-tdh-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    const clearErr = () => {
+      errEl.textContent = '';
+    };
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    if (field.type === 'enum') {
+      const select = document.createElement('select');
+      select.id = inputId;
+      select.className = 'mj-select';
+      for (const [value, text] of field.options ?? []) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = text;
+        select.append(opt);
+      }
+      const allowed = (field.options ?? []).map((o) => o[0]);
+      select.value = typeof raw === 'string' && allowed.includes(raw) ? raw : dv;
+      row.append(select);
+      fieldRefs.set(field.path, () => select.value);
+      select.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        clearErr();
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+
+  function buildFanGroup(group) {
+    const meta = TDH_RULES_FORM.tables[group.table];
+    const src = isPlainObj(tdhSnap.fanTable) ? tdhSnap.fanTable : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    for (const fanKey of meta.keys) {
+      const fieldPath = `${group.table}.${fanKey}`;
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = fieldPath;
+      const labelText = TDH_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = `mj-tdh-${fieldPath.replace(/\./g, '-')}`;
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = src[fanKey];
+      const dv = getPath(DEFAULTS, fieldPath);
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        ctx.dirty();
+        ctx.state('', '');
+      });
+      row.append(input, errEl);
+      const note = TDH_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        row.append(noteEl);
+      }
+      fanRefs.set(fanKey, { input, errEl, label: labelText, meta });
+      details.append(row);
+    }
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', '当前预设：广东推倒胡'),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按默认重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          '按默认重置全部推倒胡规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。',
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'tuidaohu', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el('p', 'mj-group-note', '保存只写入推倒胡规则字段（preset=tuidaohu）；要整口径重置请用左侧按钮。'),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        let value;
+        try {
+          value = readWithReveal();
+        } catch (err) {
+          removeUnknown = false;
+          ctx.state(err.message, 'err');
+          return;
+        }
+        drop.disabled = true;
+        const res = await putConfigKey(key, value);
+        drop.disabled = false;
+        if (res.ok) await loadAll();
+        else removeUnknown = false;
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (snap.preset !== 'tuidaohu') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 tuidaohu；保存将写为 preset='tuidaohu'。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTopMap)) out[k] = v;
+    }
+    out.preset = 'tuidaohu';
+    out.rulesVersion = rulesVersion;
+    const tdhOut = {};
+    const cloneDef = (v) => JSON.parse(JSON.stringify(v));
+    tdhOut.ghost = cloneDef(DEFAULTS.tdh.ghost);
+    tdhOut.maCount = DEFAULTS.tdh.maCount;
+    tdhOut.twoPlayer = cloneDef(DEFAULTS.tdh.twoPlayer);
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTdhMap)) tdhOut[k] = v;
+      tdhOut.gangScores = { ...unknownNested.gangScores };
+      tdhOut.multipliers = { ...unknownNested.multipliers };
+      tdhOut.fanTable = { ...unknownNested.fanTable };
+      if (isPlainObj(tdhSnap.ghost)) {
+        tdhOut.ghost = { ...tdhOut.ghost, ...cloneDef(tdhSnap.ghost) };
+      }
+      if (isPlainObj(tdhSnap.twoPlayer)) {
+        const prevGhost = tdhOut.twoPlayer.ghost;
+        tdhOut.twoPlayer = { ...tdhOut.twoPlayer, ...cloneDef(tdhSnap.twoPlayer) };
+        tdhOut.twoPlayer.ghost = {
+          ...prevGhost,
+          ...(isPlainObj(tdhSnap.twoPlayer.ghost) ? cloneDef(tdhSnap.twoPlayer.ghost) : {}),
+        };
+      }
+    }
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(tdhOut, path.slice(4), value);
+    }
+    if (!isPlainObj(tdhOut.fanTable)) tdhOut.fanTable = {};
+    for (const [fanKey, ref] of fanRefs) {
+      const text = ref.input.value.trim();
+      if (text === '') throw fieldErr(ref.errEl, `「${ref.label}」不能为空`);
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < ref.meta.min || n > ref.meta.max) {
+        throw fieldErr(ref.errEl, `「${ref.label}」须为 ${ref.meta.min}–${ref.meta.max} 的整数`);
+      }
+      tdhOut.fanTable[fanKey] = n;
+    }
+    out.tdh = tdhOut;
+    return out;
+  }
+
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    fanRefs.clear();
+    const nodes = new Map();
+    for (const group of TDH_RULES_FORM.groups) {
+      if (group.table) {
+        nodes.set(group.id, buildFanGroup(group));
+      } else {
+        const sec = el('section', 'mj-group');
+        sec.dataset.group = group.id;
+        sec.append(el('h4', 'mj-group-title', group.title));
+        if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+        for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+        nodes.set(group.id, sec);
+      }
+    }
+    subtabsView = buildMjSubtabView(TDH_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root);
+  }
+
+  ctx.bind(readWithReveal, paint);
+  paint();
+}
+
+/** 二人麻将规则结构化表单定义（13 控件 / 3 子页签；无 JSON 编辑器）。 */
+const ERMJ_RULES_FORM = {
+  legacyTop: [
+    'scoringPolicy', 'fanBase', 'fanCap', 'fanTable', 'additiveFanTable', 'rootIncludesKong',
+    'selfDrawMode', 'minFanToHu', 'exchangeThreeEnabled', 'exchangeDirection', 'lastFourForcedHu',
+    'passHuMode', 'directGangMode', 'gangTransfer', 'refundOnDraw', 'huazhuMode', 'huazhuPayees',
+    'chajiaoEnabled', 'chajiaoAllSameState', 'optionalFans', 'exchangeWindowMs', 'lackWindowMs',
+  ],
+  defaults: {
+    preset: 'ermj',
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    ermj: {
+      allowDiscardWin: true,
+      allowRobKong: true,
+      allowChi: true,
+      minFanToHu: 0,
+      fanCap: 0,
+      drawWallLeft: 0,
+      passHuLock: false,
+      gangPayEnabled: false,
+      gangScores: { melded: 1, added: 1, concealed: 2 },
+      refundGangOnDraw: false,
+    },
+  },
+  groups: [
+    {
+      id: 'win',
+      title: '胡牌',
+      note: '点炮/抢杠开关、起胡番与封顶、过水锁。',
+      fields: [
+        { path: 'ermj.allowDiscardWin', type: 'bool', label: '点炮胡' },
+        { path: 'ermj.allowRobKong', type: 'bool', label: '抢杠胡（仅补杠）' },
+        { path: 'ermj.minFanToHu', type: 'number', label: '起胡番门槛', min: 0, max: 200, unit: '番', note: '0=无门槛；本牌池任何和牌最低 6 番，1..5 等价 0。' },
+        { path: 'ermj.fanCap', type: 'number', label: '总番封顶', min: 0, max: 999, unit: '番', note: '0=无封顶。' },
+        { path: 'ermj.passHuLock', type: 'bool', label: '过水锁', note: '开启后响应窗口过掉可胡牌，自己下一次摸牌前不可胡。' },
+      ],
+    },
+    {
+      id: 'play',
+      title: '行牌',
+      note: '吃牌开关、留墩与响应窗口时长。',
+      fields: [
+        { path: 'ermj.allowChi', type: 'bool', label: '吃牌（仅万）' },
+        { path: 'ermj.drawWallLeft', type: 'number', label: '留墩', min: 0, max: 32, unit: '张', note: '摸牌前牌墙剩余 ≤ 本值即流局；0=摸空流局。' },
+        { path: 'claimWindowMs', type: 'number', label: '响应窗口时长', min: 1000, max: 60000, unit: '毫秒', note: '顶层字段；保存时保留当前值。' },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠与流局',
+      note: '即时杠分与流局退杠。',
+      fields: [
+        { path: 'ermj.gangPayEnabled', type: 'bool', label: '即时杠分' },
+        { path: 'ermj.gangScores.melded', type: 'number', label: '直杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.gangScores.added', type: 'number', label: '补杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.gangScores.concealed', type: 'number', label: '暗杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.refundGangOnDraw', type: 'bool', label: '流局退杠分' },
+      ],
+    },
+  ],
+};
+const ERMJ_RULE_SUBTABS = [
+  { id: 'win', name: '胡牌', groups: ['win'] },
+  { id: 'play', name: '行牌', groups: ['play'] },
+  { id: 'gang', name: '杠与流局', groups: ['gang'] },
+];
+
+/** 二人麻将规则结构化分组表单（13 控件；固定 preset='ermj'；无 JSON 编辑器）。 */
+function buildErmjRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = ERMJ_RULES_FORM.defaults;
+  const ermjSnap = isPlainObj(snap.ermj) ? snap.ermj : {};
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fieldErrEls = new Map();
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-ermj-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    fieldErrEls.set(field.path, errEl);
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = field.path === 'claimWindowMs' ? snap.claimWindowMs : getPath(ermjSnap, field.path.slice(5));
+    const dv = field.path === 'claimWindowMs' ? DEFAULTS.claimWindowMs : getPath(DEFAULTS.ermj, field.path.slice(5));
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        errEl.textContent = '';
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= field.min && raw <= field.max) init = raw;
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') {
+          errEl.textContent = `「${field.label}」不能为空`;
+          throw new Error(errEl.textContent);
+        }
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          errEl.textContent = `「${field.label}」须为 ${field.min}–${field.max} 的整数`;
+          throw new Error(errEl.textContent);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+  function readValue() {
+    const out = { preset: 'ermj', rulesVersion, claimWindowMs: DEFAULTS.claimWindowMs, ermj: {} };
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(out.ermj, path.slice(5), value);
+    }
+    return out;
+  }
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    const nodes = new Map();
+    for (const group of ERMJ_RULES_FORM.groups) {
+      const sec = el('section', 'mj-group');
+      sec.dataset.group = group.id;
+      sec.append(el('h4', 'mj-group-title', group.title));
+      if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+      for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+      nodes.set(group.id, sec);
+    }
+    subtabsView = buildMjSubtabView(ERMJ_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(subtabsView.root);
+  }
+  ctx.bind(readWithReveal, paint);
+  paint();
+  void removeUnknown;
+  void fieldErrEls;
+}
+
+/**
+ * 山西麻将规则结构化表单编辑器（2026-12-24）。
+ * 与推倒胡表单同款纪律：`SX_RULES_FORM` 描述表驱动；固定 preset='shanxi'；
+ * 保留 rulesVersion；未知字段默认透传（服务端严格解析拒绝）并提供移除按钮；
+ * 本地校验范围与互斥（baopaiMode=notReadyPaysAll 需 tingMode=required）。
+ */
+function buildSxRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = SX_RULES_FORM.defaults;
+  const sxSnap = isPlainObj(snap.sx) ? snap.sx : {};
+  const legacyTop = new Set(SX_RULES_FORM.legacyTop);
+  const fanTableMeta = SX_RULES_FORM.tables['sx.fanTable'];
+  const knownTop = new Set(['preset', 'rulesVersion', 'claimWindowMs', 'sx']);
+  const sxTopKeys = new Set(['gangScores', 'multipliers', 'fanTable']);
+  const nestedKnown = {
+    gangScores: new Set(),
+    multipliers: new Set(),
+    fanTable: new Set(fanTableMeta.keys),
+  };
+  for (const g of SX_RULES_FORM.groups) {
+    for (const f of g.fields ?? []) {
+      if (!f.path.startsWith('sx.')) continue;
+      const segs = f.path.slice(3).split('.');
+      if (segs.length === 1) sxTopKeys.add(segs[0]);
+      else if (Object.hasOwn(nestedKnown, segs[0])) nestedKnown[segs[0]].add(segs.slice(1).join('.'));
+    }
+  }
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const unknownTopMap = {};
+  for (const [k, v] of Object.entries(snap)) {
+    if (!knownTop.has(k) && !legacyTop.has(k)) unknownTopMap[k] = v;
+  }
+  const unknownSxMap = {};
+  for (const [k, v] of Object.entries(sxSnap)) {
+    if (!sxTopKeys.has(k)) unknownSxMap[k] = v;
+  }
+  const unknownNested = { gangScores: {}, multipliers: {}, fanTable: {} };
+  for (const tableName of ['gangScores', 'multipliers', 'fanTable']) {
+    const src = isPlainObj(sxSnap[tableName]) ? sxSnap[tableName] : {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!nestedKnown[tableName].has(k)) unknownNested[tableName][k] = v;
+    }
+  }
+  const unknownNames = [
+    ...Object.keys(unknownTopMap),
+    ...Object.keys(unknownSxMap).map((k) => `sx.${k}`),
+    ...Object.entries(unknownNested).flatMap(([t, m]) =>
+      Object.keys(m).map((k) => `sx.${t}.${k}`),
+    ),
+  ];
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fieldErrEls = new Map();
+  const fanRefs = new Map();
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-sx-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    fieldErrEls.set(field.path, errEl);
+    const clearErr = () => {
+      errEl.textContent = '';
+    };
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else if (field.type === 'enum') {
+      const input = document.createElement('select');
+      input.className = 'mj-select';
+      input.id = inputId;
+      for (const [value, text] of field.options) {
+        const opt = document.createElement('option');
+        opt.value = String(value);
+        opt.textContent = text;
+        input.append(opt);
+      }
+      const allowed = (field.options ?? []).map(([v]) => String(v));
+      input.value = allowed.includes(String(raw)) ? String(raw) : String(dv);
+      row.append(input);
+      fieldRefs.set(field.path, () => input.value);
+      input.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= field.min && raw <= field.max) {
+        init = raw;
+      }
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        clearErr();
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+
+  function buildFanGroup(group) {
+    const meta = SX_RULES_FORM.tables[group.table];
+    const src = isPlainObj(sxSnap.fanTable) ? sxSnap.fanTable : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    for (const fanKey of meta.keys) {
+      const fieldPath = `${group.table}.${fanKey}`;
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = fieldPath;
+      const labelText = SX_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = `mj-sx-${fieldPath.replace(/\./g, '-')}`;
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = src[fanKey];
+      const dv = getPath(DEFAULTS, fieldPath);
+      input.value = String(Number.isInteger(raw) ? raw : dv);
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        ctx.dirty();
+        ctx.state('', '');
+      });
+      row.append(input, errEl);
+      const note = SX_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        row.append(noteEl);
+      }
+      fanRefs.set(fanKey, { input, errEl, label: labelText, meta });
+      details.append(row);
+    }
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', '当前预设：山西麻将'),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按默认重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          '按默认重置全部山西麻将规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。',
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'shanxi', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el('p', 'mj-group-note', '保存只写入山西麻将规则字段（preset=shanxi）；要整口径重置请用左侧按钮。'),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        let value;
+        try {
+          value = readWithReveal();
+        } catch (err) {
+          removeUnknown = false;
+          ctx.state(err.message, 'err');
+          return;
+        }
+        drop.disabled = true;
+        const res = await putConfigKey(key, value);
+        drop.disabled = false;
+        if (res.ok) await loadAll();
+        else removeUnknown = false;
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (snap.preset !== 'shanxi') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 shanxi；保存将写为 preset='shanxi'。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownTopMap)) out[k] = v;
+    }
+    out.preset = 'shanxi';
+    out.rulesVersion = rulesVersion;
+    const sxOut = {};
+    if (!removeUnknown) {
+      for (const [k, v] of Object.entries(unknownSxMap)) sxOut[k] = v;
+      sxOut.gangScores = { ...unknownNested.gangScores };
+      sxOut.multipliers = { ...unknownNested.multipliers };
+      sxOut.fanTable = { ...unknownNested.fanTable };
+    }
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(sxOut, path.slice(3), value);
+    }
+    if (!isPlainObj(sxOut.fanTable)) sxOut.fanTable = {};
+    for (const [fanKey, ref] of fanRefs) {
+      const text = ref.input.value.trim();
+      if (text === '') throw fieldErr(ref.errEl, `「${ref.label}」不能为空`);
+      const n = Number(text);
+      if (!Number.isInteger(n) || n < ref.meta.min || n > ref.meta.max) {
+        throw fieldErr(ref.errEl, `「${ref.label}」须为 ${ref.meta.min}–${ref.meta.max} 的整数`);
+      }
+      sxOut.fanTable[fanKey] = n;
+    }
+    if (sxOut.baopaiMode === 'notReadyPaysAll' && sxOut.tingMode !== 'required') {
+      throw fieldErr(
+        fieldErrEls.get('sx.baopaiMode'),
+        '「包牌模式」选「点炮者未报听包三家」需要先将「报听模式」设为「必须报听才能胡」',
+      );
+    }
+    out.sx = sxOut;
+    return out;
+  }
+
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
+  function refreshBaopaiError() {
+    const errEl = fieldErrEls.get('sx.baopaiMode');
+    if (!errEl) return;
+    try {
+      const tingFn = fieldRefs.get('sx.tingMode');
+      const bpFn = fieldRefs.get('sx.baopaiMode');
+      const ting = tingFn ? tingFn() : undefined;
+      const bp = bpFn ? bpFn() : undefined;
+      errEl.textContent =
+        bp === 'notReadyPaysAll' && ting !== 'required'
+          ? '「包牌模式」选「点炮者未报听包三家」需要先将「报听模式」设为「必须报听才能胡」'
+          : '';
+    } catch {
+      /* 输入未填完时不实时重算 */
+    }
+    if (subtabsView) subtabsView.syncErrors();
+  }
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    fanRefs.clear();
+    const nodes = new Map();
+    for (const group of SX_RULES_FORM.groups) {
+      if (group.table) {
+        nodes.set(group.id, buildFanGroup(group));
+      } else {
+        const sec = el('section', 'mj-group');
+        sec.dataset.group = group.id;
+        sec.append(el('h4', 'mj-group-title', group.title));
+        if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+        for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+        nodes.set(group.id, sec);
+      }
+    }
+    subtabsView = buildMjSubtabView(SX_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    subtabsView.root.addEventListener('input', refreshBaopaiError);
+    subtabsView.root.addEventListener('change', refreshBaopaiError);
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root);
+  }
+
+  ctx.bind(readWithReveal, paint);
+  paint();
+}
+
+/**
+ * 红中麻将规则分组表单编辑器（2026-12-20，方案 A）。
+ * 四组 hz 字段（HZ_RULES_FORM）+ 复用四川顶层 8 组（MAHJONG_RULES_FORM）；
+ * 固定 preset='chengdu_hz'；保留 rulesVersion/hz/未知字段；依赖提示/禁用 + 前端预校验；
+ * 服务端 parseHzRules 严格校验兜底。参数名固定 key（不触碰四川静态闸的 rulesKey 计数）。
+ */
+function buildHzRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = HZ_RULES_FORM.defaults;
+  const HZ_GROUP_NAMES = ['hongzhong', 'wildcard', 'fan', 'other'];
+  const hzFields = HZ_RULES_FORM.groups.flatMap((g) => g.fields ?? []);
+  const topGroups = MAHJONG_RULES_FORM.groups;
+  const topFields = topGroups.flatMap((g) => g.fields ?? []);
+  const deprecatedTopPaths = new Set(
+    topFields.filter((f) => f.deprecated === true).map((f) => f.path),
+  );
+  const allFields = [...hzFields, ...topFields];
+  const tableNames = Object.keys(MAHJONG_RULES_FORM.tables);
+  const hzGroupAllowed = {
+    hongzhong: new Set(),
+    wildcard: new Set(),
+    fan: new Set(),
+    other: new Set(),
+  };
+  for (const field of hzFields) {
+    const segs = field.path.split('.');
+    if (segs[0] === 'hz' && hzGroupAllowed[segs[1]]) hzGroupAllowed[segs[1]].add(segs[2]);
+  }
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) &&
+    snap.rulesVersion >= 1 &&
+    snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  const sbrGoldKey = key.replace(/\.rules$/, '.sbrGoldEnabled');
+  const selectableKey = key.replace(/\.rules$/, '.exchangeThreeSelectable');
+  let modeRead = null;
+  const idPrefix = `mj-${key.replace(/[^a-zA-Z0-9_]+/g, '-')}-`;
+  const controlId = (path) => idPrefix + path.replace(/\./g, '-');
+
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur) || !Object.hasOwn(cur, seg)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  function fieldErr(errEl, msg) {
+    errEl.textContent = msg;
+    return new Error(msg);
+  }
+
+  const hzSnap = isPlainObj(snap.hz) ? snap.hz : null;
+  const hzBadShape =
+    (snap.hz !== undefined && !isPlainObj(snap.hz)) ||
+    HZ_GROUP_NAMES.some(
+      (g) => hzSnap && hzSnap[g] !== undefined && !isPlainObj(hzSnap[g]),
+    );
+
+  const knownTopScalars = new Set(topFields.map((f) => f.path));
+  const unknownTop = [];
+  for (const k of Object.keys(snap)) {
+    if (k === 'preset' || k === 'rulesVersion' || k === 'hz') continue;
+    if (knownTopScalars.has(k) || tableNames.includes(k)) continue;
+    unknownTop.push(k);
+  }
+  const unknownFan = {};
+  for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
+    const src = isPlainObj(snap[table]) ? snap[table] : {};
+    const extra = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!meta.keys.includes(k)) extra[k] = v;
+    }
+    unknownFan[table] = extra;
+  }
+  const unknownHzTop = [];
+  const unknownHzGroup = { hongzhong: {}, wildcard: {}, fan: {}, other: {} };
+  if (hzSnap) {
+    for (const [k, v] of Object.entries(hzSnap)) {
+      if (!HZ_GROUP_NAMES.includes(k)) {
+        unknownHzTop.push(k);
+        continue;
+      }
+      if (!isPlainObj(v)) continue;
+      for (const [gk, gv] of Object.entries(v)) {
+        if (!hzGroupAllowed[k].has(gk)) unknownHzGroup[k][gk] = gv;
+      }
+    }
+  }
+  const unknownFanNames = Object.entries(unknownFan).flatMap(([t, m]) =>
+    Object.keys(m).map((k) => `${t}.${k}`),
+  );
+  const unknownHzNames = [
+    ...unknownHzTop.map((k) => `hz.${k}`),
+    ...HZ_GROUP_NAMES.flatMap((g) => Object.keys(unknownHzGroup[g]).map((k) => `hz.${g}.${k}`)),
+  ];
+  const unknownNames = [...unknownTop, ...unknownFanNames, ...unknownHzNames];
+  const missingFields = allFields.filter(
+    (f) => f.deprecated !== true && getPath(snap, f.path) === undefined,
+  );
+
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const tableRefs = new Map();
+  const warnings = el('div', 'mj-warnings');
+
+  function onChange() {
+    for (const ref of fieldRefs.values()) {
+      if ((ref.field.requires ?? []).length > 0) ref.errEl.textContent = '';
+    }
+    ctx.dirty();
+    ctx.state('', '');
+    refreshDeps();
+    refreshWarnings();
+  }
+
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const id = controlId(field.path);
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = id;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    const raw = getPath(snap, field.path);
+    const dv = getPath(DEFAULTS, field.path);
+    const ref = { input: null, read: null, errEl, row, field, depHint: null };
+
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = id;
+      input.checked = typeof raw === 'boolean' ? raw : dv === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      ref.input = input;
+      ref.read = () => input.checked;
+      input.addEventListener('change', () => {
+        if (input.disabled) {
+          input.checked = false;
+          return;
+        }
+        errEl.textContent = '';
+        onChange();
+      });
+    } else if (field.type === 'enum') {
+      const input = document.createElement('select');
+      input.className = 'mj-select';
+      input.id = id;
+      for (const [value, text] of field.options ?? []) {
+        const opt = document.createElement('option');
+        opt.value = String(value);
+        opt.textContent = text;
+        input.append(opt);
+      }
+      let init = dv;
+      if (field.valueType === 'number') {
+        if (typeof raw === 'number' && (field.options ?? []).some(([v]) => v === raw)) init = raw;
+      } else if (
+        typeof raw === 'string' &&
+        (field.options ?? []).some(([v]) => v === raw)
+      ) {
+        init = raw;
+      }
+      input.value = String(init);
+      row.append(input);
+      ref.input = input;
+      ref.read = () => (field.valueType === 'number' ? Number(input.value) : input.value);
+      input.addEventListener('change', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = id;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (
+        typeof raw === 'number' &&
+        Number.isInteger(raw) &&
+        raw >= field.min &&
+        raw <= field.max
+      ) {
+        init = raw;
+      }
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      ref.input = input;
+      ref.read = () => {
+        const text = input.value.trim();
+        if (text === '') throw fieldErr(errEl, `「${field.label}」不能为空`);
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          throw fieldErr(errEl, `「${field.label}」须为 ${field.min}–${field.max} 的整数`);
+        }
+        return n;
+      };
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+    }
+
+    if (!field.path.startsWith('hz.')) {
+      const parts = [];
+      if (field.note) parts.push(field.note);
+      if (HZ_RULES_FORM.topNotes[field.path]) parts.push(HZ_RULES_FORM.topNotes[field.path]);
+      const dv = getPath(DEFAULTS, field.path);
+      if (dv !== undefined) parts.push(`默认：${JSON.stringify(dv)}`);
+      row.append(el('p', 'mj-note', parts.join(' ')));
+    } else if (field.note) {
+      row.append(el('p', 'mj-note', field.note));
+    }
+    if (field.path === 'huazhuMode') {
+      row.append(
+        el(
+          'p',
+          'mj-note',
+          `金币场启用「销毁 48× 底（burn48）」还需 ${sbrGoldKey}=开。`,
+        ),
+      );
+    }
+    if ((field.requires ?? []).length > 0) {
+      const depHint = el('p', 'mj-dep-hint');
+      ref.depHint = depHint;
+      row.append(depHint);
+    }
+    row.append(errEl);
+    fieldRefs.set(field.path, ref);
+    return row;
+  }
+
+  function buildFieldGroup(group) {
+    const sec = el('section', 'mj-group');
+    sec.dataset.group = group.id;
+    sec.append(el('h4', 'mj-group-title', group.title));
+    if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+    for (const field of group.fields ?? []) {
+      if (field.deprecated === true) continue;
+      if (field.path === 'exchangeThreeEnabled') {
+        const raw = getPath(snap, field.path);
+        const built = buildExchangeThreeModeRow({
+          id: controlId(field.path),
+          enabled: typeof raw === 'boolean' ? raw : DEFAULTS.exchangeThreeEnabled === true,
+          selectable: currentConfig[selectableKey]?.value === true,
+          onChange,
+        });
+        modeRead = built.read;
+        sec.append(built.row);
+        continue;
+      }
+      sec.append(buildFieldRow(field));
+    }
+    return sec;
+  }
+
+  function buildFanGroup(group) {
+    const meta = MAHJONG_RULES_FORM.tables[group.table];
+    const src = isPlainObj(snap[group.table]) ? snap[group.table] : {};
+    const details = document.createElement('details');
+    details.className = 'mj-group mj-fan-group';
+    details.dataset.group = group.id;
+    const summary = document.createElement('summary');
+    summary.textContent = `${group.title}（${meta.keys.length} 项）`;
+    details.append(summary);
+    if (group.note) details.append(el('p', 'mj-group-note', group.note));
+    const rows = new Map();
+    for (const fanKey of meta.keys) {
+      const row = el('div', 'mj-fan-row');
+      row.dataset.field = `${group.table}.${fanKey}`;
+      const labelText = MAHJONG_RULES_FORM.fanLabels[fanKey] ?? fanKey;
+      row.append(el('span', 'mj-fan-name', labelText));
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = controlId(`${group.table}.${fanKey}`);
+      input.min = String(meta.min);
+      input.max = String(meta.max);
+      input.step = '1';
+      const raw = Object.hasOwn(src, fanKey) ? src[fanKey] : undefined;
+      const hadValue = typeof raw === 'number' && Number.isFinite(raw);
+      if (hadValue) input.value = String(raw);
+      else input.placeholder = '未设置';
+      const errEl = el('p', 'mj-field-err');
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        onChange();
+      });
+      row.append(input, errEl);
+      const note = MAHJONG_RULES_FORM.fanNotes[fanKey];
+      if (note) {
+        const noteEl = el('div', 'mj-fan-note');
+        noteEl.dataset.noteFor = `${group.table}.${fanKey}`;
+        noteEl.append(el('p', 'mj-fan-desc', note.desc));
+        if (note.example) noteEl.append(el('p', 'mj-fan-example', `例：${note.example}`));
+        if (note.playerCaveat) noteEl.append(el('p', 'mj-fan-caveat', `⚠ ${note.playerCaveat}`));
+        if (note.adminOnly) noteEl.append(el('p', 'mj-fan-admin', `内部：${note.adminOnly}`));
+        if (note.wired === false) noteEl.append(el('span', 'mj-fan-wired', '当前版本未接入'));
+        row.append(noteEl);
+      }
+      rows.set(fanKey, { input, errEl, hadValue, label: labelText, meta });
+      details.append(row);
+    }
+    tableRefs.set(group.table, rows);
+    return details;
+  }
+
+  function buildPresetBar() {
+    const bar = el('div', 'mj-preset-bar');
+    bar.append(
+      el('span', 'mj-preset-now', `当前预设：${HZ_PRESET_LABEL}`),
+      el('span', 'mj-ver', `rulesVersion ${rulesVersion}`),
+    );
+    const resetBtn = btn('按预设重置全部规则', 'btn');
+    resetBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          `按「${HZ_PRESET_LABEL}」预设重置全部规则？\n将立即保存并覆盖当前所有规则字段；未保存的修改会丢失。\n保存固定 preset='chengdu_hz'；金币场 burn48 还需 ${sbrGoldKey}=开。`,
+        )
+      ) {
+        return;
+      }
+      resetBtn.disabled = true;
+      const res = await putConfigKey(key, { preset: 'chengdu_hz', rulesVersion });
+      resetBtn.disabled = false;
+      if (res.ok) await loadAll();
+    });
+    bar.append(
+      resetBtn,
+      el(
+        'p',
+        'mj-group-note',
+        '保存固定 preset=chengdu_hz，只写入表单字段并原样保留未知字段；要整口径重置请用左侧按钮。',
+      ),
+    );
+    return bar;
+  }
+
+  function buildBanners() {
+    const box = el('div', 'mj-banners');
+    if (unknownNames.length > 0) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el('span', '', `快照含本页未认识的新字段：${unknownNames.join('、')}（保存时原样保留）。`),
+      );
+      const drop = btn('移除这些未知字段并保存', 'btn');
+      drop.addEventListener('click', async () => {
+        if (!confirm(`移除以下字段并保存？\n${unknownNames.join('\n')}\n（移除后不可恢复）`)) return;
+        removeUnknown = true;
+        await saveExchangeModeRules(
+          key,
+          selectableKey,
+          ctx.card,
+          readWithReveal,
+          () => (modeRead ? modeRead() : null),
+          {
+            disableEl: drop,
+            onFailure: () => {
+              removeUnknown = false;
+            },
+          },
+        );
+      });
+      b.append(drop);
+      box.append(b);
+    }
+    if (hzBadShape) {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(el('span', '', '快照 hz 形状非法或缺少分组，保存将替换为完整 hz 对象。'));
+      box.append(b);
+    }
+    if (snap.preset !== 'chengdu_hz') {
+      const b = el('div', 'mj-banner mj-banner-warn');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照 preset 为 ${JSON.stringify(snap.preset ?? null)}，非 chengdu_hz；保存将写为 preset='chengdu_hz'。`,
+        ),
+      );
+      box.append(b);
+    }
+    if (missingFields.length > 0) {
+      const b = el('div', 'mj-banner');
+      b.append(
+        el(
+          'span',
+          '',
+          `快照较旧：缺少 ${missingFields.length} 个规则字段（保存时按默认补齐）。`,
+        ),
+      );
+      box.append(b);
+    }
+    return box;
+  }
+
+  function labelOfPath(path) {
+    const ref = fieldRefs.get(path);
+    if (ref) return ref.field.label;
+    const field = allFields.find((f) => f.path === path);
+    return field ? field.label : path;
+  }
+
+  function refreshDeps() {
+    for (const ref of fieldRefs.values()) {
+      const requires = ref.field.requires ?? [];
+      if (requires.length === 0) continue;
+      const missing = requires.filter((p) => {
+        const target = fieldRefs.get(p);
+        return !target || target.read() !== true;
+      });
+      const checked = ref.input.checked;
+      if (missing.length > 0) {
+        const names = missing.map((p) => `「${labelOfPath(p)}」`).join('、');
+        if (checked) {
+          ref.input.disabled = false;
+          ref.row.classList.remove('mj-dep-blocked');
+          ref.row.classList.add('mj-dep-invalid');
+          if (ref.depHint) {
+            ref.depHint.textContent = `当前组合非法：${names}未开启；保存会被拦截。`;
+          }
+        } else {
+          ref.input.disabled = true;
+          ref.row.classList.remove('mj-dep-invalid');
+          ref.row.classList.add('mj-dep-blocked');
+          if (ref.depHint) {
+            ref.depHint.textContent = `需同时开启：${names}（未开启前本项不可选）。`;
+          }
+        }
+      } else {
+        ref.input.disabled = false;
+        ref.row.classList.remove('mj-dep-blocked', 'mj-dep-invalid');
+        if (ref.depHint) ref.depHint.textContent = '';
+      }
+    }
+  }
+
+  function currentPolicy() {
+    const ref = fieldRefs.get('scoringPolicy');
+    return ref ? ref.read() : DEFAULTS.scoringPolicy;
+  }
+
+  function fanTableAllZero(table) {
+    const rows = tableRefs.get(table);
+    if (!rows) return true;
+    for (const ref of rows.values()) {
+      const raw = ref.input.value.trim();
+      if (raw !== '' && Number(raw) > 0) return false;
+    }
+    return true;
+  }
+
+  function refreshWarnings() {
+    warnings.textContent = '';
+    const list = [];
+    if (currentPolicy() === 'additive' && fanTableAllZero('additiveFanTable')) {
+      list.push(
+        '当前计分方式为加法番表，但加法番表全为 0 或未设置，只按底分结算；请填写加法番表或改用命名番表。',
+      );
+    }
+    if (currentPolicy() === 'named' && fanTableAllZero('fanTable')) {
+      list.push('命名番表为空：绝大多数牌只按平胡兜底 1 番，请先补齐番值。');
+    }
+    const minHu = fieldRefs.get('minFanToHu');
+    const cap = fieldRefs.get('fanCap');
+    if (minHu && cap) {
+      try {
+        if (minHu.read() > cap.read()) list.push('起胡番高于封顶番数：永远无法胡牌。');
+      } catch {
+        /* 输入未填完时不提示（错误由保存拦截） */
+      }
+    }
+    for (const text of list) warnings.append(el('p', 'mj-warn', text));
+  }
+
+  function readValue() {
+    const out = {};
+    if (!removeUnknown) {
+      for (const k of unknownTop) out[k] = snap[k];
+    }
+    out.preset = 'chengdu_hz';
+    out.rulesVersion = rulesVersion;
+    const hzOut = {};
+    if (!removeUnknown) {
+      for (const k of unknownHzTop) hzOut[k] = snap.hz[k];
+    }
+    for (const g of HZ_GROUP_NAMES) {
+      hzOut[g] = {};
+      if (!removeUnknown) Object.assign(hzOut[g], unknownHzGroup[g]);
+    }
+    for (const [path, ref] of fieldRefs) {
+      const value = ref.read();
+      if (path.startsWith('hz.')) {
+        setPath(hzOut, path.slice(3), value);
+      } else {
+        out[path] = value;
+      }
+    }
+    for (const path of deprecatedTopPaths) {
+      if (Object.hasOwn(snap, path)) out[path] = snap[path];
+    }
+    if (modeRead) out.exchangeThreeEnabled = modeRead().enabled;
+    for (const [table, meta] of Object.entries(MAHJONG_RULES_FORM.tables)) {
+      const tableOut = removeUnknown ? {} : { ...unknownFan[table] };
+      const rows = tableRefs.get(table);
+      for (const [fanKey, ref] of rows ?? []) {
+        const raw = ref.input.value.trim();
+        if (raw === '') {
+          if (ref.hadValue) tableOut[fanKey] = 0;
+          continue;
+        }
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < meta.min || n > meta.max) {
+          throw fieldErr(ref.errEl, `「${ref.label}」须为 ${meta.min}–${meta.max} 的整数`);
+        }
+        tableOut[fanKey] = n;
+      }
+      out[table] = tableOut;
+    }
+    out.hz = hzOut;
+
+    const h = hzOut.hongzhong;
+    const w = hzOut.wildcard;
+    if (h.discardMeldable && !h.meldable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardMeldable').errEl,
+        '「红中可被碰/杠」需要先开启「天然红中可碰/杠」',
+      );
+    }
+    if (h.discardMeldable && !h.discardable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardMeldable').errEl,
+        '「红中可被碰/杠」需要先开启「红中可打出」',
+      );
+    }
+    if (h.discardHuable && !h.discardable) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardHuable').errEl,
+        '「红中可点炮胡」需要先开启「红中可打出」',
+      );
+    }
+    if (h.discardHuable && !w.asWinningTile) {
+      throw fieldErr(
+        fieldRefs.get('hz.hongzhong.discardHuable').errEl,
+        '「红中可点炮胡」需要先开启「红中可作胡牌张」',
+      );
+    }
+    return out;
+  }
+
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    tableRefs.clear();
+    const nodes = new Map();
+    for (const group of HZ_RULES_FORM.groups) nodes.set(group.id, buildFieldGroup(group));
+    for (const group of topGroups) {
+      nodes.set(group.id, group.table ? buildFanGroup(group) : buildFieldGroup(group));
+    }
+    subtabsView = buildMjSubtabView(HZ_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(buildPresetBar(), buildBanners(), subtabsView.root, warnings);
+    refreshDeps();
+    refreshWarnings();
+  }
+
+  ctx.bind(readWithReveal, paint);
+  ctx.setSave(({ card }) =>
+    saveExchangeModeRules(key, selectableKey, card, readWithReveal, () =>
+      modeRead ? modeRead() : null,
+    ),
+  );
   paint();
 }
 
@@ -2747,7 +6701,7 @@ function buildMahjongRulesEditor(body, ctx) {
  * 结构化键整卡编辑器：头部（标题/键名/版本/作用/更多）+ 专属编辑件 + 同款行内保存协议。
  * ctx.bind(getter, resetter)：getter 读 UI 值（不合法抛 Error ⇒ 行内拦截）；resetter 一键还原。
  */
-function buildStructCard(key) {
+function buildStructCard(key, { flat = false } = {}) {
   const card = el('div', 'struct-card');
   card.dataset.key = key;
   const head = el('div', 'struct-head');
@@ -2765,6 +6719,8 @@ function buildStructCard(key) {
   foot.append(state, revertBtn, saveBtn);
 
   const ctx = {
+    card,
+    flat,
     snap: currentConfig[key]?.value,
     state(msg, kind) {
       state.textContent = msg;
@@ -2782,19 +6738,47 @@ function buildStructCard(key) {
     read = getter;
     reset = resetter;
   };
+  let saveHandler = null;
+  ctx.setSave = (fn) => {
+    saveHandler = fn;
+  };
 
-  if (key === 'game.levels.doudizhu' || key === 'game.levels.paodekuai' || key === 'game.levels.mahjong') buildLevelsEditor(body, ctx);
-  else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
+  if (
+    key === 'game.levels.doudizhu' ||
+    key === 'game.levels.paodekuai' ||
+    key === 'game.levels.mahjong.xzdd' ||
+    key === 'game.levels.mahjong.xlch' ||
+    key === 'game.levels.mahjong.tdh' ||
+    key === 'game.levels.mahjong.sx' ||
+    key === 'game.levels.mahjong.ermj' ||
+    key === 'game.levels.mahjong.xzdd_hz' ||
+    key === 'game.levels.mahjong.xlch_hz'
+  ) {
+    buildLevelsEditor(body, ctx);
+  } else if (key === 'pay.rechargePackages') buildPackagesEditor(body, ctx);
   else if (key === 'game.doudizhu.robot.skillDistribution') buildDistributionEditor(body, ctx);
   else if (key === 'game.doudizhu.robot.modelBySkill') buildModelEditor(body, ctx);
-  else if (key === 'game.mahjong.rules') buildMahjongRulesEditor(body, ctx);
+  else if (key === 'game.mahjong.xzdd.rules' || key === 'game.mahjong.xlch.rules') {
+    buildMahjongRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.tdh.rules') {
+    buildTdhRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.sx.rules') {
+    buildSxRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.ermj.rules') {
+    buildErmjRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
+    buildHzRulesEditor(body, ctx, key);
+  }
 
   revertBtn.addEventListener('click', () => {
     reset();
     card.classList.remove('dirty');
     ctx.state('', '');
   });
-  saveBtn.addEventListener('click', () => saveRow(key, card, read));
+  saveBtn.addEventListener('click', () => {
+    if (saveHandler) saveHandler({ card });
+    else saveRow(key, card, read);
+  });
 
   card.append(head, effect, detail, body, foot);
   return card;
@@ -3128,36 +7112,38 @@ function buildModelEditor(box, ctx) {
  * 单键保存契约：PUT /api/admin/config/{encodeURIComponent(key)}，body {value}。
  * 只按 HTTP status 分流（M1，不读 body.code）；成功返回 {ok:true,data}，其余 {ok:false}。
  */
-async function putConfigKey(key, value) {
+async function putConfigKey(key, value, { quiet = false } = {}) {
   const { status, body } = await api(
     `/api/admin/config/${encodeURIComponent(key)}`,
     { method: 'PUT', body: JSON.stringify({ value }) },
   );
   if (status === 400) {
-    showMsg(`未保存：${body?.message ?? ''}`, 'err');
-    return { ok: false };
+    if (!quiet) showMsg(`未保存：${body?.message ?? ''}`, 'err');
+    return { ok: false, status };
   }
   if (status === 401) {
     backToLogin();
-    showMsg('令牌过期，请重新登录', 'err');
-    return { ok: false };
+    if (!quiet) showMsg('令牌过期，请重新登录', 'err');
+    return { ok: false, status };
   }
   if (status === 0) {
-    showMsg('无法连接服务端', 'err');
-    return { ok: false };
+    if (!quiet) showMsg('无法连接服务端', 'err');
+    return { ok: false, status };
   }
   if (status !== 200 || !body?.data) {
-    showMsg(`保存失败（HTTP ${status}）`, 'err');
-    return { ok: false };
+    if (!quiet) showMsg(`保存失败（HTTP ${status}）`, 'err');
+    return { ok: false, status };
   }
   // 文案逐字（规格 §2.5 / 设计 D6；「读到新值」口径 = 节奏/清理旋钮管理化片设计 r1 🟡10 裁决）：
   // announced 如实透传 —— publish 失败不拦写；「读到新值」≠「已生效」——节奏类键最坏等一个旧间隔。
-  showMsg(
-    body.data.announced
-      ? `已保存（版本 ${body.data.version}）；各服务 ≤60s 内读到新值（节奏类键自下一轮排期起生效）`
-      : `已保存（版本 ${body.data.version}）；推送失败，安全网将在 ≤60s 内拉到新值（节奏类键自下一轮排期起生效）`,
-    body.data.announced ? 'ok' : 'warn',
-  );
+  if (!quiet) {
+    showMsg(
+      body.data.announced
+        ? `已保存（版本 ${body.data.version}）；各服务 ≤60s 内读到新值（节奏类键自下一轮排期起生效）`
+        : `已保存（版本 ${body.data.version}）；推送失败，安全网将在 ≤60s 内拉到新值（节奏类键自下一轮排期起生效）`,
+      body.data.announced ? 'ok' : 'warn',
+    );
+  }
   return { ok: true, data: body.data };
 }
 
@@ -3207,6 +7193,7 @@ function showLoginView() {
   currentConfig = {};
   // v2.1 IA 组件同步清零：设置行/草稿/搜索词不跨会话残留，UI 状态回默认域。
   drafts.clear();
+  mjSubtabUI.clear();
   cfgUI = DEFAULT_CFG_UI();
   $('settings-rows').textContent = '';
   $('settings-search').value = '';
@@ -3675,10 +7662,10 @@ function textCell(value, { num = false } = {}) {
 }
 
 /** A2：玩法中文标签（null/undefined = 未标注/非游戏流水）。 */
-function gameLabelText(gameType) {
-  if (gameType === 'doudizhu') return '斗地主';
+function gameLabelText(gameType, playerCount) {
+  if (gameType === 'doudizhu') return playerCount === 2 ? '斗地主（2 人）' : '斗地主';
   if (gameType === 'paodekuai') return '跑得快';
-  if (gameType === 'mahjong') return '四川麻将';
+  if (gameType === 'mahjong') return '麻将';
   return '—';
 }
 
@@ -5238,9 +9225,9 @@ function renderRiskDetail(td, row, d) {
       ? d.stats.byGame.mahjong.winRate.toFixed(3)
       : '—';
   byGame.textContent =
-    `分玩法：斗地主 ${ddzGames} 局 / ${ddzWins} 胜 · 胜率 ${ddzRate}；` +
+    `分玩法：斗地主（含二人场）${ddzGames} 局 / ${ddzWins} 胜 · 胜率 ${ddzRate}；` +
     `跑得快 ${pdkGames} 局 / ${pdkWins} 胜 · 胜率 ${pdkRate}；` +
-    `四川麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
+    `麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
   td.append(byGame);
 
   // 跑得快分人数（2026-10-26）：旧 user-service 无 byPlayerCount 时按 0/— 渲染。
@@ -6558,7 +10545,7 @@ async function showPlayerDetail(row) {
   line(`用户ID：${p.userId ?? row.userId}`);
   line(`手机号：${p.phone ?? row.phone}　昵称：${p.nickname ?? '—'}`);
   line(`状态：${p.status ?? row.status}　在线：${(p.online ?? row.online) ? '是' : '否'}　注册：${fmtTime(p.createdAt)}`);
-  line(`最后活跃：${fmtTime(row.lastActiveAt)}　设备数（窗口）：${d.stats?.deviceCount ?? row.deviceCount}　对局/胜场（两玩法合计）：${d.stats?.games ?? row.games} / ${d.stats?.wins ?? row.wins}`);
+  line(`最后活跃：${fmtTime(row.lastActiveAt)}　设备数（窗口）：${d.stats?.deviceCount ?? row.deviceCount}　对局/胜场（全部玩法合计）：${d.stats?.games ?? row.games} / ${d.stats?.wins ?? row.wins}`);
 
   section('余额与充值');
   const recharge = playersState.recharges.get(row.userId);
@@ -6573,7 +10560,7 @@ async function showPlayerDetail(row) {
   box.append(simpleTable(
     ['玩法', '模式', '底分', '身份', '结果', '积分变化', '时间'],
     gameRows.map((g) => [
-      gameLabelText(g.gameType),
+      gameLabelText(g.gameType, g.playerCount),
       g.mode,
       g.baseScore,
       g.role ?? '—',

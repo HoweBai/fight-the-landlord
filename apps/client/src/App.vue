@@ -17,6 +17,7 @@
  * Options API 形式无需该 import，在不放宽闸的前提下拿到 app 级异常。
  */
 import { reportError } from './observability/reporter';
+import { enterAppFullscreen } from './composables/appFullscreen';
 
 function toError(value) {
   if (value instanceof Error) return value;
@@ -24,7 +25,24 @@ function toError(value) {
   return new Error(value === undefined ? 'unknown error' : String(value));
 }
 
+/**
+ * 全屏兜底：manifest 的 fullscreen 非 uni-app 官方键（HBuilderX 可能丢弃）⇒ 运行时设置。
+ * Android 真全屏（setFullscreen + WindowInsetsController/旧 flags）实现在
+ * `composables/appFullscreen.ts`（可单测）；这里只负责 APP-PLUS 下接线。
+ */
+function enterFullscreen() {
+  // #ifdef APP-PLUS
+  enterAppFullscreen();
+  // #endif
+}
+
 export default {
+  onLaunch() {
+    enterFullscreen();
+  },
+  onShow() {
+    enterFullscreen();
+  },
   onError(err) {
     // uni 应用级未捕获异常（同步为主）。
     reportError('app.onError', toError(err));
@@ -50,4 +68,15 @@ page {
   color: $ftl-color-text;
   background: $ftl-color-surface;
 }
+
+/**
+ * 确定性首字头像的 6 档底色变量（2026-12-24 项9）。
+ * 组件以 `background: var(--ftl-avatar-bg, <兜底>)` 消费（变量继承不受 scoped 选择器优先级影响）。
+ */
+.ftl-avatar-tone-0 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-azure, $ftl-gf-azure-deep); }
+.ftl-avatar-tone-1 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-gold-light, $ftl-gf-gold-deep); }
+.ftl-avatar-tone-2 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-jade, $ftl-gf-jade-deep); }
+.ftl-avatar-tone-3 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep); }
+.ftl-avatar-tone-4 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-wood, $ftl-gf-wood-deep); }
+.ftl-avatar-tone-5 { --ftl-avatar-bg: linear-gradient(145deg, $ftl-gf-felt-1, $ftl-gf-felt-3); }
 </style>

@@ -45,7 +45,7 @@ describe('连接文案单一真源', () => {
     const copy = connectionDeadCopy({ ...base, deadReason: 'server_rejected', deadCode: null });
     expect(copy.canRetry).toBe(true);
     expect(copy.canRelogin).toBe(true);
-    expect(copy.message).toBe('服务端主动断开了连接。');
+    expect(copy.message).toBe('连接已断开，请重新连接');
   });
 
   it('握手拒绝码使用对应友好文案（以 11005 设备绑定为例）', () => {
@@ -68,5 +68,17 @@ describe('连接文案单一真源', () => {
     expect(copy.message).toContain('服务暂时不可用');
     expect(copy.canRetry).toBe(true);
     expect(copy.canRelogin).toBe(true);
+  });
+
+  it('10009 系统维护：固定中文文案、可重试、踢线文案同源', () => {
+    const copy = connectionDeadCopy({
+      ...base,
+      deadReason: 'server_rejected',
+      deadCode: ErrCode.SERVICE_MAINTENANCE,
+    });
+    expect(copy.message).toBe('系统维护中，请稍后再试');
+    expect(copy.canRetry).toBe(true);
+    expect(copy.canRelogin).toBe(true);
+    expect(connectionKickMessage(ErrCode.SERVICE_MAINTENANCE)).toBe('系统维护中，请稍后再试');
   });
 });

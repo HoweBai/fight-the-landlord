@@ -1257,6 +1257,7 @@ socket.emit(type, { version: number, payload: unknown });
 | `record.retentionDays`（**记录片第 10 键**） | 整数 · `1 ≤ n ≤ 3650` | `365` | user-service（对局记录清理任务，§7.6 —— 该服务的**首条配置消费链**） |
 | `currency.signupGrant`（**货币核心第 11 键**） | 整数 · `0 ≤ n ≤ 1,000,000` | `0`（**默认不赠送**） | user-service（注册赠送链路读取——注册那一刻快照；缺失/坏值回落 0；**客户端不可见**，§2.8 货币核心规格） |
 | `game.doudizhu.freeRoomEnabled`（**金币场第 12 键**） | 严格 boolean | **`true`**（保持现状） | room-service + 客户端 |
+| `game.doudizhu.twoPlayerEnabled`（2026-12-16） | 严格 boolean | **`false`**（默认关；`/api/config` 派生 `games.doudizhu.supportedPlayerCounts = [2,3]` 或 `[3]`） | config-service + room-service + 客户端（2 人竞技版开关；2 人不补机器人/不开记牌器） |
 | `game.doudizhu.goldRoomEnabled`（**金币场第 13 键**） | 严格 boolean | **`true`**（**默认开** —— 2026-10-04 用户裁决，原默认关/暗上线） | room-service + 客户端 |
 | `game.doudizhu.entryMultiplier`（**金币场第 14 键**） | 整数 · `1 ≤ n ≤ 100` | `10` | room-service（入场门槛 = 底分 × 本值）+ 客户端（门槛提示）；跑得快对应 `game.paodekuai.entryMultiplier` |
 | `game.doudizhu.rakePercent`（**金币场第 15 键**） | 整数 · `0 ≤ n ≤ 50` | `0`（**默认不抽水**） | room-service（结算抽水；**客户端不可见**） |
@@ -1299,6 +1300,8 @@ socket.emit(type, { version: number, payload: unknown });
 | `ad.reliefAdpid`（**广告片第 41 键**） | string · trim 后 `''`（合法=未配置）或 `^[0-9A-Za-z]{1,32}$`（base62） | `''`（**空串 = 未配置**，暗上线；迁移种子里以 JSON 字面量 `'""'` 表示——string 种子首例） | 客户端（救助入口的广告位 adpid；**客户端可见**——下发裸名 `reliefAdpid`，第 15 键；**服务端不消费本键**） |
 | `client.appEnabled`（**客户端接入第 43 键**） | 严格 boolean | **`true`**（**暗上线 = 全开**：种子即现状，闸行为零变化） | api-gateway（App 端准入闸：关 ⇒ app 端 HTTP 403/10008 + socket 握手拒；**客户端不可见**——不进 `CLIENT_CONFIG_KEYS`） |
 | `client.h5Enabled`（**客户端接入第 44 键**） | 严格 boolean | **`true`**（暗上线 = 全开） | api-gateway（H5 端准入闸；语义同第 43 键、两键独立；**客户端不可见**） |
+| `site.maintenanceEnabled`（**紧急止血第 175 键**） | 严格 boolean | **`false`**（维护关） | api-gateway（全站维护闸：HTTP 503/10009 + WS 握手拒 + 既有连接入局消息拦；管理/健康/配置豁免；**客户端不可见**） |
+| `auth.registerEnabled`（**紧急止血第 176 键**） | 严格 boolean | **`true`**（允许注册） | user-service（注册闸：关 ⇒ 注册 403/11008，在手机锁/查重/绑码/发币之前拒绝；登录不受影响；**客户端不可见**） |
 | `game.doudizhu.freeBotFillEnabled`（**机器人补位开关第 45 键**） | 严格 boolean | **`true`**（**保持现状**：匹配缺人仍补机器人） | room-service（免费场 `random` 缺人补机器人开关；**关** ⇒ 绝不补机器人，缺人改走 `match.wait_prompt` 提示 + 总上限；好友房不受本键影响；**客户端不可见**） |
 | `game.doudizhu.goldBotFillEnabled`（**机器人补位开关第 46 键**） | 严格 boolean | **`true`**（保持现状） | room-service（金币场 `gold` 缺人补机器人开关；语义同第 45 键、两键独立；**客户端不可见**） |
 | `room.matchNoBotMaxWaitMs`（**机器人补位开关第 47 键**） | 整数毫秒 · `30000 ≤ n ≤ 1800000`（30s～30min） | `300000`（=5min） | room-service（**仅上面两个补位开关关闭时有效**：真人间匹配的**总等待上限**，自原始入队时刻起算、玩家延长**不重置**；到点 ⇒ 12007；期间每 30s 可经 `match.wait_prompt` 由玩家延长；**客户端不可见**） |
@@ -1760,6 +1763,7 @@ MVP 不实现货币；机器人不计分，仅记录对局。虚拟经济隔离�
 | `10006` | 请求频率超限 | 429 | 既有 |
 | **`10007`** | **下游服务不可用** | 503 | **MVP 新增** |
 | **`10008`** | **客户端接入已暂停**（该端被管理端暂停服务；网关端闸在验签前拒绝——**拦新不踢旧**：挡新请求/新连接，不主动断开已建立的连接） | 403 | **客户端接入片新增**（`CLIENT_DISABLED`；客户端处置 = 提示（既有 `TOAST`），文案真源 = `net/copy.ts`（10008 条目）；服务端 `message`「当前客户端已暂停服务」仅供调试/兜底） |
+| **`10009`** | **系统维护中**（全站维护闸：新 HTTP 请求/新 WS 握手/既有 WS 入局动作被拒；管理面/健康/客户端配置豁免；不踢在途） | 503 | **紧急止血新增**（`SERVICE_MAINTENANCE`；`TOAST`，固定文案「系统维护中，请稍后再试」） |
 | `11001` | 手机号已注册 | 409 | 既有 |
 | `11002` | 密码错误 | 401 | 既有 |
 | `11003` | 账号已被封禁 | 403 | 既有 |
@@ -1767,6 +1771,7 @@ MVP 不实现货币；机器人不计分，仅记录对局。虚拟经济隔离�
 | `11005` | 账号已绑定其他设备 | 403 | 设备绑定 |
 | **`11006`** | **邀请码无效**（无效/停用/代理冻结/关闭期） | 400 | **代理分润新增**（`AGENT_INVITE_INVALID`；客户端 `TOAST`，文案「邀请码无效，请确认后重试」） |
 | **`11007`** | **代理已冻结**（冻结代理被禁止的动作；预留） | 403 | **代理分润新增**（`AGENT_FROZEN`；`TOAST`） |
+| **`11008`** | **当前暂停注册**（注册闸关闭；只拒绝新用户注册，不影响登录/refresh/在途会话） | 403 | **紧急止血新增**（`REGISTER_DISABLED`；`TOAST`，固定文案「当前暂停注册，请稍后再试」） |
 | `12001` | 房间不存在 | 404 | 既有 |
 | `12002` | 房间已满 | 409 | 既有 |
 | `12003` | 不在你的回合 | 403 | 既有 |
@@ -2035,7 +2040,7 @@ pnpm lint                                        # tsc --noEmit
 
 `ci.yml` 另有第三个 job **`security-scan`**（M0.1，每次 push 与 PR 跑）：三路全阻断——依赖漏洞（`scripts/security/check-audit.mjs`，`pnpm audit --prod` 的 critical/high 必须清零，机器可读豁免 = `scripts/security/audit-exceptions.json`，2026-10-27 起为**空集**）· 密钥泄露（gitleaks v8.30.1 钉版全历史）· 配置误配（trivy v0.75.0 钉版 config）。它与 `render-gate` 同理由**不进六阶段**（六阶段真源在 `scripts/ci.sh`）。判据 = `slice-07.4-pipeline` 的 C1–C25。
 
-**成本控制**（R1314，与具体额度数字无关）：① 构建走 buildx + GHA 缓存 ② 触发分级（**三个工作流表**）③ **额度吃紧时的降级路径**：把 `conformance.yml` 的 `on.push.branches` 删掉 ⇒ 真栈 conformance 只在 tag 上跑（`render-gate` 不受影响，仍在每次 push 跑）；⚠️ **但已不是「一行改动」**（2026-09-25 订正）：`slice-07.4-pipeline` 把触发集合钉成恰好 {push, workflow_call, workflow_dispatch} ⇒ 删 `on.push` 会让它红 —— **得分两处一起改** ④ CI runner 侧允许 `docker image prune -af`，**服务器侧只许 `-f`** ⑤ tag 路径的构建次数 = **2**（`images` + `conformance` 复用拉取）。
+**成本控制**（R1314，与具体额度数字无关）：① 构建走 buildx + GHA 缓存 ② 触发分级（**三个工作流表**）③ **额度吃紧时的降级路径**：把 `conformance.yml` 的 `on.push.branches` 删掉 ⇒ 真栈 conformance 只在 tag 上跑（`render-gate` 不受影响，仍在每次 push 跑）；⚠️ **但已不是「一行改动」**（2026-09-25 订正）：`slice-07.4-pipeline` 把触发集合钉成恰好 {push, workflow_call, workflow_dispatch} ⇒ 删 `on.push` 会让它红 —— **得分两处一起改** ④ CI runner 侧允许 `docker image prune -af`，**生产服务器侧只许 `-f`**（测试服 `deploy-dev.sh` 的旧 dev 镜像清理见 §15.4 例外） ⑤ tag 路径的构建次数 = **2**（`images` + `conformance` 复用拉取）。
 
 ### 13.5 当前达标状况 `[已修复]`
 
@@ -2212,7 +2217,7 @@ docker compose up -d && docker compose ps                     # 开发形态 11 
 - **发布** = 打 tag（`v*`）→ `release.yml`（`images → conformance → deploy`，`needs` 串行）。
 - **回滚** = `bash scripts/deploy/rollback.sh <旧 tag>` 或 `workflow_dispatch` 填 `image_tag`。
 - 操作手册：`docs/ops/first-deploy.md`（①–⑨，每条命令带预期输出；「〇 服务器预备」是手工一次的）。
-- **服务器磁盘纪律**（🔴）：只许 `docker image prune -f`（只删悬空）。`-af` 会删掉上一个 tag 的镜像，把秒级回滚变成一次几 GB 的网络拉取（R1307/R1314）。
+- **服务器磁盘纪律**（🔴）：**生产**（`deploy.sh`/`release.yml`）只许 `docker image prune -f`（只删悬空）。`-af` 会删掉上一个 tag 的镜像，把秒级回滚变成一次几 GB 的网络拉取（R1307/R1314）。**测试服例外**：`scripts/deploy/deploy-dev.sh` 在部署成功并钉 IP 复核后调用 `scripts/deploy/cleanup-dev-images.sh`，保留当前 tag + 部署前运行 tag（同 tag 重跑额外保留最新旧 tag），删除其余旧 `dev-*` 镜像；清理失败/跳过以退出码 2 提示且不影响已上线版本；该清理只用于测试服，生产不得复用。
 - **凭据面**：镜像由同仓工作流推送 ⇒ 服务器用同一个内置 token 拉取 ⇒ **长期密钥数 = 0**；部署私钥是专用的（不复用登录私钥）。登出是三层（脚本 `trap` · 工作流 `if: always()` · 部署后 `--assert-clean` 断言），见 R1306。
 
 ---

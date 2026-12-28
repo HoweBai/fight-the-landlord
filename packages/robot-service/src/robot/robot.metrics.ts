@@ -30,8 +30,9 @@ export type RobotDecisionResult = (typeof ROBOT_DECISION_RESULTS)[number];
  *  - `douzero_http_error`    —— 非 2xx（client 抛 `DouZero HTTP <status>: …`）；
  *  - `douzero_bad_response`  —— 2xx 但应答解析失败（`response.json()` 的 `SyntaxError`）；
  *  - `douzero_unreachable`   —— 连接层失败（拒连 / DNS / `fetch failed` 族）；
- *  - `douzero_invalid_cards` —— 调用**成功**但返回了不在手里的牌（`isPlausible` 拒绝，
- *    同样回落规则引擎 —— 它是一次失败的**决策**，与「牌权」无关）。
+ *  - `douzero_invalid_cards` —— 调用**成功**但返回明显非法动作：不在手里 / 牌型在当前规则下
+ *    非法 / 压不过上一手 / 首出返回空数组（视为非法 pass）；同样回落规则引擎 —— 它是一次
+ *    失败的**决策**，与「牌权」无关。
  *
  * 五档都指向同一件事：DouZero 没能给出可用决策、本次决策回落了规则引擎。
  * 分类函数 = `classifyDouZeroFailure()`（只此一处，别在别处再写第二份判定）。

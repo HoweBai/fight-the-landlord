@@ -122,9 +122,13 @@ function makePlayer(getMove: (ctx: unknown) => Promise<number[]>) {
 
 describe('BotPlayer —— 地主不再补底牌（C15/R101）', () => {
   it('地主的手牌原样送给 DouZero：20 张，不是 23 张', async () => {
-    const { bot, captured } = makePlayer(async () => []); // 空数组 = pass
+    const { bot, captured } = makePlayer(async () => []); // 跟牌时空数组 = 明确 pass
 
-    await bot.decide(request());
+    await bot.decide(
+      request({
+        features: features({ lastMoveMeta: { type: 1, keyRank: 5, length: 0 } }),
+      }),
+    );
 
     expect(captured).toHaveLength(1);
     expect(captured[0]!.position).toBe('landlord');
@@ -141,7 +145,10 @@ describe('BotPlayer —— 地主不再补底牌（C15/R101）', () => {
     await bot.decide(
       request({
         view: view({ seat: 1, hand: asCards(FARMER_HAND), landlordSeat: 0 }),
-        features: features({ position: 'landlord_down' }),
+        features: features({
+          position: 'landlord_down',
+          lastMoveMeta: { type: 1, keyRank: 5, length: 0 },
+        }),
       }),
     );
 
@@ -161,6 +168,7 @@ describe('BotPlayer —— 特征来自请求（C7/C8/§9.5）', () => {
           actionSeq: [[3, 3], []],
           lastMove: [7],
           lastMovePosition: 'landlord_up',
+          lastMoveMeta: { type: 1, keyRank: 5, length: 0 },
         }),
       }),
     );
@@ -196,8 +204,8 @@ describe('BotPlayer —— lastMoveMeta 键缺失的一次性告警（Minor 5）
   it('键缺失 ⇒ 恰好一条 WARN（第二次不再记）；合法的 null 不告警', async () => {
     const { sink, records } = createCapturingSink();
     Logger.overrideLogger(createRedactingLogger(sink, { service: 'robot-service' }));
-    // 片② D1：三档**都**先走 DouZero ⇒ 替身必须**抛错**，决策才会回退到 ruleDecide（一次性 WARN 记在那里）。
-    // 替身若返回 `[]`，空数组按协议是「明确 pass」⇒ 不进 ruleDecide ⇒ 本条用例空转。
+    // 片② D1：三档**都**先走 DouZero ⇒ 替身抛错可稳定进入 ruleDecide（一次性 WARN 记在那里）。
+    // （注意：现在是跟牌目标存在时空数组才会直接 pass/douzero；缺失 meta 按首出处理，空数组也会回退。）
     const { bot } = makePlayer(async () => {
       throw new Error('boom');
     });
@@ -212,7 +220,7 @@ describe('BotPlayer —— lastMoveMeta 键缺失的一次性告警（Minor 5）
     expect(warns[0]!.msg).toContain('bot-1234abcd');
 
     // 正对照：合法的 `null`（首出）不记 —— 用**新实例**（一次性闸是实例级的，别被上一条吃掉）；
-    // 同样须**抛错**：不抛则 `[]` ⇒ pass/douzero，`null` 分支根本没被考到（假绿）。
+    // 这里同样用抛错替身稳定进入 ruleDecide，`null` 分支才会被考到（否则可能走 DouZero 决策轨）。
     const { bot: freshBot } = makePlayer(async () => {
       throw new Error('boom');
     });

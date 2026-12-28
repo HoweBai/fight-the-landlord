@@ -22,6 +22,8 @@ export enum ErrCode {
   UPSTREAM_UNAVAILABLE = 10007,
   /** 客户端接入片：本端已被管理端暂停（整端准入闸；软开关，非安全边界）。 */
   CLIENT_DISABLED = 10008,
+  /** 紧急止血（2026-12-26）：全站维护闸（只拦新请求/新 WS 握手/既有连接入局动作，不踢在途）。 */
+  SERVICE_MAINTENANCE = 10009,
 
   // 11xxx 用户
   PHONE_TAKEN = 11001,
@@ -34,6 +36,8 @@ export enum ErrCode {
   AGENT_INVITE_INVALID = 11006,
   /** 代理分润：冻结代理被禁止的动作（403；预留）。 */
   AGENT_FROZEN = 11007,
+  /** 紧急止血（2026-12-26）：注册闸关闭（403；只拒绝新用户注册，不影响登录/在途会话）。 */
+  REGISTER_DISABLED = 11008,
 
   // 12xxx 房间 / 匹配
   ROOM_NOT_FOUND = 12001,
@@ -134,6 +138,8 @@ export const CLIENT_ACTION: Record<ErrCode, ClientAction> = {
   [ErrCode.RATE_LIMITED]: ClientAction.TOAST,
   [ErrCode.UPSTREAM_UNAVAILABLE]: ClientAction.TOAST,
   [ErrCode.CLIENT_DISABLED]: ClientAction.TOAST,
+  [ErrCode.SERVICE_MAINTENANCE]: ClientAction.TOAST,
+  [ErrCode.REGISTER_DISABLED]: ClientAction.TOAST,
   [ErrCode.PHONE_TAKEN]: ClientAction.TOAST,
   [ErrCode.BAD_CREDENTIALS]: ClientAction.TOAST,
   [ErrCode.USER_BANNED]: ClientAction.BACK_TO_LOBBY,

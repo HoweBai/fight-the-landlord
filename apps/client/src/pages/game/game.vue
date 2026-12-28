@@ -21,12 +21,46 @@
  * ⚠️ **跨页状态**：玩法 id、选中底分、**选中场次**（`store.roomMode`）都从 `game` store 读
  * —— **不得**在本页写死「斗地主」、任何底分字面量、或 `mode: 'random'`（R752 / M09 / ② §14）。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import {
   ClientAction,
+  DEFAULT_CHENGDU_RULES,
+  DEFAULT_DDZ_RULES,
+  DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_ERMJ_RULES_CONFIG,
+  DEFAULT_ERMJ_RULES_INPUT,
+  DDZ_PAIR_STRAIGHT_MIN_RANGE,
+  DDZ_STRAIGHT_MIN_RANGE,
+  DEFAULT_HZ_RULES,
+  DEFAULT_MAHJONG_VARIANT,
+  DEFAULT_PDK_RULES,
+  DEFAULT_SX_RULES,
+  DEFAULT_TDH_RULES,
   ErrCode,
   GAME_META,
+  capabilitiesFor,
+  isDdzRulesConfig,
+  isDdzHandRulesConfig,
+  isHongzhongVariant,
+  isPdkRulesConfig,
+  isSichuanVariant,
+  mahjongProfileById,
+  optionMahjongProfile,
+  type DdzRoomRulesOverrides,
+  type DdzRulesConfig,
+  type DdzHandRulesConfig,
+  type DdzHandRoomRulesOverrides,
+  type ErmjRoomRulesOverrides,
+  type ErmjRulesConfig,
+  type HzRoomRulesOverrides,
+  type MahjongRoomRulesOverrides,
+  type MahjongVariant,
+  type PdkRoomRulesOverrides,
+  type PdkRulesConfig,
   type RoomInfo,
+  type SxRoomRulesOverrides,
+  type SxRulesConfig,
+  type TdhRoomRulesOverrides,
 } from "@fight-the-landlord/protocol";
 import {
   currentSession,
@@ -48,15 +82,23 @@ import {
   clearPendingCardCounterPurchase,
   loadPendingCardCounterPurchase,
   savePendingCardCounterPurchase,
+  recordRecentPlay,
   PENDING_CARD_COUNTER_TTL_MS,
   type PendingCardCounterPurchase,
 } from "../../net/storage";
-import { refreshClientConfig } from "../../composables/useClientConfig";
+import { refreshClientConfig, refreshMahjongRules } from "../../composables/useClientConfig";
 import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
-import { DEFAULT_MODE_ID, findMode } from "../../gameModes";
-import { loadAudioPrefs, playBgm, stopBgm } from "../../audio";
+import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyFromRoomInfo, modeKeyOf } from "../../gameModes";
+import { modeIconSrc } from "../../game/ui-icons";
+import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
+import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
+import RuleCheckbox from "../../components/RuleCheckbox.vue";
+import RuleSelect from "../../components/RuleSelect.vue";
+import SettingsDialog from "../../components/SettingsDialog.vue";
+import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
+import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
 /** 片①：横屏画布（R710）。 */
 import LandscapeStage from "../../components/LandscapeStage.vue";
@@ -69,6 +111,8 @@ import NoticeStack from "../../components/NoticeStack.vue";
 import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：与大厅顶栏是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
+/** 玩法规则介绍弹层共用件（Task 5）：与大厅同一份实现与样式。 */
+import GameRuleDialog from "../../components/GameRuleDialog.vue";
 
 const auth = useAuthStore();
 /** 页面栈（Task 3）：挂载时对齐一次（`auth.page` 才是唯一真源）。 */
@@ -115,20 +159,858 @@ const ROOM_LOCAL_CODES = new Set([
 
 /**
  * 玩法名从 **store** 读（R752）—— 本页**不得**写死「斗地主」字面量。
- * 查不到就回落缺省（`DEFAULT_MODE_ID`）—— 那只会发生在「store 里的 id 与 GAME_MODES 不同步」
- * 这种异常上，回落比渲染空白好。
+ *
+ * 血流成河 T28（spec §4.8.1）：麻将拆成「血战到底」「血流成河」两张卡
+ * （身份 = `(id, variant)` 复合键）⇒ 标题必须按 **`store.activeModeKey`** 查
+ * （`findModeByKey`），不能再用 `findMode(activeMode)`（它只会返回第一条 = 血战）。
+ * 查不到就回落缺省（`DEFAULT_MODE_ID`）—— 那只会发生在「store 里的键与 GAME_MODES
+ * 不同步」这种异常上，回落比渲染空白好。
  */
 const mode = computed(
-  () => findMode(store.activeMode) ?? findMode(DEFAULT_MODE_ID)!,
+  () => findModeByKey(store.activeModeKey) ?? findMode(DEFAULT_MODE_ID)!,
 );
+
+/**
+ * 顶栏「规则」弹层（Task 5）：modeKey 传**已解析的 mode** 复合键（非法 activeModeKey
+ * 已由上面的 computed 回落默认），避免死按钮；刷新只对麻将触发（按解析后的 mode 判断，
+ * 不按残留的 activeVariant —— 非麻将页不得多发 /config）。组件本身无副作用。
+ */
+const ruleOpen = ref(false);
+/** 好友房列表项打开规则弹层时携带的 RoomInfo 快照（顶部「规则」打开时清空）。 */
+const ruleRoom = ref<RoomInfo | null>(null);
+const ruleModeKey = computed(() => modeKeyOf(mode.value));
+function openRule(): void {
+  if (mode.value.id === GAME_META.mahjong.id) {
+    void refreshMahjongRules(mode.value.variant ?? DEFAULT_MAHJONG_VARIANT);
+  }
+  ruleRoom.value = null;
+  ruleOpen.value = true;
+}
+function openRoomRule(room: RoomInfo): void {
+  ruleRoom.value = room;
+  ruleOpen.value = true;
+}
+function closeRule(): void {
+  ruleOpen.value = false;
+  ruleRoom.value = null;
+}
+
+/** 顶栏「战绩」（Task 5）：复用历史页（子页压栈），匹配中与好友房同守卫。 */
+function openHistory(): void {
+  if (matching.value) return;
+  uni.navigateTo({ url: "/pages/history/history" });
+}
 
 /** 中央：场次名（**按选中的底分查档位表**；查不到就是 `null` —— 不编名字）。 */
 const levelName = computed(() => store.selectedLevelName);
 /** 中央：选中的底分。`null` = 用户还没在大厅选过。 */
 const selectedBaseScore = computed(() => store.selectedBaseScore);
 
+/**
+ * 人数选择器（人本化）：
+ *  - 斗地主：3 人经典是默认推荐 ⇒ 显示顺序 [3,2]（默认 3 在左）；
+ *  - 其他玩法保持能力表/服务端交集的原升序（跑得快 2/3/4）。
+ *  高亮/文案一律绑定 `effectivePlayerCount`（配置收窄后 selected 可能是陈旧值）。
+ */
+/** 斗地主推荐顺序：3 人经典优先、其次 2 人竞技；其余人数按升序垫后（将来开放 4 人不挤走 3）。 */
+const DOUDIZHU_COUNT_PRIORITY: readonly number[] = [3, 2];
+const playerCountOptions = computed(() => {
+  const counts = [...store.activePlayerCounts];
+  if (store.activeGameType !== GAME_META.doudizhu.id) return counts;
+  return counts.sort((a, b) => {
+    const ia = DOUDIZHU_COUNT_PRIORITY.indexOf(a);
+    const ib = DOUDIZHU_COUNT_PRIORITY.indexOf(b);
+    if (ia === -1 && ib === -1) return a - b;
+    return (ia === -1 ? Number.MAX_SAFE_INTEGER : ia) - (ib === -1 ? Number.MAX_SAFE_INTEGER : ib);
+  });
+});
+/** 当前 (玩法/变体) 与服务器开放人数的交集非空才允许匹配/建房（空交集 ⇒ 入口禁用）。 */
+const playerCountReady = computed(() => store.activePlayerCounts.length > 0);
+const playerCountHint = computed(() => {
+  if (!playerCountReady.value) return '当前玩法暂不可用';
+  const count = store.effectivePlayerCount;
+  if (store.activeGameType === GAME_META.doudizhu.id) {
+    if (count === 3) return '推荐 · 三人经典：一名地主对战两名农民';
+    if (count === 2) return '二人竞技版：专属二人规则，不支持记牌器';
+  }
+  return `以 ${count} 人开始对局`;
+});
+
+/**
+ * 匹配 / 建房载荷里 `variant` 字段的**唯一门控**（血流成河 T28 / spec §4.8.1 / D18）。
+ *
+ * - **仅「麻将 + 血流」**才带 `variant` 键；
+ * - xzdd **省略键**（缺键 = xzdd；给 xzdd 发键是对旧服务端/旧路径的多余行为变化）；
+ * - 非麻将**不得带键**（协议校验会把「非麻将 + variant」拒成 10001）。
+ *
+ * 为什么不直接 `store.activeVariant`：那会让每个 xzdd 匹配也带上 `variant:'xzdd'`，
+ * 违反「xzdd 行为零变化」的全局约束（旧服务端不认该键）。
+ */
+function variantField(): { variant?: MahjongVariant } {
+  return store.activeGameType === GAME_META.mahjong.id && store.activeVariant !== 'xzdd'
+    ? { variant: store.activeVariant }
+    : {};
+}
+
+/** 麻将 option profile 载荷门控：仅当前变体开放换三张大厅选项时携带 profileId。 */
+function profileField(): { profileId?: string } {
+  const profileId = store.activeMahjongProfileId;
+  return profileId === undefined ? {} : { profileId };
+}
+
+/**
+ * 变体展示名（好友房列表标签）：按复合键查卡片名（`GAME_MODES` 是名称的单一真源）。
+ */
+function variantLabel(variant: MahjongVariant): string {
+  return findModeByKey(modeKeyOf({ id: GAME_META.mahjong.id, variant }))?.name ?? variant;
+}
+
+/**
+ * 好友房列表项的变体标签（血流成河 T28 / spec §4.8.1）：**先判玩法**——非麻将房一律
+ * 不渲染变体标签（即便（不可达地）带了 `variant` 字段）；麻将房缺 `variant` 的旧房
+ * 按 xzdd 归（与列表过滤、服务端 `toRoomInfo` 的读侧归一一致）。
+ */
+function roomVariantLabel(room: RoomInfo): string {
+  if (room.gameType !== GAME_META.mahjong.id) return "";
+  const variant = room.variant ?? DEFAULT_MAHJONG_VARIANT;
+  const base = variantLabel(variant);
+  if (!isSichuanVariant(variant)) return base;
+  const def = room.profileId === undefined ? null : mahjongProfileById(room.profileId);
+  const exchange = room.mahjongRules?.exchangeThreeEnabled ?? def?.options.exchangeThree;
+  return exchange === undefined ? base : `${base}·换三张${exchange ? '开' : '关'}`;
+}
+
 /** 好友房弹层是否展开（**不是**路由 —— 页面栈的唯一真源仍是 `auth.page`）。 */
 const friendsOpen = ref(false);
+
+/** 当前是否选中山西麻将（好友房建房规则表单仅此变体显示）。 */
+const isSxActive = computed(
+  () => store.activeGameType === 'mahjong' && store.activeVariant === 'sx',
+);
+const isErmjActive = computed(
+  () => store.activeGameType === 'mahjong' && store.activeVariant === 'ermj',
+);
+
+/** 山西麻将建房规则表单（初值来自全局规则视图，缺省用 protocol 静态默认，不另抄常量）。 */
+const SX_TING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不强制' }, { value: 'required', label: '必须报听' }];
+const SX_LACK_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不要求' }, { value: 'requireOne', label: '必须缺一门' }];
+const SX_JIANG_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'any', label: '乱将' }, { value: 'twoFiveEight', label: '2/5/8' }];
+const SX_SCORING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'fan', label: '番数倍数' }, { value: 'point', label: '扣点' }];
+const SX_BAOPAI_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不包牌' }, { value: 'notReadyPaysAll', label: '未报听点炮包三家' }];
+const PDK_AIRPLANE_WINGS_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'pairs', label: '仅对子' }, { value: 'singles', label: '仅单张' }, { value: 'both', label: '对子或单张' }];
+const CD_EXCHANGE_DIRECTION_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'random', label: '随机' }, { value: 'clockwise', label: '顺时针' }, { value: 'counterclockwise', label: '逆时针' }, { value: 'opposite', label: '对家' }];
+const CD_PASS_HU_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'off', label: '不限制' }, { value: 'sameTile', label: '自己摸牌前不可再胡同一张' }, { value: 'sameTileOrHigherFan', label: '自己摸牌前需番更高' }];
+const CD_DIRECT_GANG_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'contract', label: '仅点杠者付' }, { value: 'everyone', label: '三家付' }];
+const CD_GANG_TRANSFER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不转移' }, { value: 'toEachWinner', label: '给每个赢家' }, { value: 'split', label: '平分' }];
+const CD_REFUND_DRAW_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'nonReadyAll', label: '未听牌全退' }, { value: 'kongDeclarerOnly', label: '仅退杠者' }];
+const CD_HUAZHU_MODE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'payEach', label: '三家付' }, { value: 'burn48', label: '48倍封顶' }, { value: 'off', label: '不罚' }];
+const CD_HUAZHU_PAYEES_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'active', label: '未退场者付' }, { value: 'nonFlowerPig', label: '非花猪者付' }];
+const HZ_GOLDEN_WAIT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'off', label: '关闭' }, { value: 'natural', label: '仅天然胡牌张在将' }, { value: 'effective', label: '含红中作将' }];
+
+/** RuleSelect 统一写入：支持顶层字段与点路径（如 hzForm.fan.goldenWaitMode）。 */
+function setRuleField(form: object, path: string, v: string): void {
+  const keys = path.split(".");
+  let target = form as Record<string, unknown>;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    target = target[keys[i]!] as Record<string, unknown>;
+  }
+  target[keys[keys.length - 1]!] = v;
+}
+
+const sxRules = reactive<SxRulesConfig>(JSON.parse(JSON.stringify(DEFAULT_SX_RULES)));
+/** 山西规则「高级数值」分组默认折叠（Task 6）；每次打开好友房/切到 sx 时复位为折叠。 */
+const sxAdvancedOpen = ref(false);
+function resetSxRulesForm(): void {
+  const globalSx = store.mahjongRulesByVariant.sx?.sx;
+  Object.assign(sxRules, JSON.parse(JSON.stringify(globalSx ?? DEFAULT_SX_RULES)));
+}
+
+/**
+ * 二人麻将建房规则表单（12 字段 + 顶层 claimWindowMs；分组与后台 ERMJ_RULE_SUBTABS 一致）。
+ * 初值取全局视图 `mahjongRulesByVariant.ermj.ermj`，缺省 `DEFAULT_ERMJ_RULES_CONFIG`；
+ * 顶层 claimWindowMs 由全局配置维护（好友房不可覆盖），仅展示不随 ermjRules 提交。
+ */
+interface ErmjFormState extends ErmjRulesConfig {
+  claimWindowMs: number;
+}
+function defaultErmjForm(): ErmjFormState {
+  return {
+    ...JSON.parse(JSON.stringify(DEFAULT_ERMJ_RULES_CONFIG)),
+    claimWindowMs: DEFAULT_ERMJ_RULES_INPUT.claimWindowMs,
+  };
+}
+const ermjForm = reactive<ErmjFormState>(defaultErmjForm());
+function resetErmjRulesForm(): void {
+  const view = store.mahjongRulesByVariant.ermj;
+  const base = (view?.ermj ?? DEFAULT_ERMJ_RULES_CONFIG) as ErmjRulesConfig;
+  Object.assign(ermjForm, JSON.parse(JSON.stringify(base)), {
+    claimWindowMs: DEFAULT_ERMJ_RULES_INPUT.claimWindowMs,
+  });
+}
+function buildErmjRulesPayload(): ErmjRoomRulesOverrides | null {
+  const bools: Array<[string, unknown]> = [
+    ["allowDiscardWin", ermjForm.allowDiscardWin],
+    ["allowRobKong", ermjForm.allowRobKong],
+    ["allowChi", ermjForm.allowChi],
+    ["passHuLock", ermjForm.passHuLock],
+    ["gangPayEnabled", ermjForm.gangPayEnabled],
+    ["refundGangOnDraw", ermjForm.refundGangOnDraw],
+  ];
+  for (const [name, value] of bools) {
+    if (typeof value !== "boolean") {
+      showGameError("game-error", `二人麻将规则参数无效：${name} 需为布尔值`);
+      return null;
+    }
+  }
+  const ranges: Array<[string, number, number, number]> = [
+    ["minFanToHu", ermjForm.minFanToHu, 0, 200],
+    ["fanCap", ermjForm.fanCap, 0, 999],
+    ["drawWallLeft", ermjForm.drawWallLeft, 0, 32],
+    ["claimWindowMs", ermjForm.claimWindowMs, 1000, 60000],
+    ["gangScores.melded", ermjForm.gangScores.melded, 0, 10],
+    ["gangScores.added", ermjForm.gangScores.added, 0, 10],
+    ["gangScores.concealed", ermjForm.gangScores.concealed, 0, 10],
+  ];
+  for (const [name, value, min, max] of ranges) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      showGameError("game-error", `二人麻将规则参数无效：${name} 需为 ${min}–${max} 的整数`);
+      return null;
+    }
+  }
+  return {
+    allowDiscardWin: ermjForm.allowDiscardWin,
+    allowRobKong: ermjForm.allowRobKong,
+    allowChi: ermjForm.allowChi,
+    minFanToHu: ermjForm.minFanToHu,
+    fanCap: ermjForm.fanCap,
+    drawWallLeft: ermjForm.drawWallLeft,
+    passHuLock: ermjForm.passHuLock,
+    gangPayEnabled: ermjForm.gangPayEnabled,
+    gangScores: {
+      melded: ermjForm.gangScores.melded,
+      added: ermjForm.gangScores.added,
+      concealed: ermjForm.gangScores.concealed,
+    },
+    refundGangOnDraw: ermjForm.refundGangOnDraw,
+  };
+}
+
+// ─── 好友房自定义规则表单（2026-12-22：除山西外全玩法） ──────────────────
+const isDdzActive = computed(() => store.activeGameType === GAME_META.doudizhu.id);
+const isPdkActive = computed(() => store.activeGameType === GAME_META.paodekuai.id);
+const isTdhActive = computed(
+  () => store.activeGameType === GAME_META.mahjong.id && store.activeVariant === "tdh",
+);
+const isHzActive = computed(
+  () =>
+    store.activeGameType === GAME_META.mahjong.id && isHongzhongVariant(store.activeVariant),
+);
+const isMahjongRuleFormActive = computed(
+  () =>
+    store.activeGameType === GAME_META.mahjong.id &&
+    !isSxActive.value &&
+    !isErmjActive.value,
+);
+
+interface DdzFormState {
+  bombMultiplierEnabled: boolean;
+  springMultiplierEnabled: boolean;
+  multiplierCap: number | string | null;
+  trioWithSingleEnabled: boolean;
+  trioWithPairEnabled: boolean;
+  airplaneWithWingsEnabled: boolean;
+  fourWithTwoEnabled: boolean;
+  fourWithTwoPairKickerAllowed: boolean;
+  fourWithTwoPairsEnabled: boolean;
+  straightMinLength: number | string;
+  pairStraightMinLength: number | string;
+}
+const ddzForm = reactive<DdzFormState>({
+  ...DEFAULT_DDZ_RULES,
+  ...DEFAULT_DDZ_HAND_RULES,
+});
+let ddzBaseline: DdzRulesConfig = { ...DEFAULT_DDZ_RULES };
+let ddzHandBaseline: DdzHandRulesConfig = { ...DEFAULT_DDZ_HAND_RULES };
+
+const pdkBoolFields = [
+  { key: "bareTrioEnabled", label: "三张可单出" },
+  { key: "trioWithPairEnabled", label: "三带二" },
+  { key: "bareAirplaneEnabled", label: "飞机不带翅膀" },
+  { key: "fourWithTwoEnabled", label: "四带二" },
+  { key: "fourWithTwoPairKickerAllowed", label: "四带二带对" },
+  { key: "bombMultiplierEnabled", label: "炸弹翻倍" },
+  { key: "guanMultiplierEnabled", label: "关牌翻倍" },
+  { key: "springMultiplierEnabled", label: "春天翻倍" },
+  { key: "baobenEnabled", label: "包本（剩1张付0）" },
+] as const;
+const pdkForm = reactive<PdkRulesConfig>({ ...DEFAULT_PDK_RULES });
+let pdkBaseline: PdkRulesConfig = { ...DEFAULT_PDK_RULES };
+
+interface ChengduFormState {
+  exchangeThreeEnabled: boolean;
+  exchangeDirection: string;
+  lastFourForcedHu: boolean;
+  passHuMode: string;
+  minFanToHu: number | string;
+  fanCap: number | string;
+  directGangMode: string;
+  gangTransfer: string;
+  refundOnDraw: string;
+  huazhuMode: string;
+  huazhuPayees: string;
+  chajiaoEnabled: boolean;
+  chajiaoAllSameState: string;
+}
+const chengduRuleKeys = [
+  "exchangeThreeEnabled",
+  "exchangeDirection",
+  "lastFourForcedHu",
+  "passHuMode",
+  "minFanToHu",
+  "fanCap",
+  "directGangMode",
+  "gangTransfer",
+  "refundOnDraw",
+  "huazhuMode",
+  "huazhuPayees",
+  "chajiaoEnabled",
+  "chajiaoAllSameState",
+] as const;
+const chengduForm = reactive<ChengduFormState>({
+  exchangeThreeEnabled: DEFAULT_CHENGDU_RULES.exchangeThreeEnabled,
+  exchangeDirection: DEFAULT_CHENGDU_RULES.exchangeDirection,
+  lastFourForcedHu: DEFAULT_CHENGDU_RULES.lastFourForcedHu,
+  passHuMode: DEFAULT_CHENGDU_RULES.passHuMode,
+  minFanToHu: DEFAULT_CHENGDU_RULES.minFanToHu,
+  fanCap: DEFAULT_CHENGDU_RULES.fanCap,
+  directGangMode: DEFAULT_CHENGDU_RULES.directGangMode,
+  gangTransfer: DEFAULT_CHENGDU_RULES.gangTransfer,
+  refundOnDraw: DEFAULT_CHENGDU_RULES.refundOnDraw,
+  huazhuMode: DEFAULT_CHENGDU_RULES.huazhuMode,
+  huazhuPayees: DEFAULT_CHENGDU_RULES.huazhuPayees,
+  chajiaoEnabled: DEFAULT_CHENGDU_RULES.chajiaoEnabled,
+  chajiaoAllSameState: DEFAULT_CHENGDU_RULES.chajiaoAllSameState,
+});
+let chengduBaseline: ChengduFormState = { ...chengduForm };
+
+interface TdhFormState {
+  allowChi: boolean;
+  allowDiscardWin: boolean;
+  allowMultiWin: boolean;
+  allowRobKong: boolean;
+  refundGangOnDraw: boolean;
+  drawWallLeft: number | string;
+  gangScores: Record<"melded" | "added" | "concealed", number | string>;
+  multipliers: Record<
+    | "selfDraw"
+    | "winAfterKong"
+    | "robbingKong"
+    | "shootAfterKong"
+    | "menQing"
+    | "duanYaoJiu"
+    | "allYaoJiu"
+    | "haiDi",
+    number | string
+  >;
+}
+const tdhBoolKeys = [
+  "allowChi",
+  "allowDiscardWin",
+  "allowMultiWin",
+  "allowRobKong",
+  "refundGangOnDraw",
+] as const;
+const tdhGangKeys = ["melded", "added", "concealed"] as const;
+const tdhMultiplierKeys = [
+  "selfDraw",
+  "winAfterKong",
+  "robbingKong",
+  "shootAfterKong",
+  "menQing",
+  "duanYaoJiu",
+  "allYaoJiu",
+  "haiDi",
+] as const;
+function tdhDefaultState(): TdhFormState {
+  const r = DEFAULT_TDH_RULES;
+  return {
+    allowChi: r.allowChi,
+    allowDiscardWin: r.allowDiscardWin,
+    allowMultiWin: r.allowMultiWin,
+    allowRobKong: r.allowRobKong,
+    refundGangOnDraw: r.refundGangOnDraw,
+    drawWallLeft: r.drawWallLeft,
+    gangScores: { ...r.gangScores },
+    multipliers: { ...r.multipliers },
+  };
+}
+const tdhForm = reactive<TdhFormState>(tdhDefaultState());
+let tdhBaseline: TdhFormState = tdhDefaultState();
+
+interface HzFormState {
+  hongzhong: {
+    discardable: boolean;
+    discardHuable: boolean;
+    discardMeldable: boolean;
+    meldable: boolean;
+    exchangeable: boolean;
+  };
+  wildcard: { substituteLackSuit: boolean; asWinningTile: boolean; useInClaims: boolean };
+  fan: { sevenPairsWithWildcard: boolean; goldenWaitMode: string };
+  other: { tingIncludesRedDragon: boolean };
+}
+function hzDefaultState(): HzFormState {
+  const r = DEFAULT_HZ_RULES;
+  return {
+    hongzhong: {
+      discardable: r.hongzhong.discardable,
+      discardHuable: r.hongzhong.discardHuable,
+      discardMeldable: r.hongzhong.discardMeldable,
+      meldable: r.hongzhong.meldable,
+      exchangeable: r.hongzhong.exchangeable,
+    },
+    wildcard: {
+      substituteLackSuit: r.wildcard.substituteLackSuit,
+      asWinningTile: r.wildcard.asWinningTile,
+      useInClaims: r.wildcard.useInClaims,
+    },
+    fan: {
+      sevenPairsWithWildcard: r.fan.sevenPairsWithWildcard,
+      goldenWaitMode: r.fan.goldenWaitMode,
+    },
+    other: { tingIncludesRedDragon: r.other.tingIncludesRedDragon },
+  };
+}
+const hzForm = reactive<HzFormState>(hzDefaultState());
+let hzBaseline: HzFormState = hzDefaultState();
+
+function resetDdzForm(): void {
+  const raw = store.games.doudizhu?.ddzRules;
+  const base: DdzRulesConfig = isDdzRulesConfig(raw) ? raw : DEFAULT_DDZ_RULES;
+  ddzBaseline = { ...base };
+  const handRaw = store.games.doudizhu?.ddzHandRules;
+  const handBase: DdzHandRulesConfig = isDdzHandRulesConfig(handRaw)
+    ? handRaw
+    : DEFAULT_DDZ_HAND_RULES;
+  const effectivePairKicker =
+    handBase.fourWithTwoEnabled && handBase.fourWithTwoPairKickerAllowed;
+  ddzHandBaseline = {
+    ...handBase,
+    fourWithTwoPairKickerAllowed: effectivePairKicker,
+  };
+  Object.assign(ddzForm, {
+    bombMultiplierEnabled: base.bombMultiplierEnabled,
+    springMultiplierEnabled: base.springMultiplierEnabled,
+    multiplierCap: base.multiplierCap,
+    ...ddzHandBaseline,
+  });
+}
+function resetPdkForm(): void {
+  const raw = store.games.paodekuai?.pdkRules;
+  const base: PdkRulesConfig = isPdkRulesConfig(raw) ? raw : DEFAULT_PDK_RULES;
+  pdkBaseline = JSON.parse(JSON.stringify(base));
+  Object.assign(pdkForm, JSON.parse(JSON.stringify(base)));
+}
+function resetMahjongRoomForm(variant: MahjongVariant): void {
+  const src = store.mahjongRulesByVariant[variant];
+  const d = DEFAULT_CHENGDU_RULES;
+  const top: ChengduFormState = {
+    exchangeThreeEnabled: src?.exchangeThreeEnabled ?? d.exchangeThreeEnabled,
+    exchangeDirection: src?.exchangeDirection ?? d.exchangeDirection,
+    lastFourForcedHu: src?.lastFourForcedHu ?? d.lastFourForcedHu,
+    passHuMode: src?.passHuMode ?? d.passHuMode,
+    minFanToHu: src?.minFanToHu ?? d.minFanToHu,
+    fanCap: src?.fanCap ?? d.fanCap,
+    directGangMode: src?.directGangMode ?? d.directGangMode,
+    gangTransfer: src?.gangTransfer ?? d.gangTransfer,
+    refundOnDraw: src?.refundOnDraw ?? d.refundOnDraw,
+    huazhuMode: src?.huazhuMode ?? d.huazhuMode,
+    huazhuPayees: src?.huazhuPayees ?? d.huazhuPayees,
+    chajiaoEnabled: src?.chajiaoEnabled ?? d.chajiaoEnabled,
+    chajiaoAllSameState: src?.chajiaoAllSameState ?? d.chajiaoAllSameState,
+  };
+  Object.assign(chengduForm, top);
+  chengduBaseline = { ...top };
+  const tdhSrc = src?.tdh ?? DEFAULT_TDH_RULES;
+  const t: TdhFormState = {
+    allowChi: tdhSrc.allowChi,
+    allowDiscardWin: tdhSrc.allowDiscardWin,
+    allowMultiWin: tdhSrc.allowMultiWin,
+    allowRobKong: tdhSrc.allowRobKong,
+    refundGangOnDraw: tdhSrc.refundGangOnDraw,
+    drawWallLeft: tdhSrc.drawWallLeft,
+    gangScores: { ...tdhSrc.gangScores },
+    multipliers: { ...tdhSrc.multipliers },
+  };
+  Object.assign(tdhForm, JSON.parse(JSON.stringify(t)));
+  tdhBaseline = JSON.parse(JSON.stringify(t));
+  const hzSrc = src?.hz ?? DEFAULT_HZ_RULES;
+  const h: HzFormState = {
+    hongzhong: {
+      discardable: hzSrc.hongzhong.discardable,
+      discardHuable: hzSrc.hongzhong.discardHuable,
+      discardMeldable: hzSrc.hongzhong.discardMeldable,
+      meldable: hzSrc.hongzhong.meldable,
+      exchangeable: hzSrc.hongzhong.exchangeable,
+    },
+    wildcard: {
+      substituteLackSuit: hzSrc.wildcard.substituteLackSuit,
+      asWinningTile: hzSrc.wildcard.asWinningTile,
+      useInClaims: hzSrc.wildcard.useInClaims,
+    },
+    fan: {
+      sevenPairsWithWildcard: hzSrc.fan.sevenPairsWithWildcard,
+      goldenWaitMode: hzSrc.fan.goldenWaitMode,
+    },
+    other: { tingIncludesRedDragon: hzSrc.other.tingIncludesRedDragon },
+  };
+  Object.assign(hzForm, JSON.parse(JSON.stringify(h)));
+  hzBaseline = JSON.parse(JSON.stringify(h));
+}
+
+watch(
+  () => [hzForm.hongzhong.meldable, hzForm.hongzhong.discardable],
+  ([meldable, discardable]) => {
+    if (!meldable || !discardable) hzForm.hongzhong.discardMeldable = false;
+  },
+);
+watch(
+  () => [hzForm.hongzhong.discardable, hzForm.wildcard.asWinningTile],
+  ([discardable, winning]) => {
+    if (!discardable || !winning) hzForm.hongzhong.discardHuable = false;
+  },
+);
+
+function validInt(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+watch(
+  () => ddzForm.fourWithTwoEnabled,
+  (enabled) => {
+    if (!enabled) ddzForm.fourWithTwoPairKickerAllowed = false;
+  },
+);
+
+function buildDdzHandRulesPayload(): DdzHandRoomRulesOverrides | null {
+  const straight = ddzForm.straightMinLength;
+  if (
+    !validInt(
+      straight,
+      DDZ_STRAIGHT_MIN_RANGE.min,
+      DDZ_STRAIGHT_MIN_RANGE.max,
+    )
+  ) {
+    showGameError(
+      "game-error",
+      `本玩法规则参数无效：顺子最少张数需为 ${DDZ_STRAIGHT_MIN_RANGE.min}–${DDZ_STRAIGHT_MIN_RANGE.max} 的整数`,
+    );
+    return null;
+  }
+  const pairStraight = ddzForm.pairStraightMinLength;
+  if (
+    !validInt(
+      pairStraight,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.min,
+      DDZ_PAIR_STRAIGHT_MIN_RANGE.max,
+    )
+  ) {
+    showGameError(
+      "game-error",
+      `本玩法规则参数无效：连对最少对子数需为 ${DDZ_PAIR_STRAIGHT_MIN_RANGE.min}–${DDZ_PAIR_STRAIGHT_MIN_RANGE.max} 的整数`,
+    );
+    return null;
+  }
+  const full: DdzHandRulesConfig = {
+    trioWithSingleEnabled: ddzForm.trioWithSingleEnabled,
+    trioWithPairEnabled: ddzForm.trioWithPairEnabled,
+    airplaneWithWingsEnabled: ddzForm.airplaneWithWingsEnabled,
+    fourWithTwoEnabled: ddzForm.fourWithTwoEnabled,
+    fourWithTwoPairKickerAllowed: ddzForm.fourWithTwoPairKickerAllowed,
+    fourWithTwoPairsEnabled: ddzForm.fourWithTwoPairsEnabled,
+    straightMinLength: straight,
+    pairStraightMinLength: pairStraight,
+  };
+  const out: DdzHandRoomRulesOverrides = {};
+  const boolKeys = [
+    "trioWithSingleEnabled",
+    "trioWithPairEnabled",
+    "airplaneWithWingsEnabled",
+    "fourWithTwoEnabled",
+    "fourWithTwoPairKickerAllowed",
+    "fourWithTwoPairsEnabled",
+  ] as const;
+  for (const key of boolKeys) {
+    if (full[key] !== ddzHandBaseline[key]) out[key] = full[key];
+  }
+  if (full.straightMinLength !== ddzHandBaseline.straightMinLength) {
+    out.straightMinLength = full.straightMinLength;
+  }
+  if (full.pairStraightMinLength !== ddzHandBaseline.pairStraightMinLength) {
+    out.pairStraightMinLength = full.pairStraightMinLength;
+  }
+  return out;
+}
+
+function buildDdzRulesPayload(): DdzRoomRulesOverrides | null {
+  const rawCap = ddzForm.multiplierCap;
+  const cap = rawCap === "" || rawCap === null ? null : rawCap;
+  if (cap !== null && !validInt(cap, 1, 1024)) {
+    showGameError("game-error", "本玩法规则参数无效：封顶倍数需为 1–1024 的整数");
+    return null;
+  }
+  const full: DdzRulesConfig = {
+    bombMultiplierEnabled: ddzForm.bombMultiplierEnabled,
+    springMultiplierEnabled: ddzForm.springMultiplierEnabled,
+    multiplierCap: cap,
+  };
+  const out: DdzRoomRulesOverrides = {};
+  if (full.bombMultiplierEnabled !== ddzBaseline.bombMultiplierEnabled) {
+    out.bombMultiplierEnabled = full.bombMultiplierEnabled;
+  }
+  if (full.springMultiplierEnabled !== ddzBaseline.springMultiplierEnabled) {
+    out.springMultiplierEnabled = full.springMultiplierEnabled;
+  }
+  if (full.multiplierCap !== ddzBaseline.multiplierCap) out.multiplierCap = full.multiplierCap;
+  return out;
+}
+
+function buildPdkRulesPayload(): PdkRoomRulesOverrides | null {
+  if (!validInt(pdkForm.multiplierCap, 1, 1024)) {
+    showGameError("game-error", "跑得快规则参数无效：封顶倍数需为 1–1024 的整数");
+    return null;
+  }
+  const full: PdkRulesConfig = {
+    bareTrioEnabled: pdkForm.bareTrioEnabled,
+    trioWithPairEnabled: pdkForm.trioWithPairEnabled,
+    bareAirplaneEnabled: pdkForm.bareAirplaneEnabled,
+    fourWithTwoEnabled: pdkForm.fourWithTwoEnabled,
+    fourWithTwoPairKickerAllowed: pdkForm.fourWithTwoPairKickerAllowed,
+    airplaneWings: pdkForm.airplaneWings,
+    bombMultiplierEnabled: pdkForm.bombMultiplierEnabled,
+    guanMultiplierEnabled: pdkForm.guanMultiplierEnabled,
+    springMultiplierEnabled: pdkForm.springMultiplierEnabled,
+    multiplierCap: pdkForm.multiplierCap,
+    baobenEnabled: pdkForm.baobenEnabled,
+  };
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(full) as (keyof PdkRulesConfig)[]) {
+    if (full[key] !== pdkBaseline[key]) out[key] = full[key];
+  }
+  return out as PdkRoomRulesOverrides;
+}
+
+function buildMahjongRulesPayload(): MahjongRoomRulesOverrides | null {
+  if (isTdhActive.value) {
+    if (!validInt(tdhForm.drawWallLeft, 0, 32)) {
+      showGameError("game-error", "推倒胡规则参数无效：流局剩余墩数需为 0–32 的整数");
+      return null;
+    }
+    for (const k of tdhGangKeys) {
+      if (!validInt(tdhForm.gangScores[k], 0, 10)) {
+        showGameError("game-error", `推倒胡规则参数无效：杠分(${k})需为 0–10 的整数`);
+        return null;
+      }
+    }
+    for (const k of tdhMultiplierKeys) {
+      if (!validInt(tdhForm.multipliers[k], 1, 10)) {
+        showGameError("game-error", `推倒胡规则参数无效：倍率(${k})需为 1–10 的整数`);
+        return null;
+      }
+    }
+    const tdhOut: Record<string, unknown> = {};
+    for (const key of tdhBoolKeys) {
+      if (tdhForm[key] !== tdhBaseline[key]) tdhOut[key] = tdhForm[key];
+    }
+    if (tdhForm.drawWallLeft !== tdhBaseline.drawWallLeft) {
+      tdhOut.drawWallLeft = tdhForm.drawWallLeft;
+    }
+    const gangDiff: Record<string, number> = {};
+    for (const k of tdhGangKeys) {
+      if (tdhForm.gangScores[k] !== tdhBaseline.gangScores[k]) {
+        gangDiff[k] = tdhForm.gangScores[k] as number;
+      }
+    }
+    if (Object.keys(gangDiff).length > 0) tdhOut.gangScores = gangDiff;
+    const multDiff: Record<string, number> = {};
+    for (const k of tdhMultiplierKeys) {
+      if (tdhForm.multipliers[k] !== tdhBaseline.multipliers[k]) {
+        multDiff[k] = tdhForm.multipliers[k] as number;
+      }
+    }
+    if (Object.keys(multDiff).length > 0) tdhOut.multipliers = multDiff;
+    return Object.keys(tdhOut).length > 0
+      ? ({ tdh: tdhOut as TdhRoomRulesOverrides } as MahjongRoomRulesOverrides)
+      : {};
+  }
+  if (!validInt(chengduForm.minFanToHu, 0, 6)) {
+    showGameError("game-error", "麻将规则参数无效：起胡番数需为 0–6 的整数");
+    return null;
+  }
+  if (!validInt(chengduForm.fanCap, 1, 8)) {
+    showGameError("game-error", "麻将规则参数无效：封顶番数需为 1–8 的整数");
+    return null;
+  }
+  const fullTop: Record<string, string | number | boolean> = {
+    exchangeThreeEnabled: chengduForm.exchangeThreeEnabled,
+    exchangeDirection: chengduForm.exchangeDirection,
+    lastFourForcedHu: chengduForm.lastFourForcedHu,
+    passHuMode: chengduForm.passHuMode,
+    minFanToHu: chengduForm.minFanToHu as number,
+    fanCap: chengduForm.fanCap as number,
+    directGangMode: chengduForm.directGangMode,
+    gangTransfer: chengduForm.gangTransfer,
+    refundOnDraw: chengduForm.refundOnDraw,
+    huazhuMode: chengduForm.huazhuMode,
+    huazhuPayees: chengduForm.huazhuPayees,
+    chajiaoEnabled: chengduForm.chajiaoEnabled,
+    chajiaoAllSameState: chengduForm.chajiaoAllSameState,
+  };
+  const out: Record<string, unknown> = {};
+  for (const key of chengduRuleKeys) {
+    if (fullTop[key] !== (chengduBaseline as unknown as Record<string, unknown>)[key]) {
+      out[key] = fullTop[key];
+    }
+  }
+  if (isHzActive.value) {
+    if (
+      hzForm.hongzhong.discardMeldable &&
+      (!hzForm.hongzhong.meldable || !hzForm.hongzhong.discardable)
+    ) {
+      showGameError("game-error", "红中规则冲突：弃牌可被碰杠需要允许碰杠且允许打出红中");
+      return null;
+    }
+    if (
+      hzForm.hongzhong.discardHuable &&
+      (!hzForm.hongzhong.discardable || !hzForm.wildcard.asWinningTile)
+    ) {
+      showGameError("game-error", "红中规则冲突：红中可被点炮胡需要允许打出红中且红中可作胡牌张");
+      return null;
+    }
+    const hzOut: Record<string, unknown> = {};
+    const hongzhongOut: Record<string, boolean> = {};
+    for (const k of [
+      "discardable",
+      "discardHuable",
+      "discardMeldable",
+      "meldable",
+      "exchangeable",
+    ] as const) {
+      if (hzForm.hongzhong[k] !== hzBaseline.hongzhong[k]) {
+        hongzhongOut[k] = hzForm.hongzhong[k];
+      }
+    }
+    if (Object.keys(hongzhongOut).length > 0) hzOut.hongzhong = hongzhongOut;
+    const wildcardOut: Record<string, boolean> = {};
+    for (const k of ["substituteLackSuit", "asWinningTile", "useInClaims"] as const) {
+      if (hzForm.wildcard[k] !== hzBaseline.wildcard[k]) {
+        wildcardOut[k] = hzForm.wildcard[k];
+      }
+    }
+    if (Object.keys(wildcardOut).length > 0) hzOut.wildcard = wildcardOut;
+    const fanOut: Record<string, boolean | string> = {};
+    if (hzForm.fan.sevenPairsWithWildcard !== hzBaseline.fan.sevenPairsWithWildcard) {
+      fanOut.sevenPairsWithWildcard = hzForm.fan.sevenPairsWithWildcard;
+    }
+    if (hzForm.fan.goldenWaitMode !== hzBaseline.fan.goldenWaitMode) {
+      fanOut.goldenWaitMode = hzForm.fan.goldenWaitMode;
+    }
+    if (Object.keys(fanOut).length > 0) hzOut.fan = fanOut;
+    if (hzForm.other.tingIncludesRedDragon !== hzBaseline.other.tingIncludesRedDragon) {
+      hzOut.other = { tingIncludesRedDragon: hzForm.other.tingIncludesRedDragon };
+    }
+    if (Object.keys(hzOut).length > 0) {
+      out.hz = hzOut as HzRoomRulesOverrides;
+    }
+  }
+  return out as MahjongRoomRulesOverrides;
+}
+function resetRuleForms(): void {
+  resetDdzForm();
+  resetPdkForm();
+  resetMahjongRoomForm(store.activeVariant);
+  resetErmjRulesForm();
+}
+watch(
+  [friendsOpen, () => store.activeModeKey, () => store.activeVariant],
+  ([open]) => {
+    if (!open) return;
+    resetSxRulesForm();
+    sxAdvancedOpen.value = false;
+    resetErmjRulesForm();
+    resetDdzForm();
+    resetPdkForm();
+    resetMahjongRoomForm(store.activeVariant);
+  },
+  { immediate: true },
+);
+watch(
+  () => sxRules.tingMode,
+  (mode) => {
+    if (mode !== 'required') sxRules.baopaiMode = 'none';
+  },
+);
+function buildSxRulesPayload(): SxRoomRulesOverrides | null {
+  const ranges: Array<[string, number, number, number]> = [
+    ["drawWallStacks", sxRules.drawWallStacks, 1, 13],
+    ["drawWallStacksPerGang", sxRules.drawWallStacksPerGang, 0, 4],
+    ["dealerMultiplier", sxRules.dealerMultiplier, 1, 10],
+    ["gangScores.melded", sxRules.gangScores.melded, 0, 10],
+    ["gangScores.added", sxRules.gangScores.added, 0, 10],
+    ["gangScores.concealed", sxRules.gangScores.concealed, 0, 10],
+    ["multipliers.selfDraw", sxRules.multipliers.selfDraw, 1, 10],
+    ["multipliers.winAfterKong", sxRules.multipliers.winAfterKong, 1, 10],
+    ["multipliers.robbingKong", sxRules.multipliers.robbingKong, 1, 10],
+    ["multipliers.haiDi", sxRules.multipliers.haiDi, 1, 10],
+    ["pointMinSelfDraw", sxRules.pointMinSelfDraw, 1, 10],
+    ["pointMinDiscardWin", sxRules.pointMinDiscardWin, 1, 10],
+    ["pointSelfDrawMultiplier", sxRules.pointSelfDrawMultiplier, 1, 10],
+  ];
+  for (const [name, value, min, max] of ranges) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      showGameError("game-error", `山西规则参数无效：${name} 需为 ${min}–${max} 的整数`);
+      return null;
+    }
+  }
+  return {
+    tingMode: sxRules.tingMode,
+    lackMode: sxRules.lackMode,
+    jiangMode: sxRules.jiangMode,
+    allowDiscardWin: sxRules.allowDiscardWin,
+    allowMultiWin: sxRules.allowMultiWin,
+    allowRobKong: sxRules.allowRobKong,
+    scoringMode: sxRules.scoringMode,
+    baopaiMode: sxRules.tingMode === "required" ? sxRules.baopaiMode : "none",
+    refundGangOnDraw: sxRules.refundGangOnDraw,
+    drawWallStacks: sxRules.drawWallStacks,
+    drawWallStacksPerGang: sxRules.drawWallStacksPerGang,
+    dealerMultiplier: sxRules.dealerMultiplier,
+    gangScores: {
+      melded: sxRules.gangScores.melded,
+      added: sxRules.gangScores.added,
+      concealed: sxRules.gangScores.concealed,
+    },
+    multipliers: {
+      selfDraw: sxRules.multipliers.selfDraw,
+      winAfterKong: sxRules.multipliers.winAfterKong,
+      robbingKong: sxRules.multipliers.robbingKong,
+      haiDi: sxRules.multipliers.haiDi,
+    },
+    pointMinSelfDraw: sxRules.pointMinSelfDraw,
+    pointMinDiscardWin: sxRules.pointMinDiscardWin,
+    pointSelfDrawMultiplier: sxRules.pointSelfDrawMultiplier,
+  };
+}
+function sxRoomSummary(room: RoomInfo): string {
+  const s = room.sxRules?.sx;
+  if (!s) return "";
+  return [
+    s.tingMode === "required" ? "报听" : "不报听",
+    s.lackMode === "requireOne" ? "缺一门" : "不缺门",
+    s.jiangMode === "twoFiveEight" ? "2-5-8将" : "乱将",
+    s.scoringMode === "point" ? "扣点" : "倍数",
+  ].join(" · ");
+}
 
 const rooms = ref<RoomInfo[]>([]);
 const joinCode = ref("");
@@ -182,6 +1064,39 @@ watch(
 onUnmounted(stopMatchTimer);
 const busy = ref(false);
 
+/**
+ * 换三张选择（2026-12-21）：从大厅玩法列表迁到开始游戏前，复用人数分段 UI。
+ * 仅成都四变体（有 option profile）+ 服务端开放 selectable 时显示；匹配/在途 busy 隐藏。
+ */
+const exchangeVariant = computed<MahjongVariant | null>(() => {
+  if (mode.value.id !== GAME_META.mahjong.id) return null;
+  const variant = mode.value.variant ?? DEFAULT_MAHJONG_VARIANT;
+  return optionMahjongProfile(variant, true) !== null ? variant : null;
+});
+const mahjongExchangeSelectable = computed(
+  () =>
+    exchangeVariant.value !== null &&
+    store.mahjongExchangeThreeSelectable(exchangeVariant.value),
+);
+const mahjongExchangeSelected = computed(
+  () =>
+    exchangeVariant.value !== null &&
+    mahjongExchangeSelectable.value &&
+    store.mahjongExchangeThreeSelected(exchangeVariant.value),
+);
+const mahjongExchangeHint = computed(() =>
+  mahjongExchangeSelected.value ? "开启：开局交换三张牌" : "关闭：开局不换三张",
+);
+function setMahjongExchange(on: boolean): void {
+  if (matching.value || busy.value || exchangeVariant.value === null) return;
+  if (!mahjongExchangeSelectable.value) return;
+  if (mahjongExchangeSelected.value === on) return;
+  store.setMahjongExchangeThree(exchangeVariant.value, on);
+  // 好友房列表在加载时按 profile 过滤（filterRoomsByVariant）⇒ 切换后重拉并先清旧列表。
+  rooms.value = [];
+  void loadRooms(false, { keepGameError: true });
+}
+
 /* ─── 记牌器收费片：购买面板（规格 §2.7；仅开局前、仅金币场）───────────────── */
 const ccStatus = ref<rest.CardCounterStatusData | null>(null);
 const ccStatusFailed = ref(false);
@@ -201,6 +1116,34 @@ function clearCcError(): void {
 }
 /** 确认弹窗在途守卫（防双击开两个确认框、并发覆盖待确认记录）。 */
 const confirming = ref(false);
+/** D25 设置 / D24 协议弹层。 */
+const settingsOpen = ref(false);
+const legalDoc = ref<'terms' | 'privacy' | null>(null);
+const musicOn = ref(true);
+const sfxOn = ref(true);
+const hapticsOn = ref(true);
+const audioVolume = ref(1);
+function onMusic(on: boolean): void {
+  setMusicOn(on);
+  musicOn.value = on;
+  if (on) playBgm(CUES.BgmLobby);
+  else stopBgm();
+}
+function onSfx(on: boolean): void {
+  setSfxOn(on);
+  sfxOn.value = on;
+}
+function onHaptics(on: boolean): void {
+  setHapticsEnabled(on);
+  hapticsOn.value = on;
+}
+function onVolume(value: number): void {
+  setVolume(value);
+  audioVolume.value = value;
+}
+function openLegal(doc: 'terms' | 'privacy'): void {
+  legalDoc.value = doc;
+}
 /**
  * 记牌器购买弹层（2026-10-19 入口改造）：主界面只留顶栏小入口，购买内容收进弹层。
  * 弹层只承载「购买/权益」，**不改变**购买逻辑（幂等/待确认/14003 预检全在原函数里）。
@@ -249,7 +1192,7 @@ const ccPerHour = computed(() => store.cardCounterPricePerHourCoins);
  */
 const ccPanelVisible = computed(
   () =>
-    GAME_META[store.activeGameType].capabilities.cardCounter &&
+    capabilitiesFor(store.activeGameType, store.effectivePlayerCount).cardCounter &&
     store.cardCounterEnabled &&
     store.roomMode === "gold" &&
     typeof ccPerGame.value === "number" &&
@@ -313,18 +1256,23 @@ function createCardCounterRequestId(kind: "game" | "hour"): string {
   return `cc-${kind}-${Date.now().toString(36)}-${rand}`;
 }
 
+const ccConfirmMessage = ref('');
+let ccConfirmResolve: ((ok: boolean) => void) | null = null;
 function confirmCardCounterPurchase(label: string): Promise<boolean> {
+  ccConfirmMessage.value = `确认购买${label}？`;
   return new Promise((resolve) => {
-    uni.showModal({
-      title: "购买记牌器",
-      content: `确认购买${label}？`,
-      success: (res) => resolve(res.confirm === true),
-      fail: () => resolve(false),
-    });
+    ccConfirmResolve = resolve;
   });
+}
+function resolveCcConfirm(ok: boolean): void {
+  ccConfirmMessage.value = '';
+  const fn = ccConfirmResolve;
+  ccConfirmResolve = null;
+  fn?.(ok);
 }
 
 async function loadCardCounterStatus(): Promise<void> {
+  if (store.activeGameType === 'doudizhu' && store.effectivePlayerCount === 2) return;
   try {
     const res = await rest.fetchCardCounterStatus();
     if (res.code === 0 && res.data) {
@@ -374,7 +1322,7 @@ async function buyCardCounter(kind: "game" | "hour"): Promise<void> {
   if (unitPrice === null || unitPrice <= 0) return;
   const totalPrice = unitPrice * count;
   if (ccBlocked(totalPrice)) {
-    setCcError(ccBlockWarning.value || "金币不足");
+    setCcError(ccBlockWarning.value || "金币不足，请先补充金币");
     return;
   }
   const label =
@@ -456,11 +1404,11 @@ async function sendCardCounterPurchase(pending: PendingCardCounterPurchase): Pro
       }
       case ErrCode.E_CARD_COUNTER_REQUEST_CONFLICT:
         clearPendingCardCounterPurchase();
-        setCcError("请求号冲突，请重新购买");
+        setCcError("购买未完成，请重新购买");
         return;
       case ErrCode.E_INSUFFICIENT_FUNDS:
         clearPendingCardCounterPurchase();
-        setCcError("金币不足");
+        setCcError("金币不足，请先补充金币");
         return;
       case ErrCode.E_CARD_COUNTER_UNAVAILABLE:
         clearPendingCardCounterPurchase();
@@ -486,6 +1434,7 @@ async function sendCardCounterPurchase(pending: PendingCardCounterPurchase): Pro
 
 /** 重挂载对账：同 userId、未超 24h 的待确认记录 ⇒ 同 requestId 重试。 */
 async function resumePendingCardCounterPurchase(): Promise<void> {
+  if (store.activeGameType === 'doudizhu' && store.effectivePlayerCount === 2) return;
   const pending = loadPendingCardCounterPurchase();
   if (!pending) return;
   if (pending.userId !== auth.userId) {
@@ -531,6 +1480,28 @@ function setRoomsFailure(reason: string): void {
 }
 
 /**
+ * 好友房列表的**变体过滤**（血流成河 T28 / spec §4.8.1）：**仅麻将**按当前变体过滤。
+ *
+ * - 旧服务端/旧房间缺 `variant` ⇒ 按 xzdd 计（与服务端 `toRoomInfo` 的读侧归一一致）；
+ * - 非麻将不过滤（`variant` 不适用于 ddz/pdk）。
+ *
+ * ⚠️ 过滤发生在**加载时**（写进 `rooms`）而不是渲染时：列表项的 join 必须用
+ * **`room.variant`** 而不是 `activeVariant`（spec 逐字），加载后切换变体不重载列表时，
+ * 两条路径的差别才可观测。
+ */
+function filterRoomsByVariant(list: RoomInfo[]): RoomInfo[] {
+  if (store.activeGameType !== GAME_META.mahjong.id) return list;
+  const activeProfile = store.activeMahjongProfileId;
+  return list.filter((room) => {
+    if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== store.activeVariant) return false;
+    // 带房间规则快照的房（2026-12-22）：换三张/二人麻将由房间快照决定，不受大厅 profile 选择过滤。
+    if (room.mahjongRules !== undefined || room.ermjRules !== undefined) return true;
+    if (activeProfile !== undefined) return room.profileId === activeProfile;
+    return room.profileId === undefined;
+  });
+}
+
+/**
  * R22：只按统一信封读，`data` 就是 `RoomInfo[]`。
  *
  * R34：非 0 的码一律经 `dispatchRestFailure` 查 `CLIENT_ACTION` 表后执行——
@@ -539,13 +1510,17 @@ function setRoomsFailure(reason: string): void {
  * 退化为「重放一次」。`replayed` 保证重放**最多一次**，不循环。
  *
  * Task 9：失败原因走浮层 sticky 项（`rooms`），不再占页面文档流；成功时收起。
+ * 血流成河 T28：成功分支按 `activeVariant` 过滤（见 `filterRoomsByVariant`）。
  */
-async function loadRooms(replayed = false) {
-  notices.dismiss("game-error");
+let roomsLoadSeq = 0;
+async function loadRooms(replayed = false, { keepGameError = false } = {}) {
+  const seq = (roomsLoadSeq += 1);
+  if (!keepGameError) notices.dismiss("game-error");
   try {
     const res = await rest.rooms(store.activeGameType);
+    if (seq !== roomsLoadSeq) return;
     if (res.code === 0) {
-      rooms.value = res.data ?? [];
+      rooms.value = filterRoomsByVariant(res.data ?? []);
       notices.dismiss("rooms");
       return;
     }
@@ -565,6 +1540,7 @@ async function loadRooms(replayed = false) {
       replay: () => (replayed ? Promise.resolve() : loadRooms(true)),
     });
   } catch (e) {
+    if (seq !== roomsLoadSeq) return;
     // 房间列表失败不该阻塞主路径（匹配按钮仍然可用）；原始异常只进上报链。
     reportError("game.loadRooms", e);
     setRoomsFailure("网络异常，请稍后重试");
@@ -593,6 +1569,10 @@ async function match() {
   session.clearNotice(); // 玩家主动重开匹配 ⇒ 清掉上一次的失败提示
   if (busy.value) return;
   notices.dismiss("game-error");
+  if (!playerCountReady.value) {
+    showGameError("game-error", "当前玩法暂不可用，请稍后重试");
+    return;
+  }
   const baseScore = store.selectedBaseScore;
   if (baseScore === null) {
     showGameError("game-error", "请先在大厅选择底分");
@@ -607,6 +1587,10 @@ async function match() {
       //（客户端能力 ∩ 服务端开放）。模板写 `@click="match()"`，避免 MouseEvent 被当成人数。
       gameType: store.activeGameType,
       playerCount: store.effectivePlayerCount,
+      // 血流成河 T28（spec §4.8.1）：**仅麻将 + 血流**带 variant；xzdd/非麻将省略键
+      //（唯一门控点见 `variantField()`；再来一局走的也是本函数 ⇒ 天然保留变体）。
+      ...variantField(),
+      ...profileField(),
       // 风控 T8：设备指纹随行（服务器可见、玩家面永不出站 —— K3）
       deviceId: getDeviceId(),
     });
@@ -734,6 +1718,90 @@ async function rematchAfterPrompt() {
 }
 
 /**
+ * 已加载列表里查某一房号对应的麻将变体（缺 `variant` 的旧房按 xzdd 归 — 与服务端读侧一致）。
+ * 查不到 ⇒ `undefined`（调用方决定刷新/回落）。
+ */
+function roomVariantOf(code: string): MahjongVariant | undefined {
+  const room = rooms.value.find((r) => r.code === code);
+  return room === undefined ? undefined : room.variant ?? DEFAULT_MAHJONG_VARIANT;
+}
+
+/**
+ * 进房 profile 解析（2026-12-21）：列表项/建房回包给出房间 profile（base 房为 undefined）；
+ * 手输未知房号时退回当前选择的 profile（服务端权威校验，错配 12012）。
+ */
+async function resolveJoinProfile(
+  code: string,
+  knownProfileId?: string | null,
+): Promise<string | undefined> {
+  if (store.activeGameType !== GAME_META.mahjong.id) return undefined;
+  // null = 已知该房没有 profile（如刚创建的好友房），不得回落大厅选项。
+  if (knownProfileId === null) return undefined;
+  if (knownProfileId !== undefined) return knownProfileId;
+  const found = rooms.value.find((r) => r.code === code);
+  if (found !== undefined) return found.profileId;
+  return store.activeMahjongProfileId;
+}
+
+/**
+ * 进房变体的**唯一解析点**（血流成河 T28 / spec §4.8.1 / D18）——返回值只有 `'xlch'` 或
+ * `undefined`（= 载荷省略 variant 键）：
+ *
+ * - **非麻将** ⇒ `undefined`（载荷不得带 variant 键）；
+ * - **已知**（建房回包 / 点列表项能从已加载列表查到）⇒ 用**该房自己的**变体
+ *   （列表项点击必须用 `room.variant`，不是 `activeVariant`）；
+ * - **手输房号查不到** ⇒ 刷新一次列表再查；仍查不到回落 `activeVariant`
+ *   （猜错时由服务端 12012 权威拒绝 —— 本片不新增 `GET /rooms/:code`）；
+ * - **xzdd** ⇒ `undefined`（缺键 = xzdd；给 xzdd 发键违反「xzdd 行为零变化」）。
+ */
+async function resolveJoinVariant(
+  code: string,
+  known?: MahjongVariant,
+): Promise<MahjongVariant | undefined> {
+  if (store.activeGameType !== GAME_META.mahjong.id) return undefined;
+  let variant = known ?? roomVariantOf(code);
+  if (variant === undefined) {
+    // 手输房号：先查已加载列表（上面），查不到刷新列表再查（spec §4.8.1 逐字）。
+    // ⚠️ 只有**血流**需要刷新：xzdd 兜底发送「省略键」（= xzdd），而列表已按
+    // `activeVariant` 过滤 ⇒ 刷新结果里不可能冒出另一变体的房。xzdd 下刷新是
+    // outcome-neutral 的多余请求，省掉。
+    if (store.activeVariant !== 'xzdd') {
+      await loadRooms();
+      variant = roomVariantOf(code) ?? store.activeVariant;
+    } else {
+      variant = store.activeVariant;
+    }
+  }
+  return variant !== 'xzdd' ? variant : undefined;
+}
+
+/**
+ * 二人斗地主容量解析：新客户端进 2 人房必须在 REST/WS join 携带 playerCount=2
+ * （旧客户端不带会被服务端 12012 拒）。仅斗地主 2 人房带键，其余零变化。
+ */
+async function resolveJoinPlayerCount(
+  code: string,
+  known?: number,
+): Promise<number | undefined> {
+  if (store.activeGameType === 'mahjong' && store.activeVariant === 'ermj') {
+    const listed = (Array.isArray(rooms.value) ? rooms.value : []).find((r) => r.code === code)?.maxPlayers;
+    return known === 2 || listed === 2 || store.activeVariant === 'ermj' ? 2 : undefined;
+  }
+  const twoPlayerCapable =
+    store.activeGameType === "doudizhu" ||
+    (store.activeGameType === "mahjong" && store.activeVariant === "tdh");
+  if (!twoPlayerCapable) return undefined;
+  const listOf = () => (Array.isArray(rooms.value) ? rooms.value : []);
+  let count = known ?? listOf().find((r) => r.code === code)?.maxPlayers;
+  // 手输房号且当前选的是 2 人 ⇒ 刷新一次列表解析容量；3 人路径保持旧行为（不多发列表请求）。
+  if (count === undefined && store.effectivePlayerCount === 2) {
+    await loadRooms();
+    count = listOf().find((r) => r.code === code)?.maxPlayers;
+  }
+  return count === 2 ? 2 : undefined;
+}
+
+/**
  * 进房：**同一条 `room.join` 的唯一实现**（R61/R454）。
  *
  * 三条入口全部走这里，**不得**复制第二份 `room.join` 逻辑：
@@ -743,6 +1811,10 @@ async function rematchAfterPrompt() {
  *
  * `code` 省略时取输入框；两处都做同样的归一化（去空白 + 大写）——房号由服务端生成，
  * 前端只做大写化，不做任何格式判断（哑终端）。
+ *
+ * 血流成河 T28（spec §4.8.1）：麻将变体由 `resolveJoinVariant()` 解析后**同时**进
+ * REST 占座与 WS 挂载（缺键 = xzdd；xlch 房缺/错 variant 服务端一律 12012）。
+ * `knownVariant` 是建房回包给出的权威变体（免一次列表刷新）。
  *
  * ⚠️ **两步，顺序不可反**（spec §3.2 / R802）：
  *   ① **REST 占座**（`POST /api/rooms/:code/join`）：服务端 `claimSeat`，真服务端里
@@ -759,14 +1831,41 @@ async function rematchAfterPrompt() {
  * ⚠️ 归一化后的局部变量**叫 `code`**：`game-store-session-reset.test.ts` 的源码级断言
  * （R418：两条进房路径共用 `setRoom`）钉的就是 `store.setRoom(code,` 这个字面量。
  */
-async function join(entered?: string, replayed = false) {
+async function join(
+  entered?: string,
+  replayed = false,
+  knownVariant?: MahjongVariant,
+  knownPlayerCount?: number,
+  knownProfileId?: string | null,
+) {
   const code = (entered ?? joinCode.value).trim().toUpperCase();
   if (!code || busy.value) return;
   busy.value = true;
   notices.dismiss("game-error");
   try {
+    // 血流成河 T28：变体只解析一次，REST 占座与 WS 挂载用同一个值。
+    const variant = await resolveJoinVariant(code, knownVariant);
+    const profileId = await resolveJoinProfile(code, knownProfileId);
+    let joinPlayerCount = await resolveJoinPlayerCount(code, knownPlayerCount);
     // ① REST 占座（spec §3.2 的 ①）：失败就**不**发 WS、**不**进牌桌（R807）
-    const seated = await rest.joinRoom(code, store.activeGameType);
+    let seated = await rest.joinRoom(
+      code,
+      store.activeGameType,
+      variant,
+      joinPlayerCount,
+      profileId,
+    );
+    // 二人斗地主手输房号（列表未知容量）：首试被 12012 拒后，带 playerCount=2 重试一次。
+    if (
+      seated.code === ErrCode.GAME_UNAVAILABLE &&
+      joinPlayerCount === undefined &&
+      (store.activeGameType === "doudizhu" ||
+        (store.activeGameType === "mahjong" && store.activeVariant === "tdh"))
+    ) {
+      const retry = await rest.joinRoom(code, store.activeGameType, variant, 2, profileId);
+      if (retry.code === 0) joinPlayerCount = 2;
+      seated = retry;
+    }
     if (seated.code !== 0) {
       /**
        * Task 9：REST 占座不是会话失效场景 —— 12001/12002/12004/12008 在 `CLIENT_ACTION`
@@ -795,17 +1894,25 @@ async function join(entered?: string, replayed = false) {
           stopGameSession();
           auth.sessionEnded(playerMessage(report.code, { context: "auth" }));
         },
-        replay: () => (replayed ? Promise.resolve() : join(code, true)),
+        replay: () => (replayed ? Promise.resolve() : join(code, true, variant, knownPlayerCount, knownProfileId)),
       });
       return;
     }
     // R804：以服务端回包的房号为准（输入框里那串只是候选）
     joinCode.value = (seated.data?.code ?? code).trim().toUpperCase();
+    if (joinPlayerCount === 2) {
+      store.setPlayerCount(2);
+      store.setSelectedPlayerCount(2);
+    }
 
-    // ② WS 挂载（既有实现，逐字保留；S5.4：带客户端玩法，pdk 房缺它会被 12012 拒）
+    // ② WS 挂载（既有实现；S5.4：带客户端玩法，pdk 房缺它会被 12012 拒；
+    //    血流成河 T28：REST 占座解析出的变体同值随行 —— 只有血流才带键）
     const outcome = await getGameSession().client.send('room.join', {
       roomCode: code,
       gameType: store.activeGameType,
+      ...(variant === undefined ? {} : { variant }),
+      ...(profileId === undefined ? {} : { profileId }),
+      ...(joinPlayerCount === undefined ? {} : { playerCount: joinPlayerCount }),
     });
     if (outcome.status === "blocked") {
       if (outcome.reason instanceof ConnectionDeadError) return;
@@ -827,6 +1934,15 @@ async function join(entered?: string, replayed = false) {
       | undefined;
     store.setRoom(code, typeof data?.seat === "number" ? data.seat : -1);
     store.applyRoomState({ players: data?.players ?? [] });
+    store.setRoomSnapshot(seated.data ?? null);
+    recordRecentPlay(
+      auth.userId,
+      modeKeyFromRoomInfo(
+        seated.data,
+        store.activeGameType,
+        variant ?? DEFAULT_MAHJONG_VARIANT,
+      ),
+    );
     auth.navigate("table");
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
@@ -855,15 +1971,84 @@ async function join(entered?: string, replayed = false) {
  */
 async function createAndJoin(replayed = false) {
   if (busy.value) return;
+  if (!playerCountReady.value) {
+    showGameError("game-error", "当前玩法暂不可用，请稍后重试");
+    return;
+  }
   busy.value = true;
   notices.dismiss("game-error");
   let roomCode = "";
+  let createdVariant: MahjongVariant | undefined;
+  let createdProfileId: string | null = null;
+  let createdPlayerCount: number | undefined;
+  let sxRulesPayload: SxRoomRulesOverrides | undefined;
+  let ermjRulesPayload: ErmjRoomRulesOverrides | undefined;
+  let pdkRulesPayload: PdkRoomRulesOverrides | undefined;
+  let mahjongRulesPayload: MahjongRoomRulesOverrides | undefined;
+  let ddzRulesPayload: DdzRoomRulesOverrides | undefined;
+  let ddzHandRulesPayload: DdzHandRoomRulesOverrides | undefined;
+  if (isSxActive.value) {
+    const payload = buildSxRulesPayload();
+    if (!payload) {
+      busy.value = false;
+      return;
+    }
+    sxRulesPayload = payload;
+  } else if (isErmjActive.value) {
+    const payload = buildErmjRulesPayload();
+    if (payload === null) {
+      busy.value = false;
+      return;
+    }
+    ermjRulesPayload = payload;
+  } else if (isDdzActive.value) {
+    const payload = buildDdzRulesPayload();
+    if (payload === null) {
+      busy.value = false;
+      return;
+    }
+    if (Object.keys(payload).length > 0) ddzRulesPayload = payload;
+    const handPayload = buildDdzHandRulesPayload();
+    if (handPayload === null) {
+      busy.value = false;
+      return;
+    }
+    if (Object.keys(handPayload).length > 0) ddzHandRulesPayload = handPayload;
+  } else if (isPdkActive.value) {
+    const payload = buildPdkRulesPayload();
+    if (payload === null) {
+      busy.value = false;
+      return;
+    }
+    if (Object.keys(payload).length > 0) pdkRulesPayload = payload;
+  } else if (isMahjongRuleFormActive.value) {
+    const payload = buildMahjongRulesPayload();
+    if (payload === null) {
+      busy.value = false;
+      return;
+    }
+    if (Object.keys(payload).length > 0) {
+      mahjongRulesPayload = payload;
+    } else if (isSichuanVariant(store.activeVariant)) {
+      // 成都四变体：即使未改表单也发送空覆盖对象，让服务端按当前全局规则冻结快照，
+      // 从而固定房间形态（RoomInfo 派生 profileId、列表过滤/旧客户端兼容一致）。
+      mahjongRulesPayload = {};
+    }
+  }
   try {
     const res = await rest.createRoom({
       mode: "practice",
       gameType: store.activeGameType,
       playerCount: store.effectivePlayerCount,
       ...(store.selectedBaseScore === null ? {} : { baseScore: store.selectedBaseScore }),
+      // 血流成河 T28：**仅麻将 + 血流**带 variant（xzdd/非麻将省略键 —— 见 `variantField()`）。
+      ...variantField(),
+      ...(sxRulesPayload === undefined ? {} : { sxRules: sxRulesPayload }),
+      ...(ermjRulesPayload === undefined ? {} : { ermjRules: ermjRulesPayload }),
+      ...(pdkRulesPayload === undefined ? {} : { pdkRules: pdkRulesPayload }),
+      ...(mahjongRulesPayload === undefined ? {} : { mahjongRules: mahjongRulesPayload }),
+      ...(ddzRulesPayload === undefined ? {} : { ddzRules: ddzRulesPayload }),
+      ...(ddzHandRulesPayload === undefined ? {} : { ddzHandRules: ddzHandRulesPayload }),
     });
     if (res.code !== 0) {
       /**
@@ -895,10 +2080,19 @@ async function createAndJoin(replayed = false) {
     roomCode = (res.data?.code ?? "").trim().toUpperCase();
     if (!roomCode) {
       // 服务端没给房号就没法进房：如实报错，**不**编一个房号
-      showGameError("game-error", "创建房间失败：服务端未返回房号");
+      showGameError("game-error", "创建房间失败，未获取到房间号，请重试");
       return;
     }
     joinCode.value = roomCode;
+    // 血流成河 T28：建房回包的 `variant` 是权威变体（麻将必带；非麻将无此键）
+    // ⇒ 进房直接用，免一次列表刷新去猜。
+    createdVariant = res.data?.variant;
+    createdProfileId = res.data?.profileId ?? null;
+    createdPlayerCount =
+      res.data?.maxPlayers === 2 &&
+      (store.activeGameType === 'doudizhu' || store.activeGameType === 'mahjong')
+        ? 2
+        : undefined;
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
     reportError("game.createAndJoin", e);
@@ -907,7 +2101,7 @@ async function createAndJoin(replayed = false) {
   } finally {
     busy.value = false;
   }
-  await join(roomCode);
+  await join(roomCode, false, createdVariant, createdPlayerCount, createdProfileId);
 }
 
 onMounted(() => {
@@ -941,13 +2135,18 @@ onMounted(() => {
  * `playBgm` 自身会先停掉当前曲 ⇒ 大厅 → 牌桌的切换不会叠放两首。
  */
 loadAudioPrefs();
+loadHapticsPrefs();
+musicOn.value = isMusicOn();
+sfxOn.value = isSfxOn();
+hapticsOn.value = isHapticsEnabled();
+audioVolume.value = getVolume();
 playBgm(CUES.BgmLobby);
 onUnmounted(() => stopBgm());
 </script>
 
 <template>
-  <LandscapeStage backdrop="table">
-    <view class="game">
+  <LandscapeStage backdrop="table" tone="day">
+    <view class="game ftl-page-in">
       <!--
         ⚠️ **本注释必须在根元素内部**：模板注释放在根元素**之前**会让整页变成**多根**页面，
         `@vue/test-utils` 的 `wrapper.classes()` 于是静默返回 `[]`（`table-hud` 的单根闸盯着）。
@@ -962,6 +2161,21 @@ onUnmounted(() => stopBgm());
         >
           返回大厅
         </button>
+        <button
+          type="button"
+          class="btn btn--small game__rule-open"
+          @click="openRule"
+        >
+          <image class="game__entry-icon" src="/static/ui/icon-rules.png" mode="aspectFit" aria-hidden="true" />规则
+        </button>
+        <button
+          type="button"
+          class="btn btn--small game__history-open"
+          :disabled="matching"
+          @click="openHistory"
+        >
+          <image class="game__entry-icon" src="/static/ui/icon-history.png" mode="aspectFit" aria-hidden="true" />战绩
+        </button>
         <!-- 记牌器入口（2026-10-19 入口改造）：与牌桌顶栏的记牌器入口同形同文案。
              可见条件沿用旧购买面板：总开关开 + 金币场 + 两价格均为数值 + 未在匹配。
              ⚠️ 入口必须在**顶栏**（`.game__bar`）：用例按作用域断言，挪回中央区会红。 -->
@@ -972,8 +2186,15 @@ onUnmounted(() => stopBgm());
           :aria-expanded="ccShopOpen"
           @click="openCounterShop"
         >
-          记牌器
+          <image class="game__entry-icon" src="/static/ui/icon-counter.png" mode="aspectFit" aria-hidden="true" />记牌器
           <text v-if="ccAttention" class="game__cardcounter-dot" />
+        </button>
+        <button
+          type="button"
+          class="btn btn--small game__settings-open"
+          @click="settingsOpen = true"
+        >
+          <image class="game__entry-icon" src="/static/ui/icon-settings.png" mode="aspectFit" aria-hidden="true" />设置
         </button>
         <!-- R752：玩法名**从 store 读**（本页不得写死「斗地主」字面量） -->
         <text class="game__title">{{ mode.name }}</text>
@@ -981,28 +2202,94 @@ onUnmounted(() => stopBgm());
 
       <!-- 中央：场次名 + 底分 + 开始游戏 + 好友房 -->
       <view class="game__stage">
+        <view class="game__hero">
+          <image
+            v-if="modeIconSrc(mode)"
+            class="game__hero-icon game__hero-icon--image"
+            :src="modeIconSrc(mode)"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <view v-else class="game__hero-icon game__hero-icon--fallback">{{ mode.iconChar }}</view>
+          <view class="game__hero-body">
+            <text class="game__hero-name">{{ mode.name }}</text>
+            <text class="game__hero-sub">{{ mode.tagline }}</text>
+          </view>
+          <view class="game__hero-tags">
+            <text class="game__hero-tag">{{ playerCountReady ? `${store.effectivePlayerCount} 人` : '—' }}</text>
+          </view>
+        </view>
         <view class="game__scene">
-          <!-- 场次名**从档位表按选中的底分查**（片规格 §4；查不到就不渲染 —— 不编名字） -->
-          <text v-if="levelName" class="game__scene-name">{{ levelName }}</text>
-          <text v-if="selectedBaseScore !== null" class="game__scene-base"
-            >底分 {{ selectedBaseScore }}</text
-          >
+          <view class="game__scene-info">
+            <!-- 场次名**从档位表按选中的底分查**（片规格 §4；查不到就不渲染 —— 不编名字） -->
+            <text v-if="levelName" class="game__scene-name">{{ levelName }}</text>
+            <text v-if="selectedBaseScore !== null" class="game__scene-base"
+              >底分 {{ selectedBaseScore }}</text
+            >
+          </view>
         </view>
 
-        <!-- 跑得快 2 人场：人数选择（仅当客户端能力 ∩ 服务端开放 > 1 时出现）。
+        <!-- 人数选择（仅当客户端能力 ∩ 服务端开放 > 1 且非匹配中）：标签 + 320px 分段控件 + 动态说明；
+             斗地主推荐 3 人在前，高亮/文案绑定 effectivePlayerCount。
              ⚠️ 刻意放在 `.game__match` **之外**：既有探针按 `.game__match button`
              取唯一的「开始游戏」，控件不得挤进那条选择器。 -->
-        <view v-if="!matching && store.activePlayerCounts.length > 1" class="game__players">
-          <button
-            v-for="n in store.activePlayerCounts"
-            :key="n"
-            type="button"
-            class="game__player-option"
-            :class="{ 'game__player-option--active': store.effectivePlayerCount === n }"
-            @click="store.setSelectedPlayerCount(n)"
-          >
-            {{ n }} 人
-          </button>
+        <view
+          v-if="!matching && store.activePlayerCounts.length > 1"
+          class="game__players"
+          role="group"
+          aria-label="对局人数"
+        >
+          <view class="game__players-row">
+            <text class="game__players-label">人数</text>
+            <view class="game__players-tabs">
+              <button
+                v-for="n in playerCountOptions"
+                :key="n"
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': store.effectivePlayerCount === n }"
+                :aria-pressed="store.effectivePlayerCount === n ? 'true' : 'false'"
+                @click="store.setSelectedPlayerCount(n)"
+              >
+                {{ n }} 人
+              </button>
+            </view>
+          </view>
+          <text class="game__players-hint">{{ playerCountHint }}</text>
+        </view>
+
+        <!-- 换三张选择（成都四变体 + 服务端开放 selectable）：复用人数分段控件结构，
+             放在 .game__match 之外，不挤进 `.game__match button` 锚点。 -->
+        <view
+          v-if="!matching && !busy && mahjongExchangeSelectable"
+          class="game__players game__players--exchange game__exchange"
+          role="group"
+          aria-label="换三张"
+        >
+          <view class="game__players-row">
+            <text class="game__players-label">换三张</text>
+            <view class="game__players-tabs">
+              <button
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': mahjongExchangeSelected }"
+                :aria-pressed="mahjongExchangeSelected ? 'true' : 'false'"
+                @click="setMahjongExchange(true)"
+              >
+                开
+              </button>
+              <button
+                type="button"
+                class="game__player-option"
+                :class="{ 'game__player-option--active': !mahjongExchangeSelected }"
+                :aria-pressed="mahjongExchangeSelected ? 'false' : 'true'"
+                @click="setMahjongExchange(false)"
+              >
+                关
+              </button>
+            </view>
+          </view>
+          <text class="game__players-hint">{{ mahjongExchangeHint }}</text>
         </view>
 
         <view class="game__match">
@@ -1010,12 +2297,13 @@ onUnmounted(() => stopBgm());
             v-if="!matching && store.activeHasSessions"
             type="button"
             class="btn btn--primary"
-            :disabled="busy || selectedBaseScore === null"
+            :disabled="busy || selectedBaseScore === null || !playerCountReady"
             @click="match()"
           >
             开始游戏
           </button>
           <template v-else-if="matching">
+            <view class="game__matching-pulse ftl-pulse-ring" aria-hidden="true" />
             <text class="game__matching">
               正在匹配
               <text class="game__matching-dots">
@@ -1089,7 +2377,12 @@ onUnmounted(() => stopBgm());
       <view v-if="waitPrompt && !hasGameError && !connectionDead" class="game__waitprompt-layer">
         <view class="game__waitprompt anim-float-up">
           <view class="game__waitprompt-main">
-            <text class="game__waitprompt-icon" aria-hidden="true">⏳</text>
+            <image
+              class="game__waitprompt-icon"
+              src="/static/ui/icon-hourglass.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
             <text class="game__waitprompt-text" role="status">{{ waitPrompt }}</text>
           </view>
           <view class="game__waitprompt-actions">
@@ -1127,23 +2420,485 @@ onUnmounted(() => stopBgm());
               class="btn btn--small game__friends-close"
               @click="friendsOpen = false"
             >
+              <image
+                class="game__friends-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
               关闭
             </button>
           </view>
 
-          <!-- N30③/R454：§7.1 的 POST /api/rooms 前端入口（与「开始游戏」并列，不走匹配队列）。 -->
-          <view class="game__create">
-            <button
-              type="button"
-              class="btn game__create-room"
-              :disabled="busy"
-              @click="createAndJoin()"
-            >
-              创建房间
-            </button>
-          </view>
+          <view class="game__friends-body">
+            <view class="game__create-col">
+              <text class="game__col-title">创建房间</text>
+              <!-- N30③/R454：§7.1 的 POST /api/rooms 前端入口（与「开始游戏」并列，不走匹配队列）。 -->
+              <view class="game__create">
+                <!-- 山西麻将：建房可自定义规则（开关 + 核心数值；牌型表跟随后台全局默认） -->
+                <view v-if="isSxActive" class="game__sx-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">山西规则（仅本房生效）</text>
+                    <button
+                      type="button"
+                      class="btn btn--small game__sx-reset"
+                      @click="resetSxRulesForm()"
+                    >
+                      重置
+                    </button>
+                  </view>
+                  <view class="game__sx-grid">
+                    <view class="game__sx-field game__sx-field--select">
+                      <text>报听</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.tingMode"
+                          :options="SX_TING_OPTIONS"
+                          field="tingMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'tingMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
+                      <text>缺门</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.lackMode"
+                          :options="SX_LACK_OPTIONS"
+                          field="lackMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'lackMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
+                      <text>将牌</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.jiangMode"
+                          :options="SX_JIANG_OPTIONS"
+                          field="jiangMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'jiangMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--select">
+                      <text>计分</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.scoringMode"
+                          :options="SX_SCORING_OPTIONS"
+                          field="scoringMode"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'scoringMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <view class="game__sx-field game__sx-field--full game__sx-field--select">
+                      <text>包牌</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="sxRules.baopaiMode"
+                          :options="SX_BAOPAI_OPTIONS"
+                          field="baopaiMode" :disabled="sxRules.tingMode !== 'required'"
+                          @update:model-value="(v: string) => setRuleField(sxRules, 'baopaiMode', v)"
+                        />
+                      </view>
+                    </view>
+                    <label class="game__sx-field">
+                      <text>留墩</text>
+                      <input type="number" min="1" max="13" v-model.number="sxRules.drawWallStacks" data-field="drawWallStacks" />
+                    </label>
+                    <label class="game__sx-field">
+                      <text>每杠加墩</text>
+                      <input type="number" min="0" max="4" v-model.number="sxRules.drawWallStacksPerGang" data-field="drawWallStacksPerGang" />
+                    </label>
+                    <label class="game__sx-field">
+                      <text>庄倍率</text>
+                      <input type="number" min="1" max="10" v-model.number="sxRules.dealerMultiplier" data-field="dealerMultiplier" />
+                    </label>
+                  </view>
+                  <view class="game__sx-checks">
+                    <RuleCheckbox v-model="sxRules.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.allowMultiWin" field="allowMultiWin">一炮多响</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.allowRobKong" field="allowRobKong">抢杠胡</RuleCheckbox>
+                    <RuleCheckbox v-model="sxRules.refundGangOnDraw" field="refundGangOnDraw">流局退杠</RuleCheckbox>
+                  </view>
+                  <!-- 高级数值分组（Task 6）：默认折叠，避免 10+ 字段一次摊满；值始终保留在 reactive sxRules。 -->
+                  <button
+                    type="button"
+                    class="btn btn--small game__sx-advanced-toggle"
+                    :aria-expanded="sxAdvancedOpen"
+                    @click="sxAdvancedOpen = !sxAdvancedOpen"
+                  >
+                    {{ sxAdvancedOpen ? '收起高级数值' : '展开高级数值' }}
+                  </button>
+                  <view
+                    v-if="sxAdvancedOpen"
+                    class="game__sx-grid game__sx-grid--advanced"
+                  >
+                    <label class="game__sx-field">
+                      <text>明/补/暗杠</text>
+                      <span class="game__sx-inline">
+                        <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.melded" data-field="gangScores.melded" />
+                        <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.added" data-field="gangScores.added" />
+                        <input type="number" min="0" max="10" v-model.number="sxRules.gangScores.concealed" data-field="gangScores.concealed" />
+                      </span>
+                    </label>
+                    <label class="game__sx-field">
+                      <text>倍率(自摸/杠花/抢杠/海底)</text>
+                      <span class="game__sx-inline">
+                        <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.selfDraw" data-field="multipliers.selfDraw" />
+                        <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.winAfterKong" data-field="multipliers.winAfterKong" />
+                        <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.robbingKong" data-field="multipliers.robbingKong" />
+                        <input type="number" min="1" max="10" v-model.number="sxRules.multipliers.haiDi" data-field="multipliers.haiDi" />
+                      </span>
+                    </label>
+                    <label class="game__sx-field">
+                      <text>扣点门槛/自摸倍率</text>
+                      <span class="game__sx-inline">
+                        <input type="number" min="1" max="10" v-model.number="sxRules.pointMinSelfDraw" data-field="pointMinSelfDraw" />
+                        <input type="number" min="1" max="10" v-model.number="sxRules.pointMinDiscardWin" data-field="pointMinDiscardWin" />
+                        <input type="number" min="1" max="10" v-model.number="sxRules.pointSelfDrawMultiplier" data-field="pointSelfDrawMultiplier" />
+                      </span>
+                    </label>
+                  </view>
+                </view>
+                <view v-else-if="isErmjActive" class="game__rule-form game__ermj-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">二人麻将规则（仅本房生效）</text>
+                    <button type="button" class="btn btn--small game__rule-reset" @click="resetErmjRulesForm()">重置</button>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">胡牌</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.allowRobKong" field="allowRobKong">抢杠胡（仅补杠）</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.passHuLock" field="passHuLock">过水锁</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>起胡番门槛</text>
+                        <input type="number" min="0" max="200" v-model.number="ermjForm.minFanToHu" data-field="minFanToHu" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>总番封顶（0=不限）</text>
+                        <input type="number" min="0" max="999" v-model.number="ermjForm.fanCap" data-field="fanCap" />
+                      </label>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">行牌</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.allowChi" field="allowChi">吃牌（仅万）</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>留墩</text>
+                        <input type="number" min="0" max="32" v-model.number="ermjForm.drawWallLeft" data-field="drawWallLeft" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>响应窗口（毫秒，全局）</text>
+                        <input type="number" :value="ermjForm.claimWindowMs" data-field="claimWindowMs" disabled />
+                      </label>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">杠与流局</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.gangPayEnabled" field="gangPayEnabled">即时杠分</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.refundGangOnDraw" field="refundGangOnDraw">流局退杠分</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>直杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.melded" data-field="gangScores.melded" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>补杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.added" data-field="gangScores.added" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>暗杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.concealed" data-field="gangScores.concealed" />
+                      </label>
+                    </view>
+                  </view>
+                </view>
+                <view v-else-if="isDdzActive" class="game__rule-form game__ddz-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">{{ mode.name }}规则（仅本房生效）</text>
+                    <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">倍数</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ddzForm.bombMultiplierEnabled" field="bombMultiplierEnabled">炸弹翻倍</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.springMultiplierEnabled" field="springMultiplierEnabled">春天/反春翻倍</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field game__sx-field--full">
+                        <text>封顶倍数（留空不限）</text>
+                        <input type="number" min="1" max="1024" v-model.number="ddzForm.multiplierCap" data-field="multiplierCap" placeholder="不限" />
+                      </label>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">牌型</text>
+                    <view class="game__sx-checks game__sx-checks--three">
+                      <RuleCheckbox v-model="ddzForm.trioWithSingleEnabled" field="trioWithSingleEnabled">三带一</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.trioWithPairEnabled" field="trioWithPairEnabled">三带二</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.airplaneWithWingsEnabled" field="airplaneWithWingsEnabled">飞机带翅膀</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoEnabled" field="fourWithTwoEnabled">四带二</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoPairKickerAllowed" field="fourWithTwoPairKickerAllowed" :disabled="!ddzForm.fourWithTwoEnabled">四带二带对</RuleCheckbox>
+                      <RuleCheckbox v-model="ddzForm.fourWithTwoPairsEnabled" field="fourWithTwoPairsEnabled">四带两对</RuleCheckbox>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">数量</text>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>顺子最少张数</text>
+                        <input type="number" :min="DDZ_STRAIGHT_MIN_RANGE.min" :max="DDZ_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.straightMinLength" data-field="straightMinLength" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>连对最少对子数</text>
+                        <input type="number" :min="DDZ_PAIR_STRAIGHT_MIN_RANGE.min" :max="DDZ_PAIR_STRAIGHT_MIN_RANGE.max" v-model.number="ddzForm.pairStraightMinLength" data-field="pairStraightMinLength" />
+                      </label>
+                    </view>
+                  </view>
+                </view>
+                <view v-else-if="isPdkActive" class="game__rule-form game__pdk-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">跑得快规则（仅本房生效）</text>
+                    <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
+                  </view>
+                  <view class="game__sx-checks">
+                    <RuleCheckbox
+                      v-for="f in pdkBoolFields"
+                      :key="f.key"
+                      v-model="pdkForm[f.key]"
+                      :field="f.key"
+                    >{{ f.label }}</RuleCheckbox>
+                  </view>
+                  <view class="game__sx-grid">
+                    <view class="game__sx-field game__sx-field--select">
+                      <text>飞机翅膀</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="pdkForm.airplaneWings"
+                          :options="PDK_AIRPLANE_WINGS_OPTIONS"
+                          field="airplaneWings"
+                          @update:model-value="(v: string) => setRuleField(pdkForm, 'airplaneWings', v)"
+                        />
+                      </view>
+                    </view>
+                    <label class="game__sx-field">
+                      <text>封顶倍数</text>
+                      <input type="number" min="1" max="1024" v-model.number="pdkForm.multiplierCap" data-field="multiplierCap" />
+                    </label>
+                  </view>
+                </view>
+                <view v-else-if="isMahjongRuleFormActive" class="game__rule-form game__mahjong-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">麻将规则（仅本房生效）</text>
+                    <button type="button" class="btn btn--small game__rule-reset" @click="resetRuleForms()">重置</button>
+                  </view>
+                  <template v-if="isTdhActive">
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="tdhForm.allowChi" field="allowChi">可吃</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowMultiWin" field="allowMultiWin">一炮多响</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.allowRobKong" field="allowRobKong">抢杠胡</RuleCheckbox>
+                      <RuleCheckbox v-model="tdhForm.refundGangOnDraw" field="refundGangOnDraw">流局退杠</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>留墩</text>
+                        <input type="number" min="0" max="32" v-model.number="tdhForm.drawWallLeft" data-field="drawWallLeft" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>明/补/暗杠</text>
+                        <span class="game__sx-inline">
+                          <input type="number" min="0" max="10" v-model.number="tdhForm.gangScores.melded" data-field="gangScores.melded" />
+                          <input type="number" min="0" max="10" v-model.number="tdhForm.gangScores.added" data-field="gangScores.added" />
+                          <input type="number" min="0" max="10" v-model.number="tdhForm.gangScores.concealed" data-field="gangScores.concealed" />
+                        </span>
+                      </label>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>自摸倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.selfDraw" data-field="multipliers.selfDraw" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>杠上花倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.winAfterKong" data-field="multipliers.winAfterKong" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>抢杠倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.robbingKong" data-field="multipliers.robbingKong" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>杠上炮倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.shootAfterKong" data-field="multipliers.shootAfterKong" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>门清倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.menQing" data-field="multipliers.menQing" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>断幺九倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.duanYaoJiu" data-field="multipliers.duanYaoJiu" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>全带幺倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.allYaoJiu" data-field="multipliers.allYaoJiu" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>海底倍率</text>
+                        <input type="number" min="1" max="10" v-model.number="tdhForm.multipliers.haiDi" data-field="multipliers.haiDi" />
+                      </label>
+                    </view>
+                  </template>
+                  <template v-else>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="chengduForm.exchangeThreeEnabled" field="exchangeThreeEnabled">换三张</RuleCheckbox>
+                      <RuleCheckbox v-model="chengduForm.lastFourForcedHu" field="lastFourForcedHu">最后四张必胡</RuleCheckbox>
+                      <RuleCheckbox v-model="chengduForm.chajiaoEnabled" field="chajiaoEnabled">查叫</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>换三张方向</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.exchangeDirection"
+                          :options="CD_EXCHANGE_DIRECTION_OPTIONS"
+                          field="exchangeDirection"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'exchangeDirection', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--full game__sx-field--select">
+                      <text>过水规则</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.passHuMode"
+                          :options="CD_PASS_HU_OPTIONS"
+                          field="passHuMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'passHuMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>直杠付分</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.directGangMode"
+                          :options="CD_DIRECT_GANG_OPTIONS"
+                          field="directGangMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'directGangMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>杠分转移</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.gangTransfer"
+                          :options="CD_GANG_TRANSFER_OPTIONS"
+                          field="gangTransfer"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'gangTransfer', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>流局退税</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.refundOnDraw"
+                          :options="CD_REFUND_DRAW_OPTIONS"
+                          field="refundOnDraw"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'refundOnDraw', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>花猪</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.huazhuMode"
+                          :options="CD_HUAZHU_MODE_OPTIONS"
+                          field="huazhuMode"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'huazhuMode', v)"
+                        />
+                      </view>
+                    </view>
+                      <view class="game__sx-field game__sx-field--select">
+                      <text>花猪赔付对象</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="chengduForm.huazhuPayees"
+                          :options="CD_HUAZHU_PAYEES_OPTIONS"
+                          field="huazhuPayees"
+                          @update:model-value="(v: string) => setRuleField(chengduForm, 'huazhuPayees', v)"
+                        />
+                      </view>
+                    </view>
+                      <label class="game__sx-field">
+                        <text>起胡番数</text>
+                        <input type="number" min="0" max="6" v-model.number="chengduForm.minFanToHu" data-field="minFanToHu" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>封顶番数</text>
+                        <input type="number" min="1" max="8" v-model.number="chengduForm.fanCap" data-field="fanCap" />
+                      </label>
+                    </view>
+                    <template v-if="isHzActive">
+                      <view class="game__sx-checks">
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardable" field="hongzhong.discardable">红中可打出</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.meldable" field="hongzhong.meldable">红中可碰/杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.exchangeable" field="hongzhong.exchangeable">红中可参与换三张</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardMeldable" field="hongzhong.discardMeldable" :disabled="!hzForm.hongzhong.meldable || !hzForm.hongzhong.discardable">弃牌可被碰杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.hongzhong.discardHuable" field="hongzhong.discardHuable" :disabled="!hzForm.hongzhong.discardable || !hzForm.wildcard.asWinningTile">红中可被点炮胡</RuleCheckbox>
+                      </view>
+                      <view class="game__sx-checks">
+                        <RuleCheckbox v-model="hzForm.wildcard.substituteLackSuit" field="wildcard.substituteLackSuit">癞子可代缺门</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.wildcard.asWinningTile" field="wildcard.asWinningTile">红中可作胡牌张</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.wildcard.useInClaims" field="wildcard.useInClaims">癞子可替牌碰杠</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.fan.sevenPairsWithWildcard" field="fan.sevenPairsWithWildcard">七对可红中补对</RuleCheckbox>
+                        <RuleCheckbox v-model="hzForm.other.tingIncludesRedDragon" field="other.tingIncludesRedDragon">听牌包含红中</RuleCheckbox>
+                      </view>
+                      <view class="game__sx-grid">
+                        <view class="game__sx-field game__sx-field--full game__sx-field--select">
+                      <text>金钩钓模式</text>
+                      <view class="game__sx-select">
+                        <RuleSelect
+                          :model-value="hzForm.fan.goldenWaitMode"
+                          :options="HZ_GOLDEN_WAIT_OPTIONS"
+                          field="fan.goldenWaitMode"
+                          @update:model-value="(v: string) => setRuleField(hzForm, 'fan.goldenWaitMode', v)"
+                        />
+                      </view>
+                    </view>
+                      </view>
+                    </template>
+                  </template>
+                </view>
+                <view class="game__create-actions">
+                  <button
+                    type="button"
+                    class="btn btn--primary game__create-room"
+                    :disabled="busy || !playerCountReady"
+                    @click="createAndJoin()"
+                  >
+                    创建房间
+                  </button>
+                </view>
+              </view>
+            </view>
 
-          <view class="game__join">
+            <view class="game__join-col">
+              <text class="game__col-title">加入房间</text>
+              <view class="game__join">
             <input
               v-model="joinCode"
               type="text"
@@ -1185,6 +2940,11 @@ onUnmounted(() => stopBgm());
                   <text class="game__code">{{ room.code }}</text>
                 </template>
                 <view class="game__meta">
+                  <!-- 血流成河 T28（spec §4.8.1）：麻将房显示变体标签（旧房缺 variant 归 xzdd；
+                       非麻将房不渲染）；列表本身已按 activeVariant 过滤。 -->
+                  <wd-tag v-if="roomVariantLabel(room)" class="game__variant" plain>{{
+                    roomVariantLabel(room)
+                  }}</wd-tag>
                   <wd-tag
                     class="game__status"
                     :type="STATUS_TAG_TYPE[room.status]"
@@ -1198,6 +2958,16 @@ onUnmounted(() => stopBgm());
                     }}
                     · 底分 {{ room.baseScore }}
                   </text>
+                  <text v-if="sxRoomSummary(room)" class="game__sx-room-summary">
+                    山西规则：{{ sxRoomSummary(room) }}
+                  </text>
+                  <button
+                    type="button"
+                    class="btn btn--small game__item-rules"
+                    @click.stop="openRoomRule(room)"
+                  >
+                    规则
+                  </button>
                 </view>
               </wd-cell>
             </wd-cell-group>
@@ -1214,6 +2984,8 @@ onUnmounted(() => stopBgm());
               state="finished"
               finished-text="暂无房间"
             />
+          </view>
+            </view>
           </view>
         </view>
       </view>
@@ -1239,13 +3011,24 @@ onUnmounted(() => stopBgm());
               aria-label="关闭"
               @click="ccShopOpen = false"
             >
-              ×
+              <image
+                class="game__cardcounter-close-icon"
+                src="/static/ui/icon-close.png"
+                mode="aspectFit"
+                aria-hidden="true"
+              />
             </button>
           </view>
 
-          <text v-if="ccFree" class="game__cardcounter-line game__cardcounter-line--free">
-            🎉 金币场免费使用
-          </text>
+          <view v-if="ccFree" class="game__cardcounter-line game__cardcounter-line--free">
+            <image
+              class="game__cardcounter-free-icon"
+              src="/static/ui/icon-sparkle.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            />
+            <text>金币场免费使用</text>
+          </view>
 
           <template v-else>
             <!-- 单局卡 -->
@@ -1341,6 +3124,38 @@ onUnmounted(() => stopBgm());
                提示可见且不挤压面板；入口圆点仍由 `ccAttention`（ccError）驱动。 -->
         </view>
       </view>
+
+      <!-- 玩法规则介绍弹层（Task 5）：与大厅共用 GameRuleDialog，锚点类前缀 game。 -->
+      <GameRuleDialog
+        v-if="ruleOpen"
+        :mode-key="ruleModeKey"
+        :room="ruleRoom ?? undefined"
+        prefix="game"
+        @close="closeRule"
+      />
+      <GameConfirmDialog
+        v-if="ccConfirmMessage !== ''"
+        title="购买记牌器"
+        :message="ccConfirmMessage"
+        confirm-text="确定"
+        cancel-text="取消"
+        @confirm="resolveCcConfirm(true)"
+        @cancel="resolveCcConfirm(false)"
+      />
+      <SettingsDialog
+        v-if="settingsOpen"
+        :music-on="musicOn"
+        :sfx-on="sfxOn"
+        :haptics-on="hapticsOn"
+        :volume="audioVolume"
+        @close="settingsOpen = false"
+        @music="onMusic"
+        @sfx="onSfx"
+        @haptics="onHaptics"
+        @volume="onVolume"
+        @open-legal="openLegal"
+      />
+      <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
     </view>
 
     <!-- 提示浮层（Task 9）：本地项 + 会话提示 + 连接死态都在这里，不占玩法页文档流。 -->
@@ -1419,24 +3234,71 @@ onUnmounted(() => stopBgm());
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
 }
-/** 人数分段（跑得快 2 人场；仅 >1 个可选人数时渲染）。 */
+/** 分段选项（人数；换三张复用同款样式；仅开放时渲染）。 */
 .game__players {
   display: flex;
-  gap: $ftl-space-3;
+  flex-direction: column;
+  align-items: center;
+  gap: $ftl-space-5;
+  width: 100%;
+  max-width: 640px;
 }
-.game__player-option {
-  padding: $ftl-space-2 $ftl-space-5;
-  border: $ftl-hairline solid $ftl-color-night-deep;
-  border-radius: $ftl-radius-pill;
-  background: rgba($ftl-color-night, 0.85);
-  color: $ftl-color-text-muted;
+.game__players-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $ftl-space-3;
+  width: 320px;
+}
+.game__players-label {
+  color: rgba($ftl-color-on-primary, 0.9);
   font-size: $ftl-font-sm;
   line-height: 1.2;
 }
+.game__players-tabs {
+  box-sizing: border-box;
+  display: flex;
+  gap: $ftl-space-3;
+  width: 100%;
+  padding: $ftl-space-2;
+  border: $ftl-hairline solid $ftl-color-night-deep;
+  border-radius: $ftl-radius-lg;
+  background: rgba($ftl-color-night, 0.6);
+}
+.game__player-option {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: $ftl-control-h;
+  margin: 0;
+  padding: 0 $ftl-space-5;
+  border: $ftl-hairline solid transparent;
+  border-radius: $ftl-radius-md;
+  background: transparent;
+  color: rgba($ftl-color-on-primary, 0.9);
+  font-size: $ftl-font-md;
+  line-height: 1.2;
+  cursor: pointer;
+  /* uni-button 宿主默认 ::after 细边在透明底上会直接浮现 ⇒ 显式干掉（同 ftl-btn mixin）。 */
+  &::after {
+    border: none;
+  }
+}
 .game__player-option--active {
-  border-color: $ftl-color-gold-deep;
-  background: rgba($ftl-color-night-deep, 0.85);
+  border-color: $ftl-color-gold;
+  background: rgba($ftl-color-gold, 0.25);
   color: $ftl-color-gold-light;
+  font-weight: 700;
+}
+.game__players-hint {
+  max-width: 640px;
+  min-height: $ftl-font-xs * 1.4;
+  color: rgba($ftl-color-on-primary, 0.78);
+  font-size: $ftl-font-xs;
+  line-height: 1.4;
+  text-align: center;
 }
 /**
  * 中央大标题：白字 + **多层 `text-shadow`** 深色描边（§5.2.1 定稿的排版手法）。
@@ -1547,8 +3409,8 @@ onUnmounted(() => stopBgm());
 }
 .game__waitprompt-icon {
   flex: 0 0 auto;
-  font-size: $ftl-font-xl;
-  line-height: 1;
+  width: 32px;
+  height: 32px;
 }
 .game__waitprompt-text {
   color: $ftl-color-on-primary;
@@ -1595,13 +3457,36 @@ onUnmounted(() => stopBgm());
   display: flex;
   flex-direction: column;
   gap: $ftl-space-4;
-  width: 640px;
+  /* Task 6 双栏：1264 宽在最小设计画布 1334 下左右各余 35；面板内双栏见 .game__friends-body。 */
+  width: 1264px;
+  max-width: 100%;
   max-height: 100%;
   padding: $ftl-space-6;
   overflow-y: auto;
   border: $ftl-hairline solid $ftl-color-night-deep;
   border-radius: $ftl-radius-lg;
   background: rgba($ftl-color-night, 0.85);
+}
+/** 双栏主体（Task 6）：左创建房间 / 右加入房间 + 房间列表。 */
+.game__friends-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: $ftl-space-6;
+  align-items: start;
+  min-height: 0;
+}
+.game__create-col,
+.game__join-col {
+  display: flex;
+  flex-direction: column;
+  gap: $ftl-space-4;
+  min-width: 0;
+}
+.game__col-title {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-md;
+  font-weight: 700;
+  line-height: 1.2;
 }
 .game__friends-head {
   display: flex;
@@ -1618,11 +3503,17 @@ onUnmounted(() => stopBgm());
 /** 弹层里的按钮：**次按钮语言**（§5.2.1）。 */
 .game__friends-close {
   flex: 0 0 auto;
+  gap: $ftl-space-3;
   margin: 0;
   border-color: $ftl-color-night-soft;
   background: transparent;
   background-image: none;
   color: $ftl-color-on-primary;
+}
+.game__friends-close-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
 }
 .game__friends .btn:not(.btn--primary) {
   margin: 0;
@@ -1637,8 +3528,149 @@ onUnmounted(() => stopBgm());
   gap: $ftl-space-4;
   align-items: center;
 }
-.game__create .btn {
-  flex: 1;
+.game__create {
+  flex-direction: column;
+  align-items: stretch;
+}
+/** 创建按钮所在行：占满左栏（不再用旧的 `.game__create .btn { flex: 1 }` 误拉伸规则按钮）。 */
+.game__create-actions {
+  display: flex;
+  width: 100%;
+}
+.game__create-actions .btn {
+  flex: 1 1 auto;
+  margin: 0;
+  line-height: 1.2;
+}
+.game__sx-rules,
+.game__rule-form {
+  box-sizing: border-box;
+  width: 100%;
+  padding: $ftl-space-4;
+  border: $ftl-hairline solid $ftl-color-night-soft;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-color-night-deep, 0.5);
+  color: $ftl-color-on-primary;
+  font-size: $ftl-font-md;
+}
+.game__sx-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $ftl-space-4;
+  margin-bottom: $ftl-space-3;
+}
+.game__sx-title {
+  display: block;
+  margin-bottom: $ftl-space-3;
+  font-size: $ftl-font-lg;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.game__sx-title-row .game__sx-title {
+  margin-bottom: 0;
+}
+.game__rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: $ftl-space-3;
+  margin-top: $ftl-space-4;
+}
+.game__sx-title-row + .game__rule-group {
+  margin-top: 0;
+}
+.game__rule-group .game__sx-checks,
+.game__rule-group .game__sx-grid {
+  margin-top: 0;
+}
+.game__rule-group-title {
+  color: rgba($ftl-color-on-primary, 0.75);
+  font-size: $ftl-font-sm;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.game__sx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: $ftl-space-3;
+}
+/** 高级数值分组（Task 6）：放在 `.game__sx-grid` 之后并以复合选择器覆盖为单列，长标签不溢出。 */
+.game__sx-grid.game__sx-grid--advanced {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: $ftl-space-3;
+}
+.game__sx-advanced-toggle {
+  margin-top: $ftl-space-3;
+}
+/** 提高特指度覆盖 `.game__friends .btn:not(.btn--primary)` 的 `margin: 0`（简写会吞掉子属性）。 */
+.game__friends .game__sx-advanced-toggle {
+  margin-top: $ftl-space-3;
+}
+.game__sx-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $ftl-space-2;
+  min-width: 0;
+}
+.game__sx-field > text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+.game__sx-field--full {
+  grid-column: 1 / -1;
+}
+.game__sx-field input {
+  flex: 0 0 auto;
+  width: 120px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 $ftl-space-3;
+  border: $ftl-hairline solid $ftl-color-border-control;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-color-surface;
+  color: $ftl-color-text;
+  font-size: $ftl-font-sm;
+}
+.game__sx-field--select {
+  align-items: flex-start;
+}
+.game__sx-field--select > text {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: $ftl-space-3 0;
+  line-height: 1.25;
+}
+.game__sx-select {
+  flex: 0 0 168px;
+  width: 168px;
+  min-width: 0;
+}
+.game__sx-field--full .game__sx-select {
+  flex-basis: 360px;
+  width: 360px;
+}
+.game__sx-inline {
+  display: flex;
+  gap: $ftl-space-3;
+}
+.game__sx-inline input {
+  width: 56px;
+}
+.game__sx-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $ftl-space-3 $ftl-space-5;
+  margin-top: $ftl-space-3;
+}
+.game__sx-checks--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.game__sx-room-summary {
+  color: $ftl-color-gold-light;
+  font-size: $ftl-font-xs;
 }
 .game__join input {
   box-sizing: border-box;
@@ -1681,11 +3713,14 @@ onUnmounted(() => stopBgm());
 }
 .game__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: $ftl-space-3;
+  gap: $ftl-space-2 $ftl-space-3;
+  min-width: 0;
 }
 .game__count {
   color: $ftl-color-text-muted;
+  white-space: normal;
 }
 /**
  * 空态（`wd-loadmore` 的 `finished` 态）。
@@ -1719,8 +3754,8 @@ onUnmounted(() => stopBgm());
   transition: transform 0.1s, box-shadow 0.1s, border-color 0.15s;
   background-image: none;
   &:hover {
-    border-color: rgba(180, 190, 210, 0.7);
-    color: rgba($ftl-color-on-primary, 0.85);
+    border-color: $ftl-gf-gold-light;
+    color: $ftl-gf-ink;
   }
   &:active {
     transform: translateY(2px);
@@ -1870,6 +3905,10 @@ onUnmounted(() => stopBgm());
   background: rgba($ftl-color-night-soft, 0.9);
   color: $ftl-color-on-primary;
 }
+.game__cardcounter-close-icon {
+  width: 24px;
+  height: 24px;
+}
 
 /* —— 入口提示点（顶栏按钮内） —— */
 .game__cardcounter-dot {
@@ -1883,10 +3922,19 @@ onUnmounted(() => stopBgm());
 
 /* —— 免费提示（ccFree 分支） —— */
 .game__cardcounter-line--free {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   text-align: center;
   color: $ftl-color-gold-light;
   font-size: $ftl-font-sm;
   font-weight: 600;
+}
+.game__cardcounter-free-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 
 /* —— 商品卡片（两个购买选项） ——
@@ -1919,7 +3967,7 @@ onUnmounted(() => stopBgm());
   white-space: nowrap;
 }
 .game__cardcounter-card-desc {
-  color: rgba($ftl-color-on-primary, 0.85);
+  color: $ftl-gf-ink;
   font-size: $ftl-font-xs;
   line-height: 1.3;
   white-space: nowrap;
@@ -1994,4 +4042,213 @@ onUnmounted(() => stopBgm());
   padding-top: $ftl-space-3;
   border-top: $ftl-hairline solid rgba($ftl-color-night-soft, 0.5);
 }
+
+/* —— 2026-12-25 T5 雅致新中式皮肤（后置覆盖，保留结构属性与测试锚点）—— */
+.game__bar { align-items: center; }
+.game__bar .btn, .game__settings-open {
+  display: inline-flex;
+  align-items: center;
+  gap: $ftl-space-2;
+  border-color: $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-ink;
+  font-weight: 700;
+  box-shadow: none;
+}
+.game__entry-icon { width: 30px; height: 30px; flex: 0 0 auto; }
+.game__title { color: $ftl-gf-ink; font-weight: 700; }
+.game__stage { overflow-y: auto; }
+.game__scene {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  box-shadow: $ftl-gf-shadow-card;
+  color: $ftl-gf-ink;
+}
+.game__scene-name { color: $ftl-gf-ink; }
+.game__scene-base { color: $ftl-gf-gold-light; }
+.game__players, .game__exchange {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink-soft;
+}
+.game__player-option {
+  border: $ftl-hairline solid rgba($ftl-gf-outline, 0.5);
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink-soft;
+}
+.game__player-option--active { background: $ftl-gf-jade; border-color: $ftl-gf-gold-light; color: $ftl-gf-ivory; }
+.game__hint, .game__players-hint { color: $ftl-gf-ink-soft; }
+.game__match .btn--primary {
+  border-color: $ftl-gf-gold-light;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
+  color: $ftl-gf-ivory;
+  box-shadow: $ftl-gf-shadow-btn;
+}
+.game__friends-open {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper;
+  background-image: none;
+  color: $ftl-gf-gold-light;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__matching { color: $ftl-gf-ink; }
+.game__player {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: rgba($ftl-gf-paper, 0.94);
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__waitprompt {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__friends-panel, .game__cardcounter {
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: $ftl-gf-paper;
+  color: $ftl-gf-ink;
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__friends-title, .game__cardcounter-title, .game__col-title { color: $ftl-gf-ink; }
+.game__color, .game__sx-title { color: $ftl-gf-ink-soft; }
+.game__friends .btn, .game__cardcounter .btn {
+  border-color: $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  background-image: none;
+  color: $ftl-gf-ink;
+}
+.game__friends .btn--primary, .game__cardcounter .btn--primary {
+  border-color: $ftl-gf-gold-light;
+  background: $ftl-gf-jade;
+  color: $ftl-gf-ivory;
+}
+.game__list { background: $ftl-gf-paper; border-radius: $ftl-radius-md; }
+.game__list :deep(.wd-cell) { background: $ftl-gf-paper; color: $ftl-gf-ink; }
+.game__list :deep(.wd-tag) { border-color: $ftl-gf-outline; color: $ftl-gf-ink-soft; background: $ftl-gf-paper-deep; }
+.game__empty :deep(.wd-divider) { color: $ftl-gf-ink-soft; }
+.game__waitprompt-layer { z-index: 12; }
+
+/* —— 2026-12-26 对齐方案 A mockup 的布局（顶栏排序 / 玩法横幅 / 场次卡 / 主按钮）—— */
+.game__bar { justify-content: flex-start; gap: 12px; }
+.game__bar > .btn:first-child { order: 0; }
+.game__title {
+  order: 1;
+  margin-right: auto;
+  padding: 9px 22px;
+  border: $ftl-hairline solid $ftl-gf-gold-light;
+  border-radius: $ftl-radius-md;
+  background: linear-gradient(180deg, $ftl-gf-jade 0%, $ftl-gf-jade-deep 100%);
+  color: $ftl-gf-ivory;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-md;
+  font-weight: 700;
+}
+.game__bar > .btn, .game__bar > .game__settings-open { order: 2; }
+.game__hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: 780px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 18px 26px;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-lg;
+  background: linear-gradient(120deg, $ftl-gf-paper, $ftl-gf-paper-deep);
+  box-shadow: $ftl-gf-shadow-card;
+}
+.game__hero-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  flex: 0 0 auto;
+  border-radius: $ftl-radius-md;
+}
+.game__hero-icon--image {
+  box-sizing: border-box;
+}
+.game__hero-icon--fallback {
+  border: $ftl-hairline solid $ftl-gf-gold-light;
+  background: linear-gradient(180deg, $ftl-gf-vermilion, $ftl-gf-vermilion-deep);
+  color: $ftl-gf-ivory;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
+}
+.game__hero-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.game__hero-name {
+  color: $ftl-gf-ink;
+  font-family: "STZhongsong", "SimSun", "Songti SC", serif;
+  font-size: $ftl-font-xl;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+.game__hero-sub { color: $ftl-gf-ink-soft; font-size: $ftl-font-sm; }
+.game__hero-tags { margin-left: auto; display: flex; gap: 8px; }
+.game__hero-tag {
+  padding: 5px 14px;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-sm;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+}
+.game__scene {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 780px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 20px 28px;
+}
+.game__scene-info { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.game__scene-name { color: $ftl-gf-ink; text-shadow: none; font-size: $ftl-font-xl; letter-spacing: 2px; }
+.game__scene-base { color: $ftl-gf-jade-light; font-size: $ftl-font-md; }
+.game__players { max-width: 780px; }
+.game__match { position: relative; width: 780px; max-width: 100%; }
+.game__matching-pulse {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border: $ftl-hairline solid $ftl-gf-gold;
+  border-radius: 50%;
+  opacity: 0.32;
+  pointer-events: none;
+}
+.game__match .btn--primary { min-height: 82px; font-size: $ftl-font-lg; }
+.game__friends-open { width: 780px; max-width: 100%; min-height: 64px; }
+
+/* —— 2026-12-26 小屏高度收敛：顶部对齐 + 紧凑横幅/场次/选项，避免文字与顶栏/按钮重叠 —— */
+.game__stage { justify-content: flex-start; overflow-y: auto; gap: 12px; padding: 8px 0 12px; }
+.game__hero { padding: 12px 22px; gap: 16px; }
+.game__hero-icon { width: 64px; height: 64px; }
+.game__hero-icon--fallback { font-size: $ftl-font-lg; }
+.game__hero-name { font-size: $ftl-font-lg; }
+.game__scene { padding: 14px 24px; }
+.game__players { gap: 6px; }
+.game__players-row { flex-direction: row; align-items: center; width: 100%; gap: 12px; }
+.game__players-label { flex: 0 0 auto; }
+.game__players-tabs { flex: 1 1 auto; width: auto; }
+.game__player-option { min-height: $ftl-control-h-sm; }
+.game__players-hint { text-align: left; max-width: none; }
+.game__match .btn--primary { min-height: 68px; }
+.game__friends-open { min-height: 56px; }
 </style>
