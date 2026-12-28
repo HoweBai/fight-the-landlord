@@ -37,8 +37,8 @@
 
 **Files:**
 - Create: `docs/games/ermj.md`；`packages/protocol/src/mahjong/ermj-rules.ts`
-- Modify: `packages/protocol/src/mahjong/{variant,rules,sx-rules,index}.ts`、`packages/protocol/src/config.ts`、`packages/protocol/src/mahjong/client-view.ts`
-- Test: `packages/protocol/src/mahjong/ermj-rules.test.ts`（新）；更新 `variant.test.ts`、`sx-protocol.test.ts`、`tdh-protocol.test.ts`、`config.test.ts`、`profile.test.ts`、`room-rules.test.ts`、`client-view.test.ts`
+- Modify: `packages/protocol/src/mahjong/{variant,rules,sx-rules,room-rules,index}.ts`、`packages/protocol/src/config.ts`、`packages/protocol/src/mahjong/client-view.ts`、`docs/games/mahjong.md`（§8 计数 176→187/六→七变体）
+- Test: `packages/protocol/src/mahjong/ermj-rules.test.ts`（新）；更新 `variant.test.ts`、`sx-protocol.test.ts`、`tdh-protocol.test.ts`、`config.test.ts`、`room-rules.test.ts`、`client-view.test.ts`、`packages/shared/src/mahjong/doc-sync.test.ts`（176/六变体/六列）
 
 **Interfaces (Produces):**
 - `variant.ts`: `MAHJONG_VARIANTS` 含 `'ermj'`；`MAHJONG_VARIANT_LABELS.ermj='二人麻将'`；`MahjongFlow` 含 `'ermj'`；`mahjongVariantPlayerCount(v: MahjongVariant): 2 | 4`。
@@ -60,18 +60,18 @@
 ### Task 2: 协议视图/校验/摘要/profile（2|4 座放宽）
 
 **Files:**
-- Modify: `packages/protocol/src/mahjong/{types,profile,rule-summary,client-action?}.ts`、`packages/protocol/src/{validate,messages,views,rpc,game}.ts`
-- Test: 新 `packages/protocol/src/mahjong/ermj-protocol.test.ts`；更新 `game.test.ts`、`rule-summary.test.ts`、`profile.test.ts`、`validate` 相关既有测试
+- Modify: `packages/protocol/src/mahjong/{types,profile,rule-summary}.ts`、`packages/protocol/src/{validate,messages,views,rpc,game}.ts`
+- Test: 新 `packages/protocol/src/mahjong/ermj-protocol.test.ts`；更新 `game.test.ts`、`mahjong.test.ts`（`:79` `supportedPlayerCounts` `[4]→[2,4]`）、`rule-summary.test.ts`、`profile.test.ts`（7 项，随本任务改 `profile.ts`）、`validate` 相关既有测试
 
 **Interfaces (Produces):**
 - `GAME_META.mahjong.supportedPlayerCounts=[2,4]`；`capabilitiesFor('mahjong',2)` 沿用麻将能力位。
 - `MahjongPlayerView`/`MahjongSettlementResult`/`MahjongRecordEnvelope`/`MahjongRecordView` `playerCount: 2 | 4`。
-- `validate.ts`: `tileModeOfVariant('ermj')='wan+honor'`（`assertTile` 拒 s∈{1,2}）；`mahjongPlayerCountOfVariant(variant)` 导出；视图/结算/记录数组长度=playerCount、全座位范围与去重校验（含 `winnerSeats/huazhuSeats/fanDetails/events(含 refund.toSeats/seq/ref)/pendingScoreChanges/activeSeats/tingSeats/declaredTing`）、`endReason` ermj 仅 `win|wallEmpty`、meld 按 kind 张数与吃=万连续顺子；`game.finished` 麻将载荷 `playerCount?: 2 | 4`（ermj 必带）；`room.match/join` 仅当 `playerCount` 存在时校验配对；`RecordMoneyDeltaRequest.variant?` 配对校验（约定见 spec D13）；`RoomInfo.ermjRules?: ErmjRulesInput`；`CreateRoomDto` 对应类型字段。
+- `validate.ts`: `tileModeOfVariant('ermj')='wan+honor'`（`assertTile` 拒 s∈{1,2}）；`mahjongPlayerCountOfVariant(variant)` 导出；视图/结算/记录数组长度=playerCount、全座位范围与去重校验（含 `winnerSeats/huazhuSeats/fanDetails/events(含 refund.toSeats/seq/ref)/pendingScoreChanges/activeSeats/tingSeats/declaredTing`）、`endReason` ermj 仅 `win|wallEmpty`、**仅 `variant==='ermj'` 时** meld 校验 kind 张数与吃=万连续顺子（非 ermj 原有行为与 hz 癞子分支保持不变，勿拒其它变体筒条吃）；`game.finished` 麻将载荷 `playerCount?: 2 | 4`（ermj 必带）；`room.match/join` 仅当 `playerCount` 存在时校验配对；`RecordMoneyDeltaRequest.variant?` 配对校验（麻将带 variant 校验配对；2 座无 variant 拒；非麻将带 variant 拒；4 座无 variant 兼容旧 xzdd）；`RoomInfo.ermjRules?: ErmjRulesInput`；`CreateRoomDto` 对应类型字段。
 - `profile.ts`: `BASE_PROFILES` 第 7 项 `ermj`（`family:'ermj'`）；无 option profile。
 - `rule-summary.ts`: `MAHJONG_ERMJ_RULE_SUMMARY` 静态全文；`buildMahjongRuleSummary`/`Compact` ermj 分支（基础 + 可配项动态段 + 超时）。
 - `messages.ts`: `game.finished` 麻将 payload 加 `playerCount?: 2 | 4`。
 
-- [ ] Step 1: 写失败测试（ermj+2 合法、ermj+4/xzdd+2 拒；`wan+honor` 拒筒条；座位越界/重复拒；`record.finished` 缺 playerCount+ermj 拒；`room.match` 缺 playerCount 放行、带错配拒；rule-summary 静态/动态含默认值与改配后摘要；profile 7 项；game.test `[2,4]`）。跑红。
+- [ ] Step 1: 写失败测试（ermj+2 合法、ermj+4/xzdd+2 拒；`wan+honor` 拒筒条；座位越界/重复拒；`record.finished` 缺 playerCount+ermj 拒；`room.match` 缺 playerCount 放行、带错配拒；`RecordMoneyDeltaRequest.variant` 配对三种负例；rule-summary 静态/动态含默认值与改配后摘要；profile 7 项；game.test/mahjong.test `[2,4]`）。跑红。
 - [ ] Step 2: 实现并同步既有测试锚点（variant.test 7 项、profile.test 7 项、game.test、tdh/sx-protocol fixture 不变）。
 - [ ] Step 3: `pnpm -C packages/protocol test` 绿；Commit `feat(protocol): ermj 视图校验 2|4 放宽与规则摘要（T2）`。
 
@@ -80,7 +80,7 @@
 ### Task 3: shared 纯规则引擎 A（牌堆 / 胡分解 / 52 番种计番）
 
 **Files:**
-- Create: `packages/shared/src/mahjong/ermj/{deck,hu,fan,score}.ts`（+ `index.ts`）、`packages/shared/src/mahjong/ermj/ermj-core.test.ts`
+- Create: `packages/shared/src/mahjong/ermj/{deck,hu,fan,score}.ts`（+ `index.ts`）、`packages/shared/src/mahjong/ermj/ermj-core.test.ts`、`packages/shared/src/mahjong/ermj/ermj-oracle.test.ts`
 - Modify: `packages/shared/src/index.ts`（导出 `ermj`）
 
 **Interfaces (Produces):**
@@ -89,7 +89,7 @@
 - `fan.ts`: 52 番种 key 常量、`ERMJ_FAN_EXCLUSIONS`、`countErmjFeatures`（对单个分解+上下文计数/判定，返回命中 key 集合）。
 - `score.ts`: `ErmjScoreInput = { hand: Tile[]; melds: MahjongMeldView[]; wonTile: Tile; winKind: 'selfDraw'|'discard'|'robKong'; winAfterKong: boolean; haiDi: boolean; visibleTiles: Tile[]; rules: ErmjRulesConfig }`；`ErmjScoreResult = { fan: number; cappedFan: number; items: string[]; keys: string[] }`；`scoreErmjBestHand(input): ErmjScoreResult`（多解取最大 + tie-break；`fan=F_actual`、`cappedFan=F'`；`items` 形如 `清一色×24` 降序）；`ermjTingTiles(hand, melds)`/`ermjTingResult(hand, melds, rules)`（`maxFan` 结构番按 `fanCap` 截断；听牌不按门槛过滤）。
 
-- [ ] Step 1: 失败测试：牌堆 64/发牌 13×13+墙 38/牌型只含万+字；胡分解（标准/七对含四张/连七对 3 段/九莲/非胡）；**52 番种逐项正例+反例+不计关系**（表驱动，至少覆盖每个番种 1 正 1 负）；多解取最大与 tie-break；封顶与 items；胡绝张（明示牌口径）/海底不计自摸/杠上开花+海底叠加/抢杠不计胡绝张；听牌枚举与 maxFan 截断。跑红。
+- [ ] Step 1: 失败测试：牌堆 64/发牌 13×13+墙 38/牌型只含万+字；胡分解（标准/七对含四张/连七对 3 段/九莲/非胡）；**52 番种逐项正例+反例+不计关系**（表驱动，至少覆盖每个番种 1 正 1 负）；多解取最大与 tie-break；封顶与 items；胡绝张（明示牌口径）/海底不计自摸/杠上开花+海底叠加/抢杠不计胡绝张；听牌枚举与 maxFan 截断；**独立 oracle/golden 对拍**（`ermj-oracle.test.ts`：独立实现的番种枚举器或固定牌例 golden 全集逐例断言 `fan/items`，覆盖标准型多解/副露/自摸点炮抢杠上下文）。跑红。
 - [ ] Step 2: 实现四个模块；`doc-sync` 已绿（Task 1 文档关键词）。
 - [ ] Step 3: `pnpm -C packages/shared test` 绿；Commit `feat(shared): ermj 牌堆/胡分解/52 番种计番（T3）`。
 
@@ -99,17 +99,17 @@
 
 **Files:**
 - Create: `packages/shared/src/mahjong/ermj/{claims,actions,session,settle,auto}.ts`
-- Modify: `packages/shared/src/mahjong/{session,actions,claims,settle,ting}.ts`（分派分支）、`packages/shared/src/mahjong/session.ts` 类型（可选 `lastWallDraw?`/`ermjPassHuLocked?`）
+- Modify: `packages/shared/src/mahjong/ermj/index.ts`（导出 5 模块新增符号）、`packages/shared/src/mahjong/{session,actions,claims,settle,ting}.ts`（分派分支）、`packages/shared/src/mahjong/session.ts` 类型（可选 `lastWallDraw?`/`ermjPassHuLocked?`）
 - Test: `packages/shared/src/mahjong/ermj/ermj-engine.test.ts`
 
 **Interfaces (Produces):**
-- `createErmjSession(input: CreateMahjongSessionInput): MahjongSession`（`playerCount: 2`, `variant:'ermj'`, 庄 `floor(random*2)` 摸第 14 张, 墙 37, `lastWallDraw:null`）。
+- `createErmjSession(input: CreateMahjongSessionInput): MahjongSession`（`playerCount: 2`, `variant:'ermj'`, 庄 `floor(random*2)` 摸第 14 张, 墙 37, `lastWallDraw:null`；**`input.testWall` 透传**）。
 - `ermjCheckHu`/`ermjCanPeng`/`ermjCanGangFromDiscard`/`ermjChiOptions`/`ermjChiResponseValid`/`ermjClaimCandidatesFor`/`ermjRobKongCandidates`。
-- `applyErmjAction(session, action, playerId?)`（既有签名对齐 `applyMahjongAction`）、`timeoutErmj`、`autoErmjAction`、`decideErmjAutoAction`。
+- `applyErmjAction`/`timeoutErmj`/`autoErmjAction`/`decideErmjAutoAction`：**函数签名与 `packages/shared/src/mahjong/actions.ts` 现有 `applyMahjongAction`/`timeoutMahjong`/`autoAction` 逐参对齐**（如 `applyMahjongAction(session, seat, action, random)`），不另造签名；`decideErmjAutoAction(session, seat)` 供 `autoErmjAction`/`timeoutErmj` 共用。
 - `settleErmj(session): MahjongSettlementResult`（D8 分支与 F'、events gang/refund/hu、流局空数组）。
 - 分派：`createMahjongSession`/`finishMahjong`/`applyMahjongAction`/`timeoutMahjong`/`autoAction`/`checkHu`/`canPeng`/`canGangFromDiscard`/`claimCandidates`/`isForcedHu`（false）/`settleMahjong`/`computeTing`/`tingTiles`/`tingResult`/`isTing` 按 ermj 分支。
 
-- [ ] Step 1: 失败测试：发牌/开局；吃碰杠（吃仅万、多候选、吃/碰后禁杠、杠闸 `wall>N`）；抢杠（补杠 rob 窗口；抢杠成功无 gang 无 refund）；自摸/点炮/抢杠/杠上开花；**§4.3 真值表逐行 N=0 与 N>0**；`lastWallDraw` 牌张按值比较（JSON 往返后仍判海底）；流局×`gangPayEnabled`×`refundGangOnDraw` 三分支零和；过水锁（抢杠窗口过→对手弃牌仍锁→自己摸牌解锁可自摸；超时响应自动胡不误锁）；`minFanToHu`/`fanCap`；`decideErmjAutoAction` 优先级 golden、终止；随机动作性质测试零和；既有 tdh/sx/xzdd 回归绿。跑红。
+- [ ] Step 1: 失败测试：发牌/开局（含 `testWall` 固定牌墙透传）；吃碰杠（吃仅万、多候选、吃/碰后禁杠、杠闸 `wall>N`）；抢杠（补杠 rob 窗口；抢杠成功无 gang 无 refund）；自摸/点炮/抢杠/杠上开花；**§4.3 真值表逐行 N=0 与 N>0**；`lastWallDraw` 牌张按值比较（JSON 往返后仍判海底）；流局×`gangPayEnabled`×`refundGangOnDraw` 三分支零和；过水锁（抢杠窗口过→对手弃牌仍锁→自己摸牌解锁可自摸；超时响应自动胡不误锁）；`minFanToHu`/`fanCap`；`decideErmjAutoAction` 优先级 golden、终止；随机动作性质测试零和；既有 tdh/sx/xzdd 回归绿。跑红。
 - [ ] Step 2: 实现。
 - [ ] Step 3: `pnpm -C packages/shared test` 绿；Commit `feat(shared): ermj 会话/行牌/结算/自动决策与分派（T4）`。
 
@@ -127,7 +127,7 @@
 - `record.ts`: `handTypes` ermj=34、`deltas` 动态、`playerCount: session.playerCount`。
 - `buildRobotInput` variant 透传既有；auto 走 `autoErmjAction`。
 
-- [ ] Step 1: 失败测试：错配 reject；2 座 view 字段长度/`playerCount:2`/无 `declaredTing`/`exchangeResult`；好牌墙下 `claimsForMe` 吃多条、风/箭暗杠/补杠、`allowChi=false` 无吃、过水锁无胡候选；`ting` 下发 `tingTiles/maxFanForMe`；record hand 34/`playerCount:2`；非 ended deltas 长度 2；`game.finished` 带 `playerCount:2`。跑红。
+- [ ] Step 1: 失败测试：错配 reject；2 座 view 字段长度/`playerCount:2`/无 `declaredTing`/`exchangeResult`；好牌墙下 `claimsForMe` 吃多条、风/箭暗杠/补杠、`allowChi=false` 无吃、过水锁无胡候选、**`claimsForMe[].fan` 为封顶后 F'**、**`pendingScoreChanges` 在 `gangPayEnabled=true` 时只含 gang 事件**；`ting` 下发 `tingTiles/maxFanForMe`；record hand 34/`playerCount:2`；非 ended deltas 长度 2；`game.finished` 带 `playerCount:2`。跑红。
 - [ ] Step 2: 实现。
 - [ ] Step 3: `pnpm -C packages/game-service test` 绿；Commit `feat(game-service): ermj 2 座视图/候选/记录（T5）`。
 
@@ -139,12 +139,12 @@
 - Modify: `packages/room-service/src/config/config-cache.service.ts`、`rooms/{rooms.service,rooms.start,rooms.controller,rooms.dto}.ts`、`match/match.service.ts`、`gateway/{message.router,ws.gateway}.ts`、`currency/settle.service.ts`
 - Create: `packages/config-service/src/migrations/1799800000000-MahjongErmjConfig.ts`
 - Modify: `packages/config-service/src/config/client-config.controller.ts` + 测试/fixture（`helpers/config-probe.ts`、`platform-config.service.test.ts`、`migration.test.ts`、`client-config.test.ts`）
-- Test: 新/改 `packages/room-service/test/rooms-ermj*.test.ts`、`rooms-meta.test.ts`（14→15）、`match-ermj*.test.ts`、`settle-mahjong.test.ts`、`config-cache.test.ts`
+- Test: 新/改 `packages/room-service/test/rooms-ermj*.test.ts`、`rooms-meta.test.ts`（14→15）、**`rooms.service.test.ts`（`:52/67/342/357` 的 Hash 恰 14 键硬断言随 `ermjRules` 改 15）**、`match-ermj*.test.ts`、`settle-mahjong.test.ts`、`config-cache.test.ts`
 
 **Interfaces (Produces):**
-- `supportsRoomPlayerCount(gameType, playerCount, variant?)`；5 调用点传对变体；create 默认人数按变体、错配 `12012`；join（REST+WS `handleJoin`）ermj 要求 `playerCount===2` 占座前 `12012`；`ermjRules` 覆盖仅 practice+ermj；**所有 ermj 房写快照**；meta 7 点接线 + `OPTIONAL_META_FIELDS`；`toRoomInfo` 仅 ermj 输出 `ermjRules`；`rooms.start` 快照/fallback 回填；`PdkStartFailureReason` 加 `'ermj_off'`；队列 6 段正则含 ermj；`parseMatchQueueKey` 5/6/7 段配对；`handleMatch` 探测校验；`ws.gateway` finishedPayload 写 `playerCount`；`RecordMoneyDeltaRequest` 全链路（`pushMoneyDelta`/outbox/重发）+ `validateRecordMoneyDelta` 缺省语义；`config-cache.mahjongRules('ermj')` 双形态/`mahjongSbrGoldEnabled` 恒 false；迁移 11 键；client-config `variants.ermj` + 收窄 `supportedPlayerCounts`。
+- `supportsRoomPlayerCount(gameType, playerCount, variant?)`；5 调用点传对变体；create 默认人数按变体、错配 `12012`；join（REST+WS `handleJoin`）ermj 要求 `playerCount===2` 占座前 `12012`；`ermjRules` 覆盖仅 practice+ermj；**所有 ermj 房写快照**；meta 7 点接线 + `OPTIONAL_META_FIELDS`（`readMeta` 经 `parseMahjongRulesSnapshot`/`toErmjRulesInput` 形态校验）；`toRoomInfo` 仅 ermj 输出 `ermjRules`；`rooms.start` 快照/fallback 回填；`PdkStartFailureReason` 加 `'ermj_off'`；队列 6 段正则含 ermj；`parseMatchQueueKey` 5/6/7 段配对；`handleMatch` 探测校验；`ws.gateway` finishedPayload 写 `playerCount` 且 `:170` 本地记录类型 `2|4`；**`CreateRoomDto.ermjRules` 用 `@IsOptional() @Allow()` 且 `rooms.controller` 白名单显式透传（否则 ValidationPipe 剥离）**；`RecordMoneyDeltaRequest` 全链路（`pushMoneyDelta`/outbox/重发）+ `validateRecordMoneyDelta` 缺省语义；`config-cache.mahjongRules('ermj')` 双形态/`mahjongSbrGoldEnabled` 恒 false；迁移 11 键；client-config `variants.ermj` + 收窄 `supportedPlayerCounts`。
 
-- [ ] Step 1: 失败测试：错配/旧客户端闸/预算覆盖与快照/旧房无字段兼容/15 meta 字段/队列键解析含 `ermj` 与错配拒/机器人补位 2 人/开局闸暗上线矩阵/outbox 重放带 variant/迁移 up-down + 7 键种子? 11 键 + SEED 187 + 收窄 [4]↔[2,4] + **admin PUT 4 键→存储→`/api/config`→`configCache`/建房开局双形态往返**。跑红。
+- [ ] Step 1: 失败测试：错配/旧客户端闸/预算覆盖与快照/旧房无字段兼容/15 meta 字段/队列键解析含 `ermj` 与错配拒/机器人补位 2 人/开局闸暗上线矩阵/outbox 重放带 variant/迁移 up-down + 11 键种子 + SEED 187 + 收窄 [4]↔[2,4] + **admin PUT 4 键→存储→`/api/config`→`configCache`/建房开局双形态往返**。跑红。
 - [ ] Step 2: 实现。
 - [ ] Step 3: `pnpm -C packages/room-service test`、`pnpm -C packages/config-service test` 绿；Commit `feat(room,config): ermj 2 人房间/队列/快照/配置迁移与下发（T6）`。
 
@@ -160,7 +160,7 @@
 
 **Interfaces (Produces):**
 - user-service：`invalidMahjongReason` 按变体推导人数/手牌（ermj 34 位且 9..26 全 '0'）/座位范围去重/winnerSeats/variant 冲突；`persistMahjong` 写 `r.playerCount ?? result.playerCount`；`toMahjongDto` 读列并兼容旧行；records.controller 文案 7 项。
-- admin：`mahjong-ermj` 域（3 页签）、11 notes（总 171/`六变体→七变体`）、`CONFIG_CONTROLS` 9 条、`GAME_SWITCH_DEFAULTS`、`STRUCT_KEYS` 19/`STRUCT_META`、`ERMJ_RULES_FORM`（13 控件 3 子页签，含 `claimWindowMs`）、`ERMJ_RULE_SUBTABS`、`buildErmjRulesEditor`（参数名 `key`，`setPath`/`nestedKnown` 处理 `ermj.gangScores.*`，无 JSON 编辑器）、`CFG_NAV` 叶、`index.html`（`nav-count-mahjong-ermj`）、`buildStructCard` 分派；`verify:admin*` 计数锚点（187/171/152/94/56/19/域 8/叶 8/17、tabs probe 标题 7、subtabs SNAPSHOT 加 ermj）；`admin-ermj-rules-form-probe.mjs` + `verify:admin-ermj-rules`；protocol gate test（`ERMJ_RULES_FORM` 与 `parseMahjongRules` 字段/默认/范围等价、`legacyTop`、默认往返）。
+- admin：`mahjong-ermj` 域（3 页签）、11 notes（总 171/`六变体→七变体`）、`CONFIG_CONTROLS` 9 条、`GAME_SWITCH_DEFAULTS`、`STRUCT_KEYS` 19/`STRUCT_META`、`ERMJ_RULES_FORM`（13 控件 3 子页签，含 `claimWindowMs`）、`ERMJ_RULE_SUBTABS`、`buildErmjRulesEditor`（参数名 `key`，`setPath`/`nestedKnown` 处理 `ermj.gangScores.*`，无 JSON 编辑器）、`CFG_NAV` 叶、`index.html`（`nav-count-mahjong-ermj`）、`buildStructCard` 分派；`verify:admin*` 计数锚点（187/171/152/94/56/19/域 8/叶 8/17、**`admin-config-tabs-probe.mjs` :318 总览 6 行→7、:404 `MJ_STATUS_EXPECT`、:412 六变体循环→七、:307/451 标题「影响全部 6 个变体」→7**、subtabs SNAPSHOT 加 ermj）；`admin-ermj-rules-form-probe.mjs` + `verify:admin-ermj-rules`；protocol gate test（`ERMJ_RULES_FORM` 与 `parseMahjongRules` 字段/默认/范围等价、`legacyTop`、默认往返）。
 
 - [ ] Step 1: 失败测试（user：ermj 2 座/34 位/筒条位 0/错配与冲突拒/持久化读列；protocol gate test；admin probes）。跑红。
 - [ ] Step 2: 实现；跑 `pnpm -C packages/user-service test`、`pnpm -C packages/protocol test`、`pnpm verify:admin`（及 config-tabs/subtabs/ermj-rules 探针）。
@@ -176,9 +176,9 @@
 - Test: 新 `apps/client/test/mahjong-ermj-client.test.ts`、`mahjong-layout-2p.test.ts`、`mahjong-board2p.test.ts`；更新 `game-modes-variants.test.ts`、`mode-theme.test.ts`、`history-mahjong.test.ts`、`mahjong-settlement.test.ts`、`ui-icons.test.ts` 等
 
 **Interfaces (Produces):**
-- `GAME_MODES` 新卡 + theme `ermj` + icon；`resolveActivePlayerCounts` 麻将按 `mahjongVariantPlayerCount` 求交（失败空数组）；`effectivePlayerCount` ermj=2；用途 caches：`room.match`/`createRoom`/`room.join`/`joinMatchedRoom` 带 `variant:'ermj', playerCount:2`；`createdPlayerCount`（maxPlayers 2→2）；`resolveJoinPlayerCount`（ermj/未知按 active variant 兜底 2）；好友房「二人麻将规则」表单（初值/重置/范围校验/`ermjRules` 提交、不渲染成都表单、不发 `mahjongRules`）；`filterRoomsByVariant` 放行 `ermjRules`；`MahjongBoard2P.vue`（`table.vue` 当 `playerCount===2` 渲染；2 座、复用子组件与音效/托管/倒计时/规则弹层、无左右槽/无 `%4`）；`mahjong-layout-2p.ts`；`MahjongSettlement` isErmj（endText/rulesSummary/fanText/2 行错峰）；`history` 标签+未定缺排除；`GameRuleDialog` ermj 两形态快照；`useClientConfig` ermj 视图校验与坏形状剔除回落。
+- `GAME_MODES` 新卡 + theme `ermj` + icon；**`CLIENT_TABLE_PLAYER_COUNTS.mahjong` 由 `[4]` 改 `[2,4]`**；`resolveActivePlayerCounts` 改为按 `(gameType, activeVariant)` 解析（麻将用 `mahjongVariantPlayerCount(activeVariant)` 与服务器 `games.mahjong.supportedPlayerCounts` 求交，失败返回 `[]` 不回落 `[3]`）；**空交集时 `effectivePlayerCount` 返回 `undefined`/哨兵且入口按钮禁用，不得取 `counts[0]!` 读出 undefined 当 2/4 使用**；`effectivePlayerCount` ermj=2；载荷：`room.match`/`createRoom`/`room.join`/`joinMatchedRoom` 带 `variant:'ermj', playerCount:2`；`createdPlayerCount`（maxPlayers 2→2）；`resolveJoinPlayerCount`（ermj/未知按 active variant 兜底 2）；好友房「二人麻将规则」表单（初值/重置/范围校验/`ermjRules` 提交、不渲染成都表单、不发 `mahjongRules`）；`filterRoomsByVariant` 放行 `ermjRules`；`MahjongBoard2P.vue`（`table.vue` 当 `playerCount===2` 渲染；2 座、复用子组件与音效/托管/倒计时/规则弹层、无左右槽/无 `%4`）；`mahjong-layout-2p.ts`；`MahjongSettlement` isErmj（endText/rulesSummary/fanText/2 行错峰）；`history` 标签+未定缺排除；`GameRuleDialog` ermj 两形态快照；`useClientConfig` ermj 视图校验与坏形状剔除回落。
 
-- [ ] Step 1: 失败测试（模式/主题/图标清单；人数解析与隐藏选择器；载荷；好友房表单整链；按钮显隐 `allowChi=false`/`allowDiscardWin=false`/过水锁无胡按钮；2P 布局几何与 Board2P 快照（无左右槽/无 `%4`）；结算 2 行/endText/rulesSummary；history 标签/未定缺；规则弹窗；useClientConfig 坏形状；4 人快照回归）。跑红。
+- [ ] Step 1: 失败测试（模式/主题/图标清单；人数解析与隐藏选择器、空交集不崩且入口禁用、麻将不回落 `[3]`；载荷；好友房表单整链；按钮显隐 `allowChi=false`/`allowDiscardWin=false`/过水锁无胡按钮；2P 布局几何与 Board2P 快照（无左右槽/无 `%4`）；结算 2 行/endText/rulesSummary；history 标签/未定缺；规则弹窗；useClientConfig 坏形状；4 人快照回归）。跑红。
 - [ ] Step 2: 实现。跑 `pnpm -C apps/client test` 与 `pnpm -C apps/client run lint`。
 - [ ] Step 3: 绿；Commit `feat(client): 二人麻将大厅卡/规则表单/2 人牌桌/结算历史（T8）`。
 
@@ -189,7 +189,7 @@
 **Files:**
 - Modify: `tools/conformance/src/lib/mahjong-driver.ts`、`tools/conformance/src/slices/slice-07.2-hardening.ts`（ROOM_META_FIELDS 14→15）、`tools/conformance/src/run.ts`、`tools/conformance/package.json`、`tools/conformance/baselines.json`
 - Create: `tools/conformance/src/slices/slice-43-mahjong-ermj.ts`
-- 文档：`docs/games/mahjong.md`、`docs/client-protocol.md` 计数/口径同步
+- 文档：`docs/client-protocol.md` 计数/口径同步（`docs/games/mahjong.md` 已在 T1 同步）
 
 **Interfaces (Produces):**
 - driver：`mahjongMatchPayload`/`mahjongJoinPayload`/重连 join 带 `playerCount`；`startMahjongRoom` 按人数建客户端；oracle 显式处理 chi（带 `tiles`）。
@@ -204,4 +204,19 @@
 
 ## 计划审查记录
 
-（待独立 reviewer 审查后回填。）
+独立计划对抗审查（2026-12-28）：4 阻断 / 7 高 / 1 低，全部修订：
+
+| 编号 | 发现 | 处置 |
+|---|---|---|
+| B1 | T1 变 187/7 变体但 `docs/games/mahjong.md` 与 `doc-sync.test.ts` 未入 T1，Step4 必红 | 已修：T1 Files 补 `docs/games/mahjong.md`、`doc-sync.test.ts`、`room-rules.ts`；T9 移除 `mahjong.md` |
+| B2 | T1 改 `profile.test.ts` 但 `profile.ts` 在 T2 | 已修：`profile.test.ts` 移到 T2 |
+| B3 | 漏 `rooms.service.test.ts` 14 键硬断言 | 已修：T6 Files/Step 纳入（15 键） |
+| B4 | 公共 meld 校验加吃=万连续会误拒非 ermj 筒条吃 | 已修：T2 明确仅 `variant==='ermj'` 生效，hz 分支保留 |
+| H1 | 漏 `mahjong.test.ts:79` `[4]` 断言 | 已修：T2 纳入 |
+| H2 | T4 函数签名与既有不符、`ermj/index.ts` 未列导出 | 已修：签名逐参对齐 `actions.ts` 现有接口；`index.ts` 导出 5 模块 |
+| H3 | 52 番种缺独立 oracle/golden | 已修：T3 新增 `ermj-oracle.test.ts` |
+| H4 | DTO `@Allow()`/controller 白名单/`ws.gateway:170` 类型漏项 | 已修：T6 纳入 |
+| H5 | tabs probe 318/404/412/307/451 锚点未列 | 已修：T7 纳入 |
+| H6 | T5 漏 `claimsForMe[].fan=F'`/`pendingScoreChanges` 仅 gang；T2 漏 `RecordMoneyDeltaRequest.variant` 负例 | 已修：分别补入 T5/T2 测试 |
+| H7 | T8 漏 `CLIENT_TABLE_PLAYER_COUNTS`/`resolveActivePlayerCounts(activeVariant)`/空交集处理 | 已修：T8 明确 |
+| L1 | `testWall` 透传/`toErmjRulesInput`/`client-action?`/问号残留 | 已修：T4/T6/T2/T6 清理 |
