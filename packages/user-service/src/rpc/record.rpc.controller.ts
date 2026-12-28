@@ -317,10 +317,13 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     return `result.scoreChanges 必须恰 ${pc} 条`;
   }
   let sum = 0;
+  const scoreSeatSeen = new Set<number>();
   for (const c of result.scoreChanges) {
     if (!Number.isInteger(c.seat) || c.seat < 0 || c.seat > pc - 1) {
       return `scoreChanges.seat 必须是 0..${pc - 1}`;
     }
+    if (scoreSeatSeen.has(c.seat)) return 'scoreChanges.seat 不能重复';
+    scoreSeatSeen.add(c.seat);
     if (!Number.isInteger(c.delta)) return 'scoreChanges.delta 必须是整数';
     sum += c.delta;
   }

@@ -879,6 +879,19 @@ describe('T7：二人麻将（ermj）记录校验与持久化', () => {
         match: /scoreChanges 必须恰 2 条/,
       },
       {
+        name: 'scoreChanges seat 重复（零和假象）',
+        req: mkErmjReq({
+          result: {
+            ...(mkErmjReq().result as MahjongSettlementResult),
+            scoreChanges: [
+              { seat: 0, delta: 10 },
+              { seat: 0, delta: -10 },
+            ],
+          } as MahjongSettlementResult,
+        }),
+        match: /scoreChanges\.seat 不能重复/,
+      },
+      {
         name: 'variant 冲突（req xzdd / result ermj）',
         req: mkErmjReq({ variant: 'xzdd' }),
         match: /冲突/,
