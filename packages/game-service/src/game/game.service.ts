@@ -25,6 +25,7 @@ import {
   onTimeoutOccurred,
   onTrusteeOff,
   onTurnConsumed,
+  parseMahjongRulesSnapshot,
   variantOf,
   type GameAction,
 } from '@fight-the-landlord/shared';
@@ -277,7 +278,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('session without gameType and without ddz fields');
         }
       }
-      if (parsed.playerCount === undefined) parsed.playerCount = 3;
+      if (parsed.playerCount === undefined) {
+        parsed.playerCount = parsed.gameType === 'mahjong' ? 4 : 3;
+      }
 
       /**
        * P0-1 / 审查 P0-2：`botIds` 是**按座位的稀疏数组**（人类座位是空洞）。
@@ -374,6 +377,13 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('corrupt mahjong session');
         }
         mahjong.variant = variantOf(mahjong);
+        if (mahjong.rules && typeof mahjong.rules === 'object') {
+          try {
+            mahjong.rules = parseMahjongRulesSnapshot(mahjong.rules);
+          } catch {
+            // 旧/损坏规则快照交由既有读取路径 fail-closed；此处不额外抛错。
+          }
+        }
         mahjong.players = mahjong.players.map((p) => ({
           ...p,
           // 旧形状只有 `hu` 兼容镜像 ⇒ 归一成单条历史（helper 是唯一读点）。
@@ -508,6 +518,10 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         }
         throw err;
       }
+    }
+
+    if (gameType === 'mahjong' && playerCount === 2 && (variant ?? 'xzdd') !== 'tdh') {
+      throw new GameError(ErrCode.GAME_UNAVAILABLE, `玩法 ${gameType} 不支持 2 人（仅 tdh 支持）`);
     }
 
     // 泛型取宽（联合会话）：下面的变体比较需要 `variant`/`MahjongSession` 分支，
