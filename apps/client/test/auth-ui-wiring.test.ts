@@ -46,6 +46,7 @@ import { useGameStore } from '../src/stores/game';
 import type { SocketAuth, SocketFactory } from '../src/net/transport';
 import { FakeSocket, resolveHandshakeAuth, flushHandshakes, serverMessage } from './helpers/fake-socket';
 import { SRC_ROOT } from './helpers/source-scan';
+import { loadLobbyPrefs } from '../src/net/storage';
 
 /** 断言模板文本时先折叠空白，避免被模板换行干扰。 */
 function flat(text: string): string {
@@ -919,6 +920,7 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
   it('手动「加入」也消费 ack 的 players 并校正座位，且不伪造 roomStatus（R61）', async () => {
     stubFetch({ code: 0, data: roomFixture('ROOM7') });
     const { wrapper, socket } = mountGameWithSocket();
+    useAuthStore().$patch({ userId: 'u1' });
     await flushPromises();
 
     /**
@@ -959,6 +961,9 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
     expect(store.mySeat).toBe(1);
     expect(store.roomStatus).toBeNull(); // ack 没给 status → 不得编一个
     expect(useAuthStore().page).toBe('table');
+    expect(loadLobbyPrefs('u1').recentModeKeys, '手动进房成功 ⇒ 记录最近玩过').toEqual([
+      'doudizhu',
+    ]);
   });
 
   it('🔴 没选底分（selectedBaseScore 为 null）⇒ 按钮**真的禁用** + 一行说明 + **不发** room.match', async () => {

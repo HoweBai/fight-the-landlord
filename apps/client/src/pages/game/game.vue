@@ -82,6 +82,7 @@ import {
   clearPendingCardCounterPurchase,
   loadPendingCardCounterPurchase,
   savePendingCardCounterPurchase,
+  recordRecentPlay,
   PENDING_CARD_COUNTER_TTL_MS,
   type PendingCardCounterPurchase,
 } from "../../net/storage";
@@ -89,7 +90,7 @@ import { refreshClientConfig, refreshMahjongRules } from "../../composables/useC
 import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
-import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameModes";
+import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyFromRoomInfo, modeKeyOf } from "../../gameModes";
 import { modeIconSrc } from "../../game/ui-icons";
 import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
 import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
@@ -1930,6 +1931,14 @@ async function join(
     store.setRoom(code, typeof data?.seat === "number" ? data.seat : -1);
     store.applyRoomState({ players: data?.players ?? [] });
     store.setRoomSnapshot(seated.data ?? null);
+    recordRecentPlay(
+      auth.userId,
+      modeKeyFromRoomInfo(
+        seated.data,
+        store.activeGameType,
+        variant ?? DEFAULT_MAHJONG_VARIANT,
+      ),
+    );
     auth.navigate("table");
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;

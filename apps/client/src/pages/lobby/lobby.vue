@@ -540,12 +540,7 @@ function enterLevel(baseScore: number, variant: MahjongVariant) {
   if (store.activeMode === GAME_META.mahjong.id) {
     store.setActiveMode(store.activeMode, variant);
   }
-  const enteredKey = store.activeModeKey;
-  recordLobbyEnter(auth.userId, enteredKey, baseScore);
-  recentModeKeys.value = [
-    enteredKey,
-    ...recentModeKeys.value.filter((k) => k !== enteredKey),
-  ].slice(0, 3);
+  recordLobbyEnter(auth.userId, store.activeModeKey, baseScore);
   auth.navigate("game");
 }
 

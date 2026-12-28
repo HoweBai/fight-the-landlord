@@ -74,6 +74,7 @@ export interface GameMode {
 import {
   DEFAULT_MAHJONG_VARIANT,
   GAME_META,
+  MAHJONG_VARIANTS,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
   MAHJONG_XZDD_HZ_RULE_SUMMARY,
@@ -81,7 +82,10 @@ import {
   MAHJONG_TDH_RULE_SUMMARY,
   MAHJONG_SX_RULE_SUMMARY,
   MAHJONG_ERMJ_RULE_SUMMARY,
+  isGameType,
+  resolveGameType,
   type GameType,
+  type GameView,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
 
@@ -290,6 +294,51 @@ export function modeKeyOf(mode: Pick<GameMode, 'id' | 'variant'>): GameModeKey {
     return `${mode.id}:${mode.variant ?? DEFAULT_MAHJONG_VARIANT}` as GameModeKey;
   }
   return mode.id as GameModeKey;
+}
+
+function normalizeMahjongVariant(value: unknown): MahjongVariant | null {
+  return typeof value === 'string' && (MAHJONG_VARIANTS as readonly string[]).includes(value)
+    ? (value as MahjongVariant)
+    : null;
+}
+
+/**
+ * 从**服务端权威视图**（牌桌 view）取玩法卡片键；无 view / 坏形状 / 玩法解析失败 ⇒ null
+ * （调用方不得回落 `activeModeKey` 猜测——那是上次大厅选择，不等于当前对局）。
+ */
+export function modeKeyFromView(view: unknown): GameModeKey | null {
+  if (typeof view !== 'object' || view === null) return null;
+  try {
+    const gameType: GameType = resolveGameType(view as GameView);
+    if (gameType === GAME_META.mahjong.id) {
+      const rawVariant = (view as { variant?: unknown }).variant;
+      const variant = normalizeMahjongVariant(rawVariant) ?? DEFAULT_MAHJONG_VARIANT;
+      return modeKeyOf({ id: gameType, variant });
+    }
+    return modeKeyOf({ id: gameType });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 从手动/建房 join 的 REST 回包（RoomInfo）取玩法卡片键：优先回包里的权威 `gameType`/`variant`，
+ * 缺失/坏值回落本次 join 解析出的 fallback（服务端已接受的请求参数）。
+ */
+export function modeKeyFromRoomInfo(
+  room: unknown,
+  fallbackGameType: GameType,
+  fallbackVariant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+): GameModeKey {
+  const rec =
+    typeof room === 'object' && room !== null ? (room as Record<string, unknown>) : {};
+  const gameType: GameType = isGameType(rec.gameType) ? rec.gameType : fallbackGameType;
+  if (gameType === GAME_META.mahjong.id) {
+    const variant =
+      normalizeMahjongVariant(rec.variant) ?? fallbackVariant;
+    return modeKeyOf({ id: gameType, variant });
+  }
+  return modeKeyOf({ id: gameType });
 }
 
 /**
