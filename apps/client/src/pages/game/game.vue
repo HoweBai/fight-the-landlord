@@ -223,7 +223,10 @@ const playerCountOptions = computed(() => {
     return (ia === -1 ? Number.MAX_SAFE_INTEGER : ia) - (ib === -1 ? Number.MAX_SAFE_INTEGER : ib);
   });
 });
+/** 当前 (玩法/变体) 与服务器开放人数的交集非空才允许匹配/建房（空交集 ⇒ 入口禁用）。 */
+const playerCountReady = computed(() => store.activePlayerCounts.length > 0);
 const playerCountHint = computed(() => {
+  if (!playerCountReady.value) return '当前玩法暂不可用';
   const count = store.effectivePlayerCount;
   if (store.activeGameType === GAME_META.doudizhu.id) {
     if (count === 3) return '推荐 · 三人经典：一名地主对战两名农民';
@@ -1565,6 +1568,10 @@ async function match() {
   session.clearNotice(); // 玩家主动重开匹配 ⇒ 清掉上一次的失败提示
   if (busy.value) return;
   notices.dismiss("game-error");
+  if (!playerCountReady.value) {
+    showGameError("game-error", "当前玩法暂不可用，请稍后重试");
+    return;
+  }
   const baseScore = store.selectedBaseScore;
   if (baseScore === null) {
     showGameError("game-error", "请先在大厅选择底分");
@@ -1951,6 +1958,10 @@ async function join(
  */
 async function createAndJoin(replayed = false) {
   if (busy.value) return;
+  if (!playerCountReady.value) {
+    showGameError("game-error", "当前玩法暂不可用，请稍后重试");
+    return;
+  }
   busy.value = true;
   notices.dismiss("game-error");
   let roomCode = "";
@@ -2192,7 +2203,7 @@ onUnmounted(() => stopBgm());
             <text class="game__hero-sub">{{ mode.tagline }}</text>
           </view>
           <view class="game__hero-tags">
-            <text class="game__hero-tag">{{ store.effectivePlayerCount }} 人</text>
+            <text class="game__hero-tag">{{ playerCountReady ? `${store.effectivePlayerCount} 人` : '—' }}</text>
           </view>
         </view>
         <view class="game__scene">
@@ -2273,7 +2284,7 @@ onUnmounted(() => stopBgm());
             v-if="!matching && store.activeHasSessions"
             type="button"
             class="btn btn--primary"
-            :disabled="busy || selectedBaseScore === null"
+            :disabled="busy || selectedBaseScore === null || !playerCountReady"
             @click="match()"
           >
             开始游戏
@@ -2863,7 +2874,7 @@ onUnmounted(() => stopBgm());
                   <button
                     type="button"
                     class="btn btn--primary game__create-room"
-                    :disabled="busy"
+                    :disabled="busy || !playerCountReady"
                     @click="createAndJoin()"
                   >
                     创建房间

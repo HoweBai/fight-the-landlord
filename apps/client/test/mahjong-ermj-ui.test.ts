@@ -141,10 +141,10 @@ describe('二人麻将好友房规则表单（game.vue）', () => {
     vi.unstubAllGlobals();
   });
 
-  function mountGame() {
+  function mountGame(config: ClientConfigState = ermjConfig()) {
     const calls: FetchCall[] = [];
     const store = useGameStore();
-    store.setClientConfig(ermjConfig());
+    store.setClientConfig(config);
     store.setActiveMode('mahjong', 'ermj');
     store.setSelectedBaseScore(15);
     vi.stubGlobal(
@@ -271,6 +271,27 @@ describe('二人麻将好友房规则表单（game.vue）', () => {
     expect(body).not.toHaveProperty('mahjongRules');
     expect(body).not.toHaveProperty('sxRules');
     expect(body).not.toHaveProperty('profileId');
+  });
+
+  it('人数交集为空（ermj 开启但服务端 supportedPlayerCounts=[4]）：入口按钮禁用且不显示 0 人', async () => {
+    const cfg = ermjConfig();
+    cfg.games!.mahjong!.supportedPlayerCounts = [4];
+    const { calls } = mountGame(cfg);
+    const store = useGameStore();
+    expect(store.activePlayerCounts).toEqual([]);
+    expect(store.effectivePlayerCount).toBe(0);
+    await flushPromises();
+    expect(flat(wrapper!.find('.game__hero-tag').text())).toBe('—');
+    const start = wrapper!.findAll('button').find((b) => flat(b.text()) === '开始游戏')!;
+    expect(start.attributes('disabled')).toBeDefined();
+    await start.trigger('click');
+    await flushPromises();
+    await openFriends();
+    const create = wrapper!.find('.game__create-room');
+    expect(create.attributes('disabled')).toBeDefined();
+    await create.trigger('click');
+    await flushPromises();
+    expect(posts(calls)).toHaveLength(0);
   });
 
   it('范围校验：minFanToHu=201 / gangScores.added=11 本地报错且不发请求', async () => {
