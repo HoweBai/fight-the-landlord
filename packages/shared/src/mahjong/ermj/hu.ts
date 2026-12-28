@@ -200,23 +200,19 @@ export function ermjHuDecompositions(
     });
   }
   if (isErmjLianQiDui(hand, melds)) {
-    const base = standard[0];
-    if (base) {
-      out.push({ ...base, sets: base.sets.map((s) => ({ ...s })), special: 'lianQiDui' });
-    } else {
-      out.push({
-        family: 'sevenPairs',
-        pair: null,
-        sets: [],
-        concealedCounts: [...counts],
-        allCounts: [...all],
-        special: 'lianQiDui',
-      });
-    }
+    // 连七对是独立的七对族牌型：不得复用某一标准分解的顺子集合（否则会误加连六/一般高等顺子番）。
+    out.push({
+      family: 'sevenPairs',
+      pair: null,
+      sets: [],
+      concealedCounts: [...counts],
+      allCounts: [...all],
+      special: 'lianQiDui',
+    });
   }
   if (isErmjJiuLianBaoDeng(hand, melds)) {
-    const base = standard[0];
-    if (base) {
+    // 九莲特型须覆盖**全部**标准分解（多解取最大，不能只取 standard[0] 任意一个）。
+    for (const base of standard) {
       out.push({ ...base, sets: base.sets.map((s) => ({ ...s })), special: 'jiuLian' });
     }
   }

@@ -329,3 +329,63 @@ describe('ermj 计分：封顶 / 听牌', () => {
 });
 
 void computeErmjFanHits;
+
+describe('代码审查修复：暗刻口径 / 连七对与九莲分解 / 不计关系不级联 / 听牌结构番', () => {
+  it('点炮/抢杠补成刻子按明刻计（不计入暗刻）：三暗刻+碰碰胡，而非四暗刻', () => {
+    const hand = [
+      ...rep(w(1), 3), ...rep(w(2), 3), ...rep(w(3), 3),
+      ...rep(f(1), 2), ...rep(f(2), 2), f(2),
+    ];
+    const discardKeys = keysOf(hand, { winKind: 'discard', wonTile: f(2) });
+    expect(discardKeys).not.toContain('siAnKe');
+    expect(discardKeys).toContain('sanAnKe');
+    expect(discardKeys).toContain('pengPengHu');
+    expect(discardKeys).toContain('hunYiSe');
+
+    const robKeys = keysOf(hand, { winKind: 'robKong', wonTile: f(2) });
+    expect(robKeys).not.toContain('siAnKe');
+    expect(robKeys).toContain('sanAnKe');
+    expect(robKeys).toContain('qiangGangHu');
+
+    // 自摸同一手牌：刻子仍是暗刻 ⇒ 四暗刻（排除碰碰胡/三暗刻/不求人），自摸独立保留
+    const selfKeys = keysOf(hand, { winKind: 'selfDraw', wonTile: f(2) });
+    expect(selfKeys).toContain('siAnKe');
+    expect(selfKeys).not.toContain('pengPengHu');
+    expect(selfKeys).not.toContain('sanAnKe');
+    expect(selfKeys).not.toContain('buQiuRen');
+    expect(selfKeys).toContain('ziMo');
+  });
+
+  it('连七对：独立七对族分解，不带顺子番（连六/一般高）', () => {
+    const lian = Array.from({ length: 7 }, (_, i) => rep(w(i + 1), 2)).flat();
+    const r = score(lian, { winKind: 'discard', wonTile: w(7) });
+    expect(r).not.toBeNull();
+    expect(r!.keys).toEqual(['lianQiDui', 'menQianQing']);
+    expect(r!.fan).toBe(88 + 2);
+  });
+
+  it('九莲宝灯自摸：不计不求人但保留自摸 + 不计关系不级联', () => {
+    const jiu = [...rep(w(1), 3), w(2), w(3), w(4), w(5), w(5), w(6), w(7), w(8), ...rep(w(9), 3)];
+    const keys = keysOf(jiu, { winKind: 'selfDraw', wonTile: w(9) });
+    expect(keys).toContain('jiuLianBaoDeng');
+    expect(keys).toContain('ziMo');
+    expect(keys).not.toContain('buQiuRen');
+    expect(keys).not.toContain('menQianQing');
+    expect(keys).not.toContain('qingYiSe');
+  });
+
+  it('applyErmjExclusions：被排除番种不再级联排除（不求人被连七对排除 ⇒ 自摸保留）', () => {
+    const hits = new Set<ErmjFanKey>(['lianQiDui', 'buQiuRen', 'ziMo', 'qingYiSe']);
+    expect([...applyErmjExclusions(hits)].sort()).toEqual(['lianQiDui', 'ziMo']);
+    const alone = new Set<ErmjFanKey>(['buQiuRen', 'ziMo', 'menQianQing']);
+    expect([...applyErmjExclusions(alone)]).toEqual(['buQiuRen']);
+  });
+
+  it('听牌 maxFan 只计结构番（剔除与和牌张相关的边张/坎张/单吊将）', () => {
+    const hand = [w(1), w(2), w(3), w(4), w(5), w(6), w(7), w(8), w(9), ...rep(f(1), 3), j(3)];
+    const res = ermjTingResult(hand, [], DEFAULT_ERMJ_RULES_CONFIG);
+    expect(res.tiles.some((t) => tileType(t) === tileType(j(3)))).toBe(true);
+    // 清龙 16 + 混一色 6 + 幺九刻 1 = 23（不含单吊将 1 / 门前清）
+    expect(res.maxFan).toBe(23);
+  });
+});

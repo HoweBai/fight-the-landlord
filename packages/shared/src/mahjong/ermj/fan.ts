@@ -313,11 +313,26 @@ export function computeErmjFanHits(decomp: ErmjDecomposition, ctx: ErmjFanContex
   const kongSets = sets.filter((s) => s.kind === 'kong');
   const anGangN = kongSets.filter((s) => s.concealed && s.gangKind === 'angang').length;
   const mingGangN = kongSets.filter((s) => !s.concealed).length;
-  const closedKeN = sets.filter((s) => s.concealed && (s.kind === 'pung' || s.kind === 'kong')).length;
+  // 暗刻口径：弃牌/抢杠胡成的那副刻子属于「明刻」（手牌在和牌前只有 2 张 ⇒ 该刻子靠和牌张补成），
+  // 不得计入 双暗刻/三暗刻/四暗刻；自摸成刻仍是暗刻。若和牌前已有 3 张（和牌张是第 4 张），
+  // 该刻子无需和牌张即可成立 ⇒ 仍算暗刻。
+  const winType = tileType(ctx.winTile);
+  const preWinCounts = [...decomp.concealedCounts];
+  if (ctx.winKind !== 'selfDraw') {
+    const i = winType >= 0 && winType < preWinCounts.length ? winType : -1;
+    if (i >= 0 && preWinCounts[i]! > 0) preWinCounts[i]! -= 1;
+  }
+  const exposedWinPung =
+    ctx.winKind !== 'selfDraw' &&
+    winType >= 0 &&
+    preWinCounts[winType] === 2 &&
+    sets.some((set) => set.concealed && set.kind === 'pung' && set.type === winType);
+  const closedKeN =
+    sets.filter((s) => s.concealed && (s.kind === 'pung' || s.kind === 'kong')).length -
+    (exposedWinPung ? 1 : 0);
   const windKeN = pungs.filter((s) => s.type >= WIND_START && s.type < DRAGON_START).length;
   const dragonKeN = pungs.filter((s) => s.type >= DRAGON_START && s.type <= 33).length;
   const pair = decomp.pair;
-  const winType = tileType(ctx.winTile);
   const noMelds = sets.every((s) => s.concealed);
   const waitTag = waitTagFor(decomp, ctx.winTile);
 
@@ -456,19 +471,32 @@ export function computeErmjFanHits(decomp: ErmjDecomposition, ctx: ErmjFanContex
 
   if (ctx.structuralOnly) {
     for (const k of CONTEXT_KEYS) hit.delete(k);
+    // 听牌 maxFan 只计与和牌张/方式无关的结构番：边张/坎张/单吊将依赖和牌张 ⇒ 一并剔除。
+    hit.delete('bianZhang');
+    hit.delete('kanZhang');
+    hit.delete('danDiaoJiang');
   }
-  // winType 仅用于潜在扩展；保留引用避免未使用告警
-  void winType;
   return hit;
 }
 
-/** 应用不计关系：从命中集合中剔除被更高番种排除的项。 */
+/**
+ * 应用不计关系：从命中集合中剔除被更高番种排除的项。
+ *
+ * 按番值降序结算：**被排除的番种不再施加它自己的不计关系**（如 连七对/九莲/四暗刻
+ * 排除「不求人」后，不再连带排除「不求人」本来不计的「自摸」——自摸独立可计）。
+ */
 export function applyErmjExclusions(hits: Set<ErmjFanKey>): Set<ErmjFanKey> {
-  const out = new Set(hits);
-  for (const k of hits) {
+  const order = [...hits].sort((a, b) => ERMJ_FAN_VALUES[b] - ERMJ_FAN_VALUES[a]);
+  const out = new Set<ErmjFanKey>();
+  const suppressed = new Set<ErmjFanKey>();
+  for (const k of order) {
+    if (suppressed.has(k)) continue;
+    out.add(k);
     const ex = ERMJ_FAN_EXCLUSIONS[k];
     if (!ex) continue;
-    for (const e of ex) out.delete(e);
+    for (const e of ex) {
+      if (e !== k) suppressed.add(e);
+    }
   }
   return out;
 }
