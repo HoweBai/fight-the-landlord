@@ -52,6 +52,7 @@ import {
 } from './claims';
 import type { ScoreResult } from './scoring';
 import { applyTdhAction, autoTdhAction, timeoutTdh } from './tdh';
+import { applyErmjAction, autoErmjAction, timeoutErmj } from './ermj/actions';
 import { applySxAction, autoSxAction, timeoutSx } from './sx';
 
 function sessionHzRules(s: MahjongSession): HzRulesConfig | null {
@@ -545,6 +546,7 @@ export function applyMahjongAction(
   random: () => number,
 ): MahjongSession {
   if (variantOf(session) === 'tdh') return applyTdhAction(session, seat, action, random);
+  if (variantOf(session) === 'ermj') return applyErmjAction(session, seat, action, random);
   if (variantOf(session) === 'sx') return applySxAction(session, seat, action, random);
   const s = cloneSession(session);
   const player = s.players[seat];
@@ -758,6 +760,7 @@ export function applyMahjongAction(
 /** 窗口超时：对每个 pending 座位执行默认动作（换/缺/过/自动出牌）。 */
 export function timeoutMahjong(session: MahjongSession, random: () => number): MahjongSession {
   if (variantOf(session) === 'tdh') return timeoutTdh(session, random);
+  if (variantOf(session) === 'ermj') return timeoutErmj(session, random);
   if (variantOf(session) === 'sx') return timeoutSx(session, random);
   let s = session;
   if (s.state === 'exchange') {
@@ -796,6 +799,7 @@ export function timeoutMahjong(session: MahjongSession, random: () => number): M
 /** 单一自动决策入口：超时/托管/机器人共用。 */
 export function autoAction(session: MahjongSession, seat: number): MahjongAction {
   if (variantOf(session) === 'tdh') return autoTdhAction(session, seat);
+  if (variantOf(session) === 'ermj') return autoErmjAction(session, seat);
   if (variantOf(session) === 'sx') return autoSxAction(session, seat);
   const player = session.players[seat]!;
   if (session.state === 'exchange') {

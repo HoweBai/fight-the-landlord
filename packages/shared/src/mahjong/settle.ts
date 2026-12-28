@@ -16,6 +16,7 @@ import { presentSuits } from './lack';
 import { tingResult } from './ting';
 import { activeSeats } from './claims';
 import { settleTdh } from './tdh/settle';
+import { settleErmj } from './ermj/settle';
 import { settleSx } from './sx/settle';
 
 function capMultiplier(session: MahjongSession): number {
@@ -66,6 +67,7 @@ function applyEvent(
 
 export function settleMahjong(session: MahjongSession): MahjongSettlementResult {
   if (variantOf(session) === 'tdh') return settleTdh(session);
+  if (variantOf(session) === 'ermj') return settleErmj(session);
   if (variantOf(session) === 'sx') return settleSx(session);
   if (session.state !== 'ended') {
     throw new Error(`麻将结算要求 ended 状态，当前 ${session.state}`);

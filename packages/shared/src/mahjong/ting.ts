@@ -11,6 +11,7 @@ import { EMPTY_HU_CONTEXT } from './features';
 import { collectHuCompact, createHuSetMemo, huDecompositions } from './hu';
 import { scoreCompactHuFan, scoreDecomps } from './scoring';
 import { tdhTingResult, tdhTingTiles } from './tdh/score';
+import { ermjTingResult, ermjTingTiles } from './ermj/score';
 import { sxTingResult, sxTingTiles } from './sx/score';
 import { hzRulesOf, huWildcardOptionsOf } from './wildcard';
 
@@ -28,6 +29,7 @@ function computeTing(
 ): TingResult {
   if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
   if (rules.sx) return sxTingResult(hand, melds, rules.sx);
+  if (rules.ermj) return ermjTingResult(hand, melds, rules.ermj);
   if (lackSuit === null) return { tiles: [], maxFan: 0 };
 
   const hz = hzRulesOf(rules);
@@ -105,6 +107,7 @@ export function tingTiles(
 ): Tile[] {
   if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh);
   if (rules.sx) return sxTingTiles(hand, melds, rules.sx);
+  if (rules.ermj) return ermjTingTiles(hand, melds);
   return computeTing(hand, melds, lackSuit, rules).tiles;
 }
 
@@ -116,6 +119,7 @@ export function tingResult(
 ): TingResult {
   if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
   if (rules.sx) return sxTingResult(hand, melds, rules.sx);
+  if (rules.ermj) return ermjTingResult(hand, melds, rules.ermj);
   return computeTing(hand, melds, lackSuit, rules);
 }
 

@@ -21,6 +21,7 @@ import type { ExchangeDirection } from './exchange';
 import { dealMahjong } from './deck';
 import { createTdhSession } from './tdh/session';
 import { createSxSession } from './sx/session';
+import { createErmjSession } from './ermj/session';
 
 export interface MahjongPlayer extends GamePlayerBase<Tile> {
   melds: MahjongMeldView[];
@@ -40,6 +41,8 @@ export interface MahjongPlayer extends GamePlayerBase<Tile> {
   passedHu: Array<{ tile: number; fan: number }>;
   /** 山西麻将：是否已报听/上架（旧会话/其他变体可省略）。 */
   declaredTing?: boolean;
+  /** 二人麻将：过水锁（passHuLock=true 时响应窗口过掉可胡牌后置 true；自己下一次摸牌步骤开始时解除）。 */
+  ermjPassHuLocked?: boolean;
 }
 
 export type MahjongActionLogEntry = MahjongActionRecord;
@@ -102,6 +105,8 @@ export interface MahjongSession extends GameSessionBase<Tile, MahjongActionRecor
   windowId: string;
   /** 窗口序号（windowId 的稳定后缀）。 */
   windowSeq: number;
+  /** 二人麻将：最后一张可摸牌标记（牌张按 s/r 值相等比较；旧会话/缺字段按 null 兼容）。 */
+  lastWallDraw?: { seat: number; tile: Tile; expired: boolean } | null;
   /** 荒庄标记 / 结束原因（2026-10-30 起三值：墙空但已有人胡 ⇒ `wallEmptyWithHu`，不算荒庄）。 */
   liuju?: boolean;
   endReason?: 'threeWinners' | 'wallEmpty' | 'wallEmptyWithHu' | 'win';
@@ -129,6 +134,7 @@ export function createMahjongSession(input: CreateMahjongSessionInput): MahjongS
   assertMahjongRulesVariant(variant, input.rules);
   if (variant === 'sx') return createSxSession(input);
   if (variant === 'tdh') return createTdhSession(input);
+  if (variant === 'ermj') return createErmjSession(input);
   const deal = dealMahjong(input.random, input.testWall, input.rules);
   const players: MahjongPlayer[] = input.players
     .slice()
@@ -232,7 +238,7 @@ export function finishMahjong(session: MahjongSession, now: number): MahjongSess
   const winnerSeats = session.players.filter((p) => isHued(p)).map((p) => p.seat);
   const endReason =
     session.endReason ??
-    (variantOf(session) === 'tdh' || variantOf(session) === 'sx'
+    (variantOf(session) === 'tdh' || variantOf(session) === 'sx' || variantOf(session) === 'ermj'
       ? winnerSeats.length > 0
         ? 'win'
         : 'wallEmpty'

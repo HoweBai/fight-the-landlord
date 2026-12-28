@@ -14,6 +14,7 @@ import { hzRulesOf, huWildcardOptionsOf, isWildcardTile } from './wildcard';
 import { scoreDecomps, type ScoreResult } from './scoring';
 import { EMPTY_HU_CONTEXT, type HuContext } from './features';
 import { tdhCanGangFromDiscard, tdhCanPeng, tdhCheckHu, tdhClaimCandidatesFor } from './tdh';
+import { ermjCanGangFromDiscard, ermjCanPeng, ermjCheckHu, ermjClaimCandidatesFor } from './ermj/claims';
 import {
   sxCanGangFromDiscard,
   sxCanPeng,
@@ -113,6 +114,7 @@ export function checkHu(
   shootAfterKong = false,
 ): HuCheck {
   if (variantOf(session) === 'tdh') return tdhCheckHu(session, seat, tile, selfDraw, robbingKong, shootAfterKong) as unknown as HuCheck;
+  if (variantOf(session) === 'ermj') return ermjCheckHu(session, seat, tile, selfDraw, robbingKong, shootAfterKong) as unknown as HuCheck;
   if (variantOf(session) === 'sx') return sxCheckHu(session, seat, tile, selfDraw, robbingKong) as unknown as HuCheck;
   const player = session.players[seat];
   if (!player || player.isOut) return { ok: false };
@@ -177,6 +179,7 @@ function canWildcardClaim(
 
 export function canPeng(session: MahjongSession, seat: number, tile: Tile): boolean {
   if (variantOf(session) === 'tdh') return tdhCanPeng(session, seat, tile);
+  if (variantOf(session) === 'ermj') return ermjCanPeng(session, seat, tile);
   if (variantOf(session) === 'sx') return sxCanPeng(session, seat, tile);
   const player = session.players[seat];
   if (!player || player.isOut) return false;
@@ -196,6 +199,7 @@ export function canPeng(session: MahjongSession, seat: number, tile: Tile): bool
 
 export function canGangFromDiscard(session: MahjongSession, seat: number, tile: Tile): boolean {
   if (variantOf(session) === 'tdh') return tdhCanGangFromDiscard(session, seat, tile);
+  if (variantOf(session) === 'ermj') return ermjCanGangFromDiscard(session, seat, tile);
   if (variantOf(session) === 'sx') return sxCanGangFromDiscard(session, seat, tile);
   const player = session.players[seat];
   if (!player || player.isOut) return false;
@@ -222,6 +226,7 @@ export function claimCandidates(session: MahjongSession): number[] {
   const pc = session.pendingClaims;
   if (!pc) return [];
   if (variantOf(session) === 'tdh') return tdhClaimCandidatesFor(session, pc.kind, pc.discard, pc.fromSeat);
+  if (variantOf(session) === 'ermj') return ermjClaimCandidatesFor(session, pc.kind, pc.discard, pc.fromSeat);
   if (variantOf(session) === 'sx') return sxClaimCandidatesFor(session, pc.kind, pc.discard, pc.fromSeat);
   const out: number[] = [];
   for (const seat of activeSeats(session)) {
@@ -252,6 +257,7 @@ export function claimCandidates(session: MahjongSession): number[] {
 export function isForcedHu(session: MahjongSession, seat: number, tile: Tile): boolean {
   if (variantOf(session) === 'tdh') return false;
   if (variantOf(session) === 'sx') return false;
+  if (variantOf(session) === 'ermj') return false;
   const pc = session.pendingClaims;
   return (
     session.rules.lastFourForcedHu &&
