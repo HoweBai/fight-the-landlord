@@ -220,3 +220,9 @@
 | H6 | T5 漏 `claimsForMe[].fan=F'`/`pendingScoreChanges` 仅 gang；T2 漏 `RecordMoneyDeltaRequest.variant` 负例 | 已修：分别补入 T5/T2 测试 |
 | H7 | T8 漏 `CLIENT_TABLE_PLAYER_COUNTS`/`resolveActivePlayerCounts(activeVariant)`/空交集处理 | 已修：T8 明确 |
 | L1 | `testWall` 透传/`toErmjRulesInput`/`client-action?`/问号残留 | 已修：T4/T6/T2/T6 清理 |
+
+## 执行状态（2026-12-28）
+
+- 已完成并提交：T1 `1523bea`、T2 `af4b3d8`、T3 `3aa189f`、T4 `2496d26`、T5 `c759369`、T6 `1be4c46`、T7 `9b65429`、T8 `3918d48`。
+- 已跑绿：protocol（全量，1 个 FS 扫描闸超时后单跑通过）、shared doc-sync + ermj 三套件（全量仅 FS 扫描超时类 flaky）、game-service T5 目标用例、room-service rooms-ermj、client 目标用例 + vue-tsc、verify-admin-static（1046 checks）、admin-config-tabs-probe、admin-mahjong-subtabs-probe、admin-ermj-rules-form-probe、protocol 门禁 `admin-ermj-rules-form.gate`。
+- 尚未完成（待续）：T9 conformance（`mahjong-driver` 人数参数化 + `slice-43-mahjong-ermj.ts` + `baselines.json`）；客户端好友房「二人麻将规则」表单 UI（已做 ermj 不渲染成都表单/不发 mahjongRules/建房人数/进房容量等 gate，但未实现 12 字段表单控件与 `ermjRules` 提交）；`useClientConfig` ermj 规则视图坏形状显式校验（当前随通用归一化通过）；全仓 `pnpm test`/`lint` 权威轮与独立代码审查（process §7）。
