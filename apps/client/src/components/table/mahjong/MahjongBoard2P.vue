@@ -240,7 +240,7 @@ const claimLabel = (claim: string): string => {
   inset: 0;
   overflow: hidden;
   color: $ftl-color-mj-cream;
-  background: radial-gradient(ellipse at 50% 46%, $ftl-color-mj-felt-1 0%, $ftl-color-mj-felt-2 46%, $ftl-color-mj-felt-3 100%);
+  background: radial-gradient(ellipse at center, $ftl-color-mj-felt-1 0%, $ftl-color-mj-felt-2 60%, $ftl-color-mj-felt-3 100%);
 }
 .mj2p__topbar {
   position: absolute;
