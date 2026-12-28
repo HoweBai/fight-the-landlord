@@ -20,6 +20,7 @@ import {
   mahjongProfileById,
   resolveMahjongProfileRules,
   parseMahjongRulesSnapshot,
+  toErmjRulesInput,
   toSxRulesInput,
   type Card,
   type CurrencyApplyData,
