@@ -53,12 +53,20 @@ const MAHJONG_TDH_BASIC_SECTION =
 const MAHJONG_TDH_SCORING_SECTION =
   '【计分】\n' +
   '· 底分 × 牌型最大倍数（不叠加），再乘各项附加倍率\n' +
-  '· 牌型：鸡胡 1、碰碰胡/七对/混一色 2、清一色/豪华七对/混碰 4、\n' +
-  '  混幺九/小三元/小四喜/清碰/清七对 6、字一色/清幺九/大三元 8、大四喜/十三幺 10\n' +
+  '· 牌型倍数\n' +
+  '- 鸡胡 1 / 碰碰胡 2 / 七对 2 / 混一色 2\n' +
+  '- 清一色 4 / 豪华七对 4 / 混碰 4\n' +
+  '- 混幺九 6 / 小三元 6 / 小四喜 6 / 清碰 6 / 清七对 6\n' +
+  '- 字一色 8 / 清幺九 8 / 大三元 8\n' +
+  '- 大四喜 10 / 十三幺 10\n' +
   '· 附加倍率：自摸/杠上开花/抢杠胡/杠上炮/门清/断幺九/全带幺/海底 各 ×2（可配）\n' +
   '· 抢杠胡由被抢者包三家（3 × 底分 × 总倍数）\n' +
-  '· 杠分：明杠点杠者付 3×底、补杠其余三家各 1×底、暗杠其余三家各 2×底（可配）\n' +
-  '· 流局：牌墙剩余 ≤ 5 墩（10 张，可配）即黄庄；流局默认杠分照算（可配退还）';
+  '· 杠分\n' +
+  '- 明杠：点杠者付 3×底\n' +
+  '- 补杠：其余三家各 1×底\n' +
+  '- 暗杠：其余三家各 2×底\n' +
+  '· 流局：牌墙剩余 ≤ 5 墩（10 张，可配）即黄庄\n' +
+  '- 流局默认杠分照算（可配退还）';
 
 
 /** 通用基础段（血战口径）= 基本规则 + 血战到底 + 刮风下雨。 */
@@ -77,16 +85,24 @@ const MAHJONG_XLCH_BASE_SUMMARY = [
 
 export const MAHJONG_DEFAULT_SCORING =
   '【计分】\n' +
-  '· 默认口径，实际以房间设置为准\n' +
-  '· 默认成都口径：平胡 1 番（×1），每 +1 番翻倍，默认封顶 6 番（32×）\n' +
+  '· 默认口径（成都）\n' +
+  '- 平胡 1 番（×1），每 +1 番翻倍，默认封顶 6 番（32×）\n' +
   '· 主番：平胡/对对胡/清一色/带幺九/七对/清对/将对/龙七对/清七对/清幺九/清龙七对\n' +
-  '· 另加：杠上花/杠上炮/抢杠胡/金钩钓/根/自摸；具体番值全部可配置\n' +
-  '· 默认流程：最后 4 张能胡必胡；过水同张或加番可胡；换三张开启；直杠仅点杠者付 2×底；补杠其余未胡每家 1×底；暗杠其余未胡每家 2×底';
+  '· 另加：杠上花/杠上炮/抢杠胡/金钩钓/根/自摸（具体番值全部可配置）\n' +
+  '· 默认流程\n' +
+  '- 最后 4 张能胡必胡\n' +
+  '- 过水同张或加番可胡\n' +
+  '- 换三张开启\n' +
+  '- 直杠仅点杠者付 2×底\n' +
+  '- 补杠其余未胡每家 1×底\n' +
+  '- 暗杠其余未胡每家 2×底';
 
 export const MAHJONG_TIMEOUT_SECTION =
   '【超时与托管】\n' +
-  '· 换三张/定缺超时自动选；响应窗口超时=过；最后 4 张的处理按房间设置\n' +
-  '· 超时、托管、机器人共用同一套自动决策';
+  '· 换三张/定缺超时自动选\n' +
+  '· 响应窗口超时=过\n' +
+  '· 最后 4 张的处理按房间设置\n' +
+  '· 超时与托管共用同一套自动决策';
 
 export const MAHJONG_TDH_RULE_SUMMARY = [
   MAHJONG_TDH_BASIC_SECTION,
@@ -103,16 +119,22 @@ const MAHJONG_SX_BASIC_SECTION =
 
 const MAHJONG_SX_SCORING_SECTION =
   '【计分】\n' +
-  '· 番数/倍数模式：底分 × 牌型最大倍数，再乘附加倍率（自摸/杠上开花/抢杠胡/海底）\n' +
-  '· 扣点模式：按所胡牌点数计分（数牌牌面点数，风字 10 分；自摸翻倍，门槛可配）\n' +
+  '· 番数/倍数模式\n' +
+  '- 底分 × 牌型最大倍数，再乘附加倍率（自摸/杠上开花/抢杠胡/海底）\n' +
+  '· 扣点模式\n' +
+  '- 按所胡牌点数计分（数牌牌面点数，风字 10 分；自摸翻倍，门槛可配）\n' +
   '· 杠分：明杠点杠者付、补杠/暗杠其余三家各付（可配）\n' +
-  '· 流局：留 7 墩起（每杠多留 1 墩，可配）；流局默认杠分照算（可配退还）\n' +
-  '· 抢杠胡由被抢者包三家；未报听点炮包三家可配';
+  '· 流局\n' +
+  '- 留 7 墩起（每杠多留 1 墩，可配）\n' +
+  '- 流局默认杠分照算（可配退还）\n' +
+  '· 抢杠胡由被抢者包三家\n' +
+  '- 未报听点炮包三家可配';
 
 const MAHJONG_SX_TIMEOUT_SECTION =
   '【超时与托管】\n' +
-  '· 响应窗口超时=过；出牌阶段能自摸则胡，已报听打出刚摸的牌，未报听按规则自动报听或弃牌\n' +
-  '· 超时、托管、机器人共用同一套自动决策；不自动碰/杠';
+  '· 响应窗口超时=过\n' +
+  '· 出牌阶段：能自摸则胡；已报听打出刚摸的牌；未报听按规则自动报听或弃牌\n' +
+  '· 超时与托管共用同一套自动决策；不自动碰/杠';
 
 export const MAHJONG_SX_RULE_SUMMARY = [
   MAHJONG_SX_BASIC_SECTION,
@@ -130,8 +152,9 @@ const MAHJONG_ERMJ_BASIC_SECTION =
 
 const MAHJONG_ERMJ_TIMEOUT_SECTION =
   '【超时与托管】\n' +
-  '· 响应窗口超时/托管：能胡自动胡，否则过；出牌阶段按固定优先级自动出牌（字牌→孤张→边张）\n' +
-  '· 超时、托管、机器人共用同一套自动决策';
+  '· 响应窗口超时/托管：能胡自动胡，否则过\n' +
+  '· 出牌阶段：按固定优先级自动出牌（字牌→孤张→边张）\n' +
+  '· 超时与托管共用同一套自动决策';
 
 export const MAHJONG_ERMJ_RULE_SUMMARY = [
   MAHJONG_ERMJ_BASIC_SECTION,
@@ -186,9 +209,16 @@ function buildHzSettingsSection(rules: MahjongRulesClientView): string {
   const o = hz.other;
   return [
     '【红中规则】',
-    `· 带红中：${h.exchangeable ? '可参与换三张' : '不可参与换三张'}；红中${h.discardable ? '可打出' : '不可主动打出'}；${h.discardHuable ? '可被点炮胡' : '不可被点炮胡'}；${h.discardMeldable ? '弃牌可被碰杠' : '弃牌不可被碰杠'}；${h.meldable ? '可碰/杠' : '不可碰/杠'}`,
-    `· 癞子：${w.substituteLackSuit ? '可代缺门牌' : '不可代缺门牌'}；${w.allowOverFour ? '允许有效牌超过4张' : '有效牌每型不超过4张'}；红中${w.asWinningTile ? '可作为胡牌张' : '不可作为胡牌张'}；${w.useInClaims ? '可替牌碰杠' : '不可替牌碰杠'}`,
-    `· 番型：${f.effectivePatterns ? '按代位有效牌判定番型' : '仅天然牌判定基础番型'}；七对${f.sevenPairsWithWildcard ? '可红中补对' : '不可红中补对'}；红中${f.wildcardRoot ? '计入根' : '不计根'}；${f.wildcardLongQiDui ? '可触发龙七对' : '不触发龙七对'}；金钩钓：${f.goldenWaitMode === 'off' ? '关闭' : f.goldenWaitMode === 'effective' ? '含红中作将' : '仅天然胡牌张在将'}`,
+    `· 带红中：${h.exchangeable ? '可参与换三张' : '不可参与换三张'}`,
+    `- 红中${h.discardable ? '可打出' : '不可主动打出'}；${h.discardHuable ? '可被点炮胡' : '不可被点炮胡'}`,
+    `- ${h.discardMeldable ? '弃牌可被碰杠' : '弃牌不可被碰杠'}；${h.meldable ? '可碰/杠' : '不可碰/杠'}`,
+    '· 癞子',
+    `- ${w.substituteLackSuit ? '可代缺门牌' : '不可代缺门牌'}；${w.allowOverFour ? '允许有效牌超过4张' : '有效牌每型不超过4张'}`,
+    `- 红中${w.asWinningTile ? '可作为胡牌张' : '不可作为胡牌张'}；${w.useInClaims ? '可替牌碰杠' : '不可替牌碰杠'}`,
+    '· 番型',
+    `- ${f.effectivePatterns ? '按代位有效牌判定番型' : '仅天然牌判定基础番型'}；七对${f.sevenPairsWithWildcard ? '可红中补对' : '不可红中补对'}`,
+    `- 红中${f.wildcardRoot ? '计入根' : '不计根'}；${f.wildcardLongQiDui ? '可触发龙七对' : '不触发龙七对'}`,
+    `- 金钩钓：${f.goldenWaitMode === 'off' ? '关闭' : f.goldenWaitMode === 'effective' ? '含红中作将' : '仅天然胡牌张在将'}`,
     `· 其余：听牌${o.tingIncludesRedDragon ? '包含红中' : '不包含红中'}`,
   ].join('\n');
 }
@@ -214,23 +244,23 @@ function multiplierOf(fan: number, rules: MahjongRulesClientView): number {
   return 2 ** Math.max(0, Math.min(fan, rules.fanCap) - rules.fanBase);
 }
 
-function noteText(info: MahjongFanInfo): string {
+function noteDetails(info: MahjongFanInfo): string[] {
   const parts = [info.desc];
   if (info.example) parts.push(`例：${info.example}`);
   if (info.playerCaveat) parts.push(`⚠ ${info.playerCaveat}`);
-  return parts.join(' ');
+  return parts;
 }
 
-function mainLine(key: string, info: MahjongFanInfo, value: number, rules: MahjongRulesClientView): string {
+function mainLine(key: string, info: MahjongFanInfo, value: number, rules: MahjongRulesClientView): string[] {
   const mult = multiplierOf(value, rules);
   const head = value > rules.fanCap
     ? `${labelOf(key)} 表值 ${value} 番 / 封顶后 ×${mult}`
     : `${labelOf(key)} ${value} 番（×${mult}）`;
-  return `· ${head}：${noteText(info)}`;
+  return [`· ${head}`, ...noteDetails(info).map((line) => `- ${line}`)];
 }
 
-function addonLine(key: string, info: MahjongFanInfo, value: number): string {
-  return `· ${labelOf(key)} +${value} 番：${noteText(info)}`;
+function addonLine(key: string, info: MahjongFanInfo, value: number): string[] {
+  return [`· ${labelOf(key)} +${value} 番`, ...noteDetails(info).map((line) => `- ${line}`)];
 }
 
 function selfDrawText(rules: MahjongRulesClientView): string {
@@ -275,19 +305,18 @@ function huazhuText(mode: MahjongRulesClientView['huazhuMode']): string {
   switch (mode) {
     case 'burn48': return '销毁 48×底';
     case 'off': return '不罚';
-    default: return '按当前配置赔给未胡玩家（封顶分）';
+    default: return '按配置赔给未胡玩家（封顶分）';
   }
 }
 
 function buildScoringSection(rules: MahjongRulesClientView): string {
   const lines: string[] = [];
-  lines.push(
-    `计分方式：${rules.scoringPolicy === 'named' ? '命名番表' : '加法番表'}；` +
-    `底番 ${rules.fanBase}；封顶 ${rules.fanCap} 番（×${multiplierOf(rules.fanCap, rules)}）；` +
-    `自摸：${selfDrawText(rules)}`,
-  );
+  lines.push(`· 计分方式：${rules.scoringPolicy === 'named' ? '命名番表' : '加法番表'}`);
+  lines.push(`· 底番 ${rules.fanBase}`);
+  lines.push(`· 封顶 ${rules.fanCap} 番（×${multiplierOf(rules.fanCap, rules)}）`);
+  lines.push(`· 自摸：${selfDrawText(rules)}`);
   if (rules.minFanToHu > rules.fanCap) {
-    lines.push('⚠ 起胡番高于封顶番：当前配置无法胡牌。');
+    lines.push('· ⚠ 起胡番高于封顶番：当前配置无法胡牌。');
   }
 
   if (rules.scoringPolicy === 'named') {
@@ -301,9 +330,9 @@ function buildScoringSection(rules: MahjongRulesClientView): string {
       }
       enabledCount += 1;
       lines.push(
-        info.kind === 'namedAddon' || info.kind === 'optionalAddon'
+        ...(info.kind === 'namedAddon' || info.kind === 'optionalAddon'
           ? addonLine(key, info, value)
-          : mainLine(key, info, value, rules),
+          : mainLine(key, info, value, rules)),
       );
     };
 
@@ -338,7 +367,7 @@ function buildScoringSection(rules: MahjongRulesClientView): string {
     }
     if (disabled.length > 0) lines.push(`· 未启用：${disabled.join('、')}`);
     if (enabledCount === 0) {
-      lines.push('· 当前未配置任何番型；平胡按兜底 1 番结算。');
+      lines.push('· 未配置任何番型；平胡按兜底 1 番结算。');
     }
     if (reserved.length > 0) {
       lines.push(`· 预留未启用：${reserved.join('、')}（当前版本不会触发）`);
@@ -350,11 +379,11 @@ function buildScoringSection(rules: MahjongRulesClientView): string {
       const value = rules.additiveFanTable[key] ?? 0;
       if (value > 0) {
         enabledCount += 1;
-        lines.push(addonLine(key, info, value));
+        lines.push(...addonLine(key, info, value));
       }
     }
     if (enabledCount === 0) {
-      lines.push('· 当前未配置任何加法番型，只按底分结算。');
+      lines.push('· 未配置任何加法番型，只按底分结算。');
     }
     lines.push(
       `· 各项相加后按封顶 ${rules.fanCap} 番（×${multiplierOf(rules.fanCap, rules)}）结算。`,
@@ -377,7 +406,7 @@ function buildFlowSection(rules: MahjongRulesClientView): string {
     `· 查叫：${rules.chajiaoEnabled ? '开' : '关'}`,
     `· 自摸：${selfDrawText(rules)}`,
   ];
-  return ['【当前流程设置】', ...lines].join('\n');
+  return ['【流程设置】', ...lines].join('\n');
 }
 
 /**
@@ -397,14 +426,22 @@ export function buildMahjongRuleSummary(
     if (!rules?.sx) return MAHJONG_SX_RULE_SUMMARY;
     const s = rules.sx;
     const lines = [
-      '【当前山西麻将设置】',
-      `· 报听：${s.tingMode === 'required' ? '必须报听（上架）' : '不强制报听'}；缺门：${s.lackMode === 'requireOne' ? '必须缺一门' : '不要求缺门'}；将牌：${s.jiangMode === 'twoFiveEight' ? '将牌限数牌 2/5/8' : '乱将'}`,
-      `· 点炮胡：${s.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；一炮多响：${s.allowMultiWin ? '开启' : '关闭（截胡）'}；抢杠：${s.allowRobKong ? '允许' : '关闭'}`,
-      `· 包牌：${s.baopaiMode === 'notReadyPaysAll' ? '未报听点炮包三家' : '不包牌'}；庄家倍率：×${s.dealerMultiplier}`,
+      '【山西麻将设置】',
+      `· 报听：${s.tingMode === 'required' ? '必须报听（上架）' : '不强制报听'}`,
+      `· 缺门：${s.lackMode === 'requireOne' ? '必须缺一门' : '不要求缺门'}`,
+      `· 将牌：${s.jiangMode === 'twoFiveEight' ? '将牌限数牌 2/5/8' : '乱将'}`,
+      `· 点炮胡：${s.allowDiscardWin ? '允许' : '仅自摸/抢杠'}`,
+      `· 一炮多响：${s.allowMultiWin ? '开启' : '关闭（截胡）'}`,
+      `· 抢杠：${s.allowRobKong ? '允许' : '关闭'}`,
+      `· 包牌：${s.baopaiMode === 'notReadyPaysAll' ? '未报听点炮包三家' : '不包牌'}`,
+      `· 庄家倍率：×${s.dealerMultiplier}`,
       `· 计分：${s.scoringMode === 'point' ? `扣点（自摸门槛 ${s.pointMinSelfDraw} / 点炮门槛 ${s.pointMinDiscardWin} / 自摸 ×${s.pointSelfDrawMultiplier}）` : '番数/倍数取最大牌型'}`,
-      `· 流局：留 ${s.drawWallStacks} 墩（每杠多留 ${s.drawWallStacksPerGang} 墩）；流局${s.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
+      `· 流局留墩：${s.drawWallStacks} 墩（每杠多留 ${s.drawWallStacksPerGang} 墩）`,
+      `· 流局杠分：${s.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
       `· 杠分底分倍数：明杠 ${s.gangScores.melded} / 补杠 ${s.gangScores.added} / 暗杠 ${s.gangScores.concealed}`,
-      `· 牌型倍数：平胡 ${s.fanTable.pingHu} · 碰碰胡 ${s.fanTable.pengPengHu} · 七对 ${s.fanTable.qiDui} · 清一色 ${s.fanTable.qingYiSe} · 一条龙 ${s.fanTable.yiTiaoLong} · 十三幺 ${s.fanTable.shiSanYao}`,
+      '· 牌型倍数',
+      `- 平胡 ${s.fanTable.pingHu} / 碰碰胡 ${s.fanTable.pengPengHu} / 七对 ${s.fanTable.qiDui}`,
+      `- 清一色 ${s.fanTable.qingYiSe} / 一条龙 ${s.fanTable.yiTiaoLong} / 十三幺 ${s.fanTable.shiSanYao}`,
     ];
     return [MAHJONG_SX_BASIC_SECTION, lines.join('\n'), MAHJONG_SX_TIMEOUT_SECTION].join('\n\n');
   }
@@ -412,12 +449,17 @@ export function buildMahjongRuleSummary(
     if (!rules?.tdh) return MAHJONG_TDH_RULE_SUMMARY;
     const t = rules.tdh;
     const lines = [
-      '【当前推倒胡设置】',
+      '【推倒胡设置】',
       `· 吃牌：${t.allowChi ? '允许下家吃' : '不允许'}`,
-      `· 点炮胡：${t.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；一炮多响：${t.allowMultiWin ? '开启' : '关闭'}；抢杠：${t.allowRobKong ? '允许' : '关闭'}`,
-      `· 流局：牌墙剩余 ≤ ${t.drawWallLeft} 张时黄庄；流局${t.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
+      `· 点炮胡：${t.allowDiscardWin ? '允许' : '仅自摸/抢杠'}`,
+      `· 一炮多响：${t.allowMultiWin ? '开启' : '关闭'}`,
+      `· 抢杠：${t.allowRobKong ? '允许' : '关闭'}`,
+      `· 流局：牌墙剩余 ≤ ${t.drawWallLeft} 张时黄庄`,
+      `· 流局杠分：${t.refundGangOnDraw ? '退还杠分' : '杠分照算'}`,
       `· 杠分倍数：明杠 ${t.gangScores.melded} / 补杠 ${t.gangScores.added} / 暗杠 ${t.gangScores.concealed}`,
-      `· 牌型倍数：鸡胡 ${t.fanTable.jiHu} · 碰碰胡 ${t.fanTable.pengPengHu} · 七对 ${t.fanTable.qiDui} · 清一色 ${t.fanTable.qingYiSe} · 十三幺 ${t.fanTable.shiSanYao}`,
+      '· 牌型倍数',
+      `- 鸡胡 ${t.fanTable.jiHu} / 碰碰胡 ${t.fanTable.pengPengHu} / 七对 ${t.fanTable.qiDui}`,
+      `- 清一色 ${t.fanTable.qingYiSe} / 十三幺 ${t.fanTable.shiSanYao}`,
       `· 附加倍率：自摸 ×${t.multipliers.selfDraw} · 杠上开花 ×${t.multipliers.winAfterKong} · 抢杠 ×${t.multipliers.robbingKong} · 门清 ×${t.multipliers.menQing}`,
     ];
     return [
@@ -430,11 +472,16 @@ export function buildMahjongRuleSummary(
     if (!rules?.ermj) return MAHJONG_ERMJ_RULE_SUMMARY;
     const e = rules.ermj;
     const lines = [
-      '【当前二人麻将设置】',
-      `· 吃牌：${e.allowChi ? '允许（仅万）' : '不允许'}；点炮胡：${e.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；抢杠：${e.allowRobKong ? '允许' : '关闭'}`,
-      `· 起胡番：${e.minFanToHu > 0 ? `${e.minFanToHu} 番` : '无门槛'}；封顶：${e.fanCap > 0 ? `${e.fanCap} 番` : '无封顶'}；过水锁：${e.passHuLock ? '开启' : '关闭'}`,
+      '【二人麻将设置】',
+      `· 吃牌：${e.allowChi ? '允许（仅万）' : '不允许'}`,
+      `· 点炮胡：${e.allowDiscardWin ? '允许' : '仅自摸/抢杠'}`,
+      `· 抢杠：${e.allowRobKong ? '允许' : '关闭'}`,
+      `· 起胡番：${e.minFanToHu > 0 ? `${e.minFanToHu} 番` : '无门槛'}`,
+      `· 封顶：${e.fanCap > 0 ? `${e.fanCap} 番` : '无封顶'}`,
+      `· 过水锁：${e.passHuLock ? '开启' : '关闭'}`,
       `· 留墩：${e.drawWallLeft > 0 ? `余 ${e.drawWallLeft} 张流局` : '摸空流局'}`,
-      `· 杠分：${e.gangPayEnabled ? `直杠 ${e.gangScores.melded} / 补杠 ${e.gangScores.added} / 暗杠 ${e.gangScores.concealed}；流局${e.refundGangOnDraw ? '退杠分' : '杠分照算'}` : '不设即时杠分（杠作番种）'}`,
+      `· 杠分：${e.gangPayEnabled ? `直杠 ${e.gangScores.melded} / 补杠 ${e.gangScores.added} / 暗杠 ${e.gangScores.concealed}` : '不设即时杠分（杠作番种）'}`,
+      `· 流局杠分：${e.refundGangOnDraw ? '退杠分' : '杠分照算'}`,
     ];
     return [MAHJONG_ERMJ_BASIC_SECTION, lines.join('\n'), MAHJONG_ERMJ_TIMEOUT_SECTION].join('\n\n');
   }

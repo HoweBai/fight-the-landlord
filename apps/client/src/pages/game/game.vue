@@ -230,7 +230,7 @@ const playerCountHint = computed(() => {
   const count = store.effectivePlayerCount;
   if (store.activeGameType === GAME_META.doudizhu.id) {
     if (count === 3) return '推荐 · 三人经典：一名地主对战两名农民';
-    if (count === 2) return '二人竞技版：专属二人规则，不补机器人、不支持记牌器';
+    if (count === 2) return '二人竞技版：专属二人规则，不支持记牌器';
   }
   return `以 ${count} 人开始对局`;
 });

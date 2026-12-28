@@ -161,7 +161,7 @@ describe('人数选择 UI', () => {
     expect(after[0]!.attributes('aria-pressed')).toBe('false');
     const hint = flat(wrapper.find('.game__players-hint').text());
     expect(hint).toContain('二人竞技版');
-    expect(hint).toContain('不补机器人');
+    expect(hint).not.toContain('机器人');
     expect(hint).toContain('不支持记牌器');
   });
 

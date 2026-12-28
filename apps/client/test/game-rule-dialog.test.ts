@@ -454,7 +454,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     });
     expect(tdhW.find('.game__rule-scope').text()).toBe('本房规则');
     const tdhText = flat(tdhW.find('.game__rule-body').text());
-    expect(tdhText).toContain('当前推倒胡设置');
+    expect(tdhText).toContain('推倒胡设置');
     expect(tdhText).toContain('吃牌：不允许');
     expect(tdhText).toContain('牌墙剩余 ≤ 9 张时黄庄');
 
@@ -520,7 +520,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     });
     expect(sxW.find('.game__rule-scope').text()).toBe('本房规则');
     const sxText = flat(sxW.find('.game__rule-body').text());
-    expect(sxText).toContain('当前山西麻将设置');
+    expect(sxText).toContain('山西麻将设置');
     expect(sxText).toContain('报听：必须报听（上架）');
     expect(sxText).toContain('缺门：必须缺一门');
   });
@@ -923,7 +923,7 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
     expect(w.find('.table__rule-title').text()).toContain('山西麻将');
     expect(w.find('.table__rule-scope').text()).toBe('本局规则');
     const text = flat(w.find('.table__rule-body').text());
-    expect(text).toContain('当前山西麻将设置');
+    expect(text).toContain('山西麻将设置');
     expect(text).toContain('报听：必须报听（上架）');
   });
 
@@ -1068,7 +1068,7 @@ describe('二人麻将 ermj 规则弹层两形态快照', () => {
     });
     expect(w.find('.game__rule-scope').text()).toBe('本房规则');
     const text = flat(w.find('.game__rule-body').text());
-    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('二人麻将设置');
     expect(text).toContain('吃牌：不允许');
     expect(text).toContain('起胡番：2 番');
   });
@@ -1096,7 +1096,7 @@ describe('二人麻将 ermj 规则弹层两形态快照', () => {
     });
     expect(viewW.find('.table__rule-scope').text()).toBe('本局规则');
     const text = flat(viewW.find('.table__rule-body').text());
-    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('二人麻将设置');
     expect(text).toContain('起胡番：无门槛');
     expect(text).toContain('吃牌：允许（仅万）');
 
