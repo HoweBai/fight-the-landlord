@@ -7,6 +7,7 @@ import {
   decodeCards,
   decodeHand,
   isMahjongVariant,
+  mahjongVariantPlayerCount,
   type Card,
   type Ddz2Record,
   type MahjongHuInfo,
@@ -578,15 +579,16 @@ export class RecordsService {
   ): MahjongRecordView {
     const ownSeat = Number(row.my_seat);
     const mine = players.find((p) => Number(p.seat) === ownSeat);
+    const variant = isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT;
     return {
       roomCode: String(row.room_code),
       endedAt: bigintMs(row.ended_at),
       gameType: 'mahjong',
       mode: row.mode as MahjongRecordView['mode'],
-      playerCount: 4,
+      playerCount: mahjongVariantPlayerCount(variant),
       // 血流 T22（spec §4.7 / D16）：旧行 variant NULL ⇒ xzdd（与 parseMahjongVariant
       // 同一缺省口径；非法值也回落，不把库里的坏值透出站）。
-      variant: isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT,
+      variant,
       dealerSeat: Number(row.dealer_seat),
       ownSeat,
       ...(mine === undefined ? {} : { ownHand: mine.hand }),

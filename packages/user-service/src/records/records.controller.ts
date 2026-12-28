@@ -65,7 +65,7 @@ export class RecordsController {
       if (!isMahjongVariant(variant)) {
         throw httpException(
           ErrCode.BAD_PARAM,
-          'variant 必须是 xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx 之一',
+          'variant 必须是 xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx/ermj 之一',
         );
       }
     }

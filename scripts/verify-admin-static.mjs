@@ -228,9 +228,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 176, `protocol CONFIG_KEYS 恰 176 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 160, `active = CONFIG_KEYS − LEGACY 恰 160 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 160, `CONFIG_IA 覆盖 160 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 187, `protocol CONFIG_KEYS 恰 187 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 171, `active = CONFIG_KEYS − LEGACY 恰 171 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 171, `CONFIG_IA 覆盖 171 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -332,7 +332,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 160, `CONFIG_NOTES 恰 160 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 171, `CONFIG_NOTES 恰 171 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -409,7 +409,16 @@ const MAHJONG_NOTE_KEYS = [
   'game.mahjong.sx.rakePercent',
   'game.mahjong.sx.sbrGoldEnabled',
   'game.mahjong.sx.rules',
+  'game.mahjong.ermj.rules',
   'game.levels.mahjong.sx',
+  'game.levels.mahjong.ermj',
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.sbrGoldEnabled',
   ...['xzdd_hz', 'xlch_hz'].flatMap((v) => [
     `game.mahjong.${v}.enabled`,
     `game.mahjong.${v}.freeRoomEnabled`,
@@ -451,7 +460,7 @@ for (const gone of [
 }
 const mjMasterNote =
   /'game\.mahjong\.enabled': \[([\s\S]*?)\n  \],/.exec(notesBlock)?.[1] ?? '';
-ok(mjMasterNote.includes('六变体'), '麻将总闸备注改写为六变体共用总闸（防旧文案回潮）');
+ok(mjMasterNote.includes('七变体'), '麻将总闸备注改写为七变体共用总闸（防旧文案回潮）');
 ok(mjMasterNote.includes('麻将总览'), '麻将总闸备注提及「麻将总览」页');
 const defaultsBlock = balancedBlock(app, 'const GAME_SWITCH_DEFAULTS = {', '{', '}');
 ok(/['"]game\.doudizhu\.enabled['"]\s*:\s*true/.test(defaultsBlock), '默认值：斗地主 true');
@@ -712,6 +721,7 @@ const STRUCT_KEYS = [
   'game.levels.mahjong.xlch',
   'game.levels.mahjong.tdh',
   'game.levels.mahjong.sx',
+  'game.levels.mahjong.ermj',
   'game.levels.mahjong.xzdd_hz',
   'game.levels.mahjong.xlch_hz',
   'game.mahjong.xzdd.rules',
@@ -720,6 +730,7 @@ const STRUCT_KEYS = [
   'game.mahjong.xlch_hz.rules',
   'game.mahjong.tdh.rules',
   'game.mahjong.sx.rules',
+  'game.mahjong.ermj.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -797,6 +808,13 @@ const BOOL_KEYS = [
   'game.mahjong.sx.freeBotFillEnabled',
   'game.mahjong.sx.goldBotFillEnabled',
   'game.mahjong.sx.sbrGoldEnabled',
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.sbrGoldEnabled',
   ...['xzdd_hz', 'xlch_hz'].flatMap((v) => [
     `game.mahjong.${v}.enabled`,
     `game.mahjong.${v}.freeRoomEnabled`,
@@ -841,7 +859,9 @@ const NUMBER_SUFFIX = {
   'game.mahjong.tdh.rakePercent': '%',
   'game.mahjong.tdh.entryMultiplier': '倍',
   'game.mahjong.sx.rakePercent': '%',
+  'game.mahjong.ermj.rakePercent': '%',
   'game.mahjong.sx.entryMultiplier': '倍',
+  'game.mahjong.ermj.entryMultiplier': '倍',
   'game.mahjong.xzdd_hz.rakePercent': '%',
   'game.mahjong.xzdd_hz.entryMultiplier': '倍',
   'game.mahjong.xlch_hz.rakePercent': '%',
@@ -880,15 +900,15 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 143, `CONFIG_CONTROLS 恰 143 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 152, `CONFIG_CONTROLS 恰 152 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '17 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '160 键 = 143 简单 ∪ 17 结构化（无遗漏）');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '171 键 = 152 简单 ∪ 19 结构化（无遗漏）');
 ok(BOOL_KEYS.every((k) => entries.has(k)), '83 布尔键清单全部入表');
-ok(BOOL_KEYS.length === 87 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '87 布尔键 type=bool');
+ok(BOOL_KEYS.length === 94 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '87 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
-ok(numberKeys.length === 54, `数字键定论表 54 个（实测 ${numberKeys.length}）`);
+ok(numberKeys.length === 56, `数字键定论表 54 个（实测 ${numberKeys.length}）`);
 for (const k of numberKeys) {
   const body = entries.get(k);
   ok(body != null && /type:\s*'number'/.test(body), `${k} type=number`);
@@ -1229,8 +1249,8 @@ ok(
 );
 ok(
   (mjGroup?.domains ?? []).map((d) => d.id).join(',') ===
-    'mahjong-overview,mahjong-xzdd,mahjong-xlch,mahjong-xzdd_hz,mahjong-xlch_hz,mahjong-tdh,mahjong-sx',
-  '麻将组 = 总览域 + 恰六变体域（overview/xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx）',
+    'mahjong-overview,mahjong-xzdd,mahjong-xlch,mahjong-xzdd_hz,mahjong-xlch_hz,mahjong-tdh,mahjong-sx,mahjong-ermj',
+  '麻将组 = 总览域 + 恰七变体域（overview/xzdd/xlch/xzdd_hz/xlch_hz/tdh/sx/ermj）',
 );
 const mjOverviewDomain = (mjGroup?.domains ?? [])[0];
 ok(
@@ -1241,7 +1261,7 @@ ok(
     (mjOverviewDomain?.tabs ?? []).length === 0,
   '麻将总览域：无键/无页签/overview=true',
 );
-for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']) {
+for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']) {
   const d = (mjGroup?.domains ?? []).find((x) => x.id === `mahjong-${v}`);
   ok(d !== undefined, `变体域 mahjong-${v} 存在`);
   ok(
@@ -1835,7 +1855,7 @@ ok(iaDom('pdk')?.tabs.map((t) => t.id).join(',') === 'rules,scoring,rooms,goldEc
 ok(!iaBlock.includes('ddzRisk'), 'CONFIG_IA 无 ddzRisk 旧 id');
 ok(!iaDom('roomOps') && !iaDom('records'), '旧 roomOps / records 域已删除');
 const mjDomains = iaDomainsFlat.filter((d) => d.id.startsWith('mahjong-') && d.id !== 'mahjong-overview');
-ok(mjDomains.length === 6, '麻将 6 变体域');
+ok(mjDomains.length === 7, '麻将 7 变体域');
 for (const d of mjDomains) {
   ok(d.tabs.map((t) => t.id).join(',') === 'rules,rooms,goldEconomy', `${d.id} 3 页签 id 不变`);
 }

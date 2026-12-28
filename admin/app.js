@@ -693,7 +693,7 @@ const CONFIG_NOTES = {
   ],
   // ── 四川麻将两变体（2026-12-05）：域总闸 + 每变体 11 键 ×2 ──────────
   'game.mahjong.enabled': [
-    ['作用', '麻将域总闸（六变体共用）：关 ⇒ 血战到底/血流成河/红中血战到底/红中血流成河/广东推倒胡/山西麻将一起关闭，匹配/建房被拒绝（12012）。'],
+    ['作用', '麻将域总闸（七变体共用）：关 ⇒ 血战到底/血流成河/红中血战到底/红中血流成河/广东推倒胡/山西麻将/二人麻将一起关闭，匹配/建房被拒绝（12012）。'],
     ['取值', '严格 true / false（字符串 "true" 不算）。默认 false（暗上线）。'],
     ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
     ['注意', '总闸仅在「麻将总览」页修改；总闸关闭时各变体开关都不生效。大厅显示某变体还需：总闸开 && 变体开关开 && 至少一个场次开 && 档位表非空。'],
@@ -963,7 +963,75 @@ const CONFIG_NOTES = {
     ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
     ['生效', '保存后新开的山西麻将房间/匹配按新档位；已在局中的不受影响。'],
     ['注意', '客户端大厅按此表渲染山西麻将场次卡；空表 ⇒ 不显示任何场次。'],
-  ],  // ── 红中血战到底 / 红中血流成河（2026-12-19，第五/第六变体，默认暗上线；S2 引擎、S3 交互、S4 useInClaims 副露、S5 红中字牌副露、S6 红中换三张与 S7 收口已就绪；开启须按发布顺序：先升级全部服务/网关/后台）──────────
+  ],
+  // ── 二人麻将（2026-12-28，麻将第七变体 ermj，暗上线）──────────
+  'game.mahjong.ermj.enabled': [
+    ['作用', '二人麻将变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示二人麻将卡。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后各服务秒级生效（推送正常时）；最晚 ≤60s。进行中的对局不受影响。'],
+    ['注意', '受域总闸 game.mahjong.enabled 约束；与其它麻将变体各自独立。'],
+  ],
+  'game.mahjong.ermj.freeRoomEnabled': [
+    ['作用', '二人麻将免费场（随机匹配）开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值；已入队的票不追溯。'],
+    ['注意', '与金币场/好友房各自独立；域总闸或变体开关关闭时本键不生效。'],
+  ],
+  'game.mahjong.ermj.goldRoomEnabled': [
+    ['作用', '二人麻将金币场开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后新匹配立即按新值。'],
+    ['注意', '二人麻将无 SBR 预设，sbrGoldEnabled 对 ermj 不生效。'],
+  ],
+  'game.mahjong.ermj.friendRoomEnabled': [
+    ['作用', '二人麻将好友房（房号加入）开关；同时也是建房自定义规则 ermjRules 的入口开关。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后建房/加入立即按新值。'],
+    ['注意', '好友房建房可提交 ermjRules 覆盖（12 字段白名单）；服务端合并校验后冻结进房间快照。'],
+  ],
+  'game.mahjong.ermj.freeBotFillEnabled': [
+    ['作用', '二人麻将免费场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '机器人按二人麻将既定优先级自动决策。'],
+  ],
+  'game.mahjong.ermj.goldBotFillEnabled': [
+    ['作用', '二人麻将金币场缺人时是否补机器人。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '保存后下一轮补位按新值。'],
+    ['注意', '金币场结算对机器人座不落钱包。'],
+  ],
+  'game.mahjong.ermj.entryMultiplier': [
+    ['作用', '二人麻将金币场入场门槛倍率：所需金币 = 档位底分 × 本值。'],
+    ['取值', '整数，1 ≤ n ≤ 100。默认 10。'],
+    ['生效', '保存后新匹配/建房立即按新门槛（14003 权威）。'],
+    ['注意', 'ermj 缺键/坏值回落 10（不回退 xzdd 倍率）。'],
+  ],
+  'game.mahjong.ermj.rakePercent': [
+    ['作用', '二人麻将金币场结算抽水比例（对事件后正收益计）。'],
+    ['取值', '整数百分比，0 ≤ n ≤ 50。默认 0。'],
+    ['生效', '保存后下一局结算按新值。'],
+    ['注意', '抽水从赢家所得中扣除销毁，不重新分配。'],
+  ],
+  'game.mahjong.ermj.sbrGoldEnabled': [
+    ['作用', '保留按键（与其它变体键形一致）；二人麻将无 SBR 预设，实际不生效。'],
+    ['取值', '严格 true / false。默认 false。'],
+    ['生效', '对 ermj 不生效。'],
+    ['注意', '仅用于配置面形状一致。'],
+  ],
+  'game.mahjong.ermj.rules': [
+    ['作用', '二人麻将规则快照（preset=ermj，12 字段 + claimWindowMs）。'],
+    ['取值', '结构化分组表单编辑（胡牌/行牌/杠与流局 3 子页签 13 控件）；服务端 parseErmjRules 严格校验，错 preset/未知键/越界拒绝。'],
+    ['生效', '保存后新开的二人麻将房间/匹配使用新默认；已在局的沿用开局快照。'],
+    ['注意', '好友房 ermjRules 覆盖白名单为 12 字段（不含 claimWindowMs/preset）；番种表固定内置不可编辑。'],
+  ],
+  'game.levels.mahjong.ermj': [
+    ['作用', '二人麻将被底分表（场次名/底分/台费比例）。'],
+    ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
+    ['生效', '保存后新开的二人麻将房间/匹配按新档位；已在局中的不受影响。'],
+    ['注意', '客户端大厅按此表渲染二人麻将场次卡；空表 ⇒ 不显示任何场次。'],
+  ],
+  // ── 红中血战到底 / 红中血流成河（2026-12-19，第五/第六变体，默认暗上线；S2 引擎、S3 交互、S4 useInClaims 副露、S5 红中字牌副露、S6 红中换三张与 S7 收口已就绪；开启须按发布顺序：先升级全部服务/网关/后台）──────────
   'game.mahjong.xzdd_hz.enabled': [
     ['作用', '红中血战到底变体开关：关 ⇒ 该变体的匹配/建房被拒绝（12012），大厅不显示该玩法卡。'],
     ['取值', '严格 true / false。默认 false（暗上线；开启须按发布顺序：先升级全部服务/网关/后台）。'],
@@ -1488,6 +1556,38 @@ const CONFIG_IA = [
           },
         ],
       },
+      {
+        id: 'mahjong-ermj',
+        name: '二人麻将',
+        headerKeys: ['game.mahjong.ermj.enabled'],
+        tabs: [
+          {
+            id: 'rules',
+            name: '玩法规则',
+            keys: ['game.levels.mahjong.ermj', 'game.mahjong.ermj.rules'],
+          },
+          {
+            id: 'rooms',
+            name: '场次开关',
+            keys: [
+              'game.mahjong.ermj.freeRoomEnabled',
+              'game.mahjong.ermj.goldRoomEnabled',
+              'game.mahjong.ermj.friendRoomEnabled',
+              'game.mahjong.ermj.freeBotFillEnabled',
+              'game.mahjong.ermj.goldBotFillEnabled',
+            ],
+          },
+          {
+            id: 'goldEconomy',
+            name: '金币场经济',
+            keys: [
+              'game.mahjong.ermj.entryMultiplier',
+              'game.mahjong.ermj.rakePercent',
+              'game.mahjong.ermj.sbrGoldEnabled',
+            ],
+          },
+        ],
+      },
     ],
   },
   {
@@ -1652,6 +1752,7 @@ const GAME_SWITCH_DEFAULTS = {
   'game.mahjong.xlch_hz.enabled': false,
   'game.mahjong.tdh.enabled': false,
   'game.mahjong.sx.enabled': false,
+  'game.mahjong.ermj.enabled': false,
 };
 
 /**
@@ -1789,6 +1890,7 @@ const CFG_NAV = [
   { leaf: 'nav-cfg-mahjong-xlch_hz-btn', count: 'nav-count-mahjong-xlch_hz', domain: 'mahjong-xlch_hz' },
   { leaf: 'nav-cfg-mahjong-tdh-btn', count: 'nav-count-mahjong-tdh', domain: 'mahjong-tdh' },
   { leaf: 'nav-cfg-mahjong-sx-btn', count: 'nav-count-mahjong-sx', domain: 'mahjong-sx' },
+  { leaf: 'nav-cfg-mahjong-ermj-btn', count: 'nav-count-mahjong-ermj', domain: 'mahjong-ermj' },
   { leaf: 'nav-cfg-economy-btn', count: 'nav-count-economy', domain: 'currency' },
   { leaf: 'nav-cfg-paycfg-btn', count: 'nav-count-paycfg', domain: 'pay' },
   { leaf: 'nav-cfg-riskcfg-btn', count: 'nav-count-riskcfg', domain: 'risk' },
@@ -1940,7 +2042,17 @@ const CONFIG_CONTROLS = {
   'game.mahjong.sx.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
   'game.mahjong.sx.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
   'game.mahjong.sx.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
-  'game.mahjong.sx.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（sx 不生效）', type: 'bool' },  'game.mahjong.xzdd_hz.enabled': { label: '红中血战到底开关', type: 'bool' },
+  'game.mahjong.sx.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（sx 不生效）', type: 'bool' },
+  'game.mahjong.ermj.enabled': { label: '二人麻将开关', type: 'bool' },
+  'game.mahjong.ermj.freeRoomEnabled': { label: '免费场', type: 'bool' },
+  'game.mahjong.ermj.goldRoomEnabled': { label: '金币场', type: 'bool' },
+  'game.mahjong.ermj.friendRoomEnabled': { label: '好友房', type: 'bool' },
+  'game.mahjong.ermj.freeBotFillEnabled': { label: '免费场缺人补机器人', type: 'bool' },
+  'game.mahjong.ermj.goldBotFillEnabled': { label: '金币场缺人补机器人', type: 'bool' },
+  'game.mahjong.ermj.entryMultiplier': { label: '入场门槛倍率', type: 'number', suffix: '倍' },
+  'game.mahjong.ermj.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
+  'game.mahjong.ermj.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn（ermj 不生效）', type: 'bool' },
+  'game.mahjong.xzdd_hz.enabled': { label: '红中血战到底开关', type: 'bool' },
   'game.mahjong.xzdd_hz.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.mahjong.xzdd_hz.goldRoomEnabled': { label: '金币场', type: 'bool' },
   'game.mahjong.xzdd_hz.friendRoomEnabled': { label: '好友房', type: 'bool' },
@@ -1975,6 +2087,7 @@ const STRUCT_KEYS = new Set([
   'game.levels.mahjong.xlch',
   'game.levels.mahjong.tdh',
   'game.levels.mahjong.sx',
+  'game.levels.mahjong.ermj',
   'game.levels.mahjong.xzdd_hz',
   'game.levels.mahjong.xlch_hz',
   'game.mahjong.xzdd.rules',
@@ -1983,6 +2096,7 @@ const STRUCT_KEYS = new Set([
   'game.mahjong.xlch_hz.rules',
   'game.mahjong.tdh.rules',
   'game.mahjong.sx.rules',
+  'game.mahjong.ermj.rules',
   'pay.rechargePackages',
   'game.doudizhu.robot.skillDistribution',
   'game.doudizhu.robot.modelBySkill',
@@ -1999,6 +2113,8 @@ const STRUCT_META = {
   'game.mahjong.tdh.rules': { label: '广东推倒胡规则' },
   'game.levels.mahjong.sx': { label: '山西麻将档位表' },
   'game.mahjong.sx.rules': { label: '山西麻将规则' },
+  'game.levels.mahjong.ermj': { label: '二人麻将档位表' },
+  'game.mahjong.ermj.rules': { label: '二人麻将规则' },
   'game.levels.mahjong.xzdd_hz': { label: '红中血战到底档位表' },
   'game.mahjong.xzdd_hz.rules': { label: '红中血战到底规则' },
   'game.levels.mahjong.xlch_hz': { label: '红中血流成河档位表' },
@@ -5324,6 +5440,199 @@ function buildTdhRulesEditor(body, ctx, key) {
   paint();
 }
 
+/** 二人麻将规则结构化表单定义（13 控件 / 3 子页签；无 JSON 编辑器）。 */
+const ERMJ_RULES_FORM = {
+  legacyTop: [
+    'scoringPolicy', 'fanBase', 'fanCap', 'fanTable', 'additiveFanTable', 'rootIncludesKong',
+    'selfDrawMode', 'minFanToHu', 'exchangeThreeEnabled', 'exchangeDirection', 'lastFourForcedHu',
+    'passHuMode', 'directGangMode', 'gangTransfer', 'refundOnDraw', 'huazhuMode', 'huazhuPayees',
+    'chajiaoEnabled', 'chajiaoAllSameState', 'optionalFans', 'exchangeWindowMs', 'lackWindowMs',
+  ],
+  defaults: {
+    preset: 'ermj',
+    rulesVersion: 1,
+    claimWindowMs: 5000,
+    ermj: {
+      allowDiscardWin: true,
+      allowRobKong: true,
+      allowChi: true,
+      minFanToHu: 0,
+      fanCap: 0,
+      drawWallLeft: 0,
+      passHuLock: false,
+      gangPayEnabled: false,
+      gangScores: { melded: 1, added: 1, concealed: 2 },
+      refundGangOnDraw: false,
+    },
+  },
+  groups: [
+    {
+      id: 'win',
+      title: '胡牌',
+      note: '点炮/抢杠开关、起胡番与封顶、过水锁。',
+      fields: [
+        { path: 'ermj.allowDiscardWin', type: 'bool', label: '点炮胡' },
+        { path: 'ermj.allowRobKong', type: 'bool', label: '抢杠胡（仅补杠）' },
+        { path: 'ermj.minFanToHu', type: 'number', label: '起胡番门槛', min: 0, max: 200, unit: '番', note: '0=无门槛；本牌池任何和牌最低 6 番，1..5 等价 0。' },
+        { path: 'ermj.fanCap', type: 'number', label: '总番封顶', min: 0, max: 999, unit: '番', note: '0=无封顶。' },
+        { path: 'ermj.passHuLock', type: 'bool', label: '过水锁', note: '开启后响应窗口过掉可胡牌，自己下一次摸牌前不可胡。' },
+      ],
+    },
+    {
+      id: 'play',
+      title: '行牌',
+      note: '吃牌开关、留墩与响应窗口时长。',
+      fields: [
+        { path: 'ermj.allowChi', type: 'bool', label: '吃牌（仅万）' },
+        { path: 'ermj.drawWallLeft', type: 'number', label: '留墩', min: 0, max: 32, unit: '张', note: '摸牌前牌墙剩余 ≤ 本值即流局；0=摸空流局。' },
+        { path: 'claimWindowMs', type: 'number', label: '响应窗口时长', min: 1000, max: 60000, unit: '毫秒', note: '顶层字段；保存时保留当前值。' },
+      ],
+    },
+    {
+      id: 'gang',
+      title: '杠与流局',
+      note: '即时杠分与流局退杠。',
+      fields: [
+        { path: 'ermj.gangPayEnabled', type: 'bool', label: '即时杠分' },
+        { path: 'ermj.gangScores.melded', type: 'number', label: '直杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.gangScores.added', type: 'number', label: '补杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.gangScores.concealed', type: 'number', label: '暗杠分', min: 0, max: 10, unit: '×底分' },
+        { path: 'ermj.refundGangOnDraw', type: 'bool', label: '流局退杠分' },
+      ],
+    },
+  ],
+};
+const ERMJ_RULE_SUBTABS = [
+  { id: 'win', name: '胡牌', groups: ['win'] },
+  { id: 'play', name: '行牌', groups: ['play'] },
+  { id: 'gang', name: '杠与流局', groups: ['gang'] },
+];
+
+/** 二人麻将规则结构化分组表单（13 控件；固定 preset='ermj'；无 JSON 编辑器）。 */
+function buildErmjRulesEditor(body, ctx, key) {
+  const isPlainObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const snap = isPlainObj(ctx.snap) ? ctx.snap : {};
+  const DEFAULTS = ERMJ_RULES_FORM.defaults;
+  const ermjSnap = isPlainObj(snap.ermj) ? snap.ermj : {};
+  const rulesVersion =
+    Number.isInteger(snap.rulesVersion) && snap.rulesVersion >= 1 && snap.rulesVersion <= 1_000_000_000
+      ? snap.rulesVersion
+      : DEFAULTS.rulesVersion;
+  function getPath(source, path) {
+    let cur = source;
+    for (const seg of path.split('.')) {
+      if (!isPlainObj(cur)) return undefined;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  function setPath(target, path, value) {
+    const segs = path.split('.');
+    let cur = target;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (!isPlainObj(cur[segs[i]])) cur[segs[i]] = {};
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = value;
+  }
+  let removeUnknown = false;
+  const fieldRefs = new Map();
+  const fieldErrEls = new Map();
+  function buildFieldRow(field) {
+    const row = el('div', 'mj-field');
+    row.dataset.field = field.path;
+    const inputId = `mj-ermj-${field.path.replace(/\./g, '-')}`;
+    const label = el('label', 'mj-label', field.label);
+    label.htmlFor = inputId;
+    row.append(label, el('code', 'mj-key', field.path));
+    const errEl = el('p', 'mj-field-err');
+    fieldErrEls.set(field.path, errEl);
+    const notify = () => {
+      ctx.dirty();
+      ctx.state('', '');
+    };
+    const raw = field.path === 'claimWindowMs' ? snap.claimWindowMs : getPath(ermjSnap, field.path.slice(5));
+    const dv = field.path === 'claimWindowMs' ? DEFAULTS.claimWindowMs : getPath(DEFAULTS.ermj, field.path.slice(5));
+    if (field.type === 'bool') {
+      const wrap = el('label', 'switch');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = inputId;
+      input.checked = (typeof raw === 'boolean' ? raw : dv) === true;
+      wrap.append(input, el('span', 'switch-track'));
+      row.append(wrap);
+      fieldRefs.set(field.path, () => input.checked);
+      input.addEventListener('change', () => {
+        errEl.textContent = '';
+        notify();
+      });
+    } else {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'mj-num';
+      input.id = inputId;
+      input.min = String(field.min);
+      input.max = String(field.max);
+      input.step = '1';
+      let init = dv;
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= field.min && raw <= field.max) init = raw;
+      input.value = String(init);
+      row.append(input);
+      if (field.unit) row.append(el('span', 'mj-unit', field.unit));
+      fieldRefs.set(field.path, () => {
+        const text = input.value.trim();
+        if (text === '') {
+          errEl.textContent = `「${field.label}」不能为空`;
+          throw new Error(errEl.textContent);
+        }
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < field.min || n > field.max) {
+          errEl.textContent = `「${field.label}」须为 ${field.min}–${field.max} 的整数`;
+          throw new Error(errEl.textContent);
+        }
+        return n;
+      });
+      input.addEventListener('input', () => {
+        errEl.textContent = '';
+        notify();
+      });
+    }
+    if (field.note) row.append(el('p', 'mj-note', field.note));
+    row.append(errEl);
+    return row;
+  }
+  function readValue() {
+    const out = { preset: 'ermj', rulesVersion, claimWindowMs: DEFAULTS.claimWindowMs, ermj: {} };
+    for (const [path, read] of fieldRefs) {
+      const value = read();
+      if (path === 'claimWindowMs') out.claimWindowMs = value;
+      else setPath(out.ermj, path.slice(5), value);
+    }
+    return out;
+  }
+  let subtabsView = null;
+  const readWithReveal = withSubtabErrorReveal(() => subtabsView, readValue);
+  function paint() {
+    body.textContent = '';
+    fieldRefs.clear();
+    const nodes = new Map();
+    for (const group of ERMJ_RULES_FORM.groups) {
+      const sec = el('section', 'mj-group');
+      sec.dataset.group = group.id;
+      sec.append(el('h4', 'mj-group-title', group.title));
+      if (group.note) sec.append(el('p', 'mj-group-note', group.note));
+      for (const field of group.fields ?? []) sec.append(buildFieldRow(field));
+      nodes.set(group.id, sec);
+    }
+    subtabsView = buildMjSubtabView(ERMJ_RULE_SUBTABS, nodes, key, { flat: ctx.flat });
+    body.append(subtabsView.root);
+  }
+  ctx.bind(readWithReveal, paint);
+  paint();
+  void removeUnknown;
+  void fieldErrEls;
+}
+
 /**
  * 山西麻将规则结构化表单编辑器（2026-12-24）。
  * 与推倒胡表单同款纪律：`SX_RULES_FORM` 描述表驱动；固定 preset='shanxi'；
@@ -6337,6 +6646,7 @@ function buildStructCard(key, { flat = false } = {}) {
     key === 'game.levels.mahjong.xlch' ||
     key === 'game.levels.mahjong.tdh' ||
     key === 'game.levels.mahjong.sx' ||
+    key === 'game.levels.mahjong.ermj' ||
     key === 'game.levels.mahjong.xzdd_hz' ||
     key === 'game.levels.mahjong.xlch_hz'
   ) {
@@ -6350,6 +6660,8 @@ function buildStructCard(key, { flat = false } = {}) {
     buildTdhRulesEditor(body, ctx, key);
   } else if (key === 'game.mahjong.sx.rules') {
     buildSxRulesEditor(body, ctx, key);
+  } else if (key === 'game.mahjong.ermj.rules') {
+    buildErmjRulesEditor(body, ctx, key);
   } else if (key === 'game.mahjong.xzdd_hz.rules' || key === 'game.mahjong.xlch_hz.rules') {
     buildHzRulesEditor(body, ctx, key);
   }

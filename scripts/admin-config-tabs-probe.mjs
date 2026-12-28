@@ -79,6 +79,9 @@ const SNAPSHOT = {
   'game.mahjong.sx.enabled': false,
   'game.mahjong.sx.freeRoomEnabled': false,
   'game.mahjong.sx.entryMultiplier': 10,
+  'game.mahjong.ermj.enabled': false,
+  'game.mahjong.ermj.entryMultiplier': 10,
+  'game.mahjong.ermj.rules': { preset: 'ermj' },
   'ad.reliefAdpid': 'adunit-1',
   'site.maintenanceEnabled': false,
   'auth.registerEnabled': true,
@@ -304,7 +307,7 @@ ok(keyCards('game.mahjong.enabled').length === 1, '总览页恰一张总闸卡')
 const masterCard = keyCard('game.mahjong.enabled');
 ok(masterCard?.classList.contains('game-switch-card') === true, '总闸卡使用游戏开关卡样式');
 ok(
-  cardTitle(masterCard) === '麻将总开关（影响全部 6 个变体）',
+  cardTitle(masterCard) === '麻将总开关（影响全部 7 个变体）',
   `总闸卡标题醒目（实测 ${cardTitle(masterCard)}）`,
 );
 ok(masterCard?.querySelector('input[type="checkbox"]') != null, '总览总闸卡可编辑（checkbox）');
@@ -315,7 +318,7 @@ ok(
   '总览页展示大厅可见条件',
 );
 const overviewRows = qa(window, '#settings-rows .mj-overview-table .mj-overview-row');
-ok(overviewRows.length === 6, `总览表恰 6 行（实测 ${overviewRows.length}）`);
+ok(overviewRows.length === 7, `总览表恰 7 行（实测 ${overviewRows.length}）`);
 ok(qa(window, '#settings-rows .mj-overview-table input').length === 0, '总览表只读无 input');
 const rowOf = (v) => q(window, `.mj-overview-table .mj-overview-row[data-variant="${v}"]`);
 const rowText = (v) => rowOf(v)?.textContent ?? '';
@@ -407,9 +410,10 @@ const MJ_STATUS_EXPECT = {
   xzdd_hz: ['rooms-off', '变体已开，但场次全关，大厅不会显示'],
   tdh: ['visible', '当前已开放到大厅'],
   sx: ['variant-off', '本变体开关已关闭，大厅不会显示'],
+  ermj: ["variant-off", '本变体开关已关闭，大厅不会显示'],
   xlch_hz: ['levels-empty', '档位表为空，大厅不会显示'],
 };
-for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'tdh', 'sx', 'xlch_hz']) {
+for (const v of ['xzdd', 'xlch', 'xzdd_hz', 'tdh', 'sx', 'xlch_hz', 'ermj']) {
   ok(clickIf(window, `nav-cfg-mahjong-${v}-btn`), `点击 ${v} 变体叶`);
   await sleep(40);
   ok(keyCard('game.mahjong.enabled') === null, `${v} 变体页无总闸卡`);
@@ -448,7 +452,7 @@ ok(
   '搜索态总闸按组头卡渲染（非普通布尔行）',
 );
 ok(
-  cardTitle(searchedMaster) === '麻将总开关（影响全部 6 个变体）',
+  cardTitle(searchedMaster) === '麻将总开关（影响全部 7 个变体）',
   `搜索态总闸标题醒目（实测 ${cardTitle(searchedMaster)}）`,
 );
 ok(searchedMaster?.querySelector('input') === null, '搜索态总闸卡只读无 input');
@@ -538,16 +542,16 @@ ok(
 );
 const offConfirm = state.confirms.slice(confirmsBefore).join('\n');
 ok(
-  offConfirm.includes('关闭「麻将总开关（影响全部 6 个变体）」？'),
+  offConfirm.includes('关闭「麻将总开关（影响全部 7 个变体）」？'),
   '关闭总闸确认标题含醒目总闸名',
 );
-ok(offConfirm.includes('关闭后全部 6 个麻将变体都将关闭'), '关闭总闸确认明确影响全部 6 个变体');
+ok(offConfirm.includes('关闭后全部 7 个麻将变体都将关闭'), '关闭总闸确认明确影响全部 7 个变体');
 ok(
-  qa(window, '.mj-overview-table .mj-overview-row').length === 6 &&
+  qa(window, '.mj-overview-table .mj-overview-row').length === 7 &&
     qa(window, '.mj-overview-table .mj-overview-row').every(
       (r) => r.dataset.visible === 'false' && r.textContent.includes('总闸未开'),
     ),
-  '关闭总闸后总览 6 行均标注总闸未开',
+  '关闭总闸后总览 7 行均标注总闸未开',
 );
 // 总闸关时变体页只读状态 + 去总览按钮；再回总览重新开启。
 ok(clickIf(window, 'nav-cfg-mahjong-xzdd-btn'), '总闸关时点击血战变体叶');
