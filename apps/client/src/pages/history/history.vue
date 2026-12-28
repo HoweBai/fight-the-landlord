@@ -351,6 +351,7 @@ const MAHJONG_VARIANT_LABEL: Readonly<Record<MahjongVariant, string>> = {
   xlch_hz: '红中血流成河',
   tdh: '广东推倒胡',
   sx: '山西麻将',
+  ermj: '二人麻将',
 };
 
 /** 旧记录缺 `variant` ⇒ 按 xzdd 解读（全局缺省口径；T22 起读取面恒出）。 */
@@ -966,7 +967,7 @@ onMounted(() => {
                       {{ p.seat === card.record.ownSeat ? '我' : (p.nickname ?? `玩家${p.seat}`) }}
                     </text>
                     <text class="history__player-role">
-                      {{ card.variant === 'sx' ? '—' : (p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}`) }}
+                      {{ card.variant === 'sx' || card.variant === 'ermj' ? '—' : (p.lackSuit === null ? '未定缺' : `缺${['万', '筒', '条'][p.lackSuit]}`) }}
                     </text>
                     <!-- T32：每座是否胡过读 `won`（血流 isOut 恒 0；旧记录 won 由 T22 读取面补出）。 -->
                     <text class="history__player-role">{{ p.won ? '已胡' : '未胡' }}</text>

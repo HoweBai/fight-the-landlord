@@ -151,7 +151,7 @@ describe('T32 ① 玩法筛选：一级玩法 + 麻将二级变体', () => {
     expect(flat(wrapper.find('.history__card').text())).toContain('4 人局');
   });
 
-  it('点「麻将」不立即请求，展开全部麻将 + 6 个变体；选变体带 variant 查询', async () => {
+  it('点「麻将」不立即请求，展开全部麻将 + 7 个变体；选变体带 variant 查询', async () => {
     const { wrapper, calls } = mountHistory([mahjongRecord()]);
     await flushPromises();
     const before = calls.length;
@@ -172,6 +172,7 @@ describe('T32 ① 玩法筛选：一级玩法 + 麻将二级变体', () => {
       '红中血流',
       '广东推倒胡',
       '山西麻将',
+      '二人麻将',
     ]);
 
     const xzdd = wrapper

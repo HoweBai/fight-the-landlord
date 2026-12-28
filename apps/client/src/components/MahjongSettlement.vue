@@ -85,6 +85,7 @@ const isXlch = computed(() => isXlchFlow(props.settlement.variant));
 const isHz = computed(() => isHongzhongVariant(props.settlement.variant ?? 'xzdd'));
 const isTdh = computed(() => props.settlement.variant === 'tdh');
 const isSx = computed(() => props.settlement.variant === 'sx');
+const isErmj = computed(() => props.settlement.variant === 'ermj');
 
 interface HuDisplay {
   /** 番型项（保留原始 item 文本，如 `平胡+1`；icon 为空串表示未知番型只渲染文字）。 */
@@ -256,7 +257,7 @@ const eventLines = computed<string[]>(() => {
 /** 结束原因精确文本（§4.8.2：xlch 用「牌墙摸完 / 荒庄」；xzdd 既有文案零变化）。 */
 const endText = computed(() => {
   const r = props.settlement.endReason;
-  if (isTdh.value || isSx.value) {
+  if (isTdh.value || isSx.value || isErmj.value) {
     return r === 'win' ? '胡牌' : '流局（黄庄）';
   }
   if (isXlch.value) {
@@ -275,8 +276,9 @@ const rulesSummary = computed(() => {
   else if (isXlch.value) parts.push('血流成河');
   if (isTdh.value) parts.push('广东推倒胡');
   if (isSx.value) parts.push('山西麻将');
+  if (isErmj.value) parts.push('二人麻将');
   parts.push(`底分 ${r.baseScore}`);
-  if (r.rulesPreset && r.rulesPreset !== 'tuidaohu' && r.rulesPreset !== 'shanxi') {
+  if (r.rulesPreset && r.rulesPreset !== 'tuidaohu' && r.rulesPreset !== 'shanxi' && r.rulesPreset !== 'ermj') {
     if (r.rulesPreset === 'chengdu') parts.push('成都预设');
     else if (r.rulesPreset === 'chengdu_hz') parts.push('成都红中预设');
     else parts.push(r.rulesPreset);
@@ -307,7 +309,7 @@ const rulesSummary = computed(() => {
     <view class="mj-settlement__table">
       <view class="mj-settlement__tr mj-settlement__tr--head">
         <text class="mj-settlement__th mj-settlement__th--name">昵称</text>
-        <text class="mj-settlement__th mj-settlement__th--fan">{{ isSx ? '牌型/点数' : '番型' }}</text>
+        <text class="mj-settlement__th mj-settlement__th--fan">{{ isErmj ? '番种' : isSx ? '牌型/点数' : '番型' }}</text>
         <text class="mj-settlement__th mj-settlement__th--delta">分差</text>
         <text v-if="showGold" class="mj-settlement__th mj-settlement__th--gold">金币</text>
         <text class="mj-settlement__th mj-settlement__th--action">操作</text>

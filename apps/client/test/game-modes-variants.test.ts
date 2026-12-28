@@ -29,7 +29,7 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
   it('modeKeyOf：非麻将 = id；麻将 = mahjong:<variant>；全部键唯一', () => {
     const keys = GAME_MODES.map((m) => modeKeyOf(m));
     // 顺序是数据契约的一部分（xzdd 在 xlch 前 ⇒ findMode('mahjong') 返回血战卡）。
-    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx', 'paodekuai']);
+    expect(keys).toEqual(['doudizhu', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx', 'mahjong:ermj', 'paodekuai']);
     expect(new Set(keys).size, '卡片键不得重复（复合键的核心判据）').toBe(GAME_MODES.length);
     // store 形态（activeMode + activeVariant）：同一函数服务 T27 的 activeModeKey getter。
     expect(modeKeyOf({ id: 'mahjong', variant: 'xlch' })).toBe('mahjong:xlch');
@@ -43,7 +43,7 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
   });
 
   it('GameModeKey 复合键联合覆盖八张卡（类型层由 vue-tsc 检查）', () => {
-    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx'];
+    const typed: GameModeKey[] = ['doudizhu', 'paodekuai', 'mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx', 'mahjong:ermj'];
     expect(typed).toHaveLength(GAME_MODES.length);
   });
 
@@ -64,11 +64,11 @@ describe('T25 麻将双卡：卡片身份与复合键', () => {
     ]);
   });
 
-  it('麻将拆成六条卡：同 id、key 唯一、名称各就位', () => {
+  it('麻将拆成七条卡：同 id、key 唯一、名称各就位', () => {
     const cards = GAME_MODES.filter((m) => m.id === MAHJONG);
-    expect(cards, '麻将必须是六条卡（血战 + 血流 + 红中血战 + 红中血流 + 广东推倒胡 + 山西麻将）').toHaveLength(6);
-    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx']);
-    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '四川麻将·红中血战', '四川麻将·红中血流', '广东推倒胡', '山西麻将']);
+    expect(cards, '麻将必须是七条卡（血战 + 血流 + 红中血战 + 红中血流 + 广东推倒胡 + 山西麻将 + 二人麻将）').toHaveLength(7);
+    expect(cards.map((m) => modeKeyOf(m))).toEqual(['mahjong:xzdd', 'mahjong:xlch', 'mahjong:xzdd_hz', 'mahjong:xlch_hz', 'mahjong:tdh', 'mahjong:sx', 'mahjong:ermj']);
+    expect(cards.map((m) => m.name)).toEqual(['四川麻将·血战到底', '四川麻将·血流成河', '四川麻将·红中血战', '四川麻将·红中血流', '广东推倒胡', '山西麻将', '二人麻将']);
     for (const card of cards) {
       // `as const` 条目只含实际写出的键：每条都显式写 icon（P0 图标素材文件名）。
       expect(card.icon, '每条都要显式写 icon 键').toMatch(/^mode-[a-z0-9-]+\.png$/);

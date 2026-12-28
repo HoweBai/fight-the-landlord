@@ -22,6 +22,7 @@ import {
   resolveGameType,
   type ClientConfig,
   type ClientGameConfig,
+  mahjongVariantPlayerCount,
   type ClientGameVariantConfig,
   type DdzHandRulesConfig,
   type GameType,
@@ -63,8 +64,14 @@ export type DdzBidPhaseView =
 function resolveActivePlayerCounts(
   activeMode: string,
   games: Partial<Record<GameType, ClientGameConfig>>,
+  activeVariant?: MahjongVariant,
 ): number[] {
   const id = isGameType(activeMode) ? activeMode : 'doudizhu';
+  if (id === 'mahjong') {
+    const server = games.mahjong?.supportedPlayerCounts ?? [];
+    const n = mahjongVariantPlayerCount(activeVariant ?? DEFAULT_MAHJONG_VARIANT);
+    return CLIENT_TABLE_PLAYER_COUNTS.mahjong.includes(n) && server.includes(n) ? [n] : [];
+  }
   const server = games[id]?.supportedPlayerCounts ?? [3];
   const counts = CLIENT_TABLE_PLAYER_COUNTS[id].filter((n) => server.includes(n));
   return counts.length > 0 ? [...counts].sort((a, b) => a - b) : [3];
@@ -741,10 +748,12 @@ export const useGameStore = defineStore('game', {
       return id === 'doudizhu' ? this.baseScoreLevels : [];
     },
     /** 客户端实际展示的人数 = UI 能力 ∩ 服务端开放（4 人片落地前恒不含 4）。 */
-    activePlayerCounts: (s): number[] => resolveActivePlayerCounts(s.activeMode, s.games),
+    activePlayerCounts: (s): number[] =>
+      resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant),
     /** 上行实际使用的人数：选中值合法则用之，否则回落 3（再否则交集首项）。 */
     effectivePlayerCount: (s): number => {
-      const counts = resolveActivePlayerCounts(s.activeMode, s.games);
+      const counts = resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant);
+      if (counts.length === 0) return s.activeMode === 'mahjong' ? 0 : 3;
       if (counts.includes(s.selectedPlayerCount)) return s.selectedPlayerCount;
       return counts.includes(3) ? 3 : counts[0]!;
     },

@@ -157,13 +157,14 @@ const REPO_ROOT = resolve(__dirname, '../../../..');
  */
 const repoRel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
 
-/** §10.1 逐字的 14 个字段（`room:{code}` 是 Hash；`gameType` 多玩法、`variant` 血流/推倒胡/山西、`sxRules` 山西快照、`pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules` 好友房规则快照；旧房缺省兼容）。 */
+/** §10.1 逐字的 15 个字段（`room:{code}` 是 Hash；`gameType` 多玩法、`variant` 血流/推倒胡/山西、`sxRules` 山西快照、`pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules` 好友房规则快照；旧房缺省兼容）。 */
 const ROOM_META_FIELDS = [
   'code',
   'mode',
   'gameType',
   'variant',
   'sxRules',
+  'ermjRules',
   'pdkRules',
   'mahjongRules',
   'ddzRules',

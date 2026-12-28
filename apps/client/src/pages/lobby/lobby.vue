@@ -2232,6 +2232,9 @@ onUnmounted(() => stopBgm());
 .lobby__mode--sx {
   box-shadow: inset 6px 0 0 $ftl-color-mode-sx;
 }
+.lobby__mode--ermj {
+  box-shadow: inset 6px 0 0 $ftl-color-mode-ermj;
+}
 .lobby__mode--pdk {
   box-shadow: inset 6px 0 0 $ftl-color-mode-pdk;
 }
@@ -2255,6 +2258,9 @@ onUnmounted(() => stopBgm());
 }
 .lobby__mode-icon--fallback.lobby__mode-icon--sx {
   background: linear-gradient(160deg, $ftl-color-mode-sx, rgba($ftl-color-mode-sx, 0.55));
+}
+.lobby__mode-icon--fallback.lobby__mode-icon--ermj {
+  background: linear-gradient(160deg, $ftl-color-mode-ermj, rgba($ftl-color-mode-ermj, 0.55));
 }
 .lobby__mode-icon--fallback.lobby__mode-icon--pdk {
   background: linear-gradient(160deg, $ftl-color-mode-pdk, rgba($ftl-color-mode-pdk, 0.55));

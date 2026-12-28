@@ -152,6 +152,14 @@ const MAHJONG_SNAPSHOT_REQUIRED_KEYS = [
 ] as const;
 
 function isMahjongSnapshotShape(raw: Record<string, unknown>, variant: MahjongVariant): boolean {
+  if (variant === 'ermj') {
+    return (
+      raw.preset === 'ermj' &&
+      isObject(raw.ermj) &&
+      'rulesVersion' in raw &&
+      'claimWindowMs' in raw
+    );
+  }
   if (variant === 'sx') {
     // 房间 sxRules 是 SxRulesInput（4 键），视图 mahjongRules 是完整配置；两者都含 preset/sx 与窗口键
     return (
@@ -185,6 +193,11 @@ function parseMahjongForDisplay(
 ): MahjongRulesClientView | null {
   if (!isObject(raw) || !isMahjongSnapshotShape(raw, variant)) return null;
   try {
+    if (variant === 'ermj') {
+      const parsed = parseMahjongRulesSnapshot(raw);
+      if (parsed.preset !== 'ermj' || !parsed.ermj) return null;
+      return mahjongRulesClientView(parsed);
+    }
     if (variant === 'sx') {
       if (raw.preset !== 'shanxi' || !isObject(raw.sx)) return null;
       const parsed = parseMahjongRulesSnapshot(raw);
@@ -255,7 +268,12 @@ const resolved = computed<{
     }
   } else if (ctx?.kind === 'room') {
     if (gameType === GAME_META.mahjong.id) {
-      const raw = variant === 'sx' ? ctx.raw.sxRules : ctx.raw.mahjongRules;
+      const raw =
+        variant === 'sx'
+          ? ctx.raw.sxRules
+          : variant === 'ermj'
+            ? ctx.raw.ermjRules
+            : ctx.raw.mahjongRules;
       mahjongView = parseMahjongForDisplay(raw, variant);
       if (mahjongView) scope = 'room';
     } else if (gameType === GAME_META.doudizhu.id) {

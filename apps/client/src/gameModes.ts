@@ -16,7 +16,7 @@
  * 玩法主题标识（大厅玩法卡主题色 / 图标徽章）。纯视觉标识，不承载规则语义；
  * 必填：新增玩法漏配 theme 会在 vue-tsc 阶段即报错。
  */
-export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx' | 'pdk';
+export type GameModeTheme = 'ddz' | 'xzdd' | 'xlch' | 'xzdd_hz' | 'xlch_hz' | 'tdh' | 'sx' | 'ermj' | 'pdk';
 
 /** 玩法大类（大厅一级分类页签；顺序由 `GAME_FAMILIES` 固定）。 */
 export type GameModeFamily = 'poker' | 'mahjong';
@@ -80,6 +80,7 @@ import {
   MAHJONG_XLCH_HZ_RULE_SUMMARY,
   MAHJONG_TDH_RULE_SUMMARY,
   MAHJONG_SX_RULE_SUMMARY,
+  MAHJONG_ERMJ_RULE_SUMMARY,
   type GameType,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
@@ -205,6 +206,18 @@ export const GAME_MODES = [
     description: MAHJONG_SX_RULE_SUMMARY,
   },
   {
+    id: GAME_META.mahjong.id,
+    variant: 'ermj',
+    name: '二人麻将',
+    shortName: '二人麻将',
+    family: 'mahjong',
+    iconChar: '双',
+    tagline: '两人对战，番种定胜负',
+    theme: 'ermj',
+    icon: 'mode-ermj.png',
+    description: MAHJONG_ERMJ_RULE_SUMMARY,
+  },
+  {
     id: GAME_META.paodekuai.id,
     name: GAME_META.paodekuai.name,
     shortName: GAME_META.paodekuai.name,
@@ -303,5 +316,5 @@ export function findModeByKey(key: string): GameMode | undefined {
 export const CLIENT_TABLE_PLAYER_COUNTS: Readonly<Record<GameType, readonly number[]>> = {
   doudizhu: [2, 3],
   paodekuai: [2, 3, 4],
-  mahjong: [4],
+  mahjong: [2, 4],
 };

@@ -279,6 +279,9 @@ const friendsOpen = ref(false);
 const isSxActive = computed(
   () => store.activeGameType === 'mahjong' && store.activeVariant === 'sx',
 );
+const isErmjActive = computed(
+  () => store.activeGameType === 'mahjong' && store.activeVariant === 'ermj',
+);
 
 /** 山西麻将建房规则表单（初值来自全局规则视图，缺省用 protocol 静态默认，不另抄常量）。 */
 const SX_TING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'none', label: '不强制' }, { value: 'required', label: '必须报听' }];
@@ -325,7 +328,10 @@ const isHzActive = computed(
     store.activeGameType === GAME_META.mahjong.id && isHongzhongVariant(store.activeVariant),
 );
 const isMahjongRuleFormActive = computed(
-  () => store.activeGameType === GAME_META.mahjong.id && !isSxActive.value,
+  () =>
+    store.activeGameType === GAME_META.mahjong.id &&
+    !isSxActive.value &&
+    !isErmjActive.value,
 );
 
 interface DdzFormState {
@@ -1408,8 +1414,8 @@ function filterRoomsByVariant(list: RoomInfo[]): RoomInfo[] {
   const activeProfile = store.activeMahjongProfileId;
   return list.filter((room) => {
     if ((room.variant ?? DEFAULT_MAHJONG_VARIANT) !== store.activeVariant) return false;
-    // 带房间规则快照的房（2026-12-22）：换三张由房间快照决定，不受大厅 profile 选择过滤。
-    if (room.mahjongRules !== undefined) return true;
+    // 带房间规则快照的房（2026-12-22）：换三张/二人麻将由房间快照决定，不受大厅 profile 选择过滤。
+    if (room.mahjongRules !== undefined || room.ermjRules !== undefined) return true;
     if (activeProfile !== undefined) return room.profileId === activeProfile;
     return room.profileId === undefined;
   });
@@ -1693,6 +1699,10 @@ async function resolveJoinPlayerCount(
   code: string,
   known?: number,
 ): Promise<number | undefined> {
+  if (store.activeGameType === 'mahjong' && store.activeVariant === 'ermj') {
+    const listed = (Array.isArray(rooms.value) ? rooms.value : []).find((r) => r.code === code)?.maxPlayers;
+    return known === 2 || listed === 2 || store.activeVariant === 'ermj' ? 2 : undefined;
+  }
   if (store.activeGameType !== "doudizhu") return undefined;
   const listOf = () => (Array.isArray(rooms.value) ? rooms.value : []);
   let count = known ?? listOf().find((r) => r.code === code)?.maxPlayers;
@@ -1969,7 +1979,11 @@ async function createAndJoin(replayed = false) {
     // ⇒ 进房直接用，免一次列表刷新去猜。
     createdVariant = res.data?.variant;
     createdProfileId = res.data?.profileId ?? null;
-    createdPlayerCount = res.data?.maxPlayers === 2 && store.activeGameType === 'doudizhu' ? 2 : undefined;
+    createdPlayerCount =
+      res.data?.maxPlayers === 2 &&
+      (store.activeGameType === 'doudizhu' || store.activeGameType === 'mahjong')
+        ? 2
+        : undefined;
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
     reportError("game.createAndJoin", e);

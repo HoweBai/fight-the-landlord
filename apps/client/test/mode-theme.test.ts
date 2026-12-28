@@ -22,8 +22,8 @@ import { GAME_MODES } from '../src/gameModes';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
 import { FakeSocket } from './helpers/fake-socket';
 
-const THEMES = ['ddz', 'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'pdk'] as const;
-const ICONS = ['斗', '血', '流', '中', '红', '推', '晋', '跑'] as const;
+const THEMES = ['ddz', 'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj', 'pdk'] as const;
+const ICONS = ['斗', '血', '流', '中', '红', '推', '晋', '双', '跑'] as const;
 
 /** 6 张玩法卡全部可见的客户端配置（每个非 xzdd 麻将变体必须 enabled + 非空档位表）。 */
 const ALL_MODES_CONFIG = {
@@ -115,6 +115,14 @@ const ALL_MODES_CONFIG = {
             goldRoomEnabled: false,
             friendRoomEnabled: true,
           },
+          ermj: {
+            enabled: true,
+            entryMultiplier: 10,
+            baseScoreLevels: [{ name: '二人场', baseScore: 15 }],
+            freeRoomEnabled: true,
+            goldRoomEnabled: false,
+            friendRoomEnabled: true,
+          },
         },
       },
     },
@@ -164,13 +172,13 @@ afterEach(() => {
 describe('Task 1：玩法主题标识', () => {
   it('GAME_MODES 的 theme/iconChar 与顺序逐一对应、两两不同；icon 指向唯一 mode-*.png', () => {
     expect(GAME_MODES.map((m) => (m as { theme?: string }).theme)).toEqual([...THEMES]);
-    expect(new Set(GAME_MODES.map((m) => (m as { theme?: string }).theme)).size).toBe(8);
+    expect(new Set(GAME_MODES.map((m) => (m as { theme?: string }).theme)).size).toBe(THEMES.length);
     expect(GAME_MODES.map((m) => m.iconChar)).toEqual([...ICONS]);
     const icons = GAME_MODES.map((m) => m.icon);
     for (const icon of icons) {
       expect(icon, '玩法图标素材文件名').toMatch(/^mode-[a-z0-9-]+\.png$/);
     }
-    expect(new Set(icons).size, '8 个玩法图标文件互不相同').toBe(8);
+    expect(new Set(icons).size, '玩法图标文件互不相同').toBe(THEMES.length);
   });
 
   it('大厅 8 张卡各自恰有一个主题类，图标徽章带主题类与显式 iconChar', async () => {
@@ -195,7 +203,7 @@ describe('Task 1：玩法主题标识', () => {
     try {
       await flushPromises();
       const cards = wrapper.findAll('.lobby__mode');
-      expect(cards).toHaveLength(8);
+      expect(cards).toHaveLength(THEMES.length);
       expect(useGameStore().clientConfigVersion).toBe(5);
       cards.forEach((card, i) => {
         const theme = THEMES[i]!;
@@ -231,7 +239,7 @@ describe('Task 1：玩法主题标识', () => {
       (t) => new RegExp(`^\\$ftl-color-mode-${t}:\\s*(#[0-9a-fA-F]{3,8});`, 'm').exec(scss)?.[1],
     );
     expect(values.every((v) => typeof v === 'string'), '8 个主题令牌都定义了').toBe(true);
-    expect(new Set(values).size, '8 个主题色值必须互不相同').toBe(8);
+    expect(new Set(values).size, '主题色值必须互不相同').toBe(THEMES.length);
 
     expect(themeSourceProblems(scss, style)).toEqual([]);
     // 模板仍保留 helper 守卫与 v-else 兜底分支（素材缺失时回落首字）
@@ -247,7 +255,7 @@ describe('Task 1：玩法主题标识', () => {
     const style = [...lobby.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
       .map((m) => m[1]!)
       .join('\n');
-    expect(themeSourceProblems('', '')).toHaveLength(8 * 4);
+    expect(themeSourceProblems('', '')).toHaveLength(THEMES.length * 4);
     const broken = style.replace('.lobby__mode-icon--fallback.lobby__mode-icon--ddz', '.lobby__mode-icon--ddz');
     expect(themeSourceProblems(scss, broken)).toContain('missing compound icon rule for ddz');
   });
