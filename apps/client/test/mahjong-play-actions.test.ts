@@ -306,6 +306,9 @@ describe('MahjongPlayActions（v21：居中半透明操作条）', () => {
     expect(btn).toContain(`gap: calc(4px * var(--mj-u, 1) * ${hs})`);
     expect(btn).toContain('pointer-events: auto');
     expect(btn).toContain('min-height: 0');
+    // 出牌是 flex 行直接子项：必须清掉 uni-button 默认 margin auto，否则整行不居中
+    expect(btn).toContain('flex: 0 0 auto');
+    expect(btn).toContain('margin: 0');
     const slot = flat('.mj-play__slot');
     expect(slot).toContain(`width: calc(88px * var(--mj-u, 1) * ${hs})`);
     expect(slot).toContain(`height: calc(56px * var(--mj-u, 1) * ${hs})`);

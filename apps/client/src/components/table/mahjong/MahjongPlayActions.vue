@@ -185,6 +185,10 @@ function scaled(n: number): number {
 .mj-play__btn {
   @include ftl-btn;
   box-sizing: border-box;
+  /* uni-app <button> 默认 margin-left/right:auto：直接作为 flex 子项的「出牌」会被 auto margin
+     推开、破坏整行居中；统一清零并禁止收缩。 */
+  flex: 0 0 auto;
+  margin: 0;
   pointer-events: auto;
   display: flex;
   align-items: center;
