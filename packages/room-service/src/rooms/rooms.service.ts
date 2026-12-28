@@ -15,9 +15,13 @@ import {
   isSichuanVariant,
   mahjongProfileById,
   mahjongPresetMatchesVariant,
+  mahjongVariantPlayerCount,
   mahjongVariantUnavailableMessage,
+  parseErmjRoomOverrides,
+  toErmjRulesInput,
   mergeDdzRoomRules,
   mergeDdzHandRoomRules,
+  mergeErmjRules,
   mergeMahjongRoomRules,
   mergePdkRoomRules,
   optionMahjongProfile,
@@ -45,6 +49,7 @@ import {
   type DdzRoomRulesOverrides,
   type Seat,
   type SxRulesInput,
+  type ErmjRulesInput,
 } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
@@ -78,6 +83,8 @@ export interface RoomMeta {
   profileId?: string;
   /** 山西麻将规则快照（仅 sx 房；4 键含 claimWindowMs）。 */
   sxRules?: SxRulesInput;
+  /** 二人麻将规则快照（仅 ermj 房；4 键含 claimWindowMs）。 */
+  ermjRules?: ErmjRulesInput;
   /** 跑得快规则快照（仅 pdk 好友房带覆盖时）。 */
   pdkRules?: PdkRulesConfig;
   /** 麻将规则快照（非 sx 好友房带覆盖时）。 */
@@ -120,6 +127,8 @@ export interface RoomInfo {
   profileId?: string;
   /** 山西麻将房间规则快照（仅 sx 房条件输出）。 */
   sxRules?: SxRulesInput;
+  /** 二人麻将房间规则快照（仅 ermj 房条件输出）。 */
+  ermjRules?: ErmjRulesInput;
   /** 跑得快房间规则快照（仅 pdk 房带自定义规则时输出）。 */
   pdkRules?: PdkRulesConfig;
   /** 麻将房间规则快照（非 sx 房带自定义规则时输出）。 */
@@ -185,7 +194,15 @@ export function toRoomInfo(room: Room): RoomInfo {
   if (gameType === 'mahjong' && info.variant === 'sx' && room.sxRules !== undefined) {
     info.sxRules = room.sxRules;
   }
-  if (gameType === 'mahjong' && info.variant !== 'sx' && room.mahjongRules !== undefined) {
+  if (gameType === 'mahjong' && info.variant === 'ermj' && room.ermjRules !== undefined) {
+    info.ermjRules = room.ermjRules;
+  }
+  if (
+    gameType === 'mahjong' &&
+    info.variant !== 'sx' &&
+    info.variant !== 'ermj' &&
+    room.mahjongRules !== undefined
+  ) {
     info.mahjongRules = room.mahjongRules;
   }
   if (gameType === 'paodekuai' && room.pdkRules !== undefined) {
@@ -316,8 +333,10 @@ export class RoomsService {
       sxRules?: unknown;
       /** 跑得快建房自定义规则覆盖（仅 practice + paodekuai 合法）。 */
       pdkRules?: unknown;
-      /** 麻将建房自定义规则覆盖（仅 practice + 非 sx 麻将合法）。 */
+      /** 麻将建房自定义规则覆盖（仅 practice + 非 sx/ermj 麻将合法）。 */
       mahjongRules?: unknown;
+      /** 二人麻将建房规则覆盖（仅 practice + ermj 合法）。 */
+      ermjRules?: unknown;
       /** 斗地主建房自定义规则覆盖（仅 practice + doudizhu 合法）。 */
       ddzRules?: unknown;
       /** 斗地主建房牌型规则覆盖（仅 practice + doudizhu 合法）。 */
@@ -389,7 +408,27 @@ export class RoomsService {
         throw new DomainError(ErrCode.BAD_PARAM, '建房 sxRules 覆盖必须是对象');
       }
     }
-    const playerCount = dto.playerCount ?? GAME_META[gameType].defaultPlayerCount;
+    if (dto.ermjRules !== undefined) {
+      if (
+        gameType !== 'mahjong' ||
+        (effectiveVariant ?? dto.variant) !== 'ermj' ||
+        dto.mode !== 'practice'
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '仅二人麻将好友房支持自定义规则');
+      }
+      if (
+        dto.ermjRules === null ||
+        typeof dto.ermjRules !== 'object' ||
+        Array.isArray(dto.ermjRules)
+      ) {
+        throw new DomainError(ErrCode.BAD_PARAM, '建房 ermjRules 覆盖必须是对象');
+      }
+    }
+    const playerCount =
+      dto.playerCount ??
+      (gameType === 'mahjong'
+        ? mahjongVariantPlayerCount(rulesVariant ?? DEFAULT_MAHJONG_VARIANT)
+        : GAME_META[gameType].defaultPlayerCount);
     /**
      * 审查 P0-1（纵深防御）：HTTP 入口已剥离 `roomCode`；此处的显式房号只允许
      * 内部/测试调用。仍校验形状与占用，避免内部误用再次覆盖存活房。
@@ -407,7 +446,7 @@ export class RoomsService {
     if (!this.configCache.gameEnabled(gameType)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
     }
-    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount)) {
+    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount, gameType === 'mahjong' ? rulesVariant : undefined)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
     // 片规格 §2.4 协议⑤：底分**必须属于档位表**（多玩法 D8：按玩法取表）。
@@ -505,6 +544,7 @@ export class RoomsService {
     const code = dto.roomCode ?? this.generateCode();
     // 山西麻将：建房/匹配建房时把全局默认 + 覆盖合并后冻结为 4 键快照（含 claimWindowMs）。
     let sxRules: SxRulesInput | undefined;
+    let ermjRules: ErmjRulesInput | undefined;
     if (gameType === 'mahjong' && (dto.variant ?? DEFAULT_MAHJONG_VARIANT) === 'sx') {
       let base;
       try {
@@ -526,6 +566,31 @@ export class RoomsService {
         throw new DomainError(
           ErrCode.BAD_PARAM,
           err instanceof Error ? err.message : '山西麻将规则非法',
+        );
+      }
+    }
+    // 二人麻将：所有 ermj 房建房时都冻结 4 键快照（practice 可带覆盖；其余用当时全局默认）。
+    if (gameType === 'mahjong' && rulesVariant === 'ermj') {
+      let base: MahjongRulesConfig;
+      try {
+        base = this.configCache.mahjongRules('ermj');
+      } catch (err) {
+        this.logger.warn(
+          `Mahjong ermj rules unavailable: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      if (base.preset !== 'ermj' || !base.ermj) {
+        throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '麻将规则不可用');
+      }
+      try {
+        const overrides = dto.ermjRules === undefined ? {} : parseErmjRoomOverrides(dto.ermjRules);
+        const merged = mergeErmjRules(base, overrides);
+        ermjRules = toErmjRulesInput(merged);
+      } catch (err) {
+        throw new DomainError(
+          ErrCode.BAD_PARAM,
+          err instanceof Error ? err.message : '二人麻将规则非法',
         );
       }
     }
@@ -611,11 +676,12 @@ export class RoomsService {
       // 落盘形态保持 T13 契约（未指定 ⇒ 空串，读侧一律归一 xzdd）—— 旧客户端行为零变化。
       // 2026-12-22：带 mahjongRules 快照时必须显式落 variant（缺省 xzdd），读侧据此校验快照。
       ...(gameType === 'mahjong' &&
-      (dto.variant !== undefined || optionProfileId !== undefined || dto.mahjongRules !== undefined)
+      (dto.variant !== undefined || optionProfileId !== undefined || dto.mahjongRules !== undefined || dto.ermjRules !== undefined)
         ? { variant: effectiveVariant ?? dto.variant ?? DEFAULT_MAHJONG_VARIANT }
         : {}),
       ...(optionProfileId !== undefined ? { profileId: optionProfileId } : {}),
       ...(sxRules === undefined ? {} : { sxRules }),
+      ...(ermjRules === undefined ? {} : { ermjRules }),
       ...(pdkRules === undefined ? {} : { pdkRules }),
       ...(mahjongRules === undefined ? {} : { mahjongRules }),
       ...(ddzRules === undefined ? {} : { ddzRules }),
@@ -667,7 +733,11 @@ export class RoomsService {
       room.status === 'waiting' &&
       Number.isInteger(room.maxPlayers) &&
       room.maxPlayers > 0 &&
-      !this.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers)
+      !this.configCache.supportsRoomPlayerCount(
+        roomGameType,
+        room.maxPlayers,
+        roomGameType === 'mahjong' ? roomVariant : undefined,
+      )
     ) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
@@ -747,6 +817,9 @@ export class RoomsService {
     if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
     }
+    if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
+    }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);
     if (!claimed) throw new DomainError(ErrCode.ROOM_FULL, '房间已满');
@@ -769,6 +842,13 @@ export class RoomsService {
     const meta = await this.readMeta(code);
     if (!meta || meta.variant !== 'sx') return;
     await this.writeMeta({ ...meta, sxRules });
+  }
+
+  /** 二人麻将缺省快照回填（旧房无 ermjRules 时）。 */
+  async setErmjRulesSnapshot(code: string, ermjRules: ErmjRulesInput): Promise<void> {
+    const meta = await this.readMeta(code);
+    if (!meta || meta.variant !== 'ermj') return;
+    await this.writeMeta({ ...meta, ermjRules });
   }
 
   /**
@@ -909,6 +989,7 @@ export class RoomsService {
     'gameType',
     'variant',
     'sxRules',
+    'ermjRules',
     'pdkRules',
     'mahjongRules',
     'ddzRules',
@@ -935,6 +1016,7 @@ export class RoomsService {
     'variant',
     'profileId',
     'sxRules',
+    'ermjRules',
     'pdkRules',
     'mahjongRules',
     'ddzRules',
@@ -970,6 +1052,11 @@ export class RoomsService {
           source.gameType === 'mahjong' && source.variant === 'sx' && source.sxRules !== undefined
             ? JSON.stringify(source.sxRules)
             : '';
+      } else if (field === 'ermjRules') {
+        value =
+          source.gameType === 'mahjong' && source.variant === 'ermj' && source.ermjRules !== undefined
+            ? JSON.stringify(source.ermjRules)
+            : '';
       } else if (field === 'pdkRules') {
         value =
           (source.gameType ?? DEFAULT_GAME_TYPE) === 'paodekuai' && source.pdkRules !== undefined
@@ -980,6 +1067,7 @@ export class RoomsService {
           source.gameType === 'mahjong' &&
           source.variant !== undefined &&
           source.variant !== 'sx' &&
+          source.variant !== 'ermj' &&
           source.mahjongRules !== undefined
             ? JSON.stringify(source.mahjongRules)
             : '';
@@ -1092,6 +1180,25 @@ export class RoomsService {
         return null;
       }
     }
+    let ermjRules: ErmjRulesInput | undefined;
+    if (flat.ermjRules !== undefined && flat.ermjRules !== '') {
+      if (variant !== 'ermj') {
+        this.logger.error(
+          `Corrupt room metadata ${key}: ermjRules present for non-ermj room (variant=${JSON.stringify(flat.variant)})`,
+        );
+        return null;
+      }
+      try {
+        const parsed = parseMahjongRulesSnapshot(JSON.parse(flat.ermjRules));
+        if (parsed.preset !== 'ermj' || !parsed.ermj) throw new Error('preset must be ermj');
+        ermjRules = toErmjRulesInput(parsed);
+      } catch (err) {
+        this.logger.error(
+          `Corrupt room metadata ${key}: invalid ermjRules (${err instanceof Error ? err.message : String(err)})`,
+        );
+        return null;
+      }
+    }
     let pdkRules: PdkRulesConfig | undefined;
     if (flat.pdkRules !== undefined && flat.pdkRules !== '') {
       if (gameType !== 'paodekuai') {
@@ -1149,6 +1256,7 @@ export class RoomsService {
         gameType !== 'mahjong' ||
         variant === undefined ||
         variant === 'sx' ||
+        variant === 'ermj' ||
         profileId !== undefined
       ) {
         this.logger.error(
@@ -1173,6 +1281,7 @@ export class RoomsService {
       ...(variant !== undefined ? { variant } : {}),
       ...(profileId !== undefined ? { profileId } : {}),
       ...(sxRules !== undefined ? { sxRules } : {}),
+      ...(ermjRules !== undefined ? { ermjRules } : {}),
       ...(pdkRules !== undefined ? { pdkRules } : {}),
       ...(mahjongRules !== undefined ? { mahjongRules } : {}),
       ...(ddzRules !== undefined ? { ddzRules } : {}),

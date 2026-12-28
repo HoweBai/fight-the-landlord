@@ -157,6 +157,7 @@ export class RoomsController {
         ...(dto.sxRules !== undefined ? { sxRules: dto.sxRules } : {}),
         ...(dto.pdkRules !== undefined ? { pdkRules: dto.pdkRules } : {}),
         ...(dto.mahjongRules !== undefined ? { mahjongRules: dto.mahjongRules } : {}),
+        ...(dto.ermjRules !== undefined ? { ermjRules: dto.ermjRules } : {}),
         ...(dto.ddzRules !== undefined ? { ddzRules: dto.ddzRules } : {}),
         ...(dto.ddzHandRules !== undefined ? { ddzHandRules: dto.ddzHandRules } : {}),
       };

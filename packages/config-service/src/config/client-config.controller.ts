@@ -13,6 +13,7 @@ import {
   mahjongRulesClientView,
   parseConfigValue,
   parseMahjongRules,
+  parseMahjongRulesSnapshot,
   parsePdkRules,
   type BaseScoreLevel,
   type ClientConfig,
@@ -151,7 +152,11 @@ export class ClientConfigController {
       return undefined;
     }
     try {
-      const parsed = parseMahjongRules(raw);
+      const parsed =
+        variant === 'ermj' ? parseMahjongRulesSnapshot(raw) : parseMahjongRules(raw);
+      if (variant === 'ermj' && (parsed.preset !== 'ermj' || !parsed.ermj)) {
+        throw new Error('ermj rules require preset=ermj');
+      }
       if (variant === 'sx' && (parsed.preset !== 'shanxi' || !parsed.sx)) {
         throw new Error('sx rules require preset=shanxi');
       }
@@ -304,7 +309,7 @@ export class ClientConfigController {
             entryMultiplier = 10;
           }
         }
-      } else if (variant === 'tdh' || variant === 'sx' || variant === 'xzdd_hz' || variant === 'xlch_hz') {
+      } else if (variant === 'tdh' || variant === 'sx' || variant === 'xzdd_hz' || variant === 'xlch_hz' || variant === 'ermj') {
         // tdh/sx：读自己键；缺键/坏值回落代码默认 10（不回退 xzdd）。
         entryMultiplier = 10;
         const raw = byKey.get(`game.mahjong.${variant}.entryMultiplier`);
@@ -361,6 +366,7 @@ export class ClientConfigController {
     const xlchHzVariant = readMahjongVariant('xlch_hz');
     const tdhVariant = readMahjongVariant('tdh');
     const sxVariant = readMahjongVariant('sx');
+    const ermjVariant = readMahjongVariant('ermj');
     const games: Record<'doudizhu' | 'paodekuai' | 'mahjong', ClientGameConfig> = {
       doudizhu: {
         enabled: ddzEnabled,
@@ -378,7 +384,10 @@ export class ClientConfigController {
       mahjong: {
         // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
         enabled: xzddVariant.enabled ?? false,
-        supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts],
+        // 2 人能力随 ermj.enabled 收窄（暗上线期只下发 [4]，不向旧客户端暴露 2 人）。
+        supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts].filter(
+          (c) => c !== 2 || ermjVariant.enabled === true,
+        ),
         defaultPlayerCount: GAME_META.mahjong.defaultPlayerCount,
         baseScoreLevels: xzddVariant.baseScoreLevels ?? [],
         freeRoomEnabled: xzddVariant.freeRoomEnabled,
@@ -394,6 +403,7 @@ export class ClientConfigController {
           xlch_hz: xlchHzVariant,
           tdh: tdhVariant,
           sx: sxVariant,
+          ermj: ermjVariant,
         },
       },
       paodekuai: {

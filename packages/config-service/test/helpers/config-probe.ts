@@ -18,7 +18,7 @@ import {
 import { AdminController } from '../../src/config/admin.controller';
 import { ClientConfigController } from '../../src/config/client-config.controller';
 import { PlatformConfigService } from '../../src/config/platform-config.service';
-import { DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES_INPUT, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
+import { DEFAULT_CHENGDU_RULES, DEFAULT_CHENGDU_HZ_RULES_INPUT, DEFAULT_ERMJ_RULES_INPUT, DEFAULT_SHANXI_RULES_INPUT, DEFAULT_TUIDAOHU_RULES_INPUT } from '@fight-the-landlord/protocol';
 
 /**
  * T3 的测试夹具（**形态照** `test/platform-config.service.test.ts` —— 同一包的既有假库）。
@@ -317,6 +317,23 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.sx.sbrGoldEnabled', false],
   ['game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT],
   ['game.levels.mahjong.sx', [
+    { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
+    { name: '标准场', baseScore: 80, entryFeePercent: 0 },
+    { name: '竞技场', baseScore: 480, entryFeePercent: 0 },
+    { name: '豪侠场', baseScore: 1200, entryFeePercent: 0 },
+  ]],
+  // 二人麻将（1799800000000-MahjongErmjConfig；2026-12-28 暗上线）
+  ['game.mahjong.ermj.enabled', false],
+  ['game.mahjong.ermj.freeRoomEnabled', false],
+  ['game.mahjong.ermj.goldRoomEnabled', false],
+  ['game.mahjong.ermj.friendRoomEnabled', false],
+  ['game.mahjong.ermj.freeBotFillEnabled', false],
+  ['game.mahjong.ermj.goldBotFillEnabled', false],
+  ['game.mahjong.ermj.entryMultiplier', 10],
+  ['game.mahjong.ermj.rakePercent', 0],
+  ['game.mahjong.ermj.sbrGoldEnabled', false],
+  ['game.mahjong.ermj.rules', DEFAULT_ERMJ_RULES_INPUT],
+  ['game.levels.mahjong.ermj', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },
     { name: '竞技场', baseScore: 480, entryFeePercent: 0 },

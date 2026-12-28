@@ -101,6 +101,10 @@ export class CreateRoomDto {
   @IsOptional()
   @Allow()
   ddzHandRules?: Record<string, unknown>;
+
+  @IsOptional()
+  @Allow()
+  ermjRules?: unknown;
 }
 
 /**

@@ -4,6 +4,7 @@ import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } fro
 import { Redis } from 'ioredis';
 import {
   DEFAULT_CHENGDU_HZ_RULES_INPUT,
+  DEFAULT_ERMJ_RULES_INPUT,
   DEFAULT_GAME_TYPE,
   DEFAULT_MAHJONG_VARIANT,
   DEFAULT_SHANXI_RULES_INPUT,
@@ -13,7 +14,9 @@ import {
   assertMahjongRulesVariant,
   entryFeePercentsFromLevels,
   isHongzhongVariant,
+  mahjongVariantPlayerCount,
   parseConfigValue,
+  parseMahjongRulesSnapshot,
   supportsPlayerCount,
   type BaseScoreLevel,
   type ConfigKey,
@@ -459,8 +462,12 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 再按玩法收窄——斗地主 2 人读 `doudizhuTwoPlayerEnabled`（3 人恒开）；
    * 跑得快 2/4 人读各自开关（3 人恒开）。
    */
-  supportsRoomPlayerCount(gameType: GameType, playerCount: number): boolean {
+  supportsRoomPlayerCount(gameType: GameType, playerCount: number, variant?: MahjongVariant): boolean {
     if (!supportsPlayerCount(gameType, playerCount)) return false;
+    if (gameType === 'mahjong') {
+      const v = variant ?? DEFAULT_MAHJONG_VARIANT;
+      return playerCount === mahjongVariantPlayerCount(v);
+    }
     if (gameType === 'doudizhu') {
       if (playerCount === 3) return true;
       if (playerCount === 2) return this.doudizhuTwoPlayerEnabled();
@@ -520,6 +527,17 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   mahjongRules(v: MahjongVariant): MahjongRulesConfig {
     const key = `game.mahjong.${v}.rules` as ConfigKey;
     const value = this.snapshot?.[key]?.value;
+    if (v === 'ermj') {
+      const parsed =
+        value === undefined
+          ? parseMahjongRules(DEFAULT_ERMJ_RULES_INPUT)
+          : parseMahjongRulesSnapshot(value);
+      if (parsed.preset !== 'ermj' || !parsed.ermj) {
+        throw new Error(`${key} 必须使用 preset=ermj 且包含 ermj 规则`);
+      }
+      assertMahjongRulesVariant(v, parsed);
+      return parsed;
+    }
     if (v === 'sx') {
       if (value === undefined) return parseMahjongRules(DEFAULT_SHANXI_RULES_INPUT);
       const parsed = parseMahjongRules(value);
@@ -567,7 +585,7 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 缺失/非 true ⇒ false（fail-closed：说不清就不放行）。
    */
   mahjongSbrGoldEnabled(v: MahjongVariant): boolean {
-    if (v === 'tdh' || v === 'sx') return false; // 推倒胡/山西麻将无 SBR 预设：键存在也不生效
+    if (v === 'tdh' || v === 'sx' || v === 'ermj') return false; // 推倒胡/山西/二人麻将无 SBR 预设：键存在也不生效
     return this.snapshot?.[`game.mahjong.${v}.sbrGoldEnabled` as ConfigKey]?.value === true;
   }
 

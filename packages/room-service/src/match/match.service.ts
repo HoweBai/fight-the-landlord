@@ -9,6 +9,7 @@ import {
   GAME_META,
   isGameType,
   isMahjongProfileId,
+  mahjongVariantPlayerCount,
   mahjongProfileById,
   isMahjongVariant,
   supportsPlayerCount,
@@ -188,7 +189,7 @@ const PROFILE_QUEUE_KEY_PATTERN = new RegExp(
 );
 /** 血流 T14（D4）：6 段键 —— **仅 mahjong + xlch**；必须先于 5 段解析。 */
 const VARIANT_QUEUE_KEY_PATTERN = new RegExp(
-  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|xzdd_hz|xlch_hz|tdh|sx):(\\d+):(\\d+):(.+)$`,
+  `^match:queue:(${MATCH_MODES.join('|')}):mahjong:(xlch|xzdd_hz|xlch_hz|tdh|sx|ermj):(\\d+):(\\d+):(.+)$`,
 );
 /** 新 5 段键（跑得快 / 麻将 xzdd）；先于旧 3 段解析。 */
 const NEW_QUEUE_KEY_PATTERN = new RegExp(
@@ -245,6 +246,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     const def = mahjongProfileById(prof[2]!);
     if (!def || !def.option) return null;
+    if (playerCount !== mahjongVariantPlayerCount(def.baseVariant)) return null;
     return {
       key,
       mode: prof[1] as MatchMode,
@@ -261,6 +263,8 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
   if (six) {
     const playerCount = Number(six[3]);
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
+    const variant = six[2] as MahjongVariant;
+    if (playerCount !== mahjongVariantPlayerCount(variant)) return null;
     return {
       key,
       mode: six[1] as MatchMode,
@@ -269,7 +273,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
       baseScore: Number(six[4]),
       region: six[5]!,
       legacy: false,
-      variant: six[2] as MahjongVariant,
+      variant,
     };
   }
   const five = NEW_QUEUE_KEY_PATTERN.exec(key);
@@ -279,6 +283,8 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     if (!isGameType(gameType) || !supportsPlayerCount(gameType, playerCount)) return null;
     // 斗地主仅 2 人竞技版使用 5 段键；3 人走旧 3 段键。
     if (gameType === 'doudizhu' && playerCount !== 2) return null;
+    // 5 段麻将 = xzdd（旧键兼容）：只允许 4 座，2 座（ermj）必须走 6 段键。
+    if (gameType === 'mahjong' && playerCount !== mahjongVariantPlayerCount('xzdd')) return null;
     return {
       key,
       mode: five[1] as MatchMode,
@@ -362,7 +368,11 @@ export interface MatchTicket {
 export function queueKeyOfTicket(ticket: MatchTicket): string {
   if (ticket.queueKey !== undefined) return ticket.queueKey;
   const gameType = ticket.gameType ?? DEFAULT_GAME_TYPE;
-  const playerCount = ticket.playerCount ?? GAME_META[gameType].defaultPlayerCount;
+  const playerCount =
+    ticket.playerCount ??
+    (gameType === 'mahjong'
+      ? mahjongVariantPlayerCount(ticket.variant ?? 'xzdd')
+      : GAME_META[gameType].defaultPlayerCount);
   return matchQueueKey(
     ticket.mode,
     gameType,
@@ -558,7 +568,10 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
     if (raw.playerCount !== undefined) {
       const count = Number(raw.playerCount);
       const gameType = ticket.gameType ?? DEFAULT_GAME_TYPE;
-      if (Number.isInteger(count) && count > 0 && supportsPlayerCount(gameType, count)) {
+      const rawVariant = isMahjongVariant(raw.variant) ? raw.variant : 'xzdd';
+      const pairOk =
+        gameType !== 'mahjong' || count === mahjongVariantPlayerCount(rawVariant);
+      if (Number.isInteger(count) && count > 0 && supportsPlayerCount(gameType, count) && pairOk) {
         ticket.playerCount = count;
       } else {
         this.logger.warn(`match:meta:${playerId} has invalid playerCount ${JSON.stringify(raw.playerCount)} — treating as absent`);
@@ -1143,7 +1156,9 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 而 `rooms.create` 的 12012 会穿透扫描轮（只有 `gameEnabled` 有早退），票会一直挂着。
      * 玩法级 `gameEnabled=false` 的「暂停、票保留」语义**不动**（上面已早退）。
      */
-    if (!this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount)) {
+    if (
+      !this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount, queue.variant)
+    ) {
       await this.failMatch(alive.map((q) => q.playerId), queue.key, '该玩法暂不支持该人数');
       return;
     }

@@ -167,7 +167,7 @@ export interface MahjongRecordEnvelope {
     delta: number;
   }>;
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   /** 血流 T21（D16）：变体；旧信封缺省 ⇒ 不凭空补（真源在 user-service 侧归一）。 */
   variant?: MahjongVariant;
   dealerSeat: number;
@@ -1112,6 +1112,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
                 winnerSeats: result.winnerSeats,
                 endReason: result.endReason,
                 huazhuSeats: result.huazhuSeats,
+                playerCount: result.playerCount,
                 // 血流 T16（spec §4.5.4 步骤 4）：变体从结算取；旧结算缺省 ⇒ 不凭空补。
                 ...(result.variant === undefined ? {} : { variant: result.variant }),
               }

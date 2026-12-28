@@ -72,6 +72,7 @@ type PdkStartFailureReason =
   | 'xlch_hz_off'
   | 'tdh_off'
   | 'sx_off'
+  | 'ermj_off'
   | null;
 import { entryFeeConflictTotal, entryFeeSkippedTotal } from '../metrics/room.metrics';
 import { cardCounterConsumedTotal, cardCounterConsumeErrorTotal } from '../metrics/room.metrics';
@@ -405,7 +406,19 @@ export class RoomStartService {
       }
     } else if (isMahjong) {
       try {
-        if (variant === 'sx') {
+        if (variant === 'ermj') {
+          if (room.ermjRules !== undefined) {
+            rules = parseMahjongRulesSnapshot(room.ermjRules);
+          } else {
+            rules = this.configCache.mahjongRules('ermj');
+            if (rules.preset === 'ermj' && rules.ermj) {
+              await this.rooms.setErmjRulesSnapshot(code, toErmjRulesInput(rules));
+            }
+          }
+          if (rules.preset !== 'ermj' || !rules.ermj) {
+            throw new Error('ermj rules must use preset=ermj');
+          }
+        } else if (variant === 'sx') {
           if (room.sxRules !== undefined) {
             rules = parseMahjongRulesSnapshot(room.sxRules);
           } else {
@@ -457,7 +470,7 @@ export class RoomStartService {
        * `fatal: true`（2026-12-06 裁决 A）：配置长期不可开局 ⇒ **一次终局**取消 + 10007
        * 「已取消」+ 清票 + 归池；retryable 会被匹配扫描器每轮重新成组 ⇒ 无限 10007 + 孤儿房。
        */
-      if (room.mode === 'gold' && variant !== 'tdh' && variant !== 'sx' && (rules as MahjongRulesConfig).huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
+      if (room.mode === 'gold' && variant !== 'tdh' && variant !== 'sx' && variant !== 'ermj' && (rules as MahjongRulesConfig).huazhuMode === 'burn48' && !this.configCache.mahjongSbrGoldEnabled(variant ?? DEFAULT_MAHJONG_VARIANT)) {
         return this.failPdkStart(
           code,
           room,

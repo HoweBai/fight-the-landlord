@@ -331,7 +331,7 @@ describe('GET /api/config（C7 半边）', () => {
         goldRoomEnabled: false,
         friendRoomEnabled: false,
       });
-      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+      expect(Object.keys(cfg.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']);
       // 变体视图只属于麻将（其余玩法不加键）
       expect(cfg.games.doudizhu).not.toHaveProperty('variants');
       expect(cfg.games.paodekuai).not.toHaveProperty('variants');
@@ -839,7 +839,7 @@ describe('games.mahjong.variants.sx（山西麻将配置下发）', () => {
     try {
       const { body } = await probe.get('/api/config');
       expect(Object.keys(body.data)).toHaveLength(23);
-      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+      expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']);
       expect(body.data.games.mahjong.variants.sx).toMatchObject({
         enabled: true,
         entryMultiplier: 30,
@@ -894,7 +894,7 @@ describe('games.mahjong.variants.xzdd_hz/xlch_hz（红中变体配置）', () =>
     try {
       const { body } = await probe.get('/api/config');
       expect(Object.keys(body.data.games.mahjong.variants ?? {})).toEqual([
-        'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx',
+        'xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj',
       ]);
       expect(body.data.games.mahjong.variants.xzdd_hz).toMatchObject({
         enabled: true,

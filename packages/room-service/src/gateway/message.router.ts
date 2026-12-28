@@ -655,7 +655,9 @@ async function handleMatch(
   if (!deps.configCache.gameEnabled(matchGameType)) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
   }
-  if (!deps.configCache.supportsRoomPlayerCount(matchGameType, matchPlayerCount)) {
+  if (
+    !deps.configCache.supportsRoomPlayerCount(matchGameType, matchPlayerCount, matchVariant)
+  ) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
   /**
@@ -818,7 +820,11 @@ async function handleJoin(
     room.status === 'waiting' &&
     Number.isInteger(room.maxPlayers) &&
     room.maxPlayers > 0 &&
-    !deps.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers)
+    !deps.configCache.supportsRoomPlayerCount(
+      roomGameType,
+      room.maxPlayers,
+      roomGameType === 'mahjong' ? (room.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined,
+    )
   ) {
     return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
   }
@@ -900,6 +906,9 @@ async function handleJoin(
   // 斗地主 2 人竞技版：WS 入座客户端能力校验（人数闸已在上面统一检查）。
   if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
     return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+  }
+  if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：

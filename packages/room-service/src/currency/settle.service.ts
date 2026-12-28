@@ -187,6 +187,8 @@ export interface RecordMoneyOutboxEntry {
   /** 多玩法（Task 2.5 / H6）：**旧条目可能缺失** ⇒ 斗地主/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /** 麻将变体（ermj 2 座必带；旧条目缺省兼容 4 座）。 */
+  variant?: MahjongVariant;
 }
 
 /** 一次结算的**纯计算结果**（`computeSettlement` 的产物；写入边与收尾链共用）。 */
@@ -1173,7 +1175,7 @@ export class SettleService {
 
     // ② record.moneyDelta（N 座向量含 0；不齐 ⇒ 入 recordmoney:outbox）
     try {
-      await this.pushMoneyDelta(roomCode, version, computed.deltas, gameType, playerCount);
+      await this.pushMoneyDelta(roomCode, version, computed.deltas, gameType, playerCount, variant);
     } catch (err) {
       incGame(recordWriteFailuresTotal, gameType, 1, { kind: 'money_delta' });
       this.logger.error(
@@ -1233,6 +1235,7 @@ export class SettleService {
     deltas: Array<{ seat: number; delta: number }>,
     gameType: GameType,
     playerCount: number,
+    variant?: MahjongVariant,
   ): Promise<void> {
     const meta = gameMetaOf(gameType, playerCount);
     try {
@@ -1240,6 +1243,7 @@ export class SettleService {
         roomCode,
         gameVersion: version,
         ...(meta ?? {}),
+        ...(gameType === 'mahjong' && variant !== undefined ? { variant } : {}),
         deltas,
       });
       if (coversAllSeats(matched, playerCount)) {
@@ -1268,6 +1272,7 @@ export class SettleService {
         createdAt: Date.now(),
         gameType,
         playerCount,
+        ...(gameType === 'mahjong' && variant !== undefined ? { variant } : {}),
       } satisfies RecordMoneyOutboxEntry),
     );
   }
@@ -1391,6 +1396,7 @@ export class SettleService {
         roomCode: entry.roomCode,
         gameVersion: entry.gameVersion,
         ...(meta ?? {}),
+        ...(gameType === 'mahjong' && entry.variant !== undefined ? { variant: entry.variant } : {}),
         deltas: entry.deltas,
       });
       if (coversAllSeats(matched, playerCount)) {
