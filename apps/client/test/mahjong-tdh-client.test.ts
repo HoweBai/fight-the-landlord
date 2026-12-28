@@ -73,13 +73,24 @@ describe('客户端推倒胡（tdh）展示', () => {
   });
 
   it('非法牌（越界 s/r）回落牌背并带 mj-tile--back 类与「牌背」label', () => {
-    for (const tile of [t(3, 5), t(4, 0), { s: 5, r: 1 } as unknown as Tile]) {
+    for (const tile of [t(3, 5), t(4, 0), { s: 5, r: 5 } as unknown as Tile]) {
       const w = mount(MahjongTile, { props: { tile } });
       const img = w.find('image');
       expect(img.exists()).toBe(true);
       expect(img.attributes('src')).toContain('/my/back.png');
       expect(img.classes()).toContain('mj-tile--back');
       expect(w.attributes('aria-label')).toBe('牌背');
+    }
+  });
+
+  it('花牌（s=5）走文字牌面「梅/兰/竹/菊」并支持鬼角标', () => {
+    const expected = ['梅', '兰', '竹', '菊'];
+    for (let r = 1; r <= 4; r += 1) {
+      const w = mount(MahjongTile, { props: { tile: { s: 5, r }, ghost: true } });
+      expect(w.find('.mj-tile--flower').exists()).toBe(true);
+      expect(w.text()).toContain(expected[r - 1]);
+      expect(w.find('.mj-tile--ghost').exists()).toBe(true);
+      expect(w.attributes('aria-label')).toBe(expected[r - 1]);
     }
   });
 

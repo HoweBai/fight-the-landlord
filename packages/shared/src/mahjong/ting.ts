@@ -104,8 +104,9 @@ export function tingTiles(
   melds: readonly MahjongMeldView[],
   lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
+  ghostTypes: readonly number[] = [],
 ): Tile[] {
-  if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh);
+  if (rules.tdh) return tdhTingTiles(hand, melds, rules.tdh, ghostTypes);
   if (rules.sx) return sxTingTiles(hand, melds, rules.sx);
   if (rules.ermj) return ermjTingTiles(hand, melds);
   return computeTing(hand, melds, lackSuit, rules).tiles;
@@ -116,8 +117,9 @@ export function tingResult(
   melds: readonly MahjongMeldView[],
   lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
+  ghostTypes: readonly number[] = [],
 ): TingResult {
-  if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh);
+  if (rules.tdh) return tdhTingResult(hand, melds, rules.tdh, ghostTypes);
   if (rules.sx) return sxTingResult(hand, melds, rules.sx);
   if (rules.ermj) return ermjTingResult(hand, melds, rules.ermj);
   return computeTing(hand, melds, lackSuit, rules);
@@ -128,6 +130,7 @@ export function isTing(
   melds: readonly MahjongMeldView[],
   lackSuit: MahjongSuit | null,
   rules: MahjongRulesConfig,
+  ghostTypes: readonly number[] = [],
 ): boolean {
-  return tingTiles(hand, melds, lackSuit, rules).length > 0;
+  return tingTiles(hand, melds, lackSuit, rules, ghostTypes).length > 0;
 }

@@ -51,11 +51,16 @@ export class RecordsController {
       throw httpException(ErrCode.BAD_PARAM, 'gameType 必须是 doudizhu、paodekuai 或 mahjong');
     }
     if (playerCount !== undefined) {
-      if (
-        (playerCount !== '2' && playerCount !== '3') ||
-        (gameType !== undefined && gameType !== 'doudizhu')
-      ) {
-        throw httpException(ErrCode.BAD_PARAM, 'playerCount 仅支持 doudizhu 的 2/3 记录查询');
+      const ddzOk =
+        (playerCount === '2' || playerCount === '3') &&
+        (gameType === undefined || gameType === 'doudizhu');
+      const mahjongOk =
+        (playerCount === '2' || playerCount === '4') && gameType === 'mahjong';
+      if (!ddzOk && !mahjongOk) {
+        throw httpException(
+          ErrCode.BAD_PARAM,
+          'playerCount 仅支持 doudizhu 的 2/3 或 mahjong 的 2/4 记录查询',
+        );
       }
     }
     if (variant !== undefined) {
@@ -74,15 +79,16 @@ export class RecordsController {
       const fromMs = from !== undefined ? Number(from) : undefined;
       const toMs = to !== undefined ? Number(to) : undefined;
       const query = { cursor, limit, mode, from: fromMs, to: toMs, variant };
+      const mahjongQuery = { ...query, ...(playerCount === undefined ? {} : { playerCount }) };
       return {
         code: ErrCode.OK,
         data:
-          playerCount === '2'
-            ? await this.recordsService.getMyDdz2Records(userId, query)
-            : gameType === 'paodekuai'
-              ? await this.recordsService.getMyPdkRecords(userId, query)
-              : gameType === 'mahjong'
-                ? await this.recordsService.getMyMahjongRecords(userId, query)
+          gameType === 'mahjong'
+            ? await this.recordsService.getMyMahjongRecords(userId, mahjongQuery)
+            : playerCount === '2'
+              ? await this.recordsService.getMyDdz2Records(userId, query)
+              : gameType === 'paodekuai'
+                ? await this.recordsService.getMyPdkRecords(userId, query)
                 : await this.recordsService.getMyRecords(userId, query),
       };
     } catch (err) {

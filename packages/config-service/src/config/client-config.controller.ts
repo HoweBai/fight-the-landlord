@@ -325,8 +325,17 @@ export class ClientConfigController {
         }
       }
       const rules = this.readMahjongRules(byKey, variant);
+      const supportedPlayerCounts =
+        variant === 'tdh'
+          ? readBoolean(byKey, 'game.mahjong.tdh.twoPlayerEnabled', undefined, false)
+            ? [2, 4]
+            : [4]
+          : variant === 'ermj'
+            ? undefined
+            : [4];
       return {
         enabled: mahjongMaster && readMahjongVariantEnabled(variant),
+        ...(supportedPlayerCounts === undefined ? {} : { supportedPlayerCounts }),
         entryMultiplier,
         baseScoreLevels: readLevels(byKey, `game.levels.mahjong.${variant}`),
         freeRoomEnabled: readBoolean(
@@ -384,9 +393,14 @@ export class ClientConfigController {
       mahjong: {
         // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
         enabled: xzddVariant.enabled ?? false,
-        // 2 人能力随 ermj.enabled 收窄（暗上线期只下发 [4]，不向旧客户端暴露 2 人）。
+        // 2 人能力随 ermj/tdh 变体开关收窄（暗上线期不下发 2 人给旧路径）；
+        // 各变体自己的集合在 variants.<v>.supportedPlayerCounts 下发。
         supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts].filter(
-          (c) => c !== 2 || ermjVariant.enabled === true,
+          (c) =>
+            c !== 2 ||
+            ermjVariant.enabled === true ||
+            (tdhVariant.enabled === true &&
+              byKey.get('game.mahjong.tdh.twoPlayerEnabled') === true),
         ),
         defaultPlayerCount: GAME_META.mahjong.defaultPlayerCount,
         baseScoreLevels: xzddVariant.baseScoreLevels ?? [],

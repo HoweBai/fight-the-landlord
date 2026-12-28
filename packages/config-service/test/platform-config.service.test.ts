@@ -388,6 +388,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.tdh.rakePercent', 0],
   ['game.mahjong.tdh.sbrGoldEnabled', false],
   ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
+  ['game.mahjong.tdh.twoPlayerEnabled', false],
   ['game.levels.mahjong.tdh', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },
@@ -513,14 +514,14 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 187 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 188 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(187);
-    // SEED 176 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    expect(rows).toHaveLength(188);
+    // SEED 188 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
     // 麻将六变体 66 键 + 换三张大厅选项 4 键 + 紧急止血两键）；完整 176 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {

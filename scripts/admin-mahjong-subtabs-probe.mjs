@@ -368,7 +368,7 @@ ok(state.lastPut === null, '拦截不发 PUT');
 // ── 8. 推倒胡：4 子页签 / 错误跳转 ──
 ok(clickIf(window, 'nav-cfg-mahjong-tdh-btn'), '打开广东推倒胡');
 ok(await waitFor(() => cardOf(TDH) !== null), '渲染推倒胡规则卡');
-ok(subNames(TDH).join('/') === '动作与胡牌/流局与时长/计分/牌型倍数表', `推倒胡 4 子页签（实测 ${subNames(TDH).join('/')}）`);
+ok(subNames(TDH).join('/') === '动作与胡牌/流局与时长/计分/鬼牌与买马/二人场覆盖/牌型倍数表', `推倒胡 6 子页签（实测 ${subNames(TDH).join('/')}）`);
 const tdhClaim = fieldOf(TDH, 'claimWindowMs')?.querySelector('input');
 setInput(tdhClaim, '');
 state.lastPut = null;

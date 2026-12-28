@@ -50,7 +50,7 @@ export function assertMahjongVariantPlayerCount(
   where: string,
 ): void {
   const effective = variant ?? 'xzdd';
-  const expected = mahjongVariantPlayerCount(effective);
+  const expected = mahjongVariantPlayerCount(effective, playerCount as 2 | 4);
   if (playerCount !== expected) {
     throw new ConformanceError(
       `${where}：(variant=${effective}, playerCount=${playerCount}) 错配（期望 ${expected}）`,
@@ -66,7 +66,7 @@ export function mahjongMatchPayload(options: {
   mode?: 'random' | 'gold';
   baseScore?: number;
   variant?: MahjongVariant;
-  /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2，其余 ⇒ 4）。 */
+  /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2；tdh 允许 2/4；其余 ⇒ 4）。 */
   playerCount?: 2 | 4;
 } = {}): {
   mode: 'random' | 'gold';
@@ -115,7 +115,7 @@ export async function startMahjongRoom(
     users?: HarnessUser[];
     /** 血流 T34：'xlch' ⇒ 匹配/入座载荷带 variant；'xzdd'/缺省 ⇒ 省略键（旧形状）。 */
     variant?: MahjongVariant;
-    /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2）。 */
+    /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2；tdh 允许 2/4）。 */
     playerCount?: 2 | 4;
   } = {},
 ): Promise<MahjongRoom> {
@@ -249,6 +249,14 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
     if (nonRed) return { ...nonRed };
     const red = view.hand.find(isRedDragon);
     if (red) return { ...red };
+  }
+  if (view.variant === 'tdh' && Array.isArray(view.ghostTypes) && view.ghostTypes.length > 0) {
+    const ghosts = new Set(view.ghostTypes);
+    const tt = (t: Tile): number =>
+      t.s <= 2 ? t.s * 9 + (t.r - 1) : t.s === 3 ? 27 + (t.r - 1) : t.s === 4 ? 31 + (t.r - 1) : 34 + (t.r - 1);
+    const nonGhost = view.hand.find((t) => !ghosts.has(tt(t)));
+    if (nonGhost) return { ...nonGhost };
+    if (view.hand[0]) return { ...view.hand[0] };
   }
   const tile = view.hand[0];
   if (!tile) throw new ConformanceError('mahjong oracle：行动者手牌为空（对局应已结束）');

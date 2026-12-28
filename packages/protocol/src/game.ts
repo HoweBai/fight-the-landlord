@@ -38,7 +38,7 @@ export interface GameCapabilities {
 export interface GameMeta {
   readonly id: GameType;
   readonly name: string;
-  /** 升序；跑得快 = [2,3,4]，斗地主 = [2,3]，麻将 = [2,4]（2 人仅 variant=ermj，见 mahjongVariantPlayerCount）。 */
+  /** 升序；跑得快 = [2,3,4]，斗地主 = [2,3]，麻将 = [2,4]（2 人仅 ermj，或 tdh 且受开关闸住）。 */
   readonly supportedPlayerCounts: readonly number[];
   readonly defaultPlayerCount: number;
   readonly capabilities: GameCapabilities;

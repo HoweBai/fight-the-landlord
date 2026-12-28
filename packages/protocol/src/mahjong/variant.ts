@@ -37,8 +37,13 @@ export const MAHJONG_VARIANT_LABELS: Readonly<Record<MahjongVariant, string>> = 
 });
 
 /** 变体对应的唯一人数（ermj = 2；其余变体 = 4）。单一真源，禁止各层另行推导。 */
-export function mahjongVariantPlayerCount(variant: MahjongVariant): 2 | 4 {
-  return variant === 'ermj' ? 2 : 4;
+export function mahjongVariantPlayerCount(
+  variant: MahjongVariant,
+  playerCount: 2 | 4 = 4,
+): 2 | 4 {
+  if (variant === 'ermj') return 2;
+  if (variant === 'tdh') return playerCount === 2 ? 2 : 4;
+  return 4;
 }
 
 /** 变体开关关闭时的统一文案。 */

@@ -501,18 +501,20 @@ function assertPdkPlayerView(v: unknown, path: string): asserts v is PdkPlayerVi
   }
 }
 
-type TileMode = 'sichuan' | 'sichuan+redDragon' | 'all' | 'wan+honor';
+type TileMode = 'sichuan' | 'sichuan+redDragon' | 'all' | 'wan+honor' | 'tdh38';
 
-function tileModeOfVariant(variant: unknown): TileMode {
+function tileModeOfVariant(variant: unknown, allowFlowers = false): TileMode {
   if (variant === 'ermj') return 'wan+honor';
-  if (variant === 'tdh' || variant === 'sx') return 'all';
+  if (variant === 'tdh') return allowFlowers ? 'tdh38' : 'all';
+  if (variant === 'sx') return 'all';
   if (variant === 'xzdd_hz' || variant === 'xlch_hz') return 'sichuan+redDragon';
   return 'sichuan';
 }
 
 function tileMatchesMode(v: unknown, mode: TileMode): v is Tile {
-  if (mode === 'all') return isTile(v);
-  if (mode === 'wan+honor') return isTile(v) && (v.s === 0 || v.s >= 3);
+  if (mode === 'tdh38') return isTile(v);
+  if (mode === 'all') return isTile(v) && (v as Tile).s <= 4;
+  if (mode === 'wan+honor') return isTile(v) && (v.s === 0 || (v.s >= 3 && v.s <= 4));
   if (mode === 'sichuan+redDragon') return isSichuanOrRedDragonTile(v);
   return isSichuanTile(v);
 }
@@ -522,13 +524,15 @@ function assertTile(v: unknown, path: string, mode: TileMode | boolean = 'sichua
   if (!tileMatchesMode(v, resolved)) {
     throw new ProtocolError(
       `${path} must be a mahjong tile ${
-        resolved === 'all'
-          ? '{s:0..4,r:1..9|4|3}'
-          : resolved === 'wan+honor'
-            ? '{s:0|3|4,r:1..9|4|3}'
-            : resolved === 'sichuan+redDragon'
-            ? '{s:0|1|2,r:1..9} or {s:4,r:1}'
-            : '{s:0|1|2,r:1..9}'
+        resolved === 'tdh38'
+          ? '{s:0..5,r:1..9|4|3|4}'
+          : resolved === 'all'
+            ? '{s:0..4,r:1..9|4|3}'
+            : resolved === 'wan+honor'
+              ? '{s:0|3|4,r:1..9|4|3}'
+              : resolved === 'sichuan+redDragon'
+                ? '{s:0|1|2,r:1..9} or {s:4,r:1}'
+                : '{s:0|1|2,r:1..9}'
       }`,
     );
   }
@@ -539,9 +543,14 @@ function assertTileArray(v: unknown, path: string, mode: TileMode | boolean = 's
   v.forEach((t, i) => assertTile(t, `${path}[${i}]`, mode));
 }
 
-/** 麻将变体对应的唯一人数（ermj = 2；其余 = 4）。 */
-export function mahjongPlayerCountOfVariant(variant: unknown): 2 | 4 {
-  return variant === 'ermj' ? 2 : 4;
+/** 麻将变体允许的人数：ermj 恒 2；tdh 允许 2 或 4；其余恒 4。 */
+export function mahjongPlayerCountOfVariant(
+  variant: unknown,
+  playerCount: 2 | 4 = 4,
+): 2 | 4 {
+  if (variant === 'ermj') return 2;
+  if (variant === 'tdh') return playerCount === 2 ? 2 : 4;
+  return 4;
 }
 
 function assertSeatListUnique(v: unknown, path: string, pc: number): void {
@@ -564,9 +573,12 @@ function assertMahjongVariantPlayerCountPair(
   const isMahjong = v.gameType === 'mahjong' || isMahjongVariant(v.variant);
   if (!isMahjong) return;
   const variant = isMahjongVariant(v.variant) ? v.variant : 'xzdd';
-  if (v.playerCount !== mahjongPlayerCountOfVariant(variant)) {
+  if (
+    (v.playerCount !== 2 && v.playerCount !== 4) ||
+    v.playerCount !== mahjongPlayerCountOfVariant(variant, v.playerCount)
+  ) {
     throw new ProtocolError(
-      `${path}.playerCount (${String(v.playerCount)}) must equal ${mahjongPlayerCountOfVariant(variant)} for mahjong variant ${variant}`,
+      `${path}.playerCount (${String(v.playerCount)}) 不适用于麻将变体 ${variant}`,
     );
   }
 }
@@ -707,6 +719,9 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
     case 'discard':
     case 'concealedGang':
     case 'addedGang':
+      // tdh flowers 模式鬼牌（s=5）允许进入动作载荷，由引擎按规则裁决。
+      assertTile(v.tile, `${path}.tile`, 'tdh38');
+      break;
     case 'declareTing':
       assertTile(v.tile, `${path}.tile`, true);
       break;
@@ -753,12 +768,18 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
   const viewVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
   const pc = v.playerCount as number;
-  if (pc !== mahjongPlayerCountOfVariant(viewVariant)) {
+  if (pc !== mahjongPlayerCountOfVariant(viewVariant, pc as 2 | 4)) {
     throw new ProtocolError(
-      `${path}.playerCount (${pc}) must equal ${mahjongPlayerCountOfVariant(viewVariant)} for variant ${String(v.variant ?? 'xzdd')}`,
+      `${path}.playerCount (${pc}) 不适用于变体 ${String(v.variant ?? 'xzdd')}`,
     );
   }
-  const tileMode = tileModeOfVariant(v.variant);
+  const viewRules = isObj(v.mahjongRules) ? v.mahjongRules : null;
+  const tdhGhost = viewRules && isObj(viewRules.tdh) ? viewRules.tdh.ghost : undefined;
+  const allowFlowers =
+    viewVariant === 'tdh' &&
+    ((isObj(tdhGhost) && tdhGhost.mode === 'flowers') ||
+      (Array.isArray(v.ghostTypes) && v.ghostTypes.some((x) => typeof x === 'number' && x >= 34)));
+  const tileMode = tileModeOfVariant(v.variant, allowFlowers);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
   assertInt(v.seat, `${path}.seat`, 0, pc - 1);
@@ -903,6 +924,33 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (v.declareTingTiles !== undefined) {
     assertTileArray(v.declareTingTiles, `${path}.declareTingTiles`, tileMode);
   }
+  if (v.ghostTypes !== undefined) {
+    if (!Array.isArray(v.ghostTypes)) throw new ProtocolError(`${path}.ghostTypes must be an array`);
+    v.ghostTypes.forEach((t, i) => assertInt(t, `${path}.ghostTypes[${i}]`, 0, 37));
+  }
+  if (v.ghostIndicator !== undefined) {
+    assertTile(v.ghostIndicator, `${path}.ghostIndicator`, 'all');
+  }
+  if (v.maResult !== undefined) {
+    if (v.state !== 'ended') throw new ProtocolError(`${path}.maResult is only allowed in ended state`);
+    assertMahjongMaResult(v.maResult, `${path}.maResult`, pc, tileMode);
+  }
+}
+
+function assertMahjongMaResult(
+  v: unknown,
+  path: string,
+  playerCount: number,
+  tileMode: TileMode,
+): void {
+  if (!isObj(v)) throw new ProtocolError(`${path} must be an object`);
+  assertTileArray(v.tiles, `${path}.tiles`, tileMode);
+  if (!Array.isArray(v.hitsBySeat)) throw new ProtocolError(`${path}.hitsBySeat must be an array`);
+  for (const [i, h] of v.hitsBySeat.entries()) {
+    if (!isObj(h)) throw new ProtocolError(`${path}.hitsBySeat[${i}] must be an object`);
+    assertInt(h.seat, `${path}.hitsBySeat[${i}].seat`, 0, playerCount - 1);
+    assertInt(h.hitCount, `${path}.hitsBySeat[${i}].hitCount`, 0, 16);
+  }
 }
 
 function assertMahjongSettlement(v: unknown, path: string): asserts v is MahjongSettlementResult {
@@ -914,12 +962,22 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
   const settlementVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
   const pc = v.playerCount as number;
-  if (pc !== mahjongPlayerCountOfVariant(settlementVariant)) {
+  if (pc !== mahjongPlayerCountOfVariant(settlementVariant, pc as 2 | 4)) {
     throw new ProtocolError(
-      `${path}.playerCount (${pc}) must equal ${mahjongPlayerCountOfVariant(settlementVariant)} for variant ${String(v.variant ?? 'xzdd')}`,
+      `${path}.playerCount (${pc}) 不适用于变体 ${String(v.variant ?? 'xzdd')}`,
     );
   }
-  const tileMode = tileModeOfVariant(v.variant);
+  const allowSettlementFlowers =
+    settlementVariant === 'tdh' &&
+    ((Array.isArray(v.ghostTypes) && v.ghostTypes.some((x) => typeof x === 'number' && x >= 34)) ||
+      (Array.isArray(v.revealedHands) &&
+        v.revealedHands.some(
+          (h) =>
+            isObj(h) &&
+            Array.isArray(h.tiles) &&
+            h.tiles.some((t) => isTile(t) && t.s === 5),
+        )));
+  const tileMode = tileModeOfVariant(v.variant, allowSettlementFlowers);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);
@@ -955,6 +1013,7 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     if (
       kind !== 'gang' &&
       kind !== 'hu' &&
+      kind !== 'ma' &&
       kind !== 'transfer' &&
       kind !== 'refund' &&
       kind !== 'chajiao' &&
@@ -963,7 +1022,17 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
       throw new ProtocolError(`${ep}.kind is invalid`);
     }
     assertInt(ev.seq, `${ep}.seq`, 1, Number.MAX_SAFE_INTEGER);
-    if (kind === 'gang' || kind === 'hu' || kind === 'huazhu') {
+    if (kind === 'ma') {
+      assertInt(ev.seat, `${ep}.seat`, 0, pc - 1);
+      assertInt(ev.hitCount, `${ep}.hitCount`, 0, 16);
+      assertTileArray(ev.tiles, `${ep}.tiles`, tileMode);
+      if (!Array.isArray(ev.payers)) throw new ProtocolError(`${ep}.payers must be an array`);
+      ev.payers.forEach((x, j) => {
+        if (!isObj(x)) throw new ProtocolError(`${ep}.payers[${j}] must be an object`);
+        assertInt(x.seat, `${ep}.payers[${j}].seat`, 0, pc - 1);
+        assertNum(x.amount, `${ep}.payers[${j}].amount`);
+      });
+    } else if (kind === 'gang' || kind === 'hu' || kind === 'huazhu') {
       assertInt(ev.seat, `${ep}.seat`, 0, pc - 1);
       if (kind === 'hu') {
         if (ev.fromSeat !== null && ev.fromSeat !== undefined) {
@@ -1049,6 +1118,14 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     }
   }
   if (v.rulesPreset !== undefined) assertStr(v.rulesPreset, `${path}.rulesPreset`);
+  if (v.ghostTypes !== undefined) {
+    if (!Array.isArray(v.ghostTypes)) throw new ProtocolError(`${path}.ghostTypes must be an array`);
+    v.ghostTypes.forEach((t, i) => assertInt(t, `${path}.ghostTypes[${i}]`, 0, 37));
+  }
+  if (v.ghostIndicator !== undefined) assertTile(v.ghostIndicator, `${path}.ghostIndicator`, 'all');
+  if (v.maResult !== undefined) {
+    assertMahjongMaResult(v.maResult, `${path}.maResult`, pc, tileMode);
+  }
 }
 
 function assertGameView(v: unknown, path: string): asserts v is GameView {
@@ -1329,9 +1406,9 @@ export function validateOutbound(msg: unknown): ServerMessage {
           if (payloadVariant === 'ermj') {
             throw new ProtocolError('$.payload.playerCount is required for variant ermj');
           }
-        } else if (p.playerCount !== mahjongPlayerCountOfVariant(payloadVariant)) {
+        } else if (p.playerCount !== mahjongPlayerCountOfVariant(payloadVariant, p.playerCount as 2 | 4)) {
           throw new ProtocolError(
-            `$.payload.playerCount (${String(p.playerCount)}) must equal ${mahjongPlayerCountOfVariant(payloadVariant)} for variant ${payloadVariant}`,
+            `$.payload.playerCount (${String(p.playerCount)}) 不适用于变体 ${payloadVariant}`,
           );
         }
         const upper = (p.playerCount === undefined ? 4 : (p.playerCount as number)) - 1;

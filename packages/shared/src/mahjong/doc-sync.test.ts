@@ -74,7 +74,7 @@ describe('mahjong doc-sync', () => {
   it('§8 记录七变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 187 键').toContain('187');
+    expect(section, '§8 应写明全平台 188 键').toContain('188');
     expect(section).toContain('七变体');
 
     // 保留域总闸（两变体共用）。
@@ -156,6 +156,13 @@ describe('mahjong doc-sync', () => {
     for (const keyword of ['136 张', '不能吃', '抢补杠胡', '包三家', '黄庄', '首版不做']) {
       expect(tdhDoc, keyword).toContain(keyword);
     }
+    expect(DEFAULT_TDH_RULES.twoPlayer.drawWallLeft).toBe(4);
+    expect(DEFAULT_TDH_RULES.twoPlayer.refundGangOnDraw).toBe(true);
+    expect(DEFAULT_TDH_RULES.twoPlayer.maCount).toBe(4);
+    expect(DEFAULT_TDH_RULES.twoPlayer.ghost.mode).toBe('flowers');
+    for (const keyword of ['二人场', '梅兰竹菊', '翻马', '无鬼加倍', '满鬼', '买马']) {
+      expect(tdhDoc, keyword).toContain(keyword);
+    }
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('136 张');
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('广东推倒胡');
     expect(MAHJONG_TDH_RULE_SUMMARY).toContain('底分 × 牌型最大倍数');
@@ -195,7 +202,7 @@ describe('红中变体 S1 文档锚点', () => {
   it('§8 写明七变体/187/chengdu_hz 与红中两节点', () => {
     const section = extractSection('## 8.');
     expect(section).toContain('七变体');
-    expect(section).toContain('187');
+    expect(section).toContain('188');
     expect(section).toContain('chengdu_hz');
     expect(section).toContain('红中血战到底');
     expect(section).toContain('红中血流成河');

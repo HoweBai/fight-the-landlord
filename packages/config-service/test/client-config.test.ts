@@ -141,6 +141,7 @@ describe('GET /api/config（C7 半边）', () => {
           variants: {
             xzdd: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,
@@ -151,6 +152,7 @@ describe('GET /api/config（C7 半边）', () => {
             },
             xlch: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,
@@ -161,6 +163,7 @@ describe('GET /api/config（C7 半边）', () => {
             },
             xzdd_hz: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,
@@ -171,6 +174,7 @@ describe('GET /api/config（C7 半边）', () => {
             },
             xlch_hz: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,
@@ -181,6 +185,7 @@ describe('GET /api/config（C7 半边）', () => {
             },
             tdh: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,
@@ -190,6 +195,7 @@ describe('GET /api/config（C7 半边）', () => {
             },
             sx: {
               enabled: false,
+              supportedPlayerCounts: [4],
               entryMultiplier: 10,
               baseScoreLevels: defaultMahjongLevels,
               freeRoomEnabled: false,

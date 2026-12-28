@@ -101,6 +101,26 @@ const CANONICAL_DEFAULTS = {
       daSiXi: 10,
       shiSanYao: 10,
     },
+    ghost: {
+      mode: 'none',
+      discardable: false,
+      fullGhostsHu: true,
+      noGhostMultiplier: 2,
+      manGuiFan: 6,
+    },
+    maCount: 0,
+    twoPlayer: {
+      drawWallLeft: 4,
+      refundGangOnDraw: true,
+      ghost: {
+        mode: 'flowers',
+        discardable: false,
+        fullGhostsHu: true,
+        noGhostMultiplier: 2,
+        manGuiFan: 6,
+      },
+      maCount: 4,
+    },
   },
 };
 /** 管理端 GET 拿到的归一化完整对象（含四川遗留字段）。 */
@@ -196,8 +216,8 @@ async function runMainScenario() {
   const w = dom.window;
   const card = cardOf(w);
   ok(card !== null, '打开广东推倒胡域后渲染规则卡');
-  ok(cqa(card, '.mj-group').length === 5, `5 个分组（实测 ${cqa(card, '.mj-group').length}）`);
-  ok(cqa(card, '.mj-field').length === 18, `18 个字段控件（实测 ${cqa(card, '.mj-field').length}）`);
+  ok(cqa(card, '.mj-group').length === 8, `8 个分组（实测 ${cqa(card, '.mj-group').length}）`);
+  ok(cqa(card, '.mj-field').length === 26, `26 个字段控件（实测 ${cqa(card, '.mj-field').length}）`);
   const fanRows = cqa(card, '.mj-fan-row');
   ok(fanRows.length === 17, `牌型表 17 行（实测 ${fanRows.length}）`);
   ok(card.querySelector('.mj-fan-group')?.tagName === 'DETAILS', '牌型组是可折叠 details');

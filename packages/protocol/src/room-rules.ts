@@ -36,8 +36,10 @@ import {
 import { assertMahjongRulesVariant } from './mahjong/sx-rules';
 import {
   DEFAULT_TDH_RULES,
+  MAHJONG_TDH_GHOST_MODES,
   MAHJONG_TDH_MULTIPLIER_KEYS,
   type TdhGangScores,
+  type TdhGhostMode,
   type TdhMultipliers,
   type TdhRulesConfig,
 } from './mahjong/tdh-rules';
@@ -309,6 +311,8 @@ export interface TdhRoomRulesOverrides {
   drawWallLeft?: number;
   gangScores?: Partial<TdhGangScores>;
   multipliers?: Partial<TdhMultipliers>;
+  maCount?: number;
+  ghost?: { mode?: TdhGhostMode };
 }
 
 export interface HzRoomRulesOverrides {
@@ -354,6 +358,8 @@ const TDH_KEY_SET = new Set<string>([
   'drawWallLeft',
   'gangScores',
   'multipliers',
+  'maCount',
+  'ghost',
 ]);
 const HZ_KEY_SET = new Set<string>(['hongzhong', 'wildcard', 'fan', 'other']);
 const HZ_HONGZHONG_KEYS = ['discardable', 'discardHuable', 'discardMeldable', 'meldable', 'exchangeable'] as const;
@@ -472,6 +478,24 @@ function parseTdhOverrides(input: unknown): TdhRoomRulesOverrides {
       1,
       10,
     );
+  }
+  if (input.maCount !== undefined) {
+    out.maCount = intIn('mahjongRules.tdh.maCount', input.maCount, 0, 8);
+  }
+  if (input.ghost !== undefined) {
+    if (!isObj(input.ghost)) throw new ProtocolError('mahjongRules.tdh.ghost 必须是对象');
+    assertAllowedKeys('mahjongRules.tdh.ghost', input.ghost, new Set(['mode']));
+    if (input.ghost.mode !== undefined) {
+      if (
+        typeof input.ghost.mode !== 'string' ||
+        !(MAHJONG_TDH_GHOST_MODES as readonly string[]).includes(input.ghost.mode)
+      ) {
+        throw new ProtocolError(
+          `mahjongRules.tdh.ghost.mode 必须是 ${MAHJONG_TDH_GHOST_MODES.join(' | ')}`,
+        );
+      }
+      out.ghost = { mode: input.ghost.mode as TdhGhostMode };
+    }
   }
   return out as TdhRoomRulesOverrides;
 }
@@ -628,13 +652,36 @@ export function mergeMahjongRoomRules(
     }
     const baseTdh: TdhRulesConfig = base.tdh ?? DEFAULT_TDH_RULES;
     const ov = overrides.tdh ?? {};
+    const mergedTwoPlayer = {
+      ...baseTdh.twoPlayer,
+      ...(ov.allowChi === undefined ? {} : { allowChi: ov.allowChi }),
+      ...(ov.allowDiscardWin === undefined ? {} : { allowDiscardWin: ov.allowDiscardWin }),
+      ...(ov.allowMultiWin === undefined ? {} : { allowMultiWin: ov.allowMultiWin }),
+      ...(ov.allowRobKong === undefined ? {} : { allowRobKong: ov.allowRobKong }),
+      ...(ov.drawWallLeft === undefined ? {} : { drawWallLeft: ov.drawWallLeft }),
+      ...(ov.refundGangOnDraw === undefined ? {} : { refundGangOnDraw: ov.refundGangOnDraw }),
+      ...(ov.maCount === undefined ? {} : { maCount: ov.maCount }),
+      ghost: {
+        ...baseTdh.twoPlayer.ghost,
+        ...(ov.ghost?.mode === undefined ? {} : { mode: ov.ghost.mode }),
+      },
+    };
     const mergedTdh: Record<string, unknown> = {
       ...baseTdh,
       gangScores: { ...baseTdh.gangScores, ...(ov.gangScores ?? {}) },
       multipliers: { ...baseTdh.multipliers, ...(ov.multipliers ?? {}) },
+      twoPlayer: mergedTwoPlayer,
     };
     for (const [key, value] of Object.entries(ov)) {
-      if (key === 'gangScores' || key === 'multipliers' || value === undefined) continue;
+      if (
+        key === 'gangScores' ||
+        key === 'multipliers' ||
+        key === 'maCount' ||
+        key === 'ghost' ||
+        value === undefined
+      ) {
+        continue;
+      }
       mergedTdh[key] = value;
     }
     const parsed = parseMahjongRules({

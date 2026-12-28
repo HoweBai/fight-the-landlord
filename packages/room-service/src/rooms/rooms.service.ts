@@ -813,12 +813,15 @@ export class RoomsService {
         mahjongVariantUnavailableMessage(roomVariant),
       );
     }
-    // 斗地主 2 人竞技版：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座；人数闸已在上面统一检查）。
+    // 斗地主 2 人竞技版 / 麻将 tdh 2 人：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座）。
     if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
     }
     if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
+    }
+    if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);

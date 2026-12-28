@@ -9,7 +9,14 @@ import {
   parseMahjongRulesSnapshot,
   parseMahjongRules,
 } from './rules';
-import { DEFAULT_TDH_RULES, parseTdhRules, tdhRulesOf } from './tdh-rules';
+import {
+  DEFAULT_TDH_GHOST_RULES,
+  DEFAULT_TDH_RULES,
+  DEFAULT_TDH_TWO_PLAYER_RULES,
+  parseTdhRules,
+  resolveTdhRulesForPlayerCount,
+  tdhRulesOf,
+} from './tdh-rules';
 
 describe('广东推倒胡规则 preset（tuidaohu）', () => {
   it('默认值 = DEFAULT_TUIDAOHU_RULES，嵌套 tdh = DEFAULT_TDH_RULES', () => {
@@ -88,5 +95,55 @@ describe('广东推倒胡规则 preset（tuidaohu）', () => {
     expect(parseMahjongRules(DEFAULT_TUIDAOHU_RULES_INPUT)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
     expect(parseMahjongRulesSnapshot(DEFAULT_TUIDAOHU_RULES)).toEqual(JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)));
     expect(() => parseMahjongRules(DEFAULT_TUIDAOHU_RULES)).toThrow(ProtocolError);
+  });
+
+  it('resolveTdhRulesForPlayerCount：2 人默认覆盖、4 人强制无鬼无马、深合并与校验', () => {
+    const two = resolveTdhRulesForPlayerCount(DEFAULT_TDH_RULES, 2);
+    expect(two.drawWallLeft).toBe(DEFAULT_TDH_TWO_PLAYER_RULES.drawWallLeft);
+    expect(two.refundGangOnDraw).toBe(true);
+    expect(two.maCount).toBe(DEFAULT_TDH_TWO_PLAYER_RULES.maCount);
+    expect(two.ghost.mode).toBe(DEFAULT_TDH_TWO_PLAYER_RULES.ghost.mode);
+    expect(two.fanTable.qingYiSe).toBe(4);
+
+    const four = resolveTdhRulesForPlayerCount(
+      { ...DEFAULT_TDH_RULES, maCount: 4, ghost: { ...DEFAULT_TDH_GHOST_RULES, mode: 'flowers' } },
+      4,
+    );
+    expect(four.ghost.mode).toBe('none');
+    expect(four.maCount).toBe(0);
+    expect(four.drawWallLeft).toBe(10);
+
+    const parsed = parseTdhRules({
+      twoPlayer: {
+        drawWallLeft: 6,
+        ghost: { mode: 'baiBan', noGhostMultiplier: 4 },
+        maCount: 2,
+        multipliers: { selfDraw: 3 },
+      },
+    });
+    expect(parsed.twoPlayer.drawWallLeft).toBe(6);
+    expect(parsed.twoPlayer.ghost).toEqual({
+      ...DEFAULT_TDH_GHOST_RULES,
+      mode: 'baiBan',
+      noGhostMultiplier: 4,
+    });
+    const merged = resolveTdhRulesForPlayerCount(parsed, 2);
+    expect(merged.drawWallLeft).toBe(6);
+    expect(merged.maCount).toBe(2);
+    expect(merged.ghost.mode).toBe('baiBan');
+    expect(merged.multipliers.selfDraw).toBe(3);
+    expect(merged.multipliers.menQing).toBe(2);
+
+    for (const bad of [
+      { ghost: { mode: 'bogus' } },
+      { ghost: { noGhostMultiplier: 0 } },
+      { maCount: 9 },
+      { twoPlayer: { unknown: 1 } },
+      { twoPlayer: { ghost: { mode: 'bogus' } } },
+      { twoPlayer: { drawWallLeft: 33 } },
+      { twoPlayer: { maCount: -1 } },
+    ]) {
+      expect(() => parseTdhRules(bad as never), JSON.stringify(bad)).toThrow(ProtocolError);
+    }
   });
 });

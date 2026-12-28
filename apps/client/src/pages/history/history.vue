@@ -28,7 +28,7 @@
  * **行为与「onReachBottom 翻页」一致**，且三端可用。
  */
 import { computed, onMounted, ref } from 'vue';
-import { DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from '@fight-the-landlord/protocol';
+import { tileFromType, tileLabel, DEFAULT_MAHJONG_VARIANT, type MahjongVariant } from '@fight-the-landlord/protocol';
 import type { Ddz2Record, MahjongRecordView, MyRecord, MyRecordPlayer, PdkRecord } from '../../net/rest';
 import * as rest from '../../net/rest';
 import { dispatchRestFailure } from '../../net/errors';
@@ -959,6 +959,18 @@ onMounted(() => {
                   <text class="history__expand">{{ card.open ? '收起' : '展开' }}</text>
                 </view>
               </button>
+
+              <view v-if="card.record.maResult || card.record.ghostTypes?.length || card.record.ghostIndicator" class="history__row">
+                <text v-if="card.record.maResult" class="history__mode">
+                  买马：{{ card.record.maResult.tiles.map((t) => tileLabel(t)).join(' ') }}
+                </text>
+                <text v-if="card.record.ghostTypes?.length" class="history__mode">
+                  鬼牌：{{ card.record.ghostTypes.map((t) => tileLabel(tileFromType(t))).join(' ') }}
+                </text>
+                <text v-if="card.record.ghostIndicator" class="history__mode">
+                  指示牌：{{ tileLabel(card.record.ghostIndicator) }}
+                </text>
+              </view>
 
               <view v-if="card.open" class="history__detail">
                 <view v-for="p in card.record.seats" :key="p.seat" class="history__player">

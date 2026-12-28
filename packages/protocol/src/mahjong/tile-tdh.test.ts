@@ -29,10 +29,13 @@ describe('Tile 34 牌扩展（27 位四川保持）', () => {
     expect(isTile(t(4, 3))).toBe(true);
     expect(isSichuanTile(t(3, 1))).toBe(false);
     expect(isSichuanTile(t(0, 1))).toBe(true);
+    expect(isTile({ s: 5, r: 1 })).toBe(true);
+    expect(isTile({ s: 5, r: 4 })).toBe(true);
     for (const bad of [
       t(3, 5),
       t(4, 4),
-      { s: 5, r: 1 },
+      { s: 5, r: 5 },
+      { s: 5, r: 0 },
       { s: 0, r: 0 },
       { s: 0, r: 10 },
       null,

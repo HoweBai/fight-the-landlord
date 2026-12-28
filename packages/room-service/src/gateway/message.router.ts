@@ -903,12 +903,15 @@ async function handleJoin(
     );
   }
 
-  // 斗地主 2 人竞技版：WS 入座客户端能力校验（人数闸已在上面统一检查）。
+  // 斗地主 2 人竞技版 / 麻将 tdh 2 人：WS 入座客户端能力校验（人数闸已在上面统一检查）。
   if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
     return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
   }
   if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
     return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
+  }
+  if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
+    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：
