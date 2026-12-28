@@ -10,8 +10,9 @@ import { huHistoryOf, lastHuOf, settleMahjong, variantOf } from '@fight-the-land
 
 export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelope {
   const variant = variantOf(session);
-  const handTypes: 27 | 34 = variant === 'tdh' || variant === 'sx' || isHongzhongVariant(variant) ? 34 : 27;
-  let deltas = [0, 0, 0, 0];
+  const handTypes: 27 | 34 =
+    variant === 'tdh' || variant === 'sx' || variant === 'ermj' || isHongzhongVariant(variant) ? 34 : 27;
+  let deltas: number[] = new Array<number>(session.players.length).fill(0);
   let burn: MahjongRecordEnvelope['resultSummary']['burn'] = [];
   let rakeTotal = 0;
   let writtenOff: MahjongRecordEnvelope['resultSummary']['writtenOff'] = [];
@@ -39,7 +40,7 @@ export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelo
   return {
     startedAt: session.createdAt,
     gameType: 'mahjong',
-    playerCount: 4,
+    playerCount: session.playerCount as 2 | 4,
     variant,
     dealerSeat: session.dealerSeat,
     rules: session.rules,

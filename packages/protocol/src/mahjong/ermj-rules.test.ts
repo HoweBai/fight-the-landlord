@@ -19,6 +19,7 @@ import {
   toErmjRulesInput,
 } from '../index';
 import { ProtocolError } from '../validate';
+import type { ConfigKey } from '../config';
 
 const DEFAULT = {
   allowDiscardWin: true,
@@ -169,7 +170,7 @@ describe('config：ermj 11 键与 187 总数', () => {
   ];
 
   it('CONFIG_KEYS 含 11 键且总数 187', () => {
-    for (const key of KEYS) expect(CONFIG_KEYS).toContain(key);
+    for (const key of KEYS) expect(CONFIG_KEYS).toContain(key as ConfigKey);
     expect(CONFIG_KEYS).toHaveLength(187);
   });
 
@@ -182,7 +183,7 @@ describe('config：ermj 11 键与 187 总数', () => {
       'game.mahjong.ermj.freeBotFillEnabled',
       'game.mahjong.ermj.goldBotFillEnabled',
       'game.mahjong.ermj.sbrGoldEnabled',
-    ]) {
+    ] as const) {
       expect(parseConfigValue(key, true)).toBe(true);
       expect(() => parseConfigValue(key, 'true')).toThrow();
     }

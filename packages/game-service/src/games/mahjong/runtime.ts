@@ -2,6 +2,7 @@
 import {
   assertMahjongRulesVariant,
   GAME_META,
+  mahjongVariantPlayerCount,
   type GameType,
   type GameView,
   type MahjongPlayerView,
@@ -55,11 +56,13 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
     if (input.gameType !== 'mahjong') {
       throw new Error(`MahjongRuntime.create requires gameType=mahjong, got ${input.gameType}`);
     }
-    if (input.playerCount !== 4) {
-      throw new Error(`mahjong requires playerCount 4, got ${String(input.playerCount)}`);
+    const variant = input.variant ?? 'xzdd';
+    if (input.playerCount !== mahjongVariantPlayerCount(variant)) {
+      throw new Error(
+        `mahjong variant ${variant} requires playerCount ${mahjongVariantPlayerCount(variant)}, got ${String(input.playerCount)}`,
+      );
     }
     const rules = parseMahjongRulesSnapshot(input.rules);
-    const variant = input.variant ?? 'xzdd';
     assertMahjongRulesVariant(variant, rules);
     const ordered = [...input.players].sort((a, b) => a.seat - b.seat);
     const session = createMahjongSession({

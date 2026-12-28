@@ -10,6 +10,7 @@ import {
   parseDdzRules,
   parseDdzHandRules,
   parseMahjongVariant,
+  mahjongVariantPlayerCount,
   supportsPlayerCount,
   type GameType,
   type MahjongVariant,
@@ -373,6 +374,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
         if (!Array.isArray(mahjong.players)) {
           throw new Error('corrupt mahjong session');
         }
+        if (typeof mahjong.playerCount === 'number' && mahjong.players.length !== mahjong.playerCount) {
+          throw new Error('corrupt mahjong session: player count mismatch');
+        }
         mahjong.variant = variantOf(mahjong);
         mahjong.players = mahjong.players.map((p) => ({
           ...p,
@@ -507,6 +511,16 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new GameError(ErrCode.BAD_PARAM, err.message);
         }
         throw err;
+      }
+    }
+
+    if (gameType === 'mahjong') {
+      const expected = mahjongVariantPlayerCount(variant ?? 'xzdd');
+      if (playerCount !== expected) {
+        throw new GameError(
+          ErrCode.GAME_UNAVAILABLE,
+          `麻将变体 ${variant ?? 'xzdd'} 不支持 ${playerCount} 人（应为 ${expected}）`,
+        );
       }
     }
 
