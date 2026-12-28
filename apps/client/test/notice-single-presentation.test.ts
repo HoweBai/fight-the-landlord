@@ -54,7 +54,7 @@ describe('单次呈现', () => {
 
   it('10008 死态 + 同文 transport：只渲染带重试的死态项', () => {
     setSession(
-      { level: 'error', text: '当前客户端已暂停服务，请稍后再试或更换客户端', source: 'transport' },
+      { level: 'error', text: '当前版本已暂停服务，请稍后再试或升级版本', source: 'transport' },
       { phase: 'dead', attempt: 0, deadReason: 'server_rejected', deadCode: ErrCode.CLIENT_DISABLED },
     );
     const wrapper = mount(NoticeStack, { props: { surface: 'lobby', items: [] } });

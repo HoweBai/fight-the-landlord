@@ -532,13 +532,13 @@ describe('玩法页的匹配按钮（§6.3 / R51）', () => {
     await flushPromises();
     socket.emittedOf('room.match')[0]!.ack(null, {
       code: 14003,
-      message: '金币不足：该场次需要 ≥ 800',
+      message: '金币不足：该场次需要金币 ≥ 800',
     });
     await flushPromises();
 
     expect(
       wrapper.find('[data-notice-id="session-notice"] .notice__text').text(),
-    ).toContain('金币不足：该场次需要 ≥ 800');
+    ).toContain('金币不足：该场次需要金币 ≥ 800');
     // Task 9 来源分流：WS ack 非 0 只由 session notice 呈现，页面不得再写本地文案。
     expect(wrapper.find('[data-notice-id="game-error"]').exists()).toBe(false);
   });
@@ -1118,7 +1118,7 @@ describe('login.vue 登录成功后重建会话', () => {
     await flushPromises();
 
     expect(flat(wrapper.find('[data-notice-id="auth"] .notice__text').text())).toBe(
-      '当前客户端已暂停服务，请稍后再试或更换客户端',
+      '当前版本已暂停服务，请稍后再试或升级版本',
     );
     expect(flat(wrapper.text()), '以客户端文案为准：不得显示服务端 message').not.toContain(
       '服务端自己的短说明',

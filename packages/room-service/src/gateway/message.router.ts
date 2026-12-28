@@ -718,7 +718,7 @@ async function handleMatch(
     // 读（2026-12-05 两变体完整平行；缺键回落 xzdd → 10）；xzdd/其它玩法逐字不变。
     const needed = baseScore * deps.configCache.entryMultiplier(matchGameType, matchVariant);
     if (balance < needed) {
-      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要 ≥ ${needed}`);
+      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要金币 ≥ ${needed}`);
     }
   }
 
@@ -905,10 +905,10 @@ async function handleJoin(
 
   // 斗地主 2 人竞技版：WS 入座客户端能力校验（人数闸已在上面统一检查）。
   if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人斗地主，请更新版本后再试');
   }
   if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人麻将，请更新版本后再试');
   }
 
   // 座位必须从**真实**的 `room.players` 上取，而且取的是 `Seat.seat`（R128）：

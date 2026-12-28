@@ -91,7 +91,7 @@ describe('auth store 的持久化与登出（§5.1）', () => {
     expect(auth.loggedIn).toBe(false);
     expect(auth.page).toBe('login');
     // Task 5：技术细节（code=…）不再带给玩家 —— 中性文案；异常进 reporter。
-    expect(auth.error).toBe('服务端登出未成功，本地会话已清除');
+    expect(auth.error).toBe('退出登录时网络异常，本地账号已退出');
   });
 
   /**
@@ -111,7 +111,7 @@ describe('auth store 的持久化与登出（§5.1）', () => {
 
     await auth.signOut();
 
-    expect(auth.error).toBe('服务端登出失败，本地会话已清除');
+    expect(auth.error).toBe('退出登录时网络异常，本地账号已退出');
     expect(auth.error).not.toContain('Failed to fetch');
     expect(reportError).toHaveBeenCalledWith('auth.signOut', expect.any(TypeError));
     expect(loadSession()).toBeNull();

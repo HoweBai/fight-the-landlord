@@ -1322,7 +1322,7 @@ async function buyCardCounter(kind: "game" | "hour"): Promise<void> {
   if (unitPrice === null || unitPrice <= 0) return;
   const totalPrice = unitPrice * count;
   if (ccBlocked(totalPrice)) {
-    setCcError(ccBlockWarning.value || "金币不足");
+    setCcError(ccBlockWarning.value || "金币不足，请先补充金币");
     return;
   }
   const label =
@@ -1404,11 +1404,11 @@ async function sendCardCounterPurchase(pending: PendingCardCounterPurchase): Pro
       }
       case ErrCode.E_CARD_COUNTER_REQUEST_CONFLICT:
         clearPendingCardCounterPurchase();
-        setCcError("请求号冲突，请重新购买");
+        setCcError("购买未完成，请重新购买");
         return;
       case ErrCode.E_INSUFFICIENT_FUNDS:
         clearPendingCardCounterPurchase();
-        setCcError("金币不足");
+        setCcError("金币不足，请先补充金币");
         return;
       case ErrCode.E_CARD_COUNTER_UNAVAILABLE:
         clearPendingCardCounterPurchase();
@@ -2076,7 +2076,7 @@ async function createAndJoin(replayed = false) {
     roomCode = (res.data?.code ?? "").trim().toUpperCase();
     if (!roomCode) {
       // 服务端没给房号就没法进房：如实报错，**不**编一个房号
-      showGameError("game-error", "创建房间失败：服务端未返回房号");
+      showGameError("game-error", "创建房间失败，未获取到房间号，请重试");
       return;
     }
     joinCode.value = roomCode;

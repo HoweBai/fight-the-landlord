@@ -277,7 +277,7 @@ const levelsEmpty = ref(false);
 function setLevelsFailure(): void {
   levelsFailed.value = true;
   levelsEmpty.value = false;
-  notices.setNotice("levels", "档位表加载失败，请稍后重试", {
+  notices.setNotice("levels", "场次信息加载失败，请稍后重试", {
     level: "error",
     durationMs: 0,
     priority: "critical",
@@ -533,7 +533,7 @@ function enterLevel(baseScore: number, variant: MahjongVariant) {
   markSelectionTouched();
   const need = lockedNeed(baseScore);
   if (need !== null) {
-    notices.setNotice('entry', `金币不足：该场次需要 ≥ ${need}`, { level: 'warn' });
+    notices.setNotice('entry', `金币不足：该场次需要金币 ≥ ${need}`, { level: 'warn' });
     return;
   }
   store.setSelectedBaseScore(baseScore);
@@ -1412,9 +1412,9 @@ onUnmounted(() => stopBgm());
             三态互斥（Task 8）：失败 / 空表 / 加载中 —— 都是**静态状态位**，
             具体原因与「重试」出口在浮层 `levels` 项（关掉浮层后仍能区分三种状态）。
           -->
-          <text v-else-if="levelsFailed" class="lobby__levels-empty">档位表加载失败，请稍后重试</text>
-          <text v-else-if="levelsEmpty" class="lobby__levels-empty">档位表为空，暂无可用档位</text>
-          <text v-else class="lobby__levels-empty">底分档位表加载中…</text>
+          <text v-else-if="levelsFailed" class="lobby__levels-empty">场次信息加载失败，请稍后重试</text>
+          <text v-else-if="levelsEmpty" class="lobby__levels-empty">暂无可选场次</text>
+          <text v-else class="lobby__levels-empty">场次加载中…</text>
         </view>
       </view>
 

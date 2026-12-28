@@ -104,7 +104,7 @@ export function connectionDeadCopy(state: ConnectionState): ConnectionCopy {
     ) {
       return { title, message: authErrorMessage(state.deadCode, '连接'), canRetry, canRelogin };
     }
-    return { title, message: '服务端主动断开了连接。', canRetry, canRelogin };
+    return { title, message: '连接已断开，请重新连接', canRetry, canRelogin };
   }
   return {
     title: '连接已断开',
@@ -130,5 +130,5 @@ export function connectionKickMessage(code: number | null): string {
   if (code === ErrCode.RATE_LIMITED) {
     return RATE_LIMITED_MESSAGE;
   }
-  return code === null ? '服务端主动断开了连接。' : '连接已被服务端断开。';
+  return '连接已断开，请重新连接';
 }

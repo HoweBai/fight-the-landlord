@@ -161,7 +161,7 @@ export const useAuthStore = defineStore('auth', {
     ): Promise<void> {
       if (res.code === 0) {
         // code 0 却没有 data：§11.1 里 code 0 = 成功，这是契约被违反，没有错误码可分派 —— 必须显式报错
-        this.error = `${label}失败：服务端未返回会话数据`;
+        this.error = `${label}失败，请稍后重试`;
         return;
       }
       await dispatchRestFailure(res, {
@@ -334,12 +334,12 @@ export const useAuthStore = defineStore('auth', {
           const res = await rest.logout(accessToken, refreshToken);
           if (res.code !== 0) {
             // Task 5：中性化 —— 码/技术串只进日志，不给玩家看（`res` 细节由调用栈持有）。
-            this.error = '服务端登出未成功，本地会话已清除';
+            this.error = '退出登录时网络异常，本地账号已退出';
           }
         }
       } catch (error) {
         // 服务端不可达不阻塞本地登出；原始异常进 reporter。
-        this.error = '服务端登出失败，本地会话已清除';
+        this.error = '退出登录时网络异常，本地账号已退出';
         reportError('auth.signOut', error);
       }
       this.clearLocalSession();

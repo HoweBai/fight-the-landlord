@@ -226,7 +226,7 @@ watch(
         LEAVE_TIMEOUT_MS,
       );
     }
-    notices.setNotice("ddz-unsupported", "当前客户端暂不支持该人数的斗地主，已返回大厅", {
+    notices.setNotice("ddz-unsupported", "暂不支持该人数的斗地主，已返回大厅", {
       level: "warn",
     });
     store.reset();
@@ -254,7 +254,7 @@ watch(
         LEAVE_TIMEOUT_MS,
       );
     }
-    notices.setNotice("pdk-unsupported", "当前客户端暂不支持该人数的跑得快，已返回大厅", {
+    notices.setNotice("pdk-unsupported", "暂不支持该人数的跑得快，已返回大厅", {
       level: "warn",
     });
     store.reset();

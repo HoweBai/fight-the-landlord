@@ -63,4 +63,31 @@ describe('玩家文案：上下文优先级', () => {
       }
     }
   });
+
+  it('14001/14002/14010 使用固定玩家文案，不透传服务端内部 message', () => {
+    expect(
+      playerMessage(ErrCode.E_INSUFFICIENT_FUNDS, {
+        context: 'action',
+        serverMessage: 'ownerId=u1 余额不足：整批回滚（delta=-10）',
+      }),
+    ).toBe('金币不足，请先补充金币');
+    expect(
+      playerMessage(ErrCode.E_ACTION_CONFLICT, {
+        context: 'rest',
+        serverMessage: 'actionId=admin:c1 已被不同载荷使用（同 id 不同内容）',
+      }),
+    ).toBe('操作状态已变化，请稍后重试');
+    expect(
+      playerMessage(ErrCode.E_CARD_COUNTER_REQUEST_CONFLICT, {
+        context: 'action',
+        serverMessage: '请求号冲突：请换一个新的请求号重试',
+      }),
+    ).toBe('购买未完成，请重新购买');
+    expect(
+      playerMessage(ErrCode.E_ENTRY_THRESHOLD, {
+        context: 'action',
+        serverMessage: '金币不足：该场次需要金币 ≥ 800',
+      }),
+    ).toBe('金币不足：该场次需要金币 ≥ 800');
+  });
 });

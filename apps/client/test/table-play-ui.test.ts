@@ -466,7 +466,7 @@ describe('「返回大厅」确认退出流（C9-C12）', () => {
     expect(
       wrapper.find('[data-notice-id="session-notice"] .notice__text').text(),
       '正对照：真实拒绝必须由 NoticeStack 呈现在页面里',
-    ).toBe('服务端判定这手牌不合法，换一手再试');
+    ).toBe('这手牌不符合规则，换一手再试');
     expect(
       wrapper.find('[data-notice-id="table-local"]').exists(),
       '服务端错误只走 session notice，不得再写本地项',
