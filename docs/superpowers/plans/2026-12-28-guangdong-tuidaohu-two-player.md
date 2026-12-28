@@ -411,3 +411,37 @@ uni-app/Vue 3 客户端、TypeORM 迁移、conformance 驱动。
 - 每个 Task 完成即勾选并提交；切片边界合并检查（C1 完成后跑一次全相关包测试）。
 - 遇到 spec 未覆盖的实现细节：按既有代码模式做最小决定并写入提交信息/计划备注；涉及产品口径回问用户。
 - 最终按 dev-process §7 派独立 reviewer 审 `BASE..HEAD` diff（代码审查），Critical/Important 必修。
+
+---
+
+## 计划审查记录（第 1 轮，2026-12-28，独立 reviewer）
+
+结论：初版 6 阻断 + 11 高；已按以下处置修订执行口径（实现时以此处为准）：
+
+- **阻断-1（切片顺序与默认值）**：`DEFAULT_TDH_TWO_PLAYER_RULES` 分阶段落地：C1 仅 `drawWallLeft=4`、
+  `refundGangOnDraw=true`（`ghost.mode='none'`、`maCount=0`）；C2 增 `maCount=4`；C4 增 `ghost.mode='flowers'`。
+- **阻断-2（生效规则类型）**：`TdhRulesConfig` 增 `ghost: TdhGhostRules`、`maCount: number`、`twoPlayer: TdhTwoPlayerRules`
+  （`parseTdhRules` 严格解析/归一）；`resolveTdhRulesForPlayerCount` 返回完整 `TdhRulesConfig` 并写入 `session.rules.tdh`
+  （4 人强制 `ghost.mode='none'`、`maCount=0`），reload/snapshot 解析天然兼容。
+- **阻断-3（生产侧投影）**：game-service `view.ts`/`record.ts` 在对应任务中明确输出 `ghostTypes/ghostIndicator/maResult`
+  并补 `buildRecord(2p)` 与出站校验测试（Task 8/12/13/16 的 Files 含 view.ts/record.ts）。
+- **阻断-4（好友房覆盖）**：Task 5 增补 `packages/protocol/src/room-rules.ts` 白名单/深合并：tdh override 允许
+  `maCount`、`ghost.mode`；`mergeMahjongRoomRules` 深合并 `ghost`/表对象；`resolveTdhRulesForPlayerCount` 在 room override 之后调用；
+  补优先级测试（base < 2p 默认 < storedTwoPlayer < roomOverrides）。
+- **阻断-5（花牌校验上下文）**：`MahjongSettlementResult`/`RecordWriteRequest`/记录信封增可选 `ghostTypes?: number[]`；
+  `validate.ts` 的 `TileMode` 拆分为 `sichuan | sichuan_hz | tdh34 | tdh38`（tdh38 仅当 `ghostTypes` 含 34..37 或 view 规则为 flowers）；
+  花牌禁止出现在副露、其他变体（含 sx）。Client action 校验仅 tdh 且带 flowers 规则上下文时允许 s=5。
+- **阻断-6（迁移前置）**：新增迁移统一放在 C2 Task 9：一次性扩 `hand/final_hand varchar(38)` 并增
+  `ghost_types/ghost_indicator/ma_result` 可空列；down 回退 `varchar(34)` 并删列；C4 Task 17 只做 38 位校验/读写，不重复定义。
+- **高-1..11**：`supportsPlayerCount` 所有调用点变体感知（`rpc.ts` 的 `RecordMoneyDeltaRequest` 增 variant、
+  `game.service.ts` startGame、`match.service.ts` 解析、config client 顶层显式 `[4]`）；旧客户端加入 2 人 tdh 房守卫 +
+  `useGameSession.ts`/matched join/手输房号重试；新配置键同步清单（probe/SEED/176→177/verify-admin-static/CONFIG_NOTES/IA/controls/
+  `GAME_BOOLEAN_KEYS`）；admin 真实路径 `admin/app.js` + probe + verify-admin-static；`tdhHuDecompositions` 增规则参数、
+  `dedup` 含有效牌计数、`TdhHandFeatures` 增 `hasGhost/ghostCount`；`fan/fanDouble` 指示牌发牌/墙数/持久化契约；
+  view/score/hu 全部 34→38 计数点；历史 controller 参数矩阵 + SQL 过滤；`settleTdh applyEvent` + 抢杠买马/流局无马/4 人无马测试；
+  残留 `%4`/`[0,0,0,0]`/`pendingScoreChanges` 清单；Task 7 拆为入口/join、牌桌布局、结算/历史三任务（Files 补
+  `useGameSession.ts`/`history.vue`/`net/rest.ts`/`mahjong-layout`）。
+- **低-1..9**：删除无消费方 `parseMahjongPlayerCount` 或仅内部使用；`tdhSeatDistance(from, seat, n=4)` 默认值；
+  去重 Task 2/11、Task 9/17；补 api-gateway 路径/好友房/2 人 outbound 越界/迁移 up-down/旧记录/dd2 回归测试；
+  Task 17 down 回退 `varchar(34)`；`clone()` 深拷贝；doc-sync 锚点保留；conformance baseline 改具体断言；
+  C1 末尾加 2 人最小 conformance/真栈 smoke（环境不允许则记录原因）。
