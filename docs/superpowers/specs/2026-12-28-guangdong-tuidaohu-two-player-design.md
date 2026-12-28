@@ -331,3 +331,19 @@
 ### 9.2 实现/代码审查记录
 
 （实现阶段回填）
+
+### 9.2 代码审查记录（2026-12-29，独立 reviewer，范围 dev..HEAD）
+
+第 1 轮发现 2 Critical + 9 Important，已全部处置：
+
+- **C1 `tingSeatsOf` 未传 `ghostTypes`**：flowers 含花牌手牌构建视图抛错 → 传 `session.ghostTypes`，补「flowers 手牌 buildAllViews」回归测试。
+- **C2 鬼顺子只从最小自然牌起组**：`89万+鬼` 无法补 7 组成顺子 → 顺子起点向下枚举 0..2 位（同花色不跨门），补 89+鬼测试。
+- **I3 协议 discard/gang 拒绝花牌**：动作载荷对 `discard/concealedGang/addedGang` 放宽 `tdh38`（引擎权威拒绝不合规），补客户端花牌 discard 测试。
+- **I4 鬼分解未计入副露有效牌 ≤4**：分解后按副露天然牌计数过滤，补碰 1万+鬼成将超 4 张拒绝测试。
+- **I5 双鬼将候选过窄**：2 鬼作将枚举全部 34 牌型，补双鬼作 5筒将（碰碰胡+断幺九）测试。
+- **I6 听牌列出第 5 张鬼**：鬼牌同型计数 ≥4 一律跳过，补 4 鬼听牌测试。
+- **I7 admin 顶层鬼牌/买马字段为死配置**：admin 表单字段路径改到 `tdh.twoPlayer.ghost.*` / `tdh.twoPlayer.maCount`（移除重复项），顶层字段仅作生效快照内部存储；gate/probe 同步。
+- **I8 好友房覆盖被 2 人默认吞掉**：`mergeMahjongRoomRules` 将 allow*/drawWallLeft/refundGangOnDraw 同时写入 `twoPlayer`，补优先级测试（roomOverrides > 2p 默认）。
+- **I9 客户端未消费鬼牌/买马**：牌桌按 `ghostTypes` 传鬼角标、展示 `ghostIndicator`、禁出鬼牌（全鬼例外）；历史展示买马/鬼牌字段；结算展示买马。
+- **I10 user-service 座位/鬼指示牌校验**：seats seat 范围与去重、winnerSeats 范围、ghostIndicator 合法牌校验。
+- **I11 测试补齐**：新增/更新上述回归测试（protocol 519、shared 851 等）；conformance 仅驱动参数化（真栈 2 人切片未在本机运行）。

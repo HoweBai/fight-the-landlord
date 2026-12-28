@@ -279,8 +279,23 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     // T21 起 `won` 由 winnerSeats 推导（D16）—— 形状不合法会让写入期解引用失败。
     return 'result.winnerSeats 必须是数组';
   }
+  for (const ws of result.winnerSeats) {
+    if (!Number.isInteger(ws) || ws < 0 || ws >= playerCount) {
+      return `result.winnerSeats 座位必须在 0..${playerCount - 1}`;
+    }
+  }
   if (!Array.isArray(r.seats) || r.seats.length !== playerCount) {
     return `seats 必须恰 ${playerCount} 条`;
+  }
+  {
+    const seatSeen = new Set<number>();
+    for (const [i, seat] of r.seats.entries()) {
+      if (!Number.isInteger(seat.seat) || seat.seat < 0 || seat.seat >= playerCount) {
+        return `seats[${i}].seat 必须是 0..${playerCount - 1}`;
+      }
+      if (seatSeen.has(seat.seat)) return `seats 座位重复：${seat.seat}`;
+      seatSeen.add(seat.seat);
+    }
   }
   if (
     r.dealerSeat !== undefined &&
@@ -353,7 +368,13 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   if (r.ghostIndicator !== undefined) {
     const g = r.ghostIndicator as { s?: unknown; r?: unknown } | null;
     if (!g || typeof g !== 'object' || !Number.isInteger(g.s) || !Number.isInteger(g.r)) {
-      return 'ghostIndicator 必须是牌对象';
+      return 'ghostIndicator 必须是合法牌对象';
+    }
+    const suit = g.s as number;
+    const rank = g.r as number;
+    const maxR = suit <= 2 ? 9 : suit === 3 ? 4 : suit === 4 ? 3 : suit === 5 ? 4 : 0;
+    if (suit < 0 || suit > 5 || maxR === 0 || rank < 1 || rank > maxR) {
+      return 'ghostIndicator 必须是合法牌对象';
     }
   }
   const maResult = result.maResult ?? r.maResult;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseMahjongRules, validateOutbound, type MahjongPlayerView } from '@fight-the-landlord/protocol';
+import { parseMahjongRules, validateOutbound, type MahjongPlayerView, type Tile } from '@fight-the-landlord/protocol';
+import { createTdhDeck } from '@fight-the-landlord/shared';
 import { MahjongRuntime } from '../src/games/mahjong/runtime';
 import { buildMahjongRecord } from '../src/games/mahjong/record';
 
@@ -88,5 +89,36 @@ describe('game-service tdh 二人场', () => {
     expect(rec.seats).toHaveLength(2);
     expect(rec.seats.every((x) => x.hand.length === 38)).toBe(true);
     expect(rec.ghostTypes).toEqual([34, 35, 36, 37]);
+  });
+
+  it('flowers 手牌含花牌时 buildAllViews（听牌座位计算）不抛错', () => {
+    const deck = createTdhDeck('flowers');
+    // 把一张花牌移到牌堆最前，确保落入 seat0 起手牌
+    const flowerIdx = deck.findIndex((x) => x.s === 5);
+    expect(flowerIdx).toBeGreaterThanOrEqual(0);
+    const [flower] = deck.splice(flowerIdx, 1);
+    const wall: Tile[] = [flower!, ...deck];
+    const s = runtime.create({
+      roomCode: 'TDH2F',
+      gameType: 'mahjong',
+      playerCount: 2,
+      baseScore: 10,
+      players: [
+        { id: 'p0', seat: 0, isRobot: false },
+        { id: 'p1', seat: 1, isRobot: false },
+      ],
+      rules: parseMahjongRules({ preset: 'tuidaohu' }),
+      variant: 'tdh',
+      random: () => 0,
+      testTiles: wall,
+    });
+    expect(s.players[0]!.hand.some((x) => x.s === 5)).toBe(true);
+    expect(() => runtime.buildAllViews(s)).not.toThrow();
+    const views = runtime.buildAllViews(s) as MahjongPlayerView[];
+    for (const v of views) {
+      expect(() =>
+        validateOutbound({ type: 'game.state_update', version: v.version, payload: v }),
+      ).not.toThrow();
+    }
   });
 });

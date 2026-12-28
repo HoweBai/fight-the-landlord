@@ -22,6 +22,7 @@ import {
   isDdzRulesConfig,
   isDdzHandRulesConfig,
   isPdkRulesConfig,
+  resolveTdhRulesForPlayerCount,
 } from './index';
 
 describe('斗地主规则（ddzRules）', () => {
@@ -214,6 +215,14 @@ describe('麻将房间规则覆盖（mahjongRules）', () => {
       multipliers: { selfDraw: 4, winAfterKong: 2 },
       fanTable: { jiHu: 3 },
     });
+    const mergedFor2 = mergeMahjongRoomRules('tdh', base, {
+      tdh: { drawWallLeft: 6, refundGangOnDraw: false, maCount: 2, ghost: { mode: 'hongZhong' } },
+    });
+    const merged2 = resolveTdhRulesForPlayerCount(mergedFor2.tdh!, 2);
+    expect(merged2.drawWallLeft).toBe(6);
+    expect(merged2.refundGangOnDraw).toBe(false);
+    expect(merged2.maCount).toBe(2);
+    expect(merged2.ghost.mode).toBe('hongZhong');
     // base 缺 tdh 也能合并（默认基底）
     const noTdh = { ...DEFAULT_TUIDAOHU_RULES, tdh: undefined };
     expect(mergeMahjongRoomRules('tdh', noTdh as never, { tdh: { allowChi: true } }).tdh?.allowChi).toBe(true);

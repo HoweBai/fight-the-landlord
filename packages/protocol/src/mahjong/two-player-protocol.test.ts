@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateOutbound, ProtocolError } from '../validate';
+import { validateOutbound, validateClientMessage, ProtocolError } from '../validate';
 import type { Tile } from './tile';
 import type { MahjongRulesConfig } from './rules';
 import type { MahjongPlayerView, MahjongSettlementResult } from './types';
@@ -122,5 +122,15 @@ describe('mahjong protocol two-player', () => {
         payload: { ...twoPlayerSettlement(), variant: 'xlch' },
       }),
     ).toThrow(ProtocolError);
+  });
+
+  it('tdh flowers 花牌可出现在客户端 discard 动作载荷（引擎裁决）', () => {
+    const body = {
+      reqId: 'r1',
+      baseVersion: 1,
+      timestamp: Date.now(),
+      payload: { mahjong: { type: 'discard', tile: { s: 5, r: 1 } } },
+    };
+    expect(() => validateClientMessage('game.play', body)).not.toThrow();
   });
 });

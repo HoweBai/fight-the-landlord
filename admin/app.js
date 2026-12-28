@@ -3091,7 +3091,7 @@ const TDH_RULES_FORM = {
       note: '鬼牌仅二人场生效；4 人场强制关闭。',
       fields: [
         {
-          path: 'tdh.ghost.mode',
+          path: 'tdh.twoPlayer.ghost.mode',
           type: 'enum',
           options: [
             ['none', '无鬼'],
@@ -3104,17 +3104,17 @@ const TDH_RULES_FORM = {
           label: '鬼牌模式',
           note: '鬼牌可作万能牌参与胡牌；不可碰/杠/吃。',
         },
-        { path: 'tdh.ghost.discardable', type: 'bool', label: '鬼牌可打出', note: '打出的鬼牌无人可响应；手牌全鬼时例外允许打出' },
-        { path: 'tdh.ghost.fullGhostsHu', type: 'bool', label: '满鬼直接胡', note: '手牌 4 张鬼牌可自摸直接胡' },
-        { path: 'tdh.ghost.noGhostMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '无鬼加倍', note: '胡牌不含鬼牌时额外乘的倍率' },
-        { path: 'tdh.ghost.manGuiFan', type: 'int', min: 1, max: 64, unit: '倍', label: '满鬼牌型倍数', note: '满鬼直接胡的基础倍数' },
+        { path: 'tdh.twoPlayer.ghost.discardable', type: 'bool', label: '鬼牌可打出', note: '打出的鬼牌无人可响应；手牌全鬼时例外允许打出' },
+        { path: 'tdh.twoPlayer.ghost.fullGhostsHu', type: 'bool', label: '满鬼直接胡', note: '手牌 4 张鬼牌可自摸直接胡' },
+        { path: 'tdh.twoPlayer.ghost.noGhostMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '无鬼加倍', note: '胡牌不含鬼牌时额外乘的倍率' },
+        { path: 'tdh.twoPlayer.ghost.manGuiFan', type: 'int', min: 1, max: 64, unit: '倍', label: '满鬼牌型倍数', note: '满鬼直接胡的基础倍数' },
       ],
     },
     {
       id: 'ma',
       title: '买马（二人场）',
       fields: [
-        { path: 'tdh.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '胡牌后翻马张数；0=不买马' },
+        { path: 'tdh.twoPlayer.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '胡牌后翻马张数；0=不买马' },
       ],
     },
     {
@@ -3124,21 +3124,6 @@ const TDH_RULES_FORM = {
       fields: [
         { path: 'tdh.twoPlayer.drawWallLeft', type: 'int', min: 0, max: 32, unit: '张', label: '流局阈值', note: '2 人场牌墙剩余 ≤ 本值流局' },
         { path: 'tdh.twoPlayer.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '2 人场默认退杠' },
-        { path: 'tdh.twoPlayer.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '2 人场覆盖' },
-        {
-          path: 'tdh.twoPlayer.ghost.mode',
-          type: 'enum',
-          options: [
-            ['none', '无鬼'],
-            ['baiBan', '白板做鬼'],
-            ['hongZhong', '红中做鬼'],
-            ['flowers', '梅兰竹菊（140 张）'],
-            ['fan', '翻鬼'],
-            ['fanDouble', '翻双鬼'],
-          ],
-          label: '鬼牌模式',
-          note: '2 人场覆盖',
-        },
       ],
     },
     {
@@ -5377,6 +5362,7 @@ function buildTdhRulesEditor(body, ctx, key) {
     const tdhOut = {};
     const cloneDef = (v) => JSON.parse(JSON.stringify(v));
     tdhOut.ghost = cloneDef(DEFAULTS.tdh.ghost);
+    tdhOut.maCount = DEFAULTS.tdh.maCount;
     tdhOut.twoPlayer = cloneDef(DEFAULTS.tdh.twoPlayer);
     if (!removeUnknown) {
       for (const [k, v] of Object.entries(unknownTdhMap)) tdhOut[k] = v;

@@ -94,6 +94,15 @@ const emit = defineEmits<{
 type Side = 'top' | 'left' | 'right' | 'self';
 
 const me = computed(() => props.mySeat ?? 0);
+const ghostTypeSet = computed(() => new Set(props.view?.ghostTypes ?? []));
+function isGhostTile(tile: Tile): boolean {
+  return ghostTypeSet.value.has(tileType(tile));
+}
+/** 鬼牌默认不可出；只有手牌全为鬼牌时允许打出（无牌可打例外）。 */
+function isGhostBlocked(tile: Tile): boolean {
+  if (!isGhostTile(tile)) return false;
+  return (props.view?.hand ?? []).some((t) => !isGhostTile(t));
+}
 const seatCount = computed(() => (props.view?.playerCount === 2 ? 2 : 4));
 const isTwoPlayer = computed(() => seatCount.value === 2);
 const leftSeat = computed(() => (isTwoPlayer.value ? -1 : (me.value + 3) % 4));
@@ -649,6 +658,7 @@ function handTileBind(entry: HandEntry, i: number) {
     direction: 'my' as const,
     w: layout.value.hand.tileW,
     h: layout.value.hand.tileH,
+    ghost: isGhostTile(entry.tile),
     selected: selected.value.includes(i),
     class: {
       'anim-deal-in-radial':
@@ -685,6 +695,11 @@ function onTileClick(index: number): void {
     return;
   }
   if (phase.value === 'play' && entry && isHzRedBlocked(entry.tile)) {
+    lackBlockedHint.value = false;
+    lastClickIndex.value = -1;
+    return;
+  }
+  if (phase.value === 'play' && entry && isGhostBlocked(entry.tile)) {
     lackBlockedHint.value = false;
     lastClickIndex.value = -1;
     return;
@@ -758,6 +773,7 @@ function onDiscard(): void {
     if (!draw || tile.s !== draw.s || tile.r !== draw.r) return;
   }
   if (phase.value === 'play' && isHzRedBlocked(tile)) return;
+  if (phase.value === 'play' && isGhostBlocked(tile)) return;
   submit({ type: 'discard', tile });
 }
 function onTrustee(on: boolean): void {
@@ -1442,6 +1458,9 @@ function onMeldPopDone(key: string) {
 
     <view v-if="waitingForDeal" class="mj__waiting">已进房，等待服务端发牌…</view>
     <template v-else>
+      <view v-if="view?.ghostIndicator" class="mj__ghost-indicator">
+        <text>翻鬼：{{ tileLabel(view.ghostIndicator) }}</text>
+      </view>
       <!-- 四家牌河（固定环，只画弃牌） -->
       <MahjongRiver
         v-for="r in riverEntries"
@@ -1719,6 +1738,18 @@ function onMeldPopDone(key: string) {
 </template>
 
 <style scoped lang="scss">
+.mj__ghost-indicator {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: $ftl-color-mj-frame;
+  color: $ftl-color-mj-cream;
+  font-size: 12px;
+}
 @import "../../../styles/animations.scss";
 
 .mj {

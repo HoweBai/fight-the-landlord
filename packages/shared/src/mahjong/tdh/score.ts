@@ -436,11 +436,10 @@ export function tdhTingTiles(
   void rules;
   const countsRaw = countTiles(hand, 38);
   const counts = countsRaw.slice(0, 34);
-  const ghostSet = new Set(ghostTypes);
   const out: Tile[] = [];
   const ghostOpts = ghostTypes.length > 0 ? { ghostTypes } : null;
   for (let type = 0; type < 34; type += 1) {
-    if (counts[type]! >= 4 && !ghostSet.has(type)) continue;
+    if (counts[type]! >= 4) continue;
     // 鬼牌张数校验：手牌已持有的鬼牌数不能达到总数（常规牌型 4 张）
     const tile = tileFromType(type);
     const candidate = [...hand, tile];

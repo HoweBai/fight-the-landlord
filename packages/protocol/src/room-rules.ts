@@ -647,6 +647,12 @@ export function mergeMahjongRoomRules(
     const ov = overrides.tdh ?? {};
     const mergedTwoPlayer = {
       ...baseTdh.twoPlayer,
+      ...(ov.allowChi === undefined ? {} : { allowChi: ov.allowChi }),
+      ...(ov.allowDiscardWin === undefined ? {} : { allowDiscardWin: ov.allowDiscardWin }),
+      ...(ov.allowMultiWin === undefined ? {} : { allowMultiWin: ov.allowMultiWin }),
+      ...(ov.allowRobKong === undefined ? {} : { allowRobKong: ov.allowRobKong }),
+      ...(ov.drawWallLeft === undefined ? {} : { drawWallLeft: ov.drawWallLeft }),
+      ...(ov.refundGangOnDraw === undefined ? {} : { refundGangOnDraw: ov.refundGangOnDraw }),
       ...(ov.maCount === undefined ? {} : { maCount: ov.maCount }),
       ghost: {
         ...baseTdh.twoPlayer.ghost,

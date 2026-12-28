@@ -239,30 +239,37 @@ function splitSetsWithGhosts(
       );
     }
   }
-  // 顺子：仅数牌同门
-  if (first < 27 && first % 9 <= 6) {
-    const nextCounts = [...counts];
-    const nextEff = [...eff];
-    let usedJokers = 0;
-    let ok = true;
-    for (let k = 0; k < 3; k += 1) {
-      const t = first + k;
-      if (nextCounts[t]! > 0) nextCounts[t]! -= 1;
-      else {
-        usedJokers += 1;
-        if (!addEff(nextEff, t, 1)) ok = false;
+  // 顺子：仅数牌同门；起点可向下最多 2 位（最小自然牌可为 8/9，由鬼牌补低端）
+  if (first < 27) {
+    const suitStart = Math.floor(first / 9) * 9;
+    for (let back = 0; back <= 2; back += 1) {
+      const start = first - back;
+      if (start < suitStart) continue;
+      const startRank = start % 9;
+      if (startRank > 6) continue;
+      const nextCounts = [...counts];
+      const nextEff = [...eff];
+      let usedJokers = 0;
+      let ok = true;
+      for (let k = 0; k < 3; k += 1) {
+        const t = start + k;
+        if (nextCounts[t]! > 0) nextCounts[t]! -= 1;
+        else {
+          usedJokers += 1;
+          if (!addEff(nextEff, t, 1)) ok = false;
+        }
       }
-    }
-    if (ok && usedJokers <= jokers) {
-      splitSetsWithGhosts(
-        nextCounts,
-        needSets - 1,
-        jokers - usedJokers,
-        [...sets, { kind: 'sequence', start: first }],
-        nextEff,
-        originalEff,
-        out,
-      );
+      if (ok && usedJokers <= jokers) {
+        splitSetsWithGhosts(
+          nextCounts,
+          needSets - 1,
+          jokers - usedJokers,
+          [...sets, { kind: 'sequence', start }],
+          nextEff,
+          originalEff,
+          out,
+        );
+      }
     }
   }
 }
@@ -275,13 +282,12 @@ function standardWithGhostsFull(
   const needSets = 4 - melds.length;
   if (needSets < 0) return [];
   const out: TdhDecomposition[] = [];
-  const candidates = jokerCandidates(naturalCounts);
   for (let pairType = 0; pairType < 34; pairType += 1) {
     const have = naturalCounts[pairType]!;
     const variants: Array<{ nat: number; jok: number }> = [];
     if (have >= 2) variants.push({ nat: 2, jok: 0 });
     if (have >= 1 && jokers >= 1) variants.push({ nat: 1, jok: 1 });
-    if (jokers >= 2 && candidates.includes(pairType)) variants.push({ nat: 0, jok: 2 });
+    if (jokers >= 2) variants.push({ nat: 0, jok: 2 });
     for (const pv of variants) {
       const counts = [...naturalCounts];
       counts[pairType]! -= pv.nat;
@@ -410,13 +416,25 @@ export function tdhHuDecompositions(
     if (type >= 34) throw new Error('non-ghost flower tile is invalid');
     naturalCounts[type]! += 1;
   }
+  const meldCounts = new Array<number>(34).fill(0);
+  for (const m of melds) {
+    for (const tile of m.tiles) {
+      const t = tileType(tile);
+      if (t < 34) meldCounts[t]! += 1;
+    }
+  }
   const out: TdhDecomposition[] = [];
   out.push(...standardWithGhostsFull(naturalCounts, gCount, melds));
   if (melds.length === 0) {
     out.push(...sevenPairsWithGhosts(naturalCounts, gCount));
     out.push(...thirteenOrphansWithGhosts(naturalCounts, gCount));
   }
-  return dedup(out);
+  const filtered = out.filter(
+    (d) =>
+      !d.effectiveCounts ||
+      d.effectiveCounts.every((n, t) => n + (meldCounts[t] ?? 0) <= 4),
+  );
+  return dedup(filtered);
 }
 
 export function canTdhHu(

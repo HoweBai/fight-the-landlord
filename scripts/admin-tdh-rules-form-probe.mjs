@@ -217,7 +217,7 @@ async function runMainScenario() {
   const card = cardOf(w);
   ok(card !== null, '打开广东推倒胡域后渲染规则卡');
   ok(cqa(card, '.mj-group').length === 8, `8 个分组（实测 ${cqa(card, '.mj-group').length}）`);
-  ok(cqa(card, '.mj-field').length === 28, `28 个字段控件（实测 ${cqa(card, '.mj-field').length}）`);
+  ok(cqa(card, '.mj-field').length === 26, `26 个字段控件（实测 ${cqa(card, '.mj-field').length}）`);
   const fanRows = cqa(card, '.mj-fan-row');
   ok(fanRows.length === 17, `牌型表 17 行（实测 ${fanRows.length}）`);
   ok(card.querySelector('.mj-fan-group')?.tagName === 'DETAILS', '牌型组是可折叠 details');

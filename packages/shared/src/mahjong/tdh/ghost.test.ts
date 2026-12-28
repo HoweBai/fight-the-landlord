@@ -14,7 +14,7 @@ import { createTdhDeck, dealTdh } from './deck';
 import { ghostTypesOfMode, nextTileType } from './ghosts';
 import { maGroupOfTile } from './ma';
 import { tdhHuDecompositions } from './hu';
-import { scoreTdhBestHand } from './score';
+import { scoreTdhBestHand, tdhTingTiles } from './score';
 
 const t = (s: 0 | 1 | 2 | 3 | 4 | 5, r: number): Tile => ({ s, r });
 
@@ -123,6 +123,43 @@ describe('tdh ghost modes', () => {
     const score = scoreTdhBestHand({ hand, melds: [], context: ctx(true), rules: r, ghostTypes: [31] });
     expect(score.items[0]).toContain('满鬼×6');
     expect(score.multiplier).toBe(6 * 2);
+  });
+
+  it('89 + 鬼牌补 7 组成 789 万；副露+鬼有效牌不得超过 4；双鬼作中间张将', () => {
+    const ghostTypes = [31];
+    const seq89 = [
+      t(0, 8), t(0, 9), t(4, 1), t(1, 1), t(1, 1), t(1, 1), t(1, 2), t(1, 2),
+      t(1, 2), t(1, 3), t(1, 3), t(1, 3), t(4, 2), t(4, 2),
+    ];
+    expect(tdhHuDecompositions(seq89, [], { ghostTypes }).length).toBeGreaterThan(0);
+
+    // 副露碰 1万（3 张）+ 手牌 1万 + 鬼作 1万 => 有效 1万 5 张，应拒绝
+    const withPeng = [
+      t(0, 1), t(4, 1), t(1, 2), t(1, 2), t(1, 2), t(1, 3), t(1, 3), t(1, 3),
+      t(1, 4), t(1, 4), t(1, 4),
+    ];
+    const melds = [{ kind: 'peng' as const, tiles: [t(0, 1), t(0, 1), t(0, 1)] }];
+    expect(tdhHuDecompositions(withPeng, melds, { ghostTypes })).toHaveLength(0);
+
+    // 双鬼作 5 筒将：碰碰胡 + 断幺九
+    const r = rules2({ ghost: { mode: 'hongZhong' } }).tdh!;
+    const goldenPair = [
+      t(0, 2), t(0, 2), t(0, 2), t(0, 5), t(0, 5), t(0, 5), t(0, 8), t(0, 8),
+      t(0, 8), t(1, 2), t(1, 2), t(1, 2), t(4, 1), t(4, 1),
+    ];
+    const score = scoreTdhBestHand({ hand: goldenPair, melds: [], context: ctx(true), rules: r, ghostTypes });
+    expect(score.features.allPungs).toBe(true);
+    expect(score.features.duanYaoJiu).toBe(true);
+  });
+
+  it('手持 4 张鬼牌后听牌不再列出第 5 张鬼牌', () => {
+    const ghostTypes = [31];
+    const hand = [
+      t(4, 1), t(4, 1), t(4, 1), t(4, 1),
+      t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6), t(0, 7), t(0, 8), t(0, 9),
+    ];
+    const tiles = tdhTingTiles(hand, [], rules2({ ghost: { mode: 'hongZhong' } }).tdh!, ghostTypes);
+    expect(tiles.some((x) => x.s === 4 && x.r === 1)).toBe(false);
   });
 
   it('鬼牌不可打出；手牌全鬼时允许打出推进', () => {

@@ -112,7 +112,7 @@ function tingSeatsOf(session: MahjongSession): number[] {
       if (p.declaredTing === true) out.push(p.seat);
       continue;
     }
-    if (isTing(p.hand, p.melds, p.lackSuit, session.rules)) out.push(p.seat);
+    if (isTing(p.hand, p.melds, p.lackSuit, session.rules, session.ghostTypes ?? [])) out.push(p.seat);
   }
   return out;
 }

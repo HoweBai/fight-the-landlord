@@ -135,7 +135,7 @@ describe('TDH_RULES_FORM ⇄ protocol', () => {
       .sort();
     expect(topBoolFields).toEqual(boolKeys.sort());
     const allBoolPaths = BOOL_FIELDS.map((f) => f.path);
-    for (const p of ['tdh.ghost.discardable', 'tdh.ghost.fullGhostsHu', 'tdh.twoPlayer.refundGangOnDraw']) {
+    for (const p of ['tdh.twoPlayer.ghost.discardable', 'tdh.twoPlayer.ghost.fullGhostsHu', 'tdh.twoPlayer.refundGangOnDraw']) {
       expect(allBoolPaths).toContain(p);
     }
   });
@@ -144,9 +144,8 @@ describe('TDH_RULES_FORM ⇄ protocol', () => {
     const expected = [
       'claimWindowMs',
       'tdh.drawWallLeft',
-      'tdh.ghost.noGhostMultiplier',
-      'tdh.ghost.manGuiFan',
-      'tdh.maCount',
+      'tdh.twoPlayer.ghost.noGhostMultiplier',
+      'tdh.twoPlayer.ghost.manGuiFan',
       'tdh.twoPlayer.drawWallLeft',
       'tdh.twoPlayer.maCount',
       ...Object.keys(DEFAULT_TDH_RULES.gangScores).map((k) => `tdh.gangScores.${k}`),
@@ -164,7 +163,7 @@ describe('TDH_RULES_FORM ⇄ protocol', () => {
   });
 
   it('每个 int 字段 min/max 被真解析器接受，min-1/max+1 与非整数被拒', () => {
-    expect(INT_FIELDS.length).toBe(18);
+    expect(INT_FIELDS.length).toBe(17);
     for (const f of INT_FIELDS) {
       expect(typeof f.min, `${f.path} 缺 min`).toBe('number');
       expect(typeof f.max, `${f.path} 缺 max`).toBe('number');

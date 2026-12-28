@@ -646,6 +646,10 @@ function assertClientMahjongAction(v: unknown, path: string): asserts v is Mahjo
     case 'discard':
     case 'concealedGang':
     case 'addedGang':
+      // tdh flowers 模式鬼牌（s=5）允许出现在动作载荷，由引擎按规则裁决；
+      // 其他变体/非法牌会在引擎侧拒绝。
+      assertTile(v.tile, `${path}.tile`, 'tdh38');
+      break;
     case 'declareTing':
       assertTile(v.tile, `${path}.tile`, true);
       break;
