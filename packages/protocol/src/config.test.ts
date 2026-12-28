@@ -183,6 +183,17 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.xlch_hz.sbrGoldEnabled',
       'game.mahjong.xlch_hz.rules',
       'game.levels.mahjong.xlch_hz',
+      'game.mahjong.ermj.enabled',
+      'game.mahjong.ermj.freeRoomEnabled',
+      'game.mahjong.ermj.goldRoomEnabled',
+      'game.mahjong.ermj.friendRoomEnabled',
+      'game.mahjong.ermj.freeBotFillEnabled',
+      'game.mahjong.ermj.goldBotFillEnabled',
+      'game.mahjong.ermj.entryMultiplier',
+      'game.mahjong.ermj.rakePercent',
+      'game.mahjong.ermj.sbrGoldEnabled',
+      'game.mahjong.ermj.rules',
+      'game.levels.mahjong.ermj',
       'game.mahjong.xzdd.exchangeThreeSelectable',
       'game.mahjong.xlch.exchangeThreeSelectable',
       'game.mahjong.xzdd_hz.exchangeThreeSelectable',
@@ -888,9 +899,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将六变体完整平行配置 + 斗地主 2 人开关：键面 176 与解析', () => {
-  it('CONFIG_KEYS 恰 176，麻将新 66 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(176);
+describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 187 与解析', () => {
+  it('CONFIG_KEYS 恰 187，麻将新 77 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(187);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1087,8 +1098,8 @@ describe('红中变体配置键与规则预设互斥', () => {
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
-    expect(CONFIG_KEYS.slice(-28)).toEqual([
-      ...['xzdd_hz', 'xlch_hz'].flatMap((v) => [
+    expect(CONFIG_KEYS.slice(-39)).toEqual([
+      ...['xzdd_hz', 'xlch_hz', 'ermj'].flatMap((v) => [
         `game.mahjong.${v}.enabled`,
         `game.mahjong.${v}.freeRoomEnabled`,
         `game.mahjong.${v}.goldRoomEnabled`,

@@ -3,6 +3,7 @@ export * from './exchange';
 export * from './profile';
 export * from './actions';
 export * from './rules';
+export * from './ermj-rules';
 export * from './tdh-rules';
 export * from './sx-rules';
 export * from './hz-rules';

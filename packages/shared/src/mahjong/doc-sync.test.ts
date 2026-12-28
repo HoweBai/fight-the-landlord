@@ -8,6 +8,7 @@ import { DEFAULT_TDH_RULES, DEFAULT_SX_RULES } from '@fight-the-landlord/protoco
 const doc = readFileSync(join(__dirname, '../../../../docs/games/mahjong.md'), 'utf8');
 const tdhDoc = readFileSync(join(__dirname, '../../../../docs/games/guangdong-tuidaohu.md'), 'utf8');
 const sxDoc = readFileSync(join(__dirname, '../../../../docs/games/shanxi-mahjong.md'), 'utf8');
+const ermjDoc = readFileSync(join(__dirname, '../../../../docs/games/ermj.md'), 'utf8');
 
 /** 取以 `prefix` 开头的章节，直到下一个 `## ` 标题（末章取到文末）；缺章节返回空串。 */
 function extractSection(prefix: string): string {
@@ -70,11 +71,11 @@ describe('mahjong doc-sync', () => {
     expect(section).not.toContain('血流成河');
   });
 
-  it('§8 记录六变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
+  it('§8 记录七变体完整平行键面：每变体 11 键 + 域总闸，旧 12 键缺席', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
-    expect(section, '§8 应写明全平台 176 键').toContain('176');
-    expect(section).toContain('六变体');
+    expect(section, '§8 应写明全平台 187 键').toContain('187');
+    expect(section).toContain('七变体');
 
     // 保留域总闸（两变体共用）。
     expect(section, '缺域总闸键').toContain('`game.mahjong.enabled`');
@@ -98,8 +99,8 @@ describe('mahjong doc-sync', () => {
     expect(section, '缺每变体档位表键').toContain('game.levels.mahjong.<v>');
 
     // 默认值锚定表格单元格（xzdd 开 / xlch/tdh/sx 暗）；描述文字里的 true/false 不能顶替默认格。
-    expect(section, '变体开关默认应为六格 `true` | `false` ×5').toMatch(
-      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
+    expect(section, '变体开关默认应为七格 `true` | `false` ×6').toMatch(
+      /\|\s*`game\.mahjong\.<v>\.enabled`\s*\|\s*`true`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|\s*`false`\s*\|/,
     );
 
     // 变体由房间/匹配维度决定，不在 rules 内。
@@ -191,10 +192,10 @@ describe('mahjong doc-sync', () => {
 
 
 describe('红中变体 S1 文档锚点', () => {
-  it('§8 写明六变体/170/chengdu_hz 与红中两节点', () => {
+  it('§8 写明七变体/187/chengdu_hz 与红中两节点', () => {
     const section = extractSection('## 8.');
-    expect(section).toContain('六变体');
-    expect(section).toContain('176');
+    expect(section).toContain('七变体');
+    expect(section).toContain('187');
     expect(section).toContain('chengdu_hz');
     expect(section).toContain('红中血战到底');
     expect(section).toContain('红中血流成河');
@@ -310,5 +311,18 @@ describe('红中变体 S2 文档锚点', () => {
     const s8 = extractSection('## 8.');
     expect(s8).toContain('S7 已完成');
     expect(s8).not.toMatch(/完成前禁止开启/);
+  });
+});
+
+describe('ermj 文档锚点', () => {
+  it('用牌/52 番种/海底/过水锁/即时杠分/配置/不做锁定', () => {
+    for (const keyword of [
+      '64 张', '52 番种', '海底捞月', '过水锁', '即时杠分', 'drawWallLeft',
+      'allowDiscardWin', 'allowRobKong', 'allowChi', 'minFanToHu', 'fanCap',
+      'passHuLock', 'gangPayEnabled', 'refundGangOnDraw', 'ermj',
+      '首版不做', '一色双龙会', '九莲宝灯', '连七对',
+    ]) {
+      expect(ermjDoc, keyword).toContain(keyword);
+    }
   });
 });

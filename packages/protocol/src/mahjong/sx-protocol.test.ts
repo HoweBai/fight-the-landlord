@@ -33,7 +33,7 @@ const wire = (payload: unknown) => ({
 
 describe('sx 变体与规则对象', () => {
   it('MAHJONG_VARIANTS 四值/标签/parse/isMahjongVariant', () => {
-    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']);
     expect(MAHJONG_VARIANT_LABELS.sx).toBe('山西麻将');
     expect(isMahjongVariant('sx')).toBe(true);
     expect(parseMahjongVariant('sx', 'v')).toBe('sx');
@@ -215,7 +215,7 @@ describe('sx 变体与规则对象', () => {
       expect(CONFIG_KEYS).toContain(`game.mahjong.sx.${suffix}`);
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.sx');
-    expect(CONFIG_KEYS).toHaveLength(176);
+    expect(CONFIG_KEYS).toHaveLength(187);
     const parsed = parseConfigValue('game.mahjong.sx.rules', DEFAULT_SHANXI_RULES_INPUT) as MahjongRulesConfig;
     expect(parsed.preset).toBe('shanxi');
     expect(parsed.sx).toEqual(DEFAULT_SX_RULES);

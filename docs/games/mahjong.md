@@ -184,12 +184,12 @@
 - 超时/托管/机器人共用 `decideMahjongAutoAction`。
 - 血流成河：已胡者的自动决策 = **打刚摸的那张牌**；其 claim 自动决策 = 胡/过（见 §3A）。
 
-## 8. 配置键（六变体完整平行）
+## 8. 配置键（七变体完整平行）
 
-麻将配置域是**完整平行**的六套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`）：全平台配置键共 **176** 个，其中麻将域 71 键 = 域总闸
-`game.mahjong.enabled`（六变体共用）+ 每变体 11 键 × 6 + 成都四变体换三张大厅选项 4 键（`<v>` = `xzdd` 血战到底 /
-`xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
-`sx` 规则口径见 `docs/games/shanxi-mahjong.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌）、S7 已完成客户端/后台/文档/conformance 收口），默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。
+麻将配置域是**完整平行**的七套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`；2026-12-28 新增二人麻将 `ermj`）：全平台配置键共 **187** 个，其中麻将域 82 键 = 域总闸
+`game.mahjong.enabled`（七变体共用）+ 每变体 11 键 × 7 + 成都四变体换三张大厅选项 4 键（`<v>` = `xzdd` 血战到底 /
+`xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将 / `ermj` 二人麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
+`sx` 规则口径见 `docs/games/shanxi-mahjong.md`，`ermj` 规则口径见 `docs/games/ermj.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌）、S7 已完成客户端/后台/文档/conformance 收口），默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。
 旧 12 个共用键已由迁移 `1799000000000` 删除，不再是现行键。
 
 **换三张大厅选项（2026-12-21）**：成都四变体各有一个 `game.mahjong.<v>.exchangeThreeSelectable`（`v` = `xzdd`/`xlch`/`xzdd_hz`/`xlch_hz`，严格 boolean，默认 `false`）。开启后玩法页（开始游戏前）展示「换三张 开/关」分段选项（参考跑得快人数控件，不在大厅玩法列表内）；服务端按 `exchangeThree` profile 生成规则快照（覆盖 `rules.exchangeThreeEnabled`），默认选择值取该变体规则视图的 `exchangeThreeEnabled`。红中两变体仍遵守默认关闭/发布顺序门禁。
@@ -198,23 +198,23 @@
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `game.mahjong.enabled` | `false` | 域总闸（六变体共用）：关 ⇒ 六变体一起关；新入口 12012、存量票暂停保留、在途局打完 |
+| `game.mahjong.enabled` | `false` | 域总闸（七变体共用）：关 ⇒ 七变体一起关；新入口 12012、存量票暂停保留、在途局打完 |
 
-每变体 11 键（`<v>` = `xzdd` / `xlch` / `xzdd_hz` / `xlch_hz` / `tdh` / `sx`，六套独立读写；xlch/tdh/sx/xzdd_hz/xlch_hz 种子暗上线 `enabled=false`）：
+每变体 11 键（`<v>` = `xzdd` / `xlch` / `xzdd_hz` / `xlch_hz` / `tdh` / `sx` / `ermj`，七套独立读写；xlch/tdh/sx/xzdd_hz/xlch_hz/ermj 种子暗上线 `enabled=false`）：
 
-| 键 | xzdd 默认 | xlch 默认 | xzdd_hz 默认 | xlch_hz 默认 | tdh 默认 | sx 默认 | 说明 |
-|---|---|---|---|---|---|---|---|
-| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | `false` | `false` | `false` | 变体开关（xzdd 缺键默认开、其余变体缺键默认关；红中两变体默认暗上线，按自身键读取；存在非法值 ⇒ false） |
-| `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 免费场 |
-| `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场 |
-| `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 好友房 |
-| `game.mahjong.<v>.freeBotFillEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 免费场机器人补位 |
-| `game.mahjong.<v>.goldBotFillEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场机器人补位 |
-| `game.mahjong.<v>.entryMultiplier` | `10` | `10` | `10` | `10` | `10` | `10` | 入场门槛倍率（金币门槛 = 底分 × 本变体倍率；xlch 缺键回落 xzdd 倍率 → 10；tdh/sx/红中变体缺键/坏值 → 10） |
-| `game.mahjong.<v>.rakePercent` | `0` | `0` | `0` | `0` | `0` | `0` | 结算抽水百分比（0–50；缺键/越界 ⇒ 0，不回退另一变体） |
-| `game.mahjong.<v>.sbrGoldEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场是否允许 SBR 预设规则（tdh/sx 无 SBR，恒不生效） |
-| `game.mahjong.<v>.rules` | 成都默认 | 成都默认 | `chengdu_hz` 默认 | `chengdu_hz` 默认 | `tuidaohu` 默认 | `shanxi` 默认 | 变体规则对象（见下方规则字段表）；六变体各一份、可独立改；红中变体须 `preset='chengdu_hz'` 且含 `hz` |
-| `game.levels.mahjong.<v>` | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 该变体档位表（默认 15/80/480/1200，台费 0） |
+| 键 | xzdd 默认 | xlch 默认 | xzdd_hz 默认 | xlch_hz 默认 | tdh 默认 | sx 默认 | ermj 默认 | 说明 |
+|---|---|---|---|---|---|---|---|---|
+| `game.mahjong.<v>.enabled` | `true` | `false` | `false` | `false` | `false` | `false` | `false` | 变体开关（xzdd 缺键默认开、其余变体缺键默认关；红中两变体默认暗上线，按自身键读取；存在非法值 ⇒ false） |
+| `game.mahjong.<v>.freeRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 免费场 |
+| `game.mahjong.<v>.goldRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场 |
+| `game.mahjong.<v>.friendRoomEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 好友房 |
+| `game.mahjong.<v>.freeBotFillEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 免费场机器人补位 |
+| `game.mahjong.<v>.goldBotFillEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场机器人补位 |
+| `game.mahjong.<v>.entryMultiplier` | `10` | `10` | `10` | `10` | `10` | `10` | `10` | 入场门槛倍率（金币门槛 = 底分 × 本变体倍率；xlch 缺键回落 xzdd 倍率 → 10；tdh/sx/红中变体缺键/坏值 → 10） |
+| `game.mahjong.<v>.rakePercent` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | 结算抽水百分比（0–50；缺键/越界 ⇒ 0，不回退另一变体） |
+| `game.mahjong.<v>.sbrGoldEnabled` | `false` | `false` | `false` | `false` | `false` | `false` | `false` | 金币场是否允许 SBR 预设规则（tdh/sx 无 SBR，恒不生效） |
+| `game.mahjong.<v>.rules` | 成都默认 | 成都默认 | `chengdu_hz` 默认 | `chengdu_hz` 默认 | `tuidaohu` 默认 | `shanxi` 默认 | `ermj` 默认 | 变体规则对象（见下方规则字段表）；七变体各一份、可独立改；红中变体须 `preset='chengdu_hz'` 且含 `hz`，二人麻将须 `preset='ermj'` 且含 `ermj` |
+| `game.levels.mahjong.<v>` | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 默认四档 | 该变体档位表（默认 15/80/480/1200，台费 0） |
 
 **变体不在 `game.mahjong.<v>.rules` 内**：变体由房间/匹配维度决定（`RoomInfo.variant`、队列键、
 会话 `session.variant`）；开关/场次/补位/倍率/抽水/SBR/档位/规则全部按变体键取，

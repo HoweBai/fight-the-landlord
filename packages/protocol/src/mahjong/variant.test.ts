@@ -597,7 +597,7 @@ describe('RoomInfo / 记录 / 机器人 / RPC 的 variant 可选字段（类型�
 
 describe('红中玩法变体（xzdd_hz/xlch_hz）', () => {
   it('六值顺序与标签', () => {
-    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+    expect(MAHJONG_VARIANTS).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']);
     expect(MAHJONG_VARIANT_LABELS.xzdd_hz).toBe('红中血战到底');
     expect(MAHJONG_VARIANT_LABELS.xlch_hz).toBe('红中血流成河');
     expect(isMahjongVariant('xzdd_hz')).toBe(true);

@@ -10,7 +10,15 @@
  * 它由房间/匹配维度决定，规则只描述计分。
  */
 
-export const MAHJONG_VARIANTS = ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx'] as const;
+export const MAHJONG_VARIANTS = [
+  'xzdd',
+  'xlch',
+  'xzdd_hz',
+  'xlch_hz',
+  'tdh',
+  'sx',
+  'ermj',
+] as const;
 
 export type MahjongVariant = (typeof MAHJONG_VARIANTS)[number];
 
@@ -25,7 +33,13 @@ export const MAHJONG_VARIANT_LABELS: Readonly<Record<MahjongVariant, string>> = 
   xlch_hz: '红中血流成河',
   tdh: '广东推倒胡',
   sx: '山西麻将',
+  ermj: '二人麻将',
 });
+
+/** 变体对应的唯一人数（ermj = 2；其余变体 = 4）。单一真源，禁止各层另行推导。 */
+export function mahjongVariantPlayerCount(variant: MahjongVariant): 2 | 4 {
+  return variant === 'ermj' ? 2 : 4;
+}
 
 /** 变体开关关闭时的统一文案。 */
 export function mahjongVariantUnavailableMessage(variant: MahjongVariant): string {
@@ -49,7 +63,7 @@ export function isMahjongVariant(value: unknown): value is MahjongVariant {
 
 
 /** 基础流程类型（红中变体复用血战/血流流程，tdh/sx 为自身流程）。 */
-export type MahjongFlow = 'xzdd' | 'xlch' | 'tdh' | 'sx';
+export type MahjongFlow = 'xzdd' | 'xlch' | 'tdh' | 'sx' | 'ermj';
 
 /** 是否四川麻将系变体（xzdd/xlch 及两红中变体）。 */
 export function isSichuanVariant(variant: MahjongVariant): boolean {
@@ -61,7 +75,7 @@ export function isHongzhongVariant(variant: MahjongVariant): boolean {
   return variant === 'xzdd_hz' || variant === 'xlch_hz';
 }
 
-/** 变体对应的基础流程：红中变体映射回 xzdd/xlch，tdh/sx 返回自身。 */
+/** 变体对应的基础流程：红中变体映射回 xzdd/xlch，tdh/sx/ermj 返回自身。 */
 export function mahjongFlowOf(variant: MahjongVariant): MahjongFlow {
   if (variant === 'xzdd' || variant === 'xzdd_hz') return 'xzdd';
   if (variant === 'xlch' || variant === 'xlch_hz') return 'xlch';

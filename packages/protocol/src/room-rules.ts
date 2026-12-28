@@ -548,6 +548,9 @@ export function parseMahjongRoomOverrides(
   if (variant === 'sx') {
     throw new ProtocolError('山西麻将规则请使用 sxRules');
   }
+  if (variant === 'ermj') {
+    throw new ProtocolError('二人麻将规则不支持通用 mahjongRules 覆盖（请使用 ermjRules）');
+  }
   if (!isObj(input)) throw new ProtocolError('建房 mahjongRules 覆盖必须是对象');
   if (variant === 'tdh') {
     assertAllowedKeys('mahjongRules', input, new Set(['tdh']));
@@ -570,10 +573,11 @@ export function parseMahjongRoomOverrides(
 /** 严格 preset ↔ variant 匹配（不改动宽松的 `assertMahjongRulesVariant` 既有行为）。 */
 export function mahjongPresetMatchesVariant(
   variant: MahjongVariant,
-  rules: { preset?: string; tdh?: unknown; hz?: unknown; sx?: unknown },
+  rules: { preset?: string; tdh?: unknown; hz?: unknown; sx?: unknown; ermj?: unknown },
 ): boolean {
   if (variant === 'sx') return rules.preset === 'shanxi';
   if (variant === 'tdh') return rules.preset === 'tuidaohu';
+  if (variant === 'ermj') return rules.preset === 'ermj';
   if (isHongzhongVariantLocal(variant)) return rules.preset === 'chengdu_hz';
   if (variant === 'xzdd' || variant === 'xlch') {
     return rules.preset === 'chengdu' || rules.preset === 'sbr';
@@ -583,7 +587,7 @@ export function mahjongPresetMatchesVariant(
 
 export function assertMahjongPresetForVariant(
   variant: MahjongVariant,
-  rules: { preset?: string; tdh?: unknown; hz?: unknown; sx?: unknown },
+  rules: { preset?: string; tdh?: unknown; hz?: unknown; sx?: unknown; ermj?: unknown },
 ): void {
   if (!mahjongPresetMatchesVariant(variant, rules)) {
     throw new ProtocolError(
@@ -614,6 +618,9 @@ export function mergeMahjongRoomRules(
 ): MahjongRulesConfig {
   if (variant === 'sx') {
     throw new ProtocolError('山西麻将规则请使用 sxRules');
+  }
+  if (variant === 'ermj') {
+    throw new ProtocolError('二人麻将规则请使用 ermjRules');
   }
   if (variant === 'tdh') {
     if (base.preset !== 'tuidaohu') {

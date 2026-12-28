@@ -8,7 +8,7 @@
  */
 import { ProtocolError } from './validate'; // 真实位置 `validate.ts:24-29`（errors.ts 无此导出——r1 计划审查订正）
 import type { GameType } from './game';
-import { parseMahjongRules } from './mahjong/rules';
+import { parseMahjongRules, parseMahjongRulesSnapshot } from './mahjong/rules';
 import { assertMahjongRulesVariant } from './mahjong/sx-rules';
 import type { MahjongRulesClientView } from './mahjong/client-view';
 
@@ -261,6 +261,18 @@ export const CONFIG_KEYS = [
   'game.mahjong.xlch_hz.sbrGoldEnabled',
   'game.mahjong.xlch_hz.rules',
   'game.levels.mahjong.xlch_hz',
+  /** 二人麻将（ermj，第七变体，暗上线默认关）：11 键（2026-12-28）。 */
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.entryMultiplier',
+  'game.mahjong.ermj.rakePercent',
+  'game.mahjong.ermj.sbrGoldEnabled',
+  'game.mahjong.ermj.rules',
+  'game.levels.mahjong.ermj',
   /** 换三张大厅选项（2026-12-21 · 成都四变体，严格 boolean，默认 false）。 */
   'game.mahjong.xzdd.exchangeThreeSelectable',
   'game.mahjong.xlch.exchangeThreeSelectable',
@@ -414,6 +426,7 @@ export interface ClientGameConfig {
     xlch_hz?: ClientGameVariantConfig;
     tdh?: ClientGameVariantConfig;
     sx?: ClientGameVariantConfig;
+    ermj?: ClientGameVariantConfig;
   };
 }
 export interface ClientConfig {
@@ -572,6 +585,13 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.xlch_hz.freeBotFillEnabled',
   'game.mahjong.xlch_hz.goldBotFillEnabled',
   'game.mahjong.xlch_hz.sbrGoldEnabled',
+  'game.mahjong.ermj.enabled',
+  'game.mahjong.ermj.freeRoomEnabled',
+  'game.mahjong.ermj.goldRoomEnabled',
+  'game.mahjong.ermj.friendRoomEnabled',
+  'game.mahjong.ermj.freeBotFillEnabled',
+  'game.mahjong.ermj.goldBotFillEnabled',
+  'game.mahjong.ermj.sbrGoldEnabled',
   'game.mahjong.xzdd.exchangeThreeSelectable',
   'game.mahjong.xlch.exchangeThreeSelectable',
   'game.mahjong.xzdd_hz.exchangeThreeSelectable',
@@ -587,6 +607,7 @@ const GAME_RAKE_KEYS: readonly ConfigKey[] = [
   'game.mahjong.sx.rakePercent',
   'game.mahjong.xzdd_hz.rakePercent',
   'game.mahjong.xlch_hz.rakePercent',
+  'game.mahjong.ermj.rakePercent',
 ];
 const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.entryMultiplier',
@@ -597,6 +618,7 @@ const GAME_ENTRY_MULTIPLIER_KEYS: readonly ConfigKey[] = [
   'game.mahjong.sx.entryMultiplier',
   'game.mahjong.xzdd_hz.entryMultiplier',
   'game.mahjong.xlch_hz.entryMultiplier',
+  'game.mahjong.ermj.entryMultiplier',
 ];
 const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.cardCounterPricePerGameCoins',
@@ -684,9 +706,18 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
     key === 'game.levels.mahjong.xzdd_hz' ||
     key === 'game.levels.mahjong.xlch_hz' ||
     key === 'game.levels.mahjong.tdh' ||
-    key === 'game.levels.mahjong.sx'
+    key === 'game.levels.mahjong.sx' ||
+    key === 'game.levels.mahjong.ermj'
   ) {
     return parseBaseScoreLevels(value);
+  }
+  if (key === 'game.mahjong.ermj.rules') {
+    const parsed = parseMahjongRulesSnapshot(value);
+    if (parsed.preset !== 'ermj' || !parsed.ermj) {
+      throw new ProtocolError('game.mahjong.ermj.rules 必须使用 preset=ermj 且包含 ermj 规则');
+    }
+    assertMahjongRulesVariant('ermj', parsed);
+    return parsed;
   }
   if (key === 'game.mahjong.sx.rules') {
     const parsed = parseMahjongRules(value);

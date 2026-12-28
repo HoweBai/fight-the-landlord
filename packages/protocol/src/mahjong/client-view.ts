@@ -15,6 +15,7 @@ import type {
 import type { TdhRulesConfig } from './tdh-rules';
 import type { SxRulesConfig } from './sx-rules';
 import type { HzRulesConfig } from './hz-rules';
+import type { ErmjRulesConfig } from './ermj-rules';
 
 export interface MahjongRulesClientView {
   scoringPolicy: MahjongScoringPolicy;
@@ -43,6 +44,8 @@ export interface MahjongRulesClientView {
   sx?: SxRulesConfig;
   /** 红中麻将统一配置（仅 `preset='chengdu_hz'` 时存在）。 */
   hz?: HzRulesConfig;
+  /** 二人麻将规则（仅 `preset='ermj'` 时存在）。 */
+  ermj?: ErmjRulesConfig;
 }
 
 export const MAHJONG_RULES_CLIENT_KEYS = [
@@ -102,6 +105,14 @@ export function mahjongRulesClientView(rules: MahjongRulesConfig): MahjongRulesC
             wildcard: { ...rules.hz.wildcard },
             fan: { ...rules.hz.fan },
             other: { ...rules.hz.other },
+          },
+        }
+      : {}),
+    ...(rules.ermj
+      ? {
+          ermj: {
+            ...rules.ermj,
+            gangScores: { ...rules.ermj.gangScores },
           },
         }
       : {}),

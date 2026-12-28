@@ -399,11 +399,23 @@ export function toSxRulesInput(rules: {
 /** 变体与规则预设一致性校验：sx ⇔ preset='shanxi'+sx；非 sx 不得 shanxi。 */
 export function assertMahjongRulesVariant(
   variant: MahjongVariant,
-  rules: { preset?: string; sx?: unknown; hz?: unknown },
+  rules: { preset?: string; sx?: unknown; hz?: unknown; tdh?: unknown; ermj?: unknown },
 ): void {
   if (variant === 'sx') {
-    if (rules.preset !== 'shanxi' || !rules.sx || rules.hz !== undefined) {
+    if (rules.preset !== 'shanxi' || !rules.sx || rules.hz !== undefined || rules.ermj !== undefined) {
       throw new ProtocolError(`variant=sx 需要 preset=shanxi 规则（收到 ${JSON.stringify(rules.preset)}）`);
+    }
+    return;
+  }
+  if (variant === 'ermj') {
+    if (
+      rules.preset !== 'ermj' ||
+      rules.ermj === undefined ||
+      rules.sx !== undefined ||
+      rules.tdh !== undefined ||
+      rules.hz !== undefined
+    ) {
+      throw new ProtocolError(`variant=ermj 需要 preset=ermj 规则（收到 ${JSON.stringify(rules.preset)}）`);
     }
     return;
   }
@@ -414,6 +426,7 @@ export function assertMahjongRulesVariant(
       );
     }
     if (rules.sx !== undefined) throw new ProtocolError(`variant=${variant} 不接受 shanxi 规则`);
+    if (rules.ermj !== undefined) throw new ProtocolError(`variant=${variant} 不接受 ermj 规则`);
     return;
   }
   if (rules.preset === 'shanxi' || rules.sx !== undefined) {
@@ -421,6 +434,9 @@ export function assertMahjongRulesVariant(
   }
   if (rules.preset === 'chengdu_hz' || rules.hz !== undefined) {
     throw new ProtocolError(`variant=${variant} 不接受 chengdu_hz/hz 规则`);
+  }
+  if (rules.preset === 'ermj' || rules.ermj !== undefined) {
+    throw new ProtocolError(`variant=${variant} 不接受 ermj 规则`);
   }
   if ((variant === 'xzdd' || variant === 'xlch') && (rules.preset === 'tuidaohu' || rules.preset === 'shanxi')) {
     throw new ProtocolError(`variant=${variant} 不接受 ${String(rules.preset)} 规则`);
