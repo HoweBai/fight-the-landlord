@@ -4,7 +4,7 @@
  * 用法（仓库根目录执行）：`node scripts/gen-ui-icons.mjs`
  *
  * 产物（共 30 张，均为 2× 设计像素 RGBA 透明底 PNG，不画任何文字）：
- *  - 主包 `apps/client/src/static/ui/`：mode-*.png ×8（80×80）、family-*.png ×2（64×64）、
+ *  - 主包 `apps/client/src/static/ui/`：mode-*.png ×9（80×80，2026-12-28 新增 mode-ermj.png）、family-*.png ×2（64×64）、
  *    coin.png ×1（64×64；2026-12-24 货币图标）、level-emblem-{1..5}.png ×5（80×80）
  *  - 牌桌分包 `apps/client/src/pages/table/static/ui/icons/`：more-*.png ×3（56×56）、
  *    settle-*.png ×11（56×56）
@@ -189,6 +189,13 @@ const MODE_ICONS = {
   'mode-sx.png': badge(
     '#c79a2e',
     `${tile(40, 42, 30, 44, 0)}<path d="M27 54 L35 38 L40 45 L45 34 L53 54 Z" fill="#2f8a5e"/><path d="M42.5 38.5 L45 34 L47.5 38.5 L45 41 Z" fill="#ffffff" fill-opacity="0.95"/><circle cx="33" cy="32" r="3.2" fill="#e6a52a"/>`,
+  ),
+  'mode-ermj.png': badge(
+    '#7a4a8c',
+    `${tile(32, 43, 24, 36, -8)}${tile(49, 45, 24, 36, 8)}
+     <circle cx="32" cy="43" r="4.6" fill="#e7c98a"/><circle cx="49" cy="45" r="4.6" fill="#e7c98a"/>
+     <path d="${star4(60, 19, 9)}" fill="url(#gold)"/>
+     <path d="${star4(19, 21, 5)}" fill="#fff8e8" fill-opacity="0.9"/>`,
   ),
 };
 

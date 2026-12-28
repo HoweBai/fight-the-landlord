@@ -716,7 +716,7 @@ onMounted(() => {
           @relogin="auth.clearLocalSession()"
         />
       </template>
-    </MahjongBoard>
+    </component>
 
     <GameConfirmDialog
       v-if="leaveConfirm"

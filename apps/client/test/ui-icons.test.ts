@@ -2,8 +2,8 @@
  * UI 图标素材机械闸（2026-12-23，P0–P2）。
  *
  * 判据：
- *  ① 58 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
- *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 33 张；
+ *  ① 59 张 PNG 存在、PNG 魔数、8-bit RGBA（IHDR colorType 6）、宽高精确匹配逐文件尺寸表、体积 > 128B；
+ *  ② 目录精确集合 == 清单（防孤儿/漏生成）：主包 `static/ui/` 的图标前缀文件 = 34 张；
  *     牌桌 `pages/table/static/ui/icons/` 整个目录 = 25 张；
  *  ③ `ui-icons.json` 清单 ↔ `ui-icons.ts` 映射表并集一致；`LEVEL_EMBLEM_FILES` 全部在清单内；
  *  ④ 番型映射：真实服务端 payload 形态（`平胡+1` / `清一色×4` / `根（每组）+2` / `杠上开花×2` /
@@ -177,7 +177,7 @@ function expectedSize(file: string): number {
 
 describe('①+② 图标文件与目录精确集合', () => {
   it('清单非空、无重复、文件名合法，且与目录精确集合一致', () => {
-    expect(manifest.main.length, '主包清单数').toBe(33);
+    expect(manifest.main.length, '主包清单数').toBe(34);
     expect(manifest.tableIcons.length, '牌桌清单数').toBe(25);
     for (const list of [manifest.main, manifest.tableIcons]) {
       expect(new Set(list).size, '清单内不得重复').toBe(list.length);
@@ -201,12 +201,12 @@ describe('①+② 图标文件与目录精确集合', () => {
     );
   });
 
-  it('58 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
+  it('59 张 PNG：魔数 / 8-bit RGBA / 逐文件尺寸 / 体积 / 字节互异', () => {
     const all = [
       ...manifest.main.map((f) => join(MAIN_DIR, f)),
       ...manifest.tableIcons.map((f) => join(TABLE_ICONS_DIR, f)),
     ];
-    expect(all).toHaveLength(58);
+    expect(all).toHaveLength(59);
     const seen = new Map<string, string>();
     for (const file of all) {
       const buf = readFileSync(file);
@@ -310,7 +310,7 @@ describe('③ 清单 ↔ 映射表', () => {
 });
 
 describe('Task 2：GAME_MODES 图标与清单一致', () => {
-  it('8 条玩法 icon 显式、唯一、连字符命名且都在主包清单内', () => {
+  it('9 条玩法 icon 显式、唯一、连字符命名且都在主包清单内', () => {
     expect(GAME_MODES.map((m) => m.icon)).toEqual([
       'mode-ddz.png',
       'mode-xzdd.png',
@@ -319,9 +319,10 @@ describe('Task 2：GAME_MODES 图标与清单一致', () => {
       'mode-xlch-hz.png',
       'mode-tdh.png',
       'mode-sx.png',
+      'mode-ermj.png',
       'mode-pdk.png',
     ]);
-    expect(new Set(GAME_MODES.map((m) => m.icon)).size).toBe(8);
+    expect(new Set(GAME_MODES.map((m) => m.icon)).size).toBe(9);
     for (const m of GAME_MODES) {
       expect(m.icon, `${m.name} 的 icon 必须在主包清单内`).toMatch(/^mode-[a-z0-9-]+\.png$/);
       expect(manifest.main, `${m.icon} 必须在 main 清单内`).toContain(m.icon);

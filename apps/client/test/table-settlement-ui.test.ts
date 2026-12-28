@@ -835,7 +835,7 @@ describe('table.vue 传递 ddzRules/ddzHandRules 到结算（三人/二人/等�
     expect(code.match(/:ddz-rules=/g), 'ddz Settlement 恰一处传 ddz-rules').toHaveLength(1);
     expect(code.match(/:ddz-hand-rules=/g), 'ddz Settlement 恰一处传 ddz-hand-rules').toHaveLength(1);
     const pdkStart = code.indexOf('<PdkBoard');
-    const mjStart = code.indexOf('<MahjongBoard');
+    const mjStart = code.indexOf('<component');
     expect(pdkStart).toBeGreaterThan(-1);
     expect(mjStart).toBeGreaterThan(pdkStart);
     const pdkBranch = code.slice(pdkStart, mjStart);

@@ -239,8 +239,8 @@ const claimLabel = (claim: string): string => {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  color: #fff;
-  background: linear-gradient(180deg, #1f4d3c 0%, #14372b 100%);
+  color: $ftl-color-mj-cream;
+  background: radial-gradient(ellipse at 50% 46%, $ftl-color-mj-felt-1 0%, $ftl-color-mj-felt-2 46%, $ftl-color-mj-felt-3 100%);
 }
 .mj2p__topbar {
   position: absolute;
@@ -255,9 +255,9 @@ const claimLabel = (claim: string): string => {
 .mj2p__leave {
   padding: 4px 10px;
   font-size: 12px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: $ftl-color-mj-cream;
+  background: rgba($ftl-color-mj-lacquer, 0.6);
+  border: $ftl-hairline solid rgba($ftl-color-mj-gold, 0.6);
   border-radius: 8px;
 }
 .mj2p__rule {
@@ -267,7 +267,7 @@ const claimLabel = (claim: string): string => {
   max-width: 520px;
   overflow: hidden;
   font-size: 12px;
-  color: #ffe9a8;
+  color: $ftl-color-mj-status;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -291,8 +291,8 @@ const claimLabel = (claim: string): string => {
 .mj2p__badge {
   padding: 0 6px;
   font-size: 11px;
-  color: #14372b;
-  background: #ffd666;
+  color: $ftl-color-mj-ink;
+  background: $ftl-color-mj-gold-light;
   border-radius: 6px;
 }
 .mj2p__backs,
@@ -355,8 +355,8 @@ const claimLabel = (claim: string): string => {
 .mj2p__action {
   padding: 6px 14px;
   font-size: 15px;
-  color: #14372b;
-  background: #ffd666;
+  color: $ftl-color-mj-ink;
+  background: $ftl-color-mj-gold-light;
   border-radius: 10px;
 }
 .mj2p__hint {
@@ -395,8 +395,8 @@ const claimLabel = (claim: string): string => {
   width: 80%;
   max-height: 75%;
   padding: 18px;
-  color: #1a1a1a;
-  background: #fff8e7;
+  color: $ftl-color-text;
+  background: $ftl-color-surface;
   border-radius: 14px;
 }
 .mj2p__rule-body {
