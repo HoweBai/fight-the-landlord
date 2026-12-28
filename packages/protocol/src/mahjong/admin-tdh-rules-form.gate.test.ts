@@ -113,11 +113,11 @@ function getPath(source: unknown, path: string): unknown {
 }
 
 describe('TDH_RULES_FORM ⇄ protocol', () => {
-  it('描述表可被提取且 5 组标题覆盖各分区', () => {
+  it('描述表可被提取且 8 组标题覆盖各分区', () => {
     expect(FORM).toBeTruthy();
-    expect(FORM.groups.length).toBe(5);
+    expect(FORM.groups.length).toBe(8);
     const titles = FORM.groups.map((g) => g.title).join('|');
-    for (const keyword of ['开关', '节奏', '杠分', '倍率', '牌型']) {
+    for (const keyword of ['开关', '节奏', '杠分', '倍率', '牌型', '鬼牌', '买马', '二人场']) {
       expect(titles, `缺分组语义：${keyword}`).toContain(keyword);
     }
     expect(Object.keys(FORM.tables)).toEqual(['tdh.fanTable']);
@@ -130,13 +130,25 @@ describe('TDH_RULES_FORM ⇄ protocol', () => {
       .filter(([, v]) => typeof v === 'boolean')
       .map(([k]) => k)
       .sort();
-    expect(BOOL_FIELDS.map((f) => f.path).sort()).toEqual(boolKeys.map((k) => `tdh.${k}`).sort());
+    const topBoolFields = BOOL_FIELDS.filter((f) => f.path.split('.').length === 2)
+      .map((f) => f.path.slice(4))
+      .sort();
+    expect(topBoolFields).toEqual(boolKeys.sort());
+    const allBoolPaths = BOOL_FIELDS.map((f) => f.path);
+    for (const p of ['tdh.ghost.discardable', 'tdh.ghost.fullGhostsHu', 'tdh.twoPlayer.refundGangOnDraw']) {
+      expect(allBoolPaths).toContain(p);
+    }
   });
 
   it('int 路径集 = claimWindowMs + drawWallLeft + gangScores.* + multipliers.*', () => {
     const expected = [
       'claimWindowMs',
       'tdh.drawWallLeft',
+      'tdh.ghost.noGhostMultiplier',
+      'tdh.ghost.manGuiFan',
+      'tdh.maCount',
+      'tdh.twoPlayer.drawWallLeft',
+      'tdh.twoPlayer.maCount',
       ...Object.keys(DEFAULT_TDH_RULES.gangScores).map((k) => `tdh.gangScores.${k}`),
       ...MAHJONG_TDH_MULTIPLIER_KEYS.map((k) => `tdh.multipliers.${k}`),
     ];
@@ -152,7 +164,7 @@ describe('TDH_RULES_FORM ⇄ protocol', () => {
   });
 
   it('每个 int 字段 min/max 被真解析器接受，min-1/max+1 与非整数被拒', () => {
-    expect(INT_FIELDS.length).toBe(13);
+    expect(INT_FIELDS.length).toBe(18);
     for (const f of INT_FIELDS) {
       expect(typeof f.min, `${f.path} 缺 min`).toBe('number');
       expect(typeof f.max, `${f.path} 缺 max`).toBe('number');

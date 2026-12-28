@@ -377,7 +377,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('corrupt mahjong session');
         }
         mahjong.variant = variantOf(mahjong);
-        if (mahjong.rules && typeof mahjong.rules === 'object') {
+        if (mahjong.variant === 'tdh' && mahjong.rules && typeof mahjong.rules === 'object') {
           try {
             mahjong.rules = parseMahjongRulesSnapshot(mahjong.rules);
           } catch {

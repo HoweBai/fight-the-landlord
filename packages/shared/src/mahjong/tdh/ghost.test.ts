@@ -166,7 +166,7 @@ describe('tdh buy-ma', () => {
   });
 
   it('2 人自摸：庄位马牌中 2 张，一马一分由对手支付，结算零和', () => {
-    const r = rules2({ maCount: 4 });
+    const r = rules2({ maCount: 4, ghost: { mode: 'none' } });
     const winning = [
       t(0, 1), t(0, 2), t(0, 3), t(0, 4), t(0, 5), t(0, 6), t(0, 7), t(0, 8),
       t(0, 9), t(1, 1), t(1, 1), t(1, 1), t(1, 2),

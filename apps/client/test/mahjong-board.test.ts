@@ -5,6 +5,7 @@ import { computed, nextTick } from 'vue';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_TUIDAOHU_RULES,
   type MahjongClaimOption,
   type MahjongHuInfo,
   type MahjongMeldView,
@@ -162,6 +163,34 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(handAll(w)).toHaveLength(13);
     expect(w.text()).toContain('MJ1');
     expect(w.text()).toContain('底分 1');
+  });
+
+  it('二人推倒胡：仅渲染自己与上方对手（无左右家）', () => {
+    const two = view({
+      playerCount: 2,
+      variant: 'tdh',
+      cardCounts: [13, 13],
+      trustees: [false, false],
+      lackSuits: [null, null],
+      melds: [[], []],
+      discards: [[], []],
+      isOut: [false, false],
+      tingSeats: [],
+      mahjongRules: DEFAULT_TUIDAOHU_RULES,
+      ghostTypes: [34, 35, 36, 37],
+    } as Partial<MahjongPlayerView>);
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: two,
+        seatNames: { 1: '对手' },
+        balances: [1000, 1000],
+      }),
+    });
+    expect(w.findAll('.mj__plate')).toHaveLength(2);
+    expect(w.findAll('[data-plate="top"]')).toHaveLength(1);
+    expect(w.findAll('[data-plate="left"]')).toHaveLength(0);
+    expect(w.findAll('[data-plate="right"]')).toHaveLength(0);
+    expect(w.findAllComponents(MahjongRiver)).toHaveLength(2);
   });
 
   it('顶栏全宽页面层（不用 layout.rects.bar 定宽）+ 紧凑规则摘要 + 点击展开全文弹层', async () => {
