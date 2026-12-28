@@ -71,9 +71,11 @@
 
 ⚠️ `games.mahjong.mahjongRules?`：麻将规则客户端白名单（配分方式/番表/可选番/自摸/换三张/最后4张/过水/直杠/杠分转移/花猪/查叫；广东推倒胡 preset=tuidaohu 额外带 `tdh` 轻开关对象）。不含计时窗口、`preset`、`rulesVersion`。从未取到 / 坏值 / 旧服务端 ⇒ 回退静态文案；已取到后字段消失 ⇒ 保留上次视图（store preserve semantics）。
 
-⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）/ `sx`（山西麻将，136 张，规则可配置）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子）；山西麻将新增动作 `declareTing`（`tile` 为报听弃牌）、视图字段 `declaredTing`/`declareTingTiles`；`game.finished`/结算 `endReason` 可为 `win`（推倒胡/山西麻将胡牌终局）。
+⚠️ 麻将变体：`xzdd`（血战到底）/ `xlch`（血流成河）/ `tdh`（广东推倒胡，136 张）/ `sx`（山西麻将，136 张，规则可配置）/ `xzdd_hz` / `xlch_hz`（红中）/ `ermj`（二人麻将，2 人 · 64 张 · 万+字牌 · 规则可配置）；非 xzdd 变体在 `room.match`/`room.join` 需带 `variant`。推倒胡 `claim` 支持 `chi`（payload `tiles` 为两张手牌，与弃牌同花色组成顺子）；山西麻将新增动作 `declareTing`（`tile` 为报听弃牌）、视图字段 `declaredTing`/`declareTingTiles`；`game.finished`/结算 `endReason` 可为 `win`（推倒胡/山西麻将/二人麻将胡牌终局）。
 
-⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）/ `ddzHandRules`（斗地主 3/2 人牌型规则：三带一/三带二/飞机带翅膀/四带二三开关/顺子·连对最短长度，独立字段）；服务端合并全局默认并冻结房间快照，`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ddzRules`/`ddzHandRules`。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules` 与 `ddzHandRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。斗地主对局视图（3/2 人 `PlayerView`/`Ddz2PlayerView`）在房间带牌型快照时输出 `ddzHandRules`，客户端提示/本地合法性/播报必须使用该快照而非写死标准规则；字段名不得叫 `rules`。
+⚠️ **二人麻将（`variant='ermj'`，2026-12-28）**：`playerCount` 与变体强配对（`mahjongVariantPlayerCount`：`ermj ⇒ 2`，其余麻将变体 `⇒ 4`）；错配在建房/进房/匹配/开局统一 `12012`。`room.match`/`rest.createRoom`/`room.join` 必须带 `variant:'ermj'` + `playerCount:2`（旧客户端缺 `playerCount` 入 ermj 好友房在占座前 `12012`）；`room.matched`/`room.state_update` 带 `variant`/`playerCount`。视图/结算 `playerCount:2`、`variant:'ermj'`，`cardCounts/trustees/lackSuits/melds/discards/isOut/scoreChanges/meldsBySeat` 长度 2，`lackSuits=[null,null]`；`game.finished` 麻将载荷带可选 `playerCount`（新服务端必写 2/4；校验按 `(variant ?? 'xzdd', playerCount)` 配对，缺省仅兼容非 ermj）。`mahjongRules` 视图 `preset:'ermj'` + `ermj`（12 字段可配规则 + 顶层 `claimWindowMs`）；`/api/config` 的 `games.mahjong.mahjongRules` / `variants.ermj.mahjongRules` 下发（`mahjongRules.ermj?`），`games.mahjong.supportedPlayerCounts` 按 `ermj.enabled` 收窄（关 `[4]` / 开 `[2,4]`）。`claim` 支持 `chi`（每条候选 `{claim:'chi', tile, tiles:[a,b]}`，仅万手牌）；吃/碰/直杠响应窗口与自摸回合杠候选均走 `claimsForMe`；终局 `endReason ∈ {win, wallEmpty}`，结算 `fanDetails` 仅赢家一条（流局 `[]`）、`events` 含 `gang`（`gangPayEnabled=true`）/`refund`（流局退杠）/`hu`。历史查询 `variant=ermj` 记录 `playerCount:2`、`seats.length:2`、`ownHand` 34 位且筒/条位（索引 9..26）为 `'0'`。
+
+⚠️ 好友房规则覆盖（2026-12-22）：`POST /api/rooms`（仅 `mode='practice'`）可按玩法携带稀疏覆盖 `sxRules`（sx）/ `pdkRules`（跑得快）/ `mahjongRules`（非 sx 麻将：tdh 的 `{tdh:{...}}`、成都四变体的顶层字段与 `hz` 子集）/ `ddzRules`（斗地主 3/2 人计分倍率）/ `ddzHandRules`（斗地主 3/2 人牌型规则：三带一/三带二/飞机带翅膀/四带二三开关/顺子·连对最短长度，独立字段）/ `ermjRules`（二人麻将：仅 `practice` + `variant='ermj'`，白名单 12 字段覆盖，不含 `claimWindowMs`/`preset`/`rulesVersion`；ermj 不接受通用 `mahjongRules`）；服务端合并全局默认并冻结房间快照（**所有 ermj 房**建房时都冻结 4 键 `ErmjRulesInput` 快照，非练习房用当时全局默认），`RoomInfo` 在存在快照时条件输出 `pdkRules`/`mahjongRules`/`ermjRules`/`ddzRules`/`ddzHandRules`（ermj 房仅输出 `ermjRules`，不输出 `mahjongRules`）。成都四变体快照房的 `RoomInfo.profileId` 由 `exchangeThreeEnabled` 派生（不落盘）；入房对快照房只校验 `baseVariant`、忽略大厅 `profileId`。`/api/config` 的 `games.paodekuai` 增加默认 `pdkRules`、`games.doudizhu` 增加 `ddzRules` 与 `ddzHandRules`；麻将规则客户端视图新增 `refundOnDraw`/`huazhuPayees`/`chajiaoAllSameState`。斗地主对局视图（3/2 人 `PlayerView`/`Ddz2PlayerView`）在房间带牌型快照时输出 `ddzHandRules`，客户端提示/本地合法性/播报必须使用该快照而非写死标准规则；字段名不得叫 `rules`。
 
 ⚠️ 规则展示契约（2026-12-23，客户端展示层）：`GameRuleDialog` 支持可选 `room`/`view` 快照（大厅/玩法页顶部规则仍为全局/静态）。来源优先级严格为「`view` 存在只读 `view`（无有效快照回落全局/静态，不读 `room`）→ `view` 为空才读 `room` 快照 → 全局配置（客户端最近一次配置）→ 静态文案」；范围标签区分 `本局规则（对局快照）` / `本房规则（房间快照）` / `全局配置（按最近配置）` / `通用规则说明`。麻将文案走 `buildMahjongRuleSummary`；斗地主/跑得快经纯展示 helper 按快照改写可配置段落（默认等值保持静态原文）。好友房列表项「规则」入口打开房间快照（不触发进房/导航/额外请求）；牌桌「更多 → 规则」展示本局视图快照，等待发牌期间可用 REST 占座回包 `RoomInfo` 作为客户端内部 `roomSnapshot`（`view` 到达后只以 `view` 为准）。斗地主 HUD 与结算面板按 `ddzRules`/`ddzHandRules` 展示非默认偏差说明（炸弹不翻倍/春天·反春不翻倍/封顶 N 倍/牌型偏差）；结算数字仍逐字渲染服务端 `settlement` 字段，不本地计算；本片不新增任何线上字段，`rules` 仍为禁出站键。
 
@@ -95,6 +97,7 @@
   /** 好友房规则快照（存在时条件输出；字段名不叫 rules）。 */
   pdkRules?: unknown;
   mahjongRules?: unknown;
+  ermjRules?: unknown;
   ddzRules?: unknown;
   ddzHandRules?: unknown;
 }
@@ -110,7 +113,7 @@
 - `room.matched` / `room.state_update` 增 `gameType?` / `playerCount?`；客户端自动 join 原样回传。
 - `GET /api/rooms?gameType=`：缺省只返回斗地主房；`GET /api/records/mine?gameType=paodekuai`
   返回跑得快战绩（**单独两表**；缺省只查斗地主表）。
-- **战绩麻将变体筛选（2026-12-26）**：`GET /api/records/mine?gameType=mahjong&variant=xzdd|xlch|xzdd_hz|xlch_hz|tdh|sx`；缺省 `variant` = 全部麻将；旧记录 `variant=NULL` 在 `xzdd` 筛选下计入。非麻将携带 `variant` 或非法值 ⇒ `400/10001`。发布顺序：先网关 + user-service，再客户端（旧网关白名单会丢弃未知 query）。
+- **战绩麻将变体筛选（2026-12-26）**：`GET /api/records/mine?gameType=mahjong&variant=xzdd|xlch|xzdd_hz|xlch_hz|tdh|sx|ermj`；缺省 `variant` = 全部麻将；旧记录 `variant=NULL` 在 `xzdd` 筛选下计入。非麻将携带 `variant` 或非法值 ⇒ `400/10001`。发布顺序：先网关 + user-service，再客户端（旧网关白名单会丢弃未知 query）。
 - `game.play` / `game.pass` 复用；跑得快**没有** `game.bid`（收到即 `13001`）。
 - `PdkPlayerView`（`GameView` 联合成员）关键字段：`gameType:'paodekuai'`、`playerCount`、
   `state:'playing'|'ended'`、`canPass`（服务端算好）、`bombCount`、`pdkRules`（本局规则快照，

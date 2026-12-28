@@ -14,6 +14,7 @@
 import {
   isXlchFlow,
   isRedDragon,
+  mahjongVariantPlayerCount,
   ErrCode,
   type MahjongAction,
   type MahjongPlayerView,
@@ -33,8 +34,28 @@ export interface MahjongRoom {
   bySeat: Map<number, HarnessClient>;
   deals: MahjongPlayerView[];
   matched: any[];
-  /** 非默认变体记录（xzdd/缺省为 undefined，保持旧形状；支持 xlch/tdh/sx）。 */
+  /** 房间人数（4 人变体 = 4；ermj = 2）。 */
+  playerCount: number;
+  /** 非默认变体记录（xzdd/缺省为 undefined，保持旧形状；支持 xlch/tdh/sx/ermj）。 */
   variant?: MahjongVariant;
+}
+
+/**
+ * 断言 `(variant, playerCount)` 配对（协议真源 `mahjongVariantPlayerCount`）：
+ * 错配是调用方编排错误，直接抛 `ConformanceError`（fail-closed）。
+ */
+export function assertMahjongVariantPlayerCount(
+  variant: MahjongVariant | undefined,
+  playerCount: number,
+  where: string,
+): void {
+  const effective = variant ?? 'xzdd';
+  const expected = mahjongVariantPlayerCount(effective);
+  if (playerCount !== expected) {
+    throw new ConformanceError(
+      `${where}：(variant=${effective}, playerCount=${playerCount}) 错配（期望 ${expected}）`,
+    );
+  }
 }
 
 /**
@@ -45,18 +66,22 @@ export function mahjongMatchPayload(options: {
   mode?: 'random' | 'gold';
   baseScore?: number;
   variant?: MahjongVariant;
+  /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2，其余 ⇒ 4）。 */
+  playerCount?: 2 | 4;
 } = {}): {
   mode: 'random' | 'gold';
   baseScore: number;
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   variant?: MahjongVariant;
 } {
+  const playerCount = options.playerCount ?? 4;
+  assertMahjongVariantPlayerCount(options.variant, playerCount, 'mahjongMatchPayload');
   return {
     mode: options.mode ?? 'random',
     baseScore: options.baseScore ?? 15,
     gameType: 'mahjong',
-    playerCount: 4,
+    playerCount,
     ...(options.variant !== undefined && options.variant !== 'xzdd'
       ? { variant: options.variant }
       : {}),
@@ -64,21 +89,24 @@ export function mahjongMatchPayload(options: {
 }
 
 /**
- * `room.join` 载荷：同一门控 —— 仅 xlch 带 `variant`（WS 入座有变体相等校验：
- * xlch 房缺/错 variant ⇒ 12012；xzdd 房缺省归一 xzdd）。
+ * `room.join` 载荷：同一门控 —— 仅非 xzdd 带 `variant`；`playerCount` 仅非 4 时带
+ * （ermj ⇒ 2；4 人旧形状不新增键）。WS 入座有变体/人数校验（ermj 缺 playerCount ⇒ 12012）。
  */
 export function mahjongJoinPayload(
   roomCode: string,
   variant?: MahjongVariant,
-): { roomCode: string; gameType: 'mahjong'; variant?: MahjongVariant } {
+  playerCount: number = 4,
+): { roomCode: string; gameType: 'mahjong'; playerCount?: number; variant?: MahjongVariant } {
+  assertMahjongVariantPlayerCount(variant, playerCount, 'mahjongJoinPayload');
   return {
     roomCode,
     gameType: 'mahjong',
+    ...(playerCount === 4 ? {} : { playerCount }),
     ...(variant !== undefined && variant !== 'xzdd' ? { variant } : {}),
   };
 }
 
-/** 起一局 4 人四川麻将（随机/金币场；默认 4 真人）。 */
+/** 起一局麻将（随机/金币场；默认 4 真人；ermj 按 `playerCount: 2` 建 2 个客户端）。 */
 export async function startMahjongRoom(
   labelPrefix: string,
   options: {
@@ -87,18 +115,23 @@ export async function startMahjongRoom(
     users?: HarnessUser[];
     /** 血流 T34：'xlch' ⇒ 匹配/入座载荷带 variant；'xzdd'/缺省 ⇒ 省略键（旧形状）。 */
     variant?: MahjongVariant;
+    /** 人数（默认 4）；必须与 variant 配对（ermj ⇒ 2）。 */
+    playerCount?: 2 | 4;
   } = {},
 ): Promise<MahjongRoom> {
+  const playerCount = options.playerCount ?? 4;
+  assertMahjongVariantPlayerCount(options.variant, playerCount, 'startMahjongRoom');
   const variant =
     options.variant === undefined || options.variant === 'xzdd' ? undefined : options.variant;
   const matchPayload = mahjongMatchPayload({
     mode: options.mode,
     baseScore: options.baseScore,
     variant,
+    playerCount,
   });
   const clients: HarnessClient[] = [];
   try {
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < playerCount; i += 1) {
       const user = options.users?.[i] ?? (await registerUser(100 + i));
       clients.push(await HarnessClient.connect(`${labelPrefix}${i}`, user));
     }
@@ -120,7 +153,7 @@ export async function startMahjongRoom(
     for (const [i, client] of clients.entries()) {
       const seat = matched[i]!.payload.seat as number;
       bySeat.set(seat, client);
-      const ack = await client.send('room.join', mahjongJoinPayload(roomCode, variant));
+      const ack = await client.send('room.join', mahjongJoinPayload(roomCode, variant, playerCount));
       if (ack.code !== ErrCode.OK) throw new ConformanceError(`${client.label} room.join code=${ack.code}`);
     }
     const dealMsgs = await Promise.all(
@@ -132,6 +165,7 @@ export async function startMahjongRoom(
       bySeat,
       deals: dealMsgs.map((m) => m.payload as MahjongPlayerView),
       matched: matched.map((m) => m.payload),
+      playerCount,
       ...(variant === undefined ? {} : { variant }),
     };
   } catch (err) {
@@ -238,13 +272,39 @@ export function pickMahjongAction(view: MahjongPlayerView): MahjongAction | null
   if (view.state === 'exchange') return { type: 'exchange', tiles: pickExchangeTiles(view.hand) };
   if (view.state === 'lack') return { type: 'lack', suit: pickLackSuit(view.hand) };
   const hu = view.claimsForMe.find((c) => c.claim === 'hu');
+  const isErmj = view.variant === 'ermj';
   if (view.state === 'claim' || view.state === 'rob') {
     if (hu) return { type: 'claim', claim: 'hu' };
+    if (isErmj) {
+      // 二人麻将 oracle：优先杠/碰/吃（吃必须显式带两张手牌 `tiles`），否则过。
+      const gang = view.claimsForMe.find((c) => c.claim === 'gang');
+      if (gang) return { type: 'claim', claim: 'gang' };
+      const peng = view.claimsForMe.find((c) => c.claim === 'peng');
+      if (peng) return { type: 'claim', claim: 'peng' };
+      const chi = view.claimsForMe.find(
+        (c) => c.claim === 'chi' && Array.isArray(c.tiles) && c.tiles.length === 2,
+      );
+      if (chi) {
+        return { type: 'claim', claim: 'chi', tiles: chi.tiles!.map((t) => ({ ...t })) };
+      }
+    }
     const pass = view.claimsForMe.find((c) => c.claim === 'pass');
     return { type: 'claim', claim: pass ? 'pass' : (view.claimsForMe[0]?.claim ?? 'pass') };
   }
   if (view.state === 'play') {
     if (hu) return { type: 'selfDrawHu' };
+    if (isErmj) {
+      // 二人麻将自摸回合：有暗杠/补杠候选优先杠（服务端按手牌张数区分两种动作）。
+      const gang = view.claimsForMe.find((c) => c.claim === 'gang' && c.tile !== undefined);
+      if (gang?.tile) {
+        const count = view.hand.filter(
+          (t) => t.s === gang.tile!.s && t.r === gang.tile!.r,
+        ).length;
+        return count >= 4
+          ? { type: 'concealedGang', tile: { ...gang.tile } }
+          : { type: 'addedGang', tile: { ...gang.tile } };
+      }
+    }
     if (view.variant === 'sx' && view.declareTingTiles && view.declareTingTiles.length > 0) {
       return { type: 'declareTing', tile: { ...view.declareTingTiles[0]! } };
     }
@@ -381,7 +441,10 @@ export async function reconnectMahjongSeat(room: MahjongRoom, seat: number): Pro
   await sleep(300);
   const client = await HarnessClient.connect(`S36-re${seat}`, old.user);
   if (room.variant !== undefined && room.variant !== 'xzdd') {
-    const joinAck = await client.send('room.join', mahjongJoinPayload(room.roomCode, room.variant));
+    const joinAck = await client.send(
+      'room.join',
+      mahjongJoinPayload(room.roomCode, room.variant, room.playerCount),
+    );
     if (joinAck.code !== ErrCode.OK) {
       throw new ConformanceError(
         `麻将重连 room.join 失败：code=${joinAck.code} message=${JSON.stringify(joinAck.message)}`,

@@ -636,7 +636,7 @@ async function startFriendXlchRoom(
     const deals: MahjongPlayerView[] = [];
     for (const client of clients) deals.push((await waitDealOrResync(client)).payload as MahjongPlayerView);
     return {
-      room: { roomCode, clients, bySeat, deals, matched: matched.map((m) => m.payload), variant: 'xlch' },
+      room: { roomCode, clients, bySeat, deals, matched: matched.map((m) => m.payload), playerCount: 4, variant: 'xlch' },
       negatives,
     };
   } catch (err) {
@@ -1546,6 +1546,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           bySeat,
           deals,
           matched: matched.map((m) => m.payload),
+          playerCount: 4,
           variant: 'xlch',
         };
         const out = await driveXlchGame(room, { label: `金币第 ${attempt} 局`, timeoutMs: GOLD_DRIVE_TIMEOUT_MS });

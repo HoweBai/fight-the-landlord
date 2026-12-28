@@ -8,6 +8,7 @@ import {
   type Tile,
 } from '@fight-the-landlord/protocol';
 import {
+  assertMahjongVariantPlayerCount,
   assertMustDiscard,
   mahjongJoinPayload,
   mahjongMatchPayload,
@@ -21,7 +22,7 @@ import {
 } from '../src/lib/mahjong-driver';
 
 /** 独立 oracle 的纯策略单测（不连真栈；真栈由 slice-36 覆盖）。 */
-const t = (s: 0 | 1 | 2, r: number): Tile => ({ s, r });
+const t = (s: 0 | 1 | 2 | 3 | 4, r: number): Tile => ({ s, r });
 
 function view(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
   return {
@@ -396,5 +397,130 @@ describe('mahjong-driver oracle：山西麻将 sx 报听', () => {
       hand: [t(0, 1), t(1, 1)],
     });
     expect(pickMahjongAction(v)).toEqual({ type: 'discard', tile: t(0, 1) });
+  });
+});
+
+
+describe('mahjong-driver 人数参数化（ermj playerCount=2）', () => {
+  it('mahjongMatchPayload：playerCount 默认 4；ermj 显式 2 且带 variant', () => {
+    expect(mahjongMatchPayload().playerCount).toBe(4);
+    expect(mahjongMatchPayload({ variant: 'xlch' }).playerCount).toBe(4);
+    expect(mahjongMatchPayload({ variant: 'ermj', playerCount: 2 })).toEqual({
+      mode: 'random',
+      baseScore: 15,
+      gameType: 'mahjong',
+      playerCount: 2,
+      variant: 'ermj',
+    });
+  });
+
+  it('mahjongMatchPayload：variant 与 playerCount 错配抛错（assert 配对）', () => {
+    expect(() => mahjongMatchPayload({ variant: 'ermj' })).toThrow(/错配/);
+    expect(() => mahjongMatchPayload({ variant: 'ermj', playerCount: 4 })).toThrow(/错配/);
+    expect(() => mahjongMatchPayload({ variant: 'xzdd', playerCount: 2 })).toThrow(/错配/);
+    expect(() => assertMahjongVariantPlayerCount('ermj', 2, 't')).not.toThrow();
+    expect(() => assertMahjongVariantPlayerCount(undefined, 4, 't')).not.toThrow();
+  });
+
+  it('mahjongJoinPayload：ermj 带 playerCount=2 + variant；4 人旧形状不新增 playerCount 键', () => {
+    expect(mahjongJoinPayload('R1', 'ermj', 2)).toEqual({
+      roomCode: 'R1',
+      gameType: 'mahjong',
+      playerCount: 2,
+      variant: 'ermj',
+    });
+    expect(mahjongJoinPayload('R1', 'xlch')).toEqual({
+      roomCode: 'R1',
+      gameType: 'mahjong',
+      variant: 'xlch',
+    });
+    expect('playerCount' in mahjongJoinPayload('R1')).toBe(false);
+    expect(() => mahjongJoinPayload('R1', 'ermj')).toThrow(/错配/);
+  });
+
+  it('ermj oracle：响应窗口优先胡，其次杠/碰/吃（吃显式带 tiles），否则过', () => {
+    const chi = view({
+      variant: 'ermj',
+      playerCount: 2,
+      cardCounts: [0, 0],
+      trustees: [false, false],
+      lackSuits: [null, null],
+      melds: [[], []],
+      discards: [[], []],
+      isOut: [false, false],
+      state: 'claim',
+      claimsForMe: [
+        { claim: 'chi', tile: t(0, 3), tiles: [t(0, 1), t(0, 2)] },
+        { claim: 'chi', tile: t(0, 3), tiles: [t(0, 2), t(0, 4)] },
+        { claim: 'pass' },
+      ],
+    });
+    expect(pickMahjongAction(chi)).toEqual({
+      type: 'claim',
+      claim: 'chi',
+      tiles: [t(0, 1), t(0, 2)],
+    });
+    const gang = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'claim',
+      claimsForMe: [
+        { claim: 'peng', tile: t(0, 3) },
+        { claim: 'gang', tile: t(0, 3) },
+        { claim: 'pass' },
+      ],
+    });
+    expect(pickMahjongAction(gang)).toEqual({ type: 'claim', claim: 'gang' });
+    const peng = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'claim',
+      claimsForMe: [{ claim: 'peng', tile: t(0, 3) }, { claim: 'pass' }],
+    });
+    expect(pickMahjongAction(peng)).toEqual({ type: 'claim', claim: 'peng' });
+    const hu = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'rob',
+      claimsForMe: [{ claim: 'hu', tile: t(0, 3), fan: 8 }, { claim: 'pass' }],
+    });
+    expect(pickMahjongAction(hu)).toEqual({ type: 'claim', claim: 'hu' });
+    const pass = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'claim',
+      claimsForMe: [{ claim: 'pass' }],
+    });
+    expect(pickMahjongAction(pass)).toEqual({ type: 'claim', claim: 'pass' });
+  });
+
+  it('ermj oracle：自摸回合优先暗杠/补杠（按手牌张数区分动作），否则出牌', () => {
+    const concealed = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'play',
+      hand: [t(0, 1), t(0, 1), t(0, 1), t(0, 1), t(0, 2)],
+      claimsForMe: [{ claim: 'gang', tile: t(0, 1) }],
+    });
+    expect(pickMahjongAction(concealed)).toEqual({
+      type: 'concealedGang',
+      tile: t(0, 1),
+    });
+    const added = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'play',
+      hand: [t(0, 1), t(0, 2)],
+      claimsForMe: [{ claim: 'gang', tile: t(0, 1) }],
+    });
+    expect(pickMahjongAction(added)).toEqual({ type: 'addedGang', tile: t(0, 1) });
+    const discard = view({
+      variant: 'ermj',
+      playerCount: 2,
+      state: 'play',
+      hand: [t(3, 1), t(0, 5)],
+      claimsForMe: [],
+    });
+    expect(pickMahjongAction(discard)).toEqual({ type: 'discard', tile: t(3, 1) });
   });
 });
