@@ -149,6 +149,7 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.tdh.rakePercent',
       'game.mahjong.tdh.sbrGoldEnabled',
       'game.mahjong.tdh.rules',
+      'game.mahjong.tdh.twoPlayerEnabled',
       'game.levels.mahjong.tdh',
       'game.mahjong.sx.enabled',
       'game.mahjong.sx.freeRoomEnabled',
@@ -890,7 +891,7 @@ const MAHJONG_VARIANT_KEYS = [
 
 describe('麻将六变体完整平行配置 + 斗地主 2 人开关：键面 176 与解析', () => {
   it('CONFIG_KEYS 恰 176，麻将新 66 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(176);
+    expect(CONFIG_KEYS).toHaveLength(177);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',

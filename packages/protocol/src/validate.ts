@@ -682,13 +682,19 @@ function hzExchangeableFlag(rules: unknown): boolean {
 function assertMahjongPlayerView(v: unknown, path: string): asserts v is MahjongPlayerView {
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongPlayerView object`);
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
-  if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
+  if (v.playerCount !== 2 && v.playerCount !== 4) {
+    throw new ProtocolError(`${path}.playerCount must be 2 or 4`);
+  }
+  const playerCount = v.playerCount;
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
   const viewVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
+  if (playerCount === 2 && viewVariant !== 'tdh') {
+    throw new ProtocolError(`${path}: playerCount 2 is only supported for tdh`);
+  }
   const tileMode = tileModeOfVariant(v.variant);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.version, `${path}.version`);
-  assertNum(v.seat, `${path}.seat`);
+  assertInt(v.seat, `${path}.seat`, 0, playerCount - 1);
   assertNum(v.baseScore, `${path}.baseScore`);
   const phases = ['exchange', 'lack', 'play', 'claim', 'rob', 'draw', 'ended'];
   if (!phases.includes(v.state as string)) throw new ProtocolError(`${path}.state is invalid`);
@@ -725,8 +731,8 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
       );
     }
   }
-  if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== 4) {
-    throw new ProtocolError(`${path}.cardCounts must have length 4`);
+  if (!Array.isArray(v.cardCounts) || v.cardCounts.length !== playerCount) {
+    throw new ProtocolError(`${path}.cardCounts must have length ${playerCount}`);
   }
   v.cardCounts.forEach((n, i) => assertNum(n, `${path}.cardCounts[${i}]`));
   // 不变式：自己的手牌张数必须与公开的计数一致（与 ddz/pdk 对齐，提前拦截远端数据漂移）。
@@ -735,18 +741,18 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
       `${path}: hand.length (${v.hand.length}) must equal cardCounts[seat] (${String((v.cardCounts as number[])[v.seat as number])})`,
     );
   }
-  if (!Array.isArray(v.trustees) || v.trustees.length !== 4) {
-    throw new ProtocolError(`${path}.trustees must have length 4`);
+  if (!Array.isArray(v.trustees) || v.trustees.length !== playerCount) {
+    throw new ProtocolError(`${path}.trustees must have length ${playerCount}`);
   }
   v.trustees.forEach((b, i) => {
     if (typeof b !== 'boolean') throw new ProtocolError(`${path}.trustees[${i}] must be a boolean`);
   });
-  assertNum(v.dealerSeat, `${path}.dealerSeat`);
+  assertInt(v.dealerSeat, `${path}.dealerSeat`, 0, playerCount - 1);
   assertNum(v.wallCount, `${path}.wallCount`);
-  if (!Array.isArray(v.lackSuits) || v.lackSuits.length !== 4) {
-    throw new ProtocolError(`${path}.lackSuits must have length 4`);
+  if (!Array.isArray(v.lackSuits) || v.lackSuits.length !== playerCount) {
+    throw new ProtocolError(`${path}.lackSuits must have length ${playerCount}`);
   }
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < playerCount; i += 1) {
     const suit = v.lackSuits[i];
     if (suit !== null && suit !== 0 && suit !== 1 && suit !== 2) {
       throw new ProtocolError(`${path}.lackSuits[${i}] must be null|0|1|2`);
@@ -766,8 +772,8 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
       }
     }
   }
-  if (!Array.isArray(v.melds) || v.melds.length !== 4) {
-    throw new ProtocolError(`${path}.melds must have length 4`);
+  if (!Array.isArray(v.melds) || v.melds.length !== playerCount) {
+    throw new ProtocolError(`${path}.melds must have length ${playerCount}`);
   }
   {
     v.melds.forEach((list, seat) => {
@@ -779,19 +785,33 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
       });
     });
   }
-  if (!Array.isArray(v.discards) || v.discards.length !== 4) {
-    throw new ProtocolError(`${path}.discards must have length 4`);
+  if (!Array.isArray(v.discards) || v.discards.length !== playerCount) {
+    throw new ProtocolError(`${path}.discards must have length ${playerCount}`);
   }
   v.discards.forEach((d, i) => assertTileArray(d, `${path}.discards[${i}]`, tileMode));
-  if (!Array.isArray(v.isOut) || v.isOut.length !== 4) {
-    throw new ProtocolError(`${path}.isOut must have length 4`);
+  if (!Array.isArray(v.isOut) || v.isOut.length !== playerCount) {
+    throw new ProtocolError(`${path}.isOut must have length ${playerCount}`);
   }
   if (!Array.isArray(v.huInfos)) throw new ProtocolError(`${path}.huInfos must be an array`);
   v.huInfos.forEach((h, i) => {
     if (!isObj(h)) throw new ProtocolError(`${path}.huInfos[${i}] must be an object`);
+    if (h.seat !== undefined) assertInt(h.seat, `${path}.huInfos[${i}].seat`, 0, playerCount - 1);
     if (h.tile !== undefined) assertTile(h.tile, `${path}.huInfos[${i}].tile`, tileMode);
   });
   if (!Array.isArray(v.activeSeats)) throw new ProtocolError(`${path}.activeSeats must be an array`);
+  v.activeSeats.forEach((s, i) => assertInt(s, `${path}.activeSeats[${i}]`, 0, playerCount - 1));
+  if (v.tingSeats !== undefined) {
+    if (!Array.isArray(v.tingSeats)) throw new ProtocolError(`${path}.tingSeats must be an array`);
+    v.tingSeats.forEach((s, i) => assertInt(s, `${path}.tingSeats[${i}]`, 0, playerCount - 1));
+  }
+  if (v.pendingScoreChanges !== undefined) {
+    if (!Array.isArray(v.pendingScoreChanges)) throw new ProtocolError(`${path}.pendingScoreChanges must be an array`);
+    v.pendingScoreChanges.forEach((c, i) => {
+      if (!isObj(c)) throw new ProtocolError(`${path}.pendingScoreChanges[${i}] must be an object`);
+      assertInt(c.seat, `${path}.pendingScoreChanges[${i}].seat`, 0, playerCount - 1);
+      assertNum(c.delta, `${path}.pendingScoreChanges[${i}].delta`);
+    });
+  }
   if (!Array.isArray(v.claimsForMe)) throw new ProtocolError(`${path}.claimsForMe must be an array`);
   v.claimsForMe.forEach((opt, i) => {
     if (!isObj(opt)) throw new ProtocolError(`${path}.claimsForMe[${i}] must be an object`);
@@ -802,14 +822,14 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
   if (!Array.isArray(v.revealedHands)) throw new ProtocolError(`${path}.revealedHands must be an array`);
   v.revealedHands.forEach((h, i) => {
     if (!isObj(h)) throw new ProtocolError(`${path}.revealedHands[${i}] must be an object`);
-    assertNum(h.seat, `${path}.revealedHands[${i}].seat`);
+    assertInt(h.seat, `${path}.revealedHands[${i}].seat`, 0, playerCount - 1);
     assertTileArray(h.tiles, `${path}.revealedHands[${i}].tiles`, tileMode);
     assertTile(h.huTile, `${path}.revealedHands[${i}].huTile`, tileMode);
   });
   if (v.windowId !== undefined) assertStr(v.windowId, `${path}.windowId`);
   if (v.declaredTing !== undefined) {
-    if (!Array.isArray(v.declaredTing) || v.declaredTing.length !== 4) {
-      throw new ProtocolError(`${path}.declaredTing must have length 4`);
+    if (!Array.isArray(v.declaredTing) || v.declaredTing.length !== playerCount) {
+      throw new ProtocolError(`${path}.declaredTing must have length ${playerCount}`);
     }
     v.declaredTing.forEach((b, i) => {
       if (typeof b !== 'boolean') throw new ProtocolError(`${path}.declaredTing[${i}] must be a boolean`);
@@ -823,24 +843,36 @@ function assertMahjongPlayerView(v: unknown, path: string): asserts v is Mahjong
 function assertMahjongSettlement(v: unknown, path: string): asserts v is MahjongSettlementResult {
   if (!isObj(v)) throw new ProtocolError(`${path} must be a MahjongSettlementResult object`);
   if (v.gameType !== 'mahjong') throw new ProtocolError(`${path}.gameType must be 'mahjong'`);
-  if (v.playerCount !== 4) throw new ProtocolError(`${path}.playerCount must be 4`);
+  if (v.playerCount !== 2 && v.playerCount !== 4) {
+    throw new ProtocolError(`${path}.playerCount must be 2 or 4`);
+  }
+  const playerCount = v.playerCount;
   assertOptionalMahjongVariant(v.variant, `${path}.variant`);
+  const settlementVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
+  if (playerCount === 2 && settlementVariant !== 'tdh') {
+    throw new ProtocolError(`${path}: playerCount 2 is only supported for tdh`);
+  }
   const tileMode = tileModeOfVariant(v.variant);
   assertStr(v.roomCode, `${path}.roomCode`);
   assertNum(v.baseScore, `${path}.baseScore`);
   if (!Array.isArray(v.winnerSeats)) throw new ProtocolError(`${path}.winnerSeats must be an array`);
-  if (!Array.isArray(v.scoreChanges) || v.scoreChanges.length !== 4) {
-    throw new ProtocolError(`${path}.scoreChanges must have length 4`);
+  v.winnerSeats.forEach((s, i) => assertInt(s, `${path}.winnerSeats[${i}]`, 0, playerCount - 1));
+  if (!Array.isArray(v.scoreChanges) || v.scoreChanges.length !== playerCount) {
+    throw new ProtocolError(`${path}.scoreChanges must have length ${playerCount}`);
   }
   let sum = 0;
   v.scoreChanges.forEach((c, i) => {
     if (!isObj(c)) throw new ProtocolError(`${path}.scoreChanges[${i}] must be an object`);
-    assertNum(c.seat, `${path}.scoreChanges[${i}].seat`);
+    assertInt(c.seat, `${path}.scoreChanges[${i}].seat`, 0, playerCount - 1);
     assertNum(c.delta, `${path}.scoreChanges[${i}].delta`);
     sum += c.delta as number;
   });
   if (sum !== 0) throw new ProtocolError(`${path}: scoreChanges must be zero-sum, got ${sum}`);
   if (!Array.isArray(v.fanDetails)) throw new ProtocolError(`${path}.fanDetails must be an array`);
+  v.fanDetails.forEach((f, i) => {
+    if (!isObj(f)) throw new ProtocolError(`${path}.fanDetails[${i}] must be an object`);
+    assertInt(f.seat, `${path}.fanDetails[${i}].seat`, 0, playerCount - 1);
+  });
   if (!Array.isArray(v.events)) throw new ProtocolError(`${path}.events must be an array`);
   if (!Array.isArray(v.burn)) throw new ProtocolError(`${path}.burn must be an array`);
   assertNum(v.rakeTotal, `${path}.rakeTotal`);
@@ -860,17 +892,16 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     if (!Array.isArray(v.revealedHands)) throw new ProtocolError(`${path}.revealedHands must be an array`);
     v.revealedHands.forEach((h, i) => {
       if (!isObj(h)) throw new ProtocolError(`${path}.revealedHands[${i}] must be an object`);
-      assertNum(h.seat, `${path}.revealedHands[${i}].seat`);
+      assertInt(h.seat, `${path}.revealedHands[${i}].seat`, 0, playerCount - 1);
       assertTileArray(h.tiles, `${path}.revealedHands[${i}].tiles`, tileMode);
       assertTile(h.huTile, `${path}.revealedHands[${i}].huTile`, tileMode);
     });
   }
   if (v.meldsBySeat !== undefined) {
     if (!Array.isArray(v.meldsBySeat)) throw new ProtocolError(`${path}.meldsBySeat must be an array`);
-    const settlementVariant = isMahjongVariant(v.variant) ? v.variant : undefined;
     v.meldsBySeat.forEach((m, i) => {
       if (!isObj(m)) throw new ProtocolError(`${path}.meldsBySeat[${i}] must be an object`);
-      assertNum(m.seat, `${path}.meldsBySeat[${i}].seat`);
+      assertInt(m.seat, `${path}.meldsBySeat[${i}].seat`, 0, playerCount - 1);
       if (!Array.isArray(m.melds)) throw new ProtocolError(`${path}.meldsBySeat[${i}].melds must be an array`);
       m.melds.forEach((meld, j) => {
         assertMahjongMeldView(meld, `${path}.meldsBySeat[${i}].melds[${j}]`, settlementVariant);
@@ -878,8 +909,8 @@ function assertMahjongSettlement(v: unknown, path: string): asserts v is Mahjong
     });
   }
   if (v.lackSuits !== undefined) {
-    if (!Array.isArray(v.lackSuits) || v.lackSuits.length !== 4) {
-      throw new ProtocolError(`${path}.lackSuits must have length 4`);
+    if (!Array.isArray(v.lackSuits) || v.lackSuits.length !== playerCount) {
+      throw new ProtocolError(`${path}.lackSuits must have length ${playerCount}`);
     }
   }
   if (v.rulesPreset !== undefined) assertStr(v.rulesPreset, `${path}.rulesPreset`);

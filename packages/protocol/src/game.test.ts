@@ -35,7 +35,7 @@ describe('GameType / GameMeta', () => {
     expect(GAME_META.paodekuai.capabilities.cardCounter).toBe(false);
     expect(GAME_META.paodekuai.capabilities.voiceAnnouncements).toBe(true);
 
-    expect(GAME_META.mahjong.supportedPlayerCounts).toEqual([4]);
+    expect(GAME_META.mahjong.supportedPlayerCounts).toEqual([2, 4]);
     expect(GAME_META.mahjong.defaultPlayerCount).toBe(4);
     expect(GAME_META.mahjong.capabilities.cardCounter).toBe(false);
     expect(GAME_META.mahjong.capabilities.bots).toBe(true);

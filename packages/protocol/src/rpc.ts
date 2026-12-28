@@ -377,6 +377,12 @@ export interface RecordWriteRequest {
   variant?: MahjongVariant;
   /** 麻将：庄家座位（来自记录信封；旧请求/其他玩法省略 ⇒ 记录侧回落 seats[0]）。 */
   dealerSeat?: number;
+  /** 推倒胡鬼牌类型（可选出站/落库审计）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌。 */
+  ghostIndicator?: Tile;
+  /** 推倒胡买马结果。 */
+  maResult?: import('./mahjong/types').MahjongMaResult;
   result: SettlementResult;
   seats: Array<{
     seat: number;

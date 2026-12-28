@@ -224,6 +224,7 @@ export const CONFIG_KEYS = [
   'game.mahjong.tdh.rakePercent',
   'game.mahjong.tdh.sbrGoldEnabled',
   'game.mahjong.tdh.rules',
+  'game.mahjong.tdh.twoPlayerEnabled',
   'game.levels.mahjong.tdh',
   /** 山西麻将（sx，第四变体，暗上线默认关）：11 键（2026-12-18）。 */
   'game.mahjong.sx.enabled',
@@ -377,6 +378,8 @@ export function entryFeeOfLevel(level: BaseScoreLevel): number {
  */
 export interface ClientGameVariantConfig {
   enabled?: boolean;
+  /** 该变体支持的人数（缺省/旧服务端 ⇒ 客户端回退 game.supportedPlayerCounts）。 */
+  supportedPlayerCounts?: number[];
   entryMultiplier?: number;
   baseScoreLevels?: BaseScoreLevel[];
   freeRoomEnabled?: boolean;
@@ -551,6 +554,7 @@ const GAME_BOOLEAN_KEYS: readonly ConfigKey[] = [
   'game.mahjong.tdh.freeBotFillEnabled',
   'game.mahjong.tdh.goldBotFillEnabled',
   'game.mahjong.tdh.sbrGoldEnabled',
+  'game.mahjong.tdh.twoPlayerEnabled',
   'game.mahjong.sx.enabled',
   'game.mahjong.sx.freeRoomEnabled',
   'game.mahjong.sx.goldRoomEnabled',

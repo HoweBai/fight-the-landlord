@@ -76,7 +76,7 @@ describe('mahjong protocol', () => {
   });
 
   it('GAME_META.mahjong is 4-player', () => {
-    expect(GAME_META.mahjong.supportedPlayerCounts).toEqual([4]);
+    expect(GAME_META.mahjong.supportedPlayerCounts).toEqual([2, 4]);
     expect(GAME_META.mahjong.defaultPlayerCount).toBe(4);
   });
 
