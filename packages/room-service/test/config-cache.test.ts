@@ -1292,6 +1292,23 @@ describe('ConfigCacheService：多玩法配置（Task 2.2）', () => {
     expect(ddzOn.supportsRoomPlayerCount('doudizhu', 3)).toBe(true);
     ddzOn.onApplicationShutdown();
   });
+
+  it('supportsRoomPlayerCount：麻将 2 人仅 tdh 且受开关闸住；其他变体恒 4', async () => {
+    const off = await bootCache({ 'game.mahjong.tdh.twoPlayerEnabled': false });
+    expect(off.supportsRoomPlayerCount('mahjong', 4, 'tdh')).toBe(true);
+    expect(off.supportsRoomPlayerCount('mahjong', 2, 'tdh')).toBe(false);
+    expect(off.supportsRoomPlayerCount('mahjong', 2, 'xzdd')).toBe(false);
+    off.onApplicationShutdown();
+
+    const on = await bootCache({ 'game.mahjong.tdh.twoPlayerEnabled': true });
+    expect(on.supportsRoomPlayerCount('mahjong', 2, 'tdh')).toBe(true);
+    expect(on.supportsRoomPlayerCount('mahjong', 2, 'xzdd')).toBe(false);
+    expect(on.supportsRoomPlayerCount('mahjong', 2, 'xlch')).toBe(false);
+    expect(on.supportsRoomPlayerCount('mahjong', 2, 'sx')).toBe(false);
+    expect(on.supportsRoomPlayerCount('mahjong', 2, 'xzdd_hz')).toBe(false);
+    expect(on.supportsRoomPlayerCount('mahjong', 2)).toBe(false);
+    on.onApplicationShutdown();
+  });
 });
 
 describe('配置平行化（2026-10-24）：按玩法读取与旧键回退', () => {

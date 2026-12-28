@@ -407,7 +407,7 @@ export class RoomsService {
     if (!this.configCache.gameEnabled(gameType)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂未开放');
     }
-    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount)) {
+    if (!this.configCache.supportsRoomPlayerCount(gameType, playerCount, gameType === 'mahjong' ? effectiveVariant : undefined)) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
     // 片规格 §2.4 协议⑤：底分**必须属于档位表**（多玩法 D8：按玩法取表）。
@@ -667,7 +667,7 @@ export class RoomsService {
       room.status === 'waiting' &&
       Number.isInteger(room.maxPlayers) &&
       room.maxPlayers > 0 &&
-      !this.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers)
+      !this.configCache.supportsRoomPlayerCount(roomGameType, room.maxPlayers, roomGameType === 'mahjong' ? roomVariant : undefined)
     ) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持该人数');
     }
@@ -743,9 +743,12 @@ export class RoomsService {
         mahjongVariantUnavailableMessage(roomVariant),
       );
     }
-    // 斗地主 2 人竞技版：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座；人数闸已在上面统一检查）。
+    // 斗地主 2 人竞技版 / 麻将 tdh 2 人：客户端能力校验（旧客户端缺 playerCount ⇒ 12012 不占座）。
     if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
       throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+    }
+    if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');
     }
 
     const claimed = await claimSeat(this.redis, code, userId, false, room.maxPlayers);

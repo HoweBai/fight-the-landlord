@@ -320,8 +320,15 @@ export class ClientConfigController {
         }
       }
       const rules = this.readMahjongRules(byKey, variant);
+      const supportedPlayerCounts =
+        variant === 'tdh'
+          ? readBoolean(byKey, 'game.mahjong.tdh.twoPlayerEnabled', undefined, false)
+            ? [2, 4]
+            : [4]
+          : [4];
       return {
         enabled: mahjongMaster && readMahjongVariantEnabled(variant),
+        supportedPlayerCounts,
         entryMultiplier,
         baseScoreLevels: readLevels(byKey, `game.levels.mahjong.${variant}`),
         freeRoomEnabled: readBoolean(
@@ -378,7 +385,8 @@ export class ClientConfigController {
       mahjong: {
         // 顶层镜像 xzdd（enabled 已与总闸合成；旧客户端继续按血战工作，不会误入血流）
         enabled: xzddVariant.enabled ?? false,
-        supportedPlayerCounts: [...GAME_META.mahjong.supportedPlayerCounts],
+        // 顶层镜像 xzdd：恒 [4]；各变体在 variants.<v>.supportedPlayerCounts 下发自己的集合。
+        supportedPlayerCounts: [4],
         defaultPlayerCount: GAME_META.mahjong.defaultPlayerCount,
         baseScoreLevels: xzddVariant.baseScoreLevels ?? [],
         freeRoomEnabled: xzddVariant.freeRoomEnabled,

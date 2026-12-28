@@ -156,6 +156,9 @@ interface MahjongPageRow {
   variant: string | null;
   base_score: number | string;
   dealer_seat: number | string;
+  ghost_types: unknown;
+  ghost_indicator: unknown;
+  ma_result: unknown;
 }
 
 /** 麻将玩家行（父表字段不重复进 DTO）。 */
@@ -436,6 +439,7 @@ export class RecordsService {
       from?: unknown;
       to?: unknown;
       variant?: unknown;
+      playerCount?: unknown;
     } = {},
   ): Promise<MahjongRecordsPage> {
     const limit = clampRecordsLimit(query.limit);
@@ -452,9 +456,25 @@ export class RecordsService {
         : query.variant === undefined
           ? null
           : throwInvalidParam('variant', MAHJONG_VARIANTS);
+    const playerCount: 2 | 4 | null =
+      query.playerCount === undefined
+        ? null
+        : query.playerCount === 2 || query.playerCount === '2'
+          ? 2
+          : query.playerCount === 4 || query.playerCount === '4'
+            ? 4
+            : throwInvalidParam('playerCount', ['2', '4']);
     const dateRange = parseDateRange(query.from, query.to);
 
-    const pageRows = await this.queryMahjongPage(userId, cursor, limit, mode, variant, dateRange);
+    const pageRows = await this.queryMahjongPage(
+      userId,
+      cursor,
+      limit,
+      mode,
+      variant,
+      dateRange,
+      playerCount,
+    );
     const hasMore = pageRows.length > limit;
     const rows = hasMore ? pageRows.slice(0, limit) : pageRows;
     if (rows.length === 0) return { items: [], nextCursor: null };
@@ -512,6 +532,7 @@ export class RecordsService {
     mode: RecordsMode | null,
     variant: MahjongVariant | null,
     dateRange: { fromMs: number; toMs: number } | null,
+    playerCount: 2 | 4 | null = null,
   ): Promise<MahjongPageRow[]> {
     const whereClauses: string[] = ['mine.`user_id` = ?'];
     const params: unknown[] = [userId];
@@ -528,6 +549,10 @@ export class RecordsService {
         params.push(variant);
       }
     }
+    if (playerCount !== null) {
+      whereClauses.push('r.`player_count` = ?');
+      params.push(playerCount);
+    }
     if (dateRange !== null) {
       whereClauses.push('mine.`ended_at` >= ?');
       params.push(dateRange.fromMs);
@@ -541,7 +566,8 @@ export class RecordsService {
 
     const sql =
       'SELECT mine.`id` AS `mine_id`, mine.`seat` AS `my_seat`, mine.`ended_at` AS `ended_at`, ' +
-      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`variant`, r.`player_count`, r.`base_score`, r.`dealer_seat` ' +
+      'r.`id` AS `record_id`, r.`room_code`, r.`mode`, r.`variant`, r.`player_count`, r.`base_score`, r.`dealer_seat`, ' +
+      'r.`ghost_types`, r.`ghost_indicator`, r.`ma_result` ' +
       'FROM `game_record_players_mahjong` mine ' +
       'JOIN `game_records_mahjong` r ON r.`id` = mine.`record_id` ' +
       `WHERE ${whereClauses.join(' AND ')} ` +
@@ -583,13 +609,22 @@ export class RecordsService {
       endedAt: bigintMs(row.ended_at),
       gameType: 'mahjong',
       mode: row.mode as MahjongRecordView['mode'],
-      playerCount: 4,
+      playerCount: Number(row.player_count) === 2 ? 2 : 4,
       // 血流 T22（spec §4.7 / D16）：旧行 variant NULL ⇒ xzdd（与 parseMahjongVariant
       // 同一缺省口径；非法值也回落，不把库里的坏值透出站）。
       variant: isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT,
       dealerSeat: Number(row.dealer_seat),
       ownSeat,
       ...(mine === undefined ? {} : { ownHand: mine.hand }),
+      ...(row.ghost_types === null || row.ghost_types === undefined
+        ? {}
+        : { ghostTypes: jsonOf<number[]>(row.ghost_types, []) }),
+      ...(row.ghost_indicator === null || row.ghost_indicator === undefined
+        ? {}
+        : { ghostIndicator: jsonOf<NonNullable<MahjongRecordView['ghostIndicator']>>(row.ghost_indicator, undefined as never) }),
+      ...(row.ma_result === null || row.ma_result === undefined
+        ? {}
+        : { maResult: jsonOf<NonNullable<MahjongRecordView['maResult']>>(row.ma_result, undefined as never) }),
       seats: players.map((p) => ({
         seat: Number(p.seat),
         ...(p.nickname === null ? {} : { nickname: p.nickname }),

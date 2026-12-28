@@ -370,6 +370,7 @@ export function computeMahjongSettlement(input: {
     switch (event.kind) {
       case 'gang':
       case 'hu':
+      case 'ma':
         for (const p of event.payers) pay(p.seat, event.seat, p.amount);
         return;
       case 'transfer':
@@ -398,6 +399,7 @@ export function computeMahjongSettlement(input: {
     switch (event.kind) {
       case 'gang':
       case 'hu':
+      case 'ma':
         for (const p of event.payers) {
           raw.set(p.seat, (raw.get(p.seat) ?? 0) - p.amount);
           raw.set(event.seat, (raw.get(event.seat) ?? 0) + p.amount);

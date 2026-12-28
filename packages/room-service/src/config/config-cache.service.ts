@@ -459,17 +459,32 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * 再按玩法收窄——斗地主 2 人读 `doudizhuTwoPlayerEnabled`（3 人恒开）；
    * 跑得快 2/4 人读各自开关（3 人恒开）。
    */
-  supportsRoomPlayerCount(gameType: GameType, playerCount: number): boolean {
+  supportsRoomPlayerCount(
+    gameType: GameType,
+    playerCount: number,
+    variant?: import('@fight-the-landlord/protocol').MahjongVariant,
+  ): boolean {
     if (!supportsPlayerCount(gameType, playerCount)) return false;
     if (gameType === 'doudizhu') {
       if (playerCount === 3) return true;
       if (playerCount === 2) return this.doudizhuTwoPlayerEnabled();
       return false;
     }
+    if (gameType === 'mahjong') {
+      if (playerCount === 4) return true;
+      if (playerCount === 2) return variant === 'tdh' && this.mahjongTdhTwoPlayerEnabled();
+      return false;
+    }
     if (gameType !== 'paodekuai' || playerCount === 3) return true;
     if (playerCount === 2) return this.paodekuaiTwoPlayerEnabled();
     if (playerCount === 4) return this.paodekuaiNonThreePlayerEnabled();
     return false;
+  }
+
+  /** 广东推倒胡二人场开关（缺失/非 boolean ⇒ false 暗上线）。 */
+  mahjongTdhTwoPlayerEnabled(): boolean {
+    const value = this.snapshot?.['game.mahjong.tdh.twoPlayerEnabled']?.value;
+    return typeof value === 'boolean' ? value : false;
   }
 
   /**

@@ -299,6 +299,7 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.tdh.rakePercent', 0],
   ['game.mahjong.tdh.sbrGoldEnabled', false],
   ['game.mahjong.tdh.rules', DEFAULT_TUIDAOHU_RULES_INPUT],
+  ['game.mahjong.tdh.twoPlayerEnabled', false],
   ['game.levels.mahjong.tdh', [
     { name: '休闲场', baseScore: 15, entryFeePercent: 0 },
     { name: '标准场', baseScore: 80, entryFeePercent: 0 },

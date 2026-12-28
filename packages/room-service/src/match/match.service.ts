@@ -242,6 +242,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
   const prof = PROFILE_QUEUE_KEY_PATTERN.exec(key);
   if (prof) {
     const playerCount = Number(prof[3]);
+    if (playerCount === 2) return null;
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     const def = mahjongProfileById(prof[2]!);
     if (!def || !def.option) return null;
@@ -260,6 +261,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
   const six = VARIANT_QUEUE_KEY_PATTERN.exec(key);
   if (six) {
     const playerCount = Number(six[3]);
+    if (playerCount === 2 && six[2] !== 'tdh') return null;
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     return {
       key,
@@ -277,6 +279,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     const gameType = five[2]!;
     const playerCount = Number(five[3]);
     if (!isGameType(gameType) || !supportsPlayerCount(gameType, playerCount)) return null;
+    if (gameType === 'mahjong' && playerCount === 2) return null;
     // 斗地主仅 2 人竞技版使用 5 段键；3 人走旧 3 段键。
     if (gameType === 'doudizhu' && playerCount !== 2) return null;
     return {
@@ -1143,7 +1146,7 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
      * 而 `rooms.create` 的 12012 会穿透扫描轮（只有 `gameEnabled` 有早退），票会一直挂着。
      * 玩法级 `gameEnabled=false` 的「暂停、票保留」语义**不动**（上面已早退）。
      */
-    if (!this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount)) {
+    if (!this.configCache.supportsRoomPlayerCount(queue.gameType, queue.playerCount, queue.variant)) {
       await this.failMatch(alive.map((q) => q.playerId), queue.key, '该玩法暂不支持该人数');
       return;
     }
