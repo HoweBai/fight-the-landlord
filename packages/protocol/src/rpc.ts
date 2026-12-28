@@ -26,7 +26,7 @@ import type { SettlementResult } from './settlement';
 import type { MahjongAction } from './mahjong/actions';
 import type { Tile } from './mahjong/tile';
 import type { MahjongHuInfo, MahjongMeldView } from './mahjong/types';
-import type { MahjongVariant } from './mahjong/variant';
+import { isMahjongVariant, mahjongVariantPlayerCount, type MahjongVariant } from './mahjong/variant';
 // 多玩法（Task 2.5）：`record.moneyDelta` 的玩法/人数校验要用运行期目录。
 import { isGameType, supportsPlayerCount, type GameType } from './game';
 import type { ConfigSnapshot } from './config';
@@ -275,6 +275,8 @@ export interface GameStartedResponse {
   /** 多玩法：过渡期可选；缺失 = doudizhu/3。 */
   gameType?: GameType;
   playerCount?: number;
+  /** 麻将变体（可选）：ermj 2 座必带；旧 4 座/非麻将可缺省。 */
+  variant?: MahjongVariant;
 }
 
 /** §4.2 的 `game.snapshot` 入参。 */
@@ -513,7 +515,7 @@ export function validateRecordMoneyDelta(req: unknown): void {
   if (typeof req !== 'object' || req === null || Array.isArray(req)) {
     throw new ProtocolError('record.moneyDelta 请求必须是对象');
   }
-  const { roomCode, gameVersion, gameType, playerCount, deltas } = req as Record<string, unknown>;
+  const { roomCode, gameVersion, gameType, playerCount, variant, deltas } = req as Record<string, unknown>;
 
   if (typeof roomCode !== 'string' || roomCode.length === 0 || roomCode.length > 16) {
     throw new ProtocolError(`roomCode 必须是 1..16 字符的非空字符串（收到 ${JSON.stringify(roomCode)}）`);
@@ -531,10 +533,27 @@ export function validateRecordMoneyDelta(req: unknown): void {
     throw new ProtocolError(`playerCount 必须是整数（收到 ${JSON.stringify(playerCount)}）`);
   }
   const expected = playerCount === undefined ? 3 : (playerCount as number);
+  if (variant !== undefined && !isMahjongVariant(variant)) {
+    throw new ProtocolError(`variant 必须是合法麻将变体（收到 ${JSON.stringify(variant)}）`);
+  }
+  if (variant !== undefined && resolvedGameType !== 'mahjong') {
+    throw new ProtocolError(`仅麻将可携带 variant（gameType=${resolvedGameType}）`);
+  }
   if (!supportsPlayerCount(resolvedGameType, expected)) {
     throw new ProtocolError(
       `playerCount ${expected} 不在玩法 ${resolvedGameType} 的 supportedPlayerCounts 内`,
     );
+  }
+  if (resolvedGameType === 'mahjong') {
+    if (variant === undefined) {
+      if (expected !== 4) {
+        throw new ProtocolError(`麻将 ${expected} 座请求必须携带匹配的 variant`);
+      }
+    } else if (expected !== mahjongVariantPlayerCount(variant)) {
+      throw new ProtocolError(
+        `playerCount ${expected} 与 variant ${variant} 不匹配（应为 ${mahjongVariantPlayerCount(variant)}）`,
+      );
+    }
   }
   if (!Array.isArray(deltas) || deltas.length !== expected) {
     throw new ProtocolError(

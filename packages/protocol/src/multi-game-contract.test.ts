@@ -123,10 +123,12 @@ describe('可选 gameType/playerCount', () => {
 
   it('审查 P2-5：GAME_TYPES 的每个玩法都通过 match/join/balances 校验', () => {
     for (const gameType of GAME_TYPES) {
+      // 麻将 3 人不存在（[2,4]，2 仅 variant=ermj）；其余玩法 3 人合法
+      const playerCount = gameType === 'mahjong' ? 4 : 3;
       expect(() =>
         validateClientMessage('room.match', {
           ...meta,
-          payload: { mode: 'random', baseScore: 15, gameType, playerCount: 3 },
+          payload: { mode: 'random', baseScore: 15, gameType, playerCount },
         }),
       ).not.toThrow();
       expect(() =>

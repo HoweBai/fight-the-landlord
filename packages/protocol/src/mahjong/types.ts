@@ -147,7 +147,7 @@ export interface MahjongFanDetail {
 
 export interface MahjongPlayerView extends GameViewBase<Tile> {
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   /** 变体（血战/血流）；**可选**——旧服务端/旧会话缺失 ⇒ 客户端按 xzdd 渲染。新代码必写。 */
   variant?: MahjongVariant;
   state: MahjongPhase;
@@ -197,7 +197,7 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
 
 export interface MahjongSettlementResult extends SettlementVector {
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   /** 变体（血战/血流）；**可选**——旧服务端缺失 ⇒ 按 xzdd 解读。 */
   variant?: MahjongVariant;
   winnerSeats: number[];
@@ -248,7 +248,7 @@ export interface MahjongRecordSeat {
 export interface MahjongRecordEnvelope {
   startedAt: number;
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   /** 变体（血战/血流）；**可选**——旧信封缺失 ⇒ 记录侧按 xzdd 解读。 */
   variant?: MahjongVariant;
   dealerSeat: number;
@@ -275,7 +275,7 @@ export interface MahjongRecordView {
   endedAt: number;
   gameType: 'mahjong';
   mode: 'random' | 'practice' | 'gold';
-  playerCount: 4;
+  playerCount: 2 | 4;
   /** 变体（血战/血流）；**可选**——旧记录为 null/缺失。 */
   variant?: MahjongVariant;
   dealerSeat: number;

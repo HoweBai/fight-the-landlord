@@ -18,7 +18,7 @@ export interface MahjongProfileOptions {
 export interface MahjongProfileDef {
   readonly id: MahjongProfileId;
   readonly version: number;
-  readonly family: 'chengdu' | 'tdh' | 'sx';
+  readonly family: 'chengdu' | 'tdh' | 'sx' | 'ermj';
   readonly baseVariant: MahjongVariant;
   readonly options: MahjongProfileOptions;
   readonly option: boolean;
@@ -31,6 +31,7 @@ const BASE_PROFILES: readonly MahjongProfileDef[] = [
   { id: 'xlch_hz', version: 1, family: 'chengdu', baseVariant: 'xlch_hz', options: {}, option: false },
   { id: 'tdh', version: 1, family: 'tdh', baseVariant: 'tdh', options: {}, option: false },
   { id: 'sx', version: 1, family: 'sx', baseVariant: 'sx', options: {}, option: false },
+  { id: 'ermj', version: 1, family: 'ermj', baseVariant: 'ermj', options: {}, option: false },
 ];
 
 const CHENGDU_VARIANTS = ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz'] as const;

@@ -12,6 +12,7 @@ import type { MahjongPlayerView } from './mahjong/types';
 import type { MahjongRulesConfig } from './mahjong/rules';
 import type { MahjongVariant } from './mahjong/variant';
 import type { SxRulesInput } from './mahjong/sx-rules';
+import type { ErmjRulesInput } from './mahjong/ermj-rules';
 import type { DdzRulesConfig } from './room-rules';
 import type { DdzHandRulesConfig } from './ddz-hand-rules';
 import { ProtocolError } from './validate';
@@ -58,6 +59,8 @@ export interface RoomInfo {
   profileId?: string;
   /** 山西麻将房间规则快照（仅 sx 房条件输出；含 claimWindowMs 4 键）。 */
   sxRules?: SxRulesInput;
+  /** 二人麻将房间规则快照（仅 ermj 房条件输出；4 键含 claimWindowMs）。 */
+  ermjRules?: ErmjRulesInput;
   /** 跑得快房间规则快照（仅 pdk 房带自定义规则快照时输出）。 */
   pdkRules?: PdkRulesConfig;
   /** 麻将房间规则快照（非 sx；房间带自定义规则快照时输出）。 */

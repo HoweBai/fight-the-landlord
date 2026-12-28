@@ -38,7 +38,7 @@ export interface GameCapabilities {
 export interface GameMeta {
   readonly id: GameType;
   readonly name: string;
-  /** 升序；跑得快 = [2,3,4]，斗地主 = [2,3]，麻将 = [4]。 */
+  /** 升序；跑得快 = [2,3,4]，斗地主 = [2,3]，麻将 = [2,4]（2 人仅 variant=ermj，见 mahjongVariantPlayerCount）。 */
   readonly supportedPlayerCounts: readonly number[];
   readonly defaultPlayerCount: number;
   readonly capabilities: GameCapabilities;
@@ -79,7 +79,7 @@ export const GAME_META = {
   mahjong: {
     id: 'mahjong',
     name: '四川麻将',
-    supportedPlayerCounts: [4],
+    supportedPlayerCounts: [2, 4],
     defaultPlayerCount: 4,
     capabilities: {
       cardCounter: false,

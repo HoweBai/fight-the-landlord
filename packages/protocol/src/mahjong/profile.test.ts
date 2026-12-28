@@ -19,9 +19,9 @@ const body = (payload: unknown) => ({
 });
 
 describe('麻将 profile 注册表', () => {
-  it('包含 6 个 base profile 与成都四变体各 on/off option profile', () => {
+  it('包含 7 个 base profile 与成都四变体各 on/off option profile', () => {
     const bases = MAHJONG_PROFILES.filter((p) => !p.option);
-    expect(bases.map((p) => p.id)).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']);
+    expect(bases.map((p) => p.id)).toEqual(['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']);
     expect(bases.every((p) => Object.keys(p.options).length === 0)).toBe(true);
     for (const variant of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz'] as const) {
       const off = optionMahjongProfile(variant, false);

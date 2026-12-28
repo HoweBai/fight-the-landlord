@@ -120,6 +120,24 @@ export const MAHJONG_SX_RULE_SUMMARY = [
   MAHJONG_SX_TIMEOUT_SECTION,
 ].join('\n\n');
 
+/** 【二人麻将】静态说明（微乐 52 番种加法计番默认口径）。 */
+const MAHJONG_ERMJ_BASIC_SECTION =
+  '【二人麻将】\n' +
+  '· 2 人，64 张（万 1–9 + 东南西北 + 中发白），无筒条、无花牌；可吃（仅万）、碰、杠\n' +
+  '· 每人 13 张，庄家摸第 14 张先出；无换三张、无定缺\n' +
+  '· 胡牌：标准型（4 面子 + 将）/ 七对 / 连七对 / 九莲宝灯；微乐 52 番种加法计番、不重复原则\n' +
+  '· 特色：海底捞月（最后一张可摸牌成胡，8 番，不计自摸，可与杠上开花叠加）';
+
+const MAHJONG_ERMJ_TIMEOUT_SECTION =
+  '【超时与托管】\n' +
+  '· 响应窗口超时/托管：能胡自动胡，否则过；出牌阶段按固定优先级自动出牌（字牌→孤张→边张）\n' +
+  '· 超时、托管、机器人共用同一套自动决策';
+
+export const MAHJONG_ERMJ_RULE_SUMMARY = [
+  MAHJONG_ERMJ_BASIC_SECTION,
+  MAHJONG_ERMJ_TIMEOUT_SECTION,
+].join('\n\n');
+
 /** 静态缺省文案（血战到底，`variant` 缺省 = xzdd）。 */
 export const MAHJONG_RULE_SUMMARY = [
   MAHJONG_BASE_SUMMARY,
@@ -185,6 +203,7 @@ import type { MahjongRulesClientView } from './client-view';
 import { mahjongRulesClientView } from './client-view';
 import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES } from './rules';
 import { DEFAULT_SX_RULES } from './sx-rules';
+import { DEFAULT_ERMJ_RULES_CONFIG } from './ermj-rules';
 import { DEFAULT_MAHJONG_VARIANT, isHongzhongVariant, isXlchFlow, type MahjongVariant } from './variant';
 
 function labelOf(key: string): string {
@@ -407,6 +426,18 @@ export function buildMahjongRuleSummary(
       MAHJONG_TIMEOUT_SECTION,
     ].join('\n\n');
   }
+  if (variant === 'ermj') {
+    if (!rules?.ermj) return MAHJONG_ERMJ_RULE_SUMMARY;
+    const e = rules.ermj;
+    const lines = [
+      '【当前二人麻将设置】',
+      `· 吃牌：${e.allowChi ? '允许（仅万）' : '不允许'}；点炮胡：${e.allowDiscardWin ? '允许' : '仅自摸/抢杠'}；抢杠：${e.allowRobKong ? '允许' : '关闭'}`,
+      `· 起胡番：${e.minFanToHu > 0 ? `${e.minFanToHu} 番` : '无门槛'}；封顶：${e.fanCap > 0 ? `${e.fanCap} 番` : '无封顶'}；过水锁：${e.passHuLock ? '开启' : '关闭'}`,
+      `· 留墩：${e.drawWallLeft > 0 ? `余 ${e.drawWallLeft} 张流局` : '摸空流局'}`,
+      `· 杠分：${e.gangPayEnabled ? `直杠 ${e.gangScores.melded} / 补杠 ${e.gangScores.added} / 暗杠 ${e.gangScores.concealed}；流局${e.refundGangOnDraw ? '退杠分' : '杠分照算'}` : '不设即时杠分（杠作番种）'}`,
+    ];
+    return [MAHJONG_ERMJ_BASIC_SECTION, lines.join('\n'), MAHJONG_ERMJ_TIMEOUT_SECTION].join('\n\n');
+  }
   if (isHongzhongVariant(variant)) {
     const xlchHz = isXlchFlow(variant);
     if (!rules) return xlchHz ? MAHJONG_XLCH_HZ_RULE_SUMMARY : MAHJONG_XZDD_HZ_RULE_SUMMARY;
@@ -470,6 +501,17 @@ export function buildMahjongRuleSummaryCompact(
       t?.allowChi ? '可吃' : '不能吃',
       t?.allowDiscardWin ? '可点炮' : '只自摸/抢杠',
       '倍数表',
+    ].join(' · ');
+  }
+  if (variant === 'ermj') {
+    const e = rules?.ermj ?? DEFAULT_ERMJ_RULES_CONFIG;
+    return [
+      '二人麻将',
+      '64 张',
+      e.allowChi ? '可吃' : '不能吃',
+      e.allowDiscardWin ? '可点炮' : '只自摸/抢杠',
+      e.fanCap > 0 ? `封顶 ${e.fanCap} 番` : '无封顶',
+      '52 番种',
     ].join(' · ');
   }
   if (isHongzhongVariant(variant)) {
