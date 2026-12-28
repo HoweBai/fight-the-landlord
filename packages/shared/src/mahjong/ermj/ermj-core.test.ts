@@ -314,7 +314,7 @@ describe('ermj 计分：封顶 / 听牌', () => {
     const hand = [w(1), w(2), w(3), w(4), w(5), w(6), w(7), w(8), w(9), ...rep(f(1), 3), j(3)];
     const tiles = ermjTingTiles(hand, []);
     expect(tiles.some((t) => tileType(t) === tileType(j(3)))).toBe(true);
-    for (const t of tiles) expect(hand.length + 1).toBe(14);
+    expect(tiles.length).toBeGreaterThan(0);
     const res = ermjTingResult(hand, [], { ...DEFAULT_ERMJ_RULES_CONFIG, fanCap: 16, minFanToHu: 88 });
     expect(res.tiles.length).toBeGreaterThan(0);
     expect(res.maxFan).toBeLessThanOrEqual(16);

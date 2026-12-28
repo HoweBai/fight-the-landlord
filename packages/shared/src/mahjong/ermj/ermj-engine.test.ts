@@ -331,15 +331,7 @@ describe('ermj 胡牌/结算/配置项', () => {
   });
 
   it('末张/海底/流局真值表（含 JSON 往返牌张按值比较）与 N>0', () => {
-    // 摸末张（wall 1→0）自摸 → 海底（不计自摸）
-    const s = mkSession({
-      hand0: tenpai0(),
-      hand1: hand1junk(),
-      wall: [j(3)],
-      currentPlayer: 0,
-    });
-    // seat0 打出一张不相关的 9万？tenpai0 无多余牌；改用 seat1 出牌流程：构造 seat0 13 张 + 打 w(1)? 我们会破坏胡型。
-    // 简化为 seat0 已摸牌前状态：currentPlayer=0 但 state='play' 需先打牌；用 seat0 弃牌后轮到 seat1，seat1 弃牌后 seat0 摸末张。
+    // 摸末张（wall 1→0）自摸 → 海底（不计自摸）：seat1 先弃 j(1)，seat0 无响应摸末张 j(3)
     const aHand0 = tenpai0(); // 13 张听 白
     const aHand1 = [...hand1junk(), w(8)]; // 14 张，先打一张
     let cur = mkSession({ hand0: aHand0, hand1: aHand1, wall: [j(3)], currentPlayer: 1 });
