@@ -378,7 +378,10 @@ describe('代码审查修复：暗刻口径 / 连七对与九莲分解 / 不计�
     const hits = new Set<ErmjFanKey>(['lianQiDui', 'buQiuRen', 'ziMo', 'qingYiSe']);
     expect([...applyErmjExclusions(hits)].sort()).toEqual(['lianQiDui', 'ziMo']);
     const alone = new Set<ErmjFanKey>(['buQiuRen', 'ziMo', 'menQianQing']);
-    expect([...applyErmjExclusions(alone)]).toEqual(['buQiuRen']);
+    expect([...applyErmjExclusions(alone)].sort()).toEqual(['buQiuRen']);
+    // 同番值排除（2 番→2 番）与集合插入顺序无关
+    const equalOrder = new Set<ErmjFanKey>(['menQianQing', 'buQiuRen']);
+    expect([...applyErmjExclusions(equalOrder)]).toEqual(['buQiuRen']);
   });
 
   it('听牌 maxFan 只计结构番（剔除与和牌张相关的边张/坎张/单吊将）', () => {

@@ -498,5 +498,7 @@ export function applyErmjExclusions(hits: Set<ErmjFanKey>): Set<ErmjFanKey> {
       if (e !== k) suppressed.add(e);
     }
   }
+  // 同番值排除（如 不求人→门前清）可能先加入再被后序同值项排除 ⇒ 统一收口剔除。
+  for (const s of suppressed) out.delete(s);
   return out;
 }
