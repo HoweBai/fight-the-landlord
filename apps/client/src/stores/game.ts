@@ -63,11 +63,17 @@ export type DdzBidPhaseView =
 function resolveActivePlayerCounts(
   activeMode: string,
   games: Partial<Record<GameType, ClientGameConfig>>,
+  activeVariant?: MahjongVariant,
 ): number[] {
   const id = isGameType(activeMode) ? activeMode : 'doudizhu';
-  const server = games[id]?.supportedPlayerCounts ?? [3];
+  const fallback = id === 'mahjong' ? [4] : [3];
+  const variantCounts =
+    id === 'mahjong' && activeVariant
+      ? games.mahjong?.variants?.[activeVariant]?.supportedPlayerCounts
+      : undefined;
+  const server = variantCounts ?? games[id]?.supportedPlayerCounts ?? fallback;
   const counts = CLIENT_TABLE_PLAYER_COUNTS[id].filter((n) => server.includes(n));
-  return counts.length > 0 ? [...counts].sort((a, b) => a - b) : [3];
+  return counts.length > 0 ? [...counts].sort((a, b) => a - b) : fallback;
 }
 
 /**
@@ -108,6 +114,7 @@ function resolveMahjongVariantConfig(
       goldRoomEnabled: v?.goldRoomEnabled ?? cfg.goldRoomEnabled ?? legacy.goldRoomEnabled,
       friendRoomEnabled: v?.friendRoomEnabled ?? cfg.friendRoomEnabled ?? legacy.friendRoomEnabled,
       mahjongRules: v?.mahjongRules ?? cfg.mahjongRules ?? legacy.mahjongRules ?? undefined,
+      supportedPlayerCounts: v?.supportedPlayerCounts ?? cfg.supportedPlayerCounts,
     };
   }
   // xlch：必需字段 = 明确 enabled + 自带非空档位表（半成品不得当完整配置渲染）。
@@ -741,11 +748,19 @@ export const useGameStore = defineStore('game', {
       return id === 'doudizhu' ? this.baseScoreLevels : [];
     },
     /** 客户端实际展示的人数 = UI 能力 ∩ 服务端开放（4 人片落地前恒不含 4）。 */
-    activePlayerCounts: (s): number[] => resolveActivePlayerCounts(s.activeMode, s.games),
-    /** 上行实际使用的人数：选中值合法则用之，否则回落 3（再否则交集首项）。 */
+    activePlayerCounts: (s): number[] =>
+      resolveActivePlayerCounts(s.activeMode, s.games, s.activeMode === 'mahjong' ? s.activeVariant : undefined),
+    /** 上行实际使用的人数：选中值合法则用之，否则回落该玩法默认人数（麻将 4 / 其余 3 / 交集首项）。 */
     effectivePlayerCount: (s): number => {
-      const counts = resolveActivePlayerCounts(s.activeMode, s.games);
+      const counts = resolveActivePlayerCounts(
+        s.activeMode,
+        s.games,
+        s.activeMode === 'mahjong' ? s.activeVariant : undefined,
+      );
       if (counts.includes(s.selectedPlayerCount)) return s.selectedPlayerCount;
+      if (s.activeMode === 'mahjong') {
+        return counts.includes(4) ? 4 : counts[0]!;
+      }
       return counts.includes(3) ? 3 : counts[0]!;
     },
     /** 跑得快视图（窄化；非 pdk ⇒ null）。 */

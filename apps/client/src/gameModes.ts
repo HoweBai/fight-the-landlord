@@ -303,5 +303,5 @@ export function findModeByKey(key: string): GameMode | undefined {
 export const CLIENT_TABLE_PLAYER_COUNTS: Readonly<Record<GameType, readonly number[]>> = {
   doudizhu: [2, 3],
   paodekuai: [2, 3, 4],
-  mahjong: [4],
+  mahjong: [2, 4],
 };

@@ -94,9 +94,11 @@ const emit = defineEmits<{
 type Side = 'top' | 'left' | 'right' | 'self';
 
 const me = computed(() => props.mySeat ?? 0);
-const leftSeat = computed(() => (me.value + 3) % 4);
-const rightSeat = computed(() => (me.value + 1) % 4);
-const topSeat = computed(() => (me.value + 2) % 4);
+const seatCount = computed(() => (props.view?.playerCount === 2 ? 2 : 4));
+const isTwoPlayer = computed(() => seatCount.value === 2);
+const leftSeat = computed(() => (isTwoPlayer.value ? -1 : (me.value + 3) % 4));
+const rightSeat = computed(() => (isTwoPlayer.value ? -1 : (me.value + 1) % 4));
+const topSeat = computed(() => (me.value + (isTwoPlayer.value ? 1 : 2)) % seatCount.value);
 
 /** revealedHands 防御性排序：服务端返回可能是原始未排序的手牌顺序。 */
 const sortedRevealedHands = computed(() =>
@@ -255,8 +257,12 @@ watch(claimSourceSignature, () => {
   discardClickTarget.value = null;
 });
 
-const meldsBySeat = computed<MahjongMeldView[][]>(() => props.view?.melds ?? [[], [], [], []]);
-const serverDiscards = computed<Tile[][]>(() => props.view?.discards ?? [[], [], [], []]);
+const meldsBySeat = computed<MahjongMeldView[][]>(() =>
+  props.view?.melds ?? Array.from({ length: seatCount.value }, () => []),
+);
+const serverDiscards = computed<Tile[][]>(() =>
+  props.view?.discards ?? Array.from({ length: seatCount.value }, () => []),
+);
 function visibleOptsFor(seat: number): VisibleDiscardsOpts {
   return {
     phase: phase.value ?? 'play',
@@ -266,8 +272,8 @@ function visibleOptsFor(seat: number): VisibleDiscardsOpts {
   };
 }
 const visibleBySeat = computed<Tile[][]>(() => {
-  if (!props.view) return [[], [], [], []];
-  return [0, 1, 2, 3].map((seat) =>
+  if (!props.view) return Array.from({ length: seatCount.value }, () => []);
+  return Array.from({ length: seatCount.value }, (_, seat) => seat).map((seat) =>
     visibleDiscards(serverDiscards.value[seat] ?? [], meldsBySeat.value, visibleOptsFor(seat)),
   );
 });
@@ -481,12 +487,16 @@ function seededLastAbs(seat: number): number | null {
   const len = initialDiscards[seat]?.length ?? 0;
   return len > 0 ? len - 1 : null;
 }
-const lastDiscardAbs = ref<Array<number | null>>([0, 1, 2, 3].map(seededLastAbs));
-const prevDiscardLens = ref<number[]>([0, 1, 2, 3].map((seat) => initialDiscards[seat]?.length ?? 0));
+const lastDiscardAbs = ref<Array<number | null>>(
+  Array.from({ length: seatCount.value }, (_, seat) => seededLastAbs(seat)),
+);
+const prevDiscardLens = ref<number[]>(
+  Array.from({ length: seatCount.value }, (_, seat) => initialDiscards[seat]?.length ?? 0),
+);
 watch(
   () => (props.view?.discards ?? []).map((d) => d.length),
   (lens) => {
-    for (let seat = 0; seat < 4; seat += 1) {
+    for (let seat = 0; seat < seatCount.value; seat += 1) {
       const len = lens[seat] ?? 0;
       const prev = prevDiscardLens.value[seat] ?? 0;
       if (len > prev) lastDiscardAbs.value[seat] = len - 1;
@@ -916,12 +926,15 @@ function huCountFor(seat: number): number {
 }
 
 // —— 座位牌 / 角标 / 牌背 / 河 / 副露层 props ——
-const seatEntries = computed<Array<{ side: Side; seat: number }>>(() => [
-  { side: 'top', seat: topSeat.value },
-  { side: 'left', seat: leftSeat.value },
-  { side: 'right', seat: rightSeat.value },
-  { side: 'self', seat: me.value },
-]);
+const seatEntries = computed<Array<{ side: Side; seat: number }>>(() => {
+  const entries: Array<{ side: Side; seat: number }> = [
+    { side: 'top', seat: topSeat.value },
+    { side: 'left', seat: leftSeat.value },
+    { side: 'right', seat: rightSeat.value },
+    { side: 'self', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
 function seatTingVisible(seat: number): boolean {
   if (!tingVisible.value) return false;
   if (props.view?.isOut?.[seat]) return false;
@@ -957,7 +970,7 @@ interface BadgeState {
 const SUIT_KINDS = ['wan', 'tong', 'tiao'] as const;
 const badgesBySeat = computed<Record<number, BadgeState>>(() => {
   const out: Record<number, BadgeState> = {};
-  for (let seat = 0; seat < 4; seat += 1) {
+  for (let seat = 0; seat < seatCount.value; seat += 1) {
     const v = seatView(seat);
     const lackSuit = v.lackSuit;
     let statusText: string | null = null;
@@ -1052,18 +1065,24 @@ function meldLayerStyle(side: Side): CSSProperties {
     overflow: 'visible',
   };
 }
-const meldLayerEntries = computed<Array<{ side: Side; seat: number }>>(() => [
-  { side: 'top', seat: topSeat.value },
-  { side: 'left', seat: leftSeat.value },
-  { side: 'right', seat: rightSeat.value },
-  { side: 'self', seat: me.value },
-]);
-const riverEntries = computed<Array<{ dir: Direction; seat: number }>>(() => [
-  { dir: 'top', seat: topSeat.value },
-  { dir: 'left', seat: leftSeat.value },
-  { dir: 'right', seat: rightSeat.value },
-  { dir: 'my', seat: me.value },
-]);
+const meldLayerEntries = computed<Array<{ side: Side; seat: number }>>(() => {
+  const entries: Array<{ side: Side; seat: number }> = [
+    { side: 'top', seat: topSeat.value },
+    { side: 'left', seat: leftSeat.value },
+    { side: 'right', seat: rightSeat.value },
+    { side: 'self', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
+const riverEntries = computed<Array<{ dir: Direction; seat: number }>>(() => {
+  const entries: Array<{ dir: Direction; seat: number }> = [
+    { dir: 'top', seat: topSeat.value },
+    { dir: 'left', seat: leftSeat.value },
+    { dir: 'right', seat: rightSeat.value },
+    { dir: 'my', seat: me.value },
+  ];
+  return entries.filter((e) => e.seat >= 0);
+});
 function localRect(r: Rect | null, origin: Rect): Rect | null {
   return r
     ? { left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height }
@@ -1465,11 +1484,13 @@ function onMeldPopDone(key: string) {
         :style="rectStyle(layout.backs.top.rect)"
       />
       <MahjongHandBacks
+        v-if="!isTwoPlayer"
         class="mj-backs-slot mj-backs-slot--left"
         v-bind="backsProps(leftSeat)"
         :style="rectStyle(layout.backs.left.rect)"
       />
       <MahjongHandBacks
+        v-if="!isTwoPlayer"
         class="mj-backs-slot mj-backs-slot--right"
         v-bind="backsProps(rightSeat)"
         :style="rectStyle(layout.backs.right.rect)"

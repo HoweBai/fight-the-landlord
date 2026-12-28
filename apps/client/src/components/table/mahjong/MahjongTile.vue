@@ -31,13 +31,16 @@ const props = withDefaults(
      * 默认 aspectFit 保持牌面比例；暗杠牌背传 aspectFill 填满方框。
      */
     mode?: 'aspectFit' | 'aspectFill';
+    /** 鬼牌角标（推倒胡二人场）。 */
+    ghost?: boolean;
   }>(),
-  { size: 'md', selected: false, mode: 'aspectFit' },
+  { size: 'md', selected: false, mode: 'aspectFit', ghost: false },
 );
 
 const emit = defineEmits<{ (e: 'click'): void }>();
 
 const SUIT_FILES = ['wan', 'tong', 'tiao', 'feng', 'jian'] as const;
+const isFlowerTile = computed(() => !isBack.value && (props.tile as Tile).s === 5);
 
 /** 牌背/无牌/非法牌（越界 s/r）统一回落牌背图，不拼缺图路径。 */
 const isBack = computed(() => props.back || !props.tile || !isTile(props.tile));
@@ -46,7 +49,7 @@ const src = computed(() => {
   const dir = `${props.direction ?? 'my'}/`;
   if (isBack.value) return `${base}${dir}back.png`;
   const t = props.tile as Tile;
-  return `${base}${dir}${SUIT_FILES[t.s]}-${t.r}.png`;
+  return `${base}${dir}${SUIT_FILES[t.s as 0 | 1 | 2 | 3 | 4]}-${t.r}.png`;
 });
 
 const label = computed(() => {
@@ -64,7 +67,23 @@ const tileStyle = computed(() =>
 </script>
 
 <template>
+  <view
+    v-if="isFlowerTile"
+    class="mj-tile mj-tile--flower"
+    :class="[
+      `mj-tile--${size}`,
+      direction ? `mj-tile--dir-${direction}` : null,
+      { 'mj-tile--selected': selected, 'mj-tile--ghost': ghost },
+    ]"
+    :style="tileStyle"
+    :aria-label="label"
+    @click="emit('click')"
+  >
+    <text class="mj-tile__flower-text">{{ label }}</text>
+    <text v-if="ghost" class="mj-tile__ghost-badge">鬼</text>
+  </view>
   <image
+    v-else
     class="mj-tile"
     :class="[
       `mj-tile--${size}`,
@@ -72,6 +91,7 @@ const tileStyle = computed(() =>
       {
         'mj-tile--back': isBack,
         'mj-tile--selected': selected,
+        'mj-tile--ghost': ghost,
       },
     ]"
     :src="src"
@@ -83,6 +103,28 @@ const tileStyle = computed(() =>
 </template>
 
 <style scoped lang="scss">
+.mj-tile--flower {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: $ftl-color-mj-cream;
+  border: $ftl-hairline solid $ftl-color-mj-gold-line;
+  border-radius: 4px;
+  color: $ftl-color-danger;
+  font-weight: 700;
+}
+.mj-tile__ghost-badge {
+  position: absolute;
+  top: $ftl-hairline;
+  right: $ftl-hairline;
+  font-size: 10px;
+  line-height: 1;
+  padding: $ftl-hairline;
+  border-radius: 3px;
+  background: $ftl-color-danger;
+  color: $ftl-color-mj-cream;
+}
 /** 牌面比例 75:113 ≈ 0.664；宽度按档位，高度由比例推出。 */
 .mj-tile {
   display: block;

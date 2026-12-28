@@ -5,7 +5,7 @@
  * 只渲染服务端 `MahjongSettlementResult` 的字段。**一个数都不算**。
  */
 import { computed, ref } from 'vue';
-import { isHongzhongVariant, isXlchFlow, type MahjongMeldView, type MahjongScoreEvent, type MahjongSettlementResult, type Tile } from '@fight-the-landlord/protocol';
+import { isHongzhongVariant, isXlchFlow, tileLabel, type MahjongMeldView, type MahjongScoreEvent, type MahjongSettlementResult, type Tile } from '@fight-the-landlord/protocol';
 import { useGameStore } from '../stores/game';
 import { GOLD_FREEZE_MS, useGoldColumnFreeze } from '../composables/useGoldColumnFreeze';
 import Panel from './Panel.vue';
@@ -215,6 +215,9 @@ function writtenOffLine(w: { seat: number; amount: number; reason: string }): st
 /** 事件摘要（纯展示映射；不重算金额）。截断明细合并进同一份事件明细。 */
 const eventLines = computed<string[]>(() => {
   const lines: string[] = [];
+  if (props.settlement.maResult && props.settlement.maResult.tiles.length > 0) {
+    lines.push(`买马牌：${props.settlement.maResult.tiles.map((t) => tileLabel(t)).join(' ')}`);
+  }
   const evs: MahjongScoreEvent[] = props.settlement.events;
   for (const e of evs) {
     switch (e.kind) {
@@ -240,6 +243,9 @@ const eventLines = computed<string[]>(() => {
         lines.push(
           `${e.reason === 'drawRefund' ? '流局退杠' : '退税'}：${nameOf(e.fromSeat)} 退回 ${e.toSeats.map((t) => `${nameOf(t.seat)} ${t.amount}`).join('、')}`,
         );
+        break;
+      case 'ma':
+        lines.push(`买马：${nameOf(e.seat)} 中 ${e.hitCount} 马 +${e.payers.reduce((a, p) => a + p.amount, 0)}`);
         break;
       case 'huazhu':
         lines.push(`花猪：${nameOf(e.seat)} ${e.mode === 'burn48' ? '罚 48 归系统' : `付 ${e.payees.length} 家 各 ${e.amount}`}`);

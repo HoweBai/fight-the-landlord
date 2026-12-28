@@ -221,7 +221,7 @@ export function createSessionOptions(
     };
     if (gameType === 'mahjong' && variant !== undefined && variant !== 'xzdd') payload.variant = variant;
     if (gameType === 'mahjong' && profileId !== undefined) payload.profileId = profileId;
-    if (gameType === 'doudizhu' && playerCount === 2) payload.playerCount = 2;
+    if ((gameType === 'doudizhu' || gameType === 'mahjong') && playerCount === 2) payload.playerCount = 2;
     let outcome: RequestOutcome;
     try {
       // S5.3：所有 `room.join` 都带 gameType（旧服务端忽略；pdk 房缺它会被 12012 拒）。

@@ -1693,7 +1693,10 @@ async function resolveJoinPlayerCount(
   code: string,
   known?: number,
 ): Promise<number | undefined> {
-  if (store.activeGameType !== "doudizhu") return undefined;
+  const twoPlayerCapable =
+    store.activeGameType === "doudizhu" ||
+    (store.activeGameType === "mahjong" && store.activeVariant === "tdh");
+  if (!twoPlayerCapable) return undefined;
   const listOf = () => (Array.isArray(rooms.value) ? rooms.value : []);
   let count = known ?? listOf().find((r) => r.code === code)?.maxPlayers;
   // 手输房号且当前选的是 2 人 ⇒ 刷新一次列表解析容量；3 人路径保持旧行为（不多发列表请求）。
@@ -1762,7 +1765,8 @@ async function join(
     if (
       seated.code === ErrCode.GAME_UNAVAILABLE &&
       joinPlayerCount === undefined &&
-      store.activeGameType === "doudizhu"
+      (store.activeGameType === "doudizhu" ||
+        (store.activeGameType === "mahjong" && store.activeVariant === "tdh"))
     ) {
       const retry = await rest.joinRoom(code, store.activeGameType, variant, 2, profileId);
       if (retry.code === 0) joinPlayerCount = 2;
