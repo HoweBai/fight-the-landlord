@@ -847,7 +847,7 @@ describe('好友房列表规则入口与进房快照（展示对齐）', () => {
     await flushPromises();
 
     expect(wrapper!.find('.game__rule-dialog').exists()).toBe(true);
-    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('本房规则（房间快照）');
+    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('本房规则');
     const body = flat(wrapper!.find('.game__rule-body').text());
     expect(body).toContain('炸弹不翻倍');
     expect(body).toContain('封顶 8 倍');
@@ -860,7 +860,7 @@ describe('好友房列表规则入口与进房快照（展示对齐）', () => {
     // 房间规则弹层仍开着时点顶部「规则」→ 清空 ruleRoom，改显示全局配置
     await wrapper!.find('.game__rule-open').trigger('click');
     await flushPromises();
-    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('全局配置（按最近配置）');
+    expect(flat(wrapper!.find('.game__rule-scope').text())).toBe('全局配置');
     const globalBody = flat(wrapper!.find('.game__rule-body').text());
     expect(globalBody).toContain('封顶 32 倍');
     expect(globalBody).not.toContain('封顶 8 倍');

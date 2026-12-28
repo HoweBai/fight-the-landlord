@@ -322,7 +322,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
 
     expect(wrapper.find('.table__more-mask').exists(), '打开规则后更多弹层关闭').toBe(false);
     expect(wrapper.find('.table__rule-dialog').exists()).toBe(true);
-    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则');
     const body = wrapper.find('.table__rule-body').text().replace(/\s+/g, ' ');
     expect(body).toContain('炸弹不翻倍');
     expect(body).toContain('封顶 8 倍');
@@ -371,7 +371,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     await wrapper.find('.table__more').trigger('click');
     await wrapper.findAll('.table__art-btn').find((b) => b.text() === '规则')!.trigger('click');
     await wrapper.vm.$nextTick();
-    expect(wrapper.find('.table__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本房规则');
     expect(wrapper.find('.table__rule-body').text()).toContain('封顶 16 倍');
 
     // 同一房间 view 到达 → 弹层仍开着并切到 view 快照（不同区分值）
@@ -390,7 +390,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
       ),
     );
     await wrapper.vm.$nextTick();
-    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则');
     const viewText = wrapper.find('.table__rule-body').text();
     expect(viewText).toContain('封顶 8 倍');
     expect(viewText).not.toContain('封顶 16 倍');
@@ -445,7 +445,7 @@ describe('顶栏瘦身 + 二级弹层（D16）', () => {
     await wrapper.findAll('.table__art-btn').find((b) => b.text() === '规则')!.trigger('click');
     await wrapper.vm.$nextTick();
     expect(wrapper.find('.table__rule-dialog').exists()).toBe(true);
-    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(wrapper.find('.table__rule-scope').text()).toBe('本局规则');
     const body = wrapper.find('.table__rule-body').text().replace(/\s+/g, ' ');
     expect(body).toContain('倍数构成：炸弹翻倍；关牌翻倍；春天翻倍；封顶 77 倍');
 
