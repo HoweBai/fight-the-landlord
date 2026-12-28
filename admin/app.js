@@ -891,6 +891,12 @@ const CONFIG_NOTES = {
     ['生效', '保存后新开的推倒胡房间使用新规则；已在局中的沿用开局快照。'],
     ['注意', '默认即广东口径；与四川两变体规则互不影响。'],
   ],
+  'game.mahjong.tdh.twoPlayerEnabled': [
+    ['作用', '广东推倒胡二人场（微乐口径：买马 + 鬼牌）开关：关 ⇒ 大厅不显示 2 人选项，房间/匹配拒绝 2 人 tdh。'],
+    ['取值', '严格 true / false。默认 false（暗上线）。'],
+    ['生效', '保存后新开的 2 人推倒胡房间/匹配按新值；已在局中的不受影响。'],
+    ['注意', '仅控制 tdh 变体 2 人入口；4 人场行为不变。'],
+  ],
   'game.levels.mahjong.tdh': [
     ['作用', '广东推倒胡底分表（场次名/底分/台费比例）。'],
     ['取值', 'JSON 数组；每项 {name, baseScore, entryFeePercent}，底分为正整数。默认四档（15/80/480/1200）。'],
@@ -1443,6 +1449,7 @@ const CONFIG_IA = [
               'game.mahjong.tdh.friendRoomEnabled',
               'game.mahjong.tdh.freeBotFillEnabled',
               'game.mahjong.tdh.goldBotFillEnabled',
+              'game.mahjong.tdh.twoPlayerEnabled',
             ],
           },
           {
@@ -1924,6 +1931,7 @@ const CONFIG_CONTROLS = {
   'game.mahjong.xlch.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.mahjong.xlch.sbrGoldEnabled': { label: '金币场允许 sbr 花猪 burn', type: 'bool' },
   'game.mahjong.tdh.enabled': { label: '广东推倒胡开关', type: 'bool' },
+  'game.mahjong.tdh.twoPlayerEnabled': { label: '广东推倒胡二人场开关', type: 'bool' },
   'game.mahjong.tdh.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.mahjong.tdh.goldRoomEnabled': { label: '金币场', type: 'bool' },
   'game.mahjong.tdh.friendRoomEnabled': { label: '好友房', type: 'bool' },
@@ -2913,6 +2921,26 @@ const TDH_RULES_FORM = {
         daSiXi: 10,
         shiSanYao: 10,
       },
+      ghost: {
+        mode: 'none',
+        discardable: false,
+        fullGhostsHu: true,
+        noGhostMultiplier: 2,
+        manGuiFan: 6,
+      },
+      maCount: 0,
+      twoPlayer: {
+        drawWallLeft: 4,
+        refundGangOnDraw: true,
+        ghost: {
+          mode: 'flowers',
+          discardable: false,
+          fullGhostsHu: true,
+          noGhostMultiplier: 2,
+          manGuiFan: 6,
+        },
+        maCount: 4,
+      },
     },
   },
   groups: [
@@ -3054,6 +3082,62 @@ const TDH_RULES_FORM = {
           unit: '倍',
           label: '海底',
           note: '胡牌时牌墙剩余 ≤ 流局阈值',
+        },
+      ],
+    },
+    {
+      id: 'ghost',
+      title: '鬼牌（二人场）',
+      note: '鬼牌仅二人场生效；4 人场强制关闭。',
+      fields: [
+        {
+          path: 'tdh.ghost.mode',
+          type: 'enum',
+          options: [
+            ['none', '无鬼'],
+            ['baiBan', '白板做鬼'],
+            ['hongZhong', '红中做鬼'],
+            ['flowers', '梅兰竹菊（140 张）'],
+            ['fan', '翻鬼'],
+            ['fanDouble', '翻双鬼'],
+          ],
+          label: '鬼牌模式',
+          note: '鬼牌可作万能牌参与胡牌；不可碰/杠/吃。',
+        },
+        { path: 'tdh.ghost.discardable', type: 'bool', label: '鬼牌可打出', note: '打出的鬼牌无人可响应；手牌全鬼时例外允许打出' },
+        { path: 'tdh.ghost.fullGhostsHu', type: 'bool', label: '满鬼直接胡', note: '手牌 4 张鬼牌可自摸直接胡' },
+        { path: 'tdh.ghost.noGhostMultiplier', type: 'int', min: 1, max: 10, unit: '倍', label: '无鬼加倍', note: '胡牌不含鬼牌时额外乘的倍率' },
+        { path: 'tdh.ghost.manGuiFan', type: 'int', min: 1, max: 64, unit: '倍', label: '满鬼牌型倍数', note: '满鬼直接胡的基础倍数' },
+      ],
+    },
+    {
+      id: 'ma',
+      title: '买马（二人场）',
+      fields: [
+        { path: 'tdh.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '胡牌后翻马张数；0=不买马' },
+      ],
+    },
+    {
+      id: 'twoPlayer',
+      title: '二人场覆盖',
+      note: '仅 2 人场生效；未列字段继承基础规则。',
+      fields: [
+        { path: 'tdh.twoPlayer.drawWallLeft', type: 'int', min: 0, max: 32, unit: '张', label: '流局阈值', note: '2 人场牌墙剩余 ≤ 本值流局' },
+        { path: 'tdh.twoPlayer.refundGangOnDraw', type: 'bool', label: '流局退杠分', note: '2 人场默认退杠' },
+        { path: 'tdh.twoPlayer.maCount', type: 'int', min: 0, max: 8, unit: '张', label: '买马张数', note: '2 人场覆盖' },
+        {
+          path: 'tdh.twoPlayer.ghost.mode',
+          type: 'enum',
+          options: [
+            ['none', '无鬼'],
+            ['baiBan', '白板做鬼'],
+            ['hongZhong', '红中做鬼'],
+            ['flowers', '梅兰竹菊（140 张）'],
+            ['fan', '翻鬼'],
+            ['fanDouble', '翻双鬼'],
+          ],
+          label: '鬼牌模式',
+          note: '2 人场覆盖',
         },
       ],
     },
@@ -4474,6 +4558,8 @@ const TDH_RULE_SUBTABS = [
   { id: 'switches', name: '动作与胡牌', groups: ['switches'] },
   { id: 'pacing', name: '流局与时长', groups: ['pacing'] },
   { id: 'scoring', name: '计分', groups: ['gang', 'multipliers'] },
+  { id: 'ghost', name: '鬼牌与买马', groups: ['ghost', 'ma'] },
+  { id: 'twoPlayer', name: '二人场覆盖', groups: ['twoPlayer'] },
   { id: 'fanTables', name: '牌型倍数表', groups: ['fanTable'] },
 ];
 const SX_RULE_SUBTABS = [
@@ -5022,7 +5108,7 @@ function buildTdhRulesEditor(body, ctx, key) {
   const legacyTop = new Set(TDH_RULES_FORM.legacyTop);
   const fanTableMeta = TDH_RULES_FORM.tables['tdh.fanTable'];
   const knownTop = new Set(['preset', 'rulesVersion', 'claimWindowMs', 'tdh']);
-  const tdhTopKeys = new Set(['gangScores', 'multipliers', 'fanTable']);
+  const tdhTopKeys = new Set(['gangScores', 'multipliers', 'fanTable', 'ghost', 'maCount', 'twoPlayer']);
   const nestedKnown = {
     gangScores: new Set(),
     multipliers: new Set(),
@@ -5106,7 +5192,25 @@ function buildTdhRulesEditor(body, ctx, key) {
     };
     const raw = getPath(snap, field.path);
     const dv = getPath(DEFAULTS, field.path);
-    if (field.type === 'bool') {
+    if (field.type === 'enum') {
+      const select = document.createElement('select');
+      select.id = inputId;
+      select.className = 'mj-select';
+      for (const [value, text] of field.options ?? []) {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = text;
+        select.append(opt);
+      }
+      const allowed = (field.options ?? []).map((o) => o[0]);
+      select.value = typeof raw === 'string' && allowed.includes(raw) ? raw : dv;
+      row.append(select);
+      fieldRefs.set(field.path, () => select.value);
+      select.addEventListener('change', () => {
+        clearErr();
+        notify();
+      });
+    } else if (field.type === 'bool') {
       const wrap = el('label', 'switch');
       const input = document.createElement('input');
       input.type = 'checkbox';
@@ -5271,11 +5375,25 @@ function buildTdhRulesEditor(body, ctx, key) {
     out.preset = 'tuidaohu';
     out.rulesVersion = rulesVersion;
     const tdhOut = {};
+    const cloneDef = (v) => JSON.parse(JSON.stringify(v));
+    tdhOut.ghost = cloneDef(DEFAULTS.tdh.ghost);
+    tdhOut.twoPlayer = cloneDef(DEFAULTS.tdh.twoPlayer);
     if (!removeUnknown) {
       for (const [k, v] of Object.entries(unknownTdhMap)) tdhOut[k] = v;
       tdhOut.gangScores = { ...unknownNested.gangScores };
       tdhOut.multipliers = { ...unknownNested.multipliers };
       tdhOut.fanTable = { ...unknownNested.fanTable };
+      if (isPlainObj(tdhSnap.ghost)) {
+        tdhOut.ghost = { ...tdhOut.ghost, ...cloneDef(tdhSnap.ghost) };
+      }
+      if (isPlainObj(tdhSnap.twoPlayer)) {
+        const prevGhost = tdhOut.twoPlayer.ghost;
+        tdhOut.twoPlayer = { ...tdhOut.twoPlayer, ...cloneDef(tdhSnap.twoPlayer) };
+        tdhOut.twoPlayer.ghost = {
+          ...prevGhost,
+          ...(isPlainObj(tdhSnap.twoPlayer.ghost) ? cloneDef(tdhSnap.twoPlayer.ghost) : {}),
+        };
+      }
     }
     for (const [path, read] of fieldRefs) {
       const value = read();

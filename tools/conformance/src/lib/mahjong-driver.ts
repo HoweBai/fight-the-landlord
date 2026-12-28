@@ -45,18 +45,19 @@ export function mahjongMatchPayload(options: {
   mode?: 'random' | 'gold';
   baseScore?: number;
   variant?: MahjongVariant;
+  playerCount?: 2 | 4;
 } = {}): {
   mode: 'random' | 'gold';
   baseScore: number;
   gameType: 'mahjong';
-  playerCount: 4;
+  playerCount: 2 | 4;
   variant?: MahjongVariant;
 } {
   return {
     mode: options.mode ?? 'random',
     baseScore: options.baseScore ?? 15,
     gameType: 'mahjong',
-    playerCount: 4,
+    playerCount: options.playerCount ?? 4,
     ...(options.variant !== undefined && options.variant !== 'xzdd'
       ? { variant: options.variant }
       : {}),
@@ -70,11 +71,13 @@ export function mahjongMatchPayload(options: {
 export function mahjongJoinPayload(
   roomCode: string,
   variant?: MahjongVariant,
-): { roomCode: string; gameType: 'mahjong'; variant?: MahjongVariant } {
+  playerCount?: 2 | 4,
+): { roomCode: string; gameType: 'mahjong'; variant?: MahjongVariant; playerCount?: 2 | 4 } {
   return {
     roomCode,
     gameType: 'mahjong',
     ...(variant !== undefined && variant !== 'xzdd' ? { variant } : {}),
+    ...(playerCount === 2 ? { playerCount: 2 } : {}),
   };
 }
 
@@ -87,18 +90,22 @@ export async function startMahjongRoom(
     users?: HarnessUser[];
     /** 血流 T34：'xlch' ⇒ 匹配/入座载荷带 variant；'xzdd'/缺省 ⇒ 省略键（旧形状）。 */
     variant?: MahjongVariant;
+    /** 人数（缺省 4；tdh 二人场传 2）。 */
+    playerCount?: 2 | 4;
   } = {},
 ): Promise<MahjongRoom> {
   const variant =
     options.variant === undefined || options.variant === 'xzdd' ? undefined : options.variant;
+  const playerCount = options.playerCount ?? 4;
   const matchPayload = mahjongMatchPayload({
     mode: options.mode,
     baseScore: options.baseScore,
     variant,
+    playerCount,
   });
   const clients: HarnessClient[] = [];
   try {
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < playerCount; i += 1) {
       const user = options.users?.[i] ?? (await registerUser(100 + i));
       clients.push(await HarnessClient.connect(`${labelPrefix}${i}`, user));
     }
@@ -120,7 +127,7 @@ export async function startMahjongRoom(
     for (const [i, client] of clients.entries()) {
       const seat = matched[i]!.payload.seat as number;
       bySeat.set(seat, client);
-      const ack = await client.send('room.join', mahjongJoinPayload(roomCode, variant));
+      const ack = await client.send('room.join', mahjongJoinPayload(roomCode, variant, playerCount));
       if (ack.code !== ErrCode.OK) throw new ConformanceError(`${client.label} room.join code=${ack.code}`);
     }
     const dealMsgs = await Promise.all(
@@ -215,6 +222,14 @@ export function pickDiscardTile(view: MahjongPlayerView): Tile {
     if (nonRed) return { ...nonRed };
     const red = view.hand.find(isRedDragon);
     if (red) return { ...red };
+  }
+  if (view.variant === 'tdh' && Array.isArray(view.ghostTypes) && view.ghostTypes.length > 0) {
+    const ghosts = new Set(view.ghostTypes);
+    const tt = (t: Tile): number =>
+      t.s <= 2 ? t.s * 9 + (t.r - 1) : t.s === 3 ? 27 + (t.r - 1) : t.s === 4 ? 31 + (t.r - 1) : 34 + (t.r - 1);
+    const nonGhost = view.hand.find((t) => !ghosts.has(tt(t)));
+    if (nonGhost) return { ...nonGhost };
+    if (view.hand[0]) return { ...view.hand[0] };
   }
   const tile = view.hand[0];
   if (!tile) throw new ConformanceError('mahjong oracle：行动者手牌为空（对局应已结束）');

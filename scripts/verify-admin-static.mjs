@@ -228,9 +228,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 176, `protocol CONFIG_KEYS 恰 176 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 160, `active = CONFIG_KEYS − LEGACY 恰 160 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 160, `CONFIG_IA 覆盖 160 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 177, `protocol CONFIG_KEYS 恰 177 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 161, `active = CONFIG_KEYS − LEGACY 恰 161 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 161, `CONFIG_IA 覆盖 161 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -332,7 +332,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 160, `CONFIG_NOTES 恰 160 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 161, `CONFIG_NOTES 恰 161 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -389,6 +389,7 @@ const MAHJONG_NOTE_KEYS = [
   'game.mahjong.xlch.rules',
   'game.levels.mahjong.xlch',
   'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.twoPlayerEnabled',
   'game.mahjong.tdh.freeRoomEnabled',
   'game.mahjong.tdh.goldRoomEnabled',
   'game.mahjong.tdh.friendRoomEnabled',
@@ -784,6 +785,7 @@ const BOOL_KEYS = [
   'game.mahjong.xlch.goldBotFillEnabled',
   'game.mahjong.xlch.sbrGoldEnabled',
   'game.mahjong.tdh.enabled',
+  'game.mahjong.tdh.twoPlayerEnabled',
   'game.mahjong.tdh.freeRoomEnabled',
   'game.mahjong.tdh.goldRoomEnabled',
   'game.mahjong.tdh.friendRoomEnabled',
@@ -880,12 +882,12 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 143, `CONFIG_CONTROLS 恰 143 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 144, `CONFIG_CONTROLS 恰 144 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '17 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '160 键 = 143 简单 ∪ 17 结构化（无遗漏）');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '161 键 = 144 简单 ∪ 17 结构化（无遗漏）');
 ok(BOOL_KEYS.every((k) => entries.has(k)), '83 布尔键清单全部入表');
-ok(BOOL_KEYS.length === 87 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '87 布尔键 type=bool');
+ok(BOOL_KEYS.length === 88 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '88 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
 ok(numberKeys.length === 54, `数字键定论表 54 个（实测 ${numberKeys.length}）`);
@@ -1968,7 +1970,7 @@ subtabCheck('HZ', [...(HZ_FORM_OBJ?.groups ?? []), ...(MAHJONG_FORM_OBJ?.groups 
 subtabCheck('TDH', TDH_FORM_OBJ?.groups, TDH_SUBTABS_OBJ);
 subtabCheck('SX', SX_FORM_OBJ?.groups, SX_SUBTABS_OBJ);
 ok(MAHJONG_FORM_OBJ?.groups?.length === 8 && HZ_FORM_OBJ?.groups?.length === 4, '四川 8 组 / 红中 4 组');
-ok(TDH_FORM_OBJ?.groups?.length === 5 && SX_FORM_OBJ?.groups?.length === 6, '推倒胡 5 组 / 山西 6 组');
+ok(TDH_FORM_OBJ?.groups?.length === 8 && SX_FORM_OBJ?.groups?.length === 6, '推倒胡 8 组 / 山西 6 组');
 const sxScoringGroup = (SX_FORM_OBJ?.groups ?? []).find((g) => g.id === 'scoring');
 const sxScoringPaths = (sxScoringGroup?.fields ?? []).map((f) => f.path);
 ok(
@@ -1985,7 +1987,7 @@ ok(
   '红中子页签名称顺序',
 );
 ok(
-  (TDH_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '动作与胡牌,流局与时长,计分,牌型倍数表' &&
+  (TDH_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '动作与胡牌,流局与时长,计分,鬼牌与买马,二人场覆盖,牌型倍数表' &&
     (SX_SUBTABS_OBJ ?? []).map((t) => t.name).join(',') === '玩法模式与开关,流局与时长,计分,牌型倍数表',
   '推倒胡/山西子页签名称顺序',
 );
