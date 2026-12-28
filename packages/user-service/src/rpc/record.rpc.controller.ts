@@ -269,8 +269,16 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     return 'r.variant 与 result.variant 冲突';
   }
   const handVariant = result.variant ?? r.variant ?? 'xzdd';
-  const pc = mahjongVariantPlayerCount(handVariant);
-  if (result.playerCount !== pc) return `result.playerCount 必须是 ${pc}`;
+  let pc: 2 | 4;
+  if (handVariant === 'tdh') {
+    if (result.playerCount !== 2 && result.playerCount !== 4) {
+      return 'result.playerCount 必须是 2 或 4';
+    }
+    pc = result.playerCount;
+  } else {
+    pc = mahjongVariantPlayerCount(handVariant);
+    if (result.playerCount !== pc) return `result.playerCount 必须是 ${pc}`;
+  }
   if (r.playerCount !== undefined && r.playerCount !== pc) return `playerCount 必须是 ${pc}`;
   const handLength =
     handVariant === 'tdh' ||
@@ -279,6 +287,7 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     isHongzhongVariant(handVariant)
       ? 34
       : 27;
+  const allowedHandLengths = handVariant === 'tdh' ? [34, 38] : [handLength];
   const isErmjHand = (s: string): boolean => {
     if (s.length !== 34) return false;
     for (let idx = 0; idx < 34; idx += 1) {
@@ -288,8 +297,17 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
     }
     return true;
   };
+  const validHand = (hand: unknown): boolean => {
+    if (typeof hand !== 'string' || !allowedHandLengths.includes(hand.length)) return false;
+    if (!/^[0-4]+$/.test(hand)) return false;
+    if (hand.length === 38) {
+      for (let i = 34; i < 38; i += 1) {
+        if (hand[i] !== '0' && hand[i] !== '1') return false;
+      }
+    }
+    return true;
+  };
   if (!Array.isArray(result.winnerSeats)) {
-    // T21 起 `won` 由 winnerSeats 推导（D16）—— 形状不合法会让写入期解引用失败。
     return 'result.winnerSeats 必须是数组';
   }
   const winnerSeen = new Set<number>();
@@ -330,22 +348,18 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
   if (sum !== 0) return 'scoreChanges 必须零和';
   if (!Array.isArray(result.burn)) return 'result.burn 必须是数组';
   for (const [i, seat] of r.seats.entries()) {
-    if (typeof seat.hand !== 'string' || seat.hand.length !== handLength) {
-      return `seats[].hand 必须是 ${handLength} 位计数串`;
-    }
     if (handVariant === 'ermj' && !isErmjHand(seat.hand)) {
       return 'seats[].hand 必须是 34 位数字且筒/条位为 0';
     }
-    if (
-      seat.finalHand !== undefined &&
-      (typeof seat.finalHand !== 'string' || seat.finalHand.length !== handLength)
-    ) {
-      return `seats[].finalHand 必须是 ${handLength} 位计数串`;
+    if (!validHand(seat.hand)) {
+      return `seats[].hand 必须是 ${allowedHandLengths.join(' 或 ')} 位计数串`;
     }
     if (seat.finalHand !== undefined && handVariant === 'ermj' && !isErmjHand(seat.finalHand)) {
       return 'seats[].finalHand 必须是 34 位数字且筒/条位为 0';
     }
-    // 血流 T21（D16）：huHistory 纯新增、可选；在场时校验最小形状（数组 + 元素 seat/fan/multiplier）。
+    if (seat.finalHand !== undefined && !validHand(seat.finalHand)) {
+      return `seats[].finalHand 必须是 ${allowedHandLengths.join(' 或 ')} 位计数串`;
+    }
     if (seat.huHistory !== undefined) {
       if (!Array.isArray(seat.huHistory)) return 'seats[].huHistory 必须是数组';
       for (const [i, hu] of seat.huHistory.entries()) {
@@ -371,6 +385,37 @@ function invalidMahjongReason(r: Partial<RecordWriteRequest>): string | null {
           return `seats[${i}].melds[${j}] 不合法：${err instanceof Error ? err.message : String(err)}`;
         }
       }
+    }
+  }
+  if (r.ghostTypes !== undefined) {
+    if (
+      !Array.isArray(r.ghostTypes) ||
+      r.ghostTypes.some((t) => !Number.isInteger(t) || t < 0 || t > 37)
+    ) {
+      return 'ghostTypes 必须是 0..37 整数数组';
+    }
+  }
+  if (r.ghostIndicator !== undefined) {
+    const g = r.ghostIndicator as { s?: unknown; r?: unknown } | null;
+    if (!g || typeof g !== 'object' || !Number.isInteger(g.s) || !Number.isInteger(g.r)) {
+      return 'ghostIndicator 必须是合法牌对象';
+    }
+    const suit = g.s as number;
+    const rank = g.r as number;
+    const maxR = suit <= 2 ? 9 : suit === 3 ? 4 : suit === 4 ? 3 : suit === 5 ? 4 : 0;
+    if (suit < 0 || suit > 5 || maxR === 0 || rank < 1 || rank > maxR) {
+      return 'ghostIndicator 必须是合法牌对象';
+    }
+  }
+  const maResult = result.maResult ?? r.maResult;
+  if (maResult !== undefined) {
+    if (
+      typeof maResult !== 'object' ||
+      maResult === null ||
+      !Array.isArray(maResult.tiles) ||
+      !Array.isArray(maResult.hitsBySeat)
+    ) {
+      return 'maResult 形状不合法';
     }
   }
   return null;
@@ -767,8 +812,9 @@ export class RecordRpcController {
     const insertResult = (await manager.query(
       'INSERT INTO `game_records_mahjong` (' +
         '`room_code`, `game_version`, `mode`, `game_type`, `player_count`, `variant`, `base_score`, `dealer_seat`, ' +
-        '`end_reason`, `liuju`, `winner_seats`, `huazhu_seats`, `fan_details`, `events`, `burn`, `rake_total`, `started_at`, `ended_at`' +
-        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        '`end_reason`, `liuju`, `winner_seats`, `huazhu_seats`, `fan_details`, `events`, `burn`, `rake_total`, ' +
+        '`started_at`, `ended_at`, `ghost_types`, `ghost_indicator`, `ma_result`' +
+        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         req.roomCode,
         req.gameVersion,
@@ -788,6 +834,11 @@ export class RecordRpcController {
         result.rakeTotal,
         req.startedAt,
         req.endedAt,
+        req.ghostTypes === undefined ? null : JSON.stringify(req.ghostTypes),
+        req.ghostIndicator === undefined ? null : JSON.stringify(req.ghostIndicator),
+        (result.maResult ?? req.maResult) === undefined
+          ? null
+          : JSON.stringify(result.maResult ?? req.maResult),
       ],
     )) as { insertId?: number };
     const recordId = insertResult?.insertId;

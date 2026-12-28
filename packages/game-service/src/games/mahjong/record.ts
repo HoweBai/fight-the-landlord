@@ -10,8 +10,15 @@ import { huHistoryOf, lastHuOf, settleMahjong, variantOf } from '@fight-the-land
 
 export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelope {
   const variant = variantOf(session);
-  const handTypes: 27 | 34 =
-    variant === 'tdh' || variant === 'sx' || variant === 'ermj' || isHongzhongVariant(variant) ? 34 : 27;
+  const handTypes: 27 | 34 | 38 =
+    variant === 'tdh'
+      ? session.rules.tdh?.ghost.mode === 'flowers'
+        ? 38
+        : 34
+      : variant === 'sx' || variant === 'ermj' || isHongzhongVariant(variant)
+        ? 34
+        : 27;
+  const playerCount = session.playerCount as 2 | 4;
   let deltas: number[] = new Array<number>(session.players.length).fill(0);
   let burn: MahjongRecordEnvelope['resultSummary']['burn'] = [];
   let rakeTotal = 0;
@@ -40,9 +47,14 @@ export function buildMahjongRecord(session: MahjongSession): MahjongRecordEnvelo
   return {
     startedAt: session.createdAt,
     gameType: 'mahjong',
-    playerCount: session.playerCount as 2 | 4,
+    playerCount,
     variant,
     dealerSeat: session.dealerSeat,
+    ...(session.ghostTypes && session.ghostTypes.length > 0
+      ? { ghostTypes: [...session.ghostTypes] }
+      : {}),
+    ...(session.ghostIndicator === undefined ? {} : { ghostIndicator: { ...session.ghostIndicator } }),
+    ...(session.maResult === undefined ? {} : { maResult: session.maResult }),
     rules: session.rules,
     rngSeed: session.rngSeed,
     seats: session.players.map((p) => {

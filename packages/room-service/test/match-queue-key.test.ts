@@ -657,3 +657,20 @@ describe('推倒胡 tdh 6 段队列键与 xzdd 5 段并存', () => {
     expect(parseMatchQueueKey('match:queue:random:mahjong:bogus:4:15:global')).toBeNull();
   });
 });
+
+
+describe('推倒胡二人场队列键（2026-12-28）', () => {
+  it('tdh 6 段键允许 2 人；其余麻将变体/5 段键拒绝 2 人', () => {
+    const key = matchQueueKey('random', 'mahjong', 2, 15, 'global', 'tdh');
+    const parsed = parseMatchQueueKey(key);
+    expect(parsed).toMatchObject({
+      gameType: 'mahjong',
+      playerCount: 2,
+      variant: 'tdh',
+      baseScore: 15,
+    });
+    expect(parseMatchQueueKey('match:queue:random:mahjong:xlch:2:15:global')).toBeNull();
+    expect(parseMatchQueueKey('match:queue:random:mahjong:sx:2:15:global')).toBeNull();
+    expect(parseMatchQueueKey('match:queue:random:mahjong:2:15:global')).toBeNull();
+  });
+});

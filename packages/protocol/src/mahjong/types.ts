@@ -91,6 +91,13 @@ export interface MahjongExchangeResult {
   myPick: Tile[];
 }
 
+export interface MahjongMaResult {
+  /** 翻出的马牌（只读牌墙前部；不删牌墙）。 */
+  tiles: Tile[];
+  /** 各赢家座位的中马数（仅含赢家座位）。 */
+  hitsBySeat: Array<{ seat: number; hitCount: number }>;
+}
+
 /** 分数事件账（结算/记录展示用；scoreChanges 由它截断后汇总）。 */
 export type MahjongScoreEvent =
   | {
@@ -110,6 +117,14 @@ export type MahjongScoreEvent =
       multiplier: number;
       payers: Array<{ seat: number; amount: number }>;
       items: string[];
+    }
+  | {
+      kind: 'ma';
+      seq: number;
+      seat: number;
+      tiles: Tile[];
+      hitCount: number;
+      payers: Array<{ seat: number; amount: number }>;
     }
   | {
       kind: 'transfer';
@@ -193,6 +208,12 @@ export interface MahjongPlayerView extends GameViewBase<Tile> {
   declaredTing?: boolean[];
   /** 当前行动者在本回合可用于报听的弃牌候选（仅 sx 报听模式当前行动者 play 阶段）。 */
   declareTingTiles?: Tile[];
+  /** 推倒胡鬼牌类型（排序去重牌型 id；无鬼省略/空）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌（fan/fanDouble 时公开）。 */
+  ghostIndicator?: Tile;
+  /** 推倒胡买马结果（仅 ended 后公开）。 */
+  maResult?: MahjongMaResult;
 }
 
 export interface MahjongSettlementResult extends SettlementVector {
@@ -222,6 +243,12 @@ export interface MahjongSettlementResult extends SettlementVector {
   lackSuits?: Array<MahjongSuit | null>;
   /** 规则预设名（'chengdu' | 'sbr'）；自定义规则省略。 */
   rulesPreset?: string;
+  /** 推倒胡买马结果（maCount>0 且非流局时）。 */
+  maResult?: MahjongMaResult;
+  /** 推倒胡鬼牌类型（flowers 等；旧记录/无鬼省略）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌。 */
+  ghostIndicator?: Tile;
 }
 
 export interface MahjongRecordSeat {
@@ -249,6 +276,9 @@ export interface MahjongRecordEnvelope {
   startedAt: number;
   gameType: 'mahjong';
   playerCount: 2 | 4;
+  ghostTypes?: number[];
+  ghostIndicator?: Tile;
+  maResult?: MahjongMaResult;
   /** 变体（血战/血流）；**可选**——旧信封缺失 ⇒ 记录侧按 xzdd 解读。 */
   variant?: MahjongVariant;
   dealerSeat: number;
@@ -276,6 +306,9 @@ export interface MahjongRecordView {
   gameType: 'mahjong';
   mode: 'random' | 'practice' | 'gold';
   playerCount: 2 | 4;
+  ghostTypes?: number[];
+  ghostIndicator?: Tile;
+  maResult?: MahjongMaResult;
   /** 变体（血战/血流）；**可选**——旧记录为 null/缺失。 */
   variant?: MahjongVariant;
   dealerSeat: number;

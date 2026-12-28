@@ -51,21 +51,38 @@ export function tdhCheckHu(
   const rules = tdhRulesOf(session.rules);
   if (!selfDraw && !robbingKong && !rules.allowDiscardWin) return { ok: false };
   if (robbingKong && !rules.allowRobKong) return { ok: false };
+  const ghostTypes = session.ghostTypes ?? [];
+  if (!selfDraw && ghostTypes.includes(tileType(tile))) return { ok: false };
   const hand = selfDraw ? player.hand : [...player.hand, tile];
-  if (tdhHuDecompositions(hand, player.melds).length === 0) return { ok: false };
+  const decomps = tdhHuDecompositions(hand, player.melds, ghostTypes.length > 0 ? { ghostTypes } : null);
+  const ghostCount = ghostTypes.length === 0
+    ? 0
+    : hand.filter((t) => ghostTypes.includes(tileType(t))).length;
+  const manGui =
+    rules.ghost.mode !== 'none' && rules.ghost.fullGhostsHu && ghostCount >= 4 && selfDraw;
+  if (decomps.length === 0 && !manGui) return { ok: false };
   const score = scoreTdhBestHand({
     hand,
     melds: player.melds,
     context: tdhHuContext(session, seat, selfDraw, robbingKong, shootAfterKong),
     rules,
+    ghostTypes,
   });
   return { ok: true, score };
+}
+
+function nonGhostCount(session: MahjongSession, hand: readonly Tile[], tile: Tile): number {
+  const ghosts = session.ghostTypes ?? [];
+  if (ghosts.includes(tileType(tile))) return 0;
+  return hand.filter(
+    (t) => t.s === tile.s && t.r === tile.r && !ghosts.includes(tileType(t)),
+  ).length;
 }
 
 export function tdhCanPeng(session: MahjongSession, seat: number, tile: Tile): boolean {
   const player = session.players[seat];
   if (!player || player.isOut) return false;
-  return player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length >= 2;
+  return nonGhostCount(session, player.hand, tile) >= 2;
 }
 
 export function tdhCanGangFromDiscard(session: MahjongSession, seat: number, tile: Tile): boolean {
@@ -73,19 +90,24 @@ export function tdhCanGangFromDiscard(session: MahjongSession, seat: number, til
   if (!player || player.isOut) return false;
   const rules = tdhRulesOf(session.rules);
   if (session.wall.length <= rules.drawWallLeft) return false;
-  return player.hand.filter((t) => t.s === tile.s && t.r === tile.r).length >= 3;
+  return nonGhostCount(session, player.hand, tile) >= 3;
 }
 
 /**
  * 吃牌候选：返回所有可用的两张手牌组合（同一花色顺子；最多 3 种）。
  * 仅数牌可吃；字牌返回空。
  */
-export function tdhChiOptions(hand: readonly Tile[], tile: Tile): Tile[][] {
-  if (tile.s > 2) return [];
+export function tdhChiOptions(
+  hand: readonly Tile[],
+  tile: Tile,
+  ghostTypes: readonly number[] = [],
+): Tile[][] {
+  if (tile.s > 2 || ghostTypes.includes(tileType(tile))) return [];
+  const normal = hand.filter((t) => !ghostTypes.includes(tileType(t)));
   const suit = tile.s;
   const rank = tile.r;
-  const need = (r: number): boolean => hand.some((t) => t.s === suit && t.r === r);
-  const hasOne = (r: number): boolean => hand.filter((t) => t.s === suit && t.r === r).length >= 1;
+  const need = (r: number): boolean => normal.some((t) => t.s === suit && t.r === r);
+  const hasOne = (r: number): boolean => normal.filter((t) => t.s === suit && t.r === r).length >= 1;
   const patterns: Array<[number, number]> = [];
   if (rank >= 3) patterns.push([rank - 2, rank - 1]);
   if (rank >= 2 && rank <= 8) patterns.push([rank - 1, rank + 1]);
@@ -94,7 +116,7 @@ export function tdhChiOptions(hand: readonly Tile[], tile: Tile): Tile[][] {
   const seen = new Set<string>();
   for (const [a, b] of patterns) {
     if (!need(a) || !need(b)) continue;
-    if (a === b && !(hasOne(a) && hand.filter((t) => t.s === suit && t.r === a).length >= 2)) {
+    if (a === b && !(hasOne(a) && normal.filter((t) => t.s === suit && t.r === a).length >= 2)) {
       continue;
     }
     const key = `${suit}-${a}-${b}`;
@@ -113,8 +135,10 @@ export function tdhChiResponseValid(
   hand: readonly Tile[],
   discard: Tile,
   used: readonly Tile[],
+  ghostTypes: readonly number[] = [],
 ): boolean {
   if (used.length !== 2) return false;
+  if (used.some((t) => ghostTypes.includes(tileType(t)))) return false;
   const usedKey = used.map(tileType).sort((a, b) => a - b).join(',');
   // 两张手牌必须实际存在于手牌中（同牌型计数足够）。
   for (const t of used) {
@@ -122,7 +146,7 @@ export function tdhChiResponseValid(
     const need = used.filter((u) => u.s === t.s && u.r === t.r).length;
     if (have < need) return false;
   }
-  return tdhChiOptions(hand, discard).some((opt) => {
+  return tdhChiOptions(hand, discard, ghostTypes).some((opt) => {
     const key = opt.map(tileType).sort((a, b) => a - b).join(',');
     return key === usedKey;
   });
@@ -139,6 +163,8 @@ export function tdhClaimCandidatesFor(
   fromSeat: number,
 ): number[] {
   const rules = tdhRulesOf(session.rules);
+  const ghosts = session.ghostTypes ?? [];
+  if (ghosts.includes(tileType(discard))) return [];
   const out: number[] = [];
   for (const player of session.players) {
     if (player.isOut || player.seat === fromSeat) continue;
@@ -165,8 +191,8 @@ export function tdhClaimCandidatesFor(
       }
       if (
         rules.allowChi &&
-        player.seat === (fromSeat + 1) % 4 &&
-        tdhChiOptions(player.hand, discard).length > 0
+        player.seat === (fromSeat + 1) % (session.playerCount ?? 4) &&
+        tdhChiOptions(player.hand, discard, ghosts).length > 0
       ) {
         out.push(player.seat);
       }
@@ -187,13 +213,18 @@ export function tdhRobKongCandidates(session: MahjongSession, declarerSeat: numb
   return out;
 }
 
-/** 相对点炮者的座位距离（1..3；越小越近）。 */
-export function tdhSeatDistance(fromSeat: number, seat: number): number {
-  return (seat - fromSeat + 4) % 4;
+/** 相对点炮者的座位距离（1..N-1；越小越近）。 */
+export function tdhSeatDistance(fromSeat: number, seat: number, playerCount: number = 4): number {
+  const n = playerCount;
+  return (seat - fromSeat + n) % n;
 }
 
-export function tdhSortByDistance(fromSeat: number, seats: readonly number[]): number[] {
+export function tdhSortByDistance(
+  fromSeat: number,
+  seats: readonly number[],
+  playerCount: number = 4,
+): number[] {
   return [...seats].sort(
-    (a, b) => tdhSeatDistance(fromSeat, a) - tdhSeatDistance(fromSeat, b) || a - b,
+    (a, b) => tdhSeatDistance(fromSeat, a, playerCount) - tdhSeatDistance(fromSeat, b, playerCount) || a - b,
   );
 }

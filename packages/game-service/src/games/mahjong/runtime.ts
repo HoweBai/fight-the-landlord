@@ -18,6 +18,7 @@ import {
   finishMahjong,
   isMahjongFinished,
   parseMahjongRulesSnapshot,
+  resolveTdhRulesForPlayerCount,
   settleMahjong,
   timeoutMahjong,
   turnDurationFor,
@@ -57,20 +58,31 @@ export class MahjongRuntime implements GameRuntime<MahjongSession> {
       throw new Error(`MahjongRuntime.create requires gameType=mahjong, got ${input.gameType}`);
     }
     const variant = input.variant ?? 'xzdd';
-    if (input.playerCount !== mahjongVariantPlayerCount(variant)) {
+    if (input.playerCount !== 2 && input.playerCount !== 4) {
+      throw new Error(`mahjong requires playerCount 2 or 4, got ${String(input.playerCount)}`);
+    }
+    if (input.playerCount !== mahjongVariantPlayerCount(variant, input.playerCount)) {
       throw new Error(
-        `mahjong variant ${variant} requires playerCount ${mahjongVariantPlayerCount(variant)}, got ${String(input.playerCount)}`,
+        `mahjong variant ${variant} does not support playerCount ${String(input.playerCount)}`,
       );
     }
-    const rules = parseMahjongRulesSnapshot(input.rules);
-    assertMahjongRulesVariant(variant, rules);
+    const parsedRules = parseMahjongRulesSnapshot(input.rules);
+    assertMahjongRulesVariant(variant, parsedRules);
+    const rules =
+      variant === 'tdh' && parsedRules.tdh
+        ? {
+            ...parsedRules,
+            tdh: resolveTdhRulesForPlayerCount(parsedRules.tdh, input.playerCount as 2 | 4),
+          }
+        : parsedRules;
     const ordered = [...input.players].sort((a, b) => a.seat - b.seat);
     const session = createMahjongSession({
       roomCode: input.roomCode,
       baseScore: input.baseScore,
       rules,
       // 缺省 xzdd（滚动部署窗口内的旧调用点不带 variant）。
-      variant: input.variant ?? 'xzdd',
+      variant,
+      playerCount: input.playerCount as 2 | 4,
       players: ordered.map((p) => ({ id: p.id, seat: p.seat, isBot: p.isRobot })),
       random: input.seed === undefined ? input.random : seededRandom(input.seed),
       testWall: input.testTiles,

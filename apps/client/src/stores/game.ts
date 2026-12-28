@@ -68,8 +68,16 @@ function resolveActivePlayerCounts(
 ): number[] {
   const id = isGameType(activeMode) ? activeMode : 'doudizhu';
   if (id === 'mahjong') {
+    const v = activeVariant ?? DEFAULT_MAHJONG_VARIANT;
+    if (v === 'tdh') {
+      const server =
+        games.mahjong?.variants?.tdh?.supportedPlayerCounts ??
+        games.mahjong?.supportedPlayerCounts ??
+        [];
+      return CLIENT_TABLE_PLAYER_COUNTS.mahjong.filter((n) => server.includes(n)).sort((a, b) => a - b);
+    }
     const server = games.mahjong?.supportedPlayerCounts ?? [];
-    const n = mahjongVariantPlayerCount(activeVariant ?? DEFAULT_MAHJONG_VARIANT);
+    const n = mahjongVariantPlayerCount(v);
     return CLIENT_TABLE_PLAYER_COUNTS.mahjong.includes(n) && server.includes(n) ? [n] : [];
   }
   const server = games[id]?.supportedPlayerCounts ?? [3];
@@ -115,6 +123,7 @@ function resolveMahjongVariantConfig(
       goldRoomEnabled: v?.goldRoomEnabled ?? cfg.goldRoomEnabled ?? legacy.goldRoomEnabled,
       friendRoomEnabled: v?.friendRoomEnabled ?? cfg.friendRoomEnabled ?? legacy.friendRoomEnabled,
       mahjongRules: v?.mahjongRules ?? cfg.mahjongRules ?? legacy.mahjongRules ?? undefined,
+      supportedPlayerCounts: v?.supportedPlayerCounts ?? cfg.supportedPlayerCounts,
     };
   }
   // xlch：必需字段 = 明确 enabled + 自带非空档位表（半成品不得当完整配置渲染）。
@@ -750,11 +759,14 @@ export const useGameStore = defineStore('game', {
     /** 客户端实际展示的人数 = UI 能力 ∩ 服务端开放（4 人片落地前恒不含 4）。 */
     activePlayerCounts: (s): number[] =>
       resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant),
-    /** 上行实际使用的人数：选中值合法则用之，否则回落 3（再否则交集首项）。 */
+    /** 上行实际使用的人数：选中值合法则用之，否则回落该玩法默认人数（麻将 4 / 其余 3 / 交集首项）。 */
     effectivePlayerCount: (s): number => {
       const counts = resolveActivePlayerCounts(s.activeMode, s.games, s.activeVariant);
       if (counts.length === 0) return s.activeMode === 'mahjong' ? 0 : 3;
       if (counts.includes(s.selectedPlayerCount)) return s.selectedPlayerCount;
+      if (s.activeMode === 'mahjong') {
+        return counts.includes(4) ? 4 : counts[0]!;
+      }
       return counts.includes(3) ? 3 : counts[0]!;
     },
     /** 跑得快视图（窄化；非 pdk ⇒ null）。 */

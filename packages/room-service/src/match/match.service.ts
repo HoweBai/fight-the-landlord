@@ -243,6 +243,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
   const prof = PROFILE_QUEUE_KEY_PATTERN.exec(key);
   if (prof) {
     const playerCount = Number(prof[3]);
+    if (playerCount === 2) return null;
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     const def = mahjongProfileById(prof[2]!);
     if (!def || !def.option) return null;
@@ -264,7 +265,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     const playerCount = Number(six[3]);
     if (!supportsPlayerCount('mahjong', playerCount)) return null;
     const variant = six[2] as MahjongVariant;
-    if (playerCount !== mahjongVariantPlayerCount(variant)) return null;
+    if (playerCount !== mahjongVariantPlayerCount(variant, playerCount as 2 | 4)) return null;
     return {
       key,
       mode: six[1] as MatchMode,
@@ -281,6 +282,7 @@ export function parseMatchQueueKey(key: string): ParsedQueueKey | null {
     const gameType = five[2]!;
     const playerCount = Number(five[3]);
     if (!isGameType(gameType) || !supportsPlayerCount(gameType, playerCount)) return null;
+    if (gameType === 'mahjong' && playerCount === 2) return null;
     // 斗地主仅 2 人竞技版使用 5 段键；3 人走旧 3 段键。
     if (gameType === 'doudizhu' && playerCount !== 2) return null;
     // 5 段麻将 = xzdd（旧键兼容）：只允许 4 座，2 座（ermj）必须走 6 段键。
@@ -570,7 +572,8 @@ export class MatchService implements OnModuleInit, OnApplicationShutdown {
       const gameType = ticket.gameType ?? DEFAULT_GAME_TYPE;
       const rawVariant = isMahjongVariant(raw.variant) ? raw.variant : 'xzdd';
       const pairOk =
-        gameType !== 'mahjong' || count === mahjongVariantPlayerCount(rawVariant);
+        gameType !== 'mahjong' ||
+        count === mahjongVariantPlayerCount(rawVariant, count as 2 | 4);
       if (Number.isInteger(count) && count > 0 && supportsPlayerCount(gameType, count) && pairOk) {
         ticket.playerCount = count;
       } else {

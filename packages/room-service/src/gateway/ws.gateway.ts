@@ -171,6 +171,9 @@ export interface MahjongRecordEnvelope {
   /** 血流 T21（D16）：变体；旧信封缺省 ⇒ 不凭空补（真源在 user-service 侧归一）。 */
   variant?: MahjongVariant;
   dealerSeat: number;
+  ghostTypes?: number[];
+  ghostIndicator?: Tile;
+  maResult?: import('@fight-the-landlord/protocol').MahjongMaResult;
 }
 
 export type RecordEnvelope = DdzRecordEnvelope | PdkRecordEnvelope | MahjongRecordEnvelope;
@@ -1478,6 +1481,15 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
       //（真源在 user-service：result.variant ?? req.variant ?? 'xzdd'）。
       ...(mahjongEnvelope?.variant === undefined ? {} : { variant: mahjongEnvelope.variant }),
       ...(isMahjong ? { dealerSeat: (record as MahjongRecordEnvelope).dealerSeat } : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).ghostTypes !== undefined
+        ? { ghostTypes: (record as MahjongRecordEnvelope).ghostTypes }
+        : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).ghostIndicator !== undefined
+        ? { ghostIndicator: (record as MahjongRecordEnvelope).ghostIndicator }
+        : {}),
+      ...(isMahjong && (record as MahjongRecordEnvelope).maResult !== undefined
+        ? { maResult: (record as MahjongRecordEnvelope).maResult }
+        : {}),
       result,
       seats: [...envelopeSeats]
         .sort((a, b) => a.seat - b.seat)

@@ -466,7 +466,9 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     if (!supportsPlayerCount(gameType, playerCount)) return false;
     if (gameType === 'mahjong') {
       const v = variant ?? DEFAULT_MAHJONG_VARIANT;
-      return playerCount === mahjongVariantPlayerCount(v);
+      if (playerCount !== mahjongVariantPlayerCount(v, playerCount as 2 | 4)) return false;
+      if (v === 'tdh' && playerCount === 2) return this.mahjongTdhTwoPlayerEnabled();
+      return true;
     }
     if (gameType === 'doudizhu') {
       if (playerCount === 3) return true;
@@ -477,6 +479,12 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     if (playerCount === 2) return this.paodekuaiTwoPlayerEnabled();
     if (playerCount === 4) return this.paodekuaiNonThreePlayerEnabled();
     return false;
+  }
+
+  /** 广东推倒胡二人场开关（缺失/非 boolean ⇒ false 暗上线）。 */
+  mahjongTdhTwoPlayerEnabled(): boolean {
+    const value = this.snapshot?.['game.mahjong.tdh.twoPlayerEnabled']?.value;
+    return typeof value === 'boolean' ? value : false;
   }
 
   /**

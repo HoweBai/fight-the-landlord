@@ -26,6 +26,7 @@ import {
   onTimeoutOccurred,
   onTrusteeOff,
   onTurnConsumed,
+  parseMahjongRulesSnapshot,
   variantOf,
   type GameAction,
 } from '@fight-the-landlord/shared';
@@ -278,7 +279,9 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('session without gameType and without ddz fields');
         }
       }
-      if (parsed.playerCount === undefined) parsed.playerCount = 3;
+      if (parsed.playerCount === undefined) {
+        parsed.playerCount = parsed.gameType === 'mahjong' ? 4 : 3;
+      }
 
       /**
        * P0-1 / 审查 P0-2：`botIds` 是**按座位的稀疏数组**（人类座位是空洞）。
@@ -378,6 +381,13 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
           throw new Error('corrupt mahjong session: player count mismatch');
         }
         mahjong.variant = variantOf(mahjong);
+        if (mahjong.variant === 'tdh' && mahjong.rules && typeof mahjong.rules === 'object') {
+          try {
+            mahjong.rules = parseMahjongRulesSnapshot(mahjong.rules);
+          } catch {
+            // 旧/损坏规则快照交由既有读取路径 fail-closed；此处不额外抛错。
+          }
+        }
         mahjong.players = mahjong.players.map((p) => ({
           ...p,
           // 旧形状只有 `hu` 兼容镜像 ⇒ 归一成单条历史（helper 是唯一读点）。
@@ -515,7 +525,7 @@ export class GameService implements OnApplicationShutdown, OnModuleInit {
     }
 
     if (gameType === 'mahjong') {
-      const expected = mahjongVariantPlayerCount(variant ?? 'xzdd');
+      const expected = mahjongVariantPlayerCount(variant ?? 'xzdd', playerCount as 2 | 4);
       if (playerCount !== expected) {
         throw new GameError(
           ErrCode.GAME_UNAVAILABLE,

@@ -379,6 +379,12 @@ export interface RecordWriteRequest {
   variant?: MahjongVariant;
   /** 麻将：庄家座位（来自记录信封；旧请求/其他玩法省略 ⇒ 记录侧回落 seats[0]）。 */
   dealerSeat?: number;
+  /** 推倒胡鬼牌类型（可选出站/落库审计）。 */
+  ghostTypes?: number[];
+  /** 推倒胡翻鬼指示牌。 */
+  ghostIndicator?: Tile;
+  /** 推倒胡买马结果。 */
+  maResult?: import('./mahjong/types').MahjongMaResult;
   result: SettlementResult;
   seats: Array<{
     seat: number;
@@ -549,9 +555,9 @@ export function validateRecordMoneyDelta(req: unknown): void {
       if (expected !== 4) {
         throw new ProtocolError(`麻将 ${expected} 座请求必须携带匹配的 variant`);
       }
-    } else if (expected !== mahjongVariantPlayerCount(variant)) {
+    } else if (expected !== mahjongVariantPlayerCount(variant, expected as 2 | 4)) {
       throw new ProtocolError(
-        `playerCount ${expected} 与 variant ${variant} 不匹配（应为 ${mahjongVariantPlayerCount(variant)}）`,
+        `playerCount ${expected} 与 variant ${variant} 不匹配（应为 ${mahjongVariantPlayerCount(variant, expected as 2 | 4)}）`,
       );
     }
   }

@@ -12,6 +12,7 @@ function applyEvent(deltas: number[], event: MahjongScoreEvent): void {
   switch (event.kind) {
     case 'gang':
     case 'hu':
+    case 'ma':
       for (const p of event.payers) {
         deltas[p.seat] = (deltas[p.seat] ?? 0) - p.amount;
         deltas[event.seat] = (deltas[event.seat] ?? 0) + p.amount;
@@ -86,7 +87,8 @@ export function settleTdh(session: MahjongSession): MahjongSettlementResult {
     }
   }
 
-  const deltas = [0, 0, 0, 0];
+  const playerCount: 2 | 4 = session.playerCount === 2 ? 2 : 4;
+  const deltas = new Array<number>(playerCount).fill(0);
   for (const event of events) applyEvent(deltas, event);
   const sum = deltas.reduce((a, b) => a + b, 0);
   if (sum !== 0) throw new Error(`推倒胡结算非零和：${sum}`);
@@ -119,7 +121,7 @@ export function settleTdh(session: MahjongSession): MahjongSettlementResult {
   return {
     roomCode: session.roomCode,
     gameType: 'mahjong',
-    playerCount: 4,
+    playerCount,
     baseScore: session.baseScore,
     variant: 'tdh',
     winnerSeats: winners,
@@ -137,5 +139,10 @@ export function settleTdh(session: MahjongSession): MahjongSettlementResult {
     meldsBySeat,
     lackSuits: session.players.map(() => null),
     rulesPreset: session.rules.preset,
+    ...(session.maResult === undefined ? {} : { maResult: session.maResult }),
+    ...(session.ghostTypes === undefined || session.ghostTypes.length === 0
+      ? {}
+      : { ghostTypes: [...session.ghostTypes] }),
+    ...(session.ghostIndicator === undefined ? {} : { ghostIndicator: { ...session.ghostIndicator } }),
   };
 }
