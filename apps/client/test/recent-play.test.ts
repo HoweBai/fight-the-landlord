@@ -13,6 +13,7 @@ import { useGameStore } from '../src/stores/game';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { clearSession, loadLobbyPrefs } from '../src/net/storage';
 import { FakeSocket, playerViewFixture, serverMessage } from './helpers/fake-socket';
+import { modeKeyFromRoomInfo, modeKeyFromView } from '../src/gameModes';
 import TablePage from '../src/pages/table/table.vue';
 
 let pinia: ReturnType<typeof createPinia>;
@@ -90,6 +91,34 @@ describe('最近玩过：room.matched → join 成功才记录', () => {
     join.ack(null, { code: 0, data: { roomCode: 'OLD', seat: 0, players: [] } });
     await flushPromises();
     expect(loadLobbyPrefs('u1').recentModeKeys).toEqual([]);
+  });
+});
+
+describe('玩法键解析（权威来源，不猜测）', () => {
+  it('modeKeyFromView：合法视图解析；坏形状/非法变体返回 null', () => {
+    expect(modeKeyFromView(playerViewFixture({ gameType: 'doudizhu' }))).toBe('doudizhu');
+    expect(modeKeyFromView({})).toBeNull();
+    expect(modeKeyFromView(null)).toBeNull();
+    expect(
+      modeKeyFromView({ roomCode: 'M1', state: 'playing', gameType: 'mahjong', variant: 'xlch' }),
+    ).toBe('mahjong:xlch');
+    expect(
+      modeKeyFromView({ roomCode: 'M1', state: 'playing', gameType: 'mahjong' }),
+    ).toBe('mahjong:xzdd');
+    expect(
+      modeKeyFromView({ roomCode: 'M1', state: 'playing', gameType: 'mahjong', variant: 'bogus' }),
+    ).toBeNull();
+  });
+
+  it('modeKeyFromRoomInfo：优先回包权威字段，缺失回落本次 join 参数', () => {
+    expect(modeKeyFromRoomInfo({ gameType: 'mahjong', variant: 'xlch' }, 'mahjong', 'xzdd')).toBe(
+      'mahjong:xlch',
+    );
+    expect(modeKeyFromRoomInfo({ gameType: 'paodekuai' }, 'doudizhu', 'xzdd')).toBe('paodekuai');
+    expect(modeKeyFromRoomInfo({}, 'mahjong', 'ermj')).toBe('mahjong:ermj');
+    expect(modeKeyFromRoomInfo({ gameType: 'mahjong', variant: 'bogus' }, 'mahjong', 'xlch')).toBe(
+      'mahjong:xlch',
+    );
   });
 });
 

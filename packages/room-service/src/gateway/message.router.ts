@@ -496,7 +496,7 @@ async function handleMatch(
       matchProfileId !== undefined &&
       !deps.configCache.mahjongExchangeThreeSelectable(matchVariant)
     ) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
     }
   }
   /**
@@ -846,7 +846,7 @@ async function handleJoin(
    *（不返回 pdk 视图、不占座）。
    */
   if (roomGameType !== (gameType ?? DEFAULT_GAME_TYPE)) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
   }
 
   /**
@@ -865,26 +865,26 @@ async function handleJoin(
       // 与 REST `RoomsService.join` 同语义：带房间规则快照的麻将房只校验变体一致，
       // 忽略客户端大厅 profileId / exchangeThreeSelectable 门控。
       if (resolved.baseVariant !== roomVariant) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
       }
     } else {
       const roomCanonical = room.profileId ?? roomVariant;
       const reqCanonical = resolved.profileId ?? resolved.baseVariant;
       if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
       }
       if (
         resolved.option &&
         !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
       ) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
       }
       if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
       }
     }
   } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
   }
   /**
    * 血流成河 T16（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：

@@ -290,7 +290,7 @@ export function clearPendingCardCounterPurchase(): void {
  * 语义：
  *  - `lastModeKey` 卡片复合键（如 `mahjong:xlch` / `doudizhu`），空串 = 无；
  *  - `lastBaseScore` 只与 `lastModeKey` 配对（换玩法时清空）；
- *  - `recentModeKeys` 真正进入过玩法页的键，最新在前、去重、最多 3 个。
+ *  - `recentModeKeys` 真正进入牌桌/开过局的键（recordRecentPlay），最新在前、去重、最多 3 个。
  *
  * 存储内容视为不可信输入：**逐字段清洗**（单个字段非法只清洗该字段，其余合法字段保留）。
  * 无 uni 宿主 / 配额异常：读写不抛异常（读空、写 no-op）。

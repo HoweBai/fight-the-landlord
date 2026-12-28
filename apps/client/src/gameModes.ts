@@ -303,17 +303,24 @@ function normalizeMahjongVariant(value: unknown): MahjongVariant | null {
 }
 
 /**
- * 从**服务端权威视图**（牌桌 view）取玩法卡片键；无 view / 坏形状 / 玩法解析失败 ⇒ null
- * （调用方不得回落 `activeModeKey` 猜测——那是上次大厅选择，不等于当前对局）。
+ * 从**服务端权威视图**（牌桌 view）取玩法卡片键；无 view / 坏形状（缺 roomCode/state）/
+ * 玩法解析失败 / 麻将 variant 非法 ⇒ null（调用方不得回落 `activeModeKey` 猜测——
+ * 那是上次大厅选择，不等于当前对局）。
  */
 export function modeKeyFromView(view: unknown): GameModeKey | null {
   if (typeof view !== 'object' || view === null) return null;
+  const rec = view as Record<string, unknown>;
+  if (typeof rec.roomCode !== 'string' || typeof rec.state !== 'string') return null;
   try {
     const gameType: GameType = resolveGameType(view as GameView);
     if (gameType === GAME_META.mahjong.id) {
-      const rawVariant = (view as { variant?: unknown }).variant;
-      const variant = normalizeMahjongVariant(rawVariant) ?? DEFAULT_MAHJONG_VARIANT;
-      return modeKeyOf({ id: gameType, variant });
+      const rawVariant = rec.variant;
+      if (rawVariant !== undefined) {
+        const variant = normalizeMahjongVariant(rawVariant);
+        if (variant === null) return null;
+        return modeKeyOf({ id: gameType, variant });
+      }
+      return modeKeyOf({ id: gameType, variant: DEFAULT_MAHJONG_VARIANT });
     }
     return modeKeyOf({ id: gameType });
   } catch {

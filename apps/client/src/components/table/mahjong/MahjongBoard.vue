@@ -1421,7 +1421,7 @@ function onMeldPopDone(key: string) {
       </view>
     </view>
 
-    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待服务端发牌…</view>
+    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待发牌…</view>
     <template v-else>
       <!-- 四家牌河（固定环，只画弃牌） -->
       <MahjongRiver

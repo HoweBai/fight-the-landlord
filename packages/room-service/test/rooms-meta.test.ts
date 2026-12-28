@@ -318,7 +318,7 @@ describe('血流成河 S1（T13）：房间 variant meta 与入座校验', () =>
       .catch((e: unknown) => e);
     expect(oldClient).toMatchObject({
       code: ErrCode.GAME_UNAVAILABLE,
-      message: '房间玩法变体与客户端不符', // 相等校验先于 T18 的 xlch 入座闸
+      message: '房间玩法与当前选择不一致，请重新选择玩法', // 相等校验先于 T18 的 xlch 入座闸
     });
     expect(await redis.hgetall('room:MJXL01:seats')).toEqual({});
 

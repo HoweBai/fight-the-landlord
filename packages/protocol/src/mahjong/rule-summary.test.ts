@@ -83,6 +83,11 @@ describe('MAHJONG_RULE_SUMMARY fallback', () => {
     expect(text).not.toContain('当前流程设置');
     expect(text.split('\n')).toContain('· 换三张：开（方向：随机）');
     expect(text.split('\n')).not.toContain('· 换三张：开（方向：随机）；定缺：必选');
+    for (const variant of ['sx', 'tdh', 'ermj'] as const) {
+      expect(buildMahjongRuleSummary(chengdu, variant), `${variant} 标题不得带当前`).not.toMatch(
+        /当前[^\n]*设置/,
+      );
+    }
   });
 });
 

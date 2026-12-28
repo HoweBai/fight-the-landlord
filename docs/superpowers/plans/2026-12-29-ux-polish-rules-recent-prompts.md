@@ -183,3 +183,15 @@ export function parseRuleDescription(description: string): RuleSection[];
 - **高 5（lobby 测试播种语义）**：采纳，保留 `recordLobbyEnter` 并追加 `recordRecentPlay`。
 - **高 6（GameRuleDialog 旧本地类型/解析未删）**：采纳，删除本地 `RuleLine/RuleSection` 与内联解析。
 - **低 7–9**：采纳：`recordRecentPlay` 保留 last 字段；手动 join 优先 `seated.data`；红中/山西长句同步拆分；`notice-single-presentation` 夹具同步；登录断言校验变量定义与两处引用。
+
+## 代码审查记录（2026-12-29）
+- 独立 reviewer 审 `d3a7182..e51bbd1`：无 Critical；2 项 Important、6 项 Minor。
+- Important 1（牌桌等待文案含「服务端」）：已修，三处改为「已进房，等待发牌…」。
+- Important 2（12012 部分服务端原文含「客户端」/内部语义）：已修 `message.router.ts` / `rooms.service.ts` 相关文案为玩家可懂表述并同步 room-service 测试。
+- Minor 1（modeKeyFromView 坏形状/非法 variant）：已收紧校验（缺 roomCode/state、非法 variant 返回 null）并补单测。
+- Minor 2（ERMJ 未开即时杠分仍输出流局杠分）：已改为随 `gangPayEnabled` 条件输出并补断言。
+- Minor 3（去「当前」负向断言不足）：已补 `not.toMatch(/当前[^\n]*设置/)`。
+- Minor 4（recent-play 测试补齐）：已补 modeKeyFromView / modeKeyFromRoomInfo 用例。
+- Minor 5（注释漂移）：已更新 lobby/storage 注释。
+- Minor 6（登录面板子项 flex-shrink）：已加 `.login__panel > view, .login__panel > text { flex-shrink: 0; }`。
+- 复验：client 2571 passed（2 skipped）+ vue-tsc；protocol 540；room-service 1246。

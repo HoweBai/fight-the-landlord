@@ -290,7 +290,7 @@ function setLevelsFailure(): void {
  * 门槛提示（② §14）：点**已判明余额不足**的档位卡时走浮层 `entry` 项（warn，6s 自消）。
  *
  * ⚠️ 文案与服务端 14003 的 `message` 逐字同形（`room-service` 的
- * `金币不足：该场次需要 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
+ * `金币不足：该场次需要金币 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
  * 都在手上），**不替代**服务端的 14003 —— 真正发匹配时若仍不足，服务端那条 TOAST
  * （直接展示服务端 message，§10）才是权威。
  */
@@ -441,7 +441,7 @@ function selectMode(key: string) {
   levelsEmpty.value = levels.length === 0;
   // 切玩法后场次可能不再可用（如金币场只在斗地主开）⇒ 回落到该玩法可用场次。
   repairRoomMode();
-  // 只记「上次选择」；「最近玩过」只在真正点底分卡进入玩法页时记（enterLevel）。
+  // 只记「上次选择」；「最近玩过」由真正进牌桌/开局时记录（recordRecentPlay）。
   recordLobbyMode(auth.userId, key);
 }
 

@@ -378,7 +378,7 @@ export class RoomsService {
       effectiveVariant !== undefined &&
       !this.configCache.mahjongExchangeThreeSelectable(effectiveVariant)
     ) {
-      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
     }
     // 服务层变体开关防御：红中变体开关关闭时直接造房也拒绝（生产外部入口已由 controller 拦截）。
     if (
@@ -760,7 +760,7 @@ export class RoomsService {
      * 进跑得快房 ⇒ `12012`，且**一个座位都不占**（否则旧客户端会占着 pdk 的座却渲染不了）。
      */
     if (roomGameType !== gameType) {
-      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
     }
     /**
      * 血流成河 S1（spec D5/D18）：变体相等校验，**同样在占座之前**。
@@ -779,26 +779,26 @@ export class RoomsService {
         // 带房间规则快照的麻将房（2026-12-22）：规则由快照决定（含换三张），
         // 忽略客户端大厅 profileId 规范值相等与 selectable 门控；只校验变体一致。
         if (resolved.baseVariant !== roomVariant) {
-          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
         }
       } else {
         const roomCanonical = room.profileId ?? roomVariant;
         const reqCanonical = resolved.profileId ?? resolved.baseVariant;
         if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
-          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
         }
         if (
           resolved.option &&
           !this.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
         ) {
-          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
         }
         if (room.profileId !== undefined && !this.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
-          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+          throw new DomainError(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
         }
       }
     } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
-      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+      throw new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
     }
     /**
      * 血流成河 T18 复审（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：

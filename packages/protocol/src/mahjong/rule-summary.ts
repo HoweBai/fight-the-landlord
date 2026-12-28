@@ -481,7 +481,9 @@ export function buildMahjongRuleSummary(
       `· 过水锁：${e.passHuLock ? '开启' : '关闭'}`,
       `· 留墩：${e.drawWallLeft > 0 ? `余 ${e.drawWallLeft} 张流局` : '摸空流局'}`,
       `· 杠分：${e.gangPayEnabled ? `直杠 ${e.gangScores.melded} / 补杠 ${e.gangScores.added} / 暗杠 ${e.gangScores.concealed}` : '不设即时杠分（杠作番种）'}`,
-      `· 流局杠分：${e.refundGangOnDraw ? '退杠分' : '杠分照算'}`,
+      ...(e.gangPayEnabled
+        ? [`· 流局杠分：${e.refundGangOnDraw ? '退杠分' : '杠分照算'}`]
+        : []),
     ];
     return [MAHJONG_ERMJ_BASIC_SECTION, lines.join('\n'), MAHJONG_ERMJ_TIMEOUT_SECTION].join('\n\n');
   }

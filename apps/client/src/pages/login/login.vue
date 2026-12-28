@@ -365,6 +365,8 @@ $login-panel-top: 76px;
   background-size: 128px 128px;
   box-shadow: $ftl-gf-shadow-card;
 }
+.login__panel > view,
+.login__panel > text { flex-shrink: 0; }
 .login__card-title { text-align: center; font-size: $ftl-font-lg; font-weight: 700; color: $ftl-gf-ink; letter-spacing: 3px; }
 .login__card-rule { height: $ftl-hairline; background: linear-gradient(90deg, transparent, $ftl-gf-gold, transparent); }
 

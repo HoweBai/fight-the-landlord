@@ -232,6 +232,7 @@ describe('ermj 规则摘要', () => {
     expect(def).toContain('无门槛');
     expect(def).toContain('无封顶');
     expect(def).toContain('不设即时杠分');
+    expect(def).not.toContain('流局杠分');
     const customRules = mahjongRulesClientView(
       parseMahjongRules({
         preset: 'ermj',
