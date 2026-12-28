@@ -18,6 +18,7 @@ import {
   type MahjongRecordView,
   type MahjongRoomRulesOverrides,
   type MahjongVariant,
+  type ErmjRoomRulesOverrides,
   type PdkRoomRulesOverrides,
   type SxRoomRulesOverrides,
   type PdkRecord,
@@ -385,8 +386,10 @@ export function createRoom(payload: {
   sxRules?: SxRoomRulesOverrides;
   /** 跑得快好友房规则覆盖（稀疏 diff；仅 paodekuai）。 */
   pdkRules?: PdkRoomRulesOverrides;
-  /** 麻将（非 sx）好友房规则覆盖（稀疏 diff）。 */
+  /** 麻将（非 sx/ermj）好友房规则覆盖（稀疏 diff）。 */
   mahjongRules?: MahjongRoomRulesOverrides;
+  /** 二人麻将好友房规则覆盖（12 字段白名单；仅 variant='ermj' + mode='practice'）。 */
+  ermjRules?: ErmjRoomRulesOverrides;
   /** 斗地主（3/2 人）好友房计分规则覆盖（稀疏 diff）。 */
   ddzRules?: DdzRoomRulesOverrides;
   /** 斗地主（3/2 人）好友房牌型规则覆盖（稀疏 diff）。 */

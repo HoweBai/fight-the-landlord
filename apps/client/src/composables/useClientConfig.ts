@@ -1,7 +1,9 @@
 import {
+  DEFAULT_ERMJ_RULES_CONFIG,
   DEFAULT_MAHJONG_VARIANT,
   MAHJONG_VARIANTS,
   type ClientConfig,
+  type ErmjRulesConfig,
   type MahjongRulesClientView,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
@@ -91,14 +93,65 @@ function isValidHzView(hz: unknown): boolean {
   return true;
 }
 
-/** 基础字段合法即通过；hz 坏形状时忽略该字段（保留基础视图，不把坏对象传出）。 */
-function normalizeMahjongRulesView(value: unknown): MahjongRulesClientView | null {
-  if (!isMahjongRulesView(value)) return null;
-  if (value.hz !== undefined && !isValidHzView(value.hz)) {
-    const { hz: _bad, ...rest } = value as MahjongRulesClientView & { hz?: unknown };
-    return rest as MahjongRulesClientView;
+/** 二人麻将规则 12 字段显式校验（镜像 protocol `ErmjRulesConfig` 类型与范围）。 */
+function isValidErmjRulesConfig(v: unknown): v is ErmjRulesConfig {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  for (const key of [
+    'allowDiscardWin',
+    'allowRobKong',
+    'allowChi',
+    'passHuLock',
+    'gangPayEnabled',
+    'refundGangOnDraw',
+  ] as const) {
+    if (typeof o[key] !== 'boolean') return false;
   }
-  return value;
+  const ranges: Array<readonly [string, number, number]> = [
+    ['minFanToHu', 0, 200],
+    ['fanCap', 0, 999],
+    ['drawWallLeft', 0, 32],
+  ];
+  for (const [key, min, max] of ranges) {
+    const n = o[key];
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) return false;
+  }
+  const gs = o.gangScores;
+  if (typeof gs !== 'object' || gs === null || Array.isArray(gs)) return false;
+  const g = gs as Record<string, unknown>;
+  for (const key of ['melded', 'added', 'concealed'] as const) {
+    const n = g[key];
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 10) return false;
+  }
+  return true;
+}
+
+/** 默认二人麻将规则副本（用于坏形状回落）。 */
+function defaultErmjRulesConfig(): ErmjRulesConfig {
+  return {
+    ...DEFAULT_ERMJ_RULES_CONFIG,
+    gangScores: { ...DEFAULT_ERMJ_RULES_CONFIG.gangScores },
+  };
+}
+
+/**
+ * 基础字段合法即通过；hz 坏形状时忽略该字段（保留基础视图，不把坏对象传出）。
+ * 二人麻将（`variant==='ermj'`）：`ermj` 子对象显式校验，缺失/坏形状 ⇒ 回落默认 12 字段。
+ */
+function normalizeMahjongRulesView(
+  value: unknown,
+  variant?: MahjongVariant,
+): MahjongRulesClientView | null {
+  if (!isMahjongRulesView(value)) return null;
+  let out: MahjongRulesClientView = value;
+  if (out.hz !== undefined && !isValidHzView(out.hz)) {
+    const { hz: _bad, ...rest } = out as MahjongRulesClientView & { hz?: unknown };
+    out = rest as MahjongRulesClientView;
+  }
+  if (variant === 'ermj' && !isValidErmjRulesConfig(out.ermj)) {
+    out = { ...out, ermj: defaultErmjRulesConfig() };
+  }
+  return out;
 }
 
 /** 响应归一化（缺键语义见文件头）。 */
@@ -114,7 +167,7 @@ export function normalizeClientConfig(raw: ClientConfig | undefined): ClientConf
     for (const variant of MAHJONG_VARIANTS) {
       const rules: unknown = (rawVariants as Record<string, { mahjongRules?: unknown }>)[variant]
         ?.mahjongRules;
-      const view = normalizeMahjongRulesView(rules);
+      const view = normalizeMahjongRulesView(rules, variant);
       if (view) mahjongRulesByVariant[variant] = view;
     }
   }
@@ -328,7 +381,7 @@ export function refreshMahjongRules(variant: MahjongVariant): Promise<boolean> {
         variant === DEFAULT_MAHJONG_VARIANT
           ? mahjong?.variants?.xzdd?.mahjongRules ?? mahjong?.mahjongRules
           : mahjong?.variants?.[variant]?.mahjongRules;
-      const view = normalizeMahjongRulesView(rules);
+      const view = normalizeMahjongRulesView(rules, variant);
       if (!view) return false;
       useGameStore().setMahjongRules(variant, view);
       return true;

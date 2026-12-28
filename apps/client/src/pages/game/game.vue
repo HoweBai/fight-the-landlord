@@ -27,6 +27,8 @@ import {
   DEFAULT_CHENGDU_RULES,
   DEFAULT_DDZ_RULES,
   DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_ERMJ_RULES_CONFIG,
+  DEFAULT_ERMJ_RULES_INPUT,
   DDZ_PAIR_STRAIGHT_MIN_RANGE,
   DDZ_STRAIGHT_MIN_RANGE,
   DEFAULT_HZ_RULES,
@@ -48,6 +50,8 @@ import {
   type DdzRulesConfig,
   type DdzHandRulesConfig,
   type DdzHandRoomRulesOverrides,
+  type ErmjRoomRulesOverrides,
+  type ErmjRulesConfig,
   type HzRoomRulesOverrides,
   type MahjongRoomRulesOverrides,
   type MahjongVariant,
@@ -315,6 +319,76 @@ const sxAdvancedOpen = ref(false);
 function resetSxRulesForm(): void {
   const globalSx = store.mahjongRulesByVariant.sx?.sx;
   Object.assign(sxRules, JSON.parse(JSON.stringify(globalSx ?? DEFAULT_SX_RULES)));
+}
+
+/**
+ * 二人麻将建房规则表单（12 字段 + 顶层 claimWindowMs；分组与后台 ERMJ_RULE_SUBTABS 一致）。
+ * 初值取全局视图 `mahjongRulesByVariant.ermj.ermj`，缺省 `DEFAULT_ERMJ_RULES_CONFIG`；
+ * 顶层 claimWindowMs 由全局配置维护（好友房不可覆盖），仅展示不随 ermjRules 提交。
+ */
+interface ErmjFormState extends ErmjRulesConfig {
+  claimWindowMs: number;
+}
+function defaultErmjForm(): ErmjFormState {
+  return {
+    ...JSON.parse(JSON.stringify(DEFAULT_ERMJ_RULES_CONFIG)),
+    claimWindowMs: DEFAULT_ERMJ_RULES_INPUT.claimWindowMs,
+  };
+}
+const ermjForm = reactive<ErmjFormState>(defaultErmjForm());
+function resetErmjRulesForm(): void {
+  const view = store.mahjongRulesByVariant.ermj;
+  const base = (view?.ermj ?? DEFAULT_ERMJ_RULES_CONFIG) as ErmjRulesConfig;
+  Object.assign(ermjForm, JSON.parse(JSON.stringify(base)), {
+    claimWindowMs: DEFAULT_ERMJ_RULES_INPUT.claimWindowMs,
+  });
+}
+function buildErmjRulesPayload(): ErmjRoomRulesOverrides | null {
+  const bools: Array<[string, unknown]> = [
+    ["allowDiscardWin", ermjForm.allowDiscardWin],
+    ["allowRobKong", ermjForm.allowRobKong],
+    ["allowChi", ermjForm.allowChi],
+    ["passHuLock", ermjForm.passHuLock],
+    ["gangPayEnabled", ermjForm.gangPayEnabled],
+    ["refundGangOnDraw", ermjForm.refundGangOnDraw],
+  ];
+  for (const [name, value] of bools) {
+    if (typeof value !== "boolean") {
+      showGameError("game-error", `二人麻将规则参数无效：${name} 需为布尔值`);
+      return null;
+    }
+  }
+  const ranges: Array<[string, number, number, number]> = [
+    ["minFanToHu", ermjForm.minFanToHu, 0, 200],
+    ["fanCap", ermjForm.fanCap, 0, 999],
+    ["drawWallLeft", ermjForm.drawWallLeft, 0, 32],
+    ["claimWindowMs", ermjForm.claimWindowMs, 1000, 60000],
+    ["gangScores.melded", ermjForm.gangScores.melded, 0, 10],
+    ["gangScores.added", ermjForm.gangScores.added, 0, 10],
+    ["gangScores.concealed", ermjForm.gangScores.concealed, 0, 10],
+  ];
+  for (const [name, value, min, max] of ranges) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      showGameError("game-error", `二人麻将规则参数无效：${name} 需为 ${min}–${max} 的整数`);
+      return null;
+    }
+  }
+  return {
+    allowDiscardWin: ermjForm.allowDiscardWin,
+    allowRobKong: ermjForm.allowRobKong,
+    allowChi: ermjForm.allowChi,
+    minFanToHu: ermjForm.minFanToHu,
+    fanCap: ermjForm.fanCap,
+    drawWallLeft: ermjForm.drawWallLeft,
+    passHuLock: ermjForm.passHuLock,
+    gangPayEnabled: ermjForm.gangPayEnabled,
+    gangScores: {
+      melded: ermjForm.gangScores.melded,
+      added: ermjForm.gangScores.added,
+      concealed: ermjForm.gangScores.concealed,
+    },
+    refundGangOnDraw: ermjForm.refundGangOnDraw,
+  };
 }
 
 // ─── 好友房自定义规则表单（2026-12-22：除山西外全玩法） ──────────────────
@@ -851,6 +925,7 @@ function resetRuleForms(): void {
   resetDdzForm();
   resetPdkForm();
   resetMahjongRoomForm(store.activeVariant);
+  resetErmjRulesForm();
 }
 watch(
   [friendsOpen, () => store.activeModeKey, () => store.activeVariant],
@@ -858,6 +933,7 @@ watch(
     if (!open) return;
     resetSxRulesForm();
     sxAdvancedOpen.value = false;
+    resetErmjRulesForm();
     resetDdzForm();
     resetPdkForm();
     resetMahjongRoomForm(store.activeVariant);
@@ -1882,6 +1958,7 @@ async function createAndJoin(replayed = false) {
   let createdProfileId: string | null = null;
   let createdPlayerCount: number | undefined;
   let sxRulesPayload: SxRoomRulesOverrides | undefined;
+  let ermjRulesPayload: ErmjRoomRulesOverrides | undefined;
   let pdkRulesPayload: PdkRoomRulesOverrides | undefined;
   let mahjongRulesPayload: MahjongRoomRulesOverrides | undefined;
   let ddzRulesPayload: DdzRoomRulesOverrides | undefined;
@@ -1893,6 +1970,13 @@ async function createAndJoin(replayed = false) {
       return;
     }
     sxRulesPayload = payload;
+  } else if (isErmjActive.value) {
+    const payload = buildErmjRulesPayload();
+    if (payload === null) {
+      busy.value = false;
+      return;
+    }
+    ermjRulesPayload = payload;
   } else if (isDdzActive.value) {
     const payload = buildDdzRulesPayload();
     if (payload === null) {
@@ -1936,6 +2020,7 @@ async function createAndJoin(replayed = false) {
       // 血流成河 T28：**仅麻将 + 血流**带 variant（xzdd/非麻将省略键 —— 见 `variantField()`）。
       ...variantField(),
       ...(sxRulesPayload === undefined ? {} : { sxRules: sxRulesPayload }),
+      ...(ermjRulesPayload === undefined ? {} : { ermjRules: ermjRulesPayload }),
       ...(pdkRulesPayload === undefined ? {} : { pdkRules: pdkRulesPayload }),
       ...(mahjongRulesPayload === undefined ? {} : { mahjongRules: mahjongRulesPayload }),
       ...(ddzRulesPayload === undefined ? {} : { ddzRules: ddzRulesPayload }),
@@ -2451,6 +2536,67 @@ onUnmounted(() => stopBgm());
                         <input type="number" min="1" max="10" v-model.number="sxRules.pointSelfDrawMultiplier" data-field="pointSelfDrawMultiplier" />
                       </span>
                     </label>
+                  </view>
+                </view>
+                <view v-else-if="isErmjActive" class="game__rule-form game__ermj-rules">
+                  <view class="game__sx-title-row">
+                    <text class="game__sx-title">二人麻将规则（仅本房生效）</text>
+                    <button type="button" class="btn btn--small game__rule-reset" @click="resetErmjRulesForm()">重置</button>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">胡牌</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.allowDiscardWin" field="allowDiscardWin">点炮胡</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.allowRobKong" field="allowRobKong">抢杠胡（仅补杠）</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.passHuLock" field="passHuLock">过水锁</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>起胡番门槛</text>
+                        <input type="number" min="0" max="200" v-model.number="ermjForm.minFanToHu" data-field="minFanToHu" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>总番封顶（0=不限）</text>
+                        <input type="number" min="0" max="999" v-model.number="ermjForm.fanCap" data-field="fanCap" />
+                      </label>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">行牌</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.allowChi" field="allowChi">吃牌（仅万）</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>留墩</text>
+                        <input type="number" min="0" max="32" v-model.number="ermjForm.drawWallLeft" data-field="drawWallLeft" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>响应窗口（毫秒，全局）</text>
+                        <input type="number" :value="ermjForm.claimWindowMs" data-field="claimWindowMs" disabled />
+                      </label>
+                    </view>
+                  </view>
+                  <view class="game__rule-group">
+                    <text class="game__rule-group-title">杠与流局</text>
+                    <view class="game__sx-checks">
+                      <RuleCheckbox v-model="ermjForm.gangPayEnabled" field="gangPayEnabled">即时杠分</RuleCheckbox>
+                      <RuleCheckbox v-model="ermjForm.refundGangOnDraw" field="refundGangOnDraw">流局退杠分</RuleCheckbox>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>直杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.melded" data-field="gangScores.melded" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>补杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.added" data-field="gangScores.added" />
+                      </label>
+                      <label class="game__sx-field">
+                        <text>暗杠分（×底分）</text>
+                        <input type="number" min="0" max="10" v-model.number="ermjForm.gangScores.concealed" data-field="gangScores.concealed" />
+                      </label>
+                    </view>
                   </view>
                 </view>
                 <view v-else-if="isDdzActive" class="game__rule-form game__ddz-rules">

@@ -16,6 +16,8 @@ import { createPinia, setActivePinia } from 'pinia';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_ERMJ_RULES_CONFIG,
+  DEFAULT_ERMJ_RULES_INPUT,
   DEFAULT_DDZ_HAND_RULES,
   DEFAULT_DDZ_RULES,
   DEFAULT_PDK_RULES,
@@ -1038,5 +1040,76 @@ describe('2026-12-26 规则弹层：加宽 + 章节导航', () => {
     expect(style).toMatch(/\.rule-nav\s*\{[^}]*min-height:\s*0/);
     expect(code).toContain('v-show="si === activeIndex"');
     expect(code).toContain('${prefix}__rule-nav');
+  });
+});
+
+
+describe('二人麻将 ermj 规则弹层两形态快照', () => {
+  const flat = (text: string) => text.replace(/\s+/g, ' ');
+  it('room 快照：ermjRules 4 键生效（minFanToHu=2 / allowChi=false）', () => {
+    storeWithGames({});
+    const ermjRules = {
+      ...DEFAULT_ERMJ_RULES_INPUT,
+      ermj: {
+        ...DEFAULT_ERMJ_RULES_INPUT.ermj,
+        minFanToHu: 2,
+        allowChi: false,
+      },
+    };
+    const w = mountDialog({
+      modeKey: 'mahjong:ermj',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'ermj',
+        maxPlayers: 2,
+        ermjRules,
+      }),
+    });
+    expect(w.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    const text = flat(w.find('.game__rule-body').text());
+    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('吃牌：不允许');
+    expect(text).toContain('起胡番：2 番');
+  });
+
+  it('view 快照：完整 ermj 配置按本局展示；稀疏坏快照不误判', () => {
+    storeWithGames({});
+    const full = parseMahjongRulesSnapshot({
+      preset: 'ermj',
+      rulesVersion: 1,
+      claimWindowMs: 5000,
+      ermj: { ...DEFAULT_ERMJ_RULES_CONFIG },
+    });
+    const viewW = mountDialog({
+      modeKey: 'mahjong:ermj',
+      prefix: 'table',
+      view: mjView('ermj', full, {
+        playerCount: 2,
+        cardCounts: [0, 0],
+        trustees: [false, false],
+        lackSuits: [null, null],
+        melds: [[], []],
+        discards: [[], []],
+        isOut: [false, false],
+      }),
+    });
+    expect(viewW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    const text = flat(viewW.find('.table__rule-body').text());
+    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('起胡番：无门槛');
+    expect(text).toContain('吃牌：允许（仅万）');
+
+    const badW = mountDialog({
+      modeKey: 'mahjong:ermj',
+      prefix: 'game',
+      room: roomFixture({
+        gameType: 'mahjong',
+        variant: 'ermj',
+        maxPlayers: 2,
+        ermjRules: { preset: 'ermj' } as never,
+      }),
+    });
+    expect(badW.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
   });
 });

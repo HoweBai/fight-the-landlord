@@ -590,3 +590,28 @@ describe('山西麻将 sx 历史记录展示', () => {
     expect(expanded).not.toContain('番');
   });
 });
+
+describe('二人麻将 ermj 历史记录展示', () => {
+  it('显示二人麻将标签；缺门列显示 —（不显示未定缺）', async () => {
+    const rec = mahjongRecord({
+      roomCode: 'MJ-ERMJ',
+      variant: 'ermj',
+      playerCount: 2,
+      seats: [
+        seatFixture(0, { isOut: true, won: true, delta: 90, fan: 6, huHistory: [hu(0, { fan: 6, items: ['混一色×6'] })] }),
+        seatFixture(1, { delta: -90 }),
+      ],
+    });
+    const { wrapper } = mountHistory([rec]);
+    await flushPromises();
+    await chooseMahjong(wrapper, '二人麻将');
+    const card = wrapper.find('.history__card');
+    expect(flat(card.text())).toContain('二人麻将');
+    expect(flat(card.text())).not.toContain('四川麻将');
+    await wrapper.find('.history__summary').trigger('click');
+    await flushPromises();
+    const expanded = flat(wrapper.find('.history__card').text());
+    expect(expanded).not.toContain('未定缺');
+    expect(expanded).toContain('—');
+  });
+});
