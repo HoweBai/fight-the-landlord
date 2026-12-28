@@ -232,6 +232,58 @@ describe('RecordsService.getMyMahjongRecords', () => {
     expect(b.calls[0]!.params).toEqual(['u-me', 21]);
   });
 
+  it('ermj 行：playerCount 读列与变体配对（2 座/34 位 ownHand）；variant=ermj 精确筛选', async () => {
+    const ermjPage = [
+      {
+        mine_id: 11,
+        my_seat: 0,
+        ended_at: T0 + 120_000,
+        record_id: 9,
+        room_code: 'MJERMJ',
+        mode: 'practice',
+        player_count: 2,
+        variant: 'ermj',
+        base_score: 15,
+        dealer_seat: 1,
+      },
+    ];
+    const ermjPlayers = [0, 1].map((seat) => ({
+      record_id: 9,
+      seat,
+      nickname: seat === 0 ? '甲' : null,
+      is_robot: 0,
+      hand: '0'.repeat(34),
+      final_hand: null,
+      melds: [],
+      discards: [],
+      lack_suit: null,
+      is_out: seat === 0 ? 1 : 0,
+      won: seat === 0 ? 1 : 0,
+      hu_history: null,
+      fan: null,
+      multiplier: null,
+      score_change: seat === 0 ? 90 : -90,
+    }));
+    const { service, calls } = serviceWith({ page: ermjPage, players: ermjPlayers });
+    const out = await service.getMyMahjongRecords('u-me', { variant: 'ermj' });
+    expect(calls[0]!.sql).toContain('r.`variant` = ?');
+    expect(calls[0]!.sql).not.toContain('IS NULL');
+    expect(calls[0]!.params).toEqual(['u-me', 'ermj', 21]);
+    const rec = out.items[0]!;
+    expect(rec.variant).toBe('ermj');
+    expect(rec.playerCount).toBe(2);
+    expect(rec.seats).toHaveLength(2);
+    expect(rec.ownHand).toBe('0'.repeat(34));
+    expect(rec.ownHand).not.toContain('undefined');
+
+    // 坏/旧行列：variant=ermj 但 player_count=4 ⇒ 按变体归一为 2
+    const badPage = [{ ...ermjPage[0]!, record_id: 10, player_count: 4 }];
+    const badPlayers = ermjPlayers.map((p) => ({ ...p, record_id: 10 }));
+    const bad = serviceWith({ page: badPage, players: badPlayers });
+    const badOut = await bad.service.getMyMahjongRecords('u-me', { variant: 'ermj' });
+    expect(badOut.items[0]!.playerCount).toBe(2);
+  });
+
   it('非法 variant 抛 BAD_PARAM，文案列出合法变体（不是 mode 取值）', async () => {
     const { service } = serviceWith({ page, players });
     for (const bad of ['bogus', '']) {

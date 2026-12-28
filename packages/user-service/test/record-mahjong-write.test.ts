@@ -304,7 +304,7 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     expect(seat3[5]).toBeNull();
   });
 
-  it('variant 真源优先级：result.variant > req.variant > 缺省 xzdd', async () => {
+  it('variant 真源：result.variant > req.variant > 缺省 xzdd；双源冲突拒收', async () => {
     const controller = makeController(db);
 
     // result 缺 variant ⇒ 用 req.variant
@@ -315,17 +315,28 @@ describe('T21：record.write 的麻将 variant/hu_history/won（spec §4.7 / D16
     }));
     expect(db.records[0]!.params[5]).toBe('xlch');
 
-    // result 与 req 双源冲突 ⇒ result 为准
+    // req 缺 variant ⇒ 用 result.variant
     await controller.write(mkMahjongReq({
       gameVersion: 7,
-      variant: 'xzdd',
+      variant: undefined,
       result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: 'xlch' },
     }));
     expect(db.records[1]!.params[5]).toBe('xlch');
 
+    // result 与 req 双源冲突 ⇒ 拒收（spec D14：不再静默按 result 落库）
+    const conflict = await controller.write(mkMahjongReq({
+      gameVersion: 8,
+      variant: 'xzdd',
+      result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: 'xlch' },
+    }));
+    expect(conflict.ok).toBe(false);
+    if (conflict.ok) throw new Error('unreachable: conflict 应被拒收');
+    expect(conflict.code).toBe(ErrCode.BAD_PARAM);
+    expect(conflict.message).toMatch(/冲突/);
+
     // 双源都缺 ⇒ xzdd（旧请求/旧结算）
     await controller.write(mkMahjongReq({
-      gameVersion: 8,
+      gameVersion: 9,
       variant: undefined,
       result: { ...(mkMahjongReq().result as MahjongSettlementResult), variant: undefined },
     }));
@@ -671,5 +682,216 @@ describe('S4：record.write 麻将副露 effectiveType/wildcardCount 校验', ()
     };
     const okOld = await makeController(db).write(omitted);
     expect(okOld).toEqual({ ok: true, data: { written: true } });
+  });
+});
+
+describe('T7：二人麻将（ermj）记录校验与持久化', () => {
+  const HAND34 = '0'.repeat(34);
+
+  function mkErmjReq(over: Partial<RecordWriteRequest> = {}): RecordWriteRequest {
+    const base: RecordWriteRequest = {
+      roomCode: 'ERMJ01',
+      gameVersion: 1,
+      mode: 'practice',
+      baseScore: 15,
+      gameType: 'mahjong',
+      playerCount: 2,
+      dealerSeat: 0,
+      variant: 'ermj',
+      result: {
+        roomCode: 'ERMJ01',
+        gameType: 'mahjong',
+        playerCount: 2,
+        baseScore: 15,
+        variant: 'ermj',
+        winnerSeats: [0],
+        scoreChanges: [
+          { seat: 0, delta: 90 },
+          { seat: 1, delta: -90 },
+        ],
+        fanDetails: [{ seat: 0, fan: 6, multiplier: 6, items: ['混一色×6'] }],
+        events: [
+          {
+            kind: 'hu',
+            seq: 1,
+            seat: 0,
+            fromSeat: null,
+            fan: 6,
+            multiplier: 6,
+            payers: [{ seat: 1, amount: 90 }],
+            items: ['混一色×6'],
+          },
+        ],
+        burn: [],
+        rakeTotal: 0,
+        chajiao: [],
+        liuju: false,
+        huazhuSeats: [],
+        endReason: 'win',
+        writtenOff: [],
+        revealedHands: [{ seat: 0, tiles: [], huTile: { s: 0, r: 1 } }],
+        meldsBySeat: [
+          { seat: 0, melds: [] },
+          { seat: 1, melds: [] },
+        ],
+        lackSuits: [null, null],
+        rulesPreset: 'ermj',
+      } as MahjongSettlementResult,
+      seats: [
+        {
+          seat: 0,
+          userId: 'u-A',
+          isRobot: false,
+          robotId: null,
+          hand: HAND34,
+          isOut: true,
+          huHistory: [
+            {
+              seat: 0,
+              fromSeat: null,
+              tile: { s: 0, r: 1 },
+              fan: 6,
+              multiplier: 6,
+              items: ['混一色×6'],
+              selfDraw: true,
+            },
+          ],
+        },
+        {
+          seat: 1,
+          userId: 'u-B',
+          isRobot: false,
+          robotId: null,
+          hand: HAND34,
+          isOut: false,
+          huHistory: [],
+        },
+      ],
+      startedAt: T0,
+      endedAt: T0 + 60_000,
+    };
+    return { ...base, ...over };
+  }
+
+  it('合法 2 座/34 位/筒条位全 0：通过并写 player_count=2、variant=ermj', async () => {
+    const db = new FakeMahjongDb();
+    const res = await makeController(db).write(mkErmjReq());
+    expect(res).toEqual({ ok: true, data: { written: true } });
+    expect(db.records).toHaveLength(1);
+    expect(db.records[0]!.params[4]).toBe(2); // player_count
+    expect(db.records[0]!.params[5]).toBe('ermj'); // variant
+    expect(db.players).toHaveLength(2);
+    expect(db.players.map((p) => p.params[6])).toEqual([HAND34, HAND34]);
+  });
+
+  it('拒收矩阵：人数/座位/手牌位数与筒条位/座位范围重复/variant 冲突', async () => {
+    const cases: Array<{ name: string; req: RecordWriteRequest; match: RegExp }> = [
+      {
+        name: 'result.playerCount=4',
+        req: mkErmjReq({
+          playerCount: 2,
+          result: {
+            ...(mkErmjReq().result as MahjongSettlementResult),
+            playerCount: 4,
+          } as MahjongSettlementResult,
+        }),
+        match: /playerCount 必须是 2/,
+      },
+      {
+        name: 'req.playerCount=4',
+        req: mkErmjReq({ playerCount: 4 }),
+        match: /playerCount 必须是 2/,
+      },
+      {
+        name: 'seats 长度 3',
+        req: mkErmjReq({
+          seats: [
+            ...mkErmjReq().seats,
+            { seat: 1, userId: 'u-C', isRobot: false, robotId: null, hand: HAND34, isOut: false, huHistory: [] },
+          ],
+        }),
+        match: /seats 必须恰 2 条/,
+      },
+      {
+        name: 'hand 筒位非 0（idx 9）',
+        req: mkErmjReq({
+          seats: mkErmjReq().seats.map((s) =>
+            s.seat === 0 ? { ...s, hand: `${'0'.repeat(9)}1${'0'.repeat(24)}` } : s,
+          ),
+        }),
+        match: /筒\/条位为 0/,
+      },
+      {
+        name: 'finalHand 条位非 0（idx 26）',
+        req: mkErmjReq({
+          seats: mkErmjReq().seats.map((s) =>
+            s.seat === 1 ? { ...s, finalHand: `${'0'.repeat(26)}1${'0'.repeat(7)}` } : s,
+          ),
+        }),
+        match: /finalHand 必须是 34 位数字且筒\/条位为 0/,
+      },
+      {
+        name: 'hand 非数字',
+        req: mkErmjReq({
+          seats: mkErmjReq().seats.map((s) =>
+            s.seat === 0 ? { ...s, hand: `x${'0'.repeat(33)}` } : s,
+          ),
+        }),
+        match: /34 位数字/,
+      },
+      {
+        name: 'seats[].seat 越界',
+        req: mkErmjReq({
+          seats: mkErmjReq().seats.map((s) => (s.seat === 1 ? { ...s, seat: 2 } : s)),
+        }),
+        match: /seats\[\]\.seat 必须是 0\.\.1/,
+      },
+      {
+        name: 'seats[].seat 重复',
+        req: mkErmjReq({
+          seats: mkErmjReq().seats.map((s) => ({ ...s, seat: 0 })),
+        }),
+        match: /不能重复/,
+      },
+      {
+        name: 'winnerSeats 越界',
+        req: mkErmjReq({
+          result: {
+            ...(mkErmjReq().result as MahjongSettlementResult),
+            winnerSeats: [2],
+          } as MahjongSettlementResult,
+        }),
+        match: /winnerSeats 必须是 0\.\.1/,
+      },
+      {
+        name: 'scoreChanges 长度 4',
+        req: mkErmjReq({
+          result: {
+            ...(mkErmjReq().result as MahjongSettlementResult),
+            scoreChanges: [
+              { seat: 0, delta: 10 },
+              { seat: 1, delta: -10 },
+              { seat: 2, delta: 0 },
+              { seat: 3, delta: 0 },
+            ],
+          } as MahjongSettlementResult,
+        }),
+        match: /scoreChanges 必须恰 2 条/,
+      },
+      {
+        name: 'variant 冲突（req xzdd / result ermj）',
+        req: mkErmjReq({ variant: 'xzdd' }),
+        match: /冲突/,
+      },
+    ];
+    for (const c of cases) {
+      const db = new FakeMahjongDb();
+      const res = await makeController(db).write(c.req);
+      expect(res.ok, `${c.name} 应被拒收`).toBe(false);
+      if (res.ok) continue;
+      expect(res.code, c.name).toBe(ErrCode.BAD_PARAM);
+      expect(res.message, c.name).toMatch(c.match);
+      expect(db.records, `${c.name} 拒绝时不得落库`).toHaveLength(0);
+    }
   });
 });

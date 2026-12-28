@@ -580,12 +580,18 @@ export class RecordsService {
     const ownSeat = Number(row.my_seat);
     const mine = players.find((p) => Number(p.seat) === ownSeat);
     const variant = isMahjongVariant(row.variant) ? row.variant : DEFAULT_MAHJONG_VARIANT;
+    // 二人麻将（T7，spec D14）：读 `r.player_count` 并与变体配对校验；旧行/坏值按变体推导。
+    const expectedPlayerCount = mahjongVariantPlayerCount(variant);
+    const rowPlayerCount = Number(row.player_count);
+    const playerCount = (rowPlayerCount === expectedPlayerCount
+      ? rowPlayerCount
+      : expectedPlayerCount) as 2 | 4;
     return {
       roomCode: String(row.room_code),
       endedAt: bigintMs(row.ended_at),
       gameType: 'mahjong',
       mode: row.mode as MahjongRecordView['mode'],
-      playerCount: mahjongVariantPlayerCount(variant),
+      playerCount,
       // 血流 T22（spec §4.7 / D16）：旧行 variant NULL ⇒ xzdd（与 parseMahjongVariant
       // 同一缺省口径；非法值也回落，不把库里的坏值透出站）。
       variant,

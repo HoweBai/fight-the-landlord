@@ -6,6 +6,8 @@ import {
   DEFAULT_CHENGDU_RULES,
   DEFAULT_DDZ_RULES,
   DEFAULT_DDZ_HAND_RULES,
+  DEFAULT_ERMJ_RULES,
+  DEFAULT_ERMJ_RULES_INPUT,
   DEFAULT_PDK_RULES,
   DEFAULT_TUIDAOHU_RULES,
   DEFAULT_SHANXI_RULES,
@@ -194,6 +196,15 @@ describe('GET /api/config（C7 半边）', () => {
               goldRoomEnabled: false,
               friendRoomEnabled: false,
               mahjongRules: mahjongRulesClientView(DEFAULT_SHANXI_RULES),
+            },
+            ermj: {
+              enabled: false,
+              entryMultiplier: 10,
+              baseScoreLevels: defaultMahjongLevels,
+              freeRoomEnabled: false,
+              goldRoomEnabled: false,
+              friendRoomEnabled: false,
+              mahjongRules: mahjongRulesClientView(DEFAULT_ERMJ_RULES),
             },
           },
         },
@@ -965,6 +976,106 @@ describe('GET /api/config：pdkRules / ddzRules（好友房规则表单基线）
       expect(bad.code).toBe(ErrCode.OK);
       expect(bad.data.games.paodekuai).not.toHaveProperty('pdkRules');
       expect(bad.data.games.doudizhu.ddzRules).toEqual({ ...DEFAULT_DDZ_RULES });
+    } finally {
+      await probe.close();
+    }
+  });
+});
+
+
+describe('games.mahjong.variants.ermj（二人麻将配置下发）', () => {
+  it('默认关闭：variants.ermj enabled=false、rules 视图含 ermj 默认 12 字段、supportedPlayerCounts 收窄为 [4]', async () => {
+    const probe = await startHttpProbe(makeService(seedDb()).svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      const mahjong = body.data.games.mahjong;
+      expect(mahjong.supportedPlayerCounts).toEqual([4]);
+      expect(mahjong.variants.ermj.enabled).toBe(false);
+      expect(mahjong.variants.ermj.mahjongRules).toEqual(
+        mahjongRulesClientView(DEFAULT_ERMJ_RULES),
+      );
+      expect(mahjong.variants.ermj.mahjongRules.ermj).toEqual(DEFAULT_ERMJ_RULES_INPUT.ermj);
+    } finally {
+      await probe.close();
+    }
+  });
+
+  it('开启生效：enabled 随总闸+变体开关合成，supportedPlayerCounts=[2,4]；规范化完整配置与 4 键输入均可读', async () => {
+    const { svc, db } = makeService(seedDb());
+    const set = (key: string, value: unknown) =>
+      db.rows.set(key, { value, version: 4, updatedAt: 'admin', updatedBy: 'admin' });
+    const levels = [{ name: '二人档', baseScore: 20, entryFeePercent: 0 }];
+    const normalizedRules = {
+      ...DEFAULT_ERMJ_RULES,
+      claimWindowMs: 7000,
+      ermj: { ...DEFAULT_ERMJ_RULES.ermj!, minFanToHu: 2, allowChi: false },
+    };
+    set('game.mahjong.enabled', true);
+    set('game.mahjong.ermj.enabled', true);
+    set('game.mahjong.ermj.entryMultiplier', 30);
+    set('game.levels.mahjong.ermj', levels);
+    set('game.mahjong.ermj.freeRoomEnabled', true);
+    set('game.mahjong.ermj.friendRoomEnabled', true);
+    set('game.mahjong.ermj.rules', normalizedRules);
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      const mahjong = body.data.games.mahjong;
+      expect(mahjong.supportedPlayerCounts).toEqual([2, 4]);
+      expect(mahjong.variants.ermj).toMatchObject({
+        enabled: true,
+        entryMultiplier: 30,
+        baseScoreLevels: levels,
+        freeRoomEnabled: true,
+        goldRoomEnabled: false,
+        friendRoomEnabled: true,
+      });
+      expect(mahjong.variants.ermj.mahjongRules.ermj?.minFanToHu).toBe(2);
+      expect(mahjong.variants.ermj.mahjongRules.ermj?.allowChi).toBe(false);
+      expect(mahjong.variants.ermj).not.toHaveProperty('exchangeThreeSelectable');
+
+      // 4 键规范输入（admin PUT 形态）同样可读
+      set('game.mahjong.ermj.rules', {
+        ...DEFAULT_ERMJ_RULES_INPUT,
+        ermj: { ...DEFAULT_ERMJ_RULES_INPUT.ermj, minFanToHu: 9 },
+      });
+      const second = await probe.get('/api/config');
+      expect(second.body.data.games.mahjong.variants.ermj.mahjongRules.ermj?.minFanToHu).toBe(9);
+      expect(second.body.data.games.mahjong.supportedPlayerCounts).toEqual([2, 4]);
+
+      // 总闸关 ⇒ ermj.enabled=false 且 2 人能力收回
+      set('game.mahjong.enabled', false);
+      const off = await probe.get('/api/config');
+      expect(off.body.data.games.mahjong.variants.ermj.enabled).toBe(false);
+      expect(off.body.data.games.mahjong.supportedPlayerCounts).toEqual([4]);
+
+      // 变体开关关（总闸开）⇒ 同样收窄
+      set('game.mahjong.enabled', true);
+      set('game.mahjong.ermj.enabled', false);
+      const offVariant = await probe.get('/api/config');
+      expect(offVariant.body.data.games.mahjong.variants.ermj.enabled).toBe(false);
+      expect(offVariant.body.data.games.mahjong.supportedPlayerCounts).toEqual([4]);
+    } finally {
+      await probe.close();
+    }
+  });
+
+  it('ermj 规则坏 preset/缺 ermj · 缺键也归类 fail-safe（不下发规则视图 / enabled=false）', async () => {
+    const { svc, db } = makeService(seedDb());
+    db.rows.set('game.mahjong.ermj.rules', {
+      value: { preset: 'chengdu' },
+      version: 3,
+      updatedAt: 'admin',
+      updatedBy: 'admin',
+    });
+    db.rows.delete('game.mahjong.ermj.enabled');
+    const probe = await startHttpProbe(svc);
+    try {
+      const { body } = await probe.get('/api/config');
+      const ermj = body.data.games.mahjong.variants.ermj;
+      expect(ermj.enabled).toBe(false);
+      expect(ermj).not.toHaveProperty('mahjongRules');
+      expect(body.data.games.mahjong.supportedPlayerCounts).toEqual([4]);
     } finally {
       await probe.close();
     }
