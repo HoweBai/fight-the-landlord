@@ -46,7 +46,7 @@ import { readWsEndpointEnv, resolveEndpoint } from './transport';
 /** 一次 JSON 请求（`rest.ts` 只构造这个形状，不碰任何平台 API）。 */
 export interface JsonRequest {
   url: string;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   /** **已经序列化好**的请求体（`JSON.stringify` 仍由 `rest.ts` 负责，与改动前逐字一致）。 */
   body?: string;

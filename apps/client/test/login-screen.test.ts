@@ -115,7 +115,7 @@ describe('➊ 登录/注册屏', () => {
     // …再用当前形态唯一的主按钮提交
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000000', 'secret123', '阿豆');
+    expect(signUp).toHaveBeenCalledWith('13800000000', 'secret123', '阿豆', undefined, undefined);
   });
 
   it('邀请码开关开：注册态多一个邀请码字段；提交带 trim+大写码（2026-10-26）', async () => {
@@ -145,7 +145,7 @@ describe('➊ 登录/注册屏', () => {
     await wrapper.find('.login__field--invite input').setValue(' abcd2345 ');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000010', 'secret123', '阿豆', 'ABCD2345');
+    expect(signUp).toHaveBeenCalledWith('13800000010', 'secret123', '阿豆', 'ABCD2345', undefined);
   });
 
   it('r3 C1：注册态懒拉**公开** /api/config/boot ⇒ 邀请码字段出现（新用户无令牌路径）', async () => {
@@ -190,7 +190,7 @@ describe('➊ 登录/注册屏', () => {
     expect(wrapper.find('.login__field--invite').exists()).toBe(false);
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000011', 'secret123', '阿豆');
+    expect(signUp).toHaveBeenCalledWith('13800000011', 'secret123', '阿豆', undefined, undefined);
   });
 
   it('必填开：标签「邀请码（必填）」；空码拦截不发请求', async () => {

@@ -8,7 +8,7 @@
  * `clientConfig.token`，socket 握手才用得上（§5.1）。
  */
 import { defineStore, getActivePinia } from 'pinia';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, isAvatarPresetId } from '@fight-the-landlord/protocol';
 import * as rest from '../net/rest';
 import { dispatchRestFailure } from '../net/errors';
 import { authErrorMessage } from '../net/copy';
@@ -45,6 +45,8 @@ export const useAuthStore = defineStore('auth', {
      */
     nickname: '' as string,
     phone: '' as string,
+    /** 预设头像 ID（2026-12-29）；空串 = 未设（回落首字+tone）。 */
+    avatar: '' as string,
     /** 已登录（拿到 token 或处于开发身份模式）。 */
     loggedIn: false,
     /** 登录/注册的错误提示（人类可读，来自服务端 message，仅供展示）。 */
@@ -85,6 +87,7 @@ export const useAuthStore = defineStore('auth', {
       // Task 2R：展示资料与令牌一起恢复 —— 老会话读成 `''`（`displayName` 回落到 `userId`）。
       this.phone = stored.phone;
       this.nickname = stored.nickname;
+      this.avatar = stored.avatar ?? '';
       clientConfig.token = stored.accessToken;
       this.loggedIn = true;
       this.page = 'lobby';
@@ -129,23 +132,65 @@ export const useAuthStore = defineStore('auth', {
       password: string,
       nickname: string,
       inviteCode?: string,
+      avatar?: string,
       replayed = false,
     ): Promise<boolean> {
       this.error = '';
       try {
-        const res = await rest.register(phone, password, nickname, inviteCode);
+        const res = await rest.register(phone, password, nickname, inviteCode, avatar);
         if (res.code === 0 && res.data) {
           this.applySession(res.data);
           return true;
         }
         await this.handleAuthFailure(res, '注册', () =>
-          replayed ? Promise.resolve() : this.signUp(phone, password, nickname, inviteCode, true),
+          replayed
+            ? Promise.resolve()
+            : this.signUp(phone, password, nickname, inviteCode, avatar, true),
         );
         return false;
       } catch (error) {
         this.error = '注册失败，请稍后重试';
         reportError('auth.signUp', error);
         return false;
+      }
+    },
+
+    /**
+     * 更换头像（2026-12-29）：`PUT /api/users/me`。成功写 store + storage；失败返回
+     * `{ ok:false, message }` 给弹层显示 —— **不写 `auth.error`**（大厅不消费它，
+     * 残留值会在登出后的登录页弹出来）。不乐观更新。
+     */
+    async changeAvatar(id: string): Promise<{ ok: boolean; message?: string }> {
+      if (!isAvatarPresetId(id)) return { ok: false, message: '头像无效' };
+      let message = '';
+      try {
+        const res = await rest.updateProfile({ avatar: id });
+        if (res.code === 0) {
+          this.avatar = id;
+          saveSession({
+            accessToken: this.accessToken,
+            refreshToken: this.refreshToken,
+            userId: this.userId,
+            phone: this.phone,
+            nickname: this.nickname,
+            avatar: id,
+          });
+          return { ok: true };
+        }
+        await dispatchRestFailure(res, {
+          toast: (report) => {
+            message = report.message || authErrorMessage(report.code, '更换头像');
+          },
+          signOutLocally: () => {
+            this.clearLocalSession();
+            message = message || '登录已过期，请重新登录';
+          },
+          replay: () => this.changeAvatar(id),
+        });
+        return { ok: false, message: message || '更换头像失败，请稍后重试' };
+      } catch (error) {
+        reportError('auth.changeAvatar', error);
+        return { ok: false, message: '更换头像失败，请稍后重试' };
       }
     },
 
@@ -218,6 +263,7 @@ export const useAuthStore = defineStore('auth', {
        */
       this.phone = result.user.phone ?? '';
       this.nickname = result.user.nickname ?? '';
+      this.avatar = result.user.avatar ?? '';
       clientConfig.token = result.accessToken;
       saveSession({
         accessToken: result.accessToken,
@@ -225,6 +271,7 @@ export const useAuthStore = defineStore('auth', {
         userId: result.user.id,
         phone: this.phone,
         nickname: this.nickname,
+        avatar: this.avatar,
       });
       this.loggedIn = true;
       this.error = '';
@@ -258,6 +305,7 @@ export const useAuthStore = defineStore('auth', {
       // 资料同样要清：否则「登出 → 换个人登录」的瞬间顶栏会显示**上一个人**的名字。
       this.nickname = '';
       this.phone = '';
+      this.avatar = '';
       clientConfig.token = '';
       this.loggedIn = false;
       this.navigate('login');

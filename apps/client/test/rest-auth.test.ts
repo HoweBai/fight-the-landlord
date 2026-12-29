@@ -425,4 +425,50 @@ describe('P1-8：轮换后 store 同步与登出吊销', () => {
     expect(JSON.parse(String(logout!.init.body))).toEqual({ refreshToken: 'refresh-2' });
     expect((logout!.init.headers as Record<string, string>).Authorization).toBe('Bearer access-2');
   });
+
+  it('register 传 avatar 时载荷带 avatar；不传时不含该键', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonOnce({ code: 0, data: { accessToken: 'a', refreshToken: 'r', user: { id: 'u1' } } });
+      }),
+    );
+    const rest = await import('../src/net/rest');
+    await rest.register('13800000001', 'pw', '阿豆', undefined, 'preset_09');
+    await rest.register('13800000002', 'pw', '阿豆');
+    expect(bodies[0]).toMatchObject({ avatar: 'preset_09' });
+    expect(bodies[0]!.inviteCode).toBeUndefined();
+    expect('avatar' in bodies[1]!).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('updateProfile 发 PUT /users/me（带 Authorization 与 body）', async () => {
+    const calls: Array<{ url: string; method?: string; auth?: string; body?: unknown }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({
+          url,
+          method: init.method,
+          auth: (init.headers as Record<string, string>).Authorization,
+          body: init.body ? JSON.parse(String(init.body)) : undefined,
+        });
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const { clientConfig } = await import('../src/config');
+    clientConfig.token = 'access-9';
+    const rest = await import('../src/net/rest');
+    const res = await rest.updateProfile({ avatar: 'preset_09' });
+    expect(res.code).toBe(0);
+    expect(calls[0]).toMatchObject({
+      url: expect.stringContaining('/users/me'),
+      method: 'PUT',
+      auth: 'Bearer access-9',
+      body: { avatar: 'preset_09' },
+    });
+    vi.unstubAllGlobals();
+  });
 });

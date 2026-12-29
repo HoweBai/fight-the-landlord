@@ -11,7 +11,7 @@
  * 装配函数只接收「回调形状」，不 import pinia store 定义，
  * 这样测试可以直接注入假的 store，而 net 层永远不依赖 UI 层。
  */
-import type { GameView, MahjongVariant, ServerMessage } from '@fight-the-landlord/protocol';
+import type { AvatarPresetId, GameView, MahjongVariant, ServerMessage } from '@fight-the-landlord/protocol';
 import { CLIENT_ACTION, ClientAction, ErrCode } from '@fight-the-landlord/protocol';
 import { GameClient, type ReconnectReason } from './socket';
 import type { SnapshotAckResult, SnapshotSource } from './socket';
@@ -52,6 +52,8 @@ export interface RoomPlayerLike {
    * ⇒ 页面回落「玩家N」。
    */
   nickname?: string;
+  /** 预设头像（2026-12-29）：协议白名单 ID；缺省 = 未知/无头像。 */
+  avatar?: AvatarPresetId;
 }
 
 /**

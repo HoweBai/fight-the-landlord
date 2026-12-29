@@ -331,4 +331,29 @@ describe('net/token-refresh：doRefresh 五态 & 单飞 & 代数交错', () => {
     expect(clientConfig.token).toBe('');
     expect(loadSession()).toBeNull();
   });
+
+  it('refresh 在途期间改了头像：落地后 storage 头像保持新值（不被旧快照覆盖）', async () => {
+    installUniStub();
+    const oldToken = makeJwt(Math.floor(Date.now() / 1000) - 10);
+    const storage = await import('../src/net/storage');
+    storage.saveSession({
+      accessToken: oldToken, refreshToken: 'r1', userId: 'u1', phone: '138', nickname: '阿豆', avatar: 'preset_01',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        // 模拟 refresh 在途时用户 changeAvatar 写入了新头像
+        storage.saveSession({
+          accessToken: oldToken, refreshToken: 'r1', userId: 'u1', phone: '138', nickname: '阿豆', avatar: 'preset_02',
+        });
+        return jsonOnce({ code: 0, data: { accessToken: 'a2', refreshToken: 'r2' } });
+      }),
+    );
+    const { rotateRefreshToken } = await import('../src/net/token-refresh');
+    const result = await rotateRefreshToken();
+    expect(result).toBe('rotated');
+    const latest = storage.loadSession();
+    expect(latest?.avatar).toBe('preset_02');
+    expect(latest?.accessToken).toBe('a2');
+  });
 });

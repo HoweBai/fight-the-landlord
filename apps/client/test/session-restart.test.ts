@@ -93,6 +93,7 @@ describe('restartGameSession（登录后用新令牌重建连接）', () => {
       userId: 'u2',
       phone: '13800000000',
       nickname: '',
+      avatar: '',
     });
 
     session.stopGameSession();

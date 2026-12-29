@@ -188,8 +188,8 @@ async function submit() {
     if (isRegister.value) {
       const code = showInviteCode.value ? inviteCode.value.trim().toUpperCase() : '';
       signed = code
-        ? await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), code)
-        : await auth.signUp(phone.value.trim(), password.value, nickname.value.trim());
+        ? await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), code, undefined)
+        : await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), undefined, undefined);
     } else {
       signed = await auth.signIn(phone.value.trim(), password.value);
     }

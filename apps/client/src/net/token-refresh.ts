@@ -268,13 +268,15 @@ async function doRefresh(): Promise<TokenRenewResult> {
     // 交错时序保护：等待期间用户可能已登出（clearSession 代数 +1）
     if (generation !== sessionGeneration()) return 'invalid';
     clientConfig.token = res.data.accessToken;
+    // 轮换只换令牌：展示资料取**最新** storage 快照（refresh 在途期间用户可能刚改了头像/昵称）
+    const latest = loadSession() ?? stored;
     saveSession({
       accessToken: res.data.accessToken,
-      refreshToken: res.data.refreshToken ?? stored.refreshToken,
-      userId: stored.userId,
-      // 轮换只换令牌——展示资料原样带过去（否则「令牌静默续期」会顺手把名字擦掉）
-      phone: stored.phone,
-      nickname: stored.nickname,
+      refreshToken: res.data.refreshToken ?? latest.refreshToken ?? stored.refreshToken,
+      userId: latest.userId,
+      phone: latest.phone,
+      nickname: latest.nickname,
+      avatar: latest.avatar ?? '',
     });
     return 'rotated';
   }
