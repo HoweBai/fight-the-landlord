@@ -621,6 +621,20 @@ async function runBranchGame(
   }
 }
 
+
+/** 键序无关 JSON（admin 规范化往返可能重排对象键顺序；比较语义等价）。 */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    return `{${Object.keys(rec)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export async function runSlice43(): Promise<{ passed: string[] }> {
   const checks = new Checks();
   const admin = await adminLogin();
@@ -679,8 +693,8 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
       const expected =
         key === ERMJ_RULES_KEY ? parseConfigValue(key, value) : value;
       checks.eq(
-        JSON.stringify(afterCfg[key]?.value),
-        JSON.stringify(expected),
+        canonicalJson(afterCfg[key]?.value),
+        canonicalJson(expected),
         `还原后读数 ${key} = 快照原值`,
       );
     }

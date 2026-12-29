@@ -13,6 +13,20 @@ const MASTER_KEY = 'game.mahjong.enabled';
 const SX_RULES_KEY = 'game.mahjong.sx.rules';
 const SX_KEYS = ['game.mahjong.sx.enabled', 'game.mahjong.sx.freeRoomEnabled'] as const;
 
+
+/** 键序无关 JSON（admin 规范化往返可能重排对象键顺序；比较语义等价）。 */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    return `{${Object.keys(rec)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 async function putOrThrow(admin: string, key: string, value: unknown): Promise<void> {
   const res = await adminPutConfig(key, value, admin);
   if (res.body?.code !== ErrCode.OK) {
@@ -57,8 +71,8 @@ export async function runSlice41(): Promise<{ passed: string[] }> {
       // admin PUT 会把稀疏输入规范化为完整 MahjongRulesConfig（parseConfigValue 口径），
       // 因此还原比对的是「规范化后的快照原值」而不是原始稀疏 JSON 字符串。
       checks.eq(
-        JSON.stringify(afterCfg[SX_RULES_KEY]?.value),
-        JSON.stringify(parseConfigValue(SX_RULES_KEY, prevRules)),
+        canonicalJson(afterCfg[SX_RULES_KEY]?.value),
+        canonicalJson(parseConfigValue(SX_RULES_KEY, prevRules)),
         '还原后读数 game.mahjong.sx.rules = 规范化快照原值',
       );
     }
