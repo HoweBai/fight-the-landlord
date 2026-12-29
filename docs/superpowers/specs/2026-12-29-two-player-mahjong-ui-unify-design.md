@@ -1,6 +1,6 @@
 # 二人麻将 / 推倒胡二人场牌桌统一（复用 v21 `MahjongBoard`）设计 spec
 
-> 日期：2026-12-29。分支：`dev`。状态：设计对抗审查完成并已修订，待实现计划。
+> 日期：2026-12-29。分支：`dev`。状态：已实现，设计/计划/代码审查全部完成（2026-12-29）。
 > 触发：用户使用中反馈二人桌与四人桌差距明显，要求交互能力与动态反馈全部对齐四人桌，且尽量不影响现有玩法布局、回归测试完整。
 > 本 spec **取代** `2026-12-28-ermj-two-player-mahjong-design.md` 中「独立 `MahjongBoard2P.vue` + `mahjong-layout-2p.ts`」的约束（D15⑤ / H4 / R5 / 文件清单）；其余 ermj 规则与服务端约束不变。
 
@@ -147,3 +147,17 @@
 - 低-10 结算遮罩 z-index 与 4P 一致：§5 验收项已登记。
 - 低-11 旧文档契约：§4.5 已加 superseded 注记。
 - 低-12 按钮番数可见信息：D6 增加胡选项 `aria-label` 保留番数。
+
+### 代码审查（独立 reviewer，`2166d036..HEAD`，2026-12-29）
+
+结论：无 Critical / Important；Minor 4 项全部处置：
+
+- Minor-1 决策带 hu 无 fan 回落 `aria-label='胡'` 补测；
+- Minor-2 `mySeat=1` 顶部座位牌补断言余额；
+- Minor-3 ermj 缺 `maxFanForMe` 回落 `听 N 张` 补测；
+- Minor-4 计划 T3 台账/审查记录/真实验证边界补录（本条与 `deviation-ledger.md`）。
+
+### 验证与已知边界（2026-12-29）
+
+- 定向：8 个相关测试文件 225 用例全绿；全量 `apps/client` vitest：185 文件通过 / 2 skipped（2573 passed / 2 skipped）；`vue-tsc --noEmit` exit 0。
+- 真浏览器 `scripts/browser-e2e.mjs`：本机无 Docker（9 个后端容器不可用），未执行；属已知边界（与既往先例一致）。结算遮罩 z-index 与 4P 现状一致（`table__scrim` z1 不压暗顶栏/座位牌），按“对齐 4P”验收，待在真栈/真浏览器环境确认观感。

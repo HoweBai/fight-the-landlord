@@ -1066,3 +1066,10 @@
 - **验证期回归修复（代码审查后自查/全量）**：`26f89d6`（rooms.start.ts 漏导入 `toErmjRulesInput` + ermj 开局快照/旧房回填/关闸 3 用例）；`c2485ab`（同番值不计关系与顺序无关）；`c7e1833`（table.vue 动态组件闭合标签误写导致 27 个客户端测试 SFC 编译失败；Board2P 改 mj/gf 令牌 + `$ftl-hairline`；独立生成 `mode-ermj.png`；ui-icons 计数 33/58/8→34/59/9 与 table-settlement 源码锚点同步）；`f8ef22d`（Board2P 渐变避开 `%4` 源码闸）；`docs/games/ermj.md` 同步暗刻口径/不计级联/独立连七对与九莲全分解/听牌结构番说明。
 - **已知偏差/边界**：① conformance 无 `testTiles`/`seed` 网络注入通道 ⇒ slice-43 随机整局 + 形状/分支不变量断言，确定性胡/番/杠分/退杠由 shared 单测覆盖；本机无 Docker 真栈未跑；② `baselines.json` slice-43 未回填（沿用 slice-40/41/42 先例）；③ 客户端 claimWindowMs 只读展示 5000（客户端规则视图不含计时窗口、好友房不可覆盖）；④ `mode-ermj.png` 已替换为独立生成图标。
 - **验证**：protocol 45/537、shared 73/870 + 21 doc-sync + tsc、game-service 49/382、room-service 74/1243（含新增 rooms-ermj-start 3 用例）、config-service 目标 168（全量 522 + 1 瞬态 bad port，单跑 32 复验）、user-service 记录 7/90 + tsc（全量 auth 两文件缺 bcrypt native 环境失败）、apps/client 全量 185 passed + 2 skipped files（2557 passed / 2 skipped）+ vue-tsc、`verify:admin`（1046 checks）/admin-config-tabs/admin-mahjong-subtabs/admin-ermj-rules 全绿、conformance 单测 7/82 + tsc；工作区干净（已提交）。
+
+## 二人麻将 / 推倒胡二人场牌桌统一（2026-12-29）
+
+- 规格：`docs/superpowers/specs/2026-12-29-two-player-mahjong-ui-unify-design.md`；计划：`docs/superpowers/plans/2026-12-29-two-player-mahjong-ui-unify.md`（设计对抗审查 4 高/8 低、计划对抗审查 5 高/4 低均已于开工前处置）。
+- 落地：`table.vue` 麻将分支统一渲染 `MahjongBoard`（删除 `MahjongBoard2P.vue` 与 `game/mahjong-layout-2p.ts`）；`MahjongBoard` 补 ermj 结束文案（胡牌/流局）、听牌最高结构番（仅 ermj，标签与长按弹层共用）、2P 顶座称谓「对手」、鬼牌浮条移至左上并随 `--mj-u` 缩放/不拦截点击；决策带/操作条胡选项 `aria-label` 保留番数；旧 2P 约束文档加 superseded 注记。
+- 代码审查（独立 reviewer，`2166d036..HEAD`）：无 Critical/Important；Minor 4 项（aria 无 fan 回落补测、mySeat=1 余额断言、ermj 无 maxFanForMe 回落补测、台账/边界补录）已处置。
+- 验证：定向 8 文件 225 用例绿；全量 apps/client 185 文件通过 / 2 skipped（2573 passed / 2 skipped）；`vue-tsc` exit 0。已知边界：本机无 Docker，`browser-e2e` 未跑；结算遮罩层级与 4P 一致待真栈/真浏览器确认。
