@@ -641,7 +641,13 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
   const cfg = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
   const config = cfg.body?.data?.config ?? {};
 
-  const allKeys = [MASTER_KEY, ...RISK_PREDICATE_KEYS, ...ERMJ_CONFIG_KEYS];
+  const allKeys = [
+    MASTER_KEY,
+    ...RISK_PREDICATE_KEYS,
+    ...ERMJ_CONFIG_KEYS,
+    // ⑤ 非 ermj 带 ermjRules 负例走 xzdd practice 建房：需先确保 xzdd 好友房开闸（独立跑时种子为 false）
+    'game.mahjong.xzdd.friendRoomEnabled',
+  ];
   const prev = new Map<string, unknown>();
   for (const key of allKeys) {
     checks.that(
@@ -706,6 +712,7 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
     await putOrThrow(admin, ERMJ_RULES_KEY, DEFAULT_ERMJ_RULES_INPUT);
     await putOrThrow(admin, 'game.mahjong.ermj.freeRoomEnabled', true);
     await putOrThrow(admin, 'game.mahjong.ermj.friendRoomEnabled', true);
+    await putOrThrow(admin, 'game.mahjong.xzdd.friendRoomEnabled', true);
     await putOrThrow(admin, 'game.mahjong.ermj.enabled', false);
     await putOrThrow(admin, MASTER_KEY, true);
     await sleep(5000);
