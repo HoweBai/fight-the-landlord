@@ -54,7 +54,7 @@ interface CleanupRow {
 }
 
 /** 本实现的删除语句形状（批大小 `LIMIT` 在末尾；表名二选一）。 */
-const DELETE_RE = /^DELETE FROM `(game_record_players|game_records|game_record_players_pdk|game_records_pdk|game_record_players_ddz2p|game_records_ddz2p)` WHERE `ended_at` < \? LIMIT (\d+)$/;
+const DELETE_RE = /^DELETE FROM `(game_record_players|game_records|game_record_players_pdk|game_records_pdk|game_record_players_ddz2p|game_records_ddz2p|game_record_players_mahjong|game_records_mahjong)` WHERE `ended_at` < \? LIMIT (\d+)$/;
 
 /**
  * 两表的**最小仿真**：`DELETE … WHERE ended_at < ? LIMIT n` ⇒ 删前 n 个命中行、回
@@ -69,6 +69,8 @@ class FakeCleanupDb {
   pdkPlayers: CleanupRow[] = [];
   ddz2Records: CleanupRow[] = [];
   ddz2Players: CleanupRow[] = [];
+  mahjongRecords: CleanupRow[] = [];
+  mahjongPlayers: CleanupRow[] = [];
   /** **全部**语句的观测面（cutoff 参数 / 批大小 / 批数全靠它）。 */
   statements: Statement[] = [];
   /** > 0 ⇒ 该次 query 直接 reject（每次消一个）。 */
@@ -116,7 +118,11 @@ class FakeCleanupDb {
                 ? 'pdkPlayers'
                 : m[1] === 'game_records_ddz2p'
                   ? 'ddz2Records'
-                  : 'ddz2Players';
+                  : m[1] === 'game_record_players_ddz2p'
+                    ? 'ddz2Players'
+                    : m[1] === 'game_records_mahjong'
+                      ? 'mahjongRecords'
+                      : 'mahjongPlayers';
       const cutoffMs =
         params[0] instanceof Date ? params[0].getTime() : Number(params[0]);
       const affected = this.deleteOld(which, cutoffMs, Number(m[2]));
@@ -126,7 +132,15 @@ class FakeCleanupDb {
 
   /** `DELETE … WHERE ended_at < cutoff LIMIT n`：删**前 n 个**命中行。 */
   private deleteOld(
-    which: 'records' | 'players' | 'pdkRecords' | 'pdkPlayers' | 'ddz2Records' | 'ddz2Players',
+    which:
+      | 'records'
+      | 'players'
+      | 'pdkRecords'
+      | 'pdkPlayers'
+      | 'ddz2Records'
+      | 'ddz2Players'
+      | 'mahjongRecords'
+      | 'mahjongPlayers',
     cutoffMs: number,
     limit: number,
   ): number {
@@ -658,13 +672,15 @@ describe('RecordsCleanupService（记录片 T7：保留期清理）', () => {
       const sample = db.statements.find((s) => s.sql.includes('information_schema'));
       expect(sample?.sql, '两列都要进求和（只查 DATA_LENGTH = 漏索引体积）').toContain('DATA_LENGTH');
       expect(sample?.sql).toContain('INDEX_LENGTH');
-      expect(sample?.params, '六张表（ddz + pdk + ddz2p 各两表）').toEqual([
+      expect(sample?.params, '八张表（ddz + pdk + ddz2p + mahjong 各两表）').toEqual([
         'game_records',
         'game_record_players',
         'game_records_pdk',
         'game_record_players_pdk',
         'game_records_ddz2p',
         'game_record_players_ddz2p',
+        'game_records_mahjong',
+        'game_record_players_mahjong',
       ]);
     });
   });
@@ -689,5 +705,28 @@ describe('A1：记录清理按玩法计数', () => {
       text,
       'pdk 0 行也必须显式写出 0 序列（否则「分玩法可见」在无 pdk 清理时不成立）',
     ).toContain('records_rows_deleted_total{game_type="paodekuai"} 0');
+  });
+
+  it('麻将两表按保留期清理：players 先于 records、cutoff 绑 number、指标独立计数', async () => {
+    const db = new FakeCleanupDb();
+    db.mahjongPlayers.push({ ended_at: new Date(T0 - 400 * DAY_MS) });
+    db.mahjongRecords.push({ ended_at: new Date(T0 - 400 * DAY_MS) });
+    db.mahjongRecords.push({ ended_at: new Date(T0 - 10 * DAY_MS) }); // 未过期不删
+    const { cache } = makeCache({ days: 365 });
+    const svc = new RecordsCleanupService(db.dataSource as never, cache);
+    const beforeMj = await labeledMetricByGame('records_rows_deleted_total', { game_type: 'mahjong' });
+
+    const result = await svc.runCleanupOnce(T0);
+
+    expect(result).toMatchObject({ playersDeleted: 1, recordsDeleted: 1 });
+    expect(db.mahjongPlayers).toHaveLength(0);
+    expect(db.mahjongRecords).toHaveLength(1);
+    expect(await labeledMetricByGame('records_rows_deleted_total', { game_type: 'mahjong' })).toBe(beforeMj + 1);
+    const order = db.statements
+      .filter((s) => s.sql.startsWith('DELETE FROM `game_record_players_mahjong`') || s.sql.startsWith('DELETE FROM `game_records_mahjong`'))
+      .map((s) => s.sql.match(/DELETE FROM `([^`]+)`/)![1]);
+    expect(order).toEqual(['game_record_players_mahjong', 'game_records_mahjong']);
+    const deleteStmt = db.statements.find((s) => s.sql.startsWith('DELETE FROM `game_records_mahjong`'))!;
+    expect(typeof deleteStmt.params[0], 'BIGINT ended_at cutoff 绑 number').toBe('number');
   });
 });
