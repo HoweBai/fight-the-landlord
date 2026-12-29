@@ -68,7 +68,7 @@ function makeHarness() {
     { get: vi.fn(), apply: vi.fn() } as never,
     settle as never,
     { report: vi.fn() } as never,
-    { ensure: vi.fn().mockResolvedValue(new Map()) } as never,
+    { ensureProfiles: vi.fn().mockResolvedValue({ nicknames: new Map(), avatars: new Map() }) } as never,
     recordOutbox as never,
   );
   const serverEmit = vi.fn();

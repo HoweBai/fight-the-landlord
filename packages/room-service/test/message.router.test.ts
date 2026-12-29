@@ -26,7 +26,7 @@ const asCards = (ranks: number[]): Card[] => ranks.map((r) => ({ r, s: 0 }));
 import type { RoomsService } from '../src/rooms/rooms.service';
 import type { RoomStartService } from '../src/rooms/rooms.start';
 import { seat, seatsOf } from './helpers/room-fixture';
-import { ccstateKey, nicknamesKey } from '../src/rooms/rooms.seats';
+import { ccstateKey, nicknamesKey, avatarsKey } from '../src/rooms/rooms.seats';
 // 挂机治理 T6（C26）：`makeDeps`/`makeSocket`/`makeRedis`/`C`/`route` 抽到共享 helper
 //（同一真源供接线闸复用 —— 闸不得依赖私有构造，且 import 测试文件会让其 describe 再注册一遍）。
 import { C, makeDeps, makeRedis, makeSocket, route } from './helpers/router-deps';
@@ -1104,12 +1104,13 @@ describe('routeClientMessage', () => {
 
   it('room.join players 带昵称：人类与机器人都来自 ensure 的缓存', async () => {
     const { deps, rooms, nicknames } = makeDeps();
-    nicknames.ensure.mockResolvedValue(
-      new Map([
+    nicknames.ensureProfiles.mockResolvedValue({
+      nicknames: new Map([
         ['alice', '阿豆'],
         ['p_1234', '小北'],
       ]),
-    );
+      avatars: new Map(),
+    });
     rooms.findOne.mockResolvedValue({
       ...roomInfo('ROOM1'),
       players: [seat('alice', 0), seat('bob', 2), seat('p_1234', 1, true)],
@@ -1127,7 +1128,8 @@ describe('routeClientMessage', () => {
   it('机器人昵称走真实 RoomNicknamesService：缓存命中，缺失的人类才回源', async () => {
     const nameRedis = createFakeRedis();
     await nameRedis.hset(nicknamesKey('ROOM1'), { alice: '阿豆', p_1234: '小北' });
-    const client = { getNicknames: vi.fn().mockResolvedValue(new Map()) };
+    await nameRedis.hset(avatarsKey('ROOM1'), { alice: 'preset_01' });
+    const client = { getProfiles: vi.fn().mockResolvedValue(new Map()) };
     const service = new RoomNicknamesService(asRedis(nameRedis), client as never);
     const { deps, rooms } = makeDeps({ nicknames: service as never });
     rooms.findOne.mockResolvedValue({
@@ -1139,16 +1141,41 @@ describe('routeClientMessage', () => {
     const ack = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM1' }));
     const players = (ack.data as { players: Array<Record<string, unknown>> }).players;
 
-    expect(players[0]).toMatchObject({ seat: 0, nickname: '阿豆' });
+    expect(players[0]).toMatchObject({ seat: 0, nickname: '阿豆', avatar: 'preset_01' });
     expect(players[2]).toMatchObject({ seat: 1, nickname: '小北' });
     expect(players[1]!.nickname).toBeUndefined();
     // 只有缺失的人类 bob 回源；机器人 displayId 绝不进 RPC。
-    expect(client.getNicknames).toHaveBeenCalledWith(['bob']);
+    expect(client.getProfiles).toHaveBeenCalledWith(['bob']);
+  });
+
+  it('room.join players 带头像：仅合法预置 ID 下发，缺失/非法省略', async () => {
+    const { deps, rooms, nicknames } = makeDeps();
+    nicknames.ensureProfiles.mockResolvedValue({
+      nicknames: new Map(),
+      avatars: new Map([
+        ['alice', 'preset_05'],
+        ['bob', 'http://x'],
+      ]),
+    });
+    rooms.findOne.mockResolvedValue({
+      ...roomInfo('ROOM1'),
+      players: [seat('alice', 0), seat('bob', 1)],
+      status: 'waiting',
+    });
+
+    const ack = await route(deps, makeSocket('alice'), C('room.join', { roomCode: 'ROOM1' }));
+    const players = (ack.data as { players: Array<Record<string, unknown>> }).players;
+
+    expect(players[0]).toMatchObject({ seat: 0, avatar: 'preset_05' });
+    expect(players[1]!.avatar).toBeUndefined();
   });
 
   it('room.join 成功后向房间广播 room.state_update（玩家列表来自 buildRoomPlayers）', async () => {
     const { deps, rooms, nicknames, roomStateEvents } = makeDeps();
-    nicknames.ensure.mockResolvedValue(new Map([['alice', '阿豆']]));
+    nicknames.ensureProfiles.mockResolvedValue({
+      nicknames: new Map([['alice', '阿豆']]),
+      avatars: new Map(),
+    });
     rooms.findOne.mockResolvedValue({
       ...roomInfo('ROOM1'),
       players: seatsOf('alice'),

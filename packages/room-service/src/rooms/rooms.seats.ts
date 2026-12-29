@@ -62,6 +62,14 @@ export function nicknamesKey(code: string): string {
 }
 
 /**
+ * 玩家预设头像缓存（2026-12-29）：`field = userId` → 预置头像 ID（空串 = **已知无头像**
+ * 的哨兵，与 `nicknamesKey` 同口径）。TTL 与房间一致；`deleteRoom` 必须一并删除。
+ */
+export function avatarsKey(code: string): string {
+  return `room:${code}:avatars`;
+}
+
+/**
  * 昵称分配短锁（2026-10-22 机器人拟人昵称片）：
  * `SET room:{code}:botnames:lock <token> EX 3 NX`。
  *

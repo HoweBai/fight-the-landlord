@@ -166,6 +166,15 @@ describe('RoomMeta / RoomInfo 多玩法字段（Task 2.2）', () => {
     expect(redis.strings.has(startAttemptsKey('DEL001'))).toBe(false);
   });
 
+  it('deleteRoom 删除集包含 room:{code}:avatars（头像缓存派生键）', async () => {
+    await service.create({ mode: 'random', roomCode: 'DELAV1' });
+    await redis.hset('room:DELAV1:avatars', { u1: 'preset_03' });
+
+    await service.deleteRoom('DELAV1');
+
+    expect(await redis.hgetall('room:DELAV1:avatars')).toEqual({});
+  });
+
   it('toRoomInfo：gameType 出站、playerCount = 当前占用（容量在 maxPlayers）', async () => {
     cache.paodekuaiEnabled.mockReturnValue(true);
     await service.create({ mode: 'random', roomCode: 'INFO01', gameType: 'paodekuai' });

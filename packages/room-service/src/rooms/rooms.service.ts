@@ -53,7 +53,9 @@ import {
 } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import { ConfigCacheService } from '../config/config-cache.service';
-import { claimSeat, readSeats, releaseSeat, cardCountKey, fillAtKey, nicknamesKey, roomBalancesKey, ccstateKey, seatsKey, startAttemptsKey, ROOM_TTL_SECONDS } from './rooms.seats';
+import { claimSeat, readSeats, releaseSeat, cardCountKey, fillAtKey, nicknamesKey, roomBalancesKey, ccstateKey, seatsKey, startAttemptsKey, ROOM_TTL_SECONDS,
+  avatarsKey
+} from './rooms.seats';
 import { MANUAL_ROOM_TIMEOUT_MS, WAITING_TIMEOUT_MS, manualFillDeadlineAt } from './rooms.timeout';
 import { resolveMahjongProfileRequest } from './mahjong-profile';
 
@@ -962,6 +964,7 @@ export class RoomsService {
       fillAtKey(code),
       roomBalancesKey(code),
       nicknamesKey(code),
+      avatarsKey(code),
       ccstateKey(code),
       // 多玩法 Task 2.2 / spec RH3-d：开局重试预算键随房回收（否则留孤儿）。
       startAttemptsKey(code),

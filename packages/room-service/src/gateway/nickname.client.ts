@@ -1,16 +1,26 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
-import { RPC_PATTERNS, type UserNicknamesGetResponse } from '@fight-the-landlord/protocol';
+import {
+  RPC_PATTERNS,
+  type AvatarPresetId,
+  type UserNicknamesGetResponse,
+} from '@fight-the-landlord/protocol';
 import { metaFromTrace } from '@fight-the-landlord/shared';
 import { lastValueFrom, timeout } from 'rxjs';
 
 /** 昵称片：与 `record.write` 同一条边、同一预算（3s / 不重试）。 */
 export const NICKNAME_TIMEOUT_MS = 3000;
 
+/** 单个玩家的展示资料（昵称 + 预设头像）。`avatar === undefined` = 旧服务端无该字段。 */
+export interface RoomPlayerProfile {
+  nickname: string | null;
+  avatar: AvatarPresetId | null | undefined;
+}
+
 /**
- * room-service → user-service 的昵称读客户端（`user.nicknames.get`）。
+ * room-service → user-service 的昵称/头像读客户端（`user.nicknames.get`）。
  *
- * ⚠️ **失败不抛**：昵称是纯展示字段 —— RPC 故障只让牌桌回落「玩家N」，
+ * ⚠️ **失败不抛**：昵称与头像都是纯展示字段 —— RPC 故障只让牌桌回落「玩家N」/首字头像，
  * 绝不能拖垮入房/开局。原因只进 warn 日志。
  */
 @Injectable()
@@ -19,8 +29,8 @@ export class NicknameClient {
 
   constructor(private readonly proxy: ClientProxy) {}
 
-  async getNicknames(userIds: string[]): Promise<Map<string, string | null>> {
-    const result = new Map<string, string | null>();
+  async getProfiles(userIds: string[]): Promise<Map<string, RoomPlayerProfile>> {
+    const result = new Map<string, RoomPlayerProfile>();
     if (userIds.length === 0) return result;
 
     try {
@@ -39,7 +49,12 @@ export class NicknameClient {
         );
         return result;
       }
-      for (const entry of res.data.nicknames) result.set(entry.userId, entry.nickname);
+      for (const entry of res.data.nicknames) {
+        result.set(entry.userId, {
+          nickname: entry.nickname,
+          avatar: entry.avatar === undefined ? undefined : (entry.avatar ?? null),
+        });
+      }
       return result;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
