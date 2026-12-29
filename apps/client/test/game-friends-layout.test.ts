@@ -307,11 +307,11 @@ function readabilityProblems(style: string, templateCode: string): string[] {
     if (!sameView.test(templateCode)) problems.push(`field full label ${field}`);
   }
   if (/<select\b/.test(templateCode)) problems.push('template native select');
-  if ((templateCode.match(/<RuleSelect\b/g) ?? []).length !== 14) problems.push('RuleSelect count 14');
+  if ((templateCode.match(/<RuleSelect\b/g) ?? []).length !== 15) problems.push('RuleSelect count 15');
   for (const field of [
     'tingMode', 'lackMode', 'jiangMode', 'scoringMode', 'baopaiMode', 'airplaneWings',
     'exchangeDirection', 'passHuMode', 'directGangMode', 'gangTransfer', 'refundOnDraw',
-    'huazhuMode', 'huazhuPayees', 'fan.goldenWaitMode',
+    'huazhuMode', 'huazhuPayees', 'fan.goldenWaitMode', 'ghostMode',
   ]) {
     if (!templateCode.includes(`field="${field}"`)) problems.push(`RuleSelect field ${field}`);
   }
