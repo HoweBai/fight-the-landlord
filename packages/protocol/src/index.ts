@@ -6,6 +6,7 @@
  */
 
 export * from './codec';
+export * from './avatar';
 export * from './game';
 export * from './pdk/rules';
 export * from './pdk/types';
