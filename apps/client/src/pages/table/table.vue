@@ -681,7 +681,7 @@ onMounted(() => {
     </PdkBoard>
 
     <component
-      :is="mahjongView?.playerCount === 2 ? MahjongBoard2P : MahjongBoard"
+      :is="mahjongView?.variant === 'ermj' && mahjongView?.playerCount === 2 ? MahjongBoard2P : MahjongBoard"
       v-else
       :view="mahjongView"
       :my-seat="store.mySeat"

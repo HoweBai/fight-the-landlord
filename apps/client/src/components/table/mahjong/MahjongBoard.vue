@@ -457,7 +457,7 @@ const trusteeMaskStyle = computed(() => ({
 // —— 顶栏规则摘要 / 弹层 ——
 const compactRules = computed(() =>
   props.view
-    ? buildMahjongRuleSummaryCompact(props.view.mahjongRules, props.view.variant ?? 'xzdd')
+    ? buildMahjongRuleSummaryCompact(props.view.mahjongRules, props.view.variant ?? 'xzdd', props.view.playerCount)
     : '',
 );
 const rulesAria = computed(() =>
@@ -465,7 +465,7 @@ const rulesAria = computed(() =>
 );
 const fullRules = computed(() =>
   props.view
-    ? buildMahjongRuleSummary(props.view.mahjongRules, props.view.variant ?? 'xzdd')
+    ? buildMahjongRuleSummary(props.view.mahjongRules, props.view.variant ?? 'xzdd', props.view.playerCount)
     : '',
 );
 const rulesOpen = ref(false);

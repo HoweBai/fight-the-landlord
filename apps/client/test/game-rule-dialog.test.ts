@@ -458,6 +458,25 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     expect(tdhText).toContain('吃牌：不允许');
     expect(tdhText).toContain('牌墙剩余 ≤ 9 张时黄庄');
 
+    // 2026-12-30：room 快照缺省 → 全局回落；人数按 maxPlayers=2 取二人场规则（读 twoPlayer）
+    storeWithGames({ mahjongRulesByVariant: { tdh: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES) } });
+    const tdh2W = mountDialog({
+      modeKey: 'mahjong:tdh',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 2 }),
+    });
+    expect(tdh2W.find('.game__rule-scope').text()).toBe('全局配置');
+    const tdh2Text = flat(tdh2W.find('.game__rule-body').text());
+    expect(tdh2Text).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+
+    // 4 人 room 不出现二人场行
+    const tdh4W = mountDialog({
+      modeKey: 'mahjong:tdh',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 4 }),
+    });
+    expect(flat(tdh4W.find('.game__rule-body').text())).not.toContain('二人场');
+
     const store = storeWithGames({ exchangeThreeSelectable: true });
     store.setMahjongExchangeThree('xzdd', true);
     const xzddOff: MahjongRulesConfig = {

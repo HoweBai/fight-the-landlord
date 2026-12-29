@@ -81,10 +81,10 @@ const selfMelds = computed(() => props.view?.melds[me.value] ?? []);
 const oppMelds = computed(() => props.view?.melds[opp.value] ?? []);
 const myTing = computed(() => props.view?.tingTiles ?? []);
 const ruleCompact = computed(() =>
-  buildMahjongRuleSummaryCompact(props.view?.mahjongRules, 'ermj'),
+  buildMahjongRuleSummaryCompact(props.view?.mahjongRules, props.view?.variant ?? 'ermj', props.view?.playerCount),
 );
 const ruleFull = computed(() =>
-  buildMahjongRuleSummary(props.view?.mahjongRules, 'ermj'),
+  buildMahjongRuleSummary(props.view?.mahjongRules, props.view?.variant ?? 'ermj', props.view?.playerCount),
 );
 const ruleOpen = ref(false);
 const nameOf = (seat: number): string => props.seatNames[seat] ?? `玩家${seat}`;
