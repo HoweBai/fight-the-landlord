@@ -287,3 +287,9 @@
 | L4 缓存写失败拖垮入房 | 低 | 已修：D5/§4.3 hset/expire try/catch warn fail-open；澄清 TTL 站点。 |
 | L5 `changeAvatar` 写 `auth.error` 残留 | 低 | 已修：D9 toast 文案捕获到返回值，不写 `auth.error`。 |
 | L6 选择器层次/类型/预算乐观 | 低 | 已修：D10 绝对定位 z-index 10、单根；§4.4 `PLAYER_MENU` url 可选；D12 先产 8 张实测再定参数。 |
+
+## 10. 代码审查记录（2026-12-30，整分支独立 reviewer）
+
+- Critical：无。
+- Important（已修）：`PUT /api/users/me` 新暴露后仍接受未校验的 `nickname`（可绕过注册的 trim/1–20 规则）→ `UsersController.updateProfile` 显式拒绝携带 `nickname` 的请求（`10001` 信封 `message: '仅支持更新头像'`），补 `users.controller.test.ts` 用例 RED→GREEN；`user-service` 全量 35 文件 / 529 用例 + lint 通过。
+- Minor（登记未修，见台账）：己座 `auth.avatar` 合并前未 `isAvatarPresetId` 归一（渲染层已二次校验，无任意 URL 渲染）；`seat-layout` 源码闸断言范围偏宽；`auth-flow` 一处空语句与重放参数未单测；旧服务端 + 脏缓存头像会持续重试；注册默认头像仅组件 setup 时随机；`findNicknamesByIds` 选列无 repo 级单测；gateway 真实 Express 用例未挂 JwtMiddleware（通用中间件测试已覆盖 `/api/users/me`）；`docs/client-protocol.md` 第 9 行排在 8 前；`AvatarPicker` 缩略图无 `@error`；conformance 头像断言只测 `room.join` ack（与 `room.state_update` 同源 `buildRoomPlayers`）。

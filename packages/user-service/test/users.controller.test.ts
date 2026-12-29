@@ -47,6 +47,19 @@ describe('UsersController（X-User-Id 身份链 + 头像显式校验）', () => 
     expect(service.updateProfile).not.toHaveBeenCalled();
   });
 
+  it('只允许更新 avatar：携带 nickname（单独或混合）⇒ 400 + 10001 信封，且不调 service', async () => {
+    for (const dto of [{ nickname: '  新名字  ' }, { avatar: 'preset_05', nickname: '新名字' }]) {
+      const err = await caught(() => controller.updateProfile('u1', dto as never));
+      expect(err.getStatus(), JSON.stringify(dto)).toBe(400);
+      expect(err.getResponse()).toEqual({
+        code: ErrCode.BAD_PARAM,
+        message: '仅支持更新头像',
+        data: null,
+      });
+    }
+    expect(service.updateProfile).not.toHaveBeenCalled();
+  });
+
   it('缺 x-user-id ⇒ 401 + 10002（getMe / updateProfile）', async () => {
     const err1 = await caught(() => controller.getMe(undefined));
     expect(err1.getStatus()).toBe(401);

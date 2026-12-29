@@ -115,6 +115,10 @@ export class UsersController {
     if (typeof userId !== 'string' || userId.length === 0) {
       throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
     }
+    // 本路由只服务头像更新（2026-12-29）：nickname 未经注册同款校验，不接受修改（防绕过 trim/长度规则）。
+    if (dto.nickname !== undefined) {
+      throw httpException(ErrCode.BAD_PARAM, '仅支持更新头像');
+    }
     // 显式校验（含 null/空串/非字符串）→ 10001 信封；不依赖 DTO 默认错误。
     if (dto.avatar !== undefined && !isAvatarPresetId(dto.avatar)) {
       throw httpException(ErrCode.BAD_PARAM, '头像无效');
