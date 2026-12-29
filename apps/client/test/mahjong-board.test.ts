@@ -3200,6 +3200,7 @@ describe('MahjongBoard 2P 统一（ermj / tdh 二人场）', () => {
     });
     const w = mount(MahjongBoard, { props: twoProps({ view: v, mySeat: 1 }) });
     expect(chipOf(w, 'top').props('name')).toBe('乙');
+    expect(chipOf(w, 'top').props('balance')).toBe(1000);
     expect(chipOf(w, 'self').props('name')).toBe('我');
     expect(hubOf(w).props('pointerDir')).toBe('top');
     const topRiver = w
@@ -3219,6 +3220,11 @@ describe('MahjongBoard 2P 统一（ermj / tdh 二人场）', () => {
     await handAll(w)[0]!.trigger('longpress');
     await nextTick();
     expect(w.find('.mj__hand-hint-popup__ting').text()).toBe('听 2 张 · 最高结构番 24 番');
+
+    const noFan = mount(MahjongBoard, {
+      props: twoProps({ view: twoErmjView({ tingTiles: [tile(0, 2), tile(0, 3)] }) }),
+    });
+    expect(noFan.find('.mj__ting-label').text()).toBe('听 2 张');
 
     for (const variant of ['tdh', 'sx', 'xzdd'] as const) {
       const w4 = mount(MahjongBoard, {

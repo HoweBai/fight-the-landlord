@@ -364,13 +364,15 @@ describe('MahjongDecisionTray：胡选项 aria-label 保留番数', () => {
       mode: 'claim',
       options: [
         { claim: 'hu', tile: t(0, 3), fan: 8 },
+        { claim: 'hu', tile: t(0, 4) },
         { claim: 'peng', tile: t(0, 3) },
         { claim: 'pass' },
       ],
     });
     const btns = w.findAll('.mj-tray__btn');
     expect(btns[0]!.attributes('aria-label')).toBe('胡·8番');
-    expect(btns[1]!.attributes('aria-label')).toBe('碰');
-    expect(btns[2]!.attributes('aria-label')).toBe('过');
+    expect(btns[1]!.attributes('aria-label')).toBe('胡');
+    expect(btns[2]!.attributes('aria-label')).toBe('碰');
+    expect(btns[3]!.attributes('aria-label')).toBe('过');
   });
 });
