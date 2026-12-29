@@ -360,3 +360,12 @@ describe('MahjongPlayActions：山西麻将报听槽（slot1 互斥胡）', () =
     expect(w.find('[data-slot="ting"]').exists()).toBe(false);
   });
 });
+
+describe('MahjongPlayActions：胡按钮 aria-label 保留番数', () => {
+  it('带 fan 的胡选项 aria-label 为「胡·N番」；无 fan 为「胡」', () => {
+    const withFan = mountPlay({ huOption: { claim: 'hu', tile: t(0, 3), fan: 8 } });
+    expect(withFan.find('.mj-play__slot-action--hu').attributes('aria-label')).toBe('胡·8番');
+    const noFan = mountPlay({ huOption: { claim: 'hu', tile: t(0, 3) } });
+    expect(noFan.find('.mj-play__slot-action--hu').attributes('aria-label')).toBe('胡');
+  });
+});

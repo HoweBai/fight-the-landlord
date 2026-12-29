@@ -357,3 +357,22 @@ describe('MahjongDecisionTray（v21）', () => {
     expect(clamped.find('.mj-tray__btn .mj-tile').attributes('style')).toContain('width: 28px');
   });
 });
+
+describe('MahjongDecisionTray：胡选项 aria-label 保留番数', () => {
+  it('带 fan 的胡选项 aria-label 为「胡·N番」；无 fan 回落按钮文案', () => {
+    const w = mountTray({
+      mode: 'claim',
+      options: [
+        { claim: 'hu', tile: t(0, 3), fan: 8 },
+        { claim: 'hu', tile: t(0, 4) },
+        { claim: 'peng', tile: t(0, 3) },
+        { claim: 'pass' },
+      ],
+    });
+    const btns = w.findAll('.mj-tray__btn');
+    expect(btns[0]!.attributes('aria-label')).toBe('胡·8番');
+    expect(btns[1]!.attributes('aria-label')).toBe('胡');
+    expect(btns[2]!.attributes('aria-label')).toBe('碰');
+    expect(btns[3]!.attributes('aria-label')).toBe('过');
+  });
+});

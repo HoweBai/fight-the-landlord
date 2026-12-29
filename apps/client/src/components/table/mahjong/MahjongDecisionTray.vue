@@ -81,6 +81,10 @@ function claimLabel(opt: MahjongClaimOption): string {
   return '过';
 }
 
+function claimAria(opt: MahjongClaimOption): string {
+  return opt.claim === 'hu' && opt.fan !== undefined ? `胡·${opt.fan}番` : claimLabel(opt);
+}
+
 function onOptionClick(opt: MahjongClaimOption): void {
   if (props.busy) return;
   if (opt.claim === 'pass') {
@@ -137,6 +141,7 @@ function scaled(n: number): number {
             'mj-tray__btn--pass': opt.claim === 'pass',
           }"
           :disabled="busy"
+          :aria-label="claimAria(opt)"
           @click="onOptionClick(opt)"
         >
           <MahjongTile

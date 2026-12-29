@@ -5,7 +5,10 @@ import { computed, nextTick } from 'vue';
 import {
   DEFAULT_CHENGDU_HZ_RULES,
   DEFAULT_CHENGDU_RULES,
+  DEFAULT_ERMJ_RULES_CONFIG,
   DEFAULT_TUIDAOHU_RULES,
+  parseMahjongRules,
+  tileType,
   type MahjongClaimOption,
   type MahjongHuInfo,
   type MahjongMeldView,
@@ -3101,10 +3104,306 @@ describe('S6 exchangeable 换三张红中选牌', () => {
   });
 });
 
-describe('table.vue 麻将牌桌路由（2026-12-30）', () => {
-  const tableSrc = readFileSync('src/pages/table/table.vue', 'utf8');
-  it('仅 ermj + 2 人用 MahjongBoard2P；推倒胡 2 人走通用 MahjongBoard', () => {
-    expect(tableSrc).toContain("mahjongView?.variant === 'ermj' && mahjongView?.playerCount === 2 ? MahjongBoard2P : MahjongBoard");
-    expect(tableSrc).not.toContain(':is="mahjongView?.playerCount === 2 ? MahjongBoard2P');
+function ermjRules(over: Partial<typeof DEFAULT_ERMJ_RULES_CONFIG> = {}) {
+  return parseMahjongRules({
+    preset: 'ermj',
+    ermj: {
+      ...DEFAULT_ERMJ_RULES_CONFIG,
+      gangScores: { ...DEFAULT_ERMJ_RULES_CONFIG.gangScores },
+      ...over,
+    },
+  });
+}
+
+function twoErmjView(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
+  return {
+    roomCode: 'ERMJ1',
+    gameType: 'mahjong',
+    playerCount: 2,
+    variant: 'ermj',
+    version: 1,
+    state: 'play',
+    baseScore: 15,
+    seat: 0,
+    hand: [tile(0, 1)],
+    cardCounts: [1, 13],
+    trustees: [false, false],
+    currentPlayer: 0,
+    recentActions: [],
+    turnDeadlineAt: 1_700_000_030_000,
+    activeSeats: [0],
+    tingSeats: [],
+    dealerSeat: 0,
+    wallCount: 37,
+    lackSuits: [null, null],
+    melds: [[], []],
+    discards: [[], []],
+    isOut: [false, false],
+    huInfos: [],
+    claimsForMe: [],
+    mahjongRules: ermjRules({
+      allowChi: false,
+      allowDiscardWin: false,
+      passHuLock: true,
+      minFanToHu: 88,
+    }),
+    revealedHands: [],
+    windowId: 'turn:1',
+    ...over,
+  };
+}
+
+function twoTdhView(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
+  return twoErmjView({
+    variant: 'tdh',
+    mahjongRules: DEFAULT_TUIDAOHU_RULES,
+    ...over,
+  });
+}
+
+function twoProps(over: Partial<Record<string, unknown>> = {}) {
+  return props({
+    view: twoErmjView(),
+    mySeat: 0,
+    seatNames: { 0: '乙', 1: '对手' },
+    balances: [1000, 1000],
+    ...over,
+  });
+}
+
+describe('MahjongBoard 2P 统一（ermj / tdh 二人场）', () => {
+  function chipOf(w: Wrapper, side: string) {
+    return w.findAllComponents(MahjongSeatChip).find((c) => c.props('side') === side)!;
+  }
+
+  it('夹具按座数组长度为 2', () => {
+    const v = twoErmjView();
+    expect(v.playerCount).toBe(2);
+    expect(v.cardCounts).toHaveLength(2);
+    expect(v.trustees).toHaveLength(2);
+    expect(v.lackSuits).toHaveLength(2);
+    expect(v.melds).toHaveLength(2);
+    expect(v.discards).toHaveLength(2);
+    expect(v.isOut).toHaveLength(2);
+    expect(v.hand).toHaveLength(v.cardCounts[v.seat]!);
+  });
+
+  it('二人麻将：仅 2 座 / 2 河 / 1 组对手牌背；规则摘要来自 ermj；称谓「对手」对照 4P「对家」', async () => {
+    const w = mount(MahjongBoard, { props: twoProps() });
+    expect(w.findAll('.mj__plate')).toHaveLength(2);
+    expect(w.findAllComponents(MahjongRiver)).toHaveLength(2);
+    expect(w.findAllComponents(MahjongHandBacks)).toHaveLength(1);
+    expect(w.find('[data-plate="left"]').exists()).toBe(false);
+    expect(w.find('[data-plate="right"]').exists()).toBe(false);
+    const rulesBtn = w.find('.mj__bar-rules');
+    expect(rulesBtn.attributes('aria-label')).toContain('二人麻将');
+    expect(chipOf(w, 'top').props('relationLabel')).toBe('对手');
+    await rulesBtn.trigger('click');
+    expect(w.find('.mj__rules').text()).toContain('二人麻将');
+
+    const w4 = mount(MahjongBoard, { props: props() });
+    expect(chipOf(w4, 'top').props('relationLabel')).toBe('对家');
+  });
+
+  it('mySeat=1：topSeat=0，座位牌/河/牌背/指针归属 seat 0', () => {
+    const v = twoErmjView({
+      seat: 1,
+      hand: [tile(0, 1)],
+      cardCounts: [13, 1],
+      discards: [[tile(0, 5)], []],
+      currentPlayer: 0,
+      activeSeats: [0],
+    });
+    const w = mount(MahjongBoard, { props: twoProps({ view: v, mySeat: 1 }) });
+    expect(chipOf(w, 'top').props('name')).toBe('乙');
+    expect(chipOf(w, 'top').props('balance')).toBe(1000);
+    expect(chipOf(w, 'self').props('name')).toBe('我');
+    expect(hubOf(w).props('pointerDir')).toBe('top');
+    const topRiver = w
+      .findAllComponents(MahjongRiver)
+      .find((r) => r.classes().includes('mj-river--top'))!;
+    expect(topRiver.props('discards')).toEqual([tile(0, 5)]);
+    expect(w.findComponent(MahjongHandBacks).props('count')).toBe(13);
+  });
+
+  it('ermj 听牌：标签与长按弹层显示最高结构番；4P 对照只显示张数', async () => {
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoErmjView({ tingTiles: [tile(0, 2), tile(0, 3)], maxFanForMe: 24 }),
+      }),
+    });
+    expect(w.find('.mj__ting-label').text()).toBe('听 2 张 · 最高结构番 24 番');
+    await handAll(w)[0]!.trigger('longpress');
+    await nextTick();
+    expect(w.find('.mj__hand-hint-popup__ting').text()).toBe('听 2 张 · 最高结构番 24 番');
+
+    const noFan = mount(MahjongBoard, {
+      props: twoProps({ view: twoErmjView({ tingTiles: [tile(0, 2), tile(0, 3)] }) }),
+    });
+    expect(noFan.find('.mj__ting-label').text()).toBe('听 2 张');
+
+    for (const variant of ['tdh', 'sx', 'xzdd'] as const) {
+      const w4 = mount(MahjongBoard, {
+        props: props({
+          view: view({
+            variant,
+            mahjongRules: variant === 'tdh' ? DEFAULT_TUIDAOHU_RULES : DEFAULT_CHENGDU_RULES,
+            state: 'play',
+            currentPlayer: 0,
+            activeSeats: [0],
+            tingTiles: [tile(0, 4), tile(0, 5)],
+            maxFanForMe: 24,
+          }),
+        }),
+      });
+      expect(w4.find('.mj__ting-label').text(), variant).toBe('听 2 张');
+    }
+  });
+
+  it('ermj ended：有胡 → 胡牌，无胡 → 流局；4P tdh 对照一致', () => {
+    const won = mount(MahjongBoard, {
+      props: twoProps({ view: twoErmjView({ state: 'ended', huInfos: [hu(0, 6)] }) }),
+    });
+    expect(hubOf(won).props('statusText')).toBe('胡牌');
+    const drawn = mount(MahjongBoard, {
+      props: twoProps({ view: twoErmjView({ state: 'ended', huInfos: [] }) }),
+    });
+    expect(hubOf(drawn).props('statusText')).toBe('流局');
+
+    const t4Won = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'tdh',
+          mahjongRules: DEFAULT_TUIDAOHU_RULES,
+          state: 'ended',
+          huInfos: [hu(0, 2)],
+        }),
+      }),
+    });
+    expect(hubOf(t4Won).props('statusText')).toBe('胡牌');
+    const t4Drawn = mount(MahjongBoard, {
+      props: props({
+        view: view({
+          variant: 'tdh',
+          mahjongRules: DEFAULT_TUIDAOHU_RULES,
+          state: 'ended',
+          huInfos: [],
+        }),
+      }),
+    });
+    expect(hubOf(t4Drawn).props('statusText')).toBe('流局');
+  });
+
+  it('ermj claim：吃候选含牌名、点来源河牌过滤/取消、点击 emit claim chi + tiles', async () => {
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoErmjView({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          discards: [[], [tile(0, 3)]],
+          claimsForMe: [
+            { claim: 'chi', tile: tile(0, 3), tiles: [tile(0, 1), tile(0, 2)] },
+            { claim: 'chi', tile: tile(0, 6), tiles: [tile(0, 5), tile(0, 7)] },
+            { claim: 'pass' },
+          ],
+        }),
+      }),
+    });
+    const trayTexts = () => w.findAll('.mj-tray__btn').map((b) => b.text());
+    expect(trayTexts()).toEqual(['吃 1万2万', '吃 5万7万', '过']);
+    const source = w.find('.mj-river--top .mj-tile');
+    expect(source.exists()).toBe(true);
+    await source.trigger('click');
+    expect(trayTexts()).toEqual(['吃 1万2万', '过']);
+    await source.trigger('click');
+    expect(trayTexts()).toEqual(['吃 1万2万', '吃 5万7万', '过']);
+    await w.find('.mj-tray__btn--chi').trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([
+      { type: 'claim', claim: 'chi', tiles: [tile(0, 1), tile(0, 2)] },
+      'claim:1',
+    ]);
+  });
+
+  it('只给 pass：决策带仅「过」', () => {
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoErmjView({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'claim:1',
+          claimsForMe: [{ claim: 'pass' }],
+        }),
+      }),
+    });
+    expect(w.findAll('.mj-tray__btn').map((b) => b.text())).toEqual(['过']);
+    expect(w.text()).not.toContain('吃');
+  });
+
+  it('rob 窗口：抢杠胡文案来自对手', () => {
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoErmjView({
+          state: 'claim',
+          currentPlayer: 1,
+          activeSeats: [0],
+          windowId: 'rob:1',
+          claimsForMe: [{ claim: 'hu', tile: tile(0, 3) }],
+        }),
+      }),
+    });
+    expect(w.find('.mj-tray__caption').text()).toBe('抢杠胡 · 来自 对手 的杠牌');
+  });
+
+  it('play 自摸胡：操作条胡按钮 aria 带番数，点击 emit selfDrawHu', async () => {
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoErmjView({
+          state: 'play',
+          currentPlayer: 0,
+          activeSeats: [0],
+          windowId: 'turn:1',
+          claimsForMe: [{ claim: 'hu', tile: tile(0, 1), fan: 8 }],
+        }),
+      }),
+    });
+    const huBtn = w.find('.mj-play__slot-action--hu');
+    expect(huBtn.exists()).toBe(true);
+    expect(huBtn.text()).toBe('胡');
+    expect(huBtn.attributes('aria-label')).toBe('胡·8番');
+    await huBtn.trigger('click');
+    expect(w.emitted('mahjong')?.[0]).toEqual([{ type: 'selfDrawHu' }, 'turn:1']);
+  });
+
+  it('推倒胡二人场：鬼牌指示/角标与规则摘要来自 tdh', () => {
+    const ghostFlower = { s: 5, r: 1 } as Tile;
+    const w = mount(MahjongBoard, {
+      props: twoProps({
+        view: twoTdhView({
+          ghostIndicator: tile(0, 5),
+          ghostTypes: [tileType(ghostFlower)],
+          hand: [tile(0, 1), ghostFlower],
+          cardCounts: [2, 13],
+        }),
+      }),
+    });
+    expect(w.find('.mj__ghost-indicator').text()).toContain('翻鬼：5万');
+    expect(w.findAll('.mj-tile--ghost').length).toBeGreaterThanOrEqual(1);
+    expect(w.find('.mj-tile__ghost-badge').text()).toBe('鬼');
+    const rulesAria = w.find('.mj__bar-rules').attributes('aria-label') ?? '';
+    expect(rulesAria).toContain('广东推倒胡');
+    expect(rulesAria).not.toContain('二人麻将');
+    expect(w.findAll('.mj__plate')).toHaveLength(2);
+  });
+
+  it('源码闸：鬼牌浮条不再居中、随 --mj-u 缩放且不拦截点击', () => {
+    const block = /\.mj__ghost-indicator\s*\{([^}]*)\}/.exec(boardStyle)?.[1] ?? '';
+    expect(block).toContain('top: calc(64px * var(--mj-u');
+    expect(block).toContain('left: calc(14px * var(--mj-u');
+    expect(block).toContain('pointer-events: none');
+    expect(block).not.toContain('left: 50%');
+    expect(block).not.toContain('translateX');
   });
 });

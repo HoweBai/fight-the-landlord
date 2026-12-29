@@ -96,6 +96,7 @@ function scaled(n: number): number {
           type="button"
           class="mj-play__btn mj-play__slot-action mj-play__slot-action--primary mj-play__slot-action--hu"
           :disabled="busy"
+          :aria-label="huOption && huOption.fan !== undefined ? `胡·${huOption.fan}番` : '胡'"
           @click="onHu"
         >胡</button>
       </view>

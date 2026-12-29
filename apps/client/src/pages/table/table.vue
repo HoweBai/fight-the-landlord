@@ -38,7 +38,6 @@ import PdkSettlement from "../../components/PdkSettlement.vue";
 import MahjongSettlement from "../../components/MahjongSettlement.vue";
 import DdzBoard from "../../components/table/ddz/DdzBoard.vue";
 import PdkBoard from "../../components/table/pdk/PdkBoard.vue";
-import MahjongBoard2P from "../../components/table/mahjong/MahjongBoard2P.vue";
 import MahjongBoard from "../../components/table/mahjong/MahjongBoard.vue";
 import { useGameStore } from "../../stores/game";
 import { CLIENT_TABLE_PLAYER_COUNTS, modeKeyFromView } from "../../gameModes";
@@ -680,8 +679,7 @@ onMounted(() => {
       </template>
     </PdkBoard>
 
-    <component
-      :is="mahjongView?.variant === 'ermj' && mahjongView?.playerCount === 2 ? MahjongBoard2P : MahjongBoard"
+    <MahjongBoard
       v-else
       :view="mahjongView"
       :my-seat="store.mySeat"
@@ -734,7 +732,7 @@ onMounted(() => {
           @relogin="auth.clearLocalSession()"
         />
       </template>
-    </component>
+    </MahjongBoard>
 
     <GameConfirmDialog
       v-if="leaveConfirm"
