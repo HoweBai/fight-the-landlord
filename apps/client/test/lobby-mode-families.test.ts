@@ -11,7 +11,7 @@ import { useAuthStore } from '../src/stores/auth';
 import { useGameStore } from '../src/stores/game';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { normalizeClientConfig } from '../src/composables/useClientConfig';
-import { clearSession, loadLobbyPrefs, recordLobbyEnter } from '../src/net/storage';
+import { clearSession, loadLobbyPrefs, recordLobbyEnter, recordRecentPlay } from '../src/net/storage';
 import { clientConfig } from '../src/config';
 import { GAME_FAMILIES, GAME_MODES, modeKeyOf } from '../src/gameModes';
 import { collectSourceFiles, stripComments } from './helpers/source-scan';
@@ -382,6 +382,8 @@ describe('最近玩过快捷 chips 与短名展示', () => {
     loginAs('u1');
     recordLobbyEnter('u1', 'mahjong:xlch', 15);
     recordLobbyEnter('u1', 'paodekuai', 80);
+    recordRecentPlay('u1', 'mahjong:xlch');
+    recordRecentPlay('u1', 'paodekuai');
     stubFetch(ALL);
     const wrapper = mountLobby();
     await flushPromises();
@@ -482,6 +484,7 @@ describe('最近玩过快捷 chips 与短名展示', () => {
   it('配置失败 fail-safe 时浏览分类失效不空白；不可玩的最近键被过滤', async () => {
     loginAs('u1');
     recordLobbyEnter('u1', 'mahjong:sx', 15); // 扑克夹具下不可玩 ⇒ 最近行不渲染
+    recordRecentPlay('u1', 'mahjong:sx');
     useGameStore().setClientConfig(normalizeClientConfig(allModesData() as never));
     let resolveConfig!: (v: unknown) => void;
     const pending = new Promise<unknown>((r) => {

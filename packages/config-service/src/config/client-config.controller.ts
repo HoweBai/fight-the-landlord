@@ -152,8 +152,8 @@ export class ClientConfigController {
       return undefined;
     }
     try {
-      const parsed =
-        variant === 'ermj' ? parseMahjongRulesSnapshot(raw) : parseMahjongRules(raw);
+      // 所有变体统一 snapshot 解析：兼容稀疏种子与 admin PUT 归一化后的完整配置。
+      const parsed = parseMahjongRulesSnapshot(raw);
       if (variant === 'ermj' && (parsed.preset !== 'ermj' || !parsed.ermj)) {
         throw new Error('ermj rules require preset=ermj');
       }

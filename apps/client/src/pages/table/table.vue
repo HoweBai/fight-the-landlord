@@ -40,7 +40,8 @@ import DdzBoard from "../../components/table/ddz/DdzBoard.vue";
 import PdkBoard from "../../components/table/pdk/PdkBoard.vue";
 import MahjongBoard from "../../components/table/mahjong/MahjongBoard.vue";
 import { useGameStore } from "../../stores/game";
-import { CLIENT_TABLE_PLAYER_COUNTS } from "../../gameModes";
+import { CLIENT_TABLE_PLAYER_COUNTS, modeKeyFromView } from "../../gameModes";
+import { recordRecentPlay } from "../../net/storage";
 import { useAuthStore } from "../../stores/auth";
 import { currentSession, getGameSession } from "../../composables/useGameSession";
 import { useCountdown } from "../../composables/useCountdown";
@@ -83,6 +84,23 @@ import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 const store = useGameStore();
 const auth = useAuthStore();
 usePageAlignment("table");
+
+/**
+ * 「最近玩过」= 真正进牌桌（2026-12-29）：只看服务端权威 `store.view` 的玩法，
+ * 不用 `activeModeKey` 猜测；`immediate` 覆盖挂载前 view 已存在（重连/冷启动恢复），
+ * 同玩法重复 state_update 不重复写存储。
+ */
+const playedModeKey = computed(() => modeKeyFromView(store.view));
+let recordedPlayedModeKey: string | null = null;
+watch(
+  playedModeKey,
+  (key) => {
+    if (key === null || key === recordedPlayedModeKey) return;
+    recordedPlayedModeKey = key;
+    recordRecentPlay(auth.userId, key);
+  },
+  { immediate: true },
+);
 
 /**
  * 提示单通道（提示收敛 Task 10）：`table-local`（忙锁/离开失败）与 `table-12003`
@@ -207,7 +225,7 @@ watch(
         LEAVE_TIMEOUT_MS,
       );
     }
-    notices.setNotice("ddz-unsupported", "当前客户端暂不支持该人数的斗地主，已返回大厅", {
+    notices.setNotice("ddz-unsupported", "暂不支持该人数的斗地主，已返回大厅", {
       level: "warn",
     });
     store.reset();
@@ -235,7 +253,7 @@ watch(
         LEAVE_TIMEOUT_MS,
       );
     }
-    notices.setNotice("pdk-unsupported", "当前客户端暂不支持该人数的跑得快，已返回大厅", {
+    notices.setNotice("pdk-unsupported", "暂不支持该人数的跑得快，已返回大厅", {
       level: "warn",
     });
     store.reset();

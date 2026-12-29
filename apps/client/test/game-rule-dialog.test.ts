@@ -364,7 +364,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       pdkRules: { ...DEFAULT_PDK_RULES },
     });
     const ddzDefault = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
-    expect(ddzDefault.find('.lobby__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(ddzDefault.find('.lobby__rule-scope').text()).toBe('全局配置');
     expect(flat(ddzDefault.find('.lobby__rule-body').text())).toContain(
       '综合倍数 = 叫抢倍数 × 2^(局内炸弹数) × 春天倍数',
     );
@@ -375,14 +375,14 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       pdkRules: { ...DEFAULT_PDK_RULES, bareTrioEnabled: false },
     });
     const ddz = mountDialog({ modeKey: 'doudizhu', prefix: 'lobby' });
-    expect(ddz.find('.lobby__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(ddz.find('.lobby__rule-scope').text()).toBe('全局配置');
     const ddzText = flat(ddz.find('.lobby__rule-body').text());
     expect(ddzText).toContain('综合倍数 = 叫抢倍数，炸弹不翻倍，春天/反春翻倍，不封顶');
     expect(ddzText).toContain('三带一：关闭；三带二：允许');
     expect(ddzText).not.toContain('禁用三带一');
 
     const pdk = mountDialog({ modeKey: 'paodekuai', prefix: 'game' });
-    expect(pdk.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(pdk.find('.game__rule-scope').text()).toBe('全局配置');
     const pdkText = flat(pdk.find('.game__rule-body').text());
     expect(pdkText).toContain('裸三张：关闭；三带二：关闭');
     expect(pdkText).toContain('倍数构成：炸弹翻倍；关牌翻倍；春天翻倍；封顶 64 倍');
@@ -404,7 +404,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       prefix: 'game',
       room: roomFixture({ ...custom }),
     });
-    expect(three.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(three.find('.game__rule-scope').text()).toBe('本房规则');
     const text = flat(three.find('.game__rule-body').text());
     expect(text).toContain('综合倍数 = 叫抢倍数，炸弹不翻倍，春天/反春不翻倍，封顶 8 倍');
     expect(text).toContain('三带一：关闭；三带二：允许');
@@ -416,7 +416,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       prefix: 'game',
       room: roomFixture({ maxPlayers: 2, ...custom }),
     });
-    expect(two.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(two.find('.game__rule-scope').text()).toBe('本房规则');
     expect(flat(two.find('.game__rule-body').text())).toContain('封顶 8 倍');
   });
 
@@ -434,7 +434,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       prefix: 'game',
       room: roomFixture({ gameType: 'paodekuai', maxPlayers: 3, pdkRules }),
     });
-    expect(w.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(w.find('.game__rule-scope').text()).toBe('本房规则');
     const text = flat(w.find('.game__rule-body').text());
     expect(text).toContain('裸三张：关闭；三带二：开启');
     expect(text).toContain('四带二：关闭；两张带牌：随四带二关闭');
@@ -452,9 +452,9 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       prefix: 'game',
       room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 4, mahjongRules: tdh }),
     });
-    expect(tdhW.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(tdhW.find('.game__rule-scope').text()).toBe('本房规则');
     const tdhText = flat(tdhW.find('.game__rule-body').text());
-    expect(tdhText).toContain('当前推倒胡设置');
+    expect(tdhText).toContain('推倒胡设置');
     expect(tdhText).toContain('吃牌：不允许');
     expect(tdhText).toContain('牌墙剩余 ≤ 9 张时黄庄');
 
@@ -518,9 +518,9 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         sxRules: customSxRules(),
       }),
     });
-    expect(sxW.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(sxW.find('.game__rule-scope').text()).toBe('本房规则');
     const sxText = flat(sxW.find('.game__rule-body').text());
-    expect(sxText).toContain('当前山西麻将设置');
+    expect(sxText).toContain('山西麻将设置');
     expect(sxText).toContain('报听：必须报听（上架）');
     expect(sxText).toContain('缺门：必须缺一门');
   });
@@ -546,7 +546,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         profileId: 'xzdd_exchange_off',
       }),
     });
-    expect(profileOff.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(profileOff.find('.game__rule-scope').text()).toBe('全局配置');
     const offText = flat(profileOff.find('.game__rule-body').text());
     expect(offText).toContain('换三张：关');
     expect(offText).toContain('封顶 5 番');
@@ -593,7 +593,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
           mahjongRules: mahjongRules as never,
         }),
       });
-      expect(w.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+      expect(w.find('.game__rule-scope').text()).not.toBe('本房规则');
       const text = flat(w.find('.game__rule-body').text());
       expect(text).toContain('封顶 5 番');
       expect(text).not.toContain('undefined');
@@ -610,7 +610,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         sxRules: { preset: 'shanxi' } as never,
       }),
     });
-    expect(sxBad.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(sxBad.find('.game__rule-scope').text()).not.toBe('本房规则');
   });
 
   it('跨玩法快照字段忽略：pdk 房带 ddzRules 不展示斗地主规则', () => {
@@ -624,7 +624,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         ...custom,
       }),
     });
-    expect(w.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(w.find('.game__rule-scope').text()).not.toBe('本房规则');
     expect(flat(w.find('.game__rule-body').text())).not.toContain('炸弹不翻倍');
   });
 
@@ -647,7 +647,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       view: ddzView,
       room: roomFixture({ ...custom, ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 } }),
     });
-    expect(ddzW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(ddzW.find('.table__rule-scope').text()).toBe('本局规则');
     const ddzText = flat(ddzW.find('.table__rule-body').text());
     expect(ddzText).toContain('封顶 8 倍');
     expect(ddzText).not.toContain('封顶 16 倍');
@@ -663,7 +663,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         pdkRules: { ...DEFAULT_PDK_RULES, multiplierCap: 88 },
       }),
     });
-    expect(pdkW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(pdkW.find('.table__rule-scope').text()).toBe('本局规则');
     const pdkText = flat(pdkW.find('.table__rule-body').text());
     expect(pdkText).toContain('封顶 99 倍');
     expect(pdkText).not.toContain('封顶 88 倍');
@@ -679,7 +679,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         mahjongRules: { ...DEFAULT_CHENGDU_RULES, fanCap: 5 },
       }),
     });
-    expect(mjW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(mjW.find('.table__rule-scope').text()).toBe('本局规则');
     const mjText = flat(mjW.find('.table__rule-body').text());
     expect(mjText).toContain('封顶 4 番');
     expect(mjText).not.toContain('封顶 5 番');
@@ -701,7 +701,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       view: ddzView,
       room: roomFixture({ ...custom, ddzRules: { ...DEFAULT_DDZ_RULES, multiplierCap: 16 } }),
     });
-    expect(w.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(w.find('.table__rule-scope').text()).toBe('全局配置');
     const text = flat(w.find('.table__rule-body').text());
     expect(text).toContain('封顶 32 倍');
     expect(text).not.toContain('封顶 16 倍');
@@ -718,7 +718,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         mahjongRules: { ...DEFAULT_CHENGDU_RULES, fanCap: 5 },
       }),
     });
-    expect(mjW.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(mjW.find('.table__rule-scope').text()).toBe('全局配置');
     const mjText = flat(mjW.find('.table__rule-body').text());
     expect(mjText).toContain('封顶 7 番');
     expect(mjText).not.toContain('封顶 5 番');
@@ -731,7 +731,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       view: playerViewFixture({ roomCode: 'ROOM01', ddzRules: { ...DEFAULT_DDZ_RULES } }),
       room: roomFixture({ ...custom }),
     });
-    expect(defaultViewW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(defaultViewW.find('.table__rule-scope').text()).toBe('本局规则');
     expect(flat(defaultViewW.find('.table__rule-body').text())).toContain(
       '综合倍数 = 叫抢倍数 × 2^(局内炸弹数) × 春天倍数',
     );
@@ -822,7 +822,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         mahjongRules: { ...DEFAULT_CHENGDU_HZ_RULES } as never,
       }),
     });
-    expect(wrongPreset.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(wrongPreset.find('.game__rule-scope').text()).toBe('全局配置');
     expect(flat(wrongPreset.find('.game__rule-body').text())).toContain('封顶 7 番');
 
     const missingPreset = mountDialog({
@@ -835,7 +835,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
         mahjongRules: { ...DEFAULT_CHENGDU_RULES, preset: undefined } as never,
       }),
     });
-    expect(missingPreset.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(missingPreset.find('.game__rule-scope').text()).not.toBe('本房规则');
   });
 
   it('room.gameType/variant 缺省：旧房按斗地主/ xzdd 解析且不崩溃', () => {
@@ -845,7 +845,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       room: roomFixture({ ...customDdz(), gameType: undefined }),
     });
     expect(noGameType.find('.game__rule-title').text()).toContain('斗地主 玩法介绍');
-    expect(noGameType.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(noGameType.find('.game__rule-scope').text()).toBe('本房规则');
 
     storeWithGames();
     const noVariant = mountDialog({
@@ -859,7 +859,7 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
       }),
     });
     expect(noVariant.find('.game__rule-title').text()).toContain('四川麻将·血战到底');
-    expect(noVariant.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(noVariant.find('.game__rule-scope').text()).toBe('本房规则');
   });
 });
 
@@ -882,7 +882,7 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
       prefix: 'table',
       view: mjView('xzdd', { ...DEFAULT_CHENGDU_RULES, exchangeThreeEnabled: false, fanCap: 4 }),
     });
-    expect(w.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(w.find('.table__rule-scope').text()).toBe('本局规则');
     const text = flat(w.find('.table__rule-body').text());
     expect(text).toContain('换三张：关');
     expect(text).toContain('封顶 4 番');
@@ -906,7 +906,7 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
       prefix: 'table',
       view: { gameType: 'nope' } as never,
     });
-    expect(w.find('.table__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(w.find('.table__rule-scope').text()).toBe('全局配置');
     const text = flat(w.find('.table__rule-body').text());
     expect(text).toContain('换三张：关');
     expect(text).toContain('封顶 5 番');
@@ -921,9 +921,9 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
       view: mjView('sx', sxFull),
     });
     expect(w.find('.table__rule-title').text()).toContain('山西麻将');
-    expect(w.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(w.find('.table__rule-scope').text()).toBe('本局规则');
     const text = flat(w.find('.table__rule-body').text());
-    expect(text).toContain('当前山西麻将设置');
+    expect(text).toContain('山西麻将设置');
     expect(text).toContain('报听：必须报听（上架）');
   });
 
@@ -943,7 +943,7 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
         mahjongRules: { preset: 'chengdu' } as never,
       }),
     });
-    expect(minimalChengdu.find('.game__rule-scope').text()).toBe('全局配置（按最近配置）');
+    expect(minimalChengdu.find('.game__rule-scope').text()).toBe('全局配置');
     expect(flat(minimalChengdu.find('.game__rule-body').text())).toContain('封顶 7 番');
 
     const minimalSx = mountDialog({
@@ -956,14 +956,14 @@ describe('代码审查补充：非法 view 不套大厅换三张 / view 麻将�
         sxRules: { preset: 'shanxi', sx: {} } as never,
       }),
     });
-    expect(minimalSx.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(minimalSx.find('.game__rule-scope').text()).not.toBe('本房规则');
 
     const minimalSxView = mountDialog({
       modeKey: 'mahjong:sx',
       prefix: 'table',
       view: mjView('sx', { preset: 'shanxi', sx: {} } as never),
     });
-    expect(minimalSxView.find('.table__rule-scope').text()).not.toBe('本局规则（对局快照）');
+    expect(minimalSxView.find('.table__rule-scope').text()).not.toBe('本局规则');
   });
 });
 
@@ -1066,9 +1066,9 @@ describe('二人麻将 ermj 规则弹层两形态快照', () => {
         ermjRules,
       }),
     });
-    expect(w.find('.game__rule-scope').text()).toBe('本房规则（房间快照）');
+    expect(w.find('.game__rule-scope').text()).toBe('本房规则');
     const text = flat(w.find('.game__rule-body').text());
-    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('二人麻将设置');
     expect(text).toContain('吃牌：不允许');
     expect(text).toContain('起胡番：2 番');
   });
@@ -1094,9 +1094,9 @@ describe('二人麻将 ermj 规则弹层两形态快照', () => {
         isOut: [false, false],
       }),
     });
-    expect(viewW.find('.table__rule-scope').text()).toBe('本局规则（对局快照）');
+    expect(viewW.find('.table__rule-scope').text()).toBe('本局规则');
     const text = flat(viewW.find('.table__rule-body').text());
-    expect(text).toContain('当前二人麻将设置');
+    expect(text).toContain('二人麻将设置');
     expect(text).toContain('起胡番：无门槛');
     expect(text).toContain('吃牌：允许（仅万）');
 
@@ -1110,6 +1110,6 @@ describe('二人麻将 ermj 规则弹层两形态快照', () => {
         ermjRules: { preset: 'ermj' } as never,
       }),
     });
-    expect(badW.find('.game__rule-scope').text()).not.toBe('本房规则（房间快照）');
+    expect(badW.find('.game__rule-scope').text()).not.toBe('本房规则');
   });
 });

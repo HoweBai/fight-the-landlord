@@ -16,7 +16,7 @@ import { useAuthStore } from '../src/stores/auth';
 import { useGameStore } from '../src/stores/game';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
 import { normalizeClientConfig } from '../src/composables/useClientConfig';
-import { clearSession, loadLobbyPrefs, recordLobbyEnter, recordLobbyMode } from '../src/net/storage';
+import { clearSession, loadLobbyPrefs, recordLobbyEnter, recordLobbyMode, recordRecentPlay } from '../src/net/storage';
 import { clientConfig } from '../src/config';
 import { installUniStub, type UniStub } from './helpers/uni-stub';
 import { FakeSocket } from './helpers/fake-socket';
@@ -44,14 +44,14 @@ afterEach(() => {
 });
 
 describe('Task 2：大厅玩法偏好存储', () => {
-  it('recordLobbyEnter 写入 lastModeKey / lastBaseScore / recentModeKeys（精确对象）', async () => {
+  it('recordLobbyEnter 只写 lastModeKey / lastBaseScore，不写 recentModeKeys（精确对象）', async () => {
     const { loadLobbyPrefs, recordLobbyEnter } = await import('../src/net/storage');
     recordLobbyEnter('u1', 'mahjong:sx', 15);
     expect(loadLobbyPrefs('u1')).toEqual({
       userId: 'u1',
       lastModeKey: 'mahjong:sx',
       lastBaseScore: 15,
-      recentModeKeys: ['mahjong:sx'],
+      recentModeKeys: [],
     });
   });
 
@@ -68,19 +68,28 @@ describe('Task 2：大厅玩法偏好存储', () => {
       userId: 'u1',
       lastModeKey: 'paodekuai',
       lastBaseScore: null,
-      recentModeKeys: ['mahjong:sx'],
+      recentModeKeys: [],
     });
   });
 
-  it('recentModeKeys：最新在前、去重、最多 3 个', async () => {
-    const { loadLobbyPrefs, recordLobbyEnter } = await import('../src/net/storage');
-    recordLobbyEnter('u1', 'a', 15);
-    recordLobbyEnter('u1', 'b', 15);
-    recordLobbyEnter('u1', 'c', 15);
-    recordLobbyEnter('u1', 'd', 15);
-    expect(loadLobbyPrefs('u1').recentModeKeys).toEqual(['d', 'c', 'b']);
-    recordLobbyEnter('u1', 'b', 15);
+  it('recordRecentPlay：最新在前、去重、最多 3 个，且保留 lastModeKey / lastBaseScore', async () => {
+    const { loadLobbyPrefs, recordRecentPlay } = await import('../src/net/storage');
+    recordLobbyMode('u1', 'doudizhu');
+    recordLobbyEnter('u1', 'doudizhu', 15);
+    recordRecentPlay('u1', 'a');
+    recordRecentPlay('u1', 'b');
+    recordRecentPlay('u1', 'c');
+    recordRecentPlay('u1', 'd');
+    expect(loadLobbyPrefs('u1')).toEqual({
+      userId: 'u1',
+      lastModeKey: 'doudizhu',
+      lastBaseScore: 15,
+      recentModeKeys: ['d', 'c', 'b'],
+    });
+    recordRecentPlay('u1', 'b');
     expect(loadLobbyPrefs('u1').recentModeKeys).toEqual(['b', 'd', 'c']);
+    expect(loadLobbyPrefs('u1').lastModeKey).toBe('doudizhu');
+    expect(loadLobbyPrefs('u1').lastBaseScore).toBe(15);
   });
 
   it('账号隔离：u2 读空、空 userId 读写安全、clearSession 不删除该键', async () => {
@@ -88,6 +97,7 @@ describe('Task 2：大厅玩法偏好存储', () => {
       '../src/net/storage'
     );
     recordLobbyEnter('u1', 'mahjong:sx', 15);
+    recordRecentPlay('u1', 'mahjong:sx');
     expect(loadLobbyPrefs('u2')).toEqual({
       userId: 'u2',
       lastModeKey: '',
@@ -97,6 +107,7 @@ describe('Task 2：大厅玩法偏好存储', () => {
 
     recordLobbyMode('', 'doudizhu');
     recordLobbyEnter('', 'doudizhu', 15);
+    recordRecentPlay('', 'doudizhu');
     expect(loadLobbyPrefs('')).toEqual({
       userId: '',
       lastModeKey: '',
@@ -126,12 +137,15 @@ describe('Task 2：大厅玩法偏好存储', () => {
     recordLobbyEnter('u1', '', 15);
     recordLobbyEnter('u1', 'a'.repeat(65), 15);
     recordLobbyEnter('u1', 123 as never, 15);
+    recordRecentPlay('u1', '');
+    recordRecentPlay('u1', 'a'.repeat(65));
+    recordRecentPlay('u1', 123 as never);
     expect(localStorage.getItem(KEY), '非法写入不得改写存储').toBe(before);
     expect(loadLobbyPrefs('u1')).toEqual({
       userId: 'u1',
       lastModeKey: 'doudizhu',
       lastBaseScore: 15,
-      recentModeKeys: ['doudizhu'],
+      recentModeKeys: [],
     });
 
     recordLobbyEnter('u1', 'doudizhu', Number.NaN as never);
@@ -368,6 +382,7 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
   it('恢复上次进入的麻将变体与底分，且只在该卡显示「最近玩过」', async () => {
     loginAs();
     recordLobbyEnter('u1', 'mahjong:xlch', 10);
+    recordRecentPlay('u1', 'mahjong:xlch');
     stubFetch();
     const wrapper = mountLobby();
     await flushPromises();
@@ -632,6 +647,7 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
   it('点玩法卡写入 lastModeKey，但不进入最近玩过、不跳页', async () => {
     loginAs();
     recordLobbyEnter('u1', 'doudizhu', 15);
+    recordRecentPlay('u1', 'doudizhu');
     stubFetch();
     const wrapper = mountLobby();
     await flushPromises();
@@ -645,7 +661,7 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     expect(prefs.recentModeKeys).toEqual(['doudizhu']);
   });
 
-  it('点底分卡进入玩法页并记录 lastBaseScore 与最近玩过', async () => {
+  it('点底分卡进入玩法页只记录 lastModeKey / lastBaseScore，不记录最近玩过', async () => {
     loginAs();
     stubFetch();
     const wrapper = mountLobby();
@@ -656,7 +672,7 @@ describe('Task 3：大厅恢复上次选择与最近玩过', () => {
     expect(loadLobbyPrefs('u1')).toMatchObject({
       lastModeKey: 'doudizhu',
       lastBaseScore: 15,
-      recentModeKeys: ['doudizhu'],
+      recentModeKeys: [],
     });
   });
 

@@ -324,7 +324,7 @@ function onTrustee(on: boolean): void {
       <text v-else class="pdk__phase">{{ view?.state ?? "等待发牌" }}</text>
     </view>
 
-    <view v-if="waitingForDeal" class="pdk__waiting">已进房，等待服务端发牌…</view>
+    <view v-if="waitingForDeal" class="pdk__waiting">已进房，等待发牌…</view>
     <template v-else>
       <!-- 2 人局桌面弱提示：.pdk 的直接子节点（top: 44% 以 .pdk 为基准，落在出牌行与动作栏之间） -->
       <view v-if="!settlementRevealed && playerCount === 2" class="pdk__two-center">

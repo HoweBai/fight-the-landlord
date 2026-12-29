@@ -74,6 +74,7 @@ export interface GameMode {
 import {
   DEFAULT_MAHJONG_VARIANT,
   GAME_META,
+  MAHJONG_VARIANTS,
   MAHJONG_RULE_SUMMARY,
   MAHJONG_XLCH_RULE_SUMMARY,
   MAHJONG_XZDD_HZ_RULE_SUMMARY,
@@ -81,7 +82,10 @@ import {
   MAHJONG_TDH_RULE_SUMMARY,
   MAHJONG_SX_RULE_SUMMARY,
   MAHJONG_ERMJ_RULE_SUMMARY,
+  isGameType,
+  resolveGameType,
   type GameType,
+  type GameView,
   type MahjongVariant,
 } from '@fight-the-landlord/protocol';
 
@@ -103,7 +107,7 @@ export const GAME_MODES = [
       '· 双方轮流抢地主，最多 5 次；每抢 1 次让牌数 +1（抢 4 次让牌 4 张、抢 5 次让牌 5 张）\n' +
       '· 地主并入 3 张地主牌共 24 张，先出完即胜；农民剩余手牌 ≤ 让牌数（即出牌数 ≥ 21 - 让牌数）即胜\n' +
       '· 牌型与三人斗地主一致；倍数 = 抢地主倍数（1+抢次数）× 2^炸弹数 × 春天/反春天（×2）\n' +
-      '· 二人场不补机器人、不开记牌器\n\n' +
+      '· 二人场为专属双人对局，不开记牌器\n\n' +
       '【叫抢地主】\n' +
       '每局发 54 张牌：每人 17 张，剩余 3 张为底牌。\n' +
       '叫抢流程（一轮制）：\n' +
@@ -251,7 +255,7 @@ export const GAME_MODES = [
       '【超时与托管】\n' +
       '· 首出：打出最小的单张\n' +
       '· 跟牌：打出能压过当前牌型的最小组合；压不过则过牌\n' +
-      '· 超时与托管使用同一套自动出牌逻辑；机器人只能看到自己的手牌和公开信息',
+      '· 超时与托管使用同一套自动出牌逻辑',
   },
 ] as const;
 
@@ -290,6 +294,58 @@ export function modeKeyOf(mode: Pick<GameMode, 'id' | 'variant'>): GameModeKey {
     return `${mode.id}:${mode.variant ?? DEFAULT_MAHJONG_VARIANT}` as GameModeKey;
   }
   return mode.id as GameModeKey;
+}
+
+function normalizeMahjongVariant(value: unknown): MahjongVariant | null {
+  return typeof value === 'string' && (MAHJONG_VARIANTS as readonly string[]).includes(value)
+    ? (value as MahjongVariant)
+    : null;
+}
+
+/**
+ * 从**服务端权威视图**（牌桌 view）取玩法卡片键；无 view / 坏形状（缺 roomCode/state）/
+ * 玩法解析失败 / 麻将 variant 非法 ⇒ null（调用方不得回落 `activeModeKey` 猜测——
+ * 那是上次大厅选择，不等于当前对局）。
+ */
+export function modeKeyFromView(view: unknown): GameModeKey | null {
+  if (typeof view !== 'object' || view === null) return null;
+  const rec = view as Record<string, unknown>;
+  if (typeof rec.roomCode !== 'string' || typeof rec.state !== 'string') return null;
+  try {
+    const gameType: GameType = resolveGameType(view as GameView);
+    if (gameType === GAME_META.mahjong.id) {
+      const rawVariant = rec.variant;
+      if (rawVariant !== undefined) {
+        const variant = normalizeMahjongVariant(rawVariant);
+        if (variant === null) return null;
+        return modeKeyOf({ id: gameType, variant });
+      }
+      return modeKeyOf({ id: gameType, variant: DEFAULT_MAHJONG_VARIANT });
+    }
+    return modeKeyOf({ id: gameType });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 从手动/建房 join 的 REST 回包（RoomInfo）取玩法卡片键：优先回包里的权威 `gameType`/`variant`，
+ * 缺失/坏值回落本次 join 解析出的 fallback（服务端已接受的请求参数）。
+ */
+export function modeKeyFromRoomInfo(
+  room: unknown,
+  fallbackGameType: GameType,
+  fallbackVariant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+): GameModeKey {
+  const rec =
+    typeof room === 'object' && room !== null ? (room as Record<string, unknown>) : {};
+  const gameType: GameType = isGameType(rec.gameType) ? rec.gameType : fallbackGameType;
+  if (gameType === GAME_META.mahjong.id) {
+    const variant =
+      normalizeMahjongVariant(rec.variant) ?? fallbackVariant;
+    return modeKeyOf({ id: gameType, variant });
+  }
+  return modeKeyOf({ id: gameType });
 }
 
 /**

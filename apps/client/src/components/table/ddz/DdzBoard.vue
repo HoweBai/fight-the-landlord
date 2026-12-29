@@ -585,7 +585,7 @@ function onTrustee(on: boolean): void {
       -->
 
       <view v-if="waitingForDeal" class="table__waiting"
-        >已进房，等待服务端发牌…</view
+        >已进房，等待发牌…</view
       >
 
       <template v-else>

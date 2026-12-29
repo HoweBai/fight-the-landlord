@@ -100,10 +100,10 @@ describe('N15：服务端踢线后的重连处置（R166）', () => {
     socket.emitDisconnect('io server disconnect');
 
     expect(reasons.map((r) => r.kind)).toEqual(['server_rejected']);
-    expect(reasons[0]!.message).toBe('当前客户端已暂停服务，请稍后再试或更换客户端');
+    expect(reasons[0]!.message).toBe('当前版本已暂停服务，请稍后再试或升级版本');
     expect(reasons[0]!.message, '不得再呈诊断串').not.toContain('服务端拒绝该连接');
     expect(reasons[0]!.message).not.toContain('10008');
-    expect(notices.some((n) => n.level === 'error' && n.text.includes('当前客户端已暂停服务'))).toBe(true);
+    expect(notices.some((n) => n.level === 'error' && n.text.includes('当前版本已暂停服务'))).toBe(true);
     // 终态桥：components 的 canRetry / message 都读这里的 deadCode
     expect(session.client.connectionState).toMatchObject({
       phase: 'dead',
@@ -134,7 +134,7 @@ describe('N15：服务端踢线后的重连处置（R166）', () => {
     socket.emitDisconnect('io server disconnect');
 
     expect(reasons.map((r) => r.kind)).toEqual(['server_rejected']);
-    expect(reasons[0]!.message).toBe('服务端主动断开了连接。');
+    expect(reasons[0]!.message).toBe('连接已断开，请重新连接');
     socket.emitConnect();
     await Promise.resolve();
     expect(socket.emittedOf('game.reconnect')).toHaveLength(0);

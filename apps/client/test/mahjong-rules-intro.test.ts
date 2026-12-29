@@ -115,8 +115,14 @@ describe('麻将规则介绍动态文案', () => {
     expect(body).toContain('封顶 5 番（×16）');
     expect(body).toContain('每杠 +1 番');
     expect(body).toMatch(/未启用：.*龙七对/);
-    expect(body).toContain('当前流程设置');
+    expect(body).toContain('流程设置');
     expect(body).not.toContain('默认封顶 6 番');
+    // 明细行结构化渲染（番种主行 + 缩进明细），双写锚点
+    const details = wrapper.findAll('.lobby__rule-detail');
+    expect(details.length).toBeGreaterThan(0);
+    expect(wrapper.find('.lobby__rule-detail-text').exists()).toBe(true);
+    expect(flat(wrapper.find('.lobby__rule-body').text())).toContain('任意合法胡牌型');
+    expect(flat(wrapper.find('.lobby__rule-detail').text())).not.toContain('平胡 1 番');
     expect(useGameStore().activeMode, '点 info 不得切换玩法').toBe(beforeMode);
     expect(calls.filter((u) => u.includes('/config')).length, '点开触发一次配置刷新')
       .toBe(beforeCalls + 1);

@@ -4,7 +4,7 @@ FROM node:20-slim
 WORKDIR /app
 
 # Install curl for health checks（`--no-install-recommends`：trivy DS-0029，M0.1 T7；
-# python3/make/g++ 就为 bcrypt 的 `--build-from-source`（见下方 install 段），都是显式依赖、
+# python3/make/g++ 保留用于原生模块源码编译兜底，都是显式依赖、
 # 不在 recommends 里，少装 recommended 包不影响该构建）
 RUN apt-get update && apt-get install -y --no-install-recommends curl python3 make g++ && rm -rf /var/lib/apt/lists/*
 
@@ -27,16 +27,13 @@ COPY packages/user-service ./packages/user-service
 # ⚠️ **故意**用 `--ignore-scripts`：本工作区会拖入 sqlite3（typeorm 的可选驱动），它的
 # `prebuild-install` 会在构建时去 GitHub 拉预编译包且**没有超时** —— 网络一抖就卡死整个
 # `docker compose build`（本机实测卡了 50 分钟，连带 api-gateway 永远轮不到重建）。
-# 但它同时会跳过 **bcrypt**（user-service 唯一真正需要的原生依赖）的编译 ⇒ 下一行
-# 用 `--build-from-source` **只**重建 bcrypt：不走网络，只用本镜像已有的 python3/make/g++，
-# 构建确定可重复。缺了它，user-service 会以
-# `MODULE_NOT_FOUND: .../bcrypt_lib.node` 崩溃重启（已实测）。
+# bcrypt@6 不再依赖 node-pre-gyp，包内自带 prebuilds/linux-x64/bcrypt.glibc.node，
+# `--ignore-scripts` 跳过 install 后在运行时由 node-gyp-build 直接加载预编译二进制；
+# 无需联网/重新编译（旧 bcrypt@5 的 node-pre-gyp 步骤已移除，2026-12-29）。
 # --frozen-lockfile：容器只 COPY 所需 workspace 子集，pnpm 按盘上实际存在的包对账；
 # 同一 commit 的依赖解析必须与已提交 pnpm-lock.yaml 完全一致（no-frozen 会静默改写 lockfile，
 # 实测会装出不同的 peer 布局）。2026-10-28 复刻容器上下文实验通过。
-RUN npm install -g pnpm@9.15.0 && pnpm install --frozen-lockfile --ignore-scripts \
- && cd node_modules/.pnpm/bcrypt@*/node_modules/bcrypt \
- && ./node_modules/.bin/node-pre-gyp install --fallback-to-build --build-from-source
+RUN npm install -g pnpm@9.15.0 && pnpm install --frozen-lockfile --ignore-scripts
 
 # Build the service（必须按依赖顺序：test-utils 是 protocol 测试文件的 import，先于 protocol；缺 protocol 时 shared 的 tsc 解析不到 @fight-the-landlord/protocol）
 RUN pnpm --filter @fight-the-landlord/test-utils build \

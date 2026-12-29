@@ -934,7 +934,7 @@ describe('血流成河 T27：大厅麻将双卡（复合键）/ xlch 门控 / �
     expect(body).toContain('番型与倍率');
     expect(body).toContain('封顶 5 番（×16）');
     expect(body).toContain('清七对 4 番（×8）');
-    expect(body).toContain('当前流程设置');
+    expect(body).toContain('流程设置');
     // 判别力：不得露出血战变体的规则视图（顶层镜像 / 旧单值）。
     expect(body).not.toContain('封顶 6 番（×32）');
     expect(body).not.toContain('清七对 5 番（×16）');

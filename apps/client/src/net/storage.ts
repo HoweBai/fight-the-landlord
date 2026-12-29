@@ -290,7 +290,7 @@ export function clearPendingCardCounterPurchase(): void {
  * 语义：
  *  - `lastModeKey` 卡片复合键（如 `mahjong:xlch` / `doudizhu`），空串 = 无；
  *  - `lastBaseScore` 只与 `lastModeKey` 配对（换玩法时清空）；
- *  - `recentModeKeys` 真正进入过玩法页的键，最新在前、去重、最多 3 个。
+ *  - `recentModeKeys` 真正进入牌桌/开过局的键（recordRecentPlay），最新在前、去重、最多 3 个。
  *
  * 存储内容视为不可信输入：**逐字段清洗**（单个字段非法只清洗该字段，其余合法字段保留）。
  * 无 uni 宿主 / 配额异常：读写不抛异常（读空、写 no-op）。
@@ -376,7 +376,7 @@ export function recordLobbyMode(userId: string, modeKey: string): void {
   });
 }
 
-/** 真正进入玩法页（点底分卡）时记录：更新上次选择 + 最近玩过（去重、最多 3 个、最新在前）。 */
+/** 进入开始游戏页（点底分卡）时记录上次选择/底分；不写「最近玩过」（那由 recordRecentPlay 负责）。 */
 export function recordLobbyEnter(userId: string, modeKey: string, baseScore: number): void {
   const key = cleanLobbyModeKey(modeKey);
   if (userId === '' || key === '') return;
@@ -385,6 +385,19 @@ export function recordLobbyEnter(userId: string, modeKey: string, baseScore: num
     userId,
     lastModeKey: key,
     lastBaseScore: cleanLobbyBaseScore(baseScore),
+    recentModeKeys: prev.recentModeKeys,
+  });
+}
+
+/** 真正进入牌桌/开局时记录「最近玩过」：去重、最多 3 个、最新在前；保留上次选择/底分。 */
+export function recordRecentPlay(userId: string, modeKey: string): void {
+  const key = cleanLobbyModeKey(modeKey);
+  if (userId === '' || key === '') return;
+  const prev = loadLobbyPrefs(userId);
+  writeLobbyPrefs({
+    userId,
+    lastModeKey: prev.lastModeKey,
+    lastBaseScore: prev.lastBaseScore,
     recentModeKeys: [key, ...prev.recentModeKeys.filter((k) => k !== key)].slice(
       0,
       LOBBY_RECENT_MAX,

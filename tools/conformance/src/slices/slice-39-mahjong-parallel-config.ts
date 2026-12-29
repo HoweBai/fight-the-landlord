@@ -399,11 +399,13 @@ export function halfVariantViolations(
 /** `ClientGameVariantConfig` 的 wire 键集（protocol §7.1；全部可选）。 */
 export const VARIANT_WIRE_KEYS = [
   'enabled',
+  'supportedPlayerCounts',
   'entryMultiplier',
   'baseScoreLevels',
   'freeRoomEnabled',
   'goldRoomEnabled',
   'friendRoomEnabled',
+  'exchangeThreeSelectable',
   'mahjongRules',
 ] as const;
 

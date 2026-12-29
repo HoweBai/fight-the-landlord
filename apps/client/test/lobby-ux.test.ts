@@ -1225,7 +1225,7 @@ describe('② 金币档位卡：门槛提示 / 余额不足置灰（§14）', ()
 
     await cards[1]!.trigger('click');
     expect(flat(wrapper.get('[data-notice-id="entry"] .notice__text').text()), '消息与服务端 14003 同形').toBe(
-      '金币不足：该场次需要 ≥ 800',
+      '金币不足：该场次需要金币 ≥ 800',
     );
     expect(useAuthStore().page, '已判明不足 ⇒ 不跳页').toBe('lobby');
 

@@ -44,6 +44,7 @@ import {
 import { useGameStore } from '../stores/game';
 import { findModeByKey, modeKeyOf } from '../gameModes';
 import { applyDdzRuleSnapshot, applyPdkRuleSnapshot } from '../game/rule-display';
+import { parseRuleDescription, type RuleSection } from '../game/rule-sections';
 
 const props = defineProps<{
   modeKey?: string;
@@ -228,9 +229,9 @@ function pickPdkSnapshot(raw: Record<string, unknown>): PdkRulesConfig | null {
 
 type RuleScope = 'view' | 'room' | 'global' | 'static';
 const SCOPE_LABEL: Record<RuleScope, string> = {
-  view: '本局规则（对局快照）',
-  room: '本房规则（房间快照）',
-  global: '全局配置（按最近配置）',
+  view: '本局规则',
+  room: '本房规则',
+  global: '全局配置',
   static: '通用规则说明',
 };
 
@@ -348,58 +349,10 @@ const resolved = computed<{
 
 const scopeLabel = computed(() => SCOPE_LABEL[resolved.value.scope]);
 
-/**
- * 把 description 纯字符串解析成结构化段数组（从 lobby 原样迁移）。
- *
- * 输入格式（gameModes.ts 的字符串约定）：
- *   【段标题】\n
- *   正文行…\n
- *   · 列表项…\n
- *   \n
- *   【下一段标题】\n
- *   …
- */
-interface RuleLine {
-  readonly type: 'text' | 'bullet';
-  readonly content: string;
-}
-interface RuleSection {
-  readonly title: string;
-  readonly lines: RuleLine[];
-}
+/** description 结构化段（格式与解析规则见 `game/rule-sections.ts`）。 */
 const ruleSections = computed<readonly RuleSection[]>(() => {
   if (!mode.value) return [];
-  const desc = resolved.value.description;
-  if (!desc) return [];
-
-  const sections: RuleSection[] = [];
-  // 按 \n\n 分段 —— gameModes.ts 里段之间都用双换行隔开
-  const rawSections = desc.split(/\n\n+/);
-  for (const raw of rawSections) {
-    const lines = raw.split('\n').map((l) => l.trimEnd());
-    if (lines.length === 0) continue;
-
-    // 首行是【xxx】段标题，正则去括号
-    const titleMatch = lines[0]?.match(/^【(.+?)】$/);
-    if (!titleMatch) continue;
-
-    const title = titleMatch[1]!;
-    const bodyLines: RuleLine[] = [];
-    for (const l of lines.slice(1)) {
-      const trimmed = l.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith('·')) {
-        bodyLines.push({
-          type: 'bullet',
-          content: trimmed.replace(/^·\s*/, ''),
-        });
-      } else {
-        bodyLines.push({ type: 'text', content: trimmed });
-      }
-    }
-    sections.push({ title, lines: bodyLines });
-  }
-  return sections;
+  return parseRuleDescription(resolved.value.description);
 });
 
 /** 当前选中的规则章节（左目录点击切换；越界由 activeIndex 收敛）。 */
@@ -530,7 +483,17 @@ watch(
               >{{ line.content }}</text>
               <view v-else class="rule-bullet" :class="`${prefix}__rule-bullet`">
                 <text class="rule-bullet-dot" :class="`${prefix}__rule-bullet-dot`">·</text>
-                <text class="rule-bullet-text" :class="`${prefix}__rule-bullet-text`">{{ line.content }}</text>
+                <view class="rule-bullet-body" :class="`${prefix}__rule-bullet-body`">
+                  <text class="rule-bullet-text" :class="`${prefix}__rule-bullet-text`">{{ line.content }}</text>
+                  <view
+                    v-for="(detail, di) in line.details"
+                    :key="di"
+                    class="rule-detail"
+                    :class="`${prefix}__rule-detail`"
+                  >
+                    <text class="rule-detail-text" :class="`${prefix}__rule-detail-text`">{{ detail }}</text>
+                  </view>
+                </view>
               </view>
             </template>
           </view>
@@ -695,6 +658,22 @@ watch(
   font-size: $ftl-font-md;
   line-height: 1.8;
 }
+.rule-bullet-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: $ftl-space-2;
+  min-width: 0;
+}
+.rule-detail {
+  padding-left: $ftl-space-6;
+  border-left: 2px solid rgba($ftl-gf-gold, 0.35);
+}
+.rule-detail-text {
+  color: rgba($ftl-color-on-primary, 0.72);
+  font-size: $ftl-font-sm;
+  line-height: 1.6;
+}
 /**
  * 关闭按钮样式自持：`@include ftl-btn` 提供骨架/干掉 uni-button ::after 细边；
  * 小号尺寸与次按钮语言（透明底 + night-soft 描边 + 白字）在此显式覆盖，
@@ -744,6 +723,7 @@ watch(
 .rule-body { color: $ftl-gf-ink-soft; }
 .rule-section-title { color: $ftl-gf-gold-light; }
 .rule-line, .rule-bullet-text { color: $ftl-gf-ink-soft; }
+.rule-detail-text { color: rgba($ftl-gf-ink-soft, 0.78); }
 .rule-scope { color: $ftl-gf-gold-light; }
 .rule-close { border-color: $ftl-gf-outline; color: $ftl-gf-ink; }
 </style>

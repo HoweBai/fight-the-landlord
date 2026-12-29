@@ -54,7 +54,7 @@ describe('RoomsService.join 的 xlch 关闸（T18 复审 / D6）', () => {
 
     expect(err).toMatchObject({
       code: ErrCode.GAME_UNAVAILABLE,
-      message: '房间玩法变体与客户端不符',
+      message: '房间玩法与当前选择不一致，请重新选择玩法',
     });
     expect(await redis.hgetall('room:XLCH02:seats')).toEqual({});
   });

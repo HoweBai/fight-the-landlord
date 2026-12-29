@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   MAHJONG_BASE_SUMMARY,
   MAHJONG_DEFAULT_SCORING,
+  MAHJONG_ERMJ_RULE_SUMMARY,
   MAHJONG_RULE_SUMMARY,
+  MAHJONG_SX_RULE_SUMMARY,
+  MAHJONG_TDH_RULE_SUMMARY,
   MAHJONG_TIMEOUT_SECTION,
   MAHJONG_XLCH_RULE_SUMMARY,
 } from './rule-summary';
@@ -43,6 +46,49 @@ describe('MAHJONG_RULE_SUMMARY fallback', () => {
     expect(MAHJONG_TIMEOUT_SECTION).toContain('托管');
     expect(MAHJONG_TIMEOUT_SECTION).not.toContain('强胡时=胡');
   });
+
+  it('全部静态麻将摘要与动态摘要均不出现「机器人」措辞', () => {
+    const texts = [
+      MAHJONG_RULE_SUMMARY,
+      MAHJONG_XLCH_RULE_SUMMARY,
+      MAHJONG_XZDD_HZ_RULE_SUMMARY,
+      MAHJONG_XLCH_HZ_RULE_SUMMARY,
+      MAHJONG_TDH_RULE_SUMMARY,
+      MAHJONG_SX_RULE_SUMMARY,
+      MAHJONG_ERMJ_RULE_SUMMARY,
+      buildMahjongRuleSummary(chengdu),
+      buildMahjongRuleSummary(chengdu, 'sx'),
+      buildMahjongRuleSummary(chengdu, 'tdh'),
+      buildMahjongRuleSummary(chengdu, 'ermj'),
+    ];
+    // 需要导入静态变体常量：通过汇总断言覆盖
+    for (const text of texts) expect(text).not.toContain('机器人');
+  });
+
+  it('默认计分与动态番表使用「主行 + - 明细行」结构化格式', () => {
+    expect(MAHJONG_DEFAULT_SCORING).toContain('· 默认流程\n- 最后 4 张能胡必胡');
+    const text = buildMahjongRuleSummary(chengdu);
+    const fanLine = text.split('\n').find((l) => l.startsWith('· 平胡 1 番（×1）'));
+    expect(fanLine, '平胡主行只放番种与番值').toBe('· 平胡 1 番（×1）');
+    expect(text).toContain('- 任意合法胡牌型；不是其他主番时的兜底。');
+    expect(text).toContain('- 例：1-2-3万 4-5-6万 7-8-9筒 3-4-5条 9-9条');
+    expect(text).toContain('- ⚠ 即使番值配成 0，引擎仍按兜底 1 番处理。');
+    expect(text).toContain('· 计分方式：命名番表');
+    expect(text).toContain('· 自摸：每家多付 1×底');
+  });
+
+  it('流程设置与各变体设置段拆为短行，且不再出现「当前 … 设置」标题', () => {
+    const text = buildMahjongRuleSummary(chengdu);
+    expect(text).toContain('【流程设置】');
+    expect(text).not.toContain('当前流程设置');
+    expect(text.split('\n')).toContain('· 换三张：开（方向：随机）');
+    expect(text.split('\n')).not.toContain('· 换三张：开（方向：随机）；定缺：必选');
+    for (const variant of ['sx', 'tdh', 'ermj'] as const) {
+      expect(buildMahjongRuleSummary(chengdu, variant), `${variant} 标题不得带当前`).not.toMatch(
+        /当前[^\n]*设置/,
+      );
+    }
+  });
 });
 
 import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
@@ -59,7 +105,7 @@ describe('buildMahjongRuleSummary', () => {
   it('默认成都：动态段替换默认计分，含封顶/主番/流程/未启用', () => {
     const text = buildMahjongRuleSummary(chengdu);
     expect(text).toContain('【番型与倍率】');
-    expect(text).toContain('【当前流程设置】');
+    expect(text).toContain('【流程设置】');
     expect(text).not.toContain('默认封顶 6 番');
     expect(text).toContain('封顶 6 番（×32）');
     expect(text).toContain('清七对 5 番（×16）');
@@ -68,7 +114,7 @@ describe('buildMahjongRuleSummary', () => {
     const s = sections(text);
     expect(s.map((x) => x.title)).toEqual([
       '基本规则', '血战到底', '刮风下雨', '番型与倍率',
-      '当前流程设置', '超时与托管',
+      '流程设置', '超时与托管',
     ]);
     for (const section of s) expect(section.lines.length, section.title).toBeGreaterThan(0);
   });
@@ -98,7 +144,7 @@ describe('buildMahjongRuleSummary', () => {
   it('全 0 ⇒ 明确提示未配置任何番型', () => {
     const zero = { ...chengdu, fanTable: {}, optionalFans: { ...chengdu.optionalFans } };
     const text = buildMahjongRuleSummary(zero);
-    expect(text).toContain('当前未配置任何番型');
+    expect(text).toContain('未配置任何番型');
     expect(text).not.toContain('清七对 5 番');
   });
 
@@ -173,12 +219,12 @@ describe('buildMahjongRuleSummary(rules, variant)：按变体的流程段', () =
     expect(text).toContain('清七对 5 番（×16）');
     expect(text).toContain('未启用：');
     expect(text).not.toContain('默认封顶 6 番');
-    // 当前流程设置段照常输出（两种变体共用同一套配置项）
-    expect(text).toContain('【当前流程设置】');
+    // 流程设置段照常输出（两种变体共用同一套配置项）
+    expect(text).toContain('【流程设置】');
     expect(text).toContain('最后 4 张：能胡必胡');
     const s = sections(text);
     expect(s.map((x) => x.title)).toEqual([
-      '基本规则', '血流成河', '刮风下雨', '番型与倍率', '当前流程设置', '超时与托管',
+      '基本规则', '血流成河', '刮风下雨', '番型与倍率', '流程设置', '超时与托管',
     ]);
     for (const section of s) expect(section.lines.length, section.title).toBeGreaterThan(0);
   });
@@ -257,7 +303,7 @@ describe('红中变体规则摘要', () => {
     expect(text).toContain('红中');
     expect(text).toContain('带红中');
     expect(text).toContain('金钩钓');
-    expect(text).toContain('当前流程设置');
+    expect(text).toContain('流程设置');
     expect(text).toContain('【红中规则】');
     expect(text).not.toContain('108 张');
   });

@@ -496,7 +496,7 @@ async function handleMatch(
       matchProfileId !== undefined &&
       !deps.configCache.mahjongExchangeThreeSelectable(matchVariant)
     ) {
-      return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+      return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
     }
   }
   /**
@@ -718,7 +718,7 @@ async function handleMatch(
     // 读（2026-12-05 两变体完整平行；缺键回落 xzdd → 10）；xzdd/其它玩法逐字不变。
     const needed = baseScore * deps.configCache.entryMultiplier(matchGameType, matchVariant);
     if (balance < needed) {
-      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要 ≥ ${needed}`);
+      return fail(ErrCode.E_ENTRY_THRESHOLD, `金币不足：该场次需要金币 ≥ ${needed}`);
     }
   }
 
@@ -846,7 +846,7 @@ async function handleJoin(
    *（不返回 pdk 视图、不占座）。
    */
   if (roomGameType !== (gameType ?? DEFAULT_GAME_TYPE)) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与客户端不符');
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
   }
 
   /**
@@ -865,26 +865,26 @@ async function handleJoin(
       // 与 REST `RoomsService.join` 同语义：带房间规则快照的麻将房只校验变体一致，
       // 忽略客户端大厅 profileId / exchangeThreeSelectable 门控。
       if (resolved.baseVariant !== roomVariant) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
       }
     } else {
       const roomCanonical = room.profileId ?? roomVariant;
       const reqCanonical = resolved.profileId ?? resolved.baseVariant;
       if (roomCanonical !== reqCanonical || resolved.baseVariant !== roomVariant) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+        return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
       }
       if (
         resolved.option &&
         !deps.configCache.mahjongExchangeThreeSelectable(resolved.baseVariant)
       ) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
       }
       if (room.profileId !== undefined && !deps.configCache.mahjongExchangeThreeSelectable(roomVariant)) {
-        return fail(ErrCode.GAME_UNAVAILABLE, '该变体未开放大厅换三张选项');
+        return fail(ErrCode.GAME_UNAVAILABLE, '该玩法暂不支持换三张选项');
       }
     }
   } else if (roomVariant !== (variant ?? DEFAULT_MAHJONG_VARIANT)) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符');
+    return fail(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法');
   }
   /**
    * 血流成河 T16（spec §4.5.4 / D6）+ 麻将两变体（B3 / spec §6.2 执法点 4）：
@@ -905,10 +905,10 @@ async function handleJoin(
 
   // 斗地主 2 人竞技版 / 麻将 tdh 2 人：WS 入座客户端能力校验（人数闸已在上面统一检查）。
   if (roomGameType === 'doudizhu' && room.maxPlayers === 2 && playerCount !== 2) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人斗地主，请更新客户端');
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人斗地主，请更新版本后再试');
   }
   if (roomGameType === 'mahjong' && roomVariant === 'ermj' && playerCount !== 2) {
-    return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人麻将，请更新客户端');
+    return fail(ErrCode.GAME_UNAVAILABLE, '暂不支持 2 人麻将，请更新版本后再试');
   }
   if (roomGameType === 'mahjong' && roomVariant === 'tdh' && room.maxPlayers === 2 && playerCount !== 2) {
     return fail(ErrCode.GAME_UNAVAILABLE, '当前客户端暂不支持 2 人推倒胡，请更新客户端');

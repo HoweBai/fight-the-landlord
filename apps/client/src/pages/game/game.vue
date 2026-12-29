@@ -82,6 +82,7 @@ import {
   clearPendingCardCounterPurchase,
   loadPendingCardCounterPurchase,
   savePendingCardCounterPurchase,
+  recordRecentPlay,
   PENDING_CARD_COUNTER_TTL_MS,
   type PendingCardCounterPurchase,
 } from "../../net/storage";
@@ -89,7 +90,7 @@ import { refreshClientConfig, refreshMahjongRules } from "../../composables/useC
 import { useAuthStore } from "../../stores/auth";
 import { useGameStore } from "../../stores/game";
 import { usePageAlignment } from "../../composables/usePageAlignment";
-import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyOf } from "../../gameModes";
+import { DEFAULT_MODE_ID, findMode, findModeByKey, modeKeyFromRoomInfo, modeKeyOf } from "../../gameModes";
 import { modeIconSrc } from "../../game/ui-icons";
 import { loadAudioPrefs, playBgm, stopBgm, isMusicOn, isSfxOn, setMusicOn, setSfxOn, getVolume, setVolume } from "../../audio";
 import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../feedback/haptics";
@@ -230,7 +231,7 @@ const playerCountHint = computed(() => {
   const count = store.effectivePlayerCount;
   if (store.activeGameType === GAME_META.doudizhu.id) {
     if (count === 3) return '推荐 · 三人经典：一名地主对战两名农民';
-    if (count === 2) return '二人竞技版：专属二人规则，不补机器人、不支持记牌器';
+    if (count === 2) return '二人竞技版：专属二人规则，不支持记牌器';
   }
   return `以 ${count} 人开始对局`;
 });
@@ -1321,7 +1322,7 @@ async function buyCardCounter(kind: "game" | "hour"): Promise<void> {
   if (unitPrice === null || unitPrice <= 0) return;
   const totalPrice = unitPrice * count;
   if (ccBlocked(totalPrice)) {
-    setCcError(ccBlockWarning.value || "金币不足");
+    setCcError(ccBlockWarning.value || "金币不足，请先补充金币");
     return;
   }
   const label =
@@ -1403,11 +1404,11 @@ async function sendCardCounterPurchase(pending: PendingCardCounterPurchase): Pro
       }
       case ErrCode.E_CARD_COUNTER_REQUEST_CONFLICT:
         clearPendingCardCounterPurchase();
-        setCcError("请求号冲突，请重新购买");
+        setCcError("购买未完成，请重新购买");
         return;
       case ErrCode.E_INSUFFICIENT_FUNDS:
         clearPendingCardCounterPurchase();
-        setCcError("金币不足");
+        setCcError("金币不足，请先补充金币");
         return;
       case ErrCode.E_CARD_COUNTER_UNAVAILABLE:
         clearPendingCardCounterPurchase();
@@ -1934,6 +1935,14 @@ async function join(
     store.setRoom(code, typeof data?.seat === "number" ? data.seat : -1);
     store.applyRoomState({ players: data?.players ?? [] });
     store.setRoomSnapshot(seated.data ?? null);
+    recordRecentPlay(
+      auth.userId,
+      modeKeyFromRoomInfo(
+        seated.data,
+        store.activeGameType,
+        variant ?? DEFAULT_MAHJONG_VARIANT,
+      ),
+    );
     auth.navigate("table");
   } catch (e) {
     if (e instanceof ConnectionDeadError) return;
@@ -2071,7 +2080,7 @@ async function createAndJoin(replayed = false) {
     roomCode = (res.data?.code ?? "").trim().toUpperCase();
     if (!roomCode) {
       // 服务端没给房号就没法进房：如实报错，**不**编一个房号
-      showGameError("game-error", "创建房间失败：服务端未返回房号");
+      showGameError("game-error", "创建房间失败，未获取到房间号，请重试");
       return;
     }
     joinCode.value = roomCode;

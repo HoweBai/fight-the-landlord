@@ -228,10 +228,11 @@ describe('ermj 规则摘要', () => {
     expect(buildMahjongRuleSummary(undefined, 'ermj')).toBe(MAHJONG_ERMJ_RULE_SUMMARY);
     const defRules = mahjongRulesClientView(parseMahjongRules({ preset: 'ermj' }));
     const def = buildMahjongRuleSummary(defRules, 'ermj');
-    expect(def).toContain('当前二人麻将设置');
+    expect(def).toContain('二人麻将设置');
     expect(def).toContain('无门槛');
     expect(def).toContain('无封顶');
     expect(def).toContain('不设即时杠分');
+    expect(def).not.toContain('流局杠分');
     const customRules = mahjongRulesClientView(
       parseMahjongRules({
         preset: 'ermj',

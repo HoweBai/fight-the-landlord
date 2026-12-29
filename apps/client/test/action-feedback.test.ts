@@ -32,13 +32,13 @@ import { collectSourceFiles, stripComments } from './helpers/source-scan';
 
 describe('➎ 错误码 → 人话（只做文案，不做规则判定）', () => {
   it.each([
-    [ErrCode.ILLEGAL_ACTION, '服务端判定这手牌不合法，换一手再试'],
-    [ErrCode.INVALID_CARDS, '选中的牌无法组成合法牌型（服务端判定）'],
+    [ErrCode.ILLEGAL_ACTION, '这手牌不符合规则，换一手再试'],
+    [ErrCode.INVALID_CARDS, '选中的牌不能组成合法牌型，请重新选择'],
     [ErrCode.VERSION_CONFLICT, '牌局状态有更新，正在同步…'],
     [ErrCode.GAME_OVER, '本局已经结束'],
     [ErrCode.RATE_LIMITED, '操作太频繁，请稍后再试'],
     [ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试'],
-    [ErrCode.ACTION_TIMEOUT, '这一步超时了，已由服务端处理'],
+    [ErrCode.ACTION_TIMEOUT, '这一步超时了，已自动处理'],
     [ErrCode.GAME_NOT_STARTED, '本局还没开始'],
     /**
      * 2026-10-13 用户反馈补登：13010 此前**没有表项** ⇒ 重连失败时玩家看到的是

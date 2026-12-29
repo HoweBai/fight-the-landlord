@@ -23,6 +23,8 @@ import {
 } from '../net/session';
 import { useGameStore } from '../stores/game';
 import { bindAuthRuntime, useAuthStore } from '../stores/auth';
+import { recordRecentPlay } from '../net/storage';
+import { modeKeyOf } from '../gameModes';
 import { startAppVisibility, type VisibilityController } from './useAppVisibility';
 import { startIdleWatch, type IdleWatchController } from './useIdleWatch';
 import { createSessionNoticeController } from './sessionNotice';
@@ -201,6 +203,7 @@ export function createSessionOptions(
     variant?: MahjongVariant,
     playerCount?: number,
     profileId?: string,
+    recordPlay = false,
   ): Promise<void> {
     const client = sessionRef.client;
     if (!client) return;
@@ -248,6 +251,15 @@ export function createSessionOptions(
      */
     const data = outcome.data as { players?: RoomPlayerLike[] } | undefined;
     store.applyRoomState({ players: data?.players ?? [] });
+    if (recordPlay) {
+      recordRecentPlay(
+        auth.userId,
+        modeKeyOf({
+          id: gameType,
+          variant: gameType === 'mahjong' ? variant ?? DEFAULT_MAHJONG_VARIANT : undefined,
+        }),
+      );
+    }
     auth.navigate('table');
   }
 
@@ -280,6 +292,7 @@ export function createSessionOptions(
        * 回写 `activeVariant`，并原样传给 `joinMatchedRoom`（xlch 房缺键/错键 ⇒ 12012）。
        */
       const variant: MahjongVariant = payload.variant ?? DEFAULT_MAHJONG_VARIANT;
+      const serverGameType = isGameType(payload.gameType);
       store.setActiveMode(gameType, variant);
       store.setPlayerCount(payload.playerCount ?? 3);
       if (gameType === 'mahjong' && payload.profileId !== undefined) {
@@ -293,7 +306,14 @@ export function createSessionOptions(
       // R49：已成局 → 匹配中状态终止（大厅按钮不再是「正在匹配…」）
       store.setMatching(false);
       // R50：§8.2 —— 收到推送后**主动进房**，成功才导航。
-      void joinMatchedRoom(payload.roomCode, gameType, variant, payload.playerCount, payload.profileId);
+      void joinMatchedRoom(
+        payload.roomCode,
+        gameType,
+        variant,
+        payload.playerCount,
+        payload.profileId,
+        serverGameType,
+      );
     },
     onRoomState: (payload) => {
       // 房态推送同样携带玩法/人数（旧服务端缺省 ⇒ 不清写）。

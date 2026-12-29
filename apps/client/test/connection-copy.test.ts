@@ -45,7 +45,7 @@ describe('连接文案单一真源', () => {
     const copy = connectionDeadCopy({ ...base, deadReason: 'server_rejected', deadCode: null });
     expect(copy.canRetry).toBe(true);
     expect(copy.canRelogin).toBe(true);
-    expect(copy.message).toBe('服务端主动断开了连接。');
+    expect(copy.message).toBe('连接已断开，请重新连接');
   });
 
   it('握手拒绝码使用对应友好文案（以 11005 设备绑定为例）', () => {

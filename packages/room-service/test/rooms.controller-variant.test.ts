@@ -240,7 +240,7 @@ describe('POST /api/rooms/:code/join 的 variant（T18）', () => {
 
   it('variant 透传给 service；xlch 房错变体 ⇒ service 12012 映射 HTTP 400（不吞变体）', async () => {
     rooms.join.mockRejectedValueOnce(
-      new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法变体与客户端不符'),
+      new DomainError(ErrCode.GAME_UNAVAILABLE, '房间玩法与当前选择不一致，请重新选择玩法'),
     );
 
     const err = await controller

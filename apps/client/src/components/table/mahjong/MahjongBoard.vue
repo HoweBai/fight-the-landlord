@@ -1466,7 +1466,7 @@ function onMeldPopDone(key: string) {
       </view>
     </view>
 
-    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待服务端发牌…</view>
+    <view v-if="waitingForDeal" class="mj__waiting">已进房，等待发牌…</view>
     <template v-else>
       <view v-if="view?.ghostIndicator" class="mj__ghost-indicator">
         <text>翻鬼：{{ tileLabel(view.ghostIndicator) }}</text>

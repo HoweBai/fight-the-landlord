@@ -277,7 +277,7 @@ const levelsEmpty = ref(false);
 function setLevelsFailure(): void {
   levelsFailed.value = true;
   levelsEmpty.value = false;
-  notices.setNotice("levels", "档位表加载失败，请稍后重试", {
+  notices.setNotice("levels", "场次信息加载失败，请稍后重试", {
     level: "error",
     durationMs: 0,
     priority: "critical",
@@ -290,7 +290,7 @@ function setLevelsFailure(): void {
  * 门槛提示（② §14）：点**已判明余额不足**的档位卡时走浮层 `entry` 项（warn，6s 自消）。
  *
  * ⚠️ 文案与服务端 14003 的 `message` 逐字同形（`room-service` 的
- * `金币不足：该场次需要 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
+ * `金币不足：该场次需要金币 ≥ ${needed}`）：这条是**本地已知事实**的就地展示（余额与门槛
  * 都在手上），**不替代**服务端的 14003 —— 真正发匹配时若仍不足，服务端那条 TOAST
  * （直接展示服务端 message，§10）才是权威。
  */
@@ -441,7 +441,7 @@ function selectMode(key: string) {
   levelsEmpty.value = levels.length === 0;
   // 切玩法后场次可能不再可用（如金币场只在斗地主开）⇒ 回落到该玩法可用场次。
   repairRoomMode();
-  // 只记「上次选择」；「最近玩过」只在真正点底分卡进入玩法页时记（enterLevel）。
+  // 只记「上次选择」；「最近玩过」由真正进牌桌/开局时记录（recordRecentPlay）。
   recordLobbyMode(auth.userId, key);
 }
 
@@ -533,19 +533,14 @@ function enterLevel(baseScore: number, variant: MahjongVariant) {
   markSelectionTouched();
   const need = lockedNeed(baseScore);
   if (need !== null) {
-    notices.setNotice('entry', `金币不足：该场次需要 ≥ ${need}`, { level: 'warn' });
+    notices.setNotice('entry', `金币不足：该场次需要金币 ≥ ${need}`, { level: 'warn' });
     return;
   }
   store.setSelectedBaseScore(baseScore);
   if (store.activeMode === GAME_META.mahjong.id) {
     store.setActiveMode(store.activeMode, variant);
   }
-  const enteredKey = store.activeModeKey;
-  recordLobbyEnter(auth.userId, enteredKey, baseScore);
-  recentModeKeys.value = [
-    enteredKey,
-    ...recentModeKeys.value.filter((k) => k !== enteredKey),
-  ].slice(0, 3);
+  recordLobbyEnter(auth.userId, store.activeModeKey, baseScore);
   auth.navigate("game");
 }
 
@@ -1417,9 +1412,9 @@ onUnmounted(() => stopBgm());
             三态互斥（Task 8）：失败 / 空表 / 加载中 —— 都是**静态状态位**，
             具体原因与「重试」出口在浮层 `levels` 项（关掉浮层后仍能区分三种状态）。
           -->
-          <text v-else-if="levelsFailed" class="lobby__levels-empty">档位表加载失败，请稍后重试</text>
-          <text v-else-if="levelsEmpty" class="lobby__levels-empty">档位表为空，暂无可用档位</text>
-          <text v-else class="lobby__levels-empty">底分档位表加载中…</text>
+          <text v-else-if="levelsFailed" class="lobby__levels-empty">场次信息加载失败，请稍后重试</text>
+          <text v-else-if="levelsEmpty" class="lobby__levels-empty">暂无可选场次</text>
+          <text v-else class="lobby__levels-empty">场次加载中…</text>
         </view>
       </view>
 

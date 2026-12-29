@@ -69,4 +69,12 @@ describe('跑得快大厅规则文案（审查 P0-4）', () => {
       expect(text, `不得出现斗地主概念：${forbidden}`).not.toContain(forbidden);
     }
   });
+
+  it('全部玩法规则文案不出现「机器人」措辞', () => {
+    for (const mode of GAME_MODES) {
+      expect(mode.description ?? '', `${mode.name} 规则介绍不得出现机器人`).not.toContain(
+        '机器人',
+      );
+    }
+  });
 });

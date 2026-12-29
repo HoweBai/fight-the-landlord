@@ -22,6 +22,7 @@ import {
   DEFAULT_ERMJ_RULES_CONFIG,
   DEFAULT_ERMJ_RULES_INPUT,
   ErrCode,
+  parseConfigValue,
   type ErmjRoomRulesOverrides,
   type ErmjRulesConfig,
   type ErmjRulesInput,
@@ -620,13 +621,33 @@ async function runBranchGame(
   }
 }
 
+
+/** 键序无关 JSON（admin 规范化往返可能重排对象键顺序；比较语义等价）。 */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    return `{${Object.keys(rec)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export async function runSlice43(): Promise<{ passed: string[] }> {
   const checks = new Checks();
   const admin = await adminLogin();
   const cfg = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
   const config = cfg.body?.data?.config ?? {};
 
-  const allKeys = [MASTER_KEY, ...RISK_PREDICATE_KEYS, ...ERMJ_CONFIG_KEYS];
+  const allKeys = [
+    MASTER_KEY,
+    ...RISK_PREDICATE_KEYS,
+    ...ERMJ_CONFIG_KEYS,
+    // ⑤ 非 ermj 带 ermjRules 负例走 xzdd practice 建房：需先确保 xzdd 好友房开闸（独立跑时种子为 false）
+    'game.mahjong.xzdd.friendRoomEnabled',
+  ];
   const prev = new Map<string, unknown>();
   for (const key of allKeys) {
     checks.that(
@@ -674,9 +695,12 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
     const after = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
     const afterCfg = after.body?.data?.config ?? {};
     for (const [key, value] of prev) {
+      // admin PUT 会把稀疏规则输入规范化为完整 MahjongRulesConfig；还原比对按同一规范化口径。
+      const expected =
+        key === ERMJ_RULES_KEY ? parseConfigValue(key, value) : value;
       checks.eq(
-        JSON.stringify(afterCfg[key]?.value),
-        JSON.stringify(value),
+        canonicalJson(afterCfg[key]?.value),
+        canonicalJson(expected),
         `还原后读数 ${key} = 快照原值`,
       );
     }
@@ -688,6 +712,7 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
     await putOrThrow(admin, ERMJ_RULES_KEY, DEFAULT_ERMJ_RULES_INPUT);
     await putOrThrow(admin, 'game.mahjong.ermj.freeRoomEnabled', true);
     await putOrThrow(admin, 'game.mahjong.ermj.friendRoomEnabled', true);
+    await putOrThrow(admin, 'game.mahjong.xzdd.friendRoomEnabled', true);
     await putOrThrow(admin, 'game.mahjong.ermj.enabled', false);
     await putOrThrow(admin, MASTER_KEY, true);
     await sleep(5000);

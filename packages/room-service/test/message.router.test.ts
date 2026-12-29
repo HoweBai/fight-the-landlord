@@ -713,7 +713,7 @@ describe('routeClientMessage', () => {
 
       expect(ack.code).toBe(ErrCode.E_ENTRY_THRESHOLD); // 14003
       expect(ack.code).toBe(14003);
-      expect(ack.message).toBe('金币不足：该场次需要 ≥ 150'); // needed = 15 × 10（须含具体金额）
+      expect(ack.message).toBe('金币不足：该场次需要金币 ≥ 150'); // needed = 15 × 10（须含具体金额）
       expect(match.addToQueue).not.toHaveBeenCalled();
     });
 
@@ -762,7 +762,7 @@ describe('routeClientMessage', () => {
         );
 
         expect(ack.code, `pdk ${playerCount}p 149`).toBe(14003);
-        expect(ack.message).toBe('金币不足：该场次需要 ≥ 150');
+        expect(ack.message).toBe('金币不足：该场次需要金币 ≥ 150');
         expect(match.addToQueue).not.toHaveBeenCalled();
 
         currency.get.mockResolvedValue({

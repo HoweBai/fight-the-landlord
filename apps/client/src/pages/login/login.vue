@@ -290,13 +290,15 @@ async function submit() {
 <style scoped lang="scss">
 @import "../../styles/animations.scss";
 
+$login-panel-top: 76px;
+
 .login {
   position: relative;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   padding: $ftl-space-6;
-  overflow-y: auto;
+  overflow: hidden;
 }
 .login--boot { display: flex; align-items: center; justify-content: center; }
 .login__boot { display: flex; flex-direction: column; align-items: center; gap: $ftl-space-6; }
@@ -345,13 +347,16 @@ async function submit() {
 .login__panel {
   position: absolute;
   right: 90px;
-  top: 76px;
+  top: $login-panel-top;
   box-sizing: border-box;
   width: 540px;
+  max-height: calc(100% - $login-panel-top - $ftl-space-6);
   padding: $ftl-space-7 $ftl-space-8 $ftl-space-6;
   display: flex;
   flex-direction: column;
   gap: $ftl-space-4;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: $ftl-hairline solid $ftl-gf-outline;
   border-radius: $ftl-radius-lg;
   background: $ftl-gf-paper;
@@ -360,6 +365,8 @@ async function submit() {
   background-size: 128px 128px;
   box-shadow: $ftl-gf-shadow-card;
 }
+.login__panel > view,
+.login__panel > text { flex-shrink: 0; }
 .login__card-title { text-align: center; font-size: $ftl-font-lg; font-weight: 700; color: $ftl-gf-ink; letter-spacing: 3px; }
 .login__card-rule { height: $ftl-hairline; background: linear-gradient(90deg, transparent, $ftl-gf-gold, transparent); }
 

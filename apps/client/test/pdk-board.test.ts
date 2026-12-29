@@ -953,7 +953,7 @@ describe('S6.1：壳对 2/4/5 人的处置', () => {
 
     expect(store.view, '不支持的人数必须复位（不渲染成 3 人桌）').toBeNull();
     expect(auth.page).toBe('lobby');
-    expect(wrapper.text()).toContain('当前客户端暂不支持该人数的跑得快');
+    expect(wrapper.text()).toContain('暂不支持该人数的跑得快');
     const leaves = socket.emittedOf('room.leave');
     expect(leaves, '退房必须带 roomCode').toHaveLength(1);
     expect(leaves[0]!.env.payload).toEqual({ roomCode: 'PDK1' });
