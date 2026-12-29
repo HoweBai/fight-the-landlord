@@ -23,7 +23,7 @@ import type { ScanReason } from './reviews.service';
  *  - `pairFrequency`：PDK 2 人固定对子 ≥10 局（「24h」口径，扫窗 26h，吸收 C1 晚到）；
  *  - `highRake`：金币局（`mode='gold'`）「24h」口径 ≥20 局，且获胜局对应 settle op 的
  *    `Σmax(burned_rake)` ≥5000（同 ref 取最大；NULL 跳过）。
- *  对子两侧账号都记命中；四信号合并为评分的一项 `hit3`（`ScanService` 侧）。
+ *  对子两侧账号都记命中；四信号合并为评分的一项 `hit3`（`ScanService` 侧）。麻将同接入四信号（2 人对子只对 player_count=2）。
  *
  * ─── 窗口（spec D3）─────────────────────────────────────────────────────
  *  - 7d = `FUND_WINDOW_7D_MS`；
@@ -239,6 +239,68 @@ export const FUND_WIN_REFS_PDK_SQL =
   'LIMIT ?';
 
 /**
+ * ②c 同设备同桌 · 麻将（params 同 ①，但前两参为麻将 BIGINT ended_at，绑 number；
+ * 后两参为 user_devices DATETIME，绑 Date；表 = `_mahjong`）。
+ */
+export const FUND_SAME_DEVICE_MAHJONG_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ a.user_id AS user_a, b.user_id AS user_b, d.device_id AS device_id, COUNT(*) AS games ` +
+  'FROM game_record_players_mahjong a ' +
+  'JOIN game_record_players_mahjong b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+  'JOIN game_records_mahjong r ON r.id = a.record_id ' +
+  'JOIN user_devices d ON d.user_id = a.user_id ' +
+  'JOIN user_devices e ON e.user_id = b.user_id AND e.device_id = d.device_id ' +
+  "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+  "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND d.last_seen_at >= ? AND e.last_seen_at >= ? " +
+  'GROUP BY a.user_id, b.user_id, d.device_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games DESC, a.user_id ASC, b.user_id ASC, d.device_id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ③c 麻将 2 人对子（7d 聚合 + 26h 条件计数；胜口径 = score_change > 0 且非 burn 花猪座）。
+ * params: `[cutoff26h:number, from7d:number, now:number, min7d:number, limit:number]`
+ */
+export const FUND_PAIR_MAHJONG_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ a.user_id AS user_a, b.user_id AS user_b, COUNT(*) AS games_7d, SUM(CASE WHEN a.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', a.seat)) THEN 1 ELSE 0 END) AS wins_a, SUM(CASE WHEN b.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', b.seat)) THEN 1 ELSE 0 END) AS wins_b, COALESCE(SUM(a.money_delta), 0) AS net_a, COALESCE(SUM(b.money_delta), 0) AS net_b, SUM(CASE WHEN r.ended_at >= ? THEN 1 ELSE 0 END) AS games_24h ` +
+  'FROM game_record_players_mahjong a ' +
+  'JOIN game_record_players_mahjong b ON b.record_id = a.record_id AND b.user_id IS NOT NULL AND a.user_id < b.user_id AND b.is_robot = 0 ' +
+  'JOIN game_records_mahjong r ON r.id = a.record_id ' +
+  "JOIN users ua ON ua.id = a.user_id AND ua.status='active' " +
+  "JOIN users ub ON ub.id = b.user_id AND ub.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.player_count = 2 AND r.mode IN ('random','gold') AND a.user_id IS NOT NULL AND a.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = a.record_id AND x.is_robot = 1) " +
+  'GROUP BY a.user_id, b.user_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games_7d DESC, a.user_id ASC, b.user_id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ⑥b 金币局局数 · 麻将（params 同 ④，但时间绑 number；表 = `_mahjong`）。
+ */
+export const FUND_RAKE_COUNTS_MAHJONG_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ p.user_id AS user_id, COUNT(*) AS games ` +
+  'FROM game_record_players_mahjong p ' +
+  'JOIN game_records_mahjong r ON r.id = p.record_id ' +
+  "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 " +
+  'GROUP BY p.user_id ' +
+  'HAVING COUNT(*) >= ? ' +
+  'ORDER BY games DESC, p.user_id ASC ' +
+  'LIMIT ?';
+
+/**
+ * ⑦b 金币局胜局 ref · 麻将（params 同 ⑤；时间绑 number；胜口径同对子）。
+ */
+export const FUND_WIN_REFS_MAHJONG_SQL =
+  `SELECT /*+ MAX_EXECUTION_TIME(${FUND_QUERY_MAX_EXECUTION_MS}) */ p.user_id AS user_id, r.room_code AS room_code, r.game_version AS game_version ` +
+  'FROM game_record_players_mahjong p ' +
+  'JOIN game_records_mahjong r ON r.id = p.record_id ' +
+  "JOIN users u ON u.id = p.user_id AND u.status='active' " +
+  "WHERE r.ended_at >= ? AND r.ended_at < ? AND r.mode = 'gold' AND p.user_id IS NOT NULL AND p.is_robot = 0 AND p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) " +
+  'ORDER BY p.id ASC ' +
+  'LIMIT ?';
+
+/**
  * ⑧ 结算 op 抽水（params: `[from27h:Date, now:Date, limit:number]`）。
  */
 export const FUND_OPS_SQL =
@@ -253,8 +315,8 @@ export const FUND_OPS_SQL =
 /** 四信号。 */
 export type FundCheck = 'sameDevice' | 'pairWinRate' | 'pairFrequency' | 'highRake';
 
-/** 失败查询的归属：两玩法 + 跨玩法的 ops。 */
-export type FundScope = 'doudizhu' | 'paodekuai' | 'ops';
+/** 失败查询的归属：三玩法 + 跨玩法的 ops。 */
+export type FundScope = 'doudizhu' | 'paodekuai' | 'mahjong' | 'ops';
 
 /** 失败原因：SQL 失败/超时 = `sql`；结果超 cap = `truncated`（spec D12）。 */
 export interface FundFailure {
@@ -300,8 +362,6 @@ const FUND_CHECK_ORDER: Record<FundCheck, number> = {
   pairFrequency: 2,
   highRake: 3,
 };
-// C3 只产 doudizhu/paodekuai；`mahjong` 键仅用于 `GameType` 全集穷尽（并入麻将后必须补，
-// 否则 `Record<GameType, number>` 缺键 ⇒ tsc 红）。排序值永不被读。
 const FUND_GAME_ORDER: Record<GameType, number> = { doudizhu: 0, paodekuai: 1, mahjong: 2 };
 
 /** `Number()` 归一（mysql2 的 COUNT/SUM 可能回字符串）；非有限 ⇒ 0。 */
@@ -356,7 +416,7 @@ interface FundEntry {
 /**
  * C3 四信号的只读采集器（spec §5.4）。
  *
- * 单查询失败/超行**不抛**：记 `failures` 并把对应玩法加入 `degradedGames`（ops 失败 ⇒ 两玩法），
+ * 单查询失败/超行**不抛**：记 `failures` 并把对应玩法加入 `degradedGames`（ops 失败 ⇒ 三玩法），
  * 其余查询继续 —— 「部分可用优于整轮失败」；正确性不依赖 SQL 的 `HAVING`（JS 侧全部复核）。
  * 误释放防线：查询失败的游戏被降级 ⇒ `ScanService` 把 `degradedGames` 传给状态机冻结该玩法。
  */
@@ -391,9 +451,11 @@ export class FundScanCollector {
     const degrade = (scope: FundScope): void => {
       if (scope === 'doudizhu') degraded.add('doudizhu');
       else if (scope === 'paodekuai') degraded.add('paodekuai');
+      else if (scope === 'mahjong') degraded.add('mahjong');
       else {
         degraded.add('doudizhu');
         degraded.add('paodekuai');
+        degraded.add('mahjong');
       }
     };
 
@@ -493,6 +555,31 @@ export class FundScanCollector {
       'paodekuai',
       detailCap,
     );
+    const sameDeviceMahjong = await run<SameDeviceRow>(
+      FUND_SAME_DEVICE_MAHJONG_SQL,
+      // 前两参 = 麻将 BIGINT ended_at（number）；后两参 = user_devices DATETIME（Date）。
+      [from7dMs, nowMs, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      'mahjong',
+      groupCap,
+    );
+    const pairMahjong = await run<PairRow>(
+      FUND_PAIR_MAHJONG_SQL,
+      [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
+      'mahjong',
+      groupCap,
+    );
+    const countsMahjong = await run<CountRow>(
+      FUND_RAKE_COUNTS_MAHJONG_SQL,
+      [from26hMs, nowMs, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      'mahjong',
+      groupCap,
+    );
+    const refsMahjong = await run<WinRefRow>(
+      FUND_WIN_REFS_MAHJONG_SQL,
+      [from26hMs, nowMs, detailCap + 1],
+      'mahjong',
+      detailCap,
+    );
     const ops = await run<OpRow>(
       FUND_OPS_SQL,
       [from27h, nowDate, detailCap + 1],
@@ -524,6 +611,7 @@ export class FundScanCollector {
       [sameDeviceDdz, 'doudizhu'],
       [sameDeviceDdz2, 'doudizhu'],
       [sameDevicePdk, 'paodekuai'],
+      [sameDeviceMahjong, 'mahjong'],
     ] as const) {
       for (const row of rows ?? []) {
         const games = toInt(row.games);
@@ -606,6 +694,7 @@ export class FundScanCollector {
     };
     addPairSignals(pairRows, 'paodekuai');
     addPairSignals(pairDdz2Rows, 'doudizhu');
+    addPairSignals(pairMahjong, 'mahjong');
 
     // ── 高抽水（④–⑦ ⑧）：金币局 ≥20 + 胜局抽水上界 ≥5000 ──────────────────────
     const refRake = new Map<string, number>();
@@ -634,13 +723,33 @@ export class FundScanCollector {
                 .map((r) => [`${String(r.user_id)}|${refKeyOf(r)}`, r]),
             ).values(),
           ];
+    // 跨游戏 ref 冲突（room_code 复用）：任一 room:version 同时出现在两个玩法组 ⇒ 该 ref
+    // 整条剔除（不合并、不双计）。麻将与 ddz/pdk 同参与该交集。
+    const pdkRefSet = new Set((refsPdk ?? []).map(refKeyOf));
+    const mjRefSet = new Set((refsMahjong ?? []).map(refKeyOf));
+    const pdkMos = new Set([...ddzRefKeys, ...ddz2RefKeys].filter((k) => pdkRefSet.has(k)));
+    const mjMos = new Set(
+      [...ddzRefKeys, ...ddz2RefKeys, ...pdkRefSet].filter((k) => mjRefSet.has(k)),
+    );
+    const crossColliding = new Set([...pdkMos, ...mjMos]);
+    const refsPdkClean =
+      refsPdk === null ? null : refsPdk.filter((r) => !crossColliding.has(refKeyOf(r)));
+    const refsMahjongClean =
+      refsMahjong === null ? null : refsMahjong.filter((r) => !crossColliding.has(refKeyOf(r)));
+    const refsDdzAllClean =
+      refsDdz === null || refsDdz2 === null
+        ? null
+        : refsDdzAll === null
+          ? null
+          : refsDdzAll.filter((r) => !crossColliding.has(refKeyOf(r)));
     const rakeByGame: Array<{
       gameType: GameType;
       counts: CountRow[] | null;
       refs: WinRefRow[] | null;
     }> = [
-      { gameType: 'doudizhu', counts: countsDdzAll, refs: refsDdzAll },
-      { gameType: 'paodekuai', counts: countsPdk, refs: refsPdk },
+      { gameType: 'doudizhu', counts: countsDdzAll, refs: refsDdzAllClean },
+      { gameType: 'paodekuai', counts: countsPdk, refs: refsPdkClean },
+      { gameType: 'mahjong', counts: countsMahjong, refs: refsMahjongClean },
     ];
     for (const { gameType, counts, refs } of rakeByGame) {
       if (counts === null || refs === null || ops === null) continue; // 数据不全 ⇒ 该玩法已降级
@@ -711,7 +820,9 @@ export class FundScanCollector {
       hitsByUser,
       hitUsers: reasonsByUser.size,
       droppedByCap,
-      degradedGames: (['doudizhu', 'paodekuai'] as const).filter((game) => degraded.has(game)),
+      degradedGames: (['doudizhu', 'paodekuai', 'mahjong'] as const).filter((game) =>
+        degraded.has(game),
+      ),
       failures,
     };
   }

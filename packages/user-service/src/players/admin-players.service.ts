@@ -61,12 +61,13 @@ const SUMMARY_TTL_MS = 60_000;
  *  - PDK `ended_at` 本身就是 BIGINT ms。
  */
 const LAST_ACTIVE_MS_EXPR =
-  'CASE WHEN d.last_seen IS NULL AND g.last_game IS NULL AND pg.last_game_ms IS NULL AND dg.last_game_ms IS NULL THEN NULL ' +
+  'CASE WHEN d.last_seen IS NULL AND g.last_game IS NULL AND pg.last_game_ms IS NULL AND dg.last_game_ms IS NULL AND mg.last_game_ms IS NULL THEN NULL ' +
   'ELSE GREATEST(' +
   "COALESCE(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', d.last_seen) DIV 1000, 0), " +
   "COALESCE(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', g.last_game) DIV 1000, 0), " +
   'COALESCE(pg.last_game_ms, 0), ' +
-  'COALESCE(dg.last_game_ms, 0)' +
+  'COALESCE(dg.last_game_ms, 0), ' +
+  'COALESCE(mg.last_game_ms, 0)' +
   ') END';
 
 /** 玩家列表/汇总共用的 from 片段（设备 + DDZ 最近局 + PDK 最近局）。 */
@@ -97,7 +98,14 @@ const PLAYERS_FROM_SQL = `
     WHERE p.user_id IS NOT NULL AND p.is_robot = 0 AND r.mode IN ('random','gold')
       AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)
     GROUP BY p.user_id
-  ) dg ON dg.user_id = u.id`;
+  ) dg ON dg.user_id = u.id
+  LEFT JOIN (
+    SELECT p.user_id, MAX(p.ended_at) AS last_game_ms
+    FROM game_record_players_mahjong p
+    JOIN game_records_mahjong r ON r.id = p.record_id
+    WHERE p.user_id IS NOT NULL AND p.is_robot = 0 AND r.mode IN ('random','gold')
+    GROUP BY p.user_id
+  ) mg ON mg.user_id = u.id`;
 
 /**
  * 玩家管理页读面（2026-10-22）。
@@ -205,9 +213,11 @@ export class AdminPlayersService {
   async recentGames(userId: string, limit: number): Promise<
     Array<{
       recordId: number;
-      gameType: 'doudizhu' | 'paodekuai';
-      /** 仅二人斗地主行显式带 2（用于后台区分 2 人/3 人斗地主）。 */
+      gameType: 'doudizhu' | 'paodekuai' | 'mahjong';
+      /** 仅二人斗地主/麻将行显式带人数（用于后台区分人数）。 */
       playerCount?: number;
+      /** 仅麻将行：变体（旧行回落 xzdd）。 */
+      variant?: string;
       mode: string;
       baseScore: number;
       role: string | null;
@@ -222,8 +232,8 @@ export class AdminPlayersService {
     ])) as Array<{ id: unknown }>;
     if (users.length === 0) throw new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户');
 
-    // 三表各自取 limit 后合并（排序/截断在合并后做；不按 mode 过滤 —— 保留 DDZ 现行为）。
-    const [ddzRows, ddz2Rows, pdkRows] = await Promise.all([
+    // 各表取 limit 后合并（排序/截断在合并后做；不按 mode 过滤 —— 保留 DDZ 现行为）。
+    const [ddzRows, ddz2Rows, pdkRows, mahjongRows] = await Promise.all([
       this.dataSource.query(
         `SELECT p.record_id, r.mode, r.base_score, p.role, p.won, p.score_change, p.money_delta, p.ended_at
          FROM game_record_players p JOIN game_records r ON r.id = p.record_id
@@ -244,6 +254,16 @@ export class AdminPlayersService {
         `SELECT p.record_id, r.mode, r.base_score, NULL AS role, p.won, p.score_change,
                 p.money_delta, p.ended_at
          FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id
+         WHERE p.user_id = ? AND p.is_robot = 0
+         ORDER BY p.ended_at DESC, p.record_id DESC LIMIT ?`,
+        [userId, limit],
+      ) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(
+        `SELECT p.record_id, r.mode, r.base_score, NULL AS role, r.player_count,
+                COALESCE(r.variant, 'xzdd') AS variant,
+                CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END AS won,
+                p.score_change, p.money_delta, p.ended_at
+         FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id
          WHERE p.user_id = ? AND p.is_robot = 0
          ORDER BY p.ended_at DESC, p.record_id DESC LIMIT ?`,
         [userId, limit],
@@ -282,6 +302,20 @@ export class AdminPlayersService {
         mode: String(r.mode),
         baseScore: Number(r.base_score),
         role: r.role === null || r.role === undefined ? null : String(r.role),
+        won: Number(r.won) === 1,
+        scoreChange: Number(r.score_change),
+        moneyDelta:
+          r.money_delta === null || r.money_delta === undefined ? null : Number(r.money_delta),
+        endedAt: Number(r.ended_at),
+      })),
+      ...mahjongRows.map((r) => ({
+        recordId: Number(r.record_id),
+        gameType: 'mahjong' as const,
+        playerCount: Number(r.player_count),
+        variant: String(r.variant ?? 'xzdd'),
+        mode: String(r.mode),
+        baseScore: Number(r.base_score),
+        role: null,
         won: Number(r.won) === 1,
         scoreChange: Number(r.score_change),
         moneyDelta:
@@ -375,7 +409,7 @@ export class AdminPlayersService {
     const out = new Map<string, { devices: number; games: number; wins: number; lastGame: number | null; riskStatus: string | null }>();
     if (ids.length === 0) return out;
     const ph = ids.map(() => '?').join(',');
-    const [deviceRows, gameRows, ddz2GameRows, pdkGameRows, riskRows] = await Promise.all([
+    const [deviceRows, gameRows, ddz2GameRows, pdkGameRows, mahjongGameRows, riskRows] = await Promise.all([
       this.dataSource.query(
         `SELECT user_id, COUNT(DISTINCT device_id) AS devices FROM user_devices
          WHERE user_id IN (${ph}) AND last_seen_at >= ? GROUP BY user_id`,
@@ -399,6 +433,15 @@ export class AdminPlayersService {
       this.dataSource.query(
         `SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins, MAX(p.ended_at) AS last_game_ms
          FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id
+         WHERE p.user_id IN (${ph}) AND p.is_robot = 0 AND r.mode IN ('random','gold')
+         GROUP BY p.user_id`,
+        ids,
+      ) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(
+        `SELECT p.user_id, COUNT(*) AS games,
+                SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins,
+                MAX(p.ended_at) AS last_game_ms
+         FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id
          WHERE p.user_id IN (${ph}) AND p.is_robot = 0 AND r.mode IN ('random','gold')
          GROUP BY p.user_id`,
         ids,
@@ -430,6 +473,15 @@ export class AdminPlayersService {
     }
     // A2：PDK 聚合并入（games/wins 相加；lastGame 取较晚者，BIGINT ms）
     for (const r of pdkGameRows) {
+      const e = out.get(String(r.user_id))!;
+      e.games += Number(r.games ?? 0);
+      e.wins += Number(r.wins ?? 0);
+      if (r.last_game_ms !== null && r.last_game_ms !== undefined) {
+        const ms = Number(r.last_game_ms);
+        if (Number.isFinite(ms)) e.lastGame = e.lastGame === null ? ms : Math.max(e.lastGame, ms);
+      }
+    }
+    for (const r of mahjongGameRows) {
       const e = out.get(String(r.user_id))!;
       e.games += Number(r.games ?? 0);
       e.wins += Number(r.wins ?? 0);

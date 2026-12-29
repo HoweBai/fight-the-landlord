@@ -18,7 +18,7 @@
 |---|---|---|---|---|
 | **全站紧急停新**（严重资损/被攻击/重大故障） | 风控安全 → 紧急止血 | `site.maintenanceEnabled = true` | 非豁免 HTTP 请求 `503 + 10009`；新 WS 握手被拒 `10009`；既有 WS 上 `room.match/room.match.extend/room.unmatch/room.join` 被拒；`game.*` 与 `room.leave` 继续 | 豁免仅**精确**路径：`/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`（`/api/healthz`、`/api/configx` 等不豁免）；已在线对局/在途动作继续；**断线玩家维护期无法重连回局** |
 | **批量注册 / 薅赠币** | 风控安全 → 紧急止血 | `auth.registerEnabled = false` | 新注册 `403 + 11008`（在手机号锁/查重/邀请码/赠币/落库之前拒绝） | 登录、refresh、reauth、logout、已在线会话照常 |
-| **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 顶部玩法开关卡（麻将组总闸在「麻将总览」） | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将六变体各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
+| **某玩法/变体规则或结算故障** | 玩法 → 对应玩法/变体 → 顶部玩法开关卡（麻将组总闸在「麻将总览」） | 关 `game.<玩法>.enabled` 或对应变体 `enabled`（麻将七变体（含二人麻将）各有开关；域总闸 `game.mahjong.enabled`） | 新匹配/新建/加入被拒 `12012`；匹配票保留，重开后继续 | 进行中对局；其他玩法 |
 | **某场次（免费/金币/好友房）异常** | 玩法 → 对应玩法 → 场次开关 | 关 `freeRoomEnabled` / `goldRoomEnabled` / `friendRoomEnabled` 等 | 对应场次拒绝新匹配/新房（`12010`/`12006`） | 其他场次与在途对局 |
 | **金币场/台费/抽水异常** | 玩法 → 对应玩法 → 场次开关 / 金币场经济 | 关 `goldRoomEnabled`；必要时 `rakePercent` 调回 0 / `entryMultiplier` 调高 | 停止新增金币场对局 | 免费场、在途金币局 |
 | **充值异常/渠道故障** | 支付与提现 → 充值 | `pay.rechargeEnabled = false` | 新建充值单被拒 `15008` | 在途订单继续由回调/扫描收敛 |

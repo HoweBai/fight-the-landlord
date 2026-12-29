@@ -4,7 +4,7 @@
 > 不变式（规格 §2.8）：`game_records(mode='gold')` 的**每个真人座位** ⇔ 该 `(room_code, owner_id)`
 > 的 `entry_fee` **op**（或一条 `currency_entry_fee_skips` 免单行）——二者必居其一。
 > 管理端 ops 过滤维度 = `source/gameType/actor/ownerId/from/to/cursor/limit`（**没有** actionId/refId 过滤）
-> ⇒ 按本手册的 SQL 口径核对（照结算先例）。`gameType` 用于区分斗地主 / 跑得快。全部命令在部署机上执行：
+> ⇒ 按本手册的 SQL 口径核对（照结算先例）。`gameType` 用于区分斗地主 / 跑得快 / 麻将（七变体合并为 `mahjong`，具体变体见记录表 `game_records_mahjong.variant`）。全部命令在部署机上执行：
 
 ```bash
 docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 "$MYSQL_DATABASE" -e "<SQL>"'
@@ -25,6 +25,14 @@ FROM (
   SELECT r.room_code, p.user_id, FROM_UNIXTIME(r.ended_at / 1000) AS ended_at
   FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id
   WHERE r.mode = 'gold' AND p.is_robot = 0 AND p.user_id IS NOT NULL
+  UNION ALL
+  SELECT r.room_code, p.user_id, FROM_UNIXTIME(r.ended_at / 1000) AS ended_at
+  FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
+  WHERE r.mode = 'gold' AND p.is_robot = 0 AND p.user_id IS NOT NULL
+  UNION ALL
+  SELECT r.room_code, p.user_id, FROM_UNIXTIME(r.ended_at / 1000) AS ended_at
+  FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id
+  WHERE r.mode = 'gold' AND p.is_robot = 0 AND p.user_id IS NOT NULL
 ) x
 LEFT JOIN currency_ops o
   ON o.action_id = CONCAT('entryfee:', x.room_code, ':', x.user_id)
@@ -34,7 +42,7 @@ WHERE o.id IS NULL AND s.id IS NULL
 ORDER BY x.ended_at DESC;
 ```
 
-- 期望：**空集**。非空 ⇒ 平台白送台费（对玩家无害）；逐行看 `ended_at` 与上线时间对照分类（① 崩溃窗口 / ② 旧版本窗口 / ③ 疑似缺陷 ⇒ 上报）。
+- 期望：**空集**。非空 ⇒ 平台白送台费（对玩家无害）；逐行看 `ended_at` 与上线时间对照分类（① 崩溃窗口 / ② 旧版本窗口 / ③ 疑似缺陷 ⇒ 上报）。麻将台费按变体档位（`game.levels.mahjong.<variant>`，旧行 `variant NULL` 按 `xzdd`）核对。
 
 ## 二、「有费无局」——收了台费、但记录面找不到对应的真人座位
 
@@ -53,6 +61,14 @@ LEFT JOIN (
   SELECT r.room_code, p.user_id
   FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id
   WHERE r.mode = 'gold'
+  UNION ALL
+  SELECT r.room_code, p.user_id
+  FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id
+  WHERE r.mode = 'gold'
+  UNION ALL
+  SELECT r.room_code, p.user_id
+  FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id
+  WHERE r.mode = 'gold'
 ) rec ON rec.room_code = o.ref_id AND rec.user_id = f.owner_id
 WHERE o.source = 'entry_fee' AND rec.user_id IS NULL
 ORDER BY o.created_at DESC;
@@ -69,7 +85,7 @@ WHERE created_at >= NOW() - INTERVAL 7 DAY
 ORDER BY created_at DESC;
 ```
 
-（走 `idx_skips_room` / `idx_skips_created`；`game_type` = `doudizhu` / `paodekuai`，旧行为
+（走 `idx_skips_room` / `idx_skips_created`；`game_type` = `doudizhu` / `paodekuai` / `mahjong`，旧行为
 `doudizhu` 默认；`reason` 三值 = `insufficient_funds` / `unknown_outcome` / `internal_error`。
 14002 冲突**不在**本表（视为已收）——冲突读 `room-service` 日志的 `entry fee conflict` 行与指标 `entry_fee_conflict_total`。）
 

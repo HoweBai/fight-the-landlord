@@ -238,6 +238,24 @@ import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES } from './rules';
 import { DEFAULT_SX_RULES } from './sx-rules';
 import { DEFAULT_ERMJ_RULES_CONFIG } from './ermj-rules';
 import { DEFAULT_MAHJONG_VARIANT, isHongzhongVariant, isXlchFlow, type MahjongVariant } from './variant';
+import { DEFAULT_TDH_TWO_PLAYER_RULES, type TdhGhostMode } from './tdh-rules';
+
+const TDH_GHOST_LABELS: Record<TdhGhostMode, string> = {
+  none: '无',
+  baiBan: '白板',
+  hongZhong: '红中',
+  flowers: '花牌',
+  fan: '翻鬼',
+  fanDouble: '翻倍',
+};
+
+function tdhGhostLabel(mode: TdhGhostMode | undefined): string {
+  return TDH_GHOST_LABELS[mode ?? 'none'] ?? '无';
+}
+
+function tdhTwoPlayerLine(maCount: number, ghostMode: TdhGhostMode | undefined): string {
+  return `· 二人场：买马 ${maCount} 张 · 鬼牌 ${tdhGhostLabel(ghostMode)}`;
+}
 
 function labelOf(key: string): string {
   return MAHJONG_FAN_INFO[key]?.label ?? key;
@@ -424,6 +442,7 @@ function buildFlowSection(rules: MahjongRulesClientView): string {
 export function buildMahjongRuleSummary(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+  playerCount?: number,
 ): string {
   if (variant === 'sx') {
     if (!rules?.sx) return MAHJONG_SX_RULE_SUMMARY;
@@ -449,8 +468,17 @@ export function buildMahjongRuleSummary(
     return [MAHJONG_SX_BASIC_SECTION, lines.join('\n'), MAHJONG_SX_TIMEOUT_SECTION].join('\n\n');
   }
   if (variant === 'tdh') {
-    if (!rules?.tdh) return MAHJONG_TDH_RULE_SUMMARY;
+    const twoPlayer = playerCount === 2;
+    if (!rules?.tdh) {
+      if (!twoPlayer) return MAHJONG_TDH_RULE_SUMMARY;
+      const tp = DEFAULT_TDH_TWO_PLAYER_RULES;
+      return [
+        MAHJONG_TDH_RULE_SUMMARY,
+        `【二人场】\n${tdhTwoPlayerLine(tp.maCount, tp.ghost.mode)}`,
+      ].join('\n\n');
+    }
     const t = rules.tdh;
+    const tp = t.twoPlayer ?? DEFAULT_TDH_TWO_PLAYER_RULES;
     const lines = [
       '【推倒胡设置】',
       `· 吃牌：${t.allowChi ? '允许下家吃' : '不允许'}`,
@@ -464,6 +492,7 @@ export function buildMahjongRuleSummary(
       `- 鸡胡 ${t.fanTable.jiHu} / 碰碰胡 ${t.fanTable.pengPengHu} / 七对 ${t.fanTable.qiDui}`,
       `- 清一色 ${t.fanTable.qingYiSe} / 十三幺 ${t.fanTable.shiSanYao}`,
       `· 附加倍率：自摸 ×${t.multipliers.selfDraw} · 杠上开花 ×${t.multipliers.winAfterKong} · 抢杠 ×${t.multipliers.robbingKong} · 门清 ×${t.multipliers.menQing}`,
+      ...(twoPlayer ? [tdhTwoPlayerLine(tp.maCount, tp.ghost?.mode)] : []),
     ];
     return [
       MAHJONG_TDH_BASIC_SECTION,
@@ -532,6 +561,7 @@ function compactSelfDrawText(mode: MahjongRulesClientView['selfDrawMode']): stri
 export function buildMahjongRuleSummaryCompact(
   rules?: MahjongRulesClientView,
   variant: MahjongVariant = DEFAULT_MAHJONG_VARIANT,
+  playerCount?: number,
 ): string {
   if (variant === 'sx') {
     const s = rules?.sx ?? DEFAULT_SX_RULES;
@@ -547,9 +577,11 @@ export function buildMahjongRuleSummaryCompact(
   }
   if (variant === 'tdh') {
     const t = rules?.tdh;
+    const twoPlayer = playerCount === 2;
+    const tp = t?.twoPlayer ?? DEFAULT_TDH_TWO_PLAYER_RULES;
     return [
       '广东推倒胡',
-      '136 张',
+      twoPlayer ? `二人场 · 买马 ${tp.maCount} 张 · 鬼牌 ${tdhGhostLabel(tp.ghost?.mode)}` : '136 张',
       t?.allowChi ? '可吃' : '不能吃',
       t?.allowDiscardWin ? '可点炮' : '只自摸/抢杠',
       '倍数表',

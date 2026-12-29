@@ -168,7 +168,7 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(w.text()).toContain('底分 1');
   });
 
-  it('二人推倒胡：仅渲染自己与上方对手（无左右家）', () => {
+  it('二人推倒胡：仅渲染自己与上方对手（无左右家）', async () => {
     const two = view({
       playerCount: 2,
       variant: 'tdh',
@@ -194,6 +194,22 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(w.findAll('[data-plate="left"]')).toHaveLength(0);
     expect(w.findAll('[data-plate="right"]')).toHaveLength(0);
     expect(w.findAllComponents(MahjongRiver)).toHaveLength(2);
+    // 2026-12-30：二人场规则摘要含买马/鬼牌（取 twoPlayer 默认；摘要挂在 aria-label + 弹层）
+    const aria = w.find('.mj__bar-rules').attributes('aria-label') ?? '';
+    expect(aria).toContain('买马 4 张');
+    expect(aria).toContain('鬼牌 花牌');
+    await w.find('.mj__bar-rules').trigger('click');
+    expect(w.text()).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+  });
+
+  it('推倒胡 4 人摘要不含二人场买马/鬼牌', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        view: view({ variant: 'tdh', mahjongRules: DEFAULT_TUIDAOHU_RULES }),
+      }),
+    });
+    const aria = w.find('.mj__bar-rules').attributes('aria-label') ?? '';
+    expect(aria).not.toContain('买马');
   });
 
   it('顶栏全宽页面层（不用 layout.rects.bar 定宽）+ 紧凑规则摘要 + 点击展开全文弹层', async () => {

@@ -34,6 +34,7 @@ import {
   RECORDS_RECONCILE_DDZ_SQL,
   RECORDS_RECONCILE_DDZ2_SQL,
   RECORDS_RECONCILE_FLOWS_SQL,
+  RECORDS_RECONCILE_MAHJONG_SQL,
   RECORDS_RECONCILE_OPS_SQL,
   RECORDS_RECONCILE_PDK_SQL,
   RECORDS_RECONCILE_SKIPS_SQL,
@@ -141,6 +142,17 @@ describe('C2 SQL 全文（独立誊写）', () => {
         'ORDER BY s.id ASC LIMIT ?',
     );
   });
+
+  it('MAHJONG：记录+玩家按 p.id，带 variant，逻辑 game_type=mahjong', () => {
+    expect(RECORDS_RECONCILE_MAHJONG_SQL).toBe(
+      'SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, ' +
+        "'mahjong' AS game_type, r.mode, r.base_score, r.ended_at, p.user_id, p.is_robot, " +
+        'p.robot_id, p.money_delta, p.score_change, r.variant ' +
+        'FROM game_records_mahjong r JOIN game_record_players_mahjong p ON p.record_id = r.id ' +
+        'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
+        'ORDER BY p.id ASC LIMIT ?',
+    );
+  });
 });
 
 /* ================================================================== *
@@ -164,7 +176,7 @@ async function metricValue(metric: MetricLike, labels?: Record<string, string>):
     .reduce((sum, v) => sum + v.value, 0);
 }
 
-type Game = 'doudizhu' | 'paodekuai';
+type Game = 'doudizhu' | 'paodekuai' | 'mahjong';
 
 /** 逐玩法 10 个 gauge 的断言（缺省 0 —— 成功轮会 set 全部，含 0）。 */
 async function expectGameGauges(
@@ -207,12 +219,23 @@ async function expectGameGauges(
 type Percents = readonly { baseScore: number; percent: number }[] | null;
 
 function makeCache(
-  percents: { doudizhu?: Percents; paodekuai?: Percents } = {},
+  percents: {
+    doudizhu?: Percents;
+    paodekuai?: Percents;
+    mahjong?: Percents;
+    mahjongByVariant?: Record<string, Percents>;
+  } = {},
 ): { cache: ConfigCacheService; entryFeePercents: ReturnType<typeof vi.fn> } {
   // ⚠️ 不用 `??`：`null` 是**合法入参**（配置不可用），只有 `undefined` 才回落默认 `[]`。
-  const entryFeePercents = vi.fn((gameType: Game) =>
-    percents[gameType] === undefined ? [] : percents[gameType],
-  );
+  const entryFeePercents = vi.fn((gameType: Game, variant?: string | null) => {
+    if (gameType === 'mahjong') {
+      const resolved = variant ?? 'xzdd';
+      const byVariant = percents.mahjongByVariant ?? {};
+      if (Object.prototype.hasOwnProperty.call(byVariant, resolved)) return byVariant[resolved];
+      return percents.mahjong === undefined ? [] : percents.mahjong;
+    }
+    return percents[gameType] === undefined ? [] : percents[gameType];
+  });
   const cache = {
     entryFeePercents,
     reconcileIntervalMs: () => 3_600_000,
@@ -226,6 +249,8 @@ const USERS = ['u-alice', 'u-bob', 'u-carol'] as const;
 
 interface SeedGoldGameOptions {
   gameType?: Game;
+  /** 麻将变体（仅 gameType='mahjong'）。 */
+  variant?: string | null;
   /** settle op 的 game_type（旧 PDK op 标 ddz 的兼容面）。 */
   opGameType?: Game;
   room?: string;
@@ -272,6 +297,7 @@ function seedGoldGame(
   if (opts.seedRecord !== false) {
     recordId = db.seedRecord({
       gameType,
+      variant: opts.variant,
       roomCode: room,
       gameVersion: version,
       mode: opts.mode ?? 'gold',
@@ -1465,5 +1491,93 @@ describe('C2 基准：10k/20k 一轮耗时', () => {
   it('20k ops + 20k players（6,667 局）一轮 < 15s（软上限；读数入报告，>5s 触发优化登记）', async () => {
     const elapsed = await benchmark(20_000, 6_667);
     expect(elapsed, `20k 基准耗时 ${elapsed.toFixed(1)}ms`).toBeLessThan(15_000);
+  });
+
+  it('麻将：一致金币局全 0；参数类型（ended_at=number）与 gauges 写入', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, { gameType: 'mahjong', variant: 'xzdd', room: 'mj-ok' });
+    const svc = mkService(db, makeCache({ mahjongByVariant: { xzdd: [{ baseScore: 15, percent: 0 }] } }).cache);
+    const result = await svc.runOnce();
+    expect(result.byGame.mahjong).toMatchObject({
+      orphanOps: 0,
+      missingOps: 0,
+      amountMismatch: 0,
+      configUnavailable: 0,
+    });
+    const call = txStatements(db).find((s) => s.sql === RECORDS_RECONCILE_MAHJONG_SQL)!;
+    expect(typeof call.params[0], 'from = number').toBe('number');
+    expect(typeof call.params[1], 'to = number').toBe('number');
+    const ddzCall = txStatements(db).find((s) => s.sql === RECORDS_RECONCILE_DDZ_SQL)!;
+    expect(ddzCall.params[0]).toBeInstanceOf(Date);
+    await expectGameGauges('mahjong', {});
+  });
+
+  it('麻将：无 settle op 且非零 ⇒ byGame.mahjong.missingOps', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, {
+      gameType: 'mahjong',
+      variant: 'xlch',
+      room: 'mj-missing',
+      seedSettleOp: false,
+      fee: 'none',
+      endedAt: NOW - 3 * HOUR,
+    });
+    const svc = mkService(db);
+    const result = await svc.runOnce();
+    expect(result.byGame.mahjong.missingOps).toBe(1);
+    expect(result.byGame.doudizhu.missingOps).toBe(0);
+  });
+
+  it('麻将：flow 与 money_delta 不符 ⇒ amountMismatch', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, {
+      gameType: 'mahjong',
+      variant: 'xzdd',
+      room: 'mj-mismatch',
+      deltas: [151, -100, -50],
+    });
+    const svc = mkService(db);
+    const result = await svc.runOnce();
+    expect(result.byGame.mahjong.amountMismatch).toBeGreaterThanOrEqual(1);
+  });
+
+  it('麻将：台费按变体档位（xzdd 10% ⇒ suspect；xlch 0% ⇒ unknown；旧行 NULL 按 xzdd）', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, { gameType: 'mahjong', variant: 'xzdd', room: 'mj-fee-xzdd', fee: 'none' });
+    seedGoldGame(db, { gameType: 'mahjong', variant: 'xlch', room: 'mj-fee-xlch', fee: 'none' });
+    seedGoldGame(db, { gameType: 'mahjong', variant: null, room: 'mj-fee-null', fee: 'none' });
+    const svc = mkService(
+      db,
+      makeCache({
+        mahjongByVariant: {
+          xzdd: [{ baseScore: 15, percent: 10 }],
+          xlch: [{ baseScore: 15, percent: 0 }],
+        },
+      }).cache,
+    );
+    const result = await svc.runOnce();
+    expect(result.byGame.mahjong.entryFeeSuspect).toBe(6);
+    expect(result.byGame.mahjong.entryFeeUnknown).toBe(3);
+  });
+
+  it('麻将：未知 variant 串 ⇒ configUnavailable=1（不猜档位）', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, { gameType: 'mahjong', variant: 'bogus', room: 'mj-bad-variant', fee: 'none' });
+    const svc = mkService(db, makeCache({ mahjong: [{ baseScore: 15, percent: 10 }] }).cache);
+    const result = await svc.runOnce();
+    expect(result.byGame.mahjong.configUnavailable).toBe(1);
+    expect(result.byGame.mahjong.entryFeeSuspect).toBe(0);
+  });
+
+  it('麻将：totals 含本玩法且不串桶', async () => {
+    const db = new FakeCurrencyDb();
+    seedGoldGame(db, { room: 'tot-ddz-orphan', seedRecord: false, fee: 'none', createdAt: NOW - 26 * HOUR });
+    seedGoldGame(db, { gameType: 'mahjong', variant: 'xzdd', room: 'tot-mj-missing', seedSettleOp: false, fee: 'none', endedAt: NOW - 3 * HOUR });
+    const svc = mkService(db);
+    const result = await svc.runOnce();
+    expect(result.orphanOps).toBe(1);
+    expect(result.missingOps).toBe(1);
+    expect(result.byGame.doudizhu.orphanOps).toBe(1);
+    expect(result.byGame.mahjong.missingOps).toBe(1);
   });
 });

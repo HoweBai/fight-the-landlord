@@ -133,6 +133,10 @@ npm run verify:admin-agents
 npm run verify:admin-config-tabs
 npm run verify:admin-mahjong-subtabs
 npm run verify:admin-mahjong-rules
+npm run verify:admin-tdh-rules
+npm run verify:admin-hz-rules
+npm run verify:admin-sx-rules
+npm run verify:admin-ermj-rules
 npm run verify:agent
 npm run verify:monitoring
 npm run verify:apk

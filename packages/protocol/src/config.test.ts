@@ -202,6 +202,9 @@ describe('完整键清单与客户端子集', () => {
       // 紧急止血（2026-12-26）：全站维护闸 / 注册闸（均服务端私有）
       'site.maintenanceEnabled',
       'auth.registerEnabled',
+      // 麻将风控（2026-12-30）
+      'game.mahjong.risk.winRateThreshold',
+      'game.mahjong.risk.minGames',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -900,9 +903,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 188 与解析', () => {
-  it('CONFIG_KEYS 恰 188，麻将新 78 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(188);
+describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 190 与解析', () => {
+  it('CONFIG_KEYS 恰 190，麻将新 78 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(190);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1099,7 +1102,7 @@ describe('红中变体配置键与规则预设互斥', () => {
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
-    expect(CONFIG_KEYS.slice(-39)).toEqual([
+    expect(CONFIG_KEYS.slice(-41)).toEqual([
       ...['xzdd_hz', 'xlch_hz', 'ermj'].flatMap((v) => [
         `game.mahjong.${v}.enabled`,
         `game.mahjong.${v}.freeRoomEnabled`,
@@ -1119,6 +1122,8 @@ describe('红中变体配置键与规则预设互斥', () => {
       'game.mahjong.xlch_hz.exchangeThreeSelectable',
       'site.maintenanceEnabled',
       'auth.registerEnabled',
+      'game.mahjong.risk.winRateThreshold',
+      'game.mahjong.risk.minGames',
     ]);
     expect(parseConfigValue('game.mahjong.xzdd_hz.enabled', true)).toBe(true);
     expect(parseConfigValue('game.mahjong.xlch_hz.entryMultiplier', 10)).toBe(10);
@@ -1158,4 +1163,29 @@ describe('红中变体配置键与规则预设互斥', () => {
       ProtocolError,
     );
   });
+
+describe('麻将风控阈值键（2026-12-30）：game.mahjong.risk.*', () => {
+  it('两键在场且复用 winRate/minGames 校验（含错误键名文案）', () => {
+    expect(CONFIG_KEYS).toContain('game.mahjong.risk.winRateThreshold');
+    expect(CONFIG_KEYS).toContain('game.mahjong.risk.minGames');
+    expect(parseConfigValue('game.mahjong.risk.winRateThreshold', 0.8)).toBe(0.8);
+    expect(parseConfigValue('game.mahjong.risk.winRateThreshold', 0.5)).toBe(0.5);
+    expect(parseConfigValue('game.mahjong.risk.winRateThreshold', 1)).toBe(1);
+    expect(parseConfigValue('game.mahjong.risk.minGames', 100)).toBe(100);
+    expect(parseConfigValue('game.mahjong.risk.minGames', 1)).toBe(1);
+    expect(parseConfigValue('game.mahjong.risk.minGames', 100000)).toBe(100000);
+    expect(() => parseConfigValue('game.mahjong.risk.winRateThreshold', 0.785)).toThrow(
+      /game\.mahjong\.risk\.winRateThreshold/,
+    );
+    expect(() => parseConfigValue('game.mahjong.risk.winRateThreshold', 0.49)).toThrow(
+      /game\.mahjong\.risk\.winRateThreshold/,
+    );
+    expect(() => parseConfigValue('game.mahjong.risk.minGames', 0)).toThrow(
+      /game\.mahjong\.risk\.minGames/,
+    );
+    expect(() => parseConfigValue('game.mahjong.risk.minGames', '100')).toThrow(
+      /game\.mahjong\.risk\.minGames/,
+    );
+  });
+});
 });

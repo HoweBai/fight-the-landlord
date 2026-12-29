@@ -10,6 +10,7 @@ import { DataSource } from 'typeorm';
 import {
   entryFeeOf,
   isGameType,
+  isMahjongVariant,
   type EntryFeePercent,
   type GameType,
 } from '@fight-the-landlord/protocol';
@@ -35,6 +36,7 @@ import {
   RECORDS_RECONCILE_DDZ_SQL,
   RECORDS_RECONCILE_DDZ2_SQL,
   RECORDS_RECONCILE_FLOWS_SQL,
+  RECORDS_RECONCILE_MAHJONG_SQL,
   RECORDS_RECONCILE_OPS_SQL,
   RECORDS_RECONCILE_PDK_SQL,
   RECORDS_RECONCILE_SKIPS_SQL,
@@ -67,7 +69,11 @@ export interface RecordsReconcileCounts {
 
 export interface RecordsReconcileRoundResult extends RecordsReconcileCounts {
   truncated: boolean;
-  byGame: { doudizhu: RecordsReconcileCounts; paodekuai: RecordsReconcileCounts };
+  byGame: {
+    doudizhu: RecordsReconcileCounts;
+    paodekuai: RecordsReconcileCounts;
+    mahjong: RecordsReconcileCounts;
+  };
 }
 
 export interface RecordsReconcileStatus {
@@ -130,7 +136,9 @@ type PlayerRow = {
 type RecordAgg = {
   gameType: GameType;
   /** 记录来源表；DDZ2 与 3 人同 gameType='doudizhu'，内部键需区分。 */
-  source: 'ddz' | 'ddz2' | 'pdk';
+  source: 'ddz' | 'ddz2' | 'pdk' | 'mahjong';
+  /** 麻将变体（仅 source='mahjong' 有意义；旧行 NULL）。 */
+  variant: string | null;
   roomCode: string;
   gameVersion: number;
   mode: string;
@@ -214,7 +222,7 @@ function ownerKeyOf(player: PlayerRow): string {
 }
 
 /**
- * C2：资金（`game_settle`/`entry_fee` op + flows）↔ 对局记录（两玩法）的只读对账。
+ * C2：资金（`game_settle`/`entry_fee` op + flows）↔ 对局记录（三玩法）的只读对账。
  *
  * - 目标窗口 48h + 查询两侧 24h 配对余量；只统计自身时间落在目标窗口的条目；
  * - 只读事务显式 REPEATABLE READ；会话变量在**同一 manager** 的 finally 复位；
@@ -424,6 +432,14 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           maxTotalRows,
           'player_id',
         );
+        const mahjong = await fetchAll<Record<string, unknown>>(
+          manager,
+          RECORDS_RECONCILE_MAHJONG_SQL,
+          [marginFrom, marginTo], // game_records_mahjong.ended_at = BIGINT(ms) ⇒ 绑 number
+          pageSize,
+          maxTotalRows,
+          'player_id',
+        );
         const skips = await fetchAll<Record<string, unknown>>(
           manager,
           RECORDS_RECONCILE_SKIPS_SQL,
@@ -432,7 +448,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           maxTotalRows,
           'id',
         );
-        return { ops, flows, ddz, ddz2, pdk, skips };
+        return { ops, flows, ddz, ddz2, pdk, mahjong, skips };
       } finally {
         for (const sql of [
           'SET SESSION max_execution_time = DEFAULT',
@@ -459,6 +475,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
       ddz: Array<Record<string, unknown>>;
       ddz2: Array<Record<string, unknown>>;
       pdk: Array<Record<string, unknown>>;
+      mahjong: Array<Record<string, unknown>>;
       skips: Array<Record<string, unknown>>;
     },
     window: { from: number; to: number },
@@ -542,6 +559,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
       [data.ddz, 'doudizhu' as const, 'ddz' as const],
       [data.ddz2, 'doudizhu' as const, 'ddz2' as const],
       [data.pdk, null, 'pdk' as const],
+      [data.mahjong, 'mahjong' as const, 'mahjong' as const],
     ] as const) {
       for (const raw of rows) {
         const recordId = Number(raw['record_id']);
@@ -558,6 +576,12 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           record = {
             gameType,
             source,
+            variant:
+              source === 'mahjong'
+                ? raw['variant'] === null || raw['variant'] === undefined
+                  ? null
+                  : String(raw['variant'])
+                : null,
             roomCode,
             gameVersion,
             mode: String(raw['mode'] ?? ''),
@@ -743,12 +767,24 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
     }
 
     // ── C1：记录（gold）↔ entry_fee op / skip ─────────────────────────────
-    const percentsCache = new Map<GameType, readonly EntryFeePercent[] | null>();
-    const percentsOf = (gameType: GameType): readonly EntryFeePercent[] | null => {
-      if (!percentsCache.has(gameType)) {
-        percentsCache.set(gameType, this.configCache.entryFeePercents(gameType));
+    const percentsCache = new Map<string, readonly EntryFeePercent[] | null>();
+    const percentsOf = (
+      gameType: GameType,
+      variant: string | null,
+    ): readonly EntryFeePercent[] | null => {
+      const cacheKey = `${gameType}:${variant ?? ''}`;
+      if (!percentsCache.has(cacheKey)) {
+        percentsCache.set(
+          cacheKey,
+          gameType === 'mahjong' &&
+            variant !== null &&
+            variant !== '' &&
+            !isMahjongVariant(variant)
+            ? null
+            : this.configCache.entryFeePercents(gameType, variant),
+        );
       }
-      return percentsCache.get(gameType) ?? null;
+      return percentsCache.get(cacheKey) ?? null;
     };
     for (const record of records.values()) {
       if (!inWindow(record.endedAt) || record.mode !== 'gold') continue;
@@ -769,7 +805,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
           continue;
         }
         if (hasEntryFeeSkip(record.gameType, record.roomCode, player.userId)) continue;
-        const percents = percentsOf(record.gameType);
+        const percents = percentsOf(record.gameType, record.variant);
         if (percents === null) {
           configUnavailable[record.gameType] = 1;
           continue;
@@ -822,25 +858,43 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
     const byGame: RecordsReconcileRoundResult['byGame'] = {
       doudizhu: countsOf(buckets.doudizhu, configUnavailable.doudizhu),
       paodekuai: countsOf(buckets.paodekuai, configUnavailable.paodekuai),
+      mahjong: countsOf(buckets.mahjong, configUnavailable.mahjong),
     };
     const totals: RecordsReconcileCounts = {
-      orphanOps: byGame.doudizhu.orphanOps + byGame.paodekuai.orphanOps,
-      missingOps: byGame.doudizhu.missingOps + byGame.paodekuai.missingOps,
-      nullNoOp: byGame.doudizhu.nullNoOp + byGame.paodekuai.nullNoOp,
-      amountMismatch: byGame.doudizhu.amountMismatch + byGame.paodekuai.amountMismatch,
-      pending: byGame.doudizhu.pending + byGame.paodekuai.pending,
-      nullMoneyDelta: byGame.doudizhu.nullMoneyDelta + byGame.paodekuai.nullMoneyDelta,
-      entryFeeSuspect: byGame.doudizhu.entryFeeSuspect + byGame.paodekuai.entryFeeSuspect,
-      entryFeeUnknown: byGame.doudizhu.entryFeeUnknown + byGame.paodekuai.entryFeeUnknown,
+      orphanOps: byGame.doudizhu.orphanOps + byGame.paodekuai.orphanOps + byGame.mahjong.orphanOps,
+      missingOps: byGame.doudizhu.missingOps + byGame.paodekuai.missingOps + byGame.mahjong.missingOps,
+      nullNoOp: byGame.doudizhu.nullNoOp + byGame.paodekuai.nullNoOp + byGame.mahjong.nullNoOp,
+      amountMismatch:
+        byGame.doudizhu.amountMismatch +
+        byGame.paodekuai.amountMismatch +
+        byGame.mahjong.amountMismatch,
+      pending: byGame.doudizhu.pending + byGame.paodekuai.pending + byGame.mahjong.pending,
+      nullMoneyDelta:
+        byGame.doudizhu.nullMoneyDelta +
+        byGame.paodekuai.nullMoneyDelta +
+        byGame.mahjong.nullMoneyDelta,
+      entryFeeSuspect:
+        byGame.doudizhu.entryFeeSuspect +
+        byGame.paodekuai.entryFeeSuspect +
+        byGame.mahjong.entryFeeSuspect,
+      entryFeeUnknown:
+        byGame.doudizhu.entryFeeUnknown +
+        byGame.paodekuai.entryFeeUnknown +
+        byGame.mahjong.entryFeeUnknown,
       entryFeeOrphanOps:
-        byGame.doudizhu.entryFeeOrphanOps + byGame.paodekuai.entryFeeOrphanOps,
-      configUnavailable: configUnavailable.doudizhu || configUnavailable.paodekuai ? 1 : 0,
+        byGame.doudizhu.entryFeeOrphanOps +
+        byGame.paodekuai.entryFeeOrphanOps +
+        byGame.mahjong.entryFeeOrphanOps,
+      configUnavailable:
+        configUnavailable.doudizhu || configUnavailable.paodekuai || configUnavailable.mahjong
+          ? 1
+          : 0,
     };
 
     // spec §5.1：异常类别聚合（样例 room/version，最多 3 条/桶，不逐条刷屏）。
     this.logSamples(buckets);
 
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       const counts = byGame[gameType];
       setGame(currencyRecordsReconcileOrphanOps, gameType, counts.orphanOps);
       setGame(currencyRecordsReconcileMissingOps, gameType, counts.missingOps);
@@ -858,7 +912,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
 
   /** 每桶最多 3 条样例（room/version/op id）—— 聚合一行/玩法，给告警 runbook 落点。 */
   private logSamples(buckets: Record<GameType, Bucket>): void {
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       const parts: string[] = [];
       for (const [bucketName, samples] of Object.entries(buckets[gameType])) {
         if (samples.size === 0) continue;
@@ -877,7 +931,7 @@ export class RecordsReconcileService implements OnModuleInit, OnApplicationShutd
         `nullMoneyDelta=${result.nullMoneyDelta} entryFeeSuspect=${result.entryFeeSuspect} ` +
         `entryFeeUnknown=${result.entryFeeUnknown} entryFeeOrphanOps=${result.entryFeeOrphanOps}`,
     );
-    for (const gameType of ['doudizhu', 'paodekuai'] as const) {
+    for (const gameType of ['doudizhu', 'paodekuai', 'mahjong'] as const) {
       const counts = result.byGame[gameType];
       if (
         counts.amountMismatch > 0 ||

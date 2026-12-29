@@ -397,6 +397,24 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     expect(w.find('.table__rule-body').text()).toContain('王炸');
   });
 
+  it('view 快照：tdh 2 人按 view.playerCount 显示二人场（非 room/默认 4）', () => {
+    storeWithGames({ mahjongRulesByVariant: { tdh: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES) } });
+    const mjView = {
+      roomCode: 'ROOM01',
+      gameType: 'mahjong',
+      playerCount: 2,
+      variant: 'tdh',
+      mahjongRules: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES),
+      version: 1, state: 'play', baseScore: 1, seat: 0, hand: [], cardCounts: [13, 13],
+      trustees: [false, false], currentPlayer: 0, recentActions: [], turnDeadlineAt: 0,
+      activeSeats: [0], tingSeats: [], dealerSeat: 0, wallCount: 10, lackSuits: [null, null],
+      melds: [[], []], discards: [[], []], isOut: [false, false], huInfos: [],
+      claimsForMe: [], revealedHands: [], windowId: 'turn:1',
+    } as unknown as GameView;
+    const w = mountDialog({ modeKey: 'mahjong:tdh', prefix: 'game', view: mjView });
+    expect(flat(w.find('.game__rule-body').text())).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+  });
+
   it('room 快照：斗地主 3/2 人计分+牌型展示弹层文案（非 notes 文案）', () => {
     const custom = customDdz();
     const three = mountDialog({
@@ -457,6 +475,25 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     expect(tdhText).toContain('推倒胡设置');
     expect(tdhText).toContain('吃牌：不允许');
     expect(tdhText).toContain('牌墙剩余 ≤ 9 张时黄庄');
+
+    // 2026-12-30：room 快照缺省 → 全局回落；人数按 maxPlayers=2 取二人场规则（读 twoPlayer）
+    storeWithGames({ mahjongRulesByVariant: { tdh: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES) } });
+    const tdh2W = mountDialog({
+      modeKey: 'mahjong:tdh',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 2 }),
+    });
+    expect(tdh2W.find('.game__rule-scope').text()).toBe('全局配置');
+    const tdh2Text = flat(tdh2W.find('.game__rule-body').text());
+    expect(tdh2Text).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+
+    // 4 人 room 不出现二人场行
+    const tdh4W = mountDialog({
+      modeKey: 'mahjong:tdh',
+      prefix: 'game',
+      room: roomFixture({ gameType: 'mahjong', variant: 'tdh', maxPlayers: 4 }),
+    });
+    expect(flat(tdh4W.find('.game__rule-body').text())).not.toContain('二人场');
 
     const store = storeWithGames({ exchangeThreeSelectable: true });
     store.setMahjongExchangeThree('xzdd', true);

@@ -91,7 +91,8 @@ describe('MAHJONG_RULE_SUMMARY fallback', () => {
   });
 });
 
-import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES } from './rules';
+import { DEFAULT_CHENGDU_HZ_RULES, DEFAULT_CHENGDU_RULES, DEFAULT_SBR_RULES, DEFAULT_TUIDAOHU_RULES } from './rules';
+import { DEFAULT_TDH_TWO_PLAYER_RULES } from './tdh-rules';
 import { mahjongRulesClientView } from './client-view';
 import { buildMahjongRuleSummary, buildMahjongRuleSummaryCompact, MAHJONG_XZDD_HZ_RULE_SUMMARY, MAHJONG_XLCH_HZ_RULE_SUMMARY } from './rule-summary';
 
@@ -330,5 +331,73 @@ describe('红中变体规则摘要', () => {
     };
     const on = buildMahjongRuleSummary(onView, 'xzdd_hz');
     expect(on).toContain('带红中：可参与换三张');
+  });
+});
+
+describe('推倒胡二人场规则摘要（2026-12-30）', () => {
+  const view = mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES);
+
+  it('完整摘要：2 人且配置存在 ⇒ 追加二人场买马/鬼牌（读 twoPlayer）', () => {
+    const text = buildMahjongRuleSummary(view, 'tdh', 2);
+    expect(text).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+    const custom = mahjongRulesClientView({
+      ...DEFAULT_TUIDAOHU_RULES,
+      tdh: {
+        ...DEFAULT_TUIDAOHU_RULES.tdh!,
+        twoPlayer: { ...DEFAULT_TDH_TWO_PLAYER_RULES, maCount: 2, ghost: { ...DEFAULT_TDH_TWO_PLAYER_RULES.ghost, mode: 'hongZhong' } },
+      },
+    });
+    expect(buildMahjongRuleSummary(custom, 'tdh', 2)).toContain(
+      '二人场：买马 2 张 · 鬼牌 红中',
+    );
+  });
+
+  it('完整摘要：4 人/未传 playerCount ⇒ 输出与旧行为逐字一致（无二人场行）', () => {
+    const old = buildMahjongRuleSummary(view, 'tdh');
+    expect(buildMahjongRuleSummary(view, 'tdh', 4)).toBe(old);
+    expect(old).not.toContain('二人场');
+  });
+
+  it('完整摘要：无配置（静态 fallback）2 人也追加默认二人场段', () => {
+    const oldStatic = buildMahjongRuleSummary(undefined, 'tdh');
+    expect(buildMahjongRuleSummary(undefined, 'tdh', 4)).toBe(oldStatic);
+    const two = buildMahjongRuleSummary(undefined, 'tdh', 2);
+    expect(two).toContain('【二人场】');
+    expect(two).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+  });
+
+  it('单行摘要：2 人追加买马/鬼牌；4 人/未传保持旧文案', () => {
+    const old = buildMahjongRuleSummaryCompact(view, 'tdh');
+    expect(buildMahjongRuleSummaryCompact(view, 'tdh', 4)).toBe(old);
+    expect(old).not.toContain('买马');
+    const two = buildMahjongRuleSummaryCompact(view, 'tdh', 2);
+    expect(two).toContain('二人场 · 买马 4 张 · 鬼牌 花牌');
+    const custom = mahjongRulesClientView({
+      ...DEFAULT_TUIDAOHU_RULES,
+      tdh: {
+        ...DEFAULT_TUIDAOHU_RULES.tdh!,
+        twoPlayer: { ...DEFAULT_TDH_TWO_PLAYER_RULES, ghost: { ...DEFAULT_TDH_TWO_PLAYER_RULES.ghost, mode: 'fan' } },
+      },
+    });
+    expect(buildMahjongRuleSummaryCompact(custom, 'tdh', 2)).toContain('鬼牌 翻鬼');
+    for (const [mode, label] of [
+      ['none', '无'], ['baiBan', '白板'], ['hongZhong', '红中'], ['flowers', '花牌'], ['fan', '翻鬼'], ['fanDouble', '翻倍'],
+    ] as const) {
+      const v = mahjongRulesClientView({
+        ...DEFAULT_TUIDAOHU_RULES,
+        tdh: {
+          ...DEFAULT_TUIDAOHU_RULES.tdh!,
+          twoPlayer: { ...DEFAULT_TDH_TWO_PLAYER_RULES, ghost: { ...DEFAULT_TDH_TWO_PLAYER_RULES.ghost, mode } },
+        },
+      });
+      expect(buildMahjongRuleSummaryCompact(v, 'tdh', 2), mode).toContain(`鬼牌 ${label}`);
+    }
+  });
+
+  it('其他变体不受 playerCount 影响', () => {
+    expect(buildMahjongRuleSummary(chengdu, 'xzdd', 2)).toBe(buildMahjongRuleSummary(chengdu, 'xzdd'));
+    expect(buildMahjongRuleSummaryCompact(chengdu, 'xzdd', 2)).toBe(
+      buildMahjongRuleSummaryCompact(chengdu, 'xzdd'),
+    );
   });
 });

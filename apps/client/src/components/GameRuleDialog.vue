@@ -338,7 +338,17 @@ const resolved = computed<{
   const baseDescription = current.description ?? '';
   let description: string;
   if (gameType === GAME_META.mahjong.id) {
-    description = buildMahjongRuleSummary(mahjongView ?? undefined, variant);
+    const pc =
+      ctx?.kind === 'view'
+        ? ctx.raw.playerCount === 2
+          ? 2
+          : 4
+        : ctx?.kind === 'room'
+          ? ctx.raw.maxPlayers === 2
+            ? 2
+            : 4
+          : 4;
+    description = buildMahjongRuleSummary(mahjongView ?? undefined, variant, pc);
   } else if (gameType === GAME_META.doudizhu.id) {
     description = applyDdzRuleSnapshot(baseDescription, ddzRules, ddzHandRules);
   } else {

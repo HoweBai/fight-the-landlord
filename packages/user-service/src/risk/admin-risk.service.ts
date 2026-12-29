@@ -54,7 +54,7 @@ export const RISK_STATS_PDK_SQL =
  * ⚠️ `won` 语义自 T21 起是「胡过」，不能再用作胜率分子。
  */
 export const RISK_STATS_MAHJONG_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT COALESCE(r.variant, 'xzdd') AS variant, r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY COALESCE(r.variant, 'xzdd'), r.player_count";
 
 /** 详情页 stats 的设备数（**窗口** = `now − risk.deviceWindowDays` 天；口径同扫描 SQL2 的单用户形）。 */
 export const RISK_DEVICE_COUNT_WINDOW_SQL =
@@ -152,7 +152,18 @@ export interface RiskUserDetail {
         winRate: number;
         byPlayerCount: Record<'2' | '3' | '4', { games: number; wins: number; winRate: number }>;
       };
-      mahjong: { games: number; wins: number; winRate: number };
+      mahjong: {
+        games: number;
+        wins: number;
+        winRate: number;
+        byVariant: Array<{
+          variant: string;
+          playerCount: number;
+          games: number;
+          wins: number;
+          winRate: number;
+        }>;
+      };
     };
   };
   devices: Array<{
@@ -390,7 +401,7 @@ export class AdminRiskService {
     if (userRows.length === 0) throw new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户');
     const accountStatus = String(userRows[0]?.status);
 
-    // ── stats（两玩法分别查，顶层 = 合计；deviceCount 按窗口现读配置）──────────
+    // ── stats（各玩法分别查，顶层 = 合计；deviceCount 按窗口现读配置）──────────
     const statsRows = (await this.dataSource.query(RISK_STATS_SQL, [userId])) as Array<{
       games?: unknown;
       wins?: unknown;
@@ -405,11 +416,43 @@ export class AdminRiskService {
       wins?: unknown;
     }>;
     const mjStatsRows = (await this.dataSource.query(RISK_STATS_MAHJONG_SQL, [userId])) as Array<{
+      variant?: unknown;
+      player_count?: unknown;
       games?: unknown;
       wins?: unknown;
     }>;
-    const mjGames = toCount(mjStatsRows[0]?.games);
-    const mjWins = toCount(mjStatsRows[0]?.wins);
+    const mjVariantMap = new Map<
+      string,
+      { variant: string; playerCount: number; games: number; wins: number }
+    >();
+    for (const row of mjStatsRows) {
+      const rawPlayerCount = Number(row.player_count);
+      const playerCount = Number.isFinite(rawPlayerCount) ? rawPlayerCount : 0;
+      if (playerCount !== 2 && playerCount !== 4) {
+        this.logger.warn(
+          `risk detail: mahjong stats row with unexpected player_count=${String(row.player_count)} (userId=${userId})`,
+        );
+      }
+      const variant = String(row.variant ?? 'xzdd');
+      const mapKey = `${variant}:${playerCount}`;
+      const prev = mjVariantMap.get(mapKey);
+      const games = toCount(row.games);
+      const wins = toCount(row.wins);
+      if (prev === undefined) {
+        mjVariantMap.set(mapKey, { variant, playerCount, games, wins });
+      } else {
+        prev.games += games;
+        prev.wins += wins;
+      }
+    }
+    const mjByVariant = [...mjVariantMap.values()]
+      .map((row) => ({
+        ...row,
+        winRate: row.games > 0 ? row.wins / row.games : 0,
+      }))
+      .sort((a, b) => a.variant.localeCompare(b.variant) || a.playerCount - b.playerCount);
+    const mjGames = mjByVariant.reduce((acc, row) => acc + row.games, 0);
+    const mjWins = mjByVariant.reduce((acc, row) => acc + row.wins, 0);
     const ddz3Games = toCount(statsRows[0]?.games);
     const ddz3Wins = toCount(statsRows[0]?.wins);
     const ddzGames = ddz3Games + toCount(ddz2StatsRows[0]?.games);
@@ -461,6 +504,7 @@ export class AdminRiskService {
         games: mjGames,
         wins: mjWins,
         winRate: mjGames > 0 ? mjWins / mjGames : 0,
+        byVariant: mjByVariant,
       },
     };
     const cutoff = new Date(now - this.configCache.riskDeviceWindowDays() * DAY_MS);

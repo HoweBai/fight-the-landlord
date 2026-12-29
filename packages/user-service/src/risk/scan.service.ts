@@ -206,11 +206,11 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     // 🔴 **先置 0**（「从未成功」语义 —— 首启 / 一直失败都要被 RiskScanStalled 命中）
     // **再**进首排动作（本片 ⚙️5；排首轮在其内）。顺序即语义，别对调（照 records-cleanup 先例）。
     riskScanLastSuccessTimestampSeconds.set(0);
-    // C3（spec §5.6）：失败面是 gauge（多副本告警安全）⇒ 6 个组合显式置 0，
+    // C3（spec §5.6）：失败面是 gauge（多副本告警安全）⇒ 8 个组合显式置 0，
     // 保证未跑过轮次的实例也暴露序列（ClusterIP 轮询时不出现「序列消失」）。
     riskFundScanLastSuccessTimestampSeconds.set(0);
     riskFundScanHitUsers.set(0);
-    for (const scope of ['doudizhu', 'paodekuai', 'ops'] as const) {
+    for (const scope of ['doudizhu', 'paodekuai', 'mahjong', 'ops'] as const) {
       for (const reason of ['sql', 'truncated'] as const) {
         riskFundScanRoundFailures.set({ scope, reason }, 0);
       }
@@ -350,6 +350,8 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       3: this.configCache.riskPaodekuaiPlayerWinRateThreshold(3),
       4: this.configCache.riskPaodekuaiPlayerWinRateThreshold(4),
     };
+    const mahjongMinGames = this.configCache.riskMahjongMinGames();
+    const mahjongWinRateThreshold = this.configCache.riskMahjongWinRateThreshold();
     const deviceLimit = this.configCache.riskDeviceLimit();
     const deviceWindowDays = this.configCache.riskDeviceWindowDays();
 
@@ -486,7 +488,9 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       const ddzHit =
         ddz !== undefined && ddz.games > minGames && ddz.wins / ddz.games > winRateThreshold;
       const mjHit =
-        mj !== undefined && mj.games > minGames && mj.wins / mj.games > winRateThreshold;
+        mj !== undefined &&
+        mj.games > mahjongMinGames &&
+        mj.wins / mj.games > mahjongWinRateThreshold;
       const pdkHits = (pdk ?? [])
         .filter(
           (stat) =>
@@ -593,13 +597,13 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     if (Number.isFinite(openCount)) riskReviewsOpen.set(openCount);
 
     // ── C3 指标（spec §5.6）─────────────────────────────────────────────────
-    // 失败面 = gauge（多副本告警安全）：每轮把 6 个组合全部置值（成功为 0）。
+    // 失败面 = gauge（多副本告警安全）：每轮把 8 个组合全部置值（成功为 0）。
     const fundFailureCounts = new Map<string, number>();
     for (const failure of fund.failures) {
       const key = `${failure.scope}:${failure.reason}`;
       fundFailureCounts.set(key, (fundFailureCounts.get(key) ?? 0) + 1);
     }
-    for (const scope of ['doudizhu', 'paodekuai', 'ops'] as const) {
+    for (const scope of ['doudizhu', 'paodekuai', 'mahjong', 'ops'] as const) {
       for (const reason of ['sql', 'truncated'] as const) {
         riskFundScanRoundFailures.set(
           { scope, reason },

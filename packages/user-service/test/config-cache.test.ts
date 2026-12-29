@@ -651,6 +651,67 @@ describe('风控键平行化（2026-10-24）：新键优先、缺失回退旧键
   });
 });
 
+describe('麻将风控键（2026-12-30）：新键 → 斗地主 → 默认', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('新键合法逐值生效；非法 ⇒ 代码默认（不回退斗地主）', async () => {
+    for (const value of [0.5, 0.8, 1]) {
+      const cache = await cachedWith({ 'game.mahjong.risk.winRateThreshold': value });
+      expect(cache.riskMahjongWinRateThreshold(), `mj winRate=${value}`).toBe(value);
+      cache.onApplicationShutdown();
+    }
+    for (const value of [1, 100, 100_000]) {
+      const cache = await cachedWith({ 'game.mahjong.risk.minGames': value });
+      expect(cache.riskMahjongMinGames(), `mj minGames=${value}`).toBe(value);
+      cache.onApplicationShutdown();
+    }
+    const bad = await cachedWith({
+      'game.mahjong.risk.winRateThreshold': 0.99,
+      'game.mahjong.risk.minGames': 100,
+    });
+    expect(bad.riskMahjongWinRateThreshold()).toBe(0.99);
+    expect(bad.riskMahjongMinGames()).toBe(100);
+    bad.onApplicationShutdown();
+
+    const invalid = await cachedWith({
+      'game.doudizhu.risk.winRateThreshold': 0.9,
+      'game.mahjong.risk.winRateThreshold': '0.9',
+      'game.mahjong.risk.minGames': 0,
+    });
+    expect(invalid.riskMahjongWinRateThreshold(), '非法不回退斗地主').toBe(0.8);
+    expect(invalid.riskMahjongMinGames()).toBe(100);
+    invalid.onApplicationShutdown();
+  });
+
+  it('新键缺失 ⇒ 斗地主新键 → 旧键 → 默认', async () => {
+    const ddzNew = await cachedWith({
+      'game.doudizhu.risk.winRateThreshold': 0.9,
+      'game.doudizhu.risk.minGames': 50,
+    });
+    expect(ddzNew.riskMahjongWinRateThreshold()).toBe(0.9);
+    expect(ddzNew.riskMahjongMinGames()).toBe(50);
+    ddzNew.onApplicationShutdown();
+
+    const legacy = await cachedWith({
+      'risk.winRateThreshold': 0.7,
+      'risk.minGames': 10,
+    });
+    expect(legacy.riskMahjongWinRateThreshold()).toBe(0.7);
+    expect(legacy.riskMahjongMinGames()).toBe(10);
+    legacy.onApplicationShutdown();
+
+    const missing = await cachedWith({});
+    expect(missing.riskMahjongWinRateThreshold()).toBe(0.8);
+    expect(missing.riskMahjongMinGames()).toBe(100);
+    missing.onApplicationShutdown();
+  });
+});
+
 describe('跑得快风控键（2026-10-25）：新键 → 斗地主 → 默认', () => {
   beforeEach(() => {
     vi.useFakeTimers();

@@ -627,7 +627,7 @@ export async function runSlice37(): Promise<{ passed: string[] }> {
       (seriesValueExact(metrics.body, 'risk_fund_scan_runs_total', { result: 'ok' }) ?? 0) >= 1,
       '⑥ runs{result="ok"} ≥1（全量成功轮）',
     );
-    for (const scope of ['doudizhu', 'paodekuai', 'ops']) {
+    for (const scope of ['doudizhu', 'paodekuai', 'mahjong', 'ops']) {
       for (const reason of ['sql', 'truncated']) {
         checks.eq(
           seriesValueExact(metrics.body, 'risk_fund_scan_round_failures', { scope, reason }) ?? 0,

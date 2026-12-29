@@ -94,7 +94,7 @@ const SPEC_RISK_STATS_PDK_SQL =
  * 改**净胜**：与扫描 SQL-mahjong 同口径（`score_change > 0` 且排除 `burn` 花猪座）。
  */
 const SPEC_RISK_STATS_MAHJONG_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT COALESCE(r.variant, 'xzdd') AS variant, r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY COALESCE(r.variant, 'xzdd'), r.player_count";
 
 const AUTH_READ = { [ADMIN_HEADER]: '1' };
 const AUTH_WRITE = { [ADMIN_HEADER]: '1', [ADMIN_ACTOR_HEADER]: 'tester' };
@@ -207,7 +207,15 @@ class FakeRiskAdminDb {
   ddz2WinStats = new Map<string, { games: number; wins: number }>();
   /** 跑得快详情统计的定值回执（2026-10-25；缺省 {0,0}）。 */
   pdkWinStats = new Map<string, Array<{ player_count: number; games: number; wins: number }>>();
-  mahjongWinStats = new Map<string, { games: number; wins: number }>();
+  mahjongWinStats = new Map<
+    string,
+    Array<{
+      variant: string | null;
+      player_count: number;
+      games: number;
+      wins: number;
+    }>
+  >();
   queries: Statement[] = [];
   /** `dataSource.transaction` 调用次数（1213 重试断言面）。 */
   transactions = 0;
@@ -455,8 +463,7 @@ class FakeRiskAdminDb {
     }
     if (sql === SPEC_RISK_STATS_MAHJONG_SQL) {
       const [userId] = params as [string];
-      const s = this.mahjongWinStats.get(userId) ?? { games: 0, wins: 0 };
-      return [{ games: s.games, wins: s.wins }];
+      return this.mahjongWinStats.get(userId) ?? [];
     }
     if (sql === RISK_DEVICE_COUNT_WINDOW_SQL) {
       const [userId, cutoff] = params as [string, Date];
@@ -1591,7 +1598,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
             '4': { games: 0, wins: 0, winRate: 0 },
           },
         },
-        mahjong: { games: 0, wins: 0, winRate: 0 },
+        mahjong: { games: 0, wins: 0, winRate: 0, byVariant: [] },
       },
     });
     expect(data.devices).toHaveLength(3); // 原文 3 台（含窗口外）
@@ -1612,6 +1619,32 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     });
     expect(data.hits).toEqual({ sameIp: 7, sameDevice: 3 });
     expect(data.binding).toBeNull(); // 设备绑定片：无绑定行 ⇒ null（与 devices 历史链分离）
+  });
+
+  it('GET users/:userId：麻将按变体+人数分桶（乱序返回也稳定排序，totals=各桶之和）', async () => {
+    db.users.set('u-A', 'active');
+    db.mahjongWinStats.set('u-A', [
+      { variant: 'tdh', player_count: 4, games: 4, wins: 1 },
+      { variant: 'xzdd', player_count: 4, games: 6, wins: 3 },
+      { variant: null, player_count: 4, games: 2, wins: 1 },
+      { variant: 'tdh', player_count: 2, games: 3, wins: 2 },
+    ]);
+
+    const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+
+    expect(res.status).toBe(200);
+    expect(res.json.data.stats.byGame.mahjong).toEqual({
+      games: 15,
+      wins: 7,
+      winRate: 7 / 15,
+      byVariant: [
+        { variant: 'tdh', playerCount: 2, games: 3, wins: 2, winRate: 2 / 3 },
+        { variant: 'tdh', playerCount: 4, games: 4, wins: 1, winRate: 1 / 4 },
+        { variant: 'xzdd', playerCount: 4, games: 8, wins: 4, winRate: 4 / 8 },
+      ],
+    });
+    expect(res.json.data.stats.games).toBe(15);
+    expect(res.json.data.stats.wins).toBe(7);
   });
 
   it('GET users/:userId：stats 顶层 = 两玩法合计，byGame 分玩法；查询顺序 ddz → pdk → device', async () => {
@@ -1639,7 +1672,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
             '4': { games: 0, wins: 0, winRate: 0 },
           },
         },
-        mahjong: { games: 0, wins: 0, winRate: 0 },
+        mahjong: { games: 0, wins: 0, winRate: 0, byVariant: [] },
       },
     });
     const sqls = db.queries.map((q) => q.sql);
