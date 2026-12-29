@@ -115,7 +115,7 @@ describe('➊ 登录/注册屏', () => {
     // …再用当前形态唯一的主按钮提交
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000000', 'secret123', '阿豆', undefined, undefined);
+    expect(signUp).toHaveBeenCalledWith('13800000000', 'secret123', '阿豆', undefined, expect.stringMatching(/^preset_\d{2}$/));
   });
 
   it('邀请码开关开：注册态多一个邀请码字段；提交带 trim+大写码（2026-10-26）', async () => {
@@ -145,7 +145,7 @@ describe('➊ 登录/注册屏', () => {
     await wrapper.find('.login__field--invite input').setValue(' abcd2345 ');
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000010', 'secret123', '阿豆', 'ABCD2345', undefined);
+    expect(signUp).toHaveBeenCalledWith('13800000010', 'secret123', '阿豆', 'ABCD2345', expect.stringMatching(/^preset_\d{2}$/));
   });
 
   it('r3 C1：注册态懒拉**公开** /api/config/boot ⇒ 邀请码字段出现（新用户无令牌路径）', async () => {
@@ -190,7 +190,7 @@ describe('➊ 登录/注册屏', () => {
     expect(wrapper.find('.login__field--invite').exists()).toBe(false);
     await wrapper.find('.login__actions .btn--primary').trigger('click');
     await flushPromises();
-    expect(signUp).toHaveBeenCalledWith('13800000011', 'secret123', '阿豆', undefined, undefined);
+    expect(signUp).toHaveBeenCalledWith('13800000011', 'secret123', '阿豆', undefined, expect.stringMatching(/^preset_\d{2}$/));
   });
 
   it('必填开：标签「邀请码（必填）」；空码拦截不发请求', async () => {
@@ -428,5 +428,34 @@ describe('➊ 登录/注册屏', () => {
     expect(code).not.toMatch(/\\d\{11\}/);
     expect(code).not.toMatch(/length\s*===?\s*11\b/);
     expect(code).not.toMatch(/正则|regex|test\(\s*\/\^?1/);
+  });
+
+  it('注册态头像：默认随机预选合法 ID；选择器挂在 .login 根下；改选后预览更新且提交带该 ID', async () => {
+    const { wrapper, auth } = mountLogin();
+    const signUp = vi.spyOn(auth, 'signUp').mockResolvedValue(true);
+    await wrapper.findAll('.login__seg-item')[1]!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.login__field--avatar').exists()).toBe(true);
+    const preview = wrapper.find('.login__field--avatar .login__avatar-preview');
+    expect(preview.exists()).toBe(true);
+    expect(wrapper.find('.login > .avatar-picker').exists(), '选择器挂为 .login 直接子节点').toBe(false);
+
+    await wrapper.find('.login__avatar-choose').trigger('click');
+    expect(wrapper.find('.login > .avatar-picker').exists(), '选择器为 .login 直接子节点').toBe(true);
+    expect(wrapper.findAll('.avatar-picker__item')).toHaveLength(64);
+    await wrapper.findAll('.avatar-picker__item')[0]!.trigger('click');
+    expect(wrapper.find('.login > .avatar-picker').exists()).toBe(false);
+    expect(wrapper.find('.login__field--avatar .login__avatar-preview').attributes('src')).toContain(
+      '/static/avatars/preset_01.png',
+    );
+
+    await wrapper.find('.login__field--phone input').setValue('13800000000');
+    await wrapper.find('.login__field--password input').setValue('secret123');
+    await wrapper.find('.login__field--confirm input').setValue('secret123');
+    await wrapper.find('.login__field--nickname input').setValue('阿豆');
+    await wrapper.find('.login__actions .btn--primary').trigger('click');
+    await flushPromises();
+    expect(signUp).toHaveBeenCalledWith('13800000000', 'secret123', '阿豆', undefined, 'preset_01');
   });
 });

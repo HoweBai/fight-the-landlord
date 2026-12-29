@@ -29,6 +29,8 @@ import { useGameStore } from '../../stores/game';
 import { restartGameSession } from '../../composables/useGameSession';
 import { refreshInviteBootConfig } from '../../composables/useClientConfig';
 import { usePageAlignment } from '../../composables/usePageAlignment';
+import AvatarPicker from '../../components/AvatarPicker.vue';
+import { avatarPresetSrc, pickRandomAvatarId } from '../../game/avatar-presets';
 import LegalDocumentDialog from '../../components/LegalDocumentDialog.vue';
 import { recordConsent } from '../../legal/consent';
 /** 片①：横屏画布（R710）。 */
@@ -85,6 +87,9 @@ const busy = ref(false);
 /** D24：协议同意（默认不勾选）与文档弹层。 */
 const agreeChecked = ref(false);
 const legalDoc = ref<'terms' | 'privacy' | null>(null);
+/** 头像（2026-12-29）：注册态默认随机预选一张；可选。 */
+const avatar = ref(pickRandomAvatarId());
+const avatarPickerOpen = ref(false);
 
 const isRegister = computed(() => mode.value === 'register');
 /**
@@ -188,8 +193,8 @@ async function submit() {
     if (isRegister.value) {
       const code = showInviteCode.value ? inviteCode.value.trim().toUpperCase() : '';
       signed = code
-        ? await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), code, undefined)
-        : await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), undefined, undefined);
+        ? await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), code, avatar.value)
+        : await auth.signUp(phone.value.trim(), password.value, nickname.value.trim(), undefined, avatar.value);
     } else {
       signed = await auth.signIn(phone.value.trim(), password.value);
     }
@@ -253,6 +258,23 @@ async function submit() {
               <text>昵称</text>
               <input v-model="nickname" type="text" maxlength="20" placeholder="1–20 个字符" />
             </view>
+            <view v-if="isRegister" class="login__field login__field--avatar">
+              <text>头像</text>
+              <view class="login__avatar-row">
+                <image
+                  class="login__avatar-preview"
+                  :src="avatarPresetSrc(avatar)"
+                  mode="aspectFill"
+                />
+                <button
+                  type="button"
+                  class="btn btn--small login__avatar-choose"
+                  @click="avatarPickerOpen = true"
+                >
+                  选择头像
+                </button>
+              </view>
+            </view>
             <view v-if="showInviteCode" class="login__field login__field--invite">
               <text>{{ inviteRequired ? '邀请码（必填）' : (inviteBootFailed && !game.agentInviteEnabled ? '邀请码' : '邀请码（选填）') }}</text>
               <input v-model="inviteCode" type="text" maxlength="16" placeholder="填写代理邀请码" />
@@ -278,6 +300,13 @@ async function submit() {
           以开发身份进入（连 mock 用）
         </button>
         <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
+        <AvatarPicker
+          :open="avatarPickerOpen"
+          :current="avatar"
+          title="选择头像"
+          @select="avatar = $event; avatarPickerOpen = false"
+          @close="avatarPickerOpen = false"
+        />
       </template>
     </view>
 
@@ -496,4 +525,21 @@ $login-panel-top: 76px;
   font-size: $ftl-font-sm;
 }
 .btn[disabled] { opacity: 0.6; }
+
+.login__field--avatar { align-items: flex-start; }
+.login__avatar-row {
+  display: flex;
+  align-items: center;
+  gap: $ftl-space-4;
+}
+.login__avatar-preview {
+  box-sizing: border-box;
+  width: $ftl-control-h-sm;
+  height: $ftl-control-h-sm;
+  overflow: hidden;
+  border: $ftl-hairline solid $ftl-gf-gold;
+  border-radius: $ftl-radius-pill;
+  background: $ftl-gf-paper-deep;
+}
+.login__avatar-choose { margin: 0; }
 </style>
