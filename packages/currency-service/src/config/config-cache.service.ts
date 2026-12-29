@@ -9,7 +9,7 @@ import type {
   EntryFeePercent,
   GameType,
 } from '@fight-the-landlord/protocol';
-import { entryFeePercentsFromLevels } from '@fight-the-landlord/protocol';
+import { entryFeePercentsFromLevels, isMahjongVariant } from '@fight-the-landlord/protocol';
 import { runWithTrace } from '@fight-the-landlord/shared';
 import { ConfigClient } from './config.client';
 
@@ -292,9 +292,22 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * （不丢档位，`entryFeeOf` 自然得 0）。
    *
    * 读法：`game.levels.<gameType>` 存在 ⇒ 只认它（非法 ⇒ null，不回退）；缺失 ⇒ 斗地主回退
-   * 旧 `game.baseScoreLevels`；跑得快无旧键 ⇒ null。
+   * 旧 `game.baseScoreLevels`；跑得快无旧键 ⇒ null；麻将按变体读 `game.levels.mahjong.<variant>`
+   * （variant 缺省/NULL 按 xzdd；非法变体 ⇒ null）。
    */
-  entryFeePercents(gameType: GameType): readonly EntryFeePercent[] | null {
+  entryFeePercents(
+    gameType: GameType,
+    variant?: string | null,
+  ): readonly EntryFeePercent[] | null {
+    if (gameType === 'mahjong') {
+      // 旧记录 variant NULL ⇒ xzdd（默认变体）；未知变体串不猜 ⇒ 配置不可用。
+      const resolved = variant === null || variant === undefined || variant === '' ? 'xzdd' : variant;
+      if (!isMahjongVariant(resolved)) return null;
+      const mjKey = `game.levels.mahjong.${resolved}` as ConfigKey;
+      const mjPrimary = this.snapshot?.[mjKey]?.value;
+      if (mjPrimary === undefined) return null;
+      return isValidLevels(mjPrimary) ? entryFeePercentsFromLevels(mjPrimary) : null;
+    }
     const key = gameType === 'paodekuai' ? 'game.levels.paodekuai' : 'game.levels.doudizhu';
     const primary = this.snapshot?.[key]?.value;
     if (primary !== undefined) {

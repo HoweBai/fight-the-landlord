@@ -4,7 +4,8 @@
  * 参数次序统一：`[from, to, lastId, pageSize]`。
  *  - `currency_ops.created_at` / `currency_entry_fee_skips.created_at` / ddz `game_records.ended_at`
  *    是 `DATETIME(3)` ⇒ 绑定 `Date`；
- *  - pdk `game_records_pdk.ended_at` 是 `BIGINT`（epoch ms）⇒ 绑定 number；
+ *  - pdk `game_records_pdk.ended_at` / ddz2 `game_records_ddz2p.ended_at` /
+ *    mahjong `game_records_mahjong.ended_at` 是 `BIGINT`（epoch ms）⇒ 绑定 number；
  *  - `lastId`/`pageSize` 绑定 number。
  * keyset：
  *  - ops/flows/skips 按各自 `id`；
@@ -40,6 +41,14 @@ export const RECORDS_RECONCILE_PDK_SQL =
   'SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, r.game_type, r.mode, r.base_score, r.ended_at, ' +
   'p.user_id, p.is_robot, p.robot_id, p.money_delta, p.score_change ' +
   'FROM game_records_pdk r JOIN game_record_players_pdk p ON p.record_id = r.id ' +
+  'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
+  'ORDER BY p.id ASC LIMIT ?';
+
+export const RECORDS_RECONCILE_MAHJONG_SQL =
+  'SELECT p.id AS player_id, r.id AS record_id, r.room_code, r.game_version, ' +
+  "'mahjong' AS game_type, r.mode, r.base_score, r.ended_at, p.user_id, p.is_robot, " +
+  'p.robot_id, p.money_delta, p.score_change, r.variant ' +
+  'FROM game_records_mahjong r JOIN game_record_players_mahjong p ON p.record_id = r.id ' +
   'WHERE r.ended_at >= ? AND r.ended_at < ? AND p.id > ? ' +
   'ORDER BY p.id ASC LIMIT ?';
 

@@ -372,6 +372,20 @@ describe('ConfigCacheService（② 金币场 T8：currency-service 首条出站�
     invalidNew.onApplicationShutdown();
   });
 
+  it('entryFeePercents：麻将按变体读 game.levels.mahjong.<variant>；NULL/缺省按 xzdd；非法变体 ⇒ null', async () => {
+    const cache = await cachedWith({
+      'game.levels.mahjong.xzdd': [{ name: '血战', baseScore: 15, entryFeePercent: 10 }],
+      'game.levels.mahjong.xlch': [{ name: '血流', baseScore: 15, entryFeePercent: 20 }],
+    });
+    expect(cache.entryFeePercents('mahjong', 'xzdd')).toEqual([{ baseScore: 15, percent: 10 }]);
+    expect(cache.entryFeePercents('mahjong', 'xlch')).toEqual([{ baseScore: 15, percent: 20 }]);
+    expect(cache.entryFeePercents('mahjong', null)).toEqual([{ baseScore: 15, percent: 10 }]);
+    expect(cache.entryFeePercents('mahjong')).toEqual([{ baseScore: 15, percent: 10 }]);
+    expect(cache.entryFeePercents('mahjong', 'tdh')).toBeNull();
+    expect(cache.entryFeePercents('mahjong', 'bogus')).toBeNull();
+    cache.onApplicationShutdown();
+  });
+
   it('🔴 快照整体不可用（拉取失败 + 空缓存）⇒ reconcileIntervalMs() 同样回落默认（janitor fail-safe，不停扫）', async () => {
     const { client, snapshot } = makeClient();
     snapshot.mockImplementation(() => Promise.reject(transportDown()));

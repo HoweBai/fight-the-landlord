@@ -30,6 +30,7 @@ import {
   RECORDS_RECONCILE_DDZ_SQL,
   RECORDS_RECONCILE_DDZ2_SQL,
   RECORDS_RECONCILE_FLOWS_SQL,
+  RECORDS_RECONCILE_MAHJONG_SQL,
   RECORDS_RECONCILE_OPS_SQL,
   RECORDS_RECONCILE_PDK_SQL,
   RECORDS_RECONCILE_SKIPS_SQL,
@@ -86,9 +87,11 @@ export interface FakeSkipRow {
 /** C2：对局记录行（ddz/pdk 共用形状；字段名与 SQL 列对齐）。 */
 export interface FakeRecordRow {
   recordId: number;
-  gameType: 'doudizhu' | 'paodekuai';
+  gameType: 'doudizhu' | 'paodekuai' | 'mahjong';
   /** 实际来源表（默认按 gameType 推断；DDZ2 与 DDZ 同为 doudizhu 但两表）。 */
-  table: 'ddz' | 'ddz2' | 'pdk';
+  table: 'ddz' | 'ddz2' | 'pdk' | 'mahjong';
+  /** 麻将变体（仅 table='mahjong'；旧行 null）。 */
+  variant?: string | null;
   roomCode: string;
   gameVersion: number;
   mode: string;
@@ -366,8 +369,9 @@ export class FakeCurrencyDb {
 
   /** C2：种一条记录 + 玩家行（统一夹具；返回 recordId）。 */
   seedRecord(input: {
-    gameType: 'doudizhu' | 'paodekuai';
-    table?: 'ddz' | 'ddz2' | 'pdk';
+    gameType: 'doudizhu' | 'paodekuai' | 'mahjong';
+    table?: 'ddz' | 'ddz2' | 'pdk' | 'mahjong';
+    variant?: string | null;
     roomCode: string;
     gameVersion: number;
     mode?: string;
@@ -386,7 +390,14 @@ export class FakeCurrencyDb {
     this.records.push({
       recordId,
       gameType: input.gameType,
-      table: input.table ?? (input.gameType === 'paodekuai' ? 'pdk' : 'ddz'),
+      table:
+        input.table ??
+        (input.gameType === 'paodekuai'
+          ? 'pdk'
+          : input.gameType === 'mahjong'
+            ? 'mahjong'
+            : 'ddz'),
+      variant: input.variant ?? null,
       roomCode: input.roomCode,
       gameVersion: input.gameVersion,
       mode: input.mode ?? 'gold',
@@ -909,11 +920,20 @@ export class FakeCurrencyDb {
     if (
       sql === RECORDS_RECONCILE_DDZ_SQL ||
       sql === RECORDS_RECONCILE_DDZ2_SQL ||
-      sql === RECORDS_RECONCILE_PDK_SQL
+      sql === RECORDS_RECONCILE_PDK_SQL ||
+      sql === RECORDS_RECONCILE_MAHJONG_SQL
     ) {
-      const table = sql === RECORDS_RECONCILE_PDK_SQL ? 'pdk' : sql === RECORDS_RECONCILE_DDZ2_SQL ? 'ddz2' : 'ddz';
+      const table =
+        sql === RECORDS_RECONCILE_PDK_SQL
+          ? 'pdk'
+          : sql === RECORDS_RECONCILE_DDZ2_SQL
+            ? 'ddz2'
+            : sql === RECORDS_RECONCILE_MAHJONG_SQL
+              ? 'mahjong'
+              : 'ddz';
       const isPdk = table === 'pdk';
       const isDdz2 = table === 'ddz2';
+      const isMahjong = table === 'mahjong';
       const [from, to, lastId, pageSize] = params as [Date | number, Date | number, number, number];
       const fromMs = from instanceof Date ? from.getTime() : Number(from);
       const toMs = to instanceof Date ? to.getTime() : Number(to);
@@ -940,10 +960,13 @@ export class FakeCurrencyDb {
               ? { game_type: record.gameType }
               : isDdz2
                 ? { game_type: 'doudizhu' }
-                : {}),
+                : isMahjong
+                  ? { game_type: 'mahjong' }
+                  : {}),
             mode: record.mode,
             base_score: record.baseScore,
-            ended_at: isPdk || isDdz2 ? String(record.endedAt) : new Date(record.endedAt),
+            ended_at: isPdk || isDdz2 || isMahjong ? String(record.endedAt) : new Date(record.endedAt),
+            ...(isMahjong ? { variant: record.variant ?? null } : {}),
             user_id: player.userId,
             is_robot: player.isRobot ? 1 : 0,
             robot_id: player.robotId,
