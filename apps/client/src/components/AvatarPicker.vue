@@ -113,6 +113,8 @@ function onSelect(id: string): void {
   font-weight: 700;
 }
 .avatar-picker__close {
+  @include ftl-btn;
+
   margin: 0;
 }
 .avatar-picker__note {

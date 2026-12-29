@@ -22,6 +22,8 @@ interface RoomPlayerWire {
   id: string;
   seat: number;
   cardCount?: number;
+  nickname?: string;
+  avatar?: string;
 }
 
 export async function runSlice07(): Promise<Checks> {
@@ -32,7 +34,10 @@ export async function runSlice07(): Promise<Checks> {
   try {
     step('准备 5 个真实账号（3 人成局 + 1 个非成员 + 1 个单人等补机器人）');
     const users: HarnessUser[] = [];
-    for (let i = 0; i < 5; i += 1) users.push(await registerUser(i));
+    for (let i = 0; i < 5; i += 1) {
+      // 2026-12-29 头像片：users[0] 注册带预设头像，用于断言 room.join ack 下发。
+      users.push(await registerUser(i, i === 0 ? 'preset_05' : undefined));
+    }
     for (let i = 0; i < 3; i += 1) clients.push(await HarnessClient.connect(`P${i}`, users[i]!));
     checks.ok('3 个客户端完成握手');
 
@@ -74,10 +79,10 @@ export async function runSlice07(): Promise<Checks> {
       const players = (ack.data?.players ?? []) as RoomPlayerWire[];
       checks.eq(players.length, 3, `${client.label} ack.players 数量`);
       for (const p of players) {
-        // §6.4 规则 3：RoomPlayer 元素允许 `id`/`seat`/`cardCount?`/`nickname?`
-        //（昵称片起 `nickname` 可选加入——人类有昵称才带，机器人/缺失省略）。
+        // §6.4 规则 3：RoomPlayer 元素允许 `id`/`seat`/`cardCount?`/`nickname?`/`avatar?`
+        //（昵称片起 `nickname` 可选；2026-12-29 起 `avatar` 可选——人类有头像才带）。
         const fields = Object.keys(p);
-        const allowed = new Set(['id', 'seat', 'cardCount', 'nickname']);
+        const allowed = new Set(['id', 'seat', 'cardCount', 'nickname', 'avatar']);
         const illegal = fields.filter((f) => !allowed.has(f)).sort();
         if (!fields.includes('id') || !fields.includes('seat') || illegal.length > 0) {
           throw new Error(`${client.label} ack.players 元素字段非法：${Object.keys(p).sort().join(',')}`);
@@ -85,6 +90,12 @@ export async function runSlice07(): Promise<Checks> {
         if (p.id.startsWith('bot')) throw new Error(`${client.label} 泄漏了 bot 前缀 id：${p.id}`);
       }
       checks.ok(`${client.label} ack.players 裁剪正确（无 isRobot / 无 bot 前缀 id）`);
+      const avatarPlayer = players.find((p) => p.id === users[0]!.id);
+      checks.eq(avatarPlayer?.avatar, 'preset_05', `${client.label} 看到 users[0] 的预设头像`);
+      checks.that(
+        players.filter((p) => p.id !== users[0]!.id).every((p) => p.avatar === undefined),
+        `${client.label} 未设头像者应省略 avatar 字段`,
+      );
       if (JSON.stringify(ack.data).includes('isRobot')) {
         throw new Error(`${client.label} ack 出现 isRobot（§6.4 规则 3 / §9.8）`);
       }

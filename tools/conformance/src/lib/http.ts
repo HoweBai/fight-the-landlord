@@ -53,6 +53,8 @@ export interface HarnessUser {
   id: string;
   phone: string;
   nickname: string;
+  /** 预设头像 ID（2026-12-29）；`null`/缺省 = 未设。 */
+  avatar?: string | null;
   /** §5.1：access token（2h），用于 HTTP `Authorization` 与 WS 握手。 */
   accessToken: string;
   /** §5.1：refresh token（7d），仅用于 `/api/auth/refresh`。 */
@@ -456,7 +458,7 @@ export async function gameGetJson<T = any>(
 export interface AuthPayload {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; phone?: string; nickname?: string | null };
+  user: { id: string; phone?: string; nickname?: string | null; avatar?: string | null };
 }
 
 function toHarnessUser(data: AuthPayload, phone: string, fallbackNickname: string): HarnessUser {
@@ -464,13 +466,14 @@ function toHarnessUser(data: AuthPayload, phone: string, fallbackNickname: strin
     id: data.user.id,
     phone: data.user.phone ?? phone,
     nickname: data.user.nickname ?? fallbackNickname,
+    avatar: data.user.avatar ?? null,
     accessToken: data.accessToken,
     refreshToken: data.refreshToken,
   };
 }
 
 /** 服务端只要求 11 位手机号 + 6 位密码；每轮用不同号码避免 `11001`。 */
-export async function registerUser(index: number): Promise<HarnessUser> {
+export async function registerUser(index: number, avatar?: string): Promise<HarnessUser> {
   const suffix = String(Date.now()).slice(-6) + Math.floor(Math.random() * 10);
   const phone = `139${index}${suffix}`.slice(0, 11);
   const nickname = `cf${index}-${suffix.slice(-4)}`;
@@ -479,6 +482,7 @@ export async function registerUser(index: number): Promise<HarnessUser> {
     phone,
     password: HARNESS_PASSWORD,
     nickname,
+    ...(avatar === undefined ? {} : { avatar }),
   });
   if (status !== 201 || body?.code !== 0 || !body.data?.accessToken) {
     throw new ConformanceError(`注册失败 phone=${phone} HTTP ${status}: ${JSON.stringify(body)}`);

@@ -29,7 +29,7 @@
 
 ---
 
-## 2. REST：八条
+## 2. REST：九条
 
 **统一信封**（所有 REST 响应的形状）：
 
@@ -42,17 +42,18 @@
 
 | # | 方法/路径 | 鉴权 | 请求体 | 成功时 `data` |
 |---|---|---|---|---|
-| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname }` | `{ accessToken, refreshToken, user: { id, phone?, nickname? } }` |
-| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上 |
+| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname, avatar? }` | `{ accessToken, refreshToken, user: { id, phone?, nickname?, avatar? } }` |
+| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上（`user.avatar` 合法预置 ID 或 `null`） |
 | 3 | `POST /api/auth/refresh` | ❌ 公开 | `{ refreshToken }` | `{ accessToken, refreshToken }` |
 | 4 | `POST /api/auth/logout` | ✅ Bearer | `{ refreshToken? }` | `null` |
 | 5 | `GET /api/rooms` | ✅ Bearer | — | `RoomInfo[]` |
 | 6 | `POST /api/rooms` | ✅ Bearer | `{ mode: 'random' \| 'practice', baseScore?: number }` | `RoomInfo` |
 | 7 | `POST /api/rooms/:code/join` | ✅ Bearer | `{}` | `RoomInfo` |
+| 9 | `PUT /api/users/me` | ✅ Bearer | `{ avatar: 'preset_01'..'preset_64' }` | `null`（2026-12-29 头像片；只本人，非法值 `10001`） |
 | 8 | `GET /api/config` | ✅ Bearer | — | `{ baseScoreLevels: { name, baseScore, entryFeePercent?: number }[]; friendRoomEnabled: boolean; freeRoomEnabled: boolean; goldRoomEnabled: boolean; reliefEnabled: boolean; entryMultiplier: number; rechargeEnabled: boolean; withdrawEnabled: boolean; coinPerYuan: number; rechargePackages: number[]; withdrawMinCoins: number; withdrawMaxCoinsPerOrder: number; withdrawDailyMaxCoins: number; withdrawReAuthEnabled: boolean; reliefAdpid: string; cardCounterEnabled: boolean; cardCounterPricePerGameCoins: number; cardCounterPricePerHourCoins: number; games?: Partial<Record<'doudizhu' | 'paodekuai' | 'mahjong', { enabled: boolean; supportedPlayerCounts: number[]; defaultPlayerCount: number; baseScoreLevels: { name: string; baseScore: number }[]; freeRoomEnabled?: boolean; goldRoomEnabled?: boolean; friendRoomEnabled?: boolean; entryMultiplier?: number; mahjongRules?: MahjongRulesClientView }>>; reliefThresholdCoins?: number | null; agentInviteEnabled: boolean; agentInviteRequired: boolean; version: number }`（`entryFeePercent` 是档位项的可选台费；**阶段 2 起不再下发派生字段 `entryFeePercents`**，客户端用 `entryFeeOfLevel(level)` 算入场费） |
 
 ⚠️ `nickname` **必填**（trim 后 1–20 字符，**不唯一**）；存量用户可能没有昵称（`user.nickname = null`），
-牌桌展示回落「玩家N」。`room.join` ack / `room.state_update` 的 `RoomPlayer` 可带可选 `nickname`；
+牌桌展示回落「玩家N」。`room.join` ack / `room.state_update` 的 `RoomPlayer` 可带可选 `nickname` 与可选 `avatar`（2026-12-29 头像片：预置 ID `preset_01..preset_64`，缺省 = 未设/未知，客户端回落首字+tone 头像）；
 机器人展示昵称由 room-service 分配（2026-10-22 拟人昵称片），与人类同样下发。
 
 ⚠️ **第 8 条由网关转发到 `config-service`（配置中心）**（底分档位是它管的 113 键之一（2026-10-26 起） —— 路由名与
