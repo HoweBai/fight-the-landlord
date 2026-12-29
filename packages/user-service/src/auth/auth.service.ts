@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { randomUUID, createHash } from 'crypto';
 import type { Redis } from 'ioredis';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, isAvatarPresetId, normalizeAvatarId, type AvatarPresetId } from '@fight-the-landlord/protocol';
 import { UsersRepository } from '../users/users.repository';
 import { userRegistrationsTotal, userRegistrationFailuresTotal } from '../metrics/player.metrics';
 import { RegisterDto, LoginDto } from '../users/users.dto';
@@ -15,7 +15,7 @@ import { DeviceBindingsService } from '../risk/device-bindings.service';
 import { CurrencyClient, CurrencyServiceError, TRANSPORT_FAILURE_MESSAGE } from '../currency/currency.client';
 
 export interface AuthResult extends TokenPair {
-  user: { id: string; phone: string; nickname: string | null };
+  user: { id: string; phone: string; nickname: string | null; avatar: AvatarPresetId | null };
 }
 
 /** reauth 一次性票据的 Redis key 拼法（唯一入口，勿在别处拼字符串）。 */
@@ -68,6 +68,10 @@ export class AuthService {
    * 失败原因按「不透传 ≠ 不留痕」只进日志（warn 行），响应固定为 `10007` 信封。
    */
   async register(dto: RegisterDto): Promise<AuthResult> {
+    // 预设头像（2026-12-29）：在手机锁与任何副作用之前显式校验（10001 信封）。
+    if (dto.avatar !== undefined && !isAvatarPresetId(dto.avatar)) {
+      throw new DomainError(ErrCode.BAD_PARAM, '头像无效');
+    }
     // 紧急止血（2026-12-26）：注册闸关 ⇒ 在手机号短锁与任何副作用之前拒绝（登录/refresh 不受影响）。
     if (!this.configCache.registerEnabled()) {
       userRegistrationFailuresTotal.inc({ reason: 'register_disabled' });
@@ -190,6 +194,7 @@ export class AuthService {
         phone: dto.phone,
         passwordHash: await bcrypt.hash(dto.password, this.saltRounds),
         nickname: dto.nickname.trim(),
+        avatar: dto.avatar ?? null,
         status: 'active' as const,
       });
     } catch (err) {
@@ -271,14 +276,34 @@ export class AuthService {
    * （含 `passwordHash`）交给调用方。`passwordHash` 属于「永不出口」类字段，
    * 即使当前路由走的是 `UsersService.getMe`、这条路径不可达，也不留这个地雷。
    */
-  async getMe(userId: string): Promise<{ id: string; phone: string; nickname: string | null } | null> {
+  async getMe(
+    userId: string,
+  ): Promise<{ id: string; phone: string; nickname: string | null; avatar: AvatarPresetId | null } | null> {
     const user = await this.usersRepo.findById(userId);
     if (!user) return null;
-    return { id: user.id, phone: user.phone, nickname: user.nickname };
+    return {
+      id: user.id,
+      phone: user.phone,
+      nickname: user.nickname,
+      avatar: normalizeAvatarId(user.avatar),
+    };
   }
 
-  private async issue(user: { id: string; phone: string; nickname: string | null }): Promise<AuthResult> {
+  private async issue(user: {
+    id: string;
+    phone: string;
+    nickname: string | null;
+    avatar: string | null;
+  }): Promise<AuthResult> {
     const pair = await this.tokens.issuePair({ id: user.id, phone: user.phone });
-    return { ...pair, user: { id: user.id, phone: user.phone, nickname: user.nickname } };
+    return {
+      ...pair,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        nickname: user.nickname,
+        avatar: normalizeAvatarId(user.avatar),
+      },
+    };
   }
 }

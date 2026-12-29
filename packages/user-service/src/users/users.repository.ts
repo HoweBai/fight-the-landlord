@@ -27,9 +27,11 @@ export class UsersRepository {
     await this.repo.update(id, data);
   }
 
-  /** 昵称片：批量读昵称。调用方保证 ids 非空且 ≤ 50（接收侧已校验）。 */
-  async findNicknamesByIds(ids: string[]): Promise<Array<{ id: string; nickname: string | null }>> {
+  /** 昵称片：批量读昵称（2026-12-29 起同时读头像）。调用方保证 ids 非空且 ≤ 50（接收侧已校验）。 */
+  async findNicknamesByIds(
+    ids: string[],
+  ): Promise<Array<{ id: string; nickname: string | null; avatar: string | null }>> {
     if (ids.length === 0) return [];
-    return this.repo.find({ where: { id: In(ids) }, select: ['id', 'nickname'] });
+    return this.repo.find({ where: { id: In(ids) }, select: ['id', 'nickname', 'avatar'] });
   }
 }

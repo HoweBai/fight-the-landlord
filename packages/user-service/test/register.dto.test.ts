@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { RegisterDto } from '../src/users/users.dto';
+import { RegisterDto, UpdateProfileDto } from '../src/users/users.dto';
 
 async function errorsFor(input: Record<string, unknown>) {
   return validate(plainToInstance(RegisterDto, input));
@@ -79,5 +79,29 @@ describe('RegisterDto.nickname（注册昵称必填）', () => {
       nickname: 'a'.repeat(20),
     });
     expect(exact).toHaveLength(0);
+  });
+});
+
+
+describe('头像字段（@Allow 防止 whitelist 剥掉；错误由显式校验产出）', () => {
+  const base = { phone: '13800000000', password: 'passw0rd', nickname: '阿豆' };
+
+  it('RegisterDto：真实 whitelist 下 avatar 保留任何值且不产生 DTO 错误', async () => {
+    const okDto = plainToInstance(RegisterDto, { ...base, avatar: 'preset_01' });
+    expect(await validate(okDto, { whitelist: true })).toHaveLength(0);
+    expect(okDto.avatar).toBe('preset_01');
+
+    for (const avatar of [7, null, '', 'http://x']) {
+      const dto = plainToInstance(RegisterDto, { ...base, avatar });
+      const errors = await validate(dto, { whitelist: true });
+      expect(errors, `avatar=${JSON.stringify(avatar)}`).toHaveLength(0);
+      expect('avatar' in dto, `avatar=${JSON.stringify(avatar)} 不应被 whitelist 剥掉`).toBe(true);
+    }
+  });
+
+  it('UpdateProfileDto：真实 whitelist 下 avatar 保留任何值且不产生 DTO 错误', async () => {
+    const dto = plainToInstance(UpdateProfileDto, { avatar: 'http://x' });
+    expect(await validate(dto, { whitelist: true })).toHaveLength(0);
+    expect(dto.avatar).toBe('http://x');
   });
 });

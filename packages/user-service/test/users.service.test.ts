@@ -24,7 +24,7 @@ describe('UsersService', () => {
     service = new UsersService(mockRepo);
   });
 
-  it('getMe 只回四个字段（绝不带 passwordHash）', async () => {
+  it('getMe 只回五个字段（含 avatar、绝不带 passwordHash）', async () => {
     mockRepo.findById.mockResolvedValue({
       id: 'user-1',
       phone: '13800000001',
@@ -36,8 +36,20 @@ describe('UsersService', () => {
 
     const me = await service.getMe('user-1');
 
-    expect(me).toEqual({ id: 'user-1', phone: '13800000001', nickname: 'Test', status: 'active' });
+    expect(me).toEqual({ id: 'user-1', phone: '13800000001', nickname: 'Test', status: 'active', avatar: null });
     expect(JSON.stringify(me)).not.toContain('super-secret-hash');
+  });
+
+  it('getMe 返回合法 avatar；存量脏值归一为 null', async () => {
+    mockRepo.findById.mockResolvedValueOnce({
+      id: 'u1', phone: '13800000001', nickname: 'A', status: 'active', avatar: 'preset_03',
+    });
+    expect((await service.getMe('u1')).avatar).toBe('preset_03');
+
+    mockRepo.findById.mockResolvedValueOnce({
+      id: 'u1', phone: '13800000001', nickname: 'A', status: 'active', avatar: 'http://img',
+    });
+    expect((await service.getMe('u1')).avatar).toBeNull();
   });
 
   it('getMe 对不存在的用户抛 NotFound', async () => {
@@ -52,8 +64,9 @@ describe('UsersService', () => {
   });
 
   it('updateProfile 允许只改 avatar（不改 nickname）', async () => {
-    await service.updateProfile('user-1', { avatar: 'http://img' });
+    // 服务层只透传（白名单校验在 controller，非法值到不了这里）
+    await service.updateProfile('user-1', { avatar: 'preset_07' });
 
-    expect(mockRepo.update).toHaveBeenCalledWith('user-1', { avatar: 'http://img' });
+    expect(mockRepo.update).toHaveBeenCalledWith('user-1', { avatar: 'preset_07' });
   });
 });

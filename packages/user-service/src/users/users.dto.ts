@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsString, IsOptional, MinLength, MaxLength, Length, Matches } from 'class-validator';
+import { Allow, IsString, IsOptional, MinLength, MaxLength, Length, Matches } from 'class-validator';
 
 /**
  * 设备指纹入参（设备绑定片）：可选、8..64、字符域 `[A-Za-z0-9._-]`
@@ -49,6 +49,15 @@ export class RegisterDto {
   @IsString()
   @Length(1, 16, { message: '邀请码长度须为 1–16' })
   inviteCode?: string;
+
+  /**
+   * 预设头像（2026-12-29）：合法值白名单见 protocol `AVATAR_PRESET_IDS`。
+   * ⚠️ 只用 `@Allow()` 保住字段不被 `whitelist: true` 剥掉；**不做 DTO 级校验** ——
+   * 校验在 `AuthService.register` 显式执行并抛 `DomainError(BAD_PARAM,'头像无效')`，
+   * 保证返回统一 `{ code: 10001 }` 信封（Nest 默认 BadRequestException 无数字 code）。
+   */
+  @Allow()
+  avatar?: string;
 }
 
 export class LoginDto {
@@ -85,7 +94,7 @@ export class UpdateProfileDto {
   @IsString()
   nickname?: string;
 
-  @IsOptional()
-  @IsString()
+  /** 预设头像（2026-12-29）：显式白名单校验在 `UsersController.updateProfile`（保证 10001 信封）。 */
+  @Allow()
   avatar?: string;
 }
