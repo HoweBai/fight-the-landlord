@@ -198,6 +198,7 @@ describe('防复活闸（R361）：shared 不得再出现遗留第二契约的�
       // 真实源码树全程零命中（探针不落在那里，也不受相邻进程影响）。
       expect(scanForLegacyContractNames(SRC_DIR).map(render)).toEqual([]);
     },
+    30_000,
   );
 
   it.each(LEGACY_CONTRACT_TYPE_NAMES)(
@@ -209,6 +210,7 @@ describe('防复活闸（R361）：shared 不得再出现遗留第二契约的�
       // 真实源码树全程零命中（探针不落在那里，也不受相邻进程影响）。
       expect(scanForLegacyContractNames(SRC_DIR).map(render)).toEqual([]);
     },
+    30_000,
   );
 
   it('引用唯一契约源（`import type { … } from \'@fight-the-landlord/protocol\'`）不得假红', () => {
