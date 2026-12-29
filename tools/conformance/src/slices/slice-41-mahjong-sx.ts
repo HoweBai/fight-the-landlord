@@ -4,7 +4,7 @@
  * 覆盖：管理面开启 sx 键 → 4 人匹配（带 variant）/入座 → 开局视图（136 牌/84→83 墙/无缺门/无换三张/规则快照 shanxi）
  * → 独立 oracle 驱动整局到终局 → 结算（variant=sx、规则 shanxi、零和、endReason=win|wallEmpty）→ 配置按快照还原。
  */
-import { DEFAULT_SHANXI_RULES_INPUT, ErrCode } from '@fight-the-landlord/protocol';
+import { DEFAULT_SHANXI_RULES_INPUT, ErrCode, parseConfigValue } from '@fight-the-landlord/protocol';
 import { assertNoLeak, Checks, ConformanceError, info, sleep, step } from '../lib/assert';
 import { adminGetConfig, adminLogin, adminPutConfig } from '../lib/http';
 import { playMahjongToEnd, startMahjongRoom } from '../lib/mahjong-driver';
@@ -54,10 +54,12 @@ export async function runSlice41(): Promise<{ passed: string[] }> {
       checks.eq(afterCfg[key]?.value, value, `还原后读数 ${key} = 快照原值`);
     }
     if (prevRules !== undefined) {
+      // admin PUT 会把稀疏输入规范化为完整 MahjongRulesConfig（parseConfigValue 口径），
+      // 因此还原比对的是「规范化后的快照原值」而不是原始稀疏 JSON 字符串。
       checks.eq(
         JSON.stringify(afterCfg[SX_RULES_KEY]?.value),
-        JSON.stringify(prevRules),
-        '还原后读数 game.mahjong.sx.rules = 快照原值',
+        JSON.stringify(parseConfigValue(SX_RULES_KEY, prevRules)),
+        '还原后读数 game.mahjong.sx.rules = 规范化快照原值',
       );
     }
     info(`sx 配置已按快照还原（${prev.size + 1} 键）`);

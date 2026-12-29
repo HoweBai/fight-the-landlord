@@ -22,6 +22,7 @@ import {
   DEFAULT_ERMJ_RULES_CONFIG,
   DEFAULT_ERMJ_RULES_INPUT,
   ErrCode,
+  parseConfigValue,
   type ErmjRoomRulesOverrides,
   type ErmjRulesConfig,
   type ErmjRulesInput,
@@ -674,9 +675,12 @@ export async function runSlice43(): Promise<{ passed: string[] }> {
     const after = await adminGetConfig<{ config: Record<string, { value: unknown }> }>(admin);
     const afterCfg = after.body?.data?.config ?? {};
     for (const [key, value] of prev) {
+      // admin PUT 会把稀疏规则输入规范化为完整 MahjongRulesConfig；还原比对按同一规范化口径。
+      const expected =
+        key === ERMJ_RULES_KEY ? parseConfigValue(key, value) : value;
       checks.eq(
         JSON.stringify(afterCfg[key]?.value),
-        JSON.stringify(value),
+        JSON.stringify(expected),
         `还原后读数 ${key} = 快照原值`,
       );
     }
