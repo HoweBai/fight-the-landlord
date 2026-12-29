@@ -58,12 +58,12 @@ export const riskScanHitsTotal: ReturnType<typeof createCounter> = createCounter
 );
 
 /**
- * B 组：风控扫描 SQL 失败次数（scope=doudizhu|paodekuai|device）。
+ * B 组：风控扫描 SQL 失败次数（scope=doudizhu|paodekuai|mahjong|device）。
  * 单玩法失败按玩法隔离；设备 SQL 失败仍整轮失败。
  */
 export const riskScanSqlFailuresTotal: ReturnType<typeof createCounter> = createCounter(
   'risk_scan_sql_failures_total',
-  '风控扫描 SQL 失败次数（scope=doudizhu|paodekuai|device；单玩法失败按玩法隔离，设备 SQL 失败仍整轮失败）。',
+  '风控扫描 SQL 失败次数（scope=doudizhu|paodekuai|mahjong|device；单玩法失败按玩法隔离，设备 SQL 失败仍整轮失败）。',
   ['scope'],
 );
 
@@ -100,12 +100,12 @@ export const riskFundScanLastSuccessTimestampSeconds: ReturnType<typeof createGa
 );
 
 /**
- * C3 本轮失败查询数（gauge，非 counter）：`scope` 三值 × `reason` 两值，每轮全 6 组合置值
+ * C3 本轮失败查询数（gauge，非 counter）：`scope` 四值 × `reason` 两值，每轮全 8 组合置值
  * （成功为 0）。用 gauge 而非 counter 是**多副本告警安全**的裁决：ClusterIP 单 target 轮询
  * 多副本时 counter 会被 Prometheus 当成 reset ⇒ `increase` 假放大（spec D15）。
  */
 export const riskFundScanRoundFailures: ReturnType<typeof createGauge> = createGauge(
   'risk_fund_scan_round_failures',
-  '资金异常采集本轮失败查询数（scope=doudizhu|paodekuai|ops；reason=sql|truncated；每轮全 6 组合置值，成功为 0）。',
+  '资金异常采集本轮失败查询数（scope=doudizhu|paodekuai|mahjong|ops；reason=sql|truncated；每轮全 8 组合置值，成功为 0）。',
   ['scope', 'reason'],
 );

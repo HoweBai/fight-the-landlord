@@ -67,7 +67,7 @@ interface Counts {
 
 interface RoundResult extends Counts {
   truncated: boolean;
-  byGame: { doudizhu: Counts; paodekuai: Counts };
+  byGame: { doudizhu: Counts; paodekuai: Counts; mahjong: Counts };
 }
 
 interface RecordsStatus {
@@ -102,7 +102,7 @@ const COUNT_METRICS: ReadonlyArray<readonly [keyof Counts, string]> = [
   ['configUnavailable', 'currency_records_reconcile_config_unavailable'],
 ] as const;
 
-const GAMES = ['doudizhu', 'paodekuai'] as const;
+const GAMES = ['doudizhu', 'paodekuai', 'mahjong'] as const;
 
 /** 注入的期望增量（B − A）。 */
 const EXPECTED_DELTA: Record<(typeof GAMES)[number], Partial<Counts>> = {
@@ -116,6 +116,7 @@ const EXPECTED_DELTA: Record<(typeof GAMES)[number], Partial<Counts>> = {
     entryFeeOrphanOps: 1,
   },
   paodekuai: { orphanOps: 1, missingOps: 1 },
+  mahjong: {},
 };
 
 /* ── 通用轮询/容器助手 ─────────────────────────────────────────────────── */
@@ -495,9 +496,12 @@ function assertDelta(
       );
     }
   }
-  // totals = 两玩法之和（增量同理）
+  // totals = 三玩法之和（增量同理）
   for (const [field] of COUNT_METRICS) {
-    const expected = (EXPECTED_DELTA.doudizhu[field] ?? 0) + (EXPECTED_DELTA.paodekuai[field] ?? 0);
+    const expected =
+      (EXPECTED_DELTA.doudizhu[field] ?? 0) +
+      (EXPECTED_DELTA.paodekuai[field] ?? 0) +
+      (EXPECTED_DELTA.mahjong[field] ?? 0);
     checks.eq(after[field] - before[field], expected, `${label} Δtotals.${field} = ${expected}`);
   }
 }

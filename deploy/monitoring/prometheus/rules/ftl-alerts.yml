@@ -344,7 +344,7 @@ groups:
           severity: warning
         annotations:
           summary: '资金异常采集查询失败（scope={{ $labels.scope }}）'
-          runbook: '看 user-service 日志 scope 对应查询（doudizhu/paodekuai/ops）；超时/截断/表权限；本轮对应玩法冻结，下一轮自愈。'
+          runbook: '看 user-service 日志 scope 对应查询（doudizhu/paodekuai/mahjong/ops）；超时/截断/表权限；本轮对应玩法冻结（ops 失败则三玩法），下一轮自愈。'
       - alert: RiskFundScanStalled
         expr: 'time() - max_over_time(risk_fund_scan_last_success_timestamp_seconds[15m]) > 7200'
         for: 10m
@@ -368,7 +368,7 @@ groups:
           severity: warning
         annotations:
           summary: '风控扫描 SQL 失败（scope={{ $labels.scope }}）'
-          runbook: '先看 scope 对应表/权限（doudizhu/paodekuai/device）；再看 user-service 扫描 ERROR 日志与 risk_scan_last_success_timestamp_seconds。单玩法失败时该玩法本轮冻结，其他玩法继续；device 失败会整轮失败。'
+          runbook: '先看 scope 对应表/权限（doudizhu/paodekuai/mahjong/device）；再看 user-service 扫描 ERROR 日志与 risk_scan_last_success_timestamp_seconds。单玩法失败时该玩法本轮冻结，其他玩法继续；device 失败会整轮失败。'
       # ── 代理邀请码（2026-11-03）────────────────────────────────────────────
       - alert: AgentBindIgnoredConfigUnavailable
         expr: 'increase(agent_bind_ignored_total{reason="config_unavailable"}[5m]) > 0'
