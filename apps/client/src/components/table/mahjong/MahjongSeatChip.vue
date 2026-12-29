@@ -3,8 +3,9 @@
  * 麻将座位牌（哑组件，UI 修复片：四色主题（无方位文字）+ 无余额隐藏分数行）。
  * 外框尺寸/位置由布局 rect + --mj-hs 决定；无右侧角标留白（角标已改为骑牌面上下沿）；信息区 70h−4px。
  */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { avatarCharOf, avatarToneOf } from '../../../game/avatar';
+import { avatarPresetSrc } from '../../../game/avatar-presets';
 
 type SeatSide = 'top' | 'left' | 'right' | 'self';
 
@@ -17,6 +18,8 @@ const props = withDefaults(defineProps<{
   winner?: boolean;
   side?: SeatSide | null;
   relationLabel?: string;
+  /** 玩家预设头像 ID（2026-12-29）：空/非法回落首字+tone。 */
+  avatar?: string;
 }>(), {
   isMe: false,
   isOut: false,
@@ -24,7 +27,17 @@ const props = withDefaults(defineProps<{
   winner: false,
   side: null,
   relationLabel: '',
+  avatar: '',
 });
+
+const avatarSrc = computed(() => avatarPresetSrc(props.avatar));
+const imgFailed = ref(false);
+watch(
+  () => props.avatar,
+  () => {
+    imgFailed.value = false;
+  },
+);
 
 const scoreLabel = computed(() =>
   props.balance === null ? '' : props.balance.toLocaleString('en-US'),
@@ -52,6 +65,13 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
         :class="`ftl-avatar-tone-${avatarToneOf(name)}`"
       >
         <text class="mj-chip__avatar-char">{{ avatarCharOf(name) }}</text>
+        <image
+          v-if="avatarSrc && !imgFailed"
+          class="mj-chip__avatar-img"
+          :src="avatarSrc"
+          mode="aspectFill"
+          @error="imgFailed = true"
+        />
       </view>
     </view>
     <view class="mj-chip__info">
@@ -107,13 +127,22 @@ const sideClass = computed(() => (props.side ? `mj-chip--side-${props.side}` : n
 }
 .mj-chip__avatar {
   box-sizing: border-box;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   border-radius: calc(10px * var(--mj-u, 1) * var(--mj-hs, 1));
   background: var(--ftl-avatar-bg, rgba($ftl-color-mj-hub-core, 0.6));
+}
+.mj-chip__avatar-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
 .mj-chip__avatar-char {
   color: $ftl-color-mj-cream;

@@ -195,32 +195,34 @@ describe('➌ 座位几何', () => {
     expect(fontPx('count-tile'), '角标档真值钉死 28px').toBe(28);
   });
 
-  /** §6.4：座位头像走素材图（项 6 起在分包 `pages/table/static/av/`），地主与农民取**不同**文件。 */
-  it('§6.4：座位头像走素材图，地主的那个座位取 Landlord.png', async () => {
-    const { wrapper, socket } = mountTable({ mySeat: 0 });
+  /** §6.4：座位头像统一显示玩家预设头像（room 下发）；未设回落首字；地主角色由地主徽表达。 */
+  it('§6.4：座位渲染房间下发的预置头像，地主徽与头像并存；无头像回落首字且无图片', async () => {
+    const { wrapper, socket, store } = mountTable({ mySeat: 0 });
+    // 无头像：首字兜底、无角色图（Farmer/Landlord 已退场）
     socket.push(
-      serverMessage(
-        'game.deal',
-        playerViewFixture({ state: 'playing', seat: 0, version: 1, landlordSeat: 2 }),
-        1,
-      ),
+      serverMessage('game.deal', playerViewFixture({ state: 'playing', seat: 0, version: 1, landlordSeat: 2 }), 1),
     );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('.seat__avatar-img')).toHaveLength(0);
+    expect(wrapper.findAll('.seat__avatar-initial').length).toBeGreaterThan(0);
+
+    // 房间下发头像
+    store.applyRoomState({
+      players: [
+        { id: 'p0', seat: 0, nickname: '我', avatar: 'preset_01' },
+        { id: 'p1', seat: 1, nickname: '乙', avatar: 'preset_02' },
+        { id: 'p2', seat: 2, nickname: '丙', avatar: 'preset_03' },
+      ],
+    });
     await wrapper.vm.$nextTick();
 
     const seats = [...wrapper.findAll('.seat')];
-    const landlord = seats.find((s) => s.find('.seat__badge').exists());
-    expect(landlord, '必须有一个带地主标的座位').toBeDefined();
-    // 版本 query 由 tableAsset() 按环境统一处理：测试（dev 形态）下 URL 不带 query
-    expect(landlord!.find('.seat__avatar-img').attributes('src')).toBe(
-      '/pages/table/static/av/Landlord.png',
-    );
-
-    // 正对照：农民取**另一张** —— 证明真的是按 `isLandlord` 分支，不是写死一张
-    const farmer = seats.find((s) => !s.find('.seat__badge').exists());
-    expect(farmer, '必须有农民座位').toBeDefined();
-    expect(farmer!.find('.seat__avatar-img').attributes('src')).toBe(
-      '/pages/table/static/av/Farmer.png',
-    );
+    const seatOf = (name: string) => seats.find((s) => s.text().includes(name))!;
+    expect(wrapper.find('.table__me .seat__avatar-img').attributes('src')).toContain('/static/avatars/preset_01.png');
+    expect(seatOf('乙').find('.seat__avatar-img').attributes('src')).toContain('/static/avatars/preset_02.png');
+    const landlord = seatOf('丙');
+    expect(landlord.find('.seat__badge').exists(), '地主徽仍按 landlordSeat 表达').toBe(true);
+    expect(landlord.find('.seat__avatar-img').attributes('src')).toContain('/static/avatars/preset_03.png');
   });
 
   /**

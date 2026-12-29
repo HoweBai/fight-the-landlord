@@ -189,4 +189,21 @@ describe('MahjongSeatChip（v21：统一 116×48 胶囊）', () => {
     expect(code).not.toMatch(/style="[^"]*width:\s*\$\{avatar\}/);
     expect(code).not.toContain("'variant'");
   });
+
+  it('预设头像：合法 avatar 渲染图片；@error 隐藏；非法不渲染；容器定位裁切', async () => {
+    const w = mountChip({ avatar: 'preset_06' });
+    const img = w.find('.mj-chip__avatar-img');
+    expect(img.exists()).toBe(true);
+    expect(img.attributes('src')).toContain('/static/avatars/preset_06.png');
+    await img.trigger('error');
+    expect(w.find('.mj-chip__avatar-img').exists()).toBe(false);
+    expect(w.find('.mj-chip__avatar-char').text()).toBe('枫');
+
+    expect(mountChip({ avatar: 'http://x' }).find('.mj-chip__avatar-img').exists()).toBe(false);
+    const avatarRule = ruleBody(style, '.mj-chip__avatar');
+    expect(avatarRule).toContain('position: relative');
+    expect(avatarRule).toContain('overflow: hidden');
+    const imgRule = ruleBody(style, '.mj-chip__avatar-img');
+    expect(imgRule).toContain('position: absolute');
+  });
 });

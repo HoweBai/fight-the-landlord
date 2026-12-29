@@ -1110,6 +1110,7 @@ onUnmounted(() => stopBgm());
               class="lobby__player"
               part="identity"
               :name="auth.displayName"
+              :avatar="auth.avatar"
             />
           </button>
           <!-- 支付片 T14：**钱包入口**（钩子 `wallet-entry`；规格 §4「金币显示处点击 ⇒ 跳钱包页」）。

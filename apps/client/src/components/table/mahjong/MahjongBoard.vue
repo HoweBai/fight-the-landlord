@@ -79,6 +79,8 @@ const props = defineProps<{
   roomCode: string | null;
   seatNames: Record<number, string>;
   balances: Array<number | null>;
+  /** 按座位的玩家预设头像 ID（缺省/非法回落首字） */
+  seatAvatars?: Record<number, string>;
   levelName: string | null;
 }>();
 
@@ -1028,6 +1030,7 @@ function chipProps(seat: number) {
   const v = seatView(seat);
   return {
     name: nameOf(seat),
+    avatar: props.seatAvatars?.[seat] ?? '',
     balance: seatBalance(seat),
     isMe: seat === me.value,
     isOut: v.isOut,

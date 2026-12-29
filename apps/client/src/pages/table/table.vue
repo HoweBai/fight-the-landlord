@@ -155,6 +155,11 @@ const cardCounterGate = computed(() => {
 
 /** 按座位昵称 / 余额（board 只收投影，不读 store）；人数按视图（缺省 3）。 */
 const seatNames = computed<Record<number, string>>(() => ({ ...store.seatNicknames }));
+/** 座位头像（2026-12-29）：己座以本地会话头像**非空**覆盖（老会话空串不盖服务端值）。 */
+const seatAvatars = computed<Record<number, string>>(() => ({
+  ...store.seatAvatars,
+  ...(store.mySeat !== null && auth.avatar ? { [store.mySeat]: auth.avatar } : {}),
+}));
 const balances = computed<Array<number | null>>(() => {
   const count = store.view?.playerCount ?? 3;
   return Array.from({ length: count }, (_, seat) => store.seatBalance(seat));
@@ -556,6 +561,7 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
       :level-name="store.viewLevelName"
       :card-counter-gate="cardCounterGate && ddzView?.playerCount !== 2"
@@ -629,6 +635,7 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
       :level-name="store.viewLevelName"
       @play="onPlay"
@@ -691,6 +698,7 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
       :level-name="store.viewLevelName"
       @mahjong="onMahjong"

@@ -10,6 +10,7 @@
  *   ② 事件类不按 version 丢弃 + 按类型幂等（§6.2）
  *   ③ 行动者定位：叫抢阶段读 `bidPhase.currentBidder`（玩法 §9.1）
  */
+import { isAvatarPresetId } from '@fight-the-landlord/protocol';
 import { defineStore } from 'pinia';
 import {
   DEFAULT_DDZ_HAND_RULES,
@@ -33,7 +34,6 @@ import {
   type PlayerView,
   type Ddz2PlayerView,
   type DdzPlayerView,
-  type RoomPlayer,
   type RoomInfo,
   type ServerMessage,
   type SettlementResult,
@@ -565,6 +565,8 @@ export const useGameStore = defineStore('game', {
      * `players[].nickname`）。缺省即「服务端没给」⇒ 页面回落「玩家N」。
      */
     seatNicknames: {} as Record<number, string>,
+    /** 玩家预设头像（2026-12-29）：按座位；每次 `applyRoomState` 按名册权威重建。 */
+    seatAvatars: {} as Record<number, string>,
     /**
      * **结算时刻**的三座余额（`game.balances` 消息；`null` = 还没到达）。
      *
@@ -1286,17 +1288,32 @@ export const useGameStore = defineStore('game', {
      * 免费场/好友房**永不出现**该字段 ⇒ 三座恒「—」）。只在字段**真的是数字**时写
      * —— 服务端读失败时省略字段，那是「这局没有真值」，**不得**清掉或补一个 0。
      */
-    applyRoomState(payload: { status?: string; players: RoomPlayer[] }) {
+    applyRoomState(payload: {
+      status?: string;
+      players: Array<{
+        id?: string;
+        seat: number;
+        nickname?: string;
+        balance?: number;
+        avatar?: string;
+      }>;
+    }) {
       if (payload.status !== undefined) this.roomStatus = payload.status;
       const me = payload.players.find((p) => p.seat === this.mySeat);
       if (me) this.mySeat = me.seat;
+      // 头像（2026-12-29）：按本次名册**权威重建**（同座换人时旧头像不得残留）。
+      const nextAvatars: Record<number, string> = {};
       for (const p of payload.players) {
         if (typeof p.balance === 'number') this.seatBalances[p.seat] = p.balance;
         // 昵称片：空串/缺省都不写（空串是服务端「已知无昵称」的语义，不该变成空名字）。
         if (typeof p.nickname === 'string' && p.nickname.length > 0) {
           this.seatNicknames[p.seat] = p.nickname;
         }
+        if (typeof p.avatar === 'string' && isAvatarPresetId(p.avatar)) {
+          nextAvatars[p.seat] = p.avatar;
+        }
       }
+      this.seatAvatars = nextAvatars;
     },
 
     /**
@@ -1522,6 +1539,8 @@ export const useGameStore = defineStore('game', {
       this.seatBalances = {};
       // 昵称片：换房/回大厅不残留上一局的名字。
       this.seatNicknames = {};
+      // 头像片：同上，换房/回大厅不残留上一局头像。
+      this.seatAvatars = {};
       this.settlementBalances = null;
       // 血流成河 T31（D12b）：截断明细是**这一局**的事实，与结算余额同时机作废。
       this.settlementWrittenOff = null;
