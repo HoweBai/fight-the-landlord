@@ -7680,11 +7680,25 @@ function textCell(value, { num = false } = {}) {
   return td;
 }
 
-/** A2：玩法中文标签（null/undefined = 未标注/非游戏流水）。 */
-function gameLabelText(gameType, playerCount) {
+const MAHJONG_VARIANT_LABELS = {
+  xzdd: '血战到底',
+  xlch: '血流成河',
+  xzdd_hz: '红中血战',
+  xlch_hz: '红中血流',
+  tdh: '广东推倒胡',
+  sx: '山西麻将',
+  ermj: '二人麻将',
+};
+
+/** A2：玩法中文标签（null/undefined = 未标注/非游戏流水）；麻可按变体/人数细化。 */
+function gameLabelText(gameType, playerCount, variant) {
   if (gameType === 'doudizhu') return playerCount === 2 ? '斗地主（2 人）' : '斗地主';
-  if (gameType === 'paodekuai') return '跑得快';
-  if (gameType === 'mahjong') return '麻将';
+  if (gameType === 'paodekuai') return playerCount === 2 || playerCount === 4 ? `跑得快（${playerCount} 人）` : '跑得快';
+  if (gameType === 'mahjong') {
+    const v = MAHJONG_VARIANT_LABELS[variant ?? 'xzdd'] ?? '血战到底';
+    const count = playerCount === 2 || playerCount === 4 ? `（${playerCount} 人）` : '';
+    return `麻将·${v}${count}`;
+  }
   return '—';
 }
 
@@ -9264,6 +9278,24 @@ function renderRiskDetail(td, row, d) {
   byPlayerCount.className = 'hint';
   byPlayerCount.textContent = `跑得快分人数：${[2, 3, 4].map(countPart).join('；')}`;
   td.append(byPlayerCount);
+
+  // 麻将分变体/人数（2026-12-30）：旧 user-service 无 byVariant 时显示占位。
+  const mjByVariant = Array.isArray(d.stats?.byGame?.mahjong?.byVariant)
+    ? d.stats.byGame.mahjong.byVariant
+    : [];
+  const mjVariantLine = document.createElement('p');
+  mjVariantLine.className = 'hint';
+  mjVariantLine.textContent =
+    '麻将分变体：' +
+    (mjByVariant.length === 0
+      ? '—'
+      : mjByVariant
+          .map((v) => {
+            const r = typeof v.winRate === 'number' && v.games > 0 ? v.winRate.toFixed(3) : '—';
+            return `${gameLabelText('mahjong', v.playerCount, v.variant)} ${v.games} 局 / ${v.wins} 胜 · 胜率 ${r}`;
+          })
+          .join('；'));
+  td.append(mjVariantLine);
 
   const hits = document.createElement('p');
   hits.className = 'hint';
