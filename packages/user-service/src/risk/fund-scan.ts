@@ -23,7 +23,7 @@ import type { ScanReason } from './reviews.service';
  *  - `pairFrequency`：PDK 2 人固定对子 ≥10 局（「24h」口径，扫窗 26h，吸收 C1 晚到）；
  *  - `highRake`：金币局（`mode='gold'`）「24h」口径 ≥20 局，且获胜局对应 settle op 的
  *    `Σmax(burned_rake)` ≥5000（同 ref 取最大；NULL 跳过）。
- *  对子两侧账号都记命中；四信号合并为评分的一项 `hit3`（`ScanService` 侧）。
+ *  对子两侧账号都记命中；四信号合并为评分的一项 `hit3`（`ScanService` 侧）。麻将同接入四信号（2 人对子只对 player_count=2）。
  *
  * ─── 窗口（spec D3）─────────────────────────────────────────────────────
  *  - 7d = `FUND_WINDOW_7D_MS`；
@@ -315,7 +315,7 @@ export const FUND_OPS_SQL =
 /** 四信号。 */
 export type FundCheck = 'sameDevice' | 'pairWinRate' | 'pairFrequency' | 'highRake';
 
-/** 失败查询的归属：两玩法 + 跨玩法的 ops。 */
+/** 失败查询的归属：三玩法 + 跨玩法的 ops。 */
 export type FundScope = 'doudizhu' | 'paodekuai' | 'mahjong' | 'ops';
 
 /** 失败原因：SQL 失败/超时 = `sql`；结果超 cap = `truncated`（spec D12）。 */
@@ -416,7 +416,7 @@ interface FundEntry {
 /**
  * C3 四信号的只读采集器（spec §5.4）。
  *
- * 单查询失败/超行**不抛**：记 `failures` 并把对应玩法加入 `degradedGames`（ops 失败 ⇒ 两玩法），
+ * 单查询失败/超行**不抛**：记 `failures` 并把对应玩法加入 `degradedGames`（ops 失败 ⇒ 三玩法），
  * 其余查询继续 —— 「部分可用优于整轮失败」；正确性不依赖 SQL 的 `HAVING`（JS 侧全部复核）。
  * 误释放防线：查询失败的游戏被降级 ⇒ `ScanService` 把 `degradedGames` 传给状态机冻结该玩法。
  */

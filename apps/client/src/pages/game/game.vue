@@ -315,7 +315,7 @@ const TDH_GHOST_LABELS: Record<(typeof MAHJONG_TDH_GHOST_MODES)[number], string>
   hongZhong: '红中',
   flowers: '花牌',
   fan: '翻鬼',
-  fanDouble: '翻倍鬼',
+  fanDouble: '翻倍',
 };
 const TDH_GHOST_MODE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = MAHJONG_TDH_GHOST_MODES.map(
   (mode) => ({ value: mode, label: TDH_GHOST_LABELS[mode] }),

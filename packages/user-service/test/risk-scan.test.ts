@@ -1644,6 +1644,27 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         makeScanConfig({ minGames: 100, winRateThreshold: 0.99, mahjongWinRateThreshold: 0.8 }),
       ).runScanOnce(T0);
       expect(callsByUser()['u-mj']?.score).toBe(25);
+
+      // 最少局数独立：斗地主阈值更高/更低都不影响麻将样本
+      await mkSvc(
+        makeScanConfig({
+          minGames: 500,
+          mahjongMinGames: 100,
+          winRateThreshold: 0.99,
+          mahjongWinRateThreshold: 0.5,
+        }),
+      ).runScanOnce(T0);
+      expect(callsByUser()['u-mj']?.score).toBe(25);
+
+      await mkSvc(
+        makeScanConfig({
+          minGames: 1,
+          mahjongMinGames: 500,
+          winRateThreshold: 0.5,
+          mahjongWinRateThreshold: 0.5,
+        }),
+      ).runScanOnce(T0);
+      expect(callsByUser()['u-mj']?.score ?? 0).toBe(0);
     });
 
     it('斗地主阈值仍走自己的键（与 pdk 独立）', async () => {

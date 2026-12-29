@@ -222,7 +222,7 @@ function ownerKeyOf(player: PlayerRow): string {
 }
 
 /**
- * C2：资金（`game_settle`/`entry_fee` op + flows）↔ 对局记录（两玩法）的只读对账。
+ * C2：资金（`game_settle`/`entry_fee` op + flows）↔ 对局记录（三玩法）的只读对账。
  *
  * - 目标窗口 48h + 查询两侧 24h 配对余量；只统计自身时间落在目标窗口的条目；
  * - 只读事务显式 REPEATABLE READ；会话变量在**同一 manager** 的 finally 复位；

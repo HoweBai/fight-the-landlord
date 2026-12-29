@@ -397,6 +397,24 @@ describe('好友房/本局规则快照展示（GameRuleDialog）', () => {
     expect(w.find('.table__rule-body').text()).toContain('王炸');
   });
 
+  it('view 快照：tdh 2 人按 view.playerCount 显示二人场（非 room/默认 4）', () => {
+    storeWithGames({ mahjongRulesByVariant: { tdh: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES) } });
+    const mjView = {
+      roomCode: 'ROOM01',
+      gameType: 'mahjong',
+      playerCount: 2,
+      variant: 'tdh',
+      mahjongRules: mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES),
+      version: 1, state: 'play', baseScore: 1, seat: 0, hand: [], cardCounts: [13, 13],
+      trustees: [false, false], currentPlayer: 0, recentActions: [], turnDeadlineAt: 0,
+      activeSeats: [0], tingSeats: [], dealerSeat: 0, wallCount: 10, lackSuits: [null, null],
+      melds: [[], []], discards: [[], []], isOut: [false, false], huInfos: [],
+      claimsForMe: [], revealedHands: [], windowId: 'turn:1',
+    } as unknown as GameView;
+    const w = mountDialog({ modeKey: 'mahjong:tdh', prefix: 'game', view: mjView });
+    expect(flat(w.find('.game__rule-body').text())).toContain('二人场：买马 4 张 · 鬼牌 花牌');
+  });
+
   it('room 快照：斗地主 3/2 人计分+牌型展示弹层文案（非 notes 文案）', () => {
     const custom = customDdz();
     const three = mountDialog({

@@ -575,7 +575,9 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
 
     await wrapper!.find('[data-field="maCount"]').setValue('2');
     await wrapper!.find('[data-field="ghostMode"] .rule-select__trigger').trigger('click');
-    await wrapper!.find('[data-field="ghostMode"] [data-option="flowers"]').trigger('click');
+    await wrapper!.find('[data-field="ghostMode"] [data-option="hongZhong"]').trigger('click');
+    // 确认偏离基线后，重置回默认（flowers）
+    expect(wrapper!.find('[data-field="ghostMode"]').attributes('data-value')).toBe('hongZhong');
     await wrapper!.find('.game__rule-reset').trigger('click');
     await clickCreate();
     expect(posts(calls)).toHaveLength(1);

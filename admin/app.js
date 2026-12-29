@@ -7693,10 +7693,10 @@ const MAHJONG_VARIANT_LABELS = {
 /** A2：玩法中文标签（null/undefined = 未标注/非游戏流水）；麻可按变体/人数细化。 */
 function gameLabelText(gameType, playerCount, variant) {
   if (gameType === 'doudizhu') return playerCount === 2 ? '斗地主（2 人）' : '斗地主';
-  if (gameType === 'paodekuai') return playerCount === 2 || playerCount === 4 ? `跑得快（${playerCount} 人）` : '跑得快';
+  if (gameType === 'paodekuai') return '跑得快';
   if (gameType === 'mahjong') {
     const v = MAHJONG_VARIANT_LABELS[variant ?? 'xzdd'] ?? '血战到底';
-    const count = playerCount === 2 || playerCount === 4 ? `（${playerCount} 人）` : '';
+    const count = playerCount === 2 ? '（2 人）' : '';
     return `麻将·${v}${count}`;
   }
   return '—';

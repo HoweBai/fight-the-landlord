@@ -401,7 +401,7 @@ export class AdminRiskService {
     if (userRows.length === 0) throw new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户');
     const accountStatus = String(userRows[0]?.status);
 
-    // ── stats（两玩法分别查，顶层 = 合计；deviceCount 按窗口现读配置）──────────
+    // ── stats（各玩法分别查，顶层 = 合计；deviceCount 按窗口现读配置）──────────
     const statsRows = (await this.dataSource.query(RISK_STATS_SQL, [userId])) as Array<{
       games?: unknown;
       wins?: unknown;
@@ -426,12 +426,12 @@ export class AdminRiskService {
       { variant: string; playerCount: number; games: number; wins: number }
     >();
     for (const row of mjStatsRows) {
-      const playerCount = Number(row.player_count);
+      const rawPlayerCount = Number(row.player_count);
+      const playerCount = Number.isFinite(rawPlayerCount) ? rawPlayerCount : 0;
       if (playerCount !== 2 && playerCount !== 4) {
         this.logger.warn(
-          `risk detail: skipped mahjong stats row with unknown player_count=${String(row.player_count)} (userId=${userId})`,
+          `risk detail: mahjong stats row with unexpected player_count=${String(row.player_count)} (userId=${userId})`,
         );
-        continue;
       }
       const variant = String(row.variant ?? 'xzdd');
       const mapKey = `${variant}:${playerCount}`;

@@ -525,7 +525,7 @@ describe('PlatformConfigService（规格 §2.1 / A6）', () => {
 
     expect(rows).toHaveLength(190);
     // SEED 190 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
-    // 麻将六变体 66 键 + 换三张大厅选项 4 键 + 紧急止血两键）；完整 176 键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
+    // 麻将七变体完整键面 + 换三张大厅选项 4 键 + 紧急止血两键 + 麻将风控两键）；完整键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
       expect(r.version).toBe(1);
