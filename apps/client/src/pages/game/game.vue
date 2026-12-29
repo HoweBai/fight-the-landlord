@@ -36,6 +36,8 @@ import {
   DEFAULT_PDK_RULES,
   DEFAULT_SX_RULES,
   DEFAULT_TDH_RULES,
+  DEFAULT_TDH_TWO_PLAYER_RULES,
+  MAHJONG_TDH_GHOST_MODES,
   ErrCode,
   GAME_META,
   capabilitiesFor,
@@ -60,6 +62,7 @@ import {
   type RoomInfo,
   type SxRoomRulesOverrides,
   type SxRulesConfig,
+  type TdhGhostMode,
   type TdhRoomRulesOverrides,
 } from "@fight-the-landlord/protocol";
 import {
@@ -306,6 +309,17 @@ const CD_REFUND_DRAW_OPTIONS: ReadonlyArray<{ value: string; label: string }> = 
 const CD_HUAZHU_MODE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'payEach', label: '三家付' }, { value: 'burn48', label: '48倍封顶' }, { value: 'off', label: '不罚' }];
 const CD_HUAZHU_PAYEES_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'active', label: '未退场者付' }, { value: 'nonFlowerPig', label: '非花猪者付' }];
 const HZ_GOLDEN_WAIT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [{ value: 'off', label: '关闭' }, { value: 'natural', label: '仅天然胡牌张在将' }, { value: 'effective', label: '含红中作将' }];
+const TDH_GHOST_LABELS: Record<(typeof MAHJONG_TDH_GHOST_MODES)[number], string> = {
+  none: '无鬼牌',
+  baiBan: '白板',
+  hongZhong: '红中',
+  flowers: '花牌',
+  fan: '翻鬼',
+  fanDouble: '翻倍鬼',
+};
+const TDH_GHOST_MODE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = MAHJONG_TDH_GHOST_MODES.map(
+  (mode) => ({ value: mode, label: TDH_GHOST_LABELS[mode] }),
+);
 
 /** RuleSelect 统一写入：支持顶层字段与点路径（如 hzForm.fan.goldenWaitMode）。 */
 function setRuleField(form: object, path: string, v: string): void {
@@ -512,6 +526,9 @@ interface TdhFormState {
     | "haiDi",
     number | string
   >;
+  /** 二人场：买马张数（0–8）与鬼牌模式。 */
+  maCount: number | string;
+  ghostMode: TdhGhostMode;
 }
 const tdhBoolKeys = [
   "allowChi",
@@ -533,6 +550,7 @@ const tdhMultiplierKeys = [
 ] as const;
 function tdhDefaultState(): TdhFormState {
   const r = DEFAULT_TDH_RULES;
+  const tp = r.twoPlayer ?? DEFAULT_TDH_TWO_PLAYER_RULES;
   return {
     allowChi: r.allowChi,
     allowDiscardWin: r.allowDiscardWin,
@@ -542,6 +560,8 @@ function tdhDefaultState(): TdhFormState {
     drawWallLeft: r.drawWallLeft,
     gangScores: { ...r.gangScores },
     multipliers: { ...r.multipliers },
+    maCount: tp.maCount,
+    ghostMode: tp.ghost.mode,
   };
 }
 const tdhForm = reactive<TdhFormState>(tdhDefaultState());
@@ -632,6 +652,7 @@ function resetMahjongRoomForm(variant: MahjongVariant): void {
   Object.assign(chengduForm, top);
   chengduBaseline = { ...top };
   const tdhSrc = src?.tdh ?? DEFAULT_TDH_RULES;
+  const tdhTwo = tdhSrc.twoPlayer ?? DEFAULT_TDH_TWO_PLAYER_RULES;
   const t: TdhFormState = {
     allowChi: tdhSrc.allowChi,
     allowDiscardWin: tdhSrc.allowDiscardWin,
@@ -641,6 +662,8 @@ function resetMahjongRoomForm(variant: MahjongVariant): void {
     drawWallLeft: tdhSrc.drawWallLeft,
     gangScores: { ...tdhSrc.gangScores },
     multipliers: { ...tdhSrc.multipliers },
+    maCount: tdhTwo.maCount,
+    ghostMode: tdhTwo.ghost.mode,
   };
   Object.assign(tdhForm, JSON.parse(JSON.stringify(t)));
   tdhBaseline = JSON.parse(JSON.stringify(t));
@@ -806,6 +829,14 @@ function buildMahjongRulesPayload(): MahjongRoomRulesOverrides | null {
       showGameError("game-error", "推倒胡规则参数无效：流局剩余墩数需为 0–32 的整数");
       return null;
     }
+    if (!validInt(tdhForm.maCount, 0, 8)) {
+      showGameError("game-error", "推倒胡规则参数无效：买马张数需为 0–8 的整数");
+      return null;
+    }
+    if (!(MAHJONG_TDH_GHOST_MODES as readonly string[]).includes(tdhForm.ghostMode)) {
+      showGameError("game-error", "推倒胡规则参数无效：鬼牌模式非法");
+      return null;
+    }
     for (const k of tdhGangKeys) {
       if (!validInt(tdhForm.gangScores[k], 0, 10)) {
         showGameError("game-error", `推倒胡规则参数无效：杠分(${k})需为 0–10 的整数`);
@@ -839,6 +870,10 @@ function buildMahjongRulesPayload(): MahjongRoomRulesOverrides | null {
       }
     }
     if (Object.keys(multDiff).length > 0) tdhOut.multipliers = multDiff;
+    if (tdhForm.maCount !== tdhBaseline.maCount) tdhOut.maCount = tdhForm.maCount;
+    if (tdhForm.ghostMode !== tdhBaseline.ghostMode) {
+      tdhOut.ghost = { mode: tdhForm.ghostMode };
+    }
     return Object.keys(tdhOut).length > 0
       ? ({ tdh: tdhOut as TdhRoomRulesOverrides } as MahjongRoomRulesOverrides)
       : {};
@@ -2723,6 +2758,23 @@ onUnmounted(() => stopBgm());
                           <input type="number" min="0" max="10" v-model.number="tdhForm.gangScores.concealed" data-field="gangScores.concealed" />
                         </span>
                       </label>
+                    </view>
+                    <view class="game__sx-grid">
+                      <label class="game__sx-field">
+                        <text>买马（二人场）</text>
+                        <input type="number" min="0" max="8" v-model.number="tdhForm.maCount" data-field="maCount" />
+                      </label>
+                      <view class="game__sx-field game__sx-field--select">
+                        <text>鬼牌（二人场）</text>
+                        <view class="game__sx-select">
+                          <RuleSelect
+                            :model-value="tdhForm.ghostMode"
+                            :options="TDH_GHOST_MODE_OPTIONS"
+                            field="ghostMode"
+                            @update:model-value="(v: string) => setRuleField(tdhForm, 'ghostMode', v)"
+                          />
+                        </view>
+                      </view>
                     </view>
                     <view class="game__sx-grid">
                       <label class="game__sx-field">

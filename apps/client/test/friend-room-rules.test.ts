@@ -514,13 +514,73 @@ describe('客户端好友房自定义规则表单（除山西外全玩法）', (
     expect(wrapper!.find('[data-field="fanTable"]').exists()).toBe(false);
     await toggleField(wrapper!, '[data-field="allowDiscardWin"]');
     await wrapper!.find('[data-field="gangScores.melded"]').setValue('8');
+    // 2026-12-30：二人场买马/鬼牌覆盖（服务端 room-rules 既有白名单）
+    await wrapper!.find('[data-field="maCount"]').setValue('2');
+    await wrapper!.find('[data-field="ghostMode"] .rule-select__trigger').trigger('click');
+    await wrapper!.find('[data-field="ghostMode"] [data-option="hongZhong"]').trigger('click');
     await clickCreate();
     const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
     expect(body.mahjongRules).toEqual({
-      tdh: { allowDiscardWin: true, gangScores: { melded: 8 } },
+      tdh: {
+        allowDiscardWin: true,
+        gangScores: { melded: 8 },
+        maCount: 2,
+        ghost: { mode: 'hongZhong' },
+      },
     });
     expect(body).not.toHaveProperty('profileId');
     expect(body).not.toHaveProperty('sxRules');
+  });
+
+  it('推倒胡：买马/鬼牌未改不提交；越界买马拦截；重置回基线', async () => {
+    const tdhView = mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES);
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ mahjongRulesByVariant: { tdh: tdhView } }));
+    store.setActiveMode('mahjong', 'tdh');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('TDHNEW2', { gameType: 'mahjong', variant: 'tdh', maxPlayers: 2 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    // 未改：不提交 maCount/ghost
+    await clickCreate();
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('mahjongRules');
+
+  });
+
+  it('推倒胡：买马越界拦截；重置恢复基线（不提交 maCount/鬼牌）', async () => {
+    const tdhView = mahjongRulesClientView(DEFAULT_TUIDAOHU_RULES);
+    const store = useGameStore();
+    store.setClientConfig(makeConfig({ mahjongRulesByVariant: { tdh: tdhView } }));
+    store.setActiveMode('mahjong', 'tdh');
+    store.setSelectedBaseScore(15);
+    const { calls } = mountGame((call) =>
+      call.init?.method === 'POST'
+        ? { code: 0, data: roomFixture('TDHNEW3', { gameType: 'mahjong', variant: 'tdh', maxPlayers: 2 }) }
+        : call.url.includes('/card-counter/status')
+          ? { code: 0, data: { credits: 0, passExpiresAt: null } }
+          : { code: 0, data: [] },
+    );
+    await flushPromises();
+    await openFriends();
+    await wrapper!.find('[data-field="maCount"]').setValue('9');
+    await clickCreate();
+    expect(posts(calls)).toHaveLength(0);
+
+    await wrapper!.find('[data-field="maCount"]').setValue('2');
+    await wrapper!.find('[data-field="ghostMode"] .rule-select__trigger').trigger('click');
+    await wrapper!.find('[data-field="ghostMode"] [data-option="flowers"]').trigger('click');
+    await wrapper!.find('.game__rule-reset').trigger('click');
+    await clickCreate();
+    expect(posts(calls)).toHaveLength(1);
+    const body = JSON.parse(String(posts(calls)[0]!.init!.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('mahjongRules');
   });
 
   it('成都麻将：换三张进规则表单；不发送 profileId；旧视图缺 3 字段逐字段回落', async () => {
