@@ -104,11 +104,12 @@
 | 目录（相对 src/）           | 归属           | 内容                                                                                                                                                                                                                                       | 文件数 | 实测                                          | 预算      |
 | --------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | --------------------------------------------- | --------- |
 | `pages/table/static/cards/` | **table 分包** | 54 张牌面 + `CardBack.png` + `manifest.json`（2026-12-27 升 2x：面 160×208 / 背 132×176）                                                                                                                                                 | 55 + 1 | **410 KiB**（逻辑字节，含 manifest；2x 后）   | ≤ 500 KiB |
-| `pages/table/static/av/`    | **table 分包** | `Landlord.png` / `Farmer.png`                                                                                                                                                                                                              | 2      | **136 KiB**（2026-10-12 第二批 128×128 头像） | ≤ 160 KiB |
+| ~~`pages/table/static/av/`~~ | —（已退场） | 2026-12-29 删除 `Landlord.png` / `Farmer.png`（4 人斗地主改显示玩家头像，角色由地主徽表达）；预算项 `table/av` 移除 | 0 | — | — |
 | `pages/table/static/ui/`    | **table 分包** | 牌桌底图 `bg_table.jpg`（152.8 KiB，2026-12-24）、`mahjong-table/Z_bg_bottom.png`、`icons/`（25 张：更多菜单 2 + 听牌 2 + 麻将结算 21；见 §3.1）                                                                                          | 27     | **202.7 KiB**（2026-12-24 后）                | ≤ 400 KiB |
 | `pages/table/static/audio/` | **table 分包** | 102 个文件（2026-12-25 实测校正；含 50 条牌型播报与胜负 BGM；见 §5）                                                                                                                                                                      | 102    | **~1737.7 KiB**                               | ≤ 2048 KiB |
 | `pages/table/static/mahjong/` | **table 分包** | 四方向（`my/top/left/right`）麻将牌面：万/筒/条 1–9 + 风（东南西北）+ 箭（中发白）+ 牌背；`left/` 另有 6 个历史 `*z.png` | 146    | **1043 KiB**（逻辑字节；2026-12-18 补齐字牌） | ≤ 1250 KiB |
 | `static/ui/`                | **主包**       | 通用 UI + 清单图标/纹理 **33 张**（`mode-*`×8、`family-*`×2、`level-emblem-*`×5、`coin`、`session-free`、`icon-*`×11、`empty-state`、`wallet-*`×2、`texture-panel`、`texture-paper`；见 §3.1/§3.2）+ 底图/logo/`emblem-jade`/`emblem-win` 等 | —      | 预算 896 KiB（2026-12-25 上调）                | ≤ 896 KiB |
+| `static/avatars/` | **主包** | 64 张玩家预设头像 `preset_01.png`…`preset_64.png`（128×128 RGBA8，不画字；`scripts/gen-ui-avatars.mjs` 生成；清单 `src/game/avatar-presets.json`） | 64 | **~215 KiB**（2026-12-29 实测） | ≤ 384 KiB |
 | `static/audio/`             | **主包**       | **仅** `MusicEx_Welcome.mp3`（大厅 BGM）                                                                                                                                                                                                   | 1      | **~260 KiB**                                  | ≤ 320 KiB |
 
 > 主包组直接关系微信 **2 MB 主包配额**，预算从紧；分包组随牌桌分包按需下载，沿用历史宽限。
@@ -133,7 +134,8 @@
 | 2026-12-24 牌桌补充 | `pages/table/static/ui/icons/` | `icon-{check,warn}.png`（2）+ `settle-{daiyaojiu,qingdui,jiangdui,jingoudiao,gangshangpao,duanyaojiu,meigang,shibaluohan,tianhu,dihu}.png`（10） | 48×48 / 56×56 | 听牌结果图标 + 10 个新番型 | ~20.8 KiB |
 | 底图（2026-12-24） | `static/ui/`、`pages/table/static/ui/` | `bg.jpg`（主包，83.8 KiB）、`bg_table.jpg`（牌桌，152.8 KiB）；`scripts/gen-ui-art.mjs` 生成（2668×1500 JPEG，项目原创矢量夜空/月光/暗纹） | 2668×1500 | 默认 / 牌桌底图（`LandscapeStage`） | — |
 | 品牌 logo（2026-12-24） | `static/ui/` | `logo.png`（768×384 RGBA 透明底，221.6 KiB；`scripts/gen-ui-art.mjs` 用本机系统粗体栅格化，生成物入库） | 768×384 / 盒 192×96 | 登录页品牌位 | — |
-| 玩家头像（2026-12-24） | —（无图片） | `src/game/avatar.ts` 确定性首字头像（tone 0–5 渐变变量 + 首字）；旧 `default.png` 退役删除 | DOM 渲染 | 大厅/玩法页/座位 identity/麻将座位 | — |
+| 玩家头像（2026-12-29） | `static/avatars/` | 64 张 `preset_01.png`…`preset_64.png`（128×128 RGBA8，64 色系×纹样原创矢量，`scripts/gen-ui-avatars.mjs`）；`src/game/avatar-presets.json` 清单 | 128×128（圆框裁切） | 大厅/牌桌全部座位/麻将座位/注册与「我的」选择器 | ~215 KiB |
+| 头像兜底（2026-12-24） | —（无图片） | `src/game/avatar.ts` 确定性首字头像（tone 0–5 渐变变量 + 首字）；旧 `default.png` 退役删除 | DOM 渲染 | 未设头像/老会话/图片加载失败时的兜底 | — |
 
 - **来源**：图标/纹理 `scripts/gen-ui-icons.mjs`（仓库内原创矢量模板 → `@napi-rs/canvas` 栅格化 → 通道量化
   RGB 步长 8 / alpha 步长 16 → 自写 PNG 编码 `node:zlib` level 9；两次运行字节一致）；底图/logo `scripts/gen-ui-art.mjs`

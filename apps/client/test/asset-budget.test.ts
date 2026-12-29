@@ -15,6 +15,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SRC_ROOT } from './helpers/source-scan';
 import { CUES } from '../src/audio/cues';
+import { AVATAR_PRESET_IDS } from '@fight-the-landlord/protocol';
 
 /**
  * ⚠️ **不要在这里自己用 `new URL('.', import.meta.url)` 推路径** ——
@@ -36,12 +37,12 @@ const TABLE_STATIC = join(SRC_ROOT, 'pages', 'table', 'static');
 const BUDGET_KIB = {
   // —— 牌桌分包 ——
   'table/cards': 500, // 实测 410（2026-12-27 升 2x 后，逻辑字节含 manifest）
-  'table/av': 160, // 实测 136（2026-10-12 第二批头像素材）
   'table/audio': 2048, // 实测 ~1868（斗地主/跑得快 63 条 + 麻将 11 条；2026-10-28 麻将 T11，48kbps 单声道）
   'table/ui': 400, // 实测 202.3（bg_table.jpg + mahjong-table + icons ×25；2026-12-26 移除 more-bag 后）
   'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
   'main/ui': 896, // 2026-12-25 雅致新中式：768→896（emb/纹/新图标 + 重绘余量）
+  'main/avatars': 384, // 2026-12-29 玩家预设头像 64 张 128×128（实测 ~215 KiB，目标总字节 ≤380 KiB）
   'main/audio': 320, // 实测 ~260（仅大厅 BGM MusicEx_Welcome）
 } as const;
 
@@ -82,11 +83,11 @@ const manifest = JSON.parse(
 /** 预算条目 → 盘上目录。 */
 const BUDGET_DIRS: Record<keyof typeof BUDGET_KIB, string> = {
   'table/cards': join(TABLE_STATIC, 'cards'),
-  'table/av': join(TABLE_STATIC, 'av'),
   'table/audio': join(TABLE_STATIC, 'audio'),
   'table/ui': join(TABLE_STATIC, 'ui'),
   'table/mahjong': join(TABLE_STATIC, 'mahjong'),
   'main/ui': join(STATIC, 'ui'),
+  'main/avatars': join(STATIC, 'avatars'),
   'main/audio': join(STATIC, 'audio'),
 };
 
@@ -99,7 +100,7 @@ describe('① 各类素材体积 ≤ 预算', () => {
   }
 
   it('判别力自证：预算表非空且量级正确（不是「空集合恒绿」）', () => {
-    expect(Object.keys(BUDGET_KIB)).toHaveLength(7);
+    expect(Object.keys(BUDGET_KIB)).toHaveLength(7); // 移除 table/av + 新增 main/avatars，总条目仍为 7
     // 牌面至少有 400 KiB —— 若分包目录没拷进来这条当场红
     expect(dirSizeKiB(join(TABLE_STATIC, 'cards'))).toBeGreaterThan(400);
     // 麻将四方向牌面实测 > 1000 KiB（含字牌后 1043 KiB 逻辑字节）—— 防目录缺失时预算恒绿
@@ -248,5 +249,46 @@ describe('⑤ 音效资产与 CUES 双向一致', () => {
       }
     }
     expect(orphans, `未被 CUES 引用的音频：${orphans.join(', ')}`).toEqual([]);
+  });
+});
+
+
+describe('⑥ 玩家预设头像素材（2026-12-29）', () => {
+  const AVATAR_DIR = join(STATIC, 'avatars');
+  const manifestPath = join(SRC_ROOT, 'game', 'avatar-presets.json');
+
+  function pngIhdr(path: string): { w: number; h: number; depth: number; colorType: number } {
+    const b = readFileSync(path);
+    expect(b.subarray(0, 8), 'PNG magic').toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20), depth: b[24]!, colorType: b[25]! };
+  }
+
+  it('恰 64 张 PNG，与 AVATAR_PRESET_IDS 及 avatar-presets.json 双向一致、无重复无孤儿', () => {
+    const files = readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.png')).sort();
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { presets: string[] };
+
+    expect(files).toHaveLength(64);
+    expect(manifest.presets).toHaveLength(64);
+    expect(new Set(manifest.presets).size).toBe(64);
+    expect(files).toEqual(AVATAR_PRESET_IDS.map((id) => `${id}.png`).sort());
+    expect(manifest.presets).toEqual([...AVATAR_PRESET_IDS]);
+    // 目录里除 64 张 PNG 外没有其它文件
+    expect(readdirSync(AVATAR_DIR)).toHaveLength(64);
+  });
+
+  it('每张均为 128×128 RGBA8，且总字节 ≤ 380 KiB', () => {
+    let bytes = 0;
+    for (const id of AVATAR_PRESET_IDS) {
+      const full = join(AVATAR_DIR, `${id}.png`);
+      expect(pngIhdr(full), id).toEqual({ w: 128, h: 128, depth: 8, colorType: 6 });
+      bytes += statSync(full).size;
+    }
+    expect(bytes, `头像总字节 ${bytes}`).toBeLessThanOrEqual(380 * 1024);
+  });
+
+  it('角色图已退场：table/static/av 目录不存在', () => {
+    expect(() => statSync(join(TABLE_STATIC, 'av'))).toThrow();
   });
 });

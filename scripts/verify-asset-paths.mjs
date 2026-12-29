@@ -185,6 +185,39 @@ if (!existsSync(ICON_MANIFEST_PATH)) {
   }
 }
 
+// ─── 判据 2b2（头像清单腿，2026-12-29）：avatar-presets.json 的 64 个 ID 都真的被拷进产物 ──
+const AVATAR_MANIFEST_PATH = fileURLToPath(
+  new URL('../apps/client/src/game/avatar-presets.json', import.meta.url),
+);
+const AVATAR_ID_RE = /^preset_(0[1-9]|[1-5][0-9]|6[0-4])$/;
+if (!existsSync(AVATAR_MANIFEST_PATH)) {
+  failed += 1;
+  console.error(`  ❌ 头像清单不存在：${AVATAR_MANIFEST_PATH}`);
+} else {
+  const avatarManifest = JSON.parse(readFileSync(AVATAR_MANIFEST_PATH, 'utf8'));
+  const presets = Array.isArray(avatarManifest?.presets) ? avatarManifest.presets : [];
+  if (
+    presets.length !== 64 ||
+    new Set(presets).size !== 64 ||
+    presets.some((id) => typeof id !== 'string' || !AVATAR_ID_RE.test(id))
+  ) {
+    failed += 1;
+    console.error('  ❌ 头像清单形状非法：presets 必须恰 64 项、唯一且匹配 preset_01..preset_64');
+  } else {
+    const missingAvatars = presets.filter(
+      (id) => !existsSync(join(DIST, 'static/avatars', `${id}.png`)),
+    );
+    if (missingAvatars.length > 0) {
+      failed += 1;
+      console.error(
+        `  ❌ 头像清单腿：${missingAvatars.length} 个头像在产物里找不到：${missingAvatars.slice(0, 5).join(', ')}`,
+      );
+    } else {
+      console.log(`  ✅ 头像清单腿：${presets.length} 个头像在产物里都存在`);
+    }
+  }
+}
+
 // ─── 判据 2c（核心 UI 素材，2026-12-24）：底图与 logo 必须在产物里 ──────────
 // 底图在 LandscapeStage 以 assetUrl/tableAsset 运行期拼接；logo 走 <image src> 字面量。
 const CORE_UI_ASSETS = [
