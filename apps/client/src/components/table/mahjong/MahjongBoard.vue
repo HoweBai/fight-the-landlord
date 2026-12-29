@@ -144,6 +144,7 @@ const myClaims = computed<MahjongClaimOption[]>(() => [...(props.view?.claimsFor
 const isXlch = computed(() => isXlchFlow(props.view?.variant));
 const isTdh = computed(() => props.view?.variant === 'tdh');
 const isSx = computed(() => props.view?.variant === 'sx');
+const isErmj = computed(() => props.view?.variant === 'ermj');
 const declaredTingSeats = computed<boolean[]>(() => props.view?.declaredTing ?? []);
 const isSxMyDeclared = computed(
   () => isSx.value && declaredTingSeats.value[me.value] === true,
@@ -191,6 +192,15 @@ const myTingVisible = computed(
 const shownTingTiles = computed<readonly Tile[]>(() =>
   myTingVisible.value ? tingTiles.value : [],
 );
+/** 听牌文案：ermj 额外展示最高结构番；其他变体保持「听 N 张」。 */
+const tingLabelText = computed(() => {
+  const n = shownTingTiles.value.length;
+  if (n === 0) return '';
+  const maxFan = props.view?.maxFanForMe;
+  return isErmj.value && typeof maxFan === 'number'
+    ? `听 ${n} 张 · 最高结构番 ${maxFan} 番`
+    : `听 ${n} 张`;
+});
 
 const claimSrc = computed<ClaimSourceInfo>(() =>
   props.view
@@ -820,7 +830,7 @@ function nameOf(seat: number): string {
 }
 function relationLabelOf(side: Side): string {
   if (side === 'right') return '下家';
-  if (side === 'top') return '对家';
+  if (side === 'top') return isTwoPlayer.value ? '对手' : '对家';
   if (side === 'left') return '上家';
   return '';
 }
@@ -891,7 +901,7 @@ const handHintAffected = computed(() => {
 const endReason = computed(() => props.view?.isOut.filter(Boolean).length ?? 0);
 const statusText = computed(() => {
   if (phase.value === 'ended') {
-    if (isTdh.value || isSx.value) {
+    if (isTdh.value || isSx.value || isErmj.value) {
       return (props.view?.huInfos.length ?? 0) > 0 ? '胡牌' : '流局';
     }
     if (isXlch.value) {
@@ -1566,7 +1576,7 @@ function onMeldPopDone(key: string) {
         @flash-done="huFlashKey = 0"
       />
 
-      <text v-if="shownTingTiles.length > 0" class="mj__ting-label" :style="tingLabelStyle">听 {{ shownTingTiles.length }} 张</text>
+      <text v-if="shownTingTiles.length > 0" class="mj__ting-label" :style="tingLabelStyle">{{ tingLabelText }}</text>
       <view v-if="shownTingTiles.length > 0" class="mj__ting" :style="tingStyle">
         <MahjongTile
           v-for="(t, i) in shownTingTiles.slice(0, 9)"
@@ -1728,7 +1738,7 @@ function onMeldPopDone(key: string) {
           <text>{{ handHintAffected.stillSafe ? '仍能听牌' : '可能影响听牌' }}</text>
         </view>
         <text v-if="shownTingTiles.length > 0" class="mj__hand-hint-popup__ting">
-          听 {{ shownTingTiles.length }} 张
+          {{ tingLabelText }}
         </text>
       </view>
     </view>
@@ -1740,15 +1750,15 @@ function onMeldPopDone(key: string) {
 <style scoped lang="scss">
 .mj__ghost-indicator {
   position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 30;
+  top: calc(64px * var(--mj-u, 1) + 6px);
+  left: calc(14px * var(--mj-u, 1));
+  z-index: 5;
   padding: 2px 8px;
   border-radius: 8px;
   background: $ftl-color-mj-frame;
   color: $ftl-color-mj-cream;
-  font-size: 12px;
+  font-size: calc(13px * var(--mj-u, 1));
+  pointer-events: none;
 }
 @import "../../../styles/animations.scss";
 
