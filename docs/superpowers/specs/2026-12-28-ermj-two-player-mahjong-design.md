@@ -1,3 +1,5 @@
+> ⚠️ 独立 2P 牌桌（MahjongBoard2P / mahjong-layout-2p）约束已被 `docs/superpowers/specs/2026-12-29-two-player-mahjong-ui-unify-design.md` 取代（统一复用 `MahjongBoard`）。
+
 # 二人麻将（`variant='ermj'`，2 人 · 64 张 · 国标式加法番）设计 spec
 
 > 日期：2026-12-28。版本：**v2.1**（含第 1 轮设计对抗审查修订 + 用户裁决：规则可配置化、后台结构化表单、好友房规则覆盖 + 第 2 轮增量对抗审查修订，见 §9）。分支：`dev`（小步提交）。

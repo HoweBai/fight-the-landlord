@@ -10,7 +10,7 @@ import {
   type MahjongSettlementResult,
 } from '@fight-the-landlord/protocol';
 import GamePage from '../src/pages/game/game.vue';
-import MahjongBoard2P from '../src/components/table/mahjong/MahjongBoard2P.vue';
+import MahjongBoard from '../src/components/table/mahjong/MahjongBoard.vue';
 import MahjongSettlement from '../src/components/MahjongSettlement.vue';
 import { normalizeClientConfig } from '../src/composables/useClientConfig';
 import { startGameSession, stopGameSession } from '../src/composables/useGameSession';
@@ -348,7 +348,7 @@ function ermjView(over: Partial<MahjongPlayerView> = {}): MahjongPlayerView {
 }
 
 function mountBoard(view: MahjongPlayerView) {
-  return mount(MahjongBoard2P, {
+  return mount(MahjongBoard, {
     props: {
       view,
       mySeat: 0,
@@ -374,9 +374,15 @@ describe('二人麻将 2 人牌桌按钮显隐（由服务端 claimsForMe 派生
 
   it('规则关吃/禁点炮/过水锁/高门槛且服务端只给 pass：无吃/胡/碰/杠按钮', () => {
     const w = mountBoard(
-      ermjView({ state: 'claim', claimsForMe: [{ claim: 'pass' }] }),
+      ermjView({
+        state: 'claim',
+        currentPlayer: 1,
+        activeSeats: [0],
+        windowId: 'claim:1',
+        claimsForMe: [{ claim: 'pass' }],
+      }),
     );
-    const labels = w.findAll('.mj2p__action').map((b) => flat(b.text()));
+    const labels = w.findAll('.mj-tray__btn').map((b) => flat(b.text()));
     expect(labels).toEqual(['过']);
     expect(labels).not.toContain('吃');
     expect(labels).not.toContain('胡');
@@ -384,7 +390,7 @@ describe('二人麻将 2 人牌桌按钮显隐（由服务端 claimsForMe 派生
     expect(labels).not.toContain('杠');
   });
 
-  it('吃候选（显式 tiles）点击 emit claim chi + tiles；自摸胡 emit selfDrawHu', () => {
+  it('吃候选（显式 tiles）点击 emit claim chi + tiles；自摸胡 emit selfDrawHu', async () => {
     const chiTiles = [
       { s: 0 as const, r: 1 },
       { s: 0 as const, r: 2 },
@@ -392,33 +398,40 @@ describe('二人麻将 2 人牌桌按钮显隐（由服务端 claimsForMe 派生
     const chiW = mountBoard(
       ermjView({
         state: 'claim',
+        currentPlayer: 1,
+        activeSeats: [0],
+        windowId: 'claim:1',
+        discards: [[], [{ s: 0, r: 3 }]],
         claimsForMe: [
           { claim: 'chi', tile: { s: 0, r: 3 }, tiles: chiTiles },
           { claim: 'pass' },
         ],
       }),
     );
-    expect(chiW.findAll('.mj2p__action').map((b) => flat(b.text()))).toEqual(['吃', '过']);
-    return chiW
-      .findAll('.mj2p__action')[0]!
-      .trigger('click')
-      .then(() => {
-        expect(chiW.emitted('mahjong')?.[0]).toEqual([
-          { type: 'claim', claim: 'chi', tiles: chiTiles },
-          'w1',
-        ]);
-        const huW = mountBoard(
-          ermjView({
-            state: 'play',
-            activeSeats: [0],
-            claimsForMe: [{ claim: 'hu', tile: { s: 0, r: 1 }, fan: 8 }],
-          }),
-        );
-        expect(huW.findAll('.mj2p__action').map((b) => flat(b.text()))).toEqual(['胡·8番']);
-        return huW.findAll('.mj2p__action')[0]!.trigger('click').then(() => {
-          expect(huW.emitted('mahjong')?.[0]).toEqual([{ type: 'selfDrawHu' }, 'w1']);
-        });
-      });
+    expect(chiW.findAll('.mj-tray__btn').map((b) => flat(b.text()))).toEqual([
+      '吃 1万2万',
+      '过',
+    ]);
+    await chiW.findAll('.mj-tray__btn')[0]!.trigger('click');
+    expect(chiW.emitted('mahjong')?.[0]).toEqual([
+      { type: 'claim', claim: 'chi', tiles: chiTiles },
+      'claim:1',
+    ]);
+
+    const huW = mountBoard(
+      ermjView({
+        state: 'play',
+        currentPlayer: 0,
+        activeSeats: [0],
+        windowId: 'turn:1',
+        claimsForMe: [{ claim: 'hu', tile: { s: 0, r: 1 }, fan: 8 }],
+      }),
+    );
+    const huBtn = huW.find('.mj-play__slot-action--hu');
+    expect(flat(huBtn.text())).toBe('胡');
+    expect(huBtn.attributes('aria-label')).toBe('胡·8番');
+    await huBtn.trigger('click');
+    expect(huW.emitted('mahjong')?.[0]).toEqual([{ type: 'selfDrawHu' }, 'turn:1']);
   });
 });
 

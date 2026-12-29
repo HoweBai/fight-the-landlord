@@ -1,3 +1,5 @@
+> ⚠️ 独立 2P 牌桌（MahjongBoard2P / mahjong-layout-2p）约束已被 `docs/superpowers/specs/2026-12-29-two-player-mahjong-ui-unify-design.md` 取代（统一复用 `MahjongBoard`）。
+
 # 二人麻将（`ermj`）实现计划
 
 > 执行方式：Native（本会话按 T1–T9 顺序 TDD 实现，每任务独立提交；用户已确认「按既定开发流程实现，注意节省 token」）。
