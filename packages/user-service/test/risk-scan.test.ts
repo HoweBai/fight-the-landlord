@@ -51,15 +51,19 @@ import {
 import {
   FUND_OPS_SQL,
   FUND_PAIR_DDZ2_SQL,
+  FUND_PAIR_MAHJONG_SQL,
   FUND_PAIR_PDK_SQL,
   FUND_RAKE_COUNTS_DDZ_SQL,
   FUND_RAKE_COUNTS_DDZ2_SQL,
+  FUND_RAKE_COUNTS_MAHJONG_SQL,
   FUND_RAKE_COUNTS_PDK_SQL,
   FUND_SAME_DEVICE_DDZ_SQL,
   FUND_SAME_DEVICE_DDZ2_SQL,
+  FUND_SAME_DEVICE_MAHJONG_SQL,
   FUND_SAME_DEVICE_PDK_SQL,
   FUND_WIN_REFS_DDZ_SQL,
   FUND_WIN_REFS_DDZ2_SQL,
+  FUND_WIN_REFS_MAHJONG_SQL,
   FUND_WIN_REFS_PDK_SQL,
 } from '../src/risk/fund-scan';
 
@@ -287,14 +291,18 @@ class FakeScanDb {
   fundSameDeviceDdz: Array<Record<string, unknown>> = [];
   fundSameDeviceDdz2: Array<Record<string, unknown>> = [];
   fundSameDevicePdk: Array<Record<string, unknown>> = [];
+  fundSameDeviceMahjong: Array<Record<string, unknown>> = [];
   fundPair: Array<Record<string, unknown>> = [];
   fundPairDdz2: Array<Record<string, unknown>> = [];
+  fundPairMahjong: Array<Record<string, unknown>> = [];
   fundCountsDdz: Array<Record<string, unknown>> = [];
   fundRefsDdz: Array<Record<string, unknown>> = [];
   fundCountsDdz2: Array<Record<string, unknown>> = [];
   fundRefsDdz2: Array<Record<string, unknown>> = [];
   fundCountsPdk: Array<Record<string, unknown>> = [];
   fundRefsPdk: Array<Record<string, unknown>> = [];
+  fundCountsMahjong: Array<Record<string, unknown>> = [];
+  fundRefsMahjong: Array<Record<string, unknown>> = [];
   fundOps: Array<Record<string, unknown>> = [];
   failFundSql = new Set<string>();
   private held: Promise<unknown> | null = null;
@@ -337,10 +345,14 @@ class FakeScanDb {
           return Promise.resolve(this.fundSameDeviceDdz2);
         case FUND_SAME_DEVICE_PDK_SQL:
           return Promise.resolve(this.fundSameDevicePdk);
+        case FUND_SAME_DEVICE_MAHJONG_SQL:
+          return Promise.resolve(this.fundSameDeviceMahjong);
         case FUND_PAIR_PDK_SQL:
           return Promise.resolve(this.fundPair);
         case FUND_PAIR_DDZ2_SQL:
           return Promise.resolve(this.fundPairDdz2);
+        case FUND_PAIR_MAHJONG_SQL:
+          return Promise.resolve(this.fundPairMahjong);
         case FUND_RAKE_COUNTS_DDZ_SQL:
           return Promise.resolve(this.fundCountsDdz);
         case FUND_WIN_REFS_DDZ_SQL:
@@ -353,6 +365,10 @@ class FakeScanDb {
           return Promise.resolve(this.fundCountsPdk);
         case FUND_WIN_REFS_PDK_SQL:
           return Promise.resolve(this.fundRefsPdk);
+        case FUND_RAKE_COUNTS_MAHJONG_SQL:
+          return Promise.resolve(this.fundCountsMahjong);
+        case FUND_WIN_REFS_MAHJONG_SQL:
+          return Promise.resolve(this.fundRefsMahjong);
         case FUND_OPS_SQL:
           return Promise.resolve(this.fundOps);
         default:
@@ -1722,6 +1738,10 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         FUND_WIN_REFS_DDZ2_SQL,
         FUND_RAKE_COUNTS_PDK_SQL,
         FUND_WIN_REFS_PDK_SQL,
+        FUND_SAME_DEVICE_MAHJONG_SQL,
+        FUND_PAIR_MAHJONG_SQL,
+        FUND_RAKE_COUNTS_MAHJONG_SQL,
+        FUND_WIN_REFS_MAHJONG_SQL,
         FUND_OPS_SQL,
         SPEC_RISK_BANNED_USERS_SQL,
         "SELECT COUNT(*) AS cnt FROM risk_reviews WHERE status='open'",
@@ -1832,7 +1852,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(callsByUser()['u-A']?.score).toBe(75);
     });
 
-    it('C3 降级：对子 SQL 抛 ⇒ 冻结 paodekuai；ops 抛 ⇒ 两玩法；整轮仍 ok', async () => {
+    it('C3 降级：对子 SQL 抛 ⇒ 冻结 paodekuai；ops 抛 ⇒ 三玩法；整轮仍 ok', async () => {
       db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
       db.failFundSql.add(FUND_PAIR_PDK_SQL);
       const okBefore = await labeledMetric('risk_scan_runs_total', '{result="ok"}');
@@ -1850,7 +1870,11 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
       await mkSvc(makeScanConfig({ minGames: 100 })).runScanOnce(T0);
 
-      expect(reviews.applyScanResult.mock.calls[0]?.[4]).toEqual(['doudizhu', 'paodekuai']);
+      expect(reviews.applyScanResult.mock.calls[0]?.[4]).toEqual([
+        'doudizhu',
+        'paodekuai',
+        'mahjong',
+      ]);
     });
 
     it('指标：hits_total 每用户每 check +1；hit_users 只算 C3；round_failures 成功轮全 0', async () => {
@@ -1874,7 +1898,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(await simpleMetric('risk_fund_scan_hit_users')).toBe(2);
       expect(await labeledMetric('risk_fund_scan_runs_total', '{result="ok"}')).toBe(okBefore + 1);
       expect(await simpleMetric('risk_fund_scan_last_success_timestamp_seconds')).toBe(T0 / 1000);
-      for (const scope of ['doudizhu', 'paodekuai', 'ops']) {
+      for (const scope of ['doudizhu', 'paodekuai', 'mahjong', 'ops']) {
         for (const reason of ['sql', 'truncated']) {
           expect(
             await seriesValue('risk_fund_scan_round_failures', { scope, reason }),
