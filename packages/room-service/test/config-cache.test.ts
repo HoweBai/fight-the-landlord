@@ -1789,6 +1789,16 @@ describe('山西麻将 sx 配置读取（2026-12-18）', () => {
     } finally {
       ok.onApplicationShutdown();
     }
+    // admin PUT 后存储的是归一化完整 MahjongRulesConfig（含 fanCap 等顶层键）⇒ 仍须可读
+    const normalized = await cacheWith({
+      'game.mahjong.sx.rules': JSON.parse(JSON.stringify(DEFAULT_SHANXI_RULES)),
+    });
+    try {
+      expect(normalized.mahjongRules('sx').preset).toBe('shanxi');
+      expect(normalized.mahjongRules('sx').sx?.tingMode).toBe('none');
+    } finally {
+      normalized.onApplicationShutdown();
+    }
     const bad = await cacheWith({ 'game.mahjong.sx.rules': { preset: 'chengdu' } });
     try {
       expect(() => bad.mahjongRules('sx')).toThrow();
@@ -1806,6 +1816,15 @@ describe('山西麻将 sx 配置读取（2026-12-18）', () => {
       );
     } finally {
       missing.onApplicationShutdown();
+    }
+    // admin PUT 后存储的是归一化完整 MahjongRulesConfig（含 fanCap 等顶层键）⇒ 仍须可读
+    const normalized = await cacheWith({
+      'game.mahjong.tdh.rules': JSON.parse(JSON.stringify(DEFAULT_TUIDAOHU_RULES)),
+    });
+    try {
+      expect(normalized.mahjongRules('tdh').preset).toBe('tuidaohu');
+    } finally {
+      normalized.onApplicationShutdown();
     }
     const bad = await cacheWith({ 'game.mahjong.tdh.rules': { preset: 'chengdu' } });
     try {

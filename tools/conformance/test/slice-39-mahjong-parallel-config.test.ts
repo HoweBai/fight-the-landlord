@@ -190,9 +190,11 @@ describe('slice-39 半成品 variants 形状判定', () => {
     ).toEqual(['多 enabledByMaster']);
   });
 
-  it('合同键集恰 7 个（protocol §7.1：全部可选）', () => {
-    expect([...VARIANT_WIRE_KEYS]).toHaveLength(7);
+  it('合同键集恰 9 个（protocol ClientGameVariantConfig：全部可选）', () => {
+    expect([...VARIANT_WIRE_KEYS]).toHaveLength(9);
     expect(VARIANT_WIRE_KEYS).toContain('baseScoreLevels');
     expect(VARIANT_WIRE_KEYS).toContain('mahjongRules');
+    expect(VARIANT_WIRE_KEYS).toContain('supportedPlayerCounts');
+    expect(VARIANT_WIRE_KEYS).toContain('exchangeThreeSelectable');
   });
 });

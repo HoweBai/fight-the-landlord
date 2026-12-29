@@ -548,7 +548,8 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     }
     if (v === 'sx') {
       if (value === undefined) return parseMahjongRules(DEFAULT_SHANXI_RULES_INPUT);
-      const parsed = parseMahjongRules(value);
+      // 与 ermj/客户端视图同口径：接受稀疏种子与 admin 归一化后的完整配置（parseMahjongRules 本身只收稀疏键）
+      const parsed = parseMahjongRulesSnapshot(value);
       if (parsed.preset !== 'shanxi' || !parsed.sx) {
         throw new Error(`${key} 必须使用 preset=shanxi 且包含 sx 规则`);
       }
@@ -559,7 +560,7 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       const parsed =
         value === undefined
           ? parseMahjongRules(DEFAULT_TUIDAOHU_RULES_INPUT)
-          : parseMahjongRules(value);
+          : parseMahjongRulesSnapshot(value);
       if (parsed.preset !== 'tuidaohu') {
         throw new Error(`${key} 必须使用 preset=tuidaohu`);
       }
