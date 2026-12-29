@@ -354,6 +354,18 @@ export class GatewayController {
     );
   }
 
+  // 玩家资料路由（2026-12-29 头像片）
+
+  /**
+   * `PUT /api/users/me`：更新本人资料（当前仅头像）。**只本人**——`X-User-Id` 由本网关
+   * `JwtMiddleware` 验签后注入、下游等值取用；**不进公开白名单 = 默认验签**。
+   * body 原样透传，由 user-service 全局 `ValidationPipe({whitelist:true})` 与显式校验兜底。
+   */
+  @Put('users/me')
+  async updateMe(@Body() body: unknown, @Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToUserSvc('PUT', '/api/users/me', body, res, headersOf(req));
+  }
+
   // Records routes（记录片 T6 / I1；设计 D4）
 
   /**
