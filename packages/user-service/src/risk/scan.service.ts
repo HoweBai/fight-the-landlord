@@ -350,6 +350,8 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       3: this.configCache.riskPaodekuaiPlayerWinRateThreshold(3),
       4: this.configCache.riskPaodekuaiPlayerWinRateThreshold(4),
     };
+    const mahjongMinGames = this.configCache.riskMahjongMinGames();
+    const mahjongWinRateThreshold = this.configCache.riskMahjongWinRateThreshold();
     const deviceLimit = this.configCache.riskDeviceLimit();
     const deviceWindowDays = this.configCache.riskDeviceWindowDays();
 
@@ -486,7 +488,9 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       const ddzHit =
         ddz !== undefined && ddz.games > minGames && ddz.wins / ddz.games > winRateThreshold;
       const mjHit =
-        mj !== undefined && mj.games > minGames && mj.wins / mj.games > winRateThreshold;
+        mj !== undefined &&
+        mj.games > mahjongMinGames &&
+        mj.wins / mj.games > mahjongWinRateThreshold;
       const pdkHits = (pdk ?? [])
         .filter(
           (stat) =>

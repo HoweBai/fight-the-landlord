@@ -679,6 +679,18 @@ const CONFIG_NOTES = {
     ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
     ['注意', '只统计 4 人、不含机器人座的整局；与 2/3 人桶独立。'],
   ],
+  'game.mahjong.risk.winRateThreshold': [
+    ['作用', '麻将胜率阈值 —— 对局局数超过「麻将扫描最少局数」且胜率严格高于本值的账号进 / 更新审核队列（七变体合并样本）。'],
+    ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数（如 0.8）。默认 0.8；缺失时回退斗地主阈值，非法值回落代码默认 0.8。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。当前一轮按旧值跑完。'],
+    ['注意', '麻将胜口径 = score_change > 0 且排除 burn 花猪座；七变体与 2/4 人合并统计（按变体拆分统计见风控详情）。'],
+  ],
+  'game.mahjong.risk.minGames': [
+    ['作用', '麻将扫描最少局数 —— 对局局数必须「大于」本值才参与麻将胜率命中判定（防小样本误判）。'],
+    ['取值', '整数，1 ≤ n ≤ 100000。默认 100；缺失时回退斗地主阈值，非法值回落代码默认 100。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '判定是严格「大于」（恰 100 局不算）；与麻将胜率阈值同属一条命中项。'],
+  ],
   'game.paodekuai.risk.autoThrottleScore': [
     ['作用', 'PDK 单玩法自动限流阈值：25 = PDK 胜率单命中（25 分）即自动限流；26–49 与 50 同效（PDK 单命中不自动限流，PDK+设备 50 分仍限流）。'],
     ['取值', '整数，25 ≤ n ≤ 50。默认 50。'],
@@ -1666,6 +1678,11 @@ const CONFIG_IA = [
             ],
           },
           {
+            id: 'mahjongRisk',
+            name: '麻将风控检测',
+            keys: ['game.mahjong.risk.winRateThreshold', 'game.mahjong.risk.minGames'],
+          },
+          {
             id: 'clientGate',
             name: '客户端接入',
             keys: ['client.appEnabled', 'client.h5Enabled'],
@@ -1959,6 +1976,8 @@ const CONFIG_CONTROLS = {
   'game.paodekuai.risk.player4.winRateThreshold': { label: '4 人胜率阈值', type: 'number', step: 0.01 },
   'game.paodekuai.risk.player4.minGames': { label: '4 人扫描最少局数', type: 'number' },
   'game.paodekuai.risk.autoThrottleScore': { label: 'PDK 自动限流阈值', type: 'number', suffix: '分' },
+  'game.mahjong.risk.winRateThreshold': { label: '麻将胜率阈值', type: 'number', step: 0.01 },
+  'game.mahjong.risk.minGames': { label: '麻将扫描最少局数', type: 'number' },
   'game.paodekuai.enabled': { label: '跑得快总开关', type: 'bool' },
   'game.paodekuai.twoPlayerEnabled': { label: '开放 2 人', type: 'bool' },
   'game.paodekuai.nonThreePlayerEnabled': { label: '开放 4 人', type: 'bool' },

@@ -458,6 +458,8 @@ function makeScanConfig(
       | 'pdkWinRate2'
       | 'pdkWinRate3'
       | 'pdkWinRate4'
+      | 'mahjongMinGames'
+      | 'mahjongWinRateThreshold'
       | 'deviceLimit'
       | 'deviceWindowDays'
       | 'intervalMs',
@@ -475,6 +477,10 @@ function makeScanConfig(
     ),
     riskPaodekuaiPlayerWinRateThreshold: vi.fn(
       (n: 2 | 3 | 4) => over[`pdkWinRate${n}`] ?? over.pdkWinRateThreshold ?? 0.8,
+    ),
+    riskMahjongMinGames: vi.fn(() => over.mahjongMinGames ?? over.minGames ?? 100),
+    riskMahjongWinRateThreshold: vi.fn(
+      () => over.mahjongWinRateThreshold ?? over.winRateThreshold ?? 0.8,
     ),
     riskDeviceLimit: vi.fn(() => over.deviceLimit ?? 3),
     riskDeviceWindowDays: vi.fn(() => over.deviceWindowDays ?? 30),
@@ -1626,6 +1632,20 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       ]);
     });
 
+    it('麻将独立阈值：高于麻将阈值才命中（与斗地主阈值互不影响）', async () => {
+      db.mahjongWinRows = [{ user_id: 'u-mj', games: 101, wins: 85 }];
+
+      await mkSvc(
+        makeScanConfig({ minGames: 100, winRateThreshold: 0.99, mahjongWinRateThreshold: 0.9 }),
+      ).runScanOnce(T0);
+      expect(callsByUser()['u-mj']?.score ?? 0).toBe(0);
+
+      await mkSvc(
+        makeScanConfig({ minGames: 100, winRateThreshold: 0.99, mahjongWinRateThreshold: 0.8 }),
+      ).runScanOnce(T0);
+      expect(callsByUser()['u-mj']?.score).toBe(25);
+    });
+
     it('斗地主阈值仍走自己的键（与 pdk 独立）', async () => {
       db.winRows = [{ user_id: 'u-ddz', games: 101, wins: 85 }];
 
@@ -1719,7 +1739,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       });
     });
 
-    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 十二条 → 自愈名单 → open 计数', async () => {
+    it('查询顺序固定：斗地主 → 跑得快 → 麻将 → 设备 → C3 十六条 → 自愈名单 → open 计数', async () => {
       await mkSvc().runScanOnce(T0);
 
       expect(db.queries.map((q) => q.sql)).toEqual([

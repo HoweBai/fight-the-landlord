@@ -283,6 +283,10 @@ export const CONFIG_KEYS = [
   'site.maintenanceEnabled',
   /** 紧急止血（2026-12-26，第 176 键）：注册闸（严格 boolean、种子 true、服务端私有——不进 CLIENT_CONFIG_KEYS）。 */
   'auth.registerEnabled',
+  /** 麻将风控（2026-12-30）：麻将胜率阈值（0.5–1.0 两位小数；种子 0.8；缺失回退斗地主阈值）。 */
+  'game.mahjong.risk.winRateThreshold',
+  /** 麻将风控（2026-12-30）：麻将扫描最少局数（int 1–100000；种子 100；缺失回退斗地主阈值）。 */
+  'game.mahjong.risk.minGames',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -635,6 +639,7 @@ const GAME_RISK_WIN_RATE_KEYS: readonly ConfigKey[] = [
   'game.paodekuai.risk.player2.winRateThreshold',
   'game.paodekuai.risk.player3.winRateThreshold',
   'game.paodekuai.risk.player4.winRateThreshold',
+  'game.mahjong.risk.winRateThreshold',
 ];
 const GAME_RISK_MIN_GAMES_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.risk.minGames',
@@ -642,6 +647,7 @@ const GAME_RISK_MIN_GAMES_KEYS: readonly ConfigKey[] = [
   'game.paodekuai.risk.player2.minGames',
   'game.paodekuai.risk.player3.minGames',
   'game.paodekuai.risk.player4.minGames',
+  'game.mahjong.risk.minGames',
 ];
 
 /**

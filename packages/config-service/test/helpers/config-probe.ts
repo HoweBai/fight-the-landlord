@@ -428,6 +428,9 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   // 紧急止血（1799700000000-EmergencyKillSwitchSeed；2026-12-26）
   ['site.maintenanceEnabled', false],
   ['auth.registerEnabled', true],
+  // 麻将风控（1799900000000-MahjongRiskConfig；2026-12-30）
+  ['game.mahjong.risk.winRateThreshold', 0.8],
+  ['game.mahjong.risk.minGames', 100],
 ];
 
 export function seedDb(): FakePlatformDb {

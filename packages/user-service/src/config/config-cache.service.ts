@@ -358,6 +358,29 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
+   * 麻将胜率阈值（2026-12-30，种子 0.8）。
+   * 读顺序：`game.mahjong.risk.winRateThreshold` 存在 ⇒ 校验后使用（非法 ⇒ 代码默认，**不回退**）；
+   * 缺失 ⇒ 斗地主 getter（新键 → 旧键 → 默认）。
+   */
+  riskMahjongWinRateThreshold(): number {
+    const key = 'game.mahjong.risk.winRateThreshold';
+    return this.hasSnapshotKey(key)
+      ? this.normalizeWinRate(this.snapshot![key]?.value)
+      : this.riskWinRateThreshold();
+  }
+
+  /**
+   * 麻将扫描最少局数（2026-12-30，种子 100）。回退语义同
+   * `riskMahjongWinRateThreshold()`；存在但非法 ⇒ 代码默认。
+   */
+  riskMahjongMinGames(): number {
+    const key = 'game.mahjong.risk.minGames';
+    return this.hasSnapshotKey(key)
+      ? this.normalizeMinGames(this.snapshot![key]?.value)
+      : this.riskMinGames();
+  }
+
+  /**
    * PDK 单玩法自动限流阈值（2026-10-26；int 25–50，种子 50）。
    * 25 = PDK-only 25 分即自动限流；26–50 = 不自动限流（PDK+设备 50 分仍限流）。
    * 缺失/非法 ⇒ 50（== 账号级线，语义为“关闭 PDK 单命中自动限流”）。

@@ -86,6 +86,8 @@ const SNAPSHOT = {
   'site.maintenanceEnabled': false,
   'auth.registerEnabled': true,
   'risk.deviceLimit': 3,
+  'game.mahjong.risk.winRateThreshold': 0.8,
+  'game.mahjong.risk.minGames': 100,
   'risk.scanIntervalMs': 60000,
   'risk.deviceRetentionDays': 30,
   'client.appEnabled': true,
@@ -635,8 +637,8 @@ ok(
 ok(clickIf(window, 'nav-cfg-riskcfg-btn'), '点击风控安全域叶（通用设置场景）');
 await sleep(40);
 ok(
-  tabs().map((b) => b.textContent.trim()).join('/') === '紧急止血/设备与匹配风控/客户端接入',
-  `风控安全 3 页签顺序（实测 ${tabs().map((b) => b.textContent.trim()).join('/')}）`,
+  tabs().map((b) => b.textContent.trim()).join('/') === '紧急止血/设备与匹配风控/麻将风控检测/客户端接入',
+  `风控安全 4 页签顺序（实测 ${tabs().map((b) => b.textContent.trim()).join('/')}）`,
 );
 ok(activeTabText() === '紧急止血', `风控安全默认页签=紧急止血（实测 ${activeTabText()}）`);
 ok(keyCard('risk.deviceBindingEnabled') === null && panel('deviceMatch')?.querySelector('[data-key="risk.deviceLimit"]') !== null, '设备限制键位于 deviceMatch 面板（非当前页签仍渲染）');
