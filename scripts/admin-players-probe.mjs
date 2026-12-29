@@ -54,6 +54,7 @@ function makeDom(role) {
         { recordId: 9, gameType: 'doudizhu', playerCount: 2, mode: 'gold', baseScore: 15, role: 'landlord', won: true, scoreChange: 30, moneyDelta: 30, endedAt: 1761120000000 },
         { recordId: 8, gameType: 'paodekuai', mode: 'gold', baseScore: 15, role: null, won: true, scoreChange: 30, moneyDelta: 30, endedAt: 1761110000000 },
         { recordId: 7, gameType: 'doudizhu', mode: 'gold', baseScore: 80, role: 'landlord', won: true, scoreChange: 160, moneyDelta: 160, endedAt: 1761000000000 },
+        { recordId: 6, gameType: 'mahjong', playerCount: 2, variant: 'ermj', mode: 'gold', baseScore: 15, role: null, won: true, scoreChange: 20, moneyDelta: 20, endedAt: 1760990000000 },
       ] } });
     }
     if (u.startsWith('/api/admin/players')) return json(200, {
@@ -125,6 +126,10 @@ const ddz2Row = recentTable === undefined
   ? undefined
   : [...recentTable.querySelectorAll('tbody tr')].find((tr) => tr.cells[0]?.textContent === '斗地主（2 人）');
 ok(ddz2Row !== undefined, '最近对局表区分渲染斗地主（2 人）行');
+const mjRow = recentTable === undefined
+  ? undefined
+  : [...recentTable.querySelectorAll('tbody tr')].find((tr) => tr.cells[0]?.textContent === '麻将·二人麻将（2 人）');
+ok(mjRow !== undefined, '最近对局表渲染麻将变体/人数标签');
 ok($(window, 'pl-detail-body').textContent.includes('全部玩法合计'), '详情合计文案为全部玩法');
 ok(pdkRow?.cells[3]?.textContent === '—', `跑得快行身份列显示 —（实测 ${pdkRow?.cells[3]?.textContent}）`);
 const unbindBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find((b) => b.textContent === '解绑设备');

@@ -10611,7 +10611,7 @@ async function showPlayerDetail(row) {
   box.append(simpleTable(
     ['玩法', '模式', '底分', '身份', '结果', '积分变化', '时间'],
     gameRows.map((g) => [
-      gameLabelText(g.gameType, g.playerCount),
+      gameLabelText(g.gameType, g.playerCount, g.variant),
       g.mode,
       g.baseScore,
       g.role ?? '—',
