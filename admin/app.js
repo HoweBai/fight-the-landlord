@@ -4129,6 +4129,7 @@ const canWalletWrite = () => roleOf() === 'super_admin' || roleOf() === 'finance
 const canPayWrite = () => roleOf() === 'super_admin' || roleOf() === 'finance';
 /** 代理写面门面：super_admin（网关 P-ag2..P-ag4；建代理/改比例/改绑/设置/调账发起与复核）。 */
 const canAgentWrite = () => roleOf() === 'super_admin';
+const canPlayerWrite = () => roleOf() === 'super_admin' || roleOf() === 'operator';
 /** 代理结算动作门面：super_admin | finance（P-ag3；打款/驳回）。 */
 const canAgentSettle = () => roleOf() === 'super_admin' || roleOf() === 'finance';
 /** 配置键写面门面：super_admin 全量；operator 除 agent.*（网关 P-ag0 字面路由）外可写。 */
@@ -7576,6 +7577,7 @@ const SETTINGS_VIEWS = new Set(['config', 'payChannel', 'notifyChannel']);
 /** 左树视图切换（十一视图）：切 content-host 内 hidden 与叶高亮；各视图**首次**激活时懒加载。 */
 function switchView(view) {
   if (!canView(view)) view = defaultViewFor();
+  if (view !== 'players') clearPlayerPasswordSecret();
   activeView = view;
   for (const name of VIEW_ORDER) {
     // settings-host 被三视图共用：其 hidden 只能按「当前视图是否属于三视图」算一次，
@@ -10910,6 +10912,7 @@ function buildPlayerRow(row) {
 /** 详情：并行取用户/风控/钱包/订单/最近对局；任何单端点失败只降级对应区块。 */
 async function showPlayerDetail(row) {
   $('pl-detail').hidden = false;
+  clearPlayerPasswordSecret();
   const box = $('pl-detail-body');
   box.textContent = '加载中…';
   const id = encodeURIComponent(row.userId);
@@ -10995,6 +10998,14 @@ async function showPlayerDetail(row) {
     });
     actionBar.append(unbindBtn);
   }
+  // 账号安全闭环：客服重置密码（super_admin | operator；真闸在网关 P14）。
+  if (canPlayerWrite()) {
+    const resetPwBtn = btn('重置密码', 'btn');
+    resetPwBtn.addEventListener('click', () => {
+      resetPlayerPassword(row, resetPwBtn);
+    });
+    actionBar.append(resetPwBtn);
+  }
   // 终审 F2：孤儿封禁旗态（status=active 但 risk:banned 旗在）必须可解封。
   const banned = p.status === 'banned' || d.accountStatus === 'banned' || d.bannedFlagPresent === true;
   const actionBtn = btn(banned ? '解封' : '封禁', banned ? 'btn' : 'btn primary');
@@ -11019,6 +11030,63 @@ async function showPlayerDetail(row) {
   box.append(actionBar);
 }
 
+
+/** 清空玩家一次性初始密码容器（仅展示一次；重开详情/返回/切视图/登出均清）。 */
+function clearPlayerPasswordSecret() {
+  const box = $('pl-password-secret');
+  if (!box) return;
+  box.textContent = '';
+  box.hidden = true;
+}
+
+/**
+ * 客服重置玩家密码：二次确认 → POST /api/admin/users/:userId/reset-password。
+ * 成功只把一次性初始密码以安全文本节点写入 #pl-password-secret（textContent），
+ * 不重拉详情（避免立即清掉密码）；密码留在页面直到离开详情/切换视图/登出。
+ */
+async function resetPlayerPassword(row, resetBtn) {
+  if (!canPlayerWrite()) return showMsg('当前角色无权重置密码', 'err');
+  if (
+    !confirm(
+      `重置 ${row.phone ?? row.userId} 的登录密码？\n将生成一次性初始密码（仅显示一次），旧登录状态立即失效；玩家首次登录须先修改密码。\n如玩家换新设备登录仍提示绑定其他设备，请另行解绑设备。`,
+    )
+  ) {
+    return;
+  }
+  clearPlayerPasswordSecret();
+  if (resetBtn) resetBtn.disabled = true;
+  try {
+    const { status, body } = await api(
+      `/api/admin/users/${encodeURIComponent(row.userId)}/reset-password`,
+      { method: 'POST' },
+    );
+    if (status === 200) {
+      const box = $('pl-password-secret');
+      if (box) {
+        box.textContent = '';
+        box.append(
+          el('p', '', `初始密码（仅显示一次）：${body?.data?.password ?? '—'}`),
+          el(
+            'p',
+            'hint',
+            '请立即转交玩家；玩家首次登录须先修改密码。如玩家换新设备登录仍提示绑定其他设备，请另行解绑设备。',
+          ),
+        );
+        box.hidden = false;
+      }
+      showMsg('已重置密码（旧登录状态已失效）', 'ok');
+      return;
+    }
+    if (status === 403) return showMsg('当前角色无权重置密码', 'err');
+    if (status === 404) return showMsg(body?.message ?? '未找到该用户', 'err');
+    if (status === 400) return showMsg(`重置密码失败：${body?.message ?? ''}`, 'err');
+    if (handleAuth(status)) return;
+    if (status === 0) return showMsg('无法连接服务端', 'err');
+    return showMsg(`重置密码失败（HTTP ${status}）`, 'err');
+  } finally {
+    if (resetBtn && resetBtn.isConnected) resetBtn.disabled = false;
+  }
+}
 
 /** 解绑设备（玩家页）：DELETE；成功后就地重拉详情，404 = 未绑定/已被解绑。 */
 async function applyUnbindDevice(row) {
@@ -11090,6 +11158,7 @@ function resetPlayers() {
   $('pl-summary').textContent = '';
   $('pl-body').textContent = '';
   $('pl-detail-body').textContent = '';
+  clearPlayerPasswordSecret();
   $('pl-detail').hidden = true;
   $('pl-empty').textContent = '';
   if ($('pl-q')) $('pl-q').value = '';
@@ -11138,6 +11207,7 @@ function wirePlayers() {
     loadPlayers();
   });
   $('pl-back-btn').addEventListener('click', () => {
+    clearPlayerPasswordSecret();
     $('pl-detail').hidden = true;
   });
 }

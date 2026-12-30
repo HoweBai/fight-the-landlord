@@ -1441,6 +1441,32 @@ for (const needle of [
 ok(/\.players-summary\s*\{/.test(css) && /\.players-card\s*\{/.test(css), 'style.css 含玩家页样式');
 ok(!app.includes('innerHTML'), 'app.js 零 innerHTML（玩家页同纪律）');
 
+// 账号安全闭环：玩家详情重置密码（作用域化断言，避免代理页既有 reset/password_reset 假绿）
+const fnBlockAt = (src, name) => {
+  const marker = `function ${name}(`;
+  const start = src.indexOf(marker);
+  if (start < 0) return '';
+  const after = src.slice(start + marker.length);
+  const next = after.search(/\n(?:async )?function /);
+  return next < 0 ? src.slice(start) : src.slice(start, start + marker.length + next);
+};
+const showPlayerDetailBlock = fnBlockAt(app, 'showPlayerDetail');
+ok(showPlayerDetailBlock.includes('重置密码'), 'showPlayerDetail 含玩家「重置密码」按钮文案');
+ok(showPlayerDetailBlock.includes('clearPlayerPasswordSecret'), 'showPlayerDetail 开头清理一次性密码容器');
+const resetPlayerPasswordBlock = fnBlockAt(app, 'resetPlayerPassword');
+ok(resetPlayerPasswordBlock.includes('/api/admin/users/'), 'resetPlayerPassword 调用玩家重置端点前缀');
+ok(resetPlayerPasswordBlock.includes('/reset-password'), 'resetPlayerPassword 调用 reset-password 端点');
+ok(resetPlayerPasswordBlock.includes('初始密码（仅显示一次）'), 'resetPlayerPassword 展示一次性初始密码文案');
+ok(resetPlayerPasswordBlock.includes('首次登录'), 'resetPlayerPassword 提示玩家首次登录改密');
+ok(resetPlayerPasswordBlock.includes('解绑设备'), 'resetPlayerPassword 提示换机需另行解绑设备');
+ok(html.includes('id="pl-password-secret"'), 'index.html 含玩家一次性密码容器 #pl-password-secret');
+const arActionSelect = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
+ok(arActionSelect.includes('value="password_reset"'), '#ar-action 下拉含 password_reset（作用域化，不被账号审计同名 option 满足）');
+const backIdx = app.indexOf("$('pl-back-btn').addEventListener");
+const backBlock = backIdx >= 0 ? app.slice(backIdx, backIdx + 400) : '';
+ok(backBlock.includes('clearPlayerPasswordSecret'), '玩家详情「返回列表」清空一次性密码容器');
+ok(app.includes('function clearPlayerPasswordSecret'), 'app.js 定义 clearPlayerPasswordSecret');
+
 /* ── 12. 2026-10-26 代理分润：管理后台「代理」页 ─────────────────────
  * 读面 super_admin|finance（网关 P-ag1）；写面 super_admin（P-ag2..P-ag4）；
  * 结算打款/驳回 finance 也可。UI 只做门面，真闸在网关 policy。 */

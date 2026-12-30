@@ -28,6 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (w, id) => w.document.getElementById(id);
 const click = (w, id) => $(w, id).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
 const json = (status, body) => ({ status, json: async () => body });
+const resetRequests = [];
 
 const players = [{
   userId: 'u1', phone: '13800000001', nickname: '阿明', status: 'active',
@@ -48,6 +49,10 @@ function makeDom(role) {
   window.fetch = async (url, opts = {}) => {
     const u = String(url);
     if (opts.method === 'DELETE' && u.includes('/device-binding')) return json(200, { code: 0, data: { ok: true } });
+    if (opts.method === 'POST' && /\/api\/admin\/users\/[^/]+\/reset-password$/.test(u)) {
+      resetRequests.push(u);
+      return json(200, { code: 0, data: { password: 'initPass1234' } });
+    }
     if (u.startsWith('/api/admin/config')) return json(200, { code: 0, data: { config: {}, version: 0 } });
     if (u.startsWith('/api/admin/players/') && u.includes('/games')) {
       return json(200, { code: 0, data: { items: [
@@ -137,6 +142,25 @@ ok(unbindBtn !== undefined, '已绑定设备时显示解绑按钮');
 unbindBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await sleep(60);
 ok($(window, 'status').textContent.includes('已解绑设备'), '解绑成功提示');
+
+// 账号安全闭环：重置密码 → 确认 → 一次性初始密码展示 → 返回/重开清空
+const resetBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find((b) => b.textContent === '重置密码');
+ok(resetBtn !== undefined, '玩家详情提供「重置密码」按钮（super_admin/operator）');
+resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(60);
+ok(resetRequests.length === 1 && resetRequests[0].endsWith('/api/admin/users/u1/reset-password'), `重置请求路径正确（实测 ${JSON.stringify(resetRequests)}）`);
+const secret = $(window, 'pl-password-secret');
+ok(secret.hidden === false, '重置成功后一次性密码容器显示');
+ok(secret.textContent.includes('initPass1234'), '一次性初始密码展示');
+ok(secret.textContent.includes('仅显示一次') && secret.textContent.includes('首次登录') && secret.textContent.includes('解绑设备'), '展示一次性/首登改密/换机解绑提示');
+click(window, 'pl-back-btn');
+await sleep(20);
+ok($(window, 'pl-detail').hidden === true, '返回列表隐藏详情');
+ok(secret.hidden === true && secret.textContent === '', '返回列表清空一次性密码（仅展示一次）');
+$(window, 'pl-body').querySelector('button').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(60);
+ok(secret.hidden === true && secret.textContent === '', '重新打开详情不残留旧密码');
+
 const actionBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find((b) => b.textContent === '封禁');
 actionBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await sleep(20);
