@@ -83,9 +83,13 @@ const CONFLICT_PREFIX = '当前状态不允许该动作';
 /** 1213 重试再失败文案（T5 遗留裁决第 0 条逐字）。 */
 const CONCURRENCY_MESSAGE = '并发冲突，请重试';
 
+/** 斗地主 3 人详情 stats SQL 逐字（第三批 T3：带 player_count 字面量）。 */
+const SPEC_RISK_STATS_SQL =
+  "SELECT 3 AS player_count, COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players p JOIN game_records r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold')";
+
 /** 2026-10-26 跑得快详情 stats SQL 逐字（spec §5.6；测试侧独立誊写）。 */
 const SPEC_RISK_STATS_DDZ2_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT 2 AS player_count, COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
 
 const SPEC_RISK_STATS_PDK_SQL =
   "SELECT r.player_count AS player_count, COUNT(*) AS games, COALESCE(SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END), 0) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY r.player_count";
@@ -676,6 +680,7 @@ describe('风控片 T6：管理端点（C19）', () => {
 
     it('SQL 常量全文 == 规格逐字：跑得快详情 stats（mode/is_robot/整局剔除；刻意不含 users.status）', () => {
       expect(RISK_STATS_PDK_SQL).toBe(SPEC_RISK_STATS_PDK_SQL);
+      expect(RISK_STATS_SQL).toBe(SPEC_RISK_STATS_SQL);
       expect(RISK_STATS_DDZ2_SQL).toBe(SPEC_RISK_STATS_DDZ2_SQL);
       expect(RISK_STATS_MAHJONG_SQL).toBe(SPEC_RISK_STATS_MAHJONG_SQL);
       expect(RISK_STATS_PDK_SQL).not.toContain('users.status');
@@ -1587,7 +1592,15 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
       winRate: 9 / 12,
       deviceCount: 2, // 窗口内 2 台
       byGame: {
-        doudizhu: { games: 12, wins: 9, winRate: 9 / 12 },
+        doudizhu: {
+          games: 12,
+          wins: 9,
+          winRate: 9 / 12,
+          byPlayerCount: {
+            '2': { games: 0, wins: 0, winRate: 0 },
+            '3': { games: 12, wins: 9, winRate: 9 / 12 },
+          },
+        },
         paodekuai: {
           games: 0,
           wins: 0,
@@ -1661,7 +1674,15 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
       winRate: 13 / 17,
       deviceCount: 0,
       byGame: {
-        doudizhu: { games: 12, wins: 9, winRate: 9 / 12 },
+        doudizhu: {
+          games: 12,
+          wins: 9,
+          winRate: 9 / 12,
+          byPlayerCount: {
+            '2': { games: 0, wins: 0, winRate: 0 },
+            '3': { games: 12, wins: 9, winRate: 9 / 12 },
+          },
+        },
         paodekuai: {
           games: 5,
           wins: 4,
@@ -1686,7 +1707,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(iDev).toBeGreaterThan(iPdk);
   });
 
-  it('GET users/:userId：二人斗地主 stats 并入 doudizhu 桶', async () => {
+  it('GET users/:userId：斗地主 2/3 人分桶（DDZ2 入 2 人桶；byGame/顶层为两桶和；空值 0）', async () => {
     db.users.set('u-A', 'active');
     db.winStats.set('u-A', { games: 12, wins: 9 });
     db.ddz2WinStats.set('u-A', { games: 3, wins: 2 });
@@ -1695,11 +1716,31 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
 
     expect(res.status).toBe(200);
     const stats = res.json.data.stats;
-    expect(stats.byGame.doudizhu).toEqual({ games: 15, wins: 11, winRate: 11 / 15 });
+    expect(stats.byGame.doudizhu).toEqual({
+      games: 15,
+      wins: 11,
+      winRate: 11 / 15,
+      byPlayerCount: {
+        '2': { games: 3, wins: 2, winRate: 2 / 3 },
+        '3': { games: 12, wins: 9, winRate: 9 / 12 },
+      },
+    });
     expect(stats.games).toBe(15);
     expect(stats.wins).toBe(11);
     const sqls = db.queries.map((q) => q.sql);
     expect(sqls.indexOf(RISK_STATS_DDZ2_SQL)).toBe(sqls.indexOf(RISK_STATS_SQL) + 1);
+
+    db.users.set('u-empty', 'active');
+    const emptyRes = await probe.get('/api/admin/risk/users/u-empty', AUTH_READ);
+    expect(emptyRes.json.data.stats.byGame.doudizhu).toEqual({
+      games: 0,
+      wins: 0,
+      winRate: 0,
+      byPlayerCount: {
+        '2': { games: 0, wins: 0, winRate: 0 },
+        '3': { games: 0, wins: 0, winRate: 0 },
+      },
+    });
   });
 
   it('GET users/:userId：PDK byPlayerCount 三桶恒在，byGame/顶层为三桶合计', async () => {

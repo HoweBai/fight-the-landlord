@@ -336,6 +336,30 @@ const CONFIG_NOTES = {
     ['生效', '保存后 user-service 秒级生效（推送正常时）；最晚 ≤60s。下一轮扫描起用新值。'],
     ['注意', '判定是严格「大于」（恰 100 局不算）；与胜率阈值同属一条命中项，两个条件同时满足才记分。'],
   ],
+  'game.doudizhu.risk.player2.winRateThreshold': [
+    ['作用', '斗地主 2 人桶（含二人斗地主）胜率阈值：桶内局数超过 2 人最少局数且胜率严格高于本值才命中。'],
+    ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数。默认 0.8；缺失回退全局斗地主阈值，非法值回落代码默认 0.8。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '样本按 2/3 人独立，不跨桶合并；2 人基准胜率约 50%，需按实际人口调。'],
+  ],
+  'game.doudizhu.risk.player2.minGames': [
+    ['作用', '斗地主 2 人桶扫描最少局数（严格「大于」才参与判定）。'],
+    ['取值', '整数，1 ≤ n ≤ 100000。默认 100；缺失回退全局斗地主阈值。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '只统计二人斗地主（_ddz2p）记录并由扫描归入 2 人桶；与 3 人桶独立。'],
+  ],
+  'game.doudizhu.risk.player3.winRateThreshold': [
+    ['作用', '斗地主 3 人桶胜率阈值：桶内局数超过 3 人最少局数且胜率严格高于本值才命中。'],
+    ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数。默认 0.8；缺失回退全局斗地主阈值，非法值回落代码默认 0.8。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '3 人基准胜率约 33%；样本按人数独立；与 2 人桶独立。'],
+  ],
+  'game.doudizhu.risk.player3.minGames': [
+    ['作用', '斗地主 3 人桶扫描最少局数（严格「大于」才参与判定）。'],
+    ['取值', '整数，1 ≤ n ≤ 100000。默认 100；缺失回退全局斗地主阈值。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '判定是严格「大于」；与 2 人桶独立；3 人桶覆盖常规三人斗地主记录。'],
+  ],
   'risk.deviceLimit': [
     ['作用', '单账号设备数上限 —— 窗口期内同一账号出现过的不同设备号数超过本值 ⇒ 记一次命中（账号共享 / 租借线索）。'],
     ['取值', '整数，2 ≤ n ≤ 100。默认 3。'],
@@ -1327,7 +1351,14 @@ const CONFIG_IA = [
           {
             id: 'risk',
             name: '风控检测',
-            keys: ['game.doudizhu.risk.winRateThreshold', 'game.doudizhu.risk.minGames'],
+            keys: [
+              'game.doudizhu.risk.player2.winRateThreshold',
+              'game.doudizhu.risk.player2.minGames',
+              'game.doudizhu.risk.player3.winRateThreshold',
+              'game.doudizhu.risk.player3.minGames',
+              'game.doudizhu.risk.winRateThreshold',
+              'game.doudizhu.risk.minGames',
+            ],
           },
         ],
       },
@@ -1990,6 +2021,10 @@ const CONFIG_CONTROLS = {
   'game.doudizhu.cardCounterPricePerHourCoins': { label: '记牌器包时价', type: 'number', suffix: '金币/小时' },
   'game.doudizhu.risk.winRateThreshold': { label: '胜率阈值', type: 'number', step: 0.01 },
   'game.doudizhu.risk.minGames': { label: '扫描最少局数', type: 'number' },
+  'game.doudizhu.risk.player2.winRateThreshold': { label: '2 人胜率阈值', type: 'number', step: 0.01 },
+  'game.doudizhu.risk.player2.minGames': { label: '2 人扫描最少局数', type: 'number' },
+  'game.doudizhu.risk.player3.winRateThreshold': { label: '3 人胜率阈值', type: 'number', step: 0.01 },
+  'game.doudizhu.risk.player3.minGames': { label: '3 人扫描最少局数', type: 'number' },
   // 跑得快（23 简单键；档位表是结构化键）
   'game.paodekuai.freeRoomEnabled': { label: '免费场', type: 'bool' },
   'game.paodekuai.goldRoomEnabled': { label: '金币场', type: 'bool' },
@@ -9297,6 +9332,22 @@ function renderRiskDetail(td, row, d) {
     `跑得快 ${pdkGames} 局 / ${pdkWins} 胜 · 胜率 ${pdkRate}；` +
     `麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
   td.append(byGame);
+
+  // 斗地主分人数（第三批 T3）：旧 user-service 无 byPlayerCount 时按 0/— 渲染。
+  const ddzByCount = d.stats?.byGame?.doudizhu?.byPlayerCount;
+  const ddzCountPart = (n) => {
+    const g = ddzByCount?.[n]?.games ?? 0;
+    const w = ddzByCount?.[n]?.wins ?? 0;
+    const r =
+      typeof ddzByCount?.[n]?.winRate === 'number' && g > 0
+        ? ddzByCount[n].winRate.toFixed(3)
+        : '—';
+    return `${n} 人 ${g} 局 / ${w} 胜 · 胜率 ${r}`;
+  };
+  const ddzByPlayerCount = document.createElement('p');
+  ddzByPlayerCount.className = 'hint';
+  ddzByPlayerCount.textContent = `斗地主分人数：${[2, 3].map(ddzCountPart).join('；')}`;
+  td.append(ddzByPlayerCount);
 
   // 跑得快分人数（2026-10-26）：旧 user-service 无 byPlayerCount 时按 0/— 渲染。
   const pdkByCount = d.stats?.byGame?.paodekuai?.byPlayerCount;

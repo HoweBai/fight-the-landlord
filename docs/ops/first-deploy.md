@@ -1026,7 +1026,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 **上线第一个动作（重要）**：**好友房默认是关闭的**（玩家端不显示「好友房」入口，服务端也拒绝创建/加入）。
 **要开放好友房 ⇒ 上线后第一件事就是来这里把它打开**：找到 `game.doudizhu.friendRoomEnabled`，把值改成 `true` 保存；想再关掉同理。
 
-**113 键配置（97 active + 16 只读旧键）一览**（键名 → 玩家会看到什么）：
+**198 键配置（182 active + 16 只读旧键）一览**（键名 → 玩家会看到什么）：
 
 > 2026-10-24 配置平行化：斗地主与跑得快各有一套场次/好友房/补位/金币经济键。下表列斗地主与平台级键；跑得快对应键见 `docs/games/paodekuai.md` §7.1。旧平台键（`room.*` / `currency.entryMultiplier` / `currency.rakePercent` 等）只读保留，回滚前按 runbook 回填。
 
@@ -1054,6 +1054,10 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `risk.predicate.sameIp` | **同 IP 谓词**：同上，按公网 IP 判 —— ⚠️ 公司 / 学校 / 网吧共用出口 IP 会互相拒配（**误伤面大**），评估过再开 | **关** |
 | `game.doudizhu.risk.winRateThreshold` | **胜率检测阈值**（0.5–1.0）：对局数超过下面那个门槛后，胜率**高于**此值的账号进风控审核队列 | 0.8 |
 | `game.doudizhu.risk.minGames` | **胜率检测的最少局数**：对局数**超过**这个数才参与胜率判定（防小样本误报） | 100 |
+| `game.doudizhu.risk.player2.winRateThreshold` | **斗地主 2 人桶胜率阈值**（含二人斗地主；2 人基准约 50%；按桶独立） | 0.8 |
+| `game.doudizhu.risk.player2.minGames` | **斗地主 2 人桶最少局数**（严格 `games >` 本值；缺失回退全局斗地主键） | 100 |
+| `game.doudizhu.risk.player3.winRateThreshold` | **斗地主 3 人桶胜率阈值**（3 人基准约 33%；按桶独立） | 0.8 |
+| `game.doudizhu.risk.player3.minGames` | **斗地主 3 人桶最少局数**（严格 `games >` 本值；缺失回退全局斗地主键） | 100 |
 | `game.paodekuai.risk.winRateThreshold` | **跑得快胜率检测阈值（回退键）**：仅当对应人数键缺失时生效；与斗地主阈值独立；两个玩法同时命中只记一项胜率分 | 0.8 |
 | `game.paodekuai.risk.minGames` | **跑得快胜率检测的最少局数（回退键）**：仅当对应人数键缺失时生效 | 100 |
 | `game.paodekuai.risk.player2.winRateThreshold` | **2 人跑得快胜率阈值**（2 人基准约 50%；样本按人数独立；含机器人座整局剔除） | 0.8 |

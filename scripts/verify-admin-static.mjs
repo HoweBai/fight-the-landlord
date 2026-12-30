@@ -228,9 +228,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 194, `protocol CONFIG_KEYS 恰 194 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 178, `active = CONFIG_KEYS − LEGACY 恰 178 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 178, `CONFIG_IA 覆盖 178 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 198, `protocol CONFIG_KEYS 恰 198 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 182, `active = CONFIG_KEYS − LEGACY 恰 182 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 182, `CONFIG_IA 覆盖 182 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -332,7 +332,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 178, `CONFIG_NOTES 恰 178 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 182, `CONFIG_NOTES 恰 182 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -877,6 +877,10 @@ const NUMBER_SUFFIX = {
   'pay.coinPerYuan': '金币/元',
   'game.doudizhu.risk.winRateThreshold': '',
   'game.doudizhu.risk.minGames': '',
+  'game.doudizhu.risk.player2.winRateThreshold': '',
+  'game.doudizhu.risk.player2.minGames': '',
+  'game.doudizhu.risk.player3.winRateThreshold': '',
+  'game.doudizhu.risk.player3.minGames': '',
   'game.paodekuai.risk.winRateThreshold': '',
   'game.paodekuai.risk.minGames': '',
   'game.paodekuai.risk.player2.winRateThreshold': '',
@@ -908,15 +912,15 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 159, `CONFIG_CONTROLS 恰 159 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 163, `CONFIG_CONTROLS 恰 163 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '19 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '178 键 = 159 简单 ∪ 19 结构化（无遗漏）');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '182 键 = 163 简单 ∪ 19 结构化（无遗漏）');
 ok(BOOL_KEYS.every((k) => entries.has(k)), '布尔键清单全部入表');
 ok(BOOL_KEYS.length === 95 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '95 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
-ok(numberKeys.length === 62, `数字键定论表 62 个（实测 ${numberKeys.length}）`);
+ok(numberKeys.length === 66, `数字键定论表 66 个（实测 ${numberKeys.length}）`);
 for (const k of numberKeys) {
   const body = entries.get(k);
   ok(body != null && /type:\s*'number'/.test(body), `${k} type=number`);
@@ -938,6 +942,18 @@ for (const n of [2, 3, 4]) {
   ok(!/suffix/.test(entries.get(min) ?? ''), `${min} 不带后缀`);
 }
 ok(/suffix:\s*'分'/.test(entries.get('game.paodekuai.risk.autoThrottleScore') ?? ''), 'PDK 自动限流阈值后缀=分');
+for (const key of [
+  'game.doudizhu.risk.player2.winRateThreshold',
+  'game.doudizhu.risk.player2.minGames',
+  'game.doudizhu.risk.player3.winRateThreshold',
+  'game.doudizhu.risk.player3.minGames',
+]) {
+  const escaped = key.replace(/\./g, '\\.');
+  ok(
+    new RegExp(`'${escaped}':\\s*\\[`).test(notesBlock),
+    `CONFIG_NOTES 以条目形态含 ${key}`,
+  );
+}
 // 每条目必须有非空中文 label。
 for (const [k, body] of entries) {
   const labelM = /label:\s*'([^']+)'/.exec(body);
@@ -956,6 +972,11 @@ ok(
   renderRiskDetailBlock.includes('byGame.textContent =') &&
     renderRiskDetailBlock.includes('分玩法：斗地主'),
   '风控详情渲染分玩法战绩（赋值与文案，防注释假绿）',
+);
+ok(
+  renderRiskDetailBlock.includes('d.stats?.byGame?.doudizhu?.byPlayerCount') &&
+    renderRiskDetailBlock.includes('斗地主分人数'),
+  '风控详情渲染斗地主分人数（stats.byGame.doudizhu.byPlayerCount）',
 );
 ok(
   /d\.stats\?\.byGame\?\.doudizhu\?\.games\s*\?\?/.test(renderRiskDetailBlock) &&
@@ -1858,6 +1879,17 @@ for (const id of GAME_DOMAINS) {
 ok(
   iaDom('ddz')?.tabs.map((t) => t.id).join(',') === 'rules,assist,robots,rooms,goldEconomy,risk',
   'ddz 6 页签顺序 rules/assist/robots/rooms/goldEconomy/risk',
+);
+ok(
+  sameSet(iaDom('ddz')?.tabs.find((t) => t.id === 'risk')?.keys, [
+    'game.doudizhu.risk.player2.winRateThreshold',
+    'game.doudizhu.risk.player2.minGames',
+    'game.doudizhu.risk.player3.winRateThreshold',
+    'game.doudizhu.risk.player3.minGames',
+    'game.doudizhu.risk.winRateThreshold',
+    'game.doudizhu.risk.minGames',
+  ]),
+  'ddz 风控检测页签恰 6 键（player2/3 四键 + 全局两键）',
 );
 ok(iaDom('pdk')?.tabs.map((t) => t.id).join(',') === 'rules,scoring,rooms,goldEconomy,risk', 'pdk 5 页签顺序');
 ok(!iaBlock.includes('ddzRisk'), 'CONFIG_IA 无 ddzRisk 旧 id');

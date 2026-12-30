@@ -32,11 +32,11 @@ export const ACTIONS_SELECT_BASE =
  * （管理面是诊断视图，不是检测视图）。COUNT/SUM 无行 ⇒ 恒回一行（COALESCE 兜 0）。
  */
 export const RISK_STATS_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players p JOIN game_records r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold')";
+  "SELECT 3 AS player_count, COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players p JOIN game_records r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold')";
 
-/** 详情页 stats 的二人斗地主半边（并入 doudizhu 桶；DDZ2 表无 winner_seat，用 p.won）。 */
+/** 详情页 stats 的二人斗地主半边（入 doudizhu 2 人桶；DDZ2 表无 winner_seat，用 p.won）。 */
 export const RISK_STATS_DDZ2_SQL =
-  "SELECT COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
+  "SELECT 2 AS player_count, COUNT(*) AS games, COALESCE(SUM(p.won), 0) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id WHERE p.user_id = ? AND r.mode IN ('random', 'gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1)";
 
 /**
  * 详情页 stats 的跑得快半边（2026-10-25；单用户形态）。
@@ -145,7 +145,12 @@ export interface RiskUserDetail {
     deviceCount: number;
     /** 2026-10-25：分玩法战绩；顶层 games/wins/winRate = 两玩法合计。 */
     byGame: {
-      doudizhu: { games: number; wins: number; winRate: number };
+      doudizhu: {
+        games: number;
+        wins: number;
+        winRate: number;
+        byPlayerCount: Record<'2' | '3', { games: number; wins: number; winRate: number }>;
+      };
       paodekuai: {
         games: number;
         wins: number;
@@ -455,8 +460,25 @@ export class AdminRiskService {
     const mjWins = mjByVariant.reduce((acc, row) => acc + row.wins, 0);
     const ddz3Games = toCount(statsRows[0]?.games);
     const ddz3Wins = toCount(statsRows[0]?.wins);
-    const ddzGames = ddz3Games + toCount(ddz2StatsRows[0]?.games);
-    const ddzWins = ddz3Wins + toCount(ddz2StatsRows[0]?.wins);
+    const ddz2Games = toCount(ddz2StatsRows[0]?.games);
+    const ddz2Wins = toCount(ddz2StatsRows[0]?.wins);
+    const ddzGames = ddz3Games + ddz2Games;
+    const ddzWins = ddz3Wins + ddz2Wins;
+    const ddzByPlayerCount: Record<
+      '2' | '3',
+      { games: number; wins: number; winRate: number }
+    > = {
+      '2': {
+        games: ddz2Games,
+        wins: ddz2Wins,
+        winRate: ddz2Games > 0 ? ddz2Wins / ddz2Games : 0,
+      },
+      '3': {
+        games: ddz3Games,
+        wins: ddz3Wins,
+        winRate: ddz3Games > 0 ? ddz3Wins / ddz3Games : 0,
+      },
+    };
     const byPlayerCount: Record<
       '2' | '3' | '4',
       { games: number; wins: number; winRate: number }
@@ -493,6 +515,7 @@ export class AdminRiskService {
         games: ddzGames,
         wins: ddzWins,
         winRate: ddzGames > 0 ? ddzWins / ddzGames : 0,
+        byPlayerCount: ddzByPlayerCount,
       },
       paodekuai: {
         games: pdkGames,

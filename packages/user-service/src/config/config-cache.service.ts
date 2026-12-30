@@ -119,6 +119,16 @@ const MAHJONG_PLAYER_MIN_GAMES_KEYS: Record<2 | 4, ConfigKey> = {
   4: 'game.mahjong.risk.player4.minGames',
 };
 
+/** 斗地主按人数风控键（2/3；`game.doudizhu.risk.*` 为缺失时的回退）。 */
+const DOUDIZHU_PLAYER_WIN_RATE_KEYS: Record<2 | 3, ConfigKey> = {
+  2: 'game.doudizhu.risk.player2.winRateThreshold',
+  3: 'game.doudizhu.risk.player3.winRateThreshold',
+};
+const DOUDIZHU_PLAYER_MIN_GAMES_KEYS: Record<2 | 3, ConfigKey> = {
+  2: 'game.doudizhu.risk.player2.minGames',
+  3: 'game.doudizhu.risk.player3.minGames',
+};
+
 /** 启动拉取失败后的重试间隔（design D2：**1s 退避重试直到首次成功**、不阻塞就绪）。 */
 const STARTUP_RETRY_INTERVAL_MS = 1_000;
 
@@ -319,6 +329,26 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     return this.normalizeMinGames(
       this.readWithLegacy('game.doudizhu.risk.minGames', 'risk.minGames'),
     );
+  }
+
+  /**
+   * 斗地主按人数胜率阈值（2026-12-30 第三批，种子 0.8）。
+   * playerN 键存在 ⇒ 校验后使用（非法 ⇒ 代码默认，**不回退**）；
+   * 缺失 ⇒ `riskWinRateThreshold()`（`game.doudizhu.risk.*` → legacy `risk.*` → 默认）。
+   */
+  riskDoudizhuPlayerWinRateThreshold(playerCount: 2 | 3): number {
+    const key = DOUDIZHU_PLAYER_WIN_RATE_KEYS[playerCount];
+    return this.hasSnapshotKey(key)
+      ? this.normalizeWinRate(this.snapshot![key]?.value)
+      : this.riskWinRateThreshold();
+  }
+
+  /** 斗地主按人数扫描最少局数（2026-12-30 第三批，种子 100）；回退语义同上。 */
+  riskDoudizhuPlayerMinGames(playerCount: 2 | 3): number {
+    const key = DOUDIZHU_PLAYER_MIN_GAMES_KEYS[playerCount];
+    return this.hasSnapshotKey(key)
+      ? this.normalizeMinGames(this.snapshot![key]?.value)
+      : this.riskMinGames();
   }
 
   /**

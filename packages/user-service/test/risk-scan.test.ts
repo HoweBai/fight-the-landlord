@@ -78,9 +78,9 @@ const SPEC_RISK_UPSERT_LOCK_SQL =
   'SELECT id,status,score,handled_by,handled_at,game_type,reasons FROM risk_reviews WHERE user_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE';
 /** 规格 §2.5-2 SQL1（胜率）逐字。 */
 const SPEC_RISK_WIN_RATE_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
+  "SELECT p.user_id, 3 AS player_count, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
   " UNION ALL " +
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, 2 AS player_count, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 /** 2026-10-25 跑得快胜率 SQL 逐字（spec §5.4）；2026-10-26 加 player_count + 机器人整局剔除。 */
 const SPEC_RISK_WIN_RATE_PDK_SQL =
   "SELECT p.user_id, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.seat = r.winner_seat THEN 1 ELSE 0 END) AS wins FROM game_record_players_pdk p JOIN game_records_pdk r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_pdk x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, r.player_count";
@@ -268,7 +268,12 @@ class FakeRiskDb {
 // ─── FakeScanDb（ScanService 的统计/自愈回执面）──────────────────────────────
 
 class FakeScanDb {
-  winRows: Array<{ user_id: string; games: number | string; wins: number | string }> = [];
+  winRows: Array<{
+    user_id: string;
+    player_count?: number | string;
+    games: number | string;
+    wins: number | string;
+  }> = [];
   pdkWinRows: Array<{
     user_id: string;
     player_count: number | string;
@@ -470,6 +475,10 @@ function makeScanConfig(
       | 'mahjongMinGames4'
       | 'mahjongWinRate2'
       | 'mahjongWinRate4'
+      | 'ddzMinGames2'
+      | 'ddzMinGames3'
+      | 'ddzWinRate2'
+      | 'ddzWinRate3'
       | 'deviceLimit'
       | 'deviceWindowDays'
       | 'intervalMs',
@@ -480,6 +489,12 @@ function makeScanConfig(
   return {
     riskMinGames: vi.fn(() => over.minGames ?? 100),
     riskWinRateThreshold: vi.fn(() => over.winRateThreshold ?? 0.8),
+    riskDoudizhuPlayerMinGames: vi.fn(
+      (n: 2 | 3) => over[`ddzMinGames${n}`] ?? over.minGames ?? 100,
+    ),
+    riskDoudizhuPlayerWinRateThreshold: vi.fn(
+      (n: 2 | 3) => over[`ddzWinRate${n}`] ?? over.winRateThreshold ?? 0.8,
+    ),
     riskPaodekuaiMinGames: vi.fn(() => over.pdkMinGames ?? 100),
     riskPaodekuaiWinRateThreshold: vi.fn(() => over.pdkWinRateThreshold ?? 0.8),
     riskPaodekuaiPlayerMinGames: vi.fn(
@@ -636,7 +651,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('game_type 推导：ddz/pdk/mahjong/mixed/platform/旧 reasons 缺省 ddz；update 改写', async () => {
       const R_DDZ: ScanReason[] = [
-        { check: 'winRate', detail: { gameType: 'doudizhu', games: 101, wins: 90, winRate: 90 / 101 } },
+        { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 90, winRate: 90 / 101 } },
       ];
       const R_PDK: ScanReason[] = [
         {
@@ -698,7 +713,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       },
     ];
     const R_DDZ: ScanReason[] = [
-      { check: 'winRate', detail: { gameType: 'doudizhu', games: 101, wins: 90, winRate: 90 / 101 } },
+      { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 90, winRate: 90 / 101 } },
     ];
     const R_MIX: ScanReason[] = [...R_DDZ, ...R_PDK];
     const R_DEV: ScanReason[] = [{ check: 'devices', detail: { devices: 5 } }];
@@ -1359,10 +1374,10 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('命中矩阵：games>minGames 边界（=100 不算 / 101 且 winRate>0.8 算）；score∈{0,25,50}；并集合并', async () => {
       db.winRows = [
-        { user_id: 'u-both', games: 101, wins: '81' }, // 字符串 wins（mysql2 Decimal 形态）⇒ Number 归一后 81/101>0.8
-        { user_id: 'u-win', games: 101, wins: 90 },
-        { user_id: 'u-bound-games', games: 100, wins: 100 }, // 恰 = minGames ⇒ 不 >
-        { user_id: 'u-bound-rate', games: 125, wins: 100 }, // winRate 恰 = 0.8 ⇒ 不 >
+        { user_id: 'u-both', player_count: 3, games: 101, wins: '81' }, // 字符串 wins（mysql2 Decimal 形态）⇒ Number 归一后 81/101>0.8
+        { user_id: 'u-win', player_count: 3, games: 101, wins: 90 },
+        { user_id: 'u-bound-games', player_count: 3, games: 100, wins: 100 }, // 恰 = minGames ⇒ 不 >
+        { user_id: 'u-bound-rate', player_count: 3, games: 125, wins: 100 }, // winRate 恰 = 0.8 ⇒ 不 >
       ];
       db.deviceRows = [
         { user_id: 'u-both', devices: 5 }, // 两命中 ⇒ 50
@@ -1385,14 +1400,14 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(calls['u-both']).toEqual({
         score: 50,
         reasons: [
-          { check: 'winRate', detail: { gameType: 'doudizhu', games: 101, wins: 81, winRate: 81 / 101 } },
+          { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 81, winRate: 81 / 101 } },
           { check: 'devices', detail: { devices: 5 } },
         ],
       });
       expect(calls['u-win']).toEqual({
         score: 25,
         reasons: [
-          { check: 'winRate', detail: { gameType: 'doudizhu', games: 101, wins: 90, winRate: 90 / 101 } },
+          { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 90, winRate: 90 / 101 } },
         ],
       });
       expect(calls['u-dev']).toEqual({
@@ -1423,20 +1438,24 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(cutoffs).toEqual([new Date(T0 - 30 * DAY_MS), new Date(T0 - 7 * DAY_MS)]);
     });
 
-    it('阈值每轮现读：minGames 改小后同一数据从 0 命中变命中', async () => {
-      db.winRows = [{ user_id: 'u-A', games: 5, wins: 5 }];
+    it('阈值每轮现读：按人数 minGames 改小后同一数据从 0 命中变命中（2/3 getter 现读）', async () => {
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 5, wins: 5 }];
       const cache = makeScanConfig({ minGames: 100 });
       const svc = mkSvc(cache);
 
       await svc.runScanOnce(T0);
       expect(callsByUser()['u-A']).toEqual({ score: 0, reasons: [] });
+      expect(cache.riskDoudizhuPlayerMinGames).toHaveBeenCalledWith(2);
+      expect(cache.riskDoudizhuPlayerMinGames).toHaveBeenCalledWith(3);
 
-      (cache.riskMinGames as ReturnType<typeof vi.fn>).mockReturnValue(1);
+      (cache.riskDoudizhuPlayerMinGames as ReturnType<typeof vi.fn>).mockImplementation(
+        (n: 2 | 3) => (n === 3 ? 1 : 100),
+      );
       await svc.runScanOnce(T0);
       expect(callsByUser()['u-A']).toEqual({
         score: 25,
         reasons: [
-          { check: 'winRate', detail: { gameType: 'doudizhu', games: 5, wins: 5, winRate: 1 } },
+          { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 3, games: 5, wins: 5, winRate: 1 } },
         ],
       });
     });
@@ -1630,7 +1649,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('扫描把 degradedGames（失败隔离输入）作为第 5 参传给状态机', async () => {
-      db.winRows = [{ user_id: 'u-A', games: 5, wins: 5 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 5, wins: 5 }];
       await mkSvc(makeScanConfig({ minGames: 1 })).runScanOnce(T0);
       expect(reviews.applyScanResult.mock.calls[0]?.[4]).toEqual([]);
     });
@@ -1725,7 +1744,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('斗地主阈值仍走自己的键（与 pdk 独立）', async () => {
-      db.winRows = [{ user_id: 'u-ddz', games: 101, wins: 85 }];
+      db.winRows = [{ user_id: 'u-ddz', player_count: 3, games: 101, wins: 85 }];
 
       await mkSvc(makeScanConfig({ pdkWinRateThreshold: 0.99 })).runScanOnce(T0);
 
@@ -1734,33 +1753,102 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         reasons: [
           {
             check: 'winRate',
-            detail: { gameType: 'doudizhu', games: 101, wins: 85, winRate: 85 / 101 },
+            detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 85, winRate: 85 / 101 },
           },
         ],
       });
     });
 
-    it('二人斗地主并入 doudizhu 桶：3 人+2 人行累加而非覆盖', async () => {
+    it('斗地主 2/3 人分桶独立判定：不跨桶累加；各自阈值分别命中并升序出 reasons', async () => {
       db.winRows = [
-        { user_id: 'u-ddz2', games: 60, wins: 50 },
-        { user_id: 'u-ddz2', games: 50, wins: 42 },
+        { user_id: 'u-ddz2', player_count: 3, games: 60, wins: 50 },
+        { user_id: 'u-ddz2', player_count: 2, games: 50, wins: 42 },
       ];
 
+      // 默认 100 局：两桶各自 <100 ⇒ 不命中（旧合并桶 110 局 92 胜会误命中）
       await mkSvc(makeScanConfig({ minGames: 100, winRateThreshold: 0.8 })).runScanOnce(T0);
+      expect(callsByUser()['u-ddz2']).toEqual({ score: 0, reasons: [] });
 
+      // 分别给阈值：2 人桶 40 局、3 人桶 50 局 ⇒ 两桶都命中；reasons 按 playerCount 升序
+      reviews.applyScanResult.mockClear();
+      await mkSvc(
+        makeScanConfig({
+          minGames: 100,
+          winRateThreshold: 0.8,
+          ddzMinGames2: 40,
+          ddzWinRate2: 0.8,
+          ddzMinGames3: 50,
+          ddzWinRate3: 0.8,
+        }),
+      ).runScanOnce(T0);
       expect(callsByUser()['u-ddz2']).toEqual({
         score: 25,
         reasons: [
           {
             check: 'winRate',
-            detail: { gameType: 'doudizhu', games: 110, wins: 92, winRate: 92 / 110 },
+            detail: { gameType: 'doudizhu', playerCount: 2, games: 50, wins: 42, winRate: 42 / 50 },
+          },
+          {
+            check: 'winRate',
+            detail: { gameType: 'doudizhu', playerCount: 3, games: 60, wins: 50, winRate: 50 / 60 },
           },
         ],
       });
     });
 
+    it('斗地主 2 人（DDZ2）桶与 3 人桶阈值互不串用', async () => {
+      db.winRows = [
+        { user_id: 'u-ddz-p2', player_count: 2, games: 10, wins: 9 },
+        { user_id: 'u-ddz-p3', player_count: 3, games: 10, wins: 9 },
+      ];
+
+      await mkSvc(
+        makeScanConfig({
+          minGames: 100,
+          winRateThreshold: 0.8,
+          ddzMinGames2: 5,
+          ddzWinRate2: 0.8,
+          ddzMinGames3: 100,
+          ddzWinRate3: 0.8,
+        }),
+      ).runScanOnce(T0);
+
+      expect(callsByUser()['u-ddz-p2']).toEqual({
+        score: 25,
+        reasons: [
+          { check: 'winRate', detail: { gameType: 'doudizhu', playerCount: 2, games: 10, wins: 9, winRate: 0.9 } },
+        ],
+      });
+      expect(callsByUser()['u-ddz-p3']).toEqual({ score: 0, reasons: [] });
+    });
+
+    it('斗地主未知 player_count：跳过并轮汇总 WARN，不计入任何桶', async () => {
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      try {
+        db.winRows = [
+          { user_id: 'u-unknown', player_count: 5, games: 200, wins: 200 },
+          { user_id: 'u-known', player_count: 3, games: 101, wins: 90 },
+        ];
+        await mkSvc(makeScanConfig({ minGames: 100, winRateThreshold: 0.8 })).runScanOnce(T0);
+        expect(callsByUser()['u-unknown']).toBeUndefined();
+        expect(callsByUser()['u-known']?.score).toBe(25);
+        expect(
+          records.some(
+            (r) =>
+              r.msg.includes('doudizhu') &&
+              r.msg.includes('unknown player_count') &&
+              r.msg.includes('u-unknown') &&
+              r.msg.includes('playerCount=5'),
+          ),
+        ).toBe(true);
+      } finally {
+        Logger.overrideLogger(new Logger());
+      }
+    });
+
     it('跨玩法不聚合：两玩法各自未过 minGames ⇒ 不命中（合并会命中）', async () => {
-      db.winRows = [{ user_id: 'u-mix', games: 60, wins: 55 }];
+      db.winRows = [{ user_id: 'u-mix', player_count: 3, games: 60, wins: 55 }];
       db.pdkWinRows = [{ user_id: 'u-mix', player_count: 3, games: 60, wins: 55 }];
 
       const result = await mkSvc(
@@ -1778,7 +1866,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('两玩法同时命中不叠加：score 25（无设备）/ 50（有设备），reasons 两条 + devices', async () => {
-      db.winRows = [{ user_id: 'u-both2', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-both2', player_count: 3, games: 101, wins: 90 }];
       db.pdkWinRows = [{ user_id: 'u-both2', player_count: 3, games: 101, wins: 90 }];
 
       const first = await mkSvc().runScanOnce(T0);
@@ -1788,7 +1876,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         reasons: [
           {
             check: 'winRate',
-            detail: { gameType: 'doudizhu', games: 101, wins: 90, winRate: 90 / 101 },
+            detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 90, winRate: 90 / 101 },
           },
           {
             check: 'winRate',
@@ -1806,7 +1894,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         reasons: [
           {
             check: 'winRate',
-            detail: { gameType: 'doudizhu', games: 101, wins: 90, winRate: 90 / 101 },
+            detail: { gameType: 'doudizhu', playerCount: 3, games: 101, wins: 90, winRate: 90 / 101 },
           },
           {
             check: 'winRate',
@@ -1889,7 +1977,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       const sameDevice = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-1', games: 3 }];
 
       db = new FakeScanDb();
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.fundSameDeviceDdz = sameDevice;
       await mkSvc(makeScanConfig({ minGames: 100 })).runScanOnce(T0);
       expect(callsByUser()['u-A']?.score).toBe(50);
@@ -1904,7 +1992,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(callsByUser()['u-A']?.score).toBe(50);
 
       db = new FakeScanDb();
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.deviceRows = [{ user_id: 'u-A', devices: 5 }];
       db.fundSameDeviceDdz = sameDevice;
       await mkSvc(makeScanConfig({ minGames: 100 })).runScanOnce(T0);
@@ -1912,7 +2000,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('reasons 顺序：winRate(ddz→pdk) → devices → sameDevice → pairWinRate → pairFrequency → highRake', async () => {
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.pdkWinRows = [{ user_id: 'u-A', player_count: 3, games: 5, wins: 5 }];
       db.deviceRows = [{ user_id: 'u-A', devices: 5 }];
       db.fundSameDeviceDdz = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-1', games: 3 }];
@@ -1928,7 +2016,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
           games_24h: 10,
         },
       ];
-      db.fundCountsDdz = [{ user_id: 'u-A', games: 20 }];
+      db.fundCountsDdz = [{ user_id: 'u-A', player_count: 3, games: 20 }];
       db.fundRefsDdz = [{ user_id: 'u-A', room_code: 'R1', game_version: 1 }];
       db.fundOps = [{ ref_id: 'R1:1', burned_rake: 5000 }];
 
@@ -1951,7 +2039,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('C3 降级：对子 SQL 抛 ⇒ 冻结 paodekuai；ops 抛 ⇒ 三玩法；整轮仍 ok', async () => {
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.failFundSql.add(FUND_PAIR_PDK_SQL);
       const okBefore = await labeledMetric('risk_scan_runs_total', '{result="ok"}');
 
@@ -1963,7 +2051,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
       db = new FakeScanDb();
       reviews.applyScanResult.mockClear();
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.failFundSql.add(FUND_OPS_SQL);
 
       await mkSvc(makeScanConfig({ minGames: 100 })).runScanOnce(T0);
@@ -2008,7 +2096,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('hit_users 不被 winRate/devices 命中污染：仅既有信号命中 ⇒ hit_users=0', async () => {
       riskFundScanHitUsers.set(7);
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.deviceRows = [{ user_id: 'u-A', devices: 5 }];
 
       await mkSvc(makeScanConfig({ minGames: 100 })).runScanOnce(T0);
@@ -2019,7 +2107,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     it('失败轮：runs{fail}+1、last_success 不推进、round_failures 对应组合=1', async () => {
       vi.setSystemTime(T0);
       riskFundScanLastSuccessTimestampSeconds.set(123);
-      db.winRows = [{ user_id: 'u-A', games: 101, wins: 90 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 101, wins: 90 }];
       db.failFundSql.add(FUND_PAIR_PDK_SQL);
       const failBefore = await labeledMetric('risk_fund_scan_runs_total', '{result="fail"}');
 
@@ -2164,7 +2252,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('PDK SQL 抛 ⇒ 单玩法隔离：DDZ 照跑、轮 ok、scope 指标 +1、状态机收到 [paodekuai]', async () => {
       riskScanLastSuccessTimestampSeconds.set(123);
-      db.winRows = [{ user_id: 'u-A', games: 5, wins: 5 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 5, wins: 5 }];
       db.failPdk = true;
       const okBefore = await labeledMetric('risk_scan_runs_total', '{result="ok"}');
       const failBefore = await labeledMetric(
@@ -2347,8 +2435,8 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('单用户失败不拖垮整轮：一人 applyScanResult 抛 ⇒ 其余照跑、轮记 ok、warn 留痕', async () => {
       db.winRows = [
-        { user_id: 'u-bad', games: 5, wins: 5 },
-        { user_id: 'u-good', games: 5, wins: 5 },
+        { user_id: 'u-bad', player_count: 3, games: 5, wins: 5 },
+        { user_id: 'u-good', player_count: 3, games: 5, wins: 5 },
       ];
       reviews.applyScanResult.mockRejectedValueOnce(new Error('apply boom（仿真）'));
       const okBefore = await labeledMetric('risk_scan_runs_total', '{result="ok"}');
@@ -2368,8 +2456,8 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
 
     it('波2 F7：全量候选失败 ⇒ 按失败轮处理（runs{fail}+1、不记 ok、last_success 不推进）', async () => {
       db.winRows = [
-        { user_id: 'u-1', games: 5, wins: 5 },
-        { user_id: 'u-2', games: 5, wins: 5 },
+        { user_id: 'u-1', player_count: 3, games: 5, wins: 5 },
+        { user_id: 'u-2', player_count: 3, games: 5, wins: 5 },
       ];
       reviews.applyScanResult.mockRejectedValue(new Error('drift boom（仿真）'));
       riskScanLastSuccessTimestampSeconds.set(123);
@@ -2389,7 +2477,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('波2 F7：全量失败走定时路径 ⇒ error 行含 all-candidates-failed 字样（告警可见面）', async () => {
-      db.winRows = [{ user_id: 'u-1', games: 5, wins: 5 }];
+      db.winRows = [{ user_id: 'u-1', player_count: 3, games: 5, wins: 5 }];
       reviews.applyScanResult.mockRejectedValue(new Error('drift boom（仿真）'));
       const svc = mkSvc(makeScanConfig({ minGames: 1 }));
       svc.onModuleInit();
@@ -2411,7 +2499,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     });
 
     it('心跳日志：每轮一条（users/flagged/durationMs 读数；timer 来源 + 自建 traceId）', async () => {
-      db.winRows = [{ user_id: 'u-A', games: 5, wins: 5 }];
+      db.winRows = [{ user_id: 'u-A', player_count: 3, games: 5, wins: 5 }];
 
       await mkSvc(makeScanConfig({ minGames: 1 })).runScanOnce(T0);
 

@@ -435,6 +435,11 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.risk.player2.minGames', 100],
   ['game.mahjong.risk.player4.winRateThreshold', 0.8],
   ['game.mahjong.risk.player4.minGames', 100],
+  // 斗地主按人数风控（1799900000002-DoudizhuRiskPlayerCountConfig；2026-12-30 第三批）
+  ['game.doudizhu.risk.player2.winRateThreshold', 0.8],
+  ['game.doudizhu.risk.player2.minGames', 100],
+  ['game.doudizhu.risk.player3.winRateThreshold', 0.8],
+  ['game.doudizhu.risk.player3.minGames', 100],
 ];
 
 export function seedDb(): FakePlatformDb {

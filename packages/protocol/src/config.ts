@@ -293,6 +293,11 @@ export const CONFIG_KEYS = [
   /** 麻将风控按人数（2026-12-30 夜）：4 人/variant 桶阈值（缺失回退全局麻将阈值）。 */
   'game.mahjong.risk.player4.winRateThreshold',
   'game.mahjong.risk.player4.minGames',
+  /** 斗地主按人数风控（2026-12-30 第三批）：2/3 人桶阈值（缺失回退 game.doudizhu.risk.* → 默认）。 */
+  'game.doudizhu.risk.player2.winRateThreshold',
+  'game.doudizhu.risk.player2.minGames',
+  'game.doudizhu.risk.player3.winRateThreshold',
+  'game.doudizhu.risk.player3.minGames',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -641,6 +646,8 @@ const GAME_CARD_COUNTER_PRICE_KEYS: readonly ConfigKey[] = [
 /** 两玩法风控阈值（2026-10-25）：同一 parser，错误文案带各自键名。 */
 const GAME_RISK_WIN_RATE_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.risk.winRateThreshold',
+  'game.doudizhu.risk.player2.winRateThreshold',
+  'game.doudizhu.risk.player3.winRateThreshold',
   'game.paodekuai.risk.winRateThreshold',
   'game.paodekuai.risk.player2.winRateThreshold',
   'game.paodekuai.risk.player3.winRateThreshold',
@@ -651,6 +658,8 @@ const GAME_RISK_WIN_RATE_KEYS: readonly ConfigKey[] = [
 ];
 const GAME_RISK_MIN_GAMES_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.risk.minGames',
+  'game.doudizhu.risk.player2.minGames',
+  'game.doudizhu.risk.player3.minGames',
   'game.paodekuai.risk.minGames',
   'game.paodekuai.risk.player2.minGames',
   'game.paodekuai.risk.player3.minGames',

@@ -74,6 +74,11 @@ import { MahjongExchangeOption1799600000000, MAHJONG_EXCHANGE_OPTION_KEYS } from
 import { EmergencyKillSwitchSeed1799700000000 } from '../src/migrations/1799700000000-EmergencyKillSwitchSeed';
 import { MahjongRiskConfig1799900000000 } from '../src/migrations/1799900000000-MahjongRiskConfig';
 import { MahjongRiskPlayerCountConfig1799900000001 } from '../src/migrations/1799900000001-MahjongRiskPlayerCountConfig';
+import {
+  DoudizhuRiskPlayerCountConfig1799900000002,
+  DOUDIZHU_RISK_PLAYER_CONFIG_KEYS,
+  DOUDIZHU_RISK_PARENT_KEYS,
+} from '../src/migrations/1799900000002-DoudizhuRiskPlayerCountConfig';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
@@ -2832,5 +2837,88 @@ describe('麻将风控按人数阈值种子迁移（1799900000001）', () => {
       'game.mahjong.risk.player4.winRateThreshold',
       'game.mahjong.risk.player4.minGames',
     ]);
+  });
+});
+
+describe('斗地主按人数风控阈值种子迁移（1799900000002）', () => {
+  const runMigration = async (
+    parentRows: Array<{ key: string; value: unknown }>,
+    maxVersion = 1799900000001,
+  ) => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT `key`')) return parentRows;
+        if (sql.includes('MAX(')) return [{ maxVersion }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new DoudizhuRiskPlayerCountConfig1799900000002();
+    expect(m.name).toBe('DoudizhuRiskPlayerCountConfig1799900000002');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'))!;
+    const params = insert.params ?? [];
+    const seeded = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), JSON.parse(String(params[i + 1])));
+      expect(params[i + 2]).toBe(maxVersion);
+      expect(params[i + 3]).toBe('seed');
+    }
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    await m.down({
+      query: async (sql: string, p?: unknown[]) => {
+        downCalls.push({ sql, params: p });
+        return undefined;
+      },
+    } as unknown as QueryRunner);
+    return { calls, seeded, insert, downCalls };
+  };
+
+  it('默认库（无父键）→ 4 键 0.8/100；父键查询参数恰为 4 键；down 删除 4 键', async () => {
+    const { calls, seeded, downCalls } = await runMigration([]);
+    expect(calls[0]?.params).toEqual([...DOUDIZHU_RISK_PARENT_KEYS]);
+    expect([...seeded.entries()].sort()).toEqual(
+      [
+        ['game.doudizhu.risk.player2.minGames', 100],
+        ['game.doudizhu.risk.player2.winRateThreshold', 0.8],
+        ['game.doudizhu.risk.player3.minGames', 100],
+        ['game.doudizhu.risk.player3.winRateThreshold', 0.8],
+      ].sort(),
+    );
+    expect(downCalls[0]!.params).toEqual([...DOUDIZHU_RISK_PLAYER_CONFIG_KEYS]);
+  });
+
+  it('父键新键自定义（含 JSON 字符串/已解析/JSON 字符串包裹三形态）→ 回填到两套人数键', async () => {
+    const { seeded } = await runMigration([
+      { key: 'game.doudizhu.risk.winRateThreshold', value: JSON.stringify(0.9) },
+      { key: 'game.doudizhu.risk.minGames', value: 40 },
+      { key: 'risk.winRateThreshold', value: '0.7' },
+      { key: 'risk.minGames', value: JSON.stringify(10) },
+    ]);
+    expect(seeded.get('game.doudizhu.risk.player2.winRateThreshold')).toBe(0.9);
+    expect(seeded.get('game.doudizhu.risk.player3.winRateThreshold')).toBe(0.9);
+    expect(seeded.get('game.doudizhu.risk.player2.minGames')).toBe(40);
+    expect(seeded.get('game.doudizhu.risk.player3.minGames')).toBe(40);
+  });
+
+  it('新键缺失 ⇒ 回退 legacy 自定义值；新键存在但非法 ⇒ 代码默认（不回退 legacy）', async () => {
+    const legacy = await runMigration([
+      { key: 'risk.winRateThreshold', value: JSON.stringify(0.7) },
+      { key: 'risk.minGames', value: JSON.stringify(10) },
+    ]);
+    expect(legacy.seeded.get('game.doudizhu.risk.player2.winRateThreshold')).toBe(0.7);
+    expect(legacy.seeded.get('game.doudizhu.risk.player3.minGames')).toBe(10);
+
+    const invalid = await runMigration([
+      { key: 'game.doudizhu.risk.winRateThreshold', value: JSON.stringify(0.785) },
+      { key: 'game.doudizhu.risk.minGames', value: JSON.stringify(0) },
+      { key: 'risk.winRateThreshold', value: JSON.stringify(0.7) },
+      { key: 'risk.minGames', value: JSON.stringify(10) },
+    ]);
+    expect(invalid.seeded.get('game.doudizhu.risk.player2.winRateThreshold')).toBe(0.8);
+    expect(invalid.seeded.get('game.doudizhu.risk.player3.winRateThreshold')).toBe(0.8);
+    expect(invalid.seeded.get('game.doudizhu.risk.player2.minGames')).toBe(100);
+    expect(invalid.seeded.get('game.doudizhu.risk.player3.minGames')).toBe(100);
   });
 });

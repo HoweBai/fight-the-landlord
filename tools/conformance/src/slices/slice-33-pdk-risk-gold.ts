@@ -67,8 +67,9 @@ const PDK_P4_MIN = 'game.paodekuai.risk.player4.minGames';
 const PDK_AUTO = 'game.paodekuai.risk.autoThrottleScore';
 const RISK_AUTO = 'risk.autoThrottle';
 const RISK_SCAN = 'risk.scanIntervalMs';
-const DDZ_WIN = 'game.doudizhu.risk.winRateThreshold';
-const DDZ_MIN = 'game.doudizhu.risk.minGames';
+// 第三批 T3：斗地主扫描按人数桶；本片 mixed DDZ 证据为 3 人，降阈操作 player3 两键。
+const DDZ_WIN = 'game.doudizhu.risk.player3.winRateThreshold';
+const DDZ_MIN = 'game.doudizhu.risk.player3.minGames';
 
 const BASE_SCORE = 15;
 const ENTRY_FEE_PERCENT = 10;

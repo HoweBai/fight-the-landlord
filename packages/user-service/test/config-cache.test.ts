@@ -747,6 +747,99 @@ describe('麻将风控键（2026-12-30）：新键 → 斗地主 → 默认', ()
   });
 });
 
+describe('斗地主按人数风控键（2026-12-30 第三批）：playerN → 斗地主全局 → legacy → 默认', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('playerN 合法逐值生效（2/3 独立；含两端）', async () => {
+    for (const value of [0.5, 0.79, 0.8, 1]) {
+      const cache = await cachedWith({ 'game.doudizhu.risk.player2.winRateThreshold': value });
+      expect(cache.riskDoudizhuPlayerWinRateThreshold(2), `p2 win=${value}`).toBe(value);
+      cache.onApplicationShutdown();
+    }
+    for (const value of [1, 100, 100_000]) {
+      const cache = await cachedWith({ 'game.doudizhu.risk.player3.minGames': value });
+      expect(cache.riskDoudizhuPlayerMinGames(3), `p3 min=${value}`).toBe(value);
+      cache.onApplicationShutdown();
+    }
+    const both = await cachedWith({
+      'game.doudizhu.risk.player2.winRateThreshold': 0.6,
+      'game.doudizhu.risk.player2.minGames': 20,
+      'game.doudizhu.risk.player3.winRateThreshold': 0.7,
+      'game.doudizhu.risk.player3.minGames': 30,
+    });
+    expect(both.riskDoudizhuPlayerWinRateThreshold(2)).toBe(0.6);
+    expect(both.riskDoudizhuPlayerMinGames(2)).toBe(20);
+    expect(both.riskDoudizhuPlayerWinRateThreshold(3)).toBe(0.7);
+    expect(both.riskDoudizhuPlayerMinGames(3)).toBe(30);
+    both.onApplicationShutdown();
+  });
+
+  it('playerN 存在但非法 ⇒ 代码默认，不回退全局/legacy（null 也算存在）', async () => {
+    for (const bad of [0.785, 0.49, '0.8', null, true]) {
+      const cache = await cachedWith({
+        'game.doudizhu.risk.player2.winRateThreshold': bad,
+        'game.doudizhu.risk.winRateThreshold': 0.9,
+        'risk.winRateThreshold': 0.7,
+      } as never);
+      expect(cache.riskDoudizhuPlayerWinRateThreshold(2), JSON.stringify(bad)).toBe(
+        RISK_WIN_RATE_THRESHOLD_DEFAULT,
+      );
+      cache.onApplicationShutdown();
+    }
+    for (const bad of [0, 100_001, 3.5, '100', null, true]) {
+      const cache = await cachedWith({
+        'game.doudizhu.risk.player3.minGames': bad,
+        'game.doudizhu.risk.minGames': 30,
+        'risk.minGames': 10,
+      } as never);
+      expect(cache.riskDoudizhuPlayerMinGames(3), JSON.stringify(bad)).toBe(
+        RISK_MIN_GAMES_DEFAULT,
+      );
+      cache.onApplicationShutdown();
+    }
+  });
+
+  it('playerN 缺失 ⇒ game.doudizhu.risk → legacy risk.* → 默认', async () => {
+    const ddzNew = await cachedWith({
+      'game.doudizhu.risk.winRateThreshold': 0.9,
+      'game.doudizhu.risk.minGames': 50,
+      'risk.winRateThreshold': 0.7,
+      'risk.minGames': 10,
+    });
+    expect(ddzNew.riskDoudizhuPlayerWinRateThreshold(2)).toBe(0.9);
+    expect(ddzNew.riskDoudizhuPlayerMinGames(3)).toBe(50);
+    ddzNew.onApplicationShutdown();
+
+    const legacy = await cachedWith({
+      'risk.winRateThreshold': 0.7,
+      'risk.minGames': 10,
+    });
+    expect(legacy.riskDoudizhuPlayerWinRateThreshold(2)).toBe(0.7);
+    expect(legacy.riskDoudizhuPlayerMinGames(3)).toBe(10);
+    legacy.onApplicationShutdown();
+
+    const missing = await cachedWith({});
+    expect(missing.riskDoudizhuPlayerWinRateThreshold(2)).toBe(RISK_WIN_RATE_THRESHOLD_DEFAULT);
+    expect(missing.riskDoudizhuPlayerMinGames(3)).toBe(RISK_MIN_GAMES_DEFAULT);
+    missing.onApplicationShutdown();
+  });
+
+  it('快照为 null ⇒ 安全回落默认，不抛', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockRejectedValue(transportDown());
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    expect(cache.riskDoudizhuPlayerWinRateThreshold(2)).toBe(RISK_WIN_RATE_THRESHOLD_DEFAULT);
+    expect(cache.riskDoudizhuPlayerMinGames(3)).toBe(RISK_MIN_GAMES_DEFAULT);
+    cache.onApplicationShutdown();
+  });
+});
+
 describe('跑得快风控键（2026-10-25）：新键 → 斗地主 → 默认', () => {
   beforeEach(() => {
     vi.useFakeTimers();

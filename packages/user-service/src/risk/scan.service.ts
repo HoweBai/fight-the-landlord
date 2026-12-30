@@ -61,9 +61,9 @@ export const RISK_SCAN_LOCK_TTL_SECONDS = 600;
  * （banned 用户跳过统计是 ⚙️10 分支层的判定，这里是第二道）。
  */
 export const RISK_WIN_RATE_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
+  "SELECT p.user_id, 3 AS player_count, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players p JOIN game_records r ON r.id=p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL GROUP BY p.user_id" +
   " UNION ALL " +
-  "SELECT p.user_id, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, 2 AS player_count, COUNT(*) AS games, SUM(p.won) AS wins FROM game_record_players_ddz2p p JOIN game_records_ddz2p r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status='active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_ddz2p x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
 
 /**
  * 跑得快胜率统计（2026-10-25 **SQL1b**，spec §5.4 逐字）：独立两表 +
@@ -111,6 +111,11 @@ interface GameWinStat {
   wins: number;
 }
 
+/** 斗地主单人数桶（SQL1 按 player_count 分组后的行）。 */
+interface DdzWinStat extends GameWinStat {
+  playerCount: 2 | 3;
+}
+
 /** PDK 单人数桶（SQL1b 按 player_count 分组后的行）。 */
 interface PdkWinStat extends GameWinStat {
   playerCount: 2 | 3 | 4;
@@ -122,10 +127,10 @@ interface MahjongWinStat extends GameWinStat {
   playerCount: 2 | 4;
 }
 
-/** 并集内一个用户的统计：按玩法分开（PDK/麻将再按人数），设备数平台级。 */
+/** 并集内一个用户的统计：按玩法分开（斗地主/PDK/麻将均按人数/变体分桶），设备数平台级。 */
 interface MergedRiskStat {
   byGame: {
-    doudizhu?: GameWinStat;
+    doudizhu?: DdzWinStat[];
     paodekuai?: PdkWinStat[];
     mahjong?: MahjongWinStat[];
   };
@@ -347,9 +352,15 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
   private async runScanWork(now: number): Promise<RiskScanRoundResult> {
     const startedAtMs = Date.now();
     // 阈值/窗口每轮现读（热生效：改配置 ⇒ 下一轮生效；当前一轮按旧值跑完）。
-    // 跑得快按人数键缺失时 getter 内部回退旧 PDK → 斗地主 → 默认。
-    const minGames = this.configCache.riskMinGames();
-    const winRateThreshold = this.configCache.riskWinRateThreshold();
+    // 斗地主/跑得快按人数键缺失时 getter 内部回退旧键 → 斗地主 → 默认。
+    const ddzMinGamesByCount: Record<2 | 3, number> = {
+      2: this.configCache.riskDoudizhuPlayerMinGames(2),
+      3: this.configCache.riskDoudizhuPlayerMinGames(3),
+    };
+    const ddzWinRateByCount: Record<2 | 3, number> = {
+      2: this.configCache.riskDoudizhuPlayerWinRateThreshold(2),
+      3: this.configCache.riskDoudizhuPlayerWinRateThreshold(3),
+    };
     const pdkMinGamesByCount: Record<2 | 3 | 4, number> = {
       2: this.configCache.riskPaodekuaiPlayerMinGames(2),
       3: this.configCache.riskPaodekuaiPlayerMinGames(3),
@@ -372,7 +383,12 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     const deviceWindowDays = this.configCache.riskDeviceWindowDays();
 
     // ── 统计（SQL1 + SQL1b + SQL2；驱动对 COUNT/SUM 可能回字符串 ⇒ Number() 归一）────
-    type DdzWinRow = { user_id: string; games: number | string; wins: number | string };
+    type DdzWinRow = {
+      user_id: string;
+      player_count: number | string;
+      games: number | string;
+      wins: number | string;
+    };
     type PdkWinRow = {
       user_id: string;
       player_count: number | string;
@@ -455,13 +471,35 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
         incGame(riskFundScanHitsTotal, hit.gameType, 1, { check: hit.check });
       }
     }
+    const unknownDdzRows: Array<{ userId: string; playerCount: unknown }> = [];
     for (const row of winRows ?? []) {
-      const stat = ensure(String(row.user_id));
-      const prev = stat.byGame.doudizhu ?? { games: 0, wins: 0 };
-      stat.byGame.doudizhu = {
-        games: prev.games + Number(row.games),
-        wins: prev.wins + Number(row.wins),
-      };
+      const playerCount = Number(row.player_count);
+      if (playerCount !== 2 && playerCount !== 3) {
+        unknownDdzRows.push({ userId: String(row.user_id), playerCount: row.player_count });
+        continue;
+      }
+      const target = ensure(String(row.user_id));
+      if (target.byGame.doudizhu === undefined) target.byGame.doudizhu = [];
+      const existing = target.byGame.doudizhu.find(
+        (entry) => entry.playerCount === playerCount,
+      );
+      if (existing === undefined) {
+        target.byGame.doudizhu.push({
+          playerCount,
+          games: Number(row.games),
+          wins: Number(row.wins),
+        });
+      } else {
+        existing.games += Number(row.games);
+        existing.wins += Number(row.wins);
+      }
+    }
+    if (unknownDdzRows.length > 0) {
+      const first = unknownDdzRows[0]!;
+      this.logger.warn(
+        `risk scan: skipped ${unknownDdzRows.length} doudizhu row(s) with unknown player_count ` +
+          `(sample userId=${first.userId}, playerCount=${String(first.playerCount)})`,
+      );
     }
     const unknownMahjongRows: Array<{
       userId: string;
@@ -539,11 +577,17 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     // 防未来消费方把重复项当独立信号）。
     const unavailableGames = [...new Set(degradedGames)];
     for (const [userId, stats] of merged) {
-      const ddz = stats.byGame.doudizhu;
+      const ddzBuckets = stats.byGame.doudizhu ?? [];
       const pdk = stats.byGame.paodekuai;
       const mjBuckets = stats.byGame.mahjong ?? [];
-      const ddzHit =
-        ddz !== undefined && ddz.games > minGames && ddz.wins / ddz.games > winRateThreshold;
+      const ddzHits = ddzBuckets
+        .filter(
+          (stat) =>
+            stat.games > ddzMinGamesByCount[stat.playerCount] &&
+            stat.wins / stat.games > ddzWinRateByCount[stat.playerCount],
+        )
+        .sort((a, b) => a.playerCount - b.playerCount);
+      const ddzHit = ddzHits.length > 0;
       const mjHits = mjBuckets
         .filter(
           (stat) =>
@@ -562,7 +606,7 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
             stat.wins / stat.games > pdkWinRateByCount[stat.playerCount],
         )
         .sort((a, b) => a.playerCount - b.playerCount);
-      // 两玩法同时命中只算“胜率命中项”一项（不叠分）；PDK 多人数命中同样不叠分。
+      // 各玩法同时命中只算“胜率命中项”一项（不叠分）；人数/变体多桶命中同样不叠分。
       const hit1 = ddzHit || pdkHits.length > 0 || mjHit;
       const hit2 = stats.devices > deviceLimit;
       const fundReasons = fund.reasonsByUser.get(userId) ?? [];
@@ -577,14 +621,15 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
         (hit3 ? SINGLE_HIT_SCORE : 0);
       if (score >= SINGLE_HIT_SCORE) flagged += 1;
       const reasons: ScanReason[] = [];
-      if (ddzHit && ddz !== undefined) {
+      for (const ddzHitBucket of ddzHits) {
         reasons.push({
           check: 'winRate',
           detail: {
             gameType: 'doudizhu',
-            games: ddz.games,
-            wins: ddz.wins,
-            winRate: ddz.wins / ddz.games,
+            playerCount: ddzHitBucket.playerCount,
+            games: ddzHitBucket.games,
+            wins: ddzHitBucket.wins,
+            winRate: ddzHitBucket.wins / ddzHitBucket.games,
           },
         });
       }

@@ -51,8 +51,9 @@ const USER_SERVICE = { container: 'ftl-user-service', port: 9001 } as const;
 const RISK_SCAN = 'risk.scanIntervalMs';
 const RISK_DEVICE_LIMIT = 'risk.deviceLimit';
 const RISK_DEVICE_WINDOW = 'risk.deviceWindowDays';
-const DDZ_MIN = 'game.doudizhu.risk.minGames';
-const DDZ_WIN = 'game.doudizhu.risk.winRateThreshold';
+// 第三批 T3：斗地主 3 人桶护栏（原全局键在子键种子后不再影响扫描）。
+const DDZ_MIN = 'game.doudizhu.risk.player3.minGames';
+const DDZ_WIN = 'game.doudizhu.risk.player3.winRateThreshold';
 const PDK2_MIN = 'game.paodekuai.risk.player2.minGames';
 const PDK2_WIN = 'game.paodekuai.risk.player2.winRateThreshold';
 const CONFIG_KEYS = [
