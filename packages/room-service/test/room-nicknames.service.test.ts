@@ -61,6 +61,21 @@ describe('RoomNicknamesService.ensureProfiles', () => {
     expect(client.getProfiles).toHaveBeenCalledWith(['u1']);
   });
 
+  it('缓存命中的机器人 displayId 头像也会返回（不进 RPC）', async () => {
+    const { redis } = fakeRedis({
+      [NICK]: { p_abc: '阿豆' },
+      [AV]: { p_abc: 'preset_09' },
+    });
+    const client = fakeClient(new Map([['u1', { nickname: '小北', avatar: 'preset_02' }]]));
+    const service = new RoomNicknamesService(redis, client as never);
+
+    const result = await service.ensureProfiles('ROOM1', [seat('p_abc', 1, true), seat('u1', 0)]);
+
+    expect(result.avatars.get('p_abc')).toBe('preset_09');
+    expect(result.nicknames.get('p_abc')).toBe('阿豆');
+    expect(client.getProfiles).toHaveBeenCalledWith(['u1']);
+  });
+
   it('头像 Hash 缺键但昵称命中 ⇒ 只对人类回源一次并写 avatars Hash + 两个 key 的 TTL', async () => {
     const { redis, hashes, hset, expire } = fakeRedis({ [NICK]: { u1: '阿豆' }, [AV]: {} });
     const client = fakeClient(new Map([['u1', { nickname: '阿豆', avatar: 'preset_06' }]]));

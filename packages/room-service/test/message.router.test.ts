@@ -1128,7 +1128,7 @@ describe('routeClientMessage', () => {
   it('机器人昵称走真实 RoomNicknamesService：缓存命中，缺失的人类才回源', async () => {
     const nameRedis = createFakeRedis();
     await nameRedis.hset(nicknamesKey('ROOM1'), { alice: '阿豆', p_1234: '小北' });
-    await nameRedis.hset(avatarsKey('ROOM1'), { alice: 'preset_01' });
+    await nameRedis.hset(avatarsKey('ROOM1'), { alice: 'preset_01', p_1234: 'preset_09' });
     const client = { getProfiles: vi.fn().mockResolvedValue(new Map()) };
     const service = new RoomNicknamesService(asRedis(nameRedis), client as never);
     const { deps, rooms } = makeDeps({ nicknames: service as never });
@@ -1142,7 +1142,7 @@ describe('routeClientMessage', () => {
     const players = (ack.data as { players: Array<Record<string, unknown>> }).players;
 
     expect(players[0]).toMatchObject({ seat: 0, nickname: '阿豆', avatar: 'preset_01' });
-    expect(players[2]).toMatchObject({ seat: 1, nickname: '小北' });
+    expect(players[2]).toMatchObject({ seat: 1, nickname: '小北', avatar: 'preset_09' });
     expect(players[1]!.nickname).toBeUndefined();
     // 只有缺失的人类 bob 回源；机器人 displayId 绝不进 RPC。
     expect(client.getProfiles).toHaveBeenCalledWith(['bob']);

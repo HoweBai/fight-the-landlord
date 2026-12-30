@@ -1,7 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type Redis from 'ioredis';
-import { botNamesLockKey, nicknamesKey, ROOM_TTL_SECONDS } from './rooms.seats';
+import { AVATAR_PRESET_IDS, isAvatarPresetId, type AvatarPresetId } from '@fight-the-landlord/protocol';
+import { avatarsKey, botNamesLockKey, nicknamesKey, ROOM_TTL_SECONDS } from './rooms.seats';
 
 /**
  * 机器人拟人昵称（设计 `2026-10-22-bot-display-nicknames-design.md`）。
@@ -113,6 +114,42 @@ export function assignBotDisplayNames(
   return assignments;
 }
 
+/**
+ * 纯函数：为一批机器人分配随机预置头像（2026-12-30）。
+ *
+ * - 输入按 seat 升序（同座按 displayId 兜底）处理，结果与调用顺序无关；
+ * - 起始下标 = `fnv1a32(`${roomCode}:${displayId}:${seat}:avatar`) % AVATAR_PRESET_IDS.length`；
+ * - 与 `taken` 或本批已用头像重复时向后线性探测；探测耗尽（整池被占）⇒ 跳过该机器人。
+ */
+export function assignBotAvatars(
+  roomCode: string,
+  robots: ReadonlyArray<{ seat: number; displayId: string }>,
+  taken: Iterable<AvatarPresetId> = [],
+): Array<{ displayId: string; avatar: AvatarPresetId }> {
+  const used = new Set<AvatarPresetId>(taken);
+  const sorted = [...robots].sort((a, b) => {
+    if (a.seat !== b.seat) return a.seat - b.seat;
+    return a.displayId < b.displayId ? -1 : a.displayId > b.displayId ? 1 : 0;
+  });
+  const assignments: Array<{ displayId: string; avatar: AvatarPresetId }> = [];
+  for (const robot of sorted) {
+    const start =
+      fnv1a32(`${roomCode}:${robot.displayId}:${robot.seat}:avatar`) % AVATAR_PRESET_IDS.length;
+    let chosen: AvatarPresetId | null = null;
+    for (let step = 0; step < AVATAR_PRESET_IDS.length; step += 1) {
+      const candidate = AVATAR_PRESET_IDS[(start + step) % AVATAR_PRESET_IDS.length]!;
+      if (!used.has(candidate)) {
+        chosen = candidate;
+        break;
+      }
+    }
+    if (chosen === null) continue;
+    used.add(chosen);
+    assignments.push({ displayId: robot.displayId, avatar: chosen });
+  }
+  return assignments;
+}
+
 export interface BotDisplayNameOptions {
   /** 测试注入：避免真实等待。 */
   sleep?: (ms: number) => Promise<void>;
@@ -126,8 +163,10 @@ const defaultSleep = (ms: number): Promise<void> =>
   });
 
 /**
- * 房间级落盘（唯一入口）：抢短锁 → 读 Hash → 分配 → `HSETNX` → `EXPIRE`。
+ * 房间级落盘（唯一入口）：抢短锁 → 读昵称/头像 Hash → 分配 → 写回 → `EXPIRE`。
  *
+ * 2026-12-30：同时为机器人分配随机预置头像写入 `room:{code}:avatars`（field = displayId）；
+ * 昵称仍 `HSETNX` 不覆盖既有值，头像对缺失/脏值用 `HSET` 补写（合法既有值保留）。
  * - `robots` 为空 ⇒ 零 Redis 调用；
  * - 锁被占用：自旋 `spinAttempts` 次后放弃（由持锁方负责）；
  * - 读 Hash 失败 ⇒ `taken = []`，照常分配；
@@ -149,7 +188,8 @@ export async function ensureBotDisplayNames(
   const token = randomUUID();
 
   let locked = false;
-  let wrote = false;
+  let wroteNames = false;
+  let wroteAvatars = false;
 
   try {
     for (let attempt = 0; attempt < spinAttempts && !locked; attempt += 1) {
@@ -174,26 +214,64 @@ export async function ensureBotDisplayNames(
     } catch (err) {
       logger.warn(`Failed to read nicknames for room ${roomCode}: ${String(err)}`);
     }
+    let avatarHash: Record<string, string> = {};
+    /** 头像 Hash 读失败时**跳过头像写入**（HSET 无 NX 保护，盲写会覆盖既有合法头像并丢失避撞）。 */
+    let avatarsReadOk = true;
+    try {
+      avatarHash = (await redis.hgetall(avatarsKey(roomCode))) ?? {};
+    } catch (err) {
+      avatarsReadOk = false;
+      logger.warn(`Failed to read bot avatars for room ${roomCode}: ${String(err)}`);
+    }
 
-    const missing = robots.filter((robot) => !(robot.displayId in hash));
-    if (missing.length === 0) return;
+    const missingNames = robots.filter((robot) => !(robot.displayId in hash));
+    const missingAvatars = avatarsReadOk
+      ? robots.filter((robot) => !isAvatarPresetId(avatarHash[robot.displayId]))
+      : [];
+    if (missingNames.length === 0 && missingAvatars.length === 0) return;
 
-    // 空串是「已知无昵称」哨兵，不参与撞名。
-    const taken = Object.values(hash).filter((name) => name !== '');
-    const assignments = assignBotDisplayNames(roomCode, missing, taken);
-
-    for (const { displayId, nickname } of assignments) {
-      const added = await redis.hsetnx(nicknamesKey(roomCode), displayId, nickname);
-      if (added === 1) wrote = true;
+    if (missingNames.length > 0) {
+      // 空串是「已知无昵称」哨兵，不参与撞名。（昵称/头像各自独立 fail-open，互不拖累）
+      try {
+        const taken = Object.values(hash).filter((name) => name !== '');
+        const assignments = assignBotDisplayNames(roomCode, missingNames, taken);
+        for (const { displayId, nickname } of assignments) {
+          const added = await redis.hsetnx(nicknamesKey(roomCode), displayId, nickname);
+          if (added === 1) wroteNames = true;
+        }
+      } catch (err) {
+        logger.warn(`Failed to assign bot display names for room ${roomCode}: ${String(err)}`);
+      }
+    }
+    if (missingAvatars.length > 0) {
+      try {
+        const takenAvatars = Object.values(avatarHash).filter(isAvatarPresetId);
+        const assignments = assignBotAvatars(roomCode, missingAvatars, takenAvatars);
+        if (assignments.length > 0) {
+          const fields: Record<string, string> = {};
+          for (const { displayId, avatar } of assignments) fields[displayId] = avatar;
+          await redis.hset(avatarsKey(roomCode), fields);
+          wroteAvatars = true;
+        }
+      } catch (err) {
+        logger.warn(`Failed to assign bot avatars for room ${roomCode}: ${String(err)}`);
+      }
     }
   } catch (err) {
-    logger.warn(`Failed to assign bot display names for room ${roomCode}: ${String(err)}`);
+    logger.warn(`Failed to assign bot display profiles for room ${roomCode}: ${String(err)}`);
   } finally {
-    if (wrote) {
+    if (wroteNames) {
       try {
         await redis.expire(nicknamesKey(roomCode), ROOM_TTL_SECONDS);
       } catch (err) {
         logger.warn(`Failed to refresh nickname TTL for room ${roomCode}: ${String(err)}`);
+      }
+    }
+    if (wroteAvatars) {
+      try {
+        await redis.expire(avatarsKey(roomCode), ROOM_TTL_SECONDS);
+      } catch (err) {
+        logger.warn(`Failed to refresh bot avatar TTL for room ${roomCode}: ${String(err)}`);
       }
     }
     if (locked) {

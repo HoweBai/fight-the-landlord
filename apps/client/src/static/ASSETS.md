@@ -9,7 +9,7 @@
 > | 根                                                    | 内容                                                                                                                | 产物落点                                                               |
 > | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 > | `src/static/`（**主包**，启动即载）                   | `ui/bg.jpg`、`ui/logo.png`、面板/按钮/货币/头像/结算带/角标/图标等大厅与通用 UI；`audio/MusicEx_Welcome.mp3`（大厅 BGM） | `dist/<platform>/static/…`                                             |
-> | `src/pages/table/static/`（**table 分包**，进桌才载） | `cards/`（54 牌面 + 牌背 + manifest）、`av/`（地主/农民头像）、`ui/bg_table.jpg`、`ui/icons/`（牌桌图标）、`audio/`（63 条牌桌音效/BGM）、`mahjong/`（麻将四方向牌面） | `dist/<platform>/pages/table/static/…`（H5 与 mp-weixin 同形，已实测） |
+> | `src/pages/table/static/`（**table 分包**，进桌才载） | `cards/`（54 牌面 + 牌背 + manifest）、（`av/` 角色图已于 2026-12-29 退场）、`ui/bg_table.jpg`、`ui/icons/`（牌桌图标）、`audio/`（63 条牌桌音效/BGM）、`mahjong/`（麻将四方向牌面） | `dist/<platform>/pages/table/static/…`（H5 与 mp-weixin 同形，已实测） |
 >
 > 代码侧：主包资源走 `assetUrl('/static/…')`；牌桌资源走 `tableAsset('cards/…')`（见 `src/asset.ts`）。
 > 两者生产形态都会带 `?v=<版本>`。微信分包目录 = `pages/table`（见 `pages.json` subPackages）。
@@ -140,7 +140,7 @@
 - **来源**：图标/纹理 `scripts/gen-ui-icons.mjs`（仓库内原创矢量模板 → `@napi-rs/canvas` 栅格化 → 通道量化
   RGB 步长 8 / alpha 步长 16 → 自写 PNG 编码 `node:zlib` level 9；两次运行字节一致）；底图/logo `scripts/gen-ui-art.mjs`
   （项目原创矢量夜空/月光 + 系统粗体字标；logo 系统字体仅本机栅格化、产物入库，不做跨机字节断言）。
-- **授权**：**项目原创**（无第三方素材；不依赖图像生成服务）；图标内**不画任何文字**（logo 品牌字标除外，为既有品牌元素重绘）。
+- **授权**：除 `static/avatars/` 外为**项目原创**（无第三方素材；不依赖图像生成服务）；`static/avatars/` 为 DiceBear Avataaars 生成物，见 `THIRD-PARTY-NOTICES.md` §5。图标内**不画任何文字**（logo 品牌字标除外，为既有品牌元素重绘）。
 - **换图**：保持同名覆盖即可（dev 无缓存；生产走 `assetUrl`/`tableAsset` 的 `?v=` 版本 query）。
 - **机械闸**：`apps/client/test/ui-icons.test.ts`（文件精确集合 / RGBA / 逐文件尺寸 / 映射表 / 番型归一化与
   别名漂移；`texture-panel.png` 为透明叠加 tile，只跳过四角 alpha 检查）；`apps/client/test/ui-art.test.ts`

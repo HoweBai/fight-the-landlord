@@ -13,7 +13,7 @@
  * `data.players: RoomPlayer[]`（§6.3），因此这里**不**对它调用 `assertNoLeak()` ——
  * 它是给 `PlayerView` 类载荷（`game.*`）用的。房间成员改为**手写**断言。
  */
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, isAvatarPresetId } from '@fight-the-landlord/protocol';
 import { assertNoLeak, Checks, info, step } from '../lib/assert';
 import { registerUser, type HarnessUser } from '../lib/http';
 import { HarnessClient } from '../lib/client';
@@ -141,6 +141,16 @@ export async function runSlice07(): Promise<Checks> {
       throw new Error(`补位房间泄漏 bot 前缀 id：${JSON.stringify(lonePlayers)}`);
     }
     checks.ok('补位房间成员 id 全部不可区分（§9.8）');
+    // 2026-12-30 机器人头像：两个机器人席位（非本人席位）应带合法且互不相同的预置头像。
+    const loneSeat = loneAck.data?.seat as number;
+    const botSeats = lonePlayers.filter((p) => p.seat !== loneSeat);
+    checks.eq(botSeats.length, 2, '补位房间机器人席位数量');
+    for (const p of botSeats) {
+      if (!isAvatarPresetId(p.avatar)) {
+        throw new Error(`补位房间机器人席位缺合法预置头像：${JSON.stringify(p)}`);
+      }
+    }
+    checks.eq(new Set(botSeats.map((p) => p.avatar)).size, 2, '两名机器人头像互不相同');
 
     // 补位对局必须**真的开局**：机器人只入座（`room.players`）却没送进 game-service
     // 这类断层，只有「补位后仍收得到 game.deal」才抓得到。

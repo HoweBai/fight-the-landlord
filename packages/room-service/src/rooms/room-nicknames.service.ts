@@ -11,7 +11,7 @@ import { avatarsKey, nicknamesKey, ROOM_TTL_SECONDS } from './rooms.seats';
 export interface RoomProfiles {
   /** 非空昵称（含缓存命中的机器人 displayId 昵称）。 */
   nicknames: Map<string, string>;
-  /** 合法预置头像 ID（只含人类、非空值）。 */
+  /** 合法预置头像 ID（含缓存命中的人类与机器人 displayId、非空值；RPC 只查人类）。 */
   avatars: Map<string, AvatarPresetId>;
 }
 
