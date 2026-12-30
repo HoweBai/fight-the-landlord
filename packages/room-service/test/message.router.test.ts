@@ -199,7 +199,7 @@ describe('routeClientMessage', () => {
       expect(results.filter((r) => r.code === 10006)).toHaveLength(3);
     });
 
-    it('旗无 ⇒ **20/5s 原样**（负对照）：第 4 条不禁，且键仍是 ratelimit:ws:{socketId}', async () => {
+    it('旗无 ⇒ **20/5s 原样**（负对照）：第 4 条不禁，且键按 userId 为 ratelimit:ws:alice', async () => {
       const { deps, redis } = makeDeps();
       const sock = makeSocket('alice');
 
@@ -208,8 +208,31 @@ describe('routeClientMessage', () => {
       }
       const keys = (redis.zadd as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
       expect(keys.length).toBeGreaterThanOrEqual(4); // 正对照：真的走过限流桶
-      expect(keys.every((k) => k === 'ratelimit:ws:sock-1')).toBe(true);
+      expect(keys.every((k) => k === 'ratelimit:ws:alice')).toBe(true);
+      expect(keys.some((k) => k === 'ratelimit:ws:sock-1')).toBe(false);
       expect(keys.some((k) => k === 'ratelimit:ws-risk:alice')).toBe(false);
+    });
+
+    it('普通档按 userId 跨连接共享：两 socket 合计 20/5s，第 21 条在第二连接 10006；不同用户独立', async () => {
+      const { deps, redis } = makeDeps();
+      const first = makeSocket('alice');
+      const second = makeSocket('alice');
+      (second as unknown as { id: string }).id = 'sock-2';
+      const other = makeSocket('bob');
+      (other as unknown as { id: string }).id = 'sock-3';
+
+      for (let i = 0; i < 20; i += 1) {
+        expect((await route(deps, first, C('room.unmatch'))).code, `第 ${i + 1} 条`).toBe(0);
+      }
+      // 同一 userId 换连接不计新桶：第 21 条直接 10006
+      expect((await route(deps, second, C('room.unmatch'))).code).toBe(10006);
+      // 不同 userId 的 socket 不受影响
+      expect((await route(deps, other, C('room.unmatch'))).code).toBe(0);
+
+      const keys = (redis.zadd as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
+      expect(keys.filter((k) => k === 'ratelimit:ws:alice').length).toBe(20);
+      expect(keys.filter((k) => k === 'ratelimit:ws:bob').length).toBe(1);
+      expect(keys.some((k) => k.startsWith('ratelimit:ws:sock-'))).toBe(false);
     });
 
     it('旗读故障 ⇒ **按无旗**（走 20/5s、无抛出）+ error 日志（F8：单独 catch）', async () => {

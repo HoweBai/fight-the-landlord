@@ -61,7 +61,7 @@ import type { RoomNicknamesService } from '../rooms/room-nicknames.service';
  * 因此这里只需处理契约里有的分支。
  */
 
-/** 业务消息限流：单连接 20 条 / 5 秒（§5.4）。 */
+/** 业务消息限流：按 userId 跨连接聚合 20 条 / 5 秒（§5.4；第三批 T2 防多 socket 放大）。 */
 export const WS_RATE_LIMIT = { max: 20, windowMs: 5000 } as const;
 
 /**
@@ -251,14 +251,14 @@ async function routeClientMessageInner(
    * 风控 T3 · WS 限流档（规格 §2.6-3/4）：判定处**先读旗** `risk:limit:{userId}` ——
    * **旗读单独 catch ⇒ 按无旗**（`readRiskFlag`；F8：不吞进既有 fail 语义，正常限流链
    * 自身的故障语义不变）；命中 ⇒ 以 `THROTTLED_RATE_LIMIT` 对 **`ratelimit:ws-risk:{userId}`**
-   *（**按 userId 聚合**，替代按 socketId）判定；旗无 ⇒ 20/5s 按 socketId **原样**。
+   * 判定；旗无 ⇒ 普通档 **`ratelimit:ws:{userId}`**（均由 userId 跨连接聚合）。
    * 阈值经 `isRateLimited` 参数化（§2.6-4：签名唯一，不复制第二套判定逻辑）。
    */
   const throttled = await readRiskFlag(deps, riskFlagKey.limit(userId), 'risk:limit');
   if (
     await isRateLimited(
       deps.redis,
-      throttled ? `ratelimit:ws-risk:${userId}` : `ratelimit:ws:${socket.id}`,
+      throttled ? `ratelimit:ws-risk:${userId}` : `ratelimit:ws:${userId}`,
       now(),
       throttled ? THROTTLED_RATE_LIMIT : WS_RATE_LIMIT,
     )
@@ -1375,7 +1375,7 @@ export async function buildRoomPlayers(
 /**
  * 滑动窗口计数（§5.4）。**键与阈值由调用方给出** —— 一处判定逻辑、两档参数
  *（规格 §2.6-4：`isRateLimited` 扩参，**不得**复制第二套判定逻辑）：
- *  - 正常档：`ratelimit:ws:{socketId}` × `WS_RATE_LIMIT`（20/5s，按连接）；
+ *  - 正常档：`ratelimit:ws:{userId}` × `WS_RATE_LIMIT`（20/5s，按 userId 跨连接聚合）；
  *  - 限流档：`ratelimit:ws-risk:{userId}` × `THROTTLED_RATE_LIMIT`（3/1s，按 userId 聚合）。
  */
 /**
