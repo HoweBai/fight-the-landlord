@@ -173,7 +173,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
     // 登录两段读（findByPhone → 版本快照 → findById 最新行）：默认让 findById 回放最近
     // 一次 findByPhone 解析出的同 id 用户，保持既有用例只 mock findByPhone 的写法；
     // 用例显式 mock findById（reauth/竞态）时覆盖本实现。
-    repo.findById = vi.fn(async (id: string) => {
+    const findByIdFallback = vi.fn(async (id: string) => {
       const results = repo.findByPhone.mock.results as Array<{ type: string; value?: unknown }>;
       for (let i = results.length - 1; i >= 0; i -= 1) {
         const r = results[i];
@@ -187,6 +187,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       }
       return null;
     });
+    repo.findById = findByIdFallback;
+    repo.findByIdForShare = vi.fn(async (id: string) => findByIdFallback(id));
     const redis = fakeRedis();
     redisMock = redis;
     tokens = new TokenService(new JwtService({ secret: 'test-secret' }), redis);
@@ -862,7 +864,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       repo.findByPhone.mockResolvedValueOnce({
         id: 'u-mcp', phone: '13800000202', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 1,
       });
-      repo.findById.mockResolvedValueOnce({
+      repo.findByIdForShare.mockResolvedValueOnce({
         id: 'u-mcp', phone: '13800000202', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 1,
       });
       const login = await service.login({ phone: '13800000202', password: 'right' } as any);
@@ -883,7 +885,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       repo.findByPhone.mockResolvedValueOnce({
         id: 'u1', phone: '13800000203', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
       });
-      repo.findById.mockResolvedValueOnce({
+      repo.findByIdForShare.mockResolvedValueOnce({
         id: 'u1', phone: '13800000203', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: true,
       });
       const res = await service.login({ phone: '13800000203', password: 'right' } as any);
@@ -898,7 +900,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       repo.findByPhone.mockResolvedValueOnce({
         id: 'u1', phone: '13800000204', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
       });
-      repo.findById.mockResolvedValueOnce({
+      repo.findByIdForShare.mockResolvedValueOnce({
         id: 'u1', phone: '13800000204', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
       });
       const origIssue = tokens.issuePair.bind(tokens);

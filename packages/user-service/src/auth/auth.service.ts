@@ -240,12 +240,13 @@ export class AuthService {
     await assertNotRateLimited(this.redis, lockKey, 'login', this.logger);
     const initial = await this.usersRepo.findByPhone(dto.phone);
     if (!initial) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
-    // 账号安全闭环（竞态修复）：先快照会话版本，再重新读用户最新行；签发使用快照版本。
-    //  - 重置在版本快照前提交 ⇒ 读到新行（新 hash/mustChangePassword）+ 新版本；
+    // 账号安全闭环（竞态修复）：先快照会话版本，再以 FOR SHARE 重读最新行（与改密/重置的
+    // FOR UPDATE 串行），签发使用快照版本。
+    //  - 重置在版本快照前提交 ⇒ 共享锁等到提交后读新行（新 hash/mustChangePassword）+ 新版本；
     //  - 重置在快照后提交 ⇒ 版本递增，按旧版本签发的令牌立即失效（网关/rotate 拒绝）；
-    //  - 避免“读到旧行、拿到新版本、签发无 mcp 的令牌”绕过强制改密。
+    //  - 共享锁保证不会“读旧行 + 新版本”签发无 mcp 令牌绕过强制改密。
     const ver = await this.tokens.currentVersion(initial.id);
-    const user = await this.usersRepo.findById(initial.id);
+    const user = await this.usersRepo.findByIdForShare(initial.id);
     if (!user) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
     if (user.status === 'banned') throw new DomainError(ErrCode.USER_BANNED, '用户已被封禁');
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {

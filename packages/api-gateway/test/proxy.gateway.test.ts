@@ -1099,6 +1099,35 @@ describe('ProxyGateway (WS proxy)', () => {
      * 走 WHATWG UTF-8 decode，而该算法**剥掉首字节 BOM** ⇒ 导出 CSV 经网关丢掉
      * `EF BB BF`（真栈实测咬中；旧替身把 `text()` 写成直返原文 ⇒ 遮蔽了它）。
      */
+    it('JSON 响应透传上游 Cache-Control/Pragma/Expires（一次性密码 no-store）', async () => {
+      const fetchMock = vi.fn(
+        async () => ({
+          status: 200,
+          headers: new Headers({
+            'cache-control': 'no-store',
+            pragma: 'no-cache',
+            expires: '0',
+          }),
+          json: async () => ({ code: 0, data: { password: 'initPass1234' } }),
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const res = fakeRes();
+      try {
+        await gateway.forwardToUserSvc('POST', '/api/admin/users/u1/reset-password', null, res, {
+          admin: true,
+          adminActor: 'op',
+          adminRole: 'operator',
+        });
+        expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+        expect(res.setHeader).toHaveBeenCalledWith('Pragma', 'no-cache');
+        expect(res.setHeader).toHaveBeenCalledWith('Expires', '0');
+        expect(res.json).toHaveBeenCalledWith({ code: 0, data: { password: 'initPass1234' } });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     describe('CSV 透传（§2.11 网关透传条，T5 修复 / T6 联测字节化）', () => {
       /** 上游真身发出的字节（含 BOM）——透传判据按**字节**断言。 */
       const CSV_BODY = CSV_BOM + 'ID,配置键\r\n1,room.x\r\n';

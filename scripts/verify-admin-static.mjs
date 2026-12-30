@@ -1459,6 +1459,7 @@ ok(resetPlayerPasswordBlock.includes('/reset-password'), 'resetPlayerPassword �
 ok(resetPlayerPasswordBlock.includes('初始密码（仅显示一次）'), 'resetPlayerPassword 展示一次性初始密码文案');
 ok(resetPlayerPasswordBlock.includes('首次登录'), 'resetPlayerPassword 提示玩家首次登录改密');
 ok(resetPlayerPasswordBlock.includes('解绑设备'), 'resetPlayerPassword 提示换机需另行解绑设备');
+ok(resetPlayerPasswordBlock.includes('body?.code === 0') && resetPlayerPasswordBlock.includes("typeof body?.data?.password === 'string'"), 'resetPlayerPassword 成功条件校验信封 code 与一次性密码字段');
 ok(html.includes('id="pl-password-secret"'), 'index.html 含玩家一次性密码容器 #pl-password-secret');
 const arActionSelect = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
 ok(arActionSelect.includes('value="password_reset"'), '#ar-action 下拉含 password_reset（作用域化，不被账号审计同名 option 满足）');

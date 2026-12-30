@@ -178,9 +178,15 @@ export class TokenService {
   async revoke(jti: string, userId?: string): Promise<void> {
     try {
       await this.redis.del(sessionKey(jti));
-      if (userId) await this.redis.srem(sessionIndexKey(userId), jti);
     } catch {
       throw upstreamError();
+    }
+    if (userId) {
+      try {
+        await this.redis.srem(sessionIndexKey(userId), jti);
+      } catch {
+        // 白名单已删；索引成员残留由 revokeAll/TTL 清理，不把已吊销报成失败。
+      }
     }
   }
 

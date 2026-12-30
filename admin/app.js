@@ -11060,12 +11060,12 @@ async function resetPlayerPassword(row, resetBtn) {
       `/api/admin/users/${encodeURIComponent(row.userId)}/reset-password`,
       { method: 'POST' },
     );
-    if (status === 200) {
+    if (status === 200 && body?.code === 0 && typeof body?.data?.password === 'string') {
       const box = $('pl-password-secret');
       if (box) {
         box.textContent = '';
         box.append(
-          el('p', '', `初始密码（仅显示一次）：${body?.data?.password ?? '—'}`),
+          el('p', '', `初始密码（仅显示一次）：${body.data.password}`),
           el(
             'p',
             'hint',
@@ -11077,6 +11077,7 @@ async function resetPlayerPassword(row, resetBtn) {
       showMsg('已重置密码（旧登录状态已失效）', 'ok');
       return;
     }
+    if (status === 200) return showMsg('重置密码失败：响应格式异常', 'err');
     if (status === 403) return showMsg('当前角色无权重置密码', 'err');
     if (status === 404) return showMsg(body?.message ?? '未找到该用户', 'err');
     if (status === 400) return showMsg(`重置密码失败：${body?.message ?? ''}`, 'err');

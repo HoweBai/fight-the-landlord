@@ -87,7 +87,15 @@ export class AccountSecurityService {
     validatePasswordPolicy(newPassword, '新密码');
     await assertNotRateLimited(this.redis, authReauthLockKey(userId), 'change-password', this.logger);
 
-    const newHash = await bcrypt.hash(newPassword, this.saltRounds);
+    let newHash: string;
+    try {
+      newHash = await bcrypt.hash(newPassword, this.saltRounds);
+    } catch (err) {
+      this.logger.error(
+        `changePassword hash failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
+    }
     let outcome: { id: string; phone: string };
     try {
       outcome = await this.dataSource.transaction(async (manager) => {
@@ -133,14 +141,6 @@ export class AccountSecurityService {
       throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
     }
 
-    // commit 后复核撤销：抓住“预撤销之后、提交之前”基于旧行签发的极窄竞态令牌。
-    try {
-      await revokeAllSessions(this.redis, outcome.id);
-    } catch (err) {
-      this.logger.error(
-        `post-commit session revoke failed for ${outcome.id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
 
     await clearAuthFailures(
       this.redis,
@@ -176,8 +176,7 @@ export class AccountSecurityService {
    * commit 后复核撤销、清失败桶/reauth 票据。不把密码/哈希写入日志或审计。
    */
   async resetPassword(userId: string, actor: string): Promise<{ password: string }> {
-    const password = randomBytes(9).toString('base64url');
-    const hash = await bcrypt.hash(password, this.saltRounds);
+    let password = '';
     let outcome: { id: string; phone: string };
     try {
       outcome = await this.dataSource.transaction(async (manager) => {
@@ -188,6 +187,9 @@ export class AccountSecurityService {
         const row = rows[0]!;
         const id = String(row.id);
         const phone = String(row.phone);
+        // 确认用户存在后再生成/哈希（避免对不存在 userId 白烧 bcrypt CPU）；bcrypt 失败也回滚。
+        password = randomBytes(9).toString('base64url');
+        const hash = await bcrypt.hash(password, this.saltRounds);
         await manager.query(USER_RESET_UPDATE_SQL, [hash, id]);
         await manager.query(PASSWORD_RESET_AUDIT_INSERT_SQL, [
           id,
@@ -204,14 +206,6 @@ export class AccountSecurityService {
         `resetPassword failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
-    }
-
-    try {
-      await revokeAllSessions(this.redis, outcome.id);
-    } catch (err) {
-      this.logger.error(
-        `post-commit session revoke failed for ${outcome.id}: ${err instanceof Error ? err.message : String(err)}`,
-      );
     }
     await clearAuthFailures(
       this.redis,

@@ -146,6 +146,11 @@ ok($(window, 'status').textContent.includes('已解绑设备'), '解绑成功提
 // 账号安全闭环：重置密码 → 确认 → 一次性初始密码展示 → 返回/重开清空
 const resetBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find((b) => b.textContent === '重置密码');
 ok(resetBtn !== undefined, '玩家详情提供「重置密码」按钮（super_admin/operator）');
+window.confirm = () => false;
+resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(30);
+ok(resetRequests.length === 0, '取消二次确认不发送重置请求');
+window.confirm = () => true;
 resetBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await sleep(60);
 ok(resetRequests.length === 1 && resetRequests[0].endsWith('/api/admin/users/u1/reset-password'), `重置请求路径正确（实测 ${JSON.stringify(resetRequests)}）`);
@@ -169,6 +174,19 @@ $(window, 'modal-input').value = '测试封禁';
 click(window, 'modal-ok');
 await sleep(60);
 ok($(window, 'status').textContent.includes('已封禁'), '封禁成功提示');
+
+// operator 可见「重置密码」入口（角色门面）
+const oper = makeDom('operator');
+await sleep(50);
+click(oper.window, 'nav-players-btn');
+await sleep(60);
+$(oper.window, 'pl-body').querySelector('button').dispatchEvent(new oper.window.MouseEvent('click', { bubbles: true }));
+await sleep(60);
+ok(
+  [...$(oper.window, 'pl-detail-body').querySelectorAll('button')].some((b) => b.textContent === '重置密码'),
+  'operator 玩家详情可见「重置密码」按钮',
+);
+ok(oper.errors.length === 0, `operator 零运行时异常（实测 ${oper.errors.length}）`);
 
 // finance 收面
 const fin = makeDom('finance');

@@ -248,7 +248,7 @@ async function submit() {
                 {{ showPassword ? '隐藏' : '显示' }}
               </button>
             </view>
-            <view class="login__forgot-wrap">
+            <view v-if="!isRegister" class="login__forgot-wrap">
               <button type="button" class="login__forgot" @click="forgotOpen = !forgotOpen">
                 {{ forgotOpen ? '收起找回说明' : '忘记密码？' }}
               </button>

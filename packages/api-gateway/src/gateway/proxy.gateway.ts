@@ -103,6 +103,14 @@ export const GATEWAY_UPSTREAM_TIMEOUT_MS = 5000;
  *     下游只能推 `SERVER_MESSAGE_TYPES`，且出站先过 `validateOutbound`；
  *  4. ack 透传：客户端 → 下游的 ack 用随机 correlation id + `__ack` 事件关联回来。
  */
+/** 透传上游敏感响应头（一次性密码/改密响应 no-store 等）；无则不写（保持既有 JSON 路径语义）。 */
+function forwardCacheHeaders(res: any, resp: Response): void {
+  for (const name of ['Cache-Control', 'Pragma', 'Expires']) {
+    const value = resp.headers.get(name);
+    if (value) res.setHeader(name, value);
+  }
+}
+
 @Injectable()
 @WebSocketGateway({
   cors: true,
@@ -966,6 +974,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       // 逐字透传：`Content-Type` 取上游原样（本分支的进入条件已保证它以 `text/csv` 起头）；
       // `Content-Disposition` 有才写（§2.11 的 `attachment; filename=…` 由下游给出）。
       res.setHeader('Content-Type', upstreamContentType);
+      forwardCacheHeaders(res, resp);
       const disposition = resp.headers.get('content-disposition');
       if (disposition) res.setHeader('Content-Disposition', disposition);
       res.send(Buffer.from(bytes));
@@ -973,6 +982,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     }
 
     const data = await resp.json().catch(() => null);
+    forwardCacheHeaders(res, resp);
     res.status(resp.status).json(data);
   }
 }

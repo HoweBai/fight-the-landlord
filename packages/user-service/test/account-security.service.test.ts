@@ -191,7 +191,7 @@ describe('AccountSecurityService.changePassword', () => {
     expect(redis.store.has(sessionKey('j1'))).toBe(false);
     expect(redis.store.has(sessionKey('j2'))).toBe(false);
     expect(redis.sets.has(sessionIndexKey('u1'))).toBe(false);
-    expect(redis.store.get(sessionVersionKey('u1'))).toBe('2'); // 提交前预撤销 + 提交后复核各 +1
+    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1'); // 事务内预撤销一次（FOR SHARE 已串行登录）
     expect(redis.store.has('reauth:u1:t1')).toBe(false);
     expect(redis.store.has('reauth:u10:other')).toBe(true); // 不误删其他用户
     expect(redis.store.has(authLoginKey('13800000001'))).toBe(false);
@@ -284,22 +284,6 @@ describe('AccountSecurityService.changePassword', () => {
     expect(db.row!.mustChangePassword).toBe(1);
     expect(redis.store.has(sessionVersionKey('u1'))).toBe(false);
     expect(logger.error).toHaveBeenCalled();
-
-    // 提交后复核失败（第一次 eval 成功，第二次失败）
-    const db2 = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 1 });
-    const svc2 = makeService(db2);
-    const realEval = redis.eval.getMockImplementation()!;
-    redis.eval.mockImplementation(async (...args: Parameters<typeof realEval>) => {
-      if (args[0] === REVOKE_ALL_SESSIONS_LUA && redis.store.get(sessionVersionKey('u1')) === '1') {
-        throw new Error('post-commit down');
-      }
-      return realEval(...args);
-    });
-    await expect(svc2.changePassword('u1', 'oldpass1', 'newpass1')).resolves.toEqual({
-      relogin: true,
-    });
-    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1');
-    expect(logger.error).toHaveBeenCalled();
   });
 
   it('限流 Redis 故障 fail-open + warn；连续改密（新密码再改）成功', async () => {
@@ -374,7 +358,7 @@ describe('AccountSecurityService.resetPassword', () => {
     expect(auditDetail).not.toContain(db.row!.passwordHash);
 
     expect(redis.store.has(sessionKey('old-jti'))).toBe(false);
-    expect(redis.store.get(sessionVersionKey('u1'))).toBe('2');
+    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1');
     expect(redis.store.has('reauth:u1:t-old')).toBe(false);
     expect(redis.store.has(authLoginKey('13800000001'))).toBe(false);
     expect(redis.store.has(authReauthKey('u1'))).toBe(false);
@@ -433,20 +417,11 @@ describe('AccountSecurityService.resetPassword', () => {
     expect(redis.store.has(sessionVersionKey('u1'))).toBe(false);
   });
 
-  it('提交后复核撤销失败仍返回一次性密码（预撤销已生效）并记录 error', async () => {
-    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+  it('不存在用户不消耗 bcrypt：锁读无行即 404（不生成密码/不写审计）', async () => {
+    const db = makeDb(null);
     const svc = makeService(db);
-    const realEval = redis.eval.getMockImplementation()!;
-    redis.eval.mockImplementation(async (...args: Parameters<typeof realEval>) => {
-      if (args[0] === REVOKE_ALL_SESSIONS_LUA && redis.store.get(sessionVersionKey('u1')) === '1') {
-        throw new Error('post-commit down');
-      }
-      return realEval(...args);
-    });
-    const res = await svc.resetPassword('u1', 'op');
-    expect(res.password).toHaveLength(12);
-    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1');
-    expect(logger.error).toHaveBeenCalled();
+    await expect(svc.resetPassword('ghost', 'op')).rejects.toMatchObject({ code: ErrCode.USER_NOT_FOUND });
+    expect(db.audits).toHaveLength(0);
   });
 });
 

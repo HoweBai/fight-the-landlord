@@ -14,7 +14,7 @@
 - 任何以用户为键的 Redis/审计/清理必须使用 DB 行规范 `row.id`/`row.phone`（`SELECT ... FOR UPDATE` 返回），不信任路径大小写字符串。
 - `TokenService` 的 Redis 故障抛 `DomainError(UPSTREAM_UNAVAILABLE)`（503/10007），不得从 controller 冒泡成 400；限流读写 Redis 故障仍按第三批 fail-open+warn。
 - `rotate` 必须按 `claims.ver ?? 0` 显式版本签发并前后复核，禁止重新现读版本签发；旧 refresh 占用仍只用 `DEL` 返回 1。
-- 改密/重置：事务内行锁 + 校验 + 更新/审计 + **提交前预撤销**（`revokeAllSessions`，失败回滚）；commit 后复核撤销（重试 1 次，失败仅 error）；审计 detail 仅 `{mustChangePassword:true}`，不含密码/哈希。
+- 改密/重置：事务内行锁 + 校验 + 更新/审计 + **提交前预撤销**（`revokeAllSessions`，失败回滚）；登录使用 `findByIdForShare`（`FOR SHARE` 与密码事务串行），不做提交后二次撤销；审计 detail 仅 `{mustChangePassword:true}`，不含密码/哈希。网关转发 JSON/CSV 时透传 `Cache-Control`/`Pragma`/`Expires`。
 - 客户端 `authedRequest` 改密成功响应不触发重放；错误映射按 `res.code`（10006 而非 HTTP 429）。
 - 静态闸检查必须作用域化（玩家页函数/HTML id/`#ar-action` 块），不得使用代理页已有串造成假绿。
 - 新测试先红后绿；每次 commit 前跑定向测试 + lint；最终全量验证。
@@ -75,24 +75,24 @@
 1. 红测：
    - `auth.service.test.ts`：
      - 登录/注册返回 `user.mustChangePassword`（注册 false；登录行 `true`/1 ⇒ true，令牌含 `mcp:true`）；refresh 保留 `mcp`；`issue` 传显式 `expectedVersion`。
-     - 登录竞态：可控 Promise 使“读版本→findById”与重置/版本+1 交错；断言最终 `issuePair` 收到快照版本（旧行+新版本不产生有效令牌；新行 `mustChangePassword=true` 产生 mcp 令牌）。
+     - 登录竞态：可控 Promise 使“读版本→findByIdForShare”与重置/版本+1 交错；断言最终 `issuePair` 收到快照版本（新行 `mustChangePassword=true` 产生 mcp 令牌）；repository 测试断言 `SELECT ... FOR SHARE`。
      - **夹具迁移**：所有既有登录用例的 `repo.findById` 需与 `findByPhone` 返回一致的用户（或统一 helper 同步两者）；不得为了修绿弱化既有断言。
      - register 调用密码策略（65 字符/超 72 字节 BAD_PARAM，且在邀请码/货币/落库之前）；`logout(accessJti, refreshToken, userId)` 把 userId 传给 tokens.revoke。
      - 既有登录/注册/限流/设备/邀请码用例全绿。
    - `auth.controller.test.ts`：logout 带 `x-user-id` 时透传第三参；无头时 undefined 兼容；logout 在 `tokens.revoke` 抛 Redis/DomainError 时返回 503 + 10007（控制器 try/catch → toHttpException，不裸 500）；登录响应携带 `mustChangePassword`。
    - `register.dto.test.ts`：5 字符 / 65 字符 / 中文超限被 DTO 或策略拒绝，消息均为中文（`MinLength` 与 `MaxLength` 都带 `{message:'密码长度须为 6–64 字符'}`）。
    - `account-security.service.test.ts`（changePassword）：
-     - 成功：SQL 全文驼峰（`SELECT id, phone, passwordHash, mustChangePassword FROM users WHERE id = ? FOR UPDATE`、`UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ? AND passwordHash = ?`）；bcrypt 新 hash；事务内预撤销；commit 后复核撤销；清登录/reauth 桶；reauth SCAN 多游标删除（含 `*` 转义）；返回 relogin；限流检查/失败桶用已验签输入 userId，成功清理输入 userId 与规范 row.id 两套 reauth 键；规范 row.id/phone 用于会话撤销/登录桶/扫描。
+     - 成功：SQL 全文驼峰（`SELECT id, phone, passwordHash, mustChangePassword FROM users WHERE id = ? FOR UPDATE`、`UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ? AND passwordHash = ?`）；bcrypt 新 hash；事务内预撤销；清登录/reauth 桶；reauth SCAN 多游标删除（含 `*` 转义）；返回 relogin；限流检查/失败桶用已验签输入 userId，成功清理输入 userId 与规范 row.id 两套 reauth 键；规范 row.id/phone 用于会话撤销/登录桶/扫描。
      - 旧密码错：11002 '旧密码错误'、失败计数 +1（reauth 桶）、事务回滚无写入/无撤销；5 次后第 6 次（含正确）10006 且不查库/不比较；成功清桶。
      - 策略：长度/UTF-8 字节 BAD_PARAM 不计失败不查库；new===old（旧密码正确时）BAD_PARAM '新密码不能与旧密码相同' 不计失败；旧密码错且 new===old 仍 11002 计失败；连续改密（新密码再改）成功。
-     - 失败：用户不存在 404；预撤销 Redis 失败回滚（密码不变/无更新）→ 503；commit 后复核失败仅 error 仍成功；限流 Redis 故障 fail-open+warn；非 DomainError 包装 UPSTREAM_UNAVAILABLE。
+     - 失败：用户不存在 404；预撤销 Redis 失败回滚（密码不变/无更新）→ 503；bcrypt 异常包装 503；限流 Redis 故障 fail-open+warn；非 DomainError 包装 UPSTREAM_UNAVAILABLE。
    - `account-security.controller.test.ts`：真 Nest/手搭 HTTP：缺 `X-User-Id` 401+10002；body 带伪造 `userId`/`phone` 时 service 只收到头 userId；字段类型错/缺失 400 文案；成功 200 `{code:0,data:{relogin:true}}` + `Cache-Control: no-store`；DomainError 400/401/404/429/503 映射；路由 `/api/users/me/password` 注册（真容器或 app）。
 2. 跑红：`npm -C packages/user-service test -- test/auth.service.test.ts test/auth.controller.test.ts test/register.dto.test.ts test/account-security.service.test.ts test/account-security.controller.test.ts`。
 3. 最小实现：
-   - `AuthService`：`isMustChangeValue`；`issue(user, expectedVersion?)` 传 `mustChangePassword`；`register` 入口 `validatePasswordPolicy(dto.password)`；`login` 两段读（initial findByPhone → `tokens.currentVersion(initial.id)` → findById fresh → 状态/密码/签发 expectedVersion），并迁移既有测试夹具；`logout(accessJti, refreshToken?, userId?)`（仅 refresh 失败忽略，access Redis 故障上抛）；`reauth` 不变。
+   - `AuthService`：`isMustChangeValue`；`issue(user, expectedVersion?)` 传 `mustChangePassword`；`register` 入口 `validatePasswordPolicy(dto.password)`；`login` 两段读（initial findByPhone → `tokens.currentVersion(initial.id)` → `findByIdForShare`（FOR SHARE）→ 状态/密码/签发 expectedVersion），并迁移既有测试夹具；`logout(accessJti, refreshToken?, userId?)`（仅 refresh 失败忽略，access Redis 故障上抛）；`reauth` 不变。
    - `users.controller.ts` logout 读 `@Headers('x-user-id') userId` 并传 `authService.logout(accessJti, dto?.refreshToken, userId)`；`AuthController.logout` 包 `try/catch → toHttpException`（503/10007）。
    - `users.dto.ts` RegisterDto：`@MinLength(PASSWORD_MIN_LENGTH,{message:'密码长度须为 6–64 字符'})` 与 `@MaxLength(PASSWORD_MAX_LENGTH,{message:'密码长度须为 6–64 字符'})`。
-   - `account-security.service.ts` 按 spec §3.2 `changePassword`（bcrypt hash 事务外；事务内锁读/比对/新≠旧/CAS 更新/预撤销；外层失败记录/包装；提交后复核/清桶/reauth 扫描）。常量导出便于测试；`escapeRedisGlob` 先转义 `\` 再 `*?[]`；`revokeReauthTickets` 多游标 `scan` + `del`，失败 warn。
+   - `account-security.service.ts` 按 spec §3.2 `changePassword`（bcrypt hash 事务外并包装 503；事务内锁读/比对/新≠旧/CAS 更新/预撤销；外层失败记录/包装；清桶/reauth 扫描）。常量导出便于测试；`escapeRedisGlob` 先转义 `\` 再 `*?[]`；`revokeReauthTickets` 多游标 `scan` + `del`，失败 warn。
    - `account-security.controller.ts` 按 spec §3.2；`@Header('Cache-Control','no-store')`；注册到 `UsersModule.controllers` 与 provider `AccountSecurityService`。
 4. 跑绿：上述测试 + `auth.service.test.ts` 全量；`npm -C packages/user-service run lint`。
 5. Commit：`feat(auth): 玩家修改密码并吊销全部会话`。
@@ -166,11 +166,11 @@
 1. 红测：
    - `account-security.service.test.ts`（reset）：
      - 生成 12 位密码且两次不同（base64url 域）；bcrypt 验证新 hash；`mustChangePassword=1`；SQL 全文：`SELECT id, phone, passwordHash, mustChangePassword FROM users WHERE id = ? FOR UPDATE`、`UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?`、`INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'password_reset', ?, NULL, NULL, ?)`；审计 detail 解析恰 `{mustChangePassword:true}`，不含密码/哈希；actor 透传；reason/review_id NULL。
-     - 用户不存在 ⇒ 404 11004、事务回滚零审计/零更新/零撤销；预撤销失败 ⇒ 回滚（无更新/无审计/不返回密码）、503；commit 后复核失败仅 log仍返回密码；成功清登录桶（row.phone）/reauth 桶/reauth SCAN；路径 userId 大小写不同但锁定读返回规范 row.id/phone 用于 Redis/审计/扫描；事务失败不返回密码。
+     - 用户不存在 ⇒ 404 11004、事务回滚零审计/零更新/零撤销；预撤销失败 ⇒ 回滚（无更新/无审计/不返回密码）、503；不存在用户不消耗 bcrypt；成功清登录桶（row.phone）/reauth 桶/reauth SCAN；路径 userId 大小写不同但锁定读返回规范 row.id/phone 用于 Redis/审计/扫描；事务失败不返回密码。
    - `admin-users.controller.test.ts`：真 Nest 管线 `POST /api/admin/users/:userId/reset-password`：缺 `X-Admin`/非1 401；缺/非法 `X-Admin-Actor` 401；userId 0/37 长度 400 零服务调用；成功 200 `{code:0,data:{password}}` + `Cache-Control: no-store`；404/503 映射；构造器/provider 更新；既有 lookup/GET detail 回归。
 2. 跑红：`npm -C packages/user-service test -- test/account-security.service.test.ts test/admin-users.controller.test.ts`。
 3. 最小实现：
-   - `AccountSecurityService.resetPassword(userId, actor)` 按 spec §3.2（事务锁读→规范 id/phone→更新→审计→预撤销→commit→复核撤销→清桶/reauth）；常量导出；Redis 错误包装 503。
+   - `AccountSecurityService.resetPassword(userId, actor)` 按 spec §3.2（事务锁读→规范 id/phone→生成/哈希初始密码→更新→审计→预撤销→commit→清桶/reauth）；常量导出；Redis 错误包装 503。
    - `AdminUsersController` 构造器注入 `AccountSecurityService`；新增 `@Post(':userId/reset-password') @HttpCode(200) @Header('Cache-Control','no-store')`，userId 长度校验、`adminActorOf(req)`、错误映射；`UsersModule` 已提供 service；同步 `http/x-admin.guard.ts` 类注释（AdminUsersController 现含写端点 reset-password，不再“只读”）。
 4. 跑绿：上述测试 + `admin-users.controller.test.ts` 全量；`npm -C packages/user-service run lint`。
 5. Commit：`feat(admin): 客服重置玩家密码（一次性初始密码/审计/强制改密）`。
@@ -189,7 +189,7 @@
 **Steps（TDD）**
 1. 红测（先写探针/静态断言再实现）：
    - `verify-admin-static.mjs`：作用域化断言（从 `function resetPlayerPassword` 起截块含 `/api/admin/users/`、`/reset-password`、`重置密码`；`showPlayerDetail` 块含 `重置密码`/`clearPlayerPasswordSecret`；HTML 含 `id="pl-password-secret"`；`#ar-action` 下拉块含 `password_reset` option；保留零 innerHTML）。先运行应红。
-   - `admin-players-probe.mjs`：在通用 `/api/admin/users/` 桩之前加 `POST .../reset-password` 专用桩（返回 `{code:0,data:{password:'initPass1234'}}` 并记录请求）；断言详情有「重置密码」按钮、点击 confirm、请求 POST 路径、`pl-password-secret` 显示初始密码与“仅显示一次/首次登录/解绑设备”提示、不调详情重拉清空；**点击 `#pl-back-btn` 返回列表后容器清空**；再次打开详情/切换视图/登出后容器清空；403 角色收面（可用 operator/super_admin 按钮存在；finance 无玩家页既有断言保持）；`errors.length===0`。先运行应红。
+   - `admin-players-probe.mjs`：在通用 `/api/admin/users/` 桩之前加 `POST .../reset-password` 专用桩（返回 `{code:0,data:{password:'initPass1234'}}` 并记录请求）；断言详情有「重置密码」按钮、取消确认不发请求、确认后请求 POST 路径、`pl-password-secret` 显示初始密码与“仅显示一次/首次登录/解绑设备”提示、不调详情重拉清空；**点击 `#pl-back-btn` 返回列表后容器清空**；再次打开详情/切换视图/登出后容器清空；operator 可见按钮、finance 无玩家页；`errors.length===0`。先运行应红。
 2. 跑红：`node scripts/verify-admin-static.mjs`（预期红）、`node scripts/admin-players-probe.mjs`（预期红）。
 3. 最小实现：
    - `admin/index.html`：`#pl-detail` 内加 `<div id="pl-password-secret" class="agents-secret" hidden></div>`；`#ar-action` 加 `<option value="password_reset">password_reset</option>`。
@@ -256,7 +256,7 @@
 1. 红测（`account-security.test.ts` 等）：
    - `ChangePasswordDialog`：三字段默认 `password`、显示/隐藏切换（text/password）；预检空/6–64/两次不一致/与旧相同的人话；成功调 `auth.changePassword` 后 emit success；失败显示 `auth.error`；提交中禁用/防双击；`forced` 标题/无关闭按钮/遮罩点击与 ESC 均不 emit close/退出登录调 signOut；非 forced 关闭；包含“修改后需重新登录，当前对局将断开”提示；使用独立按钮 class（如 `chg__btn`）或自带 `@include ftl-btn`，通过全组件按钮样式闸与 `ui-tokens`（无裸 hex/1px/px line-height）。
    - `SettingsDialog`：`.settings__password` 存在，点击 emit `openChangePassword`；既有 switch/step/link emit 不变。
-   - 登录页：默认 2 输入/1 主按钮/幽灵按钮位置等既有锚点不变；`.login__forgot` 点击显示客服指引（含一次性密码/首登改密/换机解绑），无请求/无输入；强制态渲染 `ChangePasswordDialog forced` 且隐藏登录表单，登录成功后不调用 `restartGameSession`；正常登录仍调用。
+   - 登录页：默认 2 输入/1 主按钮/幽灵按钮位置等既有锚点不变；`.login__forgot` 仅登录态显示，点击显示客服指引（含一次性密码/首登改密/换机解绑），无请求/无输入；强制态渲染 `ChangePasswordDialog forced` 且隐藏登录表单，登录成功后不调用 `restartGameSession`；正常登录仍调用。
    - lobby/game：源码或挂载断言 `@open-change-password` 打开 `ChangePasswordDialog`，关闭/成功后收起。
    - 静态闸：`source-boundary.test.ts`、`animations.test.ts`、`import-meta-guard.gate.test.ts`、`entry-mainjs-rewrite.gate.test.ts`、`table-bid-bottom.test.ts`（全组件按钮自持样式）、`ui-tokens.test.ts` 保持绿；新组件无 `innerHTML`/`v-html`/裸 hex/1px/setTimeout/setInterval。
 2. 跑红：`npm -C apps/client test -- test/account-security.test.ts test/dialog-components.test.ts test/login-screen.test.ts test/login-layout.test.ts`。
@@ -335,18 +335,35 @@
 
 ## 执行状态
 
-- [ ] Task 1 会话基础设施 + 迁移/实体 + 密码策略基础
-- [ ] Task 2 AuthService 强制改密/登录竞态 + 玩家改密后端
-- [ ] Task 3 网关会话版本与强制改密门禁
-- [ ] Task 4 网关玩家改密/客服重置路由 + P14
-- [ ] Task 5 客服重置后端
-- [ ] Task 6 管理后台 UI + 静态闸/探针
-- [ ] Task 7 客户端 API/存储/强制改密状态
-- [ ] Task 8 客户端 UI/忘记密码/强制改密
-- [ ] Task 9 shared 脱敏 + 文档
-- [ ] 代码审查与全量验证
-- 已知边界：本机无 Docker 不跑真栈 conformance；已建立 WS 不主动断开（登记）；Redis 版本键持久化要求见 spec §5。
+- [x] Task 1 会话基础设施 + 迁移/实体 + 密码策略基础（commit `8682d27`）
+- [x] Task 2 AuthService 强制改密/登录竞态 + 玩家改密后端（commit `d267cdc`）
+- [x] Task 3 网关会话版本与强制改密门禁（commit `1c68a4c`）
+- [x] Task 4 网关玩家改密/客服重置路由 + P14（commit `233e20b`）
+- [x] Task 5 客服重置后端（commit `9d4e008`）
+- [x] Task 6 管理后台 UI + 静态闸/探针（commit `133f106`）
+- [x] Task 7 客户端 API/存储/强制改密状态（commit `22495a3`）
+- [x] Task 8 客户端 UI/忘记密码/强制改密（commit `b8ef7ad`）
+- [x] Task 9 shared 脱敏 + 文档（commit `8710703`）
+- [x] 代码审查与修复（见下；修复提交见交付报告）
+- 已知边界：本机无 Docker/Redis 不跑真栈 conformance 与真实 Redis EVAL（已加 opt-in `REDIS_CONTRACT_URL` 契约测试，未设置时 skip）；已建立 WS 不主动断开（登记）；Redis 版本键持久化要求见 spec §5。
 
 ## 代码审查记录
 
-（待回填）
+### 独立代码审查（2026-12-31，`95cd799..b8ef7ad`）
+
+结论：无 Critical；3 项 Important（I1 网关未透传 `no-store`、I2 登录“旧行+新版本”竞态残余、I3 Lua 未在真实 Redis 验证）与 9 项 Minor，处置如下：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| I1 | Important | 网关 JSON 转发丢弃上游 `Cache-Control: no-store`，一次性密码响应头缺失 | 已改 `proxy.gateway.ts` JSON/CSV 分支透传 `Cache-Control`/`Pragma`/`Expires`；补 `proxy.gateway.test` 响应头断言 |
+| I2 | Important | 登录普通 `findById` 在改密/重置 `FOR UPDATE` 事务 commit 前可读到旧行但拿到新版本，post-commit 二次撤销失败则绕过 | 已改登录为 `findByIdForShare`（`SELECT ... FOR SHARE`，与密码事务串行）；移除提交后二次撤销（版本只 +1）；补 repository SQL 测试与并发用例；更新 spec/plan |
+| I3 | Important | `REVOKE_ALL_SESSIONS_LUA` 只由 fake JS 模拟，无真实 Redis 验证 | 已加 opt-in 真实 Redis 契约测试 `session-store.redis-contract.test.ts`（`REDIS_CONTRACT_URL`，默认 skip）；本机无 Redis 未执行，交付报告登记为已知边界（权威轮/有 Redis 环境执行） |
+| M1 | Minor | 忘记密码入口在注册态也显示 | 已加 `v-if="!isRegister"` |
+| M2 | Minor | 重置对不存在 userId 也先做 bcrypt | 已改为锁读确认用户存在后再生成/哈希 |
+| M3 | Minor | 后台重置仅按 HTTP 200 判定成功 | 已校验 `body.code===0 && typeof body.data.password==='string'` 并补静态闸 |
+| M4 | Minor | `bcrypt.hash` 异常裸冒 500 | 已包装为 `DomainError(UPSTREAM_UNAVAILABLE)` |
+| M5 | Minor | `revoke` 的 DEL 成功而 SREM 失败会误报 503 | 已拆分：SREM best-effort 忽略，DEL 失败才 503 |
+| M6 | Minor | 两次 revokeAll 导致版本 +2 且误踢新会话 | 已随 I2 移除二次撤销（仅事务内预撤销一次） |
+| M7 | Minor | 探针缺 operator/取消确认等覆盖 | 已补 operator 可见、取消确认不发请求、返回/重开清空断言 |
+| M8 | Minor | 版本非法值边界用例不足 | 已补空串/负数/小数/空白/超安全整数等边界 |
+| M9 | Minor | 计划执行状态/审查记录未回填 | 已回填本节 |

@@ -43,11 +43,13 @@ describe('SessionGuard（账号安全闭环：会话版本）', () => {
   });
 
   it('版本键存在但非法 ⇒ 抛错（fail-closed，不得当 0）', async () => {
-    const guard = new SessionGuard({
-      exists: vi.fn(async () => 1),
-      get: vi.fn(async () => 'abc'),
-    } as any);
-    await expect(guard.isActive('jti-1', 'u1', 0)).rejects.toThrow(/invalid session version/);
+    for (const bad of ['abc', '', '-1', '1.5', ' 1', '1e3', '999999999999999999999']) {
+      const guard = new SessionGuard({
+        exists: vi.fn(async () => 1),
+        get: vi.fn(async () => bad),
+      } as any);
+      await expect(guard.isActive('jti-1', 'u1', 0), bad).rejects.toThrow(/invalid session version/);
+    }
   });
 
   it('版本 Redis 读故障上抛；白名单已缺失时不读版本键', async () => {
