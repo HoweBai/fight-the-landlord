@@ -30,6 +30,7 @@ describe('AuthController（§5.1 / §11.1）', () => {
     login: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
     logout: ReturnType<typeof vi.fn>;
+    reauth: ReturnType<typeof vi.fn>;
   };
 
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -45,6 +46,7 @@ describe('AuthController（§5.1 / §11.1）', () => {
       login: vi.fn(),
       refresh: vi.fn(),
       logout: vi.fn(),
+      reauth: vi.fn(),
     };
     const controller = new AuthController(auth as unknown as AuthService);
 
@@ -56,7 +58,11 @@ describe('AuthController（§5.1 / §11.1）', () => {
       '/api/auth/refresh': async () => ({ status: 200, body: await controller.refresh({ refreshToken: 'r' }) }),
       '/api/auth/logout': async (_body, headers) => ({
         status: 200,
-        body: await controller.logout(headers['x-token-jti'] as string | undefined, _body),
+        body: await controller.logout(
+          headers['x-token-jti'] as string | undefined,
+          headers['x-user-id'] as string | undefined,
+          _body,
+        ),
       }),
     };
 
@@ -180,13 +186,32 @@ describe('AuthController（§5.1 / §11.1）', () => {
     expect((await resp.json()).code).toBe(10004);
   });
 
-  it('logout 用 X-Token-Jti 作为 access jti，refresh 来自请求体', async () => {
+  it('logout 用 X-Token-Jti 作为 access jti，refresh 来自请求体，X-User-Id 透传第三参', async () => {
     auth.logout.mockResolvedValue(undefined);
 
-    const resp = await post('/api/auth/logout', { refreshToken: 'r-new' }, { 'x-token-jti': 'jti-1' });
+    const resp = await post(
+      '/api/auth/logout',
+      { refreshToken: 'r-new' },
+      { 'x-token-jti': 'jti-1', 'x-user-id': 'u1' },
+    );
     expect(resp.status).toBe(200);
     expect(await resp.json()).toEqual({ code: ErrCode.OK, data: null });
-    expect(auth.logout).toHaveBeenCalledWith('jti-1', 'r-new');
+    expect(auth.logout).toHaveBeenCalledWith('jti-1', 'r-new', 'u1');
+
+    auth.logout.mockClear();
+    await post('/api/auth/logout', { refreshToken: 'r-new' }, { 'x-token-jti': 'jti-1' });
+    expect(auth.logout).toHaveBeenCalledWith('jti-1', 'r-new', undefined);
+  });
+
+  it('logout 的 DomainError(UPSTREAM_UNAVAILABLE) ⇒ 503 + 10007（Redis 故障不被裸冒成 500）', async () => {
+    auth.logout.mockRejectedValueOnce(new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试'));
+    const resp = await post('/api/auth/logout', { refreshToken: 'r-new' }, { 'x-token-jti': 'jti-1' });
+    expect(resp.status).toBe(503);
+    expect(await resp.json()).toEqual({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
   });
 
   it('logout 缺少 X-Token-Jti → 401 + 10002（R31：该头只服务这条路径）', async () => {

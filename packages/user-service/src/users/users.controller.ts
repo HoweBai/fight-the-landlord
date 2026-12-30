@@ -81,11 +81,16 @@ export class AuthController {
   @HttpCode(200)
   async logout(
     @Headers(TOKEN_JTI_HEADER) accessJti: string | undefined,
+    @Headers('x-user-id') userId: string | undefined,
     @Body() dto: Partial<RefreshTokenDto>,
   ) {
     if (!accessJti) throw httpException(ErrCode.UNAUTHENTICATED, 'missing access token');
-    await this.authService.logout(accessJti, dto?.refreshToken);
-    return { code: ErrCode.OK, data: null };
+    try {
+      await this.authService.logout(accessJti, dto?.refreshToken, userId);
+      return { code: ErrCode.OK, data: null };
+    } catch (err) {
+      throw toHttpException(err);
+    }
   }
 }
 

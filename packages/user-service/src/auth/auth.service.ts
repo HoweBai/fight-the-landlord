@@ -6,6 +6,7 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import { UsersRepository } from '../users/users.repository';
 import { userRegistrationsTotal, userRegistrationFailuresTotal } from '../metrics/player.metrics';
 import { RegisterDto, LoginDto } from '../users/users.dto';
+import { validatePasswordPolicy } from '../users/password-policy';
 import { TokenService, type TokenPair, REDIS } from './token.service';
 import { DomainError } from '../http/errors';
 import {
@@ -24,7 +25,11 @@ import { DeviceBindingsService } from '../risk/device-bindings.service';
 import { CurrencyClient, CurrencyServiceError, TRANSPORT_FAILURE_MESSAGE } from '../currency/currency.client';
 
 export interface AuthResult extends TokenPair {
-  user: { id: string; phone: string; nickname: string | null };
+  user: { id: string; phone: string; nickname: string | null; mustChangePassword: boolean };
+}
+
+function mustChangeOf(value: unknown): boolean {
+  return value === true || Number(value) === 1;
 }
 
 /** reauth 一次性票据的 Redis key 拼法（唯一入口，勿在别处拼字符串）。 */
@@ -95,6 +100,7 @@ export class AuthService {
       userRegistrationFailuresTotal.inc({ reason: 'register_disabled' });
       throw new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试');
     }
+    validatePasswordPolicy(dto.password, '密码');
     const release = await this.acquirePhoneLock(dto.phone);
     try {
       return await this.registerLocked(dto);
@@ -213,6 +219,7 @@ export class AuthService {
         passwordHash: await bcrypt.hash(dto.password, this.saltRounds),
         nickname: dto.nickname.trim(),
         status: 'active' as const,
+        mustChangePassword: false,
       });
     } catch (err) {
       userRegistrationFailuresTotal.inc({ reason: 'db' });
@@ -231,7 +238,14 @@ export class AuthService {
     const failKey = authLoginKey(dto.phone);
     const lockKey = authLoginLockKey(dto.phone);
     await assertNotRateLimited(this.redis, lockKey, 'login', this.logger);
-    const user = await this.usersRepo.findByPhone(dto.phone);
+    const initial = await this.usersRepo.findByPhone(dto.phone);
+    if (!initial) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
+    // 账号安全闭环（竞态修复）：先快照会话版本，再重新读用户最新行；签发使用快照版本。
+    //  - 重置在版本快照前提交 ⇒ 读到新行（新 hash/mustChangePassword）+ 新版本；
+    //  - 重置在快照后提交 ⇒ 版本递增，按旧版本签发的令牌立即失效（网关/rotate 拒绝）；
+    //  - 避免“读到旧行、拿到新版本、签发无 mcp 的令牌”绕过强制改密。
+    const ver = await this.tokens.currentVersion(initial.id);
+    const user = await this.usersRepo.findById(initial.id);
     if (!user) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
     if (user.status === 'banned') throw new DomainError(ErrCode.USER_BANNED, '用户已被封禁');
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
@@ -241,7 +255,7 @@ export class AuthService {
     await clearAuthFailures(this.redis, failKey, lockKey, 'login', this.logger);
     // 设备绑定片：密码 + 封禁校验之后、签 token 之前过设备闸（首登静默首绑 / 不一致 11005）。
     await this.enforceDeviceBinding(user.id, dto.deviceId);
-    return this.issue(user);
+    return this.issue(user, ver);
   }
 
   /**
@@ -258,12 +272,17 @@ export class AuthService {
     return result.pair;
   }
 
-  /** §5.1：登出删除两个 jti。refresh 与 access 不同属一次会话时只删能解析的那些。 */
-  async logout(accessJti: string, refreshToken?: string): Promise<void> {
-    await this.tokens.revoke(accessJti);
+  /**
+   * §5.1：登出删除两个 jti（并尽力移出用户会话索引）。refresh 与 access 不同属一次会话时
+   * 只删能解析的那些。access 的 Redis 故障必须上抛（控制器翻 503）；仅 refresh 的
+   * verify/revoke 失败按既有语义忽略（令牌已不可用 ⇒ 目标状态已达成）。
+   */
+  async logout(accessJti: string, refreshToken?: string, userId?: string): Promise<void> {
+    await this.tokens.revoke(accessJti, userId);
     if (refreshToken) {
       try {
-        await this.tokens.revoke(this.tokens.verify(refreshToken, 'refresh').jti);
+        const claims = this.tokens.verify(refreshToken, 'refresh');
+        await this.tokens.revoke(claims.jti, claims.sub);
       } catch {
         // refresh token 已经不可用 → 目标状态已达成，不算失败
       }
@@ -309,8 +328,23 @@ export class AuthService {
     return { id: user.id, phone: user.phone, nickname: user.nickname };
   }
 
-  private async issue(user: { id: string; phone: string; nickname: string | null }): Promise<AuthResult> {
-    const pair = await this.tokens.issuePair({ id: user.id, phone: user.phone });
-    return { ...pair, user: { id: user.id, phone: user.phone, nickname: user.nickname } };
+  private async issue(
+    user: { id: string; phone: string; nickname: string | null; mustChangePassword?: unknown },
+    expectedVersion?: number,
+  ): Promise<AuthResult> {
+    const mustChangePassword = mustChangeOf(user.mustChangePassword);
+    const pair = await this.tokens.issuePair(
+      { id: user.id, phone: user.phone, mustChangePassword },
+      expectedVersion,
+    );
+    return {
+      ...pair,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        nickname: user.nickname,
+        mustChangePassword,
+      },
+    };
   }
 }

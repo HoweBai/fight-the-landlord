@@ -5,6 +5,8 @@ import { UsersRepository } from './users.repository';
 import { UsersService } from './users.service';
 import { UsersController } from './users.controller';
 import { AdminUsersController } from './admin-users.controller';
+import { AccountSecurityController } from './account-security.controller';
+import { AccountSecurityService } from './account-security.service';
 
 @Module({
   // 不再注册 `JwtModule`：本模块已不签发任何令牌（令牌签发归 `AuthModule` /
@@ -18,8 +20,8 @@ import { AdminUsersController } from './admin-users.controller';
   // （`GET /api/admin/users/lookup`）**必须**在这里的 `controllers:` 注册 ——
   // 未注册时单测（直接 `new` 控制器）全绿而真容器 **404**（与 `RecordsController` 的
   // 登记同族）。依赖 `UsersRepository` = 本模块自己的 provider（无需 import 别的模块）。
-  controllers: [UsersController, AdminUsersController],
-  providers: [UsersRepository, UsersService],
+  controllers: [UsersController, AdminUsersController, AccountSecurityController],
+  providers: [UsersRepository, UsersService, AccountSecurityService],
   exports: [UsersRepository, UsersService],
 })
 export class UsersModule {}

@@ -81,3 +81,21 @@ describe('RegisterDto.nickname（注册昵称必填）', () => {
     expect(exact).toHaveLength(0);
   });
 });
+
+
+describe('RegisterDto.password（账号安全闭环统一中文策略）', () => {
+  it('5 字符 / 65 字符被拒且消息中文', async () => {
+    for (const password of ['12345', 'a'.repeat(65)]) {
+      const errors = await errorsFor({
+        phone: '13800000000',
+        password,
+        nickname: '阿豆',
+      });
+      const passwordError = errors.find((e) => e.property === 'password');
+      expect(passwordError, password.length.toString()).toBeDefined();
+      expect(Object.values(passwordError!.constraints ?? {})).toContain('密码长度须为 6–64 字符');
+    }
+    const ok = await errorsFor({ phone: '13800000000', password: 'a'.repeat(64), nickname: '阿豆' });
+    expect(ok).toHaveLength(0);
+  });
+});

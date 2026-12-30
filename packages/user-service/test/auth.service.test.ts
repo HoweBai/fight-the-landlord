@@ -16,7 +16,7 @@ import {
   authReauthLockKey,
 } from '../src/auth/auth.service';
 import { TokenService } from '../src/auth/token.service';
-import { REVOKE_ALL_SESSIONS_LUA } from '../src/auth/session-store';
+import { REVOKE_ALL_SESSIONS_LUA, sessionIndexKey, sessionVersionKey } from '../src/auth/session-store';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import * as bcrypt from 'bcrypt';
 import { DomainError, toHttpException } from '../src/http/errors';
@@ -167,10 +167,26 @@ describe('AuthService（§5.1 / §7.2）', () => {
   beforeEach(async () => {
     repo = {
       findByPhone: vi.fn(async () => null),
-      findById: vi.fn(async () => null),
       create: vi.fn(async (data: any) => ({ ...data, nickname: data.nickname ?? null })),
       update: vi.fn(async () => undefined),
     };
+    // 登录两段读（findByPhone → 版本快照 → findById 最新行）：默认让 findById 回放最近
+    // 一次 findByPhone 解析出的同 id 用户，保持既有用例只 mock findByPhone 的写法；
+    // 用例显式 mock findById（reauth/竞态）时覆盖本实现。
+    repo.findById = vi.fn(async (id: string) => {
+      const results = repo.findByPhone.mock.results as Array<{ type: string; value?: unknown }>;
+      for (let i = results.length - 1; i >= 0; i -= 1) {
+        const r = results[i];
+        if (r?.type !== 'return') continue;
+        try {
+          const u = await (r.value as Promise<{ id?: string } | null>);
+          if (u && u.id === id) return u;
+        } catch {
+          // 忽略被拒绝的 mock 结果
+        }
+      }
+      return null;
+    });
     const redis = fakeRedis();
     redisMock = redis;
     tokens = new TokenService(new JwtService({ secret: 'test-secret' }), redis);
@@ -832,4 +848,95 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(authReauthLockKey(user.id))).toBeNull();
     });
   });
+
+  describe('账号安全闭环：mustChangePassword / 登录版本快照 / mcp / logout 索引', () => {
+    it('注册返回 mustChangePassword=false 且令牌无 mcp；登录行 1 ⇒ true + mcp；refresh 保留 mcp', async () => {
+      const reg = await service.register({
+        phone: '13800000201', password: 'passw0rd', nickname: '阿豆',
+      } as any);
+      expect(reg.user.mustChangePassword).toBe(false);
+      expect(tokens.verify(reg.accessToken, 'access').mcp).toBeUndefined();
+      expect(tokens.verify(reg.refreshToken, 'refresh').mcp).toBeUndefined();
+
+      const hash = await bcrypt.hash('right', 10);
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u-mcp', phone: '13800000202', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 1,
+      });
+      repo.findById.mockResolvedValueOnce({
+        id: 'u-mcp', phone: '13800000202', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 1,
+      });
+      const login = await service.login({ phone: '13800000202', password: 'right' } as any);
+      expect(login.user.mustChangePassword).toBe(true);
+      const access = tokens.verify(login.accessToken, 'access');
+      const refresh = tokens.verify(login.refreshToken, 'refresh');
+      expect(access.mcp).toBe(true);
+      expect(refresh.mcp).toBe(true);
+
+      const refreshed = await service.refresh(login.refreshToken);
+      expect(tokens.verify(refreshed.accessToken, 'access').mcp).toBe(true);
+      expect(tokens.verify(refreshed.refreshToken, 'refresh').mcp).toBe(true);
+    });
+
+    it('登录两段读：旧行+新版本场景以最新行 mustChangePassword 签发，且 expectedVersion=快照版本', async () => {
+      const hash = await bcrypt.hash('right', 10);
+      await redisMock.set(sessionVersionKey('u1'), '2');
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000203', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
+      });
+      repo.findById.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000203', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: true,
+      });
+      const res = await service.login({ phone: '13800000203', password: 'right' } as any);
+      expect(res.user.mustChangePassword).toBe(true);
+      const access = tokens.verify(res.accessToken, 'access');
+      expect(access.ver).toBe(2);
+      expect(access.mcp).toBe(true);
+    });
+
+    it('登录后签发前版本被 revokeAll 递增：仍按快照版本签发（旧版本令牌，不会拿到新版本）', async () => {
+      const hash = await bcrypt.hash('right', 10);
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000204', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
+      });
+      repo.findById.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000204', passwordHash: hash, status: 'active', nickname: null, mustChangePassword: 0,
+      });
+      const origIssue = tokens.issuePair.bind(tokens);
+      const issueSpy = vi.spyOn(tokens, 'issuePair').mockImplementation(async (user, expected) => {
+        await redisMock.set(sessionVersionKey(user.id), '1');
+        return origIssue(user, expected);
+      });
+      const res = await service.login({ phone: '13800000204', password: 'right' } as any);
+      expect(issueSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }), 0);
+      expect(tokens.verify(res.accessToken, 'access').ver).toBe(0);
+      expect(Number(redisMock.peek(sessionVersionKey('u1'))?.value)).toBe(1);
+      issueSpy.mockRestore();
+    });
+
+    it('logout 第三参 userId：access/refresh 都从用户索引移除', async () => {
+      const res = await service.register({
+        phone: '13800000205', password: 'passw0rd', nickname: '阿豆',
+      } as any);
+      const userId = res.user.id;
+      const access = tokens.verify(res.accessToken, 'access');
+      const refresh = tokens.verify(res.refreshToken, 'refresh');
+      expect(redisMock.sets.get(sessionIndexKey(userId))?.has(access.jti)).toBe(true);
+      await service.logout(access.jti, res.refreshToken, userId);
+      expect(redisMock.sets.get(sessionIndexKey(userId))?.has(access.jti) ?? false).toBe(false);
+      expect(redisMock.sets.get(sessionIndexKey(userId))?.has(refresh.jti) ?? false).toBe(false);
+    });
+
+    it('register 入口校验密码策略：5/65/超 72 字节 ⇒ BAD_PARAM，且在查重/邀请码/货币/落库之前', async () => {
+      for (const bad of ['12345', 'a'.repeat(65), '密'.repeat(25)]) {
+        await expect(
+          service.register({ phone: '13800000206', password: bad, nickname: '阿豆' } as any),
+        ).rejects.toMatchObject({ code: ErrCode.BAD_PARAM });
+      }
+      expect(repo.findByPhone).not.toHaveBeenCalled();
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(currency.apply).not.toHaveBeenCalled();
+      expect(currency.agentBind).not.toHaveBeenCalled();
+    });
+  });
+
 });
