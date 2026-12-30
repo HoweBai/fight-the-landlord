@@ -13,7 +13,7 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import { assertNoLeak, Checks, ConformanceError, info, sleep, step } from '../lib/assert';
 import { adminGetConfig, adminLogin, adminPutConfig, getJson, registerUser } from '../lib/http';
 import { HarnessClient } from '../lib/client';
-import { playFullGameToEnd, startFreshRoom } from '../lib/ddz-driver';
+import { playFullGameToEnd, startFreshRoom, type FreshRoom } from '../lib/ddz-driver';
 
 const TWO_PLAYER_KEY = 'game.doudizhu.twoPlayerEnabled';
 
@@ -52,6 +52,7 @@ export async function runSlice44(): Promise<{ passed: string[] }> {
     info(`ddz2 配置已按快照还原（${TWO_PLAYER_KEY}=${String(prev)}）`);
   };
 
+  let room: FreshRoom | null = null;
   try {
     await putOrThrow(admin, 'risk.predicate.sameIp', false);
     await putOrThrow(admin, 'risk.predicate.sameDevice', false);
@@ -76,10 +77,11 @@ export async function runSlice44(): Promise<{ passed: string[] }> {
     step('② 开启 2 人闸 → 匹配/入座 → 21 张视图与 playerCount=2');
     await putOrThrow(admin, TWO_PLAYER_KEY, true);
     await sleep(5000);
-    const room = await startFreshRoom('S44', { playerCount: 2 });
-    checks.eq(room.matched?.[0]?.playerCount, 2, 'room.matched playerCount=2');
-    checks.eq(room.deals.length, 2, '两个客户端各收到 game.deal');
-    for (const [i, view] of room.deals.entries()) {
+    const started = await startFreshRoom('S44', { playerCount: 2 });
+    room = started;
+    checks.eq(started.matched?.[0]?.playerCount, 2, 'room.matched playerCount=2');
+    checks.eq(started.deals.length, 2, '两个客户端各收到 game.deal');
+    for (const [i, view] of started.deals.entries()) {
       const v = view as unknown as { playerCount?: number; hand?: unknown[]; bottomCards?: unknown };
       checks.eq(v.playerCount, 2, `deal[${i}] playerCount=2`);
       checks.eq(view.hand?.length, 21, `deal[${i}] 手牌 21 张`);
@@ -88,12 +90,12 @@ export async function runSlice44(): Promise<{ passed: string[] }> {
     }
 
     step('③ 驱动整局到终局（独立 oracle）');
-    const out = await playFullGameToEnd(room, 'S44 二人斗地主');
+    const out = await playFullGameToEnd(started, 'S44 二人斗地主');
     checks.that(out.winner === 'landlord' || out.winner === 'farmer', `终局 winner=${String(out.winner)}`);
     checks.that(out.humanActions > 0, `整局至少推进 1 步（实测 ${out.humanActions}）`);
 
     step('④ 记录查询：gameType=doudizhu&playerCount=2');
-    const token = room.clients[0]!.user.accessToken;
+    const token = started.clients[0]!.user.accessToken;
     let rec: any = null;
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline && rec === null) {
@@ -103,7 +105,7 @@ export async function runSlice44(): Promise<{ passed: string[] }> {
       );
       if (page.body?.code === ErrCode.OK) {
         rec =
-          (page.body?.data?.items ?? []).find((r: any) => r.roomCode === room.roomCode) ?? null;
+          (page.body?.data?.items ?? []).find((r: any) => r.roomCode === started.roomCode) ?? null;
       }
       if (rec === null) await sleep(500);
     }
@@ -112,8 +114,10 @@ export async function runSlice44(): Promise<{ passed: string[] }> {
       checks.eq(rec.playerCount, 2, '记录 playerCount=2');
       checks.eq(rec.players?.length, 2, '记录恰 2 座');
     }
-    for (const c of room.clients) c.close();
   } finally {
+    if (room !== null) {
+      for (const c of room.clients) c.close();
+    }
     await restore();
   }
   return { passed: checks.passed };

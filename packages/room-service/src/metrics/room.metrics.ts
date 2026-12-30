@@ -1,6 +1,6 @@
 // packages/room-service/src/metrics/room.metrics.ts
 import { createCounter, createGauge } from '@fight-the-landlord/shared';
-import { isMahjongVariant, supportsPlayerCount, type GameType } from '@fight-the-landlord/protocol';
+import { isGameType, isMahjongVariant, supportsPlayerCount } from '@fight-the-landlord/protocol';
 
 /**
  * ⚠️ **显式注解**（不是从推断来）：`createGauge/createCounter` 的返回类型在 .d.ts 里若走
@@ -40,12 +40,13 @@ export function modeLabels(
   variant?: string,
   playerCount?: number,
 ): { variant: string; player_count: string } {
-  const gt = gameType as GameType;
+  const validType = isGameType(gameType);
   const defaultCount = gameType === 'mahjong' ? 4 : 3;
   const count =
+    validType &&
     typeof playerCount === 'number' &&
     Number.isInteger(playerCount) &&
-    supportsPlayerCount(gt, playerCount)
+    supportsPlayerCount(gameType, playerCount)
       ? playerCount
       : defaultCount;
   const v =

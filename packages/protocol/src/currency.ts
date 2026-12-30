@@ -12,8 +12,23 @@
  */
 import type { RpcMeta, RpcResult } from './rpc';
 import { GAME_TYPES, isGameType, supportsPlayerCount, type GameType } from './game';
-import { isMahjongVariant } from './mahjong/variant';
+import { isMahjongVariant, mahjongVariantPlayerCount } from './mahjong/variant';
 import { ProtocolError } from './validate';
+
+
+function assertVariantCountPairing(gameVariant: unknown, playerCount: unknown): void {
+  if (typeof gameVariant !== 'string' || typeof playerCount !== 'number') return;
+  if (!isMahjongVariant(gameVariant)) return;
+  const allowed =
+    gameVariant === 'tdh'
+      ? playerCount === 2 || playerCount === 4
+      : playerCount === mahjongVariantPlayerCount(gameVariant);
+  if (!allowed) {
+    throw new ProtocolError(
+      `gameVariant=${gameVariant} 与 playerCount=${String(playerCount)} 不匹配`,
+    );
+  }
+}
 
 /** source allowlist（② 金币场已扩容：+game_settle/+robot_pool/+relief_grant；③ T1：+admin_reverse——写入口单点；
  *  支付片 T1：+5 源 `recharge/refund_hold/refund_rollback/withdraw_hold/withdraw_rollback`；台费片 T1：+`entry_fee`，
@@ -247,6 +262,7 @@ export function validateCurrencyApply(req: unknown): void {
         );
       }
     }
+    assertVariantCountPairing(gameVariant, playerCount);
   }
   // source 已过 allowlist ⇒ 收窄安全（§8 逐字：缺省 1e6；消息里的上限显示 cap）
   const cap = MAX_ABS_DELTA_BY_SOURCE[source as CurrencySource] ?? MAX_ABS_DELTA;
@@ -473,6 +489,7 @@ export function validateCurrencyEntryFeeSkip(req: unknown): void {
       );
     }
   }
+  assertVariantCountPairing(gameVariant, playerCount);
 }
 
 /**

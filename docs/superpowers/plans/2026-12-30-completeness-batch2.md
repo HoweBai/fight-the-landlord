@@ -66,3 +66,19 @@
 - [x] Task 4 S4（切片适配 + slice-44 + 驱动 + baseline）
 - [x] 全量定向回归与 lint/静态闸（见验证输出）
 - 已知边界：slice-44 与麻将切片只 `tsc`，真栈待权威轮；增长体系另立项。
+
+## 代码审查记录
+
+### 独立代码审查（2026-12-30 夜，`06c4c13..HEAD`）
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | Critical | `ddz-driver.pickHumanAction` 在 2 人局「自己上一手仍在 recentActions」时返回 pass（2 人对手一次过牌即新墩领出）⇒ slice-44 必红 | 已改为 `item.seat === humanSeat` 时领出最小单张；新增 `tools/conformance/test/ddz-driver.test.ts` 纯函数用例 |
+| 2 | Important | slice-44 客户端 socket 未在 finally 关闭，失败路径泄漏 | 已加内层 finally 关闭 room.clients |
+| 3 | Important | 旧 outbox 缺 playerCount 时 still 回落 3（麻将补款会被校验拒） | settle outbox 用 `entry.seats.length`、recordmoney 用 `entry.deltas.length` 推导兜底 |
+| 4 | Minor | `gameVariant` 与 `playerCount` 未交叉校验（ermj×4 / xzdd×2 可落库） | 协议新增 `assertVariantCountPairing`（tdh 允许 2/4，其余按 `mahjongVariantPlayerCount`），补负例 |
+| 5 | Minor | `modeLabels` 对非法 gameType 会抛 | 加 `isGameType` 守卫；补 modeLabels 单测 |
+| 6 | Minor | 测试缺口（同人数不同变体、麻将模式标签、driver 单测） | 已补；currency 迁移 up/down 单测仍登记后续（DDL 简单且 tsc/真栈迁移门禁覆盖） |
+| 7 | Minor | 财务 PBK 标签与 agent 不一致 / 注释 | 登记；slice-16/18/25 求和注释同步后续清理 |
+
+复核：protocol 556、currency 628、user 530、room 1249、api-gateway 125、config 164、shared 22、conformance 单测 85 + build、admin 1074 / monitoring 303 全绿。

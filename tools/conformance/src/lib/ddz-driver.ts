@@ -383,12 +383,18 @@ export function pickHumanAction(view: PlayViewWire, humanSeat: number): HumanAct
     const card = extremeByRank(hand, 'min');
     return { kind: 'play', cards: [card], why: '首出（不能过牌）⇒ 最小单张' };
   }
-  if (item.cards.length === 1 && item.seat !== humanSeat) {
+  if (item.seat === humanSeat) {
+    // 2 人局：对手一次过牌即结束一墩，actionLog 仍保留「自己上一手 + 对手 pass」⇒
+    // 窗口里最后一张非 null 出牌是自己 ⇒ 这是**新墩领出**，必须出牌（不能 pass）。
+    const card = extremeByRank(hand, 'min');
+    return { kind: 'play', cards: [card], why: '自己最后出牌（新墩领出）⇒ 最小单张' };
+  }
+  if (item.cards.length === 1) {
     const beat = smallestBeatingSingle(hand, item.cards[0]!);
     if (beat !== null) return { kind: 'play', cards: [beat], why: '跟单张 ⇒ 最小可压单张' };
     return { kind: 'pass', why: '跟单张但压不过 ⇒ pass' };
   }
-  return { kind: 'pass', why: '多张牌型/自己最后出牌 ⇒ pass' };
+  return { kind: 'pass', why: '多张牌型 ⇒ pass' };
 }
 
 /**

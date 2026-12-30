@@ -206,6 +206,9 @@ describe('currency.apply 模式维度（gameVariant/playerCount）', () => {
     expect(() => validateCurrencyApply({ ...base, gameVariant: 'bogus' })).toThrow(/gameVariant 仅/);
     expect(() => validateCurrencyApply({ ...base, playerCount: 3 })).toThrow(/playerCount 必须为 mahjong 支持的整数人数/);
     expect(() => validateCurrencyApply({ ...base, gameType: 'doudizhu', playerCount: 4 })).toThrow(/playerCount 必须为 doudizhu 支持的整数人数/);
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'ermj', playerCount: 4 })).toThrow(/不匹配/);
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'xzdd', playerCount: 2 })).toThrow(/不匹配/);
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'tdh', playerCount: 2 })).not.toThrow();
   });
   it('新字段不入 request_hash', () => {
     const h = currencyApplyHash({ source: 'game_settle', entries: [{ ownerId: 'u-1', delta: -1 }] });

@@ -1688,7 +1688,27 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         wins: 85,
       });
 
+      // 同人数、不同变体分别判定：xzdd 4p 命中，xlch 4p 不命中（证明合并键含 variant）
+      db.mahjongWinRows = [
+        { user_id: 'u-mjv', variant: 'xzdd', player_count: 4, games: 10, wins: 10 },
+        { user_id: 'u-mjv', variant: 'xlch', player_count: 4, games: 10, wins: 0 },
+      ];
+      await mkSvc(
+        makeScanConfig({
+          mahjongMinGames: 5,
+          mahjongWinRateThreshold: 0.8,
+          mahjongWinRate4: 0.8,
+          mahjongMinGames4: 5,
+        }),
+      ).runScanOnce(T0);
+      const variantReasons = (
+        (callsByUser()['u-mjv']?.reasons ?? []) as Array<{ detail?: { gameType?: string; variant?: string; playerCount?: number } }>
+      ).filter((r) => r.detail?.gameType === 'mahjong');
+      expect(variantReasons).toHaveLength(1);
+      expect(variantReasons[0]!.detail).toMatchObject({ variant: 'xzdd', playerCount: 4 });
+
       // 2p 最少局数 500 → 不命中（4p 仍不命中）⇒ 分数 0
+      reviews.applyScanResult.mockClear();
       const zero = await mkSvc(
         makeScanConfig({
           minGames: 100,

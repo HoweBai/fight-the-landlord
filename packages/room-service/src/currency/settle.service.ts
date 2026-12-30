@@ -1374,7 +1374,7 @@ export class SettleService {
         preBalances: new Map(),
         // 多玩法（Task 2.5 / N2）：从**条目**取（旧条目缺字段 ⇒ 斗地主/3）。
         gameType,
-        playerCount: entry.playerCount ?? 3,
+        playerCount: entry.playerCount ?? (entry.seats.length > 0 ? entry.seats.length : 3),
         // 血流 T19：变体也从条目取（旧麻将条目缺字段 ⇒ xzdd）。
         variant,
       });
@@ -1392,7 +1392,7 @@ export class SettleService {
           `outbox resend terminal (code ${err.code}; money_delta stays NULL)`,
           err,
           variant,
-          entry.playerCount ?? 3,
+          entry.playerCount ?? (entry.seats.length > 0 ? entry.seats.length : 3),
         );
         return;
       }
@@ -1421,7 +1421,7 @@ export class SettleService {
     }
     try {
       // 多玩法（Task 2.5 / H6）：从**条目**取（旧条目缺字段 ⇒ 斗地主/3）。
-      const playerCount = entry.playerCount ?? 3;
+      const playerCount = entry.playerCount ?? (entry.deltas.length > 0 ? entry.deltas.length : 3);
       const meta = gameMetaOf(gameType, playerCount);
       const { matched } = await this.record.moneyDelta({
         roomCode: entry.roomCode,

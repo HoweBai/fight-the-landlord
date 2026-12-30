@@ -6,6 +6,7 @@ import {
   gameStartFailuresTotal,
   gamesEndedTotal,
   gamesStartedTotal,
+  modeLabels,
   recordOutboxOldestSeconds,
   recordOutboxResendTotal,
   recordOutboxSize,
@@ -65,5 +66,27 @@ describe('room 指标定义（A1）', () => {
         result: 'abandoned',
       }),
     ).toBe(1);
+  });
+});
+
+describe('2026-12-30 夜：modeLabels 归一', () => {
+  it('非麻将 variant 恒空；麻将缺省 xzdd；人数缺省/非法按玩法默认且不抛', () => {
+    expect(modeLabels('doudizhu', undefined, undefined)).toEqual({ variant: '', player_count: '3' });
+    expect(modeLabels('doudizhu', 'xzdd', 2)).toEqual({ variant: '', player_count: '2' });
+    expect(modeLabels('paodekuai', 'xzdd', 4)).toEqual({ variant: '', player_count: '4' });
+    expect(modeLabels('mahjong', undefined, undefined)).toEqual({ variant: 'xzdd', player_count: '4' });
+    expect(modeLabels('mahjong', 'ermj', 2)).toEqual({ variant: 'ermj', player_count: '2' });
+    expect(modeLabels('mahjong', 'bogus', 4)).toEqual({ variant: 'xzdd', player_count: '4' });
+    expect(modeLabels('mahjong', 'xzdd', 3)).toEqual({ variant: 'xzdd', player_count: '4' });
+    expect(modeLabels('unknown-game' as never, 'x', 9)).toEqual({ variant: '', player_count: '3' });
+  });
+
+  it('麻将/2 人标签可精确写入并读回', async () => {
+    incGame(gamesStartedTotal, 'mahjong', 1, modeLabels('mahjong', 'ermj', 2));
+    expect(
+      await exactSeriesValue(gamesStartedTotal, {
+        game_type: 'mahjong', variant: 'ermj', player_count: '2',
+      }),
+    ).toBeGreaterThan(0);
   });
 });
