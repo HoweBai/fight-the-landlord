@@ -1,8 +1,11 @@
 // packages/user-service/src/users/admin-users.controller.ts
-import { Controller, Get, Inject, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Inject, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { XAdminGuard } from '../http/x-admin.guard';
-import { httpException } from '../http/errors';
+import { httpException, toHttpException } from '../http/errors';
+import { DomainError } from '../http/errors';
+import { adminActorOf, type AdminRequest } from '../http/x-admin.guard';
+import { AccountSecurityService } from './account-security.service';
 import { UsersRepository } from './users.repository';
 import { ONLINE_TTL_MS, ONLINE_USERS_KEY } from '@fight-the-landlord/shared';
 import type { Redis } from 'ioredis';
@@ -37,6 +40,7 @@ export class AdminUsersController {
   constructor(
     private readonly usersRepo: UsersRepository,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly accountSecurity: AccountSecurityService,
   ) {}
 
   /**
@@ -68,6 +72,31 @@ export class AdminUsersController {
    *   先例复制——驱动回值型别容错）；`nickname` 可 null，原样透传；
    * - **读端点不强求 actor 头**（规格 §2.7 尾句裁定）：守卫只管 `X-Admin: '1'`。
    */
+  /**
+   * 账号安全闭环：客服/管理面重置玩家密码（policy P14：super_admin | operator）。
+   * 生成一次性初始密码仅返回一次（`Cache-Control: no-store`），写审计/强制首登改密/吊销会话。
+   * actor 由 `XAdminGuard` 对写方法 fail-closed 校验（`X-Admin-Actor`）。
+   */
+  @Post(':userId/reset-password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async resetPassword(
+    @Param('userId') userId: string,
+    @Req() req: AdminRequest,
+  ) {
+    if (typeof userId !== 'string' || userId.length < 1 || userId.length > 36) {
+      throw httpException(ErrCode.BAD_PARAM, 'userId 非法：长度须为 1–36');
+    }
+    const actor = adminActorOf(req);
+    try {
+      const data = await this.accountSecurity.resetPassword(userId, actor);
+      return { code: ErrCode.OK, data };
+    } catch (err) {
+      if (err instanceof DomainError) throw toHttpException(err);
+      throw err;
+    }
+  }
+
   @Get(':userId')
   async detail(@Param('userId') userId: string) {
     if (typeof userId !== 'string' || userId.length < 1 || userId.length > 36) {

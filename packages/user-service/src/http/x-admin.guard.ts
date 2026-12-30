@@ -43,7 +43,7 @@ export interface AdminRequest {
  *    校验通过后写入 `req.adminActor` 供 handler 消费（`adminActorOf`）。审计写面**绝不
  *    回退**默认值——回退就是身份伪造面。
  *  - **读端点不强求该头**（无头/非法头都放行；也无 handler 消费它）：本服务现有读写两面
- *    = `AdminUsersController`（只读）+ `AdminRiskController`（读三 + 写一）。
+ *    = `AdminUsersController`（查询 + 客服重置密码写面）+ `AdminRiskController`（读三 + 写一）。
  *  - 判定按 **HTTP 方法**（非路由名）：新增写端点自动落进写面，无需再改本文件。
  *
  * ⚠️ 与 config-service 复制件的**唯一差异**：本服务**没有**管理登录端点、也没有任何需要

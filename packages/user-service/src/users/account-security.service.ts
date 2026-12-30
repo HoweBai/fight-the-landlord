@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import type { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
 import { ErrCode } from '@fight-the-landlord/protocol';
@@ -27,6 +28,14 @@ export const USER_PASSWORD_LOCK_SQL =
 /** 改密 CAS 更新：仅当哈希仍是刚校验过的旧哈希时写入（防并发覆盖）。 */
 export const USER_PASSWORD_CAS_UPDATE_SQL =
   'UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ? AND passwordHash = ?';
+
+/** 客服重置：写入新哈希并置首登强制改密。 */
+export const USER_RESET_UPDATE_SQL =
+  'UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?';
+
+/** 客服重置审计（非风控队列动作；复用 risk_actions；detail 不写密码/哈希/虚假撤销结果）。 */
+export const PASSWORD_RESET_AUDIT_INSERT_SQL =
+  "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'password_reset', ?, NULL, NULL, ?)";
 
 const UPSTREAM_MESSAGE = '服务暂时不可用，请稍后重试';
 
@@ -159,6 +168,77 @@ export class AccountSecurityService {
     await this.revokeReauthTickets(outcome.id);
     if (userId !== outcome.id) await this.revokeReauthTickets(userId);
     return { relogin: true };
+  }
+
+  /**
+   * 客服/管理面重置玩家密码：生成 12 位一次性初始密码（仅调用方返回一次），事务内锁定读、
+   * 更新哈希 + mustChangePassword=1、写 `risk_actions(password_reset)`、提交前预撤销会话；
+   * commit 后复核撤销、清失败桶/reauth 票据。不把密码/哈希写入日志或审计。
+   */
+  async resetPassword(userId: string, actor: string): Promise<{ password: string }> {
+    const password = randomBytes(9).toString('base64url');
+    const hash = await bcrypt.hash(password, this.saltRounds);
+    let outcome: { id: string; phone: string };
+    try {
+      outcome = await this.dataSource.transaction(async (manager) => {
+        const rows = (await manager.query(USER_PASSWORD_LOCK_SQL, [userId])) as PasswordRow[];
+        if (rows.length === 0) {
+          throw new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户');
+        }
+        const row = rows[0]!;
+        const id = String(row.id);
+        const phone = String(row.phone);
+        await manager.query(USER_RESET_UPDATE_SQL, [hash, id]);
+        await manager.query(PASSWORD_RESET_AUDIT_INSERT_SQL, [
+          id,
+          actor,
+          JSON.stringify({ mustChangePassword: true }),
+        ]);
+        // 提交前预撤销：失败则回滚（密码/标志/审计均不变，不返回密码）。
+        await revokeAllSessions(this.redis, id);
+        return { id, phone };
+      });
+    } catch (err) {
+      if (err instanceof DomainError) throw err;
+      this.logger.error(
+        `resetPassword failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
+    }
+
+    try {
+      await revokeAllSessions(this.redis, outcome.id);
+    } catch (err) {
+      this.logger.error(
+        `post-commit session revoke failed for ${outcome.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    await clearAuthFailures(
+      this.redis,
+      authLoginKey(outcome.phone),
+      authLoginLockKey(outcome.phone),
+      'password-reset',
+      this.logger,
+    );
+    await clearAuthFailures(
+      this.redis,
+      authReauthKey(outcome.id),
+      authReauthLockKey(outcome.id),
+      'password-reset',
+      this.logger,
+    );
+    if (userId !== outcome.id) {
+      await clearAuthFailures(
+        this.redis,
+        authReauthKey(userId),
+        authReauthLockKey(userId),
+        'password-reset',
+        this.logger,
+      );
+    }
+    await this.revokeReauthTickets(outcome.id);
+    if (userId !== outcome.id) await this.revokeReauthTickets(userId);
+    return { password };
   }
 
   private async revokeReauthTickets(userId: string): Promise<void> {

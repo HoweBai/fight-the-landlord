@@ -41,6 +41,8 @@ import type { AddressInfo } from 'node:net';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { AdminUsersController } from '../src/users/admin-users.controller';
 import { UsersRepository } from '../src/users/users.repository';
+import { AccountSecurityService } from '../src/users/account-security.service';
+import { DomainError } from '../src/http/errors';
 import { REDIS } from '../src/auth/token.service';
 
 @Module({})
@@ -51,16 +53,19 @@ describe('AdminUsersController（T6 / §2.6：GET /api/admin/users/lookup）', (
   let url: string;
   let findByPhone: ReturnType<typeof vi.fn>;
   let findById: ReturnType<typeof vi.fn>;
+  let resetPassword: ReturnType<typeof vi.fn>;
 
   beforeAll(async () => {
     findByPhone = vi.fn(async () => null);
     findById = vi.fn(async () => null);
+    resetPassword = vi.fn(async () => ({ password: 'initPass1234' }));
     const module: DynamicModule = {
       module: ProbeModule,
       controllers: [AdminUsersController],
       providers: [
         { provide: UsersRepository, useValue: { findByPhone, findById } },
         { provide: REDIS, useValue: { zscore: vi.fn(async () => null) } },
+        { provide: AccountSecurityService, useValue: { resetPassword } },
       ],
     };
     app = await NestFactory.create(module, { logger: false });
@@ -86,6 +91,14 @@ describe('AdminUsersController（T6 / §2.6：GET /api/admin/users/lookup）', (
   ): Promise<{ status: number; body: any }> => {
     const res = await fetch(`${url}${path}`, { headers });
     return { status: res.status, body: await res.json().catch(() => null) };
+  };
+
+  const post = async (
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; headers: Headers; body: any }> => {
+    const res = await fetch(`${url}${path}`, { method: 'POST', headers });
+    return { status: res.status, headers: res.headers, body: await res.json().catch(() => null) };
   };
 
   it('🔴 fail-closed：缺 X-Admin ⇒ 401 + 10002，且**碰不到 handler**（零仓储调用）', async () => {
@@ -246,6 +259,62 @@ describe('AdminUsersController（T6 / §2.6：GET /api/admin/users/lookup）', (
       expect(status).toBe(404);
       expect(body.code).toBe(ErrCode.USER_NOT_FOUND);
       expect(findById).toHaveBeenCalledWith(oddCharset); // 原样传给仓储（无归一/无预拒）
+    });
+  });
+
+  describe('账号安全闭环：POST /api/admin/users/:userId/reset-password', () => {
+    const WRITE = { 'x-admin': '1', 'x-admin-actor': 'operator-1' };
+
+    it('fail-closed：缺 X-Admin / 非 1 ⇒ 401；缺或非法 actor ⇒ 401（不调 service）', async () => {
+      const noAdmin = await post('/api/admin/users/u-1/reset-password', { 'x-admin-actor': 'op' });
+      expect(noAdmin.status).toBe(401);
+      expect(noAdmin.body.code).toBe(10002);
+
+      const badActorHeaders: Array<Record<string, string>> = [
+        { 'x-admin': '1' },
+        { 'x-admin': '1', 'x-admin-actor': '' },
+        { 'x-admin': '1', 'x-admin-actor': 'bad actor!' },
+      ];
+      for (const headers of badActorHeaders) {
+        const res = await post('/api/admin/users/u-1/reset-password', headers);
+        expect(res.status, JSON.stringify(headers)).toBe(401);
+        expect(res.body.message).toBe('管理身份缺失');
+      }
+      expect(resetPassword).not.toHaveBeenCalled();
+    });
+
+    it('userId 长度 0/37 ⇒ 400 + 10001 且零 service 调用', async () => {
+      const tooLong = 'a'.repeat(37);
+      const res = await post(`/api/admin/users/${tooLong}/reset-password`, WRITE);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        code: ErrCode.BAD_PARAM,
+        message: 'userId 非法：长度须为 1–36',
+        data: null,
+      });
+      expect(resetPassword).not.toHaveBeenCalled();
+    });
+
+    it('成功 ⇒ 200 {code:0,data:{password}} + Cache-Control: no-store；actor 来自 guard', async () => {
+      const res = await post('/api/admin/users/u-1/reset-password', WRITE);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ code: ErrCode.OK, data: { password: 'initPass1234' } });
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(resetPassword).toHaveBeenCalledWith('u-1', 'operator-1');
+    });
+
+    it('DomainError 映射：404 USER_NOT_FOUND / 503 UPSTREAM_UNAVAILABLE', async () => {
+      resetPassword.mockRejectedValueOnce(new DomainError(ErrCode.USER_NOT_FOUND, '未找到该用户'));
+      const miss = await post('/api/admin/users/ghost/reset-password', WRITE);
+      expect(miss.status).toBe(404);
+      expect(miss.body).toEqual({ code: ErrCode.USER_NOT_FOUND, message: '未找到该用户', data: null });
+
+      resetPassword.mockRejectedValueOnce(
+        new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试'),
+      );
+      const down = await post('/api/admin/users/u-1/reset-password', WRITE);
+      expect(down.status).toBe(503);
+      expect(down.body.code).toBe(ErrCode.UPSTREAM_UNAVAILABLE);
     });
   });
 });

@@ -320,5 +320,135 @@ describe('AccountSecurityService.changePassword', () => {
   });
 });
 
+
+describe('AccountSecurityService.resetPassword', () => {
+  let redis: ReturnType<typeof makeRedis>;
+  let oldHash: string;
+
+  beforeEach(async () => {
+    redis = makeRedis();
+    logger.warn.mockClear();
+    logger.error.mockClear();
+    oldHash = await bcrypt.hash('oldpass1', 4);
+  });
+
+  function makeService(db: ReturnType<typeof makeDb>) {
+    const svc = new AccountSecurityService(redis as never, db.dataSource as never);
+    (svc as unknown as { logger: typeof logger }).logger = logger;
+    (svc as unknown as { saltRounds: number }).saltRounds = 4;
+    return svc;
+  }
+
+  it('成功：随机 12 位初始密码、新 hash、mustChange=1、风险审计（不含密码/哈希）、预撤销+复核、清桶/reauth 票据', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    redis.sets.set(sessionIndexKey('u1'), new Set(['old-jti']));
+    redis.store.set(sessionKey('old-jti'), '1');
+    redis.store.set('reauth:u1:t-old', '1');
+    redis.store.set(authLoginKey('13800000001'), '3');
+    redis.store.set(authReauthKey('u1'), '2');
+    const svc = makeService(db);
+
+    const res = await svc.resetPassword('u1', 'operator-1');
+    expect(res.password).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(db.row!.mustChangePassword).toBe(1);
+    expect(db.row!.passwordHash).not.toBe(oldHash);
+    expect(await bcrypt.compare(res.password, db.row!.passwordHash)).toBe(true);
+
+    expect(db.calls[0]).toEqual({
+      sql: 'SELECT id, phone, passwordHash, mustChangePassword FROM users WHERE id = ? FOR UPDATE',
+      params: ['u1'],
+    });
+    expect(db.calls[1]).toEqual({
+      sql: 'UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?',
+      params: [db.row!.passwordHash, 'u1'],
+    });
+    expect(db.audits).toHaveLength(1);
+    expect(db.audits[0]!.sql).toBe(
+      "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'password_reset', ?, NULL, NULL, ?)",
+    );
+    const [auditUser, auditActor, auditDetail] = db.audits[0]!.params as [string, string, string];
+    expect(auditUser).toBe('u1');
+    expect(auditActor).toBe('operator-1');
+    expect(JSON.parse(auditDetail)).toEqual({ mustChangePassword: true });
+    expect(auditDetail).not.toContain(res.password);
+    expect(auditDetail).not.toContain(db.row!.passwordHash);
+
+    expect(redis.store.has(sessionKey('old-jti'))).toBe(false);
+    expect(redis.store.get(sessionVersionKey('u1'))).toBe('2');
+    expect(redis.store.has('reauth:u1:t-old')).toBe(false);
+    expect(redis.store.has(authLoginKey('13800000001'))).toBe(false);
+    expect(redis.store.has(authReauthKey('u1'))).toBe(false);
+  });
+
+  it('每次生成不同初始密码；规范 row.id/phone 用于 Redis/审计/扫描（输入大写路径）', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    db.manager.query.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      db.calls.push({ sql, params });
+      if (sql.startsWith('SELECT') && sql.includes('FROM users')) return [{ ...db.row! }];
+      if (sql.startsWith('UPDATE users SET passwordHash')) {
+        db.setRow({ ...db.row!, passwordHash: String(params[0]), mustChangePassword: 1 });
+        return { affectedRows: 1 };
+      }
+      if (sql.startsWith('INSERT INTO risk_actions')) {
+        db.audits.push({ sql, params });
+        return { affectedRows: 1 };
+      }
+      throw new Error('unexpected');
+    });
+    redis.store.set('reauth:u1:canonical', '1');
+    redis.store.set('reauth:U1:upper', '1');
+    const svc = makeService(db);
+
+    const first = await svc.resetPassword('U1', 'op');
+    const second = await svc.resetPassword('U1', 'op');
+    expect(first.password).not.toBe(second.password);
+    expect(redis.store.has(sessionVersionKey('u1'))).toBe(true);
+    expect(redis.store.has(sessionVersionKey('U1'))).toBe(false);
+    expect(redis.store.has('reauth:u1:canonical')).toBe(false);
+    for (const a of db.audits) expect(a.params[0]).toBe('u1');
+  });
+
+  it('用户不存在 ⇒ 404，零更新/零审计/零撤销', async () => {
+    const db = makeDb(null);
+    const svc = makeService(db);
+    await expect(svc.resetPassword('ghost', 'op')).rejects.toMatchObject({
+      code: ErrCode.USER_NOT_FOUND,
+      message: '未找到该用户',
+    });
+    expect(db.audits).toHaveLength(0);
+    expect(db.calls.filter((c) => c.sql.startsWith('UPDATE'))).toHaveLength(0);
+    expect(redis.store.has(sessionVersionKey('ghost'))).toBe(false);
+  });
+
+  it('预撤销失败 ⇒ 回滚（密码/标志/审计均不变）并 503，不返回密码', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    redis.eval.mockRejectedValueOnce(new Error('redis down'));
+    const svc = makeService(db);
+    await expect(svc.resetPassword('u1', 'op')).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    expect(db.row!.passwordHash).toBe(oldHash);
+    expect(db.row!.mustChangePassword).toBe(0);
+    expect(db.audits).toHaveLength(0);
+    expect(redis.store.has(sessionVersionKey('u1'))).toBe(false);
+  });
+
+  it('提交后复核撤销失败仍返回一次性密码（预撤销已生效）并记录 error', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    const svc = makeService(db);
+    const realEval = redis.eval.getMockImplementation()!;
+    redis.eval.mockImplementation(async (...args: Parameters<typeof realEval>) => {
+      if (args[0] === REVOKE_ALL_SESSIONS_LUA && redis.store.get(sessionVersionKey('u1')) === '1') {
+        throw new Error('post-commit down');
+      }
+      return realEval(...args);
+    });
+    const res = await svc.resetPassword('u1', 'op');
+    expect(res.password).toHaveLength(12);
+    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1');
+    expect(logger.error).toHaveBeenCalled();
+  });
+});
+
 // Logger 隔离：AccountSecurityService 构造时创建自己的 Logger，测试用实例字段替换。
 void Logger;
