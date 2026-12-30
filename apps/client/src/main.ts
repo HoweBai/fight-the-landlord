@@ -46,7 +46,7 @@ import { io } from 'socket.io-client';
 import App from './App.vue';
 import { createSocketIoFactory } from './net/transport';
 import { selectTransportSelection } from './net/mp-transport';
-import { startGameSession } from './composables/useGameSession';
+import { primeGameSessionFactory, startGameSession } from './composables/useGameSession';
 import { startVersionCheck } from './composables/useVersionCheck';
 import { useAuthStore } from './stores/auth';
 import { reportError } from './observability/reporter';
@@ -68,7 +68,12 @@ export function createApp() {
 
   const socketFactory = createSocketIoFactory(io, selectTransportSelection());
   try {
-    startGameSession(socketFactory);
+    if (auth.mustChangePassword) {
+      // 强制首登改密：mcp 令牌不得建 WS；仅保存工厂，改密重登后再 restartGameSession。
+      primeGameSessionFactory(socketFactory);
+    } else {
+      startGameSession(socketFactory);
+    }
   } catch (error) {
     // 此处抛错会冒到 uni 引导层（createApp 调用点），那时 App.vue 的 onError 还没接上；
     // 先过 reporter（未配置端点时 console.warn），再原样抛出保持既有失败语义。

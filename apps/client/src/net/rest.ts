@@ -50,6 +50,8 @@ export interface AuthUser {
    * 回落（昵称 → 手机号 → userId）交给 `auth.displayName`。
    */
   nickname?: string | null;
+  /** 账号安全闭环：客服重置后首登强制改密（旧服务端缺省按 false）。 */
+  mustChangePassword?: boolean;
 }
 
 /** R25：认证接口恒返回 refresh token，客户端不解析有效期（`expiresIn` 不返回）。 */
@@ -199,6 +201,23 @@ export function register(
  */
 export function reauth(password: string): Promise<RestResponse<{ ticket: string }>> {
   return authedRequest<{ ticket: string }>('POST', '/auth/reauth', { password });
+}
+
+/**
+ * 账号安全闭环：修改登录密码（`POST /api/users/me/password`）。
+ *
+ * 成功后服务端吊销该账号全部会话，调用方必须清本地会话并重新登录。`authedRequest`
+ * 只在收到 10004（请求未到下游/令牌过期）时先 refresh 再重放一次；改密成功响应直接返回，
+ * 不会重放第二遍（网络响应丢失也不会自动重试），因此无重复改密副作用。
+ */
+export function changePassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<RestResponse<{ relogin: true }>> {
+  return authedRequest<{ relogin: true }>('POST', '/users/me/password', {
+    oldPassword,
+    newPassword,
+  });
 }
 
 /**

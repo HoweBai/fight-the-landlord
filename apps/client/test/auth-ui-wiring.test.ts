@@ -1039,6 +1039,7 @@ describe('login.vue 登录成功后重建会话', () => {
       // Task 2R：展示资料与令牌**同一次写入**（`applySession` 的持久化带上这两项）
       phone: '13800000000',
       nickname: '',
+      mustChangePassword: false,
     });
     expect(useAuthStore().page).toBe('lobby');
   });

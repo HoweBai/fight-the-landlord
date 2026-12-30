@@ -76,6 +76,7 @@ describe('② 持久化往返：刷新页面名字不丢（本条是唯一证据
       userId: 'u1',
       phone: '13800000000',
       nickname: '阿豆',
+      mustChangePassword: false,
     });
 
     // 模拟「刷新页面」：**另一个** store 实例从存储恢复（当前实例的状态不参与）

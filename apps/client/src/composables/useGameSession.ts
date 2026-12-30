@@ -124,6 +124,15 @@ export function isGameSessionReady(): boolean {
  * 的 R36 钩子）以及 `restartGameSession()`（登录后重建）。后者顺带复位是**正确**的语义 ——
  * 刚登录的会话不存在任何对局。
  */
+/**
+ * 账号安全闭环：只记住 socket 工厂、暂不建连（强制改密态冷启动用）。
+ * 改密成功 → 重新登录后 `restartGameSession()` 依赖 `storedFactory`，故必须先 prime；
+ * 未 prime 时 `restartGameSession()` 仍按既有契约抛「会话尚未初始化」。
+ */
+export function primeGameSessionFactory(socketFactory: SocketFactory): void {
+  storedFactory = socketFactory;
+}
+
 export function stopGameSession(): void {
   idleWatchController?.stop();
   idleWatchController = null;

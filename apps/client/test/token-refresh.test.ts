@@ -205,7 +205,7 @@ describe('net/token-refresh：doRefresh 五态 & 单飞 & 代数交错', () => {
     const { clientConfig } = await import('../src/config');
     clientConfig.token = oldToken;
     const { saveSession, loadSession } = await import('../src/net/storage');
-    saveSession({ accessToken: oldToken, refreshToken: 'r1', userId: 'u1', phone: '13800000000', nickname: 'Alice' });
+    saveSession({ accessToken: oldToken, refreshToken: 'r1', userId: 'u1', phone: '13800000000', nickname: 'Alice', mustChangePassword: true });
 
     vi.stubGlobal(
       'fetch',
@@ -222,6 +222,7 @@ describe('net/token-refresh：doRefresh 五态 & 单飞 & 代数交错', () => {
     // 展示资料原样带过去（续期不会擦掉 nickname）
     expect(stored?.phone).toBe('13800000000');
     expect(stored?.nickname).toBe('Alice');
+    expect(stored?.mustChangePassword).toBe(true);
   });
 
   it('refresh 返回 10004 → invalid（确定性拒绝）', async () => {

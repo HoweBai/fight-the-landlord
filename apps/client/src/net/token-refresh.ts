@@ -275,6 +275,8 @@ async function doRefresh(): Promise<TokenRenewResult> {
       // 轮换只换令牌——展示资料原样带过去（否则「令牌静默续期」会顺手把名字擦掉）
       phone: stored.phone,
       nickname: stored.nickname,
+      // 账号安全闭环：refresh 轮换必须保留强制改密标志（否则重启/回前台会丢强制页）
+      mustChangePassword: stored.mustChangePassword === true,
     });
     return 'rotated';
   }

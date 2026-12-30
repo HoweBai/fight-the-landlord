@@ -49,6 +49,8 @@ export const useAuthStore = defineStore('auth', {
     loggedIn: false,
     /** 登录/注册的错误提示（人类可读，来自服务端 message，仅供展示）。 */
     error: '' as string,
+    /** 账号安全闭环：客服重置后的首登强制改密态（本地持久化 + 服务端 mcp 双重防线）。 */
+    mustChangePassword: false as boolean,
     page: 'login' as RouteName,
   }),
 
@@ -85,9 +87,10 @@ export const useAuthStore = defineStore('auth', {
       // Task 2R：展示资料与令牌一起恢复 —— 老会话读成 `''`（`displayName` 回落到 `userId`）。
       this.phone = stored.phone;
       this.nickname = stored.nickname;
+      this.mustChangePassword = stored.mustChangePassword === true;
       clientConfig.token = stored.accessToken;
       this.loggedIn = true;
-      this.page = 'lobby';
+      this.page = this.mustChangePassword ? 'login' : 'lobby';
       return true;
     },
 
@@ -218,6 +221,7 @@ export const useAuthStore = defineStore('auth', {
        */
       this.phone = result.user.phone ?? '';
       this.nickname = result.user.nickname ?? '';
+      this.mustChangePassword = result.user.mustChangePassword === true;
       clientConfig.token = result.accessToken;
       saveSession({
         accessToken: result.accessToken,
@@ -225,10 +229,16 @@ export const useAuthStore = defineStore('auth', {
         userId: result.user.id,
         phone: this.phone,
         nickname: this.nickname,
+        mustChangePassword: this.mustChangePassword,
       });
       this.loggedIn = true;
       this.error = '';
-      this.navigate('lobby');
+      if (this.mustChangePassword) {
+        // 强制改密：留在登录页（不改页面栈）；正常登录才跳大厅。
+        this.page = 'login';
+      } else {
+        this.navigate('lobby');
+      }
     },
 
     /**
@@ -258,6 +268,7 @@ export const useAuthStore = defineStore('auth', {
       // 资料同样要清：否则「登出 → 换个人登录」的瞬间顶栏会显示**上一个人**的名字。
       this.nickname = '';
       this.phone = '';
+      this.mustChangePassword = false;
       clientConfig.token = '';
       this.loggedIn = false;
       this.navigate('login');
@@ -343,6 +354,46 @@ export const useAuthStore = defineStore('auth', {
         reportError('auth.signOut', error);
       }
       this.clearLocalSession();
+    },
+
+    /**
+     * 账号安全闭环：修改密码（旧密码 + 新密码）。成功 ⇒ 服务端已吊销全部会话，
+     * 清本地会话（销毁 WS、回登录页）并提示重新登录；失败 ⇒ 按业务码映射人话到 `error`
+     * （10004/10002/10005 清本地会话回登录页，其余保留会话供重试）。
+     */
+    async changePassword(oldPassword: string, newPassword: string): Promise<boolean> {
+      this.error = '';
+      try {
+        const res = await rest.changePassword(oldPassword, newPassword);
+        if (res.code === 0) {
+          this.clearLocalSession('密码已修改，请重新登录');
+          return true;
+        }
+        if (
+          res.code === ErrCode.TOKEN_EXPIRED ||
+          res.code === ErrCode.UNAUTHENTICATED ||
+          res.code === ErrCode.TOKEN_INVALID
+        ) {
+          this.clearLocalSession('登录状态已失效，请重新登录');
+          return false;
+        }
+        if (res.code === ErrCode.BAD_CREDENTIALS) {
+          this.error = res.message || '旧密码错误';
+        } else if (res.code === ErrCode.RATE_LIMITED) {
+          this.error = '尝试次数过多，请稍后再试';
+        } else if (res.code === ErrCode.BAD_PARAM) {
+          this.error = res.message || '请检查填写的内容';
+        } else if (res.code === ErrCode.UPSTREAM_UNAVAILABLE) {
+          this.error = '服务暂时不可用，请稍后重试';
+        } else {
+          this.error = res.message || '修改密码失败，请稍后重试';
+        }
+        return false;
+      } catch (error) {
+        this.error = '修改密码失败，请稍后重试';
+        reportError('auth.changePassword', error);
+        return false;
+      }
     },
 
     /**

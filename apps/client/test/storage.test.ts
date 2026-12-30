@@ -58,6 +58,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
       userId: 'u1',
       phone: '13800000000',
       nickname: '阿豆',
+      mustChangePassword: false,
     });
     clearSession();
     expect(loadSession()).toBeNull();
@@ -118,6 +119,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
       userId: 'u1',
       phone: '',
       nickname: '',
+      mustChangePassword: false,
     });
   });
 
