@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Logger, UnauthorizedException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger, createTraceMiddleware } from '@fight-the-landlord/shared';
 import { JwtMiddleware } from '../src/auth/jwt.middleware';
+import { isMustChangeAllowed } from '../src/auth/public-paths';
 import type { SessionGuard } from '../src/auth/session.guard';
 
 /**
@@ -354,7 +355,7 @@ describe('JwtMiddleware', () => {
 
       expect(err!.getStatus()).toBe(401);
       expect(err!.getResponse()).toMatchObject({ code: 10004, data: null });
-      expect(session.isActive).toHaveBeenCalledWith('revoked-jti');
+      expect(session.isActive).toHaveBeenCalledWith('revoked-jti', 'user-123', 0);
     });
 
     it('stays 401 on a second request with the same revoked token (幂等)', async () => {
@@ -384,6 +385,75 @@ describe('JwtMiddleware', () => {
         data: null,
       });
       expect(next).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('账号安全闭环：会话版本参数与 mcp 强制改密门禁', () => {
+    it('isActive 传入 (jti, sub, ver ?? 0)；ver 显式值透传', async () => {
+      mockJwtService.verify.mockReturnValue(validPayload({ ver: 3 }));
+      const req = makeReq({ headers: { authorization: 'Bearer valid-token' } });
+      await middleware.use(req as never, {} as never, vi.fn());
+      expect(session.isActive).toHaveBeenCalledWith('jti-1', 'user-123', 3);
+      expect(req.headers['x-user-id']).toBe('user-123');
+    });
+
+    it('mcp=true 时仅放行 POST /api/users/me/password 与 POST /api/auth/logout', async () => {
+      for (const [method, path] of [
+        ['POST', '/api/users/me/password'],
+        ['POST', '/api/auth/logout'],
+      ] as const) {
+        mockJwtService.verify.mockReturnValue(validPayload({ mcp: true }));
+        const req = makeReq({ method, originalUrl: path, url: path, headers: { authorization: 'Bearer t' } });
+        const next = vi.fn();
+        await middleware.use(req as never, {} as never, next);
+        expect(next, `${method} ${path}`).toHaveBeenCalled();
+      }
+    });
+
+    it('mcp=true 拦截业务/支付/再认证/配置/WS 之外的已认证路径（403 + 10003，不 next）', async () => {
+      for (const [method, path] of [
+        ['GET', '/api/rooms'],
+        ['GET', '/api/config'],
+        ['GET', '/api/records/mine'],
+        ['GET', '/api/pay/orders/mine'],
+        ['POST', '/api/pay/withdrawals'],
+        ['POST', '/api/auth/reauth'],
+        ['GET', '/api/card-counter/status'],
+      ] as const) {
+        mockJwtService.verify.mockReturnValue(validPayload({ mcp: true }));
+        const req = makeReq({ method, originalUrl: path, url: path, headers: { authorization: 'Bearer t' } });
+        const next = vi.fn();
+        const err = await useAndCatch(req);
+        expect(err, `${method} ${path}`).not.toBeNull();
+        expect(err!.getStatus(), `${method} ${path}`).toBe(403);
+        expect(err!.getResponse(), `${method} ${path}`).toMatchObject({ code: 10003, data: null });
+        expect(next).not.toHaveBeenCalled();
+      }
+    });
+
+    it('mcp 白名单：非 POST/尾斜杠/编码/大小写变体/其他路径全部 fail-closed', () => {
+      expect(isMustChangeAllowed('POST', '/api/users/me/password')).toBe(true);
+      expect(isMustChangeAllowed('POST', '/api/auth/logout')).toBe(true);
+      for (const [method, path] of [
+        ['GET', '/api/users/me/password'],
+        ['POST', '/api/users/me/password/'],
+        ['POST', '/api/auth/logout/'],
+        ['POST', '/API/USERS/ME/PASSWORD'],
+        ['POST', '/API/AUTH/LOGOUT'],
+        ['POST', '/api/users/me/password%2F'],
+        ['POST', '/api/users/me/passwordx'],
+        ['POST', '/api/users/me'],
+      ] as const) {
+        expect(isMustChangeAllowed(method, path), `${method} ${path}`).toBe(false);
+      }
+    });
+
+    it('非 mcp 旧令牌（无 mcp 字段）行为不变', async () => {
+      mockJwtService.verify.mockReturnValue(validPayload());
+      const req = makeReq({ originalUrl: '/api/rooms', url: '/api/rooms', headers: { authorization: 'Bearer t' } });
+      const next = vi.fn();
+      await middleware.use(req as never, {} as never, next);
+      expect(next).toHaveBeenCalled();
     });
   });
 

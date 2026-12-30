@@ -231,7 +231,7 @@ describe('API Gateway (HTTP security boundary)', () => {
     const res = await authed('/api/rooms');
     expect(res.status).toBe(401);
     expect(await res.json()).toMatchObject({ code: 10004, data: null });
-    expect(session.isActive).toHaveBeenCalledWith('revoked-jti');
+    expect(session.isActive).toHaveBeenCalledWith('revoked-jti', 'u1', 0);
     expect(proxy.forwardToRoomSvc).not.toHaveBeenCalled();
   });
 

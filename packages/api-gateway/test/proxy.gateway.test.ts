@@ -321,9 +321,25 @@ describe('ProxyGateway (WS proxy)', () => {
       const client = makeClient();
       await gateway.handleConnection(client);
 
-      expect(session.isActive).toHaveBeenCalledWith('jti-1');
+      expect(session.isActive).toHaveBeenCalledWith('jti-1', 'user-1', 0);
       expect(client.disconnect).not.toHaveBeenCalled();
       expect(gateway['peerSockets'].get('client-1')).toBeDefined();
+    });
+
+    it('握手透传 sub/ver，且 mcp=true 强制改密令牌被拒绝（FORBIDDEN，不建下游连接）', async () => {
+      jwt.verify.mockReturnValue(accessPayload({ ver: 2 }));
+      const okClient = makeClient();
+      await gateway.handleConnection(okClient);
+      expect(session.isActive).toHaveBeenCalledWith('jti-1', 'user-1', 2);
+      expect(okClient.disconnect).not.toHaveBeenCalled();
+
+      jwt.verify.mockReturnValue(accessPayload({ mcp: true }));
+      const blocked = makeClient();
+      await gateway.handleConnection(blocked);
+      expect(lastError(blocked)?.payload.code).toBe(10003);
+      expect(lastError(blocked)?.payload.message).toBe('首次登录请先修改密码');
+      expect(blocked.disconnect).toHaveBeenCalledWith(true);
+      expect(gateway['peerSockets'].size).toBe(1); // 仅第一次连接在场
     });
 
     it('拒绝 refresh token 握手（R24）：10005，且不建下游连接', async () => {
@@ -343,7 +359,7 @@ describe('ProxyGateway (WS proxy)', () => {
       const client = makeClient();
       await gateway.handleConnection(client);
 
-      expect(session.isActive).toHaveBeenCalledWith('jti-1');
+      expect(session.isActive).toHaveBeenCalledWith('jti-1', 'user-1', 0);
       expect(lastError(client)?.payload.code).toBe(10004);
       expect(client.disconnect).toHaveBeenCalledWith(true);
       expect(gateway['peerSockets'].size).toBe(0);

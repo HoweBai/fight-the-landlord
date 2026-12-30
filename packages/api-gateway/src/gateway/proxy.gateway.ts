@@ -682,7 +682,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       return null;
     }
 
-    let payload: { sub?: string; jti?: string; typ?: string };
+    let payload: { sub?: string; jti?: string; typ?: string; ver?: number; mcp?: boolean };
     try {
       payload = this.jwtService.verify(auth.token) as typeof payload;
     } catch (err) {
@@ -709,13 +709,20 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     // R26：白名单查询（复用 HTTP 侧同一个 `SessionGuard`）。Redis 故障 → 10007，不放行。
     let active: boolean;
     try {
-      active = await this.session.isActive(payload.jti);
+      active = await this.session.isActive(payload.jti, payload.sub, payload.ver ?? 0);
     } catch {
       this.rejectHandshake(client, ErrCode.UPSTREAM_UNAVAILABLE, 'session store unavailable');
       return null;
     }
     if (!active) {
       this.rejectHandshake(client, ErrCode.TOKEN_EXPIRED, 'token has been revoked or expired');
+      return null;
+    }
+
+    // 账号安全闭环：强制改密令牌（mcp）不得建立游戏 WS 连接；在封禁/设备检查前拒绝，
+    // 不向未完成首登改密的会话泄露封禁/绑定状态。
+    if (payload.mcp === true) {
+      this.rejectHandshake(client, ErrCode.FORBIDDEN, '首次登录请先修改密码');
       return null;
     }
 

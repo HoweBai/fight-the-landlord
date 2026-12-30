@@ -21,7 +21,7 @@ import {
 } from './identity-headers';
 // ⚠️ R462：白名单与路径派生已提到**单一真源** `public-paths.ts`（限流中间件也要消费它）。
 // 本文件**不得**再抄一份字面量清单。片⑦ D6①：`isAdminPath` 同源同文件。
-import { isAdminPath, isAgentPath, isPublicPath, requestPath } from './public-paths';
+import { isAdminPath, isAgentPath, isMustChangeAllowed, isPublicPath, requestPath } from './public-paths';
 import { SessionGuard } from './session.guard';
 
 /** 401 + 契约信封：`UnauthorizedException` 传对象时，响应体就是该对象（§11.1）。 */
@@ -44,6 +44,8 @@ interface AccessPayload {
   phone?: string;
   jti?: string;
   typ?: string;
+  ver?: number;
+  mcp?: boolean;
 }
 
 /**
@@ -127,7 +129,7 @@ export class JwtMiddleware implements NestMiddleware {
     // R26: 白名单查询是吊销生效的唯一途径。Redis 故障 → 503，**不得**静默放行。
     let active: boolean;
     try {
-      active = await this.session.isActive(payload.jti);
+      active = await this.session.isActive(payload.jti, payload.sub, payload.ver ?? 0);
     } catch {
       throw new ServiceUnavailableException({
         code: ErrCode.UPSTREAM_UNAVAILABLE,
@@ -137,6 +139,12 @@ export class JwtMiddleware implements NestMiddleware {
     }
     if (!active) {
       throw new CodedUnauthorized(ErrCode.TOKEN_EXPIRED, 'Token has been revoked or expired');
+    }
+
+    // 账号安全闭环：客服重置后的强制改密令牌只允许改密/退出，其余业务面一律 403。
+    // 原始 path 大小写敏感精确匹配（isMustChangeAllowed）；路径来自 requestPath（已剥 query）。
+    if (payload.mcp === true && !isMustChangeAllowed(req.method ?? '', path)) {
+      throw new CodedForbidden(ErrCode.FORBIDDEN, '首次登录请先修改密码');
     }
 
     // Attach decoded payload to request for downstream use.

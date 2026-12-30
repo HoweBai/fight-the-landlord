@@ -195,3 +195,17 @@ export const CLIENT_CONFIG_PATHS = ['/api/config', '/api/config/boot'] as const;
 export function isClientConfigPath(path: string): boolean {
   return CLIENT_CONFIG_PATHS.some((clientConfigPath) => clientConfigPath === path);
 }
+
+
+/**
+ * 账号安全闭环：强制改密令牌（`mcp:true`）的 HTTP 放行白名单。
+ *
+ * 仅 `POST /api/users/me/password`（修改密码）与 `POST /api/auth/logout`（退出）；
+ * `/api/auth/refresh` 是公开路径（不经过 JwtMiddleware），轮换保留 `mcp`。
+ * 严格按原始 path 大小写敏感精确匹配（fail-closed）：Express 路由大小写不敏感，但
+ * 大小写变体不会额外放行；尾斜杠/编码变体同样拒绝；与 `isLogoutPath` 同口径。
+ */
+export function isMustChangeAllowed(method: string, path: string): boolean {
+  if (method !== 'POST') return false;
+  return path === '/api/users/me/password' || path === '/api/auth/logout';
+}
