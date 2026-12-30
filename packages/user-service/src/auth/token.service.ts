@@ -4,17 +4,21 @@ import { randomUUID } from 'crypto';
 import type { Redis } from 'ioredis';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
+import {
+  SESSION_INDEX_TTL_SECONDS,
+  readSessionVersion,
+  revokeAllSessions,
+  sessionIndexKey,
+  sessionKey,
+} from './session-store';
+
+export { sessionKey } from './session-store';
 
 /** §5.1：access 2 小时 / refresh 7 天。 */
 export const ACCESS_TOKEN_TTL_SECONDS = 2 * 60 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 export type TokenType = 'access' | 'refresh';
-
-/** §5.1 的 `session:{jti}` 白名单键（唯一拼法，勿在别处拼字符串）。 */
-export function sessionKey(jti: string): string {
-  return `session:${jti}`;
-}
 
 export interface TokenPair {
   accessToken: string;
@@ -28,36 +32,74 @@ export interface TokenClaims {
   typ: TokenType;
   iat: number;
   exp: number;
+  /** 签发时的会话版本（旧令牌缺省按 0）；revokeAll 后递增，旧版本令牌失效。 */
+  ver?: number;
+  /** 强制首次登录改密（客服重置后的临时密码会话）；仅在 true 时写入载荷。 */
+  mcp?: boolean;
 }
 
 export const REDIS = 'REDIS';
 
+const UPSTREAM_MESSAGE = '服务暂时不可用，请稍后重试';
+
+function upstreamError(): DomainError {
+  return new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
+}
+
 /**
- * 令牌的签发、校验、轮换与吊销（§5.1）。
+ * 令牌的签发、校验、轮换与吊销（§5.1 + 账号安全闭环）。
  *
  * 两张令牌**都**写入 `session:{jti}`（TTL = 该令牌的剩余有效期），因此都可被吊销。
- * refresh token 会被轮换：`rotate()` 先删旧 jti，再发新的一对。
+ * 同时写入用户索引 `session:user:{userId}`（SET，TTL 7d）并在载荷写入 `ver`；
+ * `revokeAll()` 用原子 Lua 删除索引内全部 jti 并递增版本。
+ *
+ * 所有 Redis 故障统一抛 `DomainError(UPSTREAM_UNAVAILABLE)`（503/10007），
+ * 避免从 controller 冒泡成笼统的 400。
  */
 @Injectable()
 export class TokenService {
-  /**
-   * 注意：计划原稿的第三个参数 `@Optional() @Inject('CLOCK') clock` 从未被读取，
-   * 在 `tsconfig.base.json` 的 `noUnusedLocals` 下会让 `pnpm lint` 直接报
-   * `TS6138: Property 'clock' is declared but its value is never read.`，因此删除。
-   * 有效期由 `sign()` 逐次传入的 TTL 决定，不需要时钟注入点。
-   */
   constructor(
     private readonly jwt: JwtService,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
-  async issuePair(user: { id: string; phone: string }): Promise<TokenPair> {
-    const access = this.sign(user, 'access', ACCESS_TOKEN_TTL_SECONDS);
-    const refresh = this.sign(user, 'refresh', REFRESH_TOKEN_TTL_SECONDS);
-    await Promise.all([
-      this.redis.set(sessionKey(access.jti), '1', 'EX', ACCESS_TOKEN_TTL_SECONDS),
-      this.redis.set(sessionKey(refresh.jti), '1', 'EX', REFRESH_TOKEN_TTL_SECONDS),
-    ]);
+  async currentVersion(userId: string): Promise<number> {
+    try {
+      return await readSessionVersion(this.redis, userId);
+    } catch {
+      throw upstreamError();
+    }
+  }
+
+  /**
+   * 签发一对令牌。`expectedVersion` 由调用方（登录快照 / rotate 的旧令牌版本）显式传入，
+   * 避免“读到旧用户行但用了新版本”的竞态；缺省时现读当前版本（新用户注册等）。
+   */
+  async issuePair(
+    user: { id: string; phone: string; mustChangePassword?: boolean },
+    expectedVersion?: number,
+  ): Promise<TokenPair> {
+    const ver = expectedVersion ?? (await this.currentVersion(user.id));
+    const pair = await this.issuePairAtVersion(user, ver);
+    return pair;
+  }
+
+  private async issuePairAtVersion(
+    user: { id: string; phone: string; mustChangePassword?: boolean },
+    ver: number,
+  ): Promise<TokenPair> {
+    const access = this.sign(user, 'access', ACCESS_TOKEN_TTL_SECONDS, ver);
+    const refresh = this.sign(user, 'refresh', REFRESH_TOKEN_TTL_SECONDS, ver);
+    try {
+      await Promise.all([
+        this.redis.set(sessionKey(access.jti), '1', 'EX', ACCESS_TOKEN_TTL_SECONDS),
+        this.redis.set(sessionKey(refresh.jti), '1', 'EX', REFRESH_TOKEN_TTL_SECONDS),
+        this.redis.sadd(sessionIndexKey(user.id), access.jti, refresh.jti),
+        this.redis.expire(sessionIndexKey(user.id), SESSION_INDEX_TTL_SECONDS),
+      ]);
+    } catch {
+      throw upstreamError();
+    }
     return { accessToken: access.token, refreshToken: refresh.token };
   }
 
@@ -84,16 +126,11 @@ export class TokenService {
 
   /**
    * 轮换（§5.1）：旧 refresh token 立即失效，返回新的一对。
-   * 旧 jti 不在白名单 / 已过期 / typ 不对 → `ok: false`。
-   */
-  /**
-   * 轮换（§5.1）：旧 refresh token 立即失效，返回新的一对。
-   * 旧 jti 不在白名单 / 已过期 / typ 不对 → `ok: false`。
+   * 旧 jti 不在白名单 / 已过期 / typ 不对 / 版本不匹配 → `ok: false`。
    *
-   * ⚠️ 占用旧 jti 必须是**原子**的：`exists` + `del` 是 check-then-act，两个并发的
-   * `refresh` 会双双通过存在性检查然后都发出一对新令牌 —— 「旧 refresh token 立即失效」
-   * 就名存实亡了（重放窗口）。`DEL` 的返回值是「我删掉了几个」，因此谁拿到 `1`
-   * 谁才是唯一的赢家，其余的（`0`）一律按已失效处理。
+   * ⚠️ 占用旧 jti 必须是**原子**的：`DEL` 的返回值是「我删掉了几个」，谁拿到 `1`
+   * 谁才是唯一赢家。版本复核（DEL 前、DEL 后、签发后）防止与 `revokeAll` 竞态时
+   * 签发“新版本死令牌”或“旧版本复活令牌”；签发使用旧令牌的 `claims.ver`，不重读版本。
    */
   async rotate(
     refreshToken: string,
@@ -104,25 +141,105 @@ export class TokenService {
     } catch (err) {
       return { ok: false, code: err instanceof DomainError ? err.code : ErrCode.TOKEN_INVALID };
     }
+    const expectedVer = claims.ver ?? 0;
+    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
+      await this.cleanupClaims(claims);
+      return { ok: false, code: ErrCode.TOKEN_EXPIRED };
+    }
 
-    const claimed = await this.redis.del(sessionKey(claims.jti));
+    let claimed: number;
+    try {
+      claimed = await this.redis.del(sessionKey(claims.jti));
+    } catch {
+      throw upstreamError();
+    }
     if (claimed !== 1) return { ok: false, code: ErrCode.TOKEN_EXPIRED };
+    // 旧 refresh jti 已占用：先移出索引（best-effort：白名单已删，残留成员会被 revokeAll 忽略）
+    try {
+      await this.redis.srem(sessionIndexKey(claims.sub), claims.jti);
+    } catch {
+      // 索引清理失败不影响已占用事实。
+    }
+    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
+      return { ok: false, code: ErrCode.TOKEN_EXPIRED };
+    }
 
-    const pair = await this.issuePair({ id: claims.sub, phone: claims.phone });
+    const pair = await this.issuePairAtVersion(
+      { id: claims.sub, phone: claims.phone, mustChangePassword: claims.mcp === true },
+      expectedVer,
+    );
+    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
+      await this.cleanupNewPair(claims.sub, pair);
+      return { ok: false, code: ErrCode.TOKEN_EXPIRED };
+    }
     return { ok: true, userId: claims.sub, pair };
   }
 
-  async revoke(jti: string): Promise<void> {
-    await this.redis.del(sessionKey(jti));
+  async revoke(jti: string, userId?: string): Promise<void> {
+    try {
+      await this.redis.del(sessionKey(jti));
+      if (userId) await this.redis.srem(sessionIndexKey(userId), jti);
+    } catch {
+      throw upstreamError();
+    }
+  }
+
+  async revokeAll(userId: string): Promise<{ removed: number; version: number }> {
+    try {
+      return await revokeAllSessions(this.redis, userId);
+    } catch {
+      throw upstreamError();
+    }
   }
 
   async isActive(jti: string): Promise<boolean> {
     return (await this.redis.exists(sessionKey(jti))) === 1;
   }
 
-  private sign(user: { id: string; phone: string }, typ: TokenType, ttl: number) {
+  private async safeVersion(userId: string): Promise<number> {
+    try {
+      return await readSessionVersion(this.redis, userId);
+    } catch {
+      throw upstreamError();
+    }
+  }
+
+  private async cleanupClaims(claims: TokenClaims): Promise<void> {
+    try {
+      await this.redis.del(sessionKey(claims.jti));
+      await this.redis.srem(sessionIndexKey(claims.sub), claims.jti);
+    } catch {
+      // 版本已失配 ⇒ 令牌必被网关拒绝；清理失败只留待 TTL。
+    }
+  }
+
+  private async cleanupNewPair(userId: string, pair: TokenPair): Promise<void> {
+    try {
+      const access = this.verify(pair.accessToken, 'access');
+      const refresh = this.verify(pair.refreshToken, 'refresh');
+      await this.redis.del(sessionKey(access.jti), sessionKey(refresh.jti));
+      await this.redis.srem(sessionIndexKey(userId), access.jti, refresh.jti);
+    } catch {
+      // 新令牌版本已落后 ⇒ 网关拒绝；清理失败只留待 TTL。
+    }
+  }
+
+  private sign(
+    user: { id: string; phone: string; mustChangePassword?: boolean },
+    typ: TokenType,
+    ttl: number,
+    ver: number,
+  ) {
     const jti = randomUUID();
-    const token = this.jwt.sign({ sub: user.id, phone: user.phone, jti, typ }, { expiresIn: ttl });
+    const payload: Record<string, unknown> = {
+      sub: user.id,
+      phone: user.phone,
+      jti,
+      typ,
+      ver,
+    };
+    if (user.mustChangePassword === true) payload.mcp = true;
+    const token = this.jwt.sign(payload, { expiresIn: ttl });
     return { token, jti };
   }
 }

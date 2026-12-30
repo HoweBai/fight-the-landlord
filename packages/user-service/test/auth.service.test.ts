@@ -16,6 +16,7 @@ import {
   authReauthLockKey,
 } from '../src/auth/auth.service';
 import { TokenService } from '../src/auth/token.service';
+import { REVOKE_ALL_SESSIONS_LUA } from '../src/auth/session-store';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import * as bcrypt from 'bcrypt';
 import { DomainError, toHttpException } from '../src/http/errors';
@@ -29,6 +30,7 @@ import {
 function fakeRedis() {
   let now = 1_700_000_000_000;
   const store = new Map<string, { value: string; expiresAt: number | null }>();
+  const sets = new Map<string, Set<string>>();
   const live = (key: string) => {
     const entry = store.get(key);
     if (!entry) return null;
@@ -39,6 +41,7 @@ function fakeRedis() {
     return entry;
   };
   const api = {
+    sets,
     now: () => now,
     advance: (ms: number) => {
       now += ms;
@@ -59,15 +62,60 @@ function fakeRedis() {
     del: vi.fn(async (...keys: string[]) => {
       let removed = 0;
       for (const k of keys) {
-        if (live(k) !== null) {
-          store.delete(k);
-          removed += 1;
-        }
+        const a = live(k) !== null;
+        const b = sets.delete(k);
+        if (a) store.delete(k);
+        if (a || b) removed += 1;
       }
       return removed;
     }),
-    exists: vi.fn(async (k: string) => (live(k) !== null ? 1 : 0)),
+    exists: vi.fn(async (k: string) => (live(k) !== null || sets.has(k) ? 1 : 0)),
+    sadd: vi.fn(async (k: string, ...members: string[]) => {
+      const set = sets.get(k) ?? new Set<string>();
+      let added = 0;
+      for (const m of members) {
+        if (!set.has(m)) {
+          set.add(m);
+          added += 1;
+        }
+      }
+      sets.set(k, set);
+      return added;
+    }),
+    srem: vi.fn(async (k: string, ...members: string[]) => {
+      const set = sets.get(k);
+      if (!set) return 0;
+      let removed = 0;
+      for (const m of members) {
+        if (set.delete(m)) removed += 1;
+      }
+      if (set.size === 0) sets.delete(k);
+      return removed;
+    }),
+    expire: vi.fn(async (k: string, seconds: number) => {
+      const entry = live(k);
+      if (entry) {
+        entry.expiresAt = now + seconds * 1000;
+        return 1;
+      }
+      if (sets.has(k)) {
+        // 索引 TTL 在 fake 中不参与判定，只记录存在性；返回 1 模拟真实 Redis。
+        return 1;
+      }
+      return 0;
+    }),
     eval: vi.fn(async (script: string, _numKeys: number, ...rest: unknown[]) => {
+      if (script === REVOKE_ALL_SESSIONS_LUA) {
+        const [indexKeyRaw, versionKeyRaw, prefixRaw] = rest;
+        const indexKey = String(indexKeyRaw);
+        const members = [...(sets.get(indexKey) ?? [])];
+        for (const jti of members) store.delete(String(prefixRaw) + jti);
+        sets.delete(indexKey);
+        const verKey = String(versionKeyRaw);
+        const next = Number(live(verKey)?.value ?? '0') + 1;
+        store.set(verKey, { value: String(next), expiresAt: null });
+        return [members.length, next];
+      }
       if (script !== RECORD_AUTH_FAILURE_LUA) {
         // 注册手机号短锁释放脚本：GET==token 才 DEL
         const [keyRaw, tokenRaw] = rest;

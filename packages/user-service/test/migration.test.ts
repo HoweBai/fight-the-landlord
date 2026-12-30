@@ -21,6 +21,7 @@ import { MahjongCollationFix1798500000000 } from '../src/migrations/179850000000
 import { MahjongVariantHuHistory1798900000000 } from '../src/migrations/1798900000000-MahjongVariantHuHistory';
 import { Ddz2pRecords1799200000000 } from '../src/migrations/1799200000000-Ddz2pRecords';
 import { MahjongTdhHandWidth1799300000000 } from '../src/migrations/1799300000000-MahjongTdhHandWidth';
+import { UserMustChangePassword1799900000005 } from '../src/migrations/1799900000005-UserMustChangePassword';
 
 /**
  * E7（§10.3：「`synchronize: true` **仅限开发环境**；MVP 上线前须改为显式迁移脚本」）。
@@ -548,7 +549,7 @@ describe('风控片：RiskControl 迁移建出 user_devices / risk_reviews / ris
     // 🔴 动作全集的 DDL 注释**含 reopen**（系统专用的复活动作——T6 的 5 值管理集以它为全集）
     // 与 **device_unbind**（设备绑定片第八值：管理面人工解绑审计）。
     expect(actionsSql, 'risk_actions.action 注释必须列出动作全集（含 reopen/device_unbind）').toContain(
-      '-- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind',
+      '-- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind|password_reset',
     );
     expect(
       actionsSql.match(/\`\w+\` (bigint|varchar|int|json|datetime)(\(\d+\))? (NOT NULL|NULL)/g),
@@ -1072,5 +1073,64 @@ describe('推倒胡手牌列宽迁移（1799300000000）', () => {
     expect(down).toEqual([
       'ALTER TABLE `game_record_players_mahjong` MODIFY COLUMN `hand` varchar(27) NOT NULL, MODIFY COLUMN `final_hand` varchar(27) NULL',
     ]);
+  });
+});
+
+
+describe('玩家账号安全闭环：UserMustChangePassword 迁移（1799900000005）', () => {
+  it('name/类名/13 位时间戳：晚于 user-service 现有最新 1799400000000，且全目录类名唯一', () => {
+    const m = new UserMustChangePassword1799900000005();
+    expect(m.name).toBe('UserMustChangePassword1799900000005');
+    expect(1799900000005).toBeGreaterThan(1799400000000);
+
+    const files = walk(join(SRC_DIR, 'migrations'));
+    const classNames = files.flatMap((file) =>
+      [...readFileSync(file, 'utf-8').matchAll(/export class (\w+)/g)].map((x) => x[1]!),
+    );
+    expect(classNames.filter((n) => n.includes('1799900000005'))).toEqual([
+      'UserMustChangePassword1799900000005',
+    ]);
+    // 全目录类名与 13 位时间戳唯一（新增迁移门禁，防时间戳/类名漂移）
+    const withTs = classNames.filter((n) => /\d{13}$/.test(n));
+    expect(new Set(withTs).size).toBe(withTs.length);
+    expect(new Set(withTs.map((n) => n.slice(-13))).size).toBe(withTs.length);
+  });
+
+  it('up/down 精确 SQL：加列 mustChangePassword（驼峰，tinyint(1) NOT NULL DEFAULT 0）/ down 删列', async () => {
+    const up: string[] = [];
+    await new UserMustChangePassword1799900000005().up({
+      query: async (sql: string) => {
+        up.push(sql);
+      },
+    } as unknown as QueryRunner);
+    expect(up).toEqual([
+      'ALTER TABLE `users` ADD COLUMN `mustChangePassword` tinyint(1) NOT NULL DEFAULT 0',
+    ]);
+
+    const down: string[] = [];
+    await new UserMustChangePassword1799900000005().down({
+      query: async (sql: string) => {
+        down.push(sql);
+      },
+    } as unknown as QueryRunner);
+    expect(down).toEqual(['ALTER TABLE `users` DROP COLUMN `mustChangePassword`']);
+  });
+
+  it('列名一致性（源码闸）：users 实体/迁移使用驼峰 mustChangePassword，不含 snake_case 变体', () => {
+    const entity = readFileSync(join(SRC_DIR, 'users', 'users.entity.ts'), 'utf-8');
+    const migration = readFileSync(
+      join(SRC_DIR, 'migrations', '1799900000005-UserMustChangePassword.ts'),
+      'utf-8',
+    );
+    const initial = readFileSync(
+      join(SRC_DIR, 'migrations', '1789000000000-InitialUsers.ts'),
+      'utf-8',
+    );
+    expect(stripComments(entity)).toContain('mustChangePassword');
+    expect(stripComments(migration)).toContain('`mustChangePassword`');
+    expect(stripComments(initial)).toContain('`passwordHash`');
+    expect(stripComments(entity)).not.toContain('must_change_password');
+    expect(stripComments(migration)).not.toContain('must_change_password');
+    expect(stripComments(initial)).not.toContain('password_hash');
   });
 });

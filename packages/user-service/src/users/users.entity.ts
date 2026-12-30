@@ -20,6 +20,10 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 10, default: 'active' })
   status!: string;
 
+  /** 账号安全闭环：客服重置后首登强制改密标志（tinyint(1)，默认 0）。 */
+  @Column({ type: 'boolean', default: false })
+  mustChangePassword!: boolean;
+
   @CreateDateColumn()
   createdAt!: Date;
 }
