@@ -154,7 +154,7 @@ describe('ermj 规则对象 12 字段', () => {
   });
 });
 
-describe('config：ermj 11 键与 190 总数', () => {
+describe('config：ermj 11 键与 194 总数', () => {
   const KEYS = [
     'game.mahjong.ermj.enabled',
     'game.mahjong.ermj.freeRoomEnabled',
@@ -169,9 +169,9 @@ describe('config：ermj 11 键与 190 总数', () => {
     'game.levels.mahjong.ermj',
   ];
 
-  it('CONFIG_KEYS 含 11 键且总数 190', () => {
+  it('CONFIG_KEYS 含 11 键且总数 194', () => {
     for (const key of KEYS) expect(CONFIG_KEYS).toContain(key as ConfigKey);
-    expect(CONFIG_KEYS).toHaveLength(190);
+    expect(CONFIG_KEYS).toHaveLength(194);
   });
 
   it('布尔/数值/档位/rules 解析', () => {

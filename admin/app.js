@@ -691,6 +691,30 @@ const CONFIG_NOTES = {
     ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
     ['注意', '判定是严格「大于」（恰 100 局不算）；与麻将胜率阈值同属一条命中项。'],
   ],
+  'game.mahjong.risk.player2.winRateThreshold': [
+    ['作用', '麻将 2 人桶胜率阈值（ermj / 推倒胡二人场）：桶内局数超过 2 人最少局数且胜率严格高于本值才命中。'],
+    ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数。默认 0.8；缺失回退全局麻将阈值，非法值回落代码默认 0.8。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '样本按（变体 × 人数）独立分组；2 人基准胜率约 50%，需按实际人口调。'],
+  ],
+  'game.mahjong.risk.player2.minGames': [
+    ['作用', '麻将 2 人桶扫描最少局数（严格「大于」才参与判定）。'],
+    ['取值', '整数，1 ≤ n ≤ 100000。默认 100；缺失回退全局麻将阈值。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '只统计 2 人麻将、排除含机器人整局；与 4 人桶独立。'],
+  ],
+  'game.mahjong.risk.player4.winRateThreshold': [
+    ['作用', '麻将 4 人桶胜率阈值（血战/血流/红中/推倒胡 4 人/山西）：桶内局数超过 4 人最少局数且胜率严格高于本值才命中。'],
+    ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数。默认 0.8；缺失回退全局麻将阈值。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '样本按（变体 × 人数）独立分组；各变体不再混算。'],
+  ],
+  'game.mahjong.risk.player4.minGames': [
+    ['作用', '麻将 4 人桶扫描最少局数（严格「大于」才参与判定）。'],
+    ['取值', '整数，1 ≤ n ≤ 100000。默认 100；缺失回退全局麻将阈值。'],
+    ['生效', '保存后 user-service 下一轮扫描起生效（最晚 ≤60s）。'],
+    ['注意', '只统计 4 人麻将、排除含机器人整局；与 2 人桶独立。'],
+  ],
   'game.paodekuai.risk.autoThrottleScore': [
     ['作用', 'PDK 单玩法自动限流阈值：25 = PDK 胜率单命中（25 分）即自动限流；26–49 与 50 同效（PDK 单命中不自动限流，PDK+设备 50 分仍限流）。'],
     ['取值', '整数，25 ≤ n ≤ 50。默认 50。'],
@@ -1680,7 +1704,14 @@ const CONFIG_IA = [
           {
             id: 'mahjongRisk',
             name: '麻将风控检测',
-            keys: ['game.mahjong.risk.winRateThreshold', 'game.mahjong.risk.minGames'],
+            keys: [
+              'game.mahjong.risk.player2.winRateThreshold',
+              'game.mahjong.risk.player2.minGames',
+              'game.mahjong.risk.player4.winRateThreshold',
+              'game.mahjong.risk.player4.minGames',
+              'game.mahjong.risk.winRateThreshold',
+              'game.mahjong.risk.minGames',
+            ],
           },
           {
             id: 'clientGate',
@@ -1976,8 +2007,12 @@ const CONFIG_CONTROLS = {
   'game.paodekuai.risk.player4.winRateThreshold': { label: '4 人胜率阈值', type: 'number', step: 0.01 },
   'game.paodekuai.risk.player4.minGames': { label: '4 人扫描最少局数', type: 'number' },
   'game.paodekuai.risk.autoThrottleScore': { label: 'PDK 自动限流阈值', type: 'number', suffix: '分' },
-  'game.mahjong.risk.winRateThreshold': { label: '麻将胜率阈值', type: 'number', step: 0.01 },
-  'game.mahjong.risk.minGames': { label: '麻将扫描最少局数', type: 'number' },
+  'game.mahjong.risk.winRateThreshold': { label: '麻将胜率阈值（回退）', type: 'number', step: 0.01 },
+  'game.mahjong.risk.minGames': { label: '麻将扫描最少局数（回退）', type: 'number' },
+  'game.mahjong.risk.player2.winRateThreshold': { label: '麻将 2 人胜率阈值', type: 'number', step: 0.01 },
+  'game.mahjong.risk.player2.minGames': { label: '麻将 2 人扫描最少局数', type: 'number' },
+  'game.mahjong.risk.player4.winRateThreshold': { label: '麻将 4 人胜率阈值', type: 'number', step: 0.01 },
+  'game.mahjong.risk.player4.minGames': { label: '麻将 4 人扫描最少局数', type: 'number' },
   'game.paodekuai.enabled': { label: '跑得快总开关', type: 'bool' },
   'game.paodekuai.twoPlayerEnabled': { label: '开放 2 人', type: 'bool' },
   'game.paodekuai.nonThreePlayerEnabled': { label: '开放 4 人', type: 'bool' },
@@ -7709,7 +7744,7 @@ function buildFinFlowRow(row) {
     textCell(row.flowId),
     timeCell(row.createdAt),
     textCell(row.source),
-    textCell(gameLabelText(row.gameType)),
+    textCell(gameLabelText(row.gameType, row.playerCount, row.gameVariant)),
     textCell(row.actor),
     textCell(row.ownerId),
     textCell(row.nickname),
@@ -7782,7 +7817,7 @@ function renderFinDetail(td, rows) {
   const info = document.createElement('p');
   info.className = 'hint';
   info.textContent =
-    `op #${first.opId} · actionId=${first.actionId} · 玩法=${gameLabelText(first.gameType)} · ` +
+    `op #${first.opId} · actionId=${first.actionId} · 玩法=${gameLabelText(first.gameType, first.playerCount, first.gameVariant)} · ` +
     `refId=${first.refId ?? '—'} · traceId=${first.traceId ?? '—'} · 原因=${first.reason ?? '—'}`;
   td.append(info);
   if (
@@ -7906,7 +7941,7 @@ function renderFinSummary(data) {
       const tr = document.createElement('tr');
       tr.append(
         textCell(row.k),
-        textCell(gameLabelText(row.gameType)),
+        textCell(gameLabelText(row.gameType, row.playerCount, row.gameVariant)),
         textCell(row.delta, { num: true }),
         textCell(row.flowCount, { num: true }),
       );
@@ -7924,7 +7959,7 @@ function renderFinSummary(data) {
     const byGame = Array.isArray(data?.burnByGame) ? data.burnByGame : [];
     const detail = byGame.length
       ? `｜按玩法：${byGame
-          .map((b) => `${gameLabelText(b.gameType)} 残差 ${b.residue}/抽水 ${b.rake}`)
+          .map((b) => `${gameLabelText(b.gameType, b.playerCount, b.gameVariant)} 残差 ${b.residue}/抽水 ${b.rake}`)
           .join(' · ')}`
       : '';
     burnLine.textContent = `销毁：残差 ${burn.residue} · 抽水 ${burn.rake}${note}${detail}`;
@@ -7939,7 +7974,7 @@ function renderFinSummary(data) {
     const byGame = Array.isArray(data?.entryFeeSkipsByGame) ? data.entryFeeSkipsByGame : [];
     const detail = byGame.length
       ? `｜按玩法：${byGame
-          .map((s) => `${gameLabelText(s.gameType)} 笔数 ${s.cnt}/人数 ${s.players}/金额 ${s.amount}`)
+          .map((s) => `${gameLabelText(s.gameType, s.playerCount, s.gameVariant)} 笔数 ${s.cnt}/人数 ${s.players}/金额 ${s.amount}`)
           .join(' · ')}`
       : '';
     skipLine.textContent = `台费漏收：笔数 ${skips.cnt} · 人数 ${skips.players} · 金额 ${skips.amount}${detail}`;

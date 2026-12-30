@@ -688,6 +688,41 @@ describe('麻将风控键（2026-12-30）：新键 → 斗地主 → 默认', ()
     invalid.onApplicationShutdown();
   });
 
+  it('按人数键：playerN 优先；缺失回退全局麻将；非法不回退', async () => {
+    const explicit = await cachedWith({
+      'game.mahjong.risk.player2.winRateThreshold': 0.7,
+      'game.mahjong.risk.player2.minGames': 30,
+      'game.mahjong.risk.player4.winRateThreshold': 0.9,
+      'game.mahjong.risk.player4.minGames': 40,
+      'game.mahjong.risk.winRateThreshold': 0.85,
+      'game.mahjong.risk.minGames': 50,
+    });
+    expect(explicit.riskMahjongPlayerWinRateThreshold(2)).toBe(0.7);
+    expect(explicit.riskMahjongPlayerMinGames(2)).toBe(30);
+    expect(explicit.riskMahjongPlayerWinRateThreshold(4)).toBe(0.9);
+    expect(explicit.riskMahjongPlayerMinGames(4)).toBe(40);
+    explicit.onApplicationShutdown();
+
+    const fallback = await cachedWith({
+      'game.mahjong.risk.winRateThreshold': 0.85,
+      'game.mahjong.risk.minGames': 50,
+    });
+    expect(fallback.riskMahjongPlayerWinRateThreshold(2)).toBe(0.85);
+    expect(fallback.riskMahjongPlayerMinGames(2)).toBe(50);
+    expect(fallback.riskMahjongPlayerWinRateThreshold(4)).toBe(0.85);
+    expect(fallback.riskMahjongPlayerMinGames(4)).toBe(50);
+    fallback.onApplicationShutdown();
+
+    const invalid = await cachedWith({
+      'game.mahjong.risk.winRateThreshold': 0.85,
+      'game.mahjong.risk.player2.winRateThreshold': 'bad',
+      'game.mahjong.risk.player4.minGames': 0,
+    });
+    expect(invalid.riskMahjongPlayerWinRateThreshold(2)).toBe(0.8);
+    expect(invalid.riskMahjongPlayerMinGames(4)).toBe(100);
+    invalid.onApplicationShutdown();
+  });
+
   it('新键缺失 ⇒ 斗地主新键 → 旧键 → 默认', async () => {
     const ddzNew = await cachedWith({
       'game.doudizhu.risk.winRateThreshold': 0.9,

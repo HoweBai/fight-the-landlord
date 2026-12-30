@@ -476,6 +476,10 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   // 麻将风控（1799900000000-MahjongRiskConfig；2026-12-30）
   ['game.mahjong.risk.winRateThreshold', 0.8],
   ['game.mahjong.risk.minGames', 100],
+  ['game.mahjong.risk.player2.winRateThreshold', 0.8],
+  ['game.mahjong.risk.player2.minGames', 100],
+  ['game.mahjong.risk.player4.winRateThreshold', 0.8],
+  ['game.mahjong.risk.player4.minGames', 100],
 ];
 
 const FRIEND_KEY = 'game.doudizhu.friendRoomEnabled';
@@ -517,14 +521,14 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 190 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 194 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(190);
-    // SEED 190 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    expect(rows).toHaveLength(194);
+    // SEED 194 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
     // 麻将七变体完整键面 + 换三张大厅选项 4 键 + 紧急止血两键 + 麻将风控两键）；完整键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {

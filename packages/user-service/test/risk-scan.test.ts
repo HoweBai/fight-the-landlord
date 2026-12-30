@@ -90,7 +90,7 @@ const SPEC_RISK_WIN_RATE_PDK_SQL =
  * （`won` 自 T21 起语义为「胡过」，不再作胜率分子）。
  */
 const SPEC_RISK_WIN_RATE_MAHJONG_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, COALESCE(r.variant, 'xzdd') AS variant, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, COALESCE(r.variant, 'xzdd'), r.player_count";
 /** 规格 §2.5-2 SQL2（设备数）逐字。 */
 const SPEC_RISK_DEVICE_COUNT_SQL =
   "SELECT d.user_id, COUNT(DISTINCT d.device_id) AS devices FROM user_devices d JOIN users u ON u.id = d.user_id AND u.status='active' WHERE d.last_seen_at >= ? GROUP BY d.user_id";
@@ -275,7 +275,13 @@ class FakeScanDb {
     games: number | string;
     wins: number | string;
   }> = [];
-  mahjongWinRows: Array<{ user_id: string; games: number | string; wins: number | string }> = [];
+  mahjongWinRows: Array<{
+    user_id: string;
+    variant?: string;
+    player_count?: number | string;
+    games: number | string;
+    wins: number | string;
+  }> = [];
   deviceRows: Array<{ user_id: string; devices: number | string }> = [];
   bannedIds: string[] = [];
   /** 复核读的回执（缺 ⇒ 返回 [] —— 「行已不在」形态）。 */
@@ -460,6 +466,10 @@ function makeScanConfig(
       | 'pdkWinRate4'
       | 'mahjongMinGames'
       | 'mahjongWinRateThreshold'
+      | 'mahjongMinGames2'
+      | 'mahjongMinGames4'
+      | 'mahjongWinRate2'
+      | 'mahjongWinRate4'
       | 'deviceLimit'
       | 'deviceWindowDays'
       | 'intervalMs',
@@ -481,6 +491,14 @@ function makeScanConfig(
     riskMahjongMinGames: vi.fn(() => over.mahjongMinGames ?? over.minGames ?? 100),
     riskMahjongWinRateThreshold: vi.fn(
       () => over.mahjongWinRateThreshold ?? over.winRateThreshold ?? 0.8,
+    ),
+    riskMahjongPlayerMinGames: vi.fn(
+      (n: 2 | 4) =>
+        over[`mahjongMinGames${n}`] ?? over.mahjongMinGames ?? over.minGames ?? 100,
+    ),
+    riskMahjongPlayerWinRateThreshold: vi.fn(
+      (n: 2 | 4) =>
+        over[`mahjongWinRate${n}`] ?? over.mahjongWinRateThreshold ?? over.winRateThreshold ?? 0.8,
     ),
     riskDeviceLimit: vi.fn(() => over.deviceLimit ?? 3),
     riskDeviceWindowDays: vi.fn(() => over.deviceWindowDays ?? 30),
@@ -1617,8 +1635,8 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(reviews.applyScanResult.mock.calls[0]?.[4]).toEqual([]);
     });
 
-    it('四川麻将胜率命中：全局阈值 + gameType=mahjong 的 reason', async () => {
-      db.mahjongWinRows = [{ user_id: 'u-mj', games: 101, wins: 85 }];
+    it('四川麻将胜率命中：按（变体×人数）桶 + reason 含 variant/playerCount', async () => {
+      db.mahjongWinRows = [{ user_id: 'u-mj', variant: 'xzdd', player_count: 4, games: 101, wins: 85 }];
       await mkSvc(makeScanConfig({ minGames: 100, winRateThreshold: 0.8 })).runScanOnce(T0);
       expect(reviews.applyScanResult).toHaveBeenCalledTimes(1);
       const [userId, score, reasons] = reviews.applyScanResult.mock.calls[0]!;
@@ -1627,43 +1645,62 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       expect(reasons).toEqual([
         {
           check: 'winRate',
-          detail: { gameType: 'mahjong', games: 101, wins: 85, winRate: 85 / 101 },
+          detail: {
+            gameType: 'mahjong',
+            variant: 'xzdd',
+            playerCount: 4,
+            games: 101,
+            wins: 85,
+            winRate: 85 / 101,
+          },
         },
       ]);
     });
 
-    it('麻将独立阈值：高于麻将阈值才命中（与斗地主阈值互不影响）', async () => {
-      db.mahjongWinRows = [{ user_id: 'u-mj', games: 101, wins: 85 }];
+    it('麻将按人数独立阈值 + 变体分桶：2 人/4 人与变体分别判定，互不混算', async () => {
+      db.mahjongWinRows = [
+        { user_id: 'u-mj', variant: 'xzdd', player_count: 4, games: 50, wins: 45 },
+        { user_id: 'u-mj', variant: 'ermj', player_count: 2, games: 101, wins: 85 },
+      ];
 
-      await mkSvc(
-        makeScanConfig({ minGames: 100, winRateThreshold: 0.99, mahjongWinRateThreshold: 0.9 }),
-      ).runScanOnce(T0);
-      expect(callsByUser()['u-mj']?.score ?? 0).toBe(0);
-
-      await mkSvc(
-        makeScanConfig({ minGames: 100, winRateThreshold: 0.99, mahjongWinRateThreshold: 0.8 }),
-      ).runScanOnce(T0);
-      expect(callsByUser()['u-mj']?.score).toBe(25);
-
-      // 最少局数独立：斗地主阈值更高/更低都不影响麻将样本
+      // 4p 阈值 0.9（45/50=0.9 严格不大于）→ 不命中；2p 阈值 0.8 → 命中
       await mkSvc(
         makeScanConfig({
-          minGames: 500,
+          minGames: 100,
+          mahjongWinRateThreshold: 0.5,
           mahjongMinGames: 100,
-          winRateThreshold: 0.99,
-          mahjongWinRateThreshold: 0.5,
+          mahjongWinRate4: 0.9,
+          mahjongMinGames4: 10,
+          mahjongWinRate2: 0.8,
+          mahjongMinGames2: 100,
         }),
       ).runScanOnce(T0);
       expect(callsByUser()['u-mj']?.score).toBe(25);
+      const reasons = (callsByUser()['u-mj']?.reasons ?? []) as Array<{
+        detail?: { gameType?: string; variant?: string; playerCount?: number; games?: number; wins?: number };
+      }>;
+      const mjReasons = reasons.filter((r) => r.detail?.gameType === 'mahjong');
+      expect(mjReasons).toHaveLength(1);
+      expect(mjReasons[0]!.detail).toMatchObject({
+        variant: 'ermj',
+        playerCount: 2,
+        games: 101,
+        wins: 85,
+      });
 
-      await mkSvc(
+      // 2p 最少局数 500 → 不命中（4p 仍不命中）⇒ 分数 0
+      const zero = await mkSvc(
         makeScanConfig({
-          minGames: 1,
-          mahjongMinGames: 500,
-          winRateThreshold: 0.5,
+          minGames: 100,
           mahjongWinRateThreshold: 0.5,
+          mahjongMinGames: 100,
+          mahjongWinRate4: 0.9,
+          mahjongMinGames4: 10,
+          mahjongWinRate2: 0.8,
+          mahjongMinGames2: 500,
         }),
       ).runScanOnce(T0);
+      void zero;
       expect(callsByUser()['u-mj']?.score ?? 0).toBe(0);
     });
 

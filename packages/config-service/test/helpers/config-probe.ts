@@ -431,6 +431,10 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   // 麻将风控（1799900000000-MahjongRiskConfig；2026-12-30）
   ['game.mahjong.risk.winRateThreshold', 0.8],
   ['game.mahjong.risk.minGames', 100],
+  ['game.mahjong.risk.player2.winRateThreshold', 0.8],
+  ['game.mahjong.risk.player2.minGames', 100],
+  ['game.mahjong.risk.player4.winRateThreshold', 0.8],
+  ['game.mahjong.risk.player4.minGames', 100],
 ];
 
 export function seedDb(): FakePlatformDb {

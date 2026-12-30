@@ -109,6 +109,16 @@ const PLAYER_MIN_GAMES_KEYS: Record<2 | 3 | 4, ConfigKey> = {
   4: 'game.paodekuai.risk.player4.minGames',
 };
 
+/** 麻将按人数风控键（2/4；全局 `game.mahjong.risk.*` 为缺失时的回退）。 */
+const MAHJONG_PLAYER_WIN_RATE_KEYS: Record<2 | 4, ConfigKey> = {
+  2: 'game.mahjong.risk.player2.winRateThreshold',
+  4: 'game.mahjong.risk.player4.winRateThreshold',
+};
+const MAHJONG_PLAYER_MIN_GAMES_KEYS: Record<2 | 4, ConfigKey> = {
+  2: 'game.mahjong.risk.player2.minGames',
+  4: 'game.mahjong.risk.player4.minGames',
+};
+
 /** 启动拉取失败后的重试间隔（design D2：**1s 退避重试直到首次成功**、不阻塞就绪）。 */
 const STARTUP_RETRY_INTERVAL_MS = 1_000;
 
@@ -378,6 +388,25 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     return this.hasSnapshotKey(key)
       ? this.normalizeMinGames(this.snapshot![key]?.value)
       : this.riskMinGames();
+  }
+
+  /**
+   * 麻将按人数胜率阈值（2026-12-30 夜，种子 0.8）。读顺序：playerN 键存在 ⇒ 校验后使用
+   * （非法 ⇒ 代码默认，不回退）；缺失 ⇒ `riskMahjongWinRateThreshold()`（全局麻将 → 斗地主）。
+   */
+  riskMahjongPlayerWinRateThreshold(playerCount: 2 | 4): number {
+    const key = MAHJONG_PLAYER_WIN_RATE_KEYS[playerCount];
+    return this.hasSnapshotKey(key)
+      ? this.normalizeWinRate(this.snapshot![key]?.value)
+      : this.riskMahjongWinRateThreshold();
+  }
+
+  /** 麻将按人数扫描最少局数（2026-12-30 夜，种子 100）；回退语义同上。 */
+  riskMahjongPlayerMinGames(playerCount: 2 | 4): number {
+    const key = MAHJONG_PLAYER_MIN_GAMES_KEYS[playerCount];
+    return this.hasSnapshotKey(key)
+      ? this.normalizeMinGames(this.snapshot![key]?.value)
+      : this.riskMahjongMinGames();
   }
 
   /**

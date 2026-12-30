@@ -73,6 +73,7 @@ import { MahjongHzConfig1799500000000, HZ_CONFIG_KEYS } from '../src/migrations/
 import { MahjongExchangeOption1799600000000, MAHJONG_EXCHANGE_OPTION_KEYS } from '../src/migrations/1799600000000-MahjongExchangeOption';
 import { EmergencyKillSwitchSeed1799700000000 } from '../src/migrations/1799700000000-EmergencyKillSwitchSeed';
 import { MahjongRiskConfig1799900000000 } from '../src/migrations/1799900000000-MahjongRiskConfig';
+import { MahjongRiskPlayerCountConfig1799900000001 } from '../src/migrations/1799900000001-MahjongRiskPlayerCountConfig';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
@@ -2795,6 +2796,41 @@ describe('麻将风控阈值种子迁移（1799900000000）', () => {
     expect(downCalls[0]!.params).toEqual([
       'game.mahjong.risk.winRateThreshold',
       'game.mahjong.risk.minGames',
+    ]);
+  });
+});
+
+describe('麻将风控按人数阈值种子迁移（1799900000001）', () => {
+  it('up INSERT IGNORE 4 键 0.8/100；down 删除 4 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799900000000 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongRiskPlayerCountConfig1799900000001();
+    expect(m.name).toBe('MahjongRiskPlayerCountConfig1799900000001');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'));
+    const params = insert!.params ?? [];
+    expect(params).toHaveLength(16);
+    const keys: string[] = [];
+    for (let i = 0; i < params.length; i += 4) keys.push(String(params[i]));
+    expect(keys.sort()).toEqual([
+      'game.mahjong.risk.player2.minGames',
+      'game.mahjong.risk.player2.winRateThreshold',
+      'game.mahjong.risk.player4.minGames',
+      'game.mahjong.risk.player4.winRateThreshold',
+    ]);
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    await m.down({ query: async (sql: string, p?: unknown[]) => { downCalls.push({ sql, params: p }); return undefined; } } as unknown as QueryRunner);
+    expect(downCalls[0]!.params).toEqual([
+      'game.mahjong.risk.player2.winRateThreshold',
+      'game.mahjong.risk.player2.minGames',
+      'game.mahjong.risk.player4.winRateThreshold',
+      'game.mahjong.risk.player4.minGames',
     ]);
   });
 });

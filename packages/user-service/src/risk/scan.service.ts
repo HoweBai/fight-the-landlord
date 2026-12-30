@@ -81,7 +81,7 @@ export const RISK_WIN_RATE_PDK_SQL =
  * ⚠️ `won` 语义自 T21 起是「胡过」（winnerSeats），不能再用作胜率分子。
  */
 export const RISK_WIN_RATE_MAHJONG_SQL =
-  "SELECT p.user_id, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id";
+  "SELECT p.user_id, COALESCE(r.variant, 'xzdd') AS variant, r.player_count AS player_count, COUNT(*) AS games, SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat)) THEN 1 ELSE 0 END) AS wins FROM game_record_players_mahjong p JOIN game_records_mahjong r ON r.id = p.record_id JOIN users u ON u.id = p.user_id AND u.status = 'active' WHERE r.mode IN ('random','gold') AND p.user_id IS NOT NULL AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1) GROUP BY p.user_id, COALESCE(r.variant, 'xzdd'), r.player_count";
 
 /**
  * 设备数统计（规格 §2.5-2 **SQL2 逐字**；`? = now − risk.deviceWindowDays 天`）。
@@ -116,9 +116,19 @@ interface PdkWinStat extends GameWinStat {
   playerCount: 2 | 3 | 4;
 }
 
-/** 并集内一个用户的统计：按玩法分开（PDK 再按人数），设备数平台级。 */
+/** 麻将单变体×人数桶（SQL1c 按 variant + player_count 分组后的行）。 */
+interface MahjongWinStat extends GameWinStat {
+  variant: string;
+  playerCount: 2 | 4;
+}
+
+/** 并集内一个用户的统计：按玩法分开（PDK/麻将再按人数），设备数平台级。 */
 interface MergedRiskStat {
-  byGame: { doudizhu?: GameWinStat; paodekuai?: PdkWinStat[]; mahjong?: GameWinStat };
+  byGame: {
+    doudizhu?: GameWinStat;
+    paodekuai?: PdkWinStat[];
+    mahjong?: MahjongWinStat[];
+  };
   devices: number;
 }
 
@@ -350,8 +360,14 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       3: this.configCache.riskPaodekuaiPlayerWinRateThreshold(3),
       4: this.configCache.riskPaodekuaiPlayerWinRateThreshold(4),
     };
-    const mahjongMinGames = this.configCache.riskMahjongMinGames();
-    const mahjongWinRateThreshold = this.configCache.riskMahjongWinRateThreshold();
+    const mahjongMinGamesByCount: Record<2 | 4, number> = {
+      2: this.configCache.riskMahjongPlayerMinGames(2),
+      4: this.configCache.riskMahjongPlayerMinGames(4),
+    };
+    const mahjongWinRateByCount: Record<2 | 4, number> = {
+      2: this.configCache.riskMahjongPlayerWinRateThreshold(2),
+      4: this.configCache.riskMahjongPlayerWinRateThreshold(4),
+    };
     const deviceLimit = this.configCache.riskDeviceLimit();
     const deviceWindowDays = this.configCache.riskDeviceWindowDays();
 
@@ -363,9 +379,16 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       games: number | string;
       wins: number | string;
     };
+    type MahjongWinRow = {
+      user_id: string;
+      variant: string;
+      player_count: number | string;
+      games: number | string;
+      wins: number | string;
+    };
     let winRows: DdzWinRow[] | null = null;
     let pdkWinRows: PdkWinRow[] | null = null;
-    let mjWinRows: DdzWinRow[] | null = null;
+    let mjWinRows: MahjongWinRow[] | null = null;
     const degradedGames: GameType[] = [];
     try {
       winRows = (await this.dataSource.query(RISK_WIN_RATE_SQL)) as DdzWinRow[];
@@ -388,7 +411,7 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       );
     }
     try {
-      mjWinRows = (await this.dataSource.query(RISK_WIN_RATE_MAHJONG_SQL)) as DdzWinRow[];
+      mjWinRows = (await this.dataSource.query(RISK_WIN_RATE_MAHJONG_SQL)) as MahjongWinRow[];
     } catch (err) {
       degradedGames.push('mahjong');
       riskScanSqlFailuresTotal.inc({ scope: 'mahjong' });
@@ -440,11 +463,45 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
         wins: prev.wins + Number(row.wins),
       };
     }
+    const unknownMahjongRows: Array<{
+      userId: string;
+      variant: unknown;
+      playerCount: unknown;
+    }> = [];
     for (const row of mjWinRows ?? []) {
-      ensure(String(row.user_id)).byGame.mahjong = {
-        games: Number(row.games),
-        wins: Number(row.wins),
-      };
+      const playerCount = Number(row.player_count);
+      if (playerCount !== 2 && playerCount !== 4) {
+        unknownMahjongRows.push({
+          userId: String(row.user_id),
+          variant: row.variant,
+          playerCount: row.player_count,
+        });
+        continue;
+      }
+      const target = ensure(String(row.user_id));
+      if (target.byGame.mahjong === undefined) target.byGame.mahjong = [];
+      const variant = typeof row.variant === 'string' && row.variant.length > 0 ? row.variant : 'xzdd';
+      const existing = target.byGame.mahjong.find(
+        (entry) => entry.variant === variant && entry.playerCount === playerCount,
+      );
+      if (existing === undefined) {
+        target.byGame.mahjong.push({
+          variant,
+          playerCount,
+          games: Number(row.games),
+          wins: Number(row.wins),
+        });
+      } else {
+        existing.games += Number(row.games);
+        existing.wins += Number(row.wins);
+      }
+    }
+    if (unknownMahjongRows.length > 0) {
+      const first = unknownMahjongRows[0]!;
+      this.logger.warn(
+        `risk scan: skipped ${unknownMahjongRows.length} mahjong row(s) with unknown player_count ` +
+          `(sample userId=${first.userId}, variant=${String(first.variant)}, playerCount=${String(first.playerCount)})`,
+      );
     }
     const unknownPlayerCountRows: Array<{ userId: string; playerCount: unknown }> = [];
     for (const row of pdkWinRows ?? []) {
@@ -484,13 +541,20 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     for (const [userId, stats] of merged) {
       const ddz = stats.byGame.doudizhu;
       const pdk = stats.byGame.paodekuai;
-      const mj = stats.byGame.mahjong;
+      const mjBuckets = stats.byGame.mahjong ?? [];
       const ddzHit =
         ddz !== undefined && ddz.games > minGames && ddz.wins / ddz.games > winRateThreshold;
-      const mjHit =
-        mj !== undefined &&
-        mj.games > mahjongMinGames &&
-        mj.wins / mj.games > mahjongWinRateThreshold;
+      const mjHits = mjBuckets
+        .filter(
+          (stat) =>
+            stat.games > mahjongMinGamesByCount[stat.playerCount] &&
+            stat.wins / stat.games > mahjongWinRateByCount[stat.playerCount],
+        )
+        .sort(
+          (a, b) =>
+            a.variant.localeCompare(b.variant) || a.playerCount - b.playerCount,
+        );
+      const mjHit = mjHits.length > 0;
       const pdkHits = (pdk ?? [])
         .filter(
           (stat) =>
@@ -524,14 +588,16 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
           },
         });
       }
-      if (mjHit && mj !== undefined) {
+      for (const mjHitBucket of mjHits) {
         reasons.push({
           check: 'winRate',
           detail: {
             gameType: 'mahjong',
-            games: mj.games,
-            wins: mj.wins,
-            winRate: mj.wins / mj.games,
+            variant: mjHitBucket.variant,
+            playerCount: mjHitBucket.playerCount,
+            games: mjHitBucket.games,
+            wins: mjHitBucket.wins,
+            winRate: mjHitBucket.wins / mjHitBucket.games,
           },
         });
       }
