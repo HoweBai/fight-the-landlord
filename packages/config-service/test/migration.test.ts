@@ -3095,3 +3095,68 @@ describe('C3 资金异常阈值种子迁移（1799900000004）', () => {
     expect(downCalls[0]!.params).toEqual([...FUND_SCAN_THRESHOLD_CONFIG_KEYS]);
   });
 });
+
+describe('第三批风险配置迁移边界（空表 MAX / null 值行）', () => {
+  const runBoundary = async (
+    migration: { up: (qr: QueryRunner) => Promise<void> },
+    parentRows: Array<{ key: string; value: unknown }>,
+    expectedEntries: number,
+  ) => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT `key`')) return parentRows;
+        if (sql.includes('MAX(')) return [{ maxVersion: null }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    await migration.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'))!;
+    const params = insert.params ?? [];
+    expect(params).toHaveLength(expectedEntries * 4);
+    for (let i = 0; i < params.length; i += 4) {
+      expect(params[i + 2], String(params[i])).toBe(1);
+    }
+    return params;
+  };
+
+  it('1799900000002：空表 MAX(null) → version=1；null 值父键回落默认值', async () => {
+    const params = await runBoundary(
+      new DoudizhuRiskPlayerCountConfig1799900000002(),
+      [
+        { key: 'game.doudizhu.risk.winRateThreshold', value: null },
+        { key: 'game.doudizhu.risk.minGames', value: null },
+      ],
+      4,
+    );
+    const seeded = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    }
+    expect(seeded.get('game.doudizhu.risk.player2.winRateThreshold')).toBe(0.8);
+    expect(seeded.get('game.doudizhu.risk.player3.minGames')).toBe(100);
+  });
+
+  it('1799900000003：空表 MAX(null) → version=1；null 值父键回落默认值', async () => {
+    const params = await runBoundary(
+      new MahjongVariantRiskConfig1799900000003(),
+      [{ key: 'game.mahjong.risk.player4.winRateThreshold', value: null }],
+      14,
+    );
+    const seeded = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    }
+    expect(seeded.get('game.mahjong.risk.xzdd.winRateThreshold')).toBe(0.8);
+  });
+
+  it('1799900000004：空表 MAX(null) → version=1', async () => {
+    const params = await runBoundary(new FundScanThresholdConfig1799900000004(), [], 10);
+    const seeded = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), JSON.parse(String(params[i + 1])));
+    }
+    expect(seeded.get('risk.fund.pairMinGames')).toBe(5);
+  });
+});

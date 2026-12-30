@@ -309,6 +309,15 @@ ok(/const IA_KEY_SET = new Set\([\s\S]*?groupHeaderKeys[\s\S]*?headerKeys/.test(
 ok((pdkDomainBlock.match(/'game\.paodekuai\.enabled'/g) ?? []).length === 1, 'pdk enabled 只出现一次（headerKeys）');
 const notesBlock = balancedBlock(app, 'const CONFIG_NOTES = {', '{', '}');
 ok(notesBlock.includes("'game.doudizhu.enabled'"), 'CONFIG_NOTES 含斗地主总开关');
+const ddzRiskFallbackBlock =
+  /'game\.doudizhu\.risk\.winRateThreshold':\s*\[([\s\S]*?)\n  \],/.exec(notesBlock)?.[1] ?? '';
+const ddzRiskFallbackMinBlock =
+  /'game\.doudizhu\.risk\.minGames':\s*\[([\s\S]*?)\n  \],/.exec(notesBlock)?.[1] ?? '';
+ok(
+  ddzRiskFallbackBlock.includes('回退键') && ddzRiskFallbackMinBlock.includes('回退键'),
+  '斗地主全局风控两键备注写明“回退键”（player2/3 优先）',
+);
+
 ok(/['"]game\.doudizhu\.twoPlayerEnabled['"]:\s*\[/.test(notesBlock), 'CONFIG_NOTES 含斗地主 2 人开关');
 ok(notesBlock.includes("'game.paodekuai.enabled'"), 'CONFIG_NOTES 含跑得快总开关');
 ok(

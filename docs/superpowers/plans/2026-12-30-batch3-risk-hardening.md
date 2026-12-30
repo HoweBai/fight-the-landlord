@@ -230,11 +230,29 @@
 
 ## 执行状态
 
-- [ ] Task 1 T1 登录/再认证失败限流
-- [ ] Task 2 T2 WS 消息限流 userId 聚合
-- [ ] Task 3 T3 斗地主 2/3 人阈值/详情/conformance 适配
-- [ ] Task 4 T4 麻将变体阈值
-- [ ] Task 5 T5 C3 阈值配置化
-- [ ] Task 6 T6 PDK C3-only 自动限流
-- [ ] Task 7 T7 风控队列/详情筛选展示
-- [ ] 全量验证与代码审查
+- [x] Task 1 T1 登录/再认证失败限流（commit `08037c9`）
+- [x] Task 2 T2 WS 消息限流 userId 聚合（commit `a2f91a1`）
+- [x] Task 3 T3 斗地主 2/3 人阈值/详情/conformance 适配（commit `f19a8f3`）
+- [x] Task 4 T4 麻将变体阈值（commit `28f8df8`）
+- [x] Task 5 T5 C3 阈值配置化（commit `f3d38e3`）
+- [x] Task 6 T6 PDK C3-only 自动限流（commit `83f31ee`）
+- [x] Task 7 T7 风控队列/详情筛选展示（commit `4191473`）
+- [x] 全量验证与代码审查（审查修复 commit 见交付报告）
+- 已知边界：真栈 conformance / MySQL JSON_CONTAINS 嵌套语义与 CAST 绑定本机无 Docker 未跑，待权威轮；T1 账号退避存在最长 15 分钟锁定 DoS 残余（spec §6 已登记）。
+
+## 代码审查记录
+
+### 独立代码审查（2026-12-30，`24ac7ca..4191473`）
+
+结论：**无 Critical**；1 项 Important、5 项 Minor，处置如下：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | Important | 斗地主全局风控两键（`game.doudizhu.risk.winRateThreshold/minGames`）在后台备注/label/first-deploy 仍表述为生效键，迁移后实为回退键（player2/3 优先） | 已改 `admin/app.js` 两键作用/注意与 CONFIG_CONTROLS label 为「（回退）」，`docs/ops/first-deploy.md` 两行标明回退；`verify-admin-static` 新增备注含「回退键」断言 |
+| 2 | Minor | doc-sync 缺 T4 变体阈值锚点断言 | 已补 §8 变体键/回退链/麻将域 103 键/222 断言（doc-sync 23 项） |
+| 3 | Minor | `docs/design.md` 仍写「单连接 WS 业务消息」，`first-deploy` 真库验证措辞易误读 | 已改 design.md 为按 userId 跨连接聚合；first-deploy 改为待权威轮真栈验证 |
+| 4 | Minor | T1 测试缺 reauth fail-open、warn 断言、未锁路径查库原值断言 | 已补（auth 34 项）；真实 Lua 语义由实现与测试模拟核对，真 Redis 行为由既有集成/部署覆盖 |
+| 5 | Minor | 迁移测试缺空表 MAX(null) 与 null 值行用例 | 已补 1799900000002/3/4 边界用例（migration 120 项） |
+| 6 | Minor | admin `riskModeSummary` 查变体标签未防原型键 | 已改 `Object.hasOwn` 查表 |
+| 7 | 已知边界 | MySQL JSON_CONTAINS 嵌套/CAST 真库语义与 slice-20/33/37 实跑未验证；T1 退避锁定 DoS 残余 | 已登记 spec §6/§7 与交付报告，待权威轮真栈补验 |
+

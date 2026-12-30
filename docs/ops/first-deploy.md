@@ -1052,8 +1052,8 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `currency.reliefThresholdCoins` | **每日救助门槛**（平台级绝对金币数）：余额低于它才能领取；不随玩法档位/倍率变化。缺失/坏值 ⇒ 救助端点 fail-closed | 150 |
 | `risk.predicate.sameDevice` | **同设备谓词**：开启后同一台设备上的两个账号**不会被配进同一桌**（防一人多号串通；拒绝的对回队重试，玩家侧无感知）。**默认关**；开启手顺见本节末「风控谓词怎么开启」 | **关** |
 | `risk.predicate.sameIp` | **同 IP 谓词**：同上，按公网 IP 判 —— ⚠️ 公司 / 学校 / 网吧共用出口 IP 会互相拒配（**误伤面大**），评估过再开 | **关** |
-| `game.doudizhu.risk.winRateThreshold` | **胜率检测阈值**（0.5–1.0）：对局数超过下面那个门槛后，胜率**高于**此值的账号进风控审核队列 | 0.8 |
-| `game.doudizhu.risk.minGames` | **胜率检测的最少局数**：对局数**超过**这个数才参与胜率判定（防小样本误报） | 100 |
+| `game.doudizhu.risk.winRateThreshold` | **斗地主全局胜率检测阈值（回退键）**（0.5–1.0）：仅当 `player2/3.winRateThreshold` 缺失时生效；2/3 人桶键优先 | 0.8 |
+| `game.doudizhu.risk.minGames` | **斗地主全局胜率检测最少局数（回退键）**：仅当 `player2/3.minGames` 缺失时生效；2/3 人桶键优先 | 100 |
 | `game.doudizhu.risk.player2.winRateThreshold` | **斗地主 2 人桶胜率阈值**（含二人斗地主；2 人基准约 50%；按桶独立） | 0.8 |
 | `game.doudizhu.risk.player2.minGames` | **斗地主 2 人桶最少局数**（严格 `games >` 本值；缺失回退全局斗地主键） | 100 |
 | `game.doudizhu.risk.player3.winRateThreshold` | **斗地主 3 人桶胜率阈值**（3 人基准约 33%；按桶独立） | 0.8 |
@@ -1114,7 +1114,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `client.appEnabled` | **App 端准入开关**：关 ⇒ App 端**新请求 / 新连接**一律被拒（玩家看到「当前客户端已暂停服务」）；**不会**踢断已经连上的连接。⚠️ 是运营应急用的软开关（某端出问题时先停那端），不是安全边界 | **开** |
 | `client.h5Enabled` | **H5 端准入开关**：同上，作用于 H5 网页端。**两键相互独立**，可以只停一端 | **开** |
 
-**风控队列按变体/人数筛选口径（2026-12-30）**：管理页「风控」审核队列支持 `variant`（七麻将变体）与 `playerCount`（2/3/4）筛选（与 `gameType`/`status` 以 AND 组合）。筛选基于条目 `reasons` 中**某条 reason 的 `detail` 实际含有该字段**：例如麻将/斗地主/跑得快的 `winRate` reason 带 `playerCount`、麻将 `winRate` 带 `variant`；C3 资金异常 reason 若不携带 `variant`（如麻将 sameDevice/高抽水）或人数（如 sameDevice/高抽水），则不会被该条件命中；升级前的旧条目缺字段同样不命中。该能力依赖 MySQL JSON_CONTAINS 嵌套匹配（真库行为已在权威轮/真栈验证登记）。
+**风控队列按变体/人数筛选口径（2026-12-30）**：管理页「风控」审核队列支持 `variant`（七麻将变体）与 `playerCount`（2/3/4）筛选（与 `gameType`/`status` 以 AND 组合）。筛选基于条目 `reasons` 中**某条 reason 的 `detail` 实际含有该字段**：例如麻将/斗地主/跑得快的 `winRate` reason 带 `playerCount`、麻将 `winRate` 带 `variant`；C3 资金异常 reason 若不携带 `variant`（如麻将 sameDevice/高抽水）或人数（如 sameDevice/高抽水），则不会被该条件命中；升级前的旧条目缺字段同样不命中。该能力依赖 MySQL JSON_CONTAINS 嵌套匹配与 CAST 数值绑定；真库语义待权威轮真栈验证（本机无 Docker，已登记已知边界）。
 
 **填错了会怎样**：非法值**会被拒绝**（页面显示原因）、**不会**写进库，也不会把服务弄坏。例如档位表为空、档位重复或单档超过 8191 会被拒（省略底分时取表内最低档）。
 

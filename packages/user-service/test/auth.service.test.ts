@@ -700,22 +700,60 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(authLoginLockKey(devicePhone))).toBeNull();
     });
 
-    it('Redis 故障 fail-open（get/eval/del 抛错仍按原错误语义/成功路径）', async () => {
+    it('Redis 故障 fail-open（get/eval/del 抛错仍按原错误语义/成功路径）+ warn 留痕', async () => {
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      try {
+        const hash = await hashFor('right');
+        const phone = '13800000107';
+        repo.findByPhone.mockResolvedValue({
+          id: 'u3', phone, passwordHash: hash, status: 'active', nickname: null,
+        });
+        redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+        redisMock.eval.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+        redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+        redisMock.del.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.login({ phone, password: 'right' } as any)).resolves.toMatchObject({
+          accessToken: expect.any(String),
+        });
+        // reauth 同样 fail-open（get/eval/del 故障）
+        const reauthUser = {
+          id: 'u4', phone: '13800000110', passwordHash: hash, status: 'active', nickname: null,
+        };
+        repo.findById.mockResolvedValue(reauthUser);
+        redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+        redisMock.eval.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.reauth(reauthUser.id, 'wrong')).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+        redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+        redisMock.del.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.reauth(reauthUser.id, 'right')).resolves.toEqual({
+          ticket: expect.any(String),
+        });
+        const warns = records.filter((r) => r.level === 'warn').map((r) => r.msg);
+        expect(warns.some((m) => m.includes('auth rate limit check unavailable'))).toBe(true);
+        expect(warns.some((m) => m.includes('auth failure counter unavailable'))).toBe(true);
+        expect(warns.some((m) => m.includes('auth failure counter clear failed'))).toBe(true);
+      } finally {
+        Logger.overrideLogger(new Logger());
+      }
+    });
+
+    it('键按 trim 归一但未锁路径查库仍传原始 dto.phone（兼容历史注册形状）', async () => {
       const hash = await hashFor('right');
-      const phone = '13800000107';
-      repo.findByPhone.mockResolvedValue({
-        id: 'u3', phone, passwordHash: hash, status: 'active', nickname: null,
-      });
-      redisMock.get.mockRejectedValueOnce(new Error('redis down'));
-      redisMock.eval.mockRejectedValueOnce(new Error('redis down'));
-      await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
-        code: ErrCode.BAD_CREDENTIALS,
-      });
-      redisMock.get.mockRejectedValueOnce(new Error('redis down'));
-      redisMock.del.mockRejectedValueOnce(new Error('redis down'));
-      await expect(service.login({ phone, password: 'right' } as any)).resolves.toMatchObject({
+      const rawPhone = ' 13800000111 ';
+      const user = {
+        id: 'u5', phone: '13800000111', passwordHash: hash, status: 'active', nickname: null,
+      };
+      repo.findByPhone.mockResolvedValue(user);
+      await expect(service.login({ phone: rawPhone, password: 'right' } as any)).resolves.toMatchObject({
         accessToken: expect.any(String),
       });
+      expect(repo.findByPhone).toHaveBeenLastCalledWith(rawPhone);
     });
 
     it('再认证失败限流：5 次错密锁、第 6 次不查库；成功清零；与登录桶互不影响', async () => {

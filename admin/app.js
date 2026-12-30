@@ -325,16 +325,16 @@ const CONFIG_NOTES = {
     ['注意', '先观察同设备谓词再评估本键；运营商大内网（CGNAT）下大量玩家同 IP ⇒ 开启前先看拒绝率告警，误伤明显就回关。'],
   ],
   'game.doudizhu.risk.winRateThreshold': [
-    ['作用', '胜率阈值 —— 扫描命中条件之一：对局局数超过「扫描最少局数」且胜率严格高于本值的账号进 / 更新审核队列。'],
+    ['作用', '斗地主全局胜率阈值（回退键）—— 仅当对应人数键 `player2/3.winRateThreshold` 缺失时生效；2/3 人桶键优先。'],
     ['取值', '数字，0.5 ≤ n ≤ 1.0，最多两位小数（如 0.8）。默认 0.8。'],
     ['生效', '保存后 user-service 秒级生效（推送正常时）；最晚 ≤60s。当前一轮扫描按旧值跑完，下一轮起用新值。'],
-    ['注意', '两个检测项各记 25 分；≥50 分且「命中自动限流」开时自动进限流档（可自动恢复）。改小 = 更敏感（误报更多）。'],
+    ['注意', '扫描按 2/3 人分桶判定；迁移已种下 player2/player3 键，只改本全局键不会影响扫描（需改对应人数键）。改小 = 更敏感（误报更多）。'],
   ],
   'game.doudizhu.risk.minGames': [
-    ['作用', '扫描最少局数 —— 对局局数必须「大于」本值才参与胜率命中判定（防小样本误判）。'],
+    ['作用', '斗地主全局扫描最少局数（回退键）—— 仅当对应人数键 `player2/3.minGames` 缺失时生效；2/3 人桶键优先。'],
     ['取值', '整数，1 ≤ n ≤ 100000。默认 100。'],
     ['生效', '保存后 user-service 秒级生效（推送正常时）；最晚 ≤60s。下一轮扫描起用新值。'],
-    ['注意', '判定是严格「大于」（恰 100 局不算）；与胜率阈值同属一条命中项，两个条件同时满足才记分。'],
+    ['注意', '判定是严格「大于」（恰 100 局不算）；扫描按 2/3 人分桶判定，只改本全局键不会影响已存在的 player2/3 键。'],
   ],
   'game.doudizhu.risk.player2.winRateThreshold': [
     ['作用', '斗地主 2 人桶（含二人斗地主）胜率阈值：桶内局数超过 2 人最少局数且胜率严格高于本值才命中。'],
@@ -2193,8 +2193,8 @@ const CONFIG_CONTROLS = {
   'game.doudizhu.rakePercent': { label: '抽水比例', type: 'number', suffix: '%' },
   'game.doudizhu.cardCounterPricePerGameCoins': { label: '记牌器单局价', type: 'number', suffix: '金币/局' },
   'game.doudizhu.cardCounterPricePerHourCoins': { label: '记牌器包时价', type: 'number', suffix: '金币/小时' },
-  'game.doudizhu.risk.winRateThreshold': { label: '胜率阈值', type: 'number', step: 0.01 },
-  'game.doudizhu.risk.minGames': { label: '扫描最少局数', type: 'number' },
+  'game.doudizhu.risk.winRateThreshold': { label: '胜率阈值（回退）', type: 'number', step: 0.01 },
+  'game.doudizhu.risk.minGames': { label: '扫描最少局数（回退）', type: 'number' },
   'game.doudizhu.risk.player2.winRateThreshold': { label: '2 人胜率阈值', type: 'number', step: 0.01 },
   'game.doudizhu.risk.player2.minGames': { label: '2 人扫描最少局数', type: 'number' },
   'game.doudizhu.risk.player3.winRateThreshold': { label: '3 人胜率阈值', type: 'number', step: 0.01 },
@@ -4040,7 +4040,9 @@ function riskModeSummary(reasons) {
     if (!detail || typeof detail !== 'object') continue;
     const pc = typeof detail.playerCount === 'number' ? detail.playerCount : null;
     if (typeof detail.variant === 'string' && detail.variant.length > 0) {
-      const vLabel = MAHJONG_VARIANT_LABELS[detail.variant] ?? detail.variant;
+      const vLabel = Object.hasOwn(MAHJONG_VARIANT_LABELS, detail.variant)
+        ? MAHJONG_VARIANT_LABELS[detail.variant]
+        : detail.variant;
       labels.add(`麻将·${vLabel}${pc === null ? '' : `（${pc} 人）`}`);
     } else if (pc !== null) {
       labels.add(`${riskGameTypeLabel(detail.gameType)}（${pc} 人）`);

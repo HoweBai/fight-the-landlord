@@ -133,6 +133,15 @@ describe('mahjong doc-sync', () => {
     expect(section).toContain('玩家可选（默认开）');
     expect(section).toContain('换三张大厅选项');
   });
+  it('§8 麻将按变体风控阈值锚点：7×2 变体键、回退链与麻将域 103 键', () => {
+    const section = extractSection('## 8.');
+    expect(section).toContain('game.mahjong.risk.<v>.winRateThreshold');
+    expect(section).toContain('`minGames` 七变体各两键');
+    expect(section).toContain('七变体各两键');
+    expect(section).toContain('回退链：变体键 → 对应人数键 → 全局麻将键 → 斗地主键 → 默认');
+    expect(section).toContain('麻将域 103 键');
+    expect(section).toContain('222');
+  });
   it('§8 后台编辑说明麻将总览唯一总闸与大厅可见条件', () => {
     const section = extractSection('## 8.');
     expect(section, '文档缺 §8 配置键章节').not.toBe('');
