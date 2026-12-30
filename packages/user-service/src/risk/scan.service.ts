@@ -371,14 +371,6 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
       3: this.configCache.riskPaodekuaiPlayerWinRateThreshold(3),
       4: this.configCache.riskPaodekuaiPlayerWinRateThreshold(4),
     };
-    const mahjongMinGamesByCount: Record<2 | 4, number> = {
-      2: this.configCache.riskMahjongPlayerMinGames(2),
-      4: this.configCache.riskMahjongPlayerMinGames(4),
-    };
-    const mahjongWinRateByCount: Record<2 | 4, number> = {
-      2: this.configCache.riskMahjongPlayerWinRateThreshold(2),
-      4: this.configCache.riskMahjongPlayerWinRateThreshold(4),
-    };
     const deviceLimit = this.configCache.riskDeviceLimit();
     const deviceWindowDays = this.configCache.riskDeviceWindowDays();
 
@@ -576,6 +568,7 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     // 审查 M6：胜率失败与 C3 失败可能指向同一玩法 ⇒ 去重后再交给状态机（行为副作用零，
     // 防未来消费方把重复项当独立信号）。
     const unavailableGames = [...new Set(degradedGames)];
+    const mjThresholdCache = new Map<string, { minGames: number; winRate: number }>();
     for (const [userId, stats] of merged) {
       const ddzBuckets = stats.byGame.doudizhu ?? [];
       const pdk = stats.byGame.paodekuai;
@@ -589,11 +582,24 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
         .sort((a, b) => a.playerCount - b.playerCount);
       const ddzHit = ddzHits.length > 0;
       const mjHits = mjBuckets
-        .filter(
-          (stat) =>
-            stat.games > mahjongMinGamesByCount[stat.playerCount] &&
-            stat.wins / stat.games > mahjongWinRateByCount[stat.playerCount],
-        )
+        .filter((stat) => {
+          const key = `${stat.variant}:${stat.playerCount}`;
+          let thresholds = mjThresholdCache.get(key);
+          if (thresholds === undefined) {
+            thresholds = {
+              minGames: this.configCache.riskMahjongVariantMinGames(
+                stat.variant,
+                stat.playerCount,
+              ),
+              winRate: this.configCache.riskMahjongVariantWinRateThreshold(
+                stat.variant,
+                stat.playerCount,
+              ),
+            };
+            mjThresholdCache.set(key, thresholds);
+          }
+          return stat.games > thresholds.minGames && stat.wins / stat.games > thresholds.winRate;
+        })
         .sort(
           (a, b) =>
             a.variant.localeCompare(b.variant) || a.playerCount - b.playerCount,

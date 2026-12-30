@@ -440,6 +440,21 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.doudizhu.risk.player2.minGames', 100],
   ['game.doudizhu.risk.player3.winRateThreshold', 0.8],
   ['game.doudizhu.risk.player3.minGames', 100],
+  // 麻将按变体风控（1799900000003-MahjongVariantRiskConfig；2026-12-30 第三批 T4）
+  ['game.mahjong.risk.xzdd.winRateThreshold', 0.8],
+  ['game.mahjong.risk.xzdd.minGames', 100],
+  ['game.mahjong.risk.xlch.winRateThreshold', 0.8],
+  ['game.mahjong.risk.xlch.minGames', 100],
+  ['game.mahjong.risk.xzdd_hz.winRateThreshold', 0.8],
+  ['game.mahjong.risk.xzdd_hz.minGames', 100],
+  ['game.mahjong.risk.xlch_hz.winRateThreshold', 0.8],
+  ['game.mahjong.risk.xlch_hz.minGames', 100],
+  ['game.mahjong.risk.tdh.winRateThreshold', 0.8],
+  ['game.mahjong.risk.tdh.minGames', 100],
+  ['game.mahjong.risk.sx.winRateThreshold', 0.8],
+  ['game.mahjong.risk.sx.minGames', 100],
+  ['game.mahjong.risk.ermj.winRateThreshold', 0.8],
+  ['game.mahjong.risk.ermj.minGames', 100],
 ];
 
 export function seedDb(): FakePlatformDb {

@@ -484,7 +484,10 @@ function makeScanConfig(
       | 'intervalMs',
       number
     >
-  > = {},
+  > & {
+    mahjongVariantWinRate?: Record<string, number>;
+    mahjongVariantMinGames?: Record<string, number>;
+  } = {},
 ): ConfigCacheService {
   return {
     riskMinGames: vi.fn(() => over.minGames ?? 100),
@@ -514,6 +517,22 @@ function makeScanConfig(
     riskMahjongPlayerWinRateThreshold: vi.fn(
       (n: 2 | 4) =>
         over[`mahjongWinRate${n}`] ?? over.mahjongWinRateThreshold ?? over.winRateThreshold ?? 0.8,
+    ),
+    riskMahjongVariantMinGames: vi.fn(
+      (variant: string, n: 2 | 4) =>
+        over.mahjongVariantMinGames?.[variant] ??
+        over[`mahjongMinGames${n}`] ??
+        over.mahjongMinGames ??
+        over.minGames ??
+        100,
+    ),
+    riskMahjongVariantWinRateThreshold: vi.fn(
+      (variant: string, n: 2 | 4) =>
+        over.mahjongVariantWinRate?.[variant] ??
+        over[`mahjongWinRate${n}`] ??
+        over.mahjongWinRateThreshold ??
+        over.winRateThreshold ??
+        0.8,
     ),
     riskDeviceLimit: vi.fn(() => over.deviceLimit ?? 3),
     riskDeviceWindowDays: vi.fn(() => over.deviceWindowDays ?? 30),
@@ -1741,6 +1760,46 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       ).runScanOnce(T0);
       void zero;
       expect(callsByUser()['u-mj']?.score ?? 0).toBe(0);
+    });
+
+    it('麻将按变体独立阈值：同一 4 人桶 xzdd 用 xzdd 键、xlch 用 xlch 键；ermj 2 人用 ermj 键', async () => {
+      db.mahjongWinRows = [
+        { user_id: 'u-mjvar', variant: 'xzdd', player_count: 4, games: 10, wins: 9 },
+        { user_id: 'u-mjvar', variant: 'xlch', player_count: 4, games: 10, wins: 6 },
+        { user_id: 'u-mjvar', variant: 'ermj', player_count: 2, games: 10, wins: 9 },
+      ];
+      const cache = makeScanConfig({
+        mahjongMinGames: 100,
+        mahjongWinRateThreshold: 0.8,
+        mahjongVariantMinGames: { xzdd: 5, xlch: 5, ermj: 5 },
+        mahjongVariantWinRate: { xzdd: 0.85, xlch: 0.7, ermj: 0.85 },
+      });
+      await mkSvc(cache).runScanOnce(T0);
+
+      const reasons = ((callsByUser()['u-mjvar']?.reasons ?? []) as ScanReason[]).filter(
+        (r) => r.detail.gameType === 'mahjong',
+      );
+      // xzdd 9/10=0.9>0.85 命中；xlch 6/10=0.6<0.7 不命中；ermj 9/10=0.9>0.85 命中
+      expect(reasons.map((r) => [r.detail.variant, r.detail.playerCount])).toEqual([
+        ['ermj', 2],
+        ['xzdd', 4],
+      ]);
+      expect(cache.riskMahjongVariantWinRateThreshold).toHaveBeenCalledWith('xzdd', 4);
+      expect(cache.riskMahjongVariantWinRateThreshold).toHaveBeenCalledWith('xlch', 4);
+      expect(cache.riskMahjongVariantWinRateThreshold).toHaveBeenCalledWith('ermj', 2);
+      expect(cache.riskMahjongVariantMinGames).toHaveBeenCalledWith('xzdd', 4);
+    });
+
+    it('麻将变体键缺失/未知变体时回退人数 getter（scan 不按未知变体伪造阈值）', async () => {
+      db.mahjongWinRows = [
+        { user_id: 'u-mjfb', variant: 'unexpected', player_count: 4, games: 10, wins: 9 },
+      ];
+      // makeScanConfig 的 variant getter 对未知变体回退到人数 over（mahjongWinRate4/minGames4）
+      const cache = makeScanConfig({ mahjongWinRate4: 0.95, mahjongMinGames4: 5 });
+      await mkSvc(cache).runScanOnce(T0);
+      expect(callsByUser()['u-mjfb']?.score).toBe(0); // 0.9 不大于 0.95
+      expect(cache.riskMahjongVariantWinRateThreshold).toHaveBeenCalledWith('unexpected', 4);
+      expect(cache.riskMahjongPlayerWinRateThreshold).not.toHaveBeenCalled();
     });
 
     it('斗地主阈值仍走自己的键（与 pdk 独立）', async () => {

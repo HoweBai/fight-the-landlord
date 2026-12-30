@@ -214,6 +214,21 @@ describe('完整键清单与客户端子集', () => {
       'game.doudizhu.risk.player2.minGames',
       'game.doudizhu.risk.player3.winRateThreshold',
       'game.doudizhu.risk.player3.minGames',
+      // 麻将按变体风控（2026-12-30 第三批 T4）
+      'game.mahjong.risk.xzdd.winRateThreshold',
+      'game.mahjong.risk.xzdd.minGames',
+      'game.mahjong.risk.xlch.winRateThreshold',
+      'game.mahjong.risk.xlch.minGames',
+      'game.mahjong.risk.xzdd_hz.winRateThreshold',
+      'game.mahjong.risk.xzdd_hz.minGames',
+      'game.mahjong.risk.xlch_hz.winRateThreshold',
+      'game.mahjong.risk.xlch_hz.minGames',
+      'game.mahjong.risk.tdh.winRateThreshold',
+      'game.mahjong.risk.tdh.minGames',
+      'game.mahjong.risk.sx.winRateThreshold',
+      'game.mahjong.risk.sx.minGames',
+      'game.mahjong.risk.ermj.winRateThreshold',
+      'game.mahjong.risk.ermj.minGames',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -912,9 +927,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 198 与解析', () => {
-  it('CONFIG_KEYS 恰 198，麻将新 78 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(198);
+describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 212 与解析', () => {
+  it('CONFIG_KEYS 恰 212，麻将新 78 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(212);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1111,7 +1126,7 @@ describe('红中变体配置键与规则预设互斥', () => {
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
-    expect(CONFIG_KEYS.slice(-49)).toEqual([
+    expect(CONFIG_KEYS.slice(-63)).toEqual([
       ...['xzdd_hz', 'xlch_hz', 'ermj'].flatMap((v) => [
         `game.mahjong.${v}.enabled`,
         `game.mahjong.${v}.freeRoomEnabled`,
@@ -1141,6 +1156,10 @@ describe('红中变体配置键与规则预设互斥', () => {
       'game.doudizhu.risk.player2.minGames',
       'game.doudizhu.risk.player3.winRateThreshold',
       'game.doudizhu.risk.player3.minGames',
+      ...['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj'].flatMap((v) => [
+        `game.mahjong.risk.${v}.winRateThreshold`,
+        `game.mahjong.risk.${v}.minGames`,
+      ]),
     ]);
     expect(parseConfigValue('game.mahjong.xzdd_hz.enabled', true)).toBe(true);
     expect(parseConfigValue('game.mahjong.xlch_hz.entryMultiplier', 10)).toBe(10);
@@ -1243,4 +1262,26 @@ describe('斗地主按人数风控阈值键（2026-12-30 第三批）：game.dou
     }
   });
 });
+});
+
+
+describe('麻将按变体风控阈值键（2026-12-30 第三批 T4）：game.mahjong.risk.<variant>.*', () => {
+  it('14 键在场且复用 winRate/minGames 校验（错误文案带键名）', () => {
+    for (const variant of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']) {
+      const win = `game.mahjong.risk.${variant}.winRateThreshold` as ConfigKey;
+      const min = `game.mahjong.risk.${variant}.minGames` as ConfigKey;
+      expect(CONFIG_KEYS).toContain(win);
+      expect(CONFIG_KEYS).toContain(min);
+      expect(parseConfigValue(win, 0.8)).toBe(0.8);
+      expect(parseConfigValue(win, 0.5)).toBe(0.5);
+      expect(parseConfigValue(win, 1)).toBe(1);
+      expect(parseConfigValue(min, 1)).toBe(1);
+      expect(parseConfigValue(min, 100_000)).toBe(100_000);
+      expect(() => parseConfigValue(win, 0.785)).toThrow(win);
+      expect(() => parseConfigValue(win, 0.49)).toThrow(win);
+      expect(() => parseConfigValue(win, '0.8')).toThrow(win);
+      expect(() => parseConfigValue(min, 0)).toThrow(min);
+      expect(() => parseConfigValue(min, '100')).toThrow(min);
+    }
+  });
 });

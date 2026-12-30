@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { Redis } from 'ioredis';
-import type { ConfigKey, ConfigSnapshot } from '@fight-the-landlord/protocol';
+import { isMahjongVariant, type ConfigKey, type ConfigSnapshot, type MahjongVariant } from '@fight-the-landlord/protocol';
 import { runWithTrace } from '@fight-the-landlord/shared';
 import { ConfigClient } from './config.client';
 
@@ -117,6 +117,26 @@ const MAHJONG_PLAYER_WIN_RATE_KEYS: Record<2 | 4, ConfigKey> = {
 const MAHJONG_PLAYER_MIN_GAMES_KEYS: Record<2 | 4, ConfigKey> = {
   2: 'game.mahjong.risk.player2.minGames',
   4: 'game.mahjong.risk.player4.minGames',
+};
+
+/** 麻将按变体风控键（7 变体；variant 键缺失时回退 playerN → 全局 → 斗地主 → 默认）。 */
+const MAHJONG_VARIANT_WIN_RATE_KEYS: Record<MahjongVariant, ConfigKey> = {
+  xzdd: 'game.mahjong.risk.xzdd.winRateThreshold',
+  xlch: 'game.mahjong.risk.xlch.winRateThreshold',
+  xzdd_hz: 'game.mahjong.risk.xzdd_hz.winRateThreshold',
+  xlch_hz: 'game.mahjong.risk.xlch_hz.winRateThreshold',
+  tdh: 'game.mahjong.risk.tdh.winRateThreshold',
+  sx: 'game.mahjong.risk.sx.winRateThreshold',
+  ermj: 'game.mahjong.risk.ermj.winRateThreshold',
+};
+const MAHJONG_VARIANT_MIN_GAMES_KEYS: Record<MahjongVariant, ConfigKey> = {
+  xzdd: 'game.mahjong.risk.xzdd.minGames',
+  xlch: 'game.mahjong.risk.xlch.minGames',
+  xzdd_hz: 'game.mahjong.risk.xzdd_hz.minGames',
+  xlch_hz: 'game.mahjong.risk.xlch_hz.minGames',
+  tdh: 'game.mahjong.risk.tdh.minGames',
+  sx: 'game.mahjong.risk.sx.minGames',
+  ermj: 'game.mahjong.risk.ermj.minGames',
 };
 
 /** 斗地主按人数风控键（2/3；`game.doudizhu.risk.*` 为缺失时的回退）。 */
@@ -437,6 +457,32 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     return this.hasSnapshotKey(key)
       ? this.normalizeMinGames(this.snapshot![key]?.value)
       : this.riskMahjongMinGames();
+  }
+
+  /**
+   * 麻将按变体胜率阈值（2026-12-30 第三批 T4，种子 0.8）。
+   * 合法变体且变体键存在 ⇒ 校验后使用（非法 ⇒ 代码默认，**不回退**）；
+   * 键缺失/未知变体串（含原型链键）⇒ playerN → 全局麻将 → 斗地主 → legacy → 默认。
+   */
+  riskMahjongVariantWinRateThreshold(variant: string, playerCount: 2 | 4): number {
+    if (isMahjongVariant(variant)) {
+      const key = MAHJONG_VARIANT_WIN_RATE_KEYS[variant];
+      if (this.hasSnapshotKey(key)) {
+        return this.normalizeWinRate(this.snapshot![key]?.value);
+      }
+    }
+    return this.riskMahjongPlayerWinRateThreshold(playerCount);
+  }
+
+  /** 麻将按变体扫描最少局数（2026-12-30 第三批 T4，种子 100）；回退语义同上。 */
+  riskMahjongVariantMinGames(variant: string, playerCount: 2 | 4): number {
+    if (isMahjongVariant(variant)) {
+      const key = MAHJONG_VARIANT_MIN_GAMES_KEYS[variant];
+      if (this.hasSnapshotKey(key)) {
+        return this.normalizeMinGames(this.snapshot![key]?.value);
+      }
+    }
+    return this.riskMahjongPlayerMinGames(playerCount);
   }
 
   /**

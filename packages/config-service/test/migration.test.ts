@@ -79,6 +79,11 @@ import {
   DOUDIZHU_RISK_PLAYER_CONFIG_KEYS,
   DOUDIZHU_RISK_PARENT_KEYS,
 } from '../src/migrations/1799900000002-DoudizhuRiskPlayerCountConfig';
+import {
+  MahjongVariantRiskConfig1799900000003,
+  MAHJONG_VARIANT_RISK_CONFIG_KEYS,
+  MAHJONG_VARIANT_RISK_PARENT_KEYS,
+} from '../src/migrations/1799900000003-MahjongVariantRiskConfig';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
@@ -2920,5 +2925,112 @@ describe('斗地主按人数风控阈值种子迁移（1799900000002）', () => 
     expect(invalid.seeded.get('game.doudizhu.risk.player3.winRateThreshold')).toBe(0.8);
     expect(invalid.seeded.get('game.doudizhu.risk.player2.minGames')).toBe(100);
     expect(invalid.seeded.get('game.doudizhu.risk.player3.minGames')).toBe(100);
+  });
+});
+
+
+describe('麻将按变体风控阈值种子迁移（1799900000003）', () => {
+  const runMigration = async (
+    parentRows: Array<{ key: string; value: unknown }>,
+    maxVersion = 1799900000002,
+  ) => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT `key`')) return parentRows;
+        if (sql.includes('MAX(')) return [{ maxVersion }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new MahjongVariantRiskConfig1799900000003();
+    expect(m.name).toBe('MahjongVariantRiskConfig1799900000003');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'))!;
+    const params = insert.params ?? [];
+    const seeded = new Map<string, unknown>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), JSON.parse(String(params[i + 1])));
+      expect(params[i + 2]).toBe(maxVersion);
+      expect(params[i + 3]).toBe('seed');
+    }
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    await m.down({
+      query: async (sql: string, p?: unknown[]) => {
+        downCalls.push({ sql, params: p });
+        return undefined;
+      },
+    } as unknown as QueryRunner);
+    return { calls, seeded, downCalls, insert };
+  };
+
+  it('默认库（无父键）→ 14 键 0.8/100；父键查询参数 10 键；down 删 14 键', async () => {
+    const { calls, seeded, downCalls } = await runMigration([]);
+    expect(calls[0]?.params).toEqual([...MAHJONG_VARIANT_RISK_PARENT_KEYS]);
+    expect(seeded.size).toBe(14);
+    expect([...seeded.keys()].sort()).toEqual([...MAHJONG_VARIANT_RISK_CONFIG_KEYS].sort());
+    for (const variant of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']) {
+      expect(seeded.get(`game.mahjong.risk.${variant}.winRateThreshold`)).toBe(0.8);
+      expect(seeded.get(`game.mahjong.risk.${variant}.minGames`)).toBe(100);
+    }
+    expect(downCalls[0]!.params).toEqual([...MAHJONG_VARIANT_RISK_CONFIG_KEYS]);
+  });
+
+  it('按人数父键回填：4 人变体/tdh 取 player4 链，ermj 取 player2 链', async () => {
+    const { seeded } = await runMigration([
+      { key: 'game.mahjong.risk.player4.winRateThreshold', value: '0.9' },
+      { key: 'game.mahjong.risk.player4.minGames', value: 40 },
+      { key: 'game.mahjong.risk.player2.winRateThreshold', value: 0.7 },
+      { key: 'game.mahjong.risk.player2.minGames', value: 30 },
+    ]);
+    for (const variant of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx']) {
+      expect(seeded.get(`game.mahjong.risk.${variant}.winRateThreshold`)).toBe(0.9);
+      expect(seeded.get(`game.mahjong.risk.${variant}.minGames`)).toBe(40);
+    }
+    expect(seeded.get('game.mahjong.risk.ermj.winRateThreshold')).toBe(0.7);
+    expect(seeded.get('game.mahjong.risk.ermj.minGames')).toBe(30);
+  });
+
+  it('回退链：playerN 缺失 → 全局麻将 → 斗地主新键 → legacy → 默认；当前层非法不向下回退', async () => {
+    const global = await runMigration([
+      { key: 'game.mahjong.risk.winRateThreshold', value: '0.85' },
+      { key: 'game.mahjong.risk.minGames', value: 50 },
+    ]);
+    expect(global.seeded.get('game.mahjong.risk.xzdd.winRateThreshold')).toBe(0.85);
+    expect(global.seeded.get('game.mahjong.risk.ermj.minGames')).toBe(50);
+
+    const ddz = await runMigration([
+      { key: 'game.doudizhu.risk.winRateThreshold', value: '0.6' },
+      { key: 'game.doudizhu.risk.minGames', value: 20 },
+    ]);
+    expect(ddz.seeded.get('game.mahjong.risk.xzdd.winRateThreshold')).toBe(0.6);
+    expect(ddz.seeded.get('game.mahjong.risk.ermj.minGames')).toBe(20);
+
+    const legacy = await runMigration([
+      { key: 'risk.winRateThreshold', value: '0.65' },
+      { key: 'risk.minGames', value: 15 },
+    ]);
+    expect(legacy.seeded.get('game.mahjong.risk.xzdd.winRateThreshold')).toBe(0.65);
+    expect(legacy.seeded.get('game.mahjong.risk.ermj.minGames')).toBe(15);
+
+    const invalid = await runMigration([
+      { key: 'game.mahjong.risk.player4.winRateThreshold', value: '0.785' },
+      { key: 'game.mahjong.risk.winRateThreshold', value: '0.85' },
+      { key: 'game.mahjong.risk.player2.minGames', value: 0 },
+      { key: 'game.mahjong.risk.minGames', value: 50 },
+    ]);
+    expect(invalid.seeded.get('game.mahjong.risk.xzdd.winRateThreshold')).toBe(0.8);
+    expect(invalid.seeded.get('game.mahjong.risk.ermj.minGames')).toBe(100);
+  });
+
+  it('tdh/ermj 对照：仅 player2 自定义时 ermj 取 player2，tdh 走 player4 链（默认）', async () => {
+    const { seeded } = await runMigration([
+      { key: 'game.mahjong.risk.player2.winRateThreshold', value: '0.7' },
+      { key: 'game.mahjong.risk.player2.minGames', value: 30 },
+    ]);
+    expect(seeded.get('game.mahjong.risk.ermj.winRateThreshold')).toBe(0.7);
+    expect(seeded.get('game.mahjong.risk.ermj.minGames')).toBe(30);
+    expect(seeded.get('game.mahjong.risk.tdh.winRateThreshold')).toBe(0.8);
+    expect(seeded.get('game.mahjong.risk.tdh.minGames')).toBe(100);
   });
 });

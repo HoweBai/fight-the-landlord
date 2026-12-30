@@ -298,6 +298,21 @@ export const CONFIG_KEYS = [
   'game.doudizhu.risk.player2.minGames',
   'game.doudizhu.risk.player3.winRateThreshold',
   'game.doudizhu.risk.player3.minGames',
+  /** 麻将按变体风控（2026-12-30 第三批 T4）：七变体各两键（缺失回退 playerN → 全局麻将 → 斗地主 → 默认）。 */
+  'game.mahjong.risk.xzdd.winRateThreshold',
+  'game.mahjong.risk.xzdd.minGames',
+  'game.mahjong.risk.xlch.winRateThreshold',
+  'game.mahjong.risk.xlch.minGames',
+  'game.mahjong.risk.xzdd_hz.winRateThreshold',
+  'game.mahjong.risk.xzdd_hz.minGames',
+  'game.mahjong.risk.xlch_hz.winRateThreshold',
+  'game.mahjong.risk.xlch_hz.minGames',
+  'game.mahjong.risk.tdh.winRateThreshold',
+  'game.mahjong.risk.tdh.minGames',
+  'game.mahjong.risk.sx.winRateThreshold',
+  'game.mahjong.risk.sx.minGames',
+  'game.mahjong.risk.ermj.winRateThreshold',
+  'game.mahjong.risk.ermj.minGames',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -655,6 +670,13 @@ const GAME_RISK_WIN_RATE_KEYS: readonly ConfigKey[] = [
   'game.mahjong.risk.winRateThreshold',
   'game.mahjong.risk.player2.winRateThreshold',
   'game.mahjong.risk.player4.winRateThreshold',
+  'game.mahjong.risk.xzdd.winRateThreshold',
+  'game.mahjong.risk.xlch.winRateThreshold',
+  'game.mahjong.risk.xzdd_hz.winRateThreshold',
+  'game.mahjong.risk.xlch_hz.winRateThreshold',
+  'game.mahjong.risk.tdh.winRateThreshold',
+  'game.mahjong.risk.sx.winRateThreshold',
+  'game.mahjong.risk.ermj.winRateThreshold',
 ];
 const GAME_RISK_MIN_GAMES_KEYS: readonly ConfigKey[] = [
   'game.doudizhu.risk.minGames',
@@ -667,6 +689,13 @@ const GAME_RISK_MIN_GAMES_KEYS: readonly ConfigKey[] = [
   'game.mahjong.risk.minGames',
   'game.mahjong.risk.player2.minGames',
   'game.mahjong.risk.player4.minGames',
+  'game.mahjong.risk.xzdd.minGames',
+  'game.mahjong.risk.xlch.minGames',
+  'game.mahjong.risk.xzdd_hz.minGames',
+  'game.mahjong.risk.xlch_hz.minGames',
+  'game.mahjong.risk.tdh.minGames',
+  'game.mahjong.risk.sx.minGames',
+  'game.mahjong.risk.ermj.minGames',
 ];
 
 /**

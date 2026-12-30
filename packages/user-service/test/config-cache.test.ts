@@ -840,6 +840,135 @@ describe('斗地主按人数风控键（2026-12-30 第三批）：playerN → �
   });
 });
 
+describe('麻将按变体风控键（2026-12-30 第三批 T4）：variant → playerN → 全局 → 斗地主 → 默认', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const VARIANTS = ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj'] as const;
+
+  it('七变体各自键合法逐值生效（2/4 人数共用同变体键；含两端）', async () => {
+    for (const variant of VARIANTS) {
+      for (const value of [0.5, 0.8, 1]) {
+        const cache = await cachedWith({
+          [`game.mahjong.risk.${variant}.winRateThreshold`]: value,
+        } as never);
+        expect(cache.riskMahjongVariantWinRateThreshold(variant, 4), `${variant}/${value}`).toBe(
+          value,
+        );
+        expect(cache.riskMahjongVariantWinRateThreshold(variant, 2)).toBe(value);
+        cache.onApplicationShutdown();
+      }
+      for (const value of [1, 100, 100_000]) {
+        const cache = await cachedWith({
+          [`game.mahjong.risk.${variant}.minGames`]: value,
+        } as never);
+        expect(cache.riskMahjongVariantMinGames(variant, 4), `${variant}/${value}`).toBe(value);
+        cache.onApplicationShutdown();
+      }
+    }
+  });
+
+  it('变体键存在但非法 ⇒ 代码默认，不回退 playerN/全局/斗地主', async () => {
+    for (const bad of [0.785, 0.49, '0.8', null, true]) {
+      const cache = await cachedWith({
+        'game.mahjong.risk.xzdd.winRateThreshold': bad,
+        'game.mahjong.risk.player4.winRateThreshold': 0.7,
+        'game.mahjong.risk.winRateThreshold': 0.6,
+        'game.doudizhu.risk.winRateThreshold': 0.9,
+      } as never);
+      expect(
+        cache.riskMahjongVariantWinRateThreshold('xzdd', 4),
+        JSON.stringify(bad),
+      ).toBe(RISK_WIN_RATE_THRESHOLD_DEFAULT);
+      cache.onApplicationShutdown();
+    }
+    for (const bad of [0, 100_001, 3.5, '100', null, true]) {
+      const cache = await cachedWith({
+        'game.mahjong.risk.ermj.minGames': bad,
+        'game.mahjong.risk.player2.minGames': 30,
+        'game.mahjong.risk.minGames': 50,
+      } as never);
+      expect(cache.riskMahjongVariantMinGames('ermj', 2), JSON.stringify(bad)).toBe(
+        RISK_MIN_GAMES_DEFAULT,
+      );
+      cache.onApplicationShutdown();
+    }
+  });
+
+  it('变体键缺失 ⇒ playerN（非法不回退）→ 全局麻将 → 斗地主 → legacy → 默认', async () => {
+    const byPlayer = await cachedWith({
+      'game.mahjong.risk.player4.winRateThreshold': 0.7,
+      'game.mahjong.risk.player4.minGames': 30,
+      'game.mahjong.risk.player2.winRateThreshold': 0.65,
+      'game.mahjong.risk.player2.minGames': 25,
+    });
+    expect(byPlayer.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.7);
+    expect(byPlayer.riskMahjongVariantMinGames('tdh', 4)).toBe(30);
+    expect(byPlayer.riskMahjongVariantWinRateThreshold('ermj', 2)).toBe(0.65);
+    expect(byPlayer.riskMahjongVariantMinGames('ermj', 2)).toBe(25);
+    byPlayer.onApplicationShutdown();
+
+    const invalidPlayer = await cachedWith({
+      'game.mahjong.risk.player4.winRateThreshold': 'bad',
+      'game.mahjong.risk.winRateThreshold': 0.6,
+    } as never);
+    expect(invalidPlayer.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.8);
+    invalidPlayer.onApplicationShutdown();
+
+    const global = await cachedWith({
+      'game.mahjong.risk.winRateThreshold': 0.85,
+      'game.mahjong.risk.minGames': 50,
+    });
+    expect(global.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.85);
+    expect(global.riskMahjongVariantMinGames('ermj', 2)).toBe(50);
+    global.onApplicationShutdown();
+
+    const ddz = await cachedWith({
+      'game.doudizhu.risk.winRateThreshold': 0.9,
+      'game.doudizhu.risk.minGames': 40,
+    });
+    expect(ddz.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.9);
+    expect(ddz.riskMahjongVariantMinGames('ermj', 2)).toBe(40);
+    ddz.onApplicationShutdown();
+
+    const legacy = await cachedWith({ 'risk.winRateThreshold': 0.75, 'risk.minGames': 15 });
+    expect(legacy.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.75);
+    expect(legacy.riskMahjongVariantMinGames('ermj', 2)).toBe(15);
+    legacy.onApplicationShutdown();
+
+    const missing = await cachedWith({});
+    expect(missing.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(0.8);
+    expect(missing.riskMahjongVariantMinGames('ermj', 2)).toBe(100);
+    missing.onApplicationShutdown();
+  });
+
+  it('未知变体/原型链键按缺失处理（回退 playerN）；快照 null ⇒ 默认不抛', async () => {
+    const cache = await cachedWith({
+      'game.mahjong.risk.player4.winRateThreshold': 0.7,
+      'game.mahjong.risk.player4.minGames': 30,
+    });
+    for (const bad of ['unknown', '__proto__', 'constructor', 'toString']) {
+      expect(cache.riskMahjongVariantWinRateThreshold(bad, 4), bad).toBe(0.7);
+      expect(cache.riskMahjongVariantMinGames(bad, 4), bad).toBe(30);
+    }
+    cache.onApplicationShutdown();
+
+    const { client, snapshot } = makeClient();
+    snapshot.mockRejectedValue(transportDown());
+    const nullCache = new ConfigCacheService(client);
+    nullCache.onModuleInit();
+    expect(nullCache.riskMahjongVariantWinRateThreshold('xzdd', 4)).toBe(
+      RISK_WIN_RATE_THRESHOLD_DEFAULT,
+    );
+    expect(nullCache.riskMahjongVariantMinGames('ermj', 2)).toBe(RISK_MIN_GAMES_DEFAULT);
+    nullCache.onApplicationShutdown();
+  });
+});
+
 describe('跑得快风控键（2026-10-25）：新键 → 斗地主 → 默认', () => {
   beforeEach(() => {
     vi.useFakeTimers();
