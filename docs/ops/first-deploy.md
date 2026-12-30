@@ -1090,7 +1090,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `game.paodekuai.risk.player3.minGames` | **3 人桶最少局数** | 100 |
 | `game.paodekuai.risk.player4.winRateThreshold` | **4 人跑得快胜率阈值**（4 人基准约 25%；建议按实际下调） | 0.8 |
 | `game.paodekuai.risk.player4.minGames` | **4 人桶最少局数** | 100 |
-| `game.paodekuai.risk.autoThrottleScore` | **PDK 单玩法自动限流阈值**：25=PDK 单命中即自动限流；26–49 与 50 同效（PDK 单命中不自动限流；PDK+设备 50 仍限流） | 50 |
+| `game.paodekuai.risk.autoThrottleScore` | **PDK 单玩法自动限流阈值**：25=PDK 游戏域单命中（胜率或资金异常 C3 四信号）即自动限流；26–49 与 50 同效（PDK 单命中不自动限流；PDK+设备 50 仍限流）；其他玩法/设备走账号级 50 | 50 |
 | `risk.deviceLimit` | **多设备阈值**：统计窗口内同一账号用过的设备数**超过**此值 ⇒ 进审核队列 | 3 |
 | `risk.deviceWindowDays` | **设备统计窗口（天）**：设备数只数最近这些天出现过的 | 30 |
 | `risk.autoThrottle` | **自动限流总开关**：命中两项（评分 ≥50）时自动给账号上「3 次/秒」限流档；关 ⇒ 只进队列、等人工处置（**封禁永远是人工动作**，没有自动封禁） | 开 |

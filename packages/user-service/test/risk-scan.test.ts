@@ -785,6 +785,21 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
     const R_RAKE_DDZ: ScanReason[] = [
       { check: 'highRake', detail: { gameType: 'doudizhu', windowHours: 26, games: 20, rakeUpperBound: 6000 } },
     ];
+    const R_SAME_PDK: ScanReason[] = [
+      {
+        check: 'sameDevice',
+        detail: { gameType: 'paodekuai', windowHours: 168, pairUserId: 'u-B', deviceId: 'dev-1', games: 3 },
+      },
+    ];
+    const R_RAKE_PDK: ScanReason[] = [
+      { check: 'highRake', detail: { gameType: 'paodekuai', windowHours: 26, games: 20, rakeUpperBound: 6000 } },
+    ];
+    const R_SAME_MJ: ScanReason[] = [
+      {
+        check: 'sameDevice',
+        detail: { gameType: 'mahjong', windowHours: 168, pairUserId: 'u-B', deviceId: 'dev-1', games: 3 },
+      },
+    ];
     const R_C3_MIX: ScanReason[] = [...R_SAME_DDZ, ...R_PAIR_PDK];
 
     it('PDK 自动限流线：pdkScore=25 + PDK 25 ⇒ open 武装；26/49/50 ⇒ 不武装', async () => {
@@ -829,6 +844,68 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       await mkSvc(true, 25).applyScanResult('u-A', 25, R_MIX, T0);
       expect(db.reviews[0]!.status).toBe('throttled');
       expect(redis.count('set', 'risk:limit:u-A')).toBe(1);
+    });
+
+    it('PDK 自动限流线：C3-only PDK 与胜率同线（pdkScore=25 ⇒ 四类 C3 任一武装；26/49/50 ⇒ 不武装）', async () => {
+      for (const reasons of [R_SAME_PDK, R_PAIR_PDK, R_FREQ_PDK, R_RAKE_PDK]) {
+        for (const [pdkScore, shouldThrottle] of [
+          [25, true],
+          [26, false],
+          [49, false],
+          [50, false],
+        ] as const) {
+          db = new FakeRiskDb();
+          redis = new FakeRedis();
+          db.reviews.push(mkReview({ id: 9, status: 'open', score: 25, reasons: '[]' }));
+          await mkSvc(true, pdkScore).applyScanResult('u-A', 25, reasons, T0);
+          const check = (reasons[0] as { check: string }).check;
+          expect(db.reviews[0]!.status, `${check}/pdkScore=${pdkScore}`).toBe(
+            shouldThrottle ? 'throttled' : 'open',
+          );
+          expect(redis.count('set', 'risk:limit:u-A'), `${check}/pdkScore=${pdkScore}`).toBe(
+            shouldThrottle ? 1 : 0,
+          );
+          expect(db.actionsOf('u-A').length).toBe(shouldThrottle ? 1 : 0);
+        }
+      }
+    });
+
+    it('PDK 自动限流线：非 PDK C3-only（DDZ/麻将）/device-only 仍走 50 线；PDK C3+DDZ mixed 武装', async () => {
+      for (const reasons of [R_SAME_DDZ, R_SAME_MJ, R_DEV]) {
+        db = new FakeRiskDb();
+        redis = new FakeRedis();
+        db.reviews.push(mkReview({ id: 9, status: 'open', score: 25, reasons: '[]' }));
+        await mkSvc(true, 25).applyScanResult('u-A', 25, reasons, T0);
+        expect(db.reviews[0]!.status, (reasons[0] as { check: string }).check).toBe('open');
+        expect(redis.count('set', 'risk:limit:u-A')).toBe(0);
+      }
+
+      db = new FakeRiskDb();
+      redis = new FakeRedis();
+      db.reviews.push(mkReview({ id: 9, status: 'open', score: 25, reasons: '[]' }));
+      await mkSvc(true, 25).applyScanResult('u-A', 25, [...R_SAME_DDZ, ...R_PAIR_PDK], T0);
+      expect(db.reviews[0]!.status).toBe('throttled');
+      expect(redis.count('set', 'risk:limit:u-A')).toBe(1);
+    });
+
+    it('PDK C3-only throttled(auto)：pdkScore=25 续旗；回落 DDZ C3 25 分回 50 线解除', async () => {
+      db = new FakeRiskDb();
+      redis = new FakeRedis();
+      db.reviews.push(
+        mkReview({ id: 9, status: 'throttled', score: 25, handled_by: 'system', reasons: '[]' }),
+      );
+      await mkSvc(true, 25).applyScanResult('u-A', 25, R_PAIR_PDK, T0);
+      expect(db.reviews[0]!.status).toBe('throttled');
+      expect(redis.count('set', 'risk:limit:u-A')).toBe(1);
+
+      db = new FakeRiskDb();
+      redis = new FakeRedis();
+      db.reviews.push(
+        mkReview({ id: 9, status: 'throttled', score: 25, handled_by: 'system', reasons: '[]' }),
+      );
+      await mkSvc(true, 25).applyScanResult('u-A', 25, R_SAME_DDZ, T0);
+      expect(db.reviews[0]!.status).toBe('open');
+      expect(redis.count('del', 'risk:limit:u-A')).toBe(1);
     });
 
     it('首轮新建行不武装（⚙️20）：无行 + PDK 25 + pdkScore=25 ⇒ 只 INSERT open', async () => {
@@ -2259,7 +2336,7 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       svc.onApplicationShutdown();
     });
 
-    it('autoThrottleScore=25 + C3-only pdk（25 分）⇒ 不武装（线仍 50）', async () => {
+    it('autoThrottleScore=25 + C3-only pdk（25 分）⇒ 第二轮武装（与胜率命中同线）；首轮只 INSERT open', async () => {
       const riskDb = new FakeRiskDb();
       const riskRedis = new FakeRedis();
       const realReviews = new ReviewsService(
@@ -2287,15 +2364,23 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
       );
 
       await svc.runScanOnce(T0);
-      await svc.runScanOnce(T0);
+      const firstRow = riskDb.reviews.find((review) => review.user_id === 'u-A');
+      expect(firstRow?.score).toBe(25);
+      expect(firstRow?.status).toBe('open'); // ⚙️20 首轮新建不武装
+      expect(
+        riskRedis.calls.filter(
+          (call) => call.op === 'set' && call.key === 'risk:limit:u-A',
+        ),
+      ).toHaveLength(0);
 
+      await svc.runScanOnce(T0);
       expect(riskDb.reviews).toHaveLength(2); // 对子两侧都进队列
       const row = riskDb.reviews.find((review) => review.user_id === 'u-A');
       expect(row?.score).toBe(25);
-      expect(row?.status).toBe('open');
+      expect(row?.status).toBe('throttled');
       expect(
-        riskRedis.calls.filter((call) => call.op === 'set' && call.key.startsWith('risk:limit:')),
-      ).toHaveLength(0);
+        riskRedis.calls.filter((call) => call.op === 'set' && call.key === 'risk:limit:u-A'),
+      ).toHaveLength(1);
     });
 
     it('端到端落库：真实 ReviewsService 把对子命中写成 game_type=paodekuai', async () => {

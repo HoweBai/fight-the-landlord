@@ -169,14 +169,14 @@
 | `game.paodekuai.risk.player3.minGames` | `100` | 3 人桶扫描最少局数 |
 | `game.paodekuai.risk.player4.winRateThreshold` | `0.8` | 4 人桶胜率阈值（4 人基准约 25%） |
 | `game.paodekuai.risk.player4.minGames` | `100` | 4 人桶扫描最少局数 |
-| `game.paodekuai.risk.autoThrottleScore` | `50` | PDK 单玩法自动限流阈值：25=单命中即限流；26–49 与 50 同效 |
+| `game.paodekuai.risk.autoThrottleScore` | `50` | PDK 单玩法自动限流阈值：25=PDK 游戏域单命中（胜率或资金异常 C3 四信号）即限流；26–49 与 50 同效；其他玩法/设备走 50 线 |
 
 > 2026-10-24 起跑得快的场次/好友房/补位/抽水/门槛与斗地主**平行独立**；
 > 旧平台键（`room.*` / `currency.rakePercent` / `currency.entryMultiplier` 等）
 > 只读保留，供回滚回填，不再由管理面写入。
 >
 > 2026-10-26 起跑得快风控样本按 2/3/4 人拆分，且**整局剔除含机器人座的记录**；
-> 旧两键降为回退键。PDK 单玩法自动限流阈值 `autoThrottleScore` 默认 50（可调 25）。
+> 旧两键降为回退键。PDK 单玩法自动限流阈值 `autoThrottleScore` 默认 50（可调 25；统计口径为 PDK 游戏域命中：胜率或 C3 四信号）。
 > 两个玩法同时命中只记一项胜率分（不叠加）；2/4 人胜率期望与 3 人不同，本实现不做归一化，
 > 按人数调阈值即可。
 

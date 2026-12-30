@@ -217,15 +217,16 @@ function reviewInvolvedGames(latest: LatestReviewRow): Set<GameType> {
 }
 
 /**
- * 有效自动限流线：PDK 胜率命中 ⇒ min(50, pdkAutoThrottleScore)；否则账号级 50。
- * pdkScore=25 时 PDK-only 25 分即武装；26–49 与 50 同效（PDK+设备 50 仍武装）。
+ * 有效自动限流线（第三批 T6 修订）：PDK 游戏域命中（胜率或 C3 四信号）
+ * ⇒ min(50, pdkAutoThrottleScore)；其他玩法/设备命中仍走账号级 50。
+ * pdkScore=25 时 PDK-only 25 分（含 C3-only）即武装；26–49 与 50 同效（PDK+设备 50 仍武装）。
  */
 function autoThrottleLine(
   reasons: readonly ScanReason[],
   pdkAutoThrottleScore: number,
 ): number {
   const pdkHit = reasons.some(
-    (reason) => reason.check === 'winRate' && reason.detail.gameType === 'paodekuai',
+    (reason) => GAME_SCOPED_CHECKS.has(reason.check) && reasonGameType(reason) === 'paodekuai',
   );
   return pdkHit ? Math.min(AUTO_THROTTLE_SCORE, pdkAutoThrottleScore) : AUTO_THROTTLE_SCORE;
 }
