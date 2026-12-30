@@ -284,4 +284,29 @@ describe('§5.5 日志脱敏（R142）', () => {
     expect(out).toContain(REDACTED);
     expect(out).not.toContain('hand');
   });
+
+  it('账号安全闭环：oldPassword/newPassword/initialPassword（驼峰+snake）文本与对象路径均脱敏', () => {
+    const keys = [
+      'oldPassword',
+      'newPassword',
+      'initialPassword',
+      'old_password',
+      'new_password',
+      'initial_password',
+    ];
+    const probe = 'shape-rule-cannot-tell';
+    // 判别力：裸文本不变
+    expect(redactText(probe)).toBe(probe);
+    for (const key of keys) {
+      expect(redactText(`{"${key}":"${probe}"}`), `text ${key}`).toContain(REDACTED);
+      expect(redactText(`{"${key}":"${probe}"}`), `text ${key}`).not.toContain(probe);
+      expect(redactValue({ [key]: probe }), `object ${key}`).toEqual({ [key]: REDACTED });
+    }
+    // 负对照：普通字段不误伤
+    expect(redactValue({ passwordHint: 'not-secret', userId: 'u1' })).toEqual({
+      passwordHint: 'not-secret',
+      userId: 'u1',
+    });
+  });
+
 });

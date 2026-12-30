@@ -42,14 +42,20 @@
 
 | # | 方法/路径 | 鉴权 | 请求体 | 成功时 `data` |
 |---|---|---|---|---|
-| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname }` | `{ accessToken, refreshToken, user: { id, phone?, nickname? } }` |
-| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上 |
+| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname }` | `{ accessToken, refreshToken, user: { id, phone?, nickname?, mustChangePassword? } }` |
+| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上（客服重置后 `user.mustChangePassword = true`，客户端应显示强制改密界面；服务端 `mcp` 令牌在改密前只放行改密/登出） |
 | 3 | `POST /api/auth/refresh` | ❌ 公开 | `{ refreshToken }` | `{ accessToken, refreshToken }` |
 | 4 | `POST /api/auth/logout` | ✅ Bearer | `{ refreshToken? }` | `null` |
+| 4a | `POST /api/users/me/password` | ✅ Bearer | `{ oldPassword, newPassword }` | `{ relogin: true }`（成功后服务端吊销该账号全部会话，客户端清本地会话回登录页） |
 | 5 | `GET /api/rooms` | ✅ Bearer | — | `RoomInfo[]` |
 | 6 | `POST /api/rooms` | ✅ Bearer | `{ mode: 'random' \| 'practice', baseScore?: number }` | `RoomInfo` |
 | 7 | `POST /api/rooms/:code/join` | ✅ Bearer | `{}` | `RoomInfo` |
 | 8 | `GET /api/config` | ✅ Bearer | — | `{ baseScoreLevels: { name, baseScore, entryFeePercent?: number }[]; friendRoomEnabled: boolean; freeRoomEnabled: boolean; goldRoomEnabled: boolean; reliefEnabled: boolean; entryMultiplier: number; rechargeEnabled: boolean; withdrawEnabled: boolean; coinPerYuan: number; rechargePackages: number[]; withdrawMinCoins: number; withdrawMaxCoinsPerOrder: number; withdrawDailyMaxCoins: number; withdrawReAuthEnabled: boolean; reliefAdpid: string; cardCounterEnabled: boolean; cardCounterPricePerGameCoins: number; cardCounterPricePerHourCoins: number; games?: Partial<Record<'doudizhu' | 'paodekuai' | 'mahjong', { enabled: boolean; supportedPlayerCounts: number[]; defaultPlayerCount: number; baseScoreLevels: { name: string; baseScore: number }[]; freeRoomEnabled?: boolean; goldRoomEnabled?: boolean; friendRoomEnabled?: boolean; entryMultiplier?: number; mahjongRules?: MahjongRulesClientView }>>; reliefThresholdCoins?: number | null; agentInviteEnabled: boolean; agentInviteRequired: boolean; version: number }`（`entryFeePercent` 是档位项的可选台费；**阶段 2 起不再下发派生字段 `entryFeePercents`**，客户端用 `entryFeeOfLevel(level)` 算入场费） |
+
+⚠️ **账号安全闭环（2026-12-31）**：
+- 密码策略统一 **6–64 字符且 UTF-8 ≤72 字节**；改密时新密码不得与旧密码相同。错误码：参数/策略非法 `10001`（400，服务端中文文案可直接展示）；旧密码错误 `11002`（401，`旧密码错误`）；旧密码失败锁 `10006`（429，`尝试次数过多，请稍后再试`）；强制改密门禁 `10003`（403，`首次登录请先修改密码`）；令牌失效 `10004` 需清本地会话重新登录。
+- 忘记密码：客户端**不做**短信验证码/自助找回，仅展示「联系客服重置」指引（后台玩家详情由 super_admin/operator 重置，生成仅展示一次的一次性初始密码，首次登录须修改密码；换新设备仍需客服另行解绑设备）。
+- 管理面：`POST /api/admin/users/:userId/reset-password`（super_admin | operator，经网关；前端资源走管理页，不在玩家客户端）。
 
 ⚠️ `nickname` **必填**（trim 后 1–20 字符，**不唯一**）；存量用户可能没有昵称（`user.nickname = null`），
 牌桌展示回落「玩家N」。`room.join` ack / `room.state_update` 的 `RoomPlayer` 可带可选 `nickname`；

@@ -755,16 +755,17 @@ MVP 只使用一个 Redis pub/sub 频道，**它是对局 S→C 推送的唯一�
 
 > `[已实现]`（P8 复审：四端点（`users.controller.ts:16,25,36,52`）、2h/7d（`auth/token.service.ts`）、refresh 轮换（`:108` 原子 `DEL`）、双 jti 白名单（`:58-59`）、登出双删（`auth.service.ts:54-59`）；`expiresIn: '7d'` 已显式移除（`auth.module.ts:12-16`））
 
-- **认证走 REST**：`POST /api/auth/register`、`POST /api/auth/login`、**`POST /api/auth/refresh`**、**`POST /api/auth/logout`**。**WebSocket 不承载登录**。
+- **认证走 REST**：`POST /api/auth/register`、`POST /api/auth/login`、**`POST /api/auth/refresh`**、**`POST /api/auth/logout`**、`POST /api/auth/reauth`、**`POST /api/users/me/password`**（账号安全闭环：玩家改密，经网关、身份只取 `X-User-Id`）。**WebSocket 不承载登录**。
   （参考文档同时定义了 REST `/api/user/login` 与 WS `login` 两条路径，本文取 REST，理由是 WS 握手时已有 token 可用。）
+- 登录/注册响应 `user` 增 `mustChangePassword: boolean`（客服重置后为 true）；`AuthResult` 令牌载荷含 `ver`（会话版本）与可选 `mcp: true`（强制改密声明）。
 - 令牌：**access token 有效期 2 小时**，**refresh token 有效期 7 天**。
-  - `POST /api/auth/refresh` 入参 `{ refreshToken }`，出参 `{ accessToken, refreshToken }`（**轮换**：旧 refresh token 立即失效）；
-  - refresh token 与 access token **一样写入 `session:{jti}` 白名单**，因此可被吊销；
-  - 登出删除两个 jti。
+  - `POST /api/auth/refresh` 入参 `{ refreshToken }`，出参 `{ accessToken, refreshToken }`（**轮换**：旧 refresh token 立即失效；保留 `ver`/`mcp`，版本失配或签发前后版本变化一律拒绝）；
+  - refresh token 与 access token **一样写入 `session:{jti}` 白名单**，因此可被吊销；同时登记用户会话索引 `session:user:{userId}`（SET，TTL 7 天）；
+  - 登出删除当前两个 jti 并尽力移出用户索引。
 - 签名：HS256，密钥来自 `JWT_SECRET`。
-- 载荷：`{ sub: userId, phone, jti, exp, iat }`。
-- **吊销**：Redis `session:{jti}` 白名单，TTL = token 剩余有效期；登出即删除。
-  **依赖**：这一条要求 user-service 连接 Redis（§2.1 已登记）。
+- 载荷：`{ sub: userId, phone, jti, ver, mcp?, exp, iat }`。
+- **吊销**：Redis `session:{jti}` 白名单，TTL = token 剩余有效期；登出即删除。**全量吊销**（改密/客服重置）用原子 Lua 删除 `session:user:{userId}` 索引内全部 `session:{jti}`、清索引并 `INCR session:user:{userId}:ver`；网关 HTTP/WS 同时校验白名单与版本（旧令牌无 `ver` 按 0，版本键缺省 0，非法值 fail-closed）——旧无索引会话在首次版本递增后同样失效。`mcp=true` 令牌在网关 HTTP 仅放行 `POST /api/users/me/password` 与 `POST /api/auth/logout`（WS 握手拒绝），改密成功清 DB 标志并重新登录后解除。
+  **依赖**：这一条要求 user-service 连接 Redis（§2.1 已登记）；运维需保证 Redis 持久化/不淘汰版本键。
 
 ### 5.2 身份透传（新增契约）
 
@@ -1169,7 +1170,7 @@ socket.emit(type, { version: number, payload: unknown });
 
 **职责**：唯一对外入口（**由门口 `edge` 承担**，见上；本服务是它的网内上游）、TLS 终止（**由门口 `edge` 承担**，见上）、JWT 验签、限流、身份注入、HTTP 反向代理、WS 代理。
 
-- HTTP 路由：`/api/auth/*` 代理到下游；**网关不暴露 `/api/users/*`**（⚠️ **复核订正 2026-09-27 · 用户裁决**：
+- HTTP 路由：`/api/auth/*` 代理到下游；**网关默认不暴露 `/api/users/*`，唯一例外是 `POST /api/users/me/password`（账号安全闭环：玩家改密；下游读网关注入的 `X-User-Id`，不转发 Authorization）**（⚠️ **复核订正 2026-09-27 · 用户裁决**：
   这里先后写过通配 `/api/users/*`、又写过「实际暴露 `GET /api/users/me` 一条」—— **两句都不成立**。
   后者是片② 客户端临时补的网关路由，随后**撤销**：网关的 `forward()` 只注入四个内部头、**从不转发
   `Authorization`**，而 user-service 的 `users.controller` 挂 passport-jwt 守卫（**必须** Bearer）
@@ -1198,8 +1199,9 @@ socket.emit(type, { version: number, payload: unknown });
 
 **职责**：注册、登录、用户资料、令牌签发与吊销。
 
-- 表 `users`：`id(varchar36, PK)`、`phone(varchar20, unique)`、`password_hash(varchar255)`、`nickname`、`avatar`、`status`、`created_at`
-- 密码：bcrypt，`saltRounds = 10`
+- 表 `users`：`id(varchar36, PK)`、`phone(varchar20, unique)`、`passwordHash(varchar255)`、`nickname`、`avatar`、`status`、`mustChangePassword(tinyint(1) default 0)`、`createdAt(datetime(6))`（沿用现有驼峰列名；`mustChangePassword` 迁移 `1799900000005`）
+- 密码：bcrypt，`saltRounds = 10`；策略统一 6–64 字符且 UTF-8 ≤72 字节（新密码不得与旧密码相同；注册/改密/重置同口径，登录不收紧存量）
+- 账号安全：`POST /api/users/me/password`（玩家改密）与 `POST /api/admin/users/:userId/reset-password`（super_admin|operator 客服重置，一次性初始密码 + 强制首登改密 `mustChangePassword` + `risk_actions(password_reset)` 审计 + 全量会话吊销）；两次提交均清登录/再认证失败桶与已签发 reauth 票据；设备绑定不自动清理（换机需管理员解绑）
 - 令牌：见 §5.1
 - 端口从 `PORT` 读取
 
@@ -1675,6 +1677,8 @@ MVP 不实现货币；机器人不计分，仅记录对局。虚拟经济隔离�
 | `reconnect:active`                        | Hash                                       | room-service                                  | —（**无 TTL**）                | `field = playerId` → `{ socketId, roomCode, connectedAt }`；写入者 = join / 开局 / `game.reconnect` / 断线观测 / 硬换手（§6.6.1）；仅 `room.leave` 清除                                                                                                                                                                                                |
 | `ratelimit:{dimension}:{key}`             | **ZSET**                                   | gateway                                       | 窗口长度（**每次判定后重设**） | member = 请求时刻(ms)，score = 同一时刻；滑动窗口（§5.4）                                                                                                                                                                                                                                                                                              |
 | `session:{jti}`                           | String                                     | user-service                                  | token 剩余有效期               | 令牌白名单                                                                                                                                                                                                                                                                                                                                             |
+| `session:user:{userId}`                   | **SET**                                    | user-service                                  | 7 天（签发/轮换续期）          | 用户会话索引（成员=jti）；`revokeAll` 原子 Lua 删除索引内全部 `session:{jti}`（账号安全闭环：改密/客服重置/登出清理）                                                                                                                                                                                                                                    |
+| `session:user:{userId}:ver`               | String（整数）                             | user-service                                  | —（无 TTL；仅吊销过的用户创建） | 单调会话版本；JWT `ver` 与网关/rotate 比对（缺省 0）；`revokeAll` 时 `INCR`，旧版本令牌/无索引历史令牌立即失效；非法值 fail-closed                                                                                                                                                                                                                      |
 | `bot:pool:{gameType}`                     | **ZSET**                                   | robot-service                                 | —                              | member = `botId`，score = `idleSince`（空闲起始时刻），用于 §9.6 的兜底回收。**池 = 空闲集合**：绑定中的机器人 `ZREM` 出池                                                                                                                                                                                                                             |
 | `bot:{botId}`                             | String(JSON) `BotInstance`                 | robot-service                                 | —                              | §3.4 的机器人实例（含 `roomCode`/`seat`/`skillLevel`/`displayName`…）。**机器人绑定状态的权威**；下面两个 `bot:*` 派生键都是它的**视图**                                                                                                                                                                                                               |
 | `bot:room:{roomCode}`                     | **Hash**                                   | robot-service                                 | 3600s                          | `field = seat` → `botId`；`robot.acquire` 的**幂等索引**（同一 `{roomCode,seat}` 重复调用必须返回同一个 bot，A7⑤ 的重试以它为前提）。`bot:{botId}` 的视图                                                                                                                                                                                              |
