@@ -30,6 +30,7 @@ import { restartGameSession } from '../../composables/useGameSession';
 import { refreshInviteBootConfig } from '../../composables/useClientConfig';
 import { usePageAlignment } from '../../composables/usePageAlignment';
 import LegalDocumentDialog from '../../components/LegalDocumentDialog.vue';
+import ChangePasswordDialog from '../../components/ChangePasswordDialog.vue';
 import { recordConsent } from '../../legal/consent';
 /** 片①：横屏画布（R710）。 */
 import LandscapeStage from '../../components/LandscapeStage.vue';
@@ -68,6 +69,8 @@ function setFieldError(text: string): void {
 type AuthMode = 'login' | 'register';
 
 const mode = ref<AuthMode>('login');
+const forcedChange = computed(() => auth.loggedIn && auth.mustChangePassword);
+const forgotOpen = ref(false);
 const phone = ref('');
 const password = ref('');
 /** 确认密码：**仅注册态**渲染，也从不出现在请求载荷里。 */
@@ -195,7 +198,7 @@ async function submit() {
     }
     if (signed) {
       recordConsent(auth.userId);
-      restartGameSession();
+      if (!auth.mustChangePassword) restartGameSession();
     }
   } finally {
     busy.value = false;
@@ -214,10 +217,10 @@ async function submit() {
         </view>
       </template>
       <template v-else>
-        <view class="login__brand">
+        <view v-if="!forcedChange" class="login__brand">
           <image class="login__logo" src="/static/ui/logo.png" mode="aspectFit" />
         </view>
-        <view class="login__hero">
+        <view v-if="!forcedChange" class="login__hero">
           <view class="login__ring" aria-hidden="true"></view>
           <view class="login__slogan">
             <text class="login__slogan-main">雅致国风 · 畅快对局</text>
@@ -225,7 +228,7 @@ async function submit() {
           </view>
         </view>
 
-        <view class="login__panel">
+        <view v-if="!forcedChange" class="login__panel">
           <text class="login__card-title">账号登录</text>
           <view class="login__card-rule" />
           <view class="login__seg">
@@ -244,6 +247,14 @@ async function submit() {
               <button type="button" class="login__toggle-visibility" @click="showPassword = !showPassword">
                 {{ showPassword ? '隐藏' : '显示' }}
               </button>
+            </view>
+            <view class="login__forgot-wrap">
+              <button type="button" class="login__forgot" @click="forgotOpen = !forgotOpen">
+                {{ forgotOpen ? '收起找回说明' : '忘记密码？' }}
+              </button>
+              <text v-if="forgotOpen" class="login__forgot-tip">
+                忘记密码请联系客服重置；重置后会获得一次性初始密码，首次登录须先修改密码，如提示绑定其他设备请联系客服解绑设备。
+              </text>
             </view>
             <view v-if="isRegister" class="login__field login__field--confirm">
               <text>确认密码</text>
@@ -274,10 +285,11 @@ async function submit() {
           </view>
         </view>
 
-        <button v-if="isDev" type="button" class="btn btn--ghost" @click="auth.enterAsDevUser()">
+        <button v-if="isDev && !forcedChange" type="button" class="btn btn--ghost" @click="auth.enterAsDevUser()">
           以开发身份进入（连 mock 用）
         </button>
         <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
+        <ChangePasswordDialog v-if="forcedChange" forced />
       </template>
     </view>
 
@@ -430,6 +442,25 @@ $login-panel-top: 76px;
   font-size: $ftl-font-sm;
   font-weight: 700;
   line-height: 1.2;
+}
+.login__forgot-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: $ftl-space-2; }
+.login__forgot {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: $ftl-gf-gold-light;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: underline;
+  &::after { border: none; }
+}
+.login__forgot-tip {
+  font-size: $ftl-font-sm;
+  line-height: 1.5;
+  color: $ftl-gf-ink-soft;
 }
 .login__agree { display: flex; align-items: center; flex-wrap: wrap; gap: $ftl-space-2; font-size: $ftl-font-sm; color: $ftl-gf-ink-soft; }
 .login__agree-box {

@@ -97,6 +97,7 @@ import {
   setHapticsEnabled,
 } from "../../feedback/haptics";
 import SettingsDialog from "../../components/SettingsDialog.vue";
+import ChangePasswordDialog from "../../components/ChangePasswordDialog.vue";
 import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
@@ -187,6 +188,7 @@ const { items: noticeItems } = notices;
 
 /** D25 入口级设置 / D20 退出确认 / D24 协议阅读。 */
 const settingsOpen = ref(false);
+const changePasswordOpen = ref(false);
 const legalDoc = ref<'terms' | 'privacy' | null>(null);
 const signOutConfirm = ref(false);
 const musicOn = ref(isMusicOn());
@@ -220,6 +222,10 @@ function confirmSignOut(): void {
 }
 function openLegal(doc: 'terms' | 'privacy'): void {
   legalDoc.value = doc;
+}
+function openChangePassword(): void {
+  settingsOpen.value = false;
+  changePasswordOpen.value = true;
 }
 
 /** 项 9：H5 发版更新提示（模块单例；非 H5 恒 false）。 */
@@ -1548,8 +1554,14 @@ onUnmounted(() => stopBgm());
         @haptics="onHaptics"
         @volume="onVolume"
         @open-legal="openLegal"
+        @open-change-password="openChangePassword"
       />
       <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
+      <ChangePasswordDialog
+        v-if="changePasswordOpen"
+        @close="changePasswordOpen = false"
+        @success="changePasswordOpen = false"
+      />
     </view>
 
     <!-- 提示浮层（Task 8）：本地项 + 会话提示 + 连接死态都在这里，不占大厅文档流。 -->

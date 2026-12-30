@@ -5,6 +5,7 @@
  *  - primeGameSessionFactory（强制态不建 WS，改密后重登可重建）。
  */
 import { readFileSync } from 'node:fs';
+import { flushPromises, mount } from '@vue/test-utils';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -21,6 +22,10 @@ import {
 } from '../src/net/storage';
 import { changePassword as restChangePassword } from '../src/net/rest';
 import { useAuthStore } from '../src/stores/auth';
+import ChangePasswordDialog from '../src/components/ChangePasswordDialog.vue';
+import SettingsDialog from '../src/components/SettingsDialog.vue';
+import LoginPage from '../src/pages/login/login.vue';
+import { startGameSession } from '../src/composables/useGameSession';
 import {
   isGameSessionReady,
   primeGameSessionFactory,
@@ -265,5 +270,204 @@ describe('primeGameSessionFactory（强制改密态不建 WS，重登可重建�
     expect(src).toContain('primeGameSessionFactory');
     expect(src).toMatch(/if\s*\(\s*auth\.mustChangePassword\s*\)/);
     expect(src).toContain('auth.mustChangePassword');
+  });
+});
+
+
+describe('ChangePasswordDialog（表单/可见性/校验/loading/forced）', () => {
+  it('默认密码类型 + 显示隐藏切换（仅改 input type）', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const w = mount(ChangePasswordDialog, { global: { plugins: [pinia] } });
+    const oldInput = w.find('input[data-field="old"]');
+    const newInput = w.find('input[data-field="new"]');
+    expect(oldInput.attributes('type')).toBe('password');
+    expect(newInput.attributes('type')).toBe('password');
+    await oldInput.setValue('oldpass1');
+    await w.find('[data-toggle="old"]').trigger('click');
+    expect(w.find('input[data-field="old"]').attributes('type')).toBe('text');
+    expect((w.find('input[data-field="old"]').element as HTMLInputElement).value).toBe('oldpass1');
+    await w.find('[data-toggle="old"]').trigger('click');
+    expect(w.find('input[data-field="old"]').attributes('type')).toBe('password');
+  });
+
+  it('客户端预检：空 / 长度 / 两次不一致 / 与旧相同 ⇒ 人话错误且不调 store', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    const spy = vi.spyOn(auth, 'changePassword');
+    const w = mount(ChangePasswordDialog, { global: { plugins: [pinia] } });
+    const submit = () => w.find('.chg__btn--primary').trigger('click');
+
+    await submit();
+    expect(w.find('.chg__error').text()).toContain('请输入旧密码');
+
+    await w.find('input[data-field="old"]').setValue('oldpass1');
+    await submit();
+    expect(w.find('.chg__error').text()).toContain('请输入新密码');
+
+    await w.find('input[data-field="new"]').setValue('12345');
+    await w.find('input[data-field="confirm"]').setValue('12345');
+    await submit();
+    expect(w.find('.chg__error').text()).toBe('新密码长度须为 6–64 字符');
+
+    await w.find('input[data-field="new"]').setValue('newpass1');
+    await w.find('input[data-field="confirm"]').setValue('newpass2');
+    await submit();
+    expect(w.find('.chg__error').text()).toBe('两次输入的新密码不一致');
+
+    await w.find('input[data-field="new"]').setValue('oldpass1');
+    await w.find('input[data-field="confirm"]').setValue('oldpass1');
+    await submit();
+    expect(w.find('.chg__error').text()).toBe('新密码不能与旧密码相同');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('提交成功 emit success；失败显示 store 错误；busy 禁用防双击', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const store = useAuthStore();
+    const spy = vi.spyOn(store, 'changePassword').mockResolvedValueOnce(true);
+    const w = mount(ChangePasswordDialog, { global: { plugins: [pinia] } });
+    await w.find('input[data-field="old"]').setValue('oldpass1');
+    await w.find('input[data-field="new"]').setValue('newpass1');
+    await w.find('input[data-field="confirm"]').setValue('newpass1');
+    await w.find('.chg__btn--primary').trigger('click');
+    await flushPromises();
+    expect(spy).toHaveBeenCalledWith('oldpass1', 'newpass1');
+    expect(w.emitted('success')).toHaveLength(1);
+
+    // 失败 + busy：使用未 resolve 的 Promise 验证双击只调一次
+    const pinia2 = createPinia();
+    setActivePinia(pinia2);
+    const store2 = useAuthStore();
+    let resolve!: (v: boolean) => void;
+    const pending = new Promise<boolean>((r) => {
+      resolve = r;
+    });
+    const spy2 = vi.spyOn(store2, 'changePassword').mockImplementationOnce(async () => {
+      store2.error = '旧密码错误';
+      return pending;
+    });
+    const w2 = mount(ChangePasswordDialog, { global: { plugins: [pinia2] } });
+    await w2.find('input[data-field="old"]').setValue('oldpass1');
+    await w2.find('input[data-field="new"]').setValue('newpass1');
+    await w2.find('input[data-field="confirm"]').setValue('newpass1');
+    const btn = w2.find('.chg__btn--primary');
+    await btn.trigger('click');
+    await btn.trigger('click');
+    expect(spy2).toHaveBeenCalledTimes(1);
+    expect(btn.attributes('disabled')).toBeDefined();
+    expect(btn.text()).toContain('提交中');
+    resolve(false);
+    await flushPromises();
+    expect(w2.find('.chg__error').text()).toBe('旧密码错误');
+    expect(w2.emitted('success')).toBeUndefined();
+  });
+
+  it('forced：标题/无关闭/遮罩与 ESC 不关闭/退出登录调 signOut；提示对局断开', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    const signOut = vi.spyOn(auth, 'signOut').mockResolvedValue(undefined);
+    const w = mount(ChangePasswordDialog, {
+      props: { forced: true },
+      global: { plugins: [pinia] },
+    });
+    expect(w.find('.chg__title').text()).toBe('首次登录请先修改密码');
+    expect(w.find('.chg__close').exists()).toBe(false);
+    expect(w.text()).toContain('修改成功后需重新登录，当前对局将断开');
+    await w.find('.chg').trigger('click');
+    await w.find('.chg').trigger('keydown', { key: 'Escape' });
+    expect(w.emitted('close')).toBeUndefined();
+    const exit = w.findAll('.chg__btn').find((b) => b.text().includes('退出登录'));
+    expect(exit).toBeDefined();
+    await exit!.trigger('click');
+    await flushPromises();
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(w.emitted('close')).toHaveLength(1);
+  });
+
+  it('非 forced：有允许点击的关闭按钮（emit close）', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const w = mount(ChangePasswordDialog, { global: { plugins: [pinia] } });
+    await w.find('.chg__close').trigger('click');
+    expect(w.emitted('close')).toHaveLength(1);
+  });
+});
+
+describe('设置入口 / 忘记密码 / 强制改密登录页', () => {
+  it('SettingsDialog 含修改密码入口 emit openChangePassword；既有锚点保持', async () => {
+    const w = mount(SettingsDialog, {
+      props: { musicOn: true, sfxOn: true, hapticsOn: true, volume: 1 },
+    });
+    expect(w.findAll('.settings__switch')).toHaveLength(3);
+    expect(w.findAll('.settings__link')).toHaveLength(2);
+    const entry = w.find('.settings__password');
+    expect(entry.exists()).toBe(true);
+    await entry.trigger('click');
+    expect(w.emitted('openChangePassword')).toHaveLength(1);
+  });
+
+  it('lobby/game 设置弹层接线打开 ChangePasswordDialog（源码锚点）', () => {
+    for (const file of ['src/pages/lobby/lobby.vue', 'src/pages/game/game.vue']) {
+      const src = readFileSync(join(__dirname, '..', file), 'utf8');
+      expect(src, file).toContain('ChangePasswordDialog');
+      expect(src, file).toContain('@open-change-password="openChangePassword"');
+      expect(src, file).toContain('<ChangePasswordDialog');
+    }
+  });
+
+  it('登录页忘记密码：次级入口（不在动作区按钮内）→ 客服指引；无请求/无输入；默认 2 输入不变', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const w = mount(LoginPage, { global: { plugins: [pinia] } });
+    expect(w.findAll('.login__field input')).toHaveLength(2);
+    expect(w.findAll('.login__actions .btn')).toHaveLength(1);
+    const forgot = w.find('.login__forgot');
+    expect(forgot.exists()).toBe(true);
+    await forgot.trigger('click');
+    const tip = w.find('.login__forgot-tip');
+    expect(tip.exists()).toBe(true);
+    expect(tip.text()).toContain('客服');
+    expect(tip.text()).toContain('一次性初始密码');
+    expect(tip.text()).toContain('解绑设备');
+    expect(w.findAll('.login__field input')).toHaveLength(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('登录页强制改密态：渲染 forced 弹层、隐藏登录表单；登录成功（mustChange=true）不重建游戏会话', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    const hands: string[] = [];
+    const factory: SocketFactory = () => {
+      hands.push('connect');
+      return new FakeSocket();
+    };
+    startGameSession(factory);
+    await flushPromises();
+    const before = hands.length;
+    const signIn = vi.spyOn(auth, 'signIn').mockImplementation(async () => {
+      auth.loggedIn = true;
+      auth.mustChangePassword = true;
+      auth.page = 'login';
+      return true;
+    });
+    const w = mount(LoginPage, { global: { plugins: [pinia] } });
+    await w.find('.login__field--phone input').setValue('13800000000');
+    await w.find('.login__field--password input').setValue('oldpass1');
+    await w.find('.login__agree').trigger('click');
+    await w.find('.login__actions .btn--primary').trigger('click');
+    await flushPromises();
+    expect(signIn).toHaveBeenCalled();
+    expect(hands.length).toBe(before);
+    await flushPromises();
+    // 强制态渲染 forced 弹层时隐藏登录面板（响应式切换）
+    expect(w.find('.chg__panel').exists()).toBe(true);
+    expect(w.find('.login__panel').exists()).toBe(false);
   });
 });

@@ -100,6 +100,7 @@ import { loadHapticsPrefs, isHapticsEnabled, setHapticsEnabled } from "../../fee
 import RuleCheckbox from "../../components/RuleCheckbox.vue";
 import RuleSelect from "../../components/RuleSelect.vue";
 import SettingsDialog from "../../components/SettingsDialog.vue";
+import ChangePasswordDialog from "../../components/ChangePasswordDialog.vue";
 import GameConfirmDialog from "../../components/GameConfirmDialog.vue";
 import LegalDocumentDialog from "../../components/LegalDocumentDialog.vue";
 import { CUES } from "../../audio/cues";
@@ -1153,6 +1154,7 @@ function clearCcError(): void {
 const confirming = ref(false);
 /** D25 设置 / D24 协议弹层。 */
 const settingsOpen = ref(false);
+const changePasswordOpen = ref(false);
 const legalDoc = ref<'terms' | 'privacy' | null>(null);
 const musicOn = ref(true);
 const sfxOn = ref(true);
@@ -1178,6 +1180,10 @@ function onVolume(value: number): void {
 }
 function openLegal(doc: 'terms' | 'privacy'): void {
   legalDoc.value = doc;
+}
+function openChangePassword(): void {
+  settingsOpen.value = false;
+  changePasswordOpen.value = true;
 }
 /**
  * 记牌器购买弹层（2026-10-19 入口改造）：主界面只留顶栏小入口，购买内容收进弹层。
@@ -3206,8 +3212,14 @@ onUnmounted(() => stopBgm());
         @haptics="onHaptics"
         @volume="onVolume"
         @open-legal="openLegal"
+        @open-change-password="openChangePassword"
       />
       <LegalDocumentDialog v-if="legalDoc" :doc="legalDoc" @close="legalDoc = null" />
+      <ChangePasswordDialog
+        v-if="changePasswordOpen"
+        @close="changePasswordOpen = false"
+        @success="changePasswordOpen = false"
+      />
     </view>
 
     <!-- 提示浮层（Task 9）：本地项 + 会话提示 + 连接死态都在这里，不占玩法页文档流。 -->

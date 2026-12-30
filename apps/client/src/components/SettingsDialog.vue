@@ -12,6 +12,7 @@ const emit = defineEmits<{
   (e: 'haptics', on: boolean): void;
   (e: 'volume', value: number): void;
   (e: 'openLegal', doc: 'terms' | 'privacy'): void;
+  (e: 'openChangePassword'): void;
 }>();
 const VOLUME_STEP = 0.25;
 const pct = computed(() => `${Math.round(props.volume * 100)}%`);
@@ -50,6 +51,10 @@ function step(delta: number): void {
           <text class="settings__pct">{{ pct }}</text>
           <button type="button" class="settings__step" :disabled="plusDisabled" aria-label="增大音量" @click="step(0.25)">＋</button>
         </view>
+      </view>
+      <view class="settings__row">
+        <text class="settings__label">账号安全</text>
+        <button type="button" class="settings__password" @click="emit('openChangePassword')">修改密码</button>
       </view>
       <view class="settings__legal">
         <button type="button" class="settings__link" @click="emit('openLegal', 'terms')">用户协议</button>
@@ -123,6 +128,23 @@ function step(delta: number): void {
   &::after { border: none; }
 }
 .settings__switch--on { border-color: $ftl-gf-gold-light; background: $ftl-gf-jade; color: $ftl-gf-ivory; }
+.settings__password {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  min-height: $ftl-control-h-sm;
+  margin: 0;
+  padding: 0 $ftl-space-5;
+  border: $ftl-hairline solid $ftl-gf-outline;
+  border-radius: $ftl-radius-md;
+  background: $ftl-gf-paper-deep;
+  color: $ftl-gf-ink;
+  font-size: $ftl-font-sm;
+  font-weight: 700;
+  line-height: 1;
+  &::after { border: none; }
+}
 .settings__vol { display: flex; align-items: center; gap: $ftl-space-5; }
 .settings__step {
   display: flex;

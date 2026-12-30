@@ -234,8 +234,8 @@ export const useAuthStore = defineStore('auth', {
       this.loggedIn = true;
       this.error = '';
       if (this.mustChangePassword) {
-        // 强制改密：留在登录页（不改页面栈）；正常登录才跳大厅。
-        this.page = 'login';
+        // 强制改密：留在登录页（若当前不在登录页则导航回去）；正常登录才跳大厅。
+        if (this.page !== 'login') this.navigate('login');
       } else {
         this.navigate('lobby');
       }
