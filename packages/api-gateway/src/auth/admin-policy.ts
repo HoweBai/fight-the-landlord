@@ -311,6 +311,12 @@ export function authorizeAdmin(opts: { method: string; normPath: string; role: s
     return allows('super_admin', 'operator');
   }
 
+  // P14（账号安全闭环）：POST /api/admin/users/:userId/reset-password（单段非空 userId）⇒ super_admin | operator
+  // 严格正则（不做通配）：多段/空段/多余尾段不命中 ⇒ 落 P9 403；GET 不命中本条（仍按 P8 读面）。
+  if (method === 'POST' && /^\/api\/admin\/users\/[^/]+\/reset-password$/.test(p)) {
+    return allows('super_admin', 'operator');
+  }
+
   // P-r4：POST /api/admin/risk/actions（**精确**；写一条插在 P9 之前）⇒ super_admin | operator
   if (method === 'POST' && p === '/api/admin/risk/actions') {
     return allows('super_admin', 'operator');

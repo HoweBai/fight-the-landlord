@@ -120,6 +120,18 @@ export class GatewayController {
     return this.proxyGateway.forwardToUserSvc('POST', '/api/auth/reauth', body, res, headersOf(req));
   }
 
+  /**
+   * 账号安全闭环：玩家修改密码（`POST /api/users/me/password`，下游 = user-service）。
+   * 身份只取网关注入的 `X-User-Id`（下游读头，**不**转发 Authorization）；body 仅含
+   * `{oldPassword,newPassword}`（其余字段下游忽略）。`mcp=true` 的强制改密令牌由
+   * `JwtMiddleware` 仅放行本路径与 logout。
+   */
+  @Post('users/me/password')
+  @HttpCode(200)
+  async changePassword(@Body() body: unknown, @Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToUserSvc('POST', '/api/users/me/password', body, res, headersOf(req));
+  }
+
   // Config routes（片⑦ T10 / 设计 D5+D6）。⚠️ 旧端点 `GET /api/base-score-levels`
   // **随片⑦退役**（底分档位表并入 config-service 的 `GET /api/config` 子集 —— 它的
   // 「路由名与目标服务不一致」是上一个形态的刻意选择，本片把这个理由连同端点一起删掉）。
@@ -884,6 +896,23 @@ export class GatewayController {
     return this.proxyGateway.forwardToUserSvc(
       'GET',
       `/api/admin/users/${encodeURIComponent(userId)}`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
+
+  /**
+   * 账号安全闭环：客服/管理面重置玩家密码（policy P14：super_admin | operator）。
+   * `:userId` 编码后拼下游 URL；无 body；身份头（admin/actor/role）由 headersOf 转出。
+   */
+  @Post('admin/users/:userId/reset-password')
+  @HttpCode(200)
+  async adminResetPlayerPassword(@Param('userId') userId: string, @Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToUserSvc(
+      'POST',
+      `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
       null,
       res,
       headersOf(req),

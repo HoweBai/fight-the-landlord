@@ -1037,3 +1037,57 @@ describe('代理分润（2026-10-26）：P-ag0..P-ag4', () => {
     expect(check('GET', '/api/admin/agents/ag_1/bindings', 'finance')).toBe(true);
   });
 });
+
+
+describe('账号安全闭环：P14 客服重置玩家密码（POST /api/admin/users/:userId/reset-password）', () => {
+  const check = (method: string, path: string, role: string) =>
+    authorizeAdmin({ method, normPath: path, role });
+
+  it('角色矩阵：super_admin | operator 放行；finance/viewer 403', () => {
+    for (const role of ['super_admin', 'operator']) {
+      expect(check('POST', '/api/admin/users/u-1/reset-password', role), role).toBe(true);
+      expect(
+        check('POST', normalizeAdminPath('/api/admin/users/u-1/reset-password/'), role),
+        `${role} trailing slash`,
+      ).toBe(true);
+    }
+    for (const role of ['finance', 'viewer']) {
+      expect(check('POST', '/api/admin/users/u-1/reset-password', role), role).toBe(false);
+    }
+  });
+
+  it('形状闸：单段非空 userId + 固定后缀；多段/空段/多余段/错方法全拒（不落放行面）', () => {
+    for (const path of [
+      '/api/admin/users//reset-password',
+      '/api/admin/users/a/b/reset-password',
+      '/api/admin/users/u1/reset-password/extra',
+      '/api/admin/users/reset-password',
+    ]) {
+      for (const role of FOUR_ROLES) {
+        expect(check('POST', path, role), `${path} ${role}`).toBe(false);
+      }
+    }
+    for (const method of ['PATCH', 'DELETE', 'PUT']) {
+      for (const role of FOUR_ROLES) {
+        expect(check(method, '/api/admin/users/u1/reset-password', role), `${method} ${role}`).toBe(false);
+      }
+    }
+    // GET 同路径不属写面：仍按既有 P8（任意已认证角色）行为，不误伤读面
+    for (const role of FOUR_ROLES) {
+      expect(check('GET', '/api/admin/users/u1/reset-password', role), role).toBe(true);
+    }
+  });
+
+  it('大小写折叠：POST /API/ADMIN/USERS/u-1/RESET-PASSWORD ⇒ operator true / viewer false', () => {
+    expect(check('POST', '/API/ADMIN/USERS/u-1/RESET-PASSWORD', 'operator')).toBe(true);
+    expect(check('POST', '/API/ADMIN/USERS/u-1/RESET-PASSWORD', 'viewer')).toBe(false);
+  });
+
+  it('钉序：P14 在 P9 之前（且不会在 P8 之前误吞 GET）', () => {
+    const src = readFileSync(new URL('../src/auth/admin-policy.ts', import.meta.url), 'utf8');
+    const p9 = src.lastIndexOf('return false;');
+    const p14 = src.indexOf('/reset-password$/');
+    expect(p14).toBeGreaterThan(-1);
+    expect(p14).toBeLessThan(p9);
+  });
+});

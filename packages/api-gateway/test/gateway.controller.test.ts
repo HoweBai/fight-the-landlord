@@ -2094,6 +2094,9 @@ describe('GatewayController（③ T5：真 Nest app —— 管理面路由登记
       ['/api/admin/wallet/reconcile/run', { method: 'POST' }, 'currency', 'POST', '/api/admin/wallet/reconcile/run'],
       ['/api/admin/users/abc-123', {}, 'user', 'GET', '/api/admin/users/abc-123'],
       ['/api/admin/users/lookup?phone=13800138000', {}, 'user', 'GET', '/api/admin/users/lookup?phone=13800138000'],
+      // 账号安全闭环：玩家改密（POST /api/users/me/password）与客服重置（POST reset-password）
+      ['/api/users/me/password', json('POST', { oldPassword: 'a', newPassword: 'b' }), 'user', 'POST', '/api/users/me/password'],
+      ['/api/admin/users/u-abc-123/reset-password', { method: 'POST' }, 'user', 'POST', '/api/admin/users/u-abc-123/reset-password'],
       // 风控 T7：四端点（含 .csv 变体）逐条登记 —— 真路由 recognize 判据
       ['/api/admin/risk/reviews?status=open', {}, 'user', 'GET', '/api/admin/risk/reviews?status=open'],
       ['/api/admin/risk/users/abc-123', {}, 'user', 'GET', '/api/admin/risk/users/abc-123'],
@@ -2909,6 +2912,62 @@ describe('GatewayController（2026-11-03：代理邀请码路由）', () => {
     await controller.adminAgentRevokeInviteCode('ag/1', 'CODE/1', res, req('/api/x'));
     expect(proxy.forwardToCurrencySvc).toHaveBeenLastCalledWith(
       'POST', '/api/admin/agents/ag%2F1/invite-codes/CODE%2F1/revoke', null, res, {},
+    );
+  });
+});
+
+
+describe('GatewayController（账号安全闭环：改密/客服重置路由转发）', () => {
+  const res = {} as never;
+  const makeController = () => {
+    const proxy = { forwardToUserSvc: vi.fn(async () => undefined) };
+    return { controller: new GatewayController(proxy as never), proxy };
+  };
+  const req = (originalUrl: string, headers: Record<string, string> = {}, body?: unknown) => ({
+    originalUrl,
+    headers,
+    body,
+  });
+
+  it('POST /api/users/me/password：body 透传，身份头仅为网关注入的 userId/traceId（不转发 Authorization）', async () => {
+    const { controller, proxy } = makeController();
+    const body = { oldPassword: 'oldpass1', newPassword: 'newpass1', userId: 'forged' };
+    await controller.changePassword(
+      body,
+      res,
+      req('/api/users/me/password', {
+        authorization: 'Bearer should-not-forward',
+        'x-user-id': 'real-user',
+        'x-trace-id': 't1',
+      }),
+    );
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith(
+      'POST',
+      '/api/users/me/password',
+      body,
+      res,
+      { userId: 'real-user', traceId: 't1' },
+    );
+  });
+
+  it('POST /api/admin/users/:userId/reset-password：路径编码、无 body、管理身份头转出', async () => {
+    const { controller, proxy } = makeController();
+    await controller.adminResetPlayerPassword(
+      'a/b',
+      res,
+      req('/api/admin/users/a%2Fb/reset-password', {
+        'x-admin': '1',
+        'x-admin-actor': 'admin',
+        'x-admin-roles': 'operator',
+        'x-trace-id': 't2',
+      }),
+    );
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith(
+      'POST',
+      '/api/admin/users/a%2Fb/reset-password',
+      null,
+      res,
+      { admin: true, adminActor: 'admin', adminRole: 'operator', traceId: 't2' },
     );
   });
 });
