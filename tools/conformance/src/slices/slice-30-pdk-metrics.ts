@@ -65,16 +65,16 @@ export async function runSlice30(): Promise<{ passed: string[] }> {
       return res;
     };
     const startedBefore =
-      seriesValueExact(readMetrics().body, 'games_started_total', { game_type: 'paodekuai' }) ?? 0;
+      seriesValueExact(readMetrics().body, 'games_started_total', { game_type: 'paodekuai', variant: '', player_count: '3' }) ?? 0;
     const endedBefore =
-      seriesValueExact(readMetrics().body, 'games_ended_total', { game_type: 'paodekuai' }) ?? 0;
+      seriesValueExact(readMetrics().body, 'games_ended_total', { game_type: 'paodekuai', variant: '', player_count: '3' }) ?? 0;
 
     step('① 开 PDK ⇒ 匹配开局 ⇒ games_started_total{game_type="paodekuai"} 增量');
     const room = await startPdkRoom('S30');
     let started: number | null = null;
     const startedDeadline = Date.now() + 30_000;
     for (;;) {
-      started = seriesValueExact(readMetrics().body, 'games_started_total', { game_type: 'paodekuai' });
+      started = seriesValueExact(readMetrics().body, 'games_started_total', { game_type: 'paodekuai', variant: '', player_count: '3' });
       if (started !== null && started >= startedBefore + 1) break;
       if (Date.now() >= startedDeadline) break;
       await sleep(1_000);
@@ -89,7 +89,7 @@ export async function runSlice30(): Promise<{ passed: string[] }> {
     let ended: number | null = null;
     const endedDeadline = Date.now() + 30_000;
     for (;;) {
-      ended = seriesValueExact(readMetrics().body, 'games_ended_total', { game_type: 'paodekuai' });
+      ended = seriesValueExact(readMetrics().body, 'games_ended_total', { game_type: 'paodekuai', variant: '', player_count: '3' });
       if (ended !== null && ended >= endedBefore + 1) break;
       if (Date.now() >= endedDeadline) break;
       await sleep(1_000);

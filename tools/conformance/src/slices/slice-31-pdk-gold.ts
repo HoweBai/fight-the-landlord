@@ -279,7 +279,14 @@ interface SummaryData {
   rows: SummaryRow[];
   totals: { delta: number; flowCount: number };
   entryFeeSkips: { cnt: number; players: number; amount: number };
-  entryFeeSkipsByGame: Array<{ gameType: string; cnt: number; players: number; amount: number }>;
+  entryFeeSkipsByGame: Array<{
+    gameType: string;
+    gameVariant?: string | null;
+    playerCount?: number | null;
+    cnt: number;
+    players: number;
+    amount: number;
+  }>;
 }
 
 async function summary(admin: string, groupBy: 'source' | 'day' = 'source'): Promise<SummaryData> {
@@ -359,7 +366,9 @@ export async function runSlice31(): Promise<{ passed: string[] }> {
     const baselineEntryFee = summaryRow(baseline, 'entry_fee', 'paodekuai');
     const baselineSettle = summaryRow(baseline, 'game_settle', 'paodekuai');
     const baselineSkipPdk =
-      baseline.entryFeeSkipsByGame.find((r) => r.gameType === 'paodekuai')?.cnt ?? 0;
+      baseline.entryFeeSkipsByGame
+        .filter((r) => r.gameType === 'paodekuai')
+        .reduce((n, r) => n + r.cnt, 0);
     checks.ok(`⓪ 汇总基线快照（rows=${baseline.rows.length}）`);
 
     step('① 3 人金币匹配/开局（gameType/playerCount）');
@@ -528,7 +537,10 @@ export async function runSlice31(): Promise<{ passed: string[] }> {
     const skipAfter = await pollUntil(
       () => summary(admin),
       (s) =>
-        (s.entryFeeSkipsByGame.find((r) => r.gameType === 'paodekuai')?.cnt ?? 0) >= baselineSkipPdk + 1,
+        (s.entryFeeSkipsByGame
+          .filter((r) => r.gameType === 'paodekuai')
+          .reduce((n, r) => n + r.cnt, 0)) >=
+          baselineSkipPdk + 1,
       20_000,
     );
     checks.that(skipAfter.ok, '⑥ summary entryFeeSkipsByGame pdk 计数 +1');

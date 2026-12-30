@@ -120,6 +120,10 @@ export interface FreshRoom {
   bySeat: Map<number, HarnessClient>;
   /** 各家各自的发牌视图（叫抢起点；也是「本局牌值集合」的来源之一）；机器人座没有客户端。 */
   deals: PlayViewWire[];
+  /** 2026-12-30 夜：room.matched 载荷（断言 gameType/playerCount 用）。 */
+  matched?: any[];
+  /** 2026-12-30 夜：人数（缺省 3；2 = 二人斗地主竞技版）。 */
+  playerCount?: number;
 }
 
 /**
@@ -142,6 +146,8 @@ export interface FreshRoomOptions {
    * （缺省 = 驱动自行注册，既有调用方逐字不变）。
    */
   users?: HarnessUser[];
+  /** 2026-12-30 夜：人数（缺省 3；2 = 二人斗地主竞技版，匹配/入座载荷带 playerCount=2）。 */
+  playerCount?: 2 | 3;
 }
 
 /**
@@ -162,8 +168,9 @@ export async function startFreshRoom(
 ): Promise<FreshRoom> {
   const mode = options.mode ?? 'random';
   const baseScore = options.baseScore ?? MATCH_BASE_SCORE;
-  const humans = options.humans ?? 3;
-  const matchWaitMs = humans === 3 ? MATCH_TIMEOUT_MS : MATCH_FILL_TIMEOUT_MS;
+  const playerCount = options.playerCount ?? 3;
+  const humans = options.humans ?? playerCount;
+  const matchWaitMs = playerCount === 2 || humans === 3 ? MATCH_TIMEOUT_MS : MATCH_FILL_TIMEOUT_MS;
   if (options.users && options.users.length !== humans) {
     throw new Error(`startFreshRoom：users 数量（${options.users.length}）必须等于 humans（${humans}）`);
   }
@@ -175,7 +182,11 @@ export async function startFreshRoom(
     }
     for (const client of clients) {
       // ⚠️ 片规格 §2.4 协议②：`room.match` 的 `baseScore` 必填（撮合键第三维）—— 用最小档。
-      const ack = await sendThrottled(client, 'room.match', { mode, baseScore }, 0);
+      const matchPayload =
+        playerCount === 2
+          ? { mode, baseScore, gameType: 'doudizhu', playerCount: 2 }
+          : { mode, baseScore };
+      const ack = await sendThrottled(client, 'room.match', matchPayload, 0);
       if (ack.code !== ErrCode.OK) {
         throw new Error(
           `${client.label} room.match code=${ack.code} message=${JSON.stringify(ack.message)}` +
@@ -190,7 +201,11 @@ export async function startFreshRoom(
     for (const [i, client] of clients.entries()) {
       const seat = matched[i]!.payload.seat as number;
       bySeat.set(seat, client);
-      const ack = await sendThrottled(client, 'room.join', { roomCode }, 0);
+      const joinPayload =
+        playerCount === 2
+          ? { roomCode, gameType: 'doudizhu', playerCount: 2 }
+          : { roomCode };
+      const ack = await sendThrottled(client, 'room.join', joinPayload, 0);
       if (ack.code !== ErrCode.OK) throw new Error(`${client.label} room.join code=${ack.code}`);
     }
 
@@ -200,6 +215,8 @@ export async function startFreshRoom(
       clients,
       bySeat,
       deals: dealMsgs.map((m) => m.payload as PlayViewWire),
+      playerCount,
+      matched: matched.map((m) => m.payload),
     };
   } catch (err) {
     // R156：**失败路径也必须收干净**，否则 socket 吊住事件循环 ⇒ `run.js` 永不退出。

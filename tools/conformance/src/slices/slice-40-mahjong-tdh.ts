@@ -62,10 +62,12 @@ export async function runSlice40(): Promise<{ passed: string[] }> {
     checks.eq(room.variant, 'tdh', 'driver 记录变体 tdh');
     for (const [i, m] of room.matched.entries()) {
       checks.eq(m.variant, 'tdh', `room.matched[${i}].variant = tdh`);
+      checks.eq((m as { playerCount?: number }).playerCount, 4, `room.matched[${i}].playerCount = 4`);
     }
     const deals = room.deals;
     for (const [i, view] of deals.entries()) {
       checks.eq(view.variant, 'tdh', `deal[${i}].variant = tdh`);
+      checks.eq(view.playerCount, 4, `deal[${i}].playerCount = 4`);
       checks.eq(view.state, 'play', `deal[${i}].state = play（无换三张/定缺）`);
       checks.eq(view.wallCount, 83, `deal[${i}].wallCount = 83（136-52-1）`);
       checks.that(

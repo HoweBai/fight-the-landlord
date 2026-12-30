@@ -58,6 +58,7 @@ import { runSlice40 } from './slices/slice-40-mahjong-tdh';
 import { runSlice41 } from './slices/slice-41-mahjong-sx';
 import { runSlice42 } from './slices/slice-42-mahjong-hz';
 import { runSlice43 } from './slices/slice-43-mahjong-ermj';
+import { runSlice44 } from './slices/slice-44-ddz2p';
 
 interface Case {
   title: string;
@@ -173,6 +174,7 @@ const CASES: Record<string, Case> = {
   'slice-42-mahjong-hz': { title: '红中麻将两变体（真栈：匹配/换三张/整局/结算/记录/配置还原）', run: runSlice42 },
   // 二人麻将（2026-12-28，spec §5.5）：配置闸/2 人匹配开局形状/终局 win&wallEmpty/记录/好友房覆盖快照/流局退杠分支。
   'slice-43-mahjong-ermj': { title: '二人麻将（真栈：2 人匹配/整局/结算/记录/好友房覆盖/配置还原）', run: runSlice43 },
+  'slice-44-ddz2p': { title: '二人斗地主竞技版（真栈：配置闸/2 人匹配/21 张视图/整局/记录）', run: runSlice44 },
 };
 
 function printUsage(): void {

@@ -271,12 +271,12 @@ function sumMetric(text: string, name: string): number {
 
 /** 某指标**恰好匹配这些标签**的序列值（缺席返回 `null` —— 与「值是 0」分开，别混）。 */
 function seriesValue(text: string, name: string, want: Record<string, string>): number | null {
-  for (const s of parseProm(text)) {
-    if (s.name !== name) continue;
-    const hit = Object.entries(want).every(([k, v]) => s.labels[k] === v);
-    if (hit) return s.value;
-  }
-  return null;
+  const hits = parseProm(text).filter(
+    (s) =>
+      s.name === name && Object.entries(want).every(([k, v]) => s.labels[k] === v),
+  );
+  if (hits.length === 0) return null;
+  return hits.reduce((acc, s) => acc + (Number.isFinite(s.value) ? s.value : 0), 0);
 }
 
 /** 某指标**存在多少条**序列（`container_last_seen` 可用性一类只判存在性的用）。 */

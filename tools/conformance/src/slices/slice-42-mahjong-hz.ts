@@ -91,9 +91,11 @@ async function runVariant(
     checks.eq(room.variant, variant, `${variant} driver 记录变体`);
     for (const [i, m] of room.matched.entries()) {
       checks.eq((m as { variant?: string }).variant, variant, `${variant} matched[${i}].variant`);
+      checks.eq((m as { playerCount?: number }).playerCount, 4, `${variant} matched[${i}].playerCount = 4`);
     }
     for (const [i, view] of room.deals.entries()) {
       checks.eq(view.variant, variant, `${variant} deal[${i}].variant`);
+      checks.eq(view.playerCount, 4, `${variant} deal[${i}].playerCount = 4`);
       checks.eq(view.state, 'exchange', `${variant} deal[${i}].state=exchange`);
       checks.eq(view.hand.length, 13, `${variant} deal[${i}] 手牌 13 张`);
       checks.eq(view.wallCount, 60, `${variant} deal[${i}] 牌墙 60 张`);
