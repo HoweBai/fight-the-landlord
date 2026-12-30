@@ -23,6 +23,57 @@ export const REAUTH_KEY_PREFIX = 'reauth:';
 /** reauth 票据 TTL：5 分钟（一次提现申请的窗口）。 */
 export const REAUTH_TTL_SECONDS = 300;
 
+/** 登录/再认证失败限流常量（第三批 T1；固定安全基线，不暴露配置面）。 */
+export const AUTH_FAIL_WINDOW_MS = 15 * 60_000;
+export const AUTH_FAIL_THRESHOLD = 5;
+export const AUTH_LOCK_BASE_MS = 60_000;
+export const AUTH_LOCK_MAX_MS = 15 * 60_000;
+export const AUTH_RATE_LIMIT_MESSAGE = '尝试次数过多，请稍后再试';
+
+function phoneDigest(phone: string): string {
+  return createHash('sha256').update(phone.trim()).digest('hex');
+}
+
+/** 登录失败计数键（手机号 SHA-256，不写明文）。 */
+export function authLoginKey(phone: string): string {
+  return `ratelimit:player-login-fail:${phoneDigest(phone)}`;
+}
+
+/** 登录锁键（手机号 SHA-256）。 */
+export function authLoginLockKey(phone: string): string {
+  return `ratelimit:player-login-lock:${phoneDigest(phone)}`;
+}
+
+/** 再认证失败计数键（按 userId）。 */
+export function authReauthKey(userId: string): string {
+  return `ratelimit:player-reauth-fail:${userId}`;
+}
+
+/** 再认证锁键（按 userId）。 */
+export function authReauthLockKey(userId: string): string {
+  return `ratelimit:player-reauth-lock:${userId}`;
+}
+
+/**
+ * 原子记一次失败：INCR 计数、刷新窗口 TTL；达到阈值后设锁（指数退避：base × 2^(超阈值次数)，
+ * 封顶 max）。KEYS[1]=失败计数键，KEYS[2]=锁键；ARGV=[windowMs, threshold, baseMs, maxMs]。
+ * PX 参数取整，避免 Lua number 浮点。
+ */
+export const RECORD_AUTH_FAILURE_LUA = `
+local count = redis.call('INCR', KEYS[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[1])
+local threshold = tonumber(ARGV[2])
+if count >= threshold then
+  local excess = count - threshold
+  if excess > 4 then excess = 4 end
+  local lockMs = math.floor(tonumber(ARGV[3]) * (2 ^ excess) + 0.5)
+  local cap = tonumber(ARGV[4])
+  if lockMs > cap then lockMs = cap end
+  redis.call('SET', KEYS[2], '1', 'PX', lockMs)
+end
+return count
+`;
+
 @Injectable()
 export class AuthService {
   private readonly saltRounds = 10;
@@ -206,15 +257,58 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<AuthResult> {
+    const failKey = authLoginKey(dto.phone);
+    const lockKey = authLoginLockKey(dto.phone);
+    await this.assertNotRateLimited(lockKey, 'login');
     const user = await this.usersRepo.findByPhone(dto.phone);
     if (!user) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
     if (user.status === 'banned') throw new DomainError(ErrCode.USER_BANNED, '用户已被封禁');
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
+      await this.recordAuthFailure(failKey, lockKey, 'login');
       throw new DomainError(ErrCode.BAD_CREDENTIALS, '密码错误');
     }
+    await this.clearAuthFailures(failKey, lockKey, 'login');
     // 设备绑定片：密码 + 封禁校验之后、签 token 之前过设备闸（首登静默首绑 / 不一致 11005）。
     await this.enforceDeviceBinding(user.id, dto.deviceId);
     return this.issue(user);
+  }
+
+  /** 锁命中 ⇒ 10006/429；Redis 故障 WARN 后 fail-open（正常玩家不受限流组件故障影响）。 */
+  private async assertNotRateLimited(lockKey: string, label: string): Promise<void> {
+    try {
+      const locked = await this.redis.get(lockKey);
+      if (locked !== null) {
+        throw new DomainError(ErrCode.RATE_LIMITED, AUTH_RATE_LIMIT_MESSAGE);
+      }
+    } catch (err) {
+      if (err instanceof DomainError) throw err;
+      this.logger.warn(`auth rate limit check unavailable (${label}): ${String(err)}`);
+    }
+  }
+
+  private async recordAuthFailure(failKey: string, lockKey: string, label: string): Promise<void> {
+    try {
+      await this.redis.eval(
+        RECORD_AUTH_FAILURE_LUA,
+        2,
+        failKey,
+        lockKey,
+        String(AUTH_FAIL_WINDOW_MS),
+        String(AUTH_FAIL_THRESHOLD),
+        String(AUTH_LOCK_BASE_MS),
+        String(AUTH_LOCK_MAX_MS),
+      );
+    } catch (err) {
+      this.logger.warn(`auth failure counter unavailable (${label}): ${String(err)}`);
+    }
+  }
+
+  private async clearAuthFailures(failKey: string, lockKey: string, label: string): Promise<void> {
+    try {
+      await this.redis.del(failKey, lockKey);
+    } catch (err) {
+      this.logger.warn(`auth failure counter clear failed (${label}): ${String(err)}`);
+    }
   }
 
   /**
@@ -254,11 +348,16 @@ export class AuthService {
    *  userId 已编入 Redis key，天然防跨用户串用。
    */
   async reauth(userId: string, password: string): Promise<{ ticket: string }> {
+    const failKey = authReauthKey(userId);
+    const lockKey = authReauthLockKey(userId);
+    await this.assertNotRateLimited(lockKey, 'reauth');
     const user = await this.usersRepo.findById(userId);
     if (!user) throw new DomainError(ErrCode.USER_NOT_FOUND, '用户不存在');
     if (!(await bcrypt.compare(password, user.passwordHash))) {
+      await this.recordAuthFailure(failKey, lockKey, 'reauth');
       throw new DomainError(ErrCode.BAD_CREDENTIALS, '密码错误');
     }
+    await this.clearAuthFailures(failKey, lockKey, 'reauth');
     const ticket = randomUUID();
     await this.redis.set(`${REAUTH_KEY_PREFIX}${userId}:${ticket}`, '1', 'EX', REAUTH_TTL_SECONDS);
     return { ticket };

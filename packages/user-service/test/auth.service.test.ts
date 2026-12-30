@@ -2,7 +2,19 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
-import { AuthService } from '../src/auth/auth.service';
+import {
+  AuthService,
+  AUTH_FAIL_WINDOW_MS,
+  AUTH_FAIL_THRESHOLD,
+  AUTH_LOCK_BASE_MS,
+  AUTH_LOCK_MAX_MS,
+  AUTH_RATE_LIMIT_MESSAGE,
+  RECORD_AUTH_FAILURE_LUA,
+  authLoginKey,
+  authLoginLockKey,
+  authReauthKey,
+  authReauthLockKey,
+} from '../src/auth/auth.service';
 import { TokenService } from '../src/auth/token.service';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import * as bcrypt from 'bcrypt';
@@ -15,13 +27,72 @@ import {
 } from '../src/currency/currency.client';
 
 function fakeRedis() {
-  const store = new Map<string, string>();
-  return {
-    set: vi.fn(async (k: string, v: string) => { store.set(k, v); return 'OK'; }),
-    del: vi.fn(async (k: string) => (store.delete(k) ? 1 : 0)),
-    exists: vi.fn(async (k: string) => (store.has(k) ? 1 : 0)),
-    eval: vi.fn(async () => 1),
-  } as any;
+  let now = 1_700_000_000_000;
+  const store = new Map<string, { value: string; expiresAt: number | null }>();
+  const live = (key: string) => {
+    const entry = store.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt !== null && entry.expiresAt <= now) {
+      store.delete(key);
+      return null;
+    }
+    return entry;
+  };
+  const api = {
+    now: () => now,
+    advance: (ms: number) => {
+      now += ms;
+    },
+    peek: (key: string) => live(key),
+    set: vi.fn(async (k: string, v: string, ...args: unknown[]) => {
+      const nx = args.includes('NX');
+      if (nx && live(k) !== null) return null;
+      let expiresAt: number | null = null;
+      const pxIdx = args.indexOf('PX');
+      if (pxIdx >= 0) expiresAt = now + Number(args[pxIdx + 1]);
+      const exIdx = args.indexOf('EX');
+      if (exIdx >= 0) expiresAt = now + Number(args[exIdx + 1]) * 1000;
+      store.set(k, { value: v, expiresAt });
+      return 'OK';
+    }),
+    get: vi.fn(async (k: string) => live(k)?.value ?? null),
+    del: vi.fn(async (...keys: string[]) => {
+      let removed = 0;
+      for (const k of keys) {
+        if (live(k) !== null) {
+          store.delete(k);
+          removed += 1;
+        }
+      }
+      return removed;
+    }),
+    exists: vi.fn(async (k: string) => (live(k) !== null ? 1 : 0)),
+    eval: vi.fn(async (script: string, _numKeys: number, ...rest: unknown[]) => {
+      if (script !== RECORD_AUTH_FAILURE_LUA) {
+        // 注册手机号短锁释放脚本：GET==token 才 DEL
+        const [keyRaw, tokenRaw] = rest;
+        const key = String(keyRaw);
+        if (live(key)?.value === String(tokenRaw)) {
+          store.delete(key);
+          return 1;
+        }
+        return 0;
+      }
+      const [failKeyRaw, lockKeyRaw, windowRaw, thresholdRaw, baseRaw, maxRaw] = rest;
+      const failKey = String(failKeyRaw);
+      const lockKey = String(lockKeyRaw);
+      const count = Number(live(failKey)?.value ?? '0') + 1;
+      store.set(failKey, { value: String(count), expiresAt: now + Number(windowRaw) });
+      const threshold = Number(thresholdRaw);
+      if (count >= threshold) {
+        const excess = Math.min(count - threshold, 4);
+        const lockMs = Math.min(Number(baseRaw) * 2 ** excess, Number(maxRaw));
+        store.set(lockKey, { value: '1', expiresAt: now + lockMs });
+      }
+      return count;
+    }),
+  };
+  return api as any;
 }
 
 describe('AuthService（§5.1 / §7.2）', () => {
@@ -469,5 +540,210 @@ describe('AuthService（§5.1 / §7.2）', () => {
     // rotate 的原子 DEL 已发生：偷走会话的一方烧掉了落手 token，绑定设备的其他会话不受影响。
     expect(await tokens.isActive(refreshClaims.jti)).toBe(false);
     expect(deviceBindings.checkOrBind).toHaveBeenLastCalledWith(refreshClaims.sub, 'dev-device-1234');
+  });
+
+  describe('登录/再认证失败限流（第三批 T1）', () => {
+    const hashFor = (pw: string) => bcrypt.hash(pw, 10);
+
+    it('常量与键形状：窗口/阈值/退避封顶；登录键按 trim 归一且不含明文手机号', () => {
+      expect(AUTH_FAIL_WINDOW_MS).toBe(15 * 60_000);
+      expect(AUTH_FAIL_THRESHOLD).toBe(5);
+      expect(AUTH_LOCK_BASE_MS).toBe(60_000);
+      expect(AUTH_LOCK_MAX_MS).toBe(15 * 60_000);
+      expect(authLoginKey(' 13800000100 ')).toBe(authLoginKey('13800000100'));
+      expect(authLoginKey('13800000100')).toMatch(/^ratelimit:player-login-fail:[0-9a-f]{64}$/);
+      expect(authLoginKey('13800000100')).not.toContain('13800000100');
+      expect(authLoginLockKey('13800000100')).toBe(
+        'ratelimit:player-login-lock:' + authLoginKey('13800000100').split(':').pop(),
+      );
+      expect(authReauthKey('u1')).toBe('ratelimit:player-reauth-fail:u1');
+      expect(authReauthLockKey('u1')).toBe('ratelimit:player-reauth-lock:u1');
+    });
+
+    it('登录 5 次错密后第 6 次（含正确密码）10006/429 且不查库；退避 60/120/240/480/900s 封顶', async () => {
+      const hash = await hashFor('right');
+      const phone = '13800000100';
+      repo.findByPhone.mockResolvedValue({
+        id: 'u1',
+        phone,
+        passwordHash: hash,
+        status: 'active',
+        nickname: null,
+      });
+
+      for (let i = 0; i < 5; i += 1) {
+        await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      const callsBefore = repo.findByPhone.mock.calls.length;
+      const err = (await service
+        .login({ phone, password: 'right' } as any)
+        .catch((e: unknown) => e)) as DomainError;
+      expect(err).toMatchObject({ code: ErrCode.RATE_LIMITED, message: AUTH_RATE_LIMIT_MESSAGE });
+      expect(toHttpException(err).getStatus()).toBe(429);
+      expect(repo.findByPhone.mock.calls.length).toBe(callsBefore); // 锁命中不查库
+
+      const lockTtl = (): number => {
+        const entry = redisMock.peek(authLoginLockKey(phone));
+        if (entry === null) throw new Error('lock key missing');
+        return entry.expiresAt === null ? -1 : entry.expiresAt - redisMock.now();
+      };
+      expect(lockTtl()).toBe(60_000);
+
+      // 锁到期后下一次错密把计数推到 6 ⇒ 120s，再 7⇒240s、8⇒480s、9⇒900s（封顶）
+      const expected = [120_000, 240_000, 480_000, 900_000];
+      for (const ttl of expected) {
+        redisMock.advance(lockTtl());
+        await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+        expect(lockTtl()).toBe(ttl);
+      }
+
+      // 锁满 900s 后（失败计数窗亦到期）正确密码可重新登录并清零
+      redisMock.advance(900_000);
+      await expect(service.login({ phone, password: 'right' } as any)).resolves.toMatchObject({
+        accessToken: expect.any(String),
+      });
+      expect(redisMock.peek(authLoginKey(phone))).toBeNull();
+      expect(redisMock.peek(authLoginLockKey(phone))).toBeNull();
+    });
+
+    it('成功登录清零：4 次错密后成功，随后 4 次错密仍不锁定；第 5 次才锁', async () => {
+      const hash = await hashFor('right');
+      const phone = '13800000101';
+      repo.findByPhone.mockResolvedValue({
+        id: 'u1', phone, passwordHash: hash, status: 'active', nickname: null,
+      });
+
+      for (let i = 0; i < 4; i += 1) {
+        await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      await expect(service.login({ phone, password: 'right' } as any)).resolves.toMatchObject({
+        accessToken: expect.any(String),
+      });
+      expect(redisMock.peek(authLoginKey(phone))).toBeNull();
+      for (let i = 0; i < 4; i += 1) {
+        await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      expect(redisMock.peek(authLoginLockKey(phone))).toBeNull();
+      expect((redisMock.peek(authLoginKey(phone))?.value ?? '')).toBe('4');
+    });
+
+    it('不同手机号互不影响；键按 trim 归一但查库保持原值', async () => {
+      const hash = await hashFor('right');
+      const lockedPhone = '13800000102';
+      const otherPhone = '13800000103';
+      const user = {
+        id: 'u1', phone: lockedPhone, passwordHash: hash, status: 'active', nickname: null,
+      };
+      repo.findByPhone.mockImplementation(async (p: string) =>
+        p === lockedPhone || p === otherPhone ? user : null,
+      );
+      for (let i = 0; i < 5; i += 1) {
+        await expect(service.login({ phone: lockedPhone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      await expect(service.login({ phone: otherPhone, password: 'right' } as any)).resolves.toMatchObject({
+        accessToken: expect.any(String),
+      });
+
+      const padded = ` ${lockedPhone} `;
+      const callsBefore = repo.findByPhone.mock.calls.length;
+      await expect(service.login({ phone: padded, password: 'right' } as any)).rejects.toMatchObject({
+        code: ErrCode.RATE_LIMITED,
+      });
+      expect(repo.findByPhone.mock.calls.length).toBe(callsBefore); // 锁命中不查库
+      expect(redisMock.peek(authLoginLockKey(padded))).not.toBeNull();
+    });
+
+    it('仅密码错误计次：不存在/封禁不计；密码正确但设备绑定失败仍清零', async () => {
+      const missingPhone = '13800000104';
+      await expect(service.login({ phone: missingPhone, password: 'x' } as any)).rejects.toMatchObject({
+        code: ErrCode.USER_NOT_FOUND,
+      });
+      expect(redisMock.peek(authLoginKey(missingPhone))).toBeNull();
+
+      const bannedPhone = '13800000105';
+      const hash = await hashFor('right');
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u1', phone: bannedPhone, passwordHash: hash, status: 'banned', nickname: null,
+      });
+      await expect(service.login({ phone: bannedPhone, password: 'right' } as any)).rejects.toMatchObject({
+        code: ErrCode.USER_BANNED,
+      });
+      expect(redisMock.peek(authLoginKey(bannedPhone))).toBeNull();
+
+      const devicePhone = '13800000106';
+      repo.findByPhone.mockResolvedValue({
+        id: 'u2', phone: devicePhone, passwordHash: hash, status: 'active', nickname: null,
+      });
+      for (let i = 0; i < 4; i += 1) {
+        await expect(service.login({ phone: devicePhone, password: 'wrong' } as any)).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      configCache.deviceBindingEnabled.mockReturnValue(true);
+      deviceBindings.checkOrBind.mockRejectedValueOnce(
+        new DomainError(ErrCode.DEVICE_MISMATCH, '账号已绑定其他设备'),
+      );
+      await expect(
+        service.login({ phone: devicePhone, password: 'right', deviceId: 'dev-device-1234' } as any),
+      ).rejects.toMatchObject({ code: ErrCode.DEVICE_MISMATCH });
+      expect(redisMock.peek(authLoginKey(devicePhone))).toBeNull();
+      expect(redisMock.peek(authLoginLockKey(devicePhone))).toBeNull();
+    });
+
+    it('Redis 故障 fail-open（get/eval/del 抛错仍按原错误语义/成功路径）', async () => {
+      const hash = await hashFor('right');
+      const phone = '13800000107';
+      repo.findByPhone.mockResolvedValue({
+        id: 'u3', phone, passwordHash: hash, status: 'active', nickname: null,
+      });
+      redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+      redisMock.eval.mockRejectedValueOnce(new Error('redis down'));
+      await expect(service.login({ phone, password: 'wrong' } as any)).rejects.toMatchObject({
+        code: ErrCode.BAD_CREDENTIALS,
+      });
+      redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+      redisMock.del.mockRejectedValueOnce(new Error('redis down'));
+      await expect(service.login({ phone, password: 'right' } as any)).resolves.toMatchObject({
+        accessToken: expect.any(String),
+      });
+    });
+
+    it('再认证失败限流：5 次错密锁、第 6 次不查库；成功清零；与登录桶互不影响', async () => {
+      const hash = await hashFor('right');
+      const user = { id: 'u-reauth', phone: '13800000108', passwordHash: hash, status: 'active', nickname: null };
+      repo.findById.mockResolvedValue(user);
+
+      for (let i = 0; i < 5; i += 1) {
+        await expect(service.reauth(user.id, 'wrong')).rejects.toMatchObject({
+          code: ErrCode.BAD_CREDENTIALS,
+        });
+      }
+      const callsBefore = repo.findById.mock.calls.length;
+      const err = (await service.reauth(user.id, 'right').catch((e: unknown) => e)) as DomainError;
+      expect(err).toMatchObject({ code: ErrCode.RATE_LIMITED, message: AUTH_RATE_LIMIT_MESSAGE });
+      expect(repo.findById.mock.calls.length).toBe(callsBefore);
+
+      // 登录桶不受 reauth 锁影响
+      repo.findByPhone.mockResolvedValue({ ...user, id: 'u-login', phone: '13800000109' });
+      await expect(
+        service.login({ phone: '13800000109', password: 'right' } as any),
+      ).resolves.toMatchObject({ accessToken: expect.any(String) });
+
+      // 锁到期后正确密码成功并清零
+      redisMock.advance(60_000);
+      await expect(service.reauth(user.id, 'right')).resolves.toEqual({ ticket: expect.any(String) });
+      expect(redisMock.peek(authReauthKey(user.id))).toBeNull();
+      expect(redisMock.peek(authReauthLockKey(user.id))).toBeNull();
+    });
   });
 });
