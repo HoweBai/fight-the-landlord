@@ -42,7 +42,7 @@ const BUDGET_KIB = {
   'table/mahjong': 1250, // 实测 1043 KiB 逻辑字节（du 块占用 1224 KiB；2026-12-18 补齐字牌后 146 文件，含 left 6 个历史 *z）
   // —— 主包 ——
   'main/ui': 896, // 2026-12-25 雅致新中式：768→896（emb/纹/新图标 + 重绘余量）
-  'main/avatars': 384, // 2026-12-29 玩家预设头像 64 张 128×128（实测 ~215 KiB，目标总字节 ≤380 KiB）
+  'main/avatars': 384, // 2026-12-29 玩家预设头像 64 张 128×128（2026-12-30 DiceBear 人物头像实测 ~142 KiB）
   'main/audio': 320, // 实测 ~260（仅大厅 BGM MusicEx_Welcome）
 } as const;
 

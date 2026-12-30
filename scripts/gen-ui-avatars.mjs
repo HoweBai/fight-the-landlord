@@ -1,17 +1,18 @@
 /**
- * 玩家预设头像生成脚本（2026-12-29）：64 张 128×128 RGBA PNG（不画任何文字）。
+ * 玩家预设头像生成脚本（2026-12-30 改：DiceBear Avataaars 人物头像）。
  *
- * 用法（仓库根目录执行）：
- *   node scripts/gen-ui-avatars.mjs                  # 生成全部 64 张 + 清单
- *   node scripts/gen-ui-avatars.mjs --only-group 1   # 只生成色系 1 的 8 张（校准体积用）
+ * 素材来源：DiceBear 9.x `avataaars`（Design: Avataaars by Pablo Stanley，
+ * 免费个人+商用；DiceBear 代码 MIT；署名著录见 THIRD-PARTY-NOTICES.md）。
+ * 64 个固定 seed `candc_01`…`candc_64`（用户从 8×8 候选联系表选定，男女 4:1）
+ * 映射到 `preset_01`…`preset_64`。
+ *
+ * 用法（仓库根目录执行，需联网；仅人工再生素材时运行，不进构建/测试路径）：
+ *   node scripts/gen-ui-avatars.mjs
  *
  * 产物：
  *  - 主包 `apps/client/src/static/avatars/preset_01.png` … `preset_64.png`
+ *    （128×128 RGBA8；通道量化 RGB 步长 8 / alpha 步长 16 后自写 PNG，实测约 142 KiB）
  *  - 清单 `apps/client/src/game/avatar-presets.json`（`{ "presets": ["preset_01", …] }`）
- *
- * 实现：原创扁平矢量 SVG（8 色系 × 8 纹样）→ `@napi-rs/canvas` 栅格化 → 通道量化
- * → 自写 PNG 编码（node:zlib level 9）；同输入两次运行字节一致。
- * 换美术成品时同名覆盖 PNG 即可，代码契约与测试不变。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,6 +27,27 @@ const MANIFEST = join(ROOT, 'apps', 'client', 'src', 'game', 'avatar-presets.jso
 mkdirSync(OUT, { recursive: true });
 
 const SIZE = 128;
+const API_VERSION = '9.x';
+
+/** 联系表（sheet-c）固定参数：男女 4:1、黑/深棕发、浅/自然肤色、无配饰/胡子/衣服图案。 */
+const BASE_PARAMS = {
+  size: String(SIZE),
+  backgroundColor: 'efe4cc,d8e6df,f3d9c9,d4e2f0,e7dcc8,e9d5e0,dde7c9,f0e0b8',
+  skinColor: 'ffdbb4,edb98a',
+  hairColor: '2c1b18,4a312c,724133',
+  eyes: 'default',
+  eyebrows: 'defaultNatural,flatNatural',
+  mouth: 'default,smile,serious',
+  facialHairProbability: '0',
+  accessoriesProbability: '0',
+  clothing:
+    'blazerAndShirt,blazerAndSweater,collarAndSweater,hoodie,shirtCrewNeck,shirtScoopNeck,shirtVNeck',
+  clothingColor: '2b6e5c,8a3b34,3b5b8a,6b5a3e,4a4a6a,b08030',
+};
+const MALE_TOPS = 'shortFlat,shortWaved,theCaesarAndSidePart,shaggy,shaggyMullet,straightAndStrand';
+const FEMALE_TOPS = 'bob,bun,longButNotTooLong,bigHair,straight01,straight02';
+/** 女性位置（1-based）：每 5 个 1 位共 13 女 / 51 男。 */
+const FEMALE_POSITIONS = new Set([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 64]);
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -69,110 +91,42 @@ function encodePng(w, h, rgba) {
   ]);
 }
 
-async function render(name, svg, rgbStep = 16, alphaStep = 64) {
-  const img = await loadImage(Buffer.from(svg));
+function urlFor(n) {
+  const seed = `candc_${String(n).padStart(2, '0')}`;
+  const top = FEMALE_POSITIONS.has(n) ? FEMALE_TOPS : MALE_TOPS;
+  const q = new URLSearchParams({ seed, ...BASE_PARAMS, top });
+  return `https://api.dicebear.com/${API_VERSION}/avataaars/png?${q.toString()}`;
+}
+
+async function fetchPng(url, tries = 4) {
+  for (let t = 1; t <= tries; t += 1) {
+    const res = await fetch(url);
+    if (res.ok) return Buffer.from(await res.arrayBuffer());
+    if (t === tries) throw new Error(`DiceBear HTTP ${res.status} (${url})`);
+    await new Promise((r) => setTimeout(r, 1500 * t));
+  }
+}
+
+async function quantizedPng(rawPng) {
+  const img = await loadImage(rawPng);
   const c = createCanvas(SIZE, SIZE);
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0, SIZE, SIZE);
   const px = ctx.getImageData(0, 0, SIZE, SIZE).data;
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
-    for (let k = 0; k < 3; k += 1) {
-      px[i + k] = Math.min(255, Math.round(px[i + k] / rgbStep) * rgbStep);
-    }
-    px[i + 3] = Math.min(255, Math.round(px[i + 3] / alphaStep) * alphaStep);
+    for (let k = 0; k < 3; k += 1) px[i + k] = Math.min(255, Math.round(px[i + k] / 8) * 8);
+    px[i + 3] = Math.min(255, Math.round(px[i + 3] / 16) * 16);
   }
-  writeFileSync(join(OUT, name), encodePng(SIZE, SIZE, px));
+  return encodePng(SIZE, SIZE, px);
 }
-
-/** 8 个色系（墨玉鎏金主题色板）。 */
-const PALETTES = [
-  { bg: '#17584f', ring: '#e7c98a', ink: '#f4e9cc', accent: '#e7c98a' }, // 深青玉鎏金
-  { bg: '#7b2b25', ring: '#f2d9a0', ink: '#fdf3df', accent: '#e6b45c' }, // 朱红
-  { bg: '#1d3f63', ring: '#d8e6f2', ink: '#eef6ff', accent: '#8fc3eb' }, // 靛蓝
-  { bg: '#34522f', ring: '#e2e8b8', ink: '#f4f8e4', accent: '#a9cf86' }, // 竹绿
-  { bg: '#4e3220', ring: '#edd5ab', ink: '#fbf1dd', accent: '#d9a45f' }, // 木棕
-  { bg: '#2a2b46', ring: '#cfc8f0', ink: '#eeebff', accent: '#a7a0e0' }, // 夜紫
-  { bg: '#8a6320', ring: '#fff0c4', ink: '#fffbea', accent: '#ffe08f' }, // 鎏金
-  { bg: '#5c2340', ring: '#f3d6e3', ink: '#fff0f5', accent: '#e39bbd' }, // 绛梅
-];
-
-/** 8 个纹样（全部纯几何，无文字）。 */
-const MOTIFS = [
-  // 0 铜钱：圆环 + 方孔
-  (p) => `<circle cx="64" cy="64" r="34" fill="none" stroke="${p.accent}" stroke-width="10"/>
-    <rect x="48" y="48" width="32" height="32" rx="4" fill="${p.ink}"/>`,
-  // 1 竹节：两根竹竿 + 节
-  (p) => `<rect x="42" y="26" width="16" height="76" rx="8" fill="${p.ink}"/>
-    <rect x="70" y="26" width="16" height="76" rx="8" fill="${p.accent}"/>
-    <rect x="40" y="50" width="20" height="8" rx="4" fill="${p.bg}"/>
-    <rect x="68" y="70" width="20" height="8" rx="4" fill="${p.bg}"/>`,
-  // 2 祥云：三圆叠 + 底条
-  (p) => `<circle cx="46" cy="66" r="18" fill="${p.ink}"/>
-    <circle cx="72" cy="56" r="22" fill="${p.accent}"/>
-    <circle cx="88" cy="72" r="14" fill="${p.ink}"/>
-    <rect x="30" y="74" width="70" height="12" rx="6" fill="${p.accent}"/>`,
-  // 3 灯笼：上下盖 + 灯身
-  (p) => `<rect x="46" y="26" width="36" height="8" rx="4" fill="${p.accent}"/>
-    <ellipse cx="64" cy="64" rx="28" ry="30" fill="${p.ink}"/>
-    <rect x="58" y="32" width="12" height="64" fill="${p.bg}" opacity="0.35"/>
-    <rect x="46" y="92" width="36" height="8" rx="4" fill="${p.accent}"/>
-    <rect x="60" y="100" width="8" height="12" rx="4" fill="${p.ink}"/>`,
-  // 4 折扇：扇形 + 扇骨
-  (p) => `<path d="M64 100 L24 60 A52 52 0 0 1 104 60 Z" fill="${p.ink}"/>
-    <g stroke="${p.bg}" stroke-width="5">
-      <line x1="64" y1="100" x2="36" y2="54"/>
-      <line x1="64" y1="100" x2="64" y2="38"/>
-      <line x1="64" y1="100" x2="92" y2="54"/>
-    </g>
-    <circle cx="64" cy="100" r="7" fill="${p.accent}"/>`,
-  // 5 玉佩：环 + 缺口珠
-  (p) => `<circle cx="64" cy="62" r="28" fill="none" stroke="${p.accent}" stroke-width="10"/>
-    <circle cx="64" cy="100" r="12" fill="${p.ink}"/>
-    <circle cx="40" cy="34" r="7" fill="${p.ink}"/>`,
-  // 6 骰子：圆角方块 + 三点
-  (p) => `<rect x="30" y="30" width="68" height="68" rx="14" fill="${p.ink}"/>
-    <circle cx="46" cy="46" r="7" fill="${p.bg}"/>
-    <circle cx="64" cy="64" r="7" fill="${p.accent}"/>
-    <circle cx="82" cy="82" r="7" fill="${p.bg}"/>`,
-  // 7 梅花：五瓣 + 花心
-  (p) => `<g fill="${p.accent}">
-      <circle cx="64" cy="40" r="14"/>
-      <circle cx="86" cy="56" r="14"/>
-      <circle cx="78" cy="82" r="14"/>
-      <circle cx="50" cy="82" r="14"/>
-      <circle cx="42" cy="56" r="14"/>
-    </g>
-    <circle cx="64" cy="64" r="10" fill="${p.ink}"/>`,
-];
-
-function avatarSvg(palette, motif) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">
-    <rect width="128" height="128" fill="${palette.bg}"/>
-    <circle cx="64" cy="64" r="58" fill="none" stroke="${palette.ring}" stroke-width="6"/>
-    <circle cx="64" cy="64" r="50" fill="${palette.ring}" opacity="0.12"/>
-    ${motif(palette)}
-    <circle cx="64" cy="64" r="62" fill="none" stroke="${palette.ring}" stroke-width="2" opacity="0.55"/>
-  </svg>`;
-}
-
-const onlyGroupArg = process.argv.indexOf('--only-group');
-const onlyGroup = onlyGroupArg >= 0 ? Number(process.argv[onlyGroupArg + 1]) : null;
 
 const presets = [];
-for (let group = 0; group < 8; group += 1) {
-  for (let motif = 0; motif < 8; motif += 1) {
-    const n = group * 8 + motif + 1;
-    const id = `preset_${String(n).padStart(2, '0')}`;
-    presets.push(id);
-    if (onlyGroup !== null && group + 1 !== onlyGroup) continue;
-    await render(`${id}.png`, avatarSvg(PALETTES[group], MOTIFS[motif]));
-  }
+for (let n = 1; n <= 64; n += 1) {
+  const id = `preset_${String(n).padStart(2, '0')}`;
+  presets.push(id);
+  const raw = await fetchPng(urlFor(n));
+  writeFileSync(join(OUT, `${id}.png`), await quantizedPng(raw));
 }
-
-if (onlyGroup === null) {
-  writeFileSync(MANIFEST, JSON.stringify({ presets }, null, 2) + '\n');
-  console.log(`avatars generated: ${presets.length} → ${OUT}`);
-} else {
-  console.log(`only group ${onlyGroup} generated`);
-}
+writeFileSync(MANIFEST, JSON.stringify({ presets }, null, 2) + '\n');
+console.log(`avatars generated: ${presets.length} → ${OUT}`);

@@ -65,3 +65,13 @@ Third-party packages declared in `package.json`, `pnpm-lock.yaml`,
 `douzero/pyproject.toml` and `douzero/uv.lock` remain under their respective
 licenses. They are not vendored into this repository (except as required by
 the lockfiles).
+
+## 5. 玩家预置头像头像图 — Avataaars（经 DiceBear）
+
+`apps/client/src/static/avatars/preset_01.png` … `preset_64.png`（64 张）由 DiceBear 9.x 的
+`avataaars` 风格按固定 seed（`candc_01`…`candc_64`）生成后经通道量化压缩入库：
+
+- 上游设计：Avataaars by Pablo Stanley（https://avataaars.com/）
+- 生成器：DiceBear 9.x（https://www.dicebear.com/styles/avataaars，代码 MIT）
+- 设计许可：Free for personal and commercial use（见 https://avataaars.com/ 与
+  DiceBear 包内 LICENSE）；本项目对生成结果做了量化压缩与尺寸归一，不适用根 `LICENSE`。
