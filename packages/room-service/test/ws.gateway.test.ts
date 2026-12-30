@@ -2806,13 +2806,13 @@ describe('监控片 T3：ws_connections 恰一次升降（C10）+ games_ended_to
 
   it('games_ended_total：收到 game.ended ⇒ +1；game.started 不计（反空测）', async () => {
     const ctx = makeGateway({ redis: asRedis(createFakeRedis()) });
-    const before = (await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const before = (await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
 
     ctx.gateway.onGameEvent({ event: 'game.started', roomCode: 'MTRM1', version: 1 });
-    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' }), '开局事件不得进结算计数').toBe(before);
+    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' }), '开局事件不得进结算计数').toBe(before);
 
     ctx.gateway.onGameEvent({ event: 'game.ended', roomCode: 'MTRM1', version: 2 });
-    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' })).toBe(before + 1);
+    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })).toBe(before + 1);
   });
 
   it('A1：game.ended 按 gameType 计结束；缺省归 ddz', async () => {
@@ -2828,15 +2828,15 @@ describe('监控片 T3：ws_connections 恰一次升降（C10）+ games_ended_to
       scoreChanges: [{ seat: 0, delta: 30 }, { seat: 1, delta: -15 }, { seat: 2, delta: -15 }],
       remaining: [0, 5, 5], multiplier: 1, bombCount: 0, guan: false, spring: false, baobenSeats: [],
     };
-    const beforePdk = (await exactSeriesValue(gamesEndedTotal, { game_type: 'paodekuai' })) ?? 0;
+    const beforePdk = (await exactSeriesValue(gamesEndedTotal, { game_type: 'paodekuai', variant: '', player_count: '3' })) ?? 0;
     ctx.gateway.onGameEvent({
       event: 'game.ended', roomCode: 'R1', version: 1, gameType: 'paodekuai', result: pdk,
     } as never);
-    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'paodekuai' })).toBe(beforePdk + 1);
+    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'paodekuai', variant: '', player_count: '3' })).toBe(beforePdk + 1);
 
-    const beforeDdz = (await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const beforeDdz = (await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
     ctx.gateway.onGameEvent({ event: 'game.ended', roomCode: 'R2', version: 1, result: ddzResult } as never);
-    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' })).toBe(beforeDdz + 1);
+    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })).toBe(beforeDdz + 1);
   });
 });
 

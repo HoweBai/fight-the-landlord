@@ -45,7 +45,7 @@ const AUTH = { 'x-admin': '1' };
  * ------------------------------------------------------------------ */
 
 const OPS_BASE =
-  'SELECT f.id AS flowId, f.op_id AS opId, o.action_id AS actionId, o.source, o.game_type AS gameType, o.actor, o.reason, ' +
+  'SELECT f.id AS flowId, f.op_id AS opId, o.action_id AS actionId, o.source, o.game_type AS gameType, o.game_variant AS gameVariant, o.player_count AS playerCount, o.actor, o.reason, ' +
   'o.ref_id AS refId, o.trace_id AS traceId, o.burned_residue AS burnedResidue, o.burned_rake AS burnedRake, f.owner_id AS ownerId, f.owner_type AS ownerType, ' +
   'f.delta, f.balance_after AS balanceAfter, f.created_at AS createdAt, ' +
   'u.phone, u.nickname, ' +
@@ -69,11 +69,11 @@ const SUMMARY_BURN_SQL =
 const SUMMARY_SKIPS_SQL =
   'SELECT COUNT(*) AS cnt, COUNT(DISTINCT owner_id) AS players, COALESCE(SUM(fee_amount),0) AS amount FROM currency_entry_fee_skips WHERE created_at >= ? AND created_at < ?';
 const SUMMARY_BURN_BY_GAME_SQL =
-  'SELECT o.game_type AS k, COALESCE(SUM(o.burned_residue),0) AS residue, COALESCE(SUM(o.burned_rake),0) AS rake, COUNT(*) - COUNT(o.burned_residue) AS unrecordedOps ' +
-  "FROM currency_ops o WHERE o.source='game_settle' AND o.created_at >= ? AND o.created_at < ? GROUP BY o.game_type ORDER BY k";
+  'SELECT o.game_type AS k, o.game_variant AS variant, o.player_count AS player_count, COALESCE(SUM(o.burned_residue),0) AS residue, COALESCE(SUM(o.burned_rake),0) AS rake, COUNT(*) - COUNT(o.burned_residue) AS unrecordedOps ' +
+  "FROM currency_ops o WHERE o.source='game_settle' AND o.created_at >= ? AND o.created_at < ? GROUP BY o.game_type, o.game_variant, o.player_count ORDER BY k, variant, player_count";
 const SUMMARY_SKIPS_BY_GAME_SQL =
-  'SELECT game_type AS k, COUNT(*) AS cnt, COUNT(DISTINCT owner_id) AS players, COALESCE(SUM(fee_amount),0) AS amount ' +
-  'FROM currency_entry_fee_skips WHERE created_at >= ? AND created_at < ? GROUP BY game_type ORDER BY k';
+  'SELECT game_type AS k, game_variant AS variant, player_count AS player_count, COUNT(*) AS cnt, COUNT(DISTINCT owner_id) AS players, COALESCE(SUM(fee_amount),0) AS amount ' +
+  'FROM currency_entry_fee_skips WHERE created_at >= ? AND created_at < ? GROUP BY game_type, game_variant, player_count ORDER BY k, variant, player_count';
 const SUMMARY_CARD_COUNTER_PURCHASES_SQL =
   'SELECT `kind` AS k, COUNT(*) AS cnt, COUNT(DISTINCT `owner_id`) AS players, COALESCE(SUM(`price`),0) AS amount ' +
   'FROM `card_counter_purchases` WHERE `created_at` >= ? AND `created_at` < ? GROUP BY `kind` ORDER BY k';
@@ -107,6 +107,8 @@ interface FakeOp {
   actionId: string;
   source: string;
   gameType: string | null;
+  gameVariant: string | null;
+  playerCount: number | null;
   actor: string | null;
   reason: string | null;
   refId: string | null;
@@ -137,6 +139,8 @@ interface FakeSkipRow {
   ownerId: string;
   seat: number | null;
   gameType: string;
+  gameVariant: string | null;
+  playerCount: number | null;
   baseScore: number;
   feeAmount: number;
   reason: string;
@@ -163,6 +167,8 @@ type Predicate = (row: { flow: FakeFlow; op: FakeOp }, value: unknown) => boolea
 const OPS_PREDICATES: Record<string, Predicate> = {
   'o.source = ?': (r, v) => r.op.source === v,
   'o.game_type = ?': (r, v) => r.op.gameType === v,
+  'o.game_variant = ?': (r, v) => r.op.gameVariant === v,
+  'o.player_count = ?': (r, v) => r.op.playerCount === v,
   'o.actor = ?': (r, v) => r.op.actor === v,
   'f.owner_id = ?': (r, v) => r.flow.ownerId === v,
   'f.created_at >= ?': (r, v) => r.flow.createdAt.getTime() >= (v as Date).getTime(),
@@ -198,6 +204,8 @@ class FakeFinanceDb {
       id: this.nextOpId++,
       source: 'admin_adjust',
       gameType: null,
+      gameVariant: null,
+      playerCount: null,
       actor: 'admin',
       reason: null,
       refId: null,
@@ -247,6 +255,8 @@ class FakeFinanceDb {
       roomCode: 'ABC123',
       seat: null,
       gameType: 'doudizhu',
+      gameVariant: null,
+      playerCount: null,
       baseScore: 15,
       reason: 'insufficient_funds',
       ...over,
@@ -413,20 +423,37 @@ class FakeFinanceDb {
   private summaryBurnByGame(params: unknown[]): unknown {
     if (this.burnByGameOverride !== undefined) return this.burnByGameOverride;
     const [from, to] = params as [Date, Date];
-    const groups = new Map<string | null, { residue: number; rake: number; unrecordedOps: number }>();
+    const groups = new Map<
+      string,
+      { k: string | null; variant: string | null; player_count: number | null; residue: number; rake: number; unrecordedOps: number }
+    >();
     for (const op of this.ops) {
       if (op.source !== 'game_settle') continue;
       if (op.createdAt.getTime() < from.getTime() || op.createdAt.getTime() >= to.getTime()) continue;
-      const group = groups.get(op.gameType) ?? { residue: 0, rake: 0, unrecordedOps: 0 };
+      const key = `${op.gameType ?? ''}\u0000${op.gameVariant ?? ''}\u0000${op.playerCount ?? ''}`;
+      const group = groups.get(key) ?? {
+        k: op.gameType,
+        variant: op.gameVariant,
+        player_count: op.playerCount,
+        residue: 0,
+        rake: 0,
+        unrecordedOps: 0,
+      };
       group.residue += op.burnedResidue ?? 0;
       group.rake += op.burnedRake ?? 0;
       if (op.burnedResidue === null) group.unrecordedOps += 1;
-      groups.set(op.gameType, group);
+      groups.set(key, group);
     }
-    return [...groups.entries()]
-      .sort(([a], [b]) => String(a).localeCompare(String(b)))
-      .map(([k, group]) => ({
-        k,
+    return [...groups.values()]
+      .sort((a, b) =>
+        String(a.k).localeCompare(String(b.k)) ||
+        String(a.variant ?? '').localeCompare(String(b.variant ?? '')) ||
+        (a.player_count ?? 0) - (b.player_count ?? 0),
+      )
+      .map((group) => ({
+        k: group.k,
+        variant: group.variant,
+        player_count: group.player_count,
         residue: String(group.residue),
         rake: String(group.rake),
         unrecordedOps: group.unrecordedOps,
@@ -436,19 +463,36 @@ class FakeFinanceDb {
   /** 漏收按玩法：0..n 行；`players` 为**该玩法内**去重。 */
   private summarySkipsByGame(params: unknown[]): unknown {
     const [from, to] = params as [Date, Date];
-    const groups = new Map<string, { cnt: number; owners: Set<string>; amount: number }>();
+    const groups = new Map<
+      string,
+      { k: string; variant: string | null; player_count: number | null; cnt: number; owners: Set<string>; amount: number }
+    >();
     for (const skip of this.skips) {
       if (skip.createdAt.getTime() < from.getTime() || skip.createdAt.getTime() >= to.getTime()) continue;
-      const group = groups.get(skip.gameType) ?? { cnt: 0, owners: new Set<string>(), amount: 0 };
+      const key = `${skip.gameType}\u0000${skip.gameVariant ?? ''}\u0000${skip.playerCount ?? ''}`;
+      const group = groups.get(key) ?? {
+        k: skip.gameType,
+        variant: skip.gameVariant,
+        player_count: skip.playerCount,
+        cnt: 0,
+        owners: new Set<string>(),
+        amount: 0,
+      };
       group.cnt += 1;
       group.owners.add(skip.ownerId);
       group.amount += skip.feeAmount;
-      groups.set(skip.gameType, group);
+      groups.set(key, group);
     }
-    return [...groups.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, group]) => ({
-        k,
+    return [...groups.values()]
+      .sort((a, b) =>
+        a.k.localeCompare(b.k) ||
+        String(a.variant ?? '').localeCompare(String(b.variant ?? '')) ||
+        (a.player_count ?? 0) - (b.player_count ?? 0),
+      )
+      .map((group) => ({
+        k: group.k,
+        variant: group.variant,
+        player_count: group.player_count,
         cnt: group.cnt,
         players: group.owners.size,
         amount: String(group.amount),
@@ -514,6 +558,8 @@ class FakeFinanceDb {
       actionId: op.actionId,
       source: op.source,
       gameType: op.gameType,
+      gameVariant: op.gameVariant,
+      playerCount: op.playerCount,
       actor: op.actor,
       reason: op.reason,
       refId: op.refId,
@@ -694,6 +740,8 @@ describe('GET /api/admin/wallet/ops（JSON；§2.7）', () => {
             actionId: 'signup:user-c',
             source: 'signup_grant',
             gameType: null,
+            gameVariant: null,
+            playerCount: null,
             actor: null,
             reason: null,
             refId: null,
@@ -715,6 +763,8 @@ describe('GET /api/admin/wallet/ops（JSON；§2.7）', () => {
             actionId: 'admin:t6-1',
             source: 'admin_adjust',
             gameType: null,
+            gameVariant: null,
+            playerCount: null,
             actor: 'admin',
             reason: '活动补偿',
             refId: null,
@@ -736,6 +786,8 @@ describe('GET /api/admin/wallet/ops（JSON；§2.7）', () => {
             actionId: 'admin:t6-1',
             source: 'admin_adjust',
             gameType: null,
+            gameVariant: null,
+            playerCount: null,
             actor: 'admin',
             reason: '活动补偿',
             refId: null,
@@ -963,6 +1015,8 @@ describe('GET /api/admin/wallet/ops/:opId（详情；§2.7）', () => {
       actionId: 'admin:t6-multi',
       source: 'admin_adjust',
       gameType: null,
+      gameVariant: null,
+      playerCount: null,
       actor: 'boss.super',
       reason: '三户发放',
       refId: null,
@@ -1035,7 +1089,7 @@ describe('GET /api/admin/wallet/summary（§2.7）', () => {
         ],
         totals: { delta: 25, flowCount: 3 },
         burn: { residue: 2, rake: 3, unrecordedOps: 0 },
-        burnByGame: [{ gameType: null, residue: 2, rake: 3, unrecordedOps: 0 }],
+        burnByGame: [{ gameType: null, gameVariant: null, playerCount: null, residue: 2, rake: 3, unrecordedOps: 0 }],
         entryFeeSkips: { cnt: 0, players: 0, amount: 0 },
         entryFeeSkipsByGame: [],
         cardCounterPurchases: ZERO_CC_PURCHASES,
@@ -1074,7 +1128,7 @@ describe('GET /api/admin/wallet/summary（§2.7）', () => {
       ],
       totals: { delta: 25, flowCount: 3 },
       burn: { residue: 2, rake: 3, unrecordedOps: 0 },
-      burnByGame: [{ gameType: null, residue: 2, rake: 3, unrecordedOps: 0 }],
+      burnByGame: [{ gameType: null, gameVariant: null, playerCount: null, residue: 2, rake: 3, unrecordedOps: 0 }],
       entryFeeSkips: { cnt: 0, players: 0, amount: 0 },
       entryFeeSkipsByGame: [],
         cardCounterPurchases: ZERO_CC_PURCHASES,
@@ -1107,7 +1161,7 @@ describe('GET /api/admin/wallet/summary（§2.7）', () => {
       ],
       totals: { delta: 5, flowCount: 2 },
       burn: { residue: 2, rake: 3, unrecordedOps: 0 },
-      burnByGame: [{ gameType: null, residue: 2, rake: 3, unrecordedOps: 0 }],
+      burnByGame: [{ gameType: null, gameVariant: null, playerCount: null, residue: 2, rake: 3, unrecordedOps: 0 }],
       entryFeeSkips: { cnt: 0, players: 0, amount: 0 },
       entryFeeSkipsByGame: [],
         cardCounterPurchases: ZERO_CC_PURCHASES,
@@ -1359,6 +1413,49 @@ describe('CSV 两面（§2.11）', () => {
   });
 });
 
+describe('2026-12-30 夜：财务模式维度过滤/标签', () => {
+  it('gameVariant/playerCount 过滤精确生效；CSV 玩法标签含变体/人数；非法变体 400', async () => {
+    const op = db.addOp({
+      actionId: 'mode-fin-1',
+      source: 'game_settle',
+      gameType: 'mahjong',
+      gameVariant: 'xlch',
+      playerCount: 4,
+    });
+    db.addFlow(op, { ownerId: 'mode-fin-u', delta: 10, balanceAfter: 10 });
+
+    const res = await probe.get(
+      '/api/admin/wallet/ops?gameVariant=xlch&playerCount=4',
+      AUTH,
+    );
+    expect(res.status).toBe(200);
+    expect(res.json.data.rows).toEqual([
+      expect.objectContaining({
+        actionId: 'mode-fin-1',
+        gameType: 'mahjong',
+        gameVariant: 'xlch',
+        playerCount: 4,
+      }),
+    ]);
+
+    const none = await probe.get('/api/admin/wallet/ops?gameVariant=xzdd', AUTH);
+    expect(none.status).toBe(200);
+    expect(none.json.data.rows).toEqual([]);
+
+    const badVariant = await probe.get('/api/admin/wallet/ops?gameVariant=bogus', AUTH);
+    expect(badVariant.status).toBe(400);
+    const badCount = await probe.get('/api/admin/wallet/ops?playerCount=9', AUTH);
+    expect(badCount.status).toBe(400);
+
+    const csv = await probe.get(
+      '/api/admin/wallet/ops.csv?gameVariant=xlch&playerCount=4',
+      AUTH,
+    );
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain('麻将·血流成河');
+  });
+});
+
 describe('flows.csv 50,000 行上限（§2.11）', () => {
   it(
     '恰 50,000 行 ⇒ 全量出（上限不误伤）',
@@ -1475,14 +1572,14 @@ describe('A2 财务玩法维度（列表筛选/汇总展开/burn+漏收按玩法
     const data = res.json.data;
     expect(data.burn).toEqual({ residue: 3, rake: 3, unrecordedOps: 0 });
     expect(data.burnByGame).toEqual([
-      { gameType: 'doudizhu', residue: 2, rake: 3, unrecordedOps: 0 },
-      { gameType: 'paodekuai', residue: 1, rake: 0, unrecordedOps: 0 },
+      { gameType: 'doudizhu', gameVariant: null, playerCount: null, residue: 2, rake: 3, unrecordedOps: 0 },
+      { gameType: 'paodekuai', gameVariant: null, playerCount: null, residue: 1, rake: 0, unrecordedOps: 0 },
     ]);
     // 全局 players = 1（同一人），分组 players 各 1 —— 不可相加
     expect(data.entryFeeSkips).toEqual({ cnt: 2, players: 1, amount: 3 });
     expect(data.entryFeeSkipsByGame).toEqual([
-      { gameType: 'doudizhu', cnt: 1, players: 1, amount: 1 },
-      { gameType: 'paodekuai', cnt: 1, players: 1, amount: 2 },
+      { gameType: 'doudizhu', gameVariant: null, playerCount: null, cnt: 1, players: 1, amount: 1 },
+      { gameType: 'paodekuai', gameVariant: null, playerCount: null, cnt: 1, players: 1, amount: 2 },
     ]);
   });
 
@@ -1518,7 +1615,7 @@ describe('A2 财务玩法维度（列表筛选/汇总展开/burn+漏收按玩法
     const res = await probe.get(`/api/admin/wallet/summary?${window}`, AUTH);
     expect(res.status).toBe(200);
     expect(res.json.data.burnByGame).toEqual([
-      { gameType: null, residue: 999, rake: 999, unrecordedOps: 9 },
+      { gameType: null, gameVariant: null, playerCount: null, residue: 999, rake: 999, unrecordedOps: 9 },
     ]);
     // 总数仍来自独立 SQL，不被 byGame 覆盖
     expect(res.json.data.burn).toEqual({ residue: 2, rake: 3, unrecordedOps: 0 });

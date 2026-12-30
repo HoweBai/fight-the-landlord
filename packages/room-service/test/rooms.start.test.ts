@@ -502,19 +502,19 @@ describe('RoomStartService：补位 → game.start → playing → 通知', () =
 
   it('监控片：开局成功（满员、game.start 成功）⇒ games_started_total +1', async () => {
     await manualRoom('MTRX01', ['u1', 'u2', 'u3']);
-    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
 
     const ok = await service.startRoom('MTRX01', { strict: true });
 
     expect(ok).toBe(true);
     expect((await rooms.findOne('MTRX01'))!.status, '正对照：确实开起来了').toBe('playing');
-    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })).toBe(before + 1);
+    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })).toBe(before + 1);
   });
 
   it('监控片：strict:false 且 game.start 失败（N36 假开局：写 playing 但无会话）⇒ **不**计入', async () => {
     await manualRoom('MTRX02', ['u1', 'u2', 'u3']);
     handlers.set(RPC_PATTERNS.gameStart, () => throwError(() => new Error('down')));
-    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
 
     const ok = await service.startRoom('MTRX02', { strict: false });
 
@@ -523,7 +523,7 @@ describe('RoomStartService：补位 → game.start → playing → 通知', () =
       'playing',
     );
     expect(
-      await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' }),
+      await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' }),
       '没有会话的假开局不得进计数（否则 started−ended 会把永不结算的局带上）',
     ).toBe(before);
   });
@@ -531,20 +531,20 @@ describe('RoomStartService：补位 → game.start → playing → 通知', () =
   it('监控片：重复开局（已是 playing、startRoom 早返 false）⇒ 不重复计数（幂等）', async () => {
     await manualRoom('MTRX03', ['u1', 'u2', 'u3']);
     expect(await service.startRoom('MTRX03', { strict: true })).toBe(true);
-    const afterFirst = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const afterFirst = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
 
     expect(await service.startRoom('MTRX03', { strict: true })).toBe(false);
 
-    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })).toBe(afterFirst);
+    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })).toBe(afterFirst);
   });
 
   it('A1：开局成功按 game_type=doudizhu 计数（精确标签）', async () => {
     await manualRoom('A1S01', ['u1', 'u2', 'u3']);
-    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })) ?? 0;
+    const before = (await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })) ?? 0;
 
     expect(await service.startRoom('A1S01', { strict: true })).toBe(true);
 
-    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu' })).toBe(before + 1);
+    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'doudizhu', variant: '', player_count: '3' })).toBe(before + 1);
   });
 
   it('A1：start_rpc 失败恰计一次', async () => {
@@ -672,7 +672,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
     expect(robotFunding.ensureBots).toHaveBeenCalledTimes(1);
     // 内部 botId（rpcStub 的 acquire 产物 = `bot-<seat>`），**不是**出站 displayId（p_…）
     // 血流 T19：第三参 = 房间变体（斗地主恒 undefined —— 调用形状零变化）。
-    expect(robotFunding.ensureBots).toHaveBeenCalledWith(['bot-1', 'bot-2'], 'doudizhu', undefined);
+    expect(robotFunding.ensureBots).toHaveBeenCalledWith(['bot-1', 'bot-2'], 'doudizhu', undefined, 3);
     // 顺序①：ensure 在 game.start 之前（资金到位先于开局）
     const ensureOrder = robotFunding.ensureBots.mock.invocationCallOrder[0]!;
     const startIdx = calls.findIndex((c) => c.pattern === RPC_PATTERNS.gameStart);
@@ -707,6 +707,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
       ['bot-1', 'bot-2', 'bot-3'],
       'mahjong',
       'xlch',
+      4,
     );
   });
 
@@ -723,6 +724,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
       ['bot-1', 'bot-2', 'bot-3'],
       'mahjong',
       'xzdd',
+      4,
     );
   });
 

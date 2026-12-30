@@ -187,6 +187,40 @@ describe('normalizeOwnerType（§2.3：缺省归一 user；其余非法 ⇒ 抛�
   });
 });
 
+describe('currency.apply 模式维度（gameVariant/playerCount）', () => {
+  const base = {
+    actionId: 'a-1',
+    source: 'game_settle',
+    entries: [{ ownerId: 'u-1', delta: -1 }],
+    gameType: 'mahjong' as const,
+  };
+  it('合法：mahjong+变体+2/4 人；pdk 2/3/4；缺席兼容', () => {
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'xzdd', playerCount: 4 })).not.toThrow();
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'ermj', playerCount: 2 })).not.toThrow();
+    expect(() => validateCurrencyApply({ ...base, gameType: 'paodekuai', playerCount: 3 })).not.toThrow();
+    expect(() => validateCurrencyApply({ ...base, gameType: 'doudizhu', playerCount: 2 })).not.toThrow();
+  });
+  it('非法：非游戏 source / 变体与玩法不匹配 / 人数不被玩法支持', () => {
+    expect(() => validateCurrencyApply({ ...base, source: 'recharge', gameType: undefined, gameVariant: 'xzdd' })).toThrow(/不接受 gameVariant/);
+    expect(() => validateCurrencyApply({ ...base, gameType: 'doudizhu', gameVariant: 'xzdd' })).toThrow(/gameVariant 仅/);
+    expect(() => validateCurrencyApply({ ...base, gameVariant: 'bogus' })).toThrow(/gameVariant 仅/);
+    expect(() => validateCurrencyApply({ ...base, playerCount: 3 })).toThrow(/playerCount 必须为 mahjong 支持的整数人数/);
+    expect(() => validateCurrencyApply({ ...base, gameType: 'doudizhu', playerCount: 4 })).toThrow(/playerCount 必须为 doudizhu 支持的整数人数/);
+  });
+  it('新字段不入 request_hash', () => {
+    const h = currencyApplyHash({ source: 'game_settle', entries: [{ ownerId: 'u-1', delta: -1 }] });
+    expect(
+      currencyApplyHash({
+        source: 'game_settle',
+        entries: [{ ownerId: 'u-1', delta: -1 }],
+        gameType: 'mahjong',
+        gameVariant: 'xzdd',
+        playerCount: 4,
+      } as never),
+    ).toBe(h);
+  });
+});
+
 describe('currencyApplyHash（§2.3 ⚙️2：逐字节）', () => {
   it('输出形态：小写 hex、定长 64', () => {
     const h = currencyApplyHash({
@@ -694,11 +728,14 @@ describe('currency.entryFeeSkip 校验（本片 C19：字段表正反例 + 证�
     reason: 'insufficient_funds' as const,
   };
 
-  it('正例：全字段合法；seat 缺席也合法（可选 0..2）；三值 reason 全放行', () => {
+  it('正例：全字段合法；seat 缺席也合法（可选 0..3）；三值 reason 全放行', () => {
     expect(() => validateCurrencyEntryFeeSkip(ok)).not.toThrow();
     const { seat: _seat, ...withoutSeat } = ok;
     expect(() => validateCurrencyEntryFeeSkip(withoutSeat)).not.toThrow();
     expect(() => validateCurrencyEntryFeeSkip({ ...ok, baseScore: 8191 })).not.toThrow();
+    expect(() => validateCurrencyEntryFeeSkip({ ...ok, seat: 3 })).not.toThrow();
+    expect(() => validateCurrencyEntryFeeSkip({ ...ok, gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4 })).not.toThrow();
+    expect(() => validateCurrencyEntryFeeSkip({ ...ok, seat: 3, gameType: 'paodekuai', playerCount: 2 })).not.toThrow();
     for (const reason of ['insufficient_funds', 'unknown_outcome', 'internal_error'] as const) {
       expect(() => validateCurrencyEntryFeeSkip({ ...ok, reason }), reason).not.toThrow();
     }
@@ -711,11 +748,15 @@ describe('currency.entryFeeSkip 校验（本片 C19：字段表正反例 + 证�
       ['roomCode 超列宽', { ...ok, roomCode: 'X'.repeat(17) }, /roomCode 必须是 1\.\.16 字符的非空字符串/],
       ['ownerId 含空格', { ...ok, ownerId: 'a b' }, /ownerId 必须是 1\.\.36 字符的 \[A-Za-z0-9_-\] 字符串/],
       ['ownerId 超 36', { ...ok, ownerId: 'o'.repeat(37) }, /ownerId 必须是 1\.\.36 字符的 \[A-Za-z0-9_-\] 字符串/],
-      ['seat 越界', { ...ok, seat: 3 }, /seat 必须是 0\.\.2 的整数/],
-      ['seat 非整数', { ...ok, seat: 1.5 }, /seat 必须是 0\.\.2 的整数/],
+      ['seat 越界', { ...ok, seat: 4 }, /seat 必须是 0\.\.3 的整数/],
+      ['seat 非整数', { ...ok, seat: 1.5 }, /seat 必须是 0\.\.3 的整数/],
       ['baseScore 非正', { ...ok, baseScore: 0 }, /baseScore 必须是正整数且 ≤ 8191/],
       ['baseScore 超界', { ...ok, baseScore: 8192 }, /baseScore 必须是正整数且 ≤ 8191/],
-      ['seat 负', { ...ok, seat: -1 }, /seat 必须是 0\.\.2 的整数/],
+      ['seat 负', { ...ok, seat: -1 }, /seat 必须是 0\.\.3 的整数/],
+      ['gameVariant 非麻将', { ...ok, gameType: 'paodekuai', gameVariant: 'xzdd' }, /gameVariant 仅 gameType='mahjong'/],
+      ['gameVariant 非法变体', { ...ok, gameType: 'mahjong', gameVariant: 'bogus' }, /gameVariant 仅 gameType='mahjong'/],
+      ['playerCount 不支持', { ...ok, gameType: 'mahjong', playerCount: 3 }, /playerCount 必须为 mahjong 支持的整数人数/],
+      ['playerCount 非整数', { ...ok, gameType: 'doudizhu', playerCount: 2.5 }, /playerCount 必须为 doudizhu 支持的整数人数/],
       ['reason 缺席', { ...ok, reason: undefined }, /reason 必须是 insufficient_funds \/ unknown_outcome \/ internal_error 之一/],
       ['feeAmount 为 0', { ...ok, feeAmount: 0 }, /feeAmount 必须是正整数且 ≤ 1000000/],
       ['feeAmount 超上限', { ...ok, feeAmount: 1_000_001 }, /feeAmount 必须是正整数且 ≤ 1000000/],

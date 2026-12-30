@@ -72,6 +72,7 @@ describe('10007（超时/传输）：同 id 同载荷重发 ≤2 次 ⇒ 仍失�
         refId: 'ROOM01:7',
         burn: { residue: 0, rake: 0 },
         gameType: 'doudizhu',
+        playerCount: 3,
       });
     }
     await expect(resultCount('retried')).resolves.toBe(retriedBefore + 2);
@@ -221,6 +222,7 @@ describe('成功（ok）：收尾三件事的完整契约', () => {
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
       'doudizhu',
       undefined,
+      3,
     );
     await expect(h.redis.hgetall('recordmoney:outbox')).resolves.toEqual({});
   });
@@ -508,7 +510,13 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       [{ botId: 'bot-int-1', balanceAfter: 998 }],
       'mahjong',
       'xlch',
+      4,
     );
+    expect(h.currency.apply.mock.calls[0]![0]).toMatchObject({
+      gameType: 'mahjong',
+      gameVariant: 'xlch',
+      playerCount: 4,
+    });
   });
 
   it('result.variant 缺失 ⇒ 回落房间变体（旧结算 + xlch 房仍按 xlch）', async () => {
@@ -522,6 +530,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       [{ botId: 'bot-int-1', balanceAfter: 998 }],
       'mahjong',
       'xlch',
+      4,
     );
   });
 
@@ -536,6 +545,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       [{ botId: 'bot-int-1', balanceAfter: 998 }],
       'mahjong',
       'xzdd',
+      4,
     );
   });
 
@@ -550,6 +560,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       [{ botId: 'bot-int-1', balanceAfter: 998 }],
       'mahjong',
       'xlch',
+      4,
     );
   });
 
@@ -564,6 +575,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       [{ botId: 'bot-int-1', balanceAfter: 998 }],
       'mahjong',
       'xlch',
+      4,
     );
   });
 

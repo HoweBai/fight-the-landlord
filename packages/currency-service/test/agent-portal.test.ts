@@ -35,12 +35,16 @@ function makeDb(opts: {
   quota?: Array<Record<string, unknown>>;
   bindings?: Array<Record<string, unknown>>;
   commissions?: Array<Record<string, unknown>>;
+  byMode?: Array<Record<string, unknown>>;
 } = {}) {
   const inviteCodes = opts.inviteCodes ?? [];
   const query = vi.fn(async (sql: string, params?: unknown[]) => {
     void params;
     // 递归 CTE 也包含 `FROM agent_accounts WHERE id = ?`，必须先于单行查询匹配。
     if (sql.includes('WITH RECURSIVE _sub')) return [];
+    if (sql.includes('JOIN currency_ops o ON o.id = re.source_op_id')) {
+      return opts.byMode ?? [];
+    }
     if (sql.includes('FROM `agent_accounts` WHERE `id` = ?')) {
       return [{ ...(opts.agentRow ?? AGENT_ROW), status: opts.agentStatus ?? 'active' }];
     }
@@ -268,7 +272,26 @@ describe('AgentPortalService：可见性/脱敏/级差隐藏', () => {
       paidCoins: 50,
       overrideMicro: 2000,
       subtree: null,
+      byMode: [],
     });
+  });
+
+  it('overview：byMode 按玩法/变体/人数拆分（旧 NULL 字段透传 null）', async () => {
+    const svc = makeService(
+      makeDb({
+        byMode: [
+          { game_type: 'mahjong', game_variant: 'xzdd', player_count: 4, players: 2, fee: 12, base: 10 },
+          { game_type: 'doudizhu', game_variant: null, player_count: 2, players: 1, fee: 3, base: 3 },
+          { game_type: null, game_variant: null, player_count: null, players: 1, fee: 1, base: 1 },
+        ],
+      }),
+    );
+    const o = (await svc.overview('ag_1')) as { byMode: unknown };
+    expect(o.byMode).toEqual([
+      { gameType: 'mahjong', variant: 'xzdd', playerCount: 4, players: 2, feeAmount: 12, baseAmount: 10 },
+      { gameType: 'doudizhu', variant: null, playerCount: 2, players: 1, feeAmount: 3, baseAmount: 3 },
+      { gameType: null, variant: null, playerCount: null, players: 1, feeAmount: 1, baseAmount: 1 },
+    ]);
   });
 
   it('overview：负 carry + 未结 0 ⇒ unsettledCoins = 0（不显示 -1；r3 Minor #6）', async () => {

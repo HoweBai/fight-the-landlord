@@ -26,6 +26,7 @@ import { CurrencyClient, CurrencyServiceError } from './currency.client';
 import {
   currencySettleResidueTotal,
   currencySettleResultTotal,
+  modeLabels,
   recordWriteFailuresTotal,
 } from '../metrics/room.metrics';
 
@@ -98,6 +99,7 @@ export interface SettleRobotHook {
     gameType: GameType,
     /** 血流 T19（spec §4.6 / D12 / H-4）：本局变体（机器人水位按变体倍率）。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void>;
 }
 
@@ -753,7 +755,7 @@ export class SettleService {
         (input.result !== undefined && isPdkSettlementResult(input.result)
           ? 'paodekuai'
           : DEFAULT_GAME_TYPE);
-      this.dropError(input.roomCode, input.version, topGameType, 'unexpected error', err);
+      this.dropError(input.roomCode, input.version, topGameType, 'unexpected error', err, input.room?.variant, input.room?.maxPlayers);
     }
   }
 
@@ -777,7 +779,7 @@ export class SettleService {
 
     // ── 守卫③：result 存在 ─────────────────────────────────────────────
     if (!input.result) {
-      this.dropWarn(roomCode, input.version, gameType, 'game.ended carries no result');
+      this.dropWarn(roomCode, input.version, gameType, 'game.ended carries no result', room.variant, room.maxPlayers);
       return;
     }
     const result = input.result;
@@ -796,6 +798,8 @@ export class SettleService {
         version,
         gameType,
         'game.ended carries no version (settle:<room>:undefined would collide with 10001)',
+        variant,
+        room.maxPlayers,
       );
       return;
     }
@@ -807,7 +811,7 @@ export class SettleService {
     const playerCount = room.maxPlayers;
     const resultIsPdk = isPdkSettlementResult(result);
     if (resultIsPdk !== (gameType === 'paodekuai')) {
-      this.dropWarn(roomCode, version, gameType, `settlement gameType mismatch (room=${gameType})`);
+      this.dropWarn(roomCode, version, gameType, `settlement gameType mismatch (room=${gameType})`, variant, room.maxPlayers);
       return;
     }
     if (resultIsPdk && result.playerCount !== playerCount) {
@@ -816,6 +820,8 @@ export class SettleService {
         version,
         gameType,
         `settlement playerCount mismatch (result=${result.playerCount}, room=${playerCount})`,
+        variant,
+        playerCount,
       );
       return;
     }
@@ -829,12 +835,12 @@ export class SettleService {
       Array.from({ length: playerCount }, (_, seat) => seat),
     );
     if (shapeProblem) {
-      this.dropWarn(roomCode, version, gameType, `settlement result invalid: ${shapeProblem}`);
+      this.dropWarn(roomCode, version, gameType, `settlement result invalid: ${shapeProblem}`, variant, playerCount);
       return;
     }
 
     // ── 守卫⑤：座位齐（0..playerCount-1） + 机器人座映射齐（映射来自入参透传 —— 不得重读 bots 键）────
-    const seats = this.resolveSeats(room, input.botBySeat, version, playerCount, gameType);
+    const seats = this.resolveSeats(room, input.botBySeat, version, playerCount, gameType, variant);
     if (!seats) return;
 
     // B4（2026-12-05 两变体完整平行配置 · design §6.4）：抽水按**变体**读
@@ -845,9 +851,9 @@ export class SettleService {
     // ── 读边：结算前余额（截断/分摊的输入）──────────────────────────────
     let balances: ReadonlyMap<string, number>;
     try {
-      balances = await this.readBalances(seats.map((s) => s.ownerId), gameType);
+      balances = await this.readBalances(seats.map((s) => s.ownerId), gameType, variant, playerCount);
     } catch (err) {
-      this.dropError(roomCode, version, gameType, 'balance read failed', err);
+      this.dropError(roomCode, version, gameType, 'balance read failed', err, variant, playerCount);
       return;
     }
 
@@ -867,7 +873,7 @@ export class SettleService {
 
     if (computed.entries.length === 0) {
       // 全零（规格 §4/§5）：不调 apply；仍走「广播 + moneyDelta(全 0)」收尾（三态之二）。
-      incGame(currencySettleResultTotal, gameType, 1, { result: 'ok' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: 'ok', ...modeLabels(gameType, variant, playerCount) });
       this.logger.log(
         `Currency settle for room ${roomCode} (version ${version}): all deltas zero — no apply (broadcast + moneyDelta only)`,
       );
@@ -879,16 +885,16 @@ export class SettleService {
       residue: computed.residue,
       rake: computed.rakeTotal,
       ...(computed.burnPenalty > 0 ? { penalty: computed.burnPenalty } : {}),
-    }, gameType);
+    }, gameType, variant, playerCount);
 
     if (outcome.kind === 'r2') {
       // ── 14001 ⇒ 重读余额、重算，`:r2` 重发**至多一轮**（规格 §5）────────────
-      incGame(currencySettleResultTotal, gameType, 1, { result: 'r2' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: 'r2', ...modeLabels(gameType, variant, playerCount) });
       let balances2: ReadonlyMap<string, number>;
       try {
-        balances2 = await this.readBalances(seats.map((s) => s.ownerId), gameType);
+        balances2 = await this.readBalances(seats.map((s) => s.ownerId), gameType, variant, playerCount);
       } catch (err) {
-        this.dropError(roomCode, version, gameType, 'balance re-read for :r2 failed', err);
+        this.dropError(roomCode, version, gameType, 'balance re-read for :r2 failed', err, variant, playerCount);
         return;
       }
       balancesUsed = balances2;
@@ -905,7 +911,7 @@ export class SettleService {
       });
       if (computed.entries.length === 0) {
         // 重算后全零（P 被新余额截到 0 —— 理论极罕见）：与全零局同处置。
-        incGame(currencySettleResultTotal, gameType, 1, { result: 'ok' });
+        incGame(currencySettleResultTotal, gameType, 1, { result: 'ok', ...modeLabels(gameType, variant, playerCount) });
         await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances2, gameType, playerCount, variant });
         return;
       }
@@ -913,7 +919,7 @@ export class SettleService {
         residue: computed.residue,
         rake: computed.rakeTotal,
         ...(computed.burnPenalty > 0 ? { penalty: computed.burnPenalty } : {}),
-      }, gameType);
+      }, gameType, variant, playerCount);
       if (outcome.kind === 'r2') {
         // 仍 14001（规格 §5：至多一轮 ⇒ 入 outbox；不再重算）。
         outcome = { kind: 'outboxed', error: new Error('14001 persisted after :r2 recompute') };
@@ -958,17 +964,19 @@ export class SettleService {
           gameType,
           `settle outbox write failed (round ${round}) — entry NOT queued; manual reconciliation by actionId=${computed.actionId}`,
           err,
+          variant,
+          playerCount,
         );
         return;
       }
-      incGame(currencySettleResultTotal, gameType, 1, { result: 'outboxed' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: 'outboxed', ...modeLabels(gameType, variant, playerCount) });
       this.logger.error(
         `Currency settle outboxed for room ${roomCode} (version ${version}, round ${round}): apply failed after retries — sweeper will resend (actionId=${computed.actionId})`,
       );
       return;
     }
 
-    incGame(currencySettleResultTotal, gameType, 1, { result: outcome.kind });
+    incGame(currencySettleResultTotal, gameType, 1, { result: outcome.kind, ...modeLabels(gameType, variant, playerCount) });
     await this.finalize({
       roomCode,
       version,
@@ -995,12 +1003,14 @@ export class SettleService {
     round: 1 | 2,
     burn: CurrencyBurn,
     gameType: GameType,
+    variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<ApplyOutcome> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= SETTLE_RETRY_BACKOFF_MS.length; attempt += 1) {
       if (attempt > 0) {
         await sleep(SETTLE_RETRY_BACKOFF_MS[attempt - 1]!);
-        incGame(currencySettleResultTotal, gameType, 1, { result: 'retried' });
+        incGame(currencySettleResultTotal, gameType, 1, { result: 'retried', ...modeLabels(gameType, variant, playerCount) });
       }
       try {
         const data = await this.currency.apply({
@@ -1010,6 +1020,8 @@ export class SettleService {
           refId: `${roomCode}:${version}`,
           burn,
           gameType,
+          ...(gameType === 'mahjong' && variant !== undefined ? { gameVariant: variant } : {}),
+          ...(playerCount === undefined ? {} : { playerCount }),
         });
         return data.replayed ? { kind: 'replayed', data } : { kind: 'ok', data };
       } catch (err) {
@@ -1024,6 +1036,8 @@ export class SettleService {
               gameType,
               `apply rejected as invalid (10001, round ${round}; deterministic — not retried, not outboxed)`,
               err,
+              variant,
+              playerCount,
             );
             return { kind: 'dropped', reason: 'invalid' };
           case ErrCode.E_ACTION_CONFLICT: // 14002：同 id 异载荷（他方已结算）⇒ 终态
@@ -1033,6 +1047,8 @@ export class SettleService {
               gameType,
               `apply conflict (14002, round ${round}; another settlement won — money_delta stays NULL, reconcile via currency_flows)`,
               err,
+              variant,
+              playerCount,
             );
             return { kind: 'dropped', reason: 'conflict' };
           case ErrCode.UPSTREAM_UNAVAILABLE: // 10007：超时/传输 ⇒ 同 id 同载荷重发
@@ -1052,12 +1068,17 @@ export class SettleService {
    *
    * `exists=false` 的账户契约上 `balance` 就是 0 ⇒ 直接采用（缺失条目按 0 兜底）。
    */
-  private async readBalances(ownerIds: string[], gameType: GameType): Promise<Map<string, number>> {
+  private async readBalances(
+    ownerIds: string[],
+    gameType: GameType,
+    variant?: MahjongVariant,
+    playerCount?: number,
+  ): Promise<Map<string, number>> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= SETTLE_RETRY_BACKOFF_MS.length; attempt += 1) {
       if (attempt > 0) {
         await sleep(SETTLE_RETRY_BACKOFF_MS[attempt - 1]!);
-        incGame(currencySettleResultTotal, gameType, 1, { result: 'retried' });
+        incGame(currencySettleResultTotal, gameType, 1, { result: 'retried', ...modeLabels(gameType, variant, playerCount) });
       }
       try {
         const { balances } = await this.currency.get({ ownerIds });
@@ -1085,6 +1106,7 @@ export class SettleService {
     version: number,
     playerCount: number,
     gameType: GameType,
+    variant?: MahjongVariant,
   ): SettleSeatRef[] | null {
     const players = room.players;
     const seatIndexes = Array.from({ length: playerCount }, (_, seat) => seat);
@@ -1096,6 +1118,8 @@ export class SettleService {
         version,
         gameType,
         `room seats incomplete (expected ${playerCount}, players=[${players.map((p) => p.seat).join(',')}])`,
+        variant,
+        playerCount,
       );
       return null;
     }
@@ -1108,7 +1132,7 @@ export class SettleService {
         return botId ? { seat: p.seat, ownerId: botId, ownerType: 'robot' as const } : null;
       });
     if (refs.some((ref) => ref === null)) {
-      this.dropWarn(room.code, version, gameType, 'robot seat mapping missing (botBySeat incomplete)');
+      this.dropWarn(room.code, version, gameType, 'robot seat mapping missing (botBySeat incomplete)', variant, playerCount);
       return null;
     }
     return refs as SettleSeatRef[];
@@ -1194,7 +1218,7 @@ export class SettleService {
       if (robotBalances.length > 0) {
         try {
           // 血流 T19：变体随钩子走 —— afterSettle 的 top 与 ensure 同一套（变体倍率）。
-          await this.robotHook.afterSettle(robotBalances, gameType, variant);
+          await this.robotHook.afterSettle(robotBalances, gameType, variant, playerCount);
         } catch (err) {
           // fail-open（规格 §7）：失败只记指标/日志，绝不阻塞收尾链的其余部分。
           this.logger.warn(
@@ -1297,7 +1321,7 @@ export class SettleService {
       gameType === 'mahjong' ? (entry.variant ?? DEFAULT_MAHJONG_VARIANT) : undefined;
     if (now - entry.createdAt > SETTLE_OUTBOX_TTL_MS) {
       await this.redis.hdel(SETTLE_OUTBOX_KEY, field);
-      incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped', ...modeLabels(gameType, variant, entry.playerCount) });
       this.logger.error(
         `Currency settle outbox entry abandoned for room ${entry.roomCode} (version ${entry.gameVersion}, round ${entry.round}): age exceeded 1h — manual runbook (reconcile via currency_flows by actionId=${entry.actionId})`,
       );
@@ -1318,8 +1342,11 @@ export class SettleService {
         ...burnPayload,
         // A2：旧条目（无 gameType）不得凭空补 ddz；新条目原样带回。
         ...(entry.gameType === undefined ? {} : { gameType: entry.gameType }),
+        // 2026-12-30 夜：模式维度随条目重放（旧条目缺字段不凭空补变体）。
+        ...(entry.gameType === 'mahjong' && entry.variant !== undefined ? { gameVariant: entry.variant } : {}),
+        ...(typeof entry.playerCount === 'number' ? { playerCount: entry.playerCount } : {}),
       });
-      incGame(currencySettleResultTotal, gameType, 1, { result: data.replayed ? 'replayed' : 'ok' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: data.replayed ? 'replayed' : 'ok', ...modeLabels(gameType, variant, entry.playerCount) });
       this.logger.log(
         `Currency settle outbox entry delivered for room ${entry.roomCode} (version ${entry.gameVersion}, round ${entry.round}, replayed=${String(data.replayed)})`,
       );
@@ -1364,6 +1391,8 @@ export class SettleService {
           gameType,
           `outbox resend terminal (code ${err.code}; money_delta stays NULL)`,
           err,
+          variant,
+          entry.playerCount ?? 3,
         );
         return;
       }
@@ -1383,7 +1412,7 @@ export class SettleService {
     const gameType = isGameType(entry.gameType) ? entry.gameType : DEFAULT_GAME_TYPE;
     if (now - entry.createdAt > SETTLE_OUTBOX_TTL_MS) {
       await this.redis.hdel(RECORD_MONEY_OUTBOX_KEY, field);
-      incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped' });
+      incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped', ...modeLabels(gameType, entry.variant, entry.playerCount) });
       incGame(recordWriteFailuresTotal, gameType, 1, { kind: 'money_delta' });
       this.logger.error(
         `recordmoney:outbox entry abandoned for room ${entry.roomCode} (version ${entry.gameVersion}): age exceeded 1h — money_delta stays NULL (manual runbook)`,
@@ -1428,8 +1457,13 @@ export class SettleService {
     version: number | undefined,
     gameType: GameType,
     reason: string,
+    variant?: MahjongVariant,
+    playerCount?: number,
   ): void {
-    incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped' });
+    incGame(currencySettleResultTotal, gameType, 1, {
+      result: 'dropped',
+      ...modeLabels(gameType, variant, playerCount),
+    });
     this.logger.warn(
       `Currency settle skipped for room ${roomCode} (version ${String(version)}): ${reason}`,
     );
@@ -1442,8 +1476,13 @@ export class SettleService {
     gameType: GameType,
     reason: string,
     err?: unknown,
+    variant?: MahjongVariant,
+    playerCount?: number,
   ): void {
-    incGame(currencySettleResultTotal, gameType, 1, { result: 'dropped' });
+    incGame(currencySettleResultTotal, gameType, 1, {
+      result: 'dropped',
+      ...modeLabels(gameType, variant, playerCount),
+    });
     this.logger.error(
       `Currency settle failed for room ${roomCode} (version ${String(version)}): ${reason}${err === undefined ? '' : ` — ${String(err)}`}`,
     );

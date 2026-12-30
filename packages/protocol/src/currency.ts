@@ -11,7 +11,8 @@
  * 其逐字节正确性由 `currency.test.ts` 用 `node:crypto`（仅测试侧）交叉复算兜住。
  */
 import type { RpcMeta, RpcResult } from './rpc';
-import { GAME_TYPES, isGameType, type GameType } from './game';
+import { GAME_TYPES, isGameType, supportsPlayerCount, type GameType } from './game';
+import { isMahjongVariant } from './mahjong/variant';
 import { ProtocolError } from './validate';
 
 /** source allowlist（② 金币场已扩容：+game_settle/+robot_pool/+relief_grant；③ T1：+admin_reverse——写入口单点；
@@ -100,6 +101,10 @@ export interface CurrencyApplyRequest {
    * **不参与 `request_hash`**（spec D3）：旧 outbox/旧 RPC 指纹逐字节不变。
    */
   gameType?: GameType;
+  /** 2026-12-30 夜：麻将变体（仅 gameType='mahjong' 可带；不入 request_hash）。 */
+  gameVariant?: string;
+  /** 2026-12-30 夜：对局人数（2..4；仅游戏相关 source 可带；不入 request_hash）。 */
+  playerCount?: number;
   meta?: RpcMeta;
 }
 
@@ -195,7 +200,7 @@ export function normalizeOwnerType(v: unknown): CurrencyOwnerType {
  */
 export function validateCurrencyApply(req: unknown): void {
   if (!isObj(req)) throw new ProtocolError('currency.apply 请求必须是对象');
-  const { actionId, source, entries, actor, reason, refId, burn, gameType } = req;
+  const { actionId, source, entries, actor, reason, refId, burn, gameType, gameVariant, playerCount } = req;
 
   if (typeof actionId !== 'string' || actionId.length === 0 || actionId.length > 128) {
     throw new ProtocolError(`actionId 必须是 1..128 字符的非空字符串（收到 ${JSON.stringify(actionId)}）`);
@@ -214,6 +219,33 @@ export function validateCurrencyApply(req: unknown): void {
       throw new ProtocolError(
         `source=${source} 不接受 gameType（仅 ${GAME_SCOPED_CURRENCY_SOURCES.join(' / ')}）`,
       );
+    }
+  }
+  // 2026-12-30 夜：模式维度（变体/人数）只允许游戏相关来源；变体仅麻将合法值。
+  if (gameVariant !== undefined || playerCount !== undefined) {
+    if (!isGameScopedCurrencySource(source)) {
+      throw new ProtocolError(
+        `source=${source} 不接受 gameVariant/playerCount（仅 ${GAME_SCOPED_CURRENCY_SOURCES.join(' / ')}）`,
+      );
+    }
+    if (gameVariant !== undefined) {
+      if (gameType !== 'mahjong' || !isMahjongVariant(gameVariant)) {
+        throw new ProtocolError(
+          `gameVariant 仅 gameType='mahjong' 且为合法麻将变体时可带（收到 gameType=${JSON.stringify(gameType)}, gameVariant=${JSON.stringify(gameVariant)}）`,
+        );
+      }
+    }
+    if (playerCount !== undefined) {
+      const effectiveType = gameType ?? 'doudizhu';
+      if (
+        typeof playerCount !== 'number' ||
+        !Number.isInteger(playerCount) ||
+        !supportsPlayerCount(effectiveType, playerCount)
+      ) {
+        throw new ProtocolError(
+          `playerCount 必须为 ${effectiveType} 支持的整数人数（收到 ${JSON.stringify(playerCount)}）`,
+        );
+      }
     }
   }
   // source 已过 allowlist ⇒ 收窄安全（§8 逐字：缺省 1e6；消息里的上限显示 cap）
@@ -340,6 +372,10 @@ export interface CurrencyEntryFeeSkipRequest {
   reason: EntryFeeSkipReason;
   /** A2（D6）：缺席 = doudizhu；仅接受 `GameType`。 */
   gameType?: GameType;
+  /** 2026-12-30 夜：麻将变体（仅 gameType='mahjong' 可带）。 */
+  gameVariant?: string;
+  /** 2026-12-30 夜：对局人数（2..4）。 */
+  playerCount?: number;
   meta?: RpcMeta;
 }
 
@@ -391,7 +427,7 @@ export function validateCurrencyCardCounterConsume(req: unknown): void {
  */
 export function validateCurrencyEntryFeeSkip(req: unknown): void {
   if (!isObj(req)) throw new ProtocolError('currency.entryFeeSkip 请求必须是对象');
-  const { roomCode, ownerId, seat, baseScore, feeAmount, reason, gameType } = req;
+  const { roomCode, ownerId, seat, baseScore, feeAmount, reason, gameType, gameVariant, playerCount } = req;
 
   if (typeof roomCode !== 'string' || roomCode.length === 0 || roomCode.length > 16) {
     throw new ProtocolError(`roomCode 必须是 1..16 字符的非空字符串（收到 ${JSON.stringify(roomCode)}）`);
@@ -399,8 +435,8 @@ export function validateCurrencyEntryFeeSkip(req: unknown): void {
   if (typeof ownerId !== 'string' || !OWNER_ID_RE.test(ownerId)) {
     throw new ProtocolError(`ownerId 必须是 1..36 字符的 [A-Za-z0-9_-] 字符串（收到 ${JSON.stringify(ownerId)}）`);
   }
-  if (seat !== undefined && (typeof seat !== 'number' || !Number.isInteger(seat) || seat < 0 || seat > 2)) {
-    throw new ProtocolError(`seat 必须是 0..2 的整数（收到 ${JSON.stringify(seat)}）`);
+  if (seat !== undefined && (typeof seat !== 'number' || !Number.isInteger(seat) || seat < 0 || seat > 3)) {
+    throw new ProtocolError(`seat 必须是 0..3 的整数（收到 ${JSON.stringify(seat)}）`);
   }
   if (typeof baseScore !== 'number' || !Number.isInteger(baseScore) || baseScore <= 0 || baseScore > 8191) {
     throw new ProtocolError(`baseScore 必须是正整数且 ≤ 8191（收到 ${JSON.stringify(baseScore)}）`);
@@ -417,6 +453,25 @@ export function validateCurrencyEntryFeeSkip(req: unknown): void {
     throw new ProtocolError(
       `gameType 必须是 ${GAME_TYPES.join(' / ')} 之一（收到 ${JSON.stringify(gameType)}）`,
     );
+  }
+  if (gameVariant !== undefined) {
+    if (gameType !== 'mahjong' || !isMahjongVariant(gameVariant)) {
+      throw new ProtocolError(
+        `gameVariant 仅 gameType='mahjong' 且为合法麻将变体时可带（收到 gameType=${JSON.stringify(gameType)}, gameVariant=${JSON.stringify(gameVariant)}）`,
+      );
+    }
+  }
+  if (playerCount !== undefined) {
+    const effectiveType = gameType ?? 'doudizhu';
+    if (
+      typeof playerCount !== 'number' ||
+      !Number.isInteger(playerCount) ||
+      !supportsPlayerCount(effectiveType, playerCount)
+    ) {
+      throw new ProtocolError(
+        `playerCount 必须为 ${effectiveType} 支持的整数人数（收到 ${JSON.stringify(playerCount)}）`,
+      );
+    }
   }
 }
 
@@ -441,6 +496,9 @@ export function currencyApplyHash(input: {
    * `CurrencyApplyRequest`，同时钉住「gameType 不参与指纹」的兼容契约。
    */
   gameType?: GameType;
+  /** 2026-12-30 夜：同 gameType，刻意不写入 canonical（兼容契约）。 */
+  gameVariant?: string;
+  playerCount?: number;
 }): string {
   const entries = [...input.entries]
     .sort((a, b) => (a.ownerId < b.ownerId ? -1 : a.ownerId > b.ownerId ? 1 : 0))

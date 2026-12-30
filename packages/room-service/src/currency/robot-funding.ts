@@ -147,6 +147,7 @@ export class RobotFunding implements SettleRobotHook {
     gameType: GameType = DEFAULT_GAME_TYPE,
     /** 血流 T19（spec §4.6 / D12）：变体 —— `mahjong` + `xlch` 水位按血流倍率。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     if (botIds.length === 0) return;
     try {
@@ -159,7 +160,7 @@ export class RobotFunding implements SettleRobotHook {
         const balance = entry && entry.exists ? entry.balance : 0;
         const { refillLine, target } = robotWaterLevels(botId, top);
         if (entry && entry.exists && balance >= refillLine) continue;
-        await this.applyFunding('refill', botId, target, balance, gameType);
+        await this.applyFunding('refill', botId, target, balance, gameType, variant, playerCount);
       }
     } catch (err) {
       incGame(currencyRobotEnsureFailedTotal, gameType, 1);
@@ -183,6 +184,7 @@ export class RobotFunding implements SettleRobotHook {
     gameType: GameType = DEFAULT_GAME_TYPE,
     /** 血流 T19（spec §4.6 / D12）：变体 —— 与 ensure 同一套（`entryMultiplier` 单一门控）。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     if (balances.length === 0) return;
     let top: number;
@@ -199,9 +201,9 @@ export class RobotFunding implements SettleRobotHook {
       try {
         const { refillLine, target, recallLine } = robotWaterLevels(botId, top);
         if (balanceAfter < refillLine) {
-          await this.applyFunding('refill', botId, target, balanceAfter, gameType);
+          await this.applyFunding('refill', botId, target, balanceAfter, gameType, variant, playerCount);
         } else if (balanceAfter > recallLine) {
-          await this.applyFunding('recall', botId, target, balanceAfter, gameType);
+          await this.applyFunding('recall', botId, target, balanceAfter, gameType, variant, playerCount);
         }
         // 带内（refillLine ≤ balanceAfter ≤ recallLine）⇒ 不动 —— 正常路径。
       } catch (err) {
@@ -260,6 +262,8 @@ export class RobotFunding implements SettleRobotHook {
     target: number,
     observed: number,
     gameType: GameType,
+    variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     const amount = action === 'refill' ? target - observed : observed - target;
     // 调用点的前置条件保证 amount ≥ 1（refill: observed < refillLine < target；
@@ -281,6 +285,8 @@ export class RobotFunding implements SettleRobotHook {
       refId: botId,
       entries,
       gameType,
+      ...(gameType === 'mahjong' && variant !== undefined ? { gameVariant: variant } : {}),
+      ...(playerCount === undefined ? {} : { playerCount }),
     });
     if (data.replayed) {
       // 同 id 同载荷 ⇒ 下游幂等回放：钱**不**再动，速率指标也不再加 —— 但留一条日志

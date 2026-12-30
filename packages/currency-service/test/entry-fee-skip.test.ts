@@ -31,7 +31,7 @@ describe('EntryFeeSkipService（本片：INSERT IGNORE / affectedRows 0/1 / {ins
     await expect(svc.record(REQ)).resolves.toEqual({ ok: true, data: { inserted: true } });
     expect(db.skips).toEqual([
       // C2 起夹具行带 createdAt（对账窗口过滤面；写边仍由 DB 默认值填）。
-      { id: 1, roomCode: 'ABC123', ownerId: 'u-1', seat: 1, gameType: 'doudizhu', baseScore: 15, feeAmount: 1, reason: 'insufficient_funds', traceId: null, createdAt: expect.any(Number) },
+      { id: 1, roomCode: 'ABC123', ownerId: 'u-1', seat: 1, gameType: 'doudizhu', gameVariant: null, playerCount: null, baseScore: 15, feeAmount: 1, reason: 'insufficient_funds', traceId: null, createdAt: expect.any(Number) },
     ]);
 
     await expect(svc.record(REQ)).resolves.toEqual({ ok: true, data: { inserted: false } });
@@ -53,6 +53,33 @@ describe('EntryFeeSkipService（本片：INSERT IGNORE / affectedRows 0/1 / {ins
       data: { inserted: true },
     });
     expect(db.skips[1]!.gameType).toBe('paodekuai');
+  });
+
+  it('2026-12-30 夜：麻将变体/人数落库（非麻将变体强制 NULL）；seat=3 合法', async () => {
+    const db = new FakeCurrencyDb();
+    const svc = new EntryFeeSkipService(db.dataSource as unknown as DataSource);
+    await expect(
+      svc.record({ ...REQ, roomCode: 'MJSKIP1', gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4, seat: 3 }),
+    ).resolves.toEqual({ ok: true, data: { inserted: true } });
+    expect(db.skips.find((s) => s.roomCode === 'MJSKIP1')).toMatchObject({
+      gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4, seat: 3,
+    });
+    // 非法变体名在协议校验被拒（零库操作）
+    await expect(
+      svc.record({ ...REQ, roomCode: 'MJSKIP2', gameType: 'mahjong', gameVariant: 'erl' }),
+    ).resolves.toMatchObject({ ok: false, code: ErrCode.BAD_PARAM });
+    await expect(
+      svc.record({ ...REQ, roomCode: 'PDK1', gameType: 'paodekuai', gameVariant: 'xzdd', playerCount: 3 }),
+    ).resolves.toMatchObject({ ok: false, code: ErrCode.BAD_PARAM });
+    await expect(
+      svc.record({ ...REQ, roomCode: 'MJSKIP3', gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4, seat: 3 }),
+    ).resolves.toEqual({ ok: true, data: { inserted: true } });
+    expect(db.skips.find((s) => s.roomCode === 'MJSKIP3')).toMatchObject({
+      gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4, seat: 3,
+    });
+    await expect(
+      svc.record({ ...REQ, roomCode: 'MJ4', gameType: 'mahjong', gameVariant: 'xzdd', playerCount: 4 }),
+    ).resolves.toEqual({ ok: true, data: { inserted: true } });
   });
 
   it('meta.traceId ⇒ trace_id 列；seat 缺席 ⇒ NULL', async () => {

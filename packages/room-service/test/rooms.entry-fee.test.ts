@@ -109,6 +109,23 @@ describe('RoomStartService 收费块（本片：位置/短路/逐人并发/重�
   const errors = (): string[] =>
     captured.records.filter((r) => r.level === 'error').map((r) => String(r.msg));
 
+  it('2026-12-30 夜：麻将金币房台费请求带 gameVariant + playerCount', async () => {
+    configCache.entryFeePercents.mockReturnValue(FEE_ON);
+    configCache.mahjongVariantEnabled.mockReturnValue(true);
+    await rooms.create({ mode: 'gold', roomCode: 'ENTMJ1', gameType: 'mahjong', variant: 'xlch' });
+    for (const id of ['u1', 'u2', 'u3', 'u4']) await rooms.join('ENTMJ1', id, 'mahjong', 'xlch');
+    expect(await service.startRoom('ENTMJ1', { strict: true })).toBe(true);
+    expect(currency.apply).toHaveBeenCalledTimes(4);
+    for (const call of currency.apply.mock.calls) {
+      expect(call[0]).toMatchObject({
+        source: 'entry_fee',
+        gameType: 'mahjong',
+        gameVariant: 'xlch',
+        playerCount: 4,
+      });
+    }
+  });
+
   it('C7/C27 反面：game.start 失败（strict）⇒ 零 apply；非金币场（practice）⇒ 零 apply 零 skip', async () => {
     configCache.entryFeePercents.mockReturnValue(FEE_ON);
     handlers.set(RPC_PATTERNS.gameStart, () => of({ ok: false, code: 10007, message: 'down' }));
@@ -141,6 +158,7 @@ describe('RoomStartService 收费块（本片：位置/短路/逐人并发/重�
         entries: [{ ownerId: 'u1', delta: -1 }],
         refId: 'ENT03',
         gameType: 'doudizhu',
+        playerCount: 3,
       },
       {
         actionId: 'entryfee:ENT03:u2',
@@ -148,6 +166,7 @@ describe('RoomStartService 收费块（本片：位置/短路/逐人并发/重�
         entries: [{ ownerId: 'u2', delta: -1 }],
         refId: 'ENT03',
         gameType: 'doudizhu',
+        playerCount: 3,
       },
     ]);
     // 机器人零调用：载荷里不出现任何 displayId 形态的 ownerId
@@ -302,6 +321,7 @@ describe('RoomStartService 收费块（本片：位置/短路/逐人并发/重�
       feeAmount: 1,
       reason: 'insufficient_funds',
       gameType: 'doudizhu',
+      playerCount: 3,
     });
     expect((await labeledValue(entryFeeSkippedTotal, { reason: 'insufficient_funds' })) ?? 0).toBe(before + 1);
     const line = warns().find((m) => m.includes('entry_fee.skipped'));
@@ -479,12 +499,12 @@ describe('RoomStartService 收费块（本片：位置/短路/逐人并发/重�
       return okApply(req as never);
     });
     const beforeSkip = (await exactSeriesValue(entryFeeSkippedTotal, {
-      game_type: 'doudizhu', reason: 'insufficient_funds',
+      game_type: 'doudizhu', variant: '', player_count: '3', reason: 'insufficient_funds',
     })) ?? 0;
     await goldRoom('A1F02', ['u1', 'u2', 'u3']);
     expect(await service.startRoom('A1F02', { strict: true })).toBe(true);
     expect(await exactSeriesValue(entryFeeSkippedTotal, {
-      game_type: 'doudizhu', reason: 'insufficient_funds',
+      game_type: 'doudizhu', variant: '', player_count: '3', reason: 'insufficient_funds',
     })).toBe(beforeSkip + 1);
   });
 });

@@ -271,12 +271,12 @@ groups:
           summary: '{{ $labels.game_type }} 局终失败（phase={{ $labels.phase }}）'
           runbook: '看 game-service error 日志（gameType/phase）；settle 失败会让 game.ended 不发布，publish 失败会让 room 收不到终局。'
       - alert: SettleDroppedByGame
-        expr: 'sum by (game_type) (increase(currency_settle_result_total{result="dropped"}[10m])) > 0'
+        expr: 'sum by (game_type, variant, player_count) (increase(currency_settle_result_total{result="dropped"}[10m])) > 0'
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: '{{ $labels.game_type }} 金币结算被丢弃（10m > 0）'
+          summary: '{{ $labels.game_type }} {{ $labels.variant }} {{ $labels.player_count }}人 金币结算被丢弃（10m > 0）'
           runbook: '看 room-service `Currency settle skipped/failed` 的 reason；outbox 超龄放弃与 CurrencySettleOutboxStuck 可能先后响。'
       - alert: RecordWriteFailuresHigh
         expr: '(sum by (game_type, kind) (increase(record_write_failures_total[15m])) >= 3) or (sum by (game_type, kind) (increase(record_write_failures_total{kind="record_lost"}[15m])) > 0)'

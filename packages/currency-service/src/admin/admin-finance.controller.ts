@@ -12,7 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { CSV_BOM, CURRENCY_SOURCES, ErrCode, csvCell, isAdminUsername, isGameType } from '@fight-the-landlord/protocol';
+import { CSV_BOM, CURRENCY_SOURCES, ErrCode, csvCell, isAdminUsername, isGameType, isMahjongVariant } from '@fight-the-landlord/protocol';
 import { ApplyService } from '../apply/apply.service';
 import { httpException } from '../http/errors';
 import { XAdminGuard, adminActorOf, type AdminRequest } from '../http/x-admin.guard';
@@ -67,7 +67,7 @@ import { RecordsReconcileService } from '../reconcile/records-reconcile.service'
 type QueryMap = Record<string, unknown>;
 
 /** ops 白名单（§2.10 = §2.7 过滤键；A2 增 gameType；列序即规格列序）。 */
-export const OPS_QUERY_KEYS: readonly string[] = ['source', 'gameType', 'actor', 'ownerId', 'from', 'to', 'cursor', 'limit'];
+export const OPS_QUERY_KEYS: readonly string[] = ['source', 'gameType', 'gameVariant', 'playerCount', 'actor', 'ownerId', 'from', 'to', 'cursor', 'limit'];
 /** summary 白名单（§2.10：`from/to/groupBy`——summary 无 cursor）。 */
 export const SUMMARY_QUERY_KEYS: readonly string[] = ['from', 'to', 'groupBy'];
 
@@ -90,6 +90,8 @@ const CURSOR_MESSAGE = 'cursor 非法：须为正整数';
 const EPOCH_MESSAGE = (name: 'from' | 'to') => `${name} 非法：须为非负整数（epoch 毫秒）`;
 const SOURCE_MESSAGE = 'source 非法：须为货币来源 allowlist 之一';
 const GAME_TYPE_MESSAGE = 'gameType 非法：须为 doudizhu、paodekuai 或 mahjong';
+const GAME_VARIANT_MESSAGE = 'gameVariant 非法：须为合法麻将变体名';
+const PLAYER_COUNT_MESSAGE = 'playerCount 非法：须为 2–4 的整数';
 const ACTOR_MESSAGE = 'actor 非法：须为 3–32 位小写字母/数字/._-';
 const OWNER_ID_MESSAGE = 'ownerId 非法：长度须为 1–36';
 const OP_ID_MESSAGE = 'opId 非法：须为正整数';
@@ -182,6 +184,19 @@ function parseOpsQuery(
   if (gameType !== undefined) {
     if (typeof gameType !== 'string' || !isGameType(gameType)) throw badRequest(GAME_TYPE_MESSAGE);
     filter.gameType = gameType;
+  }
+  const gameVariant = query['gameVariant'];
+  if (gameVariant !== undefined) {
+    if (typeof gameVariant !== 'string' || !isMahjongVariant(gameVariant)) {
+      throw badRequest(GAME_VARIANT_MESSAGE);
+    }
+    filter.gameVariant = gameVariant;
+  }
+  const playerCount = query['playerCount'];
+  if (playerCount !== undefined) {
+    const n = typeof playerCount === 'string' && /^\d+$/.test(playerCount) ? Number(playerCount) : NaN;
+    if (!Number.isInteger(n) || n < 2 || n > 4) throw badRequest(PLAYER_COUNT_MESSAGE);
+    filter.playerCount = n;
   }
   const ownerId = query['ownerId'];
   if (ownerId !== undefined) {
@@ -293,10 +308,28 @@ function sendCsv(
 }
 
 /** A2：CSV 玩法列用中文标签（JSON 保留原始 GameType）。 */
-function gameLabelText(gameType: string | null | undefined): string {
-  if (gameType === 'doudizhu') return '斗地主';
+const MAHJONG_VARIANT_LABELS: Record<string, string> = {
+  xzdd: '血战到底',
+  xlch: '血流成河',
+  xzdd_hz: '红中血战',
+  xlch_hz: '红中血流',
+  tdh: '广东推倒胡',
+  sx: '山西麻将',
+  ermj: '二人麻将',
+};
+
+function gameLabelText(
+  gameType: string | null | undefined,
+  playerCount?: number | null,
+  gameVariant?: string | null,
+): string {
+  if (gameType === 'doudizhu') return playerCount === 2 ? '斗地主（2 人）' : '斗地主';
   if (gameType === 'paodekuai') return '跑得快';
-  if (gameType === 'mahjong') return '四川麻将';
+  if (gameType === 'mahjong') {
+    const v = MAHJONG_VARIANT_LABELS[gameVariant ?? 'xzdd'] ?? '血战到底';
+    const count = playerCount === 2 ? '（2 人）' : '';
+    return `麻将·${v}${count}`;
+  }
   return '—';
 }
 
@@ -326,7 +359,7 @@ const opsCsvRow = (r: AdminOpsRow): unknown[] => [
   r.opId,
   r.actionId,
   r.source,
-  gameLabelText(r.gameType),
+  gameLabelText(r.gameType, r.playerCount, r.gameVariant),
   r.actor,
   r.reason,
   r.refId,

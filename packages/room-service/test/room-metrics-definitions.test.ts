@@ -33,11 +33,19 @@ describe('room 指标定义（A1）', () => {
   });
 
   it('既有指标已声明 game_type：incGame 后序列带该标签', async () => {
-    incGame(gamesStartedTotal, 'paodekuai');
-    expect(await exactSeriesValue(gamesStartedTotal, { game_type: 'paodekuai' })).toBeGreaterThan(0);
+    incGame(gamesStartedTotal, 'paodekuai', 1, { variant: '', player_count: '3' });
+    expect(
+      await exactSeriesValue(gamesStartedTotal, {
+        game_type: 'paodekuai', variant: '', player_count: '3',
+      }),
+    ).toBeGreaterThan(0);
 
-    incGame(gamesEndedTotal, undefined);
-    expect(await exactSeriesValue(gamesEndedTotal, { game_type: 'doudizhu' })).toBeGreaterThan(0);
+    incGame(gamesEndedTotal, undefined, 1, { variant: '', player_count: '3' });
+    expect(
+      await exactSeriesValue(gamesEndedTotal, {
+        game_type: 'doudizhu', variant: '', player_count: '3',
+      }),
+    ).toBeGreaterThan(0);
 
     incGame(entryFeeConflictTotal, 'paodekuai');
     expect(await exactSeriesValue(entryFeeConflictTotal, { game_type: 'paodekuai' })).toBeGreaterThan(0);

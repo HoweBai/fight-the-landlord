@@ -291,6 +291,29 @@ async function loadOverview() {
   info.append(
     el('p', 'line', `状态：${STATUS_TEXT[agent.status] ?? agent.status ?? '—'}　片区：${agent.region ?? '—'}`),
   );
+  const MJ_VARIANT_LABELS = { xzdd: '血战到底', xlch: '血流成河', xzdd_hz: '红中血战', xlch_hz: '红中血流', tdh: '广东推倒胡', sx: '山西麻将', ermj: '二人麻将' };
+  const modeLabel = (m) => {
+    if (m.gameType === 'doudizhu') return m.playerCount === 2 ? '斗地主（2 人）' : '斗地主';
+    if (m.gameType === 'paodekuai') return m.playerCount ? `跑得快（${m.playerCount} 人）` : '跑得快';
+    if (m.gameType === 'mahjong') {
+      const v = MJ_VARIANT_LABELS[m.variant ?? 'xzdd'] ?? '血战到底';
+      return `麻将·${v}${m.playerCount === 2 ? '（2 人）' : ''}`;
+    }
+    return '未标注';
+  };
+  const byMode = Array.isArray(d.byMode) ? d.byMode : [];
+  if (byMode.length > 0) {
+    info.append(el('p', 'hint', '按玩法/模式台费贡献：'));
+    for (const m of byMode) {
+      info.append(
+        el(
+          'p',
+          'line',
+          `${modeLabel(m)}：${m.players} 人 · 台费 ${m.feeAmount} 金币 · 计佣基数 ${m.baseAmount} 金币`,
+        ),
+      );
+    }
+  }
 
   const cards = $('overview-cards');
   cards.textContent = '';

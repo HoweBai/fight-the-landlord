@@ -44,6 +44,13 @@ const DESCENDANTS_CTE =
 const SUBTREE_REVENUE_SQL =
   'SELECT COUNT(DISTINCT `owner_id`) AS `players`, COALESCE(SUM(`fee_amount`), 0) AS `fee` ' +
   'FROM `agent_revenue_events` WHERE `agent_id` IN';
+/** 2026-12-30 夜：按玩法/变体/人数拆分台费贡献（join ops 的模式列；旧 op NULL 归一空）。 */
+const REVENUE_BY_MODE_SQL =
+  "SELECT o.game_type AS game_type, COALESCE(o.game_variant, CASE WHEN o.game_type='mahjong' THEN 'xzdd' ELSE NULL END) AS game_variant, o.player_count AS player_count, " +
+  'COUNT(DISTINCT re.owner_id) AS players, COALESCE(SUM(re.fee_amount), 0) AS fee, COALESCE(SUM(re.base_amount), 0) AS base ' +
+  'FROM agent_revenue_events re JOIN currency_ops o ON o.id = re.source_op_id ' +
+  "WHERE re.agent_id = ? GROUP BY o.game_type, COALESCE(o.game_variant, CASE WHEN o.game_type='mahjong' THEN 'xzdd' ELSE NULL END), o.player_count " +
+  'ORDER BY o.game_type, game_variant, o.player_count';
 const PLAYERS_SQL =
   'SELECT `owner_id`, `phone_masked`, `bound_at` FROM `agent_bindings` WHERE `agent_id` = ? ' +
   'ORDER BY `bound_at` DESC, `owner_id` DESC LIMIT ? OFFSET ?';
@@ -300,6 +307,20 @@ export class AgentPortalService {
         feeAmount: toSafeInt(rows[0]?.fee ?? 0, 'subtree.fee'),
       };
     }
+    const byModeRows = (await this.dataSource.query(REVENUE_BY_MODE_SQL, [
+      agentId,
+    ])) as Array<Record<string, unknown>>;
+    const byMode = byModeRows.map((r) => ({
+      gameType: r.game_type === null || r.game_type === undefined ? null : String(r.game_type),
+      variant: r.game_variant === null || r.game_variant === undefined ? null : String(r.game_variant),
+      playerCount:
+        r.player_count === null || r.player_count === undefined
+          ? null
+          : toSafeInt(r.player_count, 'overview.byMode.player_count'),
+      players: toSafeInt(r.players ?? 0, 'overview.byMode.players'),
+      feeAmount: toSafeInt(r.fee ?? 0, 'overview.byMode.fee'),
+      baseAmount: toSafeInt(r.base ?? 0, 'overview.byMode.base'),
+    }));
     const carry = toSafeInt(row.micro_carry, 'agent_accounts.micro_carry');
     return {
       agent: await this.profile(agentId),
@@ -315,6 +336,7 @@ export class AgentPortalService {
       paidCoins: paid,
       overrideMicro: override,
       subtree,
+      byMode,
     };
   }
 

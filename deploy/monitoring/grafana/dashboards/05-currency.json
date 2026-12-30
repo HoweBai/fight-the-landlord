@@ -210,8 +210,8 @@
             "type": "prometheus",
             "uid": "ftl-prometheus"
           },
-          "expr": "sum by (game_type, result) (rate(currency_settle_result_total[5m]))",
-          "legendFormat": "{{game_type}} / {{result}}",
+          "expr": "sum by (game_type, variant, player_count, result) (rate(currency_settle_result_total[5m]))",
+          "legendFormat": "{{game_type}} {{variant}} {{player_count}}人 / {{result}}",
           "refId": "A"
         }
       ],
@@ -422,8 +422,8 @@
             "type": "prometheus",
             "uid": "ftl-prometheus"
           },
-          "expr": "sum by (game_type, reason) (rate(entry_fee_skipped_total[5m]))",
-          "legendFormat": "{{game_type}} 漏收 {{reason}}",
+          "expr": "sum by (game_type, variant, player_count, reason) (rate(entry_fee_skipped_total[5m]))",
+          "legendFormat": "{{game_type}} {{variant}} {{player_count}}人 漏收 {{reason}}",
           "refId": "A"
         },
         {

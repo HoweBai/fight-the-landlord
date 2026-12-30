@@ -229,6 +229,58 @@ describe('§2.3 apply 写路径内核（规格逐字）', () => {
     expect(db.ops[4]!.gameType).toBe('doudizhu');
   });
 
+  it('2026-12-30 夜：gameVariant/playerCount 落库（仅游戏来源；非麻将变体 NULL；重放不入指纹）', async () => {
+    expectOk(
+      await service.apply(
+        mkReq({
+          actionId: 'settle:mode-mj:1',
+          source: 'game_settle',
+          gameType: 'mahjong',
+          gameVariant: 'xlch',
+          playerCount: 4,
+          actor: undefined,
+          reason: undefined,
+          refId: 'mode-mj:1',
+          entries: [{ ownerId: 'mode-u1', delta: 10 }],
+        }),
+      ),
+    );
+    expect(db.ops[0]).toMatchObject({
+      gameType: 'mahjong',
+      gameVariant: 'xlch',
+      playerCount: 4,
+    });
+    expectOk(
+      await service.apply(
+        mkReq({
+          actionId: 'settle:mode-pdk:1',
+          source: 'game_settle',
+          gameType: 'paodekuai',
+          playerCount: 2,
+          actor: undefined,
+          reason: undefined,
+          refId: 'mode-pdk:1',
+          entries: [{ ownerId: 'mode-u2', delta: 10 }],
+        }),
+      ),
+    );
+    expect(db.ops[1]).toMatchObject({ gameType: 'paodekuai', gameVariant: null, playerCount: 2 });
+    // 非游戏来源即使偷带字段（校验已拒）也不会落库 —— 直接验证存储归一
+    expectOk(
+      await service.apply(
+        mkReq({
+          actionId: 'signup:mode-u3',
+          source: 'signup_grant',
+          actor: undefined,
+          reason: undefined,
+          refId: 'mode-u3',
+          entries: [{ ownerId: 'mode-u3', delta: 10 }],
+        }),
+      ),
+    );
+    expect(db.ops[2]).toMatchObject({ gameVariant: null, playerCount: null });
+  });
+
   it('A2：同 actionId 异 gameType ⇒ 重放（gameType 不入指纹），库内玩法取首写值', async () => {
     const first = mkReq({
       actionId: 'settle:gt-replay:1',

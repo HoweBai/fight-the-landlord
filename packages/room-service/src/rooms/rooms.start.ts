@@ -56,7 +56,7 @@ import { RobotFunding } from '../currency/robot-funding';
 import { ReconnectService } from '../reconnect/reconnect.service';
 import { ConfigCacheService } from '../config/config-cache.service';
 // 监控片（规格 §2.2）：模块级计数常量（不做成注入 —— 见 room.metrics.ts 头注）。
-import { gameStartFailuresTotal, gamesStartedTotal } from '../metrics/room.metrics';
+import { gameStartFailuresTotal, gamesStartedTotal, modeLabels } from '../metrics/room.metrics';
 import { incGame } from '@fight-the-landlord/shared';
 
 /** A1：failPdkStart 的指标 reason 枚举；null = start_rpc 已在 startAndAnnounce 的 catch 计过。
@@ -547,7 +547,7 @@ export class RoomStartService {
      */
     await Promise.all([
       room.mode === 'gold'
-        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType, variant)
+        ? this.chargeEntryFees(code, room.baseScore, filled.seats, gameType, variant, room.maxPlayers)
         : Promise.resolve(),
       capabilitiesFor(gameType, room.maxPlayers).cardCounter
         ? this.updateCardCounterStatuses(code, room.mode, filled.seats)
@@ -727,6 +727,7 @@ export class RoomStartService {
           botBindings.map((b) => b.botId),
           gameType,
           variant,
+          room.maxPlayers,
         );
       }
       return { seats: current.players, bindings: botBindings };
@@ -850,6 +851,7 @@ export class RoomStartService {
     gameType: GameType,
     /** B4（2026-12-05 两变体平行）：麻将按房间变体取费率表；非麻将恒 undefined（旧键）。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     try {
       // 多玩法（D8/Task 2.4）：台费费率按**玩法**档位表取（斗地主旧键 / 跑得快新键）。
@@ -860,7 +862,7 @@ export class RoomStartService {
       const humans = humanSeats(seats);
       await Promise.all(
         humans.map(({ userId, seat }) =>
-          this.chargeOne(code, baseScore, seat, userId, fee, gameType, variant),
+          this.chargeOne(code, baseScore, seat, userId, fee, gameType, variant, playerCount),
         ),
       );
     } catch (err) {
@@ -990,6 +992,7 @@ export class RoomStartService {
     gameType: GameType,
     /** B4：免单记账的档位名反查按同一变体（与费率表同源）。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     const actionId = `entryfee:${code}:${ownerId}`;
     const entries = [{ ownerId, delta: -fee }];
@@ -1000,13 +1003,21 @@ export class RoomStartService {
         await new Promise((resolve) => setTimeout(resolve, ENTRY_FEE_RETRY_BACKOFF_MS[attempt - 1]!));
       }
       try {
-        const data = await this.currency.apply({ actionId, source: ENTRY_FEE_SOURCE, entries, refId: code, gameType });
+        const data = await this.currency.apply({
+          actionId,
+          source: ENTRY_FEE_SOURCE,
+          entries,
+          refId: code,
+          gameType,
+          ...(gameType === 'mahjong' && variant !== undefined ? { gameVariant: variant } : {}),
+          ...(playerCount === undefined ? {} : { playerCount }),
+        });
         await this.writeBackFeeBalance(code, seat, ownerId, data);
         return;
       } catch (err) {
         if (err instanceof CurrencyServiceError) {
           if (err.code === ErrCode.E_INSUFFICIENT_FUNDS) {
-            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType, variant);
+            await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'insufficient_funds', actionId, gameType, variant, playerCount);
             return;
           }
           if (err.code === ErrCode.E_ACTION_CONFLICT) {
@@ -1024,13 +1035,13 @@ export class RoomStartService {
           }
         }
         // 其它业务码（如 10001）与其它异常：确定性的失败 ⇒ 免单 internal_error（不重试）。
-        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType, variant);
+        await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'internal_error', actionId, gameType, variant, playerCount);
         return;
       }
     }
     // 首发 + ≤2 重试耗尽仍无结局 ⇒ 免单 unknown_outcome。
     this.logger.warn(`entry fee unresolved after retries room=${code} owner=${ownerId}: ${String(lastError)}`);
-    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType, variant);
+    await this.recordEntryFeeSkip(code, seat, ownerId, baseScore, fee, 'unknown_outcome', actionId, gameType, variant, playerCount);
   }
 
   /**
@@ -1081,6 +1092,7 @@ export class RoomStartService {
     gameType: GameType,
     /** B4：档位名反查按房间变体（xlch 房查 xlch 档位表的 name）。 */
     variant?: MahjongVariant,
+    playerCount?: number,
   ): Promise<void> {
     const levelName = await this.levelNameFor(gameType, baseScore, variant);
     const fields =
@@ -1095,15 +1107,17 @@ export class RoomStartService {
         feeAmount: fee,
         reason,
         gameType,
+        ...(gameType === 'mahjong' && variant !== undefined ? { gameVariant: variant } : {}),
+        ...(playerCount === undefined ? {} : { playerCount }),
       });
       if (!inserted) {
         this.logger.debug(`entry_fee.skipped（同房重复，未新增行）${fields}`);
         return;
       }
-      incGame(entryFeeSkippedTotal, gameType, 1, { reason });
+      incGame(entryFeeSkippedTotal, gameType, 1, { reason, ...modeLabels(gameType, variant, playerCount) });
       this.logger.warn(`entry_fee.skipped ${fields}`);
     } catch (err) {
-      incGame(entryFeeSkippedTotal, gameType, 1, { reason });
+      incGame(entryFeeSkippedTotal, gameType, 1, { reason, ...modeLabels(gameType, variant, playerCount) });
       this.logger.warn(`entry_fee.skipped（落行失败）${fields} —— ${String(err)}`);
     }
   }
@@ -1193,7 +1207,7 @@ export class RoomStartService {
      *     `game.start` 幂等复用会话、状态写成功后**恰补记一次** —— 若放在 `game.start`
      *     之后，这条重试会把同一局计两次。
      */
-    if (ok) incGame(gamesStartedTotal, gameType);
+    if (ok) incGame(gamesStartedTotal, gameType, 1, modeLabels(gameType, variant, playerCount));
     if (!announceFirst) await this.announce(code, seats, gameType, playerCount, variant, profileId);
     return ok;
   }

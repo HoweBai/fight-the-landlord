@@ -152,8 +152,8 @@
             "type": "prometheus",
             "uid": "ftl-prometheus"
           },
-          "expr": "sum by (game_type) (rate(games_started_total[5m]))",
-          "legendFormat": "开局 {{game_type}}",
+          "expr": "sum by (game_type, variant, player_count) (rate(games_started_total[5m]))",
+          "legendFormat": "开局 {{game_type}} {{variant}} {{player_count}}人",
           "refId": "A"
         },
         {
@@ -161,8 +161,8 @@
             "type": "prometheus",
             "uid": "ftl-prometheus"
           },
-          "expr": "sum by (game_type) (rate(games_ended_total[5m]))",
-          "legendFormat": "结算 {{game_type}}",
+          "expr": "sum by (game_type, variant, player_count) (rate(games_ended_total[5m]))",
+          "legendFormat": "结算 {{game_type}} {{variant}} {{player_count}}人",
           "refId": "B"
         }
       ],

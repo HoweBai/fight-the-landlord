@@ -1,5 +1,6 @@
 // packages/room-service/src/metrics/room.metrics.ts
 import { createCounter, createGauge } from '@fight-the-landlord/shared';
+import { isMahjongVariant, supportsPlayerCount, type GameType } from '@fight-the-landlord/protocol';
 
 /**
  * ⚠️ **显式注解**（不是从推断来）：`createGauge/createCounter` 的返回类型在 .d.ts 里若走
@@ -33,6 +34,29 @@ type CounterOf = ReturnType<typeof createCounter>;
  * inc 点在**鉴权通过 + 注册完成之后**（拒握手不计入）；硬换手（新连接顶掉从未观测到
  * 断开的旧连接）**不**再加一、其后的陈旧断线也**不**减 —— 一对加减恰一次。
  */
+/** 2026-12-30 夜：模式维度标签（非麻将 variant=''；麻将缺省 xzdd；人数缺省按玩法默认）。 */
+export function modeLabels(
+  gameType: string,
+  variant?: string,
+  playerCount?: number,
+): { variant: string; player_count: string } {
+  const gt = gameType as GameType;
+  const defaultCount = gameType === 'mahjong' ? 4 : 3;
+  const count =
+    typeof playerCount === 'number' &&
+    Number.isInteger(playerCount) &&
+    supportsPlayerCount(gt, playerCount)
+      ? playerCount
+      : defaultCount;
+  const v =
+    gameType === 'mahjong' && typeof variant === 'string' && isMahjongVariant(variant)
+      ? variant
+      : gameType === 'mahjong'
+        ? 'xzdd'
+        : '';
+  return { variant: v, player_count: String(count) };
+}
+
 export const wsConnections: GaugeOf = createGauge(
   'ws_connections',
   'room-service 当前活跃的 WS 连接数（按 userId 计；同一用户的硬换手连接替换不重复计数）。',
@@ -41,15 +65,15 @@ export const wsConnections: GaugeOf = createGauge(
 /** 开局计数（规格 §2.2）：`RoomStartService` 的「确实开起来了」点 —— `game.start` 成功且房间已写 `playing`。 */
 export const gamesStartedTotal: CounterOf = createCounter(
   'games_started_total',
-  '已开局的对局数（按玩法；room-service 开局成功点计数；game.start 失败的假开局不计入）。',
-  ['game_type'],
+  '已开局的对局数（按玩法/变体/人数；room-service 开局成功点计数；game.start 失败的假开局不计入）。',
+  ['game_type', 'variant', 'player_count'],
 );
 
 /** 结算计数（规格 §2.2）：`WsGateway.onGameEvent` 的 `game.ended` 处理点，每条事件恰一次。 */
 export const gamesEndedTotal: CounterOf = createCounter(
   'games_ended_total',
-  '已结束的对局数（按玩法；room-service 收到 game.ended 事件计数）。',
-  ['game_type'],
+  '已结束的对局数（按玩法/变体/人数；room-service 收到 game.ended 事件计数）。',
+  ['game_type', 'variant', 'player_count'],
 );
 
 /**
@@ -139,8 +163,8 @@ export const matchNoLegalGroupTotal: CounterOf = createCounter(
  */
 export const currencySettleResultTotal: CounterOf = createCounter(
   'currency_settle_result_total',
-  '金币场结算处置计数（按玩法；ok|replayed|retried|r2|outboxed|dropped；终态看 ok|replayed）。',
-  ['result', 'game_type'],
+  '金币场结算处置计数（按玩法/变体/人数；ok|replayed|retried|r2|outboxed|dropped；终态看 ok|replayed）。',
+  ['result', 'game_type', 'variant', 'player_count'],
 );
 
 /**
@@ -206,8 +230,8 @@ export const currencyRobotEnsureFailedTotal: CounterOf = createCounter(
  */
 export const entryFeeSkippedTotal: CounterOf = createCounter(
   'entry_fee_skipped_total',
-  '台费免单计数（reason=insufficient_funds|unknown_outcome|internal_error，按玩法；同房重复免单不重复计）。',
-  ['reason', 'game_type'],
+  '台费免单计数（reason=insufficient_funds|unknown_outcome|internal_error，按玩法/变体/人数；同房重复免单不重复计）。',
+  ['reason', 'game_type', 'variant', 'player_count'],
 );
 
 /** 台费 14002 冲突计数（本片；按玩法）：同锚已有成功提交（视为已收）——不记 skips、不计漏收。 */

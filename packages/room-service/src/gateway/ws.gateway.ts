@@ -68,7 +68,7 @@ import { SettleService } from '../currency/settle.service';
 import { CHANNELS } from '../channels';
 // 监控片（规格 §2.2 / C10）：两个模块级指标常量（本文件的写点，不走 DI —— 见该文件头注）。
 import {
-  gamesEndedTotal, recordWriteFailuresTotal, recordWriteSkipsTotal, wsConnections,
+  gamesEndedTotal, modeLabels, recordWriteFailuresTotal, recordWriteSkipsTotal, wsConnections,
 } from '../metrics/room.metrics';
 // 记牌器收费片：房间状态（room:{code}:ccstate）的读/发共用件（重连补发三条路径之一）。
 import { emitCardCounterStatus, readCardCounterStatus } from './card-counter-status';
@@ -1208,7 +1208,32 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect, OnMo
   ): Promise<void> {
     if (this.leader && !(await this.leader.isLeader())) return;
     if (this.finalizer && !(await this.finalizer.claim(event.roomCode, event.version, event.startedAt))) return;
-    incGame(gamesEndedTotal, this.resolveGameEventType(event));
+    const endedGameType = this.resolveGameEventType(event);
+    const recordForMode = event.record as unknown as { playerCount?: unknown; variant?: unknown } | undefined;
+    const resultForMode = result as unknown as { playerCount?: unknown; variant?: unknown } | undefined;
+    const viewForMode = (event.seatViews?.[0] as unknown as { playerCount?: unknown } | undefined);
+    const endedVariant =
+      endedGameType === 'mahjong'
+        ? (typeof recordForMode?.variant === 'string'
+            ? recordForMode.variant
+            : typeof resultForMode?.variant === 'string'
+              ? resultForMode.variant
+              : 'xzdd')
+        : undefined;
+    const endedPlayerCount =
+      typeof recordForMode?.playerCount === 'number'
+        ? recordForMode.playerCount
+        : typeof resultForMode?.playerCount === 'number'
+          ? resultForMode.playerCount
+          : typeof viewForMode?.playerCount === 'number'
+            ? viewForMode.playerCount
+            : undefined;
+    incGame(
+      gamesEndedTotal,
+      endedGameType,
+      1,
+      modeLabels(endedGameType, endedVariant, endedPlayerCount),
+    );
     try {
       await this.finalizeRoomEnd(event, result);
     } catch (err) {

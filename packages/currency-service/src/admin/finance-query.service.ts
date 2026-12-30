@@ -35,7 +35,7 @@ import { DataSource } from 'typeorm';
  * ⚠️ 列别名（flowId/opId/…/reversed）就是真 MySQL 的列标签——DTO 映射按别名取键。
  */
 export const WALLET_OPS_SELECT_BASE =
-  'SELECT f.id AS flowId, f.op_id AS opId, o.action_id AS actionId, o.source, o.game_type AS gameType, o.actor, o.reason, ' +
+  'SELECT f.id AS flowId, f.op_id AS opId, o.action_id AS actionId, o.source, o.game_type AS gameType, o.game_variant AS gameVariant, o.player_count AS playerCount, o.actor, o.reason, ' +
   'o.ref_id AS refId, o.trace_id AS traceId, o.burned_residue AS burnedResidue, o.burned_rake AS burnedRake, f.owner_id AS ownerId, f.owner_type AS ownerType, ' +
   'f.delta, f.balance_after AS balanceAfter, f.created_at AS createdAt, ' +
   'u.phone, u.nickname, ' +
@@ -82,16 +82,16 @@ export const SUMMARY_SKIPS_SQL =
  * 本查询的 residue/rake/unrecordedOps 之和必须等于总数。
  */
 export const SUMMARY_BURN_BY_GAME_SQL =
-  'SELECT o.game_type AS k, COALESCE(SUM(o.burned_residue),0) AS residue, COALESCE(SUM(o.burned_rake),0) AS rake, COUNT(*) - COUNT(o.burned_residue) AS unrecordedOps ' +
-  "FROM currency_ops o WHERE o.source='game_settle' AND o.created_at >= ? AND o.created_at < ? GROUP BY o.game_type ORDER BY k";
+  'SELECT o.game_type AS k, o.game_variant AS variant, o.player_count AS player_count, COALESCE(SUM(o.burned_residue),0) AS residue, COALESCE(SUM(o.burned_rake),0) AS rake, COUNT(*) - COUNT(o.burned_residue) AS unrecordedOps ' +
+  "FROM currency_ops o WHERE o.source='game_settle' AND o.created_at >= ? AND o.created_at < ? GROUP BY o.game_type, o.game_variant, o.player_count ORDER BY k, variant, player_count";
 
 /**
  * A2 · 漏收按玩法（0..n 行）。`players` 是该玩法内去重，**不能相加**成全局人数；
  * cnt/amount 之和必须等于总数。
  */
 export const SUMMARY_SKIPS_BY_GAME_SQL =
-  'SELECT game_type AS k, COUNT(*) AS cnt, COUNT(DISTINCT owner_id) AS players, COALESCE(SUM(fee_amount),0) AS amount ' +
-  'FROM currency_entry_fee_skips WHERE created_at >= ? AND created_at < ? GROUP BY game_type ORDER BY k';
+  'SELECT game_type AS k, game_variant AS variant, player_count AS player_count, COUNT(*) AS cnt, COUNT(DISTINCT owner_id) AS players, COALESCE(SUM(fee_amount),0) AS amount ' +
+  'FROM currency_entry_fee_skips WHERE created_at >= ? AND created_at < ? GROUP BY game_type, game_variant, player_count ORDER BY k, variant, player_count';
 
 /**
  * summary · 记牌器购买（记牌器收费片）：窗口内按 kind 的笔数/人数/金额（半开窗）。
@@ -123,6 +123,8 @@ export type SummaryGroupBy = 'source' | 'day';
 export interface OpsListFilter {
   source?: string;
   gameType?: GameType;
+  gameVariant?: string;
+  playerCount?: number;
   actor?: string;
   ownerId?: string;
   /** epoch ms；`f.created_at >= from`（含边界）。 */
@@ -139,6 +141,10 @@ export interface AdminOpsRow {
   source: string;
   /** A2：游戏相关来源的玩法；非游戏来源/未标注 ⇒ null。 */
   gameType: GameType | null;
+  /** 2026-12-30 夜：麻将变体（非麻将/未标注 ⇒ null）。 */
+  gameVariant: string | null;
+  /** 2026-12-30 夜：对局人数（2..4；未标注 ⇒ null）。 */
+  playerCount: number | null;
   actor: string | null;
   reason: string | null;
   refId: string | null;
@@ -199,12 +205,16 @@ export interface SummaryResult {
   totals: { delta: number; flowCount: number };
   /** 结算销毁窗口合计（结算销毁上账片）。 */
   burn: SummaryBurn;
-  /** A2：结算销毁按玩法（0..n；residue/rake/unrecordedOps 之和 = 上面的总数）。 */
-  burnByGame: Array<SummaryBurn & { gameType: GameType | null }>;
+  /** A2：结算销毁按玩法/模式（0..n；各字段之和 = 上面的总数）。 */
+  burnByGame: Array<
+    SummaryBurn & { gameType: GameType | null; gameVariant: string | null; playerCount: number | null }
+  >;
   /** 台费漏收窗口合计（本片）。 */
   entryFeeSkips: EntryFeeSkipsSummary;
-  /** A2：台费漏收按玩法（0..n）；`players` 为该玩法内去重，不可相加。 */
-  entryFeeSkipsByGame: Array<EntryFeeSkipsSummary & { gameType: GameType }>;
+  /** A2：台费漏收按玩法/模式（0..n）；`players` 为该分组内去重，不可相加。 */
+  entryFeeSkipsByGame: Array<
+    EntryFeeSkipsSummary & { gameType: GameType; gameVariant: string | null; playerCount: number | null }
+  >;
   /** 记牌器购买窗口合计（记牌器收费片）。 */
   cardCounterPurchases: CardCounterPurchasesSummary[];
   /** 记牌器使用窗口合计（记牌器收费片）。 */
@@ -305,6 +315,8 @@ function toAdminOpsRow(row: Record<string, unknown>): AdminOpsRow {
     actionId: String(row['actionId']),
     source: String(row['source']),
     gameType: toGameTypeOrNull(row['gameType'], 'currency_ops.game_type'),
+    gameVariant: toNullableString(row['gameVariant']),
+    playerCount: toNullableSafeInt(row['playerCount'], 'currency_ops.player_count'),
     actor: toNullableString(row['actor']),
     reason: toNullableString(row['reason']),
     refId: toNullableString(row['refId']),
@@ -356,6 +368,14 @@ export class FinanceQueryService {
     if (filter.gameType !== undefined) {
       conds.push('o.game_type = ?');
       params.push(filter.gameType);
+    }
+    if (filter.gameVariant !== undefined) {
+      conds.push('o.game_variant = ?');
+      params.push(filter.gameVariant);
+    }
+    if (filter.playerCount !== undefined) {
+      conds.push('o.player_count = ?');
+      params.push(filter.playerCount);
     }
     if (filter.actor !== undefined) {
       conds.push('o.actor = ?');
@@ -485,9 +505,13 @@ export class FinanceQueryService {
       new Date(from),
       new Date(to),
     ])) as Array<Record<string, unknown>>;
-    const burnByGame: Array<SummaryBurn & { gameType: GameType | null }> = burnByGameRows.map(
+    const burnByGame: Array<
+      SummaryBurn & { gameType: GameType | null; gameVariant: string | null; playerCount: number | null }
+    > = burnByGameRows.map(
       (row) => ({
         gameType: toGameTypeOrNull(row['k'], 'summary.burnByGame.game_type'),
+        gameVariant: toNullableString(row['variant']),
+        playerCount: toNullableSafeInt(row['player_count'], 'summary.burnByGame.player_count'),
         residue: toNumberValue(row['residue'], 'summary.burnByGame.residue'),
         rake: toNumberValue(row['rake'], 'summary.burnByGame.rake'),
         unrecordedOps: toNumberValue(row['unrecordedOps'], 'summary.burnByGame.unrecordedOps'),
@@ -497,7 +521,9 @@ export class FinanceQueryService {
       new Date(from),
       new Date(to),
     ])) as Array<Record<string, unknown>>;
-    const entryFeeSkipsByGame: Array<EntryFeeSkipsSummary & { gameType: GameType }> =
+    const entryFeeSkipsByGame: Array<
+      EntryFeeSkipsSummary & { gameType: GameType; gameVariant: string | null; playerCount: number | null }
+    > =
       skipByGameRows.map((row) => {
         const gameType = toGameTypeOrNull(row['k'], 'summary.entryFeeSkipsByGame.game_type');
         if (gameType === null) {
@@ -505,6 +531,8 @@ export class FinanceQueryService {
         }
         return {
           gameType,
+          gameVariant: toNullableString(row['variant']),
+          playerCount: toNullableSafeInt(row['player_count'], 'summary.entryFeeSkipsByGame.player_count'),
           cnt: toNumberValue(row['cnt'], 'summary.entryFeeSkipsByGame.cnt'),
           players: toNumberValue(row['players'], 'summary.entryFeeSkipsByGame.players'),
           amount: toNumberValue(row['amount'], 'summary.entryFeeSkipsByGame.amount'),

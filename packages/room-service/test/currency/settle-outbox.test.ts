@@ -130,6 +130,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
       'doudizhu',
       undefined,
+      3,
     );
   });
 
@@ -195,6 +196,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
       'mahjong',
       'xlch',
+      4,
     );
   });
 
@@ -218,6 +220,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
       'mahjong',
       'xzdd',
+      4,
     );
   });
 
@@ -513,7 +516,7 @@ describe('自重排链：10s 常量周期 + 关停闸（照 rooms.reaper 成例�
     const h = makeHarness();
     const entry = moneyEntry({ gameType: 'paodekuai', createdAt: 0 });
     const beforeDropped = (await exactSeriesValue(currencySettleResultTotal, {
-      result: 'dropped', game_type: 'paodekuai',
+      result: 'dropped', game_type: 'paodekuai', variant: '', player_count: '3',
     })) ?? 0;
     const beforeMoney = (await exactSeriesValue(recordWriteFailuresTotal, {
       game_type: 'paodekuai', kind: 'money_delta',
@@ -522,7 +525,7 @@ describe('自重排链：10s 常量周期 + 关停闸（照 rooms.reaper 成例�
     await h.svc.resendRecordMoneyOutboxEntry('f1', entry as never, Date.now());
 
     expect(await exactSeriesValue(currencySettleResultTotal, {
-      result: 'dropped', game_type: 'paodekuai',
+      result: 'dropped', game_type: 'paodekuai', variant: '', player_count: '3',
     })).toBe(beforeDropped + 1);
     expect(await exactSeriesValue(recordWriteFailuresTotal, {
       game_type: 'paodekuai', kind: 'money_delta',

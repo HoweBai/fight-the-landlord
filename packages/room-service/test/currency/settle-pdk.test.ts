@@ -162,6 +162,7 @@ describe('pdk 结算：2/3/4 人向量（Task 2.5）', () => {
       'paodekuai',
       // 血流 T19：第三参 = 变体（pdk 恒 undefined —— 调用形状零变化）。
       undefined,
+      2,
     );
   });
 
@@ -307,7 +308,7 @@ describe('pdk 结算：2/3/4 人向量（Task 2.5）', () => {
       applyOk(req.actionId, req.entries, { u0: 1000, u1: 1000, u2: 1000 }),
     );
     const okBefore = (await exactSeriesValue(currencySettleResultTotal, {
-      result: 'ok', game_type: 'paodekuai',
+      result: 'ok', game_type: 'paodekuai', variant: '', player_count: '3',
     })) ?? 0;
     const residueBefore = (await exactSeriesValue(currencySettleResidueTotal, {
       game_type: 'paodekuai',
@@ -316,7 +317,7 @@ describe('pdk 结算：2/3/4 人向量（Task 2.5）', () => {
     await h.svc.settle(input);
 
     expect(await exactSeriesValue(currencySettleResultTotal, {
-      result: 'ok', game_type: 'paodekuai',
+      result: 'ok', game_type: 'paodekuai', variant: '', player_count: '3',
     })).toBe(okBefore + 1);
     const residueAfter = await exactSeriesValue(currencySettleResidueTotal, {
       game_type: 'paodekuai',

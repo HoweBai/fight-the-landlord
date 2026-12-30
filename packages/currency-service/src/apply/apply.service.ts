@@ -7,6 +7,7 @@ import {
   ErrCode,
   currencyApplyHash,
   isGameScopedCurrencySource,
+  isMahjongVariant,
   normalizeOwnerType,
   validateCurrencyApply,
   type CurrencyApplyResponse,
@@ -64,8 +65,8 @@ import { agentHookFailuresTotal } from '../agent/agent.metrics';
 
 /** 一次 apply = 一行 ops（§2.10 DDL 列序逐字；`created_at` 走列默认值）。 */
 const OPS_INSERT_SQL =
-  'INSERT INTO `currency_ops` (`action_id`, `request_hash`, `source`, `game_type`, `actor`, `reason`, `ref_id`, `trace_id`, `burned_residue`, `burned_rake`, `burned_penalty`) ' +
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  'INSERT INTO `currency_ops` (`action_id`, `request_hash`, `source`, `game_type`, `game_variant`, `player_count`, `actor`, `reason`, `ref_id`, `trace_id`, `burned_residue`, `burned_rake`, `burned_penalty`) ' +
+  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
 /**
  * A2（spec D4）：游戏相关来源的落库玩法；非游戏来源一律 NULL（未标注）。
@@ -75,6 +76,27 @@ const OPS_INSERT_SQL =
  */
 function storedGameType(source: string, gameType: GameType | undefined): GameType | null {
   return isGameScopedCurrencySource(source) ? (gameType ?? DEFAULT_GAME_TYPE) : null;
+}
+
+/** 2026-12-30 夜：模式维度落库（仅游戏相关来源；变体仅麻将合法值；人数 2..4）。 */
+function storedGameVariant(
+  source: string,
+  gameType: GameType | undefined,
+  gameVariant: unknown,
+): string | null {
+  if (!isGameScopedCurrencySource(source)) return null;
+  const effectiveType = gameType ?? DEFAULT_GAME_TYPE;
+  return effectiveType === 'mahjong' && isMahjongVariant(gameVariant) ? gameVariant : null;
+}
+
+function storedPlayerCount(source: string, playerCount: unknown): number | null {
+  if (!isGameScopedCurrencySource(source)) return null;
+  return typeof playerCount === 'number' &&
+    Number.isInteger(playerCount) &&
+    playerCount >= 2 &&
+    playerCount <= 4
+    ? playerCount
+    : null;
 }
 
 /** 重放判定：读幂等锚（新事务；不复用已回滚事务的连接/快照）。 */
@@ -280,6 +302,8 @@ export class ApplyService {
       refId?: string;
       burn?: { residue: number; rake: number; penalty?: number };
       gameType?: GameType;
+      gameVariant?: string;
+      playerCount?: number;
       meta?: { traceId: string };
     };
     try {
@@ -312,6 +336,8 @@ export class ApplyService {
           requestHash,
           request.source,
           storedGameType(request.source, request.gameType),
+          storedGameVariant(request.source, request.gameType, request.gameVariant),
+          storedPlayerCount(request.source, request.playerCount),
           request.actor ?? null,
           request.reason ?? null,
           request.refId ?? null,
