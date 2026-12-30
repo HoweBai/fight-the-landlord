@@ -229,6 +229,17 @@ describe('完整键清单与客户端子集', () => {
       'game.mahjong.risk.sx.minGames',
       'game.mahjong.risk.ermj.winRateThreshold',
       'game.mahjong.risk.ermj.minGames',
+      // C3 资金异常阈值（2026-12-30 第三批 T5）
+      'risk.fund.sameDeviceMinGames',
+      'risk.fund.window7dDays',
+      'risk.fund.pairMinGames',
+      'risk.fund.pairWinRateThreshold',
+      'risk.fund.pairMinNetWin',
+      'risk.fund.pairFrequencyMinGames',
+      'risk.fund.scanWindowHours',
+      'risk.fund.rakeMinGames',
+      'risk.fund.rakeMinAmount',
+      'risk.fund.opsWindowHours',
     ]);
     expect(CLIENT_CONFIG_KEYS).toEqual([
       'baseScoreLevels', 'friendRoomEnabled', 'freeRoomEnabled', 'goldRoomEnabled',
@@ -927,9 +938,9 @@ const MAHJONG_VARIANT_KEYS = [
   'game.levels.mahjong.xlch',
 ] as const;
 
-describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 212 与解析', () => {
-  it('CONFIG_KEYS 恰 212，麻将新 78 键在场、旧 12 键缺席', () => {
-    expect(CONFIG_KEYS).toHaveLength(212);
+describe('麻将七变体完整平行配置 + 斗地主 2 人开关：键面 222 与解析', () => {
+  it('CONFIG_KEYS 恰 222，麻将新 78 键在场、旧 12 键缺席', () => {
+    expect(CONFIG_KEYS).toHaveLength(222);
     for (const key of MAHJONG_VARIANT_KEYS) expect(CONFIG_KEYS).toContain(key);
     for (const key of [
       'game.mahjong.sx.enabled',
@@ -1126,7 +1137,7 @@ describe('红中变体配置键与规则预设互斥', () => {
     }
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xzdd_hz');
     expect(CONFIG_KEYS).toContain('game.levels.mahjong.xlch_hz');
-    expect(CONFIG_KEYS.slice(-63)).toEqual([
+    expect(CONFIG_KEYS.slice(-73)).toEqual([
       ...['xzdd_hz', 'xlch_hz', 'ermj'].flatMap((v) => [
         `game.mahjong.${v}.enabled`,
         `game.mahjong.${v}.freeRoomEnabled`,
@@ -1160,6 +1171,16 @@ describe('红中变体配置键与规则预设互斥', () => {
         `game.mahjong.risk.${v}.winRateThreshold`,
         `game.mahjong.risk.${v}.minGames`,
       ]),
+      'risk.fund.sameDeviceMinGames',
+      'risk.fund.window7dDays',
+      'risk.fund.pairMinGames',
+      'risk.fund.pairWinRateThreshold',
+      'risk.fund.pairMinNetWin',
+      'risk.fund.pairFrequencyMinGames',
+      'risk.fund.scanWindowHours',
+      'risk.fund.rakeMinGames',
+      'risk.fund.rakeMinAmount',
+      'risk.fund.opsWindowHours',
     ]);
     expect(parseConfigValue('game.mahjong.xzdd_hz.enabled', true)).toBe(true);
     expect(parseConfigValue('game.mahjong.xlch_hz.entryMultiplier', 10)).toBe(10);
@@ -1283,5 +1304,43 @@ describe('麻将按变体风控阈值键（2026-12-30 第三批 T4）：game.mah
       expect(() => parseConfigValue(min, 0)).toThrow(min);
       expect(() => parseConfigValue(min, '100')).toThrow(min);
     }
+  });
+});
+
+
+describe('C3 资金异常阈值与窗口键（2026-12-30 第三批 T5）：risk.fund.*', () => {
+  const INT_BOUNDS: ReadonlyArray<readonly [ConfigKey, number, number]> = [
+    ['risk.fund.sameDeviceMinGames', 1, 100_000],
+    ['risk.fund.window7dDays', 1, 365],
+    ['risk.fund.pairMinGames', 1, 100_000],
+    ['risk.fund.pairMinNetWin', 1, 100_000_000],
+    ['risk.fund.pairFrequencyMinGames', 1, 100_000],
+    ['risk.fund.scanWindowHours', 1, 168],
+    ['risk.fund.rakeMinGames', 1, 100_000],
+    ['risk.fund.rakeMinAmount', 1, 100_000_000],
+    ['risk.fund.opsWindowHours', 1, 168],
+  ];
+
+  it('10 键在场；9 个整数键合法/越界/非整数/字符串校验（错误文案带键名）', () => {
+    for (const [key, min, max] of INT_BOUNDS) {
+      expect(CONFIG_KEYS).toContain(key);
+      expect(parseConfigValue(key, min), `${key} min`).toBe(min);
+      expect(parseConfigValue(key, max), `${key} max`).toBe(max);
+      expect(() => parseConfigValue(key, min - 1), `${key} below`).toThrow(key);
+      expect(() => parseConfigValue(key, max + 1), `${key} above`).toThrow(key);
+      expect(() => parseConfigValue(key, 1.5), `${key} float`).toThrow(key);
+      expect(() => parseConfigValue(key, String(min)), `${key} string`).toThrow(key);
+    }
+  });
+
+  it('pairWinRateThreshold 复用两位小数胜率校验（错误文案带键名）', () => {
+    const key: ConfigKey = 'risk.fund.pairWinRateThreshold';
+    expect(CONFIG_KEYS).toContain(key);
+    expect(parseConfigValue(key, 0.5)).toBe(0.5);
+    expect(parseConfigValue(key, 0.8)).toBe(0.8);
+    expect(parseConfigValue(key, 1)).toBe(1);
+    expect(() => parseConfigValue(key, 0.785)).toThrow(key);
+    expect(() => parseConfigValue(key, 0.49)).toThrow(key);
+    expect(() => parseConfigValue(key, '0.8')).toThrow(key);
   });
 });

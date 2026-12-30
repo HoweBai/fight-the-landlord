@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { GameType } from '@fight-the-landlord/protocol';
 import type { ScanReason } from './reviews.service';
+import { FUND_DEFAULTS } from './fund-defaults';
 
 /**
  * C3 资金异常检测 —— 四信号的**只读采集与判定**（spec
@@ -33,29 +34,32 @@ import type { ScanReason } from './reviews.service';
  *  全部按记录 `ended_at` 计数（DDZ `DATETIME(3)` ⇒ 绑 Date；PDK `BIGINT` ⇒ 绑 number ms）。
  */
 
-// ─── 常量（spec §5.2；测试侧独立誊写）────────────────────────────────────────
+// ─── 常量（spec §5.2；默认值单一来源 = fund-defaults.ts）────────────────────────
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** 7d 窗（`sameDevice` / `pairWinRate`）。 */
-export const FUND_WINDOW_7D_MS = 7 * 24 * 60 * 60 * 1000;
+export const FUND_WINDOW_7D_MS = FUND_DEFAULTS.window7dDays * DAY_MS;
 /** 「24h」口径的**扫窗** 26h（24h + 2h 晚到/相位余量；spec D3）。 */
-export const FUND_SCAN_WINDOW_24H_MS = 26 * 60 * 60 * 1000;
+export const FUND_SCAN_WINDOW_24H_MS = FUND_DEFAULTS.scanWindowHours * HOUR_MS;
 /** 结算 op 扫窗 27h（26h + settle outbox 1h TTL；spec D13）。 */
-export const FUND_OPS_WINDOW_MS = 27 * 60 * 60 * 1000;
+export const FUND_OPS_WINDOW_MS = FUND_DEFAULTS.opsWindowHours * HOUR_MS;
 
 /** 同设备同桌最少局数（U7：7d≥3）。 */
-export const FUND_SAME_DEVICE_MIN_GAMES = 3;
+export const FUND_SAME_DEVICE_MIN_GAMES = FUND_DEFAULTS.sameDeviceMinGames;
 /** 对子胜率最少局数（U7：7d≥5）。 */
-export const FUND_PAIR_MIN_GAMES_7D = 5;
+export const FUND_PAIR_MIN_GAMES_7D = FUND_DEFAULTS.pairMinGames;
 /** 对子胜率阈值（U7：≥80%）。 */
-export const FUND_PAIR_WIN_RATE = 0.8;
+export const FUND_PAIR_WIN_RATE = FUND_DEFAULTS.pairWinRateThreshold;
 /** 对子净赢门槛（U7：≥1000 金币）。 */
-export const FUND_PAIR_MIN_NET_WIN = 1000;
+export const FUND_PAIR_MIN_NET_WIN = FUND_DEFAULTS.pairMinNetWin;
 /** 对子频次门槛（U7：24h≥10 局；扫窗 26h）。 */
-export const FUND_PAIR_MIN_GAMES_24H = 10;
+export const FUND_PAIR_MIN_GAMES_24H = FUND_DEFAULTS.pairFrequencyMinGames;
 /** 高抽水最少金币局数（U7：24h≥20 局；扫窗 26h）。 */
-export const FUND_RAKE_MIN_GAMES = 20;
+export const FUND_RAKE_MIN_GAMES = FUND_DEFAULTS.rakeMinGames;
 /** 高抽水金额门槛（U7：抽水上界≥5000 金币）。 */
-export const FUND_RAKE_MIN_AMOUNT = 5000;
+export const FUND_RAKE_MIN_AMOUNT = FUND_DEFAULTS.rakeMinAmount;
 
 /** 每个 `(check, gameType)` 每用户 reasons 上限（spec D10：按玩法分别封顶，防证据互挤）。 */
 export const FUND_MAX_REASONS_PER_CHECK_GAME = 3;
@@ -347,6 +351,20 @@ export interface FundCollection {
 }
 
 /** 采集的可注入面（测试用小窗口/小 cap；生产用默认常量）。 */
+/** C3 阈值读取面最小接口（ConfigCacheService 结构兼容；缺省走 FUND_DEFAULTS）。 */
+export interface FundThresholdReader {
+  riskFundSameDeviceMinGames(): number;
+  riskFundWindow7dDays(): number;
+  riskFundPairMinGames(): number;
+  riskFundPairWinRateThreshold(): number;
+  riskFundPairMinNetWin(): number;
+  riskFundPairFrequencyMinGames(): number;
+  riskFundScanWindowHours(): number;
+  riskFundRakeMinGames(): number;
+  riskFundRakeMinAmount(): number;
+  riskFundOpsWindowHours(): number;
+}
+
 export interface FundScanOptions {
   window7dMs?: number;
   scanWindow24hMs?: number;
@@ -355,7 +373,6 @@ export interface FundScanOptions {
   detailCap?: number;
 }
 
-const HOUR_MS = 60 * 60 * 1000;
 const FUND_CHECK_ORDER: Record<FundCheck, number> = {
   sameDevice: 0,
   pairWinRate: 1,
@@ -423,12 +440,27 @@ interface FundEntry {
 export class FundScanCollector {
   private readonly logger = new Logger(FundScanCollector.name);
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly config?: FundThresholdReader,
+  ) {}
 
   async collect(now: number, opts: FundScanOptions = {}): Promise<FundCollection> {
-    const window7dMs = opts.window7dMs ?? FUND_WINDOW_7D_MS;
-    const scanWindow24hMs = opts.scanWindow24hMs ?? FUND_SCAN_WINDOW_24H_MS;
-    const opsWindowMs = opts.opsWindowMs ?? FUND_OPS_WINDOW_MS;
+    const cfg = this.config;
+    const window7dMs = opts.window7dMs ?? (cfg ? cfg.riskFundWindow7dDays() * DAY_MS : FUND_WINDOW_7D_MS);
+    const scanWindow24hMs =
+      opts.scanWindow24hMs ?? (cfg ? cfg.riskFundScanWindowHours() * HOUR_MS : FUND_SCAN_WINDOW_24H_MS);
+    const opsWindowMs =
+      opts.opsWindowMs ?? (cfg ? cfg.riskFundOpsWindowHours() * HOUR_MS : FUND_OPS_WINDOW_MS);
+    const sameDeviceMinGames = cfg ? cfg.riskFundSameDeviceMinGames() : FUND_SAME_DEVICE_MIN_GAMES;
+    const pairMinGames = cfg ? cfg.riskFundPairMinGames() : FUND_PAIR_MIN_GAMES_7D;
+    const pairWinRate = cfg ? cfg.riskFundPairWinRateThreshold() : FUND_PAIR_WIN_RATE;
+    const pairMinNetWin = cfg ? cfg.riskFundPairMinNetWin() : FUND_PAIR_MIN_NET_WIN;
+    const pairFrequencyMinGames = cfg
+      ? cfg.riskFundPairFrequencyMinGames()
+      : FUND_PAIR_MIN_GAMES_24H;
+    const rakeMinGames = cfg ? cfg.riskFundRakeMinGames() : FUND_RAKE_MIN_GAMES;
+    const rakeMinAmount = cfg ? cfg.riskFundRakeMinAmount() : FUND_RAKE_MIN_AMOUNT;
     const groupCap = opts.groupCap ?? FUND_GROUP_CAP;
     const detailCap = opts.detailCap ?? FUND_DETAIL_CAP;
 
@@ -489,39 +521,39 @@ export class FundScanCollector {
     // 顺序固定（spec §5.4；测试按此钉调用次序）。
     const sameDeviceDdz = await run<SameDeviceRow>(
       FUND_SAME_DEVICE_DDZ_SQL,
-      [from7d, nowDate, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      [from7d, nowDate, from7d, from7d, sameDeviceMinGames, groupCap + 1],
       'doudizhu',
       groupCap,
     );
     const sameDevicePdk = await run<SameDeviceRow>(
       FUND_SAME_DEVICE_PDK_SQL,
       // 前两参 = PDK BIGINT ended_at（number）；后两参 = user_devices DATETIME last_seen_at（Date）。
-      [from7dMs, nowMs, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      [from7dMs, nowMs, from7d, from7d, sameDeviceMinGames, groupCap + 1],
       'paodekuai',
       groupCap,
     );
     const sameDeviceDdz2 = await run<SameDeviceRow>(
       FUND_SAME_DEVICE_DDZ2_SQL,
       // 同上：DDZ2 ended_at 是 BIGINT（number），user_devices 是 DATETIME（Date）。
-      [from7dMs, nowMs, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      [from7dMs, nowMs, from7d, from7d, sameDeviceMinGames, groupCap + 1],
       'doudizhu',
       groupCap,
     );
     const pairRows = await run<PairRow>(
       FUND_PAIR_PDK_SQL,
-      [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
+      [now - scanWindow24hMs, now - window7dMs, now, pairMinGames, groupCap + 1],
       'paodekuai',
       groupCap,
     );
     const pairDdz2Rows = await run<PairRow>(
       FUND_PAIR_DDZ2_SQL,
-      [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
+      [now - scanWindow24hMs, now - window7dMs, now, pairMinGames, groupCap + 1],
       'doudizhu',
       groupCap,
     );
     const countsDdz = await run<CountRow>(
       FUND_RAKE_COUNTS_DDZ_SQL,
-      [from26h, nowDate, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      [from26h, nowDate, rakeMinGames, groupCap + 1],
       'doudizhu',
       groupCap,
     );
@@ -533,7 +565,7 @@ export class FundScanCollector {
     );
     const countsDdz2 = await run<CountRow>(
       FUND_RAKE_COUNTS_DDZ2_SQL,
-      [from26hMs, nowMs, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      [from26hMs, nowMs, rakeMinGames, groupCap + 1],
       'doudizhu',
       groupCap,
     );
@@ -545,7 +577,7 @@ export class FundScanCollector {
     );
     const countsPdk = await run<CountRow>(
       FUND_RAKE_COUNTS_PDK_SQL,
-      [from26hMs, nowMs, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      [from26hMs, nowMs, rakeMinGames, groupCap + 1],
       'paodekuai',
       groupCap,
     );
@@ -558,19 +590,19 @@ export class FundScanCollector {
     const sameDeviceMahjong = await run<SameDeviceRow>(
       FUND_SAME_DEVICE_MAHJONG_SQL,
       // 前两参 = 麻将 BIGINT ended_at（number）；后两参 = user_devices DATETIME（Date）。
-      [from7dMs, nowMs, from7d, from7d, FUND_SAME_DEVICE_MIN_GAMES, groupCap + 1],
+      [from7dMs, nowMs, from7d, from7d, sameDeviceMinGames, groupCap + 1],
       'mahjong',
       groupCap,
     );
     const pairMahjong = await run<PairRow>(
       FUND_PAIR_MAHJONG_SQL,
-      [now - scanWindow24hMs, now - window7dMs, now, FUND_PAIR_MIN_GAMES_7D, groupCap + 1],
+      [now - scanWindow24hMs, now - window7dMs, now, pairMinGames, groupCap + 1],
       'mahjong',
       groupCap,
     );
     const countsMahjong = await run<CountRow>(
       FUND_RAKE_COUNTS_MAHJONG_SQL,
-      [from26hMs, nowMs, FUND_RAKE_MIN_GAMES, groupCap + 1],
+      [from26hMs, nowMs, rakeMinGames, groupCap + 1],
       'mahjong',
       groupCap,
     );
@@ -615,7 +647,7 @@ export class FundScanCollector {
     ] as const) {
       for (const row of rows ?? []) {
         const games = toInt(row.games);
-        if (games < FUND_SAME_DEVICE_MIN_GAMES) continue;
+        if (games < sameDeviceMinGames) continue;
         const deviceId = String(row.device_id);
         add(row.user_a, 'sameDevice', gameType, games, `${String(row.user_b)}|${deviceId}`, {
           gameType,
@@ -638,7 +670,7 @@ export class FundScanCollector {
     const addPairSignals = (rows: PairRow[] | null, gameType: GameType): void => {
       for (const row of rows ?? []) {
         const games = toInt(row.games_7d);
-        if (games < FUND_PAIR_MIN_GAMES_7D) continue;
+        if (games < pairMinGames) continue;
         const winsA = toInt(row.wins_a);
         const winsB = toInt(row.wins_b);
         const netA = toInt(row.net_a);
@@ -648,7 +680,7 @@ export class FundScanCollector {
         const winRate = wins / games;
         const netWin = winsA >= winsB ? netA : netB;
 
-        if (winRate >= FUND_PAIR_WIN_RATE && netWin >= FUND_PAIR_MIN_NET_WIN) {
+        if (winRate >= pairWinRate && netWin >= pairMinNetWin) {
           add(row.user_a, 'pairWinRate', gameType, netWin, String(row.user_b), {
             gameType,
             playerCount: 2,
@@ -674,7 +706,7 @@ export class FundScanCollector {
         }
 
         const games24h = toInt(row.games_24h);
-        if (games24h >= FUND_PAIR_MIN_GAMES_24H) {
+        if (games24h >= pairFrequencyMinGames) {
           add(row.user_a, 'pairFrequency', gameType, games24h, String(row.user_b), {
             gameType,
             playerCount: 2,
@@ -760,7 +792,7 @@ export class FundScanCollector {
       }
       const qualifying = new Map<string, number>();
       for (const [userId, games] of gamesByUser) {
-        if (games >= FUND_RAKE_MIN_GAMES) qualifying.set(userId, games);
+        if (games >= rakeMinGames) qualifying.set(userId, games);
       }
       if (qualifying.size === 0) continue;
       const rakeUpper = new Map<string, number>();
@@ -773,7 +805,7 @@ export class FundScanCollector {
       }
       for (const [userId, games] of qualifying) {
         const rakeUpperBound = rakeUpper.get(userId) ?? 0;
-        if (rakeUpperBound < FUND_RAKE_MIN_AMOUNT) continue;
+        if (rakeUpperBound < rakeMinAmount) continue;
         add(userId, 'highRake', gameType, rakeUpperBound, '', {
           gameType,
           windowHours: windowHours24h,

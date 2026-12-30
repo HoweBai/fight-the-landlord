@@ -969,6 +969,77 @@ describe('麻将按变体风控键（2026-12-30 第三批 T4）：variant → pl
   });
 });
 
+describe('C3 资金异常阈值键（2026-12-30 第三批 T5）：risk.fund.* → 默认', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const INT_GETTERS: ReadonlyArray<
+    readonly [ConfigKey, number, number, (c: ConfigCacheService) => number]
+  > = [
+    ['risk.fund.sameDeviceMinGames', 1, 100_000, (c) => c.riskFundSameDeviceMinGames()],
+    ['risk.fund.window7dDays', 1, 365, (c) => c.riskFundWindow7dDays()],
+    ['risk.fund.pairMinGames', 1, 100_000, (c) => c.riskFundPairMinGames()],
+    ['risk.fund.pairMinNetWin', 1, 100_000_000, (c) => c.riskFundPairMinNetWin()],
+    ['risk.fund.pairFrequencyMinGames', 1, 100_000, (c) => c.riskFundPairFrequencyMinGames()],
+    ['risk.fund.scanWindowHours', 1, 168, (c) => c.riskFundScanWindowHours()],
+    ['risk.fund.rakeMinGames', 1, 100_000, (c) => c.riskFundRakeMinGames()],
+    ['risk.fund.rakeMinAmount', 1, 100_000_000, (c) => c.riskFundRakeMinAmount()],
+    ['risk.fund.opsWindowHours', 1, 168, (c) => c.riskFundOpsWindowHours()],
+  ];
+
+  it('10 键合法逐值生效（含两端）；非法/缺失 ⇒ 代码默认', async () => {
+    for (const [key, min, max, read] of INT_GETTERS) {
+      const atMin = await cachedWith({ [key]: min } as never);
+      expect(read(atMin), `${key} min`).toBe(min);
+      atMin.onApplicationShutdown();
+      const atMax = await cachedWith({ [key]: max } as never);
+      expect(read(atMax), `${key} max`).toBe(max);
+      atMax.onApplicationShutdown();
+      for (const bad of [min - 1, max + 1, 1.5, String(min), null, true]) {
+        const invalid = await cachedWith({ [key]: bad } as never);
+        const fromBad = read(invalid);
+        invalid.onApplicationShutdown();
+        const missing = await cachedWith({});
+        const fromMissing = read(missing);
+        missing.onApplicationShutdown();
+        expect(fromBad, `${key} bad=${JSON.stringify(bad)}`).toBe(fromMissing);
+        expect(Number.isInteger(fromBad)).toBe(true);
+      }
+    }
+
+    const win = await cachedWith({ 'risk.fund.pairWinRateThreshold': 0.9 });
+    expect(win.riskFundPairWinRateThreshold()).toBe(0.9);
+    win.onApplicationShutdown();
+    for (const bad of [0.785, 0.49, '0.8', null, true]) {
+      const invalid = await cachedWith({ 'risk.fund.pairWinRateThreshold': bad } as never);
+      expect(invalid.riskFundPairWinRateThreshold(), JSON.stringify(bad)).toBe(0.8);
+      invalid.onApplicationShutdown();
+    }
+  });
+
+  it('默认值 = 当前常量（3/7/5/0.8/1000/10/26/20/5000/27）；快照 null 安全回落', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockRejectedValue(transportDown());
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    expect(cache.riskFundSameDeviceMinGames()).toBe(3);
+    expect(cache.riskFundWindow7dDays()).toBe(7);
+    expect(cache.riskFundPairMinGames()).toBe(5);
+    expect(cache.riskFundPairWinRateThreshold()).toBe(0.8);
+    expect(cache.riskFundPairMinNetWin()).toBe(1000);
+    expect(cache.riskFundPairFrequencyMinGames()).toBe(10);
+    expect(cache.riskFundScanWindowHours()).toBe(26);
+    expect(cache.riskFundRakeMinGames()).toBe(20);
+    expect(cache.riskFundRakeMinAmount()).toBe(5000);
+    expect(cache.riskFundOpsWindowHours()).toBe(27);
+    cache.onApplicationShutdown();
+  });
+});
+
 describe('跑得快风控键（2026-10-25）：新键 → 斗地主 → 默认', () => {
   beforeEach(() => {
     vi.useFakeTimers();

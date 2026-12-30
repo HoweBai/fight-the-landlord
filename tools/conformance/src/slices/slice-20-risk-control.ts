@@ -150,7 +150,7 @@ const K_MJ_P2_MIN = 'game.mahjong.risk.player2.minGames';
 const K_MJ_P4_WIN = 'game.mahjong.risk.player4.winRateThreshold';
 const K_MJ_P4_MIN = 'game.mahjong.risk.player4.minGames';
 
-/** 四十一风控键的**种子态**（① 组逐值断言；规格 §2.1-3 表 + 跑得快/斗地主按人数与自动限流）。 */
+/** 五十一风控键的**种子态**（① 组逐值断言；规格 §2.1-3 表 + 跑得快/斗地主按人数与自动限流）。 */
 const RISK_SEED_VALUES: ReadonlyArray<readonly [string, unknown]> = [
   [K_PRED_SAME_DEVICE, false],
   [K_PRED_SAME_IP, false],
@@ -193,6 +193,16 @@ const RISK_SEED_VALUES: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.risk.sx.minGames', 100],
   ['game.mahjong.risk.ermj.winRateThreshold', 0.8],
   ['game.mahjong.risk.ermj.minGames', 100],
+  ['risk.fund.sameDeviceMinGames', 3],
+  ['risk.fund.window7dDays', 7],
+  ['risk.fund.pairMinGames', 5],
+  ['risk.fund.pairWinRateThreshold', 0.8],
+  ['risk.fund.pairMinNetWin', 1000],
+  ['risk.fund.pairFrequencyMinGames', 10],
+  ['risk.fund.scanWindowHours', 26],
+  ['risk.fund.rakeMinGames', 20],
+  ['risk.fund.rakeMinAmount', 5000],
+  ['risk.fund.opsWindowHours', 27],
 ];
 
 /** 总键数取自 protocol 单一真源（加键时自动跟随；本片合并记牌器片后自动为 50）。 */
@@ -771,7 +781,7 @@ export async function runSlice20(): Promise<Checks> {
     /* ════════════════════════════════════════════════════════════════════
      * ① 配置面（§6.2-1）
      * ════════════════════════════════════════════════════════════════════ */
-    step(`① 配置面：${TOTAL_CONFIG_KEYS} 键在场 + 41 风控键种子逐值 + 非法写入（0.785）⇒ 400 且不落库`);
+    step(`① 配置面：${TOTAL_CONFIG_KEYS} 键在场 + 51 风控键种子逐值 + 非法写入（0.785）⇒ 400 且不落库`);
     const g1Cfg = await adminGetConfig<AdminConfigData>(s.adminToken);
     checks.eq(g1Cfg.body?.code, ErrCode.OK, '① GET /api/admin/config ⇒ code 0');
     const g1Keys = Object.keys(g1Cfg.body?.data?.config ?? {});
@@ -792,7 +802,7 @@ export async function runSlice20(): Promise<Checks> {
     const g1SeedActual = RISK_SEED_VALUES.map(([k]) => [k, g1Cfg.body?.data?.config?.[k]?.value]);
     checks.that(
       JSON.stringify(g1SeedActual) === JSON.stringify(RISK_SEED_VALUES.map(([k, v]) => [k, v])),
-      `① 四十一风控键种子逐值（sameDevice/sameIp=false · ddzWinRate=0.8 · ddzMinGames=100 · pdkWinRate=0.8 · pdkMinGames=100 · p2/p3/p4=0.8/100 · pdkAutoThrottleScore=50 · deviceLimit=3 · windowDays=30 · autoThrottle=true · retention=365 · mjWinRate=0.8 · mjMinGames=100 · mjP2/P4=0.8/100）—— 实际 ${JSON.stringify(g1SeedActual)}`,
+      `① 五十一风控键种子逐值（sameDevice/sameIp=false · ddzWinRate=0.8 · ddzMinGames=100 · pdkWinRate=0.8 · pdkMinGames=100 · p2/p3/p4=0.8/100 · pdkAutoThrottleScore=50 · deviceLimit=3 · windowDays=30 · autoThrottle=true · retention=365 · mjWinRate=0.8 · mjMinGames=100 · mjP2/P4=0.8/100）—— 实际 ${JSON.stringify(g1SeedActual)}`,
     );
     // 非法写入（域外/三位小数都非法；0.785 是规格 §2.1-3 的点名样本）⇒ 400 且**不落库**。
     const g1Illegal = await adminPutConfig(K_WIN_RATE, 0.785, s.adminToken);

@@ -84,6 +84,10 @@ import {
   MAHJONG_VARIANT_RISK_CONFIG_KEYS,
   MAHJONG_VARIANT_RISK_PARENT_KEYS,
 } from '../src/migrations/1799900000003-MahjongVariantRiskConfig';
+import {
+  FundScanThresholdConfig1799900000004,
+  FUND_SCAN_THRESHOLD_CONFIG_KEYS,
+} from '../src/migrations/1799900000004-FundScanThresholdConfig';
 import { PdkRiskPlayerCountSeed1797000000006 } from '../src/migrations/1797000000006-PdkRiskPlayerCountSeed';
 import { AgentInviteRequired1798700000000 } from '../src/migrations/1798700000000-AgentInviteRequiredSeed';
 import { MahjongXlchConfig1798800000000 } from '../src/migrations/1798800000000-MahjongXlchConfig';
@@ -3032,5 +3036,62 @@ describe('麻将按变体风控阈值种子迁移（1799900000003）', () => {
     expect(seeded.get('game.mahjong.risk.ermj.minGames')).toBe(30);
     expect(seeded.get('game.mahjong.risk.tdh.winRateThreshold')).toBe(0.8);
     expect(seeded.get('game.mahjong.risk.tdh.minGames')).toBe(100);
+  });
+});
+
+
+describe('C3 资金异常阈值种子迁移（1799900000004）', () => {
+  it('up 种子 10 键默认值（= 原 fund-scan 常量）；down 删除 10 键', async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const runner = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (sql.includes('MAX(')) return [{ maxVersion: 1799900000003 }];
+        return undefined;
+      },
+    } as unknown as QueryRunner;
+    const m = new FundScanThresholdConfig1799900000004();
+    expect(m.name).toBe('FundScanThresholdConfig1799900000004');
+    await m.up(runner);
+    const insert = calls.find((c) => c.sql.includes('INSERT IGNORE'))!;
+    const params = insert.params ?? [];
+    expect(params).toHaveLength(FUND_SCAN_THRESHOLD_CONFIG_KEYS.length * 4);
+    const seeded = new Map<string, { value: unknown; version: unknown; updatedBy: unknown }>();
+    for (let i = 0; i < params.length; i += 4) {
+      seeded.set(String(params[i]), {
+        value: JSON.parse(String(params[i + 1])),
+        version: params[i + 2],
+        updatedBy: params[i + 3],
+      });
+    }
+    const expected: Record<string, unknown> = {
+      'risk.fund.sameDeviceMinGames': 3,
+      'risk.fund.window7dDays': 7,
+      'risk.fund.pairMinGames': 5,
+      'risk.fund.pairWinRateThreshold': 0.8,
+      'risk.fund.pairMinNetWin': 1000,
+      'risk.fund.pairFrequencyMinGames': 10,
+      'risk.fund.scanWindowHours': 26,
+      'risk.fund.rakeMinGames': 20,
+      'risk.fund.rakeMinAmount': 5000,
+      'risk.fund.opsWindowHours': 27,
+    };
+    expect([...seeded.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [key, value] of Object.entries(expected)) {
+      expect(seeded.get(key), key).toEqual({
+        value,
+        version: 1799900000003,
+        updatedBy: 'seed',
+      });
+    }
+
+    const downCalls: Array<{ sql: string; params?: unknown[] }> = [];
+    await m.down({
+      query: async (sql: string, p?: unknown[]) => {
+        downCalls.push({ sql, params: p });
+        return undefined;
+      },
+    } as unknown as QueryRunner);
+    expect(downCalls[0]!.params).toEqual([...FUND_SCAN_THRESHOLD_CONFIG_KEYS]);
   });
 });

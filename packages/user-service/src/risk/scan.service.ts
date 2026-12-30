@@ -214,7 +214,7 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
     private readonly configCache: ConfigCacheService,
     private readonly reviews: ReviewsService,
   ) {
-    this.fundScan = new FundScanCollector(dataSource);
+    this.fundScan = new FundScanCollector(dataSource, configCache);
   }
 
   onModuleInit(): void {

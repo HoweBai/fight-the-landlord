@@ -455,6 +455,17 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.risk.sx.minGames', 100],
   ['game.mahjong.risk.ermj.winRateThreshold', 0.8],
   ['game.mahjong.risk.ermj.minGames', 100],
+  // C3 资金异常阈值（1799900000004-FundScanThresholdConfig；2026-12-30 第三批 T5）
+  ['risk.fund.sameDeviceMinGames', 3],
+  ['risk.fund.window7dDays', 7],
+  ['risk.fund.pairMinGames', 5],
+  ['risk.fund.pairWinRateThreshold', 0.8],
+  ['risk.fund.pairMinNetWin', 1000],
+  ['risk.fund.pairFrequencyMinGames', 10],
+  ['risk.fund.scanWindowHours', 26],
+  ['risk.fund.rakeMinGames', 20],
+  ['risk.fund.rakeMinAmount', 5000],
+  ['risk.fund.opsWindowHours', 27],
 ];
 
 export function seedDb(): FakePlatformDb {

@@ -1026,7 +1026,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 **上线第一个动作（重要）**：**好友房默认是关闭的**（玩家端不显示「好友房」入口，服务端也拒绝创建/加入）。
 **要开放好友房 ⇒ 上线后第一件事就是来这里把它打开**：找到 `game.doudizhu.friendRoomEnabled`，把值改成 `true` 保存；想再关掉同理。
 
-**212 键配置（196 active + 16 只读旧键）一览**（键名 → 玩家会看到什么）：
+**222 键配置（206 active + 16 只读旧键）一览**（键名 → 玩家会看到什么）：
 
 > 2026-10-24 配置平行化：斗地主与跑得快各有一套场次/好友房/补位/金币经济键。下表列斗地主与平台级键；跑得快对应键见 `docs/games/paodekuai.md` §7.1。旧平台键（`room.*` / `currency.entryMultiplier` / `currency.rakePercent` 等）只读保留，回滚前按 runbook 回填。
 
@@ -1072,6 +1072,16 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `game.mahjong.risk.sx.minGames` | **山西麻将扫描最少局数** | 100 |
 | `game.mahjong.risk.ermj.winRateThreshold` | **二人麻将胜率阈值** | 0.8 |
 | `game.mahjong.risk.ermj.minGames` | **二人麻将扫描最少局数** | 100 |
+| `risk.fund.sameDeviceMinGames` | **C3 同设备同桌最少局数**（7 天窗口） | 3 |
+| `risk.fund.window7dDays` | **C3 7 天窗口（天）** | 7 |
+| `risk.fund.pairMinGames` | **C3 对子最少局数** | 5 |
+| `risk.fund.pairWinRateThreshold` | **C3 对子胜率阈值** | 0.8 |
+| `risk.fund.pairMinNetWin` | **C3 对子净赢门槛（金币）** | 1000 |
+| `risk.fund.pairFrequencyMinGames` | **C3 对子频次最少局数（24h 口径）** | 10 |
+| `risk.fund.scanWindowHours` | **C3 24h 信号扫描窗口（小时）** | 26 |
+| `risk.fund.rakeMinGames` | **C3 高抽水最少金币局数** | 20 |
+| `risk.fund.rakeMinAmount` | **C3 高抽水抽水金额门槛** | 5000 |
+| `risk.fund.opsWindowHours` | **C3 结算 op 扫描窗口（小时）** | 27 |
 | `game.paodekuai.risk.winRateThreshold` | **跑得快胜率检测阈值（回退键）**：仅当对应人数键缺失时生效；与斗地主阈值独立；两个玩法同时命中只记一项胜率分 | 0.8 |
 | `game.paodekuai.risk.minGames` | **跑得快胜率检测的最少局数（回退键）**：仅当对应人数键缺失时生效 | 100 |
 | `game.paodekuai.risk.player2.winRateThreshold` | **2 人跑得快胜率阈值**（2 人基准约 50%；样本按人数独立；含机器人座整局剔除） | 0.8 |

@@ -534,6 +534,16 @@ function makeScanConfig(
         over.winRateThreshold ??
         0.8,
     ),
+    riskFundSameDeviceMinGames: vi.fn(() => 3),
+    riskFundWindow7dDays: vi.fn(() => 7),
+    riskFundPairMinGames: vi.fn(() => 5),
+    riskFundPairWinRateThreshold: vi.fn(() => 0.8),
+    riskFundPairMinNetWin: vi.fn(() => 1000),
+    riskFundPairFrequencyMinGames: vi.fn(() => 10),
+    riskFundScanWindowHours: vi.fn(() => 26),
+    riskFundRakeMinGames: vi.fn(() => 20),
+    riskFundRakeMinAmount: vi.fn(() => 5000),
+    riskFundOpsWindowHours: vi.fn(() => 27),
     riskDeviceLimit: vi.fn(() => over.deviceLimit ?? 3),
     riskDeviceWindowDays: vi.fn(() => over.deviceWindowDays ?? 30),
     riskScanIntervalMs: vi.fn(() => over.intervalMs ?? 3_600_000),
@@ -2095,6 +2105,34 @@ describe('风控片 T5：检测链核心（C16·C17·C18）', () => {
         'highRake',
       ]);
       expect(callsByUser()['u-A']?.score).toBe(75);
+    });
+
+    it('C3 阈值每轮现读：注入配置 getter 后对子命中口径随之变化（ScanService 传 configCache）', async () => {
+      db.fundPair = [
+        {
+          user_a: 'u-A',
+          user_b: 'u-B',
+          games_7d: 5,
+          wins_a: 4,
+          wins_b: 1,
+          net_a: 1500,
+          net_b: -1500,
+          games_24h: 4,
+        },
+      ];
+      const cache = makeScanConfig();
+      await mkSvc(cache).runScanOnce(T0);
+      expect(
+        ((callsByUser()['u-A']?.reasons ?? []) as ScanReason[]).some(
+          (r) => r.check === 'pairWinRate',
+        ),
+      ).toBe(true);
+      expect(cache.riskFundPairWinRateThreshold).toHaveBeenCalled();
+
+      reviews.applyScanResult.mockClear();
+      (cache.riskFundPairWinRateThreshold as ReturnType<typeof vi.fn>).mockReturnValue(0.99);
+      await mkSvc(cache).runScanOnce(T0);
+      expect(callsByUser()['u-A']).toBeUndefined(); // 无命中 ⇒ 不进并集/不落状态机
     });
 
     it('C3 降级：对子 SQL 抛 ⇒ 冻结 paodekuai；ops 抛 ⇒ 三玩法；整轮仍 ok', async () => {

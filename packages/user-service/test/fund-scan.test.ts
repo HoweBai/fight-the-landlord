@@ -964,3 +964,158 @@ describe('C3 FundScanCollector（spec §5.4）', () => {
     expect(reasonsOf(result, 'm-A', 'highRake')).toEqual([]);
   });
 });
+
+// ─── 第三批 T5：C3 阈值/窗口配置化（FundThresholdReader）──────────────────────
+
+describe('C3 阈值配置化（第三批 T5）', () => {
+  type FundCfg = {
+    sameDeviceMinGames?: number;
+    window7dDays?: number;
+    pairMinGames?: number;
+    pairWinRateThreshold?: number;
+    pairMinNetWin?: number;
+    pairFrequencyMinGames?: number;
+    scanWindowHours?: number;
+    rakeMinGames?: number;
+    rakeMinAmount?: number;
+    opsWindowHours?: number;
+  };
+  const makeCfg = (over: FundCfg = {}) => ({
+    riskFundSameDeviceMinGames: () => over.sameDeviceMinGames ?? 3,
+    riskFundWindow7dDays: () => over.window7dDays ?? 7,
+    riskFundPairMinGames: () => over.pairMinGames ?? 5,
+    riskFundPairWinRateThreshold: () => over.pairWinRateThreshold ?? 0.8,
+    riskFundPairMinNetWin: () => over.pairMinNetWin ?? 1000,
+    riskFundPairFrequencyMinGames: () => over.pairFrequencyMinGames ?? 10,
+    riskFundScanWindowHours: () => over.scanWindowHours ?? 26,
+    riskFundRakeMinGames: () => over.rakeMinGames ?? 20,
+    riskFundRakeMinAmount: () => over.rakeMinAmount ?? 5000,
+    riskFundOpsWindowHours: () => over.opsWindowHours ?? 27,
+  });
+
+  it('窗口/阈值配置作用于 SQL params 与 reasons.windowHours', async () => {
+    const db = new FakeFundDb();
+    const collector = new FundScanCollector(db.dataSource as never, makeCfg({
+      window7dDays: 10,
+      scanWindowHours: 30,
+      opsWindowHours: 33,
+      sameDeviceMinGames: 4,
+      pairMinGames: 6,
+      pairFrequencyMinGames: 11,
+      rakeMinGames: 21,
+    }) as never);
+
+    await collector.collect(T0);
+
+    const from10d = new Date(T0 - 10 * DAY_MS);
+    const from30h = new Date(T0 - 30 * HOUR_MS);
+    const from33h = new Date(T0 - 33 * HOUR_MS);
+    expect(db.queries[0]!.params).toEqual([
+      from10d,
+      new Date(T0),
+      from10d,
+      from10d,
+      4,
+      FUND_GROUP_CAP + 1,
+    ]);
+    expect(db.queries[1]!.params).toEqual([
+      T0 - 10 * DAY_MS,
+      T0,
+      from10d,
+      from10d,
+      4,
+      FUND_GROUP_CAP + 1,
+    ]);
+    expect(db.queries[3]!.params).toEqual([
+      T0 - 30 * HOUR_MS,
+      T0 - 10 * DAY_MS,
+      T0,
+      6,
+      FUND_GROUP_CAP + 1,
+    ]);
+    expect(db.queries[5]!.params).toEqual([from30h, new Date(T0), 21, FUND_GROUP_CAP + 1]);
+    expect(db.queries[15]!.params).toEqual([from33h, new Date(T0), FUND_DETAIL_CAP + 1]);
+
+    // reasons.windowHours 跟随配置窗
+    const hitDb = new FakeFundDb();
+    hitDb.sameDeviceDdz = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-1', games: 4 }];
+    hitDb.pair = [{
+      user_a: 'u-A', user_b: 'u-C', games_7d: 6, wins_a: 5, wins_b: 1,
+      net_a: 1500, net_b: -1500, games_24h: 11,
+    }];
+    const hit = await new FundScanCollector(
+      hitDb.dataSource as never,
+      makeCfg({
+        window7dDays: 10,
+        scanWindowHours: 30,
+        sameDeviceMinGames: 4,
+        pairMinGames: 6,
+        pairFrequencyMinGames: 11,
+      }) as never,
+    ).collect(T0);
+    expect(reasonsOf(hit, 'u-A', 'sameDevice')[0]!.detail).toMatchObject({
+      windowHours: 240,
+      games: 4,
+    });
+    expect(reasonsOf(hit, 'u-A', 'pairWinRate')[0]!.detail).toMatchObject({
+      windowHours: 240,
+      games: 6,
+      winRate: 5 / 6,
+    });
+    expect(reasonsOf(hit, 'u-A', 'pairFrequency')[0]!.detail).toMatchObject({
+      windowHours: 30,
+      games: 11,
+    });
+  });
+
+  it('阈值配置作用于 JS 复核（旧边界不再命中；更严阈值阻断，更松阈值放行）', async () => {
+    const strictDb = new FakeFundDb();
+    strictDb.sameDeviceDdz = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-1', games: 3 }];
+    strictDb.pair = [{
+      user_a: 'u-A', user_b: 'u-B', games_7d: 5, wins_a: 4, wins_b: 1,
+      net_a: 1000, net_b: -1000, games_24h: 10,
+    }];
+    strictDb.countsDdz = [{ user_id: 'u-R', games: 20 }];
+    strictDb.refsDdz = [{ user_id: 'u-R', room_code: 'R1', game_version: 1 }];
+    strictDb.ops = [{ ref_id: 'R1:1', burned_rake: 5000 }];
+    const strict = await new FundScanCollector(
+      strictDb.dataSource as never,
+      makeCfg({
+        sameDeviceMinGames: 4,
+        pairWinRateThreshold: 0.9,
+        pairMinNetWin: 2000,
+        pairFrequencyMinGames: 11,
+        rakeMinGames: 21,
+        rakeMinAmount: 6000,
+      }) as never,
+    ).collect(T0);
+    expect(strict.hitUsers).toBe(0);
+    expect(strict.failures).toEqual([]);
+
+    // 放宽配置：原默认门槛恰好 3/5 局 80% 净赢 1000/24h 10 局/高抽水 20 局 5000 可命中
+    const looseDb = new FakeFundDb();
+    looseDb.sameDeviceDdz = [{ user_a: 'u-A', user_b: 'u-B', device_id: 'dev-1', games: 3 }];
+    looseDb.pair = [{
+      user_a: 'u-A', user_b: 'u-B', games_7d: 5, wins_a: 4, wins_b: 1,
+      net_a: 1000, net_b: -1000, games_24h: 10,
+    }];
+    looseDb.countsDdz = [{ user_id: 'u-R', games: 20 }];
+    looseDb.refsDdz = [{ user_id: 'u-R', room_code: 'R1', game_version: 1 }];
+    looseDb.ops = [{ ref_id: 'R1:1', burned_rake: 5000 }];
+    const loose = await new FundScanCollector(
+      looseDb.dataSource as never,
+      makeCfg({
+        sameDeviceMinGames: 3,
+        pairWinRateThreshold: 0.8,
+        pairMinNetWin: 1000,
+        pairFrequencyMinGames: 10,
+        rakeMinGames: 20,
+        rakeMinAmount: 5000,
+      }) as never,
+    ).collect(T0);
+    expect(reasonsOf(loose, 'u-A', 'sameDevice')).toHaveLength(1);
+    expect(reasonsOf(loose, 'u-A', 'pairWinRate')).toHaveLength(1);
+    expect(reasonsOf(loose, 'u-A', 'pairFrequency')).toHaveLength(1);
+    expect(reasonsOf(loose, 'u-R', 'highRake')).toHaveLength(1);
+  });
+});

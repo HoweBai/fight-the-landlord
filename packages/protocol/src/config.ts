@@ -313,6 +313,17 @@ export const CONFIG_KEYS = [
   'game.mahjong.risk.sx.minGames',
   'game.mahjong.risk.ermj.winRateThreshold',
   'game.mahjong.risk.ermj.minGames',
+  /** C3 资金异常阈值与窗口（2026-12-30 第三批 T5）：默认 = 原 fund-scan 常量；非法/缺失回落默认。 */
+  'risk.fund.sameDeviceMinGames',
+  'risk.fund.window7dDays',
+  'risk.fund.pairMinGames',
+  'risk.fund.pairWinRateThreshold',
+  'risk.fund.pairMinNetWin',
+  'risk.fund.pairFrequencyMinGames',
+  'risk.fund.scanWindowHours',
+  'risk.fund.rakeMinGames',
+  'risk.fund.rakeMinAmount',
+  'risk.fund.opsWindowHours',
 ] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
@@ -813,6 +824,11 @@ export function parseConfigValue(key: ConfigKey, value: unknown): unknown {
   if (GAME_RISK_MIN_GAMES_KEYS.includes(key)) return parseMinGames(value, key);
   if (key === 'game.paodekuai.risk.autoThrottleScore') return parseAutoThrottleScore(value);
   if (key === 'currency.reliefThresholdCoins') return parseReliefThresholdCoins(value);
+  if (key === 'risk.fund.pairWinRateThreshold') return parseWinRateThreshold(value, key);
+  if (Object.hasOwn(FUND_INT_KEY_BOUNDS, key)) {
+    const fundIntBounds = FUND_INT_KEY_BOUNDS[key]!;
+    return parseBoundedIntKey(key, value, fundIntBounds.min, fundIntBounds.max);
+  }
   throw new ProtocolError(`未知配置键：${String(key)}`);
 }
 
@@ -1003,6 +1019,30 @@ function parseMinGames(value: unknown, key = 'risk.minGames'): number {
   }
   if (value < 1 || value > 100_000) {
     throw new ProtocolError(`${key} 必须在 1 ≤ n ≤ 100000 范围内`);
+  }
+  return value;
+}
+
+/** C3 资金异常整数键边界（2026-12-30 第三批 T5）。 */
+const FUND_INT_KEY_BOUNDS: Partial<Record<ConfigKey, { min: number; max: number }>> = {
+  'risk.fund.sameDeviceMinGames': { min: 1, max: 100_000 },
+  'risk.fund.window7dDays': { min: 1, max: 365 },
+  'risk.fund.pairMinGames': { min: 1, max: 100_000 },
+  'risk.fund.pairMinNetWin': { min: 1, max: 100_000_000 },
+  'risk.fund.pairFrequencyMinGames': { min: 1, max: 100_000 },
+  'risk.fund.scanWindowHours': { min: 1, max: 168 },
+  'risk.fund.rakeMinGames': { min: 1, max: 100_000 },
+  'risk.fund.rakeMinAmount': { min: 1, max: 100_000_000 },
+  'risk.fund.opsWindowHours': { min: 1, max: 168 },
+};
+
+/** C3 整数键校验：int 且在 [min, max]；错误文案带键名。 */
+function parseBoundedIntKey(key: ConfigKey, value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new ProtocolError(`${key} 必须是整数`);
+  }
+  if (value < min || value > max) {
+    throw new ProtocolError(`${key} 必须在 ${min} ≤ n ≤ ${max} 范围内`);
   }
   return value;
 }

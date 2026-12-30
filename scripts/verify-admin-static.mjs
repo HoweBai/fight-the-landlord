@@ -228,9 +228,9 @@ ok(
     [...legacyAdminSet].every((k) => legacyProtoSet.has(k)),
   'admin LEGACY_CONFIG_KEYS 与 protocol 逐键相等',
 );
-ok(protoSet.size === 212, `protocol CONFIG_KEYS 恰 212 键（实测 ${protoSet.size}）`);
-ok(activeProtoSet.size === 196, `active = CONFIG_KEYS − LEGACY 恰 196 键（实测 ${activeProtoSet.size}）`);
-ok(iaKeySet.size === 196, `CONFIG_IA 覆盖 196 键（实测 ${iaKeySet.size}）`);
+ok(protoSet.size === 222, `protocol CONFIG_KEYS 恰 222 键（实测 ${protoSet.size}）`);
+ok(activeProtoSet.size === 206, `active = CONFIG_KEYS − LEGACY 恰 206 键（实测 ${activeProtoSet.size}）`);
+ok(iaKeySet.size === 206, `CONFIG_IA 覆盖 206 键（实测 ${iaKeySet.size}）`);
 ok([...activeProtoSet].every((k) => iaKeySet.has(k)), 'CONFIG_IA 未漏 active 键');
 ok([...iaKeySet].every((k) => activeProtoSet.has(k)), 'CONFIG_IA 无表外/旧键');
 
@@ -332,7 +332,7 @@ ok(
   'CONFIG_NOTES 以条目形态含跑得快 2/4 两闸（防注释假绿）',
 );
 const noteKeys = [...notesBlock.matchAll(/^  '([^']+)': \[/gm)].map((m) => m[1]);
-ok(noteKeys.length === 196, `CONFIG_NOTES 恰 196 条（实测 ${noteKeys.length}）`);
+ok(noteKeys.length === 206, `CONFIG_NOTES 恰 206 条（实测 ${noteKeys.length}）`);
 /* 2026-10-25：跑得快规则/计分/开关 + 2/4 人闸备注齐全（此前落进「通用说明」兜底文案）。 */
 const PDK_NOTE_KEYS = [
   'game.levels.paodekuai',
@@ -910,6 +910,16 @@ const NUMBER_SUFFIX = {
   'game.mahjong.risk.sx.minGames': '',
   'game.mahjong.risk.ermj.winRateThreshold': '',
   'game.mahjong.risk.ermj.minGames': '',
+  'risk.fund.sameDeviceMinGames': '',
+  'risk.fund.window7dDays': '天',
+  'risk.fund.pairMinGames': '',
+  'risk.fund.pairWinRateThreshold': '',
+  'risk.fund.pairMinNetWin': '金币',
+  'risk.fund.pairFrequencyMinGames': '',
+  'risk.fund.scanWindowHours': '小时',
+  'risk.fund.rakeMinGames': '',
+  'risk.fund.rakeMinAmount': '金币',
+  'risk.fund.opsWindowHours': '小时',
   'risk.deviceLimit': '',
   'game.doudizhu.cardCounterPricePerGameCoins': '金币/局',
   'game.doudizhu.cardCounterPricePerHourCoins': '金币/小时',
@@ -926,15 +936,15 @@ let em;
 while ((em = ENTRY_RE.exec(controlsBlock))) entries.set(em[1], em[2]);
 
 const structSet = new Set(STRUCT_KEYS);
-ok(entries.size === 177, `CONFIG_CONTROLS 恰 177 个简单键条目（实测 ${entries.size}）`);
+ok(entries.size === 187, `CONFIG_CONTROLS 恰 187 个简单键条目（实测 ${entries.size}）`);
 ok([...entries.keys()].every((k) => protoSet.has(k)), 'CONFIG_CONTROLS 条目均为 protocol 键');
 ok(STRUCT_KEYS.every((k) => !entries.has(k)), '19 个结构化键不在简单控件表');
-ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '196 键 = 177 简单 ∪ 19 结构化（无遗漏）');
+ok([...activeProtoSet].every((k) => entries.has(k) || structSet.has(k)), '206 键 = 187 简单 ∪ 19 结构化（无遗漏）');
 ok(BOOL_KEYS.every((k) => entries.has(k)), '布尔键清单全部入表');
 ok(BOOL_KEYS.length === 95 && BOOL_KEYS.every((k) => /type:\s*'bool'/.test(entries.get(k) ?? '')), '95 布尔键 type=bool');
 ok(TEXT_KEYS.every((k) => /type:\s*'text'/.test(entries.get(k) ?? '')), '两个文本键 type=text');
 const numberKeys = Object.keys(NUMBER_SUFFIX);
-ok(numberKeys.length === 80, `数字键定论表 80 个（实测 ${numberKeys.length}）`);
+ok(numberKeys.length === 90, `数字键定论表 90 个（实测 ${numberKeys.length}）`);
 for (const k of numberKeys) {
   const body = entries.get(k);
   ok(body != null && /type:\s*'number'/.test(body), `${k} type=number`);
@@ -1944,11 +1954,12 @@ ok(
   'pay 两页签「充值/提现」键集合',
 );
 ok(
-  iaDom('risk')?.tabs.map((t) => t.id).join(',') === 'emergency,deviceMatch,mahjongRisk,clientGate' &&
+  iaDom('risk')?.tabs.map((t) => t.id).join(',') === 'emergency,deviceMatch,mahjongRisk,fundScan,clientGate' &&
     iaDom('risk').tabs[0].name === '紧急止血' &&
     iaDom('risk').tabs[1].name === '设备与匹配风控' &&
     iaDom('risk').tabs[2].name === '麻将风控检测' &&
-    iaDom('risk').tabs[3].name === '客户端接入' &&
+    iaDom('risk').tabs[3].name === '资金异常检测' &&
+    iaDom('risk').tabs[4].name === '客户端接入' &&
     sameSet(iaDom('risk').tabs[0].keys, ['site.maintenanceEnabled', 'auth.registerEnabled']) &&
     sameSet(iaDom('risk').tabs[1].keys, [
       'risk.deviceLimit',
@@ -1970,9 +1981,37 @@ ok(
         `game.mahjong.risk.${v}.minGames`,
       ]),
     ]) &&
-    sameSet(iaDom('risk').tabs[3].keys, ['client.appEnabled', 'client.h5Enabled']),
-  'risk 四页签 紧急止血(首)/设备与匹配风控/麻将风控检测/客户端接入 键集合',
+    sameSet(iaDom('risk').tabs[3].keys, [
+      'risk.fund.sameDeviceMinGames',
+      'risk.fund.window7dDays',
+      'risk.fund.pairMinGames',
+      'risk.fund.pairWinRateThreshold',
+      'risk.fund.pairMinNetWin',
+      'risk.fund.pairFrequencyMinGames',
+      'risk.fund.scanWindowHours',
+      'risk.fund.rakeMinGames',
+      'risk.fund.rakeMinAmount',
+      'risk.fund.opsWindowHours',
+    ]) &&
+    sameSet(iaDom('risk').tabs[4].keys, ['client.appEnabled', 'client.h5Enabled']),
+  'risk 五页签 紧急止血(首)/设备与匹配风控/麻将风控检测/资金异常检测/客户端接入 键集合',
 );
+for (const key of [
+  'risk.fund.sameDeviceMinGames',
+  'risk.fund.window7dDays',
+  'risk.fund.pairMinGames',
+  'risk.fund.pairWinRateThreshold',
+  'risk.fund.pairMinNetWin',
+  'risk.fund.pairFrequencyMinGames',
+  'risk.fund.scanWindowHours',
+  'risk.fund.rakeMinGames',
+  'risk.fund.rakeMinAmount',
+  'risk.fund.opsWindowHours',
+]) {
+  const escaped = key.replace(/\./g, '\\.');
+  ok(new RegExp(`'${escaped}':\\s*\\[`).test(notesBlock), `CONFIG_NOTES 以条目形态含 ${key}`);
+}
+ok(/step:\s*0\.01/.test(entries.get('risk.fund.pairWinRateThreshold') ?? ''), '资金对子胜率阈值 step=0.01');
 for (const variant of ['xzdd', 'xlch', 'xzdd_hz', 'xlch_hz', 'tdh', 'sx', 'ermj']) {
   for (const suffix of ['winRateThreshold', 'minGames']) {
     const key = `game.mahjong.risk.${variant}.${suffix}`;

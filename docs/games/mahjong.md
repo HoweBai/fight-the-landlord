@@ -186,7 +186,7 @@
 
 ## 8. 配置键（七变体完整平行）
 
-麻将配置域是**完整平行**的七套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`；2026-12-28 新增二人麻将 `ermj`）：全平台配置键共 **212** 个，其中麻将域 103 键 = 域总闸
+麻将配置域是**完整平行**的七套（2026-12-19 新增红中血战 `xzdd_hz` / 红中血流 `xlch_hz`；2026-12-28 新增二人麻将 `ermj`）：全平台配置键共 **222** 个，其中麻将域 103 键 = 域总闸
 `game.mahjong.enabled`（七变体共用）+ 每变体 11 键 × 7 + 成都四变体换三张大厅选项 4 键 + 广东推倒胡二人场开关 1 键（`game.mahjong.tdh.twoPlayerEnabled`）+ 麻将风控阈值 20 键（全局 `game.mahjong.risk.winRateThreshold` / `minGames` + 按人数 `player2` / `player4` 各两键 + 按变体 `game.mahjong.risk.<v>.winRateThreshold` / `minGames` 七变体各两键；回退链：变体键 → 对应人数键 → 全局麻将键 → 斗地主键 → 默认，非法值回落代码默认不向下回退；变体键缺失时按人数键生效）（`<v>` = `xzdd` 血战到底 /
 `xlch` 血流成河 / `xzdd_hz` 红中血战到底 / `xlch_hz` 红中血流成河 / `tdh` 广东推倒胡 / `sx` 山西麻将 / `ermj` 二人麻将；`tdh` 规则口径见 `docs/games/guangdong-tuidaohu.md`，
 `sx` 规则口径见 `docs/games/shanxi-mahjong.md`，`ermj` 规则口径见 `docs/games/ermj.md`；红中变体规则使用 `preset='chengdu_hz'` + `hz` 四组配置，默认暗上线种子 `enabled=false`；S2 已完成核心引擎（癞子分解/番型/计分/听牌/结算）、S3 已完成红中交互（弃牌兜底/弃牌响应/抢杠/听牌门控）、S4 已完成 useInClaims 副露、S5 已完成红中字牌副露（碰/杠/暗杠/补杠）、S6 已完成 exchangeable 换三张红中（协议形状放宽/引擎权威校验/出站/客户端选牌）、S7 已完成客户端/后台/文档/conformance 收口），默认暗上线，开启须按发布顺序（先升级全部服务/网关/后台）。

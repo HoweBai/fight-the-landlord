@@ -5,6 +5,7 @@ import { Redis } from 'ioredis';
 import { isMahjongVariant, type ConfigKey, type ConfigSnapshot, type MahjongVariant } from '@fight-the-landlord/protocol';
 import { runWithTrace } from '@fight-the-landlord/shared';
 import { ConfigClient } from './config.client';
+import { FUND_DEFAULTS } from '../risk/fund-defaults';
 
 /**
  * config-service 写入后广播的频道（**值经 design/spec 钉死**；发布侧 = config-service 的
@@ -580,6 +581,104 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
       value <= RISK_DEVICE_RETENTION_DAYS_MAX
       ? value
       : RISK_DEVICE_RETENTION_DAYS_DEFAULT;
+  }
+
+  // ─── C3 资金异常阈值与窗口（第三批 T5；默认 = FUND_DEFAULTS；非法/缺失回落默认）────────
+  private normalizeFundInt(
+    key: ConfigKey,
+    min: number,
+    max: number,
+    fallback: number,
+  ): number {
+    const value = this.snapshot?.[key]?.value;
+    return typeof value === 'number' &&
+      Number.isInteger(value) &&
+      value >= min &&
+      value <= max
+      ? value
+      : fallback;
+  }
+
+  riskFundSameDeviceMinGames(): number {
+    return this.normalizeFundInt(
+      'risk.fund.sameDeviceMinGames',
+      1,
+      100_000,
+      FUND_DEFAULTS.sameDeviceMinGames,
+    );
+  }
+
+  riskFundWindow7dDays(): number {
+    return this.normalizeFundInt('risk.fund.window7dDays', 1, 365, FUND_DEFAULTS.window7dDays);
+  }
+
+  riskFundPairMinGames(): number {
+    return this.normalizeFundInt('risk.fund.pairMinGames', 1, 100_000, FUND_DEFAULTS.pairMinGames);
+  }
+
+  riskFundPairWinRateThreshold(): number {
+    const value = this.snapshot?.['risk.fund.pairWinRateThreshold']?.value;
+    return typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= RISK_WIN_RATE_THRESHOLD_MIN &&
+      value <= RISK_WIN_RATE_THRESHOLD_MAX &&
+      Math.round(value * 100) / 100 === value
+      ? value
+      : FUND_DEFAULTS.pairWinRateThreshold;
+  }
+
+  riskFundPairMinNetWin(): number {
+    return this.normalizeFundInt(
+      'risk.fund.pairMinNetWin',
+      1,
+      100_000_000,
+      FUND_DEFAULTS.pairMinNetWin,
+    );
+  }
+
+  riskFundPairFrequencyMinGames(): number {
+    return this.normalizeFundInt(
+      'risk.fund.pairFrequencyMinGames',
+      1,
+      100_000,
+      FUND_DEFAULTS.pairFrequencyMinGames,
+    );
+  }
+
+  riskFundScanWindowHours(): number {
+    return this.normalizeFundInt(
+      'risk.fund.scanWindowHours',
+      1,
+      168,
+      FUND_DEFAULTS.scanWindowHours,
+    );
+  }
+
+  riskFundRakeMinGames(): number {
+    return this.normalizeFundInt(
+      'risk.fund.rakeMinGames',
+      1,
+      100_000,
+      FUND_DEFAULTS.rakeMinGames,
+    );
+  }
+
+  riskFundRakeMinAmount(): number {
+    return this.normalizeFundInt(
+      'risk.fund.rakeMinAmount',
+      1,
+      100_000_000,
+      FUND_DEFAULTS.rakeMinAmount,
+    );
+  }
+
+  riskFundOpsWindowHours(): number {
+    return this.normalizeFundInt(
+      'risk.fund.opsWindowHours',
+      1,
+      168,
+      FUND_DEFAULTS.opsWindowHours,
+    );
   }
 
   // ─── 节奏/清理三键（本片 T4；规格 ⚙️4；第 38–40 键）───────────────────────────

@@ -86,6 +86,17 @@ const SNAPSHOT = {
   'site.maintenanceEnabled': false,
   'auth.registerEnabled': true,
   'risk.deviceLimit': 3,
+  'risk.fund.sameDeviceMinGames': 3,
+  'risk.fund.window7dDays': 7,
+  'risk.fund.pairMinGames': 5,
+  'risk.fund.pairWinRateThreshold': 0.8,
+  'risk.fund.pairMinNetWin': 1000,
+  'risk.fund.pairFrequencyMinGames': 10,
+  'risk.fund.scanWindowHours': 26,
+  'risk.fund.rakeMinGames': 20,
+  'risk.fund.rakeMinAmount': 5000,
+  'risk.fund.opsWindowHours': 27,
+
   'game.doudizhu.risk.player2.winRateThreshold': 0.8,
   'game.doudizhu.risk.player2.minGames': 100,
   'game.doudizhu.risk.player3.winRateThreshold': 0.8,
@@ -659,11 +670,18 @@ ok(
 ok(clickIf(window, 'nav-cfg-riskcfg-btn'), '点击风控安全域叶（通用设置场景）');
 await sleep(40);
 ok(
-  tabs().map((b) => b.textContent.trim()).join('/') === '紧急止血/设备与匹配风控/麻将风控检测/客户端接入',
-  `风控安全 4 页签顺序（实测 ${tabs().map((b) => b.textContent.trim()).join('/')}）`,
+  tabs().map((b) => b.textContent.trim()).join('/') === '紧急止血/设备与匹配风控/麻将风控检测/资金异常检测/客户端接入',
+  `风控安全 5 页签顺序（实测 ${tabs().map((b) => b.textContent.trim()).join('/')}）`,
 );
 ok(activeTabText() === '紧急止血', `风控安全默认页签=紧急止血（实测 ${activeTabText()}）`);
 ok(keyCard('risk.deviceBindingEnabled') === null && panel('deviceMatch')?.querySelector('[data-key="risk.deviceLimit"]') !== null, '设备限制键位于 deviceMatch 面板（非当前页签仍渲染）');
+ok(clickEl(window, tabByText('资金异常检测')), '点击资金异常检测页签');
+await sleep(40);
+ok(
+  panel('fundScan')?.querySelector('[data-key="risk.fund.pairWinRateThreshold"]') !== null &&
+    panel('fundScan')?.querySelector('[data-key="risk.fund.window7dDays"]') !== null,
+  '资金异常检测页签渲染 C3 阈值键（pairWinRateThreshold/window7dDays）',
+);
 ok(clickIf(window, 'nav-cfg-economy-btn'), '点击货币经济叶');
 await sleep(40);
 ok(tabs().length === 0 && q(window, '#settings-rows h3.settings-section')?.textContent === '经济与救助', '货币经济单页签标题=经济与救助');

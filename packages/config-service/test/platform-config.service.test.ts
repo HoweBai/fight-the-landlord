@@ -500,6 +500,17 @@ const SEED: ReadonlyArray<readonly [string, unknown]> = [
   ['game.mahjong.risk.sx.minGames', 100],
   ['game.mahjong.risk.ermj.winRateThreshold', 0.8],
   ['game.mahjong.risk.ermj.minGames', 100],
+  // C3 资金异常阈值（1799900000004-FundScanThresholdConfig；2026-12-30 第三批 T5）
+  ['risk.fund.sameDeviceMinGames', 3],
+  ['risk.fund.window7dDays', 7],
+  ['risk.fund.pairMinGames', 5],
+  ['risk.fund.pairWinRateThreshold', 0.8],
+  ['risk.fund.pairMinNetWin', 1000],
+  ['risk.fund.pairFrequencyMinGames', 10],
+  ['risk.fund.scanWindowHours', 26],
+  ['risk.fund.rakeMinGames', 20],
+  ['risk.fund.rakeMinAmount', 5000],
+  ['risk.fund.opsWindowHours', 27],
 ];
 
 const FRIEND_KEY = 'game.doudizhu.friendRoomEnabled';
@@ -541,14 +552,14 @@ afterEach(() => {
  * ------------------------------------------------------------------ */
 
 describe('PlatformConfigService（规格 §2.1 / A6）', () => {
-  it('① list() 首查命中 SEED 全部 212 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
+  it('① list() 首查命中 SEED 全部 222 键：{key,value,version}、version 全 1、值逐字 = §2.2；且**每次查库不缓存**', async () => {
     const { svc, db, repo } = makeService(new FakeDb());
     seed(db);
 
     const rows = await svc.list();
 
-    expect(rows).toHaveLength(212);
-    // SEED 212 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
+    expect(rows).toHaveLength(222);
+    // SEED 222 键（含斗地主 2 人闸、跑得快 2 人闸、风控两键、按人数/自动限流 7 键、代理邀请码开关/必填、
     // 麻将七变体完整键面 + 换三张大厅选项 4 键 + 紧急止血两键 + 麻将风控两键）；完整键面由 CONFIG_KEYS 单一真源约束（config-probe / config.rpc 消费）。
     expect(rows.map((r) => r.key).sort()).toEqual(SEED.map(([key]) => key).sort());
     for (const r of rows) {
