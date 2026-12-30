@@ -1003,6 +1003,10 @@ ok(
   '风控详情渲染斗地主分人数（stats.byGame.doudizhu.byPlayerCount）',
 );
 ok(
+  renderRiskDetailBlock.includes('riskModeSummary') && renderRiskDetailBlock.includes('命中模式'),
+  '风控详情渲染命中模式（riskModeSummary）',
+);
+ok(
   /d\.stats\?\.byGame\?\.doudizhu\?\.games\s*\?\?/.test(renderRiskDetailBlock) &&
     /d\.stats\?\.byGame\?\.paodekuai\?\.games\s*\?\?/.test(renderRiskDetailBlock),
   '风控详情 byGame 用可选链（新 admin + 旧 user-service 窗口不崩）',
@@ -1014,13 +1018,20 @@ ok(
   '风控详情渲染跑得快分人数（byPlayerCount/分人数）',
 );
 const riskQueryBody = functionBody(app, 'function riskQuery');
-ok(riskQueryBody !== '' && riskQueryBody.includes('gameType'), 'riskQuery 带 gameType');
+ok(
+  riskQueryBody !== '' &&
+    riskQueryBody.includes('gameType') &&
+    riskQueryBody.includes('variant') &&
+    riskQueryBody.includes('playerCount'),
+  'riskQuery 带 gameType/variant/playerCount',
+);
 const buildRiskRowBody = functionBody(app, 'function buildRiskRow');
 ok(
   buildRiskRowBody !== '' &&
     buildRiskRowBody.includes('row.gameType') &&
-    buildRiskRowBody.includes('riskGameTypeLabel'),
-  'buildRiskRow 渲染玩法标签',
+    buildRiskRowBody.includes('riskGameTypeLabel') &&
+    buildRiskRowBody.includes('riskModeSummary'),
+  'buildRiskRow 渲染玩法标签与模式摘要',
 );
 const toggleRiskDetailBody = functionBody(app, 'function toggleRiskDetail');
 ok(
@@ -1028,15 +1039,25 @@ ok(
   'toggleRiskDetail 详情行 colSpan=10（不是 buildRiskRow）',
 );
 const resetRiskBody = functionBody(app, 'function resetRisk');
-ok(resetRiskBody !== '' && resetRiskBody.includes('gameType'), 'resetRisk 不丢 gameType 筛选');
+ok(
+  resetRiskBody !== '' &&
+    resetRiskBody.includes('gameType') &&
+    resetRiskBody.includes('variant') &&
+    resetRiskBody.includes('playerCount'),
+  'resetRisk 不丢 gameType/variant/playerCount 筛选',
+);
 ok(app.includes("$('rk-game-type')"), '搜索/重置读取 rk-game-type');
+ok(app.includes("$('rk-variant')"), '搜索/重置读取 rk-variant');
+ok(app.includes("$('rk-player-count')"), '搜索/重置读取 rk-player-count');
 const loadRiskQueueBody = functionBody(app, 'function loadRiskQueue');
 ok(
   loadRiskQueueBody !== '' &&
     loadRiskQueueBody.includes('status === 400') &&
     loadRiskQueueBody.includes('filter.gameType') &&
+    loadRiskQueueBody.includes('filter.variant') &&
+    loadRiskQueueBody.includes('filter.playerCount') &&
     loadRiskQueueBody.includes('请先升级 user-service'),
-  'loadRiskQueue 对旧服务 gameType 400 显示升级提示',
+  'loadRiskQueue 对旧服务 gameType/variant/playerCount 400 显示升级提示',
 );
 const riskStart = html.indexOf('id="risk-view"');
 const riskEnd = riskStart >= 0 ? html.indexOf('</main>', riskStart) : -1;
@@ -1046,6 +1067,8 @@ ok(riskViewHtml !== '', '找到 #risk-view 区块');
 ok((riskViewHtml.match(/<th>/g) ?? []).length === 10, `#risk-view 表头恰 10 个 <th>（实测 ${(riskViewHtml.match(/<th>/g) ?? []).length}）`);
 ok(riskViewHtml.includes('<th>玩法</th>'), '#risk-view 表头含「玩法」列');
 ok(html.includes('id="rk-game-type"'), 'index.html 含玩法筛选 #rk-game-type');
+ok(html.includes('id="rk-variant"'), 'index.html 含变体筛选 #rk-variant');
+ok(html.includes('id="rk-player-count"'), 'index.html 含人数筛选 #rk-player-count');
 // 判别力自证：全文件还有财务表的「玩法」表头；上面的断言必须按风险区块切片，不能用全局 includes。
 ok((html.match(/<th>玩法<\/th>/g) ?? []).length >= 2, '全文件存在多个「玩法」表头（证明风险区块切片是必要的）');
 

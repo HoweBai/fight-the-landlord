@@ -1845,6 +1845,32 @@ describe('GatewayController（风控 T7：管理面风控路由登记 + query �
     );
   });
 
+  it('GET /api/admin/risk/reviews：variant/playerCount 在白名单内（顺序在 gameType 后）', async () => {
+    const { controller, proxy } = make();
+
+    await controller.adminRiskReviews(
+      res,
+      req('/api/admin/risk/reviews', {
+        query: {
+          status: 'open',
+          cursor: '9',
+          limit: '50',
+          gameType: 'mahjong',
+          variant: 'xzdd',
+          playerCount: '4',
+        },
+      }),
+    );
+
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith(
+      'GET',
+      '/api/admin/risk/reviews?status=open&cursor=9&limit=50&gameType=mahjong&variant=xzdd&playerCount=4',
+      null,
+      res,
+      {},
+    );
+  });
+
   it('R75 一族：query 值以编码形态进下游 URL（`,`/`&`/`=` 不得走私）', async () => {
     const { controller, proxy } = make();
 

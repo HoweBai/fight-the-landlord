@@ -87,6 +87,10 @@ export const MAX_PAGE_LIMIT = 100;
 export interface RiskReviewListFilter {
   status?: string;
   gameType?: 'doudizhu' | 'paodekuai' | 'mahjong' | 'mixed' | 'platform';
+  /** 仅命中 reasons 中某元素 detail.variant 等于该值的条目（第三批 T7）。 */
+  variant?: string;
+  /** 仅命中 reasons 中某元素 detail.playerCount 等于该值的条目（第三批 T7）。 */
+  playerCount?: number;
 }
 
 /** 审计列表过滤（controller 已做长度/型别校验，服务侧只拼 SQL）。 */
@@ -334,6 +338,16 @@ export class AdminRiskService {
     } else if (filter.gameType !== undefined) {
       conds.push('game_type = ?');
       params.push(filter.gameType);
+    }
+    if (filter.variant !== undefined) {
+      conds.push("JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('variant', ?)))");
+      params.push(filter.variant);
+    }
+    if (filter.playerCount !== undefined) {
+      conds.push(
+        "JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('playerCount', CAST(? AS UNSIGNED))))",
+      );
+      params.push(filter.playerCount);
     }
     if (cursor !== null) {
       conds.push('id < ?');

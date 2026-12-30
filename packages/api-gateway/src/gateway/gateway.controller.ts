@@ -1897,7 +1897,14 @@ const EMPTY_QUERY_KEYS: readonly string[] = [];
  *（`status/limit/cursor/userId/action/actor/from/to`；B 组审核队列加 `gameType`）。与下游 T6 控制器**同套**
  *（键集与其 `REVIEWS_QUERY_KEYS`/`ACTIONS_QUERY_KEYS` 逐字相同；顺序即拼装顺序）。
  */
-const RISK_REVIEWS_QUERY_KEYS = ['status', 'cursor', 'limit', 'gameType'] as const;
+const RISK_REVIEWS_QUERY_KEYS = [
+  'status',
+  'cursor',
+  'limit',
+  'gameType',
+  'variant',
+  'playerCount',
+] as const;
 const RISK_ACTIONS_QUERY_KEYS = ['userId', 'action', 'actor', 'from', 'to', 'cursor', 'limit'] as const;
 
 /**

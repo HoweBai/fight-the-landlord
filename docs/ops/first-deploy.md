@@ -1114,6 +1114,8 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `client.appEnabled` | **App 端准入开关**：关 ⇒ App 端**新请求 / 新连接**一律被拒（玩家看到「当前客户端已暂停服务」）；**不会**踢断已经连上的连接。⚠️ 是运营应急用的软开关（某端出问题时先停那端），不是安全边界 | **开** |
 | `client.h5Enabled` | **H5 端准入开关**：同上，作用于 H5 网页端。**两键相互独立**，可以只停一端 | **开** |
 
+**风控队列按变体/人数筛选口径（2026-12-30）**：管理页「风控」审核队列支持 `variant`（七麻将变体）与 `playerCount`（2/3/4）筛选（与 `gameType`/`status` 以 AND 组合）。筛选基于条目 `reasons` 中**某条 reason 的 `detail` 实际含有该字段**：例如麻将/斗地主/跑得快的 `winRate` reason 带 `playerCount`、麻将 `winRate` 带 `variant`；C3 资金异常 reason 若不携带 `variant`（如麻将 sameDevice/高抽水）或人数（如 sameDevice/高抽水），则不会被该条件命中；升级前的旧条目缺字段同样不命中。该能力依赖 MySQL JSON_CONTAINS 嵌套匹配（真库行为已在权威轮/真栈验证登记）。
+
 **填错了会怎样**：非法值**会被拒绝**（页面显示原因）、**不会**写进库，也不会把服务弄坏。例如档位表为空、档位重复或单档超过 8191 会被拒（省略底分时取表内最低档）。
 
 **台费并入档位表（2026-10-21）——阶段 2 迁移与回滚手顺**：

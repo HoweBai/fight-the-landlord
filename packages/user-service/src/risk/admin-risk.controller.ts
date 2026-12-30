@@ -13,7 +13,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { CSV_BOM, ErrCode, csvCell } from '@fight-the-landlord/protocol';
+import { CSV_BOM, ErrCode, MAHJONG_VARIANTS, csvCell, isMahjongVariant } from '@fight-the-landlord/protocol';
 import { DomainError, toHttpException, httpException } from '../http/errors';
 import { XAdminGuard, adminActorOf, type AdminRequest } from '../http/x-admin.guard';
 import {
@@ -50,7 +50,14 @@ import { DeviceBindingsService } from './device-bindings.service';
 type QueryMap = Record<string, unknown>;
 
 /** `GET reviews` 白名单（§2.8：`status&limit&cursor`；B 组加 `gameType`）。 */
-export const REVIEWS_QUERY_KEYS: readonly string[] = ['status', 'cursor', 'limit', 'gameType'];
+export const REVIEWS_QUERY_KEYS: readonly string[] = [
+  'status',
+  'cursor',
+  'limit',
+  'gameType',
+  'variant',
+  'playerCount',
+];
 /** `GET actions(.csv)` 白名单（§2.8：`userId&action&actor&from&to` + keyset 两键）。 */
 export const ACTIONS_QUERY_KEYS: readonly string[] = [
   'userId',
@@ -85,6 +92,8 @@ const USER_ID_MESSAGE = 'userId 非法：长度须为 1–36';
 const ACTION_MESSAGE = `action 非法：管理面合法动作 = ${ADMIN_ACTION_VALUES.join('|')}`;
 const REASON_MESSAGE = 'reason 非法：须为 1–200 字符的非空字符串';
 const REVIEW_ID_MESSAGE = 'reviewId 非法：须为正整数';
+const VARIANT_MESSAGE = `variant 非法：必须是 ${MAHJONG_VARIANTS.join('|')}`;
+const PLAYER_COUNT_MESSAGE = 'playerCount 非法：必须是 2|3|4';
 
 function badRequest(message: string): HttpException {
   return httpException(ErrCode.BAD_PARAM, message);
@@ -170,6 +179,20 @@ function parseReviewsQuery(query: QueryMap): {
       throw badRequest('gameType 非法：必须是 doudizhu|paodekuai|mahjong|mixed|platform');
     }
     filter.gameType = gameType;
+  }
+  const variant = query['variant'];
+  if (variant !== undefined) {
+    if (typeof variant !== 'string' || variant.length > 16 || !isMahjongVariant(variant)) {
+      throw badRequest(VARIANT_MESSAGE);
+    }
+    filter.variant = variant;
+  }
+  const playerCount = query['playerCount'];
+  if (playerCount !== undefined) {
+    if (typeof playerCount !== 'string' || !/^[234]$/.test(playerCount)) {
+      throw badRequest(PLAYER_COUNT_MESSAGE);
+    }
+    filter.playerCount = Number(playerCount);
   }
   return { filter, cursor: parseCursor(query), limit: parseLimit(query) };
 }

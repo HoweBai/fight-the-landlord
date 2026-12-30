@@ -3999,7 +3999,7 @@ function switchAgentTab(tab) {
 }
 
 const riskState = {
-  filter: { status: '', gameType: '' },
+  filter: { status: '', gameType: '', variant: '', playerCount: '' },
   rows: [],
   nextCursor: null,
   loading: false,
@@ -4016,6 +4016,37 @@ const RISK_GAME_TYPE_LABELS = {
 };
 function riskGameTypeLabel(value) {
   return RISK_GAME_TYPE_LABELS[value] ?? value ?? '—';
+}
+
+/** 解析审核行 reasons（mysql2 JSON 列可能为数组或字符串；失败按空数组）。 */
+function riskReasonsOf(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/** 从 reasons 提取去重后的模式摘要（变体+人数 / 玩法+人数）；无字段返回空串。 */
+function riskModeSummary(reasons) {
+  const labels = new Set();
+  for (const reason of riskReasonsOf(reasons)) {
+    const detail = reason && typeof reason === 'object' ? reason.detail : null;
+    if (!detail || typeof detail !== 'object') continue;
+    const pc = typeof detail.playerCount === 'number' ? detail.playerCount : null;
+    if (typeof detail.variant === 'string' && detail.variant.length > 0) {
+      const vLabel = MAHJONG_VARIANT_LABELS[detail.variant] ?? detail.variant;
+      labels.add(`麻将·${vLabel}${pc === null ? '' : `（${pc} 人）`}`);
+    } else if (pc !== null) {
+      labels.add(`${riskGameTypeLabel(detail.gameType)}（${pc} 人）`);
+    }
+  }
+  return [...labels].join('、');
 }
 
 /** 风控处置动作的中文名（按钮 / 提示文案共用；键 = wire 原值，5 值 = 管理面合法集）。 */
@@ -9385,6 +9416,8 @@ function riskQuery(filter, cursor, limit) {
   const p = new URLSearchParams();
   if (filter.status) p.set('status', filter.status);
   if (filter.gameType) p.set('gameType', filter.gameType);
+  if (filter.variant) p.set('variant', filter.variant);
+  if (filter.playerCount) p.set('playerCount', filter.playerCount);
   if (cursor !== null && cursor !== undefined) p.set('cursor', String(cursor));
   if (limit !== null && limit !== undefined) p.set('limit', String(limit));
   const qs = p.toString();
@@ -9404,9 +9437,9 @@ async function loadRiskQueue(reset) {
   if (status === 0) return showMsg('无法连接服务端', 'err');
   if (status === 400) {
     const msg = body?.message ?? '';
-    if (riskState.filter.gameType) {
+    if (riskState.filter.gameType || riskState.filter.variant || riskState.filter.playerCount) {
       return showMsg(
-        `查询失败：${msg}（服务端可能尚未支持玩法筛选，请先升级 user-service）`,
+        `查询失败：${msg}（服务端可能尚未支持玩法/变体/人数筛选，请先升级 user-service）`,
         'err',
       );
     }
@@ -9432,12 +9465,21 @@ async function loadRiskQueue(reset) {
 /** 队列行（10 列；末列「详情 / 处置」展开行内面板 —— 规格 §2.10 行内「详情/动作」的合并形态）。 */
 function buildRiskRow(row) {
   const tr = document.createElement('tr');
+  const gameCell = document.createElement('td');
+  gameCell.textContent = riskGameTypeLabel(row.gameType);
+  const modeSummary = riskModeSummary(row.reasons);
+  if (modeSummary) {
+    const modeHint = document.createElement('div');
+    modeHint.className = 'hint';
+    modeHint.textContent = modeSummary;
+    gameCell.append(modeHint);
+  }
   tr.append(
     textCell(row.id),
     textCell(row.userId),
     textCell(row.score, { num: true }),
     textCell(row.status),
-    textCell(riskGameTypeLabel(row.gameType)),
+    gameCell,
     textCell(jsonText(row.reasons)),
     timeCell(row.createdAt),
     timeCell(row.updatedAt),
@@ -9530,6 +9572,11 @@ function renderRiskDetail(td, row, d) {
     `跑得快 ${pdkGames} 局 / ${pdkWins} 胜 · 胜率 ${pdkRate}；` +
     `麻将 ${mjGames} 局 / ${mjWins} 胜 · 胜率 ${mjRate}`;
   td.append(byGame);
+
+  const hitMode = document.createElement('p');
+  hitMode.className = 'hint';
+  hitMode.textContent = `命中模式：${riskModeSummary(row.reasons) || '—'}`;
+  td.append(hitMode);
 
   // 斗地主分人数（第三批 T3）：旧 user-service 无 byPlayerCount 时按 0/— 渲染。
   const ddzByCount = d.stats?.byGame?.doudizhu?.byPlayerCount;
@@ -9865,9 +9912,11 @@ function resetRisk() {
   riskState.nextCursor = null;
   riskState.loading = false;
   riskState.loaded = false;
-  riskState.filter = { status: '', gameType: '' };
+  riskState.filter = { status: '', gameType: '', variant: '', playerCount: '' };
   $('rk-status').value = '';
   $('rk-game-type').value = '';
+  $('rk-variant').value = '';
+  $('rk-player-count').value = '';
   $('rk-body').textContent = '';
   $('rk-empty').textContent = '';
   $('rk-more-btn').hidden = true;
@@ -10615,13 +10664,17 @@ function wire() {
     riskState.filter = {
       status: $('rk-status').value,
       gameType: $('rk-game-type').value,
+      variant: $('rk-variant').value,
+      playerCount: $('rk-player-count').value,
     };
     loadRiskQueue(true);
   });
   $('rk-reset-btn').addEventListener('click', () => {
     $('rk-status').value = '';
     $('rk-game-type').value = '';
-    riskState.filter = { status: '', gameType: '' };
+    $('rk-variant').value = '';
+    $('rk-player-count').value = '';
+    riskState.filter = { status: '', gameType: '', variant: '', playerCount: '' };
     loadRiskQueue(true);
   });
   $('rk-more-btn').addEventListener('click', () => loadRiskQueue(false));

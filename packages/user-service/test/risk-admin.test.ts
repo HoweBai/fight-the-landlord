@@ -175,10 +175,36 @@ interface Statement {
 
 type Predicate<R> = (row: R, value: unknown) => boolean;
 
+const reviewReasonsOf = (row: ReviewRow): Array<Record<string, unknown>> => {
+  let reasons: unknown = row.reasons;
+  if (typeof reasons === 'string') {
+    try {
+      reasons = JSON.parse(reasons);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(reasons) ? (reasons as Array<Record<string, unknown>>) : [];
+};
+
 const REVIEW_PREDICATES: Record<string, Predicate<ReviewRow>> = {
   'status = ?': (r, v) => r.status === v,
   'game_type = ?': (r, v) => r.game_type === v,
   "game_type IN (?, 'mixed')": (r, v) => r.game_type === v || r.game_type === 'mixed',
+  "JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('variant', ?)))": (r, v) =>
+    reviewReasonsOf(r).some((reason) => {
+      const detail = reason.detail;
+      return detail !== null && typeof detail === 'object' && (detail as Record<string, unknown>).variant === v;
+    }),
+  "JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('playerCount', CAST(? AS UNSIGNED))))": (r, v) =>
+    reviewReasonsOf(r).some((reason) => {
+      const detail = reason.detail;
+      return (
+        detail !== null &&
+        typeof detail === 'object' &&
+        (detail as Record<string, unknown>).playerCount === Number(v)
+      );
+    }),
   'id < ?': (r, v) => r.id < Number(v),
 };
 
@@ -1520,6 +1546,101 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     const bad = await probe.get('/api/admin/risk/reviews?gameType=foo', AUTH_READ);
     expect(bad.status).toBe(400);
     expect(bad.json.code).toBe(ErrCode.BAD_PARAM);
+  });
+
+  it('GET reviews?variant/playerCount：JSON_CONTAINS 过滤（AND 组合、旧行/无字段 C3 不命中）', async () => {
+    db.addReview({
+      id: 1,
+      user_id: 'u-xzdd4',
+      game_type: 'mahjong',
+      reasons: [{ check: 'winRate', detail: { gameType: 'mahjong', variant: 'xzdd', playerCount: 4 } }],
+    });
+    db.addReview({
+      id: 2,
+      user_id: 'u-tdh2',
+      game_type: 'mahjong',
+      reasons: [{ check: 'winRate', detail: { gameType: 'mahjong', variant: 'tdh', playerCount: 2 } }],
+    });
+    db.addReview({
+      id: 3,
+      user_id: 'u-pdk3',
+      game_type: 'paodekuai',
+      reasons: [{ check: 'winRate', detail: { gameType: 'paodekuai', playerCount: 3 } }],
+    });
+    db.addReview({
+      id: 4,
+      user_id: 'u-mjc3',
+      game_type: 'mahjong',
+      reasons: [{ check: 'pairWinRate', detail: { gameType: 'mahjong', playerCount: 2, pairUserId: 'x' } }],
+    });
+    db.addReview({
+      id: 5,
+      user_id: 'u-legacy',
+      game_type: 'mahjong',
+      reasons: [{ check: 'winRate', detail: { gameType: 'mahjong', games: 1, wins: 1 } }],
+    });
+    db.addReview({
+      id: 6,
+      user_id: 'u-str-reasons',
+      game_type: 'mahjong',
+      reasons: JSON.stringify([
+        { check: 'winRate', detail: { gameType: 'mahjong', variant: 'ermj', playerCount: 2 } },
+      ]),
+    });
+
+    const get = async (query: string): Promise<{ status: number; body: any }> => {
+      const res = await probe.get(`/api/admin/risk/reviews?${query}`, AUTH_READ);
+      return { status: res.status, body: res.json };
+    };
+    const idsOf = async (query: string): Promise<string[]> => {
+      const { status, body } = await get(query);
+      expect(status, query).toBe(200);
+      return (body.data.items as Array<{ userId: string }>).map((x) => x.userId).sort();
+    };
+
+    expect(await idsOf('variant=xzdd')).toEqual(['u-xzdd4']);
+    expect(await idsOf('variant=tdh')).toEqual(['u-tdh2']);
+    expect(await idsOf('variant=ermj')).toEqual(['u-str-reasons']);
+    expect(await idsOf('playerCount=2')).toEqual(['u-mjc3', 'u-str-reasons', 'u-tdh2']);
+    expect(await idsOf('playerCount=3')).toEqual(['u-pdk3']);
+    expect(await idsOf('gameType=mahjong&variant=xzdd&playerCount=4')).toEqual(['u-xzdd4']);
+    expect(await idsOf('gameType=paodekuai&playerCount=2')).toEqual([]);
+    // 麻将 C3 reason 无 variant / 旧行缺字段 ⇒ 不命中 variant 筛选
+    expect(await idsOf('variant=xzdd')).not.toContain('u-mjc3');
+    expect(await idsOf('variant=xzdd')).not.toContain('u-legacy');
+
+    // SQL/params 顺序：gameType → variant → playerCount（string / number）
+    const res = await get('gameType=mahjong&variant=xzdd&playerCount=4');
+    expect(res.status).toBe(200);
+    const last = db.queries[db.queries.length - 1]!;
+    expect(last.sql).toContain("game_type IN (?, 'mixed')");
+    expect(last.sql).toContain("JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('variant', ?)))");
+    expect(last.sql).toContain(
+      "JSON_CONTAINS(reasons, JSON_OBJECT('detail', JSON_OBJECT('playerCount', CAST(? AS UNSIGNED))))",
+    );
+    expect(last.params.slice(0, 3)).toEqual(['mahjong', 'xzdd', 4]);
+  });
+
+  it('GET reviews?variant/playerCount：非法值 400（统一文案、零查询）', async () => {
+    const before = db.queries.length;
+    for (const q of ['variant=foo', 'variant=', 'variant=__proto__', 'playerCount=02', 'playerCount=2.0', 'playerCount=5', 'playerCount=2&variant=bad']) {
+      const res = await probe.get(`/api/admin/risk/reviews?${q}`, AUTH_READ);
+      expect(res.status, q).toBe(400);
+      expect(res.json.code, q).toBe(ErrCode.BAD_PARAM);
+      expect(res.json.message, q).toBe(
+        q.includes('variant=') && !q.includes('playerCount=2&variant=bad')
+          ? 'variant 非法：必须是 xzdd|xlch|xzdd_hz|xlch_hz|tdh|sx|ermj'
+          : q === 'playerCount=2&variant=bad'
+            ? 'variant 非法：必须是 xzdd|xlch|xzdd_hz|xlch_hz|tdh|sx|ermj'
+            : 'playerCount 非法：必须是 2|3|4',
+      );
+    }
+    // 重复参数数组在 Express 下为数组 ⇒ 同样 400
+    const arr = await probe.get('/api/admin/risk/reviews?variant=xzdd&variant=xlch', AUTH_READ);
+    expect(arr.status).toBe(400);
+    const arr2 = await probe.get('/api/admin/risk/reviews?playerCount=2&playerCount=3', AUTH_READ);
+    expect(arr2.status).toBe(400);
+    expect(db.queries.length).toBe(before);
   });
 
   it('GET users/:userId：404 借 11004；userId 长度闸先于 IO', async () => {
