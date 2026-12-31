@@ -1525,4 +1525,259 @@ describe('ProxyGateway (WS proxy)', () => {
       }
     });
   });
+
+  describe('S2：userId 索引、握手二次复核与实时踢线', () => {
+    const lastError = (client: ReturnType<typeof makeClient>) =>
+      client.emitted.filter(([type]) => type === 'system.error').at(-1)?.[1] as
+        | { version: number; payload: { code: number; message: string; reason?: string } }
+        | undefined;
+
+    const makeSecondClient = (auth: Record<string, unknown>, id: string) => {
+      const c = makeClient(auth);
+      (c as unknown as { id: string }).id = id;
+      return c;
+    };
+    const disconnectMock = (c: ReturnType<typeof makeClient>) =>
+      c.disconnect as unknown as ReturnType<typeof vi.fn>;
+    const emitMock = (c: ReturnType<typeof makeClient>) =>
+      c.emit as unknown as ReturnType<typeof vi.fn>;
+
+    it('验签成功后登记 userSockets/socketUsers({userId,jti,ver})；disconnect/handleDisconnect/停机清理', async () => {
+      const c1 = makeClient();
+      await gateway.handleConnection(c1);
+      expect(gateway['userSockets'].get('user-1')?.has(c1)).toBe(true);
+      expect(gateway['socketUsers'].get('client-1')).toEqual({
+        userId: 'user-1',
+        jti: 'jti-1',
+        ver: 0,
+      });
+
+      const c2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(c2);
+      expect(gateway['userSockets'].get('user-1')?.size).toBe(2);
+
+      // 不同用户分键
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'user-2', jti: 'jti-2', ver: 1 }));
+      const other = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(other);
+      expect(gateway['userSockets'].get('user-2')?.has(other)).toBe(true);
+      expect(gateway['socketUsers'].get('client-3')).toEqual({
+        userId: 'user-2',
+        jti: 'jti-2',
+        ver: 1,
+      });
+
+      c1.trigger('disconnect');
+      expect(gateway['userSockets'].get('user-1')?.has(c1)).toBe(false);
+      expect(gateway['socketUsers'].has('client-1')).toBe(false);
+      expect(gateway['userSockets'].get('user-1')?.size).toBe(1);
+
+      gateway.handleDisconnect(c2);
+      expect(gateway['userSockets'].has('user-1')).toBe(false);
+      expect(gateway['socketUsers'].has('client-2')).toBe(false);
+
+      await gateway.onApplicationShutdown();
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(gateway['socketUsers'].size).toBe(0);
+    });
+
+    it('握手失败不登记索引（缺 token/白名单拒绝/mcp/设备）', async () => {
+      const missing = makeClient({});
+      await gateway.handleConnection(missing);
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(gateway['socketUsers'].size).toBe(0);
+
+      session.isActive.mockResolvedValueOnce(false);
+      const revoked = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(revoked);
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(gateway['socketUsers'].size).toBe(0);
+    });
+
+    it('N1 断线竞态不登记索引', async () => {
+      const gate = deferred<boolean>();
+      session.isActive.mockReturnValue(gate.promise);
+      const client = makeClient();
+      const connecting = gateway.handleConnection(client);
+      client.connected = false;
+      client.trigger('disconnect');
+      gate.resolve(true);
+      await connecting;
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(gateway['socketUsers'].size).toBe(0);
+    });
+
+    it('登记后二次复核：isActive 变 false ⇒ 10004/不建下游/清索引；抛错 ⇒ 10007；ban 命中 ⇒ 11003', async () => {
+      session.isActive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      const revoked = makeClient();
+      await gateway.handleConnection(revoked);
+      expect(lastError(revoked)?.payload.code).toBe(10004);
+      expect(revoked.disconnect).toHaveBeenCalledWith(true);
+      expect(peerSockets).toHaveLength(0);
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(session.isActive).toHaveBeenNthCalledWith(2, 'jti-1', 'user-1', 0);
+
+      session.isActive.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('redis down'));
+      const down = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(down);
+      expect(lastError(down)?.payload.code).toBe(10007);
+      expect(peerSockets).toHaveLength(0);
+      expect(gateway['userSockets'].size).toBe(0);
+
+      redis.exists.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+      const banned = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(banned);
+      expect(lastError(banned)?.payload.code).toBe(11003);
+      expect(peerSockets).toHaveLength(0);
+      expect(gateway['userSockets'].size).toBe(0);
+    });
+
+    it('二次复核 isBanned 读失败 ⇒ fail-open 放行 + error 日志', async () => {
+      redis.exists.mockResolvedValueOnce(0).mockRejectedValueOnce(new Error('redis down'));
+      const errSpy = vi.spyOn(gateway['logger'], 'error').mockImplementation(() => undefined);
+      const client = makeClient();
+      await gateway.handleConnection(client);
+      expect(client.disconnect).not.toHaveBeenCalled();
+      expect(gateway['peerSockets'].get('client-1')).toBeDefined();
+      expect(errSpy.mock.calls.flat().join(' ')).toContain('risk:banned');
+      errSpy.mockRestore();
+    });
+
+    it('F-03：二次复核等待期间被踢（unindex）⇒ 终检拒绝建下游', async () => {
+      const gate = deferred<boolean>();
+      session.isActive.mockResolvedValueOnce(true).mockReturnValueOnce(gate.promise);
+      const client = makeClient();
+
+      const connecting = gateway.handleConnection(client);
+      for (let i = 0; i < 20; i += 1) {
+        if (gateway['userSockets']?.get('user-1')?.has(client)) break;
+        await Promise.resolve();
+      }
+      expect(gateway['userSockets'].get('user-1')?.has(client)).toBe(true);
+
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'password_changed', version: 1 });
+      gate.resolve(true);
+      await connecting;
+
+      expect(peerConnectCalls).toHaveLength(0);
+      expect(peerSockets).toHaveLength(0);
+      expect(gateway['peerSockets'].size).toBe(0);
+      expect(gateway['userSockets'].size).toBe(0);
+      await new Promise((r) => setTimeout(r, 35));
+    });
+
+    it('kick：密码撤销/重置只踢旧版本；封禁全踢；发 system.error（带 reason）并宽限后断开', async () => {
+      const client = makeClient();
+      await gateway.handleConnection(client);
+      client.emitted.length = 0;
+      disconnectMock(client).mockClear();
+      const peer = peerSockets.at(-1)!;
+
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'password_changed',
+          version: 1,
+        }),
+      ).toBe(1);
+      expect(lastError(client)).toEqual({
+        version: 0,
+        payload: {
+          code: 10004,
+          message: '登录状态已失效，请重新登录',
+          reason: 'revoked',
+        },
+      });
+      expect(peer.disconnect).toHaveBeenCalled();
+      expect(gateway['peerSockets'].has('client-1')).toBe(false);
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(client.disconnect).not.toHaveBeenCalled(); // 25ms 宽限
+      await new Promise((r) => setTimeout(r, 35));
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+
+      // password_reset 同映射
+      const resetClient = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(resetClient);
+      resetClient.emitted.length = 0;
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'password_reset', version: 1 });
+      expect(lastError(resetClient)?.payload).toMatchObject({ code: 10004, reason: 'revoked' });
+
+      // banned 全踢（带/不带 version）
+      const banClient = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(banClient);
+      banClient.emitted.length = 0;
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'banned' });
+      expect(lastError(banClient)).toEqual({
+        version: 0,
+        payload: { code: 11003, message: '用户已被封禁', reason: 'banned' },
+      });
+
+      // 密码事件无 version ⇒ 全部踢
+      const legacy = makeSecondClient({ token: 'valid-token' }, 'client-4');
+      await gateway.handleConnection(legacy);
+      legacy.emitted.length = 0;
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'password_changed' });
+      expect(lastError(legacy)?.payload.reason).toBe('revoked');
+      await new Promise((r) => setTimeout(r, 35));
+    });
+
+    it('新版本 socket 不被旧版本事件误踢；不同用户不受影响；无匹配不抛', async () => {
+      jwt.verify.mockReturnValue(accessPayload({ ver: 5 }));
+      const fresh = makeClient();
+      await gateway.handleConnection(fresh);
+      fresh.emitted.length = 0;
+      disconnectMock(fresh).mockClear();
+
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'password_changed',
+          version: 5,
+        }),
+      ).toBe(0);
+      expect(fresh.disconnect).not.toHaveBeenCalled();
+      expect(gateway['userSockets'].get('user-1')?.has(fresh)).toBe(true);
+
+      // 不同用户
+      jwt.verify.mockReturnValue(accessPayload({ sub: 'user-2', jti: 'jti-2', ver: 0 }));
+      const other = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(other);
+      other.emitted.length = 0;
+      disconnectMock(other).mockClear();
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'banned' });
+      expect(other.disconnect).not.toHaveBeenCalled();
+      expect(lastError(other)).toBeUndefined();
+
+      // 无匹配
+      expect(
+        gateway.kickUserForRevocation({ userId: 'ghost', reason: 'banned' }),
+      ).toBe(0);
+      await new Promise((r) => setTimeout(r, 35));
+    });
+
+    it('socket 元数据缺 ver 视为旧连接；emit 抛错仍清理并断开；停机清 timer', async () => {
+      const client = makeClient();
+      await gateway.handleConnection(client);
+      gateway['socketUsers'].set('client-1', {
+        userId: 'user-1',
+        jti: 'jti-1',
+      } as never);
+      emitMock(client).mockImplementation(() => {
+        throw new Error('emit down');
+      });
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'password_changed', version: 1 });
+      expect(gateway['userSockets'].size).toBe(0);
+      expect(gateway['peerSockets'].size).toBe(0);
+
+      // 停机清 timer：先 disconnect（shutdown）一次，宽限期到不再追加
+      const c2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(c2);
+      disconnectMock(c2).mockClear();
+      gateway.kickUserForRevocation({ userId: 'user-1', reason: 'password_changed', version: 1 });
+      await gateway.onApplicationShutdown();
+      const callsAfterShutdown = disconnectMock(c2).mock.calls.length;
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(c2).mock.calls.length).toBe(callsAfterShutdown);
+    });
+  });
 });

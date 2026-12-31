@@ -1,0 +1,168 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  SESSION_REVOCATION_REDIS_FACTORY,
+  SESSION_REVOKED_CHANNEL,
+  SessionRevocationSubscriber,
+  parseSessionRevocationEvent,
+} from '../src/gateway/session-revocation.subscriber';
+
+class FakeSubConnection {
+  handlers: Record<string, Array<(...args: unknown[]) => void>> = {};
+  subscribe = vi.fn(async (_channel: string) => {
+    return 1;
+  });
+  disconnect = vi.fn();
+
+  on(event: string, fn: (...args: unknown[]) => void): this {
+    (this.handlers[event] ??= []).push(fn);
+    return this;
+  }
+
+  emitEvent(event: string, ...args: unknown[]): void {
+    for (const fn of this.handlers[event] ?? []) fn(...args);
+  }
+}
+
+const makeProxy = () => ({ kickUserForRevocation: vi.fn() });
+
+describe('session-revocation.subscriber', () => {
+  it('频道字面量 = session:revoked；factory token 常量存在', () => {
+    expect(SESSION_REVOKED_CHANNEL).toBe('session:revoked');
+    expect(SESSION_REVOCATION_REDIS_FACTORY).toBe('SESSION_REVOCATION_REDIS_FACTORY');
+  });
+
+  it('parseSessionRevocationEvent：三 reason 合法（含/不含 version）；非法一律 null', () => {
+    expect(parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'password_changed', version: 2 }))).toEqual({
+      userId: 'u1',
+      reason: 'password_changed',
+      version: 2,
+    });
+    expect(parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'password_reset', version: 0 }))).toEqual({
+      userId: 'u1',
+      reason: 'password_reset',
+      version: 0,
+    });
+    expect(parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'banned' }))).toEqual({
+      userId: 'u1',
+      reason: 'banned',
+    });
+
+    const bad = [
+      'not-json',
+      'null',
+      '[]',
+      JSON.stringify({ reason: 'banned' }),
+      JSON.stringify({ userId: '', reason: 'banned' }),
+      JSON.stringify({ userId: 1, reason: 'banned' }),
+      JSON.stringify({ userId: 'u1', reason: 'logout' }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', version: -1 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', version: 1.5 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', version: '1' }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', version: 9007199254740992 }),
+    ];
+    for (const raw of bad) expect(parseSessionRevocationEvent(raw), raw).toBeNull();
+  });
+
+  it('独立连接：factory 创建连接、订阅频道；合法消息调 proxy.kickUserForRevocation；ready 重订', async () => {
+    const conn = new FakeSubConnection();
+    const factory = vi.fn(() => conn as never);
+    const proxy = makeProxy();
+    const sub = new SessionRevocationSubscriber(proxy as never, factory as never);
+
+    sub.onModuleInit();
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(conn.subscribe).toHaveBeenCalledWith('session:revoked');
+
+    const event = { userId: 'u1', reason: 'password_changed', version: 3 };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(event));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(event);
+
+    // 非固定频道忽略
+    proxy.kickUserForRevocation.mockClear();
+    conn.emitEvent('message', 'other:channel', JSON.stringify(event));
+    expect(proxy.kickUserForRevocation).not.toHaveBeenCalled();
+
+    // ready ⇒ 幂等重订
+    conn.subscribe.mockClear();
+    conn.emitEvent('ready');
+    expect(conn.subscribe).toHaveBeenCalledWith('session:revoked');
+  });
+
+  it('非法消息只 warn 不调用 proxy；回调抛错不炸事件循环；error/subscribe 失败只 warn', async () => {
+    const conn = new FakeSubConnection();
+    const proxy = makeProxy();
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    const sub = new SessionRevocationSubscriber(proxy as never, (() => conn) as never);
+    (sub as unknown as { logger: typeof logger }).logger = logger;
+
+    conn.subscribe.mockRejectedValueOnce(new Error('subscribe down'));
+    sub.onModuleInit();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    conn.emitEvent('message', 'session:revoked', 'bad-json');
+    expect(proxy.kickUserForRevocation).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalled();
+
+    proxy.kickUserForRevocation.mockImplementationOnce(() => {
+      throw new Error('kick boom');
+    });
+    conn.emitEvent('message', 'session:revoked', JSON.stringify({ userId: 'u1', reason: 'banned' }));
+    expect(logger.error).toHaveBeenCalled();
+
+    conn.emitEvent('error', new Error('redis error'));
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('shutdown 后不再处理迟到消息并关闭连接', async () => {
+    const conn = new FakeSubConnection();
+    const proxy = makeProxy();
+    const sub = new SessionRevocationSubscriber(proxy as never, (() => conn) as never);
+    sub.onModuleInit();
+
+    sub.onApplicationShutdown();
+    expect(conn.disconnect).toHaveBeenCalledTimes(1);
+
+    conn.emitEvent('message', 'session:revoked', JSON.stringify({ userId: 'u1', reason: 'banned' }));
+    expect(proxy.kickUserForRevocation).not.toHaveBeenCalled();
+  });
+
+  it('多副本：同一事件广播到两个订阅者，各自调用本实例 proxy（互不干扰）', () => {
+    const connA = new FakeSubConnection();
+    const connB = new FakeSubConnection();
+    const proxyA = makeProxy();
+    const proxyB = makeProxy();
+    const subA = new SessionRevocationSubscriber(proxyA as never, (() => connA) as never);
+    const subB = new SessionRevocationSubscriber(proxyB as never, (() => connB) as never);
+    subA.onModuleInit();
+    subB.onModuleInit();
+
+    const raw = JSON.stringify({ userId: 'u1', reason: 'password_changed', version: 1 });
+    connA.emitEvent('message', 'session:revoked', raw);
+    connB.emitEvent('message', 'session:revoked', raw);
+
+    expect(proxyA.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'password_changed',
+      version: 1,
+    });
+    expect(proxyB.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'password_changed',
+      version: 1,
+    });
+  });
+
+  it('源码闸：不用共享 REDIS（不 import REDIS/不 @Inject(REDIS)），使用独立 new Redis/factory', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../src/gateway/session-revocation.subscriber.ts'),
+      'utf8',
+    );
+    expect(src).not.toMatch(/import\s*\{[^}]*\bREDIS\b[^}]*\}\s*from\s*['"]\.\/session\.guard['"]/);
+    expect(src).not.toContain('@Inject(REDIS)');
+    expect(src).toContain('new Redis(');
+    expect(src).toContain('SESSION_REVOCATION_REDIS_FACTORY');
+  });
+});

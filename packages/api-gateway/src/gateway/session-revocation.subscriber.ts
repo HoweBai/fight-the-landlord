@@ -1,0 +1,138 @@
+import { Inject, Injectable, Logger, Optional, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { Redis } from 'ioredis';
+import { runWithTrace } from '@fight-the-landlord/shared';
+import { ProxyGateway } from './proxy.gateway';
+
+/**
+ * 玩家会话撤销事件订阅（S2 实时踢线）。
+ *
+ * 频道与载荷由 spec D6/D7 钉死（user-service 持有同字面量，服务之间不互相 import）：
+ *  - channel: `session:revoked`
+ *  - payload: `{ userId, reason: 'password_changed' | 'password_reset' | 'banned', version? }`
+ *
+ * ⚠️ **独立 Redis 连接**：共享 `REDIS` provider 被 SessionGuard/限流/WS 名额共用，
+ * 向它 subscribe 会进入订阅模式、使鉴权/限流命令失败（config-cache 既有警告）。
+ * 本文件不 import/不注入共享 `REDIS`；默认 `new Redis(...)`（可用注入 factory 供测试）。
+ *
+ * 失败语义：pub/sub 为 at-most-once（断线/丢消息不补投），订阅失败/断线只 warn；
+ * `ready` 时幂等重订（ioredis 5.8.2 握手竞态加固，同 config-cache）；关停闸拦迟到消息。
+ */
+export const SESSION_REVOKED_CHANNEL = 'session:revoked';
+export const SESSION_REVOCATION_REDIS_FACTORY = 'SESSION_REVOCATION_REDIS_FACTORY';
+
+export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned';
+
+export interface SessionRevocationEvent {
+  userId: string;
+  reason: SessionRevocationReason;
+  version?: number;
+}
+
+export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const p = parsed as { userId?: unknown; reason?: unknown; version?: unknown };
+  if (typeof p.userId !== 'string' || p.userId.length === 0) return null;
+  if (p.reason !== 'password_changed' && p.reason !== 'password_reset' && p.reason !== 'banned') {
+    return null;
+  }
+  if (
+    p.version !== undefined &&
+    (typeof p.version !== 'number' || !Number.isSafeInteger(p.version) || p.version < 0)
+  ) {
+    return null;
+  }
+  return {
+    userId: p.userId,
+    reason: p.reason,
+    ...(p.version !== undefined ? { version: p.version } : {}),
+  };
+}
+
+@Injectable()
+export class SessionRevocationSubscriber implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(SessionRevocationSubscriber.name);
+  private subscriber: Redis | null = null;
+  private shuttingDown = false;
+
+  constructor(
+    private readonly proxy: ProxyGateway,
+    @Optional()
+    @Inject(SESSION_REVOCATION_REDIS_FACTORY)
+    private readonly redisFactory?: () => Redis,
+  ) {}
+
+  onModuleInit(): void {
+    this.startSubscription();
+  }
+
+  onApplicationShutdown(): void {
+    this.shuttingDown = true;
+    const subscriber = this.subscriber;
+    this.subscriber = null;
+    if (subscriber) {
+      try {
+        // 订阅连接无需 flush 的命令；同步关闭避免 quit 在断线时挂起。
+        subscriber.disconnect();
+      } catch {
+        // 尽力清理
+      }
+    }
+  }
+
+  private startSubscription(): void {
+    const subscriber = this.redisFactory
+      ? this.redisFactory()
+      : new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+    this.subscriber = subscriber;
+    runWithTrace({ traceId: null, source: 'internal' }, () => {
+      subscriber.on('error', (err: Error) =>
+        runWithTrace({ traceId: null, source: 'internal' }, () =>
+          this.logger.error(`Redis subscriber error: ${err.message}`),
+        ),
+      );
+      subscriber.on('message', (channel: string, message: string) =>
+        runWithTrace({ traceId: null, source: 'internal' }, () =>
+          this.handleMessage(channel, message),
+        ),
+      );
+      subscriber.on('ready', () => {
+        void subscriber.subscribe(SESSION_REVOKED_CHANNEL).catch((err: unknown) => {
+          const reason = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`resubscribe ${SESSION_REVOKED_CHANNEL} failed: ${reason}`);
+        });
+      });
+      void subscriber
+        .subscribe(SESSION_REVOKED_CHANNEL)
+        .then(() => this.logger.log(`Subscribed to ${SESSION_REVOKED_CHANNEL}`))
+        .catch((err: unknown) => {
+          const reason = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`subscribe ${SESSION_REVOKED_CHANNEL} failed: ${reason}`);
+        });
+    });
+  }
+
+  private handleMessage(channel: string, raw: string): void {
+    if (this.shuttingDown) return;
+    if (channel !== SESSION_REVOKED_CHANNEL) return;
+    const event = parseSessionRevocationEvent(raw);
+    if (!event) {
+      this.logger.warn('Ignoring malformed session revocation message');
+      return;
+    }
+    try {
+      this.proxy.kickUserForRevocation(event);
+    } catch (err) {
+      this.logger.error(
+        `session revocation kick failed for userId=${event.userId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+}

@@ -20,6 +20,7 @@ import { RedisProviderModule } from './redis.provider.module';
 // 的构造参数时只见 undefined、启动即崩（只有真容器会报，单测与 tsc 都看不见）。
 import { API_GATEWAY_CONFIG_RPC, ConfigClient, configClientOptions } from './config/config.client';
 import { ConfigCacheService } from './config/config-cache.service';
+import { SessionRevocationSubscriber } from './gateway/session-revocation.subscriber';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { ConfigCacheService } from './config/config-cache.service';
       inject: [API_GATEWAY_CONFIG_RPC],
     },
     ConfigCacheService,
+    SessionRevocationSubscriber,
     ClientGateService,
     SiteGateService,
     // ⚠️ 登记（T5）：网关**无容器门禁测**（`container-assembly.gate.test.ts` 只扫 `controllers:`）

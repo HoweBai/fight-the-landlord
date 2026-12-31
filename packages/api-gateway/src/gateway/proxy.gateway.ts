@@ -31,6 +31,7 @@ import {
 } from '../http/rate-limit';
 import { clientIpFrom, TRUST_TABLE } from '../http/trusted-client-ip';
 import { gatewayWsConnections } from '../metrics/ws.metrics';
+import type { SessionRevocationEvent } from './session-revocation.subscriber';
 
 /** engine.io 的 `allowRequest` 回调签名：`success === false` ⇒ 在传输层拒绝握手。 */
 type AllowRequestCallback = (err: string | null | undefined, success: boolean) => void;
@@ -89,6 +90,18 @@ export const CORRELATION_KEY = '__ackId';
 export const GATEWAY_UPSTREAM_TIMEOUT_MS = 5000;
 
 /**
+ * 实时踢线时先 `emit('system.error')`，给错误帧刷新留出短暂宽限后再 `disconnect(true)`；
+ * timer 记入 `kickTimers`，停机时清除（避免关停后再触发 disconnect）。
+ */
+export const KICK_DISCONNECT_GRACE_MS = 25;
+
+interface UserSocketMeta {
+  userId: string;
+  jti: string;
+  ver: number;
+}
+
+/**
  * WS 代理：客户端 ↔ api-gateway ↔ room-service（§6.1）。
  *
  * 关键点：
@@ -126,6 +139,12 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   private readonly logger = new Logger(ProxyGateway.name);
   /** 活跃客户端连接（SIGTERM 时逐个释放 §5.4 名额并关闭）。 */
   private readonly clients = new Set<Socket>();
+  /** 已认证连接的 userId → socket 索引（实时踢线用；清理点与 handleDisconnect/停机对齐）。 */
+  private readonly userSockets = new Map<string, Set<Socket>>();
+  /** client.id → 连接元数据（userId/jti/ver；密码类撤销事件按 ver 过滤新登录连接）。 */
+  private readonly socketUsers = new Map<string, UserSocketMeta>();
+  /** 踢线的延迟 disconnect 定时器（停机清除）。 */
+  private readonly kickTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly roomSvcUrl = process.env.ROOM_SERVICE_WS_URL ?? 'http://localhost:3002';
   private readonly namespace = '/ws/ddz';
 
@@ -381,6 +400,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       runWithTrace({ traceId, source: 'edge' }, () => {
         clientGone = true;
         this.logger.log(`Client disconnected: ${client.id}`);
+        this.unindexUserSocket(client.id);
         this.dropPeer(client.id);
         // R141/N15：释放§5.4 的连接名额。名额是 `allowRequest` 在传输层占的，挂在**请求对象**
         // 上（`wsConnSlotOf` 取回 ip + member —— 两处都从同一处取，不重新推导 IP），
@@ -410,8 +430,9 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       return;
     }
 
-    const userId = await this.verifyClient(client, auth);
-    if (!userId) return;
+    const verified = await this.verifyClient(client, auth);
+    if (!verified) return;
+    const { userId, jti, ver } = verified;
 
     /**
      * ⚠️ **最终评审 I3**：**验签成功之后**用**已验证的 `sub`** 嵌套 `runWithTrace`
@@ -424,10 +445,42 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
      * 包裹**只加一层**（`traceId` 沿用连接级 id、`source` 仍是 `edge`），余下处理
      * —— 含下方全部日志与监听注册 —— 逐字保留。
      */
-    return runWithTrace({ traceId, userId, source: 'edge' }, () => {
+    return runWithTrace({ traceId, userId, source: 'edge' }, async () => {
       // ③ await 期间客户端可能已经走了：绝不为一条已关闭的连接建下游连接。
       if (clientGone || client.connected === false) {
         this.dropPeer(client.id); // 幂等（此时本就没有条目）
+        return;
+      }
+
+      // ④ 先登记 userId 索引，再做二次复核（关闭握手验真 → 登记 → 建下游之间的撤销/封禁竞态）。
+      this.indexUserSocket(userId, client, { userId, jti, ver });
+      let stillActive: boolean;
+      try {
+        stillActive = await this.session.isActive(jti, userId, ver);
+      } catch {
+        this.unindexUserSocket(client.id);
+        this.rejectHandshake(client, ErrCode.UPSTREAM_UNAVAILABLE, 'session store unavailable');
+        return;
+      }
+      if (!stillActive) {
+        this.unindexUserSocket(client.id);
+        this.rejectHandshake(client, ErrCode.TOKEN_EXPIRED, 'token has been revoked or expired');
+        return;
+      }
+      if (await this.isBanned(userId)) {
+        this.unindexUserSocket(client.id);
+        this.rejectHandshake(client, ErrCode.USER_BANNED, 'user is banned');
+        return;
+      }
+      // 终检（同步 io() 之前的最后一个 await 已结束）：若复核期间被踢（已 unindex）/客户端已走，
+      // 绝不创建下游连接。
+      if (
+        clientGone ||
+        (client as unknown as { connected: boolean }).connected === false ||
+        !this.socketUsers?.has(client.id)
+      ) {
+        this.unindexUserSocket(client.id);
+        this.dropPeer(client.id);
         return;
       }
 
@@ -546,6 +599,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
   handleDisconnect(client: Socket): void {
     if (this.clients.delete(client)) gatewayWsConnections.dec();
+    this.unindexUserSocket(client.id);
     this.dropPeer(client.id);
   }
 
@@ -554,8 +608,12 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    * 再断开客户端；否则名额要靠 60s TTL 兜底，缩容/滚动更新后同 IP 用户会短暂连不上。
    */
   async onApplicationShutdown(): Promise<void> {
+    for (const timer of this.kickTimers ?? []) clearTimeout(timer);
+    this.kickTimers?.clear();
     const clients = [...this.clients];
     this.clients.clear();
+    this.userSockets?.clear();
+    this.socketUsers?.clear();
     await Promise.allSettled(
       clients.map(async (client) => {
         const slot = wsConnSlotOf(client);
@@ -684,7 +742,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   private async verifyClient(
     client: Socket,
     auth: { token?: string; deviceId?: string },
-  ): Promise<string | null> {
+  ): Promise<{ userId: string; jti: string; ver: number } | null> {
     if (typeof auth.token !== 'string' || auth.token.length === 0) {
       this.rejectHandshake(client, ErrCode.UNAUTHENTICATED, 'missing auth.token');
       return null;
@@ -713,11 +771,14 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       this.rejectHandshake(client, ErrCode.TOKEN_INVALID, 'token typ must be "access"');
       return null;
     }
+    const userId = payload.sub;
+    const jti = payload.jti;
+    const ver = payload.ver ?? 0;
 
     // R26：白名单查询（复用 HTTP 侧同一个 `SessionGuard`）。Redis 故障 → 10007，不放行。
     let active: boolean;
     try {
-      active = await this.session.isActive(payload.jti, payload.sub, payload.ver ?? 0);
+      active = await this.session.isActive(jti, userId, ver);
     } catch {
       this.rejectHandshake(client, ErrCode.UPSTREAM_UNAVAILABLE, 'session store unavailable');
       return null;
@@ -736,7 +797,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
     // 风控 T7（规格 §2.7-2②）：**session 校验通过后**读封禁旗（顺序敏感 —— 未过白名单
     // 的握手根本不读旗）；命中 ⇒ 拒绝面与其余握手失败**同一处**（`rejectHandshake`）。
-    if (await this.isBanned(payload.sub)) {
+    if (await this.isBanned(userId)) {
       this.rejectHandshake(client, ErrCode.USER_BANNED, 'user is banned');
       return null;
     }
@@ -744,12 +805,94 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     // 设备绑定片（安全功能 §设备绑定）：封禁旗**之后**读绑定键。存在且≠本机 ⇒ 11005
     // 拒连，堵住好友房 `room.join` 等不经 REST 的 WS 直连绕过。键缺（开关关/存量未绑/
     // 解绑后）、Redis 故障、客户端无合形 deviceId ⇒ fail-open（与 REST 闸同态）。
-    if (await this.isBoundToOtherDevice(payload.sub, auth.deviceId)) {
+    if (await this.isBoundToOtherDevice(userId, auth.deviceId)) {
       this.rejectHandshake(client, ErrCode.DEVICE_MISMATCH, 'account bound to another device');
       return null;
     }
 
-    return payload.sub;
+    return { userId, jti, ver };
+  }
+
+  private indexUserSocket(userId: string, client: Socket, meta: UserSocketMeta): void {
+    const prev = this.socketUsers?.get(client.id);
+    if (prev && prev.userId !== userId) this.unindexUserSocket(client.id);
+    this.socketUsers?.set(client.id, { userId: meta.userId, jti: meta.jti, ver: meta.ver });
+    const set = this.userSockets?.get(userId) ?? new Set<Socket>();
+    set.add(client);
+    this.userSockets?.set(userId, set);
+  }
+
+  private unindexUserSocket(clientId: string): void {
+    const meta = this.socketUsers?.get(clientId);
+    if (!meta) return;
+    this.socketUsers?.delete(clientId);
+    const set = this.userSockets?.get(meta.userId);
+    if (!set) return;
+    for (const socket of [...set]) {
+      if (socket.id === clientId) set.delete(socket);
+    }
+    if (set.size === 0) this.userSockets?.delete(meta.userId);
+  }
+
+  /**
+   * 实时踢线（S2）：把事件映射为既有契约码，尽力发 `system.error`（带 `reason`），
+   * 清理下游连接与索引，短宽限后断开。密码类事件带 version 时只踢旧版本连接（元数据
+   * 缺失视为旧连接）；封禁全踢。返回本实例处理（命中并踢）的 socket 数。
+   */
+  kickUserForRevocation(event: SessionRevocationEvent): number {
+    const payload =
+      event.reason === 'banned'
+        ? {
+            code: ErrCode.USER_BANNED,
+            message: '用户已被封禁',
+            reason: 'banned' as const,
+          }
+        : {
+            code: ErrCode.TOKEN_EXPIRED,
+            message: '登录状态已失效，请重新登录',
+            reason: 'revoked' as const,
+          };
+    const sockets = this.userSockets?.get(event.userId);
+    if (!sockets || sockets.size === 0) {
+      this.logger.log(`Session revocation for user=${event.userId} (${event.reason}): no local sockets`);
+      return 0;
+    }
+    let kicked = 0;
+    for (const client of [...sockets]) {
+      if (event.reason !== 'banned' && typeof event.version === 'number') {
+        const meta = this.socketUsers?.get(client.id);
+        if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
+      }
+      try {
+        validateOutbound({ type: 'system.error', version: 0, payload });
+      } catch (err) {
+        this.logger.error(
+          `Blocked outbound system.error kick for client ${client.id}: ${String(err)}`,
+        );
+      }
+      try {
+        client.emit('system.error', { version: 0, payload });
+      } catch {
+        // 尽力而为：发不出去也要断开并清理。
+      }
+      this.dropPeer(client.id);
+      this.unindexUserSocket(client.id);
+      const timer = setTimeout(() => {
+        this.kickTimers?.delete(timer);
+        try {
+          client.disconnect(true);
+        } catch {
+          // 已断开/连接失效：忽略
+        }
+      }, KICK_DISCONNECT_GRACE_MS);
+      (timer as { unref?: () => void }).unref?.();
+      this.kickTimers?.add(timer);
+      kicked += 1;
+    }
+    this.logger.log(
+      `Session revocation for user=${event.userId} (${event.reason}): kicked=${kicked}`,
+    );
+    return kicked;
   }
 
   /**
