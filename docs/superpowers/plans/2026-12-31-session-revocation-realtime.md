@@ -379,6 +379,23 @@
 
 结论：阻断 F-01/F-02 与高项 F-03–F-08 均已处置（spec/plan 同步）；低项 F-09–F-19 已吸收到任务；修订后可按 Task 1–12 开工。
 
+## 代码审查记录
+
+### 独立对抗代码审查（2026-12-31，独立 reviewer，范围 `4e85468..HEAD`）
+
+结论：**Critical 0 / Important 0**；Minor 6 项（M1–M6）。按本批约束（不新增配置键/错误码/迁移、不改已完成 Task 1–7 行为），Minor 不进入修复轮，登记如下（M6 文档笔误已在本轮修正）：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | `proxy.gateway.ts` 踢线帧 `validateOutbound` 抛错后仍 `client.emit('system.error', ...)`（当前 payload 恒合法、失败路径测试不可达；plan D7 原文为「失败只记 error 仍继续断开」） | **登记接受（残余）**：当前常量 payload 合法不可达；未来若收紧协议校验，应在 catch 中跳过 emit（仅断开）。不改 Task 7 行为。 |
+| M2 | Minor | 客户端 `attemptSilentRenewal` 在 `await rotateRefreshToken()` 之后未复查 `destroyed`（既有代码，非本批引入；踢线路径先同步 `destroy()` 不进入续期，`system.error` 帧到达前若处于静默续期窗口仍理论可重连） | **登记接受（残余）**：D9「destroy 后不重连」对踢线路径成立（`destroyed` 守卫覆盖 disconnect/connect/connect_error）；在途续期后置复查列入后续客户端加固。不改既有静默续期行为。 |
+| M3 | Minor | `admin-session-store.ts` 对 `eval` 返回 `null` 过宽容（`Number(null)=0` / `revokeAdminSessions` 返回 `{removed:0,version:0}` 而非抛错）；真实 Redis Lua 不会返回 `null` | **登记接受（防御性残余）**：真实 Lua 返回整数/数组，契约测试覆盖真实返回；未来封装异常时可补 `raw == null` 与数组长度校验 fail-closed。不改 Task 4 行为。 |
+| M4 | Minor | `SessionRevocationSubscriber` 关停后迟到 `ready` 仍可能调 `subscribe`（`handleMessage` 已有 `shuttingDown` 闸，不踢线，仅多余动作/日志） | **登记接受（残余）**：无功能/安全影响；不改 Task 7 行为。 |
+| M5 | Minor | 测试强度/与 spec 文字的偏差：① F-08 互锁测试未断言「锁定读→版本读→创建会话」调用顺序与 `ADMIN_LOGIN_LOCK_SQL` 参数 `[id]`；② 1213 重试测试未覆盖事务体内已有撤销后重跑（版本 +2）；③ 多副本测试用两个 mock proxy 而非两个真实 `ProxyGateway`；④ 版本过滤同一次 kick 的旧+新 socket 并存未合测；⑤ `parseSessionRevocationEvent` 接受 `version:0`（真实 `revokeAllSessions` 返回 ≥1，手工发布 0 将无人可踢） | **登记接受（残余/计为数据面测试边界）**：行为已由既有单测 + 真实 Redis 契约测试 + 权威轮真库覆盖；不改既有测试以保 Task 1–7 行为与断言稳定。 |
+| M6 | Minor | 文档命名笔误（`revokeAll`）与本地 `tools/conformance/dist` 为 gitignored 旧产物（手工跑 `dist/run.js` 前必须先 build） | `docs/design.md` 两处改为 `revokeAllSessions`（已修）；conformance dist 边界写入交付报告与运维注记（权威轮/CI 会 build）。 |
+
+审查核实通过项摘要：协议 `reason` 校验与计数不变；user-service 发布点/规范 id/版本/失败仅 warn/unban 不发；网关独立订阅连接（无共享 `REDIS` 导入/注入）、`ready` 重订、关停闸、`userId→Socket` 索引清理三处、登记后二次复核与建下游前 `socketUsers.has` 终检、版本过滤、25ms 宽限与 `kickTimers` 停机清理；管理三键/TTL 单真源/Lua 语义/`FOR SHARE` 登录/FOR UPDATE 撤销/1213 重试/CLI `ping`+撤销+失败无输出；网关 5.5 会话校验 401/503 与 policy/注入/密钥链不变；客户端 reason 分支/文案/清场/无 fetch/重连、destroyed 守卫块作用域测试；room `game.*` 封禁兜底；slice-19 G2/G3/G6 适配；admin `device_unbind` + 静态闸；opt-in 契约测试 skip 路径；文档/台账 N53 保留原文+第五批实修补记/R28 注记/account-security §5 注记。审查实际运行的定向测试与 lint 全绿（client 8/8、gateway 55/55+77/77、config 83/83、user 76/76、room 122/122、conformance 85/85、四个静态脚本通过）。
+
 ## 执行状态
 
 - [x] Task 1 protocol reason + build

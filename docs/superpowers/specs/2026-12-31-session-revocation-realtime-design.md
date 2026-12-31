@@ -443,3 +443,7 @@
 ### 计划对抗审查后增补（2026-12-31）
 
 计划审查（F-01..F-19）要求的设计/范围增补已回填本次 spec：PATCH 目标行 `FOR UPDATE` + 闸 2 的 1213 死锁有界重试；G6 失败方允许 401 或 409；Gateway 登记后二次复核 + 建下游前 `socketUsers.has` 终检；kick 定时器停机清理；客户端 `destroyed` 守卫覆盖 `handleSocketDisconnect`/`connect`/`connect_error`；管理员版本解析边界口径；CLI Redis ready `ping`；Redis 不可用下 ban 旗写+publish+room fail-open 组合残余；真 MySQL 并发边界；服务/计划测试夹具 reset 与跨对象顺序断言；docs/design §6.3 同步。详细处置见实现计划「计划对抗审查记录」。
+
+### 代码审查记录（2026-12-31，独立 reviewer，范围 `4e85468..HEAD`）
+
+结论：**Critical 0 / Important 0**。Minor 6 项（M1–M6）处置详见实现计划「代码审查记录」：M1（踢线帧校验失败后仍 emit，当前 payload 恒合法不可达）、M2（`attemptSilentRenewal` await 后未复查 destroyed，既有代码、踢线路径不受影响）、M3（admin session store 对 Lua `null` 过宽容，真实 Lua 不返回 null）、M4（订阅者关停后迟到 ready 重订阅，无踢线），均按「不改已完成 Task 1–7 行为」登记为残余；M5 测试强度边界登记；M6 文档 `revokeAll` 笔误已改为 `revokeAllSessions`（conformance dist 需 build 属验证边界）。审查核实通过项与验证证据见计划同节。
