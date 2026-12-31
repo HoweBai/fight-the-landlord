@@ -173,13 +173,15 @@ node scripts/verify-monitoring.mjs
 
 ## 偏差记录
 
-（执行中登记；当前无偏差）
+- 无功能性偏差（四服务均按 spec/plan 最小实现 + 5 条新增用例；既有用例断言未改）。
+- room 既有用例标题按计划 L6 同步为「通知 ⇒ 重拉并换缓存；非本频道消息不触发重拉」（断言未改）。
+- 紧急止血文档同步保留原全局口径为历史注记（D16 / §5.3 / §5.4 / §7 / 止血 plan L20/L80），并按按 key 终态口径标注四服务第六批收口；`docs/design.md` §7.5 已同步。
 
 ## 执行状态
 
-- [ ] Task 1 payment-service
-- [ ] Task 2 room-service
-- [ ] Task 3 robot-service
-- [ ] Task 4 currency-service
-- [ ] Task 5 文档与台账
+- [x] Task 1 payment-service — `9e1e1cd`（config-cache 20 passed；lint 通过）
+- [x] Task 2 room-service — `b250362`（config-cache 70 passed；lint 通过）
+- [x] Task 3 robot-service — `4f74c0f`（config-cache 18 passed；lint 通过）
+- [x] Task 4 currency-service — `f8fdb77`（config-cache 29 passed；lint 通过）
+- [x] Task 5 文档与台账
 - [ ] Task 6 独立代码审查与全量验证

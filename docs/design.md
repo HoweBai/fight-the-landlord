@@ -1325,7 +1325,8 @@ socket.emit(type, { version: number, payload: unknown });
 十个周期键的「热」口径 = 定时循环改 `setTimeout` **自重排**：**当前一轮按旧值跑完，其后按新值排下一轮**。
 
 **读路径：缓存 + 推送 + 安全网**：每个消费服务启动拉全量快照进**进程内缓存**（失败 ⇒ 1s 退避重试直到首次成功，
-**不阻塞服务就绪**）；订阅 `config:changed`（**专用 Redis 连接**）收到即重拉；另加**每 60s 安全网**无条件重拉 ——
+**不阻塞服务就绪**）；订阅 `config:changed`（**专用 Redis 连接**）收到即重拉；另加**每 60s 安全网**无条件重拉。
+刷新时按 **key 版本单调合并**（六份消费侧 `ConfigCacheService` 均记录 `appliedKeyVersions`）：只拒绝 `cell.version < 该 key 已应用版本` 的 cell（同版本允许刷新；逐键合并不整份回退）；**已有快照时**若没有任何 key 可应用则 WARN 并保留旧快照（首次成功即使 `res.config` 为空仍建立空快照、不 WARN）。
 🔴 **Redis pub/sub 无投递保证**（at-most-once，断线期消息永久丢失），安全网把最坏情况从「永久陈旧」压到「≤60s 陈旧」；
 管理页文案据此写死「已保存（版本 N）；各服务 ≤60s 内读到新值（节奏类键自下一轮排期起生效）」。**写路径**：`PUT /api/admin/config/:key` → 校验 → 写库（version+1）→
 `PUBLISH config:changed {keys}` → 返回 `{saved, announced, version}`；**publish 失败不拦写入**，但 `announced:false` + WARN 日志（「改了没生效」必须可见）。

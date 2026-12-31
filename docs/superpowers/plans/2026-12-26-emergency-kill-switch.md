@@ -17,7 +17,7 @@
 - 键：`site.maintenanceEnabled`（严格 boolean，种子 false）、`auth.registerEnabled`（严格 boolean，种子 true）；不进 `CLIENT_CONFIG_KEYS`（23 键）；`LEGACY_CONFIG_KEYS` 16 不变；`CONFIG_KEYS` 174→176。
 - 错误码：`SERVICE_MAINTENANCE=10009`（503，TOAST）、`REGISTER_DISABLED=11008`（403，TOAST）。
 - 维护闸：只拦新 HTTP（除豁免）+ 新 WS 握手 + 既有 WS 的 `room.match/room.match.extend/room.unmatch/room.join`；不主动断开既有连接；`game.*`/`room.leave` 放行；豁免 `/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`（复用 `public-paths.ts`）。
-- 失败语义：快照 null/缺键/坏值 ⇒ 默认（维护 false、注册 true）；last-good 继续；版本单调守卫丢弃 `res.version < appliedVersion`。
+- 失败语义：快照 null/缺键/坏值 ⇒ 默认（维护 false、注册 true）；last-good 继续；版本单调守卫丢弃 `res.version < appliedVersion`（历史 v1.1 全局口径；2026-12-26 代码审查已按 key 版本比较订正，见文末实施记录；2026-12-31 第六批补齐 payment / room / robot / currency 四服务）。
 - 迁移文件不导出辅助函数/额外类；时间戳 `1799700000000`。
 - 两新码进 `copy.ts` 的 `FIXED_COPY`；`agent/app.js` `ERROR_TEXT` 补 10009，且 `verify-agent-static.mjs` 补断言。
 - 兼容 `/api/healthz` `/api/configx` `/api/adminx` `/api/agent/*` 不被豁免；OPTIONS 预检不改写；日志剥 query。
@@ -77,7 +77,7 @@
 - Test: 两包 `test/config-cache.test.ts`
 
 - [x] 写红测：应用 v2 后迟到 v1 丢弃（快照保持 v2、`warnedWhileEmpty` 不重置、不排退避定时器）；deferred 并发：v1 挂起、v2 完成、resolve v1 后仍 v2；同版本刷新允许；维护开→关→开快速切换终态正确。
-- [x] 实现两处 `appliedVersion` 守卫（只应用 `appliedVersion === null || res.version >= appliedVersion`；stale 仅 warn 返回）。
+- [x] 实现两处 `appliedVersion` 守卫（只应用 `appliedVersion === null || res.version >= appliedVersion`；stale 仅 warn 返回）。（历史 v1.1 全局口径：2026-12-26 代码审查已改为按 key 版本比较 `appliedKeyVersions`，见文末实施记录；2026-12-31 第六批补齐四服务。）
 - [x] 跑两包 config-cache 测试至绿。
 - [x] Commit：`fix(config-cache): 丢弃旧版本快照响应防止闸状态回退`
 
@@ -162,7 +162,7 @@
   2. WS 测试改用 `peer.connected=false` 真验证 roomSock 未连接窗口不入队、补 `client_gate_blocked_total` 不增与 WS warn 限频断言；
   3. slice-26 G 组补维护期新 WS 拒绝、注册闸关时登录成功、基线 GET 复验、`maintenance_blocked_total` 检查，注册轮询改用既有账号手机号（零副作用）。
 - Minor 处置：playbook 豁免路径改精确、去掉 X-Admin 示例、补匹配票边界；app.module 顺序注释同步；protocol 新键严格 boolean 用例；admin probe 补草稿还原；计划勾选更新。
-- 已知边界（见偏差台账）：其他服务 ConfigCache 同族竞态未改；conformance 新断言本机无 Docker 真栈未跑；旧客户端未知码中性文案；维护不覆盖 Caddy 直连面。
+- 已知边界（见偏差台账）：其他服务 ConfigCache 同族竞态未改（2026-12-31 第六批已补齐 payment / room / robot / currency 四服务按 key 版本守卫并关闭）；conformance 新断言本机无 Docker 真栈未跑；旧客户端未知码中性文案；维护不覆盖 Caddy 直连面。
 
 ## 部署记录（2026-12-26）
 

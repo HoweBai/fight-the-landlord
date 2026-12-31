@@ -39,7 +39,8 @@
 5. **配置快照刷新存在旧响应覆盖新值的竞态**（审查 H1）：网关与 user-service 的
    `ConfigCacheService.refreshOnce` 每次直接整体替换快照、不比较版本；推送/安全网/启动重试并发时，
    迟到旧快照可能把刚打开的维护闸/刚关闭的注册闸覆盖回旧值，最长可维持到下一次刷新（≤60s 以上）。
-   紧急闸必须消除这个竞态。
+   紧急闸必须消除这个竞态。（残余收口：gateway / user-service 2026-12-26 已修；payment / room /
+   robot / currency 由 2026-12-31 第六批补齐，见 `docs/superpowers/specs/2026-12-31-config-cache-consistency-design.md`）
 
 ### 1.3 本设计要回答的问题
 
@@ -119,7 +120,7 @@
 | D12 | M0.3 收口 | 更新 roadmap：暂停匹配/自动开局（已有 `game.*.enabled`）、暂停注册（本设计 `auth.registerEnabled`）、暂停登录（无独立键，用全站维护 `site.maintenanceEnabled`，影响面为全站）、WS>8000（明确不做自动，告警+HPA+人工）；订正「user-service 无配置客户端」为过时描述 | 防止以后再把「M0.3 未做」当欠账反复审计。 |
 | D13 | 配置中心与 admin 硬计数 | 新增配置种子迁移 `1799700000000-EmergencyKillSwitchSeed.ts`（`INSERT IGNORE` 幂等、含 `down` 删除两行；**迁移文件不得导出辅助函数/类之外的符号**，防迁移发现闸误判）；`CONFIG_KEYS` 174→176；active/CONFIG_IA/CONFIG_NOTES 158→160；`CONFIG_CONTROLS` 条目 141→143、`BOOL_KEYS` 85→87（清单补两键）、`160 = 143 简单 ∪ 17 结构化`；`CLIENT_CONFIG_KEYS` 保持 23；`LEGACY_CONFIG_KEYS` 保持 16；同步更新 `verify-admin-static.mjs` 所有硬编码断言（229-231/324/870-907 等）与 `admin-config-tabs-probe.mjs`（新增「风控安全 → 紧急止血」真实 DOM 子用例） | 所有硬编码计数闸与文档同步在同一批提交更新；不得漏改 protocol/config-service/admin 测试。 |
 | D14 | 安全边界声明 | 维护闸/注册闸均为 **ops 开关，不是安全边界**；不防伪造、不做身份校验；真正安全由鉴权/风控/限流既有机制承担 | 与 `client.*Enabled` 注释/文档口径一致，避免被误当反作弊能力。 |
-| D16 | 配置快照版本单调守卫 | api-gateway 与 user-service 的 `ConfigCacheService` 记录已应用 `version`：`refreshOnce` 返回的 `res.version < appliedVersion` ⇒ **丢弃（warn）**，不覆盖快照；`>=` 才应用（同版本允许刷新）。补乱序响应测试（旧版本晚到不得回退；维护开→关→开快速切换终态正确）。其他服务同构 ConfigCache 的同类竞态登记为后续项（见 §8 H1） | 紧急闸依赖配置快照可靠；不修此竞态时，并发刷新可把维护闸从开翻回关最长 ≤60s+（审查 H1）。 |
+| D16 | 配置快照版本单调守卫 | **终态（按 key 版本比较）**：消费服务 `ConfigCacheService` 记录每键已应用版本 `appliedKeyVersions`；`refreshOnce` 对每个 cell，`cell.version < 该 key 已应用版本` ⇒ **跳过该 cell**，同版本允许刷新；逐键合并，已有快照时全无 key 可应用才 warn 并保留旧快照。补乱序响应测试（旧版本晚到不得回退；维护开→关→开快速切换终态正确）。**历史注记**：本片 v1.1 初稿写全局 `res.version < appliedVersion` 丢弃，2026-12-26 代码审查已按 key 订正（见偏差台账代码审查收口）；当时仅修 api-gateway 与 user-service，其他服务同构竞态登记后续（见 §8 H1）。**第六批收口（2026-12-31）**：payment / room / robot / currency 四服务已按同一按 key 口径补齐，残余关闭 | 紧急闸依赖配置快照可靠；不修此竞态时，并发刷新可把维护闸从开翻回关最长 ≤60s+（审查 H1）。 |
 
 ---
 
@@ -157,7 +158,7 @@
 - **判定服务（新）** `src/auth/site-gate.service.ts`（或并入 `ClientGateService` 的独立方法，二选一在计划中定）：
   - `maintenanceEnabled()`：读配置快照 `snapshotOrNull()`；仅值恰为 `true` ⇒ `true`；`snap === null` / 键缺 / 非严格 boolean ⇒ `false`。
   - 与 `ClientGateService` 同用 `ConfigCacheService` 的 last-good 语义，不新开连接/不新造缓存。
-- **ConfigCache 版本单调守卫**：`src/config/config-cache.service.ts` 记录 `appliedVersion`，`refreshOnce()` 丢弃 `res.version < appliedVersion` 的响应并 warn；首拉 / 同版本照常应用。补乱序/快速切换测试。
+- **ConfigCache 版本单调守卫**：`src/config/config-cache.service.ts` 记录每键已应用版本 `appliedKeyVersions`（**终态按 key 版本比较**；历史注记：v1.1 初稿为全局 `appliedVersion`，2026-12-26 代码审查已按 key 订正）；`refreshOnce()` 跳过 `cell.version < 该 key 已应用版本` 的 cell，同版本允许刷新；已有快照且无任何 key 可应用时 warn 并保留旧快照。补乱序/快速切换测试。2026-12-31 第六批已将该按 key 守卫补齐到 payment / room / robot / currency 四服务。
 - **HTTP 中间件（新）** `src/auth/maintenance.middleware.ts`：
   - 在 `app.module.ts` 中排位**最先**（先于 `ClientGateMiddleware`）：`maintenance → clientGate → jwt → adminAuth → agentAuth → rateLimit`。
   - `use()`：用 `requestPath(req)`（剥 query）；先做豁免判定（复用 `public-paths.ts` 的 `isAdminPath` / `isHealthPath` / `isClientConfigPath`，不写字面量）；
@@ -179,7 +180,7 @@
 
 - `src/config/config-cache.service.ts`：新增 `registerEnabled(): boolean`：
   `const v = snapshot?.['auth.registerEnabled']?.value; return typeof v === 'boolean' ? v : true;`
-  （缺失 / 坏值 / 快照空 ⇒ `true`，保持现有注册行为）；同文件加 `appliedVersion` 单调守卫（同 D16）。
+  （缺失 / 坏值 / 快照空 ⇒ `true`，保持现有注册行为）；同文件加 `appliedKeyVersions` 按 key 版本单调守卫（同 D16 终态；历史注记：v1.1 初稿为全局 `appliedVersion`，2026-12-26 代码审查已订正）。
 - `src/auth/auth.service.ts`：`register(dto)` 在 `acquirePhoneLock` **之前**检查：
   ```ts
   if (!this.configCache.registerEnabled()) {
@@ -232,7 +233,7 @@
 - `docs/superpowers/plans/2026-10-02-post-mvp-roadmap.md`：M0.3 收口记录（D12）。
 - `docs/ops/first-deploy.md` / `README`：挂 playbook 链接（若结构合适）。
 - `deploy/monitoring/prometheus/rules/ftl-alerts.yml`：`WsConnectionsHigh/Critical` runbook 指向 playbook（保留 M0.3 历史措辞）。
-- 偏差台账：登记「其他服务 ConfigCache 同类版本竞态」与「旧客户端 10009 中性文案」为已知边界/后续项。
+- 偏差台账：登记「其他服务 ConfigCache 同类版本竞态」与「旧客户端 10009 中性文案」为已知边界/后续项。（前者已于 2026-12-31 第六批关闭：payment / room / robot / currency 四服务已补齐按 key 版本守卫；config-service 无副本。）
 
 ---
 
@@ -258,7 +259,7 @@
 |---|---|
 | config-service 冷启动不可达（网关/用户服务尚未拿到快照） | 维护按 `false`、注册按 `true`（保持现有行为）；不因配置中心故障扩大事故。⚠️ Pod 重启/HPA 扩容期间同理 ⇒ 维护开启时避免滚动发布/扩缩容（playbook） |
 | 维护已开启，随后 config-service 抖动/拉取失败 | last-good 快照继续执法，维护不失效；配置中心恢复后按安全网/推送刷新 |
-| 并发刷新乱序返回旧快照 | `res.version < 已应用 version` ⇒ 丢弃（warn），不回退维护/注册状态（D16；其他服务同类竞态登记后续） |
+| 并发刷新乱序返回旧快照 | `cell.version < 该 key 已应用版本` ⇒ 跳过该 cell（同版本允许刷新）；已有快照且无任何 key 可应用 ⇒ warn 并保留旧快照，不回退维护/注册状态（D16 终态按 key 口径；历史注记：v1.1 初稿为全局 `res.version < appliedVersion`，2026-12-26 代码审查已订正；其他服务同类竞态由 2026-12-31 第六批补齐后关闭） |
 | 配置键被写成非法值（字符串数字等） | 写入侧 `parseStrictBoolean` 拒绝；读取侧非 boolean 按默认值 |
 | 管理员自己被维护挡在门外 | `/api/admin/*` 豁免；管理页静态由 edge 直出；`/admin` 不受网关中间件影响。⚠️ Redis 故障时既有 `HttpRateLimitMiddleware` 对 admin 也 fail-closed ⇒ 走回滚/直连排查（playbook） |
 | 监控/编排探针 | `/api/health`、`/api/health/live` 精确豁免；`/api/healthz` 不被豁免 |
@@ -282,7 +283,7 @@
 4. **客户端新错误码处理不一致**：客户端文案真源 `copy.ts` 的 `FIXED_COPY` + 连接死态同源；新增测试覆盖四面与旧端行为。
 5. **注册闸放置过晚造成副作用**：必须在加锁/查库/绑码/发币之前拒绝；测试断言零副作用。
 6. **误以为 WS>8000 已自动保护**：文档/roadmap 明示「只告警 + HPA + 人工」；alert runbook 指向 playbook。
-7. **配置快照竞态（H1）**：D16 在网关与 user-service 加版本单调守卫并测乱序；其他服务同类竞态（payment/room/robot/currency/config 副本）作为后续项登记，不阻塞本设计。
+7. **配置快照竞态（H1）**：D16 在网关与 user-service 加按 key 版本单调守卫并测乱序；其他服务同类竞态（payment / room / robot / currency 四服务；config-service 仅为发布方、无副本——历史注记：v1.1 曾误写「config 副本」）作为后续项登记，不阻塞本设计。**2026-12-31 第六批已全部补齐并关闭该残余**（见 `docs/superpowers/specs/2026-12-31-config-cache-consistency-design.md`）。
 8. **冷启动 fail-open × Pod 重启/HPA（H2）**：无法在不引入 break-glass 机制的前提下根治；playbook 规定维护期间避免滚动发布/扩缩容，并在变更后核对新 Pod 日志 `config snapshot applied (version=…)` 不早于变更版本；break-glass 环境变量登记为后续可选项。
 9. **边缘直连面遗漏（H3）**：D15 与 playbook 逐条列明不在维护闸覆盖内的面。
 10. **503 告警/日志洪水（H6）**：warn 限频采样 + playbook 预期说明；`Http5xxRatio*` 规则调优不在本期范围（如误报持续再立项）。
@@ -314,5 +315,5 @@ ConfigCache last-good 语义、注册位次、迁移时间戳/模式、admin 权
 - **阻断 1（已修）**：D9/§5.6 原把两新 bool 键写进 `STRUCT_META`，会走结构化编辑器/渲染成 JSON 输入框且静态闸必红；改为写入 `CONFIG_CONTROLS`（`{label,type:'bool'}`），`STRUCT_META`/`STRUCT_KEYS` 不动。
 - **阻断 2（已修）**：D13 补全 admin 硬计数清单：`CONFIG_CONTROLS` 141→143、`BOOL_KEYS` 85→87 + 清单、`160 = 143 简单 ∪ 17 结构化`、`verify-admin-static` 全部硬编码点与 `admin-config-tabs-probe` 新页签真实 DOM 用例。
 - **阻断 3（已修）**：10009 文案契约矛盾；明确两码进 `copy.ts` 的 `FIXED_COPY`（固定文案，服务端 message 不参与），WS 拒绝 message 用中文同串，补 `copy-coverage` 关键码归属与「server message 为 `site maintenance` 仍返回中文」负对照；`session.ts` 推送路径经 `playerMessage` 不会展示英文。
-- **高（已处置）**：H1 ConfigCache 版本单调守卫（D16，网关 + user-service，乱序测试；其余副本登记后续）；H2 冷启动 fail-open × Pod 重启/HPA 写入 playbook/风险；H3 边缘直连面（D15 明确不在维护范围）；H4 既有 WS 连接入局动作拦截 + 断线无法重连边界（D3/§7/playbook）；H5 机械闸/夹具/DI/conformance 清单补全（含 `mahjong.md` 174 硬闸、`client-protocol.md` 双向错误码闸、`client-gate-order.gate`、`ws-allow-request` 等）；H6 503 告警与 warn 洪水（限频采样 + playbook；`http_requests_total` 是否计入中间件响应需真栈核对）；H7 旧客户端/代理门户适用范围（目标 3 限定新版、`agent/app.js` 补 10009、旧端预期）；H8 测试判别力负对照补全（只 disconnect 无 system.error、真实既有连接转发、乱序快照、有效 token 断言未查 session/端闸、注册零副作用含 Redis SET/findByPhone、requestPath 剥 query/OPTIONS、doc-sync/probe）。
+- **高（已处置）**：H1 ConfigCache 版本单调守卫（D16，网关 + user-service，乱序测试；其余副本登记后续）（2026-12-26 代码审查改为按 key 版本比较；2026-12-31 第六批补齐 payment / room / robot / currency 四服务，残余关闭）；H2 冷启动 fail-open × Pod 重启/HPA 写入 playbook/风险；H3 边缘直连面（D15 明确不在维护范围）；H4 既有 WS 连接入局动作拦截 + 断线无法重连边界（D3/§7/playbook）；H5 机械闸/夹具/DI/conformance 清单补全（含 `mahjong.md` 174 硬闸、`client-protocol.md` 双向错误码闸、`client-gate-order.gate`、`ws-allow-request` 等）；H6 503 告警与 warn 洪水（限频采样 + playbook；`http_requests_total` 是否计入中间件响应需真栈核对）；H7 旧客户端/代理门户适用范围（目标 3 限定新版、`agent/app.js` 补 10009、旧端预期）；H8 测试判别力负对照补全（只 disconnect 无 system.error、真实既有连接转发、乱序快照、有效 token 断言未查 session/端闸、注册零副作用含 Redis SET/findByPhone、requestPath 剥 query/OPTIONS、doc-sync/probe）。
 - **低（已采纳）**：管理页无服务端回滚（改「保存/草稿还原/审计」）；迁移两行且不导出辅助符号；alert yml 纳入文件清单并保留历史措辞；用户指标 reason 枚举补 `register_disabled`；中间件用 `ServiceUnavailableException` 信封与 `requestPath`；补充管理员在 Redis 故障下也被既有 admin 限流 fail-closed 的降级说明；roadmap 订正「user-service 无配置客户端」过时描述；不再宣称「管理员总能进管理页」。
