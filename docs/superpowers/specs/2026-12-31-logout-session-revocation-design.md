@@ -84,14 +84,14 @@
 |---|---|---|
 | **D1** | **管理 logout 端点**：`POST /api/admin/logout`（网关 `GatewayController` 路由 → config-service `AdminController` 路由）；网关 `GatewayController` 转发路径逐字 `/api/admin/logout`、body `null`；成功 200 `{ code:0, data:null }`；`XAdminGuard` 仍作用（非豁免，`ADMIN_EXEMPT_ROUTES` 保持恰一条 login）；不写 `admin_login_events` / `admin_account_changes` / `last_login_at`；不递增 `admin:user:{adminId}:ver`。 | 与现有管理路由一致（经网关验签+policy+头注入）；不新增 DB/审计面；logout 是会话操作而非账号变更。 |
 | **D2** | **管理 logout 身份头（路径限定）**：网关新增内部头 `X-Admin-Token-Jti`（claims `jti`）与 `X-Admin-Id`（claims `sub`）；`AdminAuthMiddleware` 步骤 1 在**所有路径、任何判断/throw 之前**连同既有四枚一起剥掉客户端伪造值（共六枚）；步骤 7 仅在 `POST` 且 `isAdminLogoutPath(normPath)` 为真时注入两枚（值来自已验证 claims）；`headersOf()` 仅在 `req.method === 'POST'` 且 `isAdminLogoutPath(normalizeAdminPath(path))` 为真时产出 `adminTokenJti`/`adminId`；`forward()` 映射回同名头（`X-Admin-Token-Jti`/`X-Admin-Id`）；其他路由（含 GET 同路径理论请求、近邻路径、玩家/代理路径）一律不产出、不转发。两侧字面量各自定义并由测试钉死（`'x-admin-token-jti'` / `'x-admin-id'`）。 | 沿用玩家 `X-Token-Jti` / 管理 `X-Client-Ip` 的「一条路径一份产出、先剥后注、失败不注」纪律；显式传 `adminId` 让 `SREM` 在会话键已缺失/重复调用时仍幂等；`headersOf` 加方法判定与中间件注入条件同形，避免未来 GET 路由误转发。 |
-| **D3** | **管理 policy P15**：`admin-policy.ts` 导出 `ADMIN_LOGOUT_PATH='/api/admin/logout'` 与 `isAdminLogoutPath(normPath)`（内部 `toLowerCase()` 精确比较）；`authorizeAdmin` 在 P9 之前新增：`if (method === 'POST' && p === ADMIN_LOGOUT_PATH) return true;`（`p` 已为归一后小写折叠，四角色全部放行）。尾斜杠（归一后命中）、大小写变体（折叠后命中）放行；`POST /api/admin/logout/x`、`POST /api/admin/logoutfoo`、`PUT/PATCH/DELETE /api/admin/logout` 不命中 ⇒ 落 P9 403（含 super_admin）；`GET /api/admin/logout` 落既有 P8（读面兜底，网关无 GET 路由 404 且不注入 logout 头）；豁免仍仅 `POST /api/admin/login`（尾斜杠/大小写变体不豁免）。 | 精确不做通配、P9 fail-closed 纪律与既有规则一致；任意已认证角色可主动登出自己，符合语义。 |
+| **D3** | **管理 policy P15**：`admin-policy.ts` 导出 `ADMIN_LOGOUT_PATH='/api/admin/logout'` 与 `isAdminLogoutPath(path)`（**内部先 `normalizeAdminPath(path)` 再 `toLowerCase()`** 精确比较，路径变体统一由 helper 承担；policy 的 `p` 也调用同一 helper）；`authorizeAdmin` 在 P9 之前新增：`if (method === 'POST' && isAdminLogoutPath(p)) return true;`（四角色全部放行）。尾斜杠/多尾斜杠/大小写变体放行；`POST /api/admin/logout/x`、`POST /api/admin/logoutfoo`、`PUT/PATCH/DELETE /api/admin/logout` 不命中 ⇒ 落 P9 403（含 super_admin）；`GET /api/admin/logout` 落既有 P8（读面兜底，网关无 GET 路由 404 且不注入 logout 头）；豁免仍仅 `POST /api/admin/login`（尾斜杠/大小写变体不豁免）。 | 精确不做通配、P9 fail-closed 纪律与既有规则一致；任意已认证角色可主动登出自己，符合语义；helper 自带归一避免三处调用各自包裹时漏一处。 |
 | **D3b** | **管理登出限流口径**：`HttpRateLimitMiddleware` 在管理写桶分支内，对 `req.method === 'POST' && isAdminLogoutPath(normalizeAdminPath(path))` **跳过 `hitAdminWrite`** 并设 `handledSpecial = true`（与其它管理写分支同走专门处理、不再落 IP 维；不创建/不消耗 `ratelimit:admin-write:*` 桶）。`isAdminLogoutPath(normalizeAdminPath(path))` 覆盖大小写/尾斜杠变体；其余管理写路径与登录失败桶语义不变。 | 避免活跃管理员批量改配置耗尽 30 次/5 分钟写桶后无法登出（否则登出会 429、服务端会话不删）；登出为低风险幂等会话操作；显式测试豁免与正对照（其它 POST 仍计写桶）。 |
 | **D4** | **单会话撤销存储**：`admin-session-store.ts` 新增 `ADMIN_REVOKE_SESSION_LUA`：`local removed = redis.call('DEL', KEYS[1]); local srem = redis.call('SREM', KEYS[2], ARGV[1]); return { removed, srem }`（`KEYS[1]=admin:session:{jti}`，`KEYS[2]=admin:sessions:{adminId}`，`ARGV[1]=jti`）；`revokeAdminSession(redis, jti, adminId)` 返回 `{removed, srem}` 并**严格校验**：仅接受 `Array.isArray(raw) && raw.length === 2`，每项必须是 number 或 `/^\d+$/` string、`Number.isSafeInteger` 且 ≥0，否则抛 `Error('invalid revoke session response')`（拒绝 `null`/`''`/`true`/对象/长度≠2/负数/小数/超安全整数）；Redis 异常上抛；**不读写版本键**。幂等（重复调用 `0,0`）；不影响同管理员其他 jti 与其他管理员。 | 单段 Lua 原子删除会话并清索引；与既有 `revokeAdminSessions`（删全部 + 清索引 + 版本 +1）明确分工；严格响应解析覆盖 M3 类宽容风险（`Number(null)===0`/`Number('')===0` 不得放过）。 |
 | **D5** | **config-service logout handler**：`AdminController` 新增 `@Post('logout') @HttpCode(200)`，类级 `XAdminGuard` 生效；读取 `@Headers('x-admin-token-jti')` 与 `@Headers('x-admin-id')`，任一缺失/非 string/空串 ⇒ 视为网关注入契约破坏，返回 **503** `{code:10007,message:'admin session identity required',data:null}`（不返回 401，避免管理页把「缺内部头」误当令牌过期/已注销成功）；调用 `AdminAuthService.revokeSession(jti, adminId)`；Redis 缺失/异常/非法响应 ⇒ 503 `{code:10007,message:'服务暂时不可用，请稍后重试',data:null}`（fail-closed，不吞错）；成功返回 `{ code: ErrCode.OK, data:null }`。`AdminAuthService.revokeSession` 包 `revokeAdminSession` 并统一把非 HttpException 错误转 `upstreamUnavailable()`。 | 与登录/PATCH 撤销错误形状一致；不新增错误码；`X-Admin:1` 仍由 guard 校验（缺失走既有 401 `admin header required`）；缺内部身份头是服务端契约故障而非用户令牌问题，503/10007 让管理页走 warn 而非伪报「已退出」。 |
 | **D6** | **管理页登出 UX**：`admin/app.js` 登出按钮处理改为 async：`btn.disabled` 防双击（finally 恢复）→ `await api('/api/admin/logout', { method:'POST', body: JSON.stringify({}) })` → 无论 status 均 `backToLogin()`（清 `sessionStorage` 三键 + `showLoginView()` DOM/视图清零）→ `status === 200 || status === 401` ⇒ `showMsg('已退出')`（401 仅在网关侧令牌过期/已撤销时出现 ⇒ 已处于登出态）；否则（含 `0` 网络失败、429、503）⇒ `showMsg('本地已退出；服务端注销未确认，原令牌将在有效期后失效；如需立即失效请重置口令/停用账号或 hatch', 'warn')`。成功路径体验与现状逐字一致；失败路径仍清本地但不承诺「可重试」（本地令牌已清，重新登录只撤新会话；服务端按 TTL 或重置/停用/hatch 兜底）。`scripts/verify-admin-static.mjs` 增加 `APP_NEEDLES` `/api/admin/logout` 与登出处理块作用域断言（`balancedBlock(app, "$('logout-btn').addEventListener", '{', '}')`，含 `/api/admin/logout`、`POST`、`backToLogin()`、`已退出`、失败 warn 文案，并做负向自证）；`scripts/admin-players-probe.mjs` 增加登出 200/401/503/网络失败（status 0）探针（断言请求方法/路径/Authorization、本地清场、提示文案与 kind、零异常）。 | 保留既有本地清场体验；Redis/网络故障不把管理员困在已点退出的界面；失败文案不说「重试」以免误导；静态闸/探针同步防死按钮与假绿。 |
 | **D7** | **玩家登出事件**：user-service `session-revocation.ts` 新增 `publishSessionLogout(redis, userId, jti, logger)`：载荷 `{userId, reason:'logout', jti}`（**无 version**），频道 `session:revoked`，`PUBLISH` 失败只 `logger.warn` 绝不抛出；共用内部 publish helper（不改变 `publishSessionRevoked` 既有签名/文案/测试）。`AuthService.logout(accessJti, refreshToken?, userId?)`：先 `tokens.revoke(accessJti, userId)`（失败仍抛 503，不发布）；refresh token 若提供按既有 best-effort verify+revoke 并捕获 `claims.sub` 作为 userId 后备；随后 `eventUserId = userId || refreshSub`，存在则 `await publishSessionLogout(this.redis, eventUserId, accessJti, this.logger)`；不存在则跳过（可 warn，不失败）。不修改版本键；返回仍 `void`；`AuthController`/protocol 错误码不变。 | 登出仅吊销当前 access/refresh jti，不 `revokeAll`；事件带 access jti 与网关 WS 握手元数据对齐；发布在吊销之后、失败不影响登出成功（at-most-once 残余）；userId 来自网关验证过的 `X-User-Id`，直调缺失时用 refresh claims 兜底避免漏发。 |
 | **D8** | **网关订阅解析**：`session-revocation.subscriber.ts` `SessionRevocationReason` 增 `'logout'`；`SessionRevocationEvent` 增可选 `jti?: string`；`parseSessionRevocationEvent` 规则：四 reason 之外 ⇒ null；`version` 若存在须非负安全整数（既有）；`reason === 'logout'` 时要求 `jti` 为非空 string 且 **不得**带 `version`（带则 null），返回 `{userId, reason:'logout', jti}`；非 logout 若带 `jti` ⇒ null（保持旧载荷严格性）；既有 `password_changed`/`password_reset`/`banned` 合法形态与解析结果逐字不变。`handleMessage` 调 `proxy.kickUserForRevocation(event)` 现有路径不变；`shuttingDown`/频道过滤/错误日志/关停闸不变。 | 严格解析避免未知字段漂移；旧三 reason 事件完全兼容；logout 载荷无需版本（不误踢新登录，因为只按当前 jti 精确匹配）。 |
-| **D9** | **网关踢线映射**：`ProxyGateway.kickUserForRevocation(event)` 新增 `logout` 分支：帧 payload `{ code: ErrCode.TOKEN_EXPIRED(10004), message: '已退出登录', reason: 'logout' }`；匹配集合 = `userSockets.get(event.userId)` 中 `socketUsers.get(client.id)?.jti === event.jti` 的 socket（不按 `ver` 过滤；元数据缺失或 jti 不匹配则跳过；无匹配返回 0 只记日志）；命中后与既有流程一致：`validateOutbound` 校验（失败记 error 仍继续断开，M1 既有残余）、`emit('system.error', {version:0,payload})`、`dropPeer`、`unindexUserSocket`、25ms 宽限 `disconnect(true)`（timer 记入 `kickTimers`/`unref`/停机清）。`banned` 全踢、`password_changed`/`password_reset` 按 `ver < event.version`（无 version 全踢）分支与帧**逐字不变**。 | 精准踢当前登出会话；同用户其他 jti/其他设备零影响；多副本各自只踢本地匹配 socket；复用既有清理/时钟/校验纪律。 |
+| **D9** | **网关踢线映射**：`ProxyGateway.kickUserForRevocation(event)` 新增 `logout` 分支：**函数最前**（查 `userSockets` 与构造帧之前）校验 `typeof event.jti === 'string' && event.jti.length > 0`，缺/空则 `warn` 一次并 `return 0`（覆盖无本地 socket / 有 socket 两态）；帧 payload `{ code: ErrCode.TOKEN_EXPIRED(10004), message: '已退出登录', reason: 'logout' }`；匹配集合 = `userSockets.get(event.userId)` 中 `socketUsers.get(client.id)?.jti === event.jti` 的 socket（不按 `ver` 过滤；元数据缺失或 jti 不匹配则跳过；无匹配返回 0 只记日志）；命中后与既有流程一致：`validateOutbound` 校验（失败记 error 仍继续断开，M1 既有残余）、`emit('system.error', {version:0,payload})`、`dropPeer`、`unindexUserSocket`、25ms 宽限 `disconnect(true)`（timer 记入 `kickTimers`/`unref`/停机清）。`banned` 全踢、`password_changed`/`password_reset` 按 `ver < event.version`（无 version 全踢）分支与帧**逐字不变**。 | 精准踢当前登出会话；同用户其他 jti/其他设备零影响；多副本各自只踢本地匹配 socket；复用既有清理/时钟/校验纪律；防御检查不依赖是否存在 socket。 |
 | **D10** | **协议扩展**：`packages/protocol/src/messages.ts` `system.error.payload.reason?: 'revoked' \| 'banned' \| 'logout'`；`validate.ts` 放行三值，错误文案改为 `"$.payload.reason must be 'revoked' | 'banned' | 'logout'"`；`system.warning` 不变；不新增错误码。改动后先 `npm -C packages/protocol build` 再跑 gateway/client 测试/lint；同步 `docs/client-protocol.md`（§S→C 表第 8 行、10004 行；修正旧文案「旧客户端忽略未知字段兼容」为准确表述）与 `docs/design.md` §6.3。旧服务端不带 reason 行为不变；**旧客户端**：其协议校验 `validateInbound` 只认 `revoked`/`banned`，收到 `reason:'logout'` 会判协议错误（`GameClient.handleServerMessage` 在无 `onProtocolError` 时重抛，可能产生协议错误异常），该帧不被业务处理，随后服务端 25ms 宽限后断开；登出本端流程仍销毁本地 WS。登记为滚动升级残余。 | 可选字段枚举扩展兼容旧服务端；新 reason 区分「登出静默清场」与「撤销提示失效」；避免复用 `revoked` 造成的误导文案与旧客户端同样中招。 |
 | **D11** | **客户端处理**：`CreateSessionOptions.onSessionKicked` 的 `reason` 联合增 `'logout'`；`session.ts` 的 `system.error` 处理器把 `'logout'` 与 `'revoked'|'banned'` 同样拦截并 return 调用 `onSessionKicked`（不走普通 TOAST/CLIENT_ACTION）；`useGameSession.ts`：`reason==='logout'` ⇒ 若 `auth.loggedIn` 调 `auth.sessionEnded('')`（静默清本地/销毁 WS/回登录页、`error=''`）并 return；`revoked`/`banned` 既有按 reason 选 `playerMessage` 与 `sessionEnded(text)` 不变。`stores/auth.ts#signOut` 无需改行为（仍本地清场），仅更新注释说明服务端会按 jti 踢本会话。登出帧与 signOut 在途竞态：成功后 `error` 不残留「登录状态已失效」；重复 `clearLocalSession` 幂等。既有 destroyed 守卫不变、无新定时器/轮询。 | 避免登出本端被写误导文案/重复错误提示；同 jti 其它页签静默回登录页；旧路径回归不变。 |
 | **D12** | **边界/配置/迁移/残余**：不新增配置键/错误码/DB 迁移/Redis 键（复用三管理键与 `session:revoked`）；不新增审计/登录事件写入；不改 conformance 源码（本机无 Docker 不跑真栈；slice-19/slice-06 既有断言不受影响）；不改 `docs/ops` 部署脚本。**显式残余**：① 玩家登出事件 pub/sub at-most-once 与 `system.error` best-effort（丢事件/帧时**发起页签**仍由 `signOut` 本地清场销毁 WS；异常客户端/其它连接可能残留至断开/下次握手/空闲回收）；② REST 静默轮换 access 后 WS 握手元数据 `jti` 与登出请求 access `jti` 可能不一致（`logout` 按 jti 不匹配不踢；**发起页签**销毁自身 WS；持有旧 jti 的其它页签/连接不被踢，留至断开/下次握手/HTTP 令牌已吊销时失效）；③ 旧客户端协议校验不认识 `reason:'logout'`（帧被拒/可能抛协议错误，随后被断开；本端登出流程销毁本地 WS）；④ 管理 logout 在网关/config-service Redis 故障或网络失败时返回 503/10007（或缺内部头契约破坏）且本地已清场并 warn，服务端令牌仍可能有效至 TTL 或下次停用/改角色/重置口令/CLI 撤销；⑤ 管理 logout 不写审计行；⑥ 手动改库/Redis 管理键未持久化/真 MySQL 并发（既有残余维持）。 | 最小面、诚实登记；不宣称绝对实时或无残余。 |
@@ -165,16 +165,16 @@
 - `src/auth/admin-policy.ts`：
   - 新增：
     ```ts
-    /** 管理登出路径（精确、归一后小写折叠比较；与中间件注入/headersOf 转发共用）。 */
+    /** 管理登出路径（精确；内部先剥尾斜杠再小写折叠；中间件注入/headersOf/限流豁免共用）。 */
     export const ADMIN_LOGOUT_PATH = '/api/admin/logout';
-    export function isAdminLogoutPath(normPath: string): boolean {
-      return normPath.toLowerCase() === ADMIN_LOGOUT_PATH;
+    export function isAdminLogoutPath(path: string): boolean {
+      return normalizeAdminPath(path).toLowerCase() === ADMIN_LOGOUT_PATH;
     }
     ```
   - `authorizeAdmin` 在 P9 前加入 P15：
     ```ts
-    // P15（第七批）：POST /api/admin/logout（精确；归一后小写折叠）⇒ 任意已认证角色
-    if (method === 'POST' && p === ADMIN_LOGOUT_PATH) return true;
+    // P15（第七批）：POST /api/admin/logout（精确；归一/小写折叠由 helper 承担）⇒ 任意已认证角色
+    if (method === 'POST' && isAdminLogoutPath(p)) return true;
     ```
     位置紧随 P14（或 P-r4/P-r5 等写面之后）、`P9` 之前；用源码序测试钉住。
 - `src/auth/identity-headers.ts`：
@@ -213,14 +213,14 @@
     ```
   - `headersOf()` 在 `tokenJti` 段附近新增：
     ```ts
-    if (req?.method === 'POST' && isAdminLogoutPath(normalizeAdminPath(path))) {
+    if (req?.method === 'POST' && isAdminLogoutPath(path)) {
       const adminTokenJti = req?.headers?.[ADMIN_TOKEN_JTI_HEADER];
       if (typeof adminTokenJti === 'string' && adminTokenJti.length > 0) headers.adminTokenJti = adminTokenJti;
       const adminId = req?.headers?.[ADMIN_ID_HEADER];
       if (typeof adminId === 'string' && adminId.length > 0) headers.adminId = adminId;
     }
     ```
-    路径判定统一用 `normalizeAdminPath(path)`（`headersOf` 已定义 `path`）；与中间件注入条件同形（POST + 归一后小写折叠）。不检查 body。
+    `isAdminLogoutPath` 内部自带 `normalizeAdminPath` + 小写，不再另行包裹；与中间件注入条件同形（POST + 路径匹配）。不检查 body。
 - `src/gateway/proxy.gateway.ts#forward()`：
   - 在管理头写出段之后追加：
     ```ts
@@ -229,10 +229,10 @@
     ```
     （注释：仅 `headersOf` 在 `POST /api/admin/logout` 产出；值来自验签 claims；与 `X-Admin` 同纪律。）
 - `src/http/http-rate-limit.middleware.ts`（D3b）：
-  - import `isAdminLogoutPath`, `normalizeAdminPath`（`../auth/admin-policy`）；在 admin 分支「持令牌且非读方法」内：
+  - import `isAdminLogoutPath`（`../auth/admin-policy`）；在 admin 分支「持令牌且非读方法」内：
     ```ts
     } else if (req.headers[ADMIN_HEADER] === '1' && !READ_METHODS.has(req.method)) {
-      if (req.method === 'POST' && isAdminLogoutPath(normalizeAdminPath(path))) {
+      if (req.method === 'POST' && isAdminLogoutPath(path)) {
         handledSpecial = true; // 管理登出不消耗/不受 admin 写桶限制（避免写桶耗尽无法登出）
       } else {
         const fp = (req as { adminTokenFp?: string }).adminTokenFp ?? 'unknown';
@@ -244,7 +244,7 @@
       }
     }
     ```
-    归一/大小写覆盖 `POST /API/admin/logout/`；登录失败桶/其它写桶/既有维度语义不变。更新注释说明该豁免。
+    `isAdminLogoutPath` 内部归一/大小写覆盖 `POST /API/admin/logout/`；登录失败桶/其它写桶/既有维度语义不变。更新注释说明该豁免。
 - 不改 `AppModule` 中间件顺序、`AdminSessionGuard`、`admin.middleware` 步骤 5/5.5/6 其他逻辑。
 
 ### 3.3 user-service：登出事件发布
@@ -325,7 +325,15 @@
     ```
     `jti` 非字符串等一律 null；`{userId:'u1',reason:'logout'}`（无 jti）继续 null。
 - `src/gateway/proxy.gateway.ts`：
-  - `kickUserForRevocation` 开头映射：
+  - `kickUserForRevocation` **最前**（`userSockets` 查询与帧构造之前）：
+    ```ts
+    if (event.reason === 'logout' && (typeof event.jti !== 'string' || event.jti.length === 0)) {
+      // 防御：解析器已保证非空；直接调用缺失 jti 时不踢任何连接（无论有无本地 socket）
+      this.logger.warn(`Session revocation logout for user=${event.userId} missing jti`);
+      return 0;
+    }
+    ```
+  - 开头映射：
     ```ts
     const payload =
       event.reason === 'banned'
@@ -338,11 +346,6 @@
     ```ts
     const meta = this.socketUsers?.get(client.id);
     if (event.reason === 'logout') {
-      if (typeof event.jti !== 'string' || event.jti.length === 0) {
-        // 防御：解析器已保证；直接调用缺失 jti 时不踢任何连接
-        this.logger.warn(`Session revocation logout for user=${event.userId} missing jti`);
-        return 0;
-      }
       if (!meta || meta.jti !== event.jti) continue;
     } else if (event.reason !== 'banned' && typeof event.version === 'number') {
       if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
