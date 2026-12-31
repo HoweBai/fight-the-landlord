@@ -356,3 +356,18 @@
 | F-10 | 低 | 新导出导入导致红阶段为整文件模块错误而非单断言红 | 接受（与仓库既有 TDD 惯例一致），计划不改。 |
 
 结论：F-01–F-04 已处置（spec + plan 同步）；F-05–F-09 已吸收到对应任务；F-10 接受；修订后可按 Task 1–11 开工。
+
+## 代码审查记录
+
+### 独立对抗代码审查（2026-12-31，独立 reviewer，范围 `0d723d8..HEAD`）
+
+结论：**Critical 0 / Important 0**；Minor 4 项（M1–M4），均已在交付前顺手修正（纯注释/文档措辞，不改行为）：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | `session-revocation.subscriber.ts` 模块头注载荷说明仍只列三 reason，未补 `logout`/`jti` | 已补四 reason 与登出载荷说明（纯注释）。 |
+| M2 | Minor | 第五批 spec D4 第七批注记误写「仅登录登出路径注入」 | 已改为「仅 `POST /api/admin/logout` 路径额外注入」。 |
+| M3 | Minor | 新 spec §5「路径/头安全」写「直接请求下游缺头 401」，与 D5/§3.1/§4.1 缺登出内部头 503/10007 冲突 | 已改为「缺 `X-Admin` ⇒ 401/10002；缺登出内部身份头 ⇒ 503/10007 `admin session identity required`」。 |
+| M4 | Minor | `admin-policy.ts` 文件头规则清单未提 P15（及既有 P14） | 已补 P14/P15（纯注释）。 |
+
+审查核实通过项：管理 logout 先剥后注/路径限定/policy P15 精确与 P9 fail-closed/限流写桶豁免/缺头 503/单会话 Lua 严格解析/幂等/不递增版本/无 DB 写入；玩家登出发布时机/失败 warn/access 失败 503 不发布/解析严格/按 userId+jti 精准踢线/既有三 reason 与帧语义不变/客户端静默清场与 signOut 竞态；文档/台账同步且无新配置键/错误码/迁移/Redis 键/跨服务 import；既有断言未弱化。审查实跑定向测试与静态闸/探针全绿（config-service 60、api-gateway 390、user-service 58、protocol messages 56、client 11、verify-admin-static 1231、verify-monitoring 303、各 admin 探针通过）；全量命令与 lint 由实现方全量验证补齐。详见交付报告与 spec §8。

@@ -6,9 +6,10 @@ import { ProxyGateway } from './proxy.gateway';
 /**
  * 玩家会话撤销事件订阅（S2 实时踢线）。
  *
- * 频道与载荷由 spec D6/D7 钉死（user-service 持有同字面量，服务之间不互相 import）：
+ * 频道与载荷由 spec D6/D7/D8 钉死（user-service 持有同字面量，服务之间不互相 import）：
  *  - channel: `session:revoked`
  *  - payload: `{ userId, reason: 'password_changed' | 'password_reset' | 'banned', version? }`
+ *    或登出 `{ userId, reason: 'logout', jti: '<access jti>' }`（无 version，按 userId+jti 精准踢本地 WS）
  *
  * ⚠️ **独立 Redis 连接**：共享 `REDIS` provider 被 SessionGuard/限流/WS 名额共用，
  * 向它 subscribe 会进入订阅模式、使鉴权/限流命令失败（config-cache 既有警告）。

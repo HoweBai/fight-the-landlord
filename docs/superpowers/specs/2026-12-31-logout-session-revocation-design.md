@@ -503,7 +503,7 @@
 - **玩家登出事件**：登录成功后发布 `logout` 事件在 access/refresh 吊销之后；发布失败 warn 不阻断 200；access 吊销失败仍 503 且不发布；用户未提供且 refresh 不可解析时跳过发布（仅日志），生产路径 `X-User-Id` 必然存在；事件无 version、不触发版本递增、不影响其他设备/其他管理员。
 - **玩家登出踢线匹配**：只匹配 `userId` 相同且 socket 元数据 `jti === event.jti` 的本地连接；元数据缺失/jti 不匹配零影响；同 jti 多连接全踢；多副本各自本地；不匹配时返回 0 只记日志；直调缺 jti 防御返回 0+warn。**残余**：① pub/sub at-most-once 与 `system.error` best-effort（丢事件/帧不补投；**发起页签**仍由 `signOut` 本地清场销毁 WS；异常客户端/其它连接可能留至断开/下次握手/空闲回收）；② REST 静默轮换 access 后（含 `rest.logout` 先轮换再登出路径）WS 握手元数据 jti 与登出请求 jti 可能不同 ⇒ 不匹配不踢（**发起页签**销毁自身 WS；持有旧 jti 的其它页签/连接不被踢，留至断开/下次握手/HTTP 令牌已吊销时失效）；③ 旧客户端协议校验只认 `revoked`/`banned`，收到 `reason:'logout'` 判协议错误（`handleServerMessage` 无 `onProtocolError` 时重抛，可能抛异常），该帧不处理，随后 25ms 被断开；本端登出流程销毁本地 WS；④ 保活/重连期间 token 已吊销，握手 10004；无新风险。
 - **协议兼容**：`system.error.reason` 新可选值；旧服务端无 `reason` 客户端旧路径不变；旧客户端见未知 reason 走协议校验拒绝（可能抛协议错误；残余）；新客户端不改变 10004 静默续期/11003 死态既有路径；不新增错误码；`docs/client-protocol.md` 不得再写「旧客户端忽略未知字段兼容」。
-- **路径/头安全**：`X-Admin-Token-Jti`/`X-Admin-Id` 仅网关在 `POST /api/admin/logout` 经 claims+会话+policy 后注入；所有路径先剥；`headersOf` 仅 POST + 归一后路径产出；直接请求下游缺头 401；policy P15 精确、大小写/尾斜杠归一、近邻路径 P9 fail-closed；不把 logout 加入公开路径/豁免表。
+- **路径/头安全**：`X-Admin-Token-Jti`/`X-Admin-Id` 仅网关在 `POST /api/admin/logout` 经 claims+会话+policy 后注入；所有路径先剥；`headersOf` 仅 POST + 归一后路径产出；直接请求下游缺 `X-Admin` ⇒ 401/10002，缺登出内部身份头（`X-Admin-Token-Jti`/`X-Admin-Id`）⇒ 503/10007 `admin session identity required`；policy P15 精确、大小写/尾斜杠归一、近邻路径 P9 fail-closed；不把 logout 加入公开路径/豁免表。
 - **并发/一致性**：管理 logout 与 PATCH/CLI 全量撤销并发：DEL/SREM 与 revokeAll 均幂等，版本只由后者递增；登录并发用新 jti 不受影响；玩家登出与改密/封禁并发：均发事件；登出事件仅匹配旧 jti，改密版本过滤仍踢旧 ver；无新增锁/事务。
 - **Redis/运维**：复用既有管理三键与 `session:revoked` 频道，无新键；Redis 管理键持久化/不淘汰要求不变；`session:revoked` 无持久化 at-most-once 不变。
 - **不做清单边界**：无新配置键/错误码/DB 迁移/conformance 源码变更；不修改 slice-19；真 MySQL 并发/真实 Redis Lua/pubsub 由 opt-in 契约测试与权威轮验证（本机无 Docker/Redis 登记）。
@@ -546,3 +546,7 @@
 | F9 | 低 | 注释/描述陈旧未列入：admin.controller「三条路由」、admin-session-store 头注、admin.middleware.test「四枚」、session.ts onSessionKicked 注释 | 已入 §3.1/§3.2/§4.2（实现任务内同步更新注释/用例名/描述，消除双真源漂移）。 |
 
 结论：F1/F2 两项高优先级已在修订版 spec 中处置（失败文案改正、管理写桶豁免决策落地）；F3–F9 已全部吸收到决策/设计/测试判据/文档范围；修订后进入实现计划。
+
+### 代码审查记录（2026-12-31，独立 reviewer，范围 `0d723d8..HEAD`）
+
+结论：**Critical 0 / Important 0**；Minor 4 项（M1–M4，均为注释/文档措辞，交付前已修）：M1 subscriber 头注载荷说明补 `logout`/`jti`；M2 旧 spec D4 第七批注记改为「仅 `POST /api/admin/logout` 路径额外注入」；M3 本 spec §5 路径/头安全改为缺 `X-Admin` 401、缺登出内部身份头 503/10007；M4 `admin-policy.ts` 头注补 P14/P15。处置与核实通过项详见实现计划「代码审查记录」。
