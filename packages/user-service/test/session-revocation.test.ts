@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_REVOKED_CHANNEL,
+  publishSessionLogout,
   publishSessionRevoked,
   type SessionRevocationEvent,
 } from '../src/auth/session-revocation';
@@ -49,6 +50,33 @@ describe('session-revocation 频道与发布', () => {
 
     await expect(
       publishSessionRevoked(redis as never, 'u1', 'password_reset', logger, 1),
+    ).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
+  });
+
+  it('登出事件：payload {userId, reason:"logout", jti}（无 version 键）', async () => {
+    const redis = makeRedis();
+    await publishSessionLogout(redis as never, 'u1', 'jti-1', logger);
+
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+    const [channel, raw] = redis.publish.mock.calls[0]!;
+    expect(channel).toBe('session:revoked');
+    expect(JSON.parse(raw)).toEqual({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+    });
+    expect('version' in (JSON.parse(raw) as Record<string, unknown>)).toBe(false);
+  });
+
+  it('登出事件发布失败只 warn、不抛出', async () => {
+    const redis = makeRedis();
+    redis.publish.mockRejectedValueOnce(new Error('redis down'));
+    logger.warn.mockClear();
+
+    await expect(
+      publishSessionLogout(redis as never, 'u1', 'jti-1', logger),
     ).resolves.toBeUndefined();
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');

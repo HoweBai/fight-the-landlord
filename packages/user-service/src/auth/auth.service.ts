@@ -20,6 +20,7 @@ import {
 } from './auth-rate-limit';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { DeviceBindingsService } from '../risk/device-bindings.service';
+import { publishSessionLogout } from './session-revocation';
 // ⚠️ **值导入**（DI 陷阱纪律）：上面两个类型同理 —— 类型导入会被擦除 ⇒ 真容器解析
 // 构造参数时只见 undefined、启动即崩（单测直接 new、tsc 都看不见）。
 import { CurrencyClient, CurrencyServiceError, TRANSPORT_FAILURE_MESSAGE } from '../currency/currency.client';
@@ -277,16 +278,25 @@ export class AuthService {
    * §5.1：登出删除两个 jti（并尽力移出用户会话索引）。refresh 与 access 不同属一次会话时
    * 只删能解析的那些。access 的 Redis 故障必须上抛（控制器翻 503）；仅 refresh 的
    * verify/revoke 失败按既有语义忽略（令牌已不可用 ⇒ 目标状态已达成）。
+   *
+   * 第七批：吊销成功后发布 `logout` 事件（按 access jti 精准踢当前会话 WS）；发布失败只 warn，
+   * 不影响登出成功。userId 优先取网关注入的已验真 `X-User-Id`，缺失时用 refresh claims.sub 兜底。
    */
   async logout(accessJti: string, refreshToken?: string, userId?: string): Promise<void> {
     await this.tokens.revoke(accessJti, userId);
+    let refreshUserId: string | undefined;
     if (refreshToken) {
       try {
         const claims = this.tokens.verify(refreshToken, 'refresh');
+        refreshUserId = claims.sub;
         await this.tokens.revoke(claims.jti, claims.sub);
       } catch {
         // refresh token 已经不可用 → 目标状态已达成，不算失败
       }
+    }
+    const eventUserId = userId || refreshUserId;
+    if (eventUserId) {
+      await publishSessionLogout(this.redis, eventUserId, accessJti, this.logger);
     }
   }
 

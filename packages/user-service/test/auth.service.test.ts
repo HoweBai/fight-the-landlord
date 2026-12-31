@@ -139,6 +139,7 @@ function fakeRedis() {
       }
       return count;
     }),
+    publish: vi.fn(async (_channel: string, _message: string) => 1),
   };
   return api as any;
 }
@@ -286,6 +287,66 @@ describe('AuthService（§5.1 / §7.2）', () => {
     await service.logout(access.jti, res.refreshToken);
     expect(await tokens.isActive(access.jti)).toBe(false);
     expect(await tokens.isActive(refresh.jti)).toBe(false);
+  });
+
+  it('logout 发布 logout 事件 {userId, reason:"logout", jti:accessJti}（无 version）', async () => {
+    const res = await service.register({ phone: '13800000003', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    redisMock.publish.mockClear();
+
+    await service.logout(access.jti, res.refreshToken, res.user.id);
+
+    expect(redisMock.publish).toHaveBeenCalledTimes(1);
+    const [channel, raw] = redisMock.publish.mock.calls[0]!;
+    expect(channel).toBe('session:revoked');
+    expect(JSON.parse(raw)).toEqual({
+      userId: res.user.id,
+      reason: 'logout',
+      jti: access.jti,
+    });
+    expect('version' in JSON.parse(raw)).toBe(false);
+  });
+
+  it('logout 缺 userId ⇒ 用 refresh claims.sub 兜底发布；既无 userId 又无 refresh ⇒ 跳过发布且不抛', async () => {
+    const res = await service.register({ phone: '13800000004', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    redisMock.publish.mockClear();
+
+    await service.logout(access.jti, res.refreshToken);
+    expect(redisMock.publish).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(redisMock.publish.mock.calls[0]![1])).toEqual({
+      userId: res.user.id,
+      reason: 'logout',
+      jti: access.jti,
+    });
+
+    redisMock.publish.mockClear();
+    await expect(service.logout(access.jti)).resolves.toBeUndefined();
+    expect(redisMock.publish).not.toHaveBeenCalled();
+  });
+
+  it('logout 发布失败只 warn 不阻断；access 吊销失败仍抛 503 且不发布', async () => {
+    const res = await service.register({ phone: '13800000005', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const warnSpy = vi
+      .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      redisMock.publish.mockClear();
+      redisMock.publish.mockRejectedValueOnce(new Error('redis down'));
+      await expect(service.logout(access.jti, res.refreshToken, res.user.id)).resolves.toBeUndefined();
+      expect(warnSpy.mock.calls.flat().join(' ')).toContain('session revocation publish failed');
+      expect(await tokens.isActive(access.jti)).toBe(false);
+
+      redisMock.publish.mockClear();
+      redisMock.del.mockRejectedValueOnce(new Error('redis down'));
+      await expect(service.logout(access.jti, res.refreshToken, res.user.id)).rejects.toMatchObject({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+      });
+      expect(redisMock.publish).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   describe('代理邀请码绑定（2026-10-26）', () => {

@@ -10,7 +10,9 @@ import type { Redis } from 'ioredis';
  *  - `{ userId, reason, version? }`：
  *    - `password_changed` / `password_reset` 携带 `revokeAllSessions` 返回的新版本，
  *      网关只踢 `ver < version` 的旧连接（避免误踢撤销后新登录的合法连接）；
- *    - `banned` 不携带版本，网关踢该用户在本实例的全部连接。
+ *    - `banned` 不携带版本，网关踢该用户在本实例的全部连接；
+ *    - `logout`（第七批）携带 `jti`（当前登出 access token 的 jti），无 version，
+ *      网关只踢该用户下握手元数据 `jti` 精确匹配的本地连接（不影响其他设备）。
  *
  * 发布失败只 warn（已提交的 DB/令牌吊销不受影响），绝不抛出阻断业务动作。
  * pub/sub 为 at-most-once，无持久化/补投（残余登记于 spec §5）。
@@ -19,10 +21,30 @@ export const SESSION_REVOKED_CHANNEL = 'session:revoked';
 
 export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned';
 
+/** 事件 reason：既有三值 + `logout`（第七批：玩家主动登出按 access jti 精准踢当前会话）。 */
+export type SessionRevocationEventReason = SessionRevocationReason | 'logout';
+
 export interface SessionRevocationEvent {
   userId: string;
-  reason: SessionRevocationReason;
+  reason: SessionRevocationEventReason;
   version?: number;
+  jti?: string;
+}
+
+async function publishEvent(
+  redis: Pick<Redis, 'publish'>,
+  payload: SessionRevocationEvent,
+  logger: Pick<Logger, 'warn'>,
+): Promise<void> {
+  try {
+    await redis.publish(SESSION_REVOKED_CHANNEL, JSON.stringify(payload));
+  } catch (err) {
+    logger.warn(
+      `session revocation publish failed for userId=${payload.userId} (${payload.reason}): ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
 }
 
 export async function publishSessionRevoked(
@@ -37,13 +59,18 @@ export async function publishSessionRevoked(
     reason,
     ...(typeof version === 'number' ? { version } : {}),
   };
-  try {
-    await redis.publish(SESSION_REVOKED_CHANNEL, JSON.stringify(payload));
-  } catch (err) {
-    logger.warn(
-      `session revocation publish failed for userId=${userId} (${reason}): ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
-  }
+  await publishEvent(redis, payload, logger);
+}
+
+/**
+ * 玩家登出事件（第七批）：载荷 `{ userId, reason:'logout', jti }`（无 version）。
+ * 网关只踢 `userId` + 握手元数据 `jti === 该 access jti` 的本地 WS；发布失败只 warn。
+ */
+export async function publishSessionLogout(
+  redis: Pick<Redis, 'publish'>,
+  userId: string,
+  jti: string,
+  logger: Pick<Logger, 'warn'>,
+): Promise<void> {
+  await publishEvent(redis, { userId, reason: 'logout', jti }, logger);
 }
