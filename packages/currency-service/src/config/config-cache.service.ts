@@ -352,7 +352,7 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     });
   }
 
-  /** 拉全量快照并按 key 版本单调合并进缓存（成功路径：通知/安全网/启动重试/即时拉共用）。 */
+  /** 拉全量快照并按 key 版本单调合并进缓存（成功路径：通知/安全网/启动重试共用）。 */
   private async refreshOnce(): Promise<void> {
     const res = await this.client.snapshot();
     const incoming = res.config as Record<string, { value: unknown; version: number } | undefined>;

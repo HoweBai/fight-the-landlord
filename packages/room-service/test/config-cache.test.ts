@@ -2074,7 +2074,10 @@ describe('ConfigCacheService 版本单调守卫（第六批）', () => {
       r.msg.includes('config snapshot applied'),
     ).length;
     internals.warnedWhileEmpty = true;
-    const sentinelTimer = setTimeout(() => undefined, 60_000);
+    let sentinelFired = false;
+    const sentinelTimer = setTimeout(() => {
+      sentinelFired = true;
+    }, 10_000);
     internals.retryTimer = sentinelTimer;
     const sentinelResolver = vi.fn();
     internals.firstSnapshotResolvers.push(sentinelResolver);
@@ -2092,6 +2095,9 @@ describe('ConfigCacheService 版本单调守卫（第六批）', () => {
       captured.records.filter((r) => r.msg.includes('config snapshot applied')).length,
     ).toBe(appliedBefore);
     expect(staleWarns(6)).toHaveLength(1);
+    // 哨兵定时器仍存活（若仅 clearTimeout 未置 null，这里会捕获不到触发）。
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sentinelFired).toBe(true);
 
     clearTimeout(sentinelTimer);
     internals.retryTimer = null;
@@ -2190,6 +2196,30 @@ describe('ConfigCacheService 版本单调守卫（第六批）', () => {
       snapshotCells(
         {
           [A]: { value: 11000, version: 6 },
+          [B]: { value: true, version: 4 },
+        },
+        6,
+      ),
+    );
+    await refresh();
+    expect(cache.cycleMs('room.matchScanIntervalMs')).toBe(11000);
+    expect(cache.freeRoomEnabled()).toBe(true);
+
+    // stale 响应不得把 appliedKeyVersions 写低：stale v2 后晚到 v3 旧值仍须被拒。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 7000, version: 2 },
+          [B]: { value: true, version: 4 },
+        },
+        6,
+      ),
+    );
+    await refresh();
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 7000, version: 3 },
           [B]: { value: true, version: 4 },
         },
         6,
