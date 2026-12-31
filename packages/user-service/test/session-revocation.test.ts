@@ -68,6 +68,28 @@ describe('session-revocation 频道与发布', () => {
       jti: 'jti-1',
     });
     expect('version' in (JSON.parse(raw) as Record<string, unknown>)).toBe(false);
+    expect('sid' in (JSON.parse(raw) as Record<string, unknown>)).toBe(false);
+  });
+
+  it('登出事件带 sid：字段顺序 userId,reason,jti,sid；空串/1/非字符串不写 sid 键', async () => {
+    const redis = makeRedis();
+    await publishSessionLogout(redis as never, 'u1', 'jti-1', logger, 'sid-1');
+
+    const [, raw] = redis.publish.mock.calls[0]!;
+    expect(raw).toBe(JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: 'sid-1' }));
+    expect(Object.keys(JSON.parse(raw) as Record<string, unknown>)).toEqual([
+      'userId',
+      'reason',
+      'jti',
+      'sid',
+    ]);
+
+    for (const bad of ['', '1', 1 as never, null as never]) {
+      redis.publish.mockClear();
+      await publishSessionLogout(redis as never, 'u1', 'jti-1', logger, bad);
+      const [, rawBad] = redis.publish.mock.calls[0]!;
+      expect('sid' in (JSON.parse(rawBad) as Record<string, unknown>), String(bad)).toBe(false);
+    }
   });
 
   it('登出事件发布失败只 warn、不抛出', async () => {

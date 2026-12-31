@@ -20,6 +20,7 @@ import {
 } from './auth-rate-limit';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { DeviceBindingsService } from '../risk/device-bindings.service';
+import { normalizeSid } from './session-store';
 import { publishSessionLogout } from './session-revocation';
 // ⚠️ **值导入**（DI 陷阱纪律）：上面两个类型同理 —— 类型导入会被擦除 ⇒ 真容器解析
 // 构造参数时只见 undefined、启动即崩（单测直接 new、tsc 都看不见）。
@@ -275,28 +276,69 @@ export class AuthService {
   }
 
   /**
-   * §5.1：登出删除两个 jti（并尽力移出用户会话索引）。refresh 与 access 不同属一次会话时
+   * §5.1：登出撤销当前会话（第八批：按会话族 `sid` 删除同族全部 jti，含 rotate 遗留旧 access；
+   * 旧令牌无 sid 时退化为仅撤销当前 access/refresh）。refresh 与 access 不同属一次会话时
    * 只删能解析的那些。access 的 Redis 故障必须上抛（控制器翻 503）；仅 refresh 的
    * verify/revoke 失败按既有语义忽略（令牌已不可用 ⇒ 目标状态已达成）。
    *
-   * 第七批：吊销成功后发布 `logout` 事件（按 access jti 精准踢当前会话 WS）；发布失败只 warn，
-   * 不影响登出成功。userId 优先取网关注入的已验真 `X-User-Id`，缺失时用 refresh claims.sub 兜底。
+   * 第七批：吊销成功后发布 `logout` 事件（按 access jti 精准踢当前会话 WS）；第八批附带会话族
+   * `sid`（旧令牌无 sid）；发布失败只 warn，不影响登出成功。userId 优先取网关注入的已验真
+   * `X-User-Id`，缺失时用 refresh claims.sub 兜底。
    */
   async logout(accessJti: string, refreshToken?: string, userId?: string): Promise<void> {
-    await this.tokens.revoke(accessJti, userId);
-    let refreshUserId: string | undefined;
+    const session = await this.tokens.sessionState(accessJti);
+    let refreshClaims: { sub: string; jti: string; sid?: string } | undefined;
     if (refreshToken) {
       try {
         const claims = this.tokens.verify(refreshToken, 'refresh');
-        refreshUserId = claims.sub;
-        await this.tokens.revoke(claims.jti, claims.sub);
+        refreshClaims = {
+          sub: claims.sub,
+          jti: claims.jti,
+          sid: normalizeSid(claims.sid),
+        };
       } catch {
         // refresh token 已经不可用 → 目标状态已达成，不算失败
       }
     }
-    const eventUserId = userId || refreshUserId;
+    const eventUserId = userId || refreshClaims?.sub;
+    const sid = session.sid ?? (!session.present ? refreshClaims?.sid : undefined);
+    if (sid && eventUserId) {
+      const sameUserRefresh =
+        refreshClaims && refreshClaims.sub === eventUserId ? refreshClaims : undefined;
+      const result = await this.tokens.revokeFamily(
+        accessJti,
+        sameUserRefresh?.jti,
+        eventUserId,
+        sid,
+      );
+      this.logger.log(
+        `logout family revoked userId=${eventUserId} removed=${result.removed} srem=${result.srem}`,
+      );
+      if (refreshClaims && !sameUserRefresh) {
+        try {
+          await this.tokens.revoke(refreshClaims.jti, refreshClaims.sub);
+        } catch {
+          // 白名单已删；仅 refresh 的 revoke 失败按既有语义忽略
+        }
+      }
+    } else {
+      if (sid && !eventUserId) {
+        this.logger.warn('logout family skipped: missing userId');
+      }
+      this.logger.log(
+        `logout legacy fallback userId=${eventUserId ?? 'unknown'} jti=${accessJti}`,
+      );
+      await this.tokens.revoke(accessJti, userId);
+      if (refreshClaims) {
+        try {
+          await this.tokens.revoke(refreshClaims.jti, refreshClaims.sub);
+        } catch {
+          // 白名单已删；仅 refresh 的 revoke 失败按既有语义忽略
+        }
+      }
+    }
     if (eventUserId) {
-      await publishSessionLogout(this.redis, eventUserId, accessJti, this.logger);
+      await publishSessionLogout(this.redis, eventUserId, accessJti, this.logger, sid);
     }
   }
 

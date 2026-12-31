@@ -72,7 +72,8 @@ export class AuthController {
   }
 
   /**
-   * §5.1：登出删除**两个** jti。
+   * §5.1：登出撤销当前会话族（第八批：同 sid 全部 jti + 当前 access/refresh；旧令牌无 sid
+   * 退化为仅当前 access/refresh）。
    *
    * access 的 jti 由网关照常注入（`X-Token-Jti`，**仅这条路径**，见 Task 2 —— 它不进 §5.2
    * 的通用身份契约，也不下发客户端）；refresh 的 jti 从请求体里的 refreshToken 解出。

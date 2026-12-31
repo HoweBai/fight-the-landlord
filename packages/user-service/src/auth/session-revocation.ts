@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import { normalizeSid } from './session-store';
 
 /**
  * 跨服务会话撤销事件（S2 实时踢线）。
@@ -11,8 +12,9 @@ import type { Redis } from 'ioredis';
  *    - `password_changed` / `password_reset` 携带 `revokeAllSessions` 返回的新版本，
  *      网关只踢 `ver < version` 的旧连接（避免误踢撤销后新登录的合法连接）；
  *    - `banned` 不携带版本，网关踢该用户在本实例的全部连接；
- *    - `logout`（第七批）携带 `jti`（当前登出 access token 的 jti），无 version，
- *      网关只踢该用户下握手元数据 `jti` 精确匹配的本地连接（不影响其他设备）。
+ *    - `logout`（第七批 + 第八批 sid）携带 `jti`（当前登出 access token 的 jti）与可选 `sid`
+ *      （会话族标识；旧令牌无 sid），无 version；网关只踢该用户下 `jti` 精确匹配或
+ *      `sid` 相等的本地连接（不影响其他设备/其他登录）。
  *
  * 发布失败只 warn（已提交的 DB/令牌吊销不受影响），绝不抛出阻断业务动作。
  * pub/sub 为 at-most-once，无持久化/补投（残余登记于 spec §5）。
@@ -21,7 +23,7 @@ export const SESSION_REVOKED_CHANNEL = 'session:revoked';
 
 export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned';
 
-/** 事件 reason：既有三值 + `logout`（第七批：玩家主动登出按 access jti 精准踢当前会话）。 */
+/** 事件 reason：既有三值 + `logout`（第七批：玩家主动登出按 access jti/sid 精准踢当前会话）。 */
 export type SessionRevocationEventReason = SessionRevocationReason | 'logout';
 
 export interface SessionRevocationEvent {
@@ -29,6 +31,7 @@ export interface SessionRevocationEvent {
   reason: SessionRevocationEventReason;
   version?: number;
   jti?: string;
+  sid?: string;
 }
 
 async function publishEvent(
@@ -63,14 +66,22 @@ export async function publishSessionRevoked(
 }
 
 /**
- * 玩家登出事件（第七批）：载荷 `{ userId, reason:'logout', jti }`（无 version）。
- * 网关只踢 `userId` + 握手元数据 `jti === 该 access jti` 的本地 WS；发布失败只 warn。
+ * 玩家登出事件（第七批 + 第八批 sid）：载荷 `{ userId, reason:'logout', jti, sid? }`（无 version）。
+ * 网关按 `userId` +（`jti` 精确或 `sid` 相等）踢本地 WS；发布失败只 warn。
  */
 export async function publishSessionLogout(
   redis: Pick<Redis, 'publish'>,
   userId: string,
   jti: string,
   logger: Pick<Logger, 'warn'>,
+  sid?: string,
 ): Promise<void> {
-  await publishEvent(redis, { userId, reason: 'logout', jti }, logger);
+  const familySid = normalizeSid(sid);
+  const payload: SessionRevocationEvent = {
+    userId,
+    reason: 'logout',
+    jti,
+    ...(familySid ? { sid: familySid } : {}),
+  };
+  await publishEvent(redis, payload, logger);
 }

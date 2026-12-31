@@ -15,8 +15,14 @@ import {
   authReauthKey,
   authReauthLockKey,
 } from '../src/auth/auth.service';
-import { TokenService } from '../src/auth/token.service';
-import { REVOKE_ALL_SESSIONS_LUA, sessionIndexKey, sessionVersionKey } from '../src/auth/session-store';
+import { TokenService, REFRESH_TOKEN_TTL_SECONDS } from '../src/auth/token.service';
+import {
+  REVOKE_ALL_SESSIONS_LUA,
+  REVOKE_SESSION_FAMILY_LUA,
+  sessionIndexKey,
+  sessionKey,
+  sessionVersionKey,
+} from '../src/auth/session-store';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import * as bcrypt from 'bcrypt';
 import { DomainError, toHttpException } from '../src/http/errors';
@@ -115,6 +121,32 @@ function fakeRedis() {
         const next = Number(live(verKey)?.value ?? '0') + 1;
         store.set(verKey, { value: String(next), expiresAt: null });
         return [members.length, next];
+      }
+      if (script === REVOKE_SESSION_FAMILY_LUA) {
+        const [indexKeyRaw, prefixRaw, sidRaw, accessRaw, refreshRaw] = rest;
+        const indexKey = String(indexKeyRaw);
+        const prefix = String(prefixRaw);
+        const sid = String(sidRaw);
+        const set = sets.get(indexKey);
+        let removed = 0;
+        let srem = 0;
+        for (const m of [...(set ?? [])]) {
+          if (live(prefix + m)?.value === sid) {
+            store.delete(prefix + m);
+            if (set?.delete(m)) srem += 1;
+            removed += 1;
+          }
+        }
+        for (const jti of [String(accessRaw), String(refreshRaw)]) {
+          if (!jti) continue;
+          if (live(prefix + jti) !== null) {
+            store.delete(prefix + jti);
+            removed += 1;
+          }
+          if (set?.delete(jti)) srem += 1;
+        }
+        if (set && set.size === 0) sets.delete(indexKey);
+        return [removed, srem];
       }
       if (script !== RECORD_AUTH_FAILURE_LUA) {
         // 注册手机号短锁释放脚本：GET==token 才 DEL
@@ -280,6 +312,15 @@ describe('AuthService（§5.1 / §7.2）', () => {
     });
   });
 
+  const signLegacy = (
+    payload: Record<string, unknown>,
+    ttl = 3600,
+  ) =>
+    new JwtService({ secret: 'test-secret' }).sign(
+      { phone: '13800000000', typ: 'access', ver: 0, ...payload },
+      { expiresIn: ttl },
+    );
+
   it('logout 删掉两个 jti', async () => {
     const res = await service.register({ phone: '13800000002', password: 'passw0rd', nickname: '阿豆' } as any);
     const access = tokens.verify(res.accessToken, 'access');
@@ -289,7 +330,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
     expect(await tokens.isActive(refresh.jti)).toBe(false);
   });
 
-  it('logout 发布 logout 事件 {userId, reason:"logout", jti:accessJti}（无 version）', async () => {
+  it('logout 发布 logout 事件 {userId, reason:"logout", jti:accessJti, sid}（无 version）', async () => {
     const res = await service.register({ phone: '13800000003', password: 'passw0rd', nickname: '阿豆' } as any);
     const access = tokens.verify(res.accessToken, 'access');
     redisMock.publish.mockClear();
@@ -303,11 +344,12 @@ describe('AuthService（§5.1 / §7.2）', () => {
       userId: res.user.id,
       reason: 'logout',
       jti: access.jti,
+      sid: access.sid,
     });
     expect('version' in JSON.parse(raw)).toBe(false);
   });
 
-  it('logout 缺 userId ⇒ 用 refresh claims.sub 兜底发布；既无 userId 又无 refresh ⇒ 跳过发布且不抛', async () => {
+  it('logout 缺 userId ⇒ 用 refresh claims.sub/sid 兜底发布；既无 userId 又无 refresh ⇒ 跳过发布且不抛', async () => {
     const res = await service.register({ phone: '13800000004', password: 'passw0rd', nickname: '阿豆' } as any);
     const access = tokens.verify(res.accessToken, 'access');
     redisMock.publish.mockClear();
@@ -318,6 +360,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       userId: res.user.id,
       reason: 'logout',
       jti: access.jti,
+      sid: access.sid,
     });
 
     redisMock.publish.mockClear();
@@ -325,8 +368,340 @@ describe('AuthService（§5.1 / §7.2）', () => {
     expect(redisMock.publish).not.toHaveBeenCalled();
   });
 
-  it('logout 发布失败只 warn 不阻断；access 吊销失败仍抛 503 且不发布', async () => {
-    const res = await service.register({ phone: '13800000005', password: 'passw0rd', nickname: '阿豆' } as any);
+  it('logout 族撤销：删除 rotate 遗留旧 access、保留同用户另一 sid 会话与版本键、记录日志', async () => {
+    const res = await service.register({ phone: '13800000010', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const firstAccess = tokens.verify(res.accessToken, 'access');
+    const rotated = await tokens.rotate(res.refreshToken);
+    expect(rotated.ok).toBe(true);
+    if (!rotated.ok) return;
+    const newAccess = tokens.verify(rotated.pair.accessToken, 'access');
+    const newRefresh = tokens.verify(rotated.pair.refreshToken, 'refresh');
+    expect(newAccess.sid).toBe(firstAccess.sid);
+
+    const other = await tokens.issuePair({ id: userId, phone: res.user.phone }, 0);
+    const otherAccess = tokens.verify(other.accessToken, 'access');
+    const otherRefresh = tokens.verify(other.refreshToken, 'refresh');
+    expect(otherAccess.sub).toBe(userId);
+    expect(otherAccess.sid).not.toBe(newAccess.sid);
+    await redisMock.set(sessionVersionKey(userId), '2');
+
+    const logSpy = vi
+      .spyOn((service as unknown as { logger: { log: (m: string) => void } }).logger, 'log')
+      .mockImplementation(() => undefined);
+    redisMock.publish.mockClear();
+    try {
+      await service.logout(newAccess.jti, rotated.pair.refreshToken, userId);
+
+      expect(await tokens.isActive(firstAccess.jti)).toBe(false);
+      expect(await tokens.isActive(newAccess.jti)).toBe(false);
+      expect(await tokens.isActive(newRefresh.jti)).toBe(false);
+      expect(await tokens.isActive(otherAccess.jti)).toBe(true);
+      expect(await tokens.isActive(otherRefresh.jti)).toBe(true);
+      const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+      expect(index.has(firstAccess.jti)).toBe(false);
+      expect(index.has(newAccess.jti)).toBe(false);
+      expect(index.has(newRefresh.jti)).toBe(false);
+      expect(index.has(otherAccess.jti)).toBe(true);
+      expect(index.has(otherRefresh.jti)).toBe(true);
+      expect(redisMock.peek(sessionVersionKey(userId))?.value).toBe('2');
+      expect(JSON.parse(redisMock.publish.mock.calls[0]![1])).toEqual({
+        userId,
+        reason: 'logout',
+        jti: newAccess.jti,
+        sid: newAccess.sid,
+      });
+      const logs = logSpy.mock.calls.flat().join(' ');
+      expect(logs).toContain('logout family revoked');
+      expect(logs).toContain('removed=3');
+      expect(logs).toContain('srem=3');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('logout access 键已缺失（重试）⇒ 用 refresh claims.sid 仍撤销族并发布含 sid 事件', async () => {
+    const res = await service.register({ phone: '13800000011', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const refresh = tokens.verify(res.refreshToken, 'refresh');
+    await redisMock.del(sessionKey(access.jti));
+    redisMock.publish.mockClear();
+
+    await service.logout(access.jti, res.refreshToken, res.user.id);
+
+    expect(await tokens.isActive(refresh.jti)).toBe(false);
+    expect(redisMock.publish).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(redisMock.publish.mock.calls[0]![1])).toEqual({
+      userId: res.user.id,
+      reason: 'logout',
+      jti: access.jti,
+      sid: access.sid,
+    });
+  });
+
+  it('logout refresh 无效/过期但 access 有效 ⇒ 仍族撤销并发布含 sid 事件', async () => {
+    const res = await service.register({ phone: '13800000012', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    redisMock.publish.mockClear();
+
+    await service.logout(access.jti, 'bad-refresh', res.user.id);
+
+    expect(await tokens.isActive(access.jti)).toBe(false);
+    expect(JSON.parse(redisMock.publish.mock.calls[0]![1])).toEqual({
+      userId: res.user.id,
+      reason: 'logout',
+      jti: access.jti,
+      sid: access.sid,
+    });
+  });
+
+  it('legacy 令牌（值 1、无 sid）：仅删当前 access/refresh、事件无 sid、不误删其他会话，记录回退日志', async () => {
+    const userId = 'u-legacy-1';
+    const accessJti = 'leg-a';
+    const refreshJti = 'leg-r';
+    const otherJti = 'leg-other';
+    const legacyRefresh = signLegacy({ sub: userId, jti: refreshJti, typ: 'refresh' }, REFRESH_TOKEN_TTL_SECONDS);
+    await redisMock.set(sessionKey(accessJti), '1');
+    await redisMock.set(sessionKey(refreshJti), '1');
+    await redisMock.set(sessionKey(otherJti), 'sid-other');
+    await redisMock.sadd(sessionIndexKey(userId), accessJti, refreshJti, otherJti);
+    await redisMock.set(sessionVersionKey(userId), '5');
+
+    const logSpy = vi
+      .spyOn((service as unknown as { logger: { log: (m: string) => void } }).logger, 'log')
+      .mockImplementation(() => undefined);
+    redisMock.publish.mockClear();
+    try {
+      await service.logout(accessJti, legacyRefresh, userId);
+
+      expect(await tokens.isActive(accessJti)).toBe(false);
+      expect(await tokens.isActive(refreshJti)).toBe(false);
+      expect(await tokens.isActive(otherJti)).toBe(true);
+      const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+      expect(index.has(accessJti)).toBe(false);
+      expect(index.has(refreshJti)).toBe(false);
+      expect(index.has(otherJti)).toBe(true);
+      expect(redisMock.peek(sessionVersionKey(userId))?.value).toBe('5');
+      const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+      expect(parsed).toEqual({ userId, reason: 'logout', jti: accessJti });
+      expect('sid' in parsed).toBe(false);
+      expect(logSpy.mock.calls.flat().join(' ')).toContain('logout legacy fallback');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('legacy 无 userId 有 refresh：access 删除但索引成员保留（既有 revoke(accessJti, undefined) 行为），事件无 sid', async () => {
+    const userId = 'u-legacy-2';
+    const accessJti = 'leg2-a';
+    const refreshJti = 'leg2-r';
+    const legacyRefresh = signLegacy({ sub: userId, jti: refreshJti, typ: 'refresh' }, REFRESH_TOKEN_TTL_SECONDS);
+    await redisMock.set(sessionKey(accessJti), '1');
+    await redisMock.set(sessionKey(refreshJti), '1');
+    await redisMock.sadd(sessionIndexKey(userId), accessJti, refreshJti);
+    redisMock.publish.mockClear();
+
+    await service.logout(accessJti, legacyRefresh);
+
+    expect(await tokens.isActive(accessJti)).toBe(false);
+    expect(await tokens.isActive(refreshJti)).toBe(false);
+    const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+    expect(index.has(accessJti)).toBe(true);
+    expect(index.has(refreshJti)).toBe(false);
+    const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+    expect(parsed).toEqual({ userId, reason: 'logout', jti: accessJti });
+    expect('sid' in parsed).toBe(false);
+  });
+
+  it('access 值 legacy 1 但 refresh claims 带 sid ⇒ 仍走 legacy，不借 refresh 升级族撤销', async () => {
+    const userId = 'u-legacy-3';
+    const accessJti = 'leg3-a';
+    const refreshJti = 'leg3-r';
+    const sameSidAccess = 'same-sid-a';
+    const refreshWithSid = signLegacy(
+      { sub: userId, jti: refreshJti, typ: 'refresh', sid: 'sid-a' },
+      REFRESH_TOKEN_TTL_SECONDS,
+    );
+    await redisMock.set(sessionKey(accessJti), '1');
+    await redisMock.set(sessionKey(refreshJti), 'sid-a');
+    await redisMock.set(sessionKey(sameSidAccess), 'sid-a');
+    await redisMock.sadd(sessionIndexKey(userId), accessJti, refreshJti, sameSidAccess);
+    redisMock.publish.mockClear();
+
+    await service.logout(accessJti, refreshWithSid, userId);
+
+    expect(await tokens.isActive(accessJti)).toBe(false);
+    expect(await tokens.isActive(refreshJti)).toBe(false);
+    expect(await tokens.isActive(sameSidAccess)).toBe(true);
+    const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+    expect(parsed).toEqual({ userId, reason: 'logout', jti: accessJti });
+    expect('sid' in parsed).toBe(false);
+  });
+
+  it('access 缺失且 refresh claims sid 为 legacy 1/非字符串 ⇒ 仍走 legacy、不 503、事件无 sid', async () => {
+    for (const [idx, sid] of [
+      [0, '1'],
+      [1, ''],
+      [2, 123],
+    ] as const) {
+      const userId = `u-legacy-fallback-${idx}`;
+      const accessJti = `legf-a-${idx}`;
+      const refreshJti = `legf-r-${idx}`;
+      const refresh = signLegacy(
+        { sub: userId, jti: refreshJti, typ: 'refresh', sid },
+        REFRESH_TOKEN_TTL_SECONDS,
+      );
+      await redisMock.set(sessionKey(refreshJti), '1');
+      await redisMock.sadd(sessionIndexKey(userId), accessJti, refreshJti);
+
+      redisMock.publish.mockClear();
+      await expect(service.logout(accessJti, refresh, userId)).resolves.toBeUndefined();
+
+      expect(await tokens.isActive(refreshJti)).toBe(false);
+      const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+      expect(parsed, String(sid)).toEqual({ userId, reason: 'logout', jti: accessJti });
+      expect('sid' in parsed).toBe(false);
+    }
+  });
+
+  it('同用户另一 sid 的 refresh 传给 logout ⇒ 显式删除该 refresh jti，不删其族 access', async () => {
+    const res = await service.register({ phone: '13800000013', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const s1Access = tokens.verify(res.accessToken, 'access');
+    const s2 = await tokens.issuePair({ id: userId, phone: res.user.phone }, 0);
+    const s2Access = tokens.verify(s2.accessToken, 'access');
+    const s2Refresh = tokens.verify(s2.refreshToken, 'refresh');
+    expect(s2Access.sid).not.toBe(s1Access.sid);
+    redisMock.publish.mockClear();
+
+    await service.logout(s1Access.jti, s2.refreshToken, userId);
+
+    expect(await tokens.isActive(s1Access.jti)).toBe(false);
+    expect(await tokens.isActive(s2Refresh.jti)).toBe(false);
+    expect(await tokens.isActive(s2Access.jti)).toBe(true);
+    const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+    expect(index.has(s2Refresh.jti)).toBe(false);
+    expect(index.has(s2Access.jti)).toBe(true);
+    const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+    expect(parsed.sid).toBe(s1Access.sid);
+  });
+
+  it('跨用户 refresh 边界：不并入 u1 族 Lua，另以 refresh 自己的 sub best-effort revoke', async () => {
+    const res = await service.register({ phone: '13800000014', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const u2RefreshJti = 'u2-refresh-jti';
+    const u2Refresh = signLegacy(
+      { sub: 'u2', jti: u2RefreshJti, typ: 'refresh', sid: 'sid-u2' },
+      REFRESH_TOKEN_TTL_SECONDS,
+    );
+    await redisMock.set(sessionKey(u2RefreshJti), 'sid-u2');
+    await redisMock.sadd(sessionIndexKey('u2'), u2RefreshJti);
+    redisMock.publish.mockClear();
+    redisMock.del.mockClear();
+
+    await service.logout(access.jti, u2Refresh, res.user.id);
+
+    expect(await tokens.isActive(access.jti)).toBe(false);
+    expect(await tokens.isActive(u2RefreshJti)).toBe(false);
+    expect(redisMock.del).toHaveBeenCalledWith(sessionKey(u2RefreshJti));
+    expect(redisMock.sets.get(sessionIndexKey('u2'))?.has(u2RefreshJti) ?? false).toBe(false);
+    expect(redisMock.sets.get(sessionIndexKey(res.user.id))?.has(u2RefreshJti) ?? false).toBe(false);
+  });
+
+  it('access 键缺失 + 提交的 refresh 属于同用户另一 sid ⇒ 回退撤销该 sid 族（接受边界）', async () => {
+    const res = await service.register({ phone: '13800000015', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const s1Access = tokens.verify(res.accessToken, 'access');
+    const s2 = await tokens.issuePair({ id: userId, phone: res.user.phone }, 0);
+    const s2Access = tokens.verify(s2.accessToken, 'access');
+    const s2Refresh = tokens.verify(s2.refreshToken, 'refresh');
+    await redisMock.del(sessionKey(s1Access.jti));
+    redisMock.publish.mockClear();
+
+    await service.logout(s1Access.jti, s2.refreshToken, userId);
+
+    expect(await tokens.isActive(s2Access.jti)).toBe(false);
+    expect(await tokens.isActive(s2Refresh.jti)).toBe(false);
+    const parsed = JSON.parse(redisMock.publish.mock.calls[0]![1]);
+    expect(parsed).toEqual({
+      userId,
+      reason: 'logout',
+      jti: s1Access.jti,
+      sid: s2Access.sid,
+    });
+  });
+
+  it('sessionState 带 sid 但无 userId 且无 refresh ⇒ warn 并退化 legacy，不发布', async () => {
+    const res = await service.register({ phone: '13800000016', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const warnSpy = vi
+      .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    const logSpy = vi
+      .spyOn((service as unknown as { logger: { log: (m: string) => void } }).logger, 'log')
+      .mockImplementation(() => undefined);
+    redisMock.publish.mockClear();
+    try {
+      await expect(service.logout(access.jti)).resolves.toBeUndefined();
+      expect(await tokens.isActive(access.jti)).toBe(false);
+      expect(redisMock.publish).not.toHaveBeenCalled();
+      expect(warnSpy.mock.calls.flat().join(' ')).toContain('logout family skipped: missing userId');
+      expect(logSpy.mock.calls.flat().join(' ')).toContain('logout legacy fallback');
+    } finally {
+      warnSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+
+  it('logout 族路径 eval 前置失败 ⇒ 503 不发布且键仍在', async () => {
+    const res = await service.register({ phone: '13800000017', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const refresh = tokens.verify(res.refreshToken, 'refresh');
+    redisMock.publish.mockClear();
+    redisMock.eval.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.logout(access.jti, res.refreshToken, res.user.id)).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    expect(redisMock.publish).not.toHaveBeenCalled();
+    expect(await tokens.isActive(access.jti)).toBe(true);
+    expect(await tokens.isActive(refresh.jti)).toBe(true);
+  });
+
+  it('logout sessionState GET 失败 ⇒ 503 不发布且键仍在', async () => {
+    const res = await service.register({ phone: '13800000018', password: 'passw0rd', nickname: '阿豆' } as any);
+    const access = tokens.verify(res.accessToken, 'access');
+    const refresh = tokens.verify(res.refreshToken, 'refresh');
+    redisMock.publish.mockClear();
+    redisMock.get.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.logout(access.jti, res.refreshToken, res.user.id)).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    expect(redisMock.publish).not.toHaveBeenCalled();
+    expect(await tokens.isActive(access.jti)).toBe(true);
+    expect(await tokens.isActive(refresh.jti)).toBe(true);
+  });
+
+  it('logout legacy 路径 del 失败 ⇒ 503 不发布', async () => {
+    const userId = 'u-legacy-fail';
+    const accessJti = 'legf-a';
+    const refreshJti = 'legf-r';
+    const legacyRefresh = signLegacy({ sub: userId, jti: refreshJti, typ: 'refresh' }, REFRESH_TOKEN_TTL_SECONDS);
+    await redisMock.set(sessionKey(accessJti), '1');
+    await redisMock.set(sessionKey(refreshJti), '1');
+    await redisMock.sadd(sessionIndexKey(userId), accessJti, refreshJti);
+    redisMock.publish.mockClear();
+    redisMock.del.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.logout(accessJti, legacyRefresh, userId)).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    expect(redisMock.publish).not.toHaveBeenCalled();
+  });
+
+  it('logout 发布失败只 warn 不阻断（已吊销）', async () => {
+    const res = await service.register({ phone: '13800000019', password: 'passw0rd', nickname: '阿豆' } as any);
     const access = tokens.verify(res.accessToken, 'access');
     const warnSpy = vi
       .spyOn((service as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn')
@@ -337,13 +712,6 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await expect(service.logout(access.jti, res.refreshToken, res.user.id)).resolves.toBeUndefined();
       expect(warnSpy.mock.calls.flat().join(' ')).toContain('session revocation publish failed');
       expect(await tokens.isActive(access.jti)).toBe(false);
-
-      redisMock.publish.mockClear();
-      redisMock.del.mockRejectedValueOnce(new Error('redis down'));
-      await expect(service.logout(access.jti, res.refreshToken, res.user.id)).rejects.toMatchObject({
-        code: ErrCode.UPSTREAM_UNAVAILABLE,
-      });
-      expect(redisMock.publish).not.toHaveBeenCalled();
     } finally {
       warnSpy.mockRestore();
     }
