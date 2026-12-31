@@ -111,8 +111,10 @@ interface UserSocketMeta {
  *     —— 此前 `ProxyGateway` 没有装饰器，永远不会被实例化，整条 WS 链路是死代码（A2）；
  *  2. 网关是**唯一验签点**：客户端在握手 `auth.token` 里带 access token，
  *     验签后把 `{ userId, internalToken, traceId }` 放进**下游握手的 `auth`**（§5.2 rule 4）。
- *     ⚠️ 握手只在**建连那一刻**校验（带 `typ`/白名单），**已建立**的连接不会因登出而断开
- *     —— 这是 R28 记录的已知边界；但「拿 refresh token / 已吊销 token 新开一条连接」
+ *     ⚠️ 握手只在**建连那一刻**校验（带 `typ`/白名单），已建立连接的实时失效依赖
+ *     `session:revoked` 踢线事件（`logout` 按 `userId` + `jti` 精确或会话族 `sid` 相等匹配；
+ *     残余：legacy/旧 user-service 混跑、索引丢失、EVAL 响应歧义、logout/rotate 并发窗口等，
+ *     见 design §5.1/§11）；但「拿 refresh token / 已吊销 token 新开一条连接」
  *     必须在握手就被拒（R24/R26）；
  *  3. 只转发**契约内**的事件名：客户端只能发 `CLIENT_MESSAGE_TYPES`，
  *     下游只能推 `SERVER_MESSAGE_TYPES`，且出站先过 `validateOutbound`；
@@ -143,7 +145,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   private readonly clients = new Set<Socket>();
   /** 已认证连接的 userId → socket 索引（实时踢线用；清理点与 handleDisconnect/停机对齐）。 */
   private readonly userSockets = new Map<string, Set<Socket>>();
-  /** client.id → 连接元数据（userId/jti/ver；密码类撤销事件按 ver 过滤新登录连接）。 */
+  /** client.id → 连接元数据（userId/jti/ver/sid?；密码类撤销按 ver 过滤；logout 按 jti 精确或 sid 相等匹配）。 */
   private readonly socketUsers = new Map<string, UserSocketMeta>();
   /** 踢线的延迟 disconnect 定时器（停机清除）。 */
   private readonly kickTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -743,8 +745,8 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    *  - 刚登出、jti 已从白名单删除的 access token 也能新开连接（R26 失效）。
    *
    * 失败一律拒绝握手（`disconnect(true)`），并**尽力**用契约内唯一的 S→C 通道
-   * `system.error` 把契约码带给客户端（§6.3）。R28 的边界只覆盖「已建立的连接
-   * 不因登出而断开」，不覆盖新握手。
+   * `system.error` 把契约码带给客户端（§6.3）。已建立连接由 `session:revoked` 踢线事件
+   * 处理（logout 按 userId +（jti 精确或 sid 相等），残余见 design §5.1/§11）；本函数只覆盖新握手。
    */
   private async verifyClient(
     client: Socket,

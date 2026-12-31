@@ -2009,6 +2009,22 @@ describe('ProxyGateway (WS proxy)', () => {
       expect(lastError(d1)).toBeUndefined();
       expect(d1.disconnect).not.toHaveBeenCalled();
 
+      // ver 高低不影响 sid 匹配（logout 不按版本过滤）
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ sub: 'u-h', jti: 'jti-h1', ver: 99, sid: 's4' }),
+      );
+      const h1 = makeSecondClient({ token: 'valid-token' }, 'client-12');
+      await gateway.handleConnection(h1);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-h',
+          reason: 'logout',
+          jti: 'jti-other',
+          sid: 's4',
+        }),
+      ).toBe(1);
+      expect(lastError(h1)?.payload.reason).toBe('logout');
+
       // meta 有 sid 但缺 jti、事件 sid 相同 ⇒ 踢
       jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-e', jti: 'jti-e1', sid: 's1' }));
       const e1 = makeSecondClient({ token: 'valid-token' }, 'client-7');
