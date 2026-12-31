@@ -33,7 +33,7 @@ describe('session-revocation.subscriber', () => {
     expect(SESSION_REVOCATION_REDIS_FACTORY).toBe('SESSION_REVOCATION_REDIS_FACTORY');
   });
 
-  it('parseSessionRevocationEvent：三 reason 合法（含/不含 version）；非法一律 null', () => {
+  it('parseSessionRevocationEvent：既有三 reason 合法（含/不含 version）；logout 需 jti 且无 version；非法一律 null', () => {
     expect(parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'password_changed', version: 2 }))).toEqual({
       userId: 'u1',
       reason: 'password_changed',
@@ -48,6 +48,13 @@ describe('session-revocation.subscriber', () => {
       userId: 'u1',
       reason: 'banned',
     });
+    expect(
+      parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1' })),
+    ).toEqual({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+    });
 
     const bad = [
       'not-json',
@@ -57,6 +64,11 @@ describe('session-revocation.subscriber', () => {
       JSON.stringify({ userId: '', reason: 'banned' }),
       JSON.stringify({ userId: 1, reason: 'banned' }),
       JSON.stringify({ userId: 'u1', reason: 'logout' }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: '' }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 1 }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', version: 1 }),
+      JSON.stringify({ userId: 'u1', reason: 'password_changed', jti: 'jti-1' }),
+      JSON.stringify({ userId: 'u1', reason: 'other', jti: 'jti-1' }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: -1 }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: 1.5 }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: '1' }),
@@ -78,6 +90,17 @@ describe('session-revocation.subscriber', () => {
     const event = { userId: 'u1', reason: 'password_changed', version: 3 };
     conn.emitEvent('message', 'session:revoked', JSON.stringify(event));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(event);
+
+    // 第七批：合法 logout 事件通过解析并调 proxy
+    proxy.kickUserForRevocation.mockClear();
+    const logoutEvent = { userId: 'u1', reason: 'logout', jti: 'jti-1' };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(logoutEvent));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(logoutEvent);
+
+    // 缺 jti 的 logout 被忽略并 warn
+    proxy.kickUserForRevocation.mockClear();
+    conn.emitEvent('message', 'session:revoked', JSON.stringify({ userId: 'u1', reason: 'logout' }));
+    expect(proxy.kickUserForRevocation).not.toHaveBeenCalled();
 
     // 非固定频道忽略
     proxy.kickUserForRevocation.mockClear();
@@ -152,6 +175,23 @@ describe('session-revocation.subscriber', () => {
       userId: 'u1',
       reason: 'password_changed',
       version: 1,
+    });
+
+    // 第七批：logout 事件同样广播到两个副本，各自只调本实例 proxy
+    proxyA.kickUserForRevocation.mockClear();
+    proxyB.kickUserForRevocation.mockClear();
+    const logoutRaw = JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1' });
+    connA.emitEvent('message', 'session:revoked', logoutRaw);
+    connB.emitEvent('message', 'session:revoked', logoutRaw);
+    expect(proxyA.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+    });
+    expect(proxyB.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
     });
   });
 

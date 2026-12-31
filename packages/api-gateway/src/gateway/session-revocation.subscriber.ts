@@ -20,12 +20,13 @@ import { ProxyGateway } from './proxy.gateway';
 export const SESSION_REVOKED_CHANNEL = 'session:revoked';
 export const SESSION_REVOCATION_REDIS_FACTORY = 'SESSION_REVOCATION_REDIS_FACTORY';
 
-export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned';
+export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned' | 'logout';
 
 export interface SessionRevocationEvent {
   userId: string;
   reason: SessionRevocationReason;
   version?: number;
+  jti?: string;
 }
 
 export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent | null {
@@ -36,9 +37,15 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const p = parsed as { userId?: unknown; reason?: unknown; version?: unknown };
+  const p = parsed as { userId?: unknown; reason?: unknown; version?: unknown; jti?: unknown };
   if (typeof p.userId !== 'string' || p.userId.length === 0) return null;
-  if (p.reason !== 'password_changed' && p.reason !== 'password_reset' && p.reason !== 'banned') {
+  const reason = p.reason;
+  if (
+    reason !== 'password_changed' &&
+    reason !== 'password_reset' &&
+    reason !== 'banned' &&
+    reason !== 'logout'
+  ) {
     return null;
   }
   if (
@@ -47,9 +54,15 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
   ) {
     return null;
   }
+  if (reason === 'logout') {
+    if (typeof p.jti !== 'string' || p.jti.length === 0) return null;
+    if (p.version !== undefined) return null;
+    return { userId: p.userId, reason: 'logout', jti: p.jti };
+  }
+  if (p.jti !== undefined) return null;
   return {
     userId: p.userId,
-    reason: p.reason,
+    reason,
     ...(p.version !== undefined ? { version: p.version } : {}),
   };
 }

@@ -840,6 +840,11 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    * 缺失视为旧连接）；封禁全踢。返回本实例处理（命中并踢）的 socket 数。
    */
   kickUserForRevocation(event: SessionRevocationEvent): number {
+    // 第七批：logout 的精确过滤键 jti 缺失/为空 ⇒ 不踢任何连接（无论有无本地 socket）。
+    if (event.reason === 'logout' && (typeof event.jti !== 'string' || event.jti.length === 0)) {
+      this.logger.warn(`Session revocation logout for user=${event.userId} missing jti`);
+      return 0;
+    }
     const payload =
       event.reason === 'banned'
         ? {
@@ -847,11 +852,17 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
             message: '用户已被封禁',
             reason: 'banned' as const,
           }
-        : {
-            code: ErrCode.TOKEN_EXPIRED,
-            message: '登录状态已失效，请重新登录',
-            reason: 'revoked' as const,
-          };
+        : event.reason === 'logout'
+          ? {
+              code: ErrCode.TOKEN_EXPIRED,
+              message: '已退出登录',
+              reason: 'logout' as const,
+            }
+          : {
+              code: ErrCode.TOKEN_EXPIRED,
+              message: '登录状态已失效，请重新登录',
+              reason: 'revoked' as const,
+            };
     const sockets = this.userSockets?.get(event.userId);
     if (!sockets || sockets.size === 0) {
       this.logger.log(`Session revocation for user=${event.userId} (${event.reason}): no local sockets`);
@@ -859,8 +870,10 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     }
     let kicked = 0;
     for (const client of [...sockets]) {
-      if (event.reason !== 'banned' && typeof event.version === 'number') {
-        const meta = this.socketUsers?.get(client.id);
+      const meta = this.socketUsers?.get(client.id);
+      if (event.reason === 'logout') {
+        if (!meta || meta.jti !== event.jti) continue;
+      } else if (event.reason !== 'banned' && typeof event.version === 'number') {
         if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
       }
       try {

@@ -1796,5 +1796,84 @@ describe('ProxyGateway (WS proxy)', () => {
       await new Promise((r) => setTimeout(r, 35));
       expect(disconnectMock(c2).mock.calls.length).toBe(callsAfterShutdown);
     });
+
+    it('第七批 logout：只踢 userId + jti 精确匹配的本地连接（同 jti 多连接全踢），帧 reason=logout，其他 jti 零影响', async () => {
+      const c1 = makeClient();
+      await gateway.handleConnection(c1); // jti-1
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-2' }));
+      const c2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(c2); // jti-2
+      const c3 = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(c3); // jti-1（同 token 多连接）
+      expect(gateway['userSockets'].get('user-1')?.size).toBe(3);
+      for (const c of [c1, c2, c3]) {
+        c.emitted.length = 0;
+        disconnectMock(c).mockClear();
+      }
+
+      expect(
+        gateway.kickUserForRevocation({ userId: 'user-1', reason: 'logout', jti: 'jti-1' }),
+      ).toBe(2);
+      expect(lastError(c1)).toEqual({
+        version: 0,
+        payload: { code: 10004, message: '已退出登录', reason: 'logout' },
+      });
+      expect(lastError(c3)?.payload).toEqual({
+        code: 10004,
+        message: '已退出登录',
+        reason: 'logout',
+      });
+      expect(lastError(c2)).toBeUndefined();
+      expect(c2.disconnect).not.toHaveBeenCalled();
+      expect(gateway['userSockets'].get('user-1')?.has(c2)).toBe(true);
+      expect(gateway['userSockets'].get('user-1')?.has(c1)).toBe(false);
+      expect(c1.disconnect).not.toHaveBeenCalled(); // 25ms 宽限
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(c1)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(c3)).toHaveBeenCalledWith(true);
+      expect(c2.disconnect).not.toHaveBeenCalled();
+
+      // 再踢 jti-2 ⇒ 只命中 c2
+      c2.emitted.length = 0;
+      expect(
+        gateway.kickUserForRevocation({ userId: 'user-1', reason: 'logout', jti: 'jti-2' }),
+      ).toBe(1);
+      expect(lastError(c2)?.payload.reason).toBe('logout');
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(c2)).toHaveBeenCalledWith(true);
+    });
+
+    it('第七批 logout：元数据缺 jti 不匹配；ver 不影响匹配；直调缺/空 jti 返回 0 + warn（有无 socket 两态）', async () => {
+      const client = makeClient();
+      await gateway.handleConnection(client);
+      const warnSpy = vi.spyOn(gateway['logger'], 'warn').mockImplementation(() => undefined);
+      try {
+        // 有本地 socket 但缺 jti ⇒ 0 + warn，不 emit/不 disconnect
+        expect(gateway.kickUserForRevocation({ userId: 'user-1', reason: 'logout' } as never)).toBe(0);
+        expect(lastError(client)).toBeUndefined();
+        expect(client.disconnect).not.toHaveBeenCalled();
+        // 无本地 socket 且缺 jti ⇒ 同样 0 + warn
+        expect(gateway.kickUserForRevocation({ userId: 'ghost', reason: 'logout' } as never)).toBe(0);
+        expect(warnSpy).toHaveBeenCalledTimes(2);
+
+        // 元数据缺 jti 不匹配
+        gateway['socketUsers'].set('client-1', { userId: 'user-1', ver: 0 } as never);
+        expect(
+          gateway.kickUserForRevocation({ userId: 'user-1', reason: 'logout', jti: 'jti-1' }),
+        ).toBe(0);
+        expect(client.disconnect).not.toHaveBeenCalled();
+
+        // ver 高/低不影响 logout 匹配（不按版本过滤）
+        gateway['socketUsers'].set('client-1', { userId: 'user-1', jti: 'jti-1', ver: 99 });
+        client.emitted.length = 0;
+        expect(
+          gateway.kickUserForRevocation({ userId: 'user-1', reason: 'logout', jti: 'jti-1' }),
+        ).toBe(1);
+        expect(lastError(client)?.payload.reason).toBe('logout');
+      } finally {
+        warnSpy.mockRestore();
+      }
+      await new Promise((r) => setTimeout(r, 35));
+    });
   });
 });
