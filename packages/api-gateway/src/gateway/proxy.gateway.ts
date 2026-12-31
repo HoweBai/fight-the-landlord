@@ -99,6 +99,8 @@ interface UserSocketMeta {
   userId: string;
   jti: string;
   ver: number;
+  /** 登录会话族标识（旧令牌缺省无此键）。 */
+  sid?: string;
 }
 
 /**
@@ -432,7 +434,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
     const verified = await this.verifyClient(client, auth);
     if (!verified) return;
-    const { userId, jti, ver } = verified;
+    const { userId, jti, ver, sid } = verified;
 
     /**
      * ⚠️ **最终评审 I3**：**验签成功之后**用**已验证的 `sub`** 嵌套 `runWithTrace`
@@ -453,7 +455,12 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       }
 
       // ④ 先登记 userId 索引，再做二次复核（关闭握手验真 → 登记 → 建下游之间的撤销/封禁竞态）。
-      this.indexUserSocket(userId, client, { userId, jti, ver });
+      this.indexUserSocket(userId, client, {
+        userId,
+        jti,
+        ver,
+        ...(sid !== undefined ? { sid } : {}),
+      });
       let stillActive: boolean;
       try {
         stillActive = await this.session.isActive(jti, userId, ver);
@@ -742,13 +749,20 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   private async verifyClient(
     client: Socket,
     auth: { token?: string; deviceId?: string },
-  ): Promise<{ userId: string; jti: string; ver: number } | null> {
+  ): Promise<{ userId: string; jti: string; ver: number; sid?: string } | null> {
     if (typeof auth.token !== 'string' || auth.token.length === 0) {
       this.rejectHandshake(client, ErrCode.UNAUTHENTICATED, 'missing auth.token');
       return null;
     }
 
-    let payload: { sub?: string; jti?: string; typ?: string; ver?: number; mcp?: boolean };
+    let payload: {
+      sub?: string;
+      jti?: string;
+      typ?: string;
+      ver?: number;
+      sid?: string;
+      mcp?: boolean;
+    };
     try {
       payload = this.jwtService.verify(auth.token) as typeof payload;
     } catch (err) {
@@ -774,6 +788,8 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     const userId = payload.sub;
     const jti = payload.jti;
     const ver = payload.ver ?? 0;
+    const sid =
+      typeof payload.sid === 'string' && payload.sid.length > 0 ? payload.sid : undefined;
 
     // R26：白名单查询（复用 HTTP 侧同一个 `SessionGuard`）。Redis 故障 → 10007，不放行。
     let active: boolean;
@@ -810,13 +826,15 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       return null;
     }
 
-    return { userId, jti, ver };
+    return { userId, jti, ver, ...(sid !== undefined ? { sid } : {}) };
   }
 
   private indexUserSocket(userId: string, client: Socket, meta: UserSocketMeta): void {
     const prev = this.socketUsers?.get(client.id);
     if (prev && prev.userId !== userId) this.unindexUserSocket(client.id);
-    this.socketUsers?.set(client.id, { userId: meta.userId, jti: meta.jti, ver: meta.ver });
+    const next: UserSocketMeta = { userId: meta.userId, jti: meta.jti, ver: meta.ver };
+    if (meta.sid !== undefined) next.sid = meta.sid;
+    this.socketUsers?.set(client.id, next);
     const set = this.userSockets?.get(userId) ?? new Set<Socket>();
     set.add(client);
     this.userSockets?.set(userId, set);
@@ -837,7 +855,9 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   /**
    * 实时踢线（S2）：把事件映射为既有契约码，尽力发 `system.error`（带 `reason`），
    * 清理下游连接与索引，短宽限后断开。密码类事件带 version 时只踢旧版本连接（元数据
-   * 缺失视为旧连接）；封禁全踢。返回本实例处理（命中并踢）的 socket 数。
+   * 缺失视为旧连接）；封禁全踢；logout 要求 jti 非空，命中 `meta.jti === event.jti`
+   * 或（event.sid 与 meta.sid 均非空且相等）的连接（sid 覆盖同族已轮换 jti 连接；
+   * 任一方缺 sid/冲突时 jti 精确兜底）。返回本实例处理（命中并踢）的 socket 数。
    */
   kickUserForRevocation(event: SessionRevocationEvent): number {
     // 第七批：logout 的精确过滤键 jti 缺失/为空 ⇒ 不踢任何连接（无论有无本地 socket）。
@@ -845,6 +865,8 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       this.logger.warn(`Session revocation logout for user=${event.userId} missing jti`);
       return 0;
     }
+    const eventSid =
+      typeof event.sid === 'string' && event.sid.length > 0 ? event.sid : undefined;
     const payload =
       event.reason === 'banned'
         ? {
@@ -872,7 +894,13 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     for (const client of [...sockets]) {
       const meta = this.socketUsers?.get(client.id);
       if (event.reason === 'logout') {
-        if (!meta || meta.jti !== event.jti) continue;
+        if (!meta) continue;
+        const sidMatch =
+          !!eventSid &&
+          typeof meta.sid === 'string' &&
+          meta.sid.length > 0 &&
+          meta.sid === eventSid;
+        if (!sidMatch && meta.jti !== event.jti) continue;
       } else if (event.reason !== 'banned' && typeof event.version === 'number') {
         if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
       }

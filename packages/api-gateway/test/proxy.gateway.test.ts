@@ -1568,6 +1568,7 @@ describe('ProxyGateway (WS proxy)', () => {
         jti: 'jti-1',
         ver: 0,
       });
+      expect('sid' in (gateway['socketUsers'].get('client-1') ?? {})).toBe(false);
 
       const c2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
       await gateway.handleConnection(c2);
@@ -1873,6 +1874,220 @@ describe('ProxyGateway (WS proxy)', () => {
       } finally {
         warnSpy.mockRestore();
       }
+      await new Promise((r) => setTimeout(r, 35));
+    });
+
+    it('第八批：握手元数据保存合法 sid；旧令牌/非字符串/空串 sid 严格不含 sid 键', async () => {
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-s1', sid: 'sid-1' }));
+      const c1 = makeClient();
+      await gateway.handleConnection(c1);
+      expect(gateway['socketUsers'].get('client-1')).toEqual({
+        userId: 'user-1',
+        jti: 'jti-s1',
+        ver: 0,
+        sid: 'sid-1',
+      });
+
+      for (const [idx, sid] of [
+        [2, undefined],
+        [3, 123],
+        [4, ''],
+      ] as const) {
+        jwt.verify.mockReturnValueOnce(
+          accessPayload({ jti: `jti-s${idx}`, ...(sid !== undefined ? { sid } : {}) }),
+        );
+        const c = makeSecondClient({ token: 'valid-token' }, `client-${idx}`);
+        await gateway.handleConnection(c);
+        const meta = gateway['socketUsers'].get(`client-${idx}`)!;
+        expect(meta).toEqual({ userId: 'user-1', jti: `jti-s${idx}`, ver: 0 });
+        expect('sid' in meta).toBe(false);
+      }
+    });
+
+    it('第八批 logout：同族不同 jti 连接按 sid 全踢，其他 sid 连接零影响', async () => {
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-1', sid: 's1' }));
+      const a = makeClient();
+      await gateway.handleConnection(a);
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-2', sid: 's1' }));
+      const b = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(b);
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-3', sid: 's2' }));
+      const c = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(c);
+      for (const x of [a, b, c]) {
+        x.emitted.length = 0;
+        disconnectMock(x).mockClear();
+      }
+
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'logout',
+          jti: 'jti-2',
+          sid: 's1',
+        }),
+      ).toBe(2);
+      expect(lastError(a)?.payload).toEqual({
+        code: 10004,
+        message: '已退出登录',
+        reason: 'logout',
+      });
+      expect(lastError(b)?.payload).toEqual({
+        code: 10004,
+        message: '已退出登录',
+        reason: 'logout',
+      });
+      expect(lastError(c)).toBeUndefined();
+      expect(c.disconnect).not.toHaveBeenCalled();
+      expect(gateway['userSockets'].get('user-1')?.has(c)).toBe(true);
+      expect(gateway['userSockets'].get('user-1')?.has(a)).toBe(false);
+      expect(gateway['userSockets'].get('user-1')?.has(b)).toBe(false);
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(a)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(b)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(c)).not.toHaveBeenCalled();
+    });
+
+    it('第八批 logout 匹配并集：sid 相等或 jti 精确；缺 sid 回退 jti；冲突 sid 但同 jti 仍踢；缺 meta/缺 jti 防御', async () => {
+      // 事件无 sid、meta 有 sid：仅 jti 精确命中（独立用户隔离各子例）
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-a', jti: 'jti-a1', sid: 's1' }));
+      const a1 = makeClient();
+      await gateway.handleConnection(a1);
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-a', jti: 'jti-a2', sid: 's1' }));
+      const a2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(a2);
+      expect(
+        gateway.kickUserForRevocation({ userId: 'u-a', reason: 'logout', jti: 'jti-a1' }),
+      ).toBe(1);
+      expect(lastError(a1)).toBeDefined();
+      expect(lastError(a2)).toBeUndefined();
+
+      // 事件有 sid、meta 无 sid：仅 jti 精确命中
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-b', jti: 'jti-b1' }));
+      const b1 = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(b1);
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-b', jti: 'jti-b2' }));
+      const b2 = makeSecondClient({ token: 'valid-token' }, 'client-4');
+      await gateway.handleConnection(b2);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-b',
+          reason: 'logout',
+          jti: 'jti-b1',
+          sid: 's1',
+        }),
+      ).toBe(1);
+      expect(lastError(b1)).toBeDefined();
+      expect(lastError(b2)).toBeUndefined();
+
+      // sid 冲突但 jti 相同仍踢（H1）
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-c', jti: 'jti-c1', sid: 's1' }));
+      const c1 = makeSecondClient({ token: 'valid-token' }, 'client-5');
+      await gateway.handleConnection(c1);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-c',
+          reason: 'logout',
+          jti: 'jti-c1',
+          sid: 's9',
+        }),
+      ).toBe(1);
+      expect(lastError(c1)).toBeDefined();
+
+      // sid 不同且 jti 不同 ⇒ 不踢
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-d', jti: 'jti-d1', sid: 's1' }));
+      const d1 = makeSecondClient({ token: 'valid-token' }, 'client-6');
+      await gateway.handleConnection(d1);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-d',
+          reason: 'logout',
+          jti: 'jti-other',
+          sid: 's9',
+        }),
+      ).toBe(0);
+      expect(lastError(d1)).toBeUndefined();
+      expect(d1.disconnect).not.toHaveBeenCalled();
+
+      // meta 有 sid 但缺 jti、事件 sid 相同 ⇒ 踢
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-e', jti: 'jti-e1', sid: 's1' }));
+      const e1 = makeSecondClient({ token: 'valid-token' }, 'client-7');
+      await gateway.handleConnection(e1);
+      gateway['socketUsers'].set('client-7', {
+        userId: 'u-e',
+        sid: 's3',
+        ver: 0,
+      } as never);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-e',
+          reason: 'logout',
+          jti: 'jti-e1',
+          sid: 's3',
+        }),
+      ).toBe(1);
+      expect(lastError(e1)).toBeDefined();
+
+      // meta 缺失 ⇒ 不踢
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-f', jti: 'jti-f1', sid: 's1' }));
+      const f1 = makeSecondClient({ token: 'valid-token' }, 'client-8');
+      await gateway.handleConnection(f1);
+      gateway['socketUsers'].delete('client-8');
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-f',
+          reason: 'logout',
+          jti: 'jti-f1',
+          sid: 's1',
+        }),
+      ).toBe(0);
+      expect(lastError(f1)).toBeUndefined();
+
+      // 直调 sid '' / 123 按缺省回退 jti；meta 空 sid 视为无 sid（jti 相同踢、不同不踢）
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-g1', jti: 'jti-g1' }));
+      const g1 = makeSecondClient({ token: 'valid-token' }, 'client-9');
+      await gateway.handleConnection(g1);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-g1',
+          reason: 'logout',
+          jti: 'jti-g1',
+          sid: '' as never,
+        }),
+      ).toBe(1);
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-g2', jti: 'jti-g2' }));
+      const g2 = makeSecondClient({ token: 'valid-token' }, 'client-10');
+      await gateway.handleConnection(g2);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-g2',
+          reason: 'logout',
+          jti: 'jti-g2',
+          sid: 123 as never,
+        }),
+      ).toBe(1);
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'u-g3', jti: 'jti-g3', sid: '' }));
+      const g3 = makeSecondClient({ token: 'valid-token' }, 'client-11');
+      await gateway.handleConnection(g3);
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-g3',
+          reason: 'logout',
+          jti: 'jti-other',
+          sid: 's1',
+        }),
+      ).toBe(0);
+      expect(lastError(g3)).toBeUndefined();
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'u-g3',
+          reason: 'logout',
+          jti: 'jti-g3',
+          sid: 's1',
+        }),
+      ).toBe(1);
+      expect(lastError(g3)).toBeDefined();
+
       await new Promise((r) => setTimeout(r, 35));
     });
   });
