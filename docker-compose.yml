@@ -637,6 +637,10 @@ services:
       # 代理分润（2026-10-26）：代理门户令牌的**验签侧**密钥 —— 必须与 currency-service 的
       # 签发侧逐字同链（`AGENT_JWT_SECRET || JWT_SECRET || dev 兜底`；空串 = 未设 ⇒ 回落）。
       - AGENT_JWT_SECRET=${AGENT_JWT_SECRET:-}
+      # 第九批 S3：维护闸冷启 break-glass（仅快照 null 且严格真值 1/true 时按维护拦截；
+      # 拿到快照后以快照为准）。空默认透传：未设 ⇒ 空串 ⇒ 关（既有 fail-open 语义不变）。
+      # 运维设置/摘除步骤见 docs/ops/emergency-playbook.md（改 .env 后重建 api-gateway）。
+      - SITE_MAINTENANCE_FAIL_CLOSED=${SITE_MAINTENANCE_FAIL_CLOSED:-}
       # §5.2：网关注入给下游的身份头之外，WS 代理用它连接 room-service
       # §5.2 规则 3 + R98：**没有默认值**。未配置 ⇒ 值为空 ⇒ R89/R92 的启动期
       # fail-closed 让服务拒绝启动（宁可起不来，也不要「用仓库里公开的常量」跑起来）。

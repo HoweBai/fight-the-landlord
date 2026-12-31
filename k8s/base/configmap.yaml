@@ -7,3 +7,6 @@ data:
   # 部署脚本在远端临时副本里把占位符替换成 node-a 的内网 IP。
   # 这是网关唯一可信代理（edge 以 hostNetwork 运行在 node-a）。
   TRUST_PROXY: NODE_A_IP_PLACEHOLDER
+  # 第九批 S3：维护闸冷启 break-glass（空串 = 未设/关；仅严格真值 1/true 生效；
+  # 拿到配置快照后以快照为准）。运维 patch + rollout restart 步骤见 emergency-playbook.md。
+  SITE_MAINTENANCE_FAIL_CLOSED: ""

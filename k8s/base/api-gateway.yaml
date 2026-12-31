@@ -66,6 +66,9 @@ spec:
               valueFrom: { secretKeyRef: { name: ftl-secrets, key: INTERNAL_SERVICE_TOKEN } }
             - name: TRUST_PROXY
               valueFrom: { configMapKeyRef: { name: ftl-config, key: TRUST_PROXY } }
+            # 第九批 S3：维护闸冷启 break-glass（可选键；缺键/空串 ⇒ 关）。快照到达后以快照为准。
+            - name: SITE_MAINTENANCE_FAIL_CLOSED
+              valueFrom: { configMapKeyRef: { name: ftl-config, key: SITE_MAINTENANCE_FAIL_CLOSED, optional: true } }
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: 250m, memory: 512Mi }
