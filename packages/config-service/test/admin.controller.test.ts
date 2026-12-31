@@ -1,13 +1,22 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEYS, ErrCode } from '@fight-the-landlord/protocol';
 import {
   ADMIN_EXEMPT_ROUTES,
   ADMIN_HEADER,
+  ADMIN_ID_HEADER,
+  ADMIN_TOKEN_JTI_HEADER,
   isAdminExemptRoute,
 } from '../src/config/admin.controller';
 import { ADMIN_ACTOR_HEADER } from '../src/admin/accounts.controller';
+import {
+  adminSessionIndexKey,
+  adminSessionKey,
+  adminVersionKey,
+  createAdminSession,
+} from '../src/admin/admin-session-store';
 import { FakeAdminDb, makeService, seedDb, startHttpProbe, type HttpProbe } from './helpers/config-probe';
+import { asAdminRedis } from './helpers/admin-session-redis';
 
 /**
  * `/api/admin/*` 的管理面契约（规格 §2.5；C5 集成半边 / C12 面 / 「豁免恰好一条」）。
@@ -265,5 +274,128 @@ describe('PUT actor（§2.6）：fail-closed + 留痕接线', () => {
       { key, oldValue: false, newValue: true, actor: 'ops.user' }, // 旧值 = 种子 false
     ]);
     expect(row(db, key)).toMatchObject({ value: true, updatedBy: 'ops.user' });
+  });
+});
+
+describe('POST /api/admin/logout（第七批：管理端单会话登出）', () => {
+  let probe: HttpProbe;
+  let adminDb: FakeAdminDb;
+
+  beforeAll(async () => {
+    const a = makeService(seedDb());
+    adminDb = new FakeAdminDb();
+    adminDb.addAccount({ username: 'admin', role: 'super_admin' });
+    probe = await startHttpProbe(a.svc, adminDb);
+  });
+  afterAll(async () => {
+    await probe.close();
+  });
+  beforeEach(() => {
+    probe.redis.reset();
+    adminDb.resetLogs();
+  });
+
+  const seedSessions = async () => {
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'j1',
+      adminId: '7',
+      role: 'super_admin',
+      ver: 0,
+    });
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'j2',
+      adminId: '7',
+      role: 'super_admin',
+      ver: 0,
+    });
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'o1',
+      adminId: '8',
+      role: 'viewer',
+      ver: 0,
+    });
+  };
+
+  const logoutHeaders = (over: Record<string, string> = {}) => ({
+    [ADMIN_HEADER]: '1',
+    [ADMIN_TOKEN_JTI_HEADER]: 'j1',
+    [ADMIN_ID_HEADER]: '7',
+    ...over,
+  });
+
+  it('头常量逐字固定；logout 不在豁免表（仍要求 X-Admin）', async () => {
+    expect(ADMIN_TOKEN_JTI_HEADER).toBe('x-admin-token-jti');
+    expect(ADMIN_ID_HEADER).toBe('x-admin-id');
+    expect(isAdminExemptRoute('POST', '/api/admin/logout')).toBe(false);
+    expect(ADMIN_EXEMPT_ROUTES).toEqual([{ method: 'POST', path: '/api/admin/login' }]);
+
+    const res = await probe.postJson('/api/admin/logout', {}, {
+      [ADMIN_TOKEN_JTI_HEADER]: 'j1',
+      [ADMIN_ID_HEADER]: '7',
+    });
+    expect(res.status).toBe(401);
+    expect(res.body).toMatchObject({ code: ErrCode.UNAUTHENTICATED, data: null });
+  });
+
+  it('有 X-Admin 但缺/空 X-Admin-Token-Jti 或 X-Admin-Id ⇒ 503/10007 admin session identity required，不触 Redis', async () => {
+    const cases: Array<[string, Record<string, string>]> = [
+      ['缺 jti', { [ADMIN_HEADER]: '1', [ADMIN_ID_HEADER]: '7' }],
+      ['jti 空串', { [ADMIN_HEADER]: '1', [ADMIN_TOKEN_JTI_HEADER]: '', [ADMIN_ID_HEADER]: '7' }],
+      ['缺 id', { [ADMIN_HEADER]: '1', [ADMIN_TOKEN_JTI_HEADER]: 'j1' }],
+      ['id 空串', { [ADMIN_HEADER]: '1', [ADMIN_TOKEN_JTI_HEADER]: 'j1', [ADMIN_ID_HEADER]: '' }],
+    ];
+    for (const [label, headers] of cases) {
+      const before = probe.redis.calls.length;
+      const res = await probe.postJson('/api/admin/logout', {}, headers);
+      expect({ label, status: res.status }).toEqual({ label, status: 503 });
+      expect(res.body, label).toEqual({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+        message: 'admin session identity required',
+        data: null,
+      });
+      expect(probe.redis.calls.length, label).toBe(before);
+    }
+  });
+
+  it('成功：删当前会话 + SREM 索引，保留同管理员其他会话/其他管理员会话，不动版本键、无 DB 写；重复调用幂等', async () => {
+    await seedSessions();
+
+    const first = await probe.postJson('/api/admin/logout', {}, logoutHeaders());
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ code: ErrCode.OK, data: null });
+    expect(probe.redis.strings.has(adminSessionKey('j1'))).toBe(false);
+    expect(probe.redis.strings.has(adminSessionKey('j2'))).toBe(true);
+    expect([...(probe.redis.sets.get(adminSessionIndexKey('7')) ?? [])]).toEqual(['j2']);
+    expect(probe.redis.strings.has(adminVersionKey('7'))).toBe(false);
+    expect(probe.redis.strings.has(adminSessionKey('o1'))).toBe(true);
+    expect([...(probe.redis.sets.get(adminSessionIndexKey('8')) ?? [])]).toEqual(['o1']);
+    expect(adminDb.queries).toEqual([]);
+    expect(adminDb.events).toEqual([]);
+
+    const second = await probe.postJson('/api/admin/logout', {}, logoutHeaders());
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual({ code: ErrCode.OK, data: null });
+    expect(probe.redis.strings.has(adminSessionKey('j2'))).toBe(true);
+    expect(probe.redis.strings.has(adminVersionKey('7'))).toBe(false);
+  });
+
+  it('Redis eval 抛错 ⇒ 503/10007 fail-closed（事务无、无成功假象）', async () => {
+    await seedSessions();
+    const original = probe.redis.eval.bind(probe.redis);
+    probe.redis.eval = (async () => {
+      throw new Error('redis down');
+    }) as never;
+    try {
+      const res = await probe.postJson('/api/admin/logout', {}, logoutHeaders());
+      expect(res.status).toBe(503);
+      expect(res.body).toEqual({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+        message: '服务暂时不可用，请稍后重试',
+        data: null,
+      });
+      expect(probe.redis.strings.has(adminSessionKey('j1'))).toBe(true);
+    } finally {
+      probe.redis.eval = original as never;
+    }
   });
 });

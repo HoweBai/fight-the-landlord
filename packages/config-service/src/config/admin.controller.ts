@@ -27,6 +27,14 @@ import { configSnapshotPayload, PlatformConfigService } from './platform-config.
 export const ADMIN_HEADER = 'x-admin';
 
 /**
+ * 管理端登出身份头（第七批）：网关 `AdminAuthMiddleware` 在 `POST /api/admin/logout`
+ * 验签 + 会话校验 + policy 通过后注入（客户端伪造值先剥）；与网关 `identity-headers.ts`
+ * 逐字一致（各表一份，由两侧测试钉死）。
+ */
+export const ADMIN_TOKEN_JTI_HEADER = 'x-admin-token-jti';
+export const ADMIN_ID_HEADER = 'x-admin-id';
+
+/**
  * 管理面豁免表 —— **恰好一条**（规格 §2.5 / 设计 D6②）。
  *
  * `POST /api/admin/login` 是入口本身、**按定义没有令牌**；除此之外任何 admin 路由都不豁免
@@ -93,11 +101,14 @@ const LOGIN_SHAPE_MESSAGE = '参数非法';
 const LOGIN_DISABLED_MESSAGE = '账号已停用';
 
 /**
- * 管理面三条路由（规格 §2.3/§2.5，设计 §D6）：
+ * 管理面四条路由（规格 §2.3/§2.5/§2.6，设计 §D6）：
  *
  *  - `POST /api/admin/login`：**七步处理序逐字**（启用 404 → 形状 400 → 归一 → 查行 401 →
  *    scrypt 401 → 停用 403 → 成功 200 带 `{token, expiresIn, username, role}`）；事件只在
  *    形状合法后的 ④–⑦ 分支落行（⚙️3）；
+ *  - `POST /api/admin/logout`：管理端主动登出当前会话（按网关注入的 `X-Admin-Token-Jti`/
+ *    `X-Admin-Id` 删 `admin:session:{jti}` + SREM 索引，不递增版本；缺内部头 503/10007，
+ *    Redis 故障 503/10007，幂等）；
  *  - `GET  /api/admin/config`：全量115 键 + 每键 version + 全局 MAX；
  *  - `PUT  /api/admin/config/:key`：`X-Admin-Actor` 缺失/非法 ⇒ **401 fail-closed**（§2.6）；
  *    非法值 ⇒ **400 + 原因**且**不落库**（连锁定读都不发生）；成功 ⇒
@@ -187,6 +198,33 @@ export class AdminController {
         role: issued.role,
       },
     };
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  async logout(
+    @Headers(ADMIN_TOKEN_JTI_HEADER) jti?: string,
+    @Headers(ADMIN_ID_HEADER) adminId?: string,
+  ): Promise<{ code: ErrCode; data: null }> {
+    if (
+      typeof jti !== 'string' ||
+      jti.length === 0 ||
+      typeof adminId !== 'string' ||
+      adminId.length === 0
+    ) {
+      // 网关验真后路径限定注入的契约头缺失 = 服务端注入/透传故障 ⇒ fail-closed 503
+      //（不返回 401，避免管理页把「缺内部头」误当成令牌过期/已注销成功）。
+      throw new HttpException(
+        {
+          code: ErrCode.UPSTREAM_UNAVAILABLE,
+          message: 'admin session identity required',
+          data: null,
+        },
+        503,
+      );
+    }
+    await this.auth.revokeSession(jti, adminId);
+    return { code: ErrCode.OK, data: null };
   }
 
   @Get('config')
