@@ -410,5 +410,5 @@
 - [x] Task 10 admin `device_unbind` + 静态闸
 - [x] Task 11 真实 Redis opt-in 契约测试
 - [x] Task 12 文档/台账/残余注记
-- [ ] 代码审查与修复
-- [ ] 全量验证与交付报告
+- [x] 代码审查与修复（独立审查 0 Critical / 0 Important；Minor M1–M6 已登记，M6 文档笔误已修）
+- [x] 全量验证与交付报告（protocol/user/config/room/shared/gateway/client/conformance 测试与 lint 通过；静态/探针脚本通过；Redis 契约测试按无 env skip；无 Docker 未跑真栈）
