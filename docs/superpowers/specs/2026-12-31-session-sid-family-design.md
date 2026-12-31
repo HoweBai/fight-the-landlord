@@ -437,3 +437,18 @@
 | L8 | 低 | 跨用户/跨族 refresh 的 SREM 归属与旧版不等价 | 已改 D4/§3.3/§4.1/§5：同用户 refresh 作为显式 jti 并入族 Lua；跨用户 refresh 不并入族 Lua，另以自身 sub best-effort `revoke`；记录生产 `X-User-Id`=access sub 的内部信任前提。 |
 
 修订后进入实现计划。
+
+### 代码审查记录（2026-12-31，独立 reviewer，范围 `5e0f44e..77b0ba0`）
+
+结论：**Critical 0 / Important 0**；Minor 6（M1–M6）：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | 计划执行状态与 spec 代码审查记录未回填 | 已在实现计划「执行状态」「代码审查记录」与本节补全（提交 SHA/验证结果）。 |
+| M2 | Minor | `proxy.gateway.ts` 类头注/socketUsers/verifyClient 注释仍写旧「已建 WS 不因登出断开」/无 sid | 已同步为 `{userId,jti,ver,sid?}`、logout 按 jti 精确或 sid 相等及残余指引（`77b0ba0`，纯注释）。 |
+| M3 | Minor | ops/spec 写索引丢失后旧轮换 access 可由「登录」收敛，与实现不符 | 已更正为改密/重置 `revokeAll`、封禁旗或 TTL 自然过期；重新登录不清除旧 access（`77b0ba0`）。 |
+| M4 | Minor | `docs/client-protocol.md`/protocol `messages.ts` 注释仍写「按 jti 踢当前会话」 | 按本 spec D9（协议面/客户端零改动）不改；服务端行为按 sid/jti 匹配已记录于 design §5.1/§7.1/§11，作为已知遗留文案登记。 |
+| M5 | Minor | 缺 ver 高低不影响 sid 匹配显式用例 | 已补 `ver:99 + sid 命中` 用例（`77b0ba0`）。 |
+| M6 | Minor | 契约测试固定全局 jti 键名；真实 Lua 本机 skip | 已改唯一键名（`77b0ba0`）；无 `REDIS_CONTRACT_URL` 时 3 条契约 skip，须权威轮/有 Redis 环境执行。 |
+
+核实通过项：会话族 Lua 语义/参数/计数/不碰版本、sid 规范化与严格解析、TokenService 签发/轮换/legacy、AuthService.logout 顺序/分支/日志/失败语义/发布时机、事件载荷字段序、网关 parse 严格性与 jti/sid 并集匹配/meta 条件写入、其他 reason/缺 jti 防御逐字不变、既有断言未弱化、无无关改动；文档/台账/旧 spec 注记已同步（M3/M4 除外）。

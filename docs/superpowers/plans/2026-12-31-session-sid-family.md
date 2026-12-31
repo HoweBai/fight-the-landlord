@@ -269,6 +269,46 @@
 
 修订后可按 Task 1–6 开工。
 
+## 代码审查记录
+
+### 独立对抗代码审查（2026-12-31，独立 reviewer，范围 `5e0f44e..HEAD`）
+
+结论：**Critical 0 / Important 0**；Minor 6（M1–M6），处置如下：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | 计划「执行状态」未回填、spec §8 无代码审查记录 | 已在本文件与 spec §8 回填执行状态、审查记录、提交 SHA 与全量验证结果（本提交）。 |
+| M2 | Minor | `proxy.gateway.ts` 类头注/socketUsers/verifyClient 仍写「已建 WS 不因登出断开」「userId/jti/ver」 | 已更新为 `{userId,jti,ver,sid?}`、logout 按 `jti` 精确或 `sid` 相等、残余指引（`77b0ba0`，纯注释）。 |
+| M3 | Minor | ops/spec 写索引丢失后旧轮换 access 可由「登录」收敛，与实现不符 | 已改为「改密/重置 `revokeAll`、封禁旗或 TTL 自然过期；重新登录不清除旧 access」（`77b0ba0`）。 |
+| M4 | Minor | `docs/client-protocol.md` 与 protocol `messages.ts` 注释仍写「按 jti 踢当前会话」 | 按 spec D9「协议面/客户端零改动」**不改**；服务端行为已按 sid/jti 匹配并在 design §5.1/§7.1/§11 记录，协议文案作为已知遗留文案登记于交付报告。 |
+| M5 | Minor | 缺少「ver 高低不影响 sid 匹配」显式用例 | 已在 `proxy.gateway.test.ts` 并集用例补 `ver:99 + sid 命中`（`77b0ba0`）。 |
+| M6 | Minor | 契约测试固定全局 jti 键名，并行共用 Redis 可能互删；真实 Lua 本机 skip | 已改用 `contract-family-${Date.now()}-${random}-*` 唯一键并随机后缀（`77b0ba0`）；无 `REDIS_CONTRACT_URL` 时 user-service 2 条 + api-gateway 1 条契约 skip，须权威轮/有 Redis 环境执行。 |
+
+核实通过项：Lua 参数/计数/不碰版本、sid 规范化与严格解析、TokenService 签发/轮换/legacy、logout 顺序与分支/日志/失败语义/发布时机、事件载荷字段序、网关 parse 严格性与 jti/sid 并集匹配/meta 条件写入、其他 reason 与缺 jti 防御未变、既有断言未弱化、无无关改动/无新配置键/错误码/协议/DB/Redis 键/客户端/conformance 改动；文档/台账/旧 spec 注记已同步（M3/M4 除外）。
+
 ## 执行状态
 
-（待实现后填写。）
+- [x] Task 1–6 按 TDD 红→绿→独立 commit 完成：
+  - 设计 spec `05c1a5c`；计划 `5348af7`；计划修订 + spec 细节 `94fc0d6`。
+  - Task 1 `e3a2d9f` session-store sid/族撤销 Lua。
+  - Task 2 `ebb1bc2` TokenService sid 签发/轮换/查询/族撤销。
+  - Task 3 `aded32c` AuthService 登出族撤销/事件 sid/日志。
+  - Task 4 `f8bf5ad` api-gateway 订阅解析 sid。
+  - Task 5 `34ca3fe` api-gateway socket meta sid/并集匹配。
+  - Task 6 `9090478` 文档/台账/旧 spec 注记。
+- [x] 独立代码审查（`5e0f44e..77b0ba0`）：Critical 0 / Important 0；Minor M1–M3/M5/M6 已修（`77b0ba0` + 本次回填），M4 按 D9 不改协议文档/注释并登记。
+- [x] 全量验证（2026-12-31/2027-01-01）：
+  - `packages/protocol`：46 文件 / 564 测试通过；lint 通过。
+  - `packages/user-service`：40 passed / 1 skipped 文件，643 passed / 2 skipped 测试（`session-store.redis-contract` opt-in skip）；lint 通过。
+  - `packages/api-gateway`：30 passed / 1 skipped 文件，589 passed / 1 skipped 测试（`session-revocation.redis-contract` opt-in skip）；lint 通过。
+  - `packages/config-service`：28 passed / 1 skipped 文件，567 passed / 3 skipped 测试；lint 通过。
+  - `packages/shared`：74 文件 / 886 测试 + hz-performance 1 测试通过；lint 通过。
+  - `packages/payment-service`：19 文件 / 470 测试通过；lint 通过。
+  - `packages/room-service`：75 文件 / 1259 测试通过；lint 通过。
+  - `packages/robot-service`：19 文件 / 160 测试通过；lint 通过。
+  - `packages/currency-service`：56 文件 / 633 测试通过；lint 通过。
+  - `apps/client`：189 passed / 2 skipped 文件，2621 passed / 2 skipped 测试；lint 通过。
+  - `tools/conformance`：8 文件 / 85 测试通过；lint 通过（未改 conformance 源码，无 Docker 不跑真栈）。
+  - 静态闸/探针：`verify-admin-static.mjs` 1231 checks、`admin-players-probe.mjs`、`admin-config-tabs-probe.mjs`、`verify-monitoring.mjs` 303 checks、`admin-agents-probe.mjs`、`admin-mahjong-subtabs-probe.mjs` 全部通过。
+  - 环境边界：无 `REDIS_CONTRACT_URL`（user-service 2 条 + api-gateway 1 条 Redis 契约 skip，真实 Lua 未在本机执行）；无 Docker 未跑真栈 conformance；须权威轮/有 Redis 环境执行契约命令。
+- [x] 工作区干净；未推送、未部署、未打 tag、未合并 master。
