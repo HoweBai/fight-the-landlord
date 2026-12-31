@@ -2,7 +2,8 @@ import type { Redis } from 'ioredis';
 
 /**
  * 会话存储的唯一键拼法（user-service 写入方 / 网关只读副本，两侧字符串必须逐字一致）：
- *  - `session:{jti}`         已有令牌白名单（单张令牌，TTL=剩余有效期）
+ *  - `session:{jti}`         已有令牌白名单（单张令牌；值为会话族 `sid`；上线前存量值 `'1'` 视为无 sid；
+ *                            TTL=剩余有效期；只判 `EXISTS` 的读方不受值语义影响）
  *  - `session:user:{userId}` 用户会话索引 SET（成员=jti；TTL 7d，签发/轮换续期）
  *  - `session:user:{userId}:ver` 单调会话版本（整数；缺省 0；无 TTL；仅 revokeAll 时 INCR）
  *
@@ -19,6 +20,21 @@ export function sessionIndexKey(userId: string): string {
 
 export function sessionVersionKey(userId: string): string {
   return `session:user:${userId}:ver`;
+}
+
+/** sid 合法形状：非空 string 且不是 legacy 哨兵 `'1'`。 */
+export function normalizeSid(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.length > 0 && raw !== '1' ? raw : undefined;
+}
+
+/**
+ * 解析 `session:{jti}` 的值：
+ *  - null/undefined/空串/'1'（上线前存量 legacy 哨兵）⇒ undefined（无 sid）
+ *  - 其它非空 string ⇒ sid
+ */
+export function parseSessionSid(raw: string | null | undefined): string | undefined {
+  if (raw == null) return undefined;
+  return normalizeSid(raw);
 }
 
 /** 索引 TTL 与 refresh token 同生命周期（7 天）；每次签发/轮换都会续期。 */
@@ -61,6 +77,78 @@ export async function readSessionVersion(redis: Redis, userId: string): Promise<
 export interface RevokeAllResult {
   removed: number;
   version: number;
+}
+
+/**
+ * 原子登出会话族：删除索引内值 == sid 的 `session:{jti}` 并 SREM；
+ * 再显式 DEL/SREM 当前 access/refresh jti（索引缺失/未登记兜底）。
+ * KEYS[1]=session:user:{userId}；ARGV[1]='session:'、ARGV[2]=sid、
+ * ARGV[3]=accessJti、ARGV[4]=refreshJti（可空串）。不触碰版本键。
+ */
+export const REVOKE_SESSION_FAMILY_LUA = `
+local members = redis.call('SMEMBERS', KEYS[1])
+local prefix = ARGV[1]
+local sid = ARGV[2]
+local removed = 0
+local srem = 0
+for i = 1, #members do
+  local m = members[i]
+  local key = prefix .. m
+  if redis.call('GET', key) == sid then
+    removed = removed + redis.call('DEL', key)
+    srem = srem + redis.call('SREM', KEYS[1], m)
+  end
+end
+for j = 3, #ARGV do
+  local jti = ARGV[j]
+  if jti ~= '' then
+    removed = removed + redis.call('DEL', prefix .. jti)
+    srem = srem + redis.call('SREM', KEYS[1], jti)
+  end
+end
+return { removed, srem }
+`;
+
+export interface RevokeSessionFamilyResult {
+  removed: number;
+  srem: number;
+}
+
+export async function revokeSessionFamily(
+  redis: Pick<Redis, 'eval'>,
+  userId: string,
+  sid: string,
+  accessJti: string,
+  refreshJti?: string,
+): Promise<RevokeSessionFamilyResult> {
+  if (!normalizeSid(sid)) throw new Error('invalid session family response');
+  const raw = await redis.eval(
+    REVOKE_SESSION_FAMILY_LUA,
+    1,
+    sessionIndexKey(userId),
+    'session:',
+    sid,
+    accessJti,
+    refreshJti ?? '',
+  );
+  if (!Array.isArray(raw) || raw.length !== 2) {
+    throw new Error('invalid session family response');
+  }
+  const nums: number[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const v = raw[i];
+    if (typeof v === 'number') {
+      nums.push(v);
+    } else if (typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v)) {
+      nums.push(Number(v));
+    } else {
+      throw new Error('invalid session family response');
+    }
+  }
+  if (!nums.every((n) => Number.isSafeInteger(n) && n >= 0)) {
+    throw new Error('invalid session family response');
+  }
+  return { removed: nums[0], srem: nums[1] };
 }
 
 export async function revokeAllSessions(redis: Redis, userId: string): Promise<RevokeAllResult> {

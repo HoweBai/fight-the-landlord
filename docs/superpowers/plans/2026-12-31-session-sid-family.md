@@ -56,7 +56,7 @@
      - 响应解析：`[1,'2']` ⇒ `{removed:1,srem:2}`、`[0,0]` ⇒ `{removed:0,srem:0}`；`null`/`''`/`true`/`{}`/`[]`/`[1]`/`[1,2,3]`/`[-1,0]`/`[1.5,0]`/`['abc',0]`/`['01',0]`/`[9007199254740992,0]`/`new Array(2)` ⇒ reject `invalid session family response`；eval 异常上抛。
      - **fake Redis 语义测试（非 opt-in，JS 模拟 Lua 行为）**：在测试内建轻量 fake（`store: Map<string,string>`、`sets: Map<string,Set<string>>`、`eval` 对 `REVOKE_SESSION_FAMILY_LUA` 按 Lua 逻辑实现）：
        - 预置 `session:user:u1` 索引 `{a1,a2,r2,a3,r3,legacy,ghost}`；`a1/a2/r2` 值 `'sid-1'`、`a3/r3` 值 `'sid-2'`、`legacy` 值 `'1'`、`ghost` 无键、`other` 值 `'sid-1'`（不在索引）、`x1` 值 `'sid-1'`（不在索引，作为显式 jti）；
-       - `revokeSessionFamily(fake,'u1','sid-1','a1','x1')` ⇒ `a1/a2/r2/x1` 删除、`a3/r3/legacy/other` 保留、索引剩 `{a3,r3,legacy,ghost}`、版本键不变；计数按模拟精确断言（`a1/a2/r2` 扫描匹配 3 + `x1` 显式 1；显式 `a1` DEL 第二次 0/SREM 0 ⇒ `{removed:4,srem:4}`）；
+       - `revokeSessionFamily(fake,'u1','sid-1','a1','x1')` ⇒ `a1/a2/r2/x1` 删除、`a3/r3/legacy/other` 保留、索引剩 `{a3,r3,legacy,ghost}`、版本键不变；计数按模拟精确断言（`a1/a2/r2` 扫描匹配 3 + `x1` 显式 1；显式 `a1` DEL 第二次 0/SREM 0 ⇒ `{removed:4,srem:3}`）；
        - 再调用同参 ⇒ `{removed:0,srem:0}`（需在 fake 中 `DEL` 计数按实际存在）。
    - `session-store.redis-contract.test.ts`（opt-in，新增 `itRedis` 用例，期望钉死、不写条件措辞）：
      - `userId = contract-family-${Date.now()}`；预置：`a1`/`a2`/`r2` 值 `sid1`、`a3`/`r3` 值 `sid2`、`legacy` 值 `'1'`、`other` 值 `sid1`（不入索引）、`ghost`（不建键但入索引）；`sadd(sessionIndexKey(userId),'a1','a2','r2','a3','r3','legacy','ghost')`；
@@ -257,7 +257,7 @@
 | H3 | 高 | `register` 再次调用生成新 userId，同用户另一登录测试假绿 | 已改 Task 3：改用 `tokens.issuePair({id: res.user.id, phone: res.user.phone}, 0)` 并断言 `sub` 相同、sid 不同。 |
 | H4 | 高 | import/未使用类型/lint 风险：`RevokeSessionFamilyResult`、测试缺 import、数字 sid 传参 TS2345 | 已改 Global Constraints/Task 1/2：`revokeFamily` 返回 `Promise<RevokeSessionFamilyResult>`；明确 token.service/token.service.test/auth.service.test import 清单；非法 sid 用 `as never`。 |
 | H5 | 高 | Task 5 A/B/C 夹具描述含糊，默认 `accessPayload()` 无 sid 会导致 A 漏踢/ mock 泄漏 | 已改 Task 5：逐连接 `jwt.verify.mockReturnValueOnce(accessPayload({...sid}))` 固定 A/B/C 夹具，删除问号/默认表述。 |
-| H6 | 高 | 缺少非 opt-in 的 session-store fake 语义测试，契约期望有“条件性”措辞 | 已改 Task 1：`session-store.test.ts` 增 fake Redis 语义用例（同 sid/异 sid/legacy `'1'`/缺失键成员/索引外 jti/二次全 0，精确计数 `{removed:4,srem:4}`）；契约期望钉死 `{removed:3,srem:3}`/`{removed:0,srem:0}`/`{removed:1,srem:0}`，删条件措辞。 |
+| H6 | 高 | 缺少非 opt-in 的 session-store fake 语义测试，契约期望有“条件性”措辞 | 已改 Task 1：`session-store.test.ts` 增 fake Redis 语义用例（同 sid/异 sid/legacy `'1'`/缺失键成员/索引外 jti/二次全 0，精确计数 `{removed:4,srem:3}`）；契约期望钉死 `{removed:3,srem:3}`/`{removed:0,srem:0}`/`{removed:1,srem:0}`，删条件措辞。 |
 | H7 | 高 | 跨用户 refresh 用例「`del` 第二次调用」断言与实现不符且未预置 u2 | 已改 Task 3：预置 u2 session 键与 u2 索引；断言 u2 key 删除、u2 索引移除该 jti、u1 索引不含；删除“第二次调用”措辞。 |
 | L1 | 低 | `sign` 内未兑现 `normalizeSid` | 已改 Global Constraints/Task 2：`sign` 内部也调用 `normalizeSid`。 |
 | L2 | 低 | 严格响应解析对稀疏数组/前导零有漏洞 | 已改 Global Constraints/Task 1 与 spec：按索引循环取 `raw[i]`、数字串正则 `^(0\|[1-9]\d*)$`；补 `new Array(2)`/`'01'` 负例。 |
