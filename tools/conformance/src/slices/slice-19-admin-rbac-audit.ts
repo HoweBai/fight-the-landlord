@@ -22,10 +22,14 @@
  * ─── 断言组（规格 §6.2 逐组对位）────────────────────────────────────────────
  *  G1 起手（五容器 healthy + 起手清登录失败桶 + 登录 + 引导号在 + 四角色一次性账号就位）；
  *  G2 登录矩阵（形状 400 ×3 + 未知 32 字符 ⇒ 401 有事件行 + 错口令 ⇒ 401 同文案 + 停用
- *     ⇒ 403 + 成功 ⇒ 200 带 username/role/expiresIn + ⚙️19 边界两例 33⇒400 无事件行 / İ 扩长⇒400）；
- *  G3 令牌/claims（伪造缺 claims / 旧形（无身份字段）/ 坏 role / 篡改签名 ⇒ 401+10005；
- *     正向对照 = 以公开 dev 默认密钥签出的**完整 claims** 令牌 ⇒ 200（证明四项 401 是
- *     claims/签名判定而非「我们不会签 JWT」——谓词判别力自证，R115 同族））；
+ *     ⇒ 403 + 成功 ⇒ 200 带 username/role/expiresIn + ⚙️19 边界两例 33⇒400 无事件行 / İ 扩长⇒400；
+ *     第五批：停用会吊销 viewer 全部管理会话 ⇒ 停用后旧 viewerToken 请求 401+10005；
+ *     复启后重新登录拿新 token 替换 s.viewerToken 供 G5 使用）；
+ *  G3 令牌/claims（伪造缺 claims / 旧形（无身份字段）/ 坏 role / 篡改签名 /
+ *     **完整 claims（含 jti/ver）但无 Redis 会话** ⇒ 401+10005；
+ *     正向对照 = 以公开 dev 默认密钥签出的**完整 claims** 令牌 + 写入 Redis 会话
+ *     `admin:session:{jti}` ⇒ 200（证明上面 401 是 claims/签名/会话判定而非「我们不会签 JWT」——
+ *     谓词判别力自证，R115 同族）；会话键 finally DEL 清理）；
  *  G4 伪造头族（x-admin/x-admin-actor/x-admin-roles/x-client-ip：写请求落库 actor 仍是
  *     真 token 的 `admin`；登录事件 IP ≠ 伪造值；玩家面请求零影响；**直连面** = 直连
  *     user-service 伪造 X-Admin 无内部 token ⇒ 401）；
@@ -33,8 +37,9 @@
  *     非 GET 403；**尾斜杠负例**：`GET /api/admin/accounts/` ⇒ 非超管 403（归一命中 P1，
  *     不得落 P8）；`POST /api/admin/login/` ⇒ 401/403 fail-closed 不到登录处理器；
  *     **大小写变体负例（⚙️20）**：`/API/admin/login` 等 ⇒ 中间件级 401 + 桶对照）；
- *  G6 账号 CRUD + 留痕页签 + **并发互降负例**（两并发 PATCH：恰一成功一 409、超管 ≥1）+
- *     第二账号发 adjust ⇒ `ops.actor` = 其用户名（规格 §4.1#4，防「读了固定值」的假绿）；
+ *  G6 账号 CRUD + 留痕页签 + **并发互降负例**（两并发 PATCH：恰一成功、败方 409 或 401；
+ *     超管 ≥1；按实际 200 方用仍有效令牌复原角色并重登被吊销方）+ 第二账号发 adjust ⇒
+ *     `ops.actor` = 其用户名（规格 §4.1#4，防「读了固定值」的假绿）；
  *  G7 冲正全链（正例 actor/refId/entries + 同原因重放 200 + 异原因 14002 + 非 admin_adjust
  *     409 + 14001 原子拒 + reversed 旗翻转）；
  *  G8 配置写 → changes 行（真栈 PUT：old→new，actor）+ 两并发 PUT 链式断言（无错位行）+
@@ -54,11 +59,13 @@
  * ─── 本片对真栈的副作用与复原 ────────────────────────────────────────────
  *  - 一次性账号（`s19*` 前缀、per-run 随机后缀）**只停用不删**（留档；「停用不偷渡」）；
  *  - 引导号 `admin`：**口令从不触碰**；G6 的并发互降负例使其角色被瞬时降至 `finance`
- *    再**当场复原**（恰一成功一 409 的语义要求「活跃超管恰两名」，而 pair 的另一名就是
- *    引导号 —— 无角色高低序可绕）；`finally` 兜底复原；
+ *    再**当场复原**（恰一成功的语义要求「活跃超管恰两名」，而 pair 的另一名就是
+ *    引导号 —— 无角色高低序可绕）；获胜方 PATCH 会吊销败方全部管理会话（败方可能 401），
+ *    因此按实际 200 方用仍有效令牌复原并重新登录被吊销方；`finally` 兜底复原（401 时重登引导号重试）；
  *  - `room.matchScanIntervalMs` 临时改值（G4/G8）⇒ 每组内自还原 + `finally` 兜底；
  *  - 直投 RPC 仅造 `signup_grant` 两笔（多账户 op / 非可冲正 op），owner = `s19*` 幽灵账户；
- *  - Redis 登录失败桶：起手清一次（脏卷残留会污染 G2 的 429 边界外计数）。
+ *  - Redis 登录失败桶：起手清一次（脏卷残留会污染 G2 的 429 边界外计数）；
+ *  - Redis 管理会话键：G3 正对照临时写入 `admin:session:{jti}`（EX 3600）并 `finally` DEL。
  *
  * ─── 环境依赖（登记，不跳过）────────────────────────────────────────────────
  *  G3 的伪造链要求本栈管理密钥 = **公开 dev 默认值**（`ADMIN_JWT_SECRET` 空 ⇒ 回落
@@ -207,6 +214,57 @@ async function waitContainerHealthy(container: string, timeoutMs = 90_000): Prom
     if (last === 'healthy') return { ok: true, last };
     if (Date.now() >= deadline) return { ok: false, last };
     await sleep(1_000);
+  }
+}
+
+/* ── 管理会话键（G3 正对照/清理；第五批管理令牌校验需 Redis 会话）────────────── */
+
+/** Redis SET 并校验回复为 OK；失败抛 ConformanceError（不得让正对照以 401 掩盖原因）。 */
+function redisSetOk(args: string[], label: string): void {
+  const reply = redisRaw(args);
+  const text = redisReplyText(reply);
+  if (reply.status !== 0 || text !== 'OK') {
+    throw new ConformanceError(
+      `${label} 失败（exit ${String(reply.status)}）：${text || '（无输出）'}`,
+    );
+  }
+}
+
+/**
+ * 写一条管理会话键（G3 伪造正对照）。
+ * `ver=0` 时先确认版本键缺失或为 0（缺省按 0；脏卷残留他值显式失败，不静默 401）；
+ * `ver>0` 时显式写入版本键（清理由调用方负责，当前仅 G3 用 ver=0）。
+ */
+function addAdminSession(jti: string, sub: string, role: string, ver = 0): void {
+  if (ver === 0) {
+    const got = redisRaw(['GET', `admin:user:${sub}:ver`]);
+    if (got.status !== 0) {
+      throw new ConformanceError(
+        `GET admin 版本键 admin:user:${sub}:ver 失败（exit ${String(got.status)}）：${redisReplyText(got)}`,
+      );
+    }
+    const cur = redisReplyText(got);
+    if (cur !== '' && cur !== '0') {
+      throw new ConformanceError(
+        `admin 版本键冲突：admin:user:${sub}:ver=${cur}（期望缺失或 0）`,
+      );
+    }
+  } else {
+    redisSetOk(['SET', `admin:user:${sub}:ver`, String(ver)], 'SET admin 版本键');
+  }
+  redisSetOk(
+    ['SET', `admin:session:${jti}`, JSON.stringify({ sub, role }), 'EX', '3600'],
+    `SET admin 会话键 admin:session:${jti}`,
+  );
+}
+
+/** 删除管理会话键（G3 finally 清理）；执行失败抛 ConformanceError。 */
+function delAdminSession(jti: string): void {
+  const reply = redisRaw(['DEL', `admin:session:${jti}`]);
+  if (reply.status !== 0) {
+    throw new ConformanceError(
+      `DEL admin 会话键 admin:session:${jti} 失败（exit ${String(reply.status)}）：${redisReplyText(reply)}`,
+    );
   }
 }
 
@@ -607,6 +665,9 @@ export async function runSlice19(): Promise<Checks> {
     checks.eq(g2DisabledLogin.status, 403, 'G2 停用账号 ⇒ 403（口令正确也拒）');
     checks.eq(g2DisabledLogin.body?.code, ErrCode.FORBIDDEN, 'G2 停用账号 ⇒ code 10003');
     checks.eq(g2DisabledLogin.body?.message, '账号已停用', 'G2 停用账号 ⇒ 文案「账号已停用」');
+    // 第五批：停用会吊销该账号全部管理会话 ⇒ 旧 viewerToken 立即 401/10005
+    const g2RevokedOld = await getJson('/api/admin/wallet/ops?limit=1', s.viewerToken);
+    expectHttp(checks, g2RevokedOld, 401, ErrCode.TOKEN_INVALID, 'G2 停用 viewer 后旧令牌 ⇒ 401+10005（会话吊销）');
     const g2Enable = await sendJson('PATCH', `/api/admin/accounts/${s.viewerId}`, { status: 'active' }, { token: s.adminToken });
     expectHttp(checks, g2Enable, 200, ErrCode.OK, 'G2 复启 viewer');
 
@@ -621,6 +682,8 @@ export async function runSlice19(): Promise<Checks> {
     checks.eq(g2Ok.body?.data?.role, 'viewer', 'G2 成功 ⇒ role 随行');
     checks.eq(g2Ok.body?.data?.expiresIn, 7200, 'G2 成功 ⇒ expiresIn=7200');
     checks.that((g2Ok.body?.data?.token ?? '').length > 0, 'G2 成功 ⇒ token 非空');
+    // 复启后重新登录拿到新会话令牌；旧 viewerToken 已随停用吊销，后续 G5 必须用新 token
+    s.viewerToken = g2Ok.body?.data?.token ?? '';
 
     // 32 字符未知名**有事件行**（success=false、accountId=null）
     const g2Events = await getJson<{ rows: LoginEventRow[] }>(
@@ -643,7 +706,7 @@ export async function runSlice19(): Promise<Checks> {
     /* ════════════════════════════════════════════════════════════════════
      * G3 令牌 / claims
      * ════════════════════════════════════════════════════════════════════ */
-    step('G3 令牌/claims：伪造缺 claims / 旧形 / 坏 role / 篡改 ⇒ 401+10005；完整 claims ⇒ 200（正对照）');
+    step('G3 令牌/claims：伪造缺 claims / 旧形 / 坏 role / 篡改 / 无会话 ⇒ 401+10005；完整 claims + Redis 会话 ⇒ 200（正对照）');
     const nowSec = Math.floor(Date.now() / 1000);
     const baseClaims = { aud: 'ftl-admin', iat: nowSec, exp: nowSec + 3600 };
 
@@ -662,14 +725,45 @@ export async function runSlice19(): Promise<Checks> {
     const g3Tampered = await getJson('/api/admin/config', `${parts[0]}.${tamperedBody}.${parts[2]}`);
     expectHttp(checks, g3Tampered, 401, ErrCode.TOKEN_INVALID, 'G3 篡改签名（payload 段动一个字符）');
 
-    // 正对照：以公开 dev 默认密钥签**完整合法 claims** ⇒ 200 —— 证明上面四条 401 是
-    // claims/签名判定，而不是「我们签的 JWT 本来就不被接受」（谓词判别力自证）。
-    // 走 P1（超管限定）而非 P8，连 `role` claim 的接线也一并钉。
-    const g3Control = await getJson(
-      '/api/admin/accounts',
-      signHs256({ ...baseClaims, sub: '999999', username: BOOTSTRAP_USERNAME, role: 'super_admin' }),
+    // 第五批负例：claims/jti/ver 全部合法但 Redis 无对应会话键 ⇒ 401+10005
+    const g3NoSessionJti = `s19ns-${TAG}-${Math.random().toString(36).slice(2, 10)}`;
+    const g3NoSession = await getJson(
+      '/api/admin/config',
+      signHs256({
+        ...baseClaims,
+        sub: '999999',
+        username: BOOTSTRAP_USERNAME,
+        role: 'super_admin',
+        jti: g3NoSessionJti,
+        ver: 0,
+      }),
     );
-    expectHttp(checks, g3Control, 200, ErrCode.OK, 'G3 正对照（dev 默认密钥 + 完整 claims）⇒ 200');
+    expectHttp(checks, g3NoSession, 401, ErrCode.TOKEN_INVALID, 'G3 完整 claims（含 jti/ver）但无 Redis 会话 ⇒ 401+10005');
+
+    // 正对照：以公开 dev 默认密钥签**完整合法 claims**（含 jti/ver，sub '999999' 仅作 claims/policy 正对照）
+    // 并写入匹配的 Redis 会话键 ⇒ 200 —— 证明上面五条 401 是 claims/签名/会话判定，
+    // 而不是「我们签的 JWT 本来就不被接受」（谓词判别力自证）。
+    // 走 P1（超管限定）而非 P8，连 `role` claim 的接线也一并钉。会话键 finally DEL 清理。
+    const g3SessionJti = `s19-${TAG}-${Math.random().toString(36).slice(2, 10)}`;
+    const g3Control = await (async () => {
+      addAdminSession(g3SessionJti, '999999', 'super_admin', 0);
+      try {
+        return await getJson(
+          '/api/admin/accounts',
+          signHs256({
+            ...baseClaims,
+            sub: '999999',
+            username: BOOTSTRAP_USERNAME,
+            role: 'super_admin',
+            jti: g3SessionJti,
+            ver: 0,
+          }),
+        );
+      } finally {
+        delAdminSession(g3SessionJti);
+      }
+    })();
+    expectHttp(checks, g3Control, 200, ErrCode.OK, 'G3 正对照（dev 默认密钥 + 完整 claims + Redis 会话）⇒ 200');
 
     /* ════════════════════════════════════════════════════════════════════
      * G4 伪造头族 + 直连面
@@ -902,7 +996,7 @@ export async function runSlice19(): Promise<Checks> {
     /* ════════════════════════════════════════════════════════════════════
      * G6 账号 CRUD + 留痕页签 + 并发互降 + 第二账号 actor
      * ════════════════════════════════════════════════════════════════════ */
-    step('G6 账号 CRUD：建档/重复 409/校验 400/改角色/停用/启用/改密（新旧口令各一次）；留痕页签四动作；并发互降恰一成功一 409');
+    step('G6 账号 CRUD：建档/重复 409/校验 400/改角色/停用/启用/改密（新旧口令各一次）；留痕页签四动作；并发互降恰一成功，败方 409 或 401');
     s.adminToken = await adminLogin(); // 换新写桶（30 次/5 分钟/令牌指纹 —— 本组写多，避免撞桶）
     const g6Create = await postJson<{ id: number; username: string; role: string; status: string }>(
       '/api/admin/accounts',
@@ -971,8 +1065,10 @@ export async function runSlice19(): Promise<Checks> {
     expectHttp(checks, await postJson('/api/admin/login', { username: USERNAME_CRUD, password: ONE_TIME_PASSWORD }), 401, ErrCode.UNAUTHENTICATED, 'G6 改密后旧口令 ⇒ 401');
 
     // ── 并发互降负例（C13/S7）：活跃超管恰两名 {admin, s19s-*} 时，两并发 PATCH 互降至
-    //    finance —— 恰一成功 + 一 409（最后一名超管保护），事后活跃超管 ≥1，随后复原 admin。
-    step('G6 并发互降：两并发 PATCH（admin→降 s19s*；s19s*→降 admin）——恰一成功一 409，超管 ≥1');
+    //    finance —— 恰一成功；败方可能是 409（后到者见「最后一名超管」）或 401/10005
+    //    （第五批：获胜方 PATCH 成功即吊销目标全部管理会话，败方请求在网关会话校验先被拒）。
+    //    事后活跃超管 ≥1；按实际 200 方用仍有效令牌复原角色并重登被吊销方。
+    step('G6 并发互降：两并发 PATCH（admin→降 s19s*；s19s*→降 admin）——恰一成功，败方 409 或 401，超管 ≥1');
     const g6Pre = await getJson<{ accounts: AdminAccountRow[] }>('/api/admin/accounts', s.adminToken);
     const g6PreSupers = (g6Pre.body?.data?.accounts ?? []).filter((r) => r.role === 'super_admin' && r.status === 'active');
     checks.that(
@@ -986,13 +1082,52 @@ export async function runSlice19(): Promise<Checks> {
       sendJson('PATCH', `/api/admin/accounts/${s.adminId}`, { role: DEMOTE_ROLE }, { token: s.supToken }),
     ]);
     const g6Statuses = [g6DemoteSup.status, g6DemoteAdmin.status].sort((a, b) => a - b).join(',');
-    checks.eq(g6Statuses, '200,409', 'G6 互降：两并发 PATCH 恰一 200、一 409（锁定读串行化：后到者见「最后一名超管」）');
+    checks.that(
+      g6Statuses === '200,409' || g6Statuses === '200,401',
+      `G6 互降：两并发 PATCH 恰一 200、另一 409 或 401（锁定读串行化 / 获胜方吊销败方会话）—— 实际 ${g6Statuses}`,
+    );
     const g6Codes = [g6DemoteSup.body?.code, g6DemoteAdmin.body?.code].sort((a, b) => Number(a) - Number(b)).join(',');
-    checks.eq(g6Codes, '0,10001', 'G6 互降：两信封码恰 {0, 10001}（借码冲突）');
-    const g6Conflict = g6DemoteSup.status === 409 ? g6DemoteSup : g6DemoteAdmin;
-    checks.eq(g6Conflict.body?.message, '不能停用或降级最后一名超级管理员', 'G6 互降 409 ⇒ 文案「不能停用或降级最后一名超级管理员」');
-    // 复原 admin（幂等；sup 的 token claims 恒为 super_admin，无论其库内角色）
-    expectHttp(checks, await sendJson('PATCH', `/api/admin/accounts/${s.adminId}`, { role: 'super_admin' }, { token: s.supToken }), 200, ErrCode.OK, 'G6 互降现场复原 admin 为 super_admin');
+    checks.that(
+      g6Codes === '0,10001' || g6Codes === '0,10005',
+      `G6 互降：两信封码恰 {0, 10001} 或 {0, 10005} —— 实际 ${g6Codes}`,
+    );
+    const g6Conflict = g6DemoteSup.status === 409 || g6DemoteSup.status === 401 ? g6DemoteSup : g6DemoteAdmin;
+    if (g6Conflict.status === 409) {
+      checks.eq(
+        g6Conflict.body?.message,
+        '不能停用或降级最后一名超级管理员',
+        'G6 互降 409 ⇒ 文案「不能停用或降级最后一名超级管理员」',
+      );
+    }
+    // 按实际 200 方分支复原（获胜方 PATCH 已吊销被降级方全部会话）：
+    //  - g6DemoteSup 200：admin 降级 sup ⇒ sup 会话吊销；用仍有效 adminToken 复原 sup，再重登 sup
+    //  - g6DemoteAdmin 200：sup 降级 admin ⇒ admin 会话吊销；用仍有效 supToken 复原 admin，再重登引导号
+    //  - 两者皆非 200：异常路径显式失败（不让后续 401 掩盖）
+    if (g6DemoteSup.status === 200 && g6DemoteAdmin.status === 200) {
+      throw new ConformanceError('G6 并发互降：两方均 200（最后一名超管保护失效），无法确定复原路径');
+    } else if (g6DemoteSup.status === 200) {
+      expectHttp(
+        checks,
+        await sendJson('PATCH', `/api/admin/accounts/${s.supId}`, { role: 'super_admin' }, { token: s.adminToken }),
+        200,
+        ErrCode.OK,
+        'G6 互降现场复原 sup 为 super_admin（sup 被降级，用 admin 有效令牌）',
+      );
+      s.supToken = await loginOneTime(USERNAME_SUP, 'super_admin', 'super_admin（G6 重登）');
+    } else if (g6DemoteAdmin.status === 200) {
+      expectHttp(
+        checks,
+        await sendJson('PATCH', `/api/admin/accounts/${s.adminId}`, { role: 'super_admin' }, { token: s.supToken }),
+        200,
+        ErrCode.OK,
+        'G6 互降现场复原 admin 为 super_admin（admin 被降级，用 sup 有效令牌）',
+      );
+      s.adminToken = await adminLogin();
+    } else {
+      throw new ConformanceError(
+        `G6 并发互降：双方均非 200（sup=${g6DemoteSup.status}, admin=${g6DemoteAdmin.status}），无法确定复原路径`,
+      );
+    }
     const g6Post = await getJson<{ accounts: AdminAccountRow[] }>('/api/admin/accounts', s.adminToken);
     const g6PostSupers = (g6Post.body?.data?.accounts ?? []).filter((r) => r.role === 'super_admin' && r.status === 'active');
     checks.that(
@@ -1578,26 +1713,41 @@ export async function runSlice19(): Promise<Checks> {
     return checks;
   } finally {
     // 兜底复原（成败皆然；失败只 info，不顶掉原始结论）：
-    //  ① 引导号角色（G6 并发互降的窗口）—— 用 sup 的 token（claims 恒 super_admin；
-    //     admin 自己的 token 过不了闸 1 的「自锁」）；
+    //  ① 引导号与一次性超管角色（G6 并发互降的窗口）—— 优先用仍有效的 sup token
+    //     （claims 恒 super_admin；admin 自己的 token 过不了闸 1 的「自锁」）；
+    //     若 401（sup 会话被吊销/过期）则用 adminLogin() 重新登录引导号再试一次；
     //  ② room.matchScanIntervalMs（G4/G8 改为自还原；这里兜「中途抛错」）。
     if (!cleanupDone) {
       try {
-        if (s.supToken !== '' && s.adminId > 0) {
-          const fixAdmin = await sendJson(
+        const restoreRole = async (targetId: number, label: string): Promise<void> => {
+          if (targetId <= 0) return;
+          let token = s.supToken;
+          if (token === '') token = await adminLogin();
+          let res = await sendJson(
             'PATCH',
-            `/api/admin/accounts/${s.adminId}`,
+            `/api/admin/accounts/${targetId}`,
             { role: 'super_admin' },
-            { token: s.supToken },
+            { token },
           );
-          info(`兜底：admin 角色复原 ⇒ HTTP ${fixAdmin.status} code=${String(fixAdmin.body?.code)}`);
-        }
+          if (res.status === 401) {
+            const fresh = await adminLogin();
+            res = await sendJson(
+              'PATCH',
+              `/api/admin/accounts/${targetId}`,
+              { role: 'super_admin' },
+              { token: fresh },
+            );
+          }
+          info(`兜底：${label} 角色复原 ⇒ HTTP ${res.status} code=${String(res.body?.code)}`);
+        };
+        await restoreRole(s.adminId, 'admin');
+        await restoreRole(s.supId, `sup(${USERNAME_SUP})`);
         if (s.cfgV0 > 0) {
           const fixCfg = await adminPutConfig('room.matchScanIntervalMs', s.cfgV0, await adminLogin());
           info(`兜底：room.matchScanIntervalMs 复原 ⇒ code=${String(fixCfg.body?.code)}`);
         }
       } catch (err) {
-        info(`兜底复原失败（不影响原始结论，手动检查 admin 角色 / matchScanIntervalMs）：${err instanceof Error ? err.message : String(err)}`);
+        info(`兜底复原失败（不影响原始结论，手动检查 admin/sup 角色 / matchScanIntervalMs）：${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
