@@ -90,6 +90,14 @@ function snapshotWith(
   return { config, version };
 }
 
+/** 第六批：按 cell 独立版本造快照（同全局 MAX 下两键版本可不同）。 */
+function snapshotCells(
+  cells: Record<string, { value: unknown; version: number }>,
+  version: number,
+): ConfigSnapshotResponse {
+  return { config: cells as unknown as ConfigSnapshot, version };
+}
+
 /** 造一个「首拉成功」的缓存（await 到首快照就位后返回）。 */
 async function cachedWith(over: Partial<Record<ConfigKey, unknown>>): Promise<ConfigCacheService> {
   const { client, snapshot } = makeClient();
@@ -624,5 +632,269 @@ describe('ConfigCacheService（② 金币场 T8：currency-service 首条出站�
     expect(internals2.safetyTimer).toBeNull(); // 不得重排下一轮安全网
     await vi.advanceTimersByTimeAsync(1_000);
     expect(snapshot2).toHaveBeenCalledTimes(2); // 不再被调
+  });
+});
+
+describe('ConfigCacheService 版本单调守卫（第六批）', () => {
+  const P = 'currency.reliefEnabled' as const;
+  const A = 'currency.reliefAmount' as const;
+  let savedEnv: Record<string, string | undefined>;
+  let captured: ReturnType<typeof createCapturingSink>;
+
+  const staleWarns = (version: number): LogRecord[] =>
+    captured.records.filter(
+      (r) =>
+        r.level === 'warn' &&
+        r.msg.includes(`config snapshot ignored (stale version=${version}, no key newer)`),
+    );
+
+  beforeEach(() => {
+    savedEnv = {};
+    for (const key of ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    redisState.instances.length = 0;
+    captured = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(captured.sink, { service: 'currency-service' }));
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    Logger.overrideLogger(new Logger());
+    for (const key of ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    vi.useRealTimers();
+  });
+
+  it('安全网路径旧版本响应晚到不得覆盖已应用的新值', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 2));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: false }, 1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(cache.reliefEnabled()).toBe(true);
+    const warns = staleWarns(1);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]!.source).toBe('timer');
+
+    cache.onApplicationShutdown();
+  });
+
+  it('推送路径旧版本响应晚到不得覆盖已应用的新值', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 2));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    const subscriber = redisState.instances[0]!;
+    const handler = subscriber.on.mock.calls.find(([event]) => event === 'message')?.[1] as
+      | ((channel: string, payload: string) => Promise<void>)
+      | undefined;
+    expect(handler, '订阅必须注册一条 message 处理器（否则本条空转）').toBeDefined();
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: false }, 1));
+    await handler!('config:changed', '{}');
+    expect(cache.reliefEnabled()).toBe(true);
+    const warns = staleWarns(1);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]!.source).toBe('internal');
+
+    cache.onApplicationShutdown();
+  });
+
+  it('deferred 并发乱序：旧版本晚到仍保持新值；同版本允许刷新', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 1));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    let resolveOld!: (v: ConfigSnapshotResponse) => void;
+    const oldP = new Promise<ConfigSnapshotResponse>((r) => {
+      resolveOld = r;
+    });
+    snapshot.mockImplementationOnce(() => oldP);
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: false }, 3));
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    const first = refresh();
+    const second = refresh();
+    await second;
+    expect(cache.reliefEnabled()).toBe(false);
+
+    resolveOld(snapshotWith({ [P]: true }, 2));
+    await first;
+    expect(cache.reliefEnabled()).toBe(false);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 3));
+    await refresh();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    cache.onApplicationShutdown();
+  });
+
+  it('快速切换 开→关→开 终态正确；stale 不重置空窗告警/不清重试定时器/不触发首次等待', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 5));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: false }, 6));
+    await refresh();
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: true }, 7));
+    await refresh();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    const internals = cache as unknown as {
+      snapshot: unknown;
+      warnedWhileEmpty: boolean;
+      retryTimer: ReturnType<typeof setTimeout> | null;
+      firstSnapshotResolvers: Array<() => void>;
+    };
+    const snapBefore = internals.snapshot;
+    const appliedBefore = captured.records.filter((r) =>
+      r.msg.includes('config snapshot applied'),
+    ).length;
+    internals.warnedWhileEmpty = true;
+    const sentinelTimer = setTimeout(() => undefined, 60_000);
+    internals.retryTimer = sentinelTimer;
+    const sentinelResolver = vi.fn();
+    internals.firstSnapshotResolvers.push(sentinelResolver);
+
+    snapshot.mockResolvedValueOnce(snapshotWith({ [P]: false }, 6));
+    await refresh();
+
+    expect(cache.reliefEnabled()).toBe(true);
+    expect(internals.snapshot).toBe(snapBefore);
+    expect(internals.warnedWhileEmpty).toBe(true);
+    expect(internals.retryTimer).toBe(sentinelTimer);
+    expect(sentinelResolver).not.toHaveBeenCalled();
+    expect(internals.firstSnapshotResolvers).toContain(sentinelResolver);
+    expect(
+      captured.records.filter((r) => r.msg.includes('config snapshot applied')).length,
+    ).toBe(appliedBefore);
+    expect(staleWarns(6)).toHaveLength(1);
+
+    clearTimeout(sentinelTimer);
+    internals.retryTimer = null;
+    internals.firstSnapshotResolvers.length = 0;
+    cache.onApplicationShutdown();
+  });
+
+  it('两键交替写、同全局 MAX 旧快照晚到不覆盖较新键；逐键合并/缺失 cell/落后 key 写入正确', async () => {
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 300, version: 2 },
+          [P]: { value: false, version: 2 },
+        },
+        2,
+      ),
+    );
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    await cache.waitForFirstSnapshot();
+    const refresh = (cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache);
+    expect(cache.reliefAmount()).toBe(300);
+    expect(cache.reliefEnabled()).toBe(false);
+
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 300, version: 2 },
+          [P]: { value: true, version: 3 },
+        },
+        3,
+      ),
+    );
+    await refresh();
+    expect(cache.reliefEnabled()).toBe(true);
+
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 400, version: 3 },
+          [P]: { value: true, version: 3 },
+        },
+        3,
+      ),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(400);
+
+    // 晚到旧快照：A v2 旧于已应用 v3 被拒；B v3 同版本应用。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 300, version: 2 },
+          [P]: { value: true, version: 3 },
+        },
+        3,
+      ),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(400);
+    expect(cache.reliefEnabled()).toBe(true);
+
+    // 逐键合并：A v4 新值应用，B v2 旧值被拒。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 500, version: 4 },
+          [P]: { value: false, version: 2 },
+        },
+        4,
+      ),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(500);
+    expect(cache.reliefEnabled()).toBe(true);
+
+    // 缺失 cell（键缺失）：A 应用，B 保留当前值。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells({ [A]: { value: 600, version: 5 } }, 5),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(600);
+    expect(cache.reliefEnabled()).toBe(true);
+
+    // 缺失 cell（显式 undefined）：A 应用，B 保留当前值。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells({ [A]: { value: 700, version: 6 }, [P]: undefined as never }, 6),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(700);
+    expect(cache.reliefEnabled()).toBe(true);
+
+    // 落后 key 写入：B v4 > 该 key 已应用 v3 但 < 全局 MAX 6 ⇒ 必须应用。
+    snapshot.mockResolvedValueOnce(
+      snapshotCells(
+        {
+          [A]: { value: 700, version: 6 },
+          [P]: { value: false, version: 4 },
+        },
+        6,
+      ),
+    );
+    await refresh();
+    expect(cache.reliefAmount()).toBe(700);
+    expect(cache.reliefEnabled()).toBe(false);
+    expect(
+      captured.records.filter((r) => r.msg.includes('config snapshot ignored')),
+    ).toHaveLength(0);
+
+    cache.onApplicationShutdown();
   });
 });

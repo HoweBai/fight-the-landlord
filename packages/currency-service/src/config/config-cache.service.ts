@@ -69,7 +69,8 @@ const STARTUP_RETRY_INTERVAL_MS = 1_000;
  *     错序窗口由重试 + 安全网自愈）；
  *  ② **推送**：订阅 `config:changed`（🔴 **专用连接** `new Redis(...)` —— ioredis 进入
  *     subscribe 模式后该连接不能再发普通命令，**不得**复用 `RedisModule` 的实例）；
- *     收到通知 ⇒ 重拉**全量**换缓存（不做增量；版本不前进也换，简单优先）；
+ *     收到通知 ⇒ 重拉**全量**并按 **key 版本单调合并**进缓存（不做增量；旧版本 cell 忽略、
+ *     同版本允许刷新，防并发乱序旧快照覆盖较新值，见 2026-12-31 第六批设计）；
  *  ③ **安全网**：默认每 60s **无条件**重拉一次（redis pub/sub 是 at-most-once、断线期间
  *     消息永久丢失 ⇒ 没有它就会出现「改了没生效、日志里也查不出来」；它把最坏情况从
  *     「永久陈旧」压到「≤60s 陈旧」）。
@@ -108,6 +109,8 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
 
   /** 进程内快照（`null` = 从未拉到 —— 「拿不到」的定义见类注）。 */
   private snapshot: ConfigSnapshot | null = null;
+  /** 已应用快照的每键版本（按 key 比较：同全局 MAX 下不同键写入可各自递增，防旧快照把较新键覆盖回旧值）。 */
+  private readonly appliedKeyVersions = new Map<string, number>();
   /** 专用订阅连接（`CONFIG_SYNC_DISABLE_PUSH` 时**不创建**）。 */
   private subscriber: Redis | null = null;
   private safetyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -349,10 +352,26 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
     });
   }
 
-  /** 拉全量快照并**整体换缓存**（成功路径：通知/安全网/启动重试共用）。 */
+  /** 拉全量快照并按 key 版本单调合并进缓存（成功路径：通知/安全网/启动重试/即时拉共用）。 */
   private async refreshOnce(): Promise<void> {
     const res = await this.client.snapshot();
-    this.snapshot = res.config;
+    const incoming = res.config as Record<string, { value: unknown; version: number } | undefined>;
+    const current = (this.snapshot ?? {}) as Record<string, { value: unknown; version: number }>;
+    const next: Record<string, { value: unknown; version: number }> = { ...current };
+    let appliedAny = false;
+    for (const [key, cell] of Object.entries(incoming)) {
+      if (!cell) continue;
+      const prev = this.appliedKeyVersions.get(key);
+      if (prev !== undefined && cell.version < prev) continue;
+      next[key] = cell;
+      this.appliedKeyVersions.set(key, cell.version);
+      appliedAny = true;
+    }
+    if (!appliedAny && this.snapshot !== null) {
+      this.logger.warn(`config snapshot ignored (stale version=${res.version}, no key newer)`);
+      return;
+    }
+    this.snapshot = next as ConfigSnapshot;
     this.warnedWhileEmpty = false;
     // 首次成功 ⇒ 停掉启动重试（若已由安全网抢先成功，这里清掉的是一次多余的重试）。
     if (this.retryTimer !== null) {
@@ -441,7 +460,8 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
 
   /**
    * 收到 `config:changed` ⇒ 重拉全量换缓存。
-   * ⚠️ **不解析 payload、不做增量、不比版本**（简单优先 —— 全量很小，少一处出错的地方）。
+   * ⚠️ **不解析 payload、不做增量**（简单优先 —— 全量很小，少一处出错的地方）；
+   * 版本守卫在 `refreshOnce` 按 key 版本比较。
    * 返回 Promise 是为了让测试可以 await 这条路径（ioredis 侧不看返回值）。
    */
   private async handleConfigChanged(channel: string): Promise<void> {
