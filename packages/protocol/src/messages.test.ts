@@ -63,8 +63,8 @@ describe('system.error reason（会话/权限实时失效闭环）', () => {
     ).not.toThrow();
   });
 
-  it('reason=revoked / banned 通过（主动踢线）', () => {
-    for (const reason of ['revoked', 'banned'] as const) {
+  it('reason=revoked / banned / logout 通过（主动踢线）', () => {
+    for (const reason of ['revoked', 'banned', 'logout'] as const) {
       expect(() =>
         validateOutbound({ type: 'system.error', version: 0, payload: { ...base, reason } }),
       ).not.toThrow();

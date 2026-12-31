@@ -1450,9 +1450,10 @@ export function validateOutbound(msg: unknown): ServerMessage {
         type === 'system.error' &&
         p.reason !== undefined &&
         p.reason !== 'revoked' &&
-        p.reason !== 'banned'
+        p.reason !== 'banned' &&
+        p.reason !== 'logout'
       ) {
-        throw new ProtocolError("$.payload.reason must be 'revoked' | 'banned'");
+        throw new ProtocolError("$.payload.reason must be 'revoked' | 'banned' | 'logout'");
       }
       break;
     }
