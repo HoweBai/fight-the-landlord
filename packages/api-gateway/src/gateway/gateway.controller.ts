@@ -17,7 +17,9 @@ import { ProxyGateway } from './proxy.gateway';
 import {
   ADMIN_ACTOR_HEADER,
   ADMIN_HEADER,
+  ADMIN_ID_HEADER,
   ADMIN_ROLE_HEADER,
+  ADMIN_TOKEN_JTI_HEADER,
   AGENT_ID_HEADER,
   AGENT_VER_HEADER,
   AUTHORIZATION_HEADER,
@@ -33,6 +35,7 @@ import {
 // ③ T5（§2.10）：登录路径判定（clientIp 产出的唯一开关）—— 与中间件豁免/限流登录桶
 // 共用同一份（`public-paths.ts` 单一真源）。
 import { isAdminLoginPath, isAgentLoginPath, isAgentPath } from '../auth/public-paths';
+import { isAdminLogoutPath } from '../auth/admin-policy';
 // ③ T5：clientIp 的**派生**实现（peer 派生 + 可信表解析；与限流共用同一份口径）。
 import { requestClientIp } from '../http/trusted-client-ip';
 
@@ -171,6 +174,17 @@ export class GatewayController {
   @HttpCode(200)
   async adminLogin(@Body() body: unknown, @Res() res: any, @Req() req: any) {
     return this.proxyGateway.forwardToConfigSvc('POST', '/api/admin/login', body, res, headersOf(req));
+  }
+
+  /**
+   * 第七批：`POST /api/admin/logout` —— 管理端主动登出当前会话（任意已认证角色，policy P15）。
+   * 身份头（`X-Admin-Token-Jti` / `X-Admin-Id`）由 `AdminAuthMiddleware` 在验签+会话+policy 后
+   * 路径限定注入，`headersOf()` 仅本路径转发；下游 config-service 删会话键 + SREM 索引。
+   */
+  @Post('admin/logout')
+  @HttpCode(200)
+  async adminLogout(@Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToConfigSvc('POST', '/api/admin/logout', null, res, headersOf(req));
   }
 
   /** `GET /api/admin/config`：全量113 键 + 每键 version + 全局 MAX（持管理令牌读）。 */
@@ -2014,6 +2028,20 @@ function headersOf(req: any): DownstreamHeaders {
   if (typeof adminRole === 'string') headers.adminRole = adminRole;
 
   const path: string = String(req?.originalUrl ?? req?.url ?? '').split('?')[0] ?? '';
+
+  // 第七批：管理登出的两枚内部头 —— 仅 `POST /api/admin/logout`（路径归一/大小写由
+  // `isAdminLogoutPath` 承担）产出；值来自 `AdminAuthMiddleware` 验签后注入的 claims
+  // `jti`/`sub`（客户端伪造值已在中间件步骤 1 剥掉）。与 `X-Token-Jti` 同一条路径限定纪律。
+  if (req?.method === 'POST' && isAdminLogoutPath(path)) {
+    const adminTokenJti = req?.headers?.[ADMIN_TOKEN_JTI_HEADER];
+    if (typeof adminTokenJti === 'string' && adminTokenJti.length > 0) {
+      headers.adminTokenJti = adminTokenJti;
+    }
+    const adminId = req?.headers?.[ADMIN_ID_HEADER];
+    if (typeof adminId === 'string' && adminId.length > 0) {
+      headers.adminId = adminId;
+    }
+  }
 
   // 代理门户（2026-10-26）：仅 `/api/agent/*`（非 login）产出。
   // 值来自 `AgentAuthMiddleware` 验签后的注入（客户端伪造头已先剥）。

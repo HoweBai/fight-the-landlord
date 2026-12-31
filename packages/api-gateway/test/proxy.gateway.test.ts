@@ -1467,6 +1467,23 @@ describe('ProxyGateway (WS proxy)', () => {
         fetchMock.mockClear();
         await gateway.forwardToConfigSvc('GET', '/api/config', null, fakeRes(), { userId: 'u1' });
         expect(String(fetchMock.mock.calls[0]![0])).toBe('http://config-service:3006/api/config');
+
+        // ④ 第七批：logout 路径限定两枚头写出；缺省不写空值
+        fetchMock.mockClear();
+        await gateway.forwardToConfigSvc('POST', '/api/admin/logout', null, fakeRes(), {
+          admin: true,
+          adminTokenJti: 'jti-7',
+          adminId: '7',
+        });
+        init = fetchMock.mock.calls[0]![1]!;
+        expect((init.headers as Record<string, string>)['X-Admin']).toBe('1');
+        expect((init.headers as Record<string, string>)['X-Admin-Token-Jti']).toBe('jti-7');
+        expect((init.headers as Record<string, string>)['X-Admin-Id']).toBe('7');
+        fetchMock.mockClear();
+        await gateway.forwardToConfigSvc('POST', '/api/admin/logout', null, fakeRes(), { admin: true });
+        init = fetchMock.mock.calls[0]![1]!;
+        expect((init.headers as Record<string, string>)['X-Admin-Token-Jti']).toBeUndefined();
+        expect((init.headers as Record<string, string>)['X-Admin-Id']).toBeUndefined();
       } finally {
         if (original === undefined) delete process.env.CONFIG_SERVICE_URL;
         else process.env.CONFIG_SERVICE_URL = original;

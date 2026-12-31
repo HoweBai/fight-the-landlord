@@ -256,6 +256,86 @@ describe('GatewayController（片⑦ T10：配置中心路由）', () => {
     expect(proxy.forwardToConfigSvc).toHaveBeenCalledWith('GET', '/api/admin/config', null, res, {});
   });
 
+  it('第七批：POST /api/admin/logout 转发 config-service，headersOf 路径限定转出 adminTokenJti/adminId', async () => {
+    const { controller, proxy } = make();
+
+    await controller.adminLogout(res, {
+      originalUrl: '/api/admin/logout',
+      method: 'POST',
+      headers: {
+        'x-admin': '1',
+        'x-admin-actor': 'ops1',
+        'x-admin-roles': 'viewer',
+        'x-admin-token-jti': 'jti-7',
+        'x-admin-id': '7',
+        'x-trace-id': 't1',
+      },
+    });
+
+    expect(proxy.forwardToConfigSvc).toHaveBeenCalledWith(
+      'POST',
+      '/api/admin/logout',
+      null,
+      res,
+      {
+        admin: true,
+        adminActor: 'ops1',
+        adminRole: 'viewer',
+        adminTokenJti: 'jti-7',
+        adminId: '7',
+        traceId: 't1',
+      },
+    );
+  });
+
+  it('第七批：logout 大小写/尾斜杠归一后仍转出两枚；非 POST/近邻/其它路径不产出', async () => {
+    const { controller, proxy } = make();
+    const headers = {
+      'x-admin': '1',
+      'x-admin-token-jti': 'jti-7',
+      'x-admin-id': '7',
+    };
+
+    await controller.adminLogout(res, {
+      originalUrl: '/API/admin/logout/',
+      method: 'POST',
+      headers,
+    });
+    expect(proxy.forwardToConfigSvc).toHaveBeenLastCalledWith(
+      'POST',
+      '/api/admin/logout',
+      null,
+      res,
+      { admin: true, adminTokenJti: 'jti-7', adminId: '7' },
+    );
+
+    // 非 POST（GET 同路径）不产出
+    await controller.getAdminConfig(res, { originalUrl: '/api/admin/logout', method: 'GET', headers });
+    expect(proxy.forwardToConfigSvc).toHaveBeenLastCalledWith('GET', '/api/admin/config', null, res, {
+      admin: true,
+    });
+
+    // 近邻路径 POST /api/admin/logout/x 不产出
+    await controller.adminLogout(res, {
+      originalUrl: '/api/admin/logout/x',
+      method: 'POST',
+      headers,
+    });
+    expect(proxy.forwardToConfigSvc).toHaveBeenLastCalledWith(
+      'POST',
+      '/api/admin/logout',
+      null,
+      res,
+      { admin: true },
+    );
+
+    // 其它路径（GET /api/admin/config）不产出
+    await controller.getAdminConfig(res, { originalUrl: '/api/admin/config', method: 'GET', headers });
+    expect(proxy.forwardToConfigSvc).toHaveBeenLastCalledWith('GET', '/api/admin/config', null, res, {
+      admin: true,
+    });
+  });
+
   it('R75 一族：`:key` 参数**编码后**再拼下游 URL（`%3F` 不得走私成查询串）', async () => {
     const { controller, proxy } = make();
 
@@ -2583,10 +2663,18 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
   let authCalls: Array<[string, string, unknown, unknown, unknown]>;
   /** P0-3：reauth 的 user-service 转发记录（真中间件链）。 */
   let authUserCalls: Array<[string, string, unknown, unknown, unknown]>;
+  /** 第七批：管理 logout 的 config-service 转发记录（真中间件链）。 */
+  let authConfigCalls: Array<[string, string, unknown, unknown, unknown]>;
   let mockJwt: { verify: ReturnType<typeof vi.fn> };
   let mockSession: { isActive: ReturnType<typeof vi.fn> };
+  let originalAdminSecret: string | undefined;
 
   beforeAll(async () => {
+    // 第七批：AdminAuthMiddleware 构造期读 env —— 必须在 compile/init 之前设置管理密钥；
+    // afterAll 恢复，避免污染其它测试。玩家链路用注入的 mockJwt，不受此 env 影响。
+    originalAdminSecret = process.env.ADMIN_JWT_SECRET;
+    process.env.ADMIN_JWT_SECRET = 'test-admin-logout-secret';
+
     // ① 路由表 app（无中间件——只判登记/次序/404）
     calls = [];
     const proxy = {
@@ -2609,6 +2697,7 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
     //    限流中间件不在此组——它的三档桶在 http-rate-limit.test.ts 单独钉）
     authCalls = [];
     authUserCalls = [];
+    authConfigCalls = [];
     const authProxy = {
       forwardToPaymentSvc: vi.fn(async (m: string, path: string, body: unknown, res: any, headers: unknown) => {
         authCalls.push([m, path, body, res, headers]);
@@ -2617,6 +2706,10 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
       // P0-3：reauth 这一跳（真中间件链 ⇒ 证明 JwtMiddleware 不吞 Authorization）。
       forwardToUserSvc: vi.fn(async (m: string, path: string, body: unknown, res: any, headers: unknown) => {
         authUserCalls.push([m, path, body, res, headers]);
+        res.status(200).json({ code: 0, data: { path } });
+      }),
+      forwardToConfigSvc: vi.fn(async (m: string, path: string, body: unknown, res: any, headers: unknown) => {
+        authConfigCalls.push([m, path, body, res, headers]);
         res.status(200).json({ code: 0, data: { path } });
       }),
     };
@@ -2649,11 +2742,14 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
   afterAll(async () => {
     await app?.close();
     await authApp?.close();
+    if (originalAdminSecret === undefined) delete process.env.ADMIN_JWT_SECRET;
+    else process.env.ADMIN_JWT_SECRET = originalAdminSecret;
   });
 
   beforeEach(() => {
     calls.length = 0;
     authCalls.length = 0;
+    authConfigCalls.length = 0;
     vi.clearAllMocks();
     mockSession.isActive.mockResolvedValue(true);
   });
@@ -2766,6 +2862,40 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
     expect(withdrawCall[4]).toMatchObject({ reauthTicket: 't-1', userId: 'u1' });
     // 路径限定：提现这一跳不得顺带透传 Authorization。
     expect(withdrawCall[4]).not.toHaveProperty('authorization');
+  });
+
+  it('第七批真中间件链：POST /api/admin/logout 注入并转发 adminTokenJti/adminId（伪造头被剥）；匿名 401 零转发', async () => {
+    const adminToken = new JwtService({ secret: 'test-admin-logout-secret' }).sign(
+      { sub: '7', username: 'ops1', role: 'viewer', jti: 'jti-admin', ver: 0 },
+      { audience: 'ftl-admin', expiresIn: 7200 },
+    );
+
+    const okRes = await fetch(`${authBaseUrl}/api/admin/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'X-Admin-Token-Jti': 'evil-jti',
+        'X-Admin-Id': 'evil-id',
+      },
+    });
+    expect(okRes.status).toBe(200);
+    expect(authConfigCalls).toHaveLength(1);
+    const call = authConfigCalls[0]!;
+    expect(call[0]).toBe('POST');
+    expect(call[1]).toBe('/api/admin/logout');
+    expect(call[2]).toBeNull();
+    expect(call[4]).toMatchObject({
+      admin: true,
+      adminActor: 'ops1',
+      adminRole: 'viewer',
+      adminTokenJti: 'jti-admin',
+      adminId: '7',
+      traceId: expect.any(String),
+    });
+
+    const anon = await fetch(`${authBaseUrl}/api/admin/logout`, { method: 'POST' });
+    expect(anon.status).toBe(401);
+    expect(authConfigCalls).toHaveLength(1);
   });
 });
 

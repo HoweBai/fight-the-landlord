@@ -947,7 +947,8 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
   /**
    * Forward HTTP request to config-service（片⑦ T10 / spec §2.7）：
-   * `GET /api/config`（玩家面七键子集）与 `/api/admin/*`（管理面四条中的三条）。
+   * `GET /api/config`（玩家面七键子集）与 config-service 承载的 `/api/admin/*` 管理路由
+   * （登录/登出/配置/账号 CRUD 与审计读口等）。
    *
    * ⚠️ 回落基址与其他服务**形态不同**（容器名而不是 `localhost`）：config-service 的
    * HTTP 3006 **从不发布到宿主**（spec §2.1 —— 客户端面/管理面一律经网关），因此
@@ -1059,6 +1060,10 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     // 做留痕：缺失/非法 ⇒ 401 fail-closed（绝不回退 `'admin'`）。
     if (headers?.adminActor) outbound['X-Admin-Actor'] = headers.adminActor;
     if (headers?.adminRole) outbound['X-Admin-Roles'] = headers.adminRole;
+    // 第七批：管理登出路径限定两枚（仅 `headersOf()` 在 `POST /api/admin/logout` 产出；
+    // 值来自验签 claims，客户端伪造头已在 AdminAuthMiddleware 步骤 1 剥除）。
+    if (headers?.adminTokenJti) outbound['X-Admin-Token-Jti'] = headers.adminTokenJti;
+    if (headers?.adminId) outbound['X-Admin-Id'] = headers.adminId;
     // 代理门户（2026-10-26）：`headersOf()` 只在 `/api/agent/*`（非 login）产出；
     // 值来自 `AgentAuthMiddleware` 验签后的注入（客户端伪造头已先剥）。
     if (headers?.agentId) outbound['X-Agent-Id'] = headers.agentId;
