@@ -18,13 +18,17 @@ import {
  *  ① `robotWaterLevels(botId, top)`（规格 §6 **逐字**）：由 `sha256(botId)` 前 16 字节
  *     大端四段派生的三条水位（补给线 / 目标 / 回收线）。**纯函数、确定性**（同 botId
  *     永恒同值 —— 重启/多实例一致，这是「同观测 ⇒ 同 actionId ⇒ replayed 不双补」的根基）。
- *     `top = max(baseScoreLevels) × entryMultiplier(gameType, variant)`（默认 1200×10=12000）。
+ *     **第九批（本房口径）**：`top = 本房 baseScore × entryMultiplier(gameType, variant)`
+ *     （消掉「低档房也按全局最高档充值」残余）；仅**旧 outbox 条目**缺 `baseScore` 时回退
+ *     `max(baseScoreLevels) × entryMultiplier`（TTL 1h 内自然消失）。`computeTop` 始终先读
+ *     `baseScoreLevels` 保留「配置快照/档位表不可用 ⇒ 抛 10007」的既有 fail-closed 语义。
  *     **血流 T19（spec §4.6 / D12 / H-4）**：mahjong + `xlch` 的倍率读血流专属键 ——
- *     ensure / afterSettle / computeTop 三处同倍率（xzdd/无变体/其它玩法逐字不变）。
- *  ② `ensureBots(botIds, gameType?, variant?)`（规格 §7 上半）：金币场 `fillBots` 内、`game.start` 前 ——
- *     观测余额，缺失或低于补给线的补到 `target`。**失败 ⇒ 抛**（调用方走既有补位失败
- *     路径：`fillBots` 返回 null ⇒ 不开局 ⇒ 匹配路径 cancel + attempts+1）。
- *  ③ `afterSettle(balances, gameType?, variant?)`（规格 §7 下半）：结算收尾第 ③ 步钩子（`SETTLE_ROBOT_HOOK`
+ *     ensure / afterSettle / computeTop 三处同倍率。
+ *  ② `ensureBots(botIds, gameType?, variant?, playerCount?, baseScore?)`（规格 §7 上半）：
+ *     金币场 `fillBots` 内、`game.start` 前 —— 观测余额：高于回收线先回收至 `target`
+ *     （第九批：防机器人带高档余额进低档房）；缺失或低于补给线的补到 `target`；带内跳过。
+ *     `baseScore` 必填（缺 ⇒ 抛）。**失败 ⇒ 抛**（调用方走既有补位失败路径）。
+ *  ③ `afterSettle(balances, gameType?, variant?, playerCount?, baseScore?)`（规格 §7 下半）：结算收尾第 ③ 步钩子（`SETTLE_ROBOT_HOOK`
  *     的**本体** —— `currency.module.ts` 以 `useExisting` 指向本类；接口由
  *     `settle.service.ts` 的 `SettleRobotHook` 钉死，本类 `implements` 之、编译期兜底）。
  *     以 apply 响应 `balanceAfter` 为准：低于补给线 ⇒ 补；高于回收线 ⇒ 回收至 target。
@@ -148,17 +152,28 @@ export class RobotFunding implements SettleRobotHook {
     /** 血流 T19（spec §4.6 / D12）：变体 —— `mahjong` + `xlch` 水位按血流倍率。 */
     variant?: MahjongVariant,
     playerCount?: number,
+    /** 第九批：本房底分（必填；缺 ⇒ 响亮失败，不静默回退旧 max 口径）。 */
+    baseScore?: number,
   ): Promise<void> {
     if (botIds.length === 0) return;
     try {
-      const top = await this.computeTop(gameType, variant);
+      if (baseScore === undefined) {
+        throw new Error('robot water top underivable (ensureBots requires room baseScore)');
+      }
+      const top = await this.computeTop(gameType, variant, baseScore);
       const { balances } = await this.currency.get({ ownerIds: [...botIds] });
       const observed = new Map(balances.map((b) => [b.ownerId, b]));
       for (const botId of botIds) {
         const entry = observed.get(botId);
         // 契约：`exists=false` 时 balance 就是 0；条目缺失同样按 0 观测（读路径不建行）。
         const balance = entry && entry.exists ? entry.balance : 0;
-        const { refillLine, target } = robotWaterLevels(botId, top);
+        const { refillLine, target, recallLine } = robotWaterLevels(botId, top);
+        // 第九批：开局前若观测余额高于回收线，先回收至 target（防止机器人带高档余额
+        // 进入低档房）；回收后 target > refillLine，无需再补给。
+        if (entry && entry.exists && balance > recallLine) {
+          await this.applyFunding('recall', botId, target, balance, gameType, variant, playerCount);
+          continue;
+        }
         if (entry && entry.exists && balance >= refillLine) continue;
         await this.applyFunding('refill', botId, target, balance, gameType, variant, playerCount);
       }
@@ -185,11 +200,13 @@ export class RobotFunding implements SettleRobotHook {
     /** 血流 T19（spec §4.6 / D12）：变体 —— 与 ensure 同一套（`entryMultiplier` 单一门控）。 */
     variant?: MahjongVariant,
     playerCount?: number,
+    /** 第九批：本房底分；旧 outbox 条目缺失 ⇒ undefined（兼容回退 max 档，TTL 1h）。 */
+    baseScore?: number,
   ): Promise<void> {
     if (balances.length === 0) return;
     let top: number;
     try {
-      top = await this.computeTop(gameType, variant);
+      top = await this.computeTop(gameType, variant, baseScore);
     } catch (err) {
       incGame(currencyRobotEnsureFailedTotal, gameType, 1);
       this.logger.warn(
@@ -216,31 +233,39 @@ export class RobotFunding implements SettleRobotHook {
   }
 
   /**
-   * `top = max(baseScoreLevels) × entryMultiplier`（规格 §6 逐字；**读最大档**，
-   * 不是本房底分 —— 机器人在任何档位都拿同一套水位）。
+   * 第九批（本房口径）：`top = 本房 baseScore × entryMultiplier(gameType, variant)`；
+   * 仅 `baseScore === undefined`（旧 outbox 条目重放）回退 `max(baseScoreLevels) × 倍率`。
    *
-   * 血流 T19（spec §4.6 / D12 / H-4）：倍率按**变体**取 —— `entryMultiplier(gameType,
-   * variant)` 是单一门控（仅 `mahjong` + `xlch` 读血流专属键；xzdd/无变体/其它玩法逐字
-   * 不变）。ensure / afterSettle 共用这一个推导，两条边永远同一套水位。
-   *
-   * B4（2026-12-05 两变体完整平行配置 · design §6.4）：**档位也按变体**取
-   *（`baseScoreLevels(gameType, variant)` ⇒ `game.levels.mahjong.<v>`）—— top 是
-   * 「该变体的最大档 × 该变体的倍率」，两变体不再互相借用档位表。
-   *
-   * `baseScoreLevels()` 是 fail-closed 的（拿不到 ⇒ 抛 10007）⇒ 这里原样传播；
-   * 推导值 < 15（不变量的前提）同样抛 —— 两条路径的失败语义由调用方决定。
+   * - **始终先读 `baseScoreLevels(gameType, variant)`**：保留配置快照/档位表不可用即抛
+   *   10007 的既有 fail-closed 语义（冷启无快照时不得按默认倍率真动池资金）；新路径只用
+   *   本房底分，不再取 max。
+   * - 血流 T19：倍率按**变体**取（`entryMultiplier(gameType, variant)` 单一门控；
+   *   mahjong + xlch 读血流专属键；xzdd/无变体/其它玩法不变）。
+   * - 运营红线：任一档位 `baseScore × 倍率 < 15` ⇒ 该档金币场 ensure 抛错无法补机器人开局。
+   * 推导值非法/< 15 抛错 —— 失败语义由调用方决定（ensure 抛 / afterSettle fail-open）。
    */
   private async computeTop(
     gameType: GameType = DEFAULT_GAME_TYPE,
     variant?: MahjongVariant,
+    baseScore?: number,
   ): Promise<number> {
     const levels = await this.configCache.baseScoreLevels(gameType, variant);
-    const maxBaseScore = levels.reduce((max, level) => Math.max(max, level.baseScore), 0);
     const multiplier = this.configCache.entryMultiplier(gameType, variant);
-    const top = maxBaseScore * multiplier;
+    let topBase: number;
+    if (baseScore !== undefined) {
+      if (!Number.isInteger(baseScore) || baseScore <= 0) {
+        throw new Error(
+          `robot water top underivable (baseScore=${String(baseScore)} is invalid; must be a positive integer)`,
+        );
+      }
+      topBase = baseScore;
+    } else {
+      topBase = levels.reduce((max, level) => Math.max(max, level.baseScore), 0);
+    }
+    const top = topBase * multiplier;
     if (!Number.isInteger(top) || top < ROBOT_WATER_MIN_TOP) {
       throw new Error(
-        `robot water top=${top} underivable (max baseScore=${maxBaseScore} × entryMultiplier=${multiplier}; must be an integer ≥ ${ROBOT_WATER_MIN_TOP})`,
+        `robot water top underivable (baseScore=${topBase} × entryMultiplier=${multiplier}; must be an integer ≥ ${ROBOT_WATER_MIN_TOP})`,
       );
     }
     return top;

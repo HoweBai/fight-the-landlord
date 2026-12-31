@@ -107,7 +107,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     const before = await topupCount('refill');
     const failedBefore = await ensureFailedCount();
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     // 一次批量 get（不是逐座）
     expect(h.currency.get).toHaveBeenCalledTimes(1);
@@ -130,7 +130,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
   it('exists=false 时观测**恒按 0**（即使响应里 balance 字段带着非 0 值 —— 契约形状的守门）', async () => {
     h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: 999, exists: false } }));
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     const req = h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest;
     expect(req.actionId, '缺失账户的观测是 0（不借用 balance 字段）').toBe(
@@ -142,7 +142,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: 5000 } }));
     expect(5000, '夹具前提：5000 必须低于该 bot 的补给线').toBeLessThan(LEVELS.refillLine);
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.apply).toHaveBeenCalledWith({
       actionId: `rr:${BOT}:${LEVELS.target}:5000`,
@@ -159,7 +159,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
   it('余额恰在补给线上（== refillLine）⇒ 不动（判定是严格小于）', async () => {
     h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: LEVELS.refillLine } }));
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.apply).not.toHaveBeenCalled();
   });
@@ -168,7 +168,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: 20000 } }));
     const before = await topupCount('refill');
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.apply).not.toHaveBeenCalled();
     await expect(topupCount('refill')).resolves.toBe(before);
@@ -188,7 +188,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
       }),
     );
 
-    await h.svc.ensureBots([BOT, okBot, lowBot]);
+    await h.svc.ensureBots([BOT, okBot, lowBot], 'doudizhu', undefined, undefined, 1200);
 
     const applied = h.currency.apply.mock.calls.map((c) => (c[0] as CurrencyApplyRequest).actionId);
     expect(applied).toEqual([
@@ -209,7 +209,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
       new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'currency-service down'),
     );
 
-    await expect(h.svc.ensureBots([BOT])).rejects.toThrow('currency-service down');
+    await expect(h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200)).rejects.toThrow('currency-service down');
 
     expect(h.currency.apply).not.toHaveBeenCalled();
     await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
@@ -223,7 +223,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
         new CurrencyServiceError(ErrCode.E_INSUFFICIENT_FUNDS, 'insufficient'),
       );
 
-      await expect(h.svc.ensureBots([BOT])).rejects.toBeInstanceOf(CurrencyServiceError);
+      await expect(h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200)).rejects.toBeInstanceOf(CurrencyServiceError);
 
       await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
       expect(
@@ -239,9 +239,9 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     const before = await topupCount('refill');
     h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: 5000 } }));
 
-    await h.svc.ensureBots([BOT]); // 第一次：真动钱
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200); // 第一次：真动钱
     h.currency.apply.mockImplementation(applyOk(true)); // 第二次：下游回放（观测尚未可见）
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.apply).toHaveBeenCalledTimes(2);
     const first = h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest;
@@ -256,7 +256,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     const top20k = 1200 * 20;
     const expected = robotWaterLevels(BOT, top20k);
 
-    await h.svc.ensureBots([BOT]);
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
 
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:0`,
@@ -267,7 +267,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     const failedBefore = await ensureFailedCount();
     h.configCache.baseScoreLevels.mockRejectedValue(new Error('config snapshot down'));
 
-    await expect(h.svc.ensureBots([BOT])).rejects.toThrow('config snapshot down');
+    await expect(h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200)).rejects.toThrow('config snapshot down');
 
     expect(h.currency.get).not.toHaveBeenCalled();
     await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
@@ -277,7 +277,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     const small = makeHarness();
     small.configCache.baseScoreLevels.mockResolvedValue([{ name: 'tiny', baseScore: 1 }]);
 
-    await expect(small.svc.ensureBots([BOT])).rejects.toThrow(/must be an integer ≥ 15/);
+    await expect(small.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1)).rejects.toThrow(/must be an integer ≥ 15/);
 
     expect(small.currency.apply).not.toHaveBeenCalled();
   });
@@ -298,7 +298,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
     const after = LEVELS.refillLine - 100;
     const before = await topupCount('refill');
 
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }]);
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.get, '结算后以 balanceAfter 为准 —— 不需要再 get').not.toHaveBeenCalled();
     expect(h.currency.apply).toHaveBeenCalledWith({
@@ -318,7 +318,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
     const after = LEVELS.refillLine - 100;
     const before = await topupCount('refill', 'paodekuai');
 
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'paodekuai');
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'paodekuai', undefined, undefined, 1200);
 
     expect(h.currency.apply).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -333,7 +333,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
     const after = LEVELS.recallLine + 5000;
     const before = await topupCount('recall');
 
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }]);
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'doudizhu', undefined, undefined, 1200);
 
     expect(h.currency.apply).toHaveBeenCalledWith({
       actionId: `rc:${BOT}:${LEVELS.target}:${after}`,
@@ -349,7 +349,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
   });
 
   it('带内（≥补给线且≤回收线）⇒ 零动作（余额随输赢漂移的常态）', async () => {
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.target }]);
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.target }], 'doudizhu', undefined, undefined, 1200);
     expect(h.currency.apply).not.toHaveBeenCalled();
   });
 
@@ -374,7 +374,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
         h.svc.afterSettle([
           { botId: badBot, balanceAfter: bad.refillLine - 50 },
           { botId: BOT, balanceAfter: LEVELS.refillLine - 100 },
-        ]),
+        ], 'doudizhu', undefined, undefined, 1200),
         'fail-open：绝不 reject',
       ).resolves.toBeUndefined();
 
@@ -399,7 +399,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
       );
 
       await expect(
-        h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.refillLine - 1 }]),
+        h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.refillLine - 1 }], 'doudizhu', undefined, undefined, 1200),
       ).resolves.toBeUndefined();
 
       await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
@@ -416,7 +416,7 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
       h.configCache.baseScoreLevels.mockRejectedValue(new Error('config down'));
 
       await expect(
-        h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.refillLine - 1 }]),
+        h.svc.afterSettle([{ botId: BOT, balanceAfter: LEVELS.refillLine - 1 }], 'doudizhu', undefined, undefined, 1200),
       ).resolves.toBeUndefined();
 
       expect(h.currency.apply).not.toHaveBeenCalled();
@@ -429,12 +429,12 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
 
   it('确定性锚：同一 (botId, balanceAfter) 的 actionId 与 ensure 路径同构（rr 族同形）', async () => {
     const after = LEVELS.refillLine - 100;
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }]);
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'doudizhu', undefined, undefined, 1200);
     const fromAfterSettle = (h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId;
 
     const h2 = makeHarness();
     h2.currency.get.mockImplementation(getReturns({ [BOT]: { balance: after } }));
-    await h2.svc.ensureBots([BOT]);
+    await h2.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
     const fromEnsure = (h2.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId;
 
     expect(fromEnsure, '同 (botId, target, 观测) ⇒ 同 actionId —— 两条路径的幂等锚是同一个').toBe(
@@ -449,21 +449,24 @@ describe('RobotFunding.afterSettle：结算后动作（规格 §7 下半；fail-
  * 其它玩法逐字不变（默认倍率 10）。
  */
 describe('RobotFunding：血流 T19 —— xlch 水位按变体倍率（spec §4.6 / D12 / H-4）', () => {
-  it('ensureBots(..., "mahjong", "xlch") ⇒ top = maxBaseScore × xlch 倍率（不是麻将普通倍率）', async () => {
+  it('ensureBots(..., "mahjong", "xlch") ⇒ top = 本房 baseScore × xlch 倍率（不取 max 档/不是麻将普通倍率）', async () => {
     const h = makeHarness();
     // 变体专属倍率（2026-12-05 两变体平行：单一门控读 `game.mahjong.<v>.entryMultiplier`）。
     h.configCache.entryMultiplier.mockImplementation((_g: string, v?: string) =>
       v === 'xlch' ? 30 : 10,
     );
-    const top = 1200 * 30; // max(baseScoreLevels 种子档位) × xlch 倍率
+    // 判别：快照 max 档更高（480），top 仍按传入本房底分 15 × xlch 倍率 30 = 450。
+    h.configCache.baseScoreLevels.mockResolvedValue([{ name: 'higher', baseScore: 480 }]);
+    const top = 15 * 30;
     const expected = robotWaterLevels(BOT, top);
 
-    await h.svc.ensureBots([BOT], 'mahjong', 'xlch');
+    await h.svc.ensureBots([BOT], 'mahjong', 'xlch', undefined, 15);
 
     expect(h.configCache.entryMultiplier, '变体必须穿到 entryMultiplier（单一门控）').toHaveBeenCalledWith(
       'mahjong',
       'xlch',
     );
+    expect(h.configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:0`,
     );
@@ -474,10 +477,11 @@ describe('RobotFunding：血流 T19 —— xlch 水位按变体倍率（spec §4
     h.configCache.entryMultiplier.mockImplementation((_g: string, v?: string) =>
       v === 'xlch' ? 30 : 10,
     );
-    const levels = robotWaterLevels(BOT, 1200 * 30);
+    h.configCache.baseScoreLevels.mockResolvedValue([{ name: 'higher', baseScore: 480 }]);
+    const levels = robotWaterLevels(BOT, 15 * 30);
     const after = levels.refillLine - 100;
 
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xlch');
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xlch', undefined, 15);
 
     expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xlch');
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
@@ -490,16 +494,17 @@ describe('RobotFunding：血流 T19 —— xlch 水位按变体倍率（spec §4
     h.configCache.entryMultiplier.mockImplementation((_g: string, v?: string) =>
       v === 'xlch' ? 30 : 10,
     );
-    const expected = robotWaterLevels(BOT, 1200 * 10); // 普通倍率 10
+    h.configCache.baseScoreLevels.mockResolvedValue([{ name: 'higher', baseScore: 480 }]);
+    const expected = robotWaterLevels(BOT, 15 * 10); // 普通倍率 10
 
-    await h.svc.ensureBots([BOT], 'mahjong', 'xzdd');
+    await h.svc.ensureBots([BOT], 'mahjong', 'xzdd', undefined, 15);
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:0`,
     );
     expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xzdd');
 
     h.currency.apply.mockClear();
-    await h.svc.ensureBots([BOT], 'mahjong');
+    await h.svc.ensureBots([BOT], 'mahjong', undefined, undefined, 15);
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:0`,
     );
@@ -509,17 +514,17 @@ describe('RobotFunding：血流 T19 —— xlch 水位按变体倍率（spec §4
     );
   });
 
-  it('doudizhu / paodekuai 调用形状不变：倍率仍为 10（与现状同值）', async () => {
+  it('doudizhu / paodekuai：本房底分 1200 × 倍率 10 = 12000（调用形状不变）', async () => {
     const h = makeHarness();
     const expected = robotWaterLevels(BOT, 1200 * 10);
 
-    await h.svc.ensureBots([BOT], 'doudizhu');
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:0`,
     );
 
     h.currency.apply.mockClear();
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: 5000 }], 'paodekuai');
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: 5000 }], 'paodekuai', undefined, undefined, 1200);
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${expected.target}:5000`,
     );
@@ -536,7 +541,7 @@ describe('RobotFunding：水位按玩法取档位/倍率（2026-10-24 平行化�
       gameType === 'paodekuai' ? 20 : 10,
     );
 
-    await h.svc.ensureBots([BOT], 'paodekuai');
+    await h.svc.ensureBots([BOT], 'paodekuai', undefined, undefined, 15);
     const pdkTop = 15 * 20;
     expect(h.currency.apply.mock.calls[0]![0].actionId).toBe(
       `rr:${BOT}:${robotWaterLevels(BOT, pdkTop).target}:0`,
@@ -544,7 +549,7 @@ describe('RobotFunding：水位按玩法取档位/倍率（2026-10-24 平行化�
     expect(h.currency.apply.mock.calls[0]![0].gameType).toBe('paodekuai');
 
     h.currency.apply.mockClear();
-    await h.svc.ensureBots([BOT], 'doudizhu');
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
     const ddzTop = 1200 * 10;
     expect(h.currency.apply.mock.calls[0]![0].actionId).toBe(
       `rr:${BOT}:${robotWaterLevels(BOT, ddzTop).target}:0`,
@@ -554,36 +559,31 @@ describe('RobotFunding：水位按玩法取档位/倍率（2026-10-24 平行化�
   it('A1：补款与 ensure 失败按 game_type 计数', async () => {
     const h = makeHarness();
     const beforeRefill = await topupCount('refill', 'paodekuai');
-    await h.svc.ensureBots(['bot-1'], 'paodekuai');
+    await h.svc.ensureBots(['bot-1'], 'paodekuai', undefined, undefined, 15);
     expect(await topupCount('refill', 'paodekuai')).toBe(beforeRefill + 1);
 
     const beforeFailed = await ensureFailedCount('paodekuai');
     h.currency.get.mockRejectedValueOnce(new Error('down'));
-    await h.svc.ensureBots(['bot-2'], 'paodekuai').catch(() => undefined);
+    await h.svc.ensureBots(['bot-2'], 'paodekuai', undefined, undefined, 15).catch(() => undefined);
     expect(await ensureFailedCount('paodekuai')).toBe(beforeFailed + 1);
   });
 });
 
 /**
- * B4（麻将两变体完整平行配置）：`computeTop = max(baseScoreLevels(gameType, variant)) ×
- * entryMultiplier(gameType, variant)` —— 两条边（ensure / afterSettle）同一套变体档位×倍率。
+ * B4（麻将两变体完整平行配置 · 第九批）：两条边（ensure / afterSettle）同一套
+ * `本房 baseScore × entryMultiplier(gameType, variant)`。
  *
- * 判别值：xlch 档位 max(15,80)×10=800；xzdd 档位 max(5,10)×25=250（两套都不同值，
- * 任一侧漏传 variant 都会落到 [].top 不可推导或错 target ⇒ 红）。
+ * 判别：mock 的档位表 max 刻意给得更高（xlch 1200 / xzdd 480），但 top 仍按传入底分
+ * 80×10=800 / 10×25=250 计算（旧「取 max 档」实现会得 12000/12000 ⇒ 红）；任一侧漏传
+ * variant 会读错倍率 ⇒ target 不同。
  */
-describe('RobotFunding：B4 变体档位 × 变体倍率（ensure/afterSettle 同套）', () => {
+describe('RobotFunding：B4 变体倍率 × 本房底分（ensure/afterSettle 同套，不取 max 档）', () => {
   function variantTop(h: FundingHarness): void {
     h.configCache.baseScoreLevels.mockImplementation(async (_g?: string, v?: string) =>
       v === 'xlch'
-        ? [
-            { name: 'B', baseScore: 15 },
-            { name: 'C', baseScore: 80 },
-          ]
+        ? [{ name: 'C', baseScore: 1200 }]
         : v === 'xzdd'
-          ? [
-              { name: 'A', baseScore: 5 },
-              { name: 'B', baseScore: 10 },
-            ]
+          ? [{ name: 'B', baseScore: 480 }]
           : [],
     );
     h.configCache.entryMultiplier.mockImplementation((_g?: string, v?: string) =>
@@ -591,12 +591,12 @@ describe('RobotFunding：B4 变体档位 × 变体倍率（ensure/afterSettle �
     );
   }
 
-  it('xlch：max(15,80)×10=800 ⇒ ensure 的水位/actionId 按 xlch 档位与倍率', async () => {
+  it('xlch：本房 80×10=800 ⇒ ensure 的水位/actionId 按 xlch 倍率与传入底分（非 max 1200）', async () => {
     const h = makeHarness();
     variantTop(h);
     const expected = robotWaterLevels(BOT, 800);
 
-    await h.svc.ensureBots([BOT], 'mahjong', 'xlch');
+    await h.svc.ensureBots([BOT], 'mahjong', 'xlch', undefined, 80);
 
     expect(h.configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xlch');
     expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xlch');
@@ -605,18 +605,276 @@ describe('RobotFunding：B4 变体档位 × 变体倍率（ensure/afterSettle �
     );
   });
 
-  it('xzdd：max(5,10)×25=250 ⇒ afterSettle 沿用同一套变体档位×倍率', async () => {
+  it('xzdd：本房 10×25=250 ⇒ afterSettle 沿用同一套变体倍率 × 本房底分', async () => {
     const h = makeHarness();
     variantTop(h);
     const levels = robotWaterLevels(BOT, 250);
     const after = levels.refillLine - 100;
 
-    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xzdd');
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'mahjong', 'xzdd', undefined, 10);
 
     expect(h.configCache.baseScoreLevels).toHaveBeenCalledWith('mahjong', 'xzdd');
     expect(h.configCache.entryMultiplier).toHaveBeenCalledWith('mahjong', 'xzdd');
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${levels.target}:${after}`,
+    );
+  });
+});
+
+
+describe('RobotFunding（第九批）：本房 baseScore 校验、旧 outbox 回退与低档房水位', () => {
+  it('ensureBots 缺 baseScore ⇒ 抛 ensureBots requires room baseScore + 指标 + 不调 get/apply', async () => {
+    const h = makeHarness();
+    const failedBefore = await ensureFailedCount();
+    await expect(h.svc.ensureBots([BOT])).rejects.toThrow(/ensureBots requires room baseScore/);
+    expect(h.currency.get).not.toHaveBeenCalled();
+    expect(h.currency.apply).not.toHaveBeenCalled();
+    await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
+  });
+
+  it('baseScore 非正整数 ⇒ 抛 top underivable；baseScore=1×倍率10 ⇒ 抛 must be an integer ≥ 15', async () => {
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      const h = makeHarness();
+      await expect(
+        h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, bad as never),
+      ).rejects.toThrow(/baseScore=.*invalid/);
+      expect(h.currency.get).not.toHaveBeenCalled();
+    }
+    const h = makeHarness();
+    await expect(
+      h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1),
+    ).rejects.toThrow(/must be an integer ≥ 15/);
+    expect(h.currency.apply).not.toHaveBeenCalled();
+  });
+
+  it('computeTop 仍先读 baseScoreLevels（配置不可用 fail-closed）：带 baseScore 时 levels 抛 ⇒ ensure 抛 + 指标', async () => {
+    const h = makeHarness();
+    h.configCache.baseScoreLevels.mockRejectedValue(new Error('config snapshot down'));
+    const failedBefore = await ensureFailedCount();
+    await expect(
+      h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200),
+    ).rejects.toThrow('config snapshot down');
+    expect(h.currency.get).not.toHaveBeenCalled();
+    await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
+  });
+
+  it('旧 outbox 回退：afterSettle 无 baseScore ⇒ 沿用 max(levels)×倍率（top=12000）', async () => {
+    const h = makeHarness();
+    h.configCache.baseScoreLevels.mockResolvedValue([{ name: 'high', baseScore: 1200 }]);
+    const after = LEVELS.refillLine - 100;
+    await h.svc.afterSettle([{ botId: BOT, balanceAfter: after }], 'doudizhu');
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${LEVELS.target}:${after}`,
+    );
+  });
+
+  it('低档房（baseScore=15、倍率 10 ⇒ top=150）：ensure 补到低档 target；afterSettle 同套低档水位', async () => {
+    const lowLevels = robotWaterLevels(BOT, 150);
+    // 判别：默认档位桩 max=1200（top 12000）远大于低档 150；旧实现会用 12000 的 target。
+    expect(lowLevels.target).not.toBe(LEVELS.target);
+    const h = makeHarness();
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 15);
+    expect(h.currency.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId: `rr:${BOT}:${lowLevels.target}:0`,
+        entries: [
+          { ownerId: ROBOT_POOL_OWNER_ID, ownerType: 'robot', delta: -lowLevels.target },
+          { ownerId: BOT, ownerType: 'robot', delta: lowLevels.target },
+        ],
+      }),
+    );
+
+    const h2 = makeHarness();
+    const afterLow = lowLevels.refillLine - 1;
+    await h2.svc.afterSettle([{ botId: BOT, balanceAfter: afterLow }], 'doudizhu', undefined, undefined, 15);
+    expect((h2.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${lowLevels.target}:${afterLow}`,
+    );
+
+    const h3 = makeHarness();
+    const afterHigh = lowLevels.recallLine + 100;
+    await h3.svc.afterSettle([{ botId: BOT, balanceAfter: afterHigh }], 'doudizhu', undefined, undefined, 15);
+    expect((h3.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rc:${BOT}:${lowLevels.target}:${afterHigh}`,
+    );
+  });
+});
+
+describe('RobotFunding（第九批）：ensureBots 开局前回收超额', () => {
+  it('观测 > recallLine ⇒ 仅一次 rc 回收至 target（池方向、ownerType、topup recall +1、不追加 refill）', async () => {
+    const h = makeHarness();
+    const observed = LEVELS.recallLine + 5000;
+    const x = observed - LEVELS.target;
+    h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: observed } }));
+    const recallBefore = await topupCount('recall');
+    const refillBefore = await topupCount('refill');
+    const failedBefore = await ensureFailedCount();
+
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+
+    expect(h.currency.apply).toHaveBeenCalledTimes(1);
+    expect(h.currency.apply).toHaveBeenCalledWith({
+      actionId: `rc:${BOT}:${LEVELS.target}:${observed}`,
+      source: 'robot_pool',
+      refId: BOT,
+      gameType: 'doudizhu',
+      entries: [
+        { ownerId: BOT, ownerType: 'robot', delta: -x },
+        { ownerId: ROBOT_POOL_OWNER_ID, ownerType: 'robot', delta: x },
+      ],
+    });
+    await expect(topupCount('recall')).resolves.toBe(recallBefore + 1);
+    await expect(topupCount('refill')).resolves.toBe(refillBefore);
+    await expect(ensureFailedCount()).resolves.toBe(failedBefore);
+  });
+
+  it('边界：balance === recallLine ⇒ 不回收（≥refillLine 跳过，零 apply）；exists=false 巨大 balance 仍按 0 补', async () => {
+    const h = makeHarness();
+    h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: LEVELS.recallLine } }));
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+    expect(h.currency.apply).not.toHaveBeenCalled();
+
+    const h2 = makeHarness();
+    h2.currency.get.mockImplementation(
+      getReturns({ [BOT]: { balance: 999_999, exists: false } }),
+    );
+    await h2.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+    expect((h2.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${LEVELS.target}:0`,
+    );
+  });
+
+  it('混合批次顺序：high(rc) / missing(rr) / ok(skip) / low(rr)', async () => {
+    const h = makeHarness();
+    const highBot = 'bot-high';
+    const missingBot = 'bot-missing';
+    const okBot = 'bot-ok';
+    const lowBot = 'bot-low';
+    const high = robotWaterLevels(highBot, TOP);
+    const missing = robotWaterLevels(missingBot, TOP);
+    const ok = robotWaterLevels(okBot, TOP);
+    const low = robotWaterLevels(lowBot, TOP);
+    const highObserved = high.recallLine + 10;
+    h.currency.get.mockImplementation(async (req: { ownerIds: string[] }) => ({
+      balances: req.ownerIds.map((ownerId) => ({
+        ownerId,
+        balance:
+          ownerId === highBot
+            ? highObserved
+            : ownerId === okBot
+              ? ok.refillLine
+              : ownerId === lowBot
+                ? low.refillLine - 1
+                : 0,
+        exists: ownerId !== missingBot,
+      })),
+    }));
+    await h.svc.ensureBots(
+      [highBot, missingBot, okBot, lowBot],
+      'doudizhu',
+      undefined,
+      undefined,
+      1200,
+    );
+    expect(
+      h.currency.apply.mock.calls.map((c) => (c[0] as CurrencyApplyRequest).actionId),
+    ).toEqual([
+      `rc:${highBot}:${high.target}:${highObserved}`,
+      `rr:${missingBot}:${missing.target}:0`,
+      `rr:${lowBot}:${low.target}:${low.refillLine - 1}`,
+    ]);
+  });
+
+  it('回收 apply 失败（14001）⇒ ensure 抛 + 指标 + 日志点名池；replayed=true ⇒ 不重复计 recall', async () => {
+    const records = installSink();
+    try {
+      const h = makeHarness();
+      h.currency.get.mockImplementation(
+        getReturns({ [BOT]: { balance: LEVELS.recallLine + 5000 } }),
+      );
+      h.currency.apply.mockRejectedValue(
+        new CurrencyServiceError(ErrCode.E_INSUFFICIENT_FUNDS, 'insufficient'),
+      );
+      const failedBefore = await ensureFailedCount();
+      await expect(
+        h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200),
+      ).rejects.toBeInstanceOf(CurrencyServiceError);
+      await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
+      expect(records.some((r) => r.msg.includes('14001') && r.msg.includes('pool'))).toBe(true);
+    } finally {
+      restoreLogger();
+    }
+
+    const h2 = makeHarness();
+    h2.currency.get.mockImplementation(
+      getReturns({ [BOT]: { balance: LEVELS.recallLine + 5000 } }),
+    );
+    h2.currency.apply.mockImplementation(applyOk(true));
+    const recallBefore = await topupCount('recall');
+    await h2.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+    expect(h2.currency.apply).toHaveBeenCalledTimes(1);
+    await expect(topupCount('recall')).resolves.toBe(recallBefore);
+  });
+
+  it('确定性锚：ensure 回收与 afterSettle 回收同 (bot,target,observed) ⇒ 同 rc actionId', async () => {
+    const observed = LEVELS.recallLine + 5000;
+    const h = makeHarness();
+    h.currency.get.mockImplementation(getReturns({ [BOT]: { balance: observed } }));
+    await h.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+    const fromEnsure = (h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId;
+
+    const h2 = makeHarness();
+    await h2.svc.afterSettle([{ botId: BOT, balanceAfter: observed }], 'doudizhu', undefined, undefined, 1200);
+    const fromAfterSettle = (h2.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId;
+    expect(fromEnsure).toBe(fromAfterSettle);
+  });
+});
+
+describe('RobotFunding（第九批）：玩家数/玩法/同 bot 不同房间覆盖', () => {
+  it('playerCount 2/3/4 与玩法字段透传到 currency.apply', async () => {
+    for (const [gameType, variant, playerCount, baseScore] of [
+      ['doudizhu', undefined, 3, 1200],
+      ['paodekuai', undefined, 2, 15],
+      ['paodekuai', undefined, 4, 15],
+      ['mahjong', 'xlch', 4, 15],
+    ] as const) {
+      const h = makeHarness();
+      await h.svc.ensureBots([BOT], gameType, variant, playerCount, baseScore);
+      const req = h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest;
+      expect(req.gameType, `${gameType}/${playerCount}`).toBe(gameType);
+      expect(req.playerCount).toBe(playerCount);
+      if (gameType === 'mahjong') expect(req.gameVariant).toBe('xlch');
+      else expect('gameVariant' in req).toBe(false);
+    }
+  });
+
+  it('同一 bot 不同房间底分（15 vs 1200）⇒ 不同 target/actionId（幂等锚互不混淆）', async () => {
+    const hLow = makeHarness();
+    await hLow.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 15);
+    const lowReq = hLow.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest;
+    const hHigh = makeHarness();
+    await hHigh.svc.ensureBots([BOT], 'doudizhu', undefined, undefined, 1200);
+    const highReq = hHigh.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest;
+    expect(lowReq.actionId).not.toBe(highReq.actionId);
+    expect(lowReq.actionId).toContain(`:${robotWaterLevels(BOT, 150).target}:`);
+    expect(highReq.actionId).toContain(`:${LEVELS.target}:`);
+  });
+
+  it('变体倍率按玩法/变体区分：同底分 15 下 xlch(×20)=300 与 xzdd(×10)=150 的 target 不同', async () => {
+    const h = makeHarness();
+    h.configCache.entryMultiplier.mockImplementation((g?: string, v?: string) =>
+      g === 'mahjong' && v === 'xlch' ? 20 : 10,
+    );
+    await h.svc.ensureBots([BOT], 'mahjong', 'xlch', undefined, 15);
+    const xlchTarget = robotWaterLevels(BOT, 300).target;
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${xlchTarget}:0`,
+    );
+    h.currency.apply.mockClear();
+    await h.svc.ensureBots([BOT], 'mahjong', 'xzdd', undefined, 15);
+    const xzddTarget = robotWaterLevels(BOT, 150).target;
+    expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
+      `rr:${BOT}:${xzddTarget}:0`,
     );
   });
 });
