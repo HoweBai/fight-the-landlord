@@ -371,3 +371,23 @@
 | M4 | Minor | `admin-policy.ts` 文件头规则清单未提 P15（及既有 P14） | 已补 P14/P15（纯注释）。 |
 
 审查核实通过项：管理 logout 先剥后注/路径限定/policy P15 精确与 P9 fail-closed/限流写桶豁免/缺头 503/单会话 Lua 严格解析/幂等/不递增版本/无 DB 写入；玩家登出发布时机/失败 warn/access 失败 503 不发布/解析严格/按 userId+jti 精准踢线/既有三 reason 与帧语义不变/客户端静默清场与 signOut 竞态；文档/台账同步且无新配置键/错误码/迁移/Redis 键/跨服务 import；既有断言未弱化。审查实跑定向测试与静态闸/探针全绿（config-service 60、api-gateway 390、user-service 58、protocol messages 56、client 11、verify-admin-static 1231、verify-monitoring 303、各 admin 探针通过）；全量命令与 lint 由实现方全量验证补齐。详见交付报告与 spec §8。
+
+## 执行状态
+
+- [x] Task 1–11 按 TDD 红→绿→独立 commit 完成（提交：`4533616` protocol、`5cbe63b`/`9c2b385` config-service、`ddaab7b`/`c7c4861`/`c91a639` gateway、`9354e8a` user-service、`7799b84` gateway 订阅/踢线、`1e484c9` client、`229f0ea` admin UI/闸/探针、`169160b` 文档台账）。
+- [x] 独立代码审查（`0d723d8..HEAD`）：Critical 0 / Important 0；Minor M1–M4 已修并提交 `5342353`。
+- [x] 全量验证（2026-12-31）：
+  - `packages/protocol`：46 文件 / 564 测试通过；lint 通过（改动后已 `build`）。
+  - `packages/shared`：74 文件 / 886 测试 + hz-performance 1 测试通过；lint 通过。
+  - `packages/config-service`：28 passed / 1 skipped 文件，567 passed / 3 skipped 测试（Redis 契约 opt-in skip）；lint 通过。
+  - `packages/user-service`：40 passed / 1 skipped 文件，620 passed / 1 skipped 测试（Redis 契约 opt-in skip）；lint 通过。
+  - `packages/api-gateway`：30 passed / 1 skipped 文件，586 passed / 1 skipped 测试（Redis 契约 opt-in skip）；lint 通过。
+  - `apps/client`：189 passed / 2 skipped 文件，2621 passed / 2 skipped 测试；lint 通过。
+  - `packages/payment-service`：19 文件 / 470 测试通过；lint 通过。
+  - `packages/room-service`：75 文件 / 1259 测试通过；lint 通过。
+  - `packages/robot-service`：19 文件 / 160 测试通过；lint 通过。
+  - `packages/currency-service`：56 文件 / 633 测试通过；lint 通过。
+  - `tools/conformance`：8 文件 / 85 测试通过；lint 通过（未改 conformance 源码，无 Docker 不跑真栈）。
+  - 静态闸/探针：`verify-admin-static.mjs` 1231 checks、`admin-players-probe.mjs`（含登出四态）、`admin-config-tabs-probe.mjs`、`verify-monitoring.mjs` 303 checks、`admin-agents-probe.mjs`、`admin-mahjong-subtabs-probe.mjs` 全部通过。
+  - 环境边界：无 `REDIS_CONTRACT_URL`（Redis 契约测试 skip 未执行）；无 Docker 未跑真栈 conformance；Windows 偶发超时（protocol `robot-availability-wiring.gate.test.ts`、并行跑 payment/room 时）已单独重跑/串行重跑确认通过，最终全量串行通过。
+- [x] 工作区干净；未推送、未部署、未打 tag、未合并 master。
