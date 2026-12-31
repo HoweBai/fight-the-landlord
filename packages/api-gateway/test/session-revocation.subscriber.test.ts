@@ -55,6 +55,25 @@ describe('session-revocation.subscriber', () => {
       reason: 'logout',
       jti: 'jti-1',
     });
+    const withSid = parseSessionRevocationEvent(
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: 'sid-1' }),
+    );
+    expect(withSid).toEqual({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+      sid: 'sid-1',
+    });
+    expect(
+      parseSessionRevocationEvent(
+        JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1' }),
+      ),
+    ).not.toHaveProperty('sid');
+    expect(
+      parseSessionRevocationEvent(
+        JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' }),
+      ),
+    ).toEqual({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' });
 
     const bad = [
       'not-json',
@@ -67,7 +86,12 @@ describe('session-revocation.subscriber', () => {
       JSON.stringify({ userId: 'u1', reason: 'logout', jti: '' }),
       JSON.stringify({ userId: 'u1', reason: 'logout', jti: 1 }),
       JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', version: 1 }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '' }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: 1 }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: null }),
       JSON.stringify({ userId: 'u1', reason: 'password_changed', jti: 'jti-1' }),
+      JSON.stringify({ userId: 'u1', reason: 'password_changed', version: 1, sid: 'sid-1' }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', sid: 'sid-1' }),
       JSON.stringify({ userId: 'u1', reason: 'other', jti: 'jti-1' }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: -1 }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: 1.5 }),
@@ -91,11 +115,16 @@ describe('session-revocation.subscriber', () => {
     conn.emitEvent('message', 'session:revoked', JSON.stringify(event));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(event);
 
-    // 第七批：合法 logout 事件通过解析并调 proxy
+    // 第七批 + 第八批：合法 logout 事件（含/不含 sid）通过解析并调 proxy
     proxy.kickUserForRevocation.mockClear();
     const logoutEvent = { userId: 'u1', reason: 'logout', jti: 'jti-1' };
     conn.emitEvent('message', 'session:revoked', JSON.stringify(logoutEvent));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(logoutEvent);
+
+    proxy.kickUserForRevocation.mockClear();
+    const logoutWithSid = { userId: 'u1', reason: 'logout', jti: 'jti-1', sid: 'sid-1' };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(logoutWithSid));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(logoutWithSid);
 
     // 缺 jti 的 logout 被忽略并 warn
     proxy.kickUserForRevocation.mockClear();
@@ -192,6 +221,29 @@ describe('session-revocation.subscriber', () => {
       userId: 'u1',
       reason: 'logout',
       jti: 'jti-1',
+    });
+
+    proxyA.kickUserForRevocation.mockClear();
+    proxyB.kickUserForRevocation.mockClear();
+    const logoutSidRaw = JSON.stringify({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+      sid: 'sid-1',
+    });
+    connA.emitEvent('message', 'session:revoked', logoutSidRaw);
+    connB.emitEvent('message', 'session:revoked', logoutSidRaw);
+    expect(proxyA.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+      sid: 'sid-1',
+    });
+    expect(proxyB.kickUserForRevocation).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'logout',
+      jti: 'jti-1',
+      sid: 'sid-1',
     });
   });
 

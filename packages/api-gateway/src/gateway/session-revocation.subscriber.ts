@@ -9,7 +9,8 @@ import { ProxyGateway } from './proxy.gateway';
  * 频道与载荷由 spec D6/D7/D8 钉死（user-service 持有同字面量，服务之间不互相 import）：
  *  - channel: `session:revoked`
  *  - payload: `{ userId, reason: 'password_changed' | 'password_reset' | 'banned', version? }`
- *    或登出 `{ userId, reason: 'logout', jti: '<access jti>' }`（无 version，按 userId+jti 精准踢本地 WS）
+ *    或登出 `{ userId, reason: 'logout', jti: '<access jti>', sid? }`（无 version；新令牌带会话族 sid，
+ *    网关按 userId +（sid 相等或 jti 精确）踢本地 WS；旧事件无 sid 回退 jti）
  *
  * ⚠️ **独立 Redis 连接**：共享 `REDIS` provider 被 SessionGuard/限流/WS 名额共用，
  * 向它 subscribe 会进入订阅模式、使鉴权/限流命令失败（config-cache 既有警告）。
@@ -28,6 +29,7 @@ export interface SessionRevocationEvent {
   reason: SessionRevocationReason;
   version?: number;
   jti?: string;
+  sid?: string;
 }
 
 export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent | null {
@@ -38,7 +40,13 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const p = parsed as { userId?: unknown; reason?: unknown; version?: unknown; jti?: unknown };
+  const p = parsed as {
+    userId?: unknown;
+    reason?: unknown;
+    version?: unknown;
+    jti?: unknown;
+    sid?: unknown;
+  };
   if (typeof p.userId !== 'string' || p.userId.length === 0) return null;
   const reason = p.reason;
   if (
@@ -58,9 +66,15 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
   if (reason === 'logout') {
     if (typeof p.jti !== 'string' || p.jti.length === 0) return null;
     if (p.version !== undefined) return null;
-    return { userId: p.userId, reason: 'logout', jti: p.jti };
+    if (p.sid !== undefined && (typeof p.sid !== 'string' || p.sid.length === 0)) return null;
+    return {
+      userId: p.userId,
+      reason: 'logout',
+      jti: p.jti,
+      ...(p.sid !== undefined ? { sid: p.sid } : {}),
+    };
   }
-  if (p.jti !== undefined) return null;
+  if (p.jti !== undefined || p.sid !== undefined) return null;
   return {
     userId: p.userId,
     reason,
