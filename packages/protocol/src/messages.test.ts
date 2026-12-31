@@ -51,6 +51,47 @@ describe('message type inventory', () => {
   });
 });
 
+describe('system.error reason（会话/权限实时失效闭环）', () => {
+  const base = { code: 10004, message: '登录状态已失效，请重新登录' };
+
+  it('无 reason 仍通过（旧服务端/普通 system.error 兼容）', () => {
+    expect(() =>
+      validateOutbound({ type: 'system.error', version: 0, payload: { ...base } }),
+    ).not.toThrow();
+    expect(() =>
+      validateInbound('system.error', { version: 0, payload: { ...base } }),
+    ).not.toThrow();
+  });
+
+  it('reason=revoked / banned 通过（主动踢线）', () => {
+    for (const reason of ['revoked', 'banned'] as const) {
+      expect(() =>
+        validateOutbound({ type: 'system.error', version: 0, payload: { ...base, reason } }),
+      ).not.toThrow();
+      expect(() =>
+        validateInbound('system.error', { version: 0, payload: { ...base, reason } }),
+      ).not.toThrow();
+    }
+  });
+
+  it('非法 reason 抛 ProtocolError（不得静默接受未知语义）', () => {
+    for (const reason of ['other', '', 1, null]) {
+      expect(() =>
+        validateOutbound({ type: 'system.error', version: 0, payload: { ...base, reason } }),
+      ).toThrow(ProtocolError);
+      expect(() =>
+        validateInbound('system.error', { version: 0, payload: { ...base, reason } }),
+      ).toThrow(ProtocolError);
+    }
+  });
+
+  it('system.warning 不受影响（仍为 {code,message}）', () => {
+    expect(() =>
+      validateOutbound({ type: 'system.warning', version: 0, payload: { code: 10007, message: 'x' } }),
+    ).not.toThrow();
+  });
+});
+
 describe('RPC pattern inventory (docs/design.md §4.2, N20/P4)', () => {
   /**
    * 判据是**逐字**的：`@MessagePattern` 与 `ClientProxy.send()` 两端都 import 这些常量，

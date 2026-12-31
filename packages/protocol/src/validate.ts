@@ -1446,6 +1446,14 @@ export function validateOutbound(msg: unknown): ServerMessage {
       if (!isObj(p)) throw new ProtocolError('$.payload must be an object');
       assertNum(p.code, '$.payload.code');
       assertStr(p.message, '$.payload.message');
+      if (
+        type === 'system.error' &&
+        p.reason !== undefined &&
+        p.reason !== 'revoked' &&
+        p.reason !== 'banned'
+      ) {
+        throw new ProtocolError("$.payload.reason must be 'revoked' | 'banned'");
+      }
       break;
     }
     default: {

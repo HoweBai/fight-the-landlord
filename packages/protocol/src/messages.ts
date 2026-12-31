@@ -135,7 +135,16 @@ export type ServerMessage =
         source?: 'pass' | 'credit' | 'none' | 'unknown';
       };
     }
-  | { type: 'system.error'; version: number; payload: { code: number; message: string } }
+  | {
+      type: 'system.error';
+      version: number;
+      payload: {
+        code: number;
+        message: string;
+        /** 主动踢线语义（可选；旧服务端/普通系统错误缺省）：revoked=会话被撤销，banned=封禁踢线。 */
+        reason?: 'revoked' | 'banned';
+      };
+    }
   | { type: 'system.warning'; version: number; payload: { code: number; message: string } };
 
 export type ServerMessageType = ServerMessage['type'];
