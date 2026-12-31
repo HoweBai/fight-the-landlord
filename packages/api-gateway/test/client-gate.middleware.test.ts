@@ -40,6 +40,7 @@ import { createCapturingSink, createRedactingLogger, metricsRegistry } from '@fi
 import { ClientGateMiddleware, CLIENT_PLATFORM_HEADER } from '../src/auth/client-gate.middleware';
 import { ClientGateService } from '../src/auth/client-gate.service';
 import { AdminAuthMiddleware } from '../src/auth/admin.middleware';
+import { AdminSessionGuard } from '../src/auth/admin-session.guard';
 import { JwtMiddleware } from '../src/auth/jwt.middleware';
 import { SessionGuard } from '../src/auth/session.guard';
 import { ConfigCacheService } from '../src/config/config-cache.service';
@@ -392,6 +393,7 @@ const mockSession = { isActive: vi.fn(async () => true) };
     ClientGateService,
     { provide: JwtService, useValue: mockJwt },
     { provide: SessionGuard, useValue: mockSession },
+    { provide: AdminSessionGuard, useValue: { isActive: async () => true } },
   ],
 })
 class ClientGateProbeModule implements NestModule {

@@ -1,4 +1,4 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
+import { Injectable, NestMiddleware, ServiceUnavailableException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response, NextFunction } from 'express';
 import { createHash } from 'crypto';
@@ -13,6 +13,8 @@ import { isAdminLoginPath, isAdminPath, requestPath } from './public-paths';
 // ⚠️ 值导入：与玩家侧共用**同一份** 401/403 契约信封（§11.1）；同族错误形态集中在一处。
 import { CodedForbidden, CodedUnauthorized } from './jwt.middleware';
 import { ADMIN_ROLES, authorizeAdmin, normalizeAdminPath } from './admin-policy';
+// ⚠️ 值导入：Nest DI 需要运行期类令牌（`import type` 会被擦除 ⇒ 容器启动即崩）。
+import { AdminSessionGuard } from './admin-session.guard';
 
 /**
  * ③ T5（规格 §2.10）：管理面鉴权中间件 —— 网关侧管理面的**单点授权**（角色矩阵只在网关执行；
@@ -68,6 +70,8 @@ export class AdminAuthMiddleware implements NestMiddleware {
       process.env.ADMIN_JWT_SECRET || process.env.JWT_SECRET || 'dev-secret-change-in-production',
   });
 
+  constructor(private readonly adminSessions: AdminSessionGuard) {}
+
   async use(req: Request, _res: Response, next: NextFunction): Promise<void> {
     const path = requestPath(req);
     // ⓪ 归一：**射程只到第 6 步**（豁免/限流桶用原值；管辖识别大小写不敏感 —— 见类注释 0、N1 与 ⚙️20）。
@@ -109,16 +113,38 @@ export class AdminAuthMiddleware implements NestMiddleware {
       throw new CodedUnauthorized(ErrCode.TOKEN_INVALID, 'Invalid or expired admin token');
     }
 
-    // ⑤ claims 校验（⚙️4）：身份要素齐全且角色在四值白名单内，否则与验签失败同一句话。
-    const { sub, username, role } = payload ?? {};
+    // ⑤ claims 校验（⚙️4 + 第五批）：身份要素齐全、角色在四值白名单内、且带
+    //    `jti`(非空 string) 与 `ver`(非负安全整数)；否则与验签失败同一句话（旧令牌全员重登一次）。
+    const { sub, username, role, jti, ver } = payload ?? {};
     if (
       typeof sub !== 'string' ||
       sub.length === 0 ||
       typeof username !== 'string' ||
       username.length === 0 ||
       typeof role !== 'string' ||
-      !(ADMIN_ROLES as readonly string[]).includes(role)
+      !(ADMIN_ROLES as readonly string[]).includes(role) ||
+      typeof jti !== 'string' ||
+      jti.length === 0 ||
+      typeof ver !== 'number' ||
+      !Number.isSafeInteger(ver) ||
+      ver < 0
     ) {
+      throw new CodedUnauthorized(ErrCode.TOKEN_INVALID, 'Invalid or expired admin token');
+    }
+
+    // ⑤.5 管理会话校验（S1）：Redis 白名单 `admin:session:{jti}` + 版本 `admin:user:{sub}:ver`
+    //     + 会话内 sub/role 与令牌一致。Redis/损坏 fail-closed 503/10007；失效 ⇒ 401/10005。
+    let sessionActive: boolean;
+    try {
+      sessionActive = await this.adminSessions.isActive(jti, sub, role, ver);
+    } catch {
+      throw new ServiceUnavailableException({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+        message: 'admin session store unavailable',
+        data: null,
+      });
+    }
+    if (!sessionActive) {
       throw new CodedUnauthorized(ErrCode.TOKEN_INVALID, 'Invalid or expired admin token');
     }
 
@@ -153,6 +179,8 @@ interface AdminTokenClaims {
   sub?: unknown;
   username?: unknown;
   role?: unknown;
+  jti?: unknown;
+  ver?: unknown;
   aud?: unknown;
   iat?: unknown;
   exp?: unknown;

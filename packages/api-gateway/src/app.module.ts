@@ -7,6 +7,7 @@ import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
 import { JwtMiddleware } from './auth/jwt.middleware';
 import { AdminAuthMiddleware } from './auth/admin.middleware';
+import { AdminSessionGuard } from './auth/admin-session.guard';
 import { AgentAuthMiddleware } from './auth/agent.middleware';
 import { ClientGateMiddleware } from './auth/client-gate.middleware';
 import { ClientGateService } from './auth/client-gate.service';
@@ -38,6 +39,7 @@ import { ConfigCacheService } from './config/config-cache.service';
   providers: [
     ProxyGateway,
     SessionGuard,
+    AdminSessionGuard,
     HealthService,
     {
       provide: ConfigClient,

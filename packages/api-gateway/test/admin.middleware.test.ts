@@ -34,6 +34,7 @@ describe('AdminAuthMiddleware', () => {
   const ORIGINAL_JWT = process.env.JWT_SECRET;
 
   let middleware: AdminAuthMiddleware;
+  let guard: { isActive: ReturnType<typeof vi.fn> };
 
   const makeReq = (over: Record<string, unknown> = {}) => ({
     originalUrl: '/api/admin/config',
@@ -43,9 +44,8 @@ describe('AdminAuthMiddleware', () => {
     ...over,
   });
 
-  /** ③ T5 起 claims 必填（⚙️4）：默认带一组合法身份（`sub`/`username`/`role`）—— 照
-   * config-service `AdminAuthService.signToken()` 的形态（`{sub:String(id), username, role}`）。 */
-  const IDENTITY = { sub: '1', username: 'admin', role: 'super_admin' } as const;
+  /** ③ T5 起 claims 必填（⚙️4）；账号安全闭环第五批再要求 `jti`/`ver`（会话白名单 + 版本）。 */
+  const IDENTITY = { sub: '1', username: 'admin', role: 'super_admin', jti: 'jti-1', ver: 0 } as const;
   const signAdmin = (secret: string, payload: Record<string, unknown> = { ...IDENTITY }) =>
     new JwtService({ secret }).sign(payload, { audience: 'ftl-admin', expiresIn: 7200 });
 
@@ -71,7 +71,8 @@ describe('AdminAuthMiddleware', () => {
   beforeEach(() => {
     process.env.ADMIN_JWT_SECRET = ADMIN_SECRET;
     process.env.JWT_SECRET = PLAYER_SECRET;
-    middleware = new AdminAuthMiddleware();
+    guard = { isActive: vi.fn(async () => true) };
+    middleware = new AdminAuthMiddleware(guard as never);
   });
 
   afterEach(() => {
@@ -268,7 +269,7 @@ describe('AdminAuthMiddleware', () => {
 
     it('未设 ADMIN_JWT_SECRET ⇒ 回落 JWT_SECRET（与 config-service 的 || 链同形；空串=未设）', async () => {
       delete process.env.ADMIN_JWT_SECRET;
-      const fallbackMw = new AdminAuthMiddleware();
+      const fallbackMw = new AdminAuthMiddleware(guard as never);
 
       const req = makeReq({ headers: bearer(signAdmin(PLAYER_SECRET)) });
       const next = vi.fn();
@@ -282,7 +283,7 @@ describe('AdminAuthMiddleware', () => {
       // 签发侧 sign 抛 "secretOrPrivateKey must have a value" = dev/CI 登录 500）。
       // 判别性断言（旧 `??` 形态下这条必红）：空串 ⇒ 回落 JWT_SECRET ⇒ 用它签的令牌被验过。
       process.env.ADMIN_JWT_SECRET = '';
-      const emptyMw = new AdminAuthMiddleware();
+      const emptyMw = new AdminAuthMiddleware(guard as never);
 
       // sign→verify 端到端：签发侧同链（空串 ⇒ 回落 `JWT_SECRET`=PLAYER_SECRET）签出的令牌
       const req = makeReq({ headers: bearer(signAdmin(PLAYER_SECRET)) });
@@ -482,7 +483,15 @@ describe('AdminAuthMiddleware', () => {
             'x-admin': 'evil',
             'x-admin-actor': 'evil',
             'x-admin-roles': 'evil',
-            ...bearer(signAdmin(ADMIN_SECRET, { sub: '7', username: 'ops1', role: 'operator' })),
+            ...bearer(
+              signAdmin(ADMIN_SECRET, {
+                sub: '7',
+                username: 'ops1',
+                role: 'operator',
+                jti: 'jti-ops',
+                ver: 0,
+              }),
+            ),
           },
         });
         const next = vi.fn();
@@ -537,6 +546,78 @@ describe('AdminAuthMiddleware', () => {
           expect(next, role).toHaveBeenCalled();
           expect(req.headers['x-admin-roles'], role).toBe(role);
         }
+      });
+    });
+
+    describe('第 5.5 步：管理会话白名单与版本（jti/ver + AdminSessionGuard）', () => {
+      it('claims 缺/坏 jti、ver ⇒ 401 10005 且 guard 未调用（旧令牌全员重登）', async () => {
+        const cases: Array<[string, Record<string, unknown>]> = [
+          ['缺 jti', { sub: '1', username: 'admin', role: 'super_admin', ver: 0 }],
+          ['jti 空串', { ...IDENTITY, jti: '' }],
+          ['jti 非串', { ...IDENTITY, jti: 7 }],
+          ['缺 ver', { sub: '1', username: 'admin', role: 'super_admin', jti: 'jti-1' }],
+          ['ver 负数', { ...IDENTITY, ver: -1 }],
+          ['ver 小数', { ...IDENTITY, ver: 1.5 }],
+          ['ver 字符串', { ...IDENTITY, ver: '0' }],
+          ['旧形令牌（仅 sub/username/role）', { sub: '1', username: 'admin', role: 'super_admin' }],
+        ];
+        for (const [label, identity] of cases) {
+          guard.isActive.mockClear();
+          const req = validReq({}, identity);
+          const err = await useAndCatch(req);
+          expect(err, label).not.toBeNull();
+          expect(err!.getStatus(), label).toBe(401);
+          expect(err!.getResponse(), label).toMatchObject({ code: 10005, data: null });
+          expect(guard.isActive, label).not.toHaveBeenCalled();
+          expect(req.headers['x-admin'], label).toBeUndefined();
+        }
+      });
+
+      it('guard 收到 (jti, sub, role, ver)；会话有效 ⇒ 放行并注入', async () => {
+        const req = validReq({}, { sub: '7', username: 'ops1', role: 'operator', jti: 'jti-7', ver: 3 });
+        const next = vi.fn();
+        await middleware.use(req as never, {} as never, next);
+
+        expect(next).toHaveBeenCalled();
+        expect(guard.isActive).toHaveBeenCalledWith('jti-7', '7', 'operator', 3);
+        expect(req.headers['x-admin']).toBe('1');
+      });
+
+      it('guard 返回 false（会话缺失/已撤销/角色/版本不符）⇒ 401 10005、不注入、不跑 policy', async () => {
+        guard.isActive.mockResolvedValueOnce(false);
+        const req = validReq({}, { sub: '7', username: 'ops1', role: 'operator', jti: 'jti-7', ver: 1 });
+        const next = vi.fn();
+
+        const err = await useAndCatch(req);
+
+        expect(err).not.toBeNull();
+        expect(err!.getStatus()).toBe(401);
+        expect(err!.getResponse()).toEqual({
+          code: 10005,
+          message: 'Invalid or expired admin token',
+          data: null,
+        });
+        expect(next).not.toHaveBeenCalled();
+        expect(req.headers['x-admin']).toBeUndefined();
+        expect(req.headers['x-admin-actor']).toBeUndefined();
+      });
+
+      it('guard 抛错（Redis 故障/损坏）⇒ 503 10007 fail-closed、不注入', async () => {
+        guard.isActive.mockRejectedValueOnce(new Error('redis down'));
+        const req = validReq();
+        const next = vi.fn();
+
+        const err = await useAndCatch(req);
+
+        expect(err).not.toBeNull();
+        expect(err!.getStatus()).toBe(503);
+        expect(err!.getResponse()).toEqual({
+          code: 10007,
+          message: 'admin session store unavailable',
+          data: null,
+        });
+        expect(next).not.toHaveBeenCalled();
+        expect(req.headers['x-admin']).toBeUndefined();
       });
     });
 
@@ -694,7 +775,10 @@ describe('AdminAuthMiddleware', () => {
 
       it('正对照（四角色 × 代表端点）：命中且角色足够 ⇒ 放行 + 注入三枚', async () => {
         for (const [method, path, role] of allowCases) {
-          const req = validReq({ originalUrl: path, url: path, method }, { sub: '9', username: 'u9', role });
+          const req = validReq(
+            { originalUrl: path, url: path, method },
+            { sub: '9', username: 'u9', role, jti: 'jti-9', ver: 0 },
+          );
           const next = vi.fn();
 
           await middleware.use(req as never, {} as never, next);

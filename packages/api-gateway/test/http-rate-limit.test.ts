@@ -684,7 +684,9 @@ describe('片⑦ T10：admin 两桶（登录失败桶 / 持令牌写桶）', () 
   it('③ 无令牌 / 坏令牌的 admin 请求在 AdminAuth 处**立即 401**、限流中间件一次都不跑（不产生任何桶键）', async () => {
     const redis = makeZsetRedis();
     const { mw, res } = mount(redis);
-    const adminAuth = new AdminAuthMiddleware();
+    const adminAuth = new AdminAuthMiddleware({
+      isActive: vi.fn(async () => true),
+    } as never);
 
     const cases: Array<[string, Record<string, string>]> = [
       ['无令牌', {}], // ⇒ 10002 UNAUTHENTICATED

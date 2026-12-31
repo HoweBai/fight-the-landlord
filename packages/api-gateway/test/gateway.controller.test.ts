@@ -10,6 +10,7 @@ import { isLogoutPath } from '../src/auth/identity-headers';
 import { isAdminPath, isPublicPath } from '../src/auth/public-paths';
 import { JwtMiddleware } from '../src/auth/jwt.middleware';
 import { AdminAuthMiddleware } from '../src/auth/admin.middleware';
+import { AdminSessionGuard } from '../src/auth/admin-session.guard';
 import { SessionGuard } from '../src/auth/session.guard';
 
 /**
@@ -2628,6 +2629,7 @@ describe('GatewayController（支付 T13：真 Nest app —— 路由登记/静�
         { provide: ProxyGateway, useValue: authProxy },
         { provide: JwtService, useValue: mockJwt },
         { provide: SessionGuard, useValue: mockSession },
+        { provide: AdminSessionGuard, useValue: { isActive: async () => true } },
       ],
     })
     class PlayerAuthProbeModule implements NestModule {
