@@ -14,7 +14,7 @@ import type { AddressInfo } from 'node:net';
 import { ErrCode, type ConfigSnapshot } from '@fight-the-landlord/protocol';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
 import { MaintenanceMiddleware } from '../src/auth/maintenance.middleware';
-import { SiteGateService } from '../src/auth/site-gate.service';
+import { BREAK_GLASS_ENV, SiteGateService } from '../src/auth/site-gate.service';
 import { ConfigCacheService } from '../src/config/config-cache.service';
 import { maintenanceBlockedTotal } from '../src/metrics/maintenance.metrics';
 
@@ -132,6 +132,68 @@ describe('MaintenanceMiddleware（直驱）', () => {
     snapshot = snapWith(false);
     expect(() => mw.use(req, {} as never, vi.fn())).not.toThrow();
   });
+  it('break-glass：env=1 + 快照 null ⇒ 普通路径 503/10009 + 计数/warn；豁免 5 路径放行', async () => {
+    const prev = process.env[BREAK_GLASS_ENV];
+    process.env[BREAK_GLASS_ENV] = '1';
+    const { sink, records } = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
+    try {
+      const mw = new MaintenanceMiddleware(new SiteGateService(makeCache(null)));
+      let caught: unknown = null;
+      try {
+        mw.use({ originalUrl: '/api/rooms/abc', url: '/api/rooms/abc', method: 'GET', headers: {} } as never, {} as never, vi.fn());
+      } catch (e) {
+        caught = e;
+      }
+      const exc = caught as { getStatus(): number; getResponse(): unknown };
+      expect(exc.getStatus()).toBe(503);
+      expect(exc.getResponse()).toEqual({
+        code: ErrCode.SERVICE_MAINTENANCE,
+        message: '系统维护中，请稍后再试',
+        data: null,
+      });
+      expect(await blocked('http')).toBe(1);
+      const all = (records as Array<{ level?: string }>).filter((r) => r.level === 'warn');
+      expect(all.some((r) => JSON.stringify(r).includes('site maintenance blocked'))).toBe(true);
+      expect(all.some((r) => JSON.stringify(r).includes('break-glass active'))).toBe(true);
+      for (const path of [
+        '/api/admin/config',
+        '/api/health',
+        '/api/health/live',
+        '/api/config',
+        '/api/config/boot',
+      ]) {
+        const mw2 = new MaintenanceMiddleware(new SiteGateService(makeCache(null)));
+        const next = vi.fn();
+        expect(() =>
+          mw2.use({ originalUrl: path, url: path, method: 'GET', headers: {} } as never, {} as never, next),
+          path,
+        ).not.toThrow();
+        expect(next).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      Logger.overrideLogger(new Logger());
+      if (prev === undefined) delete process.env[BREAK_GLASS_ENV];
+      else process.env[BREAK_GLASS_ENV] = prev;
+    }
+  });
+
+  it('break-glass：env=1 + 快照存在 false ⇒ 放行（快照优先）；既有 env 未设 + null 放行保持', () => {
+    const prev = process.env[BREAK_GLASS_ENV];
+    process.env[BREAK_GLASS_ENV] = '1';
+    try {
+      const mw = new MaintenanceMiddleware(new SiteGateService(makeCache(snapWith(false))));
+      const next = vi.fn();
+      expect(() =>
+        mw.use({ originalUrl: '/api/rooms', url: '/api/rooms', method: 'GET', headers: {} } as never, {} as never, next),
+      ).not.toThrow();
+      expect(next).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prev === undefined) delete process.env[BREAK_GLASS_ENV];
+      else process.env[BREAK_GLASS_ENV] = prev;
+    }
+  });
+
 });
 
 @Controller()

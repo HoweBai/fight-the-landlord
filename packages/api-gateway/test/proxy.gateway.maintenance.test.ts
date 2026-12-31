@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { Socket } from 'socket.io';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, type ConfigSnapshot } from '@fight-the-landlord/protocol';
+import { BREAK_GLASS_ENV, SiteGateService } from '../src/auth/site-gate.service';
 import { maintenanceBlockedTotal } from '../src/metrics/maintenance.metrics';
 import { clientGateBlockedTotal } from '../src/metrics/client-gate.metrics';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
@@ -238,5 +239,142 @@ describe('ProxyGateway 全站维护闸（WS 握手 + 既有连接入局拦截）
       (r) => r.level === 'warn' && JSON.stringify(r).includes('site maintenance blocked'),
     );
     expect(warns.length).toBe(1);
+  });
+});
+
+
+describe('ProxyGateway 维护闸 break-glass（真实 SiteGateService）', () => {
+  const ENV = BREAK_GLASS_ENV;
+  const prevEnv = process.env[ENV];
+  const prevTok = process.env.INTERNAL_SERVICE_TOKEN;
+  let holder: { snap: ConfigSnapshot | null };
+  let gateway: InstanceType<typeof ProxyGateway>;
+  let jwt: { verify: ReturnType<typeof vi.fn> };
+  let session: { isActive: ReturnType<typeof vi.fn> };
+  let redis: Record<string, ReturnType<typeof vi.fn>>;
+  let gateAllows: ReturnType<typeof vi.fn>;
+
+  const build = (): void => {
+    jwt = { verify: vi.fn().mockReturnValue({ sub: 'user-1', typ: 'access', jti: 'jti-1' }) };
+    session = { isActive: vi.fn(async () => true) };
+    redis = {
+      zremrangebyscore: vi.fn(async () => 0),
+      zcard: vi.fn(async () => 0),
+      zadd: vi.fn(async () => 1),
+      zrem: vi.fn(async () => 1),
+      expire: vi.fn(async () => 1),
+      eval: vi.fn(async () => 0),
+      exists: vi.fn(async () => 0),
+    };
+    gateAllows = vi.fn(() => true);
+    gateway = new ProxyGateway(
+      jwt as never,
+      session as never,
+      redis as never,
+      { allows: gateAllows } as never,
+      new SiteGateService({
+        snapshotOrNull: () => holder.snap,
+      } as never),
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    peerSockets.length = 0;
+    peerConnectCalls.length = 0;
+    maintenanceBlockedTotal.reset();
+    clientGateBlockedTotal.reset();
+    process.env.INTERNAL_SERVICE_TOKEN = 'internal-secret';
+    delete process.env[ENV];
+    holder = { snap: null };
+  });
+
+  afterEach(() => {
+    Logger.overrideLogger(new Logger());
+    vi.restoreAllMocks();
+    if (prevEnv === undefined) delete process.env[ENV];
+    else process.env[ENV] = prevEnv;
+    if (prevTok === undefined) delete process.env.INTERNAL_SERVICE_TOKEN;
+    else process.env.INTERNAL_SERVICE_TOKEN = prevTok;
+  });
+
+  it('env=1 + 快照 null ⇒ WS 握手拒 10009、不调端闸/验签/session、不建下游、计数 +1', async () => {
+    process.env[ENV] = '1';
+    build();
+    const client = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+    await gateway.handleConnection(client);
+    expect(lastErrorFrame(client)).toEqual({
+      version: 0,
+      payload: { code: ErrCode.SERVICE_MAINTENANCE, message: '系统维护中，请稍后再试' },
+    });
+    expect(client.disconnect).toHaveBeenCalledWith(true);
+    expect(gateAllows).not.toHaveBeenCalled();
+    expect(jwt.verify).not.toHaveBeenCalled();
+    expect(session.isActive).not.toHaveBeenCalled();
+    expect(peerConnectCalls).toHaveLength(0);
+    expect(await count()).toBe(1);
+  });
+
+  it('env=1 + 快照 null 建连后入局动作被拦（room.match ack 10009/不转发；game.play 转发）', async () => {
+    process.env[ENV] = '1';
+    build();
+    // 先放行建连（用 mock 返回 false 会干扰真实 SiteGateService；这里先让快照存在 false）
+    holder.snap = { 'site.maintenanceEnabled': { value: false, version: 1 } } as unknown as ConfigSnapshot;
+    const client = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+    await gateway.handleConnection(client);
+    expect(peerSockets).toHaveLength(1);
+    const peer = peerSockets[0]!;
+    // 快照切到 null：env=1 的 break-glass 生效 ⇒ 拦入局消息、放行在途 game.*
+    holder.snap = null;
+    client.trigger('game.play', { baseVersion: 1, cards: [] }, vi.fn());
+    expect(peer.emitted.some(([ev]: [string, unknown]) => ev === 'game.play')).toBe(true);
+    const before = peer.emitted.length;
+    const ack = vi.fn();
+    client.trigger('room.match', {}, ack);
+    expect(ack).toHaveBeenCalledWith({
+      code: ErrCode.SERVICE_MAINTENANCE,
+      message: '系统维护中，请稍后再试',
+      data: null,
+    });
+    expect(peer.emitted.length).toBe(before);
+    expect(await count()).toBe(1);
+  });
+
+  it('快照优先：env=1 + 快照 false ⇒ 握手进入下游；env 未设 + 快照 null ⇒ 握手进入下游（既有）', async () => {
+    process.env[ENV] = '1';
+    holder.snap = { 'site.maintenanceEnabled': { value: false, version: 1 } } as unknown as ConfigSnapshot;
+    build();
+    const c1 = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+    await gateway.handleConnection(c1);
+    expect(peerConnectCalls).toHaveLength(1);
+    expect(c1.disconnect).not.toHaveBeenCalled();
+
+    delete process.env[ENV];
+    holder.snap = null;
+    build();
+    const c2 = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+    await gateway.handleConnection(c2);
+    expect(peerConnectCalls).toHaveLength(2);
+    expect(c2.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('break-glass 状态 warn 5s 限频（多次握手计数每次增，状态 warn 仅 1 条）', async () => {
+    process.env[ENV] = '1';
+    holder.snap = null;
+    build();
+    const { sink, records } = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
+    for (let i = 0; i < 4; i += 1) {
+      const client = makeClient({ token: 'valid-token', clientPlatform: 'app' });
+      (client as unknown as { id: string }).id = `bg-${i}`;
+      await gateway.handleConnection(client);
+    }
+    expect(await count()).toBe(4);
+    const warns = (records as Array<{ level?: string }>).filter((r) => r.level === 'warn');
+    expect(
+      warns.filter((r) => JSON.stringify(r).includes('break-glass active')),
+      '状态 warn 5s 限频只 1 条',
+    ).toHaveLength(1);
+    expect(warns.filter((r) => JSON.stringify(r).includes('site maintenance blocked')).length).toBeGreaterThanOrEqual(1);
   });
 });
