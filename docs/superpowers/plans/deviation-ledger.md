@@ -718,9 +718,7 @@
   临时 workflow/脚本已删除（`59dc9490`）。
   合并后计数并集：protocol 101 键、active/IA 85、CONFIG_NOTES 85、简单控件 80。
   **2026-10-26 用户裁决先合 dev：`origin/dev` 已 ff 到 `f242b98b`；master 未合、未部署。**
-- **机器人低档房资金水位**：**仍开放** —— 规划期已核对：bot 按全局最高档
-  `max(baseScoreLevels) × entryMultiplier` 充值，低档房人类可从 bot 提取其全部余额；
-  与 DDZ 同构，B 组按 D29 不改，经济面/反洗钱另立片。
+- **机器人低档房资金水位**：**已关闭（2027-01-01 第九批，非增长；保留历史）** —— 原文：规划期已核对 bot 按全局最高档 `max(baseScoreLevels) × entryMultiplier` 充值，低档房人类可从 bot 提取其全部余额；与 DDZ 同构，B 组按 D29 不改。**第九批落地**：水位改按**本房 `baseScore × entryMultiplier(gameType, variant)`**（`rooms.start` 开局与 `settle.service` 结算链同传 `room.baseScore`，新 outbox 条目带 `baseScore?`；`computeTop` 仍先读 `baseScoreLevels` fail-closed，缺 baseScore 的 ensure 显式抛）；`ensureBots` 开局前对 `> recallLine` 先回收至 target（防高档余额带入低档房；actionId 锚/指标/池会计/失败语义不变）；conformance slice-18/38/39 与 admin 文案/运维文档同步。**残余**：旧 outbox 条目（缺 baseScore）TTL 1h 内按旧 max 口径回放；ensure 回收遇确定性锚 replayed（同 bot 回到同 observed）时不重复动钱（有界、日志/`currency_ops` 可对账）；任一档位 `baseScore × 倍率 < 15` 时该档金币场补机器人 ensure 失败/无法开局（默认种子最低 15×10=150 安全，运维/admin 文案写明）；同一 bot 同刻仅绑定一房前提。
 - **旧 `risk_reviews` 行 `game_type` 默认 ddz**：**文档过期/已知限制** —— U5 显式选择；
   旧行的 `paodekuai`/`mixed`/`platform` 筛选可能漏，冻结保护用 reasons 兜底。
 - **冻结②续旗覆盖范围**：**仍开放（观察项）** —— 冻结②只在用户进入本轮扫描并集

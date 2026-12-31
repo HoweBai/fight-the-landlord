@@ -1043,7 +1043,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | 键 | 做什么 | 默认 |
 |---|---|---|
 | `game.doudizhu.friendRoomEnabled` | **好友房开关**：关 ⇒ 玩家端不显示入口、创建/加入被拒（提示「好友房暂未开放」）、房间列表返回空 | **关** |
-| `game.levels.doudizhu` | 底分档位表（大厅的底分卡；单档 baseScore ≤ 8191；**第三列 `entryFeePercent` = 台费 0–100%（100 = 入场费等于底分）**；省略底分时取表内最低档）。⚠️ 机器人资金水位要求 `max(档位) × entryMultiplier ≥ 15` | 15 / 80 / 480 / 1200（台费全 0） |
+| `game.levels.doudizhu` | 底分档位表（大厅的底分卡；单档 baseScore ≤ 8191；**第三列 `entryFeePercent` = 台费 0–100%（100 = 入场费等于底分）**；省略底分时取表内最低档）。⚠️ 机器人资金水位（第九批起按**本房底分 × entryMultiplier**）要求**每一档（至少最低档）** `baseScore × entryMultiplier ≥ 15`，否则该档金币场补机器人时 ensure 抛错/无法开局（afterSettle fail-open） | 15 / 80 / 480 / 1200（台费全 0） |
 | `game.doudizhu.robot.skillDistribution` | 三档机器人（弱 / 中 / 高）的出现比例 | 0.15 / 0.35 / 0.5 |
 | `game.doudizhu.robot.ruleFallback` | DouZero 不可用时**匹配还补不补机器人**（关 ⇒ 玩家等满 30s 收到「当前无匹配的玩家」） | 开 |
 | `game.doudizhu.robot.modelBySkill` | 三档难度各用哪个 DouZero 模型 | sl / douzero_WP / douzero_ADP |
@@ -1055,7 +1055,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec config-service \
 | `game.doudizhu.freeBotFillEnabled` | **免费场缺人补机器人开关**：**开** ⇒ 匹配缺人时等 30s 后补机器人开局（现状）；**关** ⇒ 绝不补机器人，缺人时弹「重新匹配 / 继续等待」提示，凑齐 3 真人才开局。好友房不受本键影响（缺人仍补机器人） | **开**（保持现状） |
 | `game.doudizhu.goldBotFillEnabled` | **金币场缺人补机器人开关**：同上，管金币场。关 ⇒ 真人不足时金币局开不起来（玩家持续等待或到上限超时），请结合在线高峰评估 | **开**（保持现状） |
 | `room.matchNoBotMaxWaitMs` | **无机器人匹配等待上限**（毫秒，30000–1800000）：仅在上面两个补位开关**关闭**时有效 —— 真人间匹配到点仍未凑齐 3 人 ⇒ 判超时（`12007`），玩家出队并提示「匹配超时」。玩家点「继续等待」只平移提示窗口、**不重置**本上限 | 300000（5 分钟） |
-| `game.doudizhu.entryMultiplier` | **斗地主金币场门槛倍率**：入队要求余额 ≥ 所选底分 × 本值（大厅的门槛提示随它变）；也影响机器人携带额度的水位。救助门槛已改为 `currency.reliefThresholdCoins` | 10 |
+| `game.doudizhu.entryMultiplier` | **斗地主金币场门槛倍率**：入队要求余额 ≥ 所选底分 × 本值（大厅的门槛提示随它变）；也影响机器人携带额度的水位（第九批起 `top = 本房底分 × 本值`，不再取全局最高档；任一档位底分 × 本值 < 15 时该档金币场补机器人会失败/无法开局）。救助门槛已改为 `currency.reliefThresholdCoins` | 10 |
 | `game.doudizhu.rakePercent` | **抽水百分比**：每局从赢家所得里按此比例扣一笔销毁（>0 ⇒ 玩家赢面变小） | 0 |
 | `currency.reliefEnabled` | **每日救助开关**：关 ⇒ 玩家端不显示「领取救助」入口、领取被拒（提示「救助暂未开放」） | **关** |
 | `currency.reliefAmount` | **每日救助金额**：可领玩家每次领到的金币数（建议 ≥ `currency.reliefThresholdCoins`，否则领完回不了桌） | 200 |
@@ -1445,7 +1445,7 @@ $ docker compose --env-file .env -f docker-compose.yml logs grafana | tail -20
 
 ## 虚拟池：种子与充值（金币场机器人）
 
-> 金币场的机器人上桌要带钱（每场开局前会自动把它「补」到目标水位）；这些钱从一个**虚拟池**里拨。
+> 金币场的机器人上桌要带钱（每场开局前按**本房底分 × 倍率**水位自动把它「补」到目标；若机器人观测余额高于回收线会先回收至目标，避免高档余额带入低档房）；这些钱从一个**虚拟池**里拨。
 > 虚拟池就是一个特殊账户（名字固定 `robot-pool`），**钱不会凭空长出来** —— 池空了，机器人补不到钱就上不了桌
 > （表现 = 金币场匹配不到人）。本节 = 怎么给池放钱。**首次开放金币场之前**做一次种子；之后收到
 > `CurrencyRobotPoolLow` 告警（池余额 < 100 万）时再来充值。

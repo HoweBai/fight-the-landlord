@@ -73,6 +73,6 @@
 
 - 旧 `risk_reviews` 行 `game_type` 默认 ddz（U5 显式选择），旧行筛选可能漏，冻结保护用 reasons 兜底。
 - A3 玩家列表是行级 `is_robot=0`，风控详情是整局剔除机器人局（D34 口径）。
-- 机器人低档房按全局最高档水位充值（D29，仍开放）。
+- 机器人低档房按全局最高档水位充值（D29，仍开放）—— **2027-01-01 第九批已关闭**：水位改按本房 `baseScore × entryMultiplier(gameType, variant)`，`ensureBots` 开局前对 `> recallLine` 先回收至 target；旧 outbox 条目缺 `baseScore` 时 1h 内兼容回退（详见 `deviation-ledger.md` §6 第九批注记）。
 - `throttled(auto)` 长期无对局且对侧 SQL 持续失败 >7d 时旗可能自然过期（观察项）。
 - `autoThrottleScore` 26–49 与 50 同效（PDK 线只认 25）。

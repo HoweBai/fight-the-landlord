@@ -149,6 +149,9 @@ rakeTotal = Σrake[i]                                   // 销毁（J7），随 
 
 ```ts
 // room-service；top = max(baseScoreLevels) × entryMultiplier（默认 1200×10=12000）
+// 【2027-01-01 第九批订正】top = 本房 baseScore × entryMultiplier(gameType, variant)（默认档 15×10=150；
+// xlch 等变体按该变体倍率）；旧 max 口径仅旧 outbox 条目缺 baseScore 的兼容回退（TTL 1h）；
+// computeTop 仍先读 baseScoreLevels（配置不可用 fail-closed）。
 function robotWaterLevels(botId: string, top: number) {
   const { h1, h2, h3, h4 } = sha256Uint32x4(botId);        // 前 16 字节大端四段
   const nudge = (v: number) => (v % 100 === 0 ? v + 1 : v); // 非整百修正（含整千）
@@ -167,9 +170,10 @@ function robotWaterLevels(botId: string, top: number) {
 
 - **池账户**：常量 `owner_id='robot-pool'`、`owner_type='robot'`；种子 runbook（⚙️11/手册）拆 **5 笔 × 1,000,000**（`currency.apply`/管理面单笔上限 1e6）。**种子通道（自查补）**：`POST /api/admin/wallet/adjust` 扩展**可选 `ownerType`**（缺省 `'user'` 向后兼容；池种子/机器人注资传 `'robot'`）——现端点只透传 ownerId/delta（`admin-wallet.controller.ts:127-133`），不透传会以 `user` 建池户、与 refill 载荷的 `ownerType:'robot'` 相撞（10001 类型闸）。同步面：该 controller + 其测试族（§16）。
 - **ensure（金币场 `fillBots` 内、`game.start` 前）**：
+  **【2027-01-01 第九批】** 水位按本房 `baseScore`（`rooms.start` 传 `room.baseScore`；缺 baseScore 显式抛；`computeTop` 仍先读 `baseScoreLevels` fail-closed）；若 `exists && balance > recallLine` ⇒ 先 `rc:<botId>:<target>:<观测>` 回收至 target（不再补给），其余如下：
   1. `currency.get(botIds)`（3s；失败 ⇒ **抛**，走既有补位失败路径：`fillBots` 返回 null → 不开局 → 匹配路径 cancel + attempts+1）；
   2. 对「账户缺失（exists=false）或 `balance < refillLine(bot)`」的机器人：`apply { actionId: rr:<botId>:<target>:<观测余额|0>, source:'robot_pool', refId:botId, entries:[{pool, −x, 'robot'}, {bot, +x, 'robot'}] }`（x = target − 观测）；apply 失败 ⇒ 同上抛。
-- **结算后动作**（settle 成功收尾第 ③ 步，fail-open）：以 apply 响应 `balanceAfter` 为准，`< refillLine` ⇒ 同 rr 式补；`> recallLine` ⇒ `rc:<botId>:<target>:<观测>`（bot→pool）回收至 target。同观测重复触发 ⇒ 同 id 同载荷 ⇒ replayed（不双补）；池余额不足（14001）⇒ WARN + 指标（runbook 充值）。
+- **结算后动作**（settle 成功收尾第 ③ 步，fail-open）：以 apply 响应 `balanceAfter` 为准，`< refillLine` ⇒ 同 rr 式补；`> recallLine` ⇒ `rc:<botId>:<target>:<观测>`（bot→pool）回收至 target。**【第九批】** 结算链把 `room.baseScore` 作为第 5 参传给 `afterSettle`，并随新 outbox 条目持久化 `baseScore?`（旧条目缺失 ⇒ 兼容回退旧 max 口径，TTL 1h）。同观测重复触发 ⇒ 同 id 同载荷 ⇒ replayed（不双补）；池余额不足（14001）⇒ WARN + 指标（runbook 充值）。
 - **无定时 job**（设计 D6）；**僵尸余额**：不补、不删（通缩）；观测 = `currency_robot_accounts_balance_sum`（⚙️11）。
 - ensure 后未上桌（开局失败/房间取消/N36）：补款留账户，下轮复用、不双补——**明确接受**（设计 v1.2）。
 
