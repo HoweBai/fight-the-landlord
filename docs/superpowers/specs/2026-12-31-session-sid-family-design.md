@@ -163,18 +163,24 @@
     if (!Array.isArray(raw) || raw.length !== 2) {
       throw new Error('invalid session family response');
     }
-    const nums = raw.map((v) => {
-      if (typeof v === 'number') return v;
-      if (typeof v === 'string' && /^\d+$/.test(v)) return Number(v);
-      throw new Error('invalid session family response');
-    });
+    const nums: number[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const v = raw[i];
+      if (typeof v === 'number') {
+        nums.push(v);
+      } else if (typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v)) {
+        nums.push(Number(v));
+      } else {
+        throw new Error('invalid session family response');
+      }
+    }
     if (!nums.every((n) => Number.isSafeInteger(n) && n >= 0)) {
       throw new Error('invalid session family response');
     }
     return { removed: nums[0], srem: nums[1] };
   }
   ```
-  （严格拒绝 `null`/`''`/`true`/对象/长度≠2/负数/小数/非数字串/超安全整数。）
+  （严格拒绝 `null`/`''`/`true`/对象/长度≠2/稀疏数组/负数/小数/非数字串/前导零串/超安全整数。）
 
 ### 3.2 user-service：TokenService
 
@@ -182,7 +188,7 @@
 - `issuePair` → `issuePairAtVersion(user, ver, sid)`：
   - `issuePair` 生成 `sid = randomUUID()` 传入；
   - `rotate` 传入 `normalizeSid(claims.sid)`（可选）；`issuePairAtVersion` 对传入 sid 做 `normalizeSid`（非法/缺失按 undefined），把规范化 `sid` 传给两次 `sign`，写 `session:{jti}` 值为 `sid ?? '1'`（TTL 不变）。
-- `sign(user, typ, ttl, ver, sid?)`：payload 在 `ver` 后 `...(normalizeSid(sid) ? { sid: normalizeSid(sid) } : {})`（等价于仅合法 sid 写入），`mcp` 仍仅 true 时写；返回 `{ token, jti }`。
+- `sign(user, typ, ttl, ver, sid?)`：payload 在 `ver` 后 `...(normalizeSid(sid) ? { sid: normalizeSid(sid) } : {})`（`sign` 内部也调用 `normalizeSid`，仅合法 sid 写入），`mcp` 仍仅 true 时写；返回 `{ token, jti }`。
 - 新增方法：
   ```ts
   /** 读取当前 access 会话形态：缺键/legacy('1')/带 sid；Redis 错误 ⇒ 503。 */
@@ -335,7 +341,7 @@
   - `normalizeSid`：`null`/`undefined`/`''`/`'1'`/`1` ⇒ undefined；UUID/任意非空非 `'1'` string ⇒ 原值；`parseSessionSid`：`null`/`undefined`/`''`/`'1'` ⇒ undefined，其它非空 string ⇒ 原值。
   - `REVOKE_SESSION_FAMILY_LUA` 文本含 `SMEMBERS`/`GET`/`DEL`/`SREM`，不含 `INCR`。
   - `revokeSessionFamily(redis,'u1','sid-1','a1','r1')` 调 `eval(REVOKE_SESSION_FAMILY_LUA, 1, 'session:user:u1', 'session:', 'sid-1', 'a1', 'r1')`；无 refresh 时第 4 参数 `''`；`sid` 为空串/`'1'`/非 string 时抛 `invalid session family response` 且不调 eval。
-  - 严格响应：`[1,'2']`/`[0,0]` 正常；`null`/`''`/`true`/`{}`/`[]`/`[1]`/`[1,2,3]`/`[-1,0]`/`[1.5,0]`/`['abc',0]`/`[9007199254740992,0]` ⇒ reject `invalid session family response`；eval 异常上抛。
+  - 严格响应：`[1,'2']`/`[0,0]` 正常；`null`/`''`/`true`/`{}`/`[]`/`[1]`/`[1,2,3]`/`[-1,0]`/`[1.5,0]`/`['abc',0]`/`['01',0]`/`[9007199254740992,0]`/`new Array(2)`（稀疏）⇒ reject `invalid session family response`；eval 异常上抛。
   - fake 语义（JS 模拟，非真实 Lua）：预置 u1 索引 `{a1,a2,r2,legacy}` 中 `a1/a2/r2` 值同 `sid-1`、`legacy` 值 `'1'`、另一登录 `a3/r3` 值 `sid-2`、显式索引外 jti、索引内指向已缺失键的成员；撤销 sid-1 后同族键消失、`sid-2`/`legacy`/其它用户保留、索引只留其它 sid 与 legacy（缺失键成员不报错）、显式索引外 jti 仍被 DEL、版本键不变；索引中同时含显式 jti 时返回计数不双计（DEL 第二次 0/SREM 0）。
 - `token.service.test.ts`：
   - `issuePair`：access.sid 与 refresh.sid 均为非空 string 且相等；两次 `issuePair` 的 sid 不同；`session:{access.jti}` 与 `session:{refresh.jti}` 值为该 sid；TTL 仍 2h/7d；`ver/mcp` 既有断言保持。
@@ -384,6 +390,7 @@
 - **版本/其他会话**：族撤销不读写 `session:user:{userId}:ver`；只删值==`sid` 的成员 + 显式当前 jti；同用户其他登录/设备不同 `sid` 完全保留；legacy `'1'` 成员与损坏值成员不被族匹配（仅显式 jti 可删）；`revokeAll`（改密/重置）与 `banned` 行为不变；`mcp` 门禁、设备绑定、refresh 原子防重放不变。内部信任前提：生产路径 `X-User-Id` 为 access token 的 sub（网关注入）。
 - **旧令牌/滚动升级**：无 `sid` 令牌（会话值 `'1'`）走 legacy 路径：仅撤销当前 access/refresh、事件无 `sid`、网关切线回退 jti（第七批行为）；`rotate` 对无 sid refresh 保持无 sid（不升级），legacy 链在重新登录后获得 `sid`；旧网关收到带 `sid` 载荷按原 jti 语义工作（JSON 未知字段忽略；不校验额外字段）。**残余**：legacy 旧轮换 access 仍存活至 TTL（上限 refresh 7d / access 2h）；**旧 user-service 实例在混合/回滚期处理 rotate 会把带 sid 会话重签为无 sid 并写 `'1'`（链降级，先前带 sid 的旧 access 留至 TTL，之后登出退化为 legacy/事件无 sid），需运维按部署顺序缩短窗口**。
 - **索引缺失/淘汰**：族撤销依赖 `session:user:{userId}` 枚举历史 jti；索引丢失仅显式删当前 access/refresh，同族旧轮换 access 留至 TTL 且**无版本兜底**（运维文档新增要求：玩家会话键 `session:{jti}` 与 `session:user:{userId}` 需 Redis 持久化并避免淘汰；丢失/淘汰后旧轮换 access 可由登录/改密/重置（`revokeAll`）或 TTL 收敛）。
+- **边界输入（内部信任前提）**：生产路径 `X-User-Id`=access sub、refresh 与 access 同会话；直接调用缺 `userId` 时 `eventUserId` 取 refresh claims.sub；若 access 键已缺失，`sid` 回退到提交的 refresh `claims.sid`（用于幂等重试），此时会撤销该 refresh 所属 sid 族（同用户另一 sid 或异用户 refresh 按提交者身份处理；网关注入路径不会混入异用户 refresh）；legacy 路径无 `userId` 时 access 的索引成员不被 SREM（既有行为，留待 `revokeAll`/TTL）。
 - **并发残余**：`issuePairAtVersion` 四条写入非原子；logout 与 rotate 在 `DEL` 旧 refresh 之后至两次 `SET`+`SADD`/`EXPIRE` 完成前的任意交错窗口，logout Lua 可能看不到未入索引的新 jti（或先删已写键后 rotate 再 `SADD`），导致同 sid 新对存活（既有 logout/rotate 竞态同源，不递增版本）；不新增锁/事务；依赖客户端串行刷新/登出。
 - **多副本/多连接**：`session:revoked` 广播到每个网关副本，各自只踢本地匹配 socket；同 `sid` 多连接（同 token 多页签/旧轮换 access 连接）全部命中；不同 `sid` 零影响；**多页签 R35 限制**：若页签 access 已过期且本地 refresh 被其他页签轮换消耗，`rest.logout` 刷新失败 ⇒ 不发服务端登出、不发布事件，同 sid 其他页签会话继续有效；发布/帧 at-most-once/best-effort 残余维持。
 - **性能边界**：每次族撤销 `SMEMBERS`+逐成员 `GET`（O(用户索引成员数)），成员数随 rotate 净增（旧 access 成员保留至登出/revokeAll/索引 7d TTL 过期）；不对过期成员顺手 SREM（避免与并发 issuePair 写入竞态）；单用户正常规模小，登记为已知性能边界。
