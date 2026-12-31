@@ -18,7 +18,7 @@
  *  ⑤ 门闸：关闸后新 xlch 匹配/REST 建房 12012、xzdd 匹配不受影响、存量票按 30s 补位窗口
  *    12007、回滚演练清 6 段队列键与 xlch 票 → 恢复闸（新匹配可再入队）。
  *  ⑥ 金币场：xlch 门槛 = baseScore × `xlchEntryMultiplier`（0/150/300 三档对照，150 时
- *    xzdd 可入而 xlch 不可入）；1 真人 + 3 机器人探针断言机器人水位 ≥ maxLevel × 倍率；
+ *    xzdd 可入而 xlch 不可入）；1 真人 + 3 机器人探针断言机器人余额 ∈ 本房 baseScore×xlch 倍率的 target 区间；
  *    4 真人金币局结算前把四座余额清零 ⇒ `game.balances.writtenOff` 与按事件账推导的
  *    座位/金额/原因**精确一致**（D12b 真栈面）；规则级 `writtenOff` 保持空。
  *  ⑦ 金金币局记录：4 人 `variant/won/huHistory/delta` 逐座一致。
@@ -1445,7 +1445,10 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq((await thresholdClient.send('room.unmatch', {})).code, ErrCode.OK, '⑥ xzdd 金币退队 code');
 
       await topUpTo(admin, thresholdUser.id, XLCH_GOLD_NEEDED, 'threshold-300');
-      const okAck = await thresholdClient.send('room.match', mahjongMatchPayload({ mode: 'gold', variant: 'xlch' }));
+      const okAck = await thresholdClient.send(
+        'room.match',
+        mahjongMatchPayload({ mode: 'gold', variant: 'xlch', baseScore: BASE_SCORE }),
+      );
       checks.eq(okAck.code, ErrCode.OK, '⑥ 300 余额 xlch 金币 ⇒ 入队成功（门槛 = base × xlchEntryMultiplier）');
 
       // 同一个票继续等 30s 补位窗口：1 真人 + 3 机器人 ⇒ 探针房（机器人水位证据）。

@@ -235,7 +235,18 @@ export function createTabSync(handlers: TabSyncHandlers): TabSyncController {
       pending = true;
       enqueueMicrotask(run);
     };
-    win.addEventListener('storage', listener as never);
+    try {
+      win.addEventListener('storage', listener as never);
+    } catch {
+      // 宿主 addEventListener 存在但抛错：降级为 none，不阻断登录/启动
+      closed = true;
+      return {
+        mode: 'none',
+        broadcastTokens: () => {},
+        broadcastLogout: () => {},
+        close: () => {},
+      };
+    }
     return {
       mode: 'storage',
       broadcastTokens: () => {},

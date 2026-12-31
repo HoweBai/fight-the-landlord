@@ -40,7 +40,7 @@ import {
 } from '../../src/metrics/room.metrics';
 
 const BOT = 'bot-int-1';
-/** 缺省 top = max(种子档位 1200) × entryMultiplier(10) = 12000（规格 §6）。 */
+/** 默认用例统一传入本房 baseScore=1200 × entryMultiplier(10) = top 12000（第九批本房口径）。 */
 const TOP = 12000;
 const LEVELS = robotWaterLevels(BOT, TOP);
 
@@ -251,7 +251,7 @@ describe('RobotFunding.ensureBots：补给观测 → 注资（规格 §7 上半�
     await expect(topupCount('refill'), 'replayed 不得重复计（钱只动了一次）').resolves.toBe(before + 1);
   });
 
-  it('top 逐调用推导：entryMultiplier 变化 ⇒ target/actionId 随 max(baseScoreLevels)×倍数 联动', async () => {
+  it('top 逐调用推导：entryMultiplier 变化 ⇒ target/actionId 随 本房 baseScore×倍数 联动', async () => {
     h.configCache.entryMultiplier.mockReturnValue(20);
     const top20k = 1200 * 20;
     const expected = robotWaterLevels(BOT, top20k);
@@ -876,5 +876,37 @@ describe('RobotFunding（第九批）：玩家数/玩法/同 bot 不同房间覆
     expect((h.currency.apply.mock.calls[0]![0] as CurrencyApplyRequest).actionId).toBe(
       `rr:${BOT}:${xzddTarget}:0`,
     );
+  });
+});
+
+
+describe('RobotFunding（第九批 · 代码审查补）：afterSettle 非法底分/legacy 空表 fail-open', () => {
+  it('afterSettle 非法 baseScore（0/-1/1.5/NaN）与 baseScore=1×倍率10<15 ⇒ fail-open 跳过 + 指标、不调 apply', async () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, 1]) {
+      const h = makeHarness();
+      const failedBefore = await ensureFailedCount();
+      await expect(
+        h.svc.afterSettle(
+          [{ botId: BOT, balanceAfter: LEVELS.refillLine - 100 }],
+          'doudizhu',
+          undefined,
+          undefined,
+          bad as never,
+        ),
+      ).resolves.toBeUndefined();
+      expect(h.currency.apply, `bad=${String(bad)}`).not.toHaveBeenCalled();
+      await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
+    }
+  });
+
+  it('afterSettle 旧 outbox 兼容路径（无 baseScore）且 levels 为空 ⇒ fail-open + 指标、不调 apply', async () => {
+    const h = makeHarness();
+    h.configCache.baseScoreLevels.mockResolvedValue([]);
+    const failedBefore = await ensureFailedCount();
+    await expect(
+      h.svc.afterSettle([{ botId: BOT, balanceAfter: 1000 }], 'doudizhu'),
+    ).resolves.toBeUndefined();
+    expect(h.currency.apply).not.toHaveBeenCalled();
+    await expect(ensureFailedCount()).resolves.toBe(failedBefore + 1);
   });
 });

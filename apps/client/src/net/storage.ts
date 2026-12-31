@@ -28,7 +28,8 @@
  */
 import { notifySessionTokens } from './tab-sync';
 
-export interface StoredSession {  accessToken: string;
+export interface StoredSession {
+  accessToken: string;
   refreshToken: string;
   userId: string;
   /**

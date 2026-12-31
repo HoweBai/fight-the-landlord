@@ -130,14 +130,14 @@
 ### D6｜机器人池：确定性水位 + 池账户 + 全事件驱动（无定时 job）
 
 - **池账户**：`owner_type='robot'`、`owner_id='robot-pool'`。**种子** = 上线 runbook 经管理面 `POST /api/admin/wallet/adjust` 注入 **5,000,000（拆 5 笔 ×1,000,000**，单笔 `MAX_ABS_DELTA` 约束，D3）；池余额可观测（§3.6）。
-- **每机器人水位：确定性哈希派生**（不落表、无状态、重启不变；J10 非整百）：`h = sha256(botId)` 取四段；`top = max(baseScoreLevels) × entryMultiplier`（默认 1200×10=12000）；**【2027-01-01 第九批（非增长）订正/收窄】新口径 `top = 本房 baseScore × entryMultiplier(gameType, variant)`（按玩法/变体倍率，沿用血流倍率规则）；旧 `max(baseScoreLevels)` 口径仅保留为旧 outbox 条目缺 `baseScore` 时的兼容回退（TTL 1h 内自然消失）；`computeTop` 始终先读 `baseScoreLevels` 保持配置不可用 fail-closed。低档房不再按全局最高档充值。**历史公式如下供对照：
+- **每机器人水位：确定性哈希派生**（不落表、无状态、重启不变；J10 非整百）：`h = sha256(botId)` 取四段；`top = max(baseScoreLevels) × entryMultiplier`（默认 1200×10=12000）；**【2027-01-01 第九批（非增长）订正/收窄】新口径 `top = 本房 baseScore × entryMultiplier(gameType, variant)`（按玩法/变体倍率，沿用血流倍率规则）；旧 `max(baseScoreLevels)` 口径仅保留为旧 outbox 条目缺 `baseScore` 时的兼容回退（TTL 1h 内自然消失）；`computeTop` 始终先读 `baseScoreLevels` 保持配置不可用 fail-closed。低档房不再按全局最高档充值。** 历史公式如下供对照：
   - **补线** `refillLine = top + 300 + h1 % 601`（默认 12,300..12,900）；
   - **目标** `target = floor(top×1.15) + h2 % (floor(top×0.2)+1) + h3 % 97`（默认 13,800..16,296）——**首次补给即「初始」**（建号入金到目标，三档水位呈用户确认）；
   - **回收线** `recallLine = floor(target×2.8) + h4 % (floor(target×0.4)+1)`（默认 ≈38.6k..52.1k）；
   - **非整百修正（v1.2 复核实测补）**：三式结果 `%100===0` ⇒ `+1`（原式 ~1% 密度会落整百——玩家可见值必须永不整百/整千）。
-  - 三档随 `top` 联动 ⇒ 调 `entryMultiplier`/档位表后水位自动盖过最高档门槛。
+  - 三档随 `top` 联动 ⇒ 调 `entryMultiplier`/档位表后水位自动盖过最高档门槛（**第九批收窄**：本房口径下 `top = 底分 × 倍率 = 本房门槛`，`target > top` 恒高于本房门槛；旧「最高档门槛」措辞仅历史适用）。
 - **双事件驱动（r1 🟡-7/🟡-8 后的形态：**无定时 job、资金算式全在 room-service**）**：
-  - **入座前 ensure**（`fillBots` 内，金币场专属）：`currency.get(botIds)` → **账户缺失或余额 < 补线** ⇒ `apply(rr:<botId>:<target>:<观测>)` 补到目标（首建带 `owner_type='robot'`）。**【第九批】开局前若 `exists && balance > recallLine` ⇒ 先 `apply(rc:<botId>:<target>:<观测>)` 回收至 target（再按补给判断；避免机器人带高档余额进低档房；失败与 refill 同语义抛、replayed 不重复计指标）。****失败 ⇒ 按既有补位失败路径**（`fillBots` 返回 null → 不开局 → 匹配路径 cancel + 重试计数），不允许 0 余额机器人上桌。**ensure 后未上桌**（开局失败/房间取消/N36 路径）：补款留机器人账户（下轮复用、不双补）——长期=僵尸通缩口径（§7.7），明确接受。
+  - **入座前 ensure**（`fillBots` 内，金币场专属）：`currency.get(botIds)` → **账户缺失或余额 < 补线** ⇒ `apply(rr:<botId>:<target>:<观测>)` 补到目标（首建带 `owner_type='robot'`）。**【第九批】开局前若 `exists && balance > recallLine` ⇒ 先 `apply(rc:<botId>:<target>:<观测>)` 回收至 target（再按补给判断；避免机器人带高档余额进低档房；失败与 refill 同语义抛、replayed 不重复计指标）。** **失败 ⇒ 按既有补位失败路径**（`fillBots` 返回 null → 不开局 → 匹配路径 cancel + 重试计数），不允许 0 余额机器人上桌。**ensure 后未上桌**（开局失败/房间取消/N36 路径）：补款留机器人账户（下轮复用、不双补）——长期=僵尸通缩口径（§7.7），明确接受。
   - **结算后检查**（settle 例程内，用 apply 响应的 `balanceAfter`）：被结算打穿到补线以下 ⇒ 补（同 rr 式）；高于回收线 ⇒ 回收 `rc:<botId>:<target>:<观测>`（bot→pool）。
   - **为什么删掉 60s 扫描 job**：job 按 `LIKE 'bot-%'` 扫会把**已死账户**（身份被 robot-service 回收、`robot.pool.ts:202-291`）也补钱进去（纯漏）；ensure/post-settle 永远只作用于「正在玩」的机器人，无漏且少一个定时器。**僵尸余额**（身份回收后账户停在原水位）不清理、不补：它是**通缩**（系统币量净减），无害；上观测指标兜着（§3.6）。
   - **幂等由 actionId 承担**：同观测的重复触发 ⇒ 同 id 同载荷 ⇒ replayed（不双补）；不同观测 ⇒ 第二发时余额已越线 ⇒ 跳过。多实例重复触发**天然幂等**（§7.4 余一条毫秒窗待证）。
@@ -342,7 +342,7 @@ client POST /api/wallet/relief（X-User-Id）
 
 ### 5.2 机器人水位（J10：非整百、每机器人不同）
 
-`top = max底分 × entryMultiplier`（默认 12,000）、`sha256(botId)` 派生三档（公式见 D6，含 `%100===0 ⇒ +1` 非整百修正）。**【2027-01-01 第九批收窄】`top` 改按**本房 `baseScore × entryMultiplier(gameType, variant)`**（默认档 15×10=150、1200×10=12000；xlch 等变体倍率沿用）；旧 `max底分` 口径仅旧 outbox 条目兼容回退；示例 12.3k–52.1k 量级仅对应高档房（1200×10）。**示例特征：补线 ≈12.3k–12.9k、目标 ≈13.8k–16.3k、回收线 ≈38.6k–52.1k，**全部非整百**（`bot-…` 各异）。附录 §3.7 的 10000/1000/5000/50000 是被替换的锚点（本仓四档位的量级与附录示例经济不同，J3 授权复核）。调 `entryMultiplier`/档位表 ⇒ 水位随 `top` 联动。
+`top = max底分 × entryMultiplier`（默认 12,000）、`sha256(botId)` 派生三档（公式见 D6，含 `%100===0 ⇒ +1` 非整百修正）。**【2027-01-01 第九批收窄】`top` 改按本房 `baseScore × entryMultiplier(gameType, variant)`（默认档 15×10=150、1200×10=12000；xlch 等变体倍率沿用）；旧 `max底分` 口径仅旧 outbox 条目兼容回退；示例 12.3k–52.1k 量级仅对应高档房（1200×10）。** 示例特征：补线 ≈12.3k–12.9k、目标 ≈13.8k–16.3k、回收线 ≈38.6k–52.1k，**全部非整百**（`bot-…` 各异）。附录 §3.7 的 10000/1000/5000/50000 是被替换的锚点（本仓四档位的量级与附录示例经济不同，J3 授权复核）。调 `entryMultiplier`/档位表 ⇒ 水位随 `top` 联动。
 
 ### 5.3 池与告警
 

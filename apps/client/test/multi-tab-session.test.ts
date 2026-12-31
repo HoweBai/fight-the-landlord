@@ -640,10 +640,13 @@ describe('多页签：刷新一致性（采纳同源页签轮换结果）与并�
     ctx.config.token = 'a1';
     tokenRefresh.__setTabSyncInvalidRecheckMsForTest(200);
     ctx.tabSync.stopTabSync();
-    const t0 = Date.now();
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout');
     const r4 = await runRefresh(() => {});
     expect(r4).toBe('invalid');
-    expect(Date.now() - t0).toBeLessThan(120);
+    expect(
+      timerSpy.mock.calls.filter((args) => args[1] === 200),
+      '无多页签通道时不得排 200ms 重查定时器',
+    ).toHaveLength(0);
     tokenRefresh.__setTabSyncInvalidRecheckMsForTest(0);
   });
 
@@ -996,5 +999,103 @@ describe('多页签：signOut 优先 storage 最新令牌、单次重试与代�
     expect(ctx.auth.error).toBe('');
     expect(ctx.auth.loggedIn).toBe(false);
     expect(ctx.storage.loadSession()).toBeNull();
+  });
+});
+
+
+describe('多页签（代码审查补）：刷新/WS 续期成功写出 tokens；未登录页签登录失败不误清', () => {
+  it('刷新成功（REST/WS 共用 doRefresh）⇒ 广播 tokens 消息（含完整令牌对）', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          return jsonOnce({ code: 0, data: { accessToken: 'a2', refreshToken: 'r2' } });
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const tokenRefresh = await import('../src/net/token-refresh');
+    const before = ch.posted.length;
+    expect(await tokenRefresh.rotateRefreshToken()).toBe('rotated');
+    const posted = ch.posted.slice(before) as Array<Record<string, unknown>>;
+    expect(posted).toContainEqual({
+      channel: 'ftl.session.sync',
+      v: 1,
+      type: 'tokens',
+      userId: 'u1',
+      accessToken: 'a2',
+      refreshToken: 'r2',
+    });
+    expect(ctx.storage.loadSession()?.refreshToken).toBe('r2');
+    expect(ctx.auth.refreshToken, '直接 rotateRefreshToken 不回填 store（分层纪律）').toBe('r1');
+  });
+
+  it('WS 10004 静默续期成功 ⇒ onTokensRenewed 调用且广播 tokens 消息', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          return jsonOnce({ code: 0, data: { accessToken: 'ws-a2', refreshToken: 'ws-r2' } });
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const sessionMod = await import('../src/net/session');
+    const socket = new FakeSocket();
+    let renewed = 0;
+    const session = sessionMod.createGameSession({
+      socketFactory: () => socket,
+      currentVersion: () => 0,
+      applySnapshot: () => {},
+      applyEvent: () => {},
+      onRoomMatched: () => {},
+      onRoomState: () => {},
+      onRefreshSnapshot: () => {},
+      onReconnect: () => {},
+      onNotice: () => {},
+      onTokensRenewed: () => {
+        renewed += 1;
+      },
+    });
+    socket.emitConnect();
+    const before = ch.posted.length;
+    socket.push(serverMessage('system.error', { code: 10004, message: 'expired' }, 0));
+    socket.emitDisconnect('io server disconnect');
+    const p = session.client.pendingSilentRenewal;
+    if (p) await p;
+    await flushMicrotasks();
+    expect(renewed).toBe(1);
+    const posted = ch.posted.slice(before) as Array<Record<string, unknown>>;
+    expect(posted).toContainEqual({
+      channel: 'ftl.session.sync',
+      v: 1,
+      type: 'tokens',
+      userId: 'u1',
+      accessToken: 'ws-a2',
+      refreshToken: 'ws-r2',
+    });
+    session.disconnect();
+  });
+
+  it('未登录页签 signIn 10005 失败 ⇒ 不清共享存储、不广播他页签会话', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    // 模拟新开登录页签：未 hydrate（loggedIn=false，userId 默认 devUserId）但共享存储有 u1 会话
+    ctx.auth.loggedIn = false;
+    ctx.auth.userId = 'u_dev';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonOnce({ code: 10005, message: '签名无效', data: null }, 401)),
+    );
+    const before = ch.posted.length;
+    expect(await ctx.auth.signIn('13800000000', 'pw')).toBe(false);
+    expect(ctx.storage.loadSession()?.userId).toBe('u1');
+    expect(
+      (ch.posted.slice(before) as Array<Record<string, unknown>>).filter((m) => m.type === 'logout'),
+    ).toHaveLength(0);
   });
 });

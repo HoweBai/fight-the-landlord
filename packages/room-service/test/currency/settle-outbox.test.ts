@@ -658,7 +658,6 @@ describe('C1 record 阶段：最先、隔离、5s 硬超时、在途闸', () => 
   });
 });
 
-
 describe('settle:outbox 房间底分 baseScore 透传（第九批）', () => {
   it('带 baseScore 的新条目重放 ⇒ afterSettle 第 5 参为该值', async () => {
     const h = makeHarness();
@@ -733,7 +732,7 @@ describe('settle:outbox 房间底分 baseScore 透传（第九批）', () => {
       applyOk(req.actionId, req.entries, { alice: 1030, 'bot-int-1': 985, carol: 985 }),
     );
     await makeSweeper(h).sweepOnce(Date.now());
-    expect(h.redis.hgetall('settle:outbox')).resolves.toEqual({});
+    await expect(h.redis.hgetall('settle:outbox')).resolves.toEqual({});
     expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
       [{ botId: 'bot-int-1', balanceAfter: 985 }],
       'doudizhu',
