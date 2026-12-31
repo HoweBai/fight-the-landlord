@@ -375,6 +375,22 @@ async function dispatch(
   message: ClientMessage,
   userId: string,
 ): Promise<Ack> {
+  /**
+   * 会话/权限实时失效闭环（S2 兜底）：`game.*` 消息在派发前读封禁旗。
+   *
+   * 背景：网关按 pub/sub 事件实时踢线；pub/sub 是 at-most-once，丢事件时已封禁玩家
+   * 的既有连接仍可能发游戏动作。`room.match` / `room.join` 已有准入读点（不重复），
+   * 这里为六类 `game.*`（bid/play/pass/reconnect/resync/trustee）补第二道闸：
+   * 旗在 ⇒ `DomainError(USER_BANNED)` 经统一 DomainError 分支 ack 11003。
+   * 旗读故障按无旗 fail-open + error 日志（`readRiskFlag` 既有口径，可用性优先）。
+   * 开销：每 `game.*` 消息 +1 次 Redis `EXISTS`，受 WS 用户级限流（20/5s，风险档 3/s）
+   * 封顶（spec D10）。
+   */
+  if (message.type.startsWith('game.')) {
+    if (await readRiskFlag(deps, riskFlagKey.banned(userId), 'risk:banned')) {
+      throw new DomainError(ErrCode.USER_BANNED, '用户已被封禁');
+    }
+  }
   switch (message.type) {
     case 'room.match':
       // 风控 T3：`deviceId` 已在 `validateClientMessage` 校验（T1）⇒ 直接把**校验后的**值透传。

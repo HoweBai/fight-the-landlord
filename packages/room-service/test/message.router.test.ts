@@ -360,6 +360,54 @@ describe('routeClientMessage', () => {
     });
   });
 
+  describe('S2 兜底：game.* 消息级封禁旗（pub/sub 丢事件时阻止已封禁玩家继续游戏动作）', () => {
+    const GAME_CASES: Array<{ type: string; payload: Record<string, unknown> }> = [
+      { type: 'game.bid', payload: { grab: true } },
+      { type: 'game.play', payload: { cards: asCards([3, 4]) } },
+      { type: 'game.pass', payload: {} },
+      { type: 'game.reconnect', payload: { lastVersion: 1 } },
+      { type: 'game.resync', payload: {} },
+      { type: 'game.trustee', payload: { on: true } },
+    ];
+
+    it('封禁旗在 ⇒ 六类 game.* 均 ack 11003 且不转发下游', async () => {
+      for (const { type, payload } of GAME_CASES) {
+        const { deps, redis, game, reconnect } = makeDeps();
+        await redis.set('risk:banned:alice', '1');
+
+        const ack = await route(deps, makeSocket('alice'), C(type as never, payload));
+
+        expect(ack.code, type).toBe(11003);
+        expect(game.action, type).not.toHaveBeenCalled();
+        expect(game.view, type).not.toHaveBeenCalled();
+        expect(game.trustee, type).not.toHaveBeenCalled();
+        expect(reconnect.resolveRecoverableRoom, type).not.toHaveBeenCalled();
+      }
+    });
+
+    it('封禁旗读故障 ⇒ fail-open 放行 + error 日志含 risk:banned', async () => {
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'room-service' }));
+      const { deps, game, reconnect, redis } = makeDeps();
+      reconnect.resolveRecoverableRoom.mockResolvedValue(hit('ROOM1'));
+      const existsMock = redis.exists as unknown as ReturnType<typeof vi.fn>;
+      const real = existsMock.getMockImplementation()! as (key: string) => Promise<number>;
+      existsMock.mockImplementation(async (key: string) => {
+        if (String(key).startsWith('risk:banned:')) throw new Error('redis down');
+        return real(key);
+      });
+
+      const ack = await route(deps, makeSocket('alice'), C('game.bid', { grab: true }));
+
+      expect(ack.code).toBe(0);
+      expect(game.action).toHaveBeenCalledWith('ROOM1', 'bid', 'alice', {
+        grab: true,
+        baseVersion: 0,
+      });
+      expect(records.map((r) => r.msg).join('\n')).toContain('risk:banned');
+    });
+  });
+
   /**
    * **风控 T3 · room.match 的 meta 写点与 deviceReport**（规格 §2.3 / §2.8 发送侧 / C8）：
    * `clientIp`（握手注入）与**校验后的** `deviceId` 经 extras 落 `match:meta`；
