@@ -13,6 +13,10 @@ import type { Redis } from 'ioredis';
  *  ① 索引键丢失/被淘汰时，撤销仍通过 INCR 版本让网关拒绝旧令牌（fail-closed）；
  *  ② 并发登录与撤销的竞态：`createAdminSession` 用单段 Lua **校验版本后**才写会话/索引。
  *
+ * 撤销两种粒度：
+ *  - `revokeAdminSessions`：删索引内全部会话 + 清索引 + 版本 INCR（停用/改角色/重置口令/CLI）；
+ *  - `revokeAdminSession`：只删指定 jti 会话并 SREM 索引，**不递增版本**（管理端主动登出当前会话）。
+ *
  * 所有解析非法值一律抛错（fail-closed），不静默按 0 处理。
  */
 export const ADMIN_SESSION_TTL_SECONDS = 7200;
@@ -45,6 +49,17 @@ end
 redis.call('DEL', KEYS[1])
 local ver = redis.call('INCR', KEYS[2])
 return { #members, ver }
+`;
+
+/**
+ * 单会话撤销（管理端主动登出当前会话）：DEL 会话键 + SREM 索引成员，**不触碰版本键**。
+ * KEYS[1]=admin:session:{jti}，KEYS[2]=admin:sessions:{adminId}；ARGV[1]=jti。
+ * 返回 `{ removed, srem }`；幂等（重复调用 `0,0`）。
+ */
+export const ADMIN_REVOKE_SESSION_LUA = `
+local removed = redis.call('DEL', KEYS[1])
+local srem = redis.call('SREM', KEYS[2], ARGV[1])
+return { removed, srem }
 `;
 
 /**
@@ -130,6 +145,45 @@ export async function createAdminSession(
 export interface RevokeAdminSessionsResult {
   removed: number;
   version: number;
+}
+
+export interface RevokeAdminSessionResult {
+  removed: number;
+  srem: number;
+}
+
+function parseRevokeCount(value: unknown): number {
+  if (typeof value === 'number') {
+    if (Number.isSafeInteger(value) && value >= 0) return value;
+    throw new Error('invalid revoke session response');
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const n = Number(value);
+    if (Number.isSafeInteger(n) && n >= 0) return n;
+  }
+  throw new Error('invalid revoke session response');
+}
+
+/** 单会话撤销：严格解析 Lua `[removed, srem]`（拒绝 null/空串/布尔/对象/长度≠2/负数/小数/超安全整数）。 */
+export async function revokeAdminSession(
+  redis: Pick<Redis, 'eval'>,
+  jti: string,
+  adminId: string,
+): Promise<RevokeAdminSessionResult> {
+  const raw = await redis.eval(
+    ADMIN_REVOKE_SESSION_LUA,
+    2,
+    adminSessionKey(jti),
+    adminSessionIndexKey(adminId),
+    jti,
+  );
+  if (!Array.isArray(raw) || raw.length !== 2) {
+    throw new Error('invalid revoke session response');
+  }
+  return {
+    removed: parseRevokeCount(raw[0]),
+    srem: parseRevokeCount(raw[1]),
+  };
 }
 
 export async function revokeAdminSessions(

@@ -7,6 +7,7 @@ import {
   adminVersionKey,
   createAdminSession,
   readAdminVersion,
+  revokeAdminSession,
   revokeAdminSessions,
 } from '../src/admin/admin-session-store';
 
@@ -159,6 +160,44 @@ describe('admin-session-store 真实 Redis Lua 契约（opt-in）', () => {
         adminSessionIndexKey(leadingZeroAdminId),
         adminVersionKey(invalidAdminId),
         adminVersionKey(leadingZeroAdminId),
+      );
+      await redis.quit();
+    }
+  });
+
+  itRedis('revokeAdminSession：只删指定会话并 SREM 索引、不递增版本、重复调用幂等、不影响其他管理员', async () => {
+    const redis = new Redis(REDIS_URL as string, { maxRetriesPerRequest: 1 });
+    const adminId = uniqueId('contract-single-admin');
+    const otherAdminId = uniqueId('contract-single-other');
+    const j1 = uniqueId('sj1');
+    const j2 = uniqueId('sj2');
+    const o1 = uniqueId('so1');
+    try {
+      expect(await createAdminSession(redis, { jti: j1, adminId, role: 'operator', ver: 0 })).toBe(1);
+      expect(await createAdminSession(redis, { jti: j2, adminId, role: 'operator', ver: 0 })).toBe(1);
+      expect(
+        await createAdminSession(redis, { jti: o1, adminId: otherAdminId, role: 'viewer', ver: 0 }),
+      ).toBe(1);
+
+      expect(await revokeAdminSession(redis, j1, adminId)).toEqual({ removed: 1, srem: 1 });
+      expect(await redis.exists(adminSessionKey(j1))).toBe(0);
+      expect(await redis.exists(adminSessionKey(j2))).toBe(1);
+      expect(await redis.smembers(adminSessionIndexKey(adminId))).toEqual([j2]);
+      expect(await redis.exists(adminVersionKey(adminId))).toBe(0);
+      expect(await redis.exists(adminSessionKey(o1))).toBe(1);
+      expect(await redis.smembers(adminSessionIndexKey(otherAdminId))).toEqual([o1]);
+
+      expect(await revokeAdminSession(redis, j1, adminId)).toEqual({ removed: 0, srem: 0 });
+      expect(await redis.exists(adminVersionKey(adminId))).toBe(0);
+    } finally {
+      await redis.del(
+        adminSessionKey(j1),
+        adminSessionKey(j2),
+        adminSessionKey(o1),
+        adminSessionIndexKey(adminId),
+        adminSessionIndexKey(otherAdminId),
+        adminVersionKey(adminId),
+        adminVersionKey(otherAdminId),
       );
       await redis.quit();
     }

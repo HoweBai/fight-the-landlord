@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_CREATE_SESSION_LUA,
   ADMIN_REVOKE_ALL_SESSIONS_LUA,
+  ADMIN_REVOKE_SESSION_LUA,
   ADMIN_SESSION_TTL_SECONDS,
   ADMIN_TOKEN_TTL_SECONDS,
   adminSessionIndexKey,
@@ -10,6 +11,7 @@ import {
   createAdminSession,
   parseAdminVersion,
   readAdminVersion,
+  revokeAdminSession,
   revokeAdminSessions,
 } from '../src/admin/admin-session-store';
 import { ADMIN_TOKEN_TTL_SECONDS as RE_EXPORTED_TTL } from '../src/config/admin-auth.service';
@@ -28,7 +30,7 @@ describe('admin-session-store（管理会话白名单 + 索引 + 版本）', () 
     expect(adminVersionKey('7')).toBe('admin:user:7:ver');
   });
 
-  it('Lua 文本含关键语义（单段原子撤销 + 原子版本校验签发）', () => {
+  it('Lua 文本含关键语义（单段原子撤销 + 原子版本校验签发 + 单会话撤销）', () => {
     expect(ADMIN_REVOKE_ALL_SESSIONS_LUA).toContain("SMEMBERS");
     expect(ADMIN_REVOKE_ALL_SESSIONS_LUA).toContain("INCR");
     expect(ADMIN_REVOKE_ALL_SESSIONS_LUA).toContain("DEL");
@@ -36,6 +38,9 @@ describe('admin-session-store（管理会话白名单 + 索引 + 版本）', () 
     expect(ADMIN_CREATE_SESSION_LUA).toContain("SADD");
     expect(ADMIN_CREATE_SESSION_LUA).toContain("EXPIRE");
     expect(ADMIN_CREATE_SESSION_LUA).toContain("return -1");
+    expect(ADMIN_REVOKE_SESSION_LUA).toContain('DEL');
+    expect(ADMIN_REVOKE_SESSION_LUA).toContain('SREM');
+    expect(ADMIN_REVOKE_SESSION_LUA).not.toContain('INCR');
   });
 
   it('parseAdminVersion：缺省 0；数字串（含前导零按数值）；非法/空白/负数/小数/超安全整数抛错', async () => {
@@ -137,5 +142,71 @@ describe('admin-session-store（管理会话白名单 + 索引 + 版本）', () 
     await expect(
       createAdminSession(asAdminRedis(down), { jti: 'j1', adminId: '7', role: 'viewer', ver: 0 }),
     ).rejects.toThrow('redis down');
+  });
+
+  it('revokeAdminSession：只删指定会话并 SREM 索引，不递增版本/不影响其他会话与其他管理员；幂等', async () => {
+    const redis = new FakeAdminSessionRedis();
+    await createAdminSession(asAdminRedis(redis), { jti: 'j1', adminId: '7', role: 'super_admin', ver: 0 });
+    await createAdminSession(asAdminRedis(redis), { jti: 'j2', adminId: '7', role: 'super_admin', ver: 0 });
+    await createAdminSession(asAdminRedis(redis), { jti: 'o1', adminId: '8', role: 'viewer', ver: 0 });
+
+    await expect(revokeAdminSession(asAdminRedis(redis), 'j1', '7')).resolves.toEqual({
+      removed: 1,
+      srem: 1,
+    });
+    expect(redis.strings.has('admin:session:j1')).toBe(false);
+    expect(redis.strings.has('admin:session:j2')).toBe(true);
+    expect([...(redis.sets.get('admin:sessions:7') ?? [])]).toEqual(['j2']);
+    expect(redis.strings.has(adminVersionKey('7'))).toBe(false);
+    expect(redis.strings.has('admin:session:o1')).toBe(true);
+    expect([...(redis.sets.get('admin:sessions:8') ?? [])]).toEqual(['o1']);
+
+    await expect(revokeAdminSession(asAdminRedis(redis), 'j1', '7')).resolves.toEqual({
+      removed: 0,
+      srem: 0,
+    });
+    expect(redis.strings.has(adminVersionKey('7'))).toBe(false);
+
+    // 会话键缺失但索引里还有该成员 ⇒ removed=0 / srem=1；清掉索引成员
+    redis.strings.delete('admin:session:j2');
+    await expect(revokeAdminSession(asAdminRedis(redis), 'j2', '7')).resolves.toEqual({
+      removed: 0,
+      srem: 1,
+    });
+    // 索引缺失但会话键仍在 ⇒ removed=1 / srem=0
+    redis.strings.set('admin:session:j3', JSON.stringify({ sub: '7', role: 'viewer' }));
+    await expect(revokeAdminSession(asAdminRedis(redis), 'j3', '7')).resolves.toEqual({
+      removed: 1,
+      srem: 0,
+    });
+  });
+
+  it('revokeAdminSession：严格解析响应（null/空串/布尔/对象/长度≠2/负数/小数/非数字串/超安全整数抛错）；Redis 异常上抛', async () => {
+    const badResponses: unknown[] = [
+      null,
+      '',
+      true,
+      {},
+      [1],
+      [1, 2, 3],
+      [-1, 0],
+      [1.5, 0],
+      ['abc', 0],
+      [9007199254740992, 0],
+    ];
+    for (const bad of badResponses) {
+      const redis = new FakeAdminSessionRedis();
+      redis.eval = (async () => bad) as never;
+      await expect(
+        revokeAdminSession(asAdminRedis(redis), 'j1', '7'),
+        JSON.stringify(bad),
+      ).rejects.toThrow(/invalid revoke session response/);
+    }
+
+    const down = new FakeAdminSessionRedis();
+    down.eval = (async () => {
+      throw new Error('redis down');
+    }) as never;
+    await expect(revokeAdminSession(asAdminRedis(down), 'j1', '7')).rejects.toThrow('redis down');
   });
 });

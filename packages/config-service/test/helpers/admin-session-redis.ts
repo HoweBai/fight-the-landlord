@@ -2,6 +2,7 @@ import type { Redis } from 'ioredis';
 import {
   ADMIN_CREATE_SESSION_LUA,
   ADMIN_REVOKE_ALL_SESSIONS_LUA,
+  ADMIN_REVOKE_SESSION_LUA,
 } from '../../src/admin/admin-session-store';
 
 /**
@@ -101,6 +102,18 @@ export class FakeAdminSessionRedis {
       const ver = Number(this.strings.get(versionKey) ?? '0') + 1;
       this.strings.set(versionKey, String(ver));
       return [members.length, ver];
+    }
+    if (script === ADMIN_REVOKE_SESSION_LUA) {
+      const [sessionKey, indexKey, jti] = args as [string, string, string];
+      const removed = this.strings.delete(sessionKey) ? 1 : 0;
+      this.ttls.delete(sessionKey);
+      const set = this.sets.get(indexKey);
+      const srem = set && set.delete(jti) ? 1 : 0;
+      if (set && set.size === 0) {
+        this.sets.delete(indexKey);
+        this.ttls.delete(indexKey);
+      }
+      return [removed, srem];
     }
     throw new Error(`FakeAdminSessionRedis: unexpected eval script: ${script.slice(0, 40)}`);
   }

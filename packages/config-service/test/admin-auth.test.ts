@@ -13,7 +13,7 @@ import {
 } from '../src/config/admin-auth.service';
 import { LOGIN_EVENT_INSERT_SQL } from '../src/admin/login-events.service';
 import { hashPassword, type ScryptParams } from '../src/admin/admin-password';
-import { adminSessionKey, adminVersionKey } from '../src/admin/admin-session-store';
+import { adminSessionKey, adminVersionKey, createAdminSession } from '../src/admin/admin-session-store';
 import { FakeAdminDb, makeService, seedDb, startHttpProbe, type HttpProbe } from './helpers/config-probe';
 import { asAdminRedis, FakeAdminSessionRedis } from './helpers/admin-session-redis';
 
@@ -363,6 +363,49 @@ describe('AdminAuthService.issueTokenForLogin（管理会话 + 版本 + 行锁�
     const missing = await catchHttp(noRedis.issueTokenForLogin(row2.id, PASSWORD_HASH));
     expect(missing?.getStatus()).toBe(503);
     expect(missing?.getResponse()).toMatchObject({ code: 10007 });
+  });
+
+  it('revokeSession：删当前会话并移出索引，不递增版本/保留同管理员其他会话；缺 redis/异常/非法响应 ⇒ 503', async () => {
+    const db = new FakeAdminDb();
+    const redis = new FakeAdminSessionRedis();
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+    await createAdminSession(asAdminRedis(redis), { jti: 'j1', adminId: '7', role: 'viewer', ver: 0 });
+    await createAdminSession(asAdminRedis(redis), { jti: 'j2', adminId: '7', role: 'viewer', ver: 0 });
+
+    await auth.revokeSession('j1', '7');
+    expect(redis.strings.has('admin:session:j1')).toBe(false);
+    expect(redis.strings.has('admin:session:j2')).toBe(true);
+    expect([...(redis.sets.get('admin:sessions:7') ?? [])]).toEqual(['j2']);
+    expect(redis.strings.has(adminVersionKey('7'))).toBe(false);
+
+    const noRedis = new AdminAuthService(asDataSource(db));
+    const missing = await catchHttp(noRedis.revokeSession('j1', '7'));
+    expect(missing?.getStatus()).toBe(503);
+    expect(missing?.getResponse()).toEqual({
+      code: 10007,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
+
+    const down = new FakeAdminSessionRedis();
+    down.eval = (async () => {
+      throw new Error('redis down');
+    }) as never;
+    const authDown = new AdminAuthService(asDataSource(db), asAdminRedis(down));
+    const err = await catchHttp(authDown.revokeSession('j1', '7'));
+    expect(err?.getStatus()).toBe(503);
+    expect(err?.getResponse()).toEqual({
+      code: 10007,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
+
+    const weird = new FakeAdminSessionRedis();
+    weird.eval = (async () => null) as never;
+    const authWeird = new AdminAuthService(asDataSource(db), asAdminRedis(weird));
+    const bad = await catchHttp(authWeird.revokeSession('j1', '7'));
+    expect(bad?.getStatus()).toBe(503);
+    expect(bad?.getResponse()).toMatchObject({ code: 10007, data: null });
   });
 });
 

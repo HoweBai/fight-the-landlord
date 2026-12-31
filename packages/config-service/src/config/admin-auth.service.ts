@@ -10,6 +10,7 @@ import {
   ADMIN_TOKEN_TTL_SECONDS,
   createAdminSession,
   readAdminVersion,
+  revokeAdminSession,
 } from '../admin/admin-session-store';
 import { REDIS } from '../redis/redis.module';
 
@@ -233,5 +234,19 @@ export class AdminAuthService {
     return new JwtService({ secret: adminJwtSecret() }).verify<AdminTokenClaims>(token, {
       audience: ADMIN_TOKEN_AUDIENCE,
     });
+  }
+
+  /**
+   * 管理端主动登出：只撤销当前会话（删 `admin:session:{jti}` + SREM 索引），不递增版本、
+   * 不影响同一管理员其他会话。Redis 缺失/异常/非法响应 fail-closed 为 503/10007。
+   */
+  async revokeSession(jti: string, adminId: string): Promise<void> {
+    if (!this.redis) throw upstreamUnavailable();
+    try {
+      await revokeAdminSession(this.redis, jti, adminId);
+    } catch (err) {
+      if (err instanceof HttpException) throw err;
+      throw upstreamUnavailable();
+    }
   }
 }
