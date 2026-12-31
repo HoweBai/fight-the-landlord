@@ -12,7 +12,7 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import * as rest from '../net/rest';
 import { dispatchRestFailure } from '../net/errors';
 import { authErrorMessage } from '../net/copy';
-import { STORAGE_KEYS, clearSession, loadSession, saveSession } from '../net/storage';
+import { STORAGE_KEYS, clearSession, loadSession, saveSession, sessionGeneration } from '../net/storage';
 import { notifySessionLogout, startTabSync, type TabSessionSnapshot } from '../net/tab-sync';
 import { ensureFreshAccessToken } from '../net/token-refresh';
 import { clientConfig } from '../config';
@@ -362,7 +362,10 @@ export const useAuthStore = defineStore('auth', {
      */
     async renewHydratedSession(): Promise<boolean> {
       if (!this.accessToken) return false;
+      const generation = sessionGeneration();
       const result = await ensureFreshAccessToken().catch(() => 'unavailable' as const);
+      // S1 代数守卫：等待期间会话已被远端/本地清场（代数变）⇒ 不写误导文案、不动已清 store。
+      if (generation !== sessionGeneration()) return false;
       switch (result) {
         case 'fresh':
           return true;

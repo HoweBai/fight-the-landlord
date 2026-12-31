@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { FakeSocket } from './helpers/fake-socket';
+import { FakeSocket, serverMessage } from './helpers/fake-socket';
 import { installUniStub } from './helpers/uni-stub';
 
 interface FakeChannel {
@@ -367,4 +367,408 @@ describe('多页签：App/小程序平台降级', () => {
       expect(ctx.config.token).toBe('');
     });
   }
+});
+
+
+describe('多页签：刷新一致性（采纳同源页签轮换结果）与并发守卫', () => {
+  it('authedRequest 401 + refresh 返回 10004 但 storage 已轮换 ⇒ 单次 refresh、采纳 a2、以 Bearer a2 重放成功', async () => {
+    const ctx = await boot();
+    const rest = await import('../src/net/rest');
+    const roomAuths: string[] = [];
+    let refreshCalls = 0;
+    let roomsCalls = 0;
+    let markRefreshStarted!: () => void;
+    const refreshStarted = new Promise<void>((r) => {
+      markRefreshStarted = r;
+    });
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((r) => {
+      releaseRefresh = r;
+    });
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/rooms')) {
+        roomsCalls += 1;
+        roomAuths.push((init.headers as Record<string, string>).Authorization ?? '');
+        return roomsCalls === 1
+          ? jsonOnce({ code: 10004, message: 'expired', data: null }, 401)
+          : jsonOnce({ code: 0, data: [] });
+      }
+      if (url.endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        markRefreshStarted();
+        await refreshGate;
+        return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+      }
+      return jsonOnce({ code: 0, data: null });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = rest.authedGet('/rooms');
+    await refreshStarted;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+    releaseRefresh();
+    const res = await pending;
+
+    expect(res.code).toBe(0);
+    expect(refreshCalls, '不得二次刷新').toBe(1);
+    expect(roomAuths).toEqual(['Bearer a1', 'Bearer a2']);
+    expect(ctx.config.token).toBe('a2');
+    expect(ctx.auth.accessToken).toBe('a2');
+    expect(ctx.auth.refreshToken).toBe('r2');
+    expect(ctx.auth.error).toBe('');
+    expect(ctx.storage.loadSession()).toMatchObject({ accessToken: 'a2', refreshToken: 'r2' });
+  });
+
+  it('直接 rotateRefreshToken 同场景返回 rotated（不回填 store 属分层纪律）；renewHydratedSession 过期 JWT 场景返回 true 并回填', async () => {
+    const ctx = await boot();
+    const tokenRefresh = await import('../src/net/token-refresh');
+
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => {
+      markStarted = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          markStarted();
+          await gate;
+          return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const p1 = tokenRefresh.rotateRefreshToken();
+    await started;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+    release();
+    expect(await p1).toBe('rotated');
+    expect(ctx.config.token).toBe('a2');
+    expect(ctx.auth.accessToken, '直接 rotateRefreshToken 不回填 store').toBe('a1');
+
+    // renewHydratedSession：必须用已过期 JWT，确保 ensureFreshAccessToken 不短路 fresh
+    const exp = Math.floor(Date.now() / 1000) - 10;
+    const payload = Buffer.from(JSON.stringify({ exp, sub: 'u1' })).toString('base64url');
+    const expiredJwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: expiredJwt, refreshToken: 'r1' });
+    ctx.config.token = expiredJwt;
+    expect(ctx.auth.hydrate()).toBe(true);
+
+    let mark2!: () => void;
+    const started2 = new Promise<void>((r) => {
+      mark2 = r;
+    });
+    let release2!: () => void;
+    const gate2 = new Promise<void>((r) => {
+      release2 = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          mark2();
+          await gate2;
+          return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const p2 = ctx.auth.renewHydratedSession();
+    await started2;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a3', refreshToken: 'r3' });
+    release2();
+    expect(await p2).toBe(true);
+    expect(ctx.auth.accessToken).toBe('a3');
+    expect(ctx.auth.refreshToken).toBe('r3');
+    expect(ctx.config.token).toBe('a3');
+  });
+
+  it('双并发 401 单飞：只刷新一次，采纳后两请求均以新令牌重放成功', async () => {
+    const ctx = await boot();
+    const rest = await import('../src/net/rest');
+    let refreshCalls = 0;
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => {
+      markStarted = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const authHeaders: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) {
+        refreshCalls += 1;
+        markStarted();
+        await gate;
+        return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+      }
+      const h = (init.headers as Record<string, string>).Authorization;
+      authHeaders.push(h);
+      return h === 'Bearer a1'
+        ? jsonOnce({ code: 10004, message: 'expired', data: null }, 401)
+        : jsonOnce({ code: 0, data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const pa = rest.authedGet('/rooms');
+    const pb = rest.authedGet('/rooms');
+    await started;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+    release();
+    const [a, b] = await Promise.all([pa, pb]);
+    expect(a.code).toBe(0);
+    expect(b.code).toBe(0);
+    expect(refreshCalls).toBe(1);
+    expect(authHeaders.filter((h) => h === 'Bearer a2')).toHaveLength(2);
+    expect(ctx.auth.accessToken).toBe('a2');
+  });
+
+  it('150ms 窗口：窗口内写入 storage ⇒ 二次查采纳；窗口外 ⇒ invalid（不采纳）', async () => {
+    const ctx = await boot();
+    const tokenRefresh = await import('../src/net/token-refresh');
+    expect(tokenRefresh.TAB_SYNC_INVALID_RECHECK_MS).toBe(150);
+    // 删除槽后回落生产默认 150；随后显式设置供窗口用例使用
+    delete (globalThis as unknown as Record<symbol, unknown>)[
+      Symbol.for('ftl.tab-sync.invalidRecheckMs')
+    ];
+    expect(tokenRefresh.__getTabSyncInvalidRecheckMsForTest()).toBe(150);
+    tokenRefresh.__setTabSyncInvalidRecheckMsForTest(60);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          // 返回 10004 之前安排 5ms 后写入（微任务首查仍 r1、5ms 写、60ms 二次查采纳）
+          setTimeout(() => {
+            ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+          }, 5);
+          return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    expect(await tokenRefresh.rotateRefreshToken()).toBe('rotated');
+    expect(ctx.config.token).toBe('a2');
+
+    // 窗口外：recheck 20ms，写入安排 60ms 后 ⇒ 返回 invalid；随后写入不追溯采纳
+    ctx.config.token = 'a1';
+    tokenRefresh.__setTabSyncInvalidRecheckMsForTest(20);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          setTimeout(() => {
+            ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'late-a', refreshToken: 'late-r' });
+          }, 60);
+          return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a1', refreshToken: 'r1' });
+    const res = await tokenRefresh.rotateRefreshToken();
+    expect(res).toBe('invalid');
+    expect(ctx.config.token).toBe('a1');
+    await new Promise((r) => setTimeout(r, 80)); // 等迟到定时器落地，避免污染后续用例
+    expect(ctx.config.token).toBe('a1');
+    tokenRefresh.__setTabSyncInvalidRecheckMsForTest(0);
+  });
+
+  it('采纳守卫：代数变/异 userId/同 refresh ⇒ 不采纳；无通道时不等待即 invalid', async () => {
+    const ctx = await boot();
+    const tokenRefresh = await import('../src/net/token-refresh');
+
+    const runRefresh = async (prepareDuring: () => void): Promise<string> => {
+      let mark!: () => void;
+      const started = new Promise<void>((r) => {
+        mark = r;
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url.endsWith('/auth/refresh')) {
+            mark();
+            await gate;
+            return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+          }
+          return jsonOnce({ code: 0, data: null });
+        }),
+      );
+      const p = tokenRefresh.rotateRefreshToken();
+      await started;
+      prepareDuring();
+      release();
+      return p;
+    };
+
+    // 代数变 + 写别组令牌 ⇒ 不采纳
+    ctx.storage.saveSession(BASE_SESSION);
+    ctx.config.token = 'a1';
+    const r1 = await runRefresh(() => {
+      ctx.storage.clearSession();
+      ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'ghost-a', refreshToken: 'ghost-r' });
+    });
+    expect(r1).toBe('invalid');
+    expect(ctx.config.token).toBe('a1');
+
+    // 异 userId ⇒ 不采纳
+    ctx.storage.saveSession(BASE_SESSION);
+    ctx.config.token = 'a1';
+    const r2 = await runRefresh(() => {
+      ctx.storage.saveSession({ ...BASE_SESSION, userId: 'u2', accessToken: 'u2-a', refreshToken: 'u2-r' });
+    });
+    expect(r2).toBe('invalid');
+    expect(ctx.config.token).toBe('a1');
+
+    // storage refresh 与提交相同 ⇒ 不采纳
+    ctx.storage.saveSession(BASE_SESSION);
+    ctx.config.token = 'a1';
+    const r3 = await runRefresh(() => {});
+    expect(r3).toBe('invalid');
+    expect(ctx.config.token).toBe('a1');
+
+    // 无通道（stopTabSync ⇒ none）即便 recheck>0 也不等待
+    ctx.storage.saveSession(BASE_SESSION);
+    ctx.config.token = 'a1';
+    tokenRefresh.__setTabSyncInvalidRecheckMsForTest(200);
+    ctx.tabSync.stopTabSync();
+    const t0 = Date.now();
+    const r4 = await runRefresh(() => {});
+    expect(r4).toBe('invalid');
+    expect(Date.now() - t0).toBeLessThan(120);
+    tokenRefresh.__setTabSyncInvalidRecheckMsForTest(0);
+  });
+
+  it('renewHydratedSession 代数守卫：refresh 挂起期间直接 clearSession（不置 silentEnded）⇒ false 且无「登录状态已失效」文案', async () => {
+    const ctx = await boot();
+    const exp = Math.floor(Date.now() / 1000) - 10;
+    const payload = Buffer.from(JSON.stringify({ exp, sub: 'u1' })).toString('base64url');
+    const expiredJwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: expiredJwt, refreshToken: 'r1' });
+    ctx.config.token = expiredJwt;
+    expect(ctx.auth.hydrate()).toBe(true);
+
+    let mark!: () => void;
+    const started = new Promise<void>((r) => {
+      mark = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          mark();
+          await gate;
+          return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const p = ctx.auth.renewHydratedSession();
+    await started;
+    ctx.storage.clearSession(); // 代数 +1，但不置 silentEnded
+    release();
+    expect(await p).toBe(false);
+    expect(ctx.auth.error, '无 generation 守卫会写「登录状态已失效」').toBe('');
+  });
+
+  it('在途 REST 10004 × 远端 logout：消费点 sessionEnded 文案被 silentEnded 吞掉', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    const rest = await import('../src/net/rest');
+    let mark!: () => void;
+    const started = new Promise<void>((r) => {
+      mark = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/rooms')) return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+        if (url.endsWith('/auth/refresh')) {
+          mark();
+          await gate;
+          return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const pending = rest.authedGet('/rooms');
+    await started;
+    deliver(ch, { channel: 'ftl.session.sync', v: 1, type: 'logout' });
+    await flushMicrotasks();
+    release();
+    const res = await pending;
+    expect(res.code).toBe(10004);
+    ctx.auth.sessionEnded('登录状态已失效，请重新登录'); // 消费点迟到处置
+    expect(ctx.auth.error).toBe('');
+  });
+
+  it('socket 静默续期在途销毁（远端/本地清场）后 rotate 返回 ⇒ 不 connect、不改相位、不调 onTokensRenewed', async () => {
+    await boot();
+    const sessionMod = await import('../src/net/session');
+    let mark!: () => void;
+    const started = new Promise<void>((r) => {
+      mark = r;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/refresh')) {
+          mark();
+          await gate;
+          return jsonOnce({ code: 0, data: { accessToken: 'a2', refreshToken: 'r2' } });
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const socket = new FakeSocket();
+    let renewed = 0;
+    const session = sessionMod.createGameSession({
+      socketFactory: () => socket,
+      currentVersion: () => 0,
+      applySnapshot: () => {},
+      applyEvent: () => {},
+      onRoomMatched: () => {},
+      onRoomState: () => {},
+      onRefreshSnapshot: () => {},
+      onReconnect: () => {},
+      onNotice: () => {},
+      onTokensRenewed: () => {
+        renewed += 1;
+      },
+    });
+    socket.emitConnect();
+    socket.push(serverMessage('system.error', { code: 10004, message: 'expired' }, 0));
+    socket.emitDisconnect('io server disconnect');
+    await started;
+    const p = session.client.pendingSilentRenewal;
+    const connectBefore = socket.connectCalls;
+    session.disconnect();
+    const stateAfterDestroy = session.client.connectionState;
+    release();
+    if (p) await p;
+    await flushMicrotasks();
+    expect(socket.connectCalls).toBe(connectBefore);
+    expect(renewed).toBe(0);
+    expect(session.client.connectionState).toEqual(stateAfterDestroy);
+  });
 });

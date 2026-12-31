@@ -30,6 +30,7 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import { clientConfig } from '../config';
 import { TransportFailureError, requestJson, resolveApiBase } from './http';
 import { getDeviceId, loadSession, saveSession, sessionGeneration } from './storage';
+import { activeTabSyncMode } from './tab-sync';
 import type { AuthTokens, RestResponse } from './rest';
 
 // ---------------------------------------------------------------------------
@@ -247,6 +248,59 @@ const INVALID_CODES: ReadonlySet<number> = new Set([
 let refreshInFlight: Promise<TokenRenewResult> | null = null;
 
 /**
+ * S1：确定拒绝后的 storage 复核等待窗口（生产 150ms；测试可经
+ * `__setTabSyncInvalidRecheckMsForTest` 写入 globalThis Symbol 槽——与 `vi.resetModules()`
+ * 无关，未设槽回落生产默认）。
+ */
+export const TAB_SYNC_INVALID_RECHECK_MS = 150;
+const RECHECK_SLOT = Symbol.for('ftl.tab-sync.invalidRecheckMs');
+
+function readInvalidRecheckMs(): number {
+  const v = (globalThis as unknown as Record<symbol, unknown>)[RECHECK_SLOT];
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0
+    ? v
+    : TAB_SYNC_INVALID_RECHECK_MS;
+}
+
+/** 测试钩子（照 settlementRevealDelay 成例；`test/setup.ts` 每用例默认置 0）。 */
+export function __setTabSyncInvalidRecheckMsForTest(ms: number): void {
+  (globalThis as unknown as Record<symbol, unknown>)[RECHECK_SLOT] =
+    Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
+/** 仅测试：读取当前生效窗口（验证未设槽回落生产默认 150）。 */
+export function __getTabSyncInvalidRecheckMsForTest(): number {
+  return readInvalidRecheckMs();
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * S1：确定拒绝（10002/10004/10005）时检查同源其他页签是否已轮换写入 storage。
+ *  - 代数变 / 会话已清（loadSession null）⇒ `aborted`（不采纳，防幽灵会话）；
+ *  - 异 userId / 缺 token / refresh 与提交相同 ⇒ `unchanged`；
+ *  - 同用户且 storage 出现**不同** refresh 与非空 access ⇒ 采纳 access 到 clientConfig，
+ *    返回 `adopted`（不重复刷新、不写 storage）。
+ */
+function adoptLatestStoredRotation(
+  stored: { userId: string },
+  submittedRefresh: string,
+  generation: number,
+): 'adopted' | 'aborted' | 'unchanged' {
+  if (generation !== sessionGeneration()) return 'aborted';
+  const latest = loadSession();
+  if (!latest) return 'aborted';
+  if (latest.userId !== stored.userId) return 'unchanged';
+  if (!latest.accessToken || !latest.refreshToken || latest.refreshToken === submittedRefresh) {
+    return 'unchanged';
+  }
+  clientConfig.token = latest.accessToken;
+  return 'adopted';
+}
+
+/**
  * 执行一次 refresh（单飞：并发调用共享同一 Promise）。
  *
  * 内部逻辑（从 rest.ts 的 `rotateOnce` 平移，升级为五态）：
@@ -256,14 +310,18 @@ let refreshInFlight: Promise<TokenRenewResult> | null = null;
  * 4. `code === 0` 且有 accessToken：
  *    - 代数变了 → 丢弃写入、返回 `invalid`（幽灵会话保护）
  *    - 代数未变 → 写 `clientConfig.token` + `saveSession`（五字段）→ `rotated`
- * 5. `code ∈ {10002,10004,10005}` → `invalid`
+ * 5. `code ∈ {10002,10004,10005}`：
+ *    - S1：同源页签已轮换并写入 storage（同 userId、不同 refresh）⇒ 采纳其 access 返回
+ *      `rotated`（不误判有效会话为 invalid）；多页签通道可用时首查未变则短等一次再查
+ *      （覆盖并发轮换落地窗口）；代数变/会话清/异账号/同 refresh ⇒ `invalid`
  * 6. 其余非 0（含 10007 / 11003 / 非信封）→ `unavailable`
  */
 async function doRefresh(): Promise<TokenRenewResult> {
   const stored = loadSession();
   if (!stored?.refreshToken) return 'no_session';
   const generation = sessionGeneration();
-  const res = await refreshTokens(stored.refreshToken);
+  const submittedRefresh = stored.refreshToken;
+  const res = await refreshTokens(submittedRefresh);
   if (res.code === 0 && res.data?.accessToken) {
     // 交错时序保护：等待期间用户可能已登出（clearSession 代数 +1）
     if (generation !== sessionGeneration()) return 'invalid';
@@ -280,7 +338,16 @@ async function doRefresh(): Promise<TokenRenewResult> {
     });
     return 'rotated';
   }
-  if (INVALID_CODES.has(res.code)) return 'invalid';
+  if (INVALID_CODES.has(res.code)) {
+    let adopted = adoptLatestStoredRotation(stored, submittedRefresh, generation);
+    const recheckMs = readInvalidRecheckMs();
+    if (adopted === 'unchanged' && activeTabSyncMode() !== 'none' && recheckMs > 0) {
+      await delay(recheckMs);
+      adopted = adoptLatestStoredRotation(stored, submittedRefresh, generation);
+    }
+    if (adopted === 'adopted') return 'rotated';
+    return 'invalid';
+  }
   return 'unavailable';
 }
 

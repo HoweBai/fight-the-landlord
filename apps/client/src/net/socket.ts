@@ -1325,6 +1325,8 @@ export class GameClient {
       const result: TokenRenewResult = await rotateRefreshToken().catch(
         (): TokenRenewResult => 'unavailable',
       );
+      // S1：等待期间连接可能已被销毁（本地/远端登出清场）——不再 connect/改态/回调。
+      if (this.destroyed) return;
 
       switch (result) {
         case 'rotated':

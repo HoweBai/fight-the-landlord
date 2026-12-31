@@ -13,6 +13,7 @@ import { installUniStub } from './helpers/uni-stub';
 import { __setSettlementRevealDelayForTest } from '../src/composables/settlementRevealDelay';
 import { __resetSettlementRevealArrivalsForTest } from '../src/composables/useSettlementReveal';
 import { stopTabSync } from '../src/net/tab-sync';
+import { __setTabSyncInvalidRecheckMsForTest } from '../src/net/token-refresh';
 
 /**
  * vitest 的 jsdom 环境把 `global.window = global`，Node 全局 `BroadcastChannel` 因此会
@@ -31,6 +32,8 @@ installUniStub();
 beforeEach(() => {
   __setSettlementRevealDelayForTest(0);
   __resetSettlementRevealArrivalsForTest();
+  // S1：既有测试默认零等待（窗口用例显式设非 0 值）。
+  __setTabSyncInvalidRecheckMsForTest(0);
 });
 
 // 测试间清理跨页签通道（全局槽共享：旧模块实例的监听器/通道也能被关掉，防累积）。
