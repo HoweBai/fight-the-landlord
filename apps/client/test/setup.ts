@@ -8,10 +8,19 @@
  * 替身的忠实度论证、以及与真实 uni 的已知差异：见 `test/helpers/uni-stub.ts` 顶部。
  * ⚠️ 它只补**宿主能力**，不改 `src/**` 的行为。
  */
-import { beforeEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { installUniStub } from './helpers/uni-stub';
 import { __setSettlementRevealDelayForTest } from '../src/composables/settlementRevealDelay';
 import { __resetSettlementRevealArrivalsForTest } from '../src/composables/useSettlementReveal';
+import { stopTabSync } from '../src/net/tab-sync';
+
+/**
+ * vitest 的 jsdom 环境把 `global.window = global`，Node 全局 `BroadcastChannel` 因此会
+ * 出现在 `window` 上（不是浏览器实现，且创建后不 close 会阻止进程退出）。删掉它让
+ * `net/tab-sync` 的默认能力判定落到 `storage` 模式；多页签集成测试在 import 前用
+ * `vi.stubGlobal('BroadcastChannel', FakeBC)` 显式安装假广播通道。
+ */
+delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
 
 installUniStub();
 
@@ -22,4 +31,9 @@ installUniStub();
 beforeEach(() => {
   __setSettlementRevealDelayForTest(0);
   __resetSettlementRevealArrivalsForTest();
+});
+
+// 测试间清理跨页签通道（全局槽共享：旧模块实例的监听器/通道也能被关掉，防累积）。
+afterEach(() => {
+  stopTabSync();
 });
