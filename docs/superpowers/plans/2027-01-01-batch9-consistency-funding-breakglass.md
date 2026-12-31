@@ -341,7 +341,7 @@
 - `node scripts/admin-config-tabs-probe.mjs`
 - `node scripts/verify-monitoring.mjs`
 - `node scripts/verify-k8s-manifests.mjs`
-- 环境边界：无 Docker 不跑真栈 conformance（slice-38/39 断言只做 tsc/纯函数单测 + 代码走查）；无 Redis 不跑 opt-in Redis 契约（本批未改 Redis Lua/契约）；无 pnpm 用 `npm -C`；`git status` 最终干净。
+- 环境边界：无 Docker 不跑真栈 conformance（slice-18/38/39 断言只做 tsc/纯函数单测 + 代码走查）；无 Redis 不跑 opt-in Redis 契约（本批未改 Redis Lua/契约）；无 pnpm 用 `npm -C`；`git status` 最终干净。
 
 ## 计划对抗审查记录
 
@@ -373,3 +373,50 @@
 | L11 | 低 | `TabSyncHandlers.win` 类型不收 `null`；模块级测试默认命中 Node BC | spec/Global 类型改 `TabSyncWindow \| null`；模块级测试注入 fake `win`/`platform`（或 `win:null`），setup 删 Node BC。 |
 
 核实通过项（reviewer）：client import 图无环、`source-boundary`/`uni-api-access`/`animations` 不冲突、jsdom 25 有 `StorageEvent`、setup 引入 token-refresh 无模块级副作用、既有 client 测试除 `rest-auth` 幽灵用例（已修）外经推演兼容、socket destroyed 红测有判别力；S2 文件/夹具事实（`rooms.create` 默认 baseScore=15、mjRoom=1、pdkRoom=15、`finalize` 4 处、`robot-water.test` 存在、免费房/房满早退不触 ensure）核实；conformance slice-18/38/39 精确常量与行号核实、conformance 单测不读水位常量/注释、admin 静态闸/探针不断言这两条文案文本；api-gateway 三处唯一判定、env 未设既有测试不受影响、k8s 闸与 deploy 脚本兼容；文档锚点与 `NEW_ENVS` 增项、`verify-monitoring` 不扫文档均核实。修订后可按 Task 1–13 开工。
+
+## 代码审查记录
+
+### 独立对抗代码审查（2027-01-01，独立 reviewer，范围 `182e1c3..361f1db`）
+
+结论：**Critical 0 / Important 1（I-1）/ Minor 10（M1–M10）**；I-1 与全部 Minor 已在 `361f1db` 处置并补测（详见 spec §8 代码审查记录）。要点：
+- I-1：`settle-outbox.test.ts` 往返用例 `expect(...).resolves` 补 `await`；M10 空行清理。
+- M1–M5：注释/标题/Markdown 粗体/文档交叉注（robot-funding、slice-38 头注、storage 接口换行、gold-room-design、kill-switch spec D7/§8、first-deploy `.env` 注）。
+- M6：补测 afterSettle 非法底分/legacy 空表 fail-open、刷新/WS 续期成功 tokens 广播、未登录页签 signIn 10005 失败不误清。
+- M7：无通道不等待断言由真实计时改为 `setTimeout` spy；并行全量下客户端 4 个无关 PNG/渲染用例 5s 超时，单文件重跑与限并发全量结果见「执行状态」。
+- M8：`tab-sync.ts` storage `addEventListener` 防御性 try/catch 降级 `none`。
+- M9：slice-38 探针显式传 `baseScore: BASE_SCORE`；slice-18 常量注释说明种子倍率 10（A 组断言）。
+- 核实通过：三片实现与 spec/plan 一致、无新配置键/协议错误码/DB 迁移/Redis 键、协议/服务端/`system.error{reason:'logout'}` 零改动、conformance 区间判别与旧口径必红、S3 三处统一判定/部署通道/文档一致、既有断言未弱化。
+
+## 执行状态
+
+- [x] Task 1–13 按 TDD 红→绿→独立 commit 完成（含设计/计划对抗审查与修订）：
+  - 设计 spec `6535e9e`；设计审查修订 `f1e93f2`；实现计划 `f4c6d57`；计划审查修订（含 spec 同步）`055b1ea`。
+  - Task 1 `918c2be` client `tab-sync.ts`（BC 优先/storage 回退/App 降级/全局槽）。
+  - Task 2 `c0955ca` client 令牌/登出同步与静默远端清场（storage 广播、auth 接线、归属/静默守卫）。
+  - Task 3 `4873ee9` client 刷新采纳同源页签轮换结果 + 150ms 可调窗口 + 代数/destroyed 守卫。
+  - Task 4 `a839b82` client `signOut` storage 最新令牌/单次重试/开头静默/代数守卫。
+  - Task 5 `ebf78a7` room-service `robot-funding` 本房底分水位 + ensure 开局前回收 + 校验/legacy 回退。
+  - Task 6 `2ec712d` room-service `settle.service`/outbox/hook 透传 baseScore。
+  - Task 7 `e7c5fad` room-service `rooms.start` 传 `room.baseScore`。
+  - Task 8 `1fa0525` conformance slice-18/38/39 水位断言同步 + admin 两处文案 + gold-room-spec 注记。
+  - Task 9 `1535aed` api-gateway `SiteGateService` break-glass + 单测/中间件/网关真实服务集成测试。
+  - Task 10 `9262b18` deploy（compose/k8s env 空默认透传通道）。
+  - Task 11 `6838ed4` S1 文档/台账/旧 spec 残余注记。
+  - Task 12 `148e62d` S2 文档/运维/台账/handoff 同步。
+  - Task 13 `f82539d` S3 文档/playbook/design/旧 spec/台账/NEW_ENVS 闸。
+- [x] 独立代码审查（`182e1c3..361f1db`）：Critical 0 / Important 1（I-1）/ Minor 10；I-1 与全部 Minor 已在 `361f1db` 修复并补测（详见 spec §8 与上节）。
+- [x] 全量验证（2027-01-01）：
+  - `packages/protocol`：46 文件 / 564 测试通过；lint 通过。
+  - `packages/user-service`：40 passed / 1 skipped 文件，643 passed / 2 skipped（Redis opt-in 契约 skip）；lint 通过。
+  - `packages/api-gateway`：31 passed / 1 skipped 文件，603 passed / 1 skipped（Redis opt-in 契约 skip）；lint 通过。
+  - `packages/config-service`：28 passed / 1 skipped 文件，567 passed / 3 skipped；lint 通过。
+  - `packages/shared`：74 文件 / 886 测试 + hz-performance 1 测试通过；lint 通过；`design-md-ai-rollout.gate`（含 `NEW_ENVS` 增项）通过。
+  - `packages/payment-service`：19 文件 / 470 测试通过；lint 通过。
+  - `packages/room-service`：75 文件 / 1277 测试通过；lint 通过。
+  - `packages/robot-service`：19 文件 / 160 测试通过；lint 通过。
+  - `packages/currency-service`：56 文件 / 633 测试通过；lint 通过。
+  - `tools/conformance`：8 文件 / 85 测试通过；lint（tsc ×2）通过。
+  - `apps/client`：lint（vue-tsc）通过；全量并行首跑 4 个无关 PNG/渲染用例 5s 超时（环境争用），单文件重跑 43/43 通过；限并发 `vitest run --run --maxWorkers=2` 全量通过（191 passed / 2 skipped 文件，2664 passed / 2 skipped 测试）。
+  - 静态闸/探针：`verify-admin-static.mjs` 1231 checks、`admin-players-probe.mjs`、`admin-config-tabs-probe.mjs`、`verify-monitoring.mjs` 303 checks、`verify-k8s-manifests.mjs`（99 docs）全部通过。
+  - 环境边界：无 Docker/Redis/pnpm —— 未跑真栈 conformance（slice-18/38/39 仅代码走查 + tsc/单测；含探针房水位区间与旧口径判别），Redis opt-in 契约维持 skip（user-service 2 + api-gateway 1 + config-service 3）；无 `docker compose config`/k8s 真集群验证（仅静态闸 + 文本核对），须权威轮/有 env 环境复验。
+- [x] 工作区干净；未推送、未部署、未打 tag、未合并 master。

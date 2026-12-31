@@ -647,3 +647,23 @@ export class SiteGateService {
 | L3 | 低 | 文档遗漏（gold-room-spec:47、8 键…；session-sid spec 残余；grep 清单） | 已改 §1.1/§4.2/§6/§7：补齐 `2026-12-31-session-sid-family-design.md` §5/D10⑥、admin、gold-room-spec §47、first-deploy、handoff 等文件；grep 清单增加 `max 底分|最高档|max(baseScoreLevels)` 与 `R35 限制|多页签`。 |
 
 核实通过项（reviewer）：S1 能力判定以 `window` 为准并注入假环境可行、`source-boundary`/`uni-api-access` 约束不冲突；既有 signOut/竞态/rest-auth 路径经推演兼容（若按修订项实施）；S2 默认种子最低档 15×10=150 安全、`finalize` 4 处调用齐全、免费房/2 人 ddz/房满早退不触 ensure、`SettleOutboxEntry` 新可选字段兼容、水位公式与幂等锚/指标/池方向不变；S3 三处统一判定入口、豁免、last-good 语义、既有测试在 env 未设时不受影响、无新指标/探针回归。修订后进入实现计划（阻断/高项已全收口）。
+
+### 代码审查记录（2027-01-01，独立 reviewer，范围 `182e1c3..361f1db`）
+
+结论：**Critical 0 / Important 1（I-1）/ Minor 10（M1–M10）**，I-1 与所有 Minor 均已在 `361f1db` 修复并补测：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| I-1 | Important | `settle-outbox.test.ts` 新增往返用例 `expect(h.redis.hgetall(...)).resolves` 缺 `await`（rejection 归属/时序不可控，环境忽略 unhandled 时可假绿） | 已补 `await`（`361f1db`）；并清理同处多余空行。 |
+| M1 | Minor | `robot-funding.test.ts` 两处旧「max(baseScoreLevels)」注释/标题未同步 | 已改为本房 baseScore 口径措辞（`361f1db`）。 |
+| M2 | Minor | `slice-38` 文件头仍写「≥ maxLevel × 倍率」 | 已同步为「本房 baseScore×xlch 倍率的 target 区间」（`361f1db`）。 |
+| M3 | Minor | `storage.ts` 接口首字段挤在 `export interface` 同一行 | 已恢复换行（`361f1db`）。 |
+| M4 | Minor | `gold-room-design.md` 第九批插入文字破坏 Markdown 粗体配对（3 处）且旧「最高档门槛」句未注 | 已修星号配对并加第九批收窄注（`361f1db`）。 |
+| M5 | Minor | kill-switch spec D7/§8 风险清单与 first-deploy `.env` 运维键缺 break-glass 交叉注 | 已补注/引用 playbook（`361f1db`）；§10 历史审查记录按计划不改。 |
+| M6 | Minor | 覆盖小缺口：afterSettle 非法底分/legacy 空表、刷新/WS 续期成功 tokens 广播、未登录页签 signIn 10005 失败 | 已补 5 条测试（`361f1db`），实现经核实本已正确。 |
+| M7 | Minor | 测试时间敏感断言（真实计时 <120ms）与并行全量下无关 5s 超时 | 已改用 `setTimeout` spy 判别无通道不等待（`361f1db`）；全量并行下与本批无关 PNG/渲染用例 5s 超时，单文件重跑与限并发全量复验见计划执行状态（环境边界登记）。 |
+| M8 | Minor | `tab-sync.ts` storage 分支 `addEventListener` 未防御宿主抛错 | 已 try/catch 降级 `none`（`361f1db`）并保持不阻断登录。 |
+| M9 | Minor | slice-38 探针 `room.match` 依赖 helper 默认 baseScore；slice-18 水位倍率常量硬编码 10 | slice-38 探针已显式 `baseScore: BASE_SCORE`（`361f1db`）；slice-18 常量前已注明「种子倍率 10（A 组断言）」并保留（脚本已读 seed=10）。 |
+| M10 | Minor | `settle-outbox.test.ts` 新增 describe 前多余空行 | 已清理（`361f1db`）。 |
+
+核实通过项（reviewer）：三片实现与 spec/plan 逐条一致；无 protocol/config-service/currency/robot/user/payment 源码、无新键/迁移/错误码/Redis/localStorage 键、`logout` 帧/服务端/`system.error{reason:'logout'}` 零改动；`computeTop` fail-closed/回收/幂等/指标/池方向；conformance 区间互斥与旧口径必红；S3 三处统一判定/严格解析/快照优先/限频首打/部署通道/文档一致；既有断言未弱化、无夹带。全量验证见实现计划「执行状态」。
