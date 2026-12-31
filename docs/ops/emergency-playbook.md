@@ -54,16 +54,52 @@
 - **不覆盖 Caddy 直连/直出面**：`/pay/notify/*`（支付宝回调）、`/pay/cashier/*`（收银台桥接页）、
   `/ad/notify/*`（广告回调）、`/admin/*`、`/agent/*` 静态页、`/grafana/*`、H5 静态资源**不受维护闸影响**。
   涉及这些面的事故需用业务开关（`pay.*`）、渠道侧或 edge 层处理。
-- **配置中心不可达**：维护开启后 config-service 抖动/拉取失败 → 网关保留 last-good 快照继续拦；
-  若此时 Pod 重启/HPA 扩容，新 Pod 冷启拉不到快照会按默认 `false`（fail-open）对外服务 →
-  **维护开启期间避免滚动发布/扩缩容**；确需变更时确认新 Pod 日志出现 `config snapshot applied (version=…)`
-  且版本不早于开启维护的版本。
+- **配置中心不可达（第九批：break-glass 已提供）**：维护开启后 config-service 抖动/拉取失败 → 网关保留 last-good 快照继续拦；
+  若此时 Pod 重启/HPA 扩容，新 Pod 冷启拉不到快照**默认仍 fail-open**（沿用既有行为）→ **维护开启期间仍应避免滚动发布/扩缩容**，
+  确需变更时确认新 Pod 日志出现 `config snapshot applied (version=…)` 且版本不早于开启维护的版本。
+  若必须在 config-service 不可达期间滚动发布/扩容，按下方「break-glass（冷启快照不可达）」设置 `SITE_MAINTENANCE_FAIL_CLOSED=1`：
+  新 Pod 在**拿到快照之前**会按维护开拦截（普通 HTTP 503/10009、WS 握手拒、既有连接入局拦截），拿到快照后以快照为准（自动解除）。
 - **管理员自身被挡**：`/api/admin/*` 与 `/admin` 静态页豁免；但若 Redis 故障，既有 `HttpRateLimitMiddleware`
   对 admin 也 fail-closed（503/10007）→ 此时走回滚 tag / 服务器直连排查，不宣称管理员总能进管理页。
 - **告警副作用**：维护期间普通请求 503 可能触发 `Http5xxRatioHigh/Critical`（属预期）；先看
   `maintenance_blocked_total` 与开关状态；warn 日志按 5s 限频采样（计数不丢）。
 - **旧版客户端**：未知码 10009 显示中性兜底文案（不是固定中文）；WS 被拒走通用「连接被终止」文案且不自动重连。
 - **安全边界**：维护闸/注册闸是 ops 控制手段，不是安全边界，不防伪造。
+
+### break-glass：冷启快照不可达（SITE_MAINTENANCE_FAIL_CLOSED）
+
+适用场景：`site.maintenanceEnabled=true` 且 config-service 不可达/未就绪，同时需要滚动发布、HPA 扩容或新 Pod 冷启——
+新 Pod 拉不到配置快照（`snapshotOrNull() === null`）时默认 fail-open；设置该环境变量后**仅在快照为 `null` 的窗口**按维护开拦截，
+一旦拿到快照（无论开关 true/false/键缺/坏值）⇒ **以快照为准**（恢复自动解除，有 last-good 快照时完全忽略 env）。
+它不是 force-on：有快照时不看 env；不是安全边界；只作用于 api-gateway 的维护闸（注册闸等其他服务不受影响）。
+
+- **变量与严格解析**：`SITE_MAINTENANCE_FAIL_CLOSED`；未设/空串 = 关；仅 trim + 小写后恰为 `1` 或 `true` 生效；
+  其它非空值（`0`/`false`/`on`/`yes`/`2` 等）按关处理并在启动日志 warn（**不打印原始值**）。
+  修改 env 需重建容器 / 滚动重启 Pod（构造时读取一次）。
+- **验证信号**：新 Pod 启动日志出现
+  `site maintenance break-glass enabled: SITE_MAINTENANCE_FAIL_CLOSED=on (blocks only while config snapshot is unavailable)`；
+  拦截期间按 5s 限频打 `site maintenance break-glass active: config snapshot unavailable — blocking (...)`；
+  普通请求 503 + `{"code":10009,"message":"系统维护中，请稍后再试","data":null}`；`/api/health`、`/api/health/live`、
+  `/api/config`、`/api/config/boot`、`/api/admin/*` 仍豁免；Grafana `maintenance_blocked_total{transport="http"|"ws"}` 增长；
+  新 Pod 日志随后出现 `config snapshot applied (version=…)` 后即按快照执法（若快照维护仍开则继续拦，若关则放行）。
+- **compose 链设置**（服务器 `.env` 或命令行环境）：
+  1. 在服务器 `.env` 追加 `SITE_MAINTENANCE_FAIL_CLOSED=1`（或在命令前临时导出同名变量）；
+  2. 只重建网关：`docker compose --env-file .env -f docker-compose.yml up -d --no-deps api-gateway`
+     （`docker-compose.yml` 的 api-gateway `environment` 已含空默认透传行 `${SITE_MAINTENANCE_FAIL_CLOSED:-}`）；
+  3. 核对：`docker compose --env-file .env -f docker-compose.yml config | grep -A2 SITE_MAINTENANCE_FAIL_CLOSED`
+     或 `docker inspect ftl-api-gateway --format '{{range .Config.Env}}{{println .}}{{end}}' | grep SITE_MAINTENANCE_FAIL_CLOSED` ⇒ 值为 `1`；
+  4. 摘除：删除 `.env` 该行（或置空）并再次 `up -d --no-deps api-gateway` 重建，确认 inspect 中为空串/无该值。
+- **k3s 链设置**：
+  1. `kubectl -n ftl patch configmap ftl-config --type merge -p '{"data":{"SITE_MAINTENANCE_FAIL_CLOSED":"1"}}'`；
+  2. `kubectl -n ftl rollout restart deploy/api-gateway`（并确认 HPA 新建的 Pod 也读到 ConfigMap——`k8s/base/api-gateway.yaml` 已用
+     `configMapKeyRef(optional: true)` 注入；缺键/空串 ⇒ 关）；
+  3. 核对：`kubectl -n ftl get cm ftl-config -o yaml` 见该键为 `"1"`；新 Pod 日志见启动 break-glass enabled warn；普通请求 503、`/api/health` 200；
+  4. 摘除：`kubectl -n ftl patch configmap ftl-config --type merge -p '{"data":{"SITE_MAINTENANCE_FAIL_CLOSED":""}}'`
+     + `kubectl -n ftl rollout restart deploy/api-gateway`。⚠️ `scripts/deploy/deploy-k3s.sh` 每次重放 `k8s/` 会把 ConfigMap 重置为默认空串
+     （break-glass 随之关闭，这是基线预期）；临时 patch 不是持久配置。
+- **风险与边界**：① **非维护期误设** + config-service 冷启不可达 ⇒ 新 Pod 在快照到达前会拦截普通流量（健康/管理/配置豁免，启动/状态 warn 可辨识）——
+  只应在维护期间设置，维护结束后尽快摘除；② 只作用于 api-gateway；Caddy/edge 直连与直出面（`/pay/notify/*` 等）仍不受维护闸覆盖；
+  ③ 不踢既有 WS 连接；④ 不是安全边界、不防伪造；⑤ 恢复自动（快照到达即按快照），但仍建议摘除 env，避免下次冷启不可达时意外 fail-closed。
 
 ## 3. 配置键默认值与恢复基线
 
@@ -86,5 +122,6 @@
 - [ ] 开维护：普通 HTTP 503/10009；`/api/health` 与 `/api/admin/*` 正常；新 WS 连接被拒 10009；
       已开牌桌可继续到结束；既有连接 `room.match` 被拒 10009。
 - [ ] 关维护：普通请求恢复；≤60s 生效。
+- [ ] break-glass 演练（可选）：临时配置 `SITE_MAINTENANCE_FAIL_CLOSED=1` 且使新 Pod 拿不到快照 ⇒ 普通请求 503/健康 200/日志见 break-glass warn；快照到达后按快照解除；演练后摘除 env 并确认配置回到基线。
 - [ ] 关注册：注册被拒 403/11008；已有账号登录成功。
 - [ ] 记录：变更出现在「审计 → 配置变更」，带操作人与旧值→新值。

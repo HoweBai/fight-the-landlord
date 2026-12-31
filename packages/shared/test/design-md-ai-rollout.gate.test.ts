@@ -152,6 +152,8 @@ const NEW_ENVS = [
   'AGENT_PHONE_HMAC_KEY',
   'USER_SERVICE_RPC_HOST',
   'USER_SERVICE_RPC_PORT',
+  // 第九批 S3：维护闸冷启 break-glass。
+  'SITE_MAINTENANCE_FAIL_CLOSED',
 ] as const;
 
 describe('J18：docs/design.md 的片②修订机械闸（片⑦/T17 起第 ② 条极性已翻转；时点纪律见文件头）', () => {
