@@ -7,9 +7,11 @@ import { vi } from 'vitest';
 import {
   ADMIN_ENABLED_SQL,
   ADMIN_FIND_ACCOUNT_SQL,
+  ADMIN_LOGIN_LOCK_SQL,
   ADMIN_TOUCH_LOGIN_SQL,
   AdminAuthService,
 } from '../../src/config/admin-auth.service';
+import { asAdminRedis, FakeAdminSessionRedis } from './admin-session-redis';
 import { LOGIN_EVENT_INSERT_SQL, LoginEventsService } from '../../src/admin/login-events.service';
 import {
   CONFIG_CHANGES_INSERT_SQL,
@@ -531,6 +533,8 @@ export class FakeAdminDb {
   readonly accounts: FakeAdminAccountRow[] = [];
   readonly events: FakeLoginEventRow[] = [];
   readonly queries: RecordedAdminQuery[] = [];
+  /** 登录锁定读的可控钩子（并发/变更测试用）：拿到当前行，返回要暴露给锁定读的行。 */
+  loginLockHook: ((row: FakeAdminAccountRow | null) => FakeAdminAccountRow | null) | null = null;
   private nextId = 1;
 
   /** 直插一行（测试造数；`password_hash` 缺省为占位串——只在走真 verify 的用例里传真哈希）。 */
@@ -556,6 +560,10 @@ export class FakeAdminDb {
 
   readonly dataSource = {
     query: (sql: string, params?: unknown[]): Promise<unknown> => this.exec(sql, params ?? []),
+    transaction: async <T,>(
+      cb: (manager: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>,
+    ): Promise<T> =>
+      cb({ query: (sql, params = []) => this.exec(sql, params) }),
   };
 
   private async exec(sql: string, params: unknown[]): Promise<unknown> {
@@ -566,6 +574,21 @@ export class FakeAdminDb {
     }
     if (sql === ADMIN_FIND_ACCOUNT_SQL) {
       const row = this.accounts.find((a) => a.username === params[0]);
+      return row
+        ? [
+            {
+              id: row.id,
+              username: row.username,
+              password_hash: row.password_hash,
+              role: row.role,
+              status: row.status,
+            },
+          ]
+        : [];
+    }
+    if (sql === ADMIN_LOGIN_LOCK_SQL) {
+      const current = this.accounts.find((a) => a.id === Number(params[0])) ?? null;
+      const row = this.loginLockHook ? this.loginLockHook(current) : current;
       return row
         ? [
             {
@@ -980,6 +1003,8 @@ export interface HttpProbe {
   auth: AdminAuthService;
   /** 登录面的假库引用（事件/查询断言直查，不经 HTTP——不用被测系统证明被测系统）。 */
   adminDb: FakeAdminDb;
+  /** 登录面的管理会话 fake Redis（每个用例 beforeEach 调 reset）。 */
+  redis: FakeAdminSessionRedis;
   get: (path: string, headers?: Record<string, string>) => Promise<HttpResult>;
   postJson: (path: string, body: unknown, headers?: Record<string, string>) => Promise<HttpResult>;
   putJson: (path: string, body: unknown, headers?: Record<string, string>) => Promise<HttpResult>;
@@ -999,8 +1024,9 @@ export interface HttpProbe {
 export async function startHttpProbe(
   svc: PlatformConfigService,
   adminDb: FakeAdminDb = new FakeAdminDb(),
+  redis: FakeAdminSessionRedis = new FakeAdminSessionRedis(),
 ): Promise<HttpProbe> {
-  const auth = new AdminAuthService(adminDb.dataSource as unknown as DataSource);
+  const auth = new AdminAuthService(adminDb.dataSource as unknown as DataSource, asAdminRedis(redis));
   const events = new LoginEventsService(adminDb.dataSource as unknown as DataSource);
   const app: INestApplication = await NestFactory.create(
     HttpProbeModule.wiring(svc, auth, events),
@@ -1032,6 +1058,7 @@ export async function startHttpProbe(
     url,
     auth,
     adminDb,
+    redis,
     get: (path, headers) => request('GET', path, undefined, headers),
     postJson: (path, body, headers) => request('POST', path, body, headers),
     putJson: (path, body, headers) => request('PUT', path, body, headers),

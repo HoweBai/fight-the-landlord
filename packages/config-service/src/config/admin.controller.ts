@@ -165,16 +165,26 @@ export class AdminController {
       throw httpException(ErrCode.FORBIDDEN, LOGIN_DISABLED_MESSAGE);
     }
 
-    // ⑦ 成功：UPDATE last_login_at ⇒ 事件 success=1 ⇒ 签发（逐字序）
+    // ⑦ 成功：锁定读（FOR SHARE）复核 + 原子写管理会话 ⇒ UPDATE last_login_at ⇒ 事件 success=1
+    //    （凭据已通过；若 Redis 会话写入失败 ⇒ 503 且不更新 touch/事件 success）。
+    const issued = await this.auth.issueTokenForLogin(account.id, account.password_hash);
+    if (issued.status === 'invalid') {
+      await this.events.record({ username, accountId: account.id, ip: clientIp, success: false });
+      throw httpException(ErrCode.UNAUTHENTICATED, LOGIN_FAILED_MESSAGE);
+    }
+    if (issued.status === 'disabled') {
+      await this.events.record({ username, accountId: account.id, ip: clientIp, success: false });
+      throw httpException(ErrCode.FORBIDDEN, LOGIN_DISABLED_MESSAGE);
+    }
     await this.auth.touchLastLogin(account.id);
     await this.events.record({ username, accountId: account.id, ip: clientIp, success: true });
     return {
       code: ErrCode.OK,
       data: {
-        token: this.auth.signToken({ sub: String(account.id), username, role: account.role }),
+        token: issued.token,
         expiresIn: ADMIN_TOKEN_TTL_SECONDS,
-        username,
-        role: account.role,
+        username: issued.username,
+        role: issued.role,
       },
     };
   }

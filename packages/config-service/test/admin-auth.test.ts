@@ -6,13 +6,16 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import {
   ADMIN_ENABLED_SQL,
   ADMIN_FIND_ACCOUNT_SQL,
+  ADMIN_LOGIN_LOCK_SQL,
   ADMIN_TOUCH_LOGIN_SQL,
   ADMIN_TOKEN_TTL_SECONDS,
   AdminAuthService,
 } from '../src/config/admin-auth.service';
 import { LOGIN_EVENT_INSERT_SQL } from '../src/admin/login-events.service';
 import { hashPassword, type ScryptParams } from '../src/admin/admin-password';
+import { adminSessionKey, adminVersionKey } from '../src/admin/admin-session-store';
 import { FakeAdminDb, makeService, seedDb, startHttpProbe, type HttpProbe } from './helpers/config-probe';
+import { asAdminRedis, FakeAdminSessionRedis } from './helpers/admin-session-redis';
 
 /**
  * ⚠️ 常数时间路径探针：`admin-password.ts` 用的是**具名导入** `{ timingSafeEqual }`
@@ -63,7 +66,7 @@ describe('AdminAuthService（C4/C7 单测半边）', () => {
     expect(ADMIN_TOUCH_LOGIN_SQL).toBe('UPDATE admin_accounts SET last_login_at=NOW(3) WHERE id=?');
   });
 
-  it('claims 签发：`{sub:String(id), username, role}` + `aud=ftl-admin`；TTL 7200；`sub` 是**字符串**不是数字', () => {
+  it('claims 签发：`{sub:String(id), username, role}` + `jti` + `ver` + `aud=ftl-admin`；TTL 7200；`sub` 是**字符串**不是数字', () => {
     process.env.ADMIN_JWT_SECRET = SECRET;
     const auth = new AdminAuthService(asDataSource(new FakeAdminDb()));
 
@@ -75,8 +78,17 @@ describe('AdminAuthService（C4/C7 单测半边）', () => {
     expect(claims.username).toBe('alice');
     expect(claims.role).toBe('finance');
     expect(claims.aud).toBe('ftl-admin');
+    expect(typeof claims.jti).toBe('string');
+    expect((claims.jti ?? '').length).toBeGreaterThan(0);
+    expect(claims.ver).toBe(0);
     expect(claims.exp! - claims.iat!).toBe(7200);
     expect(ADMIN_TOKEN_TTL_SECONDS).toBe(7200);
+
+    const custom = auth.verifyToken(
+      auth.signToken({ sub: '7', username: 'alice', role: 'finance' }, 'fixed-jti', 3),
+    );
+    expect(custom.jti).toBe('fixed-jti');
+    expect(custom.ver).toBe(3);
 
     // decode（不验签）看原始载荷：JSON 里 sub 也是字符串
     const decoded = new JwtService({ secret: SECRET }).decode<Record<string, unknown>>(token)!;
@@ -161,6 +173,199 @@ describe('AdminAuthService（C4/C7 单测半边）', () => {
   });
 });
 
+describe('AdminAuthService.issueTokenForLogin（管理会话 + 版本 + 行锁）', () => {
+  const PASSWORD_HASH = 'initial-hash';
+
+  const catchHttp = async (p: Promise<unknown>) => {
+    try {
+      await p;
+      return null;
+    } catch (err) {
+      return err as { getStatus: () => number; getResponse: () => unknown };
+    }
+  };
+
+  it('成功：事务内锁定读（FOR SHARE）→ 读版本 → 签发 {jti,ver} → 原子写会话/索引（EX 7200）', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'finance' });
+    const redis = new FakeAdminSessionRedis();
+    redis.strings.set(adminVersionKey(String(row.id)), '2');
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+
+    const res = await auth.issueTokenForLogin(row.id, PASSWORD_HASH);
+
+    expect(res.status).toBe('ok');
+    if (res.status !== 'ok') return;
+    expect(res.username).toBe('alice');
+    expect(res.role).toBe('finance');
+    const claims = auth.verifyToken(res.token);
+    expect(claims.sub).toBe(String(row.id));
+    expect(claims.role).toBe('finance');
+    expect(claims.ver).toBe(2);
+    expect(typeof claims.jti).toBe('string');
+
+    expect(db.queries.map((q) => q.sql)).toEqual([ADMIN_LOGIN_LOCK_SQL]);
+    expect(redis.strings.get(adminSessionKey(claims.jti!))).toBe(
+      JSON.stringify({ sub: String(row.id), role: 'finance' }),
+    );
+    expect(redis.ttls.get(adminSessionKey(claims.jti!))).toBe(7200);
+    expect([...(redis.sets.get(`admin:sessions:${row.id}`) ?? [])]).toEqual([claims.jti]);
+    expect(redis.ttls.get(`admin:sessions:${row.id}`)).toBe(7200);
+  });
+
+  it('锁定读哈希与初始哈希不同 ⇒ invalid（密码被并发重置，不签发/不写会话）', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+    db.loginLockHook = (current) =>
+      current ? { ...current, password_hash: 'changed-hash' } : current;
+
+    await expect(auth.issueTokenForLogin(row.id, PASSWORD_HASH)).resolves.toEqual({
+      status: 'invalid',
+    });
+    expect(redis.strings.size).toBe(0);
+  });
+
+  it('锁定读 status=disabled ⇒ disabled（并发停用）', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+    db.loginLockHook = (current) => (current ? { ...current, status: 'disabled' } : current);
+
+    await expect(auth.issueTokenForLogin(row.id, PASSWORD_HASH)).resolves.toEqual({
+      status: 'disabled',
+    });
+    expect(redis.strings.size).toBe(0);
+  });
+
+  it('锁定读角色变化 ⇒ 按最新角色签发；版本按最新版本', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    redis.strings.set(adminVersionKey(String(row.id)), '1');
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+    db.loginLockHook = (current) => (current ? { ...current, role: 'operator' } : current);
+
+    const res = await auth.issueTokenForLogin(row.id, PASSWORD_HASH);
+    expect(res.status).toBe('ok');
+    if (res.status !== 'ok') return;
+    expect(res.role).toBe('operator');
+    expect(auth.verifyToken(res.token).role).toBe('operator');
+    expect(auth.verifyToken(res.token).ver).toBe(1);
+  });
+
+  it('可挂起/放行互锁（F-08）：登录事务等待 PATCH 提交后才做 FOR SHARE 锁定读，读到新角色+新版本', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const baseDs = db.dataSource as unknown as {
+      query: (sql: string, params?: unknown[]) => Promise<unknown>;
+      transaction: <T>(cb: (m: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>) => Promise<T>;
+    };
+    const controlledDs = {
+      query: baseDs.query,
+      transaction: async <T,>(
+        cb: (m: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>,
+      ): Promise<T> => {
+        await gate;
+        return baseDs.transaction(cb);
+      },
+    };
+    const auth = new AdminAuthService(controlledDs as never, asAdminRedis(redis));
+
+    const pending = auth.issueTokenForLogin(row.id, PASSWORD_HASH);
+    // 模拟 PATCH/CLI 先提交：角色升超管 + 撤销版本 +1（会话已清）
+    row.role = 'super_admin';
+    redis.strings.set(adminVersionKey(String(row.id)), '1');
+    release();
+
+    const res = await pending;
+    expect(res.status).toBe('ok');
+    if (res.status !== 'ok') return;
+    expect(res.role).toBe('super_admin');
+    expect(auth.verifyToken(res.token).ver).toBe(1);
+    expect(auth.verifyToken(res.token).role).toBe('super_admin');
+  });
+
+  it('互锁（F-08）：PATCH 期间改密后登录读到新哈希 ⇒ invalid（不出现旧密码新令牌）', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const baseDs = db.dataSource as unknown as {
+      query: (sql: string, params?: unknown[]) => Promise<unknown>;
+      transaction: <T>(cb: (m: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>) => Promise<T>;
+    };
+    const auth = new AdminAuthService(
+      {
+        query: baseDs.query,
+        transaction: async <T,>(
+          cb: (m: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) => Promise<T>,
+        ): Promise<T> => {
+          await gate;
+          return baseDs.transaction(cb);
+        },
+      } as never,
+      asAdminRedis(redis),
+    );
+
+    const pending = auth.issueTokenForLogin(row.id, PASSWORD_HASH);
+    row.password_hash = 'reset-hash';
+    release();
+
+    await expect(pending).resolves.toEqual({ status: 'invalid' });
+    expect(redis.strings.size).toBe(0);
+  });
+
+  it('版本冲突（创建返回 0）重试一次成功；连续冲突/Redis 异常/缺 redis ⇒ 503', async () => {
+    const db = new FakeAdminDb();
+    const row = db.addAccount({ username: 'alice', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const redis = new FakeAdminSessionRedis();
+    const auth = new AdminAuthService(asDataSource(db), asAdminRedis(redis));
+
+    vi.spyOn(redis, 'eval').mockResolvedValueOnce(0);
+    const retried = await auth.issueTokenForLogin(row.id, PASSWORD_HASH);
+    expect(retried.status).toBe('ok');
+
+    const redis2 = new FakeAdminSessionRedis();
+    const auth2 = new AdminAuthService(asDataSource(new FakeAdminDb()), asAdminRedis(redis2));
+    // 需要同一行：新建 DB 与行
+    const db2 = new FakeAdminDb();
+    const row2 = db2.addAccount({ username: 'bob', password_hash: PASSWORD_HASH, role: 'viewer' });
+    const auth2b = new AdminAuthService(asDataSource(db2), asAdminRedis(redis2));
+    vi.spyOn(redis2, 'eval').mockResolvedValue(0);
+    const conflict = await catchHttp(auth2b.issueTokenForLogin(row2.id, PASSWORD_HASH));
+    expect(conflict?.getStatus()).toBe(503);
+    expect(conflict?.getResponse()).toEqual({
+      code: 10007,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
+    void auth2;
+
+    const redis3 = new FakeAdminSessionRedis();
+    vi.spyOn(redis3, 'eval').mockRejectedValueOnce(new Error('redis down'));
+    const auth3 = new AdminAuthService(asDataSource(db2), asAdminRedis(redis3));
+    const down = await catchHttp(auth3.issueTokenForLogin(row2.id, PASSWORD_HASH));
+    expect(down?.getStatus()).toBe(503);
+    expect(down?.getResponse()).toMatchObject({ code: 10007 });
+
+    const noRedis = new AdminAuthService(asDataSource(db2));
+    const missing = await catchHttp(noRedis.issueTokenForLogin(row2.id, PASSWORD_HASH));
+    expect(missing?.getStatus()).toBe(503);
+    expect(missing?.getResponse()).toMatchObject({ code: 10007 });
+  });
+});
+
 describe('POST /api/admin/login（真管线；§2.3 处理序逐字）', () => {
   let probe: HttpProbe; // 库里有 admin（super_admin）+ frozen（disabled）
   let emptyProbe: HttpProbe; // 零账号
@@ -200,6 +405,9 @@ describe('POST /api/admin/login（真管线；§2.3 处理序逐字）', () => {
 
   beforeEach(() => {
     db.resetLogs();
+    db.loginLockHook = null;
+    probe.redis.reset();
+    emptyProbe.redis.reset();
   });
 
   const login = (username: unknown, password: unknown, headers?: Record<string, string>) =>
@@ -319,7 +527,7 @@ describe('POST /api/admin/login（真管线；§2.3 处理序逐字）', () => {
     expect(db.events).toEqual([{ username: 'frozen', account_id: 2, ip: null, success: 0 }]);
   });
 
-  it('⑦ 成功 ⇒ 200 `{token, expiresIn:7200, username, role}`；claims 四要素；UPDATE → 事件 → 签发（逐字序）', async () => {
+  it('⑦ 成功 ⇒ 200 `{token, expiresIn:7200, username, role}`；claims 含 jti/ver；锁定读 → UPDATE → 事件（逐字序）；写会话', async () => {
     const res = await login('Admin', PASSWORD); // 输入带大写 ⇒ 归一后入响应/claims
 
     expect(res.status).toBe(200); // `@HttpCode(200)`（不是 POST 缺省 201）
@@ -335,17 +543,67 @@ describe('POST /api/admin/login（真管线；§2.3 处理序逐字）', () => {
     expect(claims.username).toBe('admin');
     expect(claims.role).toBe('super_admin');
     expect(claims.aud).toBe('ftl-admin');
+    expect(typeof claims.jti).toBe('string');
+    expect((claims.jti ?? '').length).toBeGreaterThan(0);
+    expect(claims.ver).toBe(0);
     expect(claims.exp! - claims.iat!).toBe(7200);
 
-    // 逐字序：① 启用检查 → ④ 查行 → ⑦ UPDATE last_login_at → 事件
+    // 逐字序：① 启用检查 → ④ 查行 → ⑦ 锁定读（FOR SHARE）→ UPDATE last_login_at → 事件
     expect(db.queries.map((q) => q.sql)).toEqual([
       ADMIN_ENABLED_SQL,
       ADMIN_FIND_ACCOUNT_SQL,
+      ADMIN_LOGIN_LOCK_SQL,
       ADMIN_TOUCH_LOGIN_SQL,
       LOGIN_EVENT_INSERT_SQL,
     ]);
     expect(db.accounts[0]!.last_login_at).not.toBeNull();
     expect(db.events).toEqual([{ username: 'admin', account_id: 1, ip: null, success: 1 }]);
+
+    // 会话写入：admin:session:{jti} JSON + TTL 7200 + 索引成员
+    expect(probe.redis.strings.get(adminSessionKey(claims.jti!))).toBe(
+      JSON.stringify({ sub: '1', role: 'super_admin' }),
+    );
+    expect(probe.redis.ttls.get(adminSessionKey(claims.jti!))).toBe(7200);
+    expect([...(probe.redis.sets.get('admin:sessions:1') ?? [])]).toEqual([claims.jti]);
+    expect(probe.redis.ttls.get('admin:sessions:1')).toBe(7200);
+  });
+
+  it('⑦ 签发时 Redis 故障 ⇒ 503 10007，无 token/无 touch/无 success 事件（fail-closed）', async () => {
+    const lastLoginBefore = db.accounts[0]!.last_login_at;
+    const spy = vi.spyOn(probe.redis, 'eval').mockRejectedValueOnce(new Error('redis down'));
+    const res = await login('admin', PASSWORD);
+    spy.mockRestore();
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
+    expect(JSON.stringify(res.body)).not.toContain('token');
+    expect(db.accounts[0]!.last_login_at).toEqual(lastLoginBefore);
+    expect(db.events).toEqual([]);
+  });
+
+  it('⑦ 校验期间密码被重置/账号被停用 ⇒ 401/403 + 失败事件，无 touch/无 success/无会话', async () => {
+    const lastLoginBefore = db.accounts[0]!.last_login_at;
+    db.loginLockHook = (row) => (row ? { ...row, password_hash: 'changed-hash' } : row);
+    const invalid = await login('admin', PASSWORD);
+    expect(invalid.status).toBe(401);
+    expect(invalid.body.code).toBe(ErrCode.UNAUTHENTICATED);
+    expect(db.events.at(-1)).toMatchObject({ username: 'admin', account_id: 1, success: 0 });
+    expect(db.accounts[0]!.last_login_at).toEqual(lastLoginBefore);
+    expect(probe.redis.strings.size).toBe(0);
+
+    db.events.length = 0;
+    db.loginLockHook = (row) => (row ? { ...row, status: 'disabled' } : row);
+    const disabled = await login('admin', PASSWORD);
+    expect(disabled.status).toBe(403);
+    expect(disabled.body.code).toBe(ErrCode.FORBIDDEN);
+    expect(disabled.body.message).toBe('账号已停用');
+    expect(db.events.at(-1)).toMatchObject({ username: 'admin', account_id: 1, success: 0 });
+    expect(db.accounts[0]!.last_login_at).toEqual(lastLoginBefore);
+    expect(probe.redis.strings.size).toBe(0);
   });
 
   it('事件 `ip` 列 = `x-client-ip` 头：有值 ⇒ 落值；缺失 ⇒ NULL；超 64 ⇒ NULL（不伪造）；恰 64 ⇒ 照落', async () => {
