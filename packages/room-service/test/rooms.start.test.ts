@@ -672,7 +672,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
     expect(robotFunding.ensureBots).toHaveBeenCalledTimes(1);
     // 内部 botId（rpcStub 的 acquire 产物 = `bot-<seat>`），**不是**出站 displayId（p_…）
     // 血流 T19：第三参 = 房间变体（斗地主恒 undefined —— 调用形状零变化）。
-    expect(robotFunding.ensureBots).toHaveBeenCalledWith(['bot-1', 'bot-2'], 'doudizhu', undefined, 3);
+    expect(robotFunding.ensureBots).toHaveBeenCalledWith(['bot-1', 'bot-2'], 'doudizhu', undefined, 3, 15);
     // 顺序①：ensure 在 game.start 之前（资金到位先于开局）
     const ensureOrder = robotFunding.ensureBots.mock.invocationCallOrder[0]!;
     const startIdx = calls.findIndex((c) => c.pattern === RPC_PATTERNS.gameStart);
@@ -686,6 +686,23 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
     expect(bindIdx, '反空测：绑定表真的写过了').toBeGreaterThanOrEqual(0);
     const bindOrder = (redis.hset as ReturnType<typeof vi.fn>).mock.invocationCallOrder[bindIdx]!;
     expect(bindOrder, '绑定表必须先于 ensure 落盘').toBeLessThan(ensureOrder);
+  });
+
+  it('ensureBots 第 5 参 = 本房 baseScore（非默认档 80 也逐房透传）', async () => {
+    await rooms.create({ mode: 'gold', roomCode: 'GOLD17', baseScore: 80 });
+    await rooms.join('GOLD17', 'u1');
+
+    const ok = await service.startRoom('GOLD17', { strict: true });
+    expect(ok).toBe(true);
+    const room = await rooms.findOne('GOLD17');
+    expect(room?.baseScore).toBe(80);
+    expect(robotFunding.ensureBots).toHaveBeenCalledWith(
+      ['bot-1', 'bot-2'],
+      'doudizhu',
+      undefined,
+      3,
+      80,
+    );
   });
 
   it('血流 T19：gold + xlch 麻将房 ⇒ ensureBots 第三参 = 房间变体（机器人水位按变体倍率）', async () => {
@@ -708,6 +725,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
       'mahjong',
       'xlch',
       4,
+      15,
     );
   });
 
@@ -725,6 +743,7 @@ describe('② T6：金币场补位后的机器人 ensure（fillBots 接入）', 
       'mahjong',
       'xzdd',
       4,
+      15,
     );
   });
 

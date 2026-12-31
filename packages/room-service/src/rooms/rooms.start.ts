@@ -721,13 +721,14 @@ export class RoomStartService {
        *   （上面的早返）连这一行都不会走到。
        */
       if (room.mode === 'gold' && botBindings.length > 0) {
-        // 血流 T19（spec §4.6 / D12 / H-4）：第三参 = 房间变体 —— ensure 的 top 与
-        // 结算后 afterSettle 同一套（xlch 读血流倍率；xzdd/无变体/其它玩法逐字不变）。
+        // 血流 T19（spec §4.6 / D12 / H-4）：第三参 = 房间变体；第九批：第五参 = 本房底分 ——
+        // ensure 的 top 与结算后 afterSettle 同一套（本房 baseScore × 玩法/变体倍率）。
         await this.robotFunding.ensureBots(
           botBindings.map((b) => b.botId),
           gameType,
           variant,
           room.maxPlayers,
+          room.baseScore,
         );
       }
       return { seats: current.players, bindings: botBindings };
