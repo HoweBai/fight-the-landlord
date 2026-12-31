@@ -305,7 +305,7 @@
 - 兼容：增量迁移默认 0 不影响存量用户；旧令牌缺 `ver` 按 0；旧无索引会话由版本兜底；旧客户端忽略 `mustChangePassword` 时受服务端 `mcp` 403 限制；设备绑定保留；refresh 轮换/登出既有回归保持。
 - 性能/Redis：每次签发多 1 次版本读 + 2 写 + SADD/EXPIRE；登录因竞态修复多 1 次 `findByIdForShare`（`FOR SHARE` 与密码事务串行）；网关每请求多 1 次版本 GET（已有 Redis 依赖）；`revokeAll` Lua O(活跃会话数)；索引 TTL 7d；`ver` 键无 TTL（仅吊销过的用户）；Redis 需持久化/避免淘汰版本键（运维文档）。
 - **显式安全残余**（写入 spec/交付报告）：
-  1. 已建立 WS 连接不因改密/重置/登出主动断开（R28 同族）；旧连接在下一次握手/HTTP 或空闲回收失效；客服重置用于盗号止损时，攻击者已建连的 WS 在断开前仍可操作/接收；另案评估跨服务 pub/sub 踢线。
+  1. 已建立 WS 连接不因改密/重置/登出主动断开（R28 同族）；旧连接在下一次握手/HTTP 或空闲回收失效；客服重置用于盗号止损时，攻击者已建连的 WS 在断开前仍可操作/接收；另案评估跨服务 pub/sub 踢线。**【2026-12-31 第五批注记 · 部分关闭】**改密/客服重置/封禁已实现跨服务 pub/sub 实时踢线（`session:revoked` + 网关独立订阅连接 + 握手登记后二次复核 + `system.error{reason}` 客户端清本地会话），封禁另有 room `game.*` 封禁旗兜底；**残余继续接受**：pub/sub at-most-once 丢事件不补投、`system.error` best-effort 帧丢失退化既有死态、**登出**不发布事件（客户端自断，不踢其他设备）、Redis 整体不可用时 ban 旗写+publish+room 旗读 fail-open 组合不实时生效（F-07）、延迟 ban 在 unban 后可能误踢新登录（低频）。详见 `2026-12-31-session-revocation-realtime-design.md` §5 与台账 N53/R28 注记。
   2. 事务内预撤销成功后 DB commit 失败：旧会话已吊销但密码未变（安全方向；用户重新登录旧密码）。
   3. 真实 Redis/Lua 未在本机验证（无 Docker/Redis）：已增 opt-in 契约测试 `REDIS_CONTRACT_URL`（不设则 skip），权威轮/有 Redis 环境必须执行；fake 语义不能替代真实 EVAL。
   4. 版本键丢失/Redis 重启无持久化：`ver>0` 令牌全部失效（fail-closed）；上线后 7 天内 legacy `ver=0` 令牌在无索引且版本键丢失时可能复活（要求 Redis 持久化并禁淘汰版本键）。

@@ -381,17 +381,17 @@
 
 ## 执行状态
 
-- [ ] Task 1 protocol reason + build
-- [ ] Task 2 user-service 撤销事件发布
-- [ ] Task 3 room-service 封禁兜底
-- [ ] Task 4 config-service 管理会话存储 + 登录签发
-- [ ] Task 5 config-service PATCH/CLI 撤销
-- [ ] Task 6 api-gateway 管理会话校验
-- [ ] Task 7 api-gateway 订阅 + ProxyGateway 索引/踢线/握手复核
-- [ ] Task 8 客户端被踢闭环
-- [ ] Task 9 conformance slice-19 适配
-- [ ] Task 10 admin `device_unbind` + 静态闸
-- [ ] Task 11 真实 Redis opt-in 契约测试
-- [ ] Task 12 文档/台账/残余注记
+- [x] Task 1 protocol reason + build
+- [x] Task 2 user-service 撤销事件发布
+- [x] Task 3 room-service 封禁兜底
+- [x] Task 4 config-service 管理会话存储 + 登录签发
+- [x] Task 5 config-service PATCH/CLI 撤销
+- [x] Task 6 api-gateway 管理会话校验
+- [x] Task 7 api-gateway 订阅 + ProxyGateway 索引/踢线/握手复核
+- [x] Task 8 客户端被踢闭环
+- [x] Task 9 conformance slice-19 适配
+- [x] Task 10 admin `device_unbind` + 静态闸
+- [x] Task 11 真实 Redis opt-in 契约测试
+- [x] Task 12 文档/台账/残余注记
 - [ ] 代码审查与修复
 - [ ] 全量验证与交付报告
