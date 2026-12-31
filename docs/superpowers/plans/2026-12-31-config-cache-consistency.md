@@ -27,21 +27,28 @@
   ```
   `refreshOnce` 调用沿用既有类型断言：
   `(cache as unknown as { refreshOnce(): Promise<void> }).refreshOnce.bind(cache)`。
-- 各服务键/getter/取值（期望保留值一律非默认；stale 旧值 ≠ 当前值）：
-  - payment：P `pay.rechargeEnabled` / `rechargeEnabled()`（默认 false ≠ 非默认 true）；A `pay.coinPerYuan` / `coinPerYuan()`（默认 100；`200→300→400→500`）；B 同 P（当前 true / 旧 false）。
-  - room：P `game.doudizhu.friendRoomEnabled` / `friendRoomEnabled()`（默认 false ≠ 非默认 true）；A `room.matchScanIntervalMs` / `cycleMs('room.matchScanIntervalMs')`（默认 5000；`7000→8000→9000→10000`）；B `game.doudizhu.freeRoomEnabled` / `freeRoomEnabled()`（默认 true；当前 false / 旧 true）。**禁用旧键** `room.friendRoomEnabled` / `room.freeRoomEnabled`。
-  - robot：P `game.doudizhu.robot.ruleFallback` / `ruleFallback()`（默认 true ≠ 非默认 false）；A `robot.reclaimIntervalMs` / `reclaimIntervalMs()`（默认 60000；`45000→50000→55000→65000`）；B 同 P（当前 false / 旧 true）。
-  - currency：P `currency.reliefEnabled` / `reliefEnabled()`（默认 false ≠ 非默认 true）；A `currency.reliefAmount` / `reliefAmount()`（默认 200；`300→400→500→600`）；B 同 P（当前 true / 旧 false）。
-- 新增 5 条用例模板（逐服务实例化；记 `P非默认`、`P默认`、`P旧语义 = P默认`）：
+- 各服务键/getter/取值（期望保留值一律非默认；stale 旧值 ≠ 当前值；`P` 用例 1–4，`A/B` 用例 5）：
+  - payment：P `pay.rechargeEnabled` / `rechargeEnabled()`（默认 false ≠ 非默认 true）；A `pay.coinPerYuan` / `coinPerYuan()`（默认 100；`200→300→400→500→600`）；B 同 P（当前 true / 旧 false / 落后写入新值 false）。
+  - room：P `game.doudizhu.friendRoomEnabled` / `friendRoomEnabled()`（默认 false ≠ 非默认 true）；A `room.matchScanIntervalMs` / `cycleMs('room.matchScanIntervalMs')`（默认 5000；`7000→8000→9000→10000→11000`）；B `game.doudizhu.freeRoomEnabled` / `freeRoomEnabled()`（默认 true；当前 false / 旧 true / 落后写入新值 true）。**禁用旧键** `room.friendRoomEnabled` / `room.freeRoomEnabled`。
+  - robot：P `game.doudizhu.robot.ruleFallback` / `ruleFallback()`（默认 true ≠ 非默认 false）；A `robot.reclaimIntervalMs` / `reclaimIntervalMs()`（默认 60000；`45000→50000→55000→65000→67000`）；B 同 P（当前 false / 旧 true / 落后写入新值 true）。
+  - currency：P `currency.reliefEnabled` / `reliefEnabled()`（默认 false ≠ 非默认 true）；A `currency.reliefAmount` / `reliefAmount()`（默认 200；`300→400→500→600→700`）；B 同 P（当前 true / 旧 false / 落后写入新值 false）。
+- 新增 5 条用例模板（逐服务实例化；记 `P非默认`、`P默认`；测试代码在严格 TS 下必须能过 `lint`：deferred 的 resolve 变量用确定赋值断言 `let resolveOld!: (v: ConfigSnapshotResponse) => void;`，`handler` 用 `handler!` 调用或先 `if (!handler) throw`）：
   1. **安全网旧版本晚到**：首拉 `{P: P非默认}` v2 → mock 旧 `{P: P默认}` v1 → `vi.advanceTimersByTimeAsync(60_000)` ⇒ `snapshot` 调用次数 +1、getter 仍 `P非默认`；captured 存在 warn 含 `config snapshot ignored (stale version=1, no key newer)` 且 `source==='timer'`。
-  2. **推送旧版本晚到**：首拉 `{P: P非默认}` v2 → 取 `redisState.instances[0]` 的 `message` 处理器（断言存在）→ mock 旧 `{P: P默认}` v1 → `await handler('config:changed','{}')` ⇒ getter 仍 `P非默认`；stale warn `source==='internal'`。
-  3. **deferred 并发乱序 + 同版本允许刷新**：首拉 `{P: P非默认}` v1；`let resolveOld; const oldP = new Promise<ConfigSnapshotResponse>(r => resolveOld = r); snapshot.mockImplementationOnce(() => oldP); snapshot.mockResolvedValueOnce(snapshotWith({ [P]: P默认 }, 3));` `const first = refresh(); const second = refresh(); await second;` ⇒ getter `P默认`；`resolveOld(snapshotWith({ [P]: P非默认 }, 2)); await first;` ⇒ getter 仍 `P默认`；`snapshot.mockResolvedValueOnce(snapshotWith({ [P]: P非默认 }, 3)); await refresh();` ⇒ getter `P非默认`（同版本允许刷新）。
-  4. **快速切换 + stale 不重置空窗告警/不清重试/不触发首次等待**：首拉 `{P: P非默认}` v5 → v6 `P默认` → v7 `P非默认`（各 `await refresh()`）；stale 前 `const snapBefore = cache.snapshotOrNull();`、`const appliedBefore = captured.records.filter(r => r.msg.includes('config snapshot applied')).length;`、`const internals = cache as unknown as { warnedWhileEmpty: boolean; retryTimer: unknown; firstSnapshotResolvers: Array<() => void> };`、`internals.warnedWhileEmpty = true;`、`const sentinelTimer = setTimeout(() => undefined, 60_000); internals.retryTimer = sentinelTimer;`、`const sentinelResolver = vi.fn(); internals.firstSnapshotResolvers.push(sentinelResolver);`；mock 旧 `{P: P默认}` v6 → `await refresh()` ⇒ getter 仍 `P非默认`、`cache.snapshotOrNull() === snapBefore`、`internals.warnedWhileEmpty === true`、`internals.retryTimer === sentinelTimer`、`sentinelResolver` 未调用且数组仍含它、applied 日志数不增、存在 warn 含 `config snapshot ignored (stale version=6, no key newer)`；清理：`clearTimeout(sentinelTimer); internals.retryTimer = null; internals.firstSnapshotResolvers.length = 0;`，末尾 `cache.onApplicationShutdown()`。
-  5. **两键交替写、同全局 MAX 旧快照晚到、逐键合并、缺失 cell 保留**（逐服务具体值见下）：
-     - payment：`{A:200,B:false}@2` → `{A:200,B:true}@3` → `{A:300,B:true}@3` → 旧 `{A:200,B:true}@3` ⇒ A 300 / B true；合并 `{A:400,B:false}@4` ⇒ A 400 / B true；缺失 cell（键缺失）：`snapshotCells({ 'pay.coinPerYuan': { value: 500, version: 5 } }, 5)` ⇒ A 500 / B true，且无新增 stale warn。
-     - room：`{A:7000,B:true}@2` → `{A:7000,B:false}@3` → `{A:8000,B:false}@3` → 旧 `{A:7000,B:false}@3` ⇒ A 8000 / B false；合并 `{A:9000,B:true}@4` ⇒ A 9000 / B false；缺失 cell（显式 `undefined` cell）：`snapshotCells({ 'room.matchScanIntervalMs': { value: 10000, version: 5 }, 'game.doudizhu.freeRoomEnabled': undefined as never }, 5)`（`Object.entries` 产出 `['key', undefined]`，命中 `if (!cell) continue`）⇒ A 10000 / B false，且无新增 stale warn。
-     - robot：`{A:45000,B:true}@2` → `{A:45000,B:false}@3` → `{A:50000,B:false}@3` → 旧 `{A:45000,B:false}@3` ⇒ A 50000 / B false；合并 `{A:55000,B:true}@4` ⇒ A 55000 / B false；缺失 cell（键缺失）：`snapshotCells({ 'robot.reclaimIntervalMs': { value: 65000, version: 5 } }, 5)` ⇒ A 65000 / B false，且无新增 stale warn。
-     - currency：`{A:300,B:false}@2` → `{A:300,B:true}@3` → `{A:400,B:true}@3` → 旧 `{A:300,B:true}@3` ⇒ A 400 / B true；合并 `{A:500,B:false}@4` ⇒ A 500 / B true；缺失 cell（显式 `undefined` cell）：`snapshotCells({ 'currency.reliefAmount': { value: 600, version: 5 }, 'currency.reliefEnabled': undefined as never }, 5)` ⇒ A 600 / B true，且无新增 stale warn。
+  2. **推送旧版本晚到**：首拉 `{P: P非默认}` v2 → 取 `redisState.instances[0]` 的 `message` 处理器（`expect(handler).toBeDefined();` 后用 `handler!`）→ mock 旧 `{P: P默认}` v1 → `await handler!('config:changed','{}')` ⇒ getter 仍 `P非默认`；captured 存在 warn 含 `config snapshot ignored (stale version=1, no key newer)` 且 `source==='internal'`。
+  3. **deferred 并发乱序 + 同版本允许刷新**：首拉 `{P: P非默认}` v1；`let resolveOld!: (v: ConfigSnapshotResponse) => void; const oldP = new Promise<ConfigSnapshotResponse>((r) => { resolveOld = r; }); snapshot.mockImplementationOnce(() => oldP); snapshot.mockResolvedValueOnce(snapshotWith({ [P]: P默认 }, 3)); const first = refresh(); const second = refresh(); await second;` ⇒ getter `P默认`；`resolveOld(snapshotWith({ [P]: P非默认 }, 2)); await first;` ⇒ getter 仍 `P默认`；`snapshot.mockResolvedValueOnce(snapshotWith({ [P]: P非默认 }, 3)); await refresh();` ⇒ getter `P非默认`（同版本允许刷新）。
+  4. **快速切换 + stale 不重置空窗告警/不清重试/不触发首次等待**：首拉 `{P: P非默认}` v5 → v6 `P默认` → v7 `P非默认`（各 `await refresh()`）；stale 前 `const internals = cache as unknown as { snapshot: unknown; warnedWhileEmpty: boolean; retryTimer: unknown; firstSnapshotResolvers: Array<() => void> }; const snapBefore = internals.snapshot;`、`const appliedBefore = captured.records.filter((r) => r.msg.includes('config snapshot applied')).length;`、`internals.warnedWhileEmpty = true;`、`const sentinelTimer = setTimeout(() => undefined, 60_000); internals.retryTimer = sentinelTimer;`、`const sentinelResolver = vi.fn(); internals.firstSnapshotResolvers.push(sentinelResolver);`；mock 旧 `{P: P默认}` v6 → `await refresh()` ⇒ getter 仍 `P非默认`、`expect(internals.snapshot).toBe(snapBefore)`、`internals.warnedWhileEmpty === true`、`internals.retryTimer === sentinelTimer`、`sentinelResolver` 未调用且数组仍含它、applied 日志数不增、存在 warn 含 `config snapshot ignored (stale version=6, no key newer)`；清理：`clearTimeout(sentinelTimer); internals.retryTimer = null; internals.firstSnapshotResolvers.length = 0;`，末尾 `cache.onApplicationShutdown()`。
+  5. **两键交替写、同全局 MAX 旧快照晚到、逐键合并、缺失 cell 两种形态保留、落后 key 写入**（每步用 `snapshotCells` 显式写 A/B 各自 version 与全局 version；**不得**把同一步两键写成同一版本）：
+     - 通用调用序列（记 `A0/A1/A2/A3/A4` 为 A 的 5 个非默认值；B 的 `B初/B当前/B旧/B新`）：
+       1) 首拉 `snapshotCells({ A: {value:A0,version:2}, B: {value:B初,version:2} }, 2)`；
+       2) 写 B：`snapshotCells({ A: {value:A0,version:2}, B: {value:B当前,version:3} }, 3)`；
+       3) 写 A：`snapshotCells({ A: {value:A1,version:3}, B: {value:B当前,version:3} }, 3)`；
+       4) 晚到旧快照：`snapshotCells({ A: {value:A0,version:2}, B: {value:B当前,version:3} }, 3)` ⇒ A 仍 `A1`、B 仍 `B当前`（A v2 < 已应用 v3 被拒；B v3 同版本应用）；
+       5) 逐键合并：`snapshotCells({ A: {value:A2,version:4}, B: {value:B旧,version:2} }, 4)` ⇒ A `A2`、B 仍 `B当前`；
+       6) 缺失 cell（键缺失）：`snapshotCells({ A: {value:A3,version:5} }, 5)` ⇒ A `A3`、B 仍 `B当前`，无新增 stale warn；
+       7) 缺失 cell（显式 `undefined`）：`snapshotCells({ A: {value:A4,version:6}, B: undefined as never }, 6)` ⇒ A `A4`、B 仍 `B当前`，无新增 stale warn；
+       8) 落后 key 写入（同全局 MAX）：`snapshotCells({ A: {value:A4,version:6}, B: {value:B新,version:4} }, 6)` ⇒ A 仍 `A4`、B 更新为 `B新`（逐 key 实现应用 B v4；全局 `appliedGlobalVersion` 实现会跳过 B v4 保留旧 `B当前`，必红），无新增 stale warn。
+     - 逐服务取值：payment `A0..A4 = 200,300,400,500,600`；`B初=false, B当前=true, B旧=false, B新=false`（B 初/旧=默认，当前/断言保留非默认，落后写入回 false 以判别跳过）。room `A0..A4 = 7000,8000,9000,10000,11000`；`B初=true, B当前=false, B旧=true, B新=true`。robot `A0..A4 = 45000,50000,55000,65000,67000`；`B初=true, B当前=false, B旧=true, B新=true`。currency `A0..A4 = 300,400,500,600,700`；`B初=false, B当前=true, B旧=false, B新=false`。
+     - 步骤 6/7/8 中对 B 保留值的断言均为非默认（payment/currency `true`；room/robot `false`），丢键回默认会红；步骤 8 新值回默认但有判别（全局版本错误实现保留旧非默认值会红）。
 
 ---
 
@@ -94,7 +101,7 @@
 - `packages/currency-service/test/config-cache.test.ts`
 
 **Steps（TDD）**
-1. 红测：新增 `snapshotCells` 与 5 条用例（currency 取值表，主键 `currency.reliefEnabled`，A `currency.reliefAmount`，B 同 P；缺失 cell 使用 `B: undefined` 显式形态）。
+1. 红测：新增 `snapshotCells` 与 5 条用例（currency 取值表，主键 `currency.reliefEnabled`，A `currency.reliefAmount`，B 同 P；用例 5 覆盖键缺失与显式 `undefined` cell 两种形态及落后 key 写入）。
 2. 跑红：`npm -C packages/currency-service test -- --run test/config-cache.test.ts`，确认新增 5 条红（既有 24 绿）。
 3. 最小实现：同 Task 1；保留原 applied 日志 `config snapshot applied (version=${res.version}, reliefEnabled=${this.reliefEnabled()})`。
 4. 跑绿：`npm -C packages/currency-service test -- --run test/config-cache.test.ts`（预期 29 passed：原 24 + 新 5）；`npm -C packages/currency-service run lint`。
@@ -111,16 +118,16 @@
 **Steps**
 1. 按 spec D9 / §5.4 逐项更新：
    - ledger「紧急止血开关片」已知边界/后续第 1 条改 `[已关闭]` 口径（gateway/user 2026-12-26、四服务 2026-12-31 第六批；无 config 副本），保留 2–4 条；注明前文全局版本口径已由同节代码审查收口按 key 订正（历史保留）。
-   - 止血 spec §1.2 第 5 条加残余收口注记；D16 / §5.3 / §5.4 / §7 对应行改为按 key 版本比较口径并标注第六批补齐；§8 H1 第 7 条去掉「config 副本」改为四服务 + 关闭注记；§10 H1 行补收口注记。
-   - 止血 plan 已知边界行（~L165）补收口注记。
+   - 止血 spec §1.2 第 5 条加残余收口注记；D16 / §5.3 / §5.4 / §7 对应行改为**按 key 版本比较终态口径并保留原全局口径历史注记**（不静默改写历史）；§5.7（~L235）偏差台账登记项补收口注记；§8 H1 第 7 条去掉「config 副本」改为四服务 + 关闭注记；§10 H1 行补收口注记。
+   - 止血 plan 已知边界行（~L165）补收口注记；L20/L80 保留历史全局口径，但补注记「历史 v1.1 全局 `res.version < appliedVersion` 口径，2026-12-26 代码审查已按 key 订正（见 L161），2026-12-31 第六批补齐四服务」。
    - `docs/design.md` §7.5 读路径段补按 key 版本单调合并说明（限定「已有快照时无 key 更新才 warn」；首次空快照不 warn）。
 2. 自查 `git diff` 文档无自相矛盾/无过时「其他服务仍存在该竞态」结论。
 3. Commit：`docs: 同步第六批 ConfigCache 一致性加固与紧急止血残余收口`（尾行 attribution）。
 
 ## Task 6：独立代码审查与全量验证
 
-1. 独立 reviewer 子代理审 `c02030a`（spec 基线）或首个实现提交前基线 `HEAD` 之前的实现范围（四服务实现 + 测试 + 文档），对照 spec/plan 逐条核对；分级 Critical / Important / Minor；Critical/Important 必须修并补测试；审查记录写入本 plan 与本 spec（如有）。
-2. 全量验证（无 pnpm；逐包 `npm -C`）：
+1. 独立 reviewer 子代理审 `82027a3`（计划审查修订后的计划提交）`..HEAD` 的四服务实现/测试/文档，以 `c02030a` 的 spec 为判据对照逐条核对；分级 Critical / Important / Minor；Critical/Important 必须修并补测试；审查记录写入本 plan 与本 spec（如有）。
+2. 全量验证（无 pnpm；逐包 `npm -C`；若 `packages/protocol/dist` 或 `packages/shared/dist` 缺失，先 `npm -C packages/protocol run build && npm -C packages/shared run build`，本次不改两者）：
 
 ```bash
 # 改动四包
@@ -145,7 +152,28 @@ node scripts/verify-monitoring.mjs
 
 ## 计划审查记录
 
-（待独立计划对抗审查后填写）
+### 2026-12-31 独立计划对抗审查（reviewer 子代理，只读核对代码/测试）
+
+结论：原稿暂不可开工；**阻断 1 / 高 3 / 低 6** 已全部处置并入本修订（v1.1）：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| B1 | 阻断 | 用例 4 引用四服务均不存在的 `cache.snapshotOrNull()`（仅 gateway 有；payment/currency 只有 `hasSnapshot()`，room/robot 都没有）⇒ `lint`/运行必红 | 改用白盒 `internals.snapshot` 引用比较（并断言 `toBe(snapBefore)`）；不为 room/robot 新增方法。 |
+| H1 | 高 | 测试模板 `let resolveOld;` 与 `handler` 未断言非空，在 `strict/noImplicitAny/strictNullChecks` 下 `tsconfig.test` lint 必红（vitest 不类型检查会掩盖） | 改为 `let resolveOld!: (v: ConfigSnapshotResponse) => void;`；`handler` 用 `handler!` 调用（既有测试同款）。 |
+| H2 | 高 | 用例 5 `@N` 简写丢失逐 cell 版本；若两键写同一版本会与守卫/期望矛盾 | 计划正文给出逐 cell `snapshotCells` 显式版本调用序列（A/B 各自 version + 全局 version）；spec §5.3 同步。 |
+| H3 | 高 | 用例 5 未覆盖「落后 key 新版本 > 该 key 已应用版本但 < 全局 MAX」，全局 `appliedGlobalVersion` 错误实现可全绿 | 用例 5 增步骤 8「落后 key 写入」：A 保持 v6 当前值、B v4（B 已应用 v3，全局 6）⇒ B 必须更新；逐服务给具体值；spec §5.3/§6 同步。 |
+| L1 | 低 | room/currency 只测显式 undefined、payment/robot 只测键缺失，与 spec 措辞不一致 | 每服务用例 5 同时覆盖步骤 6 键缺失与步骤 7 显式 undefined cell；spec 同步。 |
+| L2 | 低 | 文档同步漏止血 spec §5.7(~L235) 与止血 plan L20/L80 全局口径；静默改写历史会自相矛盾 | Task 5 增加 §5.7 收口注记与止血 plan L20/L80 历史口径注记；D16/§5.3/§5.4/§7 采用「按 key 终态 + 原全局口径历史注记」。 |
+| L3 | 低 | Task 6 审查基线表述矛盾 | 明确审 `82027a3`（修订后计划提交）`..HEAD`，以 `c02030a` spec 为判据。 |
+| L4 | 低 | 验证命令依赖 gitignored 的 `protocol/dist`、`shared/dist`（本机存在，干净检出可能缺） | 计划验证注明缺失时先 build 两者（本次不改）。 |
+| L5 | 低 | 计划缺少偏差记录栏 | 末尾新增「偏差记录」小节。 |
+| L6 | 低 | 用例 2 stale warn 只断言 source 未钉文案；room 既有标题「版本不前进也换」与 1→2 实际不一致 | 用例 2 同时断言 warn 文案；room 既有标题改为「通知 ⇒ 重拉并换缓存；非本频道消息不触发重拉」（断言不动，可选已采纳）。 |
+
+核对通过项：导入/夹具在 strict 下可编译；键/getter/默认值/范围均正确；既有 15/65/13/24 条在按 key 守卫下不会变红（多次刷新均 version=1 或 1→2，同版本允许）；实现范围与参考实现逐段一致；文档位置核对无误；全仓仅 6 份 `ConfigCacheService`，config-service 无副本。
+
+## 偏差记录
+
+（执行中登记；当前无偏差）
 
 ## 执行状态
 

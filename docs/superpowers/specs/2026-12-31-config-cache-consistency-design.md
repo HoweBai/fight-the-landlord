@@ -239,22 +239,33 @@ stale 响应里被拒键的旧值必须与当前值不同；合并/同版本新�
    `retryTimer === sentinelTimer`、哨兵未被调用且数组长度不变、applied 日志条数不增、
    出现 `config snapshot ignored (stale version=6, no key newer)` warn；随后清理哨兵
    （`clearTimeout(sentinelTimer)`、`retryTimer = null`、清空 resolvers 数组）。
-5. **两键交替写、同全局 MAX 旧快照晚到、较新键合并与缺失 cell 保留**（用 `snapshotCells`）：
+5. **两键交替写、同全局 MAX 旧快照晚到、较新键合并、缺失 cell 保留与落后 key 写入**（用 `snapshotCells`，每步显式给逐 cell 版本与全局 version）：
    - 首拉 `{A: v2 A初值, B: v2 B初值}`（全局 2）；
    - 写 B：`{A: v2 A初值, B: v3 B当前}`（全局 3）；
    - 写 A：`{A: v3 A1, B: v3 B当前}`（全局 3）；
    - 晚到旧快照：`{A: v2 A初值, B: v3 B当前}`（全局同 3）⇒ A 仍 `A1`（旧值被拒；A 初值 ≠ A1
-     ≠ 默认）、B 仍 `B当前`（期望值 `true`/`false` 均非默认，丢键回落默认会红）；
+     ≠ 默认）、B 仍 `B当前`（同版本 v3 应用；保留期望值非默认，丢键回落默认会红）；
    - 逐键合并：`{A: v4 A2, B: v2 B旧值}`（全局 4）⇒ A 更新为 `A2`、B 仍 `B当前`（整份丢弃会
      让 A 停在 `A1`；无守卫会让 B 翻回旧值；丢键回默认也会被 B 的非默认期望抓到）；
-   - 缺失 cell：`{A: v5 A3}`（B 键缺失；room/currency 额外另测一次 `B: undefined` 的显式
-     undefined cell 形式）⇒ A 更新为 `A3`、B 仍 `B当前`，且不新增 stale warn（A 已应用）。
-   各服务具体值：payment 首拉 `{A:200, B:false}` → B `true` → A `300` → 旧 `{200, true}` →
-   合并 `{400, false}` → 缺失 `{A:500}`；room 首拉 `{A:7000, B:true}` → B `false` → A `8000`
-   → 旧 `{7000, false}` → 合并 `{9000, true}` → 缺失 `{A:10000}` / `B: undefined`；robot 首拉
-   `{A:45000, B:true}` → B `false` → A `50000` → 旧 `{45000, false}` → 合并 `{55000, true}` →
-   缺失 `{A:65000}`；currency 首拉 `{A:300, B:false}` → B `true` → A `400` → 旧 `{300, true}`
-   → 合并 `{500, false}` → 缺失 `{A:600}` / `B: undefined`。
+   - 缺失 cell（键缺失）：`{A: v5 A3}`（全局 5）⇒ A 更新为 `A3`、B 仍 `B当前`，且不新增
+     stale warn（A 已应用）；
+   - 缺失 cell（显式 `undefined` cell）：`{A: v6 A4, B: undefined}`（全局 6，`Object.entries`
+     产出 `['B', undefined]`）⇒ A 更新为 `A4`、B 仍 `B当前`，不新增 stale warn；
+   - 落后 key 写入（同全局 MAX）：`{A: v6 A4, B: v4 B新值}`（全局仍 6；B 已应用版本为 v3，
+     v4 > v3 但 < 全局 6）⇒ A 仍 `A4`、B 更新为 `B新值`（逐 key 实现会应用 B v4；用全局
+     `appliedGlobalVersion` 的实现会跳过 B v4 而保留旧 `B当前`，必红）。
+   各服务具体值：payment 首拉 `{A:200,B:false}@(A2,B2)` → B `true`@3 → A `300`@3 → 旧
+   `{A:200@2,B:true@3}`@3 → 合并 `{A:400@4,B:false@2}`@4 → 缺键 `{A:500@5}`@5 → undefined cell
+   `{A:600@6,B:undefined}`@6 → 落后 key `{A:600@6,B:false@4}`@6；room 首拉
+   `{A:7000,B:true}`@2 → B `false`@3 → A `8000`@3 → 旧 `{A:7000@2,B:false@3}`@3 → 合并
+   `{A:9000@4,B:true@2}`@4 → 缺键 `{A:10000@5}`@5 → undefined cell `{A:11000@6,B:undefined}`@6
+   → 落后 key `{A:11000@6,B:true@4}`@6；robot 首拉 `{A:45000,B:true}`@2 → B `false`@3 → A
+   `50000`@3 → 旧 `{A:45000@2,B:false@3}`@3 → 合并 `{A:55000@4,B:true@2}`@4 → 缺键
+   `{A:65000@5}`@5 → undefined cell `{A:67000@6,B:undefined}`@6 → 落后 key
+   `{A:67000@6,B:true@4}`@6；currency 首拉 `{A:300,B:false}`@2 → B `true`@3 → A `400`@3 →
+   旧 `{A:300@2,B:true@3}`@3 → 合并 `{A:500@4,B:false@2}`@4 → 缺键 `{A:600@5}`@5 → undefined
+   cell `{A:700@6,B:undefined}`@6 → 落后 key `{A:700@6,B:false@4}`@6。
+   （每服务两种缺失形态都测，防单服务分支漂移。）
 
 既有用例全部保持原样（首次快照、空快照 `snapshotWith({})` 首成功、首拉失败重试、推送重拉、
 安全网、env 空串语义、日志分源、关停闸、各 getter/形状非法用例）不改弱断言。
@@ -294,7 +305,7 @@ stale 响应里被拒键的旧值必须与当前值不同；合并/同版本新�
 
 | 层 | 判据（正/负对照） |
 |---|---|
-| 四服务 `config-cache.test.ts` | 新增 5 条用例全绿；安全网/推送旧版晚到 getter 不变且 stale warn 来源分别为 timer/internal；deferred 新版本先到、旧版本后到仍为新值、同版本可刷新（终值/期望值均非默认）；快速切换终态正确且 stale 不改快照引用/`warnedWhileEmpty`/`retryTimer`/首次等待/applied 日志并 warn；两键同全局 MAX 旧快照不回退较新键、较新版本键可继续合并、缺失 cell（键缺失/`undefined`）保留旧键且不误报 stale；既有全部用例不改断言仍绿。 |
+| 四服务 `config-cache.test.ts` | 新增 5 条用例全绿；安全网/推送旧版晚到 getter 不变且 stale warn 文案与来源分别为 timer/internal；deferred 新版本先到、旧版本后到仍为新值、同版本可刷新（终值/期望值均非默认）；快速切换终态正确且 stale 不改快照引用/`warnedWhileEmpty`/`retryTimer`/首次等待/applied 日志并 warn；两键同全局 MAX 旧快照不回退较新键、较新版本键可继续合并、缺失 cell（键缺失与显式 `undefined` 两形态）保留旧键且不误报 stale、落后 key 新版本（> 该 key 已应用版本且 < 全局 MAX）仍能应用；既有全部用例不改断言仍绿。 |
 | 四服务 `lint` | `tsc --noEmit` + `tsc --noEmit -p tsconfig.test.json` 通过（Map 类型/`Object.entries` 类型无 `noUnusedLocals` 等问题）。 |
 | 静态闸与全量 | protocol / user-service / api-gateway / config-service / shared / apps/client / tools/conformance `test` + `lint`；四个静态脚本（`verify-admin-static.mjs` / `admin-players-probe.mjs` / `admin-config-tabs-probe.mjs` / `verify-monitoring.mjs`）通过。无 `REDIS_CONTRACT_URL` 时契约测试 skip 并记录；无 Docker 不跑真栈。 |
 | 文档 | 台账/spec/design 描述与实现一致，无「其他服务仍存在该竞态」过时结论。 |
