@@ -1,8 +1,11 @@
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import type { Redis } from 'ioredis';
 import { ErrCode, isAdminUsername } from '@fight-the-landlord/protocol';
 import { isDuplicateKeyError } from '../config/platform-config.service';
 import { hashPassword, type ScryptParams } from './admin-password';
+import { revokeAdminSessions } from './admin-session-store';
+import { REDIS } from '../redis/redis.module';
 
 /**
  * 管理员账号 CRUD + 自锁三闸 + 变更留痕（规格 §2.4；判据 C12/C13/C14）。
@@ -40,8 +43,29 @@ export const ACCOUNTS_LIST_LIMIT = 200;
 /** 列表 SQL：多取一行（LIMIT 201）用于事后判定「超出上限」（超出照出前 200 并日志）。 */
 const ACCOUNTS_LIST_SQL =
   'SELECT id, username, role, status, created_at, last_login_at FROM admin_accounts ORDER BY id ASC LIMIT 201';
-/** 事务内取目标行（404 判定 + 闸 1/2 的现值来源）；只选 update 路径**实际消费**的列。 */
-const ACCOUNT_BY_ID_SQL = 'SELECT id, username, role, status FROM admin_accounts WHERE id = ?';
+/** 事务内取目标行（404 判定 + 闸 1/2 的现值来源）；`FOR UPDATE` 与登录 `FOR SHARE` 串行。 */
+const ACCOUNT_BY_ID_SQL = 'SELECT id, username, role, status FROM admin_accounts WHERE id = ? FOR UPDATE';
+/** 1213 死锁有界重试（沿用 pay/notify/ad-channel 先例）：最多重试 2 次（总尝试 3 次）。 */
+export const ACCOUNT_UPDATE_DEADLOCK_RETRY_LIMIT = 2;
+const ACCOUNT_UPDATE_DEADLOCK_RETRY_BASE_MS = 20;
+
+function isDeadlockError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as {
+    code?: unknown;
+    errno?: unknown;
+    message?: unknown;
+    driverError?: { code?: unknown; errno?: unknown };
+  };
+  if (e.code === 'ER_LOCK_DEADLOCK' || e.errno === 1213) return true;
+  if (e.driverError?.code === 'ER_LOCK_DEADLOCK' || e.driverError?.errno === 1213) return true;
+  return typeof e.message === 'string' && /deadlock found/i.test(e.message);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 const INSERT_ACCOUNT_SQL =
   'INSERT INTO admin_accounts (username, password_hash, role) VALUES (?, ?, ?)';
 const INSERT_ACCOUNT_CHANGE_SQL =
@@ -224,6 +248,7 @@ export class AdminAccountsService {
   constructor(
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(ADMIN_SCRYPT_PARAMS) private readonly scryptParams: ScryptParams,
+    @Optional() @Inject(REDIS) private readonly redis?: Redis,
   ) {}
 
   /** `GET /api/admin/accounts`：id ASC、不分页（⚙️10 防御上限 200，超出照出前 200 并日志）。 */
@@ -287,90 +312,137 @@ export class AdminAccountsService {
     }
     const id = Number(idRaw);
 
-    return await this.dataSource.transaction(async (manager) => {
-      const rows = (await manager.query(ACCOUNT_BY_ID_SQL, [id])) as AccountRow[];
-      if (rows.length === 0) throw notFound(NOT_FOUND_MESSAGE);
-      const row = rows[0]!;
+    return await this.withDeadlockRetry(id, () =>
+      this.dataSource.transaction(async (manager) => {
+        const rows = (await manager.query(ACCOUNT_BY_ID_SQL, [id])) as AccountRow[];
+        if (rows.length === 0) throw notFound(NOT_FOUND_MESSAGE);
+        const row = rows[0]!;
 
-      const rolePresent = body?.role !== undefined;
-      const statusPresent = body?.status !== undefined;
-      const passwordPresent = body?.password !== undefined;
+        const rolePresent = body?.role !== undefined;
+        const statusPresent = body?.status !== undefined;
+        const passwordPresent = body?.password !== undefined;
 
-      const newRole = rolePresent ? requireRole(body!.role) : (String(row.role) as AdminRole);
-      const newStatus = statusPresent
-        ? requireStatus(body!.status)
-        : (String(row.status) as AdminAccountStatus);
-      // 子集校验先于三闸（规格 §2.4 列序）；口令**归一为字符串**留到闸后哈希（闸拒时不做无谓 CPU）
-      const newPassword = passwordPresent ? requirePassword(body!.password) : undefined;
+        const newRole = rolePresent ? requireRole(body!.role) : (String(row.role) as AdminRole);
+        const newStatus = statusPresent
+          ? requireStatus(body!.status)
+          : (String(row.status) as AdminAccountStatus);
+        // 子集校验先于三闸（规格 §2.4 列序）；口令**归一为字符串**留到闸后哈希（闸拒时不做无谓 CPU）
+        const newPassword = passwordPresent ? requirePassword(body!.password) : undefined;
 
-      const roleChanged = rolePresent && newRole !== row.role;
-      const statusChanged = statusPresent && newStatus !== row.status;
-      const willDisable = statusChanged && newStatus === 'disabled';
-      const demotedFromSuper = roleChanged && row.role === 'super_admin';
+        const roleChanged = rolePresent && newRole !== row.role;
+        const statusChanged = statusPresent && newStatus !== row.status;
+        const willDisable = statusChanged && newStatus === 'disabled';
+        const demotedFromSuper = roleChanged && row.role === 'super_admin';
 
-      // 闸 1（规格 S5）：任何自身角色变更（任何方向）或停用自己 ⇒ 409；改自己口令合法。
-      if (row.username === by && (willDisable || roleChanged)) {
-        throw conflict(SELF_LOCK_MESSAGE);
-      }
-
-      // 闸 2：目标将被停用或降级出 super_admin 时，**事务内锁定读**（改前执行）。
-      // size==1 且目标 ∈ 集合 ⇒ 拒（最后一名 active 超管不可停用/降级）。
-      if (willDisable || demotedFromSuper) {
-        const activeSupers = (await manager.query(ADMIN_SUPER_LOCK_SQL)) as Array<{ id: unknown }>;
-        if (activeSupers.length === 1 && toSafeInt(activeSupers[0]!.id, 'admin_accounts.id') === id) {
-          throw conflict(LAST_SUPER_MESSAGE);
+        // 闸 1（规格 S5）：任何自身角色变更（任何方向）或停用自己 ⇒ 409；改自己口令合法。
+        if (row.username === by && (willDisable || roleChanged)) {
+          throw conflict(SELF_LOCK_MESSAGE);
         }
-      }
 
-      // UPDATE：只含有实际变更的字段（同值字段 = 无操作；空子集 = 整段跳过）。
-      const sets: string[] = [];
-      const params: unknown[] = [];
-      if (roleChanged) {
-        sets.push('role = ?');
-        params.push(newRole);
-      }
-      if (statusChanged) {
-        sets.push('status = ?');
-        params.push(newStatus);
-      }
-      if (passwordPresent) {
-        sets.push('password_hash = ?');
-        params.push(await hashPassword(newPassword!, this.scryptParams));
-      }
-      if (sets.length > 0) {
-        await manager.query(`UPDATE admin_accounts SET ${sets.join(', ')} WHERE id = ?`, [
-          ...params,
+        // 闸 2：目标将被停用或降级出 super_admin 时，**事务内锁定读**（改前执行）。
+        // size==1 且目标 ∈ 集合 ⇒ 拒（最后一名 active 超管不可停用/降级）。
+        if (willDisable || demotedFromSuper) {
+          const activeSupers = (await manager.query(ADMIN_SUPER_LOCK_SQL)) as Array<{ id: unknown }>;
+          if (activeSupers.length === 1 && toSafeInt(activeSupers[0]!.id, 'admin_accounts.id') === id) {
+            throw conflict(LAST_SUPER_MESSAGE);
+          }
+        }
+
+        // 管理令牌吊销（S1）：停用/启用/改角色/重置口令 ⇒ 事务内、UPDATE/留痕之前撤销该账号
+        // 全部管理会话（删索引内会话键 + 清索引 + 版本 +1）；Redis 失败/缺失 fail-closed（回滚 503）。
+        const shouldRevoke = roleChanged || statusChanged || passwordPresent;
+        if (shouldRevoke) {
+          try {
+            if (!this.redis) throw new Error('redis unavailable');
+            await revokeAdminSessions(this.redis, String(id));
+          } catch (err) {
+            this.logger.error(
+              `admin session revoke failed for account id=${id}: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+            throw adminHttpException(
+              503,
+              ErrCode.UPSTREAM_UNAVAILABLE,
+              '服务暂时不可用，请稍后重试',
+            );
+          }
+        }
+
+        // UPDATE：只含有实际变更的字段（同值字段 = 无操作；空子集 = 整段跳过）。
+        const sets: string[] = [];
+        const params: unknown[] = [];
+        if (roleChanged) {
+          sets.push('role = ?');
+          params.push(newRole);
+        }
+        if (statusChanged) {
+          sets.push('status = ?');
+          params.push(newStatus);
+        }
+        if (passwordPresent) {
+          sets.push('password_hash = ?');
+          params.push(await hashPassword(newPassword!, this.scryptParams));
+        }
+        if (sets.length > 0) {
+          await manager.query(`UPDATE admin_accounts SET ${sets.join(', ')} WHERE id = ?`, [
+            ...params,
+            id,
+          ]);
+        }
+
+        // 变更留痕（§2.4 逐字；一次请求多字段 ⇒ 多行；同事务、固定序 role→disable/enable→password_reset）
+        const detailAndAction: Array<{ action: string; detail: string | null }> = [];
+        if (roleChanged) {
+          detailAndAction.push({ action: 'role', detail: JSON.stringify({ from: row.role, to: newRole }) });
+        }
+        if (statusChanged) {
+          detailAndAction.push({ action: newStatus === 'disabled' ? 'disable' : 'enable', detail: null });
+        }
+        if (passwordPresent) {
+          detailAndAction.push({ action: 'password_reset', detail: null });
+        }
+        for (const change of detailAndAction) {
+          await manager.query(INSERT_ACCOUNT_CHANGE_SQL, [
+            id,
+            String(row.username),
+            change.action,
+            change.detail,
+            by,
+          ]);
+        }
+
+        return {
           id,
-        ]);
-      }
+          username: String(row.username),
+          role: newRole,
+          status: newStatus,
+        };
+      }),
+    );
+  }
 
-      // 变更留痕（§2.4 逐字；一次请求多字段 ⇒ 多行；同事务、固定序 role→disable/enable→password_reset）
-      const detailAndAction: Array<{ action: string; detail: string | null }> = [];
-      if (roleChanged) {
-        detailAndAction.push({ action: 'role', detail: JSON.stringify({ from: row.role, to: newRole }) });
+  /**
+   * 1213 死锁有界重试（沿用 pay/notify/ad-channel 先例）：`fn` 必须是**整个**
+   * `dataSource.transaction()` 调用（捕获边界含提交）；仅死锁重试（≤2 次），其余错误原样抛。
+   * 重试重跑整段事务（含重新校验/撤销/更新）；已撤销再撤安全幂等（版本可再 +1）。
+   */
+  private async withDeadlockRetry<T>(id: number, fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await fn();
+      } catch (err) {
+        if (attempt > ACCOUNT_UPDATE_DEADLOCK_RETRY_LIMIT || !isDeadlockError(err)) throw err;
+        const delayMs =
+          ACCOUNT_UPDATE_DEADLOCK_RETRY_BASE_MS +
+          Math.floor(Math.random() * ACCOUNT_UPDATE_DEADLOCK_RETRY_BASE_MS);
+        this.logger.warn(
+          `管理账号写事务死锁（1213）—— id=${id} attempt=${attempt}/${
+            ACCOUNT_UPDATE_DEADLOCK_RETRY_LIMIT + 1
+          }，${delayMs}ms 后重试`,
+        );
+        await sleep(delayMs);
       }
-      if (statusChanged) {
-        detailAndAction.push({ action: newStatus === 'disabled' ? 'disable' : 'enable', detail: null });
-      }
-      if (passwordPresent) {
-        detailAndAction.push({ action: 'password_reset', detail: null });
-      }
-      for (const change of detailAndAction) {
-        await manager.query(INSERT_ACCOUNT_CHANGE_SQL, [
-          id,
-          String(row.username),
-          change.action,
-          change.detail,
-          by,
-        ]);
-      }
-
-      return {
-        id,
-        username: String(row.username),
-        role: newRole,
-        status: newStatus,
-      };
-    });
+    }
   }
 }

@@ -19,6 +19,8 @@ import {
   AdminAccountsService,
 } from '../src/admin/admin-accounts.service';
 import { verifyPassword, type ScryptParams } from '../src/admin/admin-password';
+import { adminSessionKey, adminVersionKey, createAdminSession } from '../src/admin/admin-session-store';
+import { asAdminRedis, FakeAdminSessionRedis } from './helpers/admin-session-redis';
 
 /**
  * 账号管理 REST（规格 §2.4；判据 C12/C13/C14）——`GET/POST/PATCH /api/admin/accounts[/:id]`。
@@ -75,7 +77,7 @@ interface RecordedQuery {
   txId: number;
 }
 
-const TARGET_SELECT_PREFIX = 'SELECT id, username, role, status FROM admin_accounts WHERE id = ?';
+const TARGET_SELECT_PREFIX = 'SELECT id, username, role, status FROM admin_accounts WHERE id = ? FOR UPDATE';
 const LIST_SELECT_PREFIX =
   'SELECT id, username, role, status, created_at, last_login_at FROM admin_accounts ORDER BY id ASC LIMIT 201';
 const INSERT_ACCOUNT_PREFIX = 'INSERT INTO admin_accounts (username, password_hash, role) VALUES (?, ?, ?)';
@@ -224,11 +226,17 @@ interface Probe {
   postJson: (path: string, body: unknown, headers?: Record<string, string>) => Promise<HttpResult>;
   patchJson: (path: string, body: unknown, headers?: Record<string, string>) => Promise<HttpResult>;
   close: () => Promise<void>;
+  redis: FakeAdminSessionRedis;
 }
 
 async function startProbe(db: FakeAdminDb): Promise<Probe> {
   // 小参注入：生产默认参哈希 ~1s/次，会把本文件拖慢一个量级（规格 §2.1 单测口径）
-  const svc = new AdminAccountsService(db.dataSource as unknown as DataSource, SMALL_SCRYPT);
+  const redis = new FakeAdminSessionRedis();
+  const svc = new AdminAccountsService(
+    db.dataSource as unknown as DataSource,
+    SMALL_SCRYPT,
+    asAdminRedis(redis),
+  );
   const app: INestApplication = await NestFactory.create(AccountsProbeModule.wiring(svc), {
     logger: false,
   });
@@ -259,6 +267,7 @@ async function startProbe(db: FakeAdminDb): Promise<Probe> {
     close: async () => {
       await app.close();
     },
+    redis,
   };
 }
 
@@ -277,6 +286,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   db.reset();
+  probe.redis.reset();
 });
 
 describe('X-Admin fail-closed（新控制器同样在守卫之下）', () => {
@@ -625,6 +635,153 @@ describe('PATCH /api/admin/accounts/:id（更新；§2.4）', () => {
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('管理身份缺失');
     expect(db.changes).toEqual([]);
+  });
+
+  it('目标行锁定读 SQL 全文含 FOR UPDATE；改角色/停用/重置口令撤销该管理员全部管理会话（版本 +1）', async () => {
+    const target = db.addAccount({ username: 'revoke.user', role: 'viewer' });
+    const seed = async (jti: string) =>
+      createAdminSession(asAdminRedis(probe.redis), {
+        jti,
+        adminId: String(target.id),
+        role: 'viewer',
+        ver: 0,
+      });
+
+    // 改角色
+    await seed('j-role');
+    const roleRes = await probe.patchJson(`/api/admin/accounts/${target.id}`, { role: 'finance' }, AUTH);
+    expect(roleRes.status).toBe(200);
+    expect(db.queries.some((q) => q.sql === TARGET_SELECT_PREFIX)).toBe(true);
+    expect(probe.redis.strings.has(adminSessionKey('j-role'))).toBe(false);
+    expect(probe.redis.sets.has(`admin:sessions:${target.id}`)).toBe(false);
+    expect(probe.redis.strings.get(adminVersionKey(String(target.id)))).toBe('1');
+
+    // 停用（版本继续 +1）
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'j-disable',
+      adminId: String(target.id),
+      role: 'finance',
+      ver: 1,
+    });
+    const disableRes = await probe.patchJson(`/api/admin/accounts/${target.id}`, { status: 'disabled' }, AUTH);
+    expect(disableRes.status).toBe(200);
+    expect(probe.redis.strings.has(adminSessionKey('j-disable'))).toBe(false);
+    expect(probe.redis.strings.get(adminVersionKey(String(target.id)))).toBe('2');
+
+    // 重置口令
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'j-pw',
+      adminId: String(target.id),
+      role: 'finance',
+      ver: 2,
+    });
+    const pwRes = await probe.patchJson(
+      `/api/admin/accounts/${target.id}`,
+      { password: 'brand-new-password' },
+      AUTH,
+    );
+    expect(pwRes.status).toBe(200);
+    expect(probe.redis.strings.has(adminSessionKey('j-pw'))).toBe(false);
+    expect(probe.redis.strings.get(adminVersionKey(String(target.id)))).toBe('3');
+  });
+
+  it('同值无操作 PATCH 不撤销；自改口令撤销自身 id', async () => {
+    const target = db.addAccount({ username: 'noop.user', role: 'viewer' });
+    const noop = await probe.patchJson(`/api/admin/accounts/${target.id}`, { role: 'viewer' }, AUTH);
+    expect(noop.status).toBe(200);
+    expect(probe.redis.calls.filter((c) => c.op === 'eval')).toHaveLength(0);
+    expect(probe.redis.strings.has(adminVersionKey(String(target.id)))).toBe(false);
+
+    const me = db.addAccount({ username: ACTOR, role: 'operator' });
+    await createAdminSession(asAdminRedis(probe.redis), {
+      jti: 'j-self',
+      adminId: String(me.id),
+      role: 'operator',
+      ver: 0,
+    });
+    const res = await probe.patchJson(`/api/admin/accounts/${me.id}`, { password: 'my-new-password' }, AUTH);
+    expect(res.status).toBe(200);
+    expect(probe.redis.strings.has(adminSessionKey('j-self'))).toBe(false);
+    expect(probe.redis.strings.get(adminVersionKey(String(me.id)))).toBe('1');
+  });
+
+  it('撤销发生在 UPDATE/留痕之前（跨对象调用序）；撤销失败 ⇒ 503 10007 且无 UPDATE/留痕/账户不变', async () => {
+    const target = db.addAccount({ username: 'order.user', role: 'viewer' });
+    const evalSpy = vi.spyOn(probe.redis, 'eval');
+    const qSpy = vi.spyOn(db.manager, 'query');
+
+    const ok = await probe.patchJson(`/api/admin/accounts/${target.id}`, { role: 'finance' }, AUTH);
+    expect(ok.status).toBe(200);
+    const evalOrder = evalSpy.mock.invocationCallOrder[0]!;
+    const updateIdx = qSpy.mock.calls.findIndex((c) => String(c[0]).startsWith(UPDATE_PREFIX));
+    expect(updateIdx).toBeGreaterThanOrEqual(0);
+    expect(evalOrder).toBeLessThan(qSpy.mock.invocationCallOrder[updateIdx]!);
+    evalSpy.mockRestore();
+    qSpy.mockRestore();
+
+    // 下一例：撤销失败
+    probe.redis.reset();
+    const target2 = db.addAccount({ username: 'fail.user', role: 'viewer' }); // 注意 db.reset 是 beforeEach，此测试内已有 target
+    const beforeQueries = db.queries.length;
+    const beforeChanges = db.changes.length;
+    const failSpy = vi.spyOn(probe.redis, 'eval').mockRejectedValueOnce(new Error('redis down'));
+    const fail = await probe.patchJson(`/api/admin/accounts/${target2.id}`, { status: 'disabled' }, AUTH);
+    failSpy.mockRestore();
+
+    expect(fail.status).toBe(503);
+    expect(fail.body).toEqual({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+      message: '服务暂时不可用，请稍后重试',
+      data: null,
+    });
+    expect(db.accounts.find((a) => a.id === target2.id)!.status).toBe('active');
+    expect(db.queries.slice(beforeQueries).some((q) => q.sql.startsWith(UPDATE_PREFIX))).toBe(false);
+    expect(db.changes).toHaveLength(beforeChanges);
+  });
+
+  it('1213 死锁有界重试：四种形态首次失败后重试成功；连续 3 次抛；非 1213 不重试', async () => {
+    const shapes: Array<() => Error> = [
+      () => Object.assign(new Error('write conflict'), { errno: 1213 }),
+      () => Object.assign(new Error('deadlock'), { code: 'ER_LOCK_DEADLOCK' }),
+      () => ({ driverError: { errno: 1213, code: 'ER_LOCK_DEADLOCK' } }) as unknown as Error,
+      () => new Error('Deadlock found when trying to get lock'),
+    ];
+    for (const makeErr of shapes) {
+      db.reset();
+      probe.redis.reset();
+      const target = db.addAccount({ username: 'retry.user', role: 'viewer' });
+      const original = db.dataSource.transaction.bind(db.dataSource);
+      const txSpy = vi
+        .spyOn(db.dataSource, 'transaction')
+        .mockRejectedValueOnce(makeErr())
+        .mockImplementation((cb) => original(cb));
+      const res = await probe.patchJson(`/api/admin/accounts/${target.id}`, { role: 'finance' }, AUTH);
+      expect(res.status).toBe(200);
+      expect(txSpy).toHaveBeenCalledTimes(2);
+      txSpy.mockRestore();
+    }
+
+    // 连续 3 次死锁 ⇒ 抛最后错误（HTTP 500）；事务最多 3 次尝试
+    db.reset();
+    probe.redis.reset();
+    const target = db.addAccount({ username: 'always.dead', role: 'viewer' });
+    const always = vi
+      .spyOn(db.dataSource, 'transaction')
+      .mockRejectedValue(new Error('Deadlock found'));
+    const dead = await probe.patchJson(`/api/admin/accounts/${target.id}`, { role: 'finance' }, AUTH);
+    expect(dead.status).toBe(500);
+    expect(always).toHaveBeenCalledTimes(3);
+    always.mockRestore();
+
+    // 非 1213 不重试
+    db.reset();
+    probe.redis.reset();
+    const target2 = db.addAccount({ username: 'other.err', role: 'viewer' });
+    const boom = vi.spyOn(db.dataSource, 'transaction').mockRejectedValueOnce(new Error('boom'));
+    const failed = await probe.patchJson(`/api/admin/accounts/${target2.id}`, { role: 'finance' }, AUTH);
+    expect(failed.status).toBe(500);
+    expect(boom).toHaveBeenCalledTimes(1);
+    boom.mockRestore();
   });
 });
 

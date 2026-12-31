@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ADMIN_ACCOUNT_CHANGE_INSERT_SQL,
   ADMIN_RESET_INSERT_SQL,
@@ -130,6 +130,7 @@ const makeDeps = (db: FakeResetDb, over: Partial<AdminResetDeps> = {}): AdminRes
   hash: (plain) => hashPassword(plain, SMALL_SCRYPT),
   randomPassword: () => RANDOM_PW,
   envPassword: () => null,
+  revokeAdminSessions: async () => undefined,
   ...over,
 });
 
@@ -286,5 +287,64 @@ describe('runAdminReset（规格 §2.13 逐字）', () => {
     expect(outcome.exitCode).toBe(1);
     expect(outcome.stdout).toEqual([]);
     expect(outcome.stderr.join('\n')).toContain('db down');
+  });
+
+  it('已存在账号复位：事务内 UPDATE 之前吊销该账号全部管理会话（参数 String(id)）；新建不吊销', async () => {
+    expect(ADMIN_RESET_SELECT_SQL).toBe(
+      'SELECT id, username FROM admin_accounts WHERE username = ? FOR UPDATE',
+    );
+
+    const db = new FakeResetDb();
+    const target = db.addAccount({ username: 'carol', role: 'finance', status: 'disabled' });
+    const calls: string[] = [];
+    const revoke = vi.fn(async (adminId: string) => {
+      calls.push(`revoke:${adminId}`);
+      expect(
+        db.queries.filter((q) => q.sql === ADMIN_RESET_UPDATE_SQL),
+        '撤销必须发生在 UPDATE 之前',
+      ).toHaveLength(0);
+      expect(
+        db.queries.filter((q) => q.sql === ADMIN_ACCOUNT_CHANGE_INSERT_SQL),
+        '撤销必须发生在留痕之前',
+      ).toHaveLength(0);
+    });
+
+    const outcome = await runAdminReset(
+      ['carol', '--password', 'brand-new-password'],
+      makeDeps(db, { revokeAdminSessions: revoke }),
+    );
+
+    expect(outcome.exitCode).toBe(0);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith(String(target.id));
+    expect(calls).toEqual([`revoke:${target.id}`]);
+    expect(db.queries.find((q) => q.sql === ADMIN_RESET_UPDATE_SQL)!.txId).toBeGreaterThan(0);
+
+    // 新建不调用 Revoke
+    const dbNew = new FakeResetDb();
+    const revokeNew = vi.fn(async () => undefined);
+    const created = await runAdminReset(['newbie'], makeDeps(dbNew, { revokeAdminSessions: revokeNew }));
+    expect(created.exitCode).toBe(0);
+    expect(revokeNew).not.toHaveBeenCalled();
+  });
+
+  it('撤销失败 ⇒ exit 1、stderr 带原因、stdout 空；UPDATE/留痕均不发生（事务回滚）', async () => {
+    const db = new FakeResetDb();
+    db.addAccount({ username: 'carol', role: 'finance', status: 'active' });
+
+    const outcome = await runAdminReset(
+      ['carol', '--password', 'brand-new-password'],
+      makeDeps(db, {
+        revokeAdminSessions: async () => {
+          throw new Error('redis down');
+        },
+      }),
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toEqual([]);
+    expect(outcome.stderr.join('\n')).toContain('redis down');
+    expect(db.queries.filter((q) => q.sql === ADMIN_RESET_UPDATE_SQL)).toHaveLength(0);
+    expect(db.changes).toHaveLength(0);
   });
 });

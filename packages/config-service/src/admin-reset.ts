@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import Redis from 'ioredis';
 import { isAdminUsername } from '@fight-the-landlord/protocol';
 import { ADMIN_ROLES } from './admin/admin-accounts.service';
 import { hashPassword } from './admin/admin-password';
+import { revokeAdminSessions } from './admin/admin-session-store';
 import { AppDataSource } from './data-source';
 
 /**
@@ -37,7 +39,7 @@ export const ADMIN_RESET_USAGE =
   'usage: node packages/config-service/dist/admin-reset.js <username> [--role <role>] [--password <pw>]';
 
 /** 复位/建号用 SQL（与 T2 的账号写面同形；留痕列 = 迁移 `1789900000000-AdminRbac.ts`）。 */
-export const ADMIN_RESET_SELECT_SQL = 'SELECT id, username FROM admin_accounts WHERE username = ?';
+export const ADMIN_RESET_SELECT_SQL = 'SELECT id, username FROM admin_accounts WHERE username = ? FOR UPDATE';
 export const ADMIN_RESET_INSERT_SQL =
   'INSERT INTO admin_accounts (username, password_hash, role) VALUES (?, ?, ?)';
 export const ADMIN_RESET_UPDATE_SQL =
@@ -60,6 +62,8 @@ export interface AdminResetDeps {
   randomPassword(): string;
   /** `(process.env.ADMIN_RESET_PASSWORD ?? '') || null` 纪律在 main 侧施加；此处 null = 未设。 */
   envPassword(): string | null;
+  /** 吊销目标管理员全部管理令牌（删会话键 + 清索引 + 版本 +1）；失败必须抛以回滚复位。 */
+  revokeAdminSessions(adminId: string): Promise<void>;
 }
 
 export interface AdminResetArgs {
@@ -156,6 +160,8 @@ export async function runAdminReset(
         ]);
       } else {
         const id = Number(rows[0]!.id);
+        // 已存在账号复位：先吊销该管理员全部管理令牌（事务内、UPDATE 前；失败回滚并 exit 1）。
+        await deps.revokeAdminSessions(String(id));
         await manager.query(ADMIN_RESET_UPDATE_SQL, [passwordHash, 'active', username]);
         await manager.query(ADMIN_ACCOUNT_CHANGE_INSERT_SQL, [
           id,
@@ -177,11 +183,18 @@ export async function runAdminReset(
   return { stdout: [`reset ${username}: ok`, secondLine], stderr: [], exitCode: 0 };
 }
 
-/** 生产接线（真 DataSource / 生产 scrypt 参数 / crypto 随机 / env 口令）。 */
+/** 生产接线（真 DataSource / 生产 scrypt 参数 / crypto 随机 / env 口令 / Redis 撤销）。 */
 async function main(): Promise<void> {
   let outcome: AdminResetOutcome;
+  let redis: Redis | null = null;
   try {
     if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    // 独立 Redis 连接（默认离线队列允许握手期命令排队）；ping 确认 ready，失败走 catch exit 1。
+    redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+      maxRetriesPerRequest: 1,
+    });
+    await redis.ping();
+    const redisConn = redis;
     outcome = await runAdminReset(process.argv.slice(2), {
       transaction: (cb) =>
         AppDataSource.transaction((manager) =>
@@ -190,6 +203,9 @@ async function main(): Promise<void> {
       hash: (plain) => hashPassword(plain), // 默认 = 生产参数（与 bootstrap 同口径）
       randomPassword: randomAdminPassword,
       envPassword: () => (process.env.ADMIN_RESET_PASSWORD ?? '') || null,
+      revokeAdminSessions: async (adminId) => {
+        await revokeAdminSessions(redisConn, adminId);
+      },
     });
   } catch (err) {
     outcome = {
@@ -197,6 +213,13 @@ async function main(): Promise<void> {
       stderr: [err instanceof Error ? err.message : String(err)],
       exitCode: 1,
     };
+  } finally {
+    // 同步关闭（avoid quit 在断线时挂起）；任何路径都释放连接。
+    try {
+      redis?.disconnect();
+    } catch {
+      // 尽力清理
+    }
   }
   for (const line of outcome.stdout) process.stdout.write(line + '\n');
   for (const line of outcome.stderr) process.stderr.write(line + '\n');
