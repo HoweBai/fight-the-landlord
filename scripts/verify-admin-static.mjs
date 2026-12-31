@@ -1463,6 +1463,7 @@ ok(resetPlayerPasswordBlock.includes('body?.code === 0') && resetPlayerPasswordB
 ok(html.includes('id="pl-password-secret"'), 'index.html 含玩家一次性密码容器 #pl-password-secret');
 const arActionSelect = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
 ok(arActionSelect.includes('value="password_reset"'), '#ar-action 下拉含 password_reset（作用域化，不被账号审计同名 option 满足）');
+ok(arActionSelect.includes('value="device_unbind"'), '#ar-action 下拉含 device_unbind（作用域化）');
 const backIdx = app.indexOf("$('pl-back-btn').addEventListener");
 const backBlock = backIdx >= 0 ? app.slice(backIdx, backIdx + 400) : '';
 ok(backBlock.includes('clearPlayerPasswordSecret'), '玩家详情「返回列表」清空一次性密码容器');
