@@ -97,6 +97,7 @@ describe('10007（超时/传输）：同 id 同载荷重发 ≤2 次 ⇒ 仍失�
       // 多玩法（Task 2.5 / N2）：条目本身带玩法/人数（重发从条目取，不得缺省 3 座）。
       gameType: 'doudizhu',
       playerCount: 3,
+      baseScore: 15,
     });
     expect('variant' in entry, '血流 T19：斗地主条目不得凭空补变体（重放指纹零变化）').toBe(false);
     // 收尾链**不得**在 outbox 路径发生（没有 effective 的 apply 结果）
@@ -223,6 +224,7 @@ describe('成功（ok）：收尾三件事的完整契约', () => {
       'doudizhu',
       undefined,
       3,
+      15,
     );
     await expect(h.redis.hgetall('recordmoney:outbox')).resolves.toEqual({});
   });
@@ -511,6 +513,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xlch',
       4,
+      1,
     );
     expect(h.currency.apply.mock.calls[0]![0]).toMatchObject({
       gameType: 'mahjong',
@@ -531,6 +534,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xlch',
       4,
+      1,
     );
   });
 
@@ -546,6 +550,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xzdd',
       4,
+      1,
     );
   });
 
@@ -561,6 +566,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xlch',
       4,
+      1,
     );
   });
 
@@ -576,6 +582,7 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
       'mahjong',
       'xlch',
       4,
+      1,
     );
   });
 
@@ -589,8 +596,9 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
     await settleWithTimers(h, mjInput(mjResult({ variant: 'xlch' }), mjRoom({ variant: undefined })));
 
     const outbox = await h.redis.hgetall('settle:outbox');
-    const entry = JSON.parse(outbox['ROOM01:7']!) as { variant?: string };
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { variant?: string; baseScore?: number };
     expect(entry.variant).toBe('xlch');
+    expect(entry.baseScore).toBe(1);
   });
 
   it('入箱条目携带 variant（sweeper 晚到重放没有房间可读 ⇒ 必须从条目取）', async () => {
@@ -603,9 +611,14 @@ describe('血流 T19：结算链的 variant 透传（机器人水位按变体倍
     await settleWithTimers(h, mjInput());
 
     const outbox = await h.redis.hgetall('settle:outbox');
-    const entry = JSON.parse(outbox['ROOM01:7']!) as { gameType?: string; variant?: string };
+    const entry = JSON.parse(outbox['ROOM01:7']!) as {
+      gameType?: string;
+      variant?: string;
+      baseScore?: number;
+    };
     expect(entry.gameType).toBe('mahjong');
     expect(entry.variant).toBe('xlch');
+    expect(entry.baseScore).toBe(1);
   });
 });
 

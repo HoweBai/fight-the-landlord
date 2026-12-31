@@ -100,6 +100,8 @@ export interface SettleRobotHook {
     /** 血流 T19（spec §4.6 / D12 / H-4）：本局变体（机器人水位按变体倍率）。 */
     variant?: MahjongVariant,
     playerCount?: number,
+    /** 第九批：本房底分（旧 outbox 条目缺失 ⇒ undefined，机器人水位回退旧口径）。 */
+    baseScore?: number,
   ): Promise<void>;
 }
 
@@ -178,6 +180,11 @@ export interface SettleOutboxEntry {
    * 玩法；`entryMultiplier` 只对 `xlch` 分流 ⇒ 与 xzdd 同值）。
    */
   variant?: MahjongVariant;
+  /**
+   * 第九批：本房底分 —— 机器人水位（afterSettle）按本房 `baseScore × 倍率`。
+   * 旧条目（升级前入箱）缺失 ⇒ undefined（RobotFunding 回退旧 max 口径，TTL 1h 内消失）。
+   */
+  baseScore?: number;
 }
 
 /** `recordmoney:outbox` 的条目（规格 §5 逐字字段：`{roomCode, gameVersion, deltas, createdAt}`）。 */
@@ -773,6 +780,8 @@ export class SettleService {
     }
     const room = input.room;
     const gameType = room.gameType ?? DEFAULT_GAME_TYPE;
+    // 第九批：本房底分随 finalize / outbox 条目走（机器人水位按本房底分 × 倍率）。
+    const baseScore = room.baseScore;
 
     // ── 守卫②：mode==='gold'（免费场/好友房是**正常路径** ⇒ 静默返回，不 WARN 不指标）──
     if (room.mode !== 'gold') return;
@@ -877,7 +886,7 @@ export class SettleService {
       this.logger.log(
         `Currency settle for room ${roomCode} (version ${version}): all deltas zero — no apply (broadcast + moneyDelta only)`,
       );
-      await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances, gameType, playerCount, variant });
+      await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances, gameType, playerCount, variant, baseScore });
       return;
     }
 
@@ -912,7 +921,7 @@ export class SettleService {
       if (computed.entries.length === 0) {
         // 重算后全零（P 被新余额截到 0 —— 理论极罕见）：与全零局同处置。
         incGame(currencySettleResultTotal, gameType, 1, { result: 'ok', ...modeLabels(gameType, variant, playerCount) });
-        await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances2, gameType, playerCount, variant });
+        await this.finalize({ roomCode, version, seats, computed, data: null, preBalances: balances2, gameType, playerCount, variant, baseScore });
         return;
       }
       outcome = await this.applyGraded(computed.actionId, computed.entries, roomCode, version, round, {
@@ -951,6 +960,8 @@ export class SettleService {
             playerCount,
             // 血流 T19（spec §4.6 / D12）：晚到重放没有房间可读 ⇒ 变体随条目走（非麻将省略）。
             ...(variant === undefined ? {} : { variant }),
+            // 第九批：本房底分随条目走（重放按本房底分 × 倍率还原机器人水位）。
+            baseScore,
           } satisfies SettleOutboxEntry),
         );
       } catch (err) {
@@ -987,6 +998,7 @@ export class SettleService {
       gameType,
       playerCount,
       variant,
+      baseScore,
     });
   }
 
@@ -1154,9 +1166,21 @@ export class SettleService {
     playerCount: number;
     /** 血流 T19（spec §4.6 / D12 / H-4）：机器人水位钩子的变体（麻将恒有值；其它玩法 undefined）。 */
     variant?: MahjongVariant;
+    /** 第九批：本房底分（outbox 旧条目缺失 ⇒ undefined；机器人水位按本房底分 × 倍率）。 */
+    baseScore?: number;
   }): Promise<void> {
-    const { roomCode, version, seats, computed, data, preBalances, gameType, playerCount, variant } =
-      args;
+    const {
+      roomCode,
+      version,
+      seats,
+      computed,
+      data,
+      preBalances,
+      gameType,
+      playerCount,
+      variant,
+      baseScore,
+    } = args;
 
     // 残差（回归哨兵，§4）：新口径正常路径恒 0；**零和局也 inc 0** —— 任何金币局之后该序列必然出现。
     incGame(currencySettleResidueTotal, gameType, computed.residue);
@@ -1217,8 +1241,15 @@ export class SettleService {
         .map((s) => ({ botId: s.ownerId, balanceAfter: afterByOwner.get(s.ownerId)! }));
       if (robotBalances.length > 0) {
         try {
-          // 血流 T19：变体随钩子走 —— afterSettle 的 top 与 ensure 同一套（变体倍率）。
-          await this.robotHook.afterSettle(robotBalances, gameType, variant, playerCount);
+          // 血流 T19：变体随钩子走；第九批：本房底分随钩子走 —— afterSettle 的 top 与 ensure
+          // 同一套（本房 baseScore × 变体倍率；旧 outbox 条目 baseScore undefined 走兼容回退）。
+          await this.robotHook.afterSettle(
+            robotBalances,
+            gameType,
+            variant,
+            playerCount,
+            baseScore,
+          );
         } catch (err) {
           // fail-open（规格 §7）：失败只记指标/日志，绝不阻塞收尾链的其余部分。
           this.logger.warn(
@@ -1377,6 +1408,8 @@ export class SettleService {
         playerCount: entry.playerCount ?? (entry.seats.length > 0 ? entry.seats.length : 3),
         // 血流 T19：变体也从条目取（旧麻将条目缺字段 ⇒ xzdd）。
         variant,
+        // 第九批：本房底分从条目取（旧条目缺字段 ⇒ undefined ⇒ 旧 max 口径回退）。
+        baseScore: typeof entry.baseScore === 'number' ? entry.baseScore : undefined,
       });
       await this.redis.hdel(SETTLE_OUTBOX_KEY, field);
     } catch (err) {

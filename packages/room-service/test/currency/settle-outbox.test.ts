@@ -131,6 +131,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       'doudizhu',
       undefined,
       3,
+      undefined,
     );
   });
 
@@ -197,6 +198,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       'mahjong',
       'xlch',
       4,
+      undefined,
     );
   });
 
@@ -221,6 +223,7 @@ describe('settle:outbox 原样重发 ⇒ 成功走完整收尾并从箱中清除
       'mahjong',
       'xzdd',
       4,
+      undefined,
     );
   });
 
@@ -652,5 +655,91 @@ describe('C1 record 阶段：最先、隔离、5s 硬超时、在途闸', () => 
     await makeSweeper(h).sweepOnce(NOW);
 
     expect(h.currency.apply).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('settle:outbox 房间底分 baseScore 透传（第九批）', () => {
+  it('带 baseScore 的新条目重放 ⇒ afterSettle 第 5 参为该值', async () => {
+    const h = makeHarness();
+    await seedSettle(h, settleEntry({ baseScore: 80 }));
+    h.currency.apply.mockImplementation(async (req: { actionId: string; entries: typeof ENTRY }) =>
+      applyOk(req.actionId, req.entries, { alice: 1030, 'bot-int-1': 985, carol: 985 }),
+    );
+    await makeSweeper(h).sweepOnce(NOW);
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'doudizhu',
+      undefined,
+      3,
+      80,
+    );
+  });
+
+  it('in-process 入箱条目带本房 baseScore，重放（sweeper）传回同一 baseScore', async () => {
+    const h = makeHarness();
+    h.currency.get.mockResolvedValue({
+      balances: [
+        { ownerId: 'alice', balance: 1000, exists: true },
+        { ownerId: 'bot-int-1', balance: 1000, exists: true },
+        { ownerId: 'carol', balance: 1000, exists: true },
+      ],
+    });
+    h.currency.apply.mockRejectedValue(
+      new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, 'transport down'),
+    );
+    vi.useFakeTimers();
+    try {
+      const p = h.svc.settle({
+        roomCode: 'ROOM01',
+        version: 7,
+        result: {
+          roomCode: 'ROOM01',
+          baseScore: 15,
+          winner: 'landlord',
+          landlordSeat: 0,
+          farmerSeats: [1, 2],
+          multiplier: 2,
+          spring: 'none',
+          landlordScoreChange: 30,
+          farmerScoreChange: -15,
+        },
+        room: {
+          code: 'ROOM01',
+          mode: 'gold',
+          baseScore: 15,
+          maxPlayers: 3,
+          status: 'playing',
+          createdAt: 0,
+          timeoutAt: 0,
+          players: [
+            { seat: 0, userId: 'alice', isRobot: false },
+            { seat: 1, userId: 'p_bot0001', isRobot: true },
+            { seat: 2, userId: 'carol', isRobot: false },
+          ],
+        },
+        botBySeat: new Map([[1, 'bot-int-1']]),
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await p;
+    } finally {
+      vi.useRealTimers();
+    }
+    const outbox = await h.redis.hgetall('settle:outbox');
+    const entry = JSON.parse(outbox['ROOM01:7']!) as { baseScore?: number };
+    expect(entry.baseScore).toBe(15);
+
+    h.currency.apply.mockImplementation(async (req: { actionId: string; entries: typeof ENTRY }) =>
+      applyOk(req.actionId, req.entries, { alice: 1030, 'bot-int-1': 985, carol: 985 }),
+    );
+    await makeSweeper(h).sweepOnce(Date.now());
+    expect(h.redis.hgetall('settle:outbox')).resolves.toEqual({});
+    expect(h.robotHook.afterSettle).toHaveBeenCalledWith(
+      [{ botId: 'bot-int-1', balanceAfter: 985 }],
+      'doudizhu',
+      undefined,
+      3,
+      15,
+    );
   });
 });

@@ -163,6 +163,7 @@ describe('pdk 结算：2/3/4 人向量（Task 2.5）', () => {
       // 血流 T19：第三参 = 变体（pdk 恒 undefined —— 调用形状零变化）。
       undefined,
       2,
+      15,
     );
   });
 
