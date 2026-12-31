@@ -660,6 +660,46 @@ describe('片⑦ T10：admin 两桶（登录失败桶 / 持令牌写桶）', () 
     }
   });
 
+  it('②b′（第七批）：POST /api/admin/logout 豁免管理写桶（写桶耗尽仍放行，含大小写/尾斜杠）；其它写路径仍受桶限制', async () => {
+    const redis = makeZsetRedis();
+    const { mw, res } = mount(redis);
+    // 写满 fp-logout 的写桶
+    for (let i = 0; i < ADMIN_WRITE.max; i += 1) {
+      const next = vi.fn();
+      await mw.use(ADMIN_PUT('fp-logout') as never, res() as never, next);
+      expect(next).toHaveBeenCalledTimes(1);
+    }
+    expect(redis.zsets.get(adminWriteKey('fp-logout'))?.size).toBe(ADMIN_WRITE.max);
+
+    const logoutReq = (path: string) => ({
+      originalUrl: path,
+      url: path,
+      method: 'POST',
+      headers: { 'x-admin': '1' } as Record<string, unknown>,
+      adminTokenFp: 'fp-logout',
+      ip: ADMIN_IP,
+    });
+    const evalCallsBefore = redis.eval.mock.calls.length;
+    for (const path of ['/api/admin/logout', '/API/admin/logout/', '/api/admin/logout///']) {
+      const next = vi.fn();
+      await mw.use(logoutReq(path) as never, res() as never, next);
+      expect(next, path).toHaveBeenCalledTimes(1);
+    }
+    // 不增写桶、不落 IP/用户维（handledSpecial 生效 ⇒ 零新增 eval 调用）
+    expect(redis.zsets.get(adminWriteKey('fp-logout'))?.size).toBe(ADMIN_WRITE.max);
+    expect(redis.eval.mock.calls.length).toBe(evalCallsBefore);
+
+    // 正对照：同 fp 的普通管理写仍被写桶 429 拦住
+    const blocked = vi.fn();
+    const { calls, res: res2 } = mount(redis);
+    await mw.use(ADMIN_PUT('fp-logout') as never, res2() as never, blocked);
+    expect(blocked).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toEqual({
+      status: 429,
+      body: { code: 10006, message: expect.any(String), data: null },
+    });
+  });
+
   it('②c（T5）：GET/HEAD/OPTIONS **不进**写桶（保留既有 IP 维 —— 只有写面计数归令牌）', async () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS']) {
       const redis = makeZsetRedis();

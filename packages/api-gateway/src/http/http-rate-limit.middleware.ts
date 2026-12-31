@@ -8,6 +8,7 @@ import { ADMIN_HEADER, USER_ID_HEADER } from '../auth/identity-headers';
 // 本文件**不得**再抄一份字面量清单。片⑦ D6①：`isAdminPath` 同源同文件；③ T5：登录路径
 // 判定（登录桶）也走共用 `isAdminLoginPath`（与豁免/clientIp 产出同一份判定）。
 import { isAdminLoginPath, isAdminPath, isAgentLoginPath, isHealthPath, requestPath } from '../auth/public-paths';
+import { isAdminLogoutPath } from '../auth/admin-policy';
 import {
   HTTP_RATE_LIMIT,
   THROTTLED_RATE_LIMIT,
@@ -59,6 +60,9 @@ import { requestClientIp } from './trusted-client-ip';
  *  - **持令牌写**（带 `X-Admin: 1` 且 method ∉ {GET, HEAD, OPTIONS} —— ③ T5 从「仅 PUT」
  *    扩边，POST/PATCH/DELETE 等新写面全数并入）：走管理写桶（按令牌指纹 30 次 / 5 分钟），
  *    **跳过**既有 IP 维（写面的可归因主体是令牌，不是 IP）；
+ *    **第七批豁免**：`POST /api/admin/logout`（`isAdminLogoutPath(path)`，含大小写/尾斜杠
+ *    归一）**不消耗/不受**写桶限制（同样 `handledSpecial` 跳过既有维）——避免活跃管理员
+ *    批量改配置耗尽写桶后无法登出；
  *  - **持令牌但非写**（GET/HEAD/OPTIONS `/api/admin/config`）：**保留**既有 IP 维
  *    （没有更严的桶需要它跳过）；
  *  - **无令牌 / 坏令牌**：在 `AdminAuthMiddleware` 处**立即 401**、**压根到不了本中间件**
@@ -144,15 +148,21 @@ export class HttpRateLimitMiddleware implements NestMiddleware {
         } else if (req.headers[ADMIN_HEADER] === '1' && !READ_METHODS.has(req.method)) {
           // ③ T5：写桶条件从「仅 PUT」扩为「持令牌且 method ∉ {GET, HEAD, OPTIONS}」
           // （账号 CRUD 的 POST/PATCH、反冲、对账运行都是写面；阈值/桶/键不变）。
-          // `adminTokenFp` 由 `AdminAuthMiddleware` 在验签通过后才挂（验真产物；
-          // 单测直接驱动本中间件时可能没有 ⇒ 降级成单一 `unknown` 桶，**仍然计数**，
-          // 与「取不到 IP 不等于豁免」同一条纪律）。
-          const fp = (req as { adminTokenFp?: string }).adminTokenFp ?? 'unknown';
-          if (await hitAdminWrite(this.redis, fp)) {
-            rejectRateLimited(res);
-            return;
+          // 第七批：管理登出（POST /api/admin/logout）豁免写桶 —— 避免写桶耗尽无法登出；
+          // 仍置 handledSpecial 跳过既有 IP/用户维（与其它管理写分支同形）。
+          if (req.method === 'POST' && isAdminLogoutPath(path)) {
+            handledSpecial = true;
+          } else {
+            // `adminTokenFp` 由 `AdminAuthMiddleware` 在验签通过后才挂（验真产物；
+            // 单测直接驱动本中间件时可能没有 ⇒ 降级成单一 `unknown` 桶，**仍然计数**，
+            // 与「取不到 IP 不等于豁免」同一条纪律）。
+            const fp = (req as { adminTokenFp?: string }).adminTokenFp ?? 'unknown';
+            if (await hitAdminWrite(this.redis, fp)) {
+              rejectRateLimited(res);
+              return;
+            }
+            handledSpecial = true;
           }
-          handledSpecial = true;
         }
         // 其余（持令牌 GET/HEAD/OPTIONS / 理论上不可达的无令牌类）⇒ 落回下面既有维度（IP 维覆盖）。
       }
