@@ -772,3 +772,229 @@ describe('多页签：刷新一致性（采纳同源页签轮换结果）与并�
     expect(session.client.connectionState).toEqual(stateAfterDestroy);
   });
 });
+
+
+describe('多页签：signOut 优先 storage 最新令牌、单次重试与代数守卫', () => {
+  it('signOut 优先使用 storage 最新 access/refresh；广播恰一条 logout', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+    const calls: Array<{ url: string; auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({
+          url,
+          auth: (init.headers as Record<string, string>).Authorization,
+          body: init.body as string | undefined,
+        });
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const before = ch.posted.length;
+    await ctx.auth.signOut();
+
+    const logouts = calls.filter((c) => c.url.endsWith('/auth/logout'));
+    expect(logouts).toHaveLength(1);
+    expect(logouts[0]!.auth).toBe('Bearer a2');
+    expect(JSON.parse(String(logouts[0]!.body))).toEqual({ refreshToken: 'r2' });
+    expect(ctx.storage.loadSession()).toBeNull();
+    expect(ctx.auth.error).toBe('');
+    const posted = ch.posted.slice(before) as Array<Record<string, unknown>>;
+    expect(posted.filter((m) => m.type === 'logout')).toHaveLength(1);
+  });
+
+  it('R35 闭环 + 失败后 storage 出现同账号新令牌 ⇒ 用最新令牌再登出一次（至多两次）', async () => {
+    const ctx = await boot();
+    let logoutCalls = 0;
+    let refreshCalls = 0;
+    const logouts: Array<{ auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith('/auth/logout')) {
+          logoutCalls += 1;
+          logouts.push({
+            auth: (init.headers as Record<string, string>).Authorization,
+            body: init.body as string | undefined,
+          });
+          return logoutCalls === 1
+            ? jsonOnce({ code: 10004, message: 'expired', data: null }, 401)
+            : jsonOnce({ code: 0, data: null });
+        }
+        if (url.endsWith('/auth/refresh')) {
+          refreshCalls += 1;
+          // 模拟另一页签已轮换并写入 storage
+          ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a2', refreshToken: 'r2' });
+          return jsonOnce({ code: 10004, message: 'refresh consumed', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    await ctx.auth.signOut();
+    expect(logoutCalls).toBe(2);
+    expect(refreshCalls).toBe(1);
+    expect(logouts[0]!.auth).toBe('Bearer a1');
+    expect(logouts[1]!.auth).toBe('Bearer a2');
+    expect(JSON.parse(String(logouts[1]!.body))).toEqual({ refreshToken: 'r2' });
+    expect(ctx.auth.error).toBe('');
+    expect(ctx.storage.loadSession()).toBeNull();
+  });
+
+  it('失败且 storage 未变化 ⇒ 不追加 logout、中性文案、本地清干净', async () => {
+    const ctx = await boot();
+    let logoutCalls = 0;
+    let refreshCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/logout')) {
+          logoutCalls += 1;
+          return jsonOnce({ code: 10004, message: 'expired', data: null }, 401);
+        }
+        refreshCalls += 1;
+        return jsonOnce({ code: 10004, message: 'refresh expired', data: null }, 401);
+      }),
+    );
+    await ctx.auth.signOut();
+    expect(logoutCalls).toBe(1);
+    expect(refreshCalls).toBe(1);
+    expect(ctx.auth.error).toBe('退出登录时网络异常，本地账号已退出');
+    expect(ctx.storage.loadSession()).toBeNull();
+    expect(ctx.auth.loggedIn).toBe(false);
+  });
+
+  it('异账号 storage 不被采纳：hydrated u1 用 store 旧令牌；空账号/未登录不清不广播他人存储', async () => {
+    const ctx = await boot();
+    ctx.storage.saveSession({ ...BASE_SESSION, userId: 'u2', accessToken: 'u2-a', refreshToken: 'u2-r' });
+    const calls: Array<{ auth?: string; body?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith('/auth/logout')) {
+          calls.push({
+            auth: (init.headers as Record<string, string>).Authorization,
+            body: init.body as string | undefined,
+          });
+          return jsonOnce({ code: 0, data: null });
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    await ctx.auth.signOut();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.auth).toBe('Bearer a1');
+    expect(JSON.parse(String(calls[0]!.body))).toEqual({ refreshToken: 'r1' });
+    // loggedIn=true ⇒ ownsSession 成立，清掉共享存储（按 spec 固定）
+    expect(ctx.storage.loadSession()).toBeNull();
+
+    // 空账号 + 未登录 + storage 为他人会话：无 access 不发请求、不清存储、不广播
+    const ctx2 = await boot();
+    const ch2 = lastChannel(ctx2);
+    ctx2.auth.accessToken = '';
+    ctx2.auth.refreshToken = '';
+    ctx2.auth.loggedIn = false;
+    ctx2.auth.userId = '';
+    ctx2.storage.saveSession({ ...BASE_SESSION, userId: 'u2', accessToken: 'u2-a', refreshToken: 'u2-r' });
+    const fetchSpy = vi.fn(async () => jsonOnce({ code: 0, data: null }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const postedBefore = ch2.posted.length;
+    await ctx2.auth.signOut();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ctx2.storage.loadSession()?.userId).toBe('u2');
+    expect(
+      (ch2.posted.slice(postedBefore) as Array<Record<string, unknown>>).filter(
+        (m) => m.type === 'logout',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('H1 竞态（判别代数守卫）：在途 signOut 被远端清场后，同账号新会话不被二次登出/清掉/广播', async () => {
+    const ctx = await boot();
+    const ch = lastChannel(ctx);
+    let logoutCalls = 0;
+    let refreshCalls = 0;
+    const logoutAuths: string[] = [];
+    let markLogout!: () => void;
+    const logoutStarted = new Promise<void>((r) => {
+      markLogout = r;
+    });
+    let releaseLogout!: (value: unknown) => void;
+    const logoutGate = new Promise((r) => {
+      releaseLogout = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith('/auth/logout')) {
+          logoutCalls += 1;
+          logoutAuths.push((init.headers as Record<string, string>).Authorization ?? '');
+          if (logoutCalls === 1) {
+            markLogout();
+            return logoutGate;
+          }
+          return jsonOnce({ code: 0, data: null });
+        }
+        if (url.endsWith('/auth/refresh')) {
+          refreshCalls += 1;
+          return jsonOnce({ code: 10004, message: 'old refresh', data: null }, 401);
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const signingOut = ctx.auth.signOut();
+    await logoutStarted;
+
+    // 远端 logout 清场（代数 +1）后，同账号 u1 新登录写入新会话 a3/r3
+    deliver(ch, { channel: 'ftl.session.sync', v: 1, type: 'logout' });
+    await flushMicrotasks();
+    ctx.storage.saveSession({ ...BASE_SESSION, accessToken: 'a3', refreshToken: 'r3' });
+    const logoutPostedBefore = (ch.posted as Array<Record<string, unknown>>).filter(
+      (m) => m.type === 'logout',
+    ).length;
+    releaseLogout(jsonOnce({ code: 10004, message: 'expired', data: null }, 401));
+    await signingOut;
+
+    expect(logoutCalls, '代数变后不得重试/二次登出').toBe(1);
+    expect(logoutAuths).toEqual(['Bearer a1']);
+    expect(refreshCalls, '原 rest.logout 的 R35 轮换至多一次').toBe(1);
+    expect(ctx.storage.loadSession()).toMatchObject({ userId: 'u1', accessToken: 'a3', refreshToken: 'r3' });
+    expect(ctx.auth.error).toBe('');
+    const logoutPostedAfter = (ch.posted as Array<Record<string, unknown>>).filter(
+      (m) => m.type === 'logout',
+    ).length;
+    expect(logoutPostedAfter, '不得广播新 logout/清场').toBe(logoutPostedBefore);
+  });
+
+  it('signOut 在途收到消费点 sessionEnded(非空文案)：被开头 silentEnded 忽略，最终无「登录状态已失效」', async () => {
+    const ctx = await boot();
+    let mark!: () => void;
+    const started = new Promise<void>((r) => {
+      mark = r;
+    });
+    let release!: (value: unknown) => void;
+    const gate = new Promise((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/auth/logout')) {
+          mark();
+          return gate;
+        }
+        return jsonOnce({ code: 0, data: null });
+      }),
+    );
+    const signingOut = ctx.auth.signOut();
+    await started;
+    ctx.auth.sessionEnded('登录状态已失效，请重新登录');
+    expect(ctx.auth.error).toBe('');
+    expect(ctx.auth.loggedIn, '静默期间不被提前清场').toBe(true);
+    release(jsonOnce({ code: 0, data: null }));
+    await signingOut;
+    expect(ctx.auth.error).toBe('');
+    expect(ctx.auth.loggedIn).toBe(false);
+    expect(ctx.storage.loadSession()).toBeNull();
+  });
+});

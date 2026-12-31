@@ -393,20 +393,52 @@ export const useAuthStore = defineStore('auth', {
      * WS。残余：若 REST 先静默轮换过 access，握手时的旧 jti 连接可能不命中（见 spec §5）。
      */
     async signOut(): Promise<void> {
-      const { accessToken, refreshToken } = this;
+      const generation = sessionGeneration();
+      const accountId = this.userId;
+      // S1：开头即静默——在途到达的 sessionEnded('登录状态已失效…')/clearLocalSession(非空)
+      // 被忽略（不写误导文案、不提前清场/广播）。
+      this.silentEnded = true;
       this.error = '';
+      const stored = loadSession();
+      const sameUser = stored !== null && accountId !== '' && stored.userId === accountId;
+      if (sameUser) {
+        // 优先使用 storage 最新令牌（另一页签可能已轮换，store 字段滞后）。
+        this.accessToken = stored.accessToken;
+        this.refreshToken = stored.refreshToken;
+        clientConfig.token = stored.accessToken;
+      }
+      let accessToken = sameUser ? stored.accessToken : this.accessToken;
+      let refreshToken = sameUser ? stored.refreshToken : this.refreshToken;
+      let failed = false;
       try {
         if (accessToken) {
-          const res = await rest.logout(accessToken, refreshToken);
-          if (res.code !== 0) {
-            // Task 5：中性化 —— 码/技术串只进日志，不给玩家看（`res` 细节由调用栈持有）。
-            this.error = '退出登录时网络异常，本地账号已退出';
+          let res = await rest.logout(accessToken, refreshToken);
+          if (res.code !== 0 && generation === sessionGeneration()) {
+            const latest = loadSession();
+            if (
+              latest &&
+              accountId !== '' &&
+              latest.userId === accountId &&
+              latest.accessToken &&
+              latest.accessToken !== accessToken
+            ) {
+              accessToken = latest.accessToken;
+              refreshToken = latest.refreshToken;
+              res = await rest.logout(accessToken, refreshToken);
+            }
           }
+          failed = res.code !== 0;
         }
       } catch (error) {
         // 服务端不可达不阻塞本地登出；原始异常进 reporter。
-        this.error = '退出登录时网络异常，本地账号已退出';
+        failed = true;
         reportError('auth.signOut', error);
+      }
+      // 已由远端/踢线/并发清场（代数变）：不再读写 storage、不清场、不广播、不写文案。
+      if (generation !== sessionGeneration()) return;
+      if (failed && this.loggedIn) {
+        // Task 5：中性化 —— 码/技术串只进日志，不给玩家看（`res` 细节由调用栈持有）。
+        this.error = '退出登录时网络异常，本地账号已退出';
       }
       this.clearLocalSession();
     },
