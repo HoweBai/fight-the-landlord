@@ -41,6 +41,7 @@ const css = read('admin/style.css');
 /* ── 1. app.js 针脚（逐字照 slice-19:1409-1444 + 六页签 + 片内自有针脚） ───── */
 const APP_NEEDLES = [
   '/api/admin/login',
+  '/api/admin/logout',
   '/api/admin/wallet/ops',
   '/api/admin/wallet/summary',
   '/api/admin/wallet/reverse',
@@ -1464,6 +1465,22 @@ ok(html.includes('id="pl-password-secret"'), 'index.html 含玩家一次性密�
 const arActionSelect = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
 ok(arActionSelect.includes('value="password_reset"'), '#ar-action 下拉含 password_reset（作用域化，不被账号审计同名 option 满足）');
 ok(arActionSelect.includes('value="device_unbind"'), '#ar-action 下拉含 device_unbind（作用域化）');
+// 第七批：管理端服务端登出（作用域化到 logout listener 配平块，杜绝固定切片/其它 showMsg 假绿）
+const logoutBlock = balancedBlock(app, "$('logout-btn').addEventListener", '{', '}');
+ok(logoutBlock !== '', '找到管理登出 listener 配平块');
+ok(logoutBlock.includes('/api/admin/logout'), '管理登出 listener 调用 /api/admin/logout');
+ok(logoutBlock.includes("method: 'POST'"), '管理登出请求方法为 POST');
+const hasLogoutBackToLogin = (block) => block.includes('backToLogin()');
+ok(hasLogoutBackToLogin(logoutBlock), '管理登出仍调用 backToLogin() 清本地');
+ok(!hasLogoutBackToLogin(logoutBlock.replace('backToLogin()', '')), '管理登出 backToLogin 判据具判别力（负向自证）');
+ok(logoutBlock.includes("showMsg('已退出')"), '管理登出成功/401 提示「已退出」');
+ok(
+  logoutBlock.includes(
+    '本地已退出；服务端注销未确认，原令牌将在有效期后失效；如需立即失效请重置口令/停用账号或 hatch',
+  ),
+  '管理登出服务端失败提示完整警告文案',
+);
+ok(!logoutBlock.includes('请稍后重试或重置口令'), '管理登出失败文案不承诺可重试');
 const backIdx = app.indexOf("$('pl-back-btn').addEventListener");
 const backBlock = backIdx >= 0 ? app.slice(backIdx, backIdx + 400) : '';
 ok(backBlock.includes('clearPlayerPasswordSecret'), '玩家详情「返回列表」清空一次性密码容器');

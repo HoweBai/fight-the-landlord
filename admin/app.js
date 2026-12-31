@@ -10541,9 +10541,27 @@ function wire() {
   for (const m of CFG_NAV) {
     $(m.leaf).addEventListener('click', () => openCfgDomain(m.domain));
   }
-  $('logout-btn').addEventListener('click', () => {
+  // 第七批：服务端管理登出（按当前令牌 jti 删会话 + 移索引）；无论服务端结果都清本地。
+  $('logout-btn').addEventListener('click', async () => {
+    const btn = $('logout-btn');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    let status = 0;
+    try {
+      const res = await api('/api/admin/logout', { method: 'POST', body: JSON.stringify({}) });
+      status = res.status;
+    } finally {
+      btn.disabled = false;
+    }
     backToLogin(); // 状态复位与主视图 DOM 清零都在里面（单一处置点）
-    showMsg('已退出');
+    if (status === 200 || status === 401) {
+      showMsg('已退出');
+    } else {
+      showMsg(
+        '本地已退出；服务端注销未确认，原令牌将在有效期后失效；如需立即失效请重置口令/停用账号或 hatch',
+        'warn',
+      );
+    }
   });
   // 顶栏视图切换（十一视图；显隐 = 角色门面）。
   $('nav-config-btn').addEventListener('click', () => switchView('config'));

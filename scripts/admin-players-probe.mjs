@@ -36,8 +36,9 @@ const players = [{
   deviceCount: 2, games: 10, wins: 6, lastGameAt: 1761000000000, riskStatus: 'open',
 }];
 
-function makeDom(role) {
+function makeDom(role, options = {}) {
   const errors = [];
+  const logoutRequests = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message ?? e)));
   const dom = new JSDOM(html, {
@@ -48,6 +49,17 @@ function makeDom(role) {
   window.confirm = () => true;
   window.fetch = async (url, opts = {}) => {
     const u = String(url);
+    if (opts.method === 'POST' && u === '/api/admin/logout') {
+      logoutRequests.push({
+        url: u,
+        method: opts.method,
+        authorization: opts.headers?.authorization ?? opts.headers?.Authorization ?? null,
+        body: opts.body ?? null,
+      });
+      const resp = options.logoutResponse ?? { status: 200, body: { code: 0, data: null } };
+      if (resp === 'network') throw new Error('network down');
+      return json(resp.status, resp.body);
+    }
     if (opts.method === 'DELETE' && u.includes('/device-binding')) return json(200, { code: 0, data: { ok: true } });
     if (opts.method === 'POST' && /\/api\/admin\/users\/[^/]+\/reset-password$/.test(u)) {
       resetRequests.push(u);
@@ -82,7 +94,7 @@ function makeDom(role) {
   window.sessionStorage.setItem('ftl-admin-username', 'admin');
   window.sessionStorage.setItem('ftl-admin-role', role);
   window.eval(appJs);
-  return { window, errors };
+  return { window, errors, logoutRequests };
 }
 
 // 列表桩可被筛选测试改写
@@ -193,6 +205,46 @@ const fin = makeDom('finance');
 await sleep(50);
 ok($(fin.window, 'nav-players-btn').hidden === true, 'finance 无玩家叶');
 ok(fin.errors.length === 0, `finance 零运行时异常（实测 ${fin.errors.length}）`);
+
+// 第七批：管理端服务端登出（200/401/503/网络失败四态）
+const LOGOUT_WARN_FULL = '本地已退出；服务端注销未确认，原令牌将在有效期后失效；如需立即失效请重置口令/停用账号或 hatch';
+for (const [label, logoutResponse, expectWarn] of [
+  ['200 成功', { status: 200, body: { code: 0, data: null } }, false],
+  ['401 令牌已失效', { status: 401, body: { code: 10005, message: 'Invalid or expired admin token', data: null } }, false],
+  ['503 服务端故障', { status: 503, body: { code: 10007, message: '服务暂时不可用，请稍后重试', data: null } }, true],
+  ['网络失败', 'network', true],
+]) {
+  const dom = makeDom('super_admin', { logoutResponse });
+  await sleep(60); // 等初始加载落定
+  click(dom.window, 'logout-btn');
+  await sleep(40);
+  ok(dom.logoutRequests.length === 1, `登出[${label}] 恰发 1 次请求（实测 ${dom.logoutRequests.length}）`);
+  ok(
+    dom.logoutRequests[0]?.method === 'POST' &&
+      dom.logoutRequests[0]?.url === '/api/admin/logout' &&
+      dom.logoutRequests[0]?.authorization === 'Bearer t' &&
+      dom.logoutRequests[0]?.body === '{}',
+    `登出[${label}] 方法/路径/Authorization/body 正确（实测 ${JSON.stringify(dom.logoutRequests[0])}）`,
+  );
+  ok(dom.window.sessionStorage.getItem('ftl-admin-token') === null, `登出[${label}] 清 token`);
+  ok(
+    dom.window.sessionStorage.getItem('ftl-admin-username') === null &&
+      dom.window.sessionStorage.getItem('ftl-admin-role') === null,
+    `登出[${label}] 清 username/role`,
+  );
+  ok($(dom.window, 'login-view').hidden === false, `登出[${label}] 回登录视图`);
+  ok($(dom.window, 'logout-btn').hidden === true, `登出[${label}] 隐藏退出按钮`);
+  const statusEl = $(dom.window, 'status');
+  if (expectWarn) {
+    ok(statusEl.textContent === LOGOUT_WARN_FULL, `登出[${label}] 完整 warn 文案（实测 ${JSON.stringify(statusEl.textContent)}）`);
+    ok(statusEl.dataset.kind === 'warn', `登出[${label}] 提示 kind=warn（实测 ${statusEl.dataset.kind}）`);
+  } else {
+    ok(statusEl.textContent.includes('已退出'), `登出[${label}] 提示「已退出」（实测 ${JSON.stringify(statusEl.textContent)}）`);
+    ok(statusEl.dataset.kind !== 'warn', `登出[${label}] 非 warn 提示（实测 ${statusEl.dataset.kind}）`);
+  }
+  ok(dom.errors.length === 0, `登出[${label}] 零运行时异常（实测 ${dom.errors.length}）`);
+}
+
 ok(unhandled.length === 0, `零 unhandledRejection（实测 ${unhandled.length}）`);
 
 if (failures.length) {
