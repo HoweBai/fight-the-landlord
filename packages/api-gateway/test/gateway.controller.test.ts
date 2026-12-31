@@ -136,14 +136,14 @@ describe('GatewayController（auth 路由 / R31）', () => {
 });
 
 /**
- * 片⑦ T10：配置中心路由（`GET /api/config` + 管理面三条）。
+ * 片⑦ T10：配置中心路由（`GET /api/config` + config-service 承载的管理路由，含第七批 `/api/admin/logout`）。
  *
  * 旧端点 `GET /api/base-score-levels` **随片⑦退役**（网关侧删除，本 describe 取代它
  * 原有的「转发目标」判据）：配置的唯一 HTTP 出口是 config-service —— 玩家面走
  * `/api/config`（七键子集），管理面走 `/api/admin/*`（`AdminAuthMiddleware` 自证）。
  *
  * ⚠️ 「路由名与目标服务不一致」的旧形态（底分表打到 user-service）随之消失；
- * 现在四条路由的转发目标**全是** `forwardToConfigSvc` —— 将来谁把它改成别的服务，
+ * 现在这些路由的转发目标**全是** `forwardToConfigSvc` —— 将来谁把它改成别的服务，
  * 这里必须红一次。
  */
 describe('GatewayController（片⑦ T10：配置中心路由）', () => {

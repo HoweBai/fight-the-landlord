@@ -350,12 +350,13 @@ describe('AdminAuthMiddleware', () => {
    *    一律用**原值** ⇒ `POST /api/admin/login/`（尾斜杠）**不落豁免** ⇒ 401 fail-closed（N1）。
    *    （N1 的机制：若归一射程含豁免，尾斜杠登录变体将直达登录处理器而失败桶不计数 ——
    *    scrypt 的唯一防爆破控制被旁路。）
-   *  - **第 1 步剥四枚**：`x-admin`/`x-admin-actor`/`x-admin-roles`/`x-client-ip`，所有路径、
-   *    任何判断**之前**（失败路径上伪造头也不得残留）。
+   *  - **第 1 步剥六枚**：`x-admin`/`x-admin-actor`/`x-admin-roles`/`x-client-ip`（+ 第七批
+   *    登出路径两枚 `x-admin-token-jti`/`x-admin-id`），所有路径、任何判断**之前**（失败路径上伪造头也不得残留）。
    *  - **第 5 步 claims**：`sub`/`username` 非空 string、`role ∈` 四值；坏 ⇒ 401 `10005`。
-   *  - **第 6 步 policy**：P1–P9 按序首中（表在 `admin-policy.ts` / `admin-policy.test.ts`）；
+   *  - **第 6 步 policy**：P1–P9（含 P15 logout）按序首中（表在 `admin-policy.ts` / `admin-policy.test.ts`）；
    *    命中但角色不足 ⇒ 403 `10003` 且**不注入任何下游头**。
-   *  - **第 7 步注入三枚**：`X-Admin:'1'` + `X-Admin-Actor:<username>` + `X-Admin-Roles:<role>`。
+   *  - **第 7 步注入三枚**：`X-Admin:'1'` + `X-Admin-Actor:<username>` + `X-Admin-Roles:<role>`；
+   *    仅 `POST /api/admin/logout` 额外注入 `X-Admin-Token-Jti` + `X-Admin-Id`。
    */
   describe('③ T5：处理序 0–7（归一射程 / 剥六 / claims / policy / 注入三 + 登出路径限定两枚）', () => {
     /**
