@@ -282,11 +282,15 @@ describe('net/rest 的鉴权与轮换（§5.1）', () => {
 
     const rest = await import('../src/net/rest');
     const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    // 第九批：clearLocalSession 以「本页签拥有会话」决定是否清共享存储/广播，
+    // 这里先 hydrate 声明本页签持有该会话（不改变本用例的幽灵保护断言）。
+    expect(auth.hydrate()).toBe(true);
 
     const pending = rest.authedGet('/rooms'); // ① 401 → 轮换在途
     await refreshStarted;
 
-    await useAuthStore().signOut(); // ② 登出完成：清空 + 代数 +1
+    await auth.signOut(); // ② 登出完成：清空 + 代数 +1
     expect(loadSession()).toBeNull();
     expect(clientConfig.token).toBe('');
 

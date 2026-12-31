@@ -26,8 +26,9 @@
  * H5 发行构建靠 uni 编译器把这种直接调用改写成 `@dcloudio/uni-h5` 的 import，
  * 详见 `hasUni()` 的注释 —— 这是本片实测到的一个「dev 正常、发行版静默失效」的坑。
  */
-export interface StoredSession {
-  accessToken: string;
+import { notifySessionTokens } from './tab-sync';
+
+export interface StoredSession {  accessToken: string;
   refreshToken: string;
   userId: string;
   /**
@@ -111,6 +112,13 @@ export function saveSession(session: StoredSession): void {
     uni.setStorageSync(KEYS.phone, session.phone);
     uni.setStorageSync(KEYS.nickname, session.nickname);
     uni.setStorageSync(KEYS.mustChangePassword, session.mustChangePassword === true ? '1' : '');
+    // S1：登录/刷新/WS 静默续期写 storage 成功后广播最新令牌对（同源其他页签采纳；
+    // App/mp 或未启动通道时 no-op）。
+    notifySessionTokens({
+      userId: session.userId,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+    });
   } catch {
     // 配额/隐私模式：持久化失败不应让登录失败
   }

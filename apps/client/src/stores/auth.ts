@@ -12,7 +12,8 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import * as rest from '../net/rest';
 import { dispatchRestFailure } from '../net/errors';
 import { authErrorMessage } from '../net/copy';
-import { clearSession, loadSession, saveSession } from '../net/storage';
+import { STORAGE_KEYS, clearSession, loadSession, saveSession } from '../net/storage';
+import { notifySessionLogout, startTabSync, type TabSessionSnapshot } from '../net/tab-sync';
 import { ensureFreshAccessToken } from '../net/token-refresh';
 import { clientConfig } from '../config';
 import { syncPageStack, type RouteName } from '../router';
@@ -52,6 +53,12 @@ export const useAuthStore = defineStore('auth', {
     /** 账号安全闭环：客服重置后的首登强制改密态（本地持久化 + 服务端 mcp 双重防线）。 */
     mustChangePassword: false as boolean,
     page: 'login' as RouteName,
+    /**
+     * S1：静默清场标记（登出/被踢 logout/远端会话结束置位）。置位后迟到的
+     * `sessionEnded(非空文案)` / `clearLocalSession(非空文案)` 被忽略，避免广播/登出竞态
+     * 在登录页留下「登录状态已失效」等误导文案；新登录/hydrate 重置。
+     */
+    silentEnded: false as boolean,
   }),
 
   getters: {
@@ -90,6 +97,7 @@ export const useAuthStore = defineStore('auth', {
       this.mustChangePassword = stored.mustChangePassword === true;
       clientConfig.token = stored.accessToken;
       this.loggedIn = true;
+      this.silentEnded = false;
       this.page = this.mustChangePassword ? 'login' : 'lobby';
       return true;
     },
@@ -102,6 +110,7 @@ export const useAuthStore = defineStore('auth', {
     enterAsDevUser() {
       this.userId = clientConfig.devUserId;
       this.loggedIn = true;
+      this.silentEnded = false;
       this.error = '';
       this.navigate('lobby');
     },
@@ -232,6 +241,7 @@ export const useAuthStore = defineStore('auth', {
         mustChangePassword: this.mustChangePassword,
       });
       this.loggedIn = true;
+      this.silentEnded = false;
       this.error = '';
       if (this.mustChangePassword) {
         // 强制改密：留在登录页（若当前不在登录页则导航回去）；正常登录才跳大厅。
@@ -258,10 +268,19 @@ export const useAuthStore = defineStore('auth', {
      * R36：**先销毁本地 WS 会话**。用户已被判定为未认证，没有理由继续留着一条
      * （可能仍然活着的）下游连接让服务端把他当成在线；`stopSessionHook` 未绑定时空操作。
      */
-    clearLocalSession(message?: string) {
+    clearLocalSession(message?: string, options?: { skipBroadcast?: boolean }) {
+      // S1：静默清场后迟到的非空文案/清场请求不得覆盖静态（广播/登出/踢线竞态）。
+      if (this.silentEnded && message !== undefined && message !== '') return;
+      const stored = loadSession();
+      // 只有「本页签确实拥有该会话」才清共享存储/广播——未登录的新开页签（登录失败等）
+      // 不得误清/误广播另一页签的活动会话。
+      const ownsSession =
+        this.loggedIn ||
+        (this.userId !== '' && stored !== null && stored.userId === this.userId);
       if (message !== undefined) this.error = message;
+      if (message === '') this.silentEnded = true;
       stopSessionHook?.();
-      clearSession();
+      if (ownsSession) clearSession();
       this.accessToken = '';
       this.refreshToken = '';
       this.userId = '';
@@ -272,6 +291,9 @@ export const useAuthStore = defineStore('auth', {
       clientConfig.token = '';
       this.loggedIn = false;
       this.navigate('login');
+      if (ownsSession && options?.skipBroadcast !== true) {
+        notifySessionLogout();
+      }
     },
 
     /**
@@ -279,7 +301,36 @@ export const useAuthStore = defineStore('auth', {
      * 带玩家可读原因清本地并回登录页。登录/注册**尝试**不使用它（10005 负对照）。
      */
     sessionEnded(message: string) {
+      if (this.silentEnded && message !== '') return;
       this.clearLocalSession(message);
+    },
+
+    /**
+     * S1：同源其他页签写入最新令牌后采纳（仅同账号且本地已登录；值相同 no-op）。
+     * 不写 storage（避免回环/覆盖并发写）、不改代数/资料/页面。
+     */
+    applyRemoteTokens(token: TabSessionSnapshot) {
+      if (!this.loggedIn || this.userId === '' || this.userId !== token.userId) return;
+      if (this.accessToken === token.accessToken && this.refreshToken === token.refreshToken) {
+        return;
+      }
+      this.accessToken = token.accessToken;
+      this.refreshToken = token.refreshToken;
+      clientConfig.token = token.accessToken;
+    },
+
+    /**
+     * S1：同源其他页签登出/会话结束 ⇒ 静默清本地会话（不请求服务端、不回播、不写文案）。
+     * 仅本页签拥有该会话（已登录，或本地 userId 非空且与 storage 同账号）才处理。
+     */
+    handleRemoteLogout() {
+      const stored = loadSession();
+      const ownsSession =
+        this.loggedIn ||
+        (this.userId !== '' && stored !== null && stored.userId === this.userId);
+      if (!ownsSession) return;
+      this.silentEnded = true;
+      this.clearLocalSession('', { skipBroadcast: true });
     },
 
     /**
@@ -426,4 +477,26 @@ export const useAuthStore = defineStore('auth', {
 rest.bindRestTokenRotationHook(() => {
   if (!getActivePinia()) return;
   useAuthStore().syncTokensFromStorage();
+});
+
+/**
+ * S1：跨页签会话同步接线（BC 优先 / storage 事件回退 / App-mp none）。
+ * 活动控制器为全局槽单例（`net/tab-sync.ts`），`test/setup.ts` 每用例 `stopTabSync()`。
+ */
+startTabSync({
+  readSession: () => {
+    const s = loadSession();
+    return s
+      ? { userId: s.userId, accessToken: s.accessToken, refreshToken: s.refreshToken }
+      : null;
+  },
+  onTokens: (s) => {
+    if (!getActivePinia()) return;
+    useAuthStore().applyRemoteTokens(s);
+  },
+  onLogout: () => {
+    if (!getActivePinia()) return;
+    useAuthStore().handleRemoteLogout();
+  },
+  watchedKeys: [STORAGE_KEYS.access, STORAGE_KEYS.refresh, STORAGE_KEYS.userId],
 });
