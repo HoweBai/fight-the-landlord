@@ -8,8 +8,9 @@
  *     两变体卡隐藏（合成 `enabled=false`）、两变体新入口 12012、**存量票暂停/保留**（不 12007）。
  *  ③ 独立档位/门槛：两变体不同 `baseScoreLevels`（xzdd 无 1200 档 ⇒ 10001 / xlch 有 ⇒ 可入）；
  *     金币门槛 = 底分 × **各自**倍率（同一余额 500：xzdd 需 800 拒 / xlch 需 300 过）；
- *     机器人水位 top = **各自**档位最大分 × 各自倍率（0 余额机器人探针：xzdd≈800 / xlch≈24000
- *     两段互斥金额区间 + 清空 idle 池构造）。
+ *     第九批：机器人水位 top = **本房底分** × 各自倍率（低档探针 base=15：xzdd top=150
+ *     target∈[172,299] / xlch top=300 target∈[345,502]，两段互斥金额区间 + 清空 idle 池
+ *     构造；旧「档位最大分×倍率」口径已废弃）。
  *  ④ 独立场次/补位/好友房：xzdd 免费关 / xlch 免费开（12010 vs 入队）；好友房 REST 建房
  *     （12006 vs 0）· 入座（12006 vs 0）· 列表**逐房**过滤（xlch 房可见 / xzdd 房隐藏）；
  *     补位开关独立（xzdd 单人票只收 `match.wait_prompt` / xlch 单人票 90s 内补 3 机器人开局）。
@@ -187,9 +188,14 @@ const MULT_XLCH = 20;
 /** 金币门槛判别值（场景 ③）：xzdd 80×10=800；xlch 15×20=300。 */
 const BASE_GOLD_XZDD = 80;
 const BASE_GOLD_XLCH = 15;
-/** 机器人水位判别值：xzdd 80×10=800；xlch 1200×20=24000（目标 = floor(top*1.15)+抖动）。 */
-const TOP_XZDD = 80 * MULT_XZDD;
-const TOP_XLCH = 1200 * MULT_XLCH;
+/**
+ * 第九批：机器人水位探针底分（两变体都取非最高档 15 —— 证明按**本房底分**×倍率，
+ * 而非「最高档 × 倍率」）：xzdd 15×10=150 / xlch 15×20=300（target 区间互斥）。
+ */
+const TOP_BASE_XZDD = 15;
+const TOP_BASE_XLCH = 15;
+const TOP_XZDD = TOP_BASE_XZDD * MULT_XZDD;
+const TOP_XLCH = TOP_BASE_XLCH * MULT_XLCH;
 const TARGET_XZDD_MIN = Math.floor(TOP_XZDD * 1.15);
 const TARGET_XZDD_MAX = Math.floor(TOP_XZDD * 1.15) + Math.floor(TOP_XZDD * 0.2) + 97;
 const TARGET_XLCH_MIN = Math.floor(TOP_XLCH * 1.15);
@@ -552,9 +558,10 @@ const MAHJONG_BOT_POOL_KEY = 'bot:pool:mahjong';
 /**
  * 把 idle 麻将机器人余额清零（构造「ensure 必然发生」的水位证据）。
  *
- * 机器人水位 `target = floor(top×1.15)+抖动` 只在「余额 < refillLine」时才写 —— 脏栈里
- * 机器人可能带着上一局的余额（≥ refillLine ⇒ ensure 跳过）⇒ 不先清零，探针读到的余额
- * 无法判别 `top`。清零 = 测试基建动作（机器人余额不是任何断言的真源）。
+ * 第九批 ensure 语义：余额 `< refillLine` 补到 target、`> recallLine` 回收至 target、带内跳过。
+ * 脏栈里机器人可能带着上一局的带内余额（≥ refillLine 且 ≤ recallLine ⇒ ensure 跳过）⇒
+ * 不先清零，探针读到的余额无法判别 `target` 区间。清零 = 测试基建动作（机器人余额不是
+ * 任何断言的真源）。
  * ⚠️ 管理写桶 30 次/5 分钟按**令牌**：超过 20 次写就换一枚新令牌。
  */
 async function drainIdleMahjongBots(adminIn: string, why: string): Promise<{ admin: string; drained: number; seen: number }> {
@@ -1690,11 +1697,11 @@ async function phaseLevelsThresholdsRobotTop(
     await sleep(300);
   }
 
-  step('③ 机器人水位：清空 idle 池后探针 —— xzdd top=80×10=800 / xlch top=1200×20=24000（金额区间互斥）');
+  step('③ 机器人水位：清空 idle 池后探针 —— 本房底分×倍率：xzdd 15×10=150 / xlch 15×20=300（金额区间互斥）');
   const xzddBots = await goldRobotProbe(checks, {
     label: 'TOPZ',
     userIndex: 231,
-    baseScore: BASE_GOLD_XZDD,
+    baseScore: TOP_BASE_XZDD,
     top: TOP_XZDD,
     expectedMin: TARGET_XZDD_MIN,
     expectedMax: TARGET_XZDD_MAX,
@@ -1702,12 +1709,12 @@ async function phaseLevelsThresholdsRobotTop(
   });
   checks.that(
     [...xzddBots.balances.values()].every((b) => b < TARGET_XLCH_MIN),
-    '③ xzdd 探针机器人余额全部 < xlch 水位下限（证伪「借读 xlch 档位/倍率」）',
+    '③ xzdd 探针机器人余额全部 < xlch 水位下限（证伪「借读 xlch 倍率/底分」）',
   );
   const xlchBots = await goldRobotProbe(checks, {
     label: 'TOPX',
     userIndex: 232,
-    baseScore: BASE_GOLD_XLCH,
+    baseScore: TOP_BASE_XLCH,
     variant: 'xlch',
     top: TOP_XLCH,
     expectedMin: TARGET_XLCH_MIN,
@@ -1716,7 +1723,7 @@ async function phaseLevelsThresholdsRobotTop(
   });
   checks.that(
     [...xlchBots.balances.values()].every((b) => b >= TARGET_XLCH_MIN),
-    '③ xlch 探针机器人余额全部 ≥ xlch 水位下限（读 xlch 的档位×倍率）',
+    '③ xlch 探针机器人余额全部 ≥ xlch 水位下限（读 xlch 的本房底分×倍率）',
   );
   info(`③ 机器人水位探针房：${xzddBots.roomCode} / ${xlchBots.roomCode}（留作自走）`);
 }

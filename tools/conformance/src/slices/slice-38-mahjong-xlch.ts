@@ -1013,19 +1013,14 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
         `⓪ ${variant} 入场倍率快照是数字`,
       );
     }
-    // 机器人水位 top = max(baseScoreLevels) × 倍率（规格 §6「读最大档」）—— 从**快照**取
-    // 最大档而不是写死 1200：测试服的档位表可能被运营改过，写死会让水位判据假红。
-    // 2026-12-05 两变体拆分（B4）：robot ensure/afterSettle 的档位与倍率都按**变体**取
-    // ⇒ xlch 金币局的 top 读 `game.levels.mahjong.xlch`（两变体不再互相借用档位表）。
-    const levelsSnapshot = snapshot.get('game.levels.mahjong.xlch');
-    const maxMahjongLevel = Array.isArray(levelsSnapshot)
-      ? levelsSnapshot.reduce((max, level) => Math.max(max, Number((level as { baseScore?: unknown }).baseScore ?? 0)), 0)
-      : 0;
-    if (!Number.isInteger(maxMahjongLevel) || maxMahjongLevel <= 0) {
-      throw new ConformanceError(`game.levels.mahjong.xlch 快照不可解析：${JSON.stringify(levelsSnapshot)}`);
-    }
-    const robotWaterTop = maxMahjongLevel * XLCH_MULTIPLIER_TEST;
-    info(`⓪ xlch 最大档 = ${maxMahjongLevel}；xlch 机器人水位 top = ${maxMahjongLevel} × ${XLCH_MULTIPLIER_TEST} = ${robotWaterTop}`);
+    // 第九批：机器人水位 top = **本房 baseScore** × 变体倍率（探针房底分 BASE_SCORE=15、
+    // xlch 倍率 20 ⇒ top=300；target 区间 [345, 502]）。旧「全局最高档 1200×20=24000」口径
+    // 已废弃——这里用区间判别（旧口径 27600+ 必红）。
+    const robotWaterTop = BASE_SCORE * XLCH_MULTIPLIER_TEST;
+    const robotWaterTargetMin = Math.floor(robotWaterTop * 1.15);
+    const robotWaterTargetMax =
+      robotWaterTargetMin + Math.floor(robotWaterTop * 0.2) + 97;
+    info(`⓪ xlch 探针房本房底分 = ${BASE_SCORE}；机器人水位 top = ${BASE_SCORE} × ${XLCH_MULTIPLIER_TEST} = ${robotWaterTop}（target ∈ [${robotWaterTargetMin}, ${robotWaterTargetMax}]）`);
     for (const key of RISK_PREDICATE_KEYS) await putConfigOrThrow(admin, key, false);
     // xzdd 对照面全开（⑤ 关 xlch 后 xzdd 匹配不受影响 / ⑥ 150 余额 xzdd 金币可入 /
     // ④ REST 随机房探针先过好友房开关）—— 收尾按快照还原（种子：enabled=true、场次=false）。
@@ -1455,7 +1450,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
 
       // 同一个票继续等 30s 补位窗口：1 真人 + 3 机器人 ⇒ 探针房（机器人水位证据）。
       // 池注资必须赶在补位**之前**（ensure 失败 ⇒ fillBots 返回 null ⇒ 不开局 ⇒ 票重试/超时）：
-      // 3 个机器人的 ensure 目标 ≈ 3 × (top × 1.15+) ≈ 3 × 27600 ≈ 83k。
+      // 第九批本房水位：3 个机器人的 ensure 目标 ≈ 3 × (300 × 1.15+) ≈ 1.1k（注资 100k 富余）。
       {
         const pool = await adminBalance(admin, 'robot-pool');
         if (pool < 100_000) {
@@ -1463,7 +1458,7 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
           info(`⑥ robot-pool 注资 ${100_000 - pool}（余额 ${pool} → ≥100000）`);
         }
       }
-      step('⑥ 机器人水位探针：1 真人 + 3 机器人 ⇒ ensure 水位 ≥ maxLevel × xlchEntryMultiplier');
+      step('⑥ 机器人水位探针：1 真人 + 3 机器人 ⇒ ensure 水位 ∈ 本房底分×xlchEntryMultiplier 的 target 区间');
       const matched = await thresholdClient.waitFor('room.matched', GOLD_MATCH_TIMEOUT_MS);
       probeRoomCode = matched.payload.roomCode as string;
       checks.eq(matched.payload.variant, 'xlch', '⑥ 探针房 room.matched.variant=xlch');
@@ -1475,10 +1470,9 @@ export async function runSlice38(): Promise<{ passed: string[] }> {
       checks.eq(botIds.length, 3, `⑥ 探针房机器人恰 3 席（${JSON.stringify(bots)}）`);
       for (const botId of botIds) {
         const balance = await adminBalance(admin, botId);
-        checks.atLeast(
-          balance,
-          robotWaterTop,
-          `⑥ 机器人 ${botId} 结算前余额 ≥ ${robotWaterTop}（xlch 水位 = ${maxMahjongLevel} × ${XLCH_MULTIPLIER_TEST}；实测 ${balance}）`,
+        checks.that(
+          balance >= robotWaterTargetMin && balance <= robotWaterTargetMax,
+          `⑥ 机器人 ${botId} 结算前余额 ∈ [${robotWaterTargetMin}, ${robotWaterTargetMax}]（本房 top = ${BASE_SCORE} × ${XLCH_MULTIPLIER_TEST} = ${robotWaterTop}；实测 ${balance}）`,
         );
       }
     } finally {

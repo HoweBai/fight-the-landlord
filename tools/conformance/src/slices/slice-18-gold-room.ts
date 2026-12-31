@@ -173,6 +173,14 @@ const GOLD_HUMANS = 2;
 
 /** G 组：救助金额种子（§1.1 第 17 键缺省 200）与门槛公式（15 × entryMultiplier）。 */
 const RELIEF_AMOUNT_SEED = 200;
+/**
+ * 第九批：机器人水位 top = 本房底分 × entryMultiplier（本片探针房底分=15、种子倍率=10
+ * ⇒ top=150；target = floor(top*1.15) + 抖动 ∈ [172, 299]）。旧「全局最高档 1200×10=12000」
+ * 口径已废弃——这里用区间判别（旧口径 12000+ 必红）。
+ */
+const ROBOT_WATER_TOP = MATCH_BASE_SCORE * 10;
+const ROBOT_TARGET_MIN = Math.floor(ROBOT_WATER_TOP * 1.15);
+const ROBOT_TARGET_MAX = ROBOT_TARGET_MIN + Math.floor(ROBOT_WATER_TOP * 0.2) + 97;
 
 /**
  * I 组对账的注入值（本片 ⚙️9 换源：管理面 PUT `currency.reconcileIntervalMs` —— 旧 env 注入面
@@ -1235,8 +1243,9 @@ export async function runSlice18(): Promise<Checks> {
       poolSeed.status === 200 && poolSeed.code === ErrCode.OK && (poolSeed.balanceAfter ?? 0) >= PRE_CHARGE_STEP,
       `E 管理面给 robot-pool 注资 +${PRE_CHARGE_STEP}（ownerType 透传）⇒ 200 且余额 ≥ ${PRE_CHARGE_STEP}（实测 ${poolSeed.status}/${poolSeed.code}/${poolSeed.balanceAfter}）`,
     );
-    // 抽干池内空闲机器人的余额（回收式：钱回池、不销毁）—— 抽干后 E 局中余额 ≥ 12000
-    // 只可能来自 ensure 的真实补给（C6），且 H 组的 topup 指标序列由此**必然**存在（重跑亦然）。
+    // 抽干池内空闲机器人的余额（回收式：钱回池、不销毁）—— 抽干后 E 局中余额落
+    // [172, 299]（本房底分 15 × 倍率 10 = top 150 的 target 区间）只可能来自 ensure 的
+    // 真实补给（C6），且 H 组的 topup 指标序列由此**必然**存在（重跑亦然）。
     // S2 起规范池 = bot:pool:doudizhu；旧 bot:pool:ddz 只在迁移窗口可能仍有空闲机器人。
     const idleBots = [...scanRedisKeys('bot:pool:doudizhu'), ...scanRedisKeys('bot:pool:ddz')];
     if (idleBots.length > 0) {
@@ -1298,13 +1307,16 @@ export async function runSlice18(): Promise<Checks> {
       'E game.settlement 字段集恰 9 键（契约 §8.5）',
     );
     const recountE = await assertGoldGame(checks, admin, evE, 0, 'E');
-    // 机器人座：owner_type='robot'（MySQL 面）+ 结算前余额 ≥ 12000（ensure 的真实补给）
+    // 机器人座：owner_type='robot'（MySQL 面）+ 结算前余额 ∈ [172, 299]（本房 top=150 的 ensure 补给）
     const robotType = mysqlText(`SELECT owner_type FROM currency_accounts WHERE owner_id='${evE.botId}'`);
     checks.eq(robotType, 'robot', `E 机器人账户 owner_type='robot'（botId=${evE.botId}）`);
-    checks.that(
-      (evE.preBalances.get(evE.robotSeat) ?? 0) >= 12_000,
-      `E 机器人结算前余额 ≥ 12000（实测 ${evE.preBalances.get(evE.robotSeat)}；抽干后只能来自 ensure 补给）`,
-    );
+    {
+      const robotPre = evE.preBalances.get(evE.robotSeat) ?? 0;
+      checks.that(
+        robotPre >= ROBOT_TARGET_MIN && robotPre <= ROBOT_TARGET_MAX,
+        `E 机器人结算前余额 ∈ [${ROBOT_TARGET_MIN}, ${ROBOT_TARGET_MAX}]（本房 top=${ROBOT_WATER_TOP}=15×10；实测 ${robotPre}；抽干后只能来自 ensure 补给）`,
+      );
+    }
     const robotPost = await adminAccounts(admin, evE.botId);
     checks.eq(
       settleFlowDelta(robotPost.recentFlows),
@@ -1673,7 +1685,7 @@ export async function runSlice18(): Promise<Checks> {
     );
     checks.that(
       (rounds.last.robotsSum ?? 0) > 0,
-      `I 对账轮刷新后的机器人账户余额和 gauge > 0（实测 ${rounds.last.robotsSum}；E 补给后 ≥ 12000）`,
+      `I 对账轮刷新后的机器人账户余额和 gauge > 0（实测 ${rounds.last.robotsSum}；E 补给后 ≥ ${ROBOT_TARGET_MIN}）`,
     );
     await putInterval(admin, 'currency.reconcileIntervalMs', RECONCILE_INTERVAL_RESTORE, 'I 还原基线');
     const restore = compose({}, 'up', '-d', '--no-deps', '--force-recreate', 'currency-service');
