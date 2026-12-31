@@ -581,7 +581,7 @@ class FakeRiskAdminDb {
 // ─── FakeRedis ──────────────────────────────────────────────────────────────
 
 interface RedisCall {
-  op: 'set' | 'get' | 'del' | 'mget' | 'exists';
+  op: 'set' | 'get' | 'del' | 'mget' | 'exists' | 'publish';
   key: string;
   args: unknown[];
 }
@@ -597,6 +597,8 @@ class FakeRedis {
   failSet = false;
   /** true ⇒ `exists` 恒抛（终审 F2：bannedFlagPresent 展示位 fail-open 的取证面）。 */
   failExists = false;
+  /** true ⇒ `publish` 恒抛（会话撤销事件发布失败不阻断动作的取证面）。 */
+  failPublish = false;
 
   /** 跨对象 call-order 观测（可选共享数组；与 FakeRiskAdminDb 同一条）。 */
   constructor(private readonly sharedLog: string[] = []) {}
@@ -607,6 +609,13 @@ class FakeRedis {
     if (this.failSet) throw new Error('redis down（仿真：set 失败）');
     this.store.set(key, value);
     return 'OK';
+  }
+
+  async publish(channel: string, message: string): Promise<number> {
+    this.calls.push({ op: 'publish', key: channel, args: [message] });
+    this.sharedLog.push(`redis:publish:${channel}`);
+    if (this.failPublish) throw new Error('redis down（仿真：publish 失败）');
+    return 1;
   }
 
   async get(key: string): Promise<string | null> {
@@ -647,6 +656,7 @@ class FakeRedis {
     this.failMget = false;
     this.failSet = false;
     this.failExists = false;
+    this.failPublish = false;
   }
 }
 
@@ -1050,7 +1060,58 @@ describe('风控片 T6：管理端点（C19）', () => {
         now: NOW_MS,
       });
 
-      expect(log).toEqual(['tx:begin', 'tx:end', `redis:set:${riskBannedKey('u-A')}`]);
+      expect(log).toEqual([
+        'tx:begin',
+        'tx:end',
+        `redis:set:${riskBannedKey('u-A')}`,
+        'redis:publish:session:revoked',
+      ]);
+      const publish = redis2.calls.find((c) => c.op === 'publish');
+      expect(publish?.args).toEqual([JSON.stringify({ userId: 'u-A', reason: 'banned' })]);
+    });
+
+    it('ban 发布会话撤销事件（无 version）；unban 不发布', async () => {
+      db.users.set('u-A', 'active');
+      await mkSvc().applyAdminAction({
+        userId: 'u-A',
+        action: 'ban',
+        actor: 'tester',
+        reason: 'r',
+        now: NOW_MS,
+      });
+      expect(redis.calls.filter((c) => c.op === 'publish')).toHaveLength(1);
+      expect(JSON.parse(String(redis.calls.find((c) => c.op === 'publish')!.args[0]))).toEqual({
+        userId: 'u-A',
+        reason: 'banned',
+      });
+
+      redis.calls = [];
+      await mkSvc().applyAdminAction({
+        userId: 'u-A',
+        action: 'unban',
+        actor: 'tester',
+        reason: 'r',
+        now: NOW_MS,
+      });
+      expect(redis.calls.filter((c) => c.op === 'publish')).toHaveLength(0);
+    });
+
+    it('ban 发布失败只 warn，动作仍成功（DB/旗已定局）', async () => {
+      db.users.set('u-A', 'active');
+      redis.failPublish = true;
+      await expect(
+        mkSvc().applyAdminAction({
+          userId: 'u-A',
+          action: 'ban',
+          actor: 'tester',
+          reason: 'r',
+          now: NOW_MS,
+        }),
+      ).resolves.toBeUndefined();
+      expect(db.users.get('u-A')).toBe('banned');
+      expect(captured.records.map((r) => r.msg).join('\n')).toContain(
+        'session revocation publish failed',
+      );
     });
 
     it('F2：旗写失败（Redis set 抛）⇒ ban 仍 ok（DB 已定局）+ warn 一行（不回滚/不翻错）', async () => {

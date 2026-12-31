@@ -20,6 +20,7 @@ import {
   revokeAllSessions,
 } from '../auth/session-store';
 import { validatePasswordPolicy } from './password-policy';
+import { publishSessionRevoked } from '../auth/session-revocation';
 
 /** 锁定读取用户密码行（列名沿用 users 现有驼峰：passwordHash / mustChangePassword）。 */
 export const USER_PASSWORD_LOCK_SQL =
@@ -96,7 +97,7 @@ export class AccountSecurityService {
       );
       throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
     }
-    let outcome: { id: string; phone: string };
+    let outcome: { id: string; phone: string; version: number };
     try {
       outcome = await this.dataSource.transaction(async (manager) => {
         const rows = (await manager.query(USER_PASSWORD_LOCK_SQL, [userId])) as PasswordRow[];
@@ -119,8 +120,8 @@ export class AccountSecurityService {
           throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, '密码更新失败，请重试');
         }
         // 提交前预撤销：失败则事务回滚（密码不变）；成功则版本递增，阻断旧令牌/并发登录。
-        await revokeAllSessions(this.redis, id);
-        return { id, phone };
+        const revoked = await revokeAllSessions(this.redis, id);
+        return { id, phone, version: revoked.version };
       });
     } catch (err) {
       if (err instanceof DomainError) {
@@ -141,6 +142,14 @@ export class AccountSecurityService {
       throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
     }
 
+    // 提交后发布实时踢线事件（失败只 warn，不阻断已提交的改密）。
+    await publishSessionRevoked(
+      this.redis,
+      outcome.id,
+      'password_changed',
+      this.logger,
+      outcome.version,
+    );
 
     await clearAuthFailures(
       this.redis,
@@ -177,7 +186,7 @@ export class AccountSecurityService {
    */
   async resetPassword(userId: string, actor: string): Promise<{ password: string }> {
     let password = '';
-    let outcome: { id: string; phone: string };
+    let outcome: { id: string; phone: string; version: number };
     try {
       outcome = await this.dataSource.transaction(async (manager) => {
         const rows = (await manager.query(USER_PASSWORD_LOCK_SQL, [userId])) as PasswordRow[];
@@ -197,8 +206,8 @@ export class AccountSecurityService {
           JSON.stringify({ mustChangePassword: true }),
         ]);
         // 提交前预撤销：失败则回滚（密码/标志/审计均不变，不返回密码）。
-        await revokeAllSessions(this.redis, id);
-        return { id, phone };
+        const revoked = await revokeAllSessions(this.redis, id);
+        return { id, phone, version: revoked.version };
       });
     } catch (err) {
       if (err instanceof DomainError) throw err;
@@ -207,6 +216,14 @@ export class AccountSecurityService {
       );
       throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, UPSTREAM_MESSAGE);
     }
+    // 提交后发布实时踢线事件（失败只 warn，不阻断已提交的重置）。
+    await publishSessionRevoked(
+      this.redis,
+      outcome.id,
+      'password_reset',
+      this.logger,
+      outcome.version,
+    );
     await clearAuthFailures(
       this.redis,
       authLoginKey(outcome.phone),

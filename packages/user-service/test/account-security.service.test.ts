@@ -44,6 +44,7 @@ function makeRedis() {
       });
       return ['0', keys];
     }),
+    publish: vi.fn(async (_channel: string, _message: string) => 1),
     eval: vi.fn(async (script: string, _n: number, ...args: unknown[]) => {
       if (script === REVOKE_ALL_SESSIONS_LUA) {
         const [indexKey, versionKey, prefix] = args as [string, string, string];
@@ -198,6 +199,16 @@ describe('AccountSecurityService.changePassword', () => {
     expect(redis.store.has(authLoginLockKey('13800000001'))).toBe(false);
     expect(redis.store.has(authReauthKey('u1'))).toBe(false);
     expect(redis.store.has(authReauthLockKey('u1'))).toBe(false);
+
+    // 提交后发布会话撤销事件（带 revokeAll 返回的新版本）
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+    const [channel, raw] = redis.publish.mock.calls[0]!;
+    expect(channel).toBe('session:revoked');
+    expect(JSON.parse(raw)).toEqual({
+      userId: 'u1',
+      reason: 'password_changed',
+      version: 1,
+    });
   });
 
   it('规范 row.id/phone：输入大写 userId 时 Redis 版本/索引/扫描/清理使用规范值（同时清输入 reauth 键）', async () => {
@@ -283,7 +294,20 @@ describe('AccountSecurityService.changePassword', () => {
     expect(db.row!.passwordHash).toBe(oldHash);
     expect(db.row!.mustChangePassword).toBe(1);
     expect(redis.store.has(sessionVersionKey('u1'))).toBe(false);
+    expect(redis.publish).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('发布撤销事件失败只 warn，不阻断改密成功', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    const svc = makeService(db);
+    redis.publish.mockRejectedValueOnce(new Error('pubsub down'));
+    logger.warn.mockClear();
+
+    await expect(svc.changePassword('u1', 'oldpass1', 'newpass1')).resolves.toEqual({
+      relogin: true,
+    });
+    expect(logger.warn).toHaveBeenCalled();
   });
 
   it('限流 Redis 故障 fail-open + warn；连续改密（新密码再改）成功', async () => {
@@ -362,6 +386,26 @@ describe('AccountSecurityService.resetPassword', () => {
     expect(redis.store.has('reauth:u1:t-old')).toBe(false);
     expect(redis.store.has(authLoginKey('13800000001'))).toBe(false);
     expect(redis.store.has(authReauthKey('u1'))).toBe(false);
+
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+    const [channel, raw] = redis.publish.mock.calls[0]!;
+    expect(channel).toBe('session:revoked');
+    expect(JSON.parse(raw)).toEqual({
+      userId: 'u1',
+      reason: 'password_reset',
+      version: 1,
+    });
+  });
+
+  it('发布撤销事件失败只 warn，不阻断重置成功', async () => {
+    const db = makeDb({ id: 'u1', phone: '13800000001', passwordHash: oldHash, mustChangePassword: 0 });
+    const svc = makeService(db);
+    redis.publish.mockRejectedValueOnce(new Error('pubsub down'));
+    logger.warn.mockClear();
+
+    const res = await svc.resetPassword('u1', 'op');
+    expect(res.password).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(logger.warn).toHaveBeenCalled();
   });
 
   it('每次生成不同初始密码；规范 row.id/phone 用于 Redis/审计/扫描（输入大写路径）', async () => {

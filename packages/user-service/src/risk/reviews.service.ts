@@ -5,6 +5,7 @@ import type { EntityManager } from 'typeorm';
 import type { Redis } from 'ioredis';
 import { ErrCode, type GameType } from '@fight-the-landlord/protocol';
 import { REDIS } from '../auth/token.service';
+import { publishSessionRevoked } from '../auth/session-revocation';
 import { ConfigCacheService } from '../config/config-cache.service';
 import { DomainError } from '../http/errors';
 import { riskActionsTotal } from './risk.metrics';
@@ -534,6 +535,8 @@ export class ReviewsService {
           `risk ban flag set failed for userId=${input.userId} (DB 已定局；漏旗由扫描自愈 ≤1h 收敛): ${reason}`,
         );
       }
+      // 提交后发布实时踢线事件（旗写失败与否都发布；发布失败仅 warn，不阻断已提交的封禁）。
+      await publishSessionRevoked(this.redis, input.userId, 'banned', this.logger);
     } else if (postCommitFlag === 'del-banned') {
       try {
         await this.redis.del(riskBannedKey(input.userId));
