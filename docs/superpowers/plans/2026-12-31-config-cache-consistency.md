@@ -126,7 +126,7 @@
 
 ## Task 6：独立代码审查与全量验证
 
-1. 独立 reviewer 子代理审 `82027a3`（计划审查修订后的计划提交）`..HEAD` 的四服务实现/测试/文档，以 `c02030a` 的 spec 为判据对照逐条核对；分级 Critical / Important / Minor；Critical/Important 必须修并补测试；审查记录写入本 plan 与本 spec（如有）。
+1. 独立 reviewer 子代理审 `af5854e`（设计/计划审查修订提交）`..HEAD` 的四服务实现/测试/文档，以 `af5854e` 的 spec v1.1 为判据对照逐条核对；分级 Critical / Important / Minor；Critical/Important 必须修并补测试；审查记录写入本 plan 与本 spec（如有）。
 2. 全量验证（无 pnpm；逐包 `npm -C`；若 `packages/protocol/dist` 或 `packages/shared/dist` 缺失，先 `npm -C packages/protocol run build && npm -C packages/shared run build`，本次不改两者）：
 
 ```bash
@@ -171,11 +171,29 @@ node scripts/verify-monitoring.mjs
 
 核对通过项：导入/夹具在 strict 下可编译；键/getter/默认值/范围均正确；既有 15/65/13/24 条在按 key 守卫下不会变红（多次刷新均 version=1 或 1→2，同版本允许）；实现范围与参考实现逐段一致；文档位置核对无误；全仓仅 6 份 `ConfigCacheService`，config-service 无副本。
 
+## 代码审查记录
+
+### 2026-12-31 独立代码对抗审查（reviewer 子代理，范围 `af5854e..ec2bbcf`）
+
+结论：**可交付**——实现与参考实现逐段一致，四包定向测试与 lint 全绿；**Critical 0 / Important 0**；
+Minor 4 项 + 约束外历史遗留 1 项：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | payment / robot / currency `refreshOnce` 方法注释误写「即时拉共用」（三者无即时拉路径，只有 room `baseScoreLevels()` 有） | 已修：三服务注释改为「通知/安全网/启动重试共用」；room 保留「空缓存即时拉共用」 |
+| M2 | Minor | 新 spec §10 高 4 括注写「room/currency 覆盖 undefined，payment/robot 覆盖键缺失」，与 §5.3「四服务均覆盖两种形态」及实际测试矛盾 | 已修：改为「四服务均覆盖两种形态——计划审查 L1 补强」 |
+| M3 | Minor | 计划 Task 6 审查基线写修订前提交 `82027a3`/`c02030a` | 已修：基线改为 `af5854e..HEAD`，判据为 `af5854e` 的 spec v1.1 |
+| M4 | Minor | 未钉住「stale 响应不得把 `appliedKeyVersions` 写低」；用例 4 `retryTimer` 哨兵只比引用未证存活 | 已采纳修复（`0786347`）：四服务用例 5 末尾加「stale v2 后晚到 v3 旧值仍被拒」两步；用例 4 哨兵定时器 10s 回调置标记并推进假时钟断言触发 |
+| M5 | Minor | 历史文档/源码旧措辞（`2026-10-01-config-center.md:504`、gateway/user-service 类头「版本不前进也换」）非本批引入 | **登记不修**：本批约束不改 gateway/user-service 与无关历史文档；已在交付报告列为已知历史遗留 |
+
+核实通过项摘要：四服务字段/`refreshOnce` 与参考实现逐段一致（只拒绝 `<`、缺失 cell 忽略、逐键合并、stale warn 逐字并提前 return、首次空快照成功）；既有 applied 日志后缀/last-good/重试/推送/安全网/日志分源/关停闸/room 即时拉/getter 不变；无跨服务 import、未改 gateway/user-service/config-service/protocol/shared、无新键/错误码/迁移；room/robot 未新增 `hasSnapshot`；5 个实现/文档提交 attribution 尾行正确；文档/台账同步无过时结论。审查方只读运行四包 config-cache 测试与 lint 全绿（20/70/18/29）。
+
 ## 偏差记录
 
 - 无功能性偏差（四服务均按 spec/plan 最小实现 + 5 条新增用例；既有用例断言未改）。
 - room 既有用例标题按计划 L6 同步为「通知 ⇒ 重拉并换缓存；非本频道消息不触发重拉」（断言未改）。
 - 紧急止血文档同步保留原全局口径为历史注记（D16 / §5.3 / §5.4 / §7 / 止血 plan L20/L80），并按按 key 终态口径标注四服务第六批收口；`docs/design.md` §7.5 已同步。
+- 代码审查 M1–M4 修复提交 `0786347`（含四服务用例 5 追加版本表单调步骤与用例 4 定时器存活断言；定向 20/70/18/29 与 lint 全绿）。
 
 ## 执行状态
 
@@ -183,5 +201,5 @@ node scripts/verify-monitoring.mjs
 - [x] Task 2 room-service — `b250362`（config-cache 70 passed；lint 通过）
 - [x] Task 3 robot-service — `4f74c0f`（config-cache 18 passed；lint 通过）
 - [x] Task 4 currency-service — `f8fdb77`（config-cache 29 passed；lint 通过）
-- [x] Task 5 文档与台账
-- [ ] Task 6 独立代码审查与全量验证
+- [x] Task 5 文档与台账 — `ec2bbcf`
+- [x] Task 6 独立代码审查与全量验证 — 审查 `af5854e..ec2bbcf`（Critical 0 / Important 0；M1–M4 已在 `0786347` 修复，M5 登记）；全量验证：payment 470、room 1259、robot 160、currency 633、protocol 564、shared 886+1、config-service 560（首次 1 failed，单跑复验 560 passed，Windows 偶发）、user-service 615、api-gateway 572、apps/client 2618、conformance 85 全绿，各包 lint 通过；`verify-admin-static` 1222 checks、`admin-players-probe`/`admin-config-tabs-probe`/`verify-monitoring`（303 checks）通过；无 `REDIS_CONTRACT_URL` 时三份 Redis 契约测试文件 skip；无 Docker 未跑真栈 conformance；工作区干净，未推送/未部署

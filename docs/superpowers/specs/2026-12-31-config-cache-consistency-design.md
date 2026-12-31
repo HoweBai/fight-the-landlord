@@ -375,8 +375,8 @@ stale 响应里被拒键的旧值必须与当前值不同；合并/同版本新�
   处置：D5/§5.1/§7 改为「`snapshot` 变对象，payment/currency `hasSnapshot()` 为真；room/robot
   无此读面且不新增方法」。
 - **高 4（已修）缺失 cell 保留无测试判别**：处置：用例 5 增加「缺失 cell（键缺失 / 显式
-  `undefined`）时 A 更新、B 保留非默认旧值且不误报 stale」步骤（room/currency 覆盖
-  `undefined` cell，payment/robot 覆盖键缺失）。
+  `undefined`）时 A 更新、B 保留非默认旧值且不误报 stale」步骤（四服务均覆盖两种形态——
+  计划审查 L1 补强：每服务同时测键缺失与显式 `undefined` cell）。
 - **低 1（已采纳）stale 副作用断言**：用例 4 增加 `retryTimer` 假时钟哨兵与
   `firstSnapshotResolvers` 哨兵断言（不触发、不清除）；用例 1/2 顺带断言 stale warn 的
   `source` 分别为 `timer`/`internal`。
@@ -394,3 +394,11 @@ stale 响应里被拒键的旧值必须与当前值不同；合并/同版本新�
 参考核对通过项：spec §5.1 合并/stale/首次语义与参考实现逐段一致；四服务既有测试无必然变红点
 （既有刷新均 version=1 或 1→2，且多次同版本刷新依赖「同版本允许应用」）；room
 `config-cache.test.ts:211` 标题「版本不前进也换」为措辞过时（实际 1→2，不改断言）。
+
+### 2026-12-31 独立代码对抗审查（reviewer 子代理，范围 `af5854e..ec2bbcf`）
+
+结论：**可交付**，Critical 0 / Important 0；Minor 4（M1–M4）已全部修复（提交 `0786347`：三服务
+`refreshOnce` 注释去掉不存在的「即时拉」、本文件 §10 高 4 括注改四服务均覆盖两种缺失形态、计划
+审查基线改为 `af5854e..HEAD`、四服务用例 5 追加「stale 不得把 `appliedKeyVersions` 写低」两步与
+用例 4 哨兵定时器存活断言）；M5（历史文档/gateway/user-service 类头旧措辞）按本批约束登记不修。
+核对通过：四服务实现与参考逐段一致、既有语义与约束未破坏、测试判别力充分（定向 20/70/18/29 全绿）。
