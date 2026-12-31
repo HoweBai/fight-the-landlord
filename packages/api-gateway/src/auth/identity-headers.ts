@@ -71,6 +71,15 @@ export const ADMIN_ACTOR_HEADER = 'x-admin-actor';
 export const ADMIN_ROLE_HEADER = 'x-admin-roles';
 
 /**
+ * 第七批（管理端服务端登出）：**仅** `POST /api/admin/logout` 使用的两枚内部头 ——
+ * `AdminAuthMiddleware` 在验签 + 会话校验 + policy 通过后注入已验证 claims 的 `jti` 与 `sub`
+ * （客户端伪造值在步骤 1 与其余四枚一起先剥）；`headersOf()` 只在该路径转发给 config-service，
+ * 绝不下发客户端，也不扩散成通用身份通道。下游 `config/admin.controller.ts` 各表一份同字面量。
+ */
+export const ADMIN_TOKEN_JTI_HEADER = 'x-admin-token-jti';
+export const ADMIN_ID_HEADER = 'x-admin-id';
+
+/**
  * 代理门户身份（2026-10-26）：`AgentAuthMiddleware` 验完代理令牌后注入；
  * 与 `X-Admin` 同一条纪律 —— 客户端伪造值在验签**之前**剥掉。
  * `x-agent-ver` = JWT 的 `ver`（currency-service 的 AgentGuard 与 DB token_version 比对）。
@@ -142,6 +151,9 @@ export interface DownstreamHeaders {
    */
   adminActor?: string;
   adminRole?: string;
+  /** 第七批：仅 `POST /api/admin/logout` 产出（已验证 claims 的 jti/sub）。 */
+  adminTokenJti?: string;
+  adminId?: string;
   /** 代理门户（2026-10-26）：仅 `/api/agent/*`（非 login）由 `headersOf()` 产出。 */
   agentId?: string;
   agentVer?: string;

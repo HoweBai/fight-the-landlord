@@ -45,6 +45,16 @@ export function normalizeAdminPath(path: string): string {
   return path.replace(/\/+$/, '');
 }
 
+/**
+ * 第七批（管理端服务端登出）：管理登出路径 —— 精确匹配，内部先剥尾斜杠再小写折叠。
+ * 中间件注入、`headersOf()` 转发、限流写桶豁免共用这一份判定（调用方直接传原始路径即可）。
+ */
+export const ADMIN_LOGOUT_PATH = '/api/admin/logout';
+
+export function isAdminLogoutPath(path: string): boolean {
+  return normalizeAdminPath(path).toLowerCase() === ADMIN_LOGOUT_PATH;
+}
+
 /** P3/P4 的前缀面（注意：**带尾斜杠**——裸 `/api/admin/accounts` 不属于 `:id` 前缀面）。 */
 const ACCOUNTS_SUBPATH_PREFIX = '/api/admin/accounts/';
 const CONFIG_KEY_PREFIX = '/api/admin/config/';
@@ -320,6 +330,12 @@ export function authorizeAdmin(opts: { method: string; normPath: string; role: s
   // P-r4：POST /api/admin/risk/actions（**精确**；写一条插在 P9 之前）⇒ super_admin | operator
   if (method === 'POST' && p === '/api/admin/risk/actions') {
     return allows('super_admin', 'operator');
+  }
+
+  // P15（第七批）：POST /api/admin/logout（精确；归一/小写折叠由 helper 承担）⇒ 任意已认证角色
+  // 近邻路径（/api/admin/logout/x、logoutfoo）与非 POST 不命中 ⇒ 落 P9 fail-closed（含 super_admin）。
+  if (method === 'POST' && isAdminLogoutPath(p)) {
+    return true;
   }
 
   // P-r5（设备绑定片）：DELETE /api/admin/risk/users/:userId/device-binding

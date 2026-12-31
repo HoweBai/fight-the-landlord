@@ -357,7 +357,7 @@ describe('AdminAuthMiddleware', () => {
    *    命中但角色不足 ⇒ 403 `10003` 且**不注入任何下游头**。
    *  - **第 7 步注入三枚**：`X-Admin:'1'` + `X-Admin-Actor:<username>` + `X-Admin-Roles:<role>`。
    */
-  describe('③ T5：处理序 0–7（归一射程 / 剥四 / claims / policy / 注入三）', () => {
+  describe('③ T5：处理序 0–7（归一射程 / 剥六 / claims / policy / 注入三 + 登出路径限定两枚）', () => {
     /**
      * 合法令牌请求。⚠️ 第二参 `identity` 是**整体载荷**（给了就用它，不与默认值合并）——
      * 「缺 sub / 缺 username」这类负例必须能真的缺字段（合并语义会让缺字段被默认值补回来，
@@ -426,15 +426,17 @@ describe('AdminAuthMiddleware', () => {
       });
     });
 
-    describe('第 1 步：剥四枚（所有路径、任何判断之前）', () => {
+    describe('第 1 步：剥六枚（所有路径、任何判断之前）', () => {
       const FORGED = {
         'x-admin': '1',
         'x-admin-actor': 'evil',
         'x-admin-roles': 'super_admin',
         'x-client-ip': '6.6.6.6',
+        'x-admin-token-jti': 'forged-jti',
+        'x-admin-id': 'forged-id',
       };
 
-      it('🔴 无令牌 + 四枚伪造头 ⇒ 401 且四枚已全部剥掉（失败路径不残留）', async () => {
+      it('🔴 无令牌 + 六枚伪造头 ⇒ 401 且六枚已全部剥掉（失败路径不残留）', async () => {
         const req = makeReq({ headers: { ...FORGED } });
 
         const err = await useAndCatch(req);
@@ -447,7 +449,7 @@ describe('AdminAuthMiddleware', () => {
         expect((req as { adminTokenFp?: string }).adminTokenFp).toBeUndefined();
       });
 
-      it('非 admin 路径也剥四枚（不得借道管辖之外的路径漏到下游）', async () => {
+      it('非 admin 路径也剥六枚（不得借道管辖之外的路径漏到下游）', async () => {
         const req = makeReq({ originalUrl: '/api/rooms', url: '/api/rooms', headers: { ...FORGED } });
         const next = vi.fn();
 
@@ -459,7 +461,7 @@ describe('AdminAuthMiddleware', () => {
         }
       });
 
-      it('policy 拒绝（403）时四枚伪造头同样已剥、且**不注入任何下游头**', async () => {
+      it('policy 拒绝（403）时六枚伪造头同样已剥、且**不注入任何下游头**', async () => {
         const req = validReq({
           originalUrl: '/api/admin/accounts',
           url: '/api/admin/accounts',
@@ -470,10 +472,9 @@ describe('AdminAuthMiddleware', () => {
 
         expect(err).not.toBeNull();
         expect(err!.getStatus()).toBe(403);
-        expect(req.headers['x-admin']).toBeUndefined();
-        expect(req.headers['x-admin-actor']).toBeUndefined();
-        expect(req.headers['x-admin-roles']).toBeUndefined();
-        expect(req.headers['x-client-ip']).toBeUndefined();
+        for (const name of Object.keys(FORGED)) {
+          expect(req.headers[name], name).toBeUndefined();
+        }
         expect((req as { adminTokenFp?: string }).adminTokenFp).toBeUndefined();
       });
 
@@ -788,6 +789,140 @@ describe('AdminAuthMiddleware', () => {
           expect(req.headers['x-admin-actor'], `${method} ${path} ${role}`).toBe('u9');
           expect(req.headers['x-admin-roles'], `${method} ${path} ${role}`).toBe(role);
         }
+      });
+    });
+
+    describe('第七批：管理登出路径限定注入 x-admin-token-jti / x-admin-id', () => {
+      const logoutReq = (
+        over: Record<string, unknown> = {},
+        identity: Record<string, unknown> = {
+          sub: '7',
+          username: 'ops1',
+          role: 'viewer',
+          jti: 'jti-7',
+          ver: 0,
+        },
+      ) =>
+        validReq(
+          { originalUrl: '/api/admin/logout', url: '/api/admin/logout', method: 'POST', ...over },
+          identity,
+        );
+
+      it('POST /api/admin/logout 四角色均注入五枚（含 claims jti/sub），覆盖客户端伪造值', async () => {
+        for (const role of ['super_admin', 'finance', 'operator', 'viewer']) {
+          const req = logoutReq(
+            {
+              headers: {
+                'x-admin': 'evil',
+                'x-admin-actor': 'evil',
+                'x-admin-roles': 'evil',
+                'x-admin-token-jti': 'forged-jti',
+                'x-admin-id': 'forged-id',
+                ...bearer(
+                  signAdmin(ADMIN_SECRET, {
+                    sub: '7',
+                    username: 'ops1',
+                    role,
+                    jti: 'jti-7',
+                    ver: 0,
+                  }),
+                ),
+              },
+            },
+            { sub: '7', username: 'ops1', role, jti: 'jti-7', ver: 0 },
+          );
+          const next = vi.fn();
+
+          await middleware.use(req as never, {} as never, next);
+
+          expect(next, role).toHaveBeenCalled();
+          expect(req.headers['x-admin'], role).toBe('1');
+          expect(req.headers['x-admin-actor'], role).toBe('ops1');
+          expect(req.headers['x-admin-roles'], role).toBe(role);
+          expect(req.headers['x-admin-token-jti'], role).toBe('jti-7');
+          expect(req.headers['x-admin-id'], role).toBe('7');
+        }
+      });
+
+      it('归一/大小写变体 POST /API/admin/logout/ 同样注入（与 policy 一致）', async () => {
+        const req = logoutReq({ originalUrl: '/API/admin/logout/', url: '/API/admin/logout/' });
+        const next = vi.fn();
+        await middleware.use(req as never, {} as never, next);
+        expect(next).toHaveBeenCalled();
+        expect(req.headers['x-admin-token-jti']).toBe('jti-7');
+        expect(req.headers['x-admin-id']).toBe('7');
+      });
+
+      it('非 logout 路径/方法不注入两枚（客户端伪造值已剥）', async () => {
+        const allowedCases: Array<[string, string, string]> = [
+          ['GET', '/api/admin/config', 'viewer'],
+          ['PUT', '/api/admin/config/room.friendRoomEnabled', 'super_admin'],
+          ['GET', '/api/admin/logout', 'viewer'],
+        ];
+        for (const [method, path, role] of allowedCases) {
+          const identity = { sub: '7', username: 'ops1', role, jti: 'jti-7', ver: 0 };
+          const req = validReq(
+            {
+              originalUrl: path,
+              url: path,
+              method,
+              headers: {
+                'x-admin-token-jti': 'forged-jti',
+                'x-admin-id': 'forged-id',
+                ...bearer(signAdmin(ADMIN_SECRET, identity)),
+              },
+            },
+            identity,
+          );
+          const next = vi.fn();
+          await middleware.use(req as never, {} as never, next);
+          expect(next, `${method} ${path}`).toHaveBeenCalled();
+          expect(req.headers['x-admin-token-jti'], `${method} ${path}`).toBeUndefined();
+          expect(req.headers['x-admin-id'], `${method} ${path}`).toBeUndefined();
+        }
+
+        const deniedIdentity = { sub: '7', username: 'ops1', role: 'super_admin', jti: 'jti-7', ver: 0 };
+        const denied = validReq(
+          {
+            originalUrl: '/api/admin/logout/x',
+            url: '/api/admin/logout/x',
+            method: 'POST',
+            headers: {
+              'x-admin-token-jti': 'forged-jti',
+              'x-admin-id': 'forged-id',
+              ...bearer(signAdmin(ADMIN_SECRET, deniedIdentity)),
+            },
+          },
+          deniedIdentity,
+        );
+        const err = await useAndCatch(denied);
+        expect(err!.getStatus()).toBe(403);
+        expect(denied.headers['x-admin-token-jti']).toBeUndefined();
+        expect(denied.headers['x-admin-id']).toBeUndefined();
+      });
+
+      it('准入失败（policy 拒绝/guard false/claims 缺 jti）不注入两枚', async () => {
+        const denied = validReq(
+          { originalUrl: '/api/admin/logout', url: '/api/admin/logout', method: 'DELETE' },
+          { sub: '7', username: 'ops1', role: 'super_admin', jti: 'jti-7', ver: 0 },
+        );
+        const deniedErr = await useAndCatch(denied);
+        expect(deniedErr!.getStatus()).toBe(403);
+        expect(denied.headers['x-admin-token-jti']).toBeUndefined();
+        expect(denied.headers['x-admin-id']).toBeUndefined();
+
+        guard.isActive.mockResolvedValueOnce(false);
+        const inactive = logoutReq();
+        const inactiveErr = await useAndCatch(inactive);
+        expect(inactiveErr!.getStatus()).toBe(401);
+        expect(inactive.headers['x-admin-token-jti']).toBeUndefined();
+        expect(inactive.headers['x-admin-id']).toBeUndefined();
+
+        const missingJti = logoutReq({}, { sub: '7', username: 'ops1', role: 'viewer', ver: 0 });
+        const missingErr = await useAndCatch(missingJti);
+        expect(missingErr!.getStatus()).toBe(401);
+        expect(missingJti.headers['x-admin-token-jti']).toBeUndefined();
+        expect(missingJti.headers['x-admin-id']).toBeUndefined();
       });
     });
   });

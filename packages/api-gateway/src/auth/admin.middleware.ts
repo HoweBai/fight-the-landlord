@@ -6,13 +6,20 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import {
   ADMIN_ACTOR_HEADER,
   ADMIN_HEADER,
+  ADMIN_ID_HEADER,
   ADMIN_ROLE_HEADER,
+  ADMIN_TOKEN_JTI_HEADER,
   CLIENT_IP_HEADER,
 } from './identity-headers';
 import { isAdminLoginPath, isAdminPath, requestPath } from './public-paths';
 // ⚠️ 值导入：与玩家侧共用**同一份** 401/403 契约信封（§11.1）；同族错误形态集中在一处。
 import { CodedForbidden, CodedUnauthorized } from './jwt.middleware';
-import { ADMIN_ROLES, authorizeAdmin, normalizeAdminPath } from './admin-policy';
+import {
+  ADMIN_ROLES,
+  authorizeAdmin,
+  isAdminLogoutPath,
+  normalizeAdminPath,
+} from './admin-policy';
 // ⚠️ 值导入：Nest DI 需要运行期类令牌（`import type` 会被擦除 ⇒ 容器启动即崩）。
 import { AdminSessionGuard } from './admin-session.guard';
 
@@ -30,9 +37,9 @@ import { AdminSessionGuard } from './admin-session.guard';
  *     失败桶不计数 —— scrypt 的唯一防爆破控制被旁路。真栈实证：express 非严格路由下
  *     `/api/admin/config/` 与无斜杠同处理器；policy 不归一则 `GET /api/admin/accounts/`
  *     绕过 P1 落 P8 = 越权路径 S1）。
- *  1. **剥四枚**（所有路径、任何判断与 throw 之前）：`x-admin` / `x-admin-actor` /
- *     `x-admin-roles` / `x-client-ip` —— 客户端伪造值在下游永远不可见（与 `JwtMiddleware`
- *     剥 `X-User-Id`/`X-Token-Jti` 同族纪律：身份头只可能来自验证结果）。
+ *  1. **剥六枚**（所有路径、任何判断与 throw 之前）：`x-admin` / `x-admin-actor` /
+ *     `x-admin-roles` / `x-client-ip` / `x-admin-token-jti` / `x-admin-id` —— 客户端伪造值在下游
+ *     永远不可见（与 `JwtMiddleware` 剥 `X-User-Id`/`X-Token-Jti` 同族纪律：身份头只可能来自验证结果）。
  *  2. 非 admin 路径 ⇒ next。（**admin 路径判定 = 大小写不敏感**（⚙️20，终审 F1 订正，
  *     归一上收于 `isAdminPath` 一层）—— 否则大小写变体（`/API/admin/login`）会被当玩家
  *     路径：玩家验签放行、本中间件跳过、登录失败桶不计数 ⇒ 直通下游**豁免登录路由**、
@@ -44,7 +51,9 @@ import { AdminSessionGuard } from './admin-session.guard';
  *     operator, viewer}`；否则 401 `10005`（旧令牌无身份要素 ⇒ 升级后全员重登一次）。
  *  6. **policy**（`admin-policy.ts`，显式枚举、按序首个命中）：命中但角色不足 ⇒
  *     403 `10003`（`CodedForbidden`）且**不注入任何下游头**；P9 兜底未登记的写路径。
- *  7. 注入 `X-Admin:'1'` + `X-Admin-Actor:<username>` + `X-Admin-Roles:<role>`；
+ *  7. 注入 `X-Admin:'1'` + `X-Admin-Actor:<username>` + `X-Admin-Roles:<role>`；仅当
+ *     `req.method === 'POST'` 且 `isAdminLogoutPath(normPath)` 时额外注入
+ *     `X-Admin-Token-Jti:<jti>` + `X-Admin-Id:<sub>`（路径限定，不进其它路由）；
  *     `req.adminTokenFp` 照旧（sha256 前 16 位 —— 写桶限流键）。
  *
  * ⚠️ 密钥链 `ADMIN_JWT_SECRET || JWT_SECRET || dev 兜底` 必须与 `config-service` 的
@@ -78,12 +87,14 @@ export class AdminAuthMiddleware implements NestMiddleware {
     const normPath = normalizeAdminPath(path);
 
     // ① 先剥（所有路径、所有结果之前）：下面任何一步 throw，伪造头都不会留在 req 上。
-    //    ⚠️ 四种字段名与第 7 步的注入三枚 + headersOf 的 clientIp 一一对应 ——
+    //    ⚠️ 六种字段名与第 7 步的注入（三枚 + 登出路径限定两枚）和 headersOf 的产出对应 ——
     //    少剥一枚 = 该身份通道可被客户端伪造。
     delete req.headers[ADMIN_HEADER];
     delete req.headers[ADMIN_ACTOR_HEADER];
     delete req.headers[ADMIN_ROLE_HEADER];
     delete req.headers[CLIENT_IP_HEADER];
+    delete req.headers[ADMIN_TOKEN_JTI_HEADER];
+    delete req.headers[ADMIN_ID_HEADER];
 
     // ② 非 admin 路径 ⇒ next（⚙️20：admin 判定**大小写不敏感**；与玩家的「哪条路径被豁免」
     //    是两件事 —— 第 3 步仍是原值精确）。
@@ -158,6 +169,11 @@ export class AdminAuthMiddleware implements NestMiddleware {
     req.headers[ADMIN_HEADER] = '1';
     req.headers[ADMIN_ACTOR_HEADER] = username;
     req.headers[ADMIN_ROLE_HEADER] = role;
+    // 第七批：管理登出路径限定注入已验证 claims 的 jti/sub（仅 POST + 归一后登出路径）。
+    if (req.method === 'POST' && isAdminLogoutPath(normPath)) {
+      req.headers[ADMIN_TOKEN_JTI_HEADER] = jti;
+      req.headers[ADMIN_ID_HEADER] = sub;
+    }
     (req as { adminTokenFp?: string }).adminTokenFp = createHash('sha256')
       .update(token)
       .digest('hex')

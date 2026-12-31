@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ADMIN_ROLES, authorizeAdmin, normalizeAdminPath } from '../src/auth/admin-policy';
+import {
+  ADMIN_LOGOUT_PATH,
+  ADMIN_ROLES,
+  authorizeAdmin,
+  isAdminLogoutPath,
+  normalizeAdminPath,
+} from '../src/auth/admin-policy';
 
 /**
  * ③ T5（规格 §2.10 第 0 步 + 第 6 步）：管理面 policy 的**单元面**。
@@ -1089,5 +1095,63 @@ describe('账号安全闭环：P14 客服重置玩家密码（POST /api/admin/us
     const p14 = src.indexOf('/reset-password$/');
     expect(p14).toBeGreaterThan(-1);
     expect(p14).toBeLessThan(p9);
+  });
+});
+
+describe('第七批：P15 管理端登出（POST /api/admin/logout ⇒ 任意已认证角色）', () => {
+  const check = (method: string, path: string, role: string) =>
+    authorizeAdmin({ method, normPath: path, role });
+
+  it('路径常量/helper：精确匹配，helper 内部归一并大小写不敏感', () => {
+    expect(ADMIN_LOGOUT_PATH).toBe('/api/admin/logout');
+    for (const good of [
+      '/api/admin/logout',
+      '/api/admin/logout/',
+      '/api/admin/logout///',
+      '/API/ADMIN/LOGOUT',
+      '/API/Admin/Logout/',
+    ]) {
+      expect(isAdminLogoutPath(good), good).toBe(true);
+    }
+    for (const bad of ['', '/api/admin/login', '/api/admin/logout/x', '/api/admin/logoutfoo', '/api/adminx/logout']) {
+      expect(isAdminLogoutPath(bad), bad).toBe(false);
+    }
+  });
+
+  it('角色矩阵：四角色 POST /api/admin/logout 均放行（含尾斜杠/大小写归一形态）', () => {
+    for (const path of ['/api/admin/logout', '/api/admin/logout/', '/API/ADMIN/LOGOUT', '/API/Admin/Logout/']) {
+      for (const role of FOUR_ROLES) {
+        expect(check('POST', path, role), `${path} ${role}`).toBe(true);
+      }
+    }
+  });
+
+  it('形状/方法 fail-closed：近邻、额外段、非 POST 全拒（含 super_admin）；GET 落既有 P8', () => {
+    for (const path of [
+      '/api/admin/logout/x',
+      '/api/admin/logoutfoo',
+      '/api/admin/logout//x',
+      '/api/admin/logout-as-admin',
+    ]) {
+      for (const role of FOUR_ROLES) {
+        expect(check('POST', path, role), `${path} ${role}`).toBe(false);
+      }
+    }
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      for (const role of FOUR_ROLES) {
+        expect(check(method, '/api/admin/logout', role), `${method} ${role}`).toBe(false);
+      }
+    }
+    for (const role of FOUR_ROLES) {
+      expect(check('GET', '/api/admin/logout', role), role).toBe(true);
+    }
+  });
+
+  it('钉序：P15 在 P9 之前', () => {
+    const src = readFileSync(new URL('../src/auth/admin-policy.ts', import.meta.url), 'utf8');
+    const p9 = src.lastIndexOf('return false;');
+    const p15 = src.indexOf('P15（第七批）');
+    expect(p15).toBeGreaterThan(-1);
+    expect(p15).toBeLessThan(p9);
   });
 });
