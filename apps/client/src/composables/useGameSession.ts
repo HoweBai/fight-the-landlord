@@ -413,6 +413,12 @@ export function createSessionOptions(
       setSessionNotice(n);
     },
     onSessionKicked: ({ reason }) => {
+      if (reason === 'logout') {
+        // 主动登出按当前 jti 踢线：静默清本地（不写「登录状态已失效」误导文案）；
+        // 发起页签的 signOut 也正在清场，clearLocalSession 幂等。
+        if (auth.loggedIn) auth.sessionEnded('');
+        return;
+      }
       const text = playerMessage(
         reason === 'banned' ? ErrCode.USER_BANNED : ErrCode.TOKEN_EXPIRED,
         { context: 'auth' },

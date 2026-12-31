@@ -34,7 +34,7 @@ import { installUniStub } from './helpers/uni-stub';
 
 let socket: FakeSocket;
 let session: GameSession;
-let kicked: Array<{ code: number; reason: 'revoked' | 'banned'; message?: string }>;
+let kicked: Array<{ code: number; reason: 'revoked' | 'banned' | 'logout'; message?: string }>;
 let notices: SessionNotice[];
 let reasons: ReconnectReason[];
 
@@ -103,6 +103,22 @@ describe('createGameSession：system.error 带 reason 触发 onSessionKicked', (
     );
 
     expect(kicked).toEqual([]);
+  });
+
+  it("reason='logout' + 10004 ⇒ onSessionKicked 调一次，不产生普通 notice/onReconnect", () => {
+    socket.push(
+      serverMessage(
+        'system.error',
+        { code: ErrCode.TOKEN_EXPIRED, message: '已退出登录', reason: 'logout' },
+        0,
+      ),
+    );
+
+    expect(kicked).toEqual([
+      { code: ErrCode.TOKEN_EXPIRED, reason: 'logout', message: '已退出登录' },
+    ]);
+    expect(notices).toEqual([]);
+    expect(reasons).toEqual([]);
   });
 });
 
@@ -247,6 +263,95 @@ describe('useGameSession：被踢后清本地会话回登录页且不重连', ()
     expect(ctx.socket.connectCalls).toBe(ctx.connectBaseline);
     expect(ctx.socket.emittedOf('game.reconnect')).toHaveLength(0);
   });
+
+  it("reason='logout' ⇒ 静默清本地会话（error=''）、销毁 WS、回登录页，无 refresh/重连", async () => {
+    ctx = bootIntegrated();
+
+    ctx.socket.push(
+      serverMessage(
+        'system.error',
+        { code: ErrCode.TOKEN_EXPIRED, message: '已退出登录', reason: 'logout' },
+        0,
+      ),
+    );
+    ctx.socket.emitDisconnect('io server disconnect');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(ctx.auth.loggedIn).toBe(false);
+    expect(ctx.auth.page).toBe('login');
+    expect(ctx.auth.error).toBe('');
+    expect(loadSession()).toBeNull();
+    expect(clientConfig.token).toBe('');
+    expect(currentSession.value).toBeNull();
+    expect(ctx.socket.disconnectCalls).toBeGreaterThanOrEqual(1);
+    expect(ctx.store.roomCode).toBeNull();
+    expect(ctx.store.matching).toBe(false);
+    expect(ctx.fetchMock.mock.calls.length).toBe(ctx.fetchBaseline);
+    expect(ctx.socket.connectCalls).toBe(ctx.connectBaseline);
+    expect(ctx.socket.emittedOf('game.reconnect')).toHaveLength(0);
+
+    // 销毁后迟到事件无状态变化/请求
+    const stateAfterKick = ctx.client.connectionState;
+    ctx.socket.emitDisconnect('io server disconnect');
+    ctx.socket.emitConnect();
+    ctx.socket.emitConnectError(new Error('late connect_error'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.client.connectionState).toEqual(stateAfterKick);
+    expect(ctx.fetchMock.mock.calls.length).toBe(ctx.fetchBaseline);
+    expect(ctx.socket.connectCalls).toBe(ctx.connectBaseline);
+    expect(ctx.auth.page).toBe('login');
+    expect(ctx.auth.error).toBe('');
+  });
+
+  it('signOut 在途收到 logout 帧（竞态）：resolve 后 error 仍为空，不残留「登录状态已失效」、无 refresh/重连', async () => {
+    ctx = bootIntegrated();
+    let releaseLogout!: (value: unknown) => void;
+    const logoutGate = new Promise((resolve) => {
+      releaseLogout = resolve;
+    });
+    const fetchSpy = vi.fn(async (url: string) => {
+      if (String(url).endsWith('/auth/logout')) return logoutGate;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ code: 0, data: {} }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const signingOut = ctx.auth.signOut();
+    await Promise.resolve();
+    ctx.socket.push(
+      serverMessage(
+        'system.error',
+        { code: ErrCode.TOKEN_EXPIRED, message: '已退出登录', reason: 'logout' },
+        0,
+      ),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.auth.loggedIn).toBe(false);
+    expect(ctx.auth.error).toBe('');
+
+    releaseLogout({
+      status: 200,
+      text: async () => JSON.stringify({ code: 0, data: null }),
+    });
+    await signingOut;
+
+    expect(ctx.auth.loggedIn).toBe(false);
+    expect(ctx.auth.page).toBe('login');
+    expect(ctx.auth.error).toBe('');
+    expect(loadSession()).toBeNull();
+    expect(currentSession.value).toBeNull();
+    expect(ctx.socket.connectCalls).toBe(ctx.connectBaseline);
+    expect(ctx.socket.emittedOf('game.reconnect')).toHaveLength(0);
+    const urls = fetchSpy.mock.calls.map(([u]) => String(u));
+    expect(urls.filter((u) => u.endsWith('/auth/logout'))).toHaveLength(1);
+    expect(urls.some((u) => u.endsWith('/auth/refresh'))).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------- 3. 源码闸
@@ -297,19 +402,25 @@ describe('源码闸（作用于具体函数/回调块，避免同文件既有 de
     }
   });
 
-  it('session.ts：含 reason 分支调用 onSessionKicked 后 return', () => {
+  it('session.ts：含 reason 分支（三值）调用 onSessionKicked 后 return', () => {
     expect(sessionSrc).toContain('onSessionKicked?:');
     expect(sessionSrc).toMatch(
-      /payload\.reason === 'revoked' \|\| payload\.reason === 'banned'/,
+      /payload\.reason === 'revoked' \|\| payload\.reason === 'banned' \|\| payload\.reason === 'logout'/,
     );
     const idx = sessionSrc.indexOf('options.onSessionKicked?.(');
     expect(idx).toBeGreaterThanOrEqual(0);
     expect(sessionSrc.slice(idx, idx + 300)).toContain('return;');
   });
 
-  it('useGameSession.ts：按 reason 选 playerMessage 并调 auth.sessionEnded', () => {
+  it('useGameSession.ts：logout 静默清场；revoked/banned 仍按 reason 选 playerMessage 并调 auth.sessionEnded', () => {
+    const hasLogoutBranch = (src: string) =>
+      src.includes("reason === 'logout'") && src.includes("auth.sessionEnded('')");
+    expect(hasLogoutBranch(useSrc)).toBe(true);
     expect(useSrc).toContain('reason === \'banned\' ? ErrCode.USER_BANNED : ErrCode.TOKEN_EXPIRED');
     expect(useSrc).toContain('playerMessage(');
     expect(useSrc).toContain('auth.sessionEnded(');
+    // 负向自证：去掉 logout 分支后判据必须为假
+    expect(hasLogoutBranch(useSrc.replace("reason === 'logout'", "reason === 'other'"))).toBe(false);
+    expect(hasLogoutBranch(useSrc.replace("auth.sessionEnded('')", "auth.sessionEnded('x')"))).toBe(false);
   });
 });

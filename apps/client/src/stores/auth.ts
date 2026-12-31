@@ -334,8 +334,9 @@ export const useAuthStore = defineStore('auth', {
      * `rest.logout()` 内部按 R35「先轮换、再登出」闭环（最多两次请求，不循环）；
      * 它返回非 0 只说明服务端那侧没做成，本地该清还是要清，并把结果提示出来。
      *
-     * ⚠️ 轮换/登出**不会**断开已建立的 WS 连接（R28，已知边界）——
-     * 本地会话由调用方在 `signOut()` 之后用 `stopGameSession()` 销毁。
+     * 第七批：服务端登出成功后发布会话注销事件，网关按当前 access jti 精准踢本会话 WS
+     * （`system.error{reason:'logout'}` 静默清场）；本地 `clearLocalSession()` 仍必然销毁本地
+     * WS。残余：若 REST 先静默轮换过 access，握手时的旧 jti 连接可能不命中（见 spec §5）。
      */
     async signOut(): Promise<void> {
       const { accessToken, refreshToken } = this;

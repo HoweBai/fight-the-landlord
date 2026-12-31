@@ -128,14 +128,15 @@ export interface CreateSessionOptions {
   onActionDisposition?: (reason: SessionReconnectReason) => void;
   onNotice?: (notice: SessionNotice) => void;
   /**
-   * 会话被服务端实时踢线（`system.error` 带 `reason`：改密/重置/封禁）。
+   * 会话被服务端实时踢线（`system.error` 带 `reason`：改密/重置/撤销=`revoked`、封禁=`banned`、
+   * 主动登出=`logout`）。
    *
-   * 与普通错误码推送分开：调用方负责按 reason 选文案、清本地会话并回登录页，
+   * 与普通错误码推送分开：调用方负责按 reason 处置、清本地会话并回登录页，
    * 不再走普通 TOAST/CLIENT_ACTION 表，也不触发静默续期或重连。
    */
   onSessionKicked?: (payload: {
     code: number;
-    reason: 'revoked' | 'banned';
+    reason: 'revoked' | 'banned' | 'logout';
     message?: string;
   }) => void;
   endpoint?: string;
@@ -258,7 +259,7 @@ export function createGameSession(options: CreateSessionOptions): GameSession {
    */
   client.on('system.error', (msg) => {
     const payload = (msg as Extract<ServerMessage, { type: 'system.error' }>).payload;
-    if (payload.reason === 'revoked' || payload.reason === 'banned') {
+    if (payload.reason === 'revoked' || payload.reason === 'banned' || payload.reason === 'logout') {
       options.onSessionKicked?.({
         code: payload.code,
         reason: payload.reason,
