@@ -10,7 +10,12 @@
  */
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue';
 import type { GameType, MahjongVariant } from '@fight-the-landlord/protocol';
-import { DEFAULT_MAHJONG_VARIANT, isGameType, mahjongProfileById } from '@fight-the-landlord/protocol';
+import {
+  DEFAULT_MAHJONG_VARIANT,
+  ErrCode,
+  isGameType,
+  mahjongProfileById,
+} from '@fight-the-landlord/protocol';
 import type { SocketFactory } from '../net/transport';
 import type { ConnectionState, RequestOutcome } from '../net/socket';
 import {
@@ -24,6 +29,7 @@ import {
 import { useGameStore } from '../stores/game';
 import { bindAuthRuntime, useAuthStore } from '../stores/auth';
 import { recordRecentPlay } from '../net/storage';
+import { playerMessage } from '../net/copy';
 import { modeKeyOf } from '../gameModes';
 import { startAppVisibility, type VisibilityController } from './useAppVisibility';
 import { startIdleWatch, type IdleWatchController } from './useIdleWatch';
@@ -405,6 +411,13 @@ export function createSessionOptions(
     },
     onNotice: (n) => {
       setSessionNotice(n);
+    },
+    onSessionKicked: ({ reason }) => {
+      const text = playerMessage(
+        reason === 'banned' ? ErrCode.USER_BANNED : ErrCode.TOKEN_EXPIRED,
+        { context: 'auth' },
+      );
+      auth.sessionEnded(text);
     },
     onTokensRenewed: () => {
       useAuthStore().syncTokensFromStorage();

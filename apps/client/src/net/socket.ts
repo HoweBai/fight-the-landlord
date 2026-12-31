@@ -979,6 +979,7 @@ export class GameClient {
      * `onAction` 的 CLIENT_ACTION 执行器（见 `notifyAction`）。这里只负责回收结果。
      */
     this.socket.on('connect', () => {
+      if (this.destroyed) return;
       this.touchActivity();
       const isReconnect = this.hasConnected;
       this.hasConnected = true;
@@ -1015,6 +1016,7 @@ export class GameClient {
       void this.handleSocketReconnect();
     });
     this.socket.on('connect_error', () => {
+      if (this.destroyed) return;
       this.releasePendingAndWakeWaiters();
       /**
        * N30①/R455：**连不上必须告诉用户**。旧实现到这里就结束了，用户只能看到
@@ -1232,6 +1234,7 @@ export class GameClient {
    *    HTTP 维度的限流同样是 `10006`，那时链路是好的、必须继续自动重连。
    */
   private handleSocketDisconnect(reason?: string): void {
+    if (this.destroyed) return;
     if (reason !== 'io server disconnect') {
       // 释放在途请求，避免 UI 永久 loading（M06）。重连由随后的 `connect` 事件驱动。
       // ⚠️ 此路径「先释放」是安全的：socket.io 会自动重连，被唤醒的 `send()` 即使
