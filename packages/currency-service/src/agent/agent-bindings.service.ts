@@ -15,6 +15,9 @@ const BIND_INSERT_IGNORE_SQL =
 const BIND_SELECT_SQL =
   'SELECT `agent_id`, `phone_hash`, `phone_masked`, `bound_at`, `source` FROM `agent_bindings` WHERE `owner_id` = ?';
 const BIND_SELECT_FOR_UPDATE_SQL = `${BIND_SELECT_SQL} FOR UPDATE`;
+/** 当前读复查（第十三批）：同 ownerId 并发重试在码已 used 分支/INSERT IGNORE 落败时看见最新已提交绑定。 */
+export const BIND_AGENT_SELECT_FOR_UPDATE_SQL =
+  'SELECT `agent_id` FROM `agent_bindings` WHERE `owner_id` = ? FOR UPDATE';
 const BIND_UPDATE_SQL =
   "UPDATE `agent_bindings` SET `agent_id` = ?, `bound_at` = NOW(3), `source` = 'admin', " +
   '`bound_by` = ?, `phone_hash` = ?, `phone_masked` = ? WHERE `owner_id` = ?';
@@ -112,9 +115,10 @@ export class AgentBindingsService {
       // 顺序契约（第十二批）：同 ownerId 且同代理 ⇒ 先于代理行锁/码状态/码消费返回
       // `already_bound`（码已 used/revoked 或代理冻结也命中），供 user-service 手机号
       // pending userId 重试复用；异代理 ⇒ `邀请码无效`。
-      // ⚠️ 并发残余：本预检为 RR 快照读；若首发 bind 仍在提交中，同 ownerId 并发重试可能
-      // 未见到绑定、随后锁码行读到 `used` ⇒ 瞬时 `邀请码已被使用`（第三次重试收敛
-      // `already_bound`，无双绑/无资金影响；本批不改锁后复查）。
+      // 第十三批（C1）：并发快照竞态收口——若首发 bind 仍在提交中，快照预检未见绑定、
+      // 随后锁码行读到 `used` 时，在 used 分支做当前读（`BIND_AGENT_SELECT_FOR_UPDATE_SQL`，
+      // 锁序保持 agent→code→binding）：同代理 ⇒ `already_bound`（不 claim/history、不消费码）；
+      // 异代理 ⇒ `邀请码无效`；无绑定 ⇒ 仍 `已被使用`。冻结代理仍在 agent 锁检查先返 invalid。
       const existing = (await manager.query(BIND_SELECT_BY_OWNER_SQL, [input.ownerId])) as Array<
         Record<string, unknown>
       >;
@@ -144,6 +148,17 @@ export class AgentBindingsService {
       }
       const codeStatus = String(codeRows[0]!.status);
       if (codeStatus === 'used') {
+        // 当前读复查同 ownerId 绑定（RR 快照读看不见并发已提交绑定；`FOR UPDATE` 是当前读）。
+        const current = (await manager.query(BIND_AGENT_SELECT_FOR_UPDATE_SQL, [
+          input.ownerId,
+        ])) as Array<Record<string, unknown>>;
+        if (current.length > 0) {
+          if (String(current[0]!.agent_id) === resolved.agentId) {
+            agentInviteConsumedTotal.inc({ result: 'already_bound' });
+            return { status: 'already_bound' as const };
+          }
+          this.invalid('邀请码无效', 'invalid');
+        }
         this.invalid('邀请码已被使用', 'used');
       }
       if (codeStatus !== 'active') {
@@ -164,12 +179,12 @@ export class AgentBindingsService {
         phoneMasked,
       ]);
       if (affectedRowsOf(inserted, 'agent_bindings INSERT IGNORE') !== 1) {
-        // 当前读复查（不能用 RR 快照读）：并发同 ownerId 的重试 ⇒ already_bound。
-        const again = (await manager.query(
-          'SELECT `agent_id` FROM `agent_bindings` WHERE `owner_id` = ? FOR UPDATE',
-          [input.ownerId],
-        )) as Array<Record<string, unknown>>;
+        // 当前读复查（不能用 RR 快照读）：并发同 ownerId 的重试 ⇒ already_bound（第十三批补计数）。
+        const again = (await manager.query(BIND_AGENT_SELECT_FOR_UPDATE_SQL, [
+          input.ownerId,
+        ])) as Array<Record<string, unknown>>;
         if (again.length > 0 && String(again[0]!.agent_id) === resolved.agentId) {
+          agentInviteConsumedTotal.inc({ result: 'already_bound' });
           return { status: 'already_bound' as const };
         }
         throw new Error(`agent_bindings INSERT IGNORE 0 行且无同代理绑定（ownerId=${input.ownerId}）`);

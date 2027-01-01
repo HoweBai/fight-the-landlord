@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DataSource, EntityManager } from 'typeorm';
+import { metricsRegistry } from '@fight-the-landlord/shared';
 import { ErrCode } from '@fight-the-landlord/protocol';
-import { AgentBindingsService } from '../src/agent/agent-bindings.service';
+import {
+  AgentBindingsService,
+  BIND_AGENT_SELECT_FOR_UPDATE_SQL,
+} from '../src/agent/agent-bindings.service';
 import type { AgentInviteService } from '../src/agent/agent-invite.service';
 import type { AgentSettingsService } from '../src/agent/agent-settings.service';
 import { hmacPhone } from '../src/agent/agent.util';
@@ -17,7 +21,12 @@ interface BindRow {
 function makeDb(
   initial: Record<string, BindRow> = {},
   agentStatus: string | { value: string } = 'active',
-  opts: { codeStatus?: string; failBindingInsert?: boolean } = {},
+  opts: {
+    codeStatus?: string;
+    failBindingInsert?: boolean;
+    /** 模拟 RR 快照盲：这些 owner 的幂等预检（普通 SELECT）看不到绑定；FOR UPDATE 当前读仍可见。 */
+    snapshotBlindOwners?: string[];
+  } = {},
 ) {
   const statusRef = typeof agentStatus === 'string' ? { value: agentStatus } : agentStatus;
   const codeStatus = { value: opts.codeStatus ?? 'active' };
@@ -55,6 +64,15 @@ function makeDb(
       }
       if (sql.startsWith('DELETE FROM `agent_bindings`')) {
         return { affectedRows: bindings.delete(String(p[0])) ? 1 : 0 };
+      }
+      if (sql === BIND_AGENT_SELECT_FOR_UPDATE_SQL) {
+        const row = bindings.get(String(p[0]));
+        return row === undefined ? [] : [{ agent_id: row.agent_id }];
+      }
+      if (sql === 'SELECT `agent_id` FROM `agent_bindings` WHERE `owner_id` = ?') {
+        if (opts.snapshotBlindOwners?.includes(String(p[0]))) return [];
+        const row = bindings.get(String(p[0]));
+        return row === undefined ? [] : [{ ...row, agent_id: row.agent_id }];
       }
       if (sql.includes('FROM `agent_bindings` WHERE `owner_id`')) {
         const row = bindings.get(String(p[0]));
@@ -317,6 +335,93 @@ describe('AgentBindingsService：注册绑定', () => {
       svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
     ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID, message: '邀请码无效' });
     expect(db.codeStatus.value).toBe('active');
+  });
+
+  it('并发快照竞态（第十三批）：码行 used 分支当前读复查同 ownerId 绑定', async () => {
+    const consumed = async (result: string): Promise<number> => {
+      const metric = metricsRegistry().getSingleMetric('agent_invite_consumed_total') as {
+        get: () => Promise<{ values: Array<{ labels: Record<string, string>; value: number }> }>;
+      };
+      const snap = await metric.get();
+      return snap.values.find((v) => v.labels.result === result)?.value ?? 0;
+    };
+    expect(BIND_AGENT_SELECT_FOR_UPDATE_SQL).toBe(
+      'SELECT `agent_id` FROM `agent_bindings` WHERE `owner_id` = ? FOR UPDATE',
+    );
+    const row = {
+      phone_hash: 'x',
+      phone_masked: '138****0000',
+      source: 'signup',
+      bound_at: new Date(),
+    };
+
+    // 同代理：预检快照盲 ⇒ 锁码行读到 used ⇒ 当前读见同代理绑定 ⇒ already_bound 且计数 already_bound。
+    {
+      const db = makeDb({ u1: { agent_id: 'a', ...row } }, 'active', {
+        codeStatus: 'used',
+        snapshotBlindOwners: ['u1'],
+      });
+      const before = await consumed('already_bound');
+      const usedBefore = await consumed('used');
+      await expect(
+        makeService(db).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+      ).resolves.toEqual({ status: 'already_bound' });
+      expect(db.codeStatus.value).toBe('used');
+      expect(db.claimParams).toEqual([]);
+      expect(db.history).toEqual([]);
+      expect(await consumed('already_bound')).toBe(before + 1);
+      expect(await consumed('used')).toBe(usedBefore);
+    }
+
+    // 异代理：当前读见异代理绑定 ⇒ 11006 邀请码无效 + 计 invalid。
+    {
+      const db = makeDb({ u1: { agent_id: 'old', ...row } }, 'active', {
+        codeStatus: 'used',
+        snapshotBlindOwners: ['u1'],
+      });
+      const before = await consumed('invalid');
+      await expect(
+        makeService(db).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+      ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID, message: '邀请码无效' });
+      expect(db.claimParams).toEqual([]);
+      expect(await consumed('invalid')).toBe(before + 1);
+    }
+
+    // 无绑定：当前读无行 ⇒ 仍 11006 已被使用 + 计 used。
+    {
+      const db = makeDb({}, 'active', { codeStatus: 'used' });
+      const before = await consumed('used');
+      await expect(
+        makeService(db).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+      ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID, message: '邀请码已被使用' });
+      expect(await consumed('used')).toBe(before + 1);
+    }
+  });
+
+  it('INSERT IGNORE 落败同代理分支补计 already_bound（第十三批）', async () => {
+    const metric = metricsRegistry().getSingleMetric('agent_invite_consumed_total') as {
+      get: () => Promise<{ values: Array<{ labels: Record<string, string>; value: number }> }>;
+    };
+    const consumed = async (result: string): Promise<number> =>
+      (await metric.get()).values.find((v) => v.labels.result === result)?.value ?? 0;
+    const db = makeDb(
+      {
+        u1: {
+          agent_id: 'a',
+          phone_hash: 'x',
+          phone_masked: '138****0000',
+          source: 'signup',
+          bound_at: new Date(),
+        },
+      },
+      'active',
+      { codeStatus: 'active', snapshotBlindOwners: ['u1'] },
+    );
+    const before = await consumed('already_bound');
+    await expect(
+      makeService(db).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+    ).resolves.toEqual({ status: 'already_bound' });
+    expect(await consumed('already_bound')).toBe(before + 1);
   });
 
   it('绑定写失败 ⇒ 事务回滚，码仍 active', async () => {
