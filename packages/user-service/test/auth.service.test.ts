@@ -17,6 +17,7 @@ import {
 } from '../src/auth/auth.service';
 import { TokenService, REFRESH_TOKEN_TTL_SECONDS } from '../src/auth/token.service';
 import {
+  ISSUE_SESSION_PAIR_LUA,
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
   ROTATE_SESSION_LUA,
@@ -177,6 +178,17 @@ function fakeRedis() {
         sets.set(kIdx, next);
         store.set(kNewA, { value: sv, expiresAt: now + Number(aTtl) * 1000 });
         store.set(kNewR, { value: sv, expiresAt: now + Number(rTtl) * 1000 });
+        return ['ok'];
+      }
+      if (script === ISSUE_SESSION_PAIR_LUA) {
+        const [kA, kR, kIdx, sv, aTtl, rTtl, aJti, rJti] = rest.map(String) as string[];
+        if (store.has(kIdx)) return ['invalid-state'];
+        const set = sets.get(kIdx) ?? new Set<string>();
+        set.add(aJti);
+        set.add(rJti);
+        sets.set(kIdx, set);
+        store.set(kA, { value: sv, expiresAt: now + Number(aTtl) * 1000 });
+        store.set(kR, { value: sv, expiresAt: now + Number(rTtl) * 1000 });
         return ['ok'];
       }
       if (script !== RECORD_AUTH_FAILURE_LUA) {
@@ -976,9 +988,18 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(repo.create).not.toHaveBeenCalled();
     });
 
-    it('同手机号锁：成功/失败都释放（Lua 条件删）', async () => {
+    it('同手机号锁：成功/失败都释放（Lua 条件删）；成功注册另走一次 ISSUE_SESSION_PAIR_LUA，空码失败在签发前拒绝', async () => {
+      const releasePrefix = "if redis.call('get', KEYS[1]) == ARGV[1]";
+      const releaseCalls = () =>
+        redisMock.eval.mock.calls.filter((c: unknown[]) => String(c[0]).startsWith(releasePrefix))
+          .length;
+      const issueCalls = () =>
+        redisMock.eval.mock.calls.filter((c: unknown[]) => c[0] === ISSUE_SESSION_PAIR_LUA)
+          .length;
+
       await service.register({ phone: '13800000081', password: 'passw0rd', nickname: '阿豆' } as any);
-      expect(redisMock.eval).toHaveBeenCalledTimes(1);
+      expect(releaseCalls()).toBe(1);
+      expect(issueCalls()).toBe(1);
 
       redisMock.eval.mockClear();
       configCache.agentInviteEnabled.mockReturnValue(true);
@@ -986,7 +1007,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await expect(
         service.register({ phone: '13800000082', password: 'passw0rd', nickname: '阿豆' } as any),
       ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID });
-      expect(redisMock.eval).toHaveBeenCalledTimes(1);
+      expect(releaseCalls()).toBe(1);
+      expect(issueCalls()).toBe(0);
     });
 
     it('Redis 异常 ⇒ fail-open，注册照常', async () => {

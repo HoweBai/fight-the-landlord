@@ -6,6 +6,7 @@ import { ErrCode } from '@fight-the-landlord/protocol';
 import { DomainError } from '../http/errors';
 import {
   SESSION_INDEX_TTL_SECONDS,
+  issueSessionPair,
   normalizeSid,
   parseSessionSid,
   readSessionVersion,
@@ -59,6 +60,10 @@ function upstreamError(): DomainError {
  * 两张令牌**都**写入 `session:{jti}`（TTL = 该令牌的剩余有效期），值为会话族 `sid`
  * （旧存量值 `'1'` 视为无 sid），因此都可被吊销。
  * 同时写入用户索引 `session:user:{userId}`（SET，TTL 7d）并在载荷写入 `ver`；
+ * 第十一批起登录/注册签发与 rotate 一样走单段 Lua（`ISSUE_SESSION_PAIR_LUA` /
+ * `ROTATE_SESSION_LUA`），在 Redis 内原子完成会话键/索引/TTL 写入（关闭四条非原子写入的
+ * 半写入/未入索引孤儿会话键窗口）；仅存 EVAL 已执行但响应丢失/超时 ⇒ 503 且会话键可能已写
+ * 但令牌未返回的响应歧义（TTL 自然过期 / revokeAll 清理）；
  * `revokeAll()` 用原子 Lua 删除索引内全部 jti 并递增版本；
  * `revokeFamily()` 按 sid 删除同族全部 jti（含 rotate 遗留旧 access）。
  *
@@ -104,12 +109,15 @@ export class TokenService {
     const refresh = this.sign(user, 'refresh', REFRESH_TOKEN_TTL_SECONDS, ver, familySid);
     const sessionValue = familySid ?? '1';
     try {
-      await Promise.all([
-        this.redis.set(sessionKey(access.jti), sessionValue, 'EX', ACCESS_TOKEN_TTL_SECONDS),
-        this.redis.set(sessionKey(refresh.jti), sessionValue, 'EX', REFRESH_TOKEN_TTL_SECONDS),
-        this.redis.sadd(sessionIndexKey(user.id), access.jti, refresh.jti),
-        this.redis.expire(sessionIndexKey(user.id), SESSION_INDEX_TTL_SECONDS),
-      ]);
+      await issueSessionPair(this.redis, {
+        userId: user.id,
+        accessJti: access.jti,
+        refreshJti: refresh.jti,
+        sessionValue,
+        accessTtl: ACCESS_TOKEN_TTL_SECONDS,
+        refreshTtl: REFRESH_TOKEN_TTL_SECONDS,
+        indexTtl: SESSION_INDEX_TTL_SECONDS,
+      });
     } catch {
       throw upstreamError();
     }

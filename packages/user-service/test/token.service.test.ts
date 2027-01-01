@@ -8,10 +8,12 @@ import {
   REFRESH_TOKEN_TTL_SECONDS,
 } from '../src/auth/token.service';
 import {
+  ISSUE_SESSION_PAIR_LUA,
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
   ROTATE_SESSION_LUA,
   SESSION_INDEX_TTL_SECONDS,
+  issueSessionPair,
   sessionIndexKey,
   sessionVersionKey,
 } from '../src/auth/session-store';
@@ -73,6 +75,20 @@ function fakeRedis() {
       return 1;
     }),
     eval: vi.fn(async (script: string, _numKeys: number, ...args: string[]) => {
+      if (script === ISSUE_SESSION_PAIR_LUA) {
+        const [kA, kR, kIdx, sv, aTtl, rTtl, aJti, rJti, iTtl] = args as string[];
+        if (store.has(kIdx)) return ['invalid-state'];
+        const set = sets.get(kIdx) ?? new Set<string>();
+        set.add(aJti);
+        set.add(rJti);
+        sets.set(kIdx, set);
+        ttl.set(kIdx, Number(iTtl));
+        store.set(kA, sv);
+        ttl.set(kA, Number(aTtl));
+        store.set(kR, sv);
+        ttl.set(kR, Number(rTtl));
+        return ['ok'];
+      }
       if (script === REVOKE_SESSION_FAMILY_LUA) {
         const [indexKey, prefix, sid, accessJti, refreshJti] = args as [
           string,
@@ -155,12 +171,28 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     service = new TokenService(new JwtService({ secret: 'test-secret' }), redis);
   });
 
-  it('access 2h / refresh 7d，写两枚 session:{jti}，并登记用户索引+7d TTL+ver=0', async () => {
+  it('access 2h / refresh 7d：单次 eval（ISSUE_SESSION_PAIR_LUA）签发两枚 session:{jti} + 用户索引+7d TTL+ver=0', async () => {
     const pair = await service.issuePair({ id: 'u1', phone: '13800000000' });
     const access = service.verify(pair.accessToken, 'access');
     const refresh = service.verify(pair.refreshToken, 'refresh');
 
-    expect(redis.set).toHaveBeenCalledTimes(2);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval).toHaveBeenCalledWith(
+      ISSUE_SESSION_PAIR_LUA,
+      3,
+      sessionKey(access.jti),
+      sessionKey(refresh.jti),
+      sessionIndexKey('u1'),
+      access.sid,
+      String(ACCESS_TOKEN_TTL_SECONDS),
+      String(REFRESH_TOKEN_TTL_SECONDS),
+      access.jti,
+      refresh.jti,
+      String(SESSION_INDEX_TTL_SECONDS),
+    );
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.sadd).not.toHaveBeenCalled();
+    expect(redis.expire).not.toHaveBeenCalled();
     expect(access.exp - access.iat).toBe(ACCESS_TOKEN_TTL_SECONDS);
     expect(refresh.exp - refresh.iat).toBe(REFRESH_TOKEN_TTL_SECONDS);
     expect(redis.ttl.get(sessionKey(access.jti))).toBe(ACCESS_TOKEN_TTL_SECONDS);
@@ -190,6 +222,10 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     expect(refresh.ver).toBe(2);
     expect(access.mcp).toBe(true);
     expect(refresh.mcp).toBe(true);
+    expect(access.sid).toBeTruthy();
+    expect(refresh.sid).toBe(access.sid);
+    expect(redis.store.get(sessionKey(access.jti))).toBe(access.sid);
+    expect(redis.store.get(sessionKey(refresh.jti))).toBe(access.sid);
 
     const normal = await service.issuePair({ id: 'u2', phone: '13800000001' });
     expect(service.verify(normal.accessToken, 'access').ver).toBe(0);
@@ -208,6 +244,7 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     });
     const firstRefresh = service.verify(first.refreshToken, 'refresh');
     const firstAccess = service.verify(first.accessToken, 'access');
+    redis.eval.mockClear();
     const rotated = await service.rotate(first.refreshToken);
     expect(rotated.ok).toBe(true);
     if (!rotated.ok) return;
@@ -533,13 +570,79 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     expect(redis.eval).not.toHaveBeenCalled();
   });
 
+  it('issueSessionPair legacy 值 1：直调写两键 1/TTL/索引；issuePairAtVersion 无 sid 同样写 1 且令牌无 sid', async () => {
+    const r = fakeRedis();
+    await expect(
+      issueSessionPair(r, {
+        userId: 'u-leg',
+        accessJti: 'la',
+        refreshJti: 'lr',
+        sessionValue: '1',
+        accessTtl: ACCESS_TOKEN_TTL_SECONDS,
+        refreshTtl: REFRESH_TOKEN_TTL_SECONDS,
+        indexTtl: SESSION_INDEX_TTL_SECONDS,
+      }),
+    ).resolves.toBe('ok');
+    expect(r.store.get(sessionKey('la'))).toBe('1');
+    expect(r.store.get(sessionKey('lr'))).toBe('1');
+    expect(r.ttl.get(sessionKey('la'))).toBe(ACCESS_TOKEN_TTL_SECONDS);
+    expect(r.ttl.get(sessionKey('lr'))).toBe(REFRESH_TOKEN_TTL_SECONDS);
+    expect([...(r.sets.get(sessionIndexKey('u-leg')) ?? [])].sort()).toEqual(['la', 'lr']);
+
+    const svc = new TokenService(new JwtService({ secret: 'test-secret' }), r);
+    const pair = await (
+      svc as unknown as {
+        issuePairAtVersion: (
+          u: { id: string; phone: string },
+          v: number,
+          sid?: string,
+        ) => Promise<{ accessToken: string; refreshToken: string }>;
+      }
+    ).issuePairAtVersion({ id: 'u-leg2', phone: '1' }, 0, undefined);
+    const a = svc.verify(pair.accessToken, 'access');
+    const rf = svc.verify(pair.refreshToken, 'refresh');
+    expect(a.sid).toBeUndefined();
+    expect(rf.sid).toBeUndefined();
+    expect(r.store.get(sessionKey(a.jti))).toBe('1');
+    expect(r.store.get(sessionKey(rf.jti))).toBe('1');
+    expect(r.ttl.get(sessionKey(a.jti))).toBe(ACCESS_TOKEN_TTL_SECONDS);
+    expect(r.ttl.get(sessionKey(rf.jti))).toBe(REFRESH_TOKEN_TTL_SECONDS);
+    expect([...(r.sets.get(sessionIndexKey('u-leg2')) ?? [])].sort()).toEqual(
+      [a.jti, rf.jti].sort(),
+    );
+  });
+
+  it('issuePair 严格响应/非法响应/坏索引类型 ⇒ 503 且不返回令牌、不半写会话键', async () => {
+    for (const raw of [['invalid-state'], ['weird'], null, [], ['ok', 'x'], {}, true]) {
+      const r = fakeRedis();
+      const svc = new TokenService(new JwtService({ secret: 'test-secret' }), r);
+      r.eval.mockResolvedValueOnce(raw);
+      await expect(svc.issuePair({ id: 'u1', phone: '1' }, 0), String(raw)).rejects.toMatchObject({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+      });
+    }
+
+    const r = fakeRedis();
+    const svc = new TokenService(new JwtService({ secret: 'test-secret' }), r);
+    r.store.set(sessionIndexKey('u1'), 'not-a-set');
+    await expect(svc.issuePair({ id: 'u1', phone: '1' }, 0)).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    const sessionKeys = [...r.store.keys()].filter(
+      (k) => k.startsWith('session:') && k !== sessionIndexKey('u1'),
+    );
+    expect(sessionKeys).toHaveLength(0);
+    expect(r.store.get(sessionIndexKey('u1'))).toBe('not-a-set');
+    expect(r.sets.has(sessionIndexKey('u1'))).toBe(false);
+  });
+
   it('Redis 故障：currentVersion/issuePair/rotate/revokeAll 抛 DomainError(UPSTREAM_UNAVAILABLE) 而非裸错', async () => {
     redis.get.mockRejectedValueOnce(new Error('down'));
     await expect(service.currentVersion('u1')).rejects.toMatchObject({
       code: ErrCode.UPSTREAM_UNAVAILABLE,
     });
 
-    redis.set.mockRejectedValueOnce(new Error('down'));
+    redis.eval.mockRejectedValueOnce(new Error('down'));
     await expect(service.issuePair({ id: 'u1', phone: '1' }, 0)).rejects.toMatchObject({
       code: ErrCode.UPSTREAM_UNAVAILABLE,
     });
