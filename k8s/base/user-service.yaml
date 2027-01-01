@@ -55,6 +55,9 @@ spec:
             - name: INTERNAL_SERVICE_TOKEN
               valueFrom: { secretKeyRef: { name: ftl-secrets, key: INTERNAL_SERVICE_TOKEN } }
             - { name: DB_MIGRATIONS_RUN, value: "false" }
+            # 第十批 S3：注册闸冷启 break-glass（可选键；缺键/空串 ⇒ 关；快照到达后按快照）。
+            - name: AUTH_REGISTER_FAIL_CLOSED
+              valueFrom: { configMapKeyRef: { name: ftl-config, key: AUTH_REGISTER_FAIL_CLOSED, optional: true } }
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: 1, memory: 1Gi }

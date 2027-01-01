@@ -183,6 +183,10 @@ services:
       # §5.2 规则 3 + R98：**没有默认值**。未配置 ⇒ 值为空 ⇒ R89/R92 的启动期
       # fail-closed 让服务拒绝启动（宁可起不来，也不要「用仓库里公开的常量」跑起来）。
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-}
+      # 第十批 S3：注册闸冷启 break-glass（仅快照 null 且严格真值 1/true 时按关闭拦截注册；
+      # 拿到快照后以快照为准；有 last-good 快照忽略 env）。空默认透传：未设 ⇒ 空串 ⇒ 关
+      # （既有 fail-open 语义不变）。设置/摘除步骤见 docs/ops/emergency-playbook.md。
+      - AUTH_REGISTER_FAIL_CLOSED=${AUTH_REGISTER_FAIL_CLOSED:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -641,6 +645,11 @@ services:
       # 拿到快照后以快照为准）。空默认透传：未设 ⇒ 空串 ⇒ 关（既有 fail-open 语义不变）。
       # 运维设置/摘除步骤见 docs/ops/emergency-playbook.md（改 .env 后重建 api-gateway）。
       - SITE_MAINTENANCE_FAIL_CLOSED=${SITE_MAINTENANCE_FAIL_CLOSED:-}
+      # 第十批 S3：端闸冷启 break-glass（按端两个独立 env，保留 client.appEnabled/client.h5Enabled
+      # 两键独立；仅快照 null 且对应端 env 严格真值 1/true 时拒绝对应端，拿到快照后按快照 per-key）。
+      # 空默认透传：未设 ⇒ 空串 ⇒ 关（既有 fail-open 不变）。设置/摘除见 emergency-playbook.md。
+      - CLIENT_APP_FAIL_CLOSED=${CLIENT_APP_FAIL_CLOSED:-}
+      - CLIENT_H5_FAIL_CLOSED=${CLIENT_H5_FAIL_CLOSED:-}
       # §5.2：网关注入给下游的身份头之外，WS 代理用它连接 room-service
       # §5.2 规则 3 + R98：**没有默认值**。未配置 ⇒ 值为空 ⇒ R89/R92 的启动期
       # fail-closed 让服务拒绝启动（宁可起不来，也不要「用仓库里公开的常量」跑起来）。

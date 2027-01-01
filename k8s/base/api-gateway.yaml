@@ -69,6 +69,11 @@ spec:
             # 第九批 S3：维护闸冷启 break-glass（可选键；缺键/空串 ⇒ 关）。快照到达后以快照为准。
             - name: SITE_MAINTENANCE_FAIL_CLOSED
               valueFrom: { configMapKeyRef: { name: ftl-config, key: SITE_MAINTENANCE_FAIL_CLOSED, optional: true } }
+            # 第十批 S3：端闸冷启 break-glass（按端两个独立 env；缺键/空串 ⇒ 关；快照到达后按快照 per-key）。
+            - name: CLIENT_APP_FAIL_CLOSED
+              valueFrom: { configMapKeyRef: { name: ftl-config, key: CLIENT_APP_FAIL_CLOSED, optional: true } }
+            - name: CLIENT_H5_FAIL_CLOSED
+              valueFrom: { configMapKeyRef: { name: ftl-config, key: CLIENT_H5_FAIL_CLOSED, optional: true } }
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: 250m, memory: 512Mi }

@@ -10,3 +10,8 @@ data:
   # 第九批 S3：维护闸冷启 break-glass（空串 = 未设/关；仅严格真值 1/true 生效；
   # 拿到配置快照后以快照为准）。运维 patch + rollout restart 步骤见 emergency-playbook.md。
   SITE_MAINTENANCE_FAIL_CLOSED: ""
+  # 第十批 S3：注册闸冷启 break-glass（空串 = 未设/关；仅严格真值 1/true 且快照 null 生效）。
+  AUTH_REGISTER_FAIL_CLOSED: ""
+  # 第十批 S3：端闸冷启 break-glass（按端两个独立 env；空串 = 关；两键独立不变式保留）。
+  CLIENT_APP_FAIL_CLOSED: ""
+  CLIENT_H5_FAIL_CLOSED: ""
