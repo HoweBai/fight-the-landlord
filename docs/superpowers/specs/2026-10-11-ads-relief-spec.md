@@ -250,7 +250,7 @@ find-or-create(userId):
            **条件删索引**（仅当当前值 == 本次观察到的 idx 才 DEL）
            // 悬垂：索引在而记录不在/非 issued ⇒ 视为无凭证（E 裁定）
            // ⚠️ 非条件 DEL 会误删并发胜者刚写入的新索引 ⇒ 同用户瞬时双凭证（违**设计 §2/§3 的单凭证不变量**）——
-           //    两处 DEL 一律条件化（WATCH/MULTI 或 Lua 等价物）
+           //    两处 DEL 一律条件化（WATCH/MULTI 或 Lua 等价物）【2027-01-01 第十批已实现 Lua 等价物：CONDITIONAL_DEL_CLAIM_INDEX_LUA，关闭 N131 单连接 WATCH 交错退化】
   2. nonce = randomBytes(16).toString('base64url')
      SET relief:claim:{nonce} = {userId, date: today(Asia/Shanghai), state:'issued'} EX TTL NX
   3. SET relief:claim:u:{userId} = nonce EX TTL NX
@@ -264,7 +264,7 @@ find-or-create(userId):
            仍败 ⇒ DEL 自家记录后按瞬态失败（GET 503 面，不裸抛）
 ```
 
-- **并发双投（回调侧）规格落定（设计 §4.3 留题）**：done 落定用**条件写**——仅当 `state==='issued'` 时置 done（WATCH/MULTI 或单命令等价形态，实现自选）；竞败一方**不覆盖**胜者 `result`、按其读回的 result 返回 200。金钱正确性由台账 `actionId` 幂等独占不变。
+- **并发双投（回调侧）规格落定（设计 §4.3 留题）**：done 落定用**条件写**——仅当 `state==='issued'` 时置 done（WATCH/MULTI 或单命令等价形态，实现自选）；竞败一方**不覆盖**胜者 `result`、按其读回的 result 返回 200。金钱正确性由台账 `actionId` 幂等独占不变。**【2027-01-01 第十批注记】已改为 `MARK_CLAIM_DONE_LUA`（预读 `readRecord` + Lua 内 cjson/形状/state/字段匹配校验后原子 `SET done EX 172800` + `DEL` 索引；竞败/非 issued/畸形返回 0 no-op）；`findOrCreate` 复用续期 `MULTI EXPIRE` 保留不变，其与并发 markDone 的既有 TTL 缩短窗口不在本批范围（见台账 N131 注记）；真实 Lua 由 opt-in `REDIS_CONTRACT_URL` 契约与权威轮验证。**
 
 **读取故障分类**（r3 🟡-6）：Redis 连接故障 ⇒ 归类「**读取故障（瞬态）**」⇒ 回调 5xx 可重投 / GET 503 级失败；**不得**与「不存在/过期」同归 `claim_invalid`。**丢失/重启**（数据面）⇒ R7 口径（fail-closed，用户重试可恢复）。
 
