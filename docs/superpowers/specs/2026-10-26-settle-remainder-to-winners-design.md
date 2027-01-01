@@ -225,7 +225,7 @@ outbox 条目结构不变；`finalize` 链不变。
 | conformance 复算未同步（分配或抽水基数）⇒ 真栈假红 | D5 强制两处同改，计划中列为独立任务 |
 | 真栈 E/F **不保证**覆盖 R>0 分支（机器人截断是随机局面；E 组预充 ≥12000） | 登记为覆盖限制；判别性由单测合成矩阵承担；不新增造数 |
 | C8 只钉「旧 double 截断实现」；「LRM + double」在协议可达输入下不可观测（P≤S、DDZ 双农民等 raw / PDK 单赢家） | 登记为覆盖限制；BigInt 属硬化项（§1.3），不补非守恒向量 |
-| 指标恒 0 使「残差销毁」面板失去信号 | D9 改为回归哨兵文案；现有告警规则无 residue |
+| 指标恒 0 使「残差销毁」面板失去信号 | D9 改为回归哨兵文案；现有告警规则无 residue（**【2027-01-01 第十一批注记】**已补 `CurrencySettleResidueNonZero` 告警规则：warning + `for: 5m`，`sum by (game_type) (increase(currency_settle_residue_total[10m])) > 0`，runbook 区分防御路径（无赢家/Σraw≤0）与算法回归并按 roomCode/version 查 `currency_ops` 对账；保留历史） |
 | 旧 outbox 条目携带旧 residue 值 | 语义合法，逐条 V3 自洽；不回填 |
 | 抽水额可能因零头 ±1（rake>0 时） | D2 规则统一为「按最终所得抽水」 |
 | **跨部署瞬时 14002（推测，低）**：旧进程已算出旧载荷但未提交，新进程对同 `(room,version)` 重算得不同 entries | 单实例部署 + settle 无持久重算路径（outbox 只重发**已算好**载荷）⇒ 窗口≈0；登记 |

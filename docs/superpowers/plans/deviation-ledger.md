@@ -734,7 +734,7 @@
 - **C8 只钉旧 double 实现**：「LRM + double」在协议可达输入下不可观测（P≤S、DDZ 双农民等 raw /
   PDK 单赢家）；BigInt 属硬化项（spec §1.3/§7）。
 - **监控告警未加**：残差非 0 目前是面板 + ERROR 日志哨兵，无 Prometheus 规则（spec D3 口径）；
-  若要求可报警，另立片加规则并同步 slice-16/18 规则计数。
+  若要求可报警，另立片加规则并同步 slice-16/18 规则计数。**【2027-01-01 第十一批（非增长）注记】**已补 `CurrencySettleResidueNonZero`（warning + `for: 5m`，`sum by (game_type) (increase(currency_settle_residue_total[10m])) > 0`；runbook 区分防御路径（无赢家/Σraw≤0）与算法回归，按 roomCode/version 查 `currency_ops` 对账）；同步 `verify-monitoring.mjs` 与 `slice-16/18/24` 规则计数 44→45（45 条 = 42 类）；保留历史。
 
 ## 血流成河平行玩法片（2026-12-01）
 
