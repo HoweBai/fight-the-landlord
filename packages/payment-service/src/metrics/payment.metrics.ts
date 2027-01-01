@@ -17,7 +17,7 @@
  *  `payment_order_pending{state}`（pending_pay/paid_uncredited）·
  *  `payment_fundop_pending{op}`（pay/withdraw_hold/withdraw_rb/refund_hold/refund_rb）·
  *  `payment_fundop_oldest_age_seconds{op}` · `payment_fundop_retry_total{op}` ·
- *  `payment_refund_total{result}`（applied/approved/rejected/channel_fail）·
+ *  `payment_refund_total{result}`（applied/approved/rejected/channel_fail/cas_miss）·
  *  `payment_withdraw_pending{state}`（pending/approved）·
  *  `payment_withdraw_oldest_age_seconds{state}` ·
  *  `payment_outbound_fail_total{api}`（wap_pay/query/refund/close）·
@@ -123,7 +123,7 @@ export const paymentFundopRetryTotal: ReturnType<typeof createCounter> = createC
 );
 
 /**
- * `payment_refund_total{result}`（§2.6·6 逐字；`result` ∈ `applied/approved/rejected/channel_fail`）。
+ * `payment_refund_total{result}`（§2.6·6；`result` ∈ `applied/approved/rejected/channel_fail/cas_miss`——第十二批新增 `cas_miss`：渠道退款已成功但本地 CAS `approved→refunded` 失手且实际态非 refunded ⇒ 需人工对账；`refunded` 幂等重放不计）。
  *
  * **写点 = T11 `refund/refund.service.ts`**（每笔退款在其生命周期的四个事件点各恰一计）：
  *  - `applied`  —— 申请**受理**（行已落库；含 hold 明确失败 ⇒ `failed` 的行——申请动作发生过）；
@@ -134,7 +134,7 @@ export const paymentFundopRetryTotal: ReturnType<typeof createCounter> = createC
  */
 export const paymentRefundTotal: ReturnType<typeof createCounter> = createCounter(
   'payment_refund_total',
-  'Refund lifecycle events by result (applied / approved / rejected / channel_fail)',
+  'Refund lifecycle events by result (applied / approved / rejected / channel_fail / cas_miss)',
   ['result'],
 );
 

@@ -69,11 +69,19 @@ import { UNRESOLVED_HOLDING_SQL } from '../withdraw/withdraw.service';
  *  仍未知 ⇒ 刷新标记（缀时刻）；`reviewed_at` 起 **>72h** 停自动（纯人工——手册纪律：驳回前
  *  先核渠道后台）。
  *
- * ─── CAS 失手（渠道已成为事实、但本地行已被他方处置）─────────────────────────
+ * ─── CAS 失手（渠道已成为事实、但本地行已被他方处置；第十二批对账化）─────────────
  *  渠道成功 → `UPDATE … WHERE refund_no=? AND status='approved'`；affected=0 且现状非 `refunded`
- *  ⇒ 不误置任何态（行保住他方写入的终态），把渠道单号写进 `last_error` 作对账线索 + error 级
- *  日志转人工（此为残余竞争窗——claim 只串行化本地迁移、不串行化外部渠道调用；登记见
- *  progress.md T11 行）。返回**实际态**（管理面「200 返回实际态」口径）。
+ *  ⇒ 不误置任何态（行保住他方写入的终态）：
+ *  - **先** `payment_refund_total{result="cas_miss"}` 计数 + error 级日志（含渠道单号/实际态）；
+ *  - **再** try/catch 把 `cas_miss: 渠道退款已成功（channel_refund_no=…）但本地行已被处置为
+ *    <current>——需人工对账` 写入 `last_error`（`REFUND_ROLLBACK_LAST_ERROR_SQL` 带守卫：不覆盖已有
+ *    `cas_miss:%`；写失败只 warn，不改变返回实际态）；
+ *  - `current==='refunded'` 幂等重放不计 `cas_miss`、不写 note；
+ *  - `SELECT_REJECTING_SQL` 排除 `cas_miss:%` 的 `rejecting` 行（退出循环⑦自动回滚，保持
+ *    rejecting + 金币冻结 + 占槽转人工，防「渠道已退 + 自动 refund_rb」确定双付）；
+ *  - 不自动重退/不自动回滚渠道事实/不自动改本地态；管理页退款视图不返回 `last_error`（runbook
+ *    走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`）。
+ *  返回**实际态**（管理面「200 返回实际态」口径）。
  *
  * ─── 循环 ⑥⑦⑧（§3.4 + v1.1.4 §3.3）──────────────────────────────────────────
  *  ⑥ `resolveHolding()`：全部 `holding` 行同锚重放 `refund:<no>`（成功 ⇒ `pending` 记
@@ -453,10 +461,20 @@ export class RefundService {
     const current = await this.readStatus(no);
     if (current === 'refunded') return { done: true, status: 'refunded' }; // 幂等重放面（他方已落同一事实）
     const note = truncateTo255(
-      `渠道退款已成功（channel_refund_no=${res.data.tradeNo ?? 'null'}）但本地行已被处置为 ${current}——需人工对账`,
+      `${REFUND_CAS_MISS_MARKER} 渠道退款已成功（channel_refund_no=${res.data.tradeNo ?? 'null'}）但本地行已被处置为 ${current}——需人工对账`,
     );
-    await this.dataSource.query(REFUND_ROLLBACK_LAST_ERROR_SQL, [note, no]);
+    // 先计数 + error 日志（即使后续 DB 摘要写失败，也必触发 PaymentRefundCasMiss 告警）。
+    paymentRefundTotal.labels('cas_miss').inc();
     this.logger.error(`🔴 退款 ${no} CAS 失手：${note}`);
+    try {
+      await this.dataSource.query(REFUND_ROLLBACK_LAST_ERROR_SQL, [note, no]);
+    } catch (err) {
+      this.logger.warn(
+        `退款 ${no} CAS 失手对账摘要写入失败（不阻断返回实际态）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
     return { done: true, status: current };
   }
 
@@ -652,16 +670,17 @@ export const REFUND_CHANNEL_LAST_ERROR_SQL =
 export const REFUND_ROLLBACK_TO_REJECTED_SQL =
   "UPDATE `payment_refunds` SET `status`='rejected', `active_slot`=NULL WHERE `refund_no`=? AND `status`='rejecting'";
 
-/** 回滚非成功 / CAS 失手的 `last_error` 摘要（§2.3 写点：refunds=渠道退款失败摘要；无守卫——两路共用）。参数 `[message, no]`。 */
-export const REFUND_ROLLBACK_LAST_ERROR_SQL = 'UPDATE `payment_refunds` SET `last_error`=? WHERE `refund_no`=?';
+/** 回滚非成功 / CAS 失手的 `last_error` 摘要（§2.3 写点：refunds=渠道退款失败摘要；第十二批守卫：不覆盖已有 `cas_miss:` 对账线索）。参数 `[message, no]`。 */
+export const REFUND_ROLLBACK_LAST_ERROR_SQL =
+  "UPDATE `payment_refunds` SET `last_error`=? WHERE `refund_no`=? AND (`last_error` IS NULL OR `last_error` NOT LIKE 'cas_miss:%')";
 
 /** 循环⑥候选（全部 `holding`；先老后新）。 */
 export const SELECT_REFUND_HOLDING_SQL =
   "SELECT `refund_no`, `user_id`, `coins` FROM `payment_refunds` WHERE `status` = 'holding' ORDER BY `created_at` ASC, `id` ASC";
 
-/** 循环⑦候选（`rejecting` = 「已 claim 未落账」集合；见类头偏离登记）。 */
+/** 循环⑦候选（`rejecting` = 「已 claim 未落账」集合；见类头偏离登记；第十二批：排除已有 `cas_miss:` 对账线索的行——渠道已退，自动 refund_rb 会造成确定双付，保留 rejecting/冻结金币/占槽转人工）。 */
 export const SELECT_REJECTING_SQL =
-  "SELECT `refund_no`, `user_id`, `coins` FROM `payment_refunds` WHERE `status` = 'rejecting' ORDER BY `created_at` ASC, `id` ASC";
+  "SELECT `refund_no`, `user_id`, `coins` FROM `payment_refunds` WHERE `status` = 'rejecting' AND (`last_error` IS NULL OR `last_error` NOT LIKE 'cas_miss:%') ORDER BY `created_at` ASC, `id` ASC";
 
 /**
  * 循环⑧候选（v1.1.4 §3.3 未知结果收敛）：`approved` + `unknown:` 标记 + `reviewed_at` 72h 窗内；
@@ -712,6 +731,9 @@ export const REFUND_RETRY_BACKOFF_MS: readonly number[] = [1_000, 5_000, 30_000,
  * 失败）⇒ 结果未定 ⇒ 扫描低频重放收敛；**明确**失败（业务响应/本地配置缺失）不带此前缀。
  */
 export const REFUND_UNKNOWN_MARKER = 'unknown:';
+
+/** CAS 失手对账线索前缀（第十二批；`last_error LIKE 'cas_miss:%'` 可检索；不覆盖 unknown: 语义）。 */
+export const REFUND_CAS_MISS_MARKER = 'cas_miss:';
 
 /** 渠道失败分类（v1.1.4 §3.3）：未知（无可信业务响应）/ 明确（业务响应或本地配置缺失）。 */
 export type ChannelFailureClass = 'unknown' | 'definite';
