@@ -319,7 +319,7 @@
 | L4 | 低 | Task 5 的 grep 残留自检早于 Task 6 文档同步，时点必命中 | 已改：Task 5 只 grep `tools/conformance/src`/`scripts`/`deploy`；含 `docs/` 的全仓 grep 移到 Task 6 文档同步完成后。 |
 | L5 | 低 | design.md §11.2 实为错误码表非残余节；旧邀请码 spec 不做清单在 §1、残余在 §6、H3 审查记录在 §8 | 已改 spec §1.1/§7 与计划 Task 3/9：S1 文档指向旧 spec §1/§6/审查记录；design.md 残余写 §5.1/§7.1/§7.2/§7.7，不再写 §11.2；S3 残余并入 §5.1/§7.1 同段。 |
 | L6 | 低 | post-payment-handoff `:35`「告警 runbook 5 条」漏改 | 已加 Task 6：`:35` 改 6 条；`:34` 退款审批已知形态补 cas_miss/U7/管理页不显示。 |
-| L7 | 低 | proxy.gateway 测试等待 25ms 与 KICK_DISCONNECT_GRACE_MS 竞态易 flaky；`peerSockets` 历史数组不会被清空 | 已改 Task 8：等待 ≥35ms（沿用既有约定）；断言 `gateway['peerSockets'].size === 0`。 |
+| L7 | 低 | proxy.gateway 测试等待 25ms 与 KICK_DISCONNECT_GRACE_MS 竞态易 flaky；`peerSockets` 历史数组不会被清空 | 已改 Task 8：等待 ≥35ms（沿用既有约定）；断言被踢三连接的 peer 被清、user-2 的 `client-4` 保留（`size===1`）。 |
 | L8 | 低 | spec D9 写不存在的 `SESSION_REVOCATION_REASON` 符号；runbook 未提示 cas_miss rejecting 与 PaymentFundOpStalled 共响 | 已改 spec D9 为 `SessionRevocationEventReason`；YAML runbook/first-deploy/计划补「cas_miss rejecting 滞留同时触发 PaymentFundOpStalled 属设计使然」，verify-monitoring needle 增 `PaymentFundOpStalled`。 |
 
 另 reviewer 核实既有测试影响：S1 仅 `auth.service.test.ts:991-1014` 需迁移（按 `register:phone:` / `register:pending:` 完整键前缀区分脚本计数，注意两者共同前缀 `register:p`）；S2 仅 pinned SQL `:153` 与 `:160-162` 必红（Fake 分支需同步守卫/过滤）；S3 既有测试无额外红项但 `device-bindings.service.test.ts` fakeRedis 必须补 `publish` 防假绿；新 import 需全被使用（`noUnusedLocals`）避免 lint 红。以上均已纳入 Task 2/4/7 步骤。
@@ -338,14 +338,32 @@ reviewer 核实：改动全在 spec §7 清单内；无协议/配置/迁移/RPC/
 
 ## 执行状态
 
-- [ ] Task 1（S1a）currency 契约测试
-- [ ] Task 2（S1b）pending userId 幂等（所有注册路径）+ 测试
-- [ ] Task 3（S1c）S1 文档注记
-- [ ] Task 4（S2a）cas_miss 标记/计数/两条 SQL 守卫 + 测试
-- [ ] Task 5（S2b）告警规则 + 机械闸/计数同步
-- [ ] Task 6（S2c）S2 文档同步
-- [ ] Task 7（S3a）user-service 解绑踢线事件 + 测试
-- [ ] Task 8（S3b）api-gateway 解析/踢线 + 测试
-- [ ] Task 9（S3c）S3 文档/台账同步
-- [x] Task 10 独立代码审查 + 修复
-- [ ] Task 11 全量验证 + 收尾
+- [x] Task 1（S1a）currency 契约测试 — `de71fd2`
+- [x] Task 2（S1b）pending userId 幂等（所有注册路径）+ 测试 — `fa00016`
+- [x] Task 3（S1c）S1 文档注记 — `71a33de`
+- [x] Task 4（S2a）cas_miss 标记/计数/两条 SQL 守卫 + 测试 — `248f08f`
+- [x] Task 5（S2b）告警规则 + 机械闸/计数同步 — `7cf436f`
+- [x] Task 6（S2c）S2 文档同步 — `f7c7c3e`
+- [x] Task 7（S3a）user-service 解绑踢线事件 + 测试 — `8742fca`
+- [x] Task 8（S3b）api-gateway 解析/踢线 + 测试 — `8d16de6`
+- [x] Task 9（S3c）S3 文档/台账同步 — `67cba21`
+- [x] Task 10 独立代码审查 + 修复 — `49a1307`（Critical 0 / Important 0 / Minor 7 全修）
+- [x] Task 11 全量验证 + 收尾 — 本提交
+
+### 全量验证结果（最终实现 HEAD `49a1307` 后执行；工作区干净）
+
+- 测试/lint（全部 EXIT 0）：
+  - protocol：46 文件 / 564 passed；lint（tsc）通过
+  - user-service：41 passed + 1 skipped 文件（42）/ 694 passed + 4 skipped；lint 通过
+  - api-gateway：33 passed + 1 skipped 文件（34）/ 626 passed + 1 skipped；lint 通过
+  - apps/client：191 passed + 2 skipped 文件（193）/ 2664 passed + 2 skipped；`vue-tsc --noEmit` 通过
+  - config-service：28 passed + 1 skipped 文件（29）/ 567 passed + 3 skipped；lint 通过
+  - shared：74 文件 / 886 passed + 1 文件 / 1 passed（hz-performance）= 887 passed；lint 通过
+  - payment-service：19 文件 / 476 passed；lint 通过
+  - room-service：75 文件 / 1277 passed；lint 通过
+  - robot-service：19 文件 / 160 passed；lint 通过
+  - currency-service：56 passed + 1 skipped 文件（57）/ 658 passed + 3 skipped；lint 通过
+  - tools/conformance：8 文件 / 85 passed；lint（tsc）通过
+- 静态闸/探针（全部通过）：`node scripts/verify-monitoring.mjs` = **340 checks passed**（基线 318，+22）；`node scripts/verify-admin-static.mjs` = 1231 checks passed；`node scripts/admin-players-probe.mjs` = all checks passed；`node scripts/admin-config-tabs-probe.mjs` = all checks passed；`node scripts/verify-k8s-manifests.mjs` = 99 文档通过；`node scripts/ledger-counts.mjs` = §0 与 §1.x 逐区一致。
+- 残留计数 grep 自证：`tools/conformance/src`、`scripts/`、`deploy/` 仅余第十一批历史注释命中 45/42；无过期规则计数固化点。
+- 环境边界（本机无 Docker/Redis/真栈）：`REDIS_CONTRACT_URL` opt-in 契约（user-service / api-gateway / config-service / currency-service 跳过项）skip；未跑真栈 conformance（slice-16/18/24 规则计数与 slice-32 并发由权威轮）、未跑 promtool、未跑真浏览器/未做真库 `LIKE`/时间边界验证；slice-32 既有契约未改动（S1 未改协议/接口）；均已在 spec §5/§6 登记。静态探测/Gate 全通过。
