@@ -361,3 +361,16 @@ return { accessToken: access.token, refreshToken: refresh.token };
 | L6 | 低 | RENEW 未校验 `EXPIRE` 返回值（理论极窄过期边界） | 已改 D2/§3.1.1/§4.1：两键 `EXPIRE` 返回值均须为 1 才返回 1，否则 0；fake/静态断言同步（`e1 == 1 and e2 == 1`）。 |
 
 修订后进入实现计划与计划对抗审查。
+
+### 代码审查记录（2027-01-01，独立 reviewer，范围 `dca9d8e..bc4c76e` + Minor 修复 `863d3b9`）
+
+结论：**Critical 0 / Important 0 / Minor 4（M-1–M-4）**，已全部处置（`863d3b9`）：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M-1 | Minor | `2026-12-31-session-sid-family-design.md` D10 行 ③ 仍写「`issuePairAtVersion` 四条写入非原子」，缺第十一批注记（§5/:405 已补） | `863d3b9` 在 D10 ③ 追加「第十一批注记 · 本项已关闭」（单段 `ISSUE_SESSION_PAIR_LUA`；保留快照版本语义/EVAL 响应歧义等残余；真实 Lua 由 opt-in 契约/权威轮验证）。 |
+| M-2 | Minor | `2026-10-11-ads-relief-design.md:123` 第十一批注记插在第十批粗体闭合前，形成连续 4 个 `*` 破坏 Markdown 粗体 | `863d3b9` 调整为第十批注记先闭合粗体、第十一批注记以普通括号文本追加，保留原文。 |
+| M-3 | Minor | opt-in 真实 Redis 续期契约的 `badRaws` 缺「尾随垃圾」「非法 result 枚举」，且 userId 失配子例未再断言 TTL <=60 | `863d3b9` 补 `result:'weird'` 与尾随垃圾 JSON 样例，并在 userId 失配 eval 后补 TTL 区间断言。 |
+| M-4 | Minor | `auth.service.test.ts` ISSUE fake 丢弃 `iTtl`（索引 TTL 由 token/session-store 测试兜底）；手机锁释放迁移后未再约束 eval 总次数 | `863d3b9` 在成功注册/空码失败分支分别补 `redisMock.eval` 总次数断言 2 / 1（保留按脚本精确计数）。 |
+
+核实通过项（reviewer）：S1 `RENEW_CLAIM_LUA` 文本/参数/零点写入/EXPIRE 校验/fake 逐条一致/测试判别力/有界收敛/修复 H1/M1–M7/L1–L6；S2 `ISSUE_SESSION_PAIR_LUA`/`issueSessionPair`/严格解析/503 映射/快照版本语义与键值 TTL 语义/测试迁移保判别力/opt-in 契约；S3 规则 YAML 语法与名集/头注/计数/谓词/结构断言/非 global 断言/文档注记与全仓 44 残留审计；无越界/无弱化既有断言/tsc 通过。全量验证结果见实现计划「执行状态」。

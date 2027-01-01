@@ -174,13 +174,35 @@
 
 ## 执行状态
 
-- [x] Task 1（S1a）`RENEW_CLAIM_LUA` + `findOrCreate` 复用分支 + FakeRedis 续期语义 + 单测
-- [x] Task 2（S1b）opt-in 真实 Redis 契约（续期）
-- [x] Task 3（S1c）S1 文档注记（N131 / ads-relief spec & design）
-- [x] Task 4（S2a）`ISSUE_SESSION_PAIR_LUA` + `issueSessionPair` + session-store 单测
-- [x] Task 5（S2b）`TokenService.issuePairAtVersion` 迁移 + token/auth 测试
-- [x] Task 6（S2c）opt-in 真实 Redis 契约（issueSessionPair）
-- [x] Task 7（S2d）S2 文档注记（design.md §5.1/§11、R28、旧 spec/plan）
-- [x] Task 8（S3a）告警规则 + 机械闸（verify-monitoring + conformance 断言同步）
-- [x] Task 9（S3b）运维/设计/台账文档同步
-- [ ] Task 10 代码审查 + 全量验证（进行中：审查 0 Critical / 0 Important / 4 Minor 已修）
+- [x] 前置：spec + 实现计划（含设计/计划对抗审查处置）— `e3f5cf7`
+- [x] Task 1（S1a）`RENEW_CLAIM_LUA` + `findOrCreate` 复用分支 + FakeRedis 续期语义 + 单测 — `5759f46`
+- [x] Task 2（S1b）opt-in 真实 Redis 契约（续期）— `ad83635`
+- [x] Task 3（S1c）S1 文档注记（N131 / ads-relief spec & design）— `4d2eedc`
+- [x] Task 4（S2a）`ISSUE_SESSION_PAIR_LUA` + `issueSessionPair` + session-store 单测 — `a614f2e`
+- [x] Task 5（S2b）`TokenService.issuePairAtVersion` 迁移 + token/auth 测试 — `60a085e`
+- [x] Task 6（S2c）opt-in 真实 Redis 契约（issueSessionPair）— `a6a4747`
+- [x] Task 7（S2d）S2 文档注记（design.md §5.1/§11、R28、旧 spec/plan）— `ba8f4d5`
+- [x] Task 8（S3a）告警规则 + 机械闸（verify-monitoring + conformance 断言同步）— `309f86c`
+- [x] Task 9（S3b）运维/设计/台账文档同步 — `bc4c76e`
+- [x] Task 10 代码审查 + Minor 修复 + 全量验证 — `863d3b9`；本记录提交见本节/spec §8
+
+### 代码审查记录（独立 reviewer，范围 `dca9d8e..bc4c76e` + Minor 修复 `863d3b9`）
+
+结论：**Critical 0 / Important 0 / Minor 4（M-1–M-4）**，均在 `863d3b9` 修复或处置（M-1 session-sid-family D10 补第十一批注记；M-2 ads-relief design 粗体闭合顺序；M-3 真实 Redis 续期契约补尾随垃圾/非法 result/TTL 断言；M-4 auth.service 测试补 eval 总次数断言）。核实通过项与完整清单见 spec §8「代码审查记录」。
+
+### 全量验证结果（最终 HEAD `863d3b9` 后复跑/定向验证，工作区干净）
+
+- `packages/protocol`：test 46 files / 564 passed；lint 通过。
+- `packages/user-service`：test 40 passed | 1 skipped（672 passed | 4 skipped；含 opt-in Redis 契约 4 skipped）；lint 通过。
+- `packages/api-gateway`：test 33 passed | 1 skipped（625 passed | 1 skipped；既有 Redis 契约 skip）；lint 通过。
+- `apps/client`：test 191 passed | 2 skipped（2664 passed | 2 skipped）；lint（vue-tsc）通过。
+- `packages/config-service`：test 28 passed | 1 skipped（567 passed | 3 skipped）；lint 通过。
+- `packages/shared`：test 74 files / 886 passed + 1 file / 1 passed；lint 通过。
+- `packages/payment-service`：test 19 files / 470 passed；lint 通过。
+- `packages/room-service`：test 75 files / 1277 passed；lint 通过。
+- `packages/robot-service`：test 19 files / 160 passed；lint 通过。
+- `packages/currency-service`：test 56 passed | 1 skipped（655 passed | 3 skipped；含 opt-in claim Redis 契约 3 skipped）；lint 通过。
+- `tools/conformance`：test 8 files / 85 passed；lint/tsc 通过（本机无 Docker 不跑真栈切片；仅同步规则计数/名集断言）。
+- 脚本：`verify-admin-static.mjs` 1231 checks passed；`admin-players-probe.mjs` all checks passed；`admin-config-tabs-probe.mjs` all checks passed；`verify-monitoring.mjs` 318 checks passed；`verify-k8s-manifests.mjs` 通过（99 个文档）。
+- 环境边界：首次全量串行时因本机负载出现 protocol/config-service/api-gateway/room-service 测试 hook/源码闸超时（非 diff 引入）；单独串行重跑全部通过（recorded above）。本机无 `REDIS_CONTRACT_URL`（无 Redis）⇒ user-service 4 条、currency-service 3 条真实 Lua 契约 skip；无 Docker 不跑真栈 conformance/真容器；真实 Lua/规则语法由有 Redis 环境/权威轮验证。
+- 工作区干净；未推送/未部署/未打 tag/未合并 master。
