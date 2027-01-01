@@ -227,18 +227,49 @@
 
 ## 执行状态
 
-- [ ] Task 1（S1a）`session-store.ts` rotate Lua
-- [ ] Task 2（S1b）`TokenService.rotate` 重写 + 测试
-- [ ] Task 3（S1c）logout↔rotate 交错测试
-- [ ] Task 4（S1d）S1 opt-in 契约
-- [ ] Task 5（S1e）S1 文档注记
-- [ ] Task 6（S2a）conditionalDelIdx Lua
-- [ ] Task 7（S2b）markDone Lua
-- [ ] Task 8（S2c）S2 opt-in 契约
-- [ ] Task 9（S2d）S2 文档注记
-- [ ] Task 10（S3a）fail-closed-env 抽取
-- [ ] Task 11（S3b）ClientGateService fail-closed + 测试
-- [ ] Task 12（S3c）registerEnabled fail-closed + 测试
-- [ ] Task 13（S3d）部署物料
-- [ ] Task 14（S3e）S3 文档与机械闸
-- [ ] Task 15 代码审查 + 修复 + 全量验证
+- [x] Task 1（S1a）`session-store.ts` rotate Lua — `a6f7256`
+- [x] Task 2+3（S1b/S1c）`TokenService.rotate` 重写 + fake 迁移 + 接口层交错用例 — `1036866`
+- [x] Task 4（S1d）S1 opt-in 真实 Redis 契约 — `80b2c20`
+- [x] Task 5（S1e）S1 文档注记（R28/旧 spec/design §5.1/§11）— `c553e38`
+- [x] Task 6（S2a）conditionalDelIdx Lua + FakeRedis eval — `ee455ce`
+- [x] Task 7（S2b）markDone Lua + 测试迁移/补齐 + ad-callback/relief 同步 — `bf54d5c`
+- [x] Task 8（S2c）S2 opt-in 真实 Redis 契约 — `338d198`
+- [x] Task 9（S2d）S2 文档注记（N131/ads spec/design）— `7039100`
+- [x] Task 10（S3a）`fail-closed-env` 抽取 + `SiteGateService` 复用 — `ab94bce`
+- [x] Task 11（S3b）`ClientGateService` 按端两 env fail-closed + HTTP/WS 测试 — `1f189f2`
+- [x] Task 12（S3c）`ConfigCacheService.registerEnabled` fail-closed + 集成测试 — `2e40d4e`（测试类型/导入修正 `eabe24e`）
+- [x] Task 13（S3d）部署物料（compose 三行 / configmap 三键 / 两 Deployment 引用）— `503bd8f`
+- [x] Task 14（S3e）S3 文档与机械闸（design/playbook/first-deploy/旧 spec/台账/NEW_ENVS）— `626f744`
+- [x] Task 15 代码审查 + Minor 修复 + 全量验证 — 审查/补测提交 `d3c5d79`；本节及 spec §8 记录见本提交
+
+### 代码审查记录（独立 reviewer，范围 `a3aa483..d3c5d79`）
+
+结论：**Critical 0 / Important 0 / Minor 8（M1–M8）**；均在 `d3c5d79` 修复或处置（M7 为本计划/spec 记录提交）：
+
+- M1：补 `findOrCreate` 条件删 `eval` reject / 严格响应非法（`null`/`''`/`'01'`/`2`/`-1`/`1.5`/`{}`/`true`）直测 ⇒ `ClaimTransientError` 且索引/记录不改、无孤儿。
+- M2：`claim.service.test.ts` 头注/两交错用例标题与 `fake-currency-db.ts` T12 头注同步 Lua 化现状（原 WATCH/EXEC 两窗口合并为 eval 观察值比对层；保留 watch/multi/exec 通用语义 + 续期 MULTI 说明）。
+- M3：`session-store.test.ts` fake 重放改用未见 `x1/x2` 并断言新键不存在、索引与 TTL 不变。
+- M4：`client-gate.service.test.ts` 补 `CLIENT_H5_FAIL_CLOSED=''` + null 放行无 warn；socket 快照优先用例在删 env 后重建网关，真正覆盖「env 未设 + 快照 false」；新 describe 还原 `INTERNAL_SERVICE_TOKEN`。
+- M5：`config-cache.test.ts` 新 describe 保存/还原宿主 `CONFIG_SYNC_*` 原值。
+- M6：playbook 维护小节断句顺序修正（把注册/端闸指引移到维护句之后）。
+- M7：本计划执行状态与 spec §8 代码审查记录落盘（本提交）。
+- M8：`session-store.ts` 多余空行清理；socket 既有 `INTERNAL_SERVICE_TOKEN` 未还原属既有写法（新 describe 已自还原，登记）。
+
+核实通过项（reviewer）：S1 Lua 文本/参数/严格解析/错误映射/并发串行序/legacy/ver/mcp/sid/TTL/索引/旧 access 保留与测试覆盖；S2 两脚本/预读+Lua 校验/fake 口径一致/竞败不覆盖/并发/静态断言/`ad-callback` 落序迁移；S3 三 env 严格解析/两键独立/快照优先/last-good/启动与按端限频 warn 首次必打不回显值/HTTP+WS+注册集成/既有维护闸与导出兼容/测试隔离；部署三 env 与文档/机械闸一致；无偷带无关改动。
+
+### 全量验证结果（最终 HEAD 后复跑，`a3aa483..` 之外无改动）
+
+- `packages/protocol`：test 46 files / 564 passed；lint 通过。
+- `packages/user-service`：test 40 passed | 1 skipped（665 passed | 3 skipped；含 opt-in rotate Redis 契约 3 skipped）；lint 通过。
+- `packages/api-gateway`：test 33 passed | 1 skipped（625 passed | 1 skipped；既有 session-revocation Redis 契约 skip）；lint 通过。
+- `apps/client`：test 191 passed | 2 skipped（2664 passed | 2 skipped）；`vue-tsc --noEmit` 通过。
+- `packages/config-service`：test 28 passed | 1 skipped（567 passed | 3 skipped）；lint 通过。
+- `packages/shared`：test 74 files / 886 passed + hz-performance 1 file / 1 passed；lint 通过；`design-md-ai-rollout.gate.test.ts` 8 passed。
+- `packages/payment-service`：test 19 files / 470 passed（首轮与其它大包并行时 3 文件环境性失败，单独复跑全绿，登记环境边界）；lint 通过。
+- `packages/room-service`：test 75 files / 1277 passed；lint 通过。
+- `packages/robot-service`：test 19 files / 160 passed；lint 通过。
+- `packages/currency-service`：test 56 passed | 1 skipped（643 passed | 2 skipped；含 opt-in claim Redis 契约 2 skipped；并行全量曾出现 3 文件环境性失败，单独/串行复跑全绿，登记环境边界）；lint 通过。
+- `tools/conformance`：test 8 files / 85 passed；lint/tsc 通过（本机无 Docker 不跑真栈切片）。
+- 脚本：`verify-admin-static.mjs` 1231 checks passed；`admin-players-probe.mjs` all checks passed；`admin-config-tabs-probe.mjs` all checks passed；`verify-monitoring.mjs` 303 checks passed；`verify-k8s-manifests.mjs` 通过（99 docs）。
+- 边界：本机无 `REDIS_CONTRACT_URL`（无 Redis），user-service 3 条与 currency-service 2 条真实 Lua 契约 skip；无 Docker 不跑真栈 conformance / 真容器；真实 Lua 由有 Redis 环境/权威轮执行契约验证。
+- 工作区干净；未推送/未部署/未打 tag/未合并 master。

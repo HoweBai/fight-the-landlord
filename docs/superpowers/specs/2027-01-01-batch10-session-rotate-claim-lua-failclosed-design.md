@@ -412,3 +412,20 @@ return 1
 | L7 | 低 | 范围外既有竞态：`findOrCreate` 复用续期 MULTI EXPIRE 可能把并发落定的 done TTL 缩短到 900 | 不在本批修（遵守 `findOrCreate` 不变）；已在 D9/§5 S2/N131 计划注记显式声明不随 Lua 化关闭，避免误称残余全关。 |
 
 修订后进入实现计划与计划对抗审查。
+
+### 代码审查记录（2027-01-01，独立 reviewer，范围 `a3aa483..d3c5d79`）
+
+结论：**Critical 0 / Important 0 / Minor 8（M1–M8）**，已全部处置：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | S2 `findOrCreate` 的 `eval` reject 与条件删严格响应负例缺直测 | `d3c5d79` 在 `③ findOrCreate` 补 reject/null/''/'01'/2/-1/1.5/{}/true 用例 ⇒ `ClaimTransientError` 且不改索引/不建新记录/无孤儿。 |
+| M2 | Minor | `claim.service.test.ts` 与 `fake-currency-db.ts` 头注/两交错用例标题仍描述已移除 WATCH/EXEC 两层 | `d3c5d79` 同步为 Lua eval 观察值比对层说明（保留 fake watch/multi/exec 通用语义与续期 MULTI 说明），用例标题改准。 |
+| M3 | Minor | S1 fake 重放断言复用 `a2/r2` 偏弱 | `d3c5d79` 改用未见 `x1/x2` 并断言不存在、索引与 TTL 不变。 |
+| M4 | Minor | 端闸测试缺 `CLIENT_H5_FAIL_CLOSED=''` 断言；socket 快照优先用例删除 env 后未重建网关、标题名不副实 | `d3c5d79` 补 h5 空串 + null 无 warn 放行；socket 删 env 后重建网关真正覆盖「env 未设 + 快照 false」；新 describe 还原 `INTERNAL_SERVICE_TOKEN`。 |
+| M5 | Minor | `config-cache.test.ts` 新 describe 未还原宿主 `CONFIG_SYNC_*` 原值 | `d3c5d79` 保存/还原两枚宿主 env 原值。 |
+| M6 | Minor | playbook 维护小节插入句打断冒号句 | `d3c5d79` 调整顺序。 |
+| M7 | Minor | 计划执行状态与 spec 代码审查记录未落盘 | 本提交补全。 |
+| M8 | Minor | `session-store.ts` 多余空行；socket 新 describe 亦设 `INTERNAL_SERVICE_TOKEN`（既有写法） | `d3c5d79` 清理空行；新 describe 已还原，既有写法登记。 |
+
+核实通过项（reviewer）：S1 脚本文本/参数/严格解析/错误映射/并发串行序/legacy/ver/mcp/sid/TTL/索引/旧 access 保留与测试；S2 两脚本/预读+Lua 校验/fake 口径一致/竞败不覆盖/并发/静态断言/`ad-callback` 落序迁移；S3 三 env 严格解析/两键独立/快照优先/last-good/启动与按端 5s 限频 warn/HTTP+WS+注册集成/既有维护闸兼容/测试隔离；部署三 env 与文档/机械闸一致；无无关改动。全量验证见实现计划「执行状态」。
