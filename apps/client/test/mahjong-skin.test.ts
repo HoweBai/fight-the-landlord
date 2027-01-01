@@ -41,6 +41,22 @@ const FORBIDDEN_PALETTE = [
 
 const squash = (text: string): string => text.replace(/\s+/g, '');
 
+/** WCAG 2.x 相对亮度（输入 `#rrggbb`）。 */
+function luminance(hex: string): number {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const linear = channels.map((c) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
+  );
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+
+/** WCAG 对比度（前景/背景顺序无关）。 */
+function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
 /** 命中集合（返回命中的禁止令牌；空数组 = 干净）。 */
 function paletteOffenders(
   text: string,
@@ -154,18 +170,8 @@ describe('v21 token 与 CSS 缩放模型', () => {
       hexes.push(m![1]!);
     }
     expect(new Set(hexes.map((h) => h.toLowerCase())).size).toBe(4);
-    const luminance = (hex: string): number => {
-      const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-      const linear = channels.map((c) =>
-        c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
-      );
-      return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
-    };
-    const bg = luminance('#1c0808');
     for (const hex of hexes) {
-      const fg = luminance(hex);
-      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-      expect(ratio, `${hex} on #1c0808`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(hex, '#1c0808'), `${hex} on #1c0808`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -189,7 +195,7 @@ describe('v21 token 与 CSS 缩放模型', () => {
     expect(hubStyle, 'Hub 根外置 scale(u)，内部不得再乘 --mj-u').not.toContain('--mj-u');
   });
 
-  it('v21 组件无裸 hex / 裸 1px / 单位 line-height 违规（关键组件抽检）', () => {
+  it('v21 组件无裸 hex / 裸 1px / 单位 line-height 违规（关键组件抽检，含 MahjongBoard）', () => {
     for (const file of [
       'MahjongSeatChip.vue',
       'MahjongDecisionTray.vue',
@@ -197,6 +203,7 @@ describe('v21 token 与 CSS 缩放模型', () => {
       'MahjongSeatCallout.vue',
       'MahjongRiver.vue',
       'MahjongHub.vue',
+      'MahjongBoard.vue',
     ]) {
       const f = mahjongFiles.find((x) => x.path.endsWith(file))!;
       const style = [...stripComments(f.content).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
@@ -207,5 +214,36 @@ describe('v21 token 与 CSS 缩放模型', () => {
         expect(/#[0-9a-fA-F]{3,8}\b/.test(line), `${file}: ${line.trim()}`).toBe(false);
       }
     }
+  });
+});
+
+describe('木框色令牌与对比度闸（微乐风牌桌，Task 9）', () => {
+  const tokenSrc = readFileSync(join(SRC_ROOT, 'uni.scss'), 'utf8');
+  const hexOf = (token: string): string => {
+    const m = new RegExp(`^\\${token}:\\s*(#[0-9a-fA-F]{6});`, 'm').exec(tokenSrc);
+    expect(m, `${token} 必须在 uni.scss 定义为 #rrggbb`).not.toBeNull();
+    return m![1]!.toLowerCase();
+  };
+
+  it('uni.scss 定义 $ftl-color-mj-wood / $ftl-color-mj-wood-deep（与 $ftl-gf-wood* 同值）', () => {
+    expect(hexOf('$ftl-color-mj-wood')).toBe('#5a3d29');
+    expect(hexOf('$ftl-color-mj-wood-deep')).toBe('#3e2a1c');
+    expect(hexOf('$ftl-color-mj-wood')).toBe(hexOf('$ftl-gf-wood'));
+    expect(hexOf('$ftl-color-mj-wood-deep')).toBe(hexOf('$ftl-gf-wood-deep'));
+  });
+
+  it('gf 语义色对 $ftl-gf-ivory 对比度 ≥4.5（实测 4.64 / 4.83 / 6.38），金底字对 $ftl-gf-ink-on-gold ≥4.5（实测 4.70）', () => {
+    const ivory = hexOf('$ftl-gf-ivory');
+    const onIvory: Array<[string, number]> = [
+      ['$ftl-gf-vermilion', 4.64],
+      ['$ftl-gf-jade', 4.83],
+      ['$ftl-gf-azure-deep', 6.38],
+    ];
+    for (const [token, measured] of onIvory) {
+      const ratio = contrastRatio(hexOf(token), ivory);
+      expect(ratio, `${token} on $ftl-gf-ivory（实测 ≈${measured}）`).toBeGreaterThanOrEqual(4.5);
+    }
+    const goldOnInk = contrastRatio(hexOf('$ftl-gf-gold'), hexOf('$ftl-gf-ink-on-gold'));
+    expect(goldOnInk, '$ftl-gf-gold on $ftl-gf-ink-on-gold（实测 ≈4.70）').toBeGreaterThanOrEqual(4.5);
   });
 });
