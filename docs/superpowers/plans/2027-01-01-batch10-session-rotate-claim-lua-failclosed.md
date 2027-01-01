@@ -8,7 +8,7 @@
 ## Global Constraints
 
 - 不新增配置键、协议错误码/字段、DB 迁移、新 Redis 键/pub-sub 频道、成长类功能；不改 admin 功能、客户端、conformance 被测实现（本批不改 conformance 源码）。
-- 不改 `AuthService.logout`/网关踢线/事件载荷/`mcp`/设备绑定/`revokeAll` 版本语义；不改 `issuePair` 签发写入方式。
+- 不改 `AuthService.logout`/网关踢线/事件载荷/`mcp`/设备绑定/`revokeAll` 版本语义；不改 `issuePair` 签发写入方式。【2027-01-01 第十一批注记：第十一批已将 `issuePairAtVersion` 改单段 `ISSUE_SESSION_PAIR_LUA` 原子写入（保留历史）】。
 - 不改广告回调/钱包/救助业务规则/落序/指标；`claim.service.ts` 与纯脚本常量模块之外 currency-service 生产代码不改。
 - 不改既有维护闸行为/日志/导出；不改 `ConfigCacheService` 其他 getter 与其他服务副本。
 - 不弱化既有测试断言；机制耦合断言（`set` 计数/三连 `get`/`watch`/`exec`/`injectBefore('exec')`）随实现迁移为等价或更强断言并在 commit/计划中说明。
@@ -121,7 +121,7 @@
 ### Task 9（S2d）：S2 文档注记
 
 - **Files**：`docs/superpowers/plans/deviation-ledger.md`（N131 追加第十批关闭注记，保留历史）、`docs/superpowers/specs/2026-10-11-ads-relief-spec.md`（§2.6 两处注记追加第十批）、`docs/superpowers/specs/2026-10-11-ads-relief-design.md`（相关并发/落序注记追加第十批）。
-- **步骤**：注明「单连接 WATCH 交错退化残余已关闭：两处改 Lua 等价物；真实 Redis 由 opt-in 契约与权威轮验证；既存 `findOrCreate` 复用续期 TTL 缩短窗口不在本批范围、不随 Lua 化关闭」；提交 `docs: 同步第十批凭证 Lua 化台账与规格注记`。
+- **步骤**：注明「单连接 WATCH 交错退化残余已关闭：两处改 Lua 等价物；真实 Redis 由 opt-in 契约与权威轮验证；既存 `findOrCreate` 复用续期 TTL 缩短窗口不在本批范围、不随 Lua 化关闭」【2027-01-01 第十一批注记：该 L7 窗口已在第十一批关闭（`RENEW_CLAIM_LUA` 条件续期）；保留历史】；提交 `docs: 同步第十批凭证 Lua 化台账与规格注记`。
 
 ---
 
