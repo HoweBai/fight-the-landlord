@@ -2094,23 +2094,27 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(registerPendingKey(phone)).toBe(registerPendingKey(normalizedPhone));
     });
 
-    it('冻结不续期：首次冻结后时间推进，命中过期边界后新 ownerId；成功后新键删除', async () => {
+    it('冻结后 TTL 自首次写入起算：到期后新 ownerId/新键（不续期），成功后删除', async () => {
       const phone = '13800009008';
       configCache.agentInviteEnabled.mockReturnValue(true);
       configCache.signupGrant.mockReturnValue(100);
-      currency.agentBind
-        .mockRejectedValueOnce(
-          new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE),
-        )
-        .mockResolvedValueOnce({ status: 'bound' });
+      currency.agentBind.mockResolvedValue({ status: 'bound' });
       currency.apply.mockResolvedValue(APPLY_DATA as any);
+      repo.create.mockRejectedValueOnce(new Error('db down'));
+      const firstNow = redisMock.now();
 
+      // 首次 bind+apply 成功、create 失败 ⇒ grant 已冻结（JSON grant:100），pending 保留
       await expect(
         service.register(baseDto(phone, 'ABCD2345') as any),
-      ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
+      ).rejects.toThrow('db down');
+      const p1 = pendingOf(phone);
+      expect(p1?.grant).toBe(100);
+      expect((redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt).toBe(
+        firstNow + REGISTER_PENDING_TTL_MS,
+      );
       const owner1 = currency.agentBind.mock.calls[0]![0].ownerId;
-      redisMock.advance(REGISTER_PENDING_TTL_MS + 1);
 
+      redisMock.advance(REGISTER_PENDING_TTL_MS + 1);
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       const owner2 = currency.agentBind.mock.calls[1]![0].ownerId;
       expect(owner2).not.toBe(owner1);

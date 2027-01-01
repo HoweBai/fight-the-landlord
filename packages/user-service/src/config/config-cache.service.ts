@@ -314,8 +314,10 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
    * int、`0 ≤ n ≤ 1,000,000`、种子/缺省 **0**）。
    *
    * 缺失 / 类型漂移 / 越界 ⇒ **0**（与 `retentionDays()` 同形的防御读法；绝不放行坏值
-   * 触发发币）。消费方（`AuthService.register`）在**每次注册开始时**读一次并随
-   * `currency.apply` 固化 —— J5 的快照语义：此后改配置**只影响新注册用户**。
+   * 触发发币）。消费方（`AuthService.register`）在 bind 成功后（或无码）读取；第十三批：
+   * 待完成注册 pending 已有冻结快照时沿用快照（不读当前配置），首次即将 `currency.apply` 前
+   * 冻结并保留 pending 剩余 TTL；grant=0/bind 失败不冻结 —— 重试沿用首次冻结值（J5 快照语义），
+   * 此后改配置只影响新注册（未 apply 的失败重试可取当前配置）。
    */
   signupGrant(): number {
     const value = this.snapshot?.['currency.signupGrant']?.value;

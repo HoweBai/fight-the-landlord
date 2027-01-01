@@ -434,23 +434,24 @@ export class RefundService {
           continue;
         }
         if (classifyChannelFailure(shot.failure) === 'definite') {
+          // 第十三批：先记录渠道结论日志（摘要写失败被 per-row catch 时结论仍可见）。
+          this.logger.warn(
+            `退款 ${no} 扫描重放得**明确失败**（${shot.failure.channelCode ?? '本地配置缺失'}）⇒ 去 unknown: 标记、停自动转人工：${shot.failure.lastError}`,
+          );
           await retryLocalWrite(() =>
             this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
               truncateTo255(shot.failure.lastError),
               no,
             ]),
           );
-          this.logger.warn(
-            `退款 ${no} 扫描重放得**明确失败**（${shot.failure.channelCode ?? '本地配置缺失'}）⇒ 去 unknown: 标记、停自动转人工：${shot.failure.lastError}`,
-          );
         } else {
+          this.logger.log(`退款 ${no} 扫描重放仍未知 ⇒ 刷新 unknown: 标记（下一扫描周期再试）：${shot.failure.lastError}`);
           await retryLocalWrite(() =>
             this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
               truncateTo255(`${REFUND_UNKNOWN_MARKER} [${new Date().toISOString()}] ${shot.failure.lastError}`),
               no,
             ]),
           );
-          this.logger.log(`退款 ${no} 扫描重放仍未知 ⇒ 刷新 unknown: 标记（下一扫描周期再试）：${shot.failure.lastError}`);
         }
       } catch (err) {
         this.logger.error(

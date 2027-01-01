@@ -56,11 +56,12 @@ export interface DeviceBindingRow {
 /**
  * 单账号设备绑定的**唯一写入口 + 登录闸读面**（设备绑定安全功能）。
  *
- * 语义（总开关在调用侧 `ConfigCacheService.deviceBindingEnabled()`，本服务不读配置——
- * 关时 `auth.service` 根本不调进来，开关关闭零开销/零行为变化）：
+ * 语义（总开关在调用侧 `ConfigCacheService.deviceBindingEnabled()`：登录闸由 `auth.service`
+ * 门控短路；第十三批 `unbind` 亦读该开关仅决定是否写解绑标记——开关关闭零行为变化/不写新标记）：
  *  - `deviceId` 缺省（旧端 / 隐私模式拿不到指纹）⇒ **放行且不绑**（fail-open：绝不锁死玩家）；
- *  - 绑定行不存在 ⇒ **静默首绑**（INSERT IGNORE 只认第一台），并写透 Redis；
- *  - 绑定行一致 ⇒ 放行；
+ *  - 绑定行不存在 ⇒ 旧设备解绑标记命中（===本机）⇒ 11005；否则**静默首绑**（INSERT IGNORE 只认第一台），
+ *    并写透 Redis + best-effort 清解绑标记；
+ *  - 绑定行一致 ⇒ 放行（热路径零 Redis 访问）；
  *  - 绑定行存在且不一致 ⇒ **`DomainError(11005)`**。
  *
  * MySQL 是真相；Redis `risk:binding:{userId}` 是网关 WS 握手的读缓存。SET 失败只 warn：
@@ -129,16 +130,16 @@ export class DeviceBindingsService {
   }
 
   /**
-   * 管理面人工解绑：事务内「锁定读验存在 → 删行 → 审计一行」，COMMIT 后 DEL Redis 键
-   * （形态照 `ReviewsService.applyAdminAction` 的 F2：旗/缓存在事务提交后再动），随后发布
-   * `session:revoked {userId, reason:'device_unbind'}` 踢线事件（第十二批；网关按 `revoked`
-   * 文案踢该 userId 本实例全部本地连接，客户端清本地会话回登录）。
+   * 管理面人工解绑：事务内「锁定读验存在 → 删行 → 审计一行」，COMMIT 后（开关开时）先写
+   * `risk:unbind:{userId}`=旧设备（TTL 7d）→ DEL `risk:binding:{userId}` → 发布
+   * `session:revoked {userId, reason:'device_unbind', at}` 踢线事件（第十二批 + 第十三批；
+   * 网关按 `revoked` 文案踢该 userId 本实例全部本地连接，并跳过 `iat*1000 > at` 的新会话）。
    *
    * 404：无绑定行（用户不存在同形）⇒ `DomainError(11004)`（控制器翻 404；管理面借既有码）。
-   * 只踢 WS，**不吊销令牌/不递增版本**（U4）；旧设备持有效 refresh/密码可在下一次 refresh/登录
-   * 静默重新首绑回旧设备（既有设备绑定语义，U9 登记残余；丢设备/盗号应配合重置密码或封禁）。
-   * DEL 缓存与 publish 均 post-commit best-effort（各自失败只 warn，不回滚已提交解绑）；
-   * at-most-once/滚动升级旧网关忽略 `device_unbind` 残余已登记。
+   * 只踢 WS，**不吊销令牌/不递增版本**（U4）；第十三批 C8：旧设备 7d 内首绑/握手/刷新返 11005
+   * （原设备含唯一设备亦受拦，无 admin 清除手柄；TTL 到期/标记写失败/滚动窗口后仍可抢回残余）。
+   * 标记 SET、DEL 缓存与 publish 均 post-commit best-effort（各自失败只 warn，不回滚已提交解绑）；
+   * 滚动升级旧实例/旧网关与 at-most-once 残余已登记。
    */
   async unbind(userId: string, actor: string): Promise<{ previousDeviceId: string }> {
     const previousDeviceId = await this.dataSource.transaction(async (manager) => {

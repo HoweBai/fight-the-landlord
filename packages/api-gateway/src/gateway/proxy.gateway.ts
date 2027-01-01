@@ -721,18 +721,20 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
   /**
    * 设备绑定片：**握手绑定闸** —— 键 `risk:binding:{userId}`（user-service 绑定时写透、
-   * 无 TTL；解绑时 DEL）。网关只读不写。
+   * 无 TTL；解绑时 DEL）。网关只读不写。第十三批：binding 键缺时再读 `risk:unbind:{userId}`
+   * （解绑后旧设备标记，TTL 7d）。
    *
-   * 三态：
-   *  - 键缺（`GET` ⇒ null：开关从未开过 / 存量玩家尚未首绑 / 已解绑）⇒ 放行；
-   *    ⇒ 开关本身不需要网关感知：键只在开关开时才会被写，键缺即放行天然实现「开关关零变化」；
-   *  - 键在且值 = 本机 deviceId ⇒ 放行；
-   *  - 键在且值 ≠ 本机 ⇒ **拒绝**（第二台设备，REST 闸 11005 的 WS 同态）。
+   * 四态：
+   *  - binding 键在且值 = 本机 deviceId ⇒ 放行（不再读解绑标记）；
+   *  - binding 键在且值 ≠ 本机 ⇒ **拒绝**（第二台设备，REST 闸 11005 的 WS 同态）；
+   *  - binding 键缺（开关从未开过 / 存量玩家尚未首绑 / 已解绑）⇒ 读 `risk:unbind`：
+   *    标记 === 本机 ⇒ **拒绝 11005**（旧设备；第十三批）；标记缺失/异机 ⇒ 放行；
+   *  - 键只在开关开时才会被写，键缺即放行天然实现「开关关零变化」（关闭开关不清理既有键，残余登记）。
    *
    * fail-open 面（与 `isBanned` 的读故障姿态同族，但理由更强：绑定是业务级防共享，
    * 不是封禁安全边界；Redis 抖动锁死全部玩家在线不可接受）：
    *  - 无 deviceId / 不合形（旧端、隐私模式）⇒ 放行；
-   *  - Redis 读抛 ⇒ 按无键放行 + error 日志。
+   *  - Redis 读抛 ⇒ 按无键放行 + error 日志（按实际失败 key 打印）。
    */
   private async isBoundToOtherDevice(userId: string, deviceId: unknown): Promise<boolean> {
     if (typeof deviceId !== 'string' || !DEVICE_ID_PATTERN.test(deviceId)) return false;

@@ -1376,8 +1376,10 @@ export class GatewayController {
   /**
    * `DELETE /api/admin/risk/users/:userId/device-binding`：设备绑定片人工解绑（policy P-r5）。
    * 无 body；`:userId` 编码后拼下游 URL（照 P-r2 详情面 R75 同族）。下游 user-service 删绑行 +
-   * DEL `risk:binding:{userId}` + 写 `device_unbind` 审计 + 发布 `session:revoked {reason:'device_unbind'}`
-   * 踢线事件（第十二批；网关按 `revoked` 文案踢该用户本地 WS）；无绑行借 11004 ⇒ 404。
+   * 写 `device_unbind` 审计 +（开关开时）SET `risk:unbind:{userId}`（旧设备，TTL 7d）+ DEL
+   * `risk:binding:{userId}` + 发布 `session:revoked {reason:'device_unbind', at}` 踢线事件
+   * （第十二批 + 第十三批；网关 WS 握手同时按 `risk:unbind` 拒绝旧设备 11005、按 at/iat 跳过新会话）；
+   * 无绑行借 11004 ⇒ 404。
    */
   @Delete('admin/risk/users/:userId/device-binding')
   @HttpCode(200)

@@ -681,6 +681,11 @@ async function labeledMetric(name: string, labels: string): Promise<number> {
 
 const NOW_MS = T0;
 
+// 第十三批：固定时钟 spy 不得泄漏到其余用例（Logger override 仍由各自 afterEach 恢复）。
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 // ════════════════════════════════════════════════════════════════════════════
 // A. ReviewsService.applyAdminAction（五动作 × 迁移 × 审计同事务 + 1213 重试）
 // ════════════════════════════════════════════════════════════════════════════
@@ -1050,7 +1055,7 @@ describe('风控片 T6：管理端点（C19）', () => {
 
     it('F2：旗写在事务 COMMIT 之后（call-order 断言：tx:end 先于 redis:set）', async () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
-const log: string[] = [];
+      const log: string[] = [];
       const db2 = new FakeRiskAdminDb(log);
       const redis2 = new FakeRedis(log);
       db2.users.set('u-A', 'active');
@@ -1076,7 +1081,7 @@ const log: string[] = [];
 
     it('ban 发布会话撤销事件（无 version）；unban 不发布', async () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
-db.users.set('u-A', 'active');
+      db.users.set('u-A', 'active');
       await mkSvc().applyAdminAction({
         userId: 'u-A',
         action: 'ban',
@@ -2026,7 +2031,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
 
   it('DELETE device-binding：成功 ⇒ 200{ok}；行删除 + Redis 键 DEL + device_unbind 审计（detail 含旧设备）', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
-db.users.set('u-A', 'active');
+    db.users.set('u-A', 'active');
     db.bindings.set('u-A', { device_id: 'dev-bound-0001', bound_at: new Date(T0 - 2 * DAY_MS) });
     redis.store.set(riskBindingKey('u-A'), 'dev-bound-0001');
 
@@ -2098,6 +2103,7 @@ db.users.set('u-A', 'active');
     expect(res.status).toBe(500); // 非 DomainError 未知错误原样上抛
     expect(db.bindings.has('u-A')).toBe(true); // 回滚：DELETE 被撤销
     expect(redis.store.has(riskBindingKey('u-A'))).toBe(true); // COMMIT 未发生 ⇒ DEL 未发
+    expect(redis.calls.some((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'))).toBe(false); // 零解绑标记 SET
     expect(redis.calls.some((c) => c.op === 'publish')).toBe(false); // COMMIT 未发生 ⇒ 踢线事件未发
     expect(db.actionsOf('u-A')).toHaveLength(0);
   });

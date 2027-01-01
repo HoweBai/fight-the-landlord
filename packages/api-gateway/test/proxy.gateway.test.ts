@@ -2378,6 +2378,30 @@ describe('ProxyGateway (WS proxy)', () => {
       expect(lastError(c)).toBeDefined();
       await new Promise((r) => setTimeout(r, 35));
       expect(disconnectMock(c)).toHaveBeenCalledWith(true);
+
+      // 无 at（即使连接带新 iat）⇒ 仍全踢（缺 at 与缺 iat 分支可区分）
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-d', iat: 1_700_000_000 }),
+      );
+      const d = makeClient();
+      await gateway.handleConnection(d);
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-e', iat: 1_800_000_000 }),
+      );
+      const e = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(e);
+      d.emitted.length = 0;
+      e.emitted.length = 0;
+      disconnectMock(d).mockClear();
+      disconnectMock(e).mockClear();
+      expect(
+        gateway.kickUserForRevocation({ userId: 'user-1', reason: 'device_unbind' }),
+      ).toBe(2);
+      expect(lastError(d)).toBeDefined();
+      expect(lastError(e)).toBeDefined();
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(d)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(e)).toHaveBeenCalledWith(true);
     });
   });
 });

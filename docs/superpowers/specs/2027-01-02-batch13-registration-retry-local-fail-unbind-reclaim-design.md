@@ -616,6 +616,22 @@ return { done: true, status: current };
 | L7 | 低 | 流程 | spec 缺决策表/审查记录 | 本文 §2.2 D1–D12 + §8；plan 另附计划审查记录。 |
 | L8 | 低 | 验证 | 命令/静态闸清单收敛 | §6 统一 `npm -C <pkg>`（无 pnpm 环境），列全量静态闸含 ledger-counts/verify-monitoring。 |
 
-### 代码审查记录
+### 代码审查记录（2027-01-02，独立 reviewer，范围 `73ae7ec..884c676` + Task 11 Minor 修复）
 
-（待实现后填写）
+结论：**Critical 0 / Important 0 / Minor 7（M1–M7）**；全部 Minor 已于 Task 11 处置并补测：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M1 | Minor | `auth.service.test.ts`「冻结不续期」用例首次 bind 抛错（未 freeze），名实不符 | 改写为「冻结后 TTL 自首次写入起算」：首次 bind+apply 成功+create 失败（已冻结 JSON grant:100，断言 expiresAt 为首写+TTL），推进 TTL+1 后新 ownerId/新键并成功清键。 |
+| M2 | Minor | `risk-admin.test.ts` 三处 `Date.now` spy 未 restore 泄漏固定时间且缩进丢失 | 文件顶层新增 `afterEach(() => vi.restoreAllMocks())`；修正插入行缩进。 |
+| M3 | Minor | 审计 INSERT 失败回滚用例未断言零 `risk:unbind` SET | 补 `set risk:unbind:u-A` 未发生断言。 |
+| M4 | Minor | 注释与新语义矛盾（DeviceBindingsService「不读配置」/unbind JSDoc、proxy 握手闸三态、gateway.controller 解绑注释） | 同步为开关门控写标记、7d 拒绝/残余、binding 优先+unbind key 四态与残余。 |
+| M5 | Minor | 注释与新时序矛盾（auth.service 注册 JSDoc / config-cache signupGrant 快照说明） | 更新为 bind 成功后读、已冻结沿用快照、首次即将 apply 前冻结。 |
+| M6 | Minor | replayUnknown 渠道结论日志在摘要写之后（写失败时结论缺失）；缺 replayUnknown 抛错/CAS 失败、guard 读失败补测；M3 用例未用 fake timers | 日志提前到摘要写前；补 3 条测试（channel 抛错刷新 unknown、CAS 写失败落 cas_miss、reject guard 读失败零 rb 留 rejecting）；M3 用例改 fake timers。 |
+| M7 | Minor | proxy 测试「无 at 全踢」未直测带 iat 连接 + 无 at | 补两连接（含新 iat）`kickUserForRevocation` 无 at 全踢断言。 |
+
+核实通过项：S1 当前读三态/计数/锁序、pending JSON/冻结/legacy/冷启/TTL/clear、无 14002/双发/双绑回归；S2 sendRefund 全分支/重试/观测/守卫、refundAtChannel 两异常出口/日志模板、三循环隔离、pinned SQL/既有断言判别力、告警 46/43 与 345 checks；S3 DI 装配/标记开关门控与顺序/闸门 fail-open、事件 at 捕获与 parser 严格性/iat 缺省不写键过滤边界、protocol/client 零改动；无越界/无弱化断言/提交 attribution 齐全。
+
+### 计划/执行记录
+
+实现计划与计划审查记录见 `docs/superpowers/plans/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim.md`；Task 1–10 独立提交，Task 11 修复审查发现，Task 12 全量验证结果记录于该计划执行状态。

@@ -85,9 +85,12 @@ export class AuthService {
   /**
    * 注册（货币片 T6：接入规格 §2.7 / 设计 §4.4 的**先货币后落库**时序）。
    *
-   * 1. 校验 / 重复预检（既有逻辑）；`userId = uuid`（既有生成点**提前**到发币之前 ——
-   *    它是幂等锚 `signup:<userId>` 的组成部分，必须在这一步定下来）；
-   * 2. `grant = configCache.signupGrant()`（缺失/坏值 ⇒ 0，见 getter；§2.8）；
+   * 1. 校验 / 重复预检（既有逻辑）；`userId` 从手机号 pending 记录取得（第十二/十三批；既有生成点
+   *    **提前**到发币之前 —— 它是幂等锚 `signup:<userId>` 的组成部分，必须在这一步定下来）；
+   * 2. bind 成功后（或无码）读 `grant = pending.grant ?? configCache.signupGrant()`（第十三批：
+   *    pending 已冻结快照则沿用、不再读当前配置；缺失/坏值 ⇒ 0，见 getter；§2.8）；
+   *    首次即将 apply 前（grant>0 且尚无快照）冻结 `{userId,grant}`（保留剩余 TTL）；
+   *    grant=0 或 bind 失败不冻结（配置就绪后重试可取当前值，不固化冷启 0）；
    * 3. `grant > 0` ⇒ `currency.apply`（`actionId: signup:<userId>`、source `signup_grant`、
    *    `entries: [{ ownerId: userId, delta: grant }]`、`refId: userId`；**3s 超时/不重试**
    *    见 `currency.client.ts`）—— **任何失败（业务码/传输）⇒ 注册整体失败：503 + 10007
