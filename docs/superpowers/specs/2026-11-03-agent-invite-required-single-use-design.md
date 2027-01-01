@@ -47,7 +47,7 @@
 - 客户端版本闸（不做 `X-Client-Version` / 最低版本判断；旧版占比用外部应用分发数据判断）
 - 存量码迁移（当前无存量码）
 - 代理分佣/结算逻辑调整
-- 跨 RPC 超时的注册幂等键（登记为残余，见 §7；本期只做同手机号锁 + 单码撤销补偿）
+- 跨 RPC 超时的注册幂等键（登记为残余，见 §6；本期只做同手机号锁 + 单码撤销补偿）。**【2027-01-01 第十二批注记 · 部分关闭】**已落地手机号维度待完成注册 userId 幂等（user-service 新 Redis 键 `register:pending:{sha256(phone.trim())}`，TTL 10 分钟，**所有注册路径**；重试复用同 userId：currency `already_bound` 同 ownerId 同代理不消费新码 + `apply` 同 `actionId=signup:<userId>` 重放不双发赠币 + `create` 同 id 补齐用户行）；保留残余：TTL 外同码 11006 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码；仅解绑不改码仍 used，需新码 rotate/补发）、孤儿绑定/钱包无自动清理（登记接受）、重试窗口内 `signupGrant` 变更 actionId 冲突、并发快照预检瞬时 11006、Redis 故障 fail-open；详见 `2027-01-01-batch12-invite-idempotency-refund-cas-device-unbind-design.md`。
 
 ## 2. 决策表
 
@@ -316,7 +316,7 @@ user-service `ConfigCacheService`：
 |---|---|
 | 必填开、代理模块 `agent_settings.enabled=false` | `bind` 返回 `ignored: settings_disabled`，注册成功但无归属；后台提示 + 指标 |
 | 必填开、currency 快照不可用 | `ignored: config_unavailable`，注册成功但无归属；指标/告警 |
-| 绑定成功后 signup grant 失败 / 落库失败 / RPC 响应丢失 | 码已烧 + 孤儿绑定；日志/metric；管理员用单码撤销/补发处理（残余 R1，见 §7） |
+| 绑定成功后 signup grant 失败 / 落库失败 / RPC 响应丢失 | 码已烧 + 孤儿绑定；日志/metric；管理员用单码撤销/补发处理（残余 R1，见 §6）。**【2027-01-01 第十二批注记】**TTL 10 分钟内同手机号重试（含带码失败→无码重试）复用同 userId：`already_bound`/同 actionId replay/同 id 落库，不双发赠币并保留绑定归属；TTL 外及弃用孤儿绑定/钱包仍由管理员 `unbind` + 新码（rotate/补发）兜底（无自动清理/告警，登记接受）。 |
 | 同一码并发注册 | 代理行锁 + 码行锁 + 条件更新只放行一人，另一人 `11006 邀请码已被使用` |
 | 同一手机号并发注册 | Redis 手机号锁：后到者 `429/10006`，不会烧两枚码 |
 | 配置传播窗口 | user-service/currency-service 各自快照；bind 返回结构化 `reason`，指标可见；客户端 boot 每次查库 |
@@ -408,7 +408,7 @@ user-service `ConfigCacheService`：
 
 | 风险 | 等级 | 处置 |
 |---|---|---|
-| bind RPC 超时/响应丢失后码已烧，用户重试撞「已被使用」 | 高 | 本期登记为残余：指标 `agent_invite_consumed_total` + 管理员单码撤销/补发；后续用注册请求幂等键或 reserve/confirm 两阶段彻底解决 |
+| bind RPC 超时/响应丢失后码已烧，用户重试撞「已被使用」 | 高 | 本期登记为残余：指标 `agent_invite_consumed_total` + 管理员单码撤销/补发；后续用注册请求幂等键或 reserve/confirm 两阶段彻底解决。**【2027-01-01 第十二批注记 · 主路径收口】**user-service 新增 `register:pending:{sha256(phone.trim())}`（TTL 10 分钟，所有注册路径）复用待完成 userId：同手机号重试在 TTL 内走 `already_bound` + 同 `actionId` replay + 同 id 落库（带码失败→无码重试同样复用）；关闭「bind 响应丢失/后续 grant 或落库失败后同码重试 11006、双发赠币、孤儿绑定/钱包」主路径；**仍登记残余**：TTL 外 11006 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码）、弃用/超 TTL 孤儿绑定与孤儿钱包无自动清理/告警（管理员解绑 + 新码兜底）、`signupGrant` 重试窗口内配置变更 actionId 冲突、并发快照预检瞬时 11006、Redis 故障 fail-open 回退随机 UUID；真实 DB 行锁/并发由权威轮验证。 |
 | `agent_settings.enabled=false` 时必填无牙 | 高 | 后台固定提示；bind 返回 `settings_disabled` 指标；上线清单要求两个开关同开 |
 | currency 快照不可用导致 `ignored` | 中 | `config_unavailable` 指标 + 告警；D14 刻意 fail-open |
 | 老客户端 boot 失败时无法注册 | 中 | 新客户端兜底展示输入框；运营确认旧版占比后再开必填 |
@@ -555,7 +555,7 @@ user-service `ConfigCacheService`：
 |---|---|---|
 | H1 | REPEATABLE READ 下 `affectedRows=0` 后用普通 SELECT 判状态会读旧快照 | 改为锁代理行 + 锁码行（当前读）后再分类（§3.2） |
 | H2 | 同手机号并发不同码会烧两枚码 / 重复发赠币 | 新增手机号 Redis 短锁（D15/§3.5） |
-| H3 | bind RPC 超时/响应丢失 = 码已烧 + 幽灵绑定 | 登记残余（§6）；加指标与管理员单码撤销/补发；不做跨 RPC 幂等键 |
+| H3 | bind RPC 超时/响应丢失 = 码已烧 + 幽灵绑定 | 登记残余（§6）；加指标与管理员单码撤销/补发；不做跨 RPC 幂等键。**【2027-01-01 第十二批注记】**主路径已由手机号 pending userId 幂等收口（见 §6 注记；TTL 外/改码/配置变更/孤儿登记接受残余保留） |
 | H4 | 日上限锁序未写死，可能先读后锁导致超发 | 事务第一条语句锁代理行（§3.3） |
 | H5 | 列表 cursor 只传 code、排序却是 `(created_at, code)` | 服务端按 code 反查复合位置；`activeCode` 加 `code DESC` 兜底 |
 | H6 | 冻结代理 TOCTOU：resolve 后、抢占前被冻结仍可绑定 | 绑定事务锁代理行复核 active（§3.2） |
@@ -592,7 +592,7 @@ user-service `ConfigCacheService`：
 
 ### 未采纳/登记
 
-- 跨 RPC 注册幂等键 / reserve-confirm 两阶段：本期不做，登记为残余（H3）。
+- 跨 RPC 注册幂等键 / reserve-confirm 两阶段：本期不做，登记为残余（H3）。**【2027-01-01 第十二批注记】**未引入协议幂等键/两阶段/新 RPC/DB 迁移；由 user-service 手机号 pending userId（`register:pending:*` Redis 键，TTL 10 分钟）收口重试主路径（残余见 §6）。
 - 客户端版本头 / 最低版本闸：本期不做；旧版占比用外部应用分发数据判断（D12）。
 - 代理自助撤销单枚码：不做；管理员单码撤销 + rotate 兜底。
 - 码有效期、按手机号预绑定、导出 CSV：不做。

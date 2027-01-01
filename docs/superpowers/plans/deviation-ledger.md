@@ -1071,3 +1071,7 @@
 - 落地：`table.vue` 麻将分支统一渲染 `MahjongBoard`（删除 `MahjongBoard2P.vue` 与 `game/mahjong-layout-2p.ts`）；`MahjongBoard` 补 ermj 结束文案（胡牌/流局）、听牌最高结构番（仅 ermj，标签与长按弹层共用）、2P 顶座称谓「对手」、鬼牌浮条移至左上并随 `--mj-u` 缩放/不拦截点击；决策带/操作条胡选项 `aria-label` 保留番数；旧 2P 约束文档加 superseded 注记。
 - 代码审查（独立 reviewer，`2166d036..HEAD`）：无 Critical/Important；Minor 4 项（aria 无 fan 回落补测、mySeat=1 余额断言、ermj 无 maxFanForMe 回落补测、台账/边界补录）已处置。
 - 验证：定向 8 文件 225 用例绿；全量 apps/client 185 文件通过 / 2 skipped（2573 passed / 2 skipped）；`vue-tsc` exit 0。已知边界：本机无 Docker，`browser-e2e` 未跑；结算遮罩层级与 4P 一致待真栈/真浏览器确认。
+
+## 第十二批（2027-01-01，非增长）
+
+- **S1 注册邀请码跨 RPC 重试幂等（部分关闭 H3）**：user-service 新增 `register:pending:{sha256(phone.trim())}` Redis 键（TTL 10 分钟，自首次写入起算、复用不续期），**所有注册路径**在建用户前取/建待完成 userId、`usersRepo.create` 成功后按值条件删（`COMPARE_AND_DELETE_LUA`）；同手机号 TTL 内重试复用同一 userId：currency 既有 `already_bound`（同 ownerId 同代理先于码状态/代理锁，不消费新码）或无码重试跳过 bind + `apply` 同 `actionId=signup:<userId>` 重放不双发赠币 + `create` 同 id 补齐用户行（带码失败→无码重试同样复用，保留前次绑定归属）；Redis 异常 fail-open 回退随机 UUID。currency 行为不改（仅补幂等契约测试与注释）。**仍残余（登记接受）**：TTL 外同码重试 11006 已被使用；TTL 内改码异代理 11006 邀请码无效（不消费新码；仅解绑不改码时旧码仍 used，需新码 rotate/补发或 TTL 后换码）；孤儿绑定/孤儿钱包无自动清理/对账告警（管理员 `unbind` + 新码兜底；U8 接受）；重试窗口内 `signupGrant` 配置变更致 `actionId` 冲突 14002；currency 幂等预检 RR 快照并发窗口瞬时 11006 已被使用（第三次收敛，无双绑/无资金影响）；脏值覆盖非 CAS 极窄竞态；真实 DB 行锁/并发与 slice-32 真栈未在本机跑（权威轮验证）。详见 `docs/superpowers/specs/2027-01-01-batch12-invite-idempotency-refund-cas-device-unbind-design.md`。
