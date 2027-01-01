@@ -154,6 +154,35 @@ const DOUDIZHU_PLAYER_MIN_GAMES_KEYS: Record<2 | 3, ConfigKey> = {
 const STARTUP_RETRY_INTERVAL_MS = 1_000;
 
 /**
+ * 注册闸冷启 break-glass 环境变量（第十批；严格解析同第九批维护闸）：
+ *  - `undefined` / `null` / `''` ⇒ 未设（关，不告警）；
+ *  - trim + lowercase 后恰为 `'1'` 或 `'true'` ⇒ 开；
+ *  - 其余任何非空值 ⇒ 关 + 启动 warn（不回显原始值）。
+ * 仅当快照为 `null`（冷启未拉到）且真值时 `registerEnabled()` 返回 false；拿到快照后
+ * 以快照为准（忽略 env）；有 last-good 快照同样忽略 env。
+ */
+export const REGISTER_FAIL_CLOSED_ENV = 'AUTH_REGISTER_FAIL_CLOSED';
+export const REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS = 5_000;
+
+export interface RegisterFailClosedEnvParse {
+  enabled: boolean;
+  invalid: boolean;
+}
+
+export function parseRegisterFailClosedEnv(
+  raw: string | undefined | null,
+): RegisterFailClosedEnvParse {
+  if (raw === undefined || raw === null || raw === '') {
+    return { enabled: false, invalid: false };
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '1' || normalized === 'true') {
+    return { enabled: true, invalid: false };
+  }
+  return { enabled: false, invalid: true };
+}
+
+/**
  * user-service 的**配置快照缓存**（记录片 T7 / 设计 D5 —— 克隆 room 模板的第三份，
  * 前两份 = room（片⑦ T6）/ robot（片⑦ T8））。
  *
@@ -214,6 +243,9 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   private warnedWhileEmpty = false;
   /** 关停闸（见类注）：在途一轮的迟到回执据此**不再排新定时器**。 */
   private shuttingDown = false;
+  /** 注册闸冷启 break-glass（构造时读一次 env；仅快照 null 生效）。 */
+  private readonly registerFailClosed: boolean;
+  private lastRegisterBreakGlassWarnAt = Number.NEGATIVE_INFINITY;
 
   /** ⚠️ 空串=未设：`Number('') = 0` ⇒ 走默认 60000（`||` 不用 `??`）。 */
   private readonly safetyNetMs = Number(process.env.CONFIG_SYNC_SAFETY_NET_MS) || 60_000;
@@ -221,7 +253,19 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   private readonly pushDisabled = (process.env.CONFIG_SYNC_DISABLE_PUSH || '') !== '';
 
   /** ⚠️ **值导入** `ConfigClient`（DI 陷阱纪律）：类型导入会被擦除 ⇒ 容器启动即崩。 */
-  constructor(private readonly client: ConfigClient) {}
+  constructor(private readonly client: ConfigClient) {
+    const parsed = parseRegisterFailClosedEnv(process.env[REGISTER_FAIL_CLOSED_ENV]);
+    this.registerFailClosed = parsed.enabled;
+    if (parsed.invalid) {
+      this.logger.warn(
+        `${REGISTER_FAIL_CLOSED_ENV} ignored: value is not one of 1|true (break-glass disabled)`,
+      );
+    } else if (parsed.enabled) {
+      this.logger.warn(
+        `auth register break-glass enabled: ${REGISTER_FAIL_CLOSED_ENV}=on (blocks only while config snapshot is unavailable)`,
+      );
+    }
+  }
 
   onModuleInit(): void {
     // 🔴 **不得 await 首次拉取**（不阻塞就绪）：失败走 1s 退避重试，直到首次成功为止。
@@ -546,10 +590,24 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
 
   /**
    * 注册闸（紧急止血 2026-12-26，第 176 键 `auth.registerEnabled`，种子 true；严格 boolean）。
-   * 缺失 / 类型漂移 / 快照不可用 ⇒ **true**（保持现有注册行为，fail-open）。
+   *  - 快照存在（含 last-good）：按快照（严格 boolean）；缺失 / 类型漂移 ⇒ **true**
+   *    （保持既有注册行为；完全忽略 env）；
+   *  - 快照 `null`（冷启未拉到）：若 `AUTH_REGISTER_FAIL_CLOSED` 严格真值 ⇒ 返回 false
+   *    拦截注册（限频 5s 状态 warn，首次必打、不回显值），否则 true（既有 fail-open）。
    */
   registerEnabled(): boolean {
-    const value = this.snapshot?.['auth.registerEnabled']?.value;
+    if (this.snapshot === null) {
+      if (!this.registerFailClosed) return true;
+      const now = Date.now();
+      if (now - this.lastRegisterBreakGlassWarnAt >= REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS) {
+        this.lastRegisterBreakGlassWarnAt = now;
+        this.logger.warn(
+          'auth register break-glass active: config snapshot unavailable — blocking registration (AUTH_REGISTER_FAIL_CLOSED)',
+        );
+      }
+      return false;
+    }
+    const value = this.snapshot['auth.registerEnabled']?.value;
     return typeof value === 'boolean' ? value : true;
   }
 

@@ -41,7 +41,10 @@ import {
   RISK_DEVICES_CLEANUP_DEFAULT_INTERVAL_MS,
   RECORDS_CLEANUP_DEFAULT_INTERVAL_MS,
   SNAPSHOT_BOOT_WAIT_MS,
+  REGISTER_FAIL_CLOSED_ENV,
+  REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS,
   ConfigCacheService,
+  parseRegisterFailClosedEnv,
 } from '../src/config/config-cache.service';
 import {
   ConfigClient,
@@ -105,7 +108,7 @@ async function cachedWith(over: Partial<Record<ConfigKey, unknown>>): Promise<Co
 const transportDown = () =>
   new ConfigServiceError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE);
 
-const ENV_KEYS = ['CONFIG_SYNC_SAFETY_NET_MS', 'CONFIG_SYNC_DISABLE_PUSH'] as const;
+const ENV_KEYS = ['CONFIG_SYNC_SAFETY_NET_MS', 'CONFIG_SYNC_DISABLE_PUSH', REGISTER_FAIL_CLOSED_ENV] as const;
 
 describe('ConfigCacheService（记录片 T7：user-service 首条配置消费链）', () => {
   let savedEnv: Record<string, string | undefined>;
@@ -1327,5 +1330,142 @@ describe('registerEnabled getter（紧急止血）', () => {
     const bad = await cachedWith({ 'auth.registerEnabled': 'false' });
     expect(bad.registerEnabled()).toBe(true);
     bad.onApplicationShutdown();
+  });
+});
+
+
+describe('注册闸冷启 fail-closed（第十批：AUTH_REGISTER_FAIL_CLOSED）', () => {
+  const ENV = REGISTER_FAIL_CLOSED_ENV;
+  const prevEnv = process.env[ENV];
+  let captured: ReturnType<typeof createCapturingSink>;
+
+  const nullCache = (): ConfigCacheService =>
+    // 快照 null 路径：不调 onModuleInit（不产生 config 拉取/定时器/额外 warn）
+    new ConfigCacheService({ snapshot: vi.fn() } as unknown as ConfigClient);
+
+  const warnsOf = () =>
+    (captured.records as Array<{ level?: string } & Record<string, unknown>>).filter(
+      (r) => r.level === 'warn',
+    );
+  const activeWarns = () =>
+    warnsOf().filter((r) => JSON.stringify(r).includes('break-glass active'));
+
+  beforeEach(() => {
+    delete process.env[ENV];
+    delete process.env.CONFIG_SYNC_SAFETY_NET_MS;
+    delete process.env.CONFIG_SYNC_DISABLE_PUSH;
+    captured = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(captured.sink, { service: 'user-service' }));
+  });
+
+  afterEach(() => {
+    Logger.overrideLogger(new Logger());
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    if (prevEnv === undefined) delete process.env[ENV];
+    else process.env[ENV] = prevEnv;
+    delete process.env.CONFIG_SYNC_SAFETY_NET_MS;
+    delete process.env.CONFIG_SYNC_DISABLE_PUSH;
+  });
+
+  it('parseRegisterFailClosedEnv 全表；限频窗口常量 = 5000', () => {
+    expect(REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS).toBe(5_000);
+    for (const raw of [undefined, null, '']) {
+      expect(parseRegisterFailClosedEnv(raw), String(raw)).toEqual({ enabled: false, invalid: false });
+    }
+    for (const raw of ['1', 'true', 'TRUE', 'True', ' true ', '\ttrue\n']) {
+      expect(parseRegisterFailClosedEnv(raw), raw).toEqual({ enabled: true, invalid: false });
+    }
+    for (const raw of [' ', '0', 'false', 'FALSE', 'on', 'yes', '2', 'enabled', 't', 'secret-ish']) {
+      expect(parseRegisterFailClosedEnv(raw), raw).toEqual({ enabled: false, invalid: true });
+    }
+  });
+
+  it('env 未设/空串 + 快照 null ⇒ registerEnabled true 且无 warn', () => {
+    for (const raw of [undefined, ''] as const) {
+      if (raw === undefined) delete process.env[ENV];
+      else process.env[ENV] = raw;
+      const cache = nullCache();
+      expect(cache.registerEnabled()).toBe(true);
+      expect(captured.records).toHaveLength(0);
+    }
+  });
+
+  it('非法非空 + 快照 null ⇒ true + 启动 ignored warn 1 条不回显原始值 + 无 active warn', () => {
+    process.env[ENV] = 'secret-ish';
+    const cache = nullCache();
+    expect(cache.registerEnabled()).toBe(true);
+    expect(cache.registerEnabled()).toBe(true);
+    const w = warnsOf();
+    expect(w).toHaveLength(1);
+    expect(JSON.stringify(w[0])).toContain(`${ENV} ignored`);
+    expect(JSON.stringify(w[0])).not.toContain('secret-ish');
+    expect(JSON.stringify(w[0])).not.toContain('break-glass active');
+  });
+
+  it('真值 + 快照 null ⇒ false；启动 enabled warn 1 + active warn 首次必打(Date.now=0)且 5s 限频', () => {
+    for (const raw of ['1', 'true', ' TRUE '] as const) {
+      captured.records.length = 0;
+      process.env[ENV] = raw;
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+      const cache = nullCache();
+      expect(cache.registerEnabled()).toBe(false);
+      expect(cache.registerEnabled()).toBe(false);
+      expect(cache.registerEnabled()).toBe(false);
+      const all = warnsOf();
+      expect(all.filter((r) => JSON.stringify(r).includes(`${ENV}=on`))).toHaveLength(1);
+      expect(activeWarns()).toHaveLength(1);
+      now.mockReturnValue(4_999);
+      expect(cache.registerEnabled()).toBe(false);
+      expect(activeWarns()).toHaveLength(1);
+      now.mockReturnValue(5_000);
+      expect(cache.registerEnabled()).toBe(false);
+      expect(activeWarns()).toHaveLength(2);
+      now.mockRestore();
+    }
+  });
+
+  it('快照存在（false/true/缺键/坏值）完全忽略 env 真值且无 active warn', async () => {
+    for (const [over, expected] of [
+      [{ 'auth.registerEnabled': false }, false],
+      [{ 'auth.registerEnabled': true }, true],
+      [{}, true],
+      [{ 'auth.registerEnabled': 'false' }, true],
+    ] as const) {
+      process.env[ENV] = '1';
+      process.env.CONFIG_SYNC_DISABLE_PUSH = '1';
+      captured.records.length = 0;
+      const { client, snapshot } = makeClient();
+      snapshot.mockResolvedValue(snapshotWith(over as never, 1));
+      const cache = new ConfigCacheService(client);
+      cache.onModuleInit();
+      await cache.waitForFirstSnapshot();
+      try {
+        expect(cache.registerEnabled(), JSON.stringify(over)).toBe(expected);
+        expect(activeWarns()).toHaveLength(0);
+      } finally {
+        cache.onApplicationShutdown();
+      }
+    }
+  });
+
+  it('last-good 快照切换随快照（env 真值下 false → true 自动恢复）', async () => {
+    vi.useFakeTimers();
+    process.env[ENV] = '1';
+    process.env.CONFIG_SYNC_DISABLE_PUSH = '1';
+    const { client, snapshot } = makeClient();
+    snapshot.mockResolvedValueOnce(snapshotWith({ 'auth.registerEnabled': false }, 1));
+    const cache = new ConfigCacheService(client);
+    cache.onModuleInit();
+    try {
+      await cache.waitForFirstSnapshot();
+      expect(cache.registerEnabled()).toBe(false);
+      snapshot.mockResolvedValueOnce(snapshotWith({ 'auth.registerEnabled': true }, 2));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(cache.registerEnabled()).toBe(true);
+      expect(activeWarns()).toHaveLength(0);
+    } finally {
+      cache.onApplicationShutdown();
+    }
   });
 });

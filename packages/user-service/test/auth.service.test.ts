@@ -27,7 +27,7 @@ import {
 import { ErrCode } from '@fight-the-landlord/protocol';
 import * as bcrypt from 'bcrypt';
 import { DomainError, toHttpException } from '../src/http/errors';
-import type { ConfigCacheService } from '../src/config/config-cache.service';
+import { ConfigCacheService } from '../src/config/config-cache.service';
 import {
   CurrencyServiceError,
   TRANSPORT_FAILURE_MESSAGE,
@@ -1505,4 +1505,131 @@ describe('AuthService（§5.1 / §7.2）', () => {
     });
   });
 
+
+  describe('注册闸冷启 fail-closed（第十批：真实 ConfigCacheService）', () => {
+    const ENV = 'AUTH_REGISTER_FAIL_CLOSED';
+    const prevEnv = process.env[ENV];
+    const prevPush = process.env.CONFIG_SYNC_DISABLE_PUSH;
+    const prevNet = process.env.CONFIG_SYNC_SAFETY_NET_MS;
+
+    const restoreEnv = () => {
+      if (prevEnv === undefined) delete process.env[ENV];
+      else process.env[ENV] = prevEnv;
+      if (prevPush === undefined) delete process.env.CONFIG_SYNC_DISABLE_PUSH;
+      else process.env.CONFIG_SYNC_DISABLE_PUSH = prevPush;
+      if (prevNet === undefined) delete process.env.CONFIG_SYNC_SAFETY_NET_MS;
+      else process.env.CONFIG_SYNC_SAFETY_NET_MS = prevNet;
+    };
+
+    const realCacheNull = (): ConfigCacheService =>
+      new ConfigCacheService({ snapshot: vi.fn() } as never);
+
+    const buildWith = (cache: ConfigCacheService): AuthService =>
+      new AuthService(
+        repo,
+        tokens,
+        cache,
+        currency as unknown as CurrencyClient,
+        redisMock,
+        deviceBindings as never,
+      );
+
+    afterEach(() => {
+      Logger.overrideLogger(new Logger());
+      vi.restoreAllMocks();
+      restoreEnv();
+    });
+
+    it('env=1 + 快照 null ⇒ register 11008/403 且零手机锁/查库/货币/落库；启动/active warn 可见', async () => {
+      process.env[ENV] = '1';
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      const svc = buildWith(realCacheNull());
+
+      await expect(
+        svc.register({ phone: '13800000301', password: 'passw0rd', nickname: '阿豆' } as any),
+      ).rejects.toMatchObject({
+        code: ErrCode.REGISTER_DISABLED,
+        message: '当前暂停注册，请稍后再试',
+      });
+      expect(
+        toHttpException(
+          new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'),
+        ).getStatus(),
+      ).toBe(403);
+      expect(redisMock.set).not.toHaveBeenCalled();
+      expect(repo.findByPhone).not.toHaveBeenCalled();
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(currency.apply).not.toHaveBeenCalled();
+      expect(currency.agentBind).not.toHaveBeenCalled();
+      const all = records.map((r) => JSON.stringify(r)).join('\n');
+      expect(all).toContain(`${ENV}=on`);
+      expect(all).toContain('break-glass active');
+    });
+
+    it('env 未设 + 快照 null ⇒ 注册正常成功（既有行为）', async () => {
+      delete process.env[ENV];
+      const svc = buildWith(realCacheNull());
+      const res = await svc.register({
+        phone: '13800000302',
+        password: 'passw0rd',
+        nickname: '阿豆',
+      } as any);
+      expect(res.accessToken).toBeTruthy();
+      expect(repo.create).toHaveBeenCalledTimes(1);
+      expect(redisMock.set).toHaveBeenCalled();
+    });
+
+    it('快照优先：env=1 + 快照 registerEnabled=true ⇒ 注册成功', async () => {
+      process.env[ENV] = '1';
+      process.env.CONFIG_SYNC_DISABLE_PUSH = '1';
+      const { sink } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      const snapshot = vi.fn(async () => ({
+        config: { 'auth.registerEnabled': { value: true, version: 1 } },
+        version: 1,
+      }));
+      const cache = new ConfigCacheService({ snapshot } as never);
+      cache.onModuleInit();
+      try {
+        await cache.waitForFirstSnapshot();
+        const svc = buildWith(cache);
+        const res = await svc.register({
+          phone: '13800000303',
+          password: 'passw0rd',
+          nickname: '阿豆',
+        } as any);
+        expect(res.accessToken).toBeTruthy();
+        expect(repo.create).toHaveBeenCalledTimes(1);
+      } finally {
+        cache.onApplicationShutdown();
+      }
+    });
+
+    it('快照优先：env=1 + 快照 registerEnabled=false ⇒ 11008 且零副作用', async () => {
+      process.env[ENV] = '1';
+      process.env.CONFIG_SYNC_DISABLE_PUSH = '1';
+      const { sink } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      const snapshot = vi.fn(async () => ({
+        config: { 'auth.registerEnabled': { value: false, version: 1 } },
+        version: 1,
+      }));
+      const cache = new ConfigCacheService({ snapshot } as never);
+      cache.onModuleInit();
+      try {
+        await cache.waitForFirstSnapshot();
+        const svc = buildWith(cache);
+        await expect(
+          svc.register({ phone: '13800000304', password: 'passw0rd', nickname: '阿豆' } as any),
+        ).rejects.toMatchObject({ code: ErrCode.REGISTER_DISABLED });
+        expect(redisMock.set).not.toHaveBeenCalled();
+        expect(repo.findByPhone).not.toHaveBeenCalled();
+        expect(repo.create).not.toHaveBeenCalled();
+        expect(currency.apply).not.toHaveBeenCalled();
+      } finally {
+        cache.onApplicationShutdown();
+      }
+    });
+  });
 });
