@@ -58,10 +58,17 @@ function makeDataSource(script: {
   };
 }
 
-function fakeRedis(overrides: { set?: ReturnType<typeof vi.fn> } = {}) {
+function fakeRedis(
+  overrides: {
+    set?: ReturnType<typeof vi.fn>;
+    del?: ReturnType<typeof vi.fn>;
+    publish?: ReturnType<typeof vi.fn>;
+  } = {},
+) {
   return {
     set: overrides.set ?? vi.fn(async () => 'OK'),
-    del: vi.fn(async () => 1),
+    del: overrides.del ?? vi.fn(async () => 1),
+    publish: overrides.publish ?? vi.fn(async () => 1),
   } as any;
 }
 
@@ -160,9 +167,17 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
     expect(auditParams[1]).toBe('admin-a');
     expect(JSON.parse(String(auditParams[2]))).toEqual({ previousDeviceId: 'dev-device-1234' });
     expect(redis.del).toHaveBeenCalledWith(riskBindingKey('u1'));
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+    expect(redis.publish).toHaveBeenCalledWith(
+      'session:revoked',
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
+    );
+    expect(redis.del.mock.invocationCallOrder[0]!).toBeLessThan(
+      redis.publish.mock.invocationCallOrder[0]!,
+    );
   });
 
-  it('无绑定行 ⇒ 11004（USER_NOT_FOUND 借码）；不删、不审计、不 DEL', async () => {
+  it('无绑定行 ⇒ 11004（USER_NOT_FOUND 借码）；不删、不审计、不 DEL、不 publish', async () => {
     const ds = makeDataSource({ selectResults: [[]] });
     const redis = fakeRedis();
     const svc = new DeviceBindingsService(ds.dataSource as any, redis);
@@ -172,5 +187,35 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
     });
     expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_BINDING_LOCK_SELECT_SQL]);
     expect(redis.del).not.toHaveBeenCalled();
+    expect(redis.publish).not.toHaveBeenCalled();
+  });
+
+  it('DEL 失败只 warn 但仍发布踢线；publish 失败只 warn 且仍 resolve', async () => {
+    const ds1 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    const redis1 = fakeRedis({ del: vi.fn(async () => { throw new Error('del down'); }) });
+    const svc1 = new DeviceBindingsService(ds1.dataSource as any, redis1);
+    const warn1 = vi
+      .spyOn((svc1 as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    await expect(svc1.unbind('u1', 'admin-a')).resolves.toEqual({ previousDeviceId: 'dev-device-1234' });
+    expect(redis1.publish).toHaveBeenCalledWith(
+      'session:revoked',
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
+    );
+    expect(warn1.mock.calls.map((c) => String(c[0])).join('\n')).toContain('binding cache DEL failed');
+    warn1.mockRestore();
+
+    const ds2 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    const redis2 = fakeRedis({ publish: vi.fn(async () => { throw new Error('publish down'); }) });
+    const svc2 = new DeviceBindingsService(ds2.dataSource as any, redis2);
+    const warn2 = vi
+      .spyOn((svc2 as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    await expect(svc2.unbind('u1', 'admin-a')).resolves.toEqual({ previousDeviceId: 'dev-device-1234' });
+    expect(redis2.del).toHaveBeenCalledWith(riskBindingKey('u1'));
+    expect(warn2.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
+      'session revocation publish failed',
+    );
+    warn2.mockRestore();
   });
 });

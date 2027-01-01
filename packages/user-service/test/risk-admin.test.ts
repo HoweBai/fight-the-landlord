@@ -2029,6 +2029,13 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(db.bindings.has('u-A')).toBe(false);
     expect(redis.store.has(riskBindingKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'del' && c.key === riskBindingKey('u-A'))).toBe(true);
+    const publish = redis.calls.find((c) => c.op === 'publish');
+    expect(publish).toBeDefined();
+    expect(publish!.key).toBe('session:revoked');
+    expect(JSON.parse(String(publish!.args[0]))).toEqual({ userId: 'u-A', reason: 'device_unbind' });
+    expect(redis.calls.findIndex((c) => c.op === 'del')).toBeLessThan(
+      redis.calls.findIndex((c) => c.op === 'publish'),
+    );
     const audit = db.actionsOf('u-A');
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({
@@ -2050,6 +2057,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(res.json.code).toBe(ErrCode.USER_NOT_FOUND);
     expect(db.actionsOf('u-A')).toHaveLength(0);
     expect(redis.calls.some((c) => c.op === 'del' && c.key === riskBindingKey('u-A'))).toBe(false);
+    expect(redis.calls.some((c) => c.op === 'publish')).toBe(false);
   });
 
   it('DELETE device-binding：写面 actor fail-closed（缺 X-Admin-Actor ⇒ 401）+ userId 长度闸先于 IO', async () => {
@@ -2076,7 +2084,22 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(res.status).toBe(500); // 非 DomainError 未知错误原样上抛
     expect(db.bindings.has('u-A')).toBe(true); // 回滚：DELETE 被撤销
     expect(redis.store.has(riskBindingKey('u-A'))).toBe(true); // COMMIT 未发生 ⇒ DEL 未发
+    expect(redis.calls.some((c) => c.op === 'publish')).toBe(false); // COMMIT 未发生 ⇒ 踢线事件未发
     expect(db.actionsOf('u-A')).toHaveLength(0);
+  });
+
+  it('DELETE device-binding：publish 失败只 warn（仍 200/删绑行/写审计）', async () => {
+    db.users.set('u-A', 'active');
+    db.bindings.set('u-A', { device_id: 'dev-bound-0001', bound_at: new Date(T0 - 2 * DAY_MS) });
+    redis.store.set(riskBindingKey('u-A'), 'dev-bound-0001');
+    redis.failPublish = true;
+
+    const res = await probe.del('/api/admin/risk/users/u-A/device-binding', AUTH_WRITE);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
+    expect(db.bindings.has('u-A')).toBe(false);
+    expect(db.actionsOf('u-A')).toHaveLength(1);
+    expect(redis.calls.some((c) => c.op === 'publish' && c.key === 'session:revoked')).toBe(true);
   });
 
   it('GET actions：过滤（userId/action/actor/from/to）+ keyset；未知键 400', async () => {

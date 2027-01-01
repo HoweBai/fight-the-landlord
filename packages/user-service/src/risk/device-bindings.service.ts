@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import type { Redis } from 'ioredis';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { REDIS } from '../auth/token.service';
+import { publishDeviceUnbindKicked } from '../auth/session-revocation';
 import { DomainError } from '../http/errors';
 
 /**
@@ -108,10 +109,15 @@ export class DeviceBindingsService {
 
   /**
    * 管理面人工解绑：事务内「锁定读验存在 → 删行 → 审计一行」，COMMIT 后 DEL Redis 键
-   * （形态照 `ReviewsService.applyAdminAction` 的 F2：旗/缓存在事务提交后再动）。
+   * （形态照 `ReviewsService.applyAdminAction` 的 F2：旗/缓存在事务提交后再动），随后发布
+   * `session:revoked {userId, reason:'device_unbind'}` 踢线事件（第十二批；网关按 `revoked`
+   * 文案踢该 userId 本实例全部本地连接，客户端清本地会话回登录）。
    *
    * 404：无绑定行（用户不存在同形）⇒ `DomainError(11004)`（控制器翻 404；管理面借既有码）。
-   * 成功后**不踢旧 socket**（残余窗口已登记：旧连接活到下次 WS 重连握手）。
+   * 只踢 WS，**不吊销令牌/不递增版本**（U4）；旧设备持有效 refresh/密码可在下一次 refresh/登录
+   * 静默重新首绑回旧设备（既有设备绑定语义，U9 登记残余；丢设备/盗号应配合重置密码或封禁）。
+   * DEL 缓存与 publish 均 post-commit best-effort（各自失败只 warn，不回滚已提交解绑）；
+   * at-most-once/滚动升级旧网关忽略 `device_unbind` 残余已登记。
    */
   async unbind(userId: string, actor: string): Promise<{ previousDeviceId: string }> {
     const previousDeviceId = await this.dataSource.transaction(async (manager) => {
@@ -138,6 +144,8 @@ export class DeviceBindingsService {
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.warn(`binding cache DEL failed for userId=${userId} after unbind: ${reason}`);
     }
+    // 无论 DEL 成功/失败都发布踢线事件（第十二批）：只踢 WS，不吊销令牌；失败只 warn 不阻断。
+    await publishDeviceUnbindKicked(this.redis, userId, this.logger);
     return { previousDeviceId };
   }
 

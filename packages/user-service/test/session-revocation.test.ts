@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_REVOKED_CHANNEL,
+  publishDeviceUnbindKicked,
   publishSessionLogout,
   publishSessionRevoked,
   type SessionRevocationEvent,
@@ -102,5 +103,27 @@ describe('session-revocation 频道与发布', () => {
     ).resolves.toBeUndefined();
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
+  });
+
+  it('设备解绑踢线事件（第十二批）：payload {userId, reason:"device_unbind"}（无 version/jti/sid）；失败只 warn', async () => {
+    const redis = makeRedis();
+    await publishDeviceUnbindKicked(redis as never, 'u1', logger);
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+    const [channel, raw] = redis.publish.mock.calls[0]!;
+    expect(channel).toBe('session:revoked');
+    expect(raw).toBe(JSON.stringify({ userId: 'u1', reason: 'device_unbind' }));
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    expect('version' in parsed).toBe(false);
+    expect('jti' in parsed).toBe(false);
+    expect('sid' in parsed).toBe(false);
+
+    redis.publish.mockRejectedValueOnce(new Error('redis down'));
+    logger.warn.mockClear();
+    await expect(
+      publishDeviceUnbindKicked(redis as never, 'u1', logger),
+    ).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
+    expect(String(logger.warn.mock.calls[0]![0])).toContain('device_unbind');
   });
 });
