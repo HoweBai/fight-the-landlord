@@ -4,8 +4,11 @@ import { Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
 import {
+  FREEZE_PENDING_GRANT_LUA,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
+  encodePendingValue,
+  parsePendingValue,
   registerPendingKey,
 } from '../src/auth/registration-pending';
 import {
@@ -119,6 +122,15 @@ function fakeRedis() {
       return 0;
     }),
     eval: vi.fn(async (script: string, _numKeys: number, ...rest: unknown[]) => {
+      if (script === FREEZE_PENDING_GRANT_LUA) {
+        const [keyRaw, expectedRaw, newRaw] = rest.map(String) as string[];
+        const entry = live(keyRaw);
+        if (!entry || entry.value !== expectedRaw) return 0;
+        const ttl = entry.expiresAt === null ? -1 : entry.expiresAt - now;
+        if (ttl <= 0) return 0;
+        entry.value = newRaw;
+        return 1;
+      }
       if (script === REVOKE_ALL_SESSIONS_LUA) {
         const [indexKeyRaw, versionKeyRaw, prefixRaw] = rest;
         const indexKey = String(indexKeyRaw);
@@ -1666,7 +1678,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
     });
   });
 
-  describe('注册重试幂等（第十二批）', () => {
+  describe('注册重试幂等（第十三批：JSON 值 + apply 前 grant 冻结）', () => {
     const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const baseDto = (phone: string, inviteCode?: string) => ({
       phone,
@@ -1678,6 +1690,26 @@ describe('AuthService（§5.1 / §7.2）', () => {
       mock.mock.calls.filter((c: unknown[]) =>
         String(c[argIndex]).startsWith(REGISTER_PENDING_KEY_PREFIX),
       );
+    const pendingOf = (phone: string) => {
+      const raw = redisMock.peek(registerPendingKey(phone))?.value;
+      if (raw === undefined || raw === null) return null;
+      const parsed = parsePendingValue(raw);
+      return parsed === null ? null : { ...parsed, raw };
+    };
+    const withFakeEval = async (
+      override: (orig: (...args: unknown[]) => Promise<unknown>, ...args: unknown[]) => Promise<unknown>,
+      fn: () => Promise<void>,
+    ) => {
+      const orig = redisMock.eval.getMockImplementation()!;
+      redisMock.eval.mockImplementation((script: string, n: number, ...rest: unknown[]) =>
+        override(orig, script, n, ...rest),
+      );
+      try {
+        await fn();
+      } finally {
+        redisMock.eval.mockImplementation(orig);
+      }
+    };
 
     it('bind 响应丢失重试：复用同 ownerId；第一次 apply 0 次，第二次 apply 1 次同 actionId；pending 成功后删除', async () => {
       const phone = '13800009001';
@@ -1695,7 +1727,11 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(currency.agentBind).toHaveBeenCalledTimes(1);
       expect(currency.apply).not.toHaveBeenCalled();
       expect(repo.create).not.toHaveBeenCalled();
-      expect(redisMock.peek(registerPendingKey(phone))?.value).toMatch(UUID_LIKE);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toMatch(UUID_LIKE);
+      expect(p1?.grant).toBeNull();
+      // bind 失败发生在 apply 前 ⇒ 不冻结 grant（JSON 且 grant:null）
+      expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(res.accessToken).toBeTruthy();
@@ -1708,10 +1744,11 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(repo.create.mock.calls[0]![0].id).toBe(owner2);
       expect(currency.apply).toHaveBeenCalledTimes(1);
       expect(currency.apply.mock.calls[0]![0].actionId).toBe(`signup:${owner2}`);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual([{ ownerId: owner2, delta: 100 }]);
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
     });
 
-    it('bind 成功 + grant 失败重试：复用同 ownerId/actionId，第二次 replayed；pending 成功后删', async () => {
+    it('bind 成功 + grant 失败重试：复用同 ownerId/actionId，第二次 replayed；pending 首次含冻结 grant', async () => {
       const phone = '13800009002';
       configCache.signupGrant.mockReturnValue(100);
       currency.agentBind
@@ -1726,7 +1763,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await expect(
         service.register(baseDto(phone, 'ABCD2345') as any),
       ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
-      expect(redisMock.peek(registerPendingKey(phone))?.value).toMatch(UUID_LIKE);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toMatch(UUID_LIKE);
+      expect(p1?.grant).toBe(100);
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(currency.agentBind).toHaveBeenCalledTimes(2);
@@ -1754,7 +1793,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await expect(
         service.register(baseDto(phone, 'ABCD2345') as any),
       ).rejects.toThrow('db down');
-      expect(redisMock.peek(registerPendingKey(phone))?.value).toMatch(UUID_LIKE);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toMatch(UUID_LIKE);
+      expect(p1?.grant).toBe(100);
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(repo.create).toHaveBeenCalledTimes(2);
@@ -1778,7 +1819,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         service.register(baseDto(phone, 'ABCD2345') as any),
       ).rejects.toThrow('db down');
       const owner = currency.agentBind.mock.calls[0]![0].ownerId;
-      expect(redisMock.peek(registerPendingKey(phone))?.value).toBe(owner);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toBe(owner);
+      expect(p1?.grant).toBe(100);
 
       const res = await service.register(baseDto(phone) as any);
       expect(currency.agentBind).toHaveBeenCalledTimes(1);
@@ -1803,7 +1846,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await expect(service.register(baseDto(phone) as any)).rejects.toMatchObject({
         code: ErrCode.UPSTREAM_UNAVAILABLE,
       });
-      expect(redisMock.peek(registerPendingKey(phone))?.value).toMatch(UUID_LIKE);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toMatch(UUID_LIKE);
+      expect(p1?.grant).toBe(100);
 
       const res = await service.register(baseDto(phone) as any);
       expect(currency.agentBind).not.toHaveBeenCalled();
@@ -1814,7 +1859,208 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
     });
 
-    it('首次预置 pending userId ⇒ 复用该 id；成功后键删', async () => {
+    it('grant 快照：首次 apply 前冻结 100；配置改 200 后重试仍同 delta=100/同 actionId 重放', async () => {
+      const phone = '13800009021';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.agentBind
+        .mockResolvedValueOnce({ status: 'bound' })
+        .mockResolvedValueOnce({ status: 'already_bound' });
+      currency.apply
+        .mockResolvedValueOnce(APPLY_DATA as any)
+        .mockResolvedValueOnce({ ...APPLY_DATA, replayed: true });
+      repo.create.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(
+        service.register(baseDto(phone, 'ABCD2345') as any),
+      ).rejects.toThrow('db down');
+      expect(pendingOf(phone)?.grant).toBe(100);
+
+      configCache.signupGrant.mockReturnValue(200);
+      configCache.signupGrant.mockClear();
+      const res = await service.register(baseDto(phone, 'ABCD2345') as any);
+      expect(configCache.signupGrant).not.toHaveBeenCalled(); // 已冻结，不依赖当前配置
+      expect(currency.apply).toHaveBeenCalledTimes(2);
+      expect(currency.apply.mock.calls[1]![0]).toEqual({
+        actionId: `signup:${res.user.id}`,
+        source: 'signup_grant',
+        entries: [{ ownerId: res.user.id, delta: 100 }],
+        refId: res.user.id,
+      });
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+    });
+
+    it('冷启/未 apply 不冻结：grant=0 或 bind 失败后重试可取当前配置（不固化 0）', async () => {
+      // bind 失败 ⇒ grant 未冻结
+      {
+        const phone = '13800009022';
+        configCache.signupGrant.mockReturnValue(100);
+        currency.agentBind
+          .mockRejectedValueOnce(
+            new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE),
+          )
+          .mockResolvedValueOnce({ status: 'bound' });
+        currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+        await expect(
+          service.register(baseDto(phone, 'ABCD2345') as any),
+        ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
+        const p1 = pendingOf(phone);
+        expect(p1?.grant).toBeNull();
+        expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
+
+        configCache.signupGrant.mockReturnValue(150);
+        const res = await service.register(baseDto(phone, 'ABCD2345') as any);
+        expect(currency.apply).toHaveBeenCalledTimes(1);
+        expect(currency.apply.mock.calls[0]![0].entries).toEqual([
+          { ownerId: res.user.id, delta: 150 },
+        ]);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      }
+      // 冷启 grant=0（不调 apply）⇒ 不冻结；配置就绪 100 后重试发 100
+      {
+        const phone = '13800009023';
+        configCache.signupGrant.mockReturnValue(0);
+        repo.create.mockRejectedValueOnce(new Error('db down'));
+        const applyBefore = currency.apply.mock.calls.length;
+        await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
+        const p1 = pendingOf(phone);
+        expect(currency.apply.mock.calls.length).toBe(applyBefore);
+        expect(p1?.grant).toBeNull();
+        expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
+
+        configCache.signupGrant.mockReturnValue(100);
+        currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+        const res = await service.register(baseDto(phone) as any);
+        expect(currency.apply.mock.calls.length).toBe(applyBefore + 1);
+        expect(currency.apply.mock.calls[applyBefore]![0].entries).toEqual([
+          { ownerId: res.user.id, delta: 100 },
+        ]);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      }
+    });
+
+    it('freeze 返回 0 ⇒ 仍按当前 grant apply + skip warn + 成功后清理', async () => {
+      const phone = '13800009024';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      try {
+        await withFakeEval(
+          async (orig, script, n, ...rest) => {
+            if (script === FREEZE_PENDING_GRANT_LUA) return 0;
+            return orig(script, n, ...rest);
+          },
+          async () => {
+            const res = await service.register(baseDto(phone) as any);
+            expect(res.accessToken).toBeTruthy();
+          },
+        );
+        expect(currency.apply).toHaveBeenCalledTimes(1);
+        expect(currency.apply.mock.calls[0]![0].entries[0].delta).toBe(100);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+        expect(
+          records.some((r) => r.msg.includes('registration pending grant freeze skipped')),
+        ).toBe(true);
+      } finally {
+        Logger.overrideLogger(new Logger());
+      }
+    });
+
+    it('freeze 已生效但响应丢失 ⇒ 仍按当前 grant apply + failed warn；clear 旧值不命中留键并保 TTL', async () => {
+      const phone = '13800009025';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      let registeredId = '';
+      try {
+        await withFakeEval(
+          async (orig, script, n, ...rest) => {
+            if (script === FREEZE_PENDING_GRANT_LUA) {
+              await orig(script, n, ...rest);
+              throw new Error('freeze response lost');
+            }
+            return orig(script, n, ...rest);
+          },
+          async () => {
+            const res = await service.register(baseDto(phone) as any);
+            expect(res.accessToken).toBeTruthy();
+            registeredId = res.user.id;
+          },
+        );
+        expect(currency.apply).toHaveBeenCalledTimes(1);
+        const remain = pendingOf(phone);
+        expect(remain?.userId).toBe(registeredId);
+        expect(remain?.grant).toBe(100);
+        expect(records.some((r) => r.msg.includes('registration pending grant freeze failed'))).toBe(
+          true,
+        );
+        // TTL 未被清理重置：推进 TTL 后自然过期
+        const exp = (redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt as number;
+        expect(exp).toBeGreaterThan(redisMock.now());
+        redisMock.advance(REGISTER_PENDING_TTL_MS + 1);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      } finally {
+        Logger.overrideLogger(new Logger());
+      }
+    });
+
+    it('freeze 抛错且未生效 ⇒ 仍 apply + failed warn；clear 旧值命中删除', async () => {
+      const phone = '13800009026';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
+      try {
+        await withFakeEval(
+          async (orig, script, n, ...rest) => {
+            if (script === FREEZE_PENDING_GRANT_LUA) throw new Error('freeze eval down');
+            return orig(script, n, ...rest);
+          },
+          async () => {
+            const res = await service.register(baseDto(phone) as any);
+            expect(res.accessToken).toBeTruthy();
+          },
+        );
+        expect(currency.apply).toHaveBeenCalledTimes(1);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+        expect(records.some((r) => r.msg.includes('registration pending grant freeze failed'))).toBe(
+          true,
+        );
+      } finally {
+        Logger.overrideLogger(new Logger());
+      }
+    });
+
+    it('legacy 纯 UUID 待完成键兼容：复用 id；apply 前冻结转 JSON（expected=legacy）；成功后按冻结值删', async () => {
+      const phone = '13800009027';
+      const fixed = '11111111-2222-4333-8444-555555555555';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+      await redisMock.set(registerPendingKey(phone), fixed, 'PX', REGISTER_PENDING_TTL_MS);
+      redisMock.eval.mockClear();
+
+      const res = await service.register(baseDto(phone) as any);
+      expect(res.user.id).toBe(fixed);
+      expect(currency.apply.mock.calls[0]![0].actionId).toBe(`signup:${fixed}`);
+      const freezeCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA,
+      );
+      expect(freezeCall).toEqual([
+        FREEZE_PENDING_GRANT_LUA,
+        1,
+        registerPendingKey(phone),
+        fixed,
+        encodePendingValue(fixed, 100),
+      ]);
+      const clearCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] !== FREEZE_PENDING_GRANT_LUA && String(c[2]).startsWith(REGISTER_PENDING_KEY_PREFIX),
+      );
+      expect(clearCall?.[3]).toBe(encodePendingValue(fixed, 100));
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+    });
+
+    it('首次预置 legacy pending userId ⇒ 复用该 id；成功后键删', async () => {
       const phone = '13800009006';
       const fixed = '11111111-2222-4333-8444-555555555555';
       await redisMock.set(registerPendingKey(phone), fixed, 'PX', REGISTER_PENDING_TTL_MS);
@@ -1824,7 +2070,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
     });
 
-    it('键形状/TTL/无明文：PX 600000 NX、sha256(phone.trim())、与手机锁键不同', async () => {
+    it('键形状/TTL/无明文：PX 600000 NX、值为 JSON grant:null、sha256(phone.trim())、与手机锁键不同', async () => {
       const phone = ' 13800009007 ';
       const normalizedPhone = '13800009007';
       await service.register(baseDto(normalizedPhone) as any);
@@ -1837,24 +2083,27 @@ describe('AuthService（§5.1 / §7.2）', () => {
         `register:pending:${createHash('sha256').update(normalizedPhone).digest('hex')}`,
       );
       expect(String(pendingSet![0])).not.toContain(normalizedPhone);
-      expect(pendingSet![1]).toMatch(UUID_LIKE);
+      const parsed = JSON.parse(String(pendingSet![1])) as { userId: string; grant: unknown };
+      expect(parsed.userId).toMatch(UUID_LIKE);
+      expect(parsed.grant).toBeNull();
       expect(pendingSet![3]).toBe(REGISTER_PENDING_TTL_MS);
       expect(REGISTER_PENDING_TTL_MS).toBe(600_000);
       expect(registerPendingKey(normalizedPhone)).not.toBe(
         `register:phone:${createHash('sha256').update(normalizedPhone).digest('hex')}`,
       );
-      // phone 带空格时 pending 键按 trim 归一（与手机锁同维度）
       expect(registerPendingKey(phone)).toBe(registerPendingKey(normalizedPhone));
     });
 
-    it('TTL 过期重试 ⇒ 新 ownerId（旧 pending 键过期）；成功后新键删除', async () => {
+    it('冻结不续期：首次冻结后时间推进，命中过期边界后新 ownerId；成功后新键删除', async () => {
       const phone = '13800009008';
       configCache.agentInviteEnabled.mockReturnValue(true);
+      configCache.signupGrant.mockReturnValue(100);
       currency.agentBind
         .mockRejectedValueOnce(
           new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE),
         )
         .mockResolvedValueOnce({ status: 'bound' });
+      currency.apply.mockResolvedValue(APPLY_DATA as any);
 
       await expect(
         service.register(baseDto(phone, 'ABCD2345') as any),
@@ -1869,10 +2118,27 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
     });
 
-    it('脏值自愈（非 UUID/空串）⇒ 无 NX 覆盖新 UUID 并使用之', async () => {
+    it('TTL 自首次写入起算：冻结后重复失败不重置 TTL（expiresAt 保持首写）', async () => {
+      const phone = '13800009028';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.apply.mockResolvedValue(APPLY_DATA as any);
+      repo.create.mockRejectedValue(new Error('db down'));
+      const first = redisMock.now();
+      await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
+      const exp1 = (redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt as number;
+      expect(exp1).toBe(first + REGISTER_PENDING_TTL_MS);
+      redisMock.advance(10_000);
+      await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
+      const exp2 = (redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt as number;
+      expect(exp2).toBe(exp1);
+    });
+
+    it('脏值自愈（非 UUID/空串/坏 JSON/坏 grant）⇒ 无 NX 覆盖新 JSON 并使用之', async () => {
       for (const [phone, dirty] of [
         ['13800009009', 'not-a-uuid'],
         ['13800009010', ''],
+        ['13800009029', '{bad-json'],
+        ['13800009030', JSON.stringify({ userId: '11111111-2222-4333-8444-555555555555', grant: -1 })],
       ] as const) {
         await redisMock.set(registerPendingKey(phone), dirty, 'PX', REGISTER_PENDING_TTL_MS);
         redisMock.set.mockClear();
@@ -1882,9 +2148,11 @@ describe('AuthService（§5.1 / §7.2）', () => {
         expect(pendingSet![2]).toBe('PX');
         expect(pendingSet![3]).toBe(REGISTER_PENDING_TTL_MS);
         expect(pendingSet!.length).toBe(4); // 无 NX
-        expect(String(pendingSet![1])).toMatch(UUID_LIKE);
-        expect(String(pendingSet![1])).not.toBe(dirty);
-        expect(res.user.id).toBe(pendingSet![1]);
+        const parsed = JSON.parse(String(pendingSet![1])) as { userId: string; grant: unknown };
+        expect(parsed.userId).toMatch(UUID_LIKE);
+        expect(parsed.userId).not.toBe(dirty);
+        expect(parsed.grant).toBeNull();
+        expect(res.user.id).toBe(parsed.userId);
         expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
       }
     });
@@ -1966,7 +2234,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       try {
         const res = await service.register(baseDto(phone) as any);
         expect(res.accessToken).toBeTruthy();
-        expect(redisMock.peek(registerPendingKey(phone))?.value).toBe(res.user.id);
+        expect(pendingOf(phone)?.userId).toBe(res.user.id);
         expect(records.some((r) => r.msg.includes('registration pending userId clear failed'))).toBe(
           true,
         );
@@ -1998,5 +2266,43 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(pendingCalls(redisMock.set)).toHaveLength(0);
       expect(pendingCalls(redisMock.eval, 2)).toHaveLength(0);
     });
+
+    it('手机号预检先于 pending/signupGrant：已注册 ⇒ 11001 且零 pending 操作/零 signupGrant', async () => {
+      const phone = '13800009031';
+      repo.findByPhone.mockResolvedValueOnce({ id: 'u1', phone, passwordHash: 'x', status: 'active' });
+      await expect(service.register(baseDto(phone) as any)).rejects.toMatchObject({
+        code: ErrCode.PHONE_TAKEN,
+      });
+      expect(pendingCalls(redisMock.get)).toHaveLength(0);
+      expect(pendingCalls(redisMock.set)).toHaveLength(0);
+      expect(configCache.signupGrant).not.toHaveBeenCalled();
+      expect(currency.apply).not.toHaveBeenCalled();
+    });
+
+    it('grant 配置变更（100→200）且未落账前重试：冻结后同 delta replay 不再 14002', async () => {
+      const phone = '13800009032';
+      configCache.signupGrant.mockReturnValue(100);
+      currency.agentBind
+        .mockResolvedValueOnce({ status: 'bound' })
+        .mockResolvedValueOnce({ status: 'already_bound' });
+      // 首次 apply 实际已落账但响应模拟失败（如超时）
+      currency.apply.mockRejectedValueOnce(
+        new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE),
+      );
+      await expect(
+        service.register(baseDto(phone, 'ABCD2345') as any),
+      ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
+      expect(pendingOf(phone)?.grant).toBe(100);
+
+      configCache.signupGrant.mockReturnValue(200);
+      currency.apply.mockResolvedValueOnce({ ...APPLY_DATA, replayed: true });
+      const res = await service.register(baseDto(phone, 'ABCD2345') as any);
+      expect(res.accessToken).toBeTruthy();
+      expect(currency.apply).toHaveBeenCalledTimes(2);
+      expect(currency.apply.mock.calls[0]![0].actionId).toBe(currency.apply.mock.calls[1]![0].actionId);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual(currency.apply.mock.calls[1]![0].entries);
+      expect(currency.apply.mock.calls[1]![0].entries[0].delta).toBe(100);
+    });
   });
 });
+

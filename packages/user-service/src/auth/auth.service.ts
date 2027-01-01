@@ -24,8 +24,9 @@ import { normalizeSid } from './session-store';
 import { publishSessionLogout } from './session-revocation';
 import {
   COMPARE_AND_DELETE_LUA,
-  acquirePendingUserId,
+  acquirePendingRegistration,
   clearPendingUserId,
+  freezePendingGrant,
 } from './registration-pending';
 // ⚠️ **值导入**（DI 陷阱纪律）：上面两个类型同理 —— 类型导入会被擦除 ⇒ 真容器解析
 // 构造参数时只见 undefined、启动即崩（单测直接 new、tsc 都看不见）。
@@ -162,9 +163,13 @@ export class AuthService {
     // pending 键复用同一 userId（TTL 10 分钟，见 registration-pending.ts）——同手机号重试时
     // currency 命中同 ownerId 同代理 already_bound（不消费新码）、apply 同 actionId 重放
     // （不双发赠币）、create 同 id 补齐用户行（带码失败→无码重试也复用，保留前次绑定归属）。
-    // 仍残余：TTL 外同码 11006 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码；
-    // 仅解绑不改码时旧码仍 used，需新码 rotate/补发）、弃用孤儿绑定/钱包无自动清理（登记接受）、
-    // 重试窗口内 signupGrant 变更致 actionId 冲突、Redis 故障回退随机 UUID、并发快照预检瞬时 11006。
+    // 第十三批（C2）：pending 值 JSON `{userId, grant}`；grant 仅在**首次即将调用 apply 前**
+    // 冻结（freezePendingGrant，保留剩余 TTL）：同 actionId 同 delta 重放，关闭「TTL 内改
+    // signupGrant ⇒ actionId 冲突 14002」。bind 失败/grant=0 未 apply 不冻结（配置就绪可取当前值，
+    // 不固化冷启 0）；legacy 纯 UUID 值兼容（grant 取当前配置）；恢复后残余：TTL 外同码 11006
+    // 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码；仅解绑不改码仍 used，需新码
+    // rotate/补发）、孤儿绑定/钱包无自动清理（登记接受 + 只读 SQL）、滚动升级旧 pod 视 JSON
+    // 脏值覆盖新 UUID/重置 TTL、legacy/冻结失败退化仍可能 14002、Redis 故障回退随机 UUID。
     const inviteCode = typeof dto.inviteCode === 'string' ? dto.inviteCode.trim().toUpperCase() : '';
     // 代理分润（2026-11-03）：必填 = 入口开 && 必填开；空码在进入货币服务之前拒绝。
     const inviteRequired =
@@ -173,7 +178,8 @@ export class AuthService {
       userRegistrationFailuresTotal.inc({ reason: 'invite_missing' });
       throw new DomainError(ErrCode.AGENT_INVITE_INVALID, '请填写邀请码');
     }
-    const userId = await acquirePendingUserId(this.redis, dto.phone, this.logger);
+    const pending = await acquirePendingRegistration(this.redis, dto.phone, this.logger);
+    const userId = pending.userId;
     if (inviteCode.length > 0) {
       try {
         const bind = await this.currencyClient.agentBind({
@@ -198,7 +204,20 @@ export class AuthService {
         throw new DomainError(ErrCode.UPSTREAM_UNAVAILABLE, TRANSPORT_FAILURE_MESSAGE);
       }
     }
-    const grant = this.configCache.signupGrant();
+    // bind 成功后才读当前配置；已冻结的快照优先（不依赖当前配置）。
+    const grant = pending.grant ?? this.configCache.signupGrant();
+    let expectedPendingValue = pending.storedValue;
+    if (grant > 0 && pending.grant === null) {
+      const frozen = await freezePendingGrant(
+        this.redis,
+        dto.phone,
+        userId,
+        expectedPendingValue,
+        grant,
+        this.logger,
+      );
+      expectedPendingValue = frozen.storedValue;
+    }
     if (grant > 0) {
       try {
         await this.currencyClient.apply({
@@ -229,9 +248,9 @@ export class AuthService {
       userRegistrationFailuresTotal.inc({ reason: 'db' });
       throw err;
     }
-    // 用户行已落库 ⇒ 待完成 userId 使命完成（按值删除；失败只 warn，TTL 兜底）。
+    // 用户行已落库 ⇒ 待完成 userId 使命完成（按当前期望值删除；失败只 warn，TTL 兜底）。
     // 放在设备闸之前：即使设备闸抛 11005，用户行已存在，重试走 phone_taken 而非复用 pending。
-    await clearPendingUserId(this.redis, dto.phone, userId, this.logger);
+    await clearPendingUserId(this.redis, dto.phone, expectedPendingValue, this.logger);
     // 设备绑定片：新 userId 不可能已有绑定行 ⇒ 有 deviceId 即静默首绑（开关关则零操作）；
     // 放在签 token 之前——绑定闸不过不发令牌。
     await this.enforceDeviceBinding(user.id, dto.deviceId);
