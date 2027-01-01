@@ -4,6 +4,7 @@ import {
   readSessionVersion,
   revokeAllSessions,
   revokeSessionFamily,
+  rotateSession,
   sessionIndexKey,
   sessionKey,
   sessionVersionKey,
@@ -112,6 +113,157 @@ describe('session-store 真实 Redis Lua 契约（opt-in）', () => {
       expect(await redis.exists(sessionKey(j('x2')))).toBe(1);
     } finally {
       await redis.del(...keys);
+      await redis.quit();
+    }
+  });
+});
+
+describe('session-store 真实 Redis Lua 契约：rotateSession（第十批，opt-in）', () => {
+  itRedis('rotate 真实 Lua：成功/重放/版本失配清理/坏版本/坏索引/legacy/revokeAll 前后/族撤销前后', async () => {
+    const redis = new Redis(REDIS_URL as string, { maxRetriesPerRequest: 1 });
+    const tag = `contract-rotate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const keys: string[] = [];
+    const cleanup = (k: string) => {
+      keys.push(k);
+      return k;
+    };
+    try {
+      const mk = (suffix: string) => {
+        const userId = `${tag}-${suffix}`;
+        const sid = `${userId}-sid`;
+        const jti = (n: string) => `${userId}-${n}`;
+        const sk = (n: string) => cleanup(sessionKey(jti(n)));
+        const ik = cleanup(sessionIndexKey(userId));
+        const vk = cleanup(sessionVersionKey(userId));
+        return { userId, sid, jti, sk, ik, vk };
+      };
+      const rotateParams = (u: ReturnType<typeof mk>, oldJti: string, newA: string, newR: string, sid = u.sid, expectedVersion = 0) => ({
+        userId: u.userId,
+        oldRefreshJti: oldJti,
+        expectedVersion,
+        newAccessJti: newA,
+        newRefreshJti: newR,
+        sessionValue: sid,
+        accessTtl: 7200,
+        refreshTtl: 604800,
+        indexTtl: 604800,
+      });
+
+      // 1) 成功轮换 + 重放
+      const u1 = mk('ok');
+      await redis.set(u1.sk('a1'), u1.sid, 'EX', 60);
+      await redis.set(u1.sk('r1'), u1.sid, 'EX', 60);
+      await redis.sadd(u1.ik, u1.jti('a1'), u1.jti('r1'));
+      await expect(rotateSession(redis, rotateParams(u1, u1.jti('r1'), u1.jti('a2'), u1.jti('r2')))).resolves.toBe('ok');
+      expect(await redis.exists(u1.sk('a1'))).toBe(1);
+      expect(await redis.exists(u1.sk('r1'))).toBe(0);
+      expect(await redis.get(u1.sk('a2'))).toBe(u1.sid);
+      expect(await redis.get(u1.sk('r2'))).toBe(u1.sid);
+      expect(await redis.ttl(u1.sk('a2'))).toBeGreaterThan(7100);
+      expect(await redis.ttl(u1.sk('r2'))).toBeGreaterThan(604000);
+      expect((await redis.smembers(u1.ik)).sort()).toEqual(
+        [u1.jti('a1'), u1.jti('a2'), u1.jti('r2')].sort(),
+      );
+      expect(await redis.ttl(u1.ik)).toBeGreaterThan(604000);
+      expect(await redis.exists(u1.vk)).toBe(0);
+      await expect(
+        rotateSession(redis, rotateParams(u1, u1.jti('r1'), u1.jti('x1'), u1.jti('x2'))),
+      ).resolves.toBe('expired');
+      expect(await redis.exists(u1.sk('x1'))).toBe(0);
+      expect(await redis.exists(u1.sk('x2'))).toBe(0);
+
+      // 2) 版本失配 ⇒ 清理旧 refresh+SREM、无新键、版本键不变
+      await redis.set(u1.vk, '1');
+      await expect(
+        rotateSession(redis, rotateParams(u1, u1.jti('r2'), u1.jti('x1'), u1.jti('x2'), u1.sid, 0)),
+      ).resolves.toBe('expired');
+      expect(await redis.exists(u1.sk('r2'))).toBe(0);
+      expect(await redis.exists(u1.sk('a2'))).toBe(1);
+      expect(await redis.exists(u1.sk('x1'))).toBe(0);
+      expect(await redis.sismember(u1.ik, u1.jti('r2'))).toBe(0);
+      expect(await redis.get(u1.vk)).toBe('1');
+
+      // 3) 坏版本值 ⇒ invalid-version 且不改键
+      const u2 = mk('badver');
+      await redis.set(u2.sk('r1'), u2.sid, 'EX', 60);
+      await redis.set(u2.vk, 'abc');
+      await redis.sadd(u2.ik, u2.jti('r1'));
+      await expect(
+        rotateSession(redis, rotateParams(u2, u2.jti('r1'), u2.jti('a2'), u2.jti('r2'))),
+      ).rejects.toThrow(/invalid session version/);
+      expect(await redis.exists(u2.sk('r1'))).toBe(1);
+      expect(await redis.exists(u2.sk('a2'))).toBe(0);
+
+      // 4) 坏索引类型（string）+ 版本失配 ⇒ invalid-state 且不改键（TYPE 先于失配清理）
+      const u3 = mk('badidx');
+      await redis.set(u3.sk('r1'), u3.sid, 'EX', 60);
+      await redis.set(u3.vk, '1');
+      await redis.set(u3.ik, 'not-a-set');
+      await expect(
+        rotateSession(redis, rotateParams(u3, u3.jti('r1'), u3.jti('a2'), u3.jti('r2'), u3.sid, 0)),
+      ).rejects.toThrow(/invalid rotate session state/);
+      expect(await redis.exists(u3.sk('r1'))).toBe(1);
+      expect(await redis.exists(u3.sk('a2'))).toBe(0);
+      expect(await redis.get(u3.ik)).toBe('not-a-set');
+
+      // 5) legacy 值 '1'
+      const u4 = mk('legacy');
+      await redis.set(u4.sk('r1'), '1', 'EX', 60);
+      await redis.sadd(u4.ik, u4.jti('r1'));
+      await expect(
+        rotateSession(redis, rotateParams(u4, u4.jti('r1'), u4.jti('a2'), u4.jti('r2'), '1')),
+      ).resolves.toBe('ok');
+      expect(await redis.get(u4.sk('a2'))).toBe('1');
+      expect(await redis.get(u4.sk('r2'))).toBe('1');
+
+      // 6) revokeAll 在 rotate 之前 ⇒ 版本失配拒绝、不写新键
+      const u5 = mk('revoke-before');
+      await redis.set(u5.sk('a1'), u5.sid, 'EX', 60);
+      await redis.set(u5.sk('r1'), u5.sid, 'EX', 60);
+      await redis.sadd(u5.ik, u5.jti('a1'), u5.jti('r1'));
+      await revokeAllSessions(redis, u5.userId);
+      await expect(
+        rotateSession(redis, rotateParams(u5, u5.jti('r1'), u5.jti('a2'), u5.jti('r2'))),
+      ).resolves.toBe('expired');
+      expect(await redis.exists(u5.sk('a2'))).toBe(0);
+      expect(await redis.exists(u5.sk('r2'))).toBe(0);
+      expect(await redis.get(u5.vk)).toBe('1');
+
+      // 7) rotate 之后 revokeAll ⇒ 新对随索引删除、版本递增
+      const u6 = mk('revoke-after');
+      await redis.set(u6.sk('a1'), u6.sid, 'EX', 60);
+      await redis.set(u6.sk('r1'), u6.sid, 'EX', 60);
+      await redis.sadd(u6.ik, u6.jti('a1'), u6.jti('r1'));
+      await expect(rotateSession(redis, rotateParams(u6, u6.jti('r1'), u6.jti('a2'), u6.jti('r2')))).resolves.toBe('ok');
+      await expect(revokeAllSessions(redis, u6.userId)).resolves.toEqual({ removed: 3, version: 1 });
+      for (const n of ['a1', 'a2', 'r2']) expect(await redis.exists(u6.sk(n))).toBe(0);
+
+      // 8) 族撤销在 rotate 之前 ⇒ 旧 refresh 已删，rotate expired 无新键
+      const u7 = mk('family-before');
+      await redis.set(u7.sk('a1'), u7.sid, 'EX', 60);
+      await redis.set(u7.sk('r1'), u7.sid, 'EX', 60);
+      await redis.sadd(u7.ik, u7.jti('a1'), u7.jti('r1'));
+      await expect(
+        revokeSessionFamily(redis, u7.userId, u7.sid, u7.jti('a1'), u7.jti('r1')),
+      ).resolves.toEqual({ removed: 2, srem: 2 });
+      await expect(
+        rotateSession(redis, rotateParams(u7, u7.jti('r1'), u7.jti('a2'), u7.jti('r2'))),
+      ).resolves.toBe('expired');
+      expect(await redis.exists(u7.sk('a2'))).toBe(0);
+      expect(await redis.exists(u7.sk('r2'))).toBe(0);
+
+      // 9) 族撤销在 rotate 之后 ⇒ 同族旧 access + 新对全删
+      const u8 = mk('family-after');
+      await redis.set(u8.sk('a1'), u8.sid, 'EX', 60);
+      await redis.set(u8.sk('r1'), u8.sid, 'EX', 60);
+      await redis.sadd(u8.ik, u8.jti('a1'), u8.jti('r1'));
+      await expect(rotateSession(redis, rotateParams(u8, u8.jti('r1'), u8.jti('a2'), u8.jti('r2')))).resolves.toBe('ok');
+      await expect(
+        revokeSessionFamily(redis, u8.userId, u8.sid, u8.jti('a2'), u8.jti('r2')),
+      ).resolves.toEqual({ removed: 3, srem: 3 });
+      for (const n of ['a1', 'a2', 'r2']) expect(await redis.exists(u8.sk(n))).toBe(0);
+    } finally {
+      if (keys.length > 0) await redis.del(...keys);
       await redis.quit();
     }
   });
