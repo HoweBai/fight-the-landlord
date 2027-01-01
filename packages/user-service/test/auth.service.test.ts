@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';

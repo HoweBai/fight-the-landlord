@@ -1343,10 +1343,7 @@ describe('注册闸冷启 fail-closed（第十批：AUTH_REGISTER_FAIL_CLOSED）
     // 快照 null 路径：不调 onModuleInit（不产生 config 拉取/定时器/额外 warn）
     new ConfigCacheService({ snapshot: vi.fn() } as unknown as ConfigClient);
 
-  const warnsOf = () =>
-    (captured.records as Array<{ level?: string } & Record<string, unknown>>).filter(
-      (r) => r.level === 'warn',
-    );
+  const warnsOf = () => captured.records.filter((r) => r.level === 'warn');
   const activeWarns = () =>
     warnsOf().filter((r) => JSON.stringify(r).includes('break-glass active'));
 
