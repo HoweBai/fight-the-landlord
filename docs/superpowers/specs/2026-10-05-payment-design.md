@@ -34,7 +34,7 @@
 6. **资金动作统一恢复模型**（§2.5）：五个资金动作（入账/提现冻结/提现回滚/退款冻结/退款回滚）共用「停留原位 + 同锚重试扫描 + claim 先行」纪律。
 7. **管理面**：支付订单 / 退款审核 / 提现审核三视图 + **审计第六源「支付处置」**；角色矩阵扩条目（照 ③ policy 显式枚举先例）。
 8. **对账自检**：日自检 = 入账勾稽（`Σ credited.coins == Σ recharge 流水`）+ **锚勾稽**（ledger 锚 ↔ 本地行，孤儿锚告警）+ 指标（§10）。
-9. **监控**：prometheus 第 15 个 job（9007）+ 指标 10 条 + 告警 5 条 + `07-payment` 面板。
+9. **监控**：prometheus 第 15 个 job（9007）+ 指标 10 条 + 告警 5 条 + `07-payment` 面板。**【2027-01-01 第十二批注记】**告警增为 6 条（+`PaymentRefundCasMiss` critical，指标仍 10 条）；详见 §10 末与 `2027-01-01-batch12-invite-idempotency-refund-cas-device-unbind-design.md`。
 10. **客户端**：钱包页（第 6 页；充值/提现/订单与申请记录）+ 大厅钱包区入口 + 支付回跳识别；App 内尽力唤起（§11.4）。
 11. **配置**：第 26–34 键（§9）；错误码 **15xxx 段启用**（§8）。
 12. **测试**：单测（含**金标验签向量**）+ conformance 新切片 **`slice-21-payment`**（stub 支付宝容器，真栈全链）；§13.4 逐文件核销表。
@@ -342,7 +342,7 @@ holding ─解析成功→ pending ─审通过(claim)→ approved ─渠道成�
 
 - prometheus **第 15 job**：`payment-service:9007`（Bearer credentials_file 同七服务）；面板 `07-payment`（六 → 七）；告警追加 `ftl-alerts.yml`（含 `runbook:` 注记，照 `:145-157` 风格；`EXPECTED_RULES` 18 → 23）。
 - 指标（10）：`payment_notify_total{result}`（ok/bad_sign/amount_mismatch/unknown_order/reopen）· `payment_order_pending{state=pending_pay|paid_uncredited}` · `payment_fundop_pending{op}` · `payment_fundop_oldest_age_seconds{op}` · `payment_fundop_retry_total{op}` · `payment_refund_total{result}` · `payment_withdraw_pending` · `payment_withdraw_oldest_age_seconds` · `payment_outbound_fail_total{api}` · `payment_reconcile_diff`。
-- 告警（5）：**PaymentFundOpStalled**（**单规则分档阈值**：`pay`/`withdraw_hold`/`refund_hold` 类最老者 > **15m**、`withdraw_rb`/`refund_rb` 回滚类 > **1h**，warning——与 §2.5 表逐行一致；钱动了没落账的统一哨兵）· **PaymentNotifyBadSignSpike**（bad_sign 突增，warning）· **WithdrawBacklog**（pending/approved 最老 > 48h，warning）· **PaymentLateNotifyReopen**（>0，warning——过期配置/时钟异常的哨兵）· **PaymentReconcileDiff**（>0，critical——日自检差异：入账勾稽 `Σ credited.coins == Σ recharge 流水` + **锚勾稽**（ledger 有锚 ↔ 本地无行 = 孤儿 hold，§2.5 残余风险兜底））。
+- 告警（5）：**PaymentFundOpStalled**（**单规则分档阈值**：`pay`/`withdraw_hold`/`refund_hold` 类最老者 > **15m**、`withdraw_rb`/`refund_rb` 回滚类 > **1h**，warning——与 §2.5 表逐行一致；钱动了没落账的统一哨兵）· **PaymentNotifyBadSignSpike**（bad_sign 突增，warning）· **WithdrawBacklog**（pending/approved 最老 > 48h，warning）· **PaymentLateNotifyReopen**（>0，warning——过期配置/时钟异常的哨兵）· **PaymentReconcileDiff**（>0，critical——日自检差异：入账勾稽 `Σ credited.coins == Σ recharge 流水` + **锚勾稽**（ledger 有锚 ↔ 本地无行 = 孤儿 hold，§2.5 残余风险兜底））。**【2027-01-01 第十二批注记 · 第 6 条告警】**新增 `PaymentRefundCasMiss`（critical，无 `for`，全局无 `game_type`：`increase(payment_refund_total{result="cas_miss"}[10m]) > 0`）——退款 CAS 失手（渠道已退成功但本地 `approved→refunded` CAS 失手且实际态非 `refunded`）对账化：`payment_refund_total` 增 `result="cas_miss"`（先计数+error 日志后 try/catch 写 `last_error` 前缀 `cas_miss:`，守卫不覆盖已有 `cas_miss:%`）；`SELECT_REJECTING_SQL` 排除 `cas_miss:%` 行（退出循环⑦自动回滚转人工，防确定双付）；不自动重退/回滚渠道事实/改本地态；管理页不返回 `last_error`（runbook 走日志/MySQL）；规则总数头注 46 条 = 43 类。
 
 ---
 
@@ -372,7 +372,7 @@ holding ─解析成功→ pending ─审通过(claim)→ approved ─渠道成�
 
 - **Caddyfile**：新增 `handle /pay/notify/*` → `reverse_proxy payment-service:3007`（放 catch-all 前；注释照既有实测规矩）；全局 `request_body max_size 1MB` 已覆盖回调体积。
 - **网关**：`/api/pay/*`、`/api/admin/pay/*` 转发 → payment-service；新增 env `PAYMENT_SERVICE_URL`（同步 `design.md` §2.3 env 表 + `design-md-*.gate.test.ts` 的 NEW_ENVS 判据）。
-- **回调防护**：仅 POST + form 内容类型 + 16KB 上限 + 限流桶——**口径钉死（r1 🟡-6）**：反代后 socket peer 恒为 edge 容器，**如实按 peer 记「边缘单桶 600/分」**（不复制 XFF 信任口径——回调有查询扫描兜底，丢通知不丢钱）；**Redis 故障 = fail-open + 响亮 WARN 日志**（钱进路径宁可通过再补审计，不因缓存故障拒真回调）；**不新增指标/告警条目**（§10 数字链保持 10 指标 / 5 告警；若规格期判定需哨兵，一次性入链改数）。明文响应体仅 `success`/`failure` 两词。
+- **回调防护**：仅 POST + form 内容类型 + 16KB 上限 + 限流桶——**口径钉死（r1 🟡-6）**：反代后 socket peer 恒为 edge 容器，**如实按 peer 记「边缘单桶 600/分」**（不复制 XFF 信任口径——回调有查询扫描兜底，丢通知不丢钱）；**Redis 故障 = fail-open + 响亮 WARN 日志**（钱进路径宁可通过再补审计，不因缓存故障拒真回调）；**不新增指标/告警条目**（§10 数字链保持 10 指标 / 5 告警；若规格期判定需哨兵，一次性入链改数）。**【2027-01-01 第十二批注记】**§10 已一次性入链第 6 条告警 `PaymentRefundCasMiss`（指标仍 10 条）；回调防护本身不新增条目。明文响应体仅 `success`/`failure` 两词。
 - **密钥**：`ALIPAY_APP_ID` / `ALIPAY_PRIVATE_KEY` / `ALIPAY_PUBLIC_KEY` / `ALIPAY_GATEWAY_URL`（默认生产网关；沙箱/stub 同构）→ 服务器 `.env`（沿 `JWT_SECRET` 先例，不进仓）；**每次调用读**（缺失 ⇒ 15001，不阻塞启动——暗上线期无密钥可起服务）；泄露应对 = 渠道后台重签 + 按流水全量核对（手册）。
 - **密钥不进日志的机械层（r1 🟢-4）**：`packages/shared/src/logging/redact.ts` 增加 **PEM 私钥形态规则**（`-----BEGIN … PRIVATE KEY-----` 块 ⇒ `[REDACTED_PRIVATE_KEY]`）+ 测试（照 `redact.test.ts:12-26` 先例）。
 - **手册**：`docs/ops/first-deploy.md` 增两节——「支付上线五步」（填密钥 → 沙箱验证 → 打 tag → 开开关暗上线 → 小范围通告+低限额 → 提额放量，提额=改配置键）与「提现打款手顺」（§5.4）；告警 runbook 注记（§10）。

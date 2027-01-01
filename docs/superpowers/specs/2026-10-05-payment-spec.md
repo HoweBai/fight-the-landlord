@@ -285,6 +285,8 @@ CREATE TABLE IF NOT EXISTS `payment_user_locks` (
 5. `PaymentReconcileDiff`：`payment_reconcile_diff > 0` for 10m，critical。
 每条带 `runbook:` 注记（照 `:145-157` 风格）。
 
+**【2027-01-01 第十二批注记 · 退款 CAS 失手对账化】**`payment_refund_total{result}` 新增第五值 `cas_miss`（渠道退款已成功但本地 `approved→refunded` CAS 失手且实际态非 `refunded`；`refunded` 幂等重放不计；实现顺序：先 `payment_refund_total{result="cas_miss"}` 计数 + error 日志（含渠道单号/实际态），再 try/catch 写 `last_error` 前缀 `cas_miss: …`（`REFUND_ROLLBACK_LAST_ERROR_SQL` 守卫不覆盖已有 `cas_miss:%`；写失败只 warn））；新增第 6 条告警 `PaymentRefundCasMiss`（critical，无 `for`，全局无 `game_type`：`increase(payment_refund_total{result="cas_miss"}[10m]) > 0`；runbook 走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`（管理页退款视图不返回 `last_error`），核对 `currency_ops` 锚与支付宝商户后台，不自动重退/不自动回滚渠道事实/不自动改本地态）；`SELECT_REJECTING_SQL` 排除已有 `cas_miss:` 的 `rejecting` 行（退出循环⑦自动回滚，保留 rejecting + 金币冻结 + 占槽转人工，防「渠道已退 + 自动 refund_rb」确定双付；正常 rejecting 行语义不变；该行滞留仍计 `PaymentFundOpStalled` 属设计使然）。原「指标（10）与告警（5）」为支付片首版口径：指标仍 10 条（`payment_refund_total` 仅增值），告警现行 6 条；`ftl-alerts.yml` 头注随第十二批改为 46 条 = 43 类（45→46）。
+
 ### 2.7 部署片段
 
 #### 2.7.1 Caddyfile（放 `/grafana` 块之后、catch-all `handle {` 之前）

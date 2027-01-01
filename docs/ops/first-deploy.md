@@ -1353,6 +1353,7 @@ https://<你的域名>/grafana/
 **C2（2026-10-26）**：新增 3 条资金↔记录对账告警（每 1h 一轮、启动 10s 首跑；只报不改）—— `RecordsReconcileMismatch`（warning，金额不一致/记录缺失/全 NULL/疑似 NULL/台费疑似/台费孤儿合计 >0）、`RecordsReconcileOrphanOps`（critical，结算 op 无记录 ≥25h）、`RecordsReconcileStalled`（warning，>2h 未成功，含从未成功）。面板：管理页「财务 → 对账」的「记录对账」三行 + `GET /api/admin/wallet/reconcile` 的 `data.records`；按 room/version 人工核对，**不自动补记录/不改钱**。
 **C3（2026-10-28）**：新增 3 条资金异常告警（随既有风控扫描每 1h 一轮；四信号 = 同设备同桌 / 对子胜率集中 / 24h 高频对子 / 高抽水）—— `RiskFundScanQueryFailures`（warning，采集查询失败/截断，按 `scope=doudizhu|paodekuai|mahjong|ops`）、`RiskFundScanStalled`（warning，>2h 未全量成功，含从未成功）、`RiskFundHitsHigh`（warning，单轮命中用户 >10 持续 2h）。命中会进管理端「风控 → 审核队列」（reasons 含 `pairUserId`/`deviceId`/`games`/`windowHours`，可解释）；**只限流不封禁**，封禁恒为人工动作。⚠️ 当前种子下 PDK 2 人场 / PDK 金币场默认关闭且 `rakePercent=0` ⇒ 只有同设备同桌与斗地主高抽水可响；开启对应开关后才覆盖全部四信号。三条表达式用 `max_over_time`，多副本抓取安全。
 **第十一批（2027-01-01）**：新增 1 条金币结算残差回归哨兵告警 —— `CurrencySettleResidueNonZero`（warning，`for: 5m`，按 `game_type`：`sum by (game_type) (increase(currency_settle_residue_total[10m])) > 0`）。residue 正常路径应恒 0（每局 inc 0）；任何增量 >0 都触发，先区分**防御路径**（无赢家 / Σraw≤0 时 `residue=P` 仍销毁，理论路径）与分配算法回归；按 roomCode/version 查 `currency_ops`（`burned_residue`/`burned_rake`）与 room-service 日志对账，必要时回滚结算代码。面板见「Currency」看板「残差（应恒 0，非 0 即回归）」。
+**第十二批（2027-01-01）**：新增 1 条退款 CAS 失手对账告警 —— `PaymentRefundCasMiss`（critical，无 `for`，全局无 `game_type`：`increase(payment_refund_total{result="cas_miss"}[10m]) > 0`；`ftl-alerts.yml` 总规则 46 条 = 43 类）。触发场景：渠道退款已成功但本地 `approved→refunded` 回写失手且行已被他方处置（可能双付）；`payment_refund_total{result="cas_miss"}` 计数 + error 日志先于 `last_error` 写库；管理页退款视图**不显示** `last_error` —— 看 payment-service 日志 `CAS 失手` 取 refund_no/channel_refund_no，或 MySQL 查 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no FROM payment_refunds WHERE last_error LIKE 'cas_miss:%'`，核对 `currency_ops` 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台；cas_miss 的 `rejecting` 行已退出循环⑦自动回滚（保留金币冻结/占槽），**禁止手工补 `refund_rb`**（其滞留会同时触发 `PaymentFundOpStalled`，属设计使然）；不自动重退/不自动回滚渠道事实/不自动改本地态，人工对账由财务处置。
 
 ⚠️ **心跳邮件（「监控活着」）**：邮箱配好之后，大约**每 24 小时**你会收到一封「监控活着」的邮件（内容里带 `Watchdog` 字样）—— 它证明**整条告警链**（收数据 → 判规则 → 发通知）活着。判读口径 = **「多久没收到」**：
 
@@ -1610,6 +1611,7 @@ $ docker compose --env-file .env -f docker-compose.yml exec payment-service \
 - **审批会等渠道，最长能转 ~12.6 分钟**：通过一笔退款时，服务端在按退避表打渠道（1s→5s→30s→2m→10m）；而**网关 5 秒**就掐断前端连接 ⇒ 管理页可能先收到 **503/10007**（页面写着提示）——**服务端仍在继续**，别重复操作；**刷新页面看最新状态**。已经变过状态的单再操作会被 **15009** 拒（消息里写明当前态与合法动作——刷新看它即可）。
 - **渠道结果未知（`unknown:` 标记）**：连续失败到最后仍是「说不清渠道到底退没退」的退款单会带 `unknown:` 前缀 —— 服务端 72 小时内**低频自动重放**（支付宝侧幂等，重复退不会双付），超 72 小时转**纯人工**。
 - 🔴 **驳回前先核渠道后台**：对带 `unknown:` 标记**、或 `last_error` 留有关联渠道退款单号（渠道成功但回写失手的转人工形态）**的退款单，先登录支付宝商户后台核这笔**到底退没退**再决定驳回 —— 渠道已退而你驳回 = 金币也回滚 = 双付。
+- **CAS 失手对账线索（第十二批）**：渠道退款已成功但本地回写失手（行已被他方处置）的退款单，`last_error` 以 `cas_miss: ` 开头（含渠道退款单号与实际态），并计入 `payment_refund_total{result="cas_miss"}` / 触发 `PaymentRefundCasMiss`。管理页退款视图**不显示 `last_error`**：用服务器日志 `CAS 失手` 或 MySQL `last_error LIKE 'cas_miss:%'` 定位。**cas_miss 的 `rejecting` 行已退出循环⑦自动回滚（禁止手工补 `refund_rb`；滞留会同时响 `PaymentFundOpStalled` 属设计使然）**；若行已 `rejected` 且渠道已退（可能双付）先冻结同订单后续退款申请并人工登记处置；不自动重退/不改本地态，先核渠道与 `currency_ops` 后人工处理。
 
 ---
 

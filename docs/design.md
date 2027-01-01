@@ -1473,8 +1473,9 @@ user 侧**事务**写 1+3 行（防「有记录无 players」孤儿）；重复�
 **客户端**：**第 6 页「钱包页」**（`pages/wallet/wallet`；入口 = 大厅钱包区；回跳识别 `?pay=<orderNo>`）；余额/可离场额度 + 充值（档位 → 收银台）+ 提现（预检 + 申请）+ 三 tab 记录；
 两开关默认关 = **暗上线**（页面区块按开关显隐；入口保留）。App 形态 = `plus.runtime.openURL` 尽力唤起 / H5 直跳 / 唤起失败降级文案（设计 §11.4）。
 
-**观测**：prometheus **恰 15 job**（14→15 = +`payment-service:9007`）+ 10 指标 + 5 告警 + `07-payment` 面板（六 → 七）+ **日自检**（`pay.reconcileIntervalMs` 配置键；
+**观测**：prometheus **恰 15 job**（14→15 = +`payment-service:9007`）+ 10 指标 + 6 告警（第十二批 +`PaymentRefundCasMiss` critical；原 5 告警为支付片首版口径）+ `07-payment` 面板（六 → 七）+ **日自检**（`pay.reconcileIntervalMs` 配置键；
 入账勾稽 + 锚勾稽 —— 钱的事故面第一道铃）。
+**退款 CAS 失手对账化（第十二批）**：渠道退款已成功但本地 `approved→refunded` CAS 失手且现状非 `refunded` ⇒ 不误置状态；先 `payment_refund_total{result="cas_miss"}.inc()` + error 日志（含渠道单号/实际态），再 try/catch 写 `last_error` 前缀 `cas_miss: 渠道退款已成功（channel_refund_no=…）但本地行已被处置为 <current>——需人工对账`（`REFUND_ROLLBACK_LAST_ERROR_SQL` 守卫不覆盖已有 `cas_miss:%`；写失败只 warn）；`SELECT_REJECTING_SQL` 排除 `cas_miss:%` 行（退出循环⑦自动回滚，保留 rejecting + 冻结金币 + 占槽转人工，防确定双付；正常 rejecting 行仍回滚）；不自动重退/回滚渠道事实/改本地态；管理退款视图不返回 `last_error`（runbook 走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`）；告警 `PaymentRefundCasMiss`（critical，无 `for`，全局无 `game_type`：`increase(payment_refund_total{result="cas_miss"}[10m]) > 0`；规则头注 46 条 = 43 类；详见 `2027-01-01-batch12-invite-idempotency-refund-cas-device-unbind-design.md`）。
 
 ---
 
