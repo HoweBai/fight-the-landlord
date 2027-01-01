@@ -31,6 +31,22 @@
 | **WS/连接过载** | —— | 看 Grafana / 告警 `WsConnectionsHigh/Critical`（4000/8000）；K8s HPA 按连接数自动扩缩；人工决定扩容/限流；极端时才用全站维护 | 本设计**不做**自动暂停登录；自动拒登不降低已有连接负载 | 已有连接 |
 | **版本级事故** | —— | `bash scripts/deploy/rollback.sh <tag>` 秒级回滚镜像 | 回到上一 tag | 按发布回滚流程 |
 
+### 设备解绑后的连接/会话语义（2026-12-31 设备绑定片；第十二批注记）
+
+- 管理端「解绑设备」（`DELETE /api/admin/risk/users/:userId/device-binding`）成功（200）后：删绑定行 + 写 `device_unbind` 审计 +
+  DEL `risk:binding:{userId}` 缓存 + 发布 `session:revoked { userId, reason:'device_unbind' }`。该用户在本实例的全部本地 WS 会收到
+  `system.error { code:10004, message:'登录状态已失效，请重新登录', reason:'revoked' }` 并被断开；客户端清本地会话回登录页
+  （protocol/client 零改动，复用 `revoked` 文案）。
+- **只踢 WS，不吊销令牌**：解绑不是凭据撤销，不改 `session:*`/版本键。旧设备若持有有效 refresh（客户端刷新恒带 deviceId）或密码，
+  可在解绑后的下一次 refresh/登录**静默重新首绑回旧设备**，新设备随后登录反而 11005（既有首绑语义，U9 接受残余）。
+- **丢设备 / 盗号**：不要只做解绑——配合「玩家详情 → 重置密码」（全量 `revokeAll`）或封禁；解绑后尽快让新设备登录/刷新以完成绑定。
+- **迟到/重投事件**：`device_unbind` 无 version/sid 过滤，按 userId 踢全部本地连接；若事件延迟到达，新设备刚建连的会话可能被踢断
+  （重登即可，无数据/状态损失）；多设备/多侧登录场景同被全踢。
+- **失败语义**：DB 事务为真相；提交后 DEL 缓存与 publish 均 best-effort（失败只 warn，不改变 200 响应、不回滚解绑）；
+  Redis 故障/旧网关滚动窗口（旧版 `session:revoked` 解析只认 4 个 reason，会忽略 `device_unbind` 不踢）登记残余；
+  pub/sub at-most-once 丢事件不补投（旧连接留至客户端断开/重连或空闲回收）。
+- 其他风控动作维持：ban 已发布 `banned` 踢线；unban/throttle/unthrottle/dismiss 不踢线。
+
 > **登录-only 需求**：没有独立「暂停登录」键；要停新登录用全站维护 `site.maintenanceEnabled`（影响面为全站），
 > 或临时调整账号/风控处置。只停注册用 `auth.registerEnabled`。
 
