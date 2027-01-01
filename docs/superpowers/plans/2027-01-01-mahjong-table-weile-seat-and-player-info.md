@@ -42,7 +42,7 @@
 - 重写 `apps/client/src/components/table/mahjong/MahjongSeatChip.vue` — 头像 + 金币条。
 - 修改 `apps/client/src/components/table/mahjong/MahjongBoard.vue` — 角标 / 桌沿 / 座位点击 / 信息卡 / 新 props & emit。
 - 修改 `apps/client/src/game/mahjong-layout-v21.ts` — token / 座位 / 角标 / hubCy / sideBackTop。
-- 修改 `apps/client/src/styles/uni.scss` — `$ftl-color-mj-wood*`。
+- 修改 `apps/client/src/uni.scss` — `$ftl-color-mj-wood*`（不删旧 mj 花色/角标令牌）。
 - 修改 `apps/client/src/stores/game.ts` — `seatIds` / `playerStats` / seq / `fetchPlayerStats` / `reset()` 清理。
 - 修改 `apps/client/src/net/rest.ts` — `fetchPlayerMahjongStats`。
 - 修改 `apps/client/src/pages/table/table.vue` — 传 `seatIds`/`seatStats`、监听 `seat-info`。
@@ -75,7 +75,12 @@ describe('formatCompactAmount', () => {
     [9999, '9,999'],
     [10000, '1.00万'],
     [12345, '1.23万'],
+    [999499, '99.95万'],
+    [999999, '100万'],
+    [1234567, '123万'],
+    [9999500, '1000万'],
     [123456789, '1.23亿'],
+    [99995000, '1.00亿'],
     [99999999, '1.00亿'],
     [-12345, '-1.23万'],
   ])('%s → %s', (input, expected) => {
@@ -99,7 +104,10 @@ Expected: FAIL（模块不存在）
 /**
  * 座位卡金币条用的紧凑金额格式（纯展示，不改数据）：
  * - `< 10000`：千分位原样；
- * - `≥ 10000`：「万」两位小数；`≥ 100000000` 或万位四舍五入到 10000.00 时进位为「亿」两位小数；
+ * - `1万 ≤ a < 100万`：「万」两位小数；
+ * - `100万 ≤ a < 1亿`：「万」取整（避免 5 位以上数字溢出 64 宽金币条）；
+ * - `≥ 1亿`：「亿」两位小数；
+ * - 进位：取整/四舍五入达到 10000 万 ⇒ `1.00亿`；
  * - 非有限数 →「—」；`-0` 规整为 `0`。
  */
 export function formatCompactAmount(value: number): string {
@@ -109,10 +117,18 @@ export function formatCompactAmount(value: number): string {
   const sign = n < 0 ? '-' : '';
   const a = Math.abs(n);
   if (a < 10000) return `${sign}${a.toLocaleString('en-US')}`;
-  if (a >= 1e8) return `${sign}${(a / 1e8).toFixed(2)}亿`;
-  const man = a / 10000;
-  if (Number(man.toFixed(2)) >= 10000) return `${sign}${(a / 1e8).toFixed(2)}亿`;
-  return `${sign}${man.toFixed(2)}万`;
+  if (a < 1e8) {
+    const manExact = a / 10000;
+    if (manExact < 100) {
+      const two = manExact.toFixed(2);
+      if (Number(two) >= 100) return `${sign}${Math.round(manExact)}万`;
+      return `${sign}${two}万`;
+    }
+    const rounded = Math.round(manExact);
+    if (rounded >= 10000) return `${sign}${(a / 1e8).toFixed(2)}亿`;
+    return `${sign}${rounded}万`;
+  }
+  return `${sign}${(a / 1e8).toFixed(2)}亿`;
 }
 ```
 
@@ -410,7 +426,7 @@ async getPlayerMahjongStats(userId: string): Promise<{ games: number; wins: numb
 ```ts
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PlayerStatsController } from '../src/records/player-stats.controller';
 
 const svc = (over: Partial<{ getPlayerMahjongStats: (...a: unknown[]) => Promise<unknown> }> = {}) =>
@@ -442,7 +458,7 @@ describe('PlayerStatsController', () => {
     await expect(c.mahjongStats('u-caller', 'u-1')).rejects.toMatchObject({ status: 400 });
   });
   it('app.module 已注册 PlayerStatsController', () => {
-    const mod = readFileSync(join(__dirname, '../src/app.module.ts'), 'utf8');
+    const mod = readFileSync(fileURLToPath(new URL('../src/app.module.ts', import.meta.url)), 'utf8');
     expect(mod).toContain('PlayerStatsController');
   });
 });
@@ -645,15 +661,14 @@ export function fetchPlayerMahjongStats(userId: string): Promise<RestResponse<Pl
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-const fetchMock = vi.fn();
+// vi.mock 会被提升到 import 之前 ⇒ 共享函数必须走 vi.hoisted（否则 TDZ ReferenceError）。
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
 vi.mock('../src/net/rest', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/net/rest')>();
   return { ...actual, fetchPlayerMahjongStats: (...args: unknown[]) => fetchMock(...args) };
 });
 
 import { useGameStore } from '../src/stores/game';
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('store：seatIds 与 playerStats', () => {
   beforeEach(() => { setActivePinia(createPinia()); fetchMock.mockReset(); });
@@ -811,6 +826,7 @@ Token 变更（`MAHJONG_TABLE_TOKENS_V21`）：
 | `seatCoinH` | — | **26**（新增） |
 | `sideBackGap` | 48 | **100** |
 | `sideBackTop` | 128 | **120** |
+| `sidePlateTop` | 290 | **330**（hud>1 时 `calloutTop.bottom = 184 + 102·hud` 不再压 `rightPlate.top = sidePlateTop + dy`：hud=1.4、dy≈0 需 `≥ 326.8`） |
 | `badgeW` / `badgeH` | 36 / 18 | **22 / 22** |
 | `statusBadgeW` | — | **42**（新增） |
 | `sideBadgeW` | 20 | **22** |
@@ -821,6 +837,7 @@ Token 变更（`MAHJONG_TABLE_TOKENS_V21`）：
 `layoutFrame` 变更：
 - `const hubCy = 340 + dy;`（原 `353 + dy`；`topRiverTop = hubCy - 223`、`ownRiverTop = hubCy + 109` 公式不变）。
 - `seatW = T.seatPlateW * hudScale`、`seatH = T.seatPlateH * hudScale` 逻辑不变；`selfPlateTop = handTop - T.handLift - 4 - T.badgeOutY * hudScale - seatH` 不变。
+- `leftPlate.top = T.sidePlateTop + dy`、`rightPlate.top = T.sidePlateTop + dy` 公式不变（token 改 330 即整体下移 40；callouts 随座位牌 rect 派生自动跟随）。
 - `makeBadges(plate)` 改为落在头像盒内（按 hudScale 缩放）：
 
 ```ts
@@ -833,19 +850,22 @@ const makeBadges = (plate: Rect): CornerBadgeRectsV21 => ({
 });
 ```
 
-- checks 更新：`if (!near(hubCy, 340 + dy)) checks.push('hubCy 未随中线弹性');`；其余 checks 公式保持（`332` 间距/`29` 间隙/`sideBackPitch 22`/`handTop` 派生检查自动适配）。
+- checks 更新：`if (!near(hubCy, 340 + dy)) checks.push('hubCy 未随中线弹性');`；其余 checks 公式保持（`332` 间距/`29` 间隙/`sideBackPitch 22`/`handTop` 派生检查自动适配）；不得为通过而给 `calloutTop×rightPlate` 或 `cornerBadge×calloutTop` 加豁免。
 - 注释同步更新（v21 头部/常量注释写清新值）。
 
 base 1334×750（u=1、hud=1）新期望值（写进测试）：
-- `seatPlates`：top `{1258, 84, 64, 90}`；left `{12, 290, 64, 90}`；right `{1258, 290, 64, 90}`；self `{12, 502, 64, 90}`
-- `cornerBadges`：top → lack `{1300, 84, 22, 22}` / status `{1280, 126, 42, 22}` / dealer `{1258, 84, 22, 22}` / trustee `{1258, 126, 22, 22}`；left → lack `{54, 290, 22, 22}` / status `{34, 332, 42, 22}` / dealer `{12, 290, 22, 22}` / trustee `{12, 332, 22, 22}`；right → lack `{1300, 290}` / status `{1280, 332}` / dealer `{1258, 290}` / trustee `{1258, 332}`；self → lack `{54, 502}` / status `{34, 544}` / dealer `{12, 502}` / trustee `{12, 544}`
-- `callouts`：top `{1162, 190, 152, 96}`；left `{16, 178, 152, 96}`；right `{1162, 396, 152, 96}`；self `{427, 568, 480, 44}`
-- `bannerAnchors`：top `{1238, 238}`；left `{92, 226}`；right `{1238, 444}`；self `{667, 590}`
-- `hub.rect` `{587, 260, 160, 160}`；`topRiver.rect` `{472.16, 117, 389.68, 114}`；`ownRiver.rect.top = 449`；左河 `left=345, top=243.08, width=230, height=193.84`；`prompt` `{387, 441, 560, 122}`；`ting.bandTop = 568`；`hand.rect.top = 618, height = 120`；`leftBacks.left = 176`；`callouts.left.top = 178`（与旧值相同）。
+- `seatPlates`：top `{1258, 84, 64, 90}`；left `{12, 330, 64, 90}`；right `{1258, 330, 64, 90}`；self `{12, 502, 64, 90}`
+- `cornerBadges`：top → lack `{1300, 84, 22, 22}` / status `{1280, 126, 42, 22}` / dealer `{1258, 84, 22, 22}` / trustee `{1258, 126, 22, 22}`；left → lack `{54, 330, 22, 22}` / status `{34, 372, 42, 22}` / dealer `{12, 330, 22, 22}` / trustee `{12, 372, 22, 22}`；right → lack `{1300, 330}` / status `{1280, 372}` / dealer `{1258, 330}` / trustee `{1258, 372}`；self → lack `{54, 502}` / status `{34, 544}` / dealer `{12, 502}` / trustee `{12, 544}`
+- `callouts`：top `{1162, 190, 152, 96}`；left `{16, 218, 152, 96}`；right `{1162, 436, 152, 96}`；self `{427, 568, 480, 44}`
+- `bannerAnchors`：top `{1238, 238}`；left `{92, 266}`；right `{1238, 484}`；self `{667, 590}`
+- `hub.rect` `{587, 260, 160, 160}`；`topRiver.rect` `{472.16, 117, 389.68, 114}`；`ownRiver.rect.top = 449`；左河 `left=345, top=243.08, width=230, height=193.84`；`prompt` `{387, 441, 560, 122}`；`ting.bandTop = 568`；`hand.rect.top = 618, height = 120`；`leftBacks.left = 176`。
 
 - [ ] **Step 1: 更新测试期望与新增独立不变量测试**
-  1. 把 `mahjong-layout-v21.test.ts` 中旧几何数值（`116/48` 座位牌、`108` 手牌、`cornerBadges` 旧 rect、`callouts` 旧 y、`hubCy=353` 相关断言、旧 token 引用）改为上表新值。
-  2. 新增独立不变量 helper（测试侧自行计算，不复用实现内部 `checks`）：
+  1. 把 `mahjong-layout-v21.test.ts` 中旧几何数值（`116/48` 座位牌、`108` 手牌、`cornerBadges` 旧 rect、`callouts` 旧 x/y、`sidePlateTop 290`、`hubCy=353` 相关断言、旧 token 引用、`1334×750@1.4` 与 `1623×750@1.4` 锚点、`HUD_VIEWPORTS` 矩阵）改为上表新值 / 新公式。**不得**在测试里直接改 `checks` 实现来“让旧断言变绿”。
+  2. **删除 `mahjong-layout-v21.test.ts` 末尾从 `MahjongSeatChip.vue` 源码推导「座位牌信息区安全边 vs 四角角标几何」的旧 describe（约 `:1364-1427`：`chipRule` / `.mj-chip__name` / `.mj-chip__score` / padding 等）**，替换为新几何不变量：
+     - 座位盒（`seatPlates.*`）宽 `64*hud`、高 `90*hud`；头像盒 = 盒顶部 `64*hud` 高、`64*hud` 宽；金币条 = 剩余 `26*hud`；
+     - 四角标全部落在头像盒内：`lack`/`dealer` 的 `top = plate.top`、`bottom = plate.top + 22*hud`；`status`/`trustee` 的 `top = plate.top + 42*hud`、`bottom = plate.top + 64*hud`；右列右缘 = `plate.left + plate.width`；左列宽 `22*hud` 与 `status` 左缘（`plate.right − 42*hud`）恰相切不重叠。
+  3. 新增独立不变量 helper（测试侧自行计算，不复用实现内部 `checks`；含 `prompt` 关键不等式）：
 
 ```ts
 import type { TableLayoutV21 } from '../src/game/mahjong-layout-v21';
@@ -865,6 +885,16 @@ function independentProblems(l: TableLayoutV21, W: number, H: number): string[] 
       if (!skip && hit(ra, rb)) out.push(`${a}×${b}`);
     }
   }
+  // prompt 不参与通配豁免，单独钉住 4 条关键不等式（与 checks 同口径但独立计算）
+  const prompt = l.rects.prompt!;
+  const bandTop = l.ting.bandTop;
+  if (bottom(prompt) > bandTop - 4 + 0.01) out.push('prompt 压听牌带');
+  if (prompt.top < bottom(l.hub.rect) + 4 - 0.01) out.push('prompt 距中心盘不足 4');
+  if (Math.abs(bottom(prompt) - bottom(l.rects.ownRiver!)) > 0.01) out.push('prompt 未贴自家河下沿');
+  for (const k of ['leftRiver', 'rightRiver', 'hub', 'hand', 'topPlate', 'leftPlate', 'rightPlate', 'selfPlate', 'topBacks', 'topMeld', 'leftBacks', 'rightBacks', 'leftMelds', 'rightMelds', 'selfMeld', 'calloutTop', 'calloutLeft', 'calloutRight', 'calloutSelf']) {
+    const r = l.rects[k];
+    if (r && r.width > 0 && r.height > 0 && hit(prompt, r)) out.push(`prompt×${k}`);
+  }
   for (const [side, pair] of Object.entries(l.cornerBadges)) {
     for (const [slot, badge] of Object.entries(pair)) {
       if (badge.left < -0.01 || badge.top < -0.01 || right(badge) > W + 0.01 || bottom(badge) > H + 0.01) out.push(`badge ${side}.${slot} 越界`);
@@ -878,19 +908,19 @@ function independentProblems(l: TableLayoutV21, W: number, H: number): string[] 
 }
 ```
 
-  3. 新增用例（覆盖 `1334×750`、`1800×1100`、`844×390`、2 人场输入；用 `layoutMetrics(W, H)` 或直接 `mahjongTableLayoutV21(W, H, input)`）：
+  4. 新增用例：**必须用真实 hud**（`mahjongTableLayoutV21` 的 `hudScale` 取 `mahjongHudScale(layoutMetrics(W,H).scale)`，即 844×390 → 1.4、1280×720 → ≈1.042；**禁止 `mahjongHudScale(1)` 假绿**），并覆盖既有 `HUD_VIEWPORTS` 矩阵（含 1334×750@1.4、1623.08×750@1.4 与 16 视口）：
 
 ```ts
-it.each([
-  [1334, 750, 1],
-  [1800, 1100, 1],
-  [844, 390, 1],
-])('独立不变量：%i×%i 无重叠无越界（不只信 checks）', (W, H) => {
-  const l = mahjongTableLayoutV21(W, H, richInput(), { hudScale: mahjongHudScale(1) });
+const REAL_VIEWPORTS: Array<[number, number]> = [
+  [1334, 750], [1800, 1100], [844, 390], [1280, 720], [1280, 590], [800, 480], [900, 420], [1623.08, 750],
+];
+it.each(REAL_VIEWPORTS)('独立不变量：%i×%i（真实 hud）无重叠无越界（不只信 checks）', (W, H) => {
+  const hud = mahjongHudScale(layoutMetrics(W, H).scale);
+  const l = mahjongTableLayoutV21(W, H, richInput(), { hudScale: hud });
   expect(independentProblems(l, W, H)).toEqual([]);
   expect(l.checks).toEqual([]);
 });
-it('独立不变量：2 人场', () => {
+it('独立不变量：2 人场（left/right handCount = 1，贴近 Board 实际传参）', () => {
   const l = mahjongTableLayoutV21(1334, 750, twoPlayerInput());
   expect(independentProblems(l, 1334, 750)).toEqual([]);
   expect(l.checks).toEqual([]);
@@ -902,14 +932,14 @@ it('手牌放大 108 → 120；牌河尺寸不变', () => {
 });
 ```
 
-（`richInput()` 用满状态：三家/自家各有副露 + 弃牌，含亮牌/听牌 count；`twoPlayerInput()` 仅 top/self。若极限状态与上表有 1px 冲突，按 D5 允许回调 `handH`（≥116）并在测试与注释同步记录。）
+（`richInput()` 用满状态：三家/自家各有副露 + 弃牌，含亮牌/听牌 count；`twoPlayerInput()` 的 left/right 显式传 `handCount: 1`（同 Board 对 `-1` 座的 `seatLoad` 输出），top/self 满状态。若极限状态与上表有冲突，按 D5 允许回调 `handH`（≥116）并在测试与注释同步记录。）
 
-- [ ] **Step 2: 跑新测试 → FAIL**（旧实现数值不符）。
+- [ ] **Step 2: 跑新测试 → FAIL**（旧实现数值不符；B1 会在 844×390 真实 hud 下报 `rightPlate×calloutTop`，加 `sidePlateTop: 330` 后消失）。
 
 Run: `pnpm -C apps/client exec vitest run test/mahjong-layout-v21.test.ts`
 
 - [ ] **Step 3: 实现 token / hubCy / makeBadges / checks 变更（见上）。**
-- [ ] **Step 4: 跑测试 → PASS；再跑 `pnpm -C apps/client exec vitest run test/mahjong-board.test.ts test/mahjong-seat-chip.test.ts test/mahjong-skin.test.ts test/table-seat-geometry.test.ts test/seat-layout.test.ts`，若仅有锚定旧几何的期望值失败，只更新锚点数值（行为不变），不改实现。**
+- [ ] **Step 4: 跑测试 → PASS；再跑 `pnpm -C apps/client exec vitest run test/mahjong-board.test.ts test/mahjong-play-actions.test.ts test/mahjong-seat-chip.test.ts test/mahjong-skin.test.ts test/table-seat-geometry.test.ts test/seat-layout.test.ts`。此时 `mahjong-board.test.ts` 中**只更新几何硬编码锚点**（不改行为断言，行为/文案断言留给 Task 12）：`top: 580px` → `568px`；`width: 71.68px` → `79.65px`（`round2(120*75/113)`）；`seatW = 116*hud` → `64*hud`；角标公式 `m.width-12-(36*hud-8)` → `m.width-12-22*hud`；侧牌角标 top `290-12*hud` → `330`（lack/dealer）/ `330+42*hud`（status/trustee）；`.mj-play top 454` → `441`；`seatH = 48*hud` → `90*hud`；self 牌 top 公式 → `m.height - 146 - 102*hud`（= `m.height - 12 - 120 - 10 - 4 - 12*hud - 90*hud`，canvas 坐标按测试现有换算口径写）；hub cy 公式 `(m.height-44)/2+101` / `+109` → 按新 `hubCy = 340 + dy` 重写为 canvas 坐标 `H/2 - 35*u + …`（基准 1334×750 下 `340`）；self callout top `m.height-170` → `m.height-182`。其余文件若失败，先确认是否只是上述同类几何锚点。**
 - [ ] **Step 5: Commit**（`feat(client): 麻将布局 v21 座位缩窄/手牌放大/角标内嵌头像盒` + attribution）
 
 ---
@@ -917,16 +947,17 @@ Run: `pnpm -C apps/client exec vitest run test/mahjong-layout-v21.test.ts`
 ### Task 9: `uni.scss` 木框令牌与对比度/扫描闸
 
 **Files:**
-- Modify: `apps/client/src/styles/uni.scss`
+- Modify: `apps/client/src/uni.scss`（**不是** `src/styles/uni.scss`，该文件不存在；uni-app 把 `src/uni.scss` 前置进每个 scss 块）
 - Test: `apps/client/test/mahjong-skin.test.ts`
 
 **Interfaces:**
 - Produces: `$ftl-color-mj-wood: #5a3d29;`、`$ftl-color-mj-wood-deep: #3e2a1c;`（与 `$ftl-gf-wood*` 同值）
+- **不删除**旧的 `$ftl-color-mj-suit-*` / `mj-badge-*` / `mj-ting*` 令牌（`mahjong-skin.test.ts` 仍断言它们有定义；牌桌角标只是改用 gf 色块）
 
 - [ ] **Step 1: 写失败测试**（追加到 `mahjong-skin.test.ts`，按该文件既有读 `uni.scss` 真值与对比度函数的写法）：
-  - 断言 `uni.scss` 含 `$ftl-color-mj-wood` 与 `$ftl-color-mj-wood-deep`；
-  - 用 `uni.scss` 真值计算并断言对比度 ≥ 4.5：`$ftl-gf-vermilion` / `$ftl-gf-jade` / `$ftl-gf-azure-deep` 对 `$ftl-gf-ivory`；`$ftl-gf-gold` 对 `$ftl-gf-ink-on-gold`；
-  - 把既有「裸 hex / 1px 扫描」的射程数组扩展到 `src/components/table/mahjong/MahjongBoard.vue` 与 `src/components/table/mahjong/MahjongSeatInfoCard.vue`（后者文件 Task 11 创建；本任务可先只加 Board，Task 11 再加卡片，或本任务先建扫描数组并允许文件暂缺——二选一，推荐在 Task 11 末尾补加，避免中间态红灯）。
+  - 断言 `src/uni.scss` 含 `$ftl-color-mj-wood` 与 `$ftl-color-mj-wood-deep`；
+  - 用 `uni.scss` 真值计算并断言对比度 ≥ 4.5：`$ftl-gf-vermilion` / `$ftl-gf-jade` / `$ftl-gf-azure-deep` 对 `$ftl-gf-ivory`；`$ftl-gf-gold` 对 `$ftl-gf-ink-on-gold`（实测 4.64 / 4.83 / 6.38 / 4.70）；
+  - 把既有「裸 hex / 1px 扫描」的射程数组扩展到 `src/components/table/mahjong/MahjongBoard.vue`（`MahjongSeatInfoCard.vue` 在 Task 11 末尾补加，避免中间态红灯）。
 - [ ] **Step 2: Run → FAIL。** `pnpm -C apps/client exec vitest run test/mahjong-skin.test.ts`
 - [ ] **Step 3: 在 `uni.scss` 的 `$ftl-color-mj-*` 区块加两个令牌。**
 - [ ] **Step 4: Run → PASS。**
@@ -979,7 +1010,7 @@ Run: `pnpm -C apps/client exec vitest run test/mahjong-layout-v21.test.ts`
 - 根 `.mj-info`；内部锚点类：`.mj-info__avatar`、`.mj-info__name`、`.mj-info__coin`、`.mj-info__relation`、`.mj-info__tags` / `.mj-info__tag`、`.mj-info__stats`、`.mj-info__stat`、`.mj-info__retry`、`.mj-info__close`。
 
 - [ ] **Step 1: Write failing test** `apps/client/test/mahjong-seat-info-card.test.ts`
-  - 渲染昵称、头像图 / 首字回落；**无**「ID」字样（`expect(w.text()).not.toContain('ID')`，无 `.mj-info__id`）；
+  - 渲染昵称、头像图 / 首字回落；**无** `.mj-info__id` 节点，且文本不出现 `seat-` 掩码或 UUID 形状（`expect(w.text()).not.toMatch(/seat-\d|[0-9a-f]{8}-[0-9a-f]{4}-/)`；不要用宽泛的 `not.toContain('ID')`）；
   - 金币：`balance: 12600` → 含 `12,600`；`balance: null` → 无 `.mj-info__coin`；
   - 关系标签与 `statusTags` 全部渲染；
   - 战绩状态：
@@ -1023,14 +1054,15 @@ Run: `pnpm -C apps/client exec vitest run test/mahjong-layout-v21.test.ts`
   - `closeSeatInfo()`：`infoSeat.value = null;`
   - 既有 `watch(() => props.settlementRevealed)` 与 `watch(() => props.view?.roomCode)` 两处回调同时 `infoSeat.value = null`。
   - `infoCard` computed：`infoSeat === null ? null : { seat, side: slotOf(seat), rect: mahjongSeatInfoAnchor(layout.value.seatPlates[slotOf(seat)], slotOf(seat), SEAT_INFO_CARD_W * layout.value.u, SEAT_INFO_CARD_H * layout.value.u, canvas.value.width, canvas.value.height) }`。
-  - 模板（放在 `.mj` 根内、座位/角标之后）：`<view v-if="infoSeat !== null && infoCard" class="mj__info-mask" @click="closeSeatInfo" />` + `<MahjongSeatInfoCard v-if="infoSeat !== null && infoCard" class="mj-info-slot" :style="rectStyle(infoCard.rect)" ... />`（传 `name` / `avatar` / `balance` / `relation-label`（self → '我'，否则 `relationLabelOf(side)`）/ `status-tags` / `stats="seatStats?.[infoSeat]"` / `has-player-id="Boolean(seatIds?.[infoSeat])"` / `@close="closeSeatInfo"` / `@retry="emit('seat-info', infoSeat)"`）。卡片样式由 `.mj-info-slot { z-index: 14; }` 提供；`.mj__info-mask { position: absolute; inset: 0; z-index: 13; background: transparent; }`。
+  - 模板（放在 `.mj` 根内、座位/角标之后）：`<view v-if="infoSeat !== null && infoCard" class="mj__info-mask" @click="closeSeatInfo" />` + `<MahjongSeatInfoCard v-if="infoSeat !== null && infoCard" class="mj-info-slot" :style="rectStyle(infoCard.rect)" ... />`（**全部属性必须带 `:` 动态绑定**：`:name` / `:avatar` / `:balance` / `:relation-label`（self → `'我'`，否则 `relationLabelOf(side)`）/ `:status-tags` / `:stats="seatStats?.[infoSeat]"` / `:has-player-id="Boolean(seatIds?.[infoSeat])"` / `@close="closeSeatInfo"` / `@retry="emit('seat-info', infoSeat)"`）。卡片样式由 `.mj-info-slot { z-index: 14; }` 提供；`.mj__info-mask { position: absolute; inset: 0; z-index: 13; background: transparent; }`。
   - `.mj__felt` 增加木框桌沿（纯 inset box-shadow，不新增元素）：`box-shadow: inset 0 0 0 calc(12px * var(--mj-u, 1)) $ftl-color-mj-wood, inset 0 0 calc(24px * var(--mj-u, 1)) rgba($ftl-color-mj-wood-deep, 0.45);`（`.mj__felt-line` 保留 inset 12 金线）。
   - `.mj__badge` 重写为色块：基础 flex 居中、圆角 6、`font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1))`、700、`line-height: 1`、`overflow: hidden`、`white-space: nowrap`、`z-index: 3`、`pointer-events: none`；色类：`.mj__badge--wan { background: $ftl-gf-vermilion; color: $ftl-gf-ivory; }`、`--tiao { background: $ftl-gf-jade; color: $ftl-gf-ivory; }`、`--tong { background: $ftl-gf-azure-deep; color: $ftl-gf-ivory; }`、`--dealer { background: $ftl-gf-gold; color: $ftl-gf-ink-on-gold; }`、`--trustee { background: $ftl-gf-azure-deep; color: $ftl-gf-ivory; }`、`--hu { background: $ftl-gf-gold; color: $ftl-gf-ink-on-gold; }`、`--ting { background: $ftl-gf-jade; color: $ftl-gf-ivory; }`；`.mj__badge--status { font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1)); }`。
   - 角标模板文本：`{{ badgesBySeat[p.seat].lackChar }}`。
 
 - [ ] **Step 1: 写失败测试（追加到 `mahjong-board.test.ts`）**：
-  - 角标单字：`view({ lackSuits: [0, 1, 2, null] })` → `[data-badge="left-lack"]`（或对面座位）文本为 `万` 等单字，且有 `mj__badge--wan` / `--tiao` / `--tong` 类；`lackChar` 不存在时节点不渲染。
-  - aria-label：top 座位 chip 的 `attributes('aria-label')` 包含 `乙`、`对家`、`5,500`?（用 `props()` 的 balances：index 2 = 15500 → `金币 15,500`）；自座位含 `我`。
+  - 角标单字：`view({ lackSuits: [0, 1, 2, null] })`（默认 `mySeat=0` ⇒ self=0、right=1、top=2、left=3；`MAHJONG_SUIT_NAMES = ['万','筒','条']`、`SUIT_KINDS = ['wan','tong','tiao']`）→ `[data-badge="self-lack"]` 文本 `万` + `mj__badge--wan`；`[data-badge="right-lack"]` 文本 `筒` + `mj__badge--tong`；`[data-badge="top-lack"]` 文本 `条` + `mj__badge--tiao`；`[data-badge="left-lack"]` 不存在（`lackSuit=null`）。**勿写反 筒/条 的颜色**（筒 = azure-deep 蓝、条 = jade 绿）。
+  - aria-label：top 座位 chip 的 `attributes('aria-label')` 包含 `乙`、`对家`、`金币 15,500`（`props()` 的 balances：index 2 = 15500）；自座位含 `我`。
+  - **旧行为断言改写**（来自计划审查 H2）：`缺万`/`缺筒` 文本断言改为单字（`万`/`筒`）；`.mj-chip__name` / `.mj-chip__nameline` 的 `role="group"` / 关系 aria 断言改为读 `[data-plate]` 根的 `aria-label`（含关系标签）；`.mj-chip__score` 长度 0 的空断言改为断言无 `.mj-chip__info` / `.mj-chip__name` / `.mj-chip__score` 节点。
   - 点击 `[data-plate="top"]` → `.mj-info` 出现；`emitted('seat-info')` 为 `[[2]]`；`.mj__info-mask` 存在；点 mask → 卡片消失；重新打开后点 `.mj-info__close` → 消失。
   - 卡片内容：`props({ seatNames: {1:'甲',2:'乙',3:'丙'}, balances:[12600,4200,15500,8800] })` → 卡片含 `乙`、`对家`、`15,500`；`seatStats: { 2: { status: 'ok', games: 12, wins: 5, maxFan: 4 } }` → `12` / `42%` / `4`；`seatIds` 缺省 → 战绩区 `—` 且无重试；`seatIds: { 2: 'u-2' }` + `seatStats: { 2: { status: 'error' } }` → 有重试按钮，点击后再次 emit `seat-info`。
   - 结算关闭：打开卡片后 `setProps({ settlementRevealed: true })` → 卡片消失；`settlementRevealed: true` 时点击座位不打开、不 emit `seat-info`。
@@ -1095,3 +1127,32 @@ Expected: 全部 PASS（记录用例数量；如遇既有环境失败按 docs/de
 - Task 8（布局）完成后 Task 10–12 的组件改动才有正确几何可依；Task 9（令牌）需在 Task 12 之前。
 - Task 13 依赖 Task 7 + 12。
 - Task 14 最后。
+
+---
+
+## 计划审查记录
+
+**2027-01-01 计划对抗审查**（独立子代理；对照真实代码并在 OS 临时目录副本上实跑 400 例 + HUD 矩阵 + 独立不变量 helper；未改仓库文件）：
+
+| 发现 | 级别 | 处置 |
+|---|---|---|
+| B1 新座位 64×90 使 `calloutTop.bottom = 184 + 102·hud` 在 hud>1.039 时压 `rightPlate.top = 290 + dy`；现有 145 个 HUD 用例与真实 844×390（hud=1.4）牌桌必撞 | 阻断 | D5/Task 8：`sidePlateTop` 290 → **330**（hud=1.4、dy≈0 需 ≥326.8），同步更新基准值（left/right 牌 `top=330`、角标 `330/372`、calloutLeft `top=218`、calloutRight `top=436`、bannerAnchors left `(92,266)` / right `(1238,484)`）；禁止给 `calloutTop×rightPlate` / `cornerBadge×calloutTop` 加豁免 |
+| B2 Task 8 新独立不变量用例用 `mahjongHudScale(1)=1` 假绿，恰好掩盖 B1 | 阻断 | Task 8 改用真实 `mahjongHudScale(layoutMetrics(W,H).scale)`，视口清单扩展为 `[1334,750] [1800,1100] [844,390] [1280,720] [1280,590] [800,480] [900,420] [1623.08,750]`，并要求跑既有 `HUD_VIEWPORTS` 矩阵 |
+| H1 `mahjong-layout-v21.test.ts:1364-1427` 从 `MahjongSeatChip.vue` CSS 推导角标安全边的旧 describe 会随 T8/T10 失败 | 高 | Task 8 Step 1.2：删除该 describe，替换为新几何不变量（64h 头像盒 + 26h 金币条 = 90h；四角标落在头像盒内；左列 22h 与 status 左缘相切） |
+| H2 `mahjong-board.test.ts` 含行为断言（`缺万` 文案、`.mj-chip__name`/`nameline` role/aria、`.mj-chip__score`）与多处硬编码几何值，原 Task 8 Step 4「只更新锚点」不成立 | 高 | Task 8 Step 4 列出几何锚点替换清单（`580→568`、`71.68→79.65`、`seatW 116h→64h`、角标公式、`454→441`、`seatH 48h→90h`、self top `m.height-146-102h`、hub cy、calloutSelf `m.height-182`）；Task 12 增补行为断言改写清单（单字、aria-label、无 info/name/score 节点） |
+| H3 spec §5.1 Board 侧 `@click.stop="onSeatInfo(...)"` 在 Vue 3.5 组件事件上 `$event` 为 undefined 会 TypeError | 高 | spec D3/§5.1 已改：Board 监听无修饰符 `@click`；`.stop` 只在 chip 根原生监听 |
+| H4 Task 12 角标单字测试映射写反（缺左家、把筒条颜色对调） | 高 | Task 12 改为断言 self=万/wan、right=筒/tong、top=条/tiao、left 不存在 |
+| H5 `uni.scss` 路径写错为 `src/styles/uni.scss` | 高 | 全部改为 `apps/client/src/uni.scss`（spec §9、Task 9、File Structure） |
+| M1 Task 12 模板 `stats="..."` / `has-player-id="..."` 漏 `:` | 中 | 已改为 `:stats` / `:has-player-id` 并注明全部动态绑定 |
+| M2 spec §5.2 status 宽 52、§5.5 props `side`/`canRetry` 与 plan 不一致 | 中 | spec 已同步为 42、`hasPlayerId`（无 `side`/`canRetry`） |
+| M3 旧 mj 花色/角标令牌被 skin 测试断言存在，不能删 | 中 | spec D4 与 Task 9 注明保留旧令牌不删 |
+| M4 Task 4 controller 测试用 `__dirname` | 低 | 改为 `fileURLToPath(new URL('../src/app.module.ts', import.meta.url))` |
+| M5 独立不变量 helper 豁免了 prompt | 低 | helper 增加 prompt 的 4 条关键不等式 + 与 19 个 rect 的独立相交检查 |
+| M6 `hu_history` 第二条查询无上限读入 | 低 | 保留（仅 `hu_history IS NOT NULL` 行）；风险登记在本记录的备注与 spec §8 |
+| M7 `playerStatsSeq` 全局单序号并发互相作废 | 低 | 当前同时只开一张卡，保留；Task 7 注释已注明 |
+| M8 信息卡「无 ID」断言过宽 | 低 | 改为无 `.mj-info__id` 且文本不匹配 `/seat-\d|[0-9a-f]{8}-[0-9a-f]{4}-/` |
+| M9 `formatCompactAmount` ≥100万 两位小数会溢出 64 宽金币条 | 低 | 规则改为 `100万 ≤ a < 1亿` 取整万（`1234567 → 123万`、`999999 → 100万`、`9999500 → 1000万`、`99999999 → 1.00亿`），测试同步；spec D2 已改 |
+| M10 Task 12 文案残留 `5,500?` | 低 | 改为 `金币 15,500` |
+| M11 2 人场输入 left/right 未显式给 `handCount: 1` | 低 | Task 8 注明与 Board 对 `-1` 座的 `seatLoad` 输出一致 |
+
+备注（M6）：`getPlayerMahjongStats` 第二条查询把该玩家全部 `hu_history IS NOT NULL` 行读入应用层解析；正常账号可接受，重度账号变慢的风险已在 spec §8 登记（本次不加缓存/上限，后续若实测慢另立片）。

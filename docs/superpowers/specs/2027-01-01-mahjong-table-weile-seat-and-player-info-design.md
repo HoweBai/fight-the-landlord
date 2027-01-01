@@ -60,10 +60,10 @@
 | # | 决策 | 结论 | 理由 / 边界 |
 |---|---|---|---|
 | D1 | 座位小卡形状与内容 | **方形圆角头像 64×64 + 下方金币条 64×26**（深色半透明底、金色数字、CSS 金币圆点，不新增素材）；牌桌不显示昵称与分数行。无余额（免费场 / 好友房，`balance === null`）时不渲染金币条 | 参考微乐截图 2（方形圆角，非圆形）；金币余额是本项目牌桌已有的真值（`balances[seat]`，金币场才有） |
-| D2 | 金币数字格式 | 座位卡用**紧凑格式**：`< 10000` 千分位原样；`≥ 10000` 用「万」，`≥ 100000000` 用「亿」，四舍五入保留两位小数；**进位规则**：万位四舍五入到 `10000.00万` 时进位为 `1.00亿`（如 99,999,999 → `1.00亿`）。金币条数字 13 设计像素粗体、圆点 11 设计像素，内边距 3，总宽 ≤ 58 < 64。信息卡显示完整千分位原值；负号占位，`-0` 规整为 `0` | 64 宽放不下 7 位完整数字；微乐也是「8.39万」。纯展示函数（`src/game/amount-format.ts`，带边界单测），不改数据本身 |
-| D3 | 座位卡可点击 | 座位小卡根节点变为可点击控件（`<view role="button" tabindex="0">`，`aria-label` 含昵称 / 金币 / 状态；H5 键盘 Enter/Space 可触发）；保留 `.mj-chip` 与 Board 侧 `.mj__plate` / `data-plate` 锚点，不改成 `<button>` 宿主（避免 uni 按钮默认样式），Board 在模板上 `@click.stop` 监听 | 玩家信息卡入口；无障碍保留昵称 |
-| D4 | 角标样式 | 单字色块**落在头像盒（64×64）四角内**（压头像边角，不压金币条）：缺 = `万/条/筒`（`lackKind` 决定色），庄、托、状态（文本沿用 `胡` / `胡×N` / `听` / `已报听`）。尺寸：缺 / 庄 / 托 **22×22**；状态 **42×22**（字 12px；容「胡×12」「已报听」，「已报听」3 字 36px ≤ 内宽 38px；与左上/左下 22 宽角标互不重叠：status 左缘 = 头像盒左 + 22）。位置（均落在头像盒内，不越过 64×64）：lack 右上 `(plate.left + 64 − 22, plate.top)`、status 右下 `(plate.left + 64 − 42, plate.top + 64 − 22)`、dealer 左上 `(plate.left, plate.top)`、trustee 左下 `(plate.left, plate.top + 64 − 22)`。**颜色用 `$ftl-gf-*` 色系令牌 + 对比度 ≥ 4.5 的前景**（缺万 = vermilion 底 + ivory 字；缺条 = jade 底 + ivory 字；缺筒 = azure-deep 底 + ivory 字；庄 = gold 底 + ink-on-gold 字；托 = azure-deep 底 + ivory 字；状态胡 = gold 底 + ink-on-gold 字；状态听 = jade 底 + ivory 字），新配对写入 `mahjong-skin.test.ts` 从 `uni.scss` 读真值核对。**`lackChar`（单字，给牌桌）与 `lackText`（「缺X」，给信息卡 / aria）并存** | 参考微乐；现有花色色 vs 字色对比度不足 4.5，必须换色块底。角标落在头像内 → 不覆盖金币条（A3），也不触发 self 牌与上浮手牌检查；42 宽使 status 与左列角标（22 宽）无重叠 |
-| D5 | 布局几何 | `mahjong-layout-v21.ts` **文件内修订**（不新建 v22）：座位盒 64×90（头像 64 + 金币条 26）；**保留现有四边相对位置**：top 右上（`topPlateTop=84`）、left / right 在 `sidePlateTop=290` 纵向 + `dy`、self 左下（手牌上方）；`sideBackGap` 调为 100（= 116−64+48）使左右牌背 / 副露 / 事件浮标的**横坐标与现状逐值一致**；事件浮标公式不变（随座位牌 rect 派生）。**放大目标（计划阶段几何复核后的可行值）**：`handH` 108 → **120**（+11.1%）；**牌河尺寸不变**（`riverW 37.168 / riverH 56`）；`sideBackTop` 128 → **120**（侧副露底让出上浮手牌安全带）；`hubCy` 基准 353 → **340**（垂直预算，`topRiverTop = hubCy − 223 = 117`、`ownRiverTop = hubCy + 109 = 449`）。**不改牌河网格形态（顶 10×2、侧 4×5）与 Hub 160、不改 `promptH 122`**；最终数值钉死在布局测试里。三视口（1334×750、1800×1100、844×390）+ 2 人场不变量全绿 | 「牌桌显大」的主要来源是手牌放大 + 座位精简 + 桌沿。垂直预算推导（1334×750）：`hubCy ≥ topBacksBottom(116) + 29 + 80 + topRiverH` 且 `hubCy ≤ bandTop − 4 − 109 − topRiverH`，`bandTop = 688 − handH` ⇒ `4·riverH + handH ≤ 346`、`riverW ≤ (2·riverH − 19)/2.5`（由 prompt 顶 vs 侧河底 ≥4 推出，`riverH=56` 时 `riverW ≤ 37.2`）。故手牌最多 122（取 120 留余量），牌河不可放大（审查 A1 的延伸复核，见 §10）。座位缩窄**不会**让出两侧空间（`sideBackLeft = outer + seatW + sideBackGap`），故保留侧列横坐标，避免连环碰撞（A4） |
+| D2 | 金币数字格式 | 座位卡用**紧凑格式**：`< 10000` 千分位原样；`1万 ≤ a < 100万` 用「万」两位小数（四舍五入）；`100万 ≤ a < 1亿` 用「万」**取整**（不保留小数，如 1,234,567 → `123万`，避免 5 位以上数字溢出 64 宽金币条）；`≥ 1亿` 用「亿」两位小数；**进位规则**：取整/四舍五入后达到 10000万 时进位为 `1.00亿`（如 99,999,999 → `1.00亿`、99,995,000 → `1.00亿`）。金币条数字 13 设计像素粗体、圆点 11 设计像素、内边距 3，总宽 ≤ 58 < 64。信息卡显示完整千分位原值；负号占位，`-0` 规整为 `0` | 64 宽放不下 7 位完整数字；微乐也是「8.39万」；「999.99万」宽度也会溢出故 ≥100万 取整。纯展示函数（`src/game/amount-format.ts`，带边界单测），不改数据本身 |
+| D3 | 座位卡可点击 | 座位小卡根节点变为可点击控件（`<view role="button" tabindex="0">`，`aria-label` 含昵称 / 金币 / 状态；H5 键盘 Enter/Space 可触发）；保留 `.mj-chip` 与 Board 侧 `.mj__plate` / `data-plate` 锚点，不改成 `<button>` 宿主（避免 uni 按钮默认样式）。**修饰符 `.stop` 只能留在 chip 根的原生 `@click.stop="emit('click')"` 上；Board 对组件的监听必须是无修饰符的 `@click="onSeatInfo(p.seat)"`**（Vue 3 组件事件上 `@click.stop` 会生成 `$event.stopPropagation()`，而 emit 事件无 `$event` ⇒ 运行时报 TypeError） | 玩家信息卡入口；无障碍保留昵称；Vue 3.5 编译行为（计划审查 H3） |
+| D4 | 角标样式 | 单字色块**落在头像盒（64×64）四角内**（压头像边角，不压金币条）：缺 = `万/筒/条`（`lackKind` 决定色；`MAHJONG_SUIT_NAMES = ['万','筒','条']`、`SUIT_KINDS = ['wan','tong','tiao']`，勿写反），庄、托、状态（文本沿用 `胡` / `胡×N` / `听` / `已报听`）。尺寸：缺 / 庄 / 托 **22×22**；状态 **42×22**（字 12px；容「胡×12」「已报听」，「已报听」3 字 36px ≤ 内宽 38px；与左上/左下 22 宽角标互不重叠：status 左缘 = 头像盒左 + 22）。位置（均落在头像盒内，不越过 64×64）：lack 右上 `(plate.left + 64 − 22, plate.top)`、status 右下 `(plate.left + 64 − 42, plate.top + 64 − 22)`、dealer 左上 `(plate.left, plate.top)`、trustee 左下 `(plate.left, plate.top + 64 − 22)`。**颜色用 `$ftl-gf-*` 色系令牌 + 对比度 ≥ 4.5 的前景**（缺万 = vermilion 底 + ivory 字；缺条 = jade 底 + ivory 字；缺筒 = azure-deep 底 + ivory 字；庄 = gold 底 + ink-on-gold 字；托 = azure-deep 底 + ivory 字；状态胡 = gold 底 + ink-on-gold 字；状态听 = jade 底 + ivory 字），新配对写入 `mahjong-skin.test.ts` 从 `uni.scss` 读真值核对。**旧 `$ftl-color-mj-suit-*` / `mj-badge-*` / `mj-ting*` 令牌保留不删**（skin 测试仍断言其定义，只是牌桌角标改用 gf 色块）。**`lackChar`（单字，给牌桌）与 `lackText`（「缺X」，给信息卡 / aria）并存** | 参考微乐；现有花色色 vs 字色对比度不足 4.5，必须换色块底。角标落在头像内 → 不覆盖金币条（A3），也不触发 self 牌与上浮手牌检查；42 宽使 status 与左列角标（22 宽）无重叠 |
+| D5 | 布局几何 | `mahjong-layout-v21.ts` **文件内修订**（不新建 v22）：座位盒 64×90（头像 64 + 金币条 26）；**保留现有四边相对位置**：top 右上（`topPlateTop=84`）、left / right 在 `sidePlateTop=330`（290 → 330，见理由）纵向 + `dy`、self 左下（手牌上方）；`sideBackGap` 调为 100（= 116−64+48）使左右牌背 / 副露 / 事件浮标的**横坐标与现状逐值一致**；事件浮标公式不变（随座位牌 rect 派生）。**放大目标（计划阶段几何复核后的可行值）**：`handH` 108 → **120**（+11.1%）；**牌河尺寸不变**（`riverW 37.168 / riverH 56`）；`sideBackTop` 128 → **120**（侧副露底让出上浮手牌安全带）；`hubCy` 基准 353 → **340**（垂直预算，`topRiverTop = hubCy − 223 = 117`、`ownRiverTop = hubCy + 109 = 449`）。**不改牌河网格形态（顶 10×2、侧 4×5）与 Hub 160、不改 `promptH 122`**；最终数值钉死在布局测试里。不变量必须覆盖**真实 hud**（`mahjongHudScale(layoutMetrics(W,H).scale)`，含 844×390 的 hud≈1.4、1280×720 的 ≈1.042）与既有 `HUD_VIEWPORTS` 矩阵 + 2 人场，全绿 | 「牌桌显大」的主要来源是手牌放大 + 座位精简 + 桌沿。垂直预算推导（1334×750，hud=1）：`hubCy ≥ topBacksBottom(116) + 29 + 80 + topRiverH` 且 `hubCy ≤ bandTop − 4 − 109 − topRiverH`，`bandTop = 688 − handH` ⇒ `4·riverH + handH ≤ 346`、`riverW ≤ (2·riverH − 19)/2.5`（由 prompt 顶 vs 侧河底 ≥4 推出，`riverH=56` 时 `riverW ≤ 37.2`）。故手牌最多 122（取 120 留余量），牌河不可放大（审查 A1 的延伸复核，见 §10）。`sidePlateTop` 必须 290 → 330：`calloutTop.bottom = 184 + 102·hud`，`rightPlate.top = sidePlateTop + dy`，hud=1.4、dy≈0 时要求 `sidePlateTop ≥ 326.8`；330 在全部 HUD 视口有 ≥3.2px 余量且不引入新碰撞（计划审查 B1）。座位缩窄**不会**让出两侧空间（`sideBackLeft = outer + seatW + sideBackGap`），故保留侧列横坐标，避免连环碰撞（A4） |
 | D6 | 桌面外观 | `.mj__felt` 仍在页面内铺满，以 **inset 12 设计像素木框桌沿贴屏幕外缘**（内容 `outer=12` 落在木框内缘）、保留金内线（`.mj__felt-line` inset 12）+ 桌面内阴影；纯 CSS / 现有 `$ftl-color-mj-felt-*` + 新增 `$ftl-color-mj-wood` / `$ftl-color-mj-wood-deep`（在 `uni.scss` 定义，取 `$ftl-gf-wood*` 同系色值）；不新增素材，不做透视 | 参考微乐木框桌沿；纯装饰层 `pointer-events: none` + `aria-hidden="true"`；内容不被框挤压（框占 0..12 屏边带，内容自 12 起） |
 | D7 | 信息卡触发 / 关闭 / 层级 | 点座位卡打开；**透明遮罩 `inset:0` 覆盖全屏并拦截牌桌点击**（点遮罩任意处关闭；卡内关闭按钮）；**打开期间牌桌不可操作、回合计时不暂停**（不是「不阻挡牌局」）。`settlementRevealed` 变真时用 watcher **同步关闭**卡片，且揭示后不可新开。z-index：遮罩 13、信息卡 14（高于 Board 本地规则弹层 `.mj__rules-mask` z 10、`table__scrim` z 1、`MahjongSettlement` z 2；低于 NoticeStack 15、`GameRuleDialog` z 16、ConnectionOverlay 20）。卡打开时关闭本地规则弹层（互斥），无 JS 定时器 | 既有层叠合同修正（审查 A7/A8）；遮罩吃掉点击是模态浮卡的正常语义，避免开着卡误操作 |
 | D8 | 信息卡内容（**用户 2027-01-01 裁决：不显示玩家 ID**） | ① 大头像（64×64 方形圆角）+ 昵称（**自家取 `seatNames[me]`，不取 `nameOf(me)` 的「我」**）；② 金币行（`balance !== null` 才显示，完整千分位）；③ 座位关系（我 / 上家 / 对家 / 下家 / 对手）；④ 本局状态标签（庄 / 缺X / 托管中 / 胡 / 胡×N / 听 / 已报听 / 已出局——**自家状态从 `huInfos`/`lastHuFor`/`declaredTing`/`trustees`/`isOut` 直接派生**，不复用只对手裁剪过的 `badgesBySeat.statusText`）；⑤ 战绩三格：对局数、胜率、最高番。**不显示玩家 ID 行（真人也不显示）** | 用户裁决。本项目没有 ID 搜索 / 加好友场景，展示 ID 无收益；而「只给真人显示 ID」会让机器人（`seat-N`）肉眼可辨，触碰 §9.8 不可区分性红线（审查 A5）。所有座位统一按名册 `id` 拉统计：机器人 `seat-N` 服务端返回 0 局，与零局新玩家显示完全一致；仅旧服务端缺 `id` 时显示「—」 |
@@ -91,22 +91,22 @@
 - 删除 `.mj-chip__info`（昵称行 / 分数行）及其样式；`props.name` 仅用于 `aria-label`（以及外部信息卡），不再渲染到牌桌。
 - 尺寸一律 `calc(<n>px * var(--mj-u, 1) * var(--mj-hs, 1))`；头像 64、圆角 8、金币条高 26、金币数字 13 粗体金色（`$ftl-color-mj-gold-light` 或核对过的 ≥4.5 金色）、圆点 11（CSS 圆 + inset 高光）。
 - 状态类样式从「信息区」移到「头像框 / 头像外环」：`active-strong` 外发光、`active-line` 金边、`winner` 金边、`out` 整体 0.6 透明、`me` 主题底色。
-- 点击由 Board 模板在 `<MahjongSeatChip>` 上 `@click.stop="onSeatInfo(p.seat)"` 监听；chip 根节点设 `role="button"`、`tabindex="0"`、`aria-label`（昵称 + 金币 + 当前状态摘要）。
+- 点击由 Board 模板在 `<MahjongSeatChip>` 上 `@click="onSeatInfo(p.seat)"` 监听（**无 `.stop` 修饰符**；`.stop` 只在 chip 根的原生监听上）；chip 根节点设 `role="button"`、`tabindex="0"`、`aria-label`（昵称 + 金币 + 当前状态摘要）。
 
 ### 5.2 角标（`MahjongBoard.vue` 模板 + 样式）
 
 - `badgesBySeat` 保留 `lackText`（「缺万」等，给信息卡 / aria），**新增 `lackChar`**（`MAHJONG_SUIT_NAMES[lackSuit]` 单字，给牌桌角标）。
 - 牌桌角标模板改为渲染 `lackChar`；样式按 `lackKind` 用色块（`$ftl-gf-vermilion` / `$ftl-gf-jade` / `$ftl-gf-azure-deep` 底 + `$ftl-gf-ivory` 字；庄用 `$ftl-gf-gold` 底 + `$ftl-gf-ink-on-gold` 字；托 / 状态同表核对并登记到 `mahjong-skin.test.ts`）。
-- 尺寸 / 位置由 `cornerBadges` 新 rect 驱动（以头像盒为基准：lack 右上、status 右下、dealer 左上、trustee 左下；status 宽 52 容纳「胡×12」「已报听」，溢出省略）。角标压在头像之上（z 高于头像），不进入金币条区域。
+- 尺寸 / 位置由 `cornerBadges` 新 rect 驱动（以头像盒为基准：lack 右上、status 右下、dealer 左上、trustee 左下；**status 宽 42** 容纳「胡×12」「已报听」，溢出省略；与左列 22 宽角标不重叠）。角标压在头像之上（z 高于头像），不进入金币条区域。
 - `data-badge` 锚点（`${side}-lack` 等）保持不变。
 
 ### 5.3 布局（`mahjong-layout-v21.ts`）
 
-- Token 初值（计划阶段已按垂直预算复核，最终数值钉死在测试）：
-  - `seatPlateW: 64`、`seatAvatarH: 64`、`seatCoinH: 26`、`seatPlateH: 90`；`sideBackGap: 100`（保持侧列 x 不变）；`badgeW: 22`、`badgeH: 22`、`statusBadgeW: 42`、`sideBadgeW: 22`。
+- Token 初值（计划阶段已按垂直预算 + hud 矩阵复核，最终数值钉死在测试）：
+  - `seatPlateW: 64`、`seatAvatarH: 64`、`seatCoinH: 26`、`seatPlateH: 90`；`sideBackGap: 100`（保持侧列 x 不变）；`sidePlateTop: 330`（原 290，保证 hud 1.4 时 `calloutTop` 不压 `rightPlate`）；`badgeW: 22`、`badgeH: 22`、`statusBadgeW: 42`、`sideBadgeW: 22`。
   - `handH: 120`（手牌宽按 `handRatio = 75/113` 联动）；`riverW: 37.168`、`riverH: 56` **不变**；`sideBackTop: 120`。
   - `layoutFrame`：`hubCy = 340 + dy`（原 353）；`topRiverTop = hubCy − 223`、`ownRiverTop = hubCy + 109` 偏移公式不变（上下河间距 332 不变）；对应 checks 的 `near(hubCy, 340 + dy)` 同步更新。
-- 座位牌位置（1334×750 base，u=1、hud=1）：top `(1258, 84, 64, 90)`；left `(12, 290, 64, 90)`；right `(1258, 290, 64, 90)`；self `(12, 502, 64, 90)`（`handTop = 618`，self 顶 = `handTop − 10 − 4 − 12 − 90`）。事件浮标派生值：top `(1162,190,152,96)`、left `(16,178,152,96)`、right `(1162,396,152,96)`、self `(427,568,480,44)`。
+- 座位牌位置（1334×750 base，u=1、hud=1）：top `(1258, 84, 64, 90)`；left `(12, 330, 64, 90)`；right `(1258, 330, 64, 90)`；self `(12, 502, 64, 90)`（`handTop = 618`，self 顶 = `handTop − 10 − 4 − 12 − 90`）。事件浮标派生值：top `(1162,190,152,96)`、left `(16,218,152,96)`、right `(1162,436,152,96)`、self `(427,568,480,44)`；bannerAnchors：top `(1238,238)`、left `(92,266)`、right `(1238,484)`、self `(667,590)`；hub `(587,260,160,160)`、topRiver `(472.16,117,389.68,114)`、ownRiver.top 449、prompt `(387,441,560,122)`、ting bandTop 568、hand.top 618/h 120。
 - 角标 rect 全部落在头像盒（座位盒顶部 64×64）内（不越过 64×64、不压金币条）：
   - `lack`：`(plate.left + plate.width − 22, plate.top)`（右上）；
   - `status`：`(plate.left + plate.width − 42, plate.top + 64 − 22)`（右下）；
@@ -124,7 +124,7 @@
 ### 5.5 玩家信息卡
 
 - 新组件 `MahjongSeatInfoCard.vue`（哑组件）：
-  - props：`side`、`name`、`avatar`、`balance`（`number | null`）、`relationLabel`、`statusTags: string[]`（庄 / 缺X / 托管中 / 胡 / 胡×N / 听 / 已报听 / 已出局…）、`stats: SeatStatsState | undefined`、`canRetry: boolean`。
+  - props：`name`、`avatar`、`balance`（`number | null`）、`relationLabel`、`statusTags: string[]`（庄 / 缺X / 托管中 / 胡 / 胡×N / 听 / 已报听 / 已出局…）、`stats: SeatStatsState | undefined`、`hasPlayerId: boolean`（决定「…」与重试按钮；不传 `side` / `canRetry`）。
   - emits：`close`、`retry`。
   - 布局参考微乐资料卡：顶部大头像（64）+ 昵称；其下金币行（有余额才显示）；再下关系 + 本局状态标签；底部一行三格「对局数 / 胜率 / 最高番」；右上角关闭按钮。
 - 锚点：纯函数 `mahjongSeatInfoAnchor(plate: Rect, side, cardW, cardH, canvasW, canvasH): Rect`（新文件 `src/game/mahjong-info-anchor.ts`，带单测）：优先贴头像卡外侧（left → 右侧展开；right → 左侧展开；top → 下方；self → 上方），越界夹到画布内（留 8 设计像素边距）。
@@ -191,7 +191,7 @@
 - `mahjong-layout-v21.test.ts`（更新 + 新增）：
   - 新 token：`seatPlateW=64`、`seatPlateH=90`、手牌高 / 牌河尺寸达到 D5 目标（精确值钉死，不低于下限）。
   - 四座座位牌 rect 与角标 rect 新期望值；角标以头像盒为基准；侧列 / 事件浮标位置符合公式。
-  - **测试侧独立不变量**：用返回的 rects 自行 `hit()` 两两检查 + 画布边界，覆盖 1334×750、1800×1100、844×390 与 2 人场（角标与其所属座位盒的重叠豁免，其余零重叠）；同时断言 `l.checks === []`（不得放宽 `checks` 实现换取绿灯）。
+  - **测试侧独立不变量**：用返回的 rects 自行 `hit()` 两两检查 + 画布边界（含 `prompt` 的关键不等式：`prompt.bottom ≤ bandTop − 4`、`prompt.top ≥ hub.bottom + 4`、不与左右河相交、`prompt.bottom === ownRiver.bottom`），覆盖 1334×750、1800×1100、844×390 与既有 `HUD_VIEWPORTS` 矩阵（**hudScale 必须取真实 `mahjongHudScale(layoutMetrics(W,H).scale)`**，844×390 为 1.4）与 2 人场（角标与其所属座位盒的重叠豁免，其余零重叠）；同时断言 `l.checks === []`（不得放宽 `checks` 实现换取绿灯）。`mahjong-layout-v21.test.ts` 里从 `MahjongSeatChip.vue` 源码推导角标安全边的旧 describe 删除，改为新几何不变量（四角标全落在 64h×64h 头像盒内）。
   - 既有用例（牌河 19+N、副露、亮牌网格、倾斜/缩放等）按新几何更新后全绿。
 - `mahjong-seat-chip.test.ts`（重写期望）：
   - 只渲染头像 + 金币条（无昵称节点 / 无分数节点）；`balance === null` 不渲染金币条；紧凑格式边界（0 / 999 / 9999 / 10000 / 12345 / 99999999 → `1.00亿` / 123456789 / 负数 / `-0`）；头像 `<image>` + `@error` 回落；`aria-label` 含昵称、金币与状态；`role="button"` / `tabindex="0"`；设计尺寸走 `--mj-u` / `--mj-hs`；无动画 / 无定时器 / 无裸 hex / 无 1px。
@@ -245,7 +245,7 @@
   - `apps/client/src/stores/game.ts`（`seatIds` / `playerStats` / seq / `fetchPlayerStats` / `reset()` 清理）
   - `apps/client/src/net/rest.ts`（`fetchPlayerMahjongStats`）
   - `apps/client/src/pages/table/table.vue`（传 `seatIds` / `seatStats`、监听 `seat-info`）
-  - `apps/client/src/styles/uni.scss`（新增木框 / 角标令牌）
+  - `apps/client/src/uni.scss`（新增木框令牌）
   - 测试：`apps/client/test/mahjong-*.test.ts`、`apps/client/test/table-*.test.ts`、新增 `mahjong-info-anchor.test.ts` / `amount-format.test.ts` / `rest` 相关
 - 服务端：
   - `packages/api-gateway/src/gateway/gateway.controller.ts`（新路由 + 测试）
@@ -283,3 +283,5 @@
 | C 事实硬错（四名对手 / resetRoomState / Board 源码闸不存在 / mj wood 令牌 / D13→§7.3 / dev-process §6 / 缩窄让出空间 / skin 读真值 / 规则 z 16 / 卡片被遮挡 / 仅 records/mine / userId 形态） | — | 已逐条修正（见 §1、D6、D7、D9、D10、D12、D14、D15、§10） |
 
 **2027-01-01 计划阶段几何复核**（写 plan 时对 v21 `layoutFrame`/checks 逐条代数复核）：审查修订稿 D5 的「riverW 40 / riverH 54 / handH 128」仍不可行 —— checks 的 `sideBackPitch=22`、`prompt` 顶与侧河底间距、`上/下河距中心盘 29`、`上河不压顶牌背`、`prompt 底 ≤ 听牌带上沿−4` 联立给出 `4·riverH + handH ≤ 346` 且 `riverW ≤ (2·riverH − 19)/2.5`（未改 Hub 160 / promptH 122 / 河网格形态时）。因此 D5 收敛为：**手牌 108 → 120；牌河尺寸不变；`sideBackTop` 128 → 120；`hubCy` 基准 353 → 340**；D4 状态角标宽 52 → 42（避免与 22 宽左列角标重叠）。已按此更新 D4/D5/§5.3/§8。
+
+**2027-01-01 计划对抗审查**（独立子代理；对照真实代码 + 临时副本实跑 400 例 / HUD 矩阵）：阻断 2（B1 `calloutTop.bottom = 184 + 102·hud` 在 hud>1.04 时压 `rightPlate`，现有 145 个 HUD 用例与真实 844×390 牌桌命中 → `sidePlateTop` 290 → 330 修复并更新基准表；B2 计划里 844×390 独立不变量误用 `mahjongHudScale(1)=1` 假绿 → 必须用真实 hud 并纳入 `HUD_VIEWPORTS`）、高 5（H1 layout 测试中从 chip CSS 推导角标安全边的旧 describe 须删除换新几何不变量；H2 board 测试还有「缺万→万」文案、nameline/aria、`.mj-chip__score` 等行为断言与多处硬编码数值须同步；H3 spec 的 `@click.stop` 在组件事件上会 TypeError → Board 监听用无修饰符 `@click`；H4 角标单字测试座位映射写反（`MAHJONG_SUIT_NAMES = ['万','筒','条']`，mySeat=0 时 self=万 / right=筒 / top=条 / left=空缺）；H5 `uni.scss` 路径是 `apps/client/src/uni.scss` 而非 `styles/uni.scss`）、中/低 11（绑定缺 `:`、spec/plan props 与 status 宽不一致、旧 mj 花色令牌保留不删、测试 `__dirname` 换 `fileURLToPath`、独立不变量补 prompt 断言、hu_history 无上限读入登记风险、全局 seq 说明、无 ID 断言收紧、金额 ≥100万 取整避免溢出、测试文案残留、2 人场输入用 handCount 1）。均已修订进 spec 与计划（见计划「计划审查记录」）。
