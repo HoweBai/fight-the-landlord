@@ -10,9 +10,10 @@
  * ─── 测试形态（硬约束）────────────────────────────────────────────────────
  *  **单测不得依赖真 Redis**（CI Stage 4 无 redis、仓内零 testcontainers；`ci.sh:96`）——
  *  形态 = 扩展既有假库（`helpers/fake-currency-db.ts` 的 FakeRedis，T12 首创 watch/multi/exec
- *  语义；**第十批**起 claim 两处条件操作改为 Lua `eval`，假库保留 watch/multi/exec 供通用语义/
- *  续期 MULTI 使用，并新增 `eval` 同步模拟；**注释与单测互指**：假库 T12/第十批段 ↔ 本文件
- *  「① FakeRedis 扩展语义」「①b 条件删/条件写 Lua」组）。真 Redis 面由 slice-24 ③⑩ 与
+ *  语义；**第十批**起 claim 两处条件操作改为 Lua `eval`，**第十一批**起复用续期也改为
+ *  `RENEW_CLAIM_LUA`（`eval` 同步模拟）；假库保留 watch/multi/exec 仅作通用语义测试，
+ *  **注释与单测互指**：假库 T12/第十批/第十一批段 ↔ 本文件「① FakeRedis 扩展语义」
+ *  「①b 条件删/条件写 Lua」「①c 复用续期条件 Lua」组）。真 Redis 面由 slice-24 ③⑩ 与
  *  `claim.service.redis-contract.test.ts`（opt-in）覆盖。
  *
  * ─── 并发交错构造（「两客户端 + 手动插入对手操作」）───────────────────────
@@ -40,7 +41,7 @@ import {
 } from '../src/ads/claim.service';
 import { reliefActionId } from '../src/wallet/wallet.controller';
 import { FakeRedis } from './helpers/fake-currency-db';
-import { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA } from '../src/ads/claim-lua';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA, RENEW_CLAIM_LUA } from '../src/ads/claim-lua';
 
 /* ------------------------------------------------------------------ *
  * 键形/记录帮助（规格 §2.6 逐字；**测试侧独立副本** —— 不 import 实现，防两边一起改）
@@ -207,6 +208,578 @@ describe('①b 条件删 Lua 与 FakeRedis eval 语义（第十批）', () => {
     await expect(r.eval(CONDITIONAL_DEL_CLAIM_INDEX_LUA, 1, IDX('u-1'), 'winner')).rejects.toThrow(
       /redis down/,
     );
+  });
+});
+
+/* ==================================================================== *
+ * ①c 复用续期条件 Lua（第十一批：关闭 L7 done TTL 被缩短残余）
+ * ==================================================================== */
+
+describe('①c 复用续期条件 Lua 与 FakeRedis 续期语义（第十一批）', () => {
+  /** 种子：合法 issued 记录 + 索引指向它（TTL 可控；默认 100/100 便于识别续期）。 */
+  function seedIssued(
+    r: FakeRedis,
+    over: { nonce?: string; userId?: string; date?: string; recTtl?: number; idxTtl?: number } = {},
+  ) {
+    const nonce = over.nonce ?? 'n-renew';
+    const userId = over.userId ?? 'u-1';
+    const date = over.date ?? '2026-10-01';
+    r.store.set(REC(nonce), recordJson({ userId, date }));
+    r.store.set(IDX(userId), nonce);
+    r.ttls.set(REC(nonce), over.recTtl ?? 100);
+    r.ttls.set(IDX(userId), over.idxTtl ?? 100);
+    return { nonce, userId, date };
+  }
+
+  it('RENEW_CLAIM_LUA 静态断言：cjson/table/字段快照/state/result 枚举/索引比对/EXPIRE 双键/返回 0|1；不含 DEL/SET', () => {
+    for (const token of [
+      "redis.call('GET', KEYS[1])",
+      'pcall(cjson.decode',
+      "type(rec) ~= 'table'",
+      "type(rec.userId) ~= 'string'",
+      "type(rec.date) ~= 'string'",
+      'ARGV[2]',
+      'ARGV[3]',
+      'ARGV[4]',
+      "rec.state ~= 'issued'",
+      'granted',
+      'replayed',
+      'disabled',
+      'balance_ok',
+      "redis.call('GET', KEYS[2])",
+      '~= ARGV[1]',
+      "redis.call('EXPIRE', KEYS[1], ARGV[4])",
+      "redis.call('EXPIRE', KEYS[2], ARGV[4])",
+      'e1 == 1 and e2 == 1',
+      'return 0',
+      'return 1',
+    ]) {
+      expect(RENEW_CLAIM_LUA, token).toContain(token);
+    }
+    expect(RENEW_CLAIM_LUA).not.toContain('== ARGV[1]');
+    expect(RENEW_CLAIM_LUA).not.toContain("'DEL'");
+    expect(RENEW_CLAIM_LUA).not.toContain("'SET'");
+  });
+
+  it('FakeRedis eval 续期：成功两键回 900、值/索引不变、额外字段允许；一条 eval call；未知脚本仍抛', async () => {
+    const r = new FakeRedis();
+    const { nonce, userId, date } = seedIssued(r, { recTtl: 100, idxTtl: 100 });
+    r.store.set(
+      REC(nonce),
+      recordJson({ userId, date, extra: 'ignored' }),
+    );
+    r.calls.length = 0;
+
+    await expect(
+      r.eval(RENEW_CLAIM_LUA, 2, REC(nonce), IDX(userId), nonce, userId, date, '900'),
+    ).resolves.toBe(1);
+    expect(r.ttls.get(REC(nonce))).toBe(900);
+    expect(r.ttls.get(IDX(userId))).toBe(900);
+    expect(r.store.get(REC(nonce))).toBe(recordJson({ userId, date, extra: 'ignored' }));
+    expect(r.store.get(IDX(userId))).toBe(nonce);
+    expect(r.calls).toEqual([
+      { op: 'eval', key: `${REC(nonce)},${IDX(userId)}`, value: RENEW_CLAIM_LUA },
+    ]);
+
+    await expect(r.eval('not-a-known-script', 1, 'k')).rejects.toThrow(/未识别/);
+  });
+
+  it('FakeRedis eval 续期：记录缺失/畸形/数组/null/标量/尾随垃圾/字段失配/非 issued/result 非法/索引改指或缺失 ⇒ 0 且 TTL 不变', async () => {
+    type Case = {
+      name: string;
+      mutate: (r: FakeRedis, ctx: { nonce: string; userId: string; date: string }) => void;
+      recTtl: number | undefined;
+      idxTtl: number | undefined;
+      expectedRec: string | null;
+      expectedIdx: string | null;
+    };
+    const cases: Case[] = [
+      {
+        name: 'record-missing',
+        mutate: (r, c) => {
+          r.store.delete(REC(c.nonce));
+          r.ttls.delete(REC(c.nonce));
+        },
+        recTtl: undefined,
+        idxTtl: 100,
+        expectedRec: null,
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'malformed-json',
+        mutate: (r, c) => r.store.set(REC(c.nonce), 'not-json{'),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: 'not-json{',
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'array',
+        mutate: (r, c) => r.store.set(REC(c.nonce), '[1,2,3]'),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: '[1,2,3]',
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'null',
+        mutate: (r, c) => r.store.set(REC(c.nonce), 'null'),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: 'null',
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'scalar',
+        mutate: (r, c) => r.store.set(REC(c.nonce), '123'),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: '123',
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'trailing-garbage',
+        mutate: (r, c) =>
+          r.store.set(
+            REC(c.nonce),
+            '{"userId":"u-1","date":"2026-10-01","state":"issued"}garbage',
+          ),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: '{"userId":"u-1","date":"2026-10-01","state":"issued"}garbage',
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'missing-user',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), JSON.stringify({ date: '2026-10-01', state: 'issued' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: JSON.stringify({ date: '2026-10-01', state: 'issued' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'missing-date',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), JSON.stringify({ userId: 'u-1', state: 'issued' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: JSON.stringify({ userId: 'u-1', state: 'issued' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'user-mismatch',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: 'u-other', date: c.date })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-other', date: '2026-10-01' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'date-mismatch',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: '2026-10-02' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-02' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'done',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: c.date, state: 'done', result: 'granted' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01', state: 'done', result: 'granted' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'weird-state',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: c.date, state: 'weird' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01', state: 'weird' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'result-null',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: c.date, result: null })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01', result: null }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'bad-result',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: c.date, result: 'weird' })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01', result: 'weird' }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'result-number',
+        mutate: (r, c) =>
+          r.store.set(REC(c.nonce), recordJson({ userId: c.userId, date: c.date, result: 1 })),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01', result: 1 }),
+        expectedIdx: 'n-renew',
+      },
+      {
+        name: 'index-mismatch',
+        mutate: (r, c) => r.store.set(IDX(c.userId), 'other-nonce'),
+        recTtl: 100,
+        idxTtl: 100,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01' }),
+        expectedIdx: 'other-nonce',
+      },
+      {
+        name: 'index-missing',
+        mutate: (r, c) => {
+          r.store.delete(IDX(c.userId));
+          r.ttls.delete(IDX(c.userId));
+        },
+        recTtl: 100,
+        idxTtl: undefined,
+        expectedRec: recordJson({ userId: 'u-1', date: '2026-10-01' }),
+        expectedIdx: null,
+      },
+    ];
+
+    for (const c of cases) {
+      const r = new FakeRedis();
+      const ctx = seedIssued(r);
+      c.mutate(r, ctx);
+      const ret = await r.eval(
+        RENEW_CLAIM_LUA,
+        2,
+        REC(ctx.nonce),
+        IDX(ctx.userId),
+        ctx.nonce,
+        ctx.userId,
+        ctx.date,
+        '900',
+      );
+      expect(ret, c.name).toBe(0);
+      expect(r.ttls.get(REC(ctx.nonce)), c.name).toBe(c.recTtl);
+      expect(r.ttls.get(IDX(ctx.userId)), c.name).toBe(c.idxTtl);
+      expect(r.store.get(REC(ctx.nonce)) ?? null, c.name).toBe(c.expectedRec);
+      expect(r.store.get(IDX(ctx.userId)) ?? null, c.name).toBe(c.expectedIdx);
+    }
+  });
+
+  it('FakeRedis eval 续期：failKeys 命中任一 KEYS 抛错；calls 只一条 eval', async () => {
+    for (const keyOf of [(n: string, _u: string) => REC(n), (_n: string, u: string) => IDX(u)]) {
+      const r = new FakeRedis();
+      const { nonce, userId, date } = seedIssued(r);
+      r.calls.length = 0;
+      r.failKeys.add(keyOf(nonce, userId));
+      await expect(
+        r.eval(RENEW_CLAIM_LUA, 2, REC(nonce), IDX(userId), nonce, userId, date, '900'),
+      ).rejects.toThrow(/redis down/);
+      expect(r.calls).toHaveLength(1);
+      expect(r.calls[0]).toMatchObject({ op: 'eval', value: RENEW_CLAIM_LUA });
+    }
+  });
+
+  it('findOrCreate 观察命中复用：恰一次 RENEW eval（参数逐字）、无 multi/expire、两键回 900', async () => {
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    const first = await s.findOrCreate('u-1');
+    r.ttls.set(REC(first.nonce), 100);
+    r.ttls.set(IDX('u-1'), 100);
+    r.calls.length = 0;
+
+    const spy = vi.spyOn(r, 'eval');
+    const again = await s.findOrCreate('u-1');
+    expect(again).toEqual({ nonce: first.nonce, date: first.date, reused: true });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(
+      RENEW_CLAIM_LUA,
+      2,
+      REC(first.nonce),
+      IDX('u-1'),
+      first.nonce,
+      'u-1',
+      first.date,
+      '900',
+    );
+    expect(r.calls.some((c) => c.op === 'multi' || c.op === 'expire')).toBe(false);
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+    expect(r.ttls.get(IDX('u-1'))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+    spy.mockRestore();
+  });
+
+  it('done 先于续期：直接脚本 ⇒ 0、done TTL 172800、索引保持已删；findOrCreate 交错 ⇒ done TTL 172800、result 不覆盖、旧 nonce 不复用并收敛新建', async () => {
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    const first = await s.findOrCreate('u-1');
+    await s.markDone(first.nonce, 'granted');
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+    expect(r.store.has(IDX('u-1'))).toBe(false);
+
+    // 直接脚本：done 记录不缩短、索引保持已删
+    await expect(
+      r.eval(RENEW_CLAIM_LUA, 2, REC(first.nonce), IDX('u-1'), first.nonce, 'u-1', first.date, '900'),
+    ).resolves.toBe(0);
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+    expect(r.store.has(IDX('u-1'))).toBe(false);
+
+    // findOrCreate 交错：在 RENEW eval 前 markDone 落定
+    const r2 = new FakeRedis();
+    const s2 = new ClaimService(r2 as unknown as Redis);
+    const old = await s2.findOrCreate('u-1');
+    r2.injectBefore(
+      'eval',
+      async () => {
+        await s2.markDone(old.nonce, 'granted');
+      },
+      { key: REC(old.nonce) },
+    );
+    const conv = await s2.findOrCreate('u-1');
+    expect(r2.ttls.get(REC(old.nonce))).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+    expect(JSON.parse(r2.store.get(REC(old.nonce)) ?? 'null')).toMatchObject({
+      state: 'done',
+      result: 'granted',
+    });
+    expect(conv.reused).toBe(false);
+    expect(conv.nonce).not.toBe(old.nonce);
+    expect(r2.store.get(IDX('u-1'))).toBe(conv.nonce);
+    expect(r2.ttls.get(REC(conv.nonce))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+  });
+
+  it('续期先于 done：复用成功后 markDone ⇒ 最终 done TTL 172800、索引删除、result 正确', async () => {
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    const first = await s.findOrCreate('u-1');
+    r.ttls.set(REC(first.nonce), 100);
+    r.ttls.set(IDX('u-1'), 100);
+    await expect(s.findOrCreate('u-1')).resolves.toMatchObject({ nonce: first.nonce, reused: true });
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+
+    await s.markDone(first.nonce, 'replayed');
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+    expect(r.store.has(IDX('u-1'))).toBe(false);
+    expect(JSON.parse(r.store.get(REC(first.nonce)) ?? 'null')).toMatchObject({
+      state: 'done',
+      result: 'replayed',
+    });
+  });
+
+  it('不续期交错：记录畸形/非 issued ⇒ 旧记录 TTL 不回升、悬垂清理新建；索引改指他 nonce ⇒ 旧记录不续期、胜者续期复用；索引缺失 ⇒ 旧记录不续期、新建', async () => {
+    // a) 记录被对手改成畸形（带 EX 100 保留种子 TTL）
+    {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.set(REC(first.nonce), 'not-json{', 'EX', 100);
+        },
+        { key: REC(first.nonce) },
+      );
+      const res = await s.findOrCreate('u-1');
+      expect(r.ttls.get(REC(first.nonce))).toBe(100);
+      expect(r.store.get(REC(first.nonce))).toBe('not-json{');
+      expect(res.reused).toBe(false);
+      expect(res.nonce).not.toBe(first.nonce);
+      expect(r.store.get(IDX('u-1'))).toBe(res.nonce);
+    }
+
+    // b) 记录被对手改成 done（带 EX 100）⇒ 不续期、不覆盖 result、悬垂清理新建
+    {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      const doneJson = recordJson({ date: first.date, state: 'done', result: 'granted' });
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.set(REC(first.nonce), doneJson, 'EX', 100);
+        },
+        { key: REC(first.nonce) },
+      );
+      const res = await s.findOrCreate('u-1');
+      expect(r.ttls.get(REC(first.nonce))).toBe(100);
+      expect(r.store.get(REC(first.nonce))).toBe(doneJson);
+      expect(res.reused).toBe(false);
+      expect(res.nonce).not.toBe(first.nonce);
+    }
+
+    // c) 索引改指他 nonce（合法 issued winner）⇒ 旧记录不续期、胜者续期复用、不重锚
+    {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      const win = 'winner-nonce-000000000';
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.set(REC(win), recordJson({ date: '2026-10-02' }), 'EX', 100);
+          await opponent.set(IDX('u-1'), win, 'EX', 100);
+        },
+        { key: REC(first.nonce) },
+      );
+      const res = await s.findOrCreate('u-1');
+      expect(res).toEqual({ nonce: win, date: '2026-10-02', reused: true });
+      expect(r.ttls.get(REC(first.nonce))).toBe(100); // 旧记录未被续期
+      expect(r.ttls.get(REC(win))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+      expect(r.ttls.get(IDX('u-1'))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+    }
+
+    // d) 索引缺失 ⇒ 旧记录不续期、收敛新建新凭证
+    {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.del(IDX('u-1'));
+        },
+        { key: REC(first.nonce) },
+      );
+      const res = await s.findOrCreate('u-1');
+      expect(r.ttls.get(REC(first.nonce))).toBe(100);
+      expect(res.reused).toBe(false);
+      expect(res.nonce).not.toBe(first.nonce);
+      expect(r.store.get(IDX('u-1'))).toBe(res.nonce);
+    }
+  });
+
+  it('字段失配拆两类：直接脚本用旧快照 ⇒ 0/TTL 不变；findOrCreate 交错改合法 issued ⇒ 第 2 轮新快照续期返回新 date（不返回旧 date）', async () => {
+    // 直接脚本：记录 userId 与预期快照不符 ⇒ 0、TTL 不变
+    {
+      const r = new FakeRedis();
+      const { nonce } = seedIssued(r, { recTtl: 100, idxTtl: 100 });
+      r.store.set(REC(nonce), recordJson({ userId: 'u-other', date: '2026-10-01' }));
+      await expect(
+        r.eval(RENEW_CLAIM_LUA, 2, REC(nonce), IDX('u-1'), nonce, 'u-1', '2026-10-01', '900'),
+      ).resolves.toBe(0);
+      expect(r.ttls.get(REC(nonce))).toBe(100);
+      expect(r.ttls.get(IDX('u-1'))).toBe(100);
+    }
+
+    // findOrCreate 交错：对手把记录改成另一条合法 issued（date 2026-10-02，EX 100）
+    {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.set(REC(first.nonce), recordJson({ date: '2026-10-02' }), 'EX', 100);
+        },
+        { key: REC(first.nonce) },
+      );
+      const res = await s.findOrCreate('u-1');
+      expect(res.nonce).toBe(first.nonce);
+      expect(res.reused).toBe(true);
+      expect(res.date).toBe('2026-10-02'); // 第 2 轮新快照收敛，不返回旧 date
+      expect(res.date).not.toBe(first.date);
+      expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+    }
+  });
+
+  it('有界性：合法 issued 记录 + 索引稳定但 RENEW 连续返回 0 ⇒ 恰 2 次 RENEW 后 ClaimTransientError，不改键', async () => {
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    const first = await s.findOrCreate('u-1');
+    const recBefore = r.store.get(REC(first.nonce));
+    const idxBefore = r.store.get(IDX('u-1'));
+    const origEval = r.eval.bind(r);
+    let renewCalls = 0;
+    const spy = vi.spyOn(r, 'eval').mockImplementation((async (
+      script: string,
+      numKeys: number,
+      ...args: unknown[]
+    ) => {
+      if (script === RENEW_CLAIM_LUA) {
+        renewCalls += 1;
+        return 0;
+      }
+      return (origEval as (...a: unknown[]) => Promise<unknown>)(script, numKeys, ...args);
+    }) as never);
+
+    await expect(s.findOrCreate('u-1')).rejects.toThrow(ClaimTransientError);
+    expect(renewCalls).toBe(2);
+    expect(r.store.get(REC(first.nonce))).toBe(recBefore);
+    expect(r.store.get(IDX('u-1'))).toBe(idxBefore);
+    expect(r.ttls.get(REC(first.nonce))).toBe(RELIEF_CLAIM_TTL_SECONDS);
+    spy.mockRestore();
+  });
+
+  it('严格响应负例与 eval reject ⇒ ClaimTransientError，记录保持 issued、TTL/索引不变', async () => {
+    const bads: unknown[] = [null, '', 2, -1, 1.5, '01', {}, [], true, 'ok'];
+    for (const raw of bads) {
+      const r = new FakeRedis();
+      const s = new ClaimService(r as unknown as Redis);
+      const first = await s.findOrCreate('u-1');
+      r.ttls.set(REC(first.nonce), 100);
+      r.ttls.set(IDX('u-1'), 100);
+      const recBefore = r.store.get(REC(first.nonce));
+      const spy = vi.spyOn(r, 'eval').mockResolvedValueOnce(raw);
+      await expect(s.findOrCreate('u-1'), String(raw)).rejects.toThrow(ClaimTransientError);
+      expect(r.store.get(REC(first.nonce))).toBe(recBefore);
+      expect(r.store.get(IDX('u-1'))).toBe(first.nonce);
+      expect(r.ttls.get(REC(first.nonce))).toBe(100);
+      expect(r.ttls.get(IDX('u-1'))).toBe(100);
+      spy.mockRestore();
+    }
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    const first = await s.findOrCreate('u-1');
+    r.ttls.set(REC(first.nonce), 100);
+    r.ttls.set(IDX('u-1'), 100);
+    const spy = vi.spyOn(r, 'eval').mockRejectedValueOnce(new Error('redis down'));
+    await expect(s.findOrCreate('u-1')).rejects.toThrow(ClaimTransientError);
+    expect(r.ttls.get(REC(first.nonce))).toBe(100);
+    spy.mockRestore();
+  });
+
+  it('同实例并发 findOrCreate × markDone：done TTL 恒 172800、result 为 granted、绝不出现 done→900', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const r = new FakeRedis();
+      const s1 = new ClaimService(r as unknown as Redis);
+      const s2 = new ClaimService(r as unknown as Redis);
+      const userId = `u-conc-${i}`;
+      const { nonce } = await s1.findOrCreate(userId);
+      await Promise.all([
+        s1.findOrCreate(userId),
+        s2.markDone(nonce, 'granted'),
+      ]);
+      expect(JSON.parse(r.store.get(REC(nonce)) ?? 'null'), `round ${i}`).toMatchObject({
+        state: 'done',
+        result: 'granted',
+      });
+      expect(r.ttls.get(REC(nonce)), `round ${i}`).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+      const idx = r.store.get(IDX(userId)) ?? null;
+      if (idx !== null) {
+        expect(idx, `round ${i}`).not.toBe(nonce);
+        expect(JSON.parse(r.store.get(REC(idx)) ?? 'null').state, `round ${i}`).toBe('issued');
+      }
+    }
   });
 });
 

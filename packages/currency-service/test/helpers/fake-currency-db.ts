@@ -38,6 +38,7 @@ import {
 import {
   CONDITIONAL_DEL_CLAIM_INDEX_LUA,
   MARK_CLAIM_DONE_LUA,
+  RENEW_CLAIM_LUA,
 } from '../../src/ads/claim-lua';
 
 export interface FakeAccount {
@@ -1021,8 +1022,9 @@ export class FakeCurrencyDb {
  * ─── T12 扩展（广告片 claim 双键服务；**全仓零 watch/multi 假库先例 ⇒ 本类首创**）───
  * 本区语义原对应规格 §2.6 的 WATCH/MULTI 条件删/条件写形态；**第十批**起 claim 两处条件操作
  * 改由 Lua `eval` 执行（`eval` 按导入的 `claim-lua.ts` 常量精确识别并同步原子模拟真实语义），
- * 本区 watch/multi/exec 仍保留（通用语义 + findOrCreate 复用续期 MULTI）；**注释与单测互指**：
- * 直接语义自证住在 `test/claim.service.test.ts` 的「FakeRedis 扩展语义」「①b … Lua」组（先读它，再读这里）。
+ * **第十一批**起复用续期也改 `RENEW_CLAIM_LUA`（条件续期 done/畸形/索引改指零写入）；
+ * 本区 watch/multi/exec 仅保留作通用语义测试；**注释与单测互指**：
+ * 直接语义自证住在 `test/claim.service.test.ts` 的「FakeRedis 扩展语义」「①b … Lua」「①c 复用续期…」组（先读它，再读这里）。
  *  - `expire`：键在 ⇒ `1` 且记 TTL；键不在 ⇒ `0`（真 Redis 语义）。TTL **只是一张表**
  *    （`ttls`）——假库不做时间流逝，窗过期语义由栈内 slice-24 ③ 覆盖；
  *  - `set … 'EX' n ['NX']`：`NX` 命中已存在键 ⇒ 返 `null` 且**不写**；无 `EX` 的 SET ⇒
@@ -1372,6 +1374,39 @@ export class FakeRedis {
       this.shared.ttls.set(recKey, doneTtl);
       this.applyDel(idxKey);
       return 1;
+    }
+    if (script === RENEW_CLAIM_LUA) {
+      const recKey = keys[0]!;
+      const idxKey = keys[1]!;
+      const observed = String(argv[0]);
+      const expectedUserId = String(argv[1]);
+      const expectedDate = String(argv[2]);
+      const ttl = Number(argv[3]);
+      const raw = this.shared.get(recKey);
+      if (raw === undefined) return 0;
+      let rec: unknown;
+      try {
+        rec = JSON.parse(raw);
+      } catch {
+        return 0;
+      }
+      if (typeof rec !== 'object' || rec === null || Array.isArray(rec)) return 0;
+      const r = rec as Record<string, unknown>;
+      if (typeof r.userId !== 'string' || typeof r.date !== 'string') return 0;
+      if (r.userId !== expectedUserId || r.date !== expectedDate) return 0;
+      if (r.state !== 'issued') return 0;
+      if (r.result !== undefined) {
+        if (
+          typeof r.result !== 'string' ||
+          !['granted', 'replayed', 'disabled', 'balance_ok'].includes(r.result)
+        ) {
+          return 0;
+        }
+      }
+      if (this.shared.get(idxKey) !== observed) return 0;
+      const e1 = this.applyExpire(recKey, ttl);
+      const e2 = this.applyExpire(idxKey, ttl);
+      return e1 === 1 && e2 === 1 ? 1 : 0;
     }
     throw new Error(`FakeRedis 未识别的 Lua 脚本：${script.slice(0, 40)}`);
   }

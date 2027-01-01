@@ -10,13 +10,16 @@
  *
  * ─── TTL（⚙️C；不设配置键）───────────────────────────────────────────────
  *  - issued 态 = `RELIEF_CLAIM_TTL_SECONDS(900)`，**eligible GET 续期**（复用分支 =
- *    两键 EXPIRE 同置 900——签发/确认各一次，窗口有效起点 = 确认步骤）；
+ *    `RENEW_CLAIM_LUA` 条件续期两键同置 900——签发/确认各一次，窗口有效起点 = 确认步骤；
+ *    第十一批起绝不在记录已终态/形状不符/索引改指时续期，关闭 L7 done TTL 被缩短残余）；
  *  - done 态 = `RELIEF_CLAIM_DONE_TTL_SECONDS(172800)`；**done 落定时删除索引键**
  *    （⚙️E：「无自致悬垂」——done 记录本身保留 48h 供重投短路/轮询读终态）。
  *
  * ─── 「找到或创建」原子算法（⚙️D = NX + 补偿；伪代码契约逐字落，勿"优化"）──
- *  1. `GET idx` 命中 ⇒ 读记录：`issued` ⇒ 两键 EXPIRE 续期、复用同 nonce；否则
- *     **条件删索引**（悬垂：索引在而记录不在/非 issued ⇒ 视为无凭证——⚙️E）；
+ *  1. `GET idx` 命中 ⇒ 读记录：`issued` ⇒ `RENEW_CLAIM_LUA` 条件续期（记录仍为同一 issued
+ *     且索引仍指向观察 nonce 才两键 EXPIRE 900）；返回 0 时零副作用、`continue` 进既有
+ *     有界循环下一轮重新观察（至多 2 轮）；否则**条件删索引**（悬垂：索引在而记录不在/
+ *     非 issued ⇒ 视为无凭证——⚙️E）；
  *  2. 新 nonce；`SET rec {userId, date, issued} EX 900 NX`（占用记录键）；
  *  3. `SET idx nonce EX 900 NX`：成 ⇒ 新签返回；败（并发竞窗）⇒ **DEL 自家记录**
  *     （补偿，不留无人引用的记录）→ 读胜者：其记录 issued ⇒ 按其复用返回；否则
@@ -26,7 +29,8 @@
  *     `GET idx === observed` 才 `DEL`（`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 单段原子）——
  *     **非条件 DEL 会误删并发胜者刚写入的新索引 ⇒ 同用户瞬时双凭证**（违单凭证不变量）。
  *     旧 WATCH/MULTI 形态因 ioredis WATCH 为连接级、单连接并发交错可退化（台账 N131），
- *     已由 Lua 关闭。
+ *     已由 Lua 关闭。**第十一批**：复用续期也改 `RENEW_CLAIM_LUA` 条件 Lua，关闭 L7
+ *     （并发 markDone 后无条件 MULTI EXPIRE 把 done 记录 TTL 从 172800 缩回 900 的残余）。
  *
  * ─── `markDone`（并发双投**条件写**；规格 §2.6 末条；第十批 Lua 化）──────────
  *  先预读记录（不存在/畸形/非 issued ⇒ 幂等 no-op）；`MARK_CLAIM_DONE_LUA` 原子校验当前
@@ -50,9 +54,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../redis/redis.module';
 import { shanghaiDateOf } from '../util/shanghai-date';
-import { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA } from './claim-lua';
+import {
+  CONDITIONAL_DEL_CLAIM_INDEX_LUA,
+  MARK_CLAIM_DONE_LUA,
+  RENEW_CLAIM_LUA,
+} from './claim-lua';
 
-export { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA };
+export { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA, RENEW_CLAIM_LUA };
 
 /** issued 态 TTL（⚙️C 逐字；eligible GET 续期同置）。 */
 export const RELIEF_CLAIM_TTL_SECONDS = 900;
@@ -152,13 +160,15 @@ export class ClaimService {
         if (observed !== null) {
           const rec = await this.readRecord(observed);
           if (rec !== null && rec.state === 'issued') {
-            // 复用 + 续期（两键 EXPIRE 同置 = 窗起点刷新至确认步骤；同 nonce、date 不重锚）。
-            await this.redis
-              .multi()
-              .expire(recKey(observed), RELIEF_CLAIM_TTL_SECONDS)
-              .expire(idxKey(userId), RELIEF_CLAIM_TTL_SECONDS)
-              .exec();
-            return { nonce: observed, date: rec.date, reused: true };
+            // 复用 + 条件续期（第十一批）：仅当记录仍为同一 issued 且索引仍指向观察 nonce
+            // 才两键 EXPIRE 900（窗起点刷新至确认步骤；同 nonce、date 不重锚）；返回 0
+            // 说明并发终态/记录畸形或字段失配/索引改指或缺失 —— 零副作用，不返回旧观察值，
+            // 进入既有有界循环下一轮重新观察（至多 2 轮）。
+            const renewed = await this.renewClaim(userId, observed, rec);
+            if (renewed === 1) {
+              return { nonce: observed, date: rec.date, reused: true };
+            }
+            continue;
           }
           await this.conditionalDelIdx(userId, observed); // 悬垂：仅当值 == 观察值才删（条件删）
         }
@@ -245,6 +255,30 @@ export class ClaimService {
         `claim mark-done 故障（瞬态）：${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * 条件续期（第十一批）：`RENEW_CLAIM_LUA` 单段原子校验当前记录仍为预读快照的同一
+   * issued 记录（JSON/形状/字段/state/result 口径与 `isClaimRecord` 一致）且索引仍指向
+   * 观察 nonce，全部满足才 EXPIRE 两键 900 并返回 1；否则返回 0（零写入）。响应严格
+   * 解析 0/1；异常/非法响应由外层 `findOrCreate` catch 包成 `ClaimTransientError`。
+   */
+  private async renewClaim(
+    userId: string,
+    observed: string,
+    rec: ClaimRecord,
+  ): Promise<number> {
+    const raw = await this.redis.eval(
+      RENEW_CLAIM_LUA,
+      2,
+      recKey(observed),
+      idxKey(userId),
+      observed,
+      rec.userId,
+      rec.date,
+      String(RELIEF_CLAIM_TTL_SECONDS),
+    );
+    return parseClaimScriptFlag(raw);
   }
 
   /**
