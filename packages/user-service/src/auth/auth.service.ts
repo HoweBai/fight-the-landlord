@@ -22,6 +22,11 @@ import { ConfigCacheService } from '../config/config-cache.service';
 import { DeviceBindingsService } from '../risk/device-bindings.service';
 import { normalizeSid } from './session-store';
 import { publishSessionLogout } from './session-revocation';
+import {
+  COMPARE_AND_DELETE_LUA,
+  acquirePendingUserId,
+  clearPendingUserId,
+} from './registration-pending';
 // ⚠️ **值导入**（DI 陷阱纪律）：上面两个类型同理 —— 类型导入会被擦除 ⇒ 真容器解析
 // 构造参数时只见 undefined、启动即崩（单测直接 new、tsc 都看不见）。
 import { CurrencyClient, CurrencyServiceError, TRANSPORT_FAILURE_MESSAGE } from '../currency/currency.client';
@@ -134,12 +139,7 @@ export class AuthService {
     }
     return async () => {
       try {
-        await this.redis.eval(
-          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-          1,
-          key,
-          token,
-        );
+        await this.redis.eval(COMPARE_AND_DELETE_LUA, 1, key, token);
       } catch (err) {
         this.logger.warn(`registration phone lock release failed: ${String(err)}`);
       }
@@ -153,17 +153,18 @@ export class AuthService {
       throw new DomainError(ErrCode.PHONE_TAKEN, '手机号已注册');
     }
 
-    const userId = randomUUID();
     // 代理分润（2026-10-26）：邀请码绑定 **先于** signup grant / 落库（fail-closed）。
     // - 无效码 ⇒ 11006，不建用户、不发赠币；
     // - 传输/其它业务错 ⇒ 10007（与 grant 同一姿态）；
     // - `ignored`（功能关闭）/`already_bound` 都算成功（注册照常）。
-    // ⚠️ 绑定写在用户行之前：若后续 grant/落库失败，可能留下孤儿绑定（uuid 永不复用；
-    //   日志/指标留痕，管理员可清理）—— 换取「注册成功必有归属」的确定性。
-    // 🔴 一次性码（2026-11-03）：currency 侧提交后，grant/落库失败或 RPC 响应丢失会让码
-    //   永久 used 且可能没有用户行；用户拿同码重试会得到 11006「已被使用」。这是 spec §6
-    //   登记的已知残余：靠 agent_invite_consumed_total 指标 + 管理员单码撤销/补发兜底；
-    //   跨 RPC 注册幂等键留待后续。
+    // ⚠️ 绑定写在用户行之前：若后续 grant/落库失败，可能留下孤儿绑定（管理员可解绑+发新码）。
+    // 第十二批（2026-11-03 spec §6 H3 收口）：所有注册路径在 bind/grant/落库前从手机号维度
+    // pending 键复用同一 userId（TTL 10 分钟，见 registration-pending.ts）——同手机号重试时
+    // currency 命中同 ownerId 同代理 already_bound（不消费新码）、apply 同 actionId 重放
+    // （不双发赠币）、create 同 id 补齐用户行（带码失败→无码重试也复用，保留前次绑定归属）。
+    // 仍残余：TTL 外同码 11006 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码；
+    // 仅解绑不改码时旧码仍 used，需新码 rotate/补发）、弃用孤儿绑定/钱包无自动清理（登记接受）、
+    // 重试窗口内 signupGrant 变更致 actionId 冲突、Redis 故障回退随机 UUID、并发快照预检瞬时 11006。
     const inviteCode = typeof dto.inviteCode === 'string' ? dto.inviteCode.trim().toUpperCase() : '';
     // 代理分润（2026-11-03）：必填 = 入口开 && 必填开；空码在进入货币服务之前拒绝。
     const inviteRequired =
@@ -172,6 +173,7 @@ export class AuthService {
       userRegistrationFailuresTotal.inc({ reason: 'invite_missing' });
       throw new DomainError(ErrCode.AGENT_INVITE_INVALID, '请填写邀请码');
     }
+    const userId = await acquirePendingUserId(this.redis, dto.phone, this.logger);
     if (inviteCode.length > 0) {
       try {
         const bind = await this.currencyClient.agentBind({
@@ -227,6 +229,9 @@ export class AuthService {
       userRegistrationFailuresTotal.inc({ reason: 'db' });
       throw err;
     }
+    // 用户行已落库 ⇒ 待完成 userId 使命完成（按值删除；失败只 warn，TTL 兜底）。
+    // 放在设备闸之前：即使设备闸抛 11005，用户行已存在，重试走 phone_taken 而非复用 pending。
+    await clearPendingUserId(this.redis, dto.phone, userId, this.logger);
     // 设备绑定片：新 userId 不可能已有绑定行 ⇒ 有 deviceId 即静默首绑（开关关则零操作）；
     // 放在签 token 之前——绑定闸不过不发令牌。
     await this.enforceDeviceBinding(user.id, dto.deviceId);
