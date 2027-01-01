@@ -249,6 +249,8 @@ describe('claim 真实 Redis Lua 契约（opt-in）', () => {
         recordJson({ userId: u4, date, state: 'done', result: 'granted' }),
         recordJson({ userId: u4, date: '2026-10-02' }),
         recordJson({ userId: u4, date, result: null }),
+        recordJson({ userId: u4, date, result: 'weird' }),
+        `{"userId":"${u4}","date":"${date}","state":"issued"}garbage`,
       ];
       for (const raw of badRaws) {
         await redis.set(REC(n4), raw, 'EX', 60);
@@ -270,6 +272,9 @@ describe('claim 真实 Redis Lua 契约（opt-in）', () => {
         redis.eval(RENEW_CLAIM_LUA, 2, REC(n4), IDX(u4), n4, 'other-user', date, '900'),
       ).resolves.toBe(0);
       expect(await redis.get(REC(n4))).toContain('"state":"issued"');
+      const ttl4 = await redis.ttl(REC(n4));
+      expect(ttl4).toBeGreaterThan(0);
+      expect(ttl4).toBeLessThanOrEqual(60);
     } finally {
       if (keys.length > 0) await redis.del(...keys);
       await redis.quit();

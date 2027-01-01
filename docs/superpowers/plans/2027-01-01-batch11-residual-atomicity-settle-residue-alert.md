@@ -183,4 +183,4 @@
 - [x] Task 7（S2d）S2 文档注记（design.md §5.1/§11、R28、旧 spec/plan）
 - [x] Task 8（S3a）告警规则 + 机械闸（verify-monitoring + conformance 断言同步）
 - [x] Task 9（S3b）运维/设计/台账文档同步
-- [ ] Task 10 代码审查 + 全量验证
+- [ ] Task 10 代码审查 + 全量验证（进行中：审查 0 Critical / 0 Important / 4 Minor 已修）

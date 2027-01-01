@@ -1000,6 +1000,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       await service.register({ phone: '13800000081', password: 'passw0rd', nickname: '阿豆' } as any);
       expect(releaseCalls()).toBe(1);
       expect(issueCalls()).toBe(1);
+      expect(redisMock.eval).toHaveBeenCalledTimes(2);
 
       redisMock.eval.mockClear();
       configCache.agentInviteEnabled.mockReturnValue(true);
@@ -1009,6 +1010,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID });
       expect(releaseCalls()).toBe(1);
       expect(issueCalls()).toBe(0);
+      expect(redisMock.eval).toHaveBeenCalledTimes(1);
     });
 
     it('Redis 异常 ⇒ fail-open，注册照常', async () => {
