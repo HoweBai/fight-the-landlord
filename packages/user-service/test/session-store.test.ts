@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_INDEX_TTL_SECONDS,
+  ISSUE_SESSION_PAIR_LUA,
   ROTATE_SESSION_LUA,
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
   escapeRedisGlob,
+  issueSessionPair,
   normalizeSid,
   parseSessionSid,
   parseSessionVersion,
@@ -15,6 +17,7 @@ import {
   sessionIndexKey,
   sessionKey,
   sessionVersionKey,
+  type IssueSessionPairParams,
   type RotateSessionParams,
 } from '../src/auth/session-store';
 
@@ -507,5 +510,164 @@ describe('session-store（ROTATE_SESSION_LUA 原子轮换）', () => {
     });
     await expect(rotateSession(r3 as any, params)).resolves.toBe('expired');
     expect(r3.store.has('session:a2')).toBe(false);
+  });
+});
+
+describe('session-store（ISSUE_SESSION_PAIR_LUA 原子签发会话对，第十一批）', () => {
+  const params: IssueSessionPairParams = {
+    userId: 'u1',
+    accessJti: 'a1',
+    refreshJti: 'r1',
+    sessionValue: 'sid-1',
+    accessTtl: 7200,
+    refreshTtl: 604800,
+    indexTtl: 604800,
+  };
+
+  /** 同步 JS 模拟 ISSUE_SESSION_PAIR_LUA 的真实语义（TYPE 预检 → SADD → EXPIRE → 两 SET EX）。 */
+  function issueFake() {
+    const store = new Map<string, string>();
+    const sets = new Map<string, Set<string>>();
+    const ttl = new Map<string, number>();
+    const redis = {
+      store,
+      sets,
+      ttl,
+      eval: vi.fn(async (script: string, _numKeys: number, ...args: string[]) => {
+        if (script === ISSUE_SESSION_PAIR_LUA) {
+          const [kA, kR, kIdx, sv, aTtl, rTtl, aJti, rJti, iTtl] = args;
+          if (store.has(kIdx)) return ['invalid-state'];
+          const set = sets.get(kIdx) ?? new Set<string>();
+          set.add(aJti);
+          set.add(rJti);
+          sets.set(kIdx, set);
+          ttl.set(kIdx, Number(iTtl));
+          store.set(kA, sv);
+          ttl.set(kA, Number(aTtl));
+          store.set(kR, sv);
+          ttl.set(kR, Number(rTtl));
+          return ['ok'];
+        }
+        throw new Error('unexpected eval');
+      }),
+    };
+    return redis;
+  }
+
+  it('脚本静态断言：TYPE 预检 + SADD/EXPIRE 索引 + 两次 SET EX + 返回 ok/invalid-state；无 DEL/INCR；索引写入先于会话键', () => {
+    for (const token of [
+      'TYPE',
+      'SADD',
+      'EXPIRE',
+      'SET',
+      "'EX'",
+      "'ok'",
+      "'invalid-state'",
+      'KEYS[3]',
+      'ARGV[4]',
+      'ARGV[5]',
+      'ARGV[6]',
+    ]) {
+      expect(ISSUE_SESSION_PAIR_LUA, token).toContain(token);
+    }
+    expect(ISSUE_SESSION_PAIR_LUA.match(/redis\.call\('SET'/g) ?? []).toHaveLength(2);
+    expect(ISSUE_SESSION_PAIR_LUA).not.toContain('DEL');
+    expect(ISSUE_SESSION_PAIR_LUA).not.toContain('INCR');
+    expect(ISSUE_SESSION_PAIR_LUA.indexOf("'TYPE', KEYS[3]")).toBeLessThan(
+      ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('SADD'"),
+    );
+    expect(ISSUE_SESSION_PAIR_LUA.indexOf("'TYPE', KEYS[3]")).toBeLessThan(
+      ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('SET'"),
+    );
+    expect(ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('SADD'")).toBeLessThan(
+      ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('SET'"),
+    );
+    expect(ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('EXPIRE'")).toBeLessThan(
+      ISSUE_SESSION_PAIR_LUA.indexOf("redis.call('SET'"),
+    );
+  });
+
+  it('issueSessionPair 调用参数逐字（3 KEYS、6 ARGV）', async () => {
+    const redis = { eval: vi.fn(async () => ['ok']) } as any;
+    await expect(issueSessionPair(redis, params)).resolves.toBe('ok');
+    expect(redis.eval).toHaveBeenLastCalledWith(
+      ISSUE_SESSION_PAIR_LUA,
+      3,
+      'session:a1',
+      'session:r1',
+      'session:user:u1',
+      'sid-1',
+      '7200',
+      '604800',
+      'a1',
+      'r1',
+      '604800',
+    );
+  });
+
+  it('严格解析响应：ok / invalid-state / 非法形态；eval reject 上抛', async () => {
+    const ok = { eval: vi.fn(async () => ['ok']) } as any;
+    await expect(issueSessionPair(ok, params)).resolves.toBe('ok');
+
+    const badState = { eval: vi.fn(async () => ['invalid-state']) } as any;
+    await expect(issueSessionPair(badState, params)).rejects.toThrow(
+      /invalid issue session pair state/,
+    );
+
+    const bads: unknown[] = [null, '', true, {}, [], ['ok', 'x'], ['weird'], [1], new Array(1)];
+    for (const raw of bads) {
+      const redis = { eval: vi.fn(async () => raw) } as any;
+      await expect(issueSessionPair(redis, params)).rejects.toThrow(
+        /invalid issue session pair response/,
+      );
+    }
+
+    const erroring = { eval: vi.fn(async () => Promise.reject(new Error('redis down'))) } as any;
+    await expect(issueSessionPair(erroring, params)).rejects.toThrow('redis down');
+  });
+
+  it('fake 语义：成功签发两键值/TTL、索引成员/TTL、版本键不变；legacy 1；二次幂等不重复；索引已有成员保留', async () => {
+    const r = issueFake();
+    await expect(issueSessionPair(r as any, params)).resolves.toBe('ok');
+    expect(r.store.get('session:a1')).toBe('sid-1');
+    expect(r.store.get('session:r1')).toBe('sid-1');
+    expect(r.ttl.get('session:a1')).toBe(7200);
+    expect(r.ttl.get('session:r1')).toBe(604800);
+    expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(['a1', 'r1']);
+    expect(r.ttl.get('session:user:u1')).toBe(SESSION_INDEX_TTL_SECONDS);
+    expect(r.store.has(sessionVersionKey('u1'))).toBe(false);
+
+    // 二次幂等：索引成员不重复、TTL 保持
+    await expect(issueSessionPair(r as any, params)).resolves.toBe('ok');
+    expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(['a1', 'r1']);
+    expect(r.ttl.get('session:user:u1')).toBe(SESSION_INDEX_TTL_SECONDS);
+
+    // 索引已有其他成员保留
+    r.sets.set('session:user:u1', new Set(['existing']));
+    await expect(issueSessionPair(r as any, params)).resolves.toBe('ok');
+    expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(['a1', 'existing', 'r1']);
+
+    // legacy 值 '1'
+    const r2 = issueFake();
+    await expect(
+      issueSessionPair(r2 as any, { ...params, sessionValue: '1' }),
+    ).resolves.toBe('ok');
+    expect(r2.store.get('session:a1')).toBe('1');
+    expect(r2.store.get('session:r1')).toBe('1');
+    expect(r2.ttl.get('session:a1')).toBe(7200);
+    expect(r2.ttl.get('session:r1')).toBe(604800);
+  });
+
+  it('fake 语义：坏索引类型（string）⇒ invalid-state 且零写入', async () => {
+    const r = issueFake();
+    r.store.set('session:user:u1', 'not-a-set');
+    await expect(issueSessionPair(r as any, params)).rejects.toThrow(
+      /invalid issue session pair state/,
+    );
+    expect(r.store.has('session:a1')).toBe(false);
+    expect(r.store.has('session:r1')).toBe(false);
+    expect(r.store.get('session:user:u1')).toBe('not-a-set');
+    expect(r.sets.has('session:user:u1')).toBe(false);
+    expect(r.ttl.size).toBe(0);
   });
 });

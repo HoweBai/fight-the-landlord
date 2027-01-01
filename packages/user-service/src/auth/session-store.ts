@@ -40,6 +40,65 @@ export function parseSessionSid(raw: string | null | undefined): string | undefi
 /** 索引 TTL 与 refresh token 同生命周期（7 天）；每次签发/轮换都会续期。 */
 export const SESSION_INDEX_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+export interface IssueSessionPairParams {
+  userId: string;
+  accessJti: string;
+  refreshJti: string;
+  /** session:{jti} 的值：会话族 sid，legacy 为 '1'。 */
+  sessionValue: string;
+  accessTtl: number;
+  refreshTtl: number;
+  indexTtl: number;
+}
+
+/**
+ * 原子签发会话对（第十一批）：TYPE 预检索引（set/none，否则 `invalid-state` 零写入）→
+ * SADD 两个 jti → EXPIRE 索引 7d → 两条 SET session:{jti}（值 `sid ?? '1'`，EX 2h/7d）。
+ * KEYS[1]=session:{accessJti}、KEYS[2]=session:{refreshJti}、KEYS[3]=session:user:{userId}；
+ * ARGV[1]=sessionValue、ARGV[2]=accessTtl、ARGV[3]=refreshTtl、ARGV[4]=accessJti、
+ * ARGV[5]=refreshJti、ARGV[6]=indexTtl。返回单元素状态数组：ok/invalid-state。
+ * 索引先于会话键写入（脚本中途异常最坏为索引含无键成员，不会留下未入索引的可存活会话键）。
+ * 与 `ROTATE_SESSION_LUA`/登出族/`revokeAll` 在 Redis 内完全串行化，关闭登录/注册签发四条
+ * 非原子写入的半写入/孤儿会话键窗口。
+ */
+export const ISSUE_SESSION_PAIR_LUA = `
+local idxType = redis.call('TYPE', KEYS[3])
+local idxTypeName = idxType.ok or idxType
+if idxTypeName ~= 'set' and idxTypeName ~= 'none' then
+  return { 'invalid-state' }
+end
+redis.call('SADD', KEYS[3], ARGV[4], ARGV[5])
+redis.call('EXPIRE', KEYS[3], ARGV[6])
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[3])
+return { 'ok' }
+`;
+
+export async function issueSessionPair(
+  redis: Pick<Redis, 'eval'>,
+  params: IssueSessionPairParams,
+): Promise<'ok'> {
+  const raw = await redis.eval(
+    ISSUE_SESSION_PAIR_LUA,
+    3,
+    sessionKey(params.accessJti),
+    sessionKey(params.refreshJti),
+    sessionIndexKey(params.userId),
+    params.sessionValue,
+    String(params.accessTtl),
+    String(params.refreshTtl),
+    params.accessJti,
+    params.refreshJti,
+    String(params.indexTtl),
+  );
+  if (!Array.isArray(raw) || raw.length !== 1 || typeof raw[0] !== 'string') {
+    throw new Error('invalid issue session pair response');
+  }
+  if (raw[0] === 'ok') return 'ok';
+  if (raw[0] === 'invalid-state') throw new Error('invalid issue session pair state');
+  throw new Error('invalid issue session pair response');
+}
+
 /**
  * 原子全量吊销：SMEMBERS 索引 → DEL 每张 session:{jti} → DEL 索引 → INCR 版本。
  * KEYS[1]=索引键，KEYS[2]=版本键；ARGV[1]='session:'。
