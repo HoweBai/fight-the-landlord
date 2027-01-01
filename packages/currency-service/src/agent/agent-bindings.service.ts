@@ -109,6 +109,12 @@ export class AgentBindingsService {
       }
 
       // 幂等预检：同一 ownerId 重试不消费新码（RR 快照读；下面的 INSERT IGNORE 兜底）。
+      // 顺序契约（第十二批）：同 ownerId 且同代理 ⇒ 先于代理行锁/码状态/码消费返回
+      // `already_bound`（码已 used/revoked 或代理冻结也命中），供 user-service 手机号
+      // pending userId 重试复用；异代理 ⇒ `邀请码无效`。
+      // ⚠️ 并发残余：本预检为 RR 快照读；若首发 bind 仍在提交中，同 ownerId 并发重试可能
+      // 未见到绑定、随后锁码行读到 `used` ⇒ 瞬时 `邀请码已被使用`（第三次重试收敛
+      // `already_bound`，无双绑/无资金影响；本批不改锁后复查）。
       const existing = (await manager.query(BIND_SELECT_BY_OWNER_SQL, [input.ownerId])) as Array<
         Record<string, unknown>
       >;

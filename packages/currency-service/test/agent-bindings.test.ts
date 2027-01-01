@@ -257,6 +257,57 @@ describe('AgentBindingsService：注册绑定', () => {
     expect(db.codeStatus.value).toBe('active');
   });
 
+  it('已有同代理绑定 + 码已 used/revoked 或代理 frozen ⇒ 先于码状态/代理锁返回 already_bound（第十二批重试契约）', async () => {
+    for (const opts of [
+      { codeStatus: 'used', agentStatus: 'active', expectedCode: 'used' },
+      { codeStatus: 'revoked', agentStatus: 'active', expectedCode: 'revoked' },
+      { codeStatus: 'active', agentStatus: 'frozen', expectedCode: 'active' },
+    ] as const) {
+      const db = makeDb(
+        { u1: { agent_id: 'a', phone_hash: 'x', phone_masked: '138****0000', source: 'signup', bound_at: new Date() } },
+        opts.agentStatus,
+        { codeStatus: opts.codeStatus },
+      );
+      const { svc } = makeService(db);
+      await expect(
+        svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+      ).resolves.toEqual({ status: 'already_bound' });
+      expect(db.codeStatus.value).toBe(opts.expectedCode);
+      expect(db.claimParams).toEqual([]);
+      expect(db.history).toEqual([]);
+    }
+  });
+
+  it('已有异代理绑定 + 码已 used ⇒ 11006 邀请码无效（不消费码）；同 ownerId 无绑定 + used ⇒ 已被使用', async () => {
+    const other = makeDb(
+      { u1: { agent_id: 'old', phone_hash: 'x', phone_masked: '138****0000', source: 'signup', bound_at: new Date() } },
+      'active',
+      { codeStatus: 'used' },
+    );
+    await expect(
+      makeService(other).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+    ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID, message: '邀请码无效' });
+    expect(other.codeStatus.value).toBe('used');
+    expect(other.claimParams).toEqual([]);
+
+    const freshOwner = makeDb({}, 'active', { codeStatus: 'used' });
+    await expect(
+      makeService(freshOwner).svc.bindFromSignup({ ownerId: 'u1', code: 'ABCD2345', phone: '13800000000' }),
+    ).rejects.toMatchObject({ code: ErrCode.AGENT_INVITE_INVALID, message: '邀请码已被使用' });
+    expect(freshOwner.claimParams).toEqual([]);
+  });
+
+  it('已有同代理绑定 + 同代理的新 active 码 ⇒ already_bound 且新码保持 active（不消费）', async () => {
+    const db = makeDb({
+      u1: { agent_id: 'a', phone_hash: 'x', phone_masked: '138****0000', source: 'signup', bound_at: new Date() },
+    });
+    await expect(
+      makeService(db).svc.bindFromSignup({ ownerId: 'u1', code: 'NEWCODE2', phone: '13800000000' }),
+    ).resolves.toEqual({ status: 'already_bound' });
+    expect(db.codeStatus.value).toBe('active');
+    expect(db.claimParams).toEqual([]);
+  });
+
   it('已有异代理绑定 ⇒ 11006 邀请码无效', async () => {
     const db = makeDb({
       u1: { agent_id: 'old', phone_hash: 'x', phone_masked: '138****0000', source: 'signup', bound_at: new Date() },
