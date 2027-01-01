@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import Redis from 'ioredis';
 import {
+  ISSUE_SESSION_PAIR_LUA,
+  issueSessionPair,
   readSessionVersion,
   revokeAllSessions,
   revokeSessionFamily,
@@ -262,6 +264,120 @@ describe('session-store 真实 Redis Lua 契约：rotateSession（第十批，op
         revokeSessionFamily(redis, u8.userId, u8.sid, u8.jti('a2'), u8.jti('r2')),
       ).resolves.toEqual({ removed: 3, srem: 3 });
       for (const n of ['a1', 'a2', 'r2']) expect(await redis.exists(u8.sk(n))).toBe(0);
+    } finally {
+      if (keys.length > 0) await redis.del(...keys);
+      await redis.quit();
+    }
+  });
+});
+
+describe('session-store 真实 Redis Lua 契约：issueSessionPair（第十一批，opt-in）', () => {
+  itRedis('issueSessionPair 真实 Lua：成功两键+索引+TTL / 版本键不变 / 幂等不重复 / legacy / 坏类型 invalid-state 零写入', async () => {
+    const redis = new Redis(REDIS_URL as string, { maxRetriesPerRequest: 1 });
+    const tag = `contract-issue-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const keys: string[] = [];
+    const params = (userId: string, suffix: string, sessionValue: string) => ({
+      userId,
+      accessJti: `${suffix}-a1`,
+      refreshJti: `${suffix}-r1`,
+      sessionValue,
+      accessTtl: 7200,
+      refreshTtl: 604800,
+      indexTtl: 604800,
+    });
+    try {
+      // 1) 成功签发：两键值/TTL、索引成员/TTL、版本键不变
+      const u1 = `${tag}-u1`;
+      const sid1 = `${u1}-sid`;
+      const p1 = params(u1, `${tag}-1`, sid1);
+      keys.push(
+        sessionKey(p1.accessJti),
+        sessionKey(p1.refreshJti),
+        sessionIndexKey(u1),
+        sessionVersionKey(u1),
+      );
+      await redis.set(sessionVersionKey(u1), '3');
+      await expect(issueSessionPair(redis, p1)).resolves.toBe('ok');
+      expect(await redis.get(sessionKey(p1.accessJti))).toBe(sid1);
+      expect(await redis.get(sessionKey(p1.refreshJti))).toBe(sid1);
+      const aTtl = await redis.ttl(sessionKey(p1.accessJti));
+      expect(aTtl).toBeGreaterThan(7100);
+      expect(aTtl).toBeLessThanOrEqual(7200);
+      const rTtl = await redis.ttl(sessionKey(p1.refreshJti));
+      expect(rTtl).toBeGreaterThan(604000);
+      expect(rTtl).toBeLessThanOrEqual(604800);
+      expect((await redis.smembers(sessionIndexKey(u1))).sort()).toEqual(
+        [p1.accessJti, p1.refreshJti].sort(),
+      );
+      const iTtl = await redis.ttl(sessionIndexKey(u1));
+      expect(iTtl).toBeGreaterThan(604000);
+      expect(iTtl).toBeLessThanOrEqual(604800);
+      expect(await redis.get(sessionVersionKey(u1))).toBe('3');
+
+      // 2) 幂等/不重复（重复同参数索引成员仍恰 2；已有成员保留）
+      await expect(issueSessionPair(redis, p1)).resolves.toBe('ok');
+      expect(await redis.smembers(sessionIndexKey(u1))).toHaveLength(2);
+      await redis.sadd(sessionIndexKey(u1), 'existing');
+      await expect(issueSessionPair(redis, p1)).resolves.toBe('ok');
+      expect((await redis.smembers(sessionIndexKey(u1))).sort()).toEqual(
+        ['existing', p1.accessJti, p1.refreshJti].sort(),
+      );
+
+      // 3) legacy 值 '1'
+      const u2 = `${tag}-u2`;
+      const p2 = params(u2, `${tag}-2`, '1');
+      keys.push(
+        sessionKey(p2.accessJti),
+        sessionKey(p2.refreshJti),
+        sessionIndexKey(u2),
+      );
+      await expect(issueSessionPair(redis, p2)).resolves.toBe('ok');
+      expect(await redis.get(sessionKey(p2.accessJti))).toBe('1');
+      expect(await redis.get(sessionKey(p2.refreshJti))).toBe('1');
+      expect(await redis.ttl(sessionKey(p2.accessJti))).toBeGreaterThan(7100);
+      expect(await redis.ttl(sessionKey(p2.refreshJti))).toBeGreaterThan(604000);
+
+      // 4) 错误脚本响应映射：索引坏类型（string）⇒ invalid-state 且两键零写入
+      const u3 = `${tag}-u3`;
+      const p3 = params(u3, `${tag}-3`, `${u3}-sid`);
+      keys.push(
+        sessionKey(p3.accessJti),
+        sessionKey(p3.refreshJti),
+        sessionIndexKey(u3),
+      );
+      await redis.set(sessionIndexKey(u3), 'not-a-set');
+      await expect(issueSessionPair(redis, p3)).rejects.toThrow(
+        /invalid issue session pair state/,
+      );
+      expect(await redis.exists(sessionKey(p3.accessJti))).toBe(0);
+      expect(await redis.exists(sessionKey(p3.refreshJti))).toBe(0);
+      expect(await redis.get(sessionIndexKey(u3))).toBe('not-a-set');
+
+      // 5) 直接脚本响应形态：坏索引类型返回 ['invalid-state']（严格解析依据）
+      const u4 = `${tag}-u4`;
+      const p4 = params(u4, `${tag}-4`, `${u4}-sid`);
+      keys.push(
+        sessionKey(p4.accessJti),
+        sessionKey(p4.refreshJti),
+        sessionIndexKey(u4),
+      );
+      await redis.set(sessionIndexKey(u4), 'not-a-set');
+      await expect(
+        redis.eval(
+          ISSUE_SESSION_PAIR_LUA,
+          3,
+          sessionKey(p4.accessJti),
+          sessionKey(p4.refreshJti),
+          sessionIndexKey(u4),
+          p4.sessionValue,
+          String(p4.accessTtl),
+          String(p4.refreshTtl),
+          p4.accessJti,
+          p4.refreshJti,
+          String(p4.indexTtl),
+        ),
+      ).resolves.toEqual(['invalid-state']);
+      expect(await redis.exists(sessionKey(p4.accessJti))).toBe(0);
     } finally {
       if (keys.length > 0) await redis.del(...keys);
       await redis.quit();
