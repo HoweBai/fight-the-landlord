@@ -25,6 +25,7 @@ import {
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
 import { clientConfig } from '../config';
+import type { PlayerMahjongStats } from '../game/seat-stats';
 import { TransportFailureError, requestJson, resolveApiBase, type JsonRequest } from './http';
 import { detectPlatform } from './mp-transport';
 import { getDeviceId } from './storage';
@@ -692,4 +693,9 @@ export function purchaseCardCounter(
   body: CardCounterPurchaseRequest,
 ): Promise<RestResponse<CardCounterPurchaseData>> {
   return authedRequest<CardCounterPurchaseData>('POST', '/card-counter/purchase', body);
+}
+
+/** 玩家麻将战绩聚合（`GET /api/players/:userId/mahjong-stats`；默认验签 ⇒ authedGet）。 */
+export function fetchPlayerMahjongStats(userId: string): Promise<RestResponse<PlayerMahjongStats>> {
+  return authedGet<PlayerMahjongStats>(`/players/${encodeURIComponent(userId)}/mahjong-stats`);
 }
