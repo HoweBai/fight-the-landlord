@@ -40,7 +40,7 @@ import {
 } from '../src/ads/claim.service';
 import { reliefActionId } from '../src/wallet/wallet.controller';
 import { FakeRedis } from './helpers/fake-currency-db';
-import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from '../src/ads/claim-lua';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA } from '../src/ads/claim-lua';
 
 /* ------------------------------------------------------------------ *
  * 键形/记录帮助（规格 §2.6 逐字；**测试侧独立副本** —— 不 import 实现，防两边一起改）
@@ -159,6 +159,29 @@ describe('①b 条件删 Lua 与 FakeRedis eval 语义（第十批）', () => {
     expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain("redis.call('DEL', KEYS[1])");
     expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain('ARGV[1]');
     expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toMatch(/return 0/);
+  });
+
+  it('MARK_CLAIM_DONE_LUA 静态断言：cjson/形状/state/字段匹配/result 枚举/SET EX/DEL 索引/返回 0|1', () => {
+    for (const token of [
+      "redis.call('GET', KEYS[1])",
+      'pcall(cjson.decode',
+      "type(rec) ~= 'table'",
+      'ARGV[2]',
+      'ARGV[3]',
+      'ARGV[4]',
+      "rec.state ~= 'issued'",
+      'granted',
+      'replayed',
+      'disabled',
+      'balance_ok',
+      "'SET'",
+      "'EX'",
+      "DEL', KEYS[2]",
+      'return 0',
+      'return 1',
+    ]) {
+      expect(MARK_CLAIM_DONE_LUA, token).toContain(token);
+    }
   });
 
   it('FakeRedis eval：精确脚本识别（未知脚本抛）、calls 只记一条 eval；等值删/不等保留/缺失 0；failKeys 抛错', async () => {
@@ -455,23 +478,176 @@ describe('⑤ markDone（条件写 done；§2.6 末条）', () => {
     expect(JSON.parse(redis.store.get(REC(nonce)) ?? 'null')).toMatchObject({ result: 'granted' });
   });
 
-  it('并发竞败（EXEC 前记录已被对手改）⇒ 事务弃：不覆盖胜者 result、索引 DEL 也未执行（队列不跑）', async () => {
+  it('并发竞败（预读后 eval 前记录已被对手改）⇒ Lua 返回 0：不覆盖胜者 result、不删索引', async () => {
     const opponent = redis.secondClient();
     const { nonce } = await svc.findOrCreate('u-1');
 
-    redis.injectBefore('exec', async () => {
-      // 对手（另一并发回调）在 EXEC 前抢先落 done:replayed
-      await opponent.set(
-        REC(nonce),
-        recordJson({ date: shanghaiToday(), state: 'done', result: 'replayed' }),
-        'EX',
-        RELIEF_CLAIM_DONE_TTL_SECONDS,
-      );
-    });
+    redis.injectBefore(
+      'eval',
+      async () => {
+        // 对手（另一并发回调）在预读后、eval 前抢先落 done:replayed
+        await opponent.set(
+          REC(nonce),
+          recordJson({ date: shanghaiToday(), state: 'done', result: 'replayed' }),
+          'EX',
+          RELIEF_CLAIM_DONE_TTL_SECONDS,
+        );
+      },
+      { key: REC(nonce) },
+    );
 
     await svc.markDone(nonce, 'granted');
     expect(JSON.parse(redis.store.get(REC(nonce)) ?? 'null')).toMatchObject({ result: 'replayed' }); // 胜者优先
-    expect(redis.store.has(IDX('u-1'))).toBe(true); // 本方事务整体弃 ⇒ DEL 索引未执行（claim_invalid 不建键面同侧）
+    expect(redis.store.has(IDX('u-1'))).toBe(true); // Lua 返回 0 ⇒ 未执行 DEL idx（对手未删索引）
+  });
+
+  it('markDone 走单次 MARK_CLAIM_DONE_LUA eval（带 done JSON/TTL 172800），无 WATCH/MULTI/EXEC', async () => {
+    const { nonce } = await svc.findOrCreate('u-1');
+    redis.calls.length = 0;
+    const spy = vi.spyOn(redis, 'eval');
+
+    await svc.markDone(nonce, 'replayed');
+    expect(spy).toHaveBeenCalledTimes(1);
+    const args = spy.mock.calls[0]!;
+    expect(args[0]).toBe(MARK_CLAIM_DONE_LUA);
+    expect(args[1]).toBe(2);
+    expect(args[2]).toBe(REC(nonce));
+    expect(args[3]).toBe(IDX('u-1'));
+    expect(JSON.parse(String(args[4]))).toEqual({
+      userId: 'u-1',
+      date: shanghaiToday(),
+      state: 'done',
+      result: 'replayed',
+    });
+    expect(args[5]).toBe('u-1');
+    expect(args[6]).toBe(shanghaiToday());
+    expect(args[7]).toBe('172800');
+    expect(redis.calls.some((c) => c.op === 'watch' || c.op === 'multi' || c.op === 'exec')).toBe(false);
+    spy.mockRestore();
+  });
+
+  it('预读即短路（缺失/畸形/形状不符/非法 result/非 issued）⇒ 不调 eval、不写不删不抛', async () => {
+    const cases: Array<[string, string | null]> = [
+      ['missing', null],
+      ['bad-json', 'not-json{'],
+      ['bad-shape', JSON.stringify({ userId: 'u-1' })],
+      ['bad-result', recordJson({ state: 'issued', result: 'weird' })],
+      ['done', recordJson({ state: 'done', result: 'granted' })],
+      ['array', '[1,2]'],
+      ['null', 'null'],
+    ];
+    for (const [name, raw] of cases) {
+      const r = new FakeRedis();
+      const s = new ClaimService(r as unknown as Redis);
+      if (raw !== null) r.store.set(REC(name), raw);
+      r.store.set(IDX('u-1'), name);
+      const spy = vi.spyOn(r, 'eval');
+      await expect(s.markDone(name, 'granted'), name).resolves.toBeUndefined();
+      expect(spy, name).not.toHaveBeenCalled();
+      if (raw === null) expect(r.store.has(REC(name)), name).toBe(false);
+      else expect(r.store.get(REC(name)), name).toBe(raw);
+      expect(r.store.get(IDX('u-1')), name).toBe(name);
+      spy.mockRestore();
+    }
+  });
+
+  it('预读后 eval 前对手改记录：Lua 内 cjson/形状/state/字段/result 校验各分支均返回 0 不覆盖不删索引', async () => {
+    const mutations: Array<[string, string]> = [
+      ['done', recordJson({ state: 'done', result: 'replayed' })],
+      ['weird-state', JSON.stringify({ userId: 'u-1', date: '2026-10-01', state: 'weird' })],
+      ['malformed', 'not-json{'],
+      ['array', '[1,2,3]'],
+      ['null', 'null'],
+      ['scalar', '123'],
+      ['missing-user', JSON.stringify({ date: '2026-10-01', state: 'issued' })],
+      ['user-mismatch', recordJson({ userId: 'u-other', state: 'issued' })],
+      ['date-mismatch', recordJson({ date: '2026-10-02', state: 'issued' })],
+      ['result-null', JSON.stringify({ userId: 'u-1', date: '2026-10-01', state: 'issued', result: null })],
+      ['bad-result', recordJson({ state: 'issued', result: 'weird' })],
+      ['trailing-garbage', '{"userId":"u-1","date":"2026-10-01","state":"issued"}garbage'],
+    ];
+    for (const [name, mutated] of mutations) {
+      const r = new FakeRedis();
+      const opponent = r.secondClient();
+      const s = new ClaimService(r as unknown as Redis);
+      const nonce = `n-${name}`;
+      r.store.set(REC(nonce), recordJson({ state: 'issued' }));
+      r.store.set(IDX('u-1'), nonce);
+      r.injectBefore(
+        'eval',
+        async () => {
+          await opponent.set(REC(nonce), mutated);
+        },
+        { key: REC(nonce) },
+      );
+      await expect(s.markDone(nonce, 'granted'), name).resolves.toBeUndefined();
+      expect(r.store.get(REC(nonce)), name).toBe(mutated); // 胜者/被改值保持（含结果不被覆盖）
+      expect(r.store.get(IDX('u-1')), name).toBe(nonce); // 索引未被删
+    }
+  });
+
+  it('重复 markDone 第二次不调 eval、不覆盖；并发两 result 仅一个胜出且索引删除', async () => {
+    const r = new FakeRedis();
+    const s1 = new ClaimService(r as unknown as Redis);
+    const s2 = new ClaimService(r as unknown as Redis);
+    const { nonce } = await s1.findOrCreate('u-1');
+
+    await Promise.all([s1.markDone(nonce, 'granted'), s2.markDone(nonce, 'replayed')]);
+    const final = JSON.parse(r.store.get(REC(nonce)) ?? 'null');
+    expect(final.state).toBe('done');
+    expect(['granted', 'replayed']).toContain(final.result);
+    expect(r.store.has(IDX('u-1'))).toBe(false);
+    expect(r.ttls.get(REC(nonce))).toBe(RELIEF_CLAIM_DONE_TTL_SECONDS);
+
+    const spy = vi.spyOn(r, 'eval');
+    await s1.markDone(nonce, 'disabled');
+    expect(spy).not.toHaveBeenCalled();
+    expect(JSON.parse(r.store.get(REC(nonce)) ?? 'null').result).toBe(final.result);
+    spy.mockRestore();
+  });
+
+  it('严格响应负例与 eval 失败 ⇒ ClaimTransientError，记录保持 issued、索引保留', async () => {
+    const bads: unknown[] = [null, '', 2, -1, 1.5, '01', {}, [], true, 'ok'];
+    for (const raw of bads) {
+      const r = new FakeRedis();
+      const s = new ClaimService(r as unknown as Redis);
+      r.store.set(REC('n-resp'), recordJson({ state: 'issued' }));
+      r.store.set(IDX('u-1'), 'n-resp');
+      const spy = vi.spyOn(r, 'eval').mockResolvedValueOnce(raw);
+      await expect(s.markDone('n-resp', 'granted'), String(raw)).rejects.toThrow(ClaimTransientError);
+      expect(r.store.get(REC('n-resp'))).toContain('"state":"issued"');
+      expect(r.store.get(IDX('u-1'))).toBe('n-resp');
+      spy.mockRestore();
+    }
+    const r = new FakeRedis();
+    const s = new ClaimService(r as unknown as Redis);
+    r.store.set(REC('n-err'), recordJson({ state: 'issued' }));
+    r.store.set(IDX('u-1'), 'n-err');
+    const spy = vi.spyOn(r, 'eval').mockRejectedValueOnce(new Error('redis down'));
+    await expect(s.markDone('n-err', 'granted')).rejects.toThrow(ClaimTransientError);
+    expect(r.store.get(REC('n-err'))).toContain('"state":"issued"');
+    expect(r.store.get(IDX('u-1'))).toBe('n-err');
+    spy.mockRestore();
+  });
+
+  it('同实例并发 findOrCreate：多路并发收敛单 nonce、恰两键、无孤儿记录', async () => {
+    const r = new FakeRedis();
+    const s1 = new ClaimService(r as unknown as Redis);
+    const s2 = new ClaimService(r as unknown as Redis);
+    const results = await Promise.all([
+      s1.findOrCreate('u-1'),
+      s2.findOrCreate('u-1'),
+      s1.findOrCreate('u-1'),
+    ]);
+    const nonces = new Set(results.map((x) => x.nonce));
+    expect(nonces.size).toBe(1);
+    const winner = [...nonces][0]!;
+    expect([...r.store.keys()].sort()).toEqual([IDX('u-1'), REC(winner)].sort());
+    expect(r.store.get(IDX('u-1'))).toBe(winner);
+    expect(JSON.parse(r.store.get(REC(winner)) ?? 'null')).toMatchObject({
+      userId: 'u-1',
+      state: 'issued',
+    });
   });
 
   it('记录不存在 ⇒ no-op（不建键、不抛——claim_invalid 不建键）', async () => {

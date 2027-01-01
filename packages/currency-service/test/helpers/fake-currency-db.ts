@@ -35,7 +35,10 @@ import {
   RECORDS_RECONCILE_PDK_SQL,
   RECORDS_RECONCILE_SKIPS_SQL,
 } from '../../src/reconcile/records-reconcile.sql';
-import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from '../../src/ads/claim-lua';
+import {
+  CONDITIONAL_DEL_CLAIM_INDEX_LUA,
+  MARK_CLAIM_DONE_LUA,
+} from '../../src/ads/claim-lua';
 
 export interface FakeAccount {
   ownerType: string;
@@ -1333,6 +1336,39 @@ export class FakeRedis {
         return this.applyDel(key);
       }
       return 0;
+    }
+    if (script === MARK_CLAIM_DONE_LUA) {
+      const recKey = keys[0]!;
+      const idxKey = keys[1]!;
+      const doneJson = String(argv[0]);
+      const expectedUserId = String(argv[1]);
+      const expectedDate = String(argv[2]);
+      const doneTtl = Number(argv[3]);
+      const raw = this.shared.get(recKey);
+      if (raw === undefined) return 0;
+      let rec: unknown;
+      try {
+        rec = JSON.parse(raw);
+      } catch {
+        return 0;
+      }
+      if (typeof rec !== 'object' || rec === null || Array.isArray(rec)) return 0;
+      const r = rec as Record<string, unknown>;
+      if (typeof r.userId !== 'string' || typeof r.date !== 'string') return 0;
+      if (r.userId !== expectedUserId || r.date !== expectedDate) return 0;
+      if (r.state !== 'issued') return 0;
+      if (r.result !== undefined) {
+        if (
+          typeof r.result !== 'string' ||
+          !['granted', 'replayed', 'disabled', 'balance_ok'].includes(r.result)
+        ) {
+          return 0;
+        }
+      }
+      this.shared.set(recKey, doneJson);
+      this.shared.ttls.set(recKey, doneTtl);
+      this.applyDel(idxKey);
+      return 1;
     }
     throw new Error(`FakeRedis 未识别的 Lua 脚本：${script.slice(0, 40)}`);
   }

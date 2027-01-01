@@ -15,3 +15,29 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 `;
+
+/**
+ * 条件写 done：仅当记录存在、当前值可解析且为合法 issued 记录（userId/date 为 string 且匹配
+ * 预读快照、state === 'issued'、result 缺省或四枚举 string）时，`SET doneJson EX ARGV[4]`
+ * 并 `DEL` 索引、返回 1；否则返回 0（幂等 no-op：不存在/已终态/竞败/畸形均不覆盖胜者 result、
+ * 不删索引、不抛错）。done JSON 由应用层 `JSON.stringify` 构造以保持字段顺序。
+ * KEYS[1]=relief:claim:{nonce}；KEYS[2]=relief:claim:u:{userId}；
+ * ARGV[1]=doneJson、ARGV[2]=userId、ARGV[3]=date、ARGV[4]=doneTtl(172800)。
+ */
+export const MARK_CLAIM_DONE_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ok, rec = pcall(cjson.decode, raw)
+if not ok or type(rec) ~= 'table' then return 0 end
+if type(rec.userId) ~= 'string' or type(rec.date) ~= 'string' then return 0 end
+if rec.userId ~= ARGV[2] or rec.date ~= ARGV[3] then return 0 end
+if rec.state ~= 'issued' then return 0 end
+local r = rec.result
+if r ~= nil then
+  if type(r) ~= 'string' then return 0 end
+  if r ~= 'granted' and r ~= 'replayed' and r ~= 'disabled' and r ~= 'balance_ok' then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+redis.call('DEL', KEYS[2])
+return 1
+`;

@@ -22,15 +22,16 @@
  *     （补偿，不留无人引用的记录）→ 读胜者：其记录 issued ⇒ 按其复用返回；否则
  *     **条件删悬垂胜者索引** → 重试至多 1 次（共 2 轮）；仍败 ⇒ 按瞬态失败。
  *
- *  🔴 **两处悬垂 DEL 一律条件化**（规格 v1.2 要害裁决：`WATCH idx → GET → 当前值 ===
- *     本次观察值 ⇒ MULTI DEL EXEC；否则 UNWATCH`）：**非条件 DEL 会误删并发胜者刚写入的
- *     新索引 ⇒ 同用户瞬时双凭证**（违设计 §2/§3 的单凭证不变量）。本实现取 WATCH/MULTI
- *     形态（规格：WATCH/MULTI 或 Lua 等价物，实现自选——本片取前者，假库 T12 扩展同源建模）。
+ *  🔴 **两处悬垂 DEL 一律条件化**（规格 v1.2 要害裁决；第十批改为 Lua 等价物）：仅当
+ *     `GET idx === observed` 才 `DEL`（`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 单段原子）——
+ *     **非条件 DEL 会误删并发胜者刚写入的新索引 ⇒ 同用户瞬时双凭证**（违单凭证不变量）。
+ *     旧 WATCH/MULTI 形态因 ioredis WATCH 为连接级、单连接并发交错可退化（台账 N131），
+ *     已由 Lua 关闭。
  *
- * ─── `markDone`（并发双投**条件写**；规格 §2.6 末条）───────────────────────
- *  `WATCH rec → GET → 仅 state==='issued' ⇒ MULTI [SET rec done EX 172800, DEL idx] EXEC；
- *   否则 UNWATCH`（事务弃 = 竞败方**不覆盖**胜者 `result`——上层按其读回的 result 返 200）。
- *  记录不存在/已 done ⇒ no-op（`claim_invalid` 不建键；顺序重投由调用方短路）。
+ * ─── `markDone`（并发双投**条件写**；规格 §2.6 末条；第十批 Lua 化）──────────
+ *  先预读记录（不存在/畸形/非 issued ⇒ 幂等 no-op）；`MARK_CLAIM_DONE_LUA` 原子校验当前
+ *  记录仍为同一 issued 记录后 `SET done EX 172800` + `DEL` 索引；竞败/已终态/畸形返回 0
+ *  不覆盖胜者 `result`（上层按其读回的 result 返 200）。
  *
  * ─── 故障分类（⚙️ r3 🟡-6）───────────────────────────────────────────────
  *  `read` 的「**读取故障（瞬态）**」= `'read-failure'`（Redis 连接异常）——**不得**与
@@ -49,9 +50,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../redis/redis.module';
 import { shanghaiDateOf } from '../util/shanghai-date';
-import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from './claim-lua';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA } from './claim-lua';
 
-export { CONDITIONAL_DEL_CLAIM_INDEX_LUA };
+export { CONDITIONAL_DEL_CLAIM_INDEX_LUA, MARK_CLAIM_DONE_LUA };
 
 /** issued 态 TTL（⚙️C 逐字；eligible GET 续期同置）。 */
 export const RELIEF_CLAIM_TTL_SECONDS = 900;
@@ -212,33 +213,32 @@ export class ClaimService {
   }
 
   /**
-   * 条件写 done（`WATCH rec → GET → 仅 issued ⇒ MULTI [SET done EX 172800, DEL 索引] EXEC；
-   * 否则 UNWATCH`）。事务弃（EXEC 返 null）= 竞败方**不覆盖**胜者 result——上层按其读回的
-   * result 返 200（§2.6 末条）。记录不存在/已 done ⇒ no-op。故障 ⇒ `ClaimTransientError`。
-   *
-   * ⚠️ 索引 DEL 与 SET 同事务、WATCH 只护**记录键**（简报契约原样）：「记录仍 issued 而索引
-   * 异指」在双键同生命周期下不可达（索引被换的唯一路径 = 悬垂条件删，其前置是记录不在/非
-   * issued）；此处不引入简报未写死的第二条件（勿"优化"）。
+   * 条件写 done（规格 §2.6 末条；第十批改为 Lua 等价物）：先预读记录（不存在/已终态/畸形
+   * ⇒ 直接幂等 no-op，不调脚本），再以 `MARK_CLAIM_DONE_LUA` 原子校验当前记录仍为同一
+   * issued 记录后 `SET done EX 172800` + `DEL` 索引（返回 1）；不存在/已 done/竞败/畸形
+   * ⇒ 返回 0 不覆盖胜者 result、不删索引、不抛错。响应严格解析 0/1；故障 ⇒ `ClaimTransientError`。
    */
   async markDone(nonce: string, result: ReliefResult): Promise<void> {
     try {
-      await this.redis.watch(recKey(nonce));
       const rec = await this.readRecord(nonce);
-      if (rec === null || rec.state !== 'issued') {
-        await this.redis.unwatch(); // 不存在/已终态 ⇒ 幂等 no-op（claim_invalid 不建键）
-        return;
-      }
-      await this.redis
-        .multi()
-        .set(
-          recKey(nonce),
-          JSON.stringify({ userId: rec.userId, date: rec.date, state: 'done', result }),
-          'EX',
-          RELIEF_CLAIM_DONE_TTL_SECONDS,
-        )
-        .del(idxKey(rec.userId))
-        .exec();
-      // exec 返 null（本键被抢改）⇒ 竞争者已落终态：不覆盖、不报错（上层按其读回的 result 收口）。
+      if (rec === null || rec.state !== 'issued') return;
+      const doneJson = JSON.stringify({
+        userId: rec.userId,
+        date: rec.date,
+        state: 'done',
+        result,
+      });
+      const raw = await this.redis.eval(
+        MARK_CLAIM_DONE_LUA,
+        2,
+        recKey(nonce),
+        idxKey(rec.userId),
+        doneJson,
+        rec.userId,
+        rec.date,
+        String(RELIEF_CLAIM_DONE_TTL_SECONDS),
+      );
+      parseClaimScriptFlag(raw);
     } catch (err) {
       if (err instanceof ClaimTransientError) throw err;
       throw new ClaimTransientError(

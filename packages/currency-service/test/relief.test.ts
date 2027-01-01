@@ -128,7 +128,9 @@ describe('GET /api/wallet/relief（T15；规格 §2.5 逐字）', () => {
   };
 
   const redisWrites = (): Array<{ op: string; key: string }> =>
-    redis.calls.filter((c) => c.op === 'set' || c.op === 'del' || c.op === 'expire' || c.op === 'exec');
+    redis.calls.filter(
+      (c) => c.op === 'set' || c.op === 'del' || c.op === 'expire' || c.op === 'exec' || c.op === 'eval',
+    );
 
   /**
    * 预热余额缓存（`redis.store` 直写**不**记入 `calls`）——消掉 `GetService` 读穿写缓存

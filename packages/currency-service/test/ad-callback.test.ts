@@ -460,8 +460,8 @@ describe('T14 回调业务链（账本先行 / 落序 / 计数六路径）', () 
     const h = buildHarness();
     seedClaim(h, 'n-writefail', { userId: 'u-writefail', date: '2026-10-05' });
     h.db.seedAccount('u-writefail', 'user', 0);
-    // 注入：第一次 MULTI EXEC（= markDone 的条件写）抛错 ⇒ 记录写失败（apply 已提交）
-    h.redis.injectBefore('exec', () => {
+    // 注入：第一次条件写 Lua eval（= markDone 的 markDone 脚本）抛错 ⇒ 记录写失败（apply 已提交）
+    h.redis.injectBefore('eval', () => {
       throw new Error('redis down（注入：记录写失败）');
     });
     const before = await snapshot();
