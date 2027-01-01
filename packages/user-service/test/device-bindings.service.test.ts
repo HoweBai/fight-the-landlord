@@ -213,9 +213,9 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
       .mockImplementation(() => undefined);
     await expect(svc2.unbind('u1', 'admin-a')).resolves.toEqual({ previousDeviceId: 'dev-device-1234' });
     expect(redis2.del).toHaveBeenCalledWith(riskBindingKey('u1'));
-    expect(warn2.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
-      'session revocation publish failed',
-    );
+    const warn2Text = warn2.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(warn2Text).toContain('session revocation publish failed');
+    expect(warn2Text).toContain('device_unbind');
     warn2.mockRestore();
   });
 });

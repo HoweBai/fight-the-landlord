@@ -1975,6 +1975,19 @@ describe('AuthService（§5.1 / §7.2）', () => {
       }
     });
 
+    it('create 成功后设备闸抛 11005 仍清理 pending（clear 在设备闸之前）', async () => {
+      const phone = '13800009020';
+      configCache.deviceBindingEnabled.mockReturnValue(true);
+      deviceBindings.checkOrBind.mockRejectedValueOnce(
+        new DomainError(ErrCode.DEVICE_MISMATCH, '账号已绑定其他设备'),
+      );
+      await expect(
+        service.register({ ...baseDto(phone), deviceId: 'dev-device-1234' } as any),
+      ).rejects.toMatchObject({ code: ErrCode.DEVICE_MISMATCH });
+      expect(repo.create).toHaveBeenCalledTimes(1);
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+    });
+
     it('手机号锁命中不触碰 pending：429/10006 且零 register:pending: 操作', async () => {
       const phone = '13800009019';
       redisMock.set.mockResolvedValueOnce(null);

@@ -2100,6 +2100,9 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(db.bindings.has('u-A')).toBe(false);
     expect(db.actionsOf('u-A')).toHaveLength(1);
     expect(redis.calls.some((c) => c.op === 'publish' && c.key === 'session:revoked')).toBe(true);
+    const warns = captured.records.filter((r) => r.level === 'warn').map((r) => r.msg).join('\n');
+    expect(warns).toContain('session revocation publish failed');
+    expect(warns).toContain('device_unbind');
   });
 
   it('GET actions：过滤（userId/action/actor/from/to）+ keyset；未知键 400', async () => {

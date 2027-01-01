@@ -483,6 +483,7 @@ export async function publishDeviceUnbindKicked(
 - **marker 覆盖边界**：后续 `REFUND_ROLLBACK_LAST_ERROR_SQL` 守卫不覆盖 `cas_miss:%`（代价：若该行后续 rb 又失败，`last_error` 不再记录最新 rb 错误摘要，停留在 cas_miss 线索；rb 失败仍由 `replayAnchor` error 日志、状态 `rejecting` 与 `PaymentFundOpStalled` 最老滞留暴露）；若 CAS 失手时行内已有 `unknown:` 则被 `cas_miss:` 覆盖（升级为人工对账）；若已有 `cas_miss:` 的重复写不入库（计数/日志仍发生——单行成功 CAS 只发生一次，理论上幂等 out_request_no 不重复成功写；登记）。
 - **告警口径**：全局无 game_type（事件非玩法维度）；`increase(...[10m]) > 0` 对单次事件在 10m 窗内持续 firing（critical，无 `for`）；多副本不重复计数（同一事件仅在处理请求/扫描的副本计数一次）；无 refund_no 标签（高基数禁令；runbook 指日志/SQL 取单号）。
 - **管理面边界（U10）**：不改 admin/协议/CSV；`last_error`/`channel_refund_no` 不在管理读口 —— runbook 明确管理页看不到，用 payment-service 日志 `CAS 失手` 与 MySQL `WHERE last_error LIKE 'cas_miss:%'` 定位；人工处置：先核支付宝商户后台与 `currency_ops` 锚；不自动改账；不手工补 `refund_rb`；双付/资损登记按财务流程。
+- **MySQL `LIKE` 下划线通配容忍（代码审查 Minor 1 登记）**：`last_error NOT LIKE 'cas_miss:%'` / `LIKE 'cas_miss:%'` 中 `_` 为单字符通配，理论上 `casXmiss:%` 也被匹配/排除；代码只写 `cas_miss:` 字面量前缀，且偏差方向保守（行退出自动回滚、rb 摘要不被覆盖）；不改 pinned SQL/测例，真库语义由权威轮验证。
 - **真实环境边界**：无 Docker；promtool/真栈 slice-16/18/24 告警规则未跑（静态 verify-monitoring + conformance tsc/纯函数单测 + grep 自证；登记）；伪 DB 不证明真 MySQL `LIKE`/时间边界，真库由权威轮。
 
 ### S3
@@ -537,3 +538,19 @@ export async function publishDeviceUnbindKicked(
 | L5 | 低 | S3「旧连接留至下次握手/HTTP」措辞不准；admin-risk.controller/gateway.controller 注释需同步 | 已改 §5 S3 措辞为「留至客户端断开/重连或空闲回收」；文件清单补 `gateway.controller.ts` 注释；计划 Task 7/9 同步注释。 |
 
 修订后进入实现计划与计划对抗审查（计划已同步吸收 U7/U8/U9/U10 与上述修订）。
+
+### 代码审查记录（2027-01-02，独立 reviewer，范围 `9e739f5..67cba21` + Minor 修复）
+
+结论：**Critical 0 / Important 0 / Minor 7（M-1–M-7）**，全部 Minor 已于修复提交处置：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| M-1 | Minor | S2 MySQL `LIKE 'cas_miss:%'` 的 `_` 通配与测试 fake `startsWith` 不完全等价（`casXmiss:` 也匹配；保守方向） | 已在 §5 S2 登记为 `_` 通配容忍（代码只写 `cas_miss:` 字面量；不改 pinned SQL/测例；真库权威轮验证）；`refund.service.ts` 常量旁注释注明。 |
+| M-2 | Minor | risk-admin `publish 失败只 warn` 用例未断言 warn 日志（标题/计划要求） | 已补 `captured.records` warn 断言含 `session revocation publish failed`。 |
+| M-3 | Minor | `device-bindings.service.test.ts` publish 失败用例未断言 warn 含 `device_unbind` | 已补 `warn2` 含 `device_unbind` 断言。 |
+| M-4 | Minor | S2 `refunded` 幂等用例只 seed `last_error=null` 未覆盖既有 `unknown:...` 保持不变；CAS 日志断言未含 refund_no/`channel_refund_no=`/`token` | 已扩展为遍历 `last_error ∈ [null,'unknown: 旧摘要']` 并断言保持原值/不计 `cas_miss`；日志断言补 `row.refund_no`、`channel_refund_no=2026100622001799999`、`not /token/i`。 |
+| M-5 | Minor | S1 缺「create 成功后设备闸抛 11005 仍清理 pending」保护测试 | 已加用例：`deviceBindings.checkOrBind` 抛 `DEVICE_MISMATCH`，断言 11005、`repo.create` 1 次、pending 键已删（clear 在设备闸之前）。 |
+| M-6 | Minor | 计划执行状态 9 个完成任务未勾选 | 已在本修复提交更新计划执行状态（Task 1–10 勾选；Task 11 待全量验证后勾选）。 |
+| M-7 | Minor | `refund-state.test.ts` 用例标题「refund_total 四值」与新增 `cas_miss` 第五值不符 | 已改为「既有四值写点（cas_miss 另测）」，文件头 ⑬ 说明同步。 |
+
+核实通过项摘要：S1 `registration-pending` 分支/幂等/测试判别力；S2 CAS 失手计数/日志先于 DB 写/两条守卫 SQL/double-pay 防护（U7）/72h 边界/告警 340 checks/slice 计数/文档口径；S3 事件发布/解析严格性/全踢与版本过滤/多连接测试/文档；无越界（协议/配置/迁移/RPC/客户端/admin/conformance 被测实现零改动）；10 个提交均带 attribution；工作区干净。

@@ -25,7 +25,7 @@
  *     `approved` + `last_error`（**分类落标记**：未知 ⇒ `unknown:` 前缀；业务拒/配置缺失 ⇒
  *     不标记）+ `channel_fail` 计数；每发前复核 claim（中途被驳 ⇒ 停发）；**分类器材质面专测**；
  *  ⑫ review 框架：action/note 负例 10001 · 15009 全表 · CAS 失手（渠道已成但行被处置）响亮留痕；
- *  ⑬ 指标：`payment_refund_total{result}` 四值写点 + `payment_fundop_{pending,oldest_age}`
+ *  ⑬ 指标：`payment_refund_total{result}` 既有四值写点（cas_miss 另测）+ `payment_fundop_{pending,oldest_age}`
  *     {op=refund_hold|refund_rb} 同刷；注册面；
  *  ⑭ 控制器真 HTTP（POST 200 / 401 / 15002⇒404 / 15006⇒409；不用 fetch——假红族⑤纪律）；
  *  ⑮ **循环⑧ `replayUnknown`（v1.1.4 §3.3 未知结果收敛）**：候选谓词（approved+标记+72h 窗）·
@@ -1442,7 +1442,9 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
       expect(await refundTotal('cas_miss')).toBe(1);
       const logs = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
       expect(logs).toContain('CAS 失手');
-      expect(logs).not.toMatch(/password|secret|13800000000/i);
+      expect(logs).toContain(row.refund_no);
+      expect(logs).toContain('channel_refund_no=2026100622001799999');
+      expect(logs).not.toMatch(/password|secret|token|13800000000/i);
     } finally {
       errSpy.mockRestore();
     }
@@ -1515,22 +1517,24 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
     }
   });
 
-  it('CAS 失手但实际态已为 refunded ⇒ 幂等成功（不写 note、不计 cas_miss）', async () => {
-    const db = new FakeRefundDb();
-    const row = db.seedRefund({ status: 'pending' });
-    const { client } = makeClient();
-    const { channel } = makeChannel({
-      refund: async () => {
-        row.status = 'refunded';
-        row.active_slot = 1;
-        return okRefund('2026100622001800003');
-      },
-    });
-    const svc = makeService(db, client, channel);
-    const res = await svc.review(ADMIN, row.refund_no, { action: 'approve' });
-    expect(res.status).toBe('refunded');
-    expect(row.last_error).toBeNull();
-    expect(await refundTotal('cas_miss')).toBeUndefined();
+  it('CAS 失手但实际态已为 refunded ⇒ 幂等成功（不写 note、不计 cas_miss；既有 last_error 保持）', async () => {
+    for (const existing of [null, 'unknown: 旧摘要'] as const) {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending', last_error: existing });
+      const { client } = makeClient();
+      const { channel } = makeChannel({
+        refund: async () => {
+          row.status = 'refunded';
+          row.active_slot = 1;
+          return okRefund('2026100622001800003');
+        },
+      });
+      const svc = makeService(db, client, channel);
+      const res = await svc.review(ADMIN, row.refund_no, { action: 'approve' });
+      expect(res.status).toBe('refunded');
+      expect(row.last_error).toBe(existing);
+      expect(await refundTotal('cas_miss')).toBeUndefined();
+    }
   });
 
   it('守卫行为：已有 cas_miss 的 last_error 不被 rb 失败摘要覆盖；null/普通摘要仍正常写入', async () => {
@@ -1590,7 +1594,7 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
  * ⑬ 指标与注册面
  * ======================================================================== */
 describe('⑬ 指标写点与注册面', () => {
-  it('refund_total 四值：applied/approved/rejected 各写点 + channel_fail（穷尽）', async () => {
+  it('refund_total 既有四值写点：applied/approved/rejected + channel_fail（穷尽；cas_miss 另测）', async () => {
     const db = new FakeRefundDb();
     const applyOrder = db.seedOrder();
     const okOrder = db.seedOrder();

@@ -732,7 +732,10 @@ export const REFUND_RETRY_BACKOFF_MS: readonly number[] = [1_000, 5_000, 30_000,
  */
 export const REFUND_UNKNOWN_MARKER = 'unknown:';
 
-/** CAS 失手对账线索前缀（第十二批；`last_error LIKE 'cas_miss:%'` 可检索；不覆盖 unknown: 语义）。 */
+/**
+ * CAS 失手对账线索前缀（第十二批；`last_error LIKE 'cas_miss:%'` 可检索；不覆盖 unknown: 语义）。
+ * 注：MySQL LIKE 中 `_` 为通配（`casXmiss:` 亦匹配），代码只写本字面量前缀，保守方向容忍（见 spec §5 S2）。
+ */
 export const REFUND_CAS_MISS_MARKER = 'cas_miss:';
 
 /** 渠道失败分类（v1.1.4 §3.3）：未知（无可信业务响应）/ 明确（业务响应或本地配置缺失）。 */

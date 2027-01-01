@@ -324,6 +324,18 @@
 
 另 reviewer 核实既有测试影响：S1 仅 `auth.service.test.ts:991-1014` 需迁移（按 `register:phone:` / `register:pending:` 完整键前缀区分脚本计数，注意两者共同前缀 `register:p`）；S2 仅 pinned SQL `:153` 与 `:160-162` 必红（Fake 分支需同步守卫/过滤）；S3 既有测试无额外红项但 `device-bindings.service.test.ts` fakeRedis 必须补 `publish` 防假绿；新 import 需全被使用（`noUnusedLocals`）避免 lint 红。以上均已纳入 Task 2/4/7 步骤。
 
+### 代码审查记录（2027-01-02，独立 reviewer，范围 `9e739f5..67cba21` + Minor 修复）
+
+结论：**Critical 0 / Important 0 / Minor 7**，全部 Minor 已修（见 `fix(review)` 提交与 spec §8 代码审查记录）：
+- M-1 S2 `LIKE 'cas_miss:%'` 的 `_` 通配容忍已登记 spec §5 S2 + 代码注释（保守方向，不改 pinned SQL/测例）；
+- M-2 risk-admin publish 失败用例补 warn 断言含 `session revocation publish failed`；
+- M-3 device-bindings publish 失败用例补 warn 含 `device_unbind`；
+- M-4 refunded 幂等用例覆盖既有 `unknown:` 保持且日志断言含 refund_no/`channel_refund_no=`/无 token；
+- M-5 S1 补「create 成功后设备闸抛 11005 仍清理 pending」用例；
+- M-6 本计划执行状态更新；
+- M-7 refund-state 用例标题「四值」改为「既有四值写点（cas_miss 另测）」。
+reviewer 核实：改动全在 spec §7 清单内；无协议/配置/迁移/RPC/客户端/admin/conformance 被测实现改动；提交 attribution 齐全；工作区干净。
+
 ## 执行状态
 
 - [ ] Task 1（S1a）currency 契约测试
@@ -335,5 +347,5 @@
 - [ ] Task 7（S3a）user-service 解绑踢线事件 + 测试
 - [ ] Task 8（S3b）api-gateway 解析/踢线 + 测试
 - [ ] Task 9（S3c）S3 文档/台账同步
-- [ ] Task 10 独立代码审查 + 修复
+- [x] Task 10 独立代码审查 + 修复
 - [ ] Task 11 全量验证 + 收尾
