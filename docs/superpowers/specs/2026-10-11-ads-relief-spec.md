@@ -232,7 +232,7 @@ if (key === "ad.reliefAdpid") return parseReliefAdpid(value);
 
 **键形**：`relief:claim:{nonce}`（记录）+ `relief:claim:u:{userId}`（索引 → nonce）。记录值 = JSON `{"userId":"…","date":"YYYY-MM-DD","state":"issued"|"done","result"?: "granted"|"replayed"|"disabled"|"balance_ok"}`；`date` = Asia/Shanghai 签发日（首发时刻固定，**复用续窗不重锚**）。
 
-**TTL**：issued 态 = `RELIEF_CLAIM_TTL_SECONDS(900)`，**eligible GET 续期**（签发/确认各一次；续期 = 两键 EXPIRE 同置）；done 态 = `RELIEF_CLAIM_DONE_TTL_SECONDS(172800)`；**done 落定时删除索引键**（E 裁定）。索引悬垂容忍：读路径遇「索引→无记录 / 记录非 issued」⇒ 按「无凭证」新签。
+**TTL**：issued 态 = `RELIEF_CLAIM_TTL_SECONDS(900)`，**eligible GET 续期**（签发/确认各一次；续期 = 两键 EXPIRE 同置）；done 态 = `RELIEF_CLAIM_DONE_TTL_SECONDS(172800)`；**done 落定时删除索引键**（E 裁定）。索引悬垂容忍：读路径遇「索引→无记录 / 记录非 issued」⇒ 按「无凭证」新签。**【2027-01-01 第十一批注记 · L7 关闭】** eligible GET 复用续期改为 `RENEW_CLAIM_LUA` 条件续期（记录形状/字段快照/`state==='issued'`/result 枚举/索引 === 观察 nonce 全通过才两键 EXPIRE 900；否则 0 零写入，done 记录 TTL 172800 不再被缩短）；返回 0 按既有至多 2 轮重新观察收敛；真实 Lua 由 opt-in 契约/权威轮验证；其余残余不受影响（保留历史）。
 
 **nonce**：`crypto.randomBytes(16).toString('base64url')`（22 字符；B 裁定）。
 
@@ -244,7 +244,7 @@ find-or-create(userId):
      if idx 存在:
         rec = GET relief:claim:{idx}
         if rec 存在 且 rec.state==='issued':
-           EXPIRE 两键 = TTL           // 复用 + 续期（同 nonce）
+           EXPIRE 两键 = TTL           // 复用 + 续期（同 nonce）【第十一批改为 RENEW_CLAIM_LUA 条件续期：仅同一 issued 且索引指向观察 nonce 才续期】
            return rec
         else:
            **条件删索引**（仅当当前值 == 本次观察到的 idx 才 DEL）
