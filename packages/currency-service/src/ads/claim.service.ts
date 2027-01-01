@@ -49,6 +49,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../redis/redis.module';
 import { shanghaiDateOf } from '../util/shanghai-date';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from './claim-lua';
+
+export { CONDITIONAL_DEL_CLAIM_INDEX_LUA };
 
 /** issued 态 TTL（⚙️C 逐字；eligible GET 续期同置）。 */
 export const RELIEF_CLAIM_TTL_SECONDS = 900;
@@ -110,6 +113,22 @@ function isClaimRecord(value: unknown): value is ClaimRecord {
     }
   }
   return true;
+}
+
+/** 严格解析 Lua 布尔/计数响应：只接受 0/1（数字或非前导零十进制串），其余抛错。 */
+function parseClaimScriptFlag(raw: unknown): number {
+  let n: number;
+  if (typeof raw === 'number') {
+    n = raw;
+  } else if (typeof raw === 'string' && /^(0|[1-9]\d*)$/.test(raw)) {
+    n = Number(raw);
+  } else {
+    throw new Error('invalid claim script response');
+  }
+  if (!Number.isSafeInteger(n) || (n !== 0 && n !== 1)) {
+    throw new Error('invalid claim script response');
+  }
+  return n;
 }
 
 @Injectable()
@@ -229,19 +248,20 @@ export class ClaimService {
   }
 
   /**
-   * 条件删索引（规格 v1.2 要害裁决逐字）：`WATCH idx → GET → 当前值 === observed ⇒
-   * MULTI DEL EXEC；否则 UNWATCH`。**非条件 DEL 会误删并发胜者刚写入的新索引 ⇒ 同用户
-   * 瞬时双凭证**——两处悬垂 DEL（调用点见 findOrCreate）一律走本方法。
-   * EXEC 被 WATCH 失效拦下（返 null）时同效于「不删」：索引已被对手改写 ⇒ 下一轮 NX 兜底。
+   * 条件删索引（规格 v1.2 要害裁决；第十批改为 Lua 等价物）：仅当索引当前值 === 观察值时
+   * 才删除（`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 单段原子执行，不受连接级 WATCH 交错影响）。
+   * **非条件 DEL 会误删并发胜者刚写入的新索引 ⇒ 同用户瞬时双凭证**——两处悬垂 DEL
+   * （调用点见 findOrCreate）一律走本方法。脚本响应严格解析 0/1；异常由外层包成
+   * `ClaimTransientError`。
    */
   private async conditionalDelIdx(userId: string, observed: string): Promise<void> {
-    await this.redis.watch(idxKey(userId));
-    const current = await this.redis.get(idxKey(userId));
-    if (current === observed) {
-      await this.redis.multi().del(idxKey(userId)).exec();
-    } else {
-      await this.redis.unwatch();
-    }
+    const raw = await this.redis.eval(
+      CONDITIONAL_DEL_CLAIM_INDEX_LUA,
+      1,
+      idxKey(userId),
+      observed,
+    );
+    parseClaimScriptFlag(raw);
   }
 
   /**

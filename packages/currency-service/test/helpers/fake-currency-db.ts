@@ -35,6 +35,7 @@ import {
   RECORDS_RECONCILE_PDK_SQL,
   RECORDS_RECONCILE_SKIPS_SQL,
 } from '../../src/reconcile/records-reconcile.sql';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from '../../src/ads/claim-lua';
 
 export interface FakeAccount {
   ownerType: string;
@@ -1036,7 +1037,7 @@ export class FakeCurrencyDb {
  *    （`exec` 队列内的命令不触发——那是 exec 的原子执行段）。「在 watch 与 exec 之间手动
  *    插入对手操作」即以此为落点（claim.service.test.ts 的两处交错用例各用一个窗口）。
  */
-export type FakeRedisOp = 'get' | 'set' | 'del' | 'scan' | 'expire' | 'watch' | 'unwatch' | 'multi' | 'exec';
+export type FakeRedisOp = 'get' | 'set' | 'del' | 'scan' | 'expire' | 'watch' | 'unwatch' | 'multi' | 'exec' | 'eval';
 
 /**
  * T12：假 Redis 的**共享存储层**（`secondClient()` 与本体同一实例——「同库」就是它）：
@@ -1180,6 +1181,15 @@ export class FakeRedis {
     await pending.fn();
   }
 
+  /** T12/第十批：eval 的 pending 匹配 —— 多 KEYS 时按「任一 KEYS 命中」触发。 */
+  private async runPendingEval(keys: string[]): Promise<void> {
+    const pending = this.pendingBefore;
+    if (pending === null || pending.op !== 'eval') return;
+    if (pending.key !== undefined && !keys.includes(pending.key)) return;
+    if (!pending.repeat) this.pendingBefore = null;
+    await pending.fn();
+  }
+
   /** T12：EXPIRE（键在 ⇒ 1（TTL 记入）；键不在 ⇒ 0——真 Redis 语义）。 */
   async expire(key: string, seconds: number): Promise<number> {
     this.calls.push({ op: 'expire', key, value: String(seconds) });
@@ -1303,5 +1313,27 @@ export class FakeRedis {
     if (this.failKeys.has(key)) throw new Error('redis down（仿真）');
     await this.runPending('del', key);
     return this.applyDel(key);
+  }
+
+  /**
+   * 第十批：Lua eval 的仿真（按导入的脚本文本精确识别；未识别 ⇒ 当场抛）。
+   * 同步原子执行真实脚本语义，内部直接操作共享存储/TTL 表（不调用公开 set/del，
+   * 不产生额外 calls、不触发 set/del 注入），只记一条 `{op:'eval', key, value:script}`。
+   */
+  async eval(script: string, numKeys: number, ...args: unknown[]): Promise<unknown> {
+    const keys = args.slice(0, numKeys).map(String);
+    const argv = args.slice(numKeys);
+    this.calls.push({ op: 'eval', key: keys.join(','), value: script });
+    if (keys.some((k) => this.failKeys.has(k))) throw new Error('redis down（仿真）');
+    await this.runPendingEval(keys);
+    if (script === CONDITIONAL_DEL_CLAIM_INDEX_LUA) {
+      const key = keys[0]!;
+      const observed = argv[0];
+      if (this.shared.get(key) === observed) {
+        return this.applyDel(key);
+      }
+      return 0;
+    }
+    throw new Error(`FakeRedis 未识别的 Lua 脚本：${script.slice(0, 40)}`);
   }
 }

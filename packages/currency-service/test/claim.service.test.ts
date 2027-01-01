@@ -40,6 +40,7 @@ import {
 } from '../src/ads/claim.service';
 import { reliefActionId } from '../src/wallet/wallet.controller';
 import { FakeRedis } from './helpers/fake-currency-db';
+import { CONDITIONAL_DEL_CLAIM_INDEX_LUA } from '../src/ads/claim-lua';
 
 /* ------------------------------------------------------------------ *
  * 键形/记录帮助（规格 §2.6 逐字；**测试侧独立副本** —— 不 import 实现，防两边一起改）
@@ -148,6 +149,45 @@ describe('① FakeRedis 扩展语义（watch/multi/exec/NX/EX/expire；T12 首�
 });
 
 /* ==================================================================== *
+ * ①b 条件删 Lua（第十批）：静态断言 + FakeRedis eval 语义
+ * ==================================================================== */
+
+describe('①b 条件删 Lua 与 FakeRedis eval 语义（第十批）', () => {
+  it('CONDITIONAL_DEL_CLAIM_INDEX_LUA 静态断言：GET 比较当前值 === 观察值才 DEL，否则 return 0', () => {
+    expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain("redis.call('GET', KEYS[1])");
+    expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain('== ARGV[1]');
+    expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain("redis.call('DEL', KEYS[1])");
+    expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toContain('ARGV[1]');
+    expect(CONDITIONAL_DEL_CLAIM_INDEX_LUA).toMatch(/return 0/);
+  });
+
+  it('FakeRedis eval：精确脚本识别（未知脚本抛）、calls 只记一条 eval；等值删/不等保留/缺失 0；failKeys 抛错', async () => {
+    const r = new FakeRedis();
+    await expect(r.eval('not-a-known-script', 1, 'k')).rejects.toThrow(/未识别/);
+
+    await r.set(IDX('u-1'), 'n1', 'EX', 900);
+    r.calls.length = 0;
+    await expect(r.eval(CONDITIONAL_DEL_CLAIM_INDEX_LUA, 1, IDX('u-1'), 'n1')).resolves.toBe(1);
+    expect(r.store.has(IDX('u-1'))).toBe(false);
+    expect(r.ttls.has(IDX('u-1'))).toBe(false);
+    expect(r.calls).toEqual([
+      { op: 'eval', key: IDX('u-1'), value: CONDITIONAL_DEL_CLAIM_INDEX_LUA },
+    ]);
+
+    await r.set(IDX('u-1'), 'winner');
+    await expect(r.eval(CONDITIONAL_DEL_CLAIM_INDEX_LUA, 1, IDX('u-1'), 'ghost')).resolves.toBe(0);
+    expect(r.store.get(IDX('u-1'))).toBe('winner');
+
+    await expect(r.eval(CONDITIONAL_DEL_CLAIM_INDEX_LUA, 1, IDX('u-2'), 'ghost')).resolves.toBe(0);
+
+    r.failKeys.add(IDX('u-1'));
+    await expect(r.eval(CONDITIONAL_DEL_CLAIM_INDEX_LUA, 1, IDX('u-1'), 'winner')).rejects.toThrow(
+      /redis down/,
+    );
+  });
+});
+
+/* ==================================================================== *
  * ② 常量（⚙️C 逐字）
  * ==================================================================== */
 
@@ -241,7 +281,7 @@ describe('③ findOrCreate（复用·续期·悬垂·条件删·竞败补偿）'
     // 注入窗口：下一次 watch 进入时、取快照前——只有「GET 值比对」层能拦（EXEC 失效层救不了）。
     // 对手与真竞窗同形：条件删掉陈旧索引、再落自己的新索引（del + SET NX，先删后写）。
     redis.injectBefore(
-      'watch',
+      'eval',
       async () => {
         await opponent.del(IDX('u-1'));
         await opponent.set(REC(win), recordJson({ date: '2026-10-01' }), 'EX', RELIEF_CLAIM_TTL_SECONDS, 'NX');
@@ -260,21 +300,29 @@ describe('③ findOrCreate（复用·续期·悬垂·条件删·竞败补偿）'
     const opponent = redis.secondClient();
     const win = 'winner-nonce-000000000';
     redis.store.set(IDX('u-1'), 'ghost-nonce-0000000000'); // 悬垂（记录不在）
-    // 注入窗口：下一次 exec 进入时、校验前——值比对已通过（GET 时索引还没被改），只有 EXEC 失效层能拦
-    redis.injectBefore('exec', async () => {
-      // 对手（第二客户端）与真竞窗同形：先删掉陈旧索引、再落自己的新索引
-      await opponent.del(IDX('u-1'));
-      await opponent.set(REC(win), recordJson({ date: '2026-10-01' }), 'EX', RELIEF_CLAIM_TTL_SECONDS, 'NX');
-      await opponent.set(IDX('u-1'), win, 'EX', RELIEF_CLAIM_TTL_SECONDS, 'NX');
-    });
+    // 注入窗口：下一次 eval 进入时、脚本执行前——对手在观察后改写索引（条件删必须按当前值比对，不误删新索引）
+    redis.injectBefore(
+      'eval',
+      async () => {
+        // 对手（第二客户端）与真竞窗同形：先删掉陈旧索引、再落自己的新索引
+        await opponent.del(IDX('u-1'));
+        await opponent.set(REC(win), recordJson({ date: '2026-10-01' }), 'EX', RELIEF_CLAIM_TTL_SECONDS, 'NX');
+        await opponent.set(IDX('u-1'), win, 'EX', RELIEF_CLAIM_TTL_SECONDS, 'NX');
+      },
+      { key: IDX('u-1') },
+    );
 
     const res = await svc.findOrCreate('u-1');
     expect(res).toEqual({ nonce: win, date: '2026-10-01', reused: true });
     expect(redis.store.get(IDX('u-1'))).toBe(win);
     expect([...redis.store.keys()].sort()).toEqual([IDX('u-1'), REC(win)].sort());
-    // 形态钉：条件删走了 WATCH → … → EXEC（非裸 DEL——判别力由对照组实跑自证）
-    expect(redis.calls.some((c) => c.op === 'watch' && c.key === IDX('u-1'))).toBe(true);
-    expect(redis.calls.some((c) => c.op === 'exec')).toBe(true);
+    // 形态钉：条件删走 Lua eval（非裸 DEL——判别力由对照组/交错注入实跑自证）
+    expect(
+      redis.calls.some(
+        (c) => c.op === 'eval' && c.key === IDX('u-1') && c.value === CONDITIONAL_DEL_CLAIM_INDEX_LUA,
+      ),
+    ).toBe(true);
+    expect(redis.calls.some((c) => c.op === 'watch')).toBe(false);
   });
 
   it('竞败补偿：索引 NX 败 ⇒ 自家记录被 DEL（不留无人引用的记录），按胜者复用返回', async () => {
