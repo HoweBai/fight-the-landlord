@@ -13,7 +13,7 @@ import {
 } from '@fight-the-landlord/protocol';
 import { AlipayClient, CHANNEL_CONFIG_ERROR } from '../channel/alipay/client';
 import { fen2yuan } from '../channel/alipay/params';
-import type { ChannelFailure, PaymentChannel, RefundRequest } from '../channel/payment-channel.interface';
+import type { ChannelFailure, ChannelResult, PaymentChannel, RefundData, RefundRequest } from '../channel/payment-channel.interface';
 import { DomainError } from '../http/errors';
 import { UserLockService } from '../locks/user-lock.service';
 import { paymentFundopOldestAgeSeconds, paymentFundopPending, paymentRefundTotal } from '../metrics/payment.metrics';
@@ -69,18 +69,24 @@ import { UNRESOLVED_HOLDING_SQL } from '../withdraw/withdraw.service';
  *  仍未知 ⇒ 刷新标记（缀时刻）；`reviewed_at` 起 **>72h** 停自动（纯人工——手册纪律：驳回前
  *  先核渠道后台）。
  *
- * ─── CAS 失手（渠道已成为事实、但本地行已被他方处置；第十二批对账化）─────────────
- *  渠道成功 → `UPDATE … WHERE refund_no=? AND status='approved'`；affected=0 且现状非 `refunded`
- *  ⇒ 不误置任何态（行保住他方写入的终态）：
- *  - **先** `payment_refund_total{result="cas_miss"}` 计数 + error 级日志（含渠道单号/实际态）；
- *  - **再** try/catch 把 `cas_miss: 渠道退款已成功（channel_refund_no=…）但本地行已被处置为
- *    <current>——需人工对账` 写入 `last_error`（`REFUND_ROLLBACK_LAST_ERROR_SQL` 带守卫：不覆盖已有
- *    `cas_miss:%`；写失败只 warn，不改变返回实际态）；
+ * ─── CAS 失手/本地收口失败（渠道已成为事实、本地未落 refunded；第十二批 + 第十三批对账化）─
+ *  渠道成功 → `UPDATE … WHERE refund_no=? AND status='approved'`（本地收口 CAS 写/`readStatus`/
+ *  `cas_miss` 摘要写各最多 3 次尝试、退避 `[100,300]ms`；不延长渠道退避表）：
+ *  - CAS 写抛错耗尽：尝试 `readStatus`（可能写已提交）——`refunded` ⇒ 幂等成功不计；可读非
+ *    refunded ⇒ 记 `cas_miss` 后返回实际态；读也失败 ⇒ 记 `cas_miss`（`phase=cas_write,
+ *    state=unknown`）后抛原 CAS 错；
+ *  - CAS affected=0：`readStatus` 失败 ⇒ 先 `cas_miss` 计数/日志（`phase=read_status,
+ *    state=unknown`）+ 摘要写，再抛读错；可读非 refunded ⇒ 统一 `cas_miss` 处置并返回实际态；
+ *  - **先** `payment_refund_total{result="cas_miss"}` 计数 + error 日志（含 refund_no/
+ *    `channel_refund_no=`/`phase=`/`state=`），**再** try/catch 写 `cas_miss:` 摘要
+ *    （`REFUND_ROLLBACK_LAST_ERROR_SQL` 守卫不覆盖已有 `cas_miss:%`；摘要写失败 warn，不改变返回实际态）；
  *  - `current==='refunded'` 幂等重放不计 `cas_miss`、不写 note；
  *  - `SELECT_REJECTING_SQL` 排除 `cas_miss:%` 的 `rejecting` 行（退出循环⑦自动回滚，保持
- *    rejecting + 金币冻结 + 占槽转人工，防「渠道已退 + 自动 refund_rb」确定双付）；
- *  - 不自动重退/不自动回滚渠道事实/不自动改本地态；管理页退款视图不返回 `last_error`（runbook
- *    走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`）。
+ *    rejecting + 金币冻结 + 占槽转人工，防「渠道已退 + 自动 refund_rb」确定双付）；`review('reject')`
+ *    claim 后若目标行 `last_error` 以 `cas_miss:` 开头亦**跳过 inline refund_rb**（留 rejecting 转人工）；
+ *  - 不自动重退/不自动重放无标记 approved/不自动回滚渠道事实/不自动改本地态；管理页退款视图不返回
+ *    `last_error`（runbook 走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`；无标记
+ *    approved 滞留人工 SQL 阈值 20 分钟）。
  *  返回**实际态**（管理面「200 返回实际态」口径）。
  *
  * ─── 循环 ⑥⑦⑧（§3.4 + v1.1.4 §3.3）──────────────────────────────────────────
@@ -451,23 +457,97 @@ export class RefundService {
     no: string,
     request: RefundRequest,
   ): Promise<{ done: true; status: PayRefundStatus } | { done: false; failure: ChannelFailure }> {
-    const res = await this.channel.refund(request);
+    let res: ChannelResult<RefundData>;
+    try {
+      res = await this.channel.refund(request);
+    } catch (err) {
+      // 渠道实现可能同步抛错（如签名材质异常，buildSigned 在 execute try 之外）⇒ 按未知失败收口。
+      const message = truncateTo255(err instanceof Error ? err.message : String(err));
+      this.logger.warn(`退款 ${no} 渠道退款调用抛错（按未知失败收口）：${message}`);
+      return {
+        done: false,
+        failure: {
+          ok: false,
+          code: ErrCode.PAY_CHANNEL_ERROR,
+          lastError: message,
+          channelCode: null,
+          channelSubCode: null,
+        },
+      };
+    }
     if (!res.ok) return { done: false, failure: res };
-    const updated = await this.dataSource.query(REFUND_TO_REFUNDED_SQL, [res.data.tradeNo, no]);
-    if (affectedRowsOf(updated, `退款 ${no} approved→refunded`) === 1) {
+    const tradeNo = res.data.tradeNo;
+    let casError: unknown = null;
+    let affected: number | null = null;
+    try {
+      const updated = await retryLocalWrite(() =>
+        this.dataSource.query(REFUND_TO_REFUNDED_SQL, [tradeNo, no]),
+      );
+      affected = affectedRowsOf(updated, `退款 ${no} approved→refunded`);
+    } catch (err) {
+      casError = err;
+    }
+    if (casError === null && affected === 1) {
       return { done: true, status: 'refunded' };
     }
-    // CAS 失手：渠道退款已成为事实，但本地行已被他方处置（见类头「CAS 失手」）。
-    const current = await this.readStatus(no);
+    if (casError !== null) {
+      // CAS 写抛错：先尝试读实际态（写可能已提交/被并发处置/DB 仍坏）。
+      let current: PayRefundStatus | null = null;
+      try {
+        current = await this.readStatusWithRetry(no);
+      } catch {
+        // 读也失败 ⇒ state=unknown
+      }
+      if (current === 'refunded') {
+        this.logger.warn(`退款 ${no} 本地回写曾抛错但现状已为 refunded（按幂等成功处理）`);
+        return { done: true, status: 'refunded' };
+      }
+      const state = current ?? 'unknown';
+      const note = truncateTo255(
+        `${REFUND_CAS_MISS_MARKER} 渠道退款已成功（channel_refund_no=${tradeNo ?? 'null'}）但本地 approved→refunded 写入失败（phase=cas_write, state=${state}）——需人工对账`,
+      );
+      await this.recordChannelSuccessLocalFail(no, 'cas_write', state, note);
+      if (current !== null) return { done: true, status: current };
+      throw casError;
+    }
+    // CAS 失手（affected=0）：渠道退款已成为事实，但本地行已被他方处置（见类头「CAS 失手」）。
+    let current: PayRefundStatus;
+    try {
+      current = await this.readStatusWithRetry(no);
+    } catch (err) {
+      const note = truncateTo255(
+        `${REFUND_CAS_MISS_MARKER} 渠道退款已成功（channel_refund_no=${tradeNo ?? 'null'}）但本地状态读取失败（phase=read_status, state=unknown）——需人工对账`,
+      );
+      await this.recordChannelSuccessLocalFail(no, 'read_status', 'unknown', note);
+      throw err;
+    }
     if (current === 'refunded') return { done: true, status: 'refunded' }; // 幂等重放面（他方已落同一事实）
     const note = truncateTo255(
-      `${REFUND_CAS_MISS_MARKER} 渠道退款已成功（channel_refund_no=${res.data.tradeNo ?? 'null'}）但本地行已被处置为 ${current}——需人工对账`,
+      `${REFUND_CAS_MISS_MARKER} 渠道退款已成功（channel_refund_no=${tradeNo ?? 'null'}）但本地行已被处置为 ${current}（phase=cas_miss, state=${current}）——需人工对账`,
     );
-    // 先计数 + error 日志（即使后续 DB 摘要写失败，也必触发 PaymentRefundCasMiss 告警）。
+    await this.recordChannelSuccessLocalFail(no, 'cas_miss', current, note);
+    return { done: true, status: current };
+  }
+
+  /**
+   * 渠道已成功但本地收口失败（CAS 失手/写失败/状态读失败，第十三批）：
+   * **先**计数 + error 日志（即使后续 DB 摘要写失败也必触发 PaymentRefundCasMiss 告警），再
+   * 有界重试写 `cas_miss:` 对账摘要（写失败只 warn，不改变返回实际态）。
+   */
+  private async recordChannelSuccessLocalFail(
+    no: string,
+    phase: 'cas_write' | 'read_status' | 'cas_miss',
+    state: string,
+    note: string,
+  ): Promise<void> {
     paymentRefundTotal.labels('cas_miss').inc();
-    this.logger.error(`🔴 退款 ${no} CAS 失手：${note}`);
+    this.logger.error(
+      `🔴 退款 ${no} CAS 失手/本地收口失败（phase=${phase}, state=${state}）：${note}`,
+    );
     try {
-      await this.dataSource.query(REFUND_ROLLBACK_LAST_ERROR_SQL, [note, no]);
+      await retryLocalWrite(() =>
+        this.dataSource.query(REFUND_ROLLBACK_LAST_ERROR_SQL, [note, no]),
+      );
     } catch (err) {
       this.logger.warn(
         `退款 ${no} CAS 失手对账摘要写入失败（不阻断返回实际态）: ${
@@ -475,7 +555,11 @@ export class RefundService {
         }`,
       );
     }
-    return { done: true, status: current };
+  }
+
+  /** 有界重试读现状（第十三批；供 sendRefund 与退避复核共用）。 */
+  private async readStatusWithRetry(refundNo: string): Promise<PayRefundStatus> {
+    return retryLocalWrite(() => this.readStatus(refundNo));
   }
 
   /* ─────────────────────────────── 管理写面 ─────────────────────────────────── */
@@ -520,7 +604,16 @@ export class RefundService {
       throw await this.stateConflict(refundNo, 'reject');
     }
     paymentRefundTotal.labels('rejected').inc();
-    await this.applyRollback(await this.loadRefundTarget(refundNo), { countRetry: false });
+    const target = await this.loadRefundTarget(refundNo);
+    const lastError = typeof target.last_error === 'string' ? target.last_error : null;
+    if (lastError !== null && lastError.startsWith(REFUND_CAS_MISS_MARKER)) {
+      // 第十三批：渠道已成功但本地收口失败的线索行——禁止 inline refund_rb（会回币而渠道已退=双付）。
+      this.logger.error(
+        `退款 ${refundNo} 命中 cas_miss 对账线索 ⇒ 跳过自动 refund_rb（留 rejecting 转人工）`,
+      );
+    } else {
+      await this.applyRollback(target, { countRetry: false });
+    }
     const status = await this.readStatus(refundNo);
     await this.refreshRefundGauges();
     return { refundNo, status };
@@ -690,9 +783,9 @@ export const SELECT_REJECTING_SQL =
 export const SELECT_APPROVED_UNKNOWN_SQL =
   "SELECT `refund_no`, `order_no`, `amount_fen`, `reason`, `channel_out_request_no` FROM `payment_refunds` WHERE `status` = 'approved' AND `last_error` LIKE 'unknown:%' AND `reviewed_at` > NOW(3) - INTERVAL 72 HOUR ORDER BY `created_at` ASC, `id` ASC";
 
-/** 单行读（渠道调用素材；审驳回回滚目标同用）。参数 `[no]`。 */
+/** 单行读（渠道调用素材 + 审驳回 `cas_miss:` 守卫投影；第十三批增 `last_error`）。参数 `[no]`。 */
 export const SELECT_REFUND_TARGET_SQL =
-  'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `amount_fen`, `reason`, `channel_out_request_no` FROM `payment_refunds` WHERE `refund_no` = ?';
+  'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `amount_fen`, `reason`, `channel_out_request_no`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?';
 
 /** 现状读（15009 message 素材 + 退避复核）。参数 `[no]`。 */
 export const SELECT_REFUND_STATUS_SQL =
@@ -778,12 +871,13 @@ interface RollbackTargetRow {
   coins?: unknown;
 }
 
-/** 渠道调用素材行（单行读全列）。 */
+/** 渠道调用素材行（单行读全列 + 审驳回 cas_miss 守卫线索）。 */
 interface RefundTargetRow extends RollbackTargetRow {
   order_no?: unknown;
   amount_fen?: unknown;
   reason?: unknown;
   channel_out_request_no?: unknown;
+  last_error?: unknown;
 }
 
 /** 循环⑧候选行（v1.1.4；`refundRequestOf` 消费的最小素材面——与 RefundTargetRow 同形子集）。 */
@@ -860,6 +954,28 @@ function toPayRefundInfo(row: RefundMineRow): PayRefundInfo {
 /** 出站退避等待（纯 `setTimeout` ⇒ vitest fake timers 可驱动）。 */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 渠道成功后的本地收口/摘要写有界重试退避（第十三批；总尝试 = 1 + 本表长度，不新增配置键）。
+ * 不延长渠道退避表；所有经过本重试的用例须用 fake timers。
+ */
+export const REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS: readonly number[] = [100, 300];
+
+/** 本地收口写/读的有界重试（最多 3 次；退避 100/300ms；耗尽抛最后错误）。 */
+async function retryLocalWrite<T>(op: () => Promise<T>): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS.length; attempt += 1) {
+    try {
+      return await op();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS.length) {
+        await sleep(REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS[attempt]!);
+      }
+    }
+  }
+  throw lastErr;
 }
 
 /** ⚙️4：单号随机段（base36 6 位；`randomInt` 无模偏差）。 */

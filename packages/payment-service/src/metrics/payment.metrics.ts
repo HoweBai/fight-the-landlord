@@ -17,7 +17,7 @@
  *  `payment_order_pending{state}`（pending_pay/paid_uncredited）·
  *  `payment_fundop_pending{op}`（pay/withdraw_hold/withdraw_rb/refund_hold/refund_rb）·
  *  `payment_fundop_oldest_age_seconds{op}` · `payment_fundop_retry_total{op}` ·
- *  `payment_refund_total{result}`（applied/approved/rejected/channel_fail/cas_miss）·
+ *  `payment_refund_total{result}`（applied/approved/rejected/channel_fail/cas_miss；第十三批 cas_miss 含渠道成功后本地写/读失败）·
  *  `payment_withdraw_pending{state}`（pending/approved）·
  *  `payment_withdraw_oldest_age_seconds{state}` ·
  *  `payment_outbound_fail_total{api}`（wap_pay/query/refund/close）·
@@ -123,7 +123,7 @@ export const paymentFundopRetryTotal: ReturnType<typeof createCounter> = createC
 );
 
 /**
- * `payment_refund_total{result}`（§2.6·6；`result` ∈ `applied/approved/rejected/channel_fail/cas_miss`——第十二批新增 `cas_miss`：渠道退款已成功但本地 CAS `approved→refunded` 失手且实际态非 refunded ⇒ 需人工对账；`refunded` 幂等重放不计）。
+ * `payment_refund_total{result}`（§2.6·6；`result` ∈ `applied/approved/rejected/channel_fail/cas_miss`——第十二批新增 `cas_miss`；第十三批语义扩写为**渠道退款已成功但本地未落 `refunded`**：CAS `approved→refunded` 失手且实际态非 refunded、CAS 写抛错耗尽后仍非 refunded、或 `readStatus` 抛错（`last_error` 含 `phase=cas_write|read_status|cas_miss`/`state=`，本地收口 CAS 写/状态读/摘要写各最多 3 次尝试退避 `[100,300]ms`）；`refunded` 幂等重放不计）。
  *
  * **写点 = T11 `refund/refund.service.ts`**（每笔退款在其生命周期的四个事件点各恰一计）：
  *  - `applied`  —— 申请**受理**（行已落库；含 hold 明确失败 ⇒ `failed` 的行——申请动作发生过）；
@@ -134,7 +134,7 @@ export const paymentFundopRetryTotal: ReturnType<typeof createCounter> = createC
  */
 export const paymentRefundTotal: ReturnType<typeof createCounter> = createCounter(
   'payment_refund_total',
-  'Refund lifecycle events by result (applied / approved / rejected / channel_fail / cas_miss)',
+  'Refund lifecycle events by result (applied / approved / rejected / channel_fail / cas_miss; cas_miss includes channel-success local finalize failures: cas_write/read_status)',
   ['result'],
 );
 

@@ -77,6 +77,7 @@ import {
   REFUND_FUNDOP_STATS_SQL,
   REFUND_HOLD_TO_FAILED_SQL,
   REFUND_HOLD_TO_PENDING_SQL,
+  REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS,
   REFUND_REJECT_CLAIM_SQL,
   REFUND_RETRY_BACKOFF_MS,
   REFUND_ROLLBACK_LAST_ERROR_SQL,
@@ -173,9 +174,9 @@ describe('① SQL 常量全文钉（规格 §3.3 状态机逐字；单测钉全�
     expect(REFUND_UNKNOWN_MARKER).toBe('unknown:');
   });
 
-  it('单行读（渠道调用素材）与现状读（15009 message 素材）', () => {
+  it('单行读（渠道调用素材 + last_error 守卫投影）与现状读（15009 message 素材）', () => {
     expect(SELECT_REFUND_TARGET_SQL).toBe(
-      'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `amount_fen`, `reason`, `channel_out_request_no` FROM `payment_refunds` WHERE `refund_no` = ?',
+      'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `amount_fen`, `reason`, `channel_out_request_no`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?',
     );
     expect(SELECT_REFUND_STATUS_SQL).toBe('SELECT `status` FROM `payment_refunds` WHERE `refund_no` = ?');
   });
@@ -272,10 +273,31 @@ class FakeRefundDb {
   noDupInjections = 0;
   /** 注入点：>0 ⇒ 下一次槽预检「看不见」在途行（模拟毫秒竞态面，验 UK 兜底）。 */
   blindSlotChecks = 0;
-  /** 注入点：非 null ⇒ 下一次 REFUND_ROLLBACK_LAST_ERROR_SQL 写入抛错（M3 对账线索写失败取证）。 */
+  /** 注入点：非 null ⇒ REFUND_ROLLBACK_LAST_ERROR_SQL 写入持续抛错（M3 对账线索写失败取证）。 */
   failLastErrorWrite: Error | null = null;
+  /** 注入点：按 SQL（+可选参数谓词）抛错队列（第十三批本地收口故障注入）。 */
+  readonly sqlFailures: Array<{
+    sql: string;
+    error: Error;
+    remaining: number;
+    match?: (params: unknown[]) => boolean;
+  }> = [];
   private nextId = 1;
   private readonly tail = new Map<string, Promise<void>>();
+
+  injectSqlFailure(
+    sql: string,
+    error: Error,
+    times = 1,
+    match?: (params: unknown[]) => boolean,
+  ): void {
+    this.sqlFailures.push({
+      sql,
+      error,
+      remaining: times,
+      ...(match === undefined ? {} : { match }),
+    });
+  }
 
   get dataSource(): DataSource {
     return this as unknown as DataSource;
@@ -340,6 +362,15 @@ class FakeRefundDb {
     this.queries.push({ sql, params });
     const nowMs = this.now.getTime();
     const refundBy = (no: unknown): FakeRefundRow | undefined => this.rows.find((r) => r.refund_no === no);
+
+    for (const failure of this.sqlFailures) {
+      if (failure.sql !== sql) continue;
+      if (failure.match && !failure.match(params)) continue;
+      if (failure.remaining === Number.POSITIVE_INFINITY || failure.remaining > 0) {
+        if (Number.isFinite(failure.remaining)) failure.remaining -= 1;
+        throw failure.error;
+      }
+    }
 
     switch (sql) {
       case SELECT_ORDER_FOR_REFUND_SQL: {
@@ -462,9 +493,7 @@ class FakeRefundDb {
       }
       case REFUND_ROLLBACK_LAST_ERROR_SQL: {
         if (this.failLastErrorWrite !== null) {
-          const err = this.failLastErrorWrite;
-          this.failLastErrorWrite = null;
-          throw err;
+          throw this.failLastErrorWrite;
         }
         const row = refundBy(params[1]);
         if (!row) return { affectedRows: 0 };
@@ -523,6 +552,7 @@ class FakeRefundDb {
                 amount_fen: row.amount_fen,
                 reason: row.reason,
                 channel_out_request_no: row.channel_out_request_no,
+                last_error: row.last_error,
               },
             ]
           : [];
@@ -1219,6 +1249,9 @@ describe('⑪ approve 渠道失败：就地退避 1s→5s→30s→2m→10m（六
       const svc = makeService(db, client, channel);
 
       const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+
+      pending.catch(() => undefined);
       await vi.advanceTimersByTimeAsync(0);
       expect(refund).toHaveBeenCalledTimes(1); // 初始 1 发（同步先试）
       for (const [i, wait] of REFUND_RETRY_BACKOFF_MS.entries()) {
@@ -1258,6 +1291,9 @@ describe('⑪ approve 渠道失败：就地退避 1s→5s→30s→2m→10m（六
       const svc = makeService(db, client, channel);
 
       const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+
+      pending.catch(() => undefined);
       await vi.runAllTimersAsync(); // 退避链整体放行（穷尽）
       const res = await pending;
 
@@ -1290,6 +1326,9 @@ describe('⑪ approve 渠道失败：就地退避 1s→5s→30s→2m→10m（六
       const svc = makeService(db, client, channel);
 
       const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+
+      pending.catch(() => undefined);
       await vi.runAllTimersAsync();
       const res = await pending;
 
@@ -1338,6 +1377,9 @@ describe('⑪ approve 渠道失败：就地退避 1s→5s→30s→2m→10m（六
       const svc = makeService(db, client, channel);
 
       const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+
+      pending.catch(() => undefined);
       await vi.advanceTimersByTimeAsync(0);
       expect(refund).toHaveBeenCalledTimes(1);
 
@@ -1537,25 +1579,65 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
     }
   });
 
-  it('守卫行为：已有 cas_miss 的 last_error 不被 rb 失败摘要覆盖；null/普通摘要仍正常写入', async () => {
+  it('守卫行为（第十三批）：approved+cas_miss 驳回跳过 inline rb；普通行仍回滚并写失败摘要；成功路径对照', async () => {
+    // 失败路径：plainRow 的 rb 抛错 ⇒ 仍 rejecting + last_error 普通摘要；casRow 零 rb。
+    {
+      const db = new FakeRefundDb();
+      const casRow = db.seedRefund({ status: 'approved', last_error: 'cas_miss: 既有对账线索' });
+      const plainRow = db.seedRefund({ status: 'approved', last_error: null });
+      const { client, apply } = makeClient({
+        apply: async () => {
+          throw new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试');
+        },
+      });
+      const svc = makeService(db, client);
+
+      expect((await svc.review(ADMIN, casRow.refund_no, { action: 'reject' })).status).toBe('rejecting');
+      expect(casRow.status).toBe('rejecting');
+      expect(casRow.active_slot).toBe(1);
+      expect(casRow.last_error).toBe('cas_miss: 既有对账线索');
+
+      expect((await svc.review(ADMIN, plainRow.refund_no, { action: 'reject' })).status).toBe('rejecting');
+      expect(plainRow.status).toBe('rejecting');
+      expect(plainRow.active_slot).toBe(1);
+      expect(plainRow.last_error).toBe('服务暂时不可用，请稍后重试');
+      expect(apply).toHaveBeenCalledTimes(1); // 仅 plainRow；casRow 零 rb
+      expect(apply.mock.calls[0]![0].refId).toBe(plainRow.refund_no);
+    }
+    // 成功路径对照：无标记行驳回 ⇒ rejected（apply 成功）；cas_miss 行仍零 rb/rejecting。
+    {
+      const db = new FakeRefundDb();
+      const casRow = db.seedRefund({ status: 'approved', last_error: 'cas_miss: 既有对账线索' });
+      const plainRow = db.seedRefund({ status: 'pending', last_error: null });
+      const { client, apply } = makeClient();
+      const svc = makeService(db, client);
+      expect((await svc.review(ADMIN, casRow.refund_no, { action: 'reject' })).status).toBe('rejecting');
+      expect(casRow.status).toBe('rejecting');
+      expect(casRow.last_error).toBe('cas_miss: 既有对账线索');
+      expect(apply).toHaveBeenCalledTimes(0);
+      expect((await svc.review(ADMIN, plainRow.refund_no, { action: 'reject' })).status).toBe('rejected');
+      expect(plainRow.status).toBe('rejected');
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(apply.mock.calls[0]![0].refId).toBe(plainRow.refund_no);
+    }
+  });
+
+  it('CAS 失手重复写不覆盖既有 cas_miss 线索（守卫 SQL 行为）', async () => {
     const db = new FakeRefundDb();
-    const casRow = db.seedRefund({ status: 'approved', last_error: 'cas_miss: 既有对账线索' });
-    const plainRow = db.seedRefund({ status: 'approved', last_error: null });
-    const { client, apply } = makeClient({
-      apply: async () => {
-        throw new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试');
+    const row = db.seedRefund({ status: 'pending', last_error: 'cas_miss: 既有对账线索' });
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'rejected';
+        row.active_slot = null;
+        return okRefund('2026100622001800999');
       },
     });
-    const svc = makeService(db, client);
-
-    expect((await svc.review(ADMIN, casRow.refund_no, { action: 'reject' })).status).toBe('rejecting');
-    expect(casRow.status).toBe('rejecting');
-    expect(casRow.active_slot).toBe(1);
-    expect(casRow.last_error).toBe('cas_miss: 既有对账线索');
-
-    expect((await svc.review(ADMIN, plainRow.refund_no, { action: 'reject' })).status).toBe('rejecting');
-    expect(plainRow.last_error).toBe('服务暂时不可用，请稍后重试');
-    expect(apply).toHaveBeenCalledTimes(2);
+    const svc = makeService(db, client, channel);
+    const res = await svc.review(ADMIN, row.refund_no, { action: 'approve' });
+    expect(res.status).toBe('rejected');
+    expect(row.last_error).toBe('cas_miss: 既有对账线索');
+    expect(await refundTotal('cas_miss')).toBe(1);
   });
 
   it('CAS 失手 note 截断两档：常规含人工；超长渠道单号 length=255 保留前缀、不含人工', async () => {
@@ -1587,6 +1669,319 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
     expect(longRow.last_error).toContain('99999999');
     expect(longRow.last_error).not.toContain('人工');
     expect(await refundTotal('cas_miss')).toBe(2);
+  });
+});
+
+/* ======================================================================== *
+ * ⑫b 第十三批：渠道成功后本地收口失败（重试/观测/标记）+ reject inline 守卫
+ * ======================================================================== */
+describe('⑫b 本地收口失败（S2 第十三批）：有界重试/观测/标记/守卫', () => {
+  const withFakeTimers = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    vi.useFakeTimers();
+    try {
+      return await fn();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const logsOf = (spy: { mock: { calls: unknown[][] } }): string =>
+    spy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+
+  it('退避常量与 CAS 写失败 1 次重试恢复：退避 100ms 后第 2 次成功 ⇒ refunded 无 cas_miss', async () => {
+    expect(REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS).toEqual([100, 300]);
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('db transient'), 1);
+    const { client } = makeClient();
+    const { channel } = makeChannel();
+    const svc = makeService(db, client, channel);
+
+    const res = await withFakeTimers(async () => {
+      const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+      pending.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      return pending;
+    });
+    expect(res.status).toBe('refunded');
+    expect(row.status).toBe('refunded');
+    expect(row.last_error).toBeNull();
+    expect(row.channel_refund_no).toBe('2026100622001688');
+    expect(await refundTotal('cas_miss')).toBeUndefined();
+    expect(db.queries.filter((q) => q.sql === REFUND_TO_REFUNDED_SQL)).toHaveLength(2);
+  });
+
+  it('CAS 写持续失败 + readStatus 可读 rejected：3 次 CAS + 1 次读；cas_miss 计数/日志/标记/返回实际态', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('cas write down'), Infinity);
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'rejected';
+        row.active_slot = null;
+        return okRefund('2026100622001810001');
+      },
+    });
+    const svc = makeService(db, client, channel);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const res = await withFakeTimers(async () => {
+        const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+        pending.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        return pending;
+      });
+      expect(res.status).toBe('rejected');
+      expect(row.status).toBe('rejected');
+      expect(row.channel_refund_no).toBeNull();
+      expect(row.last_error).toMatch(/^cas_miss: /);
+      expect(row.last_error).toContain('2026100622001810001');
+      expect(row.last_error).toContain('phase=cas_write');
+      expect(row.last_error).toContain('state=rejected');
+      expect(row.last_error).toContain('人工');
+      expect(await refundTotal('cas_miss')).toBe(1);
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('CAS 失手');
+      expect(logs).toContain(row.refund_no);
+      expect(logs).toContain('channel_refund_no=2026100622001810001');
+      expect(logs).toContain('phase=cas_write');
+      expect(logs).toContain('state=rejected');
+      expect(logs).not.toMatch(/password|secret|token|13800000000/i);
+      expect(db.queries.filter((q) => q.sql === REFUND_TO_REFUNDED_SQL)).toHaveLength(3);
+      expect(db.queries.filter((q) => q.sql === SELECT_REFUND_STATUS_SQL)).toHaveLength(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('CAS 写持续失败 + readStatus 瞬时失败 2 次：3 次读取（退避 100/300）后得 rejected', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('cas write down'), Infinity);
+    db.injectSqlFailure(SELECT_REFUND_STATUS_SQL, new Error('read down'), 2);
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'rejected';
+        row.active_slot = null;
+        return okRefund('2026100622001810002');
+      },
+    });
+    const svc = makeService(db, client, channel);
+    const res = await withFakeTimers(async () => {
+      const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+      pending.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      return pending;
+    });
+    expect(res.status).toBe('rejected');
+    expect(row.last_error).toMatch(/^cas_miss: /);
+    expect(row.last_error).toContain('phase=cas_write');
+    expect(row.last_error).toContain('state=rejected');
+    expect(await refundTotal('cas_miss')).toBe(1);
+    expect(db.queries.filter((q) => q.sql === SELECT_REFUND_STATUS_SQL)).toHaveLength(3);
+  });
+
+  it('CAS 写持续失败 + readStatus 持续失败：标记 cas_write/unknown 后抛原 CAS 错；写标记失败 warn', async () => {
+    // 标记写成功落库
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending' });
+      db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('cas write down'), Infinity);
+      db.injectSqlFailure(SELECT_REFUND_STATUS_SQL, new Error('read down'), Infinity);
+      const { client } = makeClient();
+      const { channel } = makeChannel();
+      const svc = makeService(db, client, channel);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        await expect(
+          withFakeTimers(async () => {
+            const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+            pending.catch(() => undefined);
+            await vi.runAllTimersAsync();
+            return pending;
+          }),
+        ).rejects.toThrow('cas write down');
+        expect(row.status).toBe('approved');
+        expect(row.last_error).toMatch(/^cas_miss: /);
+        expect(row.last_error).toContain('phase=cas_write');
+        expect(row.last_error).toContain('state=unknown');
+        expect(await refundTotal('cas_miss')).toBe(1);
+        const logs = logsOf(errSpy);
+        expect(logs).toContain('CAS 失手');
+        expect(logs).toContain('phase=cas_write');
+        expect(logs).toContain('state=unknown');
+        expect(logs).toContain(row.refund_no);
+      } finally {
+        errSpy.mockRestore();
+      }
+    }
+    // 标记写也失败：warn；仍 cas_miss 计数/返回/抛错
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending' });
+      db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('cas write down'), Infinity);
+      db.injectSqlFailure(SELECT_REFUND_STATUS_SQL, new Error('read down'), Infinity);
+      db.injectSqlFailure(REFUND_ROLLBACK_LAST_ERROR_SQL, new Error('marker down'), Infinity);
+      const { client } = makeClient();
+      const { channel } = makeChannel();
+      const svc = makeService(db, client, channel);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      const warnSpy = vi.spyOn(svc['logger'], 'warn').mockImplementation(() => undefined);
+      try {
+        await expect(
+          withFakeTimers(async () => {
+            const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+            pending.catch(() => undefined);
+            await vi.runAllTimersAsync();
+            return pending;
+          }),
+        ).rejects.toThrow('cas write down');
+        expect(row.last_error).toBeNull();
+        expect(await refundTotal('cas_miss')).toBe(2);
+        expect(logsOf(errSpy)).toContain('CAS 失手');
+        expect(logsOf(warnSpy)).toContain('CAS 失手对账摘要写入失败');
+      } finally {
+        errSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    }
+  });
+
+  it('CAS 写抛错后 readStatus=refunded ⇒ 幂等成功（不计 cas_miss、不写 last_error、warn）', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(REFUND_TO_REFUNDED_SQL, new Error('commit response lost'), Infinity);
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'refunded';
+        row.active_slot = 1;
+        return okRefund('2026100622001810003');
+      },
+    });
+    const svc = makeService(db, client, channel);
+    const warnSpy = vi.spyOn(svc['logger'], 'warn').mockImplementation(() => undefined);
+    try {
+      const res = await withFakeTimers(async () => {
+        const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+        pending.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        return pending;
+      });
+      expect(res.status).toBe('refunded');
+      expect(row.status).toBe('refunded');
+      expect(row.last_error).toBeNull();
+      expect(await refundTotal('cas_miss')).toBeUndefined();
+      expect(logsOf(warnSpy)).toContain('按幂等成功处理');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('CAS affected=0 + readStatus 抛错：先 cas_miss(read_status/unknown) 计数/日志/标记，再抛读错', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(SELECT_REFUND_STATUS_SQL, new Error('status read down'), Infinity);
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'rejected';
+        row.active_slot = null;
+        return okRefund('2026100622001810004');
+      },
+    });
+    const svc = makeService(db, client, channel);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      await expect(
+        withFakeTimers(async () => {
+          const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+          pending.catch(() => undefined);
+          await vi.runAllTimersAsync();
+          return pending;
+        }),
+      ).rejects.toThrow('status read down');
+      expect(row.status).toBe('rejected');
+      expect(row.channel_refund_no).toBeNull();
+      expect(row.last_error).toMatch(/^cas_miss: /);
+      expect(row.last_error).toContain('phase=read_status');
+      expect(row.last_error).toContain('state=unknown');
+      expect(row.last_error).toContain('2026100622001810004');
+      expect(await refundTotal('cas_miss')).toBe(1);
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('CAS 失手');
+      expect(logs).toContain('phase=read_status');
+      expect(logs).toContain('state=unknown');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('CAS 失手摘要写失败 1 次重试恢复：第 2 次落库、无失败 warn', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(REFUND_ROLLBACK_LAST_ERROR_SQL, new Error('marker transient'), 1);
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async () => {
+        row.status = 'rejected';
+        row.active_slot = null;
+        return okRefund('2026100622001810005');
+      },
+    });
+    const svc = makeService(db, client, channel);
+    const warnSpy = vi.spyOn(svc['logger'], 'warn').mockImplementation(() => undefined);
+    try {
+      const res = await withFakeTimers(async () => {
+        const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+
+        pending.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        return pending;
+      });
+      expect(res.status).toBe('rejected');
+      expect(row.last_error).toMatch(/^cas_miss: /);
+      expect(row.last_error).toContain('2026100622001810005');
+      expect(await refundTotal('cas_miss')).toBe(1);
+      expect(logsOf(warnSpy)).not.toContain('CAS 失手对账摘要写入失败');
+      expect(db.queries.filter((q) => q.sql === REFUND_ROLLBACK_LAST_ERROR_SQL)).toHaveLength(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('review reject 命中 cas_miss 线索：跳过 inline refund_rb（零 apply/保持 rejecting/槽/标记/返回 rejecting）', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({
+      status: 'approved',
+      last_error: 'cas_miss: 渠道退款已成功（channel_refund_no=2026100622001810006）但本地 approved→refunded 写入失败（phase=cas_write, state=approved）——需人工对账',
+    });
+    const { client, apply } = makeClient();
+    const svc = makeService(db, client);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const res = await svc.review(ADMIN, row.refund_no, { action: 'reject' });
+      expect(res.status).toBe('rejecting');
+      expect(row.status).toBe('rejecting');
+      expect(row.active_slot).toBe(1);
+      expect(row.last_error).toContain('channel_refund_no=2026100622001810006');
+      expect(apply).not.toHaveBeenCalled();
+      expect(logsOf(errSpy)).toContain('跳过自动 refund_rb');
+      // 循环⑦不回滚 cas_miss rejecting 行
+      expect(await svc.rollbackRecovery()).toBe(0);
+      expect(apply).not.toHaveBeenCalled();
+      expect(row.status).toBe('rejecting');
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 
