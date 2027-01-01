@@ -82,7 +82,7 @@
 - **不做**管理页独立的「紧急止血控制台/一键操作面板」：本期只在配置中心增加一个页签，复用既有保存/草稿还原/审计。
 - **不做**自动恢复（定时关闭）、维护公告文案配置、自定义维护页；维护提示文案固定。
 - 不改动任何玩法规则、支付/退款/提现流程、数据库表结构（只增一个配置种子迁移、两行种子）。
-- ~~**不做**「配置中心不可达时维护闸 fail-closed」或 break-glass 环境变量（登记为后续可选项，见 §8 H2）；~~ **【2027-01-01 第九批（非增长）已补 break-glass】** 新增 `SITE_MAINTENANCE_FAIL_CLOSED`（严格真值；仅快照 `null` 且真值时按维护拦截，拿到快照后以快照为准；compose/k8s 透传；见 `2027-01-01-batch9-consistency-funding-breakglass-design.md` 与 playbook）。其余不做项不变；
+- ~~**不做**「配置中心不可达时维护闸 fail-closed」或 break-glass 环境变量（登记为后续可选项，见 §8 H2）；~~ **【2027-01-01 第九批（非增长）已补 break-glass】** 新增 `SITE_MAINTENANCE_FAIL_CLOSED`（严格真值；仅快照 `null` 且真值时按维护拦截，拿到快照后以快照为准；compose/k8s 透传；见 `2027-01-01-batch9-consistency-funding-breakglass-design.md` 与 playbook）。其余不做项不变；**【2027-01-01 第十批注记】同类冷启 fail-open 亦已补齐 break-glass**：注册闸 `AUTH_REGISTER_FAIL_CLOSED`（user-service）、端闸按端两个独立 env `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED`（api-gateway）；均仅快照 `null` 且严格真值时拦截、快照到达以快照为准、有 last-good 忽略 env；compose/k8s 已透传；详见 `2027-01-01-batch10-session-rotate-claim-lua-failclosed-design.md` 与 playbook。
   维护闸不是安全边界。
 
 ---
@@ -257,7 +257,7 @@
 
 | 场景 | 行为 |
 |---|---|
-| config-service 冷启动不可达（网关/用户服务尚未拿到快照） | 维护按 `false`、注册按 `true`（保持现有行为）；不因配置中心故障扩大事故。⚠️ Pod 重启/HPA 扩容期间同理 ⇒ 维护开启时避免滚动发布/扩缩容（playbook）。**【第九批】api-gateway 维护闸可设 `SITE_MAINTENANCE_FAIL_CLOSED=1`：仅快照 `null` 时按维护拦截、拿到快照后以快照为准（注册闸仍不在此 env 范围）** |
+| config-service 冷启动不可达（网关/用户服务尚未拿到快照） | 维护按 `false`、注册按 `true`（保持现有行为）；不因配置中心故障扩大事故。⚠️ Pod 重启/HPA 扩容期间同理 ⇒ 维护开启时避免滚动发布/扩缩容（playbook）。**【第九批】api-gateway 维护闸可设 `SITE_MAINTENANCE_FAIL_CLOSED=1`：仅快照 `null` 时按维护拦截、拿到快照后以快照为准（注册闸仍不在此 env 范围）** **【第十批】另增：注册闸 `AUTH_REGISTER_FAIL_CLOSED`（user-service，仅快照 null 且真值 ⇒ 注册 403/11008）、端闸按端两个独立 env `CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`（api-gateway，仅快照 null 且对应端真值 ⇒ 该端 10008；保留两键独立）；均快照到达以快照为准、有 last-good 忽略 env；env 未设/空串/非法维持本表默认** |
 | 维护已开启，随后 config-service 抖动/拉取失败 | last-good 快照继续执法，维护不失效；配置中心恢复后按安全网/推送刷新 |
 | 并发刷新乱序返回旧快照 | `cell.version < 该 key 已应用版本` ⇒ 跳过该 cell（同版本允许刷新）；已有快照且无任何 key 可应用 ⇒ warn 并保留旧快照，不回退维护/注册状态（D16 终态按 key 口径；历史注记：v1.1 初稿为全局 `res.version < appliedVersion`，2026-12-26 代码审查已订正；其他服务同类竞态由 2026-12-31 第六批补齐后关闭） |
 | 配置键被写成非法值（字符串数字等） | 写入侧 `parseStrictBoolean` 拒绝；读取侧非 boolean 按默认值 |
@@ -284,7 +284,7 @@
 5. **注册闸放置过晚造成副作用**：必须在加锁/查库/绑码/发币之前拒绝；测试断言零副作用。
 6. **误以为 WS>8000 已自动保护**：文档/roadmap 明示「只告警 + HPA + 人工」；alert runbook 指向 playbook。
 7. **配置快照竞态（H1）**：D16 在网关与 user-service 加按 key 版本单调守卫并测乱序；其他服务同类竞态（payment / room / robot / currency 四服务；config-service 仅为发布方、无副本——历史注记：v1.1 曾误写「config 副本」）作为后续项登记，不阻塞本设计。**2026-12-31 第六批已全部补齐并关闭该残余**（见 `docs/superpowers/specs/2026-12-31-config-cache-consistency-design.md`）。
-8. **冷启动 fail-open × Pod 重启/HPA（H2）**：**2027-01-01 第九批已关闭冷启 fail-open**——新增 `SITE_MAINTENANCE_FAIL_CLOSED`（仅快照 `null` 且严格真值 `1`/`true` 时按维护拦截；拿到快照后以快照为准/自动解除；有 last-good 快照忽略 env；compose/k8s 已加空默认透传通道；启动 + 5s 限频状态 warn）。**残余/建议**：非维护期误设 + 冷启不可达会拦普通流量（有 warn 可辨识，维护结束应摘除）；只作用 api-gateway；playbook 仍建议维护期间避免滚动发布/扩缩容并核对新 Pod `config snapshot applied (version=…)` 日志。
+8. **冷启动 fail-open × Pod 重启/HPA（H2）**：**2027-01-01 第九批已关闭维护闸冷启 fail-open**——新增 `SITE_MAINTENANCE_FAIL_CLOSED`（仅快照 `null` 且严格真值 `1`/`true` 时按维护拦截；拿到快照后以快照为准/自动解除；有 last-good 快照忽略 env；compose/k8s 已加空默认透传通道；启动 + 5s 限频状态 warn）。**【第十批已关闭注册闸/端闸同类冷启 fail-open】**：`AUTH_REGISTER_FAIL_CLOSED`（user-service）与端闸按端两个独立 env `CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`（api-gateway；保留两键独立），语义同族（仅快照 null 且严格真值拦截、快照到达按快照、last-good 忽略 env、compose/k8s 透传、启动/5s 限频状态 warn 不回显值）。**残余/建议**：非维护期误设 + 冷启不可达会拦普通流量（有 warn 可辨识，维护结束应摘除）；只作用 api-gateway；playbook 仍建议维护期间避免滚动发布/扩缩容并核对新 Pod `config snapshot applied (version=…)` 日志。
 9. **边缘直连面遗漏（H3）**：D15 与 playbook 逐条列明不在维护闸覆盖内的面。
 10. **503 告警/日志洪水（H6）**：warn 限频采样 + playbook 预期说明；`Http5xxRatio*` 规则调优不在本期范围（如误报持续再立项）。
 

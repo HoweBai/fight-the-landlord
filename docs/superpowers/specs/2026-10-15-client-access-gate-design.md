@@ -85,7 +85,7 @@
   3. **失败语义（订正 v1.0 的自相矛盾——评审 r1 重要 8）**：**拉过快照后**刷新失败 ⇒ **保留 last-good
      继续执法**（关闸期间一次拉取失败**不**开门）；**从未拉到过**（含 config-service 不可达时冷启）⇒
      回落代码默认 `true` = 放行。两个实态如实登记：① 关闸期间读取失败 = 维持关闸；② 冷启且不可达 =
-     闸自开（fail-open 的固有起点，可接受——防的是「开关机制把全网关拖瘫」，不是防冷启窗口）。
+     闸自开（fail-open 的固有起点，可接受——防的是「开关机制把全网关拖瘫」，不是防冷启窗口）。**【2027-01-01 第十批注记】**保留上述默认 fail-open 语义；另新增按端冷启 break-glass env `CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`（仅快照 `null` 且对应端严格真值时拒绝该端，另一端不受影响；快照到达后按快照 per-key 自动解除；有 last-good 忽略 env），保留两键独立不变式。
 - 写入面/校验/种子走既有 config 机制（protocol `CONFIG_KEYS` + config-service + 管理端写面），无新通道。
 - **42→44 的全仓引用面（评审 r1 核实后的精确清单；规格/计划逐项覆盖）**：
   1. `scripts/verify-admin-static.mjs`：`:187-188`（`42` ×2）、`:252`（`37`）、`:256-260`（BOOL `10` /
@@ -238,7 +238,7 @@
 1. **单测（gateway）**：中间件矩阵——无头放行 / app 开 / app 关⇒403+10008 / h5 同上 / 三豁免
    （admin 探针**显式带头**，见 §5.1）/ 非法值放行；**拒绝留痕**（warn 日志 + `client_gate_blocked_total`，
    §5.1）；socket 闸在 `verifyClient` 前生效且拒绝码正确；配置读取失败语义两态（拉过⇒last-good 维持
-   执法；从未拉过⇒默认 true 放行）；RPC 新 send 带 `...metaFromTrace()`（扫描闸会红）。
+   执法；从未拉过⇒默认 true 放行；**【第十批注记】**另可按端设 `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED` 在快照 `null` 窗口兜底拒绝对应端）；RPC 新 send 带 `...metaFromTrace()`（扫描闸会红）。
 2. **单测（protocol/client）**：10008 在枚举、`CLIENT_ACTION` 表、**`errors.test.ts` SPEC_CODES**；
    `copy.ts` 文案在场；`net/socket.ts` 10008 断线兜底映射；**两死态组件 10008 断言（r4 重要 1——既有
    测试只钉 10006/11003，不补则照旧全绿无提示）**；客户端注入点钉字面量（含小程序不带头的负例）。

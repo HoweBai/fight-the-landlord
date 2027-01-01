@@ -17,7 +17,9 @@ export const CLIENT_PLATFORM_HEADER = 'x-client-platform';
  *
  * **判定表（三桶；设计 §三）**：
  *  - 头 = `app` / `h5` ⇒ 查 `client.appEnabled` / `client.h5Enabled`（`ClientGateService`）：
- *    仅「拉到过快照且值恰为 `false`」才拒（`CodedForbidden(10008)`），其余一律放行；
+ *    快照存在时仅「拉到过快照且值恰为 `false`」才拒（`CodedForbidden(10008)`）；快照 `null`
+ *    且对应端冷启 break-glass env（`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`，第十批）
+ *    严格真值时亦拒对应端；其余一律放行；
  *  - 缺头 / 其它任何值（含大小写变体、空白包裹）⇒ **未识别桶：永远放行**（fail-open）
  *    —— 管理端、监控探针、脚本、未升级老包都在此桶（设计 §三）。
  *
@@ -33,7 +35,8 @@ export const CLIENT_PLATFORM_HEADER = 'x-client-platform';
  * —— 本闸是 ops 控制手段，**不是**安全边界；注释与文档不得暗示其安全语义。
  *
  * **留痕**（设计 §5.1：网关无 access-log、10008 与其它 403 混桶 ⇒ 本闸自带观测）：
- *  - 拒绝 ⇒ 结构化 warn 一次：`platform=`（已归一为枚举）/ `trigger=switch-off` / `path=`
+ *  - 拒绝 ⇒ 结构化 warn 一次（**每请求一条、未限频**，冷启 break-glass 窗口请求量大时日志量随之增大）：
+ *    `platform=`（已归一为枚举）/ `trigger=switch-off` / `path=`
  *    （traceId 由 NDJSON 日志层经 ALS 自动附带 —— 本层不手工拼，也不断言）；
  *  - ⛔ 头值不落未转义日志：platform 在 `classifyClientPlatform` 已归一为枚举，
  *    path 是请求路径 —— 原始头值在任何情况下都不进日志行（未识别桶干脆不留痕）；

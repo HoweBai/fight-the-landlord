@@ -154,6 +154,10 @@ const NEW_ENVS = [
   'USER_SERVICE_RPC_PORT',
   // 第九批 S3：维护闸冷启 break-glass。
   'SITE_MAINTENANCE_FAIL_CLOSED',
+  // 第十批 S3：注册闸与端闸冷启 break-glass（端闸按端两个独立 env）。
+  'AUTH_REGISTER_FAIL_CLOSED',
+  'CLIENT_APP_FAIL_CLOSED',
+  'CLIENT_H5_FAIL_CLOSED',
 ] as const;
 
 describe('J18：docs/design.md 的片②修订机械闸（片⑦/T17 起第 ② 条极性已翻转；时点纪律见文件头）', () => {

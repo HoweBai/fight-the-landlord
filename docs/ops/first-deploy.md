@@ -238,6 +238,8 @@ TLS_MODE=you@example.com
 | `ADMIN_JWT_SECRET` | （空 ⇒ 回落 `JWT_SECRET`）                                  | 管理令牌（登录成功后签发的短期令牌）的**独立签名密钥**。⚠️ **两侧都要**：config-service **签发** + api-gateway **验签** —— compose 里两处都读这个变量（同源），写进 `.env` 一处即可；不写也能用（回落 `JWT_SECRET` —— 回落链的**两侧同钥**由 2.3 自检的「`JWT_SECRET` 恰好 3 行同值」核对与判据 ①k-bis 钉住），生产建议独立配置                                                                                                                                                                                                   |
 
 > 第九批 S3 可选运维键：`SITE_MAINTENANCE_FAIL_CLOSED`（默认空 = 关；仅维护开启且 config-service 不可达/需滚动发布或扩缩容时临时设为 `1`：新 Pod 在拿到快照前按维护拦截、拿到快照后以快照为准；设置/验证/摘除步骤见 `docs/ops/emergency-playbook.md` 的 break-glass 小节；compose 已空默认透传，改 `.env` 后需重建 api-gateway）。
+>
+> 第十批 S3 可选运维键：`AUTH_REGISTER_FAIL_CLOSED`（仅 user-service）、`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`（仅 api-gateway，按端两个独立 env，保留 `client.appEnabled`/`client.h5Enabled` 两键独立）。三者默认空 = 关；仅对应应急开关关闭且 config-service 不可达/需滚动发布或扩缩容时临时设为 `1`：新 Pod 在拿到快照前按注册闸关/对应端关拒绝，拿到快照后以快照为准；设置/验证/摘除与风险见 `docs/ops/emergency-playbook.md` 对应 break-glass 小节；compose/k8s 已空默认透传，改 env 后需重建对应服务（user-service / api-gateway）。
 
 （这两个键在 `docker-compose.yml` 里都是 `${ADMIN_…:-}` 的**空默认透传**形态 ⇒ 漏配**不会**落回不安全的常量、也不会拦服务启动（「空串 = 未设」是两侧写死过的语义）。⚠️ 写进 `.env` 之后**要再走一次部署**才生效（⑦ 的 `up -d` 会带上新值；只在服务器上改了 `.env` 而不再部署一次，正在跑的容器**看不到**新值）。）
 

@@ -58,6 +58,7 @@
   若此时 Pod 重启/HPA 扩容，新 Pod 冷启拉不到快照**默认仍 fail-open**（沿用既有行为）→ **维护开启期间仍应避免滚动发布/扩缩容**，
   确需变更时确认新 Pod 日志出现 `config snapshot applied (version=…)` 且版本不早于开启维护的版本。
   若必须在 config-service 不可达期间滚动发布/扩容，按下方「break-glass（冷启快照不可达）」设置 `SITE_MAINTENANCE_FAIL_CLOSED=1`：
+  注册闸（`AUTH_REGISTER_FAIL_CLOSED`）与端闸（`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`）的同类冷启 break-glass 见本文后续对应小节（第十批）。
   新 Pod 在**拿到快照之前**会按维护开拦截（普通 HTTP 503/10009、WS 握手拒、既有连接入局拦截），拿到快照后以快照为准（自动解除）。
 - **管理员自身被挡**：`/api/admin/*` 与 `/admin` 静态页豁免；但若 Redis 故障，既有 `HttpRateLimitMiddleware`
   对 admin 也 fail-closed（503/10007）→ 此时走回滚 tag / 服务器直连排查，不宣称管理员总能进管理页。
@@ -71,7 +72,7 @@
 适用场景：`site.maintenanceEnabled=true` 且 config-service 不可达/未就绪，同时需要滚动发布、HPA 扩容或新 Pod 冷启——
 新 Pod 拉不到配置快照（`snapshotOrNull() === null`）时默认 fail-open；设置该环境变量后**仅在快照为 `null` 的窗口**按维护开拦截，
 一旦拿到快照（无论开关 true/false/键缺/坏值）⇒ **以快照为准**（恢复自动解除，有 last-good 快照时完全忽略 env）。
-它不是 force-on：有快照时不看 env；不是安全边界；只作用于 api-gateway 的维护闸（注册闸等其他服务不受影响）。
+它不是 force-on：有快照时不看 env；不是安全边界；只作用于 api-gateway 的维护闸（注册闸与端闸各有自己的 break-glass env，见后文两节）。
 
 - **变量与严格解析**：`SITE_MAINTENANCE_FAIL_CLOSED`；未设/空串 = 关；仅 trim + 小写后恰为 `1` 或 `true` 生效；
   其它非空值（`0`/`false`/`on`/`yes`/`2` 等）按关处理并在启动日志 warn（**不打印原始值**）。
@@ -101,6 +102,65 @@
   只应在维护期间设置，维护结束后尽快摘除；② 只作用于 api-gateway；Caddy/edge 直连与直出面（`/pay/notify/*` 等）仍不受维护闸覆盖；
   ③ 不踢既有 WS 连接；④ 不是安全边界、不防伪造；⑤ 恢复自动（快照到达即按快照），但仍建议摘除 env，避免下次冷启不可达时意外 fail-closed。
 
+### break-glass：注册闸冷启快照不可达（AUTH_REGISTER_FAIL_CLOSED，第十批）
+
+适用场景：`auth.registerEnabled=false`（应急停注册）且 config-service 不可达/未就绪，同时需要滚动发布、HPA 扩容或新 Pod 冷启——
+新 Pod 的 user-service 拉不到配置快照（`snapshot === null`）时默认 fail-open（`registerEnabled()` 返回 true）；设置该环境变量后**仅在快照为 `null` 的窗口**
+拒绝注册（`POST /api/auth/register` ⇒ 403 + `{"code":11008,"message":"当前暂停注册，请稍后再试","data":null}`，在密码策略/手机锁/查重/绑码/发币/落库之前拒绝，零副作用）；
+一旦拿到快照（无论 `auth.registerEnabled` true/false/键缺/坏值）⇒ **以快照为准**（恢复自动解除；有 last-good 快照时完全忽略 env）。它不是 force-on；
+不是安全边界；只作用于 user-service（不影响 api-gateway/其他服务副本）；`auth.registerEnabled` 同时影响新注册但不影响登录/refresh/reauth/logout/已在线会话。
+
+- **变量与严格解析**：`AUTH_REGISTER_FAIL_CLOSED`；未设/空串 = 关；仅 trim + 小写后恰为 `1` 或 `true` 生效；
+  其它非空值（`0`/`false`/`on`/`yes`/`2` 等）按关处理并在启动日志 warn（**不打印原始值**）。修改 env 需重建容器 / 滚动重启 Pod（构造时读取一次）。
+- **验证信号**：新 Pod 启动日志出现
+  `auth register break-glass enabled: AUTH_REGISTER_FAIL_CLOSED=on (blocks only while config snapshot is unavailable)`；
+  拦截期间按 5s 限频打 `auth register break-glass active: config snapshot unavailable — blocking registration (AUTH_REGISTER_FAIL_CLOSED)`；
+  注册接口返回 403/11008；新 Pod 日志随后出现 `config snapshot applied (version=…)` 后按快照执法（若快照 `auth.registerEnabled=false` 继续拦，若 true 放行）。
+- **compose 链设置**：
+  1. 服务器 `.env` 追加 `AUTH_REGISTER_FAIL_CLOSED=1`（或命令前临时导出同名变量）；
+  2. 只重建用户服务：`docker compose --env-file .env -f docker-compose.yml up -d --no-deps user-service`
+     （`docker-compose.yml` 的 user-service `environment` 已含空默认透传行 `${AUTH_REGISTER_FAIL_CLOSED:-}`）；
+  3. 核对：`docker inspect ftl-user-service --format '{{range .Config.Env}}{{println .}}{{end}}' | grep AUTH_REGISTER_FAIL_CLOSED` ⇒ 值为 `1`；
+  4. 摘除：删除 `.env` 该行（或置空）并再次 `up -d --no-deps user-service` 重建，确认 inspect 中为空串/无该值。
+- **k3s 链设置**：
+  1. `kubectl -n ftl patch configmap ftl-config --type merge -p '{"data":{"AUTH_REGISTER_FAIL_CLOSED":"1"}}'`；
+  2. `kubectl -n ftl rollout restart deploy/user-service`（`k8s/base/user-service.yaml` 已用 `configMapKeyRef(optional: true)` 注入；缺键/空串 ⇒ 关）；
+  3. 核对：`kubectl -n ftl get cm ftl-config -o yaml` 见该键为 `"1"`；新 Pod 日志见启动 break-glass enabled warn；注册返回 403/11008；
+  4. 摘除：`kubectl -n ftl patch configmap ftl-config --type merge -p '{"data":{"AUTH_REGISTER_FAIL_CLOSED":""}}'` + `kubectl -n ftl rollout restart deploy/user-service`。
+     ⚠️ `scripts/deploy/deploy-k3s.sh` 每次重放 `k8s/` 会把 ConfigMap 重置为默认空串；临时 patch 不是持久配置。
+- **风险与边界**：① **非应急期误设** + config-service 冷启不可达 ⇒ 新 Pod 在快照到达前会拦截注册（启动/状态 warn 可辨识）——只应在停注册事故期间设置，恢复后尽快摘除；
+  ② 只作用于 user-service；③ 不是安全边界、不防伪造；④ 恢复自动（快照到达即按快照），但仍建议摘除 env，避免下次冷启不可达时意外 fail-closed；
+  ⑤ 不影响登录/refresh/reauth/logout/已在线会话。
+
+### break-glass：端闸冷启快照不可达（CLIENT_APP_FAIL_CLOSED / CLIENT_H5_FAIL_CLOSED，第十批）
+
+适用场景：`client.appEnabled=false` 和/或 `client.h5Enabled=false`（应急关某端）且 config-service 不可达/未就绪，同时需要滚动发布、HPA 扩容或新 Pod 冷启——
+新 Pod 的 api-gateway 拉不到配置快照（`snapshotOrNull() === null`）时默认 fail-open（两键按开放行）；**按端两个独立 env** 分别兜底（保留「两键独立、不由单一开关塌缩」不变式）：
+
+- `CLIENT_APP_FAIL_CLOSED=1|true` ⇒ 快照 `null` 窗口内拒 **App 端**（带 `X-Client-Platform: app` 的 HTTP 请求 403 + 10008、WS 握手 `auth.clientPlatform:'app'` 拒 10008）；H5 端不受影响。
+- `CLIENT_H5_FAIL_CLOSED=1|true` ⇒ 快照 `null` 窗口内拒 **H5 端**（同上口径）；App 端不受影响。不确定哪端出问题时两端都设。
+- 拿到快照后**按快照 per-key 执法**（完全忽略 env；`client.appEnabled`/`client.h5Enabled` 各自 false/true/缺键/坏值按既有口径）；有 last-good 快照同样忽略 env。**未识别端（缺/非法端标识）/豁免路径不受影响**；不是 force-on、不是安全边界；只作用于 api-gateway 的端闸。
+- **变量与严格解析**：两 env 各自独立；未设/空串 = 关；仅 trim + 小写后恰为 `1` 或 `true` 生效；其它非空值按关并在启动日志 warn（不回显原始值）。修改 env 需重建容器 / 滚动重启 Pod（构造时读取一次）。
+- **验证信号**：新 Pod 启动日志出现
+  `client gate break-glass enabled: CLIENT_APP_FAIL_CLOSED=on (rejects app only while config snapshot is unavailable)`（H5 同名对应 `CLIENT_H5_FAIL_CLOSED` / `h5`）；
+  拦截期间按端 5s 限频打 `client gate break-glass active: config snapshot unavailable — rejecting app (CLIENT_APP_FAIL_CLOSED)`（h5 对应）；
+  对应端请求 403/10008（中间件 `client-gate blocked platform=…` 每请求一条 warn）、WS 握手拒 10008；另一端/未识别端/`/api/admin/*`、`/api/health*`、`/api/config*` 仍正常；
+  快照到达后日志出现 `config snapshot applied (version=…)` 并转为按快照 per-key 执法。
+- **compose 链设置**：
+  1. `.env` 追加所需端 env（如 `CLIENT_H5_FAIL_CLOSED=1`；两端都需兜底则两行都写）；
+  2. 只重建网关：`docker compose --env-file .env -f docker-compose.yml up -d --no-deps api-gateway`
+     （`docker-compose.yml` 已含 `CLIENT_APP_FAIL_CLOSED=${CLIENT_APP_FAIL_CLOSED:-}` / `CLIENT_H5_FAIL_CLOSED=${CLIENT_H5_FAIL_CLOSED:-}` 空默认透传）；
+  3. 核对：`docker inspect ftl-api-gateway --format '{{range .Config.Env}}{{println .}}{{end}}' | grep CLIENT_` ⇒ 目标端值为 `1`；
+  4. 摘除：删除/置空对应 `.env` 行并再次 `up -d --no-deps api-gateway` 重建。
+- **k3s 链设置**：
+  1. `kubectl -n ftl patch configmap ftl-config --type merge -p '{"data":{"CLIENT_H5_FAIL_CLOSED":"1"}}'`（App 端换 `CLIENT_APP_FAIL_CLOSED`，可同时设两键）；
+  2. `kubectl -n ftl rollout restart deploy/api-gateway`（`k8s/base/api-gateway.yaml` 两键均 `configMapKeyRef(optional: true)`；缺键/空串 ⇒ 关）；
+  3. 核对：`kubectl -n ftl get cm ftl-config -o yaml` 见目标键为 `"1"`；新 Pod 日志见对应启动/active warn；目标端 403/10008、另一端正常；
+  4. 摘除：`patch configmap` 将对应键置回 `""` + `rollout restart deploy/api-gateway`。⚠️ `deploy-k3s.sh` 重放清单会回落空默认。
+- **风险与边界**：① **非应急期误设** + config-service 冷启不可达 ⇒ 新 Pod 在快照到达前会拒绝对应端（启动/状态 warn 可辨识）——只应在关端事故期间设置，恢复后尽快摘除；
+  ② 两端 env 独立：误设一端只影响该端；③ 未识别端/豁免仍放行（既有软开关口径）；④ 不是安全边界；⑤ 中间件 blocked warn 每请求一条（未限频），冷启窗口日志量增大；
+  ⑥ 恢复自动（快照到达即按快照 per-key），仍建议摘除 env。
+
 ## 3. 配置键默认值与恢复基线
 
 | 键 | 默认/基线 | 说明 |
@@ -123,5 +183,6 @@
       已开牌桌可继续到结束；既有连接 `room.match` 被拒 10009。
 - [ ] 关维护：普通请求恢复；≤60s 生效。
 - [ ] break-glass 演练（可选）：临时配置 `SITE_MAINTENANCE_FAIL_CLOSED=1` 且使新 Pod 拿不到快照 ⇒ 普通请求 503/健康 200/日志见 break-glass warn；快照到达后按快照解除；演练后摘除 env 并确认配置回到基线。
+- [ ] 注册/端闸 break-glass 演练（可选，第十批）：停注册/关端后令新 Pod 拿不到快照，分别设 `AUTH_REGISTER_FAIL_CLOSED=1` / `CLIENT_APP_FAIL_CLOSED=1`（或 `CLIENT_H5_FAIL_CLOSED=1`）⇒ 对应注册 403/11008 / 对应端 10008、另一端与豁免正常、日志见 break-glass warn；快照到达后按快照解除；演练后摘除 env 并确认回到基线。
 - [ ] 关注册：注册被拒 403/11008；已有账号登录成功。
 - [ ] 记录：变更出现在「审计 → 配置变更」，带操作人与旧值→新值。

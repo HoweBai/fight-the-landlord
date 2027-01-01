@@ -40,7 +40,9 @@ const STARTUP_RETRY_INTERVAL_MS = 1_000;
  *     关闸期间一次拉取失败**不**开门（关态不被一次失败放门）；
  *  ② **从未拉到 ⇒ `snapshotOrNull()` 返 `null`**：调用方（`ClientGateService`）据此
  *     **放行**（fail-open 的固有起点，可接受——防的是「开关机制把全网关拖瘫」，不是防
- *     冷启窗口；`client.*` 两键种子 `true` = 暗上线全开，与放行同向）。
+ *     冷启窗口；`client.*` 两键种子 `true` = 暗上线全开，与放行同向）。**第十批**：端闸
+ *     可在对应端 break-glass env（`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`）
+ *     严格真值时于快照 `null` 窗口拒绝对应端；拿到快照（含 last-good）后一律以快照为准。
  *  ⚠️ 快照整体不可用**不**返回空对象/默认对象：`null` 与「快照在但键缺失」是两个不同的
  *  事实，本层如实区分（消费面对键缺失另有 fail-open 读法：`snap[键]?.value !== false`）。
  *
@@ -121,8 +123,9 @@ export class ConfigCacheService implements OnModuleInit, OnApplicationShutdown {
   /**
    * 当前快照的**如实读面**（**从未拉到 ⇒ `null`**；两态语义见类注）。
    *
-   * 🔴 消费面（`ClientGateService`）的闸判定读它：`null` ⇒ **放行**（fail-open）；
-   * 非 null ⇒ `snap[键]?.value !== false` ⇒ 放行（仅「拉到过且值恰为 `false`」才关）。
+   * 🔴 消费面（`ClientGateService`）的闸判定读它：`null` ⇒ 默认**放行**（fail-open；
+   * 第十批起若对应端 break-glass env 严格真值则拒绝对应端）；非 null ⇒
+   * `snap[键]?.value !== false` ⇒ 放行（仅「拉到过且值恰为 `false`」才关，忽略 env）。
    * ⚠️ 返回的是**进程内缓存本体**：调用方只读（本项目消费面不改写快照；刷新是整体
    * 换对象引用——`refreshOnce` 成功时一次性替换 ⇒ 持有旧引用的调用方看到一致的旧视图）。
    */

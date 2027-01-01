@@ -210,6 +210,9 @@
 | `EDGE_HTTPS_PORT` | edge（门口） | `443` | 宿主侧 HTTPS 发布端口（**生产保持默认**；自定义端口只属开发形态） |
 | `TRUST_PROXY` | **仅 api-gateway** | 基文件 = 门口固定地址（**字面**）；开发形态 = 空 | 可信代理范围 = **门口一跳**（R1205）；⚠️ 限流在**网关** ⇒ 放门口完全无效 |
 | `SITE_MAINTENANCE_FAIL_CLOSED` | **仅 api-gateway**（第九批 S3） | （空串 = 未设/关；compose 空默认透传） | 维护闸冷启 break-glass：**仅当配置快照为 `null`**（冷启尚未拉到）且严格真值（trim+小写后 `1`/`true`；其它非空值按关并启动 warn，不回显值）时按维护开拦截；拿到快照后**以快照为准**（自动解除）；有 last-good 快照时忽略 env；非密钥、非安全边界；compose/k8s 已加透传通道，设置/摘除见 `docs/ops/emergency-playbook.md` |
+| `AUTH_REGISTER_FAIL_CLOSED` | **仅 user-service**（第十批 S3） | （空串 = 未设/关；compose 空默认透传） | 注册闸冷启 break-glass：**仅当配置快照为 `null`** 且严格真值（trim+小写后 `1`/`true`；其它非空值按关并启动 warn，不回显值）时 `registerEnabled()` 返回 `false`（注册 403/11008，先于手机锁/查重/发币/落库）；拿到快照后**以快照为准**（自动解除）；有 last-good 快照忽略 env；不改其他 getter/服务副本；非安全边界；compose/k8s 已透传，playbook 见对应小节 |
+| `CLIENT_APP_FAIL_CLOSED` | **仅 api-gateway**（第十批 S3） | （空串 = 未设/关；compose 空默认透传） | App 端闸冷启 break-glass（按端独立）：**仅当配置快照为 `null`** 且本 env 严格真值时拒 App 端（HTTP 403/10008、WS 握手拒 10008）；H5 端与未识别端/豁免不受影响；拿到快照后按快照 `client.appEnabled`（自动解除）；有 last-good 快照忽略 env；保留两键独立不变式；非安全边界；compose/k8s 已透传 |
+| `CLIENT_H5_FAIL_CLOSED` | **仅 api-gateway**（第十批 S3） | （空串 = 未设/关；compose 空默认透传） | H5 端闸冷启 break-glass（按端独立）：语义同 `CLIENT_APP_FAIL_CLOSED`，仅作用于 `client.h5Enabled`/H5 端；快照存在后完全忽略 env |
 | `IMAGE_PREFIX` | **全部自建镜像**（compose 的 `image:`） | `pokergame` | 镜像库前缀。CI 里传 `ghcr.io/howebai/fight-the-landlord`；默认值下镜像名与旧形态逐字相同（门口除外） |
 | `IMAGE_TAG` | **全部自建镜像**（compose 的 `image:`） | `latest` | 镜像标签。部署/回滚时传要上的那个 tag |
 
@@ -1207,7 +1210,15 @@ socket.emit(type, { version: number, payload: unknown });
 - **三处执法（共用 `maintenanceEnabled()`）**：HTTP `MaintenanceMiddleware`（链上最先，豁免 `/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`；普通路径 503 + `{code:10009,message:'系统维护中，请稍后再试',data:null}`）；WS 握手拒绝（`10009`）；既有 WS 连接入局四类消息 `room.match`/`room.match.extend`/`room.unmatch`/`room.join` 拦截（ack 回 10009 / 无 ack 尽力 `system.error{10009}`，不转发）；`game.*` 与 `room.leave` 放行。计数 `maintenance_blocked_total{transport:'http'|'ws'}`，warn 5s 限频采样；`/api/health*` 探针不依赖维护判定。
 - **配置读取失败语义**：拉过快照后刷新失败保留 last-good 继续执法；冷启快照 `null` 默认 fail-open（未设 break-glass）。
 - **break-glass 部署通道**：`docker-compose.yml` api-gateway env 空默认透传 `SITE_MAINTENANCE_FAIL_CLOSED=${SITE_MAINTENANCE_FAIL_CLOSED:-}`；`k8s/base/configmap.yaml` 默认空串 + `k8s/base/api-gateway.yaml` `configMapKeyRef(optional: true)`；设置/验证/摘除步骤见 `docs/ops/emergency-playbook.md`。
-- **残余/风险**：非维护期误设 break-glass + 冷启不可达会导致新 Pod 在快照到达前拦普通流量（健康/管理/配置豁免 + 启动/状态 warn 可辨识；维护后应摘除）；只作用于 api-gateway（注册闸等仍按各自快照默认）；不覆盖 Caddy 直连/直出面；不踢既有 WS；非安全边界；env 构造时读取，修改需重建容器/滚动重启 Pod；k3s `deploy-k3s.sh` 重放会重置 ConfigMap 为空串。
+- **残余/风险**：非维护期误设 break-glass + 冷启不可达会导致新 Pod 在快照到达前拦普通流量（健康/管理/配置豁免 + 启动/状态 warn 可辨识；维护后应摘除）；不覆盖 Caddy 直连/直出面；不踢既有 WS；非安全边界；env 构造时读取，修改需重建容器/滚动重启 Pod；k3s `deploy-k3s.sh` 重放会重置 ConfigMap 为空串。
+
+#### 注册闸与端闸冷启 break-glass（2027-01-01 第十批）
+
+- **注册闸**（user-service `ConfigCacheService.registerEnabled()`）：新增 `AUTH_REGISTER_FAIL_CLOSED`（严格解析同第九批：未设/空串=关；trim+lowercase 后仅 `1`/`true` 开；其它非空值按关+启动 warn 不回显值）。**仅当快照 `null`** 且真值 ⇒ 返回 `false`（`AuthService.register` 既有 403/11008 路径，先于密码策略/手机锁/查重/发币/落库；`register_disabled` 计数不变；5s 限频状态 warn 首次必打）；拿到快照后以快照为准（`true`/`false`/缺键/坏值按既有口径），有 last-good 快照忽略 env；env 未设/空串/非法 ⇒ 既有行为不变。
+- **端闸**（api-gateway `ClientGateService.allows(platform)`）：**按端两个独立 env** `CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`（用户 2027-01-01 裁决；保留「`client.appEnabled`/`client.h5Enabled` 两键独立、不由单一开关塌缩」不变式）；各自严格解析/启动 warn；**仅当快照 `null`** 且对应端 env 真值 ⇒ 拒对应端（HTTP 中间件既有 403/10008 + blocked 计数/blocked warn；WS 握手既有拒 10008；另一端、未识别桶、豁免不变；按端 5s 限频状态 warn 首次必打）；拿到快照后按快照 per-key 完全忽略 env；有 last-good 快照忽略 env。
+- **实现**：api-gateway 共享 `auth/fail-closed-env.ts`（`SiteGateService` 复用，保留既有导出/行为/日志；`ClientGateMiddleware`/`ProxyGateway` 调用点不改）；user-service 本地同式解析；不新增配置键/协议错误码/迁移。
+- **部署通道**：`docker-compose.yml` 三 env 空默认透传（user-service 一行、api-gateway 两行）；`k8s/base/configmap.yaml` 三空默认键 + user-service/api-gateway `configMapKeyRef(optional: true)`；设置/验证/摘除步骤见 `docs/ops/emergency-playbook.md`。
+- **残余/风险**：非应急期误设 + config-service 冷启不可达会拦注册/拒对应端（启动/状态 warn 可辨识，应急后应摘除）；只作用对应服务；非安全边界；不覆盖边缘直连面；env 构造时读取，修改需重建容器/滚动重启 Pod；k3s `deploy-k3s.sh` 重放清单回落空默认；端闸 middleware blocked warn 每请求一条（未限频），冷启窗口日志量增大；注册闸 env 不影响其他服务 `ConfigCacheService` 副本。
 
 ### 7.2 user-service `[已实现]`
 
@@ -1218,6 +1229,7 @@ socket.emit(type, { version: number, payload: unknown });
 - 账号安全：`POST /api/users/me/password`（玩家改密）与 `POST /api/admin/users/:userId/reset-password`（super_admin|operator 客服重置，一次性初始密码 + 强制首登改密 `mustChangePassword` + `risk_actions(password_reset)` 审计 + 全量会话吊销）；两次提交均清登录/再认证失败桶与已签发 reauth 票据；设备绑定不自动清理（换机需管理员解绑）
 - 实时撤销事件（第五批 + 第七批登出 + 第八批 sid）：`AccountSecurityService.changePassword/resetPassword` 在事务提交后发布 `session:revoked`（`password_changed` / `password_reset` + `revokeAllSessions` 新版本）；`ReviewsService.applyAdminAction` 在封禁提交且旗写尝试之后发布 `banned`（无 version；unban/dismiss/throttle/unthrottle 不发布）；`AuthService.logout` 撤销当前会话族（同 `sid` 全部 jti + 当前 access/refresh；旧无 sid 令牌退化为当前 access/refresh；不递增版本、不影响其他 sid）后发布 `logout`（`{ userId, reason:'logout', jti: accessJti, sid? }`，无 version；`sid` 仅合法会话族有；发布失败只 warn 不影响登出成功；记录 `logout family revoked`/`logout legacy fallback` 日志）；发布函数失败仅 `logger.warn` 不抛出。
 - 令牌：见 §5.1
+- 注册闸冷启 break-glass（2027-01-01 第十批）：`AUTH_REGISTER_FAIL_CLOSED` 严格真值且快照 `null` 时 `registerEnabled()` 返回 `false`（注册 403/11008 零副作用；启动/5s 限频状态 warn 首次必打、不回显值）；拿到快照后以快照为准（忽略 env）；env 未设/空串/非法维持既有口径；详见 §7.1。
 - 端口从 `PORT` 读取
 
 ### 7.3 room-service `[已实现]`
@@ -1849,7 +1861,7 @@ MVP 不实现货币；机器人不计分，仅记录对局。虚拟经济隔离�
 >
 > **会话与权限实时失效（第五批，2026-12-31；第七批补登出闭环；第八批 sid 会话族收口）**：管理令牌校验失败统一 `10005` 401（含缺 `jti`/`ver`、会话缺失、sub/role 不匹配、版本不符）；管理会话存储/撤销/登录签发/登出单会话撤销 Redis 故障或损坏 fail-closed 为 `10007` 503（管理面 503 文案「服务暂时不可用，请稍后重试」；网关会话存储不可用文案 `admin session store unavailable`；缺登出内部身份头 503 `admin session identity required`）；玩家实时踢线复用 `10004`/`11003` 不新增错误码（`system.error.reason` 仅扩可选值 `logout`）。**残余（登记，不改错误码表）**：① 管理面手动改库不覆盖、Redis 管理键丢失/淘汰需持久化、管理登出无审计行、Redis/网络故障时登出本地已清但服务端令牌留至 TTL 或手动撤销（N53 实修 + 第七批服务端 logout 后残余）；② 玩家侧 pub/sub at-most-once、`system.error` best-effort、旧客户端协议拒绝 `reason:'logout'`（R28 收窄）；第八批 `sid` 族收口后：旧轮换 access 登出后仍有效与 REST 轮换后 WS 旧 jti 不命中仅剩**legacy 旧令牌/旧实例混跑降级**（无 sid 链，上限 refresh 7d/access 2h，重新登录即消失）；另登记索引丢失（旧轮换 access 留至 TTL、无版本兜底）、EVAL 响应歧义（已执行但响应丢失 ⇒ 503 且事件可能未发）、logout/rotate 并发窗口（**第十批已关闭**：rotate 单段 Lua 原子化；真实 Lua 由 opt-in 契约/权威轮验证）、多页签 R35 限制（**第九批已由客户端跨页签通道收窄**：顺序轮换场景关闭；仍残余并发同时刷新极端窗口、同源多账号单槽、无 WS 远端静默无原因文案、App/小程序不支持多页签）、直接调用边界输入（缺 userId/跨用户 refresh/access 缺失回退 refresh sid）；③ Redis 整体不可用时 ban 旗写失败 + publish 失败 + room 旗读 fail-open 组合不实时生效（F-07；DB banned 阻止新登录/握手，扫描 ≤1h 自愈）；④ 真 MySQL 行锁/1213 并发语义不在单测证明范围，由 slice-19 权威轮真栈验证（F-08）。
 
-> **全站维护闸与 break-glass（2026-12-26 紧急止血；2027-01-01 第九批 S3 收窄）**：`site.maintenanceEnabled`/`auth.registerEnabled` 两键 + `10009`/`11008` 两码；HTTP 中间件、WS 握手、既有连接入局拦截统一经 `SiteGateService.maintenanceEnabled()`；豁免仅精确路径 `/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`。**第九批关闭**「维护开 × config-service 不可达 × 新 Pod 冷启快照 null ⇒ fail-open」：新增 `SITE_MAINTENANCE_FAIL_CLOSED`（仅快照 null 且严格真值 `1`/`true` 按维护拦截；拿到快照后以快照为准；有 last-good 快照忽略 env；compose/k8s 已透传；启动/5s 限频状态 warn，不回显 env 值）。**残余**：非维护期误设 + 冷启不可达会拦普通流量；只作用 api-gateway；不覆盖边缘直出面/既有 WS 连接；非安全边界；env 变更需重建/滚动重启；k3s 重放清单回空默认。
+> **全站维护闸与 break-glass（2026-12-26 紧急止血；2027-01-01 第九批 S3 收窄；第十批 S3 扩至注册闸/端闸）**：`site.maintenanceEnabled`/`auth.registerEnabled` 两键 + `10009`/`11008` 两码；HTTP 中间件、WS 握手、既有连接入局拦截统一经 `SiteGateService.maintenanceEnabled()`；豁免仅精确路径 `/api/admin/*`、`/api/health`、`/api/health/live`、`/api/config`、`/api/config/boot`。**第九批关闭**「维护开 × config-service 不可达 × 新 Pod 冷启快照 null ⇒ fail-open」：新增 `SITE_MAINTENANCE_FAIL_CLOSED`（仅快照 null 且严格真值 `1`/`true` 按维护拦截；拿到快照后以快照为准；有 last-good 快照忽略 env；compose/k8s 已透传；启动/5s 限频状态 warn，不回显 env 值）。**第十批关闭同类冷启 fail-open**：注册闸 `AUTH_REGISTER_FAIL_CLOSED`（user-service；快照 null 且严格真值 ⇒ 注册 403/11008 零副作用）与端闸按端两个独立 env `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED`（api-gateway；快照 null 且对应端真值 ⇒ 该端 HTTP 403/10008/WS 握手拒 10008，保留两键独立；快照存在/有 last-good 忽略 env）；三 env 均 compose/k8s 空默认透传 + 启动/5s 限频状态 warn 不回显值，快照到达自动按快照。**残余**：非维护/非应急期误设 + 冷启不可达会拦普通流量/注册/拒对应端（有 warn 可辨识，应急后应摘除）；维护闸只作用 api-gateway；不覆盖边缘直出面/既有 WS 连接；非安全边界；env 变更需重建/滚动重启；k3s 重放清单回空默认；端闸 blocked warn 每请求一条（未限频）冷启窗口日志量增大。
 
 ### 11.3 废弃说明
 

@@ -64,7 +64,7 @@
 |---|---|---|
 | C20 | 新 RPC `send` 带 `...metaFromTrace()`（既有扫描闸实报绿） | 【单测（既有闸）】 |
 | C21 | 订阅走**专用连接**：共享 `REDIS` provider 无任何 `subscribe` 行为（结构钉子） | 【单测】 |
-| C22 | 失败两态：已拉过快照后刷新失败 ⇒ **维持 last-good 执法**（关态不放门）；从未拉到（冷启不可达）⇒ 默认 `true` 放行 | 【单测（两态各一）】 |
+| C22 | 失败两态：已拉过快照后刷新失败 ⇒ **维持 last-good 执法**（关态不放门）；从未拉到（冷启不可达）⇒ 默认 `true` 放行（**【2027-01-01 第十批注记】**新增按端 break-glass env `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED`：仅快照 `null` 且对应端严格真值时拒绝该端，另一端独立；快照到达后按快照 per-key 自动解除；env 未设/空串/非法保持本行默认放行） | 【单测（两态各一）】 |
 | C23 | 生效延迟：写面翻转后广播即刷（真栈**有界轮询**断言 ≤5s）；安全网 ≤60s（丢广播形态：单测注入覆盖） | 【conformance】+【单测】 |
 | C24 | env 登记：`docker-compose.yml` 网关块两 env 在场；`docs/design.md` §2.3 env 表含 api-gateway 持有行 | 【静态】 |
 
