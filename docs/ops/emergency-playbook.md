@@ -46,6 +46,11 @@
   Redis 故障/旧网关滚动窗口（旧版 `session:revoked` 解析只认 4 个 reason，会忽略 `device_unbind` 不踢）登记残余；
   pub/sub at-most-once 丢事件不补投（旧连接留至客户端断开/重连或空闲回收）。
 - 其他风控动作维持：ban 已发布 `banned` 踢线；unban/throttle/unthrottle/dismiss 不踢线。
+- **【2027-01-02 第十三批注记 · 旧设备 7d 拒绝与迟到事件收敛】**（C8/C10）：
+  - 解绑提交后（设备绑定总开关 `risk.deviceBindingEnabled` 开时）先写 `risk:unbind:{userId}`=旧 deviceId（TTL **7d**=refresh 生命周期），再 DEL `risk:binding:{userId}`，再发布 `session:revoked {userId, reason:'device_unbind', at}`。无绑定行时 REST `checkOrBind` 与网关 WS 握手同口径：**旧设备（标记===本机）⇒ 11005「账号已绑定其他设备」**；新设备允许首绑并在成功后清标记；无 `deviceId`/Redis 故障 fail-open；开关关不写新标记（但不会清理既有 `risk:binding`/`risk:unbind` 键）。
+  - **用户可见影响**：解绑后**原设备（含唯一设备）7d 内登录/刷新/握手均被拒（11005）**；无管理员清除标记接口——误操作请等待 TTL 到期、改用新设备，或耦合「重置密码/封禁」。重复解绑只覆盖为最近一次 `previousDeviceId`（更早设备不受限）；标记过期后旧密码仍可再首绑（残余；丢设备/盗号仍须重置密码或封禁）。
+  - 迟到/重投事件：`banned` 与 `device_unbind` 内部事件带可选 `at`（发布前捕获 epoch ms），网关按连接 JWT `iat` 跳过 `iat*1000 > at` 的新会话（解绑/封禁后新登录不误踢）；缺 at/iat 回退全踢；同秒边界（事件同秒内新登录仍可能被踢）与跨节点时钟依赖 NTP；`banned` 不重查封禁旗（unban 后 iat 早于事件时间的旧连接仍会被踢）；旧网关忽略未知 `at` 仍全踢、旧 user-service 不发 `at`（滚动窗口残余）。
+  - 失败/残余：COMMIT→SET 窗口、SET/DEL 失败、DEL 失败时 binding 键残留优先于标记、滚动升级旧网关不读 `risk:unbind`（旧 access 仍可握手/旧设备可首绑）、无 admin 清除、标记过期后回抢；均只影响首绑迁移窗口，不影响钱/账号数据。
 
 > **登录-only 需求**：没有独立「暂停登录」键；要停新登录用全站维护 `site.maintenanceEnabled`（影响面为全站），
 > 或临时调整账号/风控处置。只停注册用 `auth.registerEnabled`。

@@ -387,7 +387,7 @@
 - **ban 事件 userId**：沿用既有 `risk:banned:{userId}` 与路径输入同源（管理端传入值）；非规范/大小写差异的输入与既有封禁旗同源残余，不引入新错键面（登记）。
 - **Redis 运维**：管理会话/索引 TTL 2h；管理版本键无 TTL；玩家 `session:user:{userId}:ver`、管理 `admin:user:{adminId}:ver` 均要求持久化/不淘汰；`session:revoked` pub/sub 无持久化（at-most-once）。
 - **不新增**：服务端管理 logout、协议错误码、配置键、DB 迁移、growth/申诉/短信、真栈 conformance 运行（无 Docker 边界登记）。
-- **设备解绑踢线（2027-01-01 第十二批注记）**：`session:revoked` 事件 reason 增内部值 `device_unbind`（载荷 `{userId, reason:'device_unbind'}`，无 version/jti/sid；user-service `DeviceBindingsService.unbind` 提交后发布）；网关解析后按既有非 banned/logout 分支以 `revoked` 文案（`10004` + 「登录状态已失效，请重新登录」+ `reason:'revoked'`）踢该 userId 本实例全部本地连接（显式不按版本过滤）；客户端/protocol 零改动（`system.error.reason` 仍三值）；只踢 WS 不吊销令牌/不递增版本；旧设备 refresh/密码静默首绑抢回（U9）、迟到事件误踢、滚动升级旧网关忽略、at-most-once/发布失败只 warn 残余登记。
+- **设备解绑踢线（2027-01-01 第十二批注记）**：`session:revoked` 事件 reason 增内部值 `device_unbind`（载荷 `{userId, reason:'device_unbind'}`，无 version/jti/sid；user-service `DeviceBindingsService.unbind` 提交后发布）；网关解析后按既有非 banned/logout 分支以 `revoked` 文案（`10004` + 「登录状态已失效，请重新登录」+ `reason:'revoked'`）踢该 userId 本实例全部本地连接（显式不按版本过滤）；客户端/protocol 零改动（`system.error.reason` 仍三值）；只踢 WS 不吊销令牌/不递增版本；旧设备 refresh/密码静默首绑抢回（U9）、迟到事件误踢、滚动升级旧网关忽略、at-most-once/发布失败只 warn 残余登记。**【2027-01-02 第十三批注记】**`session:revoked` 的 `banned`/`device_unbind` 内部事件增可选 `at`（发布前捕获 epoch ms≥1e12；`logout`/`password_*` 带 at 拒）；网关 meta 记 JWT `iat`（缺省不写键）并跳过 `iat*1000 > at` 的新会话（缺 at/iat 回退全踢；同秒/时钟 NTP/旧网关忽略未知字段/旧 user-service 无 at 残余登记）；protocol/client/`system.error.reason` 三值不变；`banned` 不重查封禁旗。详见 `2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim-design.md`。
 
 ## 6. 风险
 

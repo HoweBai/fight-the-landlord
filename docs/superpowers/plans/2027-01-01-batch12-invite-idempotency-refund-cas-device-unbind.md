@@ -373,3 +373,8 @@ reviewer 核实：改动全在 spec §7 清单内；无协议/配置/迁移/RPC/
 ## 第十三批注记（2027-01-02）
 
 第十二批登记的三项残余已在第十三批收口：S1 pending 值改 JSON `{userId, grant}`（首次即将 apply 前经 `FREEZE_PENDING_GRANT_LUA` 冻结并保留剩余 TTL；bind 失败/grant=0 不冻结；legacy 兼容；滚动升级旧 pod 覆盖 JSON/重置 TTL 残余登记）关闭配置变更 14002 主路径；currency `used` 分支当前读复查 + `INSERT IGNORE` 落败分支补计 `already_bound` 关闭并发快照瞬时 11006；孤儿绑定/钱包维持登记接受并补 first-deploy 同库只读 SQL（`owner_type='user'`）。详见 `docs/superpowers/specs/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim-design.md` 与本批计划。
+
+
+### 第十三批 S3 注记（2027-01-02）
+
+第十二批 U9/M5 残余已在第十三批收口：C8 解绑时（开关开）写 `risk:unbind:{userId}`=旧设备（TTL 7d），REST `checkOrBind` 与网关 WS 握手同口径拒绝旧设备 11005、新设备首绑清标记（无 deviceId/Redis 故障 fail-open；无 admin 清除；维持 U4 不 revokeAll；TTL 后/滚动窗口残余登记）；C10 `banned`/`device_unbind` 内部事件带可选 `at` 且网关按 JWT `iat` 跳过事件后新会话（降级迟到/重投误踢；同秒/时钟残余登记）。详见 `docs/superpowers/specs/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim-design.md` 与本批计划。

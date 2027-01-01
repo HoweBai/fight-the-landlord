@@ -12,7 +12,9 @@ import { ProxyGateway } from './proxy.gateway';
  *    或登出 `{ userId, reason: 'logout', jti: '<access jti>', sid? }`（无 version；新令牌带会话族 sid，
  *    网关按 userId +（sid 相等或 jti 精确）踢本地 WS；旧事件无 sid 回退 jti）；
  *    或设备解绑 `{ userId, reason: 'device_unbind' }`（第十二批；无 version/jti/sid，网关按 revoked
- *    文案踢该 userId 本实例全部本地连接）
+ *    文案踢该 userId 本实例全部本地连接）；第十三批：`banned` / `device_unbind` 可带可选 `at`
+ *    （epoch ms ≥ 1e12，发布前捕获；网关按连接 JWT `iat` 跳过 `iat*1000 > at` 的新会话，缺省全踢；
+ *    `logout` / `password_changed` / `password_reset` 带 `at` 视为 malformed）
  *
  * ⚠️ **独立 Redis 连接**：共享 `REDIS` provider 被 SessionGuard/限流/WS 名额共用，
  * 向它 subscribe 会进入订阅模式、使鉴权/限流命令失败（config-cache 既有警告）。
