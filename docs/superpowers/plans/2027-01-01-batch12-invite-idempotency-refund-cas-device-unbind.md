@@ -367,3 +367,9 @@ reviewer 核实：改动全在 spec §7 清单内；无协议/配置/迁移/RPC/
 - 静态闸/探针（全部通过）：`node scripts/verify-monitoring.mjs` = **340 checks passed**（基线 318，+22）；`node scripts/verify-admin-static.mjs` = 1231 checks passed；`node scripts/admin-players-probe.mjs` = all checks passed；`node scripts/admin-config-tabs-probe.mjs` = all checks passed；`node scripts/verify-k8s-manifests.mjs` = 99 文档通过；`node scripts/ledger-counts.mjs` = §0 与 §1.x 逐区一致。
 - 残留计数 grep 自证：`tools/conformance/src`、`scripts/`、`deploy/` 仅余第十一批历史注释命中 45/42；无过期规则计数固化点。
 - 环境边界（本机无 Docker/Redis/真栈）：`REDIS_CONTRACT_URL` opt-in 契约（user-service / api-gateway / config-service / currency-service 跳过项）skip；未跑真栈 conformance（slice-16/18/24 规则计数与 slice-32 并发由权威轮）、未跑 promtool、未跑真浏览器/未做真库 `LIKE`/时间边界验证；slice-32 既有契约未改动（S1 未改协议/接口）；均已在 spec §5/§6 登记。静态探测/Gate 全通过。
+
+---
+
+## 第十三批注记（2027-01-02）
+
+第十二批登记的三项残余已在第十三批收口：S1 pending 值改 JSON `{userId, grant}`（首次即将 apply 前经 `FREEZE_PENDING_GRANT_LUA` 冻结并保留剩余 TTL；bind 失败/grant=0 不冻结；legacy 兼容；滚动升级旧 pod 覆盖 JSON/重置 TTL 残余登记）关闭配置变更 14002 主路径；currency `used` 分支当前读复查 + `INSERT IGNORE` 落败分支补计 `already_bound` 关闭并发快照瞬时 11006；孤儿绑定/钱包维持登记接受并补 first-deploy 同库只读 SQL（`owner_type='user'`）。详见 `docs/superpowers/specs/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim-design.md` 与本批计划。
