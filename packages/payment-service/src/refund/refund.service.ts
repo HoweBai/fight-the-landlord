@@ -312,22 +312,30 @@ export class RefundService {
     let resolved = 0;
     for (const row of rows) {
       const no = String(row.refund_no);
-      const outcome = await replayAnchor(this.currency, 'refund_hold', fundOpAnchor('refund_hold', no), {
-        source: 'refund_hold',
-        refId: no,
-        entries: [{ ownerId: String(row.user_id), delta: -toSafeInt(row.coins, 'refunds.coins') }],
-      });
-      if (outcome.kind === 'applied') {
-        const updated = await this.dataSource.query(REFUND_HOLD_TO_PENDING_SQL, [no]);
-        if (affectedRowsOf(updated, `退款 ${no} holding→pending`) === 1) resolved += 1;
-      } else if (outcome.kind === 'definitive_failure') {
-        const updated = await this.dataSource.query(REFUND_HOLD_TO_FAILED_SQL, [
-          truncateTo255(outcome.message),
-          no,
-        ]);
-        if (affectedRowsOf(updated, `退款 ${no} holding→failed`) === 1) resolved += 1;
+      try {
+        const outcome = await replayAnchor(this.currency, 'refund_hold', fundOpAnchor('refund_hold', no), {
+          source: 'refund_hold',
+          refId: no,
+          entries: [{ ownerId: String(row.user_id), delta: -toSafeInt(row.coins, 'refunds.coins') }],
+        });
+        if (outcome.kind === 'applied') {
+          const updated = await this.dataSource.query(REFUND_HOLD_TO_PENDING_SQL, [no]);
+          if (affectedRowsOf(updated, `退款 ${no} holding→pending`) === 1) resolved += 1;
+        } else if (outcome.kind === 'definitive_failure') {
+          const updated = await this.dataSource.query(REFUND_HOLD_TO_FAILED_SQL, [
+            truncateTo255(outcome.message),
+            no,
+          ]);
+          if (affectedRowsOf(updated, `退款 ${no} holding→failed`) === 1) resolved += 1;
+        }
+        // unknown ⇒ 停留 holding（不迁任何态、零写）。
+      } catch (err) {
+        this.logger.error(
+          `退款 ${no} holding 解析单行失败（phase=resolve_holding，不中断本轮）：${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
       }
-      // unknown ⇒ 停留 holding（不迁任何态、零写）。
     }
     await this.refreshRefundGauges();
     return resolved;
@@ -346,7 +354,16 @@ export class RefundService {
     const rows = (await this.dataSource.query(SELECT_REJECTING_SQL)) as RollbackTargetRow[];
     let rolledBack = 0;
     for (const row of rows) {
-      if (await this.applyRollback(row)) rolledBack += 1;
+      const no = String(row.refund_no);
+      try {
+        if (await this.applyRollback(row)) rolledBack += 1;
+      } catch (err) {
+        this.logger.error(
+          `退款 ${no} 回滚恢复单行失败（phase=rollback_recovery，不中断本轮）：${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
     }
     await this.refreshRefundGauges();
     return rolledBack;
@@ -404,31 +421,43 @@ export class RefundService {
     let converged = 0;
     for (const row of rows) {
       const no = String(row.refund_no);
-      const shot = await this.sendRefund(no, this.refundRequestOf(row));
-      if (shot.done) {
-        if (shot.status === 'refunded') {
-          converged += 1;
-          this.logger.log(`退款 ${no} 扫描重放成功 ⇒ refunded（未知结果收敛）`);
-        } else {
-          // CAS 失手（渠道已成、行被他方处置）：sendRefund 已留对账线索 + error 日志。
-          this.logger.warn(`退款 ${no} 扫描重放发现行已被处置为 ${shot.status}——按 CAS 失手处置`);
+      try {
+        const shot = await this.sendRefund(no, this.refundRequestOf(row));
+        if (shot.done) {
+          if (shot.status === 'refunded') {
+            converged += 1;
+            this.logger.log(`退款 ${no} 扫描重放成功 ⇒ refunded（未知结果收敛）`);
+          } else {
+            // 本地收口未成（CAS 失手或写/读失败）：sendRefund 已留对账线索 + error 日志。
+            this.logger.warn(`退款 ${no} 扫描重放本地收口未成（实际态 ${shot.status}）——按 CAS 失手/本地失败处置`);
+          }
+          continue;
         }
-        continue;
-      }
-      if (classifyChannelFailure(shot.failure) === 'definite') {
-        await this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
-          truncateTo255(shot.failure.lastError),
-          no,
-        ]);
-        this.logger.warn(
-          `退款 ${no} 扫描重放得**明确失败**（${shot.failure.channelCode ?? '本地配置缺失'}）⇒ 去 unknown: 标记、停自动转人工：${shot.failure.lastError}`,
+        if (classifyChannelFailure(shot.failure) === 'definite') {
+          await retryLocalWrite(() =>
+            this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
+              truncateTo255(shot.failure.lastError),
+              no,
+            ]),
+          );
+          this.logger.warn(
+            `退款 ${no} 扫描重放得**明确失败**（${shot.failure.channelCode ?? '本地配置缺失'}）⇒ 去 unknown: 标记、停自动转人工：${shot.failure.lastError}`,
+          );
+        } else {
+          await retryLocalWrite(() =>
+            this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
+              truncateTo255(`${REFUND_UNKNOWN_MARKER} [${new Date().toISOString()}] ${shot.failure.lastError}`),
+              no,
+            ]),
+          );
+          this.logger.log(`退款 ${no} 扫描重放仍未知 ⇒ 刷新 unknown: 标记（下一扫描周期再试）：${shot.failure.lastError}`);
+        }
+      } catch (err) {
+        this.logger.error(
+          `退款 ${no} 扫描重放单行失败（phase=replay_unknown，不中断本轮）：${
+            err instanceof Error ? err.message : String(err)
+          }`,
         );
-      } else {
-        await this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [
-          truncateTo255(`${REFUND_UNKNOWN_MARKER} [${new Date().toISOString()}] ${shot.failure.lastError}`),
-          no,
-        ]);
-        this.logger.log(`退款 ${no} 扫描重放仍未知 ⇒ 刷新 unknown: 标记（下一扫描周期再试）：${shot.failure.lastError}`);
       }
     }
     await this.refreshRefundGauges();
@@ -637,7 +666,28 @@ export class RefundService {
       if (attempt > 0) {
         await sleep(REFUND_RETRY_BACKOFF_MS[attempt - 1]!);
         // 每发前复核 claim：退避间隙里行可能已被驳回（approved→rejecting/rejected）——停发。
-        const current = await this.readStatus(no);
+        let current: PayRefundStatus;
+        try {
+          current = await this.readStatusWithRetry(no);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          this.logger.error(
+            `退款 ${no} 退避间隙状态复核失败（phase=recheck_read, state=unknown, finalClass=${lastClass}, channel_refund_no=null, channel_out_request_no=${request.outRequestNo}）：${message}`,
+          );
+          const marked = lastClass === 'unknown' ? `${REFUND_UNKNOWN_MARKER} ${lastError}` : lastError;
+          try {
+            await retryLocalWrite(() =>
+              this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [truncateTo255(marked), no]),
+            );
+          } catch (writeErr) {
+            this.logger.warn(
+              `退款 ${no} 退避间隙失败摘要写入失败（不阻断抛错）: ${
+                writeErr instanceof Error ? writeErr.message : String(writeErr)
+              }`,
+            );
+          }
+          throw err;
+        }
         if (current !== 'approved') {
           this.logger.warn(`退款 ${no} 退避间隙中被处置（现状 ${current}）⇒ 停发渠道重试（不再发第 ${attempt + 1} 发）`);
           return current;
@@ -656,13 +706,24 @@ export class RefundService {
     // 上限后停：留 approved + last_error + 计数（人工面；槽不释放——钱已冻结）。
     // 🔴 标记语义（v1.1.4 §3.3）：**未知**打 `unknown:` 前缀（转扫描低频重放收敛）；
     // **明确**（业务响应/本地配置缺失）不标记（不重放——重放也无新信息，留人工面）。
+    // 第十三批：观测（计数 + error 日志）**先于** DB 摘要写——写失败/重试耗尽也不丢告警线索。
     const marked = lastClass === 'unknown' ? `${REFUND_UNKNOWN_MARKER} ${lastError}` : lastError;
-    await this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [truncateTo255(marked), no]);
     paymentRefundTotal.labels('channel_fail').inc();
     this.logger.error(
-      `退款 ${no} 渠道退避表穷尽（${REFUND_RETRY_BACKOFF_MS.length + 1} 发）仍无成功回执（最终失败类别=${lastClass}）` +
+      `退款 ${no} 渠道退避表穷尽（${REFUND_RETRY_BACKOFF_MS.length + 1} 发）仍无成功回执（phase=channel_exhausted, finalClass=${lastClass}, state=approved(claimed), channel_refund_no=null, channel_out_request_no=${request.outRequestNo}）` +
         `⇒ 留 approved ${lastClass === 'unknown' ? '（unknown: 标记，转扫描低频重放）' : '（转人工，不重放）'}：${lastError}`,
     );
+    try {
+      await retryLocalWrite(() =>
+        this.dataSource.query(REFUND_CHANNEL_LAST_ERROR_SQL, [truncateTo255(marked), no]),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `退款 ${no} 渠道失败摘要写入失败（不阻断返回实际态）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
     return this.readStatus(no);
   }
 

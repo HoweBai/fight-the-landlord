@@ -1986,6 +1986,269 @@ describe('⑫b 本地收口失败（S2 第十三批）：有界重试/观测/标
 });
 
 /* ======================================================================== *
+ * ⑫c 第十三批：refundAtChannel 异常出口 + 三循环单行隔离
+ * ======================================================================== */
+describe('⑫c refundAtChannel 异常出口与三循环单行隔离（S2 第十三批）', () => {
+  const withFakeTimers = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    vi.useFakeTimers();
+    try {
+      return await fn();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const logsOf = (spy: { mock: { calls: unknown[][] } }): string =>
+    spy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+  const unknownFail = (message: string): ChannelResult<RefundData> => ({
+    ok: false,
+    code: ErrCode.PAY_CHANNEL_ERROR,
+    lastError: message,
+    channelCode: null,
+    channelSubCode: null,
+  });
+
+  it('channel.refund 抛错 ⇒ 按未知失败退避穷尽：unknown 标记 + channel_fail + 固定日志，行 approved', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    const { client } = makeClient();
+    const refund = vi.fn(async () => {
+      throw new Error('buildSigned boom');
+    });
+    const channel = { refund } as unknown as PaymentChannel;
+    const svc = makeService(db, client, channel);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const res = await withFakeTimers(async () => {
+        const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+        pending.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        return pending;
+      });
+      expect(res.status).toBe('approved');
+      expect(row.status).toBe('approved');
+      expect(row.last_error!.startsWith(`${REFUND_UNKNOWN_MARKER} `)).toBe(true);
+      expect(row.last_error).toContain('buildSigned boom');
+      expect(await refundTotal('channel_fail')).toBe(1);
+      expect(refund).toHaveBeenCalledTimes(REFUND_RETRY_BACKOFF_MS.length + 1);
+      const logs = logsOf(errSpy);
+      expect(logs).toContain(`退款 ${row.refund_no} 渠道退避表穷尽（6 发）`);
+      expect(logs).toContain('phase=channel_exhausted');
+      expect(logs).toContain('channel_refund_no=null');
+      expect(logs).toContain(`channel_out_request_no=${row.channel_out_request_no}`);
+      expect(logs).toContain('finalClass=unknown');
+      expect(logs).toContain('state=approved(claimed)');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('退避间隙 readStatus 持续抛错：recheck_read 日志 + 按 lastClass 写 unknown 标记后抛错；无 channel_fail', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'pending' });
+    db.injectSqlFailure(SELECT_REFUND_STATUS_SQL, new Error('recheck read down'), Infinity);
+    const { client } = makeClient();
+    const { channel, refund } = makeChannel({
+      refund: async () => unknownFail('fetch failed: connect ECONNREFUSED 127.0.0.1:9'),
+    });
+    const svc = makeService(db, client, channel);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      await expect(
+        withFakeTimers(async () => {
+          const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+          pending.catch(() => undefined);
+          await vi.runAllTimersAsync();
+          return pending;
+        }),
+      ).rejects.toThrow('recheck read down');
+      expect(refund).toHaveBeenCalledTimes(1);
+      expect(row.status).toBe('approved');
+      expect(row.last_error!.startsWith(`${REFUND_UNKNOWN_MARKER} `)).toBe(true);
+      expect(row.last_error).toContain('ECONNREFUSED');
+      expect(await refundTotal('channel_fail')).toBeUndefined();
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('phase=recheck_read');
+      expect(logs).toContain('state=unknown');
+      expect(logs).toContain('finalClass=unknown');
+      expect(logs).toContain('channel_refund_no=null');
+      expect(logs).toContain(`channel_out_request_no=${row.channel_out_request_no}`);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('退避穷尽摘要写持续失败：channel_fail/固定日志不丢 + warn，返回 approved；失败 1 次重试恢复落库', async () => {
+    // 持续失败
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending' });
+      db.injectSqlFailure(REFUND_CHANNEL_LAST_ERROR_SQL, new Error('summary down'), Infinity);
+      const { client } = makeClient();
+      const { channel } = makeChannel({ refund: async () => unknownFail('fetch failed: timeout') });
+      const svc = makeService(db, client, channel);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      const warnSpy = vi.spyOn(svc['logger'], 'warn').mockImplementation(() => undefined);
+      try {
+        const res = await withFakeTimers(async () => {
+          const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+          pending.catch(() => undefined);
+          await vi.runAllTimersAsync();
+          return pending;
+        });
+        expect(res.status).toBe('approved');
+        expect(row.last_error).toBeNull();
+        expect(await refundTotal('channel_fail')).toBe(1);
+        const errLogs = logsOf(errSpy);
+        expect(errLogs).toContain(`退款 ${row.refund_no} 渠道退避表穷尽（6 发）`);
+        expect(errLogs).toContain('phase=channel_exhausted');
+        expect(errLogs).toContain('channel_refund_no=null');
+        expect(errLogs).toContain(`channel_out_request_no=${row.channel_out_request_no}`);
+        expect(errLogs).toContain('finalClass=unknown');
+        expect(errLogs).toContain('state=approved(claimed)');
+        expect(logsOf(warnSpy)).toContain('渠道失败摘要写入失败');
+      } finally {
+        errSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    }
+    // 失败 1 次重试恢复
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending' });
+      db.injectSqlFailure(REFUND_CHANNEL_LAST_ERROR_SQL, new Error('summary transient'), 1);
+      const { client } = makeClient();
+      const { channel } = makeChannel({ refund: async () => unknownFail('fetch failed: timeout') });
+      const svc = makeService(db, client, channel);
+      const warnSpy = vi.spyOn(svc['logger'], 'warn').mockImplementation(() => undefined);
+      try {
+        const res = await withFakeTimers(async () => {
+          const pending = svc.review(ADMIN, row.refund_no, { action: 'approve' });
+          pending.catch(() => undefined);
+          await vi.runAllTimersAsync();
+          return pending;
+        });
+        expect(res.status).toBe('approved');
+        expect(row.last_error!.startsWith(`${REFUND_UNKNOWN_MARKER} `)).toBe(true);
+        expect(row.last_error).toContain('timeout');
+        expect(logsOf(warnSpy)).not.toContain('渠道失败摘要写入失败');
+        expect(db.queries.filter((q) => q.sql === REFUND_CHANNEL_LAST_ERROR_SQL)).toHaveLength(2);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    }
+  });
+
+  it('replayUnknown 单行隔离：中间行摘要写失败不中断其余行（converged=2）+ phase 日志', async () => {
+    const db = new FakeRefundDb();
+    const seed = (over: Partial<FakeRefundRow> = {}) =>
+      db.seedRefund({
+        status: 'approved',
+        last_error: `${REFUND_UNKNOWN_MARKER} fetch failed（既往下线摘要）`,
+        reviewed_by: ADMIN,
+        reviewed_at: new Date(db.now.getTime() - 60_000),
+        ...over,
+      });
+    const r1 = seed();
+    const middle = seed();
+    const r3 = seed();
+    db.injectSqlFailure(
+      REFUND_CHANNEL_LAST_ERROR_SQL,
+      new Error('middle summary down'),
+      Infinity,
+      (params) => params[1] === middle.refund_no,
+    );
+    const { client } = makeClient();
+    const { channel } = makeChannel({
+      refund: async (req) =>
+        req.outRequestNo === middle.channel_out_request_no
+          ? {
+              ok: false,
+              code: ErrCode.PAY_CHANNEL_ERROR,
+              lastError: '40004/ACQ.REFUND_NOT_ALLOW: 该笔交易不支持退款',
+              channelCode: '40004',
+              channelSubCode: 'ACQ.REFUND_NOT_ALLOW',
+            }
+          : okRefund(`20261006220018200${req.outRequestNo === r1.channel_out_request_no ? '01' : '03'}`),
+    });
+    const svc = makeService(db, client, channel);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const converged = await withFakeTimers(async () => {
+        const pending = svc.replayUnknown();
+        pending.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        return pending;
+      });
+      expect(converged).toBe(2);
+      expect(r1.status).toBe('refunded');
+      expect(r3.status).toBe('refunded');
+      expect(middle.status).toBe('approved');
+      expect(middle.last_error).toBe(`${REFUND_UNKNOWN_MARKER} fetch failed（既往下线摘要）`);
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('phase=replay_unknown');
+      expect(logs).toContain(middle.refund_no);
+      expect(logs).toContain('middle summary down');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('resolveHolding 单行隔离：中间行 DB 写失败不中断其余行', async () => {
+    const db = new FakeRefundDb();
+    const r1 = db.seedRefund({ status: 'holding', active_slot: 1 });
+    const middle = db.seedRefund({ status: 'holding', active_slot: 1 });
+    const r3 = db.seedRefund({ status: 'holding', active_slot: 1 });
+    db.injectSqlFailure(
+      REFUND_HOLD_TO_PENDING_SQL,
+      new Error('hold update down'),
+      1,
+      (params) => params[0] === middle.refund_no,
+    );
+    const svc = makeService(db);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const resolved = await svc.resolveHolding();
+      expect(resolved).toBe(2);
+      expect(r1.status).toBe('pending');
+      expect(r3.status).toBe('pending');
+      expect(middle.status).toBe('holding');
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('phase=resolve_holding');
+      expect(logs).toContain(middle.refund_no);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('rollbackRecovery 单行隔离：中间行 DB 写失败不中断其余行', async () => {
+    const db = new FakeRefundDb();
+    const r1 = db.seedRefund({ status: 'rejecting' });
+    const middle = db.seedRefund({ status: 'rejecting' });
+    const r3 = db.seedRefund({ status: 'rejecting' });
+    db.injectSqlFailure(
+      REFUND_ROLLBACK_TO_REJECTED_SQL,
+      new Error('rollback update down'),
+      1,
+      (params) => params[0] === middle.refund_no,
+    );
+    const svc = makeService(db);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const rolledBack = await svc.rollbackRecovery();
+      expect(rolledBack).toBe(2);
+      expect(r1.status).toBe('rejected');
+      expect(r3.status).toBe('rejected');
+      expect(middle.status).toBe('rejecting');
+      const logs = logsOf(errSpy);
+      expect(logs).toContain('phase=rollback_recovery');
+      expect(logs).toContain(middle.refund_no);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+/* ======================================================================== *
  * ⑬ 指标与注册面
  * ======================================================================== */
 describe('⑬ 指标写点与注册面', () => {

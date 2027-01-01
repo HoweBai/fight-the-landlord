@@ -295,7 +295,7 @@
 - [x] Task 2（S1b）pending JSON+apply 前冻结
 - [x] Task 3（S1c）S1 文档
 - [x] Task 4（S2a）sendRefund/观测/守卫
-- [ ] Task 5（S2b）refundAtChannel/三循环隔离
+- [x] Task 5（S2b）refundAtChannel/三循环隔离
 - [ ] Task 6（S2c）告警/监控/文档
 - [ ] Task 7（S3a）unbind 标记/闸门
 - [ ] Task 8（S3b）user 事件 at

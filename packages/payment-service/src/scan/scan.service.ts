@@ -412,8 +412,10 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 一轮全序（**公开**：测试/运维手触发；T11 的循环 ⑥⑦ 已挂进这里）。
+   * 一轮全序（**公开**：测试/运维手触发；T11 的循环 ⑥⑦⑧ 已挂进这里）。
    * 返回本轮机械回执；任一步抛错 ⇒ 整轮中止（fail-fast），由 `runRound` 收日志。
+   * 第十三批：T11 退款 ⑥⑦⑧ 循环内部为 per-row try/catch（单行失败只记 error 日志并继续其余行，
+   * 不向上抛错中断整轮；失败行不计入收敛/落账数）。
    */
   async runOnce(): Promise<ScanRoundResult> {
     const closed = await this.orders.closeExpired(); // ①
