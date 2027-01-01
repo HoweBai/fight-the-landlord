@@ -11,6 +11,7 @@ import {
   readSessionVersion,
   revokeAllSessions,
   revokeSessionFamily,
+  rotateSession,
   sessionIndexKey,
   sessionKey,
   type RevokeSessionFamilyResult,
@@ -137,12 +138,16 @@ export class TokenService {
   }
 
   /**
-   * 轮换（§5.1）：旧 refresh token 立即失效，返回新的一对。
+   * 轮换（§5.1；第十批原子化）：旧 refresh token 立即失效，返回新的一对。
    * 旧 jti 不在白名单 / 已过期 / typ 不对 / 版本不匹配 → `ok: false`。
    *
-   * ⚠️ 占用旧 jti 必须是**原子**的：`DEL` 的返回值是「我删掉了几个」，谁拿到 `1`
-   * 谁才是唯一赢家。版本复核（DEL 前、DEL 后、签发后）防止与 `revokeAll` 竞态时
-   * 签发“新版本死令牌”或“旧版本复活令牌”；签发使用旧令牌的 `claims.ver`，不重读版本。
+   * 新令牌在应用层先生成/签名（保留 `ver`/`mcp`/`sid`；legacy 仍无 sid 写 `'1'`），
+   * 随后由单段 Lua `ROTATE_SESSION_LUA` 在 Redis 内原子完成「版本校验/失配清理 →
+   * `DEL` 占用旧 refresh（唯一胜者）→ `SREM` 旧 refresh → `SADD`/`EXPIRE` 索引 →
+   * 两条 `SET session:{newJti}`」。因此与 `logout` 族撤销/`revokeAll` 在任意串行化
+   * 顺序下都不会留下同 sid 新对（旧 `DEL` 后写入窗口已关闭）。
+   * 旧 access jti 继续留白名单/索引至 TTL；签发使用旧令牌的 `claims.ver`，不重读版本。
+   * 任何 Redis/脚本/响应异常统一 `DomainError(UPSTREAM_UNAVAILABLE)`（503/10007）。
    */
   async rotate(
     refreshToken: string,
@@ -154,38 +159,45 @@ export class TokenService {
       return { ok: false, code: err instanceof DomainError ? err.code : ErrCode.TOKEN_INVALID };
     }
     const expectedVer = claims.ver ?? 0;
-    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
-      await this.cleanupClaims(claims);
-      return { ok: false, code: ErrCode.TOKEN_EXPIRED };
-    }
-
-    let claimed: number;
+    const familySid = normalizeSid(claims.sid);
+    const access = this.sign(
+      { id: claims.sub, phone: claims.phone, mustChangePassword: claims.mcp === true },
+      'access',
+      ACCESS_TOKEN_TTL_SECONDS,
+      expectedVer,
+      familySid,
+    );
+    const refresh = this.sign(
+      { id: claims.sub, phone: claims.phone, mustChangePassword: claims.mcp === true },
+      'refresh',
+      REFRESH_TOKEN_TTL_SECONDS,
+      expectedVer,
+      familySid,
+    );
+    let result: 'ok' | 'expired';
     try {
-      claimed = await this.redis.del(sessionKey(claims.jti));
+      result = await rotateSession(this.redis, {
+        userId: claims.sub,
+        oldRefreshJti: claims.jti,
+        expectedVersion: expectedVer,
+        newAccessJti: access.jti,
+        newRefreshJti: refresh.jti,
+        sessionValue: familySid ?? '1',
+        accessTtl: ACCESS_TOKEN_TTL_SECONDS,
+        refreshTtl: REFRESH_TOKEN_TTL_SECONDS,
+        indexTtl: SESSION_INDEX_TTL_SECONDS,
+      });
     } catch {
       throw upstreamError();
     }
-    if (claimed !== 1) return { ok: false, code: ErrCode.TOKEN_EXPIRED };
-    // 旧 refresh jti 已占用：先移出索引（best-effort：白名单已删，残留成员会被 revokeAll 忽略）
-    try {
-      await this.redis.srem(sessionIndexKey(claims.sub), claims.jti);
-    } catch {
-      // 索引清理失败不影响已占用事实。
-    }
-    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
+    if (result === 'expired') {
       return { ok: false, code: ErrCode.TOKEN_EXPIRED };
     }
-
-    const pair = await this.issuePairAtVersion(
-      { id: claims.sub, phone: claims.phone, mustChangePassword: claims.mcp === true },
-      expectedVer,
-      normalizeSid(claims.sid),
-    );
-    if ((await this.safeVersion(claims.sub)) !== expectedVer) {
-      await this.cleanupNewPair(claims.sub, pair);
-      return { ok: false, code: ErrCode.TOKEN_EXPIRED };
-    }
-    return { ok: true, userId: claims.sub, pair };
+    return {
+      ok: true,
+      userId: claims.sub,
+      pair: { accessToken: access.token, refreshToken: refresh.token },
+    };
   }
 
   async revoke(jti: string, userId?: string): Promise<void> {
@@ -240,34 +252,6 @@ export class TokenService {
 
   async isActive(jti: string): Promise<boolean> {
     return (await this.redis.exists(sessionKey(jti))) === 1;
-  }
-
-  private async safeVersion(userId: string): Promise<number> {
-    try {
-      return await readSessionVersion(this.redis, userId);
-    } catch {
-      throw upstreamError();
-    }
-  }
-
-  private async cleanupClaims(claims: TokenClaims): Promise<void> {
-    try {
-      await this.redis.del(sessionKey(claims.jti));
-      await this.redis.srem(sessionIndexKey(claims.sub), claims.jti);
-    } catch {
-      // 版本已失配 ⇒ 令牌必被网关拒绝；清理失败只留待 TTL。
-    }
-  }
-
-  private async cleanupNewPair(userId: string, pair: TokenPair): Promise<void> {
-    try {
-      const access = this.verify(pair.accessToken, 'access');
-      const refresh = this.verify(pair.refreshToken, 'refresh');
-      await this.redis.del(sessionKey(access.jti), sessionKey(refresh.jti));
-      await this.redis.srem(sessionIndexKey(userId), access.jti, refresh.jti);
-    } catch {
-      // 新令牌版本已落后 ⇒ 网关拒绝；清理失败只留待 TTL。
-    }
   }
 
   private sign(

@@ -19,6 +19,7 @@ import { TokenService, REFRESH_TOKEN_TTL_SECONDS } from '../src/auth/token.servi
 import {
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
+  ROTATE_SESSION_LUA,
   sessionIndexKey,
   sessionKey,
   sessionVersionKey,
@@ -148,8 +149,41 @@ function fakeRedis() {
         if (set && set.size === 0) sets.delete(indexKey);
         return [removed, srem];
       }
+      if (script === ROTATE_SESSION_LUA) {
+        const [kOld, kNewA, kNewR, kIdx, kVer, oldJti, expArg, newA, newR, sv, aTtl, rTtl] =
+          rest.map(String) as string[];
+        const rawVer = live(kVer)?.value;
+        let cur = 0;
+        if (rawVer !== undefined) {
+          if (!/^\d+$/.test(rawVer)) return ['invalid-version'];
+          cur = Number(rawVer);
+          if (!Number.isSafeInteger(cur)) return ['invalid-version'];
+        }
+        if (store.has(kIdx)) return ['invalid-state'];
+        const expOk = expArg !== '' && /^\d+$/.test(expArg) && Number.isSafeInteger(Number(expArg));
+        const set = sets.get(kIdx);
+        if (!expOk || cur !== Number(expArg)) {
+          store.delete(kOld);
+          set?.delete(oldJti);
+          if (set && set.size === 0) sets.delete(kIdx);
+          return ['expired'];
+        }
+        if (live(kOld) === null) return ['expired'];
+        store.delete(kOld);
+        const next = set ?? new Set<string>();
+        next.delete(oldJti);
+        next.add(newA);
+        next.add(newR);
+        sets.set(kIdx, next);
+        store.set(kNewA, { value: sv, expiresAt: now + Number(aTtl) * 1000 });
+        store.set(kNewR, { value: sv, expiresAt: now + Number(rTtl) * 1000 });
+        return ['ok'];
+      }
       if (script !== RECORD_AUTH_FAILURE_LUA) {
-        // 注册手机号短锁释放脚本：GET==token 才 DEL
+        // 注册手机号短锁释放脚本：GET==token 才 DEL（其余未知脚本当场抛，防吞错）
+        if (!script.startsWith("if redis.call('get', KEYS[1]) == ARGV[1]")) {
+          throw new Error('unexpected eval');
+        }
         const [keyRaw, tokenRaw] = rest;
         const key = String(keyRaw);
         if (live(key)?.value === String(tokenRaw)) {
@@ -715,6 +749,107 @@ describe('AuthService（§5.1 / §7.2）', () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+
+  it('先 logout 后 rotate 旧 refresh：TOKEN_EXPIRED、无新键/无存活同 sid 新对', async () => {
+    const res = await service.register({ phone: '13800000061', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const access = tokens.verify(res.accessToken, 'access');
+    const refresh = tokens.verify(res.refreshToken, 'refresh');
+    await service.logout(access.jti, res.refreshToken, userId);
+    expect(await tokens.isActive(access.jti)).toBe(false);
+    expect(await tokens.isActive(refresh.jti)).toBe(false);
+    expect(redisMock.sets.has(sessionIndexKey(userId))).toBe(false);
+
+    redisMock.set.mockClear();
+    redisMock.eval.mockClear();
+    const rotated = await tokens.rotate(res.refreshToken);
+    expect(rotated).toEqual({ ok: false, code: ErrCode.TOKEN_EXPIRED });
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(redisMock.eval).toHaveBeenCalledTimes(1);
+    expect(redisMock.eval.mock.calls[0]![0]).toBe(ROTATE_SESSION_LUA);
+    expect(redisMock.sets.has(sessionIndexKey(userId))).toBe(false);
+  });
+
+  it('rotate 完成后 logout（仅 access）：同族旧 access/新 access/新 refresh 全失效、索引清族、版本不变', async () => {
+    const res = await service.register({ phone: '13800000062', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const oldAccess = tokens.verify(res.accessToken, 'access');
+    const rotated = await tokens.rotate(res.refreshToken);
+    expect(rotated.ok).toBe(true);
+    if (!rotated.ok) return;
+    const newAccess = tokens.verify(rotated.pair.accessToken, 'access');
+    const newRefresh = tokens.verify(rotated.pair.refreshToken, 'refresh');
+
+    await service.logout(newAccess.jti, undefined, userId);
+    expect(await tokens.isActive(oldAccess.jti)).toBe(false);
+    expect(await tokens.isActive(newAccess.jti)).toBe(false);
+    expect(await tokens.isActive(newRefresh.jti)).toBe(false);
+    const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+    for (const jti of [oldAccess.jti, newAccess.jti, newRefresh.jti]) expect(index.has(jti)).toBe(false);
+    expect(redisMock.peek(sessionVersionKey(userId))).toBe(null);
+  });
+
+  it('接口层交错：rotate 已验签签名待 eval 时 logout 先完成族撤销 ⇒ rotate expired 无新对存活', async () => {
+    const res = await service.register({ phone: '13800000063', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const access = tokens.verify(res.accessToken, 'access');
+    const refresh = tokens.verify(res.refreshToken, 'refresh');
+    const orig = redisMock.eval.getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const enteredP = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let gated = false;
+    redisMock.eval.mockImplementation(async (script: string, n: number, ...rest: unknown[]) => {
+      if (script === ROTATE_SESSION_LUA && !gated) {
+        gated = true;
+        entered();
+        await gate;
+      }
+      return (orig as (...a: unknown[]) => Promise<unknown>)(script, n, ...rest);
+    });
+    try {
+      const pending = tokens.rotate(res.refreshToken);
+      await enteredP;
+      await service.logout(access.jti, undefined, userId);
+      expect(await tokens.isActive(access.jti)).toBe(false);
+      expect(await tokens.isActive(refresh.jti)).toBe(false);
+      expect(redisMock.sets.has(sessionIndexKey(userId))).toBe(false);
+      redisMock.set.mockClear();
+      release();
+      const rotated = await pending;
+      expect(rotated).toEqual({ ok: false, code: ErrCode.TOKEN_EXPIRED });
+      expect(redisMock.set).not.toHaveBeenCalled();
+      expect(redisMock.sets.has(sessionIndexKey(userId))).toBe(false);
+    } finally {
+      release();
+      redisMock.eval.mockImplementation(orig);
+    }
+  });
+
+  it('接口层双轮换并发：恰一个胜者、同族恰一对新键入索引', async () => {
+    const res = await service.register({ phone: '13800000064', password: 'passw0rd', nickname: '阿豆' } as any);
+    const userId = res.user.id;
+    const oldAccess = tokens.verify(res.accessToken, 'access');
+    const [a, b] = await Promise.all([
+      tokens.rotate(res.refreshToken),
+      tokens.rotate(res.refreshToken),
+    ]);
+    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+    const winner = a.ok ? a : b;
+    expect(winner.ok).toBe(true);
+    if (!winner.ok) return;
+    const na = tokens.verify(winner.pair.accessToken, 'access');
+    const nr = tokens.verify(winner.pair.refreshToken, 'refresh');
+    expect(na.sid).toBe(oldAccess.sid);
+    const index = redisMock.sets.get(sessionIndexKey(userId)) ?? new Set();
+    expect([...index].sort()).toEqual([oldAccess.jti, na.jti, nr.jti].sort());
   });
 
   describe('代理邀请码绑定（2026-10-26）', () => {

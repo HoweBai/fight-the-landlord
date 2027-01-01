@@ -10,6 +10,7 @@ import {
 import {
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
+  ROTATE_SESSION_LUA,
   SESSION_INDEX_TTL_SECONDS,
   sessionIndexKey,
   sessionVersionKey,
@@ -96,6 +97,41 @@ function fakeRedis() {
         }
         if (set && set.size === 0) sets.delete(indexKey);
         return [removed, srem];
+      }
+      if (script === ROTATE_SESSION_LUA) {
+        const [kOld, kNewA, kNewR, kIdx, kVer, oldJti, expArg, newA, newR, sv, aTtl, rTtl, iTtl] =
+          args as string[];
+        const rawVer = store.get(kVer);
+        let cur = 0;
+        if (rawVer !== undefined) {
+          if (!/^\d+$/.test(rawVer)) return ['invalid-version'];
+          cur = Number(rawVer);
+          if (!Number.isSafeInteger(cur)) return ['invalid-version'];
+        }
+        if (store.has(kIdx)) return ['invalid-state'];
+        const expOk = expArg !== '' && /^\d+$/.test(expArg) && Number.isSafeInteger(Number(expArg));
+        const set = sets.get(kIdx);
+        if (!expOk || cur !== Number(expArg)) {
+          store.delete(kOld);
+          ttl.delete(kOld);
+          set?.delete(oldJti);
+          if (set && set.size === 0) sets.delete(kIdx);
+          return ['expired'];
+        }
+        if (!store.has(kOld)) return ['expired'];
+        store.delete(kOld);
+        ttl.delete(kOld);
+        const s = set ?? new Set<string>();
+        s.delete(oldJti);
+        s.add(newA);
+        s.add(newR);
+        sets.set(kIdx, s);
+        ttl.set(kIdx, Number(iTtl));
+        store.set(kNewA, sv);
+        ttl.set(kNewA, Number(aTtl));
+        store.set(kNewR, sv);
+        ttl.set(kNewR, Number(rTtl));
+        return ['ok'];
       }
       if (script !== REVOKE_ALL_SESSIONS_LUA) throw new Error('unexpected eval');
       const [indexKey, versionKey, prefix] = args as [string, string, string];
@@ -190,35 +226,59 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     expect(redis.sets.get(sessionIndexKey('u1'))?.has(firstRefresh.jti)).toBe(false);
     expect(redis.sets.get(sessionIndexKey('u1'))?.has(nextAccess.jti)).toBe(true);
     expect(redis.sets.get(sessionIndexKey('u1'))?.has(nextRefresh.jti)).toBe(true);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval.mock.calls[0]![0]).toBe(ROTATE_SESSION_LUA);
 
     const again = await service.rotate(first.refreshToken); // 旧的重放
     expect(again.ok).toBe(false);
     expect((await service.rotate(rotated.pair.refreshToken)).ok).toBe(true);
   });
 
-  it('轮换版本不匹配：返回 TOKEN_EXPIRED 且不发新对', async () => {
+  it('轮换版本不匹配：返回 TOKEN_EXPIRED、清理旧 refresh、无新对（单次 eval）', async () => {
     const first = await service.issuePair({ id: 'u1', phone: '13800000000' });
+    const firstAccess = service.verify(first.accessToken, 'access');
+    const firstRefresh = service.verify(first.refreshToken, 'refresh');
     redis.store.set(sessionVersionKey('u1'), '1');
     const setBefore = redis.set.mock.calls.length;
+    redis.eval.mockClear();
 
     const rotated = await service.rotate(first.refreshToken);
     expect(rotated).toEqual({ ok: false, code: ErrCode.TOKEN_EXPIRED });
     expect(redis.set.mock.calls.length).toBe(setBefore);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval.mock.calls[0]![0]).toBe(ROTATE_SESSION_LUA);
+    expect(redis.store.has(sessionKey(firstRefresh.jti))).toBe(false);
+    expect(redis.store.has(sessionKey(firstAccess.jti))).toBe(true);
+    expect([...(redis.sets.get(sessionIndexKey('u1')) ?? [])]).toEqual([firstAccess.jti]);
   });
 
-  it('轮换签发后版本变化（与 revokeAll 竞态）：清理新对并失败', async () => {
+  it('revokeAll 在 rotate 之前：版本失配拒绝且不写新对', async () => {
     const first = await service.issuePair({ id: 'u1', phone: '13800000000' });
-    // rotate 读取版本 3 次：pre=0、del 后=0、签发后=1（模拟 revokeAll 插入）
-    redis.get
-      .mockResolvedValueOnce('0')
-      .mockResolvedValueOnce('0')
-      .mockResolvedValueOnce('1');
+    await service.revokeAll('u1');
+    const keysBefore = [...redis.store.keys()].sort();
+    redis.eval.mockClear();
 
     const rotated = await service.rotate(first.refreshToken);
     expect(rotated).toEqual({ ok: false, code: ErrCode.TOKEN_EXPIRED });
-    const index = redis.sets.get(sessionIndexKey('u1')) ?? new Set();
-    // 除旧 access 外不应残留新签发的 jti
-    expect(index.size).toBeLessThanOrEqual(1);
+    expect([...redis.store.keys()].sort()).toEqual(keysBefore);
+    expect(redis.sets.has(sessionIndexKey('u1'))).toBe(false);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval.mock.calls[0]![0]).toBe(ROTATE_SESSION_LUA);
+  });
+
+  it('rotate 成功后 revokeAll：新对随索引删除、版本递增使新令牌失效且旧 refresh 重放拒绝', async () => {
+    const first = await service.issuePair({ id: 'u1', phone: '13800000000' });
+    const rotated = await service.rotate(first.refreshToken);
+    expect(rotated.ok).toBe(true);
+    if (!rotated.ok) return;
+    const nextAccess = service.verify(rotated.pair.accessToken, 'access');
+    const nextRefresh = service.verify(rotated.pair.refreshToken, 'refresh');
+
+    await expect(service.revokeAll('u1')).resolves.toEqual({ removed: 3, version: 1 });
+    expect(await service.isActive(nextAccess.jti)).toBe(false);
+    expect(await service.isActive(nextRefresh.jti)).toBe(false);
+    expect(redis.store.get(sessionVersionKey('u1'))).toBe('1');
+    expect((await service.rotate(first.refreshToken)).ok).toBe(false);
   });
 
   it('被吊销的 jti 不再活跃（登出语义）；revoke 提供 userId 时清索引成员', async () => {
@@ -263,7 +323,10 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
 
   it('并发轮换：两个 rotate 同时进行，恰好一个 ok（旧 jti 必须被原子占用）', async () => {
     const first = await service.issuePair({ id: 'u1', phone: '13800000000' });
+    const firstAccess = service.verify(first.accessToken, 'access');
+    const firstRefresh = service.verify(first.refreshToken, 'refresh');
     const issuedBefore = redis.set.mock.calls.length;
+    redis.eval.mockClear();
 
     const [a, b] = await Promise.all([
       service.rotate(first.refreshToken),
@@ -271,10 +334,24 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     ]);
 
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
-    expect(redis.set.mock.calls.length - issuedBefore).toBe(2);
+    expect(redis.set.mock.calls.length - issuedBefore).toBe(0); // rotate 不逐条 set
+    expect(redis.eval.mock.calls.filter((c: unknown[]) => c[0] === ROTATE_SESSION_LUA)).toHaveLength(2);
+    const winner = a.ok ? a : b;
     const loser = a.ok ? b : a;
     expect(loser.ok).toBe(false);
     if (!loser.ok) expect(loser.code).toBe(ErrCode.TOKEN_EXPIRED);
+    if (!winner.ok) return;
+    const na = service.verify(winner.pair.accessToken, 'access');
+    const nr = service.verify(winner.pair.refreshToken, 'refresh');
+    expect(redis.store.get(sessionKey(na.jti))).toBe(firstAccess.sid);
+    expect(redis.store.get(sessionKey(nr.jti))).toBe(firstAccess.sid);
+    expect(redis.store.has(sessionKey(firstRefresh.jti))).toBe(false);
+    const index = redis.sets.get(sessionIndexKey('u1')) ?? new Set();
+    expect(index.has(firstRefresh.jti)).toBe(false);
+    expect(index.has(firstAccess.jti)).toBe(true);
+    expect(index.has(na.jti)).toBe(true);
+    expect(index.has(nr.jti)).toBe(true);
+    expect(index.size).toBe(3);
   });
 
   it('两次 issuePair 生成不同 sid；rotate 保留 sid；legacy refresh（无 sid/空串/1）轮换后仍无 sid 并写值 1', async () => {
@@ -314,7 +391,79 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
       expect(nr.sid, jti).toBeUndefined();
       expect(redis.store.get(sessionKey(na.jti)), jti).toBe('1');
       expect(redis.store.get(sessionKey(nr.jti)), jti).toBe('1');
+      expect(redis.eval.mock.calls.at(-1)![0], jti).toBe(ROTATE_SESSION_LUA);
+      expect(redis.eval.mock.calls.at(-1)![11], jti).toBe('1');
     }
+  });
+
+  it('rotate 保留 ver/mcp/sid；单次 eval 不改用 set/del/sadd/srem/expire', async () => {
+    const jwt = new JwtService({ secret: 'test-secret' });
+    const oldJti = 'rr-mcp-1';
+    const token = jwt.sign(
+      { sub: 'u1', phone: '13800000000', jti: oldJti, typ: 'refresh', ver: 2, mcp: true, sid: 'sid-x' },
+      { expiresIn: REFRESH_TOKEN_TTL_SECONDS },
+    );
+    redis.store.set(sessionVersionKey('u1'), '2');
+    redis.store.set(sessionKey(oldJti), 'sid-x');
+    redis.sets.set(sessionIndexKey('u1'), new Set([oldJti]));
+    redis.set.mockClear();
+    redis.del.mockClear();
+    redis.sadd.mockClear();
+    redis.srem.mockClear();
+    redis.expire.mockClear();
+    redis.eval.mockClear();
+
+    const rotated = await service.rotate(token);
+    expect(rotated.ok).toBe(true);
+    if (!rotated.ok) return;
+    const na = service.verify(rotated.pair.accessToken, 'access');
+    const nr = service.verify(rotated.pair.refreshToken, 'refresh');
+    expect(na.ver).toBe(2);
+    expect(nr.ver).toBe(2);
+    expect(na.mcp).toBe(true);
+    expect(nr.mcp).toBe(true);
+    expect(na.sid).toBe('sid-x');
+    expect(nr.sid).toBe('sid-x');
+    expect(redis.store.get(sessionKey(na.jti))).toBe('sid-x');
+    expect(redis.store.get(sessionKey(nr.jti))).toBe('sid-x');
+    expect(redis.ttl.get(sessionKey(na.jti))).toBe(ACCESS_TOKEN_TTL_SECONDS);
+    expect(redis.ttl.get(sessionKey(nr.jti))).toBe(REFRESH_TOKEN_TTL_SECONDS);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    expect(redis.eval.mock.calls[0]![0]).toBe(ROTATE_SESSION_LUA);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.del).not.toHaveBeenCalled();
+    expect(redis.sadd).not.toHaveBeenCalled();
+    expect(redis.srem).not.toHaveBeenCalled();
+    expect(redis.expire).not.toHaveBeenCalled();
+  });
+
+  it('rotate 异常/非法响应 ⇒ 503；EVAL 响应丢失 ⇒ 503 且旧 refresh 已消费、新对已写并索引但未返回', async () => {
+    const first = await service.issuePair({ id: 'u1', phone: '13800000000' });
+    const firstRefresh = service.verify(first.refreshToken, 'refresh');
+    for (const raw of [['invalid-version'], ['invalid-state'], ['weird'], null, []]) {
+      redis.eval.mockResolvedValueOnce(raw);
+      await expect(service.rotate(first.refreshToken)).rejects.toMatchObject({
+        code: ErrCode.UPSTREAM_UNAVAILABLE,
+      });
+    }
+    // 上面 mock 只覆盖一次响应，旧 refresh 仍在（未真正执行脚本）
+    expect(redis.store.has(sessionKey(firstRefresh.jti))).toBe(true);
+
+    const orig = redis.eval.getMockImplementation()!;
+    redis.eval.mockImplementationOnce(async (...args: unknown[]) => {
+      await (orig as (...a: unknown[]) => Promise<unknown>)(...args);
+      throw new Error('response lost');
+    });
+    await expect(service.rotate(first.refreshToken)).rejects.toMatchObject({
+      code: ErrCode.UPSTREAM_UNAVAILABLE,
+    });
+    expect(redis.store.has(sessionKey(firstRefresh.jti))).toBe(false);
+    const sessionKeys = [...redis.store.keys()].filter(
+      (k) => k.startsWith('session:') && !k.startsWith('session:user:'),
+    );
+    expect(sessionKeys).toHaveLength(3); // 旧 access + 新 access + 新 refresh
+    const retry = await service.rotate(first.refreshToken);
+    expect(retry).toEqual({ ok: false, code: ErrCode.TOKEN_EXPIRED });
   });
 
   it('sessionState：缺键/undefined/legacy/空串/带 sid；Redis 故障 ⇒ 503', async () => {
@@ -396,7 +545,7 @@ describe('TokenService（§5.1 + 会话索引/版本/强制改密声明）', () 
     });
 
     const first = await service.issuePair({ id: 'u1', phone: '1' });
-    redis.del.mockRejectedValueOnce(new Error('down'));
+    redis.eval.mockRejectedValueOnce(new Error('down'));
     await expect(service.rotate(first.refreshToken)).rejects.toMatchObject({
       code: ErrCode.UPSTREAM_UNAVAILABLE,
     });
