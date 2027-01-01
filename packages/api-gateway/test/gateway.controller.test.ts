@@ -2961,3 +2961,36 @@ describe('GatewayController（真实 Express：PUT /api/users/me 路由存在）
     );
   });
 });
+
+describe('GatewayController（玩家麻将战绩：players/:userId/mahjong-stats）', () => {
+  const res = {} as never;
+  const make = () => {
+    const proxy = { forwardToUserSvc: vi.fn(async () => undefined) };
+    return { controller: new GatewayController(proxy as unknown as ProxyGateway), proxy };
+  };
+  const req = (headers: Record<string, string> = {}) => ({ originalUrl: '/api/players/u-1/mahjong-stats', headers });
+
+  it('转发 user-service（body=null；身份/追踪头随行）', async () => {
+    const { controller, proxy } = make();
+    await controller.playerMahjongStats('u-1', res, req({ 'x-user-id': 'u1', 'x-trace-id': 't1' }));
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith(
+      'GET', '/api/players/u-1/mahjong-stats', null, res, { userId: 'u1', traceId: 't1' },
+    );
+  });
+  it('seat-1 合法并透传（机器人掩码查询零统计）', async () => {
+    const { controller, proxy } = make();
+    await controller.playerMahjongStats('seat-1', res, req());
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith('GET', '/api/players/seat-1/mahjong-stats', null, res, {});
+  });
+  it.each(['', 'a/b', 'a b', 'a.b', 'x'.repeat(65)])('非法 userId %j ⇒ 400/10001 且不转发', async (bad) => {
+    const { controller, proxy } = make();
+    let err: any;
+    try { await controller.playerMahjongStats(bad, res, req()); } catch (e) { err = e; }
+    expect(err?.getStatus?.()).toBe(400);
+    expect(err?.getResponse?.()).toMatchObject({ code: 10001 });
+    expect(proxy.forwardToUserSvc).not.toHaveBeenCalled();
+  });
+  it('默认验签：不在公开白名单', () => {
+    expect(isPublicPath('/api/players/u-1/mahjong-stats')).toBe(false);
+  });
+});

@@ -49,6 +49,10 @@ export function isRoomCode(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9A-Z]{6}$/.test(value);
 }
 
+export function isPlayerStatsUserId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 /**
  * §11.2：`10001 BAD_PARAM` 配 400。
  *
@@ -382,6 +386,19 @@ export class GatewayController {
     return this.proxyGateway.forwardToUserSvc(
       'GET',
       `/api/records/mine${recordsQueryOf(req)}`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
+  /** `GET /api/players/:userId/mahjong-stats`：玩家麻将战绩聚合（默认验签，仅聚合计数）。 */
+  @Get('players/:userId/mahjong-stats')
+  async playerMahjongStats(@Param('userId') userId: string, @Res() res: any, @Req() req: any) {
+    if (!isPlayerStatsUserId(userId)) throw badParam('Invalid userId');
+    return this.proxyGateway.forwardToUserSvc(
+      'GET',
+      `/api/players/${encodeURIComponent(userId)}/mahjong-stats`,
       null,
       res,
       headersOf(req),
