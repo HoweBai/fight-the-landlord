@@ -50,6 +50,11 @@ import {
   clientGateUnidentifiedTotal,
 } from '../src/metrics/client-gate.metrics';
 
+// 第十批：两新端闸 env 的宿主隔离（防宿主环境污染既有 null 快照放行/日志计数断言）
+const GATE_FAIL_CLOSED_ENVS = ['CLIENT_APP_FAIL_CLOSED', 'CLIENT_H5_FAIL_CLOSED'] as const;
+const prevGateFailClosedEnv: Record<string, string | undefined> = {};
+for (const key of GATE_FAIL_CLOSED_ENVS) prevGateFailClosedEnv[key] = process.env[key];
+
 // ───────────────────────────── 夹具 ─────────────────────────────
 
 /** 闸态可控的假缓存：只实现读面 `snapshotOrNull()`（T5 消费面恰这一个方法）。 */
@@ -128,12 +133,17 @@ beforeEach(() => {
   records.length = 0;
   clientGateBlockedTotal.reset();
   clientGateUnidentifiedTotal.reset();
+  for (const key of GATE_FAIL_CLOSED_ENVS) delete process.env[key];
   // `Logger.overrideLogger` 是**进程级**的 —— 每个用例装、用后还原（同 http-rate-limit 的纪律）。
   Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
 });
 
 afterEach(() => {
   Logger.overrideLogger(new Logger());
+  for (const key of GATE_FAIL_CLOSED_ENVS) {
+    if (prevGateFailClosedEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = prevGateFailClosedEnv[key];
+  }
 });
 
 // ═════════════════════ ① 直驱 use()：矩阵 + 豁免 + 留痕 + 计数器 ═════════════════════
@@ -314,6 +324,102 @@ describe('ClientGateMiddleware（直驱）：矩阵 C9–C12 / 豁免 C13+C27 / 
     expect(CLIENT_PLATFORM_HEADER).toBe('x-client-platform');
     expect(metricsRegistry().getSingleMetric('client_gate_blocked_total')).toBeDefined();
     expect(metricsRegistry().getSingleMetric('client_gate_unidentified_total')).toBeDefined();
+  });
+});
+
+
+// ═════════════════════ ①b 端闸冷启 fail-closed（第十批，按端独立 env） ═════════════════════
+
+describe('端闸冷启 fail-closed（第十批）：按端独立 env + 快照优先', () => {
+  const warnMsgs = (): string[] =>
+    records.filter((r) => r.level === 'warn').map((r) => JSON.stringify(r));
+
+  it('仅 app env=1 + 快照 null：app 头 403/10008 + blocked 计数/warn；h5 头/无头/豁免放行且 h5 不计 blocked', async () => {
+    process.env.CLIENT_APP_FAIL_CLOSED = '1';
+    const { cache, setSnapshot } = makeGateCache();
+    setSnapshot(null);
+    const { next, run } = mountUnit(cache);
+
+    expectCodedForbidden(run('/api/auth/login', 'app', 'POST'));
+    expect(await blockedCount('app')).toBe(1);
+    expect(run('/api/rooms', 'h5')).toBeNull();
+    expect(run('/api/rooms', undefined)).toBeNull();
+    for (const p of ['/api/admin/config', '/api/health/live', '/api/config/boot']) {
+      expect(run(p, 'app')).toBeNull();
+    }
+    expect(await blockedCount('h5')).toBe(0);
+    expect(await unidentifiedCount()).toBe(1);
+    expect(next).toHaveBeenCalledTimes(5);
+
+    const w = warnMsgs();
+    expect(w.filter((x) => x.includes(`${'CLIENT_APP_FAIL_CLOSED'}=on`))).toHaveLength(1);
+    expect(w.filter((x) => x.includes('break-glass active'))).toHaveLength(1);
+    expect(w.filter((x) => x.includes('trigger=switch-off'))).toHaveLength(1);
+    expect(w.some((x) => x.includes('CLIENT_H5_FAIL_CLOSED'))).toBe(false);
+  });
+
+  it('仅 h5 env=true + 快照 null：h5 拒、app 放行', async () => {
+    process.env.CLIENT_H5_FAIL_CLOSED = 'true';
+    const { cache, setSnapshot } = makeGateCache();
+    setSnapshot(null);
+    const { next, run } = mountUnit(cache);
+
+    expectCodedForbidden(run('/api/auth/login', 'h5', 'POST'));
+    expect(await blockedCount('h5')).toBe(1);
+    expect(run('/api/rooms', 'app')).toBeNull();
+    expect(await blockedCount('app')).toBe(0);
+    expect(next).toHaveBeenCalledTimes(1);
+    const w = warnMsgs();
+    expect(w.filter((x) => x.includes('CLIENT_H5_FAIL_CLOSED=on'))).toHaveLength(1);
+    expect(w.filter((x) => x.includes('break-glass active'))).toHaveLength(1);
+    expect(w.some((x) => x.includes('CLIENT_APP_FAIL_CLOSED'))).toBe(false);
+  });
+
+  it('两 env 真值 + 快照 null：两端各被拒', async () => {
+    process.env.CLIENT_APP_FAIL_CLOSED = '1';
+    process.env.CLIENT_H5_FAIL_CLOSED = '1';
+    const { cache, setSnapshot } = makeGateCache();
+    setSnapshot(null);
+    const { run } = mountUnit(cache);
+
+    expectCodedForbidden(run('/api/rooms', 'app'));
+    expectCodedForbidden(run('/api/rooms', 'h5'));
+    expect(await blockedCount('app')).toBe(1);
+    expect(await blockedCount('h5')).toBe(1);
+  });
+
+  it('快照存在优先：env 真值下按快照 per-key（false 拒/true 通），且无 break-glass active warn', async () => {
+    process.env.CLIENT_APP_FAIL_CLOSED = '1';
+    process.env.CLIENT_H5_FAIL_CLOSED = '1';
+    const { cache, setSnapshot } = makeGateCache();
+    setSnapshot(
+      snapshotWith({ 'client.appEnabled': false, 'client.h5Enabled': true }),
+    );
+    const { next, run } = mountUnit(cache);
+
+    expectCodedForbidden(run('/api/rooms', 'app'));
+    expect(run('/api/rooms', 'h5')).toBeNull();
+    expect(await blockedCount('app')).toBe(1);
+    expect(await blockedCount('h5')).toBe(0);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(warnMsgs().filter((x) => x.includes('break-glass active'))).toHaveLength(0);
+
+    // 另一向：app 开 / h5 关
+    setSnapshot(snapshotWith({ 'client.appEnabled': true, 'client.h5Enabled': false }));
+    expect(run('/api/rooms', 'app')).toBeNull();
+    expectCodedForbidden(run('/api/rooms', 'h5'));
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it('env 未设 + 快照 null ⇒ 既有放行回归（app/h5/无头全通）', async () => {
+    const { cache, setSnapshot } = makeGateCache();
+    setSnapshot(null);
+    const { next, run } = mountUnit(cache);
+    expect(run('/api/rooms', 'app')).toBeNull();
+    expect(run('/api/rooms', 'h5')).toBeNull();
+    expect(run('/api/rooms', undefined)).toBeNull();
+    expect(next).toHaveBeenCalledTimes(3);
+    expect(warnMsgs()).toHaveLength(0);
   });
 });
 

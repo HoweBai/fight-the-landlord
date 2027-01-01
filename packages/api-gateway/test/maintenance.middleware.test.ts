@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import {
   Controller,
   Get,
@@ -18,6 +18,8 @@ import { BREAK_GLASS_ENV, SiteGateService } from '../src/auth/site-gate.service'
 import { ConfigCacheService } from '../src/config/config-cache.service';
 import { maintenanceBlockedTotal } from '../src/metrics/maintenance.metrics';
 
+const hostBreakGlassEnv = process.env[BREAK_GLASS_ENV];
+
 const makeCache = (snap: ConfigSnapshot | null) =>
   ({ snapshotOrNull: () => snap }) as unknown as ConfigCacheService;
 const snapWith = (value: unknown): ConfigSnapshot =>
@@ -31,6 +33,12 @@ async function blocked(transport: 'http' | 'ws'): Promise<number> {
 describe('MaintenanceMiddleware（直驱）', () => {
   beforeEach(() => {
     maintenanceBlockedTotal.reset();
+    delete process.env[BREAK_GLASS_ENV];
+  });
+
+  afterEach(() => {
+    if (hostBreakGlassEnv === undefined) delete process.env[BREAK_GLASS_ENV];
+    else process.env[BREAK_GLASS_ENV] = hostBreakGlassEnv;
   });
 
   const run = (path: string, snapshot: ConfigSnapshot | null, method = 'GET') => {
