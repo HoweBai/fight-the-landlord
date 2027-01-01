@@ -302,4 +302,25 @@
 - [x] Task 9（S3c）gateway 解析/标记/iat
 - [x] Task 10（S3d）S3 文档
 - [x] Task 11 独立代码审查+修复
-- [ ] Task 12 全量验证+收尾
+- [x] Task 12 全量验证+收尾
+
+### 全量验证结果（最终实现 HEAD `1226f27` 后执行；工作区干净）
+
+- 测试/lint（全部 EXIT 0，除登记的环境性 alert-relay 夹具差异）：
+  - protocol：46 文件 / 564 passed；lint（tsc）通过
+  - user-service：41 passed + 2 skipped 文件（43）/ 711 passed + 5 skipped；lint 通过
+  - api-gateway：33 passed + 1 skipped 文件（34）/ 633 passed + 1 skipped；lint 通过
+  - apps/client：191 passed + 2 skipped 文件（193）/ 2664 passed + 2 skipped；`vue-tsc --noEmit` 通过
+  - config-service：28 passed + 1 skipped 文件（29）/ 567 passed + 3 skipped；lint 通过
+  - shared：74 文件 / 886 passed + 1 文件 / 1 passed（hz-performance）= 887 passed；lint 通过
+  - payment-service：19 文件 / 494 passed；lint 通过
+  - room-service：75 文件 / 1277 passed；lint 通过
+  - robot-service：19 文件 / 160 passed；lint 通过
+  - currency-service：56 passed + 1 skipped 文件（57）/ 660 passed + 3 skipped；lint 通过
+  - tools/conformance：8 文件 / 85 passed；lint（tsc）通过
+  - game-service：50 文件 / 386 passed；lint 通过
+  - test-utils：2 文件 / 11 passed；lint 通过
+  - alert-relay：8 passed + 1 failed 文件（9）/ 112 passed + 12 failed；lint 通过。**环境性已知失败**：`test/am-renderer.test.ts` golden 比对为 CRLF（fixture，Windows checkout）vs LF（renderer）差异（`expected '...\r\n...'`）；本批未改 `packages/alert-relay`（`git diff 73ae7ec..HEAD -- packages/alert-relay` 为空），属本机行尾环境问题，非本批回归（登记）。
+- 静态闸/探针（全部通过）：`node scripts/verify-monitoring.mjs` = **345 checks passed**（基线 340，+5 新 predicate）；`node scripts/verify-admin-static.mjs` = 1231 checks passed；`node scripts/admin-players-probe.mjs` = all checks passed（零未处理 rejection）；`node scripts/admin-config-tabs-probe.mjs` = all checks passed；`node scripts/verify-k8s-manifests.mjs` = 99 文档通过；`node scripts/ledger-counts.mjs` = §0 与 §1.x 逐区一致（184 条 / 183 关闭 / 1 部分关闭）。
+- 规则计数残留 grep 自证：`scripts/` 与 `tools/conformance/src/slices` 仅余第十一批历史注释命中 `45 条/42 类`（`verify-monitoring.mjs:108`、`slice-16-monitoring.ts:121`）；规则计数固化点均为 46 条 = 43 类；`ftl-alerts.yml` 经 verify-monitoring/js-yaml 校验合法 46 规则。
+- 环境边界（本机无 Docker/Redis/真栈）：`REDIS_CONTRACT_URL` opt-in 契约 skip（user-service 新增 `registration-pending.redis-contract.test.ts` 与既有契约一并 skip；api-gateway/config/currency 契约 skip）；未跑真栈 conformance（slice-16/18/24 promtool 规则计数与 slice-32 并发由权威轮）、未跑 promtool/真浏览器/真库 `LIKE`/时间边界验证；均已在 spec §5/§6 登记。静态探测/Gate 全通过。工作区干净。
