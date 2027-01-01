@@ -151,7 +151,6 @@ export async function revokeSessionFamily(
   return { removed: nums[0], srem: nums[1] };
 }
 
-
 export type RotateSessionResult = 'ok' | 'expired';
 
 export interface RotateSessionParams {

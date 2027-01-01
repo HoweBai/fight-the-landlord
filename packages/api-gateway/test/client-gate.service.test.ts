@@ -68,6 +68,16 @@ describe('ClientGateService：冷启 fail-closed 按端独立 env', () => {
     }
   });
 
+  it('仅 h5 env 空串 + 快照 null ⇒ h5 放行且无 warn（与未设同义）', () => {
+    process.env[ENV_H5] = '';
+    const { sink, records } = createCapturingSink();
+    Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
+    const svc = makeService({ snap: null });
+    expect(svc.allows('app')).toBe(true);
+    expect(svc.allows('h5')).toBe(true);
+    expect(warns(records)).toHaveLength(0);
+  });
+
   it('仅 app env 非法非空 + null ⇒ app 仍放行、启动 ignored warn 1 条不回显值、无 active warn、h5 不受影响', () => {
     process.env[ENV_APP] = 'secret-ish';
     const { sink, records } = createCapturingSink();

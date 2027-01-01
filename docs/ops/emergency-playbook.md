@@ -58,8 +58,8 @@
   若此时 Pod 重启/HPA 扩容，新 Pod 冷启拉不到快照**默认仍 fail-open**（沿用既有行为）→ **维护开启期间仍应避免滚动发布/扩缩容**，
   确需变更时确认新 Pod 日志出现 `config snapshot applied (version=…)` 且版本不早于开启维护的版本。
   若必须在 config-service 不可达期间滚动发布/扩容，按下方「break-glass（冷启快照不可达）」设置 `SITE_MAINTENANCE_FAIL_CLOSED=1`：
-  注册闸（`AUTH_REGISTER_FAIL_CLOSED`）与端闸（`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`）的同类冷启 break-glass 见本文后续对应小节（第十批）。
   新 Pod 在**拿到快照之前**会按维护开拦截（普通 HTTP 503/10009、WS 握手拒、既有连接入局拦截），拿到快照后以快照为准（自动解除）。
+  注册闸（`AUTH_REGISTER_FAIL_CLOSED`）与端闸（`CLIENT_APP_FAIL_CLOSED` / `CLIENT_H5_FAIL_CLOSED`）的同类冷启 break-glass 见本文后续对应小节（第十批）。
 - **管理员自身被挡**：`/api/admin/*` 与 `/admin` 静态页豁免；但若 Redis 故障，既有 `HttpRateLimitMiddleware`
   对 admin 也 fail-closed（503/10007）→ 此时走回滚 tag / 服务器直连排查，不宣称管理员总能进管理页。
 - **告警副作用**：维护期间普通请求 503 可能触发 `Http5xxRatioHigh/Critical`（属预期）；先看

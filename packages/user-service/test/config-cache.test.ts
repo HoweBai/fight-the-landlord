@@ -1337,6 +1337,8 @@ describe('registerEnabled getter（紧急止血）', () => {
 describe('注册闸冷启 fail-closed（第十批：AUTH_REGISTER_FAIL_CLOSED）', () => {
   const ENV = REGISTER_FAIL_CLOSED_ENV;
   const prevEnv = process.env[ENV];
+  const prevPush = process.env.CONFIG_SYNC_DISABLE_PUSH;
+  const prevNet = process.env.CONFIG_SYNC_SAFETY_NET_MS;
   let captured: ReturnType<typeof createCapturingSink>;
 
   const nullCache = (): ConfigCacheService =>
@@ -1361,8 +1363,10 @@ describe('注册闸冷启 fail-closed（第十批：AUTH_REGISTER_FAIL_CLOSED）
     vi.useRealTimers();
     if (prevEnv === undefined) delete process.env[ENV];
     else process.env[ENV] = prevEnv;
-    delete process.env.CONFIG_SYNC_SAFETY_NET_MS;
-    delete process.env.CONFIG_SYNC_DISABLE_PUSH;
+    if (prevNet === undefined) delete process.env.CONFIG_SYNC_SAFETY_NET_MS;
+    else process.env.CONFIG_SYNC_SAFETY_NET_MS = prevNet;
+    if (prevPush === undefined) delete process.env.CONFIG_SYNC_DISABLE_PUSH;
+    else process.env.CONFIG_SYNC_DISABLE_PUSH = prevPush;
   });
 
   it('parseRegisterFailClosedEnv 全表；限频窗口常量 = 5000', () => {

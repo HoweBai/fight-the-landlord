@@ -1019,8 +1019,10 @@ export class FakeCurrencyDb {
  * T8 起兼作 `SCAN` 的替身（`scan`/`scanPageSize` —— 对账检查②的游标循环判别面）。
  *
  * ─── T12 扩展（广告片 claim 双键服务；**全仓零 watch/multi 假库先例 ⇒ 本类首创**）───
- * 本区语义逐字对应规格 §2.6 的 WATCH/MULTI 条件删/条件写形态，**注释与单测互指**：
- * 直接语义自证住在 `test/claim.service.test.ts` 的「FakeRedis 扩展语义」组（先读它，再读这里）。
+ * 本区语义原对应规格 §2.6 的 WATCH/MULTI 条件删/条件写形态；**第十批**起 claim 两处条件操作
+ * 改由 Lua `eval` 执行（`eval` 按导入的 `claim-lua.ts` 常量精确识别并同步原子模拟真实语义），
+ * 本区 watch/multi/exec 仍保留（通用语义 + findOrCreate 复用续期 MULTI）；**注释与单测互指**：
+ * 直接语义自证住在 `test/claim.service.test.ts` 的「FakeRedis 扩展语义」「①b … Lua」组（先读它，再读这里）。
  *  - `expire`：键在 ⇒ `1` 且记 TTL；键不在 ⇒ `0`（真 Redis 语义）。TTL **只是一张表**
  *    （`ttls`）——假库不做时间流逝，窗过期语义由栈内 slice-24 ③ 覆盖；
  *  - `set … 'EX' n ['NX']`：`NX` 命中已存在键 ⇒ 返 `null` 且**不写**；无 `EX` 的 SET ⇒
@@ -1037,8 +1039,9 @@ export class FakeCurrencyDb {
  *    `calls`/`failKeys`（本类就是「两客户端」并发交错构造的另一半：对手写经由它落库）；
  *  - `injectBefore(op, fn, opts)`：**交错注入面**——下一次（`repeat` 期每次）指定 op 进入时
  *    先调用 `fn`（可异步；先消费再调用，`fn` 内的写不会自触发）。仅**顶层方法**触发
- *    （`exec` 队列内的命令不触发——那是 exec 的原子执行段）。「在 watch 与 exec 之间手动
- *    插入对手操作」即以此为落点（claim.service.test.ts 的两处交错用例各用一个窗口）。
+ *    （`exec` 队列内的命令不触发——那是 exec 的原子执行段）。`eval` 的 pending 匹配为
+ *    「任一 KEYS 命中」（见 `runPendingEval`）；claim.service.test.ts 的交错用例以
+ *    `injectBefore('eval', …)` 在脚本执行前注入对手操作。
  */
 export type FakeRedisOp = 'get' | 'set' | 'del' | 'scan' | 'expire' | 'watch' | 'unwatch' | 'multi' | 'exec' | 'eval';
 

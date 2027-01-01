@@ -421,9 +421,17 @@ describe('session-store（ROTATE_SESSION_LUA 原子轮换）', () => {
     expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(['a1', 'a2', 'r2']);
     expect(r.store.get('session:user:u1:ver')).toBe('2');
 
-    // 重放：旧 refresh 已删 ⇒ expired 且不写新键/不改索引
-    await expect(rotateSession(r as any, params)).resolves.toBe('expired');
+    // 重放：旧 refresh 已删 ⇒ expired 且不写新键/不改索引/TTL
+    const indexBefore = [...(r.sets.get('session:user:u1') ?? [])].sort();
+    const ttlBefore = new Map(r.ttl);
+    await expect(
+      rotateSession(r as any, { ...params, newAccessJti: 'x1', newRefreshJti: 'x2' }),
+    ).resolves.toBe('expired');
+    expect(r.store.has('session:x1')).toBe(false);
+    expect(r.store.has('session:x2')).toBe(false);
     expect(r.store.has('session:a2')).toBe(true);
+    expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(indexBefore);
+    expect(r.ttl).toEqual(ttlBefore);
 
     // 版本失配：清理旧 refresh + 索引，不写新键
     const m = sessionFake();

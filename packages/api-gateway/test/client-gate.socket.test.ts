@@ -253,6 +253,7 @@ describe('第十批：socket 握手端闸冷启 fail-closed（真实 ClientGateS
   const ENV_H5 = 'CLIENT_H5_FAIL_CLOSED';
   const prevApp = process.env[ENV_APP];
   const prevH5 = process.env[ENV_H5];
+  const prevInternal = process.env.INTERNAL_SERVICE_TOKEN;
   let gateway: InstanceType<typeof ProxyGateway>;
   let jwt: { verify: ReturnType<typeof vi.fn> };
   let session: { isActive: ReturnType<typeof vi.fn> };
@@ -319,6 +320,8 @@ describe('第十批：socket 握手端闸冷启 fail-closed（真实 ClientGateS
     else process.env[ENV_APP] = prevApp;
     if (prevH5 === undefined) delete process.env[ENV_H5];
     else process.env[ENV_H5] = prevH5;
+    if (prevInternal === undefined) delete process.env.INTERNAL_SERVICE_TOKEN;
+    else process.env.INTERNAL_SERVICE_TOKEN = prevInternal;
   });
 
   it('app env=1 + 快照 null：app 有效令牌握手被拒 10008（零验签/零下游）；h5 与未识别端正常建连', async () => {
@@ -390,8 +393,10 @@ describe('第十批：socket 握手端闸冷启 fail-closed（真实 ClientGateS
     expect(h5.disconnect).not.toHaveBeenCalled();
     expect(peerConnectCalls).toHaveLength(1);
 
+    // env 未设 + 快照 app=false：仍按快照拒绝（重建网关确保构造时 env 未设）
     delete process.env[ENV_APP];
     delete process.env[ENV_H5];
+    buildGateway();
     const app2 = makeClient({ token: 'valid-token', clientPlatform: 'app' });
     await gateway.handleConnection(app2);
     expect(lastErrorFrame(app2)?.payload.code).toBe(ErrCode.CLIENT_DISABLED);

@@ -9,20 +9,20 @@
  *
  * ─── 测试形态（硬约束）────────────────────────────────────────────────────
  *  **单测不得依赖真 Redis**（CI Stage 4 无 redis、仓内零 testcontainers；`ci.sh:96`）——
- *  形态 = 扩展既有假库（`helpers/fake-currency-db.ts` 的 FakeRedis，本任务 T12 首创
- *  watch/multi/exec 语义；**注释与单测互指**：假库 T12 段 ↔ 本文件「① FakeRedis 扩展语义」组）。
- *  真 Redis 面由 slice-24 ③⑩ 在栈内覆盖。
+ *  形态 = 扩展既有假库（`helpers/fake-currency-db.ts` 的 FakeRedis，T12 首创 watch/multi/exec
+ *  语义；**第十批**起 claim 两处条件操作改为 Lua `eval`，假库保留 watch/multi/exec 供通用语义/
+ *  续期 MULTI 使用，并新增 `eval` 同步模拟；**注释与单测互指**：假库 T12/第十批段 ↔ 本文件
+ *  「① FakeRedis 扩展语义」「①b 条件删/条件写 Lua」组）。真 Redis 面由 slice-24 ③⑩ 与
+ *  `claim.service.redis-contract.test.ts`（opt-in）覆盖。
  *
  * ─── 并发交错构造（「两客户端 + 手动插入对手操作」）───────────────────────
- *  `redis.secondClient()` = 同库第二客户端（共享键值/版本，独立 WATCH 快照）；
+ *  `redis.secondClient()` = 同库第二客户端（共享键值/版本，独立 WATCH 快照与 calls/failKeys）；
  *  `redis.injectBefore(op, fn, { key, repeat })` = 在**下一次**（或每次）op 进入时先调用
- *  对手操作。两个交错窗口各钉一层保护：
- *    · 交错一：对手写在 **WATCH 取快照前**（观察之后）⇒ 只有 `GET 值比对` 层能拦
- *      （此窗口下 EXEC 失效层救不了——快照在对手写之后）；
- *    · 交错二（简报指名窗口）：对手写在 **WATCH 与 EXEC 之间** ⇒ 只有 `EXEC 失效`层能拦
- *      （值比对已通过——GET 时索引还没被改）。
- *  **判别力自证**：把实现的 `conditionalDelIdx` 换成**非条件 DEL** ⇒ 两个交错用例必红
- *  （防「测试恒绿」；实跑输出见 task-12-report.md）。
+ *  对手操作（`eval` 多 KEYS 按任一命中）。**第十批 Lua 原子化后**原 WATCH/EXEC 两层保护合并为
+ *  脚本内「当前值 === 观察值」比对层：两处交错用例均在 `eval` 执行前注入对手写新胜者索引，
+ *  断言条件删不误删新索引、按胜者复用、零孤儿。
+ *  **判别力自证**：把实现的 `conditionalDelIdx` 换成**非条件 DEL** ⇒ 交错用例必红
+ *  （防「测试恒绿」）。
  *
  * ─── 日期口径 ────────────────────────────────────────────────────────────
  *  `todayShanghai()` 与 `reliefActionId` 同源（`util/shanghai-date.ts` 唯一实现点）——
@@ -297,11 +297,11 @@ describe('③ findOrCreate（复用·续期·悬垂·条件删·竞败补偿）'
     });
   });
 
-  it('条件删·交错一（比较层）：对手在 WATCH 取快照**前**（观察之后）改写索引 ⇒ 值不符 ⇒ 不删、按胜者复用', async () => {
+  it('条件删·Lua 观察值比对层（交错一）：对手在 eval 前改写索引 ⇒ 当前值 ≠ 观察值 ⇒ 不删、按胜者复用', async () => {
     const opponent = redis.secondClient();
     const win = 'winner-nonce-000000000';
     redis.store.set(IDX('u-1'), 'ghost-nonce-0000000000'); // 悬垂（记录不在）
-    // 注入窗口：下一次 watch 进入时、取快照前——只有「GET 值比对」层能拦（EXEC 失效层救不了）。
+    // 注入窗口：下一次 eval 进入时、脚本执行前——脚本内「GET == ARGV[1]」比较层必须拦住。
     // 对手与真竞窗同形：条件删掉陈旧索引、再落自己的新索引（del + SET NX，先删后写）。
     redis.injectBefore(
       'eval',
@@ -319,7 +319,7 @@ describe('③ findOrCreate（复用·续期·悬垂·条件删·竞败补偿）'
     expect([...redis.store.keys()].sort()).toEqual([IDX('u-1'), REC(win)].sort()); // 自家瞬时记录已补偿
   });
 
-  it('条件删·交错二（失效层·简报指名窗口）：对手在 WATCH 与 EXEC 之间改写 ⇒ EXEC 弃事务、队列不执行、不误删新索引', async () => {
+  it('条件删·Lua 原子脚本 vs 新胜者索引（交错二）：对手在 eval 前改写并断言机制为单次 eval（无 WATCH）', async () => {
     const opponent = redis.secondClient();
     const win = 'winner-nonce-000000000';
     redis.store.set(IDX('u-1'), 'ghost-nonce-0000000000'); // 悬垂（记录不在）
@@ -382,6 +382,30 @@ describe('③ findOrCreate（复用·续期·悬垂·条件删·竞败补偿）'
   it('Redis 连接故障 ⇒ ClaimTransientError（统一出口，非裸抛）', async () => {
     redis.failKeys.add(IDX('u-1'));
     await expect(svc.findOrCreate('u-1')).rejects.toThrow(ClaimTransientError);
+  });
+
+  it('条件删 eval 失败/严格响应非法 ⇒ ClaimTransientError 且不改键、不建新记录', async () => {
+    const cases: Array<[string, () => Promise<unknown>]> = [
+      ['reject', async () => Promise.reject(new Error('redis down'))],
+      ['null-resp', async () => null],
+      ['empty-str', async () => ''],
+      ['02', async () => '01'],
+      ['2', async () => 2],
+      ['neg', async () => -1],
+      ['float', async () => 1.5],
+      ['object', async () => ({})],
+      ['bool', async () => true],
+    ];
+    for (const [name, impl] of cases) {
+      const r = new FakeRedis();
+      const s = new ClaimService(r as unknown as Redis);
+      r.store.set(IDX('u-1'), 'ghost-nonce-0000000000'); // 悬垂索引，触发条件删 eval
+      const spy = vi.spyOn(r, 'eval').mockImplementationOnce(impl as never);
+      await expect(s.findOrCreate('u-1'), name).rejects.toThrow(ClaimTransientError);
+      expect(r.store.get(IDX('u-1')), name).toBe('ghost-nonce-0000000000');
+      expect([...r.store.keys()], name).toEqual([IDX('u-1')]); // 无新记录/无孤儿
+      spy.mockRestore();
+    }
   });
 });
 
