@@ -7,7 +7,7 @@
  * `tingTiles` 等），客户端只做**展示性**选择与按钮禁用。
  *
  * v21 装配契约：
- *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 116×48 座位牌 + 四槽骑边角标 / 牌河固定环 19+N /
+ *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 64×90 座位牌：头像 64 + 金币条 26；单字角标落在头像盒内 / 牌河固定环 19+N /
  *    听牌固定带 / 决策带只盖自家河 / 居中操作条复用决策带槽位）；
  *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；副露在 Board 兄弟层；
  *  - 手牌张数 = 实际渲染张数（`displayTiles` / `revealedHands`），`drawnSlot` 独立布尔；
@@ -915,11 +915,16 @@ const infoCard = computed<{ seat: number; side: Side; rect: Rect } | null>(() =>
   if (infoSeat.value === null) return null;
   const seat = infoSeat.value;
   const side = slotOf(seat);
+  // 卡片内部尺寸走 `--mj-u × --mj-hs`（layout.hud 最大 1.4），外框同步乘 hud，
+  // 否则窄画布（hud=1.4）时内容会撑满甚至裁切卡片。
+  const r2 = (n: number): number => Math.round(n * 100) / 100;
+  const cardW = r2(SEAT_INFO_CARD_W * layout.value.u * layout.value.hud);
+  const cardH = r2(SEAT_INFO_CARD_H * layout.value.u * layout.value.hud);
   const rect = mahjongSeatInfoAnchor(
     layout.value.seatPlates[side],
     side,
-    SEAT_INFO_CARD_W * layout.value.u,
-    SEAT_INFO_CARD_H * layout.value.u,
+    cardW,
+    cardH,
     canvas.value.width,
     canvas.value.height,
   );
@@ -1501,7 +1506,7 @@ function onMeldPopDone(key: string) {
 
 <template>
   <view class="mj" :style="rootVars">
-    <view class="mj__felt">
+    <view class="mj__felt" aria-hidden="true">
       <view class="mj__felt-line" />
     </view>
 

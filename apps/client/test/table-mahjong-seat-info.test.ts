@@ -141,13 +141,14 @@ describe('麻将牌桌：点击座位牌 → 信息卡战绩取数接线', () =>
     expect(wrapper.find('.mj-info__retry').exists()).toBe(false);
   });
 
-  it('机器人掩码 id：seat-1 照样请求（不特判），0 局/无最高番显示 0 / — / — 无重试', async () => {
+  it('机器人名册 id（现网形如 p_<8位hex>）：p_1a2b3c4d 照样请求（不特判），0 局/无最高番显示 0 / — / — 无重试', async () => {
     routeBody = () => ({ code: 0, data: { games: 0, wins: 0, maxFan: null } });
     const { wrapper, store } = setup();
+    // 生产机器人 roster id = displayId `p_<8位hex>`（旧 `bot-` 前缀经 toOutboundPlayerId 掩码成 seat-N）
     store.applyRoomState({
       players: [
         { id: 'u-0', seat: 0, nickname: '我' },
-        { id: 'seat-1', seat: 1, nickname: '甲', balance: 4200, avatar: '' },
+        { id: 'p_1a2b3c4d', seat: 1, nickname: '甲', balance: 4200, avatar: '' },
       ],
     });
     await flushPromises();
@@ -156,7 +157,7 @@ describe('麻将牌桌：点击座位牌 → 信息卡战绩取数接线', () =>
 
     const statCalls = calls.filter((u) => u.includes('/mahjong-stats'));
     expect(statCalls).toHaveLength(1);
-    expect(statCalls[0]).toContain('/players/seat-1/mahjong-stats');
+    expect(statCalls[0]).toContain('/players/p_1a2b3c4d/mahjong-stats');
 
     await flushPromises();
     expect(statValues(wrapper)).toEqual(['0', '—', '—']);

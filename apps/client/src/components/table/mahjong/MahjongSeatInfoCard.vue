@@ -253,7 +253,7 @@ const statValues = computed<[string, string, string]>(() => {
   flex: 0 0 auto;
   flex-direction: row;
   flex-wrap: nowrap;
-  align-items: center;
+  align-items: flex-start;
   gap: calc(8px * var(--mj-u, 1) * var(--mj-hs, 1));
   min-width: 0;
   overflow: hidden;
@@ -270,7 +270,7 @@ const statValues = computed<[string, string, string]>(() => {
   display: flex;
   flex: 0 1 auto;
   flex-direction: row;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(4px * var(--mj-u, 1) * var(--mj-hs, 1));
   min-width: 0;

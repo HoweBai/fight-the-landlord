@@ -164,6 +164,7 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(w.find('.mj').exists()).toBe(true);
     expect(w.find('.mj__bar').exists()).toBe(true);
     expect(w.find('.mj__felt').exists()).toBe(true);
+    expect(w.find('.mj__felt').attributes('aria-hidden')).toBe('true');
     expect(w.findAll('.mj__plate')).toHaveLength(4);
     expect(w.findAllComponents(MahjongRiver)).toHaveLength(4);
     expect(w.findAllComponents(MahjongSeatChip)).toHaveLength(4);
@@ -1918,6 +1919,41 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '[data-badge="right-lack"]', 'top'), layout.cornerBadges.right.lack.top);
     near(styleNum(w, '.mj-play', 'left'), layout.playBar.left);
     near(styleNum(w, '.mj-play', 'top'), layout.playBar.top);
+  });
+
+  it('窄画布（layoutMetrics(844,390)，hud=1.4）：信息卡外框同步乘 hud（旧口径只乘 u）', async () => {
+    const m = layoutMetrics(844, 390);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const w = mount(MahjongBoard, {
+      props: props(),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const hud = mahjongHudScale(m.scale);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(view(), 0), { hudScale: hud });
+    expect(layout.hud).toBeCloseTo(1.4, 6);
+    await w.find('.mj__plate[data-plate="top"]').trigger('click');
+    const slot = w.find('.mj-info-slot');
+    expect(slot.exists()).toBe(true);
+    const style = slot.attributes('style') ?? '';
+    const expectedW = r2(SEAT_INFO_CARD_W * layout.u * layout.hud);
+    const expectedH = r2(SEAT_INFO_CARD_H * layout.u * layout.hud);
+    const width = parseFloat(/width:\s*(-?[\d.]+)px/.exec(style)![1]!);
+    const height = parseFloat(/height:\s*(-?[\d.]+)px/.exec(style)![1]!);
+    near(width, expectedW);
+    near(height, expectedH);
+    // 真守卫：必须大于旧的未乘 hud 外框（SEAT_INFO_CARD_W/H × u）
+    expect(width).toBeGreaterThan(SEAT_INFO_CARD_W * layout.u + 0.02);
+    expect(height).toBeGreaterThan(SEAT_INFO_CARD_H * layout.u + 0.02);
+    const anchor = mahjongSeatInfoAnchor(
+      layout.seatPlates.top,
+      'top',
+      expectedW,
+      expectedH,
+      m.width,
+      m.height,
+    );
+    expect(style).toContain(`left: ${anchor.left}px`);
+    expect(style).toContain(`top: ${anchor.top}px`);
   });
 
   it('高设计画布（layoutMetrics(1024,768)）：顶部/底部独立锚点 + 与 layout 一致', async () => {
