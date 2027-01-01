@@ -1,7 +1,7 @@
 # 麻将牌桌微乐风座位卡 + 玩家信息卡 + 麻将战绩统计接口 设计 spec
 
 > 日期：2027-01-01
-> 状态：设计已对抗审查；**D11 胜率口径待用户裁决**，其余已定稿
+> 状态：设计已对抗审查并按用户裁决定稿（D11 = 全量对局 + 净胜；D8 = 不显示玩家 ID）
 > 适用分支：`dev`
 > 适用范围：**仅麻将牌桌**（四川麻将 `MahjongBoard`，含 2/4 人、全部麻将变体）；斗地主 / 跑得快不做
 > 参考：微乐麻将牌桌实机截图（用户提供，2027-01-01）。截图要点：方形圆角头像 + 下方金色金币数；牌桌上不显示昵称；缺门单字色块（万红 / 条绿 / 筒蓝）与橙色「庄」骑头像角；桌面有木框桌沿 + 金内线；手牌大且贴底。
@@ -66,10 +66,10 @@
 | D5 | 布局几何 | `mahjong-layout-v21.ts` **文件内修订**（不新建 v22）：座位盒 64×90（头像 64 + 金币条 26）；**保留现有四边相对位置**：top 右上（`topPlateTop`）、left / right 在 `sidePlateTop` 纵向 + `dy`、self 左下（手牌上方）；`sideBackGap` 调为 100（= 116−64+48）使左右牌背 / 副露 / 事件浮标的**横坐标与现状逐值一致**；事件浮标公式不变（随座位牌 rect 派生）。**放大目标**：`handH` 108 → **128**；`riverW` 37.168 → **40**；`riverH` 56 → **54**（可回到 56，以不变量为准）；允许调整 `sideBackTop` / `topRiverTop` / 副露 token 腾出垂直空间（现状手牌 128 会在侧副露底与顶带处差 9~30 设计像素，须同步上移 / 重排）；**不改牌河网格形态（顶 10×2、侧 4×5）与 Hub 160**。下限：`handH ≥ 124`、`riverW ≥ 39`、`riverH ≥ 54`；最终数值钉死在布局测试里。三视口（1334×750、1800×1100、844×390）+ 2 人场不变量全绿 | 「牌桌显大」的主要来源是手牌放大 + 座位精简 + 桌沿；在不动 Hub / 牌河网格的前提下，垂直预算只能支撑以上数值（审查 A1 推导）。座位缩窄**不会**让出两侧空间（`sideBackLeft = outer + seatW + sideBackGap`），故保留侧列横坐标，避免连环碰撞（A4） |
 | D6 | 桌面外观 | `.mj__felt` 仍在页面内铺满，以 **inset 12 设计像素木框桌沿贴屏幕外缘**（内容 `outer=12` 落在木框内缘）、保留金内线（`.mj__felt-line` inset 12）+ 桌面内阴影；纯 CSS / 现有 `$ftl-color-mj-felt-*` + 新增 `$ftl-color-mj-wood` / `$ftl-color-mj-wood-deep`（在 `uni.scss` 定义，取 `$ftl-gf-wood*` 同系色值）；不新增素材，不做透视 | 参考微乐木框桌沿；纯装饰层 `pointer-events: none` + `aria-hidden="true"`；内容不被框挤压（框占 0..12 屏边带，内容自 12 起） |
 | D7 | 信息卡触发 / 关闭 / 层级 | 点座位卡打开；**透明遮罩 `inset:0` 覆盖全屏并拦截牌桌点击**（点遮罩任意处关闭；卡内关闭按钮）；**打开期间牌桌不可操作、回合计时不暂停**（不是「不阻挡牌局」）。`settlementRevealed` 变真时用 watcher **同步关闭**卡片，且揭示后不可新开。z-index：遮罩 13、信息卡 14（高于 Board 本地规则弹层 `.mj__rules-mask` z 10、`table__scrim` z 1、`MahjongSettlement` z 2；低于 NoticeStack 15、`GameRuleDialog` z 16、ConnectionOverlay 20）。卡打开时关闭本地规则弹层（互斥），无 JS 定时器 | 既有层叠合同修正（审查 A7/A8）；遮罩吃掉点击是模态浮卡的正常语义，避免开着卡误操作 |
-| D8 | 信息卡内容 | ① 大头像（64×64 方形圆角）+ 昵称（**自家取 `seatNames[me]`，不取 `nameOf(me)` 的「我」**）；② 金币行（`balance !== null` 才显示，完整千分位）；③ 座位关系（我 / 上家 / 对家 / 下家 / 对手）；④ 本局状态标签（庄 / 缺X / 托管中 / 胡 / 胡×N / 听 / 已报听 / 已出局——**自家状态从 `huInfos`/`lastHuFor`/`declaredTing`/`trustees`/`isOut` 直接派生**，不复用只对手裁剪过的 `badgesBySeat.statusText`）；⑤ 战绩三格：对局数、胜率、最高番。**不显示玩家 ID 行（真人也不显示）** | 本项目没有 ID 搜索 / 加好友场景，展示 ID 无收益；而「只给真人显示 ID」会让机器人（`seat-N`）肉眼可辨，触碰 §9.8 不可区分性红线（审查 A5）。所有座位统一按名册 `id` 拉统计：机器人 `seat-N` 服务端返回 0 局，与零局新玩家显示完全一致；仅旧服务端缺 `id` 时显示「—」 |
+| D8 | 信息卡内容（**用户 2027-01-01 裁决：不显示玩家 ID**） | ① 大头像（64×64 方形圆角）+ 昵称（**自家取 `seatNames[me]`，不取 `nameOf(me)` 的「我」**）；② 金币行（`balance !== null` 才显示，完整千分位）；③ 座位关系（我 / 上家 / 对家 / 下家 / 对手）；④ 本局状态标签（庄 / 缺X / 托管中 / 胡 / 胡×N / 听 / 已报听 / 已出局——**自家状态从 `huInfos`/`lastHuFor`/`declaredTing`/`trustees`/`isOut` 直接派生**，不复用只对手裁剪过的 `badgesBySeat.statusText`）；⑤ 战绩三格：对局数、胜率、最高番。**不显示玩家 ID 行（真人也不显示）** | 用户裁决。本项目没有 ID 搜索 / 加好友场景，展示 ID 无收益；而「只给真人显示 ID」会让机器人（`seat-N`）肉眼可辨，触碰 §9.8 不可区分性红线（审查 A5）。所有座位统一按名册 `id` 拉统计：机器人 `seat-N` 服务端返回 0 局，与零局新玩家显示完全一致；仅旧服务端缺 `id` 时显示「—」 |
 | D9 | 名册 `id` 透传 | store 新增 `seatIds: Record<number, string>`：`applyRoomState` 按本次名册**权威重建**（`id` 为非空字符串才写，像 `seatAvatars`）；**清理点只在 `reset()`**（不在 `applyRoomState` 清缓存）；getter `seatId(seat)`；`table.vue` 计算 `seatIds` 只传给 `MahjongBoard` | 名册载荷已有 `id`；不动协议消息（审查 A9 / C2） |
 | D10 | 统计接口形态 | 新增 **HTTP 只读接口** `GET /api/players/:userId/mahjong-stats`：api-gateway 默认验签（不进公开白名单）→ 校验 `userId` 为安全路径段 `^[A-Za-z0-9_-]{1,64}$`（允许 `seat-N` 透传，得到 0 局）→ `encodeURIComponent` 后转发 user-service；user-service 要求 `X-User-Id` 头存在（未登录 401，与 `records/mine` 同码）。响应信封 `{ code, data: { games, wins, maxFan } }`，`maxFan: number \| null`；**数值一律 `Number()` 归一**（mysql2 的 COUNT/SUM 可能回字符串）。DB 异常按 `toHttpException` 既有映射（400/10001），不改成 5xx。只返回聚合计数，不含任何原始行 / 昵称 / 对手信息；更新 `records.service.ts` 头注为「行数据只本人，聚合统计可查他人」 | 与 `records/mine` 同族（只读 GET → `authedGet`）；不新增 socket 消息类型，避免动 `CLIENT_MESSAGE_TYPES` / 校验器 / 版本契约（审查 A13/A19/C12） |
-| D11 | 统计口径（**待用户裁决**） | **推荐 B（玩家全量 + 净胜）**：`games` = `game_record_players_mahjong` 中 `user_id = ?` 的全部局数（所有模式 / 变体 / 2·4 人，与玩家历史战绩一致）；`wins` = 其中**净胜**局数（`score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat))`，沿用仓库「胜」定义，**不套**风控 / 管理面的 `mode IN ('random','gold')` 与「整局无机器人」过滤）；胜率 = `wins / games`。<br>**备选 A（风控同口径）**：`games` 限 `mode IN ('random','gold') AND 整局无机器人 AND is_robot = 0`，`wins` 同上；与风控 / 管理面数字一致，但含机器人的局与练习 / 好友房不算，新号可能 0 局。<br>**备选 C（胡牌率）**：全量对局 + `wins = won = 1`（胡过），UI 文案必须叫「胡牌率」不是「胜率」。<br>`maxFan` = 该玩家全部麻将记录中胡牌番数最大值（`hu_history[].fan` 与旧列 `fan` 取最大；**应用层解析 JSON**，不用 `JSON_TABLE`），全空 ⇒ `null`。无记录 ⇒ `{0, 0, null}`；机器人 `user_id` 为 NULL 且 `seat-N` 查无记录 ⇒ `{0, 0, null}`。跨变体番数尺度不同（xzdd 封顶 6 番、ermj 可到 88 等），仍如实显示「最高番」 | 净胜是仓库既有「胜」定义；是否套风控过滤属产品口径，需用户拍板（审查 A2）。复用 `idx_mahjong_user_ended`，**无 DB 迁移**（A13/A14） |
+| D11 | 统计口径（**用户 2027-01-01 裁决：全量对局 + 净胜**） | `games` = `game_record_players_mahjong` 中 `user_id = ?` 的全部局数（所有模式 / 变体 / 2·4 人，含练习场 / 好友房 / 含机器人局，与玩家历史战绩一致）；`wins` = 其中**净胜**局数（`score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT('seat', p.seat))`，沿用仓库「胜」定义，**不套**风控 / 管理面的 `mode IN ('random','gold')` 与「整局无机器人」过滤）；胜率 = `wins / games`，UI 标签「胜率」。<br>已否决：A 风控同口径（排除含机器人局 / 练习 / 好友房，新号可能 0 局）；C 胡牌率（`won=1`，需改文案「胡牌率」）。<br>`maxFan` = 该玩家全部麻将记录中胡牌番数最大值（`hu_history[].fan` 与旧列 `fan` 取最大；**应用层解析 JSON**，不用 `JSON_TABLE`），全空 ⇒ `null`。无记录 ⇒ `{0, 0, null}`；机器人 `user_id` 为 NULL 且 `seat-N` 查无记录 ⇒ `{0, 0, null}`。跨变体番数尺度不同（xzdd 封顶 6 番、ermj 可到 88 等），仍如实显示「最高番」 | 用户裁决；净胜是仓库既有「胜」定义（审查 A2）。复用 `idx_mahjong_user_ended`，**无 DB 迁移**（A13/A14） |
 | D12 | 客户端取数归属与生命周期 | Board 保持哑组件（只收 props / 只 emit）：新增 props `seatIds`、`seatStats`，emit `seat-info(seat)`。`table.vue` 收到 `seat-info` 调 store action `fetchPlayerStats(seat)`；store 按 `id` 缓存 `{ status: 'loading' \| 'ok' \| 'error', games, wins, maxFan }`；**在途序号**（仿 `walletSummarySeq`）：每次请求 / `reset()` 自增，过期响应丢弃；`reset()` 清空 `playerStats` 与 `seatIds`；**状态非 `ok` 时（含 `loading`）再次打开卡片会重发**（新序号替换在途请求，不会永久卡「…」，无需定时器） | 不破坏 Board 边界约定（注明：仓库仅有 DdzBoard 的源码闸，MahjongBoard 无该闸，本片继续按约定执行）；审查 A9/A10 |
 | D13 | 状态与失败降级 | `seatStats` 未定义且无 `id` ⇒ 战绩区「—」无重试；有 `id` 但未请求 / `loading` ⇒「…」；`ok` ⇒ 数值（`games === 0` 时胜率「—」、`maxFan === null` 时最高番「—」，不出现 `NaN%`）；`error` ⇒「—」+「重试」按钮（emit `retry` → store 重发）。任何失败静默，不弹全局错误、不影响牌局 | 只读增强信息，失败不能影响对局；重试仅在有 `id` 时出现，无死按钮（A17/A18） |
 | D14 | 测试与源码闸 | 布局测试除 `l.checks === []` 外，**由测试侧用返回的 rects 独立重算两两重叠与边界**（不单信实现自产 `checks`）；扩展裸 hex / 1px 扫描到 `MahjongBoard.vue` 与新增 `MahjongSeatInfoCard.vue`；`mahjong-skin.test.ts` 新增配对从 `uni.scss` 读真值（现座位四色对硬编码 `#1c0808` 的部分不改语义、新增检查走真值）；沿用牌桌区零 `setTimeout/setInterval`、`animations.scss` 纪律（本片默认不加动画）、素材预算不变；更新 `mahjong-board.test.ts` 的 `.mj__felt` inset / z-index / `.mj__plate` 计数等旧锚点 | 审查 A11/A12/C8/A20；`docs/dev-process.md` §6 为 TDD 流程，具体纪律出处为各源码闸测试 |
@@ -162,7 +162,7 @@
     JOIN game_records_mahjong r ON r.id = p.record_id
     WHERE p.user_id = ?
     ```
-    （若用户裁决选 C，则 wins 改为 `SUM(p.won = 1)`；若选 A，追加 `AND r.mode IN ('random','gold') AND p.is_robot = 0 AND NOT EXISTS (SELECT 1 FROM game_record_players_mahjong x WHERE x.record_id = p.record_id AND x.is_robot = 1)`。）
+    （口径 = D11 用户裁决「全量对局 + 净胜」：不加 mode / 机器人过滤。）
     最高番：再查该玩家 `hu_history IS NOT NULL` 的 `hu_history`（或聚合时一并取出）在**应用层**解析每条 `{ fan }` 取最大，与 `maxFanCol` 取最大；全空 / 无记录 ⇒ `null`（应用层实现便于真测，不用 `JSON_TABLE`）。
   - 返回值全部 `Number()` / `null` 归一，确保 `wins ≤ games`。
   - 返回 `{ code: ErrCode.OK, data: { games, wins, maxFan } }`；DB 异常经 `toHttpException` 映射（400/10001，既有口径）。
@@ -210,7 +210,7 @@
 
 - api-gateway：新路由转发路径正确（含 `encodeURIComponent`）；非法 `userId` ⇒ 400 不转发；未带鉴权 ⇒ 401（按既有网关测试写法）；`seat-N` 可转发；下游状态透传。
 - user-service：`getPlayerMahjongStats` 聚合正确（有记录 / 无记录 / 净胜计数与 burn 排除 / `hu_history` 多条胡取最高番 / 旧行 `hu_history` NULL 回落 `fan` / 机器人 `user_id` NULL 与 `seat-1` 查无记录 ⇒ `{0,0,null}` / COUNT/SUM 字符串归一）；缺 `X-User-Id` ⇒ 401；非法参数 ⇒ 400；DB 异常 ⇒ 400/10001（既有 `toHttpException` 口径）；响应仅含三字段、无原始行 / PII。
-- 口径测试按用户裁决（D11 的 B/A/C 之一）钉死。
+- 口径测试按用户裁决（D11：全量对局 + 净胜）钉死。
 
 ### 7.3 全量验证
 
@@ -226,7 +226,7 @@
 | 大量测试锚定旧座位牌结构 / 几何（`mahjong-board` / `seat-chip` / `layout-v21` / `skin` / 源码闸） | 红灯多 / 漏改 | 按任务同步更新期望；逐项核对是否只是锚点变化而非行为回归 |
 | 去掉牌桌昵称后，好友房认人变难 | 体验争议 | 头像 + 信息卡（含昵称）+ aria-label；用户已确认参考微乐 |
 | 统计查询在记录量大的账号上变慢 | 卡片加载慢 | 复用 `idx_mahjong_user_ended` 索引；`hu_history` 在应用层按命中行解析；本次不加缓存，若实测慢另立缓存片 |
-| 统计口径与风控 / 管理面不一致造成同词两义 | 口径争议 | D11 明确三口径并待用户裁决；选定后写进接口契约与测试 |
+| 统计口径与风控 / 管理面不一致造成同词两义 | 口径争议 | D11 已按用户裁决钉死「全量对局 + 净胜」，接口契约与测试按此编写；文档注明与风控口径（另加 mode / 机器人过滤）的差异 |
 | 跨变体最高番尺度不同 | 数值观感 | 如实展示「最高番」，文档与 risk 表登记说明 |
 | 遮罩挡住牌桌操作 | 误触 / 卡住 | 点遮罩任意处关闭、卡内关闭按钮；不暂停计时；层级低于 NoticeStack / 规则 / 连接遮罩；结算揭示同步关闭 |
 | 木框桌沿与 `outer=12` 对齐 | 内容压框 | 框占 0..12 屏边带，内容自 12 起，金线在 12；截图走查确认 |
@@ -257,10 +257,10 @@
 | 发现 | 级别 | 处置 |
 |---|---|---|
 | A1 手牌 128 / 牌河 42×63 在 1334×750 数学上装不下；下限回调不成立；侧副露与上浮手牌另差 9.14 | 阻断 | 已改 D5：目标收敛为 handH 128、riverW 40、riverH 54，允许调 `sideBackTop` / `topRiverTop` / 副露 token，不缩 Hub、不改牌河网格，下限 handH ≥124 等；最终数值由不变量测试钉死 |
-| A2 `won=1` 当胜率分子与仓库既有「胜 = 净胜」口径冲突；mode / 机器人过滤口径不一致 | 阻断 | 已改 D11：默认推荐「全量对局 + 净胜」，备选风控同口径 / 胡牌率；**待用户裁决** |
+| A2 `won=1` 当胜率分子与仓库既有「胜 = 净胜」口径冲突；mode / 机器人过滤口径不一致 | 阻断 | 已改 D11：三口径列出；**用户 2027-01-01 裁决「全量对局 + 净胜」**（否决风控同口径与胡牌率） |
 | A3 64×90 座位卡四角标必然压金币条；self 外溢会撞上浮手牌检查 | 高 | 已改 D1/D4：角标落在头像盒四角内（不进入金币条） |
 | A4 座位移到四角后事件浮标无位置；缩窄座位反而把侧列推向边缘 | 高 | 已改 D5：保留左右座位纵向位置与浮标派生公式；`sideBackGap` 调 100 保持侧列 / 浮标 x 与现状一致 |
-| A5 只给真人显示 ID 会使机器人肉眼可辨，与 §9.8 不可区分性冲突 | 高 | 已改 D8：信息卡不显示 ID（真人也不显示）；所有座位统一请求统计，机器人与零局新玩家显示一致；D10 网关放行 `seat-N` 并返回零统计 |
+| A5 只给真人显示 ID 会使机器人肉眼可辨，与 §9.8 不可区分性冲突 | 高 | 已改 D8：信息卡不显示 ID（真人也不显示）；**用户 2027-01-01 裁决确认不显示 ID**；所有座位统一请求统计，机器人与零局新玩家显示一致；D10 网关放行 `seat-N` 并返回零统计 |
 | A6 64 宽金币条放不下 18px「8.39万」+ 圆点；进位边界未提 | 高 | 已改 D2：13px 数字 + 11px 圆点 + 进位规则（99999999 → 1.00亿）+ 单测 |
 | A7 层级描述不符：信息卡高于结算遮罩 / Board 本地规则弹层；结算不会自动遮住卡片 | 高 | 已改 D7：记录真实 z 值（rules-mask 10、scrim 1、settlement 2、mask 13、card 14、NoticeStack 15、GameRuleDialog 16、ConnectionOverlay 20）；`settlementRevealed` watcher 同步关闭并测试 |
 | A8 透明遮罩拦截点击与「不阻挡牌局」矛盾；真机「再点同卡」实为点遮罩 | 高 | 已改 D7：遮罩拦截牌桌点击（模态语义）、删除「不阻挡」措辞；测试点遮罩关闭 |
