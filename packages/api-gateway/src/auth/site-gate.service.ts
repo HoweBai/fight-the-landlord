@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigCacheService } from '../config/config-cache.service';
+import {
+  FAIL_CLOSED_WARN_INTERVAL_MS,
+  parseFailClosedEnv,
+  type FailClosedEnvParse,
+} from './fail-closed-env';
 
 /** 维护拒绝 warn 日志限频窗口（同一 transport 内至多 1 条 / 5s；计数不受限频影响）。 */
-export const MAINTENANCE_WARN_INTERVAL_MS = 5_000;
+export const MAINTENANCE_WARN_INTERVAL_MS = FAIL_CLOSED_WARN_INTERVAL_MS;
 
 /**
  * S3（2027-01-01 第九批）：冷启快照不可达时的 break-glass 环境变量名。
@@ -16,27 +21,17 @@ export const MAINTENANCE_WARN_INTERVAL_MS = 5_000;
  */
 export const BREAK_GLASS_ENV = 'SITE_MAINTENANCE_FAIL_CLOSED';
 
-export interface BreakGlassEnvParse {
-  enabled: boolean;
-  invalid: boolean;
-}
+export type BreakGlassEnvParse = FailClosedEnvParse;
 
 /**
- * 严格解析 break-glass env：
+ * 严格解析 break-glass env（复用共享 `parseFailClosedEnv`，保持导出名与既有行为）：
  *  - `undefined` / `null` / `''` ⇒ 未设（关，不告警）；
  *  - trim + lowercase 后恰为 `'1'` 或 `'true'` ⇒ 开；
  *  - 其余任何非空值（含纯空白 / `'0'` / `'false'` / `'on'` / `'yes'` / `'2'`）⇒
  *    关 + `invalid: true`（启动 warn，不回显原始值）。
  */
 export function parseBreakGlassEnv(raw: string | undefined | null): BreakGlassEnvParse {
-  if (raw === undefined || raw === null || raw === '') {
-    return { enabled: false, invalid: false };
-  }
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === '1' || normalized === 'true') {
-    return { enabled: true, invalid: false };
-  }
-  return { enabled: false, invalid: true };
+  return parseFailClosedEnv(raw);
 }
 
 /**
