@@ -9,6 +9,7 @@ import { RecordRpcController } from './rpc/record.rpc.controller';
 import { UserNicknamesRpcController } from './rpc/user-nicknames.rpc.controller';
 import { UserAgentProfileRpcController } from './rpc/user-agent-profile.rpc.controller';
 import { RecordsController } from './records/records.controller';
+import { PlayerStatsController } from './records/player-stats.controller';
 import { RecordsService } from './records/records.service';
 import { RecordsCleanupService } from './records/records-cleanup.service';
 import { DeviceReportRpcController } from './risk/device-report.rpc.controller';
@@ -61,6 +62,9 @@ import { userDatabaseOptions } from './database.config';
    *
    * ⚠️ 风控片 T6：`AdminRiskController`（`/api/admin/risk/*` 四端点）同族必须在场——
    * 未注册 ⇒ 单测全绿而真容器 404。
+   *
+   * ⚠️ 玩家信息卡：`PlayerStatsController`（`GET /api/players/:userId/mahjong-stats`）同族必须在场——
+   * 未注册 ⇒ 单测全绿而真容器 404。其依赖 `RecordsService` 已在下面的 `providers` 里。
    */
   controllers: [
     HealthController,
@@ -68,6 +72,7 @@ import { userDatabaseOptions } from './database.config';
     UserNicknamesRpcController,
     UserAgentProfileRpcController,
     RecordsController,
+    PlayerStatsController,
     DeviceReportRpcController,
     AdminRiskController,
   ],
