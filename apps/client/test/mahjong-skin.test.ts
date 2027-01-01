@@ -204,6 +204,7 @@ describe('v21 token 与 CSS 缩放模型', () => {
       'MahjongRiver.vue',
       'MahjongHub.vue',
       'MahjongBoard.vue',
+      'MahjongSeatInfoCard.vue',
     ]) {
       const f = mahjongFiles.find((x) => x.path.endsWith(file))!;
       const style = [...stripComments(f.content).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)]
