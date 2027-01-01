@@ -5,6 +5,7 @@ import type { Redis } from 'ioredis';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import { REDIS } from '../auth/token.service';
 import { publishDeviceUnbindKicked } from '../auth/session-revocation';
+import { ConfigCacheService } from '../config/config-cache.service';
 import { DomainError } from '../http/errors';
 
 /**
@@ -14,6 +15,14 @@ import { DomainError } from '../http/errors';
  */
 export function riskBindingKey(userId: string): string {
   return `risk:binding:${userId}`;
+}
+
+/** 解绑后旧设备首绑拒绝标记键（第十三批；网关 `RISK_UNBIND_KEY_PREFIX` 逐字同形）。 */
+export const RISK_UNBIND_KEY_PREFIX = 'risk:unbind:';
+/** 旧设备拒绝窗口：7d（覆盖 refresh 令牌生命周期）。 */
+export const RISK_UNBIND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export function riskUnbindKey(userId: string): string {
+  return `${RISK_UNBIND_KEY_PREFIX}${userId}`;
 }
 
 /** 绑定行读（登录热路径每请求一次；`user_id` 是 PK，点查）。 */
@@ -57,6 +66,10 @@ export interface DeviceBindingRow {
  * MySQL 是真相；Redis `risk:binding:{userId}` 是网关 WS 握手的读缓存。SET 失败只 warn：
  * REST 登录闸本身以本表为准（攻击者在登录处就被挡），Redis 暂时缺键只影响 WS 第二闸，
  * 下次同台设备登录不再补 SET（热路径零额外写）——残余窗口与封禁旗同族可接受。
+ *
+ * 第十三批（C8）：管理面解绑成功后写入 `risk:unbind:{userId}` = previousDeviceId（TTL 7d，
+ * 仅总开关开时写；fail-open）：无绑定行分支中旧设备（标记===本机）⇒ 11005 拒绝首绑；新设备
+ * 首绑成功后 best-effort 清除标记；Redis 故障/无 deviceId 仍 fail-open。网关 WS 握手同口径。
  */
 @Injectable()
 export class DeviceBindingsService {
@@ -66,6 +79,8 @@ export class DeviceBindingsService {
     /** ⚠️ **值导入** + 显式 `@Inject`（DI 陷阱纪律；同 `DevicesService`）。 */
     @Inject(DataSource) private readonly dataSource: DataSource,
     @Inject(REDIS) private readonly redis: Redis,
+    /** 第十三批：仅用于 `unbind` 写解绑标记的开关门控（`risk.deviceBindingEnabled`）。 */
+    @Inject(ConfigCacheService) private readonly configCache: ConfigCacheService,
   ) {}
 
   /**
@@ -84,6 +99,11 @@ export class DeviceBindingsService {
       return; // 已绑本设备 ⇒ 放行（热路径：一次点查，无写、无 Redis 访问）。
     }
 
+    // 第十三批（C8）：解绑后旧设备首绑拒绝（须在 INSERT 前判——否则旧设备会先落行）。
+    if (await this.isUnbindBlocked(userId, deviceId)) {
+      throw new DomainError(ErrCode.DEVICE_MISMATCH, DEVICE_MISMATCH_MESSAGE);
+    }
+
     // 无绑定行 ⇒ 静默首绑。INSERT IGNORE 后**重读裁决**：并发首绑落败者必须按不一致拒绝，
     // 不能因为自己这条 INSERT 被忽略就当成功（SELECT-then-INSERT 的 check-then-act 窗口）。
     await this.dataSource.query(DEVICE_BINDING_INSERT_IGNORE_SQL, [userId, deviceId]);
@@ -95,6 +115,7 @@ export class DeviceBindingsService {
       throw new DomainError(ErrCode.DEVICE_MISMATCH, DEVICE_MISMATCH_MESSAGE);
     }
     await this.writeThrough(userId, deviceId);
+    await this.clearUnbindMarker(userId);
   }
 
   /** 管理面读：当前绑定行（无 ⇒ null）。 */
@@ -137,7 +158,19 @@ export class DeviceBindingsService {
       return previous;
     });
 
-    // COMMIT 之后再删缓存（DEL 失败只 warn：登录闸以 MySQL 为准，缓存至多残留至下次解绑/写透）。
+    // COMMIT 后：先写「解绑标记」（旧设备 7d 首绑拒绝；仅设备绑定总开关开时写；失败只 warn），
+    // 再删缓存（DEL 失败只 warn：登录闸以 MySQL 为准，缓存至多残留至下次解绑/写透），
+    // 最后发布踢线事件（第十二批）：只踢 WS，不吊销令牌；各自失败只 warn 不阻断。
+    if (this.configCache.deviceBindingEnabled()) {
+      try {
+        await this.redis.set(riskUnbindKey(userId), previousDeviceId, 'PX', RISK_UNBIND_TTL_MS);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `unbind marker SET failed for userId=${userId} (旧设备可能重新首绑): ${reason}`,
+        );
+      }
+    }
     try {
       await this.redis.del(riskBindingKey(userId));
     } catch (err) {
@@ -156,6 +189,28 @@ export class DeviceBindingsService {
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.warn(`binding cache SET failed for userId=${userId} (login gate still enforces): ${reason}`);
+    }
+  }
+
+  /** 解绑标记闸：无绑定行时仅拒绝与标记相同设备的首绑（Redis 异常 fail-open）。 */
+  private async isUnbindBlocked(userId: string, deviceId: string): Promise<boolean> {
+    try {
+      const blocked = await this.redis.get(riskUnbindKey(userId));
+      return blocked === deviceId;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`unbind marker read failed for userId=${userId} (fail-open): ${reason}`);
+      return false;
+    }
+  }
+
+  /** 新设备首绑成功后尽力清除解绑标记（失败只 warn，TTL 兜底；绑定行已存在后标记本不再读取）。 */
+  private async clearUnbindMarker(userId: string): Promise<void> {
+    try {
+      await this.redis.del(riskUnbindKey(userId));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`unbind marker clear failed for userId=${userId}: ${reason}`);
     }
   }
 }

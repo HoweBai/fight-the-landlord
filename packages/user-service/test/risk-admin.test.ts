@@ -62,7 +62,9 @@ import {
   DEVICE_BINDING_DELETE_SQL,
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
+  RISK_UNBIND_TTL_MS,
   riskBindingKey,
+  riskUnbindKey,
 } from '../src/risk/device-bindings.service';
 import { ADMIN_ACTOR_HEADER, ADMIN_HEADER } from '../src/http/x-admin.guard';
 import type { ConfigCacheService } from '../src/config/config-cache.service';
@@ -666,6 +668,7 @@ function makeConfig(windowDays = 30): ConfigCacheService {
   return {
     riskAutoThrottle: vi.fn(() => true),
     riskDeviceWindowDays: vi.fn(() => windowDays),
+    deviceBindingEnabled: vi.fn(() => true),
   } as unknown as ConfigCacheService;
 }
 
@@ -1340,6 +1343,7 @@ class RiskProbeModule {
     const deviceBindings = new DeviceBindingsService(
       db.dataSource as unknown as DataSource,
       redis as never,
+      makeConfig(),
     );
     const adminRisk = new AdminRiskService(
       db.dataSource as unknown as DataSource,
@@ -2029,6 +2033,11 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(db.bindings.has('u-A')).toBe(false);
     expect(redis.store.has(riskBindingKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'del' && c.key === riskBindingKey('u-A'))).toBe(true);
+    const markerSet = redis.calls.find((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'));
+    expect(markerSet?.args).toEqual(['dev-bound-0001', 'PX', RISK_UNBIND_TTL_MS]);
+    expect(redis.calls.findIndex((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'))).toBeLessThan(
+      redis.calls.findIndex((c) => c.op === 'del' && c.key === riskBindingKey('u-A')),
+    );
     const publish = redis.calls.find((c) => c.op === 'publish');
     expect(publish).toBeDefined();
     expect(publish!.key).toBe('session:revoked');
@@ -2056,6 +2065,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(res.status).toBe(404);
     expect(res.json.code).toBe(ErrCode.USER_NOT_FOUND);
     expect(db.actionsOf('u-A')).toHaveLength(0);
+    expect(redis.calls.some((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'del' && c.key === riskBindingKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'publish')).toBe(false);
   });

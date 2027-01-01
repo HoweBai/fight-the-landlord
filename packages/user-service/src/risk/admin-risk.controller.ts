@@ -326,13 +326,13 @@ export class AdminRiskController {
   }
 
   /**
-   * 设备绑定片：人工解绑（删绑定行 + DEL `risk:binding:{userId}` + `device_unbind` 审计）。
+   * 设备绑定片：人工解绑（删绑定行 + `risk:unbind` 标记 + DEL `risk:binding:{userId}` + `device_unbind` 审计）。
    *
    * - DELETE 自动落 `XAdminGuard` 写面 ⇒ actor（`X-Admin-Actor`）fail-closed 必带；
    * - 无绑定行（含用户不存在）⇒ **404 借 `11004`**（管理面借既有码，不新造）；
-   * - 成功 ⇒ 200 + `{code:0,data:{ok:true}}`；COMMIT 后 DEL 缓存并发布 `device_unbind` 踢线事件
-   *   （网关按 `revoked` 文案踢该用户本实例全部本地 WS；只踢 WS 不吊销令牌——旧设备 refresh/密码
-   *   可静默首绑抢回属登记残余；DEL/publish 失败只 warn 不改变 200）。
+   * - 成功 ⇒ 200 + `{code:0,data:{ok:true}}`；COMMIT 后（开关开时）SET `risk:unbind:{userId}`=旧设备
+   *   （TTL 7d）→ DEL 缓存 → 发布 `device_unbind` 踢线事件（网关按 `revoked` 文案踢该用户本实例
+   *   全部本地 WS；只踢 WS 不吊销令牌；旧设备 7d 内首绑 11005；各步失败只 warn 不改变 200）。
    */
   @Delete('users/:userId/device-binding')
   @HttpCode(200)

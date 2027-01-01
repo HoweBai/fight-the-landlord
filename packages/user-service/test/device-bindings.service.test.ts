@@ -14,9 +14,15 @@ import {
   DEVICE_BINDING_DELETE_SQL,
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
+  RISK_UNBIND_TTL_MS,
   riskBindingKey,
+  riskUnbindKey,
 } from '../src/risk/device-bindings.service';
 import { DomainError } from '../src/http/errors';
+
+function makeConfig(enabled = true) {
+  return { deviceBindingEnabled: vi.fn(() => enabled) };
+}
 
 interface FakeBindingRow {
   device_id: string;
@@ -60,12 +66,14 @@ function makeDataSource(script: {
 
 function fakeRedis(
   overrides: {
+    get?: ReturnType<typeof vi.fn>;
     set?: ReturnType<typeof vi.fn>;
     del?: ReturnType<typeof vi.fn>;
     publish?: ReturnType<typeof vi.fn>;
   } = {},
 ) {
   return {
+    get: overrides.get ?? vi.fn(async () => null),
     set: overrides.set ?? vi.fn(async () => 'OK'),
     del: overrides.del ?? vi.fn(async () => 1),
     publish: overrides.publish ?? vi.fn(async () => 1),
@@ -76,17 +84,18 @@ describe('DeviceBindingsService.checkOrBind（登录/注册/refresh 设备闸）
   it('无 deviceId ⇒ 直接放行：零 SQL、零 Redis（旧端/隐私模式 fail-open 且不绑）', async () => {
     const ds = makeDataSource({});
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.checkOrBind('u1', undefined)).resolves.toBeUndefined();
     expect(ds.queries).toHaveLength(0);
+    expect(redis.get).not.toHaveBeenCalled();
     expect(redis.set).not.toHaveBeenCalled();
   });
 
   it('无绑定行 ⇒ 静默首绑：INSERT IGNORE + 重读确认 + 写透 risk:binding:{userId}（无 TTL）', async () => {
     const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-1234' }]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await svc.checkOrBind('u1', 'dev-device-1234');
 
@@ -96,39 +105,94 @@ describe('DeviceBindingsService.checkOrBind（登录/注册/refresh 设备闸）
       DEVICE_BINDING_SELECT_SQL,
     ]);
     expect(ds.queries[1]!.params).toEqual(['u1', 'dev-device-1234']);
+    expect(redis.get).toHaveBeenCalledWith(riskUnbindKey('u1'));
     expect(redis.set).toHaveBeenCalledTimes(1);
     expect(redis.set).toHaveBeenCalledWith(riskBindingKey('u1'), 'dev-device-1234');
     // 无 TTL：SET 只有两个参数（键、值）。
     expect(redis.set.mock.calls[0]!).toHaveLength(2);
+    expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
   });
 
   it('已绑同一设备 ⇒ 放行热路径：一次点查，无 INSERT、无 Redis 访问', async () => {
     const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.checkOrBind('u1', 'dev-device-1234')).resolves.toBeUndefined();
     expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_BINDING_SELECT_SQL]);
+    expect(redis.get).not.toHaveBeenCalled();
     expect(redis.set).not.toHaveBeenCalled();
   });
 
   it('已绑其他设备 ⇒ 抛 11005（DEVICE_MISMATCH）；无 INSERT、无 Redis 写', async () => {
     const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-9999' }]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.checkOrBind('u1', 'dev-device-1234')).rejects.toMatchObject({
       code: ErrCode.DEVICE_MISMATCH,
       message: '账号已绑定其他设备',
     });
     expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_BINDING_SELECT_SQL]);
+    expect(redis.get).not.toHaveBeenCalled();
     expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it('无行 + 解绑标记=本机（旧设备）⇒ 11005 拒绑（零 INSERT/写透/清标记）', async () => {
+    const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-1234' }]] });
+    const redis = fakeRedis({ get: vi.fn(async () => 'dev-device-1234') });
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+
+    await expect(svc.checkOrBind('u1', 'dev-device-1234')).rejects.toMatchObject({
+      code: ErrCode.DEVICE_MISMATCH,
+      message: '账号已绑定其他设备',
+    });
+    expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_BINDING_SELECT_SQL]);
+    expect(redis.get).toHaveBeenCalledWith(riskUnbindKey('u1'));
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.del).not.toHaveBeenCalled();
+  });
+
+  it('无行 + 解绑标记=异设备（新设备）⇒ 允许首绑并清标记', async () => {
+    const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-1234' }]] });
+    const redis = fakeRedis({ get: vi.fn(async () => 'dev-device-old-9999') });
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+
+    await expect(svc.checkOrBind('u1', 'dev-device-1234')).resolves.toBeUndefined();
+    expect(redis.get).toHaveBeenCalledWith(riskUnbindKey('u1'));
+    expect(redis.set).toHaveBeenCalledWith(riskBindingKey('u1'), 'dev-device-1234');
+    expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
+  });
+
+  it('解绑标记读异常 ⇒ fail-open 放行 + warn；清标记失败只 warn', async () => {
+    const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-1234' }]] });
+    const redis = fakeRedis({
+      get: vi.fn(async () => {
+        throw new Error('redis down');
+      }),
+      del: vi.fn(async () => {
+        throw new Error('del down');
+      }),
+    });
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+    const warnSpy = vi
+      .spyOn((svc as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      await expect(svc.checkOrBind('u1', 'dev-device-1234')).resolves.toBeUndefined();
+      expect(redis.set).toHaveBeenCalledWith(riskBindingKey('u1'), 'dev-device-1234');
+      const warns = warnSpy.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(warns).toContain('unbind marker read failed');
+      expect(warns).toContain('unbind marker clear failed');
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('并发首绑落败（INSERT 被 PK 忽略、重读是别人的设备）⇒ 11005，且不写透自己的设备', async () => {
     const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-9999' }]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.checkOrBind('u1', 'dev-device-1234')).rejects.toBeInstanceOf(DomainError);
     await expect(svc.checkOrBind('u1', 'dev-device-1234')).rejects.toMatchObject({
@@ -140,7 +204,7 @@ describe('DeviceBindingsService.checkOrBind（登录/注册/refresh 设备闸）
   it('首绑写透 Redis 失败 ⇒ 不抛（MySQL 是真相；登录闸已成立，WS 缓存残余只 warn）', async () => {
     const ds = makeDataSource({ selectResults: [[], [{ device_id: 'dev-device-1234' }]] });
     const redis = fakeRedis({ set: vi.fn(async () => { throw new Error('redis down（仿真）'); }) });
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.checkOrBind('u1', 'dev-device-1234')).resolves.toBeUndefined();
   });
@@ -150,7 +214,7 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
   it('有绑定 ⇒ 返旧设备；锁读→删行→审计在同一事务，COMMIT 后 DEL 缓存', async () => {
     const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     const result = await svc.unbind('u1', 'admin-a');
 
@@ -166,26 +230,73 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
     expect(auditParams[0]).toBe('u1');
     expect(auditParams[1]).toBe('admin-a');
     expect(JSON.parse(String(auditParams[2]))).toEqual({ previousDeviceId: 'dev-device-1234' });
+    expect(RISK_UNBIND_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(redis.set).toHaveBeenCalledWith(
+      riskUnbindKey('u1'),
+      'dev-device-1234',
+      'PX',
+      RISK_UNBIND_TTL_MS,
+    );
     expect(redis.del).toHaveBeenCalledWith(riskBindingKey('u1'));
     expect(redis.publish).toHaveBeenCalledTimes(1);
     expect(redis.publish).toHaveBeenCalledWith(
       'session:revoked',
       JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
     );
+    expect(redis.set.mock.invocationCallOrder[0]!).toBeLessThan(
+      redis.del.mock.invocationCallOrder[0]!,
+    );
     expect(redis.del.mock.invocationCallOrder[0]!).toBeLessThan(
       redis.publish.mock.invocationCallOrder[0]!,
     );
   });
 
-  it('无绑定行 ⇒ 11004（USER_NOT_FOUND 借码）；不删、不审计、不 DEL、不 publish', async () => {
+  it('设备绑定开关关 ⇒ 不写解绑标记，仍 DEL 缓存并发布踢线', async () => {
+    const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    const redis = fakeRedis();
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig(false) as any);
+    const result = await svc.unbind('u1', 'admin-a');
+    expect(result).toEqual({ previousDeviceId: 'dev-device-1234' });
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.del).toHaveBeenCalledWith(riskBindingKey('u1'));
+    expect(redis.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('解绑标记 SET 失败只 warn，仍 DEL 缓存并发布踢线', async () => {
+    const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    const redis = fakeRedis({
+      set: vi.fn(async () => {
+        throw new Error('set down');
+      }),
+    });
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+    const warnSpy = vi
+      .spyOn((svc as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      await expect(svc.unbind('u1', 'admin-a')).resolves.toEqual({
+        previousDeviceId: 'dev-device-1234',
+      });
+      expect(redis.del).toHaveBeenCalledWith(riskBindingKey('u1'));
+      expect(redis.publish).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
+        'unbind marker SET failed',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('无绑定行 ⇒ 11004（USER_NOT_FOUND 借码）；不删、不审计、不 SET 标记、不 DEL、不 publish', async () => {
     const ds = makeDataSource({ selectResults: [[]] });
     const redis = fakeRedis();
-    const svc = new DeviceBindingsService(ds.dataSource as any, redis);
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
     await expect(svc.unbind('ghost', 'admin-a')).rejects.toMatchObject({
       code: ErrCode.USER_NOT_FOUND,
     });
     expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_BINDING_LOCK_SELECT_SQL]);
+    expect(redis.set).not.toHaveBeenCalled();
     expect(redis.del).not.toHaveBeenCalled();
     expect(redis.publish).not.toHaveBeenCalled();
   });
@@ -193,11 +304,17 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
   it('DEL 失败只 warn 但仍发布踢线；publish 失败只 warn 且仍 resolve', async () => {
     const ds1 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis1 = fakeRedis({ del: vi.fn(async () => { throw new Error('del down'); }) });
-    const svc1 = new DeviceBindingsService(ds1.dataSource as any, redis1);
+    const svc1 = new DeviceBindingsService(ds1.dataSource as any, redis1, makeConfig() as any);
     const warn1 = vi
       .spyOn((svc1 as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
       .mockImplementation(() => undefined);
     await expect(svc1.unbind('u1', 'admin-a')).resolves.toEqual({ previousDeviceId: 'dev-device-1234' });
+    expect(redis1.set).toHaveBeenCalledWith(
+      riskUnbindKey('u1'),
+      'dev-device-1234',
+      'PX',
+      RISK_UNBIND_TTL_MS,
+    );
     expect(redis1.publish).toHaveBeenCalledWith(
       'session:revoked',
       JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
@@ -207,7 +324,7 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
 
     const ds2 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis2 = fakeRedis({ publish: vi.fn(async () => { throw new Error('publish down'); }) });
-    const svc2 = new DeviceBindingsService(ds2.dataSource as any, redis2);
+    const svc2 = new DeviceBindingsService(ds2.dataSource as any, redis2, makeConfig() as any);
     const warn2 = vi
       .spyOn((svc2 as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn')
       .mockImplementation(() => undefined);

@@ -297,7 +297,7 @@
 - [x] Task 4（S2a）sendRefund/观测/守卫
 - [x] Task 5（S2b）refundAtChannel/三循环隔离
 - [x] Task 6（S2c）告警/监控/文档
-- [ ] Task 7（S3a）unbind 标记/闸门
+- [x] Task 7（S3a）unbind 标记/闸门
 - [ ] Task 8（S3b）user 事件 at
 - [ ] Task 9（S3c）gateway 解析/标记/iat
 - [ ] Task 10（S3d）S3 文档
