@@ -74,10 +74,20 @@ describe('session-revocation.subscriber', () => {
         JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' }),
       ),
     ).toEqual({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' });
-    // 第十二批：设备解绑踢线（无 version/jti/sid）
+    // 第十二批：设备解绑踢线（无 version/jti/sid）；第十三批可选 at（合理毫秒）
     expect(
       parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'device_unbind' })),
     ).toEqual({ userId: 'u1', reason: 'device_unbind' });
+    expect(
+      parseSessionRevocationEvent(
+        JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: 1_700_000_000_000 }),
+      ),
+    ).toEqual({ userId: 'u1', reason: 'device_unbind', at: 1_700_000_000_000 });
+    expect(
+      parseSessionRevocationEvent(
+        JSON.stringify({ userId: 'u1', reason: 'banned', at: 1_700_000_000_000 }),
+      ),
+    ).toEqual({ userId: 'u1', reason: 'banned', at: 1_700_000_000_000 });
 
     const bad = [
       'not-json',
@@ -108,6 +118,19 @@ describe('session-revocation.subscriber', () => {
       JSON.stringify({ userId: 'u1', reason: 'device_unbind', sid: 'sid-1' }),
       JSON.stringify({ userId: '', reason: 'device_unbind' }),
       JSON.stringify({ reason: 'device_unbind' }),
+      // 第十三批 at 校验：仅 banned/device_unbind 允许；合理毫秒（≥1e12 安全整数）
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: 0 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: 1_700_000_000 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: -1 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: 1.5 }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: '1700000000000' }),
+      JSON.stringify({ userId: 'u1', reason: 'banned', at: 9007199254740992 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: 0 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: 1_700_000_000 }),
+      JSON.stringify({ userId: 'u1', reason: 'password_changed', version: 1, at: 1_700_000_000_000 }),
+      JSON.stringify({ userId: 'u1', reason: 'password_reset', version: 1, at: 1_700_000_000_000 }),
+      JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', at: 1_700_000_000_000 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', version: 0, at: 1_700_000_000_000 }),
     ];
     for (const raw of bad) expect(parseSessionRevocationEvent(raw), raw).toBeNull();
   });
@@ -137,11 +160,21 @@ describe('session-revocation.subscriber', () => {
     conn.emitEvent('message', 'session:revoked', JSON.stringify(logoutWithSid));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(logoutWithSid);
 
-    // 第十二批：device_unbind 事件分发
+    // 第十二批：device_unbind 事件分发；第十三批：at 透传
     proxy.kickUserForRevocation.mockClear();
     const unbindEvent = { userId: 'u1', reason: 'device_unbind' };
     conn.emitEvent('message', 'session:revoked', JSON.stringify(unbindEvent));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(unbindEvent);
+
+    proxy.kickUserForRevocation.mockClear();
+    const unbindAtEvent = { userId: 'u1', reason: 'device_unbind', at: 1_700_000_000_000 };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(unbindAtEvent));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(unbindAtEvent);
+
+    proxy.kickUserForRevocation.mockClear();
+    const bannedAtEvent = { userId: 'u1', reason: 'banned', at: 1_700_000_000_000 };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(bannedAtEvent));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(bannedAtEvent);
 
     // 缺 jti 的 logout 被忽略并 warn
     proxy.kickUserForRevocation.mockClear();

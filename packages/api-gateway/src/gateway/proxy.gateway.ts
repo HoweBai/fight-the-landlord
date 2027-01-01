@@ -31,7 +31,10 @@ import {
 } from '../http/rate-limit';
 import { clientIpFrom, TRUST_TABLE } from '../http/trusted-client-ip';
 import { gatewayWsConnections } from '../metrics/ws.metrics';
-import type { SessionRevocationEvent } from './session-revocation.subscriber';
+import {
+  REVOCATION_AT_MIN_MS,
+  type SessionRevocationEvent,
+} from './session-revocation.subscriber';
 
 /** engine.io 的 `allowRequest` 回调签名：`success === false` ⇒ 在传输层拒绝握手。 */
 type AllowRequestCallback = (err: string | null | undefined, success: boolean) => void;
@@ -42,6 +45,11 @@ type AllowRequestCallback = (err: string | null | undefined, success: boolean) =
  * 同 `risk:banned:` 在网关/user 两侧各写一份的既有惯例；端到端判据钉住不漂移）。
  */
 const RISK_BINDING_KEY_PREFIX = 'risk:binding:';
+/**
+ * 第十三批：解绑后旧设备首绑拒绝标记键前缀 —— 与 user-service `device-bindings.service.ts`
+ * 的 `RISK_UNBIND_KEY_PREFIX` 逐字同形（各表一份）。仅在 `risk:binding` 键缺时读取。
+ */
+const RISK_UNBIND_KEY_PREFIX = 'risk:unbind:';
 
 /**
  * 设备指纹形状（与 user-service `users.dto.ts` 的 `deviceId` 校验、客户端
@@ -101,6 +109,8 @@ interface UserSocketMeta {
   ver: number;
   /** 登录会话族标识（旧令牌缺省无此键）。 */
   sid?: string;
+  /** 第十三批：JWT `iat`（秒；缺省不写键）；banned/device_unbind 迟到事件按它过滤新会话。 */
+  iat?: number;
 }
 
 /**
@@ -436,7 +446,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
 
     const verified = await this.verifyClient(client, auth);
     if (!verified) return;
-    const { userId, jti, ver, sid } = verified;
+    const { userId, jti, ver, sid, iat } = verified;
 
     /**
      * ⚠️ **最终评审 I3**：**验签成功之后**用**已验证的 `sub`** 嵌套 `runWithTrace`
@@ -462,6 +472,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
         jti,
         ver,
         ...(sid !== undefined ? { sid } : {}),
+        ...(iat !== undefined ? { iat } : {}),
       });
       let stillActive: boolean;
       try {
@@ -725,12 +736,19 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    */
   private async isBoundToOtherDevice(userId: string, deviceId: unknown): Promise<boolean> {
     if (typeof deviceId !== 'string' || !DEVICE_ID_PATTERN.test(deviceId)) return false;
+    const bindingKey = `${RISK_BINDING_KEY_PREFIX}${userId}`;
+    const unbindKey = `${RISK_UNBIND_KEY_PREFIX}${userId}`;
+    let currentKey = bindingKey;
     try {
-      const bound = await this.redis.get(`${RISK_BINDING_KEY_PREFIX}${userId}`);
-      return bound !== null && bound !== deviceId;
+      const bound = await this.redis.get(bindingKey);
+      if (bound !== null) return bound !== deviceId;
+      // 第十三批：binding 键缺（解绑后）时，旧设备（=== 标记）拒绝；新设备/键缺放行。
+      currentKey = unbindKey;
+      const blocked = await this.redis.get(unbindKey);
+      return blocked !== null && blocked === deviceId;
     } catch (err) {
       this.logger.error(
-        `Device binding read failed for ${userId} (${RISK_BINDING_KEY_PREFIX}${userId}): ${String(err)} — fail-open (按无绑定)`,
+        `Device binding read failed for ${userId} (${currentKey}): ${String(err)} — fail-open (按无绑定)`,
       );
       return false;
     }
@@ -751,7 +769,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
   private async verifyClient(
     client: Socket,
     auth: { token?: string; deviceId?: string },
-  ): Promise<{ userId: string; jti: string; ver: number; sid?: string } | null> {
+  ): Promise<{ userId: string; jti: string; ver: number; sid?: string; iat?: number } | null> {
     if (typeof auth.token !== 'string' || auth.token.length === 0) {
       this.rejectHandshake(client, ErrCode.UNAUTHENTICATED, 'missing auth.token');
       return null;
@@ -764,6 +782,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       ver?: number;
       sid?: string;
       mcp?: boolean;
+      iat?: unknown;
     };
     try {
       payload = this.jwtService.verify(auth.token) as typeof payload;
@@ -792,6 +811,10 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     const ver = payload.ver ?? 0;
     const sid =
       typeof payload.sid === 'string' && payload.sid.length > 0 ? payload.sid : undefined;
+    const iat =
+      typeof payload.iat === 'number' && Number.isFinite(payload.iat) && payload.iat >= 0
+        ? payload.iat
+        : undefined;
 
     // R26：白名单查询（复用 HTTP 侧同一个 `SessionGuard`）。Redis 故障 → 10007，不放行。
     let active: boolean;
@@ -828,7 +851,13 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
       return null;
     }
 
-    return { userId, jti, ver, ...(sid !== undefined ? { sid } : {}) };
+    return {
+      userId,
+      jti,
+      ver,
+      ...(sid !== undefined ? { sid } : {}),
+      ...(iat !== undefined ? { iat } : {}),
+    };
   }
 
   private indexUserSocket(userId: string, client: Socket, meta: UserSocketMeta): void {
@@ -836,6 +865,7 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     if (prev && prev.userId !== userId) this.unindexUserSocket(client.id);
     const next: UserSocketMeta = { userId: meta.userId, jti: meta.jti, ver: meta.ver };
     if (meta.sid !== undefined) next.sid = meta.sid;
+    if (meta.iat !== undefined) next.iat = meta.iat;
     this.socketUsers?.set(client.id, next);
     const set = this.userSockets?.get(userId) ?? new Set<Socket>();
     set.add(client);
@@ -860,9 +890,10 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    * 缺失视为旧连接）；封禁全踢；logout 要求 jti 非空，命中 `meta.jti === event.jti`
    * 或（event.sid 与 meta.sid 均非空且相等）的连接（sid 覆盖同族已轮换 jti 连接；
    * 任一方缺 sid/冲突时 jti 精确兜底）；device_unbind（第十二批）按既有非 banned/logout
-   * 分支以 `revoked` 文案（10004 + 「登录状态已失效，请重新登录」）踢该 userId 本实例全部
-   * 本地连接——显式不按版本过滤（迟到/重投事件可能误踢解绑后新会话，登记残余）。返回本实例
-   * 处理（命中并踢）的 socket 数。
+   * 分支以 `revoked` 文案（10004 + 「登录状态已失效，请重新登录」）踢该 userId 本实例本地
+   * 连接——显式不按版本过滤；第十三批：banned/device_unbind 事件带合法 `at`（epoch ms
+   * ≥1e12）且连接 meta 有 JWT `iat` 时，跳过 `iat*1000 > at` 的新会话（迟到/重投误踢收敛），
+   * 缺 at/iat 仍全踢；同秒边界/时钟依赖 NTP 残余登记。返回本实例处理（命中并踢）的 socket 数。
    */
   kickUserForRevocation(event: SessionRevocationEvent): number {
     // 第七批：logout 的精确过滤键 jti 缺失/为空 ⇒ 不踢任何连接（无论有无本地 socket）。
@@ -872,6 +903,12 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
     }
     const eventSid =
       typeof event.sid === 'string' && event.sid.length > 0 ? event.sid : undefined;
+    const eventAt =
+      typeof event.at === 'number' &&
+      Number.isSafeInteger(event.at) &&
+      event.at >= REVOCATION_AT_MIN_MS
+        ? event.at
+        : null;
     const payload =
       event.reason === 'banned'
         ? {
@@ -906,12 +943,18 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
           meta.sid.length > 0 &&
           meta.sid === eventSid;
         if (!sidMatch && meta.jti !== event.jti) continue;
-      } else if (
-        event.reason !== 'banned' &&
-        event.reason !== 'device_unbind' &&
-        typeof event.version === 'number'
-      ) {
-        // device_unbind（第十二批）显式不按版本过滤（即使直调带 version 也踢该 userId 全部本地连接）。
+      } else if (event.reason === 'banned' || event.reason === 'device_unbind') {
+        // 第十三批：事件之后签发的令牌（新会话）跳过（严格 >：iat*1000 === at 仍踢，安全侧）。
+        if (
+          eventAt !== null &&
+          meta &&
+          typeof meta.iat === 'number' &&
+          meta.iat * 1000 > eventAt
+        ) {
+          continue;
+        }
+      } else if (typeof event.version === 'number') {
+        // 密码类事件：版本过滤；device_unbind 已在上一分支（显式不按版本过滤，直调带 version 仍全踢）。
         if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
       }
       try {

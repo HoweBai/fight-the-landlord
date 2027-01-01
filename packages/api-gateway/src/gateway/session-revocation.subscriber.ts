@@ -37,7 +37,12 @@ export interface SessionRevocationEvent {
   version?: number;
   jti?: string;
   sid?: string;
+  /** 第十三批：banned/device_unbind 内部事件时间（epoch ms；网关按 token iat 收敛迟到误踢）。 */
+  at?: number;
 }
+
+/** 第十三批：`at` 合法下限（epoch ms；拒绝秒级/0 误值导致网关跳过全部踢线）。 */
+export const REVOCATION_AT_MIN_MS = 1_000_000_000_000;
 
 export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent | null {
   let parsed: unknown;
@@ -53,6 +58,7 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     version?: unknown;
     jti?: unknown;
     sid?: unknown;
+    at?: unknown;
   };
   if (typeof p.userId !== 'string' || p.userId.length === 0) return null;
   const reason = p.reason;
@@ -71,14 +77,24 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
   ) {
     return null;
   }
+  if (
+    p.at !== undefined &&
+    (typeof p.at !== 'number' || !Number.isSafeInteger(p.at) || p.at < REVOCATION_AT_MIN_MS)
+  ) {
+    return null;
+  }
   if (reason === 'device_unbind') {
-    // 无 version/jti/sid：任一出现即 malformed。
+    // 无 version/jti/sid：任一出现即 malformed；可选 at（第十三批）。
     if (p.version !== undefined || p.jti !== undefined || p.sid !== undefined) return null;
-    return { userId: p.userId, reason: 'device_unbind' };
+    return {
+      userId: p.userId,
+      reason: 'device_unbind',
+      ...(p.at !== undefined ? { at: p.at } : {}),
+    };
   }
   if (reason === 'logout') {
     if (typeof p.jti !== 'string' || p.jti.length === 0) return null;
-    if (p.version !== undefined) return null;
+    if (p.version !== undefined || p.at !== undefined) return null;
     if (p.sid !== undefined && (typeof p.sid !== 'string' || p.sid.length === 0)) return null;
     return {
       userId: p.userId,
@@ -88,10 +104,13 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     };
   }
   if (p.jti !== undefined || p.sid !== undefined) return null;
+  // at 仅 banned 允许（password_changed/password_reset 带 at ⇒ malformed）。
+  if (p.at !== undefined && reason !== 'banned') return null;
   return {
     userId: p.userId,
     reason,
     ...(p.version !== undefined ? { version: p.version } : {}),
+    ...(p.at !== undefined ? { at: p.at } : {}),
   };
 }
 

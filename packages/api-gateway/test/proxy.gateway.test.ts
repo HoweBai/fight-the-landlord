@@ -473,13 +473,70 @@ describe('ProxyGateway (WS proxy)', () => {
       expect(gateway['peerSockets'].get('client-1')).toBeDefined();
     });
 
-    it('有 deviceId + 键缺（开关关/未绑/已解绑）⇒ 读键后放行', async () => {
+    it('有 deviceId + 键缺（开关关/未绑/已解绑）⇒ 读绑定键与解绑标记后放行', async () => {
       const client = makeClient({ token: 'valid-token', deviceId: DEVICE_A });
       await gateway.handleConnection(client);
 
       expect(redis.get).toHaveBeenCalledWith('risk:binding:user-1');
+      expect(redis.get).toHaveBeenCalledWith('risk:unbind:user-1');
       expect(client.disconnect).not.toHaveBeenCalled();
       expect(gateway['peerSockets'].get('client-1')).toBeDefined();
+    });
+
+    it('绑定键缺 + 解绑标记=本机（旧设备）⇒ 11005 拒连', async () => {
+      redis.get.mockImplementation(async (key: string) =>
+        key === 'risk:unbind:user-1' ? DEVICE_A : null,
+      );
+      const client = makeClient({ token: 'valid-token', deviceId: DEVICE_A });
+      await gateway.handleConnection(client);
+
+      expect(redis.get).toHaveBeenCalledWith('risk:binding:user-1');
+      expect(redis.get).toHaveBeenCalledWith('risk:unbind:user-1');
+      expect(lastError(client)?.payload.code).toBe(11005);
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(gateway['peerSockets'].size).toBe(0);
+    });
+
+    it('绑定键缺 + 解绑标记=异机（新设备）或空 ⇒ 放行', async () => {
+      for (const marker of [DEVICE_B, null]) {
+        vi.clearAllMocks();
+        gateway = new ProxyGateway(jwt as never, session as never, redis as never, {
+          allows: () => true,
+        } as never, { maintenanceEnabled: () => false } as never);
+        redis.get.mockImplementation(async (key: string) =>
+          key === 'risk:unbind:user-1' ? marker : null,
+        );
+        const client = makeClient({ token: 'valid-token', deviceId: DEVICE_A });
+        await gateway.handleConnection(client);
+        expect(client.disconnect).not.toHaveBeenCalled();
+        expect(lastError(client)).toBeUndefined();
+      }
+    });
+
+    it('绑定键存在时不再读解绑标记（binding 优先）', async () => {
+      redis.get.mockImplementation(async (key: string) =>
+        key === 'risk:binding:user-1' ? DEVICE_A : DEVICE_B,
+      );
+      const client = makeClient({ token: 'valid-token', deviceId: DEVICE_A });
+      await gateway.handleConnection(client);
+      expect(redis.get).toHaveBeenCalledTimes(1);
+      expect(redis.get).toHaveBeenCalledWith('risk:binding:user-1');
+      expect(client.disconnect).not.toHaveBeenCalled();
+    });
+
+    it('解绑标记读故障 ⇒ 按无标记放行 + error 日志含 risk:unbind 键', async () => {
+      const { sink, records } = createCapturingSink();
+      Logger.overrideLogger(createRedactingLogger(sink, { service: 'api-gateway' }));
+      redis.get.mockImplementation(async (key: string) => {
+        if (key === 'risk:binding:user-1') return null;
+        throw new Error('unbind key down');
+      });
+      const client = makeClient({ token: 'valid-token', deviceId: DEVICE_A });
+      await gateway.handleConnection(client);
+
+      expect(client.disconnect).not.toHaveBeenCalled();
+      const errs = records.filter((r) => r.level === 'error');
+      expect(errs.some((r) => r.msg.includes('risk:unbind:user-1'))).toBe(true);
     });
 
     it('键在且 = 本机 ⇒ 放行（同设备重连热路径）', async () => {
@@ -2180,6 +2237,147 @@ describe('ProxyGateway (WS proxy)', () => {
       });
       await new Promise((r) => setTimeout(r, 35));
       expect(disconnectMock(fresh)).toHaveBeenCalledWith(true);
+    });
+
+    it('第十三批：device_unbind 带 at 时跳过解绑后新 token 连接（iat*1000 > at），旧连接照踢', async () => {
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-old', iat: 1_700_000_000 }),
+      );
+      const oldC = makeClient();
+      await gateway.handleConnection(oldC);
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-new', iat: 1_700_000_100 }),
+      );
+      const newC = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(newC);
+      expect(gateway['socketUsers'].get('client-1')).toEqual({
+        userId: 'user-1',
+        jti: 'jti-old',
+        ver: 0,
+        iat: 1_700_000_000,
+      });
+      oldC.emitted.length = 0;
+      newC.emitted.length = 0;
+      disconnectMock(oldC).mockClear();
+      disconnectMock(newC).mockClear();
+
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'device_unbind',
+          at: 1_700_000_050_000,
+        }),
+      ).toBe(1);
+      expect(lastError(oldC)).toEqual({
+        version: 0,
+        payload: {
+          code: 10004,
+          message: '登录状态已失效，请重新登录',
+          reason: 'revoked',
+        },
+      });
+      expect(lastError(newC)).toBeUndefined();
+      expect(gateway['userSockets'].get('user-1')?.has(newC)).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(oldC)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(newC)).not.toHaveBeenCalled();
+    });
+
+    it('第十三批：banned 带 at 时跳过新 token；iat*1000 === at 仍踢；缺 iat 仍踢', async () => {
+      // 相等边界：iat*1000 === at ⇒ 仍踢（仅严格 > 跳过）
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-eq', iat: 1_700_000_100 }),
+      );
+      const eq = makeClient();
+      await gateway.handleConnection(eq);
+      eq.emitted.length = 0;
+      disconnectMock(eq).mockClear();
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'banned',
+          at: 1_700_000_100_000,
+        }),
+      ).toBe(1);
+      expect(lastError(eq)).toEqual({
+        version: 0,
+        payload: { code: 11003, message: '用户已被封禁', reason: 'banned' },
+      });
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(eq)).toHaveBeenCalledWith(true);
+
+      // 缺 iat 的旧/直连元数据：仍踢（兼容旧事件/旧令牌）
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-noiat' }));
+      const noIat = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(noIat);
+      expect('iat' in (gateway['socketUsers'].get('client-2') ?? {})).toBe(false);
+      noIat.emitted.length = 0;
+      disconnectMock(noIat).mockClear();
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-newer', iat: 1_700_000_200 }),
+      );
+      const newer = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(newer);
+      newer.emitted.length = 0;
+      disconnectMock(newer).mockClear();
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'banned',
+          at: 1_700_000_150_000,
+        }),
+      ).toBe(1);
+      expect(lastError(noIat)?.payload.code).toBe(11003);
+      expect(lastError(newer)).toBeUndefined();
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(noIat)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(newer)).not.toHaveBeenCalled();
+    });
+
+    it('第十三批：直调 at=0/秒级（非法范围）⇒ 按缺省全踢；无 at 全踢', async () => {
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-a', iat: 1_700_000_000 }),
+      );
+      const a = makeClient();
+      await gateway.handleConnection(a);
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-b', iat: 1_700_000_500 }),
+      );
+      const b = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(b);
+      a.emitted.length = 0;
+      b.emitted.length = 0;
+      disconnectMock(a).mockClear();
+      disconnectMock(b).mockClear();
+
+      expect(
+        gateway.kickUserForRevocation({ userId: 'user-1', reason: 'device_unbind', at: 0 }),
+      ).toBe(2);
+      expect(lastError(a)).toBeDefined();
+      expect(lastError(b)).toBeDefined();
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(a)).toHaveBeenCalledWith(true);
+      expect(disconnectMock(b)).toHaveBeenCalledWith(true);
+
+      // 秒级 at 同样视为非法 → 缺省全踢
+      jwt.verify.mockReturnValueOnce(
+        accessPayload({ jti: 'jti-c', iat: 1_700_000_000 }),
+      );
+      const c = makeClient();
+      await gateway.handleConnection(c);
+      c.emitted.length = 0;
+      disconnectMock(c).mockClear();
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'device_unbind',
+          at: 1_700_000_050 as never,
+        }),
+      ).toBe(1);
+      expect(lastError(c)).toBeDefined();
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(c)).toHaveBeenCalledWith(true);
     });
   });
 });
