@@ -158,6 +158,7 @@ const ALERT_PREDICATES = {
     'currency_ops',
   ],
   // 2027-01-01（第十二批）：退款 CAS 失手对账告警（全局指标，无 game_type；critical；无 for）。
+  // 2027-01-02（第十三批）：扩写覆盖本地收口失败 phase / 20 分钟无标记滞留 SQL / 跳过 inline rb / 不自动重放。
   PaymentRefundCasMiss: [
     'increase(payment_refund_total{result="cas_miss"}[10m])',
     '> 0',
@@ -169,6 +170,11 @@ const ALERT_PREDICATES = {
     '不自动回滚渠道事实',
     'refund_rb',
     'PaymentFundOpStalled',
+    'phase=cas_write',
+    'phase=read_status',
+    'INTERVAL 20 MINUTE',
+    '不自动重放无标记 approved',
+    '跳过自动 refund_rb',
   ],
 };
 /** 无 `game_type` 标签的全局告警（进程级「最近成功」/全局 gauge/按 scope 的失败面）。 */

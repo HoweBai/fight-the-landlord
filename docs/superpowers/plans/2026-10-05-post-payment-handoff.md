@@ -31,8 +31,8 @@
 
 - **暗上线**：开关键 26/27 默认 false → 开开关 → 小范围通告 + 低限额（门槛 10 元/单笔 500/单日 1000）→ 提额 = 改配置键。
 - **提现打款**：先核详情 → 手工转账 → **立即登记 voucher（未登记=未打款）**。
-- **退款审批已知形态**：approve 就地退避最长 **~12.6 分钟**（网关 5s 会 503/10007，页面刷新；重审被 15009 兜底）；`unknown:` 标记 → 扫描低频重放至 72h → 转纯人工；**驳回前先核渠道后台**（含 CAS 失手带渠道单号形态）。**【2027-01-01 第十二批注记】**CAS 失手落 `last_error` 前缀 `cas_miss:` + `payment_refund_total{result="cas_miss"}` + `PaymentRefundCasMiss`（critical）；管理页退款视图不显示 `last_error`（看日志 `CAS 失手` 或 MySQL `last_error LIKE 'cas_miss:%'`）；cas_miss 的 `rejecting` 行退出循环⑦自动回滚（禁手工补 `refund_rb`，滞留同响 `PaymentFundOpStalled` 属设计使然）；已 rejected 且渠道已退（双付）先冻结同订单再申请/人工登记；不自动重退/改本地态。
-- **告警 runbook** 6 条在 `ftl-alerts.yml`（含池告警的**资金外流视角**注记；第十二批 +`PaymentRefundCasMiss` critical；总规则 46 条 = 43 类）。
+- **退款审批已知形态**：approve 就地退避最长 **~12.6 分钟**（网关 5s 会 503/10007，页面刷新；重审被 15009 兜底）；`unknown:` 标记 → 扫描低频重放至 72h → 转纯人工；**驳回前先核渠道后台**（含 CAS 失手带渠道单号形态）。**【2027-01-01 第十二批注记】**CAS 失手落 `last_error` 前缀 `cas_miss:` + `payment_refund_total{result="cas_miss"}` + `PaymentRefundCasMiss`（critical）；管理页退款视图不显示 `last_error`（看日志 `CAS 失手` 或 MySQL `last_error LIKE 'cas_miss:%'`）；cas_miss 的 `rejecting` 行退出循环⑦自动回滚（禁手工补 `refund_rb`，滞留同响 `PaymentFundOpStalled` 属设计使然）；已 rejected 且渠道已退（双付）先冻结同订单再申请/人工登记；不自动重退/改本地态。**【2027-01-02 第十三批注记】**`cas_miss` 扩写覆盖渠道成功后本地写/读失败（`phase=cas_write|read_status|cas_miss`；本地 CAS 写/状态读/摘要写各最多 3 次尝试退避 `[100,300]ms`；`channel.refund` 抛错按未知失败；退避间隙读失败 `phase=recheck_read`；穷尽先计数/日志 `phase=channel_exhausted` 再重试写摘要）；三循环 per-row 单行隔离（`phase=replay_unknown|resolve_holding|rollback_recovery`）；`review('reject')` 对 `cas_miss:` 行跳过 inline `refund_rb`（留 rejecting）；无标记 `approved` 不自动重放（runbook SQL `INTERVAL 20 MINUTE` 人工核渠道）。
+- **告警 runbook** 6 条在 `ftl-alerts.yml`（含池告警的**资金外流视角**注记；第十二批 +`PaymentRefundCasMiss` critical；第十三批扩写其 summary/runbook，规则仍 46 条 = 43 类，verify-monitoring 345 checks）。
 
 ## 5. 遗留与裁决清单
 

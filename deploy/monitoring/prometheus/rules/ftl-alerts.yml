@@ -222,8 +222,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: 退款 CAS 失手：渠道退款已成功但本地行已被他方处置（可能双付，需人工对账）
-          runbook: 先看 payment-service 日志的 `CAS 失手` error 行取 refund_no / channel_refund_no 与当前状态（管理页退款视图不显示 last_error，需日志或 MySQL 检索）；再查 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no FROM payment_refunds WHERE last_error LIKE 'cas_miss:%'`，并核对 currency_ops 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台该笔是否已退——**不自动重退、不自动回滚渠道事实、不自动改本地状态**；cas_miss 的 rejecting 行已退出循环⑦自动回滚（保留金币冻结/占槽），**禁止手工补 refund_rb**（该行滞留会同时触发 PaymentFundOpStalled，属设计使然）；若本地已 rejected 且渠道已退（可能双付）先冻结同订单后续退款申请并人工登记处置，由财务按对账结论处理
+          summary: 退款 CAS 失手/本地收口失败：渠道退款已成功但本地回写失手、写入失败或状态读取失败（可能双付，需人工对账）
+          runbook: 先看 payment-service 日志的 `CAS 失手` error 行取 refund_no / channel_refund_no 与当前状态（管理页退款视图不显示 last_error，需日志或 MySQL 检索）；日志含 phase=cas_write/phase=read_status/phase=cas_miss 与 state=（本地 CAS 写/状态读/摘要写各最多 3 次尝试退避 100/300ms）；再查 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no,channel_refund_no,reviewed_at FROM payment_refunds WHERE last_error LIKE 'cas_miss:%'`，并核对 currency_ops 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台该笔是否已退——**不自动重退、不自动回滚渠道事实、不自动改本地状态**；无标记滞留人工查 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no,reviewed_at FROM payment_refunds WHERE status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`（避开最长 ~13min 在途审批），**不自动重放无标记 approved**；cas_miss 的 rejecting 行已退出循环⑦自动回滚（保留金币冻结/占槽），管理页驳回对 cas_miss 行已跳过自动 refund_rb，**禁止手工补 refund_rb**（该行滞留会同时触发 PaymentFundOpStalled，属设计使然）；若本地已 rejected 且渠道已退（可能双付）先冻结同订单后续退款申请并人工登记处置，由财务按对账结论处理
 
       # ── 通知通道（通知通道片 §3.8）──────────────────────────────────────
       - alert: NotifyEmailIncomplete
