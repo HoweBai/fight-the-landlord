@@ -352,10 +352,10 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       expect(w.find('.mj__ting').exists(), state).toBe(true);
       expect(w.find('.mj__ting-label').text(), state).toBe('听 2 张');
       expect(w.find('[data-badge="top-status"]').text(), state).toBe('听');
-      // 听牌带固定 y=580 居中：2 张 = 2*30+2=62，x=667-31=636
+      // 听牌带固定 y=568 居中：2 张 = 2*30+2=62，x=667-31=636
       const style = w.find('.mj__ting').attributes('style') ?? '';
       expect(style).toContain('left: 636px');
-      expect(style).toContain('top: 580px');
+      expect(style).toContain('top: 568px');
     }
   });
 
@@ -537,7 +537,7 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
     const ting = w.find('.mj__ting');
     const s = ting.attributes('style') ?? '';
     expect(s).toContain(`left: ${layout.ting.rect.left}px`);
-    expect(s).toContain('top: 580px');
+    expect(s).toContain('top: 568px');
     expect(s).toContain(`grid-template-columns: repeat(2, ${layout.ting.tileW}px)`);
     expect(s).toContain(`grid-auto-rows: ${layout.ting.tileH}px`);
     expect(ting.findAll('.mj-tile')).toHaveLength(2);
@@ -571,7 +571,7 @@ describe('MahjongBoard v21：手牌实际张数契约与视觉白名单', () => 
     const drawn = w.find('.mj__hand-drawn');
     expect(drawn.exists()).toBe(true);
     expect(drawn.attributes('style')).toContain('margin-left: 10px');
-    expect(drawn.attributes('style')).toContain('width: 71.68px');
+    expect(drawn.attributes('style')).toContain('width: 79.65px');
     const expected = mahjongTableLayoutV21(1334, 750, {
       ...loadsFor(view(), 0),
       self: { ...loadsFor(view(), 0).self, handCount: 14, drawnSlot: true },
@@ -1881,7 +1881,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.hud).toBeCloseTo(1.4, 6);
-    const seatW = 116 * hud;
+    const seatW = 64 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
@@ -1897,12 +1897,12 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const backsTopLeft = styleNum(w, '.mj-backs-slot--top', 'left');
     const backsTopWidth = styleNum(w, '.mj-backs-slot--top', 'width');
     near(backsTopLeft + backsTopWidth / 2, m.width / 2);
-    near(styleNum(w, '.mj__hand', 'top'), 630);
+    near(styleNum(w, '.mj__hand', 'top'), 618);
     near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
-    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - (36 * hud - 8)));
-    near(styleNum(w, '[data-badge="right-lack"]', 'top'), r2(290 - 12 * hud));
+    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - 22 * hud));
+    near(styleNum(w, '[data-badge="right-lack"]', 'top'), 330);
     near(styleNum(w, '.mj-play', 'left'), r2(m.width / 2 - 280));
-    near(styleNum(w, '.mj-play', 'top'), 454);
+    near(styleNum(w, '.mj-play', 'top'), 441);
     near(styleNum(w, '.mj-play', 'width'), 560);
     near(styleNum(w, '.mj-play', 'height'), 122);
     // 与 layout 返回值一致
@@ -1927,14 +1927,13 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const hud = mahjongHudScale(m.scale);
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
-    const seatH = 48 * hud;
-    near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 120));
-    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH));
+    near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 132));
+    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 146 - 102 * hud));
     near(styleNum(w, '[data-plate="self"]', 'left'), 12);
-    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH - 12 * hud));
-    near(styleNum(w, '.mj-play', 'top'), r2((m.height - 44) / 2 + 101));
-    near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
-    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 170));
+    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 146 - 102 * hud));
+    near(styleNum(w, '.mj-play', 'top'), r2(m.height / 2 - 35 + 101));
+    near(styleNum(w, '.mj-river-slot--my', 'top'), r2(m.height / 2 - 35 + 109));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 182));
     near(styleNum(w, '.mj-callout--self', 'left'), r2(m.width / 2 - 240));
     near(styleNum(w, '.mj-callout--self', 'width'), 480);
     near(styleNum(w, '.mj-callout--self', 'height'), 44);
@@ -2028,7 +2027,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
     const tray = w.find('.mj-tray');
     expect(tray.exists()).toBe(true);
-    near(styleNum(w, '.mj-tray', 'top'), r2((m.height - 44) / 2 + 101));
+    near(styleNum(w, '.mj-tray', 'top'), r2(m.height / 2 - 35 + 101));
     near(styleNum(w, '.mj-tray', 'top'), layout.prompt.top);
     near(styleNum(w, '.mj-tray', 'left'), layout.prompt.left);
     near(
@@ -2050,7 +2049,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.designW).toBeCloseTo(m.width, 4);
-    const seatW = 116 * hud;
+    const seatW = 64 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
