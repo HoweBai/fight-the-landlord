@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_INDEX_TTL_SECONDS,
+  ROTATE_SESSION_LUA,
   REVOKE_ALL_SESSIONS_LUA,
   REVOKE_SESSION_FAMILY_LUA,
   escapeRedisGlob,
@@ -10,9 +11,11 @@ import {
   readSessionVersion,
   revokeAllSessions,
   revokeSessionFamily,
+  rotateSession,
   sessionIndexKey,
   sessionKey,
   sessionVersionKey,
+  type RotateSessionParams,
 } from '../src/auth/session-store';
 
 describe('session-store（会话索引/版本唯一拼法）', () => {
@@ -245,5 +248,256 @@ describe('session-store（会话族 sid 与撤销 Lua）', () => {
       removed: 0,
       srem: 0,
     });
+  });
+});
+
+
+describe('session-store（ROTATE_SESSION_LUA 原子轮换）', () => {
+  const params: RotateSessionParams = {
+    userId: 'u1',
+    oldRefreshJti: 'r1',
+    expectedVersion: 2,
+    newAccessJti: 'a2',
+    newRefreshJti: 'r2',
+    sessionValue: 'sid-1',
+    accessTtl: 7200,
+    refreshTtl: 604800,
+    indexTtl: 604800,
+  };
+
+  /** 同步 JS 模拟两段 Lua 的真实语义（rotate + revokeSessionFamily）。 */
+  function sessionFake() {
+    const store = new Map<string, string>();
+    const sets = new Map<string, Set<string>>();
+    const ttl = new Map<string, number>();
+    const redis = {
+      store,
+      sets,
+      ttl,
+      eval: vi.fn(async (script: string, _numKeys: number, ...args: string[]) => {
+        if (script === ROTATE_SESSION_LUA) {
+          const [kOld, kNewA, kNewR, kIdx, kVer, oldJti, expArg, newA, newR, sessionValue, aTtl, rTtl, iTtl] =
+            args;
+          const rawVer = store.get(kVer);
+          let cur = 0;
+          if (rawVer !== undefined) {
+            if (!/^\d+$/.test(rawVer)) return ['invalid-version'];
+            cur = Number(rawVer);
+            if (!Number.isSafeInteger(cur)) return ['invalid-version'];
+          }
+          if (store.has(kIdx)) return ['invalid-state']; // 模拟索引键错类型（string）
+          const expOk = expArg !== '' && /^\d+$/.test(expArg) && Number.isSafeInteger(Number(expArg));
+          if (!expOk || cur !== Number(expArg)) {
+            store.delete(kOld);
+            ttl.delete(kOld);
+            const s = sets.get(kIdx);
+            s?.delete(oldJti);
+            if (s && s.size === 0) sets.delete(kIdx);
+            return ['expired'];
+          }
+          if (!store.has(kOld)) return ['expired'];
+          store.delete(kOld);
+          ttl.delete(kOld);
+          const s = sets.get(kIdx) ?? new Set<string>();
+          s.delete(oldJti);
+          s.add(newA);
+          s.add(newR);
+          sets.set(kIdx, s);
+          ttl.set(kIdx, Number(iTtl));
+          store.set(kNewA, sessionValue);
+          ttl.set(kNewA, Number(aTtl));
+          store.set(kNewR, sessionValue);
+          ttl.set(kNewR, Number(rTtl));
+          return ['ok'];
+        }
+        if (script === REVOKE_SESSION_FAMILY_LUA) {
+          const [indexKey, prefix, sid, ...jtis] = args;
+          const s = sets.get(indexKey);
+          let removed = 0;
+          let srem = 0;
+          for (const m of [...(s ?? [])]) {
+            if (store.get(prefix + m) === sid) {
+              if (store.delete(prefix + m)) {
+                ttl.delete(prefix + m);
+                removed += 1;
+              }
+              if (s?.delete(m)) srem += 1;
+            }
+          }
+          for (const jti of jtis) {
+            if (!jti) continue;
+            if (store.delete(prefix + jti)) {
+              ttl.delete(prefix + jti);
+              removed += 1;
+            }
+            if (s?.delete(jti)) srem += 1;
+          }
+          if (s && s.size === 0) sets.delete(indexKey);
+          return [removed, srem];
+        }
+        throw new Error('unexpected eval');
+      }),
+    };
+    return redis;
+  }
+
+  it('脚本静态断言：含关键命令/下标/状态、不含 INCR、SADD 先于 SET、TYPE 预检先于失配清理', () => {
+    for (const token of [
+      'GET', 'TYPE', 'DEL', 'SREM', 'SADD', 'EXPIRE', 'SET',
+      "'ok'", "'expired'", "'invalid-version'", "'invalid-state'",
+      'KEYS[5]', 'ARGV[8]',
+    ]) {
+      expect(ROTATE_SESSION_LUA, token).toContain(token);
+    }
+    expect(ROTATE_SESSION_LUA).not.toContain('INCR');
+    expect(ROTATE_SESSION_LUA.indexOf('SADD')).toBeLessThan(ROTATE_SESSION_LUA.indexOf("'SET', KEYS[2]"));
+    expect(ROTATE_SESSION_LUA.indexOf("'TYPE', KEYS[4]")).toBeLessThan(
+      ROTATE_SESSION_LUA.indexOf("redis.call('DEL', KEYS[1])"),
+    );
+  });
+
+  it('rotateSession 调用参数逐字；expectedVersion 非法/负数编码为空串', async () => {
+    const redis = { eval: vi.fn(async () => ['ok']) } as any;
+    await expect(rotateSession(redis, params)).resolves.toBe('ok');
+    expect(redis.eval).toHaveBeenLastCalledWith(
+      ROTATE_SESSION_LUA,
+      5,
+      'session:r1',
+      'session:a2',
+      'session:r2',
+      'session:user:u1',
+      'session:user:u1:ver',
+      'r1',
+      '2',
+      'a2',
+      'r2',
+      'sid-1',
+      '7200',
+      '604800',
+      '604800',
+    );
+
+    for (const bad of [-1, 1.5, 9007199254740992, '2' as never, Number.NaN]) {
+      await rotateSession(redis, { ...params, expectedVersion: bad });
+      expect(redis.eval.mock.calls.at(-1)![8]).toBe('');
+    }
+  });
+
+  it('严格解析脚本响应', async () => {
+    const okExpired = { eval: vi.fn(async () => ['expired']) } as any;
+    await expect(rotateSession(okExpired, params)).resolves.toBe('expired');
+
+    const invalidVersion = { eval: vi.fn(async () => ['invalid-version']) } as any;
+    await expect(rotateSession(invalidVersion, params)).rejects.toThrow(/invalid session version/);
+
+    const invalidState = { eval: vi.fn(async () => ['invalid-state']) } as any;
+    await expect(rotateSession(invalidState, params)).rejects.toThrow(/invalid rotate session state/);
+
+    const bads: unknown[] = [null, '', true, {}, [], ['ok', 'x'], ['weird'], [1], new Array(1)];
+    for (const raw of bads) {
+      const redis = { eval: vi.fn(async () => raw) } as any;
+      await expect(rotateSession(redis, params)).rejects.toThrow(/invalid rotate session response/);
+    }
+
+    const erroring = { eval: vi.fn(async () => Promise.reject(new Error('redis down'))) } as any;
+    await expect(rotateSession(erroring, params)).rejects.toThrow('redis down');
+  });
+
+  it('fake 语义：成功轮换/版本失配清理/坏版本/坏索引/重放', async () => {
+    const r = sessionFake();
+    r.store.set('session:a1', 'sid-1');
+    r.store.set('session:r1', 'sid-1');
+    r.store.set('session:user:u1:ver', '2');
+    r.sets.set('session:user:u1', new Set(['a1', 'r1']));
+
+    await expect(rotateSession(r as any, params)).resolves.toBe('ok');
+    expect(r.store.has('session:r1')).toBe(false);
+    expect(r.store.get('session:a1')).toBe('sid-1'); // 旧 access 保留
+    expect(r.store.get('session:a2')).toBe('sid-1');
+    expect(r.store.get('session:r2')).toBe('sid-1');
+    expect(r.ttl.get('session:a2')).toBe(7200);
+    expect(r.ttl.get('session:r2')).toBe(604800);
+    expect(r.ttl.get('session:user:u1')).toBe(604800);
+    expect([...(r.sets.get('session:user:u1') ?? [])].sort()).toEqual(['a1', 'a2', 'r2']);
+    expect(r.store.get('session:user:u1:ver')).toBe('2');
+
+    // 重放：旧 refresh 已删 ⇒ expired 且不写新键/不改索引
+    await expect(rotateSession(r as any, params)).resolves.toBe('expired');
+    expect(r.store.has('session:a2')).toBe(true);
+
+    // 版本失配：清理旧 refresh + 索引，不写新键
+    const m = sessionFake();
+    m.store.set('session:a1', 'sid-1');
+    m.store.set('session:r1', 'sid-1');
+    m.store.set('session:user:u1:ver', '1');
+    m.sets.set('session:user:u1', new Set(['a1', 'r1']));
+    await expect(rotateSession(m as any, params)).resolves.toBe('expired');
+    expect(m.store.has('session:r1')).toBe(false);
+    expect(m.store.has('session:a1')).toBe(true);
+    expect(m.store.has('session:a2')).toBe(false);
+    expect([...(m.sets.get('session:user:u1') ?? [])]).toEqual(['a1']);
+    expect(m.store.get('session:user:u1:ver')).toBe('1');
+
+    // 坏版本值：invalid-version 且不改键
+    const badVer = sessionFake();
+    badVer.store.set('session:r1', 'sid-1');
+    badVer.store.set('session:user:u1:ver', 'abc');
+    badVer.sets.set('session:user:u1', new Set(['r1']));
+    await expect(rotateSession(badVer as any, params)).rejects.toThrow(/invalid session version/);
+    expect(badVer.store.has('session:r1')).toBe(true);
+    expect(badVer.store.has('session:a2')).toBe(false);
+    expect([...(badVer.sets.get('session:user:u1') ?? [])]).toEqual(['r1']);
+
+    // 坏索引类型：invalid-state 且不改键（先于失配清理）
+    const badIdx = sessionFake();
+    badIdx.store.set('session:r1', 'sid-1');
+    badIdx.store.set('session:user:u1:ver', '1'); // 同时版本失配
+    badIdx.store.set('session:user:u1', 'not-a-set');
+    await expect(rotateSession(badIdx as any, params)).rejects.toThrow(/invalid rotate session state/);
+    expect(badIdx.store.has('session:r1')).toBe(true);
+    expect(badIdx.store.has('session:a2')).toBe(false);
+    expect(badIdx.store.get('session:user:u1')).toBe('not-a-set');
+  });
+
+  it('fake 语义：与 revokeSessionFamily 两串行序均不留同 sid 新对', async () => {
+    const seed = () => {
+      const r = sessionFake();
+      r.store.set('session:a1', 'sid-1');
+      r.store.set('session:r1', 'sid-1');
+      r.store.set('session:user:u1:ver', '2');
+      r.sets.set('session:user:u1', new Set(['a1', 'r1']));
+      return r;
+    };
+
+    // 先 rotate 后族撤销：新对已入索引且值=sid ⇒ 同族全删
+    const r1 = seed();
+    await expect(rotateSession(r1 as any, params)).resolves.toBe('ok');
+    await expect(revokeSessionFamily(r1 as any, 'u1', 'sid-1', 'a2', 'r2')).resolves.toEqual({
+      removed: 3,
+      srem: 3,
+    });
+    for (const k of ['a1', 'a2', 'r2']) expect(r1.store.has(`session:${k}`)).toBe(false);
+    expect(r1.sets.has('session:user:u1')).toBe(false);
+
+    // 先族撤销后 rotate：旧 refresh 已删 ⇒ expired 且无新键
+    const r2 = seed();
+    await expect(revokeSessionFamily(r2 as any, 'u1', 'sid-1', 'a1', 'r1')).resolves.toEqual({
+      removed: 2,
+      srem: 2,
+    });
+    await expect(rotateSession(r2 as any, params)).resolves.toBe('expired');
+    expect(r2.store.has('session:a2')).toBe(false);
+    expect(r2.store.has('session:r2')).toBe(false);
+    expect(r2.store.has('session:r1')).toBe(false);
+    expect(r2.sets.has('session:user:u1')).toBe(false);
+
+    // 先族撤销后 rotate（仅 access 显式，索引已清但旧 refresh 已被族删除）同理
+    const r3 = seed();
+    await expect(revokeSessionFamily(r3 as any, 'u1', 'sid-1', 'a1')).resolves.toEqual({
+      removed: 2,
+      srem: 2,
+    });
+    await expect(rotateSession(r3 as any, params)).resolves.toBe('expired');
+    expect(r3.store.has('session:a2')).toBe(false);
   });
 });

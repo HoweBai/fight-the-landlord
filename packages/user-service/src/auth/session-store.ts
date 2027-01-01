@@ -151,6 +151,113 @@ export async function revokeSessionFamily(
   return { removed: nums[0], srem: nums[1] };
 }
 
+
+export type RotateSessionResult = 'ok' | 'expired';
+
+export interface RotateSessionParams {
+  userId: string;
+  oldRefreshJti: string;
+  /** 旧 refresh 令牌 claims.ver ?? 0；非安全非负整数按版本失配处理。 */
+  expectedVersion: number;
+  newAccessJti: string;
+  newRefreshJti: string;
+  /** session:{jti} 的值：会话族 sid，legacy 为 '1'。 */
+  sessionValue: string;
+  accessTtl: number;
+  refreshTtl: number;
+  indexTtl: number;
+}
+
+/**
+ * 原子轮换（第十批）：版本校验/失配清理 → TYPE 预检 → DEL 占用旧 refresh →
+ * SREM 旧 refresh → SADD 新 access/refresh → EXPIRE 索引 → 两条 SET 新会话键（EX 2h/7d）。
+ * KEYS[1]=session:{oldRefreshJti}、KEYS[2]=session:{newAccessJti}、
+ * KEYS[3]=session:{newRefreshJti}、KEYS[4]=session:user:{userId}、
+ * KEYS[5]=session:user:{userId}:ver；
+ * ARGV[1]=oldRefreshJti、ARGV[2]=expectedVersion(十进制串或空串)、ARGV[3]=newAccessJti、
+ * ARGV[4]=newRefreshJti、ARGV[5]=sessionValue、ARGV[6]=accessTtl、ARGV[7]=refreshTtl、
+ * ARGV[8]=indexTtl。返回单元素状态数组：ok/expired/invalid-version/invalid-state。
+ * 索引更新先于会话键写入：脚本中途失败最坏为「旧 refresh 已消费、无可用新对」，fail-closed。
+ * 不触碰旧 access jti、不触碰版本键（不 INCR）。
+ */
+export const ROTATE_SESSION_LUA = `
+local rawVer = redis.call('GET', KEYS[5])
+if not rawVer then rawVer = '0' end
+if type(rawVer) ~= 'string' or not string.match(rawVer, '^%d+$') then
+  return { 'invalid-version' }
+end
+local curVer = tonumber(rawVer)
+if not curVer or curVer > 9007199254740991 then
+  return { 'invalid-version' }
+end
+local idxType = redis.call('TYPE', KEYS[4])
+local idxTypeName = idxType.ok or idxType
+if idxTypeName ~= 'set' and idxTypeName ~= 'none' then
+  return { 'invalid-state' }
+end
+local expArg = ARGV[2]
+local expOk = expArg ~= '' and string.match(expArg, '^%d+$') ~= nil
+local expVer = nil
+if expOk then
+  expVer = tonumber(expArg)
+  if not expVer or expVer > 9007199254740991 then
+    expOk = false
+  end
+end
+if not expOk or curVer ~= expVer then
+  redis.call('DEL', KEYS[1])
+  redis.call('SREM', KEYS[4], ARGV[1])
+  return { 'expired' }
+end
+if redis.call('DEL', KEYS[1]) ~= 1 then
+  return { 'expired' }
+end
+redis.call('SREM', KEYS[4], ARGV[1])
+redis.call('SADD', KEYS[4], ARGV[3], ARGV[4])
+redis.call('EXPIRE', KEYS[4], ARGV[8])
+redis.call('SET', KEYS[2], ARGV[5], 'EX', ARGV[6])
+redis.call('SET', KEYS[3], ARGV[5], 'EX', ARGV[7])
+return { 'ok' }
+`;
+
+export async function rotateSession(
+  redis: Pick<Redis, 'eval'>,
+  params: RotateSessionParams,
+): Promise<RotateSessionResult> {
+  const expectedArg =
+    typeof params.expectedVersion === 'number' &&
+    Number.isSafeInteger(params.expectedVersion) &&
+    params.expectedVersion >= 0
+      ? String(params.expectedVersion)
+      : '';
+  const raw = await redis.eval(
+    ROTATE_SESSION_LUA,
+    5,
+    sessionKey(params.oldRefreshJti),
+    sessionKey(params.newAccessJti),
+    sessionKey(params.newRefreshJti),
+    sessionIndexKey(params.userId),
+    sessionVersionKey(params.userId),
+    params.oldRefreshJti,
+    expectedArg,
+    params.newAccessJti,
+    params.newRefreshJti,
+    params.sessionValue,
+    String(params.accessTtl),
+    String(params.refreshTtl),
+    String(params.indexTtl),
+  );
+  if (!Array.isArray(raw) || raw.length !== 1 || typeof raw[0] !== 'string') {
+    throw new Error('invalid rotate session response');
+  }
+  const status = raw[0];
+  if (status === 'ok') return 'ok';
+  if (status === 'expired') return 'expired';
+  if (status === 'invalid-version') throw new Error('invalid session version');
+  if (status === 'invalid-state') throw new Error('invalid rotate session state');
+  throw new Error('invalid rotate session response');
+}
+
 export async function revokeAllSessions(redis: Redis, userId: string): Promise<RevokeAllResult> {
   const raw = await redis.eval(
     REVOKE_ALL_SESSIONS_LUA,
