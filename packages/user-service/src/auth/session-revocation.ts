@@ -22,6 +22,8 @@ import { normalizeSid } from './session-store';
  * pub/sub 为 at-most-once，无持久化/补投（残余登记于 spec §5）。
  */
 export const SESSION_REVOKED_CHANNEL = 'session:revoked';
+/** 事件时间戳 `at` 合法下限（epoch ms；拒绝秒级/0 误值导致网关误跳过全部踢线）。 */
+export const REVOCATION_AT_MIN_MS = 1_000_000_000_000;
 
 export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned';
 
@@ -34,6 +36,8 @@ export interface SessionRevocationEvent {
   version?: number;
   jti?: string;
   sid?: string;
+  /** 第十三批：banned / device_unbind 内部事件时间（epoch ms，发布前捕获；网关按 token iat 收敛迟到误踢）。 */
+  at?: number;
 }
 
 async function publishEvent(
@@ -58,11 +62,13 @@ export async function publishSessionRevoked(
   reason: SessionRevocationReason,
   logger: Pick<Logger, 'warn'>,
   version?: number,
+  at?: number,
 ): Promise<void> {
   const payload: SessionRevocationEvent = {
     userId,
     reason,
     ...(typeof version === 'number' ? { version } : {}),
+    ...(reason === 'banned' ? { at: typeof at === 'number' ? at : Date.now() } : {}),
   };
   await publishEvent(redis, payload, logger);
 }
@@ -89,16 +95,17 @@ export async function publishSessionLogout(
 }
 
 /**
- * 设备解绑踢线事件（第十二批）：载荷 `{ userId, reason:'device_unbind' }`（无 version/jti/sid）。
- * 网关按其既有非 banned/logout 分支发 `system.error {code:10004, message:'登录状态已失效，请重新登录',
- * reason:'revoked'}` 并踢该 userId 本实例全部本地连接；发布失败只 warn（已提交的解绑不受影响）。
- * ⚠️ 只踢 WS，不吊销令牌/不递增版本（U4）；旧设备持有效 refresh/密码仍可在下一次 refresh/登录
- * 静默重新首绑回旧设备（既有设备绑定语义，U9 登记残余）。
+ * 设备解绑踢线事件（第十二批 + 第十三批 at）：载荷 `{ userId, reason:'device_unbind', at }`
+ * （无 version/jti/sid；`at`=发布前捕获的 epoch ms）。网关按其既有非 banned/logout 分支发
+ * `system.error {code:10004, message:'登录状态已失效，请重新登录', reason:'revoked'}`，并跳过
+ * token `iat*1000 > at` 的解绑后新会话（迟到/重投误踢收敛）；发布失败只 warn（已提交的解绑不受影响）。
+ * ⚠️ 只踢 WS，不吊销令牌/不递增版本（U4）；旧设备 7d 内首绑被 `risk:unbind` 标记拒绝（C8）。
  */
 export async function publishDeviceUnbindKicked(
   redis: Pick<Redis, 'publish'>,
   userId: string,
   logger: Pick<Logger, 'warn'>,
+  at: number = Date.now(),
 ): Promise<void> {
-  await publishEvent(redis, { userId, reason: 'device_unbind' }, logger);
+  await publishEvent(redis, { userId, reason: 'device_unbind', at }, logger);
 }

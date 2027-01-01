@@ -14,6 +14,7 @@ function makeRedis() {
 }
 
 const logger = { warn: vi.fn() };
+const FIXED_AT = 1_700_000_000_000;
 
 describe('session-revocation 频道与发布', () => {
   it('频道字面量逐字 = session:revoked', () => {
@@ -34,14 +35,36 @@ describe('session-revocation 频道与发布', () => {
     } satisfies SessionRevocationEvent);
   });
 
-  it('封禁事件：无 version 时 payload 不含 version 键', async () => {
+  it('封禁事件：无 version 键，含 at（Date.now 毫秒）', async () => {
     const redis = makeRedis();
-    await publishSessionRevoked(redis as never, 'u2', 'banned', logger);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(FIXED_AT);
+    try {
+      await publishSessionRevoked(redis as never, 'u2', 'banned', logger);
+      const [, raw] = redis.publish.mock.calls[0]!;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      expect(parsed).toEqual({ userId: 'u2', reason: 'banned', at: FIXED_AT });
+      expect('version' in parsed).toBe(false);
+      expect('jti' in parsed).toBe(false);
+      expect('sid' in parsed).toBe(false);
+      // 显式传入 at 时优先使用（设备解绑调用方在 post-commit Redis 操作前捕获）
+      redis.publish.mockClear();
+      await publishSessionRevoked(redis as never, 'u2', 'banned', logger, undefined, FIXED_AT - 5);
+      expect(JSON.parse(redis.publish.mock.calls[0]![1])).toEqual({
+        userId: 'u2',
+        reason: 'banned',
+        at: FIXED_AT - 5,
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 
-    const [, raw] = redis.publish.mock.calls[0]!;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    expect(parsed).toEqual({ userId: 'u2', reason: 'banned' });
-    expect('version' in parsed).toBe(false);
+  it('非 banned 事件（改密/重置）即使传 at 也不写 at 键', async () => {
+    const redis = makeRedis();
+    await publishSessionRevoked(redis as never, 'u1', 'password_reset', logger, 1, FIXED_AT);
+    const parsed = JSON.parse(redis.publish.mock.calls[0]![1]) as Record<string, unknown>;
+    expect(parsed).toEqual({ userId: 'u1', reason: 'password_reset', version: 1 });
+    expect('at' in parsed).toBe(false);
   });
 
   it('发布失败只 warn、不抛出（不阻断已提交动作）', async () => {
@@ -105,25 +128,40 @@ describe('session-revocation 频道与发布', () => {
     expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
   });
 
-  it('设备解绑踢线事件（第十二批）：payload {userId, reason:"device_unbind"}（无 version/jti/sid）；失败只 warn', async () => {
+  it('设备解绑踢线事件：payload {userId, reason:"device_unbind", at}（无 version/jti/sid）；失败只 warn', async () => {
     const redis = makeRedis();
-    await publishDeviceUnbindKicked(redis as never, 'u1', logger);
-    expect(redis.publish).toHaveBeenCalledTimes(1);
-    const [channel, raw] = redis.publish.mock.calls[0]!;
-    expect(channel).toBe('session:revoked');
-    expect(raw).toBe(JSON.stringify({ userId: 'u1', reason: 'device_unbind' }));
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    expect('version' in parsed).toBe(false);
-    expect('jti' in parsed).toBe(false);
-    expect('sid' in parsed).toBe(false);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(FIXED_AT);
+    try {
+      await publishDeviceUnbindKicked(redis as never, 'u1', logger);
+      expect(redis.publish).toHaveBeenCalledTimes(1);
+      const [channel, raw] = redis.publish.mock.calls[0]!;
+      expect(channel).toBe('session:revoked');
+      expect(raw).toBe(
+        JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: FIXED_AT }),
+      );
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      expect('version' in parsed).toBe(false);
+      expect('jti' in parsed).toBe(false);
+      expect('sid' in parsed).toBe(false);
 
-    redis.publish.mockRejectedValueOnce(new Error('redis down'));
-    logger.warn.mockClear();
-    await expect(
-      publishDeviceUnbindKicked(redis as never, 'u1', logger),
-    ).resolves.toBeUndefined();
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
-    expect(String(logger.warn.mock.calls[0]![0])).toContain('device_unbind');
+      redis.publish.mockClear();
+      await publishDeviceUnbindKicked(redis as never, 'u1', logger, FIXED_AT - 5);
+      expect(JSON.parse(redis.publish.mock.calls[0]![1])).toEqual({
+        userId: 'u1',
+        reason: 'device_unbind',
+        at: FIXED_AT - 5,
+      });
+
+      redis.publish.mockRejectedValueOnce(new Error('redis down'));
+      logger.warn.mockClear();
+      await expect(
+        publishDeviceUnbindKicked(redis as never, 'u1', logger),
+      ).resolves.toBeUndefined();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(String(logger.warn.mock.calls[0]![0])).toContain('session revocation publish failed');
+      expect(String(logger.warn.mock.calls[0]![0])).toContain('device_unbind');
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

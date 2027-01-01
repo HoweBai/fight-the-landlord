@@ -1049,7 +1049,8 @@ describe('风控片 T6：管理端点（C19）', () => {
     // ── 波 2 F2：旗写后置（COMMIT 之后）+ unban 清孤儿旗 ──────────────────
 
     it('F2：旗写在事务 COMMIT 之后（call-order 断言：tx:end 先于 redis:set）', async () => {
-      const log: string[] = [];
+      vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+const log: string[] = [];
       const db2 = new FakeRiskAdminDb(log);
       const redis2 = new FakeRedis(log);
       db2.users.set('u-A', 'active');
@@ -1070,11 +1071,12 @@ describe('风控片 T6：管理端点（C19）', () => {
         'redis:publish:session:revoked',
       ]);
       const publish = redis2.calls.find((c) => c.op === 'publish');
-      expect(publish?.args).toEqual([JSON.stringify({ userId: 'u-A', reason: 'banned' })]);
+      expect(publish?.args).toEqual([JSON.stringify({ userId: 'u-A', reason: 'banned', at: 1_700_000_000_000 })]);
     });
 
     it('ban 发布会话撤销事件（无 version）；unban 不发布', async () => {
-      db.users.set('u-A', 'active');
+      vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+db.users.set('u-A', 'active');
       await mkSvc().applyAdminAction({
         userId: 'u-A',
         action: 'ban',
@@ -1086,6 +1088,7 @@ describe('风控片 T6：管理端点（C19）', () => {
       expect(JSON.parse(String(redis.calls.find((c) => c.op === 'publish')!.args[0]))).toEqual({
         userId: 'u-A',
         reason: 'banned',
+        at: 1_700_000_000_000,
       });
 
       redis.calls = [];
@@ -2022,7 +2025,8 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
   });
 
   it('DELETE device-binding：成功 ⇒ 200{ok}；行删除 + Redis 键 DEL + device_unbind 审计（detail 含旧设备）', async () => {
-    db.users.set('u-A', 'active');
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+db.users.set('u-A', 'active');
     db.bindings.set('u-A', { device_id: 'dev-bound-0001', bound_at: new Date(T0 - 2 * DAY_MS) });
     redis.store.set(riskBindingKey('u-A'), 'dev-bound-0001');
 
@@ -2041,7 +2045,7 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     const publish = redis.calls.find((c) => c.op === 'publish');
     expect(publish).toBeDefined();
     expect(publish!.key).toBe('session:revoked');
-    expect(JSON.parse(String(publish!.args[0]))).toEqual({ userId: 'u-A', reason: 'device_unbind' });
+    expect(JSON.parse(String(publish!.args[0]))).toEqual({ userId: 'u-A', reason: 'device_unbind', at: 1_700_000_000_000 });
     expect(redis.calls.findIndex((c) => c.op === 'del')).toBeLessThan(
       redis.calls.findIndex((c) => c.op === 'publish'),
     );

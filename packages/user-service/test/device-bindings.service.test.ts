@@ -5,7 +5,7 @@
  * 本文件只覆盖登录闸 `checkOrBind` 的五态（放行不绑 / 首绑 / 一致 / 不一致 / 并发首绑落败）
  * + Redis 写透故障 fail-open。假件只实现本服务实际碰到的查询面。
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrCode } from '@fight-the-landlord/protocol';
 import {
   DeviceBindingsService,
@@ -19,6 +19,11 @@ import {
   riskUnbindKey,
 } from '../src/risk/device-bindings.service';
 import { DomainError } from '../src/http/errors';
+
+const FIXED_AT = 1_700_000_000_000;
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function makeConfig(enabled = true) {
   return { deviceBindingEnabled: vi.fn(() => enabled) };
@@ -212,7 +217,8 @@ describe('DeviceBindingsService.checkOrBind（登录/注册/refresh 设备闸）
 
 describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
   it('有绑定 ⇒ 返旧设备；锁读→删行→审计在同一事务，COMMIT 后 DEL 缓存', async () => {
-    const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_AT);
+const ds = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis = fakeRedis();
     const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
 
@@ -241,7 +247,7 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
     expect(redis.publish).toHaveBeenCalledTimes(1);
     expect(redis.publish).toHaveBeenCalledWith(
       'session:revoked',
-      JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: FIXED_AT }),
     );
     expect(redis.set.mock.invocationCallOrder[0]!).toBeLessThan(
       redis.del.mock.invocationCallOrder[0]!,
@@ -302,7 +308,8 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
   });
 
   it('DEL 失败只 warn 但仍发布踢线；publish 失败只 warn 且仍 resolve', async () => {
-    const ds1 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_AT);
+const ds1 = makeDataSource({ selectResults: [[{ device_id: 'dev-device-1234' }]] });
     const redis1 = fakeRedis({ del: vi.fn(async () => { throw new Error('del down'); }) });
     const svc1 = new DeviceBindingsService(ds1.dataSource as any, redis1, makeConfig() as any);
     const warn1 = vi
@@ -317,7 +324,7 @@ describe('DeviceBindingsService.unbind（管理面人工解绑）', () => {
     );
     expect(redis1.publish).toHaveBeenCalledWith(
       'session:revoked',
-      JSON.stringify({ userId: 'u1', reason: 'device_unbind' }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', at: FIXED_AT }),
     );
     expect(warn1.mock.calls.map((c) => String(c[0])).join('\n')).toContain('binding cache DEL failed');
     warn1.mockRestore();

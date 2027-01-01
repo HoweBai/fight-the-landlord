@@ -161,6 +161,8 @@ export class DeviceBindingsService {
     // COMMIT 后：先写「解绑标记」（旧设备 7d 首绑拒绝；仅设备绑定总开关开时写；失败只 warn），
     // 再删缓存（DEL 失败只 warn：登录闸以 MySQL 为准，缓存至多残留至下次解绑/写透），
     // 最后发布踢线事件（第十二批）：只踢 WS，不吊销令牌；各自失败只 warn 不阻断。
+    // 第十三批：事件时间在 post-commit Redis 操作之前捕获（缩小迟到误踢窗口）。
+    const kickedAt = Date.now();
     if (this.configCache.deviceBindingEnabled()) {
       try {
         await this.redis.set(riskUnbindKey(userId), previousDeviceId, 'PX', RISK_UNBIND_TTL_MS);
@@ -178,7 +180,7 @@ export class DeviceBindingsService {
       this.logger.warn(`binding cache DEL failed for userId=${userId} after unbind: ${reason}`);
     }
     // 无论 DEL 成功/失败都发布踢线事件（第十二批）：只踢 WS，不吊销令牌；失败只 warn 不阻断。
-    await publishDeviceUnbindKicked(this.redis, userId, this.logger);
+    await publishDeviceUnbindKicked(this.redis, userId, this.logger, kickedAt);
     return { previousDeviceId };
   }
 

@@ -527,6 +527,8 @@ export class ReviewsService {
 
     // ── F2：旗操作后置（COMMIT 之后）——失败**不回滚、不翻错**，只 warn 一行。────────
     if (postCommitFlag === 'set-banned') {
+      // 第十三批：事件时间在 post-commit Redis 操作之前捕获（缩小 Redis 慢导致的迟到误踢窗口）。
+      const kickedAt = Date.now();
       try {
         await this.redis.set(riskBannedKey(input.userId), '1', 'EX', RISK_BANNED_FLAG_TTL_SECONDS);
       } catch (err) {
@@ -536,7 +538,14 @@ export class ReviewsService {
         );
       }
       // 提交后发布实时踢线事件（旗写失败与否都发布；发布失败仅 warn，不阻断已提交的封禁）。
-      await publishSessionRevoked(this.redis, input.userId, 'banned', this.logger);
+      await publishSessionRevoked(
+        this.redis,
+        input.userId,
+        'banned',
+        this.logger,
+        undefined,
+        kickedAt,
+      );
     } else if (postCommitFlag === 'del-banned') {
       try {
         await this.redis.del(riskBannedKey(input.userId));
