@@ -2106,5 +2106,80 @@ describe('ProxyGateway (WS proxy)', () => {
 
       await new Promise((r) => setTimeout(r, 35));
     });
+
+    it('第十二批 device_unbind：踢该 userId 全部本地连接（多 sid/jti/ver），revoked 文案，不按版本过滤，其他用户不受影响', async () => {
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-1', ver: 0 }));
+      const c1 = makeClient();
+      await gateway.handleConnection(c1);
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-2', sid: 'sid-2', ver: 5 }));
+      const c2 = makeSecondClient({ token: 'valid-token' }, 'client-2');
+      await gateway.handleConnection(c2);
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-3', sid: 'sid-3', ver: 0 }));
+      const c3 = makeSecondClient({ token: 'valid-token' }, 'client-3');
+      await gateway.handleConnection(c3);
+      jwt.verify.mockReturnValueOnce(accessPayload({ sub: 'user-2', jti: 'jti-u2', ver: 0 }));
+      const other = makeSecondClient({ token: 'valid-token' }, 'client-4');
+      await gateway.handleConnection(other);
+      for (const c of [c1, c2, c3, other]) {
+        c.emitted.length = 0;
+        disconnectMock(c).mockClear();
+      }
+
+      expect(
+        gateway.kickUserForRevocation({ userId: 'user-1', reason: 'device_unbind' }),
+      ).toBe(3);
+      for (const c of [c1, c2, c3]) {
+        expect(lastError(c)).toEqual({
+          version: 0,
+          payload: {
+            code: 10004,
+            message: '登录状态已失效，请重新登录',
+            reason: 'revoked',
+          },
+        });
+      }
+      expect(lastError(other)).toBeUndefined();
+      expect(disconnectMock(other)).not.toHaveBeenCalled();
+      expect(gateway['userSockets'].get('user-2')?.has(other)).toBe(true);
+      expect(gateway['userSockets'].has('user-1')).toBe(false);
+      for (const id of ['client-1', 'client-2', 'client-3']) {
+        expect(gateway['peerSockets'].has(id)).toBe(false);
+      }
+      expect(gateway['peerSockets'].has('client-4')).toBe(true);
+      expect(gateway['peerSockets'].size).toBe(1);
+
+      await new Promise((r) => setTimeout(r, 35));
+      for (const c of [c1, c2, c3]) {
+        expect(disconnectMock(c)).toHaveBeenCalledWith(true);
+      }
+      expect(disconnectMock(other)).not.toHaveBeenCalled();
+
+      // 无本地连接返回 0 不抛
+      expect(gateway.kickUserForRevocation({ userId: 'ghost', reason: 'device_unbind' })).toBe(0);
+
+      // 直调带 version 的 device_unbind 仍全踢（版本过滤显式排除 device_unbind）
+      jwt.verify.mockReturnValueOnce(accessPayload({ jti: 'jti-4', ver: 100 }));
+      const fresh = makeSecondClient({ token: 'valid-token' }, 'client-5');
+      await gateway.handleConnection(fresh);
+      fresh.emitted.length = 0;
+      disconnectMock(fresh).mockClear();
+      expect(
+        gateway.kickUserForRevocation({
+          userId: 'user-1',
+          reason: 'device_unbind',
+          version: 99,
+        }),
+      ).toBe(1);
+      expect(lastError(fresh)).toEqual({
+        version: 0,
+        payload: {
+          code: 10004,
+          message: '登录状态已失效，请重新登录',
+          reason: 'revoked',
+        },
+      });
+      await new Promise((r) => setTimeout(r, 35));
+      expect(disconnectMock(fresh)).toHaveBeenCalledWith(true);
+    });
   });
 });

@@ -74,6 +74,10 @@ describe('session-revocation.subscriber', () => {
         JSON.stringify({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' }),
       ),
     ).toEqual({ userId: 'u1', reason: 'logout', jti: 'jti-1', sid: '1' });
+    // 第十二批：设备解绑踢线（无 version/jti/sid）
+    expect(
+      parseSessionRevocationEvent(JSON.stringify({ userId: 'u1', reason: 'device_unbind' })),
+    ).toEqual({ userId: 'u1', reason: 'device_unbind' });
 
     const bad = [
       'not-json',
@@ -97,6 +101,13 @@ describe('session-revocation.subscriber', () => {
       JSON.stringify({ userId: 'u1', reason: 'banned', version: 1.5 }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: '1' }),
       JSON.stringify({ userId: 'u1', reason: 'banned', version: 9007199254740992 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', version: 0 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', version: 1.5 }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', version: '1' }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', jti: 'jti-1' }),
+      JSON.stringify({ userId: 'u1', reason: 'device_unbind', sid: 'sid-1' }),
+      JSON.stringify({ userId: '', reason: 'device_unbind' }),
+      JSON.stringify({ reason: 'device_unbind' }),
     ];
     for (const raw of bad) expect(parseSessionRevocationEvent(raw), raw).toBeNull();
   });
@@ -125,6 +136,12 @@ describe('session-revocation.subscriber', () => {
     const logoutWithSid = { userId: 'u1', reason: 'logout', jti: 'jti-1', sid: 'sid-1' };
     conn.emitEvent('message', 'session:revoked', JSON.stringify(logoutWithSid));
     expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(logoutWithSid);
+
+    // 第十二批：device_unbind 事件分发
+    proxy.kickUserForRevocation.mockClear();
+    const unbindEvent = { userId: 'u1', reason: 'device_unbind' };
+    conn.emitEvent('message', 'session:revoked', JSON.stringify(unbindEvent));
+    expect(proxy.kickUserForRevocation).toHaveBeenCalledWith(unbindEvent);
 
     // 缺 jti 的 logout 被忽略并 warn
     proxy.kickUserForRevocation.mockClear();

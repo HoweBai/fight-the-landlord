@@ -859,7 +859,10 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
    * 清理下游连接与索引，短宽限后断开。密码类事件带 version 时只踢旧版本连接（元数据
    * 缺失视为旧连接）；封禁全踢；logout 要求 jti 非空，命中 `meta.jti === event.jti`
    * 或（event.sid 与 meta.sid 均非空且相等）的连接（sid 覆盖同族已轮换 jti 连接；
-   * 任一方缺 sid/冲突时 jti 精确兜底）。返回本实例处理（命中并踢）的 socket 数。
+   * 任一方缺 sid/冲突时 jti 精确兜底）；device_unbind（第十二批）按既有非 banned/logout
+   * 分支以 `revoked` 文案（10004 + 「登录状态已失效，请重新登录」）踢该 userId 本实例全部
+   * 本地连接——显式不按版本过滤（迟到/重投事件可能误踢解绑后新会话，登记残余）。返回本实例
+   * 处理（命中并踢）的 socket 数。
    */
   kickUserForRevocation(event: SessionRevocationEvent): number {
     // 第七批：logout 的精确过滤键 jti 缺失/为空 ⇒ 不踢任何连接（无论有无本地 socket）。
@@ -903,7 +906,12 @@ export class ProxyGateway implements OnGatewayConnection, OnGatewayDisconnect, O
           meta.sid.length > 0 &&
           meta.sid === eventSid;
         if (!sidMatch && meta.jti !== event.jti) continue;
-      } else if (event.reason !== 'banned' && typeof event.version === 'number') {
+      } else if (
+        event.reason !== 'banned' &&
+        event.reason !== 'device_unbind' &&
+        typeof event.version === 'number'
+      ) {
+        // device_unbind（第十二批）显式不按版本过滤（即使直调带 version 也踢该 userId 全部本地连接）。
         if (meta && typeof meta.ver === 'number' && meta.ver >= event.version) continue;
       }
       try {

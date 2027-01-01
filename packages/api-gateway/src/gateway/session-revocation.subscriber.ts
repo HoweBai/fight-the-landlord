@@ -10,7 +10,9 @@ import { ProxyGateway } from './proxy.gateway';
  *  - channel: `session:revoked`
  *  - payload: `{ userId, reason: 'password_changed' | 'password_reset' | 'banned', version? }`
  *    或登出 `{ userId, reason: 'logout', jti: '<access jti>', sid? }`（无 version；新令牌带会话族 sid，
- *    网关按 userId +（sid 相等或 jti 精确）踢本地 WS；旧事件无 sid 回退 jti）
+ *    网关按 userId +（sid 相等或 jti 精确）踢本地 WS；旧事件无 sid 回退 jti）；
+ *    或设备解绑 `{ userId, reason: 'device_unbind' }`（第十二批；无 version/jti/sid，网关按 revoked
+ *    文案踢该 userId 本实例全部本地连接）
  *
  * ⚠️ **独立 Redis 连接**：共享 `REDIS` provider 被 SessionGuard/限流/WS 名额共用，
  * 向它 subscribe 会进入订阅模式、使鉴权/限流命令失败（config-cache 既有警告）。
@@ -22,7 +24,12 @@ import { ProxyGateway } from './proxy.gateway';
 export const SESSION_REVOKED_CHANNEL = 'session:revoked';
 export const SESSION_REVOCATION_REDIS_FACTORY = 'SESSION_REVOCATION_REDIS_FACTORY';
 
-export type SessionRevocationReason = 'password_changed' | 'password_reset' | 'banned' | 'logout';
+export type SessionRevocationReason =
+  | 'password_changed'
+  | 'password_reset'
+  | 'banned'
+  | 'logout'
+  | 'device_unbind';
 
 export interface SessionRevocationEvent {
   userId: string;
@@ -53,7 +60,8 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     reason !== 'password_changed' &&
     reason !== 'password_reset' &&
     reason !== 'banned' &&
-    reason !== 'logout'
+    reason !== 'logout' &&
+    reason !== 'device_unbind'
   ) {
     return null;
   }
@@ -62,6 +70,11 @@ export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent
     (typeof p.version !== 'number' || !Number.isSafeInteger(p.version) || p.version < 0)
   ) {
     return null;
+  }
+  if (reason === 'device_unbind') {
+    // 无 version/jti/sid：任一出现即 malformed。
+    if (p.version !== undefined || p.jti !== undefined || p.sid !== undefined) return null;
+    return { userId: p.userId, reason: 'device_unbind' };
   }
   if (reason === 'logout') {
     if (typeof p.jti !== 'string' || p.jti.length === 0) return null;
