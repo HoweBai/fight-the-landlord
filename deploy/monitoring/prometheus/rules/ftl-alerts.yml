@@ -1,5 +1,5 @@
-# deploy/monitoring/prometheus/rules/ftl-alerts.yml —— 告警规则唯一真源（规格 §2.4bis + 金币场片 §11.2 + 风控片 §2.12 + 支付片 §2.6 + 通知通道片 §3.8 + 广告小片 §2.7 + 多玩法片 A1 + B 组风控 SQL 失败 + C1 记录 outbox + C2 资金↔记录对账 + C3 资金异常 + 第十一批结算残差：**45 条**）。
-# 45 条 = 42 类，3 类按 severity 拆名（Http5xxRatio / HostDiskSpace / WsConnections）。
+# deploy/monitoring/prometheus/rules/ftl-alerts.yml —— 告警规则唯一真源（规格 §2.4bis + 金币场片 §11.2 + 风控片 §2.12 + 支付片 §2.6 + 通知通道片 §3.8 + 广告小片 §2.7 + 多玩法片 A1 + B 组风控 SQL 失败 + C1 记录 outbox + C2 资金↔记录对账 + C3 资金异常 + 第十一批结算残差 + 第十二批支付退款 CAS 失手：**46 条**）。
+# 46 条 = 43 类，3 类按 severity 拆名（Http5xxRatio / HostDiskSpace / WsConnections）。
 # ⚠️ 改阈值 = 发版（规则进镜像 + promtool check rules 做语法闸，C3）。
 # ⚠️ 备份新鲜度**不设规则**（设计 §D6：独立闸 check-backup-fresh.sh 在先，只上板）——
 #    不要"顺手补一条"，那是被裁决过的范围。
@@ -217,6 +217,13 @@ groups:
         annotations:
           summary: 支付日自检差异 > 0（入账勾稽 Σ credited.coins ≠ Σ recharge 流水，或锚勾稽 孤儿锚/行无锚）
           runbook: 先看 payment-service 日志 `payment reconcile done:` 行取分项（creditedDiff / orphanAnchors / unanchoredRows）；入账勾稽非零 ⇒ 对 currency_flows（source='recharge'）按 `pay:` 锚逐笔核对；孤儿锚（ledger 有锚本地无行）⇒ 按设计 §14 R12 修复（同单已有行 ⇒ 回滚孤儿；无行 ⇒ 补行按冻结事实记 pending）——**修复前禁开提现放量**
+      - alert: PaymentRefundCasMiss
+        expr: 'increase(payment_refund_total{result="cas_miss"}[10m]) > 0'
+        labels:
+          severity: critical
+        annotations:
+          summary: 退款 CAS 失手：渠道退款已成功但本地行已被他方处置（可能双付，需人工对账）
+          runbook: 先看 payment-service 日志的 `CAS 失手` error 行取 refund_no / channel_refund_no 与当前状态（管理页退款视图不显示 last_error，需日志或 MySQL 检索）；再查 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no FROM payment_refunds WHERE last_error LIKE 'cas_miss:%'`，并核对 currency_ops 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台该笔是否已退——**不自动重退、不自动回滚渠道事实、不自动改本地状态**；cas_miss 的 rejecting 行已退出循环⑦自动回滚（保留金币冻结/占槽），**禁止手工补 refund_rb**（该行滞留会同时触发 PaymentFundOpStalled，属设计使然）；若本地已 rejected 且渠道已退（可能双付）先冻结同订单后续退款申请并人工登记处置，由财务按对账结论处理
 
       # ── 通知通道（通知通道片 §3.8）──────────────────────────────────────
       - alert: NotifyEmailIncomplete

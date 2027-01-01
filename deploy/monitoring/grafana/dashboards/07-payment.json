@@ -43,7 +43,7 @@
           "refId": "B"
         }
       ],
-      "title": "恢复机器运转量（同锚重放 / 5m）+ 退款生命周期事件（applied/approved/rejected/channel_fail）",
+      "title": "恢复机器运转量（同锚重放 / 5m）+ 退款生命周期事件（applied/approved/rejected/channel_fail/cas_miss）",
       "type": "timeseries"
     },
     {

@@ -107,11 +107,13 @@ const EXPECTED_ALERTS = [
   'AgentBindIgnoredConfigUnavailable', 'AgentInviteMissingSpike', 'AgentInviteGeneratedSpike',
   // 2027-01-01（第十一批）：结算残差回归哨兵一条（数量 44→45；45 条 = 42 类）。
   'CurrencySettleResidueNonZero',
+  // 2027-01-01（第十二批）：退款 CAS 失手对账告警一条（数量 45→46；46 条 = 43 类）。
+  'PaymentRefundCasMiss',
 ];
 const alertText = readFileSync(ALERT_FILE, 'utf8')
   .split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
 const alertRaw = readFileSync(ALERT_FILE, 'utf8');
-ok(alertRaw.includes('**45 条**') && alertRaw.includes('45 条 = 42 类'), '告警头注释为 45 条 / 42 类');
+ok(alertRaw.includes('**46 条**') && alertRaw.includes('46 条 = 43 类'), '告警头注释为 46 条 / 43 类');
 const alertNames = [...alertText.matchAll(/^\s*-\s+alert:\s*(\S+)/gm)].map((m) => m[1]);
 ok(alertNames.length === EXPECTED_ALERTS.length, `告警规则恰 ${EXPECTED_ALERTS.length} 条（实测 ${alertNames.length}）`);
 ok(
@@ -155,6 +157,19 @@ const ALERT_PREDICATES = {
     '防御路径',
     'currency_ops',
   ],
+  // 2027-01-01（第十二批）：退款 CAS 失手对账告警（全局指标，无 game_type；critical；无 for）。
+  PaymentRefundCasMiss: [
+    'increase(payment_refund_total{result="cas_miss"}[10m])',
+    '> 0',
+    'cas_miss',
+    'refund_no',
+    'channel_refund_no',
+    'currency_ops',
+    '不自动重退',
+    '不自动回滚渠道事实',
+    'refund_rb',
+    'PaymentFundOpStalled',
+  ],
 };
 /** 无 `game_type` 标签的全局告警（进程级「最近成功」/全局 gauge/按 scope 的失败面）。 */
 const GLOBAL_ALERTS = new Set([
@@ -165,6 +180,7 @@ const GLOBAL_ALERTS = new Set([
   'AgentBindIgnoredConfigUnavailable',
   'AgentInviteMissingSpike',
   'AgentInviteGeneratedSpike',
+  'PaymentRefundCasMiss',
 ]);
 for (const [name, needles] of Object.entries(ALERT_PREDICATES)) {
   const block = new RegExp(`- alert: ${name}[\\s\\S]*?(?=\\n\\s*- alert:|$)`).exec(alertText)?.[0] ?? '';
@@ -188,6 +204,7 @@ for (const name of [
   'RiskFundScanStalled',
   'RiskFundHitsHigh',
   'CurrencySettleResidueNonZero',
+  'PaymentRefundCasMiss',
 ]) {
   const block = new RegExp(`- alert: ${name}[\\s\\S]*?(?=\\n\\s*- alert:|$)`).exec(alertText)?.[0] ?? '';
   ok(/^\s*labels:\s*\n\s+severity:\s*(warning|critical)\s*$/m.test(block), `${name} 用 labels.severity（YAML 结构）`);
@@ -202,6 +219,17 @@ ok(/^\s+severity:\s*warning\s*$/m.test(residueBlock), 'CurrencySettleResidueNonZ
 ok(/^\s*for:\s*5m\s*$/m.test(residueBlock), 'CurrencySettleResidueNonZero for=5m');
 ok(/^\s*runbook:/m.test(residueBlock), 'CurrencySettleResidueNonZero 用 annotations.runbook');
 ok(residueBlock.includes('roomCode'), 'CurrencySettleResidueNonZero runbook 含 roomCode');
+
+// 第十二批退款 CAS 失手告警：用户裁决 critical（无 for，全局无 game_type）+ runbook 对账口径。
+const casMissBlock =
+  /- alert: PaymentRefundCasMiss[\s\S]*?(?=\n\s*- alert:|$)/.exec(alertText)?.[0] ?? '';
+ok(casMissBlock !== '', '存在告警 PaymentRefundCasMiss');
+ok(/^\s+severity:\s*critical\s*$/m.test(casMissBlock), 'PaymentRefundCasMiss severity=critical');
+ok(!/^\s*for:\s/m.test(casMissBlock), 'PaymentRefundCasMiss 无 for（立即告警）');
+ok(/^\s*annotations:\s*\n\s+summary:/m.test(casMissBlock), 'PaymentRefundCasMiss 用 annotations.summary');
+ok(/^\s*runbook:/m.test(casMissBlock), 'PaymentRefundCasMiss 用 annotations.runbook');
+ok(casMissBlock.includes('cas_miss'), 'PaymentRefundCasMiss 含 cas_miss');
+ok(casMissBlock.includes('不显示 last_error'), 'PaymentRefundCasMiss runbook 明示管理页不显示 last_error');
 
 // B 组：SQL 失败告警按 scope 分组，不含 game_type（scope 覆盖 device）。
 const sqlFailBlock =
