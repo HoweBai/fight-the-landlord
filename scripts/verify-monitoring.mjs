@@ -105,11 +105,13 @@ const EXPECTED_ALERTS = [
   'RiskFundScanQueryFailures', 'RiskFundScanStalled', 'RiskFundHitsHigh',
   // 2026-11-03：代理邀请码三条（数量 41→44；44 条 = 41 类）。
   'AgentBindIgnoredConfigUnavailable', 'AgentInviteMissingSpike', 'AgentInviteGeneratedSpike',
+  // 2027-01-01（第十一批）：结算残差回归哨兵一条（数量 44→45；45 条 = 42 类）。
+  'CurrencySettleResidueNonZero',
 ];
 const alertText = readFileSync(ALERT_FILE, 'utf8')
   .split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
 const alertRaw = readFileSync(ALERT_FILE, 'utf8');
-ok(alertRaw.includes('**44 条**') && alertRaw.includes('44 条 = 41 类'), '告警头注释为 44 条 / 41 类');
+ok(alertRaw.includes('**45 条**') && alertRaw.includes('45 条 = 42 类'), '告警头注释为 45 条 / 42 类');
 const alertNames = [...alertText.matchAll(/^\s*-\s+alert:\s*(\S+)/gm)].map((m) => m[1]);
 ok(alertNames.length === EXPECTED_ALERTS.length, `告警规则恰 ${EXPECTED_ALERTS.length} 条（实测 ${alertNames.length}）`);
 ok(
@@ -144,6 +146,15 @@ const ALERT_PREDICATES = {
   AgentBindIgnoredConfigUnavailable: ['agent_bind_ignored_total{reason="config_unavailable"}', '> 0'],
   AgentInviteMissingSpike: ['user_registration_failures_total{reason="invite_missing"}', '> 20'],
   AgentInviteGeneratedSpike: ['agent_invite_generated_total', '> 500'],
+  // 2027-01-01（第十一批）：结算残差回归哨兵（按 game_type 非全局；任何增量 >0 都告警，
+  // runbook 区分防御路径（无赢家/Σraw≤0）与分配算法回归，按 roomCode/version 查 currency_ops）。
+  CurrencySettleResidueNonZero: [
+    'sum by (game_type)',
+    'increase(currency_settle_residue_total[10m])',
+    '> 0',
+    '防御路径',
+    'currency_ops',
+  ],
 };
 /** 无 `game_type` 标签的全局告警（进程级「最近成功」/全局 gauge/按 scope 的失败面）。 */
 const GLOBAL_ALERTS = new Set([
@@ -176,11 +187,21 @@ for (const name of [
   'RiskFundScanQueryFailures',
   'RiskFundScanStalled',
   'RiskFundHitsHigh',
+  'CurrencySettleResidueNonZero',
 ]) {
   const block = new RegExp(`- alert: ${name}[\\s\\S]*?(?=\\n\\s*- alert:|$)`).exec(alertText)?.[0] ?? '';
   ok(/^\s*labels:\s*\n\s+severity:\s*(warning|critical)\s*$/m.test(block), `${name} 用 labels.severity（YAML 结构）`);
   ok(/^\s*annotations:\s*\n\s+summary:/m.test(block), `${name} 用 annotations.summary（YAML 结构）`);
 }
+
+// 第十一批结算残差告警：用户裁决 warning + for 5m；runbook 必须含 roomCode/currency_ops 与防御路径。
+const residueBlock =
+  /- alert: CurrencySettleResidueNonZero[\s\S]*?(?=\n\s*- alert:|$)/.exec(alertText)?.[0] ?? '';
+ok(residueBlock !== '', '存在告警 CurrencySettleResidueNonZero');
+ok(/^\s+severity:\s*warning\s*$/m.test(residueBlock), 'CurrencySettleResidueNonZero severity=warning');
+ok(/^\s*for:\s*5m\s*$/m.test(residueBlock), 'CurrencySettleResidueNonZero for=5m');
+ok(/^\s*runbook:/m.test(residueBlock), 'CurrencySettleResidueNonZero 用 annotations.runbook');
+ok(residueBlock.includes('roomCode'), 'CurrencySettleResidueNonZero runbook 含 roomCode');
 
 // B 组：SQL 失败告警按 scope 分组，不含 game_type（scope 覆盖 device）。
 const sqlFailBlock =

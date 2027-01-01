@@ -181,6 +181,6 @@
 - [x] Task 5（S2b）`TokenService.issuePairAtVersion` 迁移 + token/auth 测试
 - [x] Task 6（S2c）opt-in 真实 Redis 契约（issueSessionPair）
 - [x] Task 7（S2d）S2 文档注记（design.md §5.1/§11、R28、旧 spec/plan）
-- [ ] Task 8（S3a）…
+- [x] Task 8（S3a）告警规则 + 机械闸（verify-monitoring + conformance 断言同步）
 - [ ] Task 9（S3b）…
 - [ ] Task 10 代码审查 + 全量验证
