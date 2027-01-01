@@ -224,7 +224,43 @@ export async function rotateSession(
 
 #### 3.2.1 `src/ads/claim-lua.ts`（新，纯常量）
 
-`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 与 `MARK_CLAIM_DONE_LUA` 文本见 D7/D8；`claim.service.ts` import 并 re-export；测试 helper 从 `claim-lua.ts` import。
+```ts
+/** 条件删索引：仅当索引当前值 === 观察值时删除；返回 1/0。KEYS[1]=relief:claim:u:{userId}；ARGV[1]=observed。 */
+export const CONDITIONAL_DEL_CLAIM_INDEX_LUA = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+`;
+
+/**
+ * 条件写 done：记录存在、可解析为 table、userId/date 为 string 且匹配预读快照、
+ * state == 'issued'、result 为 nil 或四枚举 string ⇒ SET done JSON EX ARGV[4] + DEL 索引，返回 1；
+ * 否则返回 0（幂等 no-op，不覆盖胜者 result、不删索引）。
+ * KEYS[1]=relief:claim:{nonce}；KEYS[2]=relief:claim:u:{userId}；
+ * ARGV[1]=doneJson、ARGV[2]=userId、ARGV[3]=date、ARGV[4]=doneTtl(172800)。
+ */
+export const MARK_CLAIM_DONE_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ok, rec = pcall(cjson.decode, raw)
+if not ok or type(rec) ~= 'table' then return 0 end
+if type(rec.userId) ~= 'string' or type(rec.date) ~= 'string' then return 0 end
+if rec.userId ~= ARGV[2] or rec.date ~= ARGV[3] then return 0 end
+if rec.state ~= 'issued' then return 0 end
+local r = rec.result
+if r ~= nil then
+  if type(r) ~= 'string' then return 0 end
+  if r ~= 'granted' and r ~= 'replayed' and r ~= 'disabled' and r ~= 'balance_ok' then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[4])
+redis.call('DEL', KEYS[2])
+return 1
+`;
+```
+
+- `claim.service.ts` import 并 re-export 两常量；测试 helper 从 `claim-lua.ts` import（纯常量模块，无 Nest 装饰器副作用）。
+- `FakeRedis.eval` 必须按上述两段文本的**精确语义**同步模拟（包括 JSON 拒绝规则与 `SET EX`/`DEL` TTL 清理），但脚本本身由真实 Redis 契约验证；本地补静态文本断言防止 fake 与脚本同时漂移（见 §4.2）：条件删含 `GET`/`==`/`DEL`/`return 0`；markDone 含 `pcall(cjson.decode`、`type(rec) ~= 'table'`、`ARGV[2]`/`ARGV[3]`、`rec.state ~= 'issued'`、`ARGV[4]`、四枚举、`SET`+`EX`、`DEL KEYS[2]`、`return 0/1`。
 
 #### 3.2.2 `src/ads/claim.service.ts`
 
@@ -283,10 +319,11 @@ export async function rotateSession(
   - 既有全部用例保持绿；机制断言迁移：交错/竞败注入点改 `eval`；断言调用 `eval` 携带 `CONDITIONAL_DEL_CLAIM_INDEX_LUA`/`MARK_CLAIM_DONE_LUA` 及参数（不再出现 WATCH/EXEC 依赖）。
   - 新/加强：
     - 条件删：旧观察值 vs 新胜者索引（对手在观察后写新索引）⇒ 不删新索引、按胜者复用、无孤儿；索引当前值==观察值 ⇒ 删除并新签（悬垂恢复）；索引缺失 ⇒ no-op 正常创建。
-    - `markDone`：issued→done JSON 精确 `{userId,date,state:'done',result}`、TTL 172800、索引删除；缺失/已 done/畸形 JSON/形状不符/非法 result 在预读即 no-op（不调 eval）；**预读后 eval 前对手改记录驱动 Lua 内校验**：改 done / 非 issued / 畸形 JSON / 数组 / `null` / 标量 / 缺字段 / userId 或 date 不同 / `result:null` / 非法 result ⇒ 返回 0、不覆盖、不 DEL 索引、不抛；重复 markDone 第二次不调 eval、不覆盖；竞败（预读后对手写 done:replayed，经 `injectBefore('eval')`）⇒ 不覆盖胜者 result、不执行 DEL idx（对方未删则索引仍在）、resolve；TTL/EX 参数精确 172800。
+    - `markDone`：issued→done JSON 精确 `{userId,date,state:'done',result}`、TTL 172800、索引删除；缺失/已 done/畸形 JSON/形状不符/非法 result 在预读即 no-op（不调 eval）；**预读后 eval 前对手改记录驱动 Lua 内校验**：改 done / 非 issued / 畸形 JSON / 数组 / `null` / 标量 / 缺字段 / userId 或 date 不同 / `result:null` / 非法 result / 尾随垃圾 JSON ⇒ 返回 0、不覆盖、不 DEL 索引、不抛；重复 markDone 第二次不调 eval、不覆盖；竞败（预读后对手写 done:replayed，经 `injectBefore('eval')`）⇒ 不覆盖胜者 result、不执行 DEL idx（对方未删则索引仍在）、resolve；TTL/EX 参数精确 172800（`vi.spyOn(redis,'eval')` 或 `calls` 记录 args）。
     - 同实例并发请求面：两个 `ClaimService` 共用同一 FakeRedis 并发 `findOrCreate('u-1')` ⇒ 两者同一 nonce、store 恰两键（记录 issued + 索引指向它）、无孤儿记录；多轮/多用户皆成立；并发 `markDone(granted)`/`markDone(replayed)` ⇒ 最终 done 且 result 为双方之一、索引删除、双方 resolve。
     - 故障：eval reject / 严格响应负例（`null`/`''`/`2`/`-1`/`1.5`/`'01'`/`{}`/`true`/`[]`）⇒ `ClaimTransientError`，记录保持 issued、索引保留；`findOrCreate` 外层同样包 `ClaimTransientError`。
-  - FakeRedis eval 语义自证（新组）：脚本精确识别/未知脚本抛错/原子性（`injectBefore('eval')`，多 KEYS 按任一命中）/`failKeys` 抛错/`calls` 记录。
+  - FakeRedis eval 语义自证（新组）：脚本精确识别/未知脚本抛错/原子性（`injectBefore('eval')`，多 KEYS 按任一命中）/`failKeys` 抛错/`calls` 记录（只记一条 `{op:'eval', key: keys.join(','), value: script}`，内部直接操作共享存储与 TTL 表，不产生额外 `set`/`del` calls 或触发 set/del 注入）。
+  - 脚本静态断言：`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 含 `GET`/`==`/`DEL`/`return 0`；`MARK_CLAIM_DONE_LUA` 含 `pcall(cjson.decode`、`type(rec) ~= 'table'`、`ARGV[2]`/`ARGV[3]`/`ARGV[4]`、`rec.state ~= 'issued'`、四枚举字符串、`'SET'`+`'EX'`、`DEL`（KEYS[2]）与 `return 0`/`return 1`。
 - `ad-callback.test.ts`：写入失败落序用例注入点 `injectBefore('exec')` → `injectBefore('eval')`，全部断言（transient、apply 已提交、记录保持 issued、granted 计数、重投账本先行 replayed 不再增金额/流水）保持不弱化；文件头/注释同步。
 - `claim.service.redis-contract.test.ts`（opt-in）：真实 Redis 执行两脚本：条件删等/不等/缺失；markDone issued→done（EX 172800 检查 `TTL` 约 172800、索引删除、JSON 精确）、非 issued/缺失/畸形/数组/`null`/`result:null`/字段不匹配 no-op、并发两 result 保留先落胜者、二次 no-op；无 env skip 并登记。
 - 其他 currency-service 广告/回调/钱包/relief 测试保持绿（若 `relief.test.ts` 的 `calls` 过滤受同步 `eval` 调用影响，仅调整过滤口径并说明）。

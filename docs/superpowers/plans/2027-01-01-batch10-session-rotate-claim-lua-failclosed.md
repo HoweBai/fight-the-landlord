@@ -26,10 +26,10 @@
 - **Interfaces**：`ROTATE_SESSION_LUA`、`RotateSessionResult = 'ok' | 'expired'`、`RotateSessionParams`、`rotateSession(redis: Pick<Redis,'eval'>, params): Promise<RotateSessionResult>`（KEYS/ARGV/状态串/严格解析见 spec D1–D2）。
 - **TDD 步骤**：
   1. 先写失败测试（`session-store.test.ts` 新 describe）：
-     - 脚本文本包含 `GET`/`TYPE`/`DEL`/`SREM`/`SADD`/`EXPIRE`/`SET`/`'ok'`/`'expired'`/`'invalid-version'`/`'invalid-state'`，不含 `INCR`，`SADD` 位于新键 `SET` 之前；
+     - 脚本文本包含 `GET`/`TYPE`/`DEL`/`SREM`/`SADD`/`EXPIRE`/`SET`/`'ok'`/`'expired'`/`'invalid-version'`/`'invalid-state'`/`KEYS[5]`/`ARGV[8]`，不含 `INCR`，`SADD` 位于新键 `SET` 之前，`TYPE` 预检位于失配分支之前；
      - 参数：`rotateSession(redis, {userId:'u1',oldRefreshJti:'r1',expectedVersion:2,newAccessJti:'a2',newRefreshJti:'r2',sessionValue:'sid-1',accessTtl:7200,refreshTtl:604800,indexTtl:604800})` 调 `eval(ROTATE_SESSION_LUA, 5, 'session:r1','session:a2','session:r2','session:user:u1','session:user:u1:ver','r1','2','a2','r2','sid-1','7200','604800','604800')`；`expectedVersion` 为 `-1`/`1.5`/`9007199254740992`/字符串（as never）⇒ ARGV[2] 为 `''`；
      - 严格响应：`['ok']`/`['expired']` 返回；`['invalid-version']`、`['invalid-state']` 抛明确 Error；`null`/`''`/`true`/`{}`/`[]`/`['ok','x']`/`['weird']`/`[1]`/`[new Array]` ⇒ `invalid rotate session response`；`eval` reject 上抛；
-     - fake Redis 语义（JS 同步模拟）：成功轮换状态（旧 refresh 删、旧 access 保留、新键值/TTL、索引成员/TTL、版本不变）；版本失配（旧 refresh 与索引成员清理、无新键、索引只余旧 access、版本不变）；旧 refresh 缺失/重放（`DEL` 0）⇒ expired 且不 SREM/不写新键；与 `revokeSessionFamily` 两序：rotate→族撤销（同族全部含新对删除）；族撤销→rotate（`expired` 无新键）。
+     - fake Redis 语义（JS 同步模拟）：成功轮换状态（旧 refresh 删、旧 access 保留、新键值/TTL、索引成员/TTL、版本不变）；版本失配（旧 refresh 与索引成员清理、无新键、索引只余旧 access、版本不变）；坏版本值（`seed 'abc'`）⇒ `invalid-version` 且不改键；坏索引类型（索引键设成 string）⇒ `invalid-state` 且不改键；旧 refresh 缺失/重放（`DEL` 0）⇒ expired 且不 SREM/不写新键；与 `revokeSessionFamily` 两序：rotate→族撤销（同族全部含新对删除）；族撤销→rotate（`expired` 无新键）。
   2. 运行 `npm -C packages/user-service test -- test/session-store.test.ts` 确认红。
   3. 实现 `ROTATE_SESSION_LUA` 与 `rotateSession`（脚本/严格解析按 spec D1–D2）。
   4. 再跑确认绿。
@@ -51,25 +51,25 @@
        - 新增 `ver:2` + `mcp:true` + `sid` 自签 refresh 轮换保留 `ver`/`mcp`/`sid`/会话值；
        - 新增异常：`eval` reject ⇒ 503；`invalid-version`/`invalid-state`/非法响应 ⇒ 503；响应丢失（脚本执行后抛错）⇒ 503 且旧 refresh 已消费、新键已写并索引（不返回新对）、重试旧 refresh 得 `TOKEN_EXPIRED`；
        - 更新「Redis 故障…rotate」注入 `redis.eval.mockRejectedValueOnce`。
-     - `auth.service.test.ts` fakeRedis 增 `ROTATE_SESSION_LUA` 分支（保持该文件所有既有 logout/rotate/mcp/索引用例绿）。
-  2. 运行 `npm -C packages/user-service test -- test/token.service.test.ts test/auth.service.test.ts` 确认红（新断言在旧实现上失败）。
+     - `auth.service.test.ts` fakeRedis 增 `ROTATE_SESSION_LUA` 分支，**必须置于未知 script 回落「手机锁释放」分支（`if (script !== RECORD_AUTH_FAILURE_LUA)`）之前**；并收窄该 fallback 识别（如校验 `rest.length === 2` 且脚本含手机锁 `get` 特征，避免吞掉未知脚本返回 scalar）；保持该文件所有既有 logout/rotate/mcp/索引用例绿。
+     - 同任务先写 Task 3 的 logout↔rotate 交错用例（见 Task 3 清单；一并先红），避免实现后无红可验。
+  2. 运行 `npm -C packages/user-service test -- test/token.service.test.ts test/auth.service.test.ts` 确认红（新断言/交错用例在旧实现上失败）。
   3. 实现 `TokenService.rotate`（verify → sign access/refresh → 单次 `rotateSession` → `expired`/`ok`/异常 503）并移除 `safeVersion`/`cleanupClaims`/`cleanupNewPair`；更新头注。
   4. 跑绿。
-  5. 提交：`feat(user): rotate 改为单段 Lua 原子轮换`。
+  5. 提交：`feat(user): rotate 改为单段 Lua 原子轮换`（同时包含 S1c 接口层交错测试，见 Task 3 注记）。
 
-### Task 3（S1c）：logout↔rotate 并发/交错与双轮换测试（auth.service）
+### Task 3（S1c，与 Task 2 合并提交）：logout↔rotate 并发/交错与双轮换测试（auth.service）
 
-- **Files**：`packages/user-service/test/auth.service.test.ts`。
-- **TDD 步骤**：
-  1. 先写测试（在既有 logout 族用例旁新增 describe/it）：
-     - rotate 完成后 logout（新 access+refresh 或仅 access）⇒ 同族旧 access/新 access/新 refresh 全失效、索引清族、版本不变、事件 `jti`/`sid` 正确；
-     - 先 logout（带/不带 refresh）后 `tokens.rotate(oldRefresh)` ⇒ `TOKEN_EXPIRED`、无新键、同 sid 无存活新对；
-     - 接口层交错：包装 `redisMock.eval`，`ROTATE_SESSION_LUA` 首次调用挂起等待；期间 `service.logout(oldAccess.jti, undefined, userId)` 完成（族撤销删旧 refresh）；释放挂起 ⇒ rotate 返回 `TOKEN_EXPIRED`、无新键/索引无新成员；
-     - 反向交错：先 `tokens.rotate` 完成，再 `service.logout(newAccess.jti, newRefreshToken, userId)` ⇒ 全族失效；或 `Promise.all` 双 rotate 恰一胜（可额外在 auth 层验证）。
-  2. 运行 `npm -C packages/user-service test -- test/auth.service.test.ts` 确认红（交错语义/断言）。
-  3. 若需调整 fake 仅修 fake 语义（不改生产代码）。
-  4. 跑绿。
-  5. 提交：`test(user): logout 与 rotate 交错原子性用例`。
+> **合并说明（计划审查 M1）**：Task 2 落地原子 rotate 后，本任务的接口层用例在当前分支预期直接绿，不存在独立「先红」窗口。故本任务测试在 **Task 2 实现前与 Task 2 用例一并写入并跑红**，随 Task 2 同一 commit 提交；本节的「步骤」仅列用例清单与判别力核对。
+
+- **Files**：`packages/user-service/test/auth.service.test.ts`（import `ROTATE_SESSION_LUA`；包装 `redisMock.eval` 先捕获 `const orig = redisMock.eval.getMockImplementation()` 再委派，防递归）。
+- **用例清单（在 Task 2 实现前写入、运行应为红）**：
+  - rotate 完成后 logout（新 access+refresh 或仅 access）⇒ 同族旧 access/新 access/新 refresh 全失效、索引清族、版本不变、事件 `jti`/`sid` 正确；
+  - 先 logout（带/不带 refresh）后 `tokens.rotate(oldRefresh)` ⇒ `TOKEN_EXPIRED`、无新键、同 sid 无存活新对；
+  - 接口层交错：包装 `redisMock.eval`，`ROTATE_SESSION_LUA` 首次调用挂起等待（记录已进入 eval 的 Promise/标志，避免时间竞态）；期间 `service.logout(oldAccess.jti, undefined, userId)` 完成（族撤销删旧 refresh）；释放挂起 ⇒ rotate 返回 `TOKEN_EXPIRED`、无新键/索引无新成员；
+  - 反向交错：先 `tokens.rotate` 完成，再 `service.logout(newAccess.jti, newRefreshToken, userId)` ⇒ 全族失效；
+  - 双轮换并发恰一胜（`Promise.all` 两 `tokens.rotate(oldRefresh)`，auth 层再验；fake eval 同步原子）。
+- **判别力**：在 Task 2 实施前跑 `npm -C packages/user-service test -- test/auth.service.test.ts` 确认这些用例在旧实现下失败（旧 rotate 用多步命令，接口交错时新对可存活/断言不成立）；实现后全绿。Task 3 不单独提交。
 
 ### Task 4（S1d）：opt-in 真实 Redis 契约（rotate）
 
@@ -79,7 +79,7 @@
 
 ### Task 5（S1e）：S1 文档残余注记
 
-- **Files**：`docs/superpowers/plans/deviation-ledger.md`（R28 末追加第十批注记）、`docs/superpowers/specs/2026-12-31-session-sid-family-design.md`（§5 并发残余/D10③ 追加第十批注记，保留历史）、`docs/superpowers/specs/2026-12-31-account-security-design.md`（D4/§3 版本复核相关段注记）、`docs/superpowers/specs/2026-12-31-session-revocation-realtime-design.md` 与 `docs/superpowers/specs/2026-12-31-logout-session-revocation-design.md`（并发窗口残余注记）、`docs/design.md`（§5.1 头注/轮换/残余、§11 注记收窄）。
+- **Files**：`docs/superpowers/plans/deviation-ledger.md`（R28 末追加第十批注记）、`docs/superpowers/specs/2026-12-31-session-sid-family-design.md`（§5 并发残余/D10③ 追加第十批注记，并在 §3.2/约 221 行「`cleanupNewPair` 等既有方法无需改」处加「第十批已由单段 `ROTATE_SESSION_LUA` 取代、`cleanupNewPair` 移除（保留历史）」注记）、`docs/superpowers/specs/2026-12-31-account-security-design.md`（D4/§3 版本复核相关段注记）、`docs/superpowers/specs/2026-12-31-session-revocation-realtime-design.md` 与 `docs/superpowers/specs/2026-12-31-logout-session-revocation-design.md`（并发窗口残余注记）、`docs/design.md`（§5.1 头注/轮换/残余、§11 注记收窄）。
 - **步骤**：将「logout/rotate 交错窗口新对可能存活」标为**第十批已关闭**（rotate 单段 Lua 原子化；真实 Lua 本机无 Redis 以 opt-in 契约/权威轮验证），保留其余残余；`design.md` §5.1「原子 `DEL`」「版本失配或签发前后版本变化一律拒绝」改为单段 Lua 入口版本校验/原子占用+写入；提交 `docs: 同步第十批 rotate 原子化残余注记`。
 
 ---
@@ -91,7 +91,7 @@
 - **Files**：`packages/currency-service/src/ads/claim-lua.ts`（新）、`packages/currency-service/src/ads/claim.service.ts`、`packages/currency-service/test/helpers/fake-currency-db.ts`、`packages/currency-service/test/claim.service.test.ts`。
 - **TDD 步骤**：
   1. 先写/改测试：
-     - `claim.service.test.ts` 新增 FakeRedis eval 语义组：`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 精确识别（未知脚本抛）、`eval` 记录 `calls`（`op:'eval'`，`key = keys.join(',')`，`value = script`）、等值删除返回 1 / 不等值返回 0 且保留 / 缺失返回 0、`failKeys` 命中任一 KEYS 抛错、`injectBefore('eval', fn, { key })` 按「任一 KEYS 命中」在执行前注入（key 省略即任意 eval）；
+     - `claim.service.test.ts` 新增脚本静态断言（条件删含 `GET`/`==`/`DEL`/`return 0`；markDone 文本断言在 Task 7 加）与 FakeRedis eval 语义组：`CONDITIONAL_DEL_CLAIM_INDEX_LUA` 精确识别（未知脚本抛）、`eval` 记录 `calls`（`op:'eval'`，`key = keys.join(',')`，`value = script`；内部直接走共享存储/`applyDel` 清 TTL，**不调用公开 `set`/`del`**、不产生额外 calls、不触发 `injectBefore('set'/'del')`）、等值删除返回 1 / 不等值返回 0 且保留 / 缺失返回 0、`failKeys` 命中任一 KEYS 抛错、`injectBefore('eval', fn, { key })` 按「任一 KEYS 命中」在执行前注入（为 eval 单独做多 KEYS 匹配，保留 watch 多 KEYS 逻辑）；
      - 迁移两个条件删交错用例：注入点 `watch`/`exec` → `eval`，机制断言改为 `redis.calls.some(c => c.op === 'eval' && c.key === IDX('u-1'))` + `value` 包含/等于 `CONDITIONAL_DEL_CLAIM_INDEX_LUA`（保留「胜者索引不被误删/零孤儿」结果断言）；
      - 既有悬垂恢复/重试耗尽/连接故障用例保持（判别力不降）。
   2. 运行 `npm -C packages/currency-service test -- test/claim.service.test.ts` 确认红（`injectBefore('eval')` 不支持/旧实现不调用 eval）。
@@ -104,8 +104,9 @@
 - **Files**：`packages/currency-service/src/ads/claim-lua.ts`、`packages/currency-service/src/ads/claim.service.ts`、`packages/currency-service/test/helpers/fake-currency-db.ts`、`packages/currency-service/test/claim.service.test.ts`、`packages/currency-service/test/ad-callback.test.ts`。
 - **TDD 步骤**：
   1. 先写/改测试：
-     - FakeRedis eval 增加 `MARK_CLAIM_DONE_LUA` 同步真实语义（`GET` + JSON 解析/形状校验/state/result/字段匹配 + `SET EX ttl` + `DEL idx` + TTL 表、返回 0/1；校验口径与 D8 Lua 逐条一致：`result:null`/数组/标量/尾随垃圾/非法枚举拒绝）；
-     - `claim.service.test.ts` markDone 组：既有 issued→done（JSON/TTL/索引删）、done 后新签、幂等、记录不存在、Redis 故障保持并迁移注入点：并发竞败 `injectBefore('exec')` → `injectBefore('eval')`（对手在预读后写 done:replayed ⇒ 结果保持 replayed、索引仍在、resolve）；新增机制断言（一次 `eval` 带 `MARK_CLAIM_DONE_LUA`，无 `watch/multi/exec`）；新增预读即短路（缺失/已 done/畸形 JSON/形状不符/非法 result ⇒ 不调 eval）；新增**预读后 eval 前对手改记录**经 `injectBefore('eval')` 驱动 Lua 校验各分支（改 done / 非 issued / 畸形 JSON / 数组 / null / 标量 / 缺字段 / userId 或 date 不同 / result:null / 非法 result ⇒ 返回 0、不覆盖、不 DEL 索引、不抛）；重复 markDone 第二次不调 eval；严格响应负例（`null`/`''`/`2`/`-1`/`1.5`/`'01'`/`{}`/`[]`/`true`）⇒ `ClaimTransientError` 且记录保持 issued；eval reject ⇒ `ClaimTransientError`；并发两 result（Promise.all 两 ClaimService 共享 fake）⇒ 终态 done 为一方 result、索引删除、双方 resolve；同实例并发 `findOrCreate` 多路 ⇒ 单 nonce/两键/无孤儿；返回 1 的 TTL 参数 `'172800'`；
+     - 脚本静态断言：`MARK_CLAIM_DONE_LUA` 含 `pcall(cjson.decode`、`type(rec) ~= 'table'`、`ARGV[2]`/`ARGV[3]`/`ARGV[4]`、`rec.state ~= 'issued'`、四枚举字符串、`'SET'`+`'EX'`、`DEL KEYS[2]`、`return 0`/`return 1`（防脚本与 fake 同时漂移）；
+     - FakeRedis eval 增加 `MARK_CLAIM_DONE_LUA` 同步真实语义（`GET` + JSON 解析/形状校验/state/result/字段匹配 + `SET EX ttl` + `DEL idx` + TTL 表、返回 0/1；校验口径与 D8 Lua 逐条一致：`result:null`/数组/`null`/标量/尾随垃圾/非法枚举拒绝；内部直接走共享存储/TTL 表，不调用公开 set/del、只记一条 eval call）；
+     - `claim.service.test.ts` markDone 组：既有 issued→done（JSON/TTL/索引删）、done 后新签、幂等、记录不存在、Redis 故障保持并迁移注入点：并发竞败 `injectBefore('exec')` → `injectBefore('eval')`（对手在预读后写 done:replayed ⇒ 结果保持 replayed、索引仍在、resolve）；新增机制断言（一次 `eval` 带 `MARK_CLAIM_DONE_LUA`，无 `watch/multi/exec`）；新增预读即短路（缺失/已 done/畸形 JSON/形状不符/非法 result ⇒ 不调 eval）；新增**预读后 eval 前对手改记录**经 `injectBefore('eval')` 驱动 Lua 校验各分支（改 done / 非 issued / 畸形 JSON / 数组 / null / 标量 / 缺字段 / userId 或 date 不同 / result:null / 非法 result / 尾随垃圾 JSON ⇒ 返回 0、不覆盖、不 DEL 索引、不抛）；重复 markDone 第二次不调 eval；严格响应负例（`null`/`''`/`2`/`-1`/`1.5`/`'01'`/`{}`/`[]`/`true`）⇒ `ClaimTransientError` 且记录保持 issued；eval reject ⇒ `ClaimTransientError`；并发两 result（Promise.all 两 ClaimService 共享 fake）⇒ 终态 done 为一方 result、索引删除、双方 resolve；同实例并发 `findOrCreate` 多路 ⇒ 单 nonce/两键/无孤儿；返回 1 的 TTL 参数 `'172800'`（`vi.spyOn(redis,'eval')` 或给 `calls` 增 args 记录观测）；「无 watch/multi/exec」断言在 setup 后清空 `calls` 再断言；`relief.test.ts` 的 `redisWrites()` 过滤把 `eval` 纳入（口径完整）；
      - `ad-callback.test.ts` 写入失败注入点 `injectBefore('exec')` → `injectBefore('eval')`（注释同步），保持「apply 已提交但记录写失败 ⇒ transient，重投账本先行 replayed」全部断言不弱化。
   2. 运行 `npm -C packages/currency-service test -- test/claim.service.test.ts test/ad-callback.test.ts` 确认红。
   3. 实现 `MARK_CLAIM_DONE_LUA` 与 `markDone`（预读 `readRecord` → null/非 issued 直接返回 → 构造 done JSON → eval → 严格 0/1 解析）；移除 watch/multi/exec 调用；头注更新。
@@ -138,11 +139,11 @@
 
 ### Task 11（S3b）：`ClientGateService` 冷启 fail-closed + HTTP 中间件/WS 测试
 
-- **Files**：`packages/api-gateway/src/auth/client-gate.service.ts`；`packages/api-gateway/test/client-gate.service.test.ts`（新）、`packages/api-gateway/test/client-gate.middleware.test.ts`、`packages/api-gateway/test/client-gate.socket.test.ts`、`packages/api-gateway/test/site-gate.test.ts`/`maintenance.middleware.test.ts`/`proxy.gateway.maintenance.test.ts`（既有 env 清理补两新 env，防宿主环境污染）。
+- **Files**：`packages/api-gateway/src/auth/client-gate.service.ts`；`packages/api-gateway/test/client-gate.service.test.ts`（新）、`packages/api-gateway/test/client-gate.middleware.test.ts`、`packages/api-gateway/test/client-gate.socket.test.ts`；`maintenance.middleware.test.ts` 主 describe 顺手补 `SITE_MAINTENANCE_FAIL_CLOSED` 清理（低风险、防宿主预存脆弱）。
 - **TDD 步骤**：
   1. 先写测试：
-     - `client-gate.service.test.ts`（env 隔离：先设 `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED` 再 `new ClientGateService(fakeCache)`，`afterEach` 还原两 env + `Logger.overrideLogger(new Logger())`）：两 env 未设/空串 + 快照 null ⇒ app/h5 均 true 无 warn；仅 app env 非法非空（如 `'secret-ish'`）+ null ⇒ app true + 启动 ignored warn 恰 1 条且不含原始值 + 无 active warn，h5 仍 true；仅 app env `'1'`/`'true'`/`' TRUE '` + null ⇒ app false、h5 true + app 启动 enabled warn 1 条 + app active warn 首次必打（`vi.spyOn(Date,'now').mockReturnValue(0)`）且 app 多次调用 5s 内仅 1 条、推进 5000ms 第 2 条（h5 无 active warn）；仅 h5 env 真值对称；两 env 皆真值 ⇒ 两端 false、各启动/各 active warn 独立；快照存在（`{app:true,h5:true}`/`{app:false,h5:true}`/键缺/坏值 `'false'`）+ env 真值 ⇒ 按快照 per-key、无 active warn；last-good 快照 true→false→true 随快照（env 设/未设）；
-     - `client-gate.middleware.test.ts` 新增 describe（env 隔离 + Logger sink）：仅 app env 真值+快照 null ⇒ app 头非豁免 403+`{code:10008,...}`、blocked{app}+1、blocked warn、h5 头放行；仅 h5 env 对称；两 env 真值两端各拒；无头/非法头 ⇒ 放行+unidentified 计数；豁免路径带头 ⇒ 放行且不计 blocked/unidentified；快照 `BOTH_ON`/`{app:false,h5:true}` + env 真值 ⇒ 按快照（快照优先）；env 未设+null ⇒ 放行回归；既有 env 未设用例保持绿（并在 before/after 清理两新 env）；
+     - `client-gate.service.test.ts`（env 隔离：先设 `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED` 再 `new ClientGateService(fakeCache)`，`afterEach` 还原两 env、`vi.restoreAllMocks()` 还原 `Date.now` spy + `Logger.overrideLogger(new Logger())`；快照夹具用既有 `snapshotWith({ 'client.appEnabled': {value,version:1}, 'client.h5Enabled': {...} })` cell 形态，不写简写）：两 env 未设/空串 + 快照 null ⇒ app/h5 均 true 无 warn；仅 app env 非法非空（如 `'secret-ish'`）+ null ⇒ app true + 启动 ignored warn 恰 1 条且不含原始值 + 无 active warn，h5 仍 true；仅 app env `'1'`/`'true'`/`' TRUE '` + null ⇒ app false、h5 true + app 启动 enabled warn 1 条 + app active warn 首次必打（`vi.spyOn(Date,'now').mockReturnValue(0)`）且 app 多次调用 5s 内仅 1 条、推进 5000ms 第 2 条（h5 无 active warn）；仅 h5 env 真值对称；两 env 皆真值 ⇒ 两端 false、各启动/各 active warn 独立；快照存在（两键 true/false/键缺/坏值 `'false'`）+ env 真值 ⇒ 按快照 per-key、无 active warn；last-good 快照 true→false→true 随快照（env 设/未设）；
+     - `client-gate.middleware.test.ts` 新增 describe（env 隔离：beforeEach 保存/删除两新 env、afterEach 还原 + Logger sink 重装；因真实 `ClientGateService` 会产生启动/active warn + 中间件 blocked warn，**按消息片段分别断言各自次数**，不沿用 C25「warns 总长 1」）：仅 app env 真值+快照 null ⇒ app 头非豁免 403+`{code:10008,...}`、blocked{app}+1、blocked warn、h5 头放行；仅 h5 env 对称；两 env 真值两端各拒；无头/非法头 ⇒ 放行+unidentified 计数；豁免路径带头 ⇒ 放行且不计 blocked/unidentified；快照 `BOTH_ON`/`snapshotWith({'client.appEnabled':{value:false,version:1},'client.h5Enabled':{value:true,version:1}})` + env 真值 ⇒ 按快照（快照优先）；env 未设+null ⇒ 放行回归；既有 env 未设用例保持绿（并在 before/after 清理两新 env）；
      - `client-gate.socket.test.ts` 新增 describe（真实 `ClientGateService` + 假 cache 构造 ProxyGateway + 假 maintenance；env/Logger 还原）：仅 app env 真值+快照 null ⇒ app 带有效令牌握手 `system.error{10008}` 帧 + `disconnect(true)`、`jwt.verify`/`session.isActive` 零调用、零下游，h5 正常建连；仅 h5 env 对称；未识别平台（缺失/非法）⇒ 进入验签/建连；快照 `{app:false,h5:true}`/`BOTH_ON` + env 真值 ⇒ 按快照；env 未设+null ⇒ 放行回归；env 真值+快照 true ⇒ 放行。
   2. 运行目标测试确认红（旧 `allows` 忽略 env ⇒ 真值+null 放行）。
   3. 实现 `ClientGateService`（`CLIENT_APP_FAIL_CLOSED_ENV`/`CLIENT_H5_FAIL_CLOSED_ENV`、两 env 各自 `parseFailClosedEnv`、`Logger`、按 env 启动 warn、`allows(platform)` 快照 null 按端判定 + 按端 `-Infinity` 5s 限频状态 warn；有快照既有口径忽略 env；注释同步两键独立/冷启按端）。
@@ -154,8 +155,8 @@
 - **Files**：`packages/user-service/src/config/config-cache.service.ts`、`packages/user-service/test/config-cache.test.ts`、`packages/user-service/test/auth.service.test.ts`。
 - **TDD 步骤**：
   1. 先写测试：
-     - `config-cache.test.ts` 新增 `parseRegisterFailClosedEnv` 全表 + describe（env 隔离：保存/删除 `AUTH_REGISTER_FAIL_CLOSED`，`afterEach` 还原 + Logger override 还原；`vi.useFakeTimers()` 已有模式复用或 spy `Date.now`）：未设/空串+快照 null ⇒ true 无 warn；非法非空（`'secret-ish'`）+null ⇒ true + 启动 ignored warn 1 条不含值 + 无 active warn；`'1'`/`'true'`/`' TRUE '` + null ⇒ false + 启动 enabled warn 1 + active warn 首次必打（`Date.now=0`）+ 5s 限频（多调用 1 条、推进 5s 2 条）；快照存在（`{auth.registerEnabled:false}`/`true`/缺键/坏值 `'false'`）+ env 真值 ⇒ 按快照（false 优先 / 其余 true）且无 active warn；last-good 快照切换（先 false 再刷新 true）随快照且 env 真值下发；既有 `registerEnabled` 用例保持绿；
-     - `auth.service.test.ts` 集成 describe：构造真实 `ConfigCacheService`（快照 null：fake `ConfigClient` 不调 `onModuleInit`；快照就绪：`CONFIG_SYNC_DISABLE_PUSH='1'` + fake `snapshot` 返回 `{config:{'auth.registerEnabled':...},version:1}`，`onModuleInit` + `waitForFirstSnapshot` + 测试末 `onApplicationShutdown`）并注入 `AuthService`：env `AUTH_REGISTER_FAIL_CLOSED='1'` + null ⇒ `register` 抛 `REGISTER_DISABLED`（403）、`redisMock.set` 零调用、`repo.findByPhone`/`repo.create`/`currency.apply`/`currency.agentBind` 零调用；env 未设 + null ⇒ 注册成功（既有行为，`repo.create`/token 正常）；env `'1'` + 快照 `true` ⇒ 注册成功；env `'1'` + 快照 `false` ⇒ 11008。env 先设再构造、finally 还原 `AUTH_REGISTER_FAIL_CLOSED`/`CONFIG_SYNC_DISABLE_PUSH`、Logger override 还原。
+     - `config-cache.test.ts` 新增 `parseRegisterFailClosedEnv` 全表 + 常量断言 `REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS === 5000` + describe（env 隔离：`ENV_KEYS` 纳入 `AUTH_REGISTER_FAIL_CLOSED`，`afterEach` 还原 + Logger override 还原；null 快照用例**不调 `onModuleInit`**、构造前装 sink，避免 `config snapshot unavailable` warn 混淆/定时器残留）：未设/空串+快照 null ⇒ true 无 warn；非法非空（`'secret-ish'`）+null ⇒ true + 启动 ignored warn 1 条不含值 + 无 active warn；`'1'`/`'true'`/`' TRUE '` + null ⇒ false + 启动 enabled warn 1 + active warn 首次必打（`Date.now=0`）+ 5s 限频（多调用 1 条、推进 5s 2 条）；快照存在（`{auth.registerEnabled:false}`/`true`/缺键/坏值 `'false'`）+ env 真值 ⇒ 按快照（false 优先 / 其余 true）且无 active warn；last-good 快照切换（先 false 再刷新 true）随快照且 env 真值下发；既有 `registerEnabled` 用例保持绿；
+     - `auth.service.test.ts` 集成 describe：把 `import type { ConfigCacheService }` 改值导入 `ConfigCacheService`，配 fake `ConfigClient`（`{snapshot: vi.fn()}`）；快照夹具用 `{ config: { 'auth.registerEnabled': { value, version: 1 } }, version: 1 }` cell 形态。构造真实 `ConfigCacheService`：**快照 null 路径不调 `onModuleInit`**（不产生定时器/额外 warn）；快照就绪路径设 `CONFIG_SYNC_DISABLE_PUSH='1'`、`snapshot.mockResolvedValue(...)`、`onModuleInit()` + `await cache.waitForFirstSnapshot()`，测试末/`finally` `onApplicationShutdown()`；`Logger.overrideLogger` 显式装 sink（既有文件约 830 行曾置 `false`）并在 `finally` 还原 `new Logger()`；finally 还原 `AUTH_REGISTER_FAIL_CLOSED`、`CONFIG_SYNC_DISABLE_PUSH`、`CONFIG_SYNC_SAFETY_NET_MS`。注入 `AuthService`：env `AUTH_REGISTER_FAIL_CLOSED='1'` + null ⇒ `register` 抛 `REGISTER_DISABLED`（403）、`redisMock.set` 零调用、`repo.findByPhone`/`repo.create`/`currency.apply`/`currency.agentBind` 零调用；env 未设 + null ⇒ 注册成功（既有行为，`repo.create`/token 正常）；env `'1'` + 快照 `true` ⇒ 注册成功；env `'1'` + 快照 `false` ⇒ 11008。
   2. 运行 `npm -C packages/user-service test -- test/config-cache.test.ts test/auth.service.test.ts` 确认红。
   3. 实现：`config-cache.service.ts` 新增 `REGISTER_FAIL_CLOSED_ENV`、`REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS = 5_000`、`parseRegisterFailClosedEnv`、构造读取 + 启动 warn、`registerEnabled()` 快照 null 分支（`-Infinity` 5s 限频状态 warn / false，否则 true）与快照非 null 既有口径；头注更新。
   4. 跑绿；提交：`feat(user): 注册闸冷启快照不可用按 env fail-closed`。
@@ -167,12 +168,12 @@
   - compose：user-service `environment` 增 `- AUTH_REGISTER_FAIL_CLOSED=${AUTH_REGISTER_FAIL_CLOSED:-}`（带注释）；api-gateway `environment` 增 `- CLIENT_APP_FAIL_CLOSED=${CLIENT_APP_FAIL_CLOSED:-}` 与 `- CLIENT_H5_FAIL_CLOSED=${CLIENT_H5_FAIL_CLOSED:-}`（置于 `SITE_MAINTENANCE_FAIL_CLOSED` 后，注释两键独立）；
   - configmap：`AUTH_REGISTER_FAIL_CLOSED: ""`、`CLIENT_APP_FAIL_CLOSED: ""`、`CLIENT_H5_FAIL_CLOSED: ""`（带注释）；
   - user-service.yaml 增 `AUTH_REGISTER_FAIL_CLOSED`、api-gateway.yaml 增 `CLIENT_APP_FAIL_CLOSED`/`CLIENT_H5_FAIL_CLOSED` 的 `configMapKeyRef(optional: true)` env；
-  - 运行 `node scripts/verify-k8s-manifests.mjs` 通过；静态 grep 核对 compose 三行；提交 `chore(deploy): 透传注册闸与端闸 break-glass env`。
+  - 运行 `node scripts/verify-k8s-manifests.mjs` 通过；静态核验（脚本/grep）：compose 三行存在（`AUTH_REGISTER_FAIL_CLOSED=${AUTH_REGISTER_FAIL_CLOSED:-}`、`CLIENT_APP_FAIL_CLOSED=${CLIENT_APP_FAIL_CLOSED:-}`、`CLIENT_H5_FAIL_CLOSED=${CLIENT_H5_FAIL_CLOSED:-}`）；configmap 含三空串键；user-service.yaml 引用 `AUTH_REGISTER_FAIL_CLOSED` 且 `optional: true`；api-gateway.yaml 引用两 `CLIENT_*` 且各 `optional: true`；提交 `chore(deploy): 透传注册闸与端闸 break-glass env`。
 
 ### Task 14（S3e）：S3 文档与机械闸
 
-- **Files**：`docs/design.md`（§2.3 表三行、§5.1 轮换/端闸关联、§7.1 维护闸/注册/端闸 break-glass 段、§7.2 注册闸、§11.2 残余注记）、`packages/shared/test/design-md-ai-rollout.gate.test.ts`（`NEW_ENVS` 增 `AUTH_REGISTER_FAIL_CLOSED`、`CLIENT_APP_FAIL_CLOSED`、`CLIENT_H5_FAIL_CLOSED`）、`docs/ops/emergency-playbook.md`（速查表/边界/第 74 行改写/两新 break-glass 小节按端独立设置/验证/摘除/风险，compose 与 k3s 两链，注明 blocked warn 每请求一条日志量）、`docs/ops/first-deploy.md`（第 240 行附近补三 env 可选运维键说明/引用 playbook，保持两键独立表述）、`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`（§1.2 第 85 行、§7 边界表（第 260 行等）、§8 H2（第 287 行）、风险总表（第 318 行）追加第十批注记）、`docs/superpowers/specs/2026-10-15-client-access-gate-design.md`/`-spec.md`（冷启 null 口径注记）、`docs/superpowers/specs/2027-01-01-batch9-consistency-funding-breakglass-design.md`（§5 S3 残余与 §11 注记追加第十批收窄）、`packages/api-gateway/src/config/config-cache.service.ts`（仅注释）、`docs/superpowers/plans/deviation-ledger.md`（紧急止血片第 2 条追加第十批注记）。
-- **步骤**：编辑文档保留历史；运行 `npm -C packages/shared test -- test/design-md-ai-rollout.gate.test.ts`、`node scripts/verify-monitoring.mjs`；提交 `docs: 同步第十批注册/端闸 break-glass 设计与运维手册`。
+- **Files**：`packages/api-gateway/src/auth/client-gate.middleware.ts`（仅类头/判定表注释补「冷启 null 且对应端 break-glass 为真时亦拒」）、`docs/design.md`（§2.3 表三行、§5.1 轮换/端闸关联、§7.1 维护闸/注册/端闸 break-glass 段、§7.2 注册闸、§11.2 残余注记）、`packages/shared/test/design-md-ai-rollout.gate.test.ts`（`NEW_ENVS` 增 `AUTH_REGISTER_FAIL_CLOSED`、`CLIENT_APP_FAIL_CLOSED`、`CLIENT_H5_FAIL_CLOSED`）、`docs/ops/emergency-playbook.md`（速查表/边界/第 74 行改写/两新 break-glass 小节按端独立设置/验证/摘除/风险，compose 与 k3s 两链，注明 blocked warn 每请求一条日志量）、`docs/ops/first-deploy.md`（第 240 行附近补三 env 可选运维键说明/引用 playbook，保持两键独立表述）、`docs/superpowers/specs/2026-12-26-emergency-kill-switch-design.md`（§1.2 第 85 行、§7 边界表（约 260 行）、§8 风险表（约 278–306 行，含 H2 287 行）；§10 历史审查记录只在必要处追加注记不改历史正文）、`docs/superpowers/specs/2026-10-15-client-access-gate-design.md`/`-spec.md`（冷启 null 口径注记）、`docs/superpowers/specs/2027-01-01-batch9-consistency-funding-breakglass-design.md`（§5 S3 残余与 §11 注记追加第十批收窄）、`packages/api-gateway/src/config/config-cache.service.ts`（仅注释）、`docs/superpowers/plans/deviation-ledger.md`（紧急止血片第 2 条追加第十批注记）。
+- **步骤**：编辑文档保留历史；核对 kill-switch spec 实际章节行号（风险表 §8 约 278–306，非 318）；运行 `npm -C packages/shared test -- test/design-md-ai-rollout.gate.test.ts`、`node scripts/verify-monitoring.mjs`；提交 `docs: 同步第十批注册/端闸 break-glass 设计与运维手册`。
 
 ---
 
@@ -201,7 +202,28 @@
 
 ## 计划审查记录
 
-（待独立 reviewer 填写）
+### 计划对抗审查（2027-01-01，独立 reviewer）
+
+结论：**阻断 0 / 高 1（H1）/ 中 5（M1–M5）/ 低 8（L1–L8）**，无需产品/安全再裁决（设计审查 H1 已由用户裁决按端两个独立 env 并在 spec/plan 贯彻）。已全部吸收修订：
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| H1 | 高 | S2 两段 Lua 真实脚本文本未钉死且 plan 漏静态断言（Fake 按导入常量识别 ⇒ 脚本写坏也能 fake-green；真实 Redis 契约本机 skip） | spec §3.2.1 附完整两段 Lua 原文 + fake 语义对齐 + 静态断言清单；plan Task 6/7 补脚本静态文本断言（条件删 `GET`/`==`/`DEL`/`return 0`；markDone `pcall(cjson.decode`/`type(rec) ~= 'table'`/`ARGV[2..4]`/`rec.state ~= 'issued'`/四枚举/`SET`+`EX`/`DEL KEYS[2]`/`return 0/1`）。 |
+| M1 | 中 | Task 3 独立 TDD「确认红」在 Task 2 完成后不成立 | 已改 Task 3：与 Task 2 合并提交——接口层交错用例在 Task 2 实现前写入并跑红（旧实现多步命令下断言不成立），实现后全绿；Task 3 不单独提交。 |
+| M2 | 中 | `auth.service.test.ts` fake 未知 script 回落手机锁分支会把 ROTATE 误吞；Task 3 包装 eval 递归风险 | 已改 Task 2/3：ROTATE 分支必须置于 phone-lock fallback 之前并收窄 fallback 识别（`rest.length === 2` + 脚本特征）；包装 eval 先捕获 `getMockImplementation()` 再委派。 |
+| M3 | 中 | Task 12 集成夹具缺细节（`import type` 无法 new、快照 cell 形状 `{value,version}` 写错会得到空快照 `{}`）；Task 11 简写 `{app:true,h5:true}` 歧义 | 已改 Task 11/12/14：统一 `snapshotWith` cell 形态；`auth.service.test.ts` 改值导入 + fake `ConfigClient`；null 快照不调 `onModuleInit`；就绪路径 `CONFIG_SYNC_DISABLE_PUSH` + `waitForFirstSnapshot` + finally `onApplicationShutdown`；还原 `CONFIG_SYNC_SAFETY_NET_MS`；Logger sink 显式安装/还原。 |
+| M4 | 中 | Task 1 fake 漏坏版本/坏索引分支与 `KEYS[5]`/`ARGV[8]`/TYPE 顺序静态断言 | 已改 Task 1/§4.1：补坏版本值/坏索引类型 fake 用例（不改键、返回对应状态）与 `KEYS[5]`/`ARGV[8]`/`TYPE` 先于失配静态断言。 |
+| M5 | 中 | 部署物料无 k8s 静态核验（现有 verify-k8s 不查 env 键） | 已改 Task 13：增加 compose 三行 + configmap 三空键 + user-service/api-gateway `configMapKeyRef(optional: true)` 静态核验清单。 |
+| L1 | 低 | FakeRedis eval 内部若调公开 set/del 会多记 calls/触发注入；多 KEYS 匹配未实现 | 已改 Task 6/7/spec §4.2：eval 内部直接操作共享存储/TTL 表与 `applyDel` 语义，只记一条 eval call；为 eval 单独做多 KEYS pending 匹配，保留 watch 多 KEYS 逻辑；「无 watch/multi/exec」断言前清空 calls。 |
+| L2 | 低 | TTL 参数 `'172800'` 无观测手段；缺尾随垃圾样例 | 已改 Task 7/spec §4.2：用 `vi.spyOn(redis,'eval')` 或 `calls` 增 args；尾随垃圾 JSON 纳入 fake 分支与契约。 |
+| L3 | 低 | `relief.test.ts` `redisWrites()` 过滤未含 `eval` | 已改 Task 7：把 `eval` 纳入过滤口径（当前路径不触发也保持完整）。 |
+| L4 | 低 | env 清理名单与真实风险不对齐；maintenance 主 describe 既有 SITE 清理缺失 | 已改 Task 11：清理重心放 client-gate.middleware/两新测试；顺手给 maintenance.middleware 主 describe 补 `SITE_MAINTENANCE_FAIL_CLOSED` 清理。 |
+| L5 | 低 | middleware 新用例 warn 计数预期不明（启动/active/blocked 三类） | 已改 Task 11：按消息片段分别断言次数，`vi.restoreAllMocks()` 还原 Date.now spy，afterEach 还原 env/Logger。 |
+| L6 | 低 | middleware 类头「仅 pull 快照后 false 才拒」注释失效未列；kill-switch spec 风险表行号 318 有误 | 已改 Task 14：middleware 注释补一句（不改代码）并列入 Files；kill-switch spec 改为 §8 风险表约 278–306 行，§10 历史正文仅在必要处追加注记。 |
+| L7 | 低 | `session-sid-family` §3.2/221 行 `cleanupNewPair` 旧文未注记 | 已改 Task 4：在该处加「第十批已由单段 `ROTATE_SESSION_LUA` 取代（保留历史）」注记。 |
+| L8 | 低 | Task 12 漏 `REGISTER_FAIL_CLOSED_WARN_INTERVAL_MS === 5000` 断言；null 快照/Logger sink 细节 | 已改 Task 12：补常量断言；明确 null 快照不调 `onModuleInit` + 构造前装 sink；显式装/还原 Logger（防既有 `overrideLogger(false)`），finally 还原三 env。 |
+
+修订后开工。
 
 ## 执行状态
 
