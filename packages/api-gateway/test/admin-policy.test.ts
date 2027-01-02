@@ -132,8 +132,6 @@ describe('authorizeAdmin（P1–P9 显式枚举，按序首个命中；输入为
       '/api/admin/wallet/summary',
       '/api/admin/wallet/summary.csv',
       '/api/admin/wallet/reconcile',
-      '/api/admin/wallet/reconcile/orphans',
-      '/api/admin/wallet/reconcile/orphans.csv',
       '/api/admin/wallet/accounts/u1',
       '/api/admin/users/lookup',
       '/api/admin/users/abc-123',
@@ -299,6 +297,54 @@ describe('authorizeAdmin（P1–P9 显式枚举，按序首个命中；输入为
         }
       }
     });
+  });
+
+  it('第十五批 S3：孤儿只读对账端点 GET /api/admin/wallet/reconcile/orphans[.csv] ⇒ super_admin|operator|finance，viewer 403；反例/钉序', () => {
+    const allowed = ['super_admin', 'operator', 'finance'] as const;
+    for (const path of [
+      '/api/admin/wallet/reconcile/orphans',
+      '/api/admin/wallet/reconcile/orphans.csv',
+    ]) {
+      for (const role of allowed) expect(check('GET', path, role), `${path} ${role}`).toBe(true);
+      expect(check('GET', path, 'viewer'), `${path} viewer`).toBe(false);
+    }
+    // 大小写折叠
+    for (const role of allowed) {
+      expect(check('GET', '/API/ADMIN/WALLET/RECONCILE/ORPHANS', role)).toBe(true);
+      expect(check('GET', '/API/ADMIN/WALLET/RECONCILE/ORPHANS.CSV', role)).toBe(true);
+    }
+    expect(check('GET', '/API/ADMIN/WALLET/RECONCILE/ORPHANS', 'viewer')).toBe(false);
+    expect(check('GET', '/API/ADMIN/WALLET/RECONCILE/ORPHANS.CSV', 'viewer')).toBe(false);
+    // 尾斜杠：authorizeAdmin 不归一，必须经 normalizeAdminPath（既有先例）
+    expect(check('GET', normalizeAdminPath('/api/admin/wallet/reconcile/orphans/'), 'viewer')).toBe(false);
+    expect(check('GET', normalizeAdminPath('/api/admin/wallet/reconcile/orphans/'), 'finance')).toBe(true);
+    expect(check('GET', normalizeAdminPath('/api/admin/wallet/reconcile/orphans.csv/'), 'viewer')).toBe(false);
+    // 未登记子路径/编码/裸路径现状：落 P8 任意已认证读面（不引入通配；路由不存在由 404 兜底）
+    for (const path of [
+      '/api/admin/wallet/reconcile/orphans/extra',
+      '/api/admin/wallet/reconcile/orphansx',
+      '/api/admin/wallet/reconcile/orphans%2Eextra',
+    ]) {
+      for (const role of FOUR_ROLES) expect(check('GET', path, role), `${path} ${role}`).toBe(true);
+    }
+    // 非 GET 一律落 P9（含超管也拒）
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']) {
+      for (const path of [
+        '/api/admin/wallet/reconcile/orphans',
+        '/api/admin/wallet/reconcile/orphans.csv',
+      ]) {
+        for (const role of FOUR_ROLES) {
+          expect(check(method, path, role), `${method} ${path} ${role}`).toBe(false);
+        }
+      }
+    }
+    // 源码序：新条目必须在 P8 之前（F9 顺序敏感）
+    const src = readFileSync(new URL('../src/auth/admin-policy.ts', import.meta.url), 'utf8');
+    const p8 = src.indexOf("if (method === 'GET') return true;");
+    const anchor = src.indexOf("'/api/admin/wallet/reconcile/orphans'");
+    expect(p8, 'P8 行必须在场').toBeGreaterThan(-1);
+    expect(anchor, 'orphans 条目必须在场').toBeGreaterThan(-1);
+    expect(anchor, 'orphans 条目必须在 P8 之前').toBeLessThan(p8);
   });
 
   it('P9：其余非 GET（未登记写路径）⇒ 403 fail-closed（四角色全拒）', () => {

@@ -5,7 +5,7 @@
  * + 广告片 T8（规格 §2.3）：
  * 管理面 policy —— **显式枚举、按序首个命中**（P1–P9 + 风控五条 P-r1..P-r5 +
  * 支付七条 P-p1..P-p7 + 支付配置管理化两条 P-c1..P-c2 + 通知通道管理化两条 P-n1..P-n2
- * + 广告回调密钥两条 P-a1..P-a2 + P14 玩家重置密码 + P15 管理登出）。
+ * + 广告回调密钥两条 P-a1..P-a2 + P14 玩家重置密码 + P15 管理登出 + P-w1 孤儿只读对账）。
  *
  * 为什么单独一个模块：`AdminAuthMiddleware`（执行）与单测（钉矩阵）共用**同一份**规则表；
  * 把规则散在中间件的 if 里会让「四角色 × 每写端点」的矩阵没有单一真源。
@@ -281,6 +281,16 @@ export function authorizeAdmin(opts: { method: string; normPath: string; role: s
       p.startsWith('/api/admin/agent-adjustments/'))
   ) {
     return allows('super_admin', 'finance');
+  }
+
+  // P-w1（第十五批）：GET /api/admin/wallet/reconcile/orphans[.csv] ⇒ super_admin | operator | finance
+  // ownerId/余额属敏感读面（viewer 403）；精确路径不做前缀通配（尾斜杠经 normalizeAdminPath 剥除）。
+  // 必须在 P8 之前（顺序敏感 F9；落 P8 之后 = 死条目 + viewer 越权）。
+  if (
+    method === 'GET' &&
+    (p === '/api/admin/wallet/reconcile/orphans' || p === '/api/admin/wallet/reconcile/orphans.csv')
+  ) {
+    return allows('super_admin', 'operator', 'finance');
   }
 
   // P8：其余 **GET**（含 .csv、审计读口、`/api/admin/accounts/changes`）⇒ 已认证即放行（任意角色）

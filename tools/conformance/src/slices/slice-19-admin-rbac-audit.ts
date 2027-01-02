@@ -918,6 +918,38 @@ export async function runSlice19(): Promise<Checks> {
     expectHttp(checks, await g5('P8 运营 events', 'GET', '/api/admin/login-events?limit=1', s.operToken, undefined), 200, ErrCode.OK, 'G5 P8 运营 GET login-events ⇒ 200');
     expectHttp(checks, await g5('P8 财务 summary', 'GET', '/api/admin/wallet/summary', s.finToken, undefined), 200, ErrCode.OK, 'G5 P8 财务 GET summary ⇒ 200');
 
+    // 第十五批 S3：孤儿只读对账端点收窄 super_admin|operator|finance（viewer 403；JSON + CSV 字节）
+    for (const [label, token] of [
+      ['超管', s.adminToken],
+      ['财务', s.finToken],
+      ['运营', s.operToken],
+    ] as const) {
+      expectHttp(
+        checks,
+        await g5(`第十五批孤儿 ${label}`, 'GET', '/api/admin/wallet/reconcile/orphans?includeFresh=true', token, undefined),
+        200,
+        ErrCode.OK,
+        `G5 第十五批 孤儿只读 ${label} ⇒ 200`,
+      );
+      const orphanCsv = await fetchCsvRaw('/api/admin/wallet/reconcile/orphans.csv?includeFresh=true', token);
+      csvByteChecks(
+        checks,
+        orphanCsv,
+        `G5 第十五批 孤儿 CSV ${label}`,
+        'orphan-reconcile',
+        ['kind,owner_id,agent_id,balance,bound_at,updated_at,age_seconds'],
+      );
+    }
+    expectHttp(
+      checks,
+      await g5('第十五批孤儿 只读', 'GET', '/api/admin/wallet/reconcile/orphans?includeFresh=true', s.viewerToken, undefined),
+      403,
+      ErrCode.FORBIDDEN,
+      'G5 第十五批 孤儿只读 只读角色 ⇒ 403',
+    );
+    const orphanCsvViewer = await fetchCsvRaw('/api/admin/wallet/reconcile/orphans.csv', s.viewerToken);
+    checks.eq(orphanCsvViewer.status, 403, 'G5 第十五批 孤儿 CSV 只读角色 ⇒ HTTP 403');
+
     // P9（未登记的非 GET：连超管也 403 fail-closed）
     expectHttp(checks, await g5('P9 DELETE', 'DELETE', '/api/admin/config/game.doudizhu.friendRoomEnabled', s.adminToken, undefined), 403, ErrCode.FORBIDDEN, 'G5 P9 未登记 DELETE ⇒ 403（超管也拒）');
     expectHttp(checks, await g5('P9 POST changes', 'POST', '/api/admin/accounts/changes', s.adminToken, {}), 403, ErrCode.FORBIDDEN, 'G5 P9 未登记 POST /accounts/changes ⇒ 403');
