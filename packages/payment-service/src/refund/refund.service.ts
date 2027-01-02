@@ -628,16 +628,30 @@ export class RefundService {
       return { refundNo, status };
     }
 
-    // reject：claim 先行（与 approve 的渠道进行面互斥——后到者 affected=0）⇒ rb 落账 ⇒ 读实际态。
+    // reject（第十四批）：① 预读目标素材（读失败/异常 ⇒ 未 claim、行留原态、不产生 rejecting 无标记行）
+    // ⇒ ② claim SQL 原子守卫（status + 非 cas_miss 标记；已带 cas_miss / 状态已变 ⇒ 0 行 → 15009）
+    // ⇒ ③ 防御性 last_error 判断（claim SQL 已挡；素材字段不可变，预读不重读）⇒ rb 落账 ⇒ 读实际态。
+    let target: RefundTargetRow | null = null;
+    try {
+      const rows = (await this.dataSource.query(SELECT_REFUND_TARGET_SQL, [refundNo])) as RefundTargetRow[];
+      target = rows[0] ?? null;
+    } catch (err) {
+      this.logger.error(
+        `退款 ${refundNo} 驳回预读目标失败（未 claim/未退款回滚，行保持原态）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      throw err;
+    }
+    if (target === null) throw await this.stateConflict(refundNo, 'reject');
     const claimed = await this.dataSource.query(REFUND_REJECT_CLAIM_SQL, [admin, note, refundNo]);
     if (affectedRowsOf(claimed, `退款 ${refundNo} 审驳回 claim`) !== 1) {
       throw await this.stateConflict(refundNo, 'reject');
     }
     paymentRefundTotal.labels('rejected').inc();
-    const target = await this.loadRefundTarget(refundNo);
     const lastError = typeof target.last_error === 'string' ? target.last_error : null;
-    if (lastError !== null && lastError.startsWith(REFUND_CAS_MISS_MARKER)) {
-      // 第十三批：渠道已成功但本地收口失败的线索行——禁止 inline refund_rb（会回币而渠道已退=双付）。
+    if (isRefundCasMissMarker(lastError)) {
+      // 防御性保留（claim SQL 已挡 cas_miss）：渠道已成功但本地收口失败的线索行——禁止 inline refund_rb。
       this.logger.error(
         `退款 ${refundNo} 命中 cas_miss 对账线索 ⇒ 跳过自动 refund_rb（留 rejecting 转人工）`,
       );
@@ -768,8 +782,21 @@ export class RefundService {
   private async stateConflict(refundNo: string, action: 'approve' | 'reject'): Promise<DomainError> {
     const rows = (await this.dataSource.query(SELECT_REFUND_STATUS_SQL, [refundNo])) as Array<{
       status?: unknown;
+      last_error?: unknown;
     }>;
     const current = typeof rows[0]?.status === 'string' ? String(rows[0]!.status) : null;
+    const lastError = typeof rows[0]?.last_error === 'string' ? String(rows[0]!.last_error) : null;
+    if (
+      action === 'reject' &&
+      current !== null &&
+      (current === 'pending' || current === 'approved') &&
+      isRefundCasMissMarker(lastError)
+    ) {
+      return new DomainError(
+        ErrCode.PAY_STATE_CONFLICT,
+        `退款单 ${refundNo} 命中 cas_miss 对账线索（渠道退款可能已成功），禁止驳回并跳过自动 refund_rb——需人工对账（当前状态 ${current}）`,
+      );
+    }
     const hints: Record<typeof action, string> = {
       approve: '仅 pending 可 approve',
       reject: '仅 pending/approved 可 reject',
@@ -811,7 +838,7 @@ export const REFUND_APPROVE_SQL =
 
 /** 审驳回 claim（pending|approved→rejecting；记审者/时刻/附言）。参数 `[admin, note, no]`。 */
 export const REFUND_REJECT_CLAIM_SQL =
-  "UPDATE `payment_refunds` SET `status`='rejecting', `reviewed_by`=?, `reviewed_at`=NOW(3), `review_note`=? WHERE `refund_no`=? AND `status` IN ('pending','approved')";
+  "UPDATE `payment_refunds` SET `status`='rejecting', `reviewed_by`=?, `reviewed_at`=NOW(3), `review_note`=? WHERE `refund_no`=? AND `status` IN ('pending','approved') AND (`last_error` IS NULL OR `last_error` NOT LIKE 'cas_miss:%')";
 
 /** 渠道成功落账（approved→refunded；`channel_refund_no`/`refunded_at`；**保留槽**——不写 `active_slot`）。参数 `[channelRefundNo, no]`。 */
 export const REFUND_TO_REFUNDED_SQL =
@@ -851,7 +878,7 @@ export const SELECT_REFUND_TARGET_SQL =
 
 /** 现状读（15009 message 素材 + 退避复核）。参数 `[no]`。 */
 export const SELECT_REFUND_STATUS_SQL =
-  'SELECT `status` FROM `payment_refunds` WHERE `refund_no` = ?';
+  'SELECT `status`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?';
 
 /* ── T13：`GET /api/pay/refunds/mine` 的 keyset 读（静态段；投影 = `PayRefundInfo`）── */
 
@@ -892,6 +919,11 @@ export const REFUND_UNKNOWN_MARKER = 'unknown:';
  * 注：MySQL LIKE 中 `_` 为通配（`casXmiss:` 亦匹配），代码只写本字面量前缀，保守方向容忍（见 spec §5 S2）。
  */
 export const REFUND_CAS_MISS_MARKER = 'cas_miss:';
+
+/** 判定 `last_error` 是否命中 cas_miss 对账线索（与 MySQL utf8mb4_0900_ai_ci `LIKE 'cas_miss:%'` 大小写不敏感同口径）。 */
+export function isRefundCasMissMarker(lastError: string | null): boolean {
+  return lastError !== null && lastError.toLowerCase().startsWith(REFUND_CAS_MISS_MARKER);
+}
 
 /** 渠道失败分类（v1.1.4 §3.3）：未知（无可信业务响应）/ 明确（业务响应或本地配置缺失）。 */
 export type ChannelFailureClass = 'unknown' | 'definite';
