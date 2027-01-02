@@ -2266,6 +2266,43 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
   ok(buildPayRefundRowBody.includes('row.lastError') && !buildPayRefundRowBody.includes('innerHTML'), '退款行不触 innerHTML');
 }
 
+/* ── 第十五批 S1：unknown 驳回显式确认 + note 必填 + 强警示（2027-01-03）──── */
+{
+  const buildPayRefundRowBody2 = functionBody(app, 'function buildPayRefundRow');
+  ok(
+    buildPayRefundRowBody2.includes("reviewPayRefund(row.refundNo, 'reject', row)"),
+    '退款行驳回按钮传 row（unknown 判定需要 lastError）',
+  );
+  const reviewBody = functionBody(app, 'function reviewPayRefund');
+  ok(
+    reviewBody.includes('confirmUnknownRisk: true') &&
+      reviewBody.includes('confirmUnknownRisk'),
+    'reviewPayRefund：unknown 驳回携带 confirmUnknownRisk: true',
+  );
+  ok(
+    reviewBody.includes("toLowerCase().startsWith('unknown:')") &&
+      reviewBody.includes('unknown: 需先核渠道') &&
+      reviewBody.includes('驳回=回滚冻结=可能双付') &&
+      reviewBody.includes("confirmLabel: '已核渠道，确认驳回'"),
+    'reviewPayRefund：unknown 行强警示弹窗（标题/双付风险/确认按钮）',
+  );
+  ok(
+    reviewBody.includes("if (note === null) return;") &&
+      reviewBody.includes("if (isUnknownReject && trimmed === '')") &&
+      reviewBody.includes('请填写核对说明'),
+    'reviewPayRefund：取消不发请求；unknown 空白核对说明拦截并提示',
+  );
+  const rfView2 = (() => {
+    const start = html.indexOf('id="pay-refunds-view"');
+    const end = start >= 0 ? html.indexOf('</main>', start) : -1;
+    return start >= 0 && end > start ? html.slice(start, end) : '';
+  })();
+  ok(
+    rfView2.includes('unknown:') && rfView2.includes('核对说明'),
+    '退款视图提示 unknown 驳回需先核渠道并填写核对说明',
+  );
+}
+
 /* ── 第十四批 S2：设备解绑标记展示/清除（2027-01-02）────────────────── */
 {
   ok(app.includes('/device-unbind-marker'), 'app.js 含解绑标记清除端点 /device-unbind-marker');

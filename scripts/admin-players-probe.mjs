@@ -32,6 +32,10 @@ const resetRequests = [];
 const clearMarkerRequests = [];
 let unbindMarker = { deviceId: 'd-old', remainingTtlMs: 6 * 86400000 };
 let riskBinding = { deviceId: 'd1', boundAt: 1760000000000 };
+const payRefundRows = [
+  { refundNo: 'rf_unknown_test', orderNo: 'pay_1', userId: 'u1', coins: 600, status: 'approved', reason: '测试', reviewedBy: null, reviewedAt: null, refundedAt: null, createdAt: 1761000000000, lastError: 'unknown: fetch failed', channelRefundNo: null },
+  { refundNo: 'rf_normal_test', orderNo: 'pay_2', userId: 'u1', coins: 600, status: 'approved', reason: '测试2', reviewedBy: null, reviewedAt: null, refundedAt: null, createdAt: 1761000000000, lastError: null, channelRefundNo: null },
+];
 
 const players = [{
   userId: 'u1', phone: '13800000001', nickname: '阿明', status: 'active',
@@ -42,6 +46,9 @@ const players = [{
 function makeDom(role, options = {}) {
   const errors = [];
   const logoutRequests = [];
+  const refundReviewRequests = [];
+  const payRefundRequests = [];
+  const orphanRequests = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message ?? e)));
   const dom = new JSDOM(html, {
@@ -52,6 +59,27 @@ function makeDom(role, options = {}) {
   window.confirm = () => true;
   window.fetch = async (url, opts = {}) => {
     const u = String(url);
+    if (opts.method === 'POST' && /\/api\/admin\/pay\/refunds\/[^/]+\/review$/.test(u)) {
+      refundReviewRequests.push({ method: opts.method, url: u, body: opts.body ?? null });
+      const refundNo = decodeURIComponent(u.split('/').slice(-2)[0] ?? '');
+      return json(200, { code: 0, data: { refundNo, status: 'rejected' } });
+    }
+    if ((!opts.method || opts.method === 'GET') && u.startsWith('/api/admin/pay/refunds')) {
+      payRefundRequests.push(u);
+      return json(200, { code: 0, data: { items: payRefundRows } });
+    }
+    if (u.startsWith('/api/admin/wallet/reconcile/orphans')) {
+      orphanRequests.push(u);
+      return json(200, {
+        code: 0,
+        data: {
+          freshnessWindowMinutes: 15,
+          includeFresh: false,
+          orphanBindings: { total: 0, items: [], truncated: false },
+          orphanWallets: { total: 0, items: [], truncated: false },
+        },
+      });
+    }
     if (opts.method === 'POST' && u === '/api/admin/logout') {
       logoutRequests.push({
         url: u,
@@ -102,7 +130,7 @@ function makeDom(role, options = {}) {
   window.sessionStorage.setItem('ftl-admin-username', 'admin');
   window.sessionStorage.setItem('ftl-admin-role', role);
   window.eval(appJs);
-  return { window, errors, logoutRequests };
+  return { window, errors, logoutRequests, refundReviewRequests, payRefundRequests, orphanRequests };
 }
 
 // 列表桩可被筛选测试改写
@@ -111,7 +139,7 @@ function $players() {
   return playerRows;
 }
 
-const { window, errors } = makeDom('super_admin');
+const { window, errors, refundReviewRequests, payRefundRequests } = makeDom('super_admin');
 await sleep(50);
 ok($(window, 'nav-players-btn') !== null, '玩家叶存在');
 click(window, 'nav-players-btn');
@@ -237,6 +265,71 @@ $(window, 'modal-input').value = '测试封禁';
 click(window, 'modal-ok');
 await sleep(60);
 ok($(window, 'status').textContent.includes('已封禁'), '封禁成功提示');
+
+// 第十五批 S1：退款 unknown 驳回强警示 + 确认字段 + note 必填（取消不发请求）
+{
+  const findRejectBtn = (refundNo) => {
+    const tr = [...$(window, 'rf-body').querySelectorAll('tr')].find((r) => r.textContent.includes(refundNo));
+    return tr === undefined ? undefined : [...tr.querySelectorAll('button')].find((b) => b.textContent === '驳回');
+  };
+  click(window, 'nav-pay-refunds-btn');
+  await sleep(80);
+  ok(payRefundRequests.length === 1, `退款视图加载请求恰 1 次（实测 ${payRefundRequests.length}）`);
+  ok($(window, 'rf-body').children.length === 2, '退款列表渲染两行');
+  const unknownReject = findRejectBtn('rf_unknown_test');
+  ok(unknownReject !== undefined, 'unknown 行提供驳回按钮');
+  unknownReject.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(20);
+  ok($(window, 'modal').hidden === false, 'unknown 行驳回打开强警示弹窗');
+  ok(
+    $(window, 'modal-title').textContent.includes('unknown: 需先核渠道') &&
+      $(window, 'modal-desc').textContent.includes('渠道结果未知') &&
+      $(window, 'modal-desc').textContent.includes('驳回=回滚冻结=可能双付') &&
+      $(window, 'modal-ok').textContent === '已核渠道，确认驳回',
+    'unknown 驳回弹窗含强警示与确认按钮文案',
+  );
+  click(window, 'modal-cancel');
+  await sleep(20);
+  ok(refundReviewRequests.length === 0, 'unknown 驳回取消 → 零请求');
+
+  findRejectBtn('rf_unknown_test').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(20);
+  $(window, 'modal-input').value = '';
+  click(window, 'modal-ok');
+  await sleep(30);
+  ok(
+    refundReviewRequests.length === 0 && $(window, 'status').textContent.includes('请填写核对说明'),
+    'unknown 驳回空白 note → 拦截提示且零请求',
+  );
+
+  findRejectBtn('rf_unknown_test').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(20);
+  $(window, 'modal-input').value = '已核商户后台未退款';
+  click(window, 'modal-ok');
+  await sleep(60);
+  ok(
+    refundReviewRequests.length === 1 &&
+      refundReviewRequests[0].url.endsWith('/api/admin/pay/refunds/rf_unknown_test/review') &&
+      JSON.stringify(JSON.parse(refundReviewRequests[0].body)) ===
+        JSON.stringify({ action: 'reject', note: '已核商户后台未退款', confirmUnknownRisk: true }),
+    `unknown 确认驳回请求体逐字（实测 ${JSON.stringify(refundReviewRequests[0])}）`,
+  );
+
+  const normalReject = findRejectBtn('rf_normal_test');
+  ok(normalReject !== undefined, '普通行提供驳回按钮');
+  normalReject.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(20);
+  $(window, 'modal-input').value = '普通驳回';
+  click(window, 'modal-ok');
+  await sleep(60);
+  ok(
+    refundReviewRequests.length === 2 &&
+      JSON.stringify(JSON.parse(refundReviewRequests[1].body)) ===
+        JSON.stringify({ action: 'reject', note: '普通驳回' }),
+    `普通行驳回不带 confirmUnknownRisk（实测 ${JSON.stringify(refundReviewRequests[1])}）`,
+  );
+  ok(errors.length === 0, `退款 unknown 探针零运行时异常（实测 ${errors.length}）`);
+}
 
 // operator 可见「重置密码」入口（角色门面）
 const oper = makeDom('operator');

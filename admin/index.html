@@ -591,7 +591,7 @@
     <main id="pay-refunds-view" class="page-view" hidden>
       <section class="panel">
         <h2 class="panel-title">支付 · 退款审核</h2>
-        <p class="hint">通过 = 立即向支付渠道发起原路退款（服务端可能持续重试数分钟；若页面提示网关超时，请稍后刷新查看实际状态——重复审批会被状态校验拒绝）。</p>
+        <p class="hint">通过 = 立即向支付渠道发起原路退款（服务端可能持续重试数分钟；若页面提示网关超时，请稍后刷新查看实际状态——重复审批会被状态校验拒绝）。带 unknown: 标记的退款单驳回前须先登录支付宝商户后台核对该笔未退款，并填写核对说明显式确认（否则服务端 409/400 拒绝；可能双付）。</p>
         <div class="filter-bar">
           <label class="field" for="rf-status">
             <span class="field-label">状态</span>

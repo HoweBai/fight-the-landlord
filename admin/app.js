@@ -8668,7 +8668,7 @@ function buildPayRefundRow(row) {
       ops.append(payActionBtn('通过', () => reviewPayRefund(row.refundNo, 'approve')));
     }
     if (row.status === 'pending' || row.status === 'approved') {
-      ops.append(payActionBtn('驳回', () => reviewPayRefund(row.refundNo, 'reject')));
+      ops.append(payActionBtn('驳回', () => reviewPayRefund(row.refundNo, 'reject', row)));
     }
   }
   tr.append(ops);
@@ -8695,7 +8695,11 @@ function payActionBtn(label, onClick) {
  * ⚠️ 通过 = 服务端就地渠道退避（最长约 12.6 分钟）：网关 5 秒兜底超时可能先回 503/10007
  *（或网络层 0）——**服务端仍在继续**；提示按实际态稍后刷新（重复审批由 15009 兜底）。
  */
-async function reviewPayRefund(refundNo, action) {
+async function reviewPayRefund(refundNo, action, row) {
+  const isUnknownReject =
+    action === 'reject' &&
+    typeof row?.lastError === 'string' &&
+    row.lastError.toLowerCase().startsWith('unknown:');
   let note;
   if (action === 'approve') {
     note = await modalPrompt({
@@ -8703,6 +8707,14 @@ async function reviewPayRefund(refundNo, action) {
       desc: '通过后立即向支付渠道发起原路退款（真实资金）。渠道不可用时服务端会持续重试（最长约 12 分钟）——若页面提示超时/网关错误，服务端可能仍在处理：请稍后刷新列表看实际状态。附言可空。',
       placeholder: '审核附言（可空）',
       confirmLabel: '确认通过',
+      maxlength: 255,
+    });
+  } else if (isUnknownReject) {
+    note = await modalPrompt({
+      title: `驳回退款 ${refundNo}（unknown: 需先核渠道）`,
+      desc: '该退款单带 unknown: 标记：渠道结果未知，可能已退款。驳回将回滚冻结（金币退回玩家余额）——若渠道已退将造成双付。驳回=回滚冻结=可能双付：请先登录支付宝商户后台核对该笔未退款，再填写核对说明并确认（说明必填）。',
+      placeholder: '核对说明（必填，如：已核支付宝商户后台，该笔未退款）',
+      confirmLabel: '已核渠道，确认驳回',
       maxlength: 255,
     });
   } else {
@@ -8716,9 +8728,17 @@ async function reviewPayRefund(refundNo, action) {
   }
   if (note === null) return; // 取消
   const trimmed = note.trim();
+  if (isUnknownReject && trimmed === '') {
+    return showMsg('请填写核对说明（如：已核支付宝商户后台，该笔未退款）', 'err');
+  }
+  const payload = {
+    action,
+    ...(trimmed !== '' ? { note: trimmed } : {}),
+    ...(isUnknownReject ? { confirmUnknownRisk: true } : {}),
+  };
   const { status, body } = await api(`/api/admin/pay/refunds/${encodeURIComponent(refundNo)}/review`, {
     method: 'POST',
-    body: JSON.stringify({ action, ...(trimmed !== '' ? { note: trimmed } : {}) }),
+    body: JSON.stringify(payload),
   });
   if (status === 200) {
     showMsg(`退款 ${refundNo}：${body?.data?.status ?? '已受理'}`, 'ok');
