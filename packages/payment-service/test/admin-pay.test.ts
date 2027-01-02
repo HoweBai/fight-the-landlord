@@ -48,6 +48,7 @@ import {
   ADMIN_ORDERS_LIST_SUFFIX,
   ADMIN_ORDERS_SELECT_BASE,
   ADMIN_PAY_ORDERS_PAGE_SIZE,
+  ADMIN_PAY_REFUNDS_RECONCILE_VALUES,
   ADMIN_REFUNDS_CSV_HEADER,
   ADMIN_REFUNDS_LIST_SUFFIX,
   ADMIN_REFUNDS_SELECT_BASE,
@@ -94,7 +95,7 @@ describe('① 常量全文钉（规格 §5 管理页 CSV 列逐字；SQL 形状�
 
   it('refunds / withdrawals 读（列序逐字）+ 详情（admin 面不按 user 收窄）', () => {
     expect(ADMIN_REFUNDS_SELECT_BASE).toBe(
-      'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `status`, `reason`, `reviewed_by`, `reviewed_at`, `refunded_at`, `created_at` FROM `payment_refunds`',
+      'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `status`, `reason`, `reviewed_by`, `reviewed_at`, `refunded_at`, `created_at`, `last_error`, `channel_refund_no` FROM `payment_refunds`',
     );
     expect(ADMIN_REFUNDS_LIST_SUFFIX).toBe(' ORDER BY `created_at` DESC, `id` DESC');
     expect(ADMIN_REFUND_DETAIL_SQL).toBe(`${ADMIN_REFUNDS_SELECT_BASE} WHERE \`refund_no\` = ?`);
@@ -157,7 +158,10 @@ describe('① 常量全文钉（规格 §5 管理页 CSV 列逐字；SQL 形状�
       'reviewed_at',
       'refunded_at',
       'created_at',
+      'last_error',
+      'channel_refund_no',
     ]);
+    expect(ADMIN_PAY_REFUNDS_RECONCILE_VALUES).toEqual(['cas_miss', 'unknown', 'stalled_approved']);
     expect(ADMIN_WITHDRAWALS_CSV_HEADER).toEqual([
       'withdraw_no',
       'user_id',
@@ -229,6 +233,8 @@ interface RefundDbRow {
   reviewed_at: Date | null;
   refunded_at: Date | null;
   created_at: Date;
+  last_error: string | null;
+  channel_refund_no: string | null;
   id: number;
 }
 
@@ -288,6 +294,8 @@ function refundRow(over: Partial<RefundDbRow> = {}): RefundDbRow {
     reviewed_at: null,
     refunded_at: null,
     created_at: NOW,
+    last_error: null,
+    channel_refund_no: null,
     id: 1,
     ...over,
   };
@@ -317,6 +325,8 @@ function withdrawRow(over: Partial<WithdrawDbRow> = {}): WithdrawDbRow {
  * 未识别的 SQL **当场红**（SQL 常量一漂移就暴露）。
  */
 class FakeAdminDb {
+  /** 受控时钟（`stalled_approved` 过滤用；不随真实 Date.now 漂移）。 */
+  now: Date = NOW;
   orders: OrderDbRow[] = [];
   refunds: RefundDbRow[] = [];
   withdrawals: WithdrawDbRow[] = [];
@@ -368,7 +378,38 @@ class FakeAdminDb {
       return this.refunds.filter((r) => r.refund_no === params[0]);
     }
     if (sql.startsWith(ADMIN_REFUNDS_SELECT_BASE)) {
-      return sql.endsWith(ADMIN_REFUNDS_LIST_SUFFIX) ? [...this.refunds] : [...this.refunds];
+      if (!sql.endsWith(ADMIN_REFUNDS_LIST_SUFFIX)) return [...this.refunds];
+      let rows = [...this.refunds];
+      let idx = 0;
+      if (sql.includes('`status` = ?')) {
+        const v = String(params[idx++]);
+        rows = rows.filter((r) => r.status === v);
+      }
+      if (sql.includes('`user_id` = ?')) {
+        const v = String(params[idx++]);
+        rows = rows.filter((r) => r.user_id === v);
+      }
+      if (sql.includes('`last_error` LIKE ?')) {
+        const pattern = String(params[idx++]).toLowerCase();
+        const prefix = pattern.replace(/%$/, '');
+        rows = rows.filter(
+          (r) => typeof r.last_error === 'string' && r.last_error.toLowerCase().startsWith(prefix),
+        );
+      }
+      if (sql.includes("`reviewed_at` < NOW(3) - INTERVAL 20 MINUTE")) {
+        const cutoff = this.now.getTime() - 20 * 60 * 1000;
+        rows = rows.filter(
+          (r) =>
+            r.status === 'approved' &&
+            r.last_error === null &&
+            r.reviewed_at !== null &&
+            r.reviewed_at.getTime() < cutoff,
+        );
+      }
+      if (idx !== params.length) {
+        throw new Error(`refunds 查询参数未消费完（剩余 ${params.length - idx}）：${sql}`);
+      }
+      return rows;
     }
     if (sql === ADMIN_WITHDRAW_DETAIL_SQL) {
       return this.withdrawals.filter((r) => r.withdraw_no === params[0]);
@@ -478,6 +519,9 @@ describe('② query 校验负例（400 借 10001；「未知查询参数：<key>
   it('status 非状态机值 / userId 超长 / from 非十进制 / actor 超长 / cursor 非法', async () => {
     await expect400(c.ordersList({ status: 'done' }), 'status 非法：须为订单状态机值之一');
     await expect400(c.refundsList({ status: 'paid' }), 'status 非法：须为退款状态机值之一');
+    await expect400(c.refundsList({ reconcile: 'bad' }), 'reconcile 非法：须为 cas_miss|unknown|stalled_approved');
+    await expect400(c.refundsList({ reconcile: 1 }), 'reconcile 非法：须为 cas_miss|unknown|stalled_approved');
+    await expect400(c.refundsList({ reconcile: ['cas_miss'] }), 'reconcile 非法：须为 cas_miss|unknown|stalled_approved');
     await expect400(c.withdrawalsList({ status: 'credited' }), 'status 非法：须为提现状态机值之一');
     await expect400(c.ordersList({ userId: 'x'.repeat(37) }), 'userId 非法：长度须为 1–36');
     await expect400(c.ordersList({ from: '1.5' }), 'from 非法：须为非负整数（epoch 毫秒）');
@@ -662,9 +706,17 @@ describe('③ orders：列表（keyset）/ 详情（notify 尾 20）/ CSV 字节
  * ④ refunds
  * ======================================================================== */
 describe('④ refunds：列表 / 详情（同行形）/ CSV 列逐字', () => {
-  it('列表：status/userId 过滤 + 无分页（SQL 无 LIMIT）；行投影恰 10 键', async () => {
+  it('列表：status/userId 过滤 + 无分页（SQL 无 LIMIT）；行投影恰 12 键（含 lastError/channelRefundNo）', async () => {
     const ds = new FakeAdminDb();
-    ds.refunds = [refundRow({ reviewed_by: 'finance1', reviewed_at: NOW, status: 'rejected' })];
+    ds.refunds = [
+      refundRow({
+        reviewed_by: 'finance1',
+        reviewed_at: NOW,
+        status: 'rejected',
+        last_error: 'cas_miss: 既有对账线索',
+        channel_refund_no: '2026100622001810006',
+      }),
+    ];
     const c = makeController({ ds, currency: makeCurrency(), svcs: makeServices() });
     const out = await c.refundsList({ status: 'rejected', userId: USER });
     const q = ds.queries[0]!;
@@ -674,8 +726,10 @@ describe('④ refunds：列表 / 详情（同行形）/ CSV 列逐字', () => {
     expect(q.params).toEqual(['rejected', USER]);
     expect(Object.keys(out.data.items[0]!).sort()).toEqual(
       [
+        'channelRefundNo',
         'coins',
         'createdAt',
+        'lastError',
         'orderNo',
         'reason',
         'refundNo',
@@ -687,6 +741,8 @@ describe('④ refunds：列表 / 详情（同行形）/ CSV 列逐字', () => {
       ].sort(),
     );
     expect(out.data.items[0]!.reviewedAt).toBe(NOW.getTime());
+    expect(out.data.items[0]!.lastError).toBe('cas_miss: 既有对账线索');
+    expect(out.data.items[0]!.channelRefundNo).toBe('2026100622001810006');
   });
 
   it('详情：与行同形；不存在 ⇒ 404「退款单不存在」', async () => {
@@ -696,8 +752,10 @@ describe('④ refunds：列表 / 详情（同行形）/ CSV 列逐字', () => {
     const d = await c.refundDetail('rf_d1');
     expect(d.data.refundNo).toBe('rf_d1');
     expect(Object.keys(d.data).sort()).toEqual(
-      ['coins', 'createdAt', 'orderNo', 'reason', 'refundNo', 'refundedAt', 'reviewedAt', 'reviewedBy', 'status', 'userId'].sort(),
+      ['channelRefundNo', 'coins', 'createdAt', 'lastError', 'orderNo', 'reason', 'refundNo', 'refundedAt', 'reviewedAt', 'reviewedBy', 'status', 'userId'].sort(),
     );
+    expect(d.data.lastError).toBeNull();
+    expect(d.data.channelRefundNo).toBeNull();
     const err = await c.refundDetail('rf_none').then(
       () => null,
       (e: { getStatus(): number; getResponse(): unknown }) => e,
@@ -711,10 +769,60 @@ describe('④ refunds：列表 / 详情（同行形）/ CSV 列逐字', () => {
     ds.refunds = [refundRow({ reason: '含,逗号"与引号' })];
     const c = makeController({ ds, currency: makeCurrency(), svcs: makeServices() });
     const { res, headers } = makeRes();
+    ds.refunds = [
+      refundRow({
+        reason: '含,逗号"与引号',
+        last_error: '=cmd() cas_miss: 线索',
+        channel_refund_no: '2026100622001810006',
+      }),
+    ];
     const body = (await c.refundsCsv({}, res)) as string;
     const lines = body.slice(1).replace(/\r\n$/, '').split('\r\n');
-    expect(lines[0]).toBe('refund_no,order_no,user_id,coins,status,reason,reviewed_by,reviewed_at,refunded_at,created_at');
+    expect(lines[0]).toBe(
+      'refund_no,order_no,user_id,coins,status,reason,reviewed_by,reviewed_at,refunded_at,created_at,last_error,channel_refund_no',
+    );
     expect(lines[1]).toContain('"含,逗号""与引号"');
+    expect(lines[1]).toContain("'=cmd() cas_miss: 线索");
+    expect(lines[1]).toContain(',2026100622001810006');
+    expect(headers['Content-Disposition']).toMatch(/pay-refunds-/);
+  });
+
+  it('reconcile 筛选：三值 SQL+参数（status→userId→reconcile 顺序）、真实过滤、组合、CSV 同源', async () => {
+    const ds = new FakeAdminDb();
+    ds.now = NOW;
+    ds.refunds = [
+      refundRow({ refund_no: 'rf_cm', status: 'rejected', last_error: 'cas_miss: 线索' }),
+      refundRow({ refund_no: 'rf_cm2', status: 'approved', last_error: 'CAS_MISS: 大小写' }),
+      refundRow({ refund_no: 'rf_unk', status: 'approved', last_error: 'unknown: 传输' }),
+      refundRow({ refund_no: 'rf_old', status: 'approved', last_error: null, reviewed_at: new Date(NOW.getTime() - 21 * 60 * 1000) }),
+      refundRow({ refund_no: 'rf_new', status: 'approved', last_error: null, reviewed_at: new Date(NOW.getTime() - 19 * 60 * 1000) }),
+      refundRow({ refund_no: 'rf_pending_old', status: 'pending', last_error: null, reviewed_at: new Date(NOW.getTime() - 3600 * 1000) }),
+    ];
+    const c = makeController({ ds, currency: makeCurrency(), svcs: makeServices() });
+
+    const cm = await c.refundsList({ reconcile: 'cas_miss' });
+    expect(ds.queries[0]!.sql).toBe(`${ADMIN_REFUNDS_SELECT_BASE} WHERE \`last_error\` LIKE ?${ADMIN_REFUNDS_LIST_SUFFIX}`);
+    expect(ds.queries[0]!.params).toEqual(['cas_miss:%']);
+    expect(cm.data.items.map((r) => r.refundNo)).toEqual(['rf_cm', 'rf_cm2']);
+
+    const unk = await c.refundsList({ reconcile: 'unknown', status: 'approved', userId: USER });
+    expect(ds.queries[1]!.sql).toBe(
+      `${ADMIN_REFUNDS_SELECT_BASE} WHERE \`status\` = ? AND \`user_id\` = ? AND \`last_error\` LIKE ?${ADMIN_REFUNDS_LIST_SUFFIX}`,
+    );
+    expect(ds.queries[1]!.params).toEqual(['approved', USER, 'unknown:%']);
+    expect(unk.data.items.map((r) => r.refundNo)).toEqual(['rf_unk']);
+
+    const stalled = await c.refundsList({ reconcile: 'stalled_approved' });
+    expect(ds.queries[2]!.sql).toBe(
+      `${ADMIN_REFUNDS_SELECT_BASE} WHERE (\`status\` = 'approved' AND \`last_error\` IS NULL AND \`reviewed_at\` < NOW(3) - INTERVAL 20 MINUTE)${ADMIN_REFUNDS_LIST_SUFFIX}`,
+    );
+    expect(ds.queries[2]!.params).toEqual([]);
+    expect(stalled.data.items.map((r) => r.refundNo)).toEqual(['rf_old']);
+
+    const { res, headers } = makeRes();
+    const body = (await c.refundsCsv({ reconcile: 'cas_miss' }, res)) as string;
+    expect(ds.queries[3]!.sql).toBe(`${ADMIN_REFUNDS_SELECT_BASE} WHERE \`last_error\` LIKE ?${ADMIN_REFUNDS_LIST_SUFFIX}`);
+    expect(body.slice(1).replace(/\r\n$/, '').split('\r\n')).toHaveLength(3);
     expect(headers['Content-Disposition']).toMatch(/pay-refunds-/);
   });
 });

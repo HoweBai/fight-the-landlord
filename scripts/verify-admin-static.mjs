@@ -2235,6 +2235,35 @@ const showLoginBlock2 = functionBody(app, 'function showLoginView');
 ok(showLoginBlock2.includes('mjSubtabUI.clear()'), 'showLoginView 清空 mjSubtabUI');
 ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
 
+/* ── 第十四批 S1：退款读口字段/对账筛选/列（2027-01-02）────────────────── */
+{
+  const start = html.indexOf('id="pay-refunds-view"');
+  const end = start >= 0 ? html.indexOf('</main>', start) : -1;
+  const rfView = start >= 0 && end > start ? html.slice(start, end) : '';
+  ok(
+    rfView.includes('id="rf-reconcile"') &&
+      rfView.includes('value="cas_miss"') &&
+      rfView.includes('value="unknown"') &&
+      rfView.includes('value="stalled_approved"'),
+    '退款视图含 reconcile 筛选下拉三值（cas_miss/unknown/stalled_approved）',
+  );
+  ok(rfView.includes('<th>错误摘要</th>') && rfView.includes('<th>渠道退款单号</th>'), '退款表头含错误摘要/渠道退款单号两列');
+  const payListQueryBody = functionBody(app, 'function payListQuery');
+  ok(
+    payListQueryBody.includes("if (filter.reconcile) p.set('reconcile', filter.reconcile)"),
+    'payListQuery 传递 reconcile 筛选（JSON 与 CSV 同源）',
+  );
+  const buildPayRefundRowBody = functionBody(app, 'function buildPayRefundRow');
+  ok(
+    buildPayRefundRowBody.includes("textCell(row.lastError ?? '—')") &&
+      buildPayRefundRowBody.includes("textCell(row.channelRefundNo ?? '—')"),
+    '退款行渲染 lastError/channelRefundNo 两列（空值 —）',
+  );
+  const resetReconcileHits = (app.match(/\$\('rf-reconcile'\)\.value = ''/g) ?? []).length;
+  ok(resetReconcileHits >= 2, `rf-reconcile 在重置监听与 resetPayViews 均清空（实测 ${resetReconcileHits} 处）`);
+  ok(buildPayRefundRowBody.includes('row.lastError') && !buildPayRefundRowBody.includes('innerHTML'), '退款行不触 innerHTML');
+}
+
 /* ── 汇总 ────────────────────────────────────────────────────── */
 if (failures.length) {
   console.error(`admin static verify: ${failures.length} FAILED / ${checks} checks`);

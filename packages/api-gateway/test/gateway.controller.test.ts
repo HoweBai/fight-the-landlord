@@ -2433,8 +2433,13 @@ describe('GatewayController（支付 T12：管理面支付路由登记 + query �
 
   it('refunds / withdrawals / actions：白名单与转发目标（全部 = payment-service）', async () => {
     const { controller, proxy } = make();
-    await controller.adminPayRefunds(res, req('/api/admin/pay/refunds', { query: { status: 'pending', userId: 'u1' } }));
-    await controller.adminPayRefundsCsv(res, req('/api/admin/pay/refunds.csv', { query: { status: 'pending' } }));
+    await controller.adminPayRefunds(res, req('/api/admin/pay/refunds', { query: { status: 'pending', userId: 'u1', reconcile: 'cas_miss' } }));
+    await controller.adminPayRefundsCsv(res, req('/api/admin/pay/refunds.csv', { query: { status: 'pending', reconcile: 'stalled_approved' } }));
+    const { controller: cBad, proxy: pBad } = make();
+    const bad = await catchErr(cBad.adminPayRefunds(res, req('/api/admin/pay/refunds', { query: { bad: '1' } })));
+    expect(bad?.getStatus()).toBe(400);
+    expect(bad?.getResponse()).toMatchObject({ code: 10001, message: '未知查询参数：bad', data: null });
+    expect(pBad.forwardToPaymentSvc).not.toHaveBeenCalled();
     await controller.adminPayRefundDetail('rf_1', res, req('/api/admin/pay/refunds/rf_1'));
     await controller.adminPayWithdrawals(res, req('/api/admin/pay/withdrawals', { query: { status: 'approved', userId: 'u1' } }));
     await controller.adminPayWithdrawalsCsv(res, req('/api/admin/pay/withdrawals.csv'));
@@ -2445,9 +2450,11 @@ describe('GatewayController（支付 T12：管理面支付路由登记 + query �
     const paths = (proxy.forwardToPaymentSvc.mock.calls as Array<[string, string, unknown]>).map(
       ([method, path]) => `${method} ${path}`,
     );
-    expect(paths).toEqual([
-      'GET /api/admin/pay/refunds?status=pending&userId=u1',
-      'GET /api/admin/pay/refunds.csv?status=pending',
+    expect(paths.slice(0, 2)).toEqual([
+      'GET /api/admin/pay/refunds?status=pending&userId=u1&reconcile=cas_miss',
+      'GET /api/admin/pay/refunds.csv?status=pending&reconcile=stalled_approved',
+    ]);
+    expect(paths.slice(2)).toEqual([
       'GET /api/admin/pay/refunds/rf_1',
       'GET /api/admin/pay/withdrawals?status=approved&userId=u1',
       'GET /api/admin/pay/withdrawals.csv',

@@ -35,7 +35,8 @@
  *    **fail-closed**（15003「服务暂时不可用」变体 ⇒ 409），不伪造 0 读数。
  *
  * ─── CSV（§5 逐字 + §2.4.2 末行）────────────────────────────────────────────
- *  列**逐字** §5（orders 12 / refunds 10 / withdrawals 10 / actions 5——表头即蛇形列名，
+ *  列**逐字** §5（orders 12 / refunds 12 / withdrawals 10 / actions 5——表头即蛇形列名；
+ *  refunds 第十四批末尾追加 `last_error,channel_refund_no` 两列；
  *  与 JSON 行同数据的双出口）；`CSV_BOM`/`csvCell` 消费自 protocol（**不得复制**；BOM +
  *  公式注入消毒 + RFC4180 都在那里）；行尾 `\r\n`；`Content-Type: text/csv; charset=utf-8` +
  *  `Content-Disposition: attachment; filename="pay-orders-<ts>.csv"`（<ts> = UTC
@@ -119,7 +120,7 @@ export const ADMIN_NOTIFY_LOG_SQL =
 
 /** refunds 读列（= §5 refunds 列序逐字）。 */
 export const ADMIN_REFUNDS_SELECT_BASE =
-  'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `status`, `reason`, `reviewed_by`, `reviewed_at`, `refunded_at`, `created_at` FROM `payment_refunds`';
+  'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `status`, `reason`, `reviewed_by`, `reviewed_at`, `refunded_at`, `created_at`, `last_error`, `channel_refund_no` FROM `payment_refunds`';
 /** refunds 列表排序（无分页——§2.4.2 #3 无 cursor，§7「管理页不做分页」）。 */
 export const ADMIN_REFUNDS_LIST_SUFFIX = ' ORDER BY `created_at` DESC, `id` DESC';
 /** refunds 详情。 */
@@ -221,6 +222,8 @@ export const ADMIN_REFUNDS_CSV_HEADER = [
   'reviewed_at',
   'refunded_at',
   'created_at',
+  'last_error',
+  'channel_refund_no',
 ] as const;
 export const ADMIN_WITHDRAWALS_CSV_HEADER = [
   'withdraw_no',
@@ -238,7 +241,9 @@ export const ADMIN_ACTIONS_CSV_HEADER = ['at', 'actor', 'kind', 'ref_no', 'detai
 
 /** query **白名单**（§2.4.2 过滤键逐字；CSV 变体 = JSON 版去 `cursor`——带上即 400）。 */
 export const ADMIN_PAY_ORDERS_QUERY_KEYS: readonly string[] = ['status', 'userId', 'from', 'to', 'cursor'];
-export const ADMIN_PAY_REFUNDS_QUERY_KEYS: readonly string[] = ['status', 'userId'];
+export const ADMIN_PAY_REFUNDS_QUERY_KEYS: readonly string[] = ['status', 'userId', 'reconcile'];
+/** 第十四批：只读对账筛选值域（`reconcile` 查询参数；非法 400 借 10001）。 */
+export const ADMIN_PAY_REFUNDS_RECONCILE_VALUES = ['cas_miss', 'unknown', 'stalled_approved'] as const;
 export const ADMIN_PAY_WITHDRAWALS_QUERY_KEYS: readonly string[] = ['status', 'userId'];
 export const ADMIN_PAY_ACTIONS_QUERY_KEYS: readonly string[] = ['from', 'to', 'actor'];
 const WITHOUT_CURSOR = (keys: readonly string[]): readonly string[] => keys.filter((k) => k !== 'cursor');
@@ -253,6 +258,7 @@ type QueryMap = Record<string, unknown>;
 const unknownKeyMessage = (key: string) => `未知查询参数：${key}`;
 const STATUS_MESSAGE = (entity: '订单' | '退款' | '提现') => `status 非法：须为${entity}状态机值之一`;
 const USER_ID_MESSAGE = 'userId 非法：长度须为 1–36';
+const RECONCILE_MESSAGE = 'reconcile 非法：须为 cas_miss|unknown|stalled_approved';
 const ACTOR_MESSAGE = 'actor 非法：长度须为 1–64';
 const EPOCH_MESSAGE = (name: 'from' | 'to') => `${name} 非法：须为非负整数（epoch 毫秒）`;
 
@@ -287,6 +293,18 @@ function parseUserId(query: QueryMap): string | undefined {
   const raw = query['userId'];
   if (raw === undefined) return undefined;
   if (typeof raw !== 'string' || raw.length < 1 || raw.length > 36) throw badRequest(USER_ID_MESSAGE);
+  return raw;
+}
+
+function parseReconcile(query: QueryMap): string | undefined {
+  const raw = query['reconcile'];
+  if (raw === undefined) return undefined;
+  if (
+    typeof raw !== 'string' ||
+    !(ADMIN_PAY_REFUNDS_RECONCILE_VALUES as readonly string[]).includes(raw)
+  ) {
+    throw badRequest(RECONCILE_MESSAGE);
+  }
   return raw;
 }
 
@@ -390,6 +408,8 @@ function toRefundRow(row: Record<string, unknown>): AdminPayRefundRow {
     reviewedAt: toEpochMsOrNull(row['reviewed_at'], 'payment_refunds.reviewed_at'),
     refundedAt: toEpochMsOrNull(row['refunded_at'], 'payment_refunds.refunded_at'),
     createdAt: toEpochMs(row['created_at'], 'payment_refunds.created_at'),
+    lastError: toNullableString(row['last_error']),
+    channelRefundNo: toNullableString(row['channel_refund_no']),
   };
 }
 
@@ -684,6 +704,8 @@ export class AdminPayController {
         r.reviewedAt,
         r.refundedAt,
         r.createdAt,
+        r.lastError,
+        r.channelRefundNo,
       ]),
     );
   }
@@ -861,10 +883,22 @@ export class AdminPayController {
   private refundFilters(query: QueryMap): { where: string; params: unknown[] } {
     const status = parseStatus(query, ADMIN_REFUND_STATUSES, '退款');
     const userId = parseUserId(query);
+    const reconcile = parseReconcile(query);
     const conds: string[] = [];
     const params: unknown[] = [];
     if (status !== undefined) (conds.push('`status` = ?'), params.push(status));
     if (userId !== undefined) (conds.push('`user_id` = ?'), params.push(userId));
+    if (reconcile === 'cas_miss') {
+      conds.push('`last_error` LIKE ?');
+      params.push('cas_miss:%');
+    } else if (reconcile === 'unknown') {
+      conds.push('`last_error` LIKE ?');
+      params.push('unknown:%');
+    } else if (reconcile === 'stalled_approved') {
+      conds.push(
+        "(`status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE)",
+      );
+    }
     return { where: conds.length > 0 ? ` WHERE ${conds.join(' AND ')}` : '', params };
   }
 

@@ -24,7 +24,7 @@
       新增「财务」「审计」「账号」三视图（形状 = 规格 §2.12；一切数据渲染只用 textContent）。
       风控片 T9（规格 §2.10）：新增「风控」视图（super_admin/operator —— 审核队列 + 行内详情 +
       五动作）与审计第五页签「风控处置」（读 /api/admin/risk/actions + CSV）。
-      支付片 T12（规格 §5/设计 §7）：新增「支付订单 / 退款审核 / 提现审核」三视图（读面全角色；
+      支付片 T12（规格 §5/设计 §7）：新增「支付订单 / 退款审核 / 提现审核」三视图（第十四批：退款读口增错误摘要/渠道退款单号 + reconcile 筛选）（读面全角色；
       审核动作按钮 = super_admin/finance 门面）与审计第六页签「支付处置」（读 /api/admin/pay/actions
       + CSV）；财务「来源」下拉 +5 选项（12 项）。
       支付配置管理化片 T10（规格 §2.8）：新增「支付渠道」视图（渠道凭据掩码写）——读面
@@ -568,7 +568,7 @@
     </main>
 
     <!--
-      支付片 T12：退款审核视图 —— 列表（status/userId 过滤）+ 通过/驳回（note 弹窗；按钮 =
+      支付片 T12：退款审核视图 —— 列表（status/userId/reconcile 过滤）+ 通过/驳回（note 弹窗；按钮 =
       super_admin/finance 门面，服务端 403 才是权威）。
       ⚠️ 通过（approve）会立即向渠道发起原路退款：渠道不可用时服务端就地退避重试（最长约
       12.6 分钟）——网关 5 秒兜底超时可能先回 503，**服务端仍在继续**；页面提示按实际态刷新。
@@ -589,6 +589,15 @@
               <option value="rejected">rejected</option>
               <option value="refunded">refunded</option>
               <option value="failed">failed</option>
+            </select>
+          </label>
+          <label class="field" for="rf-reconcile">
+            <span class="field-label">对账线索</span>
+            <select id="rf-reconcile">
+              <option value="">全部</option>
+              <option value="cas_miss">cas_miss（渠道成功后本地失手）</option>
+              <option value="unknown">unknown（渠道结果未知）</option>
+              <option value="stalled_approved">无标记滞留（stalled_approved）</option>
             </select>
           </label>
           <label class="field" for="rf-user">
@@ -614,6 +623,8 @@
               <th>审核时间（北京）</th>
               <th>退款时间（北京）</th>
               <th>创建时间（北京）</th>
+              <th>错误摘要</th>
+              <th>渠道退款单号</th>
               <th>操作</th>
             </tr>
           </thead>

@@ -260,6 +260,8 @@ export interface AdminPayOrderDetail extends AdminPayOrderRow {
 export interface AdminPayRefundsQuery {
   status?: PayRefundStatus;
   userId?: string;
+  /** 只读对账筛选（第十四批）：cas_miss | unknown | stalled_approved。 */
+  reconcile?: 'cas_miss' | 'unknown' | 'stalled_approved';
 }
 
 /** ③ 行 = §5 CSV 列 refunds 逐字（camelCase 投影）。 */
@@ -274,6 +276,10 @@ export interface AdminPayRefundRow {
   reviewedAt: number | null;
   refundedAt: number | null;
   createdAt: number;
+  /** 最近一次渠道/对账失败摘要（`unknown:`/`cas_miss:`/渠道失败；≤255；null=无）。 */
+  lastError: string | null;
+  /** 渠道退款单号（渠道成功回写后落库；CAS 失手时可能为 null，线索在 lastError）。 */
+  channelRefundNo: string | null;
 }
 
 /** ③ 列表响应（无分页）。 */

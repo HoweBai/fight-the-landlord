@@ -4072,7 +4072,7 @@ const payOrders = {
   loaded: false,
 };
 const payRefunds = {
-  filter: { status: '', userId: '' },
+  filter: { status: '', userId: '', reconcile: '' },
   rows: [],
   loading: false,
   loaded: false,
@@ -8394,11 +8394,12 @@ function payOrdersQuery(filter, cursor) {
   return qs ? `?${qs}` : '';
 }
 
-/** 退款/提现查询串（无分页：无 cursor/limit 概念）。 */
+/** 退款/提现查询串（无分页：无 cursor/limit 概念；退款另含 reconcile 对账筛选）。 */
 function payListQuery(filter) {
   const p = new URLSearchParams();
   if (filter.status) p.set('status', filter.status);
   if (filter.userId) p.set('userId', filter.userId);
+  if (filter.reconcile) p.set('reconcile', filter.reconcile);
   const qs = p.toString();
   return qs ? `?${qs}` : '';
 }
@@ -8551,7 +8552,11 @@ function renderPayOrderDetail(td, d) {
 
 /** 退款视图：查询（控件直读 ⇒ 重拉）。 */
 async function payRefundsSearch() {
-  payRefunds.filter = { status: $('rf-status').value, userId: $('rf-user').value.trim() };
+  payRefunds.filter = {
+    status: $('rf-status').value,
+    userId: $('rf-user').value.trim(),
+    reconcile: $('rf-reconcile').value,
+  };
   await loadPayRefunds(true);
 }
 
@@ -8577,7 +8582,7 @@ async function loadPayRefunds(reset) {
   $('rf-empty').textContent = payRefunds.rows.length === 0 ? '（无退款单）' : '';
 }
 
-/** 退款行（11 列；操作 = 通过[仅 pending] / 驳回[pending|approved]，角色门面之外全隐）。 */
+/** 退款行（操作列前 12 数据列；操作 = 通过[仅 pending] / 驳回[pending|approved]，角色门面之外全隐；第十四批增错误摘要/渠道退款单号）。 */
 function buildPayRefundRow(row) {
   const tr = document.createElement('tr');
   tr.append(
@@ -8591,6 +8596,8 @@ function buildPayRefundRow(row) {
     timeCell(row.reviewedAt),
     timeCell(row.refundedAt),
     timeCell(row.createdAt),
+    textCell(row.lastError ?? '—'),
+    textCell(row.channelRefundNo ?? '—'),
   );
   const ops = document.createElement('td');
   if (canPayWrite()) {
@@ -8856,7 +8863,7 @@ function resetPayViews() {
   payRefunds.rows = [];
   payRefunds.loading = false;
   payRefunds.loaded = false;
-  payRefunds.filter = { status: '', userId: '' };
+  payRefunds.filter = { status: '', userId: '', reconcile: '' };
   payWithdrawals.rows = [];
   payWithdrawals.loading = false;
   payWithdrawals.loaded = false;
@@ -8872,6 +8879,7 @@ function resetPayViews() {
   $('po-more-btn').hidden = true;
   $('rf-status').value = '';
   $('rf-user').value = '';
+  $('rf-reconcile').value = '';
   $('rf-body').textContent = '';
   $('rf-empty').textContent = '';
   $('ws-status').value = '';
@@ -10666,6 +10674,7 @@ function wire() {
   $('rf-reset-btn').addEventListener('click', () => {
     $('rf-status').value = '';
     $('rf-user').value = '';
+    $('rf-reconcile').value = '';
     payRefundsSearch();
   });
   $('rf-export-btn').addEventListener('click', () =>

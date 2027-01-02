@@ -1955,11 +1955,11 @@ const RISK_ACTIONS_QUERY_KEYS = ['userId', 'action', 'actor', 'from', 'to', 'cur
 
 /**
  * 支付片 T12（规格 §2.4.2）：管理面支付读口的 query 白名单 —— 逐条 = 规格点名键集
- *（orders：`status/userId/from/to/cursor`；refunds/withdrawals：`status/userId`（无分页）；
- * actions：`from/to/actor`）。与下游 admin-pay.controller **同套**（键集逐字相同；顺序即拼装顺序）。
+ *（orders：`status/userId/from/to/cursor`；refunds：`status/userId/reconcile`（无分页；第十四批增 reconcile）；
+ * withdrawals：`status/userId`（无分页）；actions：`from/to/actor`）。与下游 admin-pay.controller **同套**（键集逐字相同；顺序即拼装顺序）。
  */
 const PAY_ORDERS_QUERY_KEYS = ['status', 'userId', 'from', 'to', 'cursor'] as const;
-const PAY_REFUNDS_QUERY_KEYS = ['status', 'userId'] as const;
+const PAY_REFUNDS_QUERY_KEYS = ['status', 'userId', 'reconcile'] as const;
 const PAY_WITHDRAWALS_QUERY_KEYS = ['status', 'userId'] as const;
 const PAY_ACTIONS_QUERY_KEYS = ['from', 'to', 'actor'] as const;
 /** 玩家管理页列表白名单（2026-10-22）。 */
