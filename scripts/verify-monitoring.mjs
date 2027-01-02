@@ -198,12 +198,16 @@ const ALERT_PREDICATES = {
     '行保持原态',
   ],
   // 2027-01-02（第十四批）：退款滞留待对账告警（全局 gauge，无 game_type；critical；for 10m）。
+  // 2027-01-03（第十五批）：扩五态（rejected_cas_miss/rejected_unknown/approved_unknown_stale）+ unknown 驳回显式确认。
   PaymentRefundUnreconciled: [
     'payment_refund_unreconciled',
     'max(',
     'state=~',
     'approved_cas_miss',
     'approved_no_marker',
+    'rejected_cas_miss',
+    'rejected_unknown',
+    'approved_unknown_stale',
     '> 0',
     'refund_no',
     'channel_refund_no',
@@ -214,6 +218,8 @@ const ALERT_PREDICATES = {
     'PaymentFundOpStalled',
     '15009',
     '不自动重放',
+    'confirmUnknownRisk',
+    'INTERVAL 72 HOUR',
   ],
 };
 /** 无 `game_type` 标签的全局告警（进程级「最近成功」/全局 gauge/按 scope 的失败面）。 */
@@ -288,6 +294,20 @@ ok(/^\s*annotations:\s*\n\s+summary:/m.test(unreconciledBlock), 'PaymentRefundUn
 ok(/^\s*runbook:/m.test(unreconciledBlock), 'PaymentRefundUnreconciled 用 annotations.runbook');
 ok(unreconciledBlock.includes('INTERVAL 20 MINUTE'), 'PaymentRefundUnreconciled runbook 含 20 分钟无标记滞留 SQL');
 ok(unreconciledBlock.includes('15009'), 'PaymentRefundUnreconciled runbook 含 15009');
+ok(
+  unreconciledBlock.includes('rejected_cas_miss') &&
+    unreconciledBlock.includes('rejected_unknown') &&
+    unreconciledBlock.includes('approved_unknown_stale'),
+  'PaymentRefundUnreconciled 含五态（rejected_cas_miss/rejected_unknown/approved_unknown_stale）',
+);
+ok(
+  unreconciledBlock.includes('INTERVAL 72 HOUR'),
+  'PaymentRefundUnreconciled runbook 含超 72h approved unknown SQL',
+);
+ok(
+  unreconciledBlock.includes('confirmUnknownRisk') && unreconciledBlock.includes('不自动清除'),
+  'PaymentRefundUnreconciled runbook 含 unknown 显式确认与告警恢复判据',
+);
 
 // B 组：SQL 失败告警按 scope 分组，不含 game_type（scope 覆盖 device）。
 const sqlFailBlock =

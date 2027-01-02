@@ -53,6 +53,12 @@
   - 失败/残余：COMMIT→SET 窗口、SET/DEL 失败、DEL 失败时 binding 键残留优先于标记、滚动升级旧网关不读 `risk:unbind`（旧 access 仍可握手/旧设备可首绑）、标记过期后回抢；均只影响首绑迁移窗口，不影响钱/账号数据。
   - **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**管理玩家详情/风控详情卡展示 `unbindMarker`（旧设备 + 剩余 TTL；`remainingTtlMs=null` 显示「TTL 未知/已过期」；`binding=null` 也显示）；新增 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（网关 policy P-r6 严格单段 `super_admin|operator`；只 DEL `risk:unbind:{userId}`，不删绑定行/不改 `risk:binding`/不动令牌/不 revokeAll/不踢线/不改开关）；无标记读成功空 ⇒ 幂等 200 no-op 不审计不 DEL（marker 缺失不 404）；有标记/读失败 ⇒ 先写 `risk_actions(action='unbind_clear', detail={previousDeviceId, readFailed})` 审计（失败 500 且不 DEL）→ DEL（失败只 warn，仍 200 `{ok:true}`；UI 提示「已提交清除（请刷新核实）」）；清除后旧设备可再次首绑（若已有新绑定行则新绑定闸仍 11005）。残余：审计与 DEL 非原子（DEL 失败审计已落但标记仍在）、`get`/`pttl` 展示读失败按 null、滚动升级旧网关无新 route 404/旧 policy 403/旧 user-service 无字段（窗口期勿操作）。
 
+### 退款 unknown 双付风险与滞留告警处置（2027-01-03 第十五批注记）
+
+- **unknown 驳回**：`unknown:` 行（渠道结果未知，可能已退款）驳回须先登录支付宝商户后台核对该笔未退款，再在管理页强警示弹窗填写核对说明确认（服务端要求 `confirmUnknownRisk:true` 且 `note` 非空；未确认 409/15009、空说明 400，行保持原态、零回滚）；确认后执行 `refund_rb`（rb 失败会覆盖 `unknown:` 标记并进入循环⑦自动重试；rb 成功保留 `unknown:` 标记）。**不自动重退/不自动回滚渠道事实/不自动改本地状态**。
+- **告警 `PaymentRefundUnreconciled`**（critical，for 10m）：gauge `payment_refund_unreconciled{state}` 五态——`approved_cas_miss`、`approved_no_marker`、`rejected_cas_miss`、`rejected_unknown`、`approved_unknown_stale`（超 72h approved+unknown）。管理页「支付 · 退款审核」按 `reconcile=cas_miss|unknown|stalled_approved` 筛选查看 `lastError`/`channelRefundNo` 与状态；核对 `currency_ops` 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台。
+- **恢复判据**：本批不新增管理面人工终态处置手柄（D2=A）。人工核渠道后按工单由 DBA 只读确认并手工修订本地行/标记；告警持续至对应 gauge 状态归零（**不自动清除**）；未结案期间接受告警常响作为未结案提醒。`refreshRefundGauges` 容错只 error 日志（统计读持续失败时 gauge 告警可能假阴性，error 日志为线索）。
+
 > **登录-only 需求**：没有独立「暂停登录」键；要停新登录用全站维护 `site.maintenanceEnabled`（影响面为全站），
 > 或临时调整账号/风控处置。只停注册用 `auth.registerEnabled`。
 
