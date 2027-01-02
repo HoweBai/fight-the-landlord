@@ -543,6 +543,21 @@
 
 **用户裁决点**（`AskUserQuestion`，2027-01-03）：D1（unknown 驳回 ②/①/③）、D1b（确认时 note 必填/可空）、D2（人工终态手柄 A/B/C）、D4（发现性 A/B/B′/C）、D5（Lua/两跳）、D6（outcome/现状）、D7（权限 P8/收窄/其他）、D8（面板只读现状/扩展项）、D9（pending 治理多选 ①/②/③/④）。
 
-### 代码审查记录
+### 代码审查记录（2027-01-03，独立 reviewer，范围 `06379d0..a6c1626` + 修复 `ebd2e4f`）
 
-待实现后回填。
+结论：**Critical 0 / Important 0 / Minor 10**；Minor 全部已于 `ebd2e4f` 顺手修复并补测/补文档：
+
+| # | 级别 | 片 | 发现 | 处置 |
+|---|---|---|---|---|
+| 1 | Minor | S1 | 显式确认日志与 D1b note 校验只看预读 `unknownMarked`；预读后并发写入 unknown + confirm=true 时无日志/可空 note | `confirm=true` 一律要求非空 note；confirm=true 均记显式确认 error 日志（unknown 用既有前缀/非 unknown 用携带 confirm 前缀）；hook race 测试断言日志 |
+| 2 | Minor | S1 | 预读 unknown 未确认后重读发现标记被清除时返回「状态已变更…仅 pending/approved 可 reject」自相矛盾文案 | `stateConflict` 增 `unknownPreRead`：仍返回 unknown 专门 15009 文案（附「若标记已变化请刷新后重试」） |
+| 3 | Minor | S1 | `admin-pay.controller.refundReview` body 类型未含 `confirmUnknownRisk` | 改为 `AdminPayRefundReviewRequest | undefined`（protocol 类型；构建 protocol 后 lint 通过） |
+| 4 | Minor | S1 | gauge 容错 apply 用例恢复断言过弱（`values.length>0` 恒真） | 恢复后断言五态精确为 0（全部状态） |
+| 5 | Minor | S3 | auth 两个 freeze 失败集成用例未断言重试次数（退化 1 次仍绿） | 两用例断言 FREEZE eval 恰 3 次；首败再成新增用例断言 2 次 |
+| 6 | Minor | S2 | `unbind_clear` INSERT/UPDATE SQL 仅共用常量识别、无全文 pinned | 新增 SQL 常量全文 pinned 测试（INSERT + UPDATE 逐字） |
+| 7 | Minor | S1 | verify-monitoring 仅整块查三态字符串（expr 已含，runbook SQL 删改仍绿） | 新增三条 runbook 只读 SQL 字面量断言（-cas_miss/-unknown/72h approved unknown）；checks 388→**391**，同步文档计数 |
+| 8 | Minor | S1 | first-deploy 告警清单第十四批条未追加第十五批五态注记 | 该行追加第十五批注记（五态/47 条=44 类/391 checks/恢复判据） |
+| 9 | Minor | S3 | viewer 仅隐藏查询/导出按钮，fresh 复选框 label 仍可见 | `loadFinance`/`resetFinance` 按 `canOrphanRead()` 同步隐藏 `closest('label')`；静态闸/探针断言同步 |
+| 10 | Minor | S2 | `strictInt01` 接受字符串 `'0'/'1'`，与 spec「严格整数」字面略宽 | 收紧为仅 number 0|1（ttl 仍兼容数字串）；畸形矩阵保持拒 `''` 等 |
+
+核实通过项摘要：无越界（无新配置键/错误码/迁移/新 Redis 键/新告警规则名）；`refund-state.test.ts:1597` 既有 approve 幂等用例未动；S1 双 claim SQL/stateConflict/rb 分支/race、gauge 安全包六调用点/五态 SQL、S2 Lua 解析/outcome INSERT-DEL-UPDATE、S3 P-w1 顺序/角色矩阵/有意迁移 P8 测试/静态闸/slice-19 G5、pending 重试延迟次数/legacy 归一化先侧车后主键与重读当前 UUID、文档/台账/attribution 均通过；全量验证见 plan。

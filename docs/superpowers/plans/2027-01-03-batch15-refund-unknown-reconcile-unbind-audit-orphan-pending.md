@@ -380,18 +380,41 @@
 
 ## 执行状态
 
-- [ ] Task 1（S1a）unknown 驳回确认与原子守卫
-- [ ] Task 2（S1b）gauge 刷新容错
-- [ ] Task 3（S1c）gauge 三新态
-- [ ] Task 4（S1d）管理后台 unknown 确认 + 静态闸/探针
-- [ ] Task 5（S1e）告警/看板/切片 + S1 文档
-- [ ] Task 6（S2a）Lua 原子读
-- [ ] Task 7（S2b）清除审计 outcome
-- [ ] Task 8（S2c）S2 文档
-- [ ] Task 9（S3a）孤儿端点 policy + slice-19
-- [ ] Task 10（S3b）孤儿面板角色门面 + 静态闸/探针
-- [ ] Task 11（S3c）pending freeze 有限重试
-- [ ] Task 12（S3d）pending legacy JSON 归一化
-- [ ] Task 13（S3e）S3 文档/台账
-- [ ] Task 14 代码审查 + 修复
-- [ ] Task 15 全量验证 + 收尾
+- [x] Task 1（S1a）unknown 驳回确认与原子守卫（e8cb0ff）
+- [x] Task 2（S1b）gauge 刷新容错（3422ef0）
+- [x] Task 3（S1c）gauge 三新态（b7224bf）
+- [x] Task 4（S1d）管理后台 unknown 确认 + 静态闸/探针（3432c3f）
+- [x] Task 5（S1e）告警/看板/切片 + S1 文档（711750b）
+- [x] Task 6（S2a）Lua 原子读（f7cda0e）
+- [x] Task 7（S2b）清除审计 outcome（6ad8f20）
+- [x] Task 8（S2c）S2 文档（e5a2cc5）
+- [x] Task 9（S3a）孤儿端点 policy + slice-19（f71f503）
+- [x] Task 10（S3b）孤儿面板角色门面 + 静态闸/探针（855f2f3）
+- [x] Task 11（S3c）pending freeze 有限重试（746096a）
+- [x] Task 12（S3d）pending legacy JSON 归一化（637ffe6）
+- [x] Task 13（S3e）S3 文档/台账（a6c1626）
+- [x] Task 14 代码审查 + 修复（Critical 0/Important 0/Minor 10 全处置；ebd2e4f）
+- [x] Task 15 全量验证 + 收尾
+
+### 全量验证结果（最终实现 HEAD `ebd2e4f` 后执行；工作区干净；protocol 已 build）
+
+- 测试：
+  - protocol：46 文件 / 564 passed
+  - user-service：41 passed + 2 skipped 文件（43）/ 727 passed + 6 skipped（opt-in Redis 契约 skip）
+  - api-gateway：33 passed + 1 skipped 文件（34）/ 638 passed + 1 skipped
+  - apps/client：191 passed + 2 skipped 文件（193）/ 2664 passed + 2 skipped
+  - config-service：28 passed + 1 skipped 文件（29）/ 567 passed + 3 skipped
+  - shared：74 文件 / 886 passed + 1 文件 / 1 passed（hz-performance）= 887 passed
+  - payment-service：19 文件 / 504 passed
+  - room-service：75 文件 / 1277 passed
+  - robot-service：19 文件 / 160 passed
+  - currency-service：57 passed + 1 skipped 文件（58）/ 664 passed + 3 skipped
+  - tools/conformance：8 文件 / 85 passed
+  - game-service：50 文件 / 386 passed
+  - test-utils：2 文件 / 11 passed
+  - alert-relay：8 passed + 1 failed 文件（9）/ 112 passed + 12 failed。**既有环境性失败**：`test/am-renderer.test.ts` golden CRLF（Windows fixture）vs LF（renderer）（本批未改 `packages/alert-relay`，`git diff 06379d0..HEAD -- packages/alert-relay` 为空）。
+- lint：protocol、user-service、api-gateway、payment-service、currency-service、config-service、shared、room-service、robot-service、game-service、alert-relay、test-utils、tools/conformance（`tsc --noEmit` + test tsconfig）、apps/client（`vue-tsc --noEmit`）全部通过；`npm -C packages/protocol run build` 已执行（新 `AdminPayRefundReviewRequest` 进 dist 供 payment-service 类型引用）。
+- 静态闸/探针：`verify-monitoring.mjs` **391 checks passed**（含 js-yaml 解析 47 规则）；`verify-admin-static.mjs` **1263 checks passed**；`admin-players-probe.mjs` all checks passed；`admin-config-tabs-probe.mjs` all checks passed；`verify-k8s-manifests.mjs` 99 文档通过；`ledger-counts.mjs` §0 与 §1.x 一致（184 条/183 关闭/1 部分关闭）；`ftl-alerts.yml` js-yaml 解析 47 条规则。
+- 规则计数 grep：现行固化点 47 条 = 44 类（23 处命中）；无 48 条/45 类规则计数（其他“48 条”为历史牌型/播报等无关文本）；历史注记保留（第十二/十三批 46/43 等）。
+- 环境边界：无 pnpm/Docker/Redis/MySQL/promtool/真栈/真浏览器；opt-in Redis 契约 skip（user-service 6 skipped、currency-service 3 skipped）；未跑真栈 conformance（slice-16/18/24/20/19 由权威轮）、未跑真库 SQL/Lua/行锁、未跑真支付宝与浏览器 e2e；均登记 spec §5。
+- 工作区干净；未推送/未部署/未打 tag/未合并 master。
