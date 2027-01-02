@@ -4,11 +4,14 @@ import { Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/shared';
 import {
+  CLEAR_PENDING_REGISTRATION_LUA,
   FREEZE_PENDING_GRANT_LUA,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
-  encodePendingValue,
+  encodePendingGrantSnapshot,
+  parsePendingGrantSnapshot,
   parsePendingValue,
+  registerPendingGrantKey,
   registerPendingKey,
 } from '../src/auth/registration-pending';
 import {
@@ -123,12 +126,21 @@ function fakeRedis() {
     }),
     eval: vi.fn(async (script: string, _numKeys: number, ...rest: unknown[]) => {
       if (script === FREEZE_PENDING_GRANT_LUA) {
-        const [keyRaw, expectedRaw, newRaw] = rest.map(String) as string[];
-        const entry = live(keyRaw);
+        const [mainKeyRaw, grantKeyRaw, expectedRaw, newRaw] = rest.map(String) as string[];
+        const entry = live(mainKeyRaw);
         if (!entry || entry.value !== expectedRaw) return 0;
         const ttl = entry.expiresAt === null ? -1 : entry.expiresAt - now;
         if (ttl <= 0) return 0;
-        entry.value = newRaw;
+        // 第十四批 2-key：侧车写入快照（TTL=主键剩余），主键值不变。
+        store.set(grantKeyRaw, { value: newRaw, expiresAt: entry.expiresAt });
+        return 1;
+      }
+      if (script === CLEAR_PENDING_REGISTRATION_LUA) {
+        const [mainKeyRaw, grantKeyRaw, expectedRaw] = rest.map(String) as string[];
+        const entry = live(mainKeyRaw);
+        if (!entry || entry.value !== expectedRaw) return 0;
+        store.delete(mainKeyRaw);
+        store.delete(grantKeyRaw);
         return 1;
       }
       if (script === REVOKE_ALL_SESSIONS_LUA) {
@@ -1678,7 +1690,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
     });
   });
 
-  describe('注册重试幂等（第十三批：JSON 值 + apply 前 grant 冻结）', () => {
+  describe('注册重试幂等（第十四批：主键纯 UUID + grant 侧车键）', () => {
     const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const baseDto = (phone: string, inviteCode?: string) => ({
       phone,
@@ -1690,11 +1702,25 @@ describe('AuthService（§5.1 / §7.2）', () => {
       mock.mock.calls.filter((c: unknown[]) =>
         String(c[argIndex]).startsWith(REGISTER_PENDING_KEY_PREFIX),
       );
+    /** 读取主键 + 侧车（主键必须为纯 UUID，legacy JSON 用例用 mainIsUuid 判别）。 */
     const pendingOf = (phone: string) => {
       const raw = redisMock.peek(registerPendingKey(phone))?.value;
       if (raw === undefined || raw === null) return null;
       const parsed = parsePendingValue(raw);
-      return parsed === null ? null : { ...parsed, raw };
+      if (parsed === null) return null;
+      const sidecarRaw = redisMock.peek(registerPendingGrantKey(phone))?.value ?? null;
+      let grant = parsed.grant;
+      if (grant === null && sidecarRaw !== null) {
+        const snap = parsePendingGrantSnapshot(sidecarRaw, parsed.userId);
+        if (snap !== null) grant = snap.grant;
+      }
+      return {
+        userId: parsed.userId,
+        grant,
+        raw,
+        mainIsUuid: UUID_LIKE.test(raw),
+        sidecarRaw,
+      };
     };
     const withFakeEval = async (
       override: (orig: (...args: unknown[]) => Promise<unknown>, ...args: unknown[]) => Promise<unknown>,
@@ -1731,7 +1757,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(p1?.userId).toMatch(UUID_LIKE);
       expect(p1?.grant).toBeNull();
       // bind 失败发生在 apply 前 ⇒ 不冻结 grant（JSON 且 grant:null）
-      expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.raw).toBe(p1?.userId);
+      expect(p1?.sidecarRaw).toBeNull();
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(res.accessToken).toBeTruthy();
@@ -1766,6 +1794,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       const p1 = pendingOf(phone);
       expect(p1?.userId).toMatch(UUID_LIKE);
       expect(p1?.grant).toBe(100);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(currency.agentBind).toHaveBeenCalledTimes(2);
@@ -1796,6 +1826,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       const p1 = pendingOf(phone);
       expect(p1?.userId).toMatch(UUID_LIKE);
       expect(p1?.grant).toBe(100);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
 
       const res = await service.register(baseDto(phone, 'ABCD2345') as any);
       expect(repo.create).toHaveBeenCalledTimes(2);
@@ -1822,6 +1854,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       const p1 = pendingOf(phone);
       expect(p1?.userId).toBe(owner);
       expect(p1?.grant).toBe(100);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
 
       const res = await service.register(baseDto(phone) as any);
       expect(currency.agentBind).toHaveBeenCalledTimes(1);
@@ -1849,6 +1883,8 @@ describe('AuthService（§5.1 / §7.2）', () => {
       const p1 = pendingOf(phone);
       expect(p1?.userId).toMatch(UUID_LIKE);
       expect(p1?.grant).toBe(100);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
 
       const res = await service.register(baseDto(phone) as any);
       expect(currency.agentBind).not.toHaveBeenCalled();
@@ -1905,7 +1941,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         ).rejects.toMatchObject({ code: ErrCode.UPSTREAM_UNAVAILABLE });
         const p1 = pendingOf(phone);
         expect(p1?.grant).toBeNull();
-        expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
+        expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.raw).toBe(p1?.userId);
+      expect(p1?.sidecarRaw).toBeNull();
 
         configCache.signupGrant.mockReturnValue(150);
         const res = await service.register(baseDto(phone, 'ABCD2345') as any);
@@ -1925,7 +1963,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         const p1 = pendingOf(phone);
         expect(currency.apply.mock.calls.length).toBe(applyBefore);
         expect(p1?.grant).toBeNull();
-        expect(JSON.parse(p1!.raw)).toEqual({ userId: p1!.userId, grant: null });
+        expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.raw).toBe(p1?.userId);
+      expect(p1?.sidecarRaw).toBeNull();
 
         configCache.signupGrant.mockReturnValue(100);
         currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
@@ -1966,13 +2006,12 @@ describe('AuthService（§5.1 / §7.2）', () => {
       }
     });
 
-    it('freeze 已生效但响应丢失 ⇒ 仍按当前 grant apply + failed warn；clear 旧值不命中留键并保 TTL', async () => {
+    it('freeze 已生效但响应丢失 ⇒ 仍按当前 grant apply + failed warn；主键值未变，clear 仍命中删除主键+侧车', async () => {
       const phone = '13800009025';
       configCache.signupGrant.mockReturnValue(100);
       currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
       const { sink, records } = createCapturingSink();
       Logger.overrideLogger(createRedactingLogger(sink, { service: 'user-service' }));
-      let registeredId = '';
       try {
         await withFakeEval(
           async (orig, script, n, ...rest) => {
@@ -1985,21 +2024,14 @@ describe('AuthService（§5.1 / §7.2）', () => {
           async () => {
             const res = await service.register(baseDto(phone) as any);
             expect(res.accessToken).toBeTruthy();
-            registeredId = res.user.id;
           },
         );
         expect(currency.apply).toHaveBeenCalledTimes(1);
-        const remain = pendingOf(phone);
-        expect(remain?.userId).toBe(registeredId);
-        expect(remain?.grant).toBe(100);
+        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+        expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
         expect(records.some((r) => r.msg.includes('registration pending grant freeze failed'))).toBe(
           true,
         );
-        // TTL 未被清理重置：推进 TTL 后自然过期
-        const exp = (redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt as number;
-        expect(exp).toBeGreaterThan(redisMock.now());
-        redisMock.advance(REGISTER_PENDING_TTL_MS + 1);
-        expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
       } finally {
         Logger.overrideLogger(new Logger());
       }
@@ -2032,7 +2064,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       }
     });
 
-    it('legacy 纯 UUID 待完成键兼容：复用 id；apply 前冻结转 JSON（expected=legacy）；成功后按冻结值删', async () => {
+    it('legacy 纯 UUID 待完成键兼容：复用 id；2-key 冻结写侧车（expected=UUID 主键），clear 2-key 删除主键+侧车', async () => {
       const phone = '13800009027';
       const fixed = '11111111-2222-4333-8444-555555555555';
       configCache.signupGrant.mockReturnValue(100);
@@ -2048,16 +2080,77 @@ describe('AuthService（§5.1 / §7.2）', () => {
       );
       expect(freezeCall).toEqual([
         FREEZE_PENDING_GRANT_LUA,
-        1,
+        2,
         registerPendingKey(phone),
+        registerPendingGrantKey(phone),
         fixed,
-        encodePendingValue(fixed, 100),
+        encodePendingGrantSnapshot(fixed, 100),
       ]);
       const clearCall = redisMock.eval.mock.calls.find(
-        (c: unknown[]) => c[0] !== FREEZE_PENDING_GRANT_LUA && String(c[2]).startsWith(REGISTER_PENDING_KEY_PREFIX),
+        (c: unknown[]) => c[0] === CLEAR_PENDING_REGISTRATION_LUA,
       );
-      expect(clearCall?.[3]).toBe(encodePendingValue(fixed, 100));
+      expect(clearCall).toEqual([
+        CLEAR_PENDING_REGISTRATION_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
+        fixed,
+      ]);
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
+    });
+
+    it('主键纯 UUID + 侧车 GET 抛错 ⇒ 复用同 userId、grant 按当前配置（不 set 主键/不更换 id）', async () => {
+      const phone = '13800009033';
+      const fixed = '11111111-2222-4333-8444-555555555555';
+      configCache.signupGrant.mockReturnValue(200);
+      await redisMock.set(registerPendingKey(phone), fixed, 'PX', REGISTER_PENDING_TTL_MS);
+      await redisMock.set(
+        registerPendingGrantKey(phone),
+        encodePendingGrantSnapshot(fixed, 100),
+        'PX',
+        REGISTER_PENDING_TTL_MS,
+      );
+      repo.create.mockRejectedValueOnce(new Error('db down'));
+      const origGet = redisMock.get.getMockImplementation()!;
+      redisMock.get.mockImplementation(async (k: string) => {
+        if (k === registerPendingGrantKey(phone)) throw new Error('sidecar down');
+        return origGet(k);
+      });
+      redisMock.set.mockClear();
+      try {
+        await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
+      } finally {
+        redisMock.get.mockImplementation(origGet);
+      }
+      expect(currency.agentBind).not.toHaveBeenCalled();
+      expect(currency.apply).toHaveBeenCalledTimes(1);
+      expect(currency.apply.mock.calls[0]![0].actionId).toBe(`signup:${fixed}`);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual([{ ownerId: fixed, delta: 200 }]);
+      // 不因侧车失败而重写主键/重置 TTL
+      expect(redisMock.peek(registerPendingKey(phone))?.value).toBe(fixed);
+      expect(redisMock.set.mock.calls.some((c: unknown[]) => String(c[0]) === registerPendingKey(phone))).toBe(false);
+    });
+
+    it('旧 pod 只删主键残留侧车（userId mismatch）⇒ 新列表新 UUID 忽略旧侧车，成功清两键', async () => {
+      const phone = '13800009034';
+      const fixed = '11111111-2222-4333-8444-555555555555';
+      configCache.signupGrant.mockReturnValue(200);
+      // 模拟旧 pod 成功注册后只删了主键；侧车残留（旧 userId + grant 100）
+      await redisMock.set(
+        registerPendingGrantKey(phone),
+        encodePendingGrantSnapshot(fixed, 100),
+        'PX',
+        REGISTER_PENDING_TTL_MS,
+      );
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+      const res = await service.register(baseDto(phone) as any);
+      expect(res.user.id).not.toBe(fixed);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual([
+        { ownerId: res.user.id, delta: 200 },
+      ]);
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
     });
 
     it('首次预置 legacy pending userId ⇒ 复用该 id；成功后键删', async () => {
@@ -2083,9 +2176,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         `register:pending:${createHash('sha256').update(normalizedPhone).digest('hex')}`,
       );
       expect(String(pendingSet![0])).not.toContain(normalizedPhone);
-      const parsed = JSON.parse(String(pendingSet![1])) as { userId: string; grant: unknown };
-      expect(parsed.userId).toMatch(UUID_LIKE);
-      expect(parsed.grant).toBeNull();
+      const mainValue = String(pendingSet![1]);
+      expect(mainValue).toMatch(UUID_LIKE);
+      expect(mainValue).toBe(pendingSet![1]);
       expect(pendingSet![3]).toBe(REGISTER_PENDING_TTL_MS);
       expect(REGISTER_PENDING_TTL_MS).toBe(600_000);
       expect(registerPendingKey(normalizedPhone)).not.toBe(
@@ -2109,7 +2202,12 @@ describe('AuthService（§5.1 / §7.2）', () => {
       ).rejects.toThrow('db down');
       const p1 = pendingOf(phone);
       expect(p1?.grant).toBe(100);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
       expect((redisMock.peek(registerPendingKey(phone)) as any)?.expiresAt).toBe(
+        firstNow + REGISTER_PENDING_TTL_MS,
+      );
+      expect((redisMock.peek(registerPendingGrantKey(phone)) as any)?.expiresAt).toBe(
         firstNow + REGISTER_PENDING_TTL_MS,
       );
       const owner1 = currency.agentBind.mock.calls[0]![0].ownerId;
@@ -2152,12 +2250,12 @@ describe('AuthService（§5.1 / §7.2）', () => {
         expect(pendingSet![2]).toBe('PX');
         expect(pendingSet![3]).toBe(REGISTER_PENDING_TTL_MS);
         expect(pendingSet!.length).toBe(4); // 无 NX
-        const parsed = JSON.parse(String(pendingSet![1])) as { userId: string; grant: unknown };
-        expect(parsed.userId).toMatch(UUID_LIKE);
-        expect(parsed.userId).not.toBe(dirty);
-        expect(parsed.grant).toBeNull();
-        expect(res.user.id).toBe(parsed.userId);
+        const mainValue = String(pendingSet![1]);
+        expect(mainValue).toMatch(UUID_LIKE);
+        expect(mainValue).not.toBe(dirty);
+        expect(res.user.id).toBe(mainValue);
         expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+        expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
       }
     });
 

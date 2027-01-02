@@ -166,13 +166,15 @@ export class AuthService {
     // pending 键复用同一 userId（TTL 10 分钟，见 registration-pending.ts）——同手机号重试时
     // currency 命中同 ownerId 同代理 already_bound（不消费新码）、apply 同 actionId 重放
     // （不双发赠币）、create 同 id 补齐用户行（带码失败→无码重试也复用，保留前次绑定归属）。
-    // 第十三批（C2）：pending 值 JSON `{userId, grant}`；grant 仅在**首次即将调用 apply 前**
-    // 冻结（freezePendingGrant，保留剩余 TTL）：同 actionId 同 delta 重放，关闭「TTL 内改
-    // signupGrant ⇒ actionId 冲突 14002」。bind 失败/grant=0 未 apply 不冻结（配置就绪可取当前值，
-    // 不固化冷启 0）；legacy 纯 UUID 值兼容（grant 取当前配置）；恢复后残余：TTL 外同码 11006
-    // 已被使用、TTL 内改码异代理 11006 邀请码无效（不消费新码；仅解绑不改码仍 used，需新码
-    // rotate/补发）、孤儿绑定/钱包无自动清理（登记接受 + 只读 SQL）、滚动升级旧 pod 视 JSON
-    // 脏值覆盖新 UUID/重置 TTL、legacy/冻结失败退化仍可能 14002、Redis 故障回退随机 UUID。
+    // 第十四批（D6）：主键 `register:pending:{hash}` 新写入纯 UUID（旧 pod 兼容，不再把 JSON
+    // 当脏值覆盖/重置 TTL）；grant 快照存侧车 `register:pending:grant:{hash}`（{userId,grant}，
+    // TTL=主键剩余 PTTL），仅在**首次即将调用 apply 前**冻结（freezePendingGrant 2-key Lua）：
+    // 同 actionId 同 delta 重放，关闭「TTL 内改 signupGrant ⇒ actionId 冲突 14002」。bind 失败/
+    // grant=0 未 apply 不冻结（配置就绪可取当前值，不固化冷启 0）；legacy JSON/UUID 兼容；
+    // 主键读成功即权威（侧车读失败只 grant=null 不改 userId）；残余：TTL 外同码 11006 已被使用、
+    // TTL 内改码异代理 11006 邀请码无效、孤儿绑定/钱包（登记接受 + 管理面只读对账/只读 SQL）、
+    // 旧 pod 不读侧车（滚动窗口 grant 变更 14002）、旧 pod 只删主键残留侧车 TTL、冻结失败退化、
+    // 主键/侧车非原子、Redis 故障回退随机 UUID。
     const inviteCode = typeof dto.inviteCode === 'string' ? dto.inviteCode.trim().toUpperCase() : '';
     // 代理分润（2026-11-03）：必填 = 入口开 && 必填开；空码在进入货币服务之前拒绝。
     const inviteRequired =

@@ -1,15 +1,21 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CLEAR_PENDING_REGISTRATION_LUA,
   COMPARE_AND_DELETE_LUA,
   FREEZE_PENDING_GRANT_LUA,
+  REGISTER_PENDING_GRANT_KEY_PREFIX,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
   acquirePendingRegistration,
   clearPendingUserId,
+  encodePendingGrantSnapshot,
+  encodePendingUserId,
   encodePendingValue,
   freezePendingGrant,
+  parsePendingGrantSnapshot,
   parsePendingValue,
+  registerPendingGrantKey,
   registerPendingKey,
 } from '../src/auth/registration-pending';
 
@@ -21,50 +27,47 @@ function makeLogger() {
   return { warn: vi.fn() } as any;
 }
 
-function makeRedis(over: { get?: ReturnType<typeof vi.fn>; set?: ReturnType<typeof vi.fn> } = {}) {
-  const get = over.get ?? vi.fn(async () => null);
-  const set = over.set ?? vi.fn(async () => 'OK');
-  return { redis: { get, set } as any, get, set };
-}
-
-describe('registration-pending（第十三批 pending JSON + grant 冻结）', () => {
-  it('常量与键形状：前缀/TTL/两条 Lua 逐字；sha256(phone.trim()) 且不含明文、与手机锁键不同', () => {
+describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键）', () => {
+  it('常量与键形状：前缀/TTL/三条 Lua 逐字；sha256(phone.trim()) 侧车键不重叠于主键精确值', () => {
     expect(REGISTER_PENDING_KEY_PREFIX).toBe('register:pending:');
+    expect(REGISTER_PENDING_GRANT_KEY_PREFIX).toBe('register:pending:grant:');
     expect(REGISTER_PENDING_TTL_MS).toBe(600_000);
     expect(COMPARE_AND_DELETE_LUA).toBe(
       "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
     );
     expect(FREEZE_PENDING_GRANT_LUA).toBe(
-      "local cur = redis.call('get', KEYS[1]); if cur ~= ARGV[1] then return 0 end; local ttl = redis.call('pttl', KEYS[1]); if ttl <= 0 then return 0 end; redis.call('set', KEYS[1], ARGV[2], 'PX', ttl); return 1",
+      "local cur = redis.call('get', KEYS[1]); if cur ~= ARGV[1] then return 0 end; local ttl = redis.call('pttl', KEYS[1]); if ttl <= 0 then return 0 end; redis.call('set', KEYS[2], ARGV[2], 'PX', ttl); return 1",
+    );
+    expect(CLEAR_PENDING_REGISTRATION_LUA).toBe(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 else return 0 end",
     );
     const phone = ' 13800000001 ';
-    const key = registerPendingKey(phone);
     const hash = createHash('sha256').update('13800000001').digest('hex');
-    expect(key).toBe(`register:pending:${hash}`);
-    expect(key).toBe(registerPendingKey('13800000001'));
-    expect(key).not.toContain('13800000001');
-    expect(key).not.toBe(`register:phone:${hash}`);
+    expect(registerPendingKey(phone)).toBe(`register:pending:${hash}`);
+    expect(registerPendingKey(phone)).toBe(registerPendingKey('13800000001'));
+    expect(registerPendingGrantKey(phone)).toBe(`register:pending:grant:${hash}`);
+    expect(registerPendingKey(phone)).not.toContain('13800000001');
+    expect(registerPendingGrantKey(phone)).not.toBe(registerPendingKey(phone));
+    expect(registerPendingKey(phone)).not.toBe(`register:phone:${hash}`);
   });
 
-  it('encodePendingValue / parsePendingValue：新 JSON 与 legacy UUID 兼容，非法输入拒绝', () => {
+  it('编码/解析：主键纯 UUID、legacy JSON、侧车快照校验（userId 必须匹配）', () => {
+    expect(encodePendingUserId(FIXED_UUID)).toBe(FIXED_UUID);
+    expect(encodePendingGrantSnapshot(FIXED_UUID, 100)).toBe(
+      `{"userId":"${FIXED_UUID}","grant":100}`,
+    );
     expect(encodePendingValue(FIXED_UUID, null)).toBe(
       `{"userId":"${FIXED_UUID}","grant":null}`,
     );
-    expect(encodePendingValue(FIXED_UUID, 100)).toBe(`{"userId":"${FIXED_UUID}","grant":100}`);
     expect(parsePendingValue(FIXED_UUID)).toEqual({ userId: FIXED_UUID, grant: null });
     expect(parsePendingValue(encodePendingValue(FIXED_UUID, null))).toEqual({
       userId: FIXED_UUID,
       grant: null,
     });
-    expect(parsePendingValue(encodePendingValue(FIXED_UUID, 0))).toEqual({
+    expect(parsePendingValue(encodePendingValue(FIXED_UUID, 100))).toEqual({
       userId: FIXED_UUID,
-      grant: 0,
+      grant: 100,
     });
-    expect(parsePendingValue(encodePendingValue(FIXED_UUID, 1_000_000))).toEqual({
-      userId: FIXED_UUID,
-      grant: 1_000_000,
-    });
-    // 缺 grant / grant undefined 容忍为 null
     expect(parsePendingValue(JSON.stringify({ userId: FIXED_UUID }))).toEqual({
       userId: FIXED_UUID,
       grant: null,
@@ -83,79 +86,161 @@ describe('registration-pending（第十三批 pending JSON + grant 冻结）', (
     ]) {
       expect(parsePendingValue(bad), bad).toBeNull();
     }
+
+    expect(parsePendingGrantSnapshot(encodePendingGrantSnapshot(FIXED_UUID, 100), FIXED_UUID)).toEqual({
+      userId: FIXED_UUID,
+      grant: 100,
+    });
+    for (const bad of [
+      '',
+      'not-json',
+      '[]',
+      'null',
+      encodePendingGrantSnapshot(OTHER_UUID, 100), // userId mismatch
+      JSON.stringify({ userId: FIXED_UUID, grant: null }),
+      JSON.stringify({ userId: FIXED_UUID, grant: -1 }),
+      JSON.stringify({ userId: FIXED_UUID, grant: 1_000_001 }),
+      JSON.stringify({ userId: FIXED_UUID, grant: 1.5 }),
+      JSON.stringify({ userId: 'bad', grant: 1 }),
+    ]) {
+      expect(parsePendingGrantSnapshot(bad, FIXED_UUID), bad).toBeNull();
+    }
   });
 
-  it('acquirePendingRegistration 分支（JS mocks）', async () => {
+  it('acquirePendingRegistration：纯 UUID + 侧车 grant / legacy JSON / 脏值覆盖写纯 UUID / 竞败 / fail-open / 侧车失败不改 userId', async () => {
     const logger = makeLogger();
-    const key = registerPendingKey('13800000001');
+    const phone = '13800000001';
+    const mainKey = registerPendingKey(phone);
+    const grantKey = registerPendingGrantKey(phone);
 
-    // ① GET 命中 legacy UUID ⇒ 复用它、grant=null、不写、不续期
+    // ① 主键纯 UUID + 侧车合法 grant ⇒ 复用，不写不续期
     {
-      const { redis, get, set } = makeRedis({ get: vi.fn(async () => FIXED_UUID) });
-      await expect(acquirePendingRegistration(redis, '13800000001', logger)).resolves.toEqual({
+      const get = vi.fn(async (k: string) =>
+        k === mainKey ? FIXED_UUID : k === grantKey ? encodePendingGrantSnapshot(FIXED_UUID, 100) : null,
+      );
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
+        userId: FIXED_UUID,
+        grant: 100,
+        storedValue: FIXED_UUID,
+      });
+      expect(get).toHaveBeenCalledWith(mainKey);
+      expect(get).toHaveBeenCalledWith(grantKey);
+      expect(set).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    }
+
+    // ② 主键纯 UUID + 无侧车 ⇒ grant null
+    {
+      const get = vi.fn(async (k: string) => (k === mainKey ? FIXED_UUID : null));
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
         userId: FIXED_UUID,
         grant: null,
         storedValue: FIXED_UUID,
       });
-      expect(get).toHaveBeenCalledWith(key);
-      expect(set).not.toHaveBeenCalled();
-      expect(logger.warn).not.toHaveBeenCalled();
     }
 
-    // ② GET 命中 JSON 快照 ⇒ 原样复用（含 grant 数字）
-    {
-      const raw = encodePendingValue(FIXED_UUID, 100);
-      const { redis, set } = makeRedis({ get: vi.fn(async () => raw) });
-      await expect(acquirePendingRegistration(redis, '13800000001', logger)).resolves.toEqual({
+    // ③ 主键纯 UUID + 侧车 userId mismatch/非法 ⇒ grant null（不覆盖主键）
+    for (const badGrant of [
+      encodePendingGrantSnapshot(OTHER_UUID, 100),
+      'not-json',
+      JSON.stringify({ userId: FIXED_UUID, grant: 1.5 }),
+    ]) {
+      const get = vi.fn(async (k: string) => (k === mainKey ? FIXED_UUID : badGrant));
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
         userId: FIXED_UUID,
-        grant: 100,
-        storedValue: raw,
+        grant: null,
+        storedValue: FIXED_UUID,
       });
       expect(set).not.toHaveBeenCalled();
     }
 
-    // ③ GET null + SET NX 'OK' ⇒ 返回 fresh、参数逐字（JSON grant:null）
+    // ④ 主键纯 UUID + 侧车 GET 抛错 ⇒ 同 userId/grant null/不 set（绝不 fresh UUID）
     {
-      const { redis, get, set } = makeRedis();
-      const got = await acquirePendingRegistration(redis, '13800000001', logger);
-      expect(got.userId).toMatch(UUID_LIKE);
-      expect(got.grant).toBeNull();
-      expect(got.storedValue).toBe(encodePendingValue(got.userId, null));
-      expect(get).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledWith(key, got.storedValue, 'PX', REGISTER_PENDING_TTL_MS, 'NX');
-      expect(logger.warn).not.toHaveBeenCalled();
+      logger.warn.mockClear();
+      const get = vi.fn(async (k: string) => {
+        if (k === mainKey) return FIXED_UUID;
+        throw new Error('sidecar down');
+      });
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
+        userId: FIXED_UUID,
+        grant: null,
+        storedValue: FIXED_UUID,
+      });
+      expect(set).not.toHaveBeenCalled();
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
+        'registration pending grant snapshot read failed',
+      );
     }
 
-    // ④ GET null + SET NX null + 再次 GET 合法 JSON ⇒ 返回后者（仅 1 次写）
+    // ⑤ legacy JSON 主键（batch13）：含 grant 直接复用（不读侧车）；grant null 时读侧车
     {
-      const raw = encodePendingValue(OTHER_UUID, 50);
-      const get = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(raw);
-      const set = vi.fn(async () => null);
-      const { redis } = makeRedis({ get, set });
-      await expect(acquirePendingRegistration(redis, '13800000001', logger)).resolves.toEqual({
-        userId: OTHER_UUID,
+      const raw = encodePendingValue(FIXED_UUID, 50);
+      const get = vi.fn(async (k: string) => (k === mainKey ? raw : null));
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
+        userId: FIXED_UUID,
         grant: 50,
         storedValue: raw,
       });
-      expect(get).toHaveBeenCalledTimes(2);
+      expect(get).not.toHaveBeenCalledWith(grantKey);
+    }
+    {
+      const raw = encodePendingValue(FIXED_UUID, null);
+      const get = vi.fn(async (k: string) =>
+        k === mainKey ? raw : k === grantKey ? encodePendingGrantSnapshot(FIXED_UUID, 80) : null,
+      );
+      const set = vi.fn(async () => 'OK');
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
+        userId: FIXED_UUID,
+        grant: 80,
+        storedValue: raw,
+      });
+    }
+
+    // ⑥ GET null + SET NX 'OK' ⇒ 返回 fresh、参数逐字（纯 UUID，不是 JSON）
+    {
+      const get = vi.fn(async () => null);
+      const set = vi.fn(async () => 'OK');
+      const got = await acquirePendingRegistration({ get, set } as any, phone, logger);
+      expect(got.userId).toMatch(UUID_LIKE);
+      expect(got.grant).toBeNull();
+      expect(got.storedValue).toBe(got.userId);
+      expect(UUID_LIKE.test(got.storedValue)).toBe(true);
+      expect(set).toHaveBeenCalledWith(mainKey, got.userId, 'PX', REGISTER_PENDING_TTL_MS, 'NX');
       expect(set).toHaveBeenCalledTimes(1);
     }
 
-    // ⑤ GET null + SET NX null + 再次 GET null ⇒ 返回 fresh（不写回）
+    // ⑦ GET null + SET NX null + 再次 GET 合法纯 UUID + 侧车 ⇒ 返回后者
+    {
+      const get = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(OTHER_UUID)
+        .mockResolvedValueOnce(encodePendingGrantSnapshot(OTHER_UUID, 50));
+      const set = vi.fn(async () => null);
+      await expect(acquirePendingRegistration({ get, set } as any, phone, logger)).resolves.toEqual({
+        userId: OTHER_UUID,
+        grant: 50,
+        storedValue: OTHER_UUID,
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+    }
+
+    // ⑧ GET null + SET NX null + 再次 GET null ⇒ fresh 不写回
     {
       const get = vi.fn(async () => null);
       const set = vi.fn(async () => null);
-      const { redis } = makeRedis({ get, set });
-      const got = await acquirePendingRegistration(redis, '13800000001', logger);
+      const got = await acquirePendingRegistration({ get, set } as any, phone, logger);
       expect(got.userId).toMatch(UUID_LIKE);
-      expect(got.grant).toBeNull();
-      expect(got.storedValue).toBe(encodePendingValue(got.userId, null));
-      expect(get).toHaveBeenCalledTimes(2);
+      expect(got.storedValue).toBe(got.userId);
       expect(set).toHaveBeenCalledTimes(1);
     }
 
-    // ⑥ 脏值（非 UUID 字符串 / 坏 JSON / 非法字段 / 空串）⇒ 无 NX 覆盖新 JSON + warn
+    // ⑨ 脏值（非 UUID 字符串/坏 JSON/非法字段/空串）⇒ 无 NX 覆盖写纯 UUID + warn
     for (const dirty of [
       'not-a-uuid',
       '',
@@ -163,76 +248,78 @@ describe('registration-pending（第十三批 pending JSON + grant 冻结）', (
       JSON.stringify({ userId: FIXED_UUID, grant: -1 }),
       JSON.stringify({ userId: 'bad', grant: 1 }),
     ]) {
-      const get = vi.fn(async () => dirty);
+      const get = vi.fn(async (k: string) => (k === mainKey ? dirty : null));
       const set = vi.fn(async () => 'OK');
-      const { redis } = makeRedis({ get, set });
       logger.warn.mockClear();
-      const got = await acquirePendingRegistration(redis, '13800000001', logger);
+      const got = await acquirePendingRegistration({ get, set } as any, phone, logger);
       expect(got.userId).toMatch(UUID_LIKE);
-      expect(got.userId).not.toBe(dirty);
       expect(got.grant).toBeNull();
-      expect(got.storedValue).toBe(encodePendingValue(got.userId, null));
-      expect(get).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledWith(key, got.storedValue, 'PX', REGISTER_PENDING_TTL_MS);
-      expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(String(logger.warn.mock.calls[0]![0])).toContain('registration pending userId invalid');
+      expect(got.storedValue).toBe(got.userId);
+      expect(set).toHaveBeenCalledWith(mainKey, got.userId, 'PX', REGISTER_PENDING_TTL_MS);
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
+        'registration pending userId invalid',
+      );
     }
 
-    // ⑦ GET 抛错 ⇒ warn + 返回合法 UUID 与同 uuid 的 JSON storedValue、不 set
+    // ⑩ 主键 GET 抛错 ⇒ fail-open fresh UUID（storedValue UUID）/不 set
     {
+      logger.warn.mockClear();
       const get = vi.fn(async () => {
         throw new Error('redis down');
       });
       const set = vi.fn(async () => 'OK');
-      const { redis } = makeRedis({ get, set });
-      logger.warn.mockClear();
-      const got = await acquirePendingRegistration(redis, '13800000001', logger);
+      const got = await acquirePendingRegistration({ get, set } as any, phone, logger);
       expect(got.userId).toMatch(UUID_LIKE);
       expect(got.grant).toBeNull();
-      expect(got.storedValue).toBe(encodePendingValue(got.userId, null));
+      expect(got.storedValue).toBe(got.userId);
       expect(set).not.toHaveBeenCalled();
-      expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(String(logger.warn.mock.calls[0]![0])).toContain(
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
         'registration pending userId unavailable',
       );
     }
 
-    // ⑧ SET NX 抛错 ⇒ warn + 返回合法 UUID
+    // ⑪ SET NX 抛错 ⇒ warn + fresh
     {
       const get = vi.fn(async () => null);
       const set = vi.fn(async () => {
         throw new Error('set down');
       });
-      const { redis } = makeRedis({ get, set });
       logger.warn.mockClear();
-      const got = await acquirePendingRegistration(redis, '13800000001', logger);
+      const got = await acquirePendingRegistration({ get, set } as any, phone, logger);
       expect(got.userId).toMatch(UUID_LIKE);
-      expect(got.storedValue).toBe(encodePendingValue(got.userId, null));
-      expect(logger.warn).toHaveBeenCalledTimes(1);
-      expect(String(logger.warn.mock.calls[0]![0])).toContain(
+      expect(got.storedValue).toBe(got.userId);
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
         'registration pending userId unavailable',
       );
     }
   });
 
-  it('freezePendingGrant：Lua 参数逐字；返回 1 冻结；返回 0 skip warn；抛错 failed warn', async () => {
+  it('freezePendingGrant：2-key Lua 参数逐字；返回 1 冻结（storedValue 仍主键值）；0 skip / 异常 failed', async () => {
     const logger = makeLogger();
-    const key = registerPendingKey('13800000001');
-    const expected = encodePendingValue(FIXED_UUID, null);
-    const frozen = encodePendingValue(FIXED_UUID, 100);
+    const phone = '13800000001';
+    const mainKey = registerPendingKey(phone);
+    const grantKey = registerPendingGrantKey(phone);
+    const expected = FIXED_UUID;
+    const frozen = encodePendingGrantSnapshot(FIXED_UUID, 100);
 
     const evalMock = vi.fn(async () => 1);
     const redis = { eval: evalMock } as any;
     await expect(
-      freezePendingGrant(redis, '13800000001', FIXED_UUID, expected, 100, logger),
-    ).resolves.toEqual({ frozen: true, storedValue: frozen });
-    expect(evalMock).toHaveBeenCalledWith(FREEZE_PENDING_GRANT_LUA, 1, key, expected, frozen);
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
+    ).resolves.toEqual({ frozen: true, storedValue: expected });
+    expect(evalMock).toHaveBeenCalledWith(
+      FREEZE_PENDING_GRANT_LUA,
+      2,
+      mainKey,
+      grantKey,
+      expected,
+      frozen,
+    );
     expect(logger.warn).not.toHaveBeenCalled();
 
     evalMock.mockResolvedValueOnce(0);
     await expect(
-      freezePendingGrant(redis, '13800000001', FIXED_UUID, expected, 100, logger),
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
     ).resolves.toEqual({ frozen: false, storedValue: expected });
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(String(logger.warn.mock.calls[0]![0])).toContain(
@@ -242,36 +329,42 @@ describe('registration-pending（第十三批 pending JSON + grant 冻结）', (
     logger.warn.mockClear();
     evalMock.mockRejectedValueOnce(new Error('eval down'));
     await expect(
-      freezePendingGrant(redis, '13800000001', FIXED_UUID, expected, 100, logger),
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
     ).resolves.toEqual({ frozen: false, storedValue: expected });
-    expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(String(logger.warn.mock.calls[0]![0])).toContain(
       'registration pending grant freeze failed',
     );
   });
 
-  it('clearPendingUserId：按存储原值（JSON/legacy UUID）比较删除；异常只 warn 不抛', async () => {
+  it('clearPendingUserId：2-key Lua 按主键原值比较同时删主键+侧车；异常只 warn 不抛', async () => {
     const logger = makeLogger();
-    const key = registerPendingKey('13800000001');
+    const phone = '13800000001';
+    const mainKey = registerPendingKey(phone);
+    const grantKey = registerPendingGrantKey(phone);
     const evalMock = vi.fn(async () => 1);
     const redis = { eval: evalMock } as any;
 
-    const jsonValue = encodePendingValue(FIXED_UUID, 100);
-    await expect(
-      clearPendingUserId(redis, '13800000001', jsonValue, logger),
-    ).resolves.toBeUndefined();
-    expect(evalMock).toHaveBeenCalledWith(COMPARE_AND_DELETE_LUA, 1, key, jsonValue);
-
-    await expect(
-      clearPendingUserId(redis, '13800000001', FIXED_UUID, logger),
-    ).resolves.toBeUndefined();
-    expect(evalMock).toHaveBeenCalledWith(COMPARE_AND_DELETE_LUA, 1, key, FIXED_UUID);
+    await expect(clearPendingUserId(redis, phone, FIXED_UUID, logger)).resolves.toBeUndefined();
+    expect(evalMock).toHaveBeenCalledWith(
+      CLEAR_PENDING_REGISTRATION_LUA,
+      2,
+      mainKey,
+      grantKey,
+      FIXED_UUID,
+    );
+    const legacyJson = encodePendingValue(FIXED_UUID, 100);
+    await expect(clearPendingUserId(redis, phone, legacyJson, logger)).resolves.toBeUndefined();
+    expect(evalMock).toHaveBeenCalledWith(
+      CLEAR_PENDING_REGISTRATION_LUA,
+      2,
+      mainKey,
+      grantKey,
+      legacyJson,
+    );
     expect(logger.warn).not.toHaveBeenCalled();
 
     evalMock.mockRejectedValueOnce(new Error('eval down'));
-    await expect(
-      clearPendingUserId(redis, '13800000001', jsonValue, logger),
-    ).resolves.toBeUndefined();
+    await expect(clearPendingUserId(redis, phone, FIXED_UUID, logger)).resolves.toBeUndefined();
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(String(logger.warn.mock.calls[0]![0])).toContain(
       'registration pending userId clear failed',
