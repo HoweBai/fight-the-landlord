@@ -596,3 +596,5 @@ user-service `ConfigCacheService`：
 - 客户端版本头 / 最低版本闸：本期不做；旧版占比用外部应用分发数据判断（D12）。
 - 代理自助撤销单枚码：不做；管理员单码撤销 + rotate 兜底。
 - 码有效期、按手机号预绑定、导出 CSV：不做。
+
+> **【2027-01-02 第十四批注记 · pending 主键纯 UUID + grant 侧车 + 孤儿只读对账】**pending 主键 `register:pending:{hash}` 新写入回归纯 UUID，grant 快照改存侧车 `register:pending:grant:{hash}`（JSON `{userId,grant}`，TTL=主键剩余 PTTL；2-key `FREEZE_PENDING_GRANT_LUA`/`CLEAR_PENDING_REGISTRATION_LUA`；主键读成功即权威，侧车读失败只 grant=null 不改 userId；兼容 batch13 legacy JSON 主键）；旧 pod 不读侧车 grant 变更 14002/旧 pod 只删主键残留侧车/主键侧车非原子残余登记；孤儿绑定/钱包在既有只读 SQL 基础上新增管理面只读 `GET /api/admin/wallet/reconcile/orphans[.csv]`（默认 15 分钟在途时窗、`owner_type='user'`、limit≤200、只读不自动清理/不改资金）；详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。

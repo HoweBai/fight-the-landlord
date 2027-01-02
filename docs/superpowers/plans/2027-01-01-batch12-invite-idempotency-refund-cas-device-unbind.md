@@ -378,3 +378,5 @@ reviewer 核实：改动全在 spec §7 清单内；无协议/配置/迁移/RPC/
 ### 第十三批 S3 注记（2027-01-02）
 
 第十二批 U9/M5 残余已在第十三批收口：C8 解绑时（开关开）写 `risk:unbind:{userId}`=旧设备（TTL 7d），REST `checkOrBind` 与网关 WS 握手同口径拒绝旧设备 11005、新设备首绑清标记（无 deviceId/Redis 故障 fail-open；无 admin 清除；维持 U4 不 revokeAll；TTL 后/滚动窗口残余登记）；C10 `banned`/`device_unbind` 内部事件带可选 `at` 且网关按 JWT `iat` 跳过事件后新会话（降级迟到/重投误踢；同秒/时钟残余登记）。详见 `docs/superpowers/specs/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim-design.md` 与本批计划。
+
+> **【2027-01-02 第十四批注记 · pending 侧车键 + 孤儿只读对账】**第十四批将 pending 主键回归纯 UUID 并把 grant 快照迁到侧车 `register:pending:grant:{hash}`（2-key Lua；兼容 legacy JSON；旧 pod 兼容主窗口关闭，旧 pod 不读侧车/只删主键残留残余登记）；孤儿绑定/钱包新增管理面只读 `GET /api/admin/wallet/reconcile/orphans[.csv]`（15 分钟在途时窗、`owner_type='user'`、limit≤200、只读不清理/不改资金）。详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。
