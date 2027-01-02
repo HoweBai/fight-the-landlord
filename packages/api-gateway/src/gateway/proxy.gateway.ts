@@ -31,10 +31,8 @@ import {
 } from '../http/rate-limit';
 import { clientIpFrom, TRUST_TABLE } from '../http/trusted-client-ip';
 import { gatewayWsConnections } from '../metrics/ws.metrics';
-import {
-  REVOCATION_AT_MIN_MS,
-  type SessionRevocationEvent,
-} from './session-revocation.subscriber';
+import { REVOCATION_AT_MIN_MS } from './session-revocation.constants';
+import type { SessionRevocationEvent } from './session-revocation.subscriber';
 
 /** engine.io 的 `allowRequest` 回调签名：`success === false` ⇒ 在传输层拒绝握手。 */
 type AllowRequestCallback = (err: string | null | undefined, success: boolean) => void;

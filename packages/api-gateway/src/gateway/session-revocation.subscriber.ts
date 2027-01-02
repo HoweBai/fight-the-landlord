@@ -2,6 +2,9 @@ import { Inject, Injectable, Logger, Optional, type OnApplicationShutdown, type 
 import { Redis } from 'ioredis';
 import { runWithTrace } from '@fight-the-landlord/shared';
 import { ProxyGateway } from './proxy.gateway';
+import { REVOCATION_AT_MIN_MS } from './session-revocation.constants';
+
+export { REVOCATION_AT_MIN_MS } from './session-revocation.constants';
 
 /**
  * 玩家会话撤销事件订阅（S2 实时踢线）。
@@ -42,9 +45,6 @@ export interface SessionRevocationEvent {
   /** 第十三批：banned/device_unbind 内部事件时间（epoch ms；网关按 token iat 收敛迟到误踢）。 */
   at?: number;
 }
-
-/** 第十三批：`at` 合法下限（epoch ms；拒绝秒级/0 误值导致网关跳过全部踢线）。 */
-export const REVOCATION_AT_MIN_MS = 1_000_000_000_000;
 
 export function parseSessionRevocationEvent(raw: string): SessionRevocationEvent | null {
   let parsed: unknown;
