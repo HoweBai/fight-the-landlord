@@ -184,15 +184,18 @@ export const paymentReconcileDiff: ReturnType<typeof createGauge> = createGauge(
 );
 
 /**
- * `payment_refund_unreconciled{state}`（第十四批；§2.6 第 11 条）：
- * 退款滞留待对账行数（`refreshRefundGauges` 刷新，每次两系列都 set 含 0）：
+ * `payment_refund_unreconciled{state}`（第十四批 + 第十五批；§2.6 第 11 条）：
+ * 退款滞留待对账行数（`refreshRefundGauges` 刷新，每次五系列都 set 含 0）：
  *  - `approved_cas_miss` = `status='approved' AND last_error LIKE 'cas_miss:%'`；
- *  - `approved_no_marker` = `status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`。
+ *  - `approved_no_marker` = `status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`；
+ *  - `rejected_cas_miss` = `status='rejected' AND last_error LIKE 'cas_miss:%'`（可能双付）；
+ *  - `rejected_unknown` = `status='rejected' AND last_error LIKE 'unknown:%'`（可能双付）；
+ *  - `approved_unknown_stale` = `status='approved' AND last_error LIKE 'unknown:%' AND reviewed_at <= NOW(3) - INTERVAL 72 HOUR`（停自动转人工）。
  * 哨兵 = 告警 `PaymentRefundUnreconciled`（`max(...) > 0`，for 10m，critical，全局无 game_type）。
  */
 export const paymentRefundUnreconciled: ReturnType<typeof createGauge> = createGauge(
   'payment_refund_unreconciled',
-  'Unreconciled refund rows awaiting manual handling, by state (approved_cas_miss = approved with cas_miss: marker; approved_no_marker = approved with last_error NULL and reviewed_at older than 20m)',
+  'Unreconciled refund rows awaiting manual handling, by state (approved_cas_miss = approved with cas_miss: marker; approved_no_marker = approved with last_error NULL and reviewed_at older than 20m; rejected_cas_miss = rejected with cas_miss: marker; rejected_unknown = rejected with unknown: marker; approved_unknown_stale = approved with unknown: marker and reviewed_at older than 72h)',
   ['state'],
 );
 

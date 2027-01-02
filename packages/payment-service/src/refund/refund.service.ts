@@ -793,20 +793,38 @@ export class RefundService {
     const unreconciled = (await this.dataSource.query(REFUND_UNRECONCILED_STATS_SQL)) as Array<{
       approved_cas_miss?: unknown;
       approved_no_marker?: unknown;
+      rejected_cas_miss?: unknown;
+      rejected_unknown?: unknown;
+      approved_unknown_stale?: unknown;
     }>;
     if (unreconciled.length !== 1) {
       throw new Error(`退款滞留统计：应恰回一行（收到 ${unreconciled.length} 行）`);
     }
-    const casMiss = toSafeInt(unreconciled[0]!.approved_cas_miss, 'refund_unreconciled.approved_cas_miss');
-    const noMarker = toSafeInt(
-      unreconciled[0]!.approved_no_marker,
-      'refund_unreconciled.approved_no_marker',
+    const row = unreconciled[0]!;
+    const casMiss = toSafeInt(row.approved_cas_miss, 'refund_unreconciled.approved_cas_miss');
+    const noMarker = toSafeInt(row.approved_no_marker, 'refund_unreconciled.approved_no_marker');
+    const rejectedCasMiss = toSafeInt(row.rejected_cas_miss, 'refund_unreconciled.rejected_cas_miss');
+    const rejectedUnknown = toSafeInt(row.rejected_unknown, 'refund_unreconciled.rejected_unknown');
+    const unknownStale = toSafeInt(
+      row.approved_unknown_stale,
+      'refund_unreconciled.approved_unknown_stale',
     );
-    if (casMiss < 0 || noMarker < 0) {
-      throw new Error(`退款滞留统计：计数不得为负（收到 ${casMiss}/${noMarker}）`);
+    if (
+      casMiss < 0 ||
+      noMarker < 0 ||
+      rejectedCasMiss < 0 ||
+      rejectedUnknown < 0 ||
+      unknownStale < 0
+    ) {
+      throw new Error(
+        `退款滞留统计：计数不得为负（收到 ${casMiss}/${noMarker}/${rejectedCasMiss}/${rejectedUnknown}/${unknownStale}）`,
+      );
     }
     paymentRefundUnreconciled.labels('approved_cas_miss').set(casMiss);
     paymentRefundUnreconciled.labels('approved_no_marker').set(noMarker);
+    paymentRefundUnreconciled.labels('rejected_cas_miss').set(rejectedCasMiss);
+    paymentRefundUnreconciled.labels('rejected_unknown').set(rejectedUnknown);
+    paymentRefundUnreconciled.labels('approved_unknown_stale').set(unknownStale);
   }
 
   /**
@@ -976,11 +994,12 @@ export const REFUND_MINE_CURSOR_COND = ' AND (`created_at` < ? OR (`created_at` 
 export const REFUND_MINE_ORDER_LIMIT = ' ORDER BY `created_at` DESC, `id` DESC LIMIT ?';
 
 /**
- * 第十四批：退款滞留待对账两态计数（`payment_refund_unreconciled{state}`；告警 `PaymentRefundUnreconciled`）。
+ * 第十四批 + 第十五批：退款滞留待对账计数（`payment_refund_unreconciled{state}`；告警 `PaymentRefundUnreconciled`）。
+ * 五态：approved_cas_miss / approved_no_marker / rejected_cas_miss / rejected_unknown / approved_unknown_stale。
  * 恒返恰一行（COALESCE 0）；聚合列名即 gauge state。
  */
 export const REFUND_UNRECONCILED_STATS_SQL =
-  "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker` FROM `payment_refunds` WHERE `status` = 'approved'";
+  "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker`, COALESCE(SUM(CASE WHEN `status` = 'rejected' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `rejected_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'rejected' AND `last_error` LIKE 'unknown:%' THEN 1 ELSE 0 END), 0) AS `rejected_unknown`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'unknown:%' AND `reviewed_at` <= NOW(3) - INTERVAL 72 HOUR THEN 1 ELSE 0 END), 0) AS `approved_unknown_stale` FROM `payment_refunds` WHERE `status` IN ('approved','rejected')";
 
 /** `payment_fundop_pending/_oldest_age_seconds{op}` 统计读（refund 两 op 标签；UNION ALL 恒两行，缺面为 0）。 */
 export const REFUND_FUNDOP_STATS_SQL =

@@ -188,7 +188,7 @@ describe('① SQL 常量全文钉（规格 §3.3 状态机逐字；单测钉全�
     );
     expect(SELECT_REFUND_STATUS_SQL).toBe('SELECT `status`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?');
     expect(REFUND_UNRECONCILED_STATS_SQL).toBe(
-      "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker` FROM `payment_refunds` WHERE `status` = 'approved'",
+      "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker`, COALESCE(SUM(CASE WHEN `status` = 'rejected' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `rejected_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'rejected' AND `last_error` LIKE 'unknown:%' THEN 1 ELSE 0 END), 0) AS `rejected_unknown`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'unknown:%' AND `reviewed_at` <= NOW(3) - INTERVAL 72 HOUR THEN 1 ELSE 0 END), 0) AS `approved_unknown_stale` FROM `payment_refunds` WHERE `status` IN ('approved','rejected')",
     );
     expect(isRefundCasMissMarker('cas_miss: x')).toBe(true);
     expect(isRefundCasMissMarker('CAS_MISS: x')).toBe(true);
@@ -297,6 +297,8 @@ class FakeRefundDb {
   failLastErrorWrite: Error | null = null;
   /** 注入点：claim 守卫判断前调用（模拟预读后、claim 前并发写入 marker）。 */
   beforeRejectClaim: ((row: FakeRefundRow) => void) | null = null;
+  /** 注入点：非 null ⇒ REFUND_UNRECONCILED_STATS_SQL 返回指定行（严格读/非法行取证）。 */
+  unreconciledStatsOverride: Array<Record<string, unknown>> | null = null;
   /** 注入点：按 SQL（+可选参数谓词）抛错队列（第十三批本地收口故障注入）。 */
   readonly sqlFailures: Array<{
     sql: string;
@@ -598,7 +600,9 @@ class FakeRefundDb {
         return row ? [{ status: row.status, last_error: row.last_error }] : [];
       }
       case REFUND_UNRECONCILED_STATS_SQL: {
+        if (this.unreconciledStatsOverride !== null) return this.unreconciledStatsOverride;
         const approved = this.rows.filter((r) => r.status === 'approved');
+        const rejected = this.rows.filter((r) => r.status === 'rejected');
         return [
           {
             approved_cas_miss: approved.filter((r) => isRefundCasMissMarker(r.last_error)).length,
@@ -607,6 +611,14 @@ class FakeRefundDb {
                 r.last_error === null &&
                 r.reviewed_at !== null &&
                 r.reviewed_at.getTime() < nowMs - 20 * 60 * 1000,
+            ).length,
+            rejected_cas_miss: rejected.filter((r) => isRefundCasMissMarker(r.last_error)).length,
+            rejected_unknown: rejected.filter((r) => isRefundUnknownMarker(r.last_error)).length,
+            approved_unknown_stale: approved.filter(
+              (r) =>
+                isRefundUnknownMarker(r.last_error) &&
+                r.reviewed_at !== null &&
+                r.reviewed_at.getTime() <= nowMs - 72 * 3_600_000,
             ).length,
           },
         ];
@@ -2690,32 +2702,100 @@ describe('⑬ 指标写点与注册面', () => {
     expect(await refundTotal('channel_fail')).toBe(1);
   });
 
-  it('payment_refund_unreconciled：approved+cas_miss / 无标记 approved 超 20min 两态计数（含 0/大小写/unknown 不计/其他状态不计）', async () => {
+  it('payment_refund_unreconciled：五态计数（approved cas_miss/no_marker、rejected cas_miss/unknown、超 72h approved unknown；含 0/大小写/边界/不计项）', async () => {
     const db = new FakeRefundDb();
     db.now = new Date('2026-10-06T04:00:00.000Z');
     const old = new Date(db.now.getTime() - 21 * 60 * 1000);
     const recent = new Date(db.now.getTime() - 19 * 60 * 1000);
+    const stale72 = new Date(db.now.getTime() - 72 * 3_600_000);
+    const stale73 = new Date(db.now.getTime() - 73 * 3_600_000);
+    const recent1h = new Date(db.now.getTime() - 3_600_000);
     db.seedRefund({ status: 'approved', last_error: 'cas_miss: x', reviewed_at: old });
     db.seedRefund({ status: 'approved', last_error: 'CAS_MISS: upper', reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: 'cas_miss: no-review', reviewed_at: null });
     db.seedRefund({ status: 'approved', last_error: null, reviewed_at: old });
     db.seedRefund({ status: 'approved', last_error: null, reviewed_at: recent });
     db.seedRefund({ status: 'approved', last_error: 'unknown: y', reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: 'unknown: at-72h', reviewed_at: stale72 });
+    db.seedRefund({ status: 'approved', last_error: 'UNKNOWN: stale', reviewed_at: stale73 });
+    db.seedRefund({ status: 'approved', last_error: 'unknown: recent', reviewed_at: recent1h });
     db.seedRefund({ status: 'pending', last_error: null, reviewed_at: old });
+    db.seedRefund({ status: 'pending', last_error: 'unknown: pending', reviewed_at: old });
     db.seedRefund({ status: 'rejected', last_error: 'cas_miss: z', reviewed_at: old });
-    db.seedRefund({ status: 'approved', last_error: 'cas_miss: no-review', reviewed_at: null });
+    db.seedRefund({ status: 'rejected', last_error: 'CAS_MISS: upper', reviewed_at: old });
+    db.seedRefund({ status: 'rejected', last_error: 'unknown: rej', reviewed_at: old });
+    db.seedRefund({ status: 'rejected', last_error: 'UNKNOWN: rej-upper', reviewed_at: old });
+    db.seedRefund({ status: 'rejected', last_error: null, reviewed_at: old });
+    db.seedRefund({ status: 'rejected', last_error: '渠道明确失败', reviewed_at: old });
+    db.seedRefund({ status: 'refunded', last_error: 'cas_miss: refunded-not-count', reviewed_at: old });
     const svc = makeService(db);
     await svc.refreshRefundGauges();
     const values = (await paymentRefundUnreconciled.get()).values;
     const byState = Object.fromEntries(values.map((v) => [v.labels.state, v.value]));
-    expect(byState).toEqual({ approved_cas_miss: 3, approved_no_marker: 1 });
-    expect((await paymentRefundUnreconciled.get()).help).toContain('approved_cas_miss');
-    expect((await paymentRefundUnreconciled.get()).help).toContain('approved_no_marker');
+    expect(byState).toEqual({
+      approved_cas_miss: 3,
+      approved_no_marker: 1,
+      rejected_cas_miss: 2,
+      rejected_unknown: 2,
+      approved_unknown_stale: 2,
+    });
+    const help = (await paymentRefundUnreconciled.get()).help;
+    for (const state of [
+      'approved_cas_miss',
+      'approved_no_marker',
+      'rejected_cas_miss',
+      'rejected_unknown',
+      'approved_unknown_stale',
+    ]) {
+      expect(help).toContain(state);
+    }
 
-    // 清空两态：刷新后归 0（系列仍在）
+    // 清空五态：刷新后归 0（系列仍在）
     db.rows.length = 0;
     await svc.refreshRefundGauges();
     const zero = Object.fromEntries((await paymentRefundUnreconciled.get()).values.map((v) => [v.labels.state, v.value]));
-    expect(zero).toEqual({ approved_cas_miss: 0, approved_no_marker: 0 });
+    expect(zero).toEqual({
+      approved_cas_miss: 0,
+      approved_no_marker: 0,
+      rejected_cas_miss: 0,
+      rejected_unknown: 0,
+      approved_unknown_stale: 0,
+    });
+  });
+
+  it('REFUND_UNRECONCILED_STATS_SQL 严格读：0 行/负数/非安全整数由直接 refreshRefundGauges 抛出（容错在调用点）', async () => {
+    for (const [rows, message] of [
+      [[], '应恰回一行'],
+      [
+        [
+          {
+            approved_cas_miss: -1,
+            approved_no_marker: 0,
+            rejected_cas_miss: 0,
+            rejected_unknown: 0,
+            approved_unknown_stale: 0,
+          },
+        ],
+        '计数不得为负',
+      ],
+      [
+        [
+          {
+            approved_cas_miss: 1.5,
+            approved_no_marker: 0,
+            rejected_cas_miss: 0,
+            rejected_unknown: 0,
+            approved_unknown_stale: 0,
+          },
+        ],
+        '不是安全整数',
+      ],
+    ] as const) {
+      const db = new FakeRefundDb();
+      db.unreconciledStatsOverride = rows as unknown as Array<Record<string, unknown>>;
+      const svc = makeService(db);
+      await expect(svc.refreshRefundGauges()).rejects.toThrow(message);
+    }
   });
 
   it('gauge 刷新容错（第十五批）：apply/review approve/reject 已提交结果不因统计读失败而 500，error 日志含 context，下次刷新纠正', async () => {
