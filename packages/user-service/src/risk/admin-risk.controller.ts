@@ -35,7 +35,7 @@ import { DeviceBindingsService } from './device-bindings.service';
  *  - `POST   /api/admin/risk/actions`      —— 五动作（写面；actor fail-closed 在 guard）。
  *  - `GET    /api/admin/risk/actions(.csv)` —— 审计读口 + CSV 变体（BOM/消毒/附件名）。
  *  - `DELETE /api/admin/risk/users/:userId/device-binding` —— 设备绑定片：人工解绑（写面）。
- *  - `DELETE /api/admin/risk/users/:userId/device-unbind-marker` —— 第十四批：清除旧设备解绑标记（只 DEL risk:unbind；写面；审计 unbind_clear）。
+ *  - `DELETE /api/admin/risk/users/:userId/device-unbind-marker` —— 第十四批：清除旧设备解绑标记（只 DEL risk:unbind；写面；审计 unbind_clear；第十五批审计 detail 增 outcome attempted/cleared/del_failed，响应仍 200 `{ok:true}`）。
  *
  * 授权 = 网关 policy（T7 的 P-r1..r4 + 设备绑定片 P-r5 + 第十四批 P-r6）；服务侧只认 `X-Admin: 1` +
  * 写面 `X-Admin-Actor`（`XAdminGuard`，风控 T6 已扩展为写面扩强版——DELETE 自动落写面）。
@@ -352,9 +352,10 @@ export class AdminRiskController {
   }
 
   /**
-   * 第十四批：清除解绑标记（只 DEL `risk:unbind:{userId}`；不删绑行/不改 `risk:binding`/不动令牌/不 revokeAll）。
-   * 无标记幂等 no-op 200；先写 `risk_actions(unbind_clear, detail={previousDeviceId, readFailed})` 审计（失败 500 不 DEL），
-   * 再 DEL（失败 warn 不翻错，仍 200 `{ok:true}`）。
+   * 第十四批 + 第十五批：清除解绑标记（只 DEL `risk:unbind:{userId}`；不删绑行/不改 `risk:binding`/不动令牌/不 revokeAll）。
+   * 无标记幂等 no-op 200；先写 `risk_actions(unbind_clear, detail={previousDeviceId, readFailed, outcome:'attempted'})` 审计
+   * （失败 500 不 DEL），再 DEL（失败 warn 不翻错，outcome del_failed；成功 cleared）并按 insertId 回填 detail
+   * （UPDATE 失败/0 行/缺 id 只 warn 保留 attempted）；响应仍 200 `{ok:true}`。
    */
   @Delete('users/:userId/device-unbind-marker')
   @HttpCode(200)
