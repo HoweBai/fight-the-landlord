@@ -63,6 +63,7 @@ import {
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
   DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL,
+  READ_UNBIND_MARKER_LUA,
   RISK_UNBIND_TTL_MS,
   riskBindingKey,
   riskUnbindKey,
@@ -603,7 +604,7 @@ class FakeRiskAdminDb {
 // ─── FakeRedis ──────────────────────────────────────────────────────────────
 
 interface RedisCall {
-  op: 'set' | 'get' | 'del' | 'mget' | 'exists' | 'publish' | 'pttl';
+  op: 'set' | 'get' | 'del' | 'mget' | 'exists' | 'publish' | 'pttl' | 'eval';
   key: string;
   args: unknown[];
 }
@@ -668,6 +669,20 @@ class FakeRedis {
     if (this.failPttl) throw new Error('redis down（仿真：pttl 失败）');
     if (!this.store.has(key)) return -2;
     return this.ttlByKey.get(key) ?? -1;
+  }
+
+  async eval(script: string, numKeys: number, ...rest: unknown[]): Promise<unknown> {
+    const key = String(rest[0] ?? '');
+    this.calls.push({ op: 'eval', key, args: [script, numKeys, ...rest] });
+    this.sharedLog.push(`redis:eval:${key}`);
+    if (script !== READ_UNBIND_MARKER_LUA) {
+      throw new Error(`FakeRedis：未识别的 eval 脚本：${script.slice(0, 60)}`);
+    }
+    if (this.failGet) throw new Error('redis down（仿真：get 失败）');
+    if (!this.store.has(key)) return [0, '', -2, 1, ''];
+    const value = this.store.get(key) ?? '';
+    if (this.failPttl) return [1, value, -1, 0, 'redis down（仿真：pttl 失败）'];
+    return [1, value, this.ttlByKey.get(key) ?? -1, 1, ''];
   }
 
   async mget(...keys: string[]): Promise<Array<string | null>> {
@@ -2220,10 +2235,14 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(redis.store.has(riskUnbindKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'))).toBe(false);
     expect(redis.calls.some((c) => c.op === 'publish')).toBe(false);
-    const pttlIdx = redis.calls.findIndex((c) => c.op === 'pttl' && c.key === riskUnbindKey('u-A'));
+    const evalIdx = redis.calls.findIndex((c) => c.op === 'eval' && c.key === riskUnbindKey('u-A'));
     const delIdx = redis.calls.findIndex((c) => c.op === 'del' && c.key === riskUnbindKey('u-A'));
-    expect(pttlIdx).toBeGreaterThanOrEqual(0);
-    expect(delIdx).toBeGreaterThan(pttlIdx);
+    expect(evalIdx).toBeGreaterThanOrEqual(0);
+    expect(delIdx).toBeGreaterThan(evalIdx);
+    expect(redis.calls[evalIdx]!.args[0]).toBe(READ_UNBIND_MARKER_LUA);
+    // 标记读取走单段 eval（不再独立 get/pttl）
+    expect(redis.calls.some((c) => c.op === 'get' && c.key === riskUnbindKey('u-A'))).toBe(false);
+    expect(redis.calls.some((c) => c.op === 'pttl' && c.key === riskUnbindKey('u-A'))).toBe(false);
     const audit = db.actionsOf('u-A');
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({

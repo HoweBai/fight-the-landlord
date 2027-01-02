@@ -48,6 +48,30 @@ export const DEVICE_UNBIND_AUDIT_INSERT_SQL =
 export const DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL =
   "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'unbind_clear', ?, NULL, NULL, ?)";
 
+/**
+ * 第十五批：解绑标记单段原子读（get + pttl 一次返回，消除两跳过期/覆盖竞态）。
+ * 返回 `{found, value, ttl, pttlOk, pttlErr}`：found=0 键不存在；pttlOk=0 表示 pttl 调用抛错
+ * （ttl 置 -1、pttlErr 为错误串；调用侧保留 deviceId + remainingTtlMs null，readFailed=false）；
+ * get 遇到 wrongtype 等由 Redis 抛错 ⇒ eval 异常 ⇒ readFailed=true（语义同旧非字符串分支）。
+ */
+export const READ_UNBIND_MARKER_LUA =
+  "local v = redis.call('get', KEYS[1]); if not v then return {0, '', -2, 1, ''} end; local ok, t = pcall(redis.call, 'pttl', KEYS[1]); if not ok then return {1, v, -1, 0, tostring(t)} end; return {1, v, t, 1, ''}";
+
+function strictInt01(value: unknown): number | null {
+  if (value === 0 || value === 1) return value;
+  if (value === '0' || value === '1') return Number(value);
+  return null;
+}
+
+function strictSafeInt(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? value : null;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
 /** 11005 文案（与 protocol §11.2 码义逐字；客户端 net/errors 同族文案）。 */
 const DEVICE_MISMATCH_MESSAGE = '账号已绑定其他设备';
 
@@ -189,29 +213,48 @@ export class DeviceBindingsService {
     return { previousDeviceId };
   }
 
-  /** 管理面只读：解绑标记（旧设备 + 剩余 TTL；无/读失败 ⇒ null；pttl 失败/-1/0 ⇒ remainingTtlMs null）。 */
+  /** 管理面只读：解绑标记（旧设备 + 剩余 TTL；无/读失败 ⇒ null；pttl 失败/-1/0 ⇒ remainingTtlMs null；单段 Lua 原子读）。 */
   async getUnbindMarker(userId: string): Promise<{ deviceId: string; remainingTtlMs: number | null } | null> {
     const { existing } = await this.readUnbindMarker(userId);
     return existing;
   }
 
-  /** 读解绑标记并区分读失败（`get` 抛错或返回非串 ⇒ readFailed=true，管理清除继续尝试 DEL+审计；`pttl` 失败不算 readFailed，仍返回 deviceId + remainingTtlMs:null）。 */
+  /**
+   * 读解绑标记并区分读失败（第十五批：单段 Lua `get + pttl` 一次返回）。
+   * `readFailed=true`：eval 抛错（含 wrongtype）/ 返回非字符串 value / 畸形返回；
+   * `pttl` 失败（pttlOk=0）不算 readFailed：warn 含原因，仍返回 deviceId + remainingTtlMs:null。
+   * 空串 `''` 属字符串，按旧语义返回 `{deviceId:''}`。
+   */
   private async readUnbindMarker(userId: string): Promise<{
     existing: { deviceId: string; remainingTtlMs: number | null } | null;
     readFailed: boolean;
   }> {
+    const key = riskUnbindKey(userId);
     try {
-      const raw = await this.redis.get(riskUnbindKey(userId));
-      if (raw === null) return { existing: null, readFailed: false };
+      const res: unknown = await this.redis.eval(READ_UNBIND_MARKER_LUA, 1, key);
+      if (!Array.isArray(res) || res.length < 5) {
+        this.logger.warn(`unbind marker read failed for userId=${userId} (malformed eval response)`);
+        return { existing: null, readFailed: true };
+      }
+      const found = strictInt01(res[0]);
+      const pttlOk = strictInt01(res[3]);
+      if (found === null || pttlOk === null) {
+        this.logger.warn(`unbind marker read failed for userId=${userId} (malformed eval response)`);
+        return { existing: null, readFailed: true };
+      }
+      if (found === 0) return { existing: null, readFailed: false };
+      const raw = res[1];
       if (typeof raw !== 'string') {
         this.logger.warn(`unbind marker read failed for userId=${userId} (non-string value)`);
         return { existing: null, readFailed: true };
       }
-      let ttl = -1;
-      try {
-        ttl = await this.redis.pttl(riskUnbindKey(userId));
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
+      const ttl = strictSafeInt(res[2]);
+      if (ttl === null) {
+        this.logger.warn(`unbind marker read failed for userId=${userId} (malformed eval response)`);
+        return { existing: null, readFailed: true };
+      }
+      if (pttlOk === 0) {
+        const reason = typeof res[4] === 'string' && res[4].length > 0 ? res[4] : 'unknown';
         this.logger.warn(`unbind marker pttl failed for userId=${userId} (remaining TTL unknown): ${reason}`);
       }
       if (ttl === -2) return { existing: null, readFailed: false };
