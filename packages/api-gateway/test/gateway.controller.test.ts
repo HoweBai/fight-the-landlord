@@ -2070,6 +2070,24 @@ describe('GatewayController（风控 T7：管理面风控路由登记 + query �
     );
   });
 
+  it('DELETE /api/admin/risk/users/:userId/device-unbind-marker：打到 user-service；参数编码（R75）、无 body、身份头转出', async () => {
+    const { controller, proxy } = make();
+
+    await controller.adminRiskClearDeviceUnbindMarker(
+      'a/b',
+      res,
+      req('/api/admin/risk/users/a%2Fb/device-unbind-marker', { headers: { ...INJECTED } }),
+    );
+
+    expect(proxy.forwardToUserSvc).toHaveBeenCalledWith(
+      'DELETE',
+      '/api/admin/risk/users/a%2Fb/device-unbind-marker',
+      null,
+      res,
+      { admin: true, adminActor: 'admin', adminRole: 'operator' },
+    );
+  });
+
   it('🔴 未知 query 键 ⇒ 400 借 10001「未知查询参数：<key>」，且**不发起**下游请求', async () => {
     const listCases: Array<[string, (c: GatewayController, r: unknown) => Promise<unknown>]> = [
       ['/api/admin/risk/reviews', (c, r) => c.adminRiskReviews(res, r)],
@@ -2197,6 +2215,13 @@ describe('GatewayController（③ T5：真 Nest app —— 管理面路由登记
         'user',
         'DELETE',
         '/api/admin/risk/users/u-abc-123/device-binding',
+      ],
+      [
+        '/api/admin/risk/users/u-abc-123/device-unbind-marker',
+        { method: 'DELETE' },
+        'user',
+        'DELETE',
+        '/api/admin/risk/users/u-abc-123/device-unbind-marker',
       ],
       // 支付配置管理化 T7：pay-channel 三路由（下游 = config-service；写面授权在 policy P-c1/P-c2）
       ['/api/admin/pay-channel', {}, 'config', 'GET', '/api/admin/pay-channel'],

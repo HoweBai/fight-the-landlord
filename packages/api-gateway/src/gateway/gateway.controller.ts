@@ -1393,6 +1393,19 @@ export class GatewayController {
     );
   }
 
+  /** 第十四批：清除解绑标记（policy P-r6：super_admin|operator；只 DEL risk:unbind，不删绑行/不动令牌）。 */
+  @Delete('admin/risk/users/:userId/device-unbind-marker')
+  @HttpCode(200)
+  async adminRiskClearDeviceUnbindMarker(@Param('userId') userId: string, @Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToUserSvc(
+      'DELETE',
+      `/api/admin/risk/users/${encodeURIComponent(userId)}/device-unbind-marker`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
   // 支付片 T12（规格 §2.4.2 / §2.7.2）：管理面支付路由（下游 = **payment-service**；
   // 授权 = 网关 policy **P-p1..P-p7** —— 读四条显式登记在 P8 之前、写三条 super_admin|finance）。
   // 本控制器只做「路由 + query 白名单 + 路径参数编码 + 转发形状」；业务/契约的单一真源在

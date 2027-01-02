@@ -252,6 +252,51 @@ describe('authorizeAdmin（P1–P9 显式枚举，按序首个命中；输入为
       expect(check('DELETE', '/API/ADMIN/RISK/USERS/u-1/DEVICE-BINDING', 'operator')).toBe(true);
       expect(check('DELETE', '/API/ADMIN/RISK/USERS/u-1/DEVICE-BINDING', 'viewer')).toBe(false);
     });
+
+    // ─── 第十四批 P-r6：DELETE /api/admin/risk/users/:userId/device-unbind-marker ──────
+    it('P-r6 正例：清除解绑标记端点 ⇒ super_admin | operator（两角色 true，两角色 false）', () => {
+      for (const role of ['super_admin', 'operator']) {
+        expect(
+          check('DELETE', '/api/admin/risk/users/u-abc-123/device-unbind-marker', role),
+          role,
+        ).toBe(true);
+      }
+      for (const role of ['viewer', 'finance']) {
+        expect(
+          check('DELETE', '/api/admin/risk/users/u-abc-123/device-unbind-marker', role),
+          role,
+        ).toBe(false);
+      }
+    });
+
+    it('P-r6 严格单段形状闸：多段/空段/裸 users/多余尾段/后缀混淆全落 P9；尾斜杠归一/大小写折叠/GET 落点', () => {
+      const negatives = [
+        '/api/admin/risk/users/device-unbind-marker',
+        '/api/admin/risk/users/a/b/device-unbind-marker',
+        '/api/admin/risk/users//device-unbind-marker',
+        '/api/admin/risk/users/u/device-unbind-marker/extra',
+        '/api/admin/risk/users/u/device-binding/device-unbind-marker',
+        '/api/admin/risk/users/u/device-unbind',
+      ];
+      for (const path of negatives) {
+        for (const role of FOUR_ROLES) {
+          expect(check('DELETE', path, role), `DELETE ${path} ${role}`).toBe(false);
+        }
+      }
+      const slashed = '/api/admin/risk/users/u-abc-123/device-unbind-marker/';
+      expect(check('DELETE', slashed, 'super_admin')).toBe(false);
+      expect(check('DELETE', normalizeAdminPath(slashed), 'operator')).toBe(true);
+      expect(check('DELETE', '/API/ADMIN/RISK/USERS/u-1/DEVICE-UNBIND-MARKER', 'operator')).toBe(true);
+      expect(check('DELETE', '/API/ADMIN/RISK/USERS/u-1/DEVICE-UNBIND-MARKER', 'viewer')).toBe(false);
+      // GET 同路径落 P-r2 读面（viewer false / operator true）；POST/PUT 落 P9
+      expect(check('GET', '/api/admin/risk/users/u-1/device-unbind-marker', 'viewer')).toBe(false);
+      expect(check('GET', '/api/admin/risk/users/u-1/device-unbind-marker', 'operator')).toBe(true);
+      for (const method of ['POST', 'PUT', 'PATCH']) {
+        for (const role of FOUR_ROLES) {
+          expect(check(method, '/api/admin/risk/users/u-1/device-unbind-marker', role), `${method} ${role}`).toBe(false);
+        }
+      }
+    });
   });
 
   it('P9：其余非 GET（未登记写路径）⇒ 403 fail-closed（四角色全拒）', () => {

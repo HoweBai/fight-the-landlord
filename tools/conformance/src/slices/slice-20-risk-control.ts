@@ -660,6 +660,8 @@ interface RiskUserDetail {
   devices: Array<{ deviceId: string; firstSeenAt: number; lastSeenAt: number; others: unknown[] }>;
   entries: RiskEntry[];
   hits: { sameIp: number; sameDevice: number };
+  binding: { deviceId: string; boundAt: number } | null;
+  unbindMarker: { deviceId: string; remainingTtlMs: number | null } | null;
 }
 
 interface RiskActionRow {
@@ -957,11 +959,11 @@ export async function runSlice20(): Promise<Checks> {
     );
     checks.that(
       fieldSetViolations(Object.keys(g3Poll.last.body?.data ?? {}).sort(), [
-        // `binding`（device-binding 86425de 追加的详情聚合：{deviceId,boundAt}|null）—— 与上条同因，
-        // 该合并未同步本断言，T9 全序抓出。
-        'accountStatus', 'bannedFlagPresent', 'binding', 'devices', 'entries', 'hits', 'limitSource', 'stats', 'userId',
+        // `binding`（device-binding 86425de 追加的详情聚合：{deviceId,boundAt}|null）；
+        // `unbindMarker`（第十四批：解绑后旧设备拒绝标记 {deviceId,remainingTtlMs}|null）。
+        'accountStatus', 'bannedFlagPresent', 'binding', 'devices', 'entries', 'hits', 'limitSource', 'stats', 'unbindMarker', 'userId',
       ]).length === 0,
-      `③ 详情键集恰九（§2.8 第二行 + 终审 F2 的 bannedFlagPresent + 设备绑定片 binding）—— 实际 ${JSON.stringify(Object.keys(g3Poll.last.body?.data ?? {}).sort())}`,
+      `③ 详情键集恰十（§2.8 第二行 + 终审 F2 的 bannedFlagPresent + 设备绑定片 binding + 第十四批 unbindMarker）—— 实际 ${JSON.stringify(Object.keys(g3Poll.last.body?.data ?? {}).sort())}`,
     );
     checks.that(
       g3Poll.last.body?.data?.accountStatus === 'active' && g3Poll.last.body?.data?.limitSource === null,

@@ -348,6 +348,15 @@ export function authorizeAdmin(opts: { method: string; normPath: string; role: s
     return allows('super_admin', 'operator');
   }
 
+  // P-r6（第十四批）：DELETE /api/admin/risk/users/:userId/device-unbind-marker
+  // 严格单段 userId（同 P14 reset-password 先例；不复用 isPayActionPath——其放行多段 userId）⇒ super_admin | operator
+  if (
+    method === 'DELETE' &&
+    /^\/api\/admin\/risk\/users\/[^/]+\/device-unbind-marker$/.test(p)
+  ) {
+    return allows('super_admin', 'operator');
+  }
+
   // ─── 支付片 T12（规格 §0.3-⚙️10）：P-p5..P-p7（写三条）──────────────────
   // 前缀 + 固定后缀面（`:refundNo`/`:withdrawNo` 是单段路径参数；后缀区分动作；
   // **不得**通配 `/api/admin/pay/refunds/` 整个前缀——那会顺带放行以后新增的未登记写端点）。
