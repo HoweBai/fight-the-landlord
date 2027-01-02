@@ -297,6 +297,15 @@ export interface AdminPayReviewRequest {
   note?: string;
 }
 
+/**
+ * ④ `POST /api/admin/pay/refunds/:refundNo/review` 请求（第十五批：reject 命中 `unknown:` 标记须显式确认；
+ * 提现审仍用 `AdminPayReviewRequest`，不含本字段）。
+ */
+export interface AdminPayRefundReviewRequest extends AdminPayReviewRequest {
+  /** 管理员已核对渠道后台并确认承担 `unknown:` 驳回风险（仅 refund reject 生效；须布尔）。 */
+  confirmUnknownRisk?: boolean;
+}
+
 /** ④ `POST /api/admin/pay/refunds/:refundNo/review` 响应（「200 返回实际态」——渠道失败停留 `approved`）。 */
 export interface AdminPayRefundReviewResponse {
   refundNo: string;

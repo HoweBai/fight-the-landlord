@@ -1077,6 +1077,23 @@ describe('⑥ review/confirm（真 Nest 管线 + node:http）：200 / 401 / 409+
       expect(body.data.refundNo).toBe('rf_1');
       expect(body.data.status).toBe('rejected');
       expect(svcs.refunds.review).toHaveBeenCalledWith(ADMIN, 'rf_1', { action: 'reject', note: '证据不足' });
+
+      // 第十五批：confirmUnknownRisk 字段原样透传（controller 不剥离）。
+      const res2 = await httpCall(port, '/api/admin/pay/refunds/rf_2/review', {
+        method: 'POST',
+        headers: AUTH,
+        body: JSON.stringify({
+          action: 'reject',
+          note: '已核未退',
+          confirmUnknownRisk: true,
+        }),
+      });
+      expect(res2.status).toBe(200);
+      expect(svcs.refunds.review).toHaveBeenCalledWith(ADMIN, 'rf_2', {
+        action: 'reject',
+        note: '已核未退',
+        confirmUnknownRisk: true,
+      });
     } finally {
       await app.close();
     }

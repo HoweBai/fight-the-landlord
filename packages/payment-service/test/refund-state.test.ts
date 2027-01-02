@@ -80,7 +80,9 @@ import {
   REFUND_HOLD_TO_PENDING_SQL,
   REFUND_LOCAL_WRITE_RETRY_BACKOFF_MS,
   REFUND_REJECT_CLAIM_SQL,
+  REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL,
   isRefundCasMissMarker,
+  isRefundUnknownMarker,
   REFUND_RETRY_BACKOFF_MS,
   REFUND_ROLLBACK_LAST_ERROR_SQL,
   REFUND_ROLLBACK_TO_REJECTED_SQL,
@@ -133,11 +135,14 @@ describe('① SQL 常量全文钉（规格 §3.3 状态机逐字；单测钉全�
     );
   });
 
-  it('审通过 claim（pending→approved，记审者）；审驳回 claim（pending|approved→rejecting）', () => {
+  it('审通过 claim（pending→approved，记审者）；审驳回 claim（pending|approved→rejecting；默认排除 cas_miss/unknown，确认后仅排除 cas_miss）', () => {
     expect(REFUND_APPROVE_SQL).toBe(
       "UPDATE `payment_refunds` SET `status`='approved', `reviewed_by`=?, `reviewed_at`=NOW(3), `review_note`=? WHERE `refund_no`=? AND `status`='pending'",
     );
     expect(REFUND_REJECT_CLAIM_SQL).toBe(
+      "UPDATE `payment_refunds` SET `status`='rejecting', `reviewed_by`=?, `reviewed_at`=NOW(3), `review_note`=? WHERE `refund_no`=? AND `status` IN ('pending','approved') AND (`last_error` IS NULL OR (`last_error` NOT LIKE 'cas_miss:%' AND `last_error` NOT LIKE 'unknown:%'))",
+    );
+    expect(REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL).toBe(
       "UPDATE `payment_refunds` SET `status`='rejecting', `reviewed_by`=?, `reviewed_at`=NOW(3), `review_note`=? WHERE `refund_no`=? AND `status` IN ('pending','approved') AND (`last_error` IS NULL OR `last_error` NOT LIKE 'cas_miss:%')",
     );
   });
@@ -189,6 +194,11 @@ describe('① SQL 常量全文钉（规格 §3.3 状态机逐字；单测钉全�
     expect(isRefundCasMissMarker('CAS_MISS: x')).toBe(true);
     expect(isRefundCasMissMarker('unknown: x')).toBe(false);
     expect(isRefundCasMissMarker(null)).toBe(false);
+    expect(isRefundUnknownMarker('unknown: x')).toBe(true);
+    expect(isRefundUnknownMarker('UNKNOWN: x')).toBe(true);
+    expect(isRefundUnknownMarker('cas_miss: x')).toBe(false);
+    expect(isRefundUnknownMarker(null)).toBe(false);
+    expect(isRefundUnknownMarker(123 as unknown as string)).toBe(false);
   });
 
   it('未解析 holding 占位 = T10 常量复用（提现/退款任一；不复制第二份）', () => {
@@ -473,6 +483,19 @@ class FakeRefundDb {
         return { affectedRows: 1 };
       }
       case REFUND_REJECT_CLAIM_SQL: {
+        const row = refundBy(params[2]);
+        if (!row) return { affectedRows: 0 };
+        if (this.beforeRejectClaim !== null) this.beforeRejectClaim(row);
+        if (!['pending', 'approved'].includes(row.status)) return { affectedRows: 0 };
+        if (isRefundCasMissMarker(row.last_error)) return { affectedRows: 0 };
+        if (isRefundUnknownMarker(row.last_error)) return { affectedRows: 0 };
+        row.status = 'rejecting';
+        row.reviewed_by = String(params[0]);
+        row.reviewed_at = new Date(nowMs);
+        row.review_note = params[1] === null ? null : String(params[1]);
+        return { affectedRows: 1 };
+      }
+      case REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL: {
         const row = refundBy(params[2]);
         if (!row) return { affectedRows: 0 };
         if (this.beforeRejectClaim !== null) this.beforeRejectClaim(row);
@@ -1672,6 +1695,217 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
       expect(apply).toHaveBeenCalledTimes(1);
       expect(apply.mock.calls[0]![0].refId).toBe(plainRow.refund_no);
     }
+  });
+
+  it('unknown 驳回（第十五批）：未确认 409/15009 行原态零 claim/零 rb；确认须非空 note 走 CONFIRMED+rb（成功保留 unknown）', async () => {
+    const db = new FakeRefundDb();
+    const approved = db.seedRefund({ status: 'approved', last_error: 'unknown: fetch failed' });
+    const pending = db.seedRefund({ status: 'pending', last_error: 'UNKNOWN: upper' });
+    const { client, apply } = makeClient();
+    const svc = makeService(db, client);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      for (const [row, marker] of [
+        [approved, 'unknown: fetch failed'],
+        [pending, 'UNKNOWN: upper'],
+      ] as const) {
+        const before = row.status;
+        await expect(svc.review(ADMIN, row.refund_no, { action: 'reject' })).rejects.toMatchObject({
+          code: ErrCode.PAY_STATE_CONFLICT,
+          message: expect.stringContaining('命中 unknown: 渠道结果未知线索'),
+        });
+        await expect(svc.review(ADMIN, row.refund_no, { action: 'reject' })).rejects.toMatchObject({
+          message: expect.stringContaining('请先核对支付宝商户后台后再显式确认'),
+        });
+        await expect(svc.review(ADMIN, row.refund_no, { action: 'reject' })).rejects.toMatchObject({
+          message: expect.stringContaining(`当前状态 ${before}`),
+        });
+        expect(row.status).toBe(before);
+        expect(row.active_slot).toBe(1);
+        expect(row.last_error).toBe(marker);
+        expect(row.reviewed_by).toBeNull();
+      }
+      expect(apply).not.toHaveBeenCalled();
+      expect(await refundTotal('rejected')).toBeUndefined();
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_SQL)).toHaveLength(0);
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(0);
+
+      // D1b：confirm=true 时 note 缺失/空串/空白均 400，行原态、零 claim/零 rb。
+      for (const note of [undefined, '', '   '] as const) {
+        await expect(
+          svc.review(ADMIN, approved.refund_no, {
+            action: 'reject',
+            ...(note === undefined ? {} : { note }),
+            confirmUnknownRisk: true,
+          }),
+        ).rejects.toMatchObject({
+          code: ErrCode.BAD_PARAM,
+          message: '驳回命中 unknown: 标记须填写核对说明（note 非空）',
+        });
+        expect(approved.status).toBe('approved');
+        expect(approved.last_error).toBe('unknown: fetch failed');
+        expect(approved.reviewed_by).toBeNull();
+      }
+      expect(apply).not.toHaveBeenCalled();
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(0);
+
+      errSpy.mockClear();
+      const res = await svc.review(ADMIN, approved.refund_no, {
+        action: 'reject',
+        note: '已核支付宝商户后台，该笔未退款',
+        confirmUnknownRisk: true,
+      });
+      expect(res).toEqual({ refundNo: approved.refund_no, status: 'rejected' });
+      expect(approved.status).toBe('rejected');
+      expect(approved.active_slot).toBeNull();
+      expect(approved.last_error).toBe('unknown: fetch failed');
+      expect(approved.review_note).toBe('已核支付宝商户后台，该笔未退款');
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(apply.mock.calls[0]![0].actionId).toBe(`refund_rb:${approved.refund_no}`);
+      expect(await refundTotal('rejected')).toBe(1);
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(1);
+      const logs = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logs).toContain('显式确认 unknown: 风险驳回');
+      expect(logs).toContain(approved.refund_no);
+      expect(logs).toContain(ADMIN);
+      expect(logs).toContain('note=已填');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('unknown 确认驳回 rb 失败 ⇒ rejecting + last_error 被回滚摘要覆盖（unknown 丢失）；循环⑦可重试收敛', async () => {
+    const db = new FakeRefundDb();
+    const row = db.seedRefund({ status: 'approved', last_error: 'unknown: fetch failed' });
+    const { client, apply } = makeClient({
+      apply: async () => {
+        throw new CurrencyServiceError(ErrCode.UPSTREAM_UNAVAILABLE, '服务暂时不可用，请稍后重试');
+      },
+    });
+    const svc = makeService(db, client);
+    const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+    try {
+      const res = await svc.review(ADMIN, row.refund_no, {
+        action: 'reject',
+        note: '已核未退',
+        confirmUnknownRisk: true,
+      });
+      expect(res.status).toBe('rejecting');
+      expect(row.status).toBe('rejecting');
+      expect(row.active_slot).toBe(1);
+      expect(row.last_error).toBe('服务暂时不可用，请稍后重试');
+      expect(row.last_error!.startsWith('unknown:')).toBe(false);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(await refundTotal('rejected')).toBe(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+    // 覆盖后不再带 unknown/cas_miss 标记 ⇒ 循环⑦正常拾取并收敛。
+    const { client: client2 } = makeClient();
+    const svc2 = makeService(db, client2);
+    expect(await svc2.rollbackRecovery()).toBe(1);
+    expect(row.status).toBe('rejected');
+    expect(row.active_slot).toBeNull();
+  });
+
+  it('unknown 预读后竞态（hook）：未确认 STRICT 拦 unknown、确认放行；cas_miss 无论确认均拦', async () => {
+    // 未确认 + hook 写 unknown ⇒ STRICT claim 0 ⇒ 15009 unknown。
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'approved', last_error: null });
+      db.beforeRejectClaim = (target) => {
+        target.last_error = 'unknown: 并发写入';
+      };
+      const { client, apply } = makeClient();
+      const svc = makeService(db, client);
+      await expect(svc.review(ADMIN, row.refund_no, { action: 'reject' })).rejects.toMatchObject({
+        code: ErrCode.PAY_STATE_CONFLICT,
+        message: expect.stringContaining('命中 unknown: 渠道结果未知线索'),
+      });
+      expect(row.status).toBe('approved');
+      expect(row.last_error).toBe('unknown: 并发写入');
+      expect(apply).not.toHaveBeenCalled();
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_SQL)).toHaveLength(1);
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(0);
+    }
+    // 确认 + hook 写 unknown ⇒ CONFIRMED 放行（显式确认语义）⇒ rejected。
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'approved', last_error: null });
+      const hook = vi.fn((target: FakeRefundRow) => {
+        target.last_error = 'unknown: 并发写入';
+      });
+      db.beforeRejectClaim = hook;
+      const { client, apply } = makeClient();
+      const svc = makeService(db, client);
+      const res = await svc.review(ADMIN, row.refund_no, {
+        action: 'reject',
+        note: '已核未退',
+        confirmUnknownRisk: true,
+      });
+      expect(res.status).toBe('rejected');
+      expect(row.status).toBe('rejected');
+      expect(row.last_error).toBe('unknown: 并发写入');
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(1);
+    }
+    // hook 写 cas_miss：无论是否确认均 15009 cas_miss。
+    for (const confirm of [false, true]) {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'approved', last_error: null });
+      db.beforeRejectClaim = (target) => {
+        target.last_error = 'cas_miss: 并发写入';
+      };
+      const { client, apply } = makeClient();
+      const svc = makeService(db, client);
+      await expect(
+        svc.review(ADMIN, row.refund_no, {
+          action: 'reject',
+          ...(confirm ? { note: '已核未退', confirmUnknownRisk: true } : {}),
+        }),
+      ).rejects.toMatchObject({
+        code: ErrCode.PAY_STATE_CONFLICT,
+        message: expect.stringContaining('命中 cas_miss 对账线索'),
+      });
+      expect(row.status).toBe('approved');
+      expect(row.last_error).toBe('cas_miss: 并发写入');
+      expect(apply).not.toHaveBeenCalled();
+    }
+  });
+
+  it('unknown 驳回字段/正常路径边界：confirm 非布尔 400；false=未确认；approve 带 unknown 不变；无标记行带 confirm 正常驳回', async () => {
+    const db = new FakeRefundDb();
+    const unknown = db.seedRefund({ status: 'approved', last_error: 'unknown: x' });
+    const normal = db.seedRefund({ status: 'pending', last_error: null });
+    const approveRow = db.seedRefund({ status: 'pending', last_error: 'unknown: x' });
+    const { client } = makeClient();
+    const { channel } = makeChannel();
+    const svc = makeService(db, client, channel);
+    for (const bad of ['true', 1, null] as const) {
+      await expect(
+        svc.review(ADMIN, unknown.refund_no, { action: 'reject', confirmUnknownRisk: bad as unknown }),
+      ).rejects.toMatchObject({
+        code: ErrCode.BAD_PARAM,
+        message: 'confirmUnknownRisk 必须是布尔值',
+      });
+      expect(unknown.status).toBe('approved');
+    }
+    await expect(
+      svc.review(ADMIN, unknown.refund_no, { action: 'reject', confirmUnknownRisk: false }),
+    ).rejects.toMatchObject({ code: ErrCode.PAY_STATE_CONFLICT });
+    expect(unknown.status).toBe('approved');
+
+    // approve 带 unknown 行为不变（渠道成功 ⇒ refunded）
+    const approved = await svc.review(ADMIN, approveRow.refund_no, { action: 'approve' });
+    expect(approved.status).toBe('refunded');
+
+    // 无标记普通行即便带 confirm:true 也正常驳回
+    const res = await svc.review(ADMIN, normal.refund_no, {
+      action: 'reject',
+      confirmUnknownRisk: true,
+    });
+    expect(res.status).toBe('rejected');
   });
 
   it('CAS 失手重复写不覆盖既有 cas_miss 线索（守卫 SQL 行为）', async () => {
