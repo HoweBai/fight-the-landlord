@@ -413,3 +413,5 @@ CREATE TABLE IF NOT EXISTS `risk_actions` (
 - **v1.1.6**（2026-10-05）：**波 2 核验回填**——§5.4 存量令牌窗口与 R8 的「全断」措辞订正（新对局入口全拦 / 存量对局自然推进 / 断线即出局）。**设计仍为冻结态**。
 - **v1.1.7**（2026-10-05）：**opus 终审回填**——§5.2 `open` 行护 manual 旗（终审 F1：先读旗现值；manual ⇒ 仅迁条目、旗与 handled_* 不动、零审计；决策读=失败照抛）。**设计仍为冻结态**。
 - **v1.1.8**（2026-10-05）：**终审核验回填 3 处**——§5.2 散文行与表行对齐（F1 同口径）· §5.5 「每次迁移=一行」补 KEEP_HANDLER 零审计例外 · §7 旗读三类定稿。**设计仍为冻结态**。
+
+**【2027-01-03 第十五批注记 · 设备解绑标记读取与清除审计】**`risk:unbind:{userId}` 读取改单段 Lua（`READ_UNBIND_MARKER_LUA`：get+pcall pttl；空串按旧语义、get/wrongtype/非串/畸形 ⇒ readFailed、pttl 失败 ⇒ deviceId+remainingTtlMs null+warn 含原因；无新键）；`unbind_clear` 审计 detail 增 `outcome`（INSERT attempted → DEL → 按 insertId UPDATE cleared/del_failed；UPDATE 失败/0 行/缺 insertId 只 warn 保留 attempted；INSERT 失败 500 不 DEL；服务端同请求回填 audit detail 为受控例外）；响应仍 200 `{ok:true}`、无标记 no-op/缺标记不 404/不删绑行/不改令牌/不 revokeAll 不变；滚动旧 pod 两跳/新 pod Lua 兼容。详见 `2027-01-03-batch15-refund-unknown-reconcile-unbind-audit-orphan-pending-design.md`。

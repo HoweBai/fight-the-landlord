@@ -409,7 +409,7 @@ const summaryCsvRow = (r: SummaryRow): unknown[] => [
 ];
 
 /* ------------------------------------------------------------------ *
- * 控制器（五端点；读面全角色——授权在网关，服务侧只认 X-Admin）
+ * 控制器（五端点；读面全角色——授权在网关，服务侧只认 X-Admin；第十五批：孤儿只读对账两路由经 policy P-w1 收窄为 super_admin|operator|finance，viewer 403）
  * ------------------------------------------------------------------ */
 
 const ORPHANS_CSV_HEADER = ['kind', 'owner_id', 'agent_id', 'balance', 'bound_at', 'updated_at', 'age_seconds'] as const;

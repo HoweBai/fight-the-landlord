@@ -550,3 +550,5 @@
 ### 代码审查记录（2026-12-31，独立 reviewer，范围 `0d723d8..HEAD`）
 
 结论：**Critical 0 / Important 0**；Minor 4 项（M1–M4，均为注释/文档措辞，交付前已修）：M1 subscriber 头注载荷说明补 `logout`/`jti`；M2 旧 spec D4 第七批注记改为「仅 `POST /api/admin/logout` 路径额外注入」；M3 本 spec §5 路径/头安全改为缺 `X-Admin` 401、缺登出内部身份头 503/10007；M4 `admin-policy.ts` 头注补 P14/P15。处置与核实通过项详见实现计划「代码审查记录」。
+
+**【2027-01-03 第十五批注记 · 设备解绑标记读取与清除审计】**`risk:unbind:{userId}` 读取改单段 Lua（`READ_UNBIND_MARKER_LUA`：get+pcall pttl；空串按旧语义、get/wrongtype/非串/畸形 ⇒ readFailed、pttl 失败 ⇒ deviceId+remainingTtlMs null+warn 含原因；无新键）；`unbind_clear` 审计 detail 增 `outcome`（INSERT attempted → DEL → 按 insertId UPDATE cleared/del_failed；UPDATE 失败/0 行/缺 insertId 只 warn 保留 attempted；INSERT 失败 500 不 DEL；服务端同请求回填 audit detail 为受控例外）；响应仍 200 `{ok:true}`、无标记 no-op/缺标记不 404/不删绑行/不改令牌/不 revokeAll 不变；滚动旧 pod 两跳/新 pod Lua 兼容。详见 `2027-01-03-batch15-refund-unknown-reconcile-unbind-audit-orphan-pending-design.md`。

@@ -417,3 +417,5 @@ P-r4: POST /api/admin/risk/actions          ⇒ super_admin | operator
 - **v1.1.6**（2026-10-05）：**波 2 核验回填 4 处**——⚙️5/R2/§2.13「全断」措辞订正与 F5 例外附注（R1/R2）· ⚙️19/§2.7-3 补 F2 旗写后置与 unban 源态放宽、§2.4-3 补封禁票撤出（R3）· reviewId 断言限定与 404 次序注（F6）。
 - **v1.1.7**（2026-10-05）：**opus 终审回填**——§2.5-3 open 分支护 manual 旗（终审 F1：先读旗现值、manual ⇒ 条目迁 throttled 旗与 handled_* 不动零审计；`KEEP_HANDLER`）· §2.6-5 旗读三类（+**决策读** = 失败照抛）· §2.8 详情 +`bannedFlagPresent`（终审 F2）· F3 口径（K1 文案覆盖 11003 全部可见面，客户端侧）· F4 台账七条已由 T12/F4 修复统一。
 - **v1.1.8**（2026-10-05）：**终审核验回填**——C17 行补 manual 旗例外限定（同 F1 口径）。
+
+**【2027-01-03 第十五批注记 · 设备解绑标记读取与清除审计】**`risk:unbind:{userId}` 读取改单段 Lua（`READ_UNBIND_MARKER_LUA`：get+pcall pttl；空串按旧语义、get/wrongtype/非串/畸形 ⇒ readFailed、pttl 失败 ⇒ deviceId+remainingTtlMs null+warn 含原因；无新键）；`unbind_clear` 审计 detail 增 `outcome`（INSERT attempted → DEL → 按 insertId UPDATE cleared/del_failed；UPDATE 失败/0 行/缺 insertId 只 warn 保留 attempted；INSERT 失败 500 不 DEL；服务端同请求回填 audit detail 为受控例外）；响应仍 200 `{ok:true}`、无标记 no-op/缺标记不 404/不删绑行/不改令牌/不 revokeAll 不变；滚动旧 pod 两跳/新 pod Lua 兼容。详见 `2027-01-03-batch15-refund-unknown-reconcile-unbind-audit-orphan-pending-design.md`。
