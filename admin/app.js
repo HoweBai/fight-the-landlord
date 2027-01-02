@@ -8314,7 +8314,8 @@ async function loadFinReconcile() {
 
 /** 孤儿只读对账查询串（第十四批：limit 固定 50；includeFresh 由复选框决定）。 */
 function orphansQuery() {
-  const includeFresh = $('rec-orphans-fresh').checked ? 'true' : 'false';
+  const freshEl = $('rec-orphans-fresh');
+  const includeFresh = freshEl && freshEl.checked ? 'true' : 'false';
   return `?limit=50&includeFresh=${includeFresh}`;
 }
 

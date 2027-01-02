@@ -19,14 +19,14 @@ const BINDINGS_BASE =
   'FROM `agent_bindings` b LEFT JOIN `users` u ON u.`id` = b.`owner_id` ' +
   'WHERE u.`id` IS NULL';
 const BINDINGS_FRESH =
-  ' AND b.`bound_at` < NOW(3) - INTERVAL 15 MINUTE';
+  ` AND b.\`bound_at\` < NOW(3) - INTERVAL ${ORPHAN_FRESH_WINDOW_MINUTES} MINUTE`;
 const BINDINGS_ORDER = ' ORDER BY b.`bound_at` DESC, b.`owner_id` ASC LIMIT ?';
 
 const BINDINGS_COUNT_BASE =
   'SELECT COUNT(*) AS `total` FROM `agent_bindings` b LEFT JOIN `users` u ON u.`id` = b.`owner_id` ' +
   'WHERE u.`id` IS NULL';
 const BINDINGS_COUNT_FRESH =
-  ' AND b.`bound_at` < NOW(3) - INTERVAL 15 MINUTE';
+  ` AND b.\`bound_at\` < NOW(3) - INTERVAL ${ORPHAN_FRESH_WINDOW_MINUTES} MINUTE`;
 
 const WALLETS_BASE =
   'SELECT a.`owner_id` AS `ownerId`, a.`balance` AS `balance`, a.`updated_at` AS `updatedAt`, ' +
@@ -34,14 +34,14 @@ const WALLETS_BASE =
   'FROM `currency_accounts` a LEFT JOIN `users` u ON u.`id` = a.`owner_id` ' +
   "WHERE a.`owner_type` = 'user' AND u.`id` IS NULL";
 const WALLETS_FRESH =
-  ' AND a.`updated_at` < NOW(3) - INTERVAL 15 MINUTE';
+  ` AND a.\`updated_at\` < NOW(3) - INTERVAL ${ORPHAN_FRESH_WINDOW_MINUTES} MINUTE`;
 const WALLETS_ORDER = ' ORDER BY a.`owner_id` ASC LIMIT ?';
 
 const WALLETS_COUNT_BASE =
   'SELECT COUNT(*) AS `total` FROM `currency_accounts` a LEFT JOIN `users` u ON u.`id` = a.`owner_id` ' +
   "WHERE a.`owner_type` = 'user' AND u.`id` IS NULL";
 const WALLETS_COUNT_FRESH =
-  ' AND a.`updated_at` < NOW(3) - INTERVAL 15 MINUTE';
+  ` AND a.\`updated_at\` < NOW(3) - INTERVAL ${ORPHAN_FRESH_WINDOW_MINUTES} MINUTE`;
 
 /** 孤儿绑定列表（默认 15 分钟在途时窗）。参数 `[limit]`。 */
 export const ORPHAN_BINDINGS_LIST_SQL = `${BINDINGS_BASE}${BINDINGS_FRESH}${BINDINGS_ORDER}`;

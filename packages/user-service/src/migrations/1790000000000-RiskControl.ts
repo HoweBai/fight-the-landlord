@@ -9,9 +9,10 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  *   `devices-cleanup.service.ts`）服务两个查询面。
  * - `risk_reviews`：审核队列（T5 扫描 upsert / T6 管理面读）。`score` = 命中项数×25；
  *   `reasons` 是结构数组 JSON；`handled_by` = 管理员用户名 | 'system'。
- * - `risk_actions`：处置审计（T6 写；`action` 注释 = **动作全集八值**：七值含 `reopen`
+ * - `risk_actions`：处置审计（T6 写；`action` 注释 = **动作全集九值**：七值含 `reopen`
  *   —— `reopen` 系统专用，管理面五值合法集是它的子集；设备绑定片追加管理面 `device_unbind`
- *   （第八值；varchar(16) 容得下 13 字符）。三组都以这份注释为全集登记面）。
+ *   （第八值；varchar(16) 容得下 13 字符）；第十四批追加 `unbind_clear`（第九值；12 字符）。
+ *   三组都以这份注释为全集登记面；存量库 DDL 注释不回溯，仅新库生效）。
  *
  * ⚠️ **形状逐字照 `1789400000000-GameRecords`**（其自身照更早三份）：类名
  * `<Name><timestamp>`、`name` 属性与类名一致、`CREATE TABLE IF NOT EXISTS`（现有库上

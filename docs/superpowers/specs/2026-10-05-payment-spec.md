@@ -40,7 +40,7 @@
 | ⚙️9 | 新错误码 | 设计表 15001–15007 **+15008 PAY_DISABLED**（充值开关关——提现开关关走 15003 既有语义）**+15009 PAY_STATE_CONFLICT**（管理写面源态冲突；HTTP 409；message 含当前态与合法动作）；`CLIENT_ACTION` 穷尽表：15001–15006、15008、15009→`TOAST`；**15007→`IGNORE`**（服务端内部面，且**入 `RESERVED_CODES`**——照 `BOT_DECISION_TIMEOUT` 先例：内部事件码／只日志+指标／不作响应码） |
 | ⚙️10 | policy 条目（显式枚举，照 ③ N1） | **P-p1** 订单读（`GET /api/admin/pay/orders` + `.csv` + `/:orderNo`）· **P-p2** 退款读（同族三端点）· **P-p3** 提现读（同族三端点）· **P-p4** 处置流水读（`GET /api/admin/pay/actions` + `.csv`）——四条读面**显式登记**（条目 `return true`，**不落 P8 兜底语义**；单测随形态）；**P-p5** `POST /api/admin/pay/refunds/:refundNo/review` · **P-p6** `POST /api/admin/pay/withdrawals/:withdrawNo/review` · **P-p7** `POST /api/admin/pay/withdrawals/:withdrawNo/confirm`——三条 **`super_admin|finance`**（照 P6） |
 | ⚙️11 | 客户端键（裸名） | 新增 7 裸名：`rechargeEnabled` / `withdrawEnabled` / `coinPerYuan` / `rechargePackages` / `withdrawMinCoins` / `withdrawMaxCoinsPerOrder` / `withdrawDailyMaxCoins` ⇒ `CLIENT_CONFIG_KEYS` 7 → **14**（`protocol/src/config.ts` 单点）；组装在 `config-service/src/config/client-config.controller.ts` |
-| ⚙️12 | 指标 10 / 告警 5（逐字） | §2.6；表达式按设计 §10 语义钉死（分档阈值 15m/1h） |
+| ⚙️12 | 指标 10 / 告警 5（逐字） | §2.6；表达式按设计 §10 语义钉死（分档阈值 15m/1h）。**【2027-01-02 第十四批注记】**现行指标 11（+`payment_refund_unreconciled{state}`）、告警 7（第十二批 +`PaymentRefundCasMiss`、第十四批 +`PaymentRefundUnreconciled`；原 10/5 为支付片首版口径），规则 47 条 = 44 类 |
 | ⚙️13 | Caddyfile 片段 | §2.7.1（`handle /pay/notify/*`，放 catch-all 前） |
 | ⚙️14 | stub 支付宝 | 固定名容器 **`ftl-alipay-stub`**（**白吃 `conformance-stack.sh:88` 的 `^/ftl-` 残留检查**；down 段另显式 **`docker rm -f ftl-alipay-stub || true`**——位置=compose down 之后、:88 残留检查之前……双保险），端口 8801，入 compose 网络；起法 = `docker run -d --rm --name ftl-alipay-stub --network <net> -v "$PWD/tools/conformance/stub:/app:ro" node:20-alpine node /app/alipay-stub.mjs`（**宿主绑挂仅限测试容器**，登记；**Windows/Git Bash 照 `scripts/ops/backup.sh:7-11` / `restore-drill.sh:54-56` 纪律：`export MSYS_NO_PATHCONV=1` + 宿主侧路径原生形态——Linux no-op**）；**仅测试密钥对入仓**：`tools/conformance/fixtures/alipay-test/`（四 PEM）——**生产密钥永不入仓、只存服务器 .env**；双向金标（stub 验我们请求签名；我们验 stub 响应/通知签名）；payment-service 测试值经透传 env（⚙️18）+ `ALIPAY_GATEWAY_URL=http://ftl-alipay-stub:8801` |
 | ⚙️15 | 幂等槽 | `active_slot tinyint NULL`：在途=1；提现终态（`paid/rejected/timeout_rolled_back/failed`）置 NULL；**退款 `refunded` 保留 1**（已退结构标记），仅 `rejected/failed` 置 NULL；`UNIQUE(user_id,active_slot)` / `UNIQUE(order_no,active_slot)` |
@@ -272,7 +272,7 @@ CREATE TABLE IF NOT EXISTS `payment_user_locks` (
 
 - 客户端 14 键 = 既有 7 + 7 裸名（⚙️11）；`version` 语义照既有。
 
-### 2.6 指标（10）与告警（5）逐字
+### 2.6 指标（10）与告警（5）逐字（首版口径；【2027-01-02 第十四批注记】现行指标 11 / 告警 7 / 规则 47 条 = 44 类，见本节末）
 
 指标（port 9007，`payment_` 前缀）：
 `payment_notify_total{result}`（result ∈ ok/bad_sign/amount_mismatch/unknown_order/reopen）· `payment_order_pending{state}`（state ∈ pending_pay/paid_uncredited）· `payment_fundop_pending{op}`（op ∈ pay/withdraw_hold/withdraw_rb/refund_hold/refund_rb）· `payment_fundop_oldest_age_seconds{op}` · `payment_fundop_retry_total{op}` · `payment_refund_total{result}`（result ∈ applied/approved/rejected/channel_fail）· `payment_withdraw_pending{state}`（state ∈ pending/approved）· `payment_withdraw_oldest_age_seconds{state}` · `payment_outbound_fail_total{api}`（api ∈ wap_pay/query/refund/close）· `payment_reconcile_diff`。

@@ -35,8 +35,9 @@ import { DeviceBindingsService } from './device-bindings.service';
  *  - `POST   /api/admin/risk/actions`      —— 五动作（写面；actor fail-closed 在 guard）。
  *  - `GET    /api/admin/risk/actions(.csv)` —— 审计读口 + CSV 变体（BOM/消毒/附件名）。
  *  - `DELETE /api/admin/risk/users/:userId/device-binding` —— 设备绑定片：人工解绑（写面）。
+ *  - `DELETE /api/admin/risk/users/:userId/device-unbind-marker` —— 第十四批：清除旧设备解绑标记（只 DEL risk:unbind；写面；审计 unbind_clear）。
  *
- * 授权 = 网关 policy（T7 的 P-r1..r4 + 设备绑定片 P-r5）；服务侧只认 `X-Admin: 1` +
+ * 授权 = 网关 policy（T7 的 P-r1..r4 + 设备绑定片 P-r5 + 第十四批 P-r6）；服务侧只认 `X-Admin: 1` +
  * 写面 `X-Admin-Actor`（`XAdminGuard`，风控 T6 已扩展为写面扩强版——DELETE 自动落写面）。
  *
  * 本文件只做三件事：**query/body 白名单与值校验（400 借 10001）**、**响应信封**、**CSV 拼装**

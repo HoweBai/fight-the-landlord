@@ -195,7 +195,7 @@ export class DeviceBindingsService {
     return existing;
   }
 
-  /** 读解绑标记并区分 `get` 失败（readFailed=true 时清理由管理清除继续尝试 DEL+审计）。 */
+  /** 读解绑标记并区分读失败（`get` 抛错或返回非串 ⇒ readFailed=true，管理清除继续尝试 DEL+审计；`pttl` 失败不算 readFailed，仍返回 deviceId + remainingTtlMs:null）。 */
   private async readUnbindMarker(userId: string): Promise<{
     existing: { deviceId: string; remainingTtlMs: number | null } | null;
     readFailed: boolean;

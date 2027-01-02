@@ -435,6 +435,24 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
     }
   });
 
+  it('get 返回非字符串 ⇒ getUnbindMarker=null；clear 按 readFailed=true 审计并仍尝试 DEL', async () => {
+    const ds = makeDataSource({});
+    const redis = fakeRedis({ get: vi.fn(async () => 12345 as unknown as string) });
+    const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+    const warn = vi.spyOn(info(svc), 'warn').mockImplementation(() => undefined);
+    try {
+      await expect(svc.getUnbindMarker('u1')).resolves.toBeNull();
+      await svc.clearUnbindMarkerByAdmin('u1', 'admin-a');
+      expect(JSON.parse(String(ds.queries[0]!.params[2]))).toEqual({
+        previousDeviceId: null,
+        readFailed: true,
+      });
+      expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('clearUnbindMarkerByAdmin：有标记先审计后 DEL；无标记 no-op；readFailed 审计+DEL；DEL 失败 warn；审计失败不 DEL', async () => {
     // 有标记：审计在 DEL 之前；只 DEL risk:unbind。
     {
