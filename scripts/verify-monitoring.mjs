@@ -308,6 +308,20 @@ ok(
   unreconciledBlock.includes('confirmUnknownRisk') && unreconciledBlock.includes('不自动清除'),
   'PaymentRefundUnreconciled runbook 含 unknown 显式确认与告警恢复判据',
 );
+ok(
+  unreconciledBlock.includes("status='rejected' AND last_error LIKE 'cas_miss:%'"),
+  'PaymentRefundUnreconciled runbook 含 rejected+cas_miss 只读 SQL',
+);
+ok(
+  unreconciledBlock.includes("status='rejected' AND last_error LIKE 'unknown:%'"),
+  'PaymentRefundUnreconciled runbook 含 rejected+unknown 只读 SQL',
+);
+ok(
+  unreconciledBlock.includes(
+    "status='approved' AND last_error LIKE 'unknown:%' AND reviewed_at <= NOW(3) - INTERVAL 72 HOUR",
+  ),
+  'PaymentRefundUnreconciled runbook 含超 72h approved+unknown 只读 SQL',
+);
 
 // B 组：SQL 失败告警按 scope 分组，不含 game_type（scope 覆盖 device）。
 const sqlFailBlock =

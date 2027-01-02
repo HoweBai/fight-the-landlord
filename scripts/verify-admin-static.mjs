@@ -2355,8 +2355,9 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
     loadFinanceBody.includes('canOrphanRead()') &&
       loadFinanceBody.includes("$('rec-orphans-btn').hidden = !canOrphanRead()") &&
       loadFinanceBody.includes("$('rec-orphans-export-btn').hidden = !canOrphanRead()") &&
+      loadFinanceBody.includes('closest(\'label\')') &&
       loadFinanceBody.includes('loadFinOrphans();'),
-    '财务视图加载触发孤儿只读对账（按钮按 canOrphanRead 门面显隐）',
+    '财务视图加载触发孤儿只读对账（按钮与含 fresh 的 label 按 canOrphanRead 门面显隐）',
   );
   const orphanFn = functionBody(app, 'function loadFinOrphans');
   ok(
@@ -2401,6 +2402,7 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
       resetFinanceBody.includes("$('rec-orphans-box').textContent = ''") &&
       resetFinanceBody.includes("$('rec-orphans-btn').hidden = !canOrphanRead()") &&
       resetFinanceBody.includes("$('rec-orphans-export-btn').hidden = !canOrphanRead()") &&
+      resetFinanceBody.includes('closest(\'label\')') &&
       resetFinanceBody.includes('CSV 同查询固定 limit=50（非全量）'),
     'resetFinance 清空孤儿只读面板/复选框并复位按钮门面与只读提示',
   );

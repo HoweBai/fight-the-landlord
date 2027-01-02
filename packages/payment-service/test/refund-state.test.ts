@@ -1850,17 +1850,24 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
       db.beforeRejectClaim = hook;
       const { client, apply } = makeClient();
       const svc = makeService(db, client);
-      const res = await svc.review(ADMIN, row.refund_no, {
-        action: 'reject',
-        note: '已核未退',
-        confirmUnknownRisk: true,
-      });
-      expect(res.status).toBe('rejected');
-      expect(row.status).toBe('rejected');
-      expect(row.last_error).toBe('unknown: 并发写入');
-      expect(apply).toHaveBeenCalledTimes(1);
-      expect(hook).toHaveBeenCalledTimes(1);
-      expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(1);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        const res = await svc.review(ADMIN, row.refund_no, {
+          action: 'reject',
+          note: '已核未退',
+          confirmUnknownRisk: true,
+        });
+        expect(res.status).toBe('rejected');
+        expect(row.status).toBe('rejected');
+        expect(row.last_error).toBe('unknown: 并发写入');
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(hook).toHaveBeenCalledTimes(1);
+        expect(db.queries.filter((q) => q.sql === REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL)).toHaveLength(1);
+        // M1：预读非 unknown、confirm=true、claim 前并发写入 unknown ⇒ 仍留显式确认 error 日志
+        expect(errSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('显式确认');
+      } finally {
+        errSpy.mockRestore();
+      }
     }
     // hook 写 cas_miss：无论是否确认均 15009 cas_miss。
     for (const confirm of [false, true]) {
@@ -1912,12 +1919,21 @@ describe('⑫ review 框架：action/note 负例 · 15009 全表 · 渠道已成
     const approved = await svc.review(ADMIN, approveRow.refund_no, { action: 'approve' });
     expect(approved.status).toBe('refunded');
 
-    // 无标记普通行即便带 confirm:true 也正常驳回
+    // 无标记普通行带 confirm:true（+非空 note）正常驳回；confirm:true 无 note 一律 400（M1 防御）
     const res = await svc.review(ADMIN, normal.refund_no, {
       action: 'reject',
+      note: '已核',
       confirmUnknownRisk: true,
     });
     expect(res.status).toBe('rejected');
+    const normal2 = db.seedRefund({ status: 'pending', last_error: null });
+    await expect(
+      svc.review(ADMIN, normal2.refund_no, { action: 'reject', confirmUnknownRisk: true }),
+    ).rejects.toMatchObject({
+      code: ErrCode.BAD_PARAM,
+      message: '驳回命中 unknown: 标记须填写核对说明（note 非空）',
+    });
+    expect(normal2.status).toBe('pending');
   });
 
   it('CAS 失手重复写不覆盖既有 cas_miss 线索（守卫 SQL 行为）', async () => {
@@ -2814,10 +2830,16 @@ describe('⑬ 指标写点与注册面', () => {
         expect(db.rows).toHaveLength(1);
         expect(logsOf(errSpy)).toContain('退款指标刷新失败');
         expect(logsOf(errSpy)).toContain('context=apply');
-        // 恢复后下一次刷新纠正
+        // 恢复后下一次刷新纠正为精确值（含 0 系列）
         await svc.refreshRefundGauges();
         const values = (await paymentRefundUnreconciled.get()).values;
-        expect(values.length).toBeGreaterThan(0);
+        expect(Object.fromEntries(values.map((v) => [v.labels.state, v.value]))).toEqual({
+          approved_cas_miss: 0,
+          approved_no_marker: 0,
+          rejected_cas_miss: 0,
+          rejected_unknown: 0,
+          approved_unknown_stale: 0,
+        });
       } finally {
         errSpy.mockRestore();
       }

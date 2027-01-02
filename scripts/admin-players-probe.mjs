@@ -348,6 +348,7 @@ click(oper.window, 'nav-finance-btn');
 await sleep(80);
 ok(oper.orphanRequests.length === 1, `operator 显式进财务视图 ⇒ 孤儿请求恰 1 次（实测 ${oper.orphanRequests.length}）`);
 ok($(oper.window, 'rec-orphans-btn').hidden === false && $(oper.window, 'rec-orphans-export-btn').hidden === false, 'operator 可见孤儿查询/导出按钮');
+ok($(oper.window, 'rec-orphans-fresh').closest('label').hidden === false, 'operator 可见孤儿 fresh 复选框 label');
 
 // finance 收面（默认落财务视图，boot 即拉孤儿只读面板）
 const fin = makeDom('finance');
@@ -355,6 +356,7 @@ await sleep(80);
 ok($(fin.window, 'nav-players-btn').hidden === true, 'finance 无玩家叶');
 ok(fin.orphanRequests.length === 1, `finance boot 孤儿请求恰 1 次（实测 ${fin.orphanRequests.length}）`);
 ok($(fin.window, 'rec-orphans-btn').hidden === false && $(fin.window, 'rec-orphans-export-btn').hidden === false, 'finance 可见孤儿查询/导出按钮');
+ok($(fin.window, 'rec-orphans-fresh').closest('label').hidden === false, 'finance 可见孤儿 fresh 复选框 label');
 ok(fin.errors.length === 0, `finance 零运行时异常（实测 ${fin.errors.length}）`);
 
 // viewer：财务视图可见但孤儿区无权限（UI 门面；服务端 policy 403 权威）
@@ -363,8 +365,9 @@ await sleep(80);
 ok(viewer.orphanRequests.length === 0, `viewer 无权限 → 零孤儿请求（实测 ${viewer.orphanRequests.length}）`);
 ok(
   $(viewer.window, 'rec-orphans-btn').hidden === true &&
-    $(viewer.window, 'rec-orphans-export-btn').hidden === true,
-  'viewer 孤儿查询/导出按钮隐藏',
+    $(viewer.window, 'rec-orphans-export-btn').hidden === true &&
+    $(viewer.window, 'rec-orphans-fresh').closest('label').hidden === true,
+  'viewer 孤儿查询/导出按钮与 fresh label 隐藏',
 );
 ok($(viewer.window, 'rec-orphans-counts').textContent.includes('无权查看孤儿对账'), 'viewer 孤儿区显示无权限文案');
 click(viewer.window, 'logout-btn');
@@ -372,8 +375,9 @@ await sleep(60);
 ok(
   $(viewer.window, 'rec-orphans-btn').hidden === true &&
     $(viewer.window, 'rec-orphans-export-btn').hidden === true &&
+    $(viewer.window, 'rec-orphans-fresh').closest('label').hidden === true &&
     $(viewer.window, 'rec-orphans-counts').textContent.includes('CSV 同查询固定 limit=50（非全量）'),
-  'viewer 登出复位（resetFinance）后按钮仍隐藏且提示含 CSV limit 说明',
+  'viewer 登出复位（resetFinance）后按钮/label 仍隐藏且提示含 CSV limit 说明',
 );
 ok(viewer.errors.length === 0, `viewer 零运行时异常（实测 ${viewer.errors.length}）`);
 

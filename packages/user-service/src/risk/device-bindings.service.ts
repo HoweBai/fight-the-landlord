@@ -97,9 +97,7 @@ export const READ_UNBIND_MARKER_LUA =
   "local v = redis.call('get', KEYS[1]); if not v then return {0, '', -2, 1, ''} end; local ok, t = pcall(redis.call, 'pttl', KEYS[1]); if not ok then return {1, v, -1, 0, tostring(t)} end; return {1, v, t, 1, ''}";
 
 function strictInt01(value: unknown): number | null {
-  if (value === 0 || value === 1) return value;
-  if (value === '0' || value === '1') return Number(value);
-  return null;
+  return value === 0 || value === 1 ? value : null;
 }
 
 function strictSafeInt(value: unknown): number | null {

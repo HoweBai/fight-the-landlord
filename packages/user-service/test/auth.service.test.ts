@@ -2090,6 +2090,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         expect(currency.apply).toHaveBeenCalledTimes(1);
         expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
         expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
+        expect(
+          redisMock.eval.mock.calls.filter((c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA),
+        ).toHaveLength(3);
         expect(records.some((r) => r.msg.includes('registration pending grant freeze failed'))).toBe(
           true,
         );
@@ -2117,6 +2120,9 @@ describe('AuthService（§5.1 / §7.2）', () => {
         );
         expect(currency.apply).toHaveBeenCalledTimes(1);
         expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+        expect(
+          redisMock.eval.mock.calls.filter((c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA),
+        ).toHaveLength(3);
         expect(records.some((r) => r.msg.includes('registration pending grant freeze failed'))).toBe(
           true,
         );

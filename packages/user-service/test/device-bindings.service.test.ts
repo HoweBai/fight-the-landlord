@@ -368,6 +368,15 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
   const info = (svc: DeviceBindingsService) =>
     (svc as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger;
 
+  it('SQL 常量全文钉：unbind_clear 审计 INSERT 与 outcome UPDATE（M6）', () => {
+    expect(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL).toBe(
+      "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'unbind_clear', ?, NULL, NULL, ?)",
+    );
+    expect(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL).toBe(
+      "UPDATE risk_actions SET detail = ? WHERE id = ? AND user_id = ? AND action = 'unbind_clear'",
+    );
+  });
+
   it('getUnbindMarker：无键/有值与 TTL/pttl -1/0/-2/pttl 失败含原因/eval 抛错/空串/非字符串/畸形返回', async () => {
     const ds = makeDataSource({});
     {

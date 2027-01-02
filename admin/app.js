@@ -7910,6 +7910,8 @@ function loadFinance() {
   $('rec-run-btn').hidden = !canWalletWrite(); // 角色门面（policy P7；服务端 403 才是闸）
   $('rec-orphans-btn').hidden = !canOrphanRead();
   $('rec-orphans-export-btn').hidden = !canOrphanRead();
+  const freshLabel = $('rec-orphans-fresh') ? $('rec-orphans-fresh').closest('label') : null;
+  if (freshLabel) freshLabel.hidden = !canOrphanRead();
   loadFinFlows(true);
   loadFinSummary();
   loadFinPool();
@@ -8453,6 +8455,8 @@ function resetFinance() {
   if ($('rec-orphans-fresh')) $('rec-orphans-fresh').checked = false;
   if ($('rec-orphans-btn')) $('rec-orphans-btn').hidden = !canOrphanRead();
   if ($('rec-orphans-export-btn')) $('rec-orphans-export-btn').hidden = !canOrphanRead();
+  const freshLabel2 = $('rec-orphans-fresh') ? $('rec-orphans-fresh').closest('label') : null;
+  if (freshLabel2) freshLabel2.hidden = !canOrphanRead();
   if ($('rec-orphans-counts')) {
     $('rec-orphans-counts').textContent =
       '孤儿绑定/孤儿钱包只读对账（CSV 同查询固定 limit=50（非全量）；只读，不自动清理/不改资金）';

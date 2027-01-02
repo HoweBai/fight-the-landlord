@@ -71,6 +71,7 @@ import type {
   AdminPayNotifyEntry,
   AdminPayOrderDetail,
   AdminPayOrderRow,
+  AdminPayRefundReviewRequest,
   AdminPayRefundRow,
   AdminPayWithdrawalRow,
   PayOrderStatus,
@@ -730,7 +731,7 @@ export class AdminPayController {
   @HttpCode(200)
   async refundReview(
     @Param('refundNo') refundNo: string,
-    @Body() body: { action?: unknown; note?: unknown } | undefined,
+    @Body() body: AdminPayRefundReviewRequest | undefined,
     @Req() req: AdminRequest,
   ) {
     const actor = adminActorOf(req);

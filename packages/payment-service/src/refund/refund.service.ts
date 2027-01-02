@@ -89,9 +89,12 @@ import { UNRESOLVED_HOLDING_SQL } from '../withdraw/withdraw.service';
  *  - `SELECT_REJECTING_SQL` 排除 `cas_miss:%` 的 `rejecting` 行（退出循环⑦自动回滚，保持
  *    rejecting + 金币冻结 + 占槽转人工，防「渠道已退 + 自动 refund_rb」确定双付）；`review('reject')`
  *    claim 后若目标行 `last_error` 以 `cas_miss:` 开头亦**跳过 inline refund_rb**（留 rejecting 转人工）；
- *  - 不自动重退/不自动重放无标记 approved/不自动回滚渠道事实/不自动改本地态；管理页退款视图不返回
- *    `last_error`（runbook 走日志 `CAS 失手` 与 MySQL `last_error LIKE 'cas_miss:%'`；无标记
- *    approved 滞留人工 SQL 阈值 20 分钟）。
+ *  - 不自动重退/不自动重放无标记 approved/不自动回滚渠道事实/不自动改本地态；管理退款视图暴露
+ *    `lastError`/`channelRefundNo` + `reconcile` 筛选（第十四批）；第十五批：`unknown:` 行驳回须显式确认
+ *    （`confirmUnknownRisk:true` + 非空 `note`；未确认 409/15009 行保持原态；默认 claim SQL 排除
+ *    cas_miss/unknown，确认后走 confirmed SQL 仍排除 cas_miss），rb 失败会覆盖 unknown 标记并进循环⑦；
+ *    `refreshRefundGauges` 调用点安全包容错（已提交结果/扫描循环不受影响，下轮刷新纠正；统计读持续
+ *    失败时 gauge 告警可假阴性）。
  *  返回**实际态**（管理面「200 返回实际态」口径）。
  *
  * ─── 循环 ⑥⑦⑧（§3.4 + v1.1.4 §3.3）──────────────────────────────────────────
@@ -658,9 +661,14 @@ export class RefundService {
     const lastError = typeof target.last_error === 'string' ? target.last_error : null;
     const unknownMarked = isRefundUnknownMarker(lastError);
     if (unknownMarked && !confirm) {
-      throw await this.stateConflict(refundNo, 'reject', { confirmUnknownRisk: false });
+      throw await this.stateConflict(refundNo, 'reject', {
+        confirmUnknownRisk: false,
+        unknownPreRead: true,
+      });
     }
-    if (unknownMarked && confirm && (note === null || note.trim() === '')) {
+    // D1b：confirmUnknownRisk=true 即风险确认语义（UI 仅对 unknown 行携带）；无论预读是否
+    // 命中 unknown（极窄 race）一律要求非空核对说明，避免绕过审计痕迹。
+    if (confirm && (note === null || note.trim() === '')) {
       throw new DomainError(ErrCode.BAD_PARAM, '驳回命中 unknown: 标记须填写核对说明（note 非空）');
     }
     const claimSql = confirm ? REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL : REFUND_REJECT_CLAIM_SQL;
@@ -675,11 +683,12 @@ export class RefundService {
         `退款 ${refundNo} 命中 cas_miss 对账线索 ⇒ 跳过自动 refund_rb（留 rejecting 转人工）`,
       );
     } else {
-      if (unknownMarked && confirm) {
+      if (confirm) {
+        const noteState = note === null || note.trim() === '' ? '空' : '已填';
         this.logger.error(
-          `退款 ${refundNo} 显式确认 unknown: 风险驳回（管理员 ${admin} 已核渠道；将执行 refund_rb；note=${
-            note === null || note.trim() === '' ? '空' : '已填'
-          }）`,
+          unknownMarked
+            ? `退款 ${refundNo} 显式确认 unknown: 风险驳回（管理员 ${admin} 已核渠道；将执行 refund_rb；note=${noteState}）`
+            : `退款 ${refundNo} 显式确认驳回（管理员 ${admin} 携带 confirmUnknownRisk=true；已核渠道；将执行 refund_rb；note=${noteState}）`,
         );
       }
       await this.applyRollback(target, { countRetry: false });
@@ -859,7 +868,7 @@ export class RefundService {
   private async stateConflict(
     refundNo: string,
     action: 'approve' | 'reject',
-    opts?: { confirmUnknownRisk?: boolean },
+    opts?: { confirmUnknownRisk?: boolean; unknownPreRead?: boolean },
   ): Promise<DomainError> {
     const rows = (await this.dataSource.query(SELECT_REFUND_STATUS_SQL, [refundNo])) as Array<{
       status?: unknown;
@@ -882,12 +891,12 @@ export class RefundService {
       action === 'reject' &&
       current !== null &&
       (current === 'pending' || current === 'approved') &&
-      isRefundUnknownMarker(lastError) &&
+      (isRefundUnknownMarker(lastError) || opts?.unknownPreRead === true) &&
       opts?.confirmUnknownRisk !== true
     ) {
       return new DomainError(
         ErrCode.PAY_STATE_CONFLICT,
-        `退款单 ${refundNo} 命中 unknown: 渠道结果未知线索（渠道可能已退款），禁止直接驳回——请先核对支付宝商户后台后再显式确认（当前状态 ${current}）`,
+        `退款单 ${refundNo} 命中 unknown: 渠道结果未知线索（渠道可能已退款），禁止直接驳回——请先核对支付宝商户后台后再显式确认（当前状态 ${current}；若标记已变化请刷新后重试）`,
       );
     }
     const hints: Record<typeof action, string> = {
