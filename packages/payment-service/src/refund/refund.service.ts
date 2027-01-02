@@ -160,7 +160,7 @@ export class RefundService {
     );
     // §2.6·6：申请受理恰计一次（含 hold 明确失败 ⇒ failed 的行——申请动作发生过、行已留档）。
     paymentRefundTotal.labels('applied').inc();
-    await this.refreshRefundGauges();
+    await this.refreshRefundGaugesSafely('apply');
     return result;
   }
 
@@ -342,7 +342,7 @@ export class RefundService {
         );
       }
     }
-    await this.refreshRefundGauges();
+    await this.refreshRefundGaugesSafely('resolve_holding');
     return resolved;
   }
 
@@ -370,7 +370,7 @@ export class RefundService {
         );
       }
     }
-    await this.refreshRefundGauges();
+    await this.refreshRefundGaugesSafely('rollback_recovery');
     return rolledBack;
   }
 
@@ -466,7 +466,7 @@ export class RefundService {
         );
       }
     }
-    await this.refreshRefundGauges();
+    await this.refreshRefundGaugesSafely('replay_unknown');
     return converged;
   }
 
@@ -632,7 +632,7 @@ export class RefundService {
       }
       paymentRefundTotal.labels('approved').inc();
       const status = await this.refundAtChannel(await this.loadRefundTarget(refundNo));
-      await this.refreshRefundGauges();
+      await this.refreshRefundGaugesSafely('review.approve');
       return { refundNo, status };
     }
 
@@ -685,7 +685,7 @@ export class RefundService {
       await this.applyRollback(target, { countRetry: false });
     }
     const status = await this.readStatus(refundNo);
-    await this.refreshRefundGauges();
+    await this.refreshRefundGaugesSafely('review.reject');
     return { refundNo, status };
   }
 
@@ -807,6 +807,22 @@ export class RefundService {
     }
     paymentRefundUnreconciled.labels('approved_cas_miss').set(casMiss);
     paymentRefundUnreconciled.labels('approved_no_marker').set(noMarker);
+  }
+
+  /**
+   * 第十五批：已提交/已完成业务路径的指标刷新容错——统计读失败只 error 日志（含 context），
+   * 不阻断返回、不中断扫描后续循环；下一次成功刷新覆盖陈旧值。直接 `refreshRefundGauges()` 仍严格抛。
+   */
+  private async refreshRefundGaugesSafely(context: string): Promise<void> {
+    try {
+      await this.refreshRefundGauges();
+    } catch (err) {
+      this.logger.error(
+        `退款指标刷新失败（context=${context}；已提交结果不受影响，下次刷新纠正）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /** 读现状（15009 message 的「当前态」素材 + 退避复核；行不存在 ⇒ 抛，不变量破坏）。 */

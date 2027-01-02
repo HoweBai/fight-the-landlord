@@ -55,7 +55,9 @@ import { fundOpAnchor, replayAnchor } from './replay-anchor';
  *    `refunds.rollbackRecovery`）→ ⑧ 退款**未知结果**低频重放（T11+波 4 `refunds.replayUnknown`；
  *    v1.1.4 §3.3：`unknown:` 标记行每周期 1 发，72h 窗内）。⚠️ fail-fast：任一步抛错（DB 级
  *    故障类）⇒ 本轮中止、error 日志留痕，下一轮（≤周期）自然重试；条件更新幂等（⚙️16）⇒
- *    重复执行安全。
+ *    重复执行安全。**第十五批**：退款 ⑥⑦⑧ 轮末 gauge 刷新为 best-effort（`refreshRefundGaugesSafely`，
+ *    统计读失败只 error 日志不中断轮次/后续循环；永久陈旧期间 gauge 告警可能假阴性，error 日志为线索）；
+ *    其余 DB 异常仍 fail-fast。
  *
  * ─── 循环③（入账重试）─────────────────────────────────────────────────────────
  *  `status='paid'` ⇒ 重放 `pay:<orderNo>`（`currency.apply{source:'recharge'}`，
@@ -415,7 +417,8 @@ export class ScanService implements OnModuleInit, OnApplicationShutdown {
    * 一轮全序（**公开**：测试/运维手触发；T11 的循环 ⑥⑦⑧ 已挂进这里）。
    * 返回本轮机械回执；任一步抛错 ⇒ 整轮中止（fail-fast），由 `runRound` 收日志。
    * 第十三批：T11 退款 ⑥⑦⑧ 循环内部为 per-row try/catch（单行失败只记 error 日志并继续其余行，
-   * 不向上抛错中断整轮；失败行不计入收敛/落账数）。
+   * 不向上抛错中断整轮；失败行不计入收敛/落账数）。第十五批：上述循环轮末 gauge 刷新容错
+   * （统计读失败只 error 日志，不阻断后续循环）；其他循环/DB 异常语义不变。
    */
   async runOnce(): Promise<ScanRoundResult> {
     const closed = await this.orders.closeExpired(); // ①

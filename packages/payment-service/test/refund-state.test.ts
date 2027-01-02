@@ -2718,6 +2718,102 @@ describe('⑬ 指标写点与注册面', () => {
     expect(zero).toEqual({ approved_cas_miss: 0, approved_no_marker: 0 });
   });
 
+  it('gauge 刷新容错（第十五批）：apply/review approve/reject 已提交结果不因统计读失败而 500，error 日志含 context，下次刷新纠正', async () => {
+    const logsOf = (spy: { mock: { calls: unknown[][] } }): string =>
+      spy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+    // apply
+    {
+      const db = new FakeRefundDb();
+      const order = db.seedOrder();
+      const svc = makeService(db);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        db.injectSqlFailure(REFUND_UNRECONCILED_STATS_SQL, new Error('stats down'), 1);
+        const res = await svc.apply(USER, { orderNo: order.order_no, reason: '容错' });
+        expect(res.status).toBe('pending');
+        expect(db.rows).toHaveLength(1);
+        expect(logsOf(errSpy)).toContain('退款指标刷新失败');
+        expect(logsOf(errSpy)).toContain('context=apply');
+        // 恢复后下一次刷新纠正
+        await svc.refreshRefundGauges();
+        const values = (await paymentRefundUnreconciled.get()).values;
+        expect(values.length).toBeGreaterThan(0);
+      } finally {
+        errSpy.mockRestore();
+      }
+    }
+    // review approve
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'pending' });
+      const svc = makeService(db);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        db.injectSqlFailure(REFUND_UNRECONCILED_STATS_SQL, new Error('stats down'), 1);
+        const res = await svc.review(ADMIN, row.refund_no, { action: 'approve' });
+        expect(res.status).toBe('refunded');
+        expect(row.status).toBe('refunded');
+        expect(logsOf(errSpy)).toContain('context=review.approve');
+      } finally {
+        errSpy.mockRestore();
+      }
+    }
+    // review reject（rb 成功）
+    {
+      const db = new FakeRefundDb();
+      const row = db.seedRefund({ status: 'approved' });
+      const svc = makeService(db);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        db.injectSqlFailure(REFUND_FUNDOP_STATS_SQL, new Error('fundop down'), 1);
+        const res = await svc.review(ADMIN, row.refund_no, { action: 'reject' });
+        expect(res.status).toBe('rejected');
+        expect(row.status).toBe('rejected');
+        expect(logsOf(errSpy)).toContain('context=review.reject');
+      } finally {
+        errSpy.mockRestore();
+      }
+    }
+  });
+
+  it('gauge 刷新容错（第十五批）：扫描 ⑥⑦⑧ 统计读持续失败仍完成本循环并返回计数；直接调用 refreshRefundGauges 仍严格抛', async () => {
+    const logsOf = (spy: { mock: { calls: unknown[][] } }): string =>
+      spy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+    {
+      const db = new FakeRefundDb();
+      const holding = db.seedRefund({ status: 'holding' });
+      const rejecting = db.seedRefund({ status: 'rejecting' });
+      const unknownRow = db.seedRefund({
+        status: 'approved',
+        last_error: `${REFUND_UNKNOWN_MARKER} 旧摘要`,
+        reviewed_by: ADMIN,
+        reviewed_at: new Date(db.now.getTime() - 60_000),
+      });
+      db.injectSqlFailure(REFUND_UNRECONCILED_STATS_SQL, new Error('stats down'), Infinity);
+      const { client } = makeClient();
+      const { channel, refund } = makeChannel({ refund: async () => okRefund('2026100622001900001') });
+      const svc = makeService(db, client, channel);
+      const errSpy = vi.spyOn(svc['logger'], 'error').mockImplementation(() => undefined);
+      try {
+        await expect(svc.resolveHolding()).resolves.toBe(1);
+        expect(holding.status).toBe('pending');
+        await expect(svc.rollbackRecovery()).resolves.toBe(1);
+        expect(rejecting.status).toBe('rejected');
+        await expect(svc.replayUnknown()).resolves.toBe(1);
+        expect(unknownRow.status).toBe('refunded');
+        expect(refund).toHaveBeenCalledTimes(1);
+        const logs = logsOf(errSpy);
+        expect(logs).toContain('context=resolve_holding');
+        expect(logs).toContain('context=rollback_recovery');
+        expect(logs).toContain('context=replay_unknown');
+      } finally {
+        errSpy.mockRestore();
+      }
+      // 直接调用仍严格抛（查询失败；既有 Infinity 注入仍在）
+      await expect(svc.refreshRefundGauges()).rejects.toThrow('stats down');
+    }
+  });
+
   it('fundop 同刷：holding ⇒ {op=refund_hold}；rejecting ⇒ {op=refund_rb}（计数/年龄）', async () => {
     const db = new FakeRefundDb();
     db.seedRefund({ status: 'holding', created_at: new Date(db.now.getTime() - 300_000) });
