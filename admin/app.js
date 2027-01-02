@@ -4131,6 +4131,8 @@ const canPayWrite = () => roleOf() === 'super_admin' || roleOf() === 'finance';
 /** 代理写面门面：super_admin（网关 P-ag2..P-ag4；建代理/改比例/改绑/设置/调账发起与复核）。 */
 const canAgentWrite = () => roleOf() === 'super_admin';
 const canPlayerWrite = () => roleOf() === 'super_admin' || roleOf() === 'operator';
+/** 孤儿只读对账面板门面（第十五批；UI 门面非安全边界，服务端 policy P-w1 为权威）。 */
+const canOrphanRead = () => ['super_admin', 'operator', 'finance'].includes(roleOf());
 /** 代理结算动作门面：super_admin | finance（P-ag3；打款/驳回）。 */
 const canAgentSettle = () => roleOf() === 'super_admin' || roleOf() === 'finance';
 /** 配置键写面门面：super_admin 全量；operator 除 agent.*（网关 P-ag0 字面路由）外可写。 */
@@ -7906,6 +7908,8 @@ async function walletAdjust(delta, reason) {
 function loadFinance() {
   fin.loaded = true;
   $('rec-run-btn').hidden = !canWalletWrite(); // 角色门面（policy P7；服务端 403 才是闸）
+  $('rec-orphans-btn').hidden = !canOrphanRead();
+  $('rec-orphans-export-btn').hidden = !canOrphanRead();
   loadFinFlows(true);
   loadFinSummary();
   loadFinPool();
@@ -8324,10 +8328,20 @@ async function loadFinOrphans() {
   const box = $('rec-orphans-box');
   const counts = $('rec-orphans-counts');
   if (!box || !counts) return;
+  if (!canOrphanRead()) {
+    counts.textContent = '当前角色无权查看孤儿对账（需 super_admin / operator / finance）';
+    box.textContent = '';
+    return;
+  }
   const { status, body } = await api(`/api/admin/wallet/reconcile/orphans${orphansQuery()}`);
   if (handleAuth(status)) return;
   if (status === 0) {
     counts.textContent = '孤儿对账：无法连接服务端';
+    box.textContent = '';
+    return;
+  }
+  if (status === 403) {
+    counts.textContent = '当前角色无权查看孤儿对账（需 super_admin / operator / finance）';
     box.textContent = '';
     return;
   }
@@ -8437,8 +8451,11 @@ function resetFinance() {
   $('rec-running').hidden = true;
   $('rec-run-btn').disabled = false;
   if ($('rec-orphans-fresh')) $('rec-orphans-fresh').checked = false;
+  if ($('rec-orphans-btn')) $('rec-orphans-btn').hidden = !canOrphanRead();
+  if ($('rec-orphans-export-btn')) $('rec-orphans-export-btn').hidden = !canOrphanRead();
   if ($('rec-orphans-counts')) {
-    $('rec-orphans-counts').textContent = '孤儿绑定/孤儿钱包只读对账（不自动清理/不改资金）';
+    $('rec-orphans-counts').textContent =
+      '孤儿绑定/孤儿钱包只读对账（CSV 同查询固定 limit=50（非全量）；只读，不自动清理/不改资金）';
   }
   if ($('rec-orphans-box')) $('rec-orphans-box').textContent = '';
 }

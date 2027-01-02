@@ -1627,6 +1627,8 @@ export async function runSlice19(): Promise<Checks> {
       '/device-binding',
       '/device-unbind-marker',
       '/api/admin/wallet/reconcile/orphans',
+      'canOrphanRead',
+      '当前角色无权查看孤儿对账',
       // 支付片 T12（⚙️10/设计 §7）：管理面支付端点四串（T12 已随 admin/app.js 就位，此处追加针脚）。
       '/api/admin/pay/orders',
       '/api/admin/pay/refunds',

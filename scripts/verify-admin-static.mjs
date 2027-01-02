@@ -2351,7 +2351,13 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
     'index.html 对账面板含孤儿只读控件/容器（fresh/btn/export/counts/box）',
   );
   const loadFinanceBody = functionBody(app, 'function loadFinance');
-  ok(loadFinanceBody.includes('loadFinOrphans();'), '财务视图加载触发孤儿只读对账');
+  ok(
+    loadFinanceBody.includes('canOrphanRead()') &&
+      loadFinanceBody.includes("$('rec-orphans-btn').hidden = !canOrphanRead()") &&
+      loadFinanceBody.includes("$('rec-orphans-export-btn').hidden = !canOrphanRead()") &&
+      loadFinanceBody.includes('loadFinOrphans();'),
+    '财务视图加载触发孤儿只读对账（按钮按 canOrphanRead 门面显隐）',
+  );
   const orphanFn = functionBody(app, 'function loadFinOrphans');
   ok(
     orphanFn.includes('/api/admin/wallet/reconcile/orphans') &&
@@ -2361,8 +2367,18 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
     'loadFinOrphans：调用只读端点/渲染两组孤儿/标注只读口径',
   );
   ok(
+    orphanFn.includes('if (!canOrphanRead())') &&
+      orphanFn.includes('当前角色无权查看孤儿对账') &&
+      orphanFn.includes('status === 403'),
+    'loadFinOrphans：无权限角色不发请求并提示；403 同提示（防旧网关）',
+  );
+  ok(
     orphanFn.includes('typeof body.data === \'object\'') || orphanFn.includes("body?.data"),
     'loadFinOrphans 容忍旧服务/空响应不抛错',
+  );
+  ok(
+    app.includes("const canOrphanRead = () => ['super_admin', 'operator', 'finance'].includes(roleOf());"),
+    'canOrphanRead 门面 = super_admin|operator|finance（UI 门面；policy 为权威）',
   );
   const orphansQueryBody = functionBody(app, 'function orphansQuery');
   ok(
@@ -2375,11 +2391,18 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
     app.includes("downloadCsv(`/api/admin/wallet/reconcile/orphans.csv${orphansQuery()}`)"),
     '孤儿 CSV 导出走只读端点同 query',
   );
+  ok(
+    html.includes('CSV 同查询固定 limit=50（非全量）'),
+    'index.html 孤儿面板提示 CSV 同 query limit=50 非全量',
+  );
   const resetFinanceBody = functionBody(app, 'function resetFinance');
   ok(
     resetFinanceBody.includes("$('rec-orphans-fresh').checked = false") &&
-      resetFinanceBody.includes("$('rec-orphans-box').textContent = ''"),
-    'resetFinance 清空孤儿只读面板与复选框',
+      resetFinanceBody.includes("$('rec-orphans-box').textContent = ''") &&
+      resetFinanceBody.includes("$('rec-orphans-btn').hidden = !canOrphanRead()") &&
+      resetFinanceBody.includes("$('rec-orphans-export-btn').hidden = !canOrphanRead()") &&
+      resetFinanceBody.includes('CSV 同查询固定 limit=50（非全量）'),
+    'resetFinance 清空孤儿只读面板/复选框并复位按钮门面与只读提示',
   );
 }
 

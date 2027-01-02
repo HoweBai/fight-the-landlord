@@ -334,6 +334,7 @@ ok($(window, 'status').textContent.includes('已封禁'), '封禁成功提示');
 // operator 可见「重置密码」入口（角色门面）
 const oper = makeDom('operator');
 await sleep(50);
+ok(oper.orphanRequests.length === 0, `operator 默认不落财务视图 → boot 零孤儿请求（实测 ${oper.orphanRequests.length}）`);
 click(oper.window, 'nav-players-btn');
 await sleep(60);
 $(oper.window, 'pl-body').querySelector('button').dispatchEvent(new oper.window.MouseEvent('click', { bubbles: true }));
@@ -343,12 +344,38 @@ ok(
   'operator 玩家详情可见「重置密码」按钮',
 );
 ok(oper.errors.length === 0, `operator 零运行时异常（实测 ${oper.errors.length}）`);
+click(oper.window, 'nav-finance-btn');
+await sleep(80);
+ok(oper.orphanRequests.length === 1, `operator 显式进财务视图 ⇒ 孤儿请求恰 1 次（实测 ${oper.orphanRequests.length}）`);
+ok($(oper.window, 'rec-orphans-btn').hidden === false && $(oper.window, 'rec-orphans-export-btn').hidden === false, 'operator 可见孤儿查询/导出按钮');
 
-// finance 收面
+// finance 收面（默认落财务视图，boot 即拉孤儿只读面板）
 const fin = makeDom('finance');
-await sleep(50);
+await sleep(80);
 ok($(fin.window, 'nav-players-btn').hidden === true, 'finance 无玩家叶');
+ok(fin.orphanRequests.length === 1, `finance boot 孤儿请求恰 1 次（实测 ${fin.orphanRequests.length}）`);
+ok($(fin.window, 'rec-orphans-btn').hidden === false && $(fin.window, 'rec-orphans-export-btn').hidden === false, 'finance 可见孤儿查询/导出按钮');
 ok(fin.errors.length === 0, `finance 零运行时异常（实测 ${fin.errors.length}）`);
+
+// viewer：财务视图可见但孤儿区无权限（UI 门面；服务端 policy 403 权威）
+const viewer = makeDom('viewer');
+await sleep(80);
+ok(viewer.orphanRequests.length === 0, `viewer 无权限 → 零孤儿请求（实测 ${viewer.orphanRequests.length}）`);
+ok(
+  $(viewer.window, 'rec-orphans-btn').hidden === true &&
+    $(viewer.window, 'rec-orphans-export-btn').hidden === true,
+  'viewer 孤儿查询/导出按钮隐藏',
+);
+ok($(viewer.window, 'rec-orphans-counts').textContent.includes('无权查看孤儿对账'), 'viewer 孤儿区显示无权限文案');
+click(viewer.window, 'logout-btn');
+await sleep(60);
+ok(
+  $(viewer.window, 'rec-orphans-btn').hidden === true &&
+    $(viewer.window, 'rec-orphans-export-btn').hidden === true &&
+    $(viewer.window, 'rec-orphans-counts').textContent.includes('CSV 同查询固定 limit=50（非全量）'),
+  'viewer 登出复位（resetFinance）后按钮仍隐藏且提示含 CSV limit 说明',
+);
+ok(viewer.errors.length === 0, `viewer 零运行时异常（实测 ${viewer.errors.length}）`);
 
 // 第七批：管理端服务端登出（200/401/503/网络失败四态）
 const LOGOUT_WARN_FULL = '本地已退出；服务端注销未确认，原令牌将在有效期后失效；如需立即失效请重置口令/停用账号或 hatch';
