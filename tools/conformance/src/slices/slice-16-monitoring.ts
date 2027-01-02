@@ -90,7 +90,7 @@ const EXPECTED_JOBS = [
   'douzero', 'node-exporter', 'cadvisor', 'prometheus', 'alertmanager', 'grafana', 'alert-relay',
 ] as const;
 
-/** C3：46 条规则的**名字集合**（数量之外再钉集合——只有数量的话，46 条错规则也绿）。 */
+/** C3：47 条规则的**名字集合**（数量之外再钉集合——只有数量的话，47 条错规则也绿）。 */
 const EXPECTED_RULES = [
   'Watchdog', 'ServiceDown', 'Http5xxRatioHigh', 'Http5xxRatioCritical',
   'HostDiskSpaceLow', 'HostDiskSpaceCritical', 'HostMemoryAvailableLow',
@@ -122,6 +122,8 @@ const EXPECTED_RULES = [
   'CurrencySettleResidueNonZero',
   // 第十二批（2027-01-01）：退款 CAS 失手对账告警一条（数量 45→46 与名集同提交；46 条 = 43 类）。
   'PaymentRefundCasMiss',
+  // 第十四批（2027-01-02）：退款滞留待对账告警一条（数量 46→47 与名集同提交；47 条 = 44 类）。
+  'PaymentRefundUnreconciled',
 ] as const;
 
 /** C1：九个目标的 exec 探测面（八 Nest + douzero；指标端口**不发布宿主口**——D2）。 */
@@ -722,7 +724,7 @@ export async function runSlice16(): Promise<Checks> {
     );
 
     // ═════════════════════════════════════════════════════════════════════════
-    // C2：Prometheus 目标面（15 恰逐个 up）+ 规则 46 + 正则自证 + 降级开关
+    // C2：Prometheus 目标面（15 恰逐个 up）+ 规则 47 + 正则自证 + 降级开关
     // ═════════════════════════════════════════════════════════════════════════
     step(`C2：/api/v1/targets 15 目标逐个 up · /api/v1/rules = ${EXPECTED_RULES.length} · 容器名正则自证 · MONITORING_EXPECT_CADVISOR=${EXPECT_CADVISOR ? '1' : '0'}`);
     // 谓词正/负对照（R115 同族）：判别力用合成样本自证，防「谓词写瞎 ⇒ 恒绿」。
@@ -773,7 +775,7 @@ export async function runSlice16(): Promise<Checks> {
         `违规：${tViolations.join(' | ') || '无'}${targetsErr ? `（末次读取错误：${targetsErr}）` : ''}` +
         ` 实测快照 ${JSON.stringify(targets.map((t) => `${t.job}:${t.health}`))}`,
     );
-    // rules：数量 + **名字集合**（只钉数量的话，46 条错规则也绿）。
+    // rules：数量 + **名字集合**（只钉数量的话，47 条错规则也绿）。
     const rulesResp = await httpText(`${PROM_URL}/api/v1/rules`);
     const rulesParsed = JSON.parse(rulesResp.text) as {
       data?: { groups?: Array<{ rules?: Array<{ name?: string; type?: string }> }> };

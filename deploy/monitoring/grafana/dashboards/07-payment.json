@@ -154,6 +154,29 @@
       ],
       "title": "日自检差异（payment_reconcile_diff；>0 ⇒ PaymentReconcileDiff critical ——处置=设计 §14 R12）",
       "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "ftl-prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "id": 7,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "ftl-prometheus" },
+          "expr": "max by (state) (payment_refund_unreconciled)",
+          "legendFormat": "{{state}}",
+          "refId": "A"
+        }
+      ],
+      "title": "退款滞留待对账（payment_refund_unreconciled；>0 ⇒ PaymentRefundUnreconciled critical 10m · 20m 无标记 approved）",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",

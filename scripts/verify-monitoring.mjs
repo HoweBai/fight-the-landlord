@@ -9,9 +9,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'deploy/monitoring/grafana/dashboards');
+const require = createRequire(import.meta.url);
+const yaml = require('js-yaml');
 const failures = [];
 let checks = 0;
 const ok = (cond, label) => {
@@ -109,11 +112,25 @@ const EXPECTED_ALERTS = [
   'CurrencySettleResidueNonZero',
   // 2027-01-01（第十二批）：退款 CAS 失手对账告警一条（数量 45→46；46 条 = 43 类）。
   'PaymentRefundCasMiss',
+  // 2027-01-02（第十四批）：退款滞留待对账告警一条（数量 46→47；47 条 = 44 类）。
+  'PaymentRefundUnreconciled',
 ];
 const alertText = readFileSync(ALERT_FILE, 'utf8')
   .split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
 const alertRaw = readFileSync(ALERT_FILE, 'utf8');
-ok(alertRaw.includes('**46 条**') && alertRaw.includes('46 条 = 43 类'), '告警头注释为 46 条 / 43 类');
+ok(alertRaw.includes('**47 条**') && alertRaw.includes('47 条 = 44 类'), '告警头注释为 47 条 / 44 类');
+let alertDoc = null;
+try {
+  alertDoc = yaml.load(alertRaw);
+} catch (err) {
+  failures.push(`ftl-alerts.yml YAML 解析失败：${String(err)}`);
+}
+ok(Boolean(alertDoc && Array.isArray(alertDoc.groups) && alertDoc.groups.length > 0), 'ftl-alerts.yml 可经 js-yaml 解析且 groups 非空');
+const yamlRuleCount = (alertDoc?.groups ?? []).reduce(
+  (n, g) => n + (Array.isArray(g.rules) ? g.rules.length : 0),
+  0,
+);
+ok(yamlRuleCount === 47, `ftl-alerts.yml YAML 规则数恰 47（实测 ${yamlRuleCount}）`);
 const alertNames = [...alertText.matchAll(/^\s*-\s+alert:\s*(\S+)/gm)].map((m) => m[1]);
 ok(alertNames.length === EXPECTED_ALERTS.length, `告警规则恰 ${EXPECTED_ALERTS.length} 条（实测 ${alertNames.length}）`);
 ok(
@@ -174,7 +191,29 @@ const ALERT_PREDICATES = {
     'phase=read_status',
     'INTERVAL 20 MINUTE',
     '不自动重放无标记 approved',
-    '跳过自动 refund_rb',
+    'lastError',
+    'channelRefundNo',
+    '15009',
+    '禁止驳回',
+    '行保持原态',
+  ],
+  // 2027-01-02（第十四批）：退款滞留待对账告警（全局 gauge，无 game_type；critical；for 10m）。
+  PaymentRefundUnreconciled: [
+    'payment_refund_unreconciled',
+    'max(',
+    'state=~',
+    'approved_cas_miss',
+    'approved_no_marker',
+    '> 0',
+    'refund_no',
+    'channel_refund_no',
+    'currency_ops',
+    '不自动重退',
+    '不自动回滚渠道事实',
+    'refund_rb',
+    'PaymentFundOpStalled',
+    '15009',
+    '不自动重放',
   ],
 };
 /** 无 `game_type` 标签的全局告警（进程级「最近成功」/全局 gauge/按 scope 的失败面）。 */
@@ -187,6 +226,7 @@ const GLOBAL_ALERTS = new Set([
   'AgentInviteMissingSpike',
   'AgentInviteGeneratedSpike',
   'PaymentRefundCasMiss',
+  'PaymentRefundUnreconciled',
 ]);
 for (const [name, needles] of Object.entries(ALERT_PREDICATES)) {
   const block = new RegExp(`- alert: ${name}[\\s\\S]*?(?=\\n\\s*- alert:|$)`).exec(alertText)?.[0] ?? '';
@@ -211,6 +251,7 @@ for (const name of [
   'RiskFundHitsHigh',
   'CurrencySettleResidueNonZero',
   'PaymentRefundCasMiss',
+  'PaymentRefundUnreconciled',
 ]) {
   const block = new RegExp(`- alert: ${name}[\\s\\S]*?(?=\\n\\s*- alert:|$)`).exec(alertText)?.[0] ?? '';
   ok(/^\s*labels:\s*\n\s+severity:\s*(warning|critical)\s*$/m.test(block), `${name} 用 labels.severity（YAML 结构）`);
@@ -235,7 +276,18 @@ ok(!/^\s*for:\s/m.test(casMissBlock), 'PaymentRefundCasMiss 无 for（立即告�
 ok(/^\s*annotations:\s*\n\s+summary:/m.test(casMissBlock), 'PaymentRefundCasMiss 用 annotations.summary');
 ok(/^\s*runbook:/m.test(casMissBlock), 'PaymentRefundCasMiss 用 annotations.runbook');
 ok(casMissBlock.includes('cas_miss'), 'PaymentRefundCasMiss 含 cas_miss');
-ok(casMissBlock.includes('不显示 last_error'), 'PaymentRefundCasMiss runbook 明示管理页不显示 last_error');
+ok(casMissBlock.includes('lastError') && casMissBlock.includes('channelRefundNo'), 'PaymentRefundCasMiss runbook 指向管理页 lastError/channelRefundNo');
+ok(casMissBlock.includes('15009') && casMissBlock.includes('禁止驳回') && casMissBlock.includes('行保持原态'), 'PaymentRefundCasMiss runbook 说明 cas_miss 行驳回被 15009 拒绝且行保持原态');
+ok(!casMissBlock.includes('不显示 last_error') && !casMissBlock.includes('跳过自动 refund_rb'), 'PaymentRefundCasMiss runbook 不再含旧「不显示 last_error/跳过自动 refund_rb」措辞');
+const unreconciledBlock =
+  /- alert: PaymentRefundUnreconciled[\s\S]*?(?=\n\s*- alert:|$)/.exec(alertText)?.[0] ?? '';
+ok(unreconciledBlock !== '', '存在告警 PaymentRefundUnreconciled');
+ok(/^\s+severity:\s*critical\s*$/m.test(unreconciledBlock), 'PaymentRefundUnreconciled severity=critical');
+ok(/^\s*for:\s*10m\s*$/m.test(unreconciledBlock), 'PaymentRefundUnreconciled for=10m');
+ok(/^\s*annotations:\s*\n\s+summary:/m.test(unreconciledBlock), 'PaymentRefundUnreconciled 用 annotations.summary');
+ok(/^\s*runbook:/m.test(unreconciledBlock), 'PaymentRefundUnreconciled 用 annotations.runbook');
+ok(unreconciledBlock.includes('INTERVAL 20 MINUTE'), 'PaymentRefundUnreconciled runbook 含 20 分钟无标记滞留 SQL');
+ok(unreconciledBlock.includes('15009'), 'PaymentRefundUnreconciled runbook 含 15009');
 
 // B 组：SQL 失败告警按 scope 分组，不含 game_type（scope 覆盖 device）。
 const sqlFailBlock =
