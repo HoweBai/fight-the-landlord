@@ -62,6 +62,7 @@ import {
   DEVICE_BINDING_DELETE_SQL,
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
+  DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL,
   RISK_UNBIND_TTL_MS,
   riskBindingKey,
   riskUnbindKey,
@@ -451,6 +452,25 @@ class FakeRiskAdminDb {
       const existed = this.bindings.delete(userId);
       return { affectedRows: existed ? 1 : 0 };
     }
+    if (sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL) {
+      if (this.failActionInsertOnce !== null) {
+        const err = this.failActionInsertOnce;
+        this.failActionInsertOnce = null;
+        throw err;
+      }
+      const [user_id, actor, detail] = params as [string, string, string | null];
+      this.actions.push({
+        id: this.nextActionId++,
+        user_id,
+        action: 'unbind_clear',
+        actor,
+        reason: null,
+        review_id: null,
+        detail,
+        created_at: new Date(),
+      });
+      return { affectedRows: 1 };
+    }
     if (sql === DEVICE_UNBIND_AUDIT_INSERT_SQL) {
       // 与五动作审计同形的故障注入面（once）：验证解绑事务回滚 ⇒ 绑行仍在、post-commit DEL 不发。
       if (this.failActionInsertOnce !== null) {
@@ -583,7 +603,7 @@ class FakeRiskAdminDb {
 // ─── FakeRedis ──────────────────────────────────────────────────────────────
 
 interface RedisCall {
-  op: 'set' | 'get' | 'del' | 'mget' | 'exists' | 'publish';
+  op: 'set' | 'get' | 'del' | 'mget' | 'exists' | 'publish' | 'pttl';
   key: string;
   args: unknown[];
 }
@@ -601,6 +621,12 @@ class FakeRedis {
   failExists = false;
   /** true ⇒ `publish` 恒抛（会话撤销事件发布失败不阻断动作的取证面）。 */
   failPublish = false;
+  /** true ⇒ `del` 恒抛（解绑标记清除失败只 warn 的取证面）。 */
+  failDel = false;
+  /** true ⇒ `pttl` 恒抛（展示面 pttl 失败 ⇒ remainingTtlMs null）。 */
+  failPttl = false;
+  /** 每键可配 TTL 毫秒（缺省 -1 无 TTL；-2 = 键不存在）。 */
+  ttlByKey = new Map<string, number>();
 
   /** 跨对象 call-order 观测（可选共享数组；与 FakeRiskAdminDb 同一条）。 */
   constructor(private readonly sharedLog: string[] = []) {}
@@ -630,7 +656,18 @@ class FakeRedis {
   async del(key: string): Promise<number> {
     this.calls.push({ op: 'del', key, args: [] });
     this.sharedLog.push(`redis:del:${key}`);
-    return this.store.delete(key) ? 1 : 0;
+    if (this.failDel) throw new Error('redis down（仿真：del 失败）');
+    const removed = this.store.delete(key);
+    this.ttlByKey.delete(key);
+    return removed ? 1 : 0;
+  }
+
+  async pttl(key: string): Promise<number> {
+    this.calls.push({ op: 'pttl', key, args: [] });
+    this.sharedLog.push(`redis:pttl:${key}`);
+    if (this.failPttl) throw new Error('redis down（仿真：pttl 失败）');
+    if (!this.store.has(key)) return -2;
+    return this.ttlByKey.get(key) ?? -1;
   }
 
   async mget(...keys: string[]): Promise<Array<string | null>> {
@@ -659,6 +696,9 @@ class FakeRedis {
     this.failSet = false;
     this.failExists = false;
     this.failPublish = false;
+    this.failDel = false;
+    this.failPttl = false;
+    this.ttlByKey = new Map();
   }
 }
 
@@ -2123,6 +2163,134 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     const warns = captured.records.filter((r) => r.level === 'warn').map((r) => r.msg).join('\n');
     expect(warns).toContain('session revocation publish failed');
     expect(warns).toContain('device_unbind');
+  });
+
+  it('设备绑定详情 unbindMarker：有标记（旧设备+剩余 TTL）/无标记/pttl null/pttl 失败/Redis get 失败 ⇒ null', async () => {
+    db.users.set('u-A', 'active');
+    // 无标记
+    {
+      const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+      expect(res.status).toBe(200);
+      expect(res.json.data.unbindMarker).toBeNull();
+    }
+    // 有标记 + TTL
+    redis.store.set(riskUnbindKey('u-A'), 'dev-old-0001');
+    redis.ttlByKey.set(riskUnbindKey('u-A'), 123456);
+    {
+      const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+      expect(res.status).toBe(200);
+      expect(res.json.data.unbindMarker).toEqual({ deviceId: 'dev-old-0001', remainingTtlMs: 123456 });
+      expect(res.json.data.binding).toBeNull();
+    }
+    // pttl -1 ⇒ remainingTtlMs null
+    redis.ttlByKey.set(riskUnbindKey('u-A'), -1);
+    {
+      const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+      expect(res.json.data.unbindMarker).toEqual({ deviceId: 'dev-old-0001', remainingTtlMs: null });
+    }
+    // pttl 抛错 ⇒ remainingTtlMs null（仍返回 deviceId）
+    redis.failPttl = true;
+    {
+      const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+      expect(res.json.data.unbindMarker).toEqual({ deviceId: 'dev-old-0001', remainingTtlMs: null });
+      redis.failPttl = false;
+    }
+    // get 抛错 ⇒ null 不 500
+    redis.failGet = true;
+    {
+      const res = await probe.get('/api/admin/risk/users/u-A', AUTH_READ);
+      expect(res.status).toBe(200);
+      expect(res.json.data.unbindMarker).toBeNull();
+      redis.failGet = false;
+    }
+  });
+
+  it('DELETE device-unbind-marker：有标记先审计后 DEL、200{ok}、不删绑行/不动 risk:binding/不 publish/不 set', async () => {
+    db.users.set('u-A', 'active');
+    db.bindings.set('u-A', { device_id: 'dev-bound-0001', bound_at: new Date(T0 - 2 * DAY_MS) });
+    redis.store.set(riskBindingKey('u-A'), 'dev-bound-0001');
+    redis.store.set(riskUnbindKey('u-A'), 'dev-old-0001');
+    redis.ttlByKey.set(riskUnbindKey('u-A'), 987654);
+
+    const res = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
+    expect(db.bindings.has('u-A')).toBe(true);
+    expect(redis.store.has(riskBindingKey('u-A'))).toBe(true);
+    expect(redis.store.has(riskUnbindKey('u-A'))).toBe(false);
+    expect(redis.calls.some((c) => c.op === 'set' && c.key === riskUnbindKey('u-A'))).toBe(false);
+    expect(redis.calls.some((c) => c.op === 'publish')).toBe(false);
+    const pttlIdx = redis.calls.findIndex((c) => c.op === 'pttl' && c.key === riskUnbindKey('u-A'));
+    const delIdx = redis.calls.findIndex((c) => c.op === 'del' && c.key === riskUnbindKey('u-A'));
+    expect(pttlIdx).toBeGreaterThanOrEqual(0);
+    expect(delIdx).toBeGreaterThan(pttlIdx);
+    const audit = db.actionsOf('u-A');
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      action: 'unbind_clear',
+      actor: 'tester',
+      reason: null,
+      review_id: null,
+    });
+    const auditRow = db.actions.find((a) => a.action === 'unbind_clear')!;
+    expect(JSON.parse(auditRow.detail as string)).toEqual({
+      previousDeviceId: 'dev-old-0001',
+      readFailed: false,
+    });
+  });
+
+  it('DELETE device-unbind-marker：无标记 ⇒ 幂等 200 零审计零 DEL；缺 actor 401；userId 过长 400 零查询', async () => {
+    db.users.set('u-A', 'active');
+    const res = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
+    expect(db.actionsOf('u-A')).toHaveLength(0);
+    expect(redis.calls.some((c) => c.op === 'del')).toBe(false);
+    // 重复清除仍 200 幂等
+    const again = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(again.status).toBe(200);
+
+    const noActor = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_READ);
+    expect(noActor.status).toBe(401);
+    const before = db.queries.length;
+    const tooLong = await probe.del(`/api/admin/risk/users/${'a'.repeat(37)}/device-unbind-marker`, AUTH_WRITE);
+    expect(tooLong.status).toBe(400);
+    expect(db.queries.length).toBe(before);
+  });
+
+  it('DELETE device-unbind-marker：DEL 失败只 warn 仍 200（审计已在）；审计失败 500 且零 DEL；readFailed 审计 null+DEL', async () => {
+    db.users.set('u-A', 'active');
+    redis.store.set(riskUnbindKey('u-A'), 'dev-old-0001');
+    redis.ttlByKey.set(riskUnbindKey('u-A'), 5000);
+    redis.failDel = true;
+    const res = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
+    expect(db.actionsOf('u-A').filter((a) => a.action === 'unbind_clear')).toHaveLength(1);
+    const warns = captured.records.filter((r) => r.level === 'warn').map((r) => r.msg).join('\n');
+    expect(warns).toContain('unbind marker clear failed');
+    expect(redis.store.has(riskUnbindKey('u-A'))).toBe(true);
+    redis.failDel = false;
+
+    // 审计失败 ⇒ 500 且零 DEL（标记仍在）
+    redis.calls = [];
+    db.failActionInsertOnce = new Error('audit insert deadlock（仿真）');
+    const fail = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(fail.status).toBe(500);
+    expect(redis.store.has(riskUnbindKey('u-A'))).toBe(true);
+    expect(redis.calls.some((c) => c.op === 'del')).toBe(false);
+
+    // get 失败（readFailed）：审计 {previousDeviceId:null, readFailed:true} + 仍尝试 DEL
+    redis.failGet = true;
+    const readFail = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+    expect(readFail.status).toBe(200);
+    redis.failGet = false;
+    const audits = db.actions.filter((a) => a.action === 'unbind_clear');
+    expect(JSON.parse(audits[audits.length - 1]!.detail as string)).toEqual({
+      previousDeviceId: null,
+      readFailed: true,
+    });
+    expect(redis.store.has(riskUnbindKey('u-A'))).toBe(false);
   });
 
   it('GET actions：过滤（userId/action/actor/from/to）+ keyset；未知键 400', async () => {

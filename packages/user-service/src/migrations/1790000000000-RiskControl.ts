@@ -62,7 +62,7 @@ export class RiskControl1790000000000 implements MigrationInterface {
       'CREATE TABLE IF NOT EXISTS `risk_actions` (' +
         '`id` bigint NOT NULL AUTO_INCREMENT, ' +
         '`user_id` varchar(64) NOT NULL, ' +
-        '`action` varchar(16) NOT NULL, -- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind|password_reset\n' +
+        '`action` varchar(16) NOT NULL, -- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind|password_reset|unbind_clear\n' +
         "`actor` varchar(32) NOT NULL, -- 管理员用户名 | 'system'\n" +
         '`reason` varchar(200) NULL, ' +
         '`review_id` bigint NULL, ' +

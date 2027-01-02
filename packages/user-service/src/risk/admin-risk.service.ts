@@ -195,6 +195,11 @@ export interface RiskUserDetail {
    * 管理面据此渲染「绑定设备」卡片与解绑按钮）。
    */
   binding: { deviceId: string; boundAt: number } | null;
+  /**
+   * 第十四批：解绑后旧设备首绑拒绝标记（只读展示；无/Redis 读失败 ⇒ null；
+   * `remainingTtlMs` null 表示无 TTL/读取不足）。
+   */
+  unbindMarker: { deviceId: string; remainingTtlMs: number | null } | null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -609,6 +614,7 @@ export class AdminRiskService {
           boundAt: toEpochMs(bindingRow.boundAt, 'user_device_bindings.bound_at'),
         }
       : null;
+    const unbindMarker = await this.deviceBindings.getUnbindMarker(userId);
 
     return {
       userId,
@@ -620,6 +626,7 @@ export class AdminRiskService {
       entries,
       hits,
       binding,
+      unbindMarker,
     };
   }
 

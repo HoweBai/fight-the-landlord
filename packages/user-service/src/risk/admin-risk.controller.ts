@@ -350,6 +350,27 @@ export class AdminRiskController {
     return { code: ErrCode.OK, data: { ok: true } };
   }
 
+  /**
+   * 第十四批：清除解绑标记（只 DEL `risk:unbind:{userId}`；不删绑行/不改 `risk:binding`/不动令牌/不 revokeAll）。
+   * 无标记幂等 no-op 200；先写 `risk_actions(unbind_clear, detail={previousDeviceId, readFailed})` 审计（失败 500 不 DEL），
+   * 再 DEL（失败 warn 不翻错，仍 200 `{ok:true}`）。
+   */
+  @Delete('users/:userId/device-unbind-marker')
+  @HttpCode(200)
+  async clearDeviceUnbindMarker(@Param('userId') userId: string, @Req() req: AdminRequest) {
+    if (typeof userId !== 'string' || userId.length < 1 || userId.length > 36) {
+      throw badRequest(USER_ID_MESSAGE);
+    }
+    const actor = adminActorOf(req);
+    try {
+      await this.deviceBindings.clearUnbindMarkerByAdmin(userId, actor);
+    } catch (err) {
+      if (err instanceof DomainError) throw toHttpException(err);
+      throw err;
+    }
+    return { code: ErrCode.OK, data: { ok: true } };
+  }
+
   /** 审计列表（§2.8 第四行 JSON 形态）。⚠️ 静态段 `actions` 先于本组无参段——无歧义。 */
   @Get('actions')
   @HttpCode(200)

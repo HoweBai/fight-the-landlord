@@ -549,7 +549,7 @@ describe('风控片：RiskControl 迁移建出 user_devices / risk_reviews / ris
     // 🔴 动作全集的 DDL 注释**含 reopen**（系统专用的复活动作——T6 的 5 值管理集以它为全集）
     // 与 **device_unbind**（设备绑定片第八值：管理面人工解绑审计）。
     expect(actionsSql, 'risk_actions.action 注释必须列出动作全集（含 reopen/device_unbind）').toContain(
-      '-- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind|password_reset',
+      '-- auto_throttle|throttle|unthrottle|ban|unban|dismiss|reopen|device_unbind|password_reset|unbind_clear',
     );
     expect(
       actionsSql.match(/\`\w+\` (bigint|varchar|int|json|datetime)(\(\d+\))? (NOT NULL|NULL)/g),

@@ -44,6 +44,10 @@ export const DEVICE_BINDING_LOCK_SELECT_SQL =
 export const DEVICE_UNBIND_AUDIT_INSERT_SQL =
   "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'device_unbind', ?, NULL, NULL, ?)";
 
+/** 管理面清除解绑标记审计（第十四批：`action='unbind_clear'`，12 字符 ≤ varchar(16)；detail `{previousDeviceId, readFailed}`）。 */
+export const DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL =
+  "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'unbind_clear', ?, NULL, NULL, ?)";
+
 /** 11005 文案（与 protocol §11.2 码义逐字；客户端 net/errors 同族文案）。 */
 const DEVICE_MISMATCH_MESSAGE = '账号已绑定其他设备';
 
@@ -116,7 +120,7 @@ export class DeviceBindingsService {
       throw new DomainError(ErrCode.DEVICE_MISMATCH, DEVICE_MISMATCH_MESSAGE);
     }
     await this.writeThrough(userId, deviceId);
-    await this.clearUnbindMarker(userId);
+    await this.clearUnbindMarkerAfterRebind(userId);
   }
 
   /** 管理面读：当前绑定行（无 ⇒ null）。 */
@@ -137,7 +141,7 @@ export class DeviceBindingsService {
    *
    * 404：无绑定行（用户不存在同形）⇒ `DomainError(11004)`（控制器翻 404；管理面借既有码）。
    * 只踢 WS，**不吊销令牌/不递增版本**（U4）；第十三批 C8：旧设备 7d 内首绑/握手/刷新返 11005
-   * （原设备含唯一设备亦受拦，无 admin 清除手柄；TTL 到期/标记写失败/滚动窗口后仍可抢回残余）。
+   * （原设备含唯一设备亦受拦；第十四批新增管理详情展示 + `clearUnbindMarkerByAdmin` 清除手柄，审计 `unbind_clear`；TTL 到期/标记写失败/滚动窗口后仍可抢回残余）。
    * 标记 SET、DEL 缓存与 publish 均 post-commit best-effort（各自失败只 warn，不回滚已提交解绑）；
    * 滚动升级旧实例/旧网关与 at-most-once 残余已登记。
    */
@@ -185,6 +189,64 @@ export class DeviceBindingsService {
     return { previousDeviceId };
   }
 
+  /** 管理面只读：解绑标记（旧设备 + 剩余 TTL；无/读失败 ⇒ null；pttl 失败/-1/0 ⇒ remainingTtlMs null）。 */
+  async getUnbindMarker(userId: string): Promise<{ deviceId: string; remainingTtlMs: number | null } | null> {
+    const { existing } = await this.readUnbindMarker(userId);
+    return existing;
+  }
+
+  /** 读解绑标记并区分 `get` 失败（readFailed=true 时清理由管理清除继续尝试 DEL+审计）。 */
+  private async readUnbindMarker(userId: string): Promise<{
+    existing: { deviceId: string; remainingTtlMs: number | null } | null;
+    readFailed: boolean;
+  }> {
+    try {
+      const raw = await this.redis.get(riskUnbindKey(userId));
+      if (raw === null) return { existing: null, readFailed: false };
+      if (typeof raw !== 'string') {
+        this.logger.warn(`unbind marker read failed for userId=${userId} (non-string value)`);
+        return { existing: null, readFailed: true };
+      }
+      let ttl = -1;
+      try {
+        ttl = await this.redis.pttl(riskUnbindKey(userId));
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`unbind marker pttl failed for userId=${userId} (remaining TTL unknown): ${reason}`);
+      }
+      if (ttl === -2) return { existing: null, readFailed: false };
+      return {
+        existing: { deviceId: raw, remainingTtlMs: ttl > 0 ? ttl : null },
+        readFailed: false,
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`unbind marker read failed for userId=${userId} (fail-open): ${reason}`);
+      return { existing: null, readFailed: true };
+    }
+  }
+
+  /**
+   * 管理面清除解绑标记（第十四批）：无标记（读成功且为空）⇒ 幂等 no-op（不审计不 DEL）；
+   * 有标记或读失败 ⇒ **先写审计**（失败上抛 500 且不 DEL）→ DEL `risk:unbind:{userId}`（失败只 warn 不翻错）。
+   * 只 DEL 标记：不删绑定行/不改 `risk:binding`/不动令牌/不 revokeAll/不 publish/不读开关。
+   */
+  async clearUnbindMarkerByAdmin(userId: string, actor: string): Promise<void> {
+    const { existing, readFailed } = await this.readUnbindMarker(userId);
+    if (!readFailed && existing === null) return;
+    await this.dataSource.query(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL, [
+      userId,
+      actor,
+      JSON.stringify({ previousDeviceId: existing?.deviceId ?? null, readFailed }),
+    ]);
+    try {
+      await this.redis.del(riskUnbindKey(userId));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`unbind marker clear failed for userId=${userId} (admin clear): ${reason}`);
+    }
+  }
+
   /** 首绑写透 Redis（无 TTL；失败只 warn，见类注释）。 */
   private async writeThrough(userId: string, deviceId: string): Promise<void> {
     try {
@@ -207,8 +269,8 @@ export class DeviceBindingsService {
     }
   }
 
-  /** 新设备首绑成功后尽力清除解绑标记（失败只 warn，TTL 兜底；绑定行已存在后标记本不再读取）。 */
-  private async clearUnbindMarker(userId: string): Promise<void> {
+  /** 新设备首绑成功后尽力清除解绑标记（失败只 warn，TTL 兜底；绑定行已存在后标记本不再读取；不写审计）。 */
+  private async clearUnbindMarkerAfterRebind(userId: string): Promise<void> {
     try {
       await this.redis.del(riskUnbindKey(userId));
     } catch (err) {
