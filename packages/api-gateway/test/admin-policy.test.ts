@@ -132,6 +132,8 @@ describe('authorizeAdmin（P1–P9 显式枚举，按序首个命中；输入为
       '/api/admin/wallet/summary',
       '/api/admin/wallet/summary.csv',
       '/api/admin/wallet/reconcile',
+      '/api/admin/wallet/reconcile/orphans',
+      '/api/admin/wallet/reconcile/orphans.csv',
       '/api/admin/wallet/accounts/u1',
       '/api/admin/users/lookup',
       '/api/admin/users/abc-123',

@@ -46,6 +46,7 @@ const APP_NEEDLES = [
   '/api/admin/wallet/summary',
   '/api/admin/wallet/reverse',
   '/api/admin/wallet/reconcile/run',
+  '/api/admin/wallet/reconcile/orphans',
   '/api/admin/config/changes',
   '/api/admin/login-events',
   '/api/admin/accounts/changes',
@@ -2300,6 +2301,49 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
   const arActionSelect2 = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
   ok(arActionSelect2.includes('value="unbind_clear"'), '#ar-action 下拉含 unbind_clear（作用域化）');
   ok(app.includes("unbind_clear: '清除解绑标记'"), 'RISK_ACTION_LABELS 含 unbind_clear 标签');
+}
+
+/* ── 第十四批 S3：孤儿只读对账面板（2027-01-02）──────────────────────── */
+{
+  ok(
+    html.includes('id="rec-orphans-fresh"') &&
+      html.includes('id="rec-orphans-btn"') &&
+      html.includes('id="rec-orphans-export-btn"') &&
+      html.includes('id="rec-orphans-counts"') &&
+      html.includes('id="rec-orphans-box"'),
+    'index.html 对账面板含孤儿只读控件/容器（fresh/btn/export/counts/box）',
+  );
+  const loadFinanceBody = functionBody(app, 'function loadFinance');
+  ok(loadFinanceBody.includes('loadFinOrphans();'), '财务视图加载触发孤儿只读对账');
+  const orphanFn = functionBody(app, 'function loadFinOrphans');
+  ok(
+    orphanFn.includes('/api/admin/wallet/reconcile/orphans') &&
+      orphanFn.includes('orphanBindings') &&
+      orphanFn.includes('orphanWallets') &&
+      orphanFn.includes('不自动清理/不改资金'),
+    'loadFinOrphans：调用只读端点/渲染两组孤儿/标注只读口径',
+  );
+  ok(
+    orphanFn.includes('typeof body.data === \'object\'') || orphanFn.includes("body?.data"),
+    'loadFinOrphans 容忍旧服务/空响应不抛错',
+  );
+  const orphansQueryBody = functionBody(app, 'function orphansQuery');
+  ok(
+    orphansQueryBody.includes("p.set") === false &&
+      orphansQueryBody.includes('limit=50') &&
+      orphansQueryBody.includes("includeFresh="),
+    'orphansQuery 固定 limit=50 并携带 includeFresh',
+  );
+  ok(
+    app.includes("downloadCsv(`/api/admin/wallet/reconcile/orphans.csv${orphansQuery()}`)"),
+    '孤儿 CSV 导出走只读端点同 query',
+  );
+  const resetFinanceBody = functionBody(app, 'function resetFinance');
+  ok(
+    resetFinanceBody.includes("$('rec-orphans-fresh').checked = false") &&
+      resetFinanceBody.includes("$('rec-orphans-box').textContent = ''"),
+    'resetFinance 清空孤儿只读面板与复选框',
+  );
 }
 
 /* ── 汇总 ────────────────────────────────────────────────────── */

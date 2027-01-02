@@ -875,6 +875,29 @@ export class GatewayController {
     );
   }
 
+  /** 第十四批：孤儿绑定/钱包只读对账（policy P8 读面；严格白名单 `limit,includeFresh`）。 */
+  @Get('admin/wallet/reconcile/orphans')
+  async adminWalletReconcileOrphans(@Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToCurrencySvc(
+      'GET',
+      `/api/admin/wallet/reconcile/orphans${strictQueryOf(req, WALLET_ORPHANS_QUERY_KEYS)}`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
+  @Get('admin/wallet/reconcile/orphans.csv')
+  async adminWalletReconcileOrphansCsv(@Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToCurrencySvc(
+      'GET',
+      `/api/admin/wallet/reconcile/orphans.csv${strictQueryOf(req, WALLET_ORPHANS_QUERY_KEYS)}`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
   /** `GET /api/admin/wallet/reconcile`：对账四字段（policy P8）；非列表端点 ⇒ query 静默丢弃。 */
   @Get('admin/wallet/reconcile')
   async adminWalletReconcile(@Res() res: any, @Req() req: any) {
@@ -1948,6 +1971,8 @@ const LOGIN_EVENTS_QUERY_KEYS = ['username', 'success', 'from', 'to', 'cursor', 
 const ACCOUNT_CHANGES_QUERY_KEYS = ['targetId', 'actor', 'action', 'from', 'to', 'cursor', 'limit'] as const;
 const WALLET_OPS_QUERY_KEYS = ['source', 'gameType', 'gameVariant', 'playerCount', 'actor', 'ownerId', 'from', 'to', 'cursor', 'limit'] as const;
 const WALLET_SUMMARY_QUERY_KEYS = ['from', 'to', 'groupBy'] as const;
+/** 第十四批：孤儿只读对账白名单（顺序即编码顺序）。 */
+const WALLET_ORPHANS_QUERY_KEYS = ['limit', 'includeFresh'] as const;
 /** accounts 列表：不分页（⚙️10）⇒ 白名单为**空**（任何键都是未知键）。 */
 const EMPTY_QUERY_KEYS: readonly string[] = [];
 

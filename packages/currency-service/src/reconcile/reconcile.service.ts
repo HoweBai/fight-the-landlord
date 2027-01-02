@@ -25,6 +25,18 @@ import {
   currencyRobotPoolBalance,
 } from '../metrics/currency.metrics';
 
+import {
+  ORPHAN_BINDINGS_COUNT_FRESH_SQL,
+  ORPHAN_BINDINGS_COUNT_SQL,
+  ORPHAN_BINDINGS_LIST_FRESH_SQL,
+  ORPHAN_BINDINGS_LIST_SQL,
+  ORPHAN_FRESH_WINDOW_MINUTES,
+  ORPHAN_WALLETS_COUNT_FRESH_SQL,
+  ORPHAN_WALLETS_COUNT_SQL,
+  ORPHAN_WALLETS_LIST_FRESH_SQL,
+  ORPHAN_WALLETS_LIST_SQL,
+} from './orphan-reconcile.sql';
+
 /** 默认对账间隔（规格 §2.12 逐字：3600000 = 1h）—— 唯一真源已迁 `ConfigCacheService`（本片 T4）；此处 re-export 保引用面。 */
 export { CURRENCY_RECONCILE_DEFAULT_INTERVAL_MS };
 /** 启动后首跑延迟（规格 §2.12 逐字：10s；配置面只改**间隔**，不改它）。 */
@@ -79,6 +91,30 @@ function requireSafeInt(value: unknown, context: string): number {
     throw new Error(`${context}：读出的值不是安全整数（收到 ${JSON.stringify(value)}）`);
   }
   return n;
+}
+
+/** 孤儿绑定只读行（第十四批；`ageSeconds` 可为负，若库时钟偏斜；原样呈现）。 */
+export interface OrphanBindingItem {
+  ownerId: string;
+  agentId: string;
+  boundAt: number;
+  ageSeconds: number;
+}
+
+/** 孤儿钱包只读行（第十四批；`updated_at` 作新鲜度代理）。 */
+export interface OrphanWalletItem {
+  ownerId: string;
+  balance: number;
+  updatedAt: number;
+  ageSeconds: number;
+}
+
+/** 孤儿只读对账报告（`GET /api/admin/wallet/reconcile/orphans`；只读不清理）。 */
+export interface OrphanReconcileReport {
+  freshnessWindowMinutes: typeof ORPHAN_FRESH_WINDOW_MINUTES;
+  includeFresh: boolean;
+  orphanBindings: { total: number; items: OrphanBindingItem[]; truncated: boolean };
+  orphanWallets: { total: number; items: OrphanWalletItem[]; truncated: boolean };
 }
 
 /** 一轮的读数（日志之外的机械回执；测试与运维用）。 */
@@ -425,6 +461,74 @@ export class ReconcileService implements OnModuleInit, OnApplicationShutdown {
       }
     } while (cursor !== '0');
     return deleted;
+  }
+
+  /**
+   * 孤儿绑定/孤儿钱包只读对账（第十四批；不改任何行/不自动清理）：
+   * 默认 15 分钟在途时窗（`includeFresh=true` 去时窗）；每类 `limit` 截断并返回 `truncated`；
+   * 计数/时间严格读（读不出抛，不伪造 0）；`owner_type='user'` 过滤钱包。
+   */
+  async collectOrphans(opts: { limit: number; includeFresh: boolean }): Promise<OrphanReconcileReport> {
+    const bindList = opts.includeFresh ? ORPHAN_BINDINGS_LIST_FRESH_SQL : ORPHAN_BINDINGS_LIST_SQL;
+    const bindCount = opts.includeFresh ? ORPHAN_BINDINGS_COUNT_FRESH_SQL : ORPHAN_BINDINGS_COUNT_SQL;
+    const walletList = opts.includeFresh ? ORPHAN_WALLETS_LIST_FRESH_SQL : ORPHAN_WALLETS_LIST_SQL;
+    const walletCount = opts.includeFresh ? ORPHAN_WALLETS_COUNT_FRESH_SQL : ORPHAN_WALLETS_COUNT_SQL;
+    const [bindingRows, bindingCountRows, walletRows, walletCountRows] = await Promise.all([
+      this.dataSource.query(bindList, [opts.limit]) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(bindCount) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(walletList, [opts.limit]) as Promise<Array<Record<string, unknown>>>,
+      this.dataSource.query(walletCount) as Promise<Array<Record<string, unknown>>>,
+    ]);
+    const countOf = (rows: Array<Record<string, unknown>>, context: string): number => {
+      if (rows.length !== 1) {
+        throw new Error(`${context}：COUNT 查询应恰回一行（收到 ${rows.length} 行）`);
+      }
+      const n = requireSafeInt(rows[0]!.total, context);
+      if (n < 0) throw new Error(`${context}：计数不得为负（收到 ${n}）`);
+      return n;
+    };
+    const timeOf = (value: unknown, context: string): number => {
+      const ms =
+        value instanceof Date
+          ? value.getTime()
+          : typeof value === 'number'
+            ? value
+            : typeof value === 'string'
+              ? new Date(value).getTime()
+              : Number.NaN;
+      if (!Number.isFinite(ms)) {
+        throw new Error(`${context}：读出的时间不是有限毫秒（收到 ${JSON.stringify(value)}）`);
+      }
+      return ms;
+    };
+    const bindings: OrphanBindingItem[] = bindingRows.map((r, i) => ({
+      ownerId: String(r.ownerId),
+      agentId: String(r.agentId),
+      boundAt: timeOf(r.boundAt, `orphanBindings[${i}].boundAt`),
+      ageSeconds: requireSafeInt(r.ageSeconds, `orphanBindings[${i}].ageSeconds`),
+    }));
+    const wallets: OrphanWalletItem[] = walletRows.map((r, i) => ({
+      ownerId: String(r.ownerId),
+      balance: requireSafeInt(r.balance, `orphanWallets[${i}].balance`),
+      updatedAt: timeOf(r.updatedAt, `orphanWallets[${i}].updatedAt`),
+      ageSeconds: requireSafeInt(r.ageSeconds, `orphanWallets[${i}].ageSeconds`),
+    }));
+    const totalBindings = countOf(bindingCountRows, '孤儿绑定总数');
+    const totalWallets = countOf(walletCountRows, '孤儿钱包总数');
+    return {
+      freshnessWindowMinutes: ORPHAN_FRESH_WINDOW_MINUTES,
+      includeFresh: opts.includeFresh,
+      orphanBindings: {
+        total: totalBindings,
+        items: bindings,
+        truncated: totalBindings > bindings.length,
+      },
+      orphanWallets: {
+        total: totalWallets,
+        items: wallets,
+        truncated: totalWallets > wallets.length,
+      },
+    };
   }
 
   /**

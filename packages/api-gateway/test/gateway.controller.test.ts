@@ -1755,6 +1755,36 @@ describe('GatewayController（③ T5：管理面路由登记 + query 白名单�
     );
   });
 
+  it('GET admin/wallet/reconcile/orphans[/.csv]：严格白名单 limit/includeFresh；未知键 400 不转发；编码顺序', async () => {
+    const { controller, proxy } = make();
+    await controller.adminWalletReconcileOrphans(res, req('/api/admin/wallet/reconcile/orphans', { query: { limit: '50', includeFresh: 'true' } }));
+    expect(proxy.forwardToCurrencySvc).toHaveBeenLastCalledWith(
+      'GET',
+      '/api/admin/wallet/reconcile/orphans?limit=50&includeFresh=true',
+      null,
+      res,
+      {},
+    );
+    await controller.adminWalletReconcileOrphansCsv(res, req('/api/admin/wallet/reconcile/orphans.csv', { query: { includeFresh: 'false' } }));
+    expect(proxy.forwardToCurrencySvc).toHaveBeenLastCalledWith(
+      'GET',
+      '/api/admin/wallet/reconcile/orphans.csv?includeFresh=false',
+      null,
+      res,
+      {},
+    );
+    const { controller: cBad, proxy: pBad } = make();
+    let err: { getStatus: () => number; getResponse: () => unknown } | null = null;
+    try {
+      await cBad.adminWalletReconcileOrphans(res, req('/api/admin/wallet/reconcile/orphans', { query: { x: '1' } }));
+    } catch (e) {
+      err = e as { getStatus: () => number; getResponse: () => unknown };
+    }
+    expect(err?.getStatus()).toBe(400);
+    expect(err?.getResponse()).toMatchObject({ code: 10001, message: '未知查询参数：x', data: null });
+    expect(pBad.forwardToCurrencySvc).not.toHaveBeenCalled();
+  });
+
   it('GET /api/admin/users/:userId：打到 **user-service**；路径参数编码（R75）', async () => {
     const { controller, proxy } = make();
 
@@ -2191,6 +2221,8 @@ describe('GatewayController（③ T5：真 Nest app —— 管理面路由登记
       ['/api/admin/wallet/reverse', json('POST', { opId: 7, reason: 'r' }), 'currency', 'POST', '/api/admin/wallet/reverse'],
       ['/api/admin/wallet/reconcile', {}, 'currency', 'GET', '/api/admin/wallet/reconcile'],
       ['/api/admin/wallet/reconcile/run', { method: 'POST' }, 'currency', 'POST', '/api/admin/wallet/reconcile/run'],
+      ['/api/admin/wallet/reconcile/orphans?limit=50', {}, 'currency', 'GET', '/api/admin/wallet/reconcile/orphans?limit=50'],
+      ['/api/admin/wallet/reconcile/orphans.csv', {}, 'currency', 'GET', '/api/admin/wallet/reconcile/orphans.csv'],
       ['/api/admin/users/abc-123', {}, 'user', 'GET', '/api/admin/users/abc-123'],
       ['/api/admin/users/lookup?phone=13800138000', {}, 'user', 'GET', '/api/admin/users/lookup?phone=13800138000'],
       // 账号安全闭环：玩家改密（POST /api/users/me/password）与客服重置（POST reset-password）

@@ -7910,6 +7910,7 @@ function loadFinance() {
   loadFinSummary();
   loadFinPool();
   loadFinReconcile();
+  loadFinOrphans();
 }
 
 /** 点「查询」：解析过滤（含手机号换算）⇒ 重拉流水与汇总。 */
@@ -8311,6 +8312,61 @@ async function loadFinReconcile() {
   $('rec-run-btn').disabled = Boolean(d.running) || !canWalletWrite();
 }
 
+/** 孤儿只读对账查询串（第十四批：limit 固定 50；includeFresh 由复选框决定）。 */
+function orphansQuery() {
+  const includeFresh = $('rec-orphans-fresh').checked ? 'true' : 'false';
+  return `?limit=50&includeFresh=${includeFresh}`;
+}
+
+/** 孤儿绑定/孤儿钱包只读对账（不自动清理/不改资金；旧服务/空响应容忍，不阻塞对账面板）。 */
+async function loadFinOrphans() {
+  const box = $('rec-orphans-box');
+  const counts = $('rec-orphans-counts');
+  if (!box || !counts) return;
+  const { status, body } = await api(`/api/admin/wallet/reconcile/orphans${orphansQuery()}`);
+  if (handleAuth(status)) return;
+  if (status === 0) {
+    counts.textContent = '孤儿对账：无法连接服务端';
+    box.textContent = '';
+    return;
+  }
+  if (status !== 200 || !body?.data || typeof body.data !== 'object') {
+    counts.textContent = `孤儿对账读取失败（HTTP ${status}）`;
+    box.textContent = '';
+    return;
+  }
+  const d = body.data;
+  const b = d.orphanBindings && typeof d.orphanBindings === 'object' ? d.orphanBindings : null;
+  const w = d.orphanWallets && typeof d.orphanWallets === 'object' ? d.orphanWallets : null;
+  const bItems = Array.isArray(b?.items) ? b.items : [];
+  const wItems = Array.isArray(w?.items) ? w.items : [];
+  const bTotal = typeof b?.total === 'number' ? b.total : bItems.length;
+  const wTotal = typeof w?.total === 'number' ? w.total : wItems.length;
+  const fmtAge = (s) => {
+    const n = Number(s);
+    return Number.isFinite(n) ? `${Math.max(0, Math.floor(n))} 秒` : '—';
+  };
+  counts.textContent =
+    `孤儿绑定：${bTotal}（显示 ${bItems.length}${b?.truncated ? '，已截断' : ''}） · ` +
+    `孤儿钱包：${wTotal}（显示 ${wItems.length}${w?.truncated ? '，已截断' : ''}） · ` +
+    `默认排除 ${typeof d.freshnessWindowMinutes === 'number' ? d.freshnessWindowMinutes : 15} 分钟内注册在途行（只读，不自动清理/不改资金）`;
+  box.textContent = '';
+  box.append(
+    simpleTable(
+      ['孤儿绑定 ownerId', 'agentId', '绑定时间（北京）', '年龄'],
+      bItems.map((r) => [r.ownerId, r.agentId, fmtTime(r.boundAt), fmtAge(r.ageSeconds)]),
+      '（无孤儿绑定）',
+    ),
+  );
+  box.append(
+    simpleTable(
+      ['孤儿钱包 ownerId', '余额（金币）', '更新时间（北京）', '年龄'],
+      wItems.map((r) => [r.ownerId, r.balance, fmtTime(r.updatedAt), fmtAge(r.ageSeconds)]),
+      '（无孤儿钱包）',
+    ),
+  );
+}
+
 /** 一轮读数 → 单行文本（字段名 = `CurrencyReconcileRoundResult`）。 */
 function formatReconcileResult(r, records) {
   const base =
@@ -8379,6 +8435,11 @@ function resetFinance() {
   $('rec-records-last-error').textContent = '—';
   $('rec-running').hidden = true;
   $('rec-run-btn').disabled = false;
+  if ($('rec-orphans-fresh')) $('rec-orphans-fresh').checked = false;
+  if ($('rec-orphans-counts')) {
+    $('rec-orphans-counts').textContent = '孤儿绑定/孤儿钱包只读对账（不自动清理/不改资金）';
+  }
+  if ($('rec-orphans-box')) $('rec-orphans-box').textContent = '';
 }
 
 // ─── 支付三视图（支付片 T12；规格 §2.4.2 / §5；授权 = 网关 P-p1..P-p7）──────────────
@@ -10729,6 +10790,10 @@ function wire() {
     financeSearch();
   });
   $('rec-run-btn').addEventListener('click', () => runReconcile());
+  $('rec-orphans-btn').addEventListener('click', () => loadFinOrphans());
+  $('rec-orphans-export-btn').addEventListener('click', () =>
+    downloadCsv(`/api/admin/wallet/reconcile/orphans.csv${orphansQuery()}`),
+  );
 
   // ── 支付三视图（支付片 T12）──
   $('po-range').addEventListener('change', () => {

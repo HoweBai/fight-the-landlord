@@ -30,6 +30,7 @@ import {
   ReconcileInFlightError,
   ReconcileService,
   type CurrencyReconcileRoundResult,
+  type OrphanReconcileReport,
 } from '../reconcile/reconcile.service';
 import { RecordsReconcileService } from '../reconcile/records-reconcile.service';
 
@@ -70,6 +71,8 @@ type QueryMap = Record<string, unknown>;
 export const OPS_QUERY_KEYS: readonly string[] = ['source', 'gameType', 'gameVariant', 'playerCount', 'actor', 'ownerId', 'from', 'to', 'cursor', 'limit'];
 /** summary 白名单（§2.10：`from/to/groupBy`——summary 无 cursor）。 */
 export const SUMMARY_QUERY_KEYS: readonly string[] = ['from', 'to', 'groupBy'];
+/** 第十四批：孤儿只读对账白名单（`limit` 每类列表上限 + `includeFresh` 是否去 15 分钟在途时窗）。 */
+export const ORPHANS_QUERY_KEYS: readonly string[] = ['limit', 'includeFresh'];
 
 /** `.csv` 白名单 = JSON 版去掉 `cursor/limit`（S16a：带上即视作未知键 ⇒ 400）。 */
 function csvQueryKeys(keys: readonly string[]): readonly string[] {
@@ -79,6 +82,9 @@ function csvQueryKeys(keys: readonly string[]): readonly string[] {
 /** ⚙️18：`limit` 缺省/上限（与 T4 三读口同值）。 */
 export const DEFAULT_PAGE_LIMIT = 50;
 export const MAX_PAGE_LIMIT = 100;
+/** 第十四批：孤儿只读每类返回上限（独立于既有翻页 limit 100）。 */
+export const ORPHANS_MAX_LIMIT = 200;
+export const ORPHANS_DEFAULT_LIMIT = 50;
 
 /** summary 缺省窗口：30 天（§2.7「from = to − 30d」逐字）。 */
 export const SUMMARY_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -97,6 +103,8 @@ const OWNER_ID_MESSAGE = 'ownerId 非法：长度须为 1–36';
 const OP_ID_MESSAGE = 'opId 非法：须为正整数';
 const GROUP_BY_MESSAGE = 'groupBy 非法：须为 source 或 day';
 const CSV_TOO_LARGE_MESSAGE = '范围过大，请收窄时间区间';
+const ORPHANS_LIMIT_MESSAGE = 'limit 非法：须为 1–200 的整数';
+const ORPHANS_INCLUDE_FRESH_MESSAGE = 'includeFresh 非法：须为 true 或 false';
 const OP_NOT_FOUND_MESSAGE = '操作不存在';
 
 /* T7 冲正文案（§2.8 步骤 4 / §2.14 表逐字）。 */
@@ -147,6 +155,27 @@ function parseLimit(query: QueryMap): number {
   const n = decimalParam(v, LIMIT_MESSAGE);
   if (n < 1 || n > MAX_PAGE_LIMIT) throw badRequest(LIMIT_MESSAGE);
   return n;
+}
+
+/** 第十四批：孤儿只读查询解析（严格白名单；`limit` 1..200 缺省 50；`includeFresh` `'true'|'false'` 缺省 false）。 */
+function parseOrphansQuery(query: QueryMap): { limit: number; includeFresh: boolean } {
+  assertKnownKeys(query, ORPHANS_QUERY_KEYS);
+  const rawLimit = query['limit'];
+  let limit = ORPHANS_DEFAULT_LIMIT;
+  if (rawLimit !== undefined) {
+    const n = decimalParam(rawLimit, ORPHANS_LIMIT_MESSAGE);
+    if (n < 1 || n > ORPHANS_MAX_LIMIT) throw badRequest(ORPHANS_LIMIT_MESSAGE);
+    limit = n;
+  }
+  const rawFresh = query['includeFresh'];
+  let includeFresh = false;
+  if (rawFresh !== undefined) {
+    if (rawFresh !== 'true' && rawFresh !== 'false') {
+      throw badRequest(ORPHANS_INCLUDE_FRESH_MESSAGE);
+    }
+    includeFresh = rawFresh === 'true';
+  }
+  return { limit, includeFresh };
 }
 
 function parseEpochMs(query: QueryMap, name: 'from' | 'to'): number | undefined {
@@ -383,6 +412,8 @@ const summaryCsvRow = (r: SummaryRow): unknown[] => [
  * 控制器（五端点；读面全角色——授权在网关，服务侧只认 X-Admin）
  * ------------------------------------------------------------------ */
 
+const ORPHANS_CSV_HEADER = ['kind', 'owner_id', 'agent_id', 'balance', 'bound_at', 'updated_at', 'age_seconds'] as const;
+
 @Controller('admin/wallet')
 @UseGuards(XAdminGuard)
 export class AdminFinanceController {
@@ -520,6 +551,49 @@ export class AdminFinanceController {
         entries: res.data.entries,
       },
     };
+  }
+
+  /**
+   * 第十四批：孤儿绑定/孤儿钱包只读对账（同库 JOIN；只读不自动清理/不改钱包/不回滚资金）。
+   * 默认 15 分钟在途时窗（`includeFresh=true` 去时窗）；`limit` 1..200 缺省 50 每类；未知 query 400。
+   */
+  @Get('reconcile/orphans')
+  @HttpCode(200)
+  async reconcileOrphans(@Query() query: QueryMap): Promise<{ code: ErrCode; data: OrphanReconcileReport }> {
+    const q = parseOrphansQuery(query);
+    return { code: ErrCode.OK, data: await this.reconcileService.collectOrphans(q) };
+  }
+
+  /** 第十四批：孤儿只读对账 CSV（合并两表；列 `kind,owner_id,agent_id,balance,bound_at,updated_at,age_seconds`；BOM+CRLF）。 */
+  @Get('reconcile/orphans.csv')
+  @HttpCode(200)
+  async reconcileOrphansCsv(
+    @Query() query: QueryMap,
+    @Res({ passthrough: true }) res: CsvRes,
+  ): Promise<string> {
+    const q = parseOrphansQuery(query);
+    const data = await this.reconcileService.collectOrphans(q);
+    const rows: unknown[][] = [
+      ...data.orphanBindings.items.map((r) => [
+        'binding',
+        r.ownerId,
+        r.agentId,
+        '',
+        r.boundAt,
+        '',
+        r.ageSeconds,
+      ]),
+      ...data.orphanWallets.items.map((r) => [
+        'wallet',
+        r.ownerId,
+        '',
+        r.balance,
+        '',
+        r.updatedAt,
+        r.ageSeconds,
+      ]),
+    ];
+    return sendCsv(res, 'orphan-reconcile', ORPHANS_CSV_HEADER, rows);
   }
 
   /**
