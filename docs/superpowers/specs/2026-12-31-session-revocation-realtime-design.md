@@ -448,3 +448,5 @@
 ### 代码审查记录（2026-12-31，独立 reviewer，范围 `4e85468..HEAD`）
 
 结论：**Critical 0 / Important 0**。Minor 6 项（M1–M6）处置详见实现计划「代码审查记录」：M1（踢线帧校验失败后仍 emit，当前 payload 恒合法不可达）、M2（`attemptSilentRenewal` await 后未复查 destroyed，既有代码、踢线路径不受影响）、M3（admin session store 对 Lua `null` 过宽容，真实 Lua 不返回 null）、M4（订阅者关停后迟到 ready 重订阅，无踢线），均按「不改已完成 Task 1–7 行为」登记为残余；M5 测试强度边界登记；M6 文档 `revokeAll` 笔误已改为 `revokeAllSessions`（conformance dist 需 build 属验证边界）。审查核实通过项与验证证据见计划同节。
+
+> **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**新增管理详情只读 `unbindMarker`（旧设备+剩余 TTL）与 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（policy P-r6 严格单段 super_admin|operator；只 DEL `risk:unbind:{userId}`、不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；无标记幂等 200 no-op 不审计，有标记先写 `risk_actions(unbind_clear,{previousDeviceId,readFailed})` 审计后 DEL，DEL 失败 warn 仍 200；审计动作全集/下拉/文档同步）；原「无 admin 清除手柄」残余关闭，滚动升级旧网关/旧 user-service 窗口与审计/DEL 非原子残余登记；详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。

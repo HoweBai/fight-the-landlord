@@ -635,3 +635,5 @@ return { done: true, status: current };
 ### 计划/执行记录
 
 实现计划与计划审查记录见 `docs/superpowers/plans/2027-01-02-batch13-registration-retry-local-fail-unbind-reclaim.md`；Task 1–10 独立提交，Task 11 修复审查发现，Task 12 全量验证结果记录于该计划执行状态。
+
+> **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**新增管理详情只读 `unbindMarker`（旧设备+剩余 TTL）与 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（policy P-r6 严格单段 super_admin|operator；只 DEL `risk:unbind:{userId}`、不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；无标记幂等 200 no-op 不审计，有标记先写 `risk_actions(unbind_clear,{previousDeviceId,readFailed})` 审计后 DEL，DEL 失败 warn 仍 200；审计动作全集/下拉/文档同步）；原「无 admin 清除手柄」残余关闭，滚动升级旧网关/旧 user-service 窗口与审计/DEL 非原子残余登记；详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。

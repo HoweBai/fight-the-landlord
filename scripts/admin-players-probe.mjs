@@ -29,6 +29,8 @@ const $ = (w, id) => w.document.getElementById(id);
 const click = (w, id) => $(w, id).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
 const json = (status, body) => ({ status, json: async () => body });
 const resetRequests = [];
+const clearMarkerRequests = [];
+let unbindMarker = { deviceId: 'd-old', remainingTtlMs: 6 * 86400000 };
 
 const players = [{
   userId: 'u1', phone: '13800000001', nickname: '阿明', status: 'active',
@@ -60,6 +62,11 @@ function makeDom(role, options = {}) {
       if (resp === 'network') throw new Error('network down');
       return json(resp.status, resp.body);
     }
+    if (opts.method === 'DELETE' && u.includes('/device-unbind-marker')) {
+      clearMarkerRequests.push({ url: u, method: opts.method });
+      unbindMarker = null;
+      return json(200, { code: 0, data: { ok: true } });
+    }
     if (opts.method === 'DELETE' && u.includes('/device-binding')) return json(200, { code: 0, data: { ok: true } });
     if (opts.method === 'POST' && /\/api\/admin\/users\/[^/]+\/reset-password$/.test(u)) {
       resetRequests.push(u);
@@ -84,7 +91,7 @@ function makeDom(role, options = {}) {
     if (u.startsWith('/api/admin/wallet/accounts/batch')) return json(200, { code: 0, data: { accounts: [{ userId: 'u1', balance: 120, exists: true }] } });
     if (u.startsWith('/api/admin/pay/players/summary')) return json(200, { code: 0, data: { players: [{ userId: 'u1', rechargeCount: 2, rechargeFen: 1200, lastRechargeAt: 1761000000000 }] } });
     if (u.startsWith('/api/admin/users/')) return json(200, { code: 0, data: { userId: 'u1', phone: '13800000001', nickname: '阿明', status: 'active', createdAt: 1760000000000, online: true } });
-    if (u.startsWith('/api/admin/risk/users/')) return json(200, { code: 0, data: { accountStatus: 'active', limitSource: null, bannedFlagPresent: false, stats: { games: 10, wins: 6, winRate: 0.6, deviceCount: 2 }, devices: [{ deviceId: 'd1', firstSeenAt: 1760000000000, lastSeenAt: 1761000000000, others: [] }], entries: [], hits: { sameIp: 0, sameDevice: 1 }, binding: { deviceId: 'd1', boundAt: 1760000000000 } } });
+    if (u.startsWith('/api/admin/risk/users/')) return json(200, { code: 0, data: { accountStatus: 'active', limitSource: null, bannedFlagPresent: false, stats: { games: 10, wins: 6, winRate: 0.6, deviceCount: 2 }, devices: [{ deviceId: 'd1', firstSeenAt: 1760000000000, lastSeenAt: 1761000000000, others: [] }], entries: [], hits: { sameIp: 0, sameDevice: 1 }, binding: { deviceId: 'd1', boundAt: 1760000000000 }, unbindMarker } });
     if (u.startsWith('/api/admin/wallet/accounts/')) return json(200, { code: 0, data: { balance: 120, recentFlows: [] } });
     if (u.startsWith('/api/admin/pay/orders')) return json(200, { code: 0, data: { items: [{ orderNo: 'o1', amountFen: 600, status: 'credited', creditedAt: 1761000000000 }], nextCursor: null } });
     if (u.startsWith('/api/admin/risk/actions')) return json(200, { code: 0, data: { ok: true } });
@@ -154,6 +161,35 @@ ok(unbindBtn !== undefined, '已绑定设备时显示解绑按钮');
 unbindBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await sleep(60);
 ok($(window, 'status').textContent.includes('已解绑设备'), '解绑成功提示');
+// 第十四批：解绑标记展示 + 清除手柄（不依赖 binding；只清标记）
+ok(
+  $(window, 'pl-detail-body').textContent.includes('旧设备解绑标记') &&
+    $(window, 'pl-detail-body').textContent.includes('d-old') &&
+    $(window, 'pl-detail-body').textContent.includes('6 天'),
+  '玩家详情展示旧设备解绑标记与剩余 TTL',
+);
+const clearMarkerBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find(
+  (b) => b.textContent === '清除解绑标记',
+);
+ok(clearMarkerBtn !== undefined, '有解绑标记时显示清除按钮');
+window.confirm = () => false;
+clearMarkerBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(30);
+ok(clearMarkerRequests.length === 0, '取消二次确认不发送清除解绑标记请求');
+window.confirm = () => true;
+clearMarkerBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(60);
+ok(
+  clearMarkerRequests.length === 1 && clearMarkerRequests[0].url.endsWith('/api/admin/risk/users/u1/device-unbind-marker'),
+  `清除解绑标记请求路径正确（实测 ${JSON.stringify(clearMarkerRequests)}）`,
+);
+ok($(window, 'status').textContent.includes('已提交清除解绑标记'), '清除解绑标记成功提示为已提交（请刷新核实）');
+ok(!$(window, 'pl-detail-body').textContent.includes('旧设备解绑标记'), '清除后重拉详情不再显示标记');
+// TTL null 文案（再置入有标记但 TTL 未知态并重开详情）
+unbindMarker = { deviceId: 'd-old', remainingTtlMs: null };
+$(window, 'pl-body').querySelector('button').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await sleep(60);
+ok($(window, 'pl-detail-body').textContent.includes('TTL 未知/已过期'), 'remainingTtlMs=null 显示 TTL 未知/已过期');
 
 // 账号安全闭环：重置密码 → 确认 → 一次性初始密码展示 → 返回/重开清空
 const resetBtn = [...$(window, 'pl-detail-body').querySelectorAll('button')].find((b) => b.textContent === '重置密码');

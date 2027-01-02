@@ -4058,6 +4058,7 @@ const RISK_ACTION_LABELS = {
   unthrottle: '解除限流',
   ban: '封禁',
   unban: '解封',
+  unbind_clear: '清除解绑标记',
 };
 
 /**
@@ -9646,7 +9647,7 @@ function renderRiskDetail(td, row, d) {
   td.append(hits);
 
   // 设备绑定片：绑定卡片在设备原文**上方**（1:1 绑定是安全闸，1:N 原文是风控线索，勿混）。
-  td.append(buildRiskBindingCard(td, row, d.binding));
+  td.append(buildRiskBindingCard(td, row, d.binding, d.unbindMarker));
 
   const devices = Array.isArray(d.devices) ? d.devices : [];
   const devTitle = document.createElement('p');
@@ -9665,19 +9666,96 @@ function renderRiskDetail(td, row, d) {
   td.append(buildRiskActionBar(row, d));
 }
 
+/** 解绑标记剩余 TTL 文案（第十四批；null ⇒ TTL 未知/已过期）。 */
+function formatRiskUnbindTtl(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return 'TTL 未知/已过期';
+  const sec = Math.floor(ms / 1000);
+  if (sec >= 86400) return `约 ${Math.floor(sec / 86400)} 天`;
+  if (sec >= 3600) return `约 ${Math.floor(sec / 3600)} 小时`;
+  if (sec >= 60) return `约 ${Math.floor(sec / 60)} 分钟`;
+  return `约 ${sec} 秒`;
+}
+
+/** 解绑标记展示对象（旧设备 + 剩余 TTL）；非法/缺失 ⇒ null。 */
+function riskUnbindMarkerOf(d) {
+  const m = d && typeof d === 'object' ? d.unbindMarker : null;
+  return m && typeof m === 'object' && typeof m.deviceId === 'string' ? m : null;
+}
+
+/**
+ * 清除解绑标记（第十四批；网关 P-r6：super_admin|operator）：只 DEL `risk:unbind`，
+ * 不删当前绑定/不改令牌/不踢线/不 revokeAll；成功后调 `refresh()` 重拉详情（服务端态为准）。
+ */
+async function clearRiskUnbindMarker(row, refresh) {
+  if (
+    !confirm(
+      `确定清除该账号的旧设备解绑标记？\n账号：${row.userId}\n` +
+        '仅清除旧设备首绑拒绝标记：不删除当前绑定、不改令牌、不踢线；清除后原设备可再次首绑（若已有新绑定行则新绑定闸仍生效）。',
+    )
+  ) {
+    return;
+  }
+  const { status, body } = await api(
+    `/api/admin/risk/users/${encodeURIComponent(row.userId)}/device-unbind-marker`,
+    { method: 'DELETE' },
+  );
+  if (status === 200) {
+    showMsg('已提交清除解绑标记（请刷新核实）', 'ok');
+    await refresh();
+    return;
+  }
+  if (status === 403) return showMsg('当前角色无权清除解绑标记', 'err');
+  if (status === 400) return showMsg(`操作未执行：${body?.message ?? ''}`, 'err');
+  if (status === 404) return showMsg(body?.message ?? '未找到该用户或解绑标记', 'err');
+  if (handleAuth(status)) return;
+  if (status === 0) return showMsg('无法连接服务端', 'err');
+  return showMsg(`清除解绑标记失败（HTTP ${status}）`, 'err');
+}
+
 /**
  * 设备绑定卡片（设备绑定片）：展示 1:1 绑定（`binding = {deviceId, boundAt}` 或 null）。
  * 与下方 1:N「设备原文」子表是两个概念 —— 绑定是登录/握手安全闸，原文是风控线索。
  * 解绑 = `DELETE /api/admin/risk/users/:userId/device-binding`（网关 P-r5：仅超管/运营可写），
  * 先 confirm 二次确认，成功后就地重拉详情（服务端态为准；解绑写 risk_actions 审计）。
+ * 第十四批：解绑标记（旧设备+剩余 TTL）与清除按钮在 `!valid` 早退前渲染（binding 为空时仍显示）。
  */
-function buildRiskBindingCard(td, row, binding) {
+function buildRiskBindingCard(td, row, binding, unbindMarker) {
   const box = document.createElement('div');
   box.className = 'risk-binding-card';
   const title = document.createElement('p');
   title.className = 'hint risk-sub';
   title.textContent = '账号设备绑定（同一账号仅可在绑定的一台设备上使用；换设备 11005 拒绝）';
   box.append(title);
+
+  const marker = unbindMarker && typeof unbindMarker === 'object' && typeof unbindMarker.deviceId === 'string'
+    ? unbindMarker
+    : null;
+  if (marker !== null) {
+    const markerLine = document.createElement('p');
+    markerLine.className = 'hint';
+    markerLine.textContent = `旧设备解绑标记：${marker.deviceId} · 剩余 TTL：${formatRiskUnbindTtl(marker.remainingTtlMs)}`;
+    box.append(markerLine);
+    if (canPlayerWrite()) {
+      const markerBar = document.createElement('div');
+      markerBar.className = 'risk-action-bar';
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn mini';
+      clearBtn.textContent = '清除解绑标记';
+      clearBtn.addEventListener('click', () => {
+        clearBtn.disabled = true;
+        clearRiskUnbindMarker(row, () => refreshRiskDetailPanel(td, row)).finally(() => {
+          if (clearBtn.isConnected) clearBtn.disabled = false;
+        });
+      });
+      markerBar.append(clearBtn);
+      const markerHint = document.createElement('span');
+      markerHint.className = 'hint';
+      markerHint.textContent = '只清除旧设备首绑拒绝标记：不删当前绑定、不改令牌、不踢线；清除后原设备可再次首绑。';
+      markerBar.append(markerHint);
+      box.append(markerBar);
+    }
+  }
 
   const valid = binding !== null && typeof binding === 'object' && typeof binding.deviceId === 'string';
   if (!valid) {
@@ -11007,6 +11085,12 @@ async function showPlayerDetail(row) {
   line(`限流来源：${d.limitSource ?? '无'}　封禁旗：${d.bannedFlagPresent ? '在' : '无'}`);
 
   line(`绑定设备：${d.binding ? `${d.binding.deviceId}（${fmtTime(d.binding.boundAt)}）` : '无'}　谓词命中：同 IP ${d.hits?.sameIp ?? 0} / 同设备 ${d.hits?.sameDevice ?? 0}`);
+  const playerUnbindMarker = riskUnbindMarkerOf(d);
+  if (playerUnbindMarker !== null) {
+    line(
+      `旧设备解绑标记：${playerUnbindMarker.deviceId} · 剩余 TTL：${formatRiskUnbindTtl(playerUnbindMarker.remainingTtlMs)}`,
+    );
+  }
 
   section('处置');
   const actionBar = el('div', 'player-action-bar');
@@ -11024,6 +11108,17 @@ async function showPlayerDetail(row) {
       });
     });
     actionBar.append(unbindBtn);
+  }
+  // 第十四批：清除解绑标记（仅当存在标记且可写角色；只 DEL risk:unbind）。
+  if (playerUnbindMarker !== null && canPlayerWrite()) {
+    const clearMarkerBtn = btn('清除解绑标记', 'btn');
+    clearMarkerBtn.addEventListener('click', () => {
+      clearMarkerBtn.disabled = true;
+      clearRiskUnbindMarker(row, () => showPlayerDetail(row)).finally(() => {
+        if (clearMarkerBtn.isConnected) clearMarkerBtn.disabled = false;
+      });
+    });
+    actionBar.append(clearMarkerBtn);
   }
   // 账号安全闭环：客服重置密码（super_admin | operator；真闸在网关 P14）。
   if (canPlayerWrite()) {

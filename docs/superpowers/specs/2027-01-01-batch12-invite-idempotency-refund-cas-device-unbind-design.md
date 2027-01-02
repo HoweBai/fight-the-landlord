@@ -554,3 +554,5 @@ export async function publishDeviceUnbindKicked(
 | M-7 | Minor | `refund-state.test.ts` 用例标题「refund_total 四值」与新增 `cas_miss` 第五值不符 | 已改为「既有四值写点（cas_miss 另测）」，文件头 ⑬ 说明同步。 |
 
 核实通过项摘要：S1 `registration-pending` 分支/幂等/测试判别力；S2 CAS 失手计数/日志先于 DB 写/两条守卫 SQL/double-pay 防护（U7）/72h 边界/告警 340 checks/slice 计数/文档口径；S3 事件发布/解析严格性/全踢与版本过滤/多连接测试/文档；无越界（协议/配置/迁移/RPC/客户端/admin/conformance 被测实现零改动）；10 个提交均带 attribution；工作区干净。
+
+> **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**新增管理详情只读 `unbindMarker`（旧设备+剩余 TTL）与 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（policy P-r6 严格单段 super_admin|operator；只 DEL `risk:unbind:{userId}`、不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；无标记幂等 200 no-op 不审计，有标记先写 `risk_actions(unbind_clear,{previousDeviceId,readFailed})` 审计后 DEL，DEL 失败 warn 仍 200；审计动作全集/下拉/文档同步）；原「无 admin 清除手柄」残余关闭，滚动升级旧网关/旧 user-service 窗口与审计/DEL 非原子残余登记；详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。

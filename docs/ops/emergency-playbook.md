@@ -50,7 +50,8 @@
   - 解绑提交后（设备绑定总开关 `risk.deviceBindingEnabled` 开时）先写 `risk:unbind:{userId}`=旧 deviceId（TTL **7d**=refresh 生命周期），再 DEL `risk:binding:{userId}`，再发布 `session:revoked {userId, reason:'device_unbind', at}`。无绑定行时 REST `checkOrBind` 与网关 WS 握手同口径：**旧设备（标记===本机）⇒ 11005「账号已绑定其他设备」**；新设备允许首绑并在成功后清标记；无 `deviceId`/Redis 故障 fail-open；开关关不写新标记（但不会清理既有 `risk:binding`/`risk:unbind` 键）。
   - **用户可见影响**：解绑后**原设备（含唯一设备）7d 内登录/刷新/握手均被拒（11005）**；无管理员清除标记接口——误操作请等待 TTL 到期、改用新设备，或耦合「重置密码/封禁」。重复解绑只覆盖为最近一次 `previousDeviceId`（更早设备不受限）；标记过期后旧密码仍可再首绑（残余；丢设备/盗号仍须重置密码或封禁）。
   - 迟到/重投事件：`banned` 与 `device_unbind` 内部事件带可选 `at`（发布前捕获 epoch ms），网关按连接 JWT `iat` 跳过 `iat*1000 > at` 的新会话（解绑/封禁后新登录不误踢）；缺 at/iat 回退全踢；同秒边界（事件同秒内新登录仍可能被踢）与跨节点时钟依赖 NTP；`banned` 不重查封禁旗（unban 后 iat 早于事件时间的旧连接仍会被踢）；旧网关忽略未知 `at` 仍全踢、旧 user-service 不发 `at`（滚动窗口残余）。
-  - 失败/残余：COMMIT→SET 窗口、SET/DEL 失败、DEL 失败时 binding 键残留优先于标记、滚动升级旧网关不读 `risk:unbind`（旧 access 仍可握手/旧设备可首绑）、无 admin 清除、标记过期后回抢；均只影响首绑迁移窗口，不影响钱/账号数据。
+  - 失败/残余：COMMIT→SET 窗口、SET/DEL 失败、DEL 失败时 binding 键残留优先于标记、滚动升级旧网关不读 `risk:unbind`（旧 access 仍可握手/旧设备可首绑）、标记过期后回抢；均只影响首绑迁移窗口，不影响钱/账号数据。
+  - **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**管理玩家详情/风控详情卡展示 `unbindMarker`（旧设备 + 剩余 TTL；`remainingTtlMs=null` 显示「TTL 未知/已过期」；`binding=null` 也显示）；新增 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（网关 policy P-r6 严格单段 `super_admin|operator`；只 DEL `risk:unbind:{userId}`，不删绑定行/不改 `risk:binding`/不动令牌/不 revokeAll/不踢线/不改开关）；无标记读成功空 ⇒ 幂等 200 no-op 不审计不 DEL（marker 缺失不 404）；有标记/读失败 ⇒ 先写 `risk_actions(action='unbind_clear', detail={previousDeviceId, readFailed})` 审计（失败 500 且不 DEL）→ DEL（失败只 warn，仍 200 `{ok:true}`；UI 提示「已提交清除（请刷新核实）」）；清除后旧设备可再次首绑（若已有新绑定行则新绑定闸仍 11005）。残余：审计与 DEL 非原子（DEL 失败审计已落但标记仍在）、`get`/`pttl` 展示读失败按 null、滚动升级旧网关无新 route 404/旧 policy 403/旧 user-service 无字段（窗口期勿操作）。
 
 > **登录-only 需求**：没有独立「暂停登录」键；要停新登录用全站维护 `site.maintenanceEnabled`（影响面为全站），
 > 或临时调整账号/风控处置。只停注册用 `auth.registerEnabled`。

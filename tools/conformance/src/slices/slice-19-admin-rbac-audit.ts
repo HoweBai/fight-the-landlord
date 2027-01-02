@@ -1593,6 +1593,7 @@ export async function runSlice19(): Promise<Checks> {
       '/api/admin/risk/actions',
       // 设备绑定片：用户详情「解绑设备」端点串（DELETE；P-r5 仅超管/运营可写）。
       '/device-binding',
+      '/device-unbind-marker',
       // 支付片 T12（⚙️10/设计 §7）：管理面支付端点四串（T12 已随 admin/app.js 就位，此处追加针脚）。
       '/api/admin/pay/orders',
       '/api/admin/pay/refunds',

@@ -452,3 +452,5 @@
 | M6 | Minor | 契约测试固定全局 jti 键名；真实 Lua 本机 skip | 已改唯一键名（`77b0ba0`）；无 `REDIS_CONTRACT_URL` 时 3 条契约 skip，须权威轮/有 Redis 环境执行。 |
 
 核实通过项：会话族 Lua 语义/参数/计数/不碰版本、sid 规范化与严格解析、TokenService 签发/轮换/legacy、AuthService.logout 顺序/分支/日志/失败语义/发布时机、事件载荷字段序、网关 parse 严格性与 jti/sid 并集匹配/meta 条件写入、其他 reason/缺 jti 防御逐字不变、既有断言未弱化、无无关改动；文档/台账/旧 spec 注记已同步（M3/M4 除外）。
+
+> **【2027-01-02 第十四批注记 · 解绑标记管理手柄】**新增管理详情只读 `unbindMarker`（旧设备+剩余 TTL）与 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（policy P-r6 严格单段 super_admin|operator；只 DEL `risk:unbind:{userId}`、不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；无标记幂等 200 no-op 不审计，有标记先写 `risk_actions(unbind_clear,{previousDeviceId,readFailed})` 审计后 DEL，DEL 失败 warn 仍 200；审计动作全集/下拉/文档同步）；原「无 admin 清除手柄」残余关闭，滚动升级旧网关/旧 user-service 窗口与审计/DEL 非原子残余登记；详见 `2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending-design.md`。

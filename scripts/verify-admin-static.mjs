@@ -53,6 +53,7 @@ const APP_NEEDLES = [
   '/api/admin/risk/reviews',
   '/api/admin/risk/users/',
   '/device-binding',
+  '/device-unbind-marker',
   '/api/admin/risk/actions',
   '/api/admin/pay/orders',
   '/api/admin/pay/refunds',
@@ -2262,6 +2263,43 @@ ok(!app.includes('innerHTML'), 'app.js 仍零 innerHTML');
   const resetReconcileHits = (app.match(/\$\('rf-reconcile'\)\.value = ''/g) ?? []).length;
   ok(resetReconcileHits >= 2, `rf-reconcile 在重置监听与 resetPayViews 均清空（实测 ${resetReconcileHits} 处）`);
   ok(buildPayRefundRowBody.includes('row.lastError') && !buildPayRefundRowBody.includes('innerHTML'), '退款行不触 innerHTML');
+}
+
+/* ── 第十四批 S2：设备解绑标记展示/清除（2027-01-02）────────────────── */
+{
+  ok(app.includes('/device-unbind-marker'), 'app.js 含解绑标记清除端点 /device-unbind-marker');
+  const cardBody = functionBody(app, 'function buildRiskBindingCard');
+  ok(cardBody.includes('unbindMarker'), 'buildRiskBindingCard 接收/渲染 unbindMarker');
+  const markerIdx = cardBody.indexOf('旧设备解绑标记');
+  const validIdx = cardBody.indexOf('const valid =');
+  ok(
+    markerIdx >= 0 && validIdx > markerIdx,
+    '解绑标记展示先于 binding 早退（binding=null 仍可见）',
+  );
+  ok(
+    cardBody.includes('canPlayerWrite()') && cardBody.includes("clearBtn.textContent = '清除解绑标记'"),
+    '风控详情卡清除按钮在 canPlayerWrite() 门面内',
+  );
+  const clearBody = functionBody(app, 'function clearRiskUnbindMarker');
+  ok(
+    clearBody.includes("method: 'DELETE'") &&
+      clearBody.includes('/device-unbind-marker') &&
+      clearBody.includes('已提交清除解绑标记') &&
+      clearBody.includes('await refresh()'),
+    'clearRiskUnbindMarker：DELETE + 提示已提交 + 刷新上下文',
+  );
+  ok(clearBody.includes('不删除当前绑定') && clearBody.includes('不改令牌'), '清除确认文案说明只清标记语义');
+  const playerBody = functionBody(app, 'function showPlayerDetail');
+  ok(
+    playerBody.includes('riskUnbindMarkerOf(d)') &&
+      playerBody.includes('旧设备解绑标记') &&
+      playerBody.includes("btn('清除解绑标记', 'btn')") &&
+      playerBody.includes('clearRiskUnbindMarker(row, () => showPlayerDetail(row))'),
+    '玩家详情独立渲染解绑标记/清除按钮（不依赖 binding）',
+  );
+  const arActionSelect2 = /<select id="ar-action">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
+  ok(arActionSelect2.includes('value="unbind_clear"'), '#ar-action 下拉含 unbind_clear（作用域化）');
+  ok(app.includes("unbind_clear: '清除解绑标记'"), 'RISK_ACTION_LABELS 含 unbind_clear 标签');
 }
 
 /* ── 汇总 ────────────────────────────────────────────────────── */
