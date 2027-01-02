@@ -262,15 +262,38 @@
 
 ## 执行状态
 
-- [ ] Task 1（S1a）退款读口 + reconcile 筛选
-- [ ] Task 2（S1b）驳回守卫原子化
-- [ ] Task 3（S1c）滞留 gauge
-- [ ] Task 4（S1d）新告警 47/44 + 监控/切片/看板/文档
-- [ ] Task 5（S2a）user 标记读取/清除/审计/详情
-- [ ] Task 6（S2b）gateway P-r6 + slice-20
-- [ ] Task 7（S2c）admin UI/探针/静态闸 + S2 文档
-- [ ] Task 8（S3a）孤儿只读端点/网关/财务面板
-- [ ] Task 9（S3b）pending 侧车键
-- [ ] Task 10（S3c）S3 文档/台账
-- [ ] Task 11 独立代码审查+修复
-- [ ] Task 12 全量验证+收尾
+- [x] Task 1（S1a）退款读口 + reconcile 筛选（5b97876）
+- [x] Task 2（S1b）驳回守卫原子化（cc5df23）
+- [x] Task 3（S1c）滞留 gauge（48fa629）
+- [x] Task 4（S1d）新告警 47/44 + 监控/切片/看板/文档（0430275）
+- [x] Task 5（S2a）user 标记读取/清除/审计/详情（c39957c）
+- [x] Task 6（S2b）gateway P-r6 + slice-20（e255c54）
+- [x] Task 7（S2c）admin UI/探针/静态闸 + S2 文档（45f7fe6）
+- [x] Task 8（S3a）孤儿只读端点/网关/财务面板（56fbb0c + lint 修正 e2d3572）
+- [x] Task 9（S3b）pending 侧车键（afb9923）
+- [x] Task 10（S3c）S3 文档/台账（f2d388f）
+- [x] Task 11 独立代码审查+修复（acbbb46；Critical 0/Important 3/Minor 7 全处置）
+- [x] Task 12 全量验证+收尾
+
+### 全量验证结果（最终实现 HEAD `acbbb46` 后执行；工作区干净）
+
+- 测试：
+  - protocol：46 文件 / 564 passed
+  - user-service：41 passed + 2 skipped 文件（43）/ 722 passed + 5 skipped（opt-in Redis 契约 skip）
+  - api-gateway：33 passed + 1 skipped 文件（34）/ 637 passed + 1 skipped
+  - apps/client：191 passed + 2 skipped 文件（193）/ 2664 passed + 2 skipped
+  - config-service：28 passed + 1 skipped 文件（29）/ 567 passed + 3 skipped
+  - shared：74 文件 / 886 passed + 1 文件 / 1 passed（hz-performance）= 887 passed
+  - payment-service：19 文件 / 497 passed
+  - room-service：75 文件 / 1277 passed
+  - robot-service：19 文件 / 160 passed
+  - currency-service：57 passed + 1 skipped 文件（58）/ 664 passed + 3 skipped
+  - tools/conformance：8 文件 / 85 passed
+  - game-service：50 文件 / 386 passed
+  - test-utils：2 文件 / 11 passed
+  - alert-relay：8 passed + 1 failed 文件（9）/ 112 passed + 12 failed。**既有环境性失败**：`test/am-renderer.test.ts` golden CRLF（Windows fixture）vs LF（renderer）（本批未改 `packages/alert-relay`；`git diff 33462da..HEAD -- packages/alert-relay` 为空）。
+- lint：protocol、user-service、api-gateway、payment-service、currency-service、config-service、shared、room-service、robot-service、game-service、alert-relay、test-utils、tools/conformance（`tsc --noEmit` + test tsconfig）、apps/client（`vue-tsc --noEmit`）全部通过。
+- 静态闸/探针：`verify-monitoring.mjs` **380 checks passed**（含 js-yaml 解析 47 规则）；`verify-admin-static.mjs` **1255 checks passed**；`admin-players-probe.mjs` all checks passed；`admin-config-tabs-probe.mjs` all checks passed；`verify-k8s-manifests.mjs` 99 文档通过；`ledger-counts.mjs` §0 与 §1.x 一致（184 条/183 关闭/1 部分关闭）。
+- 规则计数 grep：现行固化点 47 条 = 44 类；历史注记保留（第十二/十三批 46/43、十/十一批等）。
+- 环境边界：无 pnpm/Docker/Redis/MySQL/真栈/真浏览器/promtool；opt-in Redis 契约 skip（user-service 等契约文件）；未跑真栈 conformance（slice-16/18/24/20/19 由权威轮）、未跑真库 SQL/行锁、未跑真支付宝/渠道与浏览器 e2e；均登记 spec §5。
+- 工作区干净；未推送/未部署/未打 tag/未合并 master。

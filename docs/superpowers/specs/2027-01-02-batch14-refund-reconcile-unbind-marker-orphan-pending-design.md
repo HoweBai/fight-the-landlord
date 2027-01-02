@@ -582,10 +582,25 @@
 
 **用户裁决点**（`AskUserQuestion`）：D1（读口 A/B/C/D）、D7（筛选，随 D1）、D2（含 approved+cas_miss 驳回行为 15009 vs 200 rejecting；unknown 残余告知）、D3（不新增告警 vs 新增 gauge+告警 47/44 vs 仅 gauge）、D4（展示/清除/审计动作拆项）、D5（A/C/B′ 取向；明确否决原 Node 脚本）、D6（侧车键 vs 保持 JSON）。
 
-### 代码审查记录（待实现后填写）
+### 代码审查记录（2027-01-02，独立 reviewer，范围 `33462da..f2d388f` + 修复 `acbbb46`）
 
-（待 Task 11 独立 reviewer `BASE..HEAD` 审查后填写。）
+结论：**Critical 0 / Important 3 / Minor 7**；Important 全部已于 `acbbb46` 修复并补测（Minor 全部顺手处置/登记）：
+
+| # | 级别 | 片 | 发现 | 处置 |
+|---|---|---|---|---|
+| 1 | Important | S2 | `admin-players-probe.mjs` 未覆盖 `binding:null + 有标记仍显示/清除按钮`（设计阻断 #3 原始场景），仅源码顺序断言 | 探针 stub 改为可切 `riskBinding`；新增 `binding=null` + 有标记（含 `remainingTtlMs:null`）运行时断言显示标记/清除按钮；补清除后按钮缺席断言 |
+| 2 | Important | S3 | `auth.service.test.ts` `pendingOf` 未强制主键 UUID；缺 legacy JSON 主键 auth 集成用例 | `pendingOf` 默认非 UUID 抛错（`allowLegacyJson` 例外）；新增 legacy JSON `{userId,grant:100}` 直接复用不重冻结与 `{userId,grant:null}` 冻结写侧车/2-key 清理集成用例；`:1912/:2339/:2397` 等经 helper 强制/断言 `mainIsUuid` |
+| 3 | Important | S1 | payment-spec `:43`/`:275` 仍写指标 10/告警 5 无第十四批注记，与 `:292` 矛盾 | 两处行内补「第十四批注记：现行指标 11 / 告警 7 / 规则 47 条=44 类（10/5 为首版口径）」 |
+| 4 | Minor | S3 | `pendingCalls` 前缀过滤混计主键+侧车 | 新增 `pendingMainCalls` 精确主键过滤并用于非零断言；零断言保留 union 并注释 |
+| 5 | Minor | S2 | 非字符串 `get` 分支无测试；`readFailed` 口径注释未涵盖 | 补非字符串分支测试（getUnbindMarker→null；clear 审计 readFailed:true+DEL）；服务注释明确 `readFailed = get 抛错或非串` |
+| 6 | Minor | S2 | 控制器头未列新端点/P-r6；迁移类头仍写「动作全集八值」 | 两处注释同步（新端点 + P-r6 + 第九值 `unbind_clear`） |
+| 7 | Minor | S3 | orphan SQL `INTERVAL 15 MINUTE` 与常量两份真源 | SQL 改模板字符串引用 `ORPHAN_FRESH_WINDOW_MINUTES`；pinned 测试保持 |
+| 8 | Minor | S1 | first-deploy 第十三批历史句现行语气冲突；告警清单 13/14 倒序；design §7.7 同句 | 行内加「历史：第十四批已改」标注；调整 first-deploy 告警段顺序为 13→14 |
+| 9 | Minor | S1 | `refreshRefundGauges` 新增统计为已提交状态后可抛点（符合设计） | spec §5 S1 残余登记（不影响已提交状态，下次刷新纠正） |
+| 10 | Minor | S2/S3 | `orphansQuery` 访问 `#rec-orphans-fresh` 未判空；探针未断言清除后按钮消失 | 加判空（新旧静态混载不抛）；探针补清除后按钮缺席断言 |
+
+核实通过项：S1 协议/行/CSV/筛选/SQL 参数/假库真过滤/预读+claim 守卫+15009/行保持原态/正常与 unknown 语义/gauge/新告警/47 条=44 类全量同步/既有断言未弱化；S2 标记方法/审计顺序/失败路径/不删绑行/P-r6 严格单段/UI 早退前/两入口/门面/探针/slice-20 十键/docs；S3 孤儿只读 SQL/校验/CSV/网关 P8/面板/slice-19 与 pending 主键 UUID/侧车 2-key Lua/legacy/主键权威/旧 pod 兼容/契约/文档/台账；无越界、无新配置键/错误码/DB 迁移（仅裁决项）、提交 attribution 齐全。
 
 ## 执行状态
 
-（待 plan 落盘后维护。）
+Task 1–12 全部完成（见 `docs/superpowers/plans/2027-01-02-batch14-refund-reconcile-unbind-marker-orphan-pending.md` 执行状态与全量验证结果）；最终验证见该计划。
