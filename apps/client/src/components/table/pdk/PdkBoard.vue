@@ -39,6 +39,8 @@ const props = defineProps<{
   roomCode: string | null;
   seatNames: Record<number, string>;
   balances: Array<number | null>;
+  /** 按座位的玩家预设头像 ID（缺省/非法回落首字） */
+  seatAvatars?: Record<number, string>;
   levelName: string | null;
 }>();
 
@@ -142,6 +144,7 @@ function seatProps(seat: number) {
   return {
     seat,
     name: nameOf(seat),
+    avatar: props.seatAvatars?.[seat] ?? '',
     cardCount: cardCounts.value[seat] ?? 0,
     // 跑得快没有地主：徽标恒 false（Seat 不渲染角色）。
     isLandlord: false,
@@ -589,6 +592,7 @@ function onTrustee(on: boolean): void {
             :is-active="actorSeat === mySeat"
             :balance="seatBalance(mySeat ?? 0)"
             :trustee="myTrustee"
+            :avatar="seatAvatars?.[mySeat ?? 0] ?? ''"
             size="me"
             part="avatar"
           />
@@ -601,6 +605,7 @@ function onTrustee(on: boolean): void {
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
               :trustee="myTrustee"
+              :avatar="seatAvatars?.[mySeat ?? 0] ?? ''"
               size="me"
               part="meta"
             />

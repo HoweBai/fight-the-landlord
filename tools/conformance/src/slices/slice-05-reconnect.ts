@@ -438,7 +438,7 @@ export async function runSlice05(): Promise<Checks> {
       for (const received of client.received) {
         // §6.4 规则 3：`room.state_update` 的 `players`（RoomPlayer[]）是**合法**字段
         // （昵称片起入座/离座会补发本消息）⇒ 不能走整串扫 `players` 的 assertNoLeak；
-        // 按 assert.ts 的纪律手写字段集断言（id/seat 必在，另允许 cardCount?/nickname?）。
+        // 按 assert.ts 的纪律手写字段集断言（id/seat 必在，另允许 cardCount?/nickname?/avatar?）。
         if (received.type === 'room.state_update') {
           const players = (received.message?.payload?.players ?? []) as Array<Record<string, unknown>>;
           if (!Array.isArray(players)) {
@@ -446,7 +446,7 @@ export async function runSlice05(): Promise<Checks> {
           }
           for (const p of players) {
             const fields = Object.keys(p);
-            const allowed = new Set(['id', 'seat', 'cardCount', 'nickname']);
+            const allowed = new Set(['id', 'seat', 'cardCount', 'nickname', 'avatar']);
             const illegal = fields.filter((f) => !allowed.has(f)).sort();
             if (!fields.includes('id') || !fields.includes('seat') || illegal.length > 0) {
               throw new Error(

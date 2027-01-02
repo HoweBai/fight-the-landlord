@@ -47,6 +47,8 @@ const BASE_SESSION = {
   userId: 'u1',
   phone: '13800000000',
   nickname: '阿豆',
+  // 第十五批合并远端头像线：StoredSession 全链路含 avatar（缺省 ''）。
+  avatar: '',
 };
 
 function makeJwt(expEpoch: number): string {

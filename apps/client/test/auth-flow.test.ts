@@ -492,3 +492,144 @@ describe('auth store renewHydratedSession 五态', () => {
     expect(auth.loggedIn, 'unavailable 态 loggedIn 保留').toBe(true);
   });
 });
+
+describe('auth store 头像（2026-12-29）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    reportError.mockClear();
+    vi.resetModules();
+  });
+
+  const json = (body: unknown, status = 200) =>
+    ({ ok: status < 400, status, text: async () => JSON.stringify(body) }) as Response;
+
+  it('hydrate 恢复 avatar；老会话缺省为 ""', async () => {
+    const { saveSession } = await import('../src/net/storage');
+    saveSession({
+      accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '', nickname: '阿豆', avatar: 'preset_05',
+    });
+    const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    auth.hydrate();
+    expect(auth.avatar).toBe('preset_05');
+
+    setActivePinia(createPinia());
+    saveSession({ accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '', nickname: '阿豆' });
+    const auth2 = useAuthStore();
+    auth2.hydrate();
+    expect(auth2.avatar).toBe('');
+  });
+
+  it('applySession 持久化 avatar，clearLocalSession 清空', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          code: 0,
+          data: {
+            accessToken: 'a1',
+            refreshToken: 'r1',
+            user: { id: 'u1', phone: '13800000000', nickname: '阿豆', avatar: 'preset_03' },
+          },
+        }),
+      ),
+    );
+    const { useAuthStore } = await import('../src/stores/auth');
+    const { loadSession } = await import('../src/net/storage');
+    const auth = useAuthStore();
+    expect(await auth.signIn('13800000000', 'pw')).toBe(true);
+    expect(auth.avatar).toBe('preset_03');
+    expect(loadSession()?.avatar).toBe('preset_03');
+
+    auth.clearLocalSession();
+    expect(auth.avatar).toBe('');
+  });
+
+  it('signUp 传 avatar（无邀请码用 undefined 占位），重放参数位置一致', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return json({
+          code: 0,
+          data: {
+            accessToken: 'a2',
+            refreshToken: 'r2',
+            user: { id: 'u2', phone: '13800000002', nickname: '阿豆', avatar: 'preset_02' },
+          },
+        });
+      }),
+    );
+    const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    expect(await auth.signUp('13800000002', 'pw', '阿豆', undefined, 'preset_02')).toBe(true);
+    expect(bodies[0]).toMatchObject({ avatar: 'preset_02' });
+    expect(bodies[0]!.inviteCode).toBeUndefined();
+    expect(auth.avatar).toBe('preset_02');
+  });
+
+  it('changeAvatar 成功：PUT /users/me，更新 store 与 storage', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return json({ code: 0, data: null });
+      }),
+    );
+    const { saveSession, loadSession } = await import('../src/net/storage');
+    saveSession({
+      accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '138', nickname: '阿豆', avatar: 'preset_01',
+    });
+    const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    auth.hydrate();
+
+    const res = await auth.changeAvatar('preset_08');
+
+    expect(res).toEqual({ ok: true });
+    expect(auth.avatar).toBe('preset_08');
+    expect(loadSession()?.avatar).toBe('preset_08');
+    expect(calls[0]!.url).toContain('/users/me');
+    expect(calls[0]!.init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ avatar: 'preset_08' });
+  });
+
+  it('changeAvatar 非法 ID：不发请求、返回失败原因、不写 auth.error', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    auth.avatar = 'preset_01';
+
+    const res = await auth.changeAvatar('http://x');
+
+    expect(res).toEqual({ ok: false, message: '头像无效' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(auth.avatar).toBe('preset_01');
+    expect(auth.error).toBe('');
+  });
+
+  it('changeAvatar 服务端 10001：返回失败文案、不改 store/storage、不写 auth.error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ code: 10001, message: '头像无效', data: null }, 400)),
+    );
+    const { saveSession, loadSession } = await import('../src/net/storage');
+    saveSession({
+      accessToken: 'a1', refreshToken: 'r1', userId: 'u1', phone: '138', nickname: '阿豆', avatar: 'preset_01',
+    });
+    const { useAuthStore } = await import('../src/stores/auth');
+    const auth = useAuthStore();
+    auth.hydrate();
+    auth.clearLocalSession; // noop reference to keep type aware
+
+    const res = await auth.changeAvatar('preset_08');
+
+    expect(res).toEqual({ ok: false, message: '头像无效' });
+    expect(auth.avatar).toBe('preset_01');
+    expect(loadSession()?.avatar).toBe('preset_01');
+    expect(auth.error).toBe('');
+  });
+});

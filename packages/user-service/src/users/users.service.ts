@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { normalizeAvatarId, type AvatarPresetId } from '@fight-the-landlord/protocol';
 import { UsersRepository } from './users.repository';
 import { UpdateProfileDto } from './users.dto';
 
@@ -15,10 +16,22 @@ import { UpdateProfileDto } from './users.dto';
 export class UsersService {
   constructor(private readonly repo: UsersRepository) {}
 
-  async getMe(userId: string): Promise<{ id: string; phone: string; nickname: string | null; status: string }> {
+  async getMe(userId: string): Promise<{
+    id: string;
+    phone: string;
+    nickname: string | null;
+    status: string;
+    avatar: AvatarPresetId | null;
+  }> {
     const user = await this.repo.findById(userId);
     if (!user) throw new NotFoundException('用户不存在');
-    return { id: user.id, phone: user.phone, nickname: user.nickname, status: user.status };
+    return {
+      id: user.id,
+      phone: user.phone,
+      nickname: user.nickname,
+      status: user.status,
+      avatar: normalizeAvatarId(user.avatar),
+    };
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto): Promise<void> {

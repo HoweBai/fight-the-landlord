@@ -175,7 +175,7 @@ function mountLobby() {
 // ---------------------------------------------------------------------------
 
 describe('① 入口：头像可点 → 弹层（列表结构）→ navigateTo（F3）', () => {
-  it('弹层关着时不在 DOM；点头像打开：列表结构 + 恰 1 项「历史战绩」', async () => {
+  it('弹层关着时不在 DOM；点头像打开：列表结构含「历史战绩」「更换头像」', async () => {
     const wrapper = mountLobby();
     await flushPromises();
 
@@ -200,7 +200,7 @@ describe('① 入口：头像可点 → 弹层（列表结构）→ navigateTo�
       '1 项也做列表结构（将来加「设置」只加数据、不改结构）',
     ).toBe(true);
     const items = wrapper.findAll('.lobby__menu-item');
-    expect(items.map((i) => flat(i.text()))).toEqual(['历史战绩']);
+    expect(items.map((i) => flat(i.text()))).toEqual(['历史战绩', '更换头像']);
     // 弹层是页内的：没有发生任何页面栈投影
     expect(uni.calls.reLaunch, '弹层不是路由（auth.page 仍是唯一状态源）').toEqual([]);
   });
@@ -829,4 +829,80 @@ describe('P1-7：加载更多与筛选切换的竞态', () => {
     await flushPromises();
     expect(calls).toHaveLength(3);
   });
+
+describe('①b 「我的」更换头像（2026-12-29）', () => {
+  it('点「更换头像」关闭菜单并打开 .lobby 根下的 AvatarPicker；选中成功调 PUT /users/me 并关闭', async () => {
+    const wrapper = mountLobby();
+    await flushPromises();
+    const auth = useAuthStore();
+    auth.accessToken = 'a1';
+    auth.refreshToken = 'r1';
+    auth.userId = 'u1';
+    auth.avatar = 'preset_02';
+    auth.loggedIn = true;
+    const calls: FetchCall[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify(
+              url.includes('/users/me') ? { code: 0, data: null } : { code: 0, data: { items: [], nextCursor: null } },
+            ),
+        };
+      }),
+    );
+
+    await wrapper.find('.lobby__player-entry').trigger('click');
+    await wrapper.findAll('.lobby__menu-item')[1]!.trigger('click');
+
+    expect(wrapper.find('.lobby__menu').exists(), '菜单收起').toBe(false);
+    expect(wrapper.find('.lobby > .avatar-picker').exists(), '选择器挂为 .lobby 直接子节点').toBe(true);
+    expect(wrapper.findAll('.avatar-picker__item')).toHaveLength(64);
+
+    await wrapper.findAll('.avatar-picker__item')[6]!.trigger('click');
+    await flushPromises();
+
+    expect(calls.some((c) => c.url.includes('/users/me') && c.init?.method === 'PUT')).toBe(true);
+    expect(auth.avatar).toBe('preset_07');
+    expect(wrapper.find('.lobby > .avatar-picker').exists(), '成功后关闭').toBe(false);
+  });
+
+  it('更换失败：留在选择器内显示 AvatarPicker note，不改头像', async () => {
+    const wrapper = mountLobby();
+    await flushPromises();
+    const auth = useAuthStore();
+    auth.accessToken = 'a1';
+    auth.refreshToken = 'r1';
+    auth.userId = 'u1';
+    auth.avatar = 'preset_02';
+    auth.loggedIn = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: url.includes('/users/me') ? false : true,
+        status: url.includes('/users/me') ? 400 : 200,
+        text: async () =>
+          JSON.stringify(
+            url.includes('/users/me')
+              ? { code: 10001, message: '头像无效', data: null }
+              : { code: 0, data: { items: [], nextCursor: null } },
+          ),
+      })),
+    );
+
+    await wrapper.find('.lobby__player-entry').trigger('click');
+    await wrapper.findAll('.lobby__menu-item')[1]!.trigger('click');
+    await wrapper.findAll('.avatar-picker__item')[6]!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.lobby > .avatar-picker').exists(), '失败留层').toBe(true);
+    expect(wrapper.find('.avatar-picker__note').text()).toBe('头像无效');
+    expect(auth.avatar).toBe('preset_02');
+    expect(auth.error, '不写 auth.error').toBe('');
+  });
+});
 });

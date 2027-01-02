@@ -28,12 +28,29 @@
  * 所以两件事必须是**兄弟**节点。拆的是**宿主结构**，不是渲染 —— 两个部件仍从本组件
  * 唯一一处渲染，不给第二个组件/页面留副本（抽件理由见上）。
  */
+import { computed, ref, watch } from "vue";
 import { coinIconSrc } from "../game/ui-icons";
 import { avatarCharOf, avatarToneOf } from "../game/avatar";
+import { avatarPresetSrc } from "../game/avatar-presets";
 
-withDefaults(
-  defineProps<{ name?: string; balance?: number | null; part?: 'all' | 'identity' | 'coin' }>(),
-  { name: '', balance: null, part: 'all' },
+const props = withDefaults(
+  defineProps<{
+    name?: string;
+    balance?: number | null;
+    part?: 'all' | 'identity' | 'coin';
+    /** 玩家预设头像 ID（2026-12-29）：空/非法回落首字+tone。 */
+    avatar?: string;
+  }>(),
+  { name: '', balance: null, part: 'all', avatar: '' },
+);
+
+const avatarSrc = computed(() => avatarPresetSrc(props.avatar));
+const imgFailed = ref(false);
+watch(
+  () => props.avatar,
+  () => {
+    imgFailed.value = false;
+  },
 );
 </script>
 
@@ -51,6 +68,13 @@ withDefaults(
       :class="`ftl-avatar-tone-${avatarToneOf(name)}`"
     >
       <text class="chip__avatar-char">{{ avatarCharOf(name) }}</text>
+      <image
+        v-if="avatarSrc && !imgFailed"
+        class="chip__avatar-img"
+        :src="avatarSrc"
+        mode="aspectFill"
+        @error="imgFailed = true"
+      />
     </view>
     <text v-if="part !== 'coin'" class="chip__name">{{ name }}</text>
     <view v-if="part !== 'identity'" class="chip__coin">
@@ -83,6 +107,7 @@ withDefaults(
  * 不写机械判据），要改就改这一个数。
  */
 .chip__avatar {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -90,8 +115,16 @@ withDefaults(
   width: $ftl-control-h-sm;
   height: $ftl-control-h-sm;
   border: $ftl-hairline solid $ftl-gf-gold;
+  overflow: hidden;
   border-radius: $ftl-radius-pill;
   background: var(--ftl-avatar-bg, $ftl-gf-jade);
+}
+.chip__avatar-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
 .chip__avatar-char {
   color: $ftl-gf-ivory;

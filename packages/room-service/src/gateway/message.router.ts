@@ -4,6 +4,7 @@ import {
   DEFAULT_MAHJONG_VARIANT,
   ErrCode,
   GAME_META,
+  isAvatarPresetId,
   mahjongVariantUnavailableMessage,
   validateClientMessage,
   type Ack,
@@ -1364,15 +1365,17 @@ export async function buildRoomPlayers(
    * 不可区分性红线靠它成立）；金币场读失败 ⇒ 同样无键 ⇒ 省略（客户端显「—」）。
    */
   const balances = (await deps.redis.hgetall(roomBalancesKey(room.code))) ?? {};
-  // 昵称片（设计 D4）：批量回源只在缓存缺失时发生；失败降级为空映射（字段省略）。
-  const nicknames = await deps.nicknames.ensure(room.code, room.players);
+  // 昵称/头像片：批量回源只在缓存缺失时发生；失败降级为空映射（字段省略）。
+  const { nicknames, avatars } = await deps.nicknames.ensureProfiles(room.code, room.players);
   const players: RoomPlayer[] = [];
   for (const { userId, seat } of room.players) {
-    // §6.4 规则 3：只允许 { id, seat, cardCount?, balance?, nickname? }，**绝不含 isRobot**；
+    // §6.4 规则 3：只允许 { id, seat, cardCount?, balance?, nickname?, avatar? }，**绝不含 isRobot**；
     // §9.8：id 过一遍掩码，机器人不得以 bot- 前缀出站（R48）。
     const player: RoomPlayer = { id: toOutboundPlayerId(userId, seat), seat };
     const nickname = nicknames.get(userId);
     if (nickname !== undefined) player.nickname = nickname;
+    const avatar = avatars.get(userId);
+    if (avatar !== undefined && isAvatarPresetId(avatar)) player.avatar = avatar;
     const rawBalance = balances[String(seat)];
     if (rawBalance !== undefined && Number.isFinite(Number(rawBalance))) {
       player.balance = Number(rawBalance);

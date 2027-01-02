@@ -25,6 +25,7 @@ import {
   type RoomInfo,
 } from '@fight-the-landlord/protocol';
 import { clientConfig } from '../config';
+import type { PlayerMahjongStats } from '../game/seat-stats';
 import { TransportFailureError, requestJson, resolveApiBase, type JsonRequest } from './http';
 import { detectPlatform } from './mp-transport';
 import { getDeviceId } from './storage';
@@ -52,6 +53,8 @@ export interface AuthUser {
   nickname?: string | null;
   /** 账号安全闭环：客服重置后首登强制改密（旧服务端缺省按 false）。 */
   mustChangePassword?: boolean;
+  /** 预设头像（2026-12-29）：合法预置 ID 或 `null`（未设/存量脏值归一）。 */
+  avatar?: string | null;
 }
 
 /** R25：认证接口恒返回 refresh token，客户端不解析有效期（`expiresIn` 不返回）。 */
@@ -152,7 +155,7 @@ function authHeaders(token?: string): Record<string, string> {
 }
 
 async function send<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
   token?: string,
@@ -182,6 +185,7 @@ export function register(
   password: string,
   nickname: string,
   inviteCode?: string,
+  avatar?: string,
 ): Promise<RestResponse<LoginResult>> {
   return post<LoginResult>('/auth/register', {
     phone,
@@ -190,8 +194,17 @@ export function register(
     ...(typeof inviteCode === 'string' && inviteCode.trim() !== ''
       ? { inviteCode: inviteCode.trim().toUpperCase() }
       : {}),
+    ...(typeof avatar === 'string' && avatar !== '' ? { avatar } : {}),
     deviceId: getDeviceId(),
   });
+}
+
+/**
+ * 玩家资料更新（2026-12-29 头像片）：`PUT /api/users/me`（网关注入 `X-User-Id`）。
+ * 幂等更新 ⇒ `authedRequest` 的 10004 轮换重放一次安全。
+ */
+export function updateProfile(patch: { avatar?: string }): Promise<RestResponse<null>> {
+  return authedRequest<null>('PUT', '/users/me', patch);
 }
 
 /**
@@ -285,7 +298,7 @@ export function bindRestTokenRotationHook(hook: (() => void) | null): void {
  * （§6.6 的 `baseVersion` / CAS），否则「第一次其实已经生效、只是响应丢了」的请求会被重放成第二次。
  */
 export async function authedRequest<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
   extraHeaders?: Record<string, string>,
@@ -699,4 +712,9 @@ export function purchaseCardCounter(
   body: CardCounterPurchaseRequest,
 ): Promise<RestResponse<CardCounterPurchaseData>> {
   return authedRequest<CardCounterPurchaseData>('POST', '/card-counter/purchase', body);
+}
+
+/** 玩家麻将战绩聚合（`GET /api/players/:userId/mahjong-stats`；默认验签 ⇒ authedGet）。 */
+export function fetchPlayerMahjongStats(userId: string): Promise<RestResponse<PlayerMahjongStats>> {
+  return authedGet<PlayerMahjongStats>(`/players/${encodeURIComponent(userId)}/mahjong-stats`);
 }

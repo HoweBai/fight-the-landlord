@@ -149,6 +149,14 @@ describe('AuthController（§5.1 / §11.1）', () => {
     expect(body.data).toBeNull();
   });
 
+  it("AuthService 抛 DomainError(BAD_PARAM 头像无效) → 400 + { code: 10001, message: '头像无效', data: null }", async () => {
+    auth.register.mockRejectedValue(new DomainError(ErrCode.BAD_PARAM, '头像无效'));
+
+    const resp = await post('/api/auth/register', { phone: '13800000002', password: 'passw0rd', avatar: 'http://x' });
+    expect(resp.status).toBe(400);
+    expect(await resp.json()).toEqual({ code: 10001, message: '头像无效', data: null });
+  });
+
   it('注册闸关 → 403 + 11008', async () => {
     auth.register.mockRejectedValue(new DomainError(ErrCode.REGISTER_DISABLED, '当前暂停注册，请稍后再试'));
     const resp = await post('/api/auth/register', { phone: '13800000002', password: 'passw0rd' });

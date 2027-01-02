@@ -48,6 +48,8 @@ export interface StoredSession {
    * 全链路保留/清理该标志。
    */
   mustChangePassword?: boolean;
+  /** 预设头像 ID（2026-12-29）：输入可选，`saveSession` 写 `?? ''`；`''` = 未设/老会话。 */
+  avatar?: string;
 }
 
 const KEYS = {
@@ -57,6 +59,7 @@ const KEYS = {
   phone: 'ftl.phone',
   nickname: 'ftl.nickname',
   mustChangePassword: 'ftl.mustChangePassword',
+  avatar: 'ftl.avatar',
   /**
    * 风控 T8（规格 §2.11）：设备指纹。**不是会话** —— 见 `getDeviceId()` 的注释：
    * 它跨登出/换号持久，`clearSession` **不得**删它（F12）。
@@ -113,6 +116,7 @@ export function saveSession(session: StoredSession): void {
     uni.setStorageSync(KEYS.phone, session.phone);
     uni.setStorageSync(KEYS.nickname, session.nickname);
     uni.setStorageSync(KEYS.mustChangePassword, session.mustChangePassword === true ? '1' : '');
+    uni.setStorageSync(KEYS.avatar, session.avatar ?? '');
     // S1：登录/刷新/WS 静默续期写 storage 成功后广播最新令牌对（同源其他页签采纳；
     // App/mp 或未启动通道时 no-op）。
     notifySessionTokens({
@@ -141,6 +145,7 @@ export function loadSession(): StoredSession | null {
       phone: readString(uni.getStorageSync(KEYS.phone)),
       nickname: readString(uni.getStorageSync(KEYS.nickname)),
       mustChangePassword: readString(uni.getStorageSync(KEYS.mustChangePassword)) === '1',
+      avatar: readString(uni.getStorageSync(KEYS.avatar)),
     };
   } catch {
     return null;
@@ -178,6 +183,7 @@ export function clearSession(): void {
     uni.removeStorageSync(KEYS.phone);
     uni.removeStorageSync(KEYS.nickname);
     uni.removeStorageSync(KEYS.mustChangePassword);
+    uni.removeStorageSync(KEYS.avatar);
     // 记牌器收费片：待确认购买是**会话身份相关**的数据 ⇒ 登出/换号清除。
     uni.removeStorageSync(KEYS.PENDING_CARD_COUNTER);
     // 🔴 风控 T8（F12）：`KEYS.DEVICE_ID` **绝不**加进这份删除清单 ——

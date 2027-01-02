@@ -55,6 +55,7 @@ import { usePlayedCards } from "../../composables/usePlayedCards";
 import { useSettlementReveal } from "../../composables/useSettlementReveal";
 import { usePageNotices } from "../../composables/usePageNotices";
 import { actionCopyFor } from "../../net/action-copy";
+import type { SeatStatsState } from "../../game/seat-stats";
 /** 死态 fail-fast 的拦下原因：页面据此**不写**本地提示（呈现交给 `ConnectionOverlay`）。 */
 import { ConnectionDeadError } from "../../net/socket";
 import {
@@ -155,9 +156,26 @@ const cardCounterGate = computed(() => {
 
 /** 按座位昵称 / 余额（board 只收投影，不读 store）；人数按视图（缺省 3）。 */
 const seatNames = computed<Record<number, string>>(() => ({ ...store.seatNicknames }));
+/** 座位头像（2026-12-29）：己座以本地会话头像**非空**覆盖（老会话空串不盖服务端值）。 */
+const seatAvatars = computed<Record<number, string>>(() => ({
+  ...store.seatAvatars,
+  ...(store.mySeat !== null && auth.avatar ? { [store.mySeat]: auth.avatar } : {}),
+}));
 const balances = computed<Array<number | null>>(() => {
   const count = store.view?.playerCount ?? 3;
   return Array.from({ length: count }, (_, seat) => store.seatBalance(seat));
+});
+/**
+ * 麻将信息卡战绩（2027-01-01）：按座位把名册 id 的 store 缓存投影成 `{ seat: 状态 }`。
+ * 无 id / 未请求的座位不写入（卡片自行按 `has-player-id` 区分「…」与「—」）。
+ */
+const mahjongSeatStats = computed<Record<number, SeatStatsState>>(() => {
+  const out: Record<number, SeatStatsState> = {};
+  for (const [seatStr, id] of Object.entries(store.seatIds)) {
+    const st = store.playerStats[id];
+    if (st) out[Number(seatStr)] = st;
+  }
+  return out;
 });
 
 /**
@@ -463,6 +481,10 @@ function onMahjong(action: MahjongAction, windowId?: string): void {
 function onTrustee(on: boolean): void {
   void send("game.trustee", { on });
 }
+/** 麻将座位牌点击 / 信息卡重试：由 store 判断有无 id 与缓存，页面只转发。 */
+function onSeatInfo(seat: number): void {
+  void store.fetchPlayerStats(seat);
+}
 
 /**
  * 「再来一局」：只写一次性意向 + 回玩法页（`room.match` 的唯一实现仍在玩法页）。
@@ -556,6 +578,7 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
       :level-name="store.viewLevelName"
       :card-counter-gate="cardCounterGate && ddzView?.playerCount !== 2"
@@ -629,6 +652,7 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
       :level-name="store.viewLevelName"
       @play="onPlay"
@@ -691,9 +715,13 @@ onMounted(() => {
       :waiting-for-deal="store.waitingForDeal"
       :room-code="store.roomCode"
       :seat-names="seatNames"
+      :seat-avatars="seatAvatars"
       :balances="balances"
+      :seat-ids="store.seatIds"
+      :seat-stats="mahjongSeatStats"
       :level-name="store.viewLevelName"
       @mahjong="onMahjong"
+      @seat-info="onSeatInfo"
       @select="playCue('MjSort')"
       @trustee="onTrustee"
       @more="moreOpen = true"

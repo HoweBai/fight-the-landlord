@@ -10,6 +10,7 @@
  *   ② 事件类不按 version 丢弃 + 按类型幂等（§6.2）
  *   ③ 行动者定位：叫抢阶段读 `bidPhase.currentBidder`（玩法 §9.1）
  */
+import { isAvatarPresetId } from '@fight-the-landlord/protocol';
 import { defineStore } from 'pinia';
 import {
   DEFAULT_DDZ_HAND_RULES,
@@ -33,7 +34,6 @@ import {
   type PlayerView,
   type Ddz2PlayerView,
   type DdzPlayerView,
-  type RoomPlayer,
   type RoomInfo,
   type ServerMessage,
   type SettlementResult,
@@ -41,7 +41,8 @@ import {
   type RecentAction,
 } from '@fight-the-landlord/protocol';
 import type { ReconnectReason } from '../net/socket';
-import type { BaseScoreLevel } from '../net/rest';
+import { fetchPlayerMahjongStats, type BaseScoreLevel } from '../net/rest';
+import type { PlayerMahjongStats, SeatStatsState } from '../game/seat-stats';
 import {
   CLIENT_TABLE_PLAYER_COUNTS,
   DEFAULT_MODE_ID,
@@ -565,6 +566,13 @@ export const useGameStore = defineStore('game', {
      * `players[].nickname`）。缺省即「服务端没给」⇒ 页面回落「玩家N」。
      */
     seatNicknames: {} as Record<number, string>,
+    /** 玩家预设头像（2026-12-29）：按座位；每次 `applyRoomState` 按名册权威重建。 */
+    seatAvatars: {} as Record<number, string>,
+    /** 名册 id（按座位；2027-01-01）：applyRoomState 每次按名册权威重建，reset() 清空。 */
+    seatIds: {} as Record<number, string>,
+    /** 玩家麻将战绩缓存（key = 名册 id）；随 reset() 作废。 */
+    playerStats: {} as Record<string, SeatStatsState>,
+    playerStatsSeq: 0,
     /**
      * **结算时刻**的三座余额（`game.balances` 消息；`null` = 还没到达）。
      *
@@ -952,6 +960,8 @@ export const useGameStore = defineStore('game', {
     seatBalance: (s) => (seat: number): number | null => s.seatBalances[seat] ?? null,
     /** 某个座位的昵称（真值来源：`seatNicknames`）。查不到 ⇒ `null` ⇒ 调用方回落「玩家N」。 */
     seatNickname: (s) => (seat: number): string | null => s.seatNicknames[seat] ?? null,
+    /** 某个座位的名册 id（真值来源：`seatIds`）。查不到 ⇒ `null`（无 id 时不发战绩请求）。 */
+    seatId: (s) => (seat: number): string | null => s.seatIds[seat] ?? null,
     /**
      * 某档底分的**金币门槛** = `baseScore × entryMultiplier`（服务端 14003 的同一算式：
      * `message.router.ts` 的 `needed = baseScore * configCache.entryMultiplier()`）。
@@ -1286,16 +1296,72 @@ export const useGameStore = defineStore('game', {
      * 免费场/好友房**永不出现**该字段 ⇒ 三座恒「—」）。只在字段**真的是数字**时写
      * —— 服务端读失败时省略字段，那是「这局没有真值」，**不得**清掉或补一个 0。
      */
-    applyRoomState(payload: { status?: string; players: RoomPlayer[] }) {
+    applyRoomState(payload: {
+      status?: string;
+      players: Array<{
+        id?: string;
+        seat: number;
+        nickname?: string;
+        balance?: number;
+        avatar?: string;
+      }>;
+    }) {
       if (payload.status !== undefined) this.roomStatus = payload.status;
       const me = payload.players.find((p) => p.seat === this.mySeat);
       if (me) this.mySeat = me.seat;
+      // 头像（2026-12-29）：按本次名册**权威重建**（同座换人时旧头像不得残留）。
+      const nextAvatars: Record<number, string> = {};
+      // 名册 id（2027-01-01）：同点**权威重建** —— 本次名册里没有 id 的座位不残留旧值。
+      const nextIds: Record<number, string> = {};
       for (const p of payload.players) {
         if (typeof p.balance === 'number') this.seatBalances[p.seat] = p.balance;
         // 昵称片：空串/缺省都不写（空串是服务端「已知无昵称」的语义，不该变成空名字）。
         if (typeof p.nickname === 'string' && p.nickname.length > 0) {
           this.seatNicknames[p.seat] = p.nickname;
         }
+        if (typeof p.avatar === 'string' && isAvatarPresetId(p.avatar)) {
+          nextAvatars[p.seat] = p.avatar;
+        }
+        if (typeof p.id === 'string' && p.id.length > 0) nextIds[p.seat] = p.id;
+      }
+      this.seatAvatars = nextAvatars;
+      this.seatIds = nextIds;
+    },
+
+    /**
+     * 拉取某座位的**玩家麻将战绩**（信息卡战绩区；`seatIds` 提供名册 id，`seat-N` 不特判）。
+     *
+     * 口径（2027-01-01）：
+     *  - 无 id（名册没给）⇒ 直接返回、**不发请求**；
+     *  - 已缓存 `ok` ⇒ 直接返回（不重复请求）；`loading`/`error`/缺省 ⇒ 重发；
+     *  - 每次发起 `playerStatsSeq += 1` 取得世代号：`reset()` 或重开会递增它 ⇒
+     *    旧响应按 `seq !== playerStatsSeq` 丢弃（全局单世代 ≈ 同时只开一张卡，够用）；
+     *  - 成功要求：`code === 0` 且 `games`/`wins` 为有限非负数、`maxFan` 为 `null` 或有限数；
+     *    任何坏形状 / 非 0 信封 / 抛错 ⇒ `error`（若仍为当前世代）。
+     */
+    async fetchPlayerStats(seat: number): Promise<void> {
+      const id = this.seatIds[seat];
+      if (!id) return;
+      const prev = this.playerStats[id];
+      if (prev && prev.status === 'ok') return;
+      const seq = ++this.playerStatsSeq;
+      this.playerStats[id] = { status: 'loading' };
+      try {
+        const res = await fetchPlayerMahjongStats(id);
+        if (seq !== this.playerStatsSeq) return;
+        const d = res.code === 0 ? (res.data as Partial<PlayerMahjongStats> | undefined) : undefined;
+        if (
+          d && typeof d.games === 'number' && Number.isFinite(d.games) && d.games >= 0 &&
+          typeof d.wins === 'number' && Number.isFinite(d.wins) && d.wins >= 0 &&
+          (d.maxFan === null || (typeof d.maxFan === 'number' && Number.isFinite(d.maxFan)))
+        ) {
+          this.playerStats[id] = { status: 'ok', games: d.games, wins: d.wins, maxFan: d.maxFan };
+        } else {
+          this.playerStats[id] = { status: 'error' };
+        }
+      } catch {
+        if (seq !== this.playerStatsSeq) return;
+        this.playerStats[id] = { status: 'error' };
       }
     },
 
@@ -1522,6 +1588,12 @@ export const useGameStore = defineStore('game', {
       this.seatBalances = {};
       // 昵称片：换房/回大厅不残留上一局的名字。
       this.seatNicknames = {};
+      // 头像片：同上，换房/回大厅不残留上一局头像。
+      this.seatAvatars = {};
+      // 名册 id 与玩家战绩缓存同属「这一局/上一条会话」的事实；seq 自增作废在途响应。
+      this.seatIds = {};
+      this.playerStats = {};
+      this.playerStatsSeq += 1;
       this.settlementBalances = null;
       // 血流成河 T31（D12b）：截断明细是**这一局**的事实，与结算余额同时机作废。
       this.settlementWrittenOff = null;

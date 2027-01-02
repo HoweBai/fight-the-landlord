@@ -164,8 +164,13 @@ function makeGateway(
      * 传输层契约由 `test/risk.client.test.ts` 覆盖；本文件钉「routerDeps 真接线」。
      */
     risk?: { report: (userId: string, deviceId: string) => void };
-    /** 昵称片：房间昵称缓存替身（第 13 个构造参数；缺省空映射）。 */
-    nicknames?: { ensure: (...args: unknown[]) => Promise<Map<string, string>> };
+    /** 昵称片：房间昵称/头像缓存替身（第 13 个构造参数；缺省空映射）。 */
+    nicknames?: {
+      ensureProfiles: (...args: unknown[]) => Promise<{
+        nicknames: Map<string, string>;
+        avatars: Map<string, string>;
+      }>;
+    };
     /** C1：第 14 个构造参数（缺省 queued + ack 成功）。 */
     recordOutbox?: {
       enqueue: ReturnType<typeof vi.fn>;
@@ -279,7 +284,9 @@ function makeGateway(
     // fire-and-forget 上报；经 `routerDeps()` 真接线，见「message routing」组的用例）。
     (over.risk ?? { report: vi.fn() }) as never,
     // 昵称片：第 13 个参数 —— 房间昵称缓存（缺省空映射 ⇒ 出站不带 nickname）。
-    (over.nicknames ?? { ensure: vi.fn().mockResolvedValue(new Map()) }) as never,
+    (over.nicknames ?? {
+      ensureProfiles: vi.fn().mockResolvedValue({ nicknames: new Map(), avatars: new Map() }),
+    }) as never,
     // C1：第 14 个参数 —— record outbox（缺省 queued + ack 成功）。
     recordOutbox as never,
   );

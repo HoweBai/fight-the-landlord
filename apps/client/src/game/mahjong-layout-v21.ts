@@ -183,20 +183,26 @@ export interface TableLayoutV21 {
   checks: string[];
 }
 
-/** base 1334×750 构图 token（与设计原型 T 同值）。 */
+/**
+ * base 1334×750 构图 token（与设计原型 T 同值；2027-01-01 微乐风修订：
+ * 手牌 108→120、座位牌 116×48→64×90（头像盒 64 + 金币条 26）、四角标内嵌头像盒、
+ * sideBackGap 100 保持侧列横坐标不变、sidePlateTop 330、hubCy 基准 340）。
+ */
 export const MAHJONG_TABLE_TOKENS_V21 = {
   bar: 64,
   outer: 12,
   gap: 4,
   tileGap: 2,
-  handH: 108,
+  handH: 120,
   handRatio: 75 / 113,
-  handTileW: 108 * (75 / 113),
+  handTileW: 120 * (75 / 113),
   drawnGap: 12,
   handMeldGap: 14,
   handLift: 10,
-  seatPlateW: 116,
-  seatPlateH: 48,
+  seatPlateW: 64,
+  seatPlateH: 90,
+  seatAvatarH: 64,
+  seatCoinH: 26,
   topBandTop: 70,
   topPlateTop: 84,
   topBackH: 46,
@@ -204,7 +210,7 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   topMeldOverlap: 2,
   topMeldGroupGap: 6,
   topMeldGapFromBacks: 12,
-  sideBackTop: 128,
+  sideBackTop: 120,
   sideBackW: 45.714 * (75 / 113),
   sideBackH: 45.714,
   sideBackPitchMax: 22,
@@ -213,8 +219,8 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   sideRevealTileW: 56,
   sideRevealTileH: 45.714,
   sideRevealMeldOverlap: 6,
-  sidePlateTop: 290,
-  sideBackGap: 48,
+  sidePlateTop: 330,
+  sideBackGap: 100,
   sideMeldScale: 0.65,
   sideMeldVisualW: 56,
   sideMeldVisualH: 45.714,
@@ -250,10 +256,10 @@ export const MAHJONG_TABLE_TOKENS_V21 = {
   /// 自家胡牌浮条（2026-12-27）：自家底组正上方居中单行带，事件 + 最多 3 张胡牌张 + +N。
   selfCalloutW: 480,
   selfCalloutH: 44,
-  badgeW: 36,
-  badgeH: 18,
-  sideBadgeW: 20,
-  badgeOverhangRight: 8,
+  badgeW: 22,
+  badgeH: 22,
+  statusBadgeW: 42,
+  sideBadgeW: 22,
   badgeOutY: 12,
   displayCap: 20,
   visibleCap: 19,
@@ -478,16 +484,16 @@ function layoutFrame(
 
   // —— 纵向弹性参数（frame 坐标）——
   const dy = (FH - BASE_H) / 2;
-  const handTop = FH - outer - T.handH; // FH-120（16:9=630）
+  const handTop = FH - outer - T.handH; // FH-132（16:9=618）
   const handBottom = handTop + T.handH; // FH-12（16:9=738）
-  const bandTop = handTop - T.tingPadBelow - T.tingH; // FH-170（16:9=580）
-  const bandBottom = bandTop + T.tingH; // FH-125（16:9=625）
+  const bandTop = handTop - T.tingPadBelow - T.tingH; // FH-182（16:9=568）
+  const bandBottom = bandTop + T.tingH; // FH-137（16:9=613）
   const riverH = T.riverH;
   const topRiverH = T.topRiverRows * riverH + (T.topRiverRows - 1) * gapT; // 114
   const hubSize = T.hubSize;
-  const hubCy = 353 + dy; // 353..528（可用区间 [353, FH-397] 的中点）
-  const topRiverTop = hubCy - 223; // 130+dy
-  const ownRiverTop = hubCy + 109; // 462+dy
+  const hubCy = 340 + dy; // 340..515（16:9 基准 340；FH=1100 时 515）
+  const topRiverTop = hubCy - 223; // 117+dy
+  const ownRiverTop = hubCy + 109; // 449+dy
   const hubCx = W / 2;
   const hubRect = rect(hubCx - hubSize / 2, hubCy - hubSize / 2, hubSize, hubSize);
   const hub = {
@@ -549,7 +555,7 @@ function layoutFrame(
     rectTop: sideRiverTop,
   });
 
-  // —— 座位牌（116×48 × hudScale；无右侧角标留白，角标改骑牌面上下沿）——
+  // —— 座位牌（64×90 × hudScale：头像盒 64 + 金币条 26）——
   const seatW = T.seatPlateW * hudScale;
   const seatH = T.seatPlateH * hudScale;
   const topPlate = rect(W - outer - seatW, T.topPlateTop, seatW, seatH);
@@ -558,21 +564,24 @@ function layoutFrame(
   const selfPlateTop = handTop - T.handLift - 4 - T.badgeOutY * hudScale - seatH;
   const selfPlate = rect(outer, selfPlateTop, seatW, seatH);
 
-  // —— 角标浮标：缺/状态骑牌面上下沿右侧，庄/托骑左侧（纵向溢出 12h / 牌内 6h）——
+  // —— 角标：四槽均落在头像盒（64h 高、与座位牌同宽）内 ——
+  // 缺右上 / 状态右下（42 宽）/ 庄左上 / 托左下；左列 22h 与状态左缘恰相切。
+  const avatarH = T.seatAvatarH * hudScale;
   const badgeW = T.badgeW * hudScale;
   const badgeH = T.badgeH * hudScale;
+  const statusBadgeW = T.statusBadgeW * hudScale;
   const sideBadgeW = T.sideBadgeW * hudScale;
   const outY = T.badgeOutY * hudScale;
-  const badgeX = (plate: Rect): number =>
-    plate.left + plate.width - badgeW + T.badgeOverhangRight;
-  const badgeTopY = (plate: Rect): number => plate.top - outY;
-  const badgeBottomY = (plate: Rect): number =>
-    plate.top + plate.height - (badgeH - outY);
   const makeBadges = (plate: Rect): CornerBadgeRectsV21 => ({
-    lack: rect(badgeX(plate), badgeTopY(plate), badgeW, badgeH),
-    status: rect(badgeX(plate), badgeBottomY(plate), badgeW, badgeH),
-    dealer: rect(plate.left - 4, badgeTopY(plate), sideBadgeW, badgeH),
-    trustee: rect(plate.left - 4, badgeBottomY(plate), sideBadgeW, badgeH),
+    lack: rect(plate.left + plate.width - badgeW, plate.top, badgeW, badgeH),
+    status: rect(
+      plate.left + plate.width - statusBadgeW,
+      plate.top + avatarH - badgeH,
+      statusBadgeW,
+      badgeH,
+    ),
+    dealer: rect(plate.left, plate.top, sideBadgeW, badgeH),
+    trustee: rect(plate.left, plate.top + avatarH - badgeH, sideBadgeW, badgeH),
   });
   const cornerBadges: BaseLayout['cornerBadges'] = {
     top: makeBadges(topPlate),
@@ -693,7 +702,7 @@ function layoutFrame(
   const handLeft = selfGroupLeft + (selfMeldW ? selfMeldW + T.handMeldGap : 0);
   const hand = rect(handLeft, handTop, handW, T.handH);
 
-  // —— 听牌带（贴手牌上：bandTop=FH-170，随底部组；16:9 为 580..625）——
+  // —— 听牌带（贴手牌上：bandTop=FH-182，随底部组；16:9 为 568..613）——
   const tingCols = Math.min(tingCount, T.tingMax);
   const tingW = tingCols > 0 ? tingCols * T.tingW + (tingCols - 1) * T.tingGap : 0;
   const tingRect = tingCols ? rect(hubCx - tingW / 2, bandTop, tingW, T.tingH) : zero();
@@ -955,7 +964,7 @@ function layoutFrame(
   if (!near(rightRiver.rect.left - right(hubRect), T.hubGapSide)) checks.push('右河距中心盘非固定 12');
   if (!near(bottom(topRiver.rect) + 29, hubRect.top)) checks.push('上河距中心盘非固定 29');
   if (!near(ownRiver.rect.top - bottom(hubRect), 29)) checks.push('下河距中心盘非固定 29');
-  if (!near(hubCy, 353 + dy)) checks.push('hubCy 未随中线弹性');
+  if (!near(hubCy, 340 + dy)) checks.push('hubCy 未随中线弹性');
   if (!near(leftRiver.rect.top, hubCy - sideRiverH / 2)) checks.push('左河未随中线垂直居中');
   if (!near(rightRiver.rect.top, hubCy - sideRiverH / 2)) checks.push('右河未随中线垂直居中');
   if (!near(leftPlate.top, T.sidePlateTop + dy)) checks.push('leftPlate 未随中线弹性');

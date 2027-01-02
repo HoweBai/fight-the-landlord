@@ -39,7 +39,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
     installUniStub();
   });
 
-  it('save → load 往返一致（含 phone/nickname）；clear 之后读不到（同一件事）', async () => {
+  it('save → load 往返一致（含 phone/nickname/avatar）；clear 之后读不到（同一件事）', async () => {
     const { saveSession, loadSession, clearSession, STORAGE_KEYS } = await import('../src/net/storage');
     saveSession({
       accessToken: 'a',
@@ -47,6 +47,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
       userId: 'u1',
       phone: '13800000000',
       nickname: '阿豆',
+      avatar: 'preset_07',
     });
     /**
      * ⚠️ **整对象 `toEqual`，不是 `toMatchObject`**：放宽成后者会让「漏存一项」恒绿 ——
@@ -59,6 +60,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
       phone: '13800000000',
       nickname: '阿豆',
       mustChangePassword: false,
+      avatar: 'preset_07',
     });
     clearSession();
     expect(loadSession()).toBeNull();
@@ -69,6 +71,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
      */
     expect(store.get(STORAGE_KEYS.phone)).toBeUndefined();
     expect(store.get(STORAGE_KEYS.nickname)).toBeUndefined();
+    expect(store.get(STORAGE_KEYS.avatar)).toBeUndefined();
   });
 
   it('写入落到 uni 存储 API（而不是绕过它直连 localStorage）', async () => {
@@ -86,6 +89,7 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
     expect(store.get(STORAGE_KEYS.userId)).toBe('u-1');
     expect(store.get(STORAGE_KEYS.phone)).toBe('13800000000');
     expect(store.get(STORAGE_KEYS.nickname)).toBe('阿豆');
+    expect(store.get(STORAGE_KEYS.avatar)).toBe(''); // 缺省写入空串
     // 令牌是**字符串** ⇒ uni 原样存取（不包 { type, data }）；
     // 反证：非字符串写入才会被包成 JSON —— 落库形状一眼能看出我们写的是字符串
     createUniStub().setStorageSync('非字符串', 1);
@@ -120,7 +124,19 @@ describe('net/storage（令牌持久化，经 uni 存储 API）', () => {
       phone: '',
       nickname: '',
       mustChangePassword: false,
+      avatar: '',
     });
+  });
+
+  it('avatar 往返一致，clearSession 删除 ftl.avatar', async () => {
+    const { saveSession, loadSession, clearSession, STORAGE_KEYS } = await import('../src/net/storage');
+    saveSession({
+      accessToken: 'a', refreshToken: 'r', userId: 'u1', phone: '', nickname: '', avatar: 'preset_05',
+    });
+    expect(loadSession()).toMatchObject({ avatar: 'preset_05' });
+    expect(store.get(STORAGE_KEYS.avatar)).toBe('preset_05');
+    clearSession();
+    expect(store.get(STORAGE_KEYS.avatar)).toBeUndefined();
   });
 
   it('clearSession 使会话代数递增（既有语义：交错时序保护）', async () => {

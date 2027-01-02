@@ -127,4 +127,20 @@ describe('Seat.vue：② 座位余额（金币场真值 / 缺省整块不渲染�
     const explicitNull = mountSeat({ balance: null });
     expect(explicitNull.find('.seat__coin').exists(), '显式 null 与缺省同一条处置').toBe(false);
   });
+
+  it('⑥ 预设头像：合法 avatar 渲染图片；@error 隐藏露出首字；非法不渲染；样式定位裁切', async () => {
+    const w = mount(PlayerChip, { props: { name: '阿豆', avatar: 'preset_02' } });
+    const img = w.find('.chip__avatar-img');
+    expect(img.exists()).toBe(true);
+    expect(img.attributes('src')).toContain('/static/avatars/preset_02.png');
+    await img.trigger('error');
+    expect(w.find('.chip__avatar-img').exists()).toBe(false);
+    expect(w.find('.chip__avatar-char').text()).toBe('阿');
+
+    expect(mount(PlayerChip, { props: { name: '阿豆', avatar: 'http://x' } }).find('.chip__avatar-img').exists()).toBe(false);
+
+    const src = stripComments(collectSourceFiles().find((f) => f.path === 'src/components/PlayerChip.vue')!.content);
+    expect(src).toMatch(/\.chip__avatar\s*\{[^}]*position:\s*relative[^}]*overflow:\s*hidden/s);
+    expect(src).toMatch(/\.chip__avatar-img\s*\{[^}]*position:\s*absolute/s);
+  });
 });

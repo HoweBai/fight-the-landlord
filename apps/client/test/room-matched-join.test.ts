@@ -291,6 +291,26 @@ describe('room.matched → 自动进房（§8.2 / R50）', () => {
     expect(store.seatNickname(0)).toBeNull();
     expect(store.seatNickname(2)).toBeNull();
   });
+
+  it('applyRoomState 权威重建 seatAvatars：合法写入、非法忽略、换人清除残留、reset 清空', async () => {
+    const { store } = await boot();
+
+    store.applyRoomState({
+      players: [
+        { id: 'p0', seat: 0, avatar: 'preset_01' },
+        { id: 'p1', seat: 1, avatar: 'preset_02' },
+        { id: 'p2', seat: 2, avatar: 'http://x' },
+      ],
+    });
+    expect(store.seatAvatars).toEqual({ 0: 'preset_01', 1: 'preset_02' });
+
+    // 同座位换人（新玩家无头像）→ 旧头像不得残留
+    store.applyRoomState({ players: [{ id: 'p3', seat: 0 }, { id: 'p4', seat: 1, avatar: 'preset_05' }] });
+    expect(store.seatAvatars).toEqual({ 1: 'preset_05' });
+
+    store.reset();
+    expect(store.seatAvatars).toEqual({});
+  });
 });
 
 /**

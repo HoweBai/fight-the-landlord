@@ -482,6 +482,38 @@ describe('RoomPlayer.nickname（昵称片）', () => {
   });
 });
 
+describe('RoomPlayer.avatar（玩家预设头像）', () => {
+  it('avatar 可选：缺省合法、白名单 ID 合法、非法值拒绝', () => {
+    const base = {
+      type: 'room.state_update' as const,
+      version: 0,
+      payload: { status: 'waiting', players: [{ id: 'p1', seat: 0 }] },
+    };
+    expect(() => validateOutbound(base)).not.toThrow();
+    expect(() =>
+      validateOutbound({
+        ...base,
+        payload: {
+          status: 'waiting',
+          players: [{ id: 'p1', seat: 0, nickname: '阿豆', avatar: 'preset_07' }],
+        },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateOutbound({
+        ...base,
+        payload: { status: 'waiting', players: [{ id: 'p1', seat: 0, avatar: 'http://x' }] },
+      }),
+    ).toThrow(/avatar/);
+    expect(() =>
+      validateOutbound({
+        ...base,
+        payload: { status: 'waiting', players: [{ id: 'p1', seat: 0, avatar: 'preset_00' }] },
+      }),
+    ).toThrow(/avatar/);
+  });
+});
+
 describe('user.nicknames.get（昵称片 RPC）', () => {
   it('pattern 名逐字', () => {
     expect(RPC_PATTERNS.userNicknamesGet).toBe('user.nicknames.get');

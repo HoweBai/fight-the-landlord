@@ -16,6 +16,7 @@
  *   3. 直连 `/api/health` 无 token ⇒ **200**（R87 的豁免；防的是「加固把容器打成 unhealthy」
  *      进而全线雪崩 —— 本片最可能的失败模式是「加固把平台打断」，不是「漏洞还在」）；
  *   4. 直连带**正确** token + `X-User-Id: <真实玩家>` ⇒ 200（内部路径仍可用，不是一律拒绝）；
+ *      （2026-12-29 起 `/api/users/me` 身份只认 `X-User-Id`，不再要求 Bearer）
  *   5. 经网关的业务请求**自带** `X-Internal-Token` ⇒ 网关边缘必须拒绝，且不返回业务数据；
  *   6. 全程不新增业务数据（唯一带 body 的探针是那句幽灵手机号登录，它在边界层就被拒，
  *      根本打不到 service）。
@@ -288,13 +289,23 @@ export async function runSlice072Boundary(): Promise<Checks> {
     step('第 4 步：直连带**正确** token（+ X-User-Id: A）→ 200 —— 内部路径仍可用，不是「一律拒绝」');
     info(`内部 token 取 ${INTERNAL_TOKEN_HEADER}，默认值与 docker-compose.yml 的 INTERNAL_SERVICE_TOKEN 一致。`);
 
-    const userMeOk = await directJson<{ id?: string; phone?: string }>(USER_URL, '/api/users/me', {
-      headers: { authorization: `Bearer ${playerA.accessToken}` },
-      internalToken: INTERNAL_TOKEN,
-    });
-    checks.eq(userMeOk.status, 200, '直连 user:3001 GET /api/users/me（正确 token）的 HTTP 状态');
+    // 2026-12-29 头像片：user-service UsersController 改走网关注入的 X-User-Id（不再要求 Bearer）
+    // ⇒ 直连内部调用必须带 X-User-Id（`userId` 参数即注入该头；直连面仍由内部 token 守）。
+    const userMeOk = await directJson<{ id?: string; phone?: string; avatar?: string | null }>(
+      USER_URL,
+      '/api/users/me',
+      {
+        userId: playerA.id,
+        internalToken: INTERNAL_TOKEN,
+      },
+    );
+    checks.eq(userMeOk.status, 200, '直连 user:3001 GET /api/users/me（正确内部 token + X-User-Id）的 HTTP 状态');
     checks.eq(userMeOk.body?.code, ErrCode.OK, '直连 user:3001 GET /api/users/me 的 body.code');
     checks.eq(userMeOk.body?.data?.id, playerA.id, '直连 user:3001 拿到的就是 A 自己');
+    checks.that(
+      userMeOk.body?.data?.avatar === null || typeof userMeOk.body?.data?.avatar === 'string',
+      'GET /api/users/me 应返回 avatar 字段（null 或预置 ID）',
+    );
 
     const roomListOk = await directJson<unknown[]>(ROOM_URL, '/api/rooms', {
       userId: playerA.id,

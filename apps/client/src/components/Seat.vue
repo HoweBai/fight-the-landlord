@@ -42,9 +42,9 @@
  * 不是一叠牌背；张数仍来自服务端 `cardCounts[seat]`。本组件**不渲染任何 `.card`**，
  * 牌背（`Card.faceDown`）只由底牌位使用。
  */
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { avatarCharOf, avatarToneOf } from "../game/avatar";
-import { tableAsset } from "../asset";
+import { avatarPresetSrc } from "../game/avatar-presets";
 
 const props = withDefaults(
   defineProps<{
@@ -97,11 +97,8 @@ const props = withDefaults(
      * 两者共用 `.seat__hero` 结构；仅对手档生效。
      */
     layout?: "default" | "horizontal" | "compact";
-    /**
-     * 头像来源（2026-12-17 二人斗地主）：`role`（默认，三人版）= 地主/农民角色图；
-     * `identity` = 玩家身份头像（对手显示昵称首字蓝底，我显示默认头像），不随地主身份换脸。
-     */
-    avatarMode?: "role" | "identity";
+    /** 玩家预设头像 ID（2026-12-29）：缺省/非法回落首字+tone；角色由地主徽表达。 */
+    avatar?: string;
   }>(),
   {
     balance: null,
@@ -111,7 +108,7 @@ const props = withDefaults(
     mirror: false,
     part: "all",
     layout: "default",
-    avatarMode: "role",
+    avatar: "",
   },
 );
 
@@ -123,26 +120,18 @@ const props = withDefaults(
  */
 const initial = computed(() => avatarCharOf(props.name));
 
-/**
- * 地主 / 农民两张头像（牌桌分包 `pages/table/static/av/`，项 6）。
- *
- * 纯展示：分支依据是 `isLandlord`，而它**只**来自服务端 `PlayerView.landlordSeat`（§6.4）
- * ⇒ 本组件不推断、不补默认。
- *
- * 版本 query 统一走 `tableAsset()`（dev no-cache / 生产 ?v=版本，见 src/asset.ts），
- * 不再手工 bump `?v=`。
- */
-const avatarSrc = computed(() => {
-  if (props.avatarMode === "identity") return "";
-  return props.isLandlord
-    ? tableAsset("av/Landlord.png")
-    : tableAsset("av/Farmer.png");
-});
-
-/** identity 模式下的确定性头像 tone 类（挂在根上，变量被子树继承）。 */
-const avatarToneClass = computed(() =>
-  props.avatarMode === "identity" ? `ftl-avatar-tone-${avatarToneOf(props.name)}` : "",
+/** 玩家预设头像 URL（2026-12-29）：空/非法 → `''`（回落首字+tone）。 */
+const avatarSrc = computed(() => avatarPresetSrc(props.avatar));
+const imgFailed = ref(false);
+watch(
+  () => props.avatar,
+  () => {
+    imgFailed.value = false;
+  },
 );
+
+/** 确定性首字头像 tone 类（挂在根上，变量被子树继承）：**始终**挂，作为兜底/未设头像底。 */
+const avatarToneClass = computed(() => `ftl-avatar-tone-${avatarToneOf(props.name)}`);
 
 /**
  * 报单 / 报双（剩 1–2 张）的数字牌预警档（纯展示）。数据是服务端 `cardCounts`，零规则。
@@ -183,7 +172,6 @@ const balanceText = computed(() => compactBalance(props.balance));
       {
         'seat--active': isActive,
         'seat--right': mirror,
-        'seat--identity': avatarMode === 'identity',
         'seat--horizontal': size === 'opponent' && layout === 'horizontal',
         'seat--compact': size === 'opponent' && layout === 'compact',
         'seat--hero': size === 'opponent' && layout !== 'default',
@@ -200,7 +188,7 @@ const balanceText = computed(() => compactBalance(props.balance));
         <view class="seat__avatar-slot">
           <view class="seat__avatar">
             <text class="seat__avatar-initial">{{ initial }}</text>
-            <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+            <image v-if="avatarSrc && !imgFailed" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" @error="imgFailed = true" />
           </view>
           <view class="seat__avatar-ring" />
           <view v-if="isLandlord" class="seat__badge" />
@@ -247,10 +235,11 @@ const balanceText = computed(() => compactBalance(props.balance));
                 <text class="seat__avatar-initial">{{ initial }}</text>
                 <!-- aspectFill：人物图铺满圆框，超出圆框的部分被 `.seat__avatar` 裁掉。 -->
                 <image
-                  v-if="avatarSrc"
+                  v-if="avatarSrc && !imgFailed"
                   class="seat__avatar-img"
                   :src="avatarSrc"
                   mode="aspectFill"
+                  @error="imgFailed = true"
                 />
               </view>
               <!--
@@ -311,7 +300,7 @@ const balanceText = computed(() => compactBalance(props.balance));
       <view v-if="part !== 'meta'" class="seat__avatar-slot">
         <view class="seat__avatar">
           <text class="seat__avatar-initial">{{ initial }}</text>
-          <image v-if="avatarSrc" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" />
+          <image v-if="avatarSrc && !imgFailed" class="seat__avatar-img" :src="avatarSrc" mode="aspectFill" @error="imgFailed = true" />
         </view>
         <!-- 头像环压框边（必须在裁切容器外，否则探出圆边的外环被裁）。 -->
         <view class="seat__avatar-ring" />
@@ -373,18 +362,6 @@ const balanceText = computed(() => compactBalance(props.balance));
 .seat--active .seat__avatar {
   box-shadow: $ftl-shadow-primary-ring;
 }
-/** 身份头像（2 人斗地主 + 2026-12-24 项9）：确定性 tone 渐变底 + 首字，不随地主身份换脸。 */
-.seat--identity.seat--opponent .seat__avatar,
-.seat--identity .seat__avatar {
-  background: var(
-    --ftl-avatar-bg,
-    linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep)
-  );
-  color: $ftl-color-on-primary;
-}
-.seat--identity .seat__avatar-initial {
-  font-size: $ftl-font-xl;
-}
 /**
  * 头像槽：圆框头像、头像环、挂角地主徽/数字角标的共同定位基准。槽本身**不裁切**
  *（不能给 `overflow: hidden` —— 环的外圈与徽都要压到圆外），头像裁切由 `.seat__avatar` 自己做。
@@ -413,20 +390,24 @@ const balanceText = computed(() => compactBalance(props.balance));
   width: $ftl-size-avatar;
   height: $ftl-size-avatar;
   border-radius: $ftl-radius-pill;
-  background: $ftl-color-primary-soft;
-  color: $ftl-color-primary;
+  /* 2026-12-29：确定性首字头像底（无头像/图加载失败时的兜底）无条件挂在本体。 */
+  background: var(
+    --ftl-avatar-bg,
+    linear-gradient(180deg, $ftl-color-night-soft, $ftl-color-night-deep)
+  );
+  color: $ftl-color-on-primary;
   font-size: $ftl-font-lg;
   font-weight: 700;
   overflow: hidden;
 }
 /** 兜底字块（在图片**下层**）。 */
 .seat__avatar-initial {
+  font-size: $ftl-font-xl;
   line-height: 1;
 }
 /**
- * 头像图：绝对铺满。
- * ⚠️ 两张源图都是竖版人物图（`Landlord` 198×272 / `Farmer` 206×256）⇒ `mode="aspectFill"`
- * 等比放大铺满方框、上下超出部分交给圆框裁掉（不变形；2026-10-11 用户裁决：图要填满头像框）。
+ * 头像图：绝对铺满（玩家预设头像 128×128 满幅；`mode="aspectFill"` 等比裁进圆框）。
+ * 加载失败由模板 `@error` 隐藏，露出下层兜底字块。
  */
 .seat__avatar-img {
   position: absolute;

@@ -239,10 +239,15 @@ export function makeDeps(over: Partial<RouterDeps> = {}) {
    */
   const risk = { report: vi.fn() };
   /**
-   * 昵称片：房间昵称缓存替身（缺省空映射 = 所有人类玩家「无昵称」，字段省略）。
-   * 要「有昵称」的用例显式 `nicknames.ensure.mockResolvedValue(new Map([...]))`。
+   * 昵称/头像缓存替身（缺省空映射 = 所有人类玩家「无昵称/无头像」，字段省略）。
+   * 要「有值」的用例显式 `nicknames.ensureProfiles.mockResolvedValue({ nicknames: new Map([...]), avatars: new Map([...]) })`。
    */
-  const nicknames = { ensure: vi.fn().mockResolvedValue(new Map<string, string>()) };
+  const nicknames = {
+    ensureProfiles: vi.fn().mockResolvedValue({
+      nicknames: new Map<string, string>(),
+      avatars: new Map<string, string>(),
+    }),
+  };
   const seatEvents: Array<{ roomCode: string; seats: Array<{ userId: string; seat: number }> }> = [];
   /** 昵称片 · 设计 D6：入座/离座后的 `room.state_update` 广播（路由只回调）。 */
   const roomStateEvents: Array<{

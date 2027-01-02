@@ -32,6 +32,11 @@ import {
   type TableInputV21,
 } from '../src/game/mahjong-layout-v21';
 import { CANVAS_METRICS_KEY, layoutMetrics } from '../src/composables/useLandscapeCanvas';
+import {
+  SEAT_INFO_CARD_H,
+  SEAT_INFO_CARD_W,
+  mahjongSeatInfoAnchor,
+} from '../src/game/mahjong-info-anchor';
 import { stripComments } from './helpers/source-scan';
 
 function tile(s: 0 | 1 | 2, r: number): Tile {
@@ -159,6 +164,7 @@ describe('MahjongBoard v21：装配 / 顶栏 / 全屏底', () => {
     expect(w.find('.mj').exists()).toBe(true);
     expect(w.find('.mj__bar').exists()).toBe(true);
     expect(w.find('.mj__felt').exists()).toBe(true);
+    expect(w.find('.mj__felt').attributes('aria-hidden')).toBe('true');
     expect(w.findAll('.mj__plate')).toHaveLength(4);
     expect(w.findAllComponents(MahjongRiver)).toHaveLength(4);
     expect(w.findAllComponents(MahjongSeatChip)).toHaveLength(4);
@@ -300,10 +306,10 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       }),
     });
     const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
-    // seat 1 是右家：缺筒 + 胡×2
+    // seat 1 是右家：缺筒（单字色块）+ 胡×2
     const rightLack = w.find('[data-badge="right-lack"]');
     expect(rightLack.exists()).toBe(true);
-    expect(rightLack.text()).toBe('缺筒');
+    expect(rightLack.text()).toBe('筒');
     expect(rightLack.attributes('style')).toContain(`left: ${layout.cornerBadges.right.lack.left}px`);
     expect(rightLack.attributes('style')).toContain(`top: ${layout.cornerBadges.right.lack.top}px`);
     const rightStatus = w.find('[data-badge="right-status"]');
@@ -323,8 +329,8 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       `left: ${layout.cornerBadges.left.dealer.left}px`,
     );
     expect(w.find('[data-badge="left-status"]').exists()).toBe(false);
-    // 自家：缺万；无状态/庄/托
-    expect(w.find('[data-badge="self-lack"]').text()).toBe('缺万');
+    // 自家：缺万（单字色块）；无状态/庄/托
+    expect(w.find('[data-badge="self-lack"]').text()).toBe('万');
     expect(w.find('[data-badge="self-status"]').exists()).toBe(false);
     expect(w.find('[data-badge="self-dealer"]').exists()).toBe(false);
     expect(w.find('[data-badge="self-trustee"]').exists()).toBe(false);
@@ -352,10 +358,10 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
       expect(w.find('.mj__ting').exists(), state).toBe(true);
       expect(w.find('.mj__ting-label').text(), state).toBe('听 2 张');
       expect(w.find('[data-badge="top-status"]').text(), state).toBe('听');
-      // 听牌带固定 y=580 居中：2 张 = 2*30+2=62，x=667-31=636
+      // 听牌带固定 y=568 居中：2 张 = 2*30+2=62，x=667-31=636
       const style = w.find('.mj__ting').attributes('style') ?? '';
       expect(style).toContain('left: 636px');
-      expect(style).toContain('top: 580px');
+      expect(style).toContain('top: 568px');
     }
   });
 
@@ -537,7 +543,7 @@ describe('MahjongBoard v21：布局接线（座位牌 / 角标 / 河 / 副露层
     const ting = w.find('.mj__ting');
     const s = ting.attributes('style') ?? '';
     expect(s).toContain(`left: ${layout.ting.rect.left}px`);
-    expect(s).toContain('top: 580px');
+    expect(s).toContain('top: 568px');
     expect(s).toContain(`grid-template-columns: repeat(2, ${layout.ting.tileW}px)`);
     expect(s).toContain(`grid-auto-rows: ${layout.ting.tileH}px`);
     expect(ting.findAll('.mj-tile')).toHaveLength(2);
@@ -571,7 +577,7 @@ describe('MahjongBoard v21：手牌实际张数契约与视觉白名单', () => 
     const drawn = w.find('.mj__hand-drawn');
     expect(drawn.exists()).toBe(true);
     expect(drawn.attributes('style')).toContain('margin-left: 10px');
-    expect(drawn.attributes('style')).toContain('width: 71.68px');
+    expect(drawn.attributes('style')).toContain('width: 79.65px');
     const expected = mahjongTableLayoutV21(1334, 750, {
       ...loadsFor(view(), 0),
       self: { ...loadsFor(view(), 0).self, handCount: 14, drawnSlot: true },
@@ -1881,7 +1887,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.hud).toBeCloseTo(1.4, 6);
-    const seatW = 116 * hud;
+    const seatW = 64 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
@@ -1897,12 +1903,12 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const backsTopLeft = styleNum(w, '.mj-backs-slot--top', 'left');
     const backsTopWidth = styleNum(w, '.mj-backs-slot--top', 'width');
     near(backsTopLeft + backsTopWidth / 2, m.width / 2);
-    near(styleNum(w, '.mj__hand', 'top'), 630);
+    near(styleNum(w, '.mj__hand', 'top'), 618);
     near(styleNum(w, '.mj-river-slot--my', 'left'), layout.rivers.own.rect.left);
-    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - (36 * hud - 8)));
-    near(styleNum(w, '[data-badge="right-lack"]', 'top'), r2(290 - 12 * hud));
+    near(styleNum(w, '[data-badge="right-lack"]', 'left'), r2(m.width - 12 - 22 * hud));
+    near(styleNum(w, '[data-badge="right-lack"]', 'top'), 330);
     near(styleNum(w, '.mj-play', 'left'), r2(m.width / 2 - 280));
-    near(styleNum(w, '.mj-play', 'top'), 454);
+    near(styleNum(w, '.mj-play', 'top'), 441);
     near(styleNum(w, '.mj-play', 'width'), 560);
     near(styleNum(w, '.mj-play', 'height'), 122);
     // 与 layout 返回值一致
@@ -1913,6 +1919,41 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     near(styleNum(w, '[data-badge="right-lack"]', 'top'), layout.cornerBadges.right.lack.top);
     near(styleNum(w, '.mj-play', 'left'), layout.playBar.left);
     near(styleNum(w, '.mj-play', 'top'), layout.playBar.top);
+  });
+
+  it('窄画布（layoutMetrics(844,390)，hud=1.4）：信息卡外框同步乘 hud（旧口径只乘 u）', async () => {
+    const m = layoutMetrics(844, 390);
+    const metrics = computed(() => ({ width: m.width, height: m.height, scale: m.scale }));
+    const w = mount(MahjongBoard, {
+      props: props(),
+      global: { provide: { [CANVAS_METRICS_KEY]: metrics } },
+    });
+    const hud = mahjongHudScale(m.scale);
+    const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(view(), 0), { hudScale: hud });
+    expect(layout.hud).toBeCloseTo(1.4, 6);
+    await w.find('.mj__plate[data-plate="top"]').trigger('click');
+    const slot = w.find('.mj-info-slot');
+    expect(slot.exists()).toBe(true);
+    const style = slot.attributes('style') ?? '';
+    const expectedW = r2(SEAT_INFO_CARD_W * layout.u * layout.hud);
+    const expectedH = r2(SEAT_INFO_CARD_H * layout.u * layout.hud);
+    const width = parseFloat(/width:\s*(-?[\d.]+)px/.exec(style)![1]!);
+    const height = parseFloat(/height:\s*(-?[\d.]+)px/.exec(style)![1]!);
+    near(width, expectedW);
+    near(height, expectedH);
+    // 真守卫：必须大于旧的未乘 hud 外框（SEAT_INFO_CARD_W/H × u）
+    expect(width).toBeGreaterThan(SEAT_INFO_CARD_W * layout.u + 0.02);
+    expect(height).toBeGreaterThan(SEAT_INFO_CARD_H * layout.u + 0.02);
+    const anchor = mahjongSeatInfoAnchor(
+      layout.seatPlates.top,
+      'top',
+      expectedW,
+      expectedH,
+      m.width,
+      m.height,
+    );
+    expect(style).toContain(`left: ${anchor.left}px`);
+    expect(style).toContain(`top: ${anchor.top}px`);
   });
 
   it('高设计画布（layoutMetrics(1024,768)）：顶部/底部独立锚点 + 与 layout 一致', async () => {
@@ -1927,14 +1968,13 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const hud = mahjongHudScale(m.scale);
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
-    const seatH = 48 * hud;
-    near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 120));
-    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH));
+    near(styleNum(w, '.mj__hand', 'top'), r2(m.height - 132));
+    near(styleNum(w, '[data-plate="self"]', 'top'), r2(m.height - 146 - 102 * hud));
     near(styleNum(w, '[data-plate="self"]', 'left'), 12);
-    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 124 - 10 - 12 * hud - seatH - 12 * hud));
-    near(styleNum(w, '.mj-play', 'top'), r2((m.height - 44) / 2 + 101));
-    near(styleNum(w, '.mj-river-slot--my', 'top'), r2((m.height - 44) / 2 + 109));
-    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 170));
+    near(styleNum(w, '[data-badge="self-lack"]', 'top'), r2(m.height - 146 - 102 * hud));
+    near(styleNum(w, '.mj-play', 'top'), r2(m.height / 2 - 35 + 101));
+    near(styleNum(w, '.mj-river-slot--my', 'top'), r2(m.height / 2 - 35 + 109));
+    near(styleNum(w, '.mj-callout--self', 'top'), r2(m.height - 182));
     near(styleNum(w, '.mj-callout--self', 'left'), r2(m.width / 2 - 240));
     near(styleNum(w, '.mj-callout--self', 'width'), 480);
     near(styleNum(w, '.mj-callout--self', 'height'), 44);
@@ -2028,7 +2068,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0));
     const tray = w.find('.mj-tray');
     expect(tray.exists()).toBe(true);
-    near(styleNum(w, '.mj-tray', 'top'), r2((m.height - 44) / 2 + 101));
+    near(styleNum(w, '.mj-tray', 'top'), r2(m.height / 2 - 35 + 101));
     near(styleNum(w, '.mj-tray', 'top'), layout.prompt.top);
     near(styleNum(w, '.mj-tray', 'left'), layout.prompt.left);
     near(
@@ -2050,7 +2090,7 @@ describe('MahjongBoard v21：响应式画布接线（生产 layoutMetrics 口径
     const layout = mahjongTableLayoutV21(m.width, m.height, loadsFor(v, 0), { hudScale: hud });
     expect(layout.u).toBeCloseTo(1, 9);
     expect(layout.designW).toBeCloseTo(m.width, 4);
-    const seatW = 116 * hud;
+    const seatW = 64 * hud;
     near(styleNum(w, '[data-plate="left"]', 'left'), 12);
     near(styleNum(w, '[data-plate="right"]', 'left'), r2(m.width - 12 - seatW));
     near(styleNum(w, '[data-plate="right"]', 'width'), r2(seatW));
@@ -2120,11 +2160,14 @@ describe('MahjongBoard v21：代码审查修复回归', () => {
 describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变量', () => {
   it('默认夹具：庄/缺角标独立、无余额隐藏分数、规则按钮/规则弹层、identity props', async () => {
     const w = mount(MahjongBoard, { props: props({ balances: [null, null, null, null] }) });
-    expect(w.find('[data-badge="self-lack"]').text()).toBe('缺万');
+    expect(w.find('[data-badge="self-lack"]').text()).toBe('万');
     expect(w.find('[data-badge="self-dealer"]').text()).toBe('庄');
     // 默认无人托管/无人胡听：无 status/trustee 角标
     expect(w.find('[data-badge="self-status"]').exists()).toBe(false);
     expect(w.find('[data-badge="self-trustee"]').exists()).toBe(false);
+    // 座位牌只显示头像 + 金币：昵称/分数/内嵌信息行 DOM 均不存在
+    expect(w.findAll('.mj-chip__info')).toHaveLength(0);
+    expect(w.findAll('.mj-chip__name')).toHaveLength(0);
     expect(w.findAll('.mj-chip__score')).toHaveLength(0);
     const selfChip = w.findAllComponents(MahjongSeatChip).find((c) => c.props('name') === '我')!;
     expect(selfChip.props('side')).toBe('self');
@@ -2296,7 +2339,7 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
     }
   });
 
-  it('mySeat≠0 旋转：方位与相对单字/全称按座位重映射', () => {
+  it('mySeat≠0 旋转：方位与 aria-label（昵称/关系/金币）按座位重映射', () => {
     const w = mount(MahjongBoard, {
       props: props({
         mySeat: 1,
@@ -2305,22 +2348,28 @@ describe('MahjongBoard UI 修复片：四槽角标 / 身份 / 顶栏 / HUD 变�
       }),
     });
     const plate = (side: string) => w.find(`[data-plate="${side}"]`);
+    const aria = (side: string) => plate(side).attributes('aria-label') ?? '';
     expect(w.find('.mj-chip__rel').exists()).toBe(false);
-    expect(plate('self').find('.mj-chip__name').text()).toBe('我');
-    expect(plate('self').find('.mj-chip__nameline').attributes('aria-label')).toBeUndefined();
+    expect(w.find('.mj-chip__name').exists()).toBe(false);
+    expect(w.find('.mj-chip__nameline').exists()).toBe(false);
+    // 自家：昵称固定「我」，无关系段
+    expect(aria('self')).toContain('我');
+    expect(aria('self')).not.toContain('上家');
+    expect(aria('self')).not.toContain('下家');
+    expect(aria('self')).not.toContain('对家');
     expect(plate('self').classes()).toContain('mj-chip--side-self');
     // me=1：上家=(1+3)%4=0 甲；下家=(1+1)%4=2 乙；对家=(1+2)%4=3 丙
-    expect(plate('left').find('.mj-chip__name').text()).toBe('甲');
-    expect(plate('left').find('.mj-chip__nameline').attributes('role')).toBe('group');
-    expect(plate('left').find('.mj-chip__nameline').attributes('aria-label')).toBe('上家');
+    expect(aria('left')).toContain('甲');
+    expect(aria('left')).toContain('上家');
+    expect(aria('left')).toContain('金币 12,600');
     expect(plate('left').classes()).toContain('mj-chip--side-left');
-    expect(plate('right').find('.mj-chip__name').text()).toBe('乙');
-    expect(plate('right').find('.mj-chip__nameline').attributes('role')).toBe('group');
-    expect(plate('right').find('.mj-chip__nameline').attributes('aria-label')).toBe('下家');
+    expect(aria('right')).toContain('乙');
+    expect(aria('right')).toContain('下家');
+    expect(aria('right')).toContain('金币 15,500');
     expect(plate('right').classes()).toContain('mj-chip--side-right');
-    expect(plate('top').find('.mj-chip__name').text()).toBe('丙');
-    expect(plate('top').find('.mj-chip__nameline').attributes('role')).toBe('group');
-    expect(plate('top').find('.mj-chip__nameline').attributes('aria-label')).toBe('对家');
+    expect(aria('top')).toContain('丙');
+    expect(aria('top')).toContain('对家');
+    expect(aria('top')).toContain('金币 8,800');
     expect(plate('top').classes()).toContain('mj-chip--side-top');
   });
 });
@@ -3405,5 +3454,234 @@ describe('MahjongBoard 2P 统一（ermj / tdh 二人场）', () => {
     expect(block).toContain('pointer-events: none');
     expect(block).not.toContain('left: 50%');
     expect(block).not.toContain('translateX');
+  });
+});
+
+describe('MahjongBoard：微乐风牌桌集成（单字角标 / 木框桌沿 / 点击座位开信息卡）', () => {
+  function blockOf(selector: string): string {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(boardStyle);
+    return (m?.[1] ?? '').replace(/\s+/g, ' ').trim();
+  }
+
+  it('角标单字色块：万/筒/条 单字 + 对应色类（筒=tong 蓝、条=tiao 绿）；无缺不渲染', () => {
+    const w = mount(MahjongBoard, {
+      props: props({ view: view({ lackSuits: [0, 1, 2, null] }) }),
+    });
+    const selfLack = w.find('[data-badge="self-lack"]');
+    expect(selfLack.exists()).toBe(true);
+    expect(selfLack.text()).toBe('万');
+    expect(selfLack.classes()).toContain('mj__badge--wan');
+    const rightLack = w.find('[data-badge="right-lack"]');
+    expect(rightLack.exists()).toBe(true);
+    expect(rightLack.text()).toBe('筒');
+    expect(rightLack.classes()).toContain('mj__badge--tong');
+    const topLack = w.find('[data-badge="top-lack"]');
+    expect(topLack.exists()).toBe(true);
+    expect(topLack.text()).toBe('条');
+    expect(topLack.classes()).toContain('mj__badge--tiao');
+    expect(w.find('[data-badge="left-lack"]').exists()).toBe(false);
+  });
+
+  it('座位 aria-label：昵称 + 关系 + 千分位金币 + 状态标签；无余额不出金币段', () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        seatNames: { 1: '甲', 2: '乙', 3: '丙' },
+        balances: [12600, 4200, 15500, 8800],
+      }),
+    });
+    const topAria = w.find('[data-plate="top"]').attributes('aria-label') ?? '';
+    expect(topAria).toContain('乙');
+    expect(topAria).toContain('对家');
+    expect(topAria).toContain('金币 15,500');
+    expect(topAria).toContain('缺条');
+    const selfAria = w.find('[data-plate="self"]').attributes('aria-label') ?? '';
+    expect(selfAria).toContain('我');
+    expect(selfAria).toContain('金币 12,600');
+    expect(selfAria).toContain('庄');
+    expect(selfAria).toContain('缺万');
+    expect(selfAria).not.toContain('对家');
+    const noBal = mount(MahjongBoard, {
+      props: props({ balances: [null, null, null, null] }),
+    });
+    expect(noBal.find('[data-plate="top"]').attributes('aria-label') ?? '').not.toContain('金币');
+  });
+
+  it('点击座位牌：信息卡按锚点定位、emit seat-info；点遮罩 / 关闭按钮关闭', async () => {
+    const w = mount(MahjongBoard, { props: props() });
+    expect(w.find('.mj-info').exists()).toBe(false);
+    expect(w.find('.mj__info-mask').exists()).toBe(false);
+    await w.find('[data-plate="top"]').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(true);
+    expect(w.emitted('seat-info')).toEqual([[2]]);
+    expect(w.find('.mj__info-mask').exists()).toBe(true);
+    const slot = w.find('.mj-info-slot');
+    expect(slot.exists()).toBe(true);
+    const layout = mahjongTableLayoutV21(1334, 750, loadsFor(view(), 0));
+    const anchor = mahjongSeatInfoAnchor(
+      layout.seatPlates.top,
+      'top',
+      SEAT_INFO_CARD_W * layout.u,
+      SEAT_INFO_CARD_H * layout.u,
+      1334,
+      750,
+    );
+    const style = slot.attributes('style') ?? '';
+    expect(style).toContain(`left: ${anchor.left}px`);
+    expect(style).toContain(`top: ${anchor.top}px`);
+    expect(style).toContain(`width: ${anchor.width}px`);
+    expect(style).toContain(`height: ${anchor.height}px`);
+    // 点遮罩关闭
+    await w.find('.mj__info-mask').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(false);
+    expect(w.find('.mj__info-mask').exists()).toBe(false);
+    // 重新打开后点关闭按钮
+    await w.find('[data-plate="top"]').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(true);
+    expect(w.emitted('seat-info')).toEqual([[2], [2]]);
+    await w.find('.mj-info__close').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(false);
+    expect(w.find('.mj__info-mask').exists()).toBe(false);
+  });
+
+  it('信息卡内容：昵称 / 关系（自家=我）/ 金币 / 状态标签；无 id 战绩区 — 且无重试', async () => {
+    const w = mount(MahjongBoard, {
+      props: props({
+        seatNames: { 1: '甲', 2: '乙', 3: '丙' },
+        balances: [12600, 4200, 15500, 8800],
+      }),
+    });
+    await w.find('[data-plate="top"]').trigger('click');
+    const card = w.find('.mj-info');
+    expect(card.find('.mj-info__name').text()).toBe('乙');
+    expect(card.find('.mj-info__relation').text()).toBe('对家');
+    expect(card.find('.mj-info__coin-value').text()).toBe('15,500');
+    expect(card.findAll('.mj-info__tag').map((t) => t.text())).toContain('缺条');
+    // 无 seatStats / 无 seatIds：战绩区 — 且无重试
+    expect(card.findAll('.mj-info__stat-value').map((n) => n.text())).toEqual(['—', '—', '—']);
+    expect(card.find('.mj-info__retry').exists()).toBe(false);
+    await w.find('.mj-info__close').trigger('click');
+    // 自家卡片：关系标签为「我」
+    await w.find('[data-plate="self"]').trigger('click');
+    expect(w.find('.mj-info__name').text()).toBe('我');
+    expect(w.find('.mj-info__relation').text()).toBe('我');
+    expect(w.find('.mj-info__coin-value').text()).toBe('12,600');
+  });
+
+  it('信息卡战绩：ok → 对局数/胜率/最高番；error 且有 id → 重试再次 emit seat-info', async () => {
+    const ok = mount(MahjongBoard, {
+      props: props({
+        seatNames: { 1: '甲', 2: '乙', 3: '丙' },
+        balances: [12600, 4200, 15500, 8800],
+        seatStats: { 2: { status: 'ok', games: 12, wins: 5, maxFan: 4 } },
+      }),
+    });
+    await ok.find('[data-plate="top"]').trigger('click');
+    expect(ok.findAll('.mj-info__stat-value').map((n) => n.text())).toEqual(['12', '42%', '4']);
+    expect(ok.find('.mj-info__retry').exists()).toBe(false);
+
+    // error 但无名册 id：不显示重试，战绩区 —
+    const noId = mount(MahjongBoard, {
+      props: props({ seatStats: { 2: { status: 'error' } } }),
+    });
+    await noId.find('[data-plate="top"]').trigger('click');
+    expect(noId.findAll('.mj-info__stat-value').map((n) => n.text())).toEqual(['—', '—', '—']);
+    expect(noId.find('.mj-info__retry').exists()).toBe(false);
+
+    // error 且有 id：重试按钮再次 emit seat-info
+    const err = mount(MahjongBoard, {
+      props: props({
+        seatIds: { 2: 'u-2' },
+        seatStats: { 2: { status: 'error' } },
+      }),
+    });
+    await err.find('[data-plate="top"]').trigger('click');
+    expect(err.emitted('seat-info')).toEqual([[2]]);
+    const retry = err.find('.mj-info__retry');
+    expect(retry.exists()).toBe(true);
+    await retry.trigger('click');
+    expect(err.emitted('seat-info')).toEqual([[2], [2]]);
+  });
+
+  it('结算揭示 / 换房：已开信息卡自动关闭；settlementRevealed 时点击座位不打开也不 emit', async () => {
+    const w = mount(MahjongBoard, { props: props() });
+    await w.find('[data-plate="top"]').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(true);
+    await w.setProps({ settlementRevealed: true });
+    expect(w.find('.mj-info').exists()).toBe(false);
+    expect(w.find('.mj__info-mask').exists()).toBe(false);
+    await w.find('[data-plate="top"]').trigger('click');
+    expect(w.find('.mj-info').exists()).toBe(false);
+    expect(w.emitted('seat-info')).toEqual([[2]]);
+
+    const room = mount(MahjongBoard, { props: props() });
+    await room.find('[data-plate="top"]').trigger('click');
+    expect(room.find('.mj-info').exists()).toBe(true);
+    await room.setProps({ view: view({ roomCode: 'MJ2' }) });
+    expect(room.find('.mj-info').exists()).toBe(false);
+    expect(room.find('.mj__info-mask').exists()).toBe(false);
+  });
+
+  it('源码闸：木框桌沿 inset box-shadow + 色块角标 + 遮罩 z13 / 卡片 z14 + 无 playerId/robot', () => {
+    const felt = blockOf('.mj__felt');
+    expect(felt).toContain('inset: 0');
+    expect(felt).toContain(
+      'box-shadow: inset 0 0 0 calc(12px * var(--mj-u, 1)) $ftl-color-mj-wood',
+    );
+    expect(felt).toContain(
+      'inset 0 0 calc(24px * var(--mj-u, 1)) rgba($ftl-color-mj-wood-deep, 0.45)',
+    );
+    const line = blockOf('.mj__felt-line');
+    expect(line).toContain('inset: calc(12px * var(--mj-u, 1))');
+
+    const mask = blockOf('.mj__info-mask');
+    expect(mask).toContain('position: absolute');
+    expect(mask).toContain('inset: 0');
+    expect(mask).toContain('z-index: 13');
+    expect(mask).toContain('background: transparent');
+    expect(blockOf('.mj-info-slot')).toContain('z-index: 14');
+
+    const badge = blockOf('.mj__badge');
+    expect(badge).toContain('display: flex');
+    expect(badge).toContain('align-items: center');
+    expect(badge).toContain('justify-content: center');
+    expect(badge).toContain('z-index: 3');
+    expect(badge).toContain('line-height: 1');
+    expect(badge).toContain('white-space: nowrap');
+    expect(badge).toContain('pointer-events: none');
+    expect(badge).not.toContain('$ftl-hairline');
+    expect(badge).toContain('font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1))');
+    expect(badge).toContain('border-radius: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1))');
+
+    const wan = blockOf('.mj__badge--wan');
+    expect(wan).toContain('background: $ftl-gf-vermilion');
+    expect(wan).toContain('color: $ftl-gf-ivory');
+    const tiao = blockOf('.mj__badge--tiao');
+    expect(tiao).toContain('background: $ftl-gf-jade');
+    expect(tiao).toContain('color: $ftl-gf-ivory');
+    const tong = blockOf('.mj__badge--tong');
+    expect(tong).toContain('background: $ftl-gf-azure-deep');
+    expect(tong).toContain('color: $ftl-gf-ivory');
+    const dealer = blockOf('.mj__badge--dealer');
+    expect(dealer).toContain('background: $ftl-gf-gold');
+    expect(dealer).toContain('color: $ftl-gf-ink-on-gold');
+    const trustee = blockOf('.mj__badge--trustee');
+    expect(trustee).toContain('background: $ftl-gf-azure-deep');
+    expect(trustee).toContain('color: $ftl-gf-ivory');
+    const hu = blockOf('.mj__badge--hu');
+    expect(hu).toContain('background: $ftl-gf-gold');
+    expect(hu).toContain('color: $ftl-gf-ink-on-gold');
+    const ting = blockOf('.mj__badge--ting');
+    expect(ting).toContain('background: $ftl-gf-jade');
+    expect(ting).toContain('color: $ftl-gf-ivory');
+    expect(blockOf('.mj__badge--status')).toContain(
+      'font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1))',
+    );
+
+    // 信息卡/牌桌均不展示玩家 ID、无 robot 文案、不豁免布局检查
+    expect(boardCode).not.toContain('robot');
+    expect(boardCode).not.toContain('mj-info__id');
+    expect(boardCode).toContain('MahjongSeatInfoCard');
+    expect(boardCode).toContain('mahjongSeatInfoAnchor');
   });
 });

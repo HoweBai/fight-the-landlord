@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AVATAR_PRESET_IDS, isAvatarPresetId } from '@fight-the-landlord/protocol';
 import {
   BOT_DISPLAY_NAMES,
   BOT_NAMES_RELEASE_LOCK_LUA,
+  assignBotAvatars,
   assignBotDisplayNames,
   ensureBotDisplayNames,
   fnv1a32,
 } from '../src/rooms/bot-names';
-import { botNamesLockKey, nicknamesKey, ROOM_TTL_SECONDS } from '../src/rooms/rooms.seats';
+import { avatarsKey, botNamesLockKey, nicknamesKey, ROOM_TTL_SECONDS } from '../src/rooms/rooms.seats';
 import { asRedis, createFakeRedis, type FakeRedis } from './helpers/fake-redis';
 
 const FORBIDDEN = ['机器人', '人机', '电脑', 'AI', 'bot', '系统', '官方'];
@@ -105,6 +107,40 @@ function fakeRedis(): { redis: FakeRedis; raw: ReturnType<typeof createFakeRedis
   const raw = createFakeRedis();
   return { redis: raw, raw };
 }
+
+describe('assignBotAvatars：机器人随机预置头像（纯函数）', () => {
+  const robots = [
+    { seat: 2, displayId: 'p_00000002' },
+    { seat: 0, displayId: 'p_00000000' },
+    { seat: 1, displayId: 'p_00000001' },
+  ];
+
+  it('按 seat 升序、同输入幂等、结果均为合法预置 ID', () => {
+    const forward = assignBotAvatars('ROOM-A', robots);
+    const backward = assignBotAvatars('ROOM-A', [...robots].reverse());
+    expect(forward).toEqual(backward);
+    expect(forward.map((r) => r.displayId)).toEqual(['p_00000000', 'p_00000001', 'p_00000002']);
+    for (const r of forward) expect(isAvatarPresetId(r.avatar)).toBe(true);
+  });
+
+  it('批内去重且避开 taken；taken 覆盖整池 ⇒ 跳过不死循环', () => {
+    const first = assignBotAvatars('ROOM-B', robots);
+    const taken = first.map((r) => r.avatar);
+    const second = assignBotAvatars('ROOM-B', robots, taken);
+    expect(new Set(second.map((r) => r.avatar)).size).toBe(second.length);
+    for (const r of second) expect(taken).not.toContain(r.avatar);
+    expect(assignBotAvatars('ROOM-B', [{ seat: 0, displayId: 'p_x' }], AVATAR_PRESET_IDS)).toEqual([]);
+  });
+
+  it('固定 displayId/seat，50 个 roomCode 的结果集合 > 1（跨房重新随机）', () => {
+    const avatars = new Set(
+      Array.from({ length: 50 }, (_, i) =>
+        assignBotAvatars(`AV-${i}`, [{ seat: 1, displayId: 'p_abc12345' }])[0]?.avatar,
+      ),
+    );
+    expect(avatars.size).toBeGreaterThan(1);
+  });
+});
 
 describe('ensureBotDisplayNames：房间级落盘', () => {
   const robots = [
@@ -257,6 +293,130 @@ describe('ensureBotDisplayNames：房间级落盘', () => {
     expect(redis.set).not.toHaveBeenCalled();
     expect(redis.hgetall).not.toHaveBeenCalled();
     expect(redis.hsetnx).not.toHaveBeenCalled();
+  });
+});
+
+describe('ensureBotDisplayNames：机器人头像落盘（2026-12-30）', () => {
+  const robots = [
+    { seat: 0, displayId: 'p_00000000' },
+    { seat: 1, displayId: 'p_00000001' },
+  ];
+
+  it('为每个机器人写入合法头像 + TTL，且互不相同', async () => {
+    const { redis } = fakeRedis();
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots);
+
+    const assigned: string[] = [];
+    for (const robot of robots) {
+      const avatar = await redis.hget(avatarsKey('ROOM1'), robot.displayId);
+      expect(isAvatarPresetId(avatar), `avatar=${String(avatar)}`).toBe(true);
+      assigned.push(avatar!);
+    }
+    expect(new Set(assigned).size).toBe(robots.length);
+    expect(await redis.ttl(avatarsKey('ROOM1'))).toBe(ROOM_TTL_SECONDS);
+    expect(await redis.exists(botNamesLockKey('ROOM1'))).toBe(0);
+  });
+
+  it('旧房只有昵称没有头像 ⇒ 昵称不覆盖、头像补写', async () => {
+    const { redis } = fakeRedis();
+    await redis.hset(nicknamesKey('ROOM1'), { p_00000000: '既有名字' });
+
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots);
+
+    expect(await redis.hget(nicknamesKey('ROOM1'), 'p_00000000')).toBe('既有名字');
+    expect(isAvatarPresetId(await redis.hget(avatarsKey('ROOM1'), 'p_00000000'))).toBe(true);
+  });
+
+  it('已有合法头像不覆盖；脏缓存头像被合法值覆盖', async () => {
+    const { redis } = fakeRedis();
+    await redis.hset(avatarsKey('ROOM1'), {
+      p_00000000: 'preset_33',
+      p_00000001: 'http://dirty',
+    });
+
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots);
+
+    expect(await redis.hget(avatarsKey('ROOM1'), 'p_00000000')).toBe('preset_33');
+    const fixed = await redis.hget(avatarsKey('ROOM1'), 'p_00000001');
+    expect(isAvatarPresetId(fixed)).toBe(true);
+    expect(fixed).not.toBe('http://dirty');
+  });
+
+  it('避开房间 Hash 里已占用的合法头像（房内尽量不重复）', async () => {
+    const { redis } = fakeRedis();
+    const [wouldPick] = assignBotAvatars('ROOM1', [{ seat: 0, displayId: 'p_00000000' }]);
+    await redis.hset(avatarsKey('ROOM1'), { p_other: wouldPick!.avatar });
+
+    await ensureBotDisplayNames(
+      asRedis(redis),
+      'ROOM1',
+      [{ seat: 0, displayId: 'p_00000000' }],
+      { sleep: async () => undefined },
+    );
+
+    const assigned = await redis.hget(avatarsKey('ROOM1'), 'p_00000000');
+    expect(isAvatarPresetId(assigned)).toBe(true);
+    expect(assigned).not.toBe(wouldPick!.avatar);
+    expect(await redis.hget(avatarsKey('ROOM1'), 'p_other')).toBe(wouldPick!.avatar);
+  });
+
+  it('读头像 Hash 抛错 ⇒ 不写头像（不覆盖既有合法头像），昵称照常写入', async () => {
+    const { redis } = fakeRedis();
+    await redis.hset(avatarsKey('ROOM1'), { p_00000000: 'preset_33' });
+    redis.hset.mockClear();
+    const original = redis.hgetall.getMockImplementation()!;
+    redis.hgetall.mockImplementation(async (key: string) => {
+      if (key === avatarsKey('ROOM1')) throw new Error('redis down');
+      return original(key);
+    });
+
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots, { sleep: async () => undefined });
+
+    expect(await redis.hget(avatarsKey('ROOM1'), 'p_00000000')).toBe('preset_33');
+    expect(await redis.hget(nicknamesKey('ROOM1'), 'p_00000000')).toBeTruthy();
+    expect(redis.hset).not.toHaveBeenCalled();
+  });
+
+  it('全部机器人已有合法头像与昵称 ⇒ 不调用 hset 改写', async () => {
+    const { redis } = fakeRedis();
+    await redis.hset(nicknamesKey('ROOM1'), { p_00000000: '既有名1', p_00000001: '既有名2' });
+    await redis.hset(avatarsKey('ROOM1'), { p_00000000: 'preset_33', p_00000001: 'preset_44' });
+    redis.hset.mockClear();
+
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots);
+
+    expect(redis.hset).not.toHaveBeenCalled();
+    expect(await redis.hget(avatarsKey('ROOM1'), 'p_00000000')).toBe('preset_33');
+    expect(await redis.hget(avatarsKey('ROOM1'), 'p_00000001')).toBe('preset_44');
+  });
+
+  it('脏头像被覆盖后 avatarsKey 也有 TTL', async () => {
+    const { redis } = fakeRedis();
+    await redis.hset(nicknamesKey('ROOM1'), { p_00000000: '既有名1', p_00000001: '既有名2' });
+    await redis.hset(avatarsKey('ROOM1'), { p_00000000: 'preset_33', p_00000001: 'http://dirty' });
+
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots);
+
+    expect(isAvatarPresetId(await redis.hget(avatarsKey('ROOM1'), 'p_00000001'))).toBe(true);
+    expect(await redis.ttl(avatarsKey('ROOM1'))).toBe(ROOM_TTL_SECONDS);
+  });
+
+  it('写头像 hset 抛错 ⇒ fail-open（不向外抛，昵称照常写入）', async () => {
+    const { redis } = fakeRedis();
+    redis.hset.mockRejectedValue(new Error('write failed'));
+
+    await expect(
+      ensureBotDisplayNames(asRedis(redis), 'ROOM1', robots, { sleep: async () => undefined }),
+    ).resolves.toBeUndefined();
+    expect(await redis.hget(nicknamesKey('ROOM1'), 'p_00000000')).toBeTruthy();
+  });
+
+  it('robots 为空 ⇒ 不读写头像 Hash（零 Redis 调用）', async () => {
+    const { redis } = fakeRedis();
+    await ensureBotDisplayNames(asRedis(redis), 'ROOM1', []);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.hgetall).not.toHaveBeenCalled();
+    expect(redis.hset).not.toHaveBeenCalled();
   });
 });
 

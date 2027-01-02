@@ -29,7 +29,7 @@
 
 ---
 
-## 2. REST：八条
+## 2. REST：十条
 
 **统一信封**（所有 REST 响应的形状）：
 
@@ -42,15 +42,28 @@
 
 | # | 方法/路径 | 鉴权 | 请求体 | 成功时 `data` |
 |---|---|---|---|---|
-| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname }` | `{ accessToken, refreshToken, user: { id, phone?, nickname?, mustChangePassword? } }` |
-| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上（客服重置后 `user.mustChangePassword = true`，客户端应显示强制改密界面；服务端 `mcp` 令牌在改密前只放行改密/登出） |
+| 1 | `POST /api/auth/register` | ❌ 公开 | `{ phone, password, nickname, avatar? }` | `{ accessToken, refreshToken, user: { id, phone?, nickname?, avatar?, mustChangePassword? } }` |
+| 2 | `POST /api/auth/login` | ❌ 公开 | `{ phone, password }` | 同上（客服重置后 `user.mustChangePassword = true`，客户端应显示强制改密界面；服务端 `mcp` 令牌在改密前只放行改密/登出；`user.avatar` 合法预置 ID 或 `null`） |
 | 3 | `POST /api/auth/refresh` | ❌ 公开 | `{ refreshToken }` | `{ accessToken, refreshToken }` |
 | 4 | `POST /api/auth/logout` | ✅ Bearer | `{ refreshToken? }` | `null` |
 | 4a | `POST /api/users/me/password` | ✅ Bearer | `{ oldPassword, newPassword }` | `{ relogin: true }`（成功后服务端吊销该账号全部会话，客户端清本地会话回登录页） |
 | 5 | `GET /api/rooms` | ✅ Bearer | — | `RoomInfo[]` |
 | 6 | `POST /api/rooms` | ✅ Bearer | `{ mode: 'random' \| 'practice', baseScore?: number }` | `RoomInfo` |
 | 7 | `POST /api/rooms/:code/join` | ✅ Bearer | `{}` | `RoomInfo` |
+| 9 | `PUT /api/users/me` | ✅ Bearer | `{ avatar: 'preset_01'..'preset_64' }` | `null`（2026-12-29 头像片；只本人，非法值 `10001`） |
 | 8 | `GET /api/config` | ✅ Bearer | — | `{ baseScoreLevels: { name, baseScore, entryFeePercent?: number }[]; friendRoomEnabled: boolean; freeRoomEnabled: boolean; goldRoomEnabled: boolean; reliefEnabled: boolean; entryMultiplier: number; rechargeEnabled: boolean; withdrawEnabled: boolean; coinPerYuan: number; rechargePackages: number[]; withdrawMinCoins: number; withdrawMaxCoinsPerOrder: number; withdrawDailyMaxCoins: number; withdrawReAuthEnabled: boolean; reliefAdpid: string; cardCounterEnabled: boolean; cardCounterPricePerGameCoins: number; cardCounterPricePerHourCoins: number; games?: Partial<Record<'doudizhu' | 'paodekuai' | 'mahjong', { enabled: boolean; supportedPlayerCounts: number[]; defaultPlayerCount: number; baseScoreLevels: { name: string; baseScore: number }[]; freeRoomEnabled?: boolean; goldRoomEnabled?: boolean; friendRoomEnabled?: boolean; entryMultiplier?: number; mahjongRules?: MahjongRulesClientView }>>; reliefThresholdCoins?: number | null; agentInviteEnabled: boolean; agentInviteRequired: boolean; version: number }`（`entryFeePercent` 是档位项的可选台费；**阶段 2 起不再下发派生字段 `entryFeePercents`**，客户端用 `entryFeeOfLevel(level)` 算入场费） |
+| 10 | `GET /api/players/:userId/mahjong-stats` | ✅ Bearer | — | `{ games, wins, maxFan }`（玩家麻将战绩聚合，2027-01-01；`maxFan: number \| null`；字段与口径见下） |
+
+⚠️ **第 10 条（玩家麻将战绩聚合，2027-01-01）**：默认验签（✅ Bearer，不进公开白名单；未登录 **`401 / 10002`**），无请求体。
+路径参数 `userId` 必须匹配 `^[A-Za-z0-9_-]{1,64}$`（空 / 超长 / 含 `/`、`%`、`.` 等非法 ⇒ 网关直接 **`400 / 10001`**，不转发）；
+机器人名册出站 id 现网形如 `p_<8位hex>`（旧 `bot-` 前缀经 `toOutboundPlayerId` 防御性掩码为 `seat-N`），两者都与人类走同一路径正则（不特判），查无 `user_id` 行 ⇒ 返回 `{0,0,null}`，与零局新玩家展示一致。
+成功响应 `{ code, data: { games, wins, maxFan } }`，其中 `maxFan: number | null`（全无胡牌记录 ⇒ `null`）。
+统计口径（用户 2027-01-01 裁决）：**全量麻将对局 + 净胜** —— `games` = 该玩家全部麻将记录局数（所有模式 / 变体 / 2·4 人，含练习场 / 好友房 / 含机器人局）；
+`wins` = 其中**净胜**局数（`score_change > 0` 且非 burn 花猪座，沿用仓库「胜」定义；**不套**风控 / 管理面的 `mode` / 无机器人过滤）；
+`maxFan` = 全部麻将记录中胡牌番数的最大值（`hu_history[].fan` 与旧列 `fan` 取最大；跨变体番数尺度不同，如实展示）。
+机器人（`user_id` 为 NULL）与查无此人一律 `{ games: 0, wins: 0, maxFan: null }`。
+**只返回聚合计数**：不含任何原始对局行 / 昵称 / 对手信息 / 玩家 ID（行数据仍只本人，`GET /api/records/mine` 口径不变）；
+DB 异常沿用 user-service `toHttpException` 既有映射（**`400 / 10001`**，不改成 5xx）。客户端任何失败只影响信息卡战绩三格（「—」+ 重试），不影响牌局。
 
 ⚠️ **账号安全闭环（2026-12-31）**：
 - 密码策略统一 **6–64 字符且 UTF-8 ≤72 字节**；改密时新密码不得与旧密码相同。错误码：参数/策略非法 `10001`（400，服务端中文文案可直接展示）；旧密码错误 `11002`（401，`旧密码错误`）；旧密码失败锁 `10006`（429，`尝试次数过多，请稍后再试`）；强制改密门禁 `10003`（403，`首次登录请先修改密码`）；令牌失效 `10004` 需清本地会话重新登录。
@@ -58,7 +71,10 @@
 - 管理面：`POST /api/admin/users/:userId/reset-password`（super_admin | operator，经网关；前端资源走管理页，不在玩家客户端）。
 
 ⚠️ `nickname` **必填**（trim 后 1–20 字符，**不唯一**）；存量用户可能没有昵称（`user.nickname = null`），
-牌桌展示回落「玩家N」。`room.join` ack / `room.state_update` 的 `RoomPlayer` 可带可选 `nickname`；
+昵称缺省回落「玩家N」。**牌桌座位只显示头像与金币（昵称不再常驻牌桌，2027-01-01 微乐风座位卡）**：
+昵称 / 关系 / 金币 / 本局状态 / 麻将战绩（对局数 / 胜率 / 最高番）显示在**点击座位头像弹出的玩家信息卡**（以及座位 `aria-label`）里；
+信息卡**不显示玩家 ID**，机器人（名册出站 id 现网形如 `p_<8位hex>`；旧 `bot-` 前缀走防御性掩码 `seat-N`，两者都过同一路径正则且查无 `user_id` 行 ⇒ `{0,0,null}`）与零局新玩家展示一致（同样按名册 `id` 拉统计、同为 0 局 /「—」）。
+`room.join` ack / `room.state_update` 的 `RoomPlayer` 可带可选 `nickname` 与可选 `avatar`（2026-12-29 头像片：预置 ID `preset_01..preset_64`，缺省 = 未设/未知，客户端回落首字+tone 头像）；
 机器人展示昵称由 room-service 分配（2026-10-22 拟人昵称片），与人类同样下发。
 
 ⚠️ **第 8 条由网关转发到 `config-service`（配置中心）**（底分档位是它管的 113 键之一（2026-10-26 起） —— 路由名与

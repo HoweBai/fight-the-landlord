@@ -111,6 +111,7 @@ import NoticeStack from "../../components/NoticeStack.vue";
 import { usePageNotices } from "../../composables/usePageNotices";
 /** 玩家信息条共用件（本片新增）：大厅顶栏与开始游戏页左下是同一件事。 */
 import PlayerChip from "../../components/PlayerChip.vue";
+import AvatarPicker from "../../components/AvatarPicker.vue";
 /** 玩法规则介绍弹层共用件（Task 4）：与开始游戏页同一份实现与样式。 */
 import GameRuleDialog from "../../components/GameRuleDialog.vue";
 /** 玩法列表（片③ 单一真源）：大厅列出全部、开始游戏页查选中的那个 —— 两页读**同一个**数组。 */
@@ -973,14 +974,45 @@ const playerMenuOpen = ref(false);
  * 目标页用 `uni.navigateTo`（**压栈**）而不是 `reLaunch`：本项目的「一步一页」投影
  * （`router.ts`）只管 `auth.page` 四页；历史页是**子页**，进来时 `auth.page` 仍是 `lobby`。
  */
-const PLAYER_MENU = [
+const PLAYER_MENU: ReadonlyArray<{ id: string; label: string; url?: string }> = [
   { id: "history", label: "历史战绩", url: "/pages/history/history" },
-] as const;
+  { id: "avatar", label: "更换头像" },
+];
 
 function openMenuItem(item: (typeof PLAYER_MENU)[number]) {
-  // 先收起弹层再导航：回来时大厅不挂着一层「点过的」菜单。
+  // 先收起弹层再导航/开选择器：回来时大厅不挂着一层「点过的」菜单。
   playerMenuOpen.value = false;
-  uni.navigateTo({ url: item.url });
+  if (item.id === "avatar") {
+    avatarNote.value = "";
+    avatarPickerOpen.value = true;
+    return;
+  }
+  uni.navigateTo({ url: item.url! });
+}
+
+/** 更换头像选择器状态（2026-12-29）。 */
+const avatarPickerOpen = ref(false);
+const avatarBusy = ref(false);
+const avatarNote = ref("");
+
+async function onAvatarSelect(id: string) {
+  if (avatarBusy.value) return;
+  avatarBusy.value = true;
+  avatarNote.value = "";
+  try {
+    const res = await auth.changeAvatar(id);
+    if (res.ok) {
+      avatarPickerOpen.value = false;
+    } else {
+      avatarNote.value = res.message || "更换头像失败，请稍后重试";
+    }
+  } finally {
+    avatarBusy.value = false;
+  }
+}
+
+function closeAvatarPicker() {
+  if (!avatarBusy.value) avatarPickerOpen.value = false;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1116,6 +1148,7 @@ onUnmounted(() => stopBgm());
               class="lobby__player"
               part="identity"
               :name="auth.displayName"
+              :avatar="auth.avatar"
             />
           </button>
           <!-- 支付片 T14：**钱包入口**（钩子 `wallet-entry`；规格 §4「金币显示处点击 ⇒ 跳钱包页」）。
@@ -1452,6 +1485,9 @@ onUnmounted(() => stopBgm());
               关闭
             </button>
           </view>
+          <view class="lobby__menu-identity">
+            <PlayerChip part="identity" :name="auth.displayName" :avatar="auth.avatar" />
+          </view>
           <!-- 列表结构（1 项也建表）：将来加「设置」只往 PLAYER_MENU 加一条数据。 -->
           <view class="lobby__menu-list">
             <button
@@ -1561,6 +1597,16 @@ onUnmounted(() => stopBgm());
         v-if="changePasswordOpen"
         @close="changePasswordOpen = false"
         @success="changePasswordOpen = false"
+      />
+      <AvatarPicker
+        :open="avatarPickerOpen"
+        :current="auth.avatar"
+        :busy="avatarBusy"
+        :note="avatarNote"
+        title="更换头像"
+        @select="onAvatarSelect"
+        @close="closeAvatarPicker"
+      />
       />
     </view>
 
@@ -2586,4 +2632,9 @@ onUnmounted(() => stopBgm());
   z-index: 1;
 }
 .lobby__mode-check-text { color: $ftl-gf-ink-on-gold; font-size: $ftl-font-xs; font-weight: 700; line-height: 1.2; }
+
+.lobby__menu-identity {
+  display: flex;
+  align-items: center;
+}
 </style>

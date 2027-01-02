@@ -134,6 +134,10 @@ $ftl-color-mj-seat-right: #f2a07d;
 $ftl-color-mj-seat-top: #99c3ff;
 $ftl-color-mj-seat-left: #d8b4ff;
 
+/// 木框色（微乐风牌桌）：牌桌木框 / 边栏消费；与 `$ftl-gf-wood*` 同值（改值两处一起改）。
+$ftl-color-mj-wood: #5a3d29;
+$ftl-color-mj-wood-deep: #3e2a1c;
+
 /// 深蓝底阶（片① 视觉基座 / 参考图的背景与牌桌底色）。
 $ftl-color-night-deep: #113d33;
 $ftl-color-night: #185446;

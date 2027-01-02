@@ -2625,5 +2625,60 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(currency.apply.mock.calls[1]![0].entries[0].delta).toBe(100);
     });
   });
+
+  describe('玩家头像（2026-12-29）', () => {
+    it('注册带合法 avatar：落库并随 user 返回；缺省落 null', async () => {
+      const res = await service.register({
+        phone: '13800000041', password: 'passw0rd', nickname: '阿豆', avatar: 'preset_02',
+      } as any);
+      expect(repo.create.mock.calls[0][0].avatar).toBe('preset_02');
+      expect(res.user.avatar).toBe('preset_02');
+
+      const res2 = await service.register({
+        phone: '13800000042', password: 'passw0rd', nickname: '小北',
+      } as any);
+      expect(repo.create.mock.calls[1][0].avatar).toBeNull();
+      expect(res2.user.avatar).toBeNull();
+    });
+
+    it('注册非法 avatar（任意串/null/空串/数字）⇒ 10001 且在任何副作用之前拒绝', async () => {
+      for (const avatar of ['http://x', null, '', 7]) {
+        await expect(
+          service.register({
+            phone: '13800000043', password: 'passw0rd', nickname: '阿豆', avatar,
+          } as any),
+        ).rejects.toMatchObject({ code: ErrCode.BAD_PARAM, message: '头像无效' });
+      }
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(redisMock.set).not.toHaveBeenCalled();
+      expect(currency.apply).not.toHaveBeenCalled();
+      expect(currency.agentBind).not.toHaveBeenCalled();
+    });
+
+    it('登录/issue 与 getMe 输出归一：合法原样、存量脏值 → null', async () => {
+      const hash = await bcrypt.hash('passw0rd', 4);
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000001', passwordHash: hash, status: 'active', nickname: '阿豆', avatar: 'preset_04',
+      });
+      const ok = await service.login({ phone: '13800000001', password: 'passw0rd' } as any);
+      expect(ok.user.avatar).toBe('preset_04');
+
+      repo.findByPhone.mockResolvedValueOnce({
+        id: 'u2', phone: '13800000002', passwordHash: hash, status: 'active', nickname: '小北', avatar: 'http://img',
+      });
+      const dirty = await service.login({ phone: '13800000002', password: 'passw0rd' } as any);
+      expect(dirty.user.avatar).toBeNull();
+
+      repo.findById.mockResolvedValueOnce({
+        id: 'u1', phone: '13800000001', passwordHash: hash, status: 'active', nickname: '阿豆', avatar: 'preset_04',
+      });
+      expect((await service.getMe('u1'))?.avatar).toBe('preset_04');
+
+      repo.findById.mockResolvedValueOnce({
+        id: 'u2', phone: '13800000002', passwordHash: hash, status: 'active', nickname: '小北', avatar: 'http://img',
+      });
+      expect((await service.getMe('u2'))?.avatar).toBeNull();
+    });
+  });
 });
 

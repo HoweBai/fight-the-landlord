@@ -21,6 +21,7 @@
  */
 
 import type { ErrCode } from './errors';
+import type { AvatarPresetId } from './avatar';
 import type { Card, GameView } from './views';
 import type { SettlementResult } from './settlement';
 import type { MahjongAction } from './mahjong/actions';
@@ -438,6 +439,11 @@ export interface UserNicknamesGetRequest {
 export interface UserNicknameEntry {
   userId: string;
   nickname: string | null;
+  /**
+   * 预设头像（2026-12-29）：合法 ID 或 `null`（无/脏值归一）。
+   * `undefined` 语义 = 旧 user-service 响应没有该字段（room-service 不写缓存、下次重试）。
+   */
+  avatar?: AvatarPresetId | null;
 }
 
 /** 代理绑定请求（user → currency；`source` 目前只有注册路径）。 */

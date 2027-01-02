@@ -2403,6 +2403,7 @@ onUnmounted(() => stopBgm());
       <PlayerChip
         class="game__player"
         :name="auth.displayName"
+        :avatar="auth.avatar"
         :balance="store.roomMode === 'gold' ? store.walletBalance : null"
       />
 

@@ -7,6 +7,7 @@ import {
   type Rect,
   type SeatLoadV21,
   type TableInputV21,
+  type TableLayoutV21,
 } from '../src/game/mahjong-layout-v21';
 import { layoutMetrics } from '../src/composables/useLandscapeCanvas';
 
@@ -29,6 +30,48 @@ const hit = (a: Rect, b: Rect): boolean =>
   b.left < right(a) - 0.01 &&
   a.top < bottom(b) - 0.01 &&
   b.top < bottom(a) - 0.01;
+
+/**
+ * 测试侧**独立**几何不变量：不复用实现内部 `checks`，自行算重叠/越界/prompt 关键不等式，
+ * 防止实现把检查改松（豁免对）后测试假绿。
+ */
+const PLATE_KEY_OF = { top: 'topPlate', left: 'leftPlate', right: 'rightPlate', self: 'selfPlate' } as const;
+
+function independentProblems(l: TableLayoutV21, W: number, H: number): string[] {
+  const out: string[] = [];
+  const solid = Object.entries(l.rects).filter(([k, r]) => k !== 'prompt' && r.width > 0 && r.height > 0);
+  for (const [k, r] of solid) {
+    if (r.left < -0.01 || r.top < -0.01 || right(r) > W + 0.01 || bottom(r) > H + 0.01) out.push(`${k} 越界`);
+  }
+  for (let i = 0; i < solid.length; i += 1) {
+    for (let j = i + 1; j < solid.length; j += 1) {
+      const [a, ra] = solid[i]!; const [b, rb] = solid[j]!;
+      const skip = (a === 'calloutSelf' && b === 'ting') || (a === 'ting' && b === 'calloutSelf');
+      if (!skip && hit(ra, rb)) out.push(`${a}×${b}`);
+    }
+  }
+  // prompt 不参与通配豁免，单独钉住 4 条关键不等式（与 checks 同口径但独立计算）。
+  // 实现内 checks 的「4」是 frame 设计坐标 px；输出坐标按 u 缩放，故这里写 4 * l.u。
+  const prompt = l.rects.prompt!;
+  const bandTop = l.ting.bandTop;
+  if (bottom(prompt) > bandTop - 4 * l.u + 0.01) out.push('prompt 压听牌带');
+  if (prompt.top < bottom(l.hub.rect) + 4 * l.u - 0.01) out.push('prompt 距中心盘不足 4');
+  if (Math.abs(bottom(prompt) - bottom(l.rects.ownRiver!)) > 0.01) out.push('prompt 未贴自家河下沿');
+  for (const k of ['leftRiver', 'rightRiver', 'hub', 'hand', 'topPlate', 'leftPlate', 'rightPlate', 'selfPlate', 'topBacks', 'topMeld', 'leftBacks', 'rightBacks', 'leftMelds', 'rightMelds', 'selfMeld', 'calloutTop', 'calloutLeft', 'calloutRight', 'calloutSelf']) {
+    const r = l.rects[k];
+    if (r && r.width > 0 && r.height > 0 && hit(prompt, r)) out.push(`prompt×${k}`);
+  }
+  for (const [side, pair] of Object.entries(l.cornerBadges)) {
+    for (const [slot, badge] of Object.entries(pair)) {
+      if (badge.left < -0.01 || badge.top < -0.01 || right(badge) > W + 0.01 || bottom(badge) > H + 0.01) out.push(`badge ${side}.${slot} 越界`);
+      for (const [k, r] of solid) {
+        if (k === PLATE_KEY_OF[side as keyof typeof PLATE_KEY_OF]) continue;
+        if (hit(badge, r)) out.push(`badge ${side}.${slot}×${k}`);
+      }
+    }
+  }
+  return out;
+}
 
 const seat = (
   discards = 0,
@@ -213,57 +256,57 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     expect(l.u).toBe(1);
     expect(l.offsetX).toBe(0);
     expect(l.offsetY).toBe(0);
-    close(l.hand.rect.left, 189.07);
-    close(right(l.hand.rect), 1144.93);
-    expect(l.hand.rect.top).toBe(630);
-    expect(l.hand.rect.height).toBe(108);
+    close(l.hand.rect.left, 137.3);
+    close(right(l.hand.rect), 1196.7);
+    expect(l.hand.rect.top).toBe(618);
+    expect(l.hand.rect.height).toBe(120);
     expect(l.hand.count).toBe(13);
     expect(l.hand.drawnSlot).toBe(false);
-    closeRect(l.hub.rect, { left: 587, top: 273, width: 160, height: 160 });
+    closeRect(l.hub.rect, { left: 587, top: 260, width: 160, height: 160 });
     expect(l.hub.cx).toBe(667);
-    expect(l.hub.cy).toBe(353);
+    expect(l.hub.cy).toBe(340);
     expect(l.hub.r).toBe(80);
     expect(l.hub.compact).toBe(true);
-    closeRect(l.prompt, { left: 387, top: 454, width: 560, height: 122 });
-    closeRect(l.playBar, { left: 387, top: 454, width: 560, height: 122 });
+    closeRect(l.prompt, { left: 387, top: 441, width: 560, height: 122 });
+    closeRect(l.playBar, { left: 387, top: 441, width: 560, height: 122 });
     expect(l.playBar).toEqual(l.prompt);
     expect('discard' in l).toBe(false);
     expect('playSlots' in l).toBe(false);
     expect('playBar' in l.rects).toBe(false);
-    closeRect(l.seatPlates.top, { left: 1206, top: 84, width: 116, height: 48 });
-    closeRect(l.seatPlates.left, { left: 12, top: 290, width: 116, height: 48 });
-    closeRect(l.seatPlates.right, { left: 1206, top: 290, width: 116, height: 48 });
-    closeRect(l.seatPlates.self, { left: 12, top: 556, width: 116, height: 48 });
-    closeRect(l.callouts.top, { left: 1162, top: 148, width: 152, height: 96 });
-    closeRect(l.callouts.left, { left: 16, top: 178, width: 152, height: 96 });
-    closeRect(l.callouts.right, { left: 1162, top: 354, width: 152, height: 96 });
-    closeRect(l.callouts.self, { left: 427, top: 580, width: 480, height: 44 });
-    expect(l.bannerAnchors.top).toEqual({ x: 1238, y: 196 });
-    expect(l.bannerAnchors.left).toEqual({ x: 92, y: 226 });
-    expect(l.bannerAnchors.right).toEqual({ x: 1238, y: 402 });
-    expect(l.bannerAnchors.self).toEqual({ x: 667, y: 602 });
-    // 角标：缺/状态 36×18 骑上下沿右侧；庄/托 20×18 骑左侧（牌外 12、牌内 6）
-    expect(l.cornerBadges.top.lack).toEqual({ left: 1294, top: 72, width: 36, height: 18 });
-    expect(l.cornerBadges.top.status).toEqual({ left: 1294, top: 126, width: 36, height: 18 });
-    expect(l.cornerBadges.top.dealer).toEqual({ left: 1202, top: 72, width: 20, height: 18 });
-    expect(l.cornerBadges.top.trustee).toEqual({ left: 1202, top: 126, width: 20, height: 18 });
-    expect(l.cornerBadges.left.lack).toEqual({ left: 100, top: 278, width: 36, height: 18 });
-    expect(l.cornerBadges.left.status).toEqual({ left: 100, top: 332, width: 36, height: 18 });
-    expect(l.cornerBadges.left.dealer).toEqual({ left: 8, top: 278, width: 20, height: 18 });
-    expect(l.cornerBadges.left.trustee).toEqual({ left: 8, top: 332, width: 20, height: 18 });
-    expect(l.cornerBadges.right.lack).toEqual({ left: 1294, top: 278, width: 36, height: 18 });
-    expect(l.cornerBadges.right.status).toEqual({ left: 1294, top: 332, width: 36, height: 18 });
-    expect(l.cornerBadges.right.dealer).toEqual({ left: 1202, top: 278, width: 20, height: 18 });
-    expect(l.cornerBadges.right.trustee).toEqual({ left: 1202, top: 332, width: 20, height: 18 });
-    expect(l.cornerBadges.self.lack).toEqual({ left: 100, top: 544, width: 36, height: 18 });
-    expect(l.cornerBadges.self.status).toEqual({ left: 100, top: 598, width: 36, height: 18 });
-    expect(l.cornerBadges.self.dealer).toEqual({ left: 8, top: 544, width: 20, height: 18 });
-    expect(l.cornerBadges.self.trustee).toEqual({ left: 8, top: 598, width: 20, height: 18 });
+    closeRect(l.seatPlates.top, { left: 1258, top: 84, width: 64, height: 90 });
+    closeRect(l.seatPlates.left, { left: 12, top: 330, width: 64, height: 90 });
+    closeRect(l.seatPlates.right, { left: 1258, top: 330, width: 64, height: 90 });
+    closeRect(l.seatPlates.self, { left: 12, top: 502, width: 64, height: 90 });
+    closeRect(l.callouts.top, { left: 1162, top: 190, width: 152, height: 96 });
+    closeRect(l.callouts.left, { left: 16, top: 218, width: 152, height: 96 });
+    closeRect(l.callouts.right, { left: 1162, top: 436, width: 152, height: 96 });
+    closeRect(l.callouts.self, { left: 427, top: 568, width: 480, height: 44 });
+    expect(l.bannerAnchors.top).toEqual({ x: 1238, y: 238 });
+    expect(l.bannerAnchors.left).toEqual({ x: 92, y: 266 });
+    expect(l.bannerAnchors.right).toEqual({ x: 1238, y: 484 });
+    expect(l.bannerAnchors.self).toEqual({ x: 667, y: 590 });
+    // 角标：四槽均落在头像盒（64×64）内 —— 缺右上 22×22 / 状态右下 42×22 / 庄左上 22×22 / 托左下 22×22
+    expect(l.cornerBadges.top.lack).toEqual({ left: 1300, top: 84, width: 22, height: 22 });
+    expect(l.cornerBadges.top.status).toEqual({ left: 1280, top: 126, width: 42, height: 22 });
+    expect(l.cornerBadges.top.dealer).toEqual({ left: 1258, top: 84, width: 22, height: 22 });
+    expect(l.cornerBadges.top.trustee).toEqual({ left: 1258, top: 126, width: 22, height: 22 });
+    expect(l.cornerBadges.left.lack).toEqual({ left: 54, top: 330, width: 22, height: 22 });
+    expect(l.cornerBadges.left.status).toEqual({ left: 34, top: 372, width: 42, height: 22 });
+    expect(l.cornerBadges.left.dealer).toEqual({ left: 12, top: 330, width: 22, height: 22 });
+    expect(l.cornerBadges.left.trustee).toEqual({ left: 12, top: 372, width: 22, height: 22 });
+    expect(l.cornerBadges.right.lack).toEqual({ left: 1300, top: 330, width: 22, height: 22 });
+    expect(l.cornerBadges.right.status).toEqual({ left: 1280, top: 372, width: 42, height: 22 });
+    expect(l.cornerBadges.right.dealer).toEqual({ left: 1258, top: 330, width: 22, height: 22 });
+    expect(l.cornerBadges.right.trustee).toEqual({ left: 1258, top: 372, width: 22, height: 22 });
+    expect(l.cornerBadges.self.lack).toEqual({ left: 54, top: 502, width: 22, height: 22 });
+    expect(l.cornerBadges.self.status).toEqual({ left: 34, top: 544, width: 42, height: 22 });
+    expect(l.cornerBadges.self.dealer).toEqual({ left: 12, top: 502, width: 22, height: 22 });
+    expect(l.cornerBadges.self.trustee).toEqual({ left: 12, top: 544, width: 22, height: 22 });
     // 牌河固定环
-    closeRect(l.rivers.top.rect, { left: 472.16, top: 130, width: 389.68, height: 114 });
-    closeRect(l.rivers.own.rect, { left: 472.16, top: 462, width: 389.68, height: 114 });
-    closeRect(l.rivers.left.rect, { left: 345, top: 256.08, width: 230, height: 193.84 });
-    closeRect(l.rivers.right.rect, { left: 759, top: 256.08, width: 230, height: 193.84 });
+    closeRect(l.rivers.top.rect, { left: 472.16, top: 117, width: 389.68, height: 114 });
+    closeRect(l.rivers.own.rect, { left: 472.16, top: 449, width: 389.68, height: 114 });
+    closeRect(l.rivers.left.rect, { left: 345, top: 243.08, width: 230, height: 193.84 });
+    closeRect(l.rivers.right.rect, { left: 759, top: 243.08, width: 230, height: 193.84 });
     for (const rv of [l.rivers.top, l.rivers.own]) {
       expect(rv.cols).toBe(10);
       expect(rv.rows).toBe(2);
@@ -282,11 +325,11 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
   it('手牌/副露/牌背张数与实际张数契约锚点', () => {
     const base = (name: string) => mahjongTableLayoutV21(1334, 750, STATES[name]!);
     const mid = base('mid');
-    close(mid.hand.rect.left, 332.44);
-    close(right(mid.hand.rect), 1150.92);
+    close(mid.hand.rect.left, 288.63);
+    close(right(mid.hand.rect), 1194.74);
     expect(mid.hand.count).toBe(11);
     expect(mid.hand.drawnSlot).toBe(true);
-    close(mid.melds.self.rect.left, 183.08);
+    close(mid.melds.self.rect.left, 139.27);
     expect(mid.melds.self.rect.top).toBe(666);
     close(mid.melds.self.rect.width, 135.36);
     expect(mid.melds.self.rect.height).toBe(72);
@@ -297,27 +340,27 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     close(right(mid.melds.top.rect), 878.45);
 
     const overlay = base('overlayWorst');
-    close(overlay.hand.rect.left, 147.24);
-    close(right(overlay.hand.rect), 1186.76);
+    close(overlay.hand.rect.left, 91.48);
+    close(right(overlay.hand.rect), 1242.52);
     expect(overlay.hand.count).toBe(14);
     expect(overlay.hand.drawnSlot).toBe(true);
 
     const afterPeng = base('afterPeng');
-    close(afterPeng.hand.rect.left, 374.28);
-    close(right(afterPeng.hand.rect), 1109.08);
+    close(afterPeng.hand.rect.left, 334.45);
+    close(right(afterPeng.hand.rect), 1148.91);
     expect(afterPeng.hand.count).toBe(10);
     expect(afterPeng.hand.drawnSlot).toBe(false);
 
     const fourMelds = base('fourMeldsNoDrawn');
-    close(fourMelds.hand.rect.left, 1008.46);
-    close(right(fourMelds.hand.rect), 1080.14);
+    close(fourMelds.hand.rect.left, 1004.48);
+    close(right(fourMelds.hand.rect), 1084.13);
     expect(fourMelds.hand.count).toBe(1);
     close(fourMelds.melds.self.rect.width, 740.6);
 
     const selfGang = base('selfFourGang');
-    close(selfGang.hand.rect.left, 966.6);
-    close(right(selfGang.hand.rect), 1122);
-    close(selfGang.melds.self.rect.left, 212);
+    close(selfGang.hand.rect.left, 958.65);
+    close(right(selfGang.hand.rect), 1129.94);
+    close(selfGang.melds.self.rect.left, 204.05);
     close(selfGang.melds.self.rect.width, 740.6);
 
     const gangHeavy = base('gangHeavy');
@@ -328,7 +371,7 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
 
     // 左右牌背列：x=176..206.34 / 1127.66..1158；pitch 22；副露 lane 固定 0.65
     const normal = base('normal');
-    closeRect(normal.backs.left.rect, { left: 176, top: 128, width: 30.34, height: 45.71 + 12 * 22 });
+    closeRect(normal.backs.left.rect, { left: 176, top: 120, width: 30.34, height: 45.71 + 12 * 22 });
     close(normal.backs.left.tileW, 30.34);
     close(normal.backs.left.tileH, 45.71);
     expect(normal.backs.left.pitch).toBe(22);
@@ -351,7 +394,7 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     const l = mahjongTableLayoutV21(1334, 750, STATES.revealedSide!);
     expect(l.checks).toEqual([]);
     close(l.backs.left.rect.left, 176, 0.01);
-    close(l.backs.left.rect.top, 128, 0.01);
+    close(l.backs.left.rect.top, 120, 0.01);
     close(l.backs.left.rect.width, 116, 0.01);
     close(l.backs.left.rect.height, 343.998, 0.01);
     close(l.backs.left.tileW, 56, 0.01);
@@ -359,7 +402,7 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     expect(l.backs.left.cols).toBe(2);
     expect(l.backs.left.gap).toBe(4);
     close(l.backs.right.rect.left, 1042, 0.01);
-    close(l.backs.right.rect.top, 128, 0.01);
+    close(l.backs.right.rect.top, 120, 0.01);
     close(l.backs.right.rect.width, 116, 0.01);
     close(right(l.backs.right.rect), 1158, 0.01);
     close(l.backs.right.rect.height, 343.998, 0.01);
@@ -381,26 +424,26 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     close(l.backs.left.rect.height, 194.856, 0.01);
     close(l.backs.right.rect.height, 194.856, 0.01);
     close(l.melds.left.rect.left, 176, 0.01);
-    close(l.melds.left.rect.top, 326.856, 0.01);
+    close(l.melds.left.rect.top, 318.856, 0.01);
     close(l.melds.left.rect.width, 40.4, 0.01);
     close(l.melds.left.rect.height, 162.2846, 0.01);
     expect(l.melds.left.overlap).toBe(6);
     expect(l.melds.right.overlap).toBe(6);
     close(right(l.melds.right.rect), 1158, 0.01);
-    close(l.melds.right.rect.top, 326.856, 0.01);
+    close(l.melds.right.rect.top, 318.856, 0.01);
     close(l.melds.right.rect.width, 40.4, 0.01);
     close(l.melds.right.rect.height, 162.2846, 0.01);
   });
 
-  it('revealedGang：1 张亮牌 + 4 组 4 杠副露（overlap 6）底边 605.14，距上浮手牌 ≥4，checks 空', () => {
+  it('revealedGang：1 张亮牌 + 4 组 4 杠副露（overlap 6）底边 597.14，距上浮手牌 ≥4，checks 空', () => {
     const l = mahjongTableLayoutV21(1334, 750, STATES.revealedGang!);
     expect(l.checks).toEqual([]);
     close(l.backs.left.rect.height, 45.714, 0.01);
-    close(l.melds.left.rect.top, 177.714, 0.01);
+    close(l.melds.left.rect.top, 169.714, 0.01);
     close(l.melds.left.rect.height, 427.4256, 0.01);
     expect(l.melds.left.overlap).toBe(6);
     const meldBottom = l.melds.left.rect.top + l.melds.left.rect.height;
-    close(meldBottom, 605.1396, 0.01);
+    close(meldBottom, 597.1396, 0.01);
     expect(meldBottom).toBeLessThanOrEqual(l.hand.rect.top - l.hand.lift - 4 + 0.01);
   });
 
@@ -430,42 +473,42 @@ describe('mahjongTableLayoutV21：base 1334×750 锚点', () => {
     // top/own：badgeCell 19 = row 1 col 9
     closeRect(over.rivers.own.badgeRect!, {
       left: 472.16 + 9 * (37.168 + 2),
-      top: 462 + (56 + 2),
+      top: 449 + (56 + 2),
       width: 37.168,
       height: 56,
     });
     // left/right：badgeCell 19 = row 4 col 3
     closeRect(over.rivers.left.badgeRect!, {
       left: 345 + 3 * (56 + 2),
-      top: 256.08 + 4 * (37.168 + 2),
+      top: 243.08 + 4 * (37.168 + 2),
       width: 56,
       height: 37.168,
     });
   });
 
-  it('听牌带：无听牌也占带（y=580..625），1/6/9/12 张都 1 行钳 9', () => {
+  it('听牌带：无听牌也占带（y=568..613），1/6/9/12 张都 1 行钳 9', () => {
     const zero = mahjongTableLayoutV21(1334, 750, STATES.normal!);
     expect(zero.ting.rect).toEqual({ left: 0, top: 0, width: 0, height: 0 });
-    expect(zero.ting.bandTop).toBe(580);
-    expect(zero.ting.bandBottom).toBe(625);
+    expect(zero.ting.bandTop).toBe(568);
+    expect(zero.ting.bandBottom).toBe(613);
     expect(zero.ting.cols).toBe(0);
     expect(zero.ting.tileW).toBe(30);
     expect(zero.ting.tileH).toBe(45);
-    expect(zero.rects.ownRiver?.top).toBe(462);
+    expect(zero.rects.ownRiver?.top).toBe(449);
 
     const one = mahjongTableLayoutV21(1334, 750, { ...STATES.normal!, tingCount: 1 });
-    closeRect(one.ting.rect, { left: 652, top: 580, width: 30, height: 45 });
+    closeRect(one.ting.rect, { left: 652, top: 568, width: 30, height: 45 });
     const six = mahjongTableLayoutV21(1334, 750, STATES.mid!);
-    closeRect(six.ting.rect, { left: 572, top: 580, width: 190, height: 45 });
+    closeRect(six.ting.rect, { left: 572, top: 568, width: 190, height: 45 });
     const nine = mahjongTableLayoutV21(1334, 750, STATES.top29!);
-    closeRect(nine.ting.rect, { left: 524, top: 580, width: 286, height: 45 });
+    closeRect(nine.ting.rect, { left: 524, top: 568, width: 286, height: 45 });
     const twelve = mahjongTableLayoutV21(1334, 750, { ...STATES.normal!, tingCount: 12 });
     expect(twelve.ting.cols).toBe(9);
-    closeRect(twelve.ting.rect, { left: 524, top: 580, width: 286, height: 45 });
+    closeRect(twelve.ting.rect, { left: 524, top: 568, width: 286, height: 45 });
     // 河不随听牌跳动
-    expect(one.rivers.own.rect.top).toBe(462);
-    expect(six.rivers.own.rect.top).toBe(462);
-    expect(nine.rivers.own.rect.top).toBe(462);
+    expect(one.rivers.own.rect.top).toBe(449);
+    expect(six.rivers.own.rect.top).toBe(449);
+    expect(nine.rivers.own.rect.top).toBe(449);
   });
 });
 
@@ -603,7 +646,7 @@ describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）',
     close(l.hub.cx, 1200, 0.05);
     close(l.playBar.left, l.prompt.left, 0.01);
     expect(l.playBar).toEqual(l.prompt);
-    close(l.rects.rightPlate!.left, (designW - 128) * u, 0.05);
+    close(l.rects.rightPlate!.left, (designW - 76) * u, 0.05);
     close(l.backs.left.pitch, 22 * u, 0.05);
     close(l.rivers.own.rect.left, 919.43, 0.05);
     close(l.melds.left.tileW, 56 * 0.65 * u, 0.05);
@@ -620,12 +663,12 @@ describe('mahjongTableLayoutV21：缩放与嵌套输出（设计画布 × u）',
     expect(l.frameH).toBeCloseTo(750, 6);
     expect(l.offsetX).toBe(0);
     expect(l.offsetY).toBe(0);
-    close(l.hand.rect.left, 378.14);
-    close(l.hand.tileW, 2 * 108 * (75 / 113));
+    close(l.hand.rect.left, 274.6);
+    close(l.hand.tileW, 2 * 120 * (75 / 113));
     close(l.backs.left.pitch, 44);
     close(l.rivers.top.rect.left, 944.32);
     close(l.prompt.left, 774);
-    close(l.playBar.top, 908);
+    close(l.playBar.top, 882);
     close(l.melds.left.tileW, 2 * 56 * 0.65);
   });
 });
@@ -664,10 +707,10 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       expect(l.offsetX).toBeCloseTo(0, 9);
       expect(l.offsetY).toBeCloseTo(0, 9);
       // 尺寸 token 不变
-      expect(l.hand.tileW).toBeCloseTo(108 * (75 / 113), 2);
-      expect(l.hand.tileH).toBe(108);
-      expect(l.seatPlates.left.width).toBeCloseTo(116, 2);
-      expect(l.seatPlates.left.height).toBeCloseTo(48, 2);
+      expect(l.hand.tileW).toBeCloseTo(120 * (75 / 113), 2);
+      expect(l.hand.tileH).toBe(120);
+      expect(l.seatPlates.left.width).toBeCloseTo(64, 2);
+      expect(l.seatPlates.left.height).toBeCloseTo(90, 2);
       expect(l.hub.width).toBeCloseTo(160, 2);
       expect(l.hub.height).toBeCloseTo(160, 2);
       expect(l.rivers.own.tileW).toBeCloseTo(37.168, 2);
@@ -688,12 +731,12 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(right(l.callouts.right), W - 20, tol);
       close(right(l.callouts.top), W - 20, tol);
       close(right(l.seatPlates.top), W - 12, tol);
-      close(l.seatPlates.top.left, W - 128, tol);
+      close(l.seatPlates.top.left, W - 76, tol);
       close(right(l.backs.right.rect), W - 176, tol);
       close(right(l.melds.right.rect), W - 210.34, tol);
       expect(l.callouts.left.height).toBeCloseTo(96, 2);
       close(l.playBar.left, W / 2 - 280, tol);
-      close(l.playBar.top, 454, tol);
+      close(l.playBar.top, 441, tol);
       close(l.playBar.width, 560, tol);
       close(l.playBar.height, 122, tol);
       expect(l.playBar).toEqual(l.prompt);
@@ -723,9 +766,9 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(l.hub.rect.left - right(l.rivers.left.rect), 12, tol);
       close(l.rivers.right.rect.left - right(l.hub.rect), 12, tol);
       // 垂直仍为 16:9 基线（H=750）
-      close(l.hand.rect.top, 630, tol);
-      close(l.seatPlates.left.top, 290, tol);
-      close(l.hub.cy, 353, tol);
+      close(l.hand.rect.top, 618, tol);
+      close(l.seatPlates.left.top, 330, tol);
+      close(l.hub.cy, 340, tol);
     }
   });
 
@@ -733,7 +776,7 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
     for (const H of [1000.5, 889.33, 1000]) {
       const W = 1334;
       const dy = (H - 750) / 2;
-      const cy = 353 + dy;
+      const cy = 340 + dy;
       const tol = 0.01;
       const l = mahjongTableLayoutV21(W, H, STATES.mid!);
       expect(l.u).toBeCloseTo(1, 9);
@@ -745,21 +788,21 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(l.backs.top.rect.top, 70, tol);
       close(l.melds.top.rect.top, 70, tol);
       close(l.seatPlates.top.top, 84, tol);
-      close(l.callouts.top.top, 148, tol);
+      close(l.callouts.top.top, 190, tol);
       // 底部
-      close(l.hand.rect.top, H - 120, tol);
+      close(l.hand.rect.top, H - 132, tol);
       close(bottom(l.hand.rect), H - 12, tol);
       close(bottom(l.melds.self.rect), bottom(l.hand.rect), tol);
-      close(l.ting.bandTop, H - 170, tol);
-      close(l.ting.bandBottom, H - 125, tol);
-      close(l.ting.band.top, H - 170, tol);
+      close(l.ting.bandTop, H - 182, tol);
+      close(l.ting.bandBottom, H - 137, tol);
+      close(l.ting.band.top, H - 182, tol);
       close(l.ting.band.left, W / 2 - 160, tol);
       close(l.ting.band.width, 320, tol);
       close(l.ting.band.height, 45, tol);
-      close(l.seatPlates.self.top, H - 194, tol);
-      close(l.callouts.self.top, H - 170, tol);
-      close(l.callouts.left.top, 178 + dy, tol);
-      close(l.callouts.right.top, 354 + dy, tol);
+      close(l.seatPlates.self.top, H - 248, tol);
+      close(l.callouts.self.top, H - 182, tol);
+      close(l.callouts.left.top, 218 + dy, tol);
+      close(l.callouts.right.top, 436 + dy, tol);
       close(l.callouts.self.left + l.callouts.self.width / 2, W / 2, tol);
       close(l.callouts.self.height, 44, tol);
       expect(l.playBar).toEqual(l.prompt);
@@ -779,13 +822,13 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       close(l.prompt.left, W / 2 - 280, tol);
       close(l.hub.rect.left + l.hub.width / 2, W / 2, tol);
       // 左右扇区随中线
-      close(l.seatPlates.left.top, 290 + dy, tol);
-      close(l.seatPlates.right.top, 290 + dy, tol);
-      close(l.backs.left.rect.top, 128 + dy, tol);
-      close(l.backs.right.rect.top, 128 + dy, tol);
-      close(l.melds.left.rect.top, 128 + dy, tol);
-      close(l.melds.right.rect.top, 128 + dy, tol);
-      close(l.callouts.left.top, 178 + dy, tol);
+      close(l.seatPlates.left.top, 330 + dy, tol);
+      close(l.seatPlates.right.top, 330 + dy, tol);
+      close(l.backs.left.rect.top, 120 + dy, tol);
+      close(l.backs.right.rect.top, 120 + dy, tol);
+      close(l.melds.left.rect.top, 120 + dy, tol);
+      close(l.melds.right.rect.top, 120 + dy, tol);
+      close(l.callouts.left.top, 218 + dy, tol);
       close(l.backs.left.pitch, 22, tol);
       close(l.backs.right.pitch, 22, tol);
       // group 居中（含副露）
@@ -811,11 +854,11 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
     expect(dl.designW).toBeCloseTo(1334, 6);
     expect(dl.designH).toBeCloseTo(750.375, 6);
     expect(dl.checks).toEqual([]);
-    close(dl.hub.cy, 353.1875, 0.01);
-    close(dl.hand.rect.top, 630.375, 0.01);
+    close(dl.hub.cy, 340.1875, 0.01);
+    close(dl.hand.rect.top, 618.375, 0.01);
     close(dl.rects.topBacks!.top, 70, 0.01);
     close(dl.rects.topPlate!.top, 84, 0.01);
-    close(dl.playBar.top, 454.1875, 0.01);
+    close(dl.playBar.top, 441.1875, 0.01);
     // 合成物理分辨率与设计画布×scale 在容差内一致
     const phys = mahjongTableLayoutV21(1280, 720, STATES.normal!);
     const s = m.scale;
@@ -837,7 +880,7 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
     // 与旧 v21 居中模型相比，顶/底锚点偏差 ≤0.5 物理 px
     const oldOffsetY = (720 - 750 * s) / 2;
     const oldTop = oldOffsetY + 70 * s;
-    const oldHandTop = oldOffsetY + 630 * s;
+    const oldHandTop = oldOffsetY + 618 * s;
     expect(Math.abs(phys.rects.topBacks!.top - oldTop)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(phys.hand.rect.top - oldHandTop)).toBeLessThanOrEqual(0.5);
   });
@@ -870,8 +913,8 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       expect(l.offsetY).toBeCloseTo(117, 6);
       close(l.rects.topBacks!.top, 187, 0.01);
       close(bottom(l.hand.rect), 1205, 0.01);
-      close(l.hub.cy, 645, 0.01);
-      close(l.hub.rect.top, 565, 0.01);
+      close(l.hub.cy, 632, 0.01);
+      close(l.hub.rect.top, 552, 0.01);
       expect(l.rects.bar).toEqual({ left: 0, top: 0, width: 1334, height: 64 });
       expect(l.playBar).toEqual(l.prompt);
     }
@@ -879,7 +922,7 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
       const l = mahjongTableLayoutV21(1334, 1600, STATES.normal!);
       expect(l.offsetY).toBeCloseTo(250, 6);
       close(l.rects.topBacks!.top, 320, 0.01);
-      close(l.hand.rect.top, 1230, 0.01);
+      close(l.hand.rect.top, 1218, 0.01);
       close(bottom(l.hand.rect), 1338, 0.01);
     }
     {
@@ -936,29 +979,31 @@ describe('mahjongTableLayoutV21：响应式锚点（宽屏 / 高屏 / 物理 16:
   });
 });
 
+/** HUD 矩阵视口（16 档）；`hudFor` 与 `mahjongHudScale(layoutMetrics(W,H).scale)` 同口径。 */
+const HUD_VIEWPORTS: Array<[number, number]> = [
+  [844, 390],
+  [1280, 590],
+  [1024, 768],
+  [1334, 750],
+  [1280, 720],
+  [960, 540],
+  [800, 450],
+  [640, 360],
+  [900, 420],
+  [800, 480],
+  [800, 600],
+  [960, 720],
+  [1000, 1000],
+  [1500, 1000],
+  [1920, 1080],
+  [2400, 1080],
+];
+const hudFor = (w: number, h: number): number => {
+  const k = Math.min(w / 1334, h / 750);
+  return Math.min(1.4, Math.max(1, 1 / k));
+};
+
 describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度封顶）', () => {
-  const HUD_VIEWPORTS: Array<[number, number]> = [
-    [844, 390],
-    [1280, 590],
-    [1024, 768],
-    [1334, 750],
-    [1280, 720],
-    [960, 540],
-    [800, 450],
-    [640, 360],
-    [900, 420],
-    [800, 480],
-    [800, 600],
-    [960, 720],
-    [1000, 1000],
-    [1500, 1000],
-    [1920, 1080],
-    [2400, 1080],
-  ];
-  const hudFor = (w: number, h: number): number => {
-    const k = Math.min(w / 1334, h / 750);
-    return Math.min(1.4, Math.max(1, 1 / k));
-  };
 
   it('mahjongHudScale：分支与非法输入守卫（NaN/±Infinity/0/负/字符串→1）', () => {
     expect(mahjongHudScale(1)).toBe(1);
@@ -984,7 +1029,7 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     for (const bad of [Number.NaN, Infinity, -Infinity, 0, -2, '1.2' as unknown as number]) {
       const l = mahjongTableLayoutV21(844, 390, STATES.normal!, { hudScale: bad as number });
       expect(l.hud).toBe(1);
-      expect(l.seatPlates.left.width).toBeCloseTo(116 * 0.52, 2);
+      expect(l.seatPlates.left.width).toBeCloseTo(64 * 0.52, 2);
       expect(l.checks).toEqual([]);
     }
     // 1334×750 不再被 widthCap 钳制：直接 hud=1.4 且 checks 空
@@ -996,10 +1041,10 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     const l = mahjongTableLayoutV21(844, 390, STATES.normal!, { hudScale: 1.4 });
     expect(l.hud).toBeCloseTo(1.4, 6);
     expect(l.u).toBeCloseTo(0.52, 6);
-    close(l.seatPlates.left.width, 116 * 1.4 * 0.52, 0.05);
-    close(l.seatPlates.left.height, 48 * 1.4 * 0.52, 0.05);
-    close(l.cornerBadges.left.lack.width, 36 * 1.4 * 0.52, 0.05);
-    close(l.cornerBadges.left.lack.height, 18 * 1.4 * 0.52, 0.05);
+    close(l.seatPlates.left.width, 64 * 1.4 * 0.52, 0.05);
+    close(l.seatPlates.left.height, 90 * 1.4 * 0.52, 0.05);
+    close(l.cornerBadges.left.lack.width, 22 * 1.4 * 0.52, 0.05);
+    close(l.cornerBadges.left.lack.height, 22 * 1.4 * 0.52, 0.05);
     expect(l.playBar).toEqual(l.prompt);
     close(l.playBar.width, 560 * 0.52, 0.05);
     close(l.playBar.height, 122 * 0.52, 0.05);
@@ -1028,8 +1073,8 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     const l = mahjongTableLayoutV21(m.width, m.height, STATES.normal!, { hudScale: hud });
     expect(l.hud).toBeCloseTo(1.04218, 4);
     expect(l.designW).toBeCloseTo(m.width, 4);
-    close(l.seatPlates.left.width, 116 * hud, 0.02);
-    close(l.seatPlates.left.height, 48 * hud, 0.02);
+    close(l.seatPlates.left.width, 64 * hud, 0.02);
+    close(l.seatPlates.left.height, 90 * hud, 0.02);
     expect(l.checks).toEqual([]);
   });
 
@@ -1040,66 +1085,67 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     const l = mahjongTableLayoutV21(W, H, STATES.mid!, { hudScale: h });
     expect(l.u).toBeCloseTo(1, 6);
     expect(l.hud).toBeCloseTo(1.4, 6);
-    const seatW = 116 * h;
-    const seatH = 48 * h;
+    const seatW = 64 * h;
+    const seatH = 90 * h;
     close(l.seatPlates.left.width, seatW, 0.05);
     close(l.seatPlates.left.height, seatH, 0.05);
-    close(l.seatPlates.left.top, 290, 0.01);
+    close(l.seatPlates.left.top, 330, 0.01);
     close(l.seatPlates.right.left, W - 12 - seatW, 0.05);
     close(l.seatPlates.top.left, W - 12 - seatW, 0.05);
     close(l.seatPlates.top.top, 84, 0.01);
     close(l.seatPlates.self.left, 12, 0.01);
-    close(l.seatPlates.self.top, 630 - 10 - 4 - 12 * h - seatH, 0.05);
-    // 侧列随牌宽外移（sideBackGap 48）
-    const backsX = 12 + seatW + 48;
+    close(l.seatPlates.self.top, 618 - 10 - 4 - 12 * h - seatH, 0.05);
+    // 侧列随牌宽外移（sideBackGap 100）
+    const backsX = 12 + seatW + 100;
     close(l.backs.left.rect.left, backsX, 0.05);
     close(right(l.backs.right.rect), W - backsX, 0.05);
     close(l.melds.left.rect.left, backsX + 45.714 * (75 / 113) + 4, 0.05);
     close(right(l.melds.right.rect), W - (backsX + 45.714 * (75 / 113) + 4), 0.05);
-    // 四槽角标：纵向骑上下沿（外 12h、内 6h）
-    const bw = 36 * h;
-    const bh = 18 * h;
+    // 四槽角标落在头像盒内（64h 高；左列 22h 与状态角标左缘相切）
+    const bw = 22 * h;
+    const bh = 22 * h;
+    const avatarH = 64 * h;
     const outY = 12 * h;
     // hud1.4 精确字面值（顶/右/自家）
-    close(l.cornerBadges.top.lack.left, 1568.676923, 0.05);
-    close(l.cornerBadges.top.lack.top, 67.2, 0.05);
-    close(l.cornerBadges.top.status.left, 1568.676923, 0.05);
+    close(l.cornerBadges.top.lack.left, 1580.276923, 0.05);
+    close(l.cornerBadges.top.lack.top, 84, 0.05);
+    close(l.cornerBadges.top.status.left, 1552.276923, 0.05);
     close(l.cornerBadges.top.status.top, 142.8, 0.05);
-    close(l.cornerBadges.top.dealer.left, 1444.676923, 0.05);
-    close(l.cornerBadges.top.dealer.top, 67.2, 0.05);
-    close(l.cornerBadges.right.lack.left, 1568.676923, 0.05);
-    close(l.cornerBadges.right.lack.top, 273.2, 0.05);
-    close(l.cornerBadges.right.status.top, 348.8, 0.05);
-    close(l.cornerBadges.self.lack.left, 132, 0.05);
-    close(l.cornerBadges.self.lack.top, 515.2, 0.05);
-    close(l.cornerBadges.self.status.top, 590.8, 0.05);
+    close(l.cornerBadges.top.dealer.left, 1521.476923, 0.05);
+    close(l.cornerBadges.top.dealer.top, 84, 0.05);
+    close(l.cornerBadges.right.lack.left, 1580.276923, 0.05);
+    close(l.cornerBadges.right.lack.top, 330, 0.05);
+    close(l.cornerBadges.right.status.top, 388.8, 0.05);
+    close(l.cornerBadges.self.lack.left, 70.8, 0.05);
+    close(l.cornerBadges.self.lack.top, 461.2, 0.05);
+    close(l.cornerBadges.self.status.top, 520, 0.05);
     close(l.cornerBadges.left.lack.width, bw, 0.05);
     close(l.cornerBadges.left.lack.height, bh, 0.05);
-    close(l.cornerBadges.left.lack.left, 12 + seatW - bw + 8, 0.05);
-    close(l.cornerBadges.left.lack.top, 290 - outY, 0.05);
-    close(l.cornerBadges.left.status.top, 290 + seatH - (bh - outY), 0.05);
-    close(l.cornerBadges.left.dealer.width, 20 * h, 0.05);
-    close(l.cornerBadges.left.dealer.left, 8, 0.01);
-    close(l.cornerBadges.left.dealer.top, 290 - outY, 0.01);
-    close(l.cornerBadges.left.trustee.left, 8, 0.01);
-    close(l.cornerBadges.left.trustee.top, 290 + seatH - (bh - outY), 0.05);
+    close(l.cornerBadges.left.lack.left, 12 + seatW - bw, 0.05);
+    close(l.cornerBadges.left.lack.top, 330, 0.05);
+    close(l.cornerBadges.left.status.top, 330 + avatarH - bh, 0.05);
+    close(l.cornerBadges.left.dealer.width, 22 * h, 0.05);
+    close(l.cornerBadges.left.dealer.left, 12, 0.01);
+    close(l.cornerBadges.left.dealer.top, 330, 0.01);
+    close(l.cornerBadges.left.trustee.left, 12, 0.01);
+    close(l.cornerBadges.left.trustee.top, 330 + avatarH - bh, 0.05);
     // 操作条 = prompt；按钮 fit checks 通过
     expect(l.playBar).toEqual(l.prompt);
     close(l.playBar.left, W / 2 - 280, 0.01);
-    close(l.playBar.top, 454, 0.01);
+    close(l.playBar.top, 441, 0.01);
     expect(l.checks).toEqual([]);
     // callout 位置
     close(l.callouts.top.top, 84 + seatH + outY + 4, 0.05);
-    close(l.callouts.left.top, 290 - outY - 4 - 96, 0.05);
-    close(l.callouts.right.top, 290 + seatH + outY + 4, 0.05);
-    close(l.callouts.self.top, 630 - 6 - 44, 0.01);
+    close(l.callouts.left.top, 330 - outY - 4 - 96, 0.05);
+    close(l.callouts.right.top, 330 + seatH + outY + 4, 0.05);
+    close(l.callouts.self.top, 618 - 6 - 44, 0.01);
     close(l.callouts.self.left, W / 2 - 240, 0.05);
     close(l.callouts.self.width, 480, 0.01);
     close(l.callouts.self.height, 44, 0.01);
     close(l.callouts.top.height, 96, 0.01);
     // 不变部分
     close(l.hub.width, 160, 0.01);
-    close(l.hand.tileW, 108 * (75 / 113), 0.02);
+    close(l.hand.tileW, 120 * (75 / 113), 0.02);
   });
 
   it('1334×750 hud1.4 矩阵：16 态 checks 全空（删 widthCap 后的真实窄帧 1.4）', () => {
@@ -1131,12 +1177,12 @@ describe('mahjongTableLayoutV21：HUD 物理下限（stage scale / 窄帧宽度�
     const l = mahjongTableLayoutV21(1334, 750, STATES.normal!);
     for (const side of ['top', 'left', 'right', 'self'] as const) {
       const pair = l.cornerBadges[side];
-      expect(pair.lack.width).toBe(36);
-      expect(pair.status.width).toBe(36);
-      expect(pair.dealer.width).toBe(20);
-      expect(pair.trustee.width).toBe(20);
-      expect(pair.lack.height).toBe(18);
-      expect(pair.dealer.height).toBe(18);
+      expect(pair.lack.width).toBe(22);
+      expect(pair.status.width).toBe(42);
+      expect(pair.dealer.width).toBe(22);
+      expect(pair.trustee.width).toBe(22);
+      expect(pair.lack.height).toBe(22);
+      expect(pair.dealer.height).toBe(22);
     }
     const hi = mahjongTableLayoutV21(1623.076923, 750, STATES.mid!, { hudScale: 1.4 });
     expect(hi.hud).toBeCloseTo(1.4, 6);
@@ -1323,11 +1369,12 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
   });
 
   it('主 token 表与原型一致（关键值 + 响应式上限）', () => {
-    expect(MAHJONG_TABLE_TOKENS_V21.seatPlateW).toBe(116);
+    expect(MAHJONG_TABLE_TOKENS_V21.seatPlateW).toBe(64);
     expect(MAHJONG_TABLE_TOKENS_V21.topPlateTop).toBe(84);
-    expect(MAHJONG_TABLE_TOKENS_V21.sidePlateTop).toBe(290);
+    expect(MAHJONG_TABLE_TOKENS_V21.sidePlateTop).toBe(330);
     expect(MAHJONG_TABLE_TOKENS_V21.badgeOutY).toBe(12);
-    expect(MAHJONG_TABLE_TOKENS_V21.sideBackGap).toBe(48);
+    expect(MAHJONG_TABLE_TOKENS_V21.sideBackGap).toBe(100);
+    expect(MAHJONG_TABLE_TOKENS_V21.sideBackTop).toBe(120);
     expect(MAHJONG_TABLE_TOKENS_V21.playBtnW).toBe(88);
     expect(MAHJONG_TABLE_TOKENS_V21.playBtnH).toBe(56);
     expect(MAHJONG_TABLE_TOKENS_V21.playBtnGap).toBe(8);
@@ -1338,6 +1385,7 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
       'playSlotGap',
       'badgeOverhangTop',
       'badgeOverhangBottom',
+      'badgeOverhangRight',
       'selfPlateTop',
     ]) {
       expect(dead in MAHJONG_TABLE_TOKENS_V21, dead).toBe(false);
@@ -1345,83 +1393,148 @@ describe('mahjongTableLayoutV21：防御与输入归一', () => {
     expect(MAHJONG_TABLE_TOKENS_V21.calloutH).toBe(96);
     expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutW).toBe(480);
     expect(MAHJONG_TABLE_TOKENS_V21.selfCalloutH).toBe(44);
-    expect(MAHJONG_TABLE_TOKENS_V21.sideBadgeW).toBe(20);
+    expect(MAHJONG_TABLE_TOKENS_V21.sideBadgeW).toBe(22);
+    expect(MAHJONG_TABLE_TOKENS_V21.statusBadgeW).toBe(42);
+    expect(MAHJONG_TABLE_TOKENS_V21.seatAvatarH).toBe(64);
+    expect(MAHJONG_TABLE_TOKENS_V21.seatCoinH).toBe(26);
     expect(MAHJONG_TABLE_TOKENS_V21.hudMax).toBe(1.4);
-    expect(MAHJONG_TABLE_TOKENS_V21.seatPlateH).toBe(48);
-    expect(MAHJONG_TABLE_TOKENS_V21.handH).toBe(108);
+    expect(MAHJONG_TABLE_TOKENS_V21.seatPlateH).toBe(90);
+    expect(MAHJONG_TABLE_TOKENS_V21.handH).toBe(120);
     expect(MAHJONG_TABLE_TOKENS_V21.topRiverCols).toBe(10);
     expect(MAHJONG_TABLE_TOKENS_V21.sideRiverCols).toBe(4);
     expect(MAHJONG_TABLE_TOKENS_V21.hubSize).toBe(160);
     expect(MAHJONG_TABLE_TOKENS_V21.displayCap).toBe(20);
     expect(MAHJONG_TABLE_TOKENS_V21.visibleCap).toBe(19);
-    expect(MAHJONG_TABLE_TOKENS_V21.badgeW).toBe(36);
-    expect(MAHJONG_TABLE_TOKENS_V21.badgeH).toBe(18);
+    expect(MAHJONG_TABLE_TOKENS_V21.badgeW).toBe(22);
+    expect(MAHJONG_TABLE_TOKENS_V21.badgeH).toBe(22);
     expect(MAHJONG_TABLE_TOKENS_V21.maxDesignW).toBe(1800);
     expect(MAHJONG_TABLE_TOKENS_V21.maxDesignH).toBe(1100);
   });
 });
 
-describe('座位牌信息区安全边 vs 四槽角标几何（长名/7位分/四槽同显）', () => {
-  const chipSrc = readFileSync('src/components/table/mahjong/MahjongSeatChip.vue', 'utf8');
-  const chipCss = chipSrc.match(/<style\b[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
-  const chipRule = (selector: string): string => {
-    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const m = new RegExp(`(?:^|[\\n}])\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(chipCss);
-    expect(m, `${selector} 规则必须存在`).not.toBeNull();
-    return m![1]!;
-  };
-  const pxVal = (body: string, prop: string): number => {
-    const m = new RegExp(`${prop}:\\s*calc\\(([\\d.]+)px \\* var\\(--mj-u, 1\\) \\* var\\(--mj-hs, 1\\)\\)`).exec(body);
-    expect(m, `${prop} 必须为设计 px × --mj-u × --mj-hs`).not.toBeNull();
-    return Number(m![1]);
-  };
-  const borderPx = 2 * 2; // $ftl-hairline = 2px，border 上下/左右各 2px ⇒ 单边合计 4px
-
-  it('信息区/文本/头像与角标骑边由真实布局 rect + SeatChip CSS 核算（非硬编码常量）', () => {
-    const chip = chipRule('.mj-chip');
-    const pad = /padding:\s*(calc[^;]+);/.exec(chip)?.[1] ?? '';
-    const padNums = [...pad.matchAll(/calc\(([\d.]+)px \* var\(--mj-u, 1\) \* var\(--mj-hs, 1\)\)/g)].map((m) =>
-      Number(m[1]),
-    );
-    expect(padNums).toEqual([4, 6, 4, 4]); // top right bottom left
-    const gap = pxVal(chip, 'gap');
-    const avatar = pxVal(chipRule('.mj-chip__avatar-box'), 'width');
-    const nameSize = pxVal(chipRule('.mj-chip__name'), 'font-size');
-    const scoreSize = pxVal(chipRule('.mj-chip__score'), 'font-size');
-    const nameLh = Number(/line-height:\s*([\d.]+)/.exec(chipRule('.mj-chip__name'))?.[1] ?? '0');
-    const scoreLh = Number(/line-height:\s*([\d.]+)/.exec(chipRule('.mj-chip__score'))?.[1] ?? '0');
-    expect([gap, avatar, nameSize, scoreSize]).toEqual([6, 30, 15, 12]);
-    expect(nameLh).toBeCloseTo(1.15, 4);
-    expect(scoreLh).toBeCloseTo(1.15, 4);
-
+describe('座位牌几何：64×90（头像盒 64 + 金币条 26）+ 四角标内嵌头像盒', () => {
+  it('座位盒 64h×90h；四角标全部落在头像盒内，左列 22h 与 status 左缘恰相切不重叠', () => {
     for (const h of [1, 1.15, 1.4]) {
       const l = mahjongTableLayoutV21(1334, 750, STATES.normal!, { hudScale: h });
       const scale = l.hud;
+      expect(scale).toBeCloseTo(h, 6);
       for (const side of ['top', 'left', 'right', 'self'] as const) {
         const plate = l.seatPlates[side];
         const badges = l.cornerBadges[side];
-        const innerH = plate.height - borderPx - (padNums[0]! + padNums[2]!) * scale;
-        const textH = (nameSize * nameLh + scoreSize * scoreLh) * scale;
-        const textTop = plate.top + 2 + padNums[0]! * scale + (innerH - textH) / 2;
-        const textBottom = textTop + textH;
-        const avatarTop = plate.top + 2 + padNums[0]! * scale + (innerH - avatar * scale) / 2;
-        const infoW = plate.width - borderPx - (padNums[1]! + padNums[3]! + avatar + gap) * scale;
-        // 实际角标 rect 的内沿
-        const topInner = badges.lack.top + badges.lack.height; // 牌内 6h
-        const topInnerDealer = badges.dealer.top + badges.dealer.height;
-        const bottomInner = badges.status.top; // 牌内 6h
-        const bottomInnerTrustee = badges.trustee.top;
-        expect(topInner, `${side} lack 内沿`).toBeCloseTo(plate.top + 6 * scale, 2);
-        expect(topInnerDealer, `${side} dealer 内沿`).toBeCloseTo(plate.top + 6 * scale, 2);
-        expect(bottomInner, `${side} status 内沿`).toBeCloseTo(plate.top + plate.height - 6 * scale, 2);
-        expect(bottomInnerTrustee, `${side} trustee 内沿`).toBeCloseTo(plate.top + plate.height - 6 * scale, 2);
-        expect(textTop - topInner, `${side} 文本顶余量`).toBeGreaterThanOrEqual(2 * scale);
-        expect(bottomInner - textBottom, `${side} 文本底余量`).toBeGreaterThanOrEqual(2 * scale);
-        expect(avatarTop - topInner, `${side} 头像顶余量`).toBeGreaterThanOrEqual(2 * scale);
-        // 信息区由 CSS 宽度核算：116h 牌宽 − 4px 边框 − 4h/6h padding − 30h 头像 − 6h gap = 70h − 4px
-        expect(infoW, `${side} 信息区宽`).toBeCloseTo(70 * scale - 4, 2);
-        expect(infoW).toBeGreaterThan(60 * scale);
+        // 座位盒 64h × 90h；头像盒 = 顶部 64h 高、与盒同宽；金币条 = 剩余 26h
+        close(plate.width, 64 * scale, 0.03);
+        close(plate.height, 90 * scale, 0.03);
+        const avatarH = 64 * scale;
+        const avatarLeft = plate.left;
+        const avatarRight = plate.left + plate.width;
+        const avatarTop = plate.top;
+        const avatarBottom = plate.top + avatarH;
+        close(plate.height - avatarH, 26 * scale, 0.03);
+        // 右列：lack 右上 / status 右下（42 宽）；右缘 = 座位牌右缘
+        close(badges.lack.width, 22 * scale, 0.03);
+        close(badges.lack.height, 22 * scale, 0.03);
+        close(badges.lack.top, avatarTop, 0.03);
+        close(bottom(badges.lack), avatarTop + 22 * scale, 0.03);
+        close(right(badges.lack), avatarRight, 0.03);
+        close(badges.status.width, 42 * scale, 0.03);
+        close(badges.status.height, 22 * scale, 0.03);
+        close(badges.status.top, avatarTop + 42 * scale, 0.03);
+        close(bottom(badges.status), avatarBottom, 0.03);
+        close(right(badges.status), avatarRight, 0.03);
+        // 左列：dealer 左上 / trustee 左下；宽 22h 与 status 左缘（plate.right − 42h）恰相切
+        close(badges.dealer.width, 22 * scale, 0.03);
+        close(badges.dealer.height, 22 * scale, 0.03);
+        close(badges.dealer.left, avatarLeft, 0.03);
+        close(badges.dealer.top, avatarTop, 0.03);
+        close(bottom(badges.dealer), avatarTop + 22 * scale, 0.03);
+        close(badges.trustee.width, 22 * scale, 0.03);
+        close(badges.trustee.height, 22 * scale, 0.03);
+        close(badges.trustee.left, avatarLeft, 0.03);
+        close(badges.trustee.top, avatarTop + 42 * scale, 0.03);
+        close(bottom(badges.trustee), avatarBottom, 0.03);
+        close(bottom(badges.trustee), badges.status.top + badges.status.height, 0.03);
+        close(right(badges.dealer), badges.status.left, 0.03);
+        close(right(badges.trustee), badges.status.left, 0.03);
+        expect(hit(badges.dealer, badges.status), `${side} dealer×status`).toBe(false);
+        expect(hit(badges.trustee, badges.status), `${side} trustee×status`).toBe(false);
+        expect(hit(badges.lack, badges.status), `${side} lack×status`).toBe(false);
+        expect(hit(badges.dealer, badges.trustee), `${side} dealer×trustee`).toBe(false);
+        // 四角标全部落在头像盒内
+        for (const b of [badges.lack, badges.status, badges.dealer, badges.trustee]) {
+          expect(b.left, `${side} badge.left`).toBeGreaterThanOrEqual(avatarLeft - 0.03);
+          expect(b.top, `${side} badge.top`).toBeGreaterThanOrEqual(avatarTop - 0.03);
+          expect(right(b), `${side} badge.right`).toBeLessThanOrEqual(avatarRight + 0.03);
+          expect(bottom(b), `${side} badge.bottom`).toBeLessThanOrEqual(avatarBottom + 0.03);
+        }
       }
     }
+  });
+});
+
+const REAL_VIEWPORTS: Array<[number, number]> = [
+  [1334, 750],
+  [1800, 1100],
+  [844, 390],
+  [1280, 720],
+  [1280, 590],
+  [800, 480],
+  [900, 420],
+  [1623.08, 750],
+];
+
+/** 满状态输入：三家/自家各有副露 + 弃牌，含亮牌 / 听牌 count。 */
+const richInput = (): TableInputV21 =>
+  input({
+    top: seat(12, [3, 3], 7),
+    left: seat(8, [3, 3], 7, { revealed: true }),
+    right: seat(10, [4, 4, 4, 4], 1, { revealed: true }),
+    self: seat(9, [3, 3], 7, { drawnSlot: true }),
+    tingCount: 9,
+  });
+
+/** 2 人场：left/right 显式 handCount=1（同 Board 对 -1 座的 seatLoad 输出），top/self 满状态。 */
+const twoPlayerInput = (): TableInputV21 =>
+  input({
+    top: seat(12, [3, 3], 7),
+    left: seat(3, [], 1),
+    right: seat(3, [], 1),
+    self: seat(9, [3, 3], 7, { drawnSlot: true }),
+    tingCount: 9,
+  });
+
+describe('独立不变量：真实 hud 无重叠无越界（测试侧自行计算，不只信 checks）', () => {
+  it.each(REAL_VIEWPORTS)('独立不变量：%i×%i（真实 hud）无重叠无越界（不只信 checks）', (W, H) => {
+    const hud = mahjongHudScale(layoutMetrics(W, H).scale);
+    const l = mahjongTableLayoutV21(W, H, richInput(), { hudScale: hud });
+    expect(independentProblems(l, W, H)).toEqual([]);
+    expect(l.checks).toEqual([]);
+  });
+
+  it('独立不变量：2 人场（left/right handCount = 1，贴近 Board 实际传参）', () => {
+    const l = mahjongTableLayoutV21(1334, 750, twoPlayerInput());
+    expect(independentProblems(l, 1334, 750)).toEqual([]);
+    expect(l.checks).toEqual([]);
+  });
+
+  it.each(HUD_VIEWPORTS)('独立不变量：HUD_VIEWPORTS %i×%i（真实 hud）无重叠无越界', (W, H) => {
+    const hud = mahjongHudScale(layoutMetrics(W, H).scale);
+    const l = mahjongTableLayoutV21(W, H, richInput(), { hudScale: hud });
+    expect(independentProblems(l, W, H)).toEqual([]);
+    expect(l.checks).toEqual([]);
+  });
+
+  it.each([
+    [1334, 750],
+    [1623.08, 750],
+  ] as Array<[number, number]>)('独立不变量：%i×%i @ hud1.4（窄帧/宽帧）无重叠无越界', (W, H) => {
+    const l = mahjongTableLayoutV21(W, H, richInput(), { hudScale: 1.4 });
+    expect(independentProblems(l, W, H)).toEqual([]);
+    expect(l.checks).toEqual([]);
+  });
+
+  it('手牌放大 108 → 120；牌河尺寸不变', () => {
+    expect(MAHJONG_TABLE_TOKENS_V21.handH).toBe(120);
+    expect(MAHJONG_TABLE_TOKENS_V21.riverW).toBeCloseTo(37.168, 3);
+    expect(MAHJONG_TABLE_TOKENS_V21.riverH).toBe(56);
   });
 });

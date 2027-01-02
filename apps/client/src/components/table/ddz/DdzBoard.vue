@@ -68,6 +68,8 @@ const props = defineProps<{
   seatNames: Record<number, string>;
   /** 按座位的余额（null = 不显示金币位） */
   balances: Array<number | null>;
+  /** 按座位的玩家预设头像 ID（缺省/非法回落首字） */
+  seatAvatars?: Record<number, string>;
   /** 场次名（壳从档位表查；null = 只显示底分） */
   levelName: string | null;
   /** 记牌器权益门（壳的统一判定表结果） */
@@ -290,7 +292,7 @@ function seatProps(seat: number) {
     trustee: trustees.value[seat] ?? false,
     showBacks: true,
     size: "opponent" as const,
-    avatarMode: isTwoPlayer.value ? ("identity" as const) : ("role" as const),
+    avatar: props.seatAvatars?.[seat] ?? "",
   };
 }
 
@@ -1027,7 +1029,7 @@ function onTrustee(on: boolean): void {
               :is-active="actorSeat === mySeat"
               :balance="seatBalance(mySeat ?? 0)"
               :trustee="myTrustee"
-              :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
+              :avatar="seatAvatars?.[mySeat ?? 0] ?? ''"
               size="me"
               part="avatar"
             />
@@ -1040,7 +1042,7 @@ function onTrustee(on: boolean): void {
                 :is-active="actorSeat === mySeat"
                 :balance="seatBalance(mySeat ?? 0)"
                 :trustee="myTrustee"
-                :avatar-mode="isTwoPlayer ? 'identity' : 'role'"
+                :avatar="seatAvatars?.[mySeat ?? 0] ?? ''"
                 size="me"
                 part="meta"
               />

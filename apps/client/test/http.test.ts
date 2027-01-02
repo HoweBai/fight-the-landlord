@@ -438,4 +438,20 @@ describe('⑤ 机械闸：src/** 里只有 net/http.ts 可以直接调用 fetch�
     expect(allowed.map((file) => file.path)).toEqual(['src/net/http.ts']);
     expect(bareFetchOffenders('src/net/http.ts', allowed[0]!.content).length).toBeGreaterThanOrEqual(1);
   });
+
+  it('method=PUT 原样透传给传输层（fetch 分支）', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => ({
+      status: 200,
+      text: async () => JSON.stringify({ code: 0, data: null }),
+      _init: init,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await requestJson({
+      url: '/api/users/me',
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ avatar: 'preset_01' }),
+    });
+    expect(fetchMock.mock.calls[0]![1].method).toBe('PUT');
+  });
 });

@@ -52,6 +52,10 @@ export function isRoomCode(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9A-Z]{6}$/.test(value);
 }
 
+export function isPlayerStatsUserId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 /**
  * §11.2：`10001 BAD_PARAM` 配 400。
  *
@@ -380,6 +384,18 @@ export class GatewayController {
     );
   }
 
+  // 玩家资料路由（2026-12-29 头像片）
+
+  /**
+   * `PUT /api/users/me`：更新本人资料（当前仅头像）。**只本人**——`X-User-Id` 由本网关
+   * `JwtMiddleware` 验签后注入、下游等值取用；**不进公开白名单 = 默认验签**。
+   * body 原样透传，由 user-service 全局 `ValidationPipe({whitelist:true})` 与显式校验兜底。
+   */
+  @Put('users/me')
+  async updateMe(@Body() body: unknown, @Res() res: any, @Req() req: any) {
+    return this.proxyGateway.forwardToUserSvc('PUT', '/api/users/me', body, res, headersOf(req));
+  }
+
   // Records routes（记录片 T6 / I1；设计 D4）
 
   /**
@@ -396,6 +412,19 @@ export class GatewayController {
     return this.proxyGateway.forwardToUserSvc(
       'GET',
       `/api/records/mine${recordsQueryOf(req)}`,
+      null,
+      res,
+      headersOf(req),
+    );
+  }
+
+  /** `GET /api/players/:userId/mahjong-stats`：玩家麻将战绩聚合（默认验签，仅聚合计数）。 */
+  @Get('players/:userId/mahjong-stats')
+  async playerMahjongStats(@Param('userId') userId: string, @Res() res: any, @Req() req: any) {
+    if (!isPlayerStatsUserId(userId)) throw badParam('Invalid userId');
+    return this.proxyGateway.forwardToUserSvc(
+      'GET',
+      `/api/players/${encodeURIComponent(userId)}/mahjong-stats`,
       null,
       res,
       headersOf(req),

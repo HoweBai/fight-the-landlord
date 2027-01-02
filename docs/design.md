@@ -285,6 +285,8 @@ interface RoomPlayer {
   id: string; // = Seat.userId（机器人为 displayId）
   seat: number;
   cardCount?: number; // 仅对局中下发（§6.4 规则 3）
+  nickname?: string; // 昵称（可选；缺省 = 未知/未分配，客户端回落「玩家N」）
+  avatar?: string; // 预设头像 ID（2026-12-29；`preset_01..preset_64`，缺省 = 未设/未知，回落首字）
 }
 ```
 
@@ -1069,7 +1071,7 @@ socket.emit(type, { version: number, payload: unknown });
 
 1. 服务端**出站前统一裁剪**，禁止在业务层直接下发 `GameSession`；
 2. 裁剪结果的类型是 **`PlayerView`**（定义见 §4.2），它是裁剪视图的**唯一类型来源**；
-3. **`room.state_update` 同样必须裁剪** —— 它的 `players` 元素只允许含 `{ id, seat, cardCount?, balance?, nickname? }`，**不得含 `isRobot`**（否则 §9.1 的不可区分性硬约束被绕过）；
+3. **`room.state_update` 同样必须裁剪** —— 它的 `players` 元素只允许含 `{ id, seat, cardCount?, balance?, nickname?, avatar? }`，**不得含 `isRobot`**（否则 §9.1 的不可区分性硬约束被绕过）；
 4. **永不出站字段**：`actionLog`（含三家全部牌面）、`players[].hand`（除自己外）、`isRobot`、`botId`、`skillLevel`；
 5. **动作响应同样只返回 `PlayerView`** —— `POST /api/games/:roomCode/{bid,play,pass}` 的响应**不得**返回 `GameSession`。这些入口与 `GET` 是**同一个泄漏面**，只是换了条路径。判据：任何对局相关的出站响应，其形状都必须是 `PlayerView`；
 6. 观战：**MVP 不提供**；
@@ -1177,7 +1179,7 @@ socket.emit(type, { version: number, payload: unknown });
 
 **职责**：唯一对外入口（**由门口 `edge` 承担**，见上；本服务是它的网内上游）、TLS 终止（**由门口 `edge` 承担**，见上）、JWT 验签、限流、身份注入、HTTP 反向代理、WS 代理。
 
-- HTTP 路由：`/api/auth/*` 代理到下游；**网关默认不暴露 `/api/users/*`，唯一例外是 `POST /api/users/me/password`（账号安全闭环：玩家改密；下游读网关注入的 `X-User-Id`，不转发 Authorization）**（⚠️ **复核订正 2026-09-27 · 用户裁决**：
+- HTTP 路由：`/api/auth/*` 代理到下游；**网关默认不暴露 `/api/users/*`，唯一例外是 `POST /api/users/me/password`（账号安全闭环：玩家改密；下游读网关注入的 `X-User-Id`，不转发 Authorization）与 `PUT /api/users/me`（2026-12-29 头像片：玩家更新头像；JWT 验签、不在白名单，`X-User-Id` 由网关注入，body 原样透传，白名单校验在 user-service）**（⚠️ **复核订正 2026-09-27 · 用户裁决**：
   这里先后写过通配 `/api/users/*`、又写过「实际暴露 `GET /api/users/me` 一条」—— **两句都不成立**。
   后者是片② 客户端临时补的网关路由，随后**撤销**：网关的 `forward()` 只注入四个内部头、**从不转发
   `Authorization`**，而 user-service 的 `users.controller` 挂 passport-jwt 守卫（**必须** Bearer）
@@ -1190,6 +1192,7 @@ socket.emit(type, { version: number, payload: unknown });
 - **旧端点已退役**（片⑦）：`GET /api/base-score-levels`（网关路由 + user-service 控制器 + 客户端调用）随底分档位收编**一并删除**；原先关于「`@Get('rooms')` 声明顺序」的那条复核订正**随之作废**（该路径已不存在）。
 - `GET /api/rooms` → 返回 `RoomInfo[]`（§3.1）；`POST /api/rooms` → 返回 `RoomInfo`
 - `GET /api/records/mine` → 转发 **user-service**（「我的历史战绩」，**只本人**：JWT 验签（**不在白名单**）；`cursor`/`limit` query 按 R75 白名单透传 —— 网关**首次** GET query 透传，§7.6）。
+- `PUT /api/users/me` → 转发 **user-service**（玩家资料更新：`{ avatar?: string }`，2026-12-29 头像片；**只本人**：JWT 验签（**不在白名单**），`X-User-Id` 由网关注入；body 原样透传，白名单校验在 user-service）。
 - **对外保留** `GET /api/games/:roomCode`，但语义与内部 RPC 严格区分：它**必须鉴权**，且**只返回调用者的裁剪视图**（§6.4）。
   **实现上必须调用 §4.2 的 `game.view`（按 seat 裁剪）；严禁复用 `game.snapshot` 的返回值**——后者返回完整 `GameSession`（含三家手牌与底牌），复用会直接复现 S2/S8 的泄漏。对局的推进也不经过此路由：推进走 WS，服务间查询才用 `game.snapshot`。
   `[已实现]`（**S2/S8/R74**）：该路由**必须鉴权**（不在白名单里，匿名 401），且只返回调用者的裁剪视图 —— `game-service/src/game/game.controller.ts:55,62-68` 的座位**只**由 `X-User-Id` 定位（**不接受** `?seat=` 覆盖），`game.service.ts:214-222` 的 `getViewForUser` → `findSeatByUserId` + `buildPlayerView`。
@@ -1727,6 +1730,7 @@ MVP 不实现货币；机器人不计分，仅记录对局。虚拟经济隔离�
 | `bot:bound:{botId}`                       | String(JSON) `{ roomCode, seat, boundAt }` | robot-service                                 | 3600s                          | **绑定中**机器人的**反向索引**（N21）。存在的意义：池是**空闲**集合 ⇒ 绑定中的机器人**不在池里**，`ZRANGEBYSCORE` 扫不到，因此「`release` 丢失、机器人一直绑定」在**结构上**无法被发现。`bot:{botId}` 的视图                                                                                                                                           |
 | `room:{code}:bots`                        | **Hash**                                   | room-service                                  | 3600s                          | `field = seat` → **内部** `botId`；局终 `robot.release({ botIds })` 需要内部 id，而 `room:{code}:seats` 存的是**对外** `displayId`（§9.2 不可区分性）⇒ 绑定关系必须另存一张                                                                                                                                                                            |
 | `room:{code}:nicknames`                   | **Hash**                                   | room-service                                  | 3600s                          | `field = userId`（人类）/ `displayId`（机器人）→ 昵称；空串 = **已知无昵称**哨兵。机器人展示昵称由 `RoomStartService` 写入（2026-10-22 拟人昵称片），读侧 `buildRoomPlayers` 不区分人机                                                                                                                                                                     |
+| `room:{code}:avatars`                     | **Hash**                                   | room-service                                  | 3600s                          | 2026-12-29：`field = userId` → 预设头像 ID；空串 = **已知无头像**哨兵（`deleteRoom` 一并删除；旧 user-service 缺字段时不写以便重试）                                                                                                                                                                                                    |
 | `room:{code}:botnames:lock`               | **String**                                 | room-service                                  | **3s**                         | 机器人昵称分配短锁（`SET … EX 3 NX`）；只包住「读昵称 Hash → 分配 → HSETNX」；`deleteRoom` 不删它，靠 TTL 过期                                                                                                                                                                                                                                          |
 | `game:events`                             | pub/sub 频道                               | game-service → room-service                   | —                              | 对局结束事件                                                                                                                                                                                                                                                                                                                                           |
 | `config:changed`                          | pub/sub 频道                               | config-service → room-service / robot-service | —                              | **配置失效通知**（载荷 `{ keys }`）；消费侧收到即**重拉全量快照**（不做增量）；**丢消息由 60s 安全网兜底**（§7.5）                                                                                                                                                                                                                                     |

@@ -1040,6 +1040,7 @@ describe('login.vue 登录成功后重建会话', () => {
       phone: '13800000000',
       nickname: '',
       mustChangePassword: false,
+      avatar: '',
     });
     expect(useAuthStore().page).toBe('lobby');
   });

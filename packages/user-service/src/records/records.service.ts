@@ -21,9 +21,11 @@ import { DomainError } from '../http/errors';
  * 记录片 T6（规格 §2.3 / 设计 D4）：`GET /api/records/mine` 的**查询面**。
  *
  * ─── 口径（逐条对应规格/设计）────────────────────────────────────────────
- *  - **只本人**（C6）：`WHERE mine.user_id = ?` **等值写死**——身份只来自网关验签后注入的
+ *  - **行数据只本人**（C6）：`WHERE mine.user_id = ?` **等值写死**——身份只来自网关验签后注入的
  *    `X-User-Id`（控制器侧），本文件不接受任何客户端可控的过滤参数；别人的记录行
  *    **从不**出现在任何一次查询的结果里（负对照在 `records.query.test.ts`）。
+ *    例外：**聚合统计**（`getPlayerMahjongStats`：只计数、无原始行 / 无 PII）可查他人
+ *    （路径参数 `userId` 由控制器校验后传入）。
  *  - **keyset**（`ended_at DESC, id DESC`）：游标 = 服务端内编码的 `(ended_at, mine.id)`。
  *    页大小取 `limit + 1` 行判「还有下一页」；`nextCursor` 出自**本页最后一条**，
  *    终页（`hasMore=false`）为 `null`。
@@ -523,6 +525,40 @@ export class RecordsService {
       ? encodeRecordsCursor(bigintMs(last.ended_at), Number(last.mine_id))
       : null;
     return { items, nextCursor };
+  }
+
+  /** 玩家麻将战绩聚合（只计数，无原始行 / PII）：全量对局 + 净胜（score_change>0 且非 burn 花猪座）。 */
+  async getPlayerMahjongStats(userId: string): Promise<{ games: number; wins: number; maxFan: number | null }> {
+    const agg = (await this.dataSource.query(
+      'SELECT COUNT(*) AS games, ' +
+        'COALESCE(SUM(CASE WHEN p.score_change > 0 AND NOT JSON_CONTAINS(r.burn, JSON_OBJECT(\'seat\', p.seat)) THEN 1 ELSE 0 END), 0) AS wins, ' +
+        'MAX(p.fan) AS maxFanCol ' +
+        'FROM `game_record_players_mahjong` p JOIN `game_records_mahjong` r ON r.id = p.record_id ' +
+        'WHERE p.user_id = ?',
+      [userId],
+    )) as Array<Record<string, unknown>>;
+    const history = (await this.dataSource.query(
+      'SELECT hu_history FROM `game_record_players_mahjong` WHERE user_id = ? AND hu_history IS NOT NULL',
+      [userId],
+    )) as Array<Record<string, unknown>>;
+    const row = agg[0] ?? {};
+    const games = Math.max(0, Number(row.games ?? 0) || 0);
+    const wins = Math.max(0, Number(row.wins ?? 0) || 0);
+    let maxFan: number | null = null;
+    const bump = (v: unknown): void => {
+      const n = typeof v === 'number' ? v : Number(v);
+      if (v !== null && v !== undefined && v !== '' && Number.isFinite(n)) maxFan = maxFan === null ? n : Math.max(maxFan, n);
+    };
+    bump(row.maxFanCol);
+    for (const h of history) {
+      let parsed: unknown = h.hu_history;
+      if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch { continue; }
+      }
+      if (!Array.isArray(parsed)) continue;
+      for (const entry of parsed) if (entry && typeof entry === 'object') bump((entry as { fan?: unknown }).fan);
+    }
+    return { games, wins, maxFan };
   }
 
   /** 麻将 keyset 页面（`ended_at DESC, mine.id DESC`；`ended_at` 是 BIGINT 毫秒）。 */

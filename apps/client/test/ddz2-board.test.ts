@@ -133,8 +133,9 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     expect(seat.classes()).not.toContain('seat--horizontal');
     expect(seat.classes()).not.toContain('seat--hero');
     expect(seat.find('.seat__stack').exists()).toBe(true);
-    expect(seat.classes()).toContain('seat--identity');
+    expect(seat.classes().some((c) => c.startsWith('ftl-avatar-tone-'))).toBe(true);
     expect(seat.find('.seat__avatar-img').exists()).toBe(false);
+    expect(seat.find('.seat__avatar-initial').exists()).toBe(true);
     expect(seat.find('.seat__name').text()).toBe('对手');
     expect(seat.find('.seat__count-tile').text().trim()).toBe('2');
 
@@ -285,5 +286,15 @@ describe('DdzBoard 二人斗地主（竞技版）', () => {
     });
     expect(wrapper.findAll('.table__seat')).toHaveLength(2);
     expect(wrapper.find('.table__two-opp').exists()).toBe(false);
+  });
+
+  it('2 人座位透传 seatAvatars：合法预置 ID 渲染对应头像', () => {
+    const wrapper = mount(DdzBoard, {
+      props: props(ddz2View(), { seatAvatars: { 1: 'preset_04' } }),
+    });
+    const seat = wrapper.find('.table__two-opp .table__seat');
+    const img = seat.find('.seat__avatar-img');
+    expect(img.exists()).toBe(true);
+    expect(img.attributes('src')).toContain('/static/avatars/preset_04.png');
   });
 });

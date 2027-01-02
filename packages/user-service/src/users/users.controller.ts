@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { ErrCode } from '@fight-the-landlord/protocol';
+import { ErrCode, isAvatarPresetId } from '@fight-the-landlord/protocol';
 import { JwtAuthGuard } from '../auth/jwt.guard';
 import { AuthService } from '../auth/auth.service';
 import { UsersService } from './users.service';
@@ -95,19 +95,41 @@ export class AuthController {
   }
 }
 
+const USER_ID_HEADER = 'x-user-id';
+
+/**
+ * 玩家资料（2026-12-29）：身份只来自网关注入的 `X-User-Id`（§5.2，照 `RecordsController`
+ * 先例）；直连 3001 伪造头由 `main.ts` 的全局 `X-Internal-Token` 中间件挡住。
+ */
 @Controller('users')
-@UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('me')
-  async getMe(@Req() req: { user: { sub: string } }) {
-    return { code: ErrCode.OK, data: await this.usersService.getMe(req.user.sub) };
+  async getMe(@Headers(USER_ID_HEADER) userId?: string) {
+    if (typeof userId !== 'string' || userId.length === 0) {
+      throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
+    }
+    return { code: ErrCode.OK, data: await this.usersService.getMe(userId) };
   }
 
   @Put('me')
-  async updateProfile(@Req() req: { user: { sub: string } }, @Body() dto: UpdateProfileDto) {
-    await this.usersService.updateProfile(req.user.sub, dto);
+  async updateProfile(
+    @Headers(USER_ID_HEADER) userId: string | undefined,
+    @Body() dto: UpdateProfileDto,
+  ) {
+    if (typeof userId !== 'string' || userId.length === 0) {
+      throw httpException(ErrCode.UNAUTHENTICATED, 'X-User-Id header is required');
+    }
+    // 本路由只服务头像更新（2026-12-29）：nickname 未经注册同款校验，不接受修改（防绕过 trim/长度规则）。
+    if (dto.nickname !== undefined) {
+      throw httpException(ErrCode.BAD_PARAM, '仅支持更新头像');
+    }
+    // 显式校验（含 null/空串/非字符串）→ 10001 信封；不依赖 DTO 默认错误。
+    if (dto.avatar !== undefined && !isAvatarPresetId(dto.avatar)) {
+      throw httpException(ErrCode.BAD_PARAM, '头像无效');
+    }
+    await this.usersService.updateProfile(userId, dto);
     return { code: ErrCode.OK, data: null };
   }
 }

@@ -94,6 +94,7 @@ describe('restartGameSession（登录后用新令牌重建连接）', () => {
       phone: '13800000000',
       nickname: '',
       mustChangePassword: false,
+      avatar: '',
     });
 
     session.stopGameSession();

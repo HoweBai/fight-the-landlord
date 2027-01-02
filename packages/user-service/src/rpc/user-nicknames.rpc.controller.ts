@@ -2,6 +2,7 @@ import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   ErrCode,
+  normalizeAvatarId,
   RPC_PATTERNS,
   type UserNicknamesGetRequest,
   type UserNicknamesGetResponse,
@@ -47,11 +48,18 @@ export class UserNicknamesRpcController {
 
     try {
       const rows = await this.usersRepo.findNicknamesByIds(dto.userIds);
-      const byId = new Map(rows.map((row) => [row.id, row.nickname]));
+      const byId = new Map(rows.map((row) => [row.id, row]));
       return {
         ok: true,
         data: {
-          nicknames: dto.userIds.map((userId) => ({ userId, nickname: byId.get(userId) ?? null })),
+          nicknames: dto.userIds.map((userId) => {
+            const row = byId.get(userId);
+            return {
+              userId,
+              nickname: row?.nickname ?? null,
+              avatar: normalizeAvatarId(row?.avatar),
+            };
+          }),
         },
       };
     } catch (err) {

@@ -6,6 +6,7 @@
  */
 
 import type { GameType } from './game';
+import type { AvatarPresetId } from './avatar';
 import type { PdkRulesConfig } from './pdk/rules';
 import type { PdkPlayerView } from './pdk/types';
 import type { MahjongPlayerView } from './mahjong/types';
@@ -87,6 +88,11 @@ export interface RoomPlayer {
    * 客户端回落「玩家N」；不使用 `null`，沿用 `balance?` 的「缺省即无真值」惯例。
    */
   nickname?: string;
+  /**
+   * 预设头像（2026-12-29）：预置 ID 白名单（protocol `avatar.ts`）。**可选** —— 缺省 =
+   * 未知/未设/脏值（与 `nickname?` 同惯例），客户端回落首字+tone 头像。机器人无头像。
+   */
+  avatar?: AvatarPresetId;
 }
 
 /** 上一手牌。`keyRank` 为 **DouZero 编码**（`2` = 17），`length` 单位见玩法 §4.1。 */

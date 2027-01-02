@@ -7,12 +7,13 @@
  * `tingTiles` 等），客户端只做**展示性**选择与按钮禁用。
  *
  * v21 装配契约：
- *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 116×48 座位牌 + 四槽骑边角标 / 牌河固定环 19+N /
+ *  - 布局：`mahjongTableLayoutV21`（四家扇区 / 64×90 座位牌：头像 64 + 金币条 26；单字角标落在头像盒内 / 牌河固定环 19+N /
  *    听牌固定带 / 决策带只盖自家河 / 居中操作条复用决策带槽位）；
  *  - 牌河：claimed 过滤（`visibleDiscards`）后的可见数组 + 布局窗口字段；副露在 Board 兄弟层；
  *  - 手牌张数 = 实际渲染张数（`displayTiles` / `revealedHands`），`drawnSlot` 独立布尔；
  *  - 听牌只在 `play/claim/rob` 相位展示（exchange/lack 门控）；
- *  - 座位牌内只有头像/昵称/分数；缺/状态/庄/托四槽浮标按 `layout.cornerBadges` 贴角独立渲染；
+ *  - 座位牌内只有头像/金币（微乐风）；缺/状态/庄/托四槽浮标按 `layout.cornerBadges` 贴角独立渲染；
+ *  - 点击座位牌（或信息卡重试）emit `seat-info`（本组件不拉网络），信息卡贴 `mahjongSeatInfoAnchor`；
  *  - 提示（再点一次出牌 / 先打完X）移入 Hub 状态行，无 `.mj__hand-hint` 浮条；
  *  - 无新 JS 计时器。
  */
@@ -56,7 +57,14 @@ import {
 } from '../../../game/mahjong-claims';
 import { meldKey, parseMeldKey } from '../../../game/mahjong-keys';
 import { lackRecommendationOf } from '../../../game/mahjong-lack-recommend';
+import {
+  SEAT_INFO_CARD_H,
+  SEAT_INFO_CARD_W,
+  mahjongSeatInfoAnchor,
+} from '../../../game/mahjong-info-anchor';
+import type { SeatStatsState } from '../../../game/seat-stats';
 import MahjongSeatChip from './MahjongSeatChip.vue';
+import MahjongSeatInfoCard from './MahjongSeatInfoCard.vue';
 import MahjongHandBacks from './MahjongHandBacks.vue';
 import MahjongRiver from './MahjongRiver.vue';
 import MahjongHub from './MahjongHub.vue';
@@ -79,6 +87,12 @@ const props = defineProps<{
   roomCode: string | null;
   seatNames: Record<number, string>;
   balances: Array<number | null>;
+  /** 按座位的玩家预设头像 ID（缺省/非法回落首字） */
+  seatAvatars?: Record<number, string>;
+  /** 按座位的名册玩家 ID（缺省 = 无 ID，不请求战绩；仅用于信息卡判断可拉取性，不展示）。 */
+  seatIds?: Record<number, string>;
+  /** 按座位的玩家麻将战绩 UI 状态（信息卡底部三格）。 */
+  seatStats?: Record<number, SeatStatsState>;
   levelName: string | null;
 }>();
 
@@ -89,6 +103,8 @@ const emit = defineEmits<{
   (e: 'trustee', on: boolean): void;
   (e: 'more'): void;
   (e: 'leave'): void;
+  /** 打开座位信息卡 / 信息卡重试拉取战绩（页面接线决定是否请求）。 */
+  (e: 'seat-info', seat: number): void;
 }>();
 
 type Side = 'top' | 'left' | 'right' | 'self';
@@ -479,15 +495,28 @@ const fullRules = computed(() =>
     : '',
 );
 const rulesOpen = ref(false);
+/** 当前打开信息卡的座位（null = 未打开）；打开/重试均 emit `seat-info` 由页面拉战绩。 */
+const infoSeat = ref<number | null>(null);
+function openSeatInfo(seat: number): void {
+  if (props.settlementRevealed) return;
+  rulesOpen.value = false;
+  infoSeat.value = seat;
+  emit('seat-info', seat);
+}
+function closeSeatInfo(): void {
+  infoSeat.value = null;
+}
 watch(
   () => props.settlementRevealed,
   (on) => {
+    infoSeat.value = null;
     if (on) rulesOpen.value = false;
   },
 );
 watch(
   () => props.view?.roomCode,
   () => {
+    infoSeat.value = null;
     rulesOpen.value = false;
   },
 );
@@ -837,6 +866,33 @@ function relationLabelOf(side: Side): string {
 function seatBalance(seat: number): number | null {
   return props.balances[seat] ?? null;
 }
+/** 座位牌 / 信息卡昵称：自家固定「我」，其他家缺省「玩家{seat}」。 */
+function seatInfoName(seat: number): string {
+  if (seat === me.value) return props.seatNames[seat] || '我';
+  return props.seatNames[seat] || `玩家${seat}`;
+}
+/** 信息卡状态标签（按顺序：庄 / 缺 / 托管中 / 胡 / 听 / 已出局）。 */
+function seatStatusTags(seat: number): string[] {
+  const v = seatView(seat);
+  const tags: string[] = [];
+  if (seat === dealerSeat.value) tags.push('庄');
+  if (v.lackSuit !== null) tags.push(`缺${MAHJONG_SUIT_NAMES[v.lackSuit]}`);
+  if (v.trustee) tags.push('托管中');
+  if (v.huCount > 0) tags.push(v.huCount > 1 ? `胡×${v.huCount}` : '胡');
+  else if (v.declaredTing) tags.push('已报听');
+  else if (v.ting) tags.push('听');
+  if (v.isOut) tags.push('已出局');
+  return tags;
+}
+/** 座位牌根 aria-label：昵称 + 关系（自家省略）+ 千分位金币 + 状态标签。 */
+function seatCardAriaLabel(seat: number, side: Side): string {
+  const parts: string[] = [seatInfoName(seat)];
+  if (side !== 'self') parts.push(relationLabelOf(side));
+  const balance = seatBalance(seat);
+  if (balance !== null) parts.push(`金币 ${balance.toLocaleString('en-US')}`);
+  parts.push(...seatStatusTags(seat));
+  return parts.join('，');
+}
 
 const SEAT_DIRECTIONS = ['my', 'top', 'left', 'right'] as const;
 type Direction = (typeof SEAT_DIRECTIONS)[number];
@@ -853,6 +909,27 @@ function slotOf(seat: number): Side {
   if (seat === leftSeat.value) return 'left';
   return 'right';
 }
+
+/** 打开中的信息卡：贴座位牌外侧展开并夹在画布内（坐标 = layout 输出 px）。 */
+const infoCard = computed<{ seat: number; side: Side; rect: Rect } | null>(() => {
+  if (infoSeat.value === null) return null;
+  const seat = infoSeat.value;
+  const side = slotOf(seat);
+  // 卡片内部尺寸走 `--mj-u × --mj-hs`（layout.hud 最大 1.4），外框同步乘 hud，
+  // 否则窄画布（hud=1.4）时内容会撑满甚至裁切卡片。
+  const r2 = (n: number): number => Math.round(n * 100) / 100;
+  const cardW = r2(SEAT_INFO_CARD_W * layout.value.u * layout.value.hud);
+  const cardH = r2(SEAT_INFO_CARD_H * layout.value.u * layout.value.hud);
+  const rect = mahjongSeatInfoAnchor(
+    layout.value.seatPlates[side],
+    side,
+    cardW,
+    cardH,
+    canvas.value.width,
+    canvas.value.height,
+  );
+  return { seat, side, rect };
+});
 
 function seatActiveLevel(seat: number): 'strong' | 'line' | null {
   switch (phase.value) {
@@ -986,6 +1063,9 @@ function seatView(seat: number) {
   };
 }
 interface BadgeState {
+  /** 角标单字（万/筒/条）；牌桌色块只显示单字。 */
+  lackChar: string | null;
+  /** 全称（缺万/缺筒/缺条）；保留给 aria / 信息卡。 */
   lackText: string | null;
   lackKind: 'wan' | 'tong' | 'tiao' | null;
   statusText: string | null;
@@ -1014,6 +1094,7 @@ const badgesBySeat = computed<Record<number, BadgeState>>(() => {
       statusKind = 'ting';
     }
     out[seat] = {
+      lackChar: lackSuit === null ? null : MAHJONG_SUIT_NAMES[lackSuit],
       lackText: lackSuit === null ? null : `缺${MAHJONG_SUIT_NAMES[lackSuit]}`,
       lackKind: lackSuit === null ? null : SUIT_KINDS[lackSuit]!,
       statusText,
@@ -1028,6 +1109,7 @@ function chipProps(seat: number) {
   const v = seatView(seat);
   return {
     name: nameOf(seat),
+    avatar: props.seatAvatars?.[seat] ?? '',
     balance: seatBalance(seat),
     isMe: seat === me.value,
     isOut: v.isOut,
@@ -1424,7 +1506,7 @@ function onMeldPopDone(key: string) {
 
 <template>
   <view class="mj" :style="rootVars">
-    <view class="mj__felt">
+    <view class="mj__felt" aria-hidden="true">
       <view class="mj__felt-line" />
     </view>
 
@@ -1533,15 +1615,17 @@ function onMeldPopDone(key: string) {
           :data-plate="p.side"
           :side="p.side"
           :relation-label="relationLabelOf(p.side)"
+          :aria-label="seatCardAriaLabel(p.seat, p.side)"
           :style="rectStyle(layout.seatPlates[p.side])"
+          @click="openSeatInfo(p.seat)"
         />
         <text
-          v-if="badgesBySeat[p.seat].lackText"
+          v-if="badgesBySeat[p.seat].lackChar"
           :data-badge="`${p.side}-lack`"
           class="mj__badge mj__badge--lack"
           :class="`mj__badge--${badgesBySeat[p.seat].lackKind}`"
           :style="rectStyle(layout.cornerBadges[p.side].lack)"
-        >{{ badgesBySeat[p.seat].lackText }}</text>
+        >{{ badgesBySeat[p.seat].lackChar }}</text>
         <text
           v-if="badgesBySeat[p.seat].statusText"
           :data-badge="`${p.side}-status`"
@@ -1561,6 +1645,24 @@ function onMeldPopDone(key: string) {
           class="mj__badge mj__badge--trustee"
           :style="rectStyle(layout.cornerBadges[p.side].trustee)"
         >托</text>
+      </template>
+
+      <!-- 座位信息卡（点击座位牌打开；遮罩 z13 / 卡片 z14） -->
+      <template v-if="infoSeat !== null && infoCard">
+        <view class="mj__info-mask" @click="closeSeatInfo" />
+        <MahjongSeatInfoCard
+          class="mj-info-slot"
+          :style="rectStyle(infoCard.rect)"
+          :name="seatInfoName(infoSeat)"
+          :avatar="seatAvatars?.[infoSeat] ?? ''"
+          :balance="seatBalance(infoSeat)"
+          :relation-label="infoCard.side === 'self' ? '我' : relationLabelOf(infoCard.side)"
+          :status-tags="seatStatusTags(infoSeat)"
+          :stats="seatStats?.[infoSeat]"
+          :has-player-id="Boolean(seatIds?.[infoSeat])"
+          @close="closeSeatInfo"
+          @retry="emit('seat-info', infoSeat)"
+        />
       </template>
 
       <MahjongHub
@@ -1775,13 +1877,14 @@ function onMeldPopDone(key: string) {
   overflow: hidden;
 }
 
-/* —— 全屏绒面 + 全宽金线内框（v21 D1） —— */
+/* —— 全屏绒面 + 木框桌沿（纯 inset box-shadow）+ 全宽金线内框（v21 D1） —— */
 .mj__felt {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: radial-gradient(ellipse at 50% 46%, $ftl-color-mj-felt-1 0%, $ftl-color-mj-felt-2 46%, $ftl-color-mj-felt-3 100%);
+  box-shadow: inset 0 0 0 calc(12px * var(--mj-u, 1)) $ftl-color-mj-wood, inset 0 0 calc(24px * var(--mj-u, 1)) rgba($ftl-color-mj-wood-deep, 0.45);
 }
 .mj__felt-line {
   position: absolute;
@@ -1928,7 +2031,7 @@ function onMeldPopDone(key: string) {
   white-space: nowrap;
 }
 
-/* —— 分层：河/副露 1、座位牌/听牌带 2、角标 3、操作条/决策带 4、托管 6、弹层 10 —— */
+/* —— 分层：河/副露 1、座位牌/听牌带 2、角标 3、操作条/决策带 4、托管 6、弹层 10、信息卡 13/14 —— */
 .mj-river-slot {
   z-index: 1;
 }
@@ -1953,47 +2056,55 @@ function onMeldPopDone(key: string) {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: $ftl-hairline solid $ftl-color-mj-border;
-  border-radius: calc(9px * var(--mj-u, 1) * var(--mj-hs, 1));
+  border-radius: calc(6px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-size: calc(13px * var(--mj-u, 1) * var(--mj-hs, 1));
   font-weight: 700;
   line-height: 1;
-  letter-spacing: .5px;
   text-align: center;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .55);
   pointer-events: none;
 }
 .mj__badge--wan {
-  background: $ftl-color-mj-suit-wan;
-  border-color: $ftl-color-mj-badge-wan-border;
-  color: $ftl-color-mj-cream;
-}
-.mj__badge--tong {
-  background: $ftl-color-mj-suit-tong;
-  border-color: $ftl-color-mj-badge-tong-border;
-  color: $ftl-color-mj-cream;
+  background: $ftl-gf-vermilion;
+  color: $ftl-gf-ivory;
 }
 .mj__badge--tiao {
-  background: $ftl-color-mj-suit-tiao;
-  border-color: $ftl-color-mj-badge-tiao-border;
-  color: $ftl-color-mj-cream;
+  background: $ftl-gf-jade;
+  color: $ftl-gf-ivory;
 }
-.mj__badge--hu,
+.mj__badge--tong {
+  background: $ftl-gf-azure-deep;
+  color: $ftl-gf-ivory;
+}
 .mj__badge--dealer {
-  background: linear-gradient($ftl-color-mj-status, $ftl-color-mj-gold);
-  border-color: $ftl-color-mj-edge;
-  color: $ftl-color-mj-ink;
-}
-.mj__badge--ting {
-  background: $ftl-color-mj-ting;
-  border-color: $ftl-color-mj-ting-border;
-  color: $ftl-color-mj-cream;
+  background: $ftl-gf-gold;
+  color: $ftl-gf-ink-on-gold;
 }
 .mj__badge--trustee {
-  background: $ftl-color-mj-badge-muted;
-  border-color: $ftl-color-mj-border;
-  color: $ftl-color-mj-badge-muted-text;
+  background: $ftl-gf-azure-deep;
+  color: $ftl-gf-ivory;
+}
+.mj__badge--hu {
+  background: $ftl-gf-gold;
+  color: $ftl-gf-ink-on-gold;
+}
+.mj__badge--ting {
+  background: $ftl-gf-jade;
+  color: $ftl-gf-ivory;
+}
+.mj__badge--status {
+  font-size: calc(12px * var(--mj-u, 1) * var(--mj-hs, 1));
+}
+
+/* —— 座位信息卡（遮罩透传点击关闭；卡片 z 高于遮罩） —— */
+.mj__info-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  background: transparent;
+}
+.mj-info-slot {
+  z-index: 14;
 }
 
 .mj__ting {

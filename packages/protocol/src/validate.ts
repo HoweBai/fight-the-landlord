@@ -11,6 +11,7 @@
  */
 
 import { isValidDouZeroCard } from './codec';
+import { isAvatarPresetId } from './avatar';
 import { GAME_TYPES } from './game-types';
 import {
   CLIENT_MESSAGE_TYPES,
@@ -1260,6 +1261,9 @@ function assertRoomPlayer(v: unknown, path: string): asserts v is RoomPlayer {
   assertStr(v.id, `${path}.id`);
   assertNum(v.seat, `${path}.seat`);
   if (v.nickname !== undefined) assertStr(v.nickname, `${path}.nickname`);
+  if (v.avatar !== undefined && !isAvatarPresetId(v.avatar)) {
+    throw new ProtocolError(`${path}.avatar is not a preset avatar id`);
+  }
 }
 
 /** 服务端**发送前**调用。违反契约即抛错，让 bug 在服务端就暴露。 */
