@@ -189,7 +189,7 @@
     2. reject：预读 `SELECT_REFUND_TARGET_SQL`（读失败未 claim、行留原态、异常上抛——保持不变）；`target === null` ⇒ `stateConflict(refundNo, 'reject', { confirmUnknownRisk })`。
     3. 判定预读 `lastError`：`casMiss = isRefundCasMissMarker(lastError)`；`unknown = isRefundUnknownMarker(lastError)`；`confirm = request?.confirmUnknownRisk === true`。
        - 若 `unknown && !confirm`：调用 `stateConflict(refundNo, 'reject', { confirmUnknownRisk: false })`（读最新状态/文案；不 claim、不 rb；并发已变更则泛化 15009）。
-       - 若 `unknown && confirm` 且 **D1b=强制 note**：`note === null`（空串经 `normalizeNote` 归一为 null）⇒ `DomainError(ErrCode.BAD_PARAM, '驳回命中 unknown: 标记须填写核对说明（note 非空）')`（在 claim 前；行保持原态；文案 pinned）。若 D1b=可空则跳过。
+       - 若 `unknown && confirm` 且 **D1b=强制 note**：`note === null || note.trim() === ''` ⇒ `DomainError(ErrCode.BAD_PARAM, '驳回命中 unknown: 标记须填写核对说明（note 非空）')`（在 claim 前；行保持原态；文案 pinned）。**注意 `normalizeNote` 不 trim、不把空串归一为 null（只对 undefined/null 返回 null）**——不得写成 `note === null` 单条件（计划审查 #8）；测试钉 `note` 缺失/`''`/`'   '` 三态均 400。若 D1b=可空则跳过。
     4. claim：`confirm ? REFUND_REJECT_CLAIM_UNKNOWN_CONFIRMED_SQL : REFUND_REJECT_CLAIM_SQL`；affected !==1 ⇒ `stateConflict(refundNo, 'reject', { confirmUnknownRisk: confirm })`。
        - 说明（审查 M1）：`confirm===true` 是管理员显式断言（已核渠道），**允许** claim SQL 放行 `unknown:%`（包括预读后才写入的 unknown 标记）；`cas_miss:%` 在任何 confirm 下仍被排除（并发写入 cas_miss ⇒ claim 0 ⇒ stateConflict 返回 cas_miss 15009 文案）。补 hook 测试钉住。
     5. `paymentRefundTotal.labels('rejected').inc()`。
@@ -330,7 +330,7 @@
     export const DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL =
       "UPDATE risk_actions SET detail = ? WHERE id = ? AND user_id = ? AND action = 'unbind_clear'";
     ```
-  - 辅助 `insertIdOf(result)`（审查 H6）：安全正整数（number 或纯数字串；0/负数/非安全整数/缺失 ⇒ null + warn `unbind clear audit insert result missing insertId`，不抛）；INSERT 结果 `affectedRows` 若在场且非 1 ⇒ 同样视为缺失（warn 跳过 UPDATE）。UPDATE 后校验 `affectedRows===1`，否则 warn `unbind marker clear audit outcome update affected 0 rows for userId=... (outcome stays attempted)`（不翻错，保留 attempted）。
+  - 辅助 `insertIdOf(result): number | null`（审查 H6/计划审查 #3）：接受安全正整数 number 或严格 `/^[1-9]\d*$/` 数字串（归一为 number）；0/负数/非安全整数/缺失/INSERT `affectedRows` 在场且非 1 ⇒ null + warn `unbind clear audit insert result missing insertId`，不抛。**本地定义 `affectedRowsOf(result): number`**（user-service 该文件无现成 helper；接受非负整数 number 或 `/^\d+$/` 数字串归一，非法/缺失抛 `${context}：驱动未返回 affectedRows...` 形态）供 UPDATE 后校验 `affectedRows===1`；否则 warn `unbind marker clear audit outcome update affected 0 rows for userId=... (outcome stays attempted)`（不翻错，保留 attempted）。
   - `clearUnbindMarkerByAdmin(userId, actor)`：
     1. `readUnbindMarker`；`!readFailed && existing===null` ⇒ no-op 返回（零审计零 DEL，不变）。
     2. `detailBase = { previousDeviceId: existing?.deviceId ?? null, readFailed }`；INSERT params `[userId, actor, JSON.stringify({ ...detailBase, outcome: 'attempted' })]`（INSERT 抛错直接上抛 500，零 DEL，不变）。
@@ -372,7 +372,7 @@
     - `admin/index.html` 财务→对账孤儿区保持 DOM id（`#rec-orphans-fresh/btn/export-btn/counts/box`）；`admin/app.js` 新增门面 `canOrphanRead()`（`['super_admin','operator','finance'].includes(roleOf())`；UI 门面非安全边界，服务端 policy 才是闸）；`loadFinance` 中按门面隐藏按钮（`#rec-orphans-btn`/`#rec-orphans-export-btn`）并由 `loadFinOrphans()` 在无权限时不发请求、显示「当前角色无权查看孤儿对账」；对 403 也显示同一提示（防旧网关/权限变更）；`resetFinance` 清空并复位按钮显隐/提示；**`verify-admin-static.mjs:2317` 精确断言从 `loadFinanceBody.includes('loadFinOrphans();')` 迁移为「条件门面调用 + 角色判断 + 无权限文案」**（有意迁移，非弱化）。
     - `scripts/verify-admin-static.mjs` 更新其余精确断言（孤儿控件/`loadFinOrphans`/`orphansQuery`/门面/403 文案/`resetFinance`）；`admin-players-probe.mjs` 增加 finance/viewer 角色进财务视图的运行时断言（viewer 不请求 orphan、无导出按钮、显示无权限文案；finance/operator 可请求；按探针现有 `makeDom` 机制；若新增轻量探针须运行报告）；`admin-config-tabs-probe.mjs` 保持通过。
   - 网关 `gateway.controller.ts` 路由不变（转发 currency-service；`WALLET_ORPHANS_QUERY_KEYS` 不变）；`gateway.controller.test.ts` 路由/转发保持；权限在 `admin-policy.test.ts` 测（如已有假定 P8 的转发/权限用例同步迁移）。
-  - `tools/conformance/src/slices/slice-19-admin-rbac-audit.ts`（**审查 M3 定稿**）：G5 增加真实 HTTP 断言——`GET /api/admin/wallet/reconcile/orphans` 与 `.csv?includeFresh=true` 对 super_admin/finance/operator ⇒ 200、viewer ⇒ 403（含 `includeFresh` 查询串、`.csv`）；G12 针脚保持并补门面/无权限文案；`npm -C tools/conformance test`/lint；真栈权威轮登记。
+  - `tools/conformance/src/slices/slice-19-admin-rbac-audit.ts`（**审查 M3 定稿**）：G5 增加真实 HTTP 断言——`GET /api/admin/wallet/reconcile/orphans` 与 `.csv?includeFresh=true` 对 super_admin/finance/operator ⇒ 200、viewer ⇒ 403（CSV 用 `fetchCsvRaw`/`csvByteChecks` 需传 `filenamePrefix='orphan-reconcile'` 与表头数组；viewer 403 只断 status）；**G12 门面/无权限文案针脚移到 Task 10 与 app.js 同提交**（避免 Task 9 提交后真栈 slice-19 G12 必红）；`npm -C tools/conformance test`/lint；真栈权威轮登记。
   - 文档（**审查 L4 锚点**）：`docs/design.md` §7.1/§7.2/§10.1（policy 面/端点权限/四角色矩阵 `:1361` 若涉及）；`first-deploy.md` 孤儿段（`:1179` 附近；`:1000` viewer 角色描述）改注记「第十五批起 P8→super_admin|operator|finance，viewer 403/不可见；旧网关滚动窗口残余（先滚网关并等旧 ReplicaSet 归零或接受窗口）」；`admin/admin-finance.controller.ts:412` 注释（读面全角色→本端点角色）；payment/currency docs 若涉及；`deviation-ledger.md`；旧 batch14 spec 注记。
 - **面板/导出（D8=①）**：不改接口字段/查询参数/CSV 列/文件名/limit/includeFresh 语义；无自动刷新；无只读审计；只读不自动清理/不改钱包/不自动回滚资金。保留 `loadFinOrphans` 容忍 `{}`/缺字段；若 D7=② 仅加角色门面/403 提示；`resetFinance` 清空保持；**审查 L5**：文档/面板提示写明「CSV 与页面同 query 固定 `limit=50`/类，非全量；需更多请走接口 `limit`（≤200）或只读 SQL」。
 - **口径收尾/测试**：现有 `orphan-reconcile-admin.test.ts` 保持（SQL pinned/真 Nest/CSV/参数校验/无写语句/严格读）；若 D7=② 增加网关 policy 测试 + UI 静态闸/探针；无实体/SQL/响应变化。
@@ -404,7 +404,7 @@
       ```
       **先写侧车、后写主键**（Lua 执行无交错，但脚本中途错误不回滚已写；先侧车失败则主键仍 legacy，下次重试可覆盖侧车；主键写失败概率极低且主键仍 legacy 一致）。
     - 调用条件：`acquirePendingRegistration` 主键解析为 legacy JSON（`raw` 非 UUID）且合法；`redis` 类型放宽为 `Pick<Redis,'get'|'set'> & Partial<Pick<Redis,'eval'>>`（真实 ioredis 有 eval；测试 fake 可提供/省略，缺失时跳过归一化保持旧行为——**不破坏既有 `{get,set}` 单元测试**）。`sidecarJsonOrEmpty`：legacy `grant !== null`（含 0）⇒ `encodePendingGrantSnapshot(userId, grant)`；`grant === null` ⇒ `''`（不写侧车，沿用 batch13 语义：grant 0/null 不固化）。
-    - 返回 1：主键变 UUID、侧车快照（若 grant 非 null）；返回 `{userId, grant, storedValue: encodePendingUserId(userId)}`（`storedValue` 为新主键 UUID，后续 freeze/clear 期望值随新值；grant 非 null 不重冻结；grant null 后续首 apply 前 freeze 写侧车）。
+    - 返回 1：主键变 UUID、侧车快照（若 grant 非 null）；**若 `parsed.grant === null` 必须调用 `readSidecarGrant(redis, phone, parsed.userId, logger)` 取既有侧车 grant（batch14 已冻结但主键仍 legacy JSON 的滚动遗留；不得因归一化丢掉侧车 grant，计划审查阻断 #1）**；返回 `{userId, grant, storedValue: encodePendingUserId(userId)}`（`storedValue` 为新主键 UUID，后续 freeze/clear 期望值随新值；grant 非 null/侧车有值不重冻结；grant null 后续首 apply 前 freeze 写侧车）。
     - 返回 0 或 eval 抛错（含 EVAL 响应丢失）：**重新 `redis.get(mainKey)`**（独立 try/catch）：
       - 当前为合法 UUID ⇒ 按当前 UUID+侧车解析（`readSidecarGrant` 失败仅 grant null warn）并返回 `{userId, grant, storedValue: currentUuid}`（避免陈旧 legacy 期望导致 freeze/clear 永不命中；若 legacy grant 非 null 但并发归一化侧车未写，按 grant null 走当前配置——登记极窄残余）；
       - 当前仍为 legacy JSON 且合法 ⇒ 返回按当前值解析（`storedValue: currentRaw`）；
