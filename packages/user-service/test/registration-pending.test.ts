@@ -5,6 +5,7 @@ import {
   COMPARE_AND_DELETE_LUA,
   FREEZE_PENDING_GRANT_LUA,
   FREEZE_PENDING_GRANT_RETRY_DELAYS_MS,
+  NORMALIZE_LEGACY_PENDING_LUA,
   REGISTER_PENDING_GRANT_KEY_PREFIX,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
@@ -29,7 +30,7 @@ function makeLogger() {
 }
 
 describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键）', () => {
-  it('常量与键形状：前缀/TTL/三条 Lua 逐字；sha256(phone.trim()) 侧车键不重叠于主键精确值', () => {
+  it('常量与键形状：前缀/TTL/四条 Lua 逐字；sha256(phone.trim()) 侧车键不重叠于主键精确值', () => {
     expect(REGISTER_PENDING_KEY_PREFIX).toBe('register:pending:');
     expect(REGISTER_PENDING_GRANT_KEY_PREFIX).toBe('register:pending:grant:');
     expect(REGISTER_PENDING_TTL_MS).toBe(600_000);
@@ -39,8 +40,12 @@ describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键
     expect(FREEZE_PENDING_GRANT_LUA).toBe(
       "local cur = redis.call('get', KEYS[1]); if cur ~= ARGV[1] then return 0 end; local ttl = redis.call('pttl', KEYS[1]); if ttl <= 0 then return 0 end; redis.call('set', KEYS[2], ARGV[2], 'PX', ttl); return 1",
     );
+    expect(FREEZE_PENDING_GRANT_RETRY_DELAYS_MS).toEqual([100, 300]);
     expect(CLEAR_PENDING_REGISTRATION_LUA).toBe(
       "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 else return 0 end",
+    );
+    expect(NORMALIZE_LEGACY_PENDING_LUA).toBe(
+      "local cur = redis.call('get', KEYS[1]); if cur ~= ARGV[1] then return 0 end; local ttl = redis.call('pttl', KEYS[1]); if ttl <= 0 then return 0 end; if ARGV[3] ~= '' then redis.call('set', KEYS[2], ARGV[3], 'PX', ttl) end; redis.call('set', KEYS[1], ARGV[2], 'PX', ttl); return 1",
     );
     const phone = ' 13800000001 ';
     const hash = createHash('sha256').update('13800000001').digest('hex');
@@ -292,6 +297,189 @@ describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键
       expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
         'registration pending userId unavailable',
       );
+    }
+  });
+
+  it('acquirePendingRegistration（第十五批）：legacy JSON 主键归一化——先侧车后主键、grant 0/null/侧车保留、0/异常重读当前 UUID、回退旧值、无 eval 跳过', async () => {
+    const phone = '13800000001';
+    const logger = makeLogger();
+    const mainKey = registerPendingKey(phone);
+    const grantKey = registerPendingGrantKey(phone);
+
+    // ① legacy grant=100：eval 成功 ⇒ 主键 UUID；不调 set；不读侧车；参数逐字（先侧车后主键由脚本保证）
+    {
+      const raw = encodePendingValue(FIXED_UUID, 100);
+      const get = vi.fn(async (k: string) => (k === mainKey ? raw : null));
+      const set = vi.fn(async () => 'OK');
+      const evalMock = vi.fn(async () => 1);
+      await expect(
+        acquirePendingRegistration({ get, set, eval: evalMock } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 100, storedValue: FIXED_UUID });
+      expect(evalMock).toHaveBeenCalledWith(
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        mainKey,
+        grantKey,
+        raw,
+        FIXED_UUID,
+        encodePendingGrantSnapshot(FIXED_UUID, 100),
+      );
+      expect(set).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalledWith(grantKey);
+    }
+    // ② legacy grant=0：含 0 写侧车快照；返回 grant 0
+    {
+      const raw = encodePendingValue(FIXED_UUID, 0);
+      const get = vi.fn(async (k: string) => (k === mainKey ? raw : null));
+      const set = vi.fn(async () => 'OK');
+      const evalMock = vi.fn(async () => 1);
+      await expect(
+        acquirePendingRegistration({ get, set, eval: evalMock } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 0, storedValue: FIXED_UUID });
+      expect(evalMock).toHaveBeenCalledWith(
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        mainKey,
+        grantKey,
+        raw,
+        FIXED_UUID,
+        encodePendingGrantSnapshot(FIXED_UUID, 0),
+      );
+    }
+    // ③ legacy grant=null + 既有匹配侧车 100：归一化不覆盖侧车（sidecar=''），返回侧车 grant 100（阻断 #1）
+    {
+      const raw = encodePendingValue(FIXED_UUID, null);
+      const sidecar = encodePendingGrantSnapshot(FIXED_UUID, 100);
+      const get = vi.fn(async (k: string) =>
+        k === mainKey ? raw : k === grantKey ? sidecar : null,
+      );
+      const set = vi.fn(async () => 'OK');
+      const evalMock = vi.fn(async () => 1);
+      await expect(
+        acquirePendingRegistration({ get, set, eval: evalMock } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 100, storedValue: FIXED_UUID });
+      expect(evalMock).toHaveBeenCalledWith(
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        mainKey,
+        grantKey,
+        raw,
+        FIXED_UUID,
+        '',
+      );
+      expect(get).toHaveBeenCalledWith(grantKey);
+    }
+    // ④ grant=null + 侧车 mismatch ⇒ grant null + warn
+    {
+      const raw = encodePendingValue(FIXED_UUID, null);
+      const get = vi.fn(async (k: string) =>
+        k === mainKey ? raw : k === grantKey ? encodePendingGrantSnapshot(OTHER_UUID, 100) : null,
+      );
+      const evalMock = vi.fn(async () => 1);
+      logger.warn.mockClear();
+      const got = await acquirePendingRegistration(
+        { get, set: vi.fn(async () => 'OK'), eval: evalMock } as any,
+        phone,
+        logger,
+      );
+      expect(got).toEqual({ userId: FIXED_UUID, grant: null, storedValue: FIXED_UUID });
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
+        'snapshot invalid; ignored',
+      );
+    }
+    // ⑤ eval 返回 0 + 重读已是 UUID（并发归一化）⇒ 返回当前 UUID+侧车 grant
+    {
+      const raw = encodePendingValue(FIXED_UUID, null);
+      const sidecar = encodePendingGrantSnapshot(FIXED_UUID, 100);
+      const get = vi
+        .fn()
+        .mockResolvedValueOnce(raw)
+        .mockResolvedValueOnce(FIXED_UUID)
+        .mockResolvedValueOnce(sidecar);
+      const evalMock = vi.fn(async () => 0);
+      await expect(
+        acquirePendingRegistration(
+          { get, set: vi.fn(async () => 'OK'), eval: evalMock } as any,
+          phone,
+          logger,
+        ),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 100, storedValue: FIXED_UUID });
+    }
+    // ⑥ eval 抛错 + 重读已是 UUID（EVAL 响应丢失后的成功态）⇒ 按归一化返回（不误报失败）
+    {
+      const raw = encodePendingValue(FIXED_UUID, 100);
+      const sidecar = encodePendingGrantSnapshot(FIXED_UUID, 100);
+      let mainGets = 0;
+      const getSeq = vi.fn(async (k: string) => {
+        if (k === grantKey) return sidecar;
+        if (k !== mainKey) return null;
+        mainGets += 1;
+        return mainGets === 1 ? raw : FIXED_UUID;
+      });
+      const evalMock = vi.fn(async () => {
+        throw new Error('response lost');
+      });
+      await expect(
+        acquirePendingRegistration(
+          { get: getSeq, set: vi.fn(async () => 'OK'), eval: evalMock } as any,
+          phone,
+          logger,
+        ),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 100, storedValue: FIXED_UUID });
+    }
+    // ⑦ eval 返回 0 + 重读仍 legacy ⇒ 旧值返回（含 grant 直接复用；不 set）
+    {
+      const raw = encodePendingValue(FIXED_UUID, 50);
+      const get = vi.fn(async (k: string) => (k === mainKey ? raw : null));
+      const set = vi.fn(async () => 'OK');
+      const evalMock = vi.fn(async () => 0);
+      await expect(
+        acquirePendingRegistration({ get, set, eval: evalMock } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 50, storedValue: raw });
+      expect(set).not.toHaveBeenCalled();
+    }
+    // ⑧ eval 抛错 + 重读抛错 ⇒ warn + 回退旧值（不阻断）
+    {
+      const raw = encodePendingValue(FIXED_UUID, 50);
+      let mainGets = 0;
+      const get = vi.fn(async (k: string) => {
+        if (k !== mainKey) return null;
+        mainGets += 1;
+        if (mainGets > 1) throw new Error('reread failed');
+        return raw;
+      });
+      const evalMock = vi.fn(async () => {
+        throw new Error('eval down');
+      });
+      logger.warn.mockClear();
+      await expect(
+        acquirePendingRegistration(
+          { get, set: vi.fn(async () => 'OK'), eval: evalMock } as any,
+          phone,
+          logger,
+        ),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 50, storedValue: raw });
+      expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
+        'normalize skipped',
+      );
+    }
+    // ⑨ 无 eval 的既有 fake ⇒ 跳过归一化（旧行为）
+    {
+      const raw = encodePendingValue(FIXED_UUID, 50);
+      const get = vi.fn(async (k: string) => (k === mainKey ? raw : null));
+      await expect(
+        acquirePendingRegistration({ get, set: vi.fn(async () => 'OK') } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 50, storedValue: raw });
+    }
+    // ⑩ UUID 主键不触发 normalize
+    {
+      const sidecar = encodePendingGrantSnapshot(FIXED_UUID, 100);
+      const get = vi.fn(async (k: string) => (k === mainKey ? FIXED_UUID : k === grantKey ? sidecar : null));
+      const evalMock = vi.fn(async () => 1);
+      await expect(
+        acquirePendingRegistration({ get, set: vi.fn(async () => 'OK'), eval: evalMock } as any, phone, logger),
+      ).resolves.toEqual({ userId: FIXED_UUID, grant: 100, storedValue: FIXED_UUID });
+      expect(evalMock).not.toHaveBeenCalled();
     }
   });
 

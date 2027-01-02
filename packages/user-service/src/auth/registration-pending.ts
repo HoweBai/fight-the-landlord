@@ -26,9 +26,12 @@ import type { Redis } from 'ioredis';
  * - `grant` 仅在**首次即将调用 apply 前**经 `FREEZE_PENDING_GRANT_LUA`（2 keys）冻结到侧车并保留主键
  *   剩余 TTL；bind 失败或 `grant=0` 不冻结（不固化冷启 0）；已冻结/legacy JSON 含 grant 时沿用；
  * - 清理 `CLEAR_PENDING_REGISTRATION_LUA`（2 keys：主键==expected 时删主键+侧车）；失败 warn（TTL 兜底）；
+ * - 第十五批：`freezePendingGrant` eval 异常有限重试（延迟 [100,300]ms、最多 3 次；返回 0 不重试；失败仍只 warn 不阻断）；
+ *   legacy JSON 主键经 `NORMALIZE_LEGACY_PENDING_LUA` 归一化为纯 UUID（先侧车后主键、保留剩余 TTL；grant=null 时
+ *   保留既有匹配侧车 grant；0/异常重读当前值裁决，失败回退旧值不阻断）；
  * - 残余（见 spec §5 S3）：主键/侧车非原子（侧车写失败仅 warn ⇒ 用当前 grant，后续配置变更可能 14002）、
  *   旧 pod 不读侧车（滚动窗口内 grant 变更 14002）、旧 pod 只删主键残留侧车至 TTL（userId mismatch 忽略）、
- *   legacy JSON 主键、TTL 外/改码异代理/孤儿绑定钱包、冻结失败退化、旧 pod 只删主键残留侧车、真库未跑。
+ *   TTL 外/改码异代理/孤儿绑定钱包、冻结失败退化、旧 pod 只删主键残留侧车、归一化并发/响应丢失极窄残余、真库未跑。
  */
 export const REGISTER_PENDING_KEY_PREFIX = 'register:pending:';
 /** 第十四批：grant 快照侧车键前缀（注意与主键前缀重叠；读取只用精确键名，测试/运维过滤须区分）。 */
@@ -50,6 +53,14 @@ export const FREEZE_PENDING_GRANT_LUA =
 /** 清理主键+侧车（第十四批 2-key）：仅当主键当前值==expected 时同时删除主键与侧车键。 */
 export const CLEAR_PENDING_REGISTRATION_LUA =
   "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 else return 0 end";
+
+/**
+ * legacy JSON 主键归一化（第十五批 2-key）：主键当前值仍为 expected 且 PTTL>0 时，
+ * 先把 grant 快照写入侧车（ARGV[3] 非空时），再把主键改为纯 UUID，两者均保留剩余 TTL。
+ * 先侧车后主键：脚本中途失败时主键仍为 legacy，下次重试可覆盖侧车；不会有「主键 UUID 但侧车未写」半迁移。
+ */
+export const NORMALIZE_LEGACY_PENDING_LUA =
+  "local cur = redis.call('get', KEYS[1]); if cur ~= ARGV[1] then return 0 end; local ttl = redis.call('pttl', KEYS[1]); if ttl <= 0 then return 0 end; if ARGV[3] ~= '' then redis.call('set', KEYS[2], ARGV[3], 'PX', ttl) end; redis.call('set', KEYS[1], ARGV[2], 'PX', ttl); return 1";
 
 /** 第十五批：freeze eval 异常时的有限重试延迟（无新配置键；最多 3 次尝试 = 首试 + 2 重试）。 */
 export const FREEZE_PENDING_GRANT_RETRY_DELAYS_MS: readonly number[] = [100, 300];
@@ -176,7 +187,7 @@ async function readSidecarGrant(
 
 /** 读取/建立本手机号待完成注册记录；仅主键 GET 异常 fail-open（返回新 UUID 不写，侧车失败不改 userId）。 */
 export async function acquirePendingRegistration(
-  redis: Pick<Redis, 'get' | 'set'>,
+  redis: Pick<Redis, 'get' | 'set'> & Partial<Pick<Redis, 'eval'>>,
   phone: string,
   logger: Pick<Logger, 'warn'>,
 ): Promise<PendingRegistration> {
@@ -233,6 +244,54 @@ export async function acquirePendingRegistration(
     return { userId: fresh, grant: null, storedValue: value };
   }
 
+  if (!UUID_RE.test(existing) && typeof redis.eval === 'function') {
+    const grantKey = registerPendingGrantKey(phone);
+    const sidecarPayload =
+      parsed.grant !== null ? encodePendingGrantSnapshot(parsed.userId, parsed.grant) : '';
+    let normalized = false;
+    try {
+      const res = await redis.eval(
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        key,
+        grantKey,
+        existing,
+        parsed.userId,
+        sidecarPayload,
+      );
+      normalized = Number(res) === 1;
+    } catch (err) {
+      logger.warn(
+        `registration pending legacy normalize failed; re-reading current value: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    if (normalized) {
+      // 归一化成功且 legacy grant null 时保留既有匹配侧车 grant（batch14 遗留场景）。
+      const grant = parsed.grant ?? (await readSidecarGrant(redis, phone, parsed.userId, logger));
+      return { userId: parsed.userId, grant, storedValue: parsed.userId };
+    }
+    // 返回 0 或 eval 异常（含 EVAL 响应丢失）：重读主键当前实际值裁决。
+    try {
+      const current = await redis.get(key);
+      if (typeof current === 'string') {
+        const curParsed = parsePendingValue(current);
+        if (curParsed !== null) {
+          const grant =
+            curParsed.grant ?? (await readSidecarGrant(redis, phone, curParsed.userId, logger));
+          return { userId: curParsed.userId, grant, storedValue: current };
+        }
+      }
+    } catch (err) {
+      logger.warn(
+        `registration pending legacy normalize re-read failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    logger.warn('registration pending legacy normalize skipped; using legacy value');
+  }
   if (parsed.grant !== null) {
     return { userId: parsed.userId, grant: parsed.grant, storedValue: existing };
   }

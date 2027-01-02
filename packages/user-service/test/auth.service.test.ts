@@ -6,6 +6,7 @@ import { createCapturingSink, createRedactingLogger } from '@fight-the-landlord/
 import {
   CLEAR_PENDING_REGISTRATION_LUA,
   FREEZE_PENDING_GRANT_LUA,
+  NORMALIZE_LEGACY_PENDING_LUA,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
   encodePendingGrantSnapshot,
@@ -126,6 +127,19 @@ function fakeRedis() {
       return 0;
     }),
     eval: vi.fn(async (script: string, _numKeys: number, ...rest: unknown[]) => {
+      if (script === NORMALIZE_LEGACY_PENDING_LUA) {
+        const [mainKeyRaw, grantKeyRaw, expectedRaw, newMainRaw, sidecarRaw] = rest.map(String) as string[];
+        const entry = live(mainKeyRaw);
+        if (!entry || entry.value !== expectedRaw) return 0;
+        const ttl = entry.expiresAt === null ? -1 : entry.expiresAt - now;
+        if (ttl <= 0) return 0;
+        // 第十五批：先侧车后主键；保留剩余 TTL。
+        if (sidecarRaw !== '') {
+          store.set(grantKeyRaw, { value: sidecarRaw, expiresAt: entry.expiresAt });
+        }
+        store.set(mainKeyRaw, { value: newMainRaw, expiresAt: entry.expiresAt });
+        return 1;
+      }
       if (script === FREEZE_PENDING_GRANT_LUA) {
         const [mainKeyRaw, grantKeyRaw, expectedRaw, newRaw] = rest.map(String) as string[];
         const entry = live(mainKeyRaw);
@@ -2147,7 +2161,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
     });
 
-    it('legacy JSON 主键含 grant（batch13 遗留）⇒ 直接复用同 userId/冻结 grant，不重冻结；success 按原 JSON 期望值 2-key 清理', async () => {
+    it('legacy JSON 主键含 grant（batch13 遗留）⇒ 归一化为 UUID（不改 grant，不重冻结）；clear 期望新 UUID 并删两键', async () => {
       const phone = '13800009035';
       const fixed = '11111111-2222-4333-8444-555555555555';
       const legacy = encodePendingValue(fixed, 100);
@@ -2160,6 +2174,18 @@ describe('AuthService（§5.1 / §7.2）', () => {
       expect(res.user.id).toBe(fixed);
       expect(currency.apply).toHaveBeenCalledTimes(1);
       expect(currency.apply.mock.calls[0]![0].entries).toEqual([{ ownerId: fixed, delta: 100 }]);
+      const normalizeCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] === NORMALIZE_LEGACY_PENDING_LUA,
+      );
+      expect(normalizeCall).toEqual([
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
+        legacy,
+        fixed,
+        encodePendingGrantSnapshot(fixed, 100),
+      ]);
       expect(
         redisMock.eval.mock.calls.some((c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA),
       ).toBe(false);
@@ -2171,13 +2197,13 @@ describe('AuthService（§5.1 / §7.2）', () => {
         2,
         registerPendingKey(phone),
         registerPendingGrantKey(phone),
-        legacy,
+        fixed,
       ]);
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
       expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
     });
 
-    it('legacy JSON 主键 grant:null ⇒ 首次 apply 前折叠侧车（expected=原 JSON），重试沿用侧车，success 按原 JSON 2-key 清理', async () => {
+    it('legacy JSON 主键 grant:null ⇒ 归一化 UUID（先写主键），首次 apply 前 freeze 2-key 写侧车（expected=新 UUID），clear 期望新 UUID', async () => {
       const phone = '13800009036';
       const fixed = '11111111-2222-4333-8444-555555555555';
       const legacy = encodePendingValue(fixed, null);
@@ -2188,12 +2214,24 @@ describe('AuthService（§5.1 / §7.2）', () => {
       repo.create.mockRejectedValueOnce(new Error('db down'));
 
       await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
-      const p1 = pendingOf(phone, { allowLegacyJson: true });
+      const p1 = pendingOf(phone);
       expect(p1?.userId).toBe(fixed);
-      expect(p1?.mainIsUuid).toBe(false);
-      expect(p1?.raw).toBe(legacy);
+      expect(p1?.mainIsUuid).toBe(true);
+      expect(p1?.raw).toBe(fixed);
       expect(p1?.grant).toBe(100);
       expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(fixed, 100));
+      const normalizeCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] === NORMALIZE_LEGACY_PENDING_LUA,
+      );
+      expect(normalizeCall).toEqual([
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
+        legacy,
+        fixed,
+        '',
+      ]);
       const freezeCall = redisMock.eval.mock.calls.find(
         (c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA,
       );
@@ -2202,7 +2240,7 @@ describe('AuthService（§5.1 / §7.2）', () => {
         2,
         registerPendingKey(phone),
         registerPendingGrantKey(phone),
-        legacy,
+        fixed,
         encodePendingGrantSnapshot(fixed, 100),
       ]);
 
@@ -2221,7 +2259,55 @@ describe('AuthService（§5.1 / §7.2）', () => {
         2,
         registerPendingKey(phone),
         registerPendingGrantKey(phone),
+        fixed,
+      ]);
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
+    });
+
+    it('legacy JSON grant:null + 既有匹配侧车 100 ⇒ 归一化保留侧车 grant（不得覆盖/按当前配置重冻结）', async () => {
+      const phone = '13800009037';
+      const fixed = '11111111-2222-4333-8444-555555555555';
+      const legacy = encodePendingValue(fixed, null);
+      configCache.signupGrant.mockReturnValue(200);
+      await redisMock.set(registerPendingKey(phone), legacy, 'PX', REGISTER_PENDING_TTL_MS);
+      await redisMock.set(
+        registerPendingGrantKey(phone),
+        encodePendingGrantSnapshot(fixed, 100),
+        'PX',
+        REGISTER_PENDING_TTL_MS,
+      );
+      redisMock.eval.mockClear();
+      currency.apply.mockResolvedValueOnce(APPLY_DATA as any);
+
+      const res = await service.register(baseDto(phone) as any);
+      expect(res.user.id).toBe(fixed);
+      expect(currency.apply).toHaveBeenCalledTimes(1);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual([{ ownerId: fixed, delta: 100 }]);
+      const normalizeCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] === NORMALIZE_LEGACY_PENDING_LUA,
+      );
+      expect(normalizeCall).toEqual([
+        NORMALIZE_LEGACY_PENDING_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
         legacy,
+        fixed,
+        '',
+      ]);
+      expect(
+        redisMock.eval.mock.calls.some((c: unknown[]) => c[0] === FREEZE_PENDING_GRANT_LUA),
+      ).toBe(false);
+      const clearCall = redisMock.eval.mock.calls.find(
+        (c: unknown[]) => c[0] === CLEAR_PENDING_REGISTRATION_LUA,
+      );
+      expect(clearCall).toEqual([
+        CLEAR_PENDING_REGISTRATION_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
+        fixed,
       ]);
       expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
       expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
