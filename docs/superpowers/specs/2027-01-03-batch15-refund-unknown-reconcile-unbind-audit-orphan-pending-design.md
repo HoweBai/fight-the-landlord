@@ -142,10 +142,21 @@
 | **D6** | S2 | 清除审计 detail 是否增 outcome | **① detail 增 `outcome: attempted|cleared|del_failed`**：先 INSERT attempted（失败 500 不 DEL）→ DEL → 按 insertId 二次 UPDATE detail；UPDATE 失败 warn 保留 attempted；无表结构/事务/协议/响应变化（200 `{ok:true}` 固定）；无标记 no-op 不变 | ② 维持现状 + 文档登记；若涉及管理面响应/协议/审计动作/管理字段变更须另拍板（本推荐不新增协议/动作） |
 | **D7** | S3 | 孤儿只读端点权限（当前 P8 viewer 可读 ownerId/余额） | **② 收窄 `super_admin|operator|finance`**：新增 policy 条目（精确路径、置 P8 前；viewer 403；`.csv` 同）；**有意迁移** P8 既有测试与 `verify-admin-static` 断言；测试/文档/slice-19 G5/静态闸/管理 UI 角色门面同步；滚动窗口旧网关仍 P8（接受并文档化，建议先滚网关/排空旧 pod） | ① 保持 P8 任意已认证（与既有 `GET /api/admin/wallet/reconcile` 同面；viewer 可读）；③ 其他用户指定（如 `super_admin|finance`；滚动窗口残余同样登记） |
 | **D8** | S3 | 孤儿面板/导出是否需要自动刷新/查询参数/CSV 列变更/只读审计 | **① 维持只读现状**（不改接口字段/查询参数/CSV 列；无自动刷新/无只读审计；若 D7=② 仅补角色门面/403 提示与文档/静态闸/探针；文档/面板提示明确 CSV 同 query 固定 `limit=50` 非全量；只读不自动清理/不改资金） | ② 自动刷新；③ UI 暴露 limit/includeFresh 查询参数；④ CSV 列变更/全量导出；⑤ 只读审计（均需用户明确批准；涉及接口/协议/权限变化先问） |
-| **D9** | S3 | pending 侧车滚动治理范围（可多选） | **①+②**：① `freezePendingGrant` 异常有限重试（≤3 次/`[100,300]ms`/不新增配置键/不阻断注册/warn/可注入 sleep/测试迁移明确）；② 旧 pod 滚动升级守卫/排空/部署顺序/可检测手段文档（按实际 `maxUnavailable:0,maxSurge:1` 重叠窗口；不改键/协议/manifests 除非另批） | ③ legacy JSON 主键归一化（按 §3.3.2 修订稿：先侧车后主键、0/异常重读当前值、含 0 grant、旧 pod 兼容矩阵、EVAL 响应丢失/契约测试；**需用户明确选择**）；④ 仅文档登记；不得改 actionId/TTL/GET 不续期/不双发/不误释放码；不得新增 Redis 键/配置键/协议除非用户拍板 |
+| **D9** | S3 | pending 侧车滚动治理范围（可多选） | **用户裁决：①+②+③ 全部实施**（① `freezePendingGrant` 异常有限重试；② 旧 pod 滚动文档/排空/部署顺序按实际 `maxUnavailable:0,maxSurge:1`；③ legacy JSON 主键归一化按 §3.3.2 修订稿：先侧车后主键、0/异常重读当前 UUID、含 0 grant、旧 pod 兼容矩阵、EVAL 响应丢失/契约测试） | ④ 仅文档未选（不作为独立选项，含于 ②/③ 文档）；不得改 actionId/TTL/GET 不续期/不双发/不误释放码；不得新增 Redis 键/配置键/协议 |
 | **D10** | 跨片 | 任何未获拍板项一律不做（尤其新协议字段/新端点/新审计动作/新告警规则/新 Redis 键/新 policy 条目/新配置键）；孤儿自动清理/自动回滚资金不做 | 严格执行 | 残余如实写入 §5 与台账 |
 
-**用户裁决记录**：待 `AskUserQuestion` 后回填（本行完成后修订 spec）。
+**用户裁决记录（2027-01-03，AskUserQuestion 三轮，全部按推荐/明示选项）**：
+- D1：**② 显式确认字段 + 原子守卫**（`confirmUnknownRisk?: boolean`；未确认 unknown 驳回 409/15009 行保持原态；确认后走 confirmed claim + inline rb；管理页强警示）。
+- D1b：**强制 `note` 非空**（unknown+confirm+空 note ⇒ 400 借 10001；复用 `review_note`，无迁移/新协议字段）。
+- D2：**A 不新增人工终态/对账手柄**（维持 runbook/只读 SQL/管理页只读筛选 + D1 守卫；恢复判据文档化）。
+- D3（技术项）：**A 调用点安全包**（本体严格；apply/review/扫描 ⑥⑦⑧ 容错 error 日志；口径不变）。
+- D4：**B 扩展现有 gauge/告警增三态**（`rejected_cas_miss`/`rejected_unknown`/`approved_unknown_stale`；规则仍 47 条 = 44 类；`rejecting_no_marker` 由 `PaymentFundOpStalled` 覆盖）。
+- D5：**① 单段 Lua 原子读**（保持空串/pttl 失败等既有语义；无新键）。
+- D6：**① 清除审计 detail 增 `outcome`**（attempted→cleared/del_failed；INSERT→DEL→UPDATE；无表结构/协议/响应变化；200 `{ok:true}` 不变）。
+- D7：**② 收窄 `super_admin|operator|finance`**（新增 policy 条目置 P8 前；有意迁移 P8 测试与静态闸；UI 角色门面；slice-19 G5 真 HTTP 权限断言；滚动旧网关窗口接受并文档化）。
+- D8：**① 维持孤儿面板/导出只读现状**（无自动刷新/查询参数/CSV 列变更/只读审计；文档/提示写明 CSV 同 query limit=50 非全量）。
+- D9（多选）：**①+②+③** 全部实施——① `freezePendingGrant` 异常有限重试（`[100,300]ms`/最多 3 次/不阻断/失败 warn）；② 旧 pod 滚动文档/排空/部署顺序（实际 `maxUnavailable:0,maxSurge:1`）；③ legacy JSON 主键归一化（先侧车后主键 Lua、0/异常重读当前 UUID、含 0 grant、旧 pod 兼容矩阵、EVAL 响应丢失/契约测试）。
+- 未拍板项按 D10 不做（无新配置键/错误码/DB 迁移/pub-sub/成长功能；无自动清理/自动回滚资金/自动重退/自动改终态）。
 
 ---
 
