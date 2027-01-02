@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { Logger, Module, ValidationPipe, type DynamicModule, type INestApplication } from '@nestjs/common';
+import { Module, ValidationPipe, type DynamicModule, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AddressInfo } from 'node:net';
 import type { Redis } from 'ioredis';
@@ -118,7 +118,7 @@ const READ_AUTH = { 'x-admin': '1' };
 
 @Module({})
 class OrphanProbeModule {
-  static wiring(db: FakeOrphanDb, svc: ReconcileService): DynamicModule {
+  static wiring(svc: ReconcileService): DynamicModule {
     return {
       module: OrphanProbeModule,
       controllers: [AdminFinanceController],
@@ -177,7 +177,7 @@ beforeAll(async () => {
     {} as Redis,
     { reconcileIntervalMs: () => 3_600_000 } as unknown as ConfigCacheService,
   );
-  app = await NestFactory.create(OrphanProbeModule.wiring(ctx.db, ctx.svc), { logger: false });
+  app = await NestFactory.create(OrphanProbeModule.wiring(ctx.svc), { logger: false });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.setGlobalPrefix('api');
   await app.listen(0, '127.0.0.1');
