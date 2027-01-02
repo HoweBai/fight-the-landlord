@@ -51,6 +51,14 @@ export const FREEZE_PENDING_GRANT_LUA =
 export const CLEAR_PENDING_REGISTRATION_LUA =
   "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[1]); redis.call('del', KEYS[2]); return 1 else return 0 end";
 
+/** 第十五批：freeze eval 异常时的有限重试延迟（无新配置键；最多 3 次尝试 = 首试 + 2 重试）。 */
+export const FREEZE_PENDING_GRANT_RETRY_DELAYS_MS: readonly number[] = [100, 300];
+
+export interface FreezePendingGrantOptions {
+  /** 可注入 sleep（测试断言延迟序列且不真实等待；生产默认 setTimeout）。 */
+  sleep?: (ms: number) => Promise<void>;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRANT_MAX = 1_000_000;
 
@@ -234,6 +242,8 @@ export async function acquirePendingRegistration(
 
 /**
  * 首次即将调用 apply 前冻结 grant 快照（写入侧车键，保留主键剩余 TTL；主键值不变）。
+ * 第十五批：eval 异常时有限重试（延迟 `[100,300]ms`，最多 3 次尝试）；返回 0（值变/无 TTL）不重试。
+ * 全部失败只 warn 不阻断注册（用当前 grant；后续配置变更可能 14002，残余登记）。
  * 返回实际应作为 clear 期望值的 storedValue（成功/跳过/失败均为主键值 expectedValue）。
  */
 export async function freezePendingGrant(
@@ -243,26 +253,39 @@ export async function freezePendingGrant(
   expectedValue: string,
   grant: number,
   logger: Pick<Logger, 'warn'>,
+  opts: FreezePendingGrantOptions = {},
 ): Promise<{ frozen: boolean; storedValue: string }> {
   const newValue = encodePendingGrantSnapshot(userId, grant);
-  try {
-    const res = await redis.eval(
-      FREEZE_PENDING_GRANT_LUA,
-      2,
-      registerPendingKey(phone),
-      registerPendingGrantKey(phone),
-      expectedValue,
-      newValue,
-    );
-    if (Number(res) === 1) return { frozen: true, storedValue: expectedValue };
-    logger.warn('registration pending grant freeze skipped (value changed or missing TTL)');
-    return { frozen: false, storedValue: expectedValue };
-  } catch (err) {
-    logger.warn(
-      `registration pending grant freeze failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return { frozen: false, storedValue: expectedValue };
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const maxAttempts = FREEZE_PENDING_GRANT_RETRY_DELAYS_MS.length + 1;
+  let lastMessage = 'unknown error';
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (attempt > 1) {
+      await sleep(FREEZE_PENDING_GRANT_RETRY_DELAYS_MS[attempt - 2]!);
+    }
+    try {
+      const res = await redis.eval(
+        FREEZE_PENDING_GRANT_LUA,
+        2,
+        registerPendingKey(phone),
+        registerPendingGrantKey(phone),
+        expectedValue,
+        newValue,
+      );
+      if (Number(res) === 1) return { frozen: true, storedValue: expectedValue };
+      logger.warn('registration pending grant freeze skipped (value changed or missing TTL)');
+      return { frozen: false, storedValue: expectedValue };
+    } catch (err) {
+      lastMessage = err instanceof Error ? err.message : String(err);
+      if (attempt < maxAttempts) {
+        logger.warn(
+          `registration pending grant freeze attempt failed (attempt=${attempt}/${maxAttempts}, will retry): ${lastMessage}`,
+        );
+      }
+    }
   }
+  logger.warn(`registration pending grant freeze failed after ${maxAttempts} attempts: ${lastMessage}`);
+  return { frozen: false, storedValue: expectedValue };
 }
 
 /** create 成功后按当前期望值删除 pending 主键+侧车（主键==expected 才同时删两者；失败只 warn，TTL 兜底）。 */

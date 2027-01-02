@@ -4,6 +4,7 @@ import {
   CLEAR_PENDING_REGISTRATION_LUA,
   COMPARE_AND_DELETE_LUA,
   FREEZE_PENDING_GRANT_LUA,
+  FREEZE_PENDING_GRANT_RETRY_DELAYS_MS,
   REGISTER_PENDING_GRANT_KEY_PREFIX,
   REGISTER_PENDING_KEY_PREFIX,
   REGISTER_PENDING_TTL_MS,
@@ -294,19 +295,22 @@ describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键
     }
   });
 
-  it('freezePendingGrant：2-key Lua 参数逐字；返回 1 冻结（storedValue 仍主键值）；0 skip / 异常 failed', async () => {
+  it('freezePendingGrant（第十五批）：2-key Lua 参数逐字；异常有限重试 [100,300] 最多 3 次；0 skip 不重试；成功/failed', async () => {
+    expect(FREEZE_PENDING_GRANT_RETRY_DELAYS_MS).toEqual([100, 300]);
     const logger = makeLogger();
     const phone = '13800000001';
     const mainKey = registerPendingKey(phone);
     const grantKey = registerPendingGrantKey(phone);
     const expected = FIXED_UUID;
     const frozen = encodePendingGrantSnapshot(FIXED_UUID, 100);
+    const sleep = vi.fn(async (_ms: number) => undefined);
 
     const evalMock = vi.fn(async () => 1);
     const redis = { eval: evalMock } as any;
     await expect(
-      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger, { sleep }),
     ).resolves.toEqual({ frozen: true, storedValue: expected });
+    expect(evalMock).toHaveBeenCalledTimes(1);
     expect(evalMock).toHaveBeenCalledWith(
       FREEZE_PENDING_GRANT_LUA,
       2,
@@ -316,24 +320,65 @@ describe('registration-pending（第十四批：主键纯 UUID + grant 侧车键
       frozen,
     );
     expect(logger.warn).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
 
+    // 返回 0（值变/无 TTL）：确定性 ⇒ 不重试（只 1 次调用 + skipped warn）
+    evalMock.mockClear();
+    logger.warn.mockClear();
     evalMock.mockResolvedValueOnce(0);
     await expect(
-      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger, { sleep }),
     ).resolves.toEqual({ frozen: false, storedValue: expected });
-    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(evalMock).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
     expect(String(logger.warn.mock.calls[0]![0])).toContain(
       'registration pending grant freeze skipped',
     );
 
+    // 首败再成：调用 2 次，重试前等 100ms
+    evalMock.mockClear();
     logger.warn.mockClear();
-    evalMock.mockRejectedValueOnce(new Error('eval down'));
+    sleep.mockClear();
+    evalMock.mockRejectedValueOnce(new Error('eval down once'));
     await expect(
-      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger),
-    ).resolves.toEqual({ frozen: false, storedValue: expected });
-    expect(String(logger.warn.mock.calls[0]![0])).toContain(
-      'registration pending grant freeze failed',
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger, { sleep }),
+    ).resolves.toEqual({ frozen: true, storedValue: expected });
+    expect(evalMock).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls.map((c: unknown[]) => c[0])).toEqual([100]);
+    expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).toContain(
+      'registration pending grant freeze attempt failed',
     );
+    expect(logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n')).not.toContain(
+      'failed after 3 attempts',
+    );
+
+    // 两败后第三次成：延迟 [100,300]
+    evalMock.mockClear();
+    sleep.mockClear();
+    evalMock.mockRejectedValueOnce(new Error('e1')).mockRejectedValueOnce(new Error('e2'));
+    await expect(
+      freezePendingGrant(redis, phone, FIXED_UUID, expected, 100, logger, { sleep }),
+    ).resolves.toEqual({ frozen: true, storedValue: expected });
+    expect(evalMock).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((c: unknown[]) => c[0])).toEqual([100, 300]);
+
+    // 三败：调用 3 次、延迟 [100,300]、failed after 3 attempts、返回 frozen false
+    {
+      const alwaysFail = vi.fn(async () => {
+        throw new Error('eval down always');
+      });
+      sleep.mockClear();
+      logger.warn.mockClear();
+      const redisFail = { eval: alwaysFail } as any;
+      await expect(
+        freezePendingGrant(redisFail, phone, FIXED_UUID, expected, 100, logger, { sleep }),
+      ).resolves.toEqual({ frozen: false, storedValue: expected });
+      expect(alwaysFail).toHaveBeenCalledTimes(3);
+      expect(sleep.mock.calls.map((c: unknown[]) => c[0])).toEqual([100, 300]);
+      const warns = logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(warns).toContain('registration pending grant freeze failed after 3 attempts');
+      expect(warns).toContain('eval down always');
+    }
   });
 
   it('clearPendingUserId：2-key Lua 按主键原值比较同时删主键+侧车；异常只 warn 不抛', async () => {

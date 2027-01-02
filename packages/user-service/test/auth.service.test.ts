@@ -1987,6 +1987,44 @@ describe('AuthService（§5.1 / §7.2）', () => {
       }
     });
 
+    it('freeze eval 首败再成（第十五批有限重试）：第 2 次冻结成功写侧车，重试复用同 grant/UUID，成功后清两键', async () => {
+      const phone = '13800009031';
+      configCache.signupGrant.mockReturnValue(100);
+      repo.create.mockRejectedValueOnce(new Error('db down'));
+      let freezeCalls = 0;
+      await withFakeEval(
+        async (orig, script, n, ...rest) => {
+          if (script === FREEZE_PENDING_GRANT_LUA) {
+            freezeCalls += 1;
+            if (freezeCalls === 1) throw new Error('freeze transient');
+          }
+          return orig(script, n, ...rest);
+        },
+        async () => {
+          await expect(service.register(baseDto(phone) as any)).rejects.toThrow('db down');
+        },
+      );
+      expect(freezeCalls).toBe(2);
+      const p1 = pendingOf(phone);
+      expect(p1?.userId).toMatch(UUID_LIKE);
+      expect(p1?.grant).toBe(100);
+      expect(p1?.sidecarRaw).toBe(encodePendingGrantSnapshot(p1!.userId, 100));
+      expect(currency.apply).toHaveBeenCalledTimes(1);
+      expect(currency.apply.mock.calls[0]![0].entries).toEqual([
+        { ownerId: p1!.userId, delta: 100 },
+      ]);
+
+      configCache.signupGrant.mockReturnValue(200);
+      const res = await service.register(baseDto(phone) as any);
+      expect(res.user.id).toBe(p1?.userId);
+      expect(currency.apply).toHaveBeenCalledTimes(2);
+      expect(currency.apply.mock.calls[1]![0].entries).toEqual([
+        { ownerId: p1!.userId, delta: 100 },
+      ]);
+      expect(redisMock.peek(registerPendingKey(phone))).toBeNull();
+      expect(redisMock.peek(registerPendingGrantKey(phone))).toBeNull();
+    });
+
     it('freeze 返回 0 ⇒ 仍按当前 grant apply + skip warn + 成功后清理', async () => {
       const phone = '13800009024';
       configCache.signupGrant.mockReturnValue(100);
