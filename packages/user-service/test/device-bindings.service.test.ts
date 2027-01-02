@@ -15,6 +15,7 @@ import {
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
   DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL,
+  DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL,
   READ_UNBIND_MARKER_LUA,
   RISK_UNBIND_TTL_MS,
   riskBindingKey,
@@ -42,6 +43,9 @@ function makeDataSource(script: {
   onInsert?: (userId: string, deviceId: string) => void;
   onDelete?: (userId: string) => void;
   failClearAudit?: Error | null;
+  clearAuditInsertResult?: unknown;
+  failClearAuditUpdate?: Error | null;
+  clearAuditUpdateResult?: unknown;
 }) {
   const queries: Array<{ sql: string; params: unknown[] }> = [];
   let selectIndex = 0;
@@ -63,7 +67,11 @@ function makeDataSource(script: {
     if (sql === DEVICE_UNBIND_AUDIT_INSERT_SQL) return { affectedRows: 1 };
     if (sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL) {
       if (script.failClearAudit) throw script.failClearAudit;
-      return { affectedRows: 1 };
+      return script.clearAuditInsertResult ?? { affectedRows: 1, insertId: 101 };
+    }
+    if (sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL) {
+      if (script.failClearAuditUpdate) throw script.failClearAuditUpdate;
+      return script.clearAuditUpdateResult ?? { affectedRows: 1 };
     }
     throw new Error(`未预期的 SQL：${sql}`);
   };
@@ -482,6 +490,7 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
       expect(JSON.parse(String(ds.queries[0]!.params[2]))).toEqual({
         previousDeviceId: null,
         readFailed: true,
+        outcome: 'attempted',
       });
       expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
     } finally {
@@ -489,8 +498,10 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
     }
   });
 
-  it('clearUnbindMarkerByAdmin：有标记先审计后 DEL；无标记 no-op；readFailed 审计+DEL；DEL 失败 warn；审计失败不 DEL', async () => {
-    // 有标记：审计在 DEL 之前；只 DEL risk:unbind。
+  it('clearUnbindMarkerByAdmin：有标记先审计后 DEL，insertId 回填 outcome；无标记 no-op；readFailed/DEL 失败/审计失败/UPDATE 失败/warn', async () => {
+    const logsOf = (spy: { mock: { calls: unknown[][] } }): string =>
+      spy.mock.calls.map((c) => String(c[0])).join('\n');
+    // 有标记：INSERT(attempted) → DEL → UPDATE(cleared)；只 DEL risk:unbind。
     {
       const ds = makeDataSource({});
       const redis = fakeRedis({
@@ -498,17 +509,29 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
       });
       const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
       await svc.clearUnbindMarkerByAdmin('u1', 'admin-a');
-      expect(ds.queries.map((q) => q.sql)).toEqual([DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL]);
-      const params = ds.queries[0]!.params as unknown[];
-      expect(params[0]).toBe('u1');
-      expect(params[1]).toBe('admin-a');
-      expect(JSON.parse(String(params[2]))).toEqual({ previousDeviceId: 'dev-old-1234', readFailed: false });
+      expect(ds.queries.map((q) => q.sql)).toEqual([
+        DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL,
+        DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL,
+      ]);
+      const insertParams = ds.queries[0]!.params as unknown[];
+      expect(insertParams[0]).toBe('u1');
+      expect(insertParams[1]).toBe('admin-a');
+      expect(JSON.parse(String(insertParams[2]))).toEqual({
+        previousDeviceId: 'dev-old-1234',
+        readFailed: false,
+        outcome: 'attempted',
+      });
+      expect(ds.queries[1]!.params[0]).toBe(
+        JSON.stringify({ previousDeviceId: 'dev-old-1234', readFailed: false, outcome: 'cleared' }),
+      );
+      expect(ds.queries[1]!.params[1]).toBe(101);
+      expect(ds.queries[1]!.params[2]).toBe('u1');
       expect(redis.eval).toHaveBeenCalledWith(READ_UNBIND_MARKER_LUA, 1, riskUnbindKey('u1'));
       expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
       expect(redis.set).not.toHaveBeenCalled();
       expect(redis.publish).not.toHaveBeenCalled();
     }
-    // 无标记：幂等 no-op（零审计/零 DEL）。
+    // 无标记：幂等 no-op（零审计/零 DEL/零 UPDATE）。
     {
       const ds = makeDataSource({ selectResults: [] });
       const redis = fakeRedis();
@@ -517,7 +540,7 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
       expect(ds.queries).toHaveLength(0);
       expect(redis.del).not.toHaveBeenCalled();
     }
-    // readFailed（eval 抛错）：审计 readFailed:true + 仍 DEL。
+    // readFailed（eval 抛错）：INSERT readFailed:true → DEL → UPDATE cleared。
     {
       const ds = makeDataSource({});
       const redis = fakeRedis({
@@ -532,13 +555,19 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
         expect(JSON.parse(String(ds.queries[0]!.params[2]))).toEqual({
           previousDeviceId: null,
           readFailed: true,
+          outcome: 'attempted',
+        });
+        expect(JSON.parse(String(ds.queries[1]!.params[0]))).toEqual({
+          previousDeviceId: null,
+          readFailed: true,
+          outcome: 'cleared',
         });
         expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
       } finally {
         warn.mockRestore();
       }
     }
-    // DEL 抛错：只 warn 不抛（审计已写）。
+    // DEL 抛错：只 warn 不抛（审计已写；outcome=del_failed）。
     {
       const ds = makeDataSource({});
       const redis = fakeRedis({
@@ -551,13 +580,14 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
       const warn = vi.spyOn(info(svc), 'warn').mockImplementation(() => undefined);
       try {
         await expect(svc.clearUnbindMarkerByAdmin('u1', 'admin-a')).resolves.toBeUndefined();
-        expect(ds.queries).toHaveLength(1);
-        expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain('unbind marker clear failed');
+        expect(ds.queries).toHaveLength(2);
+        expect(JSON.parse(String(ds.queries[1]!.params[0])).outcome).toBe('del_failed');
+        expect(logsOf(warn)).toContain('unbind marker clear failed');
       } finally {
         warn.mockRestore();
       }
     }
-    // 审计失败：抛错且零 DEL。
+    // 审计失败：抛错且零 DEL/零 UPDATE。
     {
       const ds = makeDataSource({ failClearAudit: new Error('audit down') });
       const redis = fakeRedis({
@@ -566,6 +596,62 @@ describe('DeviceBindingsService 解绑标记读取与管理清除（第十四批
       const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
       await expect(svc.clearUnbindMarkerByAdmin('u1', 'admin-a')).rejects.toThrow('audit down');
       expect(redis.del).not.toHaveBeenCalled();
+      expect(
+        ds.queries.some((q) => q.sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL),
+      ).toBe(false);
+    }
+    // UPDATE 抛错/0 行/非法 affectedRows：warn 不抛、审计保留 attempted、仍 200 语义。
+    for (const [inject, expectWarn] of [
+      [{ failClearAuditUpdate: new Error('update down') }, 'outcome update failed'],
+      [{ clearAuditUpdateResult: { affectedRows: 0 } }, 'affected 0 rows'],
+      [{ clearAuditUpdateResult: {} }, 'outcome update failed'],
+    ] as const) {
+      const ds = makeDataSource(inject);
+      const redis = fakeRedis({ eval: vi.fn(async () => [1, 'dev-old-1234', 5000, 1, '']) });
+      const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+      const warn = vi.spyOn(info(svc), 'warn').mockImplementation(() => undefined);
+      try {
+        await expect(svc.clearUnbindMarkerByAdmin('u1', 'admin-a')).resolves.toBeUndefined();
+        expect(JSON.parse(String(ds.queries[0]!.params[2])).outcome).toBe('attempted');
+        expect(logsOf(warn)).toContain(expectWarn);
+      } finally {
+        warn.mockRestore();
+      }
+    }
+    // insertId 数字串归一为 number；'1' affectedRows 通过
+    {
+      const ds = makeDataSource({
+        clearAuditInsertResult: { affectedRows: 1, insertId: '101' },
+        clearAuditUpdateResult: { affectedRows: '1' },
+      });
+      const redis = fakeRedis({ eval: vi.fn(async () => [1, 'dev-old-1234', 5000, 1, '']) });
+      const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+      await svc.clearUnbindMarkerByAdmin('u1', 'admin-a');
+      expect(ds.queries[1]!.params[1]).toBe(101);
+    }
+    // 缺/非法 insertId（0/'0'/缺失/affectedRows 0）：warn 跳过 UPDATE，仍 DEL。
+    for (const insertResult of [
+      {},
+      { affectedRows: 1 },
+      { affectedRows: 1, insertId: 0 },
+      { affectedRows: 1, insertId: -1 },
+      { affectedRows: 1, insertId: '0' },
+      { affectedRows: 0, insertId: 101 },
+    ] as const) {
+      const ds = makeDataSource({ clearAuditInsertResult: insertResult });
+      const redis = fakeRedis({ eval: vi.fn(async () => [1, 'dev-old-1234', 5000, 1, '']) });
+      const svc = new DeviceBindingsService(ds.dataSource as any, redis, makeConfig() as any);
+      const warn = vi.spyOn(info(svc), 'warn').mockImplementation(() => undefined);
+      try {
+        await expect(svc.clearUnbindMarkerByAdmin('u1', 'admin-a')).resolves.toBeUndefined();
+        expect(logsOf(warn)).toContain('missing insertId');
+        expect(redis.del).toHaveBeenCalledWith(riskUnbindKey('u1'));
+        expect(
+          ds.queries.some((q) => q.sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL),
+        ).toBe(false);
+      } finally {
+        warn.mockRestore();
+      }
     }
   });
 });

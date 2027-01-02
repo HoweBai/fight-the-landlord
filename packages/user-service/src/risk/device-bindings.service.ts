@@ -44,9 +44,48 @@ export const DEVICE_BINDING_LOCK_SELECT_SQL =
 export const DEVICE_UNBIND_AUDIT_INSERT_SQL =
   "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'device_unbind', ?, NULL, NULL, ?)";
 
-/** 管理面清除解绑标记审计（第十四批：`action='unbind_clear'`，12 字符 ≤ varchar(16)；detail `{previousDeviceId, readFailed}`）。 */
+/** 管理面清除解绑标记审计（第十四批：`action='unbind_clear'`，12 字符 ≤ varchar(16)；detail `{previousDeviceId, readFailed, outcome}`）。 */
 export const DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL =
   "INSERT INTO risk_actions (user_id, action, actor, reason, review_id, detail) VALUES (?, 'unbind_clear', ?, NULL, NULL, ?)";
+
+/** 第十五批：清除审计结果回填（按 INSERT 返回 id 更新 detail；不改表结构/事务语义；服务端同请求受控例外）。 */
+export const DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL =
+  "UPDATE risk_actions SET detail = ? WHERE id = ? AND user_id = ? AND action = 'unbind_clear'";
+
+function positiveInsertId(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+function insertIdOf(result: unknown): number | null {
+  if (typeof result !== 'object' || result === null) return null;
+  const affected = (result as { affectedRows?: unknown }).affectedRows;
+  if (affected !== undefined) {
+    const n = typeof affected === 'number' ? affected : typeof affected === 'string' && /^\d+$/.test(affected) ? Number(affected) : NaN;
+    if (n !== 1) return null;
+  }
+  return positiveInsertId((result as { insertId?: unknown }).insertId);
+}
+
+function affectedRowsOf(result: unknown): number {
+  const affected = (result as { affectedRows?: unknown } | null)?.affectedRows;
+  const n =
+    typeof affected === 'number'
+      ? affected
+      : typeof affected === 'string' && /^\d+$/.test(affected)
+        ? Number(affected)
+        : NaN;
+  if (!Number.isSafeInteger(n) || n < 0) {
+    throw new Error(`unbind clear audit outcome update：驱动未返回 affectedRows（收到 ${JSON.stringify(result)}）`);
+  }
+  return n;
+}
 
 /**
  * 第十五批：解绑标记单段原子读（get + pttl 一次返回，消除两跳过期/覆盖竞态）。
@@ -270,23 +309,52 @@ export class DeviceBindingsService {
   }
 
   /**
-   * 管理面清除解绑标记（第十四批）：无标记（读成功且为空）⇒ 幂等 no-op（不审计不 DEL）；
-   * 有标记或读失败 ⇒ **先写审计**（失败上抛 500 且不 DEL）→ DEL `risk:unbind:{userId}`（失败只 warn 不翻错）。
+   * 管理面清除解绑标记（第十四批 + 第十五批 outcome）：
+   * 无标记（读成功且为空）⇒ 幂等 no-op（不审计不 DEL）；
+   * 有标记或读失败 ⇒ **先写审计**（outcome=attempted；失败上抛 500 且不 DEL）→ DEL `risk:unbind:{userId}`
+   * （失败只 warn 不翻错，outcome=del_failed；成功 outcome=cleared=DEL 调用成功返回）→ 按 insertId 回填 detail
+   * （UPDATE 失败/0 行/无 insertId 只 warn，审计保留 attempted）。
    * 只 DEL 标记：不删绑定行/不改 `risk:binding`/不动令牌/不 revokeAll/不 publish/不读开关。
    */
   async clearUnbindMarkerByAdmin(userId: string, actor: string): Promise<void> {
     const { existing, readFailed } = await this.readUnbindMarker(userId);
     if (!readFailed && existing === null) return;
-    await this.dataSource.query(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL, [
+    const detailBase = { previousDeviceId: existing?.deviceId ?? null, readFailed };
+    const insertResult = await this.dataSource.query(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL, [
       userId,
       actor,
-      JSON.stringify({ previousDeviceId: existing?.deviceId ?? null, readFailed }),
+      JSON.stringify({ ...detailBase, outcome: 'attempted' }),
     ]);
+    const auditId = insertIdOf(insertResult);
+    if (auditId === null) {
+      this.logger.warn(`unbind clear audit insert result missing insertId for userId=${userId}`);
+    }
+    let outcome: 'cleared' | 'del_failed' = 'cleared';
     try {
       await this.redis.del(riskUnbindKey(userId));
     } catch (err) {
+      outcome = 'del_failed';
       const reason = err instanceof Error ? err.message : String(err);
       this.logger.warn(`unbind marker clear failed for userId=${userId} (admin clear): ${reason}`);
+    }
+    if (auditId !== null) {
+      try {
+        const updated = await this.dataSource.query(DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL, [
+          JSON.stringify({ ...detailBase, outcome }),
+          auditId,
+          userId,
+        ]);
+        if (affectedRowsOf(updated) !== 1) {
+          this.logger.warn(
+            `unbind marker clear audit outcome update affected 0 rows for userId=${userId} (outcome stays attempted)`,
+          );
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `unbind marker clear audit outcome update failed for userId=${userId} (outcome stays attempted): ${reason}`,
+        );
+      }
     }
   }
 

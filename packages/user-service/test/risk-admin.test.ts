@@ -63,6 +63,7 @@ import {
   DEVICE_BINDING_LOCK_SELECT_SQL,
   DEVICE_UNBIND_AUDIT_INSERT_SQL,
   DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL,
+  DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL,
   READ_UNBIND_MARKER_LUA,
   RISK_UNBIND_TTL_MS,
   riskBindingKey,
@@ -256,6 +257,9 @@ class FakeRiskAdminDb {
   /** 审计 INSERT 注入（once 消一次 / always 恒炸 —— 1213 形态用 `deadlockErr()` 造）。 */
   failActionInsertOnce: Error | null = null;
   failActionInsertAlways: Error | null = null;
+  /** 第十五批：unbind_clear 审计 outcome UPDATE 注入（失败/0 行）。 */
+  failUnbindClearAuditUpdateOnce: Error | null = null;
+  clearAuditUpdateAffectedRows: number | null = null;
   private nextReviewId = 1;
   private nextActionId = 1;
 
@@ -356,6 +360,8 @@ class FakeRiskAdminDb {
     this.transactions = 0;
     this.failActionInsertOnce = null;
     this.failActionInsertAlways = null;
+    this.failUnbindClearAuditUpdateOnce = null;
+    this.clearAuditUpdateAffectedRows = null;
     this.nextReviewId = 1;
     this.nextActionId = 1;
     this.sharedLog.length = 0;
@@ -460,8 +466,9 @@ class FakeRiskAdminDb {
         throw err;
       }
       const [user_id, actor, detail] = params as [string, string, string | null];
+      const id = this.nextActionId++;
       this.actions.push({
-        id: this.nextActionId++,
+        id,
         user_id,
         action: 'unbind_clear',
         actor,
@@ -470,6 +477,23 @@ class FakeRiskAdminDb {
         detail,
         created_at: new Date(),
       });
+      return { affectedRows: 1, insertId: id };
+    }
+    if (sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL) {
+      if (this.failUnbindClearAuditUpdateOnce !== null) {
+        const err = this.failUnbindClearAuditUpdateOnce;
+        this.failUnbindClearAuditUpdateOnce = null;
+        throw err;
+      }
+      const [detail, id, user_id] = params as [string, unknown, string];
+      if (this.clearAuditUpdateAffectedRows !== null) {
+        return { affectedRows: this.clearAuditUpdateAffectedRows };
+      }
+      const row = this.actions.find(
+        (a) => a.id === Number(id) && a.user_id === user_id && a.action === 'unbind_clear',
+      );
+      if (row === undefined) return { affectedRows: 0 };
+      row.detail = detail;
       return { affectedRows: 1 };
     }
     if (sql === DEVICE_UNBIND_AUDIT_INSERT_SQL) {
@@ -2255,6 +2279,20 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(JSON.parse(auditRow.detail as string)).toEqual({
       previousDeviceId: 'dev-old-0001',
       readFailed: false,
+      outcome: 'cleared',
+    });
+    // INSERT 初始 attempted → UPDATE cleared（查询序列可观测）
+    const insertQuery = db.queries.find((q) => q.sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_INSERT_SQL);
+    expect(JSON.parse(String(insertQuery!.params[2]))).toEqual({
+      previousDeviceId: 'dev-old-0001',
+      readFailed: false,
+      outcome: 'attempted',
+    });
+    const updateQuery = db.queries.find((q) => q.sql === DEVICE_UNBIND_MARKER_CLEAR_AUDIT_UPDATE_SQL);
+    expect(JSON.parse(String(updateQuery!.params[0]))).toEqual({
+      previousDeviceId: 'dev-old-0001',
+      readFailed: false,
+      outcome: 'cleared',
     });
   });
 
@@ -2286,6 +2324,12 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(res.status).toBe(200);
     expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
     expect(db.actionsOf('u-A').filter((a) => a.action === 'unbind_clear')).toHaveLength(1);
+    const failAudit = db.actions.find((a) => a.action === 'unbind_clear')!;
+    expect(JSON.parse(failAudit.detail as string)).toEqual({
+      previousDeviceId: 'dev-old-0001',
+      readFailed: false,
+      outcome: 'del_failed',
+    });
     const warns = captured.records.filter((r) => r.level === 'warn').map((r) => r.msg).join('\n');
     expect(warns).toContain('unbind marker clear failed');
     expect(redis.store.has(riskUnbindKey('u-A'))).toBe(true);
@@ -2308,8 +2352,33 @@ describe('风控片 T6：HTTP 面（真 Nest 管线 + 假库；§2.8 / §2.13 / 
     expect(JSON.parse(audits[audits.length - 1]!.detail as string)).toEqual({
       previousDeviceId: null,
       readFailed: true,
+      outcome: 'cleared',
     });
     expect(redis.store.has(riskUnbindKey('u-A'))).toBe(false);
+  });
+
+  it('DELETE device-unbind-marker：outcome UPDATE 失败/0 行只 warn 仍 200、审计保留 attempted', async () => {
+    db.users.set('u-A', 'active');
+    for (const [inject, expectWarn] of [
+      [() => { db.failUnbindClearAuditUpdateOnce = new Error('update down（仿真）'); }, 'outcome update failed'],
+      [() => { db.clearAuditUpdateAffectedRows = 0; }, 'affected 0 rows'],
+    ] as const) {
+      db.actions = [];
+      db.failUnbindClearAuditUpdateOnce = null;
+      db.clearAuditUpdateAffectedRows = null;
+      redis.store.set(riskUnbindKey('u-A'), 'dev-old-0001');
+      redis.ttlByKey.set(riskUnbindKey('u-A'), 5000);
+      inject();
+      const res = await probe.del('/api/admin/risk/users/u-A/device-unbind-marker', AUTH_WRITE);
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ code: ErrCode.OK, data: { ok: true } });
+      const row = db.actions.find((a) => a.action === 'unbind_clear')!;
+      expect(JSON.parse(row.detail as string).outcome).toBe('attempted');
+      expect(redis.store.has(riskUnbindKey('u-A'))).toBe(false);
+      expect(
+        captured.records.some((r) => r.level === 'warn' && r.msg.includes(expectWarn)),
+      ).toBe(true);
+    }
   });
 
   it('GET actions：过滤（userId/action/actor/from/to）+ keyset；未知键 400', async () => {
