@@ -56,17 +56,17 @@
 
 ## 1. 目标与范围
 
-### 1.1 做（待 §2.2 决策点拍板后定稿；未拍板项不越界）
+### 1.1 做（按 2027-01-02 用户裁决 D1–D8 定稿）
 
 | 片 | 内容 |
 |---|---|
-| S1 读口可见性（待裁决） | 推荐：`AdminPayRefundRow`/详情/CSV 增加 `lastError: string \| null` 与 `channelRefundNo: string \| null`（协议 + admin controller + 管理后台退款列 + 静态闸 + 测试 + 全部文档同步，修订 U10）；CSV 列追加在末尾（`refunds` 10→12：`...,created_at,last_error,channel_refund_no`）；不改变既有 10 列顺序/语义；`lastError` 原样 ≤255（不强加截断/脱敏；`csvCell` 消毒已有）。 |
-| S1 读口筛选（待裁决） | 可选加做：`GET admin/pay/refunds[.csv]` 增加白名单查询参数 `reconcile=cas_miss\|unknown\|stalled_approved`（服务端 SQL 过滤；网关白名单/管理后台下拉同步；无新协议字段，仅是既有查询扩展）；若不加，按可见性方案在客户端提示/人工看列。 |
-| S1 驳回守卫（待裁决） | 推荐：**预读目标素材**（`SELECT_REFUND_TARGET_SQL`；读失败/异常 ⇒ 未 claim、行留原态、异常上抛，不产生 rejecting 无标记行）→ **`REFUND_REJECT_CLAIM_SQL` 增 `AND (\`last_error\` IS NULL OR \`last_error\` NOT LIKE 'cas_miss:%')`**（已带 cas_miss 的行 claim 0 行 ⇒ `stateConflict` 对 reject 查 `status,last_error`，命中 cas_miss 且状态仍 `pending\|approved` ⇒ 15009 专门文案；行保持原态）→ claim 成功计 `rejected` 后按预读 `last_error`（大小写不敏感判定）命中 cas_miss 跳过 inline rb（防御性保留），否则 `applyRollback(target)`。正常 pending/approved（无标记）语义不变；`unknown:` 维持既有驳回语义（runbook 人工核渠道）+ §5 登记。 |
-| S1 持续可发现性（待裁决） | 推荐：不新增指标/告警/规则计数（保持 46 条 = 43 类）；扩写 `PaymentRefundCasMiss` runbook（保留全部既有 needles；补 `approved`+`cas_miss` 滞留 SQL、claim 原子守卫/15009 说明、管理页可见性说明）；§5 明示无持续自动告警盲区。若用户选择新增 gauge+告警 ⇒ 47 条 = 44 类并全量同步固化点（见 §3.1.3）。 |
-| S2 展示/清除（待裁决） | 推荐：`RiskUserDetail` 增 `unbindMarker: { deviceId: string; remainingTtlMs: number \| null } \| null`（只读，get 失败 warn 返回 null 不 500；pttl 失败/-1/0 ⇒ remainingTtlMs null）；新增 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（user-service 控制器 + `DeviceBindingsService.clearUnbindMarkerByAdmin` + 网关路由 + policy P-r6 **严格单段正则** super_admin\|operator + admin UI 清除按钮/提示 + 探针/静态闸）；只 DEL `risk:unbind:{userId}`，不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；有标记先写 `risk_actions(action='unbind_clear', detail={previousDeviceId, readFailed})` 审计（审计失败 500 不 DEL），再 DEL（失败 warn 不翻错，响应仍 200 `{code:0,data:{ok:true}}`；UI 文案「已提交清除，请刷新核实」）；无标记（读成功且为空）⇒ 幂等 200 不写审计不 DEL，marker 缺失不 404；同步 `tools/conformance/src/slices/slice-20-risk-control.ts` 详情键集九→十、迁移动作注释/下拉/文档。 |
-| S3 孤儿只读对账（待裁决） | 推荐：**D5 选项 C（维持只读 SQL/手顺，补在途 15 分钟时窗与脚本说明）或 A（管理面只读列表/导出）**；若选 B′：新增只读 shell 脚本 `scripts/ops/orphan-reconcile.sh`（`docker exec`/`kubectl exec` 调 mysql `--batch`，零新依赖；默认过滤 15 分钟内新行并在输出含年龄；`--include-fresh`；不改 protocol/admin/DB/资金；不自动投递以保持「恰好三个」运维脚本不变量，或用户另有裁决时再改 deploy/slice-07.4）。默认 SQL 过滤 `agent_bindings.bound_at < NOW(3) - INTERVAL 15 MINUTE` / `currency_accounts.updated_at < NOW(3) - INTERVAL 15 MINUTE`（`owner_type='user'`），避开 10 分钟注册 pending 在途误报。 |
-| S3 pending 滚动（待裁决） | 推荐：主键 `register:pending:{hash}` 新写入保持纯 UUID（兼容旧 pod）；新增侧车键 `register:pending:grant:{hash}` 值 JSON `{"userId","grant"}`，TTL=主键剩余 PTTL（单段 Lua 冻结：校验主键==expected 且 pttl>0；写侧车 PX pttl）；新读路径兼容主键 JSON（batch13 遗留）/纯 UUID + 侧车（校验 userId 匹配）；**主键读成功即权威**，侧车读失败/非法/mismatch 仅 grant=null+warn（绝不改 userId/返回 fresh UUID；仅主键 GET 失败才 fail-open fresh UUID）；脏值覆盖自愈（主键写纯 UUID）；清理 2-key Lua：主键==expected 时删主键+侧车；legacy/失败语义/`actionId`/不双发/不误释放码不变；不改 auth 业务顺序；更新测试/文档。 |
+| S1 读口可见性（D1=B 已裁决） | `AdminPayRefundRow`/详情/CSV 增加 `lastError: string \| null` 与 `channelRefundNo: string \| null`（协议 + admin controller + 管理后台退款列 + 静态闸 + 测试 + 全部文档同步，修订 U10）；CSV 列追加在末尾（`refunds` 10→12：`...,created_at,last_error,channel_refund_no`）；不改变既有 10 列顺序/语义；`lastError` 原样 ≤255（不强加截断/脱敏；`csvCell` 消毒已有）。 |
+| S1 读口筛选（D7/D1=B 已裁决） | `GET admin/pay/refunds[.csv]` 增加白名单查询参数 `reconcile=cas_miss\|unknown\|stalled_approved`（服务端 SQL 过滤；网关白名单/管理后台下拉/假库过滤/测试/文档同步；非法值 400 借 10001；CSV 同白名单）。 |
+| S1 驳回守卫（D2 已裁决：原子拒绝+15009） | **预读目标素材**（`SELECT_REFUND_TARGET_SQL`；读失败/异常 ⇒ 未 claim、行留原态、异常上抛，不产生 rejecting 无标记行）→ **`REFUND_REJECT_CLAIM_SQL` 增 `AND (\`last_error\` IS NULL OR \`last_error\` NOT LIKE 'cas_miss:%')`**（已带 cas_miss 的行 claim 0 行 ⇒ `stateConflict` 对 reject 查 `status,last_error`，命中 cas_miss 且状态仍 `pending\|approved` ⇒ 15009 专门文案；行保持原态）→ claim 成功计 `rejected` 后按预读 `last_error`（大小写不敏感判定）命中 cas_miss 跳过 inline rb（防御性保留），否则 `applyRollback(target)`。正常 pending/approved（无标记）语义不变；`unknown:` 维持既有驳回语义（runbook 人工核渠道）+ §5 登记。 |
+| S1 持续可发现性（D3 已裁决：新增 gauge+告警） | 新增 `payment_refund_unreconciled{state}`（`approved_cas_miss`/`approved_no_marker`）+ 新告警 `PaymentRefundUnreconciled`（全局无 game_type；`for: 10m`；critical）；规则 46 条=43 类 → **47 条=44 类**；全量同步 ftl-alerts/verify-monitoring/slice-16/18/24/07-payment 看板/文档/first-deploy/ledger；扩写 `PaymentRefundCasMiss` runbook（管理页已显示 lastError/channelRefundNo、claim 15009 行为）。 |
+| S2 展示/清除（D4 已裁决：展示+清除+审计） | `RiskUserDetail` 增 `unbindMarker: { deviceId: string; remainingTtlMs: number \| null } \| null`（只读，get 失败 warn 返回 null 不 500；pttl 失败/-1/0 ⇒ remainingTtlMs null）；新增 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（user-service 控制器 + `DeviceBindingsService.clearUnbindMarkerByAdmin` + 网关路由 + policy P-r6 **严格单段正则** super_admin\|operator + admin UI 清除按钮/提示 + 探针/静态闸）；只 DEL `risk:unbind:{userId}`，不删绑行/不动 `risk:binding`/不动令牌/不 revokeAll；有标记先写 `risk_actions(action='unbind_clear', detail={previousDeviceId, readFailed})` 审计（审计失败 500 不 DEL），再 DEL（失败 warn 不翻错，响应仍 200 `{code:0,data:{ok:true}}`；UI 文案「已提交清除，请刷新核实」）；无标记（读成功且为空）⇒ 幂等 200 不写审计不 DEL，marker 缺失不 404；同步 `tools/conformance/src/slices/slice-20-risk-control.ts` 详情键集九→十、迁移动作注释/下拉/文档。 |
+| S3 孤儿只读对账（D5=A 已裁决：管理面只读列表/导出） | currency-service 新增只读 `GET /api/admin/wallet/reconcile/orphans[.csv]`（同库只读 JOIN；孤儿绑定/孤儿钱包；`owner_type='user'`；默认 15 分钟在途时窗 + `includeFresh=true`；`limit` 1..200；返回计数/列表/truncated；CSV 合并导出）；网关转发/严格白名单；管理财务→对账面板展示/导出；同步测试/静态闸/探针/slice-19；**只读、不自动删绑行/不改钱包/不自动回滚资金**。 |
+| S3 pending 滚动（D6 已裁决：新增侧车键） | 主键 `register:pending:{hash}` 新写入保持纯 UUID（兼容旧 pod）；新增侧车键 `register:pending:grant:{hash}` 值 JSON `{"userId","grant"}`，TTL=主键剩余 PTTL（单段 Lua 冻结：校验主键==expected 且 pttl>0；写侧车 PX pttl）；新读路径兼容主键 JSON（batch13 遗留）/纯 UUID + 侧车（校验 userId 匹配）；**主键读成功即权威**，侧车读失败/非法/mismatch 仅 grant=null+warn（绝不改 userId/返回 fresh UUID；仅主键 GET 失败才 fail-open fresh UUID）；脏值覆盖自愈（主键写纯 UUID）；清理 2-key Lua：主键==expected 时删主键+侧车；legacy/失败语义/`actionId`/不双发/不误释放码不变；不改 auth 业务顺序；更新测试/文档。 |
 | 文档/台账 | 同步 payment/risk/agent-invite/account/design §5.1/§7.1/§7.2/§7.7/§10.1、first-deploy、emergency-playbook、handoff、deviation-ledger、旧 spec 注记；保留历史正文追加「【2027-01-02 第十四批注记】」。 |
 
 ### 1.2 不做
@@ -94,9 +94,9 @@
   - ③ claim 后读失败写 `cas_miss:` fail-safe 标记（否决）：会必然误伤普通 `pending` 驳回（pending 不可能已调渠道）并永久卡行、覆盖 `unknown:` 线索、retry 窗口 loop⑦ 仍可能抢先；不采用（登记审查否决理由）。
   - ④ 维持现状：残余明确保留（确定双付路径存在）。
 - **S1 持续可发现性**：
-  - ① 不新增指标/告警（推荐）：扩写 runbook/SQL + 管理读口可见性；人工闭环；规则 46/43 与切片断言零扩散；盲区：`approved+cas_miss`/无标记 approved 不触发 `PaymentFundOpStalled`（只统计 holding/rejecting）或 `PaymentReconcileDiff`，仅写时一次 `PaymentRefundCasMiss`。
-  - ② 新增 gauge（如 `payment_refund_unreconciled{state}` 周期查询 `approved+cas_miss`/`rejecting+cas_miss`/无标记 approved 超 20min；多副本用 `max()` 口径）+ 新告警：持续可发现；需新增指标（10→11 或面板/告警计数 46→47/43→44）并同步 ftl-alerts/verify-monitoring/slice-16/18/24/07-payment dashboard/全部文档/first-deploy/ledger；改动面大、需用户裁决。
-  - ③ 仅新增 gauge 无告警：有面板读数但无主动通知，仍需新指标与文档/面板同步，收益有限（不推荐）。
+  - ① 不新增指标/告警：盲区 `approved+cas_miss`/无标记 approved 不触发 `PaymentFundOpStalled`/`PaymentReconcileDiff`（**用户未选**）。
+  - ② 新增 gauge `payment_refund_unreconciled{state}`（`approved_cas_miss｜approved_no_marker`；`max()` 口径）+ 新告警 `PaymentRefundUnreconciled`（for 10m critical 全局）：**用户裁决采用**；规则 46→47 条、43→44 类并全量同步。
+  - ③ 仅新增 gauge 无告警：有面板读数无主动通知（未选）。
 - **S2 解绑标记管理**：
   - ① 展示标记（旧设备 + 剩余 TTL）+ 清除手柄 + 新审计动作（推荐）：误操作/唯一设备解绑可立即恢复原设备首绑；需管理端点/网关 policy/UI/静态闸/探针/审计动作（`unbind_clear` ≤16 字符）+ conformance slice-20 键集九→十；新增写面与审计行。
   - ② 展示 + 清除但不写审计（仅应用日志）：少动作值/迁移注释改动，但缺少管理审计闭环（不推荐，若用户否决新审计动作可选）。
@@ -116,16 +116,23 @@
 
 | # | 片 | 决策点 | 推荐（待用户 2027-01-02 拍板） | 备选/说明 |
 |---|---|---|---|---|
-| **D1** | S1 | 是否推翻 U10，在管理退款行/详情/CSV/UI 暴露 `lastError` + `channelRefundNo` | **推荐 A：暴露**（JSON 键 `lastError`/`channelRefundNo`；CSV 末尾追加 `last_error,channel_refund_no`；详情随行；UI 加两列） | B：A + `reconcile` 筛选参数；C：仅新只读筛选不改行；D：维持 U10 仅 runbook |
-| **D2** | S1 | 驳回守卫原子化方案（含行为变更） | **推荐：① 预读目标素材（读失败 ⇒ 未 claim、行留原态、异常上抛，不落 rejecting 无标记）+ claim SQL 增 `NOT LIKE 'cas_miss:%'` 原子守卫（已带标记 ⇒ 15009 专门文案、行保持原态）+ 保留 claim 后 `last_error` 守卫**。已带 `cas_miss:` 的 `approved`/`pending` 行驳回由 batch13「200 rejecting」改为「409/15009 专门文案」需用户拍板。`unknown:` 行本批不阻断（保持既有语义+runbook 人工核渠道，§5 登记残余） | 仅保持 batch13 旧行为（claim 后读守卫，不加 claim SQL 护栏）；仅加 claim 后预读硬化不改变 200 语义；维持现状（登记残余）；见 §3.1.2 |
-| **D3** | S1 | 是否新增 `approved+cas_miss`/无标记 approved 的 gauge/周期对账或告警 | **推荐：不新增指标/告警（保持 46 条 = 43 类）**；扩写现有 `PaymentRefundCasMiss` runbook + 管理可见性/人工 SQL 闭环；§5 明示「无持续自动告警」盲区（仅写时一次 `PaymentRefundCasMiss`；`PaymentFundOpStalled`/`PaymentReconcileDiff` 均不覆盖 approved 滞留） | 新增 gauge + 新告警（规则 47 条 = 44 类，全量同步切片/看板/文档）；仅 gauge 无告警（不推荐） |
-| **D4** | S2 | 管理面是否展示解绑标记、是否新增清除动作、是否新增风险审计动作 | **推荐 A：展示（旧设备 + 剩余 TTL）+ 清除端点 `DELETE /api/admin/risk/users/:userId/device-unbind-marker`（super_admin\|operator，P-r6）+ 审计动作 `unbind_clear`（detail `{previousDeviceId, readFailed}`）**；同步 conformance slice-20 详情键集九→十（新增 `unbindMarker`） | B：展示+清除但不写 `risk_actions`（仅应用日志）；C：仅展示只读；D：不改管理面仅文档 |
-| **D5** | S3 | 孤儿绑定/钱包只读对账形态 | **推荐：C（维持只读 SQL/手顺 + 补在途 15 分钟时窗与脚本说明；零新增接口/投递）或 A（管理面只读列表/导出）**；**原 B（Node `scripts/ops/orphan-reconcile.mjs`）经设计审查判定生产不可执行**（MySQL 端口不发布到宿主、宿主不一定有 node、依赖仓库 checkout、与「恰好三个」运维脚本投递不变量冲突） | A：管理面只读列表/导出（新读端点+财务面板+闸/探针/切片同步；只读不清理）；B′：只读 shell 脚本走 `docker exec`/`kubectl exec`（零新依赖，但需决定是否纳入 `/home/ubuntu/ftl-ops/` 投递并改「恰好三个」与 slice-07.4）；C：维持只读 SQL/手顺（补 15 分钟在途说明） |
-| **D6** | S3 | pending JSON 滚动升级是否新增侧车 Redis 键 | **推荐 A：新增 `register:pending:grant:{hash}` 侧车键，主键新写入回纯 UUID**（旧 pod 兼容；侧车 `{userId,grant}` 校验归属；TTL=主键剩余 PTTL；侧车读失败不得丢弃主键 userId） | B：保持 JSON + 部署顺序/排空文档（接受旧 pod 窗口）；C：双读/双写兼容层（无优势/仍残留） |
-| **D7** | S1 | 是否加 `reconcile` 筛选参数（依赖 D1） | 随 D1 选定；若选 A 默认可不加（若用户选 B 则实现白名单 `reconcile=cas_miss\|unknown\|stalled_approved`） | 需同步网关 `PAY_REFUNDS_QUERY_KEYS`/服务 `ADMIN_PAY_REFUNDS_QUERY_KEYS`/CSV 同/UI/测试/文档 |
+| **D1** | S1 | 是否推翻 U10，在管理退款行/详情/CSV/UI 暴露 `lastError` + `channelRefundNo` | **用户裁决：B = 暴露字段 + `reconcile` 筛选**（JSON 键 `lastError`/`channelRefundNo`；CSV 末尾追加 `last_error,channel_refund_no`；详情随行；UI 加两列 + 对账筛选下拉；查询参数 `reconcile=cas_miss|unknown|stalled_approved`；修订 U10 与全部文档） | C/D 未选；详见 §3.1.1 |
+| **D2** | S1 | 驳回守卫原子化方案（含行为变更） | **用户裁决：原子拒绝 + 15009**（预读目标素材，读失败未 claim/行留原态；claim SQL 排除 `cas_miss:%`；已带 cas_miss 的 approved/pending 驳回改 409/15009 专门文案、行保持原态；normal pending/approved 不变；`unknown:` 仍可驳回并登记残余） | 未选旧 200 rejecting / 维持现状；详见 §3.1.2 |
+| **D3** | S1 | 是否新增 `approved+cas_miss`/无标记 approved 的 gauge/周期对账或告警 | **用户裁决：新增 gauge + 新告警**：payment-service 新增 `payment_refund_unreconciled{state}`（state ∈ `approved_cas_miss｜approved_no_marker`；`refreshRefundGauges` 刷新）+ `ftl-alerts.yml` 新增 `PaymentRefundUnreconciled`（全局无 game_type；`for: 10m`；critical）→ 规则 **47 条 = 44 类**，全量同步 verify-monitoring/slice-16/18/24/07-payment 看板/文档/first-deploy/ledger | 未选不新增/仅 gauge；详见 §3.1.3 |
+| **D4** | S2 | 管理面是否展示解绑标记、是否新增清除动作、是否新增风险审计动作 | **用户裁决：展示 + 清除 + 审计动作 `unbind_clear`**（`RiskUserDetail.unbindMarker`；`DELETE /api/admin/risk/users/:userId/device-unbind-marker`，super_admin\|operator，P-r6 严格单段；只 DEL `risk:unbind`；幂等 200 缺标记不 404；先审计后 DEL，DEL 失败 warn 不翻错；同步 slice-20 键集九→十、UI/探针/静态闸/文档） | 未选仅展示/无审计；详见 §3.2 |
+| **D5** | S3 | 孤儿绑定/钱包只读对账形态 | **用户裁决：A = 管理面只读列表/导出**：currency-service 新增只读 `GET /api/admin/wallet/reconcile/orphans[.csv]`（同库只读 JOIN；默认 15 分钟在途时窗 + `includeFresh`；`limit` 1..200；返回孤儿绑定/钱包计数+列表+truncated；`owner_type='user'`）；网关转发/严格白名单；管理财务对账面板展示+导出；同步测试/静态闸/探针/slice-19；**只读、不自动删绑行/不改钱包/不自动回滚资金** | 原 Node 直连脚本否决；未选 B′/C；详见 §3.3.1 |
+| **D6** | S3 | pending JSON 滚动升级是否新增侧车 Redis 键 | **用户裁决：新增侧车 Redis 键 `register:pending:grant:{hash}`，主键新写入回归纯 UUID**（侧车 `{userId,grant}` 校验归属；TTL=主键剩余 PTTL；侧车读失败仅 grant=null 不换 userId；2-key 冻结/清理 Lua；兼容 batch13 JSON 旧值） | 未选保持 JSON/双读写；详见 §3.3.2 |
+| **D7** | S1 | 是否加 `reconcile` 筛选参数（依赖 D1） | **用户裁决（随 D1=B）：实现** `reconcile=cas_miss|unknown|stalled_approved`（服务端 `ADMIN_PAY_REFUNDS_QUERY_KEYS`/网关 `PAY_REFUNDS_QUERY_KEYS` + CSV 派生；非法 400 借 10001；后台下拉/重置/导出；Fake DB 真过滤 + 组合测试） | 详见 §3.1.1 |
 | **D8** | 跨片 | 任何未获拍板项一律不做（尤其是新告警规则/新端点/新 Redis 键/新审计动作/协议字段）；孤儿自动清理/自动回滚资金本批不做 | 严格执行 | 残余如实写入 §5 与台账 |
 
-**用户裁决记录（2027-01-02）**：待 `AskUserQuestion` 后填入本节（D1–D8 逐项记录）。
+**用户裁决记录（2027-01-02，AskUserQuestion 两轮，全部按推荐/明示选项）**：
+- D1+D7：**暴露 `lastError`/`channelRefundNo` + `reconcile` 筛选**（推翻 batch12 U10；JSON/详情/CSV 末尾 `last_error,channel_refund_no`；`reconcile=cas_miss|unknown|stalled_approved`）。
+- D2：**原子拒绝 + 15009**（预读目标 + claim SQL 排除 cas_miss；已带 cas_miss 的 approved/pending 驳回改 409/15009 专门文案、行保持原态；unknown 维持既有驳回语义+登记残余）。
+- D3：**新增 gauge + 新告警**（`payment_refund_unreconciled{state}` + `PaymentRefundUnreconciled`；规则 46 条=43 类 → **47 条=44 类**；全量同步）。
+- D4：**展示 + 清除 + 审计动作 `unbind_clear`**（P-r6 super_admin|operator；只 DEL risk:unbind；先审计后 DEL；幂等 200 缺标记不 404；同步 slice-20 键集十键）。
+- D5：**管理面只读列表/导出**（`GET /api/admin/wallet/reconcile/orphans[.csv]`；只读 JOIN；15min 时窗 + includeFresh + limit≤200；财务对账面板展示/导出；不自动清理/不改资金）。
+- D6：**新增侧车 Redis 键 `register:pending:grant:{hash}`，主键回归纯 UUID**（侧车读失败不换 userId；2-key Lua；兼容旧 JSON）。
+- D8：未拍板项一律不做；孤儿自动清理/自动回滚资金不做。
 
 ---
 
@@ -133,7 +140,7 @@
 
 ### 3.1 S1（支付退款读口 + 驳回守卫）
 
-#### 3.1.1 管理退款读口（D1=A，D7 默认不加筛选）
+#### 3.1.1 管理退款读口（D1=B + D7：字段可见 + reconcile 筛选）
 
 - `packages/protocol/src/payment.ts` `AdminPayRefundRow` 增：
   ```ts
@@ -142,7 +149,7 @@
   /** 渠道退款单号（渠道成功回写后落库；CAS 失手时可能为 null，线索在 lastError）。 */
   channelRefundNo: string | null;
   ```
-  `AdminPayRefundDetail` 仍为别名（自动同步）；`AdminPayRefundsQuery` 不变（A 不加筛选）。
+  `AdminPayRefundDetail` 仍为别名（自动同步）；`AdminPayRefundsQuery` 增 `reconcile?: 'cas_miss' | 'unknown' | 'stalled_approved'`（查询参数投影；协议类型仅文档/编译期，网关/服务各自白名单校验）。
 - `packages/payment-service/src/admin/admin-pay.controller.ts`：
   - `ADMIN_REFUNDS_SELECT_BASE` 投影追加 `` `last_error`, `channel_refund_no` ``（追加在 `created_at` 之后；既有 10 列顺序不变）：
     `` 'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `status`, `reason`, `reviewed_by`, `reviewed_at`, `refunded_at`, `created_at`, `last_error`, `channel_refund_no` FROM `payment_refunds`' ``
@@ -152,8 +159,16 @@
   - 头注 §5 列数/管理面说明更新；`scripts/admin-players-probe.mjs` 不覆盖退款面，若新增 admin 退款探针则同步（见 §4.1）；`scripts/verify-admin-static.mjs` 增针脚。
 - 管理后台 `admin/index.html` / `admin/app.js`：
   - 退款表头末尾（操作列前）加「错误摘要」「渠道退款单号」两列；`buildPayRefundRow` 对应 `textCell(row.lastError ?? '—')`、`textCell(row.channelRefundNo ?? '—')`（可给 cas_miss/unknown 行加现有 `hint` 类或文本提示，不引入新样式/新交互）；更新 app.js 头注/列数注释；导出 CSV 同端点自动带出。
-- 若用户选 D1=B（加筛选）：另加 `reconcile` 白名单（服务端 `ADMIN_PAY_REFUNDS_QUERY_KEYS`/网关 `PAY_REFUNDS_QUERY_KEYS` 及 CSV 派生）、校验（`cas_miss｜unknown｜stalled_approved`，非法 400 借 10001）、SQL 条件（`cas_miss`: `last_error LIKE 'cas_miss:%'`；`unknown`: `last_error LIKE 'unknown:%'`；`stalled_approved`: `status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`——与 runbook SQL 同口径；`LIKE` 下 `_` 通配沿用既有容忍），admin UI 筛选下拉/重置/导出；测试覆盖参数非法/组合 status+userId+reconcile。
-- 文档同步：`docs/superpowers/specs/2026-10-05-payment-spec.md` §2.4.2/§5（CSV 列与行字段注记 U10 修订）、`2026-10-05-payment-design.md`、`docs/design.md` §7.7、`docs/ops/first-deploy.md`（退款审批已知形态/告警清单：管理页已显示 last_error/channel_refund_no；更新 verify-monitoring 断言「不显示 last_error」文案需同步改写——见 §3.2.3）、`2026-10-05-post-payment-handoff.md`、台账。
+- `reconcile` 筛选（D1=B/D7 已裁决）：
+  - 白名单：服务端 `ADMIN_PAY_REFUNDS_QUERY_KEYS = ['status','userId','reconcile']`；网关 `PAY_REFUNDS_QUERY_KEYS = ['status','userId','reconcile'] as const`（CSV 经 `WITHOUT_CURSOR` 派生自动同含）；`ADMIN_PAY_REFUNDS_RECONCILE_VALUES = ['cas_miss','unknown','stalled_approved'] as const`（导出供测试）。
+  - 校验：`reconcile` 非 string 或不在允许集 ⇒ 400 借 10001，文案 `reconcile 非法：须为 cas_miss|unknown|stalled_approved`（先于查库；与 status/userId 校验同段；CSV 同白名单同校验）。
+  - SQL 条件（`refundFilters` 按 status → userId → reconcile 顺序拼接，全参数化）：
+    - `cas_miss`：`` `last_error` LIKE ? ``，参数 `'cas_miss:%'`；
+    - `unknown`：`` `last_error` LIKE ? ``，参数 `'unknown:%'`；
+    - `stalled_approved`：`` (`status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE) ``（与 runbook/告警 SQL 同口径；`reviewed_at IS NULL` 经三值逻辑自然排除；`LIKE` 下 `_` 通配沿用既有容忍）。
+  - admin UI：`admin/index.html` 退款过滤栏加 `select#rf-reconcile`（全部 / cas_miss / unknown / 无标记滞留（stalled_approved））；`admin/app.js`：`payRefunds.filter` 增 `reconcile:''`；`payRefundsSearch` 读取；`payListQuery` 增 `if (filter.reconcile) p.set('reconcile', filter.reconcile)`（JSON 与 CSV 导出同源）；`rf-reset-btn` 与 `resetPayRefunds`（`:8859`/`:8873`）清空 `rf-reconcile`；头注/列数注释更新。
+  - 测试：`admin-pay.test.ts` FakeAdminDb 的 refunds 查询分支实现 status/userId/reconcile 三条件真实过滤（不能直接返回全量）；断言 SQL 文本/参数、非法值 400、组合 `status+userId+reconcile`、CSV 同源过滤与表头；网关 `gateway.controller.test.ts` 转发带 `reconcile`、未知键 400（既有白名单测试扩展）、`PAY_REFUNDS_QUERY_KEYS` 顺序；`verify-admin-static.mjs` 精确断言下拉选项/`payListQuery` 含 `reconcile`。
+- 文档同步：`docs/superpowers/specs/2026-10-05-payment-spec.md` §2.4.2/§5（CSV 列与行字段注记 U10 修订）、`2026-10-05-payment-design.md`、`docs/design.md` §7.7、`docs/ops/first-deploy.md`（退款审批已知形态/告警清单：管理页已显示 last_error/channel_refund_no；更新 verify-monitoring 断言「不显示 last_error」文案需同步改写——见 §3.1.3）、`2026-10-05-post-payment-handoff.md`、台账。
 
 #### 3.1.2 驳回守卫原子化（D2=预读 + claim SQL 原子守卫）
 
@@ -210,14 +225,49 @@
   - 若用户 D2 选「保留旧行为（不加 claim SQL 守护）」：仍用 pre-read（读失败不再产生 rejecting 无标记）但 claim SQL 保持全文 OF 原样、`stateConflict` 文案不变；`approved+cas_miss` 驳回 claim 成功后按预读 lastError 跳过 rb 返回 rejecting（batch13 语义）；测试迁移相应不同。
 - 类头「CAS 失手/本地收口失败」段更新：预读/claim SQL 排除 cas_miss（15009 转人工）；残余（claim→rb 竞态、marker 写失败、`unknown:` 既有语义）如实登记。
 
-#### 3.1.3 告警/监控与文档（D3=不新增告警）
+#### 3.1.3 指标/告警/监控与文档（D3=新增 gauge + 新告警）
 
-- `deploy/monitoring/prometheus/rules/ftl-alerts.yml`：
-  - 若 D1 暴露字段：runbook 中「管理页退款视图不显示 last_error」改为「管理页退款视图显示 `lastError`/`channelRefundNo`（仍可日志/MySQL 检索）」；保留既有全部 verify-monitoring needles（`refund_no`、`channel_refund_no`、`currency_ops`、`不自动重退`、`不自动回滚渠道事实`、`refund_rb`、`PaymentFundOpStalled`、`cas_miss`、`phase=cas_write`、`phase=read_status`、`INTERVAL 20 MINUTE`、`不自动重放无标记 approved`、`跳过自动 refund_rb`）；新增 `approved`+`cas_miss` 查询 SQL（`WHERE status='approved' AND last_error LIKE 'cas_miss:%'`）与「已带 cas_miss 的行驳回被 15009 拒绝（行保持原态）」说明；删除/改写「管理页驳回对 cas_miss 行已跳过自动 refund_rb」旧措辞需同步全部文档/test（见 §4.1）。
-  - 规则数/头注/表达式/severity 不变（保持 **46 条 = 43 类**）；若用户 D3 选新增告警：新增 `PaymentRefundUnreconciled`（名称/expr/severity 待定），规则数 47 条 = 44 类并全量同步。
-- `scripts/verify-monitoring.mjs`：更新 `PaymentRefundCasMiss` needles（`不显示 last_error` 断言同步为新文案，如「管理页」/`lastError`；保留关键不自动重退等）；新增 `approved`+`cas_miss` 文案与「15009/禁止驳回」与 YAML 共含字面量；**新增 `js-yaml` 解析校验 `ftl-alerts.yml`（根 devDependency 已有；`node -e "require('js-yaml').load(...)"` 或 createRequire）** 防 runbook 长 plain scalar 语法错误直到权威轮才暴露；记录 checks（基线 345，实测为准）。若新增告警：`EXPECTED_ALERTS`+1、`ALERT_PREDICATES`、`GLOBAL_ALERTS`、结构断言、头注 47/44。
-- 文档：payment spec §2.6 追加「【2027-01-02 第十四批注记】」、payment-design、`docs/design.md` §7.7、first-deploy（告警清单/退款审批已知形态/新增管理面字段与 SQL/守卫 15009 行为/残余）、handoff、ledger；全部旧「cas_miss 行驳回返回 rejecting」措辞改为「已带 cas_miss 行驳回被 15009 拒绝，行保持原态；预读失败不改态」。
-- 若用户 D3 选 B（新增 gauge+告警）：最小形态：在 payment-service `metrics/payment.metrics.ts` 新增 gauge `payment_refund_unreconciled{state}`（`state` ∈ `approved_cas_miss|rejecting_cas_miss|approved_no_marker`；扫描轮/refresh 时按 SQL 计数 set；多副本 alert 用 `max()` 口径）；`ftl-alerts.yml` 新增规则 `PaymentRefundUnreconciled`（全局无 game_type；expr 命中 gauge >0；severity/for 待用户确认）；同步 `verify-monitoring.mjs`、slice-16/18/24 计数/名集/注释（46→47、43→44）、`07-payment.json` 面板、payment spec/design（指标 10→11）/first-deploy/design.md/ledger、`tools/conformance` 注释；新增测试。此项改动面大，未拍板不做。
+- **新 gauge**：`packages/payment-service/src/metrics/payment.metrics.ts` 新增
+  ```ts
+  /** 退款滞留待对账行数（state ∈ approved_cas_miss | approved_no_marker；扫描/刷新时直读 DB）。 */
+  export const paymentRefundUnreconciled: ReturnType<typeof createGauge> = createGauge(
+    'payment_refund_unreconciled',
+    'Unreconciled refund rows awaiting manual handling, by state (approved_cas_miss = approved with cas_miss: marker; approved_no_marker = approved with last_error NULL and reviewed_at older than 20m)',
+    ['state'],
+  );
+  ```
+  - `refund.service.ts`：
+    - 导出 `REFUND_UNRECONCILED_STATS_SQL`：
+      ``"SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker` FROM `payment_refunds` WHERE `status` = 'approved'"``
+    - `refreshRefundGauges()`（`:739-753`）在 fundop 查询后执行该 SQL：要求恰 1 行、两列安全整数（读不出抛）；`paymentRefundUnreconciled.labels('approved_cas_miss').set(n)` / `labels('approved_no_marker').set(n)`（每次刷新两系列都 set，含 0）；轮末/审后刷新节奏沿用现有（扫描循环每周期刷新）。
+    - Help/头注同步（§2.6 清单 10→11；`payment_recharge_*` 两枚看板计数不在 §2.6 清单内不变）。
+  - 多副本：alert 用 `max(...)` 防单副本 0/陈旧掩盖；k8s 现 replicas=1 仍按多副本口径。
+- **新告警**：`deploy/monitoring/prometheus/rules/ftl-alerts.yml` 在 `PaymentRefundCasMiss` 后新增：
+  ```yaml
+      - alert: PaymentRefundUnreconciled
+        expr: 'max(payment_refund_unreconciled{state=~"approved_cas_miss|approved_no_marker"}) > 0'
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 退款滞留待对账（approved+cas_miss 或超过 20 分钟无标记 approved —— 可能双付或卡单，需人工对账）
+          runbook: 看管理页「支付 · 退款审核」的错误摘要/渠道退款单号两列与 reconcile 筛选（cas_miss / unknown / 无标记滞留），或看 payment-service 日志 `CAS 失手` / `phase=`；MySQL 只读 SQL `SELECT refund_no,status,active_slot,last_error,channel_out_request_no,channel_refund_no,reviewed_at FROM payment_refunds WHERE status='approved' AND last_error LIKE 'cas_miss:%'` 与 `SELECT refund_no,status,active_slot,last_error,channel_out_request_no,reviewed_at FROM payment_refunds WHERE status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`；核对 currency_ops 的 `refund:<no>`/`refund_rb:<no>` 锚与支付宝商户后台该笔是否已退——**不自动重退、不自动回滚渠道事实、不自动改本地状态**；已带 cas_miss 的行驳回会被 15009 拒绝（行保持原态，禁止手工补 refund_rb；滞留 rejecting 行会同时触发 PaymentFundOpStalled 属设计使然）；无标记 approved 不自动重放，先核渠道与日志后人工处置
+  ```
+  - 头注：`**47 条**`、`47 条 = 44 类`（新增 1 类 1 条）；首行来源列表追加 `+ 第十四批退款滞留对账`。
+  - `PaymentRefundCasMiss` runbook 同步：管理页显示 `lastError`/`channelRefundNo` 与 reconcile 筛选；`cas_miss` 行驳回被 15009 拒绝（行保持原态）——替换旧「管理页驳回对 skip inline rb 返回 rejecting」措辞；保留既有全部 verify-monitoring needles（`refund_no`、`channel_refund_no`、`currency_ops`、`不自动重退`、`不自动回滚渠道事实`、`refund_rb`、`PaymentFundOpStalled`、`cas_miss`、`phase=cas_write`、`phase=read_status`、`INTERVAL 20 MINUTE`、`不自动重放无标记 approved`、`跳过自动 refund_rb` 改为新行为措辞时须同步 needles/测试）；YAML 长 scalar 只使用全角冒号/`=`/反引号，避免 `: `/`#` 破坏结构。
+- **监控闸**：`scripts/verify-monitoring.mjs`：
+  - `EXPECTED_ALERTS` 增 `'PaymentRefundUnreconciled'`（数量 46→47；注释 47 条 = 44 类）；头注断言改 `**47 条**`/`47 条 = 44 类`；
+  - `ALERT_PREDICATES` 增 `PaymentRefundUnreconciled: ['payment_refund_unreconciled', 'max(', 'state=~', '> 0', 'approved_cas_miss', 'approved_no_marker', 'refund_no', 'channel_refund_no', 'currency_ops', '不自动重退', '不自动回滚渠道事实', 'refund_rb', 'PaymentFundOpStalled', '15009', '不自动重放']`（全部与 YAML 共含字面量；具体以实际文案为准）；
+  - `GLOBAL_ALERTS` 增 `'PaymentRefundUnreconciled'`；结构断言数组增名（labels.severity + annotations.summary）；新增专项断言：`severity: critical`、`for: 10m`、无 `game_type`、runbook 含两段 SQL/管理页/15009/不自动重退、头注 47/44；
+  - `PaymentRefundCasMiss` needles 更新（移除/替换 `不显示 last_error` 为管理页显示 `lastError`/`channelRefundNo`；保留不自动重退等；新增 15009 说明）；
+  - **新增 `js-yaml` 解析校验 `ftl-alerts.yml`**（createRequire root js-yaml；合法 YAML 对象 + groups[0].rules 长度 47），防长 runbook plain scalar 语法错误；记录 checks（基线 345，实测为准）。
+- **切片/看板/文档同步**：
+  - `tools/conformance/src/slices/slice-16-monitoring.ts`：`EXPECTED_RULES` 增 `PaymentRefundUnreconciled`；注释 46→47/43→44（`:93,123-124,725,776` 等所有 46 字样）。
+  - `tools/conformance/src/slices/slice-18-gold-room.ts`：`:25` 46→47；`:1634` 计数 47 + 分解 `+ 1 退款滞留对账（第十四批）`；仿 :1636 增 `ruleNames.includes('PaymentRefundUnreconciled')` 名在场断言；注释同步。
+  - `tools/conformance/src/slices/slice-24-ads-relief.ts`：`:26`/`:176` 注释 46→47；`:691` step 文案；`:728` 计数 47 + 分解 `+ 1 退款滞留对账（第十四批）`；`:731` 诊断文案。
+  - `deploy/monitoring/grafana/dashboards/07-payment.json`：新增面板（或扩展现有滞留面板；当前 6 面板 → 新增第 7 面板）标题含 `退款滞留待对账（payment_refund_unreconciled；>0 ⇒ PaymentRefundUnreconciled critical 10m · 20m 无标记 approved）`，expr `max by (state) (payment_refund_unreconciled)`；JSON 合法/uid 唯一。
+  - 文档：payment spec §2.6 追加「【2027-01-02 第十四批注记】」（指标 10→11 含新 gauge、告警 6→7 含新规则、规则 47 条 = 44 类、管理面 U10 修订、驳回 15009）；payment-design（行 37/344-345/375 注记 指标 11/告警 7/47 条 44 类）；`docs/design.md` §7.7（观测行 10→11 指标/6→7 告警/47 条=44 类 + 退款段第十四批注记）；`docs/ops/first-deploy.md`（告警清单追加第十四批段 + 退款审批已知形态更新管理页字段/筛选/15009/fail-safe 不存在/新 gauge 告警）；`2026-10-05-post-payment-handoff.md`；`deviation-ledger.md`；`docs/superpowers/specs/2027-01-02-batch14-...` 等。
+  - `scripts/verify-monitoring.mjs` 及全仓 grep `46 条`/`43 类` 自证：历史注记保留，现行计数固化点全为 47/44（`docs/design.md`/payment docs/`tools/conformance`/`ftl-alerts`/verify-monitoring/first-deploy/handoff/ledger 新注记）。
 
 ### 3.2 S2（设备解绑标记管理手柄，D4=A 推荐）
 
@@ -303,18 +353,59 @@
 - `scripts/admin-players-probe.mjs`：stub `/api/admin/risk/users/` 响应增 `unbindMarker`（先有值 `{deviceId:'d-old', remainingTtlMs: 6*86400000}`，再切 null 态）；模拟 DELETE `.../device-unbind-marker` 200；断言：有标记时显示旧设备/剩余 TTL/清除按钮（即使 `binding:null` 也显示）；点击 confirm 取消不发请求、确认后请求路径正确、提示「已提交清除」、重拉详情；无标记/`remainingTtlMs:null` 文案「TTL 未知/已过期」；viewer/finance 角色（若探针覆盖角色则）清除按钮不渲染；保留既有解绑/重置密码断言。
 - 文档：`docs/ops/emergency-playbook.md`（设备解绑段：新增管理展示/清除手柄、权限/审计动作 `unbind_clear`、幂等/失败 warn、清除后旧设备可首绑、残余）；`docs/ops/first-deploy.md`（设备解绑/管理员手顺 + 审计动作下拉）；`docs/design.md` §5.1/§7.1/§7.2/§10.1（标记展示/清除端点/审计动作全集/风险动作）；旧 account/session/risk spec 注记；`deviation-ledger.md`；`tools/conformance/src/slices/slice-20-risk-control.ts`。
 
-### 3.3 S3（孤儿只读对账 + pending 滚动升级，D5 待用户、D6=A 推荐）
+### 3.3 S3（孤儿只读对账 + pending 滚动升级，D5=A、D6=A 已裁决）
 
-#### 3.3.1 孤儿绑定/钱包只读对账（D5 选项）
+#### 3.3.1 孤儿绑定/钱包管理面只读对账（D5=A 已裁决）
 
-- 背景修正（审查阻断 #4）：MySQL 端口不发布宿主（`docker-compose.yml:80-102`）、宿主无 node/仓库依赖、`deploy.sh`/`deploy-k3s.sh` 运维脚本投递有「恰好三个」不变量（`scripts/deploy/deploy.sh:127-135`、`slice-07.4-pipeline.ts` `FTL_OPS_ALLOWED`）⇒ 原 Node `scripts/ops/orphan-reconcile.mjs`（mysql2 直连）**生产不可执行，否决**。
-- 公共 SQL 口径（只读、无写语句；**加 15 分钟在途时窗**，避开 10 分钟 `register:pending` 注册在途：`agent_bindings` 先于 users 写入、`currency_accounts` 在 `signup_grant` apply 时先建行）：
-  - 孤儿绑定（默认仅 ≥15min）：`SELECT b.owner_id, b.agent_id, b.bound_at, TIMESTAMPDIFF(SECOND, b.bound_at, NOW(3)) AS age_seconds FROM agent_bindings b LEFT JOIN users u ON u.id = b.owner_id WHERE u.id IS NULL AND b.bound_at < NOW(3) - INTERVAL 15 MINUTE ORDER BY b.bound_at DESC, b.owner_id ASC LIMIT ?`（COUNT 同过滤；`--include-fresh` 时可去时窗条件）。
-  - 孤儿钱包（`owner_type='user'`；`currency_accounts` 无 `created_at`，以 `updated_at` 作新鲜度代理）：`SELECT a.owner_id, a.balance, a.updated_at, TIMESTAMPDIFF(SECOND, a.updated_at, NOW(3)) AS age_seconds FROM currency_accounts a LEFT JOIN users u ON u.id = a.owner_id WHERE a.owner_type = 'user' AND u.id IS NULL AND a.updated_at < NOW(3) - INTERVAL 15 MINUTE ORDER BY a.owner_id ASC LIMIT ?`（COUNT 同过滤）。
-  - 只读，不自动删绑定/不改钱包/不自动回滚资金；人工处置仍 `POST /api/admin/agents/unbind` + rotate/补发 + 人工对账。
-- **选项 C（维持只读 SQL/手顺；推荐给非增长）**：不改代码；在 `docs/ops/first-deploy.md` / `docs/design.md` §7.2/§10.1 / ledger 追加第十四批注记：15 分钟在途时窗、年龄列、`--include-fresh` 等价 SQL、`owner_type='user'`、只读不清理；保留 batch13 SQL 历史正文。
-- **选项 A（管理面只读列表/导出；需用户拍板新读接口/UI）**：在 currency-service `admin-finance.controller.ts` 新增只读 `GET admin/wallet/reconcile/orphans`（同库 SELECT；返回 `{orphanBindings: {count, items, truncated}, orphanWallets: {count, items, truncated}}`；items 上限 200 固定/`limit` 校验 1..200；默认 15min 过滤 + query `includeFresh=true` 可选——需严格白名单与网关同步）；网关 `gateway.controller.ts` 新转发路由（`GET /api/admin/wallet/reconcile/orphans`，无 query 或严格白名单）与 policy：GET 走 P8 任意已认证（与现有 `GET /api/admin/wallet/reconcile` 同面；如要限制角色需新增 P 条目）；admin 财务对账面板（`admin/app.js` 财务→对账）展示计数 + 列表/导出 CSV（若做导出沿用 csvCell），静态闸/探针/slice-19 路由/权限断言同步；测试用 Fake/真 Nest 管线断言 SQL 只 SELECT/15min 过滤/`owner_type='user'`/limit 边界/只读无删除。**不自动清理/不自动回滚资金。**
-- **选项 B′（只读 shell 脚本；若用户选运维脚本）**：新增 `scripts/ops/orphan-reconcile.sh`（POSIX bash，`set -euo pipefail`；照 `backup.sh`：`docker exec -i ftl-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --batch ...'` 只读；口令从容器 env 取不落盘；支持 `--runtime docker|k8s`（k8s 走 `kubectl -n ftl exec ... -- mysql`）或先仅 docker 并在 first-deploy 给 k8s 等价命令；`--include-fresh`、`--limit N`（1..1000）、`--json`/`--csv`；无写语句；错误非 0；`bash -n` 语法自检）；**不加入 `/home/ubuntu/ftl-ops/` 自动投递**（保持「恰好三个」不变量与 slice-07.4 不变；文档给手工 `scp`/仓库内运行说明）；若用户明确要求纳入自动投递需改 `deploy.sh`/`deploy-k3s.sh`/`slice-07.4` 允许名单/first-deploy 的「恰好三个」文案与断言（额外范围，计划前再确认）。测试：shell 语法检查 + 只读 SQL 文本断言（可加 `--print-sql` 模式供测试/`verify-*`），无 DB 真栈登记。
+- 背景修正（审查阻断 #4）：MySQL 端口不发布宿主、宿主无 node/仓库依赖、`deploy.sh`/`deploy-k3s.sh` 运维脚本投递有「恰好三个」不变量 ⇒ 原 Node mysql2 直连脚本否决；本批按用户裁决实现**管理面只读列表/导出**（零运维投递变更；不自动清理/不自动回滚资金）。
+- 公共 SQL 口径（只读 SELECT，无 INSERT/UPDATE/DELETE/DDL；**15 分钟在途时窗**避开 10 分钟 `register:pending` 注册在途：`agent_bindings` 先于 users 写入、`currency_accounts` 在 `signup_grant` apply 时先建行；`currency_accounts` 无 `created_at`，用 `updated_at` 作新鲜度代理）：
+  - SQL 常量（全文 pinned；`fresh` 条件按 `includeFresh` 拼接；COUNT 同 JOIN/过滤用 `COUNT(*) AS total`）：
+    ```sql
+    -- 孤儿绑定列表（默认含 15 分钟时窗）
+    SELECT b.`owner_id` AS `ownerId`, b.`agent_id` AS `agentId`, b.`bound_at` AS `boundAt`,
+           TIMESTAMPDIFF(SECOND, b.`bound_at`, NOW(3)) AS `ageSeconds`
+    FROM `agent_bindings` b LEFT JOIN `users` u ON u.`id` = b.`owner_id`
+    WHERE u.`id` IS NULL [AND b.`bound_at` < NOW(3) - INTERVAL 15 MINUTE]
+    ORDER BY b.`bound_at` DESC, b.`owner_id` ASC LIMIT ?
+
+    -- 孤儿钱包列表（必须过滤 owner_type='user'，排除 robot 等）
+    SELECT a.`owner_id` AS `ownerId`, a.`balance` AS `balance`, a.`updated_at` AS `updatedAt`,
+           TIMESTAMPDIFF(SECOND, a.`updated_at`, NOW(3)) AS `ageSeconds`
+    FROM `currency_accounts` a LEFT JOIN `users` u ON u.`id` = a.`owner_id`
+    WHERE a.`owner_type` = 'user' AND u.`id` IS NULL [AND a.`updated_at` < NOW(3) - INTERVAL 15 MINUTE]
+    ORDER BY a.`owner_id` ASC LIMIT ?
+    ```
+  - 常量与查询集中在 `reconcile/reconcile.service.ts`（或新 `reconcile/orphan-reconcile.sql.ts` 被 ReconcileService import；导出供 pinned 测试）：新增 `ReconcileService.collectOrphans(opts: { limit: number; includeFresh: boolean }): Promise<OrphanReconcileReport>`；`rows.length`/安全整数/时间转换严格读（`datetime(3)` 驱动形态照 admin-pay `toEpochMs`；读不出抛）；`limit` 最多取 `limit` 行，返回 `truncated = total > items.length`；空列表 `items: [], total: 0, truncated: false`；**绝不写库**。
+- 响应形状（`GET /api/admin/wallet/reconcile/orphans` 200 `{code:0,data}`）：
+  ```ts
+  interface OrphanReconcileReport {
+    freshnessWindowMinutes: 15;
+    includeFresh: boolean;
+    orphanBindings: { total: number; items: Array<{ ownerId: string; agentId: string; boundAt: number; ageSeconds: number }>; truncated: boolean };
+    orphanWallets: { total: number; items: Array<{ ownerId: string; balance: number; updatedAt: number; ageSeconds: number }>; truncated: boolean };
+  }
+  ```
+- currency-service `admin/admin-finance.controller.ts`：
+  - `export const ORPHANS_QUERY_KEYS: readonly string[] = ['limit', 'includeFresh'];`（严格白名单：未知键 ⇒ 400 未知查询参数；CSV 同 keys，均无 cursor/limit 分页概念，但 `limit` 是每列表返回上限——与 LIMIT 语义不同，文档写明）。
+  - 校验（先于查库）：`limit` 纯十进制整数 1..200（缺省 50；非法文案 `limit 非法：须为 1–200 的整数`）；`includeFresh` 缺省 false，仅接受字符串 `'true'`/`'false'`（非法 400 `includeFresh 非法：须为 true 或 false`）。
+  - 路由（声明于 `@Get('reconcile')` 旁）：
+    - `@Get('reconcile/orphans')` ⇒ `200 {code:0,data:report}`；
+    - `@Get('reconcile/orphans.csv')` ⇒ 复用 `sendCsv`（protocol `CSV_BOM`/`csvCell`；文件名 `orphan-reconcile-<ts>.csv`；列逐字 `kind,owner_id,agent_id,balance,bound_at,updated_at,age_seconds`；前 `orphanBindings` 行 `kind='binding'`, `balance=''`, `updated_at=''`；后 `orphanWallets` 行 `kind='wallet'`, `agent_id=''`, `bound_at=''`；行序同 JSON；BOM+CRLF+公式消毒）。
+  - `ReconcileService` 已注入 `AdminFinanceController`（无需新增 provider）；控制器仅编排/校验/CSV。
+- api-gateway `gateway.controller.ts`：
+  - 新增 `@Get('admin/wallet/reconcile/orphans')` / `@Get('admin/wallet/reconcile/orphans.csv')` 转发 currency-service（`strictQueryOf(req, WALLET_ORPHANS_QUERY_KEYS)`，`WALLET_ORPHANS_QUERY_KEYS = ['limit','includeFresh'] as const`）；路径/路由顺序与 `admin/wallet/reconcile` 精确路径不冲突；route recognition 列表同步。
+  - 权限：既有 policy 无专门条目 ⇒ GET 落 P8「任意已认证角色」（与 `GET /api/admin/wallet/reconcile` 同面；不新增 P 条目；若未来要限制角色另立）；只读无 actor 要求。
+- 管理后台 `admin/index.html`/`admin/app.js`（财务 → 对账面板 `#rec-*` 区域）：
+  - 新增控件与容器（不引入新样式）：`checkbox#rec-orphans-fresh`（含 15 分钟内新行）、`button#rec-orphans-btn`（查询孤儿）、`button#rec-orphans-export-btn`（导出 CSV）、`p#rec-orphans-counts`、`div#rec-orphans-box`（`simpleTable` 渲染两张只读表：孤儿绑定 `ownerId/agentId/绑定时间/年龄`、孤儿钱包 `ownerId/余额/更新时间/年龄`；空态「（无孤儿绑定）」/「（无孤儿钱包）」；截断提示「已截断，仅显示前 N 条」）。
+  - `loadFinOrphans()` 调 `GET /api/admin/wallet/reconcile/orphans?limit=50&includeFresh=...`（或 `orphansQuery()` helper）；`loadFinReconcile()` 或进入财务视图时调用（失败只提示不阻塞其他面板）；导出按钮 `downloadCsv('/api/admin/wallet/reconcile/orphans.csv?limit=50&includeFresh=...')`；`resetFinance` 清空 `#rec-orphans-*` 文本/容器与 checkbox；角色门面：读面任意已认证角色可见（与财务对账一致；导出同读面）。
+  - 头注/注释更新（只读不清、15min 在途、owner_type='user'）。
+- 测试/闸：
+  - `packages/currency-service/test/reconcile-admin.test.ts` 或新 `orphan-reconcile-admin.test.ts`：SQL 全文 pinned（含 `owner_type = 'user'`/15min 条件/`LEFT JOIN users`/只 SELECT）；`collectOrphans` 默认过滤/`includeFresh` 不过滤/limit/truncated/空结果/时间转换/异常抛；真 Nest 管线断言 `GET /api/admin/wallet/reconcile/orphans`（缺省/limit/includeFresh/非法 limit 0/201/非整数/includeFresh=yes ⇒ 400 未知/非法文案先于查库零查询；未知 query 400）与 CSV（BOM/CRLF/表头/行/BOM 消毒/文件名）；不自动写（断言无写查询）。
+  - `packages/api-gateway/test/gateway.controller.test.ts`：新路由转发/query 白名单/未知键 400/无 body/route recognition；`admin-policy.test.ts`：GET 路径任意已认证角色 true（P8；含 viewer）或明确记录；POST/PUT 不中（P9）。
+  - `scripts/verify-admin-static.mjs` 精确断言（`/api/admin/wallet/reconcile/orphans`、CSV 导出、checkbox/按钮/表格容器 id、`loadFinOrphans` 调用与 `resetFinance` 清理）；`scripts/admin-players-probe.mjs`/`admin-config-tabs-probe.mjs` 保持通过；如新增轻量财务探针可选（须运行报告）。
+  - `tools/conformance/src/slices/slice-19-admin-rbac-audit.ts`：如枚举管理读路径/静态针脚，补 orphans 路径/权限面。
+  - 文档：`docs/design.md` §7.2/§10.1（新增只读端点/15min/owner_type/不自动清理）、`docs/ops/first-deploy.md`（孤儿排查段更新：管理页财务→对账「查询孤儿/导出 CSV」+ SQL 口径与 15min 说明；保留历史 SQL 正文追加第十四批注记）、`deviation-ledger.md`、旧 spec 注记。
+- 不选备选（B′/C）记录：B′ 只读 shell 脚本/自定义脚本不采用（需运维投递/宿主访问）；C 维持 SQL/手顺不采用（已提升为管理面只读可见）。
 
 #### 3.3.2 pending 侧车键（D6=A）
 
@@ -372,10 +463,10 @@
 
 - `packages/payment-service/test/admin-pay.test.ts`：
   - pinned SQL 更新：`ADMIN_REFUNDS_SELECT_BASE` 新全文（追加 `last_error`,`channel_refund_no`）；`ADMIN_REFUNDS_CSV_HEADER` 12 列逐字；行投影恰 12 键（增 `lastError`、`channelRefundNo`）；详情同形；CSV 表头/行首行逐字含 `last_error,channel_refund_no`（null ⇒ 空、公式注入经 `csvCell` 消毒、BOM/CRLF）；fake Db `refundRow` 增 `last_error`/`channel_refund_no` 字段默认 null 并返回；列表/详情/CSV 用例断言字段值（含 cas_miss/unknown 文本与 null 空值两态）。
-  - 若 D1=B：扩展 FakeAdminDb 实现 `reconcile` 三条件 + status + userId 过滤（不能只断言 SQL 文本）；`reconcile` 白名单/非法值 400/三种条件参数/组合/CSV 同/未知键 400。
+  - D1=B/D7（已裁决）：扩展 FakeAdminDb 实现 `reconcile` 三条件 + status + userId **真实过滤**（不能只断言 SQL 文本）；断言 `reconcile` 白名单/非法值 400 文案/三种条件 SQL+参数/组合 `status+userId+reconcile`/CSV 同源过滤/未知键 400；`PAY_REFUNDS_QUERY_KEYS` 含 `reconcile`。
 - `packages/payment-service/test/refund-state.test.ts`：
   - Fake DB：`REFUND_REJECT_CLAIM_SQL` 按新 SQL 实现 cas_miss 守卫（`last_error.toLowerCase().startsWith('cas_miss:')` 或与 SQL 同向 ⇒ 0 行）；`SELECT_REFUND_STATUS_SQL` 返回 `last_error`；新增可注入 hook（如 `beforeRejectClaim?: (row) => void`）模拟「预读后、claim 前并发写入 marker」；`transaction` 如在 D2 备选事务方案才需回滚模拟（推荐方案不需要）。
-  - pinned SQL 更新：`REFUND_REJECT_CLAIM_SQL` 新全文（含 `NOT LIKE 'cas_miss:%'`）；`SELECT_REFUND_STATUS_SQL` 新全文（`status`,`last_error`）；其余 SQL 全文断言不变；helper `isRefundCasMissMarker` 大小写不敏感断言。
+  - pinned SQL 更新：`REFUND_REJECT_CLAIM_SQL` 新全文（含 `NOT LIKE 'cas_miss:%'`）；`SELECT_REFUND_STATUS_SQL` 新全文（`status`,`last_error`）；新增 `REFUND_UNRECONCILED_STATS_SQL` 全文 pinned + `refreshRefundGauges()` 断言：`approved+cas_miss`/无标记 approved 超 20min 两态计数 set 到 `payment_refund_unreconciled{state}`（含 0/多行/空态；不污染既有 fundop gauge）；其余 SQL 全文断言不变；helper `isRefundCasMissMarker` 大小写不敏感断言。
   - 新/迁移用例：
     - `approved + cas_miss` 驳回 ⇒ 15009 专门文案（含 `cas_miss`/`人工对账`/禁止驳回）、行仍 approved、`active_slot` 不变、last_error 不变、`applyRollback` 零调用、`rejected` 计数不增；`pending + cas_miss` 同；`refund` 不存在/他态/正常 pending/approved 无标记驳回行为不变（15009 泛化文案/成功 rejected）；
     - 预读 null → claim 前并发写入 marker（hook）⇒ claim SQL 0 行、15009 专门文案、行保持 approved、last_error 保留、零 rb、`rejected` 计数不增、无 rejecting；
@@ -385,7 +476,7 @@
   - 既有 `admin-pay.test.ts`/refund-state 全部迁移后绿；`npm -C packages/payment-service test` / `run lint`。
 - protocol：`packages/protocol/src/payment.test.ts`（编译期/null 值字面量）；`npm -C packages/protocol run build` + test/lint；`AdminPayRefundRow` 新字段类型验证（admin-pay.test 行投影键集）。
 - admin 静态闸/探针（审查 #17）：`scripts/verify-admin-static.mjs` 用**精确平衡块**断言（不是只针脚函数名）：`index.html` 的 `pay-refunds-view` 区块/表头含「错误摘要」「渠道退款单号」；`buildPayRefundRow` 平衡块含 `textCell(row.lastError` 与 `textCell(row.channelRefundNo` 及 `?? '—'`；导出仍走 `/api/admin/pay/refunds.csv`；`admin-players-probe.mjs`/`admin-config-tabs-probe.mjs` 保持通过（若新增轻量退款视图 DOM 探针须运行并报告；不强制新脚本，但静态块断言须具判别力）。
-- 监控：`node scripts/verify-monitoring.mjs` 通过并记录 checks（基线 345，实测为准；新增 js-yaml 解析断言计入）；若 D3 新增告警全量同步切片/看板计数并单测/grep 自证；本地另跑 `node -e` js-yaml 校验 `ftl-alerts.yml` 语法（与 verify-monitoring 同结果）。
+- 监控/指标（D3=B 已裁决）：`payment.metrics.ts` 新 gauge 名/help/labels 测试；refund-state 断言两态 gauge 值/刷新；`node scripts/verify-monitoring.mjs` 通过并记录 checks（基线 345 → 新值，含 js-yaml 解析断言/新告警谓词；实测为准）；`ftl-alerts.yml` 头注 47 条=44 类、新规则 `PaymentRefundUnreconciled`（expr/for 10m/critical/全局/runbook 关键词）与 `PaymentRefundCasMiss` 文案更新；`tools/conformance` slice-16/18/24 计数/名集/注释 47/44 同步（`npm -C tools/conformance test`/lint；真栈权威轮登记）；`07-payment.json` 第 7 面板与 JSON 合法；`grep 46 条/43 类` 自证历史注记之外无旧计数。
 - 真 promtool/真栈未跑登记。
 
 ### 4.2 S2（user-service + api-gateway + admin 静态/探针 + slice-20）
@@ -402,16 +493,14 @@
 - `tools/conformance/src/slices/slice-20-risk-control.ts`：`RiskUserDetail` 接口与详情键集断言九→十（含 `unbindMarker`）/文案/注释同步；本机仅 `npm -C tools/conformance test`/lint（无 Docker 真栈登记）。
 - 静态闸/探针：`verify-admin-static.mjs` 精确断言（`/device-unbind-marker`、`unbind_clear` 下拉、`canPlayerWrite` 门面、两处入口、确认与「已提交清除」提示、清除函数路径）；`admin-players-probe.mjs` 更新 stub `unbindMarker`（有值/`remainingTtlMs:null`/null 三态 + `binding:null` 时仍显示标记）+ 断言显示旧设备/剩余 TTL 文案/清除按钮/点击确认取消与确认/请求路径/成功提示/重拉详情/`viewer` 或 `finance` 角色按钮不渲染（若探针角色体系支持）；`admin-config-tabs-probe.mjs` 保持通过；`npm -C packages/user-service test` / lint、`npm -C packages/api-gateway test` / lint。
 
-### 4.3 S3（currency/user-service/ops 脚本）
+### 4.3 S3（currency/user-service）
 
-- 若用户选 D5=A（管理面只读）：在 currency-service `reconcile-admin.test.ts`/新测试 + gateway controller/policy 测试覆盖只读端点（SQL 只 SELECT、15min 过滤、`owner_type='user'`、`includeFresh`/limit 校验/上限/截断标志/空结果）、admin 财务对账面板渲染/导出静态闸与探针；`tools/conformance` slice-19 路由/权限（若涉及）同步；无真 DB/真栈登记。
-- 若用户选 D5=B′（shell 脚本）：`bash -n scripts/ops/orphan-reconcile.sh`；新增只读静态测试（如 `packages/currency-service/test/orphan-reconcile-script.test.ts` 读取脚本/`--print-sql` 输出，断言只读 SQL 文本含 `owner_type='user'`/15min 过滤/无 INSERT|UPDATE|DELETE|DROP|ALTER、`--include-fresh`/`--limit` 校验、docker/k8s 命令不含写；若 `tsc` 测试闸不便导入外部脚本则用子进程/纯文本断言）：不纳入 `/home/ubuntu/ftl-ops/` 自动投递（保持「恰好三个」与 slice-07.4 不变；若用户另裁纳入则同步 deploy.sh/deploy-k3s.sh/slice-07.4/first-deploy 断言）。
-- 若用户选 D5=C：仅文档/台账注记（15min 时窗/在途说明/只读），无代码测试变更。
+- D5=A（已裁决）：`packages/currency-service/test/reconcile-admin.test.ts`（或新 `orphan-reconcile-admin.test.ts`）+ `packages/api-gateway/test/gateway.controller.test.ts`/`admin-policy.test.ts` + `scripts/verify-admin-static.mjs`/（可选）探针：覆盖只读 SQL 全文（`owner_type='user'`/15min 过滤/只 SELECT/无写语句）、默认时窗/`includeFresh`/limit 1..200 缺省与上限/非法值 400 先于查库/truncated/空结果/时间转换/严格读错误、JSON 与 CSV（BOM/CRLF/表头/行/消毒/文件名）、网关转发与白名单/未知键、GET P8 权限、admin 财务对账面板渲染/空态/截断/导出/reset、静态闸精确断言；`tools/conformance` slice-19 同步；无真 DB/真栈登记。
 - 若 D6=A（侧车键）：
   - `registration-pending.test.ts` 迁移/扩展（见 §3.3.2 细节）：常量/键哈希/侧车解析（userId 匹配/非法 grant/非对象/坏 JSON）/acquire（纯 UUID+侧车、legacy JSON、脏值覆盖写 UUID 不覆盖为 JSON、NX 竞败再读侧车、**main UUID 成功 + sidecar GET 抛错 ⇒ 同 userId/grant null/不 set**、Redis main get 异常 fail-open `storedValue` 为 UUID）/freeze Lua 参数（2 keys，expected UUID/legacy JSON，sidecar JSON）/freeze 返回 0/抛错 warn/clear 2-key Lua 参数（expected UUID 删主键+侧车；主键不匹配 0 不删侧车）/sidecar 不匹配忽略；`COMPARE_AND_DELETE_LUA` 仍是手机锁脚本。
   - `auth.service.test.ts` 迁移/扩展（审查 #20）：fakeRedis eval 支持新 FREEZE/CLEAR 脚本（2 keys；主键保持 UUID；侧车存入 `{userId,grant}`；TTL 保留）；`pendingOf(phone)` 强制主键 raw 匹配 UUID_RE（legacy 用例除外）且侧车 JSON `{userId,grant}` 的 userId===主键值；测试 helper 按精确 `registerPendingKey`/`registerPendingGrantKey` 区分，禁止用 `startsWith('register:pending:')` 混计主键+侧车；既有注册重试/冻结/冷启 0/bind 失败/legacy/clear 失败/手机锁/脏值自愈/fail-open 用例全部迁移保判别力（禁止把「主键值=JSON」旧断言改成宽泛 `toContain`）；新增旧 pod 兼容用例（主键 UUID 合法复用不覆盖/不重置 TTL；模拟旧 pod clear 只删主键后侧车 TTL 残留并被 userId mismatch 忽略；旧 pod 不读侧车 grant 变更窗口残余登记）；clear 删除主键+侧车、PTTL 保留。
   - opt-in Redis 契约测试更新（`registration-pending.redis-contract.test.ts`）：真实 Redis 验证新 FREEZE（2 键、TTL 保留、比较失败 0、主键保持 UUID、侧车写入/值形态）与新 CLEAR（按值删主键+侧车；不匹配 0 不删）；无 Redis skip 登记。
-- 文档：first-deploy（孤儿 SQL 15min 时窗/手顺、pending 滚动升级/旧 pod 兼容/残余）、design.md §7.2/§10.1（`register:pending` + 侧车键行、值形态）、ledger、旧 spec 注记。
+- 文档：first-deploy（孤儿排查管理面板/只读端点/SQL 15min 时窗/owner_type='user'/不自动清理；pending 滚动升级/旧 pod 兼容/残余）、design.md §7.2/§10.1（`register:pending` + 侧车键行、值形态、孤儿只读端点）、ledger、旧 spec 注记。
 
 ---
 
@@ -421,7 +510,7 @@
 
 - **读口**：`lastError`/`channelRefundNo` 为 null 时 JSON 返回 null、CSV 空单元格；`last_error` 可能含渠道错误文本/单号（管理面全角色读，已鉴权；无用户手机号/密码/密钥；公式注入走 `csvCell`）；新增 2 列后旧 CSV 消费方需按列名读取（文档写明 10→12）；列表无分页，255 字符 `lastError` 会使响应/表格变宽（UI 用 `textCell` 展示，长文本换行由现有表格样式承担；登记载荷/展示边界）；若 D1 不加筛选仍可人工看列/客户端查找。
 - **守卫**：**D2 推荐方案**——预读失败 ⇒ 未 claim、行留原态、异常上抛（不产生 rejecting 无标记、不写假 `cas_miss:`、不误伤 pending、不覆盖 `unknown:`）；claim SQL 排除 `cas_miss:%` 使已带标记的 `approved/pending` 行驳回返 15009 专门文案、行保持原态（**推翻 batch13 D9 的 200 rejecting 行为，需用户 D2 拍板并同步全部旧文档/测试**）；正常 pending/approved 无标记行为不变；`stateConflict` 读 `status,last_error` 失败保持原异常语义；残余：claim 成功之后、rb 期间并发 `sendRefund` 写入 `cas_miss:` 的窗口（本地无法关闭外部渠道成功与 claim 竞态）、marker 写失败 3 次耗尽只 warn（DB 故障恢复后无标记行风险）、`unknown:` 行仍可被驳回并 inline `refund_rb`（渠道可能已退，runbook 要求核渠道；本批登记不阻断）、不自动重退/不自动回滚外部事实/不自动改终态；`unknown:` 72h/退避表/既有 cas_miss phase/计数不变。
-- **告警**：若不加新告警，**`approved+cas_miss` 与无标记 `approved` 无持续自动告警**（仅写入时 `PaymentRefundCasMiss` 一次；`PaymentFundOpStalled` 只统计 holding/rejecting、`PaymentReconcileDiff` 不覆盖 approved；盲区明确登记，依赖管理页列/日志/人工 SQL/巡检）；真 promtool/真栈未跑；若加告警则 47/44 全同步后的残余（新指标多副本 gauge 用 `max()`/阈值/for）另登记。
+- **告警（D3=新增）**：新增 `payment_refund_unreconciled{state}`（`approved_cas_miss`/`approved_no_marker`，每次 `refreshRefundGauges` set，含 0）与 `PaymentRefundUnreconciled`（`max(...) > 0`、`for: 10m`、critical、全局无 game_type）；规则 **47 条 = 44 类**；残余：gauge 刷新跟随扫描/审后刷新（最长一个扫描周期延迟）、多副本 `max()` 口径、`for:10m` 对持续滞留行持续触发；真 promtool/真栈未跑登记；`PaymentRefundCasMiss` 仍为边沿告警（写入时一次）不覆盖全部历史；`rejecting+cas_miss` 不在新 gauge 内（既有 `PaymentFundOpStalled` 覆盖）；通知/告警去重属既有 alert-relay。
 - 文档/测试：全部旧「cas_miss 行驳回返回 rejecting/跳过 inline rb」措辞（first-deploy `:1621`、design §7.7、payment-spec §2.6、ledger、ftl-alerts runbook）按 D2 裁决改写或保留；`ftl-alerts.yml` 经 js-yaml 本地解析校验。
 
 ### S2
@@ -432,7 +521,7 @@
 
 ### S3
 
-- **孤儿**：只读无自动清理/无自动回滚资金；**在途 15 分钟时窗**避免把 10 分钟 pending 注册的绑定/钱包误报为孤儿（`agent_bindings.bound_at`/`currency_accounts.updated_at`；`--include-fresh` 可看全部但需人工辨别）；孤儿 wallet 过滤 `owner_type='user'`（不含 robot）；绑定行与钱包可能不一致；既有 `orphanSignupGrants` gauge 仅 `signup_grant` 流水口径，不与新 SQL/端点口径混同；管理员 handoff 仍为 unbind + rotate/补发 + 人工对账；Node 直连脚本方案否决；B′ shell 脚本依赖 `docker exec`/`kubectl` 与容器名（跨环境差异登记），未自动投递；A 方案需登记新端点权限（P8 任意已认证 vs 限制角色）/只读/大列表 limit/截断标志/`includeFresh` 白名单/CSV 注入；C 方案无新代码。
+- **孤儿（D5=A 管理面只读）**：只读无自动清理/无自动回滚资金；**15 分钟在途时窗**避免把 10 分钟 pending 注册的绑定/钱包误报为孤儿（`agent_bindings.bound_at`/`currency_accounts.updated_at`）；`includeFresh=true` 可看全部但需人工辨别；钱包过滤 `owner_type='user'`（不含 robot）；绑定行与钱包可能不一致；既有 `orphanSignupGrants` gauge 仅 `signup_grant` 流水口径，不与新端点口径混同；管理员 handoff 仍为 unbind + rotate/补发 + 人工对账；端点 GET 落 P8 任意已认证角色（viewer 也能读，与既有对账面板同面；如未来需限制另立）；`limit` 上限 200 每类、`truncated` 标志；`includeFresh` 严格 `true/false`；CSV 合并两表（空列）、BOM/CRLF/消毒；时间/计数严格读失败 500（不伪造 0）；只读查询无写语句；无真 DB/真栈登记。
 - **pending 侧车**：主键回纯 UUID 后旧 pod 读合法 UUID 复用（不再脏值覆盖/重置 TTL）；侧车 `grant` 冻结保留剩余 TTL（PTTL+SET PX，误差极小；ttl<=0 不冻结）；**主键读成功即权威，侧车读失败仅 grant=null+warn、绝不换 userId/fresh UUID**（仅主键 GET 失败 fail-open fresh UUID）；主键/侧车非原子（先主键后侧车 SET，若侧车写失败仅 warn ⇒ 用当前 grant，后续配置变更可能 14002；主键写后侧车不存在时重试取当前配置）；冻结脚本比较 expected 主键值 + pttl，失败 warn；侧车 TTL 与主键同剩余，旧 pod 只清主键会残留侧车至 TTL（userId 不匹配忽略）；旧 pod 重试不读侧车 ⇒ 滚动窗口内 grant 变更 14002 残余（部署建议避开 pending 窗口/排空/接受）；legacy JSON 主键兼容读取/冻结/清理；脏值覆盖写 UUID（非 CAS）；Redis 主键 get 异常 fail-open 返回 fresh UUID 不写；侧车键 `register:pending:grant:` 与主键前缀重叠——测试 helper/运维过滤按精确键名区分，前缀清理会同时删主键+侧车（安全）；不改变 `actionId`/TTL 600s/GET 不续期/不双发/不误释放码；TTL 外/改码异代理/孤儿/冻结失败残余沿用；真 Redis Lua 契约本机 skip/无真栈登记。
 - **文档**：所有「第十三批」文本保留历史追加第十四批注记；不删旧文；规则计数若 47/44 需全仓 grep 自证（46/43 历史注记保留）。
 
@@ -441,7 +530,7 @@
 ## 6. 风险与验证
 
 - 验证命令（无 pnpm/Docker/Redis 边界：用 `npm -C <pkg> test` / `npm -C <pkg> run lint`；opt-in Redis 契约 skip；不跑真栈 conformance/promtool/浏览器）：
-  - 定向（实现期）：`npm -C packages/payment-service test -- test/refund-state.test.ts test/admin-pay.test.ts`、`npm -C packages/user-service test -- test/device-bindings.service.test.ts test/risk-admin.test.ts test/registration-pending.test.ts test/auth.service.test.ts`、`npm -C packages/api-gateway test -- test/admin-policy.test.ts test/gateway.controller.test.ts`、`npm -C packages/protocol test`、`npm -C tools/conformance test`、`node scripts/verify-admin-static.mjs`、`node scripts/admin-players-probe.mjs`、`node scripts/verify-monitoring.mjs`、js-yaml 解析校验。
+  - 定向（实现期）：`npm -C packages/payment-service test -- test/refund-state.test.ts test/admin-pay.test.ts`、`npm -C packages/user-service test -- test/device-bindings.service.test.ts test/risk-admin.test.ts test/registration-pending.test.ts test/auth.service.test.ts`、`npm -C packages/api-gateway test -- test/admin-policy.test.ts test/gateway.controller.test.ts`、`npm -C packages/currency-service test -- test/reconcile-admin.test.ts`（及新 orphan 测试）、`npm -C packages/protocol test`、`npm -C tools/conformance test`、`node scripts/verify-admin-static.mjs`、`node scripts/admin-players-probe.mjs`、`node scripts/verify-monitoring.mjs`、js-yaml 解析校验。
   - 全量（收尾）：protocol、user-service、api-gateway、apps/client、config-service、shared、payment-service、room-service、robot-service、currency-service、tools/conformance、game-service、alert-relay、test-utils 的 test/lint；`node scripts/verify-admin-static.mjs`、`admin-players-probe.mjs`、`admin-config-tabs-probe.mjs`、`verify-monitoring.mjs`（记录 checks）、`verify-k8s-manifests.mjs`、`ledger-counts.mjs`。
   - 记录各包用例数/结果、lint、skip、alert-relay 既有 CRLF 环境失败是否仍在、grep 规则计数自证、工作区干净。
 - 风险：SQL 常量 pinned 迁移需全面（admin/refund/status 常量多处引用/测试）；fake DB/Redis 扩展要保判别力（不能 mock 掉真实分支）；admin 静态闸/探针选择器/桩数据同步避免假绿；API 行为变化（reject cas_miss 改 15009）需同步 UI 提示/文档；`protocol` 类型改变影响 admin/tests 编译；侧车键/Lua 测试与 opt-in 契约一致；`ftl-alerts.yml` 长 plain scalar 必须本地 js-yaml 校验；slice-20 详情键集必须同步；用户决策若选备选（筛选/新告警/管理面孤儿/不改读口）需按对应段落扩展任务与文档同步，不得遗漏规则计数/切片/看板/部署投递不变量。
@@ -451,9 +540,9 @@
 
 ## 7. 涉及文件（按推荐方案；备选方案按决策追加）
 
-- **S1**：`packages/protocol/src/payment.ts`（+ `payment.test.ts` 如需）、`packages/payment-service/src/admin/admin-pay.controller.ts`、`packages/payment-service/src/refund/refund.service.ts`、`packages/payment-service/src/metrics/payment.metrics.ts`（注释/help）、`packages/payment-service/test/admin-pay.test.ts`、`test/refund-state.test.ts`、`admin/index.html`、`admin/app.js`、`scripts/verify-admin-static.mjs`、`deploy/monitoring/prometheus/rules/ftl-alerts.yml`、`scripts/verify-monitoring.mjs`、`docs/superpowers/specs/2026-10-05-payment-spec.md`、`2026-10-05-payment-design.md`、`docs/design.md` §7.7、`docs/ops/first-deploy.md`、`docs/superpowers/plans/2026-10-05-post-payment-handoff.md`、`deviation-ledger.md`；若 D3=B 追加 `metrics`/slice-16/18/24/`07-payment.json`/conformance。
+- **S1**：`packages/protocol/src/payment.ts`（+ `payment.test.ts` 如需）、`packages/payment-service/src/admin/admin-pay.controller.ts`、`packages/payment-service/src/refund/refund.service.ts`、`packages/payment-service/src/metrics/payment.metrics.ts`（新 gauge/help/注释）、`packages/payment-service/test/admin-pay.test.ts`、`test/refund-state.test.ts`、`packages/api-gateway/src/gateway/gateway.controller.ts`（`PAY_REFUNDS_QUERY_KEYS`）/`test/gateway.controller.test.ts`、`admin/index.html`、`admin/app.js`、`scripts/verify-admin-static.mjs`、`deploy/monitoring/prometheus/rules/ftl-alerts.yml`、`scripts/verify-monitoring.mjs`、`tools/conformance/src/slices/slice-16-monitoring.ts`/`slice-18-gold-room.ts`/`slice-24-ads-relief.ts`、`deploy/monitoring/grafana/dashboards/07-payment.json`、`docs/superpowers/specs/2026-10-05-payment-spec.md`、`2026-10-05-payment-design.md`、`docs/design.md` §7.7、`docs/ops/first-deploy.md`、`docs/superpowers/plans/2026-10-05-post-payment-handoff.md`、`deviation-ledger.md`。
 - **S2**：`packages/user-service/src/risk/device-bindings.service.ts`、`admin-risk.controller.ts`、`admin-risk.service.ts`、`migrations/1790000000000-RiskControl.ts`（注释）、`packages/api-gateway/src/gateway/gateway.controller.ts`、`packages/api-gateway/src/auth/admin-policy.ts`、`tools/conformance/src/slices/slice-20-risk-control.ts`、`packages/user-service/test/device-bindings.service.test.ts`、`risk-admin.test.ts`、`migration.test.ts`、`packages/api-gateway/test/admin-policy.test.ts`、`gateway.controller.test.ts`、`admin/index.html`、`admin/app.js`、`scripts/verify-admin-static.mjs`、`scripts/admin-players-probe.mjs`、`docs/design.md` §5.1/§7.1/§7.2/§10.1、`docs/ops/emergency-playbook.md`、`docs/ops/first-deploy.md`、旧 spec 注记、`deviation-ledger.md`。
-- **S3**：`packages/user-service/src/auth/registration-pending.ts`（若 D6=A）、`auth.service.ts`（注释/接入微调）、`test/registration-pending.test.ts`、`test/auth.service.test.ts`、`test/registration-pending.redis-contract.test.ts`、`docs/design.md` §7.2/§10.1、`docs/ops/first-deploy.md`、`docs/superpowers/specs/2026-11-03-agent-invite-required-single-use-design.md`、`2027-01-01-batch12-...-design.md`/plan、`2027-01-02-batch13-...-design.md`/plan、`deviation-ledger.md`；D5=A 追加 currency `admin-finance.controller.ts`/`reconcile-admin.test.ts`、gateway route/controller test/policy（若限制）、admin 财务对账 UI/静态闸/探针、conformance slice-19；D5=B′ 追加 `scripts/ops/orphan-reconcile.sh` 及测试/文档；D5=C 仅文档/台账。
+- **S3**：`packages/currency-service/src/reconcile/reconcile.service.ts`（或新 `orphan-reconcile.sql.ts`）、`packages/currency-service/src/admin/admin-finance.controller.ts`、`packages/currency-service/test/reconcile-admin.test.ts`（或新 orphan 测试）、`packages/api-gateway/src/gateway/gateway.controller.ts`、`packages/api-gateway/test/gateway.controller.test.ts`（/admin-policy.test.ts 如涉及）、`admin/index.html`、`admin/app.js`、`scripts/verify-admin-static.mjs`、`tools/conformance/src/slices/slice-19-admin-rbac-audit.ts`（如涉及）、`packages/user-service/src/auth/registration-pending.ts`、`auth.service.ts`（注释/接入微调）、`test/registration-pending.test.ts`、`test/auth.service.test.ts`、`test/registration-pending.redis-contract.test.ts`、`docs/design.md` §7.2/§10.1、`docs/ops/first-deploy.md`、`docs/superpowers/specs/2026-11-03-agent-invite-required-single-use-design.md`、`2027-01-01-batch12-...-design.md`/plan、`2027-01-02-batch13-...-design.md`/plan、`deviation-ledger.md`。
 
 ---
 
