@@ -16,7 +16,12 @@ import { fen2yuan } from '../channel/alipay/params';
 import type { ChannelFailure, ChannelResult, PaymentChannel, RefundData, RefundRequest } from '../channel/payment-channel.interface';
 import { DomainError } from '../http/errors';
 import { UserLockService } from '../locks/user-lock.service';
-import { paymentFundopOldestAgeSeconds, paymentFundopPending, paymentRefundTotal } from '../metrics/payment.metrics';
+import {
+  paymentFundopOldestAgeSeconds,
+  paymentFundopPending,
+  paymentRefundTotal,
+  paymentRefundUnreconciled,
+} from '../metrics/payment.metrics';
 import { clampMineLimit, decodePayOrdersCursor, encodePayOrdersCursor } from '../orders/pay-orders-cursor';
 import { CurrencyRpcClient, TRANSPORT_FAILURE_MESSAGE } from '../rpc/currency.client';
 import { fundOpAnchor, replayAnchor } from '../scan/replay-anchor';
@@ -764,6 +769,23 @@ export class RefundService {
       paymentFundopPending.labels(op).set(Number.isFinite(cnt) ? cnt : 0);
       paymentFundopOldestAgeSeconds.labels(op).set(Number.isFinite(oldest) ? oldest : 0);
     }
+    const unreconciled = (await this.dataSource.query(REFUND_UNRECONCILED_STATS_SQL)) as Array<{
+      approved_cas_miss?: unknown;
+      approved_no_marker?: unknown;
+    }>;
+    if (unreconciled.length !== 1) {
+      throw new Error(`退款滞留统计：应恰回一行（收到 ${unreconciled.length} 行）`);
+    }
+    const casMiss = toSafeInt(unreconciled[0]!.approved_cas_miss, 'refund_unreconciled.approved_cas_miss');
+    const noMarker = toSafeInt(
+      unreconciled[0]!.approved_no_marker,
+      'refund_unreconciled.approved_no_marker',
+    );
+    if (casMiss < 0 || noMarker < 0) {
+      throw new Error(`退款滞留统计：计数不得为负（收到 ${casMiss}/${noMarker}）`);
+    }
+    paymentRefundUnreconciled.labels('approved_cas_miss').set(casMiss);
+    paymentRefundUnreconciled.labels('approved_no_marker').set(noMarker);
   }
 
   /** 读现状（15009 message 的「当前态」素材 + 退避复核；行不存在 ⇒ 抛，不变量破坏）。 */
@@ -895,6 +917,13 @@ export const REFUND_MINE_CURSOR_COND = ' AND (`created_at` < ? OR (`created_at` 
 
 /** 排序 + 限行（多取一行判 hasMore）。参数 `[limit+1]`。 */
 export const REFUND_MINE_ORDER_LIMIT = ' ORDER BY `created_at` DESC, `id` DESC LIMIT ?';
+
+/**
+ * 第十四批：退款滞留待对账两态计数（`payment_refund_unreconciled{state}`；告警 `PaymentRefundUnreconciled`）。
+ * 恒返恰一行（COALESCE 0）；聚合列名即 gauge state。
+ */
+export const REFUND_UNRECONCILED_STATS_SQL =
+  "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker` FROM `payment_refunds` WHERE `status` = 'approved'";
 
 /** `payment_fundop_pending/_oldest_age_seconds{op}` 统计读（refund 两 op 标签；UNION ALL 恒两行，缺面为 0）。 */
 export const REFUND_FUNDOP_STATS_SQL =

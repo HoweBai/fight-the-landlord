@@ -67,6 +67,7 @@ import {
   paymentFundopPending,
   paymentFundopRetryTotal,
   paymentRefundTotal,
+  paymentRefundUnreconciled,
 } from '../src/metrics/payment.metrics';
 import {
   classifyChannelFailure,
@@ -85,6 +86,7 @@ import {
   REFUND_ROLLBACK_TO_REJECTED_SQL,
   REFUND_TO_REFUNDED_SQL,
   REFUND_UNKNOWN_MARKER,
+  REFUND_UNRECONCILED_STATS_SQL,
   RefundService,
   SELECT_APPROVED_UNKNOWN_SQL,
   SELECT_ORDER_ACTIVE_REFUND_SQL,
@@ -180,6 +182,9 @@ describe('① SQL 常量全文钉（规格 §3.3 状态机逐字；单测钉全�
       'SELECT `refund_no`, `order_no`, `user_id`, `coins`, `amount_fen`, `reason`, `channel_out_request_no`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?',
     );
     expect(SELECT_REFUND_STATUS_SQL).toBe('SELECT `status`, `last_error` FROM `payment_refunds` WHERE `refund_no` = ?');
+    expect(REFUND_UNRECONCILED_STATS_SQL).toBe(
+      "SELECT COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` LIKE 'cas_miss:%' THEN 1 ELSE 0 END), 0) AS `approved_cas_miss`, COALESCE(SUM(CASE WHEN `status` = 'approved' AND `last_error` IS NULL AND `reviewed_at` < NOW(3) - INTERVAL 20 MINUTE THEN 1 ELSE 0 END), 0) AS `approved_no_marker` FROM `payment_refunds` WHERE `status` = 'approved'",
+    );
     expect(isRefundCasMissMarker('cas_miss: x')).toBe(true);
     expect(isRefundCasMissMarker('CAS_MISS: x')).toBe(true);
     expect(isRefundCasMissMarker('unknown: x')).toBe(false);
@@ -569,6 +574,20 @@ class FakeRefundDb {
         const row = refundBy(params[0]);
         return row ? [{ status: row.status, last_error: row.last_error }] : [];
       }
+      case REFUND_UNRECONCILED_STATS_SQL: {
+        const approved = this.rows.filter((r) => r.status === 'approved');
+        return [
+          {
+            approved_cas_miss: approved.filter((r) => isRefundCasMissMarker(r.last_error)).length,
+            approved_no_marker: approved.filter(
+              (r) =>
+                r.last_error === null &&
+                r.reviewed_at !== null &&
+                r.reviewed_at.getTime() < nowMs - 20 * 60 * 1000,
+            ).length,
+          },
+        ];
+      }
       case REFUND_FUNDOP_STATS_SQL: {
         const holdRows = this.rows.filter((r) => r.status === 'holding');
         const rbRows = this.rows.filter((r) => r.status === 'rejecting');
@@ -684,6 +703,7 @@ beforeEach(() => {
   paymentFundopPending.reset();
   paymentFundopOldestAgeSeconds.reset();
   paymentFundopRetryTotal.reset();
+  paymentRefundUnreconciled.reset();
 });
 
 /* ======================================================================== *
@@ -713,6 +733,7 @@ describe('③ apply 正例：锁内三段（校验→插行→冻结）', () => 
       INSERT_REFUND_SQL,
       REFUND_HOLD_TO_PENDING_SQL,
       REFUND_FUNDOP_STATS_SQL,
+      REFUND_UNRECONCILED_STATS_SQL,
     ]);
     expect(db.queries[0]!.params).toEqual([USER]);
     expect(db.queries[1]!.params).toEqual([USER]);
@@ -2433,6 +2454,34 @@ describe('⑬ 指标写点与注册面', () => {
     expect(await refundTotal('approved')).toBe(2); // okRow + failRow
     expect(await refundTotal('rejected')).toBe(1);
     expect(await refundTotal('channel_fail')).toBe(1);
+  });
+
+  it('payment_refund_unreconciled：approved+cas_miss / 无标记 approved 超 20min 两态计数（含 0/大小写/unknown 不计/其他状态不计）', async () => {
+    const db = new FakeRefundDb();
+    db.now = new Date('2026-10-06T04:00:00.000Z');
+    const old = new Date(db.now.getTime() - 21 * 60 * 1000);
+    const recent = new Date(db.now.getTime() - 19 * 60 * 1000);
+    db.seedRefund({ status: 'approved', last_error: 'cas_miss: x', reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: 'CAS_MISS: upper', reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: null, reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: null, reviewed_at: recent });
+    db.seedRefund({ status: 'approved', last_error: 'unknown: y', reviewed_at: old });
+    db.seedRefund({ status: 'pending', last_error: null, reviewed_at: old });
+    db.seedRefund({ status: 'rejected', last_error: 'cas_miss: z', reviewed_at: old });
+    db.seedRefund({ status: 'approved', last_error: 'cas_miss: no-review', reviewed_at: null });
+    const svc = makeService(db);
+    await svc.refreshRefundGauges();
+    const values = (await paymentRefundUnreconciled.get()).values;
+    const byState = Object.fromEntries(values.map((v) => [v.labels.state, v.value]));
+    expect(byState).toEqual({ approved_cas_miss: 3, approved_no_marker: 1 });
+    expect((await paymentRefundUnreconciled.get()).help).toContain('approved_cas_miss');
+    expect((await paymentRefundUnreconciled.get()).help).toContain('approved_no_marker');
+
+    // 清空两态：刷新后归 0（系列仍在）
+    db.rows.length = 0;
+    await svc.refreshRefundGauges();
+    const zero = Object.fromEntries((await paymentRefundUnreconciled.get()).values.map((v) => [v.labels.state, v.value]));
+    expect(zero).toEqual({ approved_cas_miss: 0, approved_no_marker: 0 });
   });
 
   it('fundop 同刷：holding ⇒ {op=refund_hold}；rejecting ⇒ {op=refund_rb}（计数/年龄）', async () => {

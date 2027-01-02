@@ -12,7 +12,7 @@
  * **不会报错**）。`boot.test.ts` 有一条源码级判据把「不得 import prom-client / 不得
  * 直呼构造器」钉住。
  *
- * 十条指标名（规格 §2.6 逐字；前缀 `payment_`，端口 9007）：
+ * 十一条指标名（规格 §2.6 逐字 + 第十四批 `payment_refund_unreconciled`；前缀 `payment_`，端口 9007）：
  *  `payment_notify_total{result}`（ok/bad_sign/amount_mismatch/unknown_order/reopen）·
  *  `payment_order_pending{state}`（pending_pay/paid_uncredited）·
  *  `payment_fundop_pending{op}`（pay/withdraw_hold/withdraw_rb/refund_hold/refund_rb）·
@@ -21,7 +21,7 @@
  *  `payment_withdraw_pending{state}`（pending/approved）·
  *  `payment_withdraw_oldest_age_seconds{state}` ·
  *  `payment_outbound_fail_total{api}`（wap_pay/query/refund/close）·
- *  `payment_reconcile_diff`。
+ *  `payment_reconcile_diff` · `payment_refund_unreconciled{state}`（第十四批：approved_cas_miss/approved_no_marker 滞留计数）。
  */
 import { createCounter, createGauge } from '@fight-the-landlord/shared';
 
@@ -181,6 +181,19 @@ export const paymentWithdrawOldestAgeSeconds: ReturnType<typeof createGauge> = c
 export const paymentReconcileDiff: ReturnType<typeof createGauge> = createGauge(
   'payment_reconcile_diff',
   'Daily reconcile difference (|credited coins - recharge flows| + orphan anchors + unanchored rows; any non-zero => >0)',
+);
+
+/**
+ * `payment_refund_unreconciled{state}`（第十四批；§2.6 第 11 条）：
+ * 退款滞留待对账行数（`refreshRefundGauges` 刷新，每次两系列都 set 含 0）：
+ *  - `approved_cas_miss` = `status='approved' AND last_error LIKE 'cas_miss:%'`；
+ *  - `approved_no_marker` = `status='approved' AND last_error IS NULL AND reviewed_at < NOW(3) - INTERVAL 20 MINUTE`。
+ * 哨兵 = 告警 `PaymentRefundUnreconciled`（`max(...) > 0`，for 10m，critical，全局无 game_type）。
+ */
+export const paymentRefundUnreconciled: ReturnType<typeof createGauge> = createGauge(
+  'payment_refund_unreconciled',
+  'Unreconciled refund rows awaiting manual handling, by state (approved_cas_miss = approved with cas_miss: marker; approved_no_marker = approved with last_error NULL and reviewed_at older than 20m)',
+  ['state'],
 );
 
 /** 玩家管理页 / Grafana 08（2026-10-22）：入账成功订单数（仅 credited；already/stalled/skipped 不计）。 */
